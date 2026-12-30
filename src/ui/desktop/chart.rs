@@ -13,7 +13,7 @@ use super::keep::Kept;
 use super::look::{Theme, glass, muted, rim, gold, pearl, bold, font, shadow};
 use super::studio::Studio;
 use super::talk::Stack;
-use crate::area::{AreaHandles, Lore};
+use crate::area::{AreaHandles, Places};
 use crate::messages::{ToGame, ToUi};
 use crate::switches::Switches;
 
@@ -315,7 +315,7 @@ fn turn(
     mut events: MessageReader<ToUi>,
     mut known: ResMut<Known>,
     (kept, theme): (Res<Kept>, Res<Theme>),
-    lore: Res<Assets<Lore>>,
+    named: Res<Assets<Places>>,
     handles: Option<Res<AreaHandles>>,
     map: Single<(&MaterialNode<Chart>, &Visibility), With<Map>>,
     mut letters: Query<(&Letter, &mut UiTransform)>,
@@ -331,7 +331,7 @@ fn turn(
     if *shown == Visibility::Hidden {
         return;
     }
-    let places = handles.as_ref().and_then(|h| lore.get(&h.lore)).into_iter().flat_map(|l| SHOWN.iter().filter_map(|name| l.places.get(*name))).map(|p| Vec2::new(p.target[0], p.target[2]));
+    let places = handles.as_ref().and_then(|h| named.get(&h.places)).into_iter().flat_map(|l| SHOWN.iter().filter_map(|name| l.places.get(*name))).map(|p| Vec2::new(p.target[0], p.target[2]));
     let (n, marks) = marks(places, if kept.chart_notes { &known.notes } else { &[] });
     let drawn = Drawn {
         here: known.here.extend(SEEN),

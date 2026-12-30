@@ -1,5 +1,6 @@
 //! The light and mist an area sits in, shared by every surface in it.
 
+use bevy::math::UVec4;
 use bevy::prelude::*;
 use bevy::render::render_resource::ShaderType;
 
@@ -11,6 +12,12 @@ pub const MAX_LAMPS: usize = 24;
 /// Lumens from a point, to brightness one way.
 const LUMENS_ALL_ROUND: f32 = 4.0 * std::f32::consts::PI;
 pub const MAX_WINDOWS: usize = 6;
+/// `reached_by` is so many squares each way.
+const SQUARES: usize = 16;
+/// How far behind the glass the lamp of a lit room hangs: the same in air.wesl.
+const ROOM_DEEP: f32 = 1.0;
+/// Light out of a window weaker than this is not seen.
+const FAINT: f32 = 0.0008;
 
 /// Matches `Air` in assets/shaders/air.wesl.
 #[derive(Clone, Copy, Debug, ShaderType)]
@@ -50,6 +57,12 @@ pub struct Air {
     pub room_light: [Vec4; MAX_ROOMS],
     /// Which room each lamp is in, four to a row; -1 outdoors.
     pub lamp_rooms: [Vec4; MAX_LAMPS / 4],
+    /// The ground in squares, for `reached_by`: the corner x and z, then squares to a metre each way.
+    pub reached: Vec4,
+    /// Which lamps, and from bit `MAX_LAMPS` on which windows, throw light on each square. All others cost nothing there.
+    pub reached_by: [UVec4; SQUARES * SQUARES / 4],
+    /// x: lamps somebody carries about and has put down, asked for everywhere. They are not in the squares.
+    pub reached_all: UVec4,
     /// How far each lamp is lit, four to a row: for its glass.
     pub lamp_lit: [Vec4; MAX_LAMPS / 4],
     /// The tower, as `TowerDef::for_shader` gives it.
@@ -78,7 +91,7 @@ const INDOORS: f32 = 2.6;
 impl Air {
     /// The hour changes and everything in it, except lamps somebody carries.
     pub fn turn_to(&mut self, now: &Air) {
-        let own = (self.lamps, self.lamp_lights, self.moon.w);
+        let own = (self.lamps, self.lamp_lights, self.moon.w, self.reached_all);
         *self = *now;
         for i in 0..MAX_LAMPS {
             if now.lamp_lights[i].w == 0.0 {
@@ -87,6 +100,56 @@ impl Air {
             }
         }
         self.moon.w = own.2;
+        self.reached_all = own.3;
+    }
+
+    /// A lamp somebody carries now stands at a place and gives so much; nothing while the hand has it or it is out.
+    pub fn set_down(&mut self, lamp: usize, place: Vec4, gives: Vec4) {
+        if let (Some(l), Some(g)) = (self.lamps.get_mut(lamp), self.lamp_lights.get_mut(lamp)) {
+            (*l, *g) = (place, gives);
+            self.reached_all.x = self.reached_all.x & !(1 << lamp) | ((gives.w != 0.0) as u32) << lamp;
+        }
+    }
+
+    /// Writes down which lamps and windows light which square of the ground.
+    fn map_reach(&mut self) {
+        // Middle, how far, and for a window which way out and how it widens.
+        let mut shines: Vec<(usize, Vec2, f32, Option<(Vec2, f32)>)> = Vec::new();
+        for (i, (at, gives)) in self.lamps.iter().zip(&self.lamp_lights).enumerate() {
+            if gives.w != 0.0 && gives.truncate().max_element() > 0.0 {
+                // A little more, for those that swing.
+                shines.push((i, at.xz(), gives.w % 100.0 + 0.2, None));
+            }
+        }
+        for (i, (at, face)) in self.windows.iter().zip(&self.window_faces).enumerate() {
+            if face.w > 0.0 {
+                let out = face.xz();
+                shines.push((MAX_LAMPS + i, at.xz() - out * ROOM_DEEP, (face.w / FAINT).sqrt(), Some((out, at.w / ROOM_DEEP * 1.1 + 0.05))));
+            }
+        }
+        if shines.is_empty() {
+            return;
+        }
+        let low = shines.iter().fold(Vec2::MAX, |m, s| m.min(s.1 - s.2));
+        let high = shines.iter().fold(Vec2::MIN, |m, s| m.max(s.1 + s.2));
+        let square = (high - low) / SQUARES as f32;
+        // From the middle of a square to its corners.
+        let round = square.length() * 0.5 + 0.01;
+        for n in 0..SQUARES * SQUARES {
+            let middle = low + square * (Vec2::new((n % SQUARES) as f32, (n / SQUARES) as f32) + 0.5);
+            for (bit, at, far, window) in &shines {
+                let to = middle - at;
+                let lit = to.length() <= far + round
+                    && window.is_none_or(|(out, widens)| {
+                        let ahead = to.dot(out) + round;
+                        ahead > ROOM_DEEP && to.perp_dot(out).abs() <= ahead * widens + round
+                    });
+                if lit {
+                    self.reached_by[n / 4][n % 4] |= 1 << bit;
+                }
+            }
+        }
+        self.reached = Vec4::new(low.x, low.y, 1.0 / square.x, 1.0 / square.y);
     }
 
     /// What painted.wesl needs to light things by a lamp: `lamp_lights`.
@@ -152,7 +215,7 @@ impl Air {
         for (i, l) in area.layout.lights.iter().enumerate().take(MAX_LAMPS - first).filter(|(_, l)| l.fixed) {
             lamp_rooms[(first + i) / 4][(first + i) % 4] = area.room_at(l.pos.into()).map_or(-1.0, |r| r as f32);
         }
-        Self {
+        let mut air = Self {
             sky: colors,
             moon: now.light.extend(0.0),
             moon_color: (sky.light * now.lux / look.moon_lux).extend(now.frost()),
@@ -172,11 +235,64 @@ impl Air {
             rooms,
             room_light: room_light(area, now),
             lamp_rooms,
+            reached: Vec4::ZERO,
+            reached_all: UVec4::ZERO,
+            reached_by: [UVec4::ZERO; SQUARES * SQUARES / 4],
             lamp_lit: std::array::from_fn(|r| Vec4::from_array(std::array::from_fn(|k| now.lamps[r * 4 + k]))),
             tower: area.def.house.as_ref().map(|h| h.tower_for_shader()).unwrap_or_default(),
             origin: Vec4::new(0.0, now.weather.grey, 0.0, area.def.tiles as u8 as f32),
             weather: Vec4::new(now.weather.wet, now.weather.rain, now.weather.blows(), now.weather.fog),
             dry: super::rain::dry(),
+        };
+        air.map_reach();
+        air
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whatever a lamp or a window can light must be in the squares, or its light would end along a straight line.
+    #[test]
+    fn no_lamp_is_missing_where_it_reaches() {
+        fn read<T: serde::de::DeserializeOwned>(name: &str) -> T {
+            let path = format!("{}/assets/areas/twinmoon_cove/{name}", env!("CARGO_MANIFEST_DIR"));
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
         }
+        let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
+        let spawn = *layout.spawns.values().next().unwrap();
+        let area = CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() };
+        let air = Air::at(&area, &Now::at(0, 23.5, default(), &area));
+        let asked = |p: Vec2| {
+            let at = (p - air.reached.xy()) * air.reached.zw();
+            if at.min_element() < 0.0 || at.max_element() >= SQUARES as f32 {
+                return 0;
+            }
+            let n = at.y as usize * SQUARES + at.x as usize;
+            air.reached_by[n / 4][n % 4]
+        };
+        let (mut lit, mut spared) = (0, 0);
+        for k in 0..40_000 {
+            let p = Vec2::new((k % 200) as f32 * 0.7 - 60.0, (k / 200) as f32 * 0.7 - 60.0);
+            let bits = asked(p);
+            for i in 0..MAX_LAMPS {
+                let gives = air.lamp_lights[i];
+                if gives.w != 0.0 && gives.x > 0.0 && p.distance(air.lamps[i].xz()) < gives.w % 100.0 {
+                    lit += 1;
+                    assert!(bits & 1 << i != 0, "lamp {i} at {p}");
+                }
+            }
+            for (i, (w, face)) in air.windows.iter().zip(&air.window_faces).enumerate().filter(|(_, (_, f))| f.w > 0.0) {
+                let to = p - (w.xz() - face.xz() * ROOM_DEEP);
+                let ahead = to.dot(face.xz());
+                if ahead > ROOM_DEEP && to.perp_dot(face.xz()).abs() < ahead * w.w / ROOM_DEEP && face.w / to.length_squared() > FAINT {
+                    lit += 1;
+                    assert!(bits & 1 << (MAX_LAMPS + i) != 0, "window {i} at {p}");
+                }
+            }
+            spared += (bits == 0) as usize;
+        }
+        assert!(lit > 1000 && spared > 10_000, "{lit} {spared}");
     }
 }

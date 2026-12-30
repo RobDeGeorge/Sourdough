@@ -66,6 +66,7 @@ pub(super) enum Dye {
     Skin,
     Eye,
     Hair,
+    Hat(Vec3),
     Top(Vec3),
     Legs(Vec3),
     Feet(Vec3),
@@ -95,14 +96,49 @@ const TWEED: Vec3 = Vec3::new(0.105, 0.078, 0.050);
 const OIL: Vec3 = Vec3::new(0.46, 0.235, 0.030);
 const WORK: Vec3 = Vec3::new(0.036, 0.050, 0.082);
 const RUBBER: Vec3 = Vec3::new(0.020, 0.021, 0.022);
+/// Bare hands round a handle: the page offers them to nobody, only pictures of people ask for them (`grip`).
+pub(super) const CLOSED: &str = "closed_hands";
+
+/// Hats (blender/people/kit/hats.py): which, its name in its file, what the file is called after the head, what it was made in, how rough.
+const HATTED: [(&str, &str, &str, Vec3, f32); 5] = [
+    ("beanie", "Hat_Beanie", "hat-beanie", Vec3::new(0.10, 0.11, 0.14), 0.95),
+    ("flat_cap", "Hat_Flatcap", "hat-flatcap", Vec3::new(0.115, 0.095, 0.070), 0.95),
+    ("felt_hat", "Hat_Felt", "hat-felt", Vec3::new(0.070, 0.050, 0.036), 0.90),
+    ("straw_hat", "Hat_Straw", "hat-straw", Vec3::new(0.52, 0.38, 0.18), 0.90),
+    ("souwester", "Hat_Souwester", "hat-souwester", Vec3::new(0.42, 0.24, 0.035), 0.42),
+];
 const LEATHER: Vec3 = Vec3::new(0.105, 0.046, 0.019);
 /// What bare hands were painted in, to be anybody's.
 const HAND: Vec3 = Vec3::splat(0.4);
 /// What all hair was painted in.
 const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
-/// Cuts of loose locks (blender/people/kit/curls.py): ribbons with hairs painted on.
-const LOOSE: [&str; 1] = ["loose"];
-const GROWN: [(&str, &str); 8] = [("crop", "Hair_Crop"), ("curls", "Hair_Curls"), ("loose", "Hair_Loose"), ("long", "Hair_Long"), ("swept", "Hair_Swept"), ("tied", "Hair_Tied"), ("full", "Beard_Full"), ("short", "Beard_Short")];
+/// Hair and beards whose hairs are painted: which, its name in its file, what the file is called after the head, the picture
+/// of its hairs, and how much more of them there are than its points can say. Locks are ribbons (blender/people/kit/curls.py),
+/// most other hair ones that lie on the skin (lying.py). Beards are painted into the skin alone (beardskin.py).
+const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
+    ("loose", "Hair_Loose", "loose", "strands", 1.0),
+    ("crop", "Hair_Crop", "lying-crop", "streaks", 1.7),
+    ("pony", "Hair_Pony", "lying-pony", "streaks", 1.7),
+    // From under a hat, at the nape (ponylow.py): `dressed` puts it on, the page offers it to nobody.
+    ("ponylow", "Hair_Pony", "lying-ponylow", "streaks", 1.7),
+    ("back", "Hair_Back", "lying-back", "streaks", 1.7),
+];
+
+/// The picture of its hairs, if a piece has one, and how much more of them.
+pub(super) fn painted_hairs(file: &str) -> Option<(&'static str, f32)> {
+    PAINTED.iter().find(|p| file.strip_suffix(p.2).is_some_and(|own| own.ends_with('-'))).map(|p| (p.3, p.4))
+}
+const GROWN: [(&str, &str); 2] = [("curls", "Hair_Curls"), ("swept", "Hair_Swept")];
+
+/// Hands that are there only at times, beside those of `pieces`: closed round a handle; and, for whoever goes bare-handed,
+/// a left glove for when a gloved right hand holds something.
+pub(super) fn more_hands(who: &Person) -> Vec<Piece> {
+    let hand = |shape, paint, called, dye, rough| Piece { file: WARDROBE.into(), shape, paint, called, follows: Follows::Dress, dye, rough: Some(rough) };
+    if who.hands.is == "leather_gloves" {
+        return vec![hand(5, 2, "Glove_Grip_L", Dye::None, 0.80), hand(6, 2, "Glove_Grip_R", Dye::None, 0.80)];
+    }
+    vec![hand(16, 3, "Hand_Grip_L", Dye::Hand, 0.55), hand(17, 3, "Hand_Grip_R", Dye::Hand, 0.55), hand(7, 2, "Glove_Rest_L", Dye::None, 0.80)]
+}
 
 pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     let own = format!("page/{}", who.from);
@@ -115,8 +151,14 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
         head(3, 2, "Lashes", skin(), Dye::None),
     ];
     let hair = || Follows::Hair(who.from.clone());
-    for (id, called) in GROWN.iter().filter(|(id, _)| *id == who.cut || *id == who.beard) {
+    for (_, called, file, ..) in PAINTED.iter().filter(|p| p.0 == who.cut || p.0 == who.beard) {
+        all.push(Piece { file: format!("{own}-{file}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hair, rough: None });
+    }
+    for (id, called) in GROWN.iter().filter(|(id, _)| *id == who.cut) {
         all.push(Piece { file: format!("{own}-{id}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hair, rough: None });
+    }
+    for (_, called, file, made, rough) in HATTED.iter().filter(|h| h.0 == who.hat.is) {
+        all.push(Piece { file: format!("{own}-{file}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hat(*made), rough: Some(*rough) });
     }
     if who.cut == "cap" {
         all.push(Piece { file: "mara".into(), shape: 0, paint: 0, called: "", follows: hair(), dye: Dye::None, rough: None });
@@ -136,6 +178,9 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     if who.hands.is == "leather_gloves" {
         wear(7, 2, "Glove_Rest_L", Dye::None, 0.80);
         wear(8, 2, "Glove_Rest_R", Dye::None, 0.80);
+    } else if who.hands.is == CLOSED {
+        wear(16, 3, "Hand_Grip_L", Dye::Hand, 0.55);
+        wear(17, 3, "Hand_Grip_R", Dye::Hand, 0.55);
     } else {
         wear(9, 3, "Hand_Bare_L", Dye::Hand, 0.55);
         wear(10, 3, "Hand_Bare_R", Dye::Hand, 0.55);
@@ -144,7 +189,8 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
         "oilskin" => wear(12, 1, "Top_Oilskin", Dye::Top(OIL), 0.42),
         "shirt" => wear(13, 1, "Top_Shirt", Dye::Top(LINEN), 0.92),
         "waistcoat" => {
-            wear(13, 1, "Top_Shirt", Dye::None, 0.92);
+            // Without what the waistcoat hides, or it comes through (under.py).
+            wear(15, 1, "Top_Shirt_Under", Dye::None, 0.92);
             wear(14, 1, "Top_Waistcoat", Dye::Top(TWEED), 0.92);
         }
         _ => wear(11, 1, "Top_Gansey", Dye::Top(WOOL), 0.92),
@@ -191,7 +237,7 @@ struct Worn {
 
 pub(super) struct Shaped {
     who: Person,
-    painted: Option<(Wish, Painted)>,
+    pub(super) painted: Option<(Wish, Painted)>,
     /// None: its shape is as it was.
     pub(super) pieces: Vec<(Piece, Option<Mesh>)>,
     eyes: f32,
@@ -206,8 +252,8 @@ pub struct Bench {
     worn: HashMap<Key, Worn>,
     /// The skin of a head in layers: on its way, and as bytes.
     layers: HashMap<String, Coat>,
-    /// The painted hairs of loose locks: as they come from the file, and as the card gets them.
-    strands: Option<(Handle<Image>, Locks)>,
+    /// Pictures of hairs by their name: as they come from the file, and as the card gets them.
+    strands: HashMap<&'static str, (Handle<Image>, Locks)>,
     /// Where the skin of a head shines and where not.
     shine: HashMap<String, Handle<Image>>,
     /// What skin and eyes look like now: the skin, its relief, the eyes.
@@ -231,6 +277,10 @@ impl Bench {
     /// The next room is a new one, with everything in it.
     pub fn clear(&mut self) {
         self.large = None;
+    }
+
+    fn lost_hairs(&self) -> bool {
+        self.strands.values().any(|(_, card)| matches!(card, Locks::Lost))
     }
 }
 
@@ -261,11 +311,19 @@ pub(super) fn nameless(who: &Person) -> Person {
     Person { name: String::new(), ..who.clone() }
 }
 
-/// Without the painted hairs loose locks would never come, and whoever chose them neither: they get the cut before it.
+/// Without the pictures of hairs loose locks and beards would never come, and whoever chose them neither: they get the cut before it, and no beard.
 pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     let mut who = nameless(who);
-    if lost && LOOSE.contains(&who.cut.as_str()) {
+    let painted = |id: &str| lost && PAINTED.iter().any(|p| p.0 == id);
+    if painted(&who.cut) {
         who.cut = "curls".into();
+    }
+    // There is no room under a hat: hair is seen as it is painted on the skin, and a ponytail hangs lower.
+    if HATTED.iter().any(|h| h.0 == who.hat.is) {
+        who.cut = if who.cut == "pony" { "ponylow" } else { "shaved" }.into();
+    }
+    if painted(&who.beard) {
+        who.beard = "none".into();
     }
     who
 }
@@ -326,8 +384,8 @@ fn light(commands: &mut Commands, day: bool) {
     let lamps: &[(Vec3, [f32; 3], f32, f32)] = if day {
         &[
             (Vec3::new(1.9, 2.9, -1.5), [1.0, 0.95, 0.87], 300_000.0, 0.30),
-            (Vec3::new(-1.6, 2.0, -1.7), [0.84, 0.92, 1.0], 46_000.0, 0.50),
-            (Vec3::new(0.2, 0.8, -2.4), [0.94, 0.96, 1.0], 30_000.0, 0.50),
+            (Vec3::new(-1.6, 2.0, -1.7), [0.84, 0.92, 1.0], 84_000.0, 0.50),
+            (Vec3::new(0.2, 0.8, -2.4), [0.94, 0.96, 1.0], 62_000.0, 0.50),
             (Vec3::new(-0.6, 2.4, 1.6), [0.85, 0.92, 1.0], 80_000.0, 0.30),
         ]
     } else {
@@ -353,16 +411,22 @@ fn light(commands: &mut Commands, day: bool) {
     }
 }
 
+/// Numbers, not a picture to be drawn: they never go to the card.
+pub(super) fn numbers(assets: &AssetServer, file: String) -> Handle<Image> {
+    assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| (s.is_srgb, s.asset_usage) = (false, RenderAssetUsages::MAIN_WORLD)).load(file)
+}
+
+/// Where the skin of a head shines.
+pub(super) fn shines(assets: &AssetServer, from: &str) -> Handle<Image> {
+    assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(format!("things/people/skin/{from}-s.png"))
+}
+
 /// Reads the pieces that are asked for and ties them to the body.
 fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>>, kits: Res<Assets<KitFile>>, mut images: ResMut<Assets<Image>>, mut bench: ResMut<Bench>) {
     let Some(who) = figure.sits.as_ref().or(figure.portrait.as_ref()) else { return };
     let bench = &mut *bench;
-    let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| {
-        // Numbers, not a picture to be drawn: they never go to the card.
-        let load = |l: &str| assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| (s.is_srgb, s.asset_usage) = (false, RenderAssetUsages::MAIN_WORLD)).load(format!("things/people/skin/{}-{l}.png", who.from));
-        Coat::Comes(LAYERS.map(load))
-    });
-    let shine = bench.shine.entry(who.from.clone()).or_insert_with(|| assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(format!("things/people/skin/{}-s.png", who.from)));
+    let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| Coat::Comes(LAYERS.map(|l| numbers(&assets, format!("things/people/skin/{}-{l}.png", who.from)))));
+    let shine = bench.shine.entry(who.from.clone()).or_insert_with(|| shines(&assets, &who.from));
     if let Coat::Comes(all) = coat {
         if all.iter().chain([&*shine]).any(|h| assets.load_state(h).is_failed()) {
             warn!("the skin of {} cannot be read: it stays as it was painted", who.from);
@@ -372,18 +436,20 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
             *coat = read.map_or(Coat::Lost, |l| Coat::Ready(Arc::new(l)));
         }
     }
-    let (file, card) = bench.strands.get_or_insert_with(|| (assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| (s.is_srgb, s.asset_usage) = (false, RenderAssetUsages::MAIN_WORLD)).load("things/people/page/strands.png"), Locks::Come));
-    if matches!(card, Locks::Come) {
-        if let Some(read) = images.get(&*file) {
-            *card = strands(read).map_or(Locks::Lost, |i| Locks::Ready(images.add(i)));
-        } else if assets.load_state(&*file).is_failed() {
-            *card = Locks::Lost;
-        }
-        if matches!(card, Locks::Lost) {
-            warn!("the painted hairs cannot be read: loose curls are the older ones");
+    for name in ["strands", "streaks"] {
+        let (file, card) = bench.strands.entry(name).or_insert_with(|| (numbers(&assets, format!("things/people/page/{name}.png")), Locks::Come));
+        if matches!(card, Locks::Come) {
+            if let Some(read) = images.get(&*file) {
+                *card = strands(read).map_or(Locks::Lost, |i| Locks::Ready(images.add(i)));
+            } else if assets.load_state(&*file).is_failed() {
+                *card = Locks::Lost;
+            }
+            if matches!(card, Locks::Lost) {
+                warn!("{name}.png cannot be read: loose curls are the older ones, and nobody has a beard");
+            }
         }
     }
-    let who = &dressed(who, matches!(card, Locks::Lost));
+    let who = &dressed(who, bench.lost_hairs());
     let kit = bench.kit.as_ref().and_then(|k| kits.get(k)).map(|k| k.0.clone());
     for piece in pieces(who) {
         let slot = bench.slots.entry(key(&piece)).or_insert_with(|| {
@@ -505,7 +571,7 @@ fn shape(
     sitter: Option<Single<Entity, With<Sitter>>>,
     programs: Option<Res<Waiting>>,
 ) {
-    let (Some(who), Some(sitter)) = (figure.sits.as_ref().or(figure.portrait.as_ref()).map(|who| dressed(who, matches!(bench.strands, Some((_, Locks::Lost))))), sitter) else { return };
+    let (Some(who), Some(sitter)) = (figure.sits.as_ref().or(figure.portrait.as_ref()).map(|who| dressed(who, bench.lost_hairs())), sitter) else { return };
     let bench = &mut *bench;
     if let Some(task) = &mut bench.work
         && let Some(done) = check_ready(task)
@@ -532,7 +598,7 @@ fn shape(
                 _ => return,
             }
         }
-        if LOOSE.contains(&who.cut.as_str()) && !matches!(bench.strands, Some((_, Locks::Ready(_)))) {
+        if PAINTED.iter().any(|p| (p.0 == who.cut || p.0 == who.beard) && !matches!(bench.strands.get(p.3), Some((_, Locks::Ready(_))))) {
             return;
         }
         let layers = match bench.layers.get(&who.from) {
@@ -563,13 +629,52 @@ fn shape(
     }
 }
 
+/// The paint of a piece as it came from its file, as this person has it. `coat` is their skin, its relief and their eyes,
+/// `shine` where the skin shines, `hairs` the picture of its hairs.
+pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, coat: Option<&[Handle<Image>; 3]>, shine: Option<&Handle<Image>>, hairs: Option<&Handle<Image>>) {
+    match (piece.dye, coat) {
+        (Dye::Skin, Some([skin, relief, _])) if piece.called == "Head" => {
+            (paint.base_color_texture, paint.normal_map_texture) = (Some(skin.clone()), Some(relief.clone()));
+            (paint.metallic_roughness_texture, paint.perceptual_roughness, paint.metallic) = (shine.cloned(), 1.18, 0.0);
+            // Skin mirrors less than most things: else a lamp draws a white line down a dark nose.
+            paint.reflectance = 0.34;
+        }
+        (Dye::Eye, Some([.., eye])) => paint.base_color_texture = Some(eye.clone()),
+        _ => {}
+    }
+    let painted = painted_hairs(&piece.file);
+    if painted.is_some() {
+        paint.base_color_texture = hairs.cloned();
+        (paint.alpha_mode, paint.cull_mode, paint.double_sided) = (AlphaMode::AlphaToCoverage, None, false);
+        // A lamp behind them would else lie on the crown like snow.
+        (paint.perceptual_roughness, paint.reflectance) = (0.66, 0.16);
+    }
+    let head = HEADS.iter().find(|h| h.id == who.from).unwrap_or(&HEADS[0]);
+    let times = match piece.dye {
+        Dye::Skin if coat.is_some() => Vec3::ONE,
+        Dye::Skin => linear(who.skin) / Vec3::from(head.tone),
+        Dye::Hair => linear(who.hair) / HAIR,
+        Dye::Hat(made) => who.hat.dye.map_or(Vec3::ONE, |d| linear(d) / made),
+        _ => Vec3::ONE,
+    };
+    let color = paint.base_color.to_linear().to_vec3() * times;
+    paint.base_color = Color::linear_rgba(color.x, color.y, color.z, painted.map_or(1.0, |h| h.1));
+    if let Some(rough) = piece.rough {
+        (paint.perceptual_roughness, paint.double_sided, paint.cull_mode) = (rough, true, None);
+    }
+}
+
+/// Which pictures of hairs somebody needs.
+pub(super) fn hairs_of(who: &Person) -> Vec<&'static str> {
+    PAINTED.iter().filter(|p| p.0 == who.cut || p.0 == who.beard).map(|p| p.3).collect()
+}
+
 fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shaped, meshes: &mut Assets<Mesh>, paints: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
     if let Some((wish, new)) = done.painted {
         let relief = new.relief.map(|r| images.add(r)).or_else(|| bench.coat.as_ref().map(|c| c.1[1].clone())).unwrap_or_default();
         bench.coat = Some((wish, [images.add(new.skin), relief, images.add(new.eye)]));
     }
     let coat = bench.coat.as_ref().filter(|_| matches!(bench.layers.get(&done.who.from), Some(Coat::Ready(_)))).map(|c| &c.1);
-    let head = HEADS.iter().find(|h| h.id == done.who.from).unwrap_or(&HEADS[0]);
     let keys: Vec<Key> = done.pieces.iter().map(|(p, _)| key(p)).collect();
     bench.worn.retain(|k, worn| {
         let stays = keys.contains(k);
@@ -582,36 +687,11 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
         let key = key(&piece);
         let Some(Slot::Ready(_, made)) = bench.slots.get(&key) else { continue };
         let Some(mut paint) = paints.get(made).cloned() else { continue };
-        match (piece.dye, coat) {
-            (Dye::Skin, Some([skin, relief, _])) if piece.called == "Head" => {
-                (paint.base_color_texture, paint.normal_map_texture) = (Some(skin.clone()), Some(relief.clone()));
-                (paint.metallic_roughness_texture, paint.perceptual_roughness, paint.metallic) = (bench.shine.get(&done.who.from).cloned(), 1.18, 0.0);
-                // Skin mirrors less than most things: else a lamp draws a white line down a dark nose.
-                paint.reflectance = 0.34;
-            }
-            (Dye::Eye, Some([.., eye])) => paint.base_color_texture = Some(eye.clone()),
-            _ => {}
-        }
-        if LOOSE.iter().any(|cut| piece.file.ends_with(&format!("-{cut}"))) {
-            paint.base_color_texture = match &bench.strands {
-                Some((_, Locks::Ready(hairs))) => Some(hairs.clone()),
-                _ => None,
-            };
-            (paint.alpha_mode, paint.cull_mode, paint.double_sided) = (AlphaMode::AlphaToCoverage, None, false);
-            // A lamp behind them would else lie on the crown like snow.
-            (paint.perceptual_roughness, paint.reflectance) = (0.66, 0.16);
-        }
-        let times = match piece.dye {
-            Dye::Skin if coat.is_some() => Vec3::ONE,
-            Dye::Skin => linear(done.who.skin) / Vec3::from(head.tone),
-            Dye::Hair => linear(done.who.hair) / HAIR,
-            _ => Vec3::ONE,
-        };
-        let color = paint.base_color.to_linear().to_vec3() * times;
-        paint.base_color = Color::linear_rgb(color.x, color.y, color.z);
-        if let Some(rough) = piece.rough {
-            (paint.perceptual_roughness, paint.double_sided, paint.cull_mode) = (rough, true, None);
-        }
+        let hairs = painted_hairs(&piece.file).and_then(|(name, _)| match bench.strands.get(name) {
+            Some((_, Locks::Ready(hairs))) => Some(hairs),
+            _ => None,
+        });
+        colour(&piece, &done.who, &mut paint, coat, bench.shine.get(&done.who.from), hairs);
         if let Some(worn) = bench.worn.get(&key) {
             if let Some(mesh) = mesh {
                 _ = meshes.insert(worn.shape.id(), mesh);
@@ -659,7 +739,7 @@ fn look(time: Res<Time<Real>>, figure: Res<Figure>, mut bench: ResMut<Bench>, mu
 
 #[cfg(test)]
 mod tests {
-    use super::super::folk::{FEET, Garment, HAIR, HANDS, LEGS};
+    use super::super::folk::{FEET, Garment, HAIR, HANDS, HATS, LEGS};
     use super::super::someone::{BEARDS, TOPS};
     use super::*;
 
@@ -670,12 +750,12 @@ mod tests {
     }
 
     #[test]
-    fn a_dyed_shirt_is_undyed_under_a_waistcoat() {
+    fn under_a_waistcoat_the_shirt_is_another_and_undyed() {
         let wears = |is: &str, dye| Person { top: Garment { is: is.into(), dye, worn: 0.5 }, ..default() };
         let (red, vest) = (wears("shirt", Some([138, 48, 44])), wears("waistcoat", None));
-        let shirt = |who: &Person| pieces(who).into_iter().find(|p| p.called == "Top_Shirt").unwrap();
-        assert_eq!(key(&shirt(&red)), key(&shirt(&vest)));
-        assert!(!same_shape(&shirt(&vest), &red, &vest) && !same_shape(&shirt(&red), &vest, &red));
+        let shirt = |who: &Person| pieces(who).into_iter().find(|p| p.called.starts_with("Top_Shirt")).unwrap();
+        assert_ne!(key(&shirt(&red)), key(&shirt(&vest)));
+        assert_eq!((shirt(&vest).dye, shirt(&red).dye), (Dye::None, Dye::Top(LINEN)));
         assert!(same_shape(&shirt(&red), &red, &Person { name: "Ann".into(), ..red.clone() }));
         // A face moves no cloth.
         let face = Person { face: [("nose_long".to_string(), 0.5)].into(), ..red.clone() };
@@ -686,16 +766,25 @@ mod tests {
     fn loose_curls_without_their_picture_are_the_older_ones() {
         let who = Person { cut: "loose".into(), ..Person::anybody(5) };
         assert_eq!((dressed(&who, true).cut, dressed(&who, false).cut), ("curls".to_string(), "loose".to_string()));
-        let who = Person { cut: "long".into(), ..who };
-        assert_eq!(dressed(&who, true).cut, "long");
+        let who = Person { cut: "swept".into(), beard: "short".into(), ..who };
+        assert_eq!((dressed(&who, true).cut, dressed(&who, true).beard, dressed(&who, false).beard), ("swept".to_string(), "short".to_string(), "short".to_string()));
+        assert_eq!(painted_hairs("page/mara-lying-crop"), Some(("streaks", 1.7)));
+        assert_eq!(painted_hairs("page/mara-long"), None);
+    }
+
+    #[test]
+    fn short_hair_has_no_room_under_a_hat() {
+        let who = |cut: &str, hat: &str| Person { cut: cut.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
+        assert_eq!((dressed(&who("crop", "felt_hat"), false).cut, dressed(&who("crop", "no_hat"), false).cut, dressed(&who("pony", "beanie"), false).cut), ("shaved".to_string(), "crop".to_string(), "ponylow".to_string()));
+        assert!(pieces(&who("crop", "straw_hat")).iter().any(|p| p.called == "Hat_Straw"));
     }
 
     /// The numbers here and the files are made by two programs: the names tell whether they still agree.
     #[test]
     fn every_piece_is_in_its_file() {
-        for (h, i) in (0..HEADS.len()).flat_map(|h| (0..16).map(move |i| (h, i))) {
+        for (h, i) in (0..HEADS.len()).flat_map(|h| (0..22).map(move |i| (h, i))) {
             let wears = |is: &str| Garment { is: is.into(), dye: None, worn: 0.5 };
-            let who = Person { from: HEADS[h].id.into(), cut: HAIR[i % 8].id.into(), beard: BEARDS[i % 3].id.into(), top: wears(TOPS[i % 4].id), legs: wears(LEGS[i % 2].id), feet: wears(FEET[i / 8].id), hands: wears(HANDS[i % 2].id), ..default() };
+            let who = Person { from: HEADS[h].id.into(), cut: HAIR[i % HAIR.len()].id.into(), beard: BEARDS[i % 4].id.into(), top: wears(TOPS[i % 4].id), legs: wears(LEGS[i % 2].id), feet: wears(FEET[i / 11].id), hands: wears(HANDS[i % 2].id), hat: wears(HATS[i % 6].id), ..default() };
             let all = pieces(&who);
             assert!(all.len() >= 9);
             for piece in all {

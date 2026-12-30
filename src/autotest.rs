@@ -162,6 +162,8 @@ struct Hold {
     shot: Option<String>,
     /// What she must then be on: `Air`, `Ground`, `Water`; or `Walk`: out of her.
     on: Option<String>,
+    /// How high one's feet must be, within a hand.
+    feet: Option<f32>,
     /// And no lower than this, no slower than this.
     above: Option<f32>,
     pace: Option<f32>,
@@ -805,7 +807,8 @@ fn drive(
             intent.look_towards(eye, if (1.0..2.0).contains(&now) { orange } else { blue });
         }
         intent.use_hand = at(0.5);
-        intent.second = (1.5..1.6).contains(&now);
+        // However long a picture takes, one of them has it pressed.
+        intent.second = before < 1.6 && now >= 1.5;
         let [Some(first), Some(second)] = portals.0 else {
             if now > 4.0 {
                 println!("FAIL  only {:?} opened at {}", portals.0.map(|p| p.map(|p| p.at)), leg.name);
@@ -863,9 +866,10 @@ fn drive(
         let c = ship.craft();
         let on = if *mode == MoveMode::Ride { format!("{:?}", c.footing) } else { mode.label().into() };
         let ok = hold.on.as_ref().is_none_or(|want| *want == on)
+            && hold.feet.is_none_or(|h| (motion.feet().y - h).abs() < 0.12)
             && hold.above.is_none_or(|h| c.pos.y >= h)
             && hold.pace.is_none_or(|p| c.vel.length() >= p);
-        println!("{}  {} part {}: on {on}, at {:.1?}, {:.1} m/s, power {:.2}", if ok { "ok  " } else { "FAIL" }, leg.name, run.passed, c.pos, c.vel.length(), c.power);
+        println!("{}  {} part {}: on {on}, at {:.1?}, {:.1} m/s, power {:.2}, feet {:.2?}", if ok { "ok  " } else { "FAIL" }, leg.name, run.passed, c.pos, c.vel.length(), c.power, motion.feet());
         run.failures += !ok as u32;
         if let (Some(shot), Some(dir)) = (&hold.shot, &run.shots) {
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{:02}-{shot}.png", run.index)));
@@ -988,7 +992,7 @@ fn drive(
         }
         if leg.climb {
             // Once it is offered, and again if a wave came in between.
-            let press = *frames <= CLIMB_FRAMES - 5 && *frames > CLIMB_FRAMES - 60 && matches!(*swim, Swim::Yes { under: false, ledge: true });
+            let press = *frames <= CLIMB_FRAMES - 5 && *frames > CLIMB_FRAMES - 60 && matches!(*swim, Swim::Yes { under: false, ledge: true, .. });
             intent.jump = press;
             run.presses = (run.presses.0 + (press && !run.presses.1) as u32, press);
             if *frames == 5 {
@@ -1129,7 +1133,7 @@ fn drive(
         return;
     }
     // Under the crest of a wave nobody is offered the edge. As a player does, come up and wait for it, in the time there is.
-    let offered = matches!(*swim, Swim::Yes { under: false, ledge: true });
+    let offered = matches!(*swim, Swim::Yes { under: false, ledge: true, .. });
     if arrived && leg.climb && !offered && run.elapsed < time_limit {
         intent.look_towards(motion.pos, goal);
         intent.travel = Vec3::ZERO;

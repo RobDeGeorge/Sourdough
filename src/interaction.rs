@@ -1,10 +1,10 @@
-//! Noticing the nearest thing that E does something with. What only had words to show (pages to read,
-//! things to look at, Mara's talk) is left alone: the owner wants none of it (note 71). The words are still in `lore.json`.
+//! Noticing the nearest thing that E does something with. Nothing in the game has words
+//! to show: the owner wants no story (note 71).
 
 use bevy::prelude::*;
 
 use crate::area::{CurrentArea, InteractableDef};
-use crate::messages::{ToGame, ToUi};
+use crate::messages::ToGame;
 use crate::player::{PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::world::TOWER;
@@ -89,17 +89,11 @@ fn find_nearby(
 fn interact(
     intent: Res<PlayerIntent>,
     nearby: Res<Nearby>,
-    mut ui: MessageWriter<ToUi>,
     mut requests: MessageWriter<ToGame>,
 ) {
     let (true, Some(target)) = (intent.interact, &nearby.0) else { return };
-    match &target.to {
-        Some(area) => {
-            requests.write(ToGame::Travel { area: area.clone(), spawn: target.at.clone() });
-        }
-        None => {
-            ui.write(ToUi::Interact { id: target.id.clone() });
-        }
+    if let Some(area) = &target.to {
+        requests.write(ToGame::Travel { area: area.clone(), spawn: target.at.clone() });
     }
 }
 

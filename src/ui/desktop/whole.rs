@@ -8,10 +8,11 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
-use super::figure::{Dye, Piece, dressed, nameless, pieces, tied, work_out};
+use super::figure::{Dye, Piece, colour, dressed, hairs_of, more_hands, nameless, numbers, painted_hairs, pieces, shines, tied, work_out};
 use super::folk::Person;
 use super::keep::Kept;
 use super::kit::{Follows, Kit, KitFile};
+use super::skin::{LAYERS, Layers, strands};
 use crate::player::EYE_HEIGHT;
 use crate::switches::Switches;
 use crate::world::body::{self, BONES, Figure, HEAD, Places};
@@ -23,6 +24,24 @@ struct Coming {
     who: Person,
     kit: Handle<KitFile>,
     pieces: Vec<(Piece, Handle<Mesh>, Handle<StandardMaterial>)>,
+    /// The skin of the face in layers, where it shines, and the pictures of hairs.
+    layers: [Handle<Image>; 7],
+    shine: Handle<Image>,
+    hairs: Vec<(&'static str, Handle<Image>)>,
+}
+
+/// The pictures a face is painted with. Where they will lie is known before they are made.
+struct Face {
+    layers: Option<Layers>,
+    coat: [Handle<Image>; 3],
+    shine: Handle<Image>,
+    hairs: Vec<(&'static str, Handle<Image>)>,
+}
+
+/// Somebody shaped, and the pictures that belong to them.
+struct Made {
+    figure: Figure,
+    pictures: Vec<(Handle<Image>, Image)>,
 }
 
 #[derive(Resource, Default)]
@@ -30,7 +49,9 @@ struct Whole {
     /// Who stands there, or is on the way.
     who: Option<Person>,
     coming: Option<Coming>,
-    work: Option<Task<Option<Figure>>>,
+    work: Option<Task<Option<Made>>>,
+    /// The pictures of hairs cannot be read: then another cut, and no beard.
+    bald: bool,
 }
 
 pub struct WholePlugin;
@@ -45,15 +66,13 @@ fn send_for(kept: Res<Kept>, switches: Res<Switches>, assets: Res<AssetServer>, 
     if !(kept.is_changed() || whole.who.is_none()) || !switches.on("own_body") {
         return;
     }
-    // Of loose curls the shadow is not worth their picture.
-    let Some(who) = super::maker::folk_of(&kept).now().map(|who| dressed(&nameless(who), true)) else { return };
+    let Some(who) = super::maker::folk_of(&kept).now().map(|who| dressed(&nameless(who), whole.bald)) else { return };
     if whole.who.as_ref() == Some(&who) {
         return;
     }
     let pieces = pieces(&who)
         .into_iter()
-        // Nobody sees eyes and lashes in a shadow.
-        .filter(|p| !matches!(p.follows, Follows::Eye(..)) && p.called != "Lashes")
+        .chain(more_hands(&who))
         .map(|p| {
             let file = format!("things/people/{}.glb", p.file);
             (assets.load(GltfAssetLabel::Primitive { mesh: p.shape, primitive: 0 }.from_asset(file.clone())), assets.load(format!("{file}#Material{}/std", p.paint)), p)
@@ -61,7 +80,9 @@ fn send_for(kept: Res<Kept>, switches: Res<Switches>, assets: Res<AssetServer>, 
         .map(|(mesh, paint, p)| (p, mesh, paint))
         .collect();
     whole.work = None;
-    whole.coming = Some(Coming { who: who.clone(), kit: assets.load("things/people/kit.folk"), pieces });
+    let layers = LAYERS.map(|l| numbers(&assets, format!("things/people/skin/{}-{l}.png", who.from)));
+    let hairs = hairs_of(&who).into_iter().map(|name| (name, numbers(&assets, format!("things/people/page/{name}.png")))).collect();
+    whole.coming = Some(Coming { kit: assets.load("things/people/kit.folk"), pieces, layers, shine: shines(&assets, &who.from), hairs, who: who.clone() });
     whole.who = Some(who);
 }
 
@@ -70,11 +91,17 @@ fn shape(
     assets: Res<AssetServer>,
     mut whole: ResMut<Whole>,
     (kits, meshes, paints): (Res<Assets<KitFile>>, Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
+    mut images: ResMut<Assets<Image>>,
 ) {
     if let Some(done) = whole.work.as_mut().and_then(check_ready) {
         whole.work = None;
         match done {
-            Some(figure) => commands.insert_resource(figure),
+            Some(made) => {
+                for (place, picture) in made.pictures {
+                    _ = images.insert(place.id(), picture);
+                }
+                commands.insert_resource(made.figure);
+            }
             None => warn!("one's own body could not be shaped: one goes without"),
         }
     }
@@ -85,12 +112,24 @@ fn shape(
         whole.coming = None;
         return;
     }
+    if coming.hairs.iter().any(|(_, h)| lost(h.clone().untyped())) {
+        // Asked for once more, without them.
+        (whole.coming, whole.who, whole.bald) = (None, None, true);
+        return;
+    }
     let Some(kit) = kits.get(&coming.kit) else { return };
+    let faceless = coming.layers.iter().chain([&coming.shine]).any(|h| lost(h.clone().untyped()));
+    if !faceless && !coming.layers.iter().chain([&coming.shine]).all(|h| images.contains(h)) || !coming.hairs.iter().all(|(_, h)| images.contains(h)) {
+        return;
+    }
     let ready: Option<Vec<_>> = coming.pieces.iter().map(|(p, m, paint)| Some((p.clone(), meshes.get(m)?.clone(), paints.get(paint)?.clone()))).collect();
     let Some(ready) = ready else { return };
     let (kit, who) = (kit.0.clone(), coming.who.clone());
+    let layers = if faceless { None } else { Layers::read(coming.layers.each_ref().map(|h| images.get(h).expect("just seen"))) };
+    let raw: Vec<_> = coming.hairs.iter().filter_map(|(name, h)| Some((*name, images.get(h)?.clone()))).collect();
+    let face = Face { layers, shine: coming.shine.clone(), coat: std::array::from_fn(|_| images.reserve_handle()), hairs: raw.iter().map(|(name, _)| (*name, images.reserve_handle())).collect() };
     whole.coming = None;
-    whole.work = Some(AsyncComputeTaskPool::get().spawn(async move { made(&kit, who, ready) }));
+    whole.work = Some(AsyncComputeTaskPool::get().spawn(async move { made(&kit, who, ready, face, raw) }));
 }
 
 /// The body is seen once the card can draw all of it: some pictures after it was hung up nothing is waited for any more. Land that
@@ -103,12 +142,12 @@ fn show(time: Res<Time<Real>>, figure: Option<Res<Figure>>, programs: Option<Res
     }
     since.1 += time.delta_secs();
     since.0 = if programs.is_none_or(|p| p.over()) { since.0 + 1 } else { 0 };
-    if since.0 > 20 && since.1 > 0.5 || since.1 > 5.0 {
+    if since.0 > 20 && since.1 > 0.5 || since.1 > 30.0 {
         shown.whole = true;
     }
 }
 
-fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>) -> Option<Figure> {
+fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, face: Face, raw: Vec<(&'static str, Image)>) -> Option<Made> {
     let goes = kit.goes(&who)?;
     let begin = kit.joints(&goes);
     let begin: Option<Vec<Vec3>> = BONES.iter().map(|name| begin.iter().find(|(n, _)| n == name).map(|(_, at)| *at)).collect();
@@ -120,7 +159,10 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>) -> 
     let mut kept = vec![];
     for (piece, mesh, paint) in parts {
         let head = piece.follows != Follows::Dress;
-        let bound = (mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX).cloned(), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT).cloned());
+        let mut bound = (mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX).cloned(), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT).cloned());
+        if let (Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (&mut bound.0, &mut bound.1) {
+            soften(&mesh, index, weight);
+        }
         if !head && (bound.0.is_none() || bound.1.is_none()) {
             return None;
         }
@@ -128,7 +170,15 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>) -> 
         ties.push((piece, Some(Arc::new(part))));
         kept.push((head, bound, paint));
     }
-    let shaped = work_out(kit, who, ties, None, None)?;
+    let shaped = work_out(kit, who.clone(), ties, face.layers.map(Arc::new), None)?;
+    let mut pictures: Vec<_> = face.hairs.iter().zip(raw).filter_map(|((_, place), (_, raw))| Some((place.clone(), strands(&raw)?))).collect();
+    let mut coat = None;
+    if let Some((_, new)) = shaped.painted {
+        let [skin, relief, eye] = &face.coat;
+        pictures.extend([(skin.clone(), new.skin), (eye.clone(), new.eye)]);
+        pictures.extend(new.relief.map(|r| (relief.clone(), r)));
+        coat = Some(&face.coat);
+    }
     let pieces = shaped
         .pieces
         .into_iter()
@@ -146,18 +196,107 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>) -> 
             if let Some(VertexAttributeValues::Float32x3(points)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
                 points.iter_mut().for_each(|p| *p = p.map(|v| v * size));
             }
-            if let Some(rough) = piece.rough {
-                (paint.perceptual_roughness, paint.double_sided, paint.cull_mode) = (rough, true, None);
-            }
-            Some(body::Piece { mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head })
+            let hairs = painted_hairs(&piece.file).and_then(|(name, _)| face.hairs.iter().find(|h| h.0 == name)).map(|h| &h.1);
+            colour(&piece, &who, &mut paint, coat, Some(&face.shine), hairs);
+            let fine = matches!(piece.follows, Follows::Eye(..)) || piece.called == "Lashes";
+            let own_gloves = who.hands.is == "leather_gloves";
+            let hand = match piece.called {
+                "Hand_Bare_L" => Some(body::Hand(0, body::OPEN)),
+                "Hand_Bare_R" => Some(body::Hand(1, body::OPEN)),
+                "Hand_Grip_L" | "Glove_Grip_L" => Some(body::Hand(0, body::CLOSED)),
+                "Hand_Grip_R" | "Glove_Grip_R" => Some(body::Hand(1, body::CLOSED)),
+                "Glove_Rest_L" => Some(body::Hand(0, if own_gloves { body::OPEN | body::GLOVED } else { body::GLOVED })),
+                "Glove_Rest_R" => Some(body::Hand(1, body::OPEN)),
+                _ => None,
+            };
+            Some(body::Piece { hand, mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine })
         })
         .collect();
-    Some(Figure { pieces, joints, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size) })
+    Some(Made { figure: Figure { pieces, joints, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size) }, pictures })
+}
+
+/// Where a sleeve is grown together with the side of a jersey, one corner of a triangle goes with the arm and the next with the
+/// chest: a raised arm would tear it into rags. There the pull is shared out over a hand's width, and it folds.
+fn soften(mesh: &Mesh, index: &mut [[u16; 4]], weight: &mut [[f32; 4]]) {
+    const JUMPS: f32 = 0.35;
+    const ROUND: usize = 7;
+    const TIMES: usize = 24;
+    let Some(points) = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) else { return };
+    let Some(corners) = mesh.indices().map(|i| i.iter().collect::<Vec<_>>()) else { return };
+    // Corners at one place are one, though they are painted differently.
+    let mut places = std::collections::HashMap::new();
+    let of: Vec<usize> = points
+        .iter()
+        .map(|p| {
+            let next = places.len();
+            *places.entry(p.map(|v| (v * 20_000.0).round() as i32)).or_insert(next)
+        })
+        .collect();
+    let mut pull = vec![[0.0_f32; BONES.len()]; places.len()];
+    for (i, place) in of.iter().enumerate() {
+        pull[*place] = [0.0; BONES.len()];
+        for k in 0..4 {
+            pull[*place][index[i][k] as usize] += weight[i][k];
+        }
+    }
+    let mut beside = vec![vec![]; places.len()];
+    for t in corners.chunks_exact(3) {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (a, b) = (of[a], of[b]);
+            if a != b {
+                beside[a].push(b);
+                beside[b].push(a);
+            }
+        }
+    }
+    let jump = |a: &[f32; BONES.len()], b: &[f32; BONES.len()]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum::<f32>() * 0.5;
+    let mut soft: Vec<bool> = (0..pull.len()).map(|a| beside[a].iter().any(|b| jump(&pull[a], &pull[*b]) > JUMPS)).collect();
+    if !soft.contains(&true) {
+        return;
+    }
+    for _ in 0..ROUND {
+        let was = soft.clone();
+        (0..was.len()).filter(|a| was[*a]).for_each(|a| beside[a].iter().for_each(|b| soft[*b] = true));
+    }
+    for _ in 0..TIMES {
+        let was = pull.clone();
+        for a in (0..was.len()).filter(|a| soft[*a] && !beside[*a].is_empty()) {
+            for bone in 0..BONES.len() {
+                let round = beside[a].iter().map(|b| was[*b][bone]).sum::<f32>() / beside[a].len() as f32;
+                pull[a][bone] = (was[a][bone] + round) * 0.5;
+            }
+        }
+    }
+    for (i, place) in of.iter().enumerate().filter(|(_, p)| soft[**p]) {
+        let mut most: Vec<(usize, f32)> = pull[*place].iter().copied().enumerate().collect();
+        most.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let all: f32 = most[..4].iter().map(|m| m.1).sum();
+        for k in 0..4 {
+            (index[i][k], weight[i][k]) = (most[k].0 as u16, most[k].1 / all.max(1e-6));
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seam_between_two_bones_is_shared_out() {
+        // A strip of cloth, half of it tied to one bone and half to another.
+        let n = 60;
+        let points: Vec<[f32; 3]> = (0..n).flat_map(|i| [[i as f32 * 0.01, 0.0, 0.0], [i as f32 * 0.01, 0.01, 0.0]]).collect();
+        let corners: Vec<u32> = (0..n - 1).flat_map(|i| [2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2].map(|c| c as u32)).collect();
+        let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points).with_inserted_indices(bevy::mesh::Indices::U32(corners));
+        let mut index: Vec<[u16; 4]> = (0..2 * n).map(|i| [if i < n { 2 } else { 7 }, 0, 0, 0]).collect();
+        let mut weight = vec![[1.0, 0.0, 0.0, 0.0]; 2 * n];
+        soften(&mesh, &mut index, &mut weight);
+        let arm = |i: usize| (0..4).filter(|k| index[i][*k] == 7).map(|k| weight[i][k]).sum::<f32>();
+        assert!((0..n - 1).all(|i| (arm(2 * i) - arm(2 * i + 2)).abs() < 0.2), "{:?}", (20..40).map(|i| arm(2 * i)).collect::<Vec<_>>());
+        assert!(weight.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-4));
+        // Far from the seam nothing has changed.
+        assert_eq!((arm(0), arm(2 * n - 1)), (0.0, 1.0));
+    }
 
     /// The weights in the file call bones by number.
     #[test]
@@ -169,11 +308,57 @@ mod tests {
         assert_eq!(names, BONES);
     }
 
+    /// The model's arms are spread, everybody's own hang: the opening of the fist turns with them, and `IN_FIST` has to follow.
+    #[test]
+    fn a_handle_goes_through_everybodys_fist() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let kit = Kit::read(&std::fs::read(root.join("assets/things/people/kit.folk")).unwrap()).unwrap();
+        let glb = std::fs::read(root.join("assets/things/people/page/wardrobe.glb")).unwrap();
+        let long = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let said: serde_json::Value = serde_json::from_slice(&glb[20..20 + long]).unwrap();
+        let bin = &glb[28 + long..];
+        for (shape, arm, name) in [(16_usize, 0_usize, "Hand_Grip_L"), (17, 1, "Hand_Grip_R"), (5, 0, "Glove_Grip_L"), (6, 1, "Glove_Grip_R")] {
+            assert_eq!(said["meshes"][shape]["name"], name);
+            let acc = &said["accessors"][said["meshes"][shape]["primitives"][0]["attributes"]["POSITION"].as_u64().unwrap() as usize];
+            let view = &said["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+            let [at, more, step, n] = [&view["byteOffset"], &acc["byteOffset"], &view["byteStride"], &acc["count"]].map(|v| v.as_u64().map(|v| v as usize));
+            let from = at.unwrap_or(0) + more.unwrap_or(0);
+            let points: Vec<Vec3> = (0..n.unwrap()).map(|i| Vec3::from(std::array::from_fn(|k| f32::from_le_bytes(bin[from + i * step.unwrap_or(12) + k * 4..][..4].try_into().unwrap())))).collect();
+            let blank = points.len();
+            let part = super::super::kit::Part::new(&kit, Follows::Dress, points.clone(), vec![Vec3::Y; blank], vec![Vec4::ONE; blank], vec![], vec![]);
+            for who in super::super::folk::looks() {
+                let goes = kit.goes(who).unwrap();
+                let wrist = kit.joints(&goes).iter().find(|(n, _)| *n == BONES[crate::world::gait::HANDS[arm]]).unwrap().1;
+                let size = EYE_HEIGHT / goes.eyes_at();
+                let new = part.shaped(&goes).0;
+                let side = arm as f32 * 2.0 - 1.0;
+                let hole = crate::world::postures::IN_FIST * Vec3::new(side, 1.0, 1.0);
+                // Seen along the handle: how near anything comes to its middle, and whether something is on every side.
+                let mut near = f32::MAX;
+                let mut round = [f32::MAX; 8];
+                for p in &new {
+                    let off = (Vec3::from(*p) - wrist) * size - hole;
+                    if off.z.abs() > 0.045 || off.y > 0.045 {
+                        continue;
+                    }
+                    let far = off.truncate().length();
+                    let way = ((off.y.atan2(off.x * side) / std::f32::consts::TAU).rem_euclid(1.0) * 8.0) as usize % 8;
+                    near = near.min(far);
+                    round[way] = round[way].min(far);
+                }
+                let sides = round.iter().filter(|r| **r < 0.045).count();
+                // The handle is 19 mm thick to each side: fingers press on it a little. A glove's thumb lies across.
+                assert!(sides >= 6 && (near > 0.010 || name.starts_with("Glove")), "{name} of {}: {near} m, on {sides} of 8 sides", who.name);
+            }
+        }
+    }
+
     #[test]
     fn everybody_has_all_their_bones_and_eyes_at_the_view() {
         let kit = Kit::read(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/kit.folk")).unwrap()).unwrap();
         for dice in 0..12 {
-            let figure = made(&kit, Person::anybody(dice), vec![]).unwrap();
+            let face = Face { layers: None, coat: default(), shine: default(), hairs: vec![] };
+            let figure = made(&kit, Person::anybody(dice), vec![], face, vec![]).unwrap().figure;
             assert!(figure.eyes.y == EYE_HEIGHT && figure.joints.iter().all(|j| (0.0..1.6).contains(&j.y)), "{:?}", figure.joints);
         }
     }

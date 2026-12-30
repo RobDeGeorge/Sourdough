@@ -40,4 +40,6 @@ fresh; E=(env PATIENCE=4 KIND=build); go; sleep 2; cpu 90; sleep 10; t "a build 
 fresh; E=(env PATIENCE=4 KIND=game); go; sleep 2; cpu 90; sleep 10; t "a game does" "kill -0 $P"; end; E=(env)
 fresh; touch m; E=(env KIND=build MEASURES=$R/m); go; sleep 1.5; end; t "no build beside a measuring" "[ $code = 75 ]"; echo build-ok > m; go; sleep 2; t "with build-ok there is" runs; :> m; sleep 2.5; t "and without again it stands" stands; end
 echo build-ok > m; mem 10; go; sleep 1.5; end; t "beside it 12 GB are needed" "[ $code = 78 ]"; mem 20; E=(env KIND=game MEASURES=$R/m); go; sleep 1.5; end; t "build-ok is for no game" "[ $code = 75 ]"; rm -f m; E=(env)
+HOT=0; fresh; mkdir -p hw/hwmon0; cpu 100; echo 96 > heat; go; sleep 2.5; t "no limit: 100 C runs on" runs; rm hw/hwmon0/temp1_input; :> heat; sleep 2.5; t "no limit: silence stops nothing" runs
+touch game; sleep 2.5; t "no limit: a game stops it all the same" stands; rm game; echo "the owner has set BUSY" > home/.hold; sleep 2.5; t "no limit: BUSY too" stands; end; HOT=""
 echo "$ok right, $bad wrong"; rm -rf "$R"; [ $bad = 0 ]

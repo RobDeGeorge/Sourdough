@@ -3,15 +3,19 @@
 //! Dear: whatever is in view there is drawn a second time. So an eye only draws while its portal is seen.
 
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::{Exposure, Hdr, RenderTarget};
+use bevy::camera::primitives::Frustum;
+use bevy::camera::visibility::VisibilitySystems;
+use bevy::camera::{CameraProjection, CameraUpdateSystems, Exposure, Hdr, RenderTarget, SubCameraView, Viewport};
+use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::light::NotShadowCaster;
+use bevy::light::{NotShadowCaster, SimulationLightSystems};
 use bevy::mesh::MeshVertexBufferLayoutRef;
-use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey, ScreenSpaceTransmission};
 use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureFormat};
 use bevy::shader::ShaderRef;
+use bevy::shape::ViewFrustum;
 use bevy::transform::TransformSystems;
 
 use super::portal::{HALF, Portal, Way};
@@ -29,6 +33,8 @@ pub struct Portals(pub [Option<Portal>; 2]);
 const SHARP: f32 = 0.75;
 /// Further away than this one sees only its glow.
 const SEEN: f32 = 45.0;
+/// Dots to spare round the piece of the picture that an opening covers: its rim breathes a little.
+const SPARE: f32 = 4.0;
 /// In front of the wall, or the two would fight for the same place.
 const OFF: f32 = 0.012;
 const COLOURS: [Vec3; 2] = [Vec3::new(0.10, 0.45, 1.0), Vec3::new(1.0, 0.42, 0.06)];
@@ -76,7 +82,12 @@ impl Plugin for SeeThroughPlugin {
             // Before the body takes its next step: `through.rs` asks where they are.
             .add_systems(PreUpdate, move_along)
             .add_systems(Update, set_up.run_if(resource_exists::<CurrentArea>))
-            .add_systems(PostUpdate, (look.after(CameraSystems).before(TransformSystems::Propagate), wet_eyes.run_if(resource_exists::<CurrentArea>)));
+            .add_systems(PostUpdate, (
+                look.after(CameraSystems).before(TransformSystems::Propagate).before(CameraUpdateSystems),
+                wet_eyes.run_if(resource_exists::<CurrentArea>),
+                whole_lens.after(CameraUpdateSystems).before(VisibilitySystems::UpdateFrusta).before(SimulationLightSystems::UpdateDirectionalLightCascades),
+                only_what_is_seen.after(VisibilitySystems::UpdateFrusta).before(VisibilitySystems::CheckVisibility),
+            ));
     }
 }
 
@@ -98,14 +109,14 @@ fn set_up(
     open: Res<Portals>,
     switches: Res<Switches>,
     there: Query<(), With<Opening>>,
-    player: Option<Single<(&Projection, Option<&Exposure>), With<PlayerCamera>>>,
+    player: Option<Single<(&Projection, Option<&Exposure>, Has<DepthPrepass>, Option<&ScreenSpaceTransmission>), With<PlayerCamera>>>,
     (mut meshes, mut images, mut paints): (ResMut<Assets<Mesh>>, ResMut<Assets<Image>>, ResMut<Assets<PortalMaterial>>),
 ) {
     let Some(player) = player else { return };
     if !there.is_empty() || open.0.iter().all(Option::is_none) || !switches.on("portals") {
         return;
     }
-    let (lens, light) = *player;
+    let (lens, light, depth, behind) = *player;
     // A little larger than the opening: the glow goes past the rim.
     let lists = super::blocks::lists(&switches);
     let sheet = meshes.add(Rectangle::from_size(HALF * 2.0 * 1.25));
@@ -125,7 +136,14 @@ fn set_up(
             // Whoever sees themselves through it sees all of themselves.
             RenderLayers::from_layers(&[0, super::lights::OTHERS]),
         ));
-        // As the player's own eye has it: whatever is drawn is made ready for that.
+        // All that the player's own eye has and that a program for the card goes by: whatever is drawn is made ready for
+        // that. Without these two nearly every program was made a second time, and the game stood still for seconds.
+        if depth {
+            eye.insert(DepthPrepass);
+        }
+        if let Some(behind) = behind {
+            eye.insert(behind.clone());
+        }
         if lists {
             eye.insert(NoIndirectDrawing);
         }
@@ -174,7 +192,63 @@ fn look(
             if images.get(&paint.seen).is_some_and(|now| now.size() != want) {
                 _ = images.insert(&paint.seen.clone(), picture(want));
             }
+            // Only the piece that the opening covers: the picture round it was drawn for nothing, and cost as much as the world itself.
+            let clip = lens.get_clip_from_view() * eye.to_matrix().inverse();
+            let Some((corner, wide)) = piece(&clip, &at, want) else {
+                draws.is_active = false;
+                continue;
+            };
+            draws.viewport = Some(Viewport { physical_position: corner, physical_size: wide, ..default() });
+            draws.sub_camera_view = Some(SubCameraView { full_size: want, offset: corner.as_vec2(), size: wide });
         }
+    }
+}
+
+/// The piece of a picture this large that an opening covers: its upper left corner and how large it is, in dots. All of it
+/// if part of the opening is beside or behind the eye; nothing if it is outside.
+fn piece(clip_from_world: &Mat4, opening: &Transform, picture: UVec2) -> Option<(UVec2, UVec2)> {
+    let full = picture.as_vec2();
+    let (mut least, mut most) = (Vec2::MAX, Vec2::MIN);
+    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        let at = *clip_from_world * opening.transform_point(Vec3::new(x * HALF.x, y * HALF.y, 0.0) * 1.02).extend(1.0);
+        if at.w < 0.05 {
+            return Some((UVec2::ZERO, picture));
+        }
+        let dot = (at.xy() / at.w * Vec2::new(0.5, -0.5) + 0.5) * full;
+        (least, most) = (least.min(dot), most.max(dot));
+    }
+    let least = (least - SPARE).floor().max(Vec2::ZERO);
+    let most = (most + SPARE).ceil().min(full);
+    if (most - least).min_element() < 1.0 {
+        return None;
+    }
+    let (corner, mut wide) = (least.as_uvec2(), (most - least).as_uvec2());
+    // By a square painted_depth.wesl knows a lamp.
+    if wide.x == wide.y && wide.x > 1 {
+        wide.x -= 1;
+    }
+    Some((corner, wide))
+}
+
+/// The engine makes a lens as wide as the piece it draws. The sun's shadows go by the lens and not by the piece, so it
+/// gets back the width it has.
+fn whole_lens(player: Option<Single<&Projection, With<PlayerCamera>>>, mut eyes: Query<(&mut Projection, &Camera), (With<Eye>, Without<PlayerCamera>)>) {
+    let Some(Projection::Perspective(own)) = player.map(|p| p.into_inner()) else { return };
+    for (mut lens, camera) in &mut eyes {
+        if camera.is_active && let Projection::Perspective(lens) = &mut *lens {
+            lens.aspect_ratio = own.aspect_ratio;
+        }
+    }
+}
+
+/// And what lies outside the piece need not go to the card at all.
+fn only_what_is_seen(mut eyes: Query<(&mut Frustum, &GlobalTransform, &Projection, &Camera), With<Eye>>) {
+    for (mut frustum, at, lens, camera) in &mut eyes {
+        if !camera.is_active || camera.sub_camera_view.is_none() {
+            continue;
+        }
+        let clip = camera.clip_from_view() * at.affine().inverse();
+        *frustum = Frustum(ViewFrustum::from_clip_from_world_custom_far(&clip, &at.translation(), &at.back(), lens.far()));
     }
 }
 
@@ -226,7 +300,6 @@ fn in_view(portal: &Portal, eye: &Transform, lens: &PerspectiveProjection) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::camera::CameraProjection;
 
     #[test]
     fn open_portals_stay_where_they_are_in_the_land() {
@@ -277,6 +350,33 @@ mod tests {
         assert!(!from(-5.0, Vec3::X), "from behind the wall");
         assert!(!from(80.0, Vec3::NEG_X), "too far");
         assert!(from(1.0, Vec3::X), "one stands in it");
+    }
+}
+
+#[cfg(test)]
+mod pieces {
+    use super::*;
+
+    #[test]
+    fn only_the_opening_is_drawn_and_all_of_it() {
+        let lens = PerspectiveProjection { fov: 1.0, aspect_ratio: 16.0 / 9.0, ..default() };
+        let (picture, eye) = (UVec2::new(1440, 810), Transform::from_xyz(0.0, 1.6, 0.0));
+        let clip = lens.get_clip_from_view() * eye.to_matrix().inverse();
+        let ahead = |x: f32, z: f32| piece(&clip, &Transform::from_xyz(x, 1.6, z), picture);
+        let (corner, wide) = ahead(0.0, -4.0).unwrap();
+        // Right in the middle, and as high as the lens says.
+        assert!(((corner * 2 + wide).as_ivec2() - picture.as_ivec2()).abs().max_element() <= 2, "{corner} {wide}");
+        let high = HALF.y * 2.0 * 1.02 / (8.0 * 0.5f32.tan()) * 810.0;
+        assert!((wide.y as f32 - high - 2.0 * SPARE).abs() < 3.0, "{wide} for {high}");
+        assert!(wide.x * wide.y * 8 < picture.x * picture.y, "{wide}");
+        assert_eq!(ahead(0.0, 0.0), Some((UVec2::ZERO, picture)), "one stands in it");
+        assert_eq!(ahead(30.0, -4.0), None);
+        let (corner, wide) = ahead(-4.0, -4.0).unwrap();
+        assert!(corner.x == 0 && corner.x + wide.x < 400, "{corner} {wide}");
+        for k in 0..200 {
+            let (corner, wide) = ahead(k as f32 * 0.01, -2.0 - k as f32 * 0.05).unwrap();
+            assert!(wide.x != wide.y && (corner + wide).cmple(picture).all(), "{corner} {wide}");
+        }
     }
 }
 

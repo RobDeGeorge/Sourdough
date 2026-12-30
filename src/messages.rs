@@ -212,7 +212,6 @@ pub enum ToUi {
         /// The name of what one carries.
         hand: Option<String>,
     },
-    Interact { id: String },
     /// Something made a noise. `web/sound.js` knows the names.
     /// `way` points to it from the player's head, in the world.
     Sound { what: &'static str, gain: f32, way: [f32; 3] },

@@ -23,6 +23,8 @@ use crate::switches::Switches;
 
 /// Questions to the world for every picture, and how often a second what was found is passed on.
 const RAYS: usize = 110;
+/// Milliseconds a picture they may take: where a ray is dear, fewer are asked, and what is heard settles a little later.
+const MAY_TAKE: f32 = 0.38;
 const RATE: f32 = 20.0;
 /// What sounded once is followed for so many seconds: by then its echoes are over.
 const ONCE: f32 = 1.6;
@@ -175,6 +177,8 @@ struct Space {
     next: u64,
     wait: f32,
     was: bool,
+    /// Milliseconds for one ray, as it has been lately.
+    dear: f32,
     /// Milliseconds, pictures, rays: for the log.
     cost: (f32, u32, u64),
 }
@@ -187,7 +191,7 @@ pub struct RealSpacePlugin;
 
 impl Plugin for RealSpacePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Space { tracer: Tracer::new(17), once: Vec::new(), next: ONCES, wait: 0.0, was: false, cost: (0.0, 0, 0) })
+        app.insert_resource(Space { tracer: Tracer::new(17), once: Vec::new(), next: ONCES, wait: 0.0, was: false, dear: 0.007, cost: (0.0, 0, 0) })
             .init_resource::<Lasting>()
             .add_message::<Sounded>()
             .add_systems(OnEnter(AppState::Building), |mut space: ResMut<Space>, mut lasting: ResMut<Lasting>| {
@@ -251,8 +255,13 @@ fn follow(
     sources.sort_by(|a, b| Vec3::from(a.at).distance_squared(ear).total_cmp(&Vec3::from(b.at).distance_squared(ear)));
     sources.truncate(MOST);
     let (began, asked) = (std::time::Instant::now(), space.tracer.asked);
-    space.tracer.listen(&walls, ear.to_array(), &sources, RAYS, dt);
-    space.cost.0 += began.elapsed().as_secs_f32() * 1000.0;
+    let rays = ((MAY_TAKE / space.dear) as usize).clamp(24, RAYS);
+    space.tracer.listen(&walls, ear.to_array(), &sources, rays, dt);
+    let took = began.elapsed().as_secs_f32() * 1000.0;
+    // One picture in which the processor was wanted elsewhere says little.
+    let dear = (took / rays as f32).min(space.dear * 2.0);
+    space.dear = (space.dear + (dear - space.dear) * 0.05).max(1e-4);
+    space.cost.0 += took;
     space.cost.1 += 1;
     space.cost.2 += space.tracer.asked - asked;
     if space.cost.1 == 300 {

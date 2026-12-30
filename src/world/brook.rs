@@ -397,6 +397,8 @@ impl Material for BrookMaterial {
 #[derive(Component)]
 struct Foot {
     at: Vec3,
+    /// Along the line on which it comes down.
+    side: Vec3,
     /// Away from the cliff.
     out: Vec3,
     due: f32,
@@ -562,7 +564,7 @@ fn flow(
         // Never left out for being out of sight: so the card's program for it is made while the loader waits,
         // and nobody comes to a pond without its surface. It is a few small sheets.
         brook.with_child((Mesh3d(meshes.add(running(s))), MeshMaterial3d(paint.clone()), NotShadowCaster, NoFrustumCulling));
-        for (mesh, of) in [(standing(&s.pool, foot(s), false), &s.pool)].into_iter().chain(s.spring.as_ref().map(|p| (standing(p, None, true), p))) {
+        for (mesh, of) in [(standing(&s.pool, Struck::of(s), false), &s.pool)].into_iter().chain(s.spring.as_ref().map(|p| (standing(p, None, true), p))) {
             let sheet = Mesh3d(meshes.add(mesh));
             let mut plain = brook.commands();
             let plain = plain.spawn((sheet.clone(), MeshMaterial3d(paint.clone()), Visibility::default(), NotShadowCaster, NoFrustumCulling)).id();
@@ -573,12 +575,12 @@ fn flow(
             }
             brook.add_child(plain);
         }
-        if let Some(at) = foot(s) {
+        if let Some(struck) = Struck::of(s) {
             // Kept where it can be changed: `boil` moves it.
-            let mesh = boiling(&s.pool, at).mesh_kept();
+            let mesh = boiling(&s.pool, struck).mesh_kept();
             let paint = paints.add(BrookMaterial { on_top: true, ..BrookMaterial::new(&area) });
-            brook.with_child((Boil { foot: at, flat: s.pool.middle.y + 0.012 }, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), NotShadowCaster, NoFrustumCulling));
-            brook.insert(Foot { at, out: (s.pool.middle - at).with_y(0.0).normalize_or_zero(), due: 0.0, turn: 0 });
+            brook.with_child((Boil { struck, flat: s.pool.middle.y + 0.012 }, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), NotShadowCaster, NoFrustumCulling));
+            brook.insert(Foot { at: struck.foot, side: Vec3::new(struck.side.x, 0.0, struck.side.y), out: (s.pool.middle - struck.foot).with_y(0.0).normalize_or_zero(), due: 0.0, turn: 0 });
         }
     }
     if !plan.stills.is_empty() {
@@ -599,6 +601,29 @@ fn drop(a: Vec3, b: Vec3) -> f32 {
 /// The end of the last steep piece.
 pub(super) fn foot(s: &Stream) -> Option<Vec3> {
     s.line.windows(2).rev().find(|w| drop(w[0], w[1]) > 0.85).map(|w| w[1])
+}
+
+/// Where a fall comes down on its pool: not in a point but along a line across it, as wide as its strands hang.
+#[derive(Clone, Copy)]
+struct Struck {
+    foot: Vec3,
+    side: Vec2,
+}
+
+/// So far to either side of its middle it comes down, in metres.
+const LANDS: f32 = 1.2;
+
+impl Struck {
+    fn of(s: &Stream) -> Option<Self> {
+        let w = s.line.windows(2).rev().find(|w| drop(w[0], w[1]) > 0.85)?;
+        Some(Self { foot: w[1], side: (w[1] - w[0]).with_y(0.0).cross(Vec3::Y).xz().normalize_or(Vec2::X) })
+    }
+
+    /// How far a place on the water is from there (x and z), and which way that leads.
+    fn off(&self, at: Vec2) -> Vec2 {
+        let off = at - self.foot.xz();
+        off - self.side * off.dot(self.side).clamp(-LANDS, LANDS)
+    }
 }
 
 impl Still {
@@ -896,18 +921,22 @@ const OUT: usize = 18;
 
 /// White water round the foot of a fall, on the pool: a low restless heap in the middle, foam that drifts out from it.
 /// The first number says how much of it there is (none on the banks), the second how far out, the last that it is this.
-fn boiling(pool: &Still, foot: Vec3) -> Sheet {
+fn boiling(pool: &Still, struck: Struck) -> Sheet {
     let mut sheet = Sheet::default();
     for r in 0..OUT {
         // Close together where it heaves.
         let far = (r as f32 / (OUT - 1) as f32).powf(1.5) * BOILS;
         for k in 0..ROUND {
             let way = Vec2::from_angle(k as f32 / ROUND as f32 * std::f32::consts::TAU);
-            let at = Vec3::new(foot.x + way.x * far, pool.middle.y + 0.012, foot.z + way.y * far);
+            // Round the whole line on which it comes down: half of these places lie beside the ends of that.
+            let from = struck.foot.xz() + struck.side * LANDS * (way.dot(struck.side) * 1.4).clamp(-1.0, 1.0);
+            let at = from + way * far;
+            let own = at - struck.foot.xz();
+            let at = Vec3::new(at.x, pool.middle.y + 0.012, at.y);
             sheet.at.push(at.into());
             sheet.up.push([0.0, 1.0, 0.0]);
             sheet.known.push([smooth((0.97 - pool.out(at)) / 0.10), far / BOILS, 1.0, BOIL]);
-            sheet.uv.push([way.x * far, way.y * far]);
+            sheet.uv.push(own.into());
             sheet.way.push(way.into());
         }
     }
@@ -929,12 +958,12 @@ const BOIL: f32 = -4.0;
 fn heaves(at: Vec2, far: f32, t: f32) -> f32 {
     let heap = (-(far / 0.75).powi(2)).exp();
     let rough = 0.55 * grain(at.x * 2.6 + t * 0.9, at.y * 2.6 - t * 2.3) + 0.45 * grain(at.x * 5.5 - t * 2.7, at.y * 5.5 + t * 3.1);
-    (heap * (0.09 + 0.10 * rough) + 0.028 * rough * (1.0 - far / BOILS).max(0.0)).max(0.0)
+    (heap * (0.11 + 0.15 * rough) + 0.028 * rough * (1.0 - far / BOILS).max(0.0)).max(0.0)
 }
 
 #[derive(Component)]
 struct Boil {
-    foot: Vec3,
+    struck: Struck,
     flat: f32,
 }
 
@@ -942,14 +971,14 @@ struct Boil {
 fn boil(time: Res<Time>, player: Query<&Motion>, boils: Query<(&Boil, &Mesh3d, &GlobalTransform)>, mut meshes: ResMut<Assets<Mesh>>) {
     let Ok(player) = player.single() else { return };
     for (boil, mesh, place) in &boils {
-        if place.transform_point(boil.foot).distance_squared(player.pos) > 40.0 * 40.0 {
+        if place.transform_point(boil.struck.foot).distance_squared(player.pos) > 40.0 * 40.0 {
             continue;
         }
         let Some(mut mesh) = meshes.get_mut(&mesh.0) else { continue };
         let Some(bevy::mesh::VertexAttributeValues::Float32x3(at)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) else { continue };
         for p in at {
-            let from = Vec2::new(p[0] - boil.foot.x, p[2] - boil.foot.z);
-            p[1] = boil.flat + heaves(from, from.length(), time.elapsed_secs_wrapped());
+            let at = Vec2::new(p[0], p[2]);
+            p[1] = boil.flat + heaves(at - boil.struck.foot.xz(), boil.struck.off(at).length(), time.elapsed_secs_wrapped());
         }
     }
 }
@@ -966,15 +995,15 @@ pub(super) fn dark(s: &Still) -> Mesh {
     sheet.mesh()
 }
 
-fn standing(s: &Still, foot: Option<Vec3>, high: bool) -> Mesh {
-    still_sheet(s, foot, high).mesh()
+fn standing(s: &Still, struck: Option<Struck>, high: bool) -> Mesh {
+    still_sheet(s, struck, high).mesh()
 }
 
 /// So many metres from the foot of a fall its rings are seen; the same in `brook.wesl`.
 const RINGS_REACH: f32 = 8.0;
 
 /// The pool or the pond, in rings, white where a fall comes down. `high`: under the open sky, not between banks.
-fn still_sheet(s: &Still, foot: Option<Vec3>, high: bool) -> Sheet {
+fn still_sheet(s: &Still, struck: Option<Struck>, high: bool) -> Sheet {
     const RINGS: [(f32, f32); 9] = [(0.0, POOL_DEEP), (0.2, 1.22), (0.4, 1.09), (0.55, 1.0), (0.7, 0.68), (0.8, 0.46), (0.9, 0.25), (0.96, 0.10), (1.0, 0.0)];
     let mut sheet = Sheet::default();
     let (middle, many) = (s.middle, s.edge.len());
@@ -986,8 +1015,9 @@ fn still_sheet(s: &Still, foot: Option<Vec3>, high: bool) -> Sheet {
             let deep = ring.map_or(deep, |r| r.deep[k]);
             let at = middle + Vec3::new(edge.x - middle.x, 0.0, edge.y - middle.z) * out;
             // How near the foot of the fall is, for the rings that go out from it. The white water there is `boiling`.
-            let torn = foot.map_or(0.0, |f| (1.0 - f.distance(at) / RINGS_REACH).clamp(0.0, 1.0));
-            let way = foot.map_or(Vec2::Y, |f| (at.xz() - f.xz()).normalize_or(Vec2::Y));
+            let off = struck.map(|s| s.off(at.xz()));
+            let torn = off.map_or(0.0, |off| (1.0 - off.length() / RINGS_REACH).clamp(0.0, 1.0));
+            let way = off.map_or(Vec2::Y, |off| off.normalize_or(Vec2::Y));
             sheet.at.push(at.into());
             sheet.up.push([0.0, 1.0, 0.0]);
             // Below nothing in the last place `brook.wesl` takes for water under the open sky, and from there to -2 for the pond's own.
@@ -1020,14 +1050,20 @@ fn splash(time: Res<Time>, player: Query<&Motion>, mut feet: Query<(&mut Foot, &
         foot.turn = foot.turn.wrapping_add(1);
         let turn = foot.turn;
         let r = |i: u32| super::pseudo_rand(turn.wrapping_mul(131).wrapping_add(i));
-        foot.due = 0.05 + 0.05 * r(0);
+        foot.due = 0.035 + 0.035 * r(0);
         let way = Quat::from_rotation_y((r(1) - 0.5) * 4.4) * foot.out;
         let hard = 0.5 + r(2) * r(2);
-        let from = at + way * (0.15 + 0.55 * r(3));
+        // Anywhere on the line where it comes down.
+        let along = foot.side * (r(5) * 2.0 - 1.0) * LANDS;
+        let from = at + along + way * (0.10 + 0.45 * r(3));
         sprays.write(Spray { at: from + Vec3::Y * 0.06, push: way * (0.4 + 0.8 * r(4)) + Vec3::Y * 2.3 * hard, drops: 9, wide: 0.5, mist: 0.0 });
+        // White, low and short: what bursts where it strikes.
+        if turn.is_multiple_of(3) {
+            sprays.write(Spray { at: from + Vec3::Y * 0.05, push: way * 0.5 + Vec3::Y * 1.5 * hard, drops: 10, wide: 0.7, mist: 0.6 });
+        }
         // A thin veil, low over the water: the falling water drives the air before it. Seldom, or it is smoke.
-        if turn % 6 == 0 {
-            mists.write(Dust { at: at + Vec3::Y * 0.20, push: foot.out * 0.8 + Vec3::Y * 0.35, puffs: 1, wide: 1.6 });
+        if turn.is_multiple_of(7) {
+            mists.write(Dust { at: at + along + Vec3::Y * 0.20, push: foot.out * 0.8 + Vec3::Y * 0.35, puffs: 1, wide: 1.6 });
         }
     }
 }
@@ -1129,7 +1165,7 @@ mod tests {
 
     #[test]
     fn it_faces_up_or_out_and_has_no_bad_numbers() {
-        for mesh in [running(&stream()), standing(&stream().pool, foot(&stream()), false)] {
+        for mesh in [running(&stream()), standing(&stream().pool, Struck::of(&stream()), false)] {
             let (at, up) = (numbers(&mesh, Mesh::ATTRIBUTE_POSITION), numbers(&mesh, Mesh::ATTRIBUTE_NORMAL));
             assert!(at.iter().chain(&up).flatten().all(|v| v.is_finite()));
             assert!(up.iter().all(|n| n[1] > -0.05), "water that looks down");
@@ -1184,14 +1220,17 @@ mod tests {
         let falls = faces.chunks(3).filter(|f| f.iter().any(|&v| at[v][1] > foot.y + 0.3) && f.iter().any(|&v| at[v][1] < foot.y + 0.1 && Vec3::from(at[v]).distance(foot) < 4.0));
         let far = falls.flatten().map(|&v| Vec3::from(at[v]).with_y(foot.y).distance(foot)).fold(0.0, f32::max);
         assert!(far > 0.5 && far < 3.2, "{far}");
-        assert!(foam_reaches(&s, foot));
+        assert!(foam_reaches(&s, Struck::of(&s).unwrap()));
+        // Every strand comes down in white water, not only the middle one.
+        let struck = Struck::of(&s).unwrap();
+        assert!(struck.foot == foot && struck.off(foot.xz() + struck.side * LANDS).length() < 0.001 && struck.off(foot.xz() + struck.side * (LANDS + 1.0)).length() > 0.99);
     }
 
     /// The white water lies on the pool, heaves in the middle and never on the bank.
-    fn foam_reaches(s: &Stream, foot: Vec3) -> bool {
-        let sheet = boiling(&s.pool, foot);
+    fn foam_reaches(s: &Stream, struck: Struck) -> bool {
+        let sheet = boiling(&s.pool, struck);
         let dry = sheet.at.iter().zip(&sheet.known).all(|(at, k)| s.pool.out(Vec3::from(*at)) < 0.97 || k[0] == 0.0);
-        dry && (0..50).all(|i| (0.0..0.35).contains(&heaves(Vec2::ZERO, 0.0, i as f32 * 0.1)) && heaves(Vec2::X * BOILS, BOILS, i as f32 * 0.1) < 0.001)
+        dry && (0..50).all(|i| (0.0..0.45).contains(&heaves(Vec2::ZERO, 0.0, i as f32 * 0.1)) && heaves(Vec2::X * BOILS, BOILS, i as f32 * 0.1) < 0.001)
     }
 
     #[test]

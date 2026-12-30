@@ -597,6 +597,33 @@ mod tests {
         assert!(s.ctx.start_rendering_sync().get_channel_data(0).iter().all(|v| v.is_finite()));
     }
 
+    /// The owner's note 82, asked of the sound itself and not only of the number `brook.rs` gives it.
+    #[test]
+    fn their_waterfall_is_faint_at_forty_metres_and_silent_at_eighty() {
+        // As `brook.rs` says it: at its foot, 10, 40 and 80 metres off.
+        // The last is what is heard with the engine there and no fall anywhere: air that stands still is not silence either.
+        // It has to be the engine too, for its beginning throws our dice, and the same air then rustles differently.
+        let no_fall = Takes { brook: true, ..Default::default() };
+        let theirs = Takes { fall: true, ..Default::default() };
+        let [foot, near, far, gone, still] = [(0.80, theirs), (0.29, theirs), (0.033, theirs), (0.0, theirs), (0.0, no_fall)].map(|(fall, takes)| {
+            let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 5, RATE as f32), 11);
+            s.nature(takes);
+            s.at(0.0);
+            s.air(Air { facing: [0.0, 0.0, -1.0], sea_way: [1.0, 0.0, 0.0], fall, fall_way: [0.5, 0.0, -0.86], wave_due: f32::INFINITY, ..Default::default() });
+            for n in 0..120 {
+                s.tick(n as f64 * 0.04);
+            }
+            let all = s.ctx.start_rendering_sync();
+            // The last two seconds: before, it fades in.
+            let sum: f32 = [0, 1].iter().flat_map(|c| all.get_channel_data(*c)[RATE * 3..].iter()).map(|v| v * v).sum();
+            10.0 * (sum / (4 * RATE) as f32).max(1e-12).log10()
+        });
+        println!("dB at the foot {foot:.1}, at 10 m {near:.1}, at 40 m {far:.1}, at 80 m {gone:.1}, no fall {still:.1}");
+        assert!(foot > -50.0, "or there is nothing to hear at all: {foot}");
+        assert!((-40.0..-18.0).contains(&(far - foot)), "faint at 40 m, not gone and not loud: {}", far - foot);
+        assert!((gone - still).abs() < 0.1, "nothing of it at 80 m: {gone} against {still}");
+    }
+
     /// Both, one after the other, for ears and for setting the loudness: `SIDE_BY_SIDE=<folder> cargo test side_by_side -- --ignored`.
     /// Raw stereo f32 at 48000: `<scene>-ours.f32`, `<scene>-engine.f32`.
     #[test]
@@ -617,11 +644,12 @@ mod tests {
             ("sea-near", Air { sea: 0.9, sea_wide: 0.6, ..quiet }),
             ("sea-far", Air { sea: 0.15, sea_wide: 0.3, ..quiet }),
             ("sea-gale", Air { sea: 0.9, sea_wide: 0.6, gale: 1.0, ..quiet }),
-            // As `brook.rs` says it: at its foot, and 10, 20 and 40 metres off.
+            // As `brook.rs` says it: at its foot, and 10, 20, 40 and 80 metres off.
             ("fall-0", Air { fall: 0.80, fall_way: [0.5, 0.0, -0.86], ..quiet }),
             ("fall-10", Air { fall: 0.29, fall_way: [0.5, 0.0, -0.86], ..quiet }),
             ("fall-20", Air { fall: 0.13, fall_way: [0.5, 0.0, -0.86], ..quiet }),
             ("fall-40", Air { fall: 0.033, fall_way: [0.5, 0.0, -0.86], ..quiet }),
+            ("fall-80", Air { fall: 0.0, fall_way: [0.5, 0.0, -0.86], ..quiet }),
         ];
         let write = |name: &str, s: Synth<OfflineAudioContext>| {
             let mut ctx = s.ctx;

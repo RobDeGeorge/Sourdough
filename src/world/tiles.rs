@@ -73,6 +73,20 @@ pub(super) fn hands(name: &str) -> TaskPool {
     TaskPoolBuilder::new().num_threads(many).thread_name(name.to_string()).build()
 }
 
+/// Nobody sees the world yet: until it stands all may take its time and all hands, and no picture is waited for. Then a
+/// pool of its own grows it, for Bevy's own is full of shaders that wait for each other.
+pub(super) fn unseen(state: &Option<Res<State<AppState>>>) -> bool {
+    state.as_ref().is_some_and(|now| *now.get() != AppState::Playing)
+}
+
+/// Seconds of a picture for new land, and how many times more of all else, as long as nobody sees it.
+const PER_FRAME_UNSEEN: f32 = 0.05;
+pub(super) const MORE_UNSEEN: usize = 12;
+pub(super) static EARLY_HANDS: std::sync::LazyLock<TaskPool> = std::sync::LazyLock::new(|| {
+    let many = std::thread::available_parallelism().map_or(1, |all| all.get() / 2).clamp(1, 8);
+    TaskPoolBuilder::new().num_threads(many).thread_name("Early".to_string()).build()
+});
+
 /// Short turf is seen no further than this: `Grown::pieces`.
 const SHORT_ENDS: f32 = 37.0;
 /// Points of grass handed to the graphics card in one picture. Where one comes down to land some twenty
@@ -701,7 +715,7 @@ fn draw(
     raws: Res<Assets<Raw>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut seen: Query<&mut Visibility>,
-    switches: Res<Switches>,
+    (switches, state): (Res<Switches>, Option<Res<State<AppState>>>),
 ) {
     let _watch = super::survey::watch("draw");
     let (Some(plan), Some(sea)) = (plans.get(&land.plan), sea) else { return };
@@ -737,7 +751,7 @@ fn draw(
         }
         land.drawn.insert(s, part);
         changed = true;
-        if began.elapsed().as_secs_f32() > PER_FRAME {
+        if began.elapsed().as_secs_f32() > if unseen(&state) { PER_FRAME_UNSEEN } else { PER_FRAME } {
             break;
         }
     }
@@ -824,18 +838,25 @@ fn on_own_ground(at: Vec3, half: Option<f32>) -> bool {
     half.is_some_and(|half| at.xz().abs().max_element() < half - 1.0)
 }
 
-pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, further: Res<Further>, mut behind: ResMut<Behind>) {
+pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, further: Res<Further>, mut behind: ResMut<Behind>, mut was: Local<[bool; 3]>) {
     let at = eye(&area, &player);
     let plan = plans.get(&land.plan);
     let off = |s: &Square| s.away(at, *origin).hypot(plan.map_or(0.0, |plan| land.high(plan, &raws, at, *s)));
     let near = |s: &Square| s.away(at, *origin) < 100.0;
-    behind.0 = land.wanted.iter().any(|s| near(s) && !land.drawn.contains_key(s))
-        || land.tiles.iter().any(|(t, raw)| near(&Square { wide: 128, x: t.x, y: t.y }) && !raws.contains(raw))
-        || land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at, *origin) < 30.0 && off(s) < 30.0 && !land.grass.get(s).is_some_and(|m| m.enough(off(s), *further)));
+    let why = [
+        land.wanted.iter().any(|s| near(s) && !land.drawn.contains_key(s)),
+        land.tiles.iter().any(|(t, raw)| near(&Square { wide: 128, x: t.x, y: t.y }) && !raws.contains(raw)),
+        land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at, *origin) < 30.0 && off(s) < 30.0 && !land.grass.get(s).is_some_and(|m| m.enough(off(s), *further))),
+    ];
+    behind.0 = why.contains(&true);
+    if *was != why {
+        info!("start: behind with ground {}, tiles {}, grass {}", why[0], why[1], why[2]);
+        *was = why;
+    }
 }
 
 /// Grass, nearest first, a few milliseconds of it each frame.
-fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands, mut whole: ResMut<Land>, mut heaths: Option<ResMut<Heaths>>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
+fn plant((origin, further, state): (Res<Origin>, Res<Further>, Option<Res<State<AppState>>>), mut commands: Commands, mut whole: ResMut<Land>, mut heaths: Option<ResMut<Heaths>>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
     let _watch = super::survey::watch("plant");
     let Some(plan) = plans.get(&whole.plan) else { return };
     let at = eye(&area, &player);
@@ -887,9 +908,11 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
     if idle {
         near.extend(meadows.iter().filter(|(_, m)| m.waits()).map(|(s, _)| *s).min_by(|a, b| away(a).total_cmp(&away(b))));
     }
-    let portion = if idle { HANDED / 8 } else if early { HANDED } else { super::grove::HANDED };
+    let unseen = unseen(&state);
+    let (at_once, per_frame) = if unseen { (MEADOWS_AT_ONCE * MORE_UNSEEN, PER_FRAME_UNSEEN) } else { (MEADOWS_AT_ONCE, PER_FRAME) };
+    let portion = if unseen { HANDED * MORE_UNSEEN } else if idle { HANDED / 8 } else if early { HANDED } else { super::grove::HANDED };
     'all: for (least, s) in [long, 0.0].into_iter().flat_map(|least| near.iter().map(move |s| (least, *s))) {
-        if full && (one_thread || coming >= MEADOWS_AT_ONCE || meadows.get(&s).is_some_and(|m| m.coming.is_some() || m.left.is_some())) {
+        if full && (one_thread || coming >= at_once || meadows.get(&s).is_some_and(|m| m.coming.is_some() || m.left.is_some())) {
             continue;
         }
         let Some(points) = land.points(plan, &raws, s) else { continue };
@@ -906,9 +929,9 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
         }
         let taken = meadow.taken.clone().unwrap_or_default();
         if !one_thread && meadow.left.is_none() {
-            if meadow.coming.is_none() && coming < MEADOWS_AT_ONCE && let Some(kept) = land.keep(plan, &raws, s) {
+            if meadow.coming.is_none() && coming < at_once && let Some(kept) = land.keep(plan, &raws, s) {
                 let (patch, own, floors, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s, land.shaft), Floors::of(&area.def), land.grass_paint.clone(), area.recipes.clone());
-                meadow.coming = Some(if early { &*MEADOW_HANDS } else { AsyncComputeTaskPool::get() }.spawn(async move {
+                meadow.coming = Some(if unseen { &*EARLY_HANDS } else if early { &*MEADOW_HANDS } else { AsyncComputeTaskPool::get() }.spawn(async move {
                     let mut grown = Grown::default();
                     (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, floors, &recipes, &paint, &taken, &mut grown));
                     in_line(grown.pieces(&paint).map(|piece| { let size = piece.0.get_aabb(); (piece, size) }))
@@ -949,7 +972,7 @@ fn plant((origin, further): (Res<Origin>, Res<Further>), mut commands: Commands,
                     None => (meadow.left, meadow.done) = (None, true),
                 }
             }
-            if began.elapsed().as_secs_f32() > PER_FRAME || !one_thread && handed > portion {
+            if began.elapsed().as_secs_f32() > per_frame || !one_thread && handed > portion {
                 full = true;
                 continue 'all;
             }

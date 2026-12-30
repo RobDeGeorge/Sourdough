@@ -8,11 +8,11 @@ use std::collections::BTreeMap;
 
 use super::unattended;
 use super::net::{Heard, Net, base64};
-use crate::area::{AreaHandles, CurrentArea, Held, Lore, Spot};
+use crate::area::{AreaHandles, CurrentArea, Held, Places, Spot};
 use crate::messages::ToUi;
 use crate::state::Ease;
 
-/// Places on the island that are younger than its land, whose own names are in its `lore.json`: the eye and what it looks at.
+/// Places on the island that are younger than its land, whose own names are in its `places.json`: the eye and what it looks at.
 /// tests/views/island_cove_named.json photographs them.
 const LATER: [(&str, [f32; 3], [f32; 3]); 7] = [
     ("lab", [-141.5, 11.6, 5.0], [-132.9, 9.8, -0.2]),
@@ -107,7 +107,7 @@ fn look_once(mut commands: Commands) {
 
 fn hear(
     mut events: MessageReader<ToUi>,
-    lore: Res<Assets<Lore>>,
+    spots: Res<Assets<Places>>,
     handles: Option<Res<AreaHandles>>,
     current: Option<Res<CurrentArea>>,
     time: Res<Time<Real>>,
@@ -125,7 +125,7 @@ fn hear(
             ToUi::Ready { area, name } => {
                 (here.area, here.name) = (area.clone(), name.clone());
                 here.held = current.as_ref().and_then(|c| c.def.held());
-                here.places = named(area, handles.as_ref().and_then(|h| lore.get(&h.lore)).map(|l| l.places.clone()).unwrap_or_default());
+                here.places = named(area, handles.as_ref().and_then(|h| spots.get(&h.places)).map(|l| l.places.clone()).unwrap_or_default());
             }
             ToUi::Facing { turn } => here.turn = *turn,
             ToUi::Hud { mode, pos, target, feet, .. } => {

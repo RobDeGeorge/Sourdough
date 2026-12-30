@@ -37,7 +37,8 @@ why=$(taken); [ -z "$why" ] || { echo "@@busy $why"; exit 75; }
 [ "$(room)" -ge "$least" ] || { echo "@@refused only $(room) GB of disk left, $least must stay"; exit 78; }
 need=6; ! beside || need=12
 [ "$(memory)" -ge $need ] || { echo "@@refused only $(memory) GB of memory free, $need are needed to begin"; exit 78; }
-setsid nice ${CORES:+taskset -c "$CORES"} "$@" & job=$!; parent=$PPID; held=""; since=0; worked=0; last=$SECONDS; told=""; n=0
+# NICE=0 is for measuring a game as it runs for the owner, with the machine taken by `alone`. All that stops us here stays.
+setsid nice -n "${NICE:-10}" ${CORES:+taskset -c "$CORES"} "$@" & job=$!; parent=$PPID; held=""; since=0; worked=0; last=$SECONDS; told=""; n=0
 all() { pkill "$1" -s $job; } # the whole session: some programs, timeout for one, make a group of their own
 over() { trap - EXIT; all -TERM; all -CONT; sleep 2; all -KILL; }
 trap 'over; exit 143' HUP INT TERM; trap over EXIT

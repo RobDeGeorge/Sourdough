@@ -1,0 +1,5 @@
+#!/bin/sh
+# The album of all pictures, on kora only. Its program lies with the server and is not part of this project: scripts/album --help
+A=${MINDTIDE_ALBUM_TOOL:-/home/kora/Dropbox/Oasis/_MyServer/_Mindtide/album.py}
+[ -f "$A" ] || { echo "album: there is none on this computer" >&2; exit 0; }
+ALBUM_PROJECT="$(cd "$(dirname "$0")/.." && pwd)" exec python3 "$A" "$@"

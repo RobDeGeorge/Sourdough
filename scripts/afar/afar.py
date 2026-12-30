@@ -10,13 +10,14 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 WORK = "/home/kora/mindtide-work"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
-HOT = {"zion": 85, "rhea": 92}  # card or processor: there we stand still, and go on below ten less. The owner's numbers (rhea: "yes rhea to 92", 27 December)
-# Which threads are ours, six for each kind of work. On rhea all of ours share two of the slow
-# ones, and that is its limit (measured 27 December): four of them went from 45 to 91 C within two seconds, twenty threads to 100.
+# Card or processor: there we stand still, and go on below ten less; 0 is no limit of ours. The owner's numbers. rhea slows itself down when
+# it is hot: "Can we just let it run hot and have it thermal throttle", 29 December. If it ever switches itself off: back to 92 at once.
+HOT = {"zion": 85, "rhea": 0}
+# Which threads are ours, six for each kind of work. rhea's fast cores are 0 to 11, two threads each. A game has two of them since
+# 29 December: a picture takes 37 ms there instead of 80 on the slow ones. A build or a game alone brings the processor to 94 to 100 C,
+# so nothing goes beside it: `place`.
 CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13", "bake": "0-2,8-10", "blender": "3-5,11-13"},
-         # Blender on rhea: one thread to a fast core is 4 times as quick as two slow ones, and a tenth of the time over the limit.
-         # Four of them came to the same 100 C, and the guard stands still at 92. The game was not measured there, so it stays as it was.
-         "rhea": {"build": "0,2,4,6,8,10", "game": "12,13", "blender": "0,2,4,6,8,10", "pictures": "0,2,4,6,8,10"}}
+         "rhea": {"build": "0,2,4,6,8,10", "game": "0,2", "blender": "0,2,4,6,8,10", "pictures": "0,2,4,6,8,10"}}
 LEAST_GB = {"zion": 15, "rhea": 20}
 SIDE_BY_SIDE = 2  # so many games of ours at once on zion, and one build beside them
 TOLD = re.compile(r"@@(waiting|working|temp|busy|refused|picture)\b")
@@ -254,11 +255,11 @@ def look(host, beside=False, kind="game"):
     return dict(line[2:].split(" ", 1) for line in said.splitlines() if line.startswith("@@") and " " in line)
 
 
-def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0, low=3, cores="game", patience=600):
+def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0, low=3, cores="game", patience=600, nice=10):
     """Inside the guard. `hear` gets what it tells; the rest goes to `say`. Gives the command's own end."""
     not_away(host)
     heard = f".free-{os.getpid()}"  # our own: what another job of ours says of kora says nothing about this one
-    line = f"touch ~/.free ~/{heard}; {'BESIDE=1 ' if beside else ''}HEARD={heard} LIMIT={int(limit)} LOW={int(low)} PATIENCE={int(patience)} KIND={cores} CORES={CORES[host][cores]} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
+    line = f"touch ~/.free ~/{heard}; {'BESIDE=1 ' if beside else ''}HEARD={heard} LIMIT={int(limit)} LOW={int(low)} PATIENCE={int(patience)} KIND={cores} NICE={int(nice)} CORES={CORES[host][cores]} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
     job = subprocess.Popen([*SSH, host, line], text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors="replace")
     ended = threading.Event()
 
@@ -274,6 +275,7 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
             if ended.wait(10):
                 return
 
+    began, heats = time.monotonic(), []
     warm, hot = 0, False  # how often it has stood still for the heat: told once, and how often at the end
     watcher = threading.Thread(target=watch)
     watcher.start()
@@ -294,6 +296,8 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
                 warm += hot and what == "waiting"
                 if what in ("busy", "refused", "waiting", "working") and (not hot or (warm == 1 and what == "waiting")):
                     print(f"{host}: {what} {words}".rstrip(), flush=True)
+                if what == "temp" and words.isdigit():
+                    heats.append(int(words))
                 hear(what, words)
             else:
                 say(text)
@@ -301,6 +305,9 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
             print(f"{host}: stood still {warm} times because it was too hot", flush=True)
         return job.wait()
     finally:
+        if heats:  # for the owner: how hot it got, and whether it was gone in the middle of something (ended with 255)
+            with contextlib.suppress(OSError), open(os.path.join(WORK, f".{host}-heat.log"), "a") as f:
+                f.write(f"{time.strftime('%F %T')}  {cores}  {(time.monotonic() - began) / 60:.1f} min  mean {sum(heats) / len(heats):.0f} C  hottest {max(heats)} C  ended with {job.poll()}\n")
         ended.set()
         if job.poll() is None:
             job.terminate()

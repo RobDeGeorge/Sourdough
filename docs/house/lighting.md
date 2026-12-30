@@ -1,8 +1,8 @@
-# Light, views, story and sound for the keeper's house
+# Light, views and sound for the keeper's house
 
 Fitted to `architect.md` (tower at (17.07, -15.88), house centre (18.60, -33.60) turned 6 degrees, floor z 6.80) and to `furniture.json` as it stood at 18:10 on 25 December.
 
-World coordinates are Blender's (x east, y north, z up). House coordinates are (hx, hy), heights above the floor. The game's own coordinates, used in `tests/views/*.json` and `lore.json` places, are (x, z, -y).
+World coordinates are Blender's (x east, y north, z up). House coordinates are (hx, hy), heights above the floor. The game's own coordinates, used in `tests/views/*.json` and `places.json`, are (x, z, -y).
 
 **What was checked.** Sun, moon and tower-shadow figures come from the formulas in `day.rs` (`lighting/sun.py`). The outside views were rendered in the architect's block model (`lighting/ext.png`), the inside ones in a block model with the six lamps (`lighting/inside.png`). Those are Blender pictures with bounced light, which the game does not have. Nothing here has been seen in the game.
 
@@ -110,47 +110,6 @@ Lamps are lit from 18.1 to 7.0 hours; fires always burn (`day.rs:301`). "Floor" 
 **Order that matters:** without 1 and 2 the house should not go live. Item 1 is also the first step of the bounced light the owner has already chosen on the board.
 
 Also needed by the paint, for whoever builds the walls: `PBR_LighthouseStucco` has rain streaks and flaking (`painted.wesl:748`), and boards turn silver where they face up (`:844`). Both look wrong indoors; switch them off inside a room box.
-
-## 5. What the rooms say
-
-**Mara.** She keeps things going rather than keeping them nice. She expects someone, and would be embarrassed to be caught at it.
-**The visitor.** Has been here before, is never explained, and has a place in every room that nobody else has used.
-
-Rule: nothing to read beside another thing to read, nothing that needs doing, and no thing that explains another. These hang on pieces the decorator already has.
-
-| | place (hx, hy, h) | what it is | words |
-|---|---|---|---|
-| 1 | Keeper's desk, west third (3.65, 8.35, 0.80) | The lamp book, open | "Lit at dusk. Fog till ten. No boat." / "Lit at dusk. Clear, Luma low and very orange. No boat. Not worried." / "Lit early. The stardust brightened before I'd found the matches. Put the kettle on." |
-| 2 | Hall, north wall (9.17, 5.06, 2.06) | Her drawing of the cove, blank beyond the bay | "Every rock is inked in, down to the plank on the dock that rocks. Past the headland the paper is clean." / In pencil, very small, where the next shore would be: "Not yet. No hurry." |
-| 3 | Great room side of the hall opening, north edge (7.20, 5.10, 1.30) | Pencil marks for height | "Mara, first winter." / "Mara, same day, in boots." / Higher up, much rubbed out: "You? Ask." |
-| 4 | Kitchen shelf (3.25, 0.44, 1.55) | A tea tin with a paper label | "Yours—the smoky one. I can't stand it, so it keeps." |
-| 5 | Visitor's bed, turned-down corner (10.50, 3.10, 0.62) | A folded note | "The window sticks. Lift, then push. Sheets are fresh. They're always fresh, so don't go reading anything into it." |
-| 6 | Bathroom basin (7.55, 2.20, 0.86) | Two toothbrushes in one glass. One is worn flat; the other is still in its paper. | none |
-| 7 | Barometer (9.00, 4.02, 1.60) | The needle stands at Fair. The varnish is worn through where she taps it anyway. | none |
-| 8 | Mara's drawings (9.10, 8.63, 1.45) | Among the five sheets: the dock from high up in the tower, one small figure just stepping off the boat. | none |
-
-- The visitor's lamp is the ninth, and needs no prompt. It burns every night in a room nobody sleeps in, and it is what you see from the cliff.
-- **The E key.** A seat within 1.15 m takes it (`seats.rs:15`). **The desk chair must lose its `seat` tag for no. 1**; Mara's armchair also reaches the west side of the desk, so it is read from the east side. The other four are clear of seats.
-- Nearest wins, measured from the eye, whichever way you look (`interaction.rs:46`). Radius 1.5 for nos. 1 and 5, 1.3 for the rest; no two overlap where you would stand.
-
-For `lore.json` (each also needs an empty with `kind = "interact"`):
-
-```json
-"keeper_lamp_book": {"speaker": "The Lamp Book", "prompt": "Read the open page", "lines": [
-  "'Lit at dusk. Fog till ten. No boat.'",
-  "'Lit at dusk. Clear, Luma low and very orange. No boat. Not worried.'",
-  "'Lit early. The stardust brightened before I'd found the matches. Put the kettle on.'"]},
-"cove_drawing": {"speaker": "Mara's Drawing of the Cove", "prompt": "Look at the drawing", "lines": [
-  "Every rock is inked in, down to the plank on the dock that rocks. Past the headland the paper is clean.",
-  "In pencil, very small, where the next shore would be: 'Not yet. No hurry.'"]},
-"height_marks": {"speaker": "Pencil Marks", "prompt": "Look at the pencil marks", "lines": [
-  "'Mara, first winter.' And a thumb's width above it: 'Mara, same day, in boots.'",
-  "Higher up, much rubbed out: 'You? Ask.'"]},
-"tea_tin": {"speaker": "A Tea Tin", "prompt": "Read the label", "lines": [
-  "'Yours—the smoky one. I can't stand it, so it keeps.'"]},
-"pillow_note": {"speaker": "A Folded Note", "prompt": "Read the note", "lines": [
-  "'The window sticks. Lift, then push. Sheets are fresh. They're always fresh, so don't go reading anything into it.'"]}
-```
 
 ## 6. Sound
 

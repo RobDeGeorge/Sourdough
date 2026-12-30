@@ -12,7 +12,8 @@ pub mod by_ear;
 pub mod blocks;
 mod boat;
 pub mod body;
-mod gait;
+pub(crate) mod gait;
+pub(crate) mod postures;
 mod fisherman;
 pub mod glow_worms;
 mod fishing_boat;
@@ -31,6 +32,7 @@ pub mod flight;
 mod footprints;
 mod geometry;
 mod glass;
+mod glow;
 pub mod grass;
 mod grove;
 pub mod hand_lamp;
@@ -49,6 +51,7 @@ mod rifle;
 pub mod see_through;
 mod indoors;
 mod lab;
+mod cellar;
 pub mod lamps;
 pub mod lights;
 pub mod loose;
@@ -58,6 +61,7 @@ pub mod offscreen;
 pub mod rounds;
 mod marks;
 mod merge;
+mod mirror;
 pub mod needles;
 pub mod moons;
 pub mod hawthorn;
@@ -152,6 +156,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(footprints::FootprintsPlugin);
         app.add_plugins(geometry::GeometryPlugin);
         app.add_plugins(glass::GlassPlugin);
+        app.add_plugins(glow::GlowPlugin);
         app.add_plugins(grass::GrassPlugin);
         app.add_plugins(grove::GrovePlugin);
         app.add_plugins(hand_lamp::HandLampPlugin);
@@ -165,7 +170,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
-        app.add_plugins((see_through::SeeThroughPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin));
+        app.add_plugins((see_through::SeeThroughPlugin, mirror::MirrorPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin));
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(blocks::BlocksPlugin);
         app.add_plugins(order::OrderPlugin);
@@ -194,7 +199,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin, glow_worms::GlowWormsPlugin));
-        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, smithy::SmithyPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cellar::CellarPlugin, smithy::SmithyPlugin));
     }
 }
 

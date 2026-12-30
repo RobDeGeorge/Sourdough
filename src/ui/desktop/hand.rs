@@ -355,8 +355,8 @@ fn minute(open: bool) -> Vec<Step> {
 /// What each cut costs, looked at closely: one after the other, three times round, so that a busy moment shows as such.
 fn hair() -> Vec<Step> {
     let mut all = vec![Box::new(|world: &mut World, _| world.resource::<Draft>().open) as Step, stands(), click(group("Hair")), wait(120)];
-    for says in [["bare 1", "curls 1", "swept 1", "loose 1", "long 1"], ["bare 2", "curls 2", "swept 2", "loose 2", "long 2"], ["bare 3", "curls 3", "swept 3", "loose 3", "long 3"]] {
-        for (says, cut) in says.into_iter().zip(["none", "curls", "swept", "loose", "long"]) {
+    for says in [["bare 1", "curls 1", "swept 1", "loose 1", "pony 1"], ["bare 2", "curls 2", "swept 2", "loose 2", "pony 2"], ["bare 3", "curls 3", "swept 3", "loose 3", "pony 3"]] {
+        for (says, cut) in says.into_iter().zip(["none", "curls", "swept", "loose", "pony"]) {
             let i = HAIR.iter().position(|c| c.id == cut || (cut == "none" && c.id.starts_with("sha"))).unwrap_or(0);
             all.extend([doing("changing"), click(Press::Pick(Pick::Cut, i)), wait(120), doing(says), wait(250)]);
         }
@@ -367,9 +367,9 @@ fn hair() -> Vec<Step> {
 /// The same for the beards.
 fn beards() -> Vec<Step> {
     let mut all = vec![Box::new(|world: &mut World, _| world.resource::<Draft>().open) as Step, stands(), click(group("Hair")), wait(120)];
-    for says in [["none 1", "short 1", "full 1"], ["none 2", "short 2", "full 2"], ["none 3", "short 3", "full 3"]] {
-        for (says, beard) in says.into_iter().zip(["none", "short", "full"]) {
-            let i = BEARDS.iter().position(|b| b.id == beard).unwrap_or(0);
+    for says in [["none 1", "stubble 1", "short 1"], ["none 2", "stubble 2", "short 2"], ["none 3", "stubble 3", "short 3"]] {
+        for (says, beard) in says.into_iter().zip(["none", "stubble", "short"]) {
+            let i = BEARDS_NOW.iter().position(|b| b.id == beard).unwrap_or(0);
             all.extend([doing("changing"), click(Press::Pick(Pick::Beard, i)), wait(120), doing(says), wait(250)]);
         }
     }

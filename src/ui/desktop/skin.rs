@@ -58,9 +58,12 @@ impl Wish {
             much[i] = if age > 0.0 { much[i] + (1.0 - much[i]) * by * age } else { much[i] * (1.0 + 0.9 * age) };
         }
         // Under a beard the skin is dark too, and thins out where that ends: else it has an edge as if glued on.
-        if who.beard != "none" {
-            much[4] = much[4].max(0.9);
-        }
+        // Its short hairs are painted (blender/people/kit/beardskin.py); stubble is nothing but those.
+        much[4] = much[4].max(match who.beard.as_str() {
+            "none" => 0.0,
+            "stubble" => 0.62,
+            _ => 1.0,
+        });
         let own = own(&who.from);
         let eye = who.eyes.map_or(own.eye.map(Vec3::from), |t| [linear(t) * 0.70, linear(t) * 1.75]);
         Self { head: who.from.clone(), tone: skin_tone(who.skin), hair: linear(who.hair), much, eye }
@@ -234,21 +237,21 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     // Between the hairs of a brow the skin is seen: gray ones would else be blue on it.
     let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30), (wish.hair * 0.90).lerp(tone * 0.5, 0.20));
     // Hair that has just been cut shows its skin between.
-    let shadow = tone * 0.35 + wish.hair * 0.45;
+    let shadow = (tone * 0.30 + wish.hair * 0.50).lerp(tone * 0.10 + wish.hair * 0.85, smooth(0.6, 1.0, stubble));
     let to = |v: f32| v / 255.0;
     let [a, b, c, d] = &from.skin;
     let [a, b, c, d] = [a, b, c, d].map(|l| l.as_chunks::<4>().0);
     let mut out = strips(a.len(), 4, |range, out| for i in range {
         let [a, b, c, d] = [a[i], b[i], c[i], d[i]].map(|q| q.map(|v| to(v as f32)));
         let mut q = tone * Vec3::new(a[0], a[1], a[2]) * 2.0;
-        q = q.lerp(flush, b[0] * red);
+        q = q.lerp(flush, b[0] * red * 0.5);
         q = q.lerp(vein, b[1] * 0.5 * lines * red);
         q = q.lerp(under, b[2] * 0.7 * tired);
         q *= Vec3::ONE - Vec3::new(0.36, 0.50, 0.60) * (b[3] * freckles);
         q = q.lerp(lips * (d[3] * 2.0), a[3]);
         q *= Vec3::ONE - Vec3::new(0.24, 0.32, 0.32) * (c[3] * lines);
-        q = q.lerp(shadow, c[2] * stubble * 0.85);
-        q = q.lerp(root, c[1] * 0.85);
+        q = q.lerp(shadow, c[2] * stubble * 0.95);
+        q = q.lerp(root, c[1] * 0.92);
         q = q.lerp(brow, c[0]);
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);

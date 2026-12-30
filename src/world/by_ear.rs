@@ -30,8 +30,8 @@ use crate::switches::Switches;
 const WAVES: usize = 32;
 const MAPS: usize = 16;
 const SIDE: usize = 32;
-/// Rays for each picture. A map is whole after three of them.
-const RAYS: usize = 350;
+/// Rays for each picture. A map is whole after ten of them, long before a slowed sound has got far.
+const RAYS: usize = 110;
 const FAR: f32 = 160.0;
 const AIR: f32 = 340.0;
 /// Shown so many times slower than it is, if nobody says otherwise: at its own speed it is everywhere at once.

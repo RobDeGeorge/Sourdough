@@ -377,7 +377,7 @@ def main():
     beach(g, rest, layout, ground_at)
     (new / "scene.glb").write_bytes(borrow(g, place / "scene.glb", paint))
     (new / "layout.json").write_text(json.dumps(layout) + "\n")
-    lore = json.loads((place / "lore.json").read_text())
+    spots = json.loads((place / "places.json").read_text())
     for p in places:
         if "name" not in p:  # ground kept free, and no more
             continue
@@ -388,9 +388,9 @@ def main():
         target = [x, round(float(ground_at(x, -z)) + 1.0, 2), z]
         if p["name"] in FROM:  # what stands against a wall is not come upon from the cove
             (fx, fz), target = FROM[p["name"]]
-        lore.setdefault("places", {})[CALLED.get(p["name"], p["name"])] = {"pos": [round(fx, 1), round(float(ground_at(fx, -fz)) + 1.75, 2), round(fz, 1)],
+        spots.setdefault("places", {})[CALLED.get(p["name"], p["name"])] = {"pos": [round(fx, 1), round(float(ground_at(fx, -fz)) + 1.75, 2), round(fz, 1)],
                                                     "target": target}
-    (new / "lore.json").write_text(json.dumps(lore, indent=1) + "\n")
+    (new / "places.json").write_text(json.dumps(spots, indent=1) + "\n")
     about = json.loads((place / "area.json").read_text())
     about |= {"name": name, "tiles": True, "own_ground": half, "holds": place.name, "made_with": f"{number((place / 'scene.glb').read_bytes()):016x}"}
     # What grows on the land comes with the land.

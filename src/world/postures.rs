@@ -1,0 +1,425 @@
+//! How a body sits, rows, climbs a ladder, sits in the ship and swims: arithmetic only, with tests, as `gait.rs` has it for
+//! whoever is on their feet. A [`Plan`] says where hands and feet are to be and how the back is held; `lay` works out the
+//! bones. The eye leads here too: the body is hung under it and never moves it.
+
+use std::f32::consts::{PI, TAU};
+
+use bevy::prelude::*;
+
+use super::gait::{ARMS, CHEST, HEAD, HIPS, LEGS, NECK, Places, Pose, SPINE, aim, facing, knee, side, smooth, wrap};
+
+/// The hip joints are this far above what one sits on.
+const ON_SEAT: f32 = 0.085;
+/// From hip to ankle, ahead, as one sits on something of the usual height.
+const SHINS: f32 = 0.40;
+
+/// Where all of somebody is to be, in the world.
+#[derive(Clone, Copy, Debug)]
+pub struct Plan {
+    /// The body unbent: ahead of it is -z, and up is up even in a boat that leans.
+    pub turn: Quat,
+    /// How far hips, spine and chest lean ahead, in radians.
+    pub lean: [f32; 3],
+    /// How the head stands on it; the eye is where the view is all the same.
+    pub head: Quat,
+    /// So far behind the eyes the chest is held.
+    pub back: f32,
+    pub ankles: [Vec3; 2],
+    pub soles: [Quat; 2],
+    /// Which way the knees look.
+    pub knees: [Vec3; 2],
+    /// The wrists. Without one the hand lies on the thigh.
+    pub hands: [Option<Vec3>; 2],
+    pub elbows: [Vec3; 2],
+    /// Where the fingers point and the palm looks, and how much of that counts; else the hand goes on as the arm does.
+    pub palms: [(Vec3, Vec3, f32); 2],
+    /// What a hand is closed round, an oar or a rung: where, and which way along it the thumb lies. It goes before the two above.
+    pub handles: [Option<(Vec3, Vec3)>; 2],
+}
+
+/// Where a handle goes through a closed right hand, from its wrist as the arm hangs; the thumb is ahead. The wardrobe is made with
+/// the arms spread, and everybody's are swung in by some twenty degrees: measured after that, bare and gloved (a test in whole.rs).
+pub(crate) const IN_FIST: Vec3 = Vec3::new(-0.036, -0.062, -0.012);
+
+impl Plan {
+    fn new(turn: Quat) -> Self {
+        let out = |arm: usize| turn * Vec3::new(side(arm) * 0.55, -1.0, 0.45);
+        let ahead = |leg: usize| turn * Vec3::new(side(leg) * 0.12, 0.45, -1.0);
+        Self { turn, lean: [0.0; 3], head: turn, back: 0.0, ankles: [Vec3::ZERO; 2], soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2], handles: [None; 2] }
+    }
+}
+
+/// On a bench, a log, a rock. `seat` is the middle of it, `down` how far one has come: 0 standing, 1 seated.
+/// `ground` says how high it is where a foot would go, if there is any within reach.
+pub fn sits(seat: Vec3, out: Vec3, down: f32, high: f32, ground: &dyn Fn(Vec3) -> Option<f32>) -> Plan {
+    let yaw = (-out.x).atan2(-out.z);
+    let mut plan = Plan::new(facing(yaw));
+    // Whoever sits down or gets up bends over first.
+    let over = (down * PI).sin();
+    plan.lean = [0.10 * over - 0.10 * down, 0.45 * over - 0.02 * down, 0.45 * over + 0.05 * down];
+    plan.back = 0.05 * down;
+    let hip = seat + Vec3::Y * ON_SEAT;
+    for leg in 0..2 {
+        let at = |far: f32| hip + plan.turn * Vec3::new(side(leg) * 0.13, 0.0, -far - 0.05 * leg as f32);
+        let ankle = match ground(at(SHINS)) {
+            // On something low the legs go out ahead.
+            Some(y) => {
+                let drop = hip.y - y - high;
+                let far = SHINS + (0.36 - drop).clamp(0.0, 0.36) * 0.85;
+                at(far).with_y(ground(at(far)).unwrap_or(y) + high)
+            }
+            // Over the edge of a dock they hang.
+            None => at(SHINS - 0.02) - Vec3::Y * 0.36,
+        };
+        plan.ankles[leg] = ankle;
+        plan.soles[leg] = facing(yaw - side(leg) * 0.12);
+    }
+    plan
+}
+
+/// On the seat of a boat or ship. `frame` is hers, `feet` where the ankles are braced in her own space, `hands` the wrists in the world.
+pub fn aboard(frame: Transform, feet: [Vec3; 2], hands: [Option<Vec3>; 2], shoulders: f32, eye: Vec3) -> Plan {
+    let mut plan = Plan::new(frame.rotation);
+    plan.ankles = feet.map(|f| frame.transform_point(f));
+    plan.soles = [frame.rotation * Quat::from_rotation_x(0.35); 2];
+    plan.hands = hands;
+    // Who reaches far brings the chest along.
+    let ahead = hands.iter().flatten().map(|h| (*h - eye).dot(frame.rotation * Vec3::NEG_Z)).fold(0.0, f32::max);
+    let reach = smooth(0.25, 0.75, ahead) * shoulders;
+    plan.back = 0.05 - 0.10 * reach;
+    plan.lean = [-0.10 + 0.08 * reach, 0.16 * reach, 0.24 * reach];
+    plan
+}
+
+/// A ladder in somebody's own space: straight up to `knee`, along the hull to `top`; one stands at -x of it and looks to +x.
+#[derive(Clone, Copy, Debug)]
+pub struct Ladder {
+    pub foot: Vec3,
+    pub knee: Vec3,
+    pub top: Vec3,
+    pub rung: f32,
+}
+
+impl Ladder {
+    fn at(&self, y: f32) -> Vec3 {
+        let y = y.clamp(self.foot.y, self.top.y);
+        if y < self.knee.y { self.foot.lerp(self.knee, (y - self.foot.y) / (self.knee.y - self.foot.y)) } else { self.knee.lerp(self.top, (y - self.knee.y) / (self.top.y - self.knee.y)) }
+    }
+
+    /// Hand over hand and foot over foot: a limb holds on where it is and goes two rungs on at once.
+    fn hold(&self, want: f32, limb: usize) -> f32 {
+        let two = self.rung * 2.0;
+        let k = (want - self.foot.y) / two + limb as f32 * 0.5;
+        self.foot.y + (k.floor() + smooth(0.55, 1.0, k.fract()) - limb as f32 * 0.5) * two
+    }
+}
+
+pub fn climbs(frame: Transform, ladder: &Ladder, eye: Vec3, high: f32) -> Plan {
+    let turn = frame.rotation * Quat::from_rotation_y(-PI * 0.5);
+    let mut plan = Plan::new(turn);
+    let own = frame.compute_affine().inverse().transform_point3(eye);
+    plan.back = 0.02;
+    plan.lean = [0.02, 0.08, 0.10];
+    for limb in 0..2 {
+        // The left hand goes with the right foot.
+        let foot = ladder.at(ladder.hold(own.y - 1.42, limb));
+        plan.ankles[limb] = frame.transform_point(foot + Vec3::new(-0.09, high, side(limb) * 0.10));
+        plan.soles[limb] = turn;
+        plan.knees[limb] = turn * Vec3::new(side(limb) * 0.5, 0.3, -1.0);
+        let hand = ladder.at(ladder.hold(own.y + 0.10, 1 - limb));
+        // Not there yet, at the bottom: then they reach out for it.
+        let shoulder = eye + turn * Vec3::new(side(limb) * 0.17, -0.27, 0.06);
+        let to = frame.transform_point(hand + Vec3::new(-0.09, -0.03, side(limb) * 0.19)) - shoulder;
+        plan.hands[limb] = Some(shoulder + to.clamp_length_max(0.56));
+        let rung = frame.transform_point(hand + Vec3::Z * side(limb) * 0.13) - shoulder;
+        plan.handles[limb] = Some((shoulder + rung.clamp_length_max(0.62), frame.rotation * Vec3::NEG_Z * side(limb)));
+    }
+    plan
+}
+
+/// In the water. `stroke` runs on by one with every stroke, `along` is how much one lies along the way: 0 upright, 1 flat.
+/// `water` is how high the surface lies at a place.
+pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3, water: &dyn Fn(Vec3) -> Option<f32>) -> Plan {
+    let turn = facing(yaw) * Quat::from_rotation_x(pitch * along - 1.25 * along);
+    let mut plan = Plan::new(turn);
+    let upright = facing(yaw);
+    plan.head = upright * Quat::from_rotation_x(pitch * 0.5);
+    // Whoever looks ahead while lying flat has a hollow back.
+    plan.lean = [0.05, -0.10 * along, -0.22 * along];
+    plan.back = 0.04;
+    let neck = eye + plan.head * Vec3::new(0.0, -0.17, 0.08);
+    let t = stroke.fract();
+    // The arms: ahead at the height of the water, before one's eyes; out and round, in under the chin, ahead again.
+    let keys = [Vec3::new(0.10, -0.085, -0.46), Vec3::new(0.40, -0.13, -0.36), Vec3::new(0.27, -0.40, -0.20), Vec3::new(0.10, -0.33, -0.26)];
+    let when = [0.0, 0.32, 0.55, 0.72, 1.0];
+    let i = (0..4).find(|i| t < when[i + 1]).unwrap_or(3);
+    let pull = keys[i].lerp(keys[(i + 1) % 4], smooth(when[i], when[i + 1], t));
+    let sight = upright * Quat::from_rotation_x(pitch);
+    // With one's eyes over the water the hands reach ahead over it too, wave by wave: under it nobody would see them.
+    let over = smooth(0.80, 0.97, t) + 1.0 - smooth(0.22, 0.42, t);
+    for limb in 0..2 {
+        let s = side(limb);
+        let beat = stroke * TAU + limb as f32 * PI;
+        // Treading water the hands go to and fro before one, lying flat they pull.
+        let treads = neck + upright * Vec3::new(s * (0.33 + 0.10 * (stroke * TAU).sin()), -0.33 + 0.03 * (stroke * TAU).cos(), -0.27);
+        let mut pulls = eye + sight * (pull * Vec3::new(s, 1.0, 1.0));
+        let mut dry = 0.0;
+        // The wave may be higher at the tips of the fingers.
+        let tips = pulls + upright * Vec3::NEG_Z * 0.17;
+        if let Some(level) = water(pulls).map(|l| l.max(water(tips).unwrap_or(l))) {
+            dry = over * smooth(-0.12, 0.0, eye.y - level);
+            pulls.y += ((level + 0.05 - pulls.y).max(0.0) * dry).min(0.35);
+        }
+        // Reaching ahead the hands lie flat, a little turned out, and one sees their backs; then the palms push the water back.
+        let lies = upright * Quat::from_rotation_x(pitch * (1.0 - dry));
+        let flat = |ahead: Vec3, back: Vec3| lies * back.lerp(ahead, over.min(1.0));
+        plan.palms[limb] = (flat(Vec3::new(s * 0.06, 0.55, -1.0), Vec3::new(s * 0.30, -0.35, -0.85)), flat(Vec3::new(s * 0.25, -1.0, -0.55), Vec3::new(s * 0.45, -0.50, 0.80)), along);
+        plan.hands[limb] = Some(treads.lerp(pulls, along));
+        // Reaching, the elbow stays under water, and the fore-arm comes up out of it.
+        let elbow = (turn * Vec3::new(s, -0.3, 0.6)).lerp(upright * Vec3::new(s * 0.75, -0.8, 0.1), over.min(1.0));
+        plan.elbows[limb] = (upright * Vec3::new(s * 0.9, -0.7, 0.3)).lerp(elbow, along);
+        let hip = neck + turn * Vec3::new(s * 0.10, -0.52, 0.0);
+        let slow = Vec3::new(s * 0.05, -0.66 + 0.05 * beat.cos(), 0.04 + 0.17 * beat.sin());
+        let kick = Vec3::new(0.0, -0.77, 0.03 + 0.12 * (beat * 2.0).sin());
+        plan.ankles[limb] = hip + turn * slow.lerp(kick, along);
+        // The toes hang.
+        plan.soles[limb] = turn * Quat::from_rotation_x(-0.55 - 0.55 * along);
+        plan.knees[limb] = turn * Vec3::new(s * 0.15, 0.0, -1.0);
+    }
+    plan
+}
+
+/// Out of the water at an edge: `edge` is the rim before one, `done` runs from 0 to 1.
+pub fn pulls_out(yaw: f32, edge: Vec3, eye: Vec3, done: f32) -> Plan {
+    let turn = facing(yaw);
+    let mut plan = Plan::new(turn);
+    let over = smooth(0.35, 0.75, done);
+    plan.lean = [0.10 + 0.25 * over, 0.15 + 0.35 * over, 0.10 + 0.25 * over];
+    plan.back = 0.06;
+    for limb in 0..2 {
+        let s = side(limb);
+        plan.hands[limb] = Some(edge + turn * Vec3::new(s * 0.24, 0.05, -0.04));
+        plan.elbows[limb] = turn * Vec3::new(s * 0.8, 0.1, 0.8);
+        // One foot comes up on it first.
+        let up = smooth(0.50 + 0.15 * limb as f32, 0.80 + 0.15 * limb as f32, done);
+        let hangs = eye + turn * Vec3::new(s * 0.10, -1.46, 0.16 + 0.05 * s);
+        plan.ankles[limb] = hangs.lerp(edge + turn * Vec3::new(s * 0.11, 0.09, -0.10), up);
+        plan.soles[limb] = turn * Quat::from_rotation_x(-0.6 * (1.0 - up));
+    }
+    plan
+}
+
+/// The bones of somebody who does as planned.
+pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) -> Pose {
+    let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27] };
+    let part = |a: usize, b: usize| rest[b] - rest[a];
+    let [hips, spine, chest] = plan.lean.map(|by| plan.turn * Quat::from_rotation_x(-by));
+    let up = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) + plan.head * (eyes - rest[NECK]);
+    let at = eye - up + plan.turn * Vec3::Z * plan.back;
+    (out.at[HIPS], out.turn[HIPS]) = (at, hips);
+    (out.at[SPINE], out.turn[SPINE]) = (at + hips * part(HIPS, SPINE), spine);
+    (out.at[CHEST], out.turn[CHEST]) = (out.at[SPINE] + spine * part(SPINE, CHEST), chest);
+    // A neck turns only so far from the chest.
+    let ahead = plan.turn * Vec3::NEG_Z;
+    let own = (-ahead.x).atan2(-ahead.z);
+    let head = facing(own + wrap(look.0 - own).clamp(-1.3, 1.3)) * Quat::from_rotation_x((look.1 * 0.8).clamp(-1.0, 0.7));
+    (out.at[NECK], out.turn[NECK]) = (out.at[CHEST] + chest * part(CHEST, NECK), chest.slerp(head, 0.5));
+    (out.at[HEAD], out.turn[HEAD]) = (out.at[NECK] + plan.head * part(NECK, HEAD), head);
+    for leg in 0..2 {
+        let [half, thigh, knee_half, shin, foot, toe] = LEGS[leg];
+        let hip = at + hips * part(HIPS, thigh);
+        let (upper, lower) = (part(thigh, shin), part(shin, foot));
+        let (bend, ankle) = knee(hip, plan.ankles[leg], upper.length(), lower.length(), plan.knees[leg]);
+        out.turn[thigh] = aim(upper, Vec3::NEG_Z, bend - hip, plan.knees[leg]);
+        out.turn[shin] = aim(lower, Vec3::NEG_Z, ankle - bend, plan.knees[leg]);
+        out.turn[half] = hips.slerp(out.turn[thigh], 0.5);
+        out.turn[knee_half] = out.turn[thigh].slerp(out.turn[shin], 0.5);
+        (out.at[half], out.at[thigh], out.at[knee_half], out.at[shin], out.at[foot]) = (hip, hip, bend, bend, ankle);
+        (out.turn[foot], out.turn[toe]) = (plan.soles[leg], plan.soles[leg]);
+        out.at[toe] = ankle + plan.soles[leg] * part(foot, toe);
+    }
+    for arm in 0..2 {
+        let [half, upper, _, _, hand] = ARMS[arm];
+        let [_, thigh, _, shin, _, _] = LEGS[arm];
+        let shoulder = out.at[CHEST] + chest * part(CHEST, upper);
+        (out.at[half], out.at[upper]) = (shoulder, shoulder);
+        let wrist = plan.hands[arm].unwrap_or_else(|| {
+            let along = (out.at[shin] - out.at[thigh]).normalize_or_zero();
+            let over = plan.turn * Vec3::new(-side(arm) * 0.02, 1.0, 0.0);
+            out.at[thigh] + along * 0.20 + (over - along * over.dot(along)).normalize_or(Vec3::Y) * 0.085
+        });
+        let low = out.arm_to(rest, arm, wrist, plan.elbows[arm], chest);
+        // Flat on the thigh, or round what it holds.
+        out.turn[hand] = low;
+        if let Some((at, thumb)) = plan.handles[arm] {
+            // The hand turns with the handle and goes on as the fore-arm does; how that lies hangs on where the wrist is.
+            let made = Vec3::new(side(arm) * 0.23, -0.97, 0.0).normalize();
+            let mut low = low;
+            for _ in 0..3 {
+                let turn = aim(Vec3::NEG_Z, made, thumb, low * made);
+                (out.at[half], out.at[upper]) = (shoulder, shoulder);
+                low = out.arm_to(rest, arm, at - turn * (IN_FIST * Vec3::new(side(arm), 1.0, 1.0)), plan.elbows[arm], chest);
+                out.turn[hand] = turn;
+            }
+            continue;
+        }
+        let (fingers, palm, much) = plan.palms[arm];
+        if much > 0.0 {
+            // As the arm hangs the fingers point down and a little out, and the palm looks at the thigh.
+            let made = Vec3::new(side(arm) * 0.23, -0.97, -0.05).normalize();
+            // No wrist is bent like a paw: the hand goes on nearly as the fore-arm does.
+            let fingers = (low * made).lerp(fingers.normalize_or(Vec3::NEG_Z), 0.6);
+            let lies = aim(made, Vec3::X * -side(arm), fingers, palm);
+            out.turn[hand] = low.slerp(lies, much);
+            // Out of the cuff, that one sees a wrist.
+            out.at[hand] += fingers.normalize_or_zero() * 0.03 * much;
+        }
+    }
+    out.turn = out.turn.map(|q| q.normalize());
+    out
+}
+
+/// From one way of being to the next without a jump: for a moment it is something of both.
+#[derive(Default)]
+pub struct Blend {
+    manner: u8,
+    gone: f32,
+    /// As it was when the manner changed, and as it is, from the eye.
+    from: Option<Pose>,
+    last: Option<Pose>,
+}
+
+const BLENDS: f32 = 0.45;
+
+impl Blend {
+    pub fn step(&mut self, manner: u8, mut pose: Pose, eye: Vec3, dt: f32) -> Pose {
+        pose.at.iter_mut().for_each(|p| *p -= eye);
+        if self.manner != manner {
+            (self.manner, self.gone, self.from) = (manner, 0.0, self.last.take());
+        }
+        self.gone += dt / BLENDS;
+        if self.gone >= 1.0 {
+            self.from = None;
+        }
+        if let Some(from) = &self.from {
+            let k = smooth(0.0, 1.0, self.gone);
+            for i in 0..27 {
+                pose.at[i] = from.at[i].lerp(pose.at[i], k);
+                pose.turn[i] = from.turn[i].slerp(pose.turn[i], k).normalize();
+                pose.long[i] = from.long[i].lerp(pose.long[i], k);
+            }
+        }
+        self.last = Some(pose.clone());
+        pose.at.iter_mut().for_each(|p| *p += eye);
+        pose
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::gait::tests::made;
+    use super::*;
+
+    fn whole(pose: &Pose, rest: &Places) {
+        assert!(pose.at.iter().all(|p| p.is_finite()) && pose.turn.iter().all(|q| q.is_finite()));
+        for leg in LEGS {
+            for (a, b) in [(leg[1], leg[3]), (leg[3], leg[4])] {
+                let (far, was) = (pose.at[a].distance(pose.at[b]), rest[a].distance(rest[b]));
+                assert!((far - was).abs() < 0.005, "a bone of {was} is {far}");
+            }
+        }
+        for arm in ARMS {
+            assert!(pose.long[arm[3]] < 1.25, "an arm is {} times as long", pose.long[arm[3]]);
+        }
+    }
+
+    #[test]
+    fn feet_stand_before_a_bench_and_hands_lie_on_the_thighs() {
+        let (rest, eyes) = made();
+        for (high, floor) in [(0.45, Some(0.0)), (0.25, Some(0.0)), (0.45, None)] {
+            let seat = Vec3::new(3.0, high, -2.0);
+            let plan = sits(seat, Vec3::X, 1.0, 0.09, &|_| floor);
+            let pose = lay(&plan, seat + Vec3::Y * 0.74, (0.0, 0.0), &rest, eyes);
+            whole(&pose, &rest);
+            assert!((pose.at[HIPS].y - high - 0.12).abs() < 0.08, "hips {} over a seat of {high}", pose.at[HIPS].y);
+            for i in 0..2 {
+                let (ankle, knee) = (pose.at[LEGS[i][4]], pose.at[LEGS[i][3]]);
+                assert!(floor.is_none_or(|f| (ankle.y - f - 0.09).abs() < 0.03), "{ankle} at {high}");
+                assert!(ankle.x > seat.x + 0.2 && knee.x > seat.x + 0.2, "{knee} {ankle}");
+                let hand = pose.at[ARMS[i][4]];
+                assert!(hand.y > high && hand.y < high + 0.40, "{hand}");
+            }
+        }
+    }
+
+    #[test]
+    fn hands_and_feet_stay_on_the_ladder() {
+        let (rest, eyes) = made();
+        let ladder = Ladder { foot: Vec3::new(-1.51, -1.03, 0.0), knee: Vec3::new(-1.21, 0.80, 0.0), top: Vec3::new(-0.70, 1.17, 0.0), rung: 0.262 };
+        let mut last: Option<Pose> = None;
+        for i in 0..200 {
+            let k = i as f32 / 200.0;
+            let eye = Vec3::new(-2.05 + 0.5 * k, 0.60 + 1.5 * k, 0.0);
+            let pose = lay(&climbs(Transform::IDENTITY, &ladder, eye, 0.09), eye, (-PI * 0.5, 0.0), &rest, eyes);
+            whole(&pose, &rest);
+            if let Some(was) = last {
+                assert!((0..27).all(|b| was.at[b].distance(pose.at[b]) < 0.08), "a limb jumps at {k}");
+            }
+            last = Some(pose);
+        }
+    }
+
+    #[test]
+    fn whoever_swims_does_not_jump_and_the_eye_stays() {
+        let (rest, eyes) = made();
+        for along in [0.0, 0.5, 1.0] {
+            let mut last: Option<Pose> = None;
+            for i in 0..300 {
+                let plan = swims(0.4, -0.2, along, i as f32 / 120.0, Vec3::ZERO, &|_| Some(3.0));
+                let pose = lay(&plan, Vec3::ZERO, (0.4, -0.2), &rest, eyes);
+                whole(&pose, &rest);
+                if let Some(was) = last {
+                    assert!((0..27).all(|b| was.at[b].distance(pose.at[b]) < 0.09), "a limb jumps, {along}");
+                }
+                last = Some(pose);
+            }
+            // Flat, the feet are behind; upright, below.
+            let feet = last.unwrap().at[LEGS[0][4]];
+            assert!(if along > 0.9 { feet.y > -1.0 } else if along < 0.1 { feet.y < -1.1 } else { true }, "{feet}");
+        }
+    }
+
+    #[test]
+    fn the_blend_begins_where_one_was() {
+        let (rest, eyes) = made();
+        let seat = Vec3::Y * 0.45;
+        let a = lay(&sits(seat, Vec3::X, 1.0, 0.09, &|_| Some(0.0)), Vec3::Y * 1.2, (0.0, 0.0), &rest, eyes);
+        let b = lay(&swims(0.0, 0.0, 1.0, 0.0, Vec3::Y * 1.2, &|_| None), Vec3::Y * 1.2, (0.0, 0.0), &rest, eyes);
+        let mut blend = Blend::default();
+        blend.step(1, a.clone(), Vec3::Y * 1.2, 0.016);
+        let first = blend.step(2, b.clone(), Vec3::Y * 1.2, 0.016);
+        assert!((0..27).all(|i| first.at[i].distance(a.at[i]) < 0.05));
+        let end = (0..60).map(|_| blend.step(2, b.clone(), Vec3::Y * 1.2, 0.016)).last().unwrap();
+        assert!((0..27).all(|i| end.at[i].distance(b.at[i]) < 1e-4));
+    }
+
+    #[test]
+    fn swimming_the_hands_come_out_of_the_water_ahead_and_pull_under_it() {
+        let hands = |stroke, eye: f32| swims(0.0, -0.2, 1.0, stroke, Vec3::Y * eye, &|_| Some(0.0)).hands.map(|h| h.unwrap());
+        assert!(hands(0.05, 0.14).iter().all(|h| h.y > 0.0 && h.z < -0.35), "{:?}", hands(0.05, 0.14));
+        assert!(hands(0.55, 0.14).iter().all(|h| h.y < -0.1), "{:?}", hands(0.55, 0.14));
+        assert!(hands(0.05, -0.5).iter().all(|h| h.y < -0.5), "dived they stay before one");
+    }
+
+    #[test]
+    fn reaching_ahead_the_hands_lie_flat_with_their_backs_up() {
+        let (rest, eyes) = made();
+        let eye = Vec3::Y * 0.14;
+        let pose = lay(&swims(0.0, -0.1, 1.0, 0.05, eye, &|_| Some(0.0)), eye, (0.0, -0.1), &rest, eyes);
+        for arm in 0..2 {
+            let turn = pose.turn[ARMS[arm][4]];
+            let (fingers, palm) = (turn * Vec3::new(side(arm) * 0.23, -0.97, -0.05).normalize(), turn * Vec3::X * -side(arm));
+            assert!(fingers.z < -0.85 && fingers.y > 0.1 && palm.y < -0.75, "{fingers} {palm}");
+        }
+    }
+}

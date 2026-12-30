@@ -37,9 +37,7 @@ mt.empty("Way back", (0, -9, 1), things, "SPHERE", 2.0, kind="door", id="way_bac
 folder.mkdir(parents=True)
 cove = json.loads((ROOT / "assets/areas/twinmoon_cove/area.json").read_text())
 (folder / "area.json").write_text(json.dumps({**cove, "name": name, "water_level_y": None}, indent=2) + "\n")
-(folder / "lore.json").write_text(json.dumps({"interactables": {
-    "way_back": {"speaker": name, "prompt": "Go back to the cove", "lines": []},
-}}, indent=2) + "\n")
+(folder / "places.json").write_text(json.dumps({"places": {}}) + "\n")
 blend.parent.mkdir(exist_ok=True)
 bpy.ops.wm.save_as_mainfile(filepath=str(blend))
 print(f"created {blend}")

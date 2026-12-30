@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use super::hearing::heard;
 use super::origin::Origin;
 use super::pseudo_rand;
-use crate::area::{AreaHandles, CurrentArea, Lore};
+use crate::area::{AreaHandles, CurrentArea, Places};
 use crate::messages::ToUi;
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -181,14 +181,14 @@ fn howls(
     ear: Single<&Transform, With<PlayerCamera>>,
     area: Res<CurrentArea>,
     origin: Res<Origin>,
-    (handles, lore): (Option<Res<AreaHandles>>, Res<Assets<Lore>>),
+    (handles, spots): (Option<Res<AreaHandles>>, Res<Assets<Places>>),
     switches: Res<Switches>,
     mut howls: MessageReader<Howl>,
     mut coming: ResMut<OnItsWay>,
     mut ui: MessageWriter<ToUi>,
 ) {
     for howl in howls.read().filter(|_| switches.on("werewolf")) {
-        let hill = handles.as_ref().and_then(|h| lore.get(&h.lore)).and_then(|l| l.places.get("hilltop"));
+        let hill = handles.as_ref().and_then(|h| spots.get(&h.places)).and_then(|l| l.places.get("hilltop"));
         let hill = hill.map(|spot| Vec3::from(spot.target) - Vec3::new(origin.0.x as f32, 0.0, origin.0.y as f32));
         coming.0.extend(arrive(howl.at, ear.translation, hill));
     }

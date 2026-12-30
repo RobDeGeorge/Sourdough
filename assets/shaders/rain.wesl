@@ -31,19 +31,20 @@ fn round_the_eye(at: vec3<f32>, eye: vec3<f32>, box: vec3<f32>) -> vec3<f32> {
 
 // A drop shows the whole sky, small and upside down; and it lights up by a lamp.
 fn shine(p: vec3<f32>) -> vec3<f32> {
-    var c = (air.sky[0].rgb * 0.50 + air.sky[1].rgb * 0.50) * 1.15 + 0.003;
+    // By night too it is pale, a little blue; only what falls close by a lamp takes its colour.
+    var c = (air.sky[0].rgb * 0.50 + air.sky[1].rgb * 0.50) * 1.15 + vec3<f32>(0.010, 0.012, 0.016);
     for (var i = 0; i < 24; i++) {
         let tint = air.lamp_colors[i];
         if tint.w == 0.0 { break; }
         let to = air.lamps[i].xyz - p;
         let d2 = dot(to, to) + 0.6;
-        c += tint.rgb * air.lamps[i].w * 0.20 / d2;
+        c += tint.rgb * air.lamps[i].w * 0.20 / d2 * (1.0 - smoothstep(4.0, 30.0, d2));
         // By a fire or a strong lamp every drop that falls through its light is a spark.
-        c += min(air.lamp_lights[i].rgb * view.exposure * 2.2 / d2, vec3<f32>(1.6)) * (1.0 - smoothstep(20.0, 80.0, d2));
+        c += min(air.lamp_lights[i].rgb * view.exposure * 2.2 / d2, vec3<f32>(1.2)) * (1.0 - smoothstep(2.0, 24.0, d2));
     }
     let to = rain.fire.xyz - p;
     let d2 = dot(to, to) + 0.6;
-    c += min(vec3<f32>(1.0, 0.50, 0.17) * rain.fire.w * view.exposure * 2.2 / d2, vec3<f32>(1.6)) * (1.0 - smoothstep(20.0, 80.0, d2));
+    c += min(vec3<f32>(1.0, 0.50, 0.17) * rain.fire.w * view.exposure * 2.2 / d2, vec3<f32>(1.2)) * (1.0 - smoothstep(2.0, 24.0, d2));
     return c;
 }
 

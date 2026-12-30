@@ -375,8 +375,6 @@ pub fn write(commands: &mut Commands, into: Entity, text: &str, size: f32) {
 #[derive(Message, Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
     Resume,
-    Next,
-    CloseDialogue,
     BackToStart,
     Bookmark,
     OpenNote,
@@ -392,16 +390,6 @@ pub enum Act {
     /// A section of the board, open or shut.
     Fold(u8),
     Quit,
-}
-
-pub fn button(act: Act, text: &str, chief: bool) -> impl Bundle {
-    (
-        act,
-        Node { padding: UiRect::axes(px(14), px(8)), border: UiRect::all(px(1)), justify_content: JustifyContent::Center, ..default() },
-        BorderColor::from(if chief { gold() } else { rim() }),
-        BackgroundColor(glass()),
-        children![(Text::new(text), if chief { bold(14.0) } else { font(14.0) }, TextColor(if chief { gold() } else { pearl() }))],
-    )
 }
 
 /// A button that is only words.
