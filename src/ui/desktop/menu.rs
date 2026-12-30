@@ -445,8 +445,52 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
     }
 }
 
+/// What can be heard to change in the open menu: page, line, the slider of that line, the mode, and all that is kept.
+#[derive(Clone, PartialEq)]
+struct Shown {
+    page: Page,
+    row: usize,
+    slider: Option<(Knob, f32)>,
+    /// Nothing happens here by pressing left or right.
+    stiff: bool,
+    mode: &'static str,
+    kept: Kept,
+}
+
+impl Shown {
+    fn of(menu: &Menu, kept: &Kept, heading: &Heading, now: f32) -> Self {
+        let item = menu.items.get(menu.row);
+        let slider = match item {
+            Some(Item::Slide(knob, _)) => Some((*knob, value(*knob, kept, heading, now))),
+            _ => None,
+        };
+        // These go on by themselves, whether or not somebody is at the menu.
+        let kept = Kept { hour: 0.0, day: 0, heard: 0, lamps: default(), ..kept.clone() };
+        Self { page: menu.page, row: menu.row, slider, stiff: matches!(item, Some(Item::Do(..) | Item::Travel { .. })), mode: menu.mode, kept }
+    }
+
+    /// What one hears as it becomes `to`; `side`: left or right was pressed.
+    fn heard(&self, to: &Self, side: bool) -> Option<Click> {
+        if self.page != to.page {
+            return Some(if to.page == Page::Main { Click::Back } else { Click::Choose });
+        }
+        if self.row != to.row {
+            return Some(Click::Hover);
+        }
+        if let (Some((knob, was)), Some((_, now))) = (self.slider, to.slider) {
+            let (least, most, _) = knob.range();
+            // The hour goes on by itself: so little is no hand on the slider.
+            let moved = if knob == Knob::Hour { (now - was).abs() > 0.04 } else { now != was };
+            return if moved { Some(Click::Slide((now - least) / (most - least))) } else { side.then_some(Click::No) };
+        }
+        if self.kept != to.kept || self.mode != to.mode {
+            return Some(Click::Choose);
+        }
+        (side && to.stiff).then_some(Click::No)
+    }
+}
+
 /// What the menu sounds like: told by what has changed in it, so keys and mouse are heard alike (note 113).
-#[allow(clippy::type_complexity)]
 fn heard(
     panel: Res<Panel>,
     menu: Res<Menu>,
@@ -454,12 +498,12 @@ fn heard(
     heading: Res<Heading>,
     time: Res<Time<Real>>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut was: Local<Option<(Page, usize, Option<(Knob, f32)>, Kept)>>,
+    mut was: Local<Option<Shown>>,
     mut open: Local<Option<bool>>,
     mut ui: MessageWriter<ToUi>,
 ) {
     let now_open = matches!(*panel, Panel::Paused);
-    // The menu is open before the game is there: that is not heard.
+    // The menu may be open before the game is there: that is not heard.
     if open.replace(now_open).is_some_and(|before| before != now_open) {
         // Shut for another page or the console is a choice, else it is the way back.
         ui.write(ui_sound(match &*panel {
@@ -475,31 +519,12 @@ fn heard(
         *was = None;
         return;
     }
-    let slider = match menu.items.get(menu.row) {
-        Some(Item::Slide(knob, _)) => Some((*knob, value(*knob, &kept, &heading, time.elapsed_secs()))),
-        _ => None,
-    };
-    let now = (menu.page, menu.row, slider, kept.clone());
-    let Some(before) = was.replace(now) else { return };
+    let now = Shown::of(&menu, &kept, &heading, time.elapsed_secs());
     let side = keys.any_just_pressed([KeyCode::ArrowLeft, KeyCode::ArrowRight]);
-    let kind = if before.0 != menu.page {
-        Some(if menu.page == Page::Main { Click::Back } else { Click::Choose })
-    } else if before.1 != menu.row {
-        Some(Click::Hover)
-    } else if let (Some((knob, from)), Some((_, to))) = (before.2, slider) {
-        let (least, most, _) = knob.range();
-        // The hour goes on by itself: that is no hand on the slider.
-        let moved = if knob == Knob::Hour { (to - from).abs() > 0.04 } else { to != from };
-        if moved { Some(Click::Slide((to - least) / (most - least))) } else { side.then_some(Click::No) }
-    // The clock runs on by itself, twice a second: that is nobody's choice.
-    } else if (Kept { hour: kept.hour, day: kept.day, ..before.3 }) != *kept {
-        Some(Click::Choose)
-    } else {
-        (side && matches!(menu.items.get(menu.row), Some(Item::Do(..) | Item::Travel { .. }))).then_some(Click::No)
-    };
-    if let Some(kind) = kind {
+    if let Some(kind) = was.as_ref().and_then(|was| was.heard(&now, side)) {
         ui.write(ui_sound(kind));
     }
+    *was = Some(now);
 }
 
 fn value(knob: Knob, kept: &Kept, heading: &Heading, now: f32) -> f32 {
@@ -891,6 +916,37 @@ mod tests {
         assert_eq!((clock(19.0), clock(5.8), clock(23.99)), ("19:00".into(), "05:45".into(), "23:45".into()));
         assert_eq!((day_words(0.0), day_words(180.0), day_words(5.0)), ("Time stands still".into(), "3 hours".into(), "5 minutes".into()));
         assert_eq!((next_day(48.0, true), next_day(1440.0, true), next_day(5.0, false), next_day(0.0, false)), (180.0, 0.0, 0.0, 1440.0));
+    }
+
+    #[test]
+    fn the_menu_is_heard_only_when_somebody_does_something() {
+        let (mut menu, mut kept, heading) = (Menu::default(), Kept::default(), Heading::default());
+        for page in [Page::Main, Page::Settings, Page::Graphics] {
+            menu.turn_to(page);
+            for row in 0..menu.items.len() {
+                menu.row = row;
+                let before = Shown::of(&menu, &kept, &heading, 0.0);
+                // The clock goes on, a lamp goes out, Claude says something.
+                kept.hour += 0.01;
+                kept.day += 1;
+                kept.heard += 1;
+                kept.lamps.insert(format!("{page:?}{row}"), false);
+                assert_eq!(before.heard(&Shown::of(&menu, &kept, &heading, 0.02), false), None, "{page:?} {row}");
+            }
+        }
+        menu.turn_to(Page::Settings);
+        let before = Shown::of(&menu, &kept, &heading, 0.0);
+        kept.sensitivity = Knob::Sensitivity.range().1;
+        assert_eq!(before.heard(&Shown::of(&menu, &kept, &heading, 0.0), true), Some(Click::Slide(1.0)));
+        let before = Shown::of(&menu, &kept, &heading, 0.0);
+        assert_eq!(before.heard(&before.clone(), true), Some(Click::No), "at its end");
+        menu.row = menu.items.len() - 1;
+        let line = Shown::of(&menu, &kept, &heading, 0.0);
+        assert_eq!(before.heard(&line, false), Some(Click::Hover));
+        kept.menu_sounds = false;
+        assert_eq!(line.heard(&Shown::of(&menu, &kept, &heading, 0.0), false), Some(Click::Choose));
+        menu.turn_to(Page::Main);
+        assert_eq!(line.heard(&Shown::of(&menu, &kept, &heading, 0.0), false), Some(Click::Back));
     }
 
     #[test]
