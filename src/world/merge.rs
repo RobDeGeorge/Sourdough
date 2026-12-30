@@ -8,6 +8,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
 use bevy::asset::RenderAssetUsages;
+use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 
 use super::indoors::{Furnishing, Within};
@@ -26,6 +27,24 @@ const SMALL: f32 = 7.0;
 /// Many small things, drawn as one.
 #[derive(Component)]
 pub struct Together;
+
+/// Where in the common mesh a part is, for what may come loose one day (`breaking.rs`), and what it was drawn with alone.
+#[derive(Component)]
+pub struct Share {
+    pub whole: Handle<Mesh>,
+    from: usize,
+    pub mesh: Handle<Mesh>,
+    pub paint: Handle<Painted>,
+}
+
+impl Share {
+    /// Takes it out: all its corners in one place draw nothing. `many` corners it has.
+    pub fn leave(&self, whole: &mut Mesh, many: usize) {
+        let Some(VertexAttributeValues::Float32x3(places)) = whole.attribute_mut(Mesh::ATTRIBUTE_POSITION) else { return };
+        let Some(one) = places.get(self.from).copied() else { return };
+        places.iter_mut().skip(self.from).take(many).for_each(|p| *p = one);
+    }
+}
 
 /// Never drawn as one with others: it has a near and a far shape, and among the others it would forget from where to where
 /// each is drawn. Only for what says so itself. When all that has a range stayed out, the timber, the smithy, the yard and the
@@ -58,7 +77,7 @@ pub fn merge(
     painted: Res<Assets<Painted>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    let mut groups: HashMap<Group, (Mesh, Handle<Painted>, Vec<Entity>)> = default();
+    let mut groups: HashMap<Group, (Mesh, Handle<Painted>, Vec<(Entity, Option<(usize, Handle<Mesh>)>)>)> = default();
     for (part, object, mesh, paint, at, layers, unshaded, indoors) in &shown {
         let Ok(name) = names.get(object.parent()).map(|n| n.as_str()) else { continue };
         if moves(&area, name) {
@@ -82,15 +101,21 @@ pub fn merge(
         let shape = source.attributes().map(|(a, v)| format!("{}{:?}", a.name, std::mem::discriminant(v))).collect();
         let square = (at.translation.xz() / SQUARE).floor().as_ivec2();
         let key = (paint.0.id(), square, shape, layers.unwrap_or(&default()).iter().collect(), unshaded, indoors, layer_of(part, &says, &parents));
+        let stands = super::breaking::stands(name);
+        if stands {
+            commands.entity(object.parent()).insert(super::breaking::Stands);
+        }
+        let share = |from: usize| stands.then(|| (from, mesh.0.clone()));
         let moved = source.clone().transformed_by(at);
         match groups.get_mut(&key) {
             Some((whole, _, from)) => {
+                let begins = whole.count_vertices();
                 if whole.merge(&moved).is_ok() {
-                    from.push(part);
+                    from.push((part, share(begins)));
                 }
             }
             None => {
-                groups.insert(key, (moved, paint.0.clone(), vec![part]));
+                groups.insert(key, (moved, paint.0.clone(), vec![(part, share(0))]));
             }
         }
     }
@@ -101,10 +126,14 @@ pub fn merge(
         }
         before += from.len();
         after += 1;
-        for part in from {
+        let whole = meshes.add(whole);
+        for (part, share) in from {
             commands.entity(part).remove::<(Mesh3d, MeshMaterial3d<Painted>)>();
+            if let Some((from, mesh)) = share {
+                commands.entity(part).insert(Share { whole: whole.clone(), from, mesh, paint: paint.clone() });
+            }
         }
-        let mut group = commands.spawn((InArea, Together, Mesh3d(meshes.add(whole)), MeshMaterial3d(paint), Transform::default(), RenderLayers::from_layers(&layers)));
+        let mut group = commands.spawn((InArea, Together, Mesh3d(whole), MeshMaterial3d(paint), Transform::default(), RenderLayers::from_layers(&layers)));
         if let Some(layer) = layer {
             group.insert(layer);
         }

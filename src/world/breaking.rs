@@ -12,10 +12,13 @@ use bevy::prelude::*;
 use super::glass::GlassMaterial;
 use super::layers::Layer;
 use super::loose::{Aabb3, Hands, Loose, let_go};
+use super::merge::Share;
 use super::painted::Painted;
+use super::seats::Shifted;
 use super::ship::Ship;
 use super::{Blow, By, pseudo_rand};
 use crate::area::InArea;
+use crate::interaction::Somebody;
 use crate::messages::{ToGame, ToUi};
 use crate::player::PlayerCamera;
 use crate::player::motion::LOOSE;
@@ -48,7 +51,15 @@ struct Kind {
     holds_in: &'static [&'static str],
 }
 
-const KINDS: [Kind; 8] = [
+const CHAIRS: [&str; 5] = ["House_desk_chair", "House_friend_chair", "House_kitchen_chair", "House_mara_window_chair", "House_visitor_chair"];
+/// Kilograms in a cubic metre of the box round a chair: it is mostly air.
+const AIRY: f32 = 45.0;
+/// This share of what it holds moves a chair from its place.
+const BUDGES: f32 = 0.2;
+
+const KINDS: [Kind; 9] = [
+    // Fixed until something hits them: `Stands`. The two stuffed ones hold.
+    Kind { names: &CHAIRS, stuff: Stuff::Wood, holds: 18.0, falls: 6.5, shards: 0, sound: "break_crate", holds_in: &[] },
     Kind { names: &["Dock_Barrel", "Porch_Barrel"], stuff: Stuff::Wood, holds: 26.0, falls: 7.5, shards: 0, sound: "break_barrel", holds_in: &[] },
     Kind { names: &["Prop_crate", "Prop_workshop_crate"], stuff: Stuff::Wood, holds: 17.0, falls: 5.5, shards: 0, sound: "break_crate", holds_in: &[] },
     Kind { names: &["Prop_bucket", "Prop_workshop_bucket"], stuff: Stuff::Wood, holds: 14.0, falls: 8.0, shards: 0, sound: "break_bucket", holds_in: &[] },
@@ -125,6 +136,16 @@ struct Breaks {
     /// How fast and where it was in the last tick, and how long since a hand held it.
     was: Option<(Vec3, Vec3)>,
     free: f32,
+    /// What struck it while it still stood fixed, to be passed on once it is loose.
+    owed: Vec3,
+}
+
+/// Drawn as one with its neighbours and part of the house, so that it costs nothing, until something hits it.
+#[derive(Component)]
+pub struct Stands;
+
+pub fn stands(name: &str) -> bool {
+    CHAIRS.iter().any(|c| name.starts_with(c))
 }
 
 /// Looked at; it does not break.
@@ -157,7 +178,7 @@ impl Plugin for BreakingPlugin {
         app.add_message::<Broke>()
             .add_systems(Update, make_ready.run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
             .add_systems(Update, (mend, smash, count, vanish).run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, suffer.run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (suffer, touched).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -266,7 +287,7 @@ fn pieces_of(mesh: &Mesh, part: usize, kind: &Kind, paint: &str, meshes: &mut Ve
             let shape = Collider::convex_hull(&points)?;
             let bounds = points.iter().fold(Aabb3 { min: Vec3::MAX, max: Vec3::MIN }, |b, p| Aabb3 { min: b.min.min(*p), max: b.max.max(*p) });
             meshes.push(only(mesh, &lot, middle, flat || shell)?);
-            let hoop = !brittle && !paint.contains("Planks") && !paint.contains("Timber");
+            let hoop = !brittle && !["Planks", "Timber", "Paint", "Cloth", "Log"].iter().any(|s| paint.contains(s));
             Some((meshes.len() - 1, Ready { part, mesh: default(), shape, bounds, middle, hoop }))
         })
         .collect()
@@ -278,8 +299,8 @@ type Known = HashMap<Vec<AssetId<Mesh>>, Vec<Ready>>;
 fn make_ready(
     mut commands: Commands,
     switches: Res<Switches>,
-    fresh: Query<(Entity, &Name, &Children), (With<Loose>, Without<Breaks>, Without<Keeps>, Without<Piece>)>,
-    parts: Query<(&Mesh3d, Option<&bevy::gltf::GltfMaterialName>)>,
+    fresh: Query<(Entity, &Name, &Children), (Or<(With<Loose>, With<Stands>)>, Without<Breaks>, Without<Keeps>, Without<Piece>)>,
+    parts: Query<(AnyOf<(&Mesh3d, &Share)>, Option<&bevy::gltf::GltfMaterialName>)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut known: Local<Known>,
 ) {
@@ -292,13 +313,13 @@ fn make_ready(
         return;
     };
     let drawn: Vec<Entity> = children.iter().filter(|c| parts.contains(*c)).collect();
-    let same: Vec<AssetId<Mesh>> = drawn.iter().filter_map(|p| parts.get(*p).ok()).map(|p| p.0.id()).collect();
+    let same: Vec<AssetId<Mesh>> = drawn.iter().filter_map(|p| parts.get(*p).ok()).filter_map(|p| shape_of(p.0)).map(|m| m.id()).collect();
     if !known.contains_key(&same) {
         let (mut made, mut all) = (vec![], vec![]);
         for (n, part) in drawn.iter().enumerate() {
             let Ok((mesh, paint)) = parts.get(*part) else { continue };
             // Not here yet: another time.
-            let Some(mesh) = meshes.get(&mesh.0) else { return };
+            let Some(mesh) = shape_of(mesh).and_then(|m| meshes.get(m)) else { return };
             all.extend(pieces_of(mesh, n, kind, paint.map_or("", |p| p.0.as_str()), &mut made));
         }
         all.sort_by(|a, b| b.1.bounds.size().length().total_cmp(&a.1.bounds.size().length()));
@@ -313,7 +334,12 @@ fn make_ready(
         return;
     }
     debug!("{name} breaks into {}", pieces.len());
-    commands.entity(thing).insert(Breaks { kind, pieces, parts: drawn, worn: 0.0, was: None, free: 1.0 });
+    commands.entity(thing).insert(Breaks { kind, pieces, parts: drawn, worn: 0.0, was: None, free: 1.0, owed: Vec3::ZERO });
+}
+
+/// By itself, or in what it is drawn with.
+fn shape_of<'a>((own, share): (Option<&'a Mesh3d>, Option<&'a Share>)) -> Option<&'a Handle<Mesh>> {
+    own.map(|m| &m.0).or(share.map(|s| &s.mesh))
 }
 
 /// How much of a blow a thing feels whose middle is so far off and which is so large, in newton seconds.
@@ -395,7 +421,7 @@ fn suffer(
         breaks.free = if held { 0.0 } else { breaks.free + dt };
         let now = (speed.0, at.translation);
         let hit = breaks.was.replace(now).map_or(0.0, |was| jolt(was, now, dt, breaks.free, kind.falls));
-        let mut push = Vec3::ZERO;
+        let mut push = std::mem::take(&mut breaks.owed);
         if let Some((her, ship)) = ram
             && breaks.parts.iter().any(|p| touching.entities_colliding_with(*p).any(|e| e == her || owners.get(e).is_ok_and(|o| o.body == her)))
         {
@@ -469,6 +495,89 @@ fn suffer(
         ui.write(ToUi::Knock { stone: kind.stuff != Stuff::Wood, mass: mass.0, force: 0.6 + 0.4 * force, off: off.to_array(), old: ("knock_heavy", gain, off.normalize_or_zero().to_array()) });
         commands.queue(move |world: &mut World| away(world, thing));
     }
+}
+
+/// The first blow sets a chair free; whether it breaks as well `suffer` decides in the next tick.
+fn touched(
+    mut commands: Commands,
+    switches: Res<Switches>,
+    mut blows: MessageReader<Blow>,
+    standing: Query<(Entity, &Breaks, &Transform), With<Stands>>,
+    people: Query<&GlobalTransform, With<Somebody>>,
+) {
+    if !switches.on("things_break") {
+        blows.clear();
+        return;
+    }
+    let dealt: Vec<Blow> = blows.read().copied().collect();
+    if dealt.is_empty() {
+        return;
+    }
+    for (chair, breaks, at) in &standing {
+        let bounds = around(&breaks.pieces);
+        let middle = at.transform_point((bounds.min + bounds.max) * 0.5);
+        let (mut worn, mut push) = (0.0, Vec3::ZERO);
+        for blow in &dealt {
+            // Fixed, each of its parts is a body of its own.
+            let me = blow.on.filter(|on| breaks.parts.contains(on)).unwrap_or(chair);
+            let one = felt(blow, me, middle, bounds.size().length() * 0.5);
+            if one.length() > breaks.kind.holds * BUDGES {
+                push += one;
+                worn += if one.length() > breaks.kind.holds * FELT { one.length() } else { 0.0 };
+            }
+        }
+        // Not from under somebody.
+        if push == Vec3::ZERO || people.iter().any(|p| p.translation().xz().distance(middle.xz()) < 0.6) {
+            continue;
+        }
+        commands.queue(move |world: &mut World| loosen(world, chair, push, worn));
+    }
+}
+
+/// The box round all of these.
+fn around<'a>(pieces: impl IntoIterator<Item = &'a Ready>) -> Aabb3 {
+    pieces.into_iter().fold(Aabb3 { min: Vec3::MAX, max: Vec3::MIN }, |b, p| Aabb3 { min: b.min.min(p.middle + p.bounds.min), max: b.max.max(p.middle + p.bounds.max) })
+}
+
+/// Out of the common mesh, and a loose thing from now on.
+fn loosen(world: &mut World, chair: Entity, push: Vec3, worn: f32) {
+    let Ok(mut it) = world.get_entity_mut(chair) else { return };
+    let (Some(at), Some(mut breaks)) = (it.get::<Transform>().copied(), it.take::<Breaks>()) else { return };
+    it.remove::<Stands>();
+    let mut shells = vec![];
+    for (n, part) in breaks.parts.iter().enumerate() {
+        let Ok(mut one) = world.get_entity_mut(*part) else { continue };
+        let shape = one.take::<Collider>();
+        one.remove::<RigidBody>();
+        if let Some(share) = one.take::<Share>() {
+            one.insert((Mesh3d(share.mesh.clone()), MeshMaterial3d(share.paint.clone())));
+            let mut meshes = world.resource_mut::<Assets<Mesh>>();
+            let many = meshes.get(&share.mesh).map_or(0, |m| m.count_vertices());
+            if let Some(mut whole) = meshes.get_mut(&share.whole) {
+                share.leave(&mut whole, many);
+            }
+        }
+        let own: Vec<&Ready> = breaks.pieces.iter().filter(|p| p.part == n).collect();
+        if let Some(shape) = shape
+            && !own.is_empty()
+        {
+            shells.push((*part, shape, around(own)));
+        }
+    }
+    if shells.is_empty() {
+        return;
+    }
+    let_go(&mut world.commands(), chair, at, shells, AIRY);
+    world.flush();
+    (breaks.owed, breaks.worn) = (push, worn);
+    let Ok(mut it) = world.get_entity_mut(chair) else { return };
+    // Its home is here, not where it is thrown.
+    if let Some(mut loose) = it.get_mut::<Loose>() {
+        loose.taken();
+    }
+    let mass = it.get::<Mass>().map_or(6.0, |m| m.0);
+    let go = (push / mass).clamp_length_max(4.0);
+    it.insert((breaks, Shifted(at.translation), LinearVelocity(go), AngularVelocity(Vec3::Y.cross(go) * 0.8)));
 }
 
 fn meets(hoop: bool) -> CollisionLayers {
@@ -600,7 +709,7 @@ mod tests {
     #[test]
     fn a_thing_comes_apart_into_its_boards_and_the_nail_is_forgotten() {
         let mut made = vec![];
-        let pieces = pieces_of(&boarded(), 0, &KINDS[1], "PBR_DockPlanks", &mut made);
+        let pieces = pieces_of(&boarded(), 0, &KINDS[2], "PBR_DockPlanks", &mut made);
         assert_eq!((pieces.len(), made.len()), (4, 4));
         for (n, (_, piece)) in pieces.iter().enumerate() {
             let size = piece.bounds.size();
@@ -615,7 +724,7 @@ mod tests {
         let ball = Mesh::from(Sphere::new(0.15));
         let before = ball.indices().unwrap().len();
         let mut made = vec![];
-        let pieces = pieces_of(&ball, 0, &KINDS[4], "Glass_Amber", &mut made);
+        let pieces = pieces_of(&ball, 0, &KINDS[5], "Glass_Amber", &mut made);
         assert!((6..=12).contains(&pieces.len()), "{}", pieces.len());
         // Each is there twice, for the inside.
         assert_eq!(made.iter().map(Mesh::count_vertices).sum::<usize>(), before * 2);
@@ -673,6 +782,46 @@ mod tests {
         assert!(app.world().get::<Loose>(thing).is_some() && app.world().get::<Transform>(thing).unwrap().translation.length() < 0.6);
     }
 
+    /// A chair is part of the house until it is hit: lightly it moves, hard it breaks, and mended it stands where it stood.
+    #[test]
+    fn a_chair_stands_fixed_until_it_is_hit() {
+        let mut app = crate::player::motion::tests::world([]);
+        app.init_resource::<Hands>()
+            .insert_resource(Switches::with(&["things_break"]))
+            .add_message::<Blow>()
+            .add_message::<Broke>()
+            .add_message::<ToGame>()
+            .add_message::<ToUi>()
+            .add_systems(Update, (make_ready, mend, vanish))
+            .add_systems(FixedUpdate, (suffer, touched).chain());
+        app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(0.0, 1.6, 5.0)));
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(boarded());
+        let shape = Collider::convex_hull_from_mesh(&boarded()).unwrap();
+        let at = Transform::from_xyz(0.0, 0.06, 0.0);
+        let chair = app.world_mut().spawn((Name::new("House_desk_chair"), Stands, at, Visibility::default())).id();
+        let part = app.world_mut().spawn((Mesh3d(mesh), RigidBody::Static, shape, Transform::default(), ChildOf(chair))).id();
+        let run = |app: &mut App, ticks: usize| (0..ticks).for_each(|_| app.update());
+        let hit = |app: &mut App, hard: f32| _ = app.world_mut().write_message(Blow { at: Vec3::ZERO, push: Vec3::X * hard, wide: 0.15, by: By::Hammer, on: Some(part) });
+        let place = |app: &App| app.world().get::<Transform>(chair).unwrap().translation;
+        run(&mut app, 30);
+        assert!(app.world().get::<Breaks>(chair).is_some() && app.world().get::<Loose>(chair).is_none());
+        hit(&mut app, 2.0);
+        run(&mut app, 30);
+        assert!(app.world().get::<Loose>(chair).is_none() && place(&app) == at.translation, "too light");
+        hit(&mut app, 5.0);
+        run(&mut app, 200);
+        let there = place(&app);
+        assert!(app.world().get::<Loose>(chair).is_some() && app.world().get::<RigidBody>(part).is_none());
+        assert!(there.x > 0.05 && there.x < 5.0 && there.y > -0.2, "{there}");
+        app.world_mut().write_message(Blow { at: there, push: Vec3::X * 25.0, wide: 0.15, by: By::Hammer, on: Some(chair) });
+        run(&mut app, 10);
+        assert_eq!(app.world_mut().query::<&Piece>().iter(app.world()).count(), 4);
+        app.world_mut().write_message(ToGame::Mend);
+        run(&mut app, 60);
+        let home = place(&app);
+        assert!(home.xz().length() < 0.15 && app.world().get::<Loose>(chair).is_some(), "{home}");
+    }
+
     #[test]
     fn a_hoop_does_not_throw_the_staves_apart() {
         let (hoop, stave, ground) = (meets(true), meets(false), CollisionLayers::default());
@@ -689,7 +838,7 @@ mod tests {
         let at = |far: f32| felt(&blast, me, Vec3::X * far, 0.5).length();
         // She lands beside it at 2 m/s, and flies into the wall beside it at 30.
         let ship = |fast: f32| felt(&Blow { at: Vec3::ZERO, push: Vec3::X * fast * 2500.0, wide: 1.5, by: By::Ship, on: Some(other) }, me, Vec3::X * 1.1, 0.5).length();
-        assert!(ship(2.0) < KINDS[1].holds && ship(30.0) > KINDS[0].holds, "{} {}", ship(2.0), ship(30.0));
-        assert!(at(2.0) > KINDS[0].holds && at(8.0) < KINDS[1].holds && at(12.0) == 0.0);
+        assert!(ship(2.0) < KINDS[2].holds && ship(30.0) > KINDS[1].holds, "{} {}", ship(2.0), ship(30.0));
+        assert!(at(2.0) > KINDS[1].holds && at(8.0) < KINDS[2].holds && at(12.0) == 0.0);
     }
 }
