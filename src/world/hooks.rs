@@ -24,7 +24,7 @@ const WALL: Vec2 = Vec2::new(0.500, 1.268);
 /// The middle one of the lower hooks, over the floor.
 const HIGH: f32 = 1.80;
 /// From here on the far shapes do, and from there on nothing of it is seen, not through a window either.
-const SEEN: [f32; 2] = [2.5, 24.0];
+const SEEN: [f32; 2] = [8.0, 24.0];
 /// The bench: half its width, height and depth.
 const BENCH: Vec3 = Vec3::new(0.55, 0.23, 0.20);
 /// So high it is for whoever walks, or one would step on to it and stand with one's head among the coats. Not for loose
