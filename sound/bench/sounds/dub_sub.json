@@ -1,0 +1,16 @@
+{
+  "name": "Dub sub",
+  "tags": ["dubstep","loop"],
+  "knobs": {
+    "loops": "yes",
+    "out.width": 0,
+    "1.kind": "tone",
+    "1.level": -3,
+    "1.pitch": 43.65,
+    "1.shape": 0.15,
+    "1.attack": 0.006,
+    "1.sustain": 1,
+    "1.release": 0.06,
+    "1.drive": 0.18
+  }
+}

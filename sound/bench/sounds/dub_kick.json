@@ -1,0 +1,32 @@
+{
+  "name": "Dub kick",
+  "tags": ["dubstep"],
+  "knobs": {
+    "hold": 0.1,
+    "out.drive": 0.12,
+    "out.low_cut": 28,
+    "1.kind": "tone",
+    "1.level": -2,
+    "1.pitch": 210,
+    "1.bend": -25,
+    "1.bend_time": 0.055,
+    "1.shape": 0,
+    "1.attack": 0.0004,
+    "1.decay": 0.42,
+    "1.drive": 0.3,
+    "2.kind": "noise",
+    "2.level": -12,
+    "2.color": 0.9,
+    "2.attack": 0.0003,
+    "2.decay": 0.018,
+    "2.filter": "high",
+    "2.cutoff": 2500,
+    "3.kind": "plaits",
+    "3.level": -9,
+    "3.pitch": 49,
+    "3.decay": 0.5,
+    "3.engine": "bass drum",
+    "3.harmonics": 0.3,
+    "3.morph": 0.45
+  }
+}

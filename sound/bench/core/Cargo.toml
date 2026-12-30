@@ -1,0 +1,28 @@
+[package]
+name = "sound-bench"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Plays the sounds that are made on the sound bench: synthesis from a small file of numbers, safe on an audio thread"
+publish = false
+
+# Its own workspace, as sound/rust: the game's lock file does not know of it.
+[workspace]
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The 24 engines of Mutable Instruments Plaits (MIT), ported to Rust by Oliver Rockstedt: see ../THIRD-PARTY.md.
+mi-plaits-dsp = { git = "https://github.com/sourcebox/mi-plaits-dsp-rs", rev = "df29b66" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+[profile.test]
+opt-level = 2

@@ -1,0 +1,32 @@
+//! Sounds made on the sound bench, played live. Nothing is a recording: a sound is a small file of numbers
+//! (`sound/bench/sounds/*.json`), and this turns it into samples.
+//!
+//! ```no_run
+//! use sound_bench::{Patch, Player};
+//! let patch = Patch::read(&std::fs::read_to_string("thruster.json").unwrap()).unwrap();
+//! let mut player = Player::new(48000.0, 1);
+//! player.load(&patch);
+//! player.input("power", 0.8);          // whenever the game likes
+//! player.start(0.0, 1.0);              // semitones up or down, loudness
+//! let (mut left, mut right) = ([0.0; 512], [0.0; 512]);
+//! player.render(&mut left, &mut right); // in the audio callback: never asks for memory
+//! player.stop();
+//! ```
+//! The bench's page and its MCP server run this same code as WebAssembly (`wasm.rs`), so what is heard there is what the game plays.
+#![deny(unsafe_code)]
+mod bus;
+mod dsp;
+mod effects;
+mod engines;
+mod filters;
+mod knobs;
+mod layer;
+mod patch;
+mod player;
+mod tables;
+#[cfg(target_arch = "wasm32")]
+mod wasm;
+
+pub use knobs::{COUNT, INPUTS, Knob, LAYERS, SOURCES, find, knob, schema};
+pub use patch::{Input, Patch, Print, Route, STACK, Stacked};
+pub use player::{MOVERS, Player};

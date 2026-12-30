@@ -1,0 +1,41 @@
+{
+  "name": "Dub screech",
+  "tags": ["dubstep","loop"],
+  "knobs": {
+    "loops": "yes",
+    "lfo1.rate": 9.333,
+    "lfo1.shape": "drawn smooth",
+    "echo.mix": 0.12,
+    "echo.time": 0.3214,
+    "echo.feedback": 0.25,
+    "depth.mix": 0.3,
+    "depth.size": 0.3,
+    "out.drive": 0.3,
+    "out.low_cut": 220,
+    "1.kind": "wave",
+    "1.pitch": 349.2,
+    "1.bend": 7,
+    "1.bend_time": 0.12,
+    "1.voices": 7,
+    "1.detune": 22,
+    "1.spread": 1,
+    "1.attack": 0.003,
+    "1.sustain": 1,
+    "1.release": 0.06,
+    "1.filter": "phaser",
+    "1.cutoff": 1400,
+    "1.q": 6,
+    "1.table": "laser",
+    "1.place": 0.5,
+    "1.warp": "sync",
+    "1.warp_by": 0.45,
+    "1.fan": 0.4,
+    "1.heat": 0.4
+  },
+  "routes": [
+    { "from": "lfo1", "to": "1.warp_by", "by": 0.3 },
+    { "from": "lfo1", "to": "1.cutoff", "by": 0.2 },
+    { "from": "lfo1", "to": "1.place", "by": 0.25 }
+  ],
+  "curves": {"lfo1":[[0,1],[0.5,-1],[1,1]]}
+}

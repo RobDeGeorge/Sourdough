@@ -1,0 +1,25 @@
+{
+  "name": "Calm brush",
+  "tags": ["calm"],
+  "knobs": {
+    "hold": 0.05,
+    "vary_pitch": 1,
+    "vary_level": 3,
+    "echo.mix": 0.2,
+    "echo.time": 0.703,
+    "echo.feedback": 0.3,
+    "depth.mix": 0.3,
+    "room.size": 0.7,
+    "room.decay": 1.8,
+    "out.low_cut": 900,
+    "1.kind": "noise",
+    "1.level": -8,
+    "1.room": 0.3,
+    "1.spread": 1,
+    "1.color": 0.8,
+    "1.attack": 0.03,
+    "1.decay": 0.16,
+    "1.filter": "band",
+    "1.cutoff": 5200
+  }
+}

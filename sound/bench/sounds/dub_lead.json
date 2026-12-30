@@ -1,0 +1,26 @@
+{
+  "name": "Dub lead",
+  "tags": ["dubstep"],
+  "knobs": {
+    "hold": 0.16,
+    "echo.mix": 0.25,
+    "echo.time": 0.3214,
+    "echo.feedback": 0.3,
+    "depth.mix": 0.35,
+    "out.low_cut": 250,
+    "1.kind": "wave",
+    "1.pitch": 349.2,
+    "1.voices": 12,
+    "1.detune": 26,
+    "1.spread": 1,
+    "1.attack": 0.003,
+    "1.decay": 0.5,
+    "1.sustain": 0.6,
+    "1.release": 0.2,
+    "1.filter": "ladder",
+    "1.cutoff": 6500,
+    "1.q": 1.2,
+    "1.place": 0.7,
+    "1.heat": 0.2
+  }
+}

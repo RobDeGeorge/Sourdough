@@ -1,0 +1,41 @@
+{
+  "name": "Dub riser",
+  "tags": ["dubstep"],
+  "knobs": {
+    "hold": 5.9,
+    "lfo1.rate": 9.333,
+    "lfo1.shape": "square",
+    "sweep.rise": 6,
+    "depth.mix": 0.4,
+    "out.low_cut": 200,
+    "1.kind": "noise",
+    "1.level": -14,
+    "1.spread": 1,
+    "1.color": 0.8,
+    "1.attack": 4.6,
+    "1.sustain": 1,
+    "1.release": 0.05,
+    "1.filter": "band",
+    "1.cutoff": 400,
+    "1.q": 2,
+    "2.kind": "wave",
+    "2.level": -8,
+    "2.pitch": 174.6,
+    "2.voices": 11,
+    "2.detune": 30,
+    "2.spread": 1,
+    "2.attack": 4.5,
+    "2.sustain": 1,
+    "2.release": 0.05,
+    "2.filter": "ladder",
+    "2.cutoff": 700,
+    "2.q": 2,
+    "2.place": 0.7
+  },
+  "routes": [
+    { "from": "sweep", "to": "1.cutoff", "by": 0.5 },
+    { "from": "sweep", "to": "2.cutoff", "by": 0.4 },
+    { "from": "sweep", "to": "2.pitch", "by": 0.21 },
+    { "from": "lfo1", "to": "2.level", "by": 0.03 }
+  ]
+}
