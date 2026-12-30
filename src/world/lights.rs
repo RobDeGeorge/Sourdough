@@ -402,7 +402,7 @@ fn flicker(
 ) {
     let eye = eye.single().map_or(Vec3::ZERO, |e| e.translation);
     let t = time.elapsed_secs_wrapped();
-    let spares = switches.is_none_or(|s| s.on("pale_fire"));
+    let spares = switches.is_none_or(|switches| switches.on("pale_fire"));
     turn.by_the_fire = false;
     for (mut light, mut at, f) in &mut lights {
         light.intensity = f.base_intensity * unsteady(f.lamp, f.amount, t) * if f.dance > 0.0 { 1.0 + blaze.0 * 0.9 } else { 1.0 };
