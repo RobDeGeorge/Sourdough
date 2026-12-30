@@ -122,6 +122,16 @@ impl ShipLampRecipe {
         (tip, (high / tip.sin()).clamp(14.0, self.far.max(14.0)))
     }
 
+    /// Searching: where it points in her own space, turn and rise in radians, and how far off it lands. `look` is where the pilot
+    /// looks, seen from her. Level it is the lamp of always; further down it goes where they look, and up with them.
+    fn seeks(&self, high: f32, look: Vec2) -> (Vec2, f32) {
+        let (tip, _) = self.aim(high);
+        let down = if look.y > 0.0 { tip - look.y } else { tip.max(-look.y) };
+        let down = down.clamp(-RISES, DIPS);
+        let far = if down > 0.02 { high.max(0.0) / down.sin() } else { self.far };
+        (Vec2::new(look.x.clamp(-SWINGS, SWINGS), -down), far.clamp(14.0, self.far.max(14.0)))
+    }
+
     /// What it gives where it lands: the full strength only from high up and on something far off. A slope
     /// close in front fills half the view, and would be a white disc in the night.
     fn strength(&self, high: f32, far: f32) -> f32 {
@@ -140,6 +150,17 @@ impl ShipLampRecipe {
     fn cone(&self) -> (f32, f32) {
         (self.cone[0].min(self.cone[1] - 0.01), self.cone[1])
     }
+}
+
+/// How far the lamp turns to either side, up and down when it follows the pilot's look, in radians: never into her own hull. And how fast.
+const SWINGS: f32 = 1.4;
+const RISES: f32 = 0.6;
+const DIPS: f32 = 1.3;
+const TURNS: f32 = 2.4;
+
+/// One step of the way there: quickly off, gently in, and never faster than a lamp of brass can be swung.
+fn swung(from: Vec2, to: Vec2, dt: f32) -> Vec2 {
+    from + ((to - from) * (1.0 - (-7.0 * dt).exp())).clamp_length_max(TURNS * dt)
 }
 
 /// How wide the glass is.
@@ -243,6 +264,8 @@ struct NoseLamp {
     light: Entity,
     beam: Entity,
     paint: Handle<ShineMaterial>,
+    /// Where it points in her own space, turn and rise.
+    points: Vec2,
     /// How high it is above what is under it.
     high: f32,
     /// How far off it lands, and how strong it is made for that: a wall close by is not burnt white.
@@ -353,7 +376,7 @@ fn fit(
                 ))
                 .id();
             let beam = commands.spawn((NotShadowCaster, Mesh3d(cone.clone()), MeshMaterial3d(paint.clone()), Transform::default(), Visibility::Inherited, ChildOf(pivot))).id();
-            commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, high: 0.0, lands: 14.0, gets: 0.0, shut: 0.0, square: 1.0 }));
+            commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, points: Vec2::ZERO, high: 0.0, lands: 14.0, gets: 0.0, shut: 0.0, square: 1.0 }));
         }
     }
 }
@@ -396,7 +419,7 @@ fn gets_to(rays: [Option<f32>; 5], whole: f32) -> f32 {
 
 /// Her lamp burns when the others do, and looks for the ground.
 fn shine(
-    (now, by_hand): (Res<Now>, Res<ByHand>),
+    (now, by_hand, intent, aboard, switches): (Res<Now>, Res<ByHand>, Res<PlayerIntent>, Res<Aboard>, Res<Switches>),
     area: Res<CurrentArea>,
     time: Res<Time>,
     ships: Query<&Ship>,
@@ -424,8 +447,18 @@ fn shine(
         // Slowly, as somebody turning it by hand; tree tops do not make it nod.
         let high = lamp.high + (from.y - floor - lamp.high) * (1.0 - (-1.5 * time.delta_secs()).exp());
         lamp.high = high;
-        let (tip, far) = recipe.aim(high);
-        at.rotation = Quat::from_rotation_x(-tip);
+        let (to, far) = if !aboard.seated() || !switches.on("ship_search") {
+            let (tip, far) = recipe.aim(high);
+            (Vec2::new(0.0, -tip), far)
+        } else if craft.whirl() != 0.0 {
+            // In a barrel roll it goes round with her.
+            (lamp.points, lamp.lands)
+        } else {
+            let way = craft.attitude().inverse() * (Quat::from_euler(EulerRot::YXZ, intent.yaw, intent.pitch, 0.0) * Vec3::NEG_Z);
+            recipe.seeks(high, Vec2::new((-way.x).atan2(-way.z), way.y.clamp(-1.0, 1.0).asin()))
+        };
+        lamp.points = swung(lamp.points, to, time.delta_secs());
+        at.rotation = Quat::from_euler(EulerRot::YXZ, lamp.points.x, lamp.points.y, 0.0);
         // What stands in its way is nearer than the ground. It dims quickly and recovers slowly,
         // so that passing between trees does not make it flicker.
         // Ground it only grazes is where it should land, and not in its way.
@@ -498,13 +531,14 @@ fn hang(time: Res<Time>, now: Option<Res<Now>>, by_hand: Res<ByHand>, ships: Que
 
 /// The sea is lit in its own shader, which has to be told; also when the lamp goes out.
 fn on_the_sea(
-    (now, by_hand): (Option<Res<Now>>, Res<ByHand>),
+    (time, now, by_hand, ships): (Res<Time>, Option<Res<Now>>, Res<ByHand>, Query<&Ship>),
     area: Option<Res<CurrentArea>>,
     switches: Res<Switches>,
     lamps: Query<(&NoseLamp, &GlobalTransform)>,
     mut seas: ResMut<Assets<OceanMaterial>>,
 ) {
-    let lit = by_hand.lit(now.map_or(0.0, |n| n.lamps[0]));
+    let current = ships.iter().next().map_or(1.0, |s| s.current(time.elapsed_secs()));
+    let lit = by_hand.lit(now.map_or(0.0, |n| n.lamps[0])) * current;
     let mut beam = [Vec4::ZERO; 3];
     if let (Some(area), Some((lamp, at))) = (area, lamps.iter().next())
         && lit > 0.02
@@ -570,6 +604,32 @@ fn blow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_searchlight_goes_where_one_looks_and_never_into_her_hull() {
+        let recipe = ShipLampRecipe::default();
+        // Straight ahead it is the lamp of always.
+        let (tip, far) = recipe.aim(30.0);
+        let (ahead, lands) = recipe.seeks(30.0, Vec2::ZERO);
+        assert!((ahead.y + tip).abs() < 1e-5 && ahead.x == 0.0 && (lands - far).abs() < 0.01);
+        // Down there: exactly there, and it knows how far that is.
+        let (down, lands) = recipe.seeks(30.0, Vec2::new(0.5, -0.8));
+        assert!((down - Vec2::new(0.5, -0.8)).length() < 1e-5 && (lands - 30.0 / 0.8f32.sin()).abs() < 0.01, "{down} {lands}");
+        // Up, and all round: as far as it can, and it lands far off.
+        assert!(recipe.seeks(30.0, Vec2::Y).0.y > 0.5 && recipe.seeks(30.0, Vec2::Y).1 == recipe.far.max(14.0));
+        for look in [Vec2::new(3.1, -1.5), Vec2::new(-3.1, 1.5)] {
+            let (to, lands) = recipe.seeks(0.0, look);
+            assert!(to.x.abs() <= SWINGS && (-DIPS..=RISES).contains(&to.y) && lands.is_finite());
+        }
+        // It gets there in a moment, and does not jump.
+        let (mut at, dt) = (Vec2::ZERO, 1.0 / 60.0);
+        for _ in 0..90 {
+            let next = swung(at, down, dt);
+            assert!(next.distance(at) <= TURNS * dt + 1e-5);
+            at = next;
+        }
+        assert!(at.distance(down) < 0.02, "{at}");
+    }
 
     #[test]
     fn rock_keeps_the_lamp_out_of_the_cave_but_not_the_open_mouth() {
