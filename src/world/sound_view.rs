@@ -147,7 +147,7 @@ fn asked(
         match how {
             SoundView::See { only } => (view.on, view.only) = (true, only.clone()),
             // `by_ear.rs`
-            SoundView::Sight { .. } => (view.on, view.room, view.ear) = (false, None, None),
+            SoundView::Sight { .. } | SoundView::Turn => (view.on, view.room, view.ear) = (false, None, None),
             SoundView::Off => {
                 let next = view.next;
                 *view = View { next, ..default() };

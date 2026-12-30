@@ -48,7 +48,7 @@ const fn command(name: &'static str, takes: &'static str, does: &'static str) ->
     Command { name, takes, does, also: &[], more: "" }
 }
 
-const COMMANDS: [Command; 28] = [
+const COMMANDS: [Command; 29] = [
     command("help", "[command]", "list the commands, or explain one"),
     Command { more: "names: midnight, night, dawn, sunrise, morning, day, noon, midday, afternoon, evening, sunset, dusk", ..command("time", "[noon | 7:30 | 9pm | +2]", "see or set the time of day") },
     command("day", "[minutes | stop]", "how many real minutes a day lasts"),
@@ -79,6 +79,7 @@ const COMMANDS: [Command; 28] = [
     },
     command("fps", "[on | off]", "how many frames a second; on shows it top right"),
     command("depth", "<on | off>", "paint only what is in front, or all of it as before: compare with fps on"),
+    command("cores", "<on | off>", "make pictures on one half of a processor that has two: compare with fps on"),
     command("claude", "[words]", "open the Claude terminal, or press Enter"),
     command("note", "<words>", "leave a note here for whoever is building"),
     command("notes", "", "the notes you have left"),
@@ -479,6 +480,15 @@ impl Desk<'_> {
                 self.game.push(ToGame::DepthFirst { on });
                 Ok(if on { "Only what is in front is painted." } else { "All is painted, as before." }.into())
             }
+            "cores" => {
+                let on = match first {
+                    Some("on") => true,
+                    Some("off") => false,
+                    _ => return Err("Say cores on, or cores off.".into()),
+                };
+                self.game.push(ToGame::Switch { names: vec!["one_half".into()], on });
+                Ok(if on { "On a processor in two halves, pictures are made on one of them." } else { "Pictures are made on all of the processor, as before." }.into())
+            }
             "claude" => {
                 self.does.push(Does::Claude(typed.join(" ")));
                 quiet
@@ -572,7 +582,7 @@ impl Desk<'_> {
             "night" => some(&["1", "7", "10"]),
             "weather" => some(&["rain", "fog", "clouds", "wind", "clear", "auto"]),
             "speed" => some(&["1", "2", "5"]),
-            "pos" | "fps" | "depth" => some(&["on", "off"]),
+            "pos" | "fps" | "depth" | "cores" => some(&["on", "off"]),
             "sound" => ["see", "clap", "beat", "ear", "room", "off"].iter().map(|w| w.to_string()).chain(["new", "old"].iter().flat_map(|how| std::iter::once(how.to_string()).chain(SOUNDS.iter().map(move |(names, _)| format!("{how} {}", names[0]))))).collect(),
             "tp" => self.marks_here().chain(self.here.places.keys()).cloned().collect(),
             "unmark" => self.marks_here().cloned().collect(),

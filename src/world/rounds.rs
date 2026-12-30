@@ -86,6 +86,9 @@ struct Spot {
     /// Seen with the ears there, as after `sound see`.
     #[serde(default)]
     by_ear: bool,
+    /// Clap as the counting begins, and say what the dearest fifth of a second cost.
+    #[serde(default)]
+    clap: bool,
 }
 
 #[derive(Resource)]
@@ -252,11 +255,17 @@ fn go_round(
         return;
     }
     if rounds.developing == 0 {
+        if rounds.frames.is_empty() && rounds.spots[rounds.at].clap {
+            ask.write(ToGame::Sound(SoundView::Clap));
+        }
         rounds.frames.push(took);
         if gone < SETTLE + COUNT {
             return;
         }
         let mut frames = std::mem::take(&mut rounds.frames);
+        // Twelve pictures at a time, the middle one of each: a lone late one is no price.
+        let peak = frames.chunks(12).map(|c| { let mut c = c.to_vec(); c.sort_by(f32::total_cmp); c[c.len() / 2] }).fold(0.0, f32::max);
+        println!("PEAK {} {peak:.3}", rounds.spots[rounds.at].name);
         frames.sort_by(f32::total_cmp);
         let of = |f: &[f32]| f.iter().sum::<f32>() / f.len().max(1) as f32;
         let slowest = &frames[frames.len() - (frames.len() / 20).max(1)..];

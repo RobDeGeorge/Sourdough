@@ -29,6 +29,8 @@ use crate::switches::Switches;
 
 const WAVES: usize = 32;
 const MAPS: usize = 16;
+/// What never stops: a fall, and a stream in four places.
+const STEADY: usize = 5;
 const SIDE: usize = 32;
 /// Rays for each picture. A map is whole after ten of them, long before a slowed sound has got far.
 const RAYS: usize = 110;
@@ -51,6 +53,7 @@ struct Told {
     sea: Vec4,
     rain: Vec4,
     waves: [Wave; WAVES],
+    steady: [Wave; STEADY],
 }
 
 /// What the card is told, for every picture anew while it is on.
@@ -82,6 +85,8 @@ struct Map {
 #[derive(Resource, Default)]
 pub struct Sight {
     pub on: bool,
+    /// How much of it one sees, for it comes and goes softly.
+    shown: f32,
     slow: f32,
     time: f32,
     waves: VecDeque<(Wave, u32)>,
@@ -89,6 +94,9 @@ pub struct Sight {
     fire: f32,
     cost: (f32, u32),
 }
+
+/// Seconds it takes to come and to go.
+const FADES: f32 = 0.33;
 
 pub struct ByEarPlugin;
 
@@ -123,24 +131,40 @@ fn move_along(mut sight: ResMut<Sight>, mut shifts: MessageReader<super::origin:
     }
 }
 
-fn asked(mut commands: Commands, mut asks: MessageReader<ToGame>, switches: Res<Switches>, mut sight: ResMut<Sight>, camera: Query<(Entity, Has<ByEar>), With<PlayerCamera>>, mut ui: MessageWriter<ToUi>) {
+fn asked(mut commands: Commands, time: Res<Time<Real>>, mut asks: MessageReader<ToGame>, switches: Res<Switches>, mut sight: ResMut<Sight>, camera: Query<(Entity, Has<ByEar>), With<PlayerCamera>>, mut ui: MessageWriter<ToUi>) {
     for ask in asks.read() {
         match ask {
             ToGame::Sound(SoundView::Sight { slow }) if switches.on("sound_see") => {
-                *sight = Sight { on: true, slow: slow.clamp(1.0, 100.0), ..default() };
+                *sight = Sight { on: true, shown: sight.shown, slow: slow.clamp(1.0, 100.0), ..default() };
                 ui.write(ToUi::ByEar(true));
             }
+            ToGame::Sound(SoundView::Turn) if switches.on("sound_see") => {
+                if sight.on {
+                    sight.on = false;
+                } else {
+                    *sight = Sight { on: true, shown: sight.shown, slow: SLOW, ..default() };
+                }
+                ui.write(ToUi::ByEar(sight.on));
+            }
             ToGame::Sound(SoundView::Off | SoundView::See { .. } | SoundView::Room { .. }) if sight.on => {
-                *sight = default();
+                sight.on = false;
                 ui.write(ToUi::ByEar(false));
             }
             _ => {}
         }
     }
+    let step = time.delta_secs() / FADES;
+    if sight.on && sight.shown < 1.0 || !sight.on && sight.shown > 0.0 {
+        sight.shown = (sight.shown + if sight.on { step } else { -step }).clamp(0.0, 1.0);
+        if !sight.on && sight.shown == 0.0 {
+            *sight = default();
+        }
+    }
+    let seen = sight.on || sight.shown > 0.0;
     for (camera, has) in &camera {
-        if sight.on && !has {
+        if seen && !has {
             commands.entity(camera).insert(ByEar);
-        } else if !sight.on && has {
+        } else if !seen && has {
             commands.entity(camera).remove::<ByEar>();
         }
     }
@@ -166,14 +190,8 @@ fn reach(loud: f32) -> f32 {
 }
 
 impl Sight {
-    /// A sound sets out. What it cannot reach is worked out while it is on its way.
-    fn sounds(&mut self, at: Vec3, loud: f32, time: f32, echo: f32) {
-        if self.waves.len() >= WAVES {
-            // The one that has the least left to show goes.
-            let least = |w: &(Wave, u32)| w.0.how.x * (-(time - w.0.at.w).max(0.0)).exp();
-            let Some(i) = (0..self.waves.len()).min_by(|a, b| least(&self.waves[*a]).total_cmp(&least(&self.waves[*b]))) else { return };
-            self.waves.remove(i);
-        }
+    /// The map of what can be reached from there, a new one if there is none.
+    fn map_at(&mut self, at: Vec3, time: f32) -> Option<usize> {
         let map = match self.maps.iter().position(|m| m.at.distance_squared(at) < 0.04) {
             Some(i) => i,
             None => {
@@ -182,7 +200,7 @@ impl Sight {
                     self.maps.push(new);
                     self.maps.len() - 1
                 } else {
-                    let Some(oldest) = (0..MAPS).min_by(|a, b| self.maps[*a].used.total_cmp(&self.maps[*b].used)) else { return };
+                    let oldest = (0..MAPS).min_by(|a, b| self.maps[*a].used.total_cmp(&self.maps[*b].used))?;
                     self.waves.retain(|w| w.1 != oldest as u32);
                     self.maps[oldest] = new;
                     oldest
@@ -190,6 +208,18 @@ impl Sight {
             }
         };
         self.maps[map].used = self.maps[map].used.max(time);
+        Some(map)
+    }
+
+    /// A sound sets out. What it cannot reach is worked out while it is on its way.
+    fn sounds(&mut self, at: Vec3, loud: f32, time: f32, echo: f32) {
+        if self.waves.len() >= WAVES {
+            // The one that has the least left to show goes.
+            let least = |w: &(Wave, u32)| w.0.how.x * (-(time - w.0.at.w).max(0.0)).exp();
+            let Some(i) = (0..self.waves.len()).min_by(|a, b| least(&self.waves[*a]).total_cmp(&least(&self.waves[*b]))) else { return };
+            self.waves.remove(i);
+        }
+        let Some(map) = self.map_at(at, time) else { return };
         if echo == 0.0 && loud > 0.55 {
             self.maps[map].waits.push((loud, time));
         }
@@ -226,12 +256,12 @@ fn go_on(
     walls: Walls,
     eye: Single<&Transform, With<PlayerCamera>>,
     lasting: Res<Lasting>,
-    rain: Query<&Rain>,
+    (rain, brooks): (Query<&Rain>, Query<(&super::brook::Voice, &Transform), Without<PlayerCamera>>),
     mut sight: ResMut<Sight>,
     mut heard: ResMut<Heard>,
     mut sounds: MessageReader<Sounded>,
 ) {
-    if !sight.on {
+    if !sight.on && sight.shown == 0.0 {
         sounds.clear();
         return;
     }
@@ -258,6 +288,26 @@ fn go_on(
         let luck = (t * 91.7).sin() * 0.5 + 0.5;
         sight.fire = 0.22 + 0.5 * luck;
         sight.sounds(at + Vec3::Y * 0.4, 0.28 + 0.14 * (1.0 - luck), t, 0.0);
+    }
+    // Falling and running water never stops.
+    let mut steady = [Wave::default(); STEADY];
+    let mut flows = 0;
+    for (voice, at) in &brooks {
+        let (fall, runs) = voice.shown(eye.translation - at.translation);
+        if let Some((foot, high)) = fall.filter(|_| flows < STEADY) {
+            // Always the same place: at a new one it would be dark until all ways from there are known.
+            let foot = foot + at.translation + Vec3::Y * 1.2;
+            if let Some(map) = sight.map_at(foot, t) {
+                steady[flows] = Wave { at: foot.extend(1.1 * (high / 8.0).clamp(0.0, 1.0).sqrt()), how: Vec4::new(7.0, high * 0.8, map as f32, 1.0) };
+                flows += 1;
+            }
+        }
+        for (run, strong) in runs {
+            if flows < STEADY {
+                steady[flows] = Wave { at: (run + at.translation + Vec3::Y * 0.2).extend(0.55 * strong), how: Vec4::new(1.8, 0.0, -1.0, 0.0) };
+                flows += 1;
+            }
+        }
     }
 
     let mut left = RAYS;
@@ -291,7 +341,8 @@ fn go_on(
     // Whoever is under water has no sea before the eyes.
     let level = sea.level().filter(|l| eye.translation.y > *l).unwrap_or(-1e6);
     told.sea = Vec4::new(level, 0.8, speed, sight.waves.len() as f32);
-    told.rain = Vec4::new(now.weather.rain, 0.35 + 0.65 * now.weather.wind, 0.0, 0.0);
+    told.rain = Vec4::new(now.weather.rain, 0.35 + 0.65 * now.weather.wind, flows as f32, sight.shown * sight.shown * (3.0 - 2.0 * sight.shown));
+    told.steady = steady;
     for (to, (wave, _)) in told.waves.iter_mut().zip(&sight.waves) {
         *to = *wave;
     }
@@ -339,6 +390,7 @@ fn begin(mut commands: Commands, whole: Res<FullscreenShader>, assets: Res<Asset
             uniform_buffer::<Told>(false),
             storage_buffer_read_only_sized(false, None),
             storage_buffer_read_only_sized(false, None),
+            texture_2d(TextureSampleType::Float { filterable: false }),
         ),
     );
     commands.insert_resource(Pass { layout: BindGroupLayoutDescriptor::new("by_ear", &entries), whole: whole.clone(), shader: assets.load("shaders/by_ear.wesl") });
@@ -393,7 +445,7 @@ fn draw(
     }
     let (Some(told), Some(maps), Some(cover)) = (buffers.told.binding(), buffers.maps.binding(), buffers.cover.binding()) else { return };
     let to = target.post_process_write();
-    let group = device.create_bind_group("by_ear", &cache.get_bind_group_layout(&pass.layout), &BindGroupEntries::sequential((depth, told, maps, cover)));
+    let group = device.create_bind_group("by_ear", &cache.get_bind_group_layout(&pass.layout), &BindGroupEntries::sequential((depth, told, maps, cover, to.source)));
     let mut drawn = ctx.begin_tracked_render_pass(RenderPassDescriptor {
         label: Some("by_ear"),
         color_attachments: &[Some(RenderPassColorAttachment { view: to.destination, depth_slice: None, resolve_target: None, ops: Operations::default() })],
@@ -425,6 +477,32 @@ mod tests {
             assert!((at - Vec2::new((i % SIDE) as f32, (i / SIDE) as f32)).length() < 0.01, "{i}: {at}");
         }
         assert!(asked.iter().all(|a| *a));
+    }
+
+    #[test]
+    fn it_comes_and_goes_softly_and_keeps_in_step_with_the_console() {
+        let mut app = App::new();
+        app.add_message::<ToGame>().add_message::<ToUi>().init_resource::<Time<Real>>().insert_resource(Switches::with(&["sound_see"])).init_resource::<Sight>().add_systems(Update, asked);
+        let camera = app.world_mut().spawn(PlayerCamera::default()).id();
+        let mut say = |app: &mut App, how: Option<SoundView>, pictures: u32| {
+            how.map(|h| app.world_mut().write_message(ToGame::Sound(h)));
+            for _ in 0..pictures {
+                app.world_mut().resource_mut::<Time<Real>>().advance_by(std::time::Duration::from_millis(10));
+                app.update();
+            }
+            let sight = app.world().resource::<Sight>();
+            (sight.on, sight.shown, app.world().entity(camera).contains::<ByEar>())
+        };
+        let half = say(&mut app, Some(SoundView::Turn), 16);
+        assert!(half.0 && half.2 && half.1 > 0.3 && half.1 < 0.7, "{half:?}");
+        assert_eq!(say(&mut app, None, 30), (true, 1.0, true));
+        // Off by the console, half way, and on again by the key: from where it was.
+        let going = say(&mut app, Some(SoundView::Off), 16);
+        assert!(!going.0 && going.2 && going.1 > 0.3 && going.1 < 0.7, "{going:?}");
+        assert!(say(&mut app, Some(SoundView::Turn), 1).1 > 0.3);
+        // On by the console, off by the key.
+        say(&mut app, Some(SoundView::Sight { slow: 1.0 }), 40);
+        assert_eq!(say(&mut app, Some(SoundView::Turn), 40), (false, 0.0, false));
     }
 
     #[test]

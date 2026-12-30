@@ -69,3 +69,37 @@ fn a_lost_brace_is_found_in_every_shader() {
         assert!(faults.iter().any(|f| f.starts_with(&files[n].0)), "{} without its last brace: {faults:?}", files[n].0);
     }
 }
+
+#[cfg(test)]
+mod words {
+    /// The language keeps these for itself: one of them as a name, and the whole file is not drawn, with a line in the log
+    /// that nobody reads. It has happened with `new` and with `from`.
+    const KEPT: &str = "NULL Self abstract active alignas alignof as asm asm_fragment async attribute auto await become cast catch class co_await co_return co_yield coherent column_major common compile compile_fragment concept const_cast consteval constexpr constinit crate debugger decltype delete demote demote_to_helper do dynamic_cast enum explicit export extends extern external fallthrough filter final finally friend from fxgroup get goto groupshared highp impl implements import inline instanceof interface layout lowp macro macro_rules match mediump meta mod module move mut mutable namespace new nil noexcept noinline nointerpolation non_coherent noncoherent noperspective null nullptr of operator package packoffset partial pass patch pixelfragment precise precision premerge priv protected pub public readonly ref regardless register reinterpret_cast require resource restrict self set shared sizeof smooth snorm static static_assert static_cast std subroutine super target template this thread_local throw trait try type typedef typeid typename typeof union unless unorm unsafe unsized use using varying virtual volatile wgsl where with writeonly yield";
+
+    #[test]
+    fn no_name_is_a_word_of_the_language() {
+        let mut wrong = Vec::new();
+        for file in std::fs::read_dir("assets/shaders").unwrap().map(|f| f.unwrap().path()) {
+            if file.extension().is_none_or(|e| e != "wesl" && e != "wgsl") {
+                continue;
+            }
+            for (n, line) in std::fs::read_to_string(&file).unwrap().lines().enumerate() {
+                let code = line.split("//").next().unwrap_or("");
+                let words: Vec<&str> = code.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).collect();
+                for two in words.windows(2) {
+                    if ["let", "var", "const", "fn"].contains(&two[0]) && KEPT.split(' ').any(|k| k == two[1]) {
+                        wrong.push(format!("{}:{}: {}", file.display(), n + 1, two[1]));
+                    }
+                }
+                // Fields and what a function is given.
+                for (at, _) in code.match_indices(':') {
+                    let name = code[..at].trim_end().rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap_or("");
+                    if !name.is_empty() && !code[at..].starts_with("::") && !code[..at].ends_with(':') && KEPT.split(' ').any(|k| k == name) {
+                        wrong.push(format!("{}:{}: {name}", file.display(), n + 1));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+}
