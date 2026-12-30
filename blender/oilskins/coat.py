@@ -51,7 +51,7 @@ def lay_out(step):
 
 def hang(step, frames):
     P, Q, right = lay_out(step); n = len(P); say("cloth", n, "points"); me = bpy.data.meshes.new("cloth")
-    # The front edges lap over one another by a hand's width: the right one lies outside.
+    # The front edges lap over one another by a hand's width: the wearer's left one (-x) lies outside.
     R = P.copy(); front = (P[:, 1] > .02) & (P[:, 2] < 1.45); lap = front * right * np.exp(-np.maximum(.012 - P[:, 0], 0) / .06); S = P.copy(); S[:, 0] += .050 * lap; S[:, 1] += .020 * lap
     # Two of its clasps are done up, or it would slide off to one side: threads that pull a point of the one edge to one of the other.
     side = front & ~right; pick = lambda who, at: int(np.where(who, np.linalg.norm(P - V(at[0], P[:, 1].max() * 0, at[1]) * 1 - np.c_[P[:, 0] * 0, P[:, 1], P[:, 0] * 0], axis=1), 9).argmin()); sew = [(pick(front & right, (-.030, h)), pick(side, (.024, h))) for h in CLASPS]
