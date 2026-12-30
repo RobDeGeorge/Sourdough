@@ -241,10 +241,10 @@ const SMILES: [f32; 3] = [1.0, 1.0, 1.64];
 /// Where the mug's foot is, and where the wrists are for it.
 const MUG: Vec3 = Vec3::new(0.0, 1.13, -0.27);
 /// Where the fingers of her right hand point.
-const FINGERS: Vec3 = Vec3::new(-0.236, 0.405, -0.883);
-pub const ROUND_A_MUG: [Vec3; 2] = [Vec3::new(-0.0866, 1.1408, -0.1936), Vec3::new(0.0866, 1.1408, -0.1936)];
-/// Open hands, a little bent: found by `the_best_hold_on_a_mug`, as are the three above.
-const CUPPED: Hold = Hold { bound: 1.0, grip: 0.136, flat: 0.682 };
+const FINGERS: Vec3 = Vec3::new(-0.1598, 0.3693, -0.9155);
+pub const ROUND_A_MUG: [Vec3; 2] = [Vec3::new(-0.0707, 1.1455, -0.1872), Vec3::new(0.0707, 1.1455, -0.1872)];
+/// Palms on the mug, the fingers side by side and their ends round it: found by `the_best_hold_on_a_mug`, as are the three above.
+const CUPPED: Hold = Hold { bound: 1.0, grip: 0.02, flat: 0.971, close: 0.807, wrap: 0.516 };
 
 /// Where it is while its holder has turned so far.
 fn mug_at(turned: f32) -> Transform {
@@ -484,7 +484,7 @@ fn live(
         let hand = match islander.does {
             Does::Stands => Hold::default(),
             Does::Warms(_) => CUPPED,
-            _ => Hold { bound: 1.0, grip: 0.55, flat: 0.0 },
+            _ => Hold { bound: 1.0, grip: 0.55, flat: 0.0, close: 0.6 },
         };
         let face = bare.frame.skull().zip(shapes.as_deref()).map(|(skull, shapes)| one.face.bones(shapes, skull));
         for (joint, now) in one.joints.iter().zip(bare.frame.carry(&pose, [hand; 2], face.as_ref())) {
@@ -527,6 +527,9 @@ mod tests {
                 all.push((p - mug).xz().length() - 0.042 - thick + (mug.y + 0.004 - p.y).max(0.0) * 0.5 + (p.y - mug.y - 0.092).max(0.0) * 0.5);
             }
         }
+        // And the palm, under the knuckles of the middle and the ring finger.
+        let palm = (find(3, 1) + find(4, 1)) * 0.5;
+        all.push((palm - mug).xz().length() - 0.042 - 0.013);
         all
     }
 
@@ -545,34 +548,36 @@ mod tests {
         let mut settled = posed(&bare, Does::Warms(ROUND_A_MUG), &mut gait, Vec2::ZERO, 1.0 / 60.0);
         (0..120).for_each(|_| settled = posed(&bare, Does::Warms(ROUND_A_MUG), &mut gait, Vec2::ZERO, 1.0 / 60.0));
         // Wrist right, up from the mug's foot, ahead of the mug's middle; fingers' way: yaw and pitch; grip, flat.
-        let judge = |p: &[f32; 7]| {
+        let judge = |p: &[f32; 9]| {
             let mug = Vec3::new(0.0, 1.13, -0.27);
             let wrist = mug + Vec3::new(p[0], p[1], p[2]);
             let fingers = Vec3::new(-p[3].sin() * p[4].cos(), p[4].sin(), -p[3].cos() * p[4].cos());
             let mut pose = settled.clone();
             (pose.at[super::super::gait::HANDS[0]], pose.at[super::super::gait::HANDS[1]]) = (wrist * Vec3::new(-1.0, 1.0, 1.0), wrist);
             cup(&bare, &mut pose, Quat::IDENTITY, fingers);
-            let now = bare.frame.carry(&pose, [Hold { bound: 1.0, grip: p[5], flat: p[6] }; 2], None);
+            let now = bare.frame.carry(&pose, [Hold { bound: 1.0, grip: p[5], flat: p[6], close: p[7], wrap: p[8] }; 2], None);
             let all = gaps(&bare, &now, 1, mug);
             let low = all.iter().copied().fold(f32::MAX, f32::min);
             // The two hands may not go through each other either: each keeps to its own side.
             let over = (1..=5).flat_map(|f| (1..=3).map(move |k| (f, k))).map(|(f, k)| now[bare.frame.names.iter().position(|n| *n == format!("f{f}_{k}_r")).unwrap()].translation.x).fold(f32::MAX, f32::min);
             let tall = (1..=5).map(|f| now[bare.frame.names.iter().position(|n| *n == format!("f{f}_2_r")).unwrap()].translation.y - mug.y).fold((f32::MAX, f32::MIN), |a, y| (a.0.min(y), a.1.max(y)));
             let mean = all.iter().map(|g| g.abs().min(0.05)).sum::<f32>() / all.len() as f32;
+            // The palm counts as much as a whole hand of fingers: that is what a warm mug is held with.
+            let mean = mean + all[all.len() - 1].abs().min(0.05) * 0.5;
             // Four fingers on the wall of the mug, its rim to be seen.
             let cost = mean + 8.0 * (-0.001 - low).max(0.0) + 2.0 * (0.008 - over).max(0.0) + (0.012 - tall.0).max(0.0) + (tall.1 - 0.088).max(0.0);
             (cost, low, mean, over, tall)
         };
-        let mut best = ([0.085, 0.045, 0.07, 0.4, 0.05, 0.4, 0.3], f32::MAX);
+        let mut best = ([0.0707, 0.0155, 0.0828, 0.1728, 0.3783, 0.02, 0.971, 0.807, 0.516], f32::MAX);
         for round in 0..24 {
             let wide = 0.88f32.powi(round);
             let from = best.0;
             for _ in 0..500 {
                 let mut p = from;
-                for (x, by) in p.iter_mut().zip([0.03, 0.03, 0.05, 0.6, 0.4, 0.4, 0.5]) {
+                for (x, by) in p.iter_mut().zip([0.03, 0.03, 0.05, 0.6, 0.4, 0.4, 0.5, 0.2, 0.4]) {
                     *x += dice() * by * wide;
                 }
-                (p[5], p[6]) = (p[5].clamp(0.0, 1.0), p[6].clamp(0.0, 1.0));
+                (p[5], p[6], p[7], p[8]) = (p[5].clamp(0.0, 1.0), p[6].clamp(0.0, 1.0), p[7].clamp(0.75, 1.0), p[8].clamp(0.0, 1.0));
                 let cost = judge(&p).0;
                 if cost < best.1 {
                     best = (p, cost);
@@ -593,7 +598,7 @@ mod tests {
         let mut gait = Gait::of(Manner::OLD);
         let mut pose = posed(&bare, does, &mut gait, Vec2::new(0.0, -0.6), 1.0 / 60.0);
         (0..120).for_each(|_| pose = posed(&bare, does, &mut gait, Vec2::new(0.0, -0.6), 1.0 / 60.0));
-        let now = bare.frame.carry(&pose, [Hold { bound: 1.0, grip: 0.55, flat: 0.0 }; 2], None);
+        let now = bare.frame.carry(&pose, [Hold { bound: 1.0, grip: 0.55, flat: 0.0, close: 0.6 }; 2], None);
         for (at, bind) in now.iter().zip(bare.frame.binds()) {
             println!("BONE {:?}", (at.to_matrix() * bind).to_cols_array());
         }
@@ -616,6 +621,7 @@ mod tests {
                 let gaps = gaps(&bare, &now, arm, mug_at(gait.shoulders(look)).translation);
                 let (deepest, near) = (gaps.iter().copied().fold(1.0, f32::min), gaps.iter().filter(|g| **g < 0.012).count());
                 assert!(deepest > -0.005 && near > 8, "looking {look}, hand {arm}: {deepest} deep, {near} near");
+                assert!(gaps[gaps.len() - 1].abs() < 0.012, "looking {look}, hand {arm}: the palm is {} m off the mug", gaps[gaps.len() - 1]);
             }
         }
     }
@@ -653,7 +659,7 @@ mod tests {
                 }
                 // A mug goes round with its holder, and has a test of its own.
                 if let Does::Holds(at) | Does::Sits(_, at) = does {
-                    let now = bare.frame.carry(&pose, [Hold { bound: 1.0, grip: 0.55, flat: 0.0 }; 2], None);
+                    let now = bare.frame.carry(&pose, [Hold { bound: 1.0, grip: 0.55, flat: 0.0, close: 0.6 }; 2], None);
                     for arm in 0..2 {
                         let hand = now[bare.frame.hand(arm)].translation;
                         assert!(hand.distance(at[arm]) < 0.02 && pose.at[ARMS[arm][4]].distance(at[arm]) < 0.02, "{whose} {look}: hand at {hand}, not {}", at[arm]);

@@ -60,6 +60,10 @@ pub struct Hold {
     pub bound: f32,
     pub grip: f32,
     pub flat: f32,
+    /// How far the four fingers lie side by side instead of being spread like a fan: 0 as they were made, 1 all the way the middle one goes.
+    pub close: f32,
+    /// How much further than the knuckles the middle and the end of the four fingers are closed: round something wider than a handle.
+    pub wrap: f32,
 }
 
 impl Hold {
@@ -67,6 +71,8 @@ impl Hold {
         self.bound += (to.bound - self.bound) * much;
         self.grip += (to.grip - self.grip) * much;
         self.flat += (to.flat - self.flat) * much;
+        self.close += (to.close - self.close) * much;
+        self.wrap += (to.wrap - self.wrap) * much;
     }
 }
 
@@ -282,10 +288,28 @@ impl Frame {
             let palm = turn[same[hand]] * self.stance[same[hand]];
             for (k, b) in side.fingers.into_iter().enumerate() {
                 let [hangs, flat, grip] = self.shapes.map(|s| s[k]);
-                let q = hangs.slerp(flat, does.flat).slerp(grip, does.grip);
+                let q = hangs.slerp(flat, does.flat).slerp(grip, (does.grip + if k > 2 { does.wrap * [0.0, 0.6, 1.0][k % 3] } else { 0.0 }).min(1.0));
                 let q = if i == 0 { Quat::from_xyzw(q.x, -q.y, -q.z, q.w) } else { q };
                 // The shape is told in the makers' pose, the turn from how the hand hangs.
                 turn[b] = palm * q * self.stance[b].inverse();
+            }
+            if does.close > 0.0 {
+                let of = |finger: usize| side.fingers[finger * 3];
+                // Which way a finger leaves the hand, and what stands upright on the back of the hand.
+                let goes = |finger: usize, turn: &[Quat]| turn[of(finger)] * (self.rest[side.fingers[finger * 3 + 1]] - self.rest[of(finger)]);
+                let knuckles = self.rest[of(4)] - self.rest[of(1)];
+                let middle = goes(2, &turn);
+                let up = (turn[same[hand]] * knuckles).cross(middle).normalize_or(Vec3::Y);
+                let level = |v: Vec3| (v - up * v.dot(up)).normalize_or(Vec3::X);
+                for finger in [1, 3, 4] {
+                    let (from, to) = (level(goes(finger, &turn)), level(middle));
+                    let round = Quat::from_axis_angle(up, from.cross(to).dot(up).atan2(from.dot(to)) * does.close);
+                    for b in &side.fingers[finger * 3..finger * 3 + 3] {
+                        turn[*b] = round * turn[*b];
+                    }
+                }
+            }
+            for b in side.fingers {
                 let on = self.parents[b];
                 at[b] = at[on] + turn[on] * (self.rest[b] - self.rest[on]);
             }
@@ -698,6 +722,22 @@ pub mod tests {
             }
         }
         assert!((0..4).all(|k| (closed[0][k] - closed[1][k]).abs() < 0.004), "{closed:?}");
+    }
+
+    #[test]
+    fn fingers_that_close_up_lie_side_by_side_and_do_not_cross() {
+        let frame = Frame::new(WHOSE[0].2, &like()).unwrap();
+        // From the tip of each finger to the next: index, middle, ring, little.
+        let tips = |close: f32| {
+            let now = frame.carry(&still(frame.places), [Hold { flat: 0.7, grip: 0.14, close, ..default() }; 2], None);
+            [0, 1].map(|i| [5, 8, 11].map(|k| now[frame.sides[i].fingers[k]].translation.distance(now[frame.sides[i].fingers[k + 3]].translation)))
+        };
+        let (fan, closed) = (tips(0.0), tips(1.0));
+        println!("fan {fan:?}, closed {closed:?}");
+        for i in 0..2 {
+            assert!(closed[i].iter().sum::<f32>() < fan[i].iter().sum::<f32>() - 0.01, "hand {i}: {:?} to {:?}", fan[i], closed[i]);
+            assert!(closed[i].iter().all(|d| *d > 0.013), "a finger is as thick as that: {:?}", closed[i]);
+        }
     }
 
     #[test]
