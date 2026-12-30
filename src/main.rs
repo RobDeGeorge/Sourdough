@@ -3,6 +3,9 @@
 //! One plugin per concern. They meet only through `AppState`, the `ToGame` /
 //! `ToUi` messages and `PlayerIntent`, so each can change on its own.
 
+// On Windows a released game opens no black window with its log behind it.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 #[cfg(not(target_arch = "wasm32"))]
 mod again;
 mod area;

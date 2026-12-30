@@ -155,7 +155,7 @@ impl Heading {
 
 /// The player's own folder, whatever this computer calls it.
 pub fn folder() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    let base = std::env::var_os(if cfg!(windows) { "APPDATA" } else { "XDG_CONFIG_HOME" }).map(PathBuf::from).filter(|p| p.is_absolute());
     base.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config"))).map(|p| p.join("mindtide"))
 }
 

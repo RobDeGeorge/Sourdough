@@ -46,7 +46,7 @@ impl Drop for Journal {
 }
 
 fn open() -> Option<File> {
-    let state = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    let state = std::env::var_os(if cfg!(windows) { "LOCALAPPDATA" } else { "XDG_STATE_HOME" }).map(PathBuf::from).filter(|p| p.is_absolute());
     let dir = state.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state")))?.join("mindtide");
     create_dir_all(&dir).ok()?;
     let file = dir.join("starts.log");

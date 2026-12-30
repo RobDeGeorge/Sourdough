@@ -3,7 +3,6 @@
 //! without a word. Nothing has been drawn or loaded by then, so the program simply takes its own place once more, twice at
 //! most, and then says so. Every try is in the log and in `starts.log`.
 
-use std::os::unix::process::CommandExt;
 use std::panic::PanicHookInfo;
 use std::time::Duration;
 
@@ -51,18 +50,34 @@ fn begin_again(tries: u32) {
         say(&format!("the graphics card could not be had: beginning again in {} s, for the {} time", WAIT.as_secs(), ["first", "second"][tries as usize]));
         std::thread::sleep(WAIT);
         if let Ok(program) = std::env::current_exe() {
-            let failed = std::process::Command::new(program).args(std::env::args_os().skip(1)).env(TRY, (tries + 1).to_string()).exec();
-            say(&format!("it could not begin again: {failed}"));
+            let mut next = std::process::Command::new(program);
+            next.args(std::env::args_os().skip(1)).env(TRY, (tries + 1).to_string());
+            say(&format!("it could not begin again: {}", take_our_place(&mut next)));
         }
     } else {
         say(&format!("the graphics card could not be had, {} starts in a row", tries + 1));
     }
     let told = "The graphics card did not answer. Please start the game again in a moment; if that does not help, restart the computer.";
     eprintln!("{told}");
-    if !crate::ui::unattended() {
+    if cfg!(target_os = "linux") && !crate::ui::unattended() {
         _ = std::process::Command::new("notify-send").args(["-a", "Sourdough", "-u", "critical", "Sourdough could not start", told]).status();
     }
     std::process::exit(1);
+}
+
+/// Comes back only if it could not be done.
+#[cfg(unix)]
+fn take_our_place(next: &mut std::process::Command) -> std::io::Error {
+    std::os::unix::process::CommandExt::exec(next)
+}
+
+/// Windows has no way to become another program: it runs beside this one, which ends as that one does.
+#[cfg(not(unix))]
+fn take_our_place(next: &mut std::process::Command) -> std::io::Error {
+    match next.status() {
+        Ok(ended) => std::process::exit(ended.code().unwrap_or(1)),
+        Err(failed) => failed,
+    }
 }
 
 #[cfg(test)]
