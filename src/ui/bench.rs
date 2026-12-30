@@ -19,7 +19,7 @@ use crate::messages::{Click, WayTo};
 /// those of before: `beside_those_of_before`.
 struct Made {
     file: &'static str,
-    turns: [&'static str; 3],
+    turns: &'static [&'static str],
     voices: usize,
     level: f32,
     /// The ship is behind her hood; and she has a leaner sound for whoever is not aboard.
@@ -36,37 +36,49 @@ const ASHORE: usize = 4;
 /// A portal that stands open; and what sounds once of the portal gun and the rifle: its name in the game, how far it carries, how
 /// large it is. They follow the ship's in `ALL`, in this order.
 const GATE: usize = 5;
-/// Switches (note 112) and the menu (note 113): by the ear, at no place in the world. They follow the guns in `ALL`.
+/// The fire behind her, burner and all, over either of the two: after the guns in `ALL`. And the weight under it, which has a slider.
+const FIRE: usize = GATE + 1 + GUNS.len();
+const GROUND: usize = FIRE + 1;
+/// Switches (note 112) and the menu (note 113): by the ear, at no place in the world. They follow her weight.
 const SMALL: [&str; 8] = ["lamp_click", "relay_click", "lantern_wheel", "ui_tick", "ui_key", "ui_slide", "ui_no", "ui_breath"];
-const SWITCHES: usize = GATE + 1 + GUNS.len();
 /// The least time from one tick of the menu to the next, and from one notch of a slider; so long after the last it is at its full strength.
 const TICKS: f64 = 1.0 / 12.0;
 const NOTCHES: f64 = 1.0 / 25.0;
 const RESTED: f64 = 0.35;
-const GUNS: [(&str, f32, f32); 6] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3)];
+/// As fast as she gets with it, in metres a second.
+const FASTEST: f32 = 61.0;
+const GUNS: [(&str, f32, f32); 10] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
-static ALL: [Made; 6 + GUNS.len() + SMALL.len()] = [
-    Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: ["heat", "", ""], voices: 4, level: 0.7, ship: false, lean: false },
+static ALL: [Made; 8 + GUNS.len() + SMALL.len()] = [
+    Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: &["heat"], voices: 4, level: 0.7, ship: false, lean: false },
     // Its coals lie under it, so it is the whole forge.
-    Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: ["press", "draw", ""], voices: 2, level: 3.2, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/steel_whoosh.json"), turns: ["swing", "weight", ""], voices: 2, level: 0.45, ship: false, lean: false },
-    Made { file: DRIVE, turns: ["power", "wonder", "boost"], voices: 2, level: 0.33, ship: true, lean: false },
-    Made { file: DRIVE, turns: ["power", "wonder", ""], voices: 2, level: 0.33, ship: true, lean: true },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_hum.json"), turns: ["near", "", ""], voices: 1, level: 0.2, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_blue.json"), turns: ["", "", ""], voices: 3, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_orange.json"), turns: ["", "", ""], voices: 3, level: 0.85, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_open.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_no.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_through.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/laser_rifle.json"), turns: ["", "", ""], voices: 3, level: 0.7, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/lamp_click.json"), turns: ["off", "", ""], voices: 3, level: 0.5, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/relay_click.json"), turns: ["off", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/lantern_wheel.json"), turns: ["off", "", ""], voices: 2, level: 0.5, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_tick.json"), turns: ["", "", ""], voices: 3, level: 0.25, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_key.json"), turns: ["back", "", ""], voices: 3, level: 0.4, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_slide.json"), turns: ["value", "", ""], voices: 3, level: 0.3, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_no.json"), turns: ["", "", ""], voices: 2, level: 0.35, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_breath.json"), turns: ["shut", "", ""], voices: 2, level: 0.3, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: &["press", "draw"], voices: 2, level: 3.2, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/steel_whoosh.json"), turns: &["swing", "weight"], voices: 2, level: 0.45, ship: false, lean: false },
+    Made { file: DRIVE, turns: &["power", "wonder"], voices: 2, level: 0.24, ship: true, lean: false },
+    Made { file: DRIVE, turns: &["power", "wonder"], voices: 2, level: 0.24, ship: true, lean: true },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_hum.json"), turns: &["near"], voices: 1, level: 0.2, ship: false, lean: true },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_blue.json"), turns: &[], voices: 3, level: 0.78, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_orange.json"), turns: &[], voices: 3, level: 1.1, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_open.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_no.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_through.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/laser_rifle.json"), turns: &[], voices: 3, level: 0.7, ship: false, lean: false },
+    // The ship takes harm (note 102).
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_hit.json"), turns: &[], voices: 2, level: 0.5, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_cough.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_alarm.json"), turns: &[], voices: 2, level: 0.5, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_blast.json"), turns: &[], voices: 1, level: 0.55, ship: false, lean: false },
+    // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/lamp_click.json"), turns: &["off"], voices: 3, level: 0.5, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/relay_click.json"), turns: &["off"], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/lantern_wheel.json"), turns: &["off"], voices: 2, level: 0.5, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_tick.json"), turns: &[], voices: 3, level: 0.25, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_key.json"), turns: &["back"], voices: 3, level: 0.4, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_slide.json"), turns: &["value"], voices: 3, level: 0.3, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_no.json"), turns: &[], voices: 2, level: 0.35, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_breath.json"), turns: &["shut"], voices: 2, level: 0.3, ship: false, lean: false },
 ];
 /// How far they carry, in metres: at so many a fifth is left.
 const IRON: f32 = 45.0;
@@ -94,7 +106,7 @@ impl Number {
 /// What one sound is told.
 #[derive(Default)]
 struct Told {
-    turns: [Number; 3],
+    turns: [Number; 4],
     /// Goes up by one for each time it is struck.
     struck: AtomicU32,
     /// Whether one that lasts is to go on.
@@ -211,6 +223,11 @@ fn light(weight: f32) -> f32 {
     1.0 + 0.8 * (1.0 - weight.clamp(0.0, 1.0))
 }
 
+/// With more bass than usual all of her steps back, or the loudest moments would clip.
+fn room(deep: f32) -> f32 {
+    1.0 / (1.0 + 0.55 * if deep.is_finite() { deep.clamp(0.0, 1.5) } else { 0.0 })
+}
+
 pub struct Bench {
     told: [Arc<Told>; ALL.len()],
     ids: [SoundId; ALL.len()],
@@ -311,7 +328,7 @@ impl Bench {
 
     /// Whether it has that small sound. `turn` goes to its one input.
     pub fn strikes(&mut self, engine: &mut Control, what: &str, turn: f32, times: f32) -> bool {
-        let Some(n) = SMALL.iter().position(|s| *s == what).map(|i| SWITCHES + i) else { return false };
+        let Some(n) = SMALL.iter().position(|s| *s == what).map(|i| GROUND + 1 + i) else { return false };
         if times.is_finite() && times > 0.0 {
             self.told[n].turns[0].set(if turn.is_finite() { turn.clamp(0.0, 1.0) } else { 0.0 });
             engine.place(self.ids[n], Place::everywhere().volume(loud(ALL[n].level * times)));
@@ -374,18 +391,26 @@ impl Bench {
             self.boarded = e.aboard as u8 as f32;
         }
         self.ship = Engine { near, ..*e };
-        let fast = (e.speed / 38.0).min(1.0);
+        let fast = if e.speed.is_finite() { (e.speed / FASTEST).clamp(0.0, 1.0) } else { 0.0 };
         let dull = match (e.inside, e.boost) {
             // Under the hood only the lower part gets in, and more of it when she is pushed.
-            (true, false) => 1500.0 + 1500.0 * fast,
-            (true, true) => 5000.0,
+            (true, false) => 1700.0 + 1500.0 * fast,
+            (true, true) => 5200.0,
             (false, _) => 500.0 + 12000.0 * e.near,
         };
         for n in [ABOARD, ASHORE] {
             let told = &self.told[n];
             told.turns[0].set(e.power);
             told.turns[1].set(fast);
-            told.turns[2].set(e.boost as u8 as f32);
+            told.dull.set(dull);
+        }
+        // Over the ground she hovers with little, and flies with most of it: `want` in flight.rs.
+        let thrust = ((e.power - 0.42) / 0.28).clamp(0.0, 1.0);
+        // On her back in the middle of a roll: what was at the left ear is at the right.
+        let over = if e.roll.is_finite() { e.roll.abs().min(1.0) } else { 0.0 };
+        for n in [FIRE, GROUND] {
+            let told = &self.told[n];
+            told.turns.iter().zip([thrust, e.boost as u8 as f32, fast, over]).for_each(|(turn, to)| turn.set(to));
             told.dull.set(dull);
         }
         self.boards(engine);
@@ -395,7 +420,7 @@ impl Bench {
         let e = self.ship;
         let runs = e.power > 0.01;
         for (n, much) in [(ABOARD, self.boarded), (ASHORE, 1.0 - self.boarded)] {
-            let level = ALL[n].level * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 } * much.sqrt();
+            let level = ALL[n].level * room(e.deep) * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 } * much.sqrt();
             // Within her there is no side, and what is outside does not answer. What the way takes of her brightness the hood does.
             let place = if e.inside || e.way.iter().any(|v| !v.is_finite()) { Place::everywhere().volume(loud(level)) } else { somewhere(e.way, 0.5, level, 16000.0) };
             engine.place(self.ids[n], place);
@@ -403,6 +428,14 @@ impl Bench {
             // One that is there already hands on to the other.
             told.joins.store(much < 1.0, Relaxed);
             told.goes.store(runs && much > 0.0, Release);
+        }
+        // It burns behind her, for whoever is in her as for all others.
+        let more = |by: f32| if by.is_finite() { (1.0 + by).clamp(0.0, 2.5) } else { 1.0 };
+        for (n, much) in [(FIRE, 1.0), (GROUND, more(e.deep))] {
+            let level = ALL[n].level * room(e.deep) * more(e.louder) * much * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 };
+            let place = if e.inside || e.way.iter().any(|v| !v.is_finite()) { Place::everywhere().volume(loud(level)) } else { somewhere(e.way, 0.5, level, 16000.0) };
+            engine.place(self.ids[n], place);
+            self.told[n].goes.store(runs, Release);
         }
     }
 
@@ -510,10 +543,12 @@ mod tests {
     /// Each of them sounds, from its side, and dies away; and a portal hums for as long as it stands open.
     #[test]
     fn the_guns_are_heard_from_their_side_and_end() {
-        for (what, ..) in GUNS {
+        for (what, _, size) in GUNS {
+            // Close to something as big as the ship the sound is all around, and has no side.
+            let off = (1.5 * size).max(1.5);
             let [l, r] = heard(7.0, |t, b| {
                 if t == 0.5 {
-                    assert!(b.happens(what, 0.7, [1.5, 0.0, -0.5], t as f64));
+                    assert!(b.happens(what, 0.7, [off, 0.0, -0.5], t as f64));
                 }
             });
             let at = |d: &[f32], from: f32, to: f32| level(&d[(from * RATE as f32) as usize..(to * RATE as f32) as usize]);
@@ -635,16 +670,34 @@ mod tests {
         for n in 0..50 {
             desk.bench.click(&mut desk.engine, Click::Hover, 1.0, n as f64 * 0.01);
         }
-        let ticks = desk.bench.told[SWITCHES + 3].struck.load(Relaxed);
+        let ticks = desk.bench.told[GROUND + 1 + 3].struck.load(Relaxed);
         assert!((5..=7).contains(&ticks), "{ticks}");
         desk.bench.click(&mut desk.engine, Click::Slide(f32::NAN), f32::NAN, f64::NAN);
         for (n, what) in SMALL.iter().enumerate() {
-            assert!(ALL[SWITCHES + n].file.contains("\"name\"") && !what.is_empty());
+            assert!(ALL[GROUND + 1 + n].file.contains("\"name\"") && !what.is_empty());
         }
     }
 
     fn flies(power: f32, aboard: bool, boost: bool) -> Engine {
         Engine { power, near: 1.0, way: AHEAD, aboard, inside: aboard, boost, ..Default::default() }
+    }
+
+    /// `ship.bass` in assets/feel.json: her weight, and nothing else.
+    #[test]
+    fn the_slider_gives_her_weight() {
+        let fly = |deep: f32| heard(5.0, |_, b| b.ship(&Engine { deep, speed: 25.0, ..flies(0.68, true, false) }, 1.0));
+        let parts = |l: &[f32]| {
+            let (mut low, k) = ([0.0; 2], 1.0 - (-std::f32::consts::TAU * 120.0 / RATE as f32).exp());
+            let (deep, rest): (Vec<f32>, Vec<f32>) = l[RATE * 3..].iter().map(|v| {
+                low[0] += (v - low[0]) * k;
+                low[1] += (low[0] - low[1]) * k;
+                (low[1], v - low[0])
+            }).unzip();
+            (level(&deep), level(&rest))
+        };
+        let [(none, _), (usual, bare), (much, full)] = [-1.0, 0.0, 1.0].map(|deep| parts(&fly(deep)[0]));
+        println!("under 120 Hz: {none:.1}, {usual:.1}, {much:.1}; the rest: {bare:.1}, {full:.1}");
+        assert!(usual > none + 3.0 && much > usual + 1.2 && much - full > usual - bare && full < bare + 6.0);
     }
 
     #[test]
@@ -653,8 +706,22 @@ mod tests {
         let ([calm, _], [push, _]) = (fly(false), fly(true));
         let of = |l: &[f32], a: f32, b: f32| level(&l[(a * RATE as f32) as usize..(b * RATE as f32) as usize]);
         assert!(of(&calm, 2.0, 3.0) > -45.0, "her chord: {}", of(&calm, 2.0, 3.0));
-        assert!(of(&push, 3.2, 4.0) > of(&calm, 3.2, 4.0) + 2.0, "the push: {} over {}", of(&push, 3.2, 4.0), of(&calm, 3.2, 4.0));
+        println!("calm {:.1}, she lights it {:.1}, held {:.1}, let go {:.1}", of(&calm, 3.2, 4.0), of(&push, 3.1, 3.6), of(&push, 4.0, 5.0), of(&push, 7.0, 7.5));
+        assert!(of(&push, 3.1, 3.6) > of(&calm, 3.1, 3.6) + 8.0, "the push: {} over {}", of(&push, 3.1, 3.6), of(&calm, 3.1, 3.6));
+        // Her low chord swells and sinks by itself, and the ear hardly weighs it: what stands out is over 300 Hz.
+        let clear = |l: &[f32]| {
+            let mut low = 0.0;
+            level(&l[RATE * 4..RATE * 5].iter().map(|v| {
+                low += (v - low) * (1.0 - (-std::f32::consts::TAU * 300.0 / RATE as f32).exp());
+                v - low
+            }).collect::<Vec<_>>())
+        };
+        println!("held, over 300 Hz: calm {:.1}, pushed {:.1}", clear(&calm), clear(&push));
+        assert!(clear(&push) > clear(&calm) + 6.0, "held: {} over {}", clear(&push), clear(&calm));
+        assert!(of(&push, 4.0, 5.0) > of(&calm, 4.0, 5.0) + 4.0, "held: {} over {}", of(&push, 4.0, 5.0), of(&calm, 4.0, 5.0));
+        assert!(of(&push, 5.1, 5.4) > of(&calm, 5.1, 5.4) + 2.0, "it dies away, and is not cut off");
         assert!(of(&calm, 11.0, 12.0) < -80.0, "gone: {}", of(&calm, 11.0, 12.0));
+        assert!(of(&push, 11.5, 12.0) < -60.0, "her weight goes last, but goes: {}", of(&push, 11.5, 12.0));
     }
 
     #[test]
@@ -756,7 +823,7 @@ mod tests {
     #[test]
     #[ignore]
     fn guns_beside_those_of_before() {
-        for (what, ..) in GUNS {
+        for (what, ..) in GUNS.into_iter().take_while(|g| !g.0.starts_with("ship")) {
             // At the muzzle, or eight metres off, as `of_a_gun` is told.
             let (hard, off, old) = match what {
                 "portal_open" => (1.0, [0.0, 0.0, -8.0], 0.8),
@@ -775,6 +842,91 @@ mod tests {
             let mut new = heard(5.0, |t, b| _ = t == 0.0 && b.happens(what, hard, off, 0.0));
             new.iter_mut().flatten().for_each(|x| *x *= 0.7 * 0.7);
             write(what, "bench ", [&new[0], &new[1]]);
+        }
+    }
+
+    /// From the seat: struck twice, a pod coughs, the alarm for five seconds, faster and faster, and the end of her; then both from afar.
+    const HARM: [(f32, &str, f32, [f32; 3]); 17] = [
+        (0.5, "ship_hit", 0.6, [0.5, -0.5, -1.0]),
+        (3.0, "ship_cough", 1.0, [2.0, 0.4, 1.5]),
+        (4.6, "ship_cough", 1.0, [2.0, 0.4, 1.5]),
+        (6.0, "ship_hit", 1.0, [-0.5, -0.5, -1.0]),
+        (7.3, "ship_cough", 1.0, [2.0, 0.4, 1.5]),
+        (8.0, "ship_alarm", 1.0, [0.0, -0.4, -0.7]),
+        (9.0, "ship_alarm", 1.0, [0.0, -0.4, -0.7]),
+        (9.9, "ship_alarm", 1.0, [0.0, -0.4, -0.7]),
+        (10.6, "ship_alarm", 1.0, [0.0, -0.4, -0.7]),
+        (11.2, "ship_alarm", 1.0, [0.0, -0.4, -0.7]),
+        (11.7, "ship_alarm", 1.0, [0.0, -0.4, -0.7]),
+        (12.1, "ship_alarm", 1.0, [0.0, -0.4, -0.7]),
+        (12.4, "ship_alarm", 1.0, [0.0, -0.4, -0.7]),
+        (12.7, "ship_alarm", 1.0, [0.0, -0.4, -0.7]),
+        (13.0, "ship_blast", 1.0, [0.0, 0.0, -12.0]),
+        (20.0, "ship_hit", 0.6, [0.0, 0.0, -25.0]),
+        (22.0, "ship_blast", 1.0, [40.0, 0.0, -80.0]),
+    ];
+
+    #[test]
+    fn the_end_of_her_is_the_loudest_and_the_alarm_does_not_hurt() {
+        let of = |what: &str, off: [f32; 3]| {
+            let [l, _] = heard(6.0, |t, b| {
+                if t == 0.0 {
+                    assert!(b.happens(what, 1.0, off, 0.0));
+                }
+            });
+            assert!(l.iter().all(|v| v.abs() <= 1.0), "{what}");
+            let it = (l.chunks(RATE / 20).map(level).fold(-120.0, f32::max), level(&l[RATE * 5..]));
+            println!("{what:10} loudest 50 ms {:6.1}, five seconds later {:6.1}", it.0, it.1);
+            it
+        };
+        let near = [0.0, 0.0, -1.0];
+        let (hit, cough, alarm) = (of("ship_hit", near), of("ship_cough", near), of("ship_alarm", near));
+        let (blast, far) = (of("ship_blast", [0.0, 0.0, -12.0]), of("ship_blast", [0.0, 0.0, -90.0]));
+        assert!(blast.0 > hit.0 && hit.0 > cough.0 && cough.0 > -45.0, "{blast:?} {hit:?} {cough:?}");
+        assert!(alarm.0 > -45.0 && alarm.0 < hit.0 - 3.0, "{alarm:?} beside {hit:?}");
+        assert!(far.0 < blast.0 - 6.0 && far.0 > -50.0, "{far:?}");
+        assert!([hit, cough, alarm].iter().all(|s| s.1 < -80.0), "they end");
+    }
+
+    /// `cargo test her_end_for_ears -- --ignored --nocapture`, printed as the flight below.
+    #[test]
+    #[ignore]
+    fn her_end_for_ears() {
+        let mut next = 0;
+        let sound = heard(26.0, |t, b| {
+            b.ship(&flies(if t < 13.0 { 0.6 } else { 0.0 }, true, false), 1.0);
+            while let Some((_, what, hard, off)) = HARM.get(next).filter(|h| h.0 <= t) {
+                b.happens(what, *hard, *off, t as f64);
+                next += 1;
+            }
+        });
+        let hex: String = sound[0].iter().zip(&sound[1]).flat_map(|(l, r)| [*l, *r]).map(|v| format!("{:04x}", ((v.clamp(-1.0, 1.0) * 32767.0) as i16) as u16)).collect();
+        println!("\nHEX harm {hex}");
+    }
+
+    /// A flight of 21 seconds for ears, idle, throttle, boost, letting go: `cargo test a_flight_for_ears -- --ignored --nocapture`. It is
+    /// printed, a line of hexadecimal 16-bit stereo, for it may run on a machine from which no files come back.
+    #[test]
+    #[ignore]
+    fn a_flight_for_ears() {
+        for (name, aboard) in [("seat", true), ("behind", false)] {
+            // When, power, speed, boost; between them, straight.
+            let plan: [(f32, f32, f32, bool); 13] = [(0.0, 0.25, 0.0, false), (3.0, 0.25, 0.0, false), (6.0, 0.75, 25.0, false), (8.0, 0.75, 32.0, true), (8.5, 1.0, 38.0, true), (9.5, 1.0, 61.0, true), (12.0, 1.0, 61.0, false), (12.3, 0.75, 61.0, false), (15.0, 0.75, 34.0, true), (16.5, 1.0, 61.0, false), (16.8, 0.7, 61.0, false), (18.5, 0.25, 15.0, false), (21.0, 0.0, 0.0, false)];
+            let sound = heard(21.0, |t, b| {
+                let n = plan.iter().rposition(|p| p.0 <= t).unwrap();
+                let (p, q) = (plan[n], plan[(n + 1).min(12)]);
+                let f = if q.0 > p.0 { (t - p.0) / (q.0 - p.0) } else { 0.0 };
+                b.ship(&Engine { speed: p.2 + (q.2 - p.2) * f, near: if aboard { 1.0 } else { 0.72 }, inside: aboard, ..flies(p.1 + (q.1 - p.1) * f, true, p.3) }, 1.0);
+            });
+            let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 21, RATE as f32), 11);
+            s.nature(Takes { sea: true, wind: true, ..Default::default() });
+            s.at(0.0);
+            s.air(Air { facing: AHEAD, sea: 0.05, sea_way: [1.0, 0.0, 0.0], wind: 0.25, wave_due: f32::INFINITY, ..Default::default() });
+            s.up_at_once();
+            s.also(sound.to_vec());
+            let all = s.ctx.start_rendering_sync();
+            let hex: String = all.get_channel_data(0).iter().zip(all.get_channel_data(1)).flat_map(|(l, r)| [*l, *r]).map(|v| format!("{:04x}", ((v.clamp(-1.0, 1.0) * 32767.0) as i16) as u16)).collect();
+            println!("\nHEX {name} {hex}");
         }
     }
 
@@ -853,13 +1005,14 @@ mod tests {
         let began = Instant::now();
         let (mut desk, mut mixer) = desk();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
-        for (what, forge, blade, struck) in [("nothing", false, false, false), ("forge", true, false, false), ("blade", false, true, false), ("anvil", false, false, true), ("all", true, true, true), ("ship", false, false, false), ("ashore", false, false, false)] {
+        for (what, forge, blade, struck) in [("nothing", false, false, false), ("forge", true, false, false), ("gate", false, false, false), ("blade", false, true, false), ("anvil", false, false, true), ("all", true, true, true), ("ship", false, false, false), ("ashore", false, false, false)] {
             let mut took = Vec::new();
             for block in 0..RATE * 10 / 128 {
                 let t = block as f64 * 128.0 / RATE as f64;
                 desk.bench.tick(&mut desk.engine, t);
                 desk.ship(&flies(if matches!(what, "ship" | "ashore") { 0.7 } else { 0.0 }, what == "ship", t % 4.0 > 2.0), 1.0);
                 desk.forge(if forge { 0.8 } else { 0.0 }, AHEAD);
+                desk.bench.gate(&mut desk.engine, if what == "gate" { 0.8 } else { 0.0 }, AHEAD, None);
                 desk.swing(if blade { 0.7 } else { 0.0 }, 0.0, 1.0);
                 if struck && block % 200 == 0 {
                     desk.happens("anvil", 0.6, AHEAD, t);

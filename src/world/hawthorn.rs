@@ -23,6 +23,7 @@ use super::grass::{packed, packed_but_uv};
 use super::lights::SHADOW_ONLY;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::recipes::Recipe;
 use crate::switches::Switches;
@@ -692,7 +693,7 @@ fn plant(
         // Away from the sea, which is at -z, give or take.
         let stands = Transform::from_translation(*at).with_rotation(Quat::from_rotation_y((pseudo_rand(seed * 31) - 0.5) * 0.6 - FRAC_PI_2));
         if let Some(solid) = tree.solid() {
-            commands.spawn((InArea, RigidBody::Static, solid, stands));
+            commands.spawn(((InArea, Layer::Trees), RigidBody::Static, solid, stands));
         }
         if seen[0] > 0.0 {
             let (mut leaves, mut wood) = (Shape::default(), Shape::default());
@@ -700,7 +701,7 @@ fn plant(
             tree.wood_down_to(0, 0.0, recipe, &mut wood);
             close += (leaves.indices.len() + wood.indices.len()) / 3;
             for (mesh, paint) in [(wood.mesh(true, recipe.wind), &bark), (leaves.mesh(true, recipe.wind), &tuft)] {
-                commands.spawn((InArea, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), stands, VisibilityRange::abrupt(0.0, seen[0]), NotShadowCaster));
+                commands.spawn(((InArea, Layer::Trees), Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), stands, VisibilityRange::abrupt(0.0, seen[0]), NotShadowCaster));
             }
         }
         for simple in 0..3 {
@@ -711,7 +712,7 @@ fn plant(
             drawn[simple] += (leaves.indices.len() + wood.indices.len()) / 3;
             let range = VisibilityRange::abrupt(seen[simple], seen[simple + 1]);
             if simple == 0 {
-                commands.spawn((InArea, Mesh3d(meshes.add(wood.mesh(true, recipe.wind))), MeshMaterial3d(bark.clone()), stands, range.clone(), NotShadowCaster));
+                commands.spawn(((InArea, Layer::Trees), Mesh3d(meshes.add(wood.mesh(true, recipe.wind))), MeshMaterial3d(bark.clone()), stands, range.clone(), NotShadowCaster));
             }
             let mut mesh = leaves.mesh(false, recipe.wind);
             // This one keeps its triangles: the gulls find their way by them.
@@ -721,11 +722,11 @@ fn plant(
             let mesh = meshes.add(mesh);
             // The middling one throws the shadow for both: what throws one is drawn twice.
             if simple == 1 && recipe.shadow {
-                commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(leaf.clone()), stands, VisibilityRange::abrupt(0.0, seen[2]), SHADOW_ONLY));
+                commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(leaf.clone()), stands, VisibilityRange::abrupt(0.0, seen[2]), SHADOW_ONLY));
             }
             // Up to where the wood goes in with them, the sun shines through these as well.
             let paint = if simple == 0 { &tuft } else { &leaf };
-            commands.spawn((InArea, Mesh3d(mesh), MeshMaterial3d(paint.clone()), stands, range, NotShadowCaster));
+            commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh), MeshMaterial3d(paint.clone()), stands, range, NotShadowCaster));
         }
     }
     info!("hawthorn: {} trees; {drawn:?} triangles, {close} for who stands under them", spots.len());
