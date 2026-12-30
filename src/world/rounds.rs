@@ -89,6 +89,10 @@ struct Spot {
     /// Clap as the counting begins, and say what the dearest fifth of a second cost.
     #[serde(default)]
     clap: bool,
+    /// Left out there, to see what it costs: `measure::leave_out`.
+    #[cfg(feature = "measure")]
+    #[serde(default)]
+    without: Vec<String>,
 }
 
 #[derive(Resource)]
@@ -179,6 +183,10 @@ fn go_round(
             let off = origin.here(IVec2::ZERO);
             ships.iter_mut().for_each(|mut ship| ship.park([x + off.x, y, z + off.y, bow]));
         }
+        #[cfg(feature = "measure")]
+        {
+            *crate::measure::WITHOUT.lock().unwrap() = spot.without.clone();
+        }
         wolf.0 = spot.wolf.clone().filter(|w| !w.flees);
         ask.write(ToGame::Weather { kind: spot.weather });
         ask.write(ToGame::Sound(if spot.by_ear { SoundView::Sight { slow: 10.0 } } else { SoundView::Off }));
@@ -258,9 +266,17 @@ fn go_round(
         if rounds.frames.is_empty() && rounds.spots[rounds.at].clap {
             ask.write(ToGame::Sound(SoundView::Clap));
         }
+        #[cfg(feature = "measure")]
+        if rounds.frames.is_empty() {
+            *crate::measure::COUNTS.lock().unwrap() = Some(rounds.spots[rounds.at].name.clone());
+        }
         rounds.frames.push(took);
         if gone < SETTLE + COUNT {
             return;
+        }
+        #[cfg(feature = "measure")]
+        {
+            *crate::measure::COUNTS.lock().unwrap() = None;
         }
         let mut frames = std::mem::take(&mut rounds.frames);
         // Twelve pictures at a time, the middle one of each: a lone late one is no price.
