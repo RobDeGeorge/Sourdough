@@ -23,7 +23,7 @@ use bevy::render::render_resource::binding_types::{texture_depth_2d, uniform_buf
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderContext, ViewQuery};
 use bevy::render::view::{ViewDepthStencilTexture, ViewUniform, ViewUniformOffset, ViewUniforms};
-use bevy::render::{RenderApp, RenderStartup};
+use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 pub use bevy_framegen::FrameGenPlugin as Maker;
 use bevy_framegen::{FrameGenSupport, Technique, Upscaling, UpscalingQuality};
 
@@ -47,7 +47,7 @@ mod without_nvidia {
 /// On the camera that smooths over time.
 #[derive(Component, Clone, Copy, ExtractComponent)]
 #[extract_app(RenderApp)]
-pub(super) struct OverTime {
+pub(crate) struct OverTime {
     fills: bool,
     /// Not when only the work before it is measured.
     pub smooths: bool,
@@ -61,9 +61,17 @@ impl Plugin for OverTimePlugin {
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render
                 .add_systems(RenderStartup, set_up)
+                .add_systems(Render, (note_depth.in_set(RenderSystems::CreateViews), tell_depth.after(RenderSystems::PrepareViews).before(RenderSystems::PrepareResources)))
                 .add_systems(Core3d, fill_in.after(main_opaque_pass_3d).before(bevy::pbr::main_transmissive_pass_3d).before(main_transparent_pass_3d).in_set(Core3dSystems::MainPass));
         }
     }
+}
+
+/// How much the engine's own is sharpened after it, 0 to 1: `MINDTIDE_CRISP`, for measuring, until it is known how much is right.
+/// `crisp` in finer.rs does it.
+pub(crate) fn sharpened() -> Option<f32> {
+    static HOW: std::sync::LazyLock<Option<f32>> = std::sync::LazyLock::new(|| std::env::var("MINDTIDE_CRISP").ok()?.parse().ok().filter(|by| *by > 0.0));
+    *HOW
 }
 
 fn quality() -> UpscalingQuality {
@@ -110,8 +118,9 @@ fn choose(
             info!("smoothing over time: {:?}", quality());
             commands.entity(camera).insert((OverTime { fills: true, smooths: true }, Upscaling { technique: Technique::Fsr, quality: quality(), sharpness: 0.0, reset: true }));
         } else if !over_time && has {
-            // Not all that came with it: the camera has its light and its depths for itself.
-            commands.entity(camera).remove::<(OverTime, Upscaling, TemporalAntiAliasing, TemporalJitter, MipBias, MotionVectorPrepass)>();
+            // Not all that came with it: the camera has its light and its depths for itself, and says in `MipBias` how deep it is
+            // under water (`so_deep` in water.rs).
+            commands.entity(camera).remove::<(OverTime, Upscaling, TemporalAntiAliasing, TemporalJitter, MotionVectorPrepass)>();
         } else if asked == Smoothing::OverTime && !can && !square {
             warn_once!("smoothing over time cannot be had on this graphics card: simple instead");
         }
@@ -136,6 +145,23 @@ fn forget(mut cameras: Query<(&Transform, Option<&mut Upscaling>, Option<&mut Te
 }
 
 // What follows happens on the side that draws.
+
+/// How deep the eye is under water stands in a number that sharpens textures (`so_deep` in water.rs). The package puts one of its
+/// own there, for every picture, and whoever dived was not under water any more. Ours is kept, and put back.
+#[derive(Component)]
+struct Deep(MipBias);
+
+fn note_depth(mut commands: Commands, views: Query<(Entity, &MipBias), With<OverTime>>) {
+    for (view, bias) in &views {
+        commands.entity(view).insert(Deep(bias.clone()));
+    }
+}
+
+fn tell_depth(mut views: Query<(&Deep, &mut MipBias), With<OverTime>>) {
+    for (deep, mut bias) in &mut views {
+        bias.0 = deep.0.0;
+    }
+}
 
 #[derive(Resource)]
 struct Pass {
