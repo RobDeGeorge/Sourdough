@@ -67,11 +67,19 @@ impl Plugin for OverTimePlugin {
     }
 }
 
-/// How much the engine's own is sharpened after it, 0 to 1: `MINDTIDE_CRISP`, for measuring, until it is known how much is right.
-/// `crisp` in finer.rs does it.
+/// How much the engine's own is sharpened after it, 0 to 1; `crisp` in finer.rs does it. With 0.6 hills and trees far off are as
+/// clear as with the simple one, and a third of the glitter is gone (30 December). `MINDTIDE_CRISP` sets another, for measuring.
 pub(crate) fn sharpened() -> Option<f32> {
-    static HOW: std::sync::LazyLock<Option<f32>> = std::sync::LazyLock::new(|| std::env::var("MINDTIDE_CRISP").ok()?.parse().ok().filter(|by| *by > 0.0));
+    static HOW: std::sync::LazyLock<Option<f32>> = std::sync::LazyLock::new(|| {
+        let by = std::env::var("MINDTIDE_CRISP").ok().and_then(|by| by.parse().ok()).unwrap_or(if own() { 0.6 } else { 0.0 });
+        Some(by).filter(|by| *by > 0.0)
+    });
     *HOW
+}
+
+/// The engine's own does it; AMD's only where `MINDTIDE_UPSCALE` asks for it, for measuring.
+fn own() -> bool {
+    !matches!(std::env::var("MINDTIDE_UPSCALE").as_deref(), Ok("67" | "native"))
 }
 
 fn quality() -> UpscalingQuality {
@@ -95,11 +103,22 @@ fn choose(
     graphics: Res<Graphics>,
     support: Option<Res<FrameGenSupport>>,
     mut cameras: Query<(Entity, &Projection, Has<OverTime>, Option<&mut Fxaa>), With<PlayerCamera>>,
+    mut began: Local<Option<bool>>,
 ) {
+    if cameras.is_empty() {
+        return;
+    }
+    // Every surface has programs of its own for it on the graphics card. Changed while one plays, ground, sky and trees were
+    // gone for two seconds; at the start they are made behind the loader. So it comes and goes with the next start.
+    let began = *began.get_or_insert(graphics.smoothing() == Smoothing::OverTime);
     for (camera, projection, has, simple) in &mut cameras {
         // `depth_first` in camera.rs: in a square picture nothing is drawn beforehand.
         let square = matches!(projection, Projection::Perspective(p) if (p.aspect_ratio - 1.0).abs() < 1e-3);
-        let asked = graphics.smoothing();
+        let asked = match graphics.smoothing() {
+            _ if began => Smoothing::OverTime,
+            Smoothing::OverTime => Smoothing::Simple,
+            other => other,
+        };
         let can = support.as_ref().is_some_and(|s| s.fsr) && !square;
         let over_time = asked == Smoothing::OverTime && can;
         if let Some(mut simple) = simple {
@@ -111,7 +130,7 @@ fn choose(
         if let (true, false, Some(fills)) = (over_time, has, only_part()) {
             info!("smoothing over time: only what it needs, filled in: {fills}");
             commands.entity(camera).insert((OverTime { fills, smooths: false }, MotionVectorPrepass));
-        } else if over_time && !has && std::env::var("MINDTIDE_UPSCALE").as_deref() == Ok("own") {
+        } else if over_time && !has && own() {
             info!("smoothing over time: the engine's own");
             commands.entity(camera).insert((OverTime { fills: true, smooths: true }, TemporalAntiAliasing::default()));
         } else if over_time && !has {

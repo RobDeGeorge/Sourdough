@@ -276,7 +276,8 @@ fn crisp(finer: Res<Finer>, switches: Res<crate::switches::Switches>, eye: Optio
     let Some((eye, is, over_time)) = eye.map(|e| *e) else { return };
     let usual = ContrastAdaptiveSharpening::default();
     let much = if finer.coarser() { Some(usual.sharpening_strength) } else { over_time.filter(|o| o.smooths).and_then(|_| crate::world::over_time::sharpened()) };
-    if let Some(sharpening_strength) = much.filter(|_| switches.on("crisp")) {
+    // Smoothed over time without it, the grass would be softer than it has ever been: there it always belongs to it.
+    if let Some(sharpening_strength) = much.filter(|_| switches.on("crisp") || !finer.coarser()) {
         if is.is_none_or(|is| is.sharpening_strength != sharpening_strength) {
             commands.entity(eye).insert(ContrastAdaptiveSharpening { sharpening_strength, ..usual });
         }
