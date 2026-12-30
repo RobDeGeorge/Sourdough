@@ -63,10 +63,10 @@ static ALL: [Made; 7 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/portal_through.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/laser_rifle.json"), turns: ["", "", ""], voices: 3, level: 0.7, ship: false, lean: false },
     // The ship takes harm (note 102).
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_hit.json"), turns: ["", "", ""], voices: 2, level: 0.8, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_hit.json"), turns: ["", "", ""], voices: 2, level: 0.5, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/ship_cough.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/ship_alarm.json"), turns: ["", "", ""], voices: 2, level: 0.5, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_blast.json"), turns: ["", "", ""], voices: 1, level: 1.0, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_blast.json"), turns: ["", "", ""], voices: 1, level: 0.55, ship: false, lean: false },
     // A short breath, a thump, then fire under pressure; let go, it sighs out and crackles after. Its lighting lies on top, so it is not lean.
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_burn.json"), turns: ["push", "", ""], voices: 2, level: 0.38, ship: true, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/lamp_click.json"), turns: ["off", "", ""], voices: 3, level: 0.5, ship: false, lean: false },
