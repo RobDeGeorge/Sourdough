@@ -98,6 +98,9 @@ struct Spot {
     worn: bool,
     #[serde(default)]
     blinks: bool,
+    /// In a film, the smoothing changes under way: after so many seconds to this step of its line, 1 off, 2 simple, 3 over time.
+    #[serde(default)]
+    smooths: Vec<(f32, f32)>,
     /// The lantern is in the hand there.
     #[serde(default)]
     held: bool,
@@ -143,7 +146,7 @@ impl Plugin for RoundsPlugin {
             return;
         };
         app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![], filmed: 0, chase: None })
-            .add_systems(PreUpdate, (keys.after(IntentSystems), lamps).run_if(in_state(AppState::Playing)))
+            .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths).run_if(in_state(AppState::Playing)))
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
         #[cfg(feature = "autotest")]
         app.add_systems(PreUpdate, blows.after(IntentSystems).run_if(in_state(AppState::Playing)));
@@ -184,6 +187,22 @@ fn lamps(rounds: Res<Rounds>, mut worn: ResMut<super::worn_lamp::Worn>, mut hand
     } else if *held && !spot.held {
         hands.0 = None;
         *held = false;
+    }
+}
+
+/// The smoothing changes while the world runs, as on the page "graphics"; and how long the pictures after it take, with what they still lack.
+fn smooths(rounds: Res<Rounds>, mut graphics: ResMut<crate::graphics::Graphics>, mut told: Local<(u32, Option<Instant>)>) {
+    let Some(spot) = rounds.spots.get(rounds.at).filter(|s| !s.smooths.is_empty() && rounds.since.is_some()) else { return };
+    let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
+    let Some((_, to)) = spot.smooths.iter().rev().find(|(from, _)| second >= *from) else { return };
+    if graphics.get(crate::graphics::What::Smooth) != *to {
+        info!("{} picture {}: smoothing to {to}", spot.name, rounds.filmed);
+        graphics.at(crate::graphics::What::Smooth, Some(*to));
+    }
+    if told.0 != rounds.filmed {
+        let took = told.1.replace(Instant::now()).map_or(0.0, |then| then.elapsed().as_secs_f32() * 1000.0);
+        println!("LACKS {} {} {} {took:.0}", spot.name, rounds.filmed, UNMADE.load(Relaxed));
+        told.0 = rounds.filmed;
     }
 }
 
