@@ -182,7 +182,7 @@ pub fn suffer(
                 ));
             }
             for (_, mass, mut thing) in &mut things {
-                let off = thing.position().0 - place;
+                let off = thing.position() - place;
                 let near = 1.0 - off.length() / 11.0;
                 if near > 0.0 {
                     let push = (off.normalize_or(Vec3::Y) + Vec3::Y * 0.5) * mass.value() * 7.0 * near;
