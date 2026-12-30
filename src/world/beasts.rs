@@ -21,6 +21,7 @@ use super::painted::{Kind, Painted, PaintedLight};
 use super::surf::Surf;
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
+use crate::world::layers::Layer;
 use crate::messages::ToUi;
 use crate::area::{CurrentArea, InArea};
 use crate::player::{Player, PlayerCamera};
@@ -162,7 +163,7 @@ fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>
         extension.bends();
         paints.add(Painted { base, extension })
     });
-    commands.spawn((InArea, Seal, Transform::default(), Visibility::Hidden)).with_children(|seal| {
+    commands.spawn(((InArea, Layer::Animals), Seal, Transform::default(), Visibility::Hidden)).with_children(|seal| {
         // The shader bends it out of its box.
         for (n, paint) in paints.iter().enumerate() {
             seal.spawn((Shape::Near, shape(0, n), MeshMaterial3d(paint.clone()), NotShadowCaster, NoFrustumCulling));

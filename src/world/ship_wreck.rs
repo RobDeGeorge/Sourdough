@@ -11,6 +11,7 @@ use super::painted::Painted;
 use super::ship::{Aboard, Ship};
 use super::wreck::{Stage, Told};
 use super::{Blow, Bubbles, Burst, By, Fumes, ShipNews, pseudo_rand};
+use crate::world::layers::Layer;
 use crate::area::InArea;
 use crate::player::motion::{LOOSE, Motion};
 use crate::player::{MoveMode, Player};
@@ -65,7 +66,7 @@ pub fn make(commands: &mut Commands, looks: Vec<Look>, points: Vec<Vec3>) {
     let middle = points.iter().sum::<Vec3>() / points.len().max(1) as f32;
     // A little smaller than it looks, or the pieces throw each other apart in the first moment.
     let Some(shape) = super::ship_shape::whole(points.into_iter().map(|p| (p - middle) * 0.85)) else { return };
-    let piece = commands.spawn((InArea, Name::new("Ship_Piece"), Piece { middle, shape, left: 0.0 }, Transform::from_xyz(0.0, NOWHERE, 0.0), Visibility::Hidden)).id();
+    let piece = commands.spawn(((InArea, Layer::Boats), Name::new("Ship_Piece"), Piece { middle, shape, left: 0.0 }, Transform::from_xyz(0.0, NOWHERE, 0.0), Visibility::Hidden)).id();
     for (mesh, paint, off) in looks {
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), Transform::from_translation(off - middle), NotShadowCaster, ChildOf(piece)));
     }
@@ -84,7 +85,7 @@ pub struct Embers {
 pub struct Flash;
 
 pub fn flash(commands: &mut Commands) {
-    commands.spawn((InArea, Flash, PointLight { intensity: 0.0, range: 90.0, color: Color::srgb(1.0, 0.62, 0.28), shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.0, NOWHERE, 0.0), Visibility::Hidden));
+    commands.spawn(((InArea, Layer::Lights), Flash, PointLight { intensity: 0.0, range: 90.0, color: Color::srgb(1.0, 0.62, 0.28), shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.0, NOWHERE, 0.0), Visibility::Hidden));
 }
 
 /// Every tick after she has flown.

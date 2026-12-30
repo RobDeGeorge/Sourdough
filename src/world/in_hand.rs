@@ -20,6 +20,7 @@ use super::swing::{AXE, Blow, HAMMER, Heft, Pose, SWORD, Sway, Swing, Told};
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
 use super::{Burst, Dust, Splash, Struck, pseudo_rand};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::{Motion, met_by_blows};
@@ -275,13 +276,13 @@ fn set_up(
     let mut mesh = |m: Mesh| meshes.add(m);
 
     let rack = Transform::from_translation(foot + RACK + Vec3::Y * 0.80).with_rotation(Quat::from_rotation_x(std::f32::consts::PI) * Quat::from_rotation_z(0.10));
-    commands.spawn((InArea, Stand, Name::new("Sword_Stand"), Switch::new("sword"), Transform::from_translation(foot + RACK + Vec3::new(0.10, 0.40, 0.0)), Mesh3d(mesh(Cuboid::new(0.09, 0.90, 0.09).into())), MeshMaterial3d(wood.clone()), RigidBody::Static, Collider::cuboid(0.09, 0.90, 0.09)));
+    commands.spawn(((InArea, Layer::Things), Stand, Name::new("Sword_Stand"), Switch::new("sword"), Transform::from_translation(foot + RACK + Vec3::new(0.10, 0.40, 0.0)), Mesh3d(mesh(Cuboid::new(0.09, 0.90, 0.09).into())), MeshMaterial3d(wood.clone()), RigidBody::Static, Collider::cuboid(0.09, 0.90, 0.09)));
     let pieces = |gltf: &Gltf, paints: &HashMap<AssetId<GltfMaterial>, Handle<Painted>>| pieces(gltf, paints, &nodes, &shapes).into_iter().map(|(_, mesh, paint, at)| (mesh, paint, at)).collect::<Vec<_>>();
     for (one, (name, heft)) in WEAPONS.into_iter().enumerate() {
         let rack = (one == 0).then_some(rack);
         let weapon = commands
             .spawn((
-                InArea,
+                (InArea, Layer::Things),
                 Name::new(name),
                 Switch::new("sword"),
                 Carried::new(name, one, rack),
@@ -296,7 +297,7 @@ fn set_up(
     }
 
     let post = commands
-        .spawn((InArea, Name::new("Practice_Post"), Switch::new("sword"), Post::default(), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * TALL / 2.0, Quat::IDENTITY, Collider::cylinder(0.13, TALL))])))
+        .spawn(((InArea, Layer::Things), Name::new("Practice_Post"), Switch::new("sword"), Post::default(), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * TALL / 2.0, Quat::IDENTITY, Collider::cylinder(0.13, TALL))])))
         .id();
     let shaking = commands.spawn((Shakes, Transform::default(), Visibility::default(), ChildOf(post))).id();
     for (shape, paint, at) in pieces(post_file, &paints[3]) {
@@ -708,7 +709,7 @@ fn shake(
             let r = |k: u32| pseudo_rand(post.struck.wrapping_mul(31).wrapping_add(k));
             let loose = Vec3::new(r(0) - 0.5, r(1) * 0.9, r(2) - 0.5);
             commands.spawn((
-                InArea,
+                (InArea, Layer::Things),
                 Straw { speed: hit.push * (0.5 + r(3)) + loose * 2.2, spin: Vec3::new(r(4) - 0.5, r(5) - 0.5, r(6) - 0.5) * 22.0, age: 0.0, lies: false, floor: at.translation.y },
                 Mesh3d(bundle.straw.clone()),
                 MeshMaterial3d(bundle.look.clone()),
