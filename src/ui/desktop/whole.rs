@@ -12,9 +12,12 @@ use super::figure::{Dye, Piece, colour, dressed, hairs_of, more_hands, nameless,
 use super::folk::Person;
 use super::keep::Kept;
 use super::kit::{Follows, Kit, KitFile};
-use super::skin::{LAYERS, Layers, strands};
+use super::someone::{HEADS, Someone};
+use super::skin::{HAND, LAYERS, Layers, hand, skin_tone, strands};
 use crate::player::EYE_HEIGHT;
 use crate::switches::Switches;
+use crate::world::bones::WHOSE;
+use crate::world::islanders::Folk;
 use crate::world::body::{self, BONES, Figure, HEAD, Places};
 
 /// How far ahead of the neck the eyes are: `kit.rs`.
@@ -28,6 +31,8 @@ struct Coming {
     layers: [Handle<Image>; 7],
     shine: Handle<Image>,
     hairs: Vec<(&'static str, Handle<Image>)>,
+    /// The skin of a hand in layers, and how high it stands.
+    hand: [Handle<Image>; 2],
 }
 
 /// The pictures a face is painted with. Where they will lie is known before they are made.
@@ -36,6 +41,8 @@ struct Face {
     coat: [Handle<Image>; 3],
     shine: Handle<Image>,
     hairs: Vec<(&'static str, Handle<Image>)>,
+    /// The layers of a hand, and where its skin and relief will lie.
+    hand: Option<([Image; 2], [Handle<Image>; 2])>,
 }
 
 /// Somebody shaped, and the pictures that belong to them.
@@ -44,7 +51,11 @@ struct Made {
     pictures: Vec<(Handle<Image>, Image)>,
 }
 
+/// One's own, and the three of the island.
 #[derive(Resource, Default)]
+struct Everybody([Whole; 4]);
+
+#[derive(Default)]
 struct Whole {
     /// Who stands there, or is on the way.
     who: Option<Person>,
@@ -58,15 +69,25 @@ pub struct WholePlugin;
 
 impl Plugin for WholePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Whole>().add_systems(Update, (send_for, shape, show).chain());
+        app.init_resource::<Everybody>().add_systems(Update, (send_for, shape, show).chain());
     }
 }
 
-fn send_for(kept: Res<Kept>, switches: Res<Switches>, assets: Res<AssetServer>, mut whole: ResMut<Whole>) {
-    if !(kept.is_changed() || whole.who.is_none()) || !switches.on("own_body") {
-        return;
+fn send_for(kept: Res<Kept>, switches: Res<Switches>, assets: Res<AssetServer>, folk: Res<Folk>, mut all: ResMut<Everybody>) {
+    let [own, others @ ..] = &mut all.bypass_change_detection().0;
+    if (kept.is_changed() || own.who.is_none()) && switches.on("own_body") && let Some(who) = super::maker::folk_of(&kept).now() {
+        ask(own, who, &assets);
     }
-    let Some(who) = super::maker::folk_of(&kept).now().map(|who| dressed(&nameless(who), whole.bald)) else { return };
+    for (i, one) in others.iter_mut().enumerate().filter(|(i, one)| folk.wanted[*i] && one.who.is_none()) {
+        let head = HEADS.iter().find(|h| h.id == WHOSE[i].0).unwrap_or(&HEADS[0]);
+        let mut who = Someone::default();
+        who.wear(head);
+        ask(one, &Person::of(&who), &assets);
+    }
+}
+
+fn ask(whole: &mut Whole, who: &Person, assets: &AssetServer) {
+    let who = dressed(&nameless(who), whole.bald);
     if whole.who.as_ref() == Some(&who) {
         return;
     }
@@ -80,19 +101,30 @@ fn send_for(kept: Res<Kept>, switches: Res<Switches>, assets: Res<AssetServer>, 
         .map(|(mesh, paint, p)| (p, mesh, paint))
         .collect();
     whole.work = None;
-    let layers = LAYERS.map(|l| numbers(&assets, format!("things/people/skin/{}-{l}.png", who.from)));
-    let hairs = hairs_of(&who).into_iter().map(|name| (name, numbers(&assets, format!("things/people/page/{name}.png")))).collect();
-    whole.coming = Some(Coming { kit: assets.load("things/people/kit.folk"), pieces, layers, shine: shines(&assets, &who.from), hairs, who: who.clone() });
+    let layers = LAYERS.map(|l| numbers(assets, format!("things/people/skin/{}-{l}.png", who.from)));
+    let hairs = hairs_of(&who).into_iter().map(|name| (name, numbers(assets, format!("things/people/page/{name}.png")))).collect();
+    whole.coming = Some(Coming { kit: assets.load("things/people/kit.folk"), pieces, layers, shine: shines(assets, &who.from), hairs, hand: HAND.map(|l| numbers(assets, l.to_string())), who: who.clone() });
     whole.who = Some(who);
 }
 
 fn shape(
     mut commands: Commands,
     assets: Res<AssetServer>,
-    mut whole: ResMut<Whole>,
+    (mut all, mut folk): (ResMut<Everybody>, ResMut<Folk>),
     (kits, meshes, paints): (Res<Assets<KitFile>>, Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
     mut images: ResMut<Assets<Image>>,
 ) {
+    for (i, whole) in all.bypass_change_detection().0.iter_mut().enumerate() {
+        let Some(figure) = shaped(whole, &assets, &kits, &meshes, &paints, &mut images) else { continue };
+        match i.checked_sub(1) {
+            None => commands.insert_resource(figure),
+            Some(i) => folk.figures[i] = Some(figure),
+        }
+    }
+}
+
+/// Takes one of them a step further; the figure, once it is made. `images` as it is handed in, or all pictures would count as changed all the time.
+fn shaped(whole: &mut Whole, assets: &AssetServer, kits: &Assets<KitFile>, meshes: &Assets<Mesh>, paints: &Assets<StandardMaterial>, images: &mut ResMut<Assets<Image>>) -> Option<Figure> {
     if let Some(done) = whole.work.as_mut().and_then(check_ready) {
         whole.work = None;
         match done {
@@ -100,36 +132,42 @@ fn shape(
                 for (place, picture) in made.pictures {
                     _ = images.insert(place.id(), picture);
                 }
-                commands.insert_resource(made.figure);
+                return Some(made.figure);
             }
-            None => warn!("one's own body could not be shaped: one goes without"),
+            None => warn!("a body could not be shaped: they go without"),
         }
     }
-    let Some(coming) = &whole.coming else { return };
+    let coming = whole.coming.as_ref()?;
     let lost = |id: UntypedHandle| assets.load_state(&id).is_failed();
     if lost(coming.kit.clone().untyped()) || coming.pieces.iter().any(|(_, m, p)| lost(m.clone().untyped()) || lost(p.clone().untyped())) {
         warn!("one's own body cannot be read: one goes without");
         whole.coming = None;
-        return;
+        return None;
     }
     if coming.hairs.iter().any(|(_, h)| lost(h.clone().untyped())) {
         // Asked for once more, without them.
         (whole.coming, whole.who, whole.bald) = (None, None, true);
-        return;
+        return None;
     }
-    let Some(kit) = kits.get(&coming.kit) else { return };
+    let kit = kits.get(&coming.kit)?;
     let faceless = coming.layers.iter().chain([&coming.shine]).any(|h| lost(h.clone().untyped()));
     if !faceless && !coming.layers.iter().chain([&coming.shine]).all(|h| images.contains(h)) || !coming.hairs.iter().all(|(_, h)| images.contains(h)) {
-        return;
+        return None;
+    }
+    let handless = coming.hand.iter().any(|h| lost(h.clone().untyped()));
+    if !handless && !coming.hand.iter().all(|h| images.contains(h)) {
+        return None;
     }
     let ready: Option<Vec<_>> = coming.pieces.iter().map(|(p, m, paint)| Some((p.clone(), meshes.get(m)?.clone(), paints.get(paint)?.clone()))).collect();
-    let Some(ready) = ready else { return };
+    let ready = ready?;
     let (kit, who) = (kit.0.clone(), coming.who.clone());
     let layers = if faceless { None } else { Layers::read(coming.layers.each_ref().map(|h| images.get(h).expect("just seen"))) };
     let raw: Vec<_> = coming.hairs.iter().filter_map(|(name, h)| Some((*name, images.get(h)?.clone()))).collect();
-    let face = Face { layers, shine: coming.shine.clone(), coat: std::array::from_fn(|_| images.reserve_handle()), hairs: raw.iter().map(|(name, _)| (*name, images.reserve_handle())).collect() };
+    let hand = (!handless).then(|| (coming.hand.each_ref().map(|h| images.get(h).expect("just seen").clone()), std::array::from_fn(|_| images.reserve_handle())));
+    let face = Face { layers, hand, shine: coming.shine.clone(), coat: std::array::from_fn(|_| images.reserve_handle()), hairs: raw.iter().map(|(name, _)| (*name, images.reserve_handle())).collect() };
     whole.coming = None;
     whole.work = Some(AsyncComputeTaskPool::get().spawn(async move { made(&kit, who, ready, face, raw) }));
+    None
 }
 
 /// The body is seen once the card can draw all of it: some pictures after it was hung up nothing is waited for any more. Land that
@@ -172,6 +210,10 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
     }
     let shaped = work_out(kit, who.clone(), ties, face.layers.map(Arc::new), None)?;
     let mut pictures: Vec<_> = face.hairs.iter().zip(raw).filter_map(|((_, place), (_, raw))| Some((place.clone(), strands(&raw)?))).collect();
+    let hand = face.hand.and_then(|([layers, high], places)| {
+        pictures.extend(places.iter().cloned().zip(hand(&layers, &high, skin_tone(who.skin))?));
+        Some(places)
+    });
     let mut coat = None;
     if let Some((_, new)) = shaped.painted {
         let [skin, relief, eye] = &face.coat;
@@ -198,6 +240,10 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             }
             let hairs = painted_hairs(&piece.file).and_then(|(name, _)| face.hairs.iter().find(|h| h.0 == name)).map(|h| &h.1);
             colour(&piece, &who, &mut paint, coat, Some(&face.shine), hairs);
+            if piece.dye == Dye::Skin && piece.called == "Head" && paint.metallic_roughness_texture.is_some() {
+                // The blue of that picture is not metal but how strong the shine is. Only the world's own paint knows it (skin.wesl), the page's does not.
+                paint.metallic = 1.0;
+            }
             let fine = matches!(piece.follows, Follows::Eye(..)) || piece.called == "Lashes";
             let own_gloves = who.hands.is == "leather_gloves";
             let hand = match piece.called {
@@ -212,7 +258,7 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             Some(body::Piece { hand, mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine })
         })
         .collect();
-    Some(Made { figure: Figure { pieces, joints, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size) }, pictures })
+    Some(Made { figure: Figure { head: who.from.clone(), pieces, joints, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size), hand }, pictures })
 }
 
 /// Where a sleeve is grown together with the side of a jersey, one corner of a triangle goes with the arm and the next with the
@@ -357,7 +403,7 @@ mod tests {
     fn everybody_has_all_their_bones_and_eyes_at_the_view() {
         let kit = Kit::read(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/kit.folk")).unwrap()).unwrap();
         for dice in 0..12 {
-            let face = Face { layers: None, coat: default(), shine: default(), hairs: vec![] };
+            let face = Face { layers: None, hand: None, coat: default(), shine: default(), hairs: vec![] };
             let figure = made(&kit, Person::anybody(dice), vec![], face, vec![]).unwrap().figure;
             assert!(figure.eyes.y == EYE_HEIGHT && figure.joints.iter().all(|j| (0.0..1.6).contains(&j.y)), "{:?}", figure.joints);
         }
