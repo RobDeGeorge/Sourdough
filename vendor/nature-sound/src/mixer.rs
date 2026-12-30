@@ -8,7 +8,7 @@ use crate::{
     dsp::{lerp, Drift, Lowpass, Pink, Rng, BLOCK, TAU},
     maker::Carriers,
     space::{Reverb, Space},
-    voices::{CueKind, Event, Guest, Sound, Step, Voice},
+    voices::{CueKind, Event, Guest, Sound, Step, Voice, FIRST},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::{collections::VecDeque, fmt, sync::Arc};
@@ -830,14 +830,16 @@ impl Mixer {
             return;
         }
 
-        // the loudest sounds get the work; one that is already heard keeps its place a little longer
+        // the loudest sounds get the work, and first of all what matters most; one that is already heard keeps its place a little longer
         self.order.clear();
         for (i, e) in self.emitters.iter_mut().enumerate() {
             e.aim = Aim::new(&e.place, e.sound.trim(), &self.listener, self.cfg.hearing, e.route.as_deref());
             // asked once a block: a guest may be told of a blow at any moment, and one between two answers would be lost
             e.idle = e.done(self.sr) && matches!(e.sound, Sound::Feet | Sound::Guest);
             if e.aim.gain > 1e-5 && !e.leaving && !e.idle {
-                self.order.push((e.aim.gain * if e.awake { 1.4 } else { 1.0 }, i as u32));
+                let matters = e.voice.worth().1;
+                let score = e.aim.gain * matters as f64 * if e.awake { 1.4 } else { 1.0 };
+                self.order.push((score + if matters >= FIRST { 1e9 } else { 0.0 }, i as u32));
             }
         }
         let max = self.cfg.max_active;
@@ -849,9 +851,6 @@ impl Mixer {
             let emitters = &self.emitters;
             let work: f32 = self.order.iter().map(|&(_, i)| emitters[i as usize].voice.worth().0).sum();
             if work > self.cfg.max_work {
-                for (score, i) in &mut self.order {
-                    *score *= emitters[*i as usize].voice.worth().1 as f64;
-                }
                 self.order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
                 // The first is always heard, however much it costs; a small one may still fit in where a large one did not.
                 let (mut left, mut first) = (self.cfg.max_work, true);
