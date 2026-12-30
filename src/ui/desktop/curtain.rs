@@ -17,6 +17,7 @@ use crate::world::body::Shown;
 use crate::area::{AreaHandles, Places};
 use crate::messages::ToUi;
 use crate::player::{CameraSystems, PlayerCamera};
+use crate::ready::Unseen;
 use crate::state::NotYet;
 
 /// Pictures in a row with nothing left to wait for: the card is told of a view some pictures late.
@@ -139,7 +140,7 @@ fn look_about(
     mut panel: ResMut<Panel>,
     mut camera: Query<&mut Transform, With<PlayerCamera>>,
     mut tell: MessageWriter<Tell>,
-    (switches, body): (Res<Switches>, Res<Shown>),
+    (switches, body, mut unseen): (Res<Switches>, Res<Shown>, ResMut<Unseen>),
 ) {
     let now = time.elapsed_secs();
     for event in events.read() {
@@ -198,6 +199,7 @@ fn look_about(
         }
         waiting.2.0.store(false, Relaxed);
         curtain.down = false;
+        unseen.0 = false;
         crate::hands::few_now();
         crate::cores::LOADING.store(false, Relaxed);
         if matches!(*panel, Panel::Arriving) {
