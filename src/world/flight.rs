@@ -10,6 +10,12 @@ use bevy::prelude::*;
 /// Metres a second: ahead, ahead in a hurry, backwards, up, down.
 pub const CRUISE: f32 = 17.0;
 pub const FASTEST: f32 = 38.0;
+/// The same with the switch `ship_dash`: 220 km/h.
+pub const SURGE: f32 = 61.0;
+/// A barrel roll: seconds once round, metres to the side, and so high up at least.
+const ROLL: f32 = 0.9;
+const ASIDE: f32 = 6.0;
+const ROLLS_FROM: f32 = 5.0;
 const ASTERN: f32 = 6.0;
 const CLIMB: f32 = 8.0;
 const SINK: f32 = 6.5;
@@ -57,6 +63,12 @@ pub struct Craft {
     pub sag: f32,
     sagging: f32,
     pub footing: Footing,
+    /// A barrel roll: -1 to the left, 1 to the right, 0 none; how much of it is done; which one comes after it.
+    rolling: f32,
+    rolled: f32,
+    next: f32,
+    /// Something was in the way: the rest of it goes round on the spot.
+    held: bool,
 }
 
 /// What the pilot asks for. All zero, with nobody aboard.
@@ -67,6 +79,10 @@ pub struct Helm {
     pub ahead: f32,
     pub rise: f32,
     pub hurry: bool,
+    /// In a hurry she may go as fast as `SURGE`.
+    pub swift: bool,
+    /// A barrel roll is asked for: -1 left, 1 right.
+    pub roll: f32,
     /// Where the pilot looks: she follows.
     pub yaw: f32,
     pub pitch: f32,
@@ -123,6 +139,10 @@ impl Craft {
             sag: 0.0,
             sagging: 0.0,
             footing: Footing::Ground,
+            rolling: 0.0,
+            rolled: 0.0,
+            next: 0.0,
+            held: false,
         }
     }
 
@@ -135,12 +155,55 @@ impl Craft {
     }
 
     pub fn attitude(&self) -> Quat {
+        self.level() * Quat::from_rotation_z(self.round())
+    }
+
+    /// The same without the barrel roll.
+    pub fn level(&self) -> Quat {
         Quat::from_rotation_arc(Vec3::Y, self.up) * self.way() * Quat::from_rotation_x(self.nose) * Quat::from_rotation_z(self.bank)
+    }
+
+    /// How far round a barrel roll has brought her, in radians: left wing down first, or the right one.
+    fn round(&self) -> f32 {
+        -self.rolling * std::f32::consts::TAU * smooth(0.0, 1.0, self.rolled)
+    }
+
+    /// How fast she rolls: -1 to the left, 1 to the right, most in the middle of it.
+    pub fn whirl(&self) -> f32 {
+        self.rolling * 4.0 * self.rolled * (1.0 - self.rolled)
+    }
+
+    /// 1 when the burner pushes her as fast as she goes; never without the switch.
+    pub fn dash(&self) -> f32 {
+        self.burn * smooth(FASTEST + 1.0, SURGE - 3.0, self.vel.length())
+    }
+
+    fn roll(&mut self, asked: f32, high: f32, dt: f32) {
+        if asked != 0.0 && self.footing == Footing::Air && high > ROLLS_FROM {
+            if self.rolling == 0.0 {
+                (self.rolling, self.rolled, self.held) = (asked.signum(), 0.0, false);
+            } else {
+                self.next = asked.signum();
+            }
+        }
+        if self.rolling == 0.0 {
+            return;
+        }
+        let was = smooth(0.0, 1.0, self.rolled);
+        self.rolled = (self.rolled + dt / ROLL).min(1.0);
+        if self.footing == Footing::Air && !self.held {
+            self.pos += self.way() * Vec3::X * self.rolling * ASIDE * (smooth(0.0, 1.0, self.rolled) - was);
+        }
+        if self.rolled >= 1.0 {
+            let next = if self.footing == Footing::Air && high > ROLLS_FROM { self.next } else { 0.0 };
+            (self.rolling, self.rolled, self.next, self.held) = (next, 0.0, 0.0, false);
+        }
     }
 
     /// Something solid pushed back: `out` is away from it.
     pub fn bump(&mut self, out: Vec3, deep: f32) -> f32 {
         self.pos += out * deep;
+        self.held = true;
         let into = -self.vel.dot(out);
         if into > 0.0 {
             self.vel += out * into * 1.25;
@@ -174,9 +237,19 @@ impl Craft {
         let (mut nose, mut bank) = (0.0, 0.0);
         match self.footing {
             Footing::Air => {
-                let top = if helm.hurry { FASTEST } else { CRUISE };
+                let top = match (helm.hurry, helm.swift) {
+                    (true, true) => SURGE,
+                    (true, false) => FASTEST,
+                    _ => CRUISE,
+                };
                 let goal = if helm.ahead > 0.0 { top * helm.ahead } else { ASTERN * helm.ahead };
-                let pull = if goal > along { 0.75 } else { 0.85 };
+                let pull = match (goal > along, helm.swift) {
+                    // It comes with the flame, and is felt.
+                    (true, true) if helm.hurry => 0.75 + 0.75 * self.burn,
+                    (false, true) if along > CRUISE => 0.6,
+                    (true, _) => 0.75,
+                    (false, _) => 0.85,
+                };
                 let speed = along + (goal - along) * ease(pull, dt);
                 // Wings bite: sideways drift dies, sooner the faster she goes.
                 let across = self.vel.with_y(0.0) - fore * along;
@@ -193,12 +266,12 @@ impl Craft {
                 }
                 climb = climb.min((CEILING - self.pos.y) * 0.6);
                 // Slow to change, but quick to catch herself close to the ground.
-                let catches = if climb > self.vel.y && high < 14.0 { 8.0 } else { 2.2 };
+                let catches = if climb > self.vel.y && high < 14.0_f32.max(-0.6 * self.vel.y) { 8.0 } else { 2.2 };
                 self.vel = flat.with_y(self.vel.y + (climb - self.vel.y) * ease(catches, dt));
 
                 let out = self.pos.with_y(0.0);
                 if out.length() > EDGE {
-                    self.vel -= out.normalize() * (out.length() - EDGE).min(30.0) * 1.6 * dt;
+                    self.vel -= out.normalize() * (out.length() - EDGE).min(30.0_f32.max(speed * 0.8)) * 1.6 * dt;
                 }
 
                 let turn = (between(self.heading, helm.yaw) * 2.4).clamp(-TURN, TURN);
@@ -206,6 +279,7 @@ impl Craft {
                 nose = helm.pitch * 0.85 * flying - (goal - along).clamp(-12.0, 12.0) * 0.010 * (1.0 - flying * 0.6);
                 bank = (self.turn * (0.05 + 0.024 * speed.abs())).clamp(-0.75, 0.75);
                 self.pos += self.vel * dt;
+                self.roll(helm.roll, high, dt);
 
                 let high = self.pos.y - under;
                 if high <= 0.02 && self.vel.y <= 0.3 && helm.rise <= 0.0 {
@@ -262,6 +336,9 @@ impl Craft {
                 self.vel.y = 1.4;
                 felt.left = true;
             }
+        }
+        if self.footing != Footing::Air {
+            self.roll(0.0, 0.0, dt);
         }
         self.heading += self.turn * dt;
         self.nose += (nose - self.nose) * ease(2.6, dt);
@@ -326,6 +403,77 @@ mod tests {
         // In a hurry to do nothing.
         fly(&mut c, Helm { hurry: true, ..manned() }, None, None, 1.0);
         assert!(c.burn < 0.01);
+    }
+
+    #[test]
+    fn with_the_switch_a_hurry_is_two_hundred_and_twenty() {
+        let mut c = aloft(40.0);
+        let ahead = Helm { ahead: 1.0, swift: true, ..manned() };
+        fly(&mut c, ahead, None, None, 6.0);
+        assert!((c.vel.length() - CRUISE).abs() < 0.5 && c.dash() == 0.0);
+        let dash = Helm { hurry: true, ..ahead };
+        fly(&mut c, dash, None, None, 1.0);
+        assert!((38.0..52.0).contains(&c.vel.length()), "{}", c.vel.length());
+        fly(&mut c, dash, None, None, 2.0);
+        assert!(c.vel.length() > 59.0 && c.vel.length() <= SURGE && c.dash() > 0.95, "{}", c.vel.length());
+        // Let go, and it ebbs away.
+        fly(&mut c, ahead, None, None, 1.0);
+        assert!((34.0..46.0).contains(&c.vel.length()), "{}", c.vel.length());
+        // Without it she flies as ever.
+        let mut old = aloft(40.0);
+        fly(&mut old, Helm { swift: false, ..dash }, None, None, 12.0);
+        assert!((old.vel.length() - FASTEST).abs() < 0.5 && old.dash() == 0.0);
+    }
+
+    #[test]
+    fn a_barrel_roll_goes_once_round_and_keeps_course_and_height() {
+        for (way, swift) in [(-1.0, false), (1.0, true)] {
+            let mut c = aloft(40.0);
+            let ahead = Helm { ahead: 1.0, hurry: swift, swift, ..manned() };
+            fly(&mut c, ahead, None, None, 6.0);
+            let (side, high) = (c.pos.x, c.pos.y);
+            c.step(&Helm { roll: way, ..ahead }, None, None, DT);
+            fly(&mut c, ahead, None, None, 0.2);
+            // The wing on that side goes down first.
+            assert!((c.attitude() * Vec3::X * way).y < -0.2, "{way}");
+            fly(&mut c, ahead, None, None, 0.23);
+            assert!((c.attitude() * Vec3::Y).y < -0.95 && c.whirl() * way > 0.95, "on her back half way");
+            fly(&mut c, ahead, None, None, 0.6);
+            assert!(c.whirl() == 0.0 && (c.attitude() * Vec3::Y).y > 0.99);
+            assert!((c.pos.x - side - way * ASIDE).abs() < 0.2 && (c.pos.y - high).abs() < 0.1 && c.heading.abs() < 0.01, "{:?}", c.pos);
+        }
+    }
+
+    #[test]
+    fn a_second_roll_follows_and_none_close_to_the_ground() {
+        let mut c = aloft(40.0);
+        c.step(&Helm { roll: 1.0, ..manned() }, None, None, DT);
+        fly(&mut c, manned(), None, None, 0.5);
+        c.step(&Helm { roll: 1.0, ..manned() }, None, None, DT);
+        fly(&mut c, manned(), None, None, 0.8);
+        assert!(c.whirl() > 0.5);
+        fly(&mut c, manned(), None, None, 0.8);
+        assert!(c.whirl() == 0.0 && (c.pos.x - 2.0 * ASIDE).abs() < 0.2, "{:?}", c.pos);
+        let mut low = aloft(1.0 + ROLLS_FROM - 0.5);
+        low.step(&Helm { roll: 1.0, ..manned() }, Some(FLAT), None, DT);
+        assert!(low.whirl() == 0.0 && low.pos.x == 0.0);
+    }
+
+    #[test]
+    fn at_full_speed_neither_floor_nor_edge_gives_way() {
+        let dash = Helm { ahead: 1.0, hurry: true, swift: true, ..manned() };
+        let mut c = aloft(CEILING);
+        for _ in 0..1500 {
+            c.step(&Helm { pitch: -1.3, ..dash }, Some(FLAT), None, DT);
+            assert!(c.pos.y >= 0.99);
+        }
+        let mut c = aloft(40.0);
+        let mut far = 0.0f32;
+        for _ in 0..2600 {
+            c.step(&dash, None, None, DT);
+            far = far.max(c.pos.with_y(0.0).length());
+        }
+        assert!(far < EDGE + 45.0, "{far}");
     }
 
     #[test]
