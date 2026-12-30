@@ -15,9 +15,11 @@ use super::pseudo_rand;
 const FOOT: f32 = 0.3;
 /// Leaves hang no further from the wood that carries them.
 const HANGS: f32 = 0.35;
-/// So many different tufts, each no wider than this.
+/// So many different tufts: single leaves from so far around, or a few of the pictures of twigs that pines and redwoods wear.
+/// Those are as long as an arm, so what flies is made smaller, to no more than this from its middle.
 const TUFTS: u32 = 4;
 const TUFT: f32 = 0.09;
+const FLIES: f32 = 0.18;
 
 /// A corner of a new mesh: that far on the way from one old corner to another.
 type Corner = (u32, u32, f32);
@@ -108,7 +110,8 @@ fn places(mesh: &Mesh) -> Option<Vec<Vec3>> {
 
 fn faces(mesh: &Mesh) -> Option<Vec<u32>> {
     (mesh.primitive_topology() == PrimitiveTopology::TriangleList).then_some(())?;
-    Some(mesh.indices()?.iter().map(|i| i as u32).collect())
+    // Without a list of corners they simply follow each other.
+    Some(mesh.indices().map_or_else(|| (0..mesh.count_vertices() as u32).collect(), |i| i.iter().map(|i| i as u32).collect()))
 }
 
 /// What a clean cut leaves: corners below, corners above, and the edge between them, piece by piece.
@@ -375,13 +378,27 @@ pub fn snap(parts: &[Whole], high: f32, thick: f32, seed: u32) -> Option<Halves>
 
 /// A few of its own leaves, round their own middle.
 fn tufts(mesh: &Mesh, at: &[Vec3], all: &[u32], seed: u32) -> Vec<Mesh> {
-    let many = (all.len() / 3) as f32;
+    let many = all.len() / 3;
     (0..TUFTS)
         .filter_map(|i| {
-            let first = (pseudo_rand(seed.wrapping_add(i * 31 + 5)) * many) as usize * 3;
-            let middle = at[*all.get(first)? as usize];
-            let near: Vec<u32> = all.chunks_exact(3).filter(|t| t.iter().all(|i| at[*i as usize].distance(middle) < TUFT)).take(40).flatten().copied().collect();
-            Some(mesh_of(mesh, &whole(&near))?.translated_by(-middle))
+            let first = (pseudo_rand(seed.wrapping_add(i * 31 + 5)) * many as f32) as usize;
+            let [a, b, c] = [0, 1, 2].map(|k| all.get(first * 3 + k).map(|i| at[*i as usize]));
+            let (a, b, c) = (a?, b?, c?);
+            let long = a.distance(b).max(a.distance(c)) * 1.02;
+            let (reach, most) = if long < TUFT { (TUFT, 40) } else { (long, 6) };
+            // What follows each other in the list grew together.
+            let mut near: Vec<usize> = (0..many).filter(|t| all[t * 3..t * 3 + 3].iter().all(|i| at[*i as usize].distance(a) <= reach)).collect();
+            near.sort_by_key(|t| t.abs_diff(first));
+            near.truncate(most);
+            let near: Vec<u32> = near.into_iter().flat_map(|t| all[t * 3..t * 3 + 3].iter().copied()).collect();
+            let middle = near.iter().map(|i| at[*i as usize]).sum::<Vec3>() / near.len().max(1) as f32;
+            let wide = near.iter().map(|i| at[*i as usize].distance(middle)).fold(0.0, f32::max);
+            let size = (FLIES / wide.max(1e-3)).min(1.0);
+            let mut tuft = mesh_of(mesh, &whole(&near))?;
+            if let Some(VertexAttributeValues::Float32x3(own)) = tuft.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
+                own.iter_mut().for_each(|p| *p = ((Vec3::from(*p) - middle) * size).to_array());
+            }
+            Some(tuft)
         })
         .collect()
 }
@@ -431,7 +448,20 @@ mod tests {
         // And the leaves are with their boughs.
         let (low, high) = (it.parts[0].0.as_ref().unwrap(), it.parts[0].1.as_ref().unwrap());
         assert!(ends(low).0.x > 1.9 && ends(high).0.x < 0.0 && ends(high).0.y < 1.1);
-        assert!(it.tall > 5.0 && it.leaves < 1.1 && !it.tufts.is_empty());
+        assert!(it.tall > 5.0 && it.leaves < 1.1, "{} {}", it.tall, it.leaves);
+    }
+
+    #[test]
+    fn leaves_fly_from_small_ones_and_from_long_twigs() {
+        for size in [0.02, 0.1, 0.9] {
+            let mut leaves = Mesh::from(Cuboid::from_length(size));
+            leaves.merge(&Mesh::from(Cuboid::from_length(size)).translated_by(Vec3::Y * 5.0)).unwrap();
+            let all = tufts(&leaves, &places(&leaves).unwrap(), &faces(&leaves).unwrap(), 7);
+            assert_eq!(all.len(), TUFTS as usize, "{size}");
+            for (low, high) in all.iter().map(ends) {
+                assert!(low.abs().max(high.abs()).max_element() <= FLIES + 1e-3 && low.distance(high) > size.min(FLIES), "{size}: {low} {high}");
+            }
+        }
     }
 
     #[test]
