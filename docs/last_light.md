@@ -19,6 +19,13 @@ Without `BEVY_ASSET_ROOT` a program started straight from `target/` finds no fil
 | `MINDTIDE_SEED=7` | the same luck every time |
 | `MINDTIDE_GAME=1` | the game also in walks and pictures, where it is otherwise off |
 
+## For Windows
+
+    rustup target add x86_64-pc-windows-gnu      # once, and mingw-w64
+    scripts/windows_zip                          # target/windows/LastLight-windows.zip
+
+It checks the jam's limits. The first one was 331 MiB in 350 files. That it starts on a real Windows has not been seen.
+
 ## How it is put together
 
 | File | What |
@@ -36,7 +43,10 @@ The rules: `cargo test --features autotest game::`. The whole game, without draw
     BEVY_ASSET_ROOT=$PWD MINDTIDE_GAME=1 MINDTIDE_BOT=1 MINDTIDE_BLIND=1 MINDTIDE_WEREWOLF=1 target/debug/mindtide
 
 It ends well only if the week was finished with every page found, somebody rescued and the wolf met. `MINDTIDE_BOT=idle`
-brings no oil and has to lose. The bot is set down where it wants to be and lights the lamp from afar, so it does **not**
-show that everything can be walked to, that the tower can be climbed in time, or that it is any fun.
+brings no oil and has to lose. `MINDTIDE_SHOTS=<folder>` with `MINDTIDE_OFFSCREEN=960x540` instead of `MINDTIDE_BLIND`
+takes a picture of every stage; without a graphics card add `MINDTIDE_LEVEL=low` and leave it 9 GB to itself.
+
+The bot is set down where it wants to be and lights the lamp from afar, so it does **not** show that every flask can be
+walked to, or that it is any fun. The way up the tower is in the walks `cove_tower` (ten seconds) and `cove_great_light`.
 
 `MINDTIDE_HASTE=6` lets the days go by six times faster, for a quick look. The last check is at the true pace.
