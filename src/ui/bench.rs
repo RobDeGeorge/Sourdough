@@ -583,15 +583,6 @@ mod tests {
     #[test]
     #[ignore]
     fn beside_those_of_before() {
-        let folder = std::env::var("SIDE_BY_SIDE");
-        let write = |scene: &str, whose: &str, [l, r]: [&[f32]; 2]| {
-            let loudest = l.chunks(RATE / 20).map(level).fold(-120.0, f32::max);
-            println!("{scene:8} {whose} mean {:6.1} loudest 50 ms {loudest:6.1} peak {:5.2}", level(l), l.iter().fold(0f32, |a, x| a.max(x.abs())));
-            if let Ok(folder) = &folder {
-                let bytes: Vec<u8> = l.iter().zip(r).flat_map(|(l, r)| [*l, *r]).flat_map(f32::to_le_bytes).collect();
-                std::fs::write(format!("{folder}/{scene}-{}.f32", whose.trim()), bytes).unwrap();
-            }
-        };
         let way = [0.28, -0.48, -0.83];
         for (scene, weight, long, gain) in [("anvil", 0.0, 0.0, 0.58), ("forge", 0.0, 0.0, 0.8), ("bellows", 0.0, 0.0, 0.8), ("sword", 0.0, 0.26, 0.38), ("axe", 0.5, 0.36, 0.46), ("hammer", 1.0, 0.45, 0.57), ("ship-in", 0.0, 0.0, 0.6), ("ship-out", 0.0, 0.0, 0.6), ("ship-far", 0.0, 0.0, 0.6)] {
             let flight = Engine { power: gain, speed: 15.0, near: if scene == "ship-far" { 0.2 } else { 1.0 }, way: AHEAD, aboard: scene == "ship-in", inside: scene == "ship-in", ..Default::default() };
@@ -630,6 +621,16 @@ mod tests {
             new.iter_mut().flatten().for_each(|x| *x *= 0.7 * 0.7);
             let from = if lasts { RATE * 3 } else { 0 };
             write(scene, "bench ", [&new[0][from..], &new[1][from..]]);
+        }
+    }
+
+    /// How loud it is, for comparing; and the sound itself into the folder SIDE_BY_SIDE, if there is one.
+    fn write(scene: &str, whose: &str, [l, r]: [&[f32]; 2]) {
+        let loudest = l.chunks(RATE / 20).map(level).fold(-120.0, f32::max);
+        println!("{scene:8} {whose} mean {:6.1} loudest 50 ms {loudest:6.1} peak {:5.2}", level(l), l.iter().fold(0f32, |a, x| a.max(x.abs())));
+        if let Ok(folder) = std::env::var("SIDE_BY_SIDE") {
+            let bytes: Vec<u8> = l.iter().zip(r).flat_map(|(l, r)| [*l, *r]).flat_map(f32::to_le_bytes).collect();
+            std::fs::write(format!("{folder}/{scene}-{}.f32", whose.trim()), bytes).unwrap();
         }
     }
 
