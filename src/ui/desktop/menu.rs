@@ -539,7 +539,8 @@ fn heard(
         // The hour goes on by itself: that is no hand on the slider.
         let moved = if knob == Knob::Hour { (to - from).abs() > 0.04 } else { to != from };
         if moved { Some(Click::Slide((to - least) / (most - least))) } else { side.then_some(Click::No) }
-    } else if before.3 != *kept {
+    // The clock runs on by itself, twice a second: that is nobody's choice.
+    } else if (Kept { hour: kept.hour, day: kept.day, ..before.3 }) != *kept {
         Some(Click::Choose)
     } else {
         (side && matches!(menu.items.get(menu.row), Some(Item::Do(..) | Item::Travel { .. }))).then_some(Click::No)
@@ -1024,6 +1025,31 @@ mod tests {
         assert!(node.scroll_position.y > 40.0);
         let seen = world.query_filtered::<&Visibility, With<ScrollBar>>().single(world).unwrap();
         assert_eq!(*seen, Visibility::Inherited);
+    }
+
+    #[test]
+    fn the_clock_alone_is_not_heard_in_the_menu() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<Menu>()
+            .init_resource::<Kept>()
+            .init_resource::<Heading>()
+            .insert_resource(Panel::Paused)
+            .add_message::<ToUi>()
+            .add_systems(Update, heard);
+        let clicks = |app: &mut App| {
+            app.update();
+            app.world_mut().resource_mut::<Messages<ToUi>>().drain().filter(|m| matches!(m, ToUi::Click(_))).count()
+        };
+        clicks(&mut app);
+        for i in 0..5 {
+            let mut kept = app.world_mut().resource_mut::<Kept>();
+            (kept.hour, kept.day) = (19.0 + i as f32 * 0.1, i);
+            assert_eq!(clicks(&mut app), 0);
+        }
+        app.world_mut().resource_mut::<Kept>().dot = false;
+        assert_eq!(clicks(&mut app), 1);
     }
 
     #[test]
