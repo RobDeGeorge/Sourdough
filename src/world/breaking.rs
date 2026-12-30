@@ -139,8 +139,15 @@ struct Broken(Loose);
 #[derive(Component)]
 pub struct Piece {
     left: f32,
-    /// Only some of them are heard when they fall: two dozen knocks at once are noise.
-    pub heard: bool,
+    /// Seconds since it came off.
+    age: f32,
+}
+
+impl Piece {
+    /// Its first fall is in the sound of the breaking already. Later, kicked or thrown, it knocks like anything else.
+    pub fn hushed(&self) -> bool {
+        self.age < 2.5
+    }
 }
 
 pub struct BreakingPlugin;
@@ -436,7 +443,7 @@ fn suffer(
                 }
             }
             let body = commands
-                .spawn(((InArea, Layer::Things), Name::new("Broken_Piece"), Piece { left: LIES + 10.0 * chance(6), heard: i % 5 == 0 }, set, Visibility::default()))
+                .spawn(((InArea, Layer::Things), Name::new("Broken_Piece"), Piece { left: LIES + 10.0 * chance(6), age: 0.0 }, set, Visibility::default()))
                 .add_child(part)
                 .id();
             let weighs = match (kind.stuff, piece.hoop) {
@@ -541,6 +548,7 @@ fn smash(mut asked: MessageReader<ToGame>, camera: Single<&Transform, With<Playe
 fn vanish(mut commands: Commands, time: Res<Time>, hands: Res<Hands>, camera: Single<&Transform, With<PlayerCamera>>, mut lying: Query<(Entity, &mut Piece, &Transform)>) {
     for (piece, mut lies, at) in &mut lying {
         lies.left -= time.delta_secs();
+        lies.age += time.delta_secs();
         if lies.left > 0.0 || hands.0 == Some(piece) {
             continue;
         }
