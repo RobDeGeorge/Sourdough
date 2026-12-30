@@ -16,6 +16,7 @@ use super::origin::Origin;
 use super::painted::Painted;
 use super::tiles::{Land, Plan, Raw};
 use super::yard;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -168,7 +169,7 @@ fn set_down(
     let (canvas, glass) = (named("Tent_Canvas"), named("Lantern_Glass"));
     let off = origin.here(IVec2::ZERO);
     let mut spot = |at: Vec2, high: f32, name: &str| {
-        commands.spawn((InArea, Name::new(name.to_owned()), Switch::new("camp"), Transform::from_xyz(at.x + off.x, high, at.y + off.y), Visibility::default())).id()
+        commands.spawn(((InArea, Layer::Things), Name::new(name.to_owned()), Switch::new("camp"), Transform::from_xyz(at.x + off.x, high, at.y + off.y), Visibility::default())).id()
     };
     let (tent, kettle) = (spot(fire + TENT, by_tent, "Tent"), spot(fire, by_fire, "Camp_Kettle"));
     light_up(&mut commands, &mut painted, tent, "tent_lantern", LAMP, canvas, glass);

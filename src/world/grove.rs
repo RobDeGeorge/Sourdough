@@ -3,13 +3,17 @@
 //!
 //! Near by each is a thing of its own, whole or thinned out. Further off a
 //! whole square of them is one mesh of clumps, and far off of specks.
+//!
+//! How far the finer shapes reach is in `assets/recipes/trees.json`, read again while one plays, and goes with "Details
+//! Seen From" (`Further`; switch `trees_go_further`). Where details go further, the change is a soft one like everybody's
+//! (`soft.rs`): both shapes stand there for a stretch, and the next is put up a second before one gets there (note 100).
 
 use std::sync::{Arc, LazyLock};
 
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
 use bevy::gltf::{Gltf, GltfMesh};
-use bevy::camera::{primitives::{Aabb, MeshAabb}, visibility::NoAutoAabb};
+use bevy::camera::{primitives::{Aabb, MeshAabb}, visibility::{NoAutoAabb, NoFrustumCulling, VisibilityRange}};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::{HashMap, HashSet};
@@ -20,18 +24,23 @@ use bevy::tasks::{Task, TaskPool, futures::check_ready};
 use super::collision;
 use super::lights::{FarShade, SHADOW_ONLY};
 use super::origin::Origin;
+use super::soft::{Fades, Further};
 use super::painted::{Kind, Painted, PaintedLight, dressed};
 use super::timber::Timber;
 use super::strewn::{Rule, Stands, strewn};
 use super::through::Through;
 use super::tiles::{Behind, EARLY_HANDS, Kept, Land, MORE_UNSEEN, Plan, Raw, Square, eye};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea, SolidDef};
+use crate::player::PlayerCamera;
 use crate::player::motion::Motion;
+use crate::feel::Feel;
+use crate::recipes::Recipe;
 use crate::state::AppState;
+use crate::switches::Switches;
 
 const FAR: i32 = 128;
-/// Metres within which each is a thing of its own, and within which there are clumps.
-const EACH: f32 = 64.0;
+/// Metres within which there are clumps.
 /// Nothing counts as larger than this in choosing its level, metres.
 const TALL: f32 = 14.0;
 const CLUMPS: f32 = 230.0;
@@ -48,6 +57,152 @@ static HANDS: LazyLock<TaskPool> = LazyLock::new(|| super::tiles::hands("Trees")
 /// Points handed to the graphics card in one picture; a lot that has more goes alone.
 pub(super) const HANDED: usize = 60_000;
 
+/// `assets/recipes/trees.json`. Metres at which one shape gives way to the next: so many for all, and so many more for each
+/// metre a thing is large.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct TreesRecipe {
+    pub fine: f32,
+    pub fine_large: f32,
+    pub middle: f32,
+    pub middle_large: f32,
+    /// Within which each is a thing of its own.
+    pub each: f32,
+    /// Shapes are ready for where one will be in so many seconds.
+    pub ahead: f32,
+}
+
+impl Default for TreesRecipe {
+    fn default() -> Self {
+        Self { fine: 5.0, fine_large: 1.5, middle: 16.0, middle_large: 5.5, each: 64.0, ahead: 1.5 }
+    }
+}
+
+impl TreesRecipe {
+    /// Those that are sliders on the Dev page too.
+    fn sliders(&mut self) -> [(&'static str, &mut f32); 6] {
+        [("trees.fine", &mut self.fine), ("trees.fine_large", &mut self.fine_large), ("trees.middle", &mut self.middle), ("trees.middle_large", &mut self.middle_large), ("trees.each", &mut self.each), ("trees.ahead", &mut self.ahead)]
+    }
+}
+
+impl Recipe for TreesRecipe {
+    const NAME: &'static str = "trees";
+
+    fn bounds(&mut self) -> Vec<(&mut f32, f32, f32)> {
+        vec![
+            (&mut self.fine, 0.0, 60.0),
+            (&mut self.fine_large, 0.0, 10.0),
+            (&mut self.middle, 0.0, 150.0),
+            (&mut self.middle_large, 0.0, 20.0),
+            (&mut self.each, 32.0, 160.0),
+            (&mut self.ahead, 0.0, 4.0),
+        ]
+    }
+}
+
+/// How far everything reaches now.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+struct Reach {
+    recipe: TreesRecipe,
+    further: Further,
+    /// `trees_go_further`: on every machine shapes stand there before they are seen, and change softly.
+    ready: bool,
+}
+
+impl Reach {
+    /// Where the first two shapes of something so large end, before details go further.
+    fn ends(&self, large: f32) -> [f32; 2] {
+        // A redwood is no finer for being high: what you see close by is its foot.
+        let (large, r) = (large.min(TALL), &self.recipe);
+        // Past `each` a tall tree's line would lie where trees stand in heaps, and 32 m of wood would change at once.
+        let most = if self.ready { r.each } else { f32::MAX };
+        let fine = (r.fine + large * r.fine_large).min(most);
+        [fine, (r.middle + large * r.middle_large).min(most).max(fine)]
+    }
+
+    fn each(&self) -> f32 {
+        let each = self.further.at(self.recipe.each);
+        // The stretch in which the last line fades, and a little to be ready in.
+        if self.ready { each * 1.1 + 6.0 } else { each }
+    }
+}
+
+/// Where the eye is, and where it will be soon.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+struct Way {
+    at: Vec3,
+    soon: Vec3,
+    /// Metres a second, evened out: of the body, not of the camera. That one swings many metres round the ship's stern when
+    /// somebody only looks about, and all would come and go at its side.
+    vel: Vec3,
+    body: Vec3,
+    /// For how long the body has been where it is: it moves by its own beat, not with each picture.
+    still: f32,
+}
+
+impl Way {
+    fn go(&mut self, at: Vec3, body: Vec3, secs: f32, ahead: f32) {
+        self.still += secs;
+        if body != self.body || self.still > 0.1 {
+            let now = (body - self.body) / self.still;
+            self.vel = if now.length() > JUMPED { Vec3::ZERO } else { self.vel.lerp(now, 1.0 - (-self.still * 6.0).exp()) };
+            (self.body, self.still) = (body, 0.0);
+        }
+        self.at = at;
+        self.soon = at + self.vel * ahead;
+    }
+
+    /// How near one comes to a place on the way, and how far from it one is at most.
+    fn off(&self, place: Vec3) -> (f32, f32) {
+        let along = self.soon - self.at;
+        let t = if along.length_squared() > 0.01 { ((place - self.at).dot(along) / along.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
+        ((self.at + along * t).distance(place), self.at.distance(place).max(self.soon.distance(place)))
+    }
+}
+
+/// Faster than anything flies: one was put somewhere else.
+const JUMPED: f32 = 150.0;
+/// Where nobody sees what is only tried, and near enough to be drawn.
+const DEEP: f32 = -300.0;
+
+fn look_ahead(time: Res<Time>, reach: Res<Reach>, area: Option<Res<CurrentArea>>, player: Query<&Motion>, camera: Query<&GlobalTransform, With<PlayerCamera>>, mut way: ResMut<Way>) {
+    let Some(area) = area else { return };
+    let body = eye(&area, &player);
+    let at = camera.iter().next().map_or(body, |c| c.translation());
+    way.go(at, body, time.delta_secs().max(0.001), if reach.ready { reach.recipe.ahead } else { 0.0 });
+}
+
+/// Once a second whether the file says something else now, and what "Details Seen From" says.
+fn read_again(time: Res<Time<Real>>, further: Res<Further>, (switches, feel): (Res<Switches>, Option<Res<Feel>>), mut reach: ResMut<Reach>, mut last: Local<(f32, Option<std::time::SystemTime>, TreesRecipe)>) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if last.1.is_none() || time.elapsed_secs() - last.0 > 1.0 {
+        last.0 = time.elapsed_secs();
+        let file = crate::switches::assets_folder().join("recipes/trees.json");
+        let when = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+        if when.is_some() && when != last.1 {
+            last.1 = when;
+            // Half written, it is read again a second later.
+            match std::fs::read(&file).ok().and_then(|text| serde_json::from_slice(&text).ok()) {
+                Some(said) => {
+                    let (recipe, faults) = crate::recipes::read::<TreesRecipe>(&said);
+                    faults.iter().for_each(|fault| warn!("recipe trees: {fault}"));
+                    last.2 = recipe;
+                }
+                None => warn!("recipe trees: no file that can be read"),
+            }
+        }
+    }
+    let further = if switches.on("trees_go_further") { *further } else { default() };
+    let mut recipe = last.2;
+    if let Some(feel) = feel {
+        // Moved on the Dev page, a number counts over the one in the file.
+        for (name, number) in recipe.sliders() {
+            *number = feel.over(name, *number);
+        }
+    }
+    reach.set_if_neq(Reach { recipe, further, ready: switches.on("trees_go_further") });
+}
+
 /// One shape, at each of its levels: mesh, and what it is painted with.
 struct Model {
     levels: [Vec<(Handle<Mesh>, Handle<Painted>)>; 4],
@@ -61,6 +216,9 @@ struct Model {
     paint: Handle<Painted>,
     /// Grows upright; what does not lies as the ground does.
     upright: bool,
+    /// Which of its meshes are bark, and whether it has needles.
+    bark: Vec<AssetId<Mesh>>,
+    needles: bool,
 }
 
 struct Plain {
@@ -86,10 +244,16 @@ enum How {
 }
 
 struct One {
+    /// Its place in the world, the same however its square is cut: `name_of`.
+    name: IVec2,
     model: (usize, usize),
     at: Transform,
     level: usize,
-    parts: Vec<Entity>,
+    /// Which shapes stand there, a bit for each, where they fade into one another.
+    shapes: u8,
+    /// Which of them are at a line now, and fade.
+    fades: u8,
+    parts: Vec<(u8, Entity)>,
     solid: Option<Entity>,
 }
 
@@ -102,7 +266,7 @@ struct Made {
 impl Made {
     fn clear(&mut self, commands: &mut Commands) {
         self.drawn.drain(..).for_each(|e| commands.entity(e).despawn());
-        self.ones.drain(..).flat_map(|o| o.parts.into_iter().chain(o.solid)).for_each(|e| commands.entity(e).despawn());
+        self.ones.drain(..).flat_map(|o| o.parts.into_iter().map(|p| p.1).chain(o.solid)).for_each(|e| commands.entity(e).despawn());
     }
 }
 
@@ -118,6 +282,11 @@ pub(super) struct Growing {
     coming: HashMap<Lot, Coming>,
     /// What it needs to know, the same for every lot. None until the plan has come.
     ways: Option<Arc<Ways>>,
+    /// Whether trees break (`trees_break`); those that gave way to the ship, and those of them that are down already: they
+    /// grow nowhere any more, neither alone nor in heaps.
+    pub(super) breaks: bool,
+    gave_way: HashSet<IVec2>,
+    felled: Arc<HashSet<IVec2>>,
 }
 
 enum Coming {
@@ -134,7 +303,7 @@ struct Ways {
 /// What stands on one lot, counted from its corner, before anything of it is in the world.
 #[derive(Default)]
 struct Grown {
-    ones: Vec<((usize, usize), Transform)>,
+    ones: Vec<(IVec2, (usize, usize), Transform)>,
     heaps: Vec<(Handle<Painted>, Mesh, Option<Aabb>)>,
     points: usize,
     /// Seconds of work.
@@ -160,20 +329,55 @@ impl Plugin for GrovePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Growing>())
             .add_systems(OnEnter(AppState::Building), begin)
+            .init_resource::<Reach>()
+            .init_resource::<Way>()
+            .add_systems(Update, (read_again, look_ahead).chain().before(step))
             .add_systems(
                 Update,
-                (gather, (move_along, lift, stand, step).chain().after(super::tiles::fall_behind)).run_if(resource_exists::<Growing>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
+                (gather, try_all.after(gather).after(read_again), (move_along, lift, stand, step).chain().after(super::tiles::fall_behind)).run_if(resource_exists::<Growing>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
             );
     }
 }
 
 fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>) {
     if area.def.tiles && !area.def.strewn.is_empty() {
-        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), old: default(), coming: default(), ways: None });
+        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), old: default(), coming: default(), ways: None, breaks: false, gave_way: default(), felled: default() });
     }
 }
 
 /// Sort out the shapes, once their file is here.
+/// One of each paint and shape, twice: as it is drawn mostly, and as it fades.
+#[derive(Component)]
+struct Trial;
+
+/// Each paint wants another program of the graphics card for fading, and until that is made one sees no tree but its black
+/// outline: its depth is drawn already, its colour is not (30 December, a film). So behind the curtain, which waits for all
+/// programs, all of them are asked for, far below the ground.
+fn try_all(mut commands: Commands, growing: Res<Growing>, reach: Res<Reach>, state: Option<Res<State<AppState>>>, trials: Query<Entity, With<Trial>>, mut tried: Local<bool>) {
+    let unseen = super::tiles::unseen(&state);
+    if !unseen || growing.models.is_empty() {
+        *tried = false;
+        trials.iter().for_each(|trial| commands.entity(trial).despawn());
+        return;
+    }
+    if *tried || !reach.ready {
+        return;
+    }
+    *tried = true;
+    let mut had = HashSet::new();
+    for (level, (mesh, paint)) in growing.models.iter().flatten().flat_map(|m| m.levels.iter().enumerate()).flat_map(|(k, parts)| parts.iter().map(move |part| (k, part))) {
+        if !had.insert((level, paint.id())) {
+            continue;
+        }
+        for fades in [false, true] {
+            let mut trial = commands.spawn(((InArea, Trial, NoFrustumCulling), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::from_xyz(0.0, DEEP, 0.0), Visibility::default(), VisibilityRange::abrupt(0.0, 4000.0), Fades(fades)));
+            if level == 0 {
+                trial.insert(NotShadowCaster);
+            }
+        }
+    }
+}
+
 fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Assets<Gltf>>, shapes: Res<Assets<GltfMesh>>, meshes: Res<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>) {
     if !growing.models.is_empty() {
         return;
@@ -190,7 +394,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 break;
             }
             names.sort();
-            let mut model = Model { levels: default(), far: default(), solid: None, wood: default(), reach: 0.0, paint: default(), upright: true };
+            let mut model = Model { levels: default(), far: default(), solid: None, wood: default(), reach: 0.0, paint: default(), upright: true, bark: vec![], needles: false };
             for name in names {
                 let Some((material, level)) = name[start.len()..].rsplit_once('.').and_then(|(m, l)| Some((m, l.parse::<usize>().ok().filter(|l| *l < 4)?))) else { continue };
                 // All of the file, or none of it.
@@ -208,6 +412,10 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                         painted.add(paint)
                     })
                     .clone();
+                if material == "Bark" {
+                    model.bark.push(handle.id());
+                }
+                model.needles |= matches!(material, "Leaf_Pine" | "Leaf_Needles" | "Leaf_Redwood");
                 if level == 0 {
                     let shape = match material {
                         "Bark" => Some(SolidDef::Trunk { radius: 0.2, height: 4.0 }),
@@ -257,10 +465,7 @@ impl Plain {
 }
 
 /// Which level is right this far off, for something so large.
-fn level(away: f32, large: f32, was: Option<usize>) -> usize {
-    // A redwood is no finer for being high: what you see close by is its foot.
-    let large = large.min(TALL);
-    let ends = [5.0 + large * 1.5, 16.0 + large * 5.5];
+fn level(away: f32, ends: [f32; 2], was: Option<usize>) -> usize {
     // It changes a little later than it would have been made, or it flickers.
     let slack = |k: usize| match was {
         Some(l) if l <= k => 1.12,
@@ -268,6 +473,22 @@ fn level(away: f32, large: f32, was: Option<usize>) -> usize {
         None => 1.0,
     };
     (0..2).find(|&k| away < ends[k] * slack(k)).unwrap_or(2)
+}
+
+/// Which shapes must stand there, a bit for each, for one who comes as near as `near` and gets as far off as `far`. They fade
+/// over a tenth of the way to the line on either side; what stands goes later than it came.
+fn shapes(near: f32, far: f32, ends: [f32; 2], was: u8) -> u8 {
+    let room = |k: usize| if was & (1 << k) != 0 { 0.25 } else { 0.15 };
+    let until = |k: usize, end: f32| near < end * (1.0 + room(k));
+    let from = |k: usize, start: f32| far > start * (1.0 - room(k));
+    until(0, ends[0]) as u8 | ((until(1, ends[1]) && from(1, ends[0])) as u8) << 1 | (from(2, ends[1]) as u8) << 2
+}
+
+/// Which shapes have a line close by, a bit for each: they fade, and no others, for what can fade costs more all of the time.
+/// `moves` is how far one gets until it is looked at again.
+fn fading(away: f32, moves: f32, ends: [f32; 2]) -> u8 {
+    let close = |end: f32| (away - end).abs() < end * 0.12 + 0.5 + moves;
+    close(ends[0]) as u8 * 0b011 | close(ends[1]) as u8 * 0b110
 }
 
 /// How far off something of this size can still be made out.
@@ -284,12 +505,13 @@ fn place(rule: &Rule, model: &Model, s: &Stands) -> Transform {
 }
 
 /// Which lots there should be, seen from here.
-fn lots(land: &Land, plan: &Plan, raws: &Assets<Raw>, at: Vec3, origin: Origin, through: &Through) -> Vec<Lot> {
-    let away = |s: Square| s.away(at, origin).hypot((at.y - 30.0).max(0.0));
+fn lots(land: &Land, plan: &Plan, raws: &Assets<Raw>, [at, soon]: [Vec3; 2], each: f32, origin: Origin, through: &Through) -> Vec<Lot> {
+    let from = |at: Vec3, s: Square| s.away(at, origin).hypot((at.y - 30.0).max(0.0));
+    let away = |s: Square| from(at, s).min(from(soon, s));
     // Through a scope the trees of its cone are things of their own as well, as far out as they look near.
     let scoped = |s: Square| {
         let half = s.wide as f32 * 0.5;
-        through.looks() && through.holds_ground(origin.here(s.least()) + half, half * 1.42) && through.seems(away(s), true) < EACH
+        through.looks() && through.holds_ground(origin.here(s.least()) + half, half * 1.42) && through.seems(away(s), true) < each
     };
     let half = plan.size / 2 / FAR;
     let mut all = vec![];
@@ -302,7 +524,7 @@ fn lots(land: &Land, plan: &Plan, raws: &Assets<Raw>, at: Vec3, origin: Origin, 
                 continue;
             }
             for part in square.quarters().into_iter().flat_map(|q| q.quarters()) {
-                all.push(Lot { square: part, how: if away(part) < EACH || scoped(part) { How::Each } else { How::Clumps } });
+                all.push(Lot { square: part, how: if away(part) < each || scoped(part) { How::Each } else { How::Clumps } });
             }
         }
     }
@@ -311,7 +533,12 @@ fn lots(land: &Land, plan: &Plan, raws: &Assets<Raw>, at: Vec3, origin: Origin, 
 }
 
 /// Everything on one lot. Knows nothing of the world as it is now, so any thread can do it.
-fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways) -> Grown {
+/// What a thing on a square is called: its place in the world, in steps in which `strewn` counts exactly.
+fn name_of(least: IVec2, at: Vec3) -> IVec2 {
+    least * 256 + (at.xz() * 256.0).round().as_ivec2()
+}
+
+fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways, felled: &HashSet<IVec2>) -> Grown {
     let began = Instant::now();
     let points = land.points();
     let least = lot.square.least();
@@ -333,17 +560,21 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways)
         let Some(kind) = models.get(s.rule).filter(|k| !k.is_empty()) else { continue };
         let which = s.own as usize % kind.len();
         let model = &kind[which];
+        let name = name_of(least, s.at);
+        if felled.contains(&name) {
+            continue;
+        }
         // Dry rocks do not stand in a stream: `banks.rs` lays wet ones there.
         if !model.upright && ways.plan.streams.iter().any(|w| w.runs(least.as_vec2() + s.at.xz(), 0.5)) {
             continue;
         }
         let place = place(&ways.rules[s.rule], model, s);
         if lot.how == How::Each {
-            grown.ones.push(((s.rule, which), place));
+            grown.ones.push((name, (s.rule, which), place));
             continue;
         }
         // By the square and not by the thing, so that none goes while you look.
-        let least_far = if lot.how == How::Clumps { EACH } else { CLUMPS };
+        let least_far = if lot.how == How::Clumps { TreesRecipe::default().each } else { CLUMPS };
         if lost(model.reach * s.size) < least_far {
             continue;
         }
@@ -388,7 +619,7 @@ fn lift(mut growing: ResMut<Growing>, origin: Res<Origin>, mut moved: MessageRea
         for one in growing.lots.values_mut().chain(growing.old.values_mut()).flat_map(|m| &mut m.ones) {
             let Some((by, _)) = m.at(one.at.translation.xz() - off) else { continue };
             one.at.translation.y += by;
-            for part in one.parts.iter().chain(&one.solid) {
+            for part in one.parts.iter().map(|p| &p.1).chain(&one.solid) {
                 if let Ok(mut at) = drawn.get_mut(*part) {
                     at.translation.y += by;
                 }
@@ -403,7 +634,7 @@ fn stand(
     mut growing: ResMut<Growing>,
     origin: Res<Origin>,
     land: Res<Land>,
-    (area, through, state): (Res<CurrentArea>, Res<Through>, Option<Res<State<AppState>>>),
+    (area, through, state, reach, way): (Res<CurrentArea>, Res<Through>, Option<Res<State<AppState>>>, Res<Reach>, Res<Way>),
     player: Query<&Motion>,
     plans: Res<Assets<Plan>>,
     raws: Res<Assets<Raw>>,
@@ -421,7 +652,7 @@ fn stand(
     }
     let ways = growing.ways.get_or_insert_with(|| Arc::new(Ways { rules: area.def.strewn.clone(), plan: plan.clone(), own_ground: area.def.own_ground })).clone();
     let at = eye(&area, &player);
-    let wanted = lots(&land, plan, &raws, at, *origin, &through);
+    let wanted = lots(&land, plan, &raws, [at, at + (way.soon - way.at)], reach.each(), *origin, &through);
     if touched.0 != land.touches {
         *touched = (land.touches, (land.touches > 0).then(Instant::now));
         let under = |lot: &Lot| land.touched.iter().any(|s| s.overlaps(lot.square));
@@ -464,10 +695,10 @@ fn stand(
                 });
                 from.and_then(|(over, kept)| {
                     if one_thread {
-                        return Some(grow(*lot, over, &kept, &growing.models, &ways));
+                        return Some(grow(*lot, over, &kept, &growing.models, &ways, &growing.felled));
                     }
-                    let (lot, models, ways) = (*lot, growing.models.clone(), ways.clone());
-                    let task = if unseen { &*EARLY_HANDS } else { &*HANDS }.spawn(async move { grow(lot, over, &kept, &models, &ways) });
+                    let (lot, models, ways, felled) = (*lot, growing.models.clone(), ways.clone(), growing.felled.clone());
+                    let task = if unseen { &*EARLY_HANDS } else { &*HANDS }.spawn(async move { grow(lot, over, &kept, &models, &ways, &felled) });
                     growing.coming.insert(lot, Coming::Growing(task));
                     None
                 })
@@ -489,10 +720,10 @@ fn stand(
         tally.waited = tally.waited.max(grown.done.map_or(0.0, |d| d.elapsed().as_secs_f32()));
         let corner = origin.here(lot.square.least());
         let corner = Vec3::new(corner.x, 0.0, corner.y);
-        let ones = grown.ones.into_iter().map(|(model, place)| One { model, at: place.with_translation(place.translation + corner), level: usize::MAX, parts: vec![], solid: None });
+        let ones = grown.ones.into_iter().map(|(name, model, place)| One { name, model, at: place.with_translation(place.translation + corner), level: usize::MAX, shapes: 0, fades: 0, parts: vec![], solid: None });
         let mut made = Made { drawn: vec![], ones: ones.collect() };
         for (paint, mesh, size) in grown.heaps {
-            let part = commands.spawn((InArea, Name::new("Grove"), FarShade, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(corner), Visibility::default())).id();
+            let part = commands.spawn(((InArea, Layer::Trees), Name::new("Grove"), FarShade, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(corner), Visibility::default())).id();
             // Or Bevy measures it, twice, while everybody waits.
             if let Some(size) = size {
                 commands.entity(part).insert((size, NoAutoAabb));
@@ -539,23 +770,110 @@ fn stand(
 }
 
 impl Growing {
-    /// The thick wood of what grows round a place, in the world.
-    pub(super) fn wood(&self, place: Vec3, reach: f32) -> impl Iterator<Item = Vec4> + '_ {
+    fn near(&self, place: Vec3, reach: f32) -> impl Iterator<Item = (&Model, &One)> + '_ {
         let ones = self.lots.values().flat_map(|m| &m.ones);
         ones.map(|o| (&self.models[o.model.0][o.model.1], o))
-            .filter(move |(m, o)| o.at.translation.distance(place) < reach + m.reach * o.at.scale.x)
-            .flat_map(move |(m, o)| m.wood.near(&o.at, place, reach))
+            .filter(move |(m, o)| o.at.translation.distance(place) < reach + m.reach * o.at.scale.x && !self.gave_way.contains(&o.name))
+    }
+
+    /// The thick wood of what grows round a place, in the world. Where trees break, the boughs of those that can give way.
+    pub(super) fn wood(&self, place: Vec3, reach: f32) -> impl Iterator<Item = Vec4> + '_ {
+        self.near(place, reach).flat_map(move |(m, o)| {
+            let gives = self.breaks && m.gives(o);
+            let (all, trunk) = (!gives).then(|| m.wood.near(&o.at, place, reach)).map_or((None, Some(m.wood.near_trunk(&o.at, place, reach))), |all| (Some(all), None));
+            all.into_iter().flatten().chain(trunk.into_iter().flatten())
+        })
+    }
+
+    /// The trunks round a place that can break, and whose they are.
+    pub(super) fn trunks(&self, place: Vec3, reach: f32) -> Vec<(IVec2, Vec4)> {
+        self.near(place, reach).filter(|(m, o)| m.gives(o)).flat_map(|(m, o)| m.wood.near_trunk(&o.at, place, reach).map(|b| (o.name, b))).collect()
+    }
+
+    pub(super) fn give_way(&mut self, name: IVec2) {
+        self.gave_way.insert(name);
+    }
+
+    pub(super) fn gave_way(&self, name: IVec2) -> bool {
+        self.gave_way.contains(&name)
+    }
+
+    pub(super) fn stands_again(&mut self, name: IVec2) {
+        self.gave_way.remove(&name);
+    }
+
+    /// What is solid of trees that gave way and are not down yet: the ship is not to be held up by it.
+    pub(super) fn solid_of_broken(&self) -> impl Iterator<Item = Entity> + '_ {
+        let any = self.gave_way.len() > self.felled.len();
+        self.lots.values().filter(move |_| any).flat_map(|m| &m.ones).filter(|o| self.gave_way.contains(&o.name)).filter_map(|o| o.solid)
+    }
+
+    /// Where it stands, its two finest levels (level, mesh, paint, whether that is bark), and whether it has needles.
+    pub(super) fn shapes_of(&self, name: IVec2) -> Option<(Transform, Vec<(usize, Handle<Mesh>, Handle<Painted>, bool)>, bool)> {
+        let one = self.lots.values().flat_map(|m| &m.ones).find(|o| o.name == name)?;
+        let model = &self.models[one.model.0][one.model.1];
+        let parts = (0..2).flat_map(|k| model.levels[k].iter().map(move |(mesh, paint)| (k, mesh.clone(), paint.clone(), model.bark.contains(&mesh.id())))).collect();
+        Some((one.at, parts, model.needles))
+    }
+
+    /// It is gone from its square at once, and from every square that is made from now on; nothing else is made anew.
+    pub(super) fn fell(&mut self, name: IVec2, commands: &mut Commands) {
+        self.gave_way.insert(name);
+        Arc::make_mut(&mut self.felled).insert(name);
+        // What another thread is at may have it still.
+        self.coming.retain(|lot, _| !lot.holds(name));
+        for made in self.lots.values_mut().chain(self.old.values_mut()) {
+            for one in made.ones.extract_if(.., |o| o.name == name) {
+                one.parts.into_iter().map(|p| p.1).chain(one.solid).for_each(|e| commands.entity(e).despawn());
+            }
+        }
+    }
+
+    /// All of them stand again. Their squares are grown anew, and stay as they are until then. Says how many were down.
+    pub(super) fn grow_again(&mut self, commands: &mut Commands) -> usize {
+        let felled = std::mem::take(&mut self.felled);
+        self.gave_way.clear();
+        let had = |lot: &Lot| felled.iter().any(|name| lot.holds(*name));
+        self.coming.retain(|lot, _| !had(lot));
+        for (lot, made) in self.lots.extract_if(|lot, _| had(lot)) {
+            if let Some(mut twice) = self.old.insert(lot, made) {
+                twice.clear(commands);
+            }
+        }
+        felled.len()
+    }
+}
+
+impl Lot {
+    fn holds(&self, name: IVec2) -> bool {
+        let (least, wide) = (self.square.least() * 256, self.square.wide * 256);
+        (name - least).min_element() >= 0 && (name - least).max_element() <= wide
+    }
+}
+
+impl Model {
+    /// Thin enough at its foot to break.
+    fn gives(&self, one: &One) -> bool {
+        self.wood.foot().is_some_and(|foot| foot * one.at.scale.x < super::felling::STANDS)
     }
 }
 
 /// The near ones: how finely each is drawn, and whether it is solid.
-fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, mut turn: Local<usize>) {
+fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, (reach, way, state): (Res<Reach>, Res<Way>, Option<Res<State<AppState>>>), mut turn: Local<usize>, mut made_for: Local<Option<(bool, TreesRecipe)>>) {
     let _watch = super::survey::watch("step");
     let at = eye(&area, &player);
+    // Before anybody sees it all of them fade: so the shader for that is there when the first tree needs it.
+    let unseen = super::tiles::unseen(&state);
     let Growing { models, lots, .. } = &mut *growing;
     *turn = turn.wrapping_add(1);
+    // Details going further by themselves moves the lines and no more: what stands there stays.
+    let anew = made_for.replace((reach.ready, reach.recipe)) != Some((reach.ready, reach.recipe));
     for (k, one) in lots.values_mut().flat_map(|m| &mut m.ones).enumerate() {
         // Newly made ones now, the rest by turns.
+        if anew {
+            one.parts.drain(..).for_each(|p| commands.entity(p.1).despawn());
+            (one.level, one.shapes, one.fades) = (usize::MAX, 0, 0);
+        }
         if one.level != usize::MAX && !(k + *turn).is_multiple_of(8) && !through.is_changed() {
             continue;
         }
@@ -564,32 +882,87 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
         let away = one.at.translation.distance(at);
         let was = (one.level != usize::MAX).then_some(one.level);
         let held = through.holds(one.at.translation + Vec3::Y * large * 0.5, large * 0.6);
-        let now = level(through.seems(away, held), large, was);
+        let ends = reach.ends(large);
+        // For the measuring flight: a finer shape that comes when its line is long crossed.
+        let seen_from = way.at.distance(one.at.translation);
+        let late = |new: u8, lines: [f32; 2]| (0..2).filter(|k| new & (1 << k) != 0 && seen_from < lines[*k]).for_each(|k| super::survey::late(lines[k] - seen_from));
+        if reach.ready {
+            let (near, far) = way.off(one.at.translation);
+            let real = ends.map(|end| reach.further.at(end));
+            let mut now = shapes(near, far, real, one.shapes);
+            if held {
+                // What the engine takes for nearer is not always quite the same: so both ways.
+                now |= shapes(through.seems(near, true), through.seems(far, true), real, one.shapes);
+            }
+            let made = now != one.shapes;
+            if made {
+                late(now & !one.shapes, real);
+                one.parts.retain(|(k, part)| {
+                    let stays = now & (1 << k) != 0;
+                    if !stays {
+                        commands.entity(*part).despawn();
+                    }
+                    stays
+                });
+                let lines = [0.0, ends[0], ends[1], 10_000.0];
+                for k in (0..3).filter(|k| now & !one.shapes & (1 << k) != 0) {
+                    // `soft.rs` makes a stretch of each line, and moves it as far out as details go.
+                    let seen = VisibilityRange::abrupt(lines[k], lines[k + 1]);
+                    for (mesh, paint) in &model.levels[k] {
+                        let mut part = commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, Visibility::default(), seen.clone(), Fades(false)));
+                        match k {
+                            0 => _ = part.insert(NotShadowCaster),
+                            1 => (),
+                            _ => _ = part.insert(FarShade),
+                        }
+                        one.parts.push((k as u8, part.id()));
+                    }
+                    if k == 0 {
+                        for (mesh, paint) in &model.levels[1] {
+                            one.parts.push((0, commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, seen.clone(), Fades(false), SHADOW_ONLY)).id()));
+                        }
+                    }
+                }
+                one.shapes = now;
+            }
+            // It is looked at every eighth picture.
+            let fades = fading(seen_from, way.vel.length() * 0.1, real);
+            let fades = if held || unseen { 0b111 } else { fades };
+            if made || fades != one.fades {
+                for (k, part) in one.parts.iter().filter(|(k, _)| made || (fades ^ one.fades) & (1 << k) != 0) {
+                    commands.entity(*part).insert(Fades(fades & (1 << k) != 0));
+                }
+                one.fades = fades;
+            }
+            one.level = 0;
+        }
+        let now = if reach.ready { one.level } else { level(through.seems(away, held), ends, was) };
         // Its shadow is as far off as ever.
-        let far_shade = now < 2 && level(away, large, None) == 2;
+        let far_shade = now < 2 && level(away, ends, None) == 2;
         if now != one.level {
-            one.parts.drain(..).for_each(|e| commands.entity(e).despawn());
+            late(if now < 2 && !reach.ready { 1 << now } else { 0 }, ends.map(|end| end.min(reach.recipe.each)));
+            one.parts.drain(..).for_each(|p| commands.entity(p.1).despawn());
             for (mesh, paint) in &model.levels[now] {
-                let mut part = commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, Visibility::default()));
+                let mut part = commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, Visibility::default()));
                 match now {
                     0 => _ = part.insert(NotShadowCaster),
                     1 if !far_shade => (),
                     _ => _ = part.insert(FarShade),
                 }
-                one.parts.push(part.id());
+                one.parts.push((now as u8, part.id()));
             }
             // The finest throw the shadow of the next: it is drawn once more for that,
             // and nobody counts the leaves of a shadow.
             if now == 0 && !far_shade {
                 for (mesh, paint) in &model.levels[1] {
-                    one.parts.push(commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, SHADOW_ONLY)).id());
+                    one.parts.push((0, commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, SHADOW_ONLY)).id()));
                 }
             }
             one.level = now;
         }
         // What you would step over is not in the way.
         if away < SOLID && one.solid.is_none() && large > 0.3 {
-            one.solid = model.solid.clone().map(|c| commands.spawn((InArea, RigidBody::Static, c, one.at)).id());
+            one.solid = model.solid.clone().map(|c| commands.spawn(((InArea, Layer::Trees), RigidBody::Static, c, one.at)).id());
         } else if away > SOLID * 1.3
             && let Some(solid) = one.solid.take()
         {
@@ -602,14 +975,133 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
 mod tests {
     use super::*;
 
+    /// The programs for both ways to draw a tree are asked for while nobody sees it, once for each paint and shape.
+    #[test]
+    fn all_paints_are_tried_behind_the_curtain_and_gone_when_it_opens() {
+        let (painted, meshes) = (Assets::<Painted>::default(), Assets::<Mesh>::default());
+        let (bark, leaf) = (painted.reserve_handle(), painted.reserve_handle());
+        let part = |paint: &Handle<Painted>| (meshes.reserve_handle(), paint.clone());
+        let model = |levels| Model { levels, far: default(), solid: None, wood: default(), reach: 1.0, paint: default(), upright: true, bark: vec![], needles: false };
+        let models = vec![vec![model([vec![part(&bark), part(&leaf)], vec![part(&bark)], vec![], vec![]]), model([vec![part(&bark)], vec![], vec![], vec![]])]];
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(AppState::Building);
+        app.insert_resource(Reach { ready: true, ..default() });
+        app.insert_resource(Growing { file: default(), models: Arc::new(models), lots: default(), old: default(), coming: default(), ways: None, breaks: false, gave_way: default(), felled: default() });
+        app.add_systems(Update, try_all);
+        let count = |app: &mut App, fades: bool| app.world_mut().query_filtered::<&Fades, With<Trial>>().iter(app.world()).filter(|f| f.0 == fades).count();
+        app.update();
+        app.update();
+        assert_eq!((count(&mut app, false), count(&mut app, true)), (3, 3));
+        app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::Playing);
+        app.update();
+        app.update();
+        assert_eq!((count(&mut app, false), count(&mut app, true)), (0, 0));
+    }
+
+    /// A felled tree is gone from its square and from no other, and stands again when all is mended.
+    #[test]
+    fn one_tree_goes_and_the_rest_of_its_square_stays() {
+        let square = Square { wide: 32, x: -2, y: 1 };
+        let least = square.least();
+        let names = [Vec3::new(3.25, 5.0, 7.5), Vec3::new(20.0, 5.0, 1.0)].map(|at| name_of(least, at));
+        // The same place, seen from the larger square round it.
+        let large = square.under(FAR).least();
+        assert_eq!(name_of(large, Vec3::new(3.25, 5.0, 7.5) + (least - large).as_vec2().extend(0.0).xzy()), names[0]);
+        let one = |name| One { name, model: (0, 0), at: Transform::default(), level: 0, shapes: 0, fades: 0, parts: vec![], solid: None };
+        let lot = Lot { square, how: How::Each };
+        let beside = Lot { square: Square { wide: 32, x: -1, y: 1 }, how: How::Each };
+        let made = Made { drawn: vec![], ones: names.map(one).into() };
+        let mut growing = Growing { file: default(), models: default(), lots: [(lot, made), (beside, Made::default())].into_iter().collect(), old: default(), coming: default(), ways: None, breaks: true, gave_way: default(), felled: default() };
+        let mut world = World::new();
+        growing.fell(names[0], &mut world.commands());
+        assert_eq!(growing.lots[&lot].ones.iter().map(|o| o.name).collect::<Vec<_>>(), [names[1]]);
+        assert!(growing.felled.contains(&names[0]) && growing.gave_way(names[0]) && growing.lots.len() == 2);
+        assert_eq!(growing.grow_again(&mut world.commands()), 1);
+        // The square waits among the old ones until it is grown anew; the one beside it is left alone.
+        assert!(growing.lots.contains_key(&beside) && !growing.lots.contains_key(&lot) && growing.old.contains_key(&lot) && growing.felled.is_empty());
+    }
+
+    #[test]
+    fn on_every_machine_a_line_is_soft_when_it_is_crossed() {
+        for further in [1.0, 2.5] {
+            let reach = Reach { further: Further(further), ready: true, ..default() };
+            for large in [0.4, 4.0, 7.0, 40.0] {
+                let ends = reach.ends(large).map(|e| reach.further.at(e));
+                // Wherever two shapes are drawn, both fade; and there it is a thing of its own.
+                for away in (0..2000).map(|i| i as f32 * 0.1) {
+                    let now = fading(away, 0.0, ends);
+                    for k in 0..2 {
+                        assert!((away - ends[k]).abs() > ends[k] * 0.1 || now >> k & 0b11 == 0b11, "{large} m large, {away} m off");
+                    }
+                }
+                assert!(ends[1] * 1.1 < reach.each());
+            }
+        }
+        let tall = Reach { ready: true, ..default() };
+        assert_eq!((tall.ends(4.0), tall.ends(40.0)), ([11.0, 38.0], [26.0, 64.0]));
+    }
+
+    #[test]
+    fn only_who_moves_looks_ahead() {
+        // Round the ship's stern in 0.8 s, 12 m from her, and she hangs still.
+        let mut way = Way::default();
+        for i in 0..200 {
+            let at = Vec3::new((i as f32 * 0.031).cos(), 0.2, (i as f32 * 0.031).sin()) * 12.0;
+            way.go(at, Vec3::ZERO, 0.004, 1.5);
+            assert_eq!(way.soon, at);
+        }
+        // At 60 m a second, moved 64 times a second and drawn 250 times: no still picture and no leap in it.
+        let mut way = Way::default();
+        for i in 0..500 {
+            let body = Vec3::X * 60.0 * ((i as f32 * 0.004 * 64.0).floor() / 64.0);
+            way.go(body, body, 0.004, 1.5);
+            assert!(i < 250 || (way.vel.x - 60.0).abs() < 6.0, "{i}: {}", way.vel);
+        }
+        // Put somewhere else, nobody flies there.
+        way.go(Vec3::Y * 900.0, Vec3::Y * 900.0, 0.016, 1.5);
+        assert_eq!(way.vel, Vec3::ZERO);
+    }
+
+    #[test]
+    fn a_shape_is_there_before_it_is_seen_and_there_is_never_none() {
+        let reach = Reach { further: Further(2.5), ..default() };
+        for large in [0.4, 4.0, 7.0, 40.0] {
+            let ends = reach.ends(large).map(|e| reach.further.at(e));
+            let mut was = 0;
+            for away in (0..2400).map(|i| 240.0 - i as f32 * 0.1).chain((0..2400).map(|i| i as f32 * 0.1)) {
+                was = shapes(away, away, ends, was);
+                // Drawn from here to there, with the soft stretch at either end.
+                let drawn = [(0.0, ends[0] * 1.1), (ends[0] * 0.9, ends[1] * 1.1), (ends[1] * 0.9, 1e6)];
+                for (k, (from, to)) in drawn.into_iter().enumerate() {
+                    assert!(!(from..to).contains(&away) || was & (1 << k) != 0, "{large} m large, {away} m off: shape {k} is missing, there are {was:b}");
+                }
+            }
+        }
+        // At 60 m a second towards it, the fine shape stands a second and more ahead.
+        let way = Way { at: Vec3::ZERO, soon: Vec3::X * 90.0, vel: Vec3::X * 60.0, ..default() };
+        let (near, far) = way.off(Vec3::new(110.0, 0.0, 5.0));
+        assert!(near < 21.0 && far > 109.0);
+        assert!(shapes(near, far, reach.ends(7.0).map(|e| reach.further.at(e)), 0) & 1 != 0);
+    }
+
+    #[test]
+    fn on_a_slow_machine_nothing_changes() {
+        let slow = Reach::default();
+        assert!(!slow.ready && slow.each() == 64.0 && slow.ends(4.0) == [11.0, 38.0] && slow.ends(40.0) == [26.0, 93.0]);
+        assert_eq!(crate::recipes::from_file::<TreesRecipe>(), TreesRecipe::default());
+        let feel = Feel::of_the_file();
+        TreesRecipe::default().sliders().iter().for_each(|(name, number)| assert_eq!(feel.came_as(name), Some(**number), "{name} in feel.json"));
+    }
+
     #[test]
     fn levels_do_not_flicker() {
         // At the very edge, whichever it is now it stays.
-        let edge = 5.0 + 4.0 * 1.5;
-        assert_eq!(level(edge + 0.5, 4.0, Some(0)), 0);
-        assert_eq!(level(edge - 0.5, 4.0, Some(1)), 1);
-        assert_eq!(level(edge - 0.5, 4.0, None), 0);
-        assert_eq!(level(500.0, 4.0, Some(0)), 2);
+        let ends = Reach::default().ends(4.0);
+        let edge = ends[0];
+        assert_eq!(level(edge + 0.5, ends, Some(0)), 0);
+        assert_eq!(level(edge - 0.5, ends, Some(1)), 1);
+        assert_eq!(level(edge - 0.5, ends, None), 0);
+        assert_eq!(level(500.0, ends, Some(0)), 2);
     }
 
     #[test]

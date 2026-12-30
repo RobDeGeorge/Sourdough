@@ -20,6 +20,7 @@ use super::painted::Painted;
 use super::tide::Tide;
 use super::tiles::{Land, Plan};
 use super::yard;
+use crate::world::layers::Layer;
 use crate::area::{AreaHandles, CurrentArea, InArea, Places};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -255,7 +256,7 @@ fn set_down(
     });
     let well = commands
         .spawn((
-            InArea,
+            (InArea, Layer::Buildings),
             Name::new("Well"),
             Switch::new("well"),
             Transform::from_translation(place).with_rotation(Quat::from_rotation_y(FACES)),
