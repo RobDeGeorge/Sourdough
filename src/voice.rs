@@ -3,7 +3,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
 pub enum Says {
     /// A greeting: "hm" with the mouth shut, or "ah".
     Greets,
