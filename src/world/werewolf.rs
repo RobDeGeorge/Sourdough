@@ -107,7 +107,7 @@ enum Lair {
 }
 
 /// Where he lies in the cellar and how he gets away, from the middle of the tower's floor: the empties `Wolf_*` of the model.
-/// The last is deep in the cleft, where no light comes and nobody gets in.
+/// The last is deep in the cleft, where no light comes. One can crouch in after him, but there he is gone.
 const WAY_OUT: [Vec3; 6] = [
     Vec3::new(3.0, -3.64, 6.3),
     Vec3::new(0.8, -3.64, 7.3),
