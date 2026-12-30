@@ -106,9 +106,10 @@ def add_up(folder, parts):
     told = {lot: TOLD.search(open(f, errors="replace").read()) for lot, f in logs.items() if os.path.exists(f)}
     missing = [f"{a} to {b}" for a, b in logs if not told.get((a, b))]
     walked, fell, _, late, holes = (sum(int(t[k] or 0) for t in told.values() if t) for k in range(1, 6))
+    unsought = any(t and t[5] is None for t in told.values())  # versions before 30 December took a hole for sea
     sea = sum(t[1] == "0" for t in told.values() if t)
     good = not missing and walked > 0 and fell == late == holes == 0
-    text = f"the whole island: {walked} walkers, {fell} fell through, {holes} holes, {late} squares never came, {sea} of {len(logs)} stretches only sea"
+    text = f"the whole island: {walked} walkers, {fell} fell through, {"holes not looked for" if unsought else f"{holes} holes"}, {late} squares never came, {sea} of {len(logs)} stretches only sea"
     note("notice" if good else "error", text + (f"; NO RESULT from squares {', '.join(missing)}" if missing else "") + ("" if walked else "; nobody walked at all"))
     sys.exit(not good)
 
