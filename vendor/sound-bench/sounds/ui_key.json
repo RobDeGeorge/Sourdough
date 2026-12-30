@@ -1,0 +1,74 @@
+{
+  "name": "Menu key",
+  "about": "Chosen: a key of a good old terminal goes down, and comes up. back is a third lower.",
+  "tags": [
+    "menu"
+  ],
+  "inputs": [
+    {
+      "name": "back",
+      "at": 0,
+      "about": "one page back"
+    }
+  ],
+  "knobs": {
+    "ease": 0.005,
+    "hold": 0.05,
+    "out.low_cut": 90,
+    "out.width": 0.6,
+    "vary_pitch": 0.35,
+    "vary_level": 1,
+    "1.kind": "struck",
+    "1.level": -9,
+    "1.pitch": 880,
+    "1.material": 0.35,
+    "1.ring": 0.03,
+    "1.bright": 0.4,
+    "2.kind": "noise",
+    "2.level": -14,
+    "2.spread": 0.1,
+    "2.color": 0.45,
+    "2.attack": 0.0004,
+    "2.decay": 0.02,
+    "2.filter": "band",
+    "2.cutoff": 1700,
+    "2.q": 0.9,
+    "3.kind": "tone",
+    "3.level": -8,
+    "3.pitch": 165,
+    "3.shape": 0,
+    "3.bend": -5,
+    "3.bend_time": 0.02,
+    "3.attack": 0.001,
+    "3.decay": 0.06,
+    "4.kind": "struck",
+    "4.level": -20,
+    "4.pitch": 1500,
+    "4.delay": 0.055,
+    "4.material": 0.6,
+    "4.ring": 0.015,
+    "4.bright": 0.35
+  },
+  "routes": [
+    {
+      "from": "back",
+      "to": "1.pitch",
+      "by": -0.0419
+    },
+    {
+      "from": "back",
+      "to": "3.pitch",
+      "by": -0.0419
+    },
+    {
+      "from": "back",
+      "to": "4.pitch",
+      "by": -0.0419
+    },
+    {
+      "from": "back",
+      "to": "2.cutoff",
+      "by": -0.0402
+    }
+  ]
+}

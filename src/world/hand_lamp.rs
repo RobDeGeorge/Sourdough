@@ -180,6 +180,10 @@ fn soak_and_catch(
         let wick = at.transform_point(lamp.wick);
         let dry = !sea.surface(wick).is_some_and(|top| top > wick.y) || boats.iter().any(|(boat, at)| boat.holds(at, wick));
         let asked = if lamp.asked.is_some() { lamp.asked.take() } else { None };
+        // Whoever turns the wheel hears it, also when the wick is wet.
+        if let Some(want) = asked {
+            ui.write(ToUi::Switched { what: "lantern_wheel", on: want });
+        }
         let lit = if let Some(want) = asked {
             lamp.kept_out = !want;
             want && dry
