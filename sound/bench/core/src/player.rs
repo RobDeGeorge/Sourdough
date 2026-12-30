@@ -1,11 +1,14 @@
 //! Plays one sound, several times at once if need be. `render` never asks for memory and never waits.
 use crate::dsp::{Rng, db, sine};
 use crate::effects::{Effects, ceiling};
-use crate::knobs::{COUNT, INPUTS, LAYER_COUNT, LAYERS, L, W, find, knob, of};
+use crate::knobs::{COUNT, INPUTS, LAYER_COUNT, LAYERS, L, SOURCES, W, find, knob, of};
 use crate::layer::{BLOCK, Block, Layer, Told};
-use crate::patch::{BANDS, FRAMES, Patch, Print, ROUTES, Route};
+use crate::patch::{BANDS, DRAWN, FRAMES, Patch, Print, ROUTES, Route};
 
 const LFOS: usize = 3;
+const ENVS: usize = 2;
+/// All that can move a knob, and then how far round each wobble is.
+pub const MOVERS: usize = INPUTS + SOURCES.len() + LFOS;
 
 struct Voice {
     layers: Vec<Layer>,
@@ -20,6 +23,12 @@ struct Voice {
     turns: [f32; LFOS],
     /// Where a random wobble comes from and goes to.
     between: [[f32; 2]; LFOS],
+    envs: [f32; ENVS],
+    /// Whether each envelope has been all the way up.
+    been: [bool; ENVS],
+    movers: [f32; MOVERS],
+    /// Its last sample, for when it is cut short.
+    last: [f32; 2],
     k: [f32; COUNT],
 }
 
@@ -57,12 +66,18 @@ pub struct Player {
     out: [Block; 2],
     at: usize,
     quiet: f32,
+    curves: [[f32; DRAWN + 1]; LFOS],
+    /// What is left of notes that were cut short, dying away in a moment instead of a click.
+    cut_off: [f32; 2],
+    /// Where every knob stands for the newest note, and what moves them.
+    seen: [f32; COUNT],
+    movers: [f32; MOVERS],
 }
 
 impl Player {
-    /// Up to four at once. Takes a few megabytes; make it where that does no harm.
+    /// Up to six at once. Takes a few megabytes; make it where that does no harm.
     pub fn new(rate: f32, seed: u32) -> Self {
-        Self::with_voices(rate, seed, 4)
+        Self::with_voices(rate, seed, 6)
     }
 
     pub fn with_voices(rate: f32, seed: u32, voices: usize) -> Self {
@@ -78,6 +93,10 @@ impl Player {
             chance: 0.0,
             turns: [0.0; LFOS],
             between: [[0.0; 2]; LFOS],
+            envs: [0.0; ENVS],
+            been: [false; ENVS],
+            movers: [0.0; MOVERS],
+            last: [0.0; 2],
             k: [0.0; COUNT],
         };
         let all = std::array::from_fn(|i| knob(i).def);
@@ -98,12 +117,17 @@ impl Player {
             out: [[0.0; BLOCK]; 2],
             at: BLOCK,
             quiet: 1e9,
+            curves: [[0.0; DRAWN + 1]; LFOS],
+            cut_off: [0.0; 2],
+            seen: all,
+            movers: [0.0; MOVERS],
         }
     }
 
     /// Another sound, or the same one changed. What is sounding goes on and becomes the new one. This one does ask for memory.
     pub fn load(&mut self, patch: &Patch) {
         self.want = patch.knobs;
+        self.curves = patch.curves;
         if !self.sounds() {
             self.now = self.want;
         }
@@ -154,6 +178,16 @@ impl Player {
             }
             self.over.push(o);
         }
+    }
+
+    /// Where every knob stands at this moment, moved by whatever moves it.
+    pub fn seen(&self) -> &[f32; COUNT] {
+        &self.seen
+    }
+
+    /// The inputs, then `SOURCES`, then how far round each wobble is.
+    pub fn movers(&self) -> &[f32; MOVERS] {
+        &self.movers
     }
 
     fn goes_on(&self) -> bool {
@@ -215,6 +249,12 @@ impl Player {
         }
         let (rng, k, v) = (&mut self.rng, &self.now, &mut self.voices[at]);
         let g = |w: W| k[w as usize];
+        if v.on {
+            for (c, l) in self.cut_off.iter_mut().zip(v.last) {
+                *c += l;
+            }
+        }
+        (v.envs, v.been, v.last) = ([0.0; ENVS], [false; ENVS], [0.0; 2]);
         (v.on, v.held, v.age) = (true, true, 0.0);
         v.higher = ((semitones + rng.bi() * g(W::vary_pitch)) / 12.0).exp2();
         v.loud = loud.clamp(0.0, 2.0) * 10f32.powf(-rng.roll() * g(W::vary_level) / 20.0);
@@ -245,7 +285,7 @@ impl Player {
     pub fn cut(&mut self) {
         self.voices.iter_mut().for_each(|v| v.on = false);
         self.effects.clear();
-        (self.quiet, self.at) = (1e9, BLOCK);
+        (self.quiet, self.at, self.cut_off) = (1e9, BLOCK, [0.0; 2]);
         for o in &mut self.over {
             (o.waits, o.lasts) = (None, None);
             o.player.cut();
@@ -341,11 +381,12 @@ impl Player {
         let mut room = [[0.0; BLOCK]; 2];
         let mut newest = f32::MAX;
         for v in self.voices.iter_mut().filter(|v| v.on) {
-            v.moves(&self.now, &self.inputs, &self.routes, &mut self.rng, long);
+            v.moves(&self.now, &self.inputs, &self.routes, &self.curves, &mut self.rng, long);
             if v.age < newest {
                 // What is done to the whole follows the last that was started.
                 newest = v.age;
                 whole[..].copy_from_slice(&v.k);
+                self.movers = v.movers;
             }
             let loops = v.k[W::loops as usize] > 0.5;
             if !loops && v.age >= v.k[W::hold as usize] * v.longer {
@@ -362,8 +403,22 @@ impl Player {
                     room[s][i] += wet[s][i] * v.loud;
                 }
             }
+            v.last = [0, 1].map(|s| dry[s][BLOCK - 1] * v.loud);
             v.age += long;
             v.on = !v.layers.iter().all(Layer::over);
+        }
+        self.seen = whole;
+        if self.cut_off != [0.0; 2] {
+            let fall = (-1.0 / (0.0015 * self.rate)).exp();
+            for (side, c) in self.out.iter_mut().zip(&mut self.cut_off) {
+                for x in side {
+                    *x += *c;
+                    *c *= fall;
+                }
+                if c.abs() < 1e-6 {
+                    *c = 0.0;
+                }
+            }
         }
         self.effects.run(&whole, &mut self.out, &room);
         let peak = self.out.iter().flatten().fold(0f32, |a, x| if x.is_finite() { a.max(x.abs()) } else { f32::INFINITY });
@@ -382,9 +437,9 @@ impl Player {
 
 impl Voice {
     /// Where every knob stands for this voice at this moment.
-    fn moves(&mut self, base: &[f32; COUNT], inputs: &[f32; INPUTS], routes: &[Route; ROUTES], rng: &mut Rng, long: f32) {
+    fn moves(&mut self, base: &[f32; COUNT], inputs: &[f32; INPUTS], routes: &[Route; ROUTES], curves: &[[f32; DRAWN + 1]; LFOS], rng: &mut Rng, long: f32) {
         self.k = *base;
-        let mut from = [0.0; INPUTS + 5];
+        let mut from = [0.0; MOVERS];
         from[..INPUTS].copy_from_slice(inputs);
         for n in 0..LFOS {
             let (rate, shape) = (base[W::lfo1_rate as usize + 2 * n], base[W::lfo1_shape as usize + 2 * n] as u32);
@@ -396,10 +451,18 @@ impl Voice {
                 2 => 1.0 - 2.0 * t,
                 3 => 1.0 - 2.0 * (t >= 0.5) as u8 as f32,
                 4 => a,
-                _ => a + (b - a) * t * t * (3.0 - 2.0 * t),
+                5 => a + (b - a) * t * t * (3.0 - 2.0 * t),
+                _ => {
+                    let x = t.clamp(0.0, 1.0) * DRAWN as f32;
+                    let i = (x as usize).min(DRAWN - 1);
+                    curves[n][i] + (curves[n][i + 1] - curves[n][i]) * (x - i as f32)
+                }
             };
+            from[INPUTS + SOURCES.len() + n] = t;
             self.turns[n] += rate * long;
-            if self.turns[n] >= 1.0 {
+            if base[W::lfo1_once as usize + n] > 0.5 {
+                self.turns[n] = self.turns[n].min(1.0);
+            } else if self.turns[n] >= 1.0 {
                 self.turns[n] = self.turns[n].fract();
                 self.between[n] = [b, rng.bi()];
             }
@@ -413,6 +476,21 @@ impl Voice {
             (-3.0 * (self.age - rise) / fall).exp()
         };
         from[INPUTS + 4] = self.chance;
+        for n in 0..ENVS {
+            let g = |i: usize| base[W::env1_attack as usize + 4 * n + i];
+            let (attack, decay, sustain, release) = (g(0), g(1), g(2), g(3));
+            from[INPUTS + 5 + n] = self.envs[n];
+            let e = &mut self.envs[n];
+            if !self.held && (sustain > 0.0 || !self.been[n]) {
+                *e *= (-6.9078 * long / release).exp();
+            } else if self.been[n] {
+                *e = sustain + (*e - sustain) * (-6.9078 * long / decay).exp();
+            } else {
+                *e = (*e + long / attack).min(1.0);
+                self.been[n] = *e >= 1.0;
+            }
+        }
+        self.movers = from;
         for (n, r) in routes.iter().enumerate().filter(|(_, r)| r.by != 0.0) {
             // All that move one knob are added up on its scale, once.
             if routes[..n].iter().any(|o| o.to == r.to && o.by != 0.0) {

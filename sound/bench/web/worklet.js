@@ -12,7 +12,7 @@ registerProcessor('sound-bench', class extends AudioWorkletProcessor {
     const [l, r] = this.desk.render(out[0].length);
     out[0].set(l);
     out[1]?.set(r);
-    if (++this.count % 12 === 0) this.port.postMessage({ heard: [0, 1, 2, 3, 4, 5].map(i => this.desk.heard(i)), sounds: this.desk.sounds });
+    if (++this.count % 8 === 0) this.port.postMessage({ heard: [0, 1, 2, 3, 4, 5].map(i => this.desk.heard(i)), sounds: this.desk.sounds, seen: this.desk.seen, movers: this.desk.movers });
     return true;
   }
 });

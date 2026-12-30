@@ -35,19 +35,21 @@
         <div id="facts"></div>
       </div>
       <div class="play">
-        <button id="play"><b>Play</b><small>space</small></button>
+        <div class="go"><button id="play"><b>Play</b><small>space</small></button><button id="repeat" aria-pressed="false" title="Plays it again and again (R)">Repeat</button><label id="often">every <output></output><input type="range" min="0" max="1" step="0.005" value="0.55" aria-label="Time between repeats"></label></div>
         <div id="inputs"></div>
         <div class="takes"><span>Takes</span><div id="takes" class="row"></div><label class="shake">Shake <input id="much" type="range" min="0.03" max="0.6" step="0.01" value="0.18" aria-label="How much"></label><button id="shake" title="Turns everything in use a little, by chance">Shake it</button></div>
       </div>
       <div id="keys" aria-label="Play it higher or lower"></div>
+      <p class="hint">Keys 1 to 0, − and = play the numbered notes; hold Shift for an octave lower. R repeats, space plays.</p>
     </section>
     <section aria-label="Palette"><div class="head"><h2>Palette</h2><p>12 wavetables, and the 24 engines of Mutable Instruments Plaits. <span id="goes"></span></p><button id="alone" title="Mutes the other layers while you listen">Hear it alone</button></div>
       <div id="engines"></div></section>
+    <div id="movebar" role="toolbar" aria-label="What can move a knob"></div>
     <section aria-label="Sounds on top"><div class="head"><h2>Sounds on top</h2><p>Lay other whole sounds over this one. They play together and are saved with it.</p></div>
       <div id="stack"></div><div class="row"><select id="ontop" aria-label="Which sound to lay on top"></select><span id="full" class="soft"></span></div></section>
     <section aria-label="Mixer"><h2>Mixer</h2><div id="mixer"></div></section>
     <section aria-label="Layer"><div class="head"><h2 id="which">Layer 1</h2><div id="kinds" class="row"></div></div><div id="layer" class="racks"></div></section>
-    <section aria-label="What moves by itself"><div class="head"><h2>Movement</h2><p>Something turns a knob for you: a wobble, chance, or the game.</p></div><div id="movers" class="racks"></div>
+    <section aria-label="What moves by itself"><div class="head"><h2>Movement</h2><p>Drag a chip from the bar at the foot of the page onto any knob. Or click a chip to light it: then turning a knob sets how far it is moved.</p></div><div id="movers" class="racks"></div>
       <div class="two"><div><h3>What moves what</h3><div id="routes"></div><button id="route">Add a route</button></div>
       <div><h3>What the game can turn</h3><div id="game"></div><button id="addinput">Add an input</button></div></div></section>
     <section aria-label="Effects"><h2>The whole sound</h2><div id="whole" class="racks"></div></section>

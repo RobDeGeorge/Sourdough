@@ -17,7 +17,7 @@ export class Out {
       // Only over https or on this computer itself; elsewhere browsers hide it.
       await ctx.audioWorklet.addModule(new URL('./worklet.js', import.meta.url));
       node = new AudioWorkletNode(ctx, 'sound-bench', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { bytes: this.bytes } });
-      node.port.onmessage = ({ data }) => { if (data.heard) { this.heard = data.heard; this.sounds = data.sounds; } else console.warn('the player:', data.wrong); };
+      node.port.onmessage = ({ data }) => { if (data.heard) { Object.assign(this, data); } else console.warn('the player:', data.wrong); };
       this.say = (...m) => node.port.postMessage(m);
     } catch {
       const desk = new Desk(this.core, ctx.sampleRate, 1 + Math.floor(Math.random() * 1e6));
@@ -25,7 +25,7 @@ export class Out {
       node.onaudioprocess = ({ outputBuffer: b }) => {
         const [l, r] = desk.render(1024);
         b.getChannelData(0).set(l); b.getChannelData(1).set(r);
-        this.heard = [0, 1, 2, 3, 4, 5].map(i => desk.heard(i)); this.sounds = desk.sounds;
+        this.heard = [0, 1, 2, 3, 4, 5].map(i => desk.heard(i)); this.sounds = desk.sounds; this.seen = desk.seen; this.movers = desk.movers;
       };
       this.say = (what, ...m) => desk[what](...m);
     }
@@ -38,6 +38,7 @@ export class Out {
   turn(at, v) { this.say?.('turn', at, v); }
   input(i, v) { this.told.set(i, v); this.say?.('input', i, v); }
   async start(semitones = 0) { await this.wake(); this.say('start', semitones, 1); this.began = this.ctx.currentTime; }
+  async repeat(every, semitones = 0) { await this.wake(); this.say('repeat', every, semitones); }
   stop() { this.say?.('stop'); }
   cut() { this.say?.('cut'); }
   loudness(v) { this.loud = v; if (this.volume) this.volume.gain.value = v; }

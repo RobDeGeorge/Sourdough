@@ -4,16 +4,32 @@
 export class Desk {
   constructor(core, rate, seed = 1) { this.core = core; this.x = core.x; this.at = this.x.open(rate, seed); this.rate = rate; }
   /** Throws, in words, if the sound is not a proper one. */
-  load(sound) { this.core.check(sound, this.at); }
+  load(sound) { this.core.check(sound, this.at); this.loops = this.core.value(sound, 'loops') > 0; }
   turn(knob, value) { this.x.turn(this.at, knob, value); }
   input(i, value) { this.x.input(this.at, i, value); }
   start(semitones = 0, loud = 1) { this.x.start(this.at, semitones, loud); }
-  stop() { this.x.stop(this.at); }
-  cut() { this.x.cut(this.at); }
+  stop() { this.again = null; this.x.stop(this.at); }
+  cut() { this.again = null; this.x.cut(this.at); }
+  /** Plays it again and again, so many seconds apart. What goes on by itself is let go in between. */
+  repeat(every, semitones = 0) {
+    const first = !this.again;
+    this.again = { every: Math.max(0.03, every), semitones, since: first ? 0 : this.again.since, held: first || this.again.held };
+    if (first) this.start(semitones);
+  }
+  #tick(seconds) {
+    const a = this.again;
+    a.since += seconds;
+    if (a.held && a.since >= a.every * 0.6) { a.held = false; if (this.loops) this.x.stop(this.at); }
+    if (a.since >= a.every) { a.since %= a.every; a.held = true; this.start(a.semitones); }
+  }
+  /** Where every knob stands at this moment, and what moves them: the inputs, the sources, how far round each wobble is. */
+  get seen() { return new Float32Array(this.x.memory.buffer, this.x.seen(this.at), this.core.knobs.length).slice(); }
+  get movers() { return new Float32Array(this.x.memory.buffer, this.x.movers(this.at), this.core.list.inputs + this.core.list.sources.length + 3).slice(); }
   heard(layer) { return this.x.heard(this.at, layer); }
   get sounds() { return !!this.x.sounds(this.at); }
   /** At most 4096 samples. Copy them if you want to keep them. */
   render(many) {
+    if (this.again) this.#tick(many / this.rate);
     const at = this.x.render(this.at, many);
     return [new Float32Array(this.x.memory.buffer, at, many), new Float32Array(this.x.memory.buffer, at + many * 4, many)];
   }

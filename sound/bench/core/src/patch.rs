@@ -3,7 +3,10 @@ use crate::knobs::{COUNT, INPUTS, LAYERS, SOURCES, find, knob};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-pub const ROUTES: usize = 24;
+pub const ROUTES: usize = 32;
+/// Steps in a drawn wobble, and how many points it is drawn with at most.
+pub const DRAWN: usize = 128;
+const POINTS: usize = 32;
 /// Strips of the spectrum in a print.
 pub const BANDS: usize = 32;
 pub const FRAMES: usize = 256;
@@ -65,6 +68,8 @@ pub struct Patch {
     pub knobs: [f32; COUNT],
     pub routes: Vec<Route>,
     pub prints: [Print; LAYERS],
+    /// The wobbles as they were drawn, -1 to 1.
+    pub curves: [[f32; DRAWN + 1]; 3],
     pub stack: Vec<Stacked>,
 }
 
@@ -127,12 +132,28 @@ struct Raw {
     #[serde(default)]
     prints: BTreeMap<String, RawPrint>,
     #[serde(default)]
+    curves: BTreeMap<String, Vec<[f32; 2]>>,
+    #[serde(default)]
     stack: Vec<RawStacked>,
+}
+
+fn curve(points: &[[f32; 2]], smooth: bool) -> [f32; DRAWN + 1] {
+    std::array::from_fn(|i| {
+        let x = i as f32 / DRAWN as f32;
+        let after = points.iter().position(|p| p[0] > x).unwrap_or(points.len());
+        if after == 0 {
+            return points[0][1];
+        }
+        let [x0, y0] = points[after - 1];
+        let Some([x1, y1]) = points.get(after) else { return y0 };
+        let t = (x - x0) / (x1 - x0).max(1e-6);
+        y0 + (y1 - y0) * if smooth { t * t * (3.0 - 2.0 * t) } else { t }
+    })
 }
 
 impl Default for Patch {
     fn default() -> Self {
-        Self { name: "New sound".into(), inputs: Vec::new(), knobs: std::array::from_fn(|i| knob(i).def), routes: Vec::new(), prints: Default::default(), stack: Vec::new() }
+        Self { name: "New sound".into(), inputs: Vec::new(), knobs: std::array::from_fn(|i| knob(i).def), routes: Vec::new(), prints: Default::default(), curves: std::array::from_fn(|_| curve(&[[0.0, -1.0], [0.5, 1.0], [1.0, -1.0]], false)), stack: Vec::new() }
     }
 }
 
@@ -197,6 +218,14 @@ impl Patch {
                 }
             }
             it.prints[layer] = Print { hop: p.hop, levels };
+        }
+        for (id, points) in &raw.curves {
+            let n = ["lfo1", "lfo2", "lfo3"].iter().position(|l| l == id).ok_or_else(|| format!("there is a curve for \"{id}\", which cannot be drawn"))?;
+            let sane = points.iter().all(|[x, y]| (0.0..=1.0).contains(x) && (-1.0..=1.0).contains(y)) && points.windows(2).all(|p| p[0][0] <= p[1][0]);
+            if points.len() < 2 || points.len() > POINTS || !sane {
+                return Err(format!("the curve of {id} needs 2 to {POINTS} points [when, how high], from left to right, 0 to 1 and -1 to 1"));
+            }
+            it.curves[n] = curve(points, it.knobs[find(&format!("{id}.shape")).unwrap_or(0)] as u32 == 7);
         }
         if !raw.stack.is_empty() && !whole {
             return Err(format!("\"{}\" lies on another sound, so nothing can lie on it", it.name));

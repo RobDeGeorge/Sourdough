@@ -1,5 +1,5 @@
 //! Every sound that ships: it is heard, it ends, it never breaks, and playing it never asks for memory.
-use sound_bench::{COUNT, LAYERS, Patch, Player, find, knob};
+use sound_bench::{COUNT, INPUTS, LAYERS, Patch, Player, find, knob};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -105,6 +105,46 @@ fn every_table_warp_and_filter_works() {
     }
 }
 
+/// A drawn wobble and an envelope move what they should, when they should.
+#[test]
+fn what_is_drawn_is_what_moves() {
+    let text = r#"{"name":"x","knobs":{"loops":"yes","1.kind":"tone","1.sustain":1,"lfo1.shape":"drawn","lfo1.rate":1,"lfo1.once":"once","env1.attack":0.5,"env1.sustain":1},
+        "curves":{"lfo1":[[0,-1],[0.5,-1],[0.51,1],[1,0]]},"routes":[{"from":"lfo1","to":"1.pan","by":0.5},{"from":"env1","to":"1.cutoff","by":0.2}]}"#;
+    let mut p = Player::new(RATE, 3);
+    p.load(&Patch::read(text).unwrap());
+    p.start(0.0, 1.0);
+    let pan = find("1.pan").unwrap();
+    hears(&mut p, 0.25);
+    assert!((p.seen()[pan] + 1.0).abs() < 0.01, "{}", p.seen()[pan]);
+    assert!((p.movers()[INPUTS + 5] - 0.5).abs() < 0.02, "half way up: {}", p.movers()[INPUTS + 5]);
+    hears(&mut p, 0.27);
+    assert!(p.seen()[pan] > 0.9, "{}", p.seen()[pan]);
+    hears(&mut p, 1.0);
+    assert!(p.seen()[pan].abs() < 0.01, "it stays where it ended");
+    p.stop();
+    hears(&mut p, 0.1);
+    assert!(p.movers()[INPUTS + 5] < 0.5);
+}
+
+/// Notes that push one another out do it without a click.
+#[test]
+fn many_at_once_make_no_click() {
+    let mut p = Player::with_voices(RATE, 3, 2);
+    p.load(&Patch::read(r#"{"name":"x","knobs":{"1.kind":"tone","1.shape":0,"1.pitch":60,"1.attack":0.02,"1.decay":15,"1.level":-12}}"#).unwrap());
+    let (mut l, mut r, mut last, mut step) = ([0.0; 32], [0.0; 32], 0f32, 0f32);
+    for n in 0..1500 {
+        if n % 97 == 0 {
+            p.start(0.0, 1.0);
+        }
+        p.render(&mut l, &mut r);
+        for x in l {
+            step = step.max((x - last).abs());
+            last = x;
+        }
+    }
+    assert!(step < 0.02, "a step of {step}");
+}
+
 const PILE: &str = r#"{"name":"low","knobs":{"1.kind":"tone","1.shape":0,"1.pitch":100,"1.decay":0.1},
     "stack":[{"delay":0.5,"level":-6,"sound":{"name":"high","knobs":{"1.kind":"tone","1.shape":0,"1.pitch":2000,"1.decay":0.1}}}]}"#;
 
@@ -175,6 +215,7 @@ fn mistakes_are_said() {
         (r#"{"name":"x","knobs":{"1.kind":"flute"}}"#, "one of"),
         (r#"{"name":"x","routes":[{"from":"power","to":"1.pan","by":1}]}"#, "neither an input"),
         (r#"{"name":"x","sounds":1}"#, "unknown field"),
+        (r#"{"name":"x","curves":{"lfo1":[[0,0],[0.5,2]]}}"#, "2 to 32 points"),
         (r#"{"name":"x","stack":[{"delay":-1,"sound":{"name":"y"}}]}"#, "not between"),
         (r#"{"name":"x","stack":[{"sound":{"name":"y","stack":[{"sound":{"name":"z"}}]}}]}"#, "nothing can lie on it"),
         (r#"{"name":"x","prints":{"1":{"hop":0.01,"rows":["zz"]}}}"#, "letters long"),

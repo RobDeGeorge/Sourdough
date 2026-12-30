@@ -107,6 +107,9 @@ desk! {
     cut() = |d: &mut Desk| d.player.cut();
     heard(layer: usize) -> f32 = |d: &mut Desk| d.player.heard(layer);
     sounds() -> u32 = |d: &mut Desk| d.player.sounds() as u32;
+    // Every knob as it stands now, and what moves them.
+    seen() -> *const f32 = |d: &mut Desk| d.player.seen().as_ptr();
+    movers() -> *const f32 = |d: &mut Desk| d.player.movers().as_ptr();
     // At most 4096: all of the left, then all of the right.
     render(many: usize) -> *const f32 = |d: &mut Desk| {
         let many = many.min(MOST);

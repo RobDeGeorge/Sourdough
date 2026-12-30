@@ -28,4 +28,4 @@ mod wasm;
 
 pub use knobs::{COUNT, INPUTS, Knob, LAYERS, SOURCES, find, knob, schema};
 pub use patch::{Input, Patch, Print, Route, STACK, Stacked};
-pub use player::Player;
+pub use player::{MOVERS, Player};

@@ -13,6 +13,8 @@ const svg = (tag, o, ...kids) => { const e = document.createElementNS('http://ww
 const bytes = await (await fetch('bench.wasm')).arrayBuffer();
 const core = new Core(await WebAssembly.compile(bytes)), out = new Out(core, bytes), KINDS = core.list.layer[0].choices;
 let S = null, sound = null, layer = 1, desk, playing = false, refName = null, refSound = null, library = [];
+const lives = new Map();
+let armed = null;
 const mute = new Set(), solo = new Set(), told = {}, faces = new Map();
 
 let hush;
@@ -56,11 +58,12 @@ const hear = id => { const k = core.by[id]; out.turn(k.at, k.own === 'level' && 
 const mutes = () => { for (let n = 1; n <= 6; n++) hear(`${n}.level`); strips(); };
 
 function dial(id, label) {
-  const k = core.by[id], arc = (a, b) => { const p = t => { const w = (-225 + 270 * t) * Math.PI / 180; return `${32 + 25 * Math.cos(w)} ${32 + 25 * Math.sin(w)}`; }; return `M${p(a)}A25 25 0 ${Math.abs(b - a) * 270 > 180 ? 1 : 0} 1 ${p(b)}`; };
+  const k = core.by[id], arc = (a, b, rad = 25) => { const p = t => { const w = (-225 + 270 * t) * Math.PI / 180; return `${32 + rad * Math.cos(w)} ${32 + rad * Math.sin(w)}`; }; return `M${p(a)}A${rad} ${rad} 0 ${Math.abs(b - a) * 270 > 180 ? 1 : 0} 1 ${p(b)}`; };
   const track = svg('path', { d: arc(0, 1), fill: 'none', stroke: '#150f0c', 'stroke-width': 5, 'stroke-linecap': 'round' }), lit = svg('path', { fill: 'none', stroke: '#e09a45', 'stroke-width': 5, 'stroke-linecap': 'round' });
+  const ring = svg('path', { fill: 'none', stroke: '#4cc7c7', 'stroke-width': 2.5, 'stroke-linecap': 'round' }), dot = svg('circle', { r: 3.6, fill: '#4cc7c7', stroke: '#150f0c', 'stroke-width': 1, visibility: 'hidden' });
   const mark = svg('line', { x1: 32, y1: 15, x2: 32, y2: 24, stroke: '#2c211b', 'stroke-width': 4, 'stroke-linecap': 'round' });
   const face = svg('svg', { viewBox: '0 0 64 64', tabindex: 0, role: 'slider', 'aria-label': `${k.layer ? `Layer ${k.layer} ` : ''}${k.label}`, 'aria-valuemin': k.min, 'aria-valuemax': k.max }, track, lit,
-    svg('circle', { cx: 32, cy: 34, r: 19, fill: '#0c0806' }), svg('circle', { cx: 32, cy: 32, r: 19, fill: '#c9b596' }), svg('circle', { cx: 32, cy: 31, r: 17, fill: '#efe3cb' }), mark);
+    svg('circle', { cx: 32, cy: 34, r: 19, fill: '#0c0806' }), svg('circle', { cx: 32, cy: 32, r: 19, fill: '#c9b596' }), svg('circle', { cx: 32, cy: 31, r: 17, fill: '#efe3cb' }), mark, ring, dot);
   const box = el('input', { type: 'text', inputMode: 'decimal', id: `k-${id.replace('.', '-')}`, autocomplete: 'off' });
   box.setAttribute('aria-label', `${k.label}, as a number`);
   const zero = k.min < 0 && k.max > 0 ? core.turned(id, 0) : 0;
@@ -68,19 +71,32 @@ function dial(id, label) {
     const v = val(id), t = core.turned(id, v), lo = Math.min(t, zero), hi = Math.max(t, zero);
     lit.setAttribute('d', hi - lo > 0.004 ? arc(lo, hi) : '');
     mark.setAttribute('transform', `rotate(${-135 + 270 * t} 32 32)`);
+    // How far it is moved, either way.
+    let up = 0, down = 0;
+    for (const r of sound.routes ?? []) if (r.to === id && (!armed || r.from === armed)) { const both = /^lfo|^chance/.test(r.from) ? Math.abs(r.by) : 0; up += both || Math.max(0, r.by); down += both || Math.max(0, -r.by); }
+    const a = Math.max(0, t - down), b = Math.min(1, t + up);
+    ring.setAttribute('d', b - a > 0.004 ? arc(a, b, 30.5) : '');
     face.setAttribute('aria-valuenow', +v.toPrecision(4)); face.setAttribute('aria-valuetext', `${shown(k, v)} ${k.unit}`);
     if (document.activeElement !== box) box.value = `${shown(k, v)}${k.unit ? ' ' + k.unit : ''}`;
   };
   const by = d => turn(id, k.curve === 'whole' ? val(id) + Math.sign(d) : core.valued(id, core.turned(id, val(id)) + d));
-  let from = null;
-  face.addEventListener('pointerdown', e => { face.setPointerCapture(e.pointerId); from = { y: e.clientY, x: e.clientX, t: core.turned(id, val(id)) }; face.focus(); });
+  let from = null, by0 = null;
+  face.addEventListener('pointerdown', e => {
+    if (armed && core.by[id].curve !== 'whole') { by0 = { y: e.clientY, x: e.clientX, by: reach(id) ?? 0, was: reach(id) }; face.setPointerCapture(e.pointerId); face.focus(); return; } face.setPointerCapture(e.pointerId); from = { y: e.clientY, x: e.clientX, t: core.turned(id, val(id)) }; face.focus(); });
   face.addEventListener('pointermove', e => {
+    if (by0) { reachTo(id, by0.by + ((by0.y - e.clientY) + (e.clientX - by0.x)) / (e.shiftKey ? 900 : 160)); return; }
     if (!from) return;
     from.t = Math.min(1, Math.max(0, from.t + ((from.y - e.clientY) + (e.clientX - from.x)) / (e.shiftKey ? 1200 : 190)));
     [from.x, from.y] = [e.clientX, e.clientY];
     turn(id, core.valued(id, from.t));
   });
-  for (const w of ['pointerup', 'pointercancel']) face.addEventListener(w, () => { from = null; });
+  for (const w of ['pointerup', 'pointercancel']) face.addEventListener(w, () => {
+    from = null;
+    if (!by0) return;
+    // A mere click on a knob that it does not move yet: begin with a quarter.
+    if (by0.was == null && reach(id) == null) reachTo(id, 0.25);
+    by0 = null; keepRoutes();
+  });
   face.addEventListener('dblclick', () => turn(id, k.default));
   face.addEventListener('wheel', e => { if (document.activeElement === face) { e.preventDefault(); by(-Math.sign(e.deltaY) * (e.shiftKey ? 0.004 : 0.02)); } }, { passive: false });
   face.addEventListener('keydown', e => { const d = { ArrowUp: 0.01, ArrowRight: 0.01, ArrowDown: -0.01, ArrowLeft: -0.01, PageUp: 0.1, PageDown: -0.1 }[e.key]; if (d) { e.preventDefault(); by(d); } if (e.key === 'Home') { e.preventDefault(); turn(id, k.default); } });
@@ -89,8 +105,9 @@ function dial(id, label) {
   box.addEventListener('blur', () => { const m = /^\s*(-?[\d.]+)\s*(k)?/i.exec(box.value.replace(',', '.')); if (m && isFinite(+m[1])) { const v = +m[1] * (m[2] ? 1000 : 1); if (Math.abs(v - val(id)) > 1e-3 * Math.abs(v)) turn(id, v); } draw(); });
   draw();
   faces.set(id, draw);
+  lives.set(id, v => { if (v == null) return dot.setAttribute('visibility', 'hidden'); const w = (-225 + 270 * core.turned(id, v)) * Math.PI / 180; dot.setAttribute('cx', 32 + 30.5 * Math.cos(w)); dot.setAttribute('cy', 32 + 30.5 * Math.sin(w)); dot.setAttribute('visibility', 'visible'); });
   const moved = (sound.routes ?? []).filter(r => r.to === id).map(r => r.from);
-  return el('div', { className: `k${moved.length ? ' moved' : ''}`, title: `${k.help}${moved.length ? `\nMoved by ${moved.join(', ')}` : ''}\nDrag up or down; Shift for finer, double-click for the first value` }, el('span', { className: 'n' }, label ?? k.label), face, box);
+  return el('div', { className: `k${moved.length ? ' moved' : ''}${armed && k.curve !== 'whole' ? ' can' : ''}`, 'data-id': id, title: `${k.help}${moved.length ? `\nMoved by ${moved.join(', ')}` : ''}\nDrag up or down; Shift for finer, double-click for the first value` }, el('span', { className: 'n' }, label ?? k.label), face, box);
 }
 function pick(id) {
   const k = core.by[id], s = el('select', { id: `k-${id.replace('.', '-')}`, title: k.help }, ...k.choices.map(c => el('option', { value: c }, c)));
@@ -98,11 +115,119 @@ function pick(id) {
   s.addEventListener('change', () => act({ act: 'knobs', knobs: { [id]: s.value } }));
   return el('label', { className: 'pick' }, k.label, s);
 }
+/** How far the lit chip moves a knob, or nothing; and to change that while it is heard. */
+const reach = (id, from = armed) => (sound.routes ?? []).find(r => r.to === id && r.from === from)?.by;
+function reachTo(id, by, from = armed) {
+  by = Math.round(Math.max(-1, Math.min(1, by)) * 100) / 100;
+  const list = sound.routes ??= [], r = list.find(r => r.to === id && r.from === from);
+  if (r) r.by = by; else if (by) { if (list.length >= core.list.routes) return toast(`${core.list.routes} movements are all there is room for.`); list.push({ from, to: id, by }); }
+  hearAll(); faces.get(id)?.();
+  toast(`${title(from)} moves ${called(id)} by ${by > 0 ? '+' : ''}${Math.round(by * 100)}%`);
+}
+const keepRoutes = () => { sound.routes = (sound.routes ?? []).filter(r => r.by); build(); return act({ act: 'routes', routes: sound.routes }); };
+const hearAll = () => { out.load(sound); for (let n = 1; n <= 6; n++) hear(`${n}.level`); later(300); };
+const WORDS = { lfo1: 'Wobble 1', lfo2: 'Wobble 2', lfo3: 'Wobble 3', env1: 'Envelope 1', env2: 'Envelope 2', sweep: 'Sweep', chance: 'Chance' };
+const title = from => WORDS[from] ?? from;
+const sources = () => [...(sound.inputs ?? []).map(i => i.name), ...core.list.sources];
+/** The bar of chips: each can be dragged onto a knob, or lit. */
+function movebar() {
+  if (armed && !sources().includes(armed)) armed = null;
+  $('movebar').replaceChildren(el('p', {}, armed ? `Turn any knob to set how far ${title(armed)} moves it:` : 'Drag onto a knob:'), ...sources().map(name => {
+    const many = (sound.routes ?? []).filter(r => r.from === name).length, b = el('button', { 'data-from': name, title: many ? `Moves ${many} knob${many > 1 ? 's' : ''}` : 'Moves nothing yet' }, el('i'), title(name));
+    b.setAttribute('aria-pressed', armed === name);
+    const light = () => { armed = armed === name ? null : name; build(); };
+    let ghost = null, from = null, over = null;
+    b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); from = [e.clientX, e.clientY]; });
+    b.addEventListener('pointermove', e => {
+      if (!from || (!ghost && Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 6)) return;
+      if (!ghost) document.body.append(ghost = el('div', { className: 'ghost' }, title(name)));
+      ghost.style.left = `${e.clientX}px`; ghost.style.top = `${e.clientY}px`;
+      // Near an edge the page comes along.
+      if (e.clientY < 70) scrollBy(0, -18); else if (e.clientY > innerHeight - 30) scrollBy(0, 18);
+      const k = document.elementFromPoint(e.clientX, e.clientY)?.closest('.k'), can = k && core.by[k.dataset.id].curve !== 'whole' ? k : null;
+      if (can !== over) { over?.classList.remove('over'); can?.classList.add('over'); over = can; }
+    });
+    const end = drop => () => {
+      const to = over?.dataset.id, dragged = !!ghost;
+      ghost?.remove(); over?.classList.remove('over'); ghost = from = over = null;
+      if (!drop) return;
+      if (!dragged) return light();
+      if (to) { if (reach(to, name) == null) reachTo(to, 0.25, name); armed = name; keepRoutes(); }
+    };
+    b.addEventListener('pointerup', end(true)); b.addEventListener('pointercancel', end(false));
+    b.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); light(); } });
+    return b;
+  }));
+}
+/** The shape of a wobble, to look at and to draw in: click for a point, drag it, double-click takes it away. */
+const SHAPES = [t => Math.sin(2 * Math.PI * t), t => 1 - 4 * Math.abs((t + 0.25) % 1 - 0.5), t => 1 - 2 * t, t => t < 0.5 ? 1 : -1, t => [0.3, -0.7, 0.9, -0.2, 0.5, -0.9, 0.1, 0.7][Math.floor(t * 8) % 8], t => Math.sin(6.3 * t) * 0.6 + Math.sin(12.6 * t + 1) * 0.35];
+const BEGIN = [[[0, 0], [0.25, 1], [0.75, -1], [1, 0]], [[0, 0], [0.25, 1], [0.75, -1], [1, 0]], [[0, 1], [1, -1]], [[0, 1], [0.5, 1], [0.5, -1], [1, -1]], null, null];
+const spots = new Map();
+function wobble(id) {
+  const W = 300, H = 110, X = x => 8 + x * (W - 16), Y = y => H / 2 - y * (H / 2 - 9), shape = val(`${id}.shape`), own = shape >= 6;
+  let points = own ? (sound.curves?.[id] ?? [[0, -1], [0.5, 1], [1, -1]]).map(p => [...p]) : null;
+  const line = svg('path', { fill: 'none', stroke: '#e09a45', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }), spot = svg('circle', { r: 5, fill: '#4cc7c7', visibility: 'hidden' }), dots = svg('g', {});
+  const box = svg('svg', { class: 'wob', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `Shape of ${title(id)}` }, ...[0.25, 0.5, 0.75].map(x => svg('line', { x1: X(x), x2: X(x), y1: 0, y2: H, stroke: '#2c211b' })), svg('line', { x1: 0, x2: W, y1: H / 2, y2: H / 2, stroke: '#3a2c23' }), line, dots, spot);
+  const at = t => {
+    if (!points) return SHAPES[shape](t);
+    const i = points.findIndex(p => p[0] > t);
+    if (i === 0) return points[0][1];
+    if (i < 0) return points.at(-1)[1];
+    const [[x0, y0], [x1, y1]] = [points[i - 1], points[i]], u = (t - x0) / Math.max(1e-6, x1 - x0);
+    return y0 + (y1 - y0) * (shape === 7 ? u * u * (3 - 2 * u) : u);
+  };
+  const draw = () => {
+    line.setAttribute('d', 'M' + Array.from({ length: 241 }, (_, i) => `${X(i / 240).toFixed(1)} ${Y(at(Math.min(i / 240, 0.9999))).toFixed(1)}`).join('L'));
+    dots.replaceChildren(...(points ?? []).map(p => svg('circle', { class: 'p', cx: X(p[0]), cy: Y(p[1]), r: 6, fill: '#efe3cb', stroke: '#150f0c', 'stroke-width': 2 })));
+  };
+  const where = e => { const r = box.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width * W - 8) / (W - 16), y = (H / 2 - (e.clientY - r.top) / r.height * H) / (H / 2 - 9), c = (v, a, b) => Math.min(b, Math.max(a, v)); return [c(e.shiftKey ? Math.round(x * 16) / 16 : x, 0, 1), c(e.shiftKey ? Math.round(y * 4) / 4 : y, -1, 1)]; };
+  const tell = () => { (sound.curves ??= {})[id] = points; if (!(val(`${id}.shape`) >= 6)) sound.knobs[`${id}.shape`] = 'drawn'; hearAll(); };
+  let held = -1;
+  const near = e => { const r = box.getBoundingClientRect(); return (points ?? []).findIndex(p => Math.hypot(X(p[0]) / W * r.width - (e.clientX - r.left), Y(p[1]) / H * r.height - (e.clientY - r.top)) < 14); };
+  box.addEventListener('pointerdown', e => {
+    e.preventDefault(); box.setPointerCapture(e.pointerId);
+    points ??= (BEGIN[shape] ?? Array.from({ length: 9 }, (_, i) => [i / 8, SHAPES[shape](Math.min(i / 8, 0.999))])).map(p => [...p]);
+    held = near(e);
+    if (held < 0) {
+      if (points.length >= 32) return toast('32 points are all there is room for.');
+      const p = where(e); held = points.findIndex(q => q[0] > p[0]); if (held < 0) held = points.length - 1; if (held === 0) held = 1;
+      points.splice(held, 0, p);
+    }
+    draw(); tell();
+  });
+  box.addEventListener('pointermove', e => {
+    if (held < 0) return;
+    const [x, y] = where(e), last = points.length - 1;
+    points[held] = [held === 0 ? 0 : held === last ? 1 : Math.min(points[held + 1][0], Math.max(points[held - 1][0], x)), y];
+    draw(); tell();
+  });
+  const done = () => { if (held < 0) return; held = -1; act({ act: 'curve', id, points }); };
+  box.addEventListener('pointerup', done); box.addEventListener('pointercancel', done);
+  box.addEventListener('dblclick', e => { const i = near(e); if (i > 0 && i < points.length - 1) { points.splice(i, 1); draw(); tell(); act({ act: 'curve', id, points }); } });
+  draw();
+  spots.set(id, t => { if (t == null) return spot.setAttribute('visibility', 'hidden'); spot.setAttribute('cx', X(t)); spot.setAttribute('cy', Y(at(Math.min(t, 0.9999)))); spot.setAttribute('visibility', 'visible'); });
+  return box;
+}
+/** What moves is seen to move. */
+let still = true;
+function live() {
+  const on = out.sounds && out.seen;
+  if (!on && still) return;
+  still = !on;
+  const routed = new Set((sound.routes ?? []).map(r => r.to)), first = core.list.inputs, list = core.list.sources;
+  for (const [id, f] of lives) f(on && routed.has(id) ? out.seen[core.by[id].at] : null);
+  ['lfo1', 'lfo2', 'lfo3'].forEach((id, i) => spots.get(id)?.(on ? out.movers[first + list.length + i] : null));
+  for (const b of $('movebar').querySelectorAll('button')) {
+    const n = b.dataset.from, i = list.indexOf(n), v = !on ? 0 : i < 0 ? out.movers[(sound.inputs ?? []).findIndex(x => x.name === n)] : /^lfo|^chance/.test(n) ? out.movers[first + i] * 0.5 + 0.5 : out.movers[first + i];
+    b.style.setProperty('--v', Math.max(0, Math.min(1, v || 0)));
+  }
+  if (routed.has(`${layer}.place`) || routed.has(`${layer}.warp_by`)) drawTable(on ? out.seen : null);
+}
 const control = k => k.choices ? pick(k.id) : dial(k.id);
 const rack = (title, kids, top = []) => el('div', { className: 'rack' }, el('h3', {}, title), ...top, el('div', { className: 'ks' }, ...kids));
 
 // Drawing the desk.
-const NAMES = { source: 'Source', mix: 'To the mixer', pitch: 'Note', shape: 'Shape in time', filter: 'Filter', grit: 'Grit', lfo1: 'Wobble 1', lfo2: 'Wobble 2', lfo3: 'Wobble 3', sweep: 'Sweep, once a play', play: 'Playing', eq: 'Equalizer', crush: 'Crush', swirl: 'Swirl', echo: 'Echo', room: 'Room', out: 'Out', depth: 'Depth' };
+const NAMES = { source: 'Source', mix: 'To the mixer', pitch: 'Note', shape: 'Shape in time', filter: 'Filter', grit: 'Grit', lfo1: 'Wobble 1', lfo2: 'Wobble 2', lfo3: 'Wobble 3', sweep: 'Sweep, once a play', env1: 'Envelope 1', env2: 'Envelope 2', play: 'Playing', eq: 'Equalizer', crush: 'Crush', swirl: 'Swirl', echo: 'Echo', room: 'Room', out: 'Out', depth: 'Depth' };
 function strips() {
   const now = [...$('mixer').children];
   for (let n = 1; n <= 7; n++) {
@@ -140,10 +265,10 @@ function drawShape() {
   box.setAttribute('d', `M0 54L${p.join('L')}L300 54Z`);
 }
 /** The whole table, wave behind wave, and where the voices stand in it. */
-function drawTable() {
+function drawTable(seen = null) {
   const c = document.querySelector('.table');
   if (!c) return;
-  const g = o => val(`${layer}.${o}`), d = Math.min(2, devicePixelRatio || 1), w = c.width = Math.round(c.clientWidth * d), h = c.height = Math.round(c.clientHeight * d), x = c.getContext('2d');
+  const g = o => seen && (o === 'place' || o === 'warp_by') ? seen[core.by[`${layer}.${o}`].at] : val(`${layer}.${o}`), d = Math.min(2, devicePixelRatio || 1), w = c.width = Math.round(c.clientWidth * d), h = c.height = Math.round(c.clientHeight * d), x = c.getContext('2d');
   const line = (place, colour, wide) => {
     const v = core.wave(g('table'), place, g('warp'), g('warp_by')), left = w * (0.04 + 0.2 * place), y = h * (0.76 - 0.5 * place), wd = w * 0.72;
     x.beginPath();
@@ -170,7 +295,7 @@ function tuner() {
     el('div', { className: 'row' }, b('−1', 'A semitone lower', step(-1)), b('To note', 'Exactly onto the nearest note', () => turn(id, note(val(id)).hz)), b('+1', 'A semitone higher', step(1)))));
 }
 function build() {
-  faces.clear();
+  faces.clear(); lives.clear(); spots.clear(); still = false;
   strips();
   const kind = KINDS[val(`${layer}.kind`)];
   $('which').textContent = `Layer ${layer}`;
@@ -189,14 +314,14 @@ function build() {
     $('layer').replaceChildren(...racks);
     drawShape(); tune(); drawTable();
   }
-  $('movers').replaceChildren(...['lfo1', 'lfo2', 'lfo3', 'sweep'].map(g => rack(NAMES[g], groups[g].map(control))));
+  $('movers').replaceChildren(...['lfo1', 'lfo2', 'lfo3', 'env1', 'env2', 'sweep'].map(g => rack(NAMES[g], groups[g].map(control), g.startsWith('lfo') ? [wobble(g)] : [])));
   $('whole').replaceChildren(...['depth', 'play', 'eq', 'swirl', 'echo', 'room', 'crush', 'out'].map(g => rack(NAMES[g], groups[g].filter(k => k.id !== 'level').map(control))));
-  moves(); inputs(); stack(); palette();
+  moves(); inputs(); stack(); palette(); movebar();
 }
 const called = id => { const k = core.by[id]; return `${k.layer ? `Layer ${k.layer}` : NAMES[k.group]}: ${k.label}`; };
 function moves() {
   const routes = sound.routes ?? [], put = list => act({ act: 'routes', routes: list });
-  const names = [...(sound.inputs ?? []).map(i => i.name), ...core.list.sources], words = { lfo1: 'Wobble 1', lfo2: 'Wobble 2', lfo3: 'Wobble 3', sweep: 'Sweep', chance: 'Chance' };
+  const names = sources(), words = WORDS;
   const can = core.knobs.filter(k => !['choice', 'whole'].includes(k.curve) && (!k.layer || (val(`${k.layer}.kind`) && (!k.for || k.for.includes(KINDS[val(`${k.layer}.kind`)])))));
   $('routes').replaceChildren(...routes.map((r, i) => {
     const change = o => put(routes.map((x, j) => j === i ? { ...x, ...o } : x));
@@ -352,16 +477,31 @@ async function take(file) {
 }
 
 const loops = () => val('loops') > 0;
-async function play(semitones = 0) {
-  try { await out.start(semitones); } catch (e) { return toast(`No sound: ${e.message}`); }
-  playing = loops();
+let again = false, latched = false, stops = 0;
+/** Seconds between repeats: 0.06 to 4. */
+const every = () => 0.06 * (4 / 0.06) ** +$('often').querySelector('input').value;
+/** `held` is a key held down: it ends when the key is let go. */
+async function play(semitones = 0, held = false) {
+  const before = stops;
+  playing = loops() || again;
+  if (!held) latched = playing;
   button();
+  try { await (again ? out.repeat(every(), semitones) : out.start(semitones)); } catch (e) { playing = latched = false; button(); return toast(`No sound: ${e.message}`); }
+  // Let go before the browser had its sound ready: it would never end.
+  if (stops !== before && !playing) out.stop();
 }
-function stop() { out.stop(); playing = false; button(); }
+function stop() { stops++; out.stop(); playing = latched = false; button(); }
+/** A key is let go. What Play began goes on. */
+function release() { if (playing && !latched) stop(); }
+function repeats() {
+  $('often').querySelector('output').textContent = every() < 1 ? `${Math.round(every() * 1000)} ms` : `${every().toFixed(2)} s`;
+  $('repeat').setAttribute('aria-pressed', again);
+}
 const button = () => { $('play').classList.toggle('on', playing); $('play').firstChild.textContent = playing ? 'Stop' : loops() ? 'Start' : 'Play'; };
 const wave = new Float32Array(2048);
 function frame() {
   requestAnimationFrame(frame);
+  if (sound) live();
   const c = $('scope'), d = Math.min(2, devicePixelRatio || 1), w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const x = c.getContext('2d');
@@ -416,7 +556,7 @@ function news(m) {
   } else if (m.type === 'play') {
     Object.assign(told, m.inputs); inputs();
     if (out.ctx?.state !== 'running') { const b = el('button', {}, 'Hear it'); b.addEventListener('click', () => { $('toast').classList.remove('on'); play(); }); return toast('Claude wants to play you this.', b); }
-    play(); if (loops()) setTimeout(stop, m.held * 1000);
+    play(); if (playing) setTimeout(stop, m.held * 1000);
   } else if (m.type === 'tuning') { const t = $('tuning'); if (t && !m.over) t.textContent = `${m.before} → ${m.score}, ${m.tries} tries, ${Math.ceil(m.left)} s left`; }
   else if (m.type === 'sounds') shelves();
   else if (m.type === 'references') references();
@@ -466,15 +606,40 @@ $('wav').onclick = async () => {
 for (let n = -12; n <= 12; n++) {
   const black = [1, 3, 6, 8, 10].includes((n + 12) % 12), b = el('button', { className: `${black ? 'b' : ''}${n ? '' : ' zero'}`, title: n ? `${n > 0 ? '+' : ''}${n} semitones` : 'As made' });
   b.setAttribute('aria-label', b.title);
-  b.addEventListener('pointerdown', () => play(n)); b.addEventListener('pointerup', () => loops() && stop()); b.addEventListener('pointerleave', e => e.buttons && loops() && stop());
+  b.dataset.n = n;
+  if (n >= 0 && n < 12) b.append(el('span', {}, '1234567890−='[n]));
+  b.addEventListener('pointerdown', () => play(n, true)); b.addEventListener('pointerup', release); b.addEventListener('pointerleave', e => e.buttons && release());
   b.addEventListener('keydown', e => { if (e.key === 'Enter') play(n); });
   $('keys').append(b);
 }
+// The row of numbers plays the numbered notes, wherever they lie on the keyboard; so does the number pad.
+const ROW = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal'], down = new Map();
+const keyNote = e => { const i = ROW.indexOf(e.code.replace('Numpad', 'Digit')); return i < 0 ? null : i - (e.shiftKey ? 12 : 0); };
+const shine = (n, on) => $('keys').querySelector(`[data-n="${n}"]`)?.classList.toggle('on', on);
+const lift = code => {
+  if (!down.has(code)) return;
+  shine(down.get(code), false); down.delete(code);
+  // Another still held: back to that one, as on any synthesizer with one voice.
+  if (down.size) { if (loops() || again) play([...down.values()].at(-1), true); } else release();
+};
+addEventListener('keyup', e => lift(e.code));
+addEventListener('blur', () => [...down.keys()].forEach(lift));
+$('repeat').onclick = () => { const was = playing; again = !again; repeats(); if (again) play(); else if (was) stop(); };
+$('often').querySelector('input').oninput = () => { repeats(); if (again && playing) out.repeat(every(), [...down.values()].at(-1) ?? 0); };
+repeats();
 addEventListener('keydown', e => {
   if ($('filebox').open) return;
+  const note = keyNote(e);
+  if (note != null && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches?.('input:not([type=range]),textarea')) {
+    e.preventDefault();
+    if (!e.repeat && !down.has(e.code)) { down.set(e.code, note); shine(note, true); play(note, true); }
+    return;
+  }
   const typing = e.target.matches?.('input:not([type=range]),textarea,select');
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? run.redo() : run.undo(); }
+  else if (e.key.toLowerCase() === 'r' && !typing && !e.repeat && !e.ctrlKey && !e.metaKey) $('repeat').click();
+  else if (e.key === 'Escape' && armed) { armed = null; build(); }
   else if (e.key === ' ' && !typing && !e.repeat) { e.preventDefault(); playing ? stop() : play(); }
 });
 // Space is for playing, also when a button was the last thing touched.

@@ -25,6 +25,8 @@ export function neat(core, s) {
   if (routes.length) out.routes = routes.map(r => ({ from: r.from, to: r.to, by: +(+r.by).toFixed(3) }));
   const prints = Object.entries(s.prints ?? {}).filter(([n]) => core.value(s, `${n}.kind`) === 6 || !(n >= 1 && n <= 6));
   if (prints.length) out.prints = Object.fromEntries(prints);
+  const curves = Object.entries(s.curves ?? {}).filter(([id]) => !core.by[`${id}.shape`] || core.value(s, `${id}.shape`) >= 6);
+  if (curves.length) out.curves = Object.fromEntries(curves.map(([id, points]) => [id, points.map(p => p.map(v => +(+v).toFixed(3)))]));
   if (s.stack?.length) out.stack = s.stack.map(o => ({ ...(o.from && { from: String(o.from) }), ...(o.level && { level: tidy(+o.level) }), ...(o.pitch && { pitch: tidy(+o.pitch) }), ...(o.delay && { delay: tidy(+o.delay) }), ...(o.off && { off: true }), sound: neat(core, o.sound) }));
   return out;
 }
@@ -93,6 +95,13 @@ export class Bench {
     next.routes = (next.routes ?? []).map(r => ({ ...r, from: now(r.from) })).filter(r => r.from);
     this.#put(next, who, 'inputs: ' + (names.join(', ') || 'none'), 'inputs');
   }
+  /** A wobble as it is drawn: points [when, how high], 0 to 1 and -1 to 1. */
+  curve(id, points, who, why) {
+    const next = clone(this.sound);
+    if (!(this.core.value(next, `${id}.shape`) >= 6)) next.knobs[`${id}.shape`] = 'drawn';
+    (next.curves ??= {})[id] = points;
+    this.#put(next, who, why || `drew ${id}`, `curve ${id}`);
+  }
   /** The sounds that lie on this one: a new list for the old. */
   stack(list, who, why) {
     const next = { ...clone(this.sound), stack: list }, had = (next.inputs ?? []).map(i => i.name);
@@ -147,6 +156,7 @@ export class Bench {
       case 'knobs': return this.knobs(o.knobs, who, o.why);
       case 'routes': return this.routes(o.routes, who);
       case 'inputs': return this.inputs(o.inputs, who);
+      case 'curve': return this.curve(o.id, o.points, who);
       case 'stack': return this.stack(o.stack, who, o.why);
       case 'words': return this.words(o, who);
       case 'print': return this.print(o.layer, o.print, who);

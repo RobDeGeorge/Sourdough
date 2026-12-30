@@ -105,13 +105,21 @@ table! { WHOLE, WHOLES, W:
     vary_level = k("play", "vary_level", "Vary level", "dB", [0.0, 12.0, 0.0], Line, "Each play is up to this much softer");
     vary_time = k("play", "vary_time", "Vary time", "", [0.0, 0.5, 0.0], Line, "Each play is up to this share longer or shorter");
     lfo1_rate = k("lfo1", "lfo1.rate", "Rate", "Hz", [0.05, 60.0, 5.0], Log, "How fast the first wobble goes");
-    lfo1_shape = k("lfo1", "lfo1.shape", "Shape", "", [0.0, 1.0, 0.0], Choice, "wander is a slow random drift, steps jump").pick(&["sine", "triangle", "saw", "square", "steps", "wander"]);
+    lfo1_shape = k("lfo1", "lfo1.shape", "Shape", "", [0.0, 1.0, 0.0], Choice, "wander is a slow random drift, steps jump, drawn is as you draw it").pick(&["sine", "triangle", "saw", "square", "steps", "wander", "drawn", "drawn smooth"]);
     lfo2_rate = k("lfo2", "lfo2.rate", "Rate", "Hz", [0.05, 60.0, 0.7], Log, "How fast the second wobble goes");
-    lfo2_shape = k("lfo2", "lfo2.shape", "Shape", "", [0.0, 1.0, 5.0], Choice, "wander is a slow random drift, steps jump").pick(&["sine", "triangle", "saw", "square", "steps", "wander"]);
+    lfo2_shape = k("lfo2", "lfo2.shape", "Shape", "", [0.0, 1.0, 5.0], Choice, "wander is a slow random drift, steps jump, drawn is as you draw it").pick(&["sine", "triangle", "saw", "square", "steps", "wander", "drawn", "drawn smooth"]);
     lfo3_rate = k("lfo3", "lfo3.rate", "Rate", "Hz", [0.05, 60.0, 17.0], Log, "How fast the third wobble goes");
-    lfo3_shape = k("lfo3", "lfo3.shape", "Shape", "", [0.0, 1.0, 5.0], Choice, "wander is a slow random drift, steps jump").pick(&["sine", "triangle", "saw", "square", "steps", "wander"]);
+    lfo3_shape = k("lfo3", "lfo3.shape", "Shape", "", [0.0, 1.0, 5.0], Choice, "wander is a slow random drift, steps jump, drawn is as you draw it").pick(&["sine", "triangle", "saw", "square", "steps", "wander", "drawn", "drawn smooth"]);
     sweep_rise = k("sweep", "sweep.rise", "Rise", "s", [0.001, 10.0, 0.01], Log, "How long the sweep takes to climb from 0 to 1 after the start");
     sweep_fall = k("sweep", "sweep.fall", "Fall", "s", [0.003, 10.0, 0.4], Log, "How long it takes to die away again; at 10 s it stays up");
+    env1_attack = k("env1", "env1.attack", "Attack", "s", [0.001, 10.0, 0.05], Log, "How long the first envelope takes to climb");
+    env1_decay = k("env1", "env1.decay", "Decay", "s", [0.005, 15.0, 0.6], Log, "How long it then falls");
+    env1_sustain = k("env1", "env1.sustain", "Sustain", "", [0.0, 1.0, 0.0], Line, "Where it stops while the sound is held");
+    env1_release = k("env1", "env1.release", "Release", "s", [0.005, 15.0, 0.4], Log, "How long it falls once let go");
+    env2_attack = k("env2", "env2.attack", "Attack", "s", [0.001, 10.0, 0.5], Log, "How long the second envelope takes to climb");
+    env2_decay = k("env2", "env2.decay", "Decay", "s", [0.005, 15.0, 0.6], Log, "How long it then falls");
+    env2_sustain = k("env2", "env2.sustain", "Sustain", "", [0.0, 1.0, 1.0], Line, "Where it stops while the sound is held");
+    env2_release = k("env2", "env2.release", "Release", "s", [0.005, 15.0, 0.4], Log, "How long it falls once let go");
     eq_low = k("eq", "eq.low", "Low", "dB", [-24.0, 18.0, 0.0], Line, "Everything under about 200 Hz");
     eq_mid = k("eq", "eq.mid", "Mid", "dB", [-24.0, 18.0, 0.0], Line, "A broad hump or hollow");
     eq_mid_at = k("eq", "eq.mid_at", "Mid at", "Hz", [150.0, 8000.0, 1000.0], Log, "Where the hump sits");
@@ -138,6 +146,9 @@ table! { WHOLE, WHOLES, W:
     out_squash = k("out", "out.squash", "Squash", "", [0.0, 1.0, 0.0], Line, "Evens out loud and soft: denser, bigger");
     out_low_cut = k("out", "out.low_cut", "Low cut", "Hz", [10.0, 2000.0, 20.0], Log, "Takes away what lies under this");
     out_width = k("out", "out.width", "Width", "", [0.0, 2.0, 1.0], Line, "0 is mono, 1 as made. The game places a sound in the world, so what must be placed exactly should be narrow");
+    lfo1_once = k("lfo1", "lfo1.once", "Goes", "", [0.0, 1.0, 0.0], Choice, "Round and round, or once a play and then it stays where it ended").pick(&["round", "once"]);
+    lfo2_once = k("lfo2", "lfo2.once", "Goes", "", [0.0, 1.0, 0.0], Choice, "Round and round, or once a play and then it stays where it ended").pick(&["round", "once"]);
+    lfo3_once = k("lfo3", "lfo3.once", "Goes", "", [0.0, 1.0, 0.0], Choice, "Round and round, or once a play and then it stays where it ended").pick(&["round", "once"]);
 }
 
 table! {
@@ -221,7 +232,7 @@ pub fn find(id: &str) -> Option<usize> {
 }
 
 /// What can move a knob by itself, after the inputs. An input goes by its own name.
-pub const SOURCES: [&str; 5] = ["lfo1", "lfo2", "lfo3", "sweep", "chance"];
+pub const SOURCES: [&str; 7] = ["lfo1", "lfo2", "lfo3", "sweep", "chance", "env1", "env2"];
 
 /// The whole list as JSON, for whoever is not Rust.
 pub fn schema() -> String {
@@ -232,7 +243,7 @@ pub fn schema() -> String {
         routes: usize,
         stack: usize,
         bands: Vec<f32>,
-        sources: [&'static str; 5],
+        sources: [&'static str; SOURCES.len()],
         whole: &'static [Knob],
         layer: &'static [Knob],
     }

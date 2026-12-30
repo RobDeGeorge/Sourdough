@@ -20,7 +20,7 @@ saved: its own `sounds/`. With several working folders, start `server.js` in the
 
 ## What a sound is
 A small file in `sounds/`: only the knobs that were turned. Six layers (tone, noise, fm, struck, sparks, print, plaits, wave), each with a note that bends,
-a shape in time, a filter and grit; then equalizer, crush, swirl, echo, depth, room and out. *Routes* let a wobble, chance or the game turn a knob.
+a shape in time, a filter and grit; then equalizer, crush, swirl, echo, depth, room and out. *Wobbles* can be drawn by hand (`curves`), go round or run once. *Routes* let a wobble, an envelope, chance or the game turn a knob.
 *Inputs* are what the game turns while it plays: `power` of a thruster, `charge` of a rifle.
 
 Up to four other whole sounds can lie *on top* (`stack`), each with its own layers and effects, level, pitch and delay. They are copied into the
