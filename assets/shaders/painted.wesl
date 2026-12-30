@@ -899,7 +899,10 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
                 // The large ones are torn by the smaller, so that no edge runs on for long.
                 var tussocks = (smoothstep(-0.70, 0.32, large + 0.75 * middle * seen.y + 0.35 * little) - 0.66) * 0.62 * seen.x;
                 tussocks += (smoothstep(-0.70, 0.32, middle + 0.8 * little) - 0.66) * 0.50 * seen.y + little * 0.20;
-                tussocks = clamp(tussocks * mix(0.60, 1.0, company) * come, -0.55, 0.36);
+                // Many here and few there, not all of them equally dark; and on dry turf they are pale, or they stand on it like camouflage.
+                let dry_turf = smoothstep(-0.20, 0.50, broad + mid * 0.45);
+                tussocks *= mix(0.38, 1.0, company) * mix(1.0, 0.62, max(dry_turf, dry)) * clamp(0.90 + 0.55 * growth, 0.55, 1.25);
+                tussocks = clamp(tussocks * come, -0.55, 0.36);
                 // The tops are drier than what lies deep.
                 c *= 1.0 + tussocks * select(vec3<f32>(1.0), vec3<f32>(1.22, 1.08, 0.80), tussocks > 0.0);
             }
