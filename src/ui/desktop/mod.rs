@@ -6,6 +6,7 @@
 mod build;
 mod chart;
 mod console;
+mod dev;
 mod curtain;
 mod here;
 mod finer;
@@ -100,7 +101,7 @@ impl Plugin for DesktopUiPlugin {
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
             .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, (place::PlacePlugin, rate::RatePlugin, waves::WavesPlugin), studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
-            .add_plugins(build::BuildPlugin)
+            .add_plugins((build::BuildPlugin, dev::DevPlugin))
             .add_plugins((figure::FigurePlugin, flesh::FleshPlugin, maker::MakerPlugin, whole::WholePlugin))
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
@@ -211,6 +212,7 @@ fn press_keys(
 ) {
     let mut asked: Vec<Act> = acts.read().copied().collect();
     let escape = keys.just_pressed(KeyCode::Escape);
+    let f1 = keys.just_pressed(KeyCode::F1) && menu.dev;
     let left = focus.read().filter(|f| !f.focused).count() > 0 && !unattended();
     // A slow picture can bring the Esc that shuts a panel and the next key together: that key
     // counts as pressed after it.
@@ -233,6 +235,9 @@ fn press_keys(
             } else if keys.just_pressed(KeyCode::KeyB) {
                 menu.turn_to(Page::Board);
                 *panel = Panel::Paused;
+            } else if f1 {
+                menu.turn_to(Page::Dev);
+                *panel = Panel::Paused;
             } else if keys.just_pressed(KeyCode::KeyM) {
                 game.write(ToGame::Placing);
             } else if keys.just_pressed(KeyCode::KeyJ) {
@@ -250,7 +255,8 @@ fn press_keys(
                 }
             }
         }
-        Panel::Paused if escape => asked.push(Act::Resume),
+        Panel::Paused if escape || f1 && menu.page == Page::Dev => asked.push(Act::Resume),
+        Panel::Paused if f1 => menu.turn_to(Page::Dev),
         Panel::Person if escape => *panel = Panel::None,
         Panel::Picture if escape || mouse.just_pressed(MouseButton::Left) => *panel = Panel::Paused,
         _ => {}

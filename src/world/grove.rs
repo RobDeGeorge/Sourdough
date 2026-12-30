@@ -25,6 +25,7 @@ use super::timber::Timber;
 use super::strewn::{Rule, Stands, strewn};
 use super::through::Through;
 use super::tiles::{Behind, EARLY_HANDS, Kept, Land, MORE_UNSEEN, Plan, Raw, Square, eye};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::player::motion::Motion;
 use crate::state::AppState;
@@ -492,7 +493,7 @@ fn stand(
         let ones = grown.ones.into_iter().map(|(model, place)| One { model, at: place.with_translation(place.translation + corner), level: usize::MAX, parts: vec![], solid: None });
         let mut made = Made { drawn: vec![], ones: ones.collect() };
         for (paint, mesh, size) in grown.heaps {
-            let part = commands.spawn((InArea, Name::new("Grove"), FarShade, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(corner), Visibility::default())).id();
+            let part = commands.spawn(((InArea, Layer::Trees), Name::new("Grove"), FarShade, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(corner), Visibility::default())).id();
             // Or Bevy measures it, twice, while everybody waits.
             if let Some(size) = size {
                 commands.entity(part).insert((size, NoAutoAabb));
@@ -570,7 +571,7 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
         if now != one.level {
             one.parts.drain(..).for_each(|e| commands.entity(e).despawn());
             for (mesh, paint) in &model.levels[now] {
-                let mut part = commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, Visibility::default()));
+                let mut part = commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, Visibility::default()));
                 match now {
                     0 => _ = part.insert(NotShadowCaster),
                     1 if !far_shade => (),
@@ -582,14 +583,14 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
             // and nobody counts the leaves of a shadow.
             if now == 0 && !far_shade {
                 for (mesh, paint) in &model.levels[1] {
-                    one.parts.push(commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, SHADOW_ONLY)).id());
+                    one.parts.push(commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, SHADOW_ONLY)).id());
                 }
             }
             one.level = now;
         }
         // What you would step over is not in the way.
         if away < SOLID && one.solid.is_none() && large > 0.3 {
-            one.solid = model.solid.clone().map(|c| commands.spawn((InArea, RigidBody::Static, c, one.at)).id());
+            one.solid = model.solid.clone().map(|c| commands.spawn(((InArea, Layer::Trees), RigidBody::Static, c, one.at)).id());
         } else if away > SOLID * 1.3
             && let Some(solid) = one.solid.take()
         {

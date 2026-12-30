@@ -19,6 +19,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::world::layers::Layer;
 use crate::messages::ToGame;
 use crate::world::boat::Boat;
 use crate::world::ship::Ship;
@@ -957,7 +958,7 @@ pub(super) fn ring(
         if brush.on {
             let look = looks.add(StandardMaterial { unlit: true, fog_enabled: false, cull_mode: None, ..default() });
             let mesh = meshes.add(Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()));
-            commands.spawn((InArea, Ring, Name::new("Brush_Ring"), Mesh3d(mesh), MeshMaterial3d(look), Transform::default(), Visibility::Hidden, NotShadowCaster, bevy::camera::visibility::NoFrustumCulling));
+            commands.spawn(((InArea, Layer::Things), Ring, Name::new("Brush_Ring"), Mesh3d(mesh), MeshMaterial3d(look), Transform::default(), Visibility::Hidden, NotShadowCaster, bevy::camera::visibility::NoFrustumCulling));
         }
         return;
     };

@@ -13,7 +13,7 @@ use sound_bench::{Patch, Player};
 
 use super::nature::{loud, somewhere};
 use super::synth::Engine;
-use crate::messages::WayTo;
+use crate::messages::{Click, WayTo};
 
 /// One of its sounds: its file, what the game turns in it, how many at once, and how loud it goes into ours. That was set beside
 /// those of before: `beside_those_of_before`.
@@ -36,9 +36,16 @@ const ASHORE: usize = 4;
 /// A portal that stands open; and what sounds once of the portal gun and the rifle: its name in the game, how far it carries, how
 /// large it is. They follow the ship's in `ALL`, in this order.
 const GATE: usize = 5;
+/// Switches (note 112) and the menu (note 113): by the ear, at no place in the world. They follow the guns in `ALL`.
+const SMALL: [&str; 8] = ["lamp_click", "relay_click", "lantern_wheel", "ui_tick", "ui_key", "ui_slide", "ui_no", "ui_breath"];
+const SWITCHES: usize = GATE + 1 + GUNS.len();
+/// The least time from one tick of the menu to the next, and from one notch of a slider; so long after the last it is at its full strength.
+const TICKS: f64 = 1.0 / 12.0;
+const NOTCHES: f64 = 1.0 / 25.0;
+const RESTED: f64 = 0.35;
 const GUNS: [(&str, f32, f32); 6] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
-static ALL: [Made; 6 + GUNS.len()] = [
+static ALL: [Made; 6 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: ["heat", "", ""], voices: 4, level: 0.7, ship: false, lean: false },
     // Its coals lie under it, so it is the whole forge.
     Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: ["press", "draw", ""], voices: 2, level: 3.2, ship: false, lean: false },
@@ -52,6 +59,14 @@ static ALL: [Made; 6 + GUNS.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/portal_no.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/portal_through.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/laser_rifle.json"), turns: ["", "", ""], voices: 3, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/lamp_click.json"), turns: ["off", "", ""], voices: 3, level: 0.5, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/relay_click.json"), turns: ["off", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/lantern_wheel.json"), turns: ["off", "", ""], voices: 2, level: 0.5, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_tick.json"), turns: ["", "", ""], voices: 3, level: 0.25, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_key.json"), turns: ["back", "", ""], voices: 3, level: 0.4, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_slide.json"), turns: ["value", "", ""], voices: 3, level: 0.3, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_no.json"), turns: ["", "", ""], voices: 2, level: 0.35, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_breath.json"), turns: ["shut", "", ""], voices: 2, level: 0.3, ship: false, lean: false },
 ];
 /// How far they carry, in metres: at so many a fifth is left.
 const IRON: f32 = 45.0;
@@ -191,6 +206,11 @@ fn breath(since: f32) -> Option<[f32; 2]> {
     }
 }
 
+/// How much louder a light blade is made: it has none of a hammer's low rush, and was lost in the yard. Weight: 0 a sword, 1 a hammer.
+fn light(weight: f32) -> f32 {
+    1.0 + 0.8 * (1.0 - weight.clamp(0.0, 1.0))
+}
+
 pub struct Bench {
     told: [Arc<Told>; ALL.len()],
     ids: [SoundId; ALL.len()],
@@ -202,6 +222,8 @@ pub struct Bench {
     ship: Engine,
     boarded: f32,
     now: f64,
+    /// When the menu ticked last.
+    ticked: f64,
 }
 
 impl Bench {
@@ -221,7 +243,7 @@ impl Bench {
             }
         }
         let ids = ids.try_into().map_err(|_| "not all are there")?;
-        Ok(Self { told, ids, blown: None, still: None, ship: Engine::default(), boarded: 0.0, now: 0.0 })
+        Ok(Self { told, ids, blown: None, still: None, ship: Engine::default(), boarded: 0.0, now: 0.0, ticked: -1.0 })
     }
 
     /// They die away, and are taken apart where nobody waits.
@@ -287,6 +309,45 @@ impl Bench {
         }
     }
 
+    /// Whether it has that small sound. `turn` goes to its one input.
+    pub fn strikes(&mut self, engine: &mut Control, what: &str, turn: f32, times: f32) -> bool {
+        let Some(n) = SMALL.iter().position(|s| *s == what).map(|i| SWITCHES + i) else { return false };
+        if times.is_finite() && times > 0.0 {
+            self.told[n].turns[0].set(if turn.is_finite() { turn.clamp(0.0, 1.0) } else { 0.0 });
+            engine.place(self.ids[n], Place::everywhere().volume(loud(ALL[n].level * times)));
+            // It has to be there before it sounds.
+            engine.update();
+            self.told[n].struck.fetch_add(1, Release);
+        }
+        true
+    }
+
+    /// Whoever sweeps over many lines hears few ticks, and the quicker the softer.
+    pub fn click(&mut self, engine: &mut Control, kind: Click, times: f32, now: f64) {
+        let since = now - self.ticked;
+        let least = match kind {
+            Click::Hover => TICKS,
+            Click::Slide(_) => NOTCHES,
+            _ => 0.0,
+        };
+        // A clock that began anew is not waited for.
+        if (0.0..least).contains(&since) {
+            return;
+        }
+        self.ticked = now;
+        let rested = if (0.0..RESTED).contains(&since) { 0.35 + 0.65 * (since / RESTED) as f32 } else { 1.0 };
+        let (what, turn, much) = match kind {
+            Click::Hover => ("ui_tick", 0.0, rested),
+            Click::Slide(to) => ("ui_slide", to, 0.5 + 0.5 * rested),
+            Click::Choose => ("ui_key", 0.0, 1.0),
+            Click::Back => ("ui_key", 1.0, 1.0),
+            Click::No => ("ui_no", 0.0, 1.0),
+            Click::Open => ("ui_breath", 0.0, 1.0),
+            Click::Shut => ("ui_breath", 1.0, 1.0),
+        };
+        self.strikes(engine, what, turn, times * much);
+    }
+
     pub fn swing(&mut self, engine: &mut Control, fast: f32, weight: f32, times: f32) {
         let told = &self.told[BLADE];
         told.turns[0].set(fast);
@@ -295,7 +356,7 @@ impl Bench {
             self.still = None;
             if !told.goes.load(Relaxed) {
                 // Before one's own face, and on all sides.
-                engine.place(self.ids[BLADE], Place::at([0.0, -0.2, 0.0]).reach(4.0).size(1.5).volume(loud(ALL[BLADE].level * times)));
+                engine.place(self.ids[BLADE], Place::at([0.0, -0.2, 0.0]).reach(4.0).size(1.5).volume(loud(ALL[BLADE].level * light(weight) * times)));
                 engine.update();
                 told.goes.store(true, Release);
             }
@@ -523,6 +584,63 @@ mod tests {
         };
         let (slow, fast) = (of(0.3), of(1.0));
         assert!(fast > slow + 6.0 && fast > -50.0, "{slow} {fast}");
+    }
+
+    /// Between a voice's lows and the hiss of the trees, where the ear looks for it, a sword is no softer than a hammer.
+    #[test]
+    fn a_sword_is_heard_as_well_as_a_hammer() {
+        let of = |weight: f32| {
+            let [l, _] = heard(1.0, |t, b| b.swing(if t < 0.2 { 0.7 * (t / 0.2 * std::f32::consts::PI).sin() } else { 0.0 }, weight, 1.0));
+            // One pole each: over 300 Hz, under 6000.
+            let k = |hz: f32| 1.0 - (-std::f32::consts::TAU * hz / RATE as f32).exp();
+            let (mut low, mut soft) = (0.0, 0.0);
+            let band: Vec<f32> = l[..RATE * 3 / 10].iter().map(|v| {
+                low += (v - low) * k(300.0);
+                soft += (v - low - soft) * k(6000.0);
+                soft
+            }).collect();
+            level(&band)
+        };
+        let (sword, hammer) = (of(0.0), of(1.0));
+        println!("sword {sword:.1}, hammer {hammer:.1}");
+        assert!((-1.0..6.0).contains(&(sword - hammer)), "sword {sword}, hammer {hammer}");
+    }
+
+    /// Each small sound is heard, is soft beside a gun, is over soon, and is another each time.
+    #[test]
+    fn switches_and_menu_are_heard_and_short() {
+        use Click::*;
+        let of = |kind: Click| heard(1.5, |t, b| if t == 0.1 { b.bench.click(&mut b.engine, kind, 1.0, t as f64) });
+        let sums = |l: &[f32]| level(&l[RATE / 10..RATE * 3 / 10]);
+        for kind in [Hover, Choose, Back, Slide(0.1), Slide(0.9), No, Open, Shut] {
+            let [l, _] = of(kind);
+            println!("{kind:?} {:.1}, peak {:.3}", sums(&l), l.iter().fold(0f32, |a, x| a.max(x.abs())));
+            assert!((-75.0..-28.0).contains(&sums(&l)), "{kind:?}: {}", sums(&l));
+            assert!(level(&l[RATE..]) < -80.0, "{kind:?} goes on: {}", level(&l[RATE..]));
+        }
+        assert!(sums(&of(Hover)[0]) < sums(&of(Choose)[0]) - 5.0, "to pass over a line is softer than to choose it");
+        for what in &SMALL[..3] {
+            let [l, _] = heard(4.0, |t, b| if [0.1, 2.1].contains(&t) { assert!(b.bench.strikes(&mut b.engine, what, (t > 1.0) as u8 as f32, 1.0)) });
+            let (on, off) = (&l[RATE / 10..RATE / 2], &l[RATE * 21 / 10..RATE * 5 / 2]);
+            println!("{what} on {:.1}, off {:.1}", level(on), level(off));
+            assert!(level(on) > -65.0 && level(off) > -65.0 && level(&l[RATE * 3 / 2..RATE * 2]) < -80.0, "{what}");
+            assert!(on.iter().zip(off).any(|(a, b)| (a - b).abs() > 1e-3), "{what} is the same on and off");
+        }
+    }
+
+    /// Fifty lines in half a second are few ticks; and what is no number is no trouble.
+    #[test]
+    fn a_sweep_over_the_menu_does_not_rattle() {
+        let (mut desk, _mixer) = desk();
+        for n in 0..50 {
+            desk.bench.click(&mut desk.engine, Click::Hover, 1.0, n as f64 * 0.01);
+        }
+        let ticks = desk.bench.told[SWITCHES + 3].struck.load(Relaxed);
+        assert!((5..=7).contains(&ticks), "{ticks}");
+        desk.bench.click(&mut desk.engine, Click::Slide(f32::NAN), f32::NAN, f64::NAN);
+        for (n, what) in SMALL.iter().enumerate() {
+            assert!(ALL[SWITCHES + n].file.contains("\"name\"") && !what.is_empty());
+        }
     }
 
     fn flies(power: f32, aboard: bool, boost: bool) -> Engine {
