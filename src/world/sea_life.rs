@@ -31,7 +31,6 @@ use super::origin::Origin;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use super::tiles::{Land, Plan, Raw};
-use crate::world::layers::Layer;
 use crate::area::{CurrentArea, FIRST_SPAWN, InArea};
 use crate::state::AppState;
 use crate::switches::Switches;
@@ -1122,7 +1121,7 @@ fn pack(grown: Grown) -> Vec<Patch> {
 /// `moved` is from the world to where it is drawn now.
 fn show(commands: &mut Commands, meshes: &mut Assets<Mesh>, paints: &Paints, patch: Patch, moved: Vec3) {
     commands.spawn((
-        (InArea, Layer::Plants),
+        (InArea, crate::world::layers::Layer::Plants),
         NotShadowCaster,
         Mesh3d(meshes.add(patch.mesh)),
         MeshMaterial3d(if patch.layer.afloat() { paints.water.clone() } else { paints.shore.clone() }),
