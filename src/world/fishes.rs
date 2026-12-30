@@ -23,6 +23,7 @@ use super::shoal::{Around, FishMaterial, Heart, SHOALS, Water};
 use super::surf::Surf;
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -527,7 +528,7 @@ fn live(
         }
         let Some(look) = fishes.looks.iter().find(|l| l.file == kind.file) else { return };
         for (i, f) in group.iter().flat_map(|g| g.fish.iter().enumerate()) {
-            commands.spawn((InArea, OfGroup(n, i), NotShadowCaster, NoFrustumCulling, Mesh3d(look.shapes[1].clone()), MeshMaterial3d(look.paint.clone()), MeshTag::new(f.tag()), f.placed(kind), Visibility::Hidden));
+            commands.spawn(((InArea, Layer::Animals), OfGroup(n, i), NotShadowCaster, NoFrustumCulling, Mesh3d(look.shapes[1].clone()), MeshMaterial3d(look.paint.clone()), MeshTag::new(f.tag()), f.placed(kind), Visibility::Hidden));
         }
         fishes.groups[n] = group;
         return;
