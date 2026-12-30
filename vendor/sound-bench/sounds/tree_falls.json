@@ -24,7 +24,7 @@
   ],
   "knobs": {
     "level": -5,
-    "hold": 3.4,
+    "hold": 7,
     "vary_pitch": 2,
     "vary_level": 2,
     "vary_time": 0,
@@ -92,7 +92,12 @@
     "5.q": 0.7,
     "5.attack": 0.92,
     "5.stay": 0.1,
-    "5.decay": 0.5
+    "5.decay": 0.5,
+    "1.release": 0.45,
+    "2.release": 0.45,
+    "3.release": 0.45,
+    "4.release": 0.45,
+    "5.release": 0.45
   },
   "routes": [
     {
