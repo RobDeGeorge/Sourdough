@@ -18,6 +18,7 @@ use super::surf::Surf;
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
 use super::yard;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
@@ -82,7 +83,7 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
         return;
     }
     let home = (HOME - origin.patterns()).extend(middle - 1.0).xzy();
-    commands.spawn((InArea, Mermaid, Transform::default(), Visibility::Hidden));
+    commands.spawn(((InArea, Layer::People), Mermaid, Transform::default(), Visibility::Hidden));
     commands.insert_resource(Her { moves: Animal::new(Beast::Mermaid, home, SEED), file: assets.load(FILE), paints: Vec::new(), heights: Heights::default(), before: None, stands: 0.0, evening: None });
 }
 

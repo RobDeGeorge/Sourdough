@@ -25,6 +25,7 @@ use super::painted::{Painted, PaintedLight};
 use super::tiles::Firm;
 use super::tiles::brush::{Moved, Stroke};
 use super::yard;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::messages::{ToGame, ToUi};
 use crate::player::Player;
@@ -431,7 +432,7 @@ fn arrive(
         }
         paints
     }).clone();
-    let root = commands.spawn((InArea, Name::new(format!("Thing_{name}")), Transform::default(), Visibility::Hidden)).id();
+    let root = commands.spawn(((InArea, Layer::Things), Name::new(format!("Thing_{name}")), Transform::default(), Visibility::Hidden)).id();
     let mut put = Put { name: name.clone(), foot: thing.high, thing, path, raised: 0.0, shapes: vec![], shells: vec![], weight: 0, reach: [Vec3::INFINITY, Vec3::NEG_INFINITY] };
     let names: HashSet<&str> = gltf.nodes.iter().filter_map(|n| nodes.get(n)).map(|n| n.name.as_str()).collect();
     let (mut lit, mut pieces) = (None, 0);
@@ -609,7 +610,7 @@ fn harden(mut commands: Commands, all: Res<Placed>, player: Query<&Motion, With<
             continue;
         }
         some -= 1;
-        let shells = put.shapes.iter().zip(places).map(|((shape, _), at)| commands.spawn((InArea, Shell(entity), Name::new("Thing_Shell"), RigidBody::Static, shape.clone(), at)).id()).collect();
+        let shells = put.shapes.iter().zip(places).map(|((shape, _), at)| commands.spawn(((InArea, Layer::Things), Shell(entity), Name::new("Thing_Shell"), RigidBody::Static, shape.clone(), at)).id()).collect();
         // Not a change of the thing itself.
         put.bypass_change_detection().shells = shells;
     }

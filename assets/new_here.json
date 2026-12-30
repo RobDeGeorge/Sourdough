@@ -1,0 +1,46 @@
+[
+ {
+  "name": "The Ship",
+  "what": "220 km/h with Shift. Left or right twice is a barrel roll. Bow down into the sea and she dives; or float, let go, then hold down. She is solid all over, blades and shots meet her, and her engines sound new.",
+  "place": [
+   [
+    -5.2,
+    2.6,
+    -0.4
+   ],
+   [
+    -9.5,
+    2.0,
+    2.5
+   ]
+  ]
+ },
+ {
+  "name": "In Your Hands",
+  "what": "What you hold goes down before the next comes up, each in its own way. Change quickly, and it breaks off cleanly. The sword hangs here.",
+  "place": [
+   [
+    58.2,
+    6.5,
+    111.6
+   ],
+   [
+    56.6,
+    7.4,
+    113.4
+   ]
+  ]
+ },
+ {
+  "name": "Your Bag",
+  "what": "I opens it. Look at a thing and press G to take it along; 1 to 9 bring it into your hand."
+ },
+ {
+  "name": "Back on Top",
+  "what": "Whoever ends up under the ground is put back on top of it at once. And the cleft in the cellar under the lighthouse lets you out again."
+ },
+ {
+  "name": "This Page",
+  "what": "F1 opens it from anywhere, and the world goes on behind it. Feel has the ship's speed, push and rolls, and how loud her burner is, to move while you fly."
+ }
+]
