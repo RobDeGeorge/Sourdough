@@ -1,7 +1,11 @@
 [
  {
+  "name": "Menus and Writing",
+  "what": "Choose any graphics level: the menus, the map and all writing stay as large and as sharp as they were."
+ },
+ {
   "name": "The Smithy",
-  "what": "Sword, axe, hammer, and the rifle and portal gun beside them. Strike the anvil: it rings with the new sounds.",
+  "what": "The forge can be heard: the coals, and the bellows when they breathe.",
   "place": [
    [
     56.4,
@@ -16,36 +20,24 @@
   ]
  },
  {
-  "name": "The Hearth",
-  "what": "The fire's shadows hold still when it only glows.",
+  "name": "Far Slopes",
+  "what": "Grass seen from afar has tussocks and hollows instead of soft patches. Look for the switch \"far tussocks\" to compare.",
   "place": [
    [
-    3.6,
-    5.0,
-    7.6
+    -1.5,
+    2.9,
+    1.5
    ],
    [
-    5.6,
-    3.6,
-    8.8
+    9,
+    7,
+    12
    ]
   ]
  },
  {
-  "name": "The Falls",
-  "what": "The pool under the cliff mirrors the rock that stands round it.",
-  "place": [
-   [
-    3.8,
-    5.5,
-    153.7
-   ],
-   [
-    -1.7,
-    6.0,
-    145.0
-   ]
-  ]
+  "name": "Lamps and Menus",
+  "what": "F clicks when it lights your lamp, and the menus have sounds of their own."
  },
  {
   "name": "This Page",

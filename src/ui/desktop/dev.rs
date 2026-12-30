@@ -13,7 +13,7 @@ use super::keep::{Heading, Kept};
 use super::look::Act;
 use super::menu::{Item, Menu, Page, clock, day_words, next_day};
 use crate::dev::{DevList, DevTools, Tool};
-use crate::messages::ToGame;
+use crate::messages::{Click, ToGame, ToUi, ui_sound};
 use crate::switches::{Switches, assets_folder};
 use crate::world::layers::{Counted, Hidden, Layer};
 use crate::world::weather::Kind;
@@ -239,8 +239,13 @@ fn look_for(mut keys: MessageReader<KeyboardInput>, panel: Res<Panel>, menu: Res
     }
 }
 
-fn act(mut acts: MessageReader<Act>, mut commands: Commands, mut dev: ResMut<Dev>) {
+fn act(mut acts: MessageReader<Act>, mut commands: Commands, mut dev: ResMut<Dev>, mut ui: MessageWriter<ToUi>) {
     for act in acts.read() {
+        match *act {
+            Act::DevPart(_) | Act::Dev(..) => _ = ui.write(ui_sound(Click::Choose)),
+            Act::DevTo(_, part) => _ = ui.write(ui_sound(Click::Slide(f32::from(part) / 1000.0))),
+            _ => {}
+        }
         match *act {
             Act::DevPart(part) => {
                 (dev.open, dev.stale) = ((dev.open != Some(part)).then_some(part), true);
