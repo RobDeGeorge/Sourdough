@@ -33,7 +33,7 @@ fn tint_of(name: &str) -> Option<Vec3> {
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 #[bind_group_data(Wall)]
-struct GlassMaterial {
+pub(super) struct GlassMaterial {
     #[uniform(0)]
     tint: Vec4,
     #[uniform(100)]
@@ -43,7 +43,7 @@ struct GlassMaterial {
 /// Colouring what is behind it, or shining.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Wall {
+pub(super) struct Wall {
     colours: bool,
 }
 
