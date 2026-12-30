@@ -158,45 +158,60 @@ struct Travels {
     kept: [Vec<f32>; 2],
     at: usize,
     /// In samples; smoothed twice, for the distance is told in steps.
-    takes: [f32; 2],
-    /// So many samples are still under way.
-    left: usize,
+    takes: [f64; 2],
+    /// For so many samples the ship herself has been silent.
+    silent: usize,
+    /// Nobody listened for a while: what is kept here is of then.
+    lost: bool,
+    /// How loud what sets out now is: after such a while it begins softly.
+    sets_out: f32,
 }
 
 impl Travels {
     fn new(rate: f32) -> Self {
         let room = ((FURTHEST / AIR * rate) as usize + 1024).next_power_of_two();
-        Self { rate, kept: [vec![0.0; room], vec![0.0; room]], at: 0, takes: [0.0; 2], left: 0 }
+        Self { rate, kept: [vec![0.0; room], vec![0.0; room]], at: 0, takes: [0.0; 2], silent: usize::MAX, lost: false, sets_out: 1.0 }
     }
 
-    fn wants(&self, far: f32) -> f32 {
-        if far.is_finite() { far.clamp(0.0, FURTHEST) / AIR * self.rate } else { 0.0 }
+    fn wants(&self, far: f32) -> f64 {
+        if far.is_finite() { (far.clamp(0.0, FURTHEST) / AIR * self.rate) as f64 } else { 0.0 }
     }
 
-    /// She starts, or nobody listened for a while: nothing is under way.
+    /// Nothing is under way any more, and the way is as long as it is now.
     fn anew(&mut self, far: f32) {
         self.kept.iter_mut().for_each(|k| k.fill(0.0));
-        (self.takes, self.left) = ([self.wants(far); 2], 0);
+        (self.takes, self.silent, self.lost) = ([self.wants(far); 2], usize::MAX, false);
+    }
+
+    /// The last of it has come over.
+    fn over(&self) -> bool {
+        self.silent as f64 > self.takes[1] + 1.0
     }
 
     fn goes(&mut self, sides: [&mut [f32]; 2], far: f32, sounds: bool) {
-        let (want, k) = (self.wants(far), 1.0 - (-1.0 / (0.12 * self.rate)).exp());
-        let (long, room) = (sides[0].len(), self.kept[0].len());
+        let (want, k) = (self.wants(far), 1.0 - (-1.0 / (0.12 * self.rate as f64)).exp());
+        let room = self.kept[0].len();
+        if sounds {
+            self.silent = 0;
+        }
         // Nothing overtakes its own sound, whatever leaps the ship is told to make.
         let most = 0.4;
         let [l, r] = sides;
         for (l, r) in l.iter_mut().zip(r.iter_mut()) {
             self.takes[0] += ((want - self.takes[0]) * k).clamp(-most, most);
             self.takes[1] += ((self.takes[0] - self.takes[1]) * k).clamp(-most, most);
-            let (whole, part) = (self.takes[1].floor(), self.takes[1].fract());
+            let (whole, part) = (self.takes[1].floor(), self.takes[1].fract() as f32);
+            self.sets_out = (self.sets_out + RISES).min(1.0);
             for (side, kept) in [l, r].into_iter().zip(&mut self.kept) {
-                kept[self.at] = *side;
+                kept[self.at] = *side * self.sets_out;
                 let of = |n: usize| kept[(self.at + room - whole as usize - n) & (room - 1)];
                 *side = of(0) + (of(1) - of(0)) * part;
             }
             self.at = (self.at + 1) & (room - 1);
+            if !sounds {
+                self.silent = self.silent.saturating_add(1);
+            }
         }
-        self.left = if sounds { self.takes[1] as usize + long } else { self.left.saturating_sub(long) };
     }
 }
 
@@ -280,7 +295,7 @@ impl Guest for Plays {
         }
         if goes != self.goes {
             self.goes = goes;
-            if let Some(travels) = self.travels.as_mut().filter(|t| goes && t.left == 0) {
+            if let Some(travels) = self.travels.as_mut().filter(|t| goes && t.over()) {
                 travels.anew(told.far.get());
             }
             match goes {
@@ -290,8 +305,12 @@ impl Guest for Plays {
             }
         }
         // What she sounded like a moment ago is still on its way.
-        if !player.sounds() && self.travels.as_ref().is_none_or(|t| t.left == 0) {
+        if !player.sounds() && self.travels.as_ref().is_none_or(Travels::over) {
             return;
+        }
+        if let Some(travels) = self.travels.as_mut().filter(|t| t.lost) {
+            travels.anew(told.far.get());
+            travels.sets_out = 0.0;
         }
         for (left, right) in left.chunks_mut(128).zip(right.chunks_mut(128)) {
             let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
@@ -323,7 +342,7 @@ impl Guest for Plays {
     }
 
     fn quiet(&self) -> bool {
-        !self.player.sounds() && self.travels.as_ref().is_none_or(|t| t.left == 0) && self.struck == self.told.struck.load(Relaxed) && self.goes == self.told.goes.load(Relaxed)
+        !self.player.sounds() && self.travels.as_ref().is_none_or(Travels::over) && self.struck == self.told.struck.load(Relaxed) && self.goes == self.told.goes.load(Relaxed)
     }
 
     /// The ship's own are counted once: a second voice of them is only the tail of the first, while she starts anew.
@@ -342,8 +361,11 @@ impl Guest for Plays {
         if !self.goes && self.player.sounds() {
             self.player.cut();
         }
-        if let Some(travels) = self.travels.as_mut().filter(|t| t.left > 0) {
-            travels.anew(self.told.far.get());
+        if let Some(travels) = &mut self.travels {
+            travels.lost = true;
+            if !self.player.sounds() {
+                travels.silent = usize::MAX;
+            }
         }
         self.struck = self.missed;
         self.missed = self.told.struck.load(Relaxed);
@@ -380,6 +402,8 @@ pub struct Bench {
     /// The ship as she was told of last, and how far one is aboard: her two sounds change places softly.
     ship: Engine,
     boarded: f32,
+    /// From outside, how many metres off she was last.
+    far: f32,
     /// When she came up out of the water last.
     risen: f64,
     now: f64,
@@ -404,7 +428,7 @@ impl Bench {
             }
         }
         let ids = ids.try_into().map_err(|_| "not all are there")?;
-        Ok(Self { told, ids, blown: None, still: None, ship: Engine::default(), boarded: 0.0, risen: f64::NEG_INFINITY, now: 0.0, ticked: -1.0 })
+        Ok(Self { told, ids, blown: None, still: None, ship: Engine::default(), boarded: 0.0, far: 0.0, risen: f64::NEG_INFINITY, now: 0.0, ticked: -1.0 })
     }
 
     /// They die away, and are taken apart where nobody waits.
@@ -556,7 +580,10 @@ impl Bench {
             n => n.max(0.0).sqrt(),
         } * times;
         let far = if e.aboard || !e.near.is_finite() { 0.0 } else { 16.0 * (1.0 / e.near.clamp(1e-5, 1.0) - 1.0).sqrt() };
-        [ABOARD, ASHORE, FIRE, GROUND, UNDER].iter().for_each(|n| self.told[*n].far.set(far));
+        // Whoever has boarded was last so far off.
+        if !e.aboard {
+            self.far = far;
+        }
         let runs = e.power > 0.01;
         if runs && self.ship.power <= 0.01 {
             // She starts: whoever is in her or beside her hears one of them only.
@@ -606,6 +633,9 @@ impl Bench {
     fn boards(&mut self, engine: &mut Control) {
         let e = self.ship;
         let runs = e.power > 0.01;
+        // Within the second in which one gets in or out the way shrinks to nothing or grows: at once, it would be heard in the pitch.
+        self.told[ASHORE].far.set(self.far);
+        [FIRE, GROUND, UNDER].iter().for_each(|n| self.told[*n].far.set(self.far * (1.0 - self.boarded)));
         for (n, much) in [(ABOARD, self.boarded), (ASHORE, 1.0 - self.boarded)] {
             let level = ALL[n].level * room(e.deep) * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 } * much.sqrt();
             // Within her there is no side, and what is outside does not answer. What the way takes of her brightness the hood does.
@@ -619,8 +649,8 @@ impl Bench {
         // It burns behind her, for whoever is in her as for all others.
         let more = |by: f32| if by.is_finite() { (1.0 + by).clamp(0.0, 2.5) } else { 1.0 };
         // Whoever stands outside has nothing between their ears and the fire.
-        let open = if e.aboard { 1.0 } else { 1.4 };
-        for (n, much, goes) in [(FIRE, more(e.louder) * open, !e.under), (GROUND, more(e.deep), true), (UNDER, 1.0, e.under)] {
+        let open = 1.4 - 0.4 * self.boarded;
+        for (n, much, goes) in [(FIRE, (more(e.louder) * open).min(2.5), !e.under), (GROUND, more(e.deep), true), (UNDER, 1.0, e.under)] {
             let level = ALL[n].level * room(e.deep) * much * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 };
             let place = if e.inside || e.way.iter().any(|v| !v.is_finite()) { Place::everywhere().volume(loud(level)) } else { somewhere(e.way, 0.5, level, 16000.0) };
             engine.place(self.ids[n], place);
@@ -1067,6 +1097,41 @@ mod tests {
         assert!((hz(2.0, 3.0) - 440.0 * AIR / (AIR - 40.0)).abs() < 10.0 && (hz(5.0, 6.0) - 440.0 * AIR / (AIR + 40.0)).abs() < 10.0);
         let leap = l[RATE..].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
         assert!(leap < 0.08, "no click: {leap}");
+    }
+
+    /// She flew on unheard from 400 m to 5: she is heard from there at once and at her own pitch, and begins softly.
+    #[test]
+    fn what_comes_back_into_hearing_is_where_it_is() {
+        let mut travels = Travels::new(RATE as f32);
+        let mut phase = 0.0f32;
+        let mut plays = |travels: &mut Travels, blocks: usize, far: f32| -> Vec<f32> {
+            (0..blocks).flat_map(|_| {
+                let mut side: Vec<f32> = (0..128).map(|_| { phase = (phase + 440.0 / RATE as f32).fract(); (std::f32::consts::TAU * phase).sin() }).collect();
+                let mut other = side.clone();
+                travels.goes([&mut side, &mut other], far, true);
+                side
+            }).collect()
+        };
+        travels.anew(400.0);
+        plays(&mut travels, 800, 400.0);
+        travels.anew(5.0);
+        travels.sets_out = 0.0;
+        let l = plays(&mut travels, 375, 5.0);
+        let hz = l[RATE / 10..].windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f32 / 0.9;
+        let leap = l.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+        println!("back: {hz:.0} Hz, largest leap {leap:.3}");
+        assert!((hz - 440.0).abs() < 4.0 && leap < 0.062);
+        // And when she is silent, the rest still comes over while she flies off, and then it ends.
+        let mut heard = 0;
+        for n in 0..2000 {
+            let (mut a, mut b) = ([0.0; 128], [0.0; 128]);
+            travels.goes([&mut a, &mut b], 5.0 + 40.0 * n as f32 * 128.0 / RATE as f32, false);
+            heard += a.iter().filter(|v| **v != 0.0).count();
+            if travels.over() {
+                break;
+            }
+        }
+        assert!(travels.over() && (690..900).contains(&heard), "{heard}");
     }
 
     /// Half a kilometre off nothing is bright any more, and nothing is lost either.
