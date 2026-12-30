@@ -126,7 +126,7 @@ impl Guest for Plays {
             player.input(name, to.get());
         }
         if struck != self.struck {
-            self.struck = struck;
+            (self.struck, self.missed) = (struck, struck);
             player.start(0.0, 1.0);
         }
         if goes != self.goes {
@@ -419,8 +419,12 @@ mod tests {
             told.struck.fetch_add(1, Release);
             (0..blocks).for_each(|_| plays.skipped(128));
             assert_eq!(!plays.quiet(), rings, "after {blocks}");
-            plays.struck = told.struck.load(Relaxed);
-            plays.missed = plays.struck;
+            // Heard, and rung out: then it does not come back when nobody listens for a block.
+            let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+            (0..RATE * 20 / 128).for_each(|_| plays.render(&mut l, &mut r));
+            assert!(plays.quiet(), "it rings on");
+            plays.skipped(128);
+            assert!(plays.quiet(), "an old blow came back");
         }
     }
 
