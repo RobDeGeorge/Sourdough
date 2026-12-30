@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use nature_sound::rays::{AIR, Heard, Source, Spark, Tracer, World as _};
 
 use super::real_space::{Sounded, Walls};
+use crate::world::layers::Layer;
 use crate::area::InArea;
 use crate::messages::{SoundView, ToGame, ToUi, Waves};
 use crate::player::PlayerCamera;
@@ -177,7 +178,7 @@ fn asked(
     if view.on && shown.is_empty() {
         let paint = paints.add(StandardMaterial { unlit: true, alpha_mode: AlphaMode::Add, cull_mode: None, double_sided: true, fog_enabled: false, ..default() });
         let mesh = meshes.add(Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()));
-        commands.spawn((InArea, Shown, Name::new("Sound_Seen"), Mesh3d(mesh), MeshMaterial3d(paint), Transform::default(), NotShadowCaster, NoFrustumCulling));
+        commands.spawn(((InArea, Layer::Things), Shown, Name::new("Sound_Seen"), Mesh3d(mesh), MeshMaterial3d(paint), Transform::default(), NotShadowCaster, NoFrustumCulling));
     }
 }
 
@@ -185,7 +186,7 @@ fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, paints: &mut Assets
     let mut slab = |name: &'static str, size: Vec3, at: Vec3, colour: Color| {
         let clear = colour.alpha() < 1.0;
         let paint = StandardMaterial { base_color: colour, perceptual_roughness: 0.9, reflectance: 0.2, unlit: true, alpha_mode: if clear { AlphaMode::Blend } else { AlphaMode::Opaque }, fog_enabled: false, ..default() };
-        commands.spawn((InArea, Room, Name::new(name), Mesh3d(meshes.add(Cuboid::from_size(size))), MeshMaterial3d(paints.add(paint)), Transform::from_translation(middle + at), RigidBody::Static, Collider::cuboid(size.x, size.y, size.z)));
+        commands.spawn(((InArea, Layer::Things), Room, Name::new(name), Mesh3d(meshes.add(Cuboid::from_size(size))), MeshMaterial3d(paints.add(paint)), Transform::from_translation(middle + at), RigidBody::Static, Collider::cuboid(size.x, size.y, size.z)));
     };
     let (x, z) = (FLOOR.x * 0.5, FLOOR.z * 0.5);
     slab("Test_Stone_Floor", FLOOR, Vec3::Y * -0.1, Color::linear_rgb(0.006, 0.0075, 0.010));
