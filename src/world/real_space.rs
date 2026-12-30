@@ -14,6 +14,7 @@ use super::hearing::GroundMap;
 use super::portal::Way;
 use super::see_through::Portals;
 use super::water::Sea;
+use crate::area::CurrentArea;
 use crate::messages::{ToUi, Ways, WayTo};
 use crate::player::motion::LOOSE;
 use crate::player::{Player, PlayerCamera};
@@ -47,8 +48,13 @@ pub struct Walls<'w, 's> {
     me: Query<'w, 's, Entity, With<Player>>,
     ground: Res<'w, GroundMap>,
     portals: Res<'w, Portals>,
+    area: Res<'w, CurrentArea>,
     sea: Sea<'w>,
 }
+
+/// The walls of a room people live in, with all that stands before them: curtains, beds, shelves, a rug. The rays meet only the
+/// bare walls, and a room of bare walls rings like an empty one.
+const HOME: Stuff = Stuff { name: "wall", swallows: [0.15, 0.22, 0.28], rough: 0.6 };
 
 /// What a thing is made of, by the name of its paint, else by its own.
 fn stuff(paint: &str, name: &str) -> Stuff {
@@ -75,7 +81,7 @@ fn stuff(paint: &str, name: &str) -> Stuff {
 }
 
 impl Walls<'_, '_> {
-    fn made_of(&self, thing: Entity, at: Vec3) -> Stuff {
+    fn made_of(&self, thing: Entity, at: Vec3, before: Vec3) -> Stuff {
         let paint = self.paints.get(thing).map_or("", |p| p.0.as_str());
         let own = self.names.get(thing).map_or("", |n| n.as_str());
         let over = self.parents.get(thing).ok().and_then(|p| self.names.get(p.parent()).ok()).map_or("", |n| n.as_str());
@@ -92,7 +98,10 @@ impl Walls<'_, '_> {
             };
         }
         let known = stuff(paint, own);
-        if known == Stuff::ROCK { stuff("", over) } else { known }
+        let known = if known == Stuff::ROCK { stuff("", over) } else { known };
+        // A wall is met on its face: a hand's breadth into the room says which room it is. The tower is bare stone.
+        let lived_in = |at: Vec3| self.area.room_at(at).is_some_and(|room| room != super::indoors::TOWER);
+        if known != Stuff::GLASS && lived_in(at + before * 0.1) { HOME } else { known }
     }
 }
 
@@ -135,7 +144,7 @@ impl Around for Walls<'_, '_> {
         // Shells of triangles may face either way.
         let normal = if hit.normal.dot(way) > 0.0 { -hit.normal } else { hit.normal };
         let normal = normal.normalize_or(-way);
-        Some(Hit { distance: hit.distance, normal: normal.to_array(), material: self.made_of(hit.entity, from + way * hit.distance), onward: None })
+        Some(Hit { distance: hit.distance, normal: normal.to_array(), material: self.made_of(hit.entity, from + way * hit.distance, normal), onward: None })
     }
 }
 
