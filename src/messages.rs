@@ -179,6 +179,26 @@ pub struct Perch {
     pub hush: f32,
 }
 
+/// What one hears of a menu, whichever page it is and whether by keys or by mouse (note 113). Nowhere in the world: no place, no echo.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+pub enum Click {
+    /// Another line, or a button under the mouse. Said as often as you like: the sound keeps to twelve a second.
+    Hover,
+    Choose,
+    Back,
+    /// A slider stands so high now, 0 to 1.
+    Slide(f32),
+    /// That cannot be done.
+    No,
+    Open,
+    Shut,
+}
+
+/// The one way in: `ui.write(ui_sound(Click::Choose))`. Silent when "Menu Sounds" is off.
+pub fn ui_sound(kind: Click) -> ToUi {
+    ToUi::Click(kind)
+}
+
 /// Game -> interface.
 #[derive(Message, Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -234,6 +254,10 @@ pub enum ToUi {
     /// How fast the tip of what one holds goes through the air, against its fastest, in every picture while it moves and once with 0;
     /// `weight`: 0 a sword, 0.5 an axe, 1 a hammer.
     Swing { fast: f32, weight: f32 },
+    /// A small switch by one's own ear: `lamp_click`, `relay_click`, `lantern_wheel`, on or off.
+    Switched { what: &'static str, on: bool },
+    /// The menu and whatever is like one: made by `ui_sound`.
+    Click(Click),
     /// Something sounded once at a place: a door, a timber, a drop. `loud` is how loud close by, `off` points from the ear to it;
     /// `old` is how loud and from where the sounds of before are asked for it.
     Happens { what: &'static str, loud: f32, off: [f32; 3], old: (f32, [f32; 3]) },
