@@ -12,11 +12,12 @@ use bevy::prelude::*;
 use super::body::{Figure, OPEN};
 use super::bones::{Bare, Hold, WHOSE, drawn};
 use super::faces::{Face, Shapes, babble};
-use super::gait::{Gait, LEGS, Manner, Moment};
+use super::gait::{Gait, LEGS, Manner, Moment, smooth};
 use super::lights::{FIRELIT, SHADOW_ONLY};
-use super::moods::{Mood, feeling};
+use super::moods::{Mood, STARTS, feeling, start, swoop};
 use super::painted::{Painted, dressed};
-use super::{postures, pseudo_rand};
+use super::ship::Ship;
+use super::{Blow, By, postures, pseudo_rand};
 use crate::area::CurrentArea;
 use crate::messages::ToGame;
 use crate::player::PlayerCamera;
@@ -71,6 +72,54 @@ pub struct Folk {
     pub waits: bool,
 }
 
+/// So far somebody steps back who is free to, and so far the head goes back and down for a moment.
+const BACKS: f32 = 0.24;
+const DUCKS: Vec2 = Vec2::new(0.09, 0.035);
+/// Seconds until they come back.
+const DARES: f32 = 3.5;
+
+/// A start: head and shoulders go back at once and come again, and before something grave one takes a step back as well.
+#[derive(Clone, Copy)]
+struct Start {
+    since: f32,
+    much: f32,
+    /// Level, in their own frame: away from it.
+    away: Vec3,
+    steps: bool,
+    /// Where the feet are to be: goes there, and back again.
+    feet: Vec3,
+}
+
+impl Default for Start {
+    fn default() -> Self {
+        Self { since: 100.0, much: 0.0, away: Vec3::Z, steps: false, feet: Vec3::ZERO }
+    }
+}
+
+impl Start {
+    fn begin(&mut self, from: Vec3, much: f32, steps: bool) {
+        (self.since, self.much, self.steps) = (0.0, much, steps);
+        self.away = (-from.with_y(0.0)).normalize_or(Vec3::Z);
+    }
+
+    fn step(&mut self, dt: f32) {
+        self.since += dt;
+        let to = if self.steps && self.since < DARES { self.away * BACKS } else { Vec3::ZERO };
+        // Back is quicker than home again.
+        let fast = if to == Vec3::ZERO { 0.35 } else { 1.1 };
+        self.feet += (to - self.feet).clamp_length_max(fast * dt);
+    }
+
+    /// How much of the start is still in the body, 0 to 1.
+    fn left(&self) -> f32 {
+        self.much * smooth(0.0, 0.13, self.since) * (1.0 - smooth(0.3, 1.4, self.since))
+    }
+
+    fn head(&self) -> Vec3 {
+        (self.away * DUCKS.x + Vec3::NEG_Y * DUCKS.y) * self.left()
+    }
+}
+
 #[derive(Component)]
 struct Alive {
     whose: usize,
@@ -82,6 +131,9 @@ struct Alive {
     look: Vec2,
     watching: bool,
     mood: Mood,
+    /// Something happened there, in the world, and holds their eye for so many seconds.
+    minds: (Vec3, f32),
+    start: Start,
     /// How long they still speak.
     says: f32,
     clock: f32,
@@ -157,7 +209,7 @@ fn come(
         });
         let mut face = Face::new(11 + 40 * whose as u32);
         face.whose = whose;
-        commands.entity(one).insert(Alive { whose, joints, mug, gait: Gait::of(if islander.who == "fisher" { Manner::OLD } else { Manner::USUAL }), face, look: Vec2::ZERO, watching: false, mood: Mood::default(), says: 0.0, clock: 13.0 * whose as f32 });
+        commands.entity(one).insert(Alive { whose, joints, mug, gait: Gait::of(if islander.who == "fisher" { Manner::OLD } else { Manner::USUAL }), face, look: Vec2::ZERO, watching: false, mood: Mood::default(), minds: (Vec3::ZERO, 0.0), start: Start::default(), says: 0.0, clock: 13.0 * whose as f32 });
         info!("{} is there on the new bones", islander.who);
     }
 }
@@ -254,11 +306,17 @@ fn towards(from: Vec3, to: Vec3) -> Vec2 {
 }
 
 /// The bones of somebody who does this and looks there. `eyes`: how high they are when one stands.
+#[cfg(test)]
 fn posed(bare: &Bare, does: Does, gait: &mut Gait, look: Vec2, dt: f32) -> super::gait::Pose {
+    startled(bare, does, gait, look, &Start::default(), dt)
+}
+
+/// The same for somebody who may just have had a start.
+fn startled(bare: &Bare, does: Does, gait: &mut Gait, look: Vec2, start: &Start, dt: f32) -> super::gait::Pose {
     let (rest, eyes) = (&bare.frame.places, bare.frame.eyes);
     let hands = match does {
         // Nothing holds a mug but the hands: it goes round with whoever turns.
-        Does::Warms(at) => at.map(|at| Some(Quat::from_rotation_y(gait.shoulders(look.x)) * at)),
+        Does::Warms(at) => at.map(|at| Some(Quat::from_rotation_y(gait.shoulders(look.x)) * at + start.feet + start.head())),
         Does::Holds(at) | Does::Sits(_, at) => at.map(Some),
         Does::Stands => [None; 2],
     };
@@ -269,13 +327,13 @@ fn posed(bare: &Bare, does: Does, gait: &mut Gait, look: Vec2, dt: f32) -> super
         // The body hangs from the eye: that has to be where the hips come to lie on the seat. Breath lifts it by a hair.
         gait.breath = (gait.breath + dt * 0.25).fract();
         let breath = (gait.breath * std::f32::consts::TAU).sin();
-        plan.lean[2] -= 0.008 * breath;
+        plan.lean[2] -= 0.008 * breath + 0.09 * start.left();
         let first = postures::lay(&plan, Vec3::Y, (look.x, look.y), rest, eyes);
         let hips = (first.at[LEGS[0][1]] + first.at[LEGS[1][1]]) * 0.5;
         let eye = Vec3::Y + on + Vec3::Y * 0.085 - hips;
         return postures::lay(&plan, eye, (look.x, look.y), rest, eyes);
     }
-    let moment = Moment { eye: Vec3::Y * eyes.y, feet: Vec3::ZERO, yaw: look.x, pitch: look.y, holds: hands, vel: Vec3::ZERO, ground: true, low: false, sliding: false, dt };
+    let moment = Moment { eye: Vec3::Y * eyes.y + start.feet + start.head(), feet: start.feet, yaw: look.x, pitch: look.y, holds: hands, vel: Vec3::ZERO, ground: true, low: false, sliding: false, dt };
     let mut pose = gait.step(&moment, rest, eyes, &|_| (0.0, Vec3::Y));
     if let Does::Warms(_) = does {
         let turn = Quat::from_rotation_y(gait.shoulders(look.x));
@@ -298,9 +356,11 @@ fn live(
     eye: Single<&GlobalTransform, With<PlayerCamera>>,
     mut people: Query<(Entity, &Islander, &mut Alive, &GlobalTransform)>,
     mut asked: MessageReader<ToGame>,
+    (mut blows, ships): (MessageReader<Blow>, Query<&Ship>),
     mut joints: Query<&mut Transform>,
 ) {
     let dt = time.delta_secs().min(0.05);
+    let dealt: Vec<Blow> = blows.read().copied().collect();
     let told = asked.read().filter_map(|ask| if let ToGame::Face { shows, much } = ask { Some((shows.clone(), *much)) } else { None }).last();
     // Whoever one looks at, of those near enough to see it.
     let spoken_to = told.as_ref().and_then(|_| {
@@ -323,15 +383,36 @@ fn live(
         };
         let far = there.with_y(0.0).length();
         let seen = towards(Vec3::Y * high, there);
+        let head = at.transform_point(Vec3::Y * high);
+        one.minds.1 -= dt;
+        // The worst of what happens now: where, how much, and whether one fears for oneself.
+        let hers = ships.iter().map(|s| (s.craft.pos, swoop(s.craft.pos - head, s.craft.vel))).map(|(place, much)| (place, much, much >= STARTS));
+        let worst = dealt.iter().map(|b| (b.at, start(b, head), matches!(b.by, By::Blast | By::Ship))).chain(hers).max_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((place, much, grave)) = worst.filter(|w| w.1 > 0.0) {
+            // A little sound does not take the eye off what matters.
+            if much >= STARTS || one.minds.1 < 0.5 {
+                one.minds = (place, 0.5 + 2.0 * much);
+            }
+            if one.mood.jolt(much, grave) {
+                one.face.flinch();
+                // Whoever holds the rail or sits at the net stays where they are.
+                let free = matches!(islander.does, Does::Stands | Does::Warms(_));
+                one.start.begin(at.affine().inverse().transform_point3(place), much, grave && free);
+            }
+        }
+        one.start.step(dt);
         let turns = !matches!(islander.does, Does::Stands);
         let was = one.watching;
         // Whoever has their hands full does not look over their shoulder.
         one.watching = far < if was { FORGET } else { NOTICE } && !(turns && seen.x.abs() > TURN * 1.6);
-        let want = if one.watching && !one.mood.averts() { seen } else { idles(islander.does, one.clock) };
+        let minds = one.minds.1 > 0.0;
+        let want = if minds {
+            towards(Vec3::Y * high, at.affine().inverse().transform_point3(one.minds.0))
+        } else if one.watching && !one.mood.averts() { seen } else { idles(islander.does, one.clock) };
         let held = Vec2::new(if turns { want.x.clamp(-TURN, TURN) } else { want.x }, want.y.clamp(-DOWN, UP));
         // Turning round goes the short way.
         let way = Vec2::new((held.x - one.look.x + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI, held.y - one.look.y);
-        one.look += way * (1.0 - (-if one.watching { 3.4 } else { 1.8 } * dt).exp());
+        one.look += way * (1.0 - (-if minds { 7.0 } else if one.watching { 3.4 } else { 1.8 } * dt).exp());
         // Eyes are there at once, and give back what the head makes good.
         let left = Vec2::new((want.x - one.look.x + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI, want.y - one.look.y);
         one.face.look = left.clamp(Vec2::splat(-EYES * 1.6), Vec2::splat(EYES * 1.6));
@@ -355,8 +436,9 @@ fn live(
         one.face.step(dt);
         if let Some(mut mug) = one.mug.and_then(|mug| joints.get_mut(mug).ok()) {
             *mug = mug_at(one.gait.shoulders(one.look.x));
+            mug.translation += one.start.feet + one.start.head();
         }
-        let pose = posed(bare, islander.does, &mut one.gait, one.look, dt);
+        let pose = startled(bare, islander.does, &mut one.gait, one.look, &one.start, dt);
         let hand = match islander.does {
             Does::Stands => Hold::default(),
             Does::Warms(_) => CUPPED,
@@ -522,6 +604,44 @@ mod tests {
                     assert!((pose.at[LEGS[0][1]].y - seat - 0.085).abs() < 0.02 && (1.0..1.3).contains(&high), "hips at {}, head at {high}", pose.at[LEGS[0][1]]);
                 }
             }
+        }
+    }
+
+    /// Back a step and home again, the mug still between the hands, and no bone goes faster than a body can.
+    #[test]
+    fn whoever_is_frightened_steps_back_and_comes_again_with_the_mug() {
+        let like: Places = crate::world::bones::tests::like();
+        let sits = Does::Sits(0.44, [Vec3::new(-0.110, 0.625, -0.235), Vec3::new(0.135, 0.675, -0.215)]);
+        for (whose, does, steps) in [(0, Does::Warms(ROUND_A_MUG), true), (2, sits, false)] {
+            let bare = Bare::bones_only(whose, Frame::new(WHOSE[whose].2, &like).unwrap());
+            let (mut gait, mut start, dt) = (Gait::real(), Start::default(), 1.0 / 60.0);
+            let mut pose = posed(&bare, does, &mut gait, Vec2::ZERO, dt);
+            (0..120).for_each(|_| pose = posed(&bare, does, &mut gait, Vec2::ZERO, dt));
+            let stood = pose.at;
+            start.begin(Vec3::NEG_Z * 5.0, 1.0, steps);
+            let (mut furthest, mut fastest) = (0f32, 0f32);
+            for i in 0..60 * 8 {
+                start.step(dt);
+                let now = startled(&bare, does, &mut gait, Vec2::ZERO, &start, dt);
+                fastest = now.at.iter().zip(&pose.at).map(|(a, b)| a.distance(*b) / dt).fold(fastest, f32::max);
+                furthest = furthest.max(now.at[HEAD].z - stood[HEAD].z);
+                pose = now;
+                if i == 150 && steps {
+                    for leg in LEGS {
+                        assert!((pose.at[leg[4]].z - stood[leg[4]].z - BACKS).abs() < 0.18, "the feet went too: {}", pose.at[leg[4]]);
+                    }
+                    let now = bare.frame.carry(&pose, [CUPPED; 2], None);
+                    let mug = mug_at(gait.shoulders(0.0)).translation + start.feet + start.head();
+                    for arm in 0..2 {
+                        let deepest = gaps(&bare, &now, arm, mug).into_iter().fold(1.0, f32::min);
+                        assert!(deepest > -0.008 && deepest < 0.02, "hand {arm}: {deepest}");
+                    }
+                }
+            }
+            println!("{whose}: head {furthest:.2} m back, fastest bone {fastest:.1} m/s");
+            assert!(furthest > if steps { BACKS } else { 0.015 } && furthest < 0.45 && fastest < 4.5, "{whose}: {furthest} {fastest}");
+            let off = pose.at.iter().zip(&stood).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max);
+            assert!(off < 0.19, "{whose} is {off} from where they stood");
         }
     }
 

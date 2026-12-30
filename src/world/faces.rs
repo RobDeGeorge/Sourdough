@@ -156,6 +156,11 @@ impl Face {
         }
     }
 
+    /// Whoever is startled blinks, before they know why.
+    pub fn flinch(&mut self) {
+        (self.blink, self.next_blink) = (0.0, self.between(0.9, 2.5));
+    }
+
     pub fn step(&mut self, dt: f32) {
         self.feels.iter_mut().flatten().for_each(|w| w.gone += dt);
         self.blink += dt;

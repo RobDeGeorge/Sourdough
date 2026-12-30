@@ -1,7 +1,10 @@
 //! What somebody on the island makes of whoever comes near them: a smile in greeting, a start when one rushes up or is suddenly
 //! there, unease when one stands too close for too long. Only what is felt; `faces.rs` shows it.
 
+use bevy::math::Vec3;
+
 use super::faces::FEELINGS;
+use super::{Blow, By};
 
 /// Nearer than this is too near, after a while.
 const CLOSE: f32 = 0.85;
@@ -12,6 +15,33 @@ const RUSHES: f32 = 4.0;
 const RUSH_AT: f32 = 3.2;
 /// Further than this between two pictures nobody walks: they were not there, and now are.
 const LEAP: f32 = 3.0;
+
+/// Weaker than this a blow close by only makes one look there.
+pub const STARTS: f32 = 0.25;
+/// So long after a start the next one is only a nuisance.
+const JADED: f32 = 6.0;
+
+/// How much of a start a blow gives somebody whose head is there, 0 to 1. 0: they do not even look.
+pub fn start(blow: &Blow, head: Vec3) -> f32 {
+    let reach = match blow.by {
+        By::Blast => 70.0,
+        By::Ship => 25.0,
+        By::Shot => 14.0,
+        // A quick cut with the sword is 9, a heavy one with the hammer five times that.
+        _ => (3.0 + blow.push.length() * 0.12).min(9.0),
+    };
+    (1.0 - blow.at.distance(head) / reach).max(0.0)
+}
+
+/// The same for the ship: `off` from the head to her, so fast she goes. Whoever she comes down beside watches; only whoever she comes at takes fright.
+pub fn swoop(off: Vec3, vel: Vec3) -> f32 {
+    let far = off.length();
+    if far > 35.0 || vel.length() < 1.5 {
+        return 0.0;
+    }
+    let comes = -vel.dot(off.normalize_or_zero());
+    if far < 14.0 && comes > 6.0 { (0.4 + (comes - 6.0) / 30.0).min(1.0) } else { STARTS * 0.5 }
+}
 
 pub fn feeling(name: &str) -> Option<usize> {
     FEELINGS.iter().position(|f| *f == name)
@@ -34,6 +64,10 @@ pub struct Mood {
     /// How far off they were in the last picture, and how fast they come: smoothed, for a hand on a mouse is not smooth.
     was: Option<f32>,
     comes: f32,
+    /// A blow or the ship gave them a start, so great and so grave; `step` makes something of it.
+    jolted: Option<(f32, bool)>,
+    /// For a moment after it nothing else startles.
+    numb: f32,
 }
 
 impl Mood {
@@ -45,7 +79,7 @@ impl Mood {
         if !leapt && dt > 0.0 {
             self.comes += ((was - far) / dt - self.comes) * (1.0 - (-12.0 * dt).exp());
         }
-        (self.greeted, self.startled) = (self.greeted - dt, self.startled - dt);
+        (self.greeted, self.startled, self.numb) = (self.greeted - dt, self.startled - dt, self.numb - dt);
         // However long it was: whoever steps back is forgiven soon.
         self.crowded = if far < CLOSE { self.crowded + dt } else { (self.crowded.min(BEARS + 0.5) - 3.0 * dt).max(0.0) };
         self.lasts -= dt;
@@ -53,7 +87,17 @@ impl Mood {
             let after = self.then.take();
             (self.shows, self.lasts) = (after, if after.is_some() { 2.2 } else { 0.0 });
         }
-        if self.startled <= 0.0 && far < RUSH_AT && (leapt || self.comes > RUSHES) {
+        if let Some((much, grave)) = self.jolted.take() {
+            if grave {
+                self.show(feeling("fear"), 0.45 + 0.4 * much, 2.6);
+            } else if self.startled > 0.0 {
+                // Again! That is no fun any more.
+                self.show(feeling("anger"), 0.35, 2.0);
+            } else {
+                self.show(feeling("surprise"), 0.45 + 0.4 * much, 1.0);
+            }
+            (self.startled, self.greeted) = (JADED, self.greeted.max(JADED));
+        } else if self.startled <= 0.0 && far < RUSH_AT && (leapt || self.comes > RUSHES) {
             // A start, and then relief: it is only you.
             self.show(feeling("surprise"), 0.85, 1.1);
             self.then = feeling("smile").map(|f| (f, 0.35));
@@ -73,6 +117,16 @@ impl Mood {
     /// Shows this for so long, whatever was before.
     fn show(&mut self, which: Option<usize>, much: f32, long: f32) {
         (self.shows, self.lasts, self.then) = (which.map(|w| (w, much)), long, None);
+    }
+
+    /// `grave`: one fears for oneself. Says whether it startles; twice at once it does not.
+    pub fn jolt(&mut self, much: f32, grave: bool) -> bool {
+        if much < STARTS || self.numb > 0.0 {
+            return false;
+        }
+        self.numb = 1.2;
+        self.jolted = Some((much, grave));
+        true
     }
 
     /// Told to, in the console. Nothing else is shown meanwhile.
@@ -104,6 +158,36 @@ mod tests {
             was = seen;
         }
         all
+    }
+
+    #[test]
+    fn a_crash_beside_one_startles_the_next_annoys_and_the_ship_frightens() {
+        let blow = |by, hard: f32, far: f32| start(&Blow { at: Vec3::X * far, push: Vec3::X * hard, wide: 0.2, by, on: None }, Vec3::ZERO);
+        assert!(blow(By::Hammer, 44.0, 2.0) > 0.6 && blow(By::Sword, 9.0, 2.0) > STARTS && blow(By::Sword, 9.0, 5.0) == 0.0);
+        assert!(blow(By::Blast, 60_000.0, 30.0) > 0.5 && blow(By::Shot, 9.0, 20.0) == 0.0);
+        let mut mood = Mood::default();
+        let after = |mood: &mut Mood, hit: Option<bool>, seconds: f32| {
+            if let Some(grave) = hit {
+                mood.jolt(0.8, grave);
+            }
+            let first = mood.step(3.0, false, false, DT).flatten().map(|f| FEELINGS[f.0]);
+            (1..(seconds / DT) as usize).for_each(|_| _ = mood.step(3.0, false, false, DT));
+            first
+        };
+        assert_eq!(after(&mut mood, Some(false), 1.5), Some("surprise"));
+        assert_eq!(after(&mut mood, Some(false), 9.0), Some("anger"));
+        assert_eq!(after(&mut mood, Some(false), 9.0), Some("surprise"), "long forgotten");
+        assert_eq!(after(&mut mood, Some(true), 4.0), Some("fear"));
+        assert!(mood.shows.is_none(), "and it passes");
+    }
+
+    #[test]
+    fn the_ship_is_watched_when_she_lands_and_feared_when_she_comes_at_one() {
+        assert_eq!(swoop(Vec3::X * 8.0, Vec3::ZERO), 0.0, "she stands there");
+        let lands = swoop(Vec3::new(8.0, 4.0, 0.0), Vec3::NEG_Y * 2.0);
+        assert!(lands > 0.0 && lands < STARTS);
+        assert!(swoop(Vec3::X * 12.0, Vec3::NEG_X * 20.0) > 0.7 && swoop(Vec3::X * 12.0, Vec3::X * 20.0) < STARTS);
+        assert_eq!(swoop(Vec3::X * 60.0, Vec3::NEG_X * 40.0), 0.0);
     }
 
     #[test]
