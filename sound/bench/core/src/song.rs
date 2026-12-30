@@ -57,11 +57,11 @@ impl Song {
         for t in &it.tracks {
             let within = |i: usize, n: &[Value], least: f64, most: f64| n.get(i).is_none_or(|v| v.as_f64().is_some_and(|v| (least..=most).contains(&v)));
             let fine = |n: &Vec<Value>| {
-                (3..=5).contains(&n.len()) && within(0, n, 0.0, it.bars * 16.0) && within(1, n, -96.0, 96.0) && within(2, n, 0.0, 2.0)
+                (3..=5).contains(&n.len()) && within(0, n, 0.0, 6400.0) && within(1, n, -96.0, 96.0) && within(2, n, 0.0, 2.0)
                     && within(3, n, 0.001, 6400.0) && n.get(4).is_none_or(Value::is_object)
             };
             if let Some(n) = t.notes.iter().find(|n| !fine(n)) {
-                return Err(format!("a note of \"{}\" is not [step in the song, semitones -96 to 96, loudness 0 to 2, steps it lasts over 0, {{knobs}}]: {}", t.sound, Value::from(n.clone())));
+                return Err(format!("a note of \"{}\" is not [step 0 to 6400, semitones -96 to 96, loudness 0 to 2, steps it lasts over 0, {{knobs}}]: {}", t.sound, Value::from(n.clone())));
             }
             for (what, v, least, most) in [("level", Some(t.level), -60.0, 24.0), ("under", Some(t.under), 0.0, 1.0), ("ducks.long", t.ducks.as_ref().map(|d| d.long), 0.001, 10.0),
                 ("ducks.by", t.ducks.as_ref().and_then(|d| d.by), 0.0, 1.0), ("ducks.from", t.ducks.as_ref().and_then(|d| d.from), 0.0, 2.0)] {

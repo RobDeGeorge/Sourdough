@@ -10,8 +10,8 @@ export function faults(song, sounds) {
   for (const t of song.tracks ?? []) {
     if (!or(t.level, -60, 24) || !or(t.under, 0, 1) || (t.ducks && !(within(t.ducks.long, 0.001, 10) && or(t.ducks.by, 0, 1) && or(t.ducks.from, 0, 2)))) return `level, under or ducks of "${t.sound}" is out of bounds`;
     if (!sounds[t.sound]) return `there is no sound "${t.sound}"`;
-    const bad = t.notes.find(n => !(n.length >= 3 && n.length <= 5 && within(n[0], 0, song.bars * 16) && within(n[1], -96, 96) && within(n[2], 0, 2) && (n.length < 4 || within(n[3], 0.001, 6400)) && (n.length < 5 || (n[4] && typeof n[4] === 'object' && !Array.isArray(n[4])))));
-    if (bad) return `a note of "${t.sound}" is not [step in the song, semitones -96 to 96, loudness 0 to 2, steps it lasts over 0, {knobs}]: ${JSON.stringify(bad)}`;
+    const bad = t.notes.find(n => !(n.length >= 3 && n.length <= 5 && within(n[0], 0, 6400) && within(n[1], -96, 96) && within(n[2], 0, 2) && (n.length < 4 || within(n[3], 0.001, 6400)) && (n.length < 5 || (n[4] && typeof n[4] === 'object' && !Array.isArray(n[4])))));
+    if (bad) return `a note of "${t.sound}" is not [step 0 to 6400, semitones -96 to 96, loudness 0 to 2, steps it lasts over 0, {knobs}]: ${JSON.stringify(bad)}`;
   }
   return song.tracks?.length ? null : 'it has no tracks';
 }

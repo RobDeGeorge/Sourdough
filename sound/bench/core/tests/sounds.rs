@@ -521,7 +521,7 @@ fn a_song_goes_round_and_fades() {
     let wrong = |t: &str| Song::read(t).and_then(|s| Band::new(RATE, &s, |_| None).map(|_| ())).unwrap_err();
     assert!(wrong(text).contains("no sound \"dub_kick\""));
     assert!(wrong(r#"{"name":"x","bpm":5,"bars":2,"tracks":[]}"#).contains("bpm"));
-    for note in ["[0,1]", "[0,0,1,0]", "[0,0,1,-2]", "[0,0,1,1,3]", "[-1,0,1]", "[40,0,1]", "[0,0,1,\"2\"]", "[0,0,1,1,{},1]", "[0,200,1]"] {
+    for note in ["[0,1]", "[0,0,1,0]", "[0,0,1,-2]", "[0,0,1,1,3]", "[-1,0,1]", "[7000,0,1]", "[0,0,1,\"2\"]", "[0,0,1,1,{},1]", "[0,200,1]"] {
         assert!(wrong(&format!(r#"{{"name":"x","bpm":100,"bars":2,"tracks":[{{"sound":"a","notes":[{note}]}}]}}"#)).contains("a note of"), "{note}");
     }
     for (of, what) in [(r#""level":10000"#, "level"), (r#""under":1.5"#, "under"), (r#""ducks":{"long":0}"#, "ducks.long"), (r#""ducks":{"long":1,"by":-1}"#, "ducks.by")] {
