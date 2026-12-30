@@ -769,7 +769,7 @@ mod tests {
 
     #[test]
     fn the_card_names_what_is_drawn_and_nothing_else() {
-        let held = |name, place| Carried { name, one: 0, place, rack: None }.held();
+        let held = |name, place| Carried { place, ..Carried::new(name, 0, None) }.held();
         assert_eq!(held("Hammer", Place::Hand), Some("War_Hammer"));
         assert_eq!(held("Portal_Gun", Place::Hand), Some("Portal_Gun"));
         assert_eq!((held("Sword", Place::Belt), held("Axe", Place::Rack)), (None, None));
@@ -789,8 +789,113 @@ mod tests {
         let mut world = World::new();
         _ = IntoSystem::into_system(set_up).initialize(&mut world);
         _ = IntoSystem::into_system(take).initialize(&mut world);
+        _ = IntoSystem::into_system(change).initialize(&mut world);
+        _ = IntoSystem::into_system(wake).initialize(&mut world);
         _ = IntoSystem::into_system(wield).initialize(&mut world);
         _ = IntoSystem::into_system(shake).initialize(&mut world);
+    }
+
+    /// All five, a player and an eye; what hangs in the smithy hangs right before one.
+    fn armoury(carried: &[&str]) -> App {
+        let mut app = App::new();
+        app.init_resource::<PlayerIntent>()
+            .init_resource::<Hands>()
+            .init_resource::<Wanted>()
+            .init_resource::<Time>()
+            .insert_resource(Switches::with(&["draw_things"]))
+            .add_message::<ToGame>()
+            .add_message::<ToUi>()
+            .add_systems(Update, (take, change).chain());
+        app.world_mut().spawn((Player::default(), MoveMode::Walk));
+        app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(0.0, 1.7, 0.0)));
+        for (one, name) in ["Sword", "Axe", "Hammer", "Portal_Gun", "Laser_Rifle"].into_iter().enumerate() {
+            let mut thing = Carried::new(name, one, Some(Transform::from_xyz(one as f32 * 3.0, 1.7, -1.0)));
+            if carried.contains(&name) {
+                thing.place = Place::Belt;
+            }
+            app.world_mut().spawn((thing, Transform::default()));
+        }
+        // Whoever has just come has not stood up from anywhere.
+        app.update();
+        app
+    }
+
+    fn run(app: &mut App, seconds: f32) {
+        for _ in 0..(seconds * 100.0).round() as u32 {
+            app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(10));
+            app.update();
+            let mut intent = app.world_mut().resource_mut::<PlayerIntent>();
+            (intent.grab, intent.next_tool) = (false, false);
+            let world = app.world_mut();
+            assert!(world.query::<&Carried>().iter(world).filter(|t| t.place == Place::Hand).count() < 2, "two things in one hand");
+        }
+    }
+
+    fn ask(app: &mut App, what: &str) {
+        app.world_mut().write_message(ToGame::InHand { what: Some(what.to_string()).filter(|w| !w.is_empty()) });
+    }
+
+    /// What is in the hand, and whether it is up.
+    fn hand(app: &mut App) -> Option<(&'static str, bool)> {
+        let world = app.world_mut();
+        world.query::<&Carried>().iter(world).find(|t| t.place == Place::Hand).map(|t| (t.name, t.draw.ready()))
+    }
+
+    #[test]
+    fn the_old_thing_goes_before_the_new_one_comes() {
+        let mut app = armoury(&["Sword", "Portal_Gun"]);
+        ask(&mut app, "Sword");
+        run(&mut app, 0.1);
+        assert_eq!(hand(&mut app), Some(("Sword", false)));
+        run(&mut app, 0.4);
+        assert_eq!(hand(&mut app), Some(("Sword", true)));
+        ask(&mut app, "Portal_Gun");
+        run(&mut app, 0.1);
+        assert_eq!(hand(&mut app), Some(("Sword", false)));
+        run(&mut app, 0.2);
+        assert_eq!(hand(&mut app), Some(("Portal_Gun", false)));
+        run(&mut app, 0.5);
+        assert_eq!(hand(&mut app), Some(("Portal_Gun", true)));
+        // What still hangs in its place cannot be asked for.
+        ask(&mut app, "Hammer");
+        run(&mut app, 0.5);
+        assert_eq!(hand(&mut app), None);
+    }
+
+    #[test]
+    fn whoever_changes_their_mind_gets_the_last_thing_they_asked_for() {
+        let mut app = armoury(&["Sword", "Axe", "Hammer"]);
+        for quick in 1..40 {
+            for name in ["Sword", "Axe", "Hammer", "", "Axe"] {
+                ask(&mut app, name);
+                run(&mut app, quick as f32 * 0.01);
+            }
+            run(&mut app, 1.2);
+            assert_eq!(hand(&mut app), Some(("Axe", true)), "{quick} pictures between");
+        }
+    }
+
+    #[test]
+    fn taken_from_its_place_and_laid_back_there() {
+        let mut app = armoury(&["Axe"]);
+        ask(&mut app, "Axe");
+        run(&mut app, 0.6);
+        let press = |app: &mut App| app.world_mut().resource_mut::<PlayerIntent>().grab = true;
+        press(&mut app);
+        run(&mut app, 1.2);
+        assert_eq!(hand(&mut app), Some(("Sword", true)));
+        press(&mut app);
+        run(&mut app, 0.1);
+        assert_eq!(hand(&mut app), Some(("Sword", false)));
+        run(&mut app, 0.7);
+        assert_eq!(hand(&mut app), None);
+        let world = app.world_mut();
+        let (sword, at) = world.query::<(&Carried, &Transform)>().iter(world).find(|(t, _)| t.name == "Sword").unwrap();
+        assert!(sword.place == Place::Rack && Some(*at) == sword.rack);
+        // The axe went on the belt and is still there.
+        app.world_mut().resource_mut::<PlayerIntent>().next_tool = true;
+        run(&mut app, 0.8);
+        assert_eq!(hand(&mut app), Some(("Axe", true)));
     }
 
     #[derive(Component)]
@@ -812,7 +917,7 @@ mod tests {
                 app.add_plugins((MinimalPlugins, TransformPlugin)).add_systems(Update, stand::<Gun>);
                 for gun in [gun_first, !gun_first] {
                     if gun {
-                        app.world_mut().spawn((Gun, Carried { name: "Gun", one: 3, place: Place::Rack, rack: Some(default()) }, Transform::default()));
+                        app.world_mut().spawn((Gun, Carried::new("Gun", 3, Some(default())), Transform::default()));
                         app.world_mut().spawn(Pole);
                     } else {
                         let hall = app.world_mut().spawn(there).id();
