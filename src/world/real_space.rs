@@ -156,6 +156,8 @@ pub struct Lasting(HashMap<u64, (Vec3, f32)>);
 
 pub const FIRE: u64 = 1;
 pub const FEET: u64 = 2;
+/// The smith's hearth.
+pub const FORGE: u64 = 3;
 /// Birds are numbered from here, by their trees; what sounds once from far above.
 pub const BIRDS: u64 = 1 << 32;
 pub const ONCES: u64 = 1 << 40;

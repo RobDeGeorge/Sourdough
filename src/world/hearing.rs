@@ -268,7 +268,7 @@ fn hums(
     labs: Query<&Transform, (With<super::lab::Lab>, Without<PlayerCamera>)>,
     caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
     open: Res<super::see_through::Portals>,
-    (switches, den): (Res<Switches>, Res<super::cellar::Den>),
+    (switches, den, mut lasting): (Res<Switches>, Res<super::cellar::Den>, ResMut<Lasting>),
     mut wait: Local<f32>,
     mut before: Local<Vec<&'static str>>,
     mut ui: MessageWriter<ToUi>,
@@ -290,7 +290,12 @@ fn hums(
             }
         };
         for (hum, at, _) in placed.iter().filter(|(_, _, shown)| shown.get()) {
-            add(hum.what, hum.loud, hum_heard(&ear, at.transform_point(hum.at), hum.reach));
+            let place = at.transform_point(hum.at);
+            let gain = hum_heard(&ear, place, hum.reach);
+            if hum.what == "forge" && gain.0 > 0.004 {
+                lasting.say(real_space::FORGE, place);
+            }
+            add(hum.what, hum.loud, gain);
         }
         for (robot, _) in robots.iter().filter(|(_, shown)| shown.get()) {
             let (at, fire) = robot.coals();

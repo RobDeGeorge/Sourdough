@@ -1,19 +1,19 @@
 //! Sounds made on the owner's sound bench (`vendor/sound-bench`): the anvil, the smith's bellows with the coals under
-//! them, the air round a blade, and the ship's engines. One node of `synth.rs`'s graph, as `nature.rs` is, behind the switch `sound_bench`.
+//! them, the air round a blade, and the ship's engines, behind the switch `sound_bench`. They are guests of the sound engine that
+//! `nature.rs` holds: heard with the same ears, from as far off, in the same room and with the same echoes as fire and footsteps.
 //!
 //! All are loaded when it is switched on, on the thread that tells the sound card's thread what to play. That one is told by plain numbers
-//! that lie between the two: nobody waits, nothing is sent and nothing asks for memory there.
+//! that lie between the two: nobody waits and nothing asks for memory there.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::{Acquire, Relaxed, Release}};
 
-use sound_bench::{Key, Patch, Player, Pool};
-use web_audio_api::context::BaseAudioContext;
-use web_audio_api::node::{AudioNode, GainNode};
-use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
+use nature_sound::{Control, Guest, Place, SoundId};
+use sound_bench::{Patch, Player};
 
-use super::nature::FADES;
+use super::nature::{loud, somewhere};
 use super::synth::Engine;
+use crate::messages::WayTo;
 
 /// One of its sounds: its file, what the game turns in it, how many at once, and how loud it goes into ours. That was set beside
 /// those of before: `beside_those_of_before`.
@@ -22,7 +22,7 @@ struct Made {
     turns: [&'static str; 3],
     voices: usize,
     level: f32,
-    /// The ship is by herself, behind her hood; and she has a leaner sound for whoever is not aboard.
+    /// The ship is behind her hood; and she has a leaner sound for whoever is not aboard.
     ship: bool,
     lean: bool,
 }
@@ -34,7 +34,7 @@ const BLADE: usize = 2;
 const ABOARD: usize = 3;
 const ASHORE: usize = 4;
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
-const ALL: [Made; 5] = [
+static ALL: [Made; 5] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: ["heat", "", ""], voices: 4, level: 0.7, ship: false, lean: false },
     // Its coals lie under it, so it is the whole forge.
     Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: ["press", "draw", ""], voices: 2, level: 3.2, ship: false, lean: false },
@@ -42,11 +42,9 @@ const ALL: [Made; 5] = [
     Made { file: DRIVE, turns: ["power", "wonder", "boost"], voices: 2, level: 0.33, ship: true, lean: false },
     Made { file: DRIVE, turns: ["power", "wonder", ""], voices: 2, level: 0.33, ship: true, lean: true },
 ];
-/// So many are worked out at once at most; the quietest gives way.
-const MOST: usize = 4;
-
-/// The rock's answer: seconds later, and to which side. As `Synth::voice` does it.
-const ANSWERS: [(f32, f32); 4] = [(0.11, -0.5), (0.23, 0.6), (0.34, -0.2), (0.46, 0.4)];
+/// How far they carry, in metres: at so many a fifth is left.
+const IRON: f32 = 45.0;
+const HEARTH: f32 = 6.0;
 
 #[derive(Default)]
 struct Number(AtomicU32);
@@ -64,7 +62,6 @@ impl Number {
 /// What one sound is told.
 #[derive(Default)]
 struct Told {
-    ears: [Number; 2],
     turns: [Number; 3],
     /// Goes up by one for each time it is struck.
     struck: AtomicU32,
@@ -72,52 +69,8 @@ struct Told {
     goes: AtomicBool,
     /// It goes on for another that ends: without its beginning.
     joins: AtomicBool,
-}
-
-#[derive(Default)]
-struct Wires {
-    told: [Told; ALL.len()],
-    /// How much rock is round about.
-    hollow: Number,
     /// Above so many hertz the ship's hood, or the way from her, keeps it.
     dull: Number,
-    wanted: AtomicBool,
-}
-
-/// What the rock gives back, on the sound card's thread.
-struct Rock {
-    kept: Vec<f32>,
-    at: usize,
-    dull: [f32; ANSWERS.len()],
-    late: [usize; ANSWERS.len()],
-    loud: f32,
-}
-
-impl Rock {
-    fn new(rate: f32) -> Self {
-        let late = ANSWERS.map(|(s, _)| (s * rate) as usize);
-        Self { kept: vec![0.0; late[ANSWERS.len() - 1] + 1], at: 0, dull: [0.0; ANSWERS.len()], late, loud: 0.0 }
-    }
-
-    fn answer(&mut self, left: &mut [f32], right: &mut [f32], hollow: f32) {
-        let want = if hollow > 0.05 { hollow.min(1.0) } else { 0.0 };
-        for (l, r) in left.iter_mut().zip(right) {
-            self.kept[self.at] = 0.5 * (*l + *r);
-            self.loud += (want - self.loud) * 0.0005;
-            if self.loud > 1e-3 {
-                for (n, (late, (_, side))) in self.late.iter().zip(ANSWERS).enumerate() {
-                    let was = self.kept[(self.at + self.kept.len() - late) % self.kept.len()];
-                    // Later and duller each time.
-                    let k = 0.29 * 0.72f32.powi(n as i32);
-                    self.dull[n] += (was - self.dull[n]) * k;
-                    let back = self.dull[n] * 0.26 * 0.62f32.powi(n as i32) * self.loud;
-                    *l += back * (1.0 - side);
-                    *r += back * (1.0 + side);
-                }
-            }
-            self.at = (self.at + 1) % self.kept.len();
-        }
-    }
 }
 
 /// What the hood and the air between leave of the ship.
@@ -142,82 +95,68 @@ impl Hood {
     }
 }
 
+/// One of them on the sound card's thread, as a guest of the engine.
 struct Plays {
-    pool: Pool,
-    ship: Pool,
-    hood: Hood,
-    keys: [Key; ALL.len()],
-    struck: [u32; ALL.len()],
-    goes: [bool; ALL.len()],
-    rock: Rock,
-    wires: Arc<Wires>,
+    player: Player,
+    made: &'static Made,
+    hood: Option<Hood>,
+    struck: u32,
+    goes: bool,
+    told: Arc<Told>,
 }
 
 impl Plays {
-    fn new(rate: f32, seed: u32, wires: Arc<Wires>) -> Result<Self, String> {
-        let (mut pool, mut ship) = (Pool::new(rate, ALL.len(), MOST), Pool::new(rate, 2, 2));
-        let mut keys = Vec::new();
-        for (n, made) in ALL.iter().enumerate() {
-            let mut player = Player::with_voices(rate, seed.wrapping_add(n as u32 * 7919).max(1), made.voices);
-            let patch = Patch::read(made.file)?;
-            player.load(&if made.lean { patch.outside() } else { patch });
-            keys.push(if made.ship { &mut ship } else { &mut pool }.add(player).map_err(|_| "no room in the pool")?);
-        }
-        let keys = keys.try_into().map_err(|_| "not all are there")?;
-        Ok(Self { pool, ship, hood: Hood { rate, at: 16000.0, kept: [[0.0; 2]; 2] }, keys, struck: Default::default(), goes: Default::default(), rock: Rock::new(rate), wires })
-    }
-
-    fn fill(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let wires = self.wires.clone();
-        for (n, told) in wires.told.iter().enumerate() {
-            let key = self.keys[n];
-            // First whether, then how: whoever tells it says how first.
-            let (struck, goes) = (told.struck.load(Acquire), told.goes.load(Acquire));
-            let pool = if ALL[n].ship { &mut self.ship } else { &mut self.pool };
-            pool.ears(key, told.ears[0].get(), told.ears[1].get());
-            let Some(player) = pool.player(key) else { continue };
-            for (name, to) in ALL[n].turns.iter().zip(&told.turns) {
-                player.input(name, to.get());
-            }
-            if struck != self.struck[n] {
-                self.struck[n] = struck;
-                player.start(0.0, 1.0);
-            }
-            if goes != self.goes[n] {
-                self.goes[n] = goes;
-                match goes {
-                    true if told.joins.load(Relaxed) => player.join(0.0, 1.0),
-                    true => player.start(0.0, 1.0),
-                    false => player.stop(),
-                }
-            }
-        }
-        // By small pieces, so that nothing has to be asked for.
-        for (left, right) in left.chunks_mut(128).zip(right.chunks_mut(128)) {
-            let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
-            let (l, r) = (&mut l[..left.len()], &mut r[..left.len()]);
-            self.ship.render(l, r);
-            self.hood.dulls([&mut *l, &mut *r], wires.dull.get());
-            self.pool.render(left, right);
-            left.iter_mut().zip(l).for_each(|(to, v)| *to += *v);
-            right.iter_mut().zip(r).for_each(|(to, v)| *to += *v);
-        }
-        self.rock.answer(left, right, wires.hollow.get());
+    fn new(rate: f32, seed: u32, made: &'static Made, told: Arc<Told>) -> Result<Self, String> {
+        let mut player = Player::with_voices(rate, seed.max(1), made.voices);
+        let patch = Patch::read(made.file)?;
+        player.load(&if made.lean { patch.outside() } else { patch });
+        let hood = made.ship.then_some(Hood { rate, at: 16000.0, kept: [[0.0; 2]; 2] });
+        Ok(Self { player, made, hood, struck: 0, goes: false, told })
     }
 }
 
-impl AudioWorkletProcessor for Plays {
-    type ProcessorOptions = Plays;
-
-    fn constructor(made: Plays) -> Self {
-        made
+impl Guest for Plays {
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let (player, told) = (&mut self.player, &self.told);
+        // First whether, then how: whoever tells it says how first.
+        let (struck, goes) = (told.struck.load(Acquire), told.goes.load(Acquire));
+        for (name, to) in self.made.turns.iter().zip(&told.turns) {
+            player.input(name, to.get());
+        }
+        if struck != self.struck {
+            self.struck = struck;
+            player.start(0.0, 1.0);
+        }
+        if goes != self.goes {
+            self.goes = goes;
+            match goes {
+                true if told.joins.load(Relaxed) => player.join(0.0, 1.0),
+                true => player.start(0.0, 1.0),
+                false => player.stop(),
+            }
+        }
+        if !player.sounds() {
+            return;
+        }
+        for (left, right) in left.chunks_mut(128).zip(right.chunks_mut(128)) {
+            let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+            let (l, r) = (&mut l[..left.len()], &mut r[..left.len()]);
+            player.render(l, r);
+            if let Some(hood) = &mut self.hood {
+                hood.dulls([&mut *l, &mut *r], told.dull.get());
+            }
+            left.iter_mut().zip(l).for_each(|(to, v)| *to += *v);
+            right.iter_mut().zip(r).for_each(|(to, v)| *to += *v);
+        }
     }
 
-    fn process<'a, 'b>(&mut self, _: &'b [&'a [&'a [f32]]], to: &'b mut [&'a mut [&'a mut [f32]]], _: AudioParamValues<'b>, _: &'b AudioWorkletGlobalScope) -> bool {
-        if let [left, right] = &mut *to[0] {
-            self.fill(left, right);
-        }
-        self.wires.wanted.load(Relaxed)
+    fn quiet(&self) -> bool {
+        !self.player.sounds() && self.struck == self.told.struck.load(Relaxed) && self.goes == self.told.goes.load(Relaxed)
+    }
+
+    /// A blow that nobody could hear is not heard later either.
+    fn skipped(&mut self, _: usize) {
+        self.struck = self.told.struck.load(Relaxed);
     }
 }
 
@@ -232,11 +171,8 @@ fn breath(since: f32) -> Option<[f32; 2]> {
 }
 
 pub struct Bench {
-    wires: Arc<Wires>,
-    into: GainNode,
-    facing: [f32; 3],
-    /// How loud each is and where, to be put to the ears anew when one turns round.
-    at: [(f32, [f32; 3]); ALL.len()],
+    told: [Arc<Told>; ALL.len()],
+    ids: [SoundId; ALL.len()],
     /// When the bellows were struck, and how hard.
     blown: Option<(f64, f32)>,
     /// Since when the blade has been still.
@@ -247,140 +183,138 @@ pub struct Bench {
     now: f64,
 }
 
-impl Drop for Bench {
-    fn drop(&mut self) {
-        self.wires.wanted.store(false, Relaxed);
-        self.into.disconnect();
-    }
-}
-
 impl Bench {
     /// Loads all its sounds: not for the sound card's thread, nor for the one of the pictures.
-    pub fn new(ctx: &impl BaseAudioContext, to: &dyn AudioNode, seed: u32) -> Result<Self, String> {
-        let wires = Arc::new(Wires { wanted: AtomicBool::new(true), ..Default::default() });
-        let plays = Plays::new(ctx.sample_rate(), seed, wires.clone())?;
-        let options = AudioWorkletNodeOptions { number_of_inputs: 0, number_of_outputs: 1, output_channel_count: vec![2], parameter_data: Default::default(), processor_options: plays, audio_node_options: Default::default() };
-        let node = AudioWorkletNode::new::<Plays>(ctx, options);
-        let into = ctx.create_gain();
-        node.connect(&into);
-        into.connect(to);
-        Ok(Self { wires, into, facing: [1.0, 0.0, 0.0], at: [(0.0, [0.0, -1.0, 0.0]); ALL.len()], blown: None, still: None, ship: Engine::default(), boarded: 0.0, now: 0.0 })
-    }
-
-    pub fn fades(&self, now: f64) {
-        self.into.gain().set_target_at_time(0.0, now, FADES);
-    }
-
-    /// Both ears hear it, the nearer one more: a head is no wall.
-    fn ears(&self, n: usize) {
-        let (loud, way) = self.at[n];
-        let [x, _, z] = self.facing;
-        let long = (x * x + z * z).sqrt();
-        let side = if long > 1e-3 { ((way[2] * x - way[0] * z) / long).clamp(-1.0, 1.0) } else { 0.0 };
-        for (ear, by) in self.wires.told[n].ears.iter().zip([-0.7, 0.7]) {
-            ear.set(loud * ALL[n].level * (1.0 + by * side).sqrt());
+    pub fn new(engine: &mut Control, rate: f32, seed: u32) -> Result<Self, String> {
+        let told: [Arc<Told>; ALL.len()] = Default::default();
+        let mut ids = Vec::new();
+        for (n, (made, told)) in ALL.iter().zip(&told).enumerate() {
+            let plays = Plays::new(rate, seed.wrapping_add(n as u32 * 7919), made, told.clone());
+            // All or none.
+            match plays.and_then(|p| engine.guest(Box::new(p), Place::at([0.0, 0.0, -1.0]).volume(0.0)).map_err(|e| format!("{e:?}"))) {
+                Ok(id) => ids.push(id),
+                Err(why) => {
+                    ids.into_iter().for_each(|id| engine.stop(id));
+                    return Err(why);
+                }
+            }
         }
+        let ids = ids.try_into().map_err(|_| "not all are there")?;
+        Ok(Self { told, ids, blown: None, still: None, ship: Engine::default(), boarded: 0.0, now: 0.0 })
     }
 
-    fn place(&mut self, n: usize, loud: f32, way: [f32; 3]) {
-        if loud.is_finite() && way.iter().all(|v| v.is_finite()) {
-            self.at[n] = (loud.max(0.0), way);
-            self.ears(n);
+    /// They die away, and are taken apart where nobody waits.
+    pub fn leaves(self, engine: &mut Control) {
+        self.ids.into_iter().for_each(|id| engine.stop(id));
+    }
+
+    pub fn forge_id(&self) -> SoundId {
+        self.ids[FORGE]
+    }
+
+    /// The coals, for as long as `much` is over nothing: so loud from that side, or from where they are, if that is known.
+    pub fn forge(&mut self, engine: &mut Control, much: f32, way: [f32; 3], known: Option<(WayTo, f32)>) {
+        if !(much.is_finite() && way.iter().all(|v| v.is_finite())) {
+            return;
         }
+        let level = ALL[FORGE].level;
+        engine.place(self.ids[FORGE], match known {
+            Some((it, times)) => Place::at(it.off).reach(HEARTH).size(0.4).volume(loud(level * times)),
+            None => somewhere(way, 0.15, level * much, 16000.0),
+        });
+        self.told[FORGE].goes.store(much > 0.004, Release);
     }
 
-    pub fn faces(&mut self, facing: [f32; 3]) {
-        if facing.iter().all(|v| v.is_finite()) {
-            self.facing = facing;
-            (0..ALL.len()).for_each(|n| self.ears(n));
-        }
-    }
-
-    /// The coals, for as long as `loud` is over nothing.
-    pub fn forge(&mut self, loud: f32, way: [f32; 3]) {
-        self.place(FORGE, loud, way);
-        self.wires.told[FORGE].goes.store(loud > 0.004, Release);
-    }
-
-    /// Whether it knows what happened there.
-    pub fn happens(&mut self, what: &str, loud: f32, way: [f32; 3], now: f64) -> bool {
+    /// Whether it knows what happened there, `off` metres from the ear, and which of the engine's sounds that is.
+    pub fn happens(&mut self, engine: &mut Control, what: &str, hard: f32, off: [f32; 3], indoors: f32, now: f64) -> Option<Option<SoundId>> {
         match what {
             "anvil" => {
-                self.place(ANVIL, loud, way);
-                self.wires.told[ANVIL].struck.fetch_add(1, Release);
+                if hard.is_finite() && off.iter().all(|v| v.is_finite()) {
+                    engine.place(self.ids[ANVIL], Place::at(off).reach(IRON).size(0.3).volume(loud(ALL[ANVIL].level * hard.max(0.0))).blocked(0.7 * indoors));
+                    // It has to be there before it sounds.
+                    engine.update();
+                    self.told[ANVIL].struck.fetch_add(1, Release);
+                }
+                Some(Some(self.ids[ANVIL]))
             }
             // It is heard from the forge, which goes on already.
-            "bellows" => self.blown = Some((now, (loud * 1.6).clamp(0.5, 1.0))),
-            _ => return false,
+            "bellows" => {
+                self.blown = Some((now, (hard * 1.6).clamp(0.5, 1.0)));
+                Some(None)
+            }
+            _ => None,
         }
-        true
     }
 
-    pub fn swing(&mut self, fast: f32, weight: f32, times: f32) {
-        let told = &self.wires.told[BLADE];
+    pub fn swing(&mut self, engine: &mut Control, fast: f32, weight: f32, times: f32) {
+        let told = &self.told[BLADE];
         told.turns[0].set(fast);
-        if fast > 0.0 {
+        if fast > 0.0 && times.is_finite() {
             told.turns[1].set(weight);
-            // Before one's own face.
-            self.place(BLADE, times, [0.0; 3]);
             self.still = None;
-            self.wires.told[BLADE].goes.store(true, Release);
+            if !told.goes.load(Relaxed) {
+                // Before one's own face, and on all sides.
+                engine.place(self.ids[BLADE], Place::at([0.0, -0.2, 0.0]).reach(4.0).size(1.5).volume(loud(ALL[BLADE].level * times)));
+                engine.update();
+                told.goes.store(true, Release);
+            }
         } else {
             self.still.get_or_insert(self.now);
         }
     }
 
     /// Her engines: ten times a second, and at once when the burner is asked for.
-    pub fn ship(&mut self, e: &Engine, times: f32) {
-        let loud = if e.near.is_finite() { e.near * times } else { 0.0 };
+    pub fn ship(&mut self, engine: &mut Control, e: &Engine, times: f32) {
+        let near = if e.near.is_finite() { e.near * times } else { 0.0 };
         let runs = e.power > 0.01;
         if runs && self.ship.power <= 0.01 {
             // She starts: whoever is in her or beside her hears one of them only.
             self.boarded = e.aboard as u8 as f32;
         }
-        self.ship = Engine { near: loud, ..*e };
+        self.ship = Engine { near, ..*e };
         let fast = (e.speed / 38.0).min(1.0);
-        for n in [ABOARD, ASHORE] {
-            let told = &self.wires.told[n];
-            told.turns[0].set(e.power);
-            told.turns[1].set(fast);
-            told.turns[2].set(e.boost as u8 as f32);
-        }
-        self.wires.dull.set(match (e.inside, e.boost) {
+        let dull = match (e.inside, e.boost) {
             // Under the hood only the lower part gets in, and more of it when she is pushed.
             (true, false) => 1500.0 + 1500.0 * fast,
             (true, true) => 5000.0,
             (false, _) => 500.0 + 12000.0 * e.near,
-        });
-        self.boards();
+        };
+        for n in [ABOARD, ASHORE] {
+            let told = &self.told[n];
+            told.turns[0].set(e.power);
+            told.turns[1].set(fast);
+            told.turns[2].set(e.boost as u8 as f32);
+            told.dull.set(dull);
+        }
+        self.boards(engine);
     }
 
-    fn boards(&mut self) {
+    fn boards(&mut self, engine: &mut Control) {
         let e = self.ship;
         let runs = e.power > 0.01;
-        // Within her there is no side.
-        let way = if e.inside { [0.0; 3] } else { e.way };
         for (n, much) in [(ABOARD, self.boarded), (ASHORE, 1.0 - self.boarded)] {
-            self.place(n, e.near * much.sqrt(), way);
-            let told = &self.wires.told[n];
+            let level = ALL[n].level * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 } * much.sqrt();
+            // Within her there is no side, and what is outside does not answer. What the way takes of her brightness the hood does.
+            let place = if e.inside || e.way.iter().any(|v| !v.is_finite()) { Place::everywhere().volume(loud(level)) } else { somewhere(e.way, 0.5, level, 16000.0) };
+            engine.place(self.ids[n], place);
+            let told = &self.told[n];
             // One that is there already hands on to the other.
             told.joins.store(much < 1.0, Relaxed);
             told.goes.store(runs && much > 0.0, Release);
         }
     }
 
-    pub fn tick(&mut self, now: f64, hollow: f32) {
+    pub fn tick(&mut self, engine: &mut Control, now: f64) {
         let passed = (now - self.now).clamp(0.0, 0.1) as f32;
         self.now = now;
         let aboard = self.ship.aboard as u8 as f32;
         if self.boarded != aboard {
             self.boarded += (aboard - self.boarded).clamp(-passed, passed);
-            self.boards();
+            self.boards(engine);
         }
-        self.wires.hollow.set(if hollow.is_finite() { hollow } else { 0.0 });
         if let Some((from, hard)) = self.blown {
             let now = breath((now - from).max(0.0) as f32);
-            for (to, v) in self.wires.told[FORGE].turns.iter().zip(now.unwrap_or_default()) {
+            for (to, v) in self.told[FORGE].turns.iter().zip(now.unwrap_or_default()) {
                 to.set(v * hard);
             }
             if now.is_none() {
@@ -390,7 +324,7 @@ impl Bench {
         // What is silent costs as much as what is heard.
         if self.still.is_some_and(|since| now - since > 1.0) {
             self.still = None;
-            self.wires.told[BLADE].goes.store(false, Release);
+            self.told[BLADE].goes.store(false, Release);
         }
     }
 }
@@ -406,21 +340,50 @@ mod tests {
     const RATE: usize = 48000;
     const AHEAD: [f32; 3] = [0.0, 0.0, -1.0];
 
-    /// A sound of its own, without the graph: what is told at the start of each hundredth of a second, and what comes out.
-    fn heard(seconds: f32, mut tell: impl FnMut(f32, &mut Bench)) -> [Vec<f32>; 2] {
-        let ctx = OfflineAudioContext::new(2, 128, RATE as f32);
-        let mut bench = Bench::new(&ctx, &ctx.destination(), 5).unwrap();
-        bench.faces(AHEAD);
-        let mut plays = Plays::new(RATE as f32, 5, bench.wires.clone()).unwrap();
+    /// The bench and the engine it is a guest of, without the graph.
+    struct Desk {
+        bench: Bench,
+        engine: Control,
+    }
+
+    impl Desk {
+        fn forge(&mut self, much: f32, way: [f32; 3]) {
+            self.bench.forge(&mut self.engine, much, way, None);
+        }
+        fn happens(&mut self, what: &str, hard: f32, off: [f32; 3], now: f64) -> bool {
+            self.bench.happens(&mut self.engine, what, hard, off, 0.0, now).is_some()
+        }
+        fn swing(&mut self, fast: f32, weight: f32, times: f32) {
+            self.bench.swing(&mut self.engine, fast, weight, times);
+        }
+        fn ship(&mut self, e: &Engine, times: f32) {
+            self.bench.ship(&mut self.engine, e, times);
+        }
+    }
+
+    fn desk() -> (Desk, nature_sound::Mixer) {
+        let config = nature_sound::Config { sample_rate: RATE as u32, seed: 5, air: 0.0, ..Default::default() };
+        let (mut engine, mixer) = nature_sound::engine(config, nature_sound::Bank::new());
+        engine.listener(nature_sound::Listener { forward: AHEAD, ..Default::default() });
+        let bench = Bench::new(&mut engine, RATE as f32, 5).unwrap();
+        (Desk { bench, engine }, mixer)
+    }
+
+    /// What is told at the start of each hundredth of a second, and what comes out.
+    fn heard(seconds: f32, mut tell: impl FnMut(f32, &mut Desk)) -> [Vec<f32>; 2] {
+        let (mut desk, mut mixer) = desk();
         let mut out = [Vec::new(), Vec::new()];
         for n in 0..(seconds * 100.0) as usize {
             let t = n as f32 / 100.0;
-            tell(t, &mut bench);
-            bench.tick(t as f64, bench.wires.hollow.get());
-            let (mut l, mut r) = ([0.0; RATE / 100], [0.0; RATE / 100]);
-            plays.fill(&mut l, &mut r);
-            out[0].extend(l);
-            out[1].extend(r);
+            tell(t, &mut desk);
+            desk.bench.tick(&mut desk.engine, t as f64);
+            desk.engine.update();
+            let mut both = [0.0; RATE / 50];
+            mixer.render(&mut both);
+            for pair in both.chunks_exact(2) {
+                out[0].push(pair[0] * super::super::nature::LOUDER);
+                out[1].push(pair[1] * super::super::nature::LOUDER);
+            }
         }
         assert!(out.iter().flatten().all(|v| v.is_finite()));
         out
@@ -499,27 +462,11 @@ mod tests {
     #[test]
     fn what_is_no_number_breaks_nothing() {
         heard(0.5, |_, b| {
-            b.faces([f32::NAN; 3]);
             b.forge(f32::NAN, [f32::NAN; 3]);
             b.happens("anvil", f32::INFINITY, AHEAD, f64::NAN);
             b.swing(f32::NAN, f32::NAN, f32::NAN);
             b.ship(&Engine { power: 0.5, burn: f32::NAN, speed: f32::NAN, near: f32::NAN, way: [f32::NAN; 3], ..Default::default() }, f32::NAN);
-            b.wires.hollow.set(f32::NAN);
         });
-    }
-
-    #[test]
-    fn rock_answers_four_times_and_the_open_never() {
-        for hollow in [0.0, 1.0] {
-            let mut rock = Rock::new(RATE as f32);
-            rock.loud = hollow;
-            let (mut l, mut r) = (vec![0.0; RATE], vec![0.0; RATE]);
-            (l[0], r[0]) = (1.0, 1.0);
-            rock.answer(&mut l, &mut r, hollow);
-            let answers = ANSWERS.iter().filter(|(s, _)| l[(s * RATE as f32) as usize] > 0.001).count();
-            assert_eq!(answers, if hollow > 0.0 { 4 } else { 0 });
-            assert!(l[1..RATE / 10].iter().all(|v| *v == 0.0) && l[RATE * 6 / 10..].iter().all(|v| v.abs() < 1e-6));
-        }
     }
 
     /// It never comes in the way of the others: switched on and off while all goes on.
@@ -578,7 +525,7 @@ mod tests {
 
             let lasts = matches!(scene, "forge" | "bellows") || scene.starts_with("ship");
             let mut new = heard(9.0, |t, b| match scene {
-                "anvil" if t == 0.0 => _ = b.happens("anvil", gain, way, 0.0),
+                "anvil" if t == 0.0 => _ = b.happens("anvil", 0.6, [0.4, -0.7, -1.2], 0.0),
                 "forge" | "bellows" => {
                     b.forge(gain, way);
                     if scene == "bellows" && (t == 4.0 || t == 6.5) {
@@ -619,8 +566,7 @@ mod tests {
             swing.step(heft, Told { pressed: since.abs() < 0.006, held: (0.0..held).contains(&since), block: false }, 0.01);
             if !what.is_empty() && !struck[n] && swing.stretched(heft) {
                 struck[n] = true;
-                let loud = (0.6 * heft.hard).min(1.0) / (1.0 + (1.4f32 / 9.0).powi(2));
-                b.happens(what, loud, [0.28, -0.48, -0.83], t as f64);
+                b.happens(what, (0.6 * heft.hard).min(1.0), [0.4, -0.7, -1.2], t as f64);
                 swing.stop();
             }
             let now = swing.pose().along(heft.long * 0.95);
@@ -657,25 +603,24 @@ mod tests {
     #[test]
     #[ignore]
     fn what_it_costs() {
-        let ctx = OfflineAudioContext::new(2, 128, RATE as f32);
         let began = Instant::now();
-        let mut bench = Bench::new(&ctx, &ctx.destination(), 5).unwrap();
+        let (mut desk, mut mixer) = desk();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
-        let mut plays = Plays::new(RATE as f32, 5, bench.wires.clone()).unwrap();
         for (what, forge, blade, struck) in [("nothing", false, false, false), ("forge", true, false, false), ("blade", false, true, false), ("anvil", false, false, true), ("all", true, true, true), ("ship", false, false, false), ("ashore", false, false, false)] {
             let mut took = Vec::new();
             for block in 0..RATE * 10 / 128 {
                 let t = block as f64 * 128.0 / RATE as f64;
-                bench.tick(t, 1.0);
-                bench.ship(&flies(if matches!(what, "ship" | "ashore") { 0.7 } else { 0.0 }, what == "ship", t % 4.0 > 2.0), 1.0);
-                bench.forge(if forge { 0.8 } else { 0.0 }, AHEAD);
-                bench.swing(if blade { 0.7 } else { 0.0 }, 0.0, 1.0);
+                desk.bench.tick(&mut desk.engine, t);
+                desk.ship(&flies(if matches!(what, "ship" | "ashore") { 0.7 } else { 0.0 }, what == "ship", t % 4.0 > 2.0), 1.0);
+                desk.forge(if forge { 0.8 } else { 0.0 }, AHEAD);
+                desk.swing(if blade { 0.7 } else { 0.0 }, 0.0, 1.0);
                 if struck && block % 200 == 0 {
-                    bench.happens("anvil", 0.6, AHEAD, t);
+                    desk.happens("anvil", 0.6, AHEAD, t);
                 }
-                let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+                desk.engine.update();
+                let mut both = [0.0; 256];
                 let from = Instant::now();
-                plays.fill(&mut l, &mut r);
+                mixer.render(&mut both);
                 took.push(from.elapsed().as_secs_f64() * 1e3);
             }
             took.sort_by(f64::total_cmp);

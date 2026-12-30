@@ -8,7 +8,7 @@ use crate::{
     dsp::{lerp, Drift, Lowpass, Pink, Rng, BLOCK, TAU},
     maker::Carriers,
     space::{Reverb, Space},
-    voices::{Event, CueKind, Sound, Step, Voice},
+    voices::{CueKind, Event, Guest, Sound, Step, Voice},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::{collections::VecDeque, fmt, sync::Arc};
@@ -285,7 +285,17 @@ impl Control {
         }
     }
 
+    /// Takes in a sound that is made elsewhere. It goes on until it is stopped, and falls silent and begins anew by itself in
+    /// between. Its memory is freed on the game's side.
+    pub fn guest(&mut self, guest: Box<dyn Guest>, place: Place) -> Result<SoundId, PlayError> {
+        self.begin(Sound::Guest, place, false, None, Some(guest))
+    }
+
     fn start(&mut self, sound: Sound, place: Place, once: bool, first: Option<(Step, f64)>) -> Result<SoundId, PlayError> {
+        self.begin(sound, place, once, first, None)
+    }
+
+    fn begin(&mut self, sound: Sound, place: Place, once: bool, first: Option<(Step, f64)>, guest: Option<Box<dyn Guest>>) -> Result<SoundId, PlayError> {
         if self.live.len() >= self.cfg.max_sounds {
             return Err(PlayError::TooMany);
         }
@@ -298,6 +308,9 @@ impl Control {
         }
         if let Sound::Event(e) = sound {
             voice.happen(e);
+        }
+        if let Some(guest) = guest {
+            voice.hosts(guest);
         }
         self.next += 1;
         self.live.push(id);
@@ -856,6 +869,7 @@ impl Mixer {
                 if e.sound == Sound::Feet {
                     e.voice.silence(); // steps nobody could hear must not be heard later
                 }
+                e.voice.skipped();
                 e.now = Aim { gain: 0.0, ..e.aim };
                 continue;
             }
