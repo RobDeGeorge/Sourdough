@@ -77,6 +77,11 @@ impl Wreck {
         self.away
     }
 
+    /// The stage the others know of.
+    pub fn told(&self) -> Stage {
+        self.told
+    }
+
     pub fn stage(&self) -> Stage {
         match self.left {
             _ if self.away > 0.0 => Stage::Gone,

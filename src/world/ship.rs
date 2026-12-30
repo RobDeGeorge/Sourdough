@@ -82,7 +82,7 @@ pub struct Ship {
     pub(super) stands: Craft,
     pub(super) wreck: Wreck,
     /// Knocks of this tick, metres a second and on which side, for `ship_wreck.rs`.
-    pub(super) hurts: Vec<(f32, f32)>,
+    pub(super) hurts: Vec<(f32, Vec3)>,
     /// 0 shut, 1 slid right back.
     hood: f32,
     /// How far under her the ground or the sea is.
@@ -250,7 +250,7 @@ impl Plugin for ShipPlugin {
                 (
                     launch.run_if(resource_exists::<Model>),
                     (board.after(super::seats::Choosing).before(Noticing), (outlook, work_parts, cabin, report)).chain().before(CameraSystems),
-                    (light_panel, plainer),
+                    (light_panel, plainer, ship_wreck::show_once),
                 )
                     .run_if(in_state(AppState::Playing)),
             )
@@ -361,6 +361,9 @@ fn launch(
         .id();
     // What of her is solid is gathered part by part: `ship_shape.rs`.
     let mut torn: [(Vec<ship_wreck::Look>, Vec<Vec3>); ship_wreck::CUT + 2] = default();
+    // Her skin, near by and from further off, for the marks of blows.
+    let mut skins: [ship_wreck::Skin; 2] = default();
+    let skinned: Vec<_> = ["Petrel_Hull", "Petrel_Cream", "Petrel_Ink"].iter().filter_map(|n| gltf.named_materials.get(*n)).map(|h| h.id()).collect();
     let mut scorched: HashMap<AssetId<Painted>, Handle<Painted>> = default();
     let mut todo: Vec<(Entity, Handle<GltfNode>)> = root.children.iter().map(|c| (ship, c.clone())).collect();
     while let Some((parent, handle)) = todo.pop() {
@@ -407,6 +410,9 @@ fn launch(
                 continue;
             }
             let Some(paint) = look.and_then(|id| paints.get(&id)) else { continue };
+            if matches!(name, "Ship_Hull" | "Ship_Plain_Hull") && look.is_some_and(|id| skinned.contains(&id)) && let Some(mesh) = meshes.get(&part.mesh) {
+                skins[usize::from(name == "Ship_Plain_Hull")].extend(ship_wreck::skin(mesh));
+            }
             if name == "Ship_Plain_Hull" || pod.is_some() {
                 let black = scorched.entry(paint.id()).or_insert_with(|| {
                     let mut burnt = painted.get(paint).cloned().expect("her own paint");
@@ -463,6 +469,30 @@ fn launch(
         todo.extend(node.children.iter().map(|c| (object, c.clone())));
     }
     ship_wreck::flash(&mut commands);
+    let scars: [Handle<Painted>; 4] = std::array::from_fn(|i| {
+        let base = StandardMaterial {
+            base_color_texture: Some(assets.load(format!("textures/ship_scar_{i}.png"))),
+            perceptual_roughness: 0.75,
+            alpha_mode: AlphaMode::Blend,
+            depth_bias: 8.0,
+            fog_enabled: false,
+            ..default()
+        };
+        painted.add(Painted { base, extension: PaintedLight::new(&area, Kind::Plain) })
+    });
+    for spot in 0..ship_wreck::MARKS {
+        let (Some((at, near)), Some((_, far))) = (ship_wreck::mark(&skins[0], spot, 0.004), ship_wreck::mark(&skins[1], spot, 0.012)) else {
+            warn!("the ship: no skin for mark {spot}, her model has changed");
+            continue;
+        };
+        let paint = &scars[(spot * 3 + spot / 4) % scars.len()];
+        let mark = commands.spawn((Name::new("Ship_Mark"), ship_wreck::Mark(at), Transform::default(), Visibility::Hidden, ChildOf(ship))).id();
+        for (mesh, seen, shown) in [(near, Seen(0.0, PLAINER), Visibility::Inherited), (far, Seen(PLAINER, f32::MAX), Visibility::Hidden)] {
+            let mesh = meshes.add(mesh);
+            ship_wreck::once(&mut commands, mesh.clone(), paint.clone());
+            commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint.clone()), Transform::default(), seen, shown, NotShadowCaster, ChildOf(mark)));
+        }
+    }
     for (looks, points) in torn {
         if !points.is_empty() {
             ship_wreck::make(&mut commands, looks, points);
@@ -724,7 +754,8 @@ fn fly(
                     // The keel stands on things; `footing` sees to that.
                     if deep > 0.0 && !(place.y < 0.1 && hit.normal1.y > 0.7) {
                         let knock = ship.craft.bump(hit.normal1, deep * 0.35);
-                        ship.hurts.push((knock, if place.x == 0.0 { -(turn.inverse() * hit.normal1).x } else { place.x }));
+                        let into = -(turn.inverse() * hit.normal1);
+                        ship.hurts.push((knock, if place.x == 0.0 { place + into * wide } else { place }));
                         if knock > hard.max(TELLS) {
                             blow = Some(Blow { at: hit.point1, push: -hit.normal1 * knock * ship_wreck::WEIGHS, wide: 1.5, by: By::Ship, on: Some(hit.entity) });
                         }
@@ -751,7 +782,8 @@ fn fly(
             if struck > 1.2 {
                 info!("ship: against wood at {:.1}, {struck:.1} m/s", ship.craft.pos);
             }
-            ship.hurts.push((struck, 0.0));
+            // At her bow, on neither side.
+            ship.hurts.push((struck, Vec3::NEG_Z * 3.0));
             hard = hard.max(struck);
             if hard > 1.2 {
                 ship.shaken = (hard * 0.12).min(1.0);
