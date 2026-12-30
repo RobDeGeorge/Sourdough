@@ -438,19 +438,20 @@
     flex-shrink: 0;
   }
 
-  /* ---- Views: a section says in data-in where it stands. Live activity keeps beside Now and Crew ---- */
+  /* ---- Views: a section says in data-in where it stands. ---- */
   /* The bus shows what is coming, aboard and good; the old columns only return if there is no bus. */
   main.has-bus #pipeline-sec { display: none; }
+  /* Activity fills the screen, and only the conversation scrolls */
+  main:has(> #activity:not(.off-view)) { padding-bottom: 0; }
+  #activity { height: calc(100dvh - var(--bar) - 34px); min-height: 320px; }
+  #activity .activity-box { height: 100%; }
+  /* Right now and the bus share a row where there is room; without a bus, Right now has it all */
   @media (min-width: 1120px) {
-    main.with-rail { grid-template-columns: minmax(0, 1fr) clamp(380px, 31vw, 520px); padding-bottom: 15px; }
-    #activity {
-      position: sticky;
-      top: calc(var(--bar) + 16px);
-      height: calc(100vh - var(--bar) - 32px);
-      min-height: 360px;
-    }
-    #activity .activity-box { height: 100%; }
+    .column { flex-flow: row wrap; }
+    .column > section { flex: 1 1 100%; min-width: 0; }
+    .column > #right-now, .column > #bus-sec { flex-basis: calc(50% - 7px); }
   }
+  #act-stream, #act-older { max-width: 860px; margin-inline: auto; }
 
   /* ---- Right Now (#right-now — 5-second glance) ---- */
 
@@ -742,33 +743,6 @@
     background: rgba(239, 227, 203, .06);
   }
 
-  button.orch-filter-btn {
-    min-height: 26px;
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    border-radius: 6px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: transparent;
-    border: 1px solid transparent;
-    color: var(--muted);
-    flex-shrink: 0;
-  }
-  button.orch-filter-btn:hover:not(:disabled) {
-    background: rgba(239, 227, 203, .08);
-    color: var(--accent);
-  }
-  button.orch-filter-btn[aria-pressed="true"] {
-    background: var(--accent-dim);
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-  @media (max-width: 760px) {
-    button.orch-filter-btn { width: 34px; height: 34px; min-height: 34px; }
-  }
-
   .orch-tabs {
     display: flex;
     flex-wrap: wrap;
@@ -911,7 +885,7 @@
     line-height: 1.32;
   }
 
-  /* Shared work/next line with quiet "this first" & "pause" ("..." on phone) */
+  /* Shared work/next line */
   ol.work-order-list, ul.work-order-list {
     list-style: none;
     margin: 0;
@@ -948,109 +922,9 @@
     margin-left: auto;
     flex-shrink: 0;
   }
-  .next-steer-btns {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 4px;
-    margin-left: auto;
-  }
-  .next-ctrls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 6px;
-  }
-  button.next-more-btn {
-    display: none;
-    min-height: 24px;
-    height: 24px;
-    min-width: 26px;
-    padding: 0 5px;
-    border-radius: 5px;
-    font-size: .79rem;
-    font-weight: 700;
-    letter-spacing: 1px;
-    line-height: 1;
-    background: rgba(239, 227, 203, .04);
-    border: 1px solid transparent;
-    color: var(--muted);
-    flex-shrink: 0;
-  }
-  button.next-more-btn:hover:not(:disabled),
-  button.next-more-btn[aria-expanded="true"] {
-    background: var(--accent-dim);
-    color: var(--accent);
-  }
-
-  button.steer-mini {
-    min-height: 19px;
-    padding: 0 5px;
-    border-radius: 4px;
-    font-size: .77rem;
-    font-weight: 600;
-    line-height: 1.25;
-    background: transparent;
-    border: 1px solid transparent;
-    color: var(--muted);
-    white-space: nowrap;
-  }
-  button.steer-mini:hover:not(:disabled),
-  button.steer-mini:focus-visible {
-    background: var(--accent-dim);
-    color: var(--accent);
-  }
-  @media (min-width: 761px) and (hover: hover) and (pointer: fine) {
-    .next-row {
-      position: relative;
-      flex-wrap: nowrap;
-    }
-    .next-row .next-steer-btns {
-      position: absolute;
-      right: 0;
-      top: 1px;
-      z-index: 2;
-      margin-left: 0;
-      flex-wrap: nowrap;
-      gap: 2px;
-      padding: 0 3px;
-      border-radius: 5px;
-      background: var(--card-hi);
-      border: 1px solid var(--line-strong);
-      box-shadow: 0 2px 8px rgba(0, 0, 0, .38);
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity .12s ease;
-    }
-    #orchestrator .next-row .next-steer-btns {
-      background: var(--card-hi);
-    }
-    .next-row:hover .next-steer-btns,
-    .next-row:focus-within .next-steer-btns {
-      opacity: 1;
-      pointer-events: auto;
-    }
-  }
   @media (max-width: 760px), (hover: none), (pointer: coarse) {
     .next-row { gap: 2px 5px; padding: 3px 0; }
     .next-what { flex: 1 1 105px; }
-    button.next-more-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 30px; height: 30px; min-width: 32px; }
-    .next-row .next-steer-btns {
-      display: none;
-      width: 100%;
-      justify-content: flex-end;
-      gap: 6px;
-      padding: 2px 0 3px;
-    }
-    .next-row.steer-open .next-steer-btns { display: flex; }
-    button.steer-mini {
-      min-height: 34px;
-      padding: 4px 10px;
-      font-size: .78rem;
-      background: rgba(239, 227, 203, .05);
-      border-color: var(--line-strong);
-      color: var(--ink-soft);
-    }
   }
 
   /* Steer box ("Tell the orchestrator" + newest told item on one line) */
@@ -1386,10 +1260,6 @@
   }
   .agent-card:hover { background: var(--card-hi); }
 
-  .agent-card.active-filter, #orchestrator.active-filter {
-    outline: 2px solid var(--ag, var(--accent));
-    outline-offset: -1px;
-  }
 
   .ag-top {
     display: flex;
@@ -1772,7 +1642,7 @@
   .m-meta { font-size: .77rem; color: var(--muted); }
 
   /* ==========================================================================
-     1E. LIVE ACTIVITY (#activity — claude.ai conversation view, right full height)
+     1E. LIVE ACTIVITY (#activity — claude.ai conversation view, a view of its own)
      ========================================================================== */
   .activity-box {
     display: flex;
@@ -1786,50 +1656,6 @@
     align-items: center;
     gap: 8px;
     margin-left: auto;
-  }
-
-  button.act-fs-btn {
-    display: none;
-    min-height: 32px;
-    padding: 3px 10px;
-    border-radius: 999px;
-    font-size: .79rem;
-    font-weight: 650;
-    background: rgba(239, 227, 203, .06);
-    border: 1px solid var(--line-strong);
-    color: var(--ink-soft);
-    white-space: nowrap;
-  }
-  @media (max-width: 1119px) {
-    button.act-fs-btn { display: inline-flex; align-items: center; gap: 4px; }
-  }
-
-  #activity.is-fullscreen {
-    position: fixed;
-    inset: 0;
-    z-index: 28;
-    margin: 0;
-    border-radius: 0;
-    border: 0;
-    padding: 12px 14px;
-    background: var(--ground);
-    display: flex;
-    flex-direction: column;
-  }
-  #activity.is-fullscreen .activity-box {
-    position: relative;
-    inset: auto;
-    flex: 1;
-    padding: 0;
-  }
-  #activity.is-fullscreen .conv-scroller {
-    max-height: none;
-  }
-  #activity.is-fullscreen button.act-fs-btn {
-    display: inline-flex;
-    align-items: center;
-    border-color: var(--accent);
-    color: var(--accent);
   }
 
   .filter-bar {
@@ -1865,9 +1691,6 @@
     min-height: 0;
     padding: 2px 6px 8px 2px;
     scroll-behavior: auto;
-  }
-  @media (max-width: 1119px) {
-    .conv-scroller { max-height: 440px; }
   }
 
   .conv-older-status {
@@ -3119,6 +2942,7 @@
   }
   @media (max-width: 900px) {
     main { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+    #activity { height: calc(100dvh - var(--bar) - 88px - env(safe-area-inset-bottom)); }
     /* The views at the bottom, under the thumb */
     #views {
       position: fixed;
@@ -3182,6 +3006,7 @@
   <nav id="views" aria-label="Views">
     <a href="#now">Now <span class="count calls" id="n-now" hidden></span></a>
     <a href="#crew">Crew</a>
+    <a href="#activity">Activity</a>
     <a href="#gallery">Gallery</a>
     <a href="#notes">Notes <span class="count" id="n-notes" hidden></span></a>
     <a href="#lists">Lists</a>
@@ -3239,7 +3064,7 @@
     <section id="crew" data-in="crew" aria-labelledby="h-crew">
       <div class="sec-head">
         <h2 id="h-crew">The crew <span class="count" hidden></span></h2>
-        <span class="sec-sub" id="crew-sub">Click any agent to view their conversation</span>
+        <span class="sec-sub">Click any agent to read their conversation</span>
       </div>
       <div class="body"></div>
     </section>
@@ -3291,14 +3116,12 @@
     </div>
   </div>
 
-  <!-- Beside Now and Crew on a wide screen, under them on a phone -->
-  <section id="activity" data-in="now crew" aria-labelledby="h-activity">
+  <section id="activity" data-in="activity" aria-labelledby="h-activity">
     <div class="activity-box">
       <div class="sec-head">
         <h2 id="h-activity">Live activity</h2>
         <div class="act-head-right">
           <span class="sec-sub" id="act-sub">Everybody</span>
-          <button type="button" id="act-fs-btn" class="act-fs-btn" aria-expanded="false">Full screen</button>
         </div>
       </div>
       <div id="act-filters" class="filter-bar" role="group" aria-label="Choose Everybody or one agent"></div>
@@ -3374,7 +3197,6 @@ const drawn = {};
 const expandedMore = new Set();
 const openFolds = new Set();
 const openDiffs = new Set();
-const openNextSteer = new Set();
 const openPipeCols = new Set();
 const localTold = [];
 let activeOrchTab = '';
@@ -3868,20 +3690,6 @@ function closeLivePopover() {
   if (btn) btn.setAttribute('aria-expanded', 'false');
 }
 
-function setActivityFullscreen(on) {
-  const sec = $('activity');
-  const btn = $('act-fs-btn');
-  if (!sec || !btn) return;
-  sec.classList.toggle('is-fullscreen', on);
-  btn.setAttribute('aria-expanded', String(on));
-  btn.textContent = on ? 'Close ×' : 'Full screen';
-  if (streamMode === 'stream' && streamPinned) pinStreamToBottom();
-}
-
-$('act-fs-btn').onclick = () => {
-  setActivityFullscreen(!$('activity').classList.contains('is-fullscreen'));
-};
-
 document.addEventListener('click', (e) => {
   if (liveInfoOpen && !e.target.closest('#live-popover, #live-chip-btn')) {
     closeLivePopover();
@@ -3897,7 +3705,6 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('many').hidden) { away(); return; }
   if (liveInfoOpen) { closeLivePopover(); return; }
-  if ($('activity').classList.contains('is-fullscreen')) { setActivityFullscreen(false); }
 });
 
 function pic(src, words, live) {
@@ -4425,8 +4232,7 @@ function rightNowInput(d) {
     offered,
     liveWhat: cleanDataStr(d.live?.what),
     liveFps: isNum(d.live?.fps) ? d.live.fps : null,
-    playOpen: openFolds.has('rn:play-parts'),
-    activeAgent
+    playOpen: openFolds.has('rn:play-parts')
   };
 }
 
@@ -4449,16 +4255,14 @@ function renderRightNow(d) {
     ? el('ul', { class: 'rn-working-list', 'aria-label': 'Working at this moment' },
         ...workingAgents.map((a) => {
           const col = agentColor(a.name);
-          const selected = activeAgent === a.name;
           const cleanDoing = stripCrewText(cleanDataStr(a.doing)) || 'Working';
           return el('li', { class: 'rn-work-row' },
             el('button', {
               type: 'button',
               class: 'rn-who-btn',
               style: `--ag:${col}`,
-              'aria-pressed': String(selected),
-              title: `${displayName(a.name)} — click to view conversation`,
-              onclick: () => toggleAgentFilter(a.name)
+              title: `Read the conversation of ${displayName(a.name)}`,
+              onclick: () => openConversation(a.name)
             },
               el('span', { class: 'ag-dot', 'aria-hidden': 'true' }),
               textEl('span', {}, shortDisplayName(a.name))),
@@ -4793,14 +4597,13 @@ function setAgentFilter(nextWho) {
   const norm = nextWho ? String(nextWho).trim() : '';
   if (activeAgent === norm) return;
   activeAgent = norm;
-  if (data) {
-    draw('right-now', () => renderRightNow(data), rightNowInput(data), true);
-    draw('orchestrator', () => renderOrchestrator(data), orchInput(data), true);
-    draw('crew', renderCrew, crewInput(data), true);
-  }
   onStreamAgentChanged();
-  // On a phone the conversation is far below what was pressed.
-  if (norm && !matchMedia('(min-width: 1120px)').matches) requestAnimationFrame(() => $('activity').scrollIntoView({ block: 'start' }));
+}
+
+// From any other view: open Activity with this agent chosen.
+function openConversation(name) {
+  setAgentFilter(name);
+  location.hash = 'activity';
 }
 
 function toggleAgentFilter(name) {
@@ -4820,7 +4623,7 @@ async function sendTell(how, about, text) {
     at_iso: new Date().toISOString(),
     how,
     about: body.about || '',
-    text: body.text || (how === 'first' ? 'this first' : how === 'pause' ? 'pause' : ''),
+    text: body.text || '',
     state: 'sent',
     counts: res !== 'uncounted',
     by: res === 'uncounted' ? (here || 'here') : 'owner'
@@ -4830,41 +4633,10 @@ async function sendTell(how, about, text) {
   if (res === true) {
     say({
       tell: `Sent to ${ORCH_NAME}`,
-      first: `Marked "this first" for ${ORCH_NAME}`,
-      pause: `Pause sent to ${ORCH_NAME}`,
       differently: `Your view was sent to ${ORCH_NAME}`
     }[how] || `Sent to ${ORCH_NAME}`);
   }
   return res;
-}
-
-function makePieceSteer(pieceWhat, afterFn = null) {
-  const cleanAbout = stripTech(pieceWhat) || String(pieceWhat || '').trim();
-  if (!cleanAbout) return [];
-  return [
-    el('button', {
-      type: 'button',
-      class: 'steer-mini',
-      disabled: !!here,
-      title: here ? `Steer from ${OWN_PLACE}` : `Do "${cleanAbout}" first`,
-      onclick: (e) => {
-        e.stopPropagation();
-        if (afterFn) afterFn();
-        sendTell('first', cleanAbout, '');
-      }
-    }, 'this first'),
-    el('button', {
-      type: 'button',
-      class: 'steer-mini',
-      disabled: !!here,
-      title: here ? `Steer from ${OWN_PLACE}` : `Pause "${cleanAbout}"`,
-      onclick: (e) => {
-        e.stopPropagation();
-        if (afterFn) afterFn();
-        sendTell('pause', cleanAbout, '');
-      }
-    }, 'pause')
-  ];
 }
 
 let tellBox = null, tellBtn = null;
@@ -5053,35 +4825,10 @@ function isFreshSlip(s) {
   return Boolean(dt && (Date.now() - dt.getTime()) <= SLIP_BANNER_MS);
 }
 
-function makeWorkLine({ steerKey, clampKey, rawText, orderNum = null, state = '', who = '', busTime = '', cleanFn = stripCrewText, syncSection = 'crew' }) {
-  const isSteerOpen = openNextSteer.has(steerKey);
-  const steerLabel = stripTech(rawText) || String(rawText || '').trim();
-  const steerBtns = makePieceSteer(rawText, () => { openNextSteer.delete(steerKey); });
-
-  const rowEl = el('li', { class: `next-row${isSteerOpen ? ' steer-open' : ''}` },
+function makeWorkLine({ clampKey, rawText, orderNum = null, state = '', who = '', busTime = '', cleanFn = stripCrewText }) {
+  const rowEl = el('li', { class: 'next-row' },
     orderNum !== null ? el('span', { class: 'step-num' }, `${orderNum}.`) : null,
     el('div', { class: 'next-what' }, clampText(rawText, clampKey, '', 'ag-doing', cleanFn)));
-
-  let moreBtn = null;
-  if (steerBtns.length) {
-    moreBtn = el('button', {
-      type: 'button',
-      class: 'next-more-btn',
-      'aria-label': `Steer "${steerLabel}"`,
-      'aria-expanded': String(isSteerOpen),
-      title: 'This first or pause',
-      onclick: (e) => {
-        e.stopPropagation();
-        const open = rowEl.classList.toggle('steer-open');
-        if (open) openNextSteer.add(steerKey); else openNextSteer.delete(steerKey);
-        moreBtn.setAttribute('aria-expanded', String(open));
-        if (data) {
-          if (syncSection === 'orchestrator') drawn.orchestrator = JSON.stringify({ part: orchInput(data), here });
-          else drawn.crew = JSON.stringify({ part: crewInput(data), here });
-        }
-      }
-    }, '...');
-  }
 
   const busSafe = cleanDataStr(busTime);
   const busChip = busSafe
@@ -5092,11 +4839,8 @@ function makeWorkLine({ steerKey, clampKey, rawText, orderNum = null, state = ''
     : null;
   const whoChip = who ? agentBadge(who) : null;
 
-  if (busChip || stateChip || whoChip || moreBtn) {
-    rowEl.append(el('div', { class: 'next-meta-end' }, busChip, stateChip, whoChip, moreBtn));
-  }
-  if (steerBtns.length) {
-    rowEl.append(el('div', { class: 'next-steer-btns' }, ...steerBtns));
+  if (busChip || stateChip || whoChip) {
+    rowEl.append(el('div', { class: 'next-meta-end' }, busChip, stateChip, whoChip));
   }
   return rowEl;
 }
@@ -5113,9 +4857,7 @@ function orchInput(d) {
     machines: pm.map((m) => ({ name: m.name, jobs: m.jobs })),
     activeOrchTab,
     expandOrchPane,
-    activeAgent,
-    openDiffKeys: [...openDiffs],
-    openNextKeys: [...openNextSteer]
+    openDiffKeys: [...openDiffs]
   };
 }
 
@@ -5124,7 +4866,6 @@ function renderOrchestrator(d) {
   const orchColor = agentColor(ORCH);
   if (sec) {
     sec.style.setProperty('--ag', orchColor);
-    sec.classList.toggle('active-filter', activeAgent === ORCH && ORCH !== '');
   }
 
   if (activeOrchTab && !['decisions', 'slips', 'rules'].includes(activeOrchTab)) {
@@ -5154,43 +4895,18 @@ function renderOrchestrator(d) {
       ? el('span', { class: 'mach-pill waiting' }, 'waits on ', el('span', { class: 'mono' }, orchAgent.waitMachines.join(', ')))
       : null;
 
-  const isOrchFiltered = activeAgent === ORCH && ORCH !== '';
-  const filterLabel = isOrchFiltered
-    ? `Showing ${ORCH_NAME} — click for Everybody`
-    : `Show ${ORCH_NAME} in Live activity`;
-  const filterIcon = svgEl('svg', {
-    viewBox: '0 0 16 16',
-    width: '14',
-    height: '14',
-    fill: 'none',
-    stroke: 'currentColor',
-    'stroke-width': '1.7',
-    'stroke-linecap': 'round',
-    'stroke-linejoin': 'round',
-    'aria-hidden': 'true'
-  }, svgEl('path', { d: 'M2 3h12L9.5 8.3v4.2L6.5 14V8.3L2 3z' }));
-
   const identLeft = el('div', { class: 'orch-ident' },
     el('h2', { class: 'orch-title' },
       el('button', {
         type: 'button',
         class: 'orch-title-btn',
-        'aria-pressed': String(isOrchFiltered),
-        title: filterLabel,
-        onclick: () => toggleAgentFilter(ORCH)
+        title: `Read the conversation of ${ORCH_NAME}`,
+        onclick: () => openConversation(ORCH)
       },
         el('span', { class: 'ag-dot', 'aria-hidden': 'true' }),
         ORCH ? `${ORCH_NAME}, orchestrator` : ORCH_NAME)),
     stateSign(orchAgent),
-    orchMachineChip,
-    el('button', {
-      type: 'button',
-      class: 'orch-filter-btn',
-      'aria-label': filterLabel,
-      'aria-pressed': String(isOrchFiltered),
-      title: filterLabel,
-      onclick: () => toggleAgentFilter(ORCH)
-    }, filterIcon, el('span', { class: 'sr-only' }, filterLabel)));
+    orchMachineChip);
 
   if (isEmpty) {
     return [
@@ -5257,13 +4973,11 @@ function renderOrchestrator(d) {
         el('ol', { class: 'work-order-list' }, ...unassignedNext.map((nx) => {
           const nxWho = cleanDataStr(nx.who);
           return makeWorkLine({
-            steerKey: `orch-next:${nx.n ?? nx.order}:${nx.what}`,
             clampKey: `orch:next:${nx.n ?? nx.order}:${nx.what}`,
             rawText: nx.what,
             orderNum: nx.order,
             who: nxWho && nxWho !== ORCH ? nxWho : '',
-            cleanFn: stripTech,
-            syncSection: 'orchestrator'
+            cleanFn: stripTech
           });
         })))
     : null;
@@ -5631,8 +5345,6 @@ function crewInput(d) {
     doneAct,
     queue: d.queue || null,
     buses: d.bus?.buses || null,
-    activeAgent,
-    openNextKeys: [...openNextSteer],
     openCrewFolds: [...openFolds].filter((k) => k.startsWith('crew-'))
   };
 }
@@ -5650,9 +5362,6 @@ function stateSign(agentOrState) {
 function renderCrew() {
   const allCrew = normalizeCrewList(data);
   setCount('crew', allCrew.length);
-  $('crew-sub').textContent = activeAgent
-    ? `Showing ${displayName(activeAgent)} — click again for Everybody`
-    : 'Click any agent to view their conversation';
 
   const o = data.pulse?.orchestrator;
   const handedAll = Array.isArray(o?.handed) ? o.handed.filter(Boolean) : [];
@@ -5669,7 +5378,6 @@ function renderCrew() {
 
   const buildCrewCard = (a, isUnfoldedOff = false) => {
     const c = agentColor(a.name);
-    const selected = activeAgent === a.name;
     const status = agentStatus(a);
     const activeHanded = handedAll.filter((h) => cleanDataStr(h.to) === a.name && normHandedState(h.state) !== 'done');
     const agentNext = nextOrdered.filter((nx) => cleanDataStr(nx.who) === a.name);
@@ -5692,7 +5400,6 @@ function renderCrew() {
       }
       nowEntries.push({
         kind: 'now',
-        steerKey: `crew-now:${a.name}:${doingRaw}`,
         clampKey: `crew:${a.name}:doing`,
         rawText: doingRaw,
         state: st
@@ -5706,7 +5413,6 @@ function renderCrew() {
       const st = normHandedState(h.state);
       nowEntries.push({
         kind: 'now',
-        steerKey: `crew-hand:${a.name}:${h.n ?? hi}:${hw}`,
         clampKey: `crew:${a.name}:hand:${h.n ?? hi}`,
         rawText: hw,
         state: st
@@ -5719,7 +5425,6 @@ function renderCrew() {
         if (!tw || nowEntries.some((je) => sameJobWords(je.rawText, tw))) return;
         nowEntries.push({
           kind: 'now',
-          steerKey: `crew-extra:${a.name}:${t.n ?? ti}:${tw}`,
           clampKey: `crew:${a.name}:extra:${t.n ?? ti}`,
           rawText: tw,
           state: ''
@@ -5743,7 +5448,6 @@ function renderCrew() {
       .filter((nx) => cleanDataStr(nx.what))
       .map((nx) => ({
         kind: 'next',
-        steerKey: `crew-next:${a.name}:${nx.n ?? nx.order}:${cleanDataStr(nx.what)}`,
         clampKey: `crew:${a.name}:next:${nx.n ?? nx.order}:${cleanDataStr(nx.what)}`,
         rawText: cleanDataStr(nx.what),
         orderNum: nx.order
@@ -5759,24 +5463,20 @@ function renderCrew() {
     const shownNowLines = shownJobs
       .filter((je) => je.kind === 'now')
       .map((je) => makeWorkLine({
-        steerKey: je.steerKey,
         clampKey: je.clampKey,
         rawText: je.rawText,
         state: je.state,
         busTime: je.busTime || '',
-        cleanFn: stripCrewText,
-        syncSection: 'crew'
+        cleanFn: stripCrewText
       }));
 
     const shownNextLines = shownJobs
       .filter((je) => je.kind === 'next')
       .map((je) => makeWorkLine({
-        steerKey: je.steerKey,
         clampKey: je.clampKey,
         rawText: je.rawText,
         orderNum: je.orderNum,
-        cleanFn: stripCrewText,
-        syncSection: 'crew'
+        cleanFn: stripCrewText
       }));
 
     const idleBusTime = (!allJobs.length && agentBusParts.length) ? agentBusParts[0].time : '';
@@ -5846,17 +5546,16 @@ function renderCrew() {
     const tipParts = [a.role, a.heard_iso ? `Heard ${ago(a.heard_iso)}` : ''].filter(Boolean).join(' · ');
 
     return el('article', {
-      class: `agent-card${selected ? ' active-filter' : ''}`,
+      class: 'agent-card',
       style: `--ag:${c}`,
-      onclick: (e) => { if (!e.target.closest('button, details, summary, a')) toggleAgentFilter(a.name); }
+      onclick: (e) => { if (!e.target.closest('button, details, summary, a')) openConversation(a.name); }
     },
       el('div', { class: 'ag-top' },
         el('button', {
           type: 'button',
           class: 'ag-pick',
           title: tipParts,
-          'aria-pressed': String(selected),
-          onclick: (e) => { e.stopPropagation(); toggleAgentFilter(a.name); }
+          onclick: (e) => { e.stopPropagation(); openConversation(a.name); }
         }, el('span', { class: 'ag-dot', 'aria-hidden': 'true' }), ...displayNameNodes(a.name)),
         el('div', { class: 'ag-top-right' },
           makeMachineChip(a),
@@ -7363,10 +7062,7 @@ function renderPipeline(d) {
       clampText(c.title, `pipe:${st.key}:${c.n ?? ''}:${c.who || ''}:${c.title}`, '', 'pipe-title'),
       el('div', { class: 'pipe-meta' },
         c.who ? agentBadge(c.who) : el('span', { class: 'small' }, 'crew'),
-        c.at_iso ? time(c.at_iso) : null),
-      st.key !== 'live'
-        ? el('div', { class: 'next-ctrls', style: 'margin-left:0;margin-top:2px' }, ...makePieceSteer(c.title))
-        : null);
+        c.at_iso ? time(c.at_iso) : null));
 
     return el('div', { class: `pipe-col stage-${st.key}` },
       el('div', { class: 'pipe-head' },
@@ -8240,8 +7936,8 @@ document.addEventListener('visibilitychange', () => {
     pollStream(false);
   }
 });
-// ---- The views: one page, five faces. The address keeps which (#crew), or names a section in one (#machines-sec) ----
-const VIEWS = ['now', 'crew', 'gallery', 'notes', 'lists'];
+// ---- The views: one page, six faces. The address keeps which (#crew), or names a section in one (#machines-sec) ----
+const VIEWS = ['now', 'crew', 'activity', 'gallery', 'notes', 'lists'];
 function setNavCount(id, n) {
   $(id).textContent = n ? String(n) : '';
   $(id).hidden = !n;
@@ -8251,7 +7947,6 @@ function showView() {
   const target = VIEWS.includes(asked) ? null : $(asked)?.closest('[data-in]');
   const view = VIEWS.includes(asked) ? asked : target?.dataset.in.split(' ')[0] || 'now';
   for (const s of document.querySelectorAll('[data-in]')) s.classList.toggle('off-view', !s.dataset.in.split(' ').includes(view));
-  document.querySelector('main').classList.toggle('with-rail', !$('activity').classList.contains('off-view'));
   for (const a of $('views').children) {
     if (a.getAttribute('href') === `#${view}`) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
