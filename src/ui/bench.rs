@@ -445,8 +445,8 @@ impl Bench {
         let told = &self.told[UNDER];
         let way = if e.speed.is_finite() { (e.speed / DIVING).clamp(0.0, 1.0) } else { 0.0 };
         told.turns.iter().zip([thrust, e.boost as u8 as f32, way]).for_each(|(turn, to)| turn.set(to));
-        // The bubbles run along the hull itself.
-        told.dull.set(if e.inside { 2600.0 } else { 500.0 + 3000.0 * e.near });
+        // The bubbles run along the hull itself; what is slow sounds dull through the water.
+        told.dull.set(if e.inside { 800.0 + 1800.0 * way.powi(3) } else { 500.0 + 2000.0 * e.near * way });
         self.boards(engine);
     }
 
@@ -774,7 +774,11 @@ mod tests {
         let of = |l: &[f32], a: f32, b: f32| level(&l[(a * RATE as f32) as usize..(b * RATE as f32) as usize]);
         assert!(of(&calm, 2.0, 3.0) > -45.0, "her chord: {}", of(&calm, 2.0, 3.0));
         println!("calm {:.1}, she lights it {:.1}, held {:.1}, let go {:.1}", of(&calm, 3.2, 4.0), of(&push, 3.1, 3.6), of(&push, 4.0, 5.0), of(&push, 7.0, 7.5));
-        assert!(of(&push, 3.1, 3.6) > of(&calm, 3.1, 3.6) + 8.0, "the push: {} over {}", of(&push, 3.1, 3.6), of(&calm, 3.1, 3.6));
+        // By ear, for her bass is there in calm flight too and hardly weighs in it. Here her power stays as it is; with the game's own,
+        // `the_burner_is_plain_over_full_flight` measures.
+        let ear = |l: &[f32]| by_ear(&l[RATE * 31 / 10..RATE * 36 / 10]);
+        println!("by ear: calm {:.1}, she lights it {:.1}", ear(&calm), ear(&push));
+        assert!(ear(&push) > ear(&calm) + 10.0, "the push: {} over {}", ear(&push), ear(&calm));
         // Her low chord swells and sinks by itself, and the ear hardly weighs it: what stands out is over 300 Hz.
         let clear = |l: &[f32]| {
             let mut low = 0.0;
@@ -804,7 +808,10 @@ mod tests {
         for (a, z) in [(3.1, 3.6), (4.0, 5.0)] {
             let of = |l: &[f32]| (level(&l[(a * RATE as f32) as usize..(z * RATE as f32) as usize]), over(&l[(a * RATE as f32) as usize..(z * RATE as f32) as usize], 300.0));
             let (was, is) = (of(&calm), of(&push));
-            println!("{a} to {z} s: {:.1} over calm, over 300 Hz {:.1}", is.0 - was.0, is.1 - was.1);
+            let ear = [&push, &calm].map(|l| by_ear(&l[(a * RATE as f32) as usize..(z * RATE as f32) as usize]));
+            println!("{a} to {z} s: {:.1} over calm, over 300 Hz {:.1}, by ear {:.1}", is.0 - was.0, is.1 - was.1, ear[0] - ear[1]);
+            // The first try with more bass had 9.4 and 9.7 here, the old sound 13.
+            assert!(ear[0] > ear[1] + 10.0, "by ear, from {a} s: {ear:?}");
             assert!(is.0 > was.0 + 5.0 && is.1 > was.1 + 7.0, "from {a} s: {was:?}, {is:?}");
         }
     }
@@ -823,6 +830,35 @@ mod tests {
         Engine { speed, under, inside, near: if inside { 1.0 } else { 0.72 }, ..flies(power, true, boost) }
     }
 
+    /// As the ear weighs it: the A curve, by its four corners.
+    fn by_ear(l: &[f32]) -> f32 {
+        let part = |hz: f32| 1.0 - (-std::f32::consts::TAU * hz / RATE as f32).exp();
+        let (highs, k) = ([20.6, 20.6, 107.7, 737.9].map(part), part(12194.0));
+        let (mut low, mut top) = ([0.0f32; 4], [0.0f32; 2]);
+        level(&l.iter().map(|v| {
+            let mut x = *v;
+            for (low, by) in low.iter_mut().zip(highs) {
+                *low += (x - *low) * by;
+                x -= *low;
+            }
+            for top in &mut top {
+                *top += (x - *top) * k;
+                x = *top;
+            }
+            x * 1.259
+        }).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn the_ear_weighs_as_it_should() {
+        // The A curve: 50 Hz -30.2 dB, 100 Hz -19.1, 1000 Hz 0, 4000 Hz +1.
+        for (hz, by) in [(50.0f32, -30.2f32), (100.0, -19.1), (1000.0, 0.0), (4000.0, 1.0)] {
+            let tone: Vec<f32> = (0..RATE * 2).map(|n| (std::f32::consts::TAU * (hz * n as f32 / RATE as f32).fract()).sin()).collect();
+            let is = by_ear(&tone) - level(&tone);
+            assert!((is - by).abs() < 1.0, "{hz} Hz: {is}, not {by}");
+        }
+    }
+
     /// The air over a corner, by a filter of two poles.
     fn over(l: &[f32], hz: f32) -> f32 {
         let (mut low, k) = ([0.0; 2], 1.0 - (-std::f32::consts::TAU * hz / RATE as f32).exp());
@@ -838,7 +874,7 @@ mod tests {
     fn under_water_her_fire_goes_out_and_catches_again() {
         let [l, _] = heard(17.0, |t, b| b.ship(&dives(t, true), 1.0));
         let of = |a: f32, b: f32| &l[(a * RATE as f32) as usize..(b * RATE as f32) as usize];
-        let (air, slow, quick, up) = (of(3.0, 5.0), of(7.0, 9.0), of(10.0, 12.0), of(14.3, 15.3));
+        let (air, slow, quick, up) = (of(3.0, 5.0), of(8.0, 9.0), of(10.0, 12.0), of(14.3, 15.3));
         println!("whole {:.1} {:.1} {:.1} {:.1}, over 1500 Hz {:.1} {:.1} {:.1} {:.1}", level(air), level(slow), level(quick), level(up), over(air, 1500.0), over(slow, 1500.0), over(quick, 1500.0), over(up, 1500.0));
         assert!(over(slow, 1500.0) < over(air, 1500.0) - 5.0, "the hiss is gone");
         assert!(level(slow) > level(air) - 12.0, "her weight stays");
