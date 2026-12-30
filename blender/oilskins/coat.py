@@ -1,6 +1,7 @@
 """A heavy oilskin coat hung by the loop in its collar on an iron hook. Wall at y = 0, the coat hangs before it towards +y,
 the origin is where the hook goes into the wall. The coat is laid out as somebody would wear it, cut open down the front, and then
-really hung up: Blender's cloth lets it fall. Seams, patches and wear are drawn where they were on the coat before it fell."""
+really hung up: Blender's cloth lets it fall. Seams, patches and wear are drawn where they were on the coat before it fell.
+Cloth never falls the same way twice, so the fall we liked is kept in hung.npz; `again` hangs it up anew, `drape` shows only that."""
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from kit import *
@@ -171,11 +172,10 @@ def bits(X, R, N, side, small=False):
 
 
 if __name__ == "__main__":
-    fresh(); arg = lambda k, d: next((a[len(k) + 1:] for a in sys.argv if a.startswith(k + "=")), d); hung = os.environ.get("HUNG"); step = float(arg("step", .025))
-    if hung and os.path.exists(hung): z = np.load(hung, allow_pickle=True); X, R, Q = z["X"], z["R"], [list(q) for q in z["Q"]]
+    fresh(); arg = lambda k, d: next((a[len(k) + 1:] for a in sys.argv if a.startswith(k + "=")), d); hung = pathlib.Path(os.environ.get("HUNG", HERE / "hung.npz")); step = float(arg("step", .025))
+    if hung.exists() and "again" not in sys.argv: z = np.load(hung); X, R, Q = z["X"].astype(float), z["R"].astype(float), [[i for i in q if i >= 0] for q in z["Q"].tolist()]
     else:
-        X, R, Q = hang(step, int(arg("frames", 110)))
-        if hung: q = np.empty(len(Q), object); q[:] = Q; np.savez(hung, X=X, R=R, Q=q)
+        X, R, Q = hang(step, int(arg("frames", 110))); most = max(map(len, Q)); np.savez_compressed(hung, X=X.astype(np.float32), R=R.astype(np.float32), Q=np.array([list(q) + [-1] * (most - len(q)) for q in Q], np.int32))
     if "drape" in sys.argv:
         me = bpy.data.meshes.new("t"); me.from_pydata(X.tolist(), [], Q); me.shade_smooth(); o = put("t", me); m = o.modifiers.new("s", "SUBSURF"); m.render_levels = 1; m = o.modifiers.new("t", "SOLIDIFY"); m.thickness = .003
         mat = bpy.data.materials.new("m"); mat.use_nodes = True; b = next(x for x in mat.node_tree.nodes if x.type == "BSDF_PRINCIPLED"); b.inputs["Base Color"].default_value, b.inputs["Roughness"].default_value = (.40, .21, .035, 1), .45; me.materials.append(mat)
@@ -188,7 +188,7 @@ if __name__ == "__main__":
     if "look" in sys.argv: day(wall=0., floor=-1.42); views(""); shot("coat-close", (.35, 1.1, .02), (0, .08, -.24), 60, (900, 900)); sys.exit()
     sheet = put("sheet", me); small = thin(sheet, "small", 6350); p, n = points(small.data); body = two_sided("near", small.data, p, n, THICK); more = [m.copy() for m in [B.data]]; C = join_all("OilskinCoat", [body, *more]); unwrap(C, 66, .003)
     for q in list(C.data.color_attributes): C.data.color_attributes.remove(q)
-    dress(C, [A, B], 512 if QUICK else 1024, "OilskinCoat", out=.0016, reach=.006); far = thin(sheet, "far", 900); F = join_all("OilskinCoat_Far", [far.data.copy(), *bits(P, Rf, N, side, True)]); unwrap(F, 70, .006)
+    dress(C, [A, B], 512 if QUICK else 1024, "OilskinCoat", out=.0045, reach=.012); far = thin(sheet, "far", 900); F = join_all("OilskinCoat_Far", [far.data.copy(), *bits(P, Rf, N, side, True)]); unwrap(F, 70, .006)
     for q in list(F.data.color_attributes): F.data.color_attributes.remove(q)
     dress(F, [A, B], 256 if QUICK else 512, "OilskinCoat_Far", normal=False, out=.012, reach=.035, two=True)
     for o in bpy.context.scene.objects: o.hide_render = o is not C
