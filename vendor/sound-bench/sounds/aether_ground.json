@@ -28,7 +28,7 @@
     }
   ],
   "knobs": {
-    "level": 0,
+    "level": -3.5,
     "loops": "yes",
     "ease": 0.7,
     "lfo1.rate": 0.42,
@@ -229,11 +229,16 @@
       "from": "lfo3",
       "to": "6.level",
       "by": 0.04
+    },
+    {
+      "from": "boost",
+      "to": "level",
+      "by": 0.0962
     }
   ],
   "stack": [
     {
-      "level": 0,
+      "level": 3.5,
       "when": "boost",
       "sound": {
         "name": "Swell",

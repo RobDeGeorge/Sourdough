@@ -59,8 +59,8 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     // Its coals lie under it, so it is the whole forge.
     Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: &["press", "draw"], voices: 2, level: 3.2, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/steel_whoosh.json"), turns: &["swing", "weight"], voices: 2, level: 0.45, ship: false, lean: false },
-    Made { file: DRIVE, turns: &["power", "wonder"], voices: 2, level: 0.24, ship: true, lean: false },
-    Made { file: DRIVE, turns: &["power", "wonder"], voices: 2, level: 0.24, ship: true, lean: true },
+    Made { file: DRIVE, turns: &["power", "wonder"], voices: 2, level: 0.18, ship: true, lean: false },
+    Made { file: DRIVE, turns: &["power", "wonder"], voices: 2, level: 0.18, ship: true, lean: true },
     Made { file: include_str!("../../vendor/sound-bench/sounds/portal_hum.json"), turns: &["near"], voices: 1, level: 0.2, ship: false, lean: true },
     Made { file: include_str!("../../vendor/sound-bench/sounds/portal_blue.json"), turns: &[], voices: 3, level: 0.78, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/portal_orange.json"), turns: &[], voices: 3, level: 1.1, ship: false, lean: false },
@@ -76,7 +76,7 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_under.json"), turns: &["thrust", "boost", "speed"], voices: 2, level: 0.3, ship: true, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_under.json"), turns: &["thrust", "boost", "speed"], voices: 2, level: 0.24, ship: true, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/lamp_click.json"), turns: &["off"], voices: 3, level: 0.5, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/relay_click.json"), turns: &["off"], voices: 2, level: 0.6, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/lantern_wheel.json"), turns: &["off"], voices: 2, level: 0.5, ship: false, lean: false },
@@ -231,7 +231,7 @@ fn light(weight: f32) -> f32 {
 
 /// With more bass than usual all of her steps back, or the loudest moments would clip.
 fn room(deep: f32) -> f32 {
-    1.0 / (1.0 + 0.55 * if deep.is_finite() { deep.clamp(0.0, 1.5) } else { 0.0 })
+    1.0 / (1.0 + 0.68 * if deep.is_finite() { deep.clamp(0.0, 1.5) } else { 0.0 })
 }
 
 pub struct Bench {
@@ -743,6 +743,24 @@ mod tests {
         assert!(of(&push, 5.1, 5.4) > of(&calm, 5.1, 5.4) + 2.0, "it dies away, and is not cut off");
         assert!(of(&calm, 11.0, 12.0) < -80.0, "gone: {}", of(&calm, 11.0, 12.0));
         assert!(of(&push, 11.5, 12.0) < -60.0, "her weight goes last, but goes: {}", of(&push, 11.5, 12.0));
+    }
+
+    /// Note 97, with the power the game gives her: 0.68 ahead and 1 with the burner, so that her bass in plain flight does not eat up the push.
+    #[test]
+    fn the_burner_is_plain_over_full_flight() {
+        let fly = |pushed: bool| {
+            heard(5.0, |t, b| {
+                let boost = pushed && t >= 3.0;
+                b.ship(&Engine { speed: 25.0, ..flies(if boost { 1.0 - 0.32 * (-2.0 * (t - 3.0)).exp() } else { 0.68 }, true, boost) }, 1.0)
+            })
+        };
+        let ([calm, _], [push, _]) = (fly(false), fly(true));
+        for (a, z) in [(3.1, 3.6), (4.0, 5.0)] {
+            let of = |l: &[f32]| (level(&l[(a * RATE as f32) as usize..(z * RATE as f32) as usize]), over(&l[(a * RATE as f32) as usize..(z * RATE as f32) as usize], 300.0));
+            let (was, is) = (of(&calm), of(&push));
+            println!("{a} to {z} s: {:.1} over calm, over 300 Hz {:.1}", is.0 - was.0, is.1 - was.1);
+            assert!(is.0 > was.0 + 5.0 && is.1 > was.1 + 7.0, "from {a} s: {was:?}, {is:?}");
+        }
     }
 
     /// Twenty seconds: along through the air, under at 5, in a hurry from 9 to 12, up at 14, the burner from 17 to 19.
