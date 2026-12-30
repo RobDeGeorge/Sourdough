@@ -74,6 +74,9 @@ pub mod mullein;
 mod order;
 mod orders;
 pub mod origin;
+#[cfg(not(target_arch = "wasm32"))]
+mod afterwards;
+pub mod over_time;
 pub mod painted;
 pub use painted::Unspared;
 mod people;
@@ -162,6 +165,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(geometry::GeometryPlugin);
         app.add_plugins(glass::GlassPlugin);
         app.add_plugins(glow::GlowPlugin);
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_plugins((over_time::OverTimePlugin, afterwards::AfterwardsPlugin));
         app.add_plugins(grass::GrassPlugin);
         app.add_plugins(grove::GrovePlugin);
         app.add_plugins(hand_lamp::HandLampPlugin);

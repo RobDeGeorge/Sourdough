@@ -4,7 +4,7 @@
 //! The world reads `Res<Graphics>`: `smoothing()`, `shadow_quality()`, `plants()`, `water()`. As long as a line of
 //! `CHOICES` is not `ready` the page leaves it out and these say what has always been, whatever the save says; who
 //! fills one sets `ready` in the same commit. The middle one is the world as it was before there was a choice.
-//! For pictures and measuring, `MINDTIDE_SMOOTHING="over time"`, `MINDTIDE_SHADOW_QUALITY=low`, `MINDTIDE_PLANTS=thin`
+//! For pictures and measuring, `MINDTIDE_SMOOTHING=finer`, `MINDTIDE_SHADOW_QUALITY=low`, `MINDTIDE_PLANTS=thin`
 //! and `MINDTIDE_WATER=full` set one of them, over whatever `MINDTIDE_LEVEL` says.
 
 use bevy::prelude::*;
@@ -66,8 +66,8 @@ impl Level {
             Self::Automatic => [0.0; 7],
             Self::Low => [0.75, 1.0, 45.0, 2.0, 1.0, 1.0, 1.0],
             Self::Medium => [1.0, 1.0, 45.0, 2.0, 2.0, 2.0, 2.0],
-            Self::High => [1.25, 2.0, 240.0, 3.0, 3.0, 3.0, 3.0],
-            Self::Ultra => [1.5, 4.0, 400.0, 3.0, 3.0, 3.0, 3.0],
+            Self::High => [1.25, 2.0, 240.0, 2.0, 3.0, 3.0, 3.0],
+            Self::Ultra => [1.5, 4.0, 400.0, 2.0, 3.0, 3.0, 3.0],
             Self::Custom => return None,
         })
     }
@@ -156,9 +156,9 @@ pub const CHOICES: [Choice; 9] = [
     Choice {
         what: What::Smooth,
         name: "Smoothing",
-        costs: "Smooths the steps in edges. Over time also calms leaves and grass",
-        steps: &[(0.0, "by itself"), (1.0, "off"), (2.0, "simple"), (3.0, "over time")],
-        ready: false,
+        costs: "Finer calms glittering leaves and grass, from the next start",
+        steps: &[(0.0, "by itself"), (1.0, "off"), (2.0, "simple"), (3.0, "finer")],
+        ready: true,
     },
     Choice {
         what: What::Far,
@@ -272,7 +272,6 @@ impl Graphics {
         }
     }
 
-    #[allow(dead_code)] // until its line is filled
     pub fn smoothing(self) -> Smoothing {
         match self.much(What::Smooth) {
             Much::Less => Smoothing::Off,
@@ -448,7 +447,7 @@ mod tests {
 
     #[test]
     fn a_step_is_asked_for_by_name() {
-        assert_eq!((step_named(What::Smooth, "Over Time"), step_named(What::Plants, "thin"), step_named(What::Water, "deep")), (Some(3.0), Some(1.0), None));
+        assert_eq!((step_named(What::Smooth, "Finer"), step_named(What::Plants, "thin"), step_named(What::Water, "deep")), (Some(3.0), Some(1.0), None));
     }
 
     #[test]
