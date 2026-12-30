@@ -16,7 +16,6 @@ use crate::area::{CurrentArea, HouseDef, InArea};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
-const SWITCH: &str = "hooks";
 /// The free piece of wall in the big room, between the way to the bedrooms and the dresser: from the middle of the
 /// house, before it is turned. 1.21 m are free, and the board is 1.10 m wide.
 const WALL: Vec2 = Vec2::new(0.500, 1.268);
@@ -60,7 +59,7 @@ impl Plugin for HooksPlugin {
 struct Coming(Vec<(&'static str, [(String, Handle<Gltf>); 2])>);
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
-    if area.def.house.is_none() || !switches.on(SWITCH) {
+    if area.def.house.is_none() || !switches.on("hooks") {
         return;
     }
     let mut names: Vec<&str> = HANGS.iter().map(|h| h.0).chain([BOOTS.0]).collect();
@@ -100,7 +99,7 @@ fn hang(
     let mut at = place(house);
     let off = origin.here(IVec2::ZERO);
     at.translation += Vec3::new(off.x, 0.0, off.y);
-    let wall = commands.spawn((InArea, Name::new("Hooks"), Switch::new(SWITCH), at, Visibility::default())).id();
+    let wall = commands.spawn((InArea, Name::new("Hooks"), Switch::new("hooks"), at, Visibility::default())).id();
     commands.spawn((Name::new("Hooks_Bench"), RigidBody::Static, Collider::cuboid(BENCH.x * 2.0, BENCH.y * 2.0, BENCH.z * 2.0), Transform::from_xyz(0.0, BENCH.y, -BENCH.z), ChildOf(wall)));
     let stands = HANGS.map(|(name, at)| (name, Transform::from_translation(at)));
     let boots = (BOOTS.0, Transform::from_translation(BOOTS.1).with_rotation(Quat::from_rotation_y(BOOTS.2)));
