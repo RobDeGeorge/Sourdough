@@ -12,6 +12,7 @@ use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -112,7 +113,7 @@ fn set_down(mut commands: Commands, mut anemones: ResMut<Anemones>, land: Res<La
         let Some(ground) = land.spot(plan, &raws, p.at) else { continue };
         let up = ground.up.normalize_or(Vec3::Y);
         commands.spawn((
-            InArea,
+            (InArea, Layer::Animals),
             Anemone {
                 at: p.at.extend(ground.high).xzy(),
                 turn: Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_rotation_y(pseudo_rand(p.seed) * TAU),

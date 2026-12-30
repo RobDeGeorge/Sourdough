@@ -9,6 +9,7 @@ use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
+use super::boat::Boat;
 use super::hearing::heard;
 use super::loose::{Hands, Loose};
 use super::origin::Origin;
@@ -18,9 +19,10 @@ use super::swing::{AXE, Blow, HAMMER, Heft, SWORD, Sway, Swing, Told};
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
 use super::{Burst, Dust, Splash, Struck, pseudo_rand};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToUi;
-use crate::player::motion::{LOOSE, MOVABLE, Motion};
+use crate::player::motion::{Motion, met_by_blows};
 use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -239,13 +241,13 @@ fn set_up(
     let mut mesh = |m: Mesh| meshes.add(m);
 
     let rack = Transform::from_translation(foot + RACK + Vec3::Y * 0.80).with_rotation(Quat::from_rotation_x(std::f32::consts::PI) * Quat::from_rotation_z(0.10));
-    commands.spawn((InArea, Stand, Name::new("Sword_Stand"), Switch::new("sword"), Transform::from_translation(foot + RACK + Vec3::new(0.10, 0.40, 0.0)), Mesh3d(mesh(Cuboid::new(0.09, 0.90, 0.09).into())), MeshMaterial3d(wood.clone()), RigidBody::Static, Collider::cuboid(0.09, 0.90, 0.09)));
+    commands.spawn(((InArea, Layer::Things), Stand, Name::new("Sword_Stand"), Switch::new("sword"), Transform::from_translation(foot + RACK + Vec3::new(0.10, 0.40, 0.0)), Mesh3d(mesh(Cuboid::new(0.09, 0.90, 0.09).into())), MeshMaterial3d(wood.clone()), RigidBody::Static, Collider::cuboid(0.09, 0.90, 0.09)));
     let pieces = |gltf: &Gltf, paints: &HashMap<AssetId<GltfMaterial>, Handle<Painted>>| pieces(gltf, paints, &nodes, &shapes).into_iter().map(|(_, mesh, paint, at)| (mesh, paint, at)).collect::<Vec<_>>();
     for (one, (name, heft)) in WEAPONS.into_iter().enumerate() {
         let rack = (one == 0).then_some(rack);
         let weapon = commands
             .spawn((
-                InArea,
+                (InArea, Layer::Things),
                 Name::new(name),
                 Switch::new("sword"),
                 Carried { name, one, place: Place::Rack, rack },
@@ -260,7 +262,7 @@ fn set_up(
     }
 
     let post = commands
-        .spawn((InArea, Name::new("Practice_Post"), Switch::new("sword"), Post::default(), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * TALL / 2.0, Quat::IDENTITY, Collider::cylinder(0.13, TALL))])))
+        .spawn(((InArea, Layer::Things), Name::new("Practice_Post"), Switch::new("sword"), Post::default(), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * TALL / 2.0, Quat::IDENTITY, Collider::cylinder(0.13, TALL))])))
         .id();
     let shaking = commands.spawn((Shakes, Transform::default(), Visibility::default(), ChildOf(post))).id();
     for (shape, paint, at) in pieces(post_file, &paints[3]) {
@@ -397,7 +399,7 @@ fn wield(
     camera: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
     sea: Sea,
-    (bodies, kinds): (Query<&ColliderOf>, Query<&RigidBody>),
+    (bodies, kinds, boats): (Query<&ColliderOf>, Query<&RigidBody>, Query<(), With<Boat>>),
     mut tools: Query<(&Carried, &mut Tool, &mut Transform), Without<PlayerCamera>>,
     (mut things, posts, names): (Query<(&mut Loose, Forces), Without<Tool>>, Query<(), With<Post>>, Query<&Name>),
     (mut struck, mut splashes, mut bursts, mut dusts, mut ui): (MessageWriter<Struck>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<ToUi>),
@@ -406,7 +408,7 @@ fn wield(
     let benched = switches.on("sound_bench");
     let (me, motion, mode) = *player;
     let free = matches!(mode, MoveMode::Walk | MoveMode::Fly);
-    let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT | MOVABLE | LOOSE).with_excluded_entities([me]);
+    let filter = met_by_blows(me);
     let whole = |part: Entity| bodies.get(part).map_or(part, |c| c.body);
     // What one means to strike: the post, or whatever is not a fixed part of the world, and nothing before it.
     let meant = || {
@@ -514,10 +516,18 @@ fn wield(
             say("knock_light", 0.5);
         } else {
             tool.swing.stop();
+            if boats.contains(body) {
+                // Planks: chips and a knock, no sparks.
+                dusts.write(Dust { at: place, push: normal * 0.5 + way * 0.2, wide: 0.06, puffs: 1 });
+                say("knock_light", 0.9);
+                continue;
+            }
             bursts.write(Burst { at: place + normal * 0.03, sparks: (9.0 * hard) as u32 });
             let what = match names.get(part).map(|n| n.as_str()) {
                 Ok("Solid_Anvil") => "anvil",
                 Ok("Solid_Bellows") if benched => "bellows",
+                // Thin sheet: its own sound goes here once there is one (claude-5).
+                Ok(part) if part.starts_with("Ship_") => "clang",
                 _ => "clang",
             };
             let loud = if benched && what != "clang" { (0.6 * hard).min(1.0) } else { 0.6 };
@@ -547,7 +557,7 @@ fn shake(
             let r = |k: u32| pseudo_rand(post.struck.wrapping_mul(31).wrapping_add(k));
             let loose = Vec3::new(r(0) - 0.5, r(1) * 0.9, r(2) - 0.5);
             commands.spawn((
-                InArea,
+                (InArea, Layer::Things),
                 Straw { speed: hit.push * (0.5 + r(3)) + loose * 2.2, spin: Vec3::new(r(4) - 0.5, r(5) - 0.5, r(6) - 0.5) * 22.0, age: 0.0, lies: false, floor: at.translation.y },
                 Mesh3d(bundle.straw.clone()),
                 MeshMaterial3d(bundle.look.clone()),
