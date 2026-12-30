@@ -52,7 +52,7 @@ const NOTCHES: f64 = 1.0 / 25.0;
 const RESTED: f64 = 0.35;
 /// As fast as she gets with it, in metres a second.
 const FASTEST: f32 = 61.0;
-const GUNS: [(&str, f32, f32); 10] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0)];
+const GUNS: [(&str, f32, f32); 16] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
 static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: &["heat"], voices: 4, level: 0.7, ship: false, lean: false },
@@ -73,6 +73,13 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/ship_cough.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/ship_alarm.json"), turns: &[], voices: 2, level: 0.5, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/ship_blast.json"), turns: &[], voices: 1, level: 0.55, ship: false, lean: false },
+    // Things that break (note 110), told how hard the blow was for them.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_barrel.json"), turns: &["force"], voices: 2, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_crate.json"), turns: &["force"], voices: 2, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_bucket.json"), turns: &["force"], voices: 2, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_float.json"), turns: &["force"], voices: 2, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_bottle.json"), turns: &["force"], voices: 2, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_ware.json"), turns: &["force"], voices: 2, level: 0.7, ship: false, lean: false },
     // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
@@ -318,6 +325,12 @@ impl Bench {
                 let gun = GUNS.iter().position(|g| g.0 == what);
                 let (n, reach, size) = gun.map_or((ANVIL, IRON, 0.3), |i| (GATE + 1 + i, GUNS[i].1, GUNS[i].2));
                 if hard.is_finite() && off.iter().all(|v| v.is_finite()) {
+                    let breaks = ALL[n].turns.first() == Some(&"force");
+                    if breaks {
+                        self.told[n].turns[0].set(hard.clamp(0.0, 1.0));
+                    }
+                    // What just gives way is not soft either.
+                    let hard = if breaks && hard > 0.0 { 0.55 + 0.45 * hard } else { hard };
                     engine.place(self.ids[n], Place::at(off).reach(reach).size(size).volume(loud(ALL[n].level * hard.max(0.0))).blocked(0.7 * indoors));
                     // It has to be there before it sounds.
                     engine.update();
@@ -580,6 +593,25 @@ mod tests {
         let [l, _] = heard(9.0, |t, b| b.bench.gate(&mut b.engine, if (0.5..4.0).contains(&t) { 0.8 } else { 0.0 }, AHEAD, None));
         let at = |from: usize, to: usize| level(&l[from * RATE..to * RATE]);
         assert!(at(2, 4) > -60.0 && at(8, 9) < at(2, 4) - 40.0, "{} {}", at(2, 4), at(8, 9));
+    }
+
+    /// Harder is louder, and no two are the same.
+    #[test]
+    fn what_breaks_is_heard_by_how_hard_it_was_struck() {
+        for (what, ..) in GUNS.iter().filter(|g| g.0.starts_with("break")) {
+            let [l, _] = heard(12.0, |t, b| {
+                if let Some(n) = [0.5, 4.5, 8.5].iter().position(|at| (t - at).abs() < 0.004) {
+                    assert!(b.happens(what, [0.35, 1.0, 1.0][n], AHEAD, t as f64));
+                }
+            });
+            let of = |n: usize| &l[RATE * (1 + 8 * n) / 2..RATE * (1 + 8 * n) / 2 + RATE];
+            let peak = l.iter().fold(0f32, |a, v| a.max(v.abs()));
+            println!("{what}: soft {:.1}, hard {:.1} and {:.1}, peak {peak:.2}", level(of(0)), level(of(1)), level(of(2)));
+            assert!(level(of(1)).max(level(of(2))) > level(of(0)) + 2.0 && peak < 1.0, "{what}");
+            let (a, b) = (of(1), of(2));
+            let (ab, aa, bb) = a.iter().zip(b).fold((0.0, 0.0, 0.0), |(ab, aa, bb), (a, b)| (ab + a * b, aa + a * a, bb + b * b));
+            assert!((ab / (aa * bb as f32).sqrt()).abs() < 0.9, "{what} is the same twice");
+        }
     }
 
     /// Where a blow falls is told a moment before it, and may be read a block later than the blow.
