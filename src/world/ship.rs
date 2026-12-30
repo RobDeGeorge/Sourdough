@@ -17,18 +17,22 @@ use super::boat::BOAT;
 use super::grove::Growing;
 use super::timber::{self, Timber};
 use super::day::Now;
-use super::flight::{Craft, EDGE, FASTEST, Felt, Footing, Helm, Rest};
+use super::flight::{CRUISE, Craft, EDGE, FASTEST, Felt, Footing, Helm, Rest};
 use super::lights::SHADOW_ONLY;
 use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
+use super::ship_shape;
+use super::ship_wreck;
+use super::wreck::{self, Stage, Wreck};
 use super::water::Sea;
-use super::{Dust, Splash, Spray, Stir, pseudo_rand};
+use super::{Bubbles, Dust, Splash, Spray, Stir, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::{ToGame, ToUi};
-use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, HALF_HEIGHT, Motion};
+use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, HALF_HEIGHT, MOVABLE, Motion};
 use crate::player::{Camp, CameraSystems, EYE_HEIGHT, IntentSystems, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
+use crate::switches::{Switches, switched_on};
 
 const MODEL: &str = "things/petrel.glb";
 
@@ -62,13 +66,20 @@ const BODY: [(Vec3, f32); 9] = [
     (Vec3::new(0.0, 1.55, -0.90), 0.55),
     (Vec3::new(0.0, 0.00, -0.60), 0.50),
 ];
+/// How far out from the middle of the island the wind turns her back.
+const FAR_OUT: f32 = 400.0;
 /// Middle of each pod.
 const POD: Vec3 = Vec3::new(2.93, 1.44, 0.72);
 
 #[derive(Component)]
 pub struct Ship {
-    craft: Craft,
+    pub(super) craft: Craft,
     home: (Vec3, f32),
+    /// As she stood when the place was loaded: there she stands again after the worst.
+    pub(super) stands: Craft,
+    pub(super) wreck: Wreck,
+    /// Knocks of this tick, metres a second and on which side, for `ship_wreck.rs`.
+    pub(super) hurts: Vec<(f32, f32)>,
     /// 0 shut, 1 slid right back.
     hood: f32,
     /// How far under her the ground or the sea is.
@@ -77,13 +88,37 @@ pub struct Ship {
     /// Is there footing at the bottom of the ladder?
     ashore: Option<Vec3>,
     drops: f32,
-    shaken: f32,
+    pub(super) shaken: f32,
+    /// Metres of water over her, and seconds that water still runs off her.
+    deep: f32,
+    wet: f32,
 }
 
 impl Ship {
+    /// For the Dev page: one stage worse, the end at once, or whole again.
+    #[allow(dead_code)]
+    pub fn worse(&mut self) {
+        self.wreck.worse();
+    }
+
+    #[allow(dead_code)]
+    pub fn blow_up(&mut self) {
+        self.wreck.end();
+    }
+
+    #[allow(dead_code)]
+    pub fn mend(&mut self) {
+        self.wreck.mend();
+    }
+
     /// How she moves, for `ship_lights.rs` and the walks in `autotest.rs`.
     pub fn craft(&self) -> &Craft {
         &self.craft
+    }
+
+    /// How dark the water over her makes it, 0 to 1: her lamp minds it as it minds the night.
+    pub fn gloom(&self) -> f32 {
+        smooth((self.deep - 1.5) / 5.0)
     }
 
     /// How high her feet are.
@@ -153,6 +188,13 @@ pub(super) struct Aboard {
     /// Where to stand afterwards.
     to: Vec3,
     rungs: u32,
+    /// Seen from behind her, not from the seat.
+    outside: bool,
+    /// A barrel roll that was asked for: -1 left, 1 right.
+    roll: f32,
+    /// How far A and D have turned her since the first of two taps, and whether the key of the second is still down.
+    swung: f32,
+    held: bool,
 }
 
 /// What somebody in the ship has their hands and feet on, for `body.rs`.
@@ -182,6 +224,11 @@ fn cabin(aboard: Res<Aboard>, ships: Query<&Transform, With<Ship>>, parts: Query
 }
 
 impl Aboard {
+    /// Is somebody in this one, or on the way in or out?
+    pub(super) fn on(&self, ship: Entity) -> bool {
+        self.ship == Some(ship)
+    }
+
     pub(super) fn seated(&self) -> bool {
         self.ship.is_some() && !self.leaving && self.at >= WHEN[4]
     }
@@ -194,9 +241,9 @@ pub struct ShipPlugin;
 
 impl Plugin for ShipPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Aboard>().init_resource::<Cabin>()
+        app.init_resource::<Aboard>().init_resource::<Cabin>().init_resource::<ship_wreck::Embers>()
             .add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(PreUpdate, hands_full.after(IntentSystems).run_if(in_state(AppState::Playing)))
+            .add_systems(PreUpdate, (hands_full, taps).after(IntentSystems).run_if(in_state(AppState::Playing)))
             .add_systems(
                 Update,
                 (
@@ -206,7 +253,7 @@ impl Plugin for ShipPlugin {
                 )
                     .run_if(in_state(AppState::Playing)),
             )
-            .add_systems(FixedUpdate, (fly, blow, climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (fly, blow, ship_wreck::suffer.run_if(switched_on("ship_breaks")), climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -229,7 +276,7 @@ fn launch(
     space: SpatialQuery,
     player: Single<Entity, With<Player>>,
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
-    (meshes, mut looks): (Res<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    (mut meshes, mut looks): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
     mut painted: ResMut<Assets<Painted>>,
 ) {
     if !assets.is_loaded_with_dependencies(&model.0) {
@@ -283,7 +330,7 @@ fn launch(
         .spawn((
             InArea,
             Name::new("Petrel"),
-            Ship { craft, home: (place, heading), hood: 0.0, high: 0.0, steep: 0.0, ashore: None, drops: 0.0, shaken: 0.0 },
+            Ship { craft, stands: craft, wreck: Wreck::default(), hurts: vec![], home: (place, heading), hood: 0.0, high: 0.0, steep: 0.0, ashore: None, drops: 0.0, shaken: 0.0, deep: 0.0, wet: 0.0 },
             Transform::from_translation(place).with_rotation(craft.attitude()),
             Visibility::default(),
             RigidBody::Kinematic,
@@ -291,6 +338,9 @@ fn launch(
             TransformInterpolation,
         ))
         .id();
+    // What of her is solid is gathered part by part: `ship_shape.rs`.
+    let mut torn: [(Vec<ship_wreck::Look>, Vec<Vec3>); ship_wreck::CUT + 2] = default();
+    let mut scorched: HashMap<AssetId<Painted>, Handle<Painted>> = default();
     let mut todo: Vec<(Entity, Handle<GltfNode>)> = root.children.iter().map(|c| (ship, c.clone())).collect();
     while let Some((parent, handle)) = todo.pop() {
         let Some(node) = nodes.get(&handle) else { continue };
@@ -318,13 +368,46 @@ fn launch(
         } else if name == "Ship_Planks" {
             commands.entity(object).insert((Seen(SMALL_THINGS, PLAINER), Visibility::Hidden));
         }
+        let mut corners = Vec::new();
+        // Which pieces she would come down in: six of her hull, and the pods whole.
+        let pod = match name {
+            "Ship_Plain_Pod_L" => Some(ship_wreck::CUT),
+            "Ship_Plain_Pod_R" => Some(ship_wreck::CUT + 1),
+            _ => None,
+        };
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let look = part.material.as_ref().map(|m| m.id());
+            if matches!(name, "Ship_Plain_Hull" | "Ship_Pod_R" | "Ship_Pod_L" | "Ship_Hood" | "Ship_Screen") || name.starts_with("Ship_Leg_") {
+                let places = meshes.get(&part.mesh).and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)).and_then(|a| a.as_float3());
+                corners.extend(places.unwrap_or_default().iter().map(|p| Vec3::from(*p)));
+            }
             if let Some(lit) = look.and_then(|id| dusk.get(&id)) {
                 commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(lit.0.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, lit.clone(), ChildOf(object)));
                 continue;
             }
             let Some(paint) = look.and_then(|id| paints.get(&id)) else { continue };
+            if name == "Ship_Plain_Hull" || pod.is_some() {
+                let black = scorched.entry(paint.id()).or_insert_with(|| {
+                    let mut burnt = painted.get(paint).cloned().expect("her own paint");
+                    burnt.base.base_color = burnt.base.base_color.mix(&Color::srgb(0.02, 0.018, 0.016), 0.72);
+                    // Torn open one sees the inside of the sheet.
+                    (burnt.base.cull_mode, burnt.base.double_sided) = (None, true);
+                    painted.add(burnt)
+                });
+                if let Some(pod) = pod {
+                    let points = meshes.get(&part.mesh).and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)).and_then(|a| a.as_float3()).unwrap_or_default();
+                    // The pods hang from a node of their own; their shape is told in its space, so off to the side they go.
+                    let off = POD * Vec3::new(if pod == ship_wreck::CUT { -1.0 } else { 1.0 }, 1.0, 1.0);
+                    torn[pod].1.extend(points.iter().map(|p| Vec3::from(*p) + off));
+                    torn[pod].0.push((part.mesh.clone(), black.clone(), off));
+                } else {
+                    let cuts: Vec<_> = (0..ship_wreck::CUT).filter_map(|p| Some((p, ship_wreck::cut(meshes.get(&part.mesh)?, p)?))).collect();
+                    for (p, (mesh, points)) in cuts {
+                        torn[p].0.push((meshes.add(mesh), black.clone(), Vec3::ZERO));
+                        torn[p].1.extend(points);
+                    }
+                }
+            }
             let mut piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), ChildOf(object)));
             if name == "Ship_Shade" {
                 piece.insert(SHADOW_ONLY);
@@ -351,18 +434,18 @@ fn launch(
             if name == "Ship_Hull" || matches!(name, "Ship_Inside" | "Ship_Pod_R" | "Ship_Pod_L") && look.is_some_and(|id| small.contains(&id)) {
                 piece.insert(NotShadowCaster);
             }
-            // Solid as she looks where people can walk into her, roughly elsewhere.
-            let shape = meshes.get(&part.mesh).and_then(|mesh| match name {
-                "Ship_Hull" | "Ship_Inside" => Collider::trimesh_from_mesh(mesh),
-                "Ship_Pod_R" | "Ship_Pod_L" => Collider::convex_hull_from_mesh(mesh),
-                n if n.starts_with("Ship_Leg_") => Collider::convex_hull_from_mesh(mesh),
-                _ => None,
-            });
-            if let Some(shape) = shape {
-                piece.insert((shape, CollisionLayers::new(BOAT, LayerMask::ALL)));
-            }
+        }
+        let solid = if name == "Ship_Plain_Hull" { ship_shape::hull(&corners) } else if corners.is_empty() { vec![] } else { ship_shape::whole(corners).into_iter().collect() };
+        for shape in solid {
+            commands.spawn((shape, CollisionLayers::new(BOAT, LayerMask::ALL), Transform::default(), ChildOf(object)));
         }
         todo.extend(node.children.iter().map(|c| (object, c.clone())));
+    }
+    ship_wreck::flash(&mut commands);
+    for (looks, points) in torn {
+        if !points.is_empty() {
+            ship_wreck::make(&mut commands, looks, points);
+        }
     }
     info!("the ship stands at {place:.1?}");
 }
@@ -395,14 +478,18 @@ fn footing(space: &SpatialQuery, me: Entity, craft: &Craft, reach: f32) -> Optio
 
 /// Somewhere to stand at the bottom of the ladder.
 fn ashore(space: &SpatialQuery, me: Entity, ship: &Transform, sea: Option<f32>) -> Option<Vec3> {
-    let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
+    let any = SpatialQueryFilter::from_excluded_entities([me]);
+    let (ground, solid) = (any.clone().with_mask(LayerMask::DEFAULT), any.with_mask([LayerMask::DEFAULT, BOAT, MOVABLE]));
     let body = Collider::capsule(BODY_RADIUS * 0.9, BODY_HEIGHT - 2.0 * BODY_RADIUS);
-    [(-2.15, -1.45), (-2.5, -1.45), (-2.2, -2.2), (-2.2, -0.7), (-2.9, -1.45), (-2.6, -2.8), (-2.5, 0.2)].into_iter().find_map(|(x, z)| {
-        let from = ship.transform_point(Vec3::new(x, 1.0, z));
-        let hit = space.cast_ray(from, Dir3::NEG_Y, 3.1, true, &filter)?;
+    // At the ladder, on the other side, before and behind her, and at last on a wing: there she herself carries one.
+    let left = [(-2.15, -1.45), (-2.5, -1.45), (-2.2, -2.2), (-2.2, -0.7), (-2.9, -1.45), (-2.6, -2.8), (-2.5, 0.2)];
+    let beside = left.into_iter().chain(left.map(|(x, z)| (-x, z))).chain([(-1.2, 5.2), (1.2, 5.2), (0.0, -5.4)]).map(|(x, z)| (x, 1.0, z, &ground));
+    beside.chain([(-1.8, 2.6, 0.75, &solid), (1.8, 2.6, 0.75, &solid)]).find_map(|(x, y, z, on)| {
+        let from = ship.transform_point(Vec3::new(x, y, z));
+        let hit = space.cast_ray(from, Dir3::NEG_Y, 3.1, true, on)?;
         let feet = from - Vec3::Y * hit.distance;
         let dry = sea.is_none_or(|s| feet.y > s - 0.75);
-        let free = space.shape_intersections(&body, feet + Vec3::Y * (HALF_HEIGHT + 0.12), Quat::IDENTITY, &filter).is_empty();
+        let free = space.shape_intersections(&body, feet + Vec3::Y * (HALF_HEIGHT + 0.12), Quat::IDENTITY, &solid).is_empty();
         (hit.normal.y > 0.7 && dry && free).then_some(feet)
     })
 }
@@ -413,6 +500,26 @@ fn hands_full(mut intent: ResMut<PlayerIntent>, mode: Single<&MoveMode, With<Pla
         // F has nothing to throw here, so it is the key for light.
         intent.light |= intent.throw;
         (intent.throw, intent.grab, intent.jump) = (false, false, false);
+    }
+}
+
+/// Left or right twice, so quickly, is a barrel roll. Held, these keys turn her: what the taps turned is taken back.
+const TWICE: f32 = 0.32;
+
+fn taps(time: Res<Time>, mut intent: ResMut<PlayerIntent>, switches: Res<Switches>, mut aboard: ResMut<Aboard>, mut was: Local<f32>, mut last: Local<(f32, f32)>) {
+    let way = if intent.travel.x.abs() > 0.5 { intent.travel.x.signum() } else { 0.0 };
+    if std::mem::replace(&mut *was, way) == way || way == 0.0 || !aboard.seated() {
+        return;
+    }
+    let now = time.elapsed_secs();
+    if last.0 == way && now - last.1 < TWICE && switches.on("ship_dash") {
+        aboard.roll = way;
+        intent.yaw += std::mem::take(&mut aboard.swung);
+        aboard.held = true;
+        *last = default();
+    } else {
+        *last = (way, now);
+        aboard.swung = 0.0;
     }
 }
 
@@ -463,11 +570,13 @@ fn board(
         } else if ship.craft.footing == Footing::Air {
             if ship.steep > 0.0 {
                 "steep"
-            } else if ship.craft.pos.with_y(0.0).length() > EDGE {
+            } else if ship.craft.pos.with_y(0.0).length() > ship.craft.edge {
                 "edge"
             } else {
                 "flying"
             }
+        } else if ship.craft.footing == Footing::Under {
+            "under"
         } else if ship.ashore.is_some() {
             "parked"
         } else if ship.craft.footing == Footing::Water {
@@ -505,8 +614,12 @@ fn board(
     }
     // A and D turn her, as they turn the boat.
     if aboard.seated() {
-        let turning = intent.travel.x * 1.25;
-        intent.yaw -= turning * time.delta_secs().min(0.05);
+        aboard.held &= intent.travel.x != 0.0;
+        if !aboard.held {
+            let turning = intent.travel.x * 1.25 * time.delta_secs().min(0.05);
+            intent.yaw -= turning;
+            aboard.swung += turning;
+        }
     }
     camp.0 = ships.iter().find(|(_, s, _)| s.craft.footing == Footing::Ground && beyond(s.craft.pos)).map(|(_, s, _)| s.craft.pos);
     claimed.0 |= now.is_some_and(|n| n != "beside");
@@ -518,27 +631,36 @@ fn board(
 
 fn fly(
     time: Res<Time>,
-    aboard: Res<Aboard>,
+    (mut aboard, switches): (ResMut<Aboard>, Res<Switches>),
     intent: Res<PlayerIntent>,
     space: SpatialQuery,
     sea: Sea,
     player: Single<(Entity, &Motion), With<Player>>,
     mut ships: Query<(Entity, &mut Ship, &mut Transform)>,
-    (mut splashes, mut dusts, mut ui): (MessageWriter<Splash>, MessageWriter<Dust>, MessageWriter<ToUi>),
+    (mut splashes, mut sprays, mut bubbles, mut dusts, mut ui): (MessageWriter<Splash>, MessageWriter<Spray>, MessageWriter<Bubbles>, MessageWriter<Dust>, MessageWriter<ToUi>),
+    area: Res<CurrentArea>,
     (grown, trees): (Option<Res<Growing>>, Query<(&Timber, &GlobalTransform)>),
 ) {
     let (me, body) = *player;
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
+    let roll = if aboard.roll == 0.0 { 0.0 } else { std::mem::take(&mut aboard.roll) };
     for (entity, mut ship, mut at) in &mut ships {
         let ship = &mut *ship;
+        ship.hurts.clear();
+        // In pieces, until `ship_wreck.rs` puts her back.
+        if ship.wreck.stage() == Stage::Gone {
+            continue;
+        }
         let mine = aboard.ship == Some(entity) && aboard.seated();
         let helm = if mine {
-            Helm { manned: true, ahead: intent.travel.z, rise: intent.travel.y, hurry: intent.sprint, yaw: intent.yaw, pitch: intent.pitch }
+            Helm { manned: true, ahead: intent.travel.z, rise: intent.travel.y, hurry: intent.sprint && ship.wreck.burner(), yaw: intent.yaw + if ship.craft.footing == Footing::Air { ship.wreck.pull() } else { 0.0 }, pitch: intent.pitch, swift: switches.on("ship_dash"), dives: switches.on("ship_dives"), roll }
         } else {
             Helm::default()
         };
         let cold = !mine && ship.craft.footing == Footing::Ground && ship.craft.power < 0.01 && ship.craft.sag.abs() < 0.001;
         let water = sea.surface(ship.craft.pos);
+        // Round the island there is sea bed for twice as far.
+        ship.craft.edge = if area.def.tiles && switches.on("ship_dives") { FAR_OUT } else { EDGE };
         // Parked and cold, she needs looking after only when the sea comes in.
         let rest = footing(&space, me, &ship.craft, 260.0);
         let (was, came) = (ship.craft.vel, ship.craft.pos);
@@ -549,7 +671,7 @@ fn fly(
         let hear = |at: Vec3| (at - body.pos).normalize_or(Vec3::NEG_Y).to_array();
         let near = 1.0 / (1.0 + (ship.craft.pos.distance(body.pos) / 14.0).powi(2));
 
-        if ship.craft.footing == Footing::Air {
+        if matches!(ship.craft.footing, Footing::Air | Footing::Under) {
             let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
             let core = ship.craft.pos + Vec3::Y * 0.7;
             let turn = ship.craft.attitude();
@@ -563,7 +685,9 @@ fn fly(
                     let deep = far - feeler - hit.distance;
                     // The keel stands on things; `footing` sees to that.
                     if deep > 0.0 && !(place.y < 0.1 && hit.normal1.y > 0.7) {
-                        hard = hard.max(ship.craft.bump(hit.normal1, deep * 0.35));
+                        let knock = ship.craft.bump(hit.normal1, deep * 0.35);
+                        ship.hurts.push((knock, if place.x == 0.0 { -(turn.inverse() * hit.normal1).x } else { place.x }));
+                        hard = hard.max(knock);
                     }
                 }
             }
@@ -579,12 +703,43 @@ fn fly(
             if struck > 1.2 {
                 info!("ship: against wood at {:.1}, {struck:.1} m/s", ship.craft.pos);
             }
+            ship.hurts.push((struck, 0.0));
             hard = hard.max(struck);
             if hard > 1.2 {
                 ship.shaken = (hard * 0.12).min(1.0);
                 let (loud, off) = ((hard * 0.09).min(1.0), ship.craft.pos - body.pos);
-                ui.write(ToUi::Happens { what: "clang", loud, off: off.to_array(), old: (loud * near, hear(ship.craft.pos)) });
+                // A blow that harms her has a sound of its own, which comes with `ShipNews`.
+                if hard < wreck::SOFT || !switches.on("ship_breaks") {
+                    ui.write(ToUi::Happens { what: "clang", loud, off: off.to_array(), old: (loud * near, hear(ship.craft.pos)) });
+                }
             }
+        }
+        ship.deep = if ship.craft.footing == Footing::Under { water.map_or(0.0, |w| (w - ship.craft.pos.y).max(0.0)) } else { 0.0 };
+        if let (Some(speed), Some(top)) = (felt.dived.or(felt.rose), water) {
+            // A wall of foam to both sides, and a column where she went through.
+            let at = ship.craft.pos.with_y(top);
+            let hard = (speed / 25.0).clamp(0.15, 1.6);
+            splashes.write(Splash { at, strength: (0.8 + 1.6 * hard).min(3.0) });
+            for along in [-2.6, 0.0, 2.6] {
+                for side in [-1.0, 1.0] {
+                    let out = ship.craft.way() * Vec3::X * side;
+                    let push = out * (1.5 + 2.5 * hard) + ship.craft.vel.with_y(0.0) * 0.22 + Vec3::Y * (2.0 + 4.5 * hard);
+                    sprays.write(Spray { at: at - ship.craft.fore() * along + out * 0.9, push, drops: (10.0 + 14.0 * hard) as u32, wide: 0.9, mist: 0.75 });
+                }
+            }
+            if felt.dived.is_some() {
+                bubbles.write(Bubbles { at: ship.craft.pos - Vec3::Y * 0.6, push: ship.craft.vel * 0.35, count: (30.0 + 40.0 * hard) as u32, wide: 1.6 });
+                ship.shaken = ship.shaken.max((hard * 0.5).min(0.8));
+            } else {
+                ship.wet = 1.8;
+            }
+        }
+        if ship.wet > 0.0 && ship.craft.footing != Footing::Under {
+            // What she took up with her runs off along the wings.
+            ship.wet -= dt;
+            let r = |i: u32| pseudo_rand((t * 997.0) as u32 * 7 + i);
+            let at = ship.craft.pos + ship.craft.attitude() * Vec3::new((r(0) - 0.5) * 5.0, 0.6 * r(1), (r(2) - 0.5) * 3.5);
+            sprays.write(Spray { at, push: ship.craft.vel * 0.8, drops: (4.0 * ship.wet).ceil() as u32, wide: 0.5, mist: 0.15 });
         }
         if let Some(speed) = felt.landed {
             let foot = ship.craft.pos;
@@ -603,7 +758,7 @@ fn fly(
         }
         ship.shaken *= (-3.5 * dt).exp();
         ship.drops += dt;
-        if ship.craft.footing != Footing::Air && (ship.drops > 0.4 || felt.landed.is_some()) {
+        if matches!(ship.craft.footing, Footing::Ground | Footing::Water) && (ship.drops > 0.4 || felt.landed.is_some()) {
             ship.drops = 0.0;
             ship.ashore = ashore(&space, me, &at, sea.level());
         }
@@ -638,7 +793,7 @@ fn blow(
     mut count: Local<u32>,
     mut stirs: MessageWriter<Stir>,
     mut sprays: MessageWriter<Spray>,
-    mut dusts: MessageWriter<Dust>,
+    (mut dusts, mut bubbles): (MessageWriter<Dust>, MessageWriter<Bubbles>),
 ) {
     let dt = time.delta_secs();
     *wait -= dt;
@@ -659,6 +814,17 @@ fn blow(
                     sprays.write(Spray { at: nose + out * 0.9, push: out * 1.6 + c.vel * 0.5 + Vec3::Y * 1.3, drops: 6, wide: 0.5, mist: 0.5 });
                 }
             }
+        }
+        if c.footing == Footing::Under {
+            // Behind each pod a stream of bubbles, thick in a hurry.
+            for side in [-1.0, 1.0] {
+                let pod = c.pos + c.attitude() * (POD * Vec3::new(side, 1.0, 1.0) + Vec3::Z * 0.9);
+                if puff && c.power > 0.1 && pod.y < c.pos.y + ship.deep {
+                    let astern = (c.attitude() * Vec3::Z) * (2.0 + 4.0 * c.power);
+                    bubbles.write(Bubbles { at: pod, push: astern + c.vel, count: 2 + (c.power * 3.0 + c.burn * 3.0) as u32, wide: 0.16 });
+                }
+            }
+            continue;
         }
         if force <= 0.02 || ship.high > 9.0 {
             continue;
@@ -705,7 +871,14 @@ fn climb(
     }
     let along = aboard.at;
     let start = if aboard.leaving { aboard.to + Vec3::Y * EYE_HEIGHT } else { aboard.from };
-    let place = |i: usize| if i == 0 { start } else { at.transform_point(WAY_IN[i]) };
+    // Out on the other side, or over the wing, as the place lies.
+    let to = at.compute_affine().inverse().transform_point3(aboard.to);
+    let (side, over) = if aboard.leaving { (if to.x > 0.3 { -1.0 } else { 1.0 }, to.y > 0.5 || to.z.abs() > 4.0) } else { (1.0, false) };
+    let place = |i: usize| match i {
+        0 => start,
+        1 if over => at.transform_point(Vec3::new(-1.5 * side, 3.4, -0.6)),
+        _ => at.transform_point(WAY_IN[i] * Vec3::new(side, 1.0, 1.0)),
+    };
     let i = (0..4).find(|i| along < WHEN[i + 1]).unwrap_or(3);
     let k = ((along - WHEN[i]) / (WHEN[i + 1] - WHEN[i])).clamp(0.0, 1.0);
     // Through every place without stopping at any of them.
@@ -714,6 +887,10 @@ fn climb(
     let out = if i == 3 { Vec3::ZERO } else { (place(i + 2) - a) * 0.5 };
     let (k2, k3) = (k * k, k * k * k);
     let mut eye = a * (2.0 * k3 - 3.0 * k2 + 1.0) + into * (k3 - 2.0 * k2 + k) + b * (3.0 * k2 - 2.0 * k3) + out * (k3 - k2);
+    if aboard.outside && aboard.seated() {
+        // Behind her one doesn't go round with the seat when she rolls.
+        eye = at.translation + ship.craft.level() * PILOT;
+    }
     if along > 0.0 && along < WHEN[2] {
         // Hand over hand.
         eye += at.rotation * Vec3::Z * (along * 7.0).sin() * 0.025;
@@ -750,8 +927,7 @@ fn climb(
 fn outlook(
     time: Res<Time>,
     mut intent: ResMut<PlayerIntent>,
-    aboard: Res<Aboard>,
-    mut outside: Local<bool>,
+    (mut aboard, switches): (ResMut<Aboard>, Res<Switches>),
     mut view: ResMut<Outlook>,
     camera: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
@@ -763,15 +939,36 @@ fn outlook(
         *view = default();
         return;
     };
-    *outside ^= changed && aboard.seated();
+    if changed && aboard.seated() {
+        aboard.outside ^= true;
+    }
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
     let c = &ship.craft;
-    let out = *outside && aboard.seated();
+    let out = aboard.outside && aboard.seated();
     let fast = (c.vel.length() / FASTEST).clamp(0.0, 1.0);
     let rough = ship.shaken + if out { 0.0 } else { 0.004 * c.power + 0.010 * fast * fast };
-    view.lean = c.bank * if out { 0.25 } else { 0.7 };
+    // The burner: while it still gains one is pressed back, and at full speed one sees wider.
+    let push = if c.boost && switches.on("ship_dash") { c.burn * (1.0 - c.vel.length() / c.feels.hurry).max(0.0) * smooth((c.vel.length() - 4.0) / 10.0) } else { 0.0 };
+    let dash = if switches.on("ship_dash") { c.burn * smooth((c.vel.length() - CRUISE) / (c.feels.hurry - CRUISE)) } else { 0.0 };
+    let rough = rough + 0.35 * push + 0.12 * dash;
+    let wide = c.feels.wider * dash;
+    view.wide += (wide - view.wide) * (1.0 - (-5.0 * dt).exp());
+    if view.wide < 1e-4 {
+        view.wide = 0.0;
+    }
+    // How far round she is drawn just now: the steps of flying are coarser than the pictures.
+    let round = {
+        let q = c.level().inverse() * at.rotation;
+        2.0 * q.z.atan2(q.w)
+    };
+    // In the seat one goes round with her, or she would turn round one's head; behind her the horizon only tips.
+    let rolls = if c.whirl() == 0.0 { 0.0 } else if out { -c.whirl().signum() * c.feels.tips * (1.0 - round.cos()) * 0.5 } else { round };
+    view.lean = c.bank * if out { 0.25 } else { 0.7 } + rolls;
     view.shake = Vec3::new((t * 47.0).sin(), (t * 61.0 + 1.0).sin(), (t * 53.0 + 2.0).sin()) * rough * 0.05;
-    let mut want = if out { 8.6 + 3.6 * fast } else { 0.0 };
+    if !out {
+        view.shake.z += 0.05 * push;
+    }
+    let mut want = if out { 8.6 + 3.6 * fast + c.feels.back * push + 1.6 * dash } else { 0.0 };
     if out {
         // Nothing may come between her and the eye.
         let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);
@@ -900,7 +1097,7 @@ fn smooth(t: f32) -> f32 {
 /// What the page needs for her sound and for the line at the bottom.
 fn report(
     time: Res<Time>,
-    aboard: Res<Aboard>,
+    (aboard, intent): (Res<Aboard>, Res<PlayerIntent>),
     view: Res<Outlook>,
     camera: Single<&Transform, With<PlayerCamera>>,
     ships: Query<(Entity, &Ship)>,
@@ -934,5 +1131,7 @@ fn report(
         aboard: mine,
         inside: mine && view.behind < 1.0,
         boost: c.boost && !*quiet,
+        throttle: if mine { intent.travel.z } else { 0.0 },
+        roll: c.whirl(),
     });
 }
