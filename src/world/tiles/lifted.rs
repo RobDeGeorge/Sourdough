@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::{Land, SMALLEST, Square};
+use crate::world::layers::Layer;
 use crate::area::InArea;
 use crate::world::painted::Painted;
 
@@ -116,7 +117,7 @@ pub(super) fn get_ready(
     for (mesh, look, at) in meadow.parts.iter().filter_map(|part| parts.get(*part).ok()) {
         if let Some((_, new)) = lifted.paints.iter().find(|(a, _)| *a == look.0) {
             let at = at.translation() - Vec3::Y * DEEP;
-            copies.push(commands.spawn((InArea, NotShadowCaster, NoFrustumCulling, Mesh3d(mesh.0.clone()), MeshMaterial3d(new.clone()), Transform::from_translation(at), VisibilityRange::abrupt(0.0, 1000.0))).id());
+            copies.push(commands.spawn(((InArea, Layer::Grass), NotShadowCaster, NoFrustumCulling, Mesh3d(mesh.0.clone()), MeshMaterial3d(new.clone()), Transform::from_translation(at), VisibilityRange::abrupt(0.0, 1000.0))).id());
         }
     }
     info!("ground brush: plants can be lifted, {} pieces made ready", copies.len());

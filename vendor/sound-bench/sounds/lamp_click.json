@@ -1,0 +1,95 @@
+{
+  "name": "Lamp switch",
+  "about": "A small metal switch on a lamp one wears: the spring, then the contact. off is lower and duller.",
+  "tags": [
+    "switch"
+  ],
+  "inputs": [
+    {
+      "name": "off",
+      "at": 0,
+      "about": "switched off"
+    }
+  ],
+  "knobs": {
+    "ease": 0.005,
+    "hold": 0.05,
+    "vary_pitch": 0.8,
+    "vary_level": 2,
+    "vary_time": 0.12,
+    "out.low_cut": 120,
+    "1.kind": "struck",
+    "1.level": -15,
+    "1.pitch": 2900,
+    "1.material": 2,
+    "1.ring": 0.02,
+    "1.bright": 0.55,
+    "2.kind": "noise",
+    "2.level": -19,
+    "2.spread": 0.1,
+    "2.color": 0.7,
+    "2.attack": 0.0004,
+    "2.decay": 0.012,
+    "2.filter": "band",
+    "2.cutoff": 3600,
+    "2.q": 1.2,
+    "3.kind": "struck",
+    "3.level": -8,
+    "3.pitch": 1750,
+    "3.delay": 0.028,
+    "3.material": 1.8,
+    "3.ring": 0.035,
+    "3.bright": 0.45,
+    "4.kind": "noise",
+    "4.level": -14,
+    "4.spread": 0.1,
+    "4.color": 0.5,
+    "4.delay": 0.028,
+    "4.attack": 0.0004,
+    "4.decay": 0.018,
+    "4.filter": "band",
+    "4.cutoff": 1900,
+    "4.q": 1,
+    "5.kind": "tone",
+    "5.level": -14,
+    "5.pitch": 230,
+    "5.shape": 0,
+    "5.bend": -7,
+    "5.bend_time": 0.02,
+    "5.delay": 0.028,
+    "5.attack": 0.001,
+    "5.decay": 0.045
+  },
+  "routes": [
+    {
+      "from": "off",
+      "to": "1.pitch",
+      "by": -0.03
+    },
+    {
+      "from": "off",
+      "to": "3.pitch",
+      "by": -0.05
+    },
+    {
+      "from": "off",
+      "to": "2.cutoff",
+      "by": -0.08
+    },
+    {
+      "from": "off",
+      "to": "4.cutoff",
+      "by": -0.08
+    },
+    {
+      "from": "off",
+      "to": "3.bright",
+      "by": -0.15
+    },
+    {
+      "from": "off",
+      "to": "5.pitch",
+      "by": -0.03
+    }
+  ]
+}

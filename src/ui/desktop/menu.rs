@@ -15,7 +15,7 @@ use super::look::{Act, Theme, ink, next_theme, rim, gold, muted, glass, pearl, b
 use super::place::{compass, whereabouts};
 use super::{Panel, sky};
 use crate::graphics::CHOICES;
-use crate::messages::{ToGame, ToUi};
+use crate::messages::{Click, ToGame, ToUi, ui_sound};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -25,6 +25,8 @@ pub enum Page {
     Keys,
     Board,
     Notes,
+    /// What we work with: `dev.rs`.
+    Dev,
 }
 
 impl Page {
@@ -34,9 +36,9 @@ impl Page {
     }
 }
 
-const PAGES: [(Page, &str); 6] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Graphics, "graphics"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes")];
+const PAGES: [(Page, &str); 7] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Graphics, "graphics"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes"), (Page::Dev, "dev")];
 
-const KEYS: [(&str, &str); 29] = [
+const KEYS: [(&str, &str); 30] = [
     ("W A S D", "Move"),
     ("Space", "Jump (up, when flying)"),
     ("F, or L", "The lamp you wear, or the ship's when aboard. Carrying something, F throws it"),
@@ -63,13 +65,14 @@ const KEYS: [(&str, &str); 29] = [
     ("V", "Aboard: see her from outside, or from the seat"),
     ("C", "Bookmark this view"),
     ("Esc", "This menu"),
-    ("1 to 6", "In the menu: its pages"),
+    ("1 to 7", "In the menu: its pages"),
+    ("F1", "The page dev: layers, time, weather, places, switches"),
     ("F11", "Full screen, or a window"),
     ("F10", "Leave the game, whatever is open"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Knob {
+pub enum Knob {
     Sensitivity,
     Fov,
     Volume,
@@ -109,18 +112,18 @@ pub fn clock(hour: f32) -> String {
 
 const DAYS: [(f32, &str); 5] = [(0.0, "Time stands still"), (12.0, "12 minutes"), (48.0, "48 minutes"), (180.0, "3 hours"), (1440.0, "A real day")];
 
-fn day_words(minutes: f32) -> String {
+pub fn day_words(minutes: f32) -> String {
     DAYS.iter().find(|(m, _)| *m == minutes).map_or_else(|| format!("{minutes} minutes"), |(_, words)| words.to_string())
 }
 
 /// The next length of a day in the list, whatever it was before.
-fn next_day(minutes: f32, on: bool) -> f32 {
+pub fn next_day(minutes: f32, on: bool) -> f32 {
     let mut lengths = DAYS.iter().map(|(m, _)| *m);
     if on { lengths.find(|m| *m > minutes).unwrap_or(DAYS[0].0) } else { lengths.rev().find(|m| *m < minutes).unwrap_or(DAYS[4].0) }
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Item {
+pub enum Item {
     Do(Act, &'static str),
     Travel { area: String, name: String },
     Slide(Knob, &'static str),
@@ -133,11 +136,15 @@ enum Item {
     Compass,
     Fps,
     FullScreen,
+    Sounds,
     /// Which colours: only with the terminal look.
     Theme,
     Level,
     /// One of `CHOICES`.
     Graphic(usize),
+    /// A part of the page "dev", and a line of the one that is open.
+    Part { at: usize, name: String, open: bool, search: String },
+    Tool { at: usize, name: String, what: String, says: Option<String>, bar: Option<f32> },
 }
 
 /// The areas there are, and what they are called.
@@ -180,9 +187,10 @@ fn items(page: Page) -> Vec<Item> {
             Item::Compass,
             Item::Fps,
             Item::FullScreen,
+            Item::Sounds,
         ],
         Page::Graphics => std::iter::once(Item::Level).chain((0..CHOICES.len()).filter(|i| CHOICES[*i].ready).map(Item::Graphic)).collect(),
-        Page::Keys | Page::Board | Page::Notes => vec![],
+        Page::Keys | Page::Board | Page::Notes | Page::Dev => vec![],
     }
 }
 
@@ -221,11 +229,13 @@ pub struct Menu {
     pub person: bool,
     /// Whether it wears the terminal look.
     terminal: bool,
+    /// Whether there is a page "dev".
+    pub dev: bool,
 }
 
 impl Default for Menu {
     fn default() -> Self {
-        Self { page: Page::Main, row: 0, items: items(Page::Main), mode: "Walk", here: String::new(), held: None, person: false, terminal: false }
+        Self { page: Page::Main, row: 0, items: items(Page::Main), mode: "Walk", here: String::new(), held: None, person: false, terminal: false, dev: false }
     }
 }
 
@@ -242,8 +252,22 @@ impl Menu {
     }
 }
 
+impl Menu {
+    /// The lines of the page "dev" as they are now.
+    pub fn put(&mut self, items: Vec<Item>) {
+        if self.items != items {
+            self.items = items;
+            self.row = self.row.min(self.items.len().saturating_sub(1));
+        }
+    }
+}
+
+/// When the lines of the page are made.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Fills;
+
 #[derive(Component)]
-struct Card;
+pub struct Card;
 #[derive(Component)]
 struct Tab(Page);
 #[derive(Component)]
@@ -322,8 +346,32 @@ impl Plugin for MenuPlugin {
             .init_resource::<tiles::Paces>()
             .add_systems(Startup, setup)
             .add_systems(Update, ((rebuild, tiles::fit, tiles::paint).chain().after(paint), tiles::remember, tiles::blur.after(super::press_keys)))
-            .add_systems(Update, (hear, sky::name, keys.before(super::press_keys), (fill, paint).chain().after(super::press_keys), speed))
-            .add_systems(PostUpdate, (mouse, wheel, show_bars).chain().after(UiSystems::PostLayout));
+            .add_systems(Update, (hear, sky::name, keys.before(super::press_keys), (fill, paint).chain().in_set(Fills).after(super::press_keys), speed, allowed.before(super::press_keys)))
+            .add_systems(PostUpdate, follow.after(UiSystems::PostLayout).before(show_bars))
+            .add_systems(PostUpdate, (mouse, wheel, show_bars, heard).chain().after(UiSystems::PostLayout));
+    }
+}
+
+fn allowed(switches: Res<crate::switches::Switches>, mut menu: ResMut<Menu>) {
+    if menu.dev != switches.on("dev_page") {
+        menu.dev = !menu.dev;
+    }
+}
+
+/// The chosen line stays in sight on a page that is longer than its frame.
+fn follow(menu: Res<Menu>, rows: Query<(&Row, &ComputedNode, &UiGlobalTransform)>, pane: Single<(&mut ScrollPosition, &ComputedNode, &UiGlobalTransform), With<Pane>>, mut was: Local<Option<(Page, usize)>>) {
+    let now = Some((menu.page, menu.row));
+    if *was == now || menu.items.is_empty() {
+        return;
+    }
+    let (mut scroll, node, place) = pane.into_inner();
+    let Some((_, row, at)) = rows.iter().find(|(row, node, _)| row.0 == menu.row && !node.is_empty()) else { return };
+    *was = now;
+    let off = at.translation.y - place.translation.y;
+    let (above, below) = (off - row.size.y / 2.0 + node.size.y / 2.0, off + row.size.y / 2.0 - node.size.y / 2.0);
+    let by = if above < 0.0 { above } else { below.max(0.0) };
+    if by != 0.0 {
+        scroll.0.y = (scroll.0.y + by * node.inverse_scale_factor).max(0.0);
     }
 }
 
@@ -388,7 +436,7 @@ fn setup(mut commands: Commands, mut pictures: ResMut<Assets<Image>>) {
         ChildOf(card),
         BorderColor::from(rim()),
         Node { justify_content: JustifyContent::SpaceBetween, padding: UiRect::axes(px(20), px(9)), ..line(UiRect::top(px(1))) },
-        children![(Here, words("", 12.0, muted())), words("1-6 pages · arrows move · Esc resumes", 12.0, muted())],
+        children![(Here, words("", 12.0, muted())), words("1-7 pages · arrows move · Esc resumes", 12.0, muted())],
     ));
 }
 
@@ -436,10 +484,95 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
         Item::Compass => kept.compass = !kept.compass,
         Item::Fps => kept.fps = !kept.fps,
         Item::FullScreen => kept.full_screen = !kept.full_screen,
+        Item::Sounds => kept.menu_sounds = !kept.menu_sounds,
         Item::Theme => kept.theme = next_theme(&kept.theme, step >= 0.0).into(),
         Item::Level => kept.graphics.turn(step >= 0.0),
         Item::Graphic(i) => kept.graphics.step(&CHOICES[*i], step >= 0.0),
+        Item::Part { at, .. } => _ = acts.write(Act::DevPart(*at)),
+        Item::Tool { at, .. } => _ = acts.write(Act::Dev(*at, step as i32)),
     }
+}
+
+/// What can be heard to change in the open menu: page, line, the slider of that line, the mode, and all that is kept.
+#[derive(Clone, PartialEq)]
+struct Shown {
+    page: Page,
+    row: usize,
+    slider: Option<(Knob, f32)>,
+    /// Nothing happens here by pressing left or right.
+    stiff: bool,
+    mode: &'static str,
+    kept: Kept,
+}
+
+impl Shown {
+    fn of(menu: &Menu, kept: &Kept, heading: &Heading, now: f32) -> Self {
+        let item = menu.items.get(menu.row);
+        let slider = match item {
+            Some(Item::Slide(knob, _)) => Some((*knob, value(*knob, kept, heading, now))),
+            _ => None,
+        };
+        // These go on by themselves, whether or not somebody is at the menu.
+        let kept = Kept { hour: 0.0, day: 0, heard: 0, lamps: default(), ..kept.clone() };
+        Self { page: menu.page, row: menu.row, slider, stiff: matches!(item, Some(Item::Do(..) | Item::Travel { .. })), mode: menu.mode, kept }
+    }
+
+    /// What one hears as it becomes `to`; `side`: left or right was pressed.
+    fn heard(&self, to: &Self, side: bool) -> Option<Click> {
+        if self.page != to.page {
+            return Some(if to.page == Page::Main { Click::Back } else { Click::Choose });
+        }
+        if self.row != to.row {
+            return Some(Click::Hover);
+        }
+        if let (Some((knob, was)), Some((_, now))) = (self.slider, to.slider) {
+            let (least, most, _) = knob.range();
+            // The hour goes on by itself: so little is no hand on the slider.
+            let moved = if knob == Knob::Hour { (now - was).abs() > 0.04 } else { now != was };
+            return if moved { Some(Click::Slide((now - least) / (most - least))) } else { side.then_some(Click::No) };
+        }
+        if self.kept != to.kept || self.mode != to.mode {
+            return Some(Click::Choose);
+        }
+        (side && to.stiff).then_some(Click::No)
+    }
+}
+
+/// What the menu sounds like: told by what has changed in it, so keys and mouse are heard alike (note 113).
+fn heard(
+    panel: Res<Panel>,
+    menu: Res<Menu>,
+    kept: Res<Kept>,
+    heading: Res<Heading>,
+    time: Res<Time<Real>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut was: Local<Option<Shown>>,
+    mut open: Local<Option<bool>>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    let now_open = matches!(*panel, Panel::Paused);
+    // The menu may be open before the game is there: that is not heard.
+    if open.replace(now_open).is_some_and(|before| before != now_open) {
+        // Shut for another page or the console is a choice, else it is the way back.
+        ui.write(ui_sound(match &*panel {
+            Panel::Paused => Click::Open,
+            Panel::None => Click::Shut,
+            _ => Click::Choose,
+        }));
+        if matches!(*panel, Panel::None) {
+            ui.write(ui_sound(Click::Back));
+        }
+    }
+    if !now_open {
+        *was = None;
+        return;
+    }
+    let now = Shown::of(&menu, &kept, &heading, time.elapsed_secs());
+    let side = keys.any_just_pressed([KeyCode::ArrowLeft, KeyCode::ArrowRight]);
+    if let Some(kind) = was.as_ref().and_then(|was| was.heard(&now, side)) {
+        ui.write(ui_sound(kind));
+    }
+    *was = Some(now);
 }
 
 fn value(knob: Knob, kept: &Kept, heading: &Heading, now: f32) -> f32 {
@@ -476,8 +609,8 @@ fn keys(
     mut pane: Single<&mut ScrollPosition, With<Pane>>,
     mut held_since: Local<f32>,
 ) {
-    let numbers = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
-    let number = numbers.iter().position(|k| keys.just_pressed(*k)).map(|i| PAGES[i].0);
+    let numbers = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7];
+    let number = numbers.iter().position(|k| keys.just_pressed(*k)).map(|i| PAGES[i].0).filter(|page| *page != Page::Dev || menu.dev);
     if !matches!(*panel, Panel::Paused) {
         // It opens on its first page, unless another is asked for or a picture lies over it.
         if matches!(*panel, Panel::None) && (menu.page != Page::Main || menu.row != 0) {
@@ -507,7 +640,7 @@ fn keys(
     let mut step = keys.just_pressed(KeyCode::ArrowRight) as i32 - keys.just_pressed(KeyCode::ArrowLeft) as i32;
     if step != 0 {
         *held_since = now;
-    } else if now - *held_since > 0.4 && matches!(menu.items[menu.row], Item::Slide(..)) {
+    } else if now - *held_since > 0.4 && matches!(menu.items[menu.row], Item::Slide(..) | Item::Tool { bar: Some(_), .. }) {
         // Held down: twenty steps a second.
         step = keys.pressed(KeyCode::ArrowRight) as i32 - keys.pressed(KeyCode::ArrowLeft) as i32;
         *held_since += if step != 0 { 0.05 } else { 0.0 };
@@ -515,7 +648,7 @@ fn keys(
     let enter = keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]);
     let item = menu.items[menu.row].clone();
     // Left and right only move what can be moved: they never leave the menu.
-    let moves = !matches!(item, Item::Do(..) | Item::Travel { .. });
+    let moves = !matches!(item, Item::Do(..) | Item::Travel { .. } | Item::Part { .. } | Item::Tool { says: None, .. });
     if (step != 0 && moves) || (enter && !matches!(item, Item::Slide(..))) {
         use_item(&item, step as f32, &mut kept, &mut heading, now, &mut acts, &mut game);
     }
@@ -550,7 +683,7 @@ fn mouse(
     let moved = last.replace(at).is_some_and(|before| before != at);
     let click = button.just_pressed(MouseButton::Left);
     let now = time.elapsed_secs();
-    if click && let Some((tab, ..)) = tabs.iter().find(|(_, node, place)| node.contains_point(**place, at)) {
+    if click && let Some((tab, ..)) = tabs.iter().filter(|t| t.0.0 != Page::Dev || menu.dev).find(|(_, node, place)| node.contains_point(**place, at)) {
         return menu.turn_to(tab.0);
     }
     if let Some(held) = menu.held {
@@ -571,12 +704,13 @@ fn mouse(
                         kept.graphics.put(&CHOICES[i], to);
                     }
                 }
+                Item::Tool { at, bar: Some(_), .. } => _ = acts.write(Act::DevTo(at, (along.clamp(0.0, 1.0) * 1000.0) as u16)),
                 _ => {}
             }
         }
         return;
     }
-    if !(moved || click) || !pane.0.contains_point(*pane.1, at) {
+    if !(moved || click || button.just_pressed(MouseButton::Right)) || !pane.0.contains_point(*pane.1, at) {
         return;
     }
     let Some(row) = rows.iter().find(|(_, node, place)| node.contains_point(**place, at)).map(|(row, ..)| row.0) else { return };
@@ -585,8 +719,18 @@ fn mouse(
     if menu.row != row {
         menu.row = row;
     }
+    if let Item::Tool { bar, .. } = &item
+        && bar.is_none()
+    {
+        // The right button is what → is on the keys.
+        let right = button.just_pressed(MouseButton::Right);
+        if click || right {
+            use_item(&item, f32::from(right), &mut kept, &mut heading, now, &mut acts, &mut game);
+        }
+        return;
+    }
     let on_bar = bars.iter().any(|(bar, node, place)| bar.0 == row && node.contains_point(*place, at));
-    if click && (matches!(item, Item::Slide(..)) || on_bar) {
+    if click && (matches!(item, Item::Slide(..) | Item::Tool { .. }) || on_bar) {
         menu.held = on_bar.then_some(row);
     } else if click {
         use_item(&item, 1.0, &mut kept, &mut heading, now, &mut acts, &mut game);
@@ -611,8 +755,8 @@ pub fn wheel(
 }
 
 /// The lines of the page that is open.
-fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut ScrollPosition), With<Pane>>, mut shown: Local<Option<(Page, usize, Entity)>>) {
-    let now = (menu.page, menu.items.len(), pane.0);
+fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut ScrollPosition), With<Pane>>, mut shown: Local<Option<(Page, usize, Entity, usize)>>) {
+    let now = (menu.page, menu.items.len(), pane.0, menu.items.iter().filter(|i| matches!(i, Item::Tool { bar: Some(_), .. })).count());
     if shown.replace(now) == Some(now) {
         return;
     }
@@ -627,7 +771,7 @@ fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut 
         }
         let row = commands.spawn((ChildOf(into), Row(i), Node { padding: UiRect::vertical(px(5)), column_gap: px(12), flex_shrink: 0.0, ..default() })).id();
         let graphic = menu.page == Page::Graphics;
-        let setting = graphic || menu.page == Page::Settings;
+        let setting = graphic || matches!(menu.page, Page::Settings | Page::Dev);
         commands.spawn((ChildOf(row), Label(i), words("", 14.0, pearl()), wide(if setting { 215.0 } else { 600.0 })));
         if matches!(item, Item::Slide(..)) {
             commands.spawn((
@@ -731,9 +875,12 @@ fn paint(
             Item::Compass => "Compass and Place".into(),
             Item::Fps => "Frames a Second".into(),
             Item::FullScreen => "Full Screen (F11)".into(),
+            Item::Sounds => "Menu Sounds".into(),
             Item::Theme => "Theme".into(),
             Item::Level => "All of It".into(),
             Item::Graphic(i) => CHOICES[*i].name.into(),
+            Item::Part { name, .. } => name.clone(),
+            Item::Tool { name, .. } => format!("  {name}"),
         };
         let name = if menu.terminal && !matches!(item, Item::Do(..) | Item::Travel { .. }) { tiles::label(&name, here) } else { name };
         text.set_if_neq(Text(name));
@@ -751,9 +898,16 @@ fn paint(
             Some(Item::Compass) => on(kept.compass),
             Some(Item::Fps) => on(kept.fps),
             Some(Item::FullScreen) => on(kept.full_screen),
+            Some(Item::Sounds) => on(kept.menu_sounds),
             Some(Item::Theme) => format!("< {} >", kept.theme),
             Some(Item::Level) => format!("< {} >", kept.graphics.level.name()),
             Some(Item::Graphic(i)) => kept.graphics.words(&CHOICES[*i]),
+            Some(Item::Part { open, search, .. }) => match (open, search.as_str()) {
+                (false, _) => "+".into(),
+                (true, "") => "–".into(),
+                (true, word) => format!("with \"{word}\""),
+            },
+            Some(Item::Tool { says, .. }) => says.clone().unwrap_or_default(),
             _ => continue,
         };
         text.set_if_neq(Text(words));
@@ -832,6 +986,37 @@ mod tests {
     }
 
     #[test]
+    fn the_menu_is_heard_only_when_somebody_does_something() {
+        let (mut menu, mut kept, heading) = (Menu::default(), Kept::default(), Heading::default());
+        for page in [Page::Main, Page::Settings, Page::Graphics] {
+            menu.turn_to(page);
+            for row in 0..menu.items.len() {
+                menu.row = row;
+                let before = Shown::of(&menu, &kept, &heading, 0.0);
+                // The clock goes on, a lamp goes out, Claude says something.
+                kept.hour += 0.01;
+                kept.day += 1;
+                kept.heard += 1;
+                kept.lamps.insert(format!("{page:?}{row}"), false);
+                assert_eq!(before.heard(&Shown::of(&menu, &kept, &heading, 0.02), false), None, "{page:?} {row}");
+            }
+        }
+        menu.turn_to(Page::Settings);
+        let before = Shown::of(&menu, &kept, &heading, 0.0);
+        kept.sensitivity = Knob::Sensitivity.range().1;
+        assert_eq!(before.heard(&Shown::of(&menu, &kept, &heading, 0.0), true), Some(Click::Slide(1.0)));
+        let before = Shown::of(&menu, &kept, &heading, 0.0);
+        assert_eq!(before.heard(&before.clone(), true), Some(Click::No), "at its end");
+        menu.row = menu.items.len() - 1;
+        let line = Shown::of(&menu, &kept, &heading, 0.0);
+        assert_eq!(before.heard(&line, false), Some(Click::Hover));
+        kept.menu_sounds = false;
+        assert_eq!(line.heard(&Shown::of(&menu, &kept, &heading, 0.0), false), Some(Click::Choose));
+        menu.turn_to(Page::Main);
+        assert_eq!(line.heard(&Shown::of(&menu, &kept, &heading, 0.0), false), Some(Click::Back));
+    }
+
+    #[test]
     fn there_is_always_a_way_out_on_the_first_page() {
         let items = items(Page::Main);
         assert_eq!(items.first(), Some(&Item::Do(Act::Resume, "Resume")));
@@ -896,6 +1081,31 @@ mod tests {
         assert!(node.scroll_position.y > 40.0);
         let seen = world.query_filtered::<&Visibility, With<ScrollBar>>().single(world).unwrap();
         assert_eq!(*seen, Visibility::Inherited);
+    }
+
+    #[test]
+    fn the_clock_alone_is_not_heard_in_the_menu() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<Menu>()
+            .init_resource::<Kept>()
+            .init_resource::<Heading>()
+            .insert_resource(Panel::Paused)
+            .add_message::<ToUi>()
+            .add_systems(Update, heard);
+        let clicks = |app: &mut App| {
+            app.update();
+            app.world_mut().resource_mut::<Messages<ToUi>>().drain().filter(|m| matches!(m, ToUi::Click(_))).count()
+        };
+        clicks(&mut app);
+        for i in 0..5 {
+            let mut kept = app.world_mut().resource_mut::<Kept>();
+            (kept.hour, kept.day) = (19.0 + i as f32 * 0.1, i);
+            assert_eq!(clicks(&mut app), 0);
+        }
+        app.world_mut().resource_mut::<Kept>().dot = false;
+        assert_eq!(clicks(&mut app), 1);
     }
 
     #[test]

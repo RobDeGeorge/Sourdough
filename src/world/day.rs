@@ -15,7 +15,7 @@ use super::moons::{self, Moon};
 use super::origin::Origin;
 use super::painted::Painted;
 use super::sky::SkyMaterial;
-use super::painted::Unspared;
+use super::painted::{Tussocks, Unspared};
 use super::soft::Further;
 use super::brook::BrookMaterial;
 use super::water::OceanMaterial;
@@ -427,8 +427,9 @@ fn run_clock(
     area: Res<CurrentArea>,
     now: Option<Res<Now>>,
     switches: Res<Switches>,
+    hidden: Option<Res<super::layers::Hidden>>,
     mut ui: MessageWriter<ToUi>,
-    mut told: Local<f32>,
+    (mut told, mut clear): (Local<f32>, Local<bool>),
 ) {
     if clock.minutes > 0.0 {
         let hours = time.delta_secs() * 24.0 / (clock.minutes * 60.0);
@@ -448,19 +449,28 @@ fn run_clock(
     let want = if switches.on("weather") { clock.asked.unwrap_or_else(|| Weather::at(moons::since(clock.day, clock.hour), clock.hour)) } else { Weather::default() };
     let want = if switches.on("rain") { want } else { want.without_rain() };
     clock.weather = clock.weather.step(want, time.delta_secs(), clock.towards.is_some());
+    // Rain and fog left out on the Dev page: the weather goes on, and only nobody sees it.
+    let no_haze = hidden.is_some_and(|h| h.has(super::layers::Layer::Weather));
+    let turned = std::mem::replace(&mut *clear, no_haze) != no_haze;
+    let seen = |w: Weather| if no_haze { Weather { fog: 0.0, ..w.without_rain() } } else { w };
+    let (weather, want) = (seen(clock.weather), seen(want));
     // Small steps, for they are dear; but the last one is taken.
     let drifts = now.as_ref().is_some_and(|n| {
-        let gap = n.weather.gap(&clock.weather);
-        gap > 0.008 || gap > 0.0 && clock.weather == want
+        let gap = n.weather.gap(&weather);
+        gap > 0.008 || gap > 0.0 && weather == want
     });
     let stale = now.as_ref().is_none_or(|n| {
         let gap = ((n.hour - clock.hour + 36.0).rem_euclid(24.0) - 12.0).abs();
         n.day != clock.day || gap > 0.0 && (clock.towards.is_some() || gap > 24.0 * STEP / (clock.minutes.max(0.01) * 60.0) || clock.minutes == 0.0)
     }) || area.is_changed() || drifts;
-    if stale {
+    if stale || turned {
         super::wind::blow(clock.weather.blows());
         let jump = now.is_none_or(|n| (n.day - clock.day).abs() > 1 || (n.day != clock.day && (4.0..20.0).contains(&clock.hour)) || ((n.hour - clock.hour + 36.0).rem_euclid(24.0) - 12.0).abs() > 0.05);
-        commands.insert_resource(Now { rush: jump || clock.towards.is_some() || drifts && cfg!(feature = "autotest") || area.is_changed(), ..Now::at(clock.day, clock.hour, clock.weather, &area) });
+        let mut next = Now::at(clock.day, clock.hour, weather, &area);
+        if no_haze {
+            (next.sky.haze, next.sky.mist) = (next.sky.haze * 0.02, next.sky.mist * 0.02);
+        }
+        commands.insert_resource(Now { rush: jump || turned || clock.towards.is_some() || drifts && cfg!(feature = "autotest") || area.is_changed(), ..next });
     }
     if (t - *told).abs() > 0.5 {
         *told = t;
@@ -483,10 +493,11 @@ pub fn light_from(day: i32, hour: f32) -> Vec3 {
 /// Real seconds in which every surface hears the new hour once, on the usual day.
 const ROUND: f32 = 1.5;
 
-pub(super) fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &Further, unspared: &Unspared, cellar: &Bounce) -> Air {
+pub(super) fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &Further, unspared: &Unspared, tussocks: &Tussocks, cellar: &Bounce) -> Air {
     let mut air = Air::at(area, now);
     (air.origin.x, air.origin.z) = origin.patterns().into();
     air.sky[2].w = further.0;
+    air.sky[4].w = f32::from(tussocks.0);
     // Both in one number: `cellar_says` in air.wesl.
     air.house_up.w = cellar.0 + 16.0 * f32::from(unspared.0);
     air
@@ -494,12 +505,12 @@ pub(super) fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &
 
 /// A surface is made in the light of the area's own evening. One that comes once the
 /// world is built, as the ship does, would stand in it until its turn: red at noon.
-fn paint_what_is_new(mut news: MessageReader<AssetEvent<Painted>>, now: Res<Now>, area: Res<CurrentArea>, (origin, further, unspared, cellar): (Res<Origin>, Res<Further>, Res<Unspared>, Res<Bounce>), mut painted: ResMut<Assets<Painted>>) {
+fn paint_what_is_new(mut news: MessageReader<AssetEvent<Painted>>, now: Res<Now>, area: Res<CurrentArea>, (origin, further, unspared, tussocks, cellar): (Res<Origin>, Res<Further>, Res<Unspared>, Res<Tussocks>, Res<Bounce>), mut painted: ResMut<Assets<Painted>>) {
     let mut fresh = None;
     for new in news.read() {
         let AssetEvent::Added { id } = new else { continue };
         let Some(mut m) = painted.get_mut(*id) else { continue };
-        m.extension.air.turn_to(fresh.get_or_insert_with(|| air_now(&area, &now, &origin, &further, &unspared, &cellar)));
+        m.extension.air.turn_to(fresh.get_or_insert_with(|| air_now(&area, &now, &origin, &further, &unspared, &tussocks, &cellar)));
     }
 }
 
@@ -512,7 +523,7 @@ fn paint_the_air(
     clock: Res<Clock>,
     area: Res<CurrentArea>,
     state: Res<State<AppState>>,
-    (origin, further, unspared, cellar): (Res<Origin>, Res<Further>, Res<Unspared>, Res<Bounce>),
+    (origin, further, unspared, tussocks, cellar): (Res<Origin>, Res<Further>, Res<Unspared>, Res<Tussocks>, Res<Bounce>),
     mut painted: ResMut<Assets<Painted>>,
     mut seas: ResMut<Assets<OceanMaterial>>,
     mut brooks: ResMut<Assets<BrookMaterial>>,
@@ -521,11 +532,11 @@ fn paint_the_air(
     mut owed: Local<f32>,
 ) {
     // When everything moves over, patterns must stay on it in the same frame.
-    let all = (now.is_changed() && now.rush) || state.is_changed() || origin.is_changed() || further.is_changed() || unspared.is_changed() || cellar.is_changed();
+    let all = (now.is_changed() && now.rush) || state.is_changed() || origin.is_changed() || further.is_changed() || unspared.is_changed() || tussocks.is_changed() || cellar.is_changed();
     if !now.is_changed() && !all && waiting.is_empty() {
         return;
     }
-    let fresh = air_now(&area, &now, &origin, &further, &unspared, &cellar);
+    let fresh = air_now(&area, &now, &origin, &further, &unspared, &tussocks, &cellar);
     if now.is_changed() || all {
         for (_, sea) in seas.iter_mut() {
             sea.air.turn_to(&fresh);
@@ -583,7 +594,7 @@ mod tests {
         for unspared in [false, true] {
             // No cellar; then the hatch by thirds and the lamp by quarters, as `glow` in cellar.rs has them.
             for cellar in std::iter::once(0.0).chain((0..=3).flat_map(|open| (0..=4).map(move |lit| 1.0 + open as f32 + lit as f32 / 4.0 * 0.99))) {
-                let told = air_now(&area, &now, &default(), &default(), &Unspared(unspared), &Bounce(cellar)).house_up.w;
+                let told = air_now(&area, &now, &default(), &default(), &Unspared(unspared), &default(), &Bounce(cellar)).house_up.w;
                 assert_eq!(told >= 16.0, unspared, "cellar {cellar}: painted_depth.wesl would get this wrong");
                 let says = told - if told >= 16.0 { 16.0 } else { 0.0 };
                 assert!((says - cellar).abs() < 1e-4, "cellar {cellar}, unspared {unspared}: `cellar_says` has {says}");
@@ -621,7 +632,7 @@ mod tests {
         let (evening, noon) = (Air::of(&area), Air::at(&area, &now));
         assert!(evening.sun.distance(noon.sun) > 0.1, "or this shows nothing");
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Painted>().init_resource::<Origin>().init_resource::<Further>().init_resource::<Unspared>().init_resource::<Bounce>();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Painted>().init_resource::<Origin>().init_resource::<Further>().init_resource::<Unspared>().init_resource::<Tussocks>().init_resource::<Bounce>();
         app.insert_resource(area).insert_resource(now);
         app.add_systems(Update, come).add_systems(PostUpdate, paint_what_is_new.after(AssetEventSystems));
         app.update();
