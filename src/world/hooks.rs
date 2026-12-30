@@ -108,6 +108,13 @@ fn hang(
         for (far, (file, gltf)) in both.iter().enumerate() {
             let Some(gltf) = gltfs.get(gltf) else { continue };
             let paints = yard::paints(file, gltf, &assets, &looks, &mut painted, &area);
+            // The shade baked into these files is black over most of the cloth and the wood: with it the gansey was black
+            // and the coat spotted like a leopard. The house's own shade does without it.
+            for paint in paints.values() {
+                if let Some(mut paint) = painted.get_mut(paint) {
+                    paint.base.occlusion_texture = None;
+                }
+            }
             for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
                 for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
                     let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
