@@ -17,6 +17,7 @@ use super::origin::Origin;
 use super::painted::Painted;
 use super::water::Sea;
 use super::{pseudo_rand, yard};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::motion::Motion;
 use crate::messages::ToUi;
@@ -135,7 +136,7 @@ fn moor(
     let at = at + origin.here(IVec2::ZERO);
     let boat = commands
         .spawn((
-            InArea,
+            (InArea, Layer::Boats),
             Name::new("Fishing_Boat"),
             Switch::new("fishing_boat"),
             Transform::from_xyz(at.x, 0.0, at.y).with_rotation(Quat::from_rotation_y(heading)),

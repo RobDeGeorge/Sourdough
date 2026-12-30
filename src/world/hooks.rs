@@ -14,6 +14,7 @@ use super::merge::Alone;
 use super::origin::Origin;
 use super::painted::Painted;
 use super::yard;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, HouseDef, InArea};
 use crate::player::motion::{LOOSE, MOVABLE};
 use crate::state::AppState;
@@ -150,7 +151,7 @@ fn hang(
     let mut at = place(house);
     let off = origin.here(IVec2::ZERO);
     at.translation += Vec3::new(off.x, 0.0, off.y);
-    let wall = commands.spawn((InArea, Name::new("Hooks"), Switch::new("hooks"), at, Visibility::default())).id();
+    let wall = commands.spawn(((InArea, Layer::Things), Name::new("Hooks"), Switch::new("hooks"), at, Visibility::default())).id();
     for (high, layers) in [(BENCH.y * 2.0, CollisionLayers::default()), (TOO_HIGH, for_walkers())] {
         let shape = Collider::cuboid(BENCH.x * 2.0, high, BENCH.z * 2.0);
         commands.spawn((Name::new("Hooks_Bench"), RigidBody::Static, shape, layers, Transform::from_xyz(0.0, high * 0.5, -BENCH.z), ChildOf(wall)));
