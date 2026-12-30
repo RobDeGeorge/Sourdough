@@ -352,6 +352,10 @@ pub struct BrookMaterial {
     /// Round what stands in it: only there the picture is searched for it. Middle and radius, 0 for nothing.
     #[uniform(4)]
     pub thing: Vec4,
+    /// What lies on its bottom: bed.rs.
+    #[texture(5)]
+    #[sampler(6)]
+    pub bed: Handle<Image>,
     #[uniform(100)]
     pub air: Air,
     /// Still water, which is given the picture of what stands in it: `behind` in brook.wesl. The card copies the
@@ -363,7 +367,7 @@ pub struct BrookMaterial {
 
 impl BrookMaterial {
     pub fn new(area: &CurrentArea) -> Self {
-        Self { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], thing: Vec4::ZERO, air: Air::of(area), sees: false, on_top: false }
+        Self { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], thing: Vec4::ZERO, bed: super::bed::BED, air: Air::of(area), sees: false, on_top: false }
     }
 }
 

@@ -63,7 +63,7 @@ const CORNERS: Handle<Image> = uuid_handle!("5b0d5a7e-6f2c-4c39-9d5b-6d1e0c5f2a8
 const AGAIN: i32 = 2048;
 
 /// The number at a corner of the noise: `corner` in air.wesl, for land in tiles.
-fn corner(x: i32, z: i32) -> f32 {
+pub(super) fn corner(x: i32, z: i32) -> f32 {
     let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77);
     h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
     h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);

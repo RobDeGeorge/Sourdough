@@ -27,6 +27,7 @@ pub mod day;
 mod doors;
 mod edges;
 mod fire;
+mod bed;
 mod fire_view;
 pub mod flight;
 mod footprints;
@@ -152,6 +153,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(doors::DoorsPlugin);
         app.add_plugins(edges::EdgesPlugin);
         app.add_plugins(fire::FirePlugin);
+        app.add_plugins(bed::BedPlugin);
         app.add_plugins(fire_view::FireViewPlugin);
         app.add_plugins(footprints::FootprintsPlugin);
         app.add_plugins(geometry::GeometryPlugin);

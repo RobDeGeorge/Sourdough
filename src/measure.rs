@@ -5,7 +5,8 @@
 
 use std::sync::Mutex;
 
-use bevy::camera::visibility::{RenderLayers, ViewVisibility};
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::{RenderLayers, ViewVisibility, VisibleEntities};
 use bevy::core_pipeline::core_3d::{AlphaMask3d, Opaque3d, Transparent3d};
 use bevy::core_pipeline::prepass::{AlphaMask3dPrepass, Opaque3dPrepass};
 use bevy::diagnostic::DiagnosticsStore;
@@ -13,9 +14,12 @@ use bevy::pbr::Shadow;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
+use bevy::render::mesh::{RenderMesh, RenderMeshBufferInfo};
+use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_phase::{BinnedPhaseItem, ViewBinnedRenderPhases, ViewSortedRenderPhases};
 use bevy::render::{Render, RenderApp, RenderSystems};
 
+use crate::player::PlayerCamera;
 use crate::world::painted::Painted;
 
 /// What is left out at the spot one stands at: ground, leaves, grass, rock, bark, people (all other paint), other (what has no
@@ -29,13 +33,64 @@ pub struct MeasurePlugin;
 
 impl Plugin for MeasurePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(RenderDiagnosticsPlugin).add_systems(Last, card).add_systems(PostUpdate, leave_out.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
+        app.add_plugins(RenderDiagnosticsPlugin).add_systems(Last, (card, whose)).add_systems(PostUpdate, leave_out.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.add_systems(Render, corners.in_set(RenderSystems::Cleanup));
             render.add_systems(
                 Render,
                 (goes::<Opaque3dPrepass>, goes::<AlphaMask3dPrepass>, goes::<Shadow>, goes::<Opaque3d>, goes::<AlphaMask3d>, sorted).in_set(RenderSystems::Cleanup),
             );
         }
+    }
+}
+
+/// What the eye sees at a spot: its shape, how many metres off its nearest side is, and whose it is.
+static SEEN: Mutex<Vec<(AssetId<Mesh>, f32, String)>> = Mutex::new(Vec::new());
+
+fn whose(
+    mut was: Local<Option<String>>,
+    paints: Res<Assets<Painted>>,
+    eye: Query<(&VisibleEntities, &GlobalTransform), With<PlayerCamera>>,
+    things: Query<(&Mesh3d, &GlobalTransform, Option<&Aabb>, Option<&MeshMaterial3d<Painted>>)>,
+    names: Query<&Name>,
+    parents: Query<&ChildOf>,
+) {
+    let (Some(_), Ok((sees, eye))) = (fresh(&mut was), eye.single()) else { return };
+    let mut seen = Vec::new();
+    for &e in sees.get(std::any::TypeId::of::<Mesh3d>()) {
+        let Ok((mesh, at, bounds, paint)) = things.get(e) else { continue };
+        let far = bounds.map_or(0.0, |b| {
+            let own = at.affine().inverse().transform_point3(eye.translation()) - Vec3::from(b.center);
+            let nearest = own.clamp(-Vec3::from(b.half_extents), Vec3::from(b.half_extents));
+            at.affine().transform_vector3(own - nearest).length()
+        });
+        let sort = paint.map_or("other", |p| paints.get(&p.0).map_or("?", |p| sort_of(p.extension.number())));
+        let name = names.get(e).ok().or_else(|| parents.iter_ancestors(e).find_map(|p| names.get(p).ok())).map_or("-", |n| n.as_str());
+        let name: String = name.chars().take_while(|c| !c.is_ascii_digit()).collect();
+        seen.push((mesh.id(), far, format!("{sort}/{}", name.trim_end_matches(['_', '.', ' ']))));
+    }
+    *SEEN.lock().unwrap() = seen;
+}
+
+fn corners(meshes: Res<RenderAssets<RenderMesh>>) {
+    let seen = std::mem::take(&mut *SEEN.lock().unwrap());
+    if seen.is_empty() {
+        return;
+    }
+    let spot = COUNTS.lock().unwrap().clone().unwrap_or_default();
+    let mut sums = std::collections::BTreeMap::<String, [u32; 4]>::new();
+    for (mesh, far, whose) in seen {
+        let Some(mesh) = meshes.get(mesh) else { continue };
+        let count = match mesh.buffer_info {
+            RenderMeshBufferInfo::Indexed { count, .. } => count,
+            _ => mesh.vertex_count,
+        } / 3;
+        let sum = sums.entry(whose).or_default();
+        sum[[15.0, 60.0].iter().filter(|&&m| far > m).count()] += count;
+        sum[3] += 1;
+    }
+    for (whose, [near, middle, far, things]) in sums {
+        println!("WHOSE {spot} {near} {middle} {far} {things} {whose}");
     }
 }
 

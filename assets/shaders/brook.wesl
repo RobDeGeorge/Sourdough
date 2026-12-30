@@ -6,7 +6,7 @@ import bevy_pbr::render::mesh_view_bindings::{globals, view};
 @if(VIEW_TRANSMISSION_TEXTURE)
 import bevy_pbr::render::mesh_view_bindings::view_transmission_texture;
 import super::air::{air, eye_under, open_water, sky_at, through_air, through_sea, rain_rings, rained_on};
-import super::bed::{bed_of, corner, noise2, some};
+import super::bed::{bed_from, corner, noise2, some};
 import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
 
 // The simulated water around whoever stands in the pond or by it: `stir` in water.rs. As in ocean.wesl.
@@ -15,6 +15,8 @@ import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, ring
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var slopes_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var<uniform> rings: array<vec4<f32>, 16>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> thing: vec4<f32>; // round what stands in it: middle, radius
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var bed_picture: texture_2d<f32>; // bed.rs
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var bed_sampler: sampler;
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -36,7 +38,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let bare = clamp(-in.color.a, 0.0, 1.0); // 1 on the bare hill, with no banks to mirror
     let high = clamp(-in.color.a - 1.0, 0.0, 1.0); // 1 on the pond up on the hill, with nothing round it but sky
     // Where the bed ends over the edge its whole width bends down in one face. Seen from below that is falling water too, not a slab.
-    let face = cross(dpdx(in.world_position.xyz), dpdy(in.world_position.xyz));
+    let along_x = dpdx(in.world_position.xyz);
+    let along_y = dpdy(in.world_position.xyz);
+    let face = cross(along_x, along_y);
     let face_n = face / max(length(face), 1e-9);
     let from_under = smoothstep(0.3, 0.8, in.world_position.y - view.world_position.y) * (1.0 - smoothstep(0.0, 0.45, still));
     let over_edge = from_under * (1.0 - smoothstep(0.55, 0.75, abs(face_n.y)));
@@ -119,7 +123,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let down = refract(-V, up, 0.75);
         let bed = p.xz + air.origin.xz + down.xz / max(-down.y, 0.3) * max(depth, 0.0) + (stirred + tilt * 1.5) * min(max(depth, 0.0), 1.0) * 0.4;
         let far = 1.0 - smoothstep(5.0, 24.0, dist);
-        let ground = bed_of(bed, far) * air.hour.y * (1.0 + 0.35 * here * smoothstep(0.02, 0.25, depth));
+        let ground = bed_from(textureSampleGrad(bed_picture, bed_sampler, bed / 12.0, along_x.xz / 12.0, along_y.xz / 12.0), bed, far) * air.hour.y * (1.0 + 0.35 * here * smoothstep(0.02, 0.25, depth));
         let water = vec3<f32>(0.014, 0.036, 0.032) * air.hour.y;
         // The way down and up again: red goes first.
         let gone = exp(-depth * (1.0 + 1.0 / max(-down.y, 0.3)) * vec3<f32>(1.25, 0.80, 0.95));
