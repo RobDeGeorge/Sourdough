@@ -24,12 +24,25 @@ impl Plugin for BotPlugin {
         if crate::autotest::blind() {
             app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_micros(33_333)));
         }
-        app.insert_resource(Bot { idle: how == "idle", ..default() }).add_systems(Update, play.run_if(in_state(AppState::Playing)));
+        app.insert_resource(Bot {
+            frames: 0,
+            since: std::time::Instant::now(),
+            idle: how == "idle",
+            wait: 0.0,
+            dark: 0.0,
+            all: 0.0,
+            bites: 0,
+            hunts: 0,
+            hunted: false,
+            shots: vec![],
+        }).add_systems(Update, play.run_if(in_state(AppState::Playing)));
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource)]
 struct Bot {
+    frames: u32,
+    since: std::time::Instant,
     idle: bool,
     wait: f32,
     /// Seconds until a lamp that went out is lit again.
@@ -58,6 +71,11 @@ fn play(
 ) {
     let dt = time.delta_secs();
     let run = &game.run;
+    bot.frames += 1;
+    if bot.frames % 600 == 0 {
+        println!("{:6.0} s  frame {}  {:?} of day {}, {:.0} s in, {:.1} real seconds", bot.all, bot.frames, run.phase, run.night, run.into, bot.since.elapsed().as_secs_f32());
+        bot.since = std::time::Instant::now();
+    }
     bot.all += dt;
     bot.wait -= dt;
     bot.bites += bites.read().count() as u32;
