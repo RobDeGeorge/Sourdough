@@ -236,7 +236,7 @@ fn wield(
     mut round: Query<&mut Visibility, With<Round>>,
     marks: Query<(Entity, &Mark)>,
     mut looks: ResMut<Assets<StandardMaterial>>,
-    (mut struck, mut splashes, mut bursts, mut dusts, mut ignites, mut ui): (MessageWriter<Struck>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<Ignite>, MessageWriter<ToUi>),
+    (mut struck, mut blows, mut splashes, mut bursts, mut dusts, mut ignites, mut ui): (MessageWriter<Struck>, MessageWriter<super::Blow>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<Ignite>, MessageWriter<ToUi>),
 ) {
     let (me, motion, mode) = *player;
     let dt = time.delta_secs();
@@ -300,7 +300,9 @@ fn wield(
             }
             let Some(hit) = hit else { break };
             let body = bodies.get(hit.entity).map_or(hit.entity, |c| c.body);
-            struck.write(Struck { body, at: to, push: look * HARD });
+            let strikes = Struck { body, at: to, push: look * HARD };
+            struck.write(strikes);
+            blows.write(strikes.blow(super::By::Shot));
             ignites.write(Ignite(body));
             bursts.write(Burst { at: to + hit.normal * 0.03, sparks: 16 });
             dusts.write(Dust { at: to, push: hit.normal * 0.5 + Vec3::Y * 0.4, wide: 0.05, puffs: 2 });

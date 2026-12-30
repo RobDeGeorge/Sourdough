@@ -401,7 +401,7 @@ fn wield(
     (bodies, kinds, boats): (Query<&ColliderOf>, Query<&RigidBody>, Query<(), With<Boat>>),
     mut tools: Query<(&Carried, &mut Tool, &mut Transform), Without<PlayerCamera>>,
     (mut things, posts, names): (Query<(&mut Loose, Forces), Without<Tool>>, Query<(), With<Post>>, Query<&Name>),
-    (mut struck, mut splashes, mut bursts, mut dusts, mut ui): (MessageWriter<Struck>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<ToUi>),
+    (mut struck, mut blows, mut splashes, mut bursts, mut dusts, mut ui): (MessageWriter<Struck>, MessageWriter<super::Blow>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<ToUi>),
     switches: Res<Switches>,
 ) {
     let benched = switches.on("sound_bench");
@@ -497,7 +497,9 @@ fn wield(
         let body = whole(part);
         let hard = tool.heft.hard * if blow == Blow::Heavy { 2.2 } else { 1.0 };
         let way = (edge[2] - before[2]).normalize_or(*camera.forward());
-        struck.write(Struck { body, at: place, push: way * hard });
+        let strikes = Struck { body, at: place, push: way * hard };
+        struck.write(strikes);
+        blows.write(strikes.blow(if tool.name == "Hammer" { super::By::Hammer } else { super::By::Sword }));
         let (gain, from) = heard(&camera, place, 9.0);
         let mut say = |what: &'static str, loud: f32| _ = ui.write(ToUi::Sound { what, gain: gain * loud, way: from });
         if let Ok((mut thing, mut forces)) = things.get_mut(body) {
