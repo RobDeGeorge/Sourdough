@@ -15,7 +15,7 @@ use super::look::{Act, Theme, ink, next_theme, rim, gold, muted, glass, pearl, b
 use super::place::{compass, whereabouts};
 use super::{Panel, sky};
 use crate::graphics::CHOICES;
-use crate::messages::{ToGame, ToUi};
+use crate::messages::{Click, ToGame, ToUi, ui_sound};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -136,6 +136,7 @@ pub enum Item {
     Compass,
     Fps,
     FullScreen,
+    Sounds,
     /// Which colours: only with the terminal look.
     Theme,
     Level,
@@ -186,6 +187,7 @@ fn items(page: Page) -> Vec<Item> {
             Item::Compass,
             Item::Fps,
             Item::FullScreen,
+            Item::Sounds,
         ],
         Page::Graphics => std::iter::once(Item::Level).chain((0..CHOICES.len()).filter(|i| CHOICES[*i].ready).map(Item::Graphic)).collect(),
         Page::Keys | Page::Board | Page::Notes | Page::Dev => vec![],
@@ -346,7 +348,7 @@ impl Plugin for MenuPlugin {
             .add_systems(Update, ((rebuild, tiles::fit, tiles::paint).chain().after(paint), tiles::remember, tiles::blur.after(super::press_keys)))
             .add_systems(Update, (hear, sky::name, keys.before(super::press_keys), (fill, paint).chain().in_set(Fills).after(super::press_keys), speed, allowed.before(super::press_keys)))
             .add_systems(PostUpdate, follow.after(UiSystems::PostLayout).before(show_bars))
-            .add_systems(PostUpdate, (mouse, wheel, show_bars).chain().after(UiSystems::PostLayout));
+            .add_systems(PostUpdate, (mouse, wheel, show_bars, heard).chain().after(UiSystems::PostLayout));
     }
 }
 
@@ -482,11 +484,68 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
         Item::Compass => kept.compass = !kept.compass,
         Item::Fps => kept.fps = !kept.fps,
         Item::FullScreen => kept.full_screen = !kept.full_screen,
+        Item::Sounds => kept.menu_sounds = !kept.menu_sounds,
         Item::Theme => kept.theme = next_theme(&kept.theme, step >= 0.0).into(),
         Item::Level => kept.graphics.turn(step >= 0.0),
         Item::Graphic(i) => kept.graphics.step(&CHOICES[*i], step >= 0.0),
         Item::Part { at, .. } => _ = acts.write(Act::DevPart(*at)),
         Item::Tool { at, .. } => _ = acts.write(Act::Dev(*at, step as i32)),
+    }
+}
+
+/// What the menu sounds like: told by what has changed in it, so keys and mouse are heard alike (note 113).
+#[allow(clippy::type_complexity)]
+fn heard(
+    panel: Res<Panel>,
+    menu: Res<Menu>,
+    kept: Res<Kept>,
+    heading: Res<Heading>,
+    time: Res<Time<Real>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut was: Local<Option<(Page, usize, Option<(Knob, f32)>, Kept)>>,
+    mut open: Local<Option<bool>>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    let now_open = matches!(*panel, Panel::Paused);
+    // The menu is open before the game is there: that is not heard.
+    if open.replace(now_open).is_some_and(|before| before != now_open) {
+        // Shut for another page or the console is a choice, else it is the way back.
+        ui.write(ui_sound(match &*panel {
+            Panel::Paused => Click::Open,
+            Panel::None => Click::Shut,
+            _ => Click::Choose,
+        }));
+        if matches!(*panel, Panel::None) {
+            ui.write(ui_sound(Click::Back));
+        }
+    }
+    if !now_open {
+        *was = None;
+        return;
+    }
+    let slider = match menu.items.get(menu.row) {
+        Some(Item::Slide(knob, _)) => Some((*knob, value(*knob, &kept, &heading, time.elapsed_secs()))),
+        _ => None,
+    };
+    let now = (menu.page, menu.row, slider, kept.clone());
+    let Some(before) = was.replace(now) else { return };
+    let side = keys.any_just_pressed([KeyCode::ArrowLeft, KeyCode::ArrowRight]);
+    let kind = if before.0 != menu.page {
+        Some(if menu.page == Page::Main { Click::Back } else { Click::Choose })
+    } else if before.1 != menu.row {
+        Some(Click::Hover)
+    } else if let (Some((knob, from)), Some((_, to))) = (before.2, slider) {
+        let (least, most, _) = knob.range();
+        // The hour goes on by itself: that is no hand on the slider.
+        let moved = if knob == Knob::Hour { (to - from).abs() > 0.04 } else { to != from };
+        if moved { Some(Click::Slide((to - least) / (most - least))) } else { side.then_some(Click::No) }
+    } else if before.3 != *kept {
+        Some(Click::Choose)
+    } else {
+        (side && matches!(menu.items.get(menu.row), Some(Item::Do(..) | Item::Travel { .. }))).then_some(Click::No)
+    };
+    if let Some(kind) = kind {
+        ui.write(ui_sound(kind));
     }
 }
 
@@ -790,6 +849,7 @@ fn paint(
             Item::Compass => "Compass and Place".into(),
             Item::Fps => "Frames a Second".into(),
             Item::FullScreen => "Full Screen (F11)".into(),
+            Item::Sounds => "Menu Sounds".into(),
             Item::Theme => "Theme".into(),
             Item::Level => "All of It".into(),
             Item::Graphic(i) => CHOICES[*i].name.into(),
@@ -812,6 +872,7 @@ fn paint(
             Some(Item::Compass) => on(kept.compass),
             Some(Item::Fps) => on(kept.fps),
             Some(Item::FullScreen) => on(kept.full_screen),
+            Some(Item::Sounds) => on(kept.menu_sounds),
             Some(Item::Theme) => format!("< {} >", kept.theme),
             Some(Item::Level) => format!("< {} >", kept.graphics.level.name()),
             Some(Item::Graphic(i)) => kept.graphics.words(&CHOICES[*i]),
