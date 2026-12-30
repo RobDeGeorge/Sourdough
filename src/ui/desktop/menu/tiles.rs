@@ -151,7 +151,7 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     let about = side(commands, right, "about", &[Page::Graphics], Node { width: px(400), ..default() });
     commands.spawn((ChildOf(about), Fact::About, words("", 14.0, gold())));
     commands.spawn((ChildOf(about), Fact::Costs, words("", 14.0, pearl()), Node { min_height: px(42), ..default() }));
-    commands.spawn((ChildOf(about), words("Everything changes at once", 13.0, muted()), Node { margin: UiRect::top(px(6)), ..default() }));
+    commands.spawn((ChildOf(about), words("All but \"finer\" changes at once", 13.0, muted()), Node { margin: UiRect::top(px(6)), ..default() }));
 }
 
 /// Keys and what they do, on one line.
