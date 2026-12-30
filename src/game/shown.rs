@@ -229,7 +229,7 @@ fn signs(
         let to = view.affine().inverse().transform_point3(*at);
         // Behind one's back it is at the nearer edge.
         let spot = camera.world_to_viewport(view, *at).ok().filter(|_| to.z < 0.0);
-        let spot = spot.unwrap_or(Vec2::new(if to.x < 0.0 { 0.0 } else { size.x }, size.y * 0.48));
+        let spot = spot.unwrap_or(Vec2::new(if to.x < 0.0 { 0.0 } else { size.x }, size.y * 0.6));
         // Between the panel at the top right, the map, and the news at the bottom.
         let mut spot = spot.clamp(Vec2::new(30.0, 60.0), size - Vec2::new(130.0, 110.0)) / scale.0;
         // Two never lie over each other: the later one goes below.
