@@ -20,6 +20,7 @@ use super::painted::{Kind, Painted, PaintedLight};
 use super::seats::Seat;
 use super::tiles::{Land, Plan, Raw};
 use super::yard;
+use crate::world::layers::Layer;
 use crate::area::{AreaDef, CurrentArea, InArea, SolidDef};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -281,7 +282,7 @@ fn fern(
                 };
                 handed += piece.mesh.count_vertices();
                 let mut part = commands.spawn((
-                    InArea,
+                    (InArea, Layer::Trees),
                     Switch::new("wood_fern"),
                     Mesh3d(meshes.add(piece.mesh)),
                     MeshMaterial3d(paint.clone()),
@@ -358,7 +359,7 @@ fn set_down(
     let Some(gltf) = gltfs.get(&coming.files[file].1) else { return };
     let here = origin.here(IVec2::ZERO) + t.at;
     let place = Transform::from_xyz(here.x, high - t.sunk, here.y).with_rotation(lies(t.turn, t.long, rise)).with_scale(Vec3::splat(t.size));
-    let whole = commands.spawn((InArea, Name::new(t.name), if t.file == GIANTS { Switch::new("giants") } else { Switch::new("fallen_pine") }, place, Visibility::default())).id();
+    let whole = commands.spawn(((InArea, Layer::Trees), Name::new(t.name), if t.file == GIANTS { Switch::new("giants") } else { Switch::new("fallen_pine") }, place, Visibility::default())).id();
     if t.name == BENCH.name {
         // Where the bark is worn off. It looks along its own -z.
         commands.spawn((Seat { wide: 1.1, reach: super::seats::REACH }, Transform::from_xyz(0.15, 0.42, 0.0), ChildOf(whole)));

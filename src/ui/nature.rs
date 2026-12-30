@@ -174,8 +174,8 @@ fn start(rate: u32, seed: u32) -> Result<(Control, Mixer), nature_sound::PackErr
     for pack in [packs::RAIN, packs::WIND, packs::FIRE, packs::SEA, packs::STREAM, packs::FALLS, packs::BIRDS, packs::OWL, packs::CRICKETS, packs::GULL, packs::THINGS, packs::FOOTSTEPS] {
         bank.add(pack)?;
     }
-    // Its own faint air is off: we have the sea and the wind. Twelve places are the bench's for as long as it is on.
-    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_sounds: 62, air: 0.0, ..Config::default() }, bank))
+    // Its own faint air is off: we have the sea and the wind. Twenty-seven places are the bench's, in one row in bench.rs, for as long as it is on.
+    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_sounds: 68, air: 0.0, ..Config::default() }, bank))
 }
 
 /// It squares its volumes; we count in loudness.

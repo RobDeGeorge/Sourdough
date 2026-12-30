@@ -1,0 +1,9 @@
+{
+  "_about": "How far the finer shapes of trees, bushes and rocks reach. Read again within a second while one plays. What each number does: TreesRecipe in src/world/grove.rs.",
+  "fine": 5,
+  "fine_large": 1.5,
+  "middle": 16,
+  "middle_large": 5.5,
+  "each": 64,
+  "ahead": 1.5
+}
