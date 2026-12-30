@@ -539,23 +539,30 @@ fn around<'a>(pieces: impl IntoIterator<Item = &'a Ready>) -> Aabb3 {
     pieces.into_iter().fold(Aabb3 { min: Vec3::MAX, max: Vec3::MIN }, |b, p| Aabb3 { min: b.min.min(p.middle + p.bounds.min), max: b.max.max(p.middle + p.bounds.max) })
 }
 
-/// Out of the common mesh, and a loose thing from now on.
+/// What a chair was before it came loose, part by part: its shape, its place in the common mesh and its corners there.
+#[derive(Component)]
+struct Once(Transform, Vec<(Entity, Collider, Option<(Share, Vec<[f32; 3]>)>)>);
+
+/// Out of the common mesh, and a loose thing until it is mended.
 fn loosen(world: &mut World, chair: Entity, push: Vec3, worn: f32) {
     let Ok(mut it) = world.get_entity_mut(chair) else { return };
     let (Some(at), Some(mut breaks)) = (it.get::<Transform>().copied(), it.take::<Breaks>()) else { return };
     it.remove::<Stands>();
-    let mut shells = vec![];
+    let (mut shells, mut once) = (vec![], vec![]);
     for (n, part) in breaks.parts.iter().enumerate() {
         let Ok(mut one) = world.get_entity_mut(*part) else { continue };
         let shape = one.take::<Collider>();
         one.remove::<RigidBody>();
+        let mut shared = None;
         if let Some(share) = one.take::<Share>() {
             one.insert((Mesh3d(share.mesh.clone()), MeshMaterial3d(share.paint.clone())));
             let mut meshes = world.resource_mut::<Assets<Mesh>>();
             let many = meshes.get(&share.mesh).map_or(0, |m| m.count_vertices());
-            if let Some(mut whole) = meshes.get_mut(&share.whole) {
-                share.leave(&mut whole, many);
-            }
+            let were = meshes.get_mut(&share.whole).map_or(vec![], |mut whole| share.leave(&mut whole, many));
+            shared = Some((share, were));
+        }
+        if let Some(shape) = &shape {
+            once.push((*part, shape.clone(), shared));
         }
         let own: Vec<&Ready> = breaks.pieces.iter().filter(|p| p.part == n).collect();
         if let Some(shape) = shape
@@ -577,7 +584,40 @@ fn loosen(world: &mut World, chair: Entity, push: Vec3, worn: f32) {
     }
     let mass = it.get::<Mass>().map_or(6.0, |m| m.0);
     let go = (push / mass).clamp_length_max(4.0);
-    it.insert((breaks, Shifted(at.translation), LinearVelocity(go), AngularVelocity(Vec3::Y.cross(go) * 0.8)));
+    it.insert((breaks, Once(at, once), Shifted(at.translation), LinearVelocity(go), AngularVelocity(Vec3::Y.cross(go) * 0.8)));
+}
+
+/// Part of the house again, where it stood, as if nothing had happened.
+fn stand(world: &mut World, chair: Entity) {
+    let Ok(mut it) = world.get_entity_mut(chair) else { return };
+    let Some(Once(at, parts)) = it.take::<Once>() else { return };
+    it.remove::<(Loose, Broken, Shifted, RigidBody, RigidBodyDisabled, Sleeping, Mass, AngularInertia, CenterOfMass, SweptCcd)>();
+    it.remove::<(NoAutoMass, NoAutoAngularInertia, NoAutoCenterOfMass, LinearDamping, AngularDamping, SleepThreshold, LinearVelocity, AngularVelocity, Position, Rotation)>();
+    // `TransformInterpolation` stays: without it the last place it was drawn at would be put back again and again.
+    it.insert((at, Visibility::Inherited, Stands));
+    if let Some(mut breaks) = it.get_mut::<Breaks>() {
+        (breaks.worn, breaks.was, breaks.owed) = (0.0, None, Vec3::ZERO);
+    }
+    for (part, shape, shared) in parts {
+        let Ok(mut one) = world.get_entity_mut(part) else { continue };
+        one.remove::<(Collider, ColliderDisabled, CollisionLayers, Friction, Restitution, Position, Rotation)>();
+        let there = at.mul_transform(one.get::<Transform>().copied().unwrap_or_default());
+        one.insert((RigidBody::Static, shape, Position(there.translation), Rotation(there.rotation)));
+        if let Some((share, were)) = shared {
+            one.remove::<(Mesh3d, MeshMaterial3d<Painted>)>();
+            if let Some(mut whole) = world.resource_mut::<Assets<Mesh>>().get_mut(&share.whole) {
+                share.join(&mut whole, &were);
+            }
+            if let Ok(mut one) = world.get_entity_mut(part) {
+                one.insert(share);
+            }
+        }
+    }
+    if let Some(mut hands) = world.get_resource_mut::<Hands>()
+        && hands.0 == Some(chair)
+    {
+        hands.0 = None;
+    }
 }
 
 fn meets(hoop: bool) -> CollisionLayers {
@@ -628,14 +668,14 @@ fn back(world: &mut World, thing: Entity) {
     }
 }
 
-fn mend(mut commands: Commands, mut asked: MessageReader<ToGame>, broken: Query<Entity, With<Broken>>, lying: Query<Entity, With<Piece>>, mut ui: MessageWriter<ToUi>) {
+fn mend(mut commands: Commands, mut asked: MessageReader<ToGame>, broken: Query<(Entity, Has<Once>), Or<(With<Broken>, With<Once>)>>, lying: Query<Entity, With<Piece>>, mut ui: MessageWriter<ToUi>) {
     if !asked.read().any(|a| matches!(a, ToGame::Mend)) {
         return;
     }
     lying.iter().for_each(|piece| commands.entity(piece).despawn());
     let mut many = 0;
-    for thing in &broken {
-        commands.queue(move |world: &mut World| back(world, thing));
+    for (thing, chair) in &broken {
+        commands.queue(move |world: &mut World| if chair { stand(world, thing) } else { back(world, thing) });
         many += 1;
     }
     let text = match many {
@@ -658,7 +698,7 @@ fn smash(mut asked: MessageReader<ToGame>, camera: Single<&Transform, With<Playe
 fn count(
     mut asked: MessageReader<ToGame>,
     space: SpatialQuery,
-    lying: Query<(&Transform, Has<Sleeping>), With<Piece>>,
+    lying: Query<(&Transform, &LinearVelocity, Has<Sleeping>), With<Piece>>,
     broken: Query<(), With<Broken>>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -666,12 +706,15 @@ fn count(
         return;
     }
     let ground = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
-    let (all, moving) = (lying.iter().len(), lying.iter().filter(|(_, still)| !still).count());
+    let (all, moving) = (lying.iter().len(), lying.iter().filter(|(.., still)| !still).count());
     // From a little above, for they bed into the sand.
-    let through = lying.iter().filter(|(at, _)| space.cast_ray(at.translation + Vec3::Y * 0.3, Dir3::NEG_Y, 200.0, true, &ground).is_none()).count();
-    let still = if moving == 0 { "all lie still".to_string() } else { format!("{moving} still move") };
+    let through = lying.iter().filter(|(at, ..)| space.cast_ray(at.translation + Vec3::Y * 0.3, Dir3::NEG_Y, 200.0, true, &ground).is_none()).count();
+    let still = if moving == 0 { "all lie still".to_string() } else { lying.iter().filter(|(.., still)| !still).max_by(|a, b| a.1.length().total_cmp(&b.1.length())).map_or(String::new(), |(at, speed, _)| {
+        format!("{moving} still move, the fastest {:.3} m/s at {:.2}", speed.length(), at.translation)
+    }) };
+    let lowest = lying.iter().map(|(at, ..)| at.translation).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or_default();
     let held = if through == 0 { "none fell through".to_string() } else { format!("{through} fell through") };
-    let text = if all == 0 { format!("No pieces of {} broken things.", broken.iter().len()) } else { format!("{all} pieces of {} broken things, {still}, {held}.", broken.iter().len()) };
+    let text = if all == 0 { format!("No pieces of {} broken things.", broken.iter().len()) } else { format!("{all} pieces of {} broken things, {still}, {held}, the lowest at {lowest:.2}.", broken.iter().len()) };
     ui.write(ToUi::Answer { text, ok: moving + through == 0 });
 }
 
@@ -818,8 +861,13 @@ mod tests {
         assert_eq!(app.world_mut().query::<&Piece>().iter(app.world()).count(), 4);
         app.world_mut().write_message(ToGame::Mend);
         run(&mut app, 60);
-        let home = place(&app);
-        assert!(home.xz().length() < 0.15 && app.world().get::<Loose>(chair).is_some(), "{home}");
+        assert!(place(&app) == at.translation && app.world().get::<Loose>(chair).is_none() && app.world().get::<Stands>(chair).is_some());
+        assert_eq!(app.world().get::<RigidBody>(part), Some(&RigidBody::Static));
+        assert!(app.world().get::<Position>(part).unwrap().0.distance(at.translation) < 0.001 && app.world().get::<ColliderDisabled>(part).is_none());
+        // And a second time.
+        hit(&mut app, 25.0);
+        run(&mut app, 10);
+        assert_eq!(app.world_mut().query::<&Piece>().iter(app.world()).count(), 4);
     }
 
     #[test]
