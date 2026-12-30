@@ -8,6 +8,7 @@ mod again;
 mod area;
 #[cfg(not(target_arch = "wasm32"))]
 mod cores;
+mod dev;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 mod autotest;
 mod graphics;

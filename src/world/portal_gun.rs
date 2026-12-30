@@ -20,6 +20,7 @@ use super::see_through::Portals;
 use super::swing::{Heft, Pose, SWORD, Sway};
 use super::tiles::{Land, Plan, Raw};
 use super::{Burst, pseudo_rand};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToUi;
 use crate::player::motion::{Motion, met_by_blows};
@@ -151,7 +152,7 @@ fn set_up(
     let rack = Transform::from_translation(foot + Vec3::Y * OVER).with_rotation(Quat::from_rotation_y(2.2));
     let gun = commands
         .spawn((
-            InArea,
+            (InArea, Layer::Things),
             Name::new("Portal_Gun"),
             Switch::new("portals"),
             Carried { name: "Portal_Gun", one: 3, place: Place::Rack, rack: Some(rack) },
@@ -170,7 +171,7 @@ fn set_up(
     }
     // A foot, a pole and a plate, for the time being.
     let wood = painted.add(dark_wood(&area));
-    let foot_of = commands.spawn((InArea, Trestle, Name::new("Portal_Gun_Stand"), Switch::new("portals"), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * 0.45, Quat::IDENTITY, Collider::cylinder(0.16, 0.90))]))).id();
+    let foot_of = commands.spawn(((InArea, Layer::Things), Trestle, Name::new("Portal_Gun_Stand"), Switch::new("portals"), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * 0.45, Quat::IDENTITY, Collider::cylinder(0.16, 0.90))]))).id();
     for (shape, high) in [(Cylinder::new(0.17, 0.05), 0.025), (Cylinder::new(0.045, 0.90), 0.45), (Cylinder::new(0.12, 0.04), 0.90)] {
         commands.spawn((Name::new("Portal_Gun_Part"), Mesh3d(meshes.add(shape)), MeshMaterial3d(wood.clone()), Transform::from_xyz(0.0, high, 0.0), ChildOf(foot_of)));
     }
@@ -285,7 +286,7 @@ fn wield(
         let to = camera.translation + look * hit.map_or(FAR, |h| h.distance);
         let opens = hit.filter(|h| walls.holds(h.entity)).and_then(|h| walls.portal(to, h.normal, look, &filter));
         commands.spawn((
-            InArea,
+            (InArea, Layer::Things),
             Bolt { which, from: at.transform_point(MUZZLE), to, out: hit.map_or(-look, |h| h.normal), age: 0.0, opens },
             Mesh3d(light.ball.clone()),
             MeshMaterial3d(light.looks[which].clone()),

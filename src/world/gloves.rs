@@ -9,6 +9,7 @@ use bevy::prelude::*;
 
 use super::in_hand::{Carried, Holds, Place, pieces};
 use super::painted::Painted;
+use crate::world::layers::Layer;
 use crate::player::PlayerCamera;
 use crate::area::{CurrentArea, InArea};
 use crate::state::AppState;
@@ -145,7 +146,7 @@ fn put_on(mut commands: Commands, pairs: Res<Pairs>, meshes: Res<Assets<Mesh>>, 
         let arm = matches!(carried.name, "Sword" | "Axe" | "Hammer").then(|| round(far_end(own.iter().filter_map(|p| meshes.get(&p.1)))));
         // Called after the thing, so that `merge.rs` leaves them alone as it does the rest of it.
         let hands = commands
-            .spawn((InArea, Glove { arm, turned: 0.0 }, Name::new(format!("{}_Gloves", carried.name)), Switch::new("gloves"), Transform::default(), Visibility::Hidden, ChildOf(thing)))
+            .spawn(((InArea, Layer::People), Glove { arm, turned: 0.0 }, Name::new(format!("{}_Gloves", carried.name)), Switch::new("gloves"), Transform::default(), Visibility::Hidden, ChildOf(thing)))
             .id();
         let mut before: Option<&(String, Handle<Mesh>, Handle<Painted>, Transform)> = None;
         for piece in own {

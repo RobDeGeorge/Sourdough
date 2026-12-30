@@ -1,0 +1,54 @@
+[
+ {
+  "name": "The Smithy",
+  "what": "Sword, axe, hammer, and the rifle and portal gun beside them. Strike the anvil: it rings with the new sounds.",
+  "place": [
+   [
+    56.4,
+    6.55,
+    95.1
+   ],
+   [
+    62.0,
+    5.8,
+    104.6
+   ]
+  ]
+ },
+ {
+  "name": "The Hearth",
+  "what": "The fire's shadows hold still when it only glows.",
+  "place": [
+   [
+    3.6,
+    5.0,
+    7.6
+   ],
+   [
+    5.6,
+    3.6,
+    8.8
+   ]
+  ]
+ },
+ {
+  "name": "The Falls",
+  "what": "The pool under the cliff mirrors the rock that stands round it.",
+  "place": [
+   [
+    3.8,
+    5.5,
+    153.7
+   ],
+   [
+    -1.7,
+    6.0,
+    145.0
+   ]
+  ]
+ },
+ {
+  "name": "This Page",
+  "what": "F1 opens it from anywhere. The world goes on behind it, so you see at once what you change."
+ }
+]

@@ -389,6 +389,9 @@ pub enum Act {
     Show(u32),
     /// A section of the board, open or shut.
     Fold(u8),
+    /// A part of the Dev page, open or shut; and one of its lines, as `Tool::does` has it.
+    DevPart(usize),
+    Dev(usize, i32),
     Quit,
 }
 
