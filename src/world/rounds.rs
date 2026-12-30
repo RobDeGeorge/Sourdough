@@ -78,11 +78,12 @@ struct Spot {
     /// In the film, from here in a straight line to there, looking there at the end.
     #[serde(default)]
     glide: Option<[[f32; 3]; 2]>,
-    /// The sword in the hand, and a blow every so many seconds. Only in the walking program.
+    /// Only in the walking program: in a film, from which second on what is in the hand: a weapon by its name, "Lantern", or "" for nothing.
     #[cfg(feature = "autotest")]
-    /// In a film, from which second on what is in the hand: a weapon by its name, "Lantern", or "" for nothing.
     #[serde(default)]
     takes: Vec<(f32, String)>,
+    /// The sword in the hand, and a blow every so many seconds. Only in the walking program.
+    #[cfg(feature = "autotest")]
     #[serde(default)]
     blows: Option<f32>,
     #[serde(default)]
