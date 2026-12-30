@@ -634,13 +634,13 @@ impl Emitter {
     }
 
     /// Renders one block into the mix. `quiet` fades it out.
-    fn render(&mut self, sr: f64, k: f64, quiet: bool, mix: &mut [[f32; BLOCK]; 2], send: &mut [f32; BLOCK], hall: &mut [f32; BLOCK], ears: (&Listener, Hearing), cue: &mut dyn FnMut(CueKind, f64)) {
+    fn render(&mut self, sr: f64, k: f64, quiet: bool, mix: &mut [[f32; BLOCK]; 2], send: &mut [f32; BLOCK], hall: &mut [f32; BLOCK], ears: (&Listener, Hearing, f32), cue: &mut dyn FnMut(CueKind, f64)) {
         let mut wet = [[0f32; BLOCK]; 2];
         let [a, b] = &mut wet;
         // the tone filter takes away 12 dB per octave, so three octaves above it nothing much is left
         self.voice.render(&self.sound, self.now.cut.max(self.aim.cut) * 8.0, a, b, cue);
         if let Some(route) = &mut self.route {
-            let (l, hearing) = ears;
+            let (l, hearing, _) = ears;
             let (volume, reach) = (self.aim.volume, self.place.reach);
             let still = self.voice.quiet();
             route.still = if still { route.still.saturating_add(1) } else { 0 };
@@ -655,7 +655,10 @@ impl Emitter {
             };
             route.run(sr, k, a, b, quiet, loud, mix);
         }
-        let plain = self.route.is_none() && self.place.at.is_some();
+        // Nobody said how it gets here. Close by it is in the same room; from further off it is one more thing outside, and
+        // what of that comes in does not ring as if it were made in here.
+        let far = self.place.at.map(|at| (0..3).map(|i| (at[i] - ears.0.at[i]).powi(2)).sum::<f32>().sqrt());
+        let plain = far.filter(|_| self.route.is_none()).map_or(0.0, |d| 1.0 / (1.0 + (d / (2.0 * ears.2.max(1.0))).powi(4)) as f64);
         let was = self.now;
         self.now.glide(&if quiet { Aim { gain: 0.0, ..self.aim } } else { self.aim }, k);
         let now = self.now;
@@ -672,9 +675,7 @@ impl Emitter {
             *x = [self.tone[0].run(lerp(l, m, w)) * g, self.tone[1].run(lerp(r, m, w)) * g];
             // echoes come from all around, so they get the sound before the ears shape it
             send[i] += ((x[0] + x[1]) * 0.5 * now.send) as f32;
-            if plain {
-                hall[i] += ((x[0] + x[1]) * 0.5) as f32;
-            }
+            hall[i] += ((x[0] + x[1]) * 0.5 * plain) as f32;
         }
         self.ears.run(&now.tones, sr, &mut both);
         for (i, x) in both.iter().enumerate() {
@@ -864,7 +865,7 @@ impl Mixer {
                     let _ = report.push(Report::Cue(Cue { id, kind, at: now + delay }));
                 }
             };
-            e.render(self.sr, k, !e.awake, &mut self.ready, &mut send, &mut hall, (&self.listener, self.cfg.hearing), &mut cue);
+            e.render(self.sr, k, !e.awake, &mut self.ready, &mut send, &mut hall, (&self.listener, self.cfg.hearing, self.hall.room.path), &mut cue);
         }
 
         // where we are takes over from where we were

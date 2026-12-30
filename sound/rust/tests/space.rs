@@ -96,3 +96,18 @@ fn nothing_clicks_when_everything_changes() {
     }
     assert!(most[1] < most[0] * 2.0, "steps between samples: {most:?}");
 }
+
+#[test]
+fn what_is_far_outside_does_not_ring_in_a_small_room() {
+    // the same fire, close by and forty metres off, with and without a small hard room round the ear
+    let play = |far: f32, room: bool| {
+        let (mut c, mut m) = start();
+        c.play(Sound::Fire(Fire::default()), Place::at([0.0, 0.0, -far]).reach(60.0)).unwrap();
+        c.room(room.then_some(Room { decay: [1.0; 3], level: [1.4; 3], path: 2.2, open: 0.0 }));
+        let x: Vec<_> = (0..240).flat_map(|_| frame(&mut c, &mut m)).collect();
+        loud(&x, 2.0, 4.0)[0]
+    };
+    let more = |far| play(far, true) / play(far, false);
+    let (near, off) = (more(2.0), more(40.0));
+    assert!(near > 1.15 && off < 1.06, "{near} close by, {off} from outside");
+}
