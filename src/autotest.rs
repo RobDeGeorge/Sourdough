@@ -686,6 +686,7 @@ fn drive(
     mut exit: MessageWriter<AppExit>,
     now: Option<Res<crate::world::day::Now>>,
     (mut struck, mut portals, mut graphics): (MessageReader<crate::world::Struck>, ResMut<crate::world::see_through::Portals>, ResMut<crate::graphics::Graphics>),
+    mut switches: ResMut<crate::switches::Switches>,
 ) {
     if !run.begun {
         run.begun = true;
@@ -880,6 +881,10 @@ fn drive(
             && let Some(harm) = &hold.harm
             && let Ok(mut ship) = ships.single_mut()
         {
+            // Off for whoever plays, it is still walked.
+            if !switches.on("ship_breaks") {
+                switches.turn("ship_breaks");
+            }
             if harm == "end" { ship.blow_up() } else { ship.worse() }
         }
         if let Some([way, up]) = hold.look {
