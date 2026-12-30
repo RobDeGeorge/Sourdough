@@ -1,0 +1,169 @@
+//! Smoothing over time: each picture is laid together from those before it, so that leaves and grass are calm. The line
+//! "Smoothing" on the page "graphics" (`graphics.rs`); AMD's FSR 3.1 does it, by the package bevy_framegen.
+//!
+//! For that it must know of every dot where it was in the picture before, or things drag a trail. What is drawn beforehand
+//! says so itself (`painted_depth.wesl`). For all other solid things `fill_in` takes it that only the eye has moved
+//! (`left_out.wesl`). What one sees through has no word in this: water, smoke, rain, portals.
+//!
+//! `MINDTIDE_UPSCALE=67` draws two thirds as many dots each way and has the rest worked out: for measuring only.
+
+use bevy::anti_alias::fxaa::Fxaa;
+use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
+use bevy::core_pipeline::prepass::{MotionVectorPrepass, PreviousViewData, PreviousViewUniformOffset, PreviousViewUniforms, ViewPrepassTextures};
+use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
+use bevy::core_pipeline::FullscreenShader;
+use bevy::prelude::*;
+use bevy::render::camera::{ExtractedCamera, MipBias, TemporalJitter};
+use bevy::render::extract_component::{ExtractComponent, ExtractComponentPlugin};
+use bevy::render::render_resource::binding_types::{texture_depth_2d, uniform_buffer};
+use bevy::render::render_resource::*;
+use bevy::render::renderer::{RenderContext, ViewQuery};
+use bevy::render::view::{ViewDepthStencilTexture, ViewUniform, ViewUniformOffset, ViewUniforms};
+use bevy::render::{RenderApp, RenderStartup};
+pub use bevy_framegen::FrameGenPlugin as Maker;
+use bevy_framegen::{FrameGenSupport, Technique, Upscaling, UpscalingQuality};
+
+use super::origin::Shifted;
+use crate::graphics::{Graphics, Smoothing};
+use crate::player::PlayerCamera;
+
+/// NVIDIA's part of the package brings one more name, and two of the same name cannot be told apart: then this does not build.
+/// "render_creation is ambiguous" means that somebody has switched on "dlss". Its licence is the owner's to accept; take it out.
+mod without_nvidia {
+    mod ours {
+        #[allow(non_upper_case_globals)]
+        pub const render_creation: () = ();
+    }
+    #[allow(unused_imports)]
+    use bevy_framegen::*;
+    use ours::*;
+    const _: () = render_creation;
+}
+
+/// On the camera that smooths over time.
+#[derive(Component, Clone, Copy, ExtractComponent)]
+#[extract_app(RenderApp)]
+struct OverTime;
+
+pub struct OverTimePlugin;
+
+impl Plugin for OverTimePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(ExtractComponentPlugin::<OverTime>::default()).add_systems(PostUpdate, choose).add_systems(Last, forget);
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render
+                .add_systems(RenderStartup, set_up)
+                .add_systems(Core3d, fill_in.after(main_opaque_pass_3d).before(bevy::pbr::main_transmissive_pass_3d).before(main_transparent_pass_3d).in_set(Core3dSystems::MainPass));
+        }
+    }
+}
+
+fn quality() -> UpscalingQuality {
+    match std::env::var("MINDTIDE_UPSCALE").as_deref() {
+        Ok("67") => UpscalingQuality::Quality,
+        _ => UpscalingQuality::NativeAa,
+    }
+}
+
+fn choose(
+    mut commands: Commands,
+    graphics: Res<Graphics>,
+    support: Option<Res<FrameGenSupport>>,
+    mut cameras: Query<(Entity, &Projection, Has<OverTime>, Option<&mut Fxaa>), With<PlayerCamera>>,
+) {
+    for (camera, projection, has, simple) in &mut cameras {
+        // `depth_first` in camera.rs: in a square picture nothing is drawn beforehand.
+        let square = matches!(projection, Projection::Perspective(p) if (p.aspect_ratio - 1.0).abs() < 1e-3);
+        let asked = graphics.smoothing();
+        let can = support.as_ref().is_some_and(|s| s.fsr) && !square;
+        let over_time = asked == Smoothing::OverTime && can;
+        if let Some(mut simple) = simple {
+            let on = asked != Smoothing::Off && !over_time;
+            if simple.enabled != on {
+                simple.enabled = on;
+            }
+        }
+        if over_time && !has {
+            info!("smoothing over time: {:?}", quality());
+            commands.entity(camera).insert((OverTime, Upscaling { technique: Technique::Fsr, quality: quality(), sharpness: 0.0, reset: true }));
+        } else if !over_time && has {
+            // Not all that came with it: the camera has its light and its depths for itself.
+            commands.entity(camera).remove::<(OverTime, Upscaling, TemporalJitter, MipBias, MotionVectorPrepass)>();
+        } else if asked == Smoothing::OverTime && !can && !square {
+            warn_once!("smoothing over time cannot be had on this graphics card: simple instead");
+        }
+    }
+}
+
+/// The pictures before are worth nothing once the eye is somewhere else at a stroke.
+fn forget(mut cameras: Query<(&Transform, &mut Upscaling), With<PlayerCamera>>, mut shifts: MessageReader<Shifted>, mut last: Local<Option<(Vec3, Quat)>>) {
+    let moved = shifts.read().count() > 0;
+    for (at, mut upscaling) in &mut cameras {
+        let here = (at.translation, at.rotation);
+        let cut = last.replace(here).is_some_and(|(p, r)| p.distance(here.0) > 8.0 || r.angle_between(here.1) > 1.0);
+        if cut || moved {
+            upscaling.reset = true;
+        }
+    }
+}
+
+// What follows happens on the side that draws.
+
+#[derive(Resource)]
+struct Pass {
+    layout: BindGroupLayoutDescriptor,
+    program: CachedRenderPipelineId,
+}
+
+fn set_up(mut commands: Commands, assets: Res<AssetServer>, whole: Res<FullscreenShader>, cache: Res<PipelineCache>) {
+    let layout = BindGroupLayoutDescriptor::new(
+        "left_out",
+        &BindGroupLayoutEntries::sequential(ShaderStages::FRAGMENT, (uniform_buffer::<ViewUniform>(true), uniform_buffer::<PreviousViewData>(true), texture_depth_2d(), texture_depth_2d())),
+    );
+    let program = cache.queue_render_pipeline(RenderPipelineDescriptor {
+        label: Some("left_out".into()),
+        layout: vec![layout.clone()],
+        vertex: whole.to_vertex_state(),
+        fragment: Some(FragmentState {
+            shader: assets.load("shaders/left_out.wesl"),
+            targets: vec![Some(ColorTargetState { format: bevy::core_pipeline::prepass::MOTION_VECTOR_PREPASS_FORMAT, blend: None, write_mask: ColorWrites::ALL })],
+            ..default()
+        }),
+        ..default()
+    });
+    commands.insert_resource(Pass { layout, program });
+}
+
+fn fill_in(
+    view: ViewQuery<(&ExtractedCamera, &ViewDepthStencilTexture, &ViewPrepassTextures, &ViewUniformOffset, &PreviousViewUniformOffset), With<OverTime>>,
+    (pass, cache): (Res<Pass>, Res<PipelineCache>),
+    (views, before): (Res<ViewUniforms>, Res<PreviousViewUniforms>),
+    mut ctx: RenderContext,
+) {
+    let (camera, depth, early, offset, offset_before) = view.into_inner();
+    if !depth.texture().usage().contains(TextureUsages::TEXTURE_BINDING) {
+        return;
+    }
+    let Some(program) = cache.get_render_pipeline(pass.program) else { return };
+    let (Some(now), Some(then)) = (views.uniforms.binding(), before.uniforms.binding()) else { return };
+    let (Some(all), Some(some), Some(motion), Some(kept)) = (depth.attachment.depth_stencil_views().depth_only_view(), early.depth_only_view(), early.motion_vectors_view(), &early.depth) else { return };
+    let group = ctx.render_device().create_bind_group("left_out", &cache.get_bind_group_layout(&pass.layout), &BindGroupEntries::sequential((now, then, all, some)));
+    {
+        let mut drawn = ctx.begin_tracked_render_pass(RenderPassDescriptor {
+            label: Some("left_out"),
+            color_attachments: &[Some(RenderPassColorAttachment { view: motion, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Load, store: StoreOp::Store } })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if let Some(piece) = &camera.viewport {
+            drawn.set_camera_viewport(piece);
+        }
+        drawn.set_render_pipeline(program);
+        drawn.set_bind_group(0, &group, &[offset.offset, offset_before.offset]);
+        drawn.draw(0..3, 0..1);
+    }
+    // And how far off all of it is, for the same reason.
+    ctx.command_encoder().copy_texture_to_texture(depth.texture().as_image_copy(), kept.texture.texture.as_image_copy(), early.size);
+}

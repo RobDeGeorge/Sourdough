@@ -158,7 +158,7 @@ pub const CHOICES: [Choice; 9] = [
         name: "Smoothing",
         costs: "Smooths the steps in edges. Over time also calms leaves and grass",
         steps: &[(0.0, "by itself"), (1.0, "off"), (2.0, "simple"), (3.0, "over time")],
-        ready: false,
+        ready: true,
     },
     Choice {
         what: What::Far,
@@ -264,7 +264,6 @@ impl Graphics {
         }
     }
 
-    #[allow(dead_code)] // until its line is filled
     pub fn smoothing(self) -> Smoothing {
         match self.much(What::Smooth) {
             Much::Less => Smoothing::Off,

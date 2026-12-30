@@ -5,6 +5,7 @@
 //! One pass over the finished picture (`by_ear.wesl`): how far away everything is says where it is, and so when the last sounds
 //! came by. What sound cannot reach is found with rays, the same that the ear uses (`real_space.rs`): 32 x 32 ways round each.
 
+use bevy::camera::MainPassResolutionOverride;
 use bevy::core_pipeline::{Core3d, Core3dSystems, FullscreenShader};
 use std::collections::VecDeque;
 use bevy::post_process::bloom::bloom;
@@ -52,6 +53,7 @@ struct Told {
     eye: Vec4,
     sea: Vec4,
     rain: Vec4,
+    drawn: Vec4,
     waves: [Wave; WAVES],
     steady: [Wave; STEADY],
 }
@@ -424,20 +426,22 @@ fn pipelines(mut commands: Commands, cache: Res<PipelineCache>, mut made: ResMut
 }
 
 fn draw(
-    view: ViewQuery<(&ExtractedView, &ViewTarget, &PassId, &ViewDepthStencilTexture), With<ByEar>>,
+    view: ViewQuery<(&ExtractedView, &ViewTarget, &PassId, &ViewDepthStencilTexture, Option<&MainPassResolutionOverride>), With<ByEar>>,
     (pass, cache, heard): (Res<Pass>, Res<PipelineCache>, Res<Heard>),
     (device, queue): (Res<RenderDevice>, Res<RenderQueue>),
     mut buffers: ResMut<Buffers>,
     mut ctx: RenderContext,
 ) {
-    let (how, target, id, depth) = view.into_inner();
+    let (how, target, id, depth, smaller) = view.into_inner();
+    let whole = how.viewport.zw().as_vec2().max(Vec2::ONE);
+    let drawn = smaller.map_or(Vec2::ONE, |s| s.0.as_vec2() / whole);
     let (Some(pipeline), Some(depth)) = (cache.get_render_pipeline(id.0), depth.attachment.depth_stencil_views().depth_only_view()) else { return };
     if heard.maps.is_empty() {
         return;
     }
     let buffers = &mut *buffers;
     let world_from_clip = how.world_from_view.to_matrix() * how.clip_from_view.inverse();
-    buffers.told.set(Told { world_from_clip, eye: how.world_from_view.translation().extend(heard.told.eye.w), ..heard.told.clone() });
+    buffers.told.set(Told { world_from_clip, eye: how.world_from_view.translation().extend(heard.told.eye.w), drawn: drawn.extend(0.0).extend(0.0), ..heard.told.clone() });
     buffers.told.write_buffer(&device, &queue);
     for (to, from) in [(&mut buffers.maps, &heard.maps), (&mut buffers.cover, &heard.cover)] {
         to.set(from.clone());

@@ -12,6 +12,7 @@ struct Told {
     eye: vec4<f32>,  // where, and the time
     sea: vec4<f32>,  // how high it stands, how loud it is, metres a second that sound is shown to go, how many waves
     rain: vec4<f32>, // how much; the wind; how many that never stop; how much of all this is seen, 1 all
+    drawn: vec4<f32>, // how much of the picture of depths is filled, across and down: less than 1 where the world is drawn smaller
     waves: array<Wave, 32>,
     // Falling and running water. `at`: where, how loud. `how`: half as loud so far off, how high it is, which of the maps, whether it falls
     steady: array<Wave, 5>,
@@ -103,8 +104,8 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 }
 
 fn by_ear(in: FullscreenVertexOutput) -> vec4<f32> {
-    let size = vec2<f32>(textureDimensions(depth));
-    let at = vec2<i32>(in.position.xy);
+    let size = floor(vec2<f32>(textureDimensions(depth)) * told.drawn.xy + 0.5);
+    let at = vec2<i32>(in.position.xy * told.drawn.xy);
     let here = place(at, size);
     let eye = told.eye.xyz;
     let t = told.eye.w;
