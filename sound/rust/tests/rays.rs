@@ -85,12 +85,19 @@ fn a_cave_with_a_mouth_still_rings() {
         ([5.0, 0.0, 1.0], [6.0, 6.0, 6.0], r),
         ([5.0, 2.5, -1.0], [6.0, 6.0, 1.0], r),
     ]);
-    let room = listen(&world, [-1.0, 1.7, 1.0], [2.0, 1.5, -3.0], 200).room();
-    let (volume, surface, mouth) = (720.0f32, 504.0f32, 5.0f32);
-    let takes = (surface - mouth) * -(1.0 - r.swallows[1]).ln() + mouth;
-    let (loud, long) = ((16.0 * std::f32::consts::PI / takes).sqrt(), 13.8155 * 4.0 * volume / (AIR * takes));
-    let db = 20.0 * (room.level[1] / loud).log10();
-    assert!(db.abs() < 2.5 && (room.decay[1] / long - 1.0).abs() < 0.3, "{db} dB beside the formula, {long} s by it, {room:?}");
+    // and the same with a hill in sight, far out
+    let mut hill = world.0.clone();
+    hill.push(([150.0, -20.0, -80.0], [151.0, 60.0, 80.0], r));
+    for world in [world, Boxes(hill)] {
+        let room = listen(&world, [-1.0, 1.7, 1.0], [2.0, 1.5, -3.0], 200).room();
+        let (volume, surface, mouth) = (720.0f32, 504.0f32, 5.0f32);
+        let takes = (surface - mouth) * -(1.0 - r.swallows[1]).ln() + mouth;
+        // the air takes half a decibel in a hundred metres at this pitch, and the way is long
+        let takes = takes + 4.0 * volume * 0.005 * 10f32.ln() / 10.0;
+        let (loud, long) = ((16.0 * std::f32::consts::PI / takes).sqrt(), 13.8155 * 4.0 * volume / (AIR * takes));
+        let db = 20.0 * (room.level[1] / loud).log10();
+        assert!(db.abs() < 2.5 && (room.decay[1] / long - 1.0).abs() < 0.3, "{db} dB beside the formula, {long} s by it, {room:?}");
+    }
 }
 
 #[test]
@@ -186,4 +193,38 @@ fn sound_goes_through_a_portal() {
         spark.turns.windows(2).any(|w| w[1].at[0] == 100.0 && w[0].time == w[1].time) && spark.turns.iter().any(|t| t.met.is_some_and(|m| m.0 == "glass"))
     });
     assert!(through);
+}
+
+#[test]
+fn the_way_round_is_no_matter_of_luck() {
+    let r = Material::ROCK;
+    let world = Boxes(vec![([-0.1, -50.0, -50.0], [0.1, 50.0, 0.0], r), ([-60.0, -60.0, -60.0], [60.0, 60.0, 60.0], r)]);
+    let (ear, at) = ([-4.0, 0.0, -3.0], [4.0, 0.0, -3.0]);
+    let all: Vec<f32> = (1..13)
+        .map(|seed| {
+            let mut t = Tracer::new(seed);
+            (0..150).for_each(|_| t.listen(&world, ear, &[Source { id: 1, at }], 60, 1.0 / 60.0));
+            20.0 * t.heard(1).unwrap().direct.gain[1].log10()
+        })
+        .collect();
+    let (least, most) = all.iter().fold((0.0f32, -200.0f32), |(a, b), x| (a.min(*x), b.max(*x)));
+    // less than that is hardly to be heard; it was six and a half after five seconds when it was left to chance
+    assert!(most - least < 2.0, "after two and a half seconds: {all:?}");
+}
+
+#[test]
+fn a_new_sound_behind_a_wall_is_right_at_once() {
+    let r = Material::ROCK;
+    let world = Boxes(vec![([-0.1, -50.0, -50.0], [0.1, 50.0, 0.0], r), ([-60.0, -60.0, -60.0], [60.0, 60.0, 60.0], r)]);
+    let ear = [-4.0, 0.0, -3.0];
+    let mut off: Vec<f32> = (1..41)
+        .map(|seed| {
+            let mut t = Tracer::new(seed);
+            (0..60).for_each(|_| t.listen(&world, ear, &[], 60, 1.0 / 60.0));
+            t.listen(&world, ear, &[Source { id: 1, at: [4.0, 0.0, -3.0] }], 60, 1.0 / 60.0);
+            20.0 * t.heard(1).unwrap().direct.gain[1].log10() + 44.1
+        })
+        .collect();
+    off.sort_by(f32::total_cmp);
+    assert!(off[20] > -4.0 && off[4] > -9.0, "beside the best way: {off:?}");
 }
