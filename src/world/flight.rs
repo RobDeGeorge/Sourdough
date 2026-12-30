@@ -295,7 +295,9 @@ impl Craft {
 
                 let out = self.pos.with_y(0.0);
                 if out.length() > EDGE {
-                    self.vel -= out.normalize() * (out.length() - EDGE).min(30.0_f32.max(speed * 0.8)) * 1.6 * dt;
+                    // The burner alone would push through the wind of old.
+                    let blows = if helm.hurry && helm.swift { 5.0 } else { 1.6 };
+                    self.vel -= out.normalize() * (out.length() - EDGE).min(30.0) * blows * dt;
                 }
 
                 let turn = (between(self.heading, helm.yaw) * 2.4).clamp(-TURN, TURN);
@@ -429,9 +431,14 @@ mod tests {
         assert!(c.burn < 0.01);
     }
 
+    /// So far to the south that she reaches the wind at the other edge only after eight seconds at full speed.
+    fn at_sea(high: f32) -> Craft {
+        Craft { pos: Vec3::new(0.0, high, EDGE), ..aloft(high) }
+    }
+
     #[test]
     fn with_the_switch_a_hurry_is_two_hundred_and_twenty() {
-        let mut c = aloft(40.0);
+        let mut c = at_sea(40.0);
         let ahead = Helm { ahead: 1.0, swift: true, ..manned() };
         fly(&mut c, ahead, None, None, 6.0);
         assert!((c.vel.length() - CRUISE).abs() < 0.5 && c.dash() == 0.0);
@@ -444,7 +451,7 @@ mod tests {
         fly(&mut c, ahead, None, None, 1.0);
         assert!((34.0..46.0).contains(&c.vel.length()), "{}", c.vel.length());
         // Without it she flies as ever.
-        let mut old = aloft(40.0);
+        let mut old = at_sea(40.0);
         fly(&mut old, Helm { swift: false, ..dash }, None, None, 12.0);
         assert!((old.vel.length() - FASTEST).abs() < 0.5 && old.dash() == 0.0);
     }
@@ -452,7 +459,7 @@ mod tests {
     #[test]
     fn a_barrel_roll_goes_once_round_and_keeps_course_and_height() {
         for (way, swift) in [(-1.0, false), (1.0, true)] {
-            let mut c = aloft(40.0);
+            let mut c = at_sea(40.0);
             let ahead = Helm { ahead: 1.0, hurry: swift, swift, ..manned() };
             fly(&mut c, ahead, None, None, 6.0);
             let (side, high) = (c.pos.x, c.pos.y);
