@@ -404,6 +404,20 @@ pub(crate) mod tests {
         app
     }
 
+    /// Whatever kind of thing stops somebody walking, a blade does not go through it: the ship, the boats, a crate, a wall.
+    #[test]
+    fn a_blow_meets_all_that_one_walks_against() {
+        let mut world = World::new();
+        let [me, thing] = [world.spawn_empty().id(), world.spawn_empty().id()];
+        let (walks, blow) = (SpatialQueryFilter::from_excluded_entities([me]), met_by_blows(me));
+        for bit in 0..32 {
+            let layers = CollisionLayers::new(LayerMask(1 << bit), LayerMask::ALL);
+            assert_eq!(walks.test(thing, layers), blow.test(thing, layers), "layer {bit}");
+            assert!(blow.test(thing, layers), "layer {bit}");
+        }
+        assert!(!blow.test(me, CollisionLayers::default()), "nobody strikes themselves");
+    }
+
     #[test]
     fn a_thing_that_tips_over_is_not_a_ramp() {
         let highest = |layer| walk_for(&mut tipping(layer), Vec3::ZERO, Vec3::X * 4.0, 1.5, false).iter().fold(0.0f32, |most, m| most.max(m.feet().y));
