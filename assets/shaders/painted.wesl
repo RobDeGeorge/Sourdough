@@ -890,7 +890,7 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             // of this very screen, or of the scope, is well smaller than it. Turned against one another, or the squares of the noise show.
             let point = from_eye * 2.0 / (view.viewport.w * view.clip_from_view[1][1]) / max(steep, 0.20);
             let seen = 1.0 - smoothstep(vec3<f32>(0.24), vec3<f32>(0.56), point * vec3<f32>(0.95, 2.1, 4.3));
-            if seen.x > 0.0 {
+            if seen.x > 0.0 && air.sky[4].w > 0.0 {
                 let large = noise2(vec2<f32>(p.x * 0.80 + p.z * 0.51, p.z * 0.80 - p.x * 0.51) + 11.0);
                 var middle = 0.0;
                 var little = 0.0;
