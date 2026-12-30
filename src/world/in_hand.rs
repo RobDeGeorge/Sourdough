@@ -22,6 +22,7 @@ use super::water::Sea;
 use super::{Burst, Dust, Splash, Struck, pseudo_rand};
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
+use crate::feel::Feel;
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::{Motion, met_by_blows};
 use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
@@ -438,7 +439,7 @@ fn sound(_name: &str, _up: bool) -> Option<&'static str> {
 /// First what is in the hand goes, then what is wanted comes (the owner's note 94). Without the switch both are done at once.
 fn change(
     time: Res<Time>,
-    switches: Res<Switches>,
+    (switches, feel): (Res<Switches>, Option<Res<Feel>>),
     mode: Single<&MoveMode, With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
     mut tools: Query<(&mut Carried, &mut Transform), Without<PlayerCamera>>,
@@ -450,7 +451,7 @@ fn change(
     let free = matches!(**mode, MoveMode::Walk | MoveMode::Fly);
     let up_again = free && !std::mem::replace(&mut *was_free, free);
     let slowly = free && switches.on("draw_things");
-    let mut dt = if slowly { time.delta_secs() } else { AT_ONCE };
+    let mut dt = if slowly { time.delta_secs() * feel.map_or(1.0, |f| f.get("hands.quick", 1.0)) } else { AT_ONCE };
     let hand = tools.iter().find(|(t, _)| t.place == Place::Hand).map(|(t, _)| t.one);
     if wanted.adopt(hand) {
         tools.iter_mut().for_each(|(mut t, _)| t.draw = Draw::default());
