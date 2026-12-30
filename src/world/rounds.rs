@@ -113,6 +113,10 @@ struct Spot {
     /// Clap as the counting begins, and say what the dearest fifth of a second cost.
     #[serde(default)]
     clap: bool,
+    /// Switches turned from there on: name and whether on. The same spot with and without in one run is not misled by a card
+    /// that is slower in one run than in the next: up to 1.7 ms on 30 December.
+    #[serde(default)]
+    switches: Vec<(String, bool)>,
     /// Left out there, to see what it costs: `measure::leave_out`.
     #[cfg(feature = "measure")]
     #[serde(default)]
@@ -267,6 +271,9 @@ fn go_round(
             *crate::measure::WITHOUT.lock().unwrap() = spot.without.clone();
         }
         wolf.0 = spot.wolf.clone().filter(|w| !w.flees);
+        for (name, on) in &spot.switches {
+            ask.write(ToGame::Switch { names: vec![name.clone()], on: *on });
+        }
         ask.write(ToGame::Weather { kind: spot.weather });
         ask.write(ToGame::Sound(if spot.by_ear { SoundView::Sight { slow: 10.0 } } else { SoundView::Off }));
         ask.write(ToGame::Teleport { pos: spot.pos, target: spot.target, walk: spot.on_foot });
