@@ -32,6 +32,9 @@ const LIGHT: (f32, f32) = (130_000.0, 6.0);
 const WAY: Vec3 = Vec3::new(-0.80, 0.0, -0.60);
 const HALF_CONE: f32 = 1.12;
 const NEAR: (f32, f32) = (8_000.0, 1.05);
+/// Where the coals are heard from, above the flame: that stands within the forge's own solid shape, and its stone would swallow
+/// every way out (`real_space`).
+const HEARD: Vec3 = Vec3::new(0.0, 0.25, 0.0);
 /// Metres from which tongs and hammers cannot be made out.
 const SMALL: f32 = 45.0;
 
@@ -122,7 +125,7 @@ fn set_up(
                 Switch::new("smithy"),
                 Hearth { chimney: place + PIPE, sparks: 0.7 },
                 Coals(ember.clone()),
-                super::hearing::Hum { what: "forge", at: Vec3::ZERO, reach: 3.0, loud: 1.0 },
+                super::hearing::Hum { what: "forge", at: HEARD, reach: 3.0, loud: 1.0 },
                 PointLight { color: GLOW, intensity: NEAR.0, range: NEAR.1, radius: 0.10, shadow_maps_enabled: false, ..default() },
                 FIRELIT,
                 Transform::from_translation(fire),
@@ -254,6 +257,48 @@ mod tests {
                     assert!(to.length() > NEAR.1 * 0.8, "the glow reaches {spot}");
                 }
             }
+        }
+    }
+
+    /// Ears where the smith stands, and all that is solid here as boxes: the coals reach them straight.
+    #[test]
+    fn the_forge_is_not_swallowed_by_its_own_stone() {
+        use nature_sound::rays::{Hit, Material, Source, Tracer};
+        let model = model();
+        let nodes = model["nodes"].as_array().unwrap();
+        let flame = at(nodes.iter().find(|n| n["name"] == "Forge_Flame").unwrap());
+        let corner = |a: &Value, which: &str| Vec3::from_array(std::array::from_fn(|i| a[which][i].as_f64().unwrap() as f32));
+        let mut solid = Vec::new();
+        for node in nodes.iter().filter(|n| n["name"].as_str().is_some_and(|n| n.starts_with("Solid_"))) {
+            assert!(node.get("rotation").is_none() && node.get("scale").is_none(), "{} is turned: its box is another", node["name"]);
+            for part in model["meshes"][node["mesh"].as_u64().unwrap() as usize]["primitives"].as_array().unwrap() {
+                let shape = &model["accessors"][part["attributes"]["POSITION"].as_u64().unwrap() as usize];
+                solid.push((at(node) + corner(shape, "min"), at(node) + corner(shape, "max")));
+            }
+        }
+        assert!(solid.len() > 1);
+        // As the game's own rays: whoever begins within something has met it at once.
+        let world = |from: [f32; 3], way: [f32; 3], far: f32| {
+            let (from, way) = (Vec3::from(from), Vec3::from(way));
+            let met = |(lo, hi): &(Vec3, Vec3)| {
+                let (a, b) = ((*lo - from) / way, (*hi - from) / way);
+                let (near, off) = (a.min(b).max_element().max(0.0), a.max(b).min_element());
+                (near <= off && near < far).then_some(near)
+            };
+            let distance = solid.iter().filter_map(met).min_by(f32::total_cmp)?;
+            Some(Hit { distance, normal: (-way).to_array(), material: Material::ROCK, onward: None })
+        };
+        let straight = |place: Vec3, ear: Vec3| {
+            let mut tracer = Tracer::new(17);
+            for _ in 0..60 {
+                tracer.listen(&world, ear.to_array(), &[Source { id: 1, at: place.to_array() }], 110, 1.0 / 60.0);
+            }
+            tracer.heard(1).map_or(0.0, |h| h.direct.gain[1] * ear.distance(place).max(1.0))
+        };
+        for ear in [Vec3::new(-2.2, 1.65, 7.3), Vec3::new(-2.6, 1.65, 6.2), Vec3::new(-3.6, 1.65, 7.8)] {
+            let (now, before) = (straight(flame + HEARD, ear), straight(flame, ear));
+            println!("{ear}: {now:.2}, from the flame itself {before:.2}");
+            assert!(now > 0.8, "only {now} of the coals gets to {ear}");
         }
     }
 
