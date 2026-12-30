@@ -12,6 +12,7 @@ use bevy::render::globals::{GlobalsBuffer, GlobalsUniform};
 use bevy::render::render_resource::binding_types::{texture_depth_2d, uniform_buffer};
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
+use bevy::render::camera::ExtractedCamera;
 use bevy::render::view::{ExtractedView, ViewDepthStencilTexture, ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::ShaderDefVal;
@@ -134,8 +135,8 @@ fn make_ready(mut pass: ResMut<Pass>, glow: Res<Glow>, views: Query<(&ExtractedV
     }
 }
 
-fn lay_over(view: ViewQuery<(&ExtractedView, &ViewTarget, &ViewDepthStencilTexture, &ViewUniformOffset, &Msaa)>, pass: Res<Pass>, cache: Res<PipelineCache>, views: Res<ViewUniforms>, globals: Res<GlobalsBuffer>, mut ctx: RenderContext) {
-    let (seen, target, depth, offset, msaa) = view.into_inner();
+fn lay_over(view: ViewQuery<(&ExtractedView, &ViewTarget, &ViewDepthStencilTexture, &ViewUniformOffset, &Msaa, &ExtractedCamera)>, pass: Res<Pass>, cache: Res<PipelineCache>, views: Res<ViewUniforms>, globals: Res<GlobalsBuffer>, mut ctx: RenderContext) {
+    let (seen, target, depth, offset, msaa, camera) = view.into_inner();
     if !pass.lit || *msaa != Msaa::Off || !depth.texture().usage().contains(TextureUsages::TEXTURE_BINDING) {
         return;
     }
@@ -153,6 +154,10 @@ fn lay_over(view: ViewQuery<(&ExtractedView, &ViewTarget, &ViewDepthStencilTextu
         occlusion_query_set: None,
         multiview_mask: None,
     });
+    // An eye behind a portal draws only a piece of its picture.
+    if let Some(piece) = &camera.viewport {
+        over.set_camera_viewport(piece);
+    }
     over.set_render_pipeline(program);
     over.set_bind_group(0, &seen_from, &[offset.offset]);
     over.set_bind_group(1, &things, &[]);

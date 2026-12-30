@@ -8,7 +8,8 @@
   scripts/zion people <list.json>       pictures of people made on the character page (src/ui/desktop/album.rs) -> target/zion/people-<list>/sheet.jpg
   scripts/zion walk [--drawn] [route..] walks tests/routes/*.json, or those named; --drawn as a player sees it, with pictures
   scripts/zion away zion|rhea "why"     the owner has it: from now on no script of ours logs in there, not even to look. All that finds
-                                        a machine by itself goes to the other. `scripts/zion back zion|rhea` when the owner gives it back
+                                        a machine by itself goes to the other. When the owner gives it back:
+  scripts/zion back zion|rhea "words"   and what they said. zion is shut also when neither was ever said
   scripts/zion cargo test|check|clippy|build [...]   any cargo on what lies in your folder. A program that is built comes back into
                                         target/debug or target/release, as if it had been built here
   scripts/zion bake <recipe.py> <out folder> [--only x0 y0 x1 y1] [--missing]   the tiles of a large land, six at a time, as
@@ -309,7 +310,7 @@ def game(program, at, settings, limit, screen=False, say=print):
     """One run in a folder of its own, with a journal and settings of its own. Gives its end."""
     room = f"$HOME/runs/{os.getpid()}"
     # Switches, the hour, how shapes change (src/world/soft.rs), an open menu and what the picture may cost, as whoever calls has set them.
-    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_OUTSIDE", "MINDTIDE_STEPS", "MINDTIDE_OPEN", "MINDTIDE_FINER", "MINDTIDE_FAR", "MINDTIDE_LEVEL", "MINDTIDE_SHADOWS", "MINDTIDE_ON", "MINDTIDE_OFF", "MINDTIDE_WEREWOLF", "MINDTIDE_REDRESS") if k in os.environ} | settings
+    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_OUTSIDE", "MINDTIDE_STEPS", "MINDTIDE_OPEN", "MINDTIDE_FINER", "MINDTIDE_FAR", "MINDTIDE_LEVEL", "MINDTIDE_SHADOWS", "MINDTIDE_ON", "MINDTIDE_OFF") if k in os.environ} | settings
     words = " ".join(f"{k}={shlex.quote(v)}" for k, v in settings.items())
     with afar.place(HOST, "game", afar.SIDE_BY_SIDE) as place:
         # Two hidden screens begun at the same moment must not take the same number.
@@ -460,16 +461,15 @@ def hand_on(commit, program):
 
 
 def away_or_back(what, host="", *why):
-    """One switch for all of us: a file on kora that every script asks before it logs in anywhere."""
-    if host not in afar.HOT or (what == "away") != bool(why):
-        afar.stop('scripts/zion away zion|rhea "who has it, since when"   or   scripts/zion back zion|rhea')
-    file = os.path.join(afar.WORK, f".{host}-away")
-    if what == "away":
-        with open(file + ".new", "w") as f:
-            f.write(" ".join(why) + "\n")
-        os.replace(file + ".new", file)
-    elif os.path.exists(file):
-        os.remove(file)
+    """One switch for all of us: files on kora that every script asks before it logs in anywhere."""
+    if host not in afar.HOT or not why:
+        afar.stop('scripts/zion away zion|rhea "who has it, since when"   or   scripts/zion back zion|rhea "who gave it back, in which words, when"')
+    this, other = (os.path.join(afar.WORK, f".{host}-{w}") for w in (what, "back" if what == "away" else "away"))
+    with open(this + ".new", "w") as f:
+        f.write(" ".join(why) + "\n")
+    os.replace(this + ".new", this)  # first the new one, so that nothing stands open in between
+    if os.path.exists(other):
+        os.remove(other)
     print(f"{host}: {afar.away(host) or 'ours to use again, if it is free'}")
 
 

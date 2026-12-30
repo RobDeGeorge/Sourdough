@@ -54,6 +54,14 @@ fn open() -> Option<File> {
     OpenOptions::new().create(true).write(true).append(!fresh).truncate(fresh).open(file).ok()
 }
 
+/// One line from where there is no game yet or no more.
+pub fn at_once(line: &str) {
+    let Some(mut file) = open() else { return };
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    _ = writeln!(file, "{now} {line}");
+    _ = file.sync_data();
+}
+
 pub struct JournalPlugin;
 
 impl Plugin for JournalPlugin {

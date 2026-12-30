@@ -24,7 +24,7 @@ use super::painted::{Kind, Painted, PaintedLight, dressed};
 use super::timber::Timber;
 use super::strewn::{Rule, Stands, strewn};
 use super::through::Through;
-use super::tiles::{Behind, Kept, Land, Plan, Raw, Square, eye};
+use super::tiles::{Behind, EARLY_HANDS, Kept, Land, MORE_UNSEEN, Plan, Raw, Square, eye};
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::player::motion::Motion;
 use crate::state::AppState;
@@ -403,7 +403,7 @@ fn stand(
     mut growing: ResMut<Growing>,
     origin: Res<Origin>,
     land: Res<Land>,
-    (area, through): (Res<CurrentArea>, Res<Through>),
+    (area, through, state): (Res<CurrentArea>, Res<Through>, Option<Res<State<AppState>>>),
     player: Query<&Motion>,
     plans: Res<Assets<Plan>>,
     raws: Res<Assets<Raw>>,
@@ -438,6 +438,8 @@ fn stand(
         *tally = Tally { began: Some(began), ..default() };
     }
     let one_thread = *ONE_THREAD;
+    let unseen = super::tiles::unseen(&state);
+    let (at_once, most) = if unseen { (AT_ONCE * MORE_UNSEEN, HANDED * MORE_UNSEEN) } else { (AT_ONCE, HANDED) };
     let mut handed = 0;
     let mut late: Vec<Lot> = vec![];
     for lot in &wanted {
@@ -453,7 +455,7 @@ fn stand(
                 }
                 grown
             }
-            None if if one_thread { began.elapsed().as_secs_f32() > PER_FRAME } else { growing.coming.len() >= AT_ONCE } => None,
+            None if if one_thread { began.elapsed().as_secs_f32() > PER_FRAME } else { growing.coming.len() >= at_once } => None,
             None => {
                 // Far off the ground is only known roughly, by larger squares.
                 let from = [lot.square.wide, FAR, FAR * 2].into_iter().find_map(|wide| {
@@ -465,7 +467,7 @@ fn stand(
                         return Some(grow(*lot, over, &kept, &growing.models, &ways));
                     }
                     let (lot, models, ways) = (*lot, growing.models.clone(), ways.clone());
-                    let task = HANDS.spawn(async move { grow(lot, over, &kept, &models, &ways) });
+                    let task = if unseen { &*EARLY_HANDS } else { &*HANDS }.spawn(async move { grow(lot, over, &kept, &models, &ways) });
                     growing.coming.insert(lot, Coming::Growing(task));
                     None
                 })
@@ -475,7 +477,7 @@ fn stand(
             late.push(*lot);
             continue;
         };
-        if !one_thread && handed > 0 && handed + grown.points > HANDED {
+        if !one_thread && handed > 0 && handed + grown.points > most {
             growing.coming.insert(*lot, Coming::Ready(grown));
             late.push(*lot);
             continue;

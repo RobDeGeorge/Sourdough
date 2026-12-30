@@ -12,8 +12,8 @@ const SUB: usize = 64;
 /// waiting for memory is a good part of the work. The rounding is 85 dB below the sound.
 const NOISE: f64 = 6000.0;
 const CN: usize = 131072;
-/// Most stretches of sound one emitter can layer at once.
-const MAX_PLAYS: usize = 48;
+/// Most stretches of sound one emitter can layer at once. A bird has a whole song waiting, note by note.
+pub(crate) const MAX_PLAYS: usize = 48;
 const MAX_RINGS: usize = 256;
 
 fn erb(f: f64) -> f64 {
@@ -182,6 +182,22 @@ struct Ring {
     r: f64,
 }
 
+/// A bubble of air under water: a tone that rises a little as it dies.
+struct Bubble {
+    d: usize,
+    n: i64,
+    w: f64,
+    dw: f64,
+    ph: f64,
+    e: f64,
+    k: f64,
+    /// How far it has swelled, 0..1.
+    on: f64,
+    l: f64,
+    r: f64,
+}
+const MAX_BUBBLES: usize = 48;
+
 struct Play {
     set: usize,
     model: usize,
@@ -226,6 +242,7 @@ pub(crate) struct Maker {
     pub buses: Vec<f64>,
     plays: Vec<Play>,
     rings: Vec<Ring>,
+    bubbles: Vec<Bubble>,
     /// Emptied phase lists, so that playing never asks the system for memory.
     spare: Vec<Vec<(usize, f64)>>,
 }
@@ -233,7 +250,7 @@ pub(crate) struct Maker {
 const SEG: [usize; 2] = [32, 16];
 
 impl Maker {
-    pub fn new(c: Arc<Carriers>, sets: Vec<Set>) -> Self {
+    pub fn new(c: Arc<Carriers>, sets: Vec<Set>, most: usize) -> Self {
         let phases = sets.iter().flat_map(|s| s.iter()).map(|m| m.tones.len()).max().unwrap_or(0);
         Maker {
             sr: c.sr,
@@ -241,18 +258,20 @@ impl Maker {
             last: vec![usize::MAX; sets.len()],
             sets,
             buses: Vec::with_capacity(16),
-            plays: Vec::with_capacity(MAX_PLAYS),
+            plays: Vec::with_capacity(most),
             rings: Vec::with_capacity(MAX_RINGS),
-            spare: (0..MAX_PLAYS).map(|_| Vec::with_capacity(phases)).collect(),
+            bubbles: Vec::with_capacity(MAX_BUBBLES),
+            spare: (0..most).map(|_| Vec::with_capacity(phases)).collect(),
         }
     }
 
     pub fn quiet(&self) -> bool {
-        self.plays.is_empty() && self.rings.is_empty()
+        self.plays.is_empty() && self.rings.is_empty() && self.bubbles.is_empty()
     }
 
     pub fn silence(&mut self) {
         self.rings.clear();
+        self.bubbles.clear();
         while let Some(mut p) = self.plays.pop() {
             p.ph.clear();
             self.spare.push(p.ph);
@@ -338,6 +357,30 @@ impl Maker {
         });
     }
 
+    /// A bubble of `f` Hz closes under water `delay` seconds from now. How fast it dies follows from its size, as in
+    /// van den Doel, "Physically based models for liquid sounds" (2005): small ones are over at once, large ones hum.
+    /// `rise` is about 0 deep down and 0.1 and more just under the surface, where it chirps.
+    pub fn bubble(&mut self, delay: f64, f: f64, gain: f64, pan: f64, rise: f64) {
+        if self.bubbles.len() == MAX_BUBBLES || f > self.sr * 0.2 || gain < 1e-5 {
+            return;
+        }
+        let radius = 3.0 / f;
+        let d = 0.13 / radius + 0.0072 * radius.powf(-1.5);
+        let w = TAU * f / self.sr;
+        self.bubbles.push(Bubble {
+            d: (delay.max(0.0) * self.sr) as usize,
+            n: (7.0 / d * self.sr) as i64,
+            w,
+            dw: w * rise * d / self.sr,
+            ph: 0.0,
+            e: gain,
+            k: (-d / self.sr).exp(),
+            on: 0.0,
+            l: (1.0 - pan).sqrt(),
+            r: (1.0 + pan).sqrt(),
+        });
+    }
+
     /// One of the first `n` models, but not the same one twice running.
     pub fn pick(&mut self, r: &mut Rng, set: usize, n: usize) -> usize {
         let mut i = r.below(n);
@@ -420,6 +463,29 @@ impl Maker {
             q.n -= BLOCK as i64;
             if q.n < 0 {
                 self.rings.swap_remove(j);
+            }
+        }
+        for j in (0..self.bubbles.len()).rev() {
+            let b = &mut self.bubbles[j];
+            if b.d >= BLOCK {
+                b.d -= BLOCK;
+                continue;
+            }
+            // it closes within about one swing
+            let swell = b.w / TAU;
+            for i in b.d..BLOCK {
+                b.on = (b.on + swell).min(1.0);
+                let v = b.ph.sin() * b.e * b.on;
+                b.ph += b.w;
+                b.w += b.dw;
+                b.e *= b.k;
+                left[i] = (left[i] as f64 + v * b.l) as f32;
+                right[i] = (right[i] as f64 + v * b.r) as f32;
+            }
+            b.d = 0;
+            b.n -= BLOCK as i64;
+            if b.n < 0 {
+                self.bubbles.swap_remove(j);
             }
         }
         for j in (0..self.plays.len()).rev() {

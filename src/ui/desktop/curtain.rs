@@ -14,7 +14,7 @@ use super::keep::Kept;
 use super::{Panel, Tell, unattended};
 use crate::switches::Switches;
 use crate::world::body::Shown;
-use crate::area::{AreaHandles, Lore};
+use crate::area::{AreaHandles, Places};
 use crate::messages::ToUi;
 use crate::player::{CameraSystems, PlayerCamera};
 use crate::state::NotYet;
@@ -133,7 +133,7 @@ fn look_about(
     mut events: MessageReader<ToUi>,
     waiting: Res<Waiting>,
     time: Res<Time<Real>>,
-    lore: Res<Assets<Lore>>,
+    named: Res<Assets<Places>>,
     handles: Option<Res<AreaHandles>>,
     mut curtain: ResMut<Curtain>,
     mut panel: ResMut<Panel>,
@@ -144,8 +144,9 @@ fn look_about(
     let now = time.elapsed_secs();
     for event in events.read() {
         if matches!(event, ToUi::Ready { .. }) {
-            let places = handles.as_ref().and_then(|h| lore.get(&h.lore)).map(|l| &l.places);
+            let places = handles.as_ref().and_then(|h| named.get(&h.places)).map(|l| &l.places);
             let spots = places.into_iter().flat_map(|p| p.values()).map(|s| (s.pos, s.target));
+            crate::hands::all_now();
             *curtain = Curtain { doing: String::new(), down: true, since: now, ..default() };
             if std::env::var("MINDTIDE_TOUR").is_ok_and(|v| v == "all") {
                 curtain.later = views(spots);
@@ -196,6 +197,7 @@ fn look_about(
         }
         waiting.2.0.store(false, Relaxed);
         curtain.down = false;
+        crate::hands::few_now();
         if matches!(*panel, Panel::Arriving) {
             *panel = Panel::None;
         }

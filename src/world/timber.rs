@@ -43,6 +43,11 @@ impl Timber {
         it
     }
 
+    /// How high its wood goes over where it stands, before its size. None until that is worked out.
+    pub fn top(&self) -> Option<f32> {
+        self.0.get()?.iter().map(|b| b.y).max_by(f32::total_cmp)
+    }
+
     /// The balls near a place, in the world, of a tree that stands so.
     pub fn near(&self, tree: &Transform, place: Vec3, reach: f32) -> impl Iterator<Item = Vec4> + '_ {
         let (tree, size) = (*tree, tree.scale.max_element());

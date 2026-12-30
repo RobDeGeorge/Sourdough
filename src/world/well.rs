@@ -20,7 +20,7 @@ use super::painted::Painted;
 use super::tide::Tide;
 use super::tiles::{Land, Plan};
 use super::yard;
-use crate::area::{AreaHandles, CurrentArea, InArea, Lore};
+use crate::area::{AreaHandles, CurrentArea, InArea, Places};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -214,7 +214,7 @@ fn set_down(
     coming: Res<Coming>,
     assets: Res<AssetServer>,
     (land, plans, origin): (Res<Land>, Res<Assets<Plan>>, Res<Origin>),
-    (handles, lore): (Res<AreaHandles>, Res<Assets<Lore>>),
+    (handles, named): (Res<AreaHandles>, Res<Assets<Places>>),
     area: Res<CurrentArea>,
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     (mut meshes, mut looks, mut painted): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Painted>>),
@@ -222,9 +222,9 @@ fn set_down(
     if !assets.is_loaded_with_dependencies(&coming.0) {
         return;
     }
-    let (Some(gltf), Some(plan), Some(lore)) = (gltfs.get(&coming.0), plans.get(&land.plan), lore.get(&handles.lore)) else { return };
+    let (Some(gltf), Some(plan), Some(named)) = (gltfs.get(&coming.0), plans.get(&land.plan), named.get(&handles.places)) else { return };
     commands.remove_resource::<Coming>();
-    let (Some(at), Some(spot)) = (plan.place(PLACE), lore.places.get(PLACE)) else {
+    let (Some(at), Some(spot)) = (plan.place(PLACE), named.places.get(PLACE)) else {
         warn!("no {PLACE} on this land, so none is set down");
         return;
     };

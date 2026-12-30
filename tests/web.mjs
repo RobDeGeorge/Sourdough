@@ -225,7 +225,7 @@ try {
   const said = await type('time 9pm');
   await sleep(4000);
   check('time 9pm', said.includes('21:00') && Math.abs((await seen('clock')).hour - 21) < 0.1, (await seen('clock')).hour.toFixed(2));
-  for (const place of JSON.parse(await run(`fetch('/assets/areas/twinmoon_cove/lore.json').then((r) => r.json()).then((l) => JSON.stringify(Object.entries(l.places)))`))) {
+  for (const place of JSON.parse(await run(`fetch('/assets/areas/twinmoon_cove/places.json').then((r) => r.json()).then((l) => JSON.stringify(Object.entries(l.places)))`))) {
     await type(`tp ${place[0]}`);
     await sleep(1500);
     const there = await seen('hud');

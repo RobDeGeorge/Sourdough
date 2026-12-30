@@ -28,6 +28,10 @@ impl Rng {
     pub fn bi(&mut self) -> f64 {
         self.next() * 2.0 - 1.0
     }
+    /// Between two numbers, as often in each octave.
+    pub fn log(&mut self, a: f64, b: f64) -> f64 {
+        a * (b / a).powf(self.next())
+    }
     pub fn range(&mut self, a: f64, b: f64) -> f64 {
         a + (b - a) * self.next()
     }
