@@ -6,10 +6,15 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod again;
 mod area;
+mod bag;
 #[cfg(not(target_arch = "wasm32"))]
 mod cores;
+mod dev;
+mod feel;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 mod autotest;
+#[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
+mod sieve;
 mod graphics;
 #[cfg(not(target_arch = "wasm32"))]
 mod hands;
@@ -80,6 +85,7 @@ fn main() -> AppExit {
             state::StatePlugin,
             messages::MessagesPlugin,
             switches::SwitchPlugin,
+            feel::FeelPlugin,
             area::AreaPlugin,
             world::WorldPlugin,
             player::PlayerPlugin,

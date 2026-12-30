@@ -11,6 +11,7 @@ use super::day::Now;
 use super::hanging::OfLamp;
 use super::lamps::StandingLamp;
 use super::loose::Loose;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -77,7 +78,7 @@ fn light_fires(
             (Vec3::new(-0.06, -0.02, 0.27), 0.60, 0.48, 31.9, 0.80),
         ].map(|(at, wide, tall, beat, bright)| (at * small, wide * small, (if small < 0.6 { f32::min(tall, 1.15) } else { tall }) * small, beat, bright)) {
             commands.spawn((
-                InArea,
+                (InArea, Layer::Fire),
                 FacesYou,
                 Tongue { root: root + at, size: Vec2::new(wide, tall) },
                 NotShadowCaster,
@@ -103,7 +104,7 @@ fn light_wicks(
     for (i, light) in area.layout.lights.iter().enumerate().filter(|(_, l)| l.embers == 0) {
         let size = WICK * (light.watts / 100.0).clamp(0.3, 1.0).powf(0.35);
         commands.spawn((
-            InArea,
+            (InArea, Layer::Fire),
             OfLamp(light.pos.into()),
             Wick { lamp: area.layout.beacons.len() + i, size, carried: !light.fixed },
             FacesYou,
@@ -141,7 +142,7 @@ struct WickOf(Entity);
 fn give_wick(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fires: ResMut<Assets<FireMaterial>>, fresh: Query<Entity, Added<StandingLamp>>) {
     for lamp in &fresh {
         commands.spawn((
-            InArea,
+            (InArea, Layer::Fire),
             WickOf(lamp),
             FacesYou,
             NotShadowCaster,
@@ -186,7 +187,7 @@ fn set_alight(
         let wide = loose.half();
         for (side, tall, beat) in [(-0.55, 0.62, 3.1), (0.5, 0.74, 11.9), (0.0, 0.55, 27.3)] {
             commands.spawn((
-                InArea,
+                (InArea, Layer::Fire),
                 FacesYou,
                 NotShadowCaster,
                 Mesh3d(card.clone()),
@@ -249,7 +250,7 @@ fn kindle(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut fires: R
         let root = hearth.translation - Vec3::Y * OVER_COALS;
         for (at, wide, tall, beat) in [(Vec3::ZERO, 0.30, 0.40, 3.0), (Vec3::new(0.05, -0.01, 0.10), 0.22, 0.25, 11.7), (Vec3::new(-0.05, -0.01, -0.09), 0.23, 0.22, 19.3)] {
             commands.spawn((
-                InArea,
+                (InArea, Layer::Fire),
                 FacesYou,
                 crate::switches::Switch::new("smithy"),
                 NotShadowCaster,

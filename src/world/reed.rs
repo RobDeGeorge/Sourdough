@@ -23,6 +23,7 @@ use super::origin::Origin;
 use super::painted::Painted;
 use super::strewn::{number, share};
 use super::tiles::{Land, Plan, Raw, SMALLEST, Square};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::state::AppState;
 use crate::switches::Switches;
@@ -346,7 +347,7 @@ fn set_down(mut commands: Commands, mut reeds: ResMut<Reeds>, land: Res<Land>, p
         let drawn = [(0, 0.0, SEEN[0], false), (1, SEEN[0], SEEN[1], false), (2, SEEN[1], SEEN[2], false), (2, 0.0, 32.0, true)];
         for (simple, from, to, shadow) in drawn {
             let (size, mesh) = &shapes[p.kind][simple];
-            let mut part = commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), at, VisibilityRange::abrupt(from, to)));
+            let mut part = commands.spawn(((InArea, Layer::Plants), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), at, VisibilityRange::abrupt(from, to)));
             if let Some(size) = size {
                 part.insert((*size, NoAutoAabb));
             }
