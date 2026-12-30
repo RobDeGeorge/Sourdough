@@ -158,6 +158,9 @@ pub(super) struct Aboard {
     outside: bool,
     /// A barrel roll that was asked for: -1 left, 1 right.
     roll: f32,
+    /// How far A and D have turned her since the first of two taps, and whether the key of the second is still down.
+    swung: f32,
+    held: bool,
 }
 
 /// What somebody in the ship has their hands and feet on, for `body.rs`.
@@ -421,10 +424,10 @@ fn hands_full(mut intent: ResMut<PlayerIntent>, mode: Single<&MoveMode, With<Pla
     }
 }
 
-/// Left or right twice, so quickly, is a barrel roll. In the seat these keys do nothing else: she turns with the mouse.
+/// Left or right twice, so quickly, is a barrel roll. Held, these keys turn her: what the taps turned is taken back.
 const TWICE: f32 = 0.32;
 
-fn taps(time: Res<Time>, intent: Res<PlayerIntent>, switches: Res<Switches>, mut aboard: ResMut<Aboard>, mut was: Local<f32>, mut last: Local<(f32, f32)>) {
+fn taps(time: Res<Time>, mut intent: ResMut<PlayerIntent>, switches: Res<Switches>, mut aboard: ResMut<Aboard>, mut was: Local<f32>, mut last: Local<(f32, f32)>) {
     let way = if intent.travel.x.abs() > 0.5 { intent.travel.x.signum() } else { 0.0 };
     if std::mem::replace(&mut *was, way) == way || way == 0.0 || !aboard.seated() {
         return;
@@ -432,9 +435,12 @@ fn taps(time: Res<Time>, intent: Res<PlayerIntent>, switches: Res<Switches>, mut
     let now = time.elapsed_secs();
     if last.0 == way && now - last.1 < TWICE && switches.on("ship_dash") {
         aboard.roll = way;
+        intent.yaw += std::mem::take(&mut aboard.swung);
+        aboard.held = true;
         *last = default();
     } else {
         *last = (way, now);
+        aboard.swung = 0.0;
     }
 }
 
@@ -527,8 +533,12 @@ fn board(
     }
     // A and D turn her, as they turn the boat.
     if aboard.seated() {
-        let turning = intent.travel.x * 1.25;
-        intent.yaw -= turning * time.delta_secs().min(0.05);
+        aboard.held &= intent.travel.x != 0.0;
+        if !aboard.held {
+            let turning = intent.travel.x * 1.25 * time.delta_secs().min(0.05);
+            intent.yaw -= turning;
+            aboard.swung += turning;
+        }
     }
     camp.0 = ships.iter().find(|(_, s, _)| s.craft.footing == Footing::Ground && beyond(s.craft.pos)).map(|(_, s, _)| s.craft.pos);
     claimed.0 |= now.is_some_and(|n| n != "beside");
