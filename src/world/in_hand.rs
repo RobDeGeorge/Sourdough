@@ -9,18 +9,21 @@ use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
+use super::boat::Boat;
+use super::draw::{Draw, Off, manner};
 use super::hearing::heard;
 use super::loose::{Hands, Loose};
 use super::origin::Origin;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::smithy::Peg;
-use super::swing::{AXE, Blow, HAMMER, Heft, SWORD, Sway, Swing, Told};
+use super::swing::{AXE, Blow, HAMMER, Heft, Pose, SWORD, Sway, Swing, Told};
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
 use super::{Burst, Dust, Splash, Struck, pseudo_rand};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
-use crate::messages::ToUi;
-use crate::player::motion::{LOOSE, MOVABLE, Motion};
+use crate::messages::{ToGame, ToUi};
+use crate::player::motion::{Motion, met_by_blows};
 use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -55,15 +58,48 @@ pub struct Carried {
     pub(super) place: Place,
     /// Where it belongs. Axe and hammer have no place without a smithy, and then they are not there.
     pub(super) rack: Option<Transform>,
+    /// How far it has come into the hand, or out of it.
+    pub(super) draw: Draw,
+    /// How one holds it now, as the eye sees it, before the hand sways and before `draw`.
+    pub(super) pose: Pose,
+}
+
+/// What is to be in the hand. What is there goes first, then this comes.
+#[derive(Resource, Default)]
+struct Wanted {
+    one: Option<usize>,
+    /// This one is laid back in its place, instead of being put away.
+    lay: Option<usize>,
+    /// What `change` has put into the hand. If something else is there, somebody has put it there by hand.
+    was: Option<usize>,
+}
+
+/// The lights of a thing, which wake as it comes up: each paint, and how bright it is when awake.
+#[derive(Component)]
+pub(super) struct Glows {
+    pub paints: Vec<(Handle<Painted>, LinearRgba)>,
+    pub now: f32,
 }
 
 /// So many different ones there are.
 const ALL: usize = 5;
 
 impl Carried {
+    pub(super) fn new(name: &'static str, one: usize, rack: Option<Transform>) -> Self {
+        Self { name, one, place: Place::Rack, rack, draw: Draw::default(), pose: manner(name).rest }
+    }
+
     /// What one would say of it, if it is in the hand.
     pub fn held(&self) -> Option<&'static str> {
         (self.place == Place::Hand).then_some(if self.name == "Hammer" { "War_Hammer" } else { self.name })
+    }
+
+    /// For a film: whatever hangs in its place is taken along.
+    #[cfg(feature = "autotest")]
+    pub fn carry(&mut self) {
+        if self.place == Place::Rack {
+            self.place = Place::Belt;
+        }
     }
 
     /// For a picture: "Axe cut" is the axe in the hand; without a name it is the sword; "rack" puts all in their places.
@@ -73,6 +109,7 @@ impl Carried {
             *at = rack;
         }
         let name = what.split_once(' ').map_or("Sword", |(name, _)| name);
+        self.draw = Draw::default();
         self.place = if what == "rack" { Place::Rack } else if name == self.name { Place::Hand } else { Place::Belt };
     }
 }
@@ -151,11 +188,11 @@ pub struct InHandPlugin;
 
 impl Plugin for InHandPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreUpdate, move_along).add_systems(OnEnter(AppState::Building), send_for).add_systems(
+        app.init_resource::<Wanted>().add_systems(PreUpdate, move_along).add_systems(OnEnter(AppState::Building), send_for).add_systems(
             Update,
             (
                 set_up.run_if(resource_exists::<Models>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
-                (hang, take).chain().before(super::stones::throw).run_if(in_state(AppState::Playing)),
+                (hang, take, change, wake).chain().before(super::stones::throw).run_if(in_state(AppState::Playing)),
                 (show.in_set(Shows), wield.in_set(Holds), shake, fly).chain().after(CameraSystems).run_if(in_state(AppState::Playing)),
             ),
         );
@@ -239,16 +276,16 @@ fn set_up(
     let mut mesh = |m: Mesh| meshes.add(m);
 
     let rack = Transform::from_translation(foot + RACK + Vec3::Y * 0.80).with_rotation(Quat::from_rotation_x(std::f32::consts::PI) * Quat::from_rotation_z(0.10));
-    commands.spawn((InArea, Stand, Name::new("Sword_Stand"), Switch::new("sword"), Transform::from_translation(foot + RACK + Vec3::new(0.10, 0.40, 0.0)), Mesh3d(mesh(Cuboid::new(0.09, 0.90, 0.09).into())), MeshMaterial3d(wood.clone()), RigidBody::Static, Collider::cuboid(0.09, 0.90, 0.09)));
+    commands.spawn(((InArea, Layer::Things), Stand, Name::new("Sword_Stand"), Switch::new("sword"), Transform::from_translation(foot + RACK + Vec3::new(0.10, 0.40, 0.0)), Mesh3d(mesh(Cuboid::new(0.09, 0.90, 0.09).into())), MeshMaterial3d(wood.clone()), RigidBody::Static, Collider::cuboid(0.09, 0.90, 0.09)));
     let pieces = |gltf: &Gltf, paints: &HashMap<AssetId<GltfMaterial>, Handle<Painted>>| pieces(gltf, paints, &nodes, &shapes).into_iter().map(|(_, mesh, paint, at)| (mesh, paint, at)).collect::<Vec<_>>();
     for (one, (name, heft)) in WEAPONS.into_iter().enumerate() {
         let rack = (one == 0).then_some(rack);
         let weapon = commands
             .spawn((
-                InArea,
+                (InArea, Layer::Things),
                 Name::new(name),
                 Switch::new("sword"),
-                Carried { name, one, place: Place::Rack, rack },
+                Carried::new(name, one, rack),
                 Tool { heft, swing: default(), sway: default(), edge: None, done: false, wet: false, tip: None, out: 0.0, still: false },
                 rack.unwrap_or_default(),
                 Visibility::Hidden,
@@ -260,7 +297,7 @@ fn set_up(
     }
 
     let post = commands
-        .spawn((InArea, Name::new("Practice_Post"), Switch::new("sword"), Post::default(), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * TALL / 2.0, Quat::IDENTITY, Collider::cylinder(0.13, TALL))])))
+        .spawn(((InArea, Layer::Things), Name::new("Practice_Post"), Switch::new("sword"), Post::default(), Transform::from_translation(foot), Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * TALL / 2.0, Quat::IDENTITY, Collider::cylinder(0.13, TALL))])))
         .id();
     let shaking = commands.spawn((Shakes, Transform::default(), Visibility::default(), ChildOf(post))).id();
     for (shape, paint, at) in pieces(post_file, &paints[3]) {
@@ -335,16 +372,24 @@ fn take(
     mut intent: ResMut<PlayerIntent>,
     hands: Res<Hands>,
     camera: Single<&Transform, With<PlayerCamera>>,
-    mut tools: Query<(&mut Carried, &mut Transform), Without<PlayerCamera>>,
+    tools: Query<&Carried>,
+    mut wanted: ResMut<Wanted>,
+    mut asks: MessageReader<ToGame>,
 ) {
-    let was = tools.iter().find(|(t, _)| t.place == Place::Hand).map(|(t, _)| t.one);
+    wanted.adopt(tools.iter().find(|t| t.place == Place::Hand).map(|t| t.one));
+    let was = wanted.one;
     let mut held = was;
+    for ask in asks.read() {
+        if let ToGame::InHand { what } = ask {
+            held = what.as_ref().and_then(|what| tools.iter().find(|t| t.name == what.as_str() && t.place != Place::Rack)).map(|t| t.one);
+        }
+    }
     if intent.grab && hands.0.is_none() {
         // Of what hangs there, and of the place of what one holds: whichever one looks at.
         let at = tools
             .iter()
-            .filter(|(t, _)| t.place != Place::Belt)
-            .filter_map(|(t, _)| {
+            .filter(|t| t.place != Place::Belt)
+            .filter_map(|t| {
                 let to = t.rack?.translation - camera.translation;
                 let looks = camera.forward().dot(to.normalize_or_zero());
                 (to.length() < REACH && looks > 0.80).then_some((t.one, looks))
@@ -352,13 +397,8 @@ fn take(
             .max_by(|a, b| a.1.total_cmp(&b.1));
         if let Some((one, _)) = at {
             intent.grab = false;
-            held = Some(one).filter(|_| was != at.map(|a| a.0));
-            for (mut tool, mut at) in tools.iter_mut().filter(|(t, _)| t.one == one) {
-                tool.place = if held.is_some() { Place::Belt } else { Place::Rack };
-                if let (None, Some(rack)) = (held, tool.rack) {
-                    *at = rack;
-                }
-            }
+            held = Some(one).filter(|_| was != Some(one));
+            wanted.lay = Some(one).filter(|_| held.is_none());
         }
     }
     if hands.0.is_some() {
@@ -366,17 +406,119 @@ fn take(
         held = None;
     } else if intent.next_tool {
         let mut carried = [false; ALL];
-        tools.iter().for_each(|(t, _)| carried[t.one] = t.place != Place::Rack);
+        tools.iter().for_each(|t| carried[t.one] = t.place != Place::Rack && wanted.lay != Some(t.one));
         held = next(carried, held);
     }
-    if held == was {
-        return;
+    wanted.one = held;
+    if held.is_some() && wanted.lay == held {
+        wanted.lay = None;
     }
-    for (mut tool, _) in &mut tools {
-        if held == Some(tool.one) {
-            tool.place = Place::Hand;
-        } else if tool.place == Place::Hand {
-            tool.place = Place::Belt;
+}
+
+impl Wanted {
+    /// Whether somebody else has changed what is in the hand: then that is wanted.
+    fn adopt(&mut self, hand: Option<usize>) -> bool {
+        let other = hand != self.was;
+        if other {
+            *self = Self { one: hand, lay: None, was: hand };
+        }
+        other
+    }
+}
+
+/// The sound of a thing that comes up or goes down. None there yet: claude-5.
+fn sound(_name: &str, _up: bool) -> Option<&'static str> {
+    None
+}
+
+/// First what is in the hand goes, then what is wanted comes (the owner's note 94). Without the switch both are done at once.
+fn change(
+    time: Res<Time>,
+    switches: Res<Switches>,
+    mode: Single<&MoveMode, With<Player>>,
+    camera: Single<&Transform, With<PlayerCamera>>,
+    mut tools: Query<(&mut Carried, &mut Transform), Without<PlayerCamera>>,
+    mut wanted: ResMut<Wanted>,
+    mut was_free: Local<bool>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    const AT_ONCE: f32 = 1e3;
+    let free = matches!(**mode, MoveMode::Walk | MoveMode::Fly);
+    let up_again = free && !std::mem::replace(&mut *was_free, free);
+    let slowly = free && switches.on("draw_things");
+    let mut dt = if slowly { time.delta_secs() } else { AT_ONCE };
+    let hand = tools.iter().find(|(t, _)| t.place == Place::Hand).map(|(t, _)| t.one);
+    if wanted.adopt(hand) {
+        tools.iter_mut().for_each(|(mut t, _)| t.draw = Draw::default());
+    }
+    let peg = |t: &Carried| {
+        let (rack, back) = (t.rack?, camera.rotation.inverse());
+        Some(Off::between(manner(t.name).rest, Pose { at: back * (rack.translation - camera.translation), turn: back * rack.rotation }))
+    };
+    let mut heard = |what: Option<&'static str>| _ = what.map(|what| ui.write(ToUi::Sound { what, gain: 0.5, way: camera.forward().to_array() }));
+    // What goes, and in the same picture what comes after it.
+    if let Some((mut tool, mut at)) = tools.iter_mut().find(|(t, _)| t.place == Place::Hand) {
+        let tool = &mut *tool;
+        let m = manner(tool.name);
+        if wanted.one == Some(tool.one) {
+            if tool.draw.goes() {
+                tool.draw.come_back(&m);
+            } else if up_again && slowly && tool.draw.ready() {
+                tool.draw.come(&m, false);
+            }
+        } else if !tool.draw.goes() {
+            let lay = wanted.lay == Some(tool.one) && tool.rack.is_some();
+            tool.draw.go(&m, Off::between(m.rest, tool.pose), lay);
+            heard(sound(tool.name, false));
+        }
+        if tool.draw.ready() {
+            return;
+        }
+        let its = peg(tool);
+        tool.draw.step(&m, its, dt);
+        if !tool.draw.gone() {
+            return;
+        }
+        // Out of the hand.
+        tool.place = if tool.draw.at_peg() { Place::Rack } else { Place::Belt };
+        if let (Place::Rack, Some(rack)) = (tool.place, tool.rack) {
+            *at = rack;
+        }
+        if wanted.lay == Some(tool.one) {
+            wanted.lay = None;
+        }
+        wanted.was = None;
+    }
+    let Some(one) = wanted.one else { return };
+    let Some((mut tool, _)) = tools.iter_mut().find(|(t, _)| t.one == one) else {
+        wanted.one = None;
+        return;
+    };
+    let tool = &mut *tool;
+    let m = manner(tool.name);
+    tool.draw.come(&m, tool.place == Place::Rack && tool.rack.is_some());
+    (tool.place, tool.pose, wanted.was) = (Place::Hand, m.rest, Some(one));
+    heard(sound(tool.name, true));
+    if slowly {
+        dt = 0.0;
+    }
+    let its = peg(tool);
+    tool.draw.step(&m, its, dt);
+}
+
+/// The lights of what comes up wake, and go out as it goes.
+fn wake(mut things: Query<(&Carried, &mut Glows)>, mut painted: ResMut<Assets<Painted>>) {
+    for (tool, mut glows) in &mut things {
+        let k = if tool.place == Place::Hand { tool.draw.wakes() } else { 1.0 };
+        // Out of sight it need not be told.
+        if tool.place == Place::Belt || (k - glows.now).abs() < 1e-3 {
+            continue;
+        }
+        glows.now = k;
+        for (paint, full) in &glows.paints {
+            if let Some(mut paint) = painted.get_mut(paint) {
+                paint.base.emissive = *full * k;
+            }
         }
     }
 }
@@ -397,16 +539,16 @@ fn wield(
     camera: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
     sea: Sea,
-    (bodies, kinds): (Query<&ColliderOf>, Query<&RigidBody>),
-    mut tools: Query<(&Carried, &mut Tool, &mut Transform), Without<PlayerCamera>>,
+    (bodies, kinds, boats): (Query<&ColliderOf>, Query<&RigidBody>, Query<(), With<Boat>>),
+    mut tools: Query<(&mut Carried, &mut Tool, &mut Transform), Without<PlayerCamera>>,
     (mut things, posts, names): (Query<(&mut Loose, Forces), Without<Tool>>, Query<(), With<Post>>, Query<&Name>),
-    (mut struck, mut splashes, mut bursts, mut dusts, mut ui): (MessageWriter<Struck>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<ToUi>),
+    (mut struck, mut blows, mut splashes, mut bursts, mut dusts, mut ui): (MessageWriter<Struck>, MessageWriter<super::Blow>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<ToUi>),
     switches: Res<Switches>,
 ) {
     let benched = switches.on("sound_bench");
     let (me, motion, mode) = *player;
     let free = matches!(mode, MoveMode::Walk | MoveMode::Fly);
-    let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT | MOVABLE | LOOSE).with_excluded_entities([me]);
+    let filter = met_by_blows(me);
     let whole = |part: Entity| bodies.get(part).map_or(part, |c| c.body);
     // What one means to strike: the post, or whatever is not a fixed part of the world, and nothing before it.
     let meant = || {
@@ -418,8 +560,8 @@ fn wield(
         let open = space.cast_ray(eye, way, far - 0.02, true, &filter).is_none_or(|before| whole(before.entity) == whole(hit.entity));
         open.then_some((hit.point1, hit.entity, hit.normal1))
     };
-    for (carried, mut tool, mut at) in &mut tools {
-        let tool = &mut *tool;
+    for (mut carried, mut tool, mut at) in &mut tools {
+        let (carried, tool) = (&mut *carried, &mut *tool);
         if carried.place != Place::Hand || !free {
             // Taken up again it begins anew.
             (tool.edge, tool.out) = (None, 0.0);
@@ -432,9 +574,14 @@ fn wield(
             continue;
         }
         let dt = time.delta_secs();
+        // No blow before it is up. What was left of one when it was put away is in `draw` already.
+        let up = carried.draw.ready();
+        if !up && !tool.still {
+            (tool.swing, tool.out) = (default(), 0.0);
+        }
         let was = tool.swing.cutting();
         if !tool.still {
-            tool.swing.step(&tool.heft, Told { pressed: intent.use_hand, held: intent.using, block: intent.second }, dt);
+            tool.swing.step(&tool.heft, Told { pressed: intent.use_hand && up, held: intent.using && up, block: intent.second && up }, dt);
         }
         let pace = if motion.ground.is_some() { motion.vel.with_y(0.0).length() } else { 0.0 };
         tool.sway.step(&tool.heft, Vec2::new(intent.yaw, intent.pitch), pace, dt);
@@ -443,6 +590,11 @@ fn wield(
         let short = if tool.swing.striking() && !tool.still { meant().map_or(0.0, |(to, ..)| to.distance(camera.translation) + 0.12 - blade) } else { 0.0 };
         tool.out += (short.clamp(0.0, REACHES_OUT) - tool.out) * (1.0 - (-24.0 * dt).exp());
         pose.at.z -= tool.out;
+        if up {
+            carried.pose = tool.swing.pose();
+            carried.pose.at.z -= tool.out;
+        }
+        let pose = carried.draw.put_on(pose);
         *at = Transform { translation: camera.transform_point(pose.at), rotation: camera.rotation * pose.turn, scale: Vec3::ONE };
 
         if benched && !tool.still {
@@ -496,7 +648,9 @@ fn wield(
         let body = whole(part);
         let hard = tool.heft.hard * if blow == Blow::Heavy { 2.2 } else { 1.0 };
         let way = (edge[2] - before[2]).normalize_or(*camera.forward());
-        struck.write(Struck { body, at: place, push: way * hard });
+        let strikes = Struck { body, at: place, push: way * hard };
+        struck.write(strikes);
+        blows.write(strikes.blow(if carried.name == "Hammer" { super::By::Hammer } else { super::By::Sword }));
         let (gain, from) = heard(&camera, place, 9.0);
         let mut say = |what: &'static str, loud: f32| _ = ui.write(ToUi::Sound { what, gain: gain * loud, way: from });
         if let Ok((mut thing, mut forces)) = things.get_mut(body) {
@@ -514,10 +668,18 @@ fn wield(
             say("knock_light", 0.5);
         } else {
             tool.swing.stop();
+            if boats.contains(body) {
+                // Planks: chips and a knock, no sparks.
+                dusts.write(Dust { at: place, push: normal * 0.5 + way * 0.2, wide: 0.06, puffs: 1 });
+                say("knock_light", 0.9);
+                continue;
+            }
             bursts.write(Burst { at: place + normal * 0.03, sparks: (9.0 * hard) as u32 });
             let what = match names.get(part).map(|n| n.as_str()) {
                 Ok("Solid_Anvil") => "anvil",
                 Ok("Solid_Bellows") if benched => "bellows",
+                // Thin sheet: its own sound goes here once there is one (claude-5).
+                Ok(part) if part.starts_with("Ship_") => "clang",
                 _ => "clang",
             };
             let loud = if benched && what != "clang" { (0.6 * hard).min(1.0) } else { 0.6 };
@@ -547,7 +709,7 @@ fn shake(
             let r = |k: u32| pseudo_rand(post.struck.wrapping_mul(31).wrapping_add(k));
             let loose = Vec3::new(r(0) - 0.5, r(1) * 0.9, r(2) - 0.5);
             commands.spawn((
-                InArea,
+                (InArea, Layer::Things),
                 Straw { speed: hit.push * (0.5 + r(3)) + loose * 2.2, spin: Vec3::new(r(4) - 0.5, r(5) - 0.5, r(6) - 0.5) * 22.0, age: 0.0, lies: false, floor: at.translation.y },
                 Mesh3d(bundle.straw.clone()),
                 MeshMaterial3d(bundle.look.clone()),
@@ -608,7 +770,7 @@ mod tests {
 
     #[test]
     fn the_card_names_what_is_drawn_and_nothing_else() {
-        let held = |name, place| Carried { name, one: 0, place, rack: None }.held();
+        let held = |name, place| Carried { place, ..Carried::new(name, 0, None) }.held();
         assert_eq!(held("Hammer", Place::Hand), Some("War_Hammer"));
         assert_eq!(held("Portal_Gun", Place::Hand), Some("Portal_Gun"));
         assert_eq!((held("Sword", Place::Belt), held("Axe", Place::Rack)), (None, None));
@@ -628,8 +790,113 @@ mod tests {
         let mut world = World::new();
         _ = IntoSystem::into_system(set_up).initialize(&mut world);
         _ = IntoSystem::into_system(take).initialize(&mut world);
+        _ = IntoSystem::into_system(change).initialize(&mut world);
+        _ = IntoSystem::into_system(wake).initialize(&mut world);
         _ = IntoSystem::into_system(wield).initialize(&mut world);
         _ = IntoSystem::into_system(shake).initialize(&mut world);
+    }
+
+    /// All five, a player and an eye; what hangs in the smithy hangs right before one.
+    fn armoury(carried: &[&str]) -> App {
+        let mut app = App::new();
+        app.init_resource::<PlayerIntent>()
+            .init_resource::<Hands>()
+            .init_resource::<Wanted>()
+            .init_resource::<Time>()
+            .insert_resource(Switches::with(&["draw_things"]))
+            .add_message::<ToGame>()
+            .add_message::<ToUi>()
+            .add_systems(Update, (take, change).chain());
+        app.world_mut().spawn((Player::default(), MoveMode::Walk));
+        app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(0.0, 1.7, 0.0)));
+        for (one, name) in ["Sword", "Axe", "Hammer", "Portal_Gun", "Laser_Rifle"].into_iter().enumerate() {
+            let mut thing = Carried::new(name, one, Some(Transform::from_xyz(one as f32 * 3.0, 1.7, -1.0)));
+            if carried.contains(&name) {
+                thing.place = Place::Belt;
+            }
+            app.world_mut().spawn((thing, Transform::default()));
+        }
+        // Whoever has just come has not stood up from anywhere.
+        app.update();
+        app
+    }
+
+    fn run(app: &mut App, seconds: f32) {
+        for _ in 0..(seconds * 100.0).round() as u32 {
+            app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(10));
+            app.update();
+            let mut intent = app.world_mut().resource_mut::<PlayerIntent>();
+            (intent.grab, intent.next_tool) = (false, false);
+            let world = app.world_mut();
+            assert!(world.query::<&Carried>().iter(world).filter(|t| t.place == Place::Hand).count() < 2, "two things in one hand");
+        }
+    }
+
+    fn ask(app: &mut App, what: &str) {
+        app.world_mut().write_message(ToGame::InHand { what: Some(what.to_string()).filter(|w| !w.is_empty()) });
+    }
+
+    /// What is in the hand, and whether it is up.
+    fn hand(app: &mut App) -> Option<(&'static str, bool)> {
+        let world = app.world_mut();
+        world.query::<&Carried>().iter(world).find(|t| t.place == Place::Hand).map(|t| (t.name, t.draw.ready()))
+    }
+
+    #[test]
+    fn the_old_thing_goes_before_the_new_one_comes() {
+        let mut app = armoury(&["Sword", "Portal_Gun"]);
+        ask(&mut app, "Sword");
+        run(&mut app, 0.1);
+        assert_eq!(hand(&mut app), Some(("Sword", false)));
+        run(&mut app, 0.4);
+        assert_eq!(hand(&mut app), Some(("Sword", true)));
+        ask(&mut app, "Portal_Gun");
+        run(&mut app, 0.1);
+        assert_eq!(hand(&mut app), Some(("Sword", false)));
+        run(&mut app, 0.2);
+        assert_eq!(hand(&mut app), Some(("Portal_Gun", false)));
+        run(&mut app, 0.5);
+        assert_eq!(hand(&mut app), Some(("Portal_Gun", true)));
+        // What still hangs in its place cannot be asked for.
+        ask(&mut app, "Hammer");
+        run(&mut app, 0.5);
+        assert_eq!(hand(&mut app), None);
+    }
+
+    #[test]
+    fn whoever_changes_their_mind_gets_the_last_thing_they_asked_for() {
+        let mut app = armoury(&["Sword", "Axe", "Hammer"]);
+        for quick in 1..40 {
+            for name in ["Sword", "Axe", "Hammer", "", "Axe"] {
+                ask(&mut app, name);
+                run(&mut app, quick as f32 * 0.01);
+            }
+            run(&mut app, 1.2);
+            assert_eq!(hand(&mut app), Some(("Axe", true)), "{quick} pictures between");
+        }
+    }
+
+    #[test]
+    fn taken_from_its_place_and_laid_back_there() {
+        let mut app = armoury(&["Axe"]);
+        ask(&mut app, "Axe");
+        run(&mut app, 0.6);
+        let press = |app: &mut App| app.world_mut().resource_mut::<PlayerIntent>().grab = true;
+        press(&mut app);
+        run(&mut app, 1.2);
+        assert_eq!(hand(&mut app), Some(("Sword", true)));
+        press(&mut app);
+        run(&mut app, 0.1);
+        assert_eq!(hand(&mut app), Some(("Sword", false)));
+        run(&mut app, 0.7);
+        assert_eq!(hand(&mut app), None);
+        let world = app.world_mut();
+        let (sword, at) = world.query::<(&Carried, &Transform)>().iter(world).find(|(t, _)| t.name == "Sword").unwrap();
+        assert!(sword.place == Place::Rack && Some(*at) == sword.rack);
+        // The axe went on the belt and is still there.
+        app.world_mut().resource_mut::<PlayerIntent>().next_tool = true;
+        run(&mut app, 0.8);
+        assert_eq!(hand(&mut app), Some(("Axe", true)));
     }
 
     #[derive(Component)]
@@ -651,7 +918,7 @@ mod tests {
                 app.add_plugins((MinimalPlugins, TransformPlugin)).add_systems(Update, stand::<Gun>);
                 for gun in [gun_first, !gun_first] {
                     if gun {
-                        app.world_mut().spawn((Gun, Carried { name: "Gun", one: 3, place: Place::Rack, rack: Some(default()) }, Transform::default()));
+                        app.world_mut().spawn((Gun, Carried::new("Gun", 3, Some(default())), Transform::default()));
                         app.world_mut().spawn(Pole);
                     } else {
                         let hall = app.world_mut().spawn(there).id();
