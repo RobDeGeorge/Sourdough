@@ -10,6 +10,7 @@ use bevy::mesh::Indices;
 use bevy::prelude::*;
 
 use super::lights::{FIRELIT, SHADOW_ONLY};
+use super::merge::Alone;
 use super::origin::Origin;
 use super::painted::Painted;
 use super::yard;
@@ -173,10 +174,10 @@ fn hang(
                     for (_, at) in stands.iter().chain([&boots]).filter(|(its, _)| its == name) {
                         let shape = (Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), *at * node.transform, ChildOf(wall));
                         let range = if far == 1 { VisibilityRange::abrupt(SEEN[0], SEEN[1]) } else { VisibilityRange::abrupt(0.0, SEEN[0]) };
-                        commands.spawn((Name::new(*name), shape.clone(), range, NotShadowCaster, FIRELIT.with(0)));
+                        commands.spawn((Name::new(*name), shape.clone(), range, Alone, NotShadowCaster, FIRELIT.with(0)));
                         if far == 1 {
                             // The far shape throws the shadow of both.
-                            commands.spawn((Name::new(*name), shape, VisibilityRange::abrupt(0.0, SEEN[1]), SHADOW_ONLY));
+                            commands.spawn((Name::new(*name), shape, VisibilityRange::abrupt(0.0, SEEN[1]), Alone, SHADOW_ONLY));
                         }
                     }
                 }
