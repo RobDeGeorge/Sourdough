@@ -466,7 +466,7 @@ fn knocks(
 ) {
     let was = std::mem::take(&mut *before);
     for (thing, kind, at, vel, mass, wooden, piece) in &things {
-        if *kind != RigidBody::Dynamic || piece.is_some_and(|p| !p.heard) {
+        if *kind != RigidBody::Dynamic || piece.is_some_and(|p| p.hushed()) {
             continue;
         }
         before.insert(thing, vel.0);
