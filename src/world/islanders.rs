@@ -484,7 +484,7 @@ fn live(
         let hand = match islander.does {
             Does::Stands => Hold::default(),
             Does::Warms(_) => CUPPED,
-            _ => Hold { bound: 1.0, grip: 0.55, flat: 0.0, close: 0.6 },
+            _ => Hold { bound: 1.0, grip: 0.55, ..default() },
         };
         let face = bare.frame.skull().zip(shapes.as_deref()).map(|(skull, shapes)| one.face.bones(shapes, skull));
         for (joint, now) in one.joints.iter().zip(bare.frame.carry(&pose, [hand; 2], face.as_ref())) {
@@ -598,7 +598,7 @@ mod tests {
         let mut gait = Gait::of(Manner::OLD);
         let mut pose = posed(&bare, does, &mut gait, Vec2::new(0.0, -0.6), 1.0 / 60.0);
         (0..120).for_each(|_| pose = posed(&bare, does, &mut gait, Vec2::new(0.0, -0.6), 1.0 / 60.0));
-        let now = bare.frame.carry(&pose, [Hold { bound: 1.0, grip: 0.55, flat: 0.0, close: 0.6 }; 2], None);
+        let now = bare.frame.carry(&pose, [Hold { bound: 1.0, grip: 0.55, ..default() }; 2], None);
         for (at, bind) in now.iter().zip(bare.frame.binds()) {
             println!("BONE {:?}", (at.to_matrix() * bind).to_cols_array());
         }
@@ -659,7 +659,7 @@ mod tests {
                 }
                 // A mug goes round with its holder, and has a test of its own.
                 if let Does::Holds(at) | Does::Sits(_, at) = does {
-                    let now = bare.frame.carry(&pose, [Hold { bound: 1.0, grip: 0.55, flat: 0.0, close: 0.6 }; 2], None);
+                    let now = bare.frame.carry(&pose, [Hold { bound: 1.0, grip: 0.55, ..default() }; 2], None);
                     for arm in 0..2 {
                         let hand = now[bare.frame.hand(arm)].translation;
                         assert!(hand.distance(at[arm]) < 0.02 && pose.at[ARMS[arm][4]].distance(at[arm]) < 0.02, "{whose} {look}: hand at {hand}, not {}", at[arm]);
