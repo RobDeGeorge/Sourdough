@@ -5,7 +5,8 @@
 //! says so itself (`painted_depth.wesl`). For all other solid things `fill_in` takes it that only the eye has moved
 //! (`left_out.wesl`). What one sees through has no word in this: water, smoke, rain, portals.
 //!
-//! `MINDTIDE_UPSCALE=67` draws two thirds as many dots each way and has the rest worked out: for measuring only.
+//! `MINDTIDE_UPSCALE=67` draws two thirds as many dots each way and has the rest worked out: for measuring only. So are
+//! `motion` (only what is drawn beforehand says where it was, and the picture is smoothed as ever) and `filled` (that and `fill_in`).
 
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
@@ -43,7 +44,9 @@ mod without_nvidia {
 /// On the camera that smooths over time.
 #[derive(Component, Clone, Copy, ExtractComponent)]
 #[extract_app(RenderApp)]
-struct OverTime;
+struct OverTime {
+    fills: bool,
+}
 
 pub struct OverTimePlugin;
 
@@ -65,6 +68,15 @@ fn quality() -> UpscalingQuality {
     }
 }
 
+/// Only the work before it, to see what that costs: whether `fill_in` belongs to it.
+fn only_part() -> Option<bool> {
+    match std::env::var("MINDTIDE_UPSCALE").as_deref() {
+        Ok("motion") => Some(false),
+        Ok("filled") => Some(true),
+        _ => None,
+    }
+}
+
 fn choose(
     mut commands: Commands,
     graphics: Res<Graphics>,
@@ -78,14 +90,17 @@ fn choose(
         let can = support.as_ref().is_some_and(|s| s.fsr) && !square;
         let over_time = asked == Smoothing::OverTime && can;
         if let Some(mut simple) = simple {
-            let on = asked != Smoothing::Off && !over_time;
+            let on = asked != Smoothing::Off && (!over_time || only_part().is_some());
             if simple.enabled != on {
                 simple.enabled = on;
             }
         }
-        if over_time && !has {
+        if let (true, false, Some(fills)) = (over_time, has, only_part()) {
+            info!("smoothing over time: only what it needs, filled in: {fills}");
+            commands.entity(camera).insert((OverTime { fills }, MotionVectorPrepass));
+        } else if over_time && !has {
             info!("smoothing over time: {:?}", quality());
-            commands.entity(camera).insert((OverTime, Upscaling { technique: Technique::Fsr, quality: quality(), sharpness: 0.0, reset: true }));
+            commands.entity(camera).insert((OverTime { fills: true }, Upscaling { technique: Technique::Fsr, quality: quality(), sharpness: 0.0, reset: true }));
         } else if !over_time && has {
             // Not all that came with it: the camera has its light and its depths for itself.
             commands.entity(camera).remove::<(OverTime, Upscaling, TemporalJitter, MipBias, MotionVectorPrepass)>();
@@ -135,13 +150,13 @@ fn set_up(mut commands: Commands, assets: Res<AssetServer>, whole: Res<Fullscree
 }
 
 fn fill_in(
-    view: ViewQuery<(&ExtractedCamera, &ViewDepthStencilTexture, &ViewPrepassTextures, &ViewUniformOffset, &PreviousViewUniformOffset), With<OverTime>>,
+    view: ViewQuery<(&ExtractedCamera, &ViewDepthStencilTexture, &ViewPrepassTextures, &ViewUniformOffset, &PreviousViewUniformOffset, &OverTime)>,
     (pass, cache): (Res<Pass>, Res<PipelineCache>),
     (views, before): (Res<ViewUniforms>, Res<PreviousViewUniforms>),
     mut ctx: RenderContext,
 ) {
-    let (camera, depth, early, offset, offset_before) = view.into_inner();
-    if !depth.texture().usage().contains(TextureUsages::TEXTURE_BINDING) {
+    let (camera, depth, early, offset, offset_before, how) = view.into_inner();
+    if !how.fills || !depth.texture().usage().contains(TextureUsages::TEXTURE_BINDING) {
         return;
     }
     let Some(program) = cache.get_render_pipeline(pass.program) else { return };
