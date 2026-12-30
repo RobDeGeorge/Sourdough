@@ -146,8 +146,8 @@ struct Shot {
     /// Who is to be there from the first: `mermaid`, `pod`. `eye_on` and `at_on` know them by the same names.
     #[serde(default)]
     calls: Vec<String>,
-    /// The jellyfish, all of them, gathered here: x, z and how far round.
-    jellies: Option<[f32; 3]>,
+    /// The jellyfish, all of them, gathered here: x, z, how far round, and the second of their drifting at which the shot begins.
+    jellies: Option<[f32; 4]>,
     /// From that second on: the blue one and the orange one, each its middle and the way it looks out of its wall; `null`
     /// shuts them. Those in floor and ceiling lie along x.
     #[serde(default)]
@@ -412,6 +412,9 @@ impl Robot {
             pace += (by / step - pace) * 0.3;
             last = now;
         }
+        // And what is left of a step, or a foot on the ground would twitch.
+        let now = along::<5, 4>(&self.stands, t.max(begins));
+        far += Vec2::new(now[0] - last[0], now[2] - last[2]).length() + (now[3] - last[3]).to_radians().abs() * 0.25;
         (far, pace)
     }
 
@@ -639,7 +642,6 @@ fn direct(
         ask.write(ToGame::Clock { hour: Some(shot.hour[0][1].rem_euclid(24.0)), minutes: Some(0.0), day: Some(shot.day) });
         wolf.0 = None;
         (mermaid.now, pod.now) = (shot.calls.iter().any(|c| c == "mermaid"), shot.calls.iter().any(|c| c == "pod"));
-        jellies.1 = shot.jellies;
         info!("shot {}", shot.name);
     } else {
         let lacking = UNMADE.load(Relaxed) > 0 || behind.0;
@@ -677,6 +679,7 @@ fn direct(
         ask.write(what.clone());
         set.asked += 1;
     }
+    jellies.1 = shot.jellies.map(|[x, z, wide, begins]| [x, z, wide, begins + now]);
     let two = shot.portals.iter().rfind(|p| p.0 <= now).and_then(|p| p.1);
     let two = two.map_or([None; 2], |two| two.map(|[at, out]| Some(Portal::on(at.into(), out.into(), Vec3::X))));
     if open.0 != two {

@@ -149,9 +149,10 @@ impl Plugin for JelliesPlugin {
     }
 }
 
-/// Where each of them is, for whoever wants to look at it; and where a film wants them all: x, z and how far round.
+/// Where each of them is, for whoever wants to look at it; and where a film wants them all:
+/// x, z, how far round, and the second of their long loops that it is there.
 #[derive(Resource, Default)]
-pub struct Afloat(pub Vec<Vec3>, pub Option<[f32; 3]>);
+pub struct Afloat(pub Vec<Vec3>, pub Option<[f32; 4]>);
 
 #[derive(Resource)]
 struct Jellies {
@@ -199,11 +200,11 @@ fn live(
     let (Some(level), Some(middle)) = (sea.level(), area.def.water_level_y) else { return };
     let land = land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?)));
     let bed = |p: Vec2| surf.spot(p).map(|s| middle - s.deep).or_else(|| land.and_then(|(land, plan, raws)| Some(land.spot(plan, raws, p)?.high)));
-    let (t, dt, off) = (time.elapsed_secs(), time.delta_secs().min(0.05), origin.patterns());
+    let (t, dt, off) = (afloat.1.map_or(time.elapsed_secs(), |a| a[3]), time.delta_secs().min(0.05), origin.patterns());
     afloat.0.clear();
     for (mut jelly, mut at, mut tag, mut shape, mut shown) in &mut all {
         let mut over = jelly.over(t) + jelly.pushed.xz();
-        if let Some([x, z, wide]) = afloat.1 {
+        if let Some([x, z, wide, _]) = afloat.1 {
             over = Vec2::new(x, z) + (over - jelly.home) * wide / jelly.wide;
         }
         let drawn = over - off;
