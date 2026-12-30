@@ -684,6 +684,26 @@ fn a_guest_is_heard_like_all_others() {
     assert!(run(&mut c, &mut m, 1.0).iter().all(|x| x.abs() < 1e-6));
     assert!((40_000..=48_000 + 256).contains(&skipped.load(std::sync::atomic::Ordering::Relaxed)));
 
+    // whoever was silent begins at full strength, and does not fade in
+    struct Late(std::sync::Arc<std::sync::atomic::AtomicBool>);
+    impl Guest for Late {
+        fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+            left.iter_mut().chain(right).enumerate().for_each(|(i, x)| *x += if i % 8 < 4 { 0.2 } else { -0.2 });
+        }
+        fn quiet(&self) -> bool {
+            !self.0.load(std::sync::atomic::Ordering::Relaxed)
+        }
+    }
+    let (mut c, mut m) = start(BARE);
+    let goes = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let id = c.guest(Box::new(Late(goes.clone())), Place::at([0.0, 0.0, -2.0]).volume(0.0)).unwrap();
+    run(&mut c, &mut m, 0.5);
+    c.place(id, Place::at([0.0, 0.0, -2.0]));
+    goes.store(true, std::sync::atomic::Ordering::Relaxed);
+    let heard = run(&mut c, &mut m, 1.0);
+    let (first, later) = (rms(heard[..960].iter().copied()), rms(heard[48_000..].iter().copied()));
+    assert!(first > later * 0.7, "it begins at once: {first} {later}");
+
     // silent for a while it stays; stopped, it is freed by the game and not by the sound card's thread
     let (mut c, mut m) = start(BARE);
     let (short, _, gone) = tone(4800);

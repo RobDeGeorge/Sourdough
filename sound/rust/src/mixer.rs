@@ -144,6 +144,8 @@ struct Emitter {
     once: bool,
     leaving: bool,
     fresh: bool,
+    /// Silent, and nothing told of that is to come.
+    idle: bool,
     awake: bool,
     now: Aim,
     aim: Aim,
@@ -314,7 +316,7 @@ impl Control {
         }
         self.next += 1;
         self.live.push(id);
-        let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), ears: Ears::default(), past: [[0.0; EAR]; 2], route: None };
+        let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, idle: false, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), ears: Ears::default(), past: [[0.0; EAR]; 2], route: None };
         self.send(Command::Play(Box::new(e)));
         Ok(id)
     }
@@ -829,8 +831,9 @@ impl Mixer {
         self.order.clear();
         for (i, e) in self.emitters.iter_mut().enumerate() {
             e.aim = Aim::new(&e.place, e.sound.trim(), &self.listener, self.cfg.hearing, e.route.as_deref());
-            let idle = e.done(self.sr) && e.sound == Sound::Feet;
-            if e.aim.gain > 1e-5 && !e.leaving && !idle {
+            // asked once a block: a guest may be told of a blow at any moment, and one between two answers would be lost
+            e.idle = e.done(self.sr) && matches!(e.sound, Sound::Feet | Sound::Guest);
+            if e.aim.gain > 1e-5 && !e.leaving && !e.idle {
                 self.order.push((e.aim.gain * if e.awake { 1.4 } else { 1.0 }, i as u32));
             }
         }
@@ -860,7 +863,7 @@ impl Mixer {
                 }
                 e.fresh = false;
             }
-            if e.sound == Sound::Feet && e.done(self.sr) {
+            if e.idle {
                 e.now.gain = 0.0;
                 e.fresh = true; // so that the next step starts at full strength
                 continue;
