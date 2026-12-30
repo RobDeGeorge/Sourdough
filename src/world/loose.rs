@@ -536,7 +536,8 @@ mod tests {
 
     #[test]
     fn what_is_on_its_way_goes_on() {
-        let (mut app, crate_) = shaken(0.1);
+        // Slower than this the floor's friction holds it, and the engine itself lets it sleep after half a second.
+        let (mut app, crate_) = shaken(0.25);
         assert_eq!(sleeps_after(&mut app, crate_, 800), None);
         assert!(app.world().get::<Transform>(crate_).unwrap().translation.x > 0.9);
     }
