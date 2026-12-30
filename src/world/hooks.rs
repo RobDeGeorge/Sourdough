@@ -87,19 +87,19 @@ fn file(name: &str, far: bool) -> String {
 }
 
 fn clear_away(
-    mut commands: Commands,
     switches: Res<Switches>,
-    fresh: Query<(Entity, &Mesh3d, &GltfMaterialName, &ChildOf), Added<Mesh3d>>,
+    mut fresh: Query<(&mut Mesh3d, &GltfMaterialName, &ChildOf), Added<Mesh3d>>,
     names: Query<&Name>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    for (part, mesh, paint, object) in &fresh {
+    for (mut mesh, paint, object) in &mut fresh {
         let Some((corners, _)) = GONE.iter().find(|(_, paints)| paints.contains(&paint.0.as_str())).filter(|_| switches.on("hooks")) else { continue };
         if names.get(object.parent()).is_ok_and(|n| n.as_str() == OLD)
             && let Some((left, gone)) = meshes.get(&mesh.0).and_then(|m| without(m, *corners))
         {
             info!("hooks: {gone} triangles of the old coat and boots put away ({})", paint.0);
-            commands.entity(part).insert(Mesh3d(meshes.add(left)));
+            // At once and not by a command: `small.rs` cuts the old reflector out of the same part, before this or after.
+            mesh.0 = meshes.add(left);
         }
     }
 }
