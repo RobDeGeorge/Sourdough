@@ -25,6 +25,7 @@ use super::origin::{Origin, frame};
 use super::painted::Painted;
 use super::tiles::{Kept, Land, Plan, Raw, SMALLEST, Square, eye};
 use super::hawthorn;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::motion::Motion;
 use crate::state::AppState;
@@ -211,7 +212,7 @@ struct Part {
 
 impl Part {
     fn put(&self, commands: &mut Commands, at: Transform) -> Entity {
-        let mut part = commands.spawn((InArea, Mesh3d(self.mesh.clone()), MeshMaterial3d(self.paint.clone()), at, VisibilityRange::abrupt(self.seen[0], self.seen[1])));
+        let mut part = commands.spawn(((InArea, Layer::Plants), Mesh3d(self.mesh.clone()), MeshMaterial3d(self.paint.clone()), at, VisibilityRange::abrupt(self.seen[0], self.seen[1])));
         if let Some(size) = self.size {
             part.insert((size, NoAutoAabb));
         }
@@ -433,7 +434,7 @@ fn stand(origin: Res<Origin>, mut commands: Commands, mut heaths: ResMut<Heaths>
             if let Some((tree, (shapes, solid))) = heath.tree.as_ref().and_then(|t| Some((t, heaths.trees.get(t.kind)?))) {
                 let at = place(tree);
                 parts.extend(shapes.iter().map(|p| p.put(&mut commands, at)));
-                parts.extend(solid.clone().map(|solid| commands.spawn((InArea, RigidBody::Static, solid, at)).id()));
+                parts.extend(solid.clone().map(|solid| commands.spawn(((InArea, Layer::Plants), RigidBody::Static, solid, at)).id()));
             }
             let middle = (cell * apart).as_vec2() + heath.at;
             let drifts: Vec<IVec2> = heath.drifts.iter().map(|d| ((cell * apart).as_vec2() + d.at.xz()).round().as_ivec2()).collect();

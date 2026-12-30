@@ -11,6 +11,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 
 use super::indoors::{Furnishing, Within};
+use super::layers::{Layer, layer_of};
 use super::painted::Painted;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::state::AppState;
@@ -26,6 +27,12 @@ const SMALL: f32 = 7.0;
 #[derive(Component)]
 pub struct Together;
 
+/// Never drawn as one with others: it has a near and a far shape, and among the others it would forget from where to where
+/// each is drawn. Only for what says so itself. When all that has a range stayed out, the timber, the smithy, the yard and the
+/// well were drawn piece by piece: 554 things as 35 instead of 619 as 55.
+#[derive(Component, Clone, Copy)]
+pub struct Alone;
+
 pub struct MergePlugin;
 
 impl Plugin for MergePlugin {
@@ -35,18 +42,19 @@ impl Plugin for MergePlugin {
     }
 }
 
-/// Same material, same square, same vertex data, same lights to shade it.
+/// Same material, same square, same vertex data, same lights to shade it, same layer to be left out with.
 /// And in the house or not, which is drawn only from near by: `indoors.rs`.
-type Group = (AssetId<Painted>, IVec2, Vec<String>, Vec<usize>, bool, bool);
+type Group = (AssetId<Painted>, IVec2, Vec<String>, Vec<usize>, bool, bool, Option<Layer>);
 
 pub fn merge(
     mut commands: Commands,
     area: Res<CurrentArea>,
     shown: Query<
         (Entity, &ChildOf, &Mesh3d, &MeshMaterial3d<Painted>, &GlobalTransform, Option<&RenderLayers>, Has<NotShadowCaster>, Has<Furnishing>),
-        Without<Within>,
+        (Without<Within>, Without<Alone>),
     >,
     names: Query<&Name>,
+    (says, parents): (Query<(Option<&Layer>, Option<&Name>)>, Query<&ChildOf>),
     painted: Res<Assets<Painted>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
@@ -73,7 +81,7 @@ pub fn merge(
         }
         let shape = source.attributes().map(|(a, v)| format!("{}{:?}", a.name, std::mem::discriminant(v))).collect();
         let square = (at.translation.xz() / SQUARE).floor().as_ivec2();
-        let key = (paint.0.id(), square, shape, layers.unwrap_or(&default()).iter().collect(), unshaded, indoors);
+        let key = (paint.0.id(), square, shape, layers.unwrap_or(&default()).iter().collect(), unshaded, indoors, layer_of(part, &says, &parents));
         let moved = source.clone().transformed_by(at);
         match groups.get_mut(&key) {
             Some((whole, _, from)) => {
@@ -87,7 +95,7 @@ pub fn merge(
         }
     }
     let (mut before, mut after) = (0, 0);
-    for ((_, _, _, layers, unshaded, indoors), (whole, paint, from)) in groups {
+    for ((_, _, _, layers, unshaded, indoors, layer), (whole, paint, from)) in groups {
         if from.len() < 2 {
             continue;
         }
@@ -97,6 +105,9 @@ pub fn merge(
             commands.entity(part).remove::<(Mesh3d, MeshMaterial3d<Painted>)>();
         }
         let mut group = commands.spawn((InArea, Together, Mesh3d(meshes.add(whole)), MeshMaterial3d(paint), Transform::default(), RenderLayers::from_layers(&layers)));
+        if let Some(layer) = layer {
+            group.insert(layer);
+        }
         if unshaded {
             group.insert(NotShadowCaster);
         }
@@ -113,4 +124,36 @@ pub fn moves(area: &CurrentArea, name: &str) -> bool {
         || super::doors::is_door(name)
         || area.layout.hangs.iter().any(|h| h == name)
         || ["Oar", "Boat", "Mara", "Ship_", "Sword", "Axe", "Hammer", "Portal_Gun", "Laser_Rifle", "Practice_Post", "Fishing_Boat", "Stoker", "Fisher", "Sailor"].iter().any(|n| name.starts_with(n))
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::camera::visibility::VisibilityRange;
+
+    use super::*;
+    use crate::world::geometry::scenes;
+    use crate::world::painted::PaintedLight;
+
+    #[test]
+    fn what_has_a_range_is_drawn_with_the_others_and_only_what_says_so_stays_alone() {
+        let mut app = scenes::app();
+        app.init_asset::<Painted>().add_systems(Update, merge);
+        let extension = PaintedLight::mullein(app.world().resource::<CurrentArea>());
+        let paint = app.world_mut().resource_mut::<Assets<Painted>>().add(Painted { base: default(), extension });
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(Cuboid::from_length(0.2));
+        let mut put = |x: f32| {
+            let object = app.world_mut().spawn(Name::new("Timber")).id();
+            let at = Transform::from_xyz(x, 0.0, 1.0);
+            app.world_mut().spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), at, GlobalTransform::from(at), ChildOf(object))).id()
+        };
+        let [plain, ranged, one, other] = [1.0, 2.0, 3.0, 4.0].map(&mut put);
+        app.world_mut().entity_mut(ranged).insert(VisibilityRange::abrupt(0.0, 40.0));
+        for hung in [one, other] {
+            app.world_mut().entity_mut(hung).insert((VisibilityRange::abrupt(0.0, 8.0), Alone));
+        }
+        app.update();
+        let own = |e: Entity| app.world().entity(e).contains::<Mesh3d>();
+        assert_eq!([plain, ranged, one, other].map(own), [false, false, true, true]);
+        assert_eq!(app.world_mut().query::<&Together>().iter(app.world()).count(), 1);
+    }
 }

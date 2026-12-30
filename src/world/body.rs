@@ -22,6 +22,7 @@ use super::painted::{Painted, dressed};
 use super::postures::{self, Blend, Ladder};
 use super::seats::Sitting;
 use super::ship::{Cabin, PILOT};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::motion::{HALF_HEIGHT, LOOSE, Motion};
 use crate::player::moves::Moves;
@@ -148,7 +149,7 @@ fn hang(
     if !on {
         return;
     }
-    let joints: Vec<Entity> = BONES.iter().enumerate().map(|(i, name)| commands.spawn((InArea, Bone(i), Name::new(format!("Body_{name}")), Transform::from_translation(figure.joints[i]))).id()).collect();
+    let joints: Vec<Entity> = BONES.iter().enumerate().map(|(i, name)| commands.spawn(((InArea, Layer::People), Bone(i), Name::new(format!("Body_{name}")), Transform::from_translation(figure.joints[i]))).id()).collect();
     // Bones are only told how far they turn from how they were made, so all of them rest unturned.
     let bind = binds.add(figure.joints.iter().map(|at| Mat4::from_translation(-*at)).collect::<Vec<_>>());
     for piece in &figure.pieces {
@@ -167,7 +168,7 @@ fn hang(
             }
             let mesh = if own { without_collar(&piece.mesh, figure.joints[NECK]) } else { piece.mesh.clone() };
             let mut flesh = commands.spawn((
-                InArea,
+                (InArea, Layer::People),
                 Flesh,
                 Name::new("Body_Piece"),
                 Mesh3d(meshes.add(mesh)),

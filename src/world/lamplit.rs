@@ -9,6 +9,7 @@ use bevy::prelude::*;
 
 use super::painted::Painted;
 use super::tiles::Land;
+use crate::world::layers::Layer;
 use crate::area::InArea;
 use crate::switches::Switches;
 
@@ -91,7 +92,7 @@ fn get_ready(
     let Some(mut paint) = painted.get(&land.paint).cloned() else { return };
     paint.extension.lamps = !paint.extension.lamps;
     let at = Transform::from_translation(at.translation - Vec3::Y * DEEP);
-    commands.spawn((InArea, Ready(now + READY), NotShadowCaster, NoFrustumCulling, Mesh3d(mesh.0.clone()), MeshMaterial3d(painted.add(paint)), at));
+    commands.spawn(((InArea, Layer::Ground), Ready(now + READY), NotShadowCaster, NoFrustumCulling, Mesh3d(mesh.0.clone()), MeshMaterial3d(painted.add(paint)), at));
     *done = Some(land.paint.id());
 }
 
