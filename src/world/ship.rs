@@ -525,7 +525,7 @@ fn fly(
     player: Single<(Entity, &Motion), With<Player>>,
     mut ships: Query<(Entity, &mut Ship, &mut Transform)>,
     (mut splashes, mut dusts, mut ui): (MessageWriter<Splash>, MessageWriter<Dust>, MessageWriter<ToUi>),
-    (grown, trees): (Option<Res<Growing>>, Query<(&Timber, &GlobalTransform)>),
+    (grown, trees, stage): (Option<Res<Growing>>, Query<(&Timber, &GlobalTransform)>, Option<Res<super::stage::Stage>>),
 ) {
     let (me, body) = *player;
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -542,14 +542,20 @@ fn fly(
         // Parked and cold, she needs looking after only when the sea comes in.
         let rest = footing(&space, me, &ship.craft, 260.0);
         let (was, came) = (ship.craft.vel, ship.craft.pos);
-        let felt: Felt = ship.craft.step(&helm, rest, water, dt);
+        let led = stage.as_ref().and_then(|s| s.ship);
+        let felt: Felt = if let Some(craft) = led {
+            ship.craft = craft;
+            Felt::default()
+        } else {
+            ship.craft.step(&helm, rest, water, dt)
+        };
         let under = rest.map_or(f32::MIN, |r| r.height).max(water.unwrap_or(f32::MIN));
         ship.high = if under == f32::MIN { 0.0 } else { (ship.craft.pos.y - under).max(0.0) };
         ship.steep = if felt.steep { 0.6 } else { (ship.steep - dt).max(0.0) };
         let hear = |at: Vec3| (at - body.pos).normalize_or(Vec3::NEG_Y).to_array();
         let near = 1.0 / (1.0 + (ship.craft.pos.distance(body.pos) / 14.0).powi(2));
 
-        if ship.craft.footing == Footing::Air {
+        if ship.craft.footing == Footing::Air && led.is_none() {
             let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
             let core = ship.craft.pos + Vec3::Y * 0.7;
             let turn = ship.craft.attitude();

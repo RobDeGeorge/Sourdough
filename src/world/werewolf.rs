@@ -448,6 +448,9 @@ pub struct Call {
     /// How far through it, 0 to 1.
     #[serde(default)]
     pub share: f32,
+    /// How high above the ground he is, in a leap.
+    #[serde(default)]
+    pub lifted: f32,
     /// Not held still: from here he runs away, as he does when one has come too near.
     #[serde(default)]
     pub flees: bool,
@@ -686,7 +689,7 @@ fn live(
     } else if let Some(call) = &called.0 {
         let place = Vec3::from(call.at);
         let high = woods.ground(place.xz()).filter(|g| (g - place.y).abs() < 20.0).unwrap_or(place.y);
-        *at = Transform::from_translation(place.with_y(high)).with_rotation(Quat::from_rotation_y(call.faces.to_radians()));
+        *at = Transform::from_translation(place.with_y(high + call.lifted)).with_rotation(Quat::from_rotation_y(call.faces.to_radians()));
         shown.set_if_neq(Visibility::Inherited);
         return;
     }
@@ -1064,6 +1067,6 @@ mod tests {
     #[test]
     fn a_picture_can_call_him_with_no_more_than_a_place() {
         let call: Call = serde_json::from_str(r#"{ "at": [1, 2, 3] }"#).unwrap();
-        assert_eq!(call, Call { at: [1.0, 2.0, 3.0], faces: 0.0, gait: "stand".into(), share: 0.0, flees: false });
+        assert_eq!(call, Call { at: [1.0, 2.0, 3.0], faces: 0.0, gait: "stand".into(), share: 0.0, lifted: 0.0, flees: false });
     }
 }

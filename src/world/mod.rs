@@ -105,6 +105,8 @@ pub mod werewolf;
 pub mod jellies;
 pub mod fishes;
 pub mod shoal;
+pub mod props;
+pub mod stage;
 mod survey;
 mod swing;
 pub mod things;
@@ -140,7 +142,8 @@ impl Plugin for WorldPlugin {
             .add_message::<Splash>()
             .add_message::<Spray>()
             .add_message::<Stir>()
-            .add_message::<Struck>();
+            .add_message::<Struck>()
+            .init_resource::<stage::Stage>();
         // One to a line and in this order, so that two branches that each add one merge by themselves.
         app.add_plugins(beam::BeamPlugin);
         app.add_plugins(birds::BirdsPlugin);
@@ -201,7 +204,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin, glow_worms::GlowWormsPlugin));
-        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cellar::CellarPlugin, smithy::SmithyPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, props::PropsPlugin, lab::LabPlugin, cellar::CellarPlugin, smithy::SmithyPlugin));
     }
 }
 

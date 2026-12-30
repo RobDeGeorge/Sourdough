@@ -479,8 +479,13 @@ fn gather_round(
     }
 }
 
-fn turn_beacon(time: Res<Time>, mut beacons: Query<(&mut Transform, &LighthouseBeacon)>) {
+fn turn_beacon(time: Res<Time>, stage: Option<Res<super::stage::Stage>>, mut beacons: Query<(&mut Transform, &LighthouseBeacon)>) {
+    let held = stage.and_then(|s| s.beacon);
     for (mut transform, beacon) in &mut beacons {
+        if let Some(way) = held {
+            transform.rotation = Quat::from_rotation_y(way);
+            continue;
+        }
         transform.rotate_y(beacon.speed * time.delta_secs());
     }
 }

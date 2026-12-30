@@ -15,6 +15,7 @@ use std::f32::consts::TAU;
 
 use super::hearing::heard;
 use super::origin::Origin;
+use super::stage::Stage;
 use super::painted::Painted;
 use super::tiles::{Land, Plan, Raw};
 use super::yard;
@@ -90,6 +91,11 @@ const LINKS: [Link; MANY] = [
     Link("Foot_R", 19, 2.2, 0.0),
 ];
 
+/// A part by its name in the file, for a film.
+pub fn part(name: &str) -> Option<usize> {
+    LINKS.iter().position(|l| l.0 == name)
+}
+
 /// Whether `part` is `on` or hangs on it, however many joints away.
 fn hangs_on(mut part: usize, on: usize) -> bool {
     while part != on && part != HIPS {
@@ -134,21 +140,21 @@ impl Plugin for RobotsPlugin {
                 Update,
                 (find_bays, stand.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), lift.after(super::tiles::brush::paint), glow).chain(),
             )
-            .add_systems(FixedUpdate, (hit, mend, step).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (lose, hit, mend, step).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
-/// The model, and whether those on the green stand already.
+/// The model, whether those on the green stand already, and how many a film still waits for.
 #[derive(Resource)]
-struct Coming(Handle<Gltf>, bool);
+struct Coming(Handle<Gltf>, bool, usize);
 
 /// Empties called `Robot_1` and so on, which the laboratory keeps for them, as long as they are empty: -z is where a robot looks.
 #[derive(Resource, Default)]
 struct Bays(Vec<Entity>);
 
-fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
+fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, stage: Res<Stage>, assets: Res<AssetServer>) {
     if area.def.tiles && switches.on("robots") {
-        commands.insert_resource(Coming(assets.load(MODEL), false));
+        commands.insert_resource(Coming(assets.load(MODEL), false, stage.wanted));
     }
 }
 
@@ -203,6 +209,8 @@ pub(super) struct Robot {
     own: u32,
     /// Its head is on the way to somewhere else.
     turns: bool,
+    /// Which of a film's robots it is; it then does as it is told.
+    acts: Option<usize>,
 }
 
 impl Robot {
@@ -225,6 +233,11 @@ fn towards(from: Vec3, to: Vec3) -> Quat {
 
 /// Where every part is, seen from between the feet.
 fn pose(rest: &[Vec3; MANY], bend: impl Fn(usize) -> Vec3, off: Vec3) -> [Transform; MANY] {
+    stride(rest, bend, off, [(Vec3::ZERO, 0.0); 2])
+}
+
+/// The same, with each foot away from where it stands and its toes up by so much.
+fn stride(rest: &[Vec3; MANY], bend: impl Fn(usize) -> Vec3, off: Vec3, feet: [(Vec3, f32); 2]) -> [Transform; MANY] {
     let mut at = [Transform::IDENTITY; MANY];
     at[HIPS] = Transform::from_translation(rest[HIPS] + off).with_rotation(Quat::from_scaled_axis(Vec3::new(off.z, 0.0, -off.x) * 0.8));
     for part in 1..LEGS[0][0] {
@@ -232,8 +245,8 @@ fn pose(rest: &[Vec3; MANY], bend: impl Fn(usize) -> Vec3, off: Vec3) -> [Transf
         at[part] = at[on] * Transform::from_translation(rest[part] - rest[on]).with_rotation(Quat::from_scaled_axis(bend(part)));
     }
     // The feet stay where they are, so hips that give way bend the knees.
-    for [thigh, shin, foot] in LEGS {
-        let (hip, ankle) = (at[HIPS].transform_point(rest[thigh] - rest[HIPS]), rest[foot]);
+    for ([thigh, shin, foot], (step, toes)) in LEGS.into_iter().zip(feet) {
+        let (hip, ankle) = (at[HIPS].transform_point(rest[thigh] - rest[HIPS]), rest[foot] + step);
         let (upper, lower) = ((rest[shin] - rest[thigh]).length(), (rest[foot] - rest[shin]).length());
         let way = ankle - hip;
         let far = way.length().clamp((upper - lower).abs() + 0.01, upper + lower - 0.002);
@@ -245,9 +258,39 @@ fn pose(rest: &[Vec3; MANY], bend: impl Fn(usize) -> Vec3, off: Vec3) -> [Transf
         let knee = hip + along * down + out * (upper * upper - down * down).max(0.0).sqrt();
         at[thigh] = Transform::from_translation(hip).with_rotation(towards(was, knee - hip));
         at[shin] = Transform::from_translation(knee).with_rotation(towards(rest[foot] - rest[shin], ankle - knee));
-        at[foot] = Transform::from_translation(ankle);
+        at[foot] = Transform::from_translation(ankle).with_rotation(Quat::from_rotation_x(toes));
     }
     at
+}
+
+/// Left arm, then right: upper arm, forearm, hand.
+const ARMS: [[usize; 3]; 2] = [[9, 10, 11], [12, 13, 14]];
+
+/// Bring a wrist to where it is wanted, as far as the arm goes; the elbow keeps out and back.
+fn grasp(rest: &[Vec3; MANY], at: &mut [Transform; MANY], arm: usize, to: Vec3, much: f32) {
+    let [upper, fore, hand] = ARMS[arm];
+    let (a, b) = ((rest[fore] - rest[upper]).length(), (rest[hand] - rest[fore]).length());
+    let (shoulder, was) = (at[upper].translation, at[hand]);
+    let wrist = was.translation.lerp(to, much);
+    let way = wrist - shoulder;
+    let far = way.length().clamp((a - b).abs() + 0.02, a + b - 0.004);
+    let along = way.normalize_or(Vec3::NEG_Y);
+    let down = (a * a - b * b + far * far) / (2.0 * far);
+    let bent = at[fore].translation - shoulder;
+    let aside = at[CHEST].rotation * Vec3::new(if arm == 0 { -0.8 } else { 0.8 }, -0.5, 0.45);
+    let hint = bent.normalize_or_zero().lerp(aside, much);
+    let out = (hint - along * hint.dot(along)).normalize_or(Vec3::Z);
+    let elbow = shoulder + along * down + out * (a * a - down * down).max(0.0).sqrt();
+    let wrist = shoulder + along * far;
+    let turned = |part: usize, next: usize, from: Vec3, to: Vec3, now: Quat| {
+        let is = now * (rest[next] - rest[part]);
+        towards(is, to - from) * now
+    };
+    let (first, second) = (turned(upper, fore, shoulder, elbow, at[upper].rotation), turned(fore, hand, elbow, wrist, at[fore].rotation));
+    let own = at[fore].rotation.inverse() * was.rotation;
+    at[upper].rotation = first;
+    at[fore] = Transform::from_translation(elbow).with_rotation(second);
+    at[hand] = Transform::from_translation(wrist).with_rotation(second * own);
 }
 
 fn stand(
@@ -264,7 +307,7 @@ fn stand(
     mut paints: Local<Option<bevy::platform::collections::HashMap<AssetId<bevy::gltf::GltfMaterial>, Handle<Painted>>>>,
     mut count: Local<u32>,
 ) {
-    if coming.1 && bays.0.is_empty() || !assets.is_loaded_with_dependencies(&coming.0) {
+    if coming.1 && coming.2 == 0 && bays.0.is_empty() || !assets.is_loaded_with_dependencies(&coming.0) {
         return;
     }
     let (Some(gltf), Some(plan), Some(named)) = (gltfs.get(&coming.0), plans.get(&land.plan), named.get(&handles.places)) else { return };
@@ -296,6 +339,9 @@ fn stand(
             Err(_) => false,
         });
     }
+    let natural = spots.len();
+    let acting = std::mem::take(&mut coming.2);
+    spots.extend((0..acting).map(|i| Transform::from_xyz(i as f32 * 3.0, -300.0, 0.0)));
     if spots.is_empty() {
         return;
     }
@@ -330,8 +376,9 @@ fn stand(
         warn!("{MODEL}: {found} parts of {MANY}, so none stands");
         return;
     }
-    for stands in &spots {
+    for (nth, stands) in spots.iter().enumerate() {
         *count += 1;
+        let acts = nth.checked_sub(natural);
         let ember = coals.and_then(|m| paints.get(&m)).and_then(|p| painted.get(p)).cloned().map(|mut own| {
             own.base.emissive_exposure_weight = 1.0;
             own.extension.surface.by_itself();
@@ -350,7 +397,7 @@ fn stand(
                     Visibility::default(),
                     RigidBody::Kinematic,
                     ColliderDensity(1500.0),
-                    standing(),
+                    if acts.is_some() { CollisionLayers::NONE } else { standing() },
                     TransformInterpolation,
                 ));
                 if let Some(shell) = &models[part].1 {
@@ -393,6 +440,7 @@ fn stand(
             shown: -1.0,
             own: *count,
             turns: false,
+            acts,
         });
     }
     info!("robots: {} stand, the first at {:.1}", spots.len(), spots[0].translation);
@@ -578,10 +626,33 @@ fn hit(
     }
 }
 
+/// What a film has struck off, once for every picture that asks.
+fn lose(mut commands: Commands, stage: Option<Res<Stage>>, bodies: Query<&Transform, With<Belongs>>, mut robots: Query<&mut Robot>) {
+    let Some(stage) = stage else { return };
+    for mut robot in &mut robots {
+        let robot = &mut *robot;
+        let Some(act) = robot.acts.and_then(|i| stage.actors.get(i)) else { continue };
+        for &(part, push) in &act.lose {
+            if robot.parts[part].hold != Hold::Fast {
+                continue;
+            }
+            if part == HIPS {
+                robot.fall(&mut commands, &bodies, part, push);
+            } else {
+                let which = robot.from_here(part);
+                robot.drop(&mut commands, &bodies, &which, &[part], push);
+            }
+        }
+    }
+}
+
 /// Left in peace for long enough, all that came off goes back to its place, from the feet up.
-fn mend(mut commands: Commands, time: Res<Time>, bodies: Query<&Transform, With<Belongs>>, mut robots: Query<&mut Robot>) {
+fn mend(mut commands: Commands, time: Res<Time>, stage: Option<Res<Stage>>, bodies: Query<&Transform, With<Belongs>>, mut robots: Query<&mut Robot>) {
     for mut robot in &mut robots {
         robot.quiet += time.delta_secs();
+        if let Some(act) = robot.acts.and_then(|i| stage.as_ref()?.actors.get(i)) {
+            robot.quiet = if act.mends { 100.0 } else { 0.0 };
+        }
         let lost = robot.parts.iter().any(|p| p.hold == Hold::Off);
         if !lost || robot.quiet < if robot.fallen { LIES } else { LACKS } {
             continue;
@@ -610,12 +681,23 @@ fn step(
     mut bodies: Query<&mut Transform, With<Belongs>>,
     ear: Single<&Transform, (With<PlayerCamera>, Without<Belongs>)>,
     switches: Res<Switches>,
+    (stage, space): (Option<Res<Stage>>, SpatialQuery),
     (mut bursts, mut ui): (MessageWriter<Burst>, MessageWriter<ToUi>),
 ) {
     let (t, dt) = (time.elapsed_secs_wrapped(), time.delta_secs());
     for mut robot in &mut robots {
         let robot = &mut *robot;
-        let busy = robot.quiet < LACKS + 8.0;
+        let acts = robot.acts.and_then(|i| stage.as_ref()?.actors.get(i));
+        if let Some(act) = acts {
+            robot.stands = act.stands;
+            if act.grounded {
+                let from = act.stands.translation + Vec3::Y * 1.2;
+                if let Some(hit) = space.cast_ray(from, Dir3::NEG_Y, 6.0, true, &SpatialQueryFilter::from_mask(LayerMask::DEFAULT)) {
+                    robot.stands.translation.y = from.y - hit.distance;
+                }
+            }
+        }
+        let busy = robot.quiet < LACKS + 8.0 || acts.is_some();
         let far = ear.translation.distance(robot.stands.translation);
         if far > ASLEEP && !busy {
             continue;
@@ -629,9 +711,14 @@ fn step(
 
         // It turns its head after whoever is near, slowly, as heavy things do.
         let eye = robot.stands.compute_affine().inverse().transform_point3(ear.translation) - robot.rest[HEAD] - Vec3::Y * 0.12;
-        let sees = far < LOOKS && eye.z < 0.3 && robot.fire > 0.5;
-        let want = if sees { Vec2::new((-eye.x).atan2(-eye.z).clamp(-0.8, 0.8), (eye.y / eye.xz().length().max(0.3)).atan().clamp(-0.35, 0.3)) } else { Vec2::ZERO };
-        let turn = ((want - robot.looks) * 2.2).clamp_length_max(1.1);
+        let sees = far < LOOKS && eye.z < 0.3 && robot.fire > 0.5 && acts.is_none();
+        let want = if let Some(act) = acts {
+            act.looks.map_or(Vec2::ZERO, |(to, much)| {
+                let to = robot.stands.compute_affine().inverse().transform_point3(to) - robot.rest[HEAD] - Vec3::Y * 0.12;
+                Vec2::new((-to.x).atan2(-to.z).clamp(-1.5, 1.5), (to.y / to.xz().length().max(0.3)).atan().clamp(-0.7, 0.8)) * much
+            })
+        } else if sees { Vec2::new((-eye.x).atan2(-eye.z).clamp(-0.8, 0.8), (eye.y / eye.xz().length().max(0.3)).atan().clamp(-0.35, 0.3)) } else { Vec2::ZERO };
+        let turn = if acts.is_some() { ((want - robot.looks) * 7.0).clamp_length_max(5.0) } else { ((want - robot.looks) * 2.2).clamp_length_max(1.1) };
         robot.looks += turn * dt;
         // Heard when it sets out, and not again before it has come to rest.
         if !robot.turns && turn.length() > 0.5 {
@@ -647,10 +734,12 @@ fn step(
         let own = robot.own as f32 % 7.0;
         let breath = (t * 0.25 * TAU + own).sin() * robot.fire;
         let (parts, looks) = (&robot.parts, robot.looks);
-        let at = pose(
+        let (told, feet) = acts.map_or(([Vec3::ZERO; MANY], [(Vec3::ZERO, 0.0); 2]), |a| (a.bends, a.feet));
+        let mut at = stride(
             &robot.rest,
             |part| {
                 parts[part].bend
+                    + told[part]
                     + match part {
                         CHEST => Vec3::new(breath * 0.012, looks.x * 0.2, (t * 0.11 * TAU + own).sin() * 0.012),
                         HEAD => Vec3::new(looks.y, looks.x * 0.8, 0.0),
@@ -659,8 +748,19 @@ fn step(
                         _ => Vec3::ZERO,
                     }
             },
-            robot.off + Vec3::Y * (breath * 0.004 - 0.004),
+            robot.off + Vec3::Y * (breath * 0.004 - 0.004) + acts.map_or(Vec3::ZERO, |a| a.off),
+            feet,
         );
+        if let Some(act) = acts {
+            for (arm, reach) in act.reach.iter().enumerate() {
+                if let Some((to, much)) = reach.filter(|r| r.1 > 0.001) {
+                    grasp(&robot.rest, &mut at, arm, to, much);
+                }
+            }
+            for (part, to) in &act.free {
+                at[*part] = *to;
+            }
+        }
         for part in 0..MANY {
             if robot.parts[part].hold == Hold::Rides {
                 let on = LINKS[part].1;
@@ -681,7 +781,7 @@ fn step(
                     if k >= 1.0 {
                         member.hold = Hold::Fast;
                         *body = goal;
-                        commands.entity(member.body).insert(standing());
+                        commands.entity(member.body).insert(if acts.is_some() { CollisionLayers::NONE } else { standing() });
                         bursts.write(Burst { at: goal.translation, sparks: 3 });
                         let (gain, way) = heard(&ear, goal.translation, 7.0);
                         ui.write(ToUi::Sound { what: "rung", gain: gain * 0.5, way });
@@ -701,6 +801,10 @@ fn step(
             robot.fallen = false;
         }
         let burns = !robot.fallen && robot.parts[FURNACE].hold == Hold::Fast;
+        if let Some(act) = acts.filter(|_| burns) {
+            (robot.fire, robot.flash) = (act.fire.clamp(0.0, 1.0), (act.fire - 1.0).max(0.0) / FLASH);
+            continue;
+        }
         robot.fire = robot.fire.move_towards(burns as u8 as f32, dt / if burns { 1.6 } else { 0.9 });
         robot.flash *= (-3.5 * dt).exp();
     }
@@ -716,7 +820,7 @@ fn ember(fire: f32, flash: f32, t: f32) -> f32 {
 fn glow(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, eye: Query<&GlobalTransform, With<PlayerCamera>>, mut lights: Query<&mut PointLight>, mut robots: Query<&mut Robot>) {
     let Ok(eye) = eye.single() else { return };
     for mut robot in &mut robots {
-        if robot.shown >= 0.0 && eye.translation().distance(robot.stands.translation) > ASLEEP {
+        if robot.shown >= 0.0 && robot.acts.is_none() && eye.translation().distance(robot.stands.translation) > ASLEEP {
             continue;
         }
         let now = ember(robot.fire, robot.flash, time.elapsed_secs_wrapped() + robot.own as f32);
@@ -820,7 +924,7 @@ mod tests {
                 Member { body: app.world_mut().spawn(body).id(), hold: Hold::Fast, hurt: 0.0, bend: Vec3::ZERO, speed: Vec3::ZERO }
             })
             .collect();
-        let whole = Robot { stands: Transform::IDENTITY, parts, joints: vec![], rest, off: Vec3::ZERO, pace: Vec3::ZERO, looks: Vec2::ZERO, quiet: 100.0, fallen: false, ember: None, shine: Entity::PLACEHOLDER, fire: 1.0, flash: 0.0, shown: -1.0, own: 1, turns: false };
+        let whole = Robot { stands: Transform::IDENTITY, parts, joints: vec![], rest, off: Vec3::ZERO, pace: Vec3::ZERO, looks: Vec2::ZERO, quiet: 100.0, fallen: false, ember: None, shine: Entity::PLACEHOLDER, fire: 1.0, flash: 0.0, shown: -1.0, own: 1, turns: false, acts: None };
         app.world_mut().entity_mut(robot).insert(whole);
         app.update();
         (app, robot)

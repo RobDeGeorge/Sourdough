@@ -2,7 +2,8 @@
 """Draw a film with the game itself: scripts/film films/00-proof [--only a,b] [--every 12] [--size 1280x720]
 
 Reads reel.json there (src/film.rs says what may be in it) and draws it without a window, picture by picture.
-Pictures go to target/films/<name>/pictures, and to a film beside them, or to a sheet if --every was asked for.
+Pictures go to target/films/<name>/pictures, with the sound of each shot, for films/make.py to cut together; or to a
+sheet if --every or --each was asked for.
 """
 import argparse, json, os, subprocess, sys
 from pathlib import Path
@@ -13,6 +14,7 @@ a.add_argument("film", type=Path)
 a.add_argument("--only", default="")
 a.add_argument("--every", type=int, default=1)
 a.add_argument("--size", default="1280x720")
+a.add_argument("--each", type=int, default=0, help="a quick look: this many pictures of every shot, and the world leaps between them")
 a.add_argument("--area", default="twinmoon_cove")
 a.add_argument("--program", default=str(HERE / "target/debug/mindtide"))
 a = a.parse_args()
@@ -23,6 +25,9 @@ names = [s["name"] for s in reel["shots"] if not a.only or s["name"] in a.only.s
 if not names:
     sys.exit("no such shot")
 out = HERE / "target/films" / film.name
+rate = reel.get("rate", 24)
+if a.each:
+    a.every = max(2, int(max(s["seconds"] for s in reel["shots"] if s["name"] in names) * rate / a.each))
 shots = out / ("look" if a.every > 1 else "pictures")
 shots.mkdir(parents=True, exist_ok=True)
 for n in names:
@@ -30,12 +35,13 @@ for n in names:
         old.unlink()
 env = dict(os.environ, MINDTIDE_REEL=str(film / "reel.json"), MINDTIDE_SHOTS=str(shots), MINDTIDE_OFFSCREEN=a.size,
            MINDTIDE_AREA=reel.get("area", a.area), MINDTIDE_EVERY=str(a.every), BEVY_ASSET_ROOT=str(HERE))
+if a.each:
+    env["MINDTIDE_SKIP"] = "1"
 env.setdefault("RUST_LOG", "warn,mindtide=info")
 if a.only:
     env["MINDTIDE_ONLY"] = a.only
 subprocess.run([a.program], cwd=HERE, env=env, check=True)
 
-rate = reel.get("rate", 24)
 for n in names:
     took = sorted(shots.glob(f"{n}-*.png"))
     wanted = -(-round(next(s for s in reel["shots"] if s["name"] == n)["seconds"] * rate) // a.every)
@@ -46,6 +52,4 @@ for n in names:
                         f"scale=640:-1,tile=3x{-(-len(took) // 3)}", "-frames:v", "1", "-update", "1", f"{out}/{n}-sheet.jpg"], check=True)
         print(f"{out}/{n}-sheet.jpg")
     else:
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(rate), "-i", f"{shots}/{n}-%04d.png",
-                        "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart", f"{out}/{n}.mp4"], check=True)
-        print(f"{out}/{n}.mp4")
+        print(f"{n}: {len(took)} pictures")

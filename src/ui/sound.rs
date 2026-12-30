@@ -107,6 +107,49 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
     }
 }
 
+/// All that was said in a shot of a film, by the second it was said, worked out into samples, left and right by turns:
+/// `seconds` of them, `from` seconds after the first. Without a sound card, and as slowly as it likes.
+pub fn record(said: Vec<(f64, ToUi)>, from: f64, seconds: f32) -> Vec<f32> {
+    const RATE: f32 = 48_000.0;
+    let long = from + seconds as f64;
+    let mut s = Synth::new(web_audio_api::context::OfflineAudioContext::new(2, (long * RATE as f64).ceil() as usize, RATE), 4242);
+    s.nature(Takes::asked(&Switches::default()));
+    s.set_volume(1.0);
+    let (mut t, mut next) = (0.0, 0);
+    while t < long {
+        s.tick(t);
+        let until = t + 0.04;
+        let now = next + said[next..].iter().take_while(|(at, _)| *at < until).count();
+        for (at, event) in &said[next..now] {
+            s.at(*at);
+            if let ToUi::Ways(ways) = event {
+                s.ways(ways.clone());
+            }
+        }
+        for (at, event) in &said[next..now] {
+            s.at(*at);
+            match *event {
+                ToUi::Sound { what, gain, way } => s.play(what, gain, way),
+                ToUi::Foot { what, gain, way, speed, landed, wet } => s.step(Foot { what, gain, way, speed, landed, wet }),
+                ToUi::Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors, rain, roof, wave_due, wave, gale } => {
+                    s.air(Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors, rain, roof, wave_due, wave, gale });
+                }
+                ToUi::Hum { what, gain, way } => s.hum(what, gain, way),
+                ToUi::Songs { birds } => s.songs(&birds),
+                ToUi::Splash { strength, off } => s.splash(strength, off),
+                ToUi::Happens { what, loud, off, old } => s.happens(what, loud, off, old),
+                ToUi::Knock { stone, mass, force, off, old } => s.knock(Knock { stone, mass, force, off, old }),
+                ToUi::Engine { power, burn, speed, near, way, inside, .. } => s.engine(Engine { power, burn, speed, near, way, inside }),
+                _ => {}
+            }
+        }
+        (t, next) = (until, now);
+    }
+    let sound = s.ctx.start_rendering_sync();
+    let (left, right) = (sound.get_channel_data(0), sound.get_channel_data(1));
+    left.iter().zip(right).skip((from * RATE as f64) as usize).flat_map(|(l, r)| [*l, *r]).collect()
+}
+
 const TICK: Duration = Duration::from_millis(40);
 const LOOK_AGAIN: Duration = Duration::from_secs(5);
 /// How long a card may keep a time of its own. One that was pulled out stands still, or takes

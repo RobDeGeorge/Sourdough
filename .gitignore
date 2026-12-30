@@ -22,3 +22,6 @@ assets/areas/*/tiles/
 /assets/areas/island_cove/
 # the kitchen of one house: names, addresses, folders
 /kitchen/settings.json
+# written by films/*/film.py
+/films/*/score.json
+/films/*/cuts.json
