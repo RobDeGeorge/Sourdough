@@ -428,6 +428,14 @@ struct Brook;
 
 /// So many directions round a pool, from +x towards +z. The same in `brook.wesl`.
 const WAYS: usize = 32;
+
+/// They go in even steps along a square stood on its corner, not along a circle: so the card needs no arc tangent.
+fn way(k: usize) -> Vec2 {
+    let d = k as f32 * 4.0 / WAYS as f32;
+    let (x, y) = if d < 2.0 { (1.0 - d, 1.0 - (d - 1.0).abs()) } else { (d - 3.0, (d - 3.0).abs() - 1.0) };
+    Vec2::new(x, y).normalize()
+}
+
 /// So far off, in metres, a hill still counts.
 const LOOKS_ROUND: f32 = 45.0;
 
@@ -435,23 +443,24 @@ const LOOKS_ROUND: f32 = 45.0;
 #[derive(Component)]
 struct Round(Vec3);
 
-/// The middle and the level of the water, then two directions to each: how far off the ground hides most of the sky there,
+/// The middle of the water, with how far off the walls are on the whole between, then two directions to each: how far off the ground hides most of the sky there,
 /// and how high it stands over the water. Nothing while some of the land has not come.
 fn round(middle: Vec3, high: impl Fn(Vec2) -> Option<f32>) -> Option<[Vec4; WAYS / 2 + 1]> {
     let mut ways = [Vec2::ZERO; WAYS];
-    for (k, way) in ways.iter_mut().enumerate() {
-        let to = Vec2::from_angle(k as f32 / WAYS as f32 * std::f32::consts::TAU);
+    for (k, wall) in ways.iter_mut().enumerate() {
+        let to = way(k);
         let mut off = 3.0;
-        *way = Vec2::new(off, 0.0);
+        *wall = Vec2::new(off, 0.0);
         while off < LOOKS_ROUND {
             let over = high(middle.xz() + to * off)? - middle.y;
-            if over / off > way.y / way.x {
-                *way = Vec2::new(off, over);
+            if over / off > wall.y / wall.x {
+                *wall = Vec2::new(off, over);
             }
             off += 0.5;
         }
     }
-    let mut told = [middle.extend(1.0); WAYS / 2 + 1];
+    let mean = ways.iter().map(|w| w.x).sum::<f32>() / WAYS as f32;
+    let mut told = [Vec4::new(middle.x, mean, middle.z, 1.0); WAYS / 2 + 1];
     for (two, pair) in told[1..].iter_mut().zip(ways.chunks(2)) {
         *two = pair[0].extend(pair[1].x).extend(pair[1].y);
     }
@@ -1166,7 +1175,11 @@ mod tests {
         // Ten metres of rock, eight metres off, on the side of +z; a bank a metre high all round.
         let land = |at: Vec2| Some(if at.y > 28.0 { 13.0 } else if at.distance(Vec2::new(5.0, 20.0)) > 6.0 { 4.0 } else { 2.0 });
         let told = round(Vec3::new(5.0, 3.0, 20.0), land).unwrap();
-        assert_eq!(told[0], Vec4::new(5.0, 3.0, 20.0, 1.0));
+        assert_eq!(told[0].xzw(), Vec3::new(5.0, 20.0, 1.0));
+        assert!((6.0..11.0).contains(&told[0].y), "{}", told[0].y);
+        for (k, to) in [(0, Vec2::X), (4, Vec2::ONE.normalize()), (8, Vec2::Y), (16, -Vec2::X), (20, -Vec2::ONE.normalize()), (24, -Vec2::Y)] {
+            assert!(super::way(k).distance(to) < 1e-5, "{k}: {}", super::way(k));
+        }
         let way = |k: usize| if k % 2 == 0 { told[1 + k / 2].xy() } else { told[1 + k / 2].zw() };
         assert!(way(8).distance(Vec2::new(8.5, 10.0)) < 0.6, "{}", way(8));
         assert!(way(24).distance(Vec2::new(6.5, 1.0)) < 0.6, "{}", way(24));
