@@ -25,6 +25,7 @@
   "nature_water": { "on": true, "what": "splashes, drips, oars and the water under a boat from the owner's own sound engine; off: ours, as before" },
   "nature_gull": { "on": true, "what": "the gulls' cries from the owner's own sound engine; off: ours, as before" },
   "songbirds": { "on": true, "what": "songbirds in the trees by day and an owl by night, from the owner's own sound engine" },
+  "hooks": { "on": true, "reload": true, "what": "the board of hooks in the keeper's big room: oilskins, gansey, scarf and cap, the driftwood bench under it and the sea boots; off: the old coat and boots on the other side of the doorway" },
   "smithy": { "on": true, "reload": true, "what": "the smithy in the workshop's shed: forge, bellows, anvil, tub and the rack for weapons" },
   "robots": { "on": true, "reload": true, "what": "the robots to practise on: they stagger, come apart, and put themselves together again" },
   "tent_in": { "on": true, "reload": true, "what": "the lighter groundsheet up to the cloth and what else lies in the tent; off: as it was on 27 December" },
