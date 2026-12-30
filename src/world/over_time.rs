@@ -3,7 +3,8 @@
 //!
 //! For that it must know of every dot where it was in the picture before, or things drag a trail. What is drawn beforehand
 //! says so itself (`painted_depth.wesl`). For all other solid things `fill_in` takes it that only the eye has moved
-//! (`left_out.wesl`). What one sees through has no word in this: water, smoke, rain, portals.
+//! (`left_out.wesl`). What one sees through has no word in this: water, fire and
+//! portals are smoothed all the same; rain, sparks, spray and smoke are drawn after it (`afterwards.rs`).
 //!
 //! `MINDTIDE_UPSCALE=67` draws two thirds as many dots each way and has the rest worked out: for measuring only. So are
 //! `motion` (only what is drawn beforehand says where it was, and the picture is smoothed as ever) and `filled` (that and `fill_in`).
@@ -46,8 +47,10 @@ mod without_nvidia {
 /// On the camera that smooths over time.
 #[derive(Component, Clone, Copy, ExtractComponent)]
 #[extract_app(RenderApp)]
-struct OverTime {
+pub(super) struct OverTime {
     fills: bool,
+    /// Not when only the work before it is measured.
+    pub smooths: bool,
 }
 
 pub struct OverTimePlugin;
@@ -99,13 +102,13 @@ fn choose(
         }
         if let (true, false, Some(fills)) = (over_time, has, only_part()) {
             info!("smoothing over time: only what it needs, filled in: {fills}");
-            commands.entity(camera).insert((OverTime { fills }, MotionVectorPrepass));
+            commands.entity(camera).insert((OverTime { fills, smooths: false }, MotionVectorPrepass));
         } else if over_time && !has && std::env::var("MINDTIDE_UPSCALE").as_deref() == Ok("own") {
             info!("smoothing over time: the engine's own");
-            commands.entity(camera).insert((OverTime { fills: true }, TemporalAntiAliasing::default()));
+            commands.entity(camera).insert((OverTime { fills: true, smooths: true }, TemporalAntiAliasing::default()));
         } else if over_time && !has {
             info!("smoothing over time: {:?}", quality());
-            commands.entity(camera).insert((OverTime { fills: true }, Upscaling { technique: Technique::Fsr, quality: quality(), sharpness: 0.0, reset: true }));
+            commands.entity(camera).insert((OverTime { fills: true, smooths: true }, Upscaling { technique: Technique::Fsr, quality: quality(), sharpness: 0.0, reset: true }));
         } else if !over_time && has {
             // Not all that came with it: the camera has its light and its depths for itself.
             commands.entity(camera).remove::<(OverTime, Upscaling, TemporalAntiAliasing, TemporalJitter, MipBias, MotionVectorPrepass)>();

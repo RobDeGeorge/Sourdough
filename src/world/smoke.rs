@@ -199,7 +199,7 @@ fn clear_air(
     commands.spawn((
         InArea,
         NotShadowCaster,
-        (NoFrustumCulling, NoAutoAabb),
+        (NoFrustumCulling, NoAutoAabb, super::afterwards::Afterwards),
         Mesh3d(air.mesh.clone()),
         MeshMaterial3d(materials.add(SmokeMaterial { unused: Vec4::ZERO })),
         Transform::default(),
