@@ -2181,11 +2181,6 @@ LAMPS = [
     ("house_hall", 9.05, 4.93, 1.42, (1.0, .65, .25), 30, .5), ("house_mara", 12.80, 5.45, 1.05, (1.0, .68, .28), 40, .5),
     ("house_bath", 9.40, 3.58, 1.50, (1.0, .70, .32), 26, .2),
 ]
-# Things to read: the name in lore.json, x, y, height, how near.
-FINDS = [
-    ("keeper_lamp_book", 3.65, 8.35, .80, 1.5), ("cove_drawing", 9.17, 5.06, 2.06, 1.3), ("height_marks", 7.20, 5.10, 1.30, 1.3),
-    ("tea_tin", 3.25, .44, 1.55, 1.3), ("pillow_note", 10.50, 3.10, .62, 1.5),
-]
 SHARES = {}  # a lamp stands on a piece that comes in a later pass
 
 
@@ -2278,8 +2273,6 @@ def main():
             _, _, x, y, z, turn, _ = PLACE[name]
             put(f"House_seat_{name}", None, spot(x, y, z, turn) @ Matrix.Translation((sx, sy, sz)), things, kind="seat", wide=wide).empty_display_size = 0.3
             seats += 1
-    for name, x, y, z, near in FINDS:
-        put(f"House_use_{name}", None, spot(x, y, z, 0), things, kind="interact", id=name, radius=near).empty_display_size = 0.2
 
     bpy.context.view_layer.update()
     wood = {"PBR_DockPlanks", "PBR_DarkTimber"}

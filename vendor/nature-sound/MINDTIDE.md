@@ -1,4 +1,4 @@
-The owner's own SoundEngine, its Rust core: `sound/rust` in Sourdough at commit 3d6cc45cf0748ff6367d45dc8adda1a3eb5a1dd6, 29 December 2026.
+The owner's own SoundEngine, its Rust core: `sound/rust` in Sourdough at commit a392b520689c59dad2857fa94dd2286c96f029ab, 29 December 2026.
 Only `src` and `packs`; not its Bevy plugin, which opens a sound card stream of its own: ours is fed by `src/ui/nature.rs`.
 Changed: `Cargo.toml` alone (no workspace, no profiles). Nothing in `src` or `packs`. Improve the engine in Sourdough, then copy it here again
 and write the new commit above. Nothing is pushed there from here.

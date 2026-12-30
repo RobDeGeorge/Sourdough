@@ -339,6 +339,11 @@ impl PaintedLight {
         self.surface.prints[..3].copy_from_slice(&runs);
     }
 
+    /// How much of the sky is shut out where a body stands, 0 to 1. In a place of the footprints too, after those of `spine`.
+    pub fn shut_in(&mut self, dark: f32) {
+        self.surface.prints[3].x = dark;
+    }
+
     /// Burning: black, with fire in the cracks.
     pub fn char_it(&mut self) {
         self.surface.kind.x = 10.0;

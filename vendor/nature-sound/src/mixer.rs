@@ -6,7 +6,7 @@ use crate::{
     dsp::{lerp, Drift, Lowpass, Pink, Rng, BLOCK, TAU},
     maker::Carriers,
     space::{Reverb, Space},
-    voices::{CueKind, Sound, Step, Voice},
+    voices::{Event, CueKind, Sound, Step, Voice},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::{collections::VecDeque, fmt, sync::Arc};
@@ -174,6 +174,7 @@ enum Command {
     Step(SoundId, Step, f64),
     Pop(SoundId, f64),
     Wave(SoundId, f64, f64),
+    Call(SoundId),
     Stop(SoundId),
     Listen(Listener),
     Hearing(Hearing),
@@ -281,6 +282,9 @@ impl Control {
         if let Some((s, lead)) = first {
             voice.foot(s, lead, false);
         }
+        if let Sound::Event(e) = sound {
+            voice.happen(e);
+        }
         self.next += 1;
         self.live.push(id);
         let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), ears: Ears::default(), past: [[0.0; EAR]; 2] };
@@ -290,7 +294,12 @@ impl Control {
 
     /// Starts a sound that goes on until it is stopped.
     pub fn play(&mut self, sound: Sound, place: Place) -> Result<SoundId, PlayError> {
-        self.start(sound, place, false, None)
+        self.start(sound, place, matches!(sound, Sound::Event(_)), None)
+    }
+
+    /// Something happens there, once: a splash, a drip. It ends by itself.
+    pub fn happen(&mut self, place: Place, event: Event) -> Result<SoundId, PlayError> {
+        self.start(Sound::Event(event), place, true, None)
     }
 
     /// A single footstep that belongs to nobody in particular. For someone who keeps walking, start a
@@ -324,6 +333,13 @@ impl Control {
     pub fn wave(&mut self, id: SoundId, due: f64, size: f32) {
         if self.waiting.is_empty() && due.is_finite() && size.is_finite() {
             let _ = self.out.push(Command::Wave(id, due.clamp(0.0, 30.0), size.clamp(0.0, 1.0) as f64));
+        }
+    }
+
+    /// A bird, an owl or a gull calls now.
+    pub fn call(&mut self, id: SoundId) {
+        if self.waiting.is_empty() {
+            let _ = self.out.push(Command::Call(id));
         }
     }
 
@@ -633,6 +649,13 @@ impl Mixer {
                     if let Some(e) = self.find(id) {
                         if e.awake {
                             e.voice.pop(0.0, a);
+                        }
+                    }
+                }
+                Command::Call(id) => {
+                    if let Some(e) = self.find(id) {
+                        if e.awake || e.fresh {
+                            e.voice.call();
                         }
                     }
                 }

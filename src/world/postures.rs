@@ -33,13 +33,19 @@ pub struct Plan {
     pub elbows: [Vec3; 2],
     /// Where the fingers point and the palm looks, and how much of that counts; else the hand goes on as the arm does.
     pub palms: [(Vec3, Vec3, f32); 2],
+    /// What a hand is closed round, an oar or a rung: where, and which way along it the thumb lies. It goes before the two above.
+    pub handles: [Option<(Vec3, Vec3)>; 2],
 }
+
+/// Where a handle goes through a closed right hand, from its wrist as the arm hangs; the thumb is ahead. The wardrobe is made with
+/// the arms spread, and everybody's are swung in by some twenty degrees: measured after that, bare and gloved (a test in whole.rs).
+pub(crate) const IN_FIST: Vec3 = Vec3::new(-0.036, -0.062, -0.012);
 
 impl Plan {
     fn new(turn: Quat) -> Self {
         let out = |arm: usize| turn * Vec3::new(side(arm) * 0.55, -1.0, 0.45);
         let ahead = |leg: usize| turn * Vec3::new(side(leg) * 0.12, 0.45, -1.0);
-        Self { turn, lean: [0.0; 3], head: turn, back: 0.0, ankles: [Vec3::ZERO; 2], soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2] }
+        Self { turn, lean: [0.0; 3], head: turn, back: 0.0, ankles: [Vec3::ZERO; 2], soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2], handles: [None; 2] }
     }
 }
 
@@ -125,6 +131,8 @@ pub fn climbs(frame: Transform, ladder: &Ladder, eye: Vec3, high: f32) -> Plan {
         let shoulder = eye + turn * Vec3::new(side(limb) * 0.17, -0.27, 0.06);
         let to = frame.transform_point(hand + Vec3::new(-0.09, -0.03, side(limb) * 0.19)) - shoulder;
         plan.hands[limb] = Some(shoulder + to.clamp_length_max(0.56));
+        let rung = frame.transform_point(hand + Vec3::Z * side(limb) * 0.13) - shoulder;
+        plan.handles[limb] = Some((shoulder + rung.clamp_length_max(0.62), frame.rotation * Vec3::NEG_Z * side(limb)));
     }
     plan
 }
@@ -243,6 +251,18 @@ pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) 
         let low = out.arm_to(rest, arm, wrist, plan.elbows[arm], chest);
         // Flat on the thigh, or round what it holds.
         out.turn[hand] = low;
+        if let Some((at, thumb)) = plan.handles[arm] {
+            // The hand turns with the handle and goes on as the fore-arm does; how that lies hangs on where the wrist is.
+            let made = Vec3::new(side(arm) * 0.23, -0.97, 0.0).normalize();
+            let mut low = low;
+            for _ in 0..3 {
+                let turn = aim(Vec3::NEG_Z, made, thumb, low * made);
+                (out.at[half], out.at[upper]) = (shoulder, shoulder);
+                low = out.arm_to(rest, arm, at - turn * (IN_FIST * Vec3::new(side(arm), 1.0, 1.0)), plan.elbows[arm], chest);
+                out.turn[hand] = turn;
+            }
+            continue;
+        }
         let (fingers, palm, much) = plan.palms[arm];
         if much > 0.0 {
             // As the arm hangs the fingers point down and a little out, and the palm looks at the thigh.
