@@ -21,6 +21,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::curtain::{QUIET, Waiting};
 use super::folk::Person;
+use super::flesh::{InSocket, SkinOf};
 use super::skin::{LAYERS, Layers, Painted, Wish, paint, skin_tone, strands};
 use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
 use super::someone::{HEADS, linear};
@@ -635,7 +636,7 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
     match (piece.dye, coat) {
         (Dye::Skin, Some([skin, relief, _])) if piece.called == "Head" => {
             (paint.base_color_texture, paint.normal_map_texture) = (Some(skin.clone()), Some(relief.clone()));
-            (paint.metallic_roughness_texture, paint.perceptual_roughness, paint.metallic) = (shine.cloned(), 1.18, 0.0);
+            (paint.metallic_roughness_texture, paint.perceptual_roughness, paint.metallic) = (shine.cloned(), 1.18, 0.0); // its blue is how strong the shine is, for skin.wesl alone: `dressed` in painted.rs lets it through
             // Skin mirrors less than most things: else a lamp draws a white line down a dark nose.
             paint.reflectance = 0.34;
         }
@@ -701,7 +702,12 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
             }
         } else if let Some(mesh) = mesh {
             let (shape, paint) = (meshes.add(mesh), paints.add(paint));
-            let entity = commands.spawn((ChildOf(sitter), LAYER, NoFrustumCulling, Mesh3d(shape.clone()), MeshMaterial3d(paint.clone()), Transform::default())).id();
+            let entity = commands.spawn((ChildOf(sitter), LAYER, NoFrustumCulling, Mesh3d(shape.clone()), Transform::default())).id();
+            match piece.dye {
+                Dye::Skin => commands.entity(entity).insert(SkinOf(paint.clone())),
+                Dye::Eye => commands.entity(entity).insert((SkinOf(paint.clone()), InSocket)),
+                _ => commands.entity(entity).insert(MeshMaterial3d(paint.clone())),
+            };
             bench.worn.insert(key, Worn { entity, shape, paint });
         }
     }

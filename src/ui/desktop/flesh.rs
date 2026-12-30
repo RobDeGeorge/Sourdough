@@ -1,0 +1,68 @@
+//! The skin of whoever stands on the character page, lit as skin is in the game (`skin.wesl`), not as a painted board.
+//! Whoever puts a piece of skin there gives it `SkinOf` in place of a material; it gets its own from here.
+
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::prelude::*;
+use bevy::render::render_resource::AsBindGroup;
+use bevy::shader::ShaderRef;
+
+use crate::switches::Switches;
+
+type Flesh = ExtendedMaterial<StandardMaterial, Lit>;
+
+/// Matches `says` in assets/shaders/page_skin.wesl: with the new light, and whether it is an eye.
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+struct Lit {
+    #[uniform(100)]
+    says: Vec4,
+}
+
+impl MaterialExtension for Lit {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/page_skin.wesl".into()
+    }
+}
+
+/// The paint this piece of skin has by itself: its colours, its relief, where it shines.
+#[derive(Component)]
+pub(super) struct SkinOf(pub Handle<StandardMaterial>);
+
+/// An eyeball among them: brow, nose and cheek stand round it and keep light off.
+#[derive(Component)]
+pub(super) struct InSocket;
+
+pub(super) struct FleshPlugin;
+
+impl Plugin for FleshPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(MaterialPlugin::<Flesh>::default()).add_systems(PostUpdate, wear);
+    }
+}
+
+fn wear(
+    mut commands: Commands,
+    switches: Res<Switches>,
+    skins: Query<(Entity, &SkinOf, Option<&MeshMaterial3d<Flesh>>, Has<InSocket>)>,
+    paints: Res<Assets<StandardMaterial>>,
+    mut changed: MessageReader<AssetEvent<StandardMaterial>>,
+    mut flesh: ResMut<Assets<Flesh>>,
+    mut was: Local<bool>,
+) {
+    let on = switches.on("new_skin");
+    let turned = *was != on;
+    *was = on;
+    let new: Vec<_> = changed.read().filter_map(|e| if let AssetEvent::Modified { id } = e { Some(*id) } else { None }).collect();
+    for (piece, of, has, eye) in &skins {
+        if has.is_some() && !turned && !new.contains(&of.0.id()) {
+            continue;
+        }
+        let Some(mut base) = paints.get(&of.0).cloned() else { continue };
+        // The blue of that picture is how strong skin shines; the shader takes it from where metal would be.
+        base.metallic = if base.metallic_roughness_texture.is_some() { 1.0 } else { 0.0 };
+        let made = Flesh { base, extension: Lit { says: Vec4::new(f32::from(on), f32::from(eye), 0.0, 0.0) } };
+        match has {
+            Some(own) => _ = flesh.insert(own.id(), made),
+            None => _ = commands.entity(piece).insert(MeshMaterial3d(flesh.add(made))),
+        }
+    }
+}

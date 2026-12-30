@@ -23,6 +23,7 @@ use super::needles::solid;
 use super::slates;
 use crate::area::CurrentArea;
 use crate::state::AppState;
+use crate::switches::Switches;
 
 pub type Painted = ExtendedMaterial<StandardMaterial, PaintedLight>;
 
@@ -139,7 +140,7 @@ impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
         #[allow(clippy::let_and_return)]
-        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.x == 0.0 && kind.w == 0.0, lamps: paint.lamps };
+        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: paint.surface.is_skin(), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.x == 0.0 && kind.w == 0.0, lamps: paint.lamps };
         #[cfg(feature = "measure")]
         let new = if crate::measure::old_kinds() { Self { kind: TOLD, usual: false, lamps: true, ..new } } else { new };
         new
@@ -187,6 +188,10 @@ pub struct Surface {
 }
 
 impl Surface {
+    fn is_skin(&self) -> bool {
+        self.kind.x == 0.0 && matches!(self.kind.w, 6.0 | BENDS_SKIN)
+    }
+
     /// It glows by what it is told, not by the nearest of the area's lamps.
     pub fn by_itself(&mut self) {
         self.kind.w = 0.0;
@@ -510,7 +515,25 @@ impl Plugin for PaintedPlugin {
             .init_resource::<Unspared>()
             .add_systems(PreStartup, |mut images: ResMut<Assets<Image>>| _ = images.insert(CORNERS.id(), corners()))
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
+            .add_systems(Update, light_skin)
             .add_observer(paint_scene);
+    }
+}
+
+/// Skin with a sun of its own or without, `new_skin` in assets/switches.json: told to every skin there is and every one that comes.
+fn light_skin(switches: Res<Switches>, mut came: MessageReader<AssetEvent<Painted>>, mut painted: ResMut<Assets<Painted>>, mut was: Local<Option<bool>>) {
+    let on = switches.on("new_skin");
+    let new: Vec<AssetId<Painted>> = came.read().filter_map(|e| if let AssetEvent::Added { id } = e { Some(*id) } else { None }).collect();
+    let which = if *was == Some(on) { new } else { painted.ids().collect() };
+    *was = Some(on);
+    let says = if on { 1.0 } else { 0.0 };
+    for id in which {
+        // Looked at first: whatever is taken to be changed goes to the card again.
+        if painted.get(id).is_some_and(|p| p.extension.surface.is_skin() && p.extension.surface.prints[3].y != says)
+            && let Some(mut paint) = painted.get_mut(id)
+        {
+            paint.extension.surface.prints[3].y = says;
+        }
     }
 }
 
@@ -566,6 +589,10 @@ pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea
         base.metallic_roughness_texture = None;
         base.metallic = 0.0;
         base.perceptual_roughness = 0.88;
+    }
+    if name.starts_with("PaintSkin") && base.metallic_roughness_texture.is_some() {
+        // No metal: the blue of that picture is how strong skin shines, and skin.wesl takes it from here.
+        base.metallic = 1.0;
     }
     let mut extension = PaintedLight::new(area, kind);
     extension.surface.kind.w = match name {

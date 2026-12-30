@@ -1,0 +1,76 @@
+// People's skin on the character page. That room has its own lamps and none of the world's air, so all it takes from
+// the world is the skin itself: skin.wesl, the same as in the game. Used by src/ui/desktop/flesh.rs.
+import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
+import bevy_pbr::render::mesh_view_bindings::{view, lights, clustered_lights};
+import bevy_pbr::render::mesh_view_types::{POINT_LIGHT_FLAGS_SHADOWS_ENABLED_BIT, POINT_LIGHT_FLAGS_SPOT_LIGHT_Y_NEGATIVE};
+import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
+import bevy_pbr::render::pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing};
+import bevy_pbr::render::clustered_forward;
+import bevy_pbr::render::shadows::fetch_spot_shadow;
+import bevy_pbr::render::mesh_functions::get_world_from_local;
+import super::skin::{eye_by, into_socket, red_edge, skin_by, skin_here};
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> says: vec4<f32>; // x: 1 with the new light, 0 with the engine's; y: 1 for an eyeball
+
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    var it = pbr_input_from_standard_material(in, is_front);
+    let made = it.material.metallic;
+    it.material.metallic = 0.0;
+    var out: FragmentOutput;
+    let smooth_n = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
+    let flesh = skin_here(in.world_position.xyz, smooth_n, made);
+    if says.x < 0.5 {
+        out.color = main_pass_post_lighting_processing(it, apply_pbr_lighting(it));
+        return out;
+    }
+    let body = it.material.base_color.rgb;
+    // Nobody here has their head turned from their body, so the piece itself says which way the face looks: to its -z.
+    let stands = get_world_from_local(in.instance_index);
+    let ahead = -normalize(stands[2].xyz);
+    let up = normalize(stands[1].xyz);
+    let right = normalize(stands[0].xyz);
+    let nose = right * -sign(dot(in.world_position.xyz - stands[3].xyz, right));
+    let eye = says.y > 0.5;
+    var sum = vec3<f32>(0.0);
+    let view_z = (view.view_from_world * in.world_position).z;
+    let near = clustered_forward::unpack_clusterable_object_index_ranges(clustered_forward::view_fragment_cluster_index(it.frag_coord.xy, view_z, it.is_orthographic));
+    for (var i = near.first_point_light_index_offset; i < near.first_rect_light_index_offset; i++) {
+        let id = clustered_forward::get_clusterable_object_id(i);
+        let lamp = &clustered_lights.data[id];
+        let to = (*lamp).position_radius.xyz - in.world_position.xyz;
+        let d2 = max(dot(to, to), 0.0001);
+        let part = d2 * (*lamp).color_inverse_square_range.w;
+        if part >= 1.0 { continue; }
+        let l = to * inverseSqrt(d2);
+        var gives = (1.0 - part * part) * (1.0 - part * part) / d2;
+        var open = vec3<f32>(1.0);
+        // The lamps at the sides throw no shadow and shine in under the brow: less of a mirror for them, or it is eye shadow.
+        var gleam = 0.5;
+        if i >= near.first_spot_light_index_offset {
+            var way = vec3<f32>((*lamp).light_custom_data.x, 0.0, (*lamp).light_custom_data.y);
+            gleam = 1.0;
+            way.y = sqrt(max(0.0, 1.0 - way.x * way.x - way.z * way.z));
+            if ((*lamp).flags & POINT_LIGHT_FLAGS_SPOT_LIGHT_Y_NEGATIVE) != 0u { way.y = -way.y; }
+            let cone = clamp(dot(-way, l) * (*lamp).light_custom_data.z + (*lamp).light_custom_data.w, 0.0, 1.0);
+            gives *= cone * cone;
+            if gives > 0.0 && ((*lamp).flags & POINT_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+                // As under the sun: where skin just turns away its own shadow does not count, and a shadow's edge is red.
+                let asked = in.world_position.xyz + l * (0.012 * (1.0 - smoothstep(-0.05, 0.25, dot(smooth_n, l))));
+                let lit = fetch_spot_shadow(id, vec4<f32>(asked, 1.0), smooth_n, (*lamp).shadow_map_near_z, it.frag_coord.xy);
+                open = red_edge(lit);
+            }
+        }
+        if gives <= 0.0 { continue; }
+        if eye {
+            sum += eye_by((*lamp).color_inverse_square_range.rgb * gives * open * into_socket(l, ahead, up, nose), body, it.N, l, it.V);
+            continue;
+        }
+        var by = flesh;
+        by.strong *= gleam;
+        sum += skin_by((*lamp).color_inverse_square_range.rgb * gives, open, by, body, it.N, smooth_n, l, it.V);
+    }
+    sum += lights.ambient_color.rgb * body * it.diffuse_occlusion * select(1.0, 0.6, eye);
+    out.color = main_pass_post_lighting_processing(it, vec4<f32>(sum * view.exposure, it.material.base_color.a));
+    return out;
+}
