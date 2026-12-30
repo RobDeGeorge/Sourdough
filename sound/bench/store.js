@@ -73,6 +73,13 @@ export class Store {
     this.loaded.set(file, cut);
     return file;
   }
+  /** The same path if it lies in the references folder, wherever links in it lead. For when others than this computer can ask. */
+  inReferences(at) {
+    let real = null;
+    try { real = fs.realpathSync(path.resolve(this.references, at)); } catch { /* not there: the same answer, so that nobody learns what is */ }
+    if (!real || !real.startsWith(fs.realpathSync(this.references) + path.sep)) throw new Error('this bench is open to the network, so it only reads files that lie in its references folder');
+    return real;
+  }
   addReferenceFile(at, name) {
     if (!fs.existsSync(at)) throw new Error(`there is no file ${at}`);
     let bytes = fs.readFileSync(at);

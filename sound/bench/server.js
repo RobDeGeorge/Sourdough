@@ -13,6 +13,9 @@ import { match } from './web/match.js';
 import { HERE, Store, core, dress } from './store.js';
 import { answer, tools } from './tools.js';
 
+/** Whether only this computer can reach that address. */
+const alone = listen => listen === 'localhost' || listen === '::1' || /^127\./.test(listen);
+
 export const PORT = 8811;
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', wasm: 'application/wasm', json: 'application/json', svg: 'image/svg+xml', ttf: 'font/ttf' };
 
@@ -23,13 +26,16 @@ export function serve({ port = PORT, listen = '127.0.0.1', data = HERE } = {}) {
   const tell = o => { const line = `data: ${JSON.stringify(o)}\n\n`; for (const p of pages) p.write(line); };
   let by = null;
   bench.heard = () => tell({ type: 'state', by, state: bench.state() });
-  const all = tools({ bench, store, tell, pages: () => pages.size });
+  const all = tools({ bench, store, tell, pages: () => pages.size, near: alone(listen) });
   const beat = setInterval(() => { for (const p of pages) p.write(': still here\n\n'); }, 20000);
 
   /** Only this page may talk to it: another site open in the same browser could try to. A name could be pointed here by anybody, a number cannot. */
   const ours = req => {
     const host = req.headers.host ?? '', name = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
     if (name !== 'localhost' && !net.isIP(name)) return false;
+    // A picture or a script on a foreign page asks without an origin, but the browser says where it comes from. A link to the page itself may be followed.
+    const from = req.headers['sec-fetch-site'] ?? 'none', link = req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document' && req.url.split('?')[0] === '/';
+    if (from !== 'none' && from !== 'same-origin' && !link) return false;
     return !req.headers.origin || req.headers.origin === `http://${host}`;
   };
   const body = (req, most = 1 << 21) => new Promise((yes, no) => {
