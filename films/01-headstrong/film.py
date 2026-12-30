@@ -4,7 +4,7 @@ from kit import *
 f = Film(__file__, bpm=120)
 X, Y, Z = -2.0, 1.05, -14.7      # where he stands, on the end of the dock; he looks ashore, the sun goes down behind him
 SUN = 19.75
-look = dict(bars=1, corners=0.5, warmth=0.12, colour=1.12)
+look = dict(bars=1, corners=0.4, warmth=0.08, colour=1.1, exposure=0.35)
 
 
 def card(name, text, seconds, size=0.105, **k):
@@ -19,7 +19,7 @@ him = [[0, X, Y, Z, 180]]
 
 # 1. The sea, and three words.
 f.shot("sea", 3.5, [[0, -2, 3.0, -64], [3.5, -2, 2.0, -46]], [[0, -2, 3.2, -10], [3.5, -2, 2.6, -10]], hour=SUN - 0.15, fov=38, **look,
-       titles=[dict(text="IN A WORLD", **{"from": 0.8}, to=3.2, size=0.105, spaced=0.16, weight=600, soft=0.35, grows=0.06, at=[0.5, 0.36], colour=[1.0, 0.90, 0.74, 1.0])],
+       titles=[dict(text="IN A WORLD", **{"from": 0.8}, to=3.2, size=0.105, spaced=0.16, weight=600, soft=0.35, grows=0.06, at=[0.5, 0.70], colour=[1.0, 0.90, 0.74, 1.0])],
        fade=[[0, 1], [1.0, 0]], gain=0.7)
 # 2. Feet.
 f.shot("feet", 2.5, [[0, -1.15, 1.22, -8.4], [2.5, -1.15, 1.25, -8.9]], [[0, -2.0, 1.35, -9.6], [2.5, -2.0, 1.4, -10.6]], hour=SUN, fov=42, **look,
@@ -44,14 +44,14 @@ drop = bounce(FALLS, 0, 1.505, -0.02, -0.28, 0.9, -0.50, 0.10, (-3.0, 0.8, 5.5),
 rest = drop[-1]
 f.shot("face", 3.0 + 4.2, [[0, -2.0, 2.50, Z + 1.9], [3.0, -2.0, 2.62, Z + 1.12], [3.3, -2.0, 2.62, Z + 1.12]], [[0, X, 2.55, Z], [3.0, X, 2.63, Z]], hour=SUN, fov=36, cut=False,
        settle=2.0, robots=[dict(stands=him, **hero, bends=dict(Head=[[0, 0.02, 0, 0], [2.3, 0.02, 0, 0], [2.92, 0.0, 0, 0.34]]), fire=[[0, 1.4], [3, 2.4]], free=dict(Head=[*drop, [40, *drop[-1][1:]]]))],
-       titles=[dict(text="NOTHING CAN BREAK HIM", **{"from": 0.7}, to=2.75, size=0.085, spaced=0.13, weight=600, soft=0.2, grows=0.05, at=[0.5, 0.74], colour=[1.0, 0.90, 0.74, 1.0])], **look)
+       titles=[dict(text="NOTHING CAN BREAK HIM", **{"from": 0.7}, to=2.75, size=0.085, spaced=0.13, weight=600, soft=0.2, grows=0.05, at=[0.5, 0.80], colour=[1.0, 0.90, 0.74, 1.0])], **look)
 f.cut("face", 0, 3.25, [[0, 0.5], [2.9, 0.3], [3.0, 1]])
 
 # From here on nobody plays any music.
-plain = dict(bars=1, corners=0.25)
+plain = dict(bars=1, corners=0.2, exposure=0.25)
 head = [round(v, 4) for v in rest[1:]]
 wx, wz = X - head[0], Z - head[2]          # where it lies, in the world: he looks to +z
-f.shot("drop", 5.0, [-3.05, 1.75, Z + 4.4], [-1.95, 1.72, Z], hour=SUN, fov=38, **plain, gain=1.3, cut=False,
+f.shot("drop", 5.0, [-3.0, 1.85, Z + 4.6], [-1.85, 2.0, Z], hour=SUN, fov=40, **plain, gain=1.3, cut=False,
        robots=[dict(stands=him, steps=0, fire=[[0, 1.6], [3.2, 1.6], [3.5, 0.8]],
                     left=[[0, *HIPS_L, 1], [3.3, *HIPS_L, 1], [4.0, -0.42, 0.86, -0.12, 1]], right=[[0, *HIPS_R, 1], [3.6, *HIPS_R, 1], [4.3, 0.42, 0.86, -0.12, 1]],
                     free=dict(Head=[[round(k[0] - FALLS, 4), *k[1:]] for k in drop] + [[40, *head]]))],
@@ -60,7 +60,7 @@ f.cut("drop", 0.2, 5.0, 1.3)
 # What the head sees of it.
 gone = {"Head": [[-9, 0, -5, 0, 0, 0, 0], [60, 0, -5, 0, 0, 0, 0]]}
 pat = [0.0, 1.80, -0.02]
-f.shot("pov", 5.0, [wx, 1.16, wz], [[0, X, 2.05, Z], [5.0, X, 2.05, Z]], hour=SUN, fov=58, roll=[[0, 74], [2, 74], [5, 71]], bars=1, corners=0.9, gain=1.3,
+f.shot("pov", 5.0, [wx + 0.1, 1.22, Z + 1.75], [[0, X, 2.2, Z], [5.0, X, 2.2, Z]], hour=SUN, fov=66, roll=[[0, 62], [2, 62], [5, 59]], bars=1, corners=0.8, exposure=0.7, gain=1.3,
        robots=[dict(stands=him, steps=0, free=gone, fire=[[0, 0.8], [2.7, 0.8], [2.8, 2.6], [3.6, 1.3]],
                     left=[[0, -0.42, 0.86, -0.12, 1], [0.5, -0.42, 0.86, -0.12, 1], [1.05, -0.12, 1.86, -0.18, 1], [1.3, -0.08, 1.72, -0.12, 1], [1.55, -0.14, 1.90, -0.18, 1], [1.8, -0.06, 1.70, -0.10, 1], [2.3, -0.10, 1.74, -0.10, 1], [3.9, -0.10, 1.74, -0.10, 1], [4.6, -0.42, 0.86, -0.15, 1]],
                     right=[[0, 0.42, 0.86, -0.12, 1], [1.5, 0.42, 0.86, -0.12, 1], [2.05, 0.12, 1.88, -0.15, 1], [2.25, 0.05, 1.71, -0.10, 1], [2.45, 0.14, 1.88, -0.15, 1], [2.7, 0.07, 1.73, -0.10, 1], [3.8, 0.07, 1.73, -0.10, 1], [4.4, 0.42, 0.86, -0.15, 1]],
@@ -69,7 +69,7 @@ f.shot("pov", 5.0, [wx, 1.16, wz], [[0, X, 2.05, Z], [5.0, X, 2.05, Z]], hour=SU
 # He looks for it.
 hx, hy, hz = head[0], head[1], head[2]
 low = [0, -0.42, 0.05]
-f.shot("grope", 5.5, [[0, 1.25, 1.62, Z + 1.9], [5.5, 1.05, 1.6, Z + 1.7]], [[0, -1.95, 1.62, Z + 0.4]], hour=SUN, fov=38, **plain, gain=1.3,
+f.shot("grope", 5.5, [[0, -4.9, 1.75, Z + 1.9], [5.5, -4.7, 1.72, Z + 1.75]], [[0, -1.9, 1.72, Z + 0.3]], hour=SUN, fov=40, **plain, gain=1.3,
        robots=[dict(stands=him, steps=0, fire=0.9 and [[0, 0.9]],
                     off=[[0, 0, 0, 0], [0.8, *low], [4.3, *low], [5.3, 0, 0, 0]],
                     bends=dict(Chest=[[0, -0.1, 0, 0], [0.8, -1.0, 0, 0], [1.6, -1.0, 0.35, 0], [2.4, -1.0, -0.35, 0], [3.2, -1.05, 0.1, 0], [4.3, -1.05, 0.1, 0], [5.3, 0, 0, 0]]),
@@ -79,7 +79,7 @@ f.shot("grope", 5.5, [[0, 1.25, 1.62, Z + 1.9], [5.5, 1.05, 1.6, Z + 1.7]], [[0,
        cues=[[1.0, "knock_light", 0.8, [-2.4, 1.1, Z + 0.5]], [1.45, "knock_light", 0.8, [-2.5, 1.1, Z + 0.4]], [2.0, "knock_light", 0.8, [-2.4, 1.1, Z + 0.6]], [2.8, "rung", 1.0, [wx, 1.2, wz]], [4.25, "joint", 0.9, [X, 1.6, Z]]])
 # And puts it on.
 BACK = [0, 1.505, -0.02, 0, math.pi, 0]
-f.shot("back", 4.5, [-2.35, 1.95, Z + 3.0], [X, 2.2, Z], hour=SUN, fov=38, **plain, gain=1.3,
+f.shot("back", 4.5, [-2.35, 1.95, Z + 3.1], [X, 2.38, Z], hour=SUN, fov=42, **plain, gain=1.3,
        robots=[dict(stands=him, steps=0, fire=[[0, 0.9], [1.35, 0.9], [1.45, 2.4], [2.2, 1.2], [3.3, 1.2], [3.5, 2.2]],
                     left=[[0, -0.20, 1.25, -0.42, 1], [0.8, -0.14, 1.98, -0.30, 1], [1.3, -0.13, 1.86, -0.10, 1], [1.7, -0.13, 1.86, -0.10, 1], [2.3, *HIPS_L, 1]],
                     right=[[0, 0.42, 0.86, -0.12, 1], [0.8, 0.14, 1.98, -0.30, 1], [1.3, 0.13, 1.86, -0.10, 1], [1.7, 0.13, 1.86, -0.10, 1], [2.3, *HIPS_R, 1], [3.1, *HIPS_R, 1], [3.45, 0.50, 1.35, -0.48, 1], [3.6, 0.50, 1.38, -0.48, 1]],
