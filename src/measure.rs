@@ -5,7 +5,7 @@
 
 use std::sync::Mutex;
 
-use bevy::camera::visibility::ViewVisibility;
+use bevy::camera::visibility::{RenderLayers, ViewVisibility};
 use bevy::core_pipeline::core_3d::{AlphaMask3d, Opaque3d, Transparent3d};
 use bevy::core_pipeline::prepass::{AlphaMask3dPrepass, Opaque3dPrepass};
 use bevy::diagnostic::DiagnosticsStore;
@@ -16,6 +16,12 @@ use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::render_phase::{BinnedPhaseItem, ViewBinnedRenderPhases, ViewSortedRenderPhases};
 use bevy::render::{Render, RenderApp, RenderSystems};
 
+use crate::world::painted::Painted;
+
+/// What is left out at the spot one stands at: ground, leaves, grass, rock, bark, people (all other paint), other (what has no
+/// such paint: water, sky, smoke, glass), shadows.
+pub static WITHOUT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 /// The spot that is being counted just now.
 pub static COUNTS: Mutex<Option<String>> = Mutex::new(None);
 
@@ -23,13 +29,63 @@ pub struct MeasurePlugin;
 
 impl Plugin for MeasurePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(RenderDiagnosticsPlugin).add_systems(Last, card);
+        app.add_plugins(RenderDiagnosticsPlugin).add_systems(Last, card).add_systems(PostUpdate, leave_out.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(
                 Render,
                 (goes::<Opaque3dPrepass>, goes::<AlphaMask3dPrepass>, goes::<Shadow>, goes::<Opaque3d>, goes::<AlphaMask3d>, sorted).in_set(RenderSystems::Cleanup),
             );
         }
+    }
+}
+
+#[derive(Component)]
+struct LeftOut(Option<RenderLayers>);
+
+fn sort_of(number: f32) -> &'static str {
+    match number as i32 {
+        1 => "ground",
+        2 => "leaves",
+        3 => "grass",
+        4..=7 => "rock",
+        9 => "bark",
+        _ => "people",
+    }
+}
+
+fn leave_out(
+    mut commands: Commands,
+    paints: Res<Assets<Painted>>,
+    things: Query<(Entity, Option<&MeshMaterial3d<Painted>>, Option<&RenderLayers>, Option<&LeftOut>), With<Mesh3d>>,
+    mut suns: Query<&mut DirectionalLight>,
+    mut lamps: Query<&mut PointLight>,
+    mut lit: Local<Option<Vec<bool>>>,
+) {
+    let without = WITHOUT.lock().unwrap().clone();
+    for (thing, paint, layers, left) in &things {
+        let sort = paint.map_or("other", |p| paints.get(&p.0).map_or("people", |p| sort_of(p.extension.number())));
+        match (without.iter().any(|w| w == sort), left) {
+            (true, None) => {
+                commands.entity(thing).insert((LeftOut(layers.cloned()), RenderLayers::none()));
+            }
+            (false, Some(LeftOut(was))) => {
+                let mut thing = commands.entity(thing);
+                thing.remove::<LeftOut>();
+                match was {
+                    Some(was) => thing.insert(was.clone()),
+                    None => thing.remove::<RenderLayers>(),
+                };
+            }
+            _ => {}
+        }
+    }
+    let dark = without.iter().any(|w| w == "shadows");
+    if dark {
+        lit.get_or_insert_with(|| suns.iter().map(|s| s.shadow_maps_enabled).collect());
+        suns.iter_mut().for_each(|mut s| s.shadow_maps_enabled = false);
+        lamps.iter_mut().for_each(|mut l| l.shadow_maps_enabled = false);
+    } else if let Some(were) = lit.take() {
+        suns.iter_mut().zip(were).for_each(|(mut s, was)| s.shadow_maps_enabled = was);
     }
 }
 

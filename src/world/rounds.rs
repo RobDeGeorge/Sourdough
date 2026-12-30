@@ -89,6 +89,10 @@ struct Spot {
     /// Clap as the counting begins, and say what the dearest fifth of a second cost.
     #[serde(default)]
     clap: bool,
+    /// Left out there, to see what it costs: `measure::leave_out`.
+    #[cfg(feature = "measure")]
+    #[serde(default)]
+    without: Vec<String>,
 }
 
 #[derive(Resource)]
@@ -178,6 +182,10 @@ fn go_round(
         if let Some([x, y, z, bow]) = spot.ship {
             let off = origin.here(IVec2::ZERO);
             ships.iter_mut().for_each(|mut ship| ship.park([x + off.x, y, z + off.y, bow]));
+        }
+        #[cfg(feature = "measure")]
+        {
+            *crate::measure::WITHOUT.lock().unwrap() = spot.without.clone();
         }
         wolf.0 = spot.wolf.clone().filter(|w| !w.flees);
         ask.write(ToGame::Weather { kind: spot.weather });

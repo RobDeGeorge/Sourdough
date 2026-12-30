@@ -41,13 +41,15 @@ fn pebble(at: vec2<f32>, share: f32) -> vec3<f32> {
             let size = 0.24 + 0.30 * corner(c + 401.0);
             // Some worn round, some still with corners, none of them even.
             let flat = abs(own);
-            let r = mix(length(own), max(max(flat.x, flat.y), (flat.x + flat.y) * 0.74), 0.25 + 0.7 * a) / size
-                * (1.0 + 0.20 * noise2(off / size * 1.3 + c * 7.0) + 0.09 * noise2(off / size * 3.7 + c * 5.0));
+            let plain = mix(length(own), max(max(flat.x, flat.y), (flat.x + flat.y) * 0.74), 0.25 + 0.7 * a) / size;
+            // Too far off to be seen here, however uneven it is: six of nine. All that follows is dear.
+            if plain * 0.71 >= 1.28 { continue; }
+            let r = plain * (1.0 + 0.20 * noise2(off / size * 1.3 + c * 7.0) + 0.09 * noise2(off / size * 3.7 + c * 5.0));
             let there = 1.0 - smoothstep(0.86, 1.0, r);
             let shade = (1.0 - smoothstep(0.9, 1.28, r)) * (1.0 - there);
-            // Round on top, and lit from one side.
-            let light = (0.45 + 0.85 * b) * (1.0 - 0.28 * r * r * r - 0.18 * (off.x + off.y) / size) * (0.80 + 0.40 * some(at * 4.7 + c));
             if there > best.z {
+                // Round on top, and lit from one side.
+                let light = (0.45 + 0.85 * b) * (1.0 - 0.28 * r * r * r - 0.18 * (off.x + off.y) / size) * (0.80 + 0.40 * some(at * 4.7 + c));
                 best = vec3<f32>(light, best.y, there);
             }
             best.y = max(best.y, shade);

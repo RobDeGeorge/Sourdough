@@ -1477,6 +1477,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
         }
     }
+    // Only in a measuring build (src/measure.rs): no paint at all, to see what it costs.
+    @if(PLAIN) {
+        var plain: FragmentOutput;
+        plain.color = vec4<f32>(0.10, 0.13, 0.08, 1.0);
+        return plain;
+    }
     var pbr = pbr_input_from_standard_material(in, is_front);
     pbr.material.base_color = alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
     let p = in.world_position.xyz;

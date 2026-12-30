@@ -72,7 +72,7 @@ pub mod mullein;
 mod order;
 mod orders;
 pub mod origin;
-mod painted;
+pub mod painted;
 pub use painted::Unspared;
 mod people;
 mod ripples;

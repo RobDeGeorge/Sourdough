@@ -344,6 +344,12 @@ impl PaintedLight {
         self.surface.prints[3].x = dark;
     }
 
+    /// What it is, by the numbers of painted.wesl.
+    #[cfg(feature = "measure")]
+    pub fn number(&self) -> f32 {
+        self.surface.kind.x
+    }
+
     /// Burning: black, with fire in the cracks.
     pub fn char_it(&mut self) {
         self.surface.kind.x = 10.0;
@@ -389,6 +395,10 @@ impl MaterialExtension for PaintedLight {
             if wanted && let Some(fragment) = &mut descriptor.fragment {
                 fragment.shader_defs.push(name.into());
             }
+        }
+        #[cfg(feature = "measure")]
+        if std::env::var("MEASURE_PLAIN").is_ok() && let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("PLAIN".into());
         }
         if key.bind_group_data.lifted {
             descriptor.vertex.shader_defs.push("LIFTED".into());
