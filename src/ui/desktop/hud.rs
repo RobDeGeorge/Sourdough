@@ -214,7 +214,7 @@ fn show(
     mut hints: Single<&mut Visibility, (With<Hint>, Without<Dot>)>,
 ) {
     let free = matches!(*panel, Panel::None);
-    hints.set_if_neq(if free && kept.hints { Visibility::Inherited } else { Visibility::Hidden });
+    hints.set_if_neq(if free && (kept.hints || crate::game::on()) { Visibility::Inherited } else { Visibility::Hidden });
     let (mut seen, mut node, mut paint) = dot.into_inner();
     seen.set_if_neq(if free && kept.dot { Visibility::Inherited } else { Visibility::Hidden });
     let (Val::Px(wide), to) = (node.width, DOT[of_use(&held) as usize]) else { return };

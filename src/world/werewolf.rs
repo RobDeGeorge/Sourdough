@@ -126,6 +126,9 @@ pub struct Hunt {
     pub near: bool,
 }
 
+/// Down a bank so high he leaps in a hunt.
+const LEAPS: f32 = 6.5;
+
 /// He has bitten.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Bite;
@@ -368,7 +371,7 @@ impl He {
         }
         let was = self.at;
         if let Some(way) = want
-            && let Some(way) = self.round(woods, trunks, way)
+            && let Some(way) = self.round(woods, trunks, way, 2.0)
         {
             look = way;
             self.speed += (speed - self.speed).clamp(-9.0 * dt, 7.0 * dt);
@@ -499,11 +502,12 @@ impl He {
         let want = to.normalize_or(Vec2::X);
         let want = if off { Vec2::from_angle(1.9).rotate(want) } else { want };
         let was = self.at.xz();
-        if speed > 0.0 && let Some(way) = self.round(woods, trunks, want) {
+        if speed > 0.0 && let Some(way) = self.round(woods, trunks, want, LEAPS) {
             self.speed += (speed - self.speed).clamp(-14.0 * dt, 9.0 * dt);
             let next = was + way * self.speed * dt;
             if let Some(high) = woods.ground(next) {
-                self.at = Vec3::new(next.x, high, next.y);
+                // Down a bank he falls, and is not at its foot at once.
+                self.at = Vec3::new(next.x, high.max(self.at.y - 9.0 * dt), next.y);
             }
         } else {
             self.speed = 0.0;
@@ -522,8 +526,8 @@ impl He {
         bites
     }
 
-    /// The way he means, or the next one that is free.
-    fn round(&self, woods: &impl Woods, trunks: &[Trunk], way: Vec2) -> Option<Vec2> {
+    /// The way he means, or the next one that is free. `leaps`: how far down he goes in one bound.
+    fn round(&self, woods: &impl Woods, trunks: &[Trunk], way: Vec2, leaps: f32) -> Option<Vec2> {
         let from = self.at.xz();
         [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6].into_iter().map(|a| Vec2::from_angle(a).rotate(way)).find(|way| {
             let next = from + way * 1.8;
@@ -533,7 +537,7 @@ impl He {
                 (from + way * on).distance(t.at) > t.wide + 0.3 || (t.at - from).dot(*way) < 0.0
             });
             let up = |p: Vec2| woods.ground(p).map(|g| g - self.at.y);
-            clear && up(next).is_some_and(|by| by.abs() < 2.0) && up(from + way * 0.6).is_some() && woods.open(self.at + Vec3::Y * 0.9, Vec3::new(next.x, self.at.y + 0.9 + up(next).unwrap_or(0.0).max(0.0), next.y))
+            clear && up(next).is_some_and(|by| by < 2.0 && by > -leaps) && up(from + way * 0.6).is_some() && woods.open(self.at + Vec3::Y * 0.9, Vec3::new(next.x, self.at.y + 0.9 + up(next).unwrap_or(0.0).max(0.0), next.y))
         })
     }
 }
@@ -1087,6 +1091,33 @@ mod tests {
     }
 
     const DT: f32 = 1.0 / 60.0;
+
+    /// Level ground with a bank five metres high right across it.
+    struct Bank;
+
+    impl Woods for Bank {
+        fn ground(&self, at: Vec2) -> Option<f32> {
+            Some(if at.x > 10.0 { 6.5 } else { 1.5 })
+        }
+        fn open(&self, _: Vec3, _: Vec3) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn in_a_hunt_a_bank_does_not_stop_him() {
+        let mut he = He::new(0.0);
+        (he.at, he.does) = (Vec3::new(30.0, 6.5, 0.0), Does::Hunts);
+        let below = Prey { eye: Vec3::new(0.0, 3.2, 0.0), looks: Vec3::NEG_X, moon: Vec2::NEG_X };
+        let mut hunt = Hunt { on: true, pace: 6.0, ..default() };
+        let mut bites = 0;
+        for _ in 0..600 {
+            let was = he.at;
+            bites += he.hunts(&Bank, &[], &below, &mut hunt, DT) as u32;
+            assert!(he.at.distance(was) < 0.3, "he falls and does not vanish");
+        }
+        assert!(bites > 0);
+    }
 
     #[test]
     fn a_hunt_needs_no_trees_and_ends_at_the_fire() {

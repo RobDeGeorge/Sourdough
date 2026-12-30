@@ -321,6 +321,11 @@ fn count_unbuilt(cache: Res<PipelineCache>) {
     UNBUILT.store(unbuilt.count() + cache.waiting_pipelines().count(), Ordering::Relaxed);
 }
 
+/// How many drawing programs are still being made.
+pub fn still_unbuilt() -> usize {
+    UNBUILT.load(Ordering::Relaxed)
+}
+
 /// Whether to wait for shaders, `waited` frames so far. Not for ever: one may be broken, and is then
 /// tried again and again. Given up once, it is given up for good, or every picture would wait anew.
 fn unbuilt(waited: &mut u32) -> bool {

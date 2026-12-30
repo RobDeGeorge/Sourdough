@@ -52,18 +52,19 @@ fn setup(mut commands: Commands) {
             children![(Bar(which), Node { width: percent(100), height: percent(100), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(color))],
         )
     };
+    // The map is at the top left, and how fast it draws at the top right.
     commands.spawn((
         Over,
         Visibility::Hidden,
         GlobalZIndex(24),
-        Node { position_type: PositionType::Absolute, left: px(28), top: px(24), flex_direction: FlexDirection::Column, row_gap: px(7), ..default() },
+        Node { position_type: PositionType::Absolute, right: px(28), top: px(52), align_items: AlignItems::End, flex_direction: FlexDirection::Column, row_gap: px(7), ..default() },
         children![
             (Head, Text::new(""), bold(18.0), TextColor(gold()), shadow()),
             (Text::new("Oil"), font(12.0), TextColor(pearl()), shadow()),
             bar(0, Color::srgb(0.95, 0.65, 0.22)),
             (Text::new("Health"), font(12.0), TextColor(pearl()), shadow()),
             bar(1, Color::srgb(0.80, 0.33, 0.28)),
-            (Rest, Text::new(""), font(13.0), TextColor(pearl()), shadow()),
+            (Rest, Text::new(""), font(13.0), TextColor(pearl()), shadow(), TextLayout::justify(Justify::Right)),
         ],
     ));
     commands.spawn((

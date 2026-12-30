@@ -39,6 +39,7 @@ impl Plugin for BotPlugin {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_micros(33_333)));
         app.insert_resource(Bot {
             frames: 0,
+            ready: 0,
             since: std::time::Instant::now(),
             idle: how == "idle",
             wait: 0.0,
@@ -66,6 +67,7 @@ fn bounds_once(mut commands: Commands, meshes: Res<Assets<Mesh>>, new: Query<(En
 #[derive(Resource)]
 struct Bot {
     frames: u32,
+    ready: u32,
     since: std::time::Instant,
     idle: bool,
     wait: f32,
@@ -101,6 +103,14 @@ fn play(
 ) {
     let dt = time.delta_secs();
     let run = &game.run;
+    // Pictures before everything can be drawn would be empty. Ready is what stays so for a while.
+    if picture.is_some() && bot.ready < 40 {
+        bot.ready = if crate::autotest::still_unbuilt() == 0 { bot.ready + 1 } else { 0 };
+        if bot.ready == 40 {
+            println!("everything can be drawn after {:.0} real seconds", bot.since.elapsed().as_secs_f32());
+        }
+        return;
+    }
     bot.frames += 1;
     if bot.frames % 600 == 0 {
         println!("{:6.0} s  frame {}  {:?} of day {}, {:.0} s in, {:.1} real seconds", bot.all, bot.frames, run.phase, run.night, run.into, bot.since.elapsed().as_secs_f32());
