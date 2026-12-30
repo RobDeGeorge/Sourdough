@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 
-use super::hearing::heard;
+use super::hearing::{happens, heard};
 use super::origin::Origin;
 use super::pseudo_rand;
 use crate::area::{AreaHandles, CurrentArea, Places};
@@ -60,9 +60,25 @@ impl Plugin for ProwlPlugin {
     }
 }
 
-/// So near his middle is an arm's length before his teeth; and what one hears then.
+/// So near his middle is an arm's length before his teeth.
 const ARM: f32 = 1.9;
-const WARNS: &str = "growl";
+/// From here on he growls at whoever comes to him where he hides, more and more; and so long he suffers one within an arm's length.
+const WARNS: f32 = 5.0;
+const SUFFERS: f32 = 3.0;
+
+/// How close, from 0 where he begins to growl to 1 at an arm's length.
+fn close(off: f32) -> f32 {
+    ((WARNS - off) / (WARNS - ARM)).clamp(0.0, 1.0)
+}
+
+/// Hidden, with somebody within `WARNS`: what he does now, and how many seconds until the next.
+fn warns(off: f32, stays: f32, c: f32) -> (&'static str, f32) {
+    if stays > SUFFERS {
+        return ("wolf_snarl", 2.2 + c);
+    }
+    // A growl takes up to 3.5 seconds; the nearer, the sooner comes the next.
+    ("wolf_growl", 3.6 + 2.6 * c * (1.0 - 0.7 * close(off)))
+}
 
 /// When in a round a foot or a hand comes down.
 fn feet(mood: Mood) -> &'static [f32] {
@@ -97,6 +113,8 @@ struct Breath {
     /// Seconds until he breathes, and until he growls.
     breath: f32,
     growl: f32,
+    /// How long somebody has been within an arm's length of him.
+    stays: f32,
     dice: u32,
 }
 
@@ -122,11 +140,14 @@ fn prowls(
         pseudo_rand(he.dice.wrapping_mul(7919))
     };
     let (a, b, c) = (roll(), roll(), roll());
+    let mut said: Vec<(&'static str, f32, f32)> = vec![];
     let walls = if area.room_at(ear.translation).is_some() { WALLS } else { 1.0 };
     let mut say = |what: &'static str, high: f32, reach: f32, loud: f32| {
         let (gain, way) = heard(&ear, at + Vec3::Y * high, reach);
         ui.write(ToUi::Sound { what, gain: gain * loud * walls, way });
     };
+    // The bench has a breath, a growl and a snarl for him, told how close one is; without it, as before.
+    let bench = super::broken::bench(&switches);
     // Down on hands and feet, and still: he hides, in the cellar's cleft.
     let hides = he.mood == prowl.mood && prowl.mood == Mood::Runs && he.rounds == prowl.rounds;
     let steps = if he.mood == prowl.mood { came_down(prowl.mood, he.rounds, prowl.rounds) } else { 0 };
@@ -142,23 +163,45 @@ fn prowls(
     he.breath -= dt;
     if he.breath < 0.0 {
         he.breath = if runs { 1.3 } else { 2.6 + 1.2 * b };
-        if off < 22.0 {
+        if !bench && off < 22.0 {
             say("wolf_breath", 1.6, 6.0, 1.0);
+        } else if off < 22.0 && !(hides && off < WARNS) {
+            // Growling he has no breath left for it.
+            said.push(("wolf_breath", if hides { 0.7 } else { 1.6 }, close(off)));
         }
     }
     he.growl -= dt;
     // He growls when one comes at him, and then he runs: from 24 to 18 m there are only 1.5 to 4 seconds.
-    if hides && off < ARM {
-        // The one place where whoever comes too near a hidden wolf is warned: his own sound for it goes in here.
+    he.stays = if hides && off < ARM { he.stays + dt } else { 0.0 };
+    if hides && bench && off < WARNS {
+        if he.growl < 0.0 {
+            let what;
+            (what, he.growl) = warns(off, he.stays, c);
+            if what == "wolf_snarl" {
+                // Not at once again.
+                he.stays = -4.0 * b;
+            }
+            said.push((what, 0.7, close(off)));
+        }
+    } else if hides && off < ARM {
+        // The one place where whoever comes too near a hidden wolf is warned.
         if he.growl < 0.0 {
             he.growl = 3.5 + 2.0 * c;
-            say(WARNS, 0.7, 4.0, 0.6);
+            say("growl", 0.7, 4.0, 0.6);
         }
     } else if off > 24.0 || runs {
         he.growl = he.growl.max(0.6);
     } else if he.growl < 0.0 {
         he.growl = 8.0 + 9.0 * c;
-        say("growl", 1.6, 9.0, 1.0);
+        if bench {
+            said.push(("wolf_growl", 1.6, 0.35));
+        } else {
+            say("growl", 1.6, 9.0, 1.0);
+        }
+    }
+    // They come from him, through whatever is between.
+    for (what, high, near) in said {
+        ui.write(happens(&ear, what, at + Vec3::Y * high, near.max(0.02), 6.0));
     }
 }
 
@@ -231,6 +274,15 @@ mod tests {
         }
         assert_eq!(came_down(Mood::Runs, 3.0, 9.0), 0);
         assert_eq!(came_down(Mood::Runs, 3.0, 1.0), 0);
+    }
+
+    #[test]
+    fn hidden_he_growls_more_the_nearer_one_is_and_snarls_at_who_stays() {
+        assert!(close(8.0) == 0.0 && close(ARM) == 1.0 && close(3.0) > close(4.0));
+        let next = |off: f32| warns(off, 0.0, 1.0).1;
+        assert!(next(2.0) < next(4.5) && next(ARM) >= 3.5, "one growl is over before the next");
+        assert_eq!(warns(1.5, SUFFERS - 0.1, 0.5).0, "wolf_growl");
+        assert_eq!(warns(1.5, SUFFERS + 0.1, 0.5).0, "wolf_snarl");
     }
 
     #[test]

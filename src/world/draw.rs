@@ -53,8 +53,8 @@ pub fn manner(name: &str) -> Manner {
             rest: held(),
             hid: Pose::of([0.34, -0.86, -0.16], [0.10, -0.75, 0.65], [0.0, -0.65, -0.75]),
             by: Pose::of([0.48, -0.40, -0.46], [0.60, 0.40, 0.10], [-0.2, 0.2, -1.0]),
-            down: 0.21,
-            up: 0.40,
+            down: 0.16,
+            up: 0.36,
             sinks: 0.030,
         },
         // Up to the shoulder with a swing, and down from there.
@@ -62,8 +62,8 @@ pub fn manner(name: &str) -> Manner {
             rest: held(),
             hid: Pose::of([0.36, -0.90, -0.14], [0.10, -0.80, 0.55], [0.0, -0.55, -0.80]),
             by: Pose::of([0.44, 0.02, -0.40], [0.34, 0.70, 0.62], [-0.2, 0.6, -0.8]),
-            down: 0.24,
-            up: 0.45,
+            down: 0.17,
+            up: 0.40,
             sinks: 0.050,
         },
         // Its muzzle hangs down, and comes up last.
@@ -71,8 +71,8 @@ pub fn manner(name: &str) -> Manner {
             rest: gun(super::portal_gun::HELD, 0.05, 0.0),
             hid: gun(Vec3::new(0.30, -0.78, -0.20), -0.35, -1.15),
             by: gun(Vec3::new(0.30, -0.28, -0.34), -0.20, -0.50),
-            down: 0.23,
-            up: 0.45,
+            down: 0.16,
+            up: 0.38,
             sinks: 0.035,
         },
         // The butt goes to the shoulder, and the barrel follows.
@@ -80,8 +80,8 @@ pub fn manner(name: &str) -> Manner {
             rest: gun(super::rifle::HIP, 0.03, 0.0),
             hid: gun(Vec3::new(0.30, -0.95, -0.06), 0.45, -1.25),
             by: gun(Vec3::new(0.27, -0.26, -0.20), 0.40, -0.40),
-            down: 0.22,
-            up: 0.40,
+            down: 0.16,
+            up: 0.35,
             sinks: 0.028,
         },
         // Out of its sheath on the left hip, with a turn of the wrist.
@@ -89,8 +89,8 @@ pub fn manner(name: &str) -> Manner {
             rest: held(),
             hid: Pose::of([-0.12, -0.80, -0.16], [-0.25, -0.70, 0.67], [0.2, -0.67, -0.70]),
             by: Pose::of([0.10, -0.24, -0.60], [-0.90, 0.10, -0.35], [0.2, 0.9, -0.3]),
-            down: 0.18,
-            up: 0.32,
+            down: 0.14,
+            up: 0.30,
             sinks: 0.014,
         },
     }
@@ -113,6 +113,8 @@ enum Doing {
 const ARM: f32 = 0.80;
 /// Seconds for the empty hand to get to a thing on its peg, or back from it.
 const REACHES: f32 = 0.18;
+/// This share of its way up is behind it when it begins to come: nobody sees that part, and an empty hand is waiting.
+const BEGUN: f32 = 0.22;
 /// The empty hand, out of sight.
 const EMPTY: Vec3 = Vec3::new(0.30, -0.80, -0.15);
 
@@ -175,7 +177,7 @@ impl Draw {
     pub fn come(&mut self, m: &Manner, peg: bool) {
         let start = Off::between(m.rest, m.hid);
         let calm = if peg { 1.0 } else { 0.0 };
-        *self = Self { doing: Doing::Comes, t: if peg { -REACHES } else { 0.0 }, long: m.up, start, now: start, peg, turned: false, rest: m.rest, calm, calmed: calm, hand: peg.then_some(EMPTY) };
+        *self = Self { doing: Doing::Comes, t: if peg { -REACHES } else { m.up * BEGUN }, long: m.up, start, now: start, peg, turned: false, rest: m.rest, calm, calmed: calm, hand: peg.then_some(EMPTY) };
     }
 
     /// Wanted after all, while it went.
@@ -306,7 +308,9 @@ mod tests {
             let away = d.put_on(m.rest);
             assert!(ends(name, long, away).iter().all(|p| !seen(*p)), "{name}: {:.2?}", ends(name, long, away));
             d.come(&m, false);
-            assert!(!d.ready());
+            // It is on its way already, and still not to be seen.
+            d.step(&m, None, 0.0);
+            assert!(!d.ready() && ends(name, long, d.put_on(m.rest)).iter().all(|p| !seen(*p)), "{name}: {:.2?}", ends(name, long, d.put_on(m.rest)));
             (0..(m.up / DT) as u32 + 2).for_each(|_| d.step(&m, None, DT));
             assert!(d.ready() && d.put_on(m.rest) == m.rest, "{name}");
         }
@@ -318,6 +322,7 @@ mod tests {
             let m = manner(name);
             let mut d = Draw::default();
             d.come(&m, false);
+            d.step(&m, None, 0.0);
             let mut last = d.put_on(m.rest);
             for i in 0..600 {
                 if i % 37 == 20 && !d.goes() {
@@ -338,7 +343,7 @@ mod tests {
     fn light_things_are_quicker_than_heavy_ones() {
         let up = |name| manner(name).up;
         assert!(up("Sword") < up("Laser_Rifle") && up("Laser_Rifle") < up("Hammer"));
-        assert!(ALL.iter().all(|(name, _)| (0.30..=0.45).contains(&up(name)) && (0.15..=0.25).contains(&manner(name).down)));
+        assert!(ALL.iter().all(|(name, _)| (0.30..=0.45).contains(&up(name)) && (0.12..=0.20).contains(&manner(name).down)));
     }
 
     #[test]
