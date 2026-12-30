@@ -70,6 +70,11 @@ impl Default for Wreck {
 }
 
 impl Wreck {
+    /// Seconds until she stands at home again; 0 unless she is in pieces.
+    pub fn returns(&self) -> f32 {
+        self.away
+    }
+
     pub fn stage(&self) -> Stage {
         match self.left {
             _ if self.away > 0.0 => Stage::Gone,

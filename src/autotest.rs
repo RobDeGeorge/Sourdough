@@ -179,6 +179,8 @@ struct Hold {
     /// And no lower than this, no slower than this.
     above: Option<f32>,
     pace: Option<f32>,
+    /// By then she must be in the middle of a barrel roll.
+    rolls: bool,
     /// As it begins, harm the ship: `worse` by one stage, or `end`.
     harm: Option<String>,
 }
@@ -608,6 +610,10 @@ impl Plugin for AutotestPlugin {
         let Ok(path) = std::env::var("MINDTIDE_ROUTE") else { return };
         let text = std::fs::read_to_string(&path).expect("MINDTIDE_ROUTE should be readable");
         let route: Route = serde_json::from_str(&text).expect("route should be valid");
+        // `MINDTIDE_STEADY=1`: each picture is a thirtieth of a second of the world's time, however long it took: for films of what is quick.
+        if std::env::var_os("MINDTIDE_STEADY").is_some() && !blind() {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(TICK * 2));
+        }
         if blind() {
             app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(TICK));
         }
@@ -641,7 +647,7 @@ impl Plugin for AutotestPlugin {
         })
         .add_systems(
             PreUpdate,
-            drive.after(IntentSystems).run_if(in_state(AppState::Playing)),
+            drive.after(IntentSystems).before(crate::world::ship::Tapping).run_if(in_state(AppState::Playing)),
         )
         .add_systems(Update, (give_up.run_if(not(in_state(AppState::Playing))), hurry_up));
     }
@@ -915,7 +921,8 @@ fn drive(
         let ok = hold.on.as_ref().is_none_or(|want| *want == on)
             && hold.feet.is_none_or(|h| (motion.feet().y - h).abs() < 0.12)
             && hold.above.is_none_or(|h| c.pos.y >= h)
-            && hold.pace.is_none_or(|p| c.vel.length() >= p);
+            && hold.pace.is_none_or(|p| c.vel.length() >= p)
+            && (!hold.rolls || c.whirl() != 0.0);
         println!("{}  {} part {}: on {on}, at {:.1?}, {:.1} m/s, power {:.2}, feet {:.2?}", if ok { "ok  " } else { "FAIL" }, leg.name, run.passed, c.pos, c.vel.length(), c.power, motion.feet());
         run.failures += !ok as u32;
         if let (Some(shot), Some(dir)) = (&hold.shot, &run.shots) {
