@@ -156,7 +156,7 @@ impl Plugin for BreakingPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Broke>()
             .add_systems(Update, make_ready.run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
-            .add_systems(Update, (mend, smash, vanish).run_if(in_state(AppState::Playing)))
+            .add_systems(Update, (mend, smash, count, vanish).run_if(in_state(AppState::Playing)))
             .add_systems(FixedUpdate, suffer.run_if(in_state(AppState::Playing)));
     }
 }
@@ -545,6 +545,27 @@ fn smash(mut asked: MessageReader<ToGame>, camera: Single<&Transform, With<Playe
             blows.write(Blow { at: camera.translation, push: camera.forward() * 60.0, wide: *within, by: By::Hammer, on: None });
         }
     }
+}
+
+/// For the walks: a piece with nothing solid under it is through the ground.
+fn count(
+    mut asked: MessageReader<ToGame>,
+    space: SpatialQuery,
+    lying: Query<(&Transform, Has<Sleeping>), With<Piece>>,
+    broken: Query<(), With<Broken>>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    if !asked.read().any(|a| matches!(a, ToGame::Pieces)) {
+        return;
+    }
+    let ground = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+    let (all, moving) = (lying.iter().len(), lying.iter().filter(|(_, still)| !still).count());
+    // From a little above, for they bed into the sand.
+    let through = lying.iter().filter(|(at, _)| space.cast_ray(at.translation + Vec3::Y * 0.3, Dir3::NEG_Y, 200.0, true, &ground).is_none()).count();
+    let still = if moving == 0 { "all lie still".to_string() } else { format!("{moving} still move") };
+    let held = if through == 0 { "none fell through".to_string() } else { format!("{through} fell through") };
+    let text = if all == 0 { format!("No pieces of {} broken things.", broken.iter().len()) } else { format!("{all} pieces of {} broken things, {still}, {held}.", broken.iter().len()) };
+    ui.write(ToUi::Answer { text, ok: moving + through == 0 });
 }
 
 fn vanish(mut commands: Commands, time: Res<Time>, hands: Res<Hands>, camera: Single<&Transform, With<PlayerCamera>>, mut lying: Query<(Entity, &mut Piece, &Transform)>) {
