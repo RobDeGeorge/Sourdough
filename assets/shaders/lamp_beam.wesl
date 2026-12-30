@@ -73,7 +73,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let p = w + dir * on;
         let r = max(length(p), 0.05);
         let x = clamp((dot(p, aim) / r - edge) / (1.0 - edge), 0.0, 1.0);
-        let end = 1.0 - smoothstep(0.35, 1.0, r / long);
+        // Where something solid stops it, it thins out before that: cut off there it hung in the air as a bright box (seen in note 94).
+        let end = (1.0 - smoothstep(0.35, 1.0, r / long)) * (1.0 - smoothstep(0.62, 1.0, dot(p, aim) / stop));
         let q = (p + shine.lamp.xyz) * 0.16;
         let mist = 0.8 + 0.2 * sin(q.x * 1.3 + t + sin(q.z * 0.9 - t * 0.7) * 1.5) * cos(q.y * 1.9 + q.z * 0.6 + t);
         sum += x * x * (0.6 + 0.4 * x) * pow(r, 0.75) * end * mist;
