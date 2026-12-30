@@ -75,6 +75,13 @@ struct Spot {
     /// Go on ahead all the while: walk, swim, row.
     #[serde(default)]
     ahead: bool,
+    /// In the film, from here in a straight line to there, looking there at the end.
+    #[serde(default)]
+    glide: Option<[[f32; 3]; 2]>,
+    /// The sword in the hand, and a blow every so many seconds. Only in the walking program.
+    #[cfg(feature = "autotest")]
+    #[serde(default)]
+    blows: Option<f32>,
     #[serde(default)]
     hour: Option<f32>,
     /// Portals that are open there, two at most: the middle of each and which way it looks out of its wall.
@@ -91,6 +98,9 @@ struct Spot {
     worn: bool,
     #[serde(default)]
     blinks: bool,
+    /// In a film, the smoothing changes under way: after so many seconds to this step of its line, 1 off, 2 simple, 3 over time.
+    #[serde(default)]
+    smooths: Vec<(f32, f32)>,
     /// The lantern is in the hand there.
     #[serde(default)]
     held: bool,
@@ -136,11 +146,28 @@ impl Plugin for RoundsPlugin {
             return;
         };
         app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![], filmed: 0, chase: None })
-            .add_systems(PreUpdate, (keys.after(IntentSystems), lamps).run_if(in_state(AppState::Playing)))
+            .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths).run_if(in_state(AppState::Playing)))
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
+        #[cfg(feature = "autotest")]
+        app.add_systems(PreUpdate, blows.after(IntentSystems).run_if(in_state(AppState::Playing)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));
         }
+    }
+}
+
+/// The sword is in the hand where there are blows, and strikes as if the button were pressed.
+#[cfg(feature = "autotest")]
+fn blows(rounds: Res<Rounds>, time: Res<Time>, mut intent: ResMut<PlayerIntent>, mut carried: Query<(&mut super::in_hand::Carried, &mut Transform)>, mut last: Local<(Option<usize>, f32)>) {
+    let Some(every) = rounds.spots.get(rounds.at).filter(|_| rounds.since.is_some()).and_then(|s| s.blows) else { return };
+    if last.0 != Some(rounds.at) {
+        *last = (Some(rounds.at), 0.0);
+        carried.iter_mut().for_each(|(mut one, mut at)| one.show("held", &mut at));
+    }
+    last.1 += time.delta_secs();
+    if last.1 > every {
+        last.1 = 0.0;
+        intent.use_hand = true;
     }
 }
 
@@ -160,6 +187,22 @@ fn lamps(rounds: Res<Rounds>, mut worn: ResMut<super::worn_lamp::Worn>, mut hand
     } else if *held && !spot.held {
         hands.0 = None;
         *held = false;
+    }
+}
+
+/// The smoothing changes while the world runs, as on the page "graphics"; and how long the pictures after it take, with what they still lack.
+fn smooths(rounds: Res<Rounds>, mut graphics: ResMut<crate::graphics::Graphics>, mut told: Local<(u32, Option<Instant>)>) {
+    let Some(spot) = rounds.spots.get(rounds.at).filter(|s| !s.smooths.is_empty() && rounds.since.is_some()) else { return };
+    let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
+    let Some((_, to)) = spot.smooths.iter().rev().find(|(from, _)| second >= *from) else { return };
+    if graphics.get(crate::graphics::What::Smooth) != *to {
+        info!("{} picture {}: smoothing to {to}", spot.name, rounds.filmed);
+        graphics.at(crate::graphics::What::Smooth, Some(*to));
+    }
+    if told.0 != rounds.filmed {
+        let took = told.1.replace(Instant::now()).map_or(0.0, |then| then.elapsed().as_secs_f32() * 1000.0);
+        println!("LACKS {} {} {} {took:.0}", spot.name, rounds.filmed, UNMADE.load(Relaxed));
+        told.0 = rounds.filmed;
     }
 }
 
@@ -260,14 +303,21 @@ fn go_round(
         // Longer to settle: what still comes in would be seen.
         let mut at = gone - SETTLE * 2.0;
         if spot.a_second.is_some() {
-            *clock = TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f32(TICK));
+            // More than thirty a second: as many as the owner's screen, for what drags a trail does so from picture to picture.
+            let tick = if rate > 30.0 { TICK / 2.0 } else { TICK };
+            *clock = TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f32(tick));
             if at > 0.0 {
-                *played += TICK;
+                *played += tick;
             }
             at = if at > 0.0 { *played } else { at };
         }
         if at > 0.0 && wolf.0.is_none() && spot.wolf.is_some() {
             wolf.0 = spot.wolf.clone();
+        }
+        if let Some([pos, target]) = spot.glide {
+            let share = (at / long).clamp(0.0, 1.0);
+            let on = |from: [f32; 3], to: [f32; 3]| Vec3::from(from).lerp(to.into(), share).into();
+            ask.write(ToGame::Teleport { pos: on(spot.pos, pos), target: on(spot.target, target), walk: false });
         }
         if let Some(after) = spot.chase {
             let (from, him) = rounds.chase.unwrap_or((spot.pos.into(), spot.target.into()));

@@ -6,12 +6,13 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::camera::primitives::Frustum;
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::camera::{CameraProjection, CameraUpdateSystems, Exposure, Hdr, RenderTarget, SubCameraView, Viewport};
-use bevy::core_pipeline::prepass::DepthPrepass;
+use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{NotShadowCaster, SimulationLightSystems};
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey, ScreenSpaceTransmission};
 use bevy::prelude::*;
+use bevy::render::camera::TemporalJitter;
 use bevy::render::view::NoIndirectDrawing;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureFormat};
 use bevy::shader::ShaderRef;
@@ -109,14 +110,14 @@ fn set_up(
     open: Res<Portals>,
     switches: Res<Switches>,
     there: Query<(), With<Opening>>,
-    player: Option<Single<(&Projection, Option<&Exposure>, Has<DepthPrepass>, Option<&ScreenSpaceTransmission>), With<PlayerCamera>>>,
+    player: Option<Single<(&Projection, Option<&Exposure>, Has<DepthPrepass>, Has<MotionVectorPrepass>, Option<&ScreenSpaceTransmission>), With<PlayerCamera>>>,
     (mut meshes, mut images, mut paints): (ResMut<Assets<Mesh>>, ResMut<Assets<Image>>, ResMut<Assets<PortalMaterial>>),
 ) {
     let Some(player) = player else { return };
     if !there.is_empty() || open.0.iter().all(Option::is_none) || !switches.on("portals") {
         return;
     }
-    let (lens, light, depth, behind) = *player;
+    let (lens, light, depth, motion, behind) = *player;
     // A little larger than the opening: the glow goes past the rim.
     let lists = super::blocks::lists(&switches);
     let sheet = meshes.add(Rectangle::from_size(HALF * 2.0 * 1.25));
@@ -140,6 +141,10 @@ fn set_up(
         // that. Without these two nearly every program was made a second time, and the game stood still for seconds.
         if depth {
             eye.insert(DepthPrepass);
+        }
+        // Smoothing over time: the player's eye smooths what is seen in here along with all else. This one never trembles.
+        if motion {
+            eye.insert((MotionVectorPrepass, TemporalJitter::default()));
         }
         if let Some(behind) = behind {
             eye.insert(behind.clone());

@@ -5,6 +5,7 @@
 //! One pass over the finished picture (`by_ear.wesl`): how far away everything is says where it is, and so when the last sounds
 //! came by. What sound cannot reach is found with rays, the same that the ear uses (`real_space.rs`): 32 x 32 ways round each.
 
+use bevy::camera::MainPassResolutionOverride;
 use bevy::core_pipeline::{Core3d, Core3dSystems, FullscreenShader};
 use std::collections::VecDeque;
 use bevy::post_process::bloom::bloom;
@@ -19,6 +20,7 @@ use bevy::render::{GpuResourceAppExt, Render, RenderApp, RenderStartup, RenderSy
 use nature_sound::rays::World as _;
 
 use super::day::Now;
+use super::over_time::OverTime;
 use super::rain::Rain;
 use super::real_space::{FIRE, Lasting, Sounded, Walls};
 use super::water::Sea;
@@ -52,6 +54,7 @@ struct Told {
     eye: Vec4,
     sea: Vec4,
     rain: Vec4,
+    drawn: Vec4,
     waves: [Wave; WAVES],
     steady: [Wave; STEADY],
 }
@@ -68,7 +71,7 @@ struct Heard {
 /// On the camera that sees like this.
 #[derive(Component, Clone, Copy, ExtractComponent)]
 #[extract_app(RenderApp)]
-struct ByEar;
+pub(super) struct ByEar;
 
 /// How far it is from one place to the first thing on every side.
 struct Map {
@@ -117,7 +120,9 @@ impl Plugin for ByEarPlugin {
                 .init_gpu_resource::<SpecializedRenderPipelines<Pass>>()
                 .add_systems(RenderStartup, begin)
                 .add_systems(Render, (readable.in_set(RenderSystems::PrepareViews).after(prepare_view_targets).ambiguous_with_all(), pipelines.in_set(RenderSystems::Prepare)))
-                .add_systems(Core3d, draw.before(bloom).in_set(Core3dSystems::PostProcess));
+                .add_systems(Core3d, draw::<false>.before(bloom).in_set(Core3dSystems::PostProcess))
+                // Its lines are smoothed over time along with all else, and are as fine as the window then.
+                .add_systems(Core3d, draw::<true>.after(Core3dSystems::MainPass).before(Core3dSystems::EarlyPostProcess));
         }
     }
 }
@@ -423,27 +428,34 @@ fn pipelines(mut commands: Commands, cache: Res<PipelineCache>, mut made: ResMut
     }
 }
 
-fn draw(
-    view: ViewQuery<(&ExtractedView, &ViewTarget, &PassId, &ViewDepthStencilTexture), With<ByEar>>,
+fn draw<const SMOOTHED: bool>(
+    view: ViewQuery<(&ExtractedView, &ViewTarget, &PassId, &ViewDepthStencilTexture, Option<&MainPassResolutionOverride>, Option<&OverTime>), With<ByEar>>,
     (pass, cache, heard): (Res<Pass>, Res<PipelineCache>, Res<Heard>),
     (device, queue): (Res<RenderDevice>, Res<RenderQueue>),
     mut buffers: ResMut<Buffers>,
     mut ctx: RenderContext,
 ) {
-    let (how, target, id, depth) = view.into_inner();
+    let (how, target, id, depth, smaller, over_time) = view.into_inner();
+    if over_time.is_some_and(|o| o.smooths) != SMOOTHED {
+        return;
+    }
+    let whole = how.viewport.zw().as_vec2().max(Vec2::ONE);
+    let drawn = smaller.map_or(Vec2::ONE, |s| s.0.as_vec2() / whole);
     let (Some(pipeline), Some(depth)) = (cache.get_render_pipeline(id.0), depth.attachment.depth_stencil_views().depth_only_view()) else { return };
+    let step = if SMOOTHED { Vec2::ONE } else { drawn };
     if heard.maps.is_empty() {
         return;
     }
     let buffers = &mut *buffers;
     let world_from_clip = how.world_from_view.to_matrix() * how.clip_from_view.inverse();
-    buffers.told.set(Told { world_from_clip, eye: how.world_from_view.translation().extend(heard.told.eye.w), ..heard.told.clone() });
+    buffers.told.set(Told { world_from_clip, eye: how.world_from_view.translation().extend(heard.told.eye.w), drawn: drawn.extend(step.x).extend(step.y), ..heard.told.clone() });
     buffers.told.write_buffer(&device, &queue);
     for (to, from) in [(&mut buffers.maps, &heard.maps), (&mut buffers.cover, &heard.cover)] {
         to.set(from.clone());
         to.write_buffer(&device, &queue);
     }
     let (Some(told), Some(maps), Some(cover)) = (buffers.told.binding(), buffers.maps.binding(), buffers.cover.binding()) else { return };
+    let small = whole * drawn;
     let to = target.post_process_write();
     let group = device.create_bind_group("by_ear", &cache.get_bind_group_layout(&pass.layout), &BindGroupEntries::sequential((depth, told, maps, cover, to.source)));
     let mut drawn = ctx.begin_tracked_render_pass(RenderPassDescriptor {
@@ -451,6 +463,9 @@ fn draw(
         color_attachments: &[Some(RenderPassColorAttachment { view: to.destination, depth_slice: None, resolve_target: None, ops: Operations::default() })],
         ..default()
     });
+    if SMOOTHED {
+        drawn.set_viewport(0.0, 0.0, small.x, small.y, 0.0, 1.0);
+    }
     drawn.set_render_pipeline(pipeline);
     drawn.set_bind_group(0, &group, &[]);
     drawn.draw(0..3, 0..1);

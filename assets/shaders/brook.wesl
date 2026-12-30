@@ -383,7 +383,7 @@ fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f3
 // painted here. `painted.wesl` writes that. `lean` is how far the ripples push the look aside, in metres.
 @if(VIEW_TRANSMISSION_TEXTURE)
 fn behind(at: vec2<f32>, lean: vec2<f32>, dist: f32) -> vec4<f32> {
-    let size = vec2<f32>(textureDimensions(view_transmission_texture));
+    let size = min(vec2<f32>(textureDimensions(view_transmission_texture)), view.viewport.xy + view.viewport.zw);
     let aside = vec3<f32>(lean.x, 0.0, lean.y);
     let dots = view.clip_from_view[1][1] * view.viewport.w * 0.5 / max(dist, 0.3);
     let moved = vec2<f32>(dot(aside, view.world_from_view[0].xyz), -dot(aside, view.world_from_view[1].xyz)) * dots;
@@ -413,7 +413,7 @@ fn drawn_at(place: vec3<f32>, size: vec2<f32>) -> vec4<f32> {
 // What the water mirrors of the things in the picture, and how surely: along the mirrored look in steps that grow.
 @if(VIEW_TRANSMISSION_TEXTURE)
 fn mirrored(p: vec3<f32>, R: vec3<f32>, dist: f32) -> vec4<f32> {
-    let size = vec2<f32>(textureDimensions(view_transmission_texture));
+    let size = min(vec2<f32>(textureDimensions(view_transmission_texture)), view.viewport.xy + view.viewport.zw);
     let eye = view.world_position.xyz;
     let way = normalize(vec3<f32>(R.x, max(R.y, 0.02), R.z));
     var far = 0.04;
@@ -437,7 +437,7 @@ fn mirrored(p: vec3<f32>, R: vec3<f32>, dist: f32) -> vec4<f32> {
 // How closely things stand round this place of the water, 0 to 1.
 @if(VIEW_TRANSMISSION_TEXTURE)
 fn crowded(p: vec3<f32>, eye: vec3<f32>) -> f32 {
-    let size = vec2<f32>(textureDimensions(view_transmission_texture));
+    let size = min(vec2<f32>(textureDimensions(view_transmission_texture)), view.viewport.xy + view.viewport.zw);
     var sum = 0.0;
     for (var i = 0; i < 12; i++) {
         let turn = f32(i) * 2.4;

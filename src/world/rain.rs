@@ -160,7 +160,7 @@ fn gather(
     commands.spawn((
         InArea,
         NotShadowCaster,
-        NoFrustumCulling,
+        (NoFrustumCulling, super::afterwards::Afterwards),
         Rain { spots: vec![None; PLACES * 2], heights: vec![UNKNOWN; PLACES * 2], next: 0 },
         Mesh3d(meshes.add(mesh)),
         MeshMaterial3d(rains.add(RainMaterial { rain, air: Air::of(&area) })),

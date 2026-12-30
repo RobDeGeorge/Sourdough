@@ -4,8 +4,8 @@
 //! The world reads `Res<Graphics>`: `smoothing()`, `shadow_quality()`, `plants()`, `water()`. As long as a line of
 //! `CHOICES` is not `ready` the page leaves it out and these say what has always been, whatever the save says; who
 //! fills one sets `ready` in the same commit. The middle one is the world as it was before there was a choice.
-//! For pictures and measuring, `MINDTIDE_SMOOTHING="over time"`, `MINDTIDE_SHADOW_QUALITY=low`, `MINDTIDE_PLANTS=thin`
-//! and `MINDTIDE_WATER=full` set one of them, over whatever `MINDTIDE_LEVEL` says.
+//! For pictures and measuring, `MINDTIDE_SMOOTHING=finer`, `MINDTIDE_SHADOW_QUALITY=low`, `MINDTIDE_PLANTS=thin`
+//! and `MINDTIDE_WATER=simple` set one of them, over whatever `MINDTIDE_LEVEL` says.
 
 use bevy::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -66,8 +66,8 @@ impl Level {
             Self::Automatic => [0.0; 7],
             Self::Low => [0.75, 1.0, 45.0, 2.0, 1.0, 1.0, 1.0],
             Self::Medium => [1.0, 1.0, 45.0, 2.0, 2.0, 2.0, 2.0],
-            Self::High => [1.25, 2.0, 240.0, 3.0, 3.0, 3.0, 3.0],
-            Self::Ultra => [1.5, 4.0, 400.0, 3.0, 3.0, 3.0, 3.0],
+            Self::High => [1.25, 2.0, 240.0, 2.0, 3.0, 3.0, 2.0],
+            Self::Ultra => [1.5, 4.0, 400.0, 2.0, 3.0, 3.0, 2.0],
             Self::Custom => return None,
         })
     }
@@ -156,9 +156,9 @@ pub const CHOICES: [Choice; 9] = [
     Choice {
         what: What::Smooth,
         name: "Smoothing",
-        costs: "Smooths the steps in edges. Over time also calms leaves and grass",
-        steps: &[(0.0, "by itself"), (1.0, "off"), (2.0, "simple"), (3.0, "over time")],
-        ready: false,
+        costs: "Finer calms glittering leaves and grass, from the next start",
+        steps: &[(0.0, "by itself"), (1.0, "off"), (2.0, "simple"), (3.0, "finer")],
+        ready: true,
     },
     Choice {
         what: What::Far,
@@ -186,13 +186,13 @@ pub const CHOICES: [Choice; 9] = [
         name: "Grass and Plants",
         costs: "Costs a good deal in the meadow and on the beach",
         steps: &[(0.0, "by itself"), (1.0, "thin"), (2.0, "normal"), (3.0, "thick")],
-        ready: false,
+        ready: true,
     },
     Choice {
         what: What::Water,
         name: "Water",
-        costs: "Costs most at the stream and the shore",
-        steps: &[(0.0, "by itself"), (1.0, "simple"), (2.0, "normal"), (3.0, "full")],
+        costs: "Simple has fewer small waves and less foam, and saves a little",
+        steps: &[(0.0, "by itself"), (1.0, "simple"), (2.0, "normal")],
         ready: true,
     },
     Choice {
@@ -249,6 +249,14 @@ impl Graphics {
         *place
     }
 
+    /// A step by the word that stands on the page.
+    pub fn name(&mut self, what: What, word: &str) {
+        match step_named(what, word) {
+            Some(step) => _ = self.at(what, Some(step)),
+            None => warn!("there is no step \"{word}\" on that line of the page graphics"),
+        }
+    }
+
     pub fn get(mut self, what: What) -> f32 {
         self.at(what, None)
     }
@@ -264,7 +272,6 @@ impl Graphics {
         }
     }
 
-    #[allow(dead_code)] // until its line is filled
     pub fn smoothing(self) -> Smoothing {
         match self.much(What::Smooth) {
             Much::Less => Smoothing::Off,
@@ -359,10 +366,7 @@ pub fn at_first() -> Graphics {
     let mut graphics = asked().unwrap_or_default();
     for (name, what) in [("MINDTIDE_SMOOTHING", What::Smooth), ("MINDTIDE_SHADOW_QUALITY", What::Shade), ("MINDTIDE_PLANTS", What::Plants), ("MINDTIDE_WATER", What::Water)] {
         if let Ok(word) = std::env::var(name) {
-            match step_named(what, &word) {
-                Some(step) => _ = graphics.at(what, Some(step)),
-                None => warn!("{name}={word}: there is no such step"),
-            }
+            graphics.name(what, &word);
         }
     }
     graphics
@@ -436,14 +440,14 @@ mod tests {
         assert_eq!(old(r#"{"level":"high","sharp":1.25,"far":2.0,"shadows":240.0}"#), Graphics::of(Level::High));
         // One from today comes back as it was, and nonsense costs only itself.
         let mut new = own;
-        NEW.into_iter().zip([3.0, 1.0, 1.0, 3.0]).for_each(|(what, step)| new.set(line(what), step));
+        NEW.into_iter().zip([3.0, 1.0, 1.0, 1.0]).for_each(|(what, step)| new.set(line(what), step));
         assert_eq!(old(&serde_json::to_string(&new).unwrap()), new);
         assert_eq!(old(r#"{"level":"custom","water":"wet","plants":7.0}"#), Graphics { level: Level::Custom, plants: 3.0, ..default() });
     }
 
     #[test]
     fn a_step_is_asked_for_by_name() {
-        assert_eq!((step_named(What::Smooth, "Over Time"), step_named(What::Plants, "thin"), step_named(What::Water, "deep")), (Some(3.0), Some(1.0), None));
+        assert_eq!((step_named(What::Smooth, "Finer"), step_named(What::Plants, "thin"), step_named(What::Water, "deep")), (Some(3.0), Some(1.0), None));
     }
 
     #[test]

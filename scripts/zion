@@ -5,6 +5,7 @@
   scripts/zion build [--release] [--beside]  unit tests and the walking program (or the players' program) of your last commit
                                         -> target/zion/<commit>[-release], for scripts/mt quick walks --dist, mt speed --dist
   scripts/zion photo <area> [set]       pictures of tests/views/<area>[_<set>].json -> target/zion/photo-<area>[_<set>]/sheet.jpg
+  scripts/zion film <spots.json> <name> films of spots (src/world/rounds.rs: film, a_second), as the walking program draws them -> target/zion/film-<name>/
   scripts/zion people <list.json>       pictures of people made on the character page (src/ui/desktop/album.rs) -> target/zion/people-<list>/sheet.jpg
   scripts/zion walk [--drawn] [route..] walks tests/routes/*.json, or those named; --drawn as a player sees it, with pictures
   scripts/zion away zion|rhea "why"     the owner has it: from now on no script of ours logs in there, not even to look. All that finds
@@ -314,7 +315,7 @@ def game(program, at, settings, limit, screen=False, say=print):
     """One run in a folder of its own, with a journal and settings of its own. Gives its end."""
     room = f"$HOME/runs/{os.getpid()}"
     # Switches, the hour, how shapes change (src/world/soft.rs), an open menu and what the picture may cost, as whoever calls has set them.
-    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_OUTSIDE", "MINDTIDE_STEPS", "MINDTIDE_OPEN", "MINDTIDE_FINER", "MINDTIDE_FAR", "MINDTIDE_LEVEL", "MINDTIDE_SHADOWS", "MINDTIDE_ON", "MINDTIDE_OFF", "MINDTIDE_WEREWOLF", "MINDTIDE_REDRESS") if k in os.environ} | settings
+    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_OUTSIDE", "MINDTIDE_STEPS", "MINDTIDE_OPEN", "MINDTIDE_FINER", "MINDTIDE_FAR", "MINDTIDE_LEVEL", "MINDTIDE_SHADOWS", "MINDTIDE_SMOOTHING", "MINDTIDE_UPSCALE", "MINDTIDE_CRISP", "MINDTIDE_ON", "MINDTIDE_OFF", "MINDTIDE_WEREWOLF", "MINDTIDE_REDRESS") if k in os.environ} | settings
     words = " ".join(f"{k}={shlex.quote(v)}" for k, v in settings.items())
     with afar.place(HOST, "game", afar.SIDE_BY_SIDE) as place:
         # Two hidden screens begun at the same moment must not take the same number.
@@ -388,7 +389,7 @@ def choose(what, lies, only, beside=False, full=""):
     On rhea Blender comes first: nothing new of ours begins there while it works, and it never waits for us.
     But not until PICTURES_FIRST: then it begins nothing new, and whoever has only rhea waits for what it is at."""
     global HOST
-    kind = "game" if what in ("photo", "people", "walk") else "build"
+    kind = "game" if what in ("photo", "people", "film", "walk") else "build"
     pictures_first = time.time() < afar.PICTURES_FIRST
 
     def has(host):
@@ -599,7 +600,7 @@ def main():
     words = sys.argv[1:]
     if words and words[0] in ("away", "back"):  # and that is said to nobody but kora
         return away_or_back(*words)
-    if not words or words[0] not in ("look", "build", "photo", "people", "walk", "cargo", "bake"):
+    if not words or words[0] not in ("look", "build", "photo", "people", "film", "walk", "cargo", "bake"):
         afar.stop(__doc__.strip())
     global purpose
     why = os.environ.get("MINDTIDE_ALONE", "")
@@ -653,7 +654,7 @@ def main():
         del words[at:at + 2]
     flags = [w for w in words if w.startswith("--")]
     words = [w for w in words if not w.startswith("--")]
-    if set(flags) - {"build": {"--release", "--beside", "--bus"}, "walk": {"--drawn", "--plain"}, "photo": {"--plain"}, "people": set()}.get(what, set()) - {"--as-is"} or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
+    if set(flags) - {"build": {"--release", "--beside", "--bus"}, "walk": {"--drawn", "--plain"}, "photo": {"--plain"}, "people": set(), "film": {"--plain"}}.get(what, set()) - {"--as-is"} or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
         afar.stop(__doc__.strip())
     if "--as-is" not in flags and not bus and git("status", "--porcelain", "--", *THINGS, ":!tests/views", ":!tests/routes"):
         afar.stop("commit your work first, they get the last commit; or --as-is, for a trial")
@@ -666,8 +667,10 @@ def main():
     if bus:
         bus, program = ride(bus)
         lies = (program, *lies[1:])
-    elif what in ("photo", "people", "walk"):
+    elif what in ("photo", "people", "film", "walk"):
         first_look(lies, only, why)
+    if what == "film" and (len(words) != 2 or not os.path.isfile(words[0])):
+        afar.stop("scripts/zion film <spots.json> <name>")
     program, at, _ = lies
     lock = choose(what, lies, only, "--beside" in flags, bus)
     if bus:
@@ -705,6 +708,11 @@ def main():
         elif os.path.isdir(before):
             print(f"beside the last time these were taken on {now}:")
             subprocess.run([sys.executable, os.path.join(afar.SCRIPTS, "look/compare.py"), before, here, here + "/changed.jpg"])
+        sys.exit(0 if well else 1)
+    if what == "film":
+        here = f"target/zion/film-{words[1]}"
+        well = drawn(program, at, {"MINDTIDE_AREA": "island_cove", "MINDTIDE_SPOTS": bring(words[0]), "MINDTIDE_OFFSCREEN": "1920x1080", "RUST_LOG": "warn,mindtide=info"} | seen_as("--plain" in flags), here, 900)
+        print(f"{len([f for f in os.listdir(here) if f.endswith('.jpg')])} pictures of film: {os.path.abspath(here)}")
         sys.exit(0 if well else 1)
     if what == "people":
         here = f"target/zion/people-{os.path.basename(words[0])[:-5]}"

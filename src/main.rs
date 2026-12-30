@@ -70,6 +70,9 @@ fn main() -> AppExit {
         app.register_asset_source("made", bevy::asset::io::AssetSourceBuilder::platform_default(&made.to_string_lossy(), None));
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_plugins(world::over_time::Maker::default());
+
     app.insert_resource(ClearColor(Color::srgb(0.06, 0.06, 0.12)))
         .add_plugins(plugins)
         .add_plugins(world::physics())

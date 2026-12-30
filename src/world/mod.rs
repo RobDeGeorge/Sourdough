@@ -74,12 +74,16 @@ pub mod mullein;
 mod order;
 mod orders;
 pub mod origin;
+#[cfg(not(target_arch = "wasm32"))]
+mod afterwards;
+pub mod over_time;
 pub mod painted;
 pub use painted::Unspared;
 mod people;
 mod ripples;
 mod sea_life;
 pub mod robots;
+mod hooks;
 mod smithy;
 mod seats;
 mod shadow_view;
@@ -161,6 +165,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(geometry::GeometryPlugin);
         app.add_plugins(glass::GlassPlugin);
         app.add_plugins(glow::GlowPlugin);
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_plugins((over_time::OverTimePlugin, afterwards::AfterwardsPlugin));
         app.add_plugins(grass::GrassPlugin);
         app.add_plugins(grove::GrovePlugin);
         app.add_plugins(hand_lamp::HandLampPlugin);
@@ -203,7 +209,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin, glow_worms::GlowWormsPlugin));
-        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cellar::CellarPlugin, smithy::SmithyPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
     }
 }
 
