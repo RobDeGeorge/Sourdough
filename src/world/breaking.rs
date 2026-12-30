@@ -187,7 +187,7 @@ fn kind_of(name: &str) -> Option<&'static Kind> {
 }
 
 /// What hangs together in a mesh, as lists of corners. Corners in the same place are one, whatever their normals.
-fn boards(places: &[Vec3], corners: &[u32]) -> Vec<Vec<u32>> {
+pub(super) fn boards(places: &[Vec3], corners: &[u32]) -> Vec<Vec<u32>> {
     fn root(of: &mut [usize], mut i: usize) -> usize {
         while of[i] != i {
             of[i] = of[of[i]];
@@ -489,10 +489,12 @@ fn suffer(
             }
         }
         broke.write(Broke { at: middle, stuff: kind.stuff, sound: kind.sound, mass: mass.0, force });
-        // Until it has a sound of its own.
+        // The bench has a sound for it (`broken.rs`), as long as it is on.
         let off = middle - camera.translation;
         let gain = (1.0 / (1.0 + off.length() / 7.0)).min(1.0);
-        ui.write(ToUi::Knock { stone: kind.stuff != Stuff::Wood, mass: mass.0, force: 0.6 + 0.4 * force, off: off.to_array(), old: ("knock_heavy", gain, off.normalize_or_zero().to_array()) });
+        if !super::broken::bench(&switches) {
+            ui.write(ToUi::Knock { stone: kind.stuff != Stuff::Wood, mass: mass.0, force: 0.6 + 0.4 * force, off: off.to_array(), old: ("knock_heavy", gain, off.normalize_or_zero().to_array()) });
+        }
         commands.queue(move |world: &mut World| away(world, thing));
     }
 }

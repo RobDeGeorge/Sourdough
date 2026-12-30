@@ -1,0 +1,168 @@
+{
+  "name": "Tree cracks",
+  "about": "The stem goes, and its fibres tear.",
+  "tags": [
+    "tree",
+    "breaking"
+  ],
+  "inputs": [
+    {
+      "name": "force",
+      "at": 0.7,
+      "about": "how hard it was hit, or comes down"
+    },
+    {
+      "name": "size",
+      "at": 0.5,
+      "about": "0 a young tree, 1 one of the largest"
+    }
+  ],
+  "knobs": {
+    "level": -4,
+    "hold": 1.6,
+    "vary_pitch": 2,
+    "vary_level": 2,
+    "vary_time": 0.22,
+    "room.level": 0,
+    "out.low_cut": 32,
+    "1.kind": "noise",
+    "1.level": 5,
+    "1.color": 0.8,
+    "1.spread": 0.4,
+    "1.attack": 0.0003,
+    "1.decay": 0.1,
+    "1.filter": "band",
+    "1.cutoff": 1500,
+    "1.cutoff_bend": -1.6,
+    "1.cutoff_time": 0.06,
+    "1.q": 0.5,
+    "1.drive": 0.5,
+    "2.level": 2,
+    "2.pitch": 165,
+    "2.ring": 0.2,
+    "2.bright": 0.9,
+    "2.drive": 0.4,
+    "2.kind": "struck",
+    "2.material": 0.0,
+    "3.level": -2,
+    "3.pitch": 262,
+    "3.ring": 0.12,
+    "3.bright": 1.0,
+    "3.delay": 0.09,
+    "3.pan": 0.2,
+    "3.kind": "struck",
+    "3.material": 0.0,
+    "4.kind": "sparks",
+    "4.level": 6,
+    "4.pitch": 850,
+    "4.scatter": 24,
+    "4.color": 0.7,
+    "4.rate": 130,
+    "4.spark": 0.012,
+    "4.spread": 0.7,
+    "4.attack": 0.001,
+    "4.decay": 0.75,
+    "5.kind": "sparks",
+    "5.level": 6,
+    "5.pitch": 300,
+    "5.scatter": 13,
+    "5.color": 0.4,
+    "5.rate": 17,
+    "5.spark": 0.03,
+    "5.spread": 0.6,
+    "5.delay": 0.2,
+    "5.attack": 0.05,
+    "5.decay": 1.5,
+    "6.kind": "noise",
+    "6.level": -7,
+    "6.color": 0.1,
+    "6.spread": 0.2,
+    "6.attack": 0.001,
+    "6.decay": 0.22,
+    "6.filter": "low",
+    "6.cutoff": 125,
+    "6.q": 1.1
+  },
+  "routes": [
+    {
+      "from": "chance",
+      "to": "1.cutoff",
+      "by": 0.05
+    },
+    {
+      "from": "chance",
+      "to": "3.delay",
+      "by": 0.09
+    },
+    {
+      "from": "chance",
+      "to": "4.pitch",
+      "by": 0.04
+    },
+    {
+      "from": "force",
+      "to": "1.level",
+      "by": 0.08
+    },
+    {
+      "from": "force",
+      "to": "2.level",
+      "by": 0.05
+    },
+    {
+      "from": "force",
+      "to": "4.rate",
+      "by": 0.08
+    },
+    {
+      "from": "force",
+      "to": "5.rate",
+      "by": 0.09
+    },
+    {
+      "from": "force",
+      "to": "6.level",
+      "by": 0.07
+    },
+    {
+      "from": "size",
+      "to": "6.level",
+      "by": 0.08
+    },
+    {
+      "from": "size",
+      "to": "5.decay",
+      "by": 0.06
+    },
+    {
+      "from": "size",
+      "to": "2.pitch",
+      "by": -0.12
+    },
+    {
+      "from": "size",
+      "to": "3.pitch",
+      "by": -0.12
+    },
+    {
+      "from": "size",
+      "to": "5.pitch",
+      "by": -0.12
+    },
+    {
+      "from": "size",
+      "to": "6.cutoff",
+      "by": -0.12
+    },
+    {
+      "from": "size",
+      "to": "4.pitch",
+      "by": -0.06
+    },
+    {
+      "from": "size",
+      "to": "1.cutoff",
+      "by": -0.06
+    }
+  ]
+}
