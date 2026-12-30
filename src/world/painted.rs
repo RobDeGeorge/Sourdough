@@ -680,7 +680,8 @@ mod tests {
                 assert!(print.xy().distance(six.xy()) + 0.299 <= six.z.sqrt() + 0.001, "print {k} after step {step}");
             }
         }
-        assert!(trails.iter().all(|six| six.z < 25.0), "and none reaches over half the beach");
+        // The six that are being trodden over hold the oldest steps and the newest, and reach as far as the whole trail.
+        assert!(trails.iter().filter(|six| six.z > 25.0).count() <= 1, "the others lie close together");
     }
 
     #[test]

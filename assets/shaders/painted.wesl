@@ -1111,8 +1111,8 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             // Six at a time: `trails` says where they lie. Nearly all sand is far from every one.
             if i % 6 == 0 {
                 let trail = surface.trails[i / 6];
-                let from = drawn.xz - trail.xy;
-                if dot(from, from) >= trail.z { i += 5; continue; }
+                let off = drawn.xz - trail.xy;
+                if dot(off, off) >= trail.z { i += 5; continue; }
             }
             let print = surface.prints[i];
             let off = drawn.xz - print.xy;
