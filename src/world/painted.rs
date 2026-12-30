@@ -51,6 +51,8 @@ pub struct PaintedLight {
     /// How far the ground under it has moved since it grew: `tiles/lifted.rs`. Only plants under the ground brush have it.
     #[texture(104, sample_type = "float", filterable = false, visibility(vertex))]
     pub lifted: Option<Handle<Image>>,
+    /// Whether lamps whose shadows move light it. Ground in tiles goes without while none is in sight: `lamplit.rs`.
+    pub lamps: bool,
     /// `corners`: what the noise of all paint is made of.
     #[texture(105, visibility(fragment))]
     pub corners: Handle<Image>,
@@ -111,12 +113,19 @@ pub struct Variant {
     bends: bool,
     /// People's skin: skin.wesl.
     skin: bool,
+    /// What it is, for those that have no word of their own above: the card takes longer for a long shader, also where it
+    /// runs only a few lines of it, so each kind is told beforehand which it is (`sort` in painted.wesl).
+    kind: u8,
+    /// Nothing special about it: `special` in painted.wesl.
+    usual: bool,
+    /// Lit by lamps whose shadows move: `lamplit.rs`.
+    lamps: bool,
 }
 
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN) }
+        Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: kind.x as u8, usual: kind.w == 0.0, lamps: paint.lamps }
     }
 }
 
@@ -279,6 +288,7 @@ impl PaintedLight {
             lamp_map: area.lamp_map.clone(),
             ripples: None,
             lifted: None,
+            lamps: true,
             corners: CORNERS,
             air: Air::of(area),
             surface: Surface {
@@ -394,6 +404,18 @@ impl MaterialExtension for PaintedLight {
         for (wanted, name) in [(key.bind_group_data.leaves, "LEAVES"), (key.bind_group_data.bark, "BARK")] {
             if wanted && let Some(fragment) = &mut descriptor.fragment {
                 fragment.shader_defs.push(name.into());
+            }
+        }
+        if let Some(fragment) = &mut descriptor.fragment {
+            // Burning wood was something else before: `char_it`.
+            if let kind @ (0 | 1 | 3..=8 | 12..=17) = key.bind_group_data.kind {
+                fragment.shader_defs.push(format!("KIND_{kind}").into());
+            }
+            if key.bind_group_data.usual {
+                fragment.shader_defs.push("USUAL".into());
+            }
+            if key.bind_group_data.lamps {
+                fragment.shader_defs.push("LAMPS".into());
             }
         }
         #[cfg(feature = "measure")]
