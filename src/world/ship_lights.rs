@@ -126,7 +126,8 @@ impl ShipLampRecipe {
     /// looks, seen from her. Level it is the lamp of always; further down it goes where they look, and up with them.
     fn seeks(&self, high: f32, look: Vec2) -> (Vec2, f32) {
         let (tip, _) = self.aim(high);
-        let down = if look.y > 0.0 { tip - look.y } else { tip.max(-look.y) };
+        // Over her bow, and over the board from the seat: right where one looks it would be hidden behind her own nose.
+        let down = if look.y > 0.0 { tip - look.y } else { tip.max(-look.y - OVER) };
         let down = down.clamp(-RISES, DIPS);
         let far = if down > 0.02 { high.max(0.0) / down.sin() } else { self.far };
         (Vec2::new(look.x.clamp(-SWINGS, SWINGS), -down), far.clamp(14.0, self.far.max(14.0)))
@@ -157,6 +158,10 @@ const SWINGS: f32 = 1.4;
 const RISES: f32 = 0.6;
 const DIPS: f32 = 1.3;
 const TURNS: f32 = 2.4;
+/// So far above the middle of the view it lands.
+const OVER: f32 = 0.16;
+/// So many times as strong it is, pointed steeply at dark ground: there it has little to light, and is what one looks at.
+const BRIGHT: f32 = 2.6;
 
 /// One step of the way there: quickly off, gently in, and never faster than a lamp of brass can be swung.
 fn swung(from: Vec2, to: Vec2, dt: f32) -> Vec2 {
@@ -493,7 +498,8 @@ fn shine(
         lamp.shut = if time.delta_secs() <= 0.0 { shut } else { lamp.shut + (shut - lamp.shut) * (1.0 - (-5.0 * time.delta_secs()).exp()) };
         let lit = lit * (1.0 - lamp.shut) * current;
         if let Ok(mut light) = lights.get_mut(lamp.light) {
-            let lands = recipe.grazing(recipe.strength(high, far), lamp.square);
+            let steep = if aboard.seated() && switches.on("ship_search") { ((-lamp.points.y - recipe.tip[1]) / 0.35).clamp(0.0, 1.0) } else { 0.0 };
+            let lands = recipe.grazing(recipe.strength(high, far), lamp.square) * (1.0 + (BRIGHT - 1.0) * steep);
             light.intensity = 4.0 * std::f32::consts::PI * lands * far * far * lit / left_of_it(far, lamp.gets);
             light.range = lamp.gets;
         }
@@ -614,7 +620,7 @@ mod tests {
         assert!((ahead.y + tip).abs() < 1e-5 && ahead.x == 0.0 && (lands - far).abs() < 0.01);
         // Down there: exactly there, and it knows how far that is.
         let (down, lands) = recipe.seeks(30.0, Vec2::new(0.5, -0.8));
-        assert!((down - Vec2::new(0.5, -0.8)).length() < 1e-5 && (lands - 30.0 / 0.8f32.sin()).abs() < 0.01, "{down} {lands}");
+        assert!((down - Vec2::new(0.5, OVER - 0.8)).length() < 1e-5 && (lands - 30.0 / (0.8 - OVER).sin()).abs() < 0.01, "{down} {lands}");
         // Up, and all round: as far as it can, and it lands far off.
         assert!(recipe.seeks(30.0, Vec2::Y).0.y > 0.5 && recipe.seeks(30.0, Vec2::Y).1 == recipe.far.max(14.0));
         for look in [Vec2::new(3.1, -1.5), Vec2::new(-3.1, 1.5)] {
