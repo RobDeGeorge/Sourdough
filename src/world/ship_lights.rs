@@ -408,7 +408,7 @@ fn shine(
     mut beams: Query<&mut Visibility, Without<NoseLamp>>,
     (eye, caves): (Query<&Transform, (With<PlayerCamera>, Without<NoseLamp>)>, Query<(&Hollow, &Transform), (Without<PlayerCamera>, Without<NoseLamp>)>),
 ) {
-    let Some((craft, gloom)) = ships.iter().next().map(|s| (s.craft(), s.gloom())) else { return };
+    let Some((craft, gloom, current)) = ships.iter().next().map(|s| (s.craft(), s.gloom(), s.current(time.elapsed_secs()))) else { return };
     let recipe = &area.recipes.ship_lamp;
     let lit = by_hand.lit(now.lamps[0].max(gloom));
     let below = craft.footing == Footing::Under;
@@ -458,7 +458,7 @@ fn shine(
             behind_rock(deep, rock)
         });
         lamp.shut = if time.delta_secs() <= 0.0 { shut } else { lamp.shut + (shut - lamp.shut) * (1.0 - (-5.0 * time.delta_secs()).exp()) };
-        let lit = lit * (1.0 - lamp.shut);
+        let lit = lit * (1.0 - lamp.shut) * current;
         if let Ok(mut light) = lights.get_mut(lamp.light) {
             let lands = recipe.grazing(recipe.strength(high, far), lamp.square);
             light.intensity = 4.0 * std::f32::consts::PI * lands * far * far * lit / left_of_it(far, lamp.gets);
@@ -471,9 +471,9 @@ fn shine(
 }
 
 /// Tell the beam where the lamp has just been turned to.
-fn hang(now: Option<Res<Now>>, by_hand: Res<ByHand>, ships: Query<&Ship>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, &GlobalTransform)>, mut paints: ResMut<Assets<ShineMaterial>>) {
+fn hang(time: Res<Time>, now: Option<Res<Now>>, by_hand: Res<ByHand>, ships: Query<&Ship>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, &GlobalTransform)>, mut paints: ResMut<Assets<ShineMaterial>>) {
     let hour = now.map_or(0.0, |n| n.lamps[0]).max(ships.iter().next().map_or(0.0, Ship::gloom));
-    let lit = by_hand.lit(hour);
+    let lit = by_hand.lit(hour) * ships.iter().next().map_or(1.0, |s| s.current(time.elapsed_secs()));
     if lit <= 0.3 {
         return;
     }
