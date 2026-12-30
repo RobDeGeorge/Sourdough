@@ -13,6 +13,8 @@ mod dev;
 mod feel;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 mod autotest;
+#[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
+mod sieve;
 mod graphics;
 #[cfg(not(target_arch = "wasm32"))]
 mod hands;

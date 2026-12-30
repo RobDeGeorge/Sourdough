@@ -559,7 +559,7 @@ const GRAB_TIME: u32 = 60;
 
 /// Whether to walk without drawing anything.
 pub fn blind() -> bool {
-    std::env::var("MINDTIDE_BLIND").is_ok() && std::env::var("MINDTIDE_ROUTE").is_ok()
+    std::env::var("MINDTIDE_BLIND").is_ok() && (std::env::var("MINDTIDE_ROUTE").is_ok() || std::env::var("MINDTIDE_SIEVE").is_ok() || std::env::var("MINDTIDE_CRAWL").is_ok())
 }
 
 /// The engine without a window or a renderer.
@@ -593,6 +593,16 @@ impl Plugin for AutotestPlugin {
                     give_up.run_if(not(in_state(AppState::Playing))),
                 ),
             );
+            return;
+        }
+        if let Some(crawl) = crate::sieve::crawls() {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(TICK)).insert_resource(crawl);
+            app.add_systems(Update, (crate::sieve::crawl.run_if(in_state(AppState::Playing)), give_up.run_if(not(in_state(AppState::Playing)))));
+            return;
+        }
+        if let Some(sieve) = crate::sieve::wanted() {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(TICK)).insert_resource(sieve);
+            app.add_systems(Update, (crate::sieve::sift.run_if(in_state(AppState::Playing)), give_up.run_if(not(in_state(AppState::Playing)))));
             return;
         }
         let Ok(path) = std::env::var("MINDTIDE_ROUTE") else { return };

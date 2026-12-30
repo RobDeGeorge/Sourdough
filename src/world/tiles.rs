@@ -547,15 +547,28 @@ impl Land {
 /// Whether there is solid ground somewhere, for whoever is about to be put there. It is laid only
 /// round the player, a piece a frame: after a jump it comes a moment later.
 #[derive(SystemParam)]
-pub struct Firm<'w> {
+pub struct Firm<'w, 's> {
     land: Option<Res<'w, Land>>,
     area: Option<Res<'w, CurrentArea>>,
     origin: Res<'w, Origin>,
     plans: Res<'w, Assets<Plan>>,
     raws: Res<'w, Assets<Raw>>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    grounds: Query<'w, 's, (), With<Heights>>,
 }
 
-impl Firm<'_> {
+impl Firm<'_, '_> {
+    /// Whether what one walks on there is land in tiles: a thin sheet, with nothing under it. A place that is set into the
+    /// land has ground of its own, and the sheet runs on below that, through its cellar too: there it says nothing.
+    pub fn tiled(&self, at: Vec3) -> bool {
+        self.land.is_some() && self.area.as_ref().is_some_and(|area| !on_own_ground(at, area.def.own_ground))
+    }
+
+    /// Whether something solid is a piece of that land.
+    pub fn is_land(&self, part: Entity) -> bool {
+        self.parents.get(part).is_ok_and(|p| self.grounds.contains(p.parent()))
+    }
+
     /// Always, where land is not in tiles, and on ground that the place set into it brought along.
     pub fn at(&self, at: Vec3) -> bool {
         let (Some(land), Some(area)) = (&self.land, &self.area) else { return true };
@@ -565,6 +578,12 @@ impl Firm<'_> {
             || on_own_ground(at, area.def.own_ground)
             || land.solid.contains_key(&s)
             || self.plans.get(&land.plan).is_some_and(|plan| !Land::on_map(plan, s))
+    }
+
+    /// How high the land is drawn right there, by its own data, if that part of it is loaded: whether or not anything solid is there.
+    pub fn drawn(&self, at: Vec3) -> Option<f32> {
+        let (land, origin) = (self.land.as_ref()?, self.origin.0.as_vec2());
+        land.spot(self.plans.get(&land.plan)?, &self.raws, at.xz() + origin).map(|s| s.high)
     }
 
     /// How high the land is about there, if that part of it is loaded.

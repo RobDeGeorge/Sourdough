@@ -76,6 +76,15 @@ impl Motion {
         }
     }
 
+    /// Standing still there, and as low as before: whoever crouches may do so because something hangs over them.
+    pub fn put(&self, feet: Vec3) -> Self {
+        let mut there = Self::standing_at(feet);
+        if self.low {
+            there.crouch();
+        }
+        there
+    }
+
     /// From the middle down to the soles.
     pub fn half(&self) -> f32 {
         if self.low { LOW_HALF } else { HALF_HEIGHT }
