@@ -50,6 +50,9 @@ enum Kind {
     Fly,
     /// Under water.
     Bubble,
+    /// Of a wreck.
+    Flame,
+    Soot,
 }
 
 #[derive(Clone, Copy)]
@@ -149,7 +152,7 @@ impl Plugin for SmokePlugin {
         app.init_resource::<Airborne>()
             .add_plugins(MaterialPlugin::<SmokeMaterial>::default())
             .add_systems(OnEnter(AppState::Building), clear_air)
-            .add_systems(Update, (tint.run_if(resource_exists::<Now>), take_up, splash, fizz, dust, shower, drift, mix, deflect, flit, draw).chain());
+            .add_systems(Update, (tint.run_if(resource_exists::<Now>), take_up, splash, fizz, billow, dust, shower, drift, mix, deflect, flit, draw).chain());
     }
 }
 
@@ -345,6 +348,27 @@ fn fizz(mut bubbles: MessageReader<super::Bubbles>, mut air: ResMut<Airborne>) {
     }
 }
 
+fn billow(mut fumes: MessageReader<super::Fumes>, mut air: ResMut<Airborne>) {
+    for some in fumes.read() {
+        for _ in 0..some.count {
+            air.count = air.count.wrapping_add(1);
+            let seed = air.count.wrapping_mul(97);
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            let off = Vec3::new(r(0) - 0.5, r(1) - 0.5, r(2) - 0.5) * 2.0;
+            air.bits.push(Bit {
+                kind: if some.fire { Kind::Flame } else { Kind::Soot },
+                pos: some.at + off * some.wide,
+                vel: some.push * (0.7 + 0.6 * r(3)) + off * (0.4 + some.push.length() * 0.10),
+                heat: 1.0,
+                life: if some.fire { 0.35 + 0.45 * r(4) } else { 4.0 + 4.0 * r(4) },
+                size: some.size * (0.7 + 0.6 * r(5)),
+                seed,
+                ..Bit::NONE
+            });
+        }
+    }
+}
+
 fn shower(mut bursts: MessageReader<Burst>, mut air: ResMut<Airborne>) {
     for burst in bursts.read() {
         // Whatever fell knocks the smoke out of the fire in a ball.
@@ -463,6 +487,8 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
         let (lift, drag, cooling) = match b.kind {
             Kind::Smoke => (1.9 * b.heat, 1.3 / (1.0 + b.size), 0.36),
             Kind::Steam => (1.3 * b.heat, 1.6, 0.9),
+            Kind::Flame => (4.5 * b.heat, 1.4, 1.2),
+            Kind::Soot => (2.2 * b.heat, 1.1 / (1.0 + b.size), 0.30),
             Kind::Spark => (3.4 * b.heat - 0.9, 1.5, 0.55),
             Kind::Drop | Kind::Fly => (-9.8, 0.25, 0.0),
             Kind::Mist => (-5.0, 2.2, 0.0),
@@ -477,6 +503,12 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
         if b.kind == Kind::Smoke {
             // Mixing with clean air spreads it, fast at first.
             b.size += (0.15 * b.heat + 0.075) * dt;
+        }
+        if b.kind == Kind::Soot {
+            b.size += (0.35 * b.heat + 0.16) * dt;
+        }
+        if b.kind == Kind::Flame {
+            b.size *= (0.9 * dt).exp();
         }
         if b.kind == Kind::Steam {
             b.size += 0.06 * dt;
@@ -753,6 +785,17 @@ fn sheet(bits: &[Bit], eye: Vec3, right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec
             Kind::Mist => {
                 let shown = (young * 7.0).min(1.0) * (1.0 - young).powi(2);
                 ((sky * 3.0 + Vec3::splat(0.05)).extend(0.42 * shown), right * b.size, up * b.size, 0.0)
+            }
+            Kind::Flame => {
+                let shown = (young * 10.0).min(1.0) * (1.0 - young).powf(1.3);
+                let c = Vec3::new(4.2, 1.5 * (1.0 - young) + 0.35, 0.28 * (1.0 - young));
+                (c.extend(0.55 * shown), right * b.size * 0.8, up * b.size * 1.25, 0.0)
+            }
+            Kind::Soot => {
+                let shown = (young * 8.0).min(1.0) * (1.0 - young).powf(1.2);
+                // Lit from below by its own fire while it is young.
+                let c = sky * 0.42 + Vec3::new(0.9, 0.30, 0.07) * (0.35 * (1.0 - young * 6.0).max(0.0));
+                (c.extend(0.62 * shown), right * b.size, up * b.size, 0.0)
             }
             Kind::Bubble => {
                 let shown = (young * 12.0).min(1.0) * (1.0 - young).sqrt();

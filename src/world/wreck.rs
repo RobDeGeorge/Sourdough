@@ -40,6 +40,17 @@ pub struct Wreck {
     coughs: f32,
 }
 
+/// What the ears get of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Told {
+    /// Hit so hard, in metres a second.
+    Hit(f32),
+    Cough,
+    /// Better or worse, she is now like this. `Lost` is when the alarm begins, `Gone` when it ends.
+    Now(Stage),
+    Blast,
+}
+
 /// What happens this tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct News {
@@ -137,7 +148,7 @@ impl Wreck {
         self.stage() < Stage::Burning
     }
 
-    /// Radians a second she turns by herself, towards the bad side.
+    /// Radians her bow stands off where the pilot looks, towards the bad side.
     pub fn pull(&self) -> f32 {
         let much = match self.stage() {
             Stage::Smoking => 0.05,

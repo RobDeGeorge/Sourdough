@@ -22,6 +22,8 @@ use super::lights::SHADOW_ONLY;
 use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::ship_shape;
+use super::ship_wreck;
+use super::wreck::{Stage, Wreck};
 use super::water::Sea;
 use super::{Bubbles, Dust, Splash, Spray, Stir, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
@@ -30,7 +32,7 @@ use crate::messages::{ToGame, ToUi};
 use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, HALF_HEIGHT, MOVABLE, Motion};
 use crate::player::{Camp, CameraSystems, EYE_HEIGHT, IntentSystems, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
-use crate::switches::Switches;
+use crate::switches::{Switches, switched_on};
 
 const MODEL: &str = "things/petrel.glb";
 
@@ -71,8 +73,13 @@ const POD: Vec3 = Vec3::new(2.93, 1.44, 0.72);
 
 #[derive(Component)]
 pub struct Ship {
-    craft: Craft,
+    pub(super) craft: Craft,
     home: (Vec3, f32),
+    /// As she stood when the place was loaded: there she stands again after the worst.
+    pub(super) stands: Craft,
+    pub(super) wreck: Wreck,
+    /// Knocks of this tick, metres a second and on which side, for `ship_wreck.rs`.
+    pub(super) hurts: Vec<(f32, f32)>,
     /// 0 shut, 1 slid right back.
     hood: f32,
     /// How far under her the ground or the sea is.
@@ -81,13 +88,29 @@ pub struct Ship {
     /// Is there footing at the bottom of the ladder?
     ashore: Option<Vec3>,
     drops: f32,
-    shaken: f32,
+    pub(super) shaken: f32,
     /// Metres of water over her, and seconds that water still runs off her.
     deep: f32,
     wet: f32,
 }
 
 impl Ship {
+    /// For the Dev page: one stage worse, the end at once, or whole again.
+    #[allow(dead_code)]
+    pub fn worse(&mut self) {
+        self.wreck.worse();
+    }
+
+    #[allow(dead_code)]
+    pub fn blow_up(&mut self) {
+        self.wreck.end();
+    }
+
+    #[allow(dead_code)]
+    pub fn mend(&mut self) {
+        self.wreck.mend();
+    }
+
     /// How she moves, for `ship_lights.rs` and the walks in `autotest.rs`.
     pub fn craft(&self) -> &Craft {
         &self.craft
@@ -201,6 +224,11 @@ fn cabin(aboard: Res<Aboard>, ships: Query<&Transform, With<Ship>>, parts: Query
 }
 
 impl Aboard {
+    /// Is somebody in this one, or on the way in or out?
+    pub(super) fn on(&self, ship: Entity) -> bool {
+        self.ship == Some(ship)
+    }
+
     pub(super) fn seated(&self) -> bool {
         self.ship.is_some() && !self.leaving && self.at >= WHEN[4]
     }
@@ -213,7 +241,7 @@ pub struct ShipPlugin;
 
 impl Plugin for ShipPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Aboard>().init_resource::<Cabin>()
+        app.init_resource::<Aboard>().init_resource::<Cabin>().init_resource::<ship_wreck::Embers>()
             .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(PreUpdate, (hands_full, taps).after(IntentSystems).run_if(in_state(AppState::Playing)))
             .add_systems(
@@ -225,7 +253,7 @@ impl Plugin for ShipPlugin {
                 )
                     .run_if(in_state(AppState::Playing)),
             )
-            .add_systems(FixedUpdate, (fly, blow, climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (fly, blow, ship_wreck::suffer.run_if(switched_on("ship_breaks")), climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -248,7 +276,7 @@ fn launch(
     space: SpatialQuery,
     player: Single<Entity, With<Player>>,
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
-    (meshes, mut looks): (Res<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    (mut meshes, mut looks): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
     mut painted: ResMut<Assets<Painted>>,
 ) {
     if !assets.is_loaded_with_dependencies(&model.0) {
@@ -302,7 +330,7 @@ fn launch(
         .spawn((
             InArea,
             Name::new("Petrel"),
-            Ship { craft, home: (place, heading), hood: 0.0, high: 0.0, steep: 0.0, ashore: None, drops: 0.0, shaken: 0.0, deep: 0.0, wet: 0.0 },
+            Ship { craft, stands: craft, wreck: Wreck::default(), hurts: vec![], home: (place, heading), hood: 0.0, high: 0.0, steep: 0.0, ashore: None, drops: 0.0, shaken: 0.0, deep: 0.0, wet: 0.0 },
             Transform::from_translation(place).with_rotation(craft.attitude()),
             Visibility::default(),
             RigidBody::Kinematic,
@@ -311,6 +339,8 @@ fn launch(
         ))
         .id();
     // What of her is solid is gathered part by part: `ship_shape.rs`.
+    let mut torn: [(Vec<ship_wreck::Look>, Vec<Vec3>); ship_wreck::CUT + 2] = default();
+    let mut scorched: HashMap<AssetId<Painted>, Handle<Painted>> = default();
     let mut todo: Vec<(Entity, Handle<GltfNode>)> = root.children.iter().map(|c| (ship, c.clone())).collect();
     while let Some((parent, handle)) = todo.pop() {
         let Some(node) = nodes.get(&handle) else { continue };
@@ -339,6 +369,12 @@ fn launch(
             commands.entity(object).insert((Seen(SMALL_THINGS, PLAINER), Visibility::Hidden));
         }
         let mut corners = Vec::new();
+        // Which pieces she would come down in: six of her hull, and the pods whole.
+        let pod = match name {
+            "Ship_Plain_Pod_L" => Some(ship_wreck::CUT),
+            "Ship_Plain_Pod_R" => Some(ship_wreck::CUT + 1),
+            _ => None,
+        };
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let look = part.material.as_ref().map(|m| m.id());
             if matches!(name, "Ship_Plain_Hull" | "Ship_Pod_R" | "Ship_Pod_L" | "Ship_Hood" | "Ship_Screen") || name.starts_with("Ship_Leg_") {
@@ -350,6 +386,28 @@ fn launch(
                 continue;
             }
             let Some(paint) = look.and_then(|id| paints.get(&id)) else { continue };
+            if name == "Ship_Plain_Hull" || pod.is_some() {
+                let black = scorched.entry(paint.id()).or_insert_with(|| {
+                    let mut burnt = painted.get(paint).cloned().expect("her own paint");
+                    burnt.base.base_color = burnt.base.base_color.mix(&Color::srgb(0.02, 0.018, 0.016), 0.72);
+                    // Torn open one sees the inside of the sheet.
+                    (burnt.base.cull_mode, burnt.base.double_sided) = (None, true);
+                    painted.add(burnt)
+                });
+                if let Some(pod) = pod {
+                    let points = meshes.get(&part.mesh).and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)).and_then(|a| a.as_float3()).unwrap_or_default();
+                    // The pods hang from a node of their own; their shape is told in its space, so off to the side they go.
+                    let off = POD * Vec3::new(if pod == ship_wreck::CUT { -1.0 } else { 1.0 }, 1.0, 1.0);
+                    torn[pod].1.extend(points.iter().map(|p| Vec3::from(*p) + off));
+                    torn[pod].0.push((part.mesh.clone(), black.clone(), off));
+                } else {
+                    let cuts: Vec<_> = (0..ship_wreck::CUT).filter_map(|p| Some((p, ship_wreck::cut(meshes.get(&part.mesh)?, p)?))).collect();
+                    for (p, (mesh, points)) in cuts {
+                        torn[p].0.push((meshes.add(mesh), black.clone(), Vec3::ZERO));
+                        torn[p].1.extend(points);
+                    }
+                }
+            }
             let mut piece = commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), ChildOf(object)));
             if name == "Ship_Shade" {
                 piece.insert(SHADOW_ONLY);
@@ -382,6 +440,12 @@ fn launch(
             commands.spawn((shape, CollisionLayers::new(BOAT, LayerMask::ALL), Transform::default(), ChildOf(object)));
         }
         todo.extend(node.children.iter().map(|c| (object, c.clone())));
+    }
+    ship_wreck::flash(&mut commands);
+    for (looks, points) in torn {
+        if !points.is_empty() {
+            ship_wreck::make(&mut commands, looks, points);
+        }
     }
     info!("the ship stands at {place:.1?}");
 }
@@ -582,9 +646,14 @@ fn fly(
     let roll = if aboard.roll == 0.0 { 0.0 } else { std::mem::take(&mut aboard.roll) };
     for (entity, mut ship, mut at) in &mut ships {
         let ship = &mut *ship;
+        ship.hurts.clear();
+        // In pieces, until `ship_wreck.rs` puts her back.
+        if ship.wreck.stage() == Stage::Gone {
+            continue;
+        }
         let mine = aboard.ship == Some(entity) && aboard.seated();
         let helm = if mine {
-            Helm { manned: true, ahead: intent.travel.z, rise: intent.travel.y, hurry: intent.sprint, yaw: intent.yaw, pitch: intent.pitch, swift: switches.on("ship_dash"), dives: switches.on("ship_dives"), roll }
+            Helm { manned: true, ahead: intent.travel.z, rise: intent.travel.y, hurry: intent.sprint && ship.wreck.burner(), yaw: intent.yaw + if ship.craft.footing == Footing::Air { ship.wreck.pull() } else { 0.0 }, pitch: intent.pitch, swift: switches.on("ship_dash"), dives: switches.on("ship_dives"), roll }
         } else {
             Helm::default()
         };
@@ -616,7 +685,9 @@ fn fly(
                     let deep = far - feeler - hit.distance;
                     // The keel stands on things; `footing` sees to that.
                     if deep > 0.0 && !(place.y < 0.1 && hit.normal1.y > 0.7) {
-                        hard = hard.max(ship.craft.bump(hit.normal1, deep * 0.35));
+                        let knock = ship.craft.bump(hit.normal1, deep * 0.35);
+                        ship.hurts.push((knock, if place.x == 0.0 { -(turn.inverse() * hit.normal1).x } else { place.x }));
+                        hard = hard.max(knock);
                     }
                 }
             }
@@ -632,6 +703,7 @@ fn fly(
             if struck > 1.2 {
                 info!("ship: against wood at {:.1}, {struck:.1} m/s", ship.craft.pos);
             }
+            ship.hurts.push((struck, 0.0));
             hard = hard.max(struck);
             if hard > 1.2 {
                 ship.shaken = (hard * 0.12).min(1.0);

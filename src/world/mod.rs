@@ -91,7 +91,8 @@ pub mod ship;
 mod spent_lights;
 pub mod ship_lights;
 mod ship_shape;
-mod wreck;
+mod ship_wreck;
+pub mod wreck;
 mod sky;
 mod slates;
 mod small;
@@ -148,6 +149,8 @@ impl Plugin for WorldPlugin {
             .add_message::<Splash>()
             .add_message::<Spray>()
             .add_message::<Bubbles>()
+            .add_message::<Fumes>()
+            .add_message::<ShipNews>()
             .add_message::<Stir>()
             .add_message::<Struck>()
             .add_message::<Blow>();
@@ -248,6 +251,27 @@ pub struct Bubbles {
     pub count: u32,
     /// Metres it starts spread over.
     pub wide: f32,
+}
+
+/// Thick smoke or flames from something that burns and is no fireplace.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Fumes {
+    pub at: Vec3,
+    /// Metres a second.
+    pub push: Vec3,
+    pub count: u32,
+    /// Metres it starts spread over, and how large each puff is.
+    pub wide: f32,
+    pub size: f32,
+    /// Flames, or the black smoke over them.
+    pub fire: bool,
+}
+
+/// What has just befallen the ship, for whoever makes the sounds.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct ShipNews {
+    pub at: Vec3,
+    pub what: wreck::Told,
 }
 
 /// Drops falling back into the sea, this frame.
