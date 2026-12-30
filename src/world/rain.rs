@@ -21,6 +21,7 @@ use super::origin::Shifted;
 use super::pseudo_rand;
 use super::tide::Tide;
 use super::wind::wind_at;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
@@ -158,7 +159,7 @@ fn gather(
         .with_inserted_indices(Indices::U32(indices));
     let rain = Falling { falls: Vec4::ZERO, blown: Vec4::ZERO, fire: Vec4::ZERO, cover: [Vec4::splat(UNKNOWN); PLACES / 2] };
     commands.spawn((
-        InArea,
+        (InArea, Layer::Weather),
         NotShadowCaster,
         (NoFrustumCulling, super::afterwards::Afterwards),
         Rain { spots: vec![None; PLACES * 2], heights: vec![UNKNOWN; PLACES * 2], next: 0 },
