@@ -44,6 +44,7 @@
   "dolphins": { "on": true, "reload": true, "what": "four dolphins off the cove on most evenings" },
   "course": { "on": true, "reload": true, "what": "the course in the clearing, of plain blocks: things to vault, slide under, climb and jump" },
   "moves": { "on": true, "what": "sliding, vaulting and pulling oneself up while sprinting; their numbers are in recipes/moves.json" },
+  "trees_go_further": { "on": true, "reload": false, "what": "trees take part in Details Seen From, change softly from one shape to the next, and are ready where one flies to" },
   "wall_run": { "on": true, "what": "running along walls after a jump, jumping off them, and a second jump in the air; only while sprinting" },
   "mermaid": { "on": true, "reload": true, "what": "she who comes off the island's headland on one evening in five, from half past six until five" },
   "werewolf": { "on": true, "reload": true, "what": "the werewolf at the edge of the woods by night, who watches, follows and is gone; and his sounds" },
