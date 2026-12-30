@@ -101,6 +101,8 @@ struct Plays {
     made: &'static Made,
     hood: Option<Hood>,
     struck: u32,
+    /// A blow that nobody heard in the block before.
+    missed: u32,
     goes: bool,
     told: Arc<Told>,
 }
@@ -111,7 +113,7 @@ impl Plays {
         let patch = Patch::read(made.file)?;
         player.load(&if made.lean { patch.outside() } else { patch });
         let hood = made.ship.then_some(Hood { rate, at: 16000.0, kept: [[0.0; 2]; 2] });
-        Ok(Self { player, made, hood, struck: 0, goes: false, told })
+        Ok(Self { player, made, hood, struck: 0, missed: 0, goes: false, told })
     }
 }
 
@@ -154,9 +156,11 @@ impl Guest for Plays {
         !self.player.sounds() && self.struck == self.told.struck.load(Relaxed) && self.goes == self.told.goes.load(Relaxed)
     }
 
-    /// A blow that nobody could hear is not heard later either.
+    /// A blow that nobody could hear is not heard later either. But where it fell is told by another way, which may be read one
+    /// block later: only what has waited since the block before counts as missed.
     fn skipped(&mut self, _: usize) {
-        self.struck = self.told.struck.load(Relaxed);
+        self.struck = self.missed;
+        self.missed = self.told.struck.load(Relaxed);
     }
 }
 
@@ -391,6 +395,33 @@ mod tests {
 
     fn level(d: &[f32]) -> f32 {
         10.0 * (d.iter().map(|v| v * v).sum::<f32>() / d.len().max(1) as f32).max(1e-12).log10()
+    }
+
+    /// The first is no softer at its start than the later ones: whoever was silent does not fade in.
+    #[test]
+    fn every_blow_begins_at_full_strength() {
+        let [_, r] = heard(11.0, |t, b| {
+            if [0.5, 5.5, 10.5].contains(&t) {
+                b.happens("anvil", 0.6, [1.0, 0.0, 0.0], t as f64);
+            }
+        });
+        let starts = [0.5f32, 5.5, 10.5].map(|at| level(&r[(at * RATE as f32) as usize..][..RATE / 100]));
+        assert!(starts.iter().all(|s| *s > -26.0), "{starts:?}");
+    }
+
+    /// Where a blow falls is told a moment before it, and may be read a block later than the blow.
+    #[test]
+    fn a_blow_waits_one_block_for_its_place_and_no_longer() {
+        let told: Arc<Told> = Default::default();
+        let mut plays = Plays::new(RATE as f32, 5, &ALL[ANVIL], told.clone()).unwrap();
+        for (blocks, rings) in [(1, true), (2, false)] {
+            plays.skipped(128);
+            told.struck.fetch_add(1, Release);
+            (0..blocks).for_each(|_| plays.skipped(128));
+            assert_eq!(!plays.quiet(), rings, "after {blocks}");
+            plays.struck = told.struck.load(Relaxed);
+            plays.missed = plays.struck;
+        }
     }
 
     #[test]
