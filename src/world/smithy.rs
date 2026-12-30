@@ -15,6 +15,7 @@ use super::lights::FIRELIT;
 use super::origin::Origin;
 use super::painted::Painted;
 use super::yard;
+use crate::world::layers::Layer;
 use crate::area::{AreaHandles, CurrentArea, InArea, Places};
 use crate::messages::ToUi;
 use crate::state::AppState;
@@ -110,17 +111,17 @@ fn set_up(
         (own.base.perceptual_roughness, own.base.reflectance) = (0.12, 0.15);
         painted.add(own)
     });
-    let smithy = commands.spawn((InArea, Name::new("Smithy"), Switch::new("smithy"), Transform::from_translation(place), Visibility::default())).id();
+    let smithy = commands.spawn(((InArea, Layer::Buildings), Name::new("Smithy"), Switch::new("smithy"), Transform::from_translation(place), Visibility::default())).id();
     let mut solid = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
         let name = node.name.as_str();
         if let Some(what) = name.strip_prefix("Rack_") {
-            commands.spawn((InArea, Name::new(node.name.clone()), Peg(what.into()), Transform::from_translation(place) * node.transform));
+            commands.spawn(((InArea, Layer::Buildings), Name::new(node.name.clone()), Peg(what.into()), Transform::from_translation(place) * node.transform));
         }
         if let ("Forge_Flame", Some(ember)) = (name, &ember) {
             let fire = place + node.transform.translation;
             commands.spawn((
-                InArea,
+                (InArea, Layer::Buildings),
                 Name::new("Forge_Flame"),
                 Switch::new("smithy"),
                 Hearth { chimney: place + PIPE, sparks: 0.7 },
@@ -132,7 +133,7 @@ fn set_up(
                 Visibility::default(),
             ));
             commands.spawn((
-                InArea,
+                (InArea, Layer::Buildings),
                 Name::new("Forge_Glow"),
                 Switch::new("smithy"),
                 SpotLight { color: GLOW, intensity: LIGHT.0, range: LIGHT.1, radius: 0.12, inner_angle: 0.45, outer_angle: HALF_CONE, shadow_maps_enabled: false, ..default() },
