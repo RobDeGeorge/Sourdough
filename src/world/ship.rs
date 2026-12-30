@@ -28,13 +28,14 @@ use super::water::Sea;
 use super::{Blow, Bubbles, By, Dust, Splash, Spray, Stir, pseudo_rand};
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
+use crate::dev::{DevList, Tool};
 use crate::feel::Feel;
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, HALF_HEIGHT, MOVABLE, Motion};
 use crate::player::{Camp, CameraSystems, EYE_HEIGHT, IntentSystems, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
-use crate::switches::{Switches, switched_on};
+use crate::switches::Switches;
 
 const MODEL: &str = "things/petrel.glb";
 
@@ -98,17 +99,14 @@ pub struct Ship {
 
 impl Ship {
     /// For the Dev page: one stage worse, the end at once, or whole again.
-    #[allow(dead_code)]
     pub fn worse(&mut self) {
         self.wreck.worse();
     }
 
-    #[allow(dead_code)]
     pub fn blow_up(&mut self) {
         self.wreck.end();
     }
 
-    #[allow(dead_code)]
     pub fn mend(&mut self) {
         self.wreck.mend();
     }
@@ -243,7 +241,8 @@ pub struct ShipPlugin;
 
 impl Plugin for ShipPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Aboard>().init_resource::<Cabin>().init_resource::<ship_wreck::Embers>()
+        app.dev_list("The Ship", tools)
+            .init_resource::<Aboard>().init_resource::<Cabin>().init_resource::<ship_wreck::Embers>()
             .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(PreUpdate, (hands_full, taps).in_set(Tapping).after(IntentSystems).run_if(in_state(AppState::Playing)))
             .add_systems(
@@ -255,8 +254,28 @@ impl Plugin for ShipPlugin {
                 )
                     .run_if(in_state(AppState::Playing)),
             )
-            .add_systems(FixedUpdate, (fly, blow, ship_wreck::suffer.run_if(switched_on("ship_breaks")), climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (fly, blow, ship_wreck::suffer.run_if(suffers), climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
     }
+}
+
+/// Switched off while she lies in pieces, she still comes home first.
+fn suffers(switches: Res<Switches>, ships: Query<&Ship>) -> bool {
+    switches.on("ship_breaks") || ships.iter().any(|s| s.wreck.returns() > 0.0)
+}
+
+fn tools(_: &World) -> Vec<Tool> {
+    fn to_her(world: &mut World, what: fn(&mut Ship)) {
+        let mut switches = world.resource_mut::<Switches>();
+        if !switches.on("ship_breaks") {
+            switches.turn("ship_breaks");
+        }
+        world.query::<&mut Ship>().iter_mut(world).for_each(|mut ship| what(&mut ship));
+    }
+    vec![
+        Tool::button("Damage Her One Stage", "Marks, then smoke, then flames, then five seconds to get out. Turns on the switch for damage.", |w| to_her(w, Ship::worse)),
+        Tool::button("Blow Her Up", "At once, without a warning. Whoever sits in her is thrown clear, and she is back in half a minute.", |w| to_her(w, Ship::blow_up)),
+        Tool::button("Make Her Whole", "Everything mended. In pieces, she stands on the beach again.", |w| to_her(w, Ship::mend)),
+    ]
 }
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, assets: Res<AssetServer>, mut aboard: ResMut<Aboard>, mut camp: ResMut<Camp>, mut outlook: ResMut<Outlook>) {
@@ -557,6 +576,11 @@ fn board(
         // Not from under somebody, nor away from somebody she carried out there.
         let stays = *mode == MoveMode::Ride || beyond(motion.pos);
         for (_, mut ship, _) in ships.iter_mut().filter(|_| !stays) {
+            if ship.wreck.returns() > 0.0 {
+                // In pieces: `suffer` sets her up whole.
+                ship.wreck.mend();
+                continue;
+            }
             let (place, heading) = ship.home;
             ship.craft = Craft::resting(place, heading);
         }
