@@ -225,16 +225,17 @@ impl Guest for Plays {
         !self.player.sounds() && self.struck == self.told.struck.load(Relaxed) && self.goes == self.told.goes.load(Relaxed)
     }
 
-    /// A blow that nobody could hear is not heard later either. But where it fell is told by another way, which may be read one
-    /// block later: only what has waited since the block before counts as missed.
+    /// The ship's own are counted once: a second voice of them is only the tail of the first, while she starts anew.
     fn costs(&self) -> f32 {
-        self.made.costs * self.player.sounding().max(1) as f32
+        self.made.costs * if self.made.ship { 1 } else { self.player.sounding().max(1) } as f32
     }
 
     fn matters(&self) -> f32 {
         self.made.matters
     }
 
+    /// A blow that nobody could hear is not heard later either. But where it fell is told by another way, which may be read one
+    /// block later: only what has waited since the block before counts as missed.
     fn skipped(&mut self, _: usize) {
         // What sounds once and had to make room does not come back in its middle.
         if !self.goes && self.player.sounds() {
@@ -666,13 +667,49 @@ mod tests {
         }
     }
 
+    /// A far alarm goes before all that is near and loud, both where sounds are counted and where their work is.
+    #[test]
+    fn what_matters_most_is_heard_however_far() {
+        struct Hums(f32, f32, Arc<AtomicU32>);
+        impl Guest for Hums {
+            fn render(&mut self, _: &mut [f32], _: &mut [f32]) {
+                self.2.fetch_add(1, Relaxed);
+            }
+            fn quiet(&self) -> bool {
+                false
+            }
+            fn costs(&self) -> f32 {
+                self.0
+            }
+            fn matters(&self) -> f32 {
+                self.1
+            }
+        }
+        for (max_active, max_work) in [(3, f32::INFINITY), (24, 13.0)] {
+            let config = nature_sound::Config { sample_rate: RATE as u32, air: 0.0, max_active, max_work, ..Default::default() };
+            let (mut engine, mut mixer) = nature_sound::engine(config, nature_sound::Bank::new());
+            let alarm = Arc::new(AtomicU32::new(0));
+            for _ in 0..8 {
+                engine.guest(Box::new(Hums(4.0, 3.0, Default::default())), Place::at([0.0, 0.0, -1.0]).volume(1.0)).unwrap();
+            }
+            engine.guest(Box::new(Hums(4.0, 10.0, alarm.clone())), Place::at([0.0, 0.0, -30.0]).reach(14.0).volume(0.3)).unwrap();
+            engine.update();
+            let mut out = vec![0.0; RATE];
+            mixer.render(&mut out);
+            assert!(alarm.load(Relaxed) > 100, "of {max_active} sounds and {max_work}: {}", alarm.load(Relaxed));
+        }
+    }
+
     /// Her engines, her end and what warns of it fit in together, whatever else goes on; and nothing alone is more than there is.
     #[test]
     fn what_matters_most_always_fits() {
         let most = super::super::nature::MOST_WORK;
+        // All of the first rank at once, each with as many voices as it has; she counts once.
+        let first: f32 = ALL.iter().enumerate().filter(|(n, m)| m.matters >= nature_sound::FIRST && *n != ASHORE && *n <= UNDER).map(|(_, m)| m.costs * if m.ship { 1 } else { m.voices } as f32).sum();
         let gun = |what: &str| ALL[GATE + 1 + GUNS.iter().position(|g| g.0 == what).unwrap()].costs;
         let she = ALL[ABOARD].costs + ALL[FIRE].costs + ALL[GROUND].costs;
-        assert!(she + gun("ship_blast") + gun("ship_alarm") + gun("ship_hit") < most, "{she}");
+        println!("the first rank {first:.1}, she and her end {:.1}", she + gun("ship_blast") + gun("ship_alarm") + gun("ship_hit"));
+        assert!(first < most && she + gun("ship_blast") + gun("ship_alarm") + gun("ship_hit") < most, "{first}, {she}");
         assert!(ALL.iter().all(|m| m.costs > 0.0 && m.costs * m.voices as f32 <= most && m.matters > 0.0));
     }
 
