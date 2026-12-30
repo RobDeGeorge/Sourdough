@@ -71,7 +71,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-001",
@@ -81,7 +81,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-002",
@@ -91,7 +91,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-003",
@@ -101,7 +101,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-004",
@@ -111,7 +111,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-005",
@@ -121,7 +121,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-006",
@@ -131,7 +131,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-007",
@@ -141,7 +141,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-008",
@@ -151,7 +151,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-009",
@@ -162,7 +162,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-010",
@@ -173,7 +173,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-011",
@@ -184,7 +184,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-012",
@@ -195,7 +195,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-013",
@@ -206,7 +206,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-014",
@@ -217,7 +217,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-015",
@@ -228,7 +228,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-016",
@@ -239,7 +239,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-017",
@@ -250,7 +250,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-018",
@@ -261,7 +261,7 @@
      "seconds": 0.02,
      "look": [
       81,
-      -3
+      0
      ],
      "pace": 56.0,
      "ahead": 1,
@@ -271,7 +271,7 @@
      "seconds": 0.06,
      "look": [
       81,
-      -3
+      0
      ],
      "turn": 1,
      "ahead": 1,
@@ -281,7 +281,7 @@
      "seconds": 0.08,
      "look": [
       81,
-      -3
+      0
      ],
      "ahead": 1,
      "hurry": true
@@ -290,7 +290,7 @@
      "seconds": 0.05,
      "look": [
       81,
-      -3
+      0
      ],
      "turn": 1,
      "ahead": 1,
@@ -300,7 +300,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-019",
@@ -311,7 +311,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-020",
@@ -322,7 +322,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-021",
@@ -333,7 +333,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-022",
@@ -344,7 +344,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-023",
@@ -355,7 +355,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-024",
@@ -366,7 +366,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-025",
@@ -377,7 +377,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-026",
@@ -388,7 +388,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-027",
@@ -399,7 +399,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-028",
@@ -410,7 +410,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-029",
@@ -421,7 +421,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-030",
@@ -432,7 +432,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-031",
@@ -443,7 +443,7 @@
      "seconds": 0.06,
      "look": [
       81,
-      -3
+      0
      ],
      "turn": -1,
      "ahead": 1,
@@ -453,7 +453,7 @@
      "seconds": 0.08,
      "look": [
       81,
-      -3
+      0
      ],
      "ahead": 1,
      "hurry": true
@@ -462,7 +462,7 @@
      "seconds": 0.05,
      "look": [
       81,
-      -3
+      0
      ],
      "turn": -1,
      "ahead": 1,
@@ -472,7 +472,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-032",
@@ -483,7 +483,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-033",
@@ -494,7 +494,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-034",
@@ -505,7 +505,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-035",
@@ -516,7 +516,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-036",
@@ -527,7 +527,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-037",
@@ -538,7 +538,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-038",
@@ -549,7 +549,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-039",
@@ -560,7 +560,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-040",
@@ -571,7 +571,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-041",
@@ -582,7 +582,7 @@
      "seconds": 0.1,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-042",
@@ -593,7 +593,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-043",
@@ -603,7 +603,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-044",
@@ -613,7 +613,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-045",
@@ -623,7 +623,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-046",
@@ -633,7 +633,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-047",
@@ -643,7 +643,7 @@
      "seconds": 0.25,
      "look": [
       81,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "outside-048",
@@ -669,7 +669,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-001",
@@ -679,7 +679,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-002",
@@ -689,7 +689,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-003",
@@ -699,7 +699,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-004",
@@ -709,7 +709,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-005",
@@ -719,7 +719,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-006",
@@ -729,7 +729,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-007",
@@ -739,7 +739,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-008",
@@ -749,7 +749,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-009",
@@ -760,7 +760,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-010",
@@ -771,7 +771,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-011",
@@ -782,7 +782,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-012",
@@ -793,7 +793,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-013",
@@ -804,7 +804,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-014",
@@ -815,7 +815,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-015",
@@ -826,7 +826,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-016",
@@ -837,7 +837,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-017",
@@ -848,7 +848,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-018",
@@ -859,7 +859,7 @@
      "seconds": 0.02,
      "look": [
       261,
-      -3
+      0
      ],
      "pace": 56.0,
      "ahead": 1,
@@ -869,7 +869,7 @@
      "seconds": 0.06,
      "look": [
       261,
-      -3
+      0
      ],
      "turn": 1,
      "ahead": 1,
@@ -879,7 +879,7 @@
      "seconds": 0.08,
      "look": [
       261,
-      -3
+      0
      ],
      "ahead": 1,
      "hurry": true
@@ -888,7 +888,7 @@
      "seconds": 0.05,
      "look": [
       261,
-      -3
+      0
      ],
      "turn": 1,
      "ahead": 1,
@@ -898,7 +898,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-019",
@@ -909,7 +909,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-020",
@@ -920,7 +920,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-021",
@@ -931,7 +931,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-022",
@@ -942,7 +942,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-023",
@@ -953,7 +953,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-024",
@@ -964,7 +964,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-025",
@@ -975,7 +975,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-026",
@@ -986,7 +986,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-027",
@@ -997,7 +997,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-028",
@@ -1008,7 +1008,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-029",
@@ -1019,7 +1019,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-030",
@@ -1030,7 +1030,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-031",
@@ -1041,7 +1041,7 @@
      "seconds": 0.06,
      "look": [
       261,
-      -3
+      0
      ],
      "turn": -1,
      "ahead": 1,
@@ -1051,7 +1051,7 @@
      "seconds": 0.08,
      "look": [
       261,
-      -3
+      0
      ],
      "ahead": 1,
      "hurry": true
@@ -1060,7 +1060,7 @@
      "seconds": 0.05,
      "look": [
       261,
-      -3
+      0
      ],
      "turn": -1,
      "ahead": 1,
@@ -1070,7 +1070,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-032",
@@ -1081,7 +1081,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-033",
@@ -1092,7 +1092,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-034",
@@ -1103,7 +1103,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-035",
@@ -1114,7 +1114,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-036",
@@ -1125,7 +1125,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-037",
@@ -1136,7 +1136,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-038",
@@ -1147,7 +1147,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-039",
@@ -1158,7 +1158,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-040",
@@ -1169,7 +1169,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-041",
@@ -1180,7 +1180,7 @@
      "seconds": 0.1,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-042",
@@ -1191,7 +1191,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-043",
@@ -1201,7 +1201,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-044",
@@ -1211,7 +1211,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-045",
@@ -1221,7 +1221,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-046",
@@ -1231,7 +1231,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-047",
@@ -1241,7 +1241,7 @@
      "seconds": 0.25,
      "look": [
       261,
-      -3
+      0
      ],
      "on": "Air",
      "shot": "seat-048",

@@ -72,6 +72,11 @@ const HEAVES: f32 = 4.0;
 const FLOATS_UP: f32 = 0.7;
 /// Coming up faster than this she leaps out.
 const LEAPS: f32 = 3.0;
+/// She goes under in flight only with the bow this far down, in radians, and this much way on: lower than one looks when skimming.
+const PLUNGES: f32 = -0.35;
+const PLUNGES_FROM: f32 = 9.0;
+/// And from where she floats, when "down" has been let go and is then held this long.
+const HOLDS_DOWN: f32 = 0.35;
 /// Ground steeper than this will not hold her.
 const STEEP: f32 = 0.90;
 /// Engines this far up can carry her.
@@ -120,6 +125,10 @@ pub struct Craft {
     held: bool,
     /// How far out the wind turns her back.
     pub edge: f32,
+    /// The current that does the same under water.
+    stream: Vec3,
+    /// Afloat: seconds "down" has been held, or none while it is still the one that brought her down.
+    down: Option<f32>,
     pub feels: Feels,
 }
 
@@ -201,6 +210,8 @@ impl Craft {
             next: 0.0,
             held: false,
             edge: EDGE,
+            stream: Vec3::ZERO,
+            down: None,
             feels: Feels::default(),
         }
     }
@@ -279,7 +290,7 @@ impl Craft {
         let high = self.pos.y - under;
 
         // Bow down over the sea and on she goes: nobody catches her then.
-        let plunges = helm.dives && helm.manned && afloat && helm.pitch < -0.17 && self.vel.dot(self.fore()) > 5.0;
+        let plunges = helm.dives && helm.manned && afloat && helm.pitch < PLUNGES && self.vel.dot(self.fore()) > PLUNGES_FROM;
 
         let asks = helm.ahead.abs().max(helm.rise.max(0.0));
         let want = match self.footing {
@@ -294,6 +305,8 @@ impl Craft {
         self.boost = burn > 0.0;
         self.burn += (burn - self.burn) * ease(if burn > self.burn { 8.0 } else { 2.2 }, dt);
 
+        // The current is not her own way: below, she steers and rises by what she makes through the water.
+        self.vel -= std::mem::take(&mut self.stream);
         let fore = self.fore();
         let along = self.vel.dot(fore);
         let mut deck = Vec3::Y;
@@ -391,7 +404,8 @@ impl Craft {
                 self.vel = (fore * speed + across * (-1.6 * dt).exp()).with_y(sinks);
                 let out = self.pos.with_y(0.0);
                 if out.length() > self.edge {
-                    self.vel -= out.normalize() * (out.length() - self.edge).min(20.0) * 1.2 * dt;
+                    self.stream = -out.normalize() * (out.length() - self.edge).min(25.0) * 0.8;
+                    self.vel += self.stream;
                 }
                 let turn = (between(self.heading, helm.yaw) * 1.5).clamp(-0.8, 0.8);
                 self.turn += (turn - self.turn) * ease(2.2, dt);
@@ -452,8 +466,14 @@ impl Craft {
                 }
             }
         }
-        // From where she floats, down on her engines.
-        if self.footing == Footing::Water && felt.landed.is_none() && helm.dives && helm.manned && afloat && (helm.rise < -0.1 || plunges) && rest.is_none_or(|r| r.height < self.pos.y - 1.5) {
+        // From where she floats, down on her engines: not by the same "down" that set her on the water.
+        self.down = match (self.footing, self.down) {
+            (Footing::Water, None) if helm.rise > -0.1 => Some(0.0),
+            (Footing::Water, Some(held)) if helm.rise < -0.1 => Some(held + dt),
+            (Footing::Water, Some(_)) => Some(0.0),
+            _ => None,
+        };
+        if self.footing == Footing::Water && felt.landed.is_none() && helm.dives && helm.manned && afloat && (self.down.is_some_and(|held| held > HOLDS_DOWN) || plunges) && rest.is_none_or(|r| r.height < self.pos.y - 1.5) {
             felt.dived = Some(self.vel.length());
             self.footing = Footing::Under;
             self.pos.y -= 0.05;
@@ -650,6 +670,45 @@ mod tests {
     }
 
     #[test]
+    fn whoever_only_wants_to_land_or_skim_stays_above() {
+        // "Down" held from high up until long after she floats, and then off along the water.
+        let helm = Helm { dives: true, ..manned() };
+        let mut c = Craft { footing: Footing::Air, ..Craft::resting(Vec3::Y * 20.0, 0.0) };
+        fly(&mut c, Helm { rise: -1.0, ..helm }, Some(BED), Some(0.0), 12.0);
+        assert_eq!(c.footing, Footing::Water);
+        fly(&mut c, Helm { ahead: 1.0, ..helm }, Some(BED), Some(0.0), 5.0);
+        assert!(c.footing == Footing::Water && c.vel.length() > 3.0);
+        // A short touch of it does nothing either; let go and held, down she goes.
+        fly(&mut c, Helm { rise: -1.0, ..helm }, Some(BED), Some(0.0), 0.2);
+        fly(&mut c, helm, Some(BED), Some(0.0), 0.2);
+        assert_eq!(c.footing, Footing::Water);
+        fly(&mut c, Helm { rise: -1.0, ..helm }, Some(BED), Some(0.0), 1.0);
+        assert_eq!(c.footing, Footing::Under);
+        // Low over the sea, looking down at it a little.
+        for hurry in [false, true] {
+            let mut c = at_sea(12.0);
+            fly(&mut c, Helm { ahead: 1.0, pitch: -0.30, hurry, swift: hurry, ..helm }, Some(BED), Some(0.0), 8.0);
+            assert_ne!(c.footing, Footing::Under);
+        }
+    }
+
+    #[test]
+    fn from_the_edge_under_water_she_still_comes_out() {
+        let helm = Helm { ahead: 1.0, dives: true, ..manned() };
+        for hurry in [false, true] {
+            let mut c = Craft { edge: 60.0, footing: Footing::Under, ..Craft::resting(Vec3::Y * -5.0, 0.0) };
+            fly(&mut c, Helm { hurry, ..helm }, Some(BED), Some(0.0), 60.0);
+            assert!(c.footing == Footing::Under && (60.0..85.0).contains(&c.pos.length()), "{}", c.pos);
+            // Let go, and the current carries her in again.
+            let mut idle = c;
+            fly(&mut idle, Helm { ahead: 0.0, ..helm }, Some(BED), Some(0.0), 3.0);
+            assert!(idle.pos.with_y(0.0).length() < c.pos.with_y(0.0).length() - 3.0);
+            let rose = (0..300).any(|_| c.step(&Helm { pitch: 0.66, hurry, ..helm }, Some(BED), Some(0.0), DT).rose.is_some());
+            assert!(rose, "hangs at {} with {}", c.pos, c.vel);
+        }
+    }
+
+    #[test]
     fn from_afloat_she_goes_down_and_let_go_she_comes_up_softly() {
         let mut c = aloft(12.0);
         let helm = Helm { dives: true, ..manned() };
@@ -657,6 +716,7 @@ mod tests {
         assert!(felt.landed.is_none());
         c.footing = Footing::Water;
         c.pos.y = 0.0;
+        fly(&mut c, helm, Some(BED), Some(0.0), 0.1);
         fly(&mut c, Helm { rise: -1.0, ..helm }, Some(BED), Some(0.0), 2.0);
         assert!(c.footing == Footing::Under && c.pos.y < -3.0, "{:?}", c.pos);
         fly(&mut c, helm, Some(BED), Some(0.0), 3.0);
