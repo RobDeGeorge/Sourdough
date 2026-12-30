@@ -1,46 +1,46 @@
 [
  {
-  "name": "Menus and Writing",
-  "what": "Choose any graphics level: the menus, the map and all writing stay as large and as sharp as they were."
- },
- {
-  "name": "The Smithy",
-  "what": "The forge can be heard: the coals, and the bellows when they breathe.",
+  "name": "The Ship",
+  "what": "220 km/h with Shift. Left or right twice is a barrel roll. Bow down into the sea and she dives; or float, let go, then hold down. She is solid all over, blades and shots meet her, and her engines sound new. Knock her about hard and she smokes, burns and at last blows up; half a minute later she waits on the beach again.",
   "place": [
    [
-    56.4,
-    6.55,
-    95.1
+    -5.2,
+    2.6,
+    -0.4
    ],
    [
-    62.0,
-    5.8,
-    104.6
+    -9.5,
+    2.0,
+    2.5
    ]
   ]
  },
  {
-  "name": "Far Slopes",
-  "what": "Grass seen from afar has tussocks and hollows instead of soft patches. Look for the switch \"far tussocks\" to compare.",
+  "name": "In Your Hands",
+  "what": "What you hold goes down before the next comes up, each in its own way. Change quickly, and it breaks off cleanly. The sword hangs here.",
   "place": [
    [
-    -1.5,
-    2.9,
-    1.5
+    58.2,
+    6.5,
+    111.6
    ],
    [
-    9,
-    7,
-    12
+    56.6,
+    7.4,
+    113.4
    ]
   ]
  },
  {
-  "name": "Lamps and Menus",
-  "what": "F clicks when it lights your lamp, and the menus have sounds of their own."
+  "name": "Your Bag",
+  "what": "I opens it. Look at a thing and press G to take it along; 1 to 9 bring it into your hand."
+ },
+ {
+  "name": "Back on Top",
+  "what": "Whoever ends up under the ground is put back on top of it at once. And the cleft in the cellar under the lighthouse lets you out again."
  },
  {
   "name": "This Page",
-  "what": "F1 opens it from anywhere. The world goes on behind it, so you see at once what you change."
+  "what": "F1 opens it from anywhere, and the world goes on behind it. Feel has the ship's speed, push and rolls, and how loud her burner is, to move while you fly."
  }
 ]
