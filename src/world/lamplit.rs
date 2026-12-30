@@ -10,7 +10,6 @@ use bevy::prelude::*;
 use super::painted::Painted;
 use super::tiles::Land;
 use crate::area::InArea;
-use crate::player::PlayerCamera;
 use crate::switches::Switches;
 
 /// Metres that a lamp's light is taken to reach further than it does: the shader is there before the light is.
@@ -34,24 +33,29 @@ impl Plugin for LamplitPlugin {
     }
 }
 
-/// Whether light that reaches `range` from `at` may fall on something in sight.
-fn in_sight(view: &Frustum, at: Vec3, range: f32) -> bool {
-    view.intersects_sphere(&Sphere { center: at.into(), radius: range + EARLY }, false)
+/// Whether light that reaches `range` from `at` may fall on something that one of these eyes sees.
+fn in_sight(views: &[&Frustum], at: Vec3, range: f32) -> bool {
+    let light = Sphere { center: at.into(), radius: range + EARLY };
+    views.iter().any(|view| view.intersects_sphere(&light, false))
 }
 
 #[allow(clippy::type_complexity)]
 fn choose(
     (land, switches, time): (Res<Land>, Res<Switches>, Res<Time<Real>>),
     mut painted: ResMut<Assets<Painted>>,
-    eyes: Query<&Frustum, With<PlayerCamera>>,
+    eyes: Query<(&Frustum, &Camera), With<Camera3d>>,
     points: Query<(&PointLight, &GlobalTransform, &InheritedVisibility, Option<&RenderLayers>)>,
     spots: Query<(&SpotLight, &GlobalTransform, &InheritedVisibility, Option<&RenderLayers>)>,
     mut last: Local<f32>,
 ) {
-    let Ok(view) = eyes.single() else { return };
+    // Through a portal or in a mirror one sees with other eyes than one's own.
+    let views: Vec<&Frustum> = eyes.iter().filter(|(_, camera)| camera.is_active).map(|(view, _)| view).collect();
+    if views.is_empty() {
+        return;
+    }
     let ours = |layers: Option<&RenderLayers>| layers.is_none_or(|l| l.intersects(&RenderLayers::layer(0)) || l.intersects(&super::lights::FIRELIT));
-    let lit = points.iter().any(|(l, at, seen, on)| l.intensity > 0.0 && seen.get() && ours(on) && in_sight(view, at.translation(), l.range))
-        || spots.iter().any(|(l, at, seen, on)| l.intensity > 0.0 && seen.get() && ours(on) && in_sight(view, at.translation(), l.range));
+    let lit = points.iter().any(|(l, at, seen, on)| l.intensity > 0.0 && seen.get() && ours(on) && in_sight(&views, at.translation(), l.range))
+        || spots.iter().any(|(l, at, seen, on)| l.intensity > 0.0 && seen.get() && ours(on) && in_sight(&views, at.translation(), l.range));
     let now = time.elapsed_secs();
     if lit || !switches.on("lamplit_ground") {
         *last = now;
@@ -99,9 +103,11 @@ mod tests {
     fn a_lamp_counts_before_its_light_is_in_sight() {
         let lens = Projection::Perspective(PerspectiveProjection { fov: 1.0, aspect_ratio: 1.0, near: 0.1, far: 2000.0, ..default() });
         let view = lens.compute_frustum(&GlobalTransform::IDENTITY);
-        assert!(in_sight(&view, Vec3::new(0.0, 0.0, -300.0), 12.0), "far ahead");
-        assert!(in_sight(&view, Vec3::new(0.0, 0.0, 14.0), 12.0), "behind, its light still ends behind");
-        assert!(!in_sight(&view, Vec3::new(0.0, 0.0, 30.0), 12.0), "well behind");
-        assert!(!in_sight(&view, Vec3::new(200.0, 0.0, -20.0), 12.0), "far to the side");
+        assert!(in_sight(&[&view], Vec3::new(0.0, 0.0, -300.0), 12.0), "far ahead");
+        assert!(in_sight(&[&view], Vec3::new(0.0, 0.0, 14.0), 12.0), "behind, its light still ends behind");
+        assert!(!in_sight(&[&view], Vec3::new(0.0, 0.0, 30.0), 12.0), "well behind");
+        assert!(!in_sight(&[&view], Vec3::new(200.0, 0.0, -20.0), 12.0), "far to the side");
+        let behind = lens.compute_frustum(&GlobalTransform::from(Transform::from_xyz(200.0, 0.0, 20.0)));
+        assert!(in_sight(&[&view, &behind], Vec3::new(200.0, 0.0, -20.0), 12.0), "seen through a portal");
     }
 }
