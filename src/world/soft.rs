@@ -203,7 +203,7 @@ mod tests {
         app.insert_resource(Steps::asked(None)).init_resource::<Heard>();
         app.add_systems(Update, (soften, |all: Query<(), Changed<MeshMaterial3d<Painted>>>, mut heard: ResMut<Heard>| heard.0 = all.iter().count()).chain());
         let tree = app.world_mut().spawn((Mesh3d::default(), MeshMaterial3d::<Painted>::default(), VisibilityRange::abrupt(16.0, 42.0), Fades(false))).id();
-        let mut now = |app: &mut App, fades: bool| {
+        let now = |app: &mut App, fades: bool| {
             if let Some(mut own) = app.world_mut().get_mut::<Fades>(tree) {
                 own.set_if_neq(Fades(fades));
             }

@@ -736,6 +736,6 @@ mod tests {
         // Its tip goes the way it was pushed.
         let tip = |lean: f32| top.place(&Fall { lean, high: from.y, ..it.clone() }).transform_point(middle + Vec3::Y * 4.0);
         assert!((tip(PI * 0.5) - (from + Vec3::X * 5.0)).length() < 1e-3, "{}", tip(PI * 0.5));
-        assert!((top.along(&Fall { lean: PI * 0.5, high: from.y, ..it }, 5.0) - tip(PI * 0.5)).length() < 1e-3);
+        assert!((top.along(&Fall { lean: PI * 0.5, high: from.y, ..it.clone() }, 5.0) - tip(PI * 0.5)).length() < 1e-3);
     }
 }
