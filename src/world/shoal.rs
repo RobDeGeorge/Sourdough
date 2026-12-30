@@ -23,6 +23,7 @@ use super::pseudo_rand;
 use super::surf::Surf;
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -408,7 +409,7 @@ fn live(
         }
         for (i, f) in school.iter().flat_map(|s| s.fish.iter().enumerate()) {
             // Bent out of its box by the shader, and too small to be worth asking about.
-            commands.spawn((InArea, OfShoal(n, i), NotShadowCaster, NoFrustumCulling, Mesh3d(shoals.shapes[1].clone()), MeshMaterial3d(shoals.paint.clone()), MeshTag::new(f.tag()), f.placed(), Visibility::Hidden));
+            commands.spawn(((InArea, Layer::Animals), OfShoal(n, i), NotShadowCaster, NoFrustumCulling, Mesh3d(shoals.shapes[1].clone()), MeshMaterial3d(shoals.paint.clone()), MeshTag::new(f.tag()), f.placed(), Visibility::Hidden));
         }
         shoals.schools[n] = school;
         return;
