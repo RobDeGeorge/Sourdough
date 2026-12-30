@@ -41,6 +41,7 @@ enum Say {
     Splash(f32, [f32; 3]),
     Knock(Knock),
     Happens(&'static str, f32, [f32; 3], (f32, [f32; 3])),
+    Tree(&'static str, [f32; 3], [f32; 3]),
     Ways(Option<Ways>),
     Engine(Engine),
     Play(&'static str, f32, [f32; 3]),
@@ -109,12 +110,13 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
             ToUi::Hum { what, gain, way } => say(Say::Hum(what, gain, way)),
             ToUi::Songs { birds } => say(Say::Songs(birds)),
             ToUi::Splash { strength, off } => say(Say::Splash(strength, off)),
+            ToUi::Tree { what, turns, off } => say(Say::Tree(what, turns, off)),
             ToUi::Happens { what, loud, off, old } => say(Say::Happens(what, loud, off, old)),
             ToUi::Knock { stone, mass, force, off, old } => say(Say::Knock(Knock { stone, mass, force, off, old })),
             ToUi::Switched { what, on } => say(Say::Switched(what, on)),
             ToUi::Click(kind) if loudness.menu => say(Say::Click(kind)),
             ToUi::Swing { fast, weight } => say(Say::Swing(fast, weight)),
-            ToUi::Engine { power, burn, speed, near, way, aboard, inside, boost, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, aboard, inside, boost })),
+            ToUi::Engine { power, burn, speed, near, way, aboard, inside, boost, louder, deep, roll, under, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, aboard, inside, boost, louder, deep, roll, under })),
             _ => {}
         }
     }
@@ -229,6 +231,7 @@ fn keep_playing(told: Receiver<Say>) {
                         Say::Songs(birds) => s.songs(&birds),
                         Say::Splash(strength, off) => s.splash(strength, off),
                         Say::Knock(knock) => s.knock(knock),
+                        Say::Tree(what, turns, off) => s.tree(what, turns, off),
                         Say::Happens(what, loud, off, old) => s.happens(what, loud, off, old),
                         Say::Ways(ways) => s.ways(ways),
                         Say::Engine(e) => s.engine(e),

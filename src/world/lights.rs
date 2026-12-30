@@ -225,6 +225,7 @@ fn setup_beacon(
 
                 parent.spawn((
                     GreatBeam,
+                    super::layers::Layer::Lights,
                     NotShadowCaster,
                     Mesh3d(cone_mesh),
                     MeshMaterial3d(cone_mat),

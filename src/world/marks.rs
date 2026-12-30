@@ -12,6 +12,7 @@ use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use super::water::Sea;
 use super::wind::wind_at;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::{Mark, ToGame};
 use crate::player::{Player, PlayerCamera};
@@ -99,9 +100,9 @@ fn plant(
         let lean = Quat::from_euler(EulerRot::YXZ, r(0) * std::f32::consts::TAU, 0.05 + 0.10 * r(1), 0.0);
         let shape = stake(mark.id);
         let knot = foot + lean * shape.1;
-        commands.spawn((InArea, Stake, Mesh3d(meshes.add(shape.0)), MeshMaterial3d(wood.clone()), Transform::from_translation(foot).with_rotation(lean)));
+        commands.spawn(((InArea, Layer::Things), Stake, Mesh3d(meshes.add(shape.0)), MeshMaterial3d(wood.clone()), Transform::from_translation(foot).with_rotation(lean)));
         commands.spawn((
-            InArea,
+            (InArea, Layer::Things),
             Stake,
             Strip { knot, seed: mark.id },
             NotShadowCaster,

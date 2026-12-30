@@ -57,10 +57,15 @@ pub struct PaintedLight {
     /// `corners`: what the noise of all paint is made of.
     #[texture(105, visibility(fragment))]
     pub corners: Handle<Image>,
+    /// What lies close by, the same for all paint: `contact.rs` writes into it, and no surface has to be told.
+    #[texture(106, sample_type = "float", filterable = false, visibility(fragment))]
+    pub nearby: Handle<Image>,
 }
 
 /// The one picture of `corners`, for all paint.
 const CORNERS: Handle<Image> = uuid_handle!("5b0d5a7e-6f2c-4c39-9d5b-6d1e0c5f2a80");
+/// The one picture of what lies close by: a dot for each of `NEAR` things, its middle and how big it is.
+pub(super) const NEARBY: Handle<Image> = uuid_handle!("c1f0a3d4-2b7e-4a56-8f19-3e7d5b9a6c02");
 /// Squares of noise until it repeats, each way. `noise2` in air.wesl has it less one, to cut off by. So large that all
 /// that decides where a path or the turf ends is what it was everywhere on the island: with 256 grass grew over a path.
 const AGAIN: i32 = 2048;
@@ -87,6 +92,12 @@ fn corners() -> Image {
     }
     let size = Extent3d { width: AGAIN as u32, height: AGAIN as u32, depth_or_array_layers: 1 };
     Image::new(size, TextureDimension::D2, dots, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
+}
+
+/// Nothing lies anywhere yet.
+fn nothing_near() -> Image {
+    let size = Extent3d { width: NEAR as u32, height: 1, depth_or_array_layers: 1 };
+    Image::new_fill(size, TextureDimension::D2, &[0; 16], TextureFormat::Rgba32Float, RenderAssetUsages::RENDER_WORLD)
 }
 
 /// What needs a pipeline of its own.
@@ -171,8 +182,6 @@ pub struct Surface {
     path: Vec4,
     /// x and z, then which way the foot pointed.
     pub prints: [Vec4; PRINTS],
-    /// Loose things close by: middle, and how big they are.
-    pub near: [Vec4; NEAR],
     /// `Pool::place`: where the stirred water is, and whether it moves.
     pub pool: Vec4,
     /// `Pool::rings`.
@@ -332,6 +341,7 @@ impl PaintedLight {
             lifted: None,
             lamps: true,
             corners: CORNERS,
+            nearby: NEARBY,
             air: Air::of(area),
             surface: Surface {
                 kind: Vec4::new(code, sway, area.def.water_level_y.unwrap_or(-1000.0), 0.0),
@@ -343,7 +353,6 @@ impl PaintedLight {
                 rock_dark: c(look.rock_dark),
                 path: c(look.path),
                 prints: [Vec4::ZERO; PRINTS],
-                near: [Vec4::ZERO; NEAR],
                 pool: Vec4::ZERO,
                 rings: [Vec4::ZERO; RINGS],
                 roof: Vec4::ZERO,
@@ -518,7 +527,10 @@ impl Plugin for PaintedPlugin {
             .init_resource::<LandPaint>()
             .init_resource::<Unspared>()
             .init_resource::<Tussocks>()
-            .add_systems(PreStartup, |mut images: ResMut<Assets<Image>>| _ = images.insert(CORNERS.id(), corners()))
+            .add_systems(PreStartup, |mut images: ResMut<Assets<Image>>| {
+                _ = images.insert(CORNERS.id(), corners());
+                _ = images.insert(NEARBY.id(), nothing_near());
+            })
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
             .add_systems(Update, (light_skin, |switches: Res<Switches>, mut tussocks: ResMut<Tussocks>| _ = tussocks.set_if_neq(Tussocks(switches.on("far_tussocks")))))
             .add_observer(paint_scene);

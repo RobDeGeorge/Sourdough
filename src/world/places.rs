@@ -13,6 +13,7 @@ use super::origin::Origin;
 use super::painted::{Painted, PaintedLight};
 use super::tiles::{Land, Plan, Raw};
 use super::yard;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -340,7 +341,7 @@ fn set_down(
             continue;
         };
         place.translation += Vec3::new(off.x, 0.0, off.y);
-        let whole = commands.spawn((InArea, Name::new(name.to_owned()), Switch::new(switch), place, Visibility::default())).id();
+        let whole = commands.spawn(((InArea, Layer::Buildings), Name::new(name.to_owned()), Switch::new(switch), place, Visibility::default())).id();
         let mut stone = Vec::new();
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let Some(mut paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
