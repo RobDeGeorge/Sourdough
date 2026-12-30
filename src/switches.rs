@@ -23,8 +23,7 @@ use crate::messages::ToGame;
 #[derive(Debug, Clone, Deserialize)]
 struct Line {
     on: bool,
-    /// What it is, for `scripts/talk switch`.
-    #[allow(dead_code)]
+    /// What it is, for `scripts/talk switch` and the Dev page.
     what: String,
     /// Only looked at when an area is built.
     #[serde(default)]
@@ -54,6 +53,17 @@ pub struct Switches {
     said: HashMap<String, bool>,
     asked: HashMap<String, bool>,
     now: HashSet<String>,
+    /// What was asked for as the game began.
+    began: HashMap<String, bool>,
+}
+
+/// A switch as the Dev page shows it.
+pub struct Shown {
+    pub name: String,
+    pub what: String,
+    pub on: bool,
+    /// Turned, but it only counts once an area is built.
+    pub waits: bool,
 }
 
 impl Switches {
@@ -90,6 +100,30 @@ impl Switches {
     #[cfg(test)]
     pub fn with(names: &[&str]) -> Self {
         Self { now: names.iter().map(|n| n.to_string()).collect(), ..default() }
+    }
+
+    /// All there are, by name.
+    pub fn all(&self) -> Vec<Shown> {
+        let mut all: Vec<_> = self.file.iter().flatten().map(|(name, line)| {
+            let on = *self.asked.get(name).or(self.said.get(name)).unwrap_or(&line.on);
+            Shown { name: name.clone(), what: line.what.clone(), on, waits: on != self.now.contains(name) }
+        }).collect();
+        all.sort_by(|a, b| a.name.cmp(&b.name));
+        all
+    }
+
+    /// The other way round, until the game ends.
+    pub fn turn(&mut self, name: &str) {
+        let Some(line) = self.file.as_ref().and_then(|f| f.get(name)) else { return };
+        let on = *self.asked.get(name).or(self.said.get(name)).unwrap_or(&line.on);
+        self.asked.insert(name.into(), !on);
+        self.settle(false);
+    }
+
+    /// Whatever was turned while playing is as it came.
+    pub fn as_it_came(&mut self) {
+        self.asked = self.began.clone();
+        self.settle(false);
     }
 
     fn unknown(&self) -> Vec<&String> {
@@ -129,7 +163,7 @@ impl Plugin for SwitchPlugin {
         }
         app.init_asset::<SwitchFile>()
             .register_asset_loader(JsonLoader::<SwitchFile>::default())
-            .insert_resource(at_once(Switches { asked, ..default() }))
+            .insert_resource(at_once(Switches { began: asked.clone(), asked, ..default() }))
             .add_systems(Startup, |mut commands: Commands, assets: Res<AssetServer>| commands.insert_resource(Waiting(assets.load("switches.json"))))
             .add_systems(PreUpdate, (read.run_if(resource_exists::<Waiting>), listen, hide).chain());
     }
@@ -242,6 +276,16 @@ mod tests {
         assert!(!s.on("c"));
         s.enter();
         assert!(s.on("c"));
+    }
+
+    #[test]
+    fn what_was_turned_goes_back_to_how_it_came() {
+        let mut s = some();
+        (s.turn("a"), s.turn("b"), s.turn("c"), s.turn("nobody"));
+        let says = |s: &Switches| s.all().into_iter().map(|l| (l.on, l.waits)).collect::<Vec<_>>();
+        assert_eq!(says(&s), [(false, false), (true, false), (true, true)]);
+        s.as_it_came();
+        assert_eq!(says(&s), [(true, false), (false, false), (false, false)]);
     }
 
     #[test]
