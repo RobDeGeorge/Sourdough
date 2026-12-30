@@ -60,7 +60,7 @@ use menu::{Menu, Page};
 /// player's settings are left alone and nothing is asked of the server.
 pub fn unattended() -> bool {
     let asked = |v: &str| std::env::var_os(v).is_some();
-    cfg!(test) || asked("MINDTIDE_SPOTS") || asked("MINDTIDE_SURVEY") || (cfg!(feature = "autotest") && (asked("MINDTIDE_PEOPLE") || asked("MINDTIDE_ROUTE") || asked("MINDTIDE_PHOTOS")))
+    cfg!(test) || asked("MINDTIDE_REEL") || asked("MINDTIDE_SPOTS") || asked("MINDTIDE_SURVEY") || (cfg!(feature = "autotest") && (asked("MINDTIDE_PEOPLE") || asked("MINDTIDE_ROUTE") || asked("MINDTIDE_PHOTOS")))
 }
 
 /// `MINDTIDE_OPEN=graphics` or `graphics+moonwater`: what a picture is to show open, and in which colours. Only where nobody plays.
