@@ -36,21 +36,24 @@ const ASHORE: usize = 4;
 /// A portal that stands open; and what sounds once of the portal gun and the rifle: its name in the game, how far it carries, how
 /// large it is. They follow the ship's in `ALL`, in this order.
 const GATE: usize = 5;
-/// Switches (note 112) and the menu (note 113): by the ear, at no place in the world. They follow the guns in `ALL`.
+/// Her burner, over either of the two: after the guns in `ALL`.
+const BURNER: usize = GATE + 1 + GUNS.len();
+/// Switches (note 112) and the menu (note 113): by the ear, at no place in the world. They follow the burner.
 const SMALL: [&str; 8] = ["lamp_click", "relay_click", "lantern_wheel", "ui_tick", "ui_key", "ui_slide", "ui_no", "ui_breath"];
-const SWITCHES: usize = GATE + 1 + GUNS.len();
 /// The least time from one tick of the menu to the next, and from one notch of a slider; so long after the last it is at its full strength.
 const TICKS: f64 = 1.0 / 12.0;
 const NOTCHES: f64 = 1.0 / 25.0;
 const RESTED: f64 = 0.35;
+/// As fast as she gets with it, in metres a second.
+const FASTEST: f32 = 61.0;
 const GUNS: [(&str, f32, f32); 6] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
-static ALL: [Made; 6 + GUNS.len() + SMALL.len()] = [
+static ALL: [Made; 7 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: ["heat", "", ""], voices: 4, level: 0.7, ship: false, lean: false },
     // Its coals lie under it, so it is the whole forge.
     Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: ["press", "draw", ""], voices: 2, level: 3.2, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/steel_whoosh.json"), turns: ["swing", "weight", ""], voices: 2, level: 0.45, ship: false, lean: false },
-    Made { file: DRIVE, turns: ["power", "wonder", "boost"], voices: 2, level: 0.33, ship: true, lean: false },
+    Made { file: DRIVE, turns: ["power", "wonder", ""], voices: 2, level: 0.33, ship: true, lean: false },
     Made { file: DRIVE, turns: ["power", "wonder", ""], voices: 2, level: 0.33, ship: true, lean: true },
     Made { file: include_str!("../../vendor/sound-bench/sounds/portal_hum.json"), turns: ["near", "", ""], voices: 1, level: 0.2, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/portal_blue.json"), turns: ["", "", ""], voices: 3, level: 0.6, ship: false, lean: false },
@@ -59,6 +62,8 @@ static ALL: [Made; 6 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/portal_no.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/portal_through.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/laser_rifle.json"), turns: ["", "", ""], voices: 3, level: 0.7, ship: false, lean: false },
+    // A short breath, a thump, then fire under pressure; let go, it sighs out and crackles after. Its lighting lies on top, so it is not lean.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_burn.json"), turns: ["push", "", ""], voices: 2, level: 0.38, ship: true, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/lamp_click.json"), turns: ["off", "", ""], voices: 3, level: 0.5, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/relay_click.json"), turns: ["off", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/lantern_wheel.json"), turns: ["off", "", ""], voices: 2, level: 0.5, ship: false, lean: false },
@@ -311,7 +316,7 @@ impl Bench {
 
     /// Whether it has that small sound. `turn` goes to its one input.
     pub fn strikes(&mut self, engine: &mut Control, what: &str, turn: f32, times: f32) -> bool {
-        let Some(n) = SMALL.iter().position(|s| *s == what).map(|i| SWITCHES + i) else { return false };
+        let Some(n) = SMALL.iter().position(|s| *s == what).map(|i| BURNER + 1 + i) else { return false };
         if times.is_finite() && times > 0.0 {
             self.told[n].turns[0].set(if turn.is_finite() { turn.clamp(0.0, 1.0) } else { 0.0 });
             engine.place(self.ids[n], Place::everywhere().volume(loud(ALL[n].level * times)));
@@ -374,20 +379,21 @@ impl Bench {
             self.boarded = e.aboard as u8 as f32;
         }
         self.ship = Engine { near, ..*e };
-        let fast = (e.speed / 38.0).min(1.0);
+        let fast = (e.speed / FASTEST).clamp(0.0, 1.0);
         let dull = match (e.inside, e.boost) {
             // Under the hood only the lower part gets in, and more of it when she is pushed.
-            (true, false) => 1500.0 + 1500.0 * fast,
-            (true, true) => 5000.0,
+            (true, false) => 1700.0 + 1500.0 * fast,
+            (true, true) => 5200.0,
             (false, _) => 500.0 + 12000.0 * e.near,
         };
         for n in [ABOARD, ASHORE] {
             let told = &self.told[n];
             told.turns[0].set(e.power);
             told.turns[1].set(fast);
-            told.turns[2].set(e.boost as u8 as f32);
             told.dull.set(dull);
         }
+        self.told[BURNER].turns[0].set(fast);
+        self.told[BURNER].dull.set(dull);
         self.boards(engine);
     }
 
@@ -404,6 +410,11 @@ impl Bench {
             told.joins.store(much < 1.0, Relaxed);
             told.goes.store(runs && much > 0.0, Release);
         }
+        // It burns behind her, for whoever is in her as for all others.
+        let level = ALL[BURNER].level * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 };
+        let place = if e.inside || e.way.iter().any(|v| !v.is_finite()) { Place::everywhere().volume(loud(level)) } else { somewhere(e.way, 0.5, level, 16000.0) };
+        engine.place(self.ids[BURNER], place);
+        self.told[BURNER].goes.store(runs && e.boost, Release);
     }
 
     pub fn tick(&mut self, engine: &mut Control, now: f64) {
@@ -635,11 +646,11 @@ mod tests {
         for n in 0..50 {
             desk.bench.click(&mut desk.engine, Click::Hover, 1.0, n as f64 * 0.01);
         }
-        let ticks = desk.bench.told[SWITCHES + 3].struck.load(Relaxed);
+        let ticks = desk.bench.told[BURNER + 1 + 3].struck.load(Relaxed);
         assert!((5..=7).contains(&ticks), "{ticks}");
         desk.bench.click(&mut desk.engine, Click::Slide(f32::NAN), f32::NAN, f64::NAN);
         for (n, what) in SMALL.iter().enumerate() {
-            assert!(ALL[SWITCHES + n].file.contains("\"name\"") && !what.is_empty());
+            assert!(ALL[BURNER + 1 + n].file.contains("\"name\"") && !what.is_empty());
         }
     }
 
@@ -653,7 +664,20 @@ mod tests {
         let ([calm, _], [push, _]) = (fly(false), fly(true));
         let of = |l: &[f32], a: f32, b: f32| level(&l[(a * RATE as f32) as usize..(b * RATE as f32) as usize]);
         assert!(of(&calm, 2.0, 3.0) > -45.0, "her chord: {}", of(&calm, 2.0, 3.0));
-        assert!(of(&push, 3.2, 4.0) > of(&calm, 3.2, 4.0) + 2.0, "the push: {} over {}", of(&push, 3.2, 4.0), of(&calm, 3.2, 4.0));
+        println!("calm {:.1}, she lights it {:.1}, held {:.1}, let go {:.1}", of(&calm, 3.2, 4.0), of(&push, 3.1, 3.6), of(&push, 4.0, 5.0), of(&push, 7.0, 7.5));
+        assert!(of(&push, 3.1, 3.6) > of(&calm, 3.1, 3.6) + 8.0, "the push: {} over {}", of(&push, 3.1, 3.6), of(&calm, 3.1, 3.6));
+        // Her low chord swells and sinks by itself, and the ear hardly weighs it: what stands out is over 300 Hz.
+        let clear = |l: &[f32]| {
+            let mut low = 0.0;
+            level(&l[RATE * 4..RATE * 5].iter().map(|v| {
+                low += (v - low) * (1.0 - (-std::f32::consts::TAU * 300.0 / RATE as f32).exp());
+                v - low
+            }).collect::<Vec<_>>())
+        };
+        println!("held, over 300 Hz: calm {:.1}, pushed {:.1}", clear(&calm), clear(&push));
+        assert!(clear(&push) > clear(&calm) + 6.0, "held: {} over {}", clear(&push), clear(&calm));
+        assert!(of(&push, 4.0, 5.0) > of(&calm, 4.0, 5.0) + 4.0, "held: {} over {}", of(&push, 4.0, 5.0), of(&calm, 4.0, 5.0));
+        assert!(of(&push, 5.1, 5.4) > of(&calm, 5.1, 5.4) + 2.0, "it dies away, and is not cut off");
         assert!(of(&calm, 11.0, 12.0) < -80.0, "gone: {}", of(&calm, 11.0, 12.0));
     }
 
@@ -775,6 +799,32 @@ mod tests {
             let mut new = heard(5.0, |t, b| _ = t == 0.0 && b.happens(what, hard, off, 0.0));
             new.iter_mut().flatten().for_each(|x| *x *= 0.7 * 0.7);
             write(what, "bench ", [&new[0], &new[1]]);
+        }
+    }
+
+    /// A flight of 21 seconds for ears, idle, throttle, boost, letting go: `cargo test a_flight_for_ears -- --ignored --nocapture`. It is
+    /// printed, a line of hexadecimal 16-bit stereo, for it may run on a machine from which no files come back.
+    #[test]
+    #[ignore]
+    fn a_flight_for_ears() {
+        for (name, aboard) in [("seat", true), ("behind", false)] {
+            // When, power, speed, boost; between them, straight.
+            let plan: [(f32, f32, f32, bool); 13] = [(0.0, 0.25, 0.0, false), (3.0, 0.25, 0.0, false), (6.0, 0.75, 25.0, false), (8.0, 0.75, 32.0, true), (8.5, 1.0, 38.0, true), (9.5, 1.0, 61.0, true), (12.0, 1.0, 61.0, false), (12.3, 0.75, 61.0, false), (15.0, 0.75, 34.0, true), (16.5, 1.0, 61.0, false), (16.8, 0.7, 61.0, false), (18.5, 0.25, 15.0, false), (21.0, 0.0, 0.0, false)];
+            let sound = heard(21.0, |t, b| {
+                let n = plan.iter().rposition(|p| p.0 <= t).unwrap();
+                let (p, q) = (plan[n], plan[(n + 1).min(12)]);
+                let f = if q.0 > p.0 { (t - p.0) / (q.0 - p.0) } else { 0.0 };
+                b.ship(&Engine { speed: p.2 + (q.2 - p.2) * f, near: if aboard { 1.0 } else { 0.72 }, inside: aboard, ..flies(p.1 + (q.1 - p.1) * f, true, p.3) }, 1.0);
+            });
+            let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 21, RATE as f32), 11);
+            s.nature(Takes { sea: true, wind: true, ..Default::default() });
+            s.at(0.0);
+            s.air(Air { facing: AHEAD, sea: 0.05, sea_way: [1.0, 0.0, 0.0], wind: 0.25, wave_due: f32::INFINITY, ..Default::default() });
+            s.up_at_once();
+            s.also(sound.to_vec());
+            let all = s.ctx.start_rendering_sync();
+            let hex: String = all.get_channel_data(0).iter().zip(all.get_channel_data(1)).flat_map(|(l, r)| [*l, *r]).map(|v| format!("{:04x}", ((v.clamp(-1.0, 1.0) * 32767.0) as i16) as u16)).collect();
+            println!("\nHEX {name} {hex}");
         }
     }
 
