@@ -16,7 +16,7 @@ impl Pose {
     }
 
     /// By where the grip is, where the blade points and where its edge goes.
-    fn of(at: [f32; 3], blade: [f32; 3], edge: [f32; 3]) -> Self {
+    pub(super) fn of(at: [f32; 3], blade: [f32; 3], edge: [f32; 3]) -> Self {
         let blade = Vec3::from(blade).normalize();
         let back = -Vec3::from(edge).reject_from_normalized(blade).normalize();
         Self { at: at.into(), turn: Quat::from_mat3(&Mat3::from_cols(blade.cross(back), blade, back)) }
@@ -107,7 +107,7 @@ impl Default for Swing {
     }
 }
 
-fn held() -> Pose {
+pub(super) fn held() -> Pose {
     Pose::of([0.30, -0.37, -0.58], [-0.16, 0.90, -0.40], [0.10, -0.40, -1.0])
 }
 

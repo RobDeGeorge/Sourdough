@@ -15,6 +15,7 @@ use super::painted::{Kind, Painted, PaintedLight};
 use super::surf::Surf;
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
+use crate::world::layers::Layer;
 use crate::messages::ToUi;
 use crate::area::{CurrentArea, InArea};
 use crate::player::{Player, PlayerCamera};
@@ -83,7 +84,7 @@ fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>
         })
     });
     for (i, own) in paints.iter().enumerate() {
-        commands.spawn((InArea, Dolphin(i), Transform::default(), Visibility::Hidden)).with_children(|one| {
+        commands.spawn(((InArea, Layer::Animals), Dolphin(i), Transform::default(), Visibility::Hidden)).with_children(|one| {
             for (n, paint) in own.iter().enumerate() {
                 one.spawn((Shape::Near, shape(0, n), MeshMaterial3d(paint.clone()), NotShadowCaster, NoFrustumCulling));
             }
