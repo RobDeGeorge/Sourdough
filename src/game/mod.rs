@@ -76,11 +76,13 @@ struct Game {
     /// The clock runs.
     runs: bool,
     fresh: bool,
+    /// How many times faster the days go by, for a quick look: `MINDTIDE_HASTE`.
+    haste: f32,
 }
 
 impl Game {
     fn new(seed: u32) -> Self {
-        Self { run: Run::new(seed), reading: None, given: false, blows: 0, swung: 0.0, hurt: 0.0, best: best(), runs: true, fresh: true }
+        Self { run: Run::new(seed), reading: None, given: false, blows: 0, swung: 0.0, hurt: 0.0, best: best(), runs: true, fresh: true, haste: haste() }
     }
 }
 
@@ -152,6 +154,10 @@ impl Plugin for GamePlugin {
 fn seed() -> u32 {
     let said = std::env::var("MINDTIDE_SEED").ok().and_then(|s| s.parse().ok());
     said.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_secs() as u32 ^ d.subsec_nanos()))
+}
+
+fn haste() -> f32 {
+    std::env::var("MINDTIDE_HASTE").ok().and_then(|h| h.parse().ok()).map_or(1.0, |h: f32| h.clamp(1.0, 20.0))
 }
 
 fn best_file() -> Option<std::path::PathBuf> {
@@ -234,7 +240,7 @@ fn choose(
     hand.set(GREAT, false);
     let night = game.run.night;
     ask.write(ToGame::Pace { times: game.run.pace() });
-    ask.write(ToGame::Clock { hour: Some(rules::DAWN), minutes: Some(rules::DAY_MINUTES), day: Some(night as i32) });
+    ask.write(ToGame::Clock { hour: Some(rules::DAWN), minutes: Some(rules::DAY_MINUTES / game.haste), day: Some(night as i32) });
     ask.write(ToGame::Weather { kind: Some(if night % 2 == 1 { Kind::Clear } else { Kind::Clouds }) });
     game.runs = true;
 }
@@ -250,7 +256,7 @@ fn turn_pages(mut game: ResMut<Game>, mut panel: ResMut<Panel>, mut ask: Message
     let runs = matches!(*panel, Panel::None) && matches!(game.run.phase, Phase::Day | Phase::Night);
     if game.runs != runs {
         game.runs = runs;
-        ask.write(ToGame::Clock { hour: None, minutes: Some(if runs { rules::DAY_MINUTES } else { 0.0 }), day: None });
+        ask.write(ToGame::Clock { hour: None, minutes: Some(if runs { rules::DAY_MINUTES / game.haste } else { 0.0 }), day: None });
     }
 }
 
@@ -264,6 +270,7 @@ fn time_goes_by(time: Res<Time>, mut game: ResMut<Game>, now: Res<Now>, mut happ
     game.swung -= dt;
     if game.runs {
         let lit = now.lamps[0] > 0.5;
+        let dt = dt * game.haste;
         for event in game.run.step(dt, lit) {
             happened.write(Happened(event));
         }
@@ -552,7 +559,7 @@ fn vessels(mut commands: Commands, time: Res<Time>, game: Res<Game>, mut ships: 
     if !game.runs {
         return;
     }
-    let dt = time.delta_secs();
+    let dt = time.delta_secs() * game.haste;
     for (one, mut ship, mut at) in &mut ships {
         ship.at += if ship.sinks.is_some() { 0.0 } else { dt };
         let way = ship.at / rules::CROSSING;

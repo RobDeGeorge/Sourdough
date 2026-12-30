@@ -38,3 +38,5 @@ The rules: `cargo test --features autotest game::`. The whole game, without draw
 It ends well only if the week was finished with every page found, somebody rescued and the wolf met. `MINDTIDE_BOT=idle`
 brings no oil and has to lose. The bot is set down where it wants to be and lights the lamp from afar, so it does **not**
 show that everything can be walked to, that the tower can be climbed in time, or that it is any fun.
+
+`MINDTIDE_HASTE=6` lets the days go by six times faster, for a quick look. The last check is at the true pace.

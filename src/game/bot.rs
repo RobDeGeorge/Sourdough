@@ -3,6 +3,10 @@
 //! be reached on foot is for whoever plays. It goes through the same finds, lamp, wolf, pages and ends as a player.
 //! `MINDTIDE_BOT=idle` brings no oil and has to lose. `MINDTIDE_SHOTS` is a folder for pictures.
 
+use bevy::camera::primitives::{Aabb, MeshAabb};
+use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling, VisibilitySystems, calculate_bounds};
+use bevy::ecs::schedule::ScheduleCleanupPolicy;
+use bevy::pbr::check_entities_needing_specialization;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -14,6 +18,7 @@ use crate::messages::ToGame;
 use crate::state::AppState;
 use crate::world::lamps::{ByHand, GREAT};
 use crate::world::offscreen::Picture;
+use crate::world::painted::Painted;
 use crate::world::werewolf::{Bite, Hunt};
 
 pub struct BotPlugin;
@@ -22,8 +27,15 @@ impl Plugin for BotPlugin {
     fn build(&self, app: &mut App) {
         let Ok(how) = std::env::var("MINDTIDE_BOT") else { return };
         if crate::autotest::blind() {
-            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_micros(33_333)));
+            // The light changes every surface in every frame, and for each the engine measures its mesh again. With nothing
+            // drawn those are still in memory, millions of points: nine tenths of all the time. Once is enough.
+            let gone = app.remove_systems_in_set(PostUpdate, calculate_bounds, ScheduleCleanupPolicy::RemoveSystemsOnly);
+            let more = app.remove_systems_in_set(PostUpdate, check_entities_needing_specialization::<Painted>, ScheduleCleanupPolicy::RemoveSystemsOnly);
+            println!("without drawing, so left out: {gone:?} {more:?}");
+            app.add_systems(PostUpdate, bounds_once.in_set(VisibilitySystems::CalculateBounds));
         }
+        // As long for every picture, however long it takes to make.
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_micros(33_333)));
         app.insert_resource(Bot {
             frames: 0,
             since: std::time::Instant::now(),
@@ -36,6 +48,16 @@ impl Plugin for BotPlugin {
             hunted: false,
             shots: vec![],
         }).add_systems(Update, play.run_if(in_state(AppState::Playing)));
+    }
+}
+
+type Unmeasured = (Without<Aabb>, Without<NoFrustumCulling>, Without<NoAutoAabb>);
+
+fn bounds_once(mut commands: Commands, meshes: Res<Assets<Mesh>>, new: Query<(Entity, &Mesh3d), Unmeasured>) {
+    for (one, mesh) in &new {
+        if let Some(bounds) = meshes.get(mesh).and_then(|m| m.get_aabb()) {
+            commands.entity(one).try_insert(bounds);
+        }
     }
 }
 
@@ -76,7 +98,7 @@ fn play(
         println!("{:6.0} s  frame {}  {:?} of day {}, {:.0} s in, {:.1} real seconds", bot.all, bot.frames, run.phase, run.night, run.into, bot.since.elapsed().as_secs_f32());
         bot.since = std::time::Instant::now();
     }
-    bot.all += dt;
+    bot.all += dt * game.haste;
     bot.wait -= dt;
     bot.bites += bites.read().count() as u32;
     bot.hunts += (hunt.near && !bot.hunted) as u32;
@@ -90,7 +112,7 @@ fn play(
         }
     }
     if run.phase == Phase::Night && !bot.idle && bot.dark > 0.0 {
-        bot.dark -= dt;
+        bot.dark -= dt * game.haste;
         if bot.dark <= 0.0 && run.oil > 0.0 {
             hand.set(GREAT, true);
         }
@@ -115,7 +137,7 @@ fn play(
     if bot.wait > 0.0 {
         return;
     }
-    bot.wait = 1.6;
+    bot.wait = 1.6 / game.haste.sqrt();
     let mut stand = |at: Vec2, look: Vec3| _ = ask.write(ToGame::Stand { x: at.x, z: at.y, look: Some(look.to_array()) });
     if game.reading.is_some() {
         wish.on = true;
