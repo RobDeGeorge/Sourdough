@@ -579,6 +579,12 @@ impl Firm<'_, '_> {
             || self.plans.get(&land.plan).is_some_and(|plan| !Land::on_map(plan, s))
     }
 
+    /// How high the land is drawn right there, by its own data, if that part of it is loaded: whether or not anything solid is there.
+    pub fn drawn(&self, at: Vec3) -> Option<f32> {
+        let (land, origin) = (self.land.as_ref()?, self.origin.0.as_vec2());
+        land.spot(self.plans.get(&land.plan)?, &self.raws, at.xz() + origin).map(|s| s.high)
+    }
+
     /// How high the land is about there, if that part of it is loaded.
     pub fn height(&self, at: Vec3) -> Option<f32> {
         let (land, plan) = (self.land.as_ref()?, self.plans.get(&self.land.as_ref()?.plan)?);

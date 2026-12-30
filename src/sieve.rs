@@ -29,13 +29,15 @@ pub struct Sieve {
     ready: u32,
     waited: u32,
     count: [usize; 4],
+    /// Places where land is drawn above the sea and nothing solid is there.
+    holes: usize,
 }
 
 pub fn wanted() -> Option<Sieve> {
     let every: f32 = std::env::var("MINDTIDE_SIEVE").ok()?.parse().expect("MINDTIDE_SIEVE is a distance in metres");
     // One that was stopped goes on where it was: the number of its last line of squares.
     let from = std::env::var("MINDTIDE_SIEVE_FROM").map_or(0, |n| n.parse().expect("MINDTIDE_SIEVE_FROM is a number of squares"));
-    Some(Sieve { every, squares: vec![], at: from, ready: 0, waited: 0, count: [0; 4] })
+    Some(Sieve { every, squares: vec![], at: from, ready: 0, waited: 0, count: [0; 4], holes: 0 })
 }
 
 #[derive(Resource)]
@@ -121,8 +123,8 @@ pub fn sift(mut sieve: ResMut<Sieve>, area: Res<CurrentArea>, firm: Firm, query:
     }
     let Some(&middle) = sieve.squares.get(sieve.at) else {
         let [walked, blocked, fell, late] = sieve.count;
-        println!("SIEVE {walked} walkers, {fell} fell through; {blocked} places were taken, {late} squares never came");
-        exit.write(if fell == 0 && late == 0 { AppExit::Success } else { AppExit::error() });
+        println!("SIEVE {walked} walkers, {fell} fell through; {blocked} places were taken, {late} squares never came, {} holes", sieve.holes);
+        exit.write(if fell == 0 && late == 0 && sieve.holes == 0 { AppExit::Success } else { AppExit::error() });
         return;
     };
     let high = Vec3::new(middle.x, 60.0, middle.y);
@@ -144,7 +146,16 @@ pub fn sift(mut sieve: ResMut<Sieve>, area: Res<CurrentArea>, firm: Firm, query:
     for k in 0..many * many {
         let p = middle - WIDE * 0.5 + (Vec2::new((k % many) as f32, (k / many) as f32) + 0.5) * sieve.every;
         let from = Vec3::new(p.x, 400.0, p.y);
-        let Some(hit) = space.cast_ray_predicate(from, Dir3::NEG_Y, 800.0, true, &filter, &land) else { continue };
+        let Some(hit) = space.cast_ray_predicate(from, Dir3::NEG_Y, 800.0, true, &filter, &land) else {
+            // Sea, or a hole: only the land's own data can say.
+            if let Some(high) = firm.drawn(from).filter(|high| *high > sea) {
+                sieve.holes += 1;
+                if sieve.holes <= 20 {
+                    println!("HOLE at {:.2}: the land is drawn there, and nothing is solid", from.with_y(high));
+                }
+            }
+            continue;
+        };
         let start = from.with_y(400.0 - hit.distance);
         if start.y < sea - 0.3 {
             continue;
@@ -172,6 +183,6 @@ pub fn sift(mut sieve: ResMut<Sieve>, area: Res<CurrentArea>, firm: Firm, query:
     }
     (sieve.at, sieve.ready, sieve.waited) = (sieve.at + 1, 0, 0);
     if sieve.at % 64 == 0 {
-        println!("{} squares, {:?}", sieve.at, sieve.count);
+        println!("{} squares, {:?}, {} holes", sieve.at, sieve.count, sieve.holes);
     }
 }
