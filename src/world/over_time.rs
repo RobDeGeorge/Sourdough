@@ -7,8 +7,10 @@
 //!
 //! `MINDTIDE_UPSCALE=67` draws two thirds as many dots each way and has the rest worked out: for measuring only. So are
 //! `motion` (only what is drawn beforehand says where it was, and the picture is smoothed as ever) and `filled` (that and `fill_in`).
+//! `MINDTIDE_UPSCALE=own` takes the engine's own smoothing instead of AMD's, always at full size.
 
 use bevy::anti_alias::fxaa::Fxaa;
+use bevy::anti_alias::taa::TemporalAntiAliasing;
 use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
 use bevy::core_pipeline::prepass::{MotionVectorPrepass, PreviousViewData, PreviousViewUniformOffset, PreviousViewUniforms, ViewPrepassTextures};
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
@@ -98,12 +100,15 @@ fn choose(
         if let (true, false, Some(fills)) = (over_time, has, only_part()) {
             info!("smoothing over time: only what it needs, filled in: {fills}");
             commands.entity(camera).insert((OverTime { fills }, MotionVectorPrepass));
+        } else if over_time && !has && std::env::var("MINDTIDE_UPSCALE").as_deref() == Ok("own") {
+            info!("smoothing over time: the engine's own");
+            commands.entity(camera).insert((OverTime { fills: true }, TemporalAntiAliasing::default()));
         } else if over_time && !has {
             info!("smoothing over time: {:?}", quality());
             commands.entity(camera).insert((OverTime { fills: true }, Upscaling { technique: Technique::Fsr, quality: quality(), sharpness: 0.0, reset: true }));
         } else if !over_time && has {
             // Not all that came with it: the camera has its light and its depths for itself.
-            commands.entity(camera).remove::<(OverTime, Upscaling, TemporalJitter, MipBias, MotionVectorPrepass)>();
+            commands.entity(camera).remove::<(OverTime, Upscaling, TemporalAntiAliasing, TemporalJitter, MipBias, MotionVectorPrepass)>();
         } else if asked == Smoothing::OverTime && !can && !square {
             warn_once!("smoothing over time cannot be had on this graphics card: simple instead");
         }
@@ -111,13 +116,18 @@ fn choose(
 }
 
 /// The pictures before are worth nothing once the eye is somewhere else at a stroke.
-fn forget(mut cameras: Query<(&Transform, &mut Upscaling), With<PlayerCamera>>, mut shifts: MessageReader<Shifted>, mut last: Local<Option<(Vec3, Quat)>>) {
+fn forget(mut cameras: Query<(&Transform, Option<&mut Upscaling>, Option<&mut TemporalAntiAliasing>), With<PlayerCamera>>, mut shifts: MessageReader<Shifted>, mut last: Local<Option<(Vec3, Quat)>>) {
     let moved = shifts.read().count() > 0;
-    for (at, mut upscaling) in &mut cameras {
+    for (at, amd, own) in &mut cameras {
         let here = (at.translation, at.rotation);
         let cut = last.replace(here).is_some_and(|(p, r)| p.distance(here.0) > 8.0 || r.angle_between(here.1) > 1.0);
         if cut || moved {
-            upscaling.reset = true;
+            if let Some(mut amd) = amd {
+                amd.reset = true;
+            }
+            if let Some(mut own) = own {
+                own.reset = true;
+            }
         }
     }
 }
