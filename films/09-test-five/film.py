@@ -180,9 +180,9 @@ for i, (p, c) in enumerate((((-1.5, 2.9, -0.4), [1.0, 0.05, 0.35]), ((1.5, 2.9, 
         ks += [[round(h * B / 2, 4), 260000 if on else 25000], [round(h * B / 2 + B * 0.42, 4), 110000 if on else 20000]]
     disco.append(dict(at=[[0, *W(*p)]], colour=c, range=10, lumens=ks))
 COUNT = [3, 4, 5, 6, 48, 99, 211, 212]
-room("again", s, [[0, *FRONT], [s, 0.35, 1.68, 2.3]], [[0, *AT], [s, 0.16, 1.6, -2]], [presser(slam, [see(0, cam2), see(2, cam2), see(2.4, lane(1.4)), see(3.6, lane(1.4)), see(4, cam2), see(s, cam2)], off=bob, right=other, bends=dict(Chest=sway), fire=[[i * B / 2, 3.2 if i % 2 == 0 else 1.0] for i in range(36)]), fell,
+room("again", s, [[0, *FRONT], [s, 0.35, 1.70, 2.8]], [[0, *AT], [s, 0.16, 1.6, -2]], [presser(slam, [see(0, cam2), see(2, cam2), see(2.4, lane(1.4)), see(3.6, lane(1.4)), see(4, cam2), see(s, cam2)], off=bob, right=other, bends=dict(Chest=sway), fire=[[i * B / 2, 3.2 if i % 2 == 0 else 1.0] for i in range(36)]), fell,
      *fallers(way, *LANE, 180, left=flail(-1), right=flail(1), bends=dict(Thigh_L=kick(), Thigh_R=kick()), fire=3.0)], presses=HITS, white=0.16, lamps=disco, fov=64,
-     portals=[(-9, None)] + [(t, BACK if i % 2 == 0 else None) for i, t in enumerate(HITS)], titles=[big(f"PRESS {n}", t, t + 1.0, WHITE) for n, t in zip(COUNT, HITS)],
+     portals=[(-9, None)] + [(t, BACK if i % 2 == 0 else None) for i, t in enumerate(HITS)], titles=[big(f"PRESS {n}", t, t + 1.0, WHITE, y=0.085) for n, t in zip(COUNT, HITS)],
      cues=[c for i, t in enumerate(HITS) for c in click(t, 0.8) + ([[t + 0.08, "portal_through", 0.8, None]] if i % 2 == 0 else [])] + [[t, "clang", 0.9, None] for t in lands], gain=0.8)
 
 # ==== 4: somebody has had enough
