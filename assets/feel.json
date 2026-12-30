@@ -13,5 +13,6 @@
   "trees.middle": {"now": 16, "least": 0, "most": 150, "step": 1, "what": "Metres within which trees have their middle shape."},
   "trees.middle_large": {"now": 5.5, "least": 0, "most": 20, "step": 0.5, "what": "The same, so many metres more for each metre a tree is large."},
   "trees.each": {"now": 64, "least": 32, "most": 160, "step": 4, "what": "Metres within which each tree is a thing of its own."},
+  "trees.break_costs": {"now": 70, "least": 0, "most": 300, "step": 5, "what": "What a trunk costs the ship when it breaks: metres a second, times the square of half its thickness."},
   "trees.ahead": {"now": 1.5, "least": 0, "most": 4, "step": 0.25, "what": "Trees are ready for where one will be in so many seconds."}
 }

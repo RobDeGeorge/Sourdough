@@ -60,6 +60,9 @@ pub enum ToGame {
     Break { within: f32 },
     /// How many pieces lie about, whether they lie still, and whether any fell through the ground.
     Pieces,
+    /// Trees so near that can break fall, away from whoever asks; and how many are down, and whether they lie still.
+    Fell { within: f32 },
+    Tops,
     /// The ship back where she was built.
     ShipHome,
     /// Switches turned while playing, over what the file and the server say, until the game ends: `switches.rs`.
