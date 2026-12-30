@@ -3,11 +3,15 @@
   "about": "You come apart, and are elsewhere.",
   "tags": ["portal","magic"],
   "knobs": {
-    "level": 2.3,
+    "level": -2.58,
     "hold": 0.7,
     "echo.mix": 0.3,
     "echo.time": 0.13,
     "echo.feedback": 0.5,
+    "depth.mix": 0.5,
+    "depth.size": 0.75,
+    "depth.move": 0.6,
+    "depth.weight": 0.4,
     "room.size": 0.8,
     "room.decay": 2.4,
     "1.kind": "fm",
@@ -57,6 +61,15 @@
     "4.shape": 0.1,
     "4.delay": 0.62,
     "4.decay": 0.7,
-    "4.drive": 0.2
+    "4.drive": 0.2,
+    "5.kind": "plaits",
+    "5.level": -17,
+    "5.pitch": 110,
+    "5.bend": 24,
+    "5.bend_time": 1,
+    "5.spread": 1,
+    "5.attack": 0.1,
+    "5.decay": 2.5,
+    "5.engine": "formant grains"
   }
 }

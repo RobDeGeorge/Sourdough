@@ -6,11 +6,14 @@
     { "name": "speed", "at": 0.4 }
   ],
   "knobs": {
-    "level": 8.2,
+    "level": 8.29,
     "loops": "yes",
     "ease": 0.09,
     "lfo1.rate": 21,
     "lfo1.shape": "triangle",
+    "depth.mix": 0.35,
+    "depth.size": 0.2,
+    "depth.weight": 0.45,
     "1.kind": "tone",
     "1.level": -10,
     "1.pitch": 170,
@@ -18,6 +21,7 @@
     "1.width": 0.35,
     "1.voices": 2,
     "1.detune": 8,
+    "1.spread": 0.7,
     "1.attack": 0.03,
     "1.sustain": 1,
     "1.release": 0.09,
@@ -33,6 +37,7 @@
     "2.release": 0.08,
     "3.kind": "noise",
     "3.level": -19,
+    "3.spread": 0.8,
     "3.color": 0.6,
     "3.attack": 0.03,
     "3.sustain": 1,
@@ -46,7 +51,20 @@
     "4.level": -15,
     "4.pitch": 900,
     "4.ring": 0.07,
-    "4.bright": 0.8
+    "4.bright": 0.8,
+    "5.kind": "plaits",
+    "5.level": -21,
+    "5.pitch": 85,
+    "5.spread": 1,
+    "5.attack": 0.03,
+    "5.sustain": 1,
+    "5.release": 0.09,
+    "5.filter": "low",
+    "5.cutoff": 1600,
+    "5.engine": "wavefold",
+    "5.harmonics": 0.4,
+    "5.timbre": 0.45,
+    "5.morph": 0.4
   },
   "routes": [
     { "from": "speed", "to": "1.pitch", "by": 0.17 },
@@ -54,6 +72,7 @@
     { "from": "speed", "to": "3.robot_at", "by": 0.15 },
     { "from": "speed", "to": "1.cutoff", "by": 0.12 },
     { "from": "speed", "to": "3.level", "by": 0.08 },
-    { "from": "lfo1", "to": "1.pitch", "by": 0.004 }
+    { "from": "lfo1", "to": "1.pitch", "by": 0.004 },
+    { "from": "speed", "to": "5.pitch", "by": 0.17 }
   ]
 }

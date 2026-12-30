@@ -74,13 +74,14 @@ impl Knob {
     }
 }
 
-const TUNED: &[&str] = &["tone", "fm", "struck", "sparks"];
-const ENV: &[&str] = &["tone", "noise", "fm", "sparks", "print"];
+const TUNED: &[&str] = &["tone", "fm", "struck", "sparks", "plaits"];
+const ENV: &[&str] = &["tone", "noise", "fm", "sparks", "print", "plaits"];
 const T: &[&str] = &["tone"];
 const F: &[&str] = &["fm"];
 const S: &[&str] = &["struck"];
 const G: &[&str] = &["sparks"];
 const P: &[&str] = &["print"];
+const M: &[&str] = &["plaits"];
 
 macro_rules! table {
     ($(#[$m:meta])* $name:ident, $count:ident, $en:ident: $($key:ident = $knob:expr;)*) => {
@@ -123,6 +124,10 @@ table! { WHOLE, WHOLES, W:
     echo_time = k("echo", "echo.time", "Time", "s", [0.01, 1.5, 0.22], Log, "From one echo to the next");
     echo_feedback = k("echo", "echo.feedback", "Feedback", "", [0.0, 0.95, 0.35], Line, "How many there are");
     echo_tone = k("echo", "echo.tone", "Tone", "Hz", [300.0, 16000.0, 4000.0], Log, "Each echo is duller than the last, above this");
+    depth_mix = k("depth", "depth.mix", "Depth", "", [0.0, 1.0, 0.0], Line, "Puts the sound in front of something: near reflections, other ones left than right, and some of it to the room");
+    depth_size = k("depth", "depth.size", "Distance", "", [0.0, 1.0, 0.4], Line, "How far off the things are that throw it back");
+    depth_move = k("depth", "depth.move", "Movement", "", [0.0, 1.0, 0.35], Line, "How much the reflections drift: alive, then seasick");
+    depth_weight = k("depth", "depth.weight", "Weight", "", [0.0, 1.0, 0.0], Line, "Thickens what lies under 160 Hz, so that it is felt, and heard on small speakers too");
     room_level = k("room", "room.level", "Level", "", [0.0, 1.0, 0.5], Line, "What the room gives back of whatever the layers send to it. In the game the place itself echoes too, so keep it small");
     room_size = k("room", "room.size", "Size", "", [0.0, 1.0, 0.45], Line, "From a locker to a hangar");
     room_decay = k("room", "room.decay", "Decay", "s", [0.1, 15.0, 1.4], Log, "How long it rings");
@@ -136,7 +141,7 @@ table! { WHOLE, WHOLES, W:
 table! {
     /// The knobs of one layer; there are `LAYERS` of these after the whole sound's. In a file they are called `1.pitch` to `6.pitch`.
     LAYER, LAYER_COUNT, L:
-    kind = k("source", "kind", "Source", "", [0.0, 1.0, 0.0], Choice, "What makes the sound: tone (saws and pulses), noise, fm (metallic, alien), struck (things that ring), sparks (crackle, debris), print (noise shaped by a measured recording)").pick(&["off", "tone", "noise", "fm", "struck", "sparks", "print"]);
+    kind = k("source", "kind", "Source", "", [0.0, 1.0, 0.0], Choice, "What makes the sound: tone (saws and pulses), noise, fm (metallic, alien), struck (things that ring), sparks (crackle, debris), print (noise shaped by a measured recording), plaits (24 engines of a well-known synthesizer)").pick(&["off", "tone", "noise", "fm", "struck", "sparks", "print", "plaits"]);
     level = k("mix", "level", "Level", "dB", [-60.0, 12.0, -6.0], Line, "How loud this layer is; -60 is silent");
     pan = k("mix", "pan", "Pan", "", [-1.0, 1.0, 0.0], Line, "Left to right");
     room = k("mix", "room", "To room", "", [0.0, 1.0, 0.0], Line, "How much of it goes to the room");
@@ -148,7 +153,7 @@ table! {
     width = k("source", "width", "Pulse width", "", [0.03, 0.97, 0.5], Line, "Thin and nasal to hollow; only near shape 3").only(T);
     voices = k("source", "voices", "Voices", "", [1.0, 7.0, 1.0], Whole, "How many copies, slightly out of tune").only(T);
     detune = k("source", "detune", "Detune", "ct", [0.0, 100.0, 14.0], Square, "How far the copies are apart, in hundredths of a semitone").only(T);
-    spread = k("source", "spread", "Spread", "", [0.0, 1.0, 0.3], Line, "How wide it is from left to right").only(&["tone", "noise", "sparks"]);
+    spread = k("source", "spread", "Spread", "", [0.0, 1.0, 0.3], Line, "How wide it is from left to right").only(&["tone", "noise", "sparks", "plaits"]);
     color = k("source", "color", "Colour", "", [0.0, 1.0, 0.5], Line, "Noise: rumble, 0.5 pink, 1 hiss. Sparks: from pure pips to clicks of noise").only(&["noise", "sparks"]);
     ratio = k("source", "ratio", "Ratio", "x", [0.1, 16.0, 1.41], Log, "The second tone against the first: whole numbers ring true, others clang").only(F);
     index = k("source", "index", "Depth", "", [0.0, 24.0, 3.0], Square, "How hard the second tone shakes the first: brighter and rougher").only(F);
@@ -179,6 +184,10 @@ table! {
     robot_at = k("grit", "robot_at", "Ring mod at", "Hz", [1.0, 6000.0, 90.0], Log, "That tone's note; under 20 Hz it flutters");
     pipe = k("grit", "pipe", "Pipe", "", [0.0, 0.98, 0.0], Line, "Rings as in a tube: nozzles, barrels, vents");
     pipe_at = k("grit", "pipe_at", "Pipe at", "Hz", [24.0, 4000.0, 160.0], Log, "The tube's own note: long tubes are low");
+    engine = k("source", "engine", "Engine", "", [0.0, 1.0, 16.0], Choice, "Which of the Plaits engines. The dx7s, string, modal and the drums are struck once; the others go on").only(M).pick(crate::engines::NAMES);
+    harmonics = k("source", "harmonics", "Harmonics", "", [0.0, 1.0, 0.5], Line, "Each engine's main character: how far its parts lie apart, or which of its kinds it is").only(M);
+    timbre = k("source", "timbre", "Timbre", "", [0.0, 1.0, 0.5], Line, "From dark to bright, in each engine's own way").only(M);
+    morph = k("source", "morph", "Morph", "", [0.0, 1.0, 0.5], Line, "From one side of the engine to the other; how long the struck ones ring").only(M);
 }
 
 pub const COUNT: usize = WHOLES + LAYERS * LAYER_COUNT;
@@ -213,11 +222,12 @@ pub fn schema() -> String {
         layers: usize,
         inputs: usize,
         routes: usize,
+        stack: usize,
         bands: Vec<f32>,
         sources: [&'static str; 5],
         whole: &'static [Knob],
         layer: &'static [Knob],
     }
-    let all = All { layers: LAYERS, inputs: INPUTS, routes: crate::patch::ROUTES, bands: crate::patch::bands().to_vec(), sources: SOURCES, whole: WHOLE, layer: LAYER };
+    let all = All { layers: LAYERS, inputs: INPUTS, routes: crate::patch::ROUTES, stack: crate::patch::STACK, bands: crate::patch::bands().to_vec(), sources: SOURCES, whole: WHOLE, layer: LAYER };
     serde_json::to_string(&all).unwrap_or_default()
 }

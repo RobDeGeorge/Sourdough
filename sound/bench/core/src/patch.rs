@@ -7,6 +7,8 @@ pub const ROUTES: usize = 24;
 /// Strips of the spectrum in a print.
 pub const BANDS: usize = 32;
 pub const FRAMES: usize = 256;
+/// How many whole sounds may lie on top of one.
+pub const STACK: usize = 4;
 
 /// The middle of each strip, in Hz: 50 to 16000, evenly by ear.
 pub fn bands() -> [f32; BANDS] {
@@ -43,6 +45,19 @@ pub struct Print {
     pub levels: Vec<f32>,
 }
 
+/// Another whole sound, with its own layers and effects, played together with this one.
+#[derive(Clone, Debug)]
+pub struct Stacked {
+    /// In decibels.
+    pub level: f32,
+    /// In semitones.
+    pub pitch: f32,
+    /// How many seconds later it begins.
+    pub delay: f32,
+    pub on: bool,
+    pub sound: Patch,
+}
+
 #[derive(Clone, Debug)]
 pub struct Patch {
     pub name: String,
@@ -50,6 +65,7 @@ pub struct Patch {
     pub knobs: [f32; COUNT],
     pub routes: Vec<Route>,
     pub prints: [Print; LAYERS],
+    pub stack: Vec<Stacked>,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +95,23 @@ struct RawPrint {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RawStacked {
+    /// The file it was taken from, for whoever wants to take it again.
+    #[serde(default, rename = "from")]
+    _from: String,
+    #[serde(default)]
+    level: f32,
+    #[serde(default)]
+    pitch: f32,
+    #[serde(default)]
+    delay: f32,
+    #[serde(default)]
+    off: bool,
+    sound: Raw,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Raw {
     name: String,
     #[serde(default, rename = "about")]
@@ -93,17 +126,22 @@ struct Raw {
     routes: Vec<RawRoute>,
     #[serde(default)]
     prints: BTreeMap<String, RawPrint>,
+    #[serde(default)]
+    stack: Vec<RawStacked>,
 }
 
 impl Default for Patch {
     fn default() -> Self {
-        Self { name: "New sound".into(), inputs: Vec::new(), knobs: std::array::from_fn(|i| knob(i).def), routes: Vec::new(), prints: Default::default() }
+        Self { name: "New sound".into(), inputs: Vec::new(), knobs: std::array::from_fn(|i| knob(i).def), routes: Vec::new(), prints: Default::default(), stack: Vec::new() }
     }
 }
 
 impl Patch {
     pub fn read(text: &str) -> Result<Self, String> {
-        let raw: Raw = serde_json::from_str(text).map_err(|e| format!("not a sound: {e}"))?;
+        Self::made(serde_json::from_str(text).map_err(|e| format!("not a sound: {e}"))?, true)
+    }
+
+    fn made(raw: Raw, whole: bool) -> Result<Self, String> {
         let mut it = Self { name: raw.name, ..Self::default() };
         if raw.inputs.len() > INPUTS {
             return Err(format!("at most {INPUTS} inputs, not {}", raw.inputs.len()));
@@ -159,6 +197,20 @@ impl Patch {
                 }
             }
             it.prints[layer] = Print { hop: p.hop, levels };
+        }
+        if !raw.stack.is_empty() && !whole {
+            return Err(format!("\"{}\" lies on another sound, so nothing can lie on it", it.name));
+        }
+        if raw.stack.len() > STACK {
+            return Err(format!("at most {STACK} sounds on top of one, not {}", raw.stack.len()));
+        }
+        for s in raw.stack {
+            for (what, v, least, most) in [("level", s.level, -60.0, 12.0), ("pitch", s.pitch, -48.0, 48.0), ("delay", s.delay, 0.0, 10.0)] {
+                if !(least..=most).contains(&v) {
+                    return Err(format!("the {what} of \"{}\" on top is {v}, not between {least} and {most}", s.sound.name));
+                }
+            }
+            it.stack.push(Stacked { level: s.level, pitch: s.pitch, delay: s.delay, on: !s.off, sound: Self::made(s.sound, false)? });
         }
         Ok(it)
     }

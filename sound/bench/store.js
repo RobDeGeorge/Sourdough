@@ -85,6 +85,7 @@ export function dress(s) {
   const lines = Object.entries(s).map(([k, v]) => {
     if (k === 'knobs') return `  "knobs": {\n${Object.entries(v).map(([i, x]) => `    ${JSON.stringify(i)}: ${JSON.stringify(x)}`).join(',\n')}\n  }`;
     if (k === 'routes' || k === 'inputs') return `  "${k}": [\n${v.map(r => '    ' + one(r)).join(',\n')}\n  ]`;
+    if (k === 'stack') return `  "stack": [\n${v.map(({ sound, ...o }) => `    { ${Object.entries(o).map(([i, x]) => `${JSON.stringify(i)}: ${JSON.stringify(x)}, `).join('')}"sound": ${dress(sound).trim().replace(/\n/g, '\n    ')} }`).join(',\n')}\n  ]`;
     return `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`;
   });
   const text = `{\n${lines.join(',\n')}\n}\n`;

@@ -3,11 +3,15 @@
   "about": "Space rips, then settles into a glow.",
   "tags": ["portal"],
   "knobs": {
-    "level": 5.4,
+    "level": 3.91,
     "hold": 0.4,
     "vary_pitch": 0.3,
     "swirl.mix": 0.4,
     "swirl.rate": 0.5,
+    "depth.mix": 0.45,
+    "depth.size": 0.75,
+    "depth.move": 0.6,
+    "depth.weight": 0.4,
     "room.size": 0.6,
     "room.decay": 1.8,
     "1.kind": "noise",
@@ -56,6 +60,16 @@
     "4.ratio": 3.01,
     "4.index_fall": 0.8,
     "4.attack": 0.1,
-    "4.decay": 2.2
+    "4.decay": 2.2,
+    "5.kind": "plaits",
+    "5.level": -15,
+    "5.pitch": 55,
+    "5.bend": 12,
+    "5.bend_time": 0.8,
+    "5.spread": 1,
+    "5.attack": 0.2,
+    "5.decay": 3,
+    "5.harmonics": 0.6,
+    "5.morph": 0.6
   }
 }

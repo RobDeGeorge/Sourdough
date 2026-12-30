@@ -1,6 +1,6 @@
 //! Plays one sound, several times at once if need be. `render` never asks for memory and never waits.
-use crate::dsp::{Rng, sine};
-use crate::effects::Effects;
+use crate::dsp::{Rng, db, sine};
+use crate::effects::{Effects, ceiling};
 use crate::knobs::{COUNT, INPUTS, LAYER_COUNT, LAYERS, L, W, find, knob, of};
 use crate::layer::{BLOCK, Block, Layer, Told};
 use crate::patch::{BANDS, FRAMES, Patch, Print, ROUTES, Route};
@@ -23,7 +23,26 @@ struct Voice {
     k: [f32; COUNT],
 }
 
+/// A whole sound that lies on top of another.
+struct Over {
+    name: String,
+    player: Player,
+    on: bool,
+    level: f32,
+    /// The level on its way there, so that it makes no step.
+    now: f32,
+    pitch: f32,
+    delay: f32,
+    /// Seconds until it begins, and how loud.
+    waits: Option<(f32, f32, f32)>,
+    /// What goes on by itself on a sound that does not is let go with it, in so many seconds.
+    lasts: Option<f32>,
+}
+
 pub struct Player {
+    over: Vec<Over>,
+    /// How it was started last.
+    struck: (f32, f32),
     rate: f32,
     rng: Rng,
     voices: Vec<Voice>,
@@ -63,6 +82,8 @@ impl Player {
         };
         let all = std::array::from_fn(|i| knob(i).def);
         Self {
+            over: Vec::new(),
+            struck: (0.0, 1.0),
             rate,
             rng: Rng::new(seed),
             voices: (0..voices.clamp(1, 16)).map(|_| voice()).collect(),
@@ -103,6 +124,40 @@ impl Player {
             mine.levels.clone_from(&new.levels);
             mine.hop = new.hop;
         }
+        for v in &mut self.voices {
+            for (n, layer) in v.layers.iter_mut().enumerate() {
+                layer.needs(patch.knobs[of(n, L::kind)] as u32, self.rate);
+            }
+        }
+        let going = self.now[W::loops as usize] > 0.5 && self.voices.iter().any(|v| v.on && v.held);
+        let mut old = std::mem::take(&mut self.over);
+        for s in &patch.stack {
+            // What lay there already goes on sounding, wherever in the pile it lies now.
+            let mut o = match old.iter().position(|o| o.name == s.sound.name) {
+                Some(i) => old.remove(i),
+                None => Over { name: s.sound.name.clone(), player: Self::with_voices(self.rate, self.rng.bits(), self.voices.len()), on: false, level: 0.0, now: 0.0, pitch: 0.0, delay: 0.0, waits: None, lasts: None },
+            };
+            o.player.load(&s.sound);
+            let came = s.on && !o.on;
+            (o.on, o.level, o.pitch, o.delay) = (s.on, db(s.level), s.pitch, s.delay);
+            if came {
+                o.now = o.level;
+                if going && o.player.goes_on() {
+                    o.player.start(self.struck.0 + o.pitch, self.struck.1);
+                }
+            } else if !o.on {
+                o.player.stop();
+                o.waits = None;
+            }
+            for (name, v) in self.names.iter().zip(&self.told) {
+                o.player.input(name, *v);
+            }
+            self.over.push(o);
+        }
+    }
+
+    fn goes_on(&self) -> bool {
+        self.want[W::loops as usize] > 0.5
     }
 
     /// Turns one knob, by its number (`find`), while it plays.
@@ -132,6 +187,11 @@ impl Player {
             if !self.sounds() {
                 self.inputs[i] = self.told[i];
             }
+            if let Some(name) = self.names.get(i) {
+                self.over.iter_mut().for_each(|o| {
+                    o.player.input(name, value);
+                });
+            }
         }
     }
 
@@ -147,6 +207,12 @@ impl Player {
             let oldest = self.voices.iter().enumerate().max_by(|a, b| a.1.age.total_cmp(&b.1.age));
             oldest.map_or(0, |(i, _)| i)
         });
+        self.struck = (semitones, loud);
+        let lasts = if self.goes_on() { None } else { Some(self.now[W::hold as usize]) };
+        for o in self.over.iter_mut().filter(|o| o.on) {
+            o.waits = Some((o.delay, semitones + o.pitch, loud));
+            o.lasts = lasts.filter(|_| o.player.goes_on()).map(|s| s + o.delay);
+        }
         let (rng, k, v) = (&mut self.rng, &self.now, &mut self.voices[at]);
         let g = |w: W| k[w as usize];
         (v.on, v.held, v.age) = (true, true, 0.0);
@@ -166,6 +232,13 @@ impl Player {
     /// Lets go: it dies away as its releases say.
     pub fn stop(&mut self) {
         self.voices.iter_mut().for_each(|v| v.held = false);
+        let going = self.goes_on();
+        for o in &mut self.over {
+            o.player.stop();
+            if going {
+                o.waits = None;
+            }
+        }
     }
 
     /// Silence at once.
@@ -173,10 +246,19 @@ impl Player {
         self.voices.iter_mut().for_each(|v| v.on = false);
         self.effects.clear();
         (self.quiet, self.at) = (1e9, BLOCK);
+        for o in &mut self.over {
+            (o.waits, o.lasts) = (None, None);
+            o.player.cut();
+        }
     }
 
     /// Whether anything is still to be heard, echoes too. If not, `render` costs next to nothing.
     pub fn sounds(&self) -> bool {
+        self.alone() || self.over.iter().any(|o| o.waits.is_some() || o.player.sounds())
+    }
+
+    /// The same, without what lies on top.
+    fn alone(&self) -> bool {
         self.voices.iter().any(|v| v.on) || self.quiet < 0.15 + 2.0 * self.now[W::echo_time as usize] * (self.now[W::echo_mix as usize] > 0.001) as u8 as f32
     }
 
@@ -189,6 +271,9 @@ impl Player {
         for (l, r) in left.iter_mut().zip(right) {
             if self.at >= BLOCK {
                 self.block();
+                if !self.over.is_empty() {
+                    self.pile();
+                }
                 self.at = 0;
             }
             (*l, *r) = (self.out[0][self.at], self.out[1][self.at]);
@@ -196,9 +281,48 @@ impl Player {
         }
     }
 
+    /// Adds what lies on top.
+    fn pile(&mut self) {
+        let long = BLOCK as f32 / self.rate;
+        let mut any = false;
+        for o in &mut self.over {
+            if let Some((left, semitones, loud)) = &mut o.waits {
+                *left -= long;
+                if *left <= 0.0 {
+                    o.player.start(*semitones, *loud);
+                    o.waits = None;
+                }
+            }
+            if let Some(left) = &mut o.lasts {
+                *left -= long;
+                if *left <= 0.0 {
+                    o.player.stop();
+                    o.lasts = None;
+                }
+            }
+            if !o.player.sounds() {
+                o.now = o.level;
+                continue;
+            }
+            any = true;
+            let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);
+            o.player.render(&mut l, &mut r);
+            let was = o.now;
+            o.now += (o.level - o.now) * 0.12;
+            for i in 0..BLOCK {
+                let by = was + (o.now - was) * i as f32 / BLOCK as f32;
+                self.out[0][i] += l[i] * by;
+                self.out[1][i] += r[i] * by;
+            }
+        }
+        if any {
+            self.out.iter_mut().flatten().for_each(|x| *x = ceiling(*x));
+        }
+    }
+
     fn block(&mut self) {
         self.out = [[0.0; BLOCK]; 2];
-        if !self.sounds() {
+        if !self.alone() {
             return;
         }
         let long = BLOCK as f32 / self.rate;
@@ -250,7 +374,7 @@ impl Player {
             return;
         }
         self.quiet = if peak > 2e-5 { 0.0 } else { self.quiet + long };
-        if self.quiet > 0.0 && !self.sounds() {
+        if self.quiet > 0.0 && !self.alone() {
             self.effects.clear();
         }
     }

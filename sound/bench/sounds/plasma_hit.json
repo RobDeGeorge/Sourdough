@@ -3,11 +3,14 @@
   "about": "Something hot strikes a hull: a thump, a splash and embers.",
   "tags": ["weapon","impact"],
   "knobs": {
-    "level": 0.9,
+    "level": -3.42,
     "hold": 0.1,
     "vary_pitch": 1.5,
     "vary_level": 2,
     "vary_time": 0.12,
+    "depth.mix": 0.5,
+    "depth.size": 0.6,
+    "depth.weight": 0.5,
     "room.decay": 0.9,
     "out.squash": 0.2,
     "1.kind": "tone",
@@ -56,6 +59,14 @@
     "5.index": 8,
     "5.index_fall": 0.2,
     "5.attack": 0.001,
-    "5.decay": 0.3
+    "5.decay": 0.3,
+    "6.kind": "plaits",
+    "6.level": -14,
+    "6.pitch": 420,
+    "6.spread": 1,
+    "6.decay": 1,
+    "6.engine": "particles",
+    "6.timbre": 0.6,
+    "6.morph": 0.6
   }
 }

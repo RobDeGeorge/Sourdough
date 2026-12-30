@@ -2,13 +2,13 @@
 import { render } from './web/engine.js';
 import { compare, measure, printOf } from './web/measure.js';
 import { match, worth } from './web/match.js';
-import { fileName } from './web/bench.js';
+import { fileName, piled } from './web/bench.js';
 import { drawing } from './png.js';
 import { core } from './store.js';
 
 export const INSTRUCTIONS = `The sound bench of the Sourdough game engine: a synthesizer that you and the owner turn the knobs of together. The owner has the same bench open in a browser and sees and hears every change; what they turn, you see with look_at_bench.
 
-How a sound is built: up to 6 layers, mixed. Each layer has a source (N.kind: tone, noise, fm, struck, sparks, print), a note with a bend, a shape in time (attack, stay, decay, sustain, release), a filter that can slide, and grit (drive, ring mod, pipe). The whole then goes through eq, crush, swirl, echo, room and out. Knobs are called "3.cutoff" or "room.size"; list_knobs explains them.
+How a sound is built: up to 6 layers, mixed. Each layer has a source (N.kind: tone, noise, fm, struck, sparks, print, plaits; plaits has 24 engines of its own, chosen with N.engine and shaped with N.harmonics, N.timbre and N.morph), a note with a bend, a shape in time (attack, stay, decay, sustain, release), a filter that can slide, and grit (drive, ring mod, pipe). The whole then goes through eq, crush, swirl, echo, depth, room and out. Up to 4 other whole sounds can lie on top of it, each with its own layers and effects: stack_sounds. Knobs are called "3.cutoff" or "room.size"; list_knobs explains them.
 Routes let something move a knob by itself: lfo1-3, sweep (once per play), chance (different at each play), or an input. Inputs are what the game turns while it plays (power, charge, speed), 0 to 1. "by" is a share of the knob's whole turn.
 
 How to work: start from the nearest sound there is (list_sounds, open_sound) or new_sound; change a few knobs at a time with turn_knobs; listen after each step and read the picture; play_for_owner when it is worth their ear, and ask what they think. You cannot hear: never say that something sounds good, say what you measured and let them judge. Save when they like it. Anything can be undone.
@@ -18,6 +18,7 @@ Rules of thumb. One-shots (loops "no"): give each layer sustain 0 and let decay 
 - Thruster: dark noise through a low filter and a pipe, a band of brighter noise, a quiet detuned saw, lfo "wander" on the levels; the throttle opens levels and cutoffs.
 - Portal: a round tone bending 12-19 semitones, noise through a sliding band filter with q 3-6, swirl, room.
 - Impact: struck (material 2 is metal), a tone bending down 20 in 0.1 s, a burst of noise, sparks for debris.
+- Flat? depth.mix 0.3-0.6 puts space round it, depth.weight body under it; spread layers, and let something drift.
 - A layer each for low, middle and high; if all sit in one place it is mud. Vary pitch 0.5-2 and level 1-2 so that it never repeats exactly.
 Things from the real world come out best from a reference: add_reference, compare_with_reference, then tune_to_reference and shape_from_reference. A reference is only measured. It is never played in the game, and its licence should allow even that: the owner wants free (CC0 or public domain) ones.`;
 
@@ -46,7 +47,7 @@ export function tools({ bench, store, tell, pages }) {
       const sound = { ...s.sound, prints: s.sound.prints && Object.fromEntries(Object.entries(s.sound.prints).map(([n, p]) => [n, `measured from "${p.from}", ${(p.rows.length * p.hop).toFixed(2)} s`])) };
       return [text({ ...s, sound, takes_kept: Object.keys(takes), pages_open: pages(), lately: log.slice(-12).map(l => `${l.who}: ${l.what}`) })];
     }, true],
-    list_knobs: [obj({ group: str('Only one group: play, lfo1, sweep, eq, crush, swirl, echo, room, out; or of a layer: source, mix, pitch, shape, filter, grit'), kind: str('Only what a layer of this kind has: tone, noise, fm, struck, sparks, print') }), 'Every knob: its least, most and first value, unit and what it does. Layer knobs are used with their layer\'s number in front: "2.cutoff".', ({ group, kind }) => {
+    list_knobs: [obj({ group: str('Only one group: play, lfo1, sweep, eq, crush, swirl, echo, depth, room, out; or of a layer: source, mix, pitch, shape, filter, grit'), kind: str('Only what a layer of this kind has: tone, noise, fm, struck, sparks, print, plaits') }), 'Every knob: its least, most and first value, unit and what it does. Layer knobs are used with their layer\'s number in front: "2.cutoff".', ({ group, kind }) => {
       const pick = l => l.filter(k => (!group || k.group === group) && (!kind || !k.for || k.for.includes(kind))).map(k => `${k.id}: ${k.choices ? k.choices.join('|') : `${k.min}..${k.max}${k.unit && ' ' + k.unit}`} (${k.choices ? k.choices[k.default] : k.default})${k.for ? ` [${k.for.join(', ')}]` : ''} ${k.help}`).join('\n');
       return [text(`OF A LAYER (1. to 6.)\n${pick(core.list.layer)}\n\nOF THE WHOLE SOUND\n${kind ? '' : pick(core.list.whole)}\n\nWhat can move a knob: ${core.list.sources.join(', ')}, and the sound's own inputs.`)];
     }, true],
@@ -60,6 +61,9 @@ export function tools({ bench, store, tell, pages }) {
     turn_knobs: [obj({ knobs: KNOBS, why: WHY }, ['knobs']), 'Turns one or more knobs, then listens. All or nothing: a wrong name or value changes nothing and says why.', ({ knobs, why }) => { bench.knobs(knobs, WHO, why); return report({}, 'turned'); }],
     set_routes: [obj({ routes: { type: 'array', description: 'All routes of the sound: this list takes the place of the old one', items: obj({ from: str('lfo1, lfo2, lfo3, sweep, chance or an input'), to: str('A knob, such as "1.cutoff"'), by: num('-1 to 1, a share of its whole turn') }, ['from', 'to', 'by']) }, why: WHY }, ['routes']), 'Says what moves which knob by itself.', ({ routes, why }) => { bench.routes(routes, WHO, why); return report({}, 'routed'); }],
     set_inputs: [obj({ inputs: { type: 'array', description: 'All inputs, at most 4', items: obj({ name: str('Such as power'), at: num('Where it stands at first, 0 to 1'), about: str('What the game does with it') }, ['name']) } }, ['inputs']), 'Says what the game can turn while the sound plays. An input does nothing until a route uses it.', ({ inputs }) => { bench.inputs(inputs, WHO); return [text(`Inputs: ${inputs.map(i => i.name).join(', ') || 'none'}`)]; }],
+    stack_sounds: [obj({ sounds: { type: 'array', description: 'All that lies on top, at most 4: this list takes the place of the old one; an empty one takes all away', items: obj({ file: str('From list_sounds'), level: num('In dB, -60 to 12; 0 if not said'), pitch: num('In semitones, -48 to 48'), delay: num('Seconds later that it begins, 0 to 10') }, ['file']) }, why: WHY }, ['sounds']), 'Lays other saved sounds, whole and with their own effects, on top of the one on the bench: a clang and a hiss on a shot, a hum under an engine. They are copied in, so a later change to their files does not change this sound; call it again to take them anew. Inputs of the same name move together.', ({ sounds, why }) => {
+      bench.stack(sounds.flatMap(({ file, ...o }) => { if (file === bench.file) throw new Error('a sound cannot lie on itself'); return piled(file, store.read(file), o); }), WHO, why); return report({}, 'stacked');
+    }],
     listen: [obj({ inputs: INPUTS, semitones: num('Played higher or lower'), held: num('Seconds that a sound that goes on is held; 2.5 if not said') }), 'Works the sound out and measures it: length, attack, loudness, note, how much lies in each part of hearing, and a picture (time to the right, low notes at the foot, loudness beneath). The bench does not change.', o => report(o), true],
     play_for_owner: [obj({ inputs: INPUTS, held: num('Seconds') }), 'Plays it aloud in the owner\'s browser, if the bench is open there. They must have clicked in the page once.', ({ inputs, held }) => { const n = pages(); if (n) tell({ type: 'play', inputs, held: Math.min(10, held ?? 2.5) }); return [text(n ? `Playing in ${n} page${n > 1 ? 's' : ''}.` : 'The bench is not open in any browser, so nobody heard it.')]; }],
     undo: [obj({ steps: num('How many; 1 if not said') }), 'Goes back.', ({ steps = 1 }) => { for (let i = 0; i < Math.min(50, steps); i++) bench.undo(WHO); return report({}, 'gone back'); }],

@@ -6,11 +6,15 @@
     { "name": "swing", "at": 0, "about": "0 held still, 1 a hard cut" }
   ],
   "knobs": {
-    "level": 2.3,
+    "level": -0.76,
     "loops": "yes",
     "ease": 0.06,
     "lfo1.rate": 13,
     "lfo1.shape": "wander",
+    "depth.mix": 0.4,
+    "depth.size": 0.35,
+    "depth.move": 0.6,
+    "depth.weight": 0.35,
     "1.kind": "tone",
     "1.level": -7,
     "1.pitch": 92,
@@ -56,7 +60,19 @@
     "4.cutoff": 900,
     "4.cutoff_bend": 2,
     "4.cutoff_time": 0.12,
-    "4.q": 2
+    "4.q": 2,
+    "5.kind": "plaits",
+    "5.level": -19,
+    "5.pitch": 55,
+    "5.spread": 1,
+    "5.attack": 0.15,
+    "5.sustain": 1,
+    "5.release": 0.8,
+    "5.filter": "low",
+    "5.cutoff": 1400,
+    "5.engine": "wavefold",
+    "5.harmonics": 0.45,
+    "5.morph": 0.4
   },
   "routes": [
     { "from": "swing", "to": "1.pitch", "by": 0.07 },

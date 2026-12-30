@@ -3,12 +3,16 @@
   "about": "A soft round shot that rises.",
   "tags": ["weapon","portal"],
   "knobs": {
-    "level": 5.8,
+    "level": 4.87,
     "hold": 0.12,
     "vary_pitch": 0.4,
     "vary_level": 1,
     "swirl.mix": 0.35,
     "swirl.rate": 1.6,
+    "depth.mix": 0.5,
+    "depth.size": 0.6,
+    "depth.move": 0.6,
+    "depth.weight": 0.4,
     "room.size": 0.4,
     "room.decay": 0.9,
     "1.kind": "tone",
@@ -51,6 +55,15 @@
     "4.cutoff": 900,
     "4.cutoff_bend": 2.2,
     "4.cutoff_time": 0.35,
-    "4.q": 5
+    "4.q": 5,
+    "5.kind": "plaits",
+    "5.level": -16,
+    "5.pitch": 165,
+    "5.bend": 12,
+    "5.bend_time": 0.5,
+    "5.spread": 1,
+    "5.attack": 0.01,
+    "5.decay": 1.4,
+    "5.engine": "formant grains"
   }
 }

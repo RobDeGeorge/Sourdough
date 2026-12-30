@@ -6,13 +6,17 @@
     { "name": "strain", "at": 0.15, "about": "0 at rest, 1 about to fail" }
   ],
   "knobs": {
-    "level": -1.4,
+    "level": -1.76,
     "loops": "yes",
     "ease": 0.1,
     "lfo1.rate": 0.5,
     "lfo1.shape": "wander",
     "swirl.mix": 0.3,
     "swirl.rate": 0.2,
+    "depth.mix": 0.4,
+    "depth.size": 0.5,
+    "depth.move": 0.7,
+    "depth.weight": 0.35,
     "1.kind": "tone",
     "1.level": -8,
     "1.pitch": 120,
@@ -56,7 +60,17 @@
     "4.spark": 0.006,
     "4.scatter": 24,
     "4.sustain": 1,
-    "4.release": 0.1
+    "4.release": 0.1,
+    "5.kind": "plaits",
+    "5.level": -19,
+    "5.pitch": 110,
+    "5.spread": 1,
+    "5.attack": 0.6,
+    "5.sustain": 1,
+    "5.release": 0.8,
+    "5.engine": "string machine",
+    "5.harmonics": 0.3,
+    "5.timbre": 0.45
   },
   "routes": [
     { "from": "strain", "to": "1.cutoff", "by": 0.35 },

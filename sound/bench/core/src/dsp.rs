@@ -176,3 +176,112 @@ pub fn push(x: f32, drive: f32) -> f32 {
     let by = 1.0 + drive * drive * 40.0;
     (x * by).tanh() / by.powf(0.62)
 }
+
+const TAPS: usize = 12;
+
+/// A low pass between one rate and `BY` times that rate: what lies over what can be heard goes, and does not fold back as false tones.
+fn between<const BY: usize>() -> [[f32; TAPS]; BY] {
+    let many = (TAPS * BY) as f32;
+    let mut all = [[0.0; TAPS]; BY];
+    for (p, taps) in all.iter_mut().enumerate() {
+        for (n, tap) in taps.iter_mut().enumerate() {
+            let t = (n * BY + p) as f32 - (many - 1.0) * 0.5;
+            let x = PI * t / BY as f32 * 0.9;
+            let w = 2.0 * PI * ((n * BY + p) as f32 + 0.5) / many;
+            *tap = if x.abs() < 1e-6 { 1.0 } else { x.sin() / x } * (0.42 - 0.5 * w.cos() + 0.08 * (2.0 * w).cos());
+        }
+    }
+    let sum: f32 = all.iter().flatten().sum();
+    all.iter_mut().flatten().for_each(|t| *t /= sum);
+    all
+}
+
+/// Takes what was worked out at `BY` times the rate back to the rate.
+#[derive(Clone)]
+pub struct Down<const BY: usize> {
+    taps: [[f32; TAPS]; BY],
+    /// Each twice, one behind the other, so that the last `TAPS` always lie in one row.
+    kept: [[f32; TAPS * 2]; BY],
+    at: usize,
+}
+
+impl<const BY: usize> Default for Down<BY> {
+    fn default() -> Self {
+        Self { taps: between::<BY>(), kept: [[0.0; TAPS * 2]; BY], at: 0 }
+    }
+}
+
+impl<const BY: usize> Down<BY> {
+    pub fn clear(&mut self) {
+        self.kept = [[0.0; TAPS * 2]; BY];
+    }
+    #[inline]
+    pub fn run(&mut self, x: [f32; BY]) -> f32 {
+        self.at = if self.at == 0 { TAPS - 1 } else { self.at - 1 };
+        let mut sum = 0.0;
+        for p in 0..BY {
+            (self.kept[p][self.at], self.kept[p][self.at + TAPS]) = (x[p], x[p]);
+            // The newest of the samples meets the first of the taps.
+            let taps = &self.taps[BY - 1 - p];
+            sum += taps.iter().zip(&self.kept[p][self.at..self.at + TAPS]).map(|(t, x)| t * x).sum::<f32>();
+        }
+        sum
+    }
+}
+
+/// `push`, worked out at four times the rate: grit that belongs to the note, without the false tones beside it.
+#[derive(Clone)]
+pub struct Push {
+    taps: [[f32; TAPS]; 4],
+    kept: [f32; TAPS * 2],
+    at: usize,
+    down: Down<4>,
+}
+
+impl Default for Push {
+    fn default() -> Self {
+        Self { taps: between::<4>(), kept: [0.0; TAPS * 2], at: 0, down: Down::default() }
+    }
+}
+
+impl Push {
+    pub fn clear(&mut self) {
+        self.kept = [0.0; TAPS * 2];
+        self.down.clear();
+    }
+    #[inline]
+    pub fn run(&mut self, x: f32, drive: f32) -> f32 {
+        self.at = if self.at == 0 { TAPS - 1 } else { self.at - 1 };
+        (self.kept[self.at], self.kept[self.at + TAPS]) = (x, x);
+        let mut four = [0.0; 4];
+        for (v, taps) in four.iter_mut().zip(&self.taps) {
+            let x: f32 = taps.iter().zip(&self.kept[self.at..self.at + TAPS]).map(|(t, x)| t * x).sum();
+            *v = push(x * 4.0, drive);
+        }
+        self.down.run(four)
+    }
+}
+
+/// Smears a click into many, all as loud together as the one was.
+pub struct Smear {
+    line: Line,
+    late: f32,
+    by: f32,
+}
+
+impl Smear {
+    pub fn new(seconds: f32, by: f32, rate: f32) -> Self {
+        let late = (seconds * rate).round().max(1.0);
+        Self { line: Line::new(late as usize + 4), late, by }
+    }
+    pub fn clear(&mut self) {
+        self.line.clear();
+    }
+    #[inline]
+    pub fn run(&mut self, x: f32) -> f32 {
+        let back = self.line.back(self.late - 1.0);
+        let into = x - back * self.by;
+        self.line.push(into);
+        back + into * self.by
+    }
+}

@@ -1,5 +1,6 @@
 //! One layer of a sound: something that makes a noise, its shape in time, and what is done to it.
-use crate::dsp::{Line, Noise, Rng, Svf, SvfSet, db, push, sine, wave};
+use crate::dsp::{Down, Line, Noise, Push, Rng, Svf, SvfSet, db, sine, wave};
+use crate::engines::Engines;
 use crate::knobs::L;
 use crate::patch::{BANDS, Print, bands};
 
@@ -75,6 +76,10 @@ pub struct Layer {
     sparks: [Spark; SPARKS],
     strips: [Svf; BANDS],
     gains: [f32; BANDS],
+    down: [Down<2>; 2],
+    push: [Push; 2],
+    /// Only where a sound uses them: they are big, and are made when it is loaded.
+    engines: Option<Box<Engines>>,
     mix: [f32; 3],
     fresh: bool,
     quiet: u32,
@@ -102,10 +107,20 @@ impl Layer {
             sparks: [Spark::default(); SPARKS],
             strips: [Svf::default(); BANDS],
             gains: [0.0; BANDS],
+            down: Default::default(),
+            push: Default::default(),
+            engines: None,
             mix: [0.0; 3],
             fresh: true,
             quiet: 0,
             heard: 0.0,
+        }
+    }
+
+    /// Asks for memory, so not while it plays.
+    pub fn needs(&mut self, kind: u32, rate: f32) {
+        if kind == 7 && self.engines.is_none() {
+            self.engines = Some(Engines::new(rate));
         }
     }
 
@@ -120,6 +135,13 @@ impl Layer {
         self.strips = [Svf::default(); BANDS];
         self.gains = [0.0; BANDS];
         self.dull = [0.0; 2];
+        self.down.iter_mut().for_each(Down::clear);
+        self.push.iter_mut().for_each(Push::clear);
+        if k[L::kind as usize] as u32 == 7
+            && let Some(e) = &mut self.engines
+        {
+            e.start(k);
+        }
         self.pipes.iter_mut().for_each(Line::clear);
         self.sparks = [Spark::default(); SPARKS];
         let m = k[L::material as usize].clamp(0.0, 3.0);
@@ -177,6 +199,8 @@ impl Layer {
             1 => {
                 let many = (g(L::voices) as usize).clamp(1, 7);
                 let (shape, width) = (g(L::shape), g(L::width));
+                // At twice the rate, or high notes fold back.
+                let mut twice = [[[0.0; 2]; BLOCK]; 2];
                 for v in 0..many {
                     let off = if many == 1 { 0.0 } else { v as f32 / (many - 1) as f32 * 2.0 - 1.0 };
                     let step = (note * (off * g(L::detune) / 1200.0).exp2() / rate).min(0.45);
@@ -184,13 +208,19 @@ impl Layer {
                     let (l, r) = (loud * (1.0 - (off * spread).max(0.0)), loud * (1.0 + (off * spread).min(0.0)));
                     let mut at = self.phases[v];
                     for i in 0..BLOCK {
-                        let x = wave(at, step, shape, width);
-                        left[i] += x * l;
-                        right[i] += x * r;
-                        at += step;
-                        at -= at.floor();
+                        for half in 0..2 {
+                            let x = wave(at, step * 0.5, shape, width);
+                            twice[0][i][half] += x * l;
+                            twice[1][i][half] += x * r;
+                            at += step * 0.5;
+                            at -= at.floor();
+                        }
                     }
                     self.phases[v] = at;
+                }
+                for i in 0..BLOCK {
+                    left[i] = self.down[0].run(twice[0][i]);
+                    right[i] = self.down[1].run(twice[1][i]);
                 }
             }
             2 => {
@@ -269,6 +299,11 @@ impl Layer {
                             s.loud *= fall;
                         }
                     }
+                }
+            }
+            7 => {
+                if let Some(e) = &mut self.engines {
+                    e.run(k, note, told.held || self.age < 0.02, spread, &mut left, &mut right);
                 }
             }
             _ => {
@@ -370,7 +405,9 @@ impl Layer {
         }
         let drive = g(L::drive);
         if drive > 0.001 {
-            left.iter_mut().chain(&mut right).for_each(|x| *x = push(*x, drive));
+            for (side, p) in [&mut left, &mut right].into_iter().zip(&mut self.push) {
+                side.iter_mut().for_each(|x| *x = p.run(*x, drive));
+            }
         }
         let filter = g(L::filter) as u32;
         if filter > 0 {

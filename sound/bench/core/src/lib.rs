@@ -16,6 +16,7 @@
 #![deny(unsafe_code)]
 mod dsp;
 mod effects;
+mod engines;
 mod knobs;
 mod layer;
 mod patch;
@@ -24,5 +25,5 @@ mod player;
 mod wasm;
 
 pub use knobs::{COUNT, INPUTS, Knob, LAYERS, SOURCES, find, knob, schema};
-pub use patch::{Input, Patch, Print, Route};
+pub use patch::{Input, Patch, Print, Route, STACK, Stacked};
 pub use player::Player;

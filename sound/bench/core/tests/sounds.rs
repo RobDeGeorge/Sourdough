@@ -1,5 +1,5 @@
 //! Every sound that ships: it is heard, it ends, it never breaks, and playing it never asks for memory.
-use sound_bench::{COUNT, LAYERS, Patch, Player, knob};
+use sound_bench::{COUNT, LAYERS, Patch, Player, find, knob};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -68,6 +68,58 @@ fn what_goes_on_goes_on_until_stopped() {
     assert!(hears(&mut p, 0.5) > 0.02);
 }
 
+/// Each engine is heard, dies away once let go, and playing it asks for no memory.
+#[test]
+fn every_engine_is_heard_and_ends() {
+    for engine in 0..24 {
+        let mut patch = Patch::read(r#"{"name":"x","knobs":{"1.kind":"plaits","1.sustain":1,"1.level":0}}"#).unwrap();
+        patch.knobs[find("1.engine").unwrap()] = engine as f32;
+        let mut p = Player::new(RATE, 3);
+        p.load(&patch);
+        let before = ASKED.get();
+        p.start(0.0, 1.0);
+        assert!(hears(&mut p, 1.5) > 0.02, "engine {engine} is not heard");
+        hears(&mut p, 1.0);
+        assert!(!p.sounds(), "engine {engine} never ends");
+        assert_eq!(ASKED.get(), before, "engine {engine} asked for memory");
+    }
+}
+
+const PILE: &str = r#"{"name":"low","knobs":{"1.kind":"tone","1.shape":0,"1.pitch":100,"1.decay":0.1},
+    "stack":[{"delay":0.5,"level":-6,"sound":{"name":"high","knobs":{"1.kind":"tone","1.shape":0,"1.pitch":2000,"1.decay":0.1}}}]}"#;
+
+#[test]
+fn what_lies_on_top_comes_when_it_should_and_ends() {
+    let mut p = Player::new(RATE, 3);
+    p.load(&Patch::read(PILE).unwrap());
+    let before = ASKED.get();
+    p.start(0.0, 1.0);
+    assert!(hears(&mut p, 0.2) > 0.1);
+    assert!(hears(&mut p, 0.25) < 0.001, "nothing yet");
+    assert!(p.sounds(), "it is still to come");
+    assert!(hears(&mut p, 0.2) > 0.05, "there it is");
+    hears(&mut p, 1.0);
+    assert!(!p.sounds());
+    assert_eq!(ASKED.get(), before);
+}
+
+#[test]
+fn what_goes_on_ends_with_what_it_lies_on() {
+    for (under, stop) in [("no", false), ("yes", true)] {
+        let text = format!(r#"{{"name":"a","knobs":{{"loops":"{under}","1.kind":"tone","1.sustain":1}},"stack":[{{"sound":{{"name":"b","knobs":{{"loops":"yes","1.kind":"noise","1.sustain":1}}}}}}]}}"#);
+        let mut p = Player::new(RATE, 3);
+        p.load(&Patch::read(&text).unwrap());
+        p.start(0.0, 1.0);
+        hears(&mut p, 1.5);
+        if stop {
+            assert!(p.sounds());
+            p.stop();
+            hears(&mut p, 1.5);
+        }
+        assert!(!p.sounds(), "loops {under}");
+    }
+}
+
 /// Every knob at its ends and anywhere between, all at once: ugly, but never broken.
 #[test]
 fn no_setting_breaks_it() {
@@ -103,6 +155,8 @@ fn mistakes_are_said() {
         (r#"{"name":"x","knobs":{"1.kind":"flute"}}"#, "one of"),
         (r#"{"name":"x","routes":[{"from":"power","to":"1.pan","by":1}]}"#, "neither an input"),
         (r#"{"name":"x","sounds":1}"#, "unknown field"),
+        (r#"{"name":"x","stack":[{"delay":-1,"sound":{"name":"y"}}]}"#, "not between"),
+        (r#"{"name":"x","stack":[{"sound":{"name":"y","stack":[{"sound":{"name":"z"}}]}}]}"#, "nothing can lie on it"),
         (r#"{"name":"x","prints":{"1":{"hop":0.01,"rows":["zz"]}}}"#, "letters long"),
     ] {
         let e = Patch::read(text).unwrap_err();

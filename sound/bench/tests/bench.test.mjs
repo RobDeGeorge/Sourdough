@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { Bench } from '../web/bench.js';
+import { Bench, piled } from '../web/bench.js';
 import { render } from '../web/engine.js';
 import { match } from '../web/match.js';
 import { compare, level, measure, printOf } from '../web/measure.js';
@@ -49,6 +49,16 @@ test('renamed inputs keep their routes', () => {
   b.inputs([{ name: 'throttle', at: 0 }], 'You'); assert.equal(b.sound.routes[0].from, 'throttle');
   b.inputs([], 'You'); assert.equal(b.sound.routes, undefined);
 });
+test('sounds lie on top of one another', () => {
+  const s = new Store(), b = new Bench(core, s.read('laser_rifle'), 'laser_rifle'), quiet = render(core, b.sound);
+  b.stack(piled('thruster', s.read('thruster'), { level: -3, delay: 0.1 }), 'You');
+  assert.deepEqual(b.sound.inputs.map(i => i.name), s.read('thruster').inputs.map(i => i.name), 'the game reaches it');
+  assert.deepEqual(JSON.parse(dress(b.sound)), b.sound, 'written as it is read');
+  assert.notDeepEqual(render(core, b.sound).left.slice(0, 48000), quiet.left.slice(0, 48000));
+  const two = piled('x', b.sound, { level: -2 }); assert.equal(two.length, 2); assert.equal(two[1].level, -5); assert.equal(two[0].sound.stack, undefined);
+  assert.throws(() => b.stack([1, 2, 3, 4, 5].flatMap(n => piled('y', { ...tone(), name: `y${n}` })), 'You'), /at most 4/);
+  b.undo('You'); assert.equal(b.sound.stack, undefined);
+});
 test('files are written as they are read', () => { for (const { sound } of new Store().all()) assert.deepEqual(JSON.parse(dress(sound)), sound); });
 
 test('page and agents share one bench, and no other site gets in', async t => {
@@ -63,6 +73,8 @@ test('page and agents share one bench, and no other site gets in', async t => {
   assert.ok((await call('save_sound', { file: '../../x' })).isError);
   assert.ok((await call('save_sound', { file: 'thruster' })).isError, 'another sound is not written over');
   assert.ok(!(await call('save_sound', { file: 'zap' })).isError); assert.ok(s.store.has('zap'));
+  assert.ok(!(await call('stack_sounds', { sounds: [{ file: 'hull_clang', level: -4, delay: 0.1 }] })).isError);
+  assert.match((await call('look_at_bench')).content[0].text, /hull_clang/);
   const wav = path.join(bench(), 'Real Thing.wav');
   fs.writeFileSync(wav, toWav(render(core, s.store.read('hull_clang'))));
   await call('add_reference', { path: wav });

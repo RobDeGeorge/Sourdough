@@ -3,8 +3,10 @@
   "about": "Two clear notes upward.",
   "tags": ["interface"],
   "knobs": {
-    "level": 0.4,
+    "level": 0.31,
     "hold": 0.05,
+    "depth.mix": 0.25,
+    "depth.size": 0.2,
     "room.size": 0.3,
     "room.decay": 0.7,
     "1.kind": "fm",

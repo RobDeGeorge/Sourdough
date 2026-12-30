@@ -3,8 +3,11 @@
   "about": "A short low buzz, twice.",
   "tags": ["interface"],
   "knobs": {
-    "level": -2.2,
+    "level": 1.4,
     "hold": 0.05,
+    "depth.mix": 0.25,
+    "depth.size": 0.2,
+    "depth.weight": 0.2,
     "1.kind": "tone",
     "1.level": -7,
     "1.pitch": 155.6,
