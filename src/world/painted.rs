@@ -122,10 +122,27 @@ pub struct Variant {
     lamps: bool,
 }
 
+/// Leaves and bark have a word of their own in `Variant`; and the rare ones share a shader.
+const TOLD: u8 = 98;
+const RARE: u8 = 99;
+
+/// Only what fills the picture has a shader to itself: 34 seconds until one could walk became 37 when every kind had one.
+fn shader_of(kind: f32) -> u8 {
+    match kind as u8 {
+        its @ (0 | 1 | 3 | 4 | 13) => its,
+        2 | 9 => TOLD,
+        _ => RARE,
+    }
+}
+
 impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
-        Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: kind.x as u8, usual: kind.w == 0.0, lamps: paint.lamps }
+        #[allow(clippy::let_and_return)]
+        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: kind.x == 0.0 && matches!(kind.w, 6.0 | BENDS_SKIN), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.x == 0.0 && kind.w == 0.0, lamps: paint.lamps };
+        #[cfg(feature = "measure")]
+        let new = if crate::measure::old_kinds() { Self { kind: TOLD, usual: false, lamps: true, ..new } } else { new };
+        new
     }
 }
 
@@ -165,6 +182,8 @@ pub struct Surface {
     wood: Vec4,
     /// The same for the floor under the redwoods.
     grove: Vec4,
+    /// Six prints each, one after the other: the middle, and how far from it the last one reaches, squared.
+    trails: [Vec4; PRINTS / 6],
 }
 
 impl Surface {
@@ -207,6 +226,24 @@ pub enum Kind {
     SeaPlant,
     /// Shells and what the tide left.
     Shore,
+}
+
+fn press(prints: &mut [Vec4; PRINTS], trails: &mut [Vec4; PRINTS / 6], count: usize, print: Vec4) {
+    let k = count % PRINTS;
+    prints[k] = print;
+    let six = &prints[k / 6 * 6..][..6];
+    let there = || six.iter().filter(|p| p.zw().length_squared() > 0.5).map(|p| p.xy());
+    let middle = there().sum::<Vec2>() / there().count().max(1) as f32;
+    // A print is 0.3 m long at most, as the shader looks.
+    let reach = there().map(|p| p.distance(middle)).fold(0.0, f32::max) + 0.3;
+    trails[k / 6] = Vec4::new(middle.x, middle.y, reach * reach, 0.0);
+}
+
+impl Surface {
+    /// One more footprint, in place of the oldest.
+    pub fn tread(&mut self, count: usize, print: Vec4) {
+        press(&mut self.prints, &mut self.trails, count, print);
+    }
 }
 
 impl PaintedLight {
@@ -307,6 +344,7 @@ impl PaintedLight {
                 roof: Vec4::ZERO,
                 wood: area.def.wood.map_or(Vec4::ZERO, |w| Vec4::new(w.at.x, w.at.y, w.wide, 0.0)),
                 grove: area.def.grove.map_or(Vec4::ZERO, |w| Vec4::new(w.at.x, w.at.y, w.wide, 0.0)),
+                trails: [Vec4::ZERO; PRINTS / 6],
             },
         }
     }
@@ -408,8 +446,10 @@ impl MaterialExtension for PaintedLight {
         }
         if let Some(fragment) = &mut descriptor.fragment {
             // Burning wood was something else before: `char_it`.
-            if let kind @ (0 | 1 | 3..=8 | 12..=17) = key.bind_group_data.kind {
-                fragment.shader_defs.push(format!("KIND_{kind}").into());
+            match key.bind_group_data.kind {
+                RARE => fragment.shader_defs.push("RARE".into()),
+                TOLD => {}
+                kind => fragment.shader_defs.push(format!("KIND_{kind}").into()),
             }
             if key.bind_group_data.usual {
                 fragment.shader_defs.push("USUAL".into());
@@ -626,6 +666,22 @@ fn paint_scene(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_footprint_lies_outside_its_six() {
+        let mut prints = [Vec4::ZERO; PRINTS];
+        let mut trails = [Vec4::ZERO; PRINTS / 6];
+        for step in 0..PRINTS * 2 + 5 {
+            let turn = step as f32 * 0.4;
+            let print = Vec4::new(300.0 + step as f32 * 0.5, -80.0 + turn.sin() * 3.0, turn.cos(), turn.sin());
+            press(&mut prints, &mut trails, step, print);
+            for (k, print) in prints.iter().enumerate().filter(|(_, p)| p.zw().length_squared() > 0.5) {
+                let six = trails[k / 6];
+                assert!(print.xy().distance(six.xy()) + 0.299 <= six.z.sqrt() + 0.001, "print {k} after step {step}");
+            }
+        }
+        assert!(trails.iter().all(|six| six.z < 25.0), "and none reaches over half the beach");
+    }
 
     #[test]
     fn the_noise_runs_on_without_a_seam() {

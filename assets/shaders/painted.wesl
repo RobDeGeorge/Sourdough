@@ -36,6 +36,8 @@ struct Surface {
     roof: vec4<f32>, // an open shed, all of it below 9 m: its middle, and half its size along x and z; 0 is none
     wood: vec4<f32>, // where needles lie: x, z and how far it reaches; 0 is none
     grove: vec4<f32>, // the same for the floor under the redwoods
+    // Six prints each: a place, and how far from it the last one reaches, squared.
+    trails: array<vec4<f32>, 4>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> surface: Surface;
@@ -417,17 +419,14 @@ fn sort() -> f32 {
     @if(KIND_1) { return 1.0; }
     @if(KIND_3) { return 3.0; }
     @if(KIND_4) { return 4.0; }
-    @if(KIND_5) { return 5.0; }
-    @if(KIND_6) { return 6.0; }
-    @if(KIND_7) { return 7.0; }
-    @if(KIND_8) { return 8.0; }
-    @if(KIND_12) { return 12.0; }
     @if(KIND_13) { return 13.0; }
-    @if(KIND_14) { return 14.0; }
-    @if(KIND_15) { return 15.0; }
-    @if(KIND_16) { return 16.0; }
-    @if(KIND_17) { return 17.0; }
     return surface.kind.x;
+}
+
+// Rare kinds of things share one shader, for each more is made ready while somebody waits at the start; none of them has ground.
+fn has_ground() -> bool {
+    @if(RARE) { return false; }
+    return true;
 }
 
 // What is special about it: `kind.w`. Most things have nothing.
@@ -639,7 +638,7 @@ struct Skin {
     crack: f32, // a break that never opened: jagged, and here and there only
 }
 
-fn skin(q: vec2<f32>, q2: vec2<f32>, close: f32, closer: f32) -> Skin {
+fn skin(q: vec2<f32>, q2: vec2<f32>, seen: f32, close: f32, closer: f32) -> Skin {
     let lumps = noise2(q * 1.9) * 0.5 + noise2(q2 * 3.7) * 0.3;
     var grit = 0.0;
     var speck = 0.0;
@@ -653,11 +652,15 @@ fn skin(q: vec2<f32>, q2: vec2<f32>, close: f32, closer: f32) -> Skin {
         let q3 = vec2<f32>(q2.x * 0.8 - q2.y * 0.6, q2.x * 0.6 + q2.y * 0.8);
         pit = smoothstep(0.62, 0.95, noise2(q3 * 27.0 + 5.0) + noise2(q3 * 61.0) * 0.35);
     }
-    var w = q * 0.9 + vec2<f32>(noise2(q * 2.3), noise2(q2 * 2.7)) * 0.16
-        + vec2<f32>(noise2(q * 11.0 + 3.0), noise2(q2 * 13.0 + 9.0)) * 0.045;
-    if close > 0.0 { w += vec2<f32>(noise2(q * 31.0), noise2(q2 * 37.0)) * 0.014 * close; }
-    let some = smoothstep(0.0, 0.35, noise2(q * 0.7 + 7.0));
-    let crack = (1.0 - smoothstep(0.004, 0.012 + 0.030 * some, walls2(w))) * some;
+    // A finger wide at most: further off than `seen` lasts nobody can tell them from the stone.
+    var crack = 0.0;
+    if seen > 0.0 {
+        var w = q * 0.9 + vec2<f32>(noise2(q * 2.3), noise2(q2 * 2.7)) * 0.16
+            + vec2<f32>(noise2(q * 11.0 + 3.0), noise2(q2 * 13.0 + 9.0)) * 0.045;
+        if close > 0.0 { w += vec2<f32>(noise2(q * 31.0), noise2(q2 * 37.0)) * 0.014 * close; }
+        let some = smoothstep(0.0, 0.35, noise2(q * 0.7 + 7.0));
+        crack = (1.0 - smoothstep(0.004, 0.012 + 0.030 * some, walls2(w))) * some;
+    }
     return Skin(lumps, grit, speck, pit, crack);
 }
 
@@ -966,11 +969,11 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         let level = smoothstep(0.70, 0.86, lie);
         let q = select(vec2<f32>(p.x + p.z * 0.7, p.y * 1.5 + p.z * 0.35), p.xz, level > 0.5);
         let q2 = select(vec2<f32>(p.z - p.x * 0.6, p.y * 1.4 - p.x * 0.3), vec2<f32>(p.z * 0.8 - p.x * 0.6, p.x * 0.8 + p.z * 0.6), level > 0.5);
-        var s = skin(q, q2, close, closer_rock);
+        var s = skin(q, q2, mid_far, close, closer_rock);
         if level > 0.0 && level < 1.0 {
             let other = level <= 0.5;
             let o = skin(select(vec2<f32>(p.x + p.z * 0.7, p.y * 1.5 + p.z * 0.35), p.xz, other),
-                select(vec2<f32>(p.z - p.x * 0.6, p.y * 1.4 - p.x * 0.3), vec2<f32>(p.z * 0.8 - p.x * 0.6, p.x * 0.8 + p.z * 0.6), other), close, closer_rock);
+                select(vec2<f32>(p.z - p.x * 0.6, p.y * 1.4 - p.x * 0.3), vec2<f32>(p.z * 0.8 - p.x * 0.6, p.x * 0.8 + p.z * 0.6), other), mid_far, close, closer_rock);
             let k = select(1.0 - level, level, other);
             s = Skin(mix(s.lumps, o.lumps, k), mix(s.grit, o.grit, k), mix(s.speck, o.speck, k), mix(s.pit, o.pit, k), mix(s.crack, o.crack, k));
         }
@@ -992,18 +995,20 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             if face > 0.01 && still > 0.0 { b = strata(p, facet, chips); }
             b.own = mix(0.5, b.own, still);
             b.out = mix(0.5, b.out, still);
-            // Hard beds are pale and warm; soft ones between are dark, and split fine.
-            let hard = smoothstep(0.25, 0.70, b.out);
-            let leaves = noise2(vec2<f32>((p.y + p.x * 0.07 - p.z * 0.05 + chips) * 38.0, dot(p.xz, vec2<f32>(0.8, 0.6)) * 1.3));
-            var bedded = mix(vec3<f32>(0.120, 0.104, 0.098), vec3<f32>(0.305, 0.248, 0.180), hard) * (0.86 + 0.28 * b.own);
-            bedded *= 1.0 + leaves * (1.0 - hard) * 0.45 * mid_far;
-            bedded *= 1.0 + lumps * 0.30 + grit * 0.16 * close;
-            // Iron weeps out of some beds, and rain draws it down.
-            let weep = smoothstep(0.05, 0.55, noise2(vec2<f32>(dot(p.xz, vec2<f32>(0.8, 0.6)) * 1.9 + noise2(q * 2.0) * 0.3, p.y * 0.45)) + noise2(q * 3.1) * 0.25);
-            bedded = mix(bedded, vec3<f32>(0.215, 0.118, 0.062), weep * 0.45 * (0.4 + 0.6 * hard));
-            // The oldest faces have gone grey.
-            bedded = mix(bedded, vec3<f32>(0.190, 0.185, 0.182) * (0.9 + 0.2 * b.own), smoothstep(-0.1, 0.45, noise2(q * 0.55 + 19.0)) * 0.55);
-            c = mix(c, bedded, face * 0.88);
+            if face > 0.0 {
+                // Hard beds are pale and warm; soft ones between are dark, and split fine.
+                let hard = smoothstep(0.25, 0.70, b.out);
+                let leaves = noise2(vec2<f32>((p.y + p.x * 0.07 - p.z * 0.05 + chips) * 38.0, dot(p.xz, vec2<f32>(0.8, 0.6)) * 1.3));
+                var bedded = mix(vec3<f32>(0.120, 0.104, 0.098), vec3<f32>(0.305, 0.248, 0.180), hard) * (0.86 + 0.28 * b.own);
+                bedded *= 1.0 + leaves * (1.0 - hard) * 0.45 * mid_far;
+                bedded *= 1.0 + lumps * 0.30 + grit * 0.16 * close;
+                // Iron weeps out of some beds, and rain draws it down.
+                let weep = smoothstep(0.05, 0.55, noise2(vec2<f32>(dot(p.xz, vec2<f32>(0.8, 0.6)) * 1.9 + noise2(q * 2.0) * 0.3, p.y * 0.45)) + noise2(q * 3.1) * 0.25);
+                bedded = mix(bedded, vec3<f32>(0.215, 0.118, 0.062), weep * 0.45 * (0.4 + 0.6 * hard));
+                // The oldest faces have gone grey.
+                bedded = mix(bedded, vec3<f32>(0.190, 0.185, 0.182) * (0.9 + 0.2 * b.own), smoothstep(-0.1, 0.45, noise2(q * 0.55 + 19.0)) * 0.55);
+                c = mix(c, bedded, face * 0.88);
+            }
             c *= 1.0 + face * still * (b.light * 0.9 - b.dark * 0.78);
             // From far off the joints are gone, but the beds still show as bands.
             let bedding = p.y + p.x * 0.07 - p.z * 0.05 + noise2(p.xz * 0.13) * 0.45;
@@ -1103,6 +1108,12 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
         c *= 1.0 + sandy * closer * grain * 0.075;
         relief += sandy * closer * grain * 0.00018;
         for (var i = 0; i < 24; i++) {
+            // Six at a time: `trails` says where they lie. Nearly all sand is far from every one.
+            if i % 6 == 0 {
+                let trail = surface.trails[i / 6];
+                let from = drawn.xz - trail.xy;
+                if dot(from, from) >= trail.z { i += 5; continue; }
+            }
             let print = surface.prints[i];
             let off = drawn.xz - print.xy;
             if dot(off, off) > 0.09 || dot(print.zw, print.zw) < 0.5 { continue; }
@@ -1610,7 +1621,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var kept = vec3<f32>(0.0);
 
     @if(VERTEX_COLORS) {
-        if sort() == 1.0 || sort() == 4.0 {
+        if has_ground() && (sort() == 1.0 || sort() == 4.0) {
             let facet = facet_of(p, pbr.N);
             let up = select(facet, -facet, dot(facet, pbr.N) < 0.0);
             var amounts = in.color;

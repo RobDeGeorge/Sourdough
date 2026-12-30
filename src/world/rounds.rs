@@ -152,9 +152,14 @@ fn lamps(rounds: Res<Rounds>, mut worn: ResMut<super::worn_lamp::Worn>, mut hand
     if worn.on != on {
         worn.on = on;
     }
-    if spot.held != *held {
-        *held = spot.held;
-        hands.0 = lanterns.iter().next().filter(|_| spot.held);
+    // Once one stands there: whoever jumps so far loses what is in the hand.
+    let there = rounds.since.is_some_and(|since| Instant::now().saturating_duration_since(since).as_secs_f32() > 0.3);
+    if spot.held && there && hands.0.is_none() {
+        hands.0 = lanterns.iter().next();
+        *held = true;
+    } else if *held && !spot.held {
+        hands.0 = None;
+        *held = false;
     }
 }
 

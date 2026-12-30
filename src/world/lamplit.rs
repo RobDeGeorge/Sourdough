@@ -61,6 +61,7 @@ fn choose(
         && let Some(mut paint) = painted.get_mut(&land.paint)
     {
         paint.extension.lamps = wanted;
+        debug!("the ground is painted {} lamps", if wanted { "with" } else { "without" });
     }
 }
 
