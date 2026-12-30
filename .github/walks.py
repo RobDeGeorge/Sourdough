@@ -80,7 +80,7 @@ def judge(what, code, said, took, good, telling):
 def walk(program, route):
     code, said, took = run(program, name(route), json.load(open(route))["area"], MINDTIDE_ROUTE=route)
     good = code == 0 and WRONG not in said and re.search(r"^\d+ legs, 0 failed$", said, re.M)
-    return judge(name(route), code, said, took, good, r"FAIL|\d+ legs")
+    return judge(name(route), code, said, took, good, r"FAIL|\s+it says:|\d+ legs")
 
 
 def sieve(program, lot):
