@@ -215,7 +215,7 @@ mod tests {
         assert_eq!(now(&mut app, true), (1, false));
         assert_eq!(now(&mut app, true), (0, false));
         assert_eq!(now(&mut app, false), (1, true));
-        assert_eq!(*app.world().get::<VisibilityRange>(tree).unwrap(), VisibilityRange::abrupt(16.0, 42.0), "its lines are where they were");
+        assert!(*app.world().get::<VisibilityRange>(tree).unwrap() == VisibilityRange::abrupt(16.0, 42.0), "its lines are where they were");
     }
 
     #[test]

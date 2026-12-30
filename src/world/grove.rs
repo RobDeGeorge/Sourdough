@@ -13,7 +13,7 @@ use std::sync::{Arc, LazyLock};
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
 use bevy::gltf::{Gltf, GltfMesh};
-use bevy::camera::{primitives::{Aabb, MeshAabb}, visibility::{NoAutoAabb, VisibilityRange}};
+use bevy::camera::{primitives::{Aabb, MeshAabb}, visibility::{NoAutoAabb, NoFrustumCulling, VisibilityRange}};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::{HashMap, HashSet};
@@ -162,6 +162,8 @@ impl Way {
 
 /// Faster than anything flies: one was put somewhere else.
 const JUMPED: f32 = 150.0;
+/// Where nobody sees what is only tried, and near enough to be drawn.
+const DEEP: f32 = -300.0;
 
 fn look_ahead(time: Res<Time>, reach: Res<Reach>, area: Option<Res<CurrentArea>>, player: Query<&Motion>, camera: Query<&GlobalTransform, With<PlayerCamera>>, mut way: ResMut<Way>) {
     let Some(area) = area else { return };
@@ -322,7 +324,7 @@ impl Plugin for GrovePlugin {
             .add_systems(Update, (read_again, look_ahead).chain().before(step))
             .add_systems(
                 Update,
-                (gather, (move_along, lift, stand, step).chain().after(super::tiles::fall_behind)).run_if(resource_exists::<Growing>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
+                (gather, try_all.after(gather).after(read_again), (move_along, lift, stand, step).chain().after(super::tiles::fall_behind)).run_if(resource_exists::<Growing>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
             );
     }
 }
@@ -334,6 +336,38 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
 }
 
 /// Sort out the shapes, once their file is here.
+/// One of each paint and shape, twice: as it is drawn mostly, and as it fades.
+#[derive(Component)]
+struct Trial;
+
+/// Each paint wants another program of the graphics card for fading, and until that is made one sees no tree but its black
+/// outline: its depth is drawn already, its colour is not (30 December, a film). So behind the curtain, which waits for all
+/// programs, all of them are asked for, far below the ground.
+fn try_all(mut commands: Commands, growing: Res<Growing>, reach: Res<Reach>, state: Option<Res<State<AppState>>>, trials: Query<Entity, With<Trial>>, mut tried: Local<bool>) {
+    let unseen = super::tiles::unseen(&state);
+    if !unseen || growing.models.is_empty() {
+        *tried = false;
+        trials.iter().for_each(|trial| commands.entity(trial).despawn());
+        return;
+    }
+    if *tried || !reach.ready {
+        return;
+    }
+    *tried = true;
+    let mut had = HashSet::new();
+    for (level, (mesh, paint)) in growing.models.iter().flatten().flat_map(|m| m.levels.iter().enumerate()).flat_map(|(k, parts)| parts.iter().map(move |part| (k, part))) {
+        if !had.insert((level, paint.id())) {
+            continue;
+        }
+        for fades in [false, true] {
+            let mut trial = commands.spawn(((InArea, Trial, NoFrustumCulling), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::from_xyz(0.0, DEEP, 0.0), Visibility::default(), VisibilityRange::abrupt(0.0, 4000.0), Fades(fades)));
+            if level == 0 {
+                trial.insert(NotShadowCaster);
+            }
+        }
+    }
+}
+
 fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Assets<Gltf>>, shapes: Res<Assets<GltfMesh>>, meshes: Res<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>) {
     if !growing.models.is_empty() {
         return;
@@ -838,6 +872,29 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The programs for both ways to draw a tree are asked for while nobody sees it, once for each paint and shape.
+    #[test]
+    fn all_paints_are_tried_behind_the_curtain_and_gone_when_it_opens() {
+        let (painted, meshes) = (Assets::<Painted>::default(), Assets::<Mesh>::default());
+        let (bark, leaf) = (painted.reserve_handle(), painted.reserve_handle());
+        let part = |paint: &Handle<Painted>| (meshes.reserve_handle(), paint.clone());
+        let model = |levels| Model { levels, far: default(), solid: None, wood: default(), reach: 1.0, paint: default(), upright: true };
+        let models = vec![vec![model([vec![part(&bark), part(&leaf)], vec![part(&bark)], vec![], vec![]]), model([vec![part(&bark)], vec![], vec![], vec![]])]];
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(AppState::Building);
+        app.insert_resource(Reach { ready: true, ..default() });
+        app.insert_resource(Growing { file: default(), models: Arc::new(models), lots: default(), old: default(), coming: default(), ways: None });
+        app.add_systems(Update, try_all);
+        let count = |app: &mut App, fades: bool| app.world_mut().query_filtered::<&Fades, With<Trial>>().iter(app.world()).filter(|f| f.0 == fades).count();
+        app.update();
+        app.update();
+        assert_eq!((count(&mut app, false), count(&mut app, true)), (3, 3));
+        app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::Playing);
+        app.update();
+        app.update();
+        assert_eq!((count(&mut app, false), count(&mut app, true)), (0, 0));
+    }
 
     #[test]
     fn on_every_machine_a_line_is_soft_when_it_is_crossed() {
