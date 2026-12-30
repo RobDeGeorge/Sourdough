@@ -6,6 +6,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod again;
 mod area;
+#[cfg(not(target_arch = "wasm32"))]
+mod cores;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 mod autotest;
 mod graphics;
@@ -17,6 +19,8 @@ mod journal;
 #[cfg(not(target_arch = "wasm32"))]
 mod leaving;
 mod memory;
+#[cfg(feature = "measure")]
+mod measure;
 mod messages;
 mod player;
 mod recipes;
@@ -79,10 +83,12 @@ fn main() -> AppExit {
             interaction::InteractionPlugin,
             ui::UiPlugin,
         ));
+    #[cfg(feature = "measure")]
+    app.add_plugins(measure::MeasurePlugin);
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        app.add_plugins((journal::JournalPlugin, world::rounds::RoundsPlugin));
+        app.add_plugins((cores::CoresPlugin, journal::JournalPlugin, world::rounds::RoundsPlugin));
         if world::offscreen::asked() {
             app.add_plugins(world::offscreen::OffscreenPlugin);
         }

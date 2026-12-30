@@ -158,7 +158,7 @@ pub const FIRE: u64 = 1;
 pub const FEET: u64 = 2;
 /// Birds are numbered from here, by their trees; what sounds once from far above.
 pub const BIRDS: u64 = 1 << 32;
-const ONCES: u64 = 1 << 40;
+pub const ONCES: u64 = 1 << 40;
 
 impl Lasting {
     pub fn say(&mut self, id: u64, at: Vec3) {

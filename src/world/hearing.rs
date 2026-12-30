@@ -330,7 +330,7 @@ fn pan_heard(far: f32) -> f32 {
     (1.0 / (1.0 + (far / 1.6).powi(2))) * ((PAN_HEARD - far) / 2.5).clamp(0.0, 1.0)
 }
 
-/// Seconds from one piece of a slide's scrape to the next; each lasts longer than that (`slide_soft` in synth.rs).
+/// Seconds from one piece of a slide's scrape to the next; each lasts longer than that (`slide_sand` in synth.rs).
 const SCRAPES: f32 = 0.14;
 
 fn footsteps(
@@ -403,9 +403,12 @@ fn footsteps(
         "step_stone"
     };
     let what = match what {
-        "step_water" => what,
-        "step_wood" | "step_stone" if slides => "slide_hard",
-        _ if slides => "slide_soft",
+        _ if !slides => what,
+        "step_sand" => "slide_sand",
+        "step_grass" => "slide_grass",
+        "step_dirt" => "slide_dirt",
+        "step_stone" => "slide_stone",
+        "step_wood" => "slide_wood",
         _ => what,
     };
     let gain = if landed && !slides { 1.0 } else { (0.35 + pace * 0.06).min(0.9) };

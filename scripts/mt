@@ -110,7 +110,14 @@ t_turn() {
   exec 6>&- 4>&-
   [ -z "$waits" ] || exec {waits}>&-
   [ -z "$mine" ] || { rm -f "$mine"; exec {place}>&-; }
-  MT_LAST="" MT_ALONE=1 "$@" 7>&- 3>&-
+  # The card has a rest between two games, and it is written down who began when, and what the driver said.
+  local card="" rc=0
+  "$TOOLS/scripts/card.sh" rest 7>&- 3>&- || true
+  "$TOOLS/scripts/card.sh" watch 7>&- 3>&- >/dev/null 2>&1 & card=$!
+  MT_LAST="" MT_ALONE=1 "$@" 7>&- 3>&- || rc=$?
+  sleep 2 # so that the last word of the driver is read too
+  kill "$card" 2>/dev/null || true
+  return "$rc"
 }
 # For what `t_turn` waits in: without its place in line and all else it holds. Somebody who ends a waiting job ends only the
 # script; what it waited in lives on, and kept such a place for two hours with nobody behind it.

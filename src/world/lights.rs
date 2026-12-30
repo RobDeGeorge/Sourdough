@@ -90,6 +90,9 @@ impl Plugin for LightsPlugin {
     }
 }
 
+/// A fire burning lower than this, 1 being by night, throws no moving shadows.
+const EMBERS: f32 = 0.12;
+
 fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
     commands.insert_resource(GlobalAmbientLight { brightness: 0.0, ..default() });
 
@@ -392,12 +395,14 @@ fn flicker(
     blaze: Res<super::Blaze>,
     ease: Res<Ease>,
     now: Option<Res<Now>>,
+    switches: Option<Res<crate::switches::Switches>>,
     mut turn: ResMut<Turn>,
     eye: Query<&Transform, (With<PlayerCamera>, Without<Flicker>)>,
     mut lights: Query<(&mut PointLight, &mut Transform, &Flicker)>,
 ) {
     let eye = eye.single().map_or(Vec3::ZERO, |e| e.translation);
     let t = time.elapsed_secs_wrapped();
+    let spares = switches.is_none_or(|switches| switches.on("pale_fire"));
     turn.by_the_fire = false;
     for (mut light, mut at, f) in &mut lights {
         light.intensity = f.base_intensity * unsteady(f.lamp, f.amount, t) * if f.dance > 0.0 { 1.0 + blaze.0 * 0.9 } else { 1.0 };
@@ -414,7 +419,9 @@ fn flicker(
             // Now painted.wesl lights it, from what was worked out before.
             light.intensity = 0.0;
         }
-        let shaded = near && ease.0 == 0 && !turn.fire_waits;
+        // By day it is embers in the sun: nobody sees what shadow they throw, and drawing it was a sixth of a picture's work.
+        let pale = spares && blaze.0 < 0.05 && now.as_ref().is_some_and(|n| if f.alone { n.camp_fire() } else { n.lamps[f.lamp] } < EMBERS);
+        let shaded = near && ease.0 == 0 && !turn.fire_waits && !pale;
         if light.shadow_maps_enabled != shaded {
             light.shadow_maps_enabled = shaded;
         }

@@ -34,6 +34,7 @@ serve_and_install() { # live|new, its folder, port
 as_new() { local who=$1; shift; env -i HOME="${home[$who]}" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 MINDTIDE_SERVER_TRY="http://127.0.0.1:${port[$who]}" "$@"; }
 go() { # live|new, which start of it, the list of spots, folder for the pictures
   local log="${home[$1]}/.local/share/mindtide/last.log" to="$out/$1/$2.log" rc=0
+  "$HERE/../card.sh" rest || true
   mkdir -p "$4"; rm -f "$log"; date +%s.%N >"$out/$1/$2.began"
   as_new "$1" MINDTIDE_OFFSCREEN=1 MINDTIDE_SPOTS="$3" MINDTIDE_SHOTS="$4" RUST_LOG=warn NO_COLOR=1 \
     timeout "${DESKTOP_WAIT:-240}" python3 "${home[$1]}/.local/share/mindtide/launcher.py" link mindtide://start >/dev/null || rc=$?

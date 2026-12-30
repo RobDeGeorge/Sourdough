@@ -234,6 +234,8 @@ fn press_keys(
                 *panel = Panel::Paused;
             } else if keys.just_pressed(KeyCode::KeyM) {
                 game.write(ToGame::Placing);
+            } else if keys.just_pressed(KeyCode::KeyJ) {
+                game.write(ToGame::Sound(crate::messages::SoundView::Turn));
             } else if keys.just_pressed(KeyCode::KeyP) {
                 kept.compass = !kept.compass;
             } else if keys.just_pressed(KeyCode::KeyH) {
@@ -379,6 +381,21 @@ mod tests {
         app.insert_resource(Panel::Note);
         tap(&mut app, KeyCode::Escape);
         assert!(matches!(app.world().resource(), Panel::None));
+    }
+
+    #[test]
+    fn j_turns_the_sight_by_ear_and_does_nothing_while_one_types() {
+        let turns = |app: &mut App| app.world_mut().resource_mut::<Messages<ToGame>>().drain().filter(|m| matches!(m, ToGame::Sound(crate::messages::SoundView::Turn))).count();
+        let mut app = game();
+        for _ in 0..2 {
+            tap(&mut app, KeyCode::KeyJ);
+            assert_eq!(turns(&mut app), 1);
+        }
+        for panel in [Panel::Arriving, Panel::Paused, Panel::Note, Panel::Console, Panel::Claude, Panel::Picture, Panel::Person] {
+            app.insert_resource(panel);
+            tap(&mut app, KeyCode::KeyJ);
+            assert_eq!(turns(&mut app), 0, "{:?}", app.world().resource::<Panel>());
+        }
     }
 
     #[test]

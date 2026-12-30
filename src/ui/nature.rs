@@ -133,6 +133,8 @@ pub struct Nature {
     wind: Option<SoundId>,
     feet: Option<SoundId>,
     fire: Option<SoundId>,
+    forge: Option<SoundId>,
+    coals: Option<SoundId>,
     fall: Option<SoundId>,
     brook: Option<SoundId>,
     sea: Option<SoundId>,
@@ -187,7 +189,7 @@ impl Nature {
         comes(&into, LOUDER, now);
         node.connect(&into);
         into.connect(to);
-        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir })
+        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir })
     }
 
     #[cfg(test)]
@@ -331,7 +333,7 @@ impl Nature {
     fn once(&mut self, place: Place, off: [f32; 3], event: Event) {
         let Ok(id) = self.control.happen(place, event) else { return };
         let far = |w: &WayTo| (0..3).map(|i| (w.off[i] - off[i]).powi(2)).sum::<f32>();
-        let way = self.ways.iter().flatten().filter(|w| w.id > real_space::BIRDS && far(w) < 0.3).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let way = self.ways.iter().flatten().filter(|w| w.id >= real_space::ONCES && far(w) < 0.3).min_by(|a, b| far(a).total_cmp(&far(b)));
         if let Some(way) = way {
             self.control.paths(id, way.paths);
             self.once.push((id, way.id));
@@ -393,6 +395,17 @@ impl Nature {
         go_on(&mut self.control, &mut self.hull, laps, somewhere(way, 0.5, HULL * gain, 900.0 + 9000.0 * gain), gain);
     }
 
+    /// Coals under a draught: the smith's, or the small ones behind a robot's grate. It roars and hardly crackles.
+    pub fn coals(&mut self, smithy: bool, gain: f32, way: [f32; 3]) {
+        let (fire, level) = if smithy { (Fire { size: 1.0, crackle: 0.10, snaps: 0.0 }, FORGE) } else { (Fire { size: 0.35, crackle: 0.05, snaps: 0.0 }, COALS) };
+        let its = if smithy { &mut self.forge } else { &mut self.coals };
+        go_on(&mut self.control, its, Sound::Fire(fire), somewhere(way, 0.15, level * gain, 700.0 + 13000.0 * gain.clamp(0.0, 1.0).sqrt()), gain);
+        // What is silent costs as much as what is heard.
+        if gain < 0.004 && let Some(id) = its.take() {
+            self.control.stop(id);
+        }
+    }
+
     /// A gull cries over there.
     pub fn gull(&mut self, gain: f32, way: [f32; 3], times: f32) -> bool {
         let place = somewhere(way, 0.05, GULL * gain * times, 3500.0 + 12000.0 * gain).blocked(0.7 * self.indoors);
@@ -407,7 +420,7 @@ impl Nature {
         true
     }
 
-    /// Whether it knows this step. Slides are still ours.
+    /// Whether it knows this step, or this piece of a slide.
     pub fn step(&mut self, foot: Foot, times: f32) -> bool {
         self.step_in(foot, times, 0.012)
     }
@@ -416,7 +429,13 @@ impl Nature {
     pub(super) fn step_in(&mut self, foot: Foot, times: f32, lead: f64) -> bool {
         let wet = foot.wet.clamp(0.0, 1.0);
         // The last is how much louder than it makes them: as loud as ours are on each ground.
+        let slides = foot.what.starts_with("slide_");
         let (surface, wet, louder) = match foot.what {
+            "slide_sand" => (Surface::Sand, wet * 0.4, SLIDE),
+            "slide_grass" => (Surface::Grass, wet * 0.4, 1.4 * SLIDE),
+            "slide_dirt" => (Surface::Gravel, wet * 0.3, SLIDE),
+            "slide_stone" => (Surface::Pavement, wet * 0.4, SLIDE),
+            "slide_wood" => (Surface::Wood, wet * 0.3, SLIDE),
             "step_sand" => (Surface::Sand, wet * 0.4, 1.1),
             "step_grass" => (Surface::Grass, wet * 0.4, 1.1),
             "step_dirt" if wet > 0.6 => (Surface::Mud, 0.1, 1.4),
@@ -440,12 +459,16 @@ impl Nature {
             wet,
             force: if foot.landed { 1.0 } else { (0.40 + foot.speed * 0.025).min(0.7) },
             pace: (88.0 + foot.speed * 12.0).clamp(50.0, 175.0),
-            motion: if foot.landed { Motion::Land } else { Motion::Walk },
+            motion: if slides { Motion::Scuff } else if foot.landed { Motion::Land } else { Motion::Walk },
             cloth: 0.25,
             gear: 0.0,
             ..Step::default()
         };
         self.control.step_in(feet, step, lead);
+        if slides {
+            // One scrape of the sole is over before the next is asked for: another in between, and it never lets go.
+            self.control.step_in(feet, Step { force: step.force * 0.8, ..step }, lead + 0.07);
+        }
         true
     }
 
@@ -460,7 +483,11 @@ const RAIN: f32 = 0.21;
 const ROOF: f32 = 0.30;
 const WIND: f32 = 0.13;
 const STEPS: f32 = 0.16;
+/// Beside a step on the same ground.
+const SLIDE: f32 = 1.55;
 const FIRE: f32 = 1.70;
+const FORGE: f32 = 1.9;
+const COALS: f32 = 0.95;
 const FALL: f32 = 1.27;
 const BROOK: f32 = 0.46;
 const SEA: f32 = 0.86;
@@ -652,6 +679,10 @@ mod tests {
             ("fall-80", Air { fall: 0.0, fall_way: [0.5, 0.0, -0.86], ..quiet }),
         ];
         let write = |name: &str, s: Synth<OfflineAudioContext>| {
+            // `ONLY=slide` for some of them.
+            if std::env::var("ONLY").is_ok_and(|w| !name.contains(&w)) {
+                return;
+            }
             let mut ctx = s.ctx;
             let all = ctx.start_rendering_sync();
             let (l, r) = (all.get_channel_data(0), all.get_channel_data(1));
@@ -771,6 +802,23 @@ mod tests {
                 s.tick(0.0);
                 write(&format!("hull-{whose}"), s);
             }
+            for (name, what) in [("hum-forge", "forge"), ("hum-coals", "coals")] {
+                let mut s = new(12.0);
+                s.air(Air { wave_due: f32::INFINITY, ..quiet });
+                s.hum(what, 0.8, [0.3, -0.3, -0.9]);
+                for n in 0..290 {
+                    s.tick(n as f64 * 0.04);
+                }
+                write(&format!("{name}-{whose}"), s);
+            }
+            for what in ["slide_sand", "slide_grass", "slide_dirt", "slide_stone", "slide_wood"] {
+                let mut s = new(4.0);
+                s.air(Air { wave_due: f32::INFINITY, ..quiet });
+                for n in 0..14 {
+                    s.step_at(Foot { speed: 6.0, ..feet(what) }, 1.05 + n as f64 * 0.14);
+                }
+                write(&format!("{what}-{whose}"), s);
+            }
             for (name, gain) in [("gull-near", 0.7), ("gull-far", 0.15)] {
                 let mut s = new(6.0);
                 s.air(Air { wave_due: f32::INFINITY, ..quiet });
@@ -817,7 +865,7 @@ mod tests {
         let (control, mut mixer) = start(RATE as u32, 1).unwrap();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
         let ctx = OfflineAudioContext::new(2, 128, RATE as f32);
-        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir };
+        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir };
         let mut took = Vec::new();
         let mut out = [0.0f32; 256];
         for block in 0..RATE * 20 / 128 {
