@@ -383,6 +383,7 @@ impl Nature {
         self.lead(self.fire, real_space::FIRE);
         self.lead(self.feet, real_space::FEET);
         self.lead(self.bench.as_ref().map(Bench::forge_id), real_space::FORGE);
+        self.lead(self.bench.as_ref().map(Bench::gate_id), real_space::GATE);
         for i in 0..self.birds.len() {
             let (key, id) = self.birds[i];
             self.lead(Some(id), real_space::BIRDS + key as u64);
@@ -514,6 +515,11 @@ impl Nature {
     pub fn bench_forge(&mut self, much: f32, way: [f32; 3], times: f32) -> bool {
         let known = self.way(real_space::FORGE).map(|w| (w, times));
         self.bench.as_mut().map(|b| b.forge(&mut self.control, much * times, way, known)).is_some()
+    }
+
+    pub fn bench_gate(&mut self, much: f32, way: [f32; 3], times: f32) -> bool {
+        let known = self.way(real_space::GATE).map(|w| (w, times));
+        self.bench.as_mut().map(|b| b.gate(&mut self.control, much * times, way, known)).is_some()
     }
 
     pub fn bench_happens(&mut self, what: &str, hard: f32, off: [f32; 3], now: f64) -> bool {

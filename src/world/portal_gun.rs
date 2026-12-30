@@ -10,7 +10,7 @@ use bevy::gltf::{Gltf, GltfMaterialName, GltfMesh, GltfNode};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use super::hearing::heard;
+use super::hearing::{heard, of_a_gun};
 use super::in_hand::{Carried, Kept, POST, Place, dark_wood, pieces, stand};
 use super::loose::Loose;
 use super::origin::Origin;
@@ -255,7 +255,7 @@ fn wield(
     mut pressed: Local<bool>,
     mut guns: Query<(&Carried, &mut Gun, &mut Transform), (Without<PlayerCamera>, Without<Moon>)>,
     mut moons: Query<(&Moon, &mut Transform), Without<PlayerCamera>>,
-    mut ui: MessageWriter<ToUi>,
+    (mut ui, switches): (MessageWriter<ToUi>, Res<Switches>),
 ) {
     let (me, motion, mode) = *player;
     let second = clicked(&mut pressed, intent.second);
@@ -291,7 +291,7 @@ fn wield(
             Transform::from_translation(at.transform_point(MUZZLE)),
             NotShadowCaster,
         ));
-        ui.write(ToUi::Sound { what: if which == 0 { "portal_blue" } else { "portal_orange" }, gain: 0.55, way: default() });
+        ui.write(of_a_gun(&switches, &camera, if which == 0 { "portal_blue" } else { "portal_orange" }, at.transform_point(MUZZLE), 0.55, (0.55, default())));
     }
 }
 
@@ -301,7 +301,7 @@ fn fly(
     camera: Single<&Transform, With<PlayerCamera>>,
     mut open: ResMut<Portals>,
     mut bolts: Query<(Entity, &mut Bolt, &mut Transform), Without<PlayerCamera>>,
-    (mut bursts, mut ui): (MessageWriter<Burst>, MessageWriter<ToUi>),
+    (mut bursts, mut ui, switches): (MessageWriter<Burst>, MessageWriter<ToUi>, Res<Switches>),
 ) {
     for (one, mut bolt, mut at) in &mut bolts {
         bolt.age += time.delta_secs();
@@ -320,20 +320,20 @@ fn fly(
         match bolt.opens.filter(|new| other.is_none_or(|other| portal::apart(new, &other))) {
             Some(new) => {
                 open.0[bolt.which] = Some(new);
-                ui.write(ToUi::Sound { what: "portal_open", gain, way });
+                ui.write(of_a_gun(&switches, &camera, "portal_open", bolt.to, 1.0, (gain, way)));
             }
             None => {
                 bursts.write(Burst { at: bolt.to + bolt.out * 0.05, sparks: 14 });
-                ui.write(ToUi::Sound { what: "portal_no", gain: gain * 0.8, way });
+                ui.write(of_a_gun(&switches, &camera, "portal_no", bolt.to, 0.8, (gain * 0.8, way)));
             }
         }
     }
 }
 
 /// Whoever goes through hears it.
-fn heard_going(player: Single<&Motion, With<Player>>, mut was: Local<bool>, mut ui: MessageWriter<ToUi>) {
+fn heard_going(player: Single<&Motion, With<Player>>, camera: Single<&Transform, With<PlayerCamera>>, switches: Res<Switches>, mut was: Local<bool>, mut ui: MessageWriter<ToUi>) {
     if !std::mem::replace(&mut *was, player.flung) && player.flung {
-        ui.write(ToUi::Sound { what: "portal_through", gain: 0.6, way: default() });
+        ui.write(of_a_gun(&switches, &camera, "portal_through", camera.translation - Vec3::Y * 0.3, 0.6, (0.6, default())));
     }
 }
 

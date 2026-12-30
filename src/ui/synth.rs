@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use crate::messages::Perch;
 
+use super::bench::of_the_guns;
 use super::nature::{FADES, Foot, GONE, HOLDS, Knock, Nature, Takes};
 use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioBufferSourceNode, AudioNode, AudioScheduledSourceNode, BiquadFilterNode, BiquadFilterType, DistanceModelType, GainNode, OscillatorNode, OscillatorType, PannerNode, PanningModelType};
@@ -716,6 +717,13 @@ impl<C: BaseAudioContext> Synth<C> {
             self.hollow = gain;
             return;
         }
+        // A portal, as the bench has it (`sound_guns`); without the bench, as ever.
+        if what == "gate" {
+            if !self.nature.as_mut().is_some_and(|n| n.bench_gate(gain, way, times(&self.told, "portal"))) {
+                self.hum("portal", gain, way);
+            }
+            return;
+        }
         let Some(&(name, level, _)) = HUMS.iter().find(|h| h.0 == what) else { return };
         let mut gain = gain;
         if name == "forge" && self.nature.as_mut().is_some_and(|n| n.bench_forge(gain, way, times(&self.told, name))) {
@@ -1330,6 +1338,9 @@ impl<C: BaseAudioContext> Synth<C> {
     pub fn happens(&mut self, what: &str, loud: f32, off: Way, old: (f32, Way)) {
         if self.nature.as_mut().is_some_and(|n| n.bench_happens(what, loud * times(&self.told, what), off, self.now)) {
             return;
+        }
+        if of_the_guns(what) {
+            return self.play(what, old.0, old.1);
         }
         let takes = if what == "drip" { self.takes.water } else { self.takes.things };
         if let Some(nature) = self.nature.as_mut().filter(|_| takes) {

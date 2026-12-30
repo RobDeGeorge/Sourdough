@@ -33,18 +33,35 @@ const BLADE: usize = 2;
 /// Her engines for whoever flies her, and for all others.
 const ABOARD: usize = 3;
 const ASHORE: usize = 4;
+/// A portal that stands open; and what sounds once of the portal gun and the rifle: its name in the game, how far it carries, how
+/// large it is. They follow the ship's in `ALL`, in this order.
+const GATE: usize = 5;
+const GUNS: [(&str, f32, f32); 6] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
-static ALL: [Made; 5] = [
+static ALL: [Made; 6 + GUNS.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: ["heat", "", ""], voices: 4, level: 0.7, ship: false, lean: false },
     // Its coals lie under it, so it is the whole forge.
     Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: ["press", "draw", ""], voices: 2, level: 3.2, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/steel_whoosh.json"), turns: ["swing", "weight", ""], voices: 2, level: 0.45, ship: false, lean: false },
     Made { file: DRIVE, turns: ["power", "wonder", "boost"], voices: 2, level: 0.33, ship: true, lean: false },
     Made { file: DRIVE, turns: ["power", "wonder", ""], voices: 2, level: 0.33, ship: true, lean: true },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_hum.json"), turns: ["near", "", ""], voices: 1, level: 0.2, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_blue.json"), turns: ["", "", ""], voices: 3, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_orange.json"), turns: ["", "", ""], voices: 3, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_open.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_no.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_through.json"), turns: ["", "", ""], voices: 2, level: 0.6, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/laser_rifle.json"), turns: ["", "", ""], voices: 3, level: 0.7, ship: false, lean: false },
 ];
 /// How far they carry, in metres: at so many a fifth is left.
 const IRON: f32 = 45.0;
 const HEARTH: f32 = 6.0;
+const STANDS: f32 = 3.6;
+
+/// What is told as something that happens, and is not one of the engine's own sounds.
+pub fn of_the_guns(what: &str) -> bool {
+    GUNS.iter().any(|g| g.0 == what)
+}
 
 #[derive(Default)]
 struct Number(AtomicU32);
@@ -216,6 +233,24 @@ impl Bench {
         self.ids[FORGE]
     }
 
+    pub fn gate_id(&self) -> SoundId {
+        self.ids[GATE]
+    }
+
+    /// The nearest portal that stands open, as the coals: it gets richer the nearer one comes.
+    pub fn gate(&mut self, engine: &mut Control, much: f32, way: [f32; 3], known: Option<(WayTo, f32)>) {
+        if !(much.is_finite() && way.iter().all(|v| v.is_finite())) {
+            return;
+        }
+        self.told[GATE].turns[0].set(much.clamp(0.0, 1.0));
+        let level = ALL[GATE].level;
+        engine.place(self.ids[GATE], match known {
+            Some((it, times)) => Place::at(it.off).reach(STANDS).size(1.0).volume(loud(level * times)),
+            None => somewhere(way, 0.4, level * much, 16000.0),
+        });
+        self.told[GATE].goes.store(much > 0.004, Release);
+    }
+
     /// The coals, for as long as `much` is over nothing: so loud from that side, or from where they are, if that is known.
     pub fn forge(&mut self, engine: &mut Control, much: f32, way: [f32; 3], known: Option<(WayTo, f32)>) {
         if !(much.is_finite() && way.iter().all(|v| v.is_finite())) {
@@ -232,14 +267,16 @@ impl Bench {
     /// Whether it knows what happened there, `off` metres from the ear, and which of the engine's sounds that is.
     pub fn happens(&mut self, engine: &mut Control, what: &str, hard: f32, off: [f32; 3], indoors: f32, now: f64) -> Option<Option<SoundId>> {
         match what {
-            "anvil" => {
+            _ if what == "anvil" || of_the_guns(what) => {
+                let gun = GUNS.iter().position(|g| g.0 == what);
+                let (n, reach, size) = gun.map_or((ANVIL, IRON, 0.3), |i| (GATE + 1 + i, GUNS[i].1, GUNS[i].2));
                 if hard.is_finite() && off.iter().all(|v| v.is_finite()) {
-                    engine.place(self.ids[ANVIL], Place::at(off).reach(IRON).size(0.3).volume(loud(ALL[ANVIL].level * hard.max(0.0))).blocked(0.7 * indoors));
+                    engine.place(self.ids[n], Place::at(off).reach(reach).size(size).volume(loud(ALL[n].level * hard.max(0.0))).blocked(0.7 * indoors));
                     // It has to be there before it sounds.
                     engine.update();
-                    self.told[ANVIL].struck.fetch_add(1, Release);
+                    self.told[n].struck.fetch_add(1, Release);
                 }
-                Some(Some(self.ids[ANVIL]))
+                Some(Some(self.ids[n]))
             }
             // It is heard from the forge, which goes on already.
             "bellows" => {
@@ -407,6 +444,25 @@ mod tests {
         });
         let starts = [0.5f32, 5.5, 10.5].map(|at| level(&r[(at * RATE as f32) as usize..][..RATE / 100]));
         assert!(starts.iter().all(|s| *s > -26.0), "{starts:?}");
+    }
+
+    /// Each of them sounds, from its side, and dies away; and a portal hums for as long as it stands open.
+    #[test]
+    fn the_guns_are_heard_from_their_side_and_end() {
+        for (what, ..) in GUNS {
+            let [l, r] = heard(7.0, |t, b| {
+                if t == 0.5 {
+                    assert!(b.happens(what, 0.7, [1.5, 0.0, -0.5], t as f64));
+                }
+            });
+            let at = |d: &[f32], from: f32, to: f32| level(&d[(from * RATE as f32) as usize..(to * RATE as f32) as usize]);
+            assert!(at(&l, 0.0, 0.49) < -90.0 && at(&r, 0.5, 1.0) > -45.0, "{what}: {} {}", at(&l, 0.0, 0.49), at(&r, 0.5, 1.0));
+            assert!(at(&r, 0.5, 1.0) > at(&l, 0.5, 1.0) + 1.0, "{what} comes from the wrong side");
+            assert!(at(&r, 6.0, 7.0) < at(&r, 0.5, 1.0) - 40.0, "{what} does not end: {}", at(&r, 6.0, 7.0));
+        }
+        let [l, _] = heard(9.0, |t, b| b.bench.gate(&mut b.engine, if (0.5..4.0).contains(&t) { 0.8 } else { 0.0 }, AHEAD, None));
+        let at = |from: usize, to: usize| level(&l[from * RATE..to * RATE]);
+        assert!(at(2, 4) > -60.0 && at(8, 9) < at(2, 4) - 40.0, "{} {}", at(2, 4), at(8, 9));
     }
 
     /// Where a blow falls is told a moment before it, and may be read a block later than the blow.
@@ -577,6 +633,32 @@ mod tests {
         }
     }
 
+    /// Each shot beside the one of before, as loud as it reaches the ear: `cargo test guns_beside -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn guns_beside_those_of_before() {
+        for (what, ..) in GUNS {
+            // At the muzzle, or eight metres off, as `of_a_gun` is told.
+            let (hard, off, old) = match what {
+                "portal_open" => (1.0, [0.0, 0.0, -8.0], 0.8),
+                "portal_no" => (0.8, [0.0, 0.0, -8.0], 0.64),
+                "portal_through" => (0.6, [0.0, -0.3, 0.0], 0.6),
+                "laser" => (0.7, [0.15, -0.15, -0.9], 0.7),
+                _ => (0.55, [0.15, -0.15, -0.6], 0.55),
+            };
+            let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 5, RATE as f32), 11);
+            s.at(0.0);
+            s.air(Air { facing: AHEAD, wave_due: f32::INFINITY, ..Default::default() });
+            s.up_at_once();
+            s.play(what, old, if off[2] < -2.0 { AHEAD } else { [0.0; 3] });
+            let all = s.ctx.start_rendering_sync();
+            write(what, "before", [all.get_channel_data(0), all.get_channel_data(1)]);
+            let mut new = heard(5.0, |t, b| _ = t == 0.0 && b.happens(what, hard, off, 0.0));
+            new.iter_mut().flatten().for_each(|x| *x *= 0.7 * 0.7);
+            write(what, "bench ", [&new[0], &new[1]]);
+        }
+    }
+
     /// Twenty seconds at the smithy and twenty in the ship, for ears: `cargo test twenty_seconds -- --ignored`, into `target/ears`. As the
     /// game makes them: its own blows with their own speed, its own nodes, volume and limit, the sea and the wind round about.
     #[test]
@@ -615,7 +697,18 @@ mod tests {
             let power = if t < 1.0 { 0.0 } else if t < 17.0 { ((t - 1.0) / 5.0).min(1.0) * 0.6 + if boost { 0.3 } else { 0.0 } + 0.1 } else { 0.7 * (1.0 - (t - 17.0) / 2.0).max(0.0) };
             b.ship(&Engine { speed: ((t - 3.0) * 3.0).clamp(0.0, 30.0), ..flies(power, true, boost) }, 1.0);
         });
-        for (name, sound, sea) in [("smithy", smithy, 0.12), ("ship", ship, 0.05)] {
+        // Both portals are shot, one listens to the nearer, goes through it, and tries the rifle; one shot at what holds no portal.
+        let shots = [(1.0, "portal_blue", 0.55, 0.6), (1.25, "portal_open", 1.0, 8.0), (3.2, "portal_orange", 0.55, 0.6), (3.45, "portal_open", 1.0, 5.0), (9.5, "portal_through", 0.6, 0.3), (12.0, "portal_blue", 0.55, 0.6), (12.25, "portal_no", 0.8, 6.0), (14.0, "laser", 0.7, 0.9), (15.6, "laser", 0.7, 0.9), (16.6, "laser", 0.7, 0.9)];
+        let mut gone = 0;
+        let guns = heard(20.0, |t, b| {
+            while let Some(&(at, what, hard, far)) = shots.get(gone).filter(|s| t >= s.0) {
+                gone += 1;
+                assert!(b.happens(what, hard, [0.15, -0.15, -far], at as f64));
+            }
+            let far = if t < 3.45 { 99.0 } else { (5.0 - (t - 4.5).max(0.0)).abs().max(0.3) };
+            b.bench.gate(&mut b.engine, 1.0 / (1.0 + (far / 1.8f32).powi(2)), AHEAD, None);
+        });
+        for (name, sound, sea) in [("smithy", smithy, 0.12), ("ship", ship, 0.05), ("guns", guns, 0.05)] {
             let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 20, RATE as f32), 11);
             s.nature(Takes { sea: true, wind: true, ..Default::default() });
             s.at(0.0);

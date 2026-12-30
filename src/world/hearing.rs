@@ -112,6 +112,14 @@ pub(super) fn happens(ear: &Transform, what: &'static str, at: Vec3, loud: f32, 
     ToUi::Happens { what, loud, off: (at - ear.translation).to_array(), old: (gain * loud, way) }
 }
 
+/// A sound of the portal gun or the rifle, `at` that place: those of the bench (`sound_guns`), or as before, from that side.
+pub(super) fn of_a_gun(switches: &Switches, ear: &Transform, what: &'static str, at: Vec3, loud: f32, old: (f32, [f32; 3])) -> ToUi {
+    match switches.on("sound_guns") {
+        true => ToUi::Happens { what, loud, off: (at - ear.translation).to_array(), old },
+        false => ToUi::Sound { what, gain: old.0, way: old.1 },
+    }
+}
+
 /// What sounds once goes its real ways, and is seen in `sound see`.
 pub(super) fn also_seen(mut said: MessageReader<ToUi>, ear: Single<&Transform, With<PlayerCamera>>, mut seen: MessageWriter<Sounded>) {
     for s in said.read() {
@@ -301,8 +309,16 @@ fn hums(
             let (at, fire) = robot.coals();
             add("coals", fire, hum_heard(&ear, at, 1.6));
         }
+        let gate = if switches.on("sound_guns") { "gate" } else { "portal" };
+        let mut nearest = f32::INFINITY;
         for portal in open.0.iter().flatten() {
-            add("portal", 1.0, hum_heard(&ear, portal.at, 1.8));
+            let gain = hum_heard(&ear, portal.at, 1.8);
+            let far = portal.at.distance(ear.translation);
+            if gain.0 > 0.004 && far < nearest && gate == "gate" {
+                nearest = far;
+                lasting.say(real_space::GATE, portal.at);
+            }
+            add(gate, 1.0, gain);
         }
         for at in labs.iter().filter(|_| switches.on("lab")) {
             // The whole room hums; outside it comes from where the hall is.

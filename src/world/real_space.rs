@@ -158,6 +158,8 @@ pub const FIRE: u64 = 1;
 pub const FEET: u64 = 2;
 /// The smith's hearth.
 pub const FORGE: u64 = 3;
+/// The nearest portal that stands open.
+pub const GATE: u64 = 4;
 /// Birds are numbered from here, by their trees; what sounds once from far above.
 pub const BIRDS: u64 = 1 << 32;
 pub const ONCES: u64 = 1 << 40;
