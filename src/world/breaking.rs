@@ -548,6 +548,7 @@ fn loosen(world: &mut World, chair: Entity, push: Vec3, worn: f32) {
     let Ok(mut it) = world.get_entity_mut(chair) else { return };
     let (Some(at), Some(mut breaks)) = (it.get::<Transform>().copied(), it.take::<Breaks>()) else { return };
     it.remove::<Stands>();
+    it.remove_with_requires::<NoTransformEasing>();
     let (mut shells, mut once) = (vec![], vec![]);
     for (n, part) in breaks.parts.iter().enumerate() {
         let Ok(mut one) = world.get_entity_mut(*part) else { continue };
@@ -593,8 +594,9 @@ fn stand(world: &mut World, chair: Entity) {
     let Some(Once(at, parts)) = it.take::<Once>() else { return };
     it.remove::<(Loose, Broken, Shifted, RigidBody, RigidBodyDisabled, Sleeping, Mass, AngularInertia, CenterOfMass, SweptCcd)>();
     it.remove::<(NoAutoMass, NoAutoAngularInertia, NoAutoCenterOfMass, LinearDamping, AngularDamping, SleepThreshold, LinearVelocity, AngularVelocity, Position, Rotation)>();
-    // `TransformInterpolation` stays: without it the last place it was drawn at would be put back again and again.
-    it.insert((at, Visibility::Inherited, Stands));
+    // Between two ticks nothing is drawn: 0.06 blended with 0.06 is not always 0.06, and it would never be quite still. Taking `TransformInterpolation`
+    // away is no use, what it brought along would go on and put back the last place it was drawn at.
+    it.insert((at, Visibility::Inherited, Stands, NoTransformEasing));
     if let Some(mut breaks) = it.get_mut::<Breaks>() {
         (breaks.worn, breaks.was, breaks.owed) = (0.0, None, Vec3::ZERO);
     }
@@ -861,7 +863,9 @@ mod tests {
         assert_eq!(app.world_mut().query::<&Piece>().iter(app.world()).count(), 4);
         app.world_mut().write_message(ToGame::Mend);
         run(&mut app, 60);
-        assert!(place(&app) == at.translation && app.world().get::<Loose>(chair).is_none() && app.world().get::<Stands>(chair).is_some());
+        assert_eq!(place(&app), at.translation, "it stands where it stood");
+        assert!(app.world().get::<Loose>(chair).is_none(), "it is still loose");
+        assert!(app.world().get::<Stands>(chair).is_some(), "it does not stand");
         assert_eq!(app.world().get::<RigidBody>(part), Some(&RigidBody::Static));
         assert!(app.world().get::<Position>(part).unwrap().0.distance(at.translation) < 0.001 && app.world().get::<ColliderDisabled>(part).is_none());
         // And a second time.
