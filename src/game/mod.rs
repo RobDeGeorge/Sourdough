@@ -504,7 +504,7 @@ fn wolf(
         if game.run.bitten() {
             news.say("You wake beside the fire. The bag is gone");
             hunt.driven = true;
-            ask.write(ToGame::Stand { x: BESIDE_THE_FIRE.x, z: BESIDE_THE_FIRE.y, look: Some(FIRE.0.to_array()) });
+            ask.write(ToGame::Stand { x: BESIDE_THE_FIRE.x, z: BESIDE_THE_FIRE.y, look: Some((FIRE.0 - Vec3::new(BESIDE_THE_FIRE.x, FIRE.0.y + 0.8, BESIDE_THE_FIRE.y)).to_array()) });
         }
     }
 }

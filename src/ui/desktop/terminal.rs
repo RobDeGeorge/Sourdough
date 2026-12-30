@@ -202,7 +202,7 @@ fn hear(mut events: MessageReader<ToUi>, panel: Res<Panel>, mut terminals: ResMu
     for event in events.read() {
         if let ToUi::Answer { text, ok } = event {
             terminals.answer(Which::Console, if *ok { Ok(text.clone()) } else { Err(text.clone()) });
-            if !matches!(*panel, Panel::Console) {
+            if !matches!(*panel, Panel::Console) && !crate::game::on() {
                 tell.write(super::hud::Tell(text.clone()));
             }
         }

@@ -4,16 +4,16 @@ use super::rules::{End, Run, PAGES};
 
 pub const TITLE: &str = "LAST LIGHT";
 
-pub const HOW: &str = "The keeper of this lighthouse is gone. You are the relief, for five nights.
+pub const HOW: &str = "The keeper of this lighthouse is gone. You have the post for five nights.
 
 *By day* find flasks of oil and bring them to the lighthouse door.
-*By night* climb the tower and light the great lamp, or ships strike the rocks.
-Lose three ships and you lose the post.
 
-The wolf comes out from the second night on. He keeps away from the camp fire
-and from the tower. Your lamp slows him; three blows drive him off.
+*By night* climb the tower and light the great lamp, or ships strike the rocks. Lose three and you lose the post.
 
-*W A S D* move   *Shift* run   *Space* jump   *E* use   *F* lamp   *Mouse* strike   *Esc* menu";
+*The wolf* comes from the second night on. He shuns the camp fire and the tower, your lamp slows him, and three blows drive him off.
+
+*W A S D* move   *Shift* run   *Space* jump   *E* use
+*F* lamp   *Mouse* strike   *Esc* menu";
 
 pub const DUSK: [&str; 5] = [
     "Dusk. Climb the tower and light the great lamp",

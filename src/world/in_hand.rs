@@ -352,6 +352,8 @@ fn take(
         let at = tools
             .iter()
             .filter(|(t, _)| t.place != Place::Belt)
+            // A keeper has a sword or an axe against the wolf, and no guns.
+            .filter(|(t, _)| !crate::game::on() || !matches!(t.name, "Portal_Gun" | "Laser_Rifle"))
             .filter_map(|(t, _)| {
                 let to = t.rack?.translation - camera.translation;
                 let looks = camera.forward().dot(to.normalize_or_zero());

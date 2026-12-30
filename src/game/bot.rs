@@ -162,12 +162,13 @@ fn play(
         return;
     }
     bot.wait = 1.6 / game.haste.sqrt();
-    let mut stand = |at: Vec2, look: Vec3| _ = ask.write(ToGame::Stand { x: at.x, z: at.y, look: Some(look.to_array()) });
+    // The way to look, and not the place looked at.
+    let mut stand = |at: Vec2, look: Vec3| _ = ask.write(ToGame::Stand { x: at.x, z: at.y, look: Some((look - Vec3::new(at.x, eye.translation.y.min(8.0), at.y)).to_array()) });
     if game.reading.is_some() {
         wish.on = true;
         return;
     }
-    let light = Vec3::new(17.0, 25.0, 15.9);
+    let light = Vec3::new(17.0, 13.0, 15.9);
     match run.phase {
         Phase::Title => wish.on = true,
         Phase::Choose => wish.one = Some(0),

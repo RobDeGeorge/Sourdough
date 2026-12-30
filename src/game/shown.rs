@@ -69,8 +69,8 @@ fn setup(mut commands: Commands) {
     ));
     commands.spawn((
         GlobalZIndex(26),
-        Node { position_type: PositionType::Absolute, top: percent(70), width: percent(100), justify_content: JustifyContent::Center, ..default() },
-        children![(Told, Text::new(""), font(17.0), TextColor(pearl()), shadow(), TextLayout::justify(Justify::Center))],
+        Node { position_type: PositionType::Absolute, top: percent(78), width: percent(100), padding: UiRect::horizontal(px(60)), justify_content: JustifyContent::Center, ..default() },
+        children![(Told, Text::new(""), font(16.0), TextColor(pearl()), shadow(), TextLayout::justify(Justify::Center))],
     ));
     commands.spawn((Hurt, GlobalZIndex(23), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }, BackgroundColor(Color::NONE)));
     for i in 0..SIGNS {
@@ -218,6 +218,7 @@ fn signs(
         }
         all.extend(ships.iter().filter(|s| s.0.sinks.is_none()).map(|(_, at)| (at.translation() + Vec3::Y * 16.0, "ship", pearl())));
     }
+    let mut taken: Vec<Vec2> = vec![];
     for (sign, mut node, mut text, mut paint, mut seen) in &mut signs {
         let Some(((at, name, color), eye)) = all.get(sign.0).zip(eye.as_ref()) else {
             seen.set_if_neq(Visibility::Hidden);
@@ -228,8 +229,14 @@ fn signs(
         let to = view.affine().inverse().transform_point3(*at);
         // Behind one's back it is at the nearer edge.
         let spot = camera.world_to_viewport(view, *at).ok().filter(|_| to.z < 0.0);
-        let spot = spot.unwrap_or(Vec2::new(if to.x < 0.0 { 0.0 } else { size.x }, size.y * 0.55));
-        let spot = spot.clamp(Vec2::new(30.0, 60.0), size - Vec2::new(130.0, 110.0)) / scale.0;
+        let spot = spot.unwrap_or(Vec2::new(if to.x < 0.0 { 0.0 } else { size.x }, size.y * 0.48));
+        // Between the panel at the top right, the map, and the news at the bottom.
+        let mut spot = spot.clamp(Vec2::new(30.0, 60.0), size - Vec2::new(130.0, 110.0)) / scale.0;
+        // Two never lie over each other: the later one goes below.
+        while let Some(other) = taken.iter().find(|o| (o.x - spot.x).abs() < 95.0 && (o.y - spot.y).abs() < 15.0) {
+            spot.y = other.y + 15.5;
+        }
+        taken.push(spot);
         (node.left, node.top) = (px(spot.x), px(spot.y));
         text.set_if_neq(Text(format!("{name} {:.0} m", at.distance(view.translation()))));
         if paint.0 != *color {

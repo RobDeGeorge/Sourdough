@@ -480,7 +480,7 @@ fn board(
             ui.write(ToUi::Sound { what: "hood", gain: 0.5, way: [0.0, 1.0, 0.0] });
         }
     } else if *mode == MoveMode::Walk {
-        let near = ships.iter().filter(|(_, s, _)| s.craft.footing != Footing::Air).find_map(|(e, ship, at)| {
+        let near = ships.iter().filter(|(_, s, _)| !crate::game::on() && s.craft.footing != Footing::Air).find_map(|(e, ship, at)| {
             let feet = at.compute_affine().inverse().transform_point3(motion.feet());
             let ladder = Vec3::new(-1.85, 0.0, -1.45);
             let off = (feet - ladder).with_y(0.0).length();
