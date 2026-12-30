@@ -1,0 +1,6 @@
+strides.json: how people walk and run, as angles over one stride at four speeds.
+Made from: Open Motion Project by ACCAD / The Ohio State University
+https://accad.osu.edu/research/motion-lab/mocap-system-and-data
+Licence: Creative Commons Attribution 3.0 Unported, https://creativecommons.org/licenses/by/3.0/ (read there on 29 December 2026)
+Files: Female1_bvh, Male1_bvh, Male2_bvh.
+Changed: 71 strides of three people cut out, both sides laid together, averaged and written as a table by blender/people/bones/recorded.py.
