@@ -719,10 +719,9 @@ impl<C: BaseAudioContext> Synth<C> {
         }
         // A portal, as the bench has it (`sound_guns`); without the bench, as ever.
         if what == "gate" {
-            if !self.nature.as_mut().is_some_and(|n| n.bench_gate(gain, way, times(&self.told, "portal"))) {
-                self.hum("portal", gain, way);
-            }
-            return;
+            // Taken over by the bench, the old hum ends: it may have begun before the bench was there.
+            let taken = self.nature.as_mut().is_some_and(|n| n.bench_gate(gain, way, times(&self.told, "portal")));
+            return self.hum("portal", if taken { 0.0 } else { gain }, way);
         }
         let Some(&(name, level, _)) = HUMS.iter().find(|h| h.0 == what) else { return };
         let mut gain = gain;
