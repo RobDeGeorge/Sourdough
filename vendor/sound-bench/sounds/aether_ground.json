@@ -28,7 +28,7 @@
     }
   ],
   "knobs": {
-    "level": -3.5,
+    "level": -3.9,
     "loops": "yes",
     "ease": 0.7,
     "lfo1.rate": 0.42,
@@ -233,7 +233,7 @@
     {
       "from": "boost",
       "to": "level",
-      "by": 0.0962
+      "by": 0.1173
     }
   ],
   "stack": [

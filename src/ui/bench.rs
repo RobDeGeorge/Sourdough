@@ -807,6 +807,7 @@ mod tests {
         assert!(at(&short, 0.6, 0.95) > at(&short, 2.2, 3.0) + 15.0, "over when it lies");
         assert!(at(&long, 3.2, 3.8) > at(&long, 1.0, 1.6) && at(&long, 3.2, 3.8) > at(&short, 3.2, 3.8) + 15.0, "still rising after three seconds");
         let ([small, _], [large, _]) = (play("tree_lands", [0.0, 0.0]), play("tree_lands", [1.0, 0.0]));
+        println!("lands: small {:.1}, large {:.1}", at(&small, 0.0, 1.0), at(&large, 0.0, 1.0));
         assert!(at(&large, 0.0, 1.0) > at(&small, 0.0, 1.0) + 3.0);
     }
 

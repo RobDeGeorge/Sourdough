@@ -12,7 +12,7 @@
     }
   ],
   "knobs": {
-    "level": -4,
+    "level": -10,
     "hold": 1.2,
     "vary_pitch": 2.5,
     "vary_level": 2,
@@ -110,6 +110,11 @@
       "from": "force",
       "to": "5.rate",
       "by": 0.1
+    },
+    {
+      "from": "force",
+      "to": "level",
+      "by": 0.1154
     }
   ]
 }
