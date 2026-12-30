@@ -197,6 +197,9 @@ fn direct(mut set: ResMut<Set>, mut clock: ResMut<TimeUpdateStrategy>, mut ask: 
             std::thread::sleep(Duration::from_millis(10));
             return;
         }
+        if set.frame % 24 == 0 {
+            info!("{} {} of {}, waited {} times, {} still to be made", shot.name, set.frame, (shot.seconds * set.reel.rate).round(), set.waited, UNMADE.load(Relaxed));
+        }
         if set.waited >= 3000 {
             warn_once!("{}: something is still missing, going on without", shot.name);
         }
