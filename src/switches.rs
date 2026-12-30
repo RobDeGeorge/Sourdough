@@ -67,11 +67,6 @@ pub struct Shown {
 }
 
 impl Switches {
-    #[cfg(test)]
-    pub fn with(names: &[&str]) -> Self {
-        Self { now: names.iter().map(|n| n.to_string()).collect(), ..Self::default() }
-    }
-
     /// What the file does not know is off: better a thing missing than one nobody approved.
     pub fn on(&self, name: &str) -> bool {
         self.now.contains(name)
