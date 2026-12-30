@@ -13,6 +13,7 @@ use web_audio_api::node::{AudioNode, GainNode};
 use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
 
 use super::bench::Bench;
+use super::speaks::Voices;
 use super::synth::{Air, Engine};
 use crate::switches::Switches;
 
@@ -158,6 +159,8 @@ pub struct Nature {
     space: Space,
     /// The sounds of the owner's bench are guests of the same engine, and where they are heard so are theirs.
     bench: Option<Bench>,
+    /// The islanders' voices, from the first time that one of them says something.
+    voices: Option<Voices>,
     rate: f32,
     seed: u32,
 }
@@ -179,7 +182,7 @@ fn start(rate: u32, seed: u32) -> Result<(Control, Mixer), nature_sound::PackErr
         bank.add(pack)?;
     }
     // Its own faint air is off: we have the sea and the wind. Thirty-nine places are the bench's, in one row in bench.rs, for as long as it is on.
-    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_work: MOST_WORK, max_sounds: 80, air: 0.0, ..Config::default() }, bank))
+    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_work: MOST_WORK, max_sounds: 83, air: 0.0, ..Config::default() }, bank))
 }
 
 /// It squares its volumes; we count in loudness.
@@ -198,7 +201,7 @@ impl Nature {
         comes(&into, LOUDER, now);
         node.connect(&into);
         into.connect(to);
-        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, rate: ctx.sample_rate(), seed })
+        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, rate: ctx.sample_rate(), seed })
     }
 
     #[cfg(test)]
@@ -534,6 +537,15 @@ impl Nature {
             self.leads_from(id, off);
         }
         true
+    }
+
+    pub fn utters(&mut self, who: usize, says: crate::voice::Says, much: f32, seed: u32, off: [f32; 3], times: f32) {
+        if self.voices.is_none() {
+            self.voices = Voices::new(&mut self.control, self.rate);
+        }
+        if let Some(voices) = &self.voices {
+            voices.say(&mut self.control, who, says, much, seed, off, times, self.indoors);
+        }
     }
 
     /// A tree cracks, falls or lands: how hard, how large it is, how long it falls, each 0 to 1.
@@ -958,7 +970,7 @@ mod tests {
         let (control, mut mixer) = start(RATE as u32, 1).unwrap();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
         let ctx = OfflineAudioContext::new(2, 128, RATE as f32);
-        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, rate: RATE as f32, seed: 5 };
+        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, rate: RATE as f32, seed: 5 };
         let mut took = Vec::new();
         let mut out = [0.0f32; 256];
         for block in 0..RATE * 20 / 128 {
