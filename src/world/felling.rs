@@ -17,6 +17,8 @@ use super::flight::Craft;
 use super::grove::Growing;
 use super::layers::Layer;
 use super::lights::SHADOW_ONLY;
+use super::loose::Loose;
+use super::orders::{Free, is_a, put};
 use super::origin::Shifted;
 use super::painted::{Painted, dressed};
 use super::ship::Ship;
@@ -260,7 +262,7 @@ impl Plugin for FellingPlugin {
             .add_systems(Update, sample.run_if(resource_exists::<Growing>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(
                 Update,
-                (asked, begin, put_up, fall, harden, flutter, mend)
+                (asked, begin, put_up, fall, harden, flutter, load, mend)
                     .chain()
                     .run_if(in_state(AppState::Playing).and_then(resource_exists::<Growing>).and_then(resource_exists::<CurrentArea>)),
             );
@@ -622,6 +624,28 @@ fn flutter(mut commands: Commands, time: Res<Time>, mut tufts: Query<(Entity, &m
         let spin = tuft.spin * dt;
         at.rotate(Quat::from_scaled_axis(spin));
     }
+}
+
+/// What leans on a trunk when it is cleared away must not come to harm by that: a walk puts barrels there first.
+#[allow(clippy::type_complexity)]
+fn load(mut commands: Commands, mut asked: MessageReader<ToGame>, tops: Query<&Top>, mut things: Query<(Entity, &Name, &mut Loose, &Transform), Free>, mut ui: MessageWriter<ToUi>) {
+    if !asked.read().any(|a| matches!(a, ToGame::LoadTops)) {
+        return;
+    }
+    let mut used = vec![];
+    for (a, b) in tops.iter().filter_map(|t| t.lies).take(4) {
+        let on = a.lerp(b, 0.4);
+        let near = things.iter().filter(|(e, name, ..)| is_a(name, "barrel") && !used.contains(e)).map(|(e, _, _, t)| (t.translation.distance(on), e)).min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, barrel)) = near else { break };
+        let Ok((_, _, mut thing, now)) = things.get_mut(barrel) else { continue };
+        thing.taken();
+        used.push(barrel);
+        let aside = Vec3::Y.cross(b - a).normalize_or(Vec3::X) * 0.25;
+        // Falling already, or it dozes off in the air.
+        let (spot, turn) = (on + aside + Vec3::Y * (thing.half().y + 0.6), thing.home.rotation);
+        put(&mut commands, barrel, Transform { translation: spot - turn * thing.middle(), rotation: turn, scale: now.scale }, Vec3::NEG_Y);
+    }
+    ui.write(ToUi::Answer { text: format!("{} barrels lean on trunks.", used.len()), ok: !used.is_empty() });
 }
 
 fn mend(mut commands: Commands, mut asked: MessageReader<ToGame>, mut growing: ResMut<Growing>, mut yard: ResMut<Yard>, remains: Query<Entity, With<Remains>>, mut ui: MessageWriter<ToUi>) {

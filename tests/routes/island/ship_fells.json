@@ -152,6 +152,26 @@
    "linger": 1
   },
   {
+   "name": "barrels lean on the trunks",
+   "from": [
+    -5.18,
+    2.6,
+    -0.4
+   ],
+   "to": [
+    -6.72,
+    1.44
+   ],
+   "expect": "reach",
+   "ask": [
+    {
+     "type": "load_tops"
+    }
+   ],
+   "says": "barrels lean on trunks",
+   "linger": 8
+  },
+  {
    "name": "mended, they stand again",
    "from": [
     -5.18,
