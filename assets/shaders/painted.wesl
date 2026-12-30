@@ -517,6 +517,13 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
                 if ((*lamp).flags & POINT_LIGHT_FLAGS_SPOT_LIGHT_Y_NEGATIVE) != 0u { way.y = -way.y; }
                 let cone = clamp(dot(-way, towards) * (*lamp).light_custom_data.z + (*lamp).light_custom_data.w, 0.0, 1.0);
                 gives *= cone * cone;
+                // The lamp one wears is as strong as what one looks at is far off. What is held beside it, and the bush at one's elbow,
+                // would be burnt white by that (note 112): they get no more than so many lux.
+                let worn_off = (*lamp).position_radius.xyz - view.world_position;
+                if dot(worn_off, worn_off) < 0.16 {
+                    let lux = max((*lamp).color_inverse_square_range.x * gives, 0.0001);
+                    gives *= min(1.0, mix(700.0, 6000.0, smoothstep(0.9, 2.2, away)) / lux);
+                }
             }
             if gives <= 0.0 { continue; }
             if (it.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u && ((*lamp).flags & POINT_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
@@ -886,6 +893,26 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             c = mix(c, c * vec3<f32>(0.56, 0.68, 0.58), smoothstep(0.05, 0.50, growth) * 0.75 * come * wide);
             c = mix(c, c * vec3<f32>(1.42, 1.26, 1.02), smoothstep(0.05, 0.55, -growth) * 0.65 * come * wide);
             c *= 1.0 + come * (clamp(side * 0.70, -0.24, 0.26) - mix(0.24, 0.13, above) * foot);
+            // Tussocks with dark hollows between, or a slope seen from afar looks brushed on. Each size is there for as long as a point
+            // of this very screen, or of the scope, is well smaller than it. Turned against one another, or the squares of the noise show.
+            let point = from_eye * 2.0 / (view.viewport.w * view.clip_from_view[1][1]) / max(steep, 0.20);
+            let seen = 1.0 - smoothstep(vec3<f32>(0.24), vec3<f32>(0.56), point * vec3<f32>(0.95, 2.1, 4.3));
+            if seen.x > 0.0 && air.sky[4].w > 0.0 {
+                let large = noise2(vec2<f32>(p.x * 0.80 + p.z * 0.51, p.z * 0.80 - p.x * 0.51) + 11.0);
+                var middle = 0.0;
+                var little = 0.0;
+                if seen.y > 0.0 { middle = noise2(vec2<f32>(p.x * 1.12 - p.z * 1.78, p.z * 1.12 + p.x * 1.78) + 27.0); }
+                if seen.z > 0.0 { little = noise2(vec2<f32>(p.x * 3.9 + p.z * 1.8, p.z * 3.9 - p.x * 1.8) + 53.0) * seen.z; }
+                // The large ones are torn by the smaller, so that no edge runs on for long.
+                var tussocks = (smoothstep(-0.70, 0.32, large + 0.75 * middle * seen.y + 0.35 * little) - 0.66) * 0.62 * seen.x;
+                tussocks += (smoothstep(-0.70, 0.32, middle + 0.8 * little) - 0.66) * 0.50 * seen.y + little * 0.20;
+                // Many here and few there, not all of them equally dark; and on dry turf they are pale, or they stand on it like camouflage.
+                let dry_turf = smoothstep(-0.20, 0.50, broad + mid * 0.45);
+                tussocks *= mix(0.38, 1.0, company) * mix(1.0, 0.62, max(dry_turf, dry)) * clamp(0.90 + 0.55 * growth, 0.55, 1.25);
+                tussocks = clamp(tussocks * come, -0.55, 0.36);
+                // The tops are drier than what lies deep.
+                c *= 1.0 + tussocks * select(vec3<f32>(1.0), vec3<f32>(1.22, 1.08, 0.80), tussocks > 0.0);
+            }
         }
         // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
         var needles = needles_torn(p.xz, surface.wood);
