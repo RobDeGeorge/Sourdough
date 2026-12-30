@@ -3,6 +3,7 @@
 
     walks.py list                             what would be walked, a line each
     walks.py walk <program> <part> <parts>    this machine's share
+    walks.py sieve <program> <part> <parts>   its share of the squares of the whole island: does anybody fall through? src/sieve.rs
 
 Every route the full check takes: the cove's, and the island's where the game opens on it; one that `needs` a switch waits
 for that. What fails is said as a note on the run, which can be read without signing in.
@@ -12,6 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 AT_ONCE = 2       # each world takes up to 4 GB, the machine has 16
 LONGEST = 1500    # seconds; the game itself gives up a walk after 15 minutes
+SQUARES = 1024    # the island's, of 32 m; should there be more one day, the last share takes them
+WRONG = "cannot open"  # the game says so when it has not the right island, and opens the small cove instead
 SECONDS = {"new_sounds": 430}  # where the number of legs says nothing about how long it takes
 
 
@@ -47,38 +50,67 @@ def note(kind, text):
     print(f"::{kind}::{text}", flush=True)
 
 
-def walk(program, route):
-    home = os.path.abspath(f"walked/{name(route)}")
+def run(program, what, area, **asked):
+    """One world without drawing. What it ended with, what it said, and how long it took."""
+    home, log = os.path.abspath(f"walked/{what}"), f"walked/{what}.log"
     os.makedirs(home)
     env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
-    env |= {"BEVY_ASSET_ROOT": os.getcwd(), "MINDTIDE_BLIND": "1", "MINDTIDE_AREA": json.load(open(route))["area"], "MINDTIDE_ROUTE": route,
-            "MINDTIDE_SERVER": "http://127.0.0.1:9", "NO_COLOR": "1", "RUST_LOG": "error,bevy_extract=off",
-            "XDG_CACHE_HOME": home, "XDG_CONFIG_HOME": home, "XDG_STATE_HOME": home}
-    began, log = time.time(), f"walked/{name(route)}.log"
+    env |= {"BEVY_ASSET_ROOT": os.getcwd(), "MINDTIDE_BLIND": "1", "MINDTIDE_AREA": area, "MINDTIDE_SERVER": "http://127.0.0.1:9",
+            "NO_COLOR": "1", "RUST_LOG": "error,bevy_extract=off", "XDG_CACHE_HOME": home, "XDG_CONFIG_HOME": home, "XDG_STATE_HOME": home, **asked}
+    began, longest = time.time(), LONGEST if "MINDTIDE_ROUTE" in asked else 3 * LONGEST
     with open(log, "w") as out:
         try:
-            code = subprocess.run([program], env=env, stdout=out, stderr=subprocess.STDOUT, timeout=LONGEST).returncode
+            code = subprocess.run([program], env=env, stdout=out, stderr=subprocess.STDOUT, timeout=longest).returncode
         except subprocess.TimeoutExpired:
-            code = "stopped after %d s" % LONGEST
-    said = open(log, errors="replace").read()
-    good = code == 0 and re.search(r"^\d+ legs, 0 failed$", said, re.M)
-    print(f"{'ok  ' if good else 'FAIL'} {name(route)} {time.time() - began:.0f} s", flush=True)
+            code = f"stopped after {longest} s"
+    return code, open(log, errors="replace").read(), time.time() - began
+
+
+def judge(what, code, said, took, good, telling):
+    print(f"{'ok  ' if good else 'FAIL'} {what} {took:.0f} s", flush=True)
     if not good:
-        why = [l for l in said.splitlines() if re.match(r"FAIL|\d+ legs", l) or "panicked" in l] or said.splitlines()[-12:]
-        note("error", f"{name(route)} (ended with {code})\n" + "\n".join(why))
+        lines = said.splitlines()
+        why = [l for l in lines if re.match(telling, l) or "panicked" in l or WRONG in l] or lines[-12:]
+        note("error", f"{what} (ended with {code})\n" + "\n".join(why))
     return bool(good)
+
+
+def walk(program, route):
+    code, said, took = run(program, name(route), json.load(open(route))["area"], MINDTIDE_ROUTE=route)
+    good = code == 0 and WRONG not in said and re.search(r"^\d+ legs, 0 failed$", said, re.M)
+    return judge(name(route), code, said, took, good, r"FAIL|\d+ legs")
+
+
+def sieve(program, lot):
+    first, end = lot
+    asked = {"MINDTIDE_SIEVE": "2", "MINDTIDE_SIEVE_FROM": str(first)} | ({"MINDTIDE_SIEVE_TO": str(end)} if end < SQUARES else {})
+    code, said, took = run(program, f"squares-{first}-{end}", "island_cove", **asked)
+    last = re.search(r"^SIEVE ([1-9]\d*) walkers, 0 fell through.*, 0 squares never came$", said, re.M)
+    good = code == 0 and WRONG not in said and last
+    if good:
+        print(last[0])
+    return judge(f"squares {first} to {end}", code, said, took, good, "FELL|SIEVE")
 
 
 def main():
     if sys.argv[1:] == ["list"]:
         return print("\n".join(f"{long(r):4} {r}" for r in routes()))
-    program, part, parts = os.path.abspath(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
-    mine = share(part, parts)
+    how, program, part, parts = sys.argv[1], os.path.abspath(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+    if how == "sieve":
+        if not os.path.exists("src/sieve.rs") or "MINDTIDE_SIEVE_TO" not in open("src/sieve.rs").read():
+            return note("warning", "NOT walked: this version cannot go over a part of the island, src/sieve.rs is missing or older")
+        lots = parts * AT_ONCE
+        cuts = [SQUARES * k // lots for k in range(lots + 1)]
+        mine, one, called = list(zip(cuts, cuts[1:]))[part * AT_ONCE:][:AT_ONCE], sieve, "stretches of the island"
+    elif how == "walk":
+        mine, one, called = share(part, parts), walk, "walks"
+    else:
+        sys.exit(__doc__)
     os.makedirs("walked")
     began = time.time()
     with ThreadPoolExecutor(AT_ONCE) as two:
-        good = list(two.map(lambda r: walk(program, r), mine))
-    note("notice" if all(good) else "error", f"part {part + 1} of {parts}: {sum(good)} of {len(good)} walks passed in {(time.time() - began) / 60:.0f} min")
+        good = list(two.map(lambda what: one(program, what), mine))
+    note("notice" if all(good) else "error", f"part {part + 1} of {parts}: {sum(good)} of {len(good)} {called} passed in {(time.time() - began) / 60:.0f} min")
     sys.exit(not all(good) or not good)
 
 
