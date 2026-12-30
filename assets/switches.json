@@ -1,11 +1,12 @@
 {
-  "one_half": { "on": true, "what": "on a processor in two halves the threads that make the pictures stay on one of them, where they wait less for each other; off: spread over all of it" },
+  "one_half": { "on": false, "what": "on a processor in two halves the threads that make the pictures stay on one of them, where they wait less for each other; off: spread over all of it" },
   "pale_fire": { "on": true, "what": "a fire that is only embers in the daylight throws no moving shadows; off: it throws them all day, as before" },
   "blocks": { "on": true, "reload": true, "what": "shapes lie on the card in small blocks that are never copied, so that no picture comes late while walking; read when the game starts" },
   "boardwalk": { "on": true, "reload": true, "what": "the boardwalk over the island's dunes and its two old posts" },
   "bracken": { "on": false, "reload": true, "what": "the fern under the pines; its numbers are in recipes/bracken.json" },
   "build": { "on": true, "what": "build mode: M places, moves and takes away things while the game runs; what was placed stands either way" },
   "camp": { "on": true, "reload": true, "what": "the camp on the knoll over the eastern sea: the tent and what is in it, and the kettle; the fire itself is part of the island" },
+  "lamplit_ground": { "on": true, "what": "the ground is lit by fire and lanterns only while one of them may be in sight, which is faster; off: always" },
   "early_meadows": { "on": true, "reload": true, "what": "grass grows on threads of its own and further ahead, the long blades first, so that whoever flies low does not see bare ground; off: as before" },
   "fishing_boat": { "on": true, "reload": true, "what": "the old fisherman's boat at anchor in the east bay" },
   "fisherman": { "on": true, "reload": true, "what": "the old fisherman who sits on his boat and mends a net" },

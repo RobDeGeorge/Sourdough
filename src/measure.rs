@@ -33,7 +33,7 @@ pub struct MeasurePlugin;
 
 impl Plugin for MeasurePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(RenderDiagnosticsPlugin).add_systems(Last, (card, whose)).add_systems(PostUpdate, leave_out.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
+        app.add_plugins(RenderDiagnosticsPlugin).add_systems(Last, (card, whose, late)).add_systems(PostUpdate, leave_out.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, corners.in_set(RenderSystems::Cleanup));
             render.add_systems(
@@ -41,6 +41,26 @@ impl Plugin for MeasurePlugin {
                 (goes::<Opaque3dPrepass>, goes::<AlphaMask3dPrepass>, goes::<Shadow>, goes::<Opaque3d>, goes::<AlphaMask3d>, sorted).in_set(RenderSystems::Cleanup),
             );
         }
+    }
+}
+
+/// Whether all paint is sorted as it was before each kind had a shader of its own: `MEASURE_OLD_KINDS`, with the old shaders.
+pub fn old_kinds() -> bool {
+    static OLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OLD.get_or_init(|| std::env::var_os("MEASURE_OLD_KINDS").is_some())
+}
+
+/// Every ten seconds from the start on: how many pictures there were, how many came later than 33 ms, and the longest.
+fn late(time: Res<Time<Real>>, mut so_far: Local<(u32, u32, f32, u32)>) {
+    let took = time.delta_secs() * 1000.0;
+    let (all, late, longest, tens) = &mut *so_far;
+    *all += 1;
+    *late += u32::from(took > 33.3);
+    *longest = longest.max(took);
+    let now = (time.elapsed_secs() / 10.0) as u32;
+    if now > *tens {
+        println!("LATE to {} s: {late} of {all} pictures over 33 ms, longest {longest:.0}", now * 10);
+        (*all, *late, *longest, *tens) = (0, 0, 0.0, now);
     }
 }
 

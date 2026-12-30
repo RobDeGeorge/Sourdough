@@ -29,6 +29,7 @@ mod edges;
 mod fire;
 mod bed;
 mod fire_view;
+mod lamplit;
 pub mod flight;
 mod footprints;
 mod geometry;
@@ -157,6 +158,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(edges::EdgesPlugin);
         app.add_plugins(fire::FirePlugin);
         app.add_plugins(bed::BedPlugin);
+        app.add_plugins(lamplit::LamplitPlugin);
         app.add_plugins(fire_view::FireViewPlugin);
         app.add_plugins(footprints::FootprintsPlugin);
         app.add_plugins(geometry::GeometryPlugin);

@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 
-use super::painted::{LandPaint, PRINTS, Painted};
+use super::painted::{LandPaint, Painted};
 use crate::player::Player;
 use crate::player::motion::Motion;
 use crate::state::AppState;
@@ -47,7 +47,7 @@ fn tread(
     let at = feet.xz() + way.perp() * side;
     for land in &land.0 {
         if let Some(mut paint) = painted.get_mut(land) {
-            paint.extension.surface.prints[steps.count % PRINTS] = Vec4::new(at.x, at.y, way.x, way.y);
+            paint.extension.surface.tread(steps.count, Vec4::new(at.x, at.y, way.x, way.y));
         }
     }
     steps.count += 1;
