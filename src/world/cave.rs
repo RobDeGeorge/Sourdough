@@ -17,6 +17,7 @@ use super::origin::Origin;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::seats::Seat;
 use super::tiles::{Land, Plan, Raw};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToUi;
 use crate::player::PlayerCamera;
@@ -147,7 +148,7 @@ fn set_down(
     // The landing is level: the height a little before the mouth is that of its sill.
     let (Some(gltf), Some(sill)) = (gltfs.get(&coming.0), land.spot(plan, &raws, at + Vec2::Y * 2.0)) else { return };
     let here = origin.here(IVec2::ZERO) + at;
-    let whole = commands.spawn((InArea, Name::new("Cave"), super::rain::Shelter(Vec3::new(-14.0, -6.0, -40.0), Vec3::new(14.0, 4.5, -1.5)), Switch::new("cave"), Transform::from_xyz(here.x, sill.high, here.y), Visibility::default())).id();
+    let whole = commands.spawn(((InArea, Layer::Rocks), Name::new("Cave"), super::rain::Shelter(Vec3::new(-14.0, -6.0, -40.0), Vec3::new(14.0, 4.5, -1.5)), Switch::new("cave"), Transform::from_xyz(here.x, sill.high, here.y), Visibility::default())).id();
     // Their corners say how much light gets there, where the ground's paint would put sand, turf and rock.
     let mut own = |extension| painted.add(Painted { base: StandardMaterial { fog_enabled: false, perceptual_roughness: 0.92, ..default() }, extension });
     let (stone, ash) = (own(PaintedLight::wet_stone(&area)), own(PaintedLight::new(&area, Kind::Plain)));
@@ -155,7 +156,7 @@ fn set_down(
     // One swims in it as in the ponds outside, so those have to know where it is, in the axes of the land.
     match serde_json::from_str::<Still>(POOL) {
         Ok(pool) => {
-            let sheet = (Mesh3d(sheets.add(brook::dark(&pool))), MeshMaterial3d(waters.add(BrookMaterial::new(&area))), NotShadowCaster);
+            let sheet = (Mesh3d(sheets.add(brook::dark(&pool))), MeshMaterial3d(waters.add(BrookMaterial::new(&area))), NotShadowCaster, super::layers::Layer::Water);
             commands.spawn((sheet, Transform::from_translation(pool.middle), VisibilityRange::abrupt(0.0, INSIDE), ChildOf(whole)));
             commands.entity(whole).insert(Hollow { pool: pool.middle });
             ponds.set_dark(pool.moved(Vec3::new(at.x, sill.high, at.y)));
