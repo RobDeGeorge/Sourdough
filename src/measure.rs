@@ -74,8 +74,13 @@ fn whose(
     things: Query<(&Mesh3d, &GlobalTransform, Option<&Aabb>, Option<&MeshMaterial3d<Painted>>)>,
     names: Query<&Name>,
     parents: Query<&ChildOf>,
+    lights: Query<(&PointLight, Option<&Name>, &GlobalTransform)>,
 ) {
     let (Some(_), Ok((sees, eye))) = (fresh(&mut was), eye.single()) else { return };
+    // Each of these has what stands round it drawn six times over.
+    for (light, name, at) in lights.iter().filter(|l| l.0.shadow_maps_enabled) {
+        println!("SHADOWS from {} at {:.1}, {:.0} lumens, {:.1} m away", name.map_or("a light", |n| n.as_str()), at.translation(), light.intensity, at.translation().distance(eye.translation()));
+    }
     let mut seen = Vec::new();
     for &e in sees.get(std::any::TypeId::of::<Mesh3d>()) {
         let Ok((mesh, at, bounds, paint)) = things.get(e) else { continue };

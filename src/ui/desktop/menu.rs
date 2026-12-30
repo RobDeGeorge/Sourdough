@@ -15,7 +15,7 @@ use super::look::{Act, Theme, ink, next_theme, rim, gold, muted, glass, pearl, b
 use super::place::{compass, whereabouts};
 use super::{Panel, sky};
 use crate::graphics::CHOICES;
-use crate::messages::{ToGame, ToUi};
+use crate::messages::{Click, ToGame, ToUi, ui_sound};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -133,6 +133,7 @@ enum Item {
     Compass,
     Fps,
     FullScreen,
+    Sounds,
     /// Which colours: only with the terminal look.
     Theme,
     Level,
@@ -180,6 +181,7 @@ fn items(page: Page) -> Vec<Item> {
             Item::Compass,
             Item::Fps,
             Item::FullScreen,
+            Item::Sounds,
         ],
         Page::Graphics => std::iter::once(Item::Level).chain((0..CHOICES.len()).filter(|i| CHOICES[*i].ready).map(Item::Graphic)).collect(),
         Page::Keys | Page::Board | Page::Notes => vec![],
@@ -323,7 +325,7 @@ impl Plugin for MenuPlugin {
             .add_systems(Startup, setup)
             .add_systems(Update, ((rebuild, tiles::fit, tiles::paint).chain().after(paint), tiles::remember, tiles::blur.after(super::press_keys)))
             .add_systems(Update, (hear, sky::name, keys.before(super::press_keys), (fill, paint).chain().after(super::press_keys), speed))
-            .add_systems(PostUpdate, (mouse, wheel, show_bars).chain().after(UiSystems::PostLayout));
+            .add_systems(PostUpdate, (mouse, wheel, show_bars, heard).chain().after(UiSystems::PostLayout));
     }
 }
 
@@ -436,10 +438,93 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
         Item::Compass => kept.compass = !kept.compass,
         Item::Fps => kept.fps = !kept.fps,
         Item::FullScreen => kept.full_screen = !kept.full_screen,
+        Item::Sounds => kept.menu_sounds = !kept.menu_sounds,
         Item::Theme => kept.theme = next_theme(&kept.theme, step >= 0.0).into(),
         Item::Level => kept.graphics.turn(step >= 0.0),
         Item::Graphic(i) => kept.graphics.step(&CHOICES[*i], step >= 0.0),
     }
+}
+
+/// What can be heard to change in the open menu: page, line, the slider of that line, the mode, and all that is kept.
+#[derive(Clone, PartialEq)]
+struct Shown {
+    page: Page,
+    row: usize,
+    slider: Option<(Knob, f32)>,
+    /// Nothing happens here by pressing left or right.
+    stiff: bool,
+    mode: &'static str,
+    kept: Kept,
+}
+
+impl Shown {
+    fn of(menu: &Menu, kept: &Kept, heading: &Heading, now: f32) -> Self {
+        let item = menu.items.get(menu.row);
+        let slider = match item {
+            Some(Item::Slide(knob, _)) => Some((*knob, value(*knob, kept, heading, now))),
+            _ => None,
+        };
+        // These go on by themselves, whether or not somebody is at the menu.
+        let kept = Kept { hour: 0.0, day: 0, heard: 0, lamps: default(), ..kept.clone() };
+        Self { page: menu.page, row: menu.row, slider, stiff: matches!(item, Some(Item::Do(..) | Item::Travel { .. })), mode: menu.mode, kept }
+    }
+
+    /// What one hears as it becomes `to`; `side`: left or right was pressed.
+    fn heard(&self, to: &Self, side: bool) -> Option<Click> {
+        if self.page != to.page {
+            return Some(if to.page == Page::Main { Click::Back } else { Click::Choose });
+        }
+        if self.row != to.row {
+            return Some(Click::Hover);
+        }
+        if let (Some((knob, was)), Some((_, now))) = (self.slider, to.slider) {
+            let (least, most, _) = knob.range();
+            // The hour goes on by itself: so little is no hand on the slider.
+            let moved = if knob == Knob::Hour { (now - was).abs() > 0.04 } else { now != was };
+            return if moved { Some(Click::Slide((now - least) / (most - least))) } else { side.then_some(Click::No) };
+        }
+        if self.kept != to.kept || self.mode != to.mode {
+            return Some(Click::Choose);
+        }
+        (side && to.stiff).then_some(Click::No)
+    }
+}
+
+/// What the menu sounds like: told by what has changed in it, so keys and mouse are heard alike (note 113).
+fn heard(
+    panel: Res<Panel>,
+    menu: Res<Menu>,
+    kept: Res<Kept>,
+    heading: Res<Heading>,
+    time: Res<Time<Real>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut was: Local<Option<Shown>>,
+    mut open: Local<Option<bool>>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    let now_open = matches!(*panel, Panel::Paused);
+    // The menu may be open before the game is there: that is not heard.
+    if open.replace(now_open).is_some_and(|before| before != now_open) {
+        // Shut for another page or the console is a choice, else it is the way back.
+        ui.write(ui_sound(match &*panel {
+            Panel::Paused => Click::Open,
+            Panel::None => Click::Shut,
+            _ => Click::Choose,
+        }));
+        if matches!(*panel, Panel::None) {
+            ui.write(ui_sound(Click::Back));
+        }
+    }
+    if !now_open {
+        *was = None;
+        return;
+    }
+    let now = Shown::of(&menu, &kept, &heading, time.elapsed_secs());
+    let side = keys.any_just_pressed([KeyCode::ArrowLeft, KeyCode::ArrowRight]);
+    if let Some(kind) = was.as_ref().and_then(|was| was.heard(&now, side)) {
+        ui.write(ui_sound(kind));
+    }
+    *was = Some(now);
 }
 
 fn value(knob: Knob, kept: &Kept, heading: &Heading, now: f32) -> f32 {
@@ -731,6 +816,7 @@ fn paint(
             Item::Compass => "Compass and Place".into(),
             Item::Fps => "Frames a Second".into(),
             Item::FullScreen => "Full Screen (F11)".into(),
+            Item::Sounds => "Menu Sounds".into(),
             Item::Theme => "Theme".into(),
             Item::Level => "All of It".into(),
             Item::Graphic(i) => CHOICES[*i].name.into(),
@@ -751,6 +837,7 @@ fn paint(
             Some(Item::Compass) => on(kept.compass),
             Some(Item::Fps) => on(kept.fps),
             Some(Item::FullScreen) => on(kept.full_screen),
+            Some(Item::Sounds) => on(kept.menu_sounds),
             Some(Item::Theme) => format!("< {} >", kept.theme),
             Some(Item::Level) => format!("< {} >", kept.graphics.level.name()),
             Some(Item::Graphic(i)) => kept.graphics.words(&CHOICES[*i]),
@@ -832,6 +919,37 @@ mod tests {
     }
 
     #[test]
+    fn the_menu_is_heard_only_when_somebody_does_something() {
+        let (mut menu, mut kept, heading) = (Menu::default(), Kept::default(), Heading::default());
+        for page in [Page::Main, Page::Settings, Page::Graphics] {
+            menu.turn_to(page);
+            for row in 0..menu.items.len() {
+                menu.row = row;
+                let before = Shown::of(&menu, &kept, &heading, 0.0);
+                // The clock goes on, a lamp goes out, Claude says something.
+                kept.hour += 0.01;
+                kept.day += 1;
+                kept.heard += 1;
+                kept.lamps.insert(format!("{page:?}{row}"), false);
+                assert_eq!(before.heard(&Shown::of(&menu, &kept, &heading, 0.02), false), None, "{page:?} {row}");
+            }
+        }
+        menu.turn_to(Page::Settings);
+        let before = Shown::of(&menu, &kept, &heading, 0.0);
+        kept.sensitivity = Knob::Sensitivity.range().1;
+        assert_eq!(before.heard(&Shown::of(&menu, &kept, &heading, 0.0), true), Some(Click::Slide(1.0)));
+        let before = Shown::of(&menu, &kept, &heading, 0.0);
+        assert_eq!(before.heard(&before.clone(), true), Some(Click::No), "at its end");
+        menu.row = menu.items.len() - 1;
+        let line = Shown::of(&menu, &kept, &heading, 0.0);
+        assert_eq!(before.heard(&line, false), Some(Click::Hover));
+        kept.menu_sounds = false;
+        assert_eq!(line.heard(&Shown::of(&menu, &kept, &heading, 0.0), false), Some(Click::Choose));
+        menu.turn_to(Page::Main);
+        assert_eq!(line.heard(&Shown::of(&menu, &kept, &heading, 0.0), false), Some(Click::Back));
+    }
+
+    #[test]
     fn there_is_always_a_way_out_on_the_first_page() {
         let items = items(Page::Main);
         assert_eq!(items.first(), Some(&Item::Do(Act::Resume, "Resume")));
@@ -896,6 +1014,31 @@ mod tests {
         assert!(node.scroll_position.y > 40.0);
         let seen = world.query_filtered::<&Visibility, With<ScrollBar>>().single(world).unwrap();
         assert_eq!(*seen, Visibility::Inherited);
+    }
+
+    #[test]
+    fn the_clock_alone_is_not_heard_in_the_menu() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<Menu>()
+            .init_resource::<Kept>()
+            .init_resource::<Heading>()
+            .insert_resource(Panel::Paused)
+            .add_message::<ToUi>()
+            .add_systems(Update, heard);
+        let clicks = |app: &mut App| {
+            app.update();
+            app.world_mut().resource_mut::<Messages<ToUi>>().drain().filter(|m| matches!(m, ToUi::Click(_))).count()
+        };
+        clicks(&mut app);
+        for i in 0..5 {
+            let mut kept = app.world_mut().resource_mut::<Kept>();
+            (kept.hour, kept.day) = (19.0 + i as f32 * 0.1, i);
+            assert_eq!(clicks(&mut app), 0);
+        }
+        app.world_mut().resource_mut::<Kept>().dot = false;
+        assert_eq!(clicks(&mut app), 1);
     }
 
     #[test]
