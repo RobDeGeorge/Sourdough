@@ -481,7 +481,7 @@ mod tests {
                 .init_resource::<super::super::look::Theme>()
                 .insert_resource(super::super::Panel::None)
                 .add_systems(Startup, |mut commands: Commands| {
-                    commands.spawn((PlayerCamera, Camera3d::default(), bevy::ui::IsDefaultUiCamera));
+                    commands.spawn((PlayerCamera::default(), Camera3d::default(), bevy::ui::IsDefaultUiCamera));
                     commands.spawn((Corner, Node { position_type: PositionType::Absolute, right: px(20), bottom: px(10), width: px(60), height: px(40), ..default() }));
                     commands.spawn((Letters, Text::new("The 8 and the e, side by side"), super::super::look::font(13.0)));
                 })
@@ -517,11 +517,12 @@ mod tests {
                     let case = format!("{wide}x{high} at {dots}, {:?} {} step {step}", graphics.level, graphics.sharp);
                     assert!((node.size - Vec2::new(60.0, 40.0) * letters).abs().max_element() < 1.5, "{case}: {} instead of {}", node.size, Vec2::new(60.0, 40.0) * letters);
                     assert!(node.contains_point(*place, mouse), "{case}: a click at {mouse} falls beside, it is at {}", place.translation);
+                    let size = node.size;
                     // Every letter as large and in the same place, dot for dot.
                     let text = world.query_filtered::<&bevy::text::TextLayoutInfo, With<Letters>>().single(world).unwrap();
                     let drawn: Vec<_> = text.glyphs.iter().map(|g| (g.position.to_array(), g.atlas_info.rect.size().to_array())).collect();
                     assert!(!drawn.is_empty(), "{case}: no letters");
-                    let now = (node.size, drawn);
+                    let now = (size, drawn);
                     assert!(*first.get_or_insert_with(|| now.clone()) == now, "{case}: the letters are others than on Medium");
                     // They are drawn into the window itself, never into the world's picture.
                     let over: Vec<_> = world.query_filtered::<&RenderTarget, With<bevy::ui::IsDefaultUiCamera>>().iter(world).collect();
