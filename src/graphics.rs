@@ -193,7 +193,7 @@ pub const CHOICES: [Choice; 9] = [
         name: "Water",
         costs: "Costs most at the stream and the shore",
         steps: &[(0.0, "by itself"), (1.0, "simple"), (2.0, "normal"), (3.0, "full")],
-        ready: false,
+        ready: true,
     },
     Choice {
         what: What::Frames,
