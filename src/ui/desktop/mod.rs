@@ -271,7 +271,7 @@ fn press_keys(
         match (act, &mut *panel) {
             (Act::Resume, Panel::Paused) => *panel = Panel::None,
             (Act::OpenPerson, Panel::Paused | Panel::Bag) => *panel = Panel::Person,
-            (Act::OpenBag, Panel::None) if switches.as_ref().is_none_or(|s| s.on("bag")) => *panel = Panel::Bag,
+            (Act::OpenBag, Panel::None) if switches.as_ref().is_none_or(|switches| switches.on("bag")) => *panel = Panel::Bag,
             (Act::BackToStart, Panel::Paused) => {
                 game.write(ToGame::ReturnToSpawn);
                 *panel = Panel::None;

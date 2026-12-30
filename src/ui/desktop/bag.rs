@@ -164,7 +164,7 @@ fn takes(what: &str, hand: Option<&str>) -> ToGame {
 fn numbers(keys: Res<ButtonInput<KeyCode>>, panel: Res<Panel>, switches: Option<Res<Switches>>, kept: Res<Kept>, page: Res<Page>, mut game: MessageWriter<ToGame>) {
     if matches!(*panel, Panel::None)
         && !page.open
-        && switches.is_none_or(|s| s.on("bag"))
+        && switches.is_none_or(|switches| switches.on("bag"))
         && let Some(what) = digit(&keys).and_then(|n| kept.bag.numbers[n].as_deref())
     {
         game.write(takes(what, page.hand.as_deref()));
