@@ -1,7 +1,7 @@
 """HEADSTRONG. The trailer of a very large film about one robot, until something comes loose."""
 from kit import *
 
-f = Film(__file__, bpm=120)
+f = Film(__file__, bpm=120, size="1280x720")
 X, Y, Z = -2.0, 1.05, -14.7      # where he stands, on the end of the dock; he looks ashore, the sun goes down behind him
 SUN = 19.75
 look = dict(bars=1, corners=0.4, warmth=0.08, colour=1.1, exposure=0.35)

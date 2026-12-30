@@ -3,7 +3,7 @@ The music is the owner's own dubstep (sound/bench/songs/dubstep.json) from its f
 from kit import *
 
 SONG = json.loads((Path(__file__).resolve().parents[2] / "sound/bench/songs/dubstep.json").read_text())
-f = Film(__file__, bpm=140)
+f = Film(__file__, bpm=140, size="1280x720")
 B = f.beat(1)                    # 0.4286 s
 BAR = 4 * B
 DROP = 9 * BAR                   # 15.43 s

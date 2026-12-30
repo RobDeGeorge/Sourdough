@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cut a film together: films/make.py films/01-hero [--size 1280x720] [--draw]
+"""Cut a film together: films/make.py films/01-hero [--size 1080x1920] [--draw]
 
 Takes the pictures and the sound of every shot from target/films/<name>/pictures (`scripts/film`; with --draw it draws what
 is missing or has changed), works out the music from score.json, and lays all of it together: target/films/<name>/<name>.mp4
@@ -12,13 +12,14 @@ HERE = Path(__file__).resolve().parent.parent
 R = 48000
 a = argparse.ArgumentParser()
 a.add_argument("film", type=Path)
-a.add_argument("--size", default="1280x720")
+a.add_argument("--size", help="the film's own, if not said")
 a.add_argument("--draw", action="store_true")
 a.add_argument("--sound", action="store_true", help="only the sound, no pictures")
 a = a.parse_args()
 film = a.film.resolve()
 subprocess.run([sys.executable, str(film / "film.py")], check=True, env={**__import__("os").environ, "PYTHONPATH": str(HERE / "films"), "PYTHONDONTWRITEBYTECODE": "1"})
 reel, plan = json.loads((film / "reel.json").read_text()), json.loads((film / "cuts.json").read_text())
+a.size = a.size or plan["size"]
 out = HERE / "target/films" / film.name
 shots = out / "pictures"
 shots.mkdir(parents=True, exist_ok=True)

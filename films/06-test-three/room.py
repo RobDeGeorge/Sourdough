@@ -1,11 +1,12 @@
 """The white room of TEST 3, made of boxes: `python3 films/06-test-three/room.py` writes assets/things/test_room/test_room.glb.
 Six metres wide (x -3 to 3), four deep (z -4 to 0), 3.4 high, open to the camera at z = 0. Floor and ceiling are thick:
 whoever falls through them is hidden there."""
-import json, struct
+import json, struct, sys
 from pathlib import Path
 import numpy as np
 
 H = 3.4
+NARROW = "narrow" in sys.argv[1:]        # assets/things/test_cell/test_cell.glb instead, for the phone
 PAINTS = {  # base colour (linear), roughness, glow
     "Test_Tile": ((0.62, 0.64, 0.66), 0.42, None), "Test_Floor": ((0.34, 0.36, 0.385), 0.38, None), "Test_Seam": ((0.02, 0.022, 0.025), 0.8, None),
     "Test_Light": ((1, 1, 1), 0.5, (3.2, 3.4, 3.6)), "Test_Steel": ((0.20, 0.21, 0.23), 0.35, None), "Test_Red": ((0.5, 0.02, 0.015), 0.4, None), "Test_Pane": ((0.012, 0.02, 0.026), 0.08, None)}
@@ -61,31 +62,56 @@ def tiles(paint, a, at, us, vs, out, size=(1.0, 1.0), skip=()):
             box(paint, lo, hi, 0.012)
 
 
-# floor and ceiling, thick
-box("Test_Seam", (-3.6, -2.6, -4.6), (3.6, -0.03, 0.0))
-box("Test_Seam", (-3.6, H + 0.03, -4.6), (3.6, H + 2.9, 0.0))
-box("Test_Steel", (-3.62, -2.6, 0.0), (3.62, 0.0, 0.10), 0.02)
-box("Test_Steel", (-3.62, H, 0.0), (3.62, H + 2.9, 0.10), 0.02)
-tiles("Test_Floor", 1, 0.0, (-3, 3), (-4, 0), 1)
-lights = {(1, 1), (1, 2), (4, 1), (4, 2)}
-tiles("Test_Tile", 1, H, (-3, 3), (-4, 0), -1, skip=lights)
-for i, j in lights:
-    box("Test_Light", (-3 + i + 0.09, H - 0.004, -4 + j + (0.09 if j == 1 else 0.0)), (-3 + i + 0.91, H + 0.02, -4 + j + (1.0 if j == 1 else 0.91)))
-    box("Test_Steel", (-3 + i + 0.02, H + 0.005, -4 + j), (-3 + i + 0.98, H + 0.04, -4 + j + 1))
-# walls
-box("Test_Seam", (-3.6, -0.1, -4.6), (-3.03, H + 0.1, 0.0)); box("Test_Seam", (3.03, -0.1, -4.6), (3.6, H + 0.1, 0.0)); box("Test_Seam", (-3.6, -0.1, -4.6), (3.6, H + 0.1, -4.03))
-box("Test_Steel", (-3.62, 0, 0.0), (-3.0, H, 0.10), 0.02); box("Test_Steel", (3.0, 0, 0.0), (3.62, H, 0.10), 0.02)
-s = (1.0, H / 3)
-tiles("Test_Tile", 0, -3.0, (0, H), (-4, 0), 1, size=(H / 3, 1.0)); tiles("Test_Tile", 0, 3.0, (0, H), (-4, 0), -1, size=(H / 3, 1.0))
-tiles("Test_Tile", 2, -4.0, (-3, 3), (0, H), 1, size=s, skip={(4, 1), (5, 1)})
-# a window through which somebody may be watching
-box("Test_Steel", (1.02, H / 3 + 0.02, -4.05), (2.98, 2 * H / 3 - 0.02, -3.97), 0.02)
-box("Test_Pane", (1.12, H / 3 + 0.12, -4.0), (2.88, 2 * H / 3 - 0.12, -3.955))
-# a red lamp over it
-box("Test_Steel", (1.86, 2.42, -4.0), (2.14, 2.56, -3.93), 0.015); box("Test_Red", (1.90, 2.44, -3.96), (2.10, 2.54, -3.90), 0.02)
-# a skirting along the walls
-for lo, hi in (((-3, 0, -4), (3, 0.09, -3.96)), ((-3, 0, -4), (-2.96, 0.09, 0)), ((2.96, 0, -4), (3, 0.09, 0))):
-    box("Test_Steel", lo, hi, 0.01)
+if NARROW:
+    # Three tiles wide for an upright picture (x -1.8 to 1.8); as high and as deep as the other.
+    X = 1.8
+    box("Test_Seam", (-X - 1.2, -2.6, -4.6), (X + 1.2, -0.03, 0.0)); box("Test_Seam", (-X - 1.2, H + 0.03, -4.6), (X + 1.2, H + 2.9, 0.0))
+    box("Test_Steel", (-X - 1.2, -2.6, 0.0), (X + 1.2, 0.0, 0.10), 0.02); box("Test_Steel", (-X - 1.2, H, 0.0), (X + 1.2, H + 2.9, 0.10), 0.02)
+    t = (1.2, 1.0)
+    tiles("Test_Floor", 1, 0.0, (-X, X), (-4, 0), 1, size=t)
+    lights = {(0, 1), (0, 2), (2, 1), (2, 2)}
+    tiles("Test_Tile", 1, H, (-X, X), (-4, 0), -1, size=t, skip=lights)
+    for i, j in lights:
+        a = -X + 1.2 * i
+        box("Test_Light", (a + 0.12, H - 0.004, -4 + j + (0.09 if j == 1 else 0.0)), (a + 1.08, H + 0.02, -4 + j + (1.0 if j == 1 else 0.91)))
+        box("Test_Steel", (a + 0.02, H + 0.005, -4 + j), (a + 1.18, H + 0.04, -4 + j + 1))
+    for q in (-1, 1):
+        box("Test_Seam", (min(q * (X + 0.03), q * (X + 1.2)), -0.1, -4.6), (max(q * (X + 0.03), q * (X + 1.2)), H + 0.1, 0.0))
+        box("Test_Steel", (min(q * X, q * (X + 1.2)), 0, 0.0), (max(q * X, q * (X + 1.2)), H, 0.10), 0.02)
+        tiles("Test_Tile", 0, q * X, (0, H), (-4, 0), -q, size=(H / 3, 1.0))
+        box("Test_Steel", (min(q * X, q * (X - 0.04)), 0, -4), (max(q * X, q * (X - 0.04)), 0.09, 0), 0.01)
+    box("Test_Seam", (-X - 1.2, -0.1, -4.6), (X + 1.2, H + 0.1, -4.03))
+    tiles("Test_Tile", 2, -4.0, (-X, X), (0, H), 1, size=(1.2, H / 3), skip={(2, 1)})
+    box("Test_Steel", (0.62, H / 3 + 0.02, -4.05), (1.78, 2 * H / 3 - 0.02, -3.97), 0.02)
+    box("Test_Pane", (0.71, H / 3 + 0.11, -4.0), (1.69, 2 * H / 3 - 0.11, -3.955))
+    box("Test_Steel", (1.06, 2.42, -4.0), (1.34, 2.56, -3.93), 0.015); box("Test_Red", (1.10, 2.44, -3.96), (1.30, 2.54, -3.90), 0.02)
+    box("Test_Steel", (-X, 0, -4), (X, 0.09, -3.96), 0.01)
+else:
+    # floor and ceiling, thick
+    box("Test_Seam", (-3.6, -2.6, -4.6), (3.6, -0.03, 0.0))
+    box("Test_Seam", (-3.6, H + 0.03, -4.6), (3.6, H + 2.9, 0.0))
+    box("Test_Steel", (-3.62, -2.6, 0.0), (3.62, 0.0, 0.10), 0.02)
+    box("Test_Steel", (-3.62, H, 0.0), (3.62, H + 2.9, 0.10), 0.02)
+    tiles("Test_Floor", 1, 0.0, (-3, 3), (-4, 0), 1)
+    lights = {(1, 1), (1, 2), (4, 1), (4, 2)}
+    tiles("Test_Tile", 1, H, (-3, 3), (-4, 0), -1, skip=lights)
+    for i, j in lights:
+        box("Test_Light", (-3 + i + 0.09, H - 0.004, -4 + j + (0.09 if j == 1 else 0.0)), (-3 + i + 0.91, H + 0.02, -4 + j + (1.0 if j == 1 else 0.91)))
+        box("Test_Steel", (-3 + i + 0.02, H + 0.005, -4 + j), (-3 + i + 0.98, H + 0.04, -4 + j + 1))
+    # walls
+    box("Test_Seam", (-3.6, -0.1, -4.6), (-3.03, H + 0.1, 0.0)); box("Test_Seam", (3.03, -0.1, -4.6), (3.6, H + 0.1, 0.0)); box("Test_Seam", (-3.6, -0.1, -4.6), (3.6, H + 0.1, -4.03))
+    box("Test_Steel", (-3.62, 0, 0.0), (-3.0, H, 0.10), 0.02); box("Test_Steel", (3.0, 0, 0.0), (3.62, H, 0.10), 0.02)
+    s = (1.0, H / 3)
+    tiles("Test_Tile", 0, -3.0, (0, H), (-4, 0), 1, size=(H / 3, 1.0)); tiles("Test_Tile", 0, 3.0, (0, H), (-4, 0), -1, size=(H / 3, 1.0))
+    tiles("Test_Tile", 2, -4.0, (-3, 3), (0, H), 1, size=s, skip={(4, 1), (5, 1)})
+    # a window through which somebody may be watching
+    box("Test_Steel", (1.02, H / 3 + 0.02, -4.05), (2.98, 2 * H / 3 - 0.02, -3.97), 0.02)
+    box("Test_Pane", (1.12, H / 3 + 0.12, -4.0), (2.88, 2 * H / 3 - 0.12, -3.955))
+    # a red lamp over it
+    box("Test_Steel", (1.86, 2.42, -4.0), (2.14, 2.56, -3.93), 0.015); box("Test_Red", (1.90, 2.44, -3.96), (2.10, 2.54, -3.90), 0.02)
+    # a skirting along the walls
+    for lo, hi in (((-3, 0, -4), (3, 0.09, -3.96)), ((-3, 0, -4), (-2.96, 0.09, 0)), ((2.96, 0, -4), (3, 0.09, 0))):
+        box("Test_Steel", lo, hi, 0.01)
 
 data, views, access, mats, prims = b"", [], [], [], []
 
@@ -118,7 +144,7 @@ head = json.dumps(dict(asset=dict(version="2.0"), extensionsUsed=["KHR_materials
                        materials=mats, accessors=access, bufferViews=views, buffers=[dict(byteLength=len(data) + (-len(data) % 4))])).encode()
 head += b" " * (-len(head) % 4)
 data += b"\0" * (-len(data) % 4)
-out = Path(__file__).resolve().parents[2] / "assets/things/test_room/test_room.glb"
+out = Path(__file__).resolve().parents[2] / ("assets/things/test_cell/test_cell.glb" if NARROW else "assets/things/test_room/test_room.glb")
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_bytes(struct.pack("<III", 0x46546C67, 2, 28 + len(head) + len(data)) + struct.pack("<II", len(head), 0x4E4F534A) + head + struct.pack("<II", len(data), 0x004E4942) + data)
 print(out, sum(len(s[2]) // 3 for s in shapes.values()), "triangles")

@@ -3,7 +3,7 @@ The music is the owner's own (sound/bench/songs/boss_battle.json) from its bar 1
 from kit import *
 
 SONG = json.loads((Path(__file__).resolve().parents[2] / "sound/bench/songs/boss_battle.json").read_text())
-f = Film(__file__, bpm=150)
+f = Film(__file__, bpm=150, size="1280x720")
 BAR = f.beat(4)                     # 1.6 s
 FIRST = 16
 look = dict(bars=1, corners=0.4, colour=1.12)

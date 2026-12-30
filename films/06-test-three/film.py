@@ -2,7 +2,7 @@
 Who falls through the floor comes out of the ceiling: he is there twice or three times, one ceiling apart, and the slabs hide the rest."""
 from kit import *
 
-f = Film(__file__, bpm=144)
+f = Film(__file__, bpm=144, size="1280x720")
 B = f.beat(1)                       # 0.41667 s
 O = (-40.0, 60.0, -150.0)           # the middle of the open side of the room, over the sea
 H = 3.4

@@ -1,7 +1,7 @@
 """WAIT FOR ME. Somebody flies off, somebody stays on the dock. D major, slow."""
 from kit import *
 
-f = Film(__file__, bpm=60)
+f = Film(__file__, bpm=60, size="1280x720")
 X, Y, Z = -2.0, 1.05, -15.0     # the end of the dock; he looks out to sea, -z
 soft = dict(bars=1, corners=0.35)
 arms = dict(left=[[0, -0.40, 0.84, -0.14, 1]], right=[[0, 0.40, 0.84, -0.14, 1]])

@@ -13,7 +13,7 @@ a = argparse.ArgumentParser()
 a.add_argument("film", type=Path)
 a.add_argument("--only", default="")
 a.add_argument("--every", type=int, default=1)
-a.add_argument("--size", default="1280x720")
+a.add_argument("--size", help="the film's own, if not said")
 a.add_argument("--each", type=int, default=0, help="a quick look: this many pictures of every shot, and the world leaps between them")
 a.add_argument("--area", default="twinmoon_cove")
 a.add_argument("--program", default=str(HERE / "target/debug/mindtide"))
@@ -21,6 +21,9 @@ a = a.parse_args()
 
 film = a.film.resolve()
 reel = json.loads((film / "reel.json").read_text())
+if not a.size:
+    cuts = film / "cuts.json"
+    a.size = json.loads(cuts.read_text()).get("size", "1280x720") if cuts.exists() else "1280x720"
 names = [s["name"] for s in reel["shots"] if not a.only or s["name"] in a.only.split(",")]
 if not names:
     sys.exit("no such shot")

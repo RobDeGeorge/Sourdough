@@ -21,7 +21,9 @@ WIDE = dict(fov=1, roll=1, hour=1, shake=1, pace=1, beacon=1, exposure=1, colour
 
 
 class Film:
-    def __init__(self, where, area="island_cove", rate=24, bpm=60):
+    def __init__(self, where, area="island_cove", rate=24, bpm=60, size="1080x1920"):
+        """Upright, for a phone, unless told otherwise. `fov` is up and down; from side to side an upright picture sees 9/16 of it."""
+        self.size = size
         self.where = Path(where).resolve().parent
         self.area, self.rate, self.bpm = area, rate, bpm
         self.shots, self.cuts, self.tracks, self.ride, self.push = [], [], {}, None, 1.0
@@ -91,7 +93,7 @@ class Film:
             ride = self.ride or [[0, 1], [bars, 1]]
             song = dict(name=self.where.name, bpm=self.bpm, bars=round(bars, 3), push=self.push, ride=[[round(b, 4), v] for b, v in ride], tracks=list(self.tracks.values()))
             (self.where / "score.json").write_text(json.dumps(song))
-        (self.where / "cuts.json").write_text(json.dumps(dict(rate=self.rate, level=self.level, music=getattr(self, "music", 1.0), cuts=self.cuts)))
+        (self.where / "cuts.json").write_text(json.dumps(dict(rate=self.rate, size=self.size, level=self.level, music=getattr(self, "music", 1.0), cuts=self.cuts)))
 
 
 def ease(t):

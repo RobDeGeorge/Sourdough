@@ -1,7 +1,7 @@
 """THE LIGHT. The great light comes round every few seconds, and shows the dock. What it shows is never where it was."""
 from kit import *
 
-f = Film(__file__, bpm=60)
+f = Film(__file__, bpm=60, size="1280x720")
 DECK = 1.05
 EYE = [-2.0, 2.62, -14.6]             # on the end of the dock, looking ashore
 night = dict(hour=0.9, bars=1, corners=0.7, exposure=0.45, colour=0.75, warmth=-0.12)

@@ -2,7 +2,7 @@
 import sys
 from kit import *
 
-f = Film(__file__, bpm=72)
+f = Film(__file__, bpm=72, size="1280x720")
 B = f.beat(1)                                # 0.8333 s
 look = dict(bars=1, corners=0.45)
 BACK = [0, 1.505, -0.02, 0, math.pi, 0]
