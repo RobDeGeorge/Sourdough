@@ -201,7 +201,7 @@ impl Solids<'_, '_, '_> {
 
     /// Slide along whatever is in the way. With `wall_steep`, slopes too steep
     /// to walk act as upright walls, so pushing at one does not climb it.
-    pub(super) fn slide(&self, from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
+    pub(crate) fn slide(&self, from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
         self.slide_past(&[], from, vel, dt, wall_steep)
     }
 

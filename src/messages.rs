@@ -272,7 +272,8 @@ pub enum ToUi {
     Ship { state: Option<&'static str> },
     /// The ship's engines, ten times a second while they run. `power`, `burn`
     /// (the long flame) and `near` are 0..1; `way` points to her from the player's head. `boost`: the long flame is asked for; that is told at once.
-    Engine { power: f32, burn: f32, speed: f32, high: f32, near: f32, way: [f32; 3], aboard: bool, inside: bool, boost: bool },
+    /// `throttle`, -1..1: what the pilot asks ahead. `roll`, -1..1: how fast she rolls, left to right.
+    Engine { power: f32, burn: f32, speed: f32, high: f32, near: f32, way: [f32; 3], aboard: bool, inside: bool, boost: bool, throttle: f32, roll: f32 },
     /// A `seat` within reach, `seated`, or none.
     Seat { state: Option<&'static str> },
     /// A door within reach that is `shut` or `open`, or none.
