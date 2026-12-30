@@ -10,6 +10,8 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 
+use super::strides::{self, Turned};
+
 pub const BONES: [&str; 27] = [
     "hips", "spine", "chest", "neck", "head", "upper_half_l", "upper_half_r", "upper_l", "fore_half_l", "fore_l", "hand_l", "upper_r", "fore_half_r", "fore_r", "hand_r", "thigh_half_l",
     "thigh_half_r", "thigh_l", "shin_half_l", "shin_l", "foot_l", "toe_l", "thigh_r", "shin_half_r", "shin_r", "foot_r", "toe_r",
@@ -42,6 +44,13 @@ const STEP_TAKES: f32 = 0.30;
 /// How far head and chest turn before the feet follow.
 const NECK_TURNS: f32 = 0.80;
 
+/// Where an ankle comes to, ahead and up, when its foot is tipped by so much: heel up about the ball, toes up about the heel.
+fn tipped(heel: f32, rest: &Places) -> (f32, f32) {
+    let (ankle, toe) = (rest[LEGS[0][4]], rest[LEGS[0][5]]);
+    let ball = if heel > 0.0 { ankle.z - toe.z } else { -0.05 };
+    (ball * (1.0 - heel.cos()) + ankle.y * heel.sin(), ball * heel.sin() - ankle.y * (1.0 - heel.cos()))
+}
+
 /// The world as one stands in it, this picture.
 #[derive(Clone, Copy, Debug)]
 pub struct Moment {
@@ -69,6 +78,19 @@ struct Foot {
     /// Where it was lifted.
     from: Vec3,
     from_yaw: f32,
+    /// How far from where a real one would be it was lifted.
+    off: Vec3,
+    /// How far through its way in the air it was when it was lifted: 0, but for somebody who changes their pace just then.
+    late: f32,
+    /// By which rules this step goes, real people's or the backward ones: settled when the foot is lifted, for the whole of it. Whoever goes
+    /// sideways and looks about would else change them in mid-air.
+    real: bool,
+    /// How nearly it has landed, 0 to 1: the hips begin to give before it stands.
+    comes: f32,
+    /// Whoever stops out of a run sets this foot down so far ahead, and brings it home when they stand.
+    braces: Vec3,
+    /// How far the heel was from where it should have been when something changed; it fades out.
+    heel_off: f32,
     /// It is set anew while one stands: how far that has come.
     step: Option<f32>,
     carries: bool,
@@ -76,7 +98,25 @@ struct Foot {
     heel: f32,
 }
 
+/// How somebody goes, beside how fast.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Manner {
+    /// Their steps, in parts of what others take at that speed.
+    pub steps: f32,
+    /// How much their arms swing.
+    pub arms: f32,
+    /// How far the back is bent, in radians at the shoulders.
+    pub bent: f32,
+}
+
+impl Manner {
+    pub const USUAL: Self = Self { steps: 1.0, arms: 1.0, bent: 0.0 };
+    /// Somebody of seventy or so, in good health.
+    pub const OLD: Self = Self { steps: 0.73, arms: 0.45, bent: 0.39 };
+}
+
 pub struct Gait {
+    pub manner: Manner,
     feet: [Foot; 2],
     phase: f32,
     /// Which way the hips look.
@@ -90,12 +130,67 @@ pub struct Gait {
     holds: [f32; 2],
     knees: f32,
     was: Option<Vec3>,
-    breath: f32,
+    pub breath: f32,
+    /// Goes as real people do, `strides.rs`; else as was worked out by eye.
+    pub real: bool,
+    /// 1 while one goes the way one looks, 0 backwards.
+    ahead: f32,
+    /// How much further back than in standing the hips are, because one leans.
+    sits_back: f32,
+    /// The foot that touched the ground in this picture, and where.
+    pub trod: Option<(usize, Vec3)>,
+    rests: Rests,
+    /// Which way and how fast one went last.
+    goes: Vec3,
+    /// Whether one was walking in the picture before.
+    went: bool,
+    /// The pace as hips, back and arms have it: they come after the legs.
+    easy: f32,
+    /// How far the hips give because a leg is too short.
+    sinks: f32,
+}
+
+/// Nobody stands on both legs for long. Measured on somebody who waits: `docs/people-facts.md` 6.
+#[derive(Clone, Copy, Debug, Default)]
+struct Rests {
+    /// How long one has stood still, and how long until the weight goes elsewhere.
+    still: f32,
+    hold: f32,
+    /// Where the weight goes: -1 on the left leg, 1 on the right; on its way; and where it is.
+    to: f32,
+    goes: f32,
+    on: f32,
+    times: u32,
+    /// 0 while one goes, 1 in standing.
+    eased: f32,
+}
+
+impl Rests {
+    fn step(&mut self, still: bool, dt: f32) {
+        self.still = if still { self.still + dt } else { 0.0 };
+        self.eased = towards(self.eased, if still { 1.0 } else { 0.0 }, 5.0, dt);
+        // At first on both legs, also for somebody who has only just been put there.
+        if self.still <= dt {
+            (self.to, self.hold) = (0.0, 2.5);
+        }
+        self.hold -= dt;
+        if self.hold < 0.0 {
+            self.times += 1;
+            let chance = |k: u32| ((self.times.wrapping_mul(2654435761) ^ k).wrapping_mul(1597334677) >> 16) as f32 / 65535.0;
+            // From one leg to the other or back on both; from both to either.
+            self.to = if self.to != 0.0 && chance(1) < 0.4 { 0.0 } else if self.to != 0.0 { -self.to } else if chance(2) < 0.5 { -1.0 } else { 1.0 };
+            self.hold = if self.to == 0.0 { 2.0 + 4.0 * chance(3) } else { 5.0 + 9.0 * chance(3) };
+        }
+        // It takes them about a second, with a soft beginning and end; whoever starts off is there at once.
+        let quick = if still { 4.5 } else { 11.0 };
+        self.goes = towards(self.goes, self.to, quick, dt);
+        self.on = towards(self.on, self.goes, quick, dt);
+    }
 }
 
 impl Default for Gait {
     fn default() -> Self {
-        Self { feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], knees: 0.0, was: None, breath: 0.0 }
+        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], knees: 0.0, was: None, breath: 0.0, real: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0 }
     }
 }
 
@@ -160,12 +255,40 @@ pub fn knee(hip: Vec3, ankle: Vec3, upper: f32, lower: f32, pole: Vec3) -> (Vec3
     (hip + way * along + side * out, hip + way * far)
 }
 
+/// How far ahead of the hips a foot is set down to stop out of a jog, in metres.
+const BRACES: f32 = 0.26;
+
+/// From the ankle to the tips of the toes.
+const TOES: f32 = 0.19;
+
+/// A place for a foot near `at` where its toes do not stand in the next step: a little further back, if need be.
+fn clear(at: Vec3, ahead: Vec3, ground: &dyn Fn(Vec3) -> (f32, Vec3)) -> (Vec3, Vec3) {
+    let (mut best, mut up) = (at.with_y(ground(at).0), ground(at).1);
+    for i in 0..6 {
+        let here = at - ahead * 0.04 * i as f32;
+        let (y, way) = ground(here);
+        if ground(here + ahead * TOES).0 - y < 0.09 {
+            (best, up) = (here.with_y(y), way);
+            break;
+        }
+    }
+    (best, up)
+}
+
 /// Left is -1, right 1.
 pub fn side(leg: usize) -> f32 {
     if leg == 0 { -1.0 } else { 1.0 }
 }
 
+/// So much of the way the shoulders go with the head.
+const FOLLOWS: f32 = 0.80;
+
 impl Gait {
+    /// How far round to the left the shoulders are of somebody whose hands are full and who looks to `yaw`.
+    pub fn shoulders(&self, yaw: f32) -> f32 {
+        self.yaw + wrap(yaw - self.yaw) * FOLLOWS
+    }
+
 
     /// How far one foot is through its round: 0 when it is set down.
     fn round(&self, leg: usize) -> f32 {
@@ -178,6 +301,17 @@ impl Gait {
         self.feet[leg].carries && self.air < 0.01
     }
 
+    /// Somebody who goes as real people were measured to.
+    #[cfg(test)]
+    pub fn real() -> Self {
+        Self::of(Manner::USUAL)
+    }
+
+    /// The same, in somebody's own manner.
+    pub fn of(manner: Manner) -> Self {
+        Self { real: true, manner, ..default() }
+    }
+
     /// `ground` says how high it is at a place and which way is up there.
     pub fn step(&mut self, m: &Moment, rest: &Places, eyes: Vec3, ground: &dyn Fn(Vec3) -> (f32, Vec3)) -> Pose {
         let dt = m.dt.clamp(0.0, 0.05);
@@ -187,10 +321,13 @@ impl Gait {
         let jumped = self.was.is_none_or(|w| w.distance(m.feet) > 1.5);
         self.was = Some(m.feet);
         if jumped {
-            *self = Self { yaw: m.yaw, was: self.was, breath: self.breath, low: if m.low { 1.0 } else { 0.0 }, ..default() };
+            *self = Self { yaw: m.yaw, was: self.was, breath: self.breath, real: self.real, manner: self.manner, low: if m.low { 1.0 } else { 0.0 }, ..default() };
         }
         self.breath = (self.breath + dt * 0.25).fract();
         self.speed = if jumped { speed } else { towards(self.speed, speed, 14.0, dt) };
+        // Arms that walk become arms that run between 1.9 and 2.5 metres a second: whoever shoots through there would jerk them up.
+        let slow = if self.easy > 1.7 && self.easy < 2.7 { 0.3 } else { 1.0 };
+        self.easy = if jumped || !self.real { self.speed } else { self.easy + (towards(self.easy, self.speed, 7.0, dt) - self.easy).clamp(-14.0 * dt * slow, 11.0 * dt * slow) };
         self.low = towards(self.low, if m.low { 1.0 } else { 0.0 }, 11.0, dt);
         self.slide = towards(self.slide, if m.sliding { 1.0 } else { 0.0 }, 10.0, dt);
         self.knees = towards(self.knees, if m.low && m.ground && !m.sliding && speed < STANDS { 1.0 } else { 0.0 }, 9.0, dt);
@@ -233,44 +370,140 @@ impl Gait {
             }
         }
 
+        if speed > STANDS {
+            let ahead = smooth(-0.3, 0.3, flat.normalize_or_zero().dot(facing(m.yaw) * Vec3::NEG_Z));
+            self.ahead = if jumped { ahead } else { towards(self.ahead, ahead, 8.0, dt) };
+        }
+        let real = self.real && self.ahead > 0.5;
+        let leg_long = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
+
+        self.trod = None;
+        // Their legs go as other people's do at these paces.
+        let (pace, easy_pace) = (strides::like(self.speed, self.manner.steps), strides::like(self.easy, self.manner.steps));
+        // Setting off begins with a foot that lifts: one that is in the air already, or the one behind, or the one that bears less.
+        let sets_off = self.real && walks && !self.went && !jumped;
+        if self.real && self.went && still && !m.low {
+            // The foot in the air brakes, or the one behind if both are down.
+            let way = self.goes.normalize_or_zero();
+            let behind = |leg: usize| -(self.feet[leg].at - m.feet).dot(way) + if self.feet[leg].carries { 0.0 } else { 9.0 };
+            let leg = usize::from(behind(1) > behind(0));
+            self.feet[leg].braces = way * BRACES * smooth(1.6, 4.6, self.goes.length());
+        }
         if walks {
-            let (long, share) = (2.0 * stride(self.speed.max(0.5)), carries_for(self.speed));
+            self.goes = self.goes.lerp(flat, 1.0 - (-12.0 * dt).exp());
+        }
+        for foot in &mut self.feet {
+            foot.braces = if walks { Vec3::ZERO } else { foot.braces * (-1.6 * dt).exp() };
+        }
+        self.went = walks;
+        if self.real && still && self.easy > STANDS {
+            // Hips and arms finish the stride they were in; stopped in the middle of it one would sit there with both knees bent.
+            self.phase = (self.phase + self.easy * dt / (2.0 * strides::step_long(easy_pace) * leg_long / strides::LEG)).fract();
+        }
+        if sets_off {
+            let way = flat.normalize_or_zero();
+            let behind = |leg: usize| -(self.feet[leg].at - m.feet).dot(way) + if self.feet[leg].carries { 0.0 } else { 9.0 } - self.rests.on * side(leg) * 0.1;
+            let leg = usize::from(behind(1) > behind(0));
+            self.phase = (strides::bears_for(pace) + 0.001 - leg as f32 * 0.5).rem_euclid(1.0);
+        }
+        self.rests.step(self.real && m.ground && !m.sliding && !m.low && speed < STANDS && self.feet.iter().all(|f| f.carries && f.step.is_none()), dt);
+        if walks {
+            let (long, share, trails) = if self.real { (2.0 * strides::step_long(pace) * leg_long / strides::LEG, strides::bears_for(pace), self.ahead * (strides::behind(pace) * leg_long / strides::LEG + self.sits_back)) } else { (2.0 * stride(self.speed.max(0.5)), carries_for(self.speed), 0.0) };
             self.phase = (self.phase + speed * dt / long).fract();
+            if jumped || sets_off {
+                self.feet.iter_mut().for_each(|f| f.real = real);
+            }
             for leg in 0..2 {
                 let round = self.round(leg);
                 let yaw = self.yaw - side(leg) * 0.10;
                 let foot = &mut self.feet[leg];
+                let was_heel = foot.heel;
                 foot.step = None;
+                let other = round >= share && foot.carries && foot.real != real;
+                if other {
+                    foot.real = real;
+                }
+                let real = foot.real;
                 if round < share {
                     if !foot.carries {
                         // From here it stays.
-                        let (at, up) = grounded(home(self.yaw, leg) + flat.normalize_or_zero() * (share * 0.5 - round) * long);
+                        let (at, up) = grounded(home(self.yaw, leg) + flat.normalize_or_zero() * ((share * 0.5 - round) * long - trails));
                         // Where it was about to be, if the ground agrees: no jump at the last moment.
                         let near = foot.at.with_y(at.y).distance(at) < 0.25;
                         let (at, up) = if near { grounded(foot.at) } else { (at, up) };
+                        let (at, up) = if real { clear(at, facing(self.yaw) * Vec3::NEG_Z, ground) } else { (at, up) };
                         (foot.at, foot.up, foot.carries) = (at, up, true);
+                        self.trod = Some((leg, at));
                     }
                     let through = round / share;
                     let lands = -0.30 * (1.0 - smooth(0.0, 0.22, through)) * smooth(4.6, 2.0, self.speed);
                     foot.heel = lands + smooth(0.52, 1.0, through) * (0.45 + 0.05 * self.speed).min(0.85) * (1.0 - 0.6 * self.low);
+                    if real {
+                        let heel = strides::foot(round, share, pace).0 * (1.0 - 0.6 * self.low);
+                        if sets_off {
+                            foot.heel_off = was_heel - heel;
+                        }
+                        foot.heel = heel;
+                    }
+                    foot.heel_off = towards(foot.heel_off, 0.0, 12.0, dt);
+                    foot.heel += foot.heel_off;
                 } else {
-                    if foot.carries {
+                    let lifted = foot.carries || sets_off;
+                    if lifted {
                         (foot.from, foot.from_yaw, foot.carries) = (foot.at, foot.yaw, false);
                     }
                     let t = (round - share) / (1.0 - share);
                     let left = (1.0 - round) * long / speed.max(STANDS);
-                    let (to, up) = grounded(home(self.yaw, leg) + flat * left + flat.normalize_or_zero() * share * 0.5 * long);
-                    let s = smooth(0.0, 1.0, t);
+                    let to = home(self.yaw, leg) + flat * left + flat.normalize_or_zero() * (share * 0.5 * long - trails);
+                    let (to, up) = if real { clear(to, facing(self.yaw) * Vec3::NEG_Z, ground) } else { grounded(to) };
+                    if lifted {
+                        foot.late = if real && sets_off { t.min(0.9) } else { 0.0 };
+                    }
+                    let s = smooth(0.0, 1.0, (t - foot.late) / (1.0 - foot.late));
                     let lift = (0.05 + 0.035 * self.speed).min(0.30) * (1.0 - 0.5 * self.low);
-                    let mut at = foot.from.lerp(to, s) + Vec3::Y * lift * (PI * t.powf(0.8)).sin().max(0.0);
-                    // Never through what lies between.
-                    let (under, _) = ground(at);
-                    at.y = at.y.max(under);
-                    (foot.at, foot.up) = (at, foot.up.lerp(up, s).normalize_or(Vec3::Y));
-                    foot.yaw = foot.from_yaw + wrap(yaw - foot.from_yaw) * s;
+                    let (heel, high, ahead) = strides::foot(round, share, pace);
                     // The toes hang behind, and come up before it is set down.
                     let off = (0.45 + 0.05 * self.speed).min(0.85) * (1.0 - 0.6 * self.low);
-                    foot.heel = off * (1.0 - smooth(0.25, 0.75, t)) - 0.30 * smooth(0.65, 1.0, t) * smooth(4.6, 2.0, self.speed);
+                    let plain = off * (1.0 - smooth(0.25, 0.75, t)) - 0.30 * smooth(0.65, 1.0, t) * smooth(4.6, 2.0, self.speed);
+                    let heel = if real { heel * (1.0 - 0.6 * self.low) } else { plain };
+                    if lifted {
+                        // From one way of going to the other the heel has another height: what is between them fades.
+                        foot.heel_off = if other || sets_off { was_heel - heel } else { 0.0 };
+                    }
+                    foot.heel_off = towards(foot.heel_off, 0.0, 12.0, dt);
+                    let heel = heel + foot.heel_off;
+                    // Its way as it was measured, under the hips; where it was lifted and where it will land pull it there.
+                    let way = flat.normalize_or_zero();
+                    let under = home(self.yaw, leg) - way * self.sits_back;
+                    let (on, up_by) = tipped(heel, rest);
+                    let goes = under + way * (ahead * leg_long - on);
+                    // On the ground at both ends; what the measured height is off there fades out on the way.
+                    let above = |round: f32| {
+                        let (heel, high, _) = strides::foot(round, share, pace);
+                        high * leg_long - tipped(heel, rest).1
+                    };
+                    let rises = |t: f32| (high * leg_long - up_by - above(share) * smooth(0.45, 0.0, t) - above(1.0) * smooth(0.55, 1.0, t)).max(0.0);
+                    let lands = under + way * (strides::foot(0.0, share, pace).2 * leg_long - tipped(strides::foot(0.0, share, pace).0, rest).0);
+                    if lifted {
+                        foot.off = (foot.from - goes).with_y(0.0);
+                    }
+                    let real_at = (goes + foot.off * (1.0 - s) + (to - flat * left - lands) * s).with_y(foot.from.y.lerp(to.y, s) + rises(t) * (1.0 - 0.5 * self.low) * if foot.late > 0.02 { smooth(0.0, 0.25, t - foot.late) } else { 1.0 });
+                    let mut at = if real { real_at } else { foot.from.lerp(to, s) + Vec3::Y * lift * (PI * t.powf(0.8)).sin().max(0.0) };
+                    // Never through what lies between.
+                    let (mut under, _) = ground(at);
+                    if real {
+                        // The toes as well: a step begins where they are first.
+                        let ahead = facing(foot.yaw) * Vec3::NEG_Z;
+                        for i in 1..=7 {
+                            let far = 0.06 * i as f32;
+                            under = under.max(ground(at + ahead * far).0 - 0.02 - (far - TOES).max(0.0) * 1.1);
+                        }
+                    }
+                    at.y = at.y.max(under);
+                    foot.comes = smooth(0.35, 1.0, t);
+                    (foot.at, foot.up) = (at, foot.up.lerp(up, s).normalize_or(Vec3::Y));
+                    foot.yaw = foot.from_yaw + wrap(yaw - foot.from_yaw) * s;
+                    foot.heel = heel;
                 }
             }
         } else if m.ground && !m.sliding {
@@ -278,7 +511,7 @@ impl Gait {
             let busy = (0..2).find(|l| self.feet[*l].step.is_some());
             let far = |s: &Self, leg: usize| {
                 let foot = &s.feet[leg];
-                let (d, yaw) = (foot.at.with_y(0.0).distance(home(s.yaw, leg).with_y(0.0)), wrap(s.yaw - side(leg) * 0.14 - foot.yaw).abs());
+                let (d, yaw) = (foot.at.with_y(0.0).distance((home(s.yaw, leg) + foot.braces).with_y(0.0)), wrap(s.yaw - side(leg) * 0.14 - foot.yaw).abs());
                 if foot.carries { (d / OFF).max(yaw / TWIST) } else { 9.0 }
             };
             let next = busy.or_else(|| {
@@ -286,10 +519,12 @@ impl Gait {
                 (far(self, leg) > 1.0).then_some(leg)
             });
             for leg in 0..2 {
-                let (to, up) = grounded(home(self.yaw, leg));
+                let (to, up) = grounded(home(self.yaw, leg) + self.feet[leg].braces);
                 let yaw = self.yaw - side(leg) * 0.14;
                 let foot = &mut self.feet[leg];
-                foot.heel = towards(foot.heel, 0.0, 16.0, dt);
+                // The heel of a foot that was left behind comes up; else the hips would have to go down for it.
+                let behind = if self.real && foot.carries { (to - foot.at).with_y(0.0).dot(facing(self.yaw) * Vec3::NEG_Z) } else { 0.0 };
+                foot.heel = towards(foot.heel, ((behind - 0.08) * 2.2).clamp(0.0, 0.7), 16.0, dt);
                 // In the air when one stopped: it goes on to the ground from there, whoever's turn it is.
                 if next == Some(leg) || !foot.carries {
                     if foot.step.is_none() {
@@ -326,9 +561,9 @@ impl Gait {
 
     fn pose(&mut self, m: &Moment, rest: &Places, eyes: Vec3) -> Pose {
         let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27] };
-        let run = smooth(2.5, 8.0, self.speed) * (1.0 - self.low);
+        let run = smooth(2.5, 8.0, self.easy) * (1.0 - self.low);
         let on_foot = 1.0 - self.air;
-        let going = smooth(0.2, 1.6, self.speed) * on_foot * (1.0 - self.slide);
+        let going = smooth(0.2, 1.6, self.easy) * on_foot * (1.0 - self.slide);
         let swing = (self.phase * TAU).cos() * going;
         // Forward is a turn about -x.
         let lean = |by: f32| Quat::from_rotation_x(-by);
@@ -336,19 +571,49 @@ impl Gait {
         let bent = self.low * (1.0 - self.slide);
         let tip = 0.03 * going + 0.13 * run + 0.10 * self.air * on_foot.max(0.4);
         let hips = facing(self.yaw + 0.10 * swing) * lean(tip * 0.6 + bent * 0.45 - self.slide * 0.55);
-        let spine = facing(self.yaw + left * 0.40) * lean(tip + bent * 0.62 - self.slide * 0.45);
+        // The head turns alone at first, up to about sixty degrees, and the shoulders come after it. Whoever holds something turns as a whole.
+        let alone = if self.real { self.rests.eased * (1.0 - self.holds[0].max(self.holds[1])) * (1.0 - smooth(0.1, 0.4, self.bow)) } else { 0.0 };
+        let (follows, half) = (FOLLOWS - 0.55 * alone * smooth(1.3, 0.9, left.abs()), 0.40 - 0.28 * alone * smooth(1.3, 0.9, left.abs()));
+        let spine = facing(self.yaw + left * half) * lean(tip + bent * 0.62 - self.slide * 0.45);
         let breath = (self.breath * TAU).sin() * 0.006;
-        let chest = facing(self.yaw + left * 0.80 - 0.09 * swing) * lean(tip + bent * 0.55 - self.slide * 0.30 - breath);
+        let chest = facing(self.yaw + left * follows - 0.09 * swing) * lean(tip + bent * 0.55 - self.slide * 0.30 - breath);
         let head = facing(m.yaw) * lean(0.0);
         let part = |a: usize, b: usize| rest[b] - rest[a];
+        // Real people: hips and shoulders turn against each other, a hip drops, the back gives, the head keeps still.
+        let long = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
+        let stride = strides::at(self.phase, strides::like(self.easy, self.manner.steps));
+        let much = if self.real { going * (0.35 + 0.65 * self.ahead) * (1.0 - 0.5 * bent) } else { 0.0 };
+        let hips = hips.slerp(stride.hips.quat(self.yaw) * lean(bent * 0.45), much);
+        let spine = spine.slerp(stride.spine.quat(self.yaw + left * half) * lean(bent * 0.62), much);
+        let chest = chest.slerp(stride.chest.quat(self.yaw + left * follows) * lean(bent * 0.55 - breath), much);
+        let head = head.slerp(Turned { lean: 0.0, ..stride.head }.quat(m.yaw), much);
+        // On one leg: that hip stands out and up, the other hangs, the shoulders tip against it. Less for whoever looks down at oneself.
+        let on = self.rests.on * (1.0 - 0.6 * self.holds[0].max(self.holds[1])) * (1.0 - smooth(0.1, 0.4, self.bow));
+        let rolls = |by: f32| Quat::from_rotation_z(by * on);
+        let (hips, spine, chest) = (hips * Quat::from_rotation_y(-0.08 * on) * rolls(0.14), spine * rolls(0.10), chest * rolls(-0.09));
+        // A back that is bent for good: most of it at the shoulders. Hips stay where they are, and the head comes lower and ahead.
+        let stoop = self.manner.bent * (1.0 - bent);
+        let straight = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK);
+        let (spine, chest) = (spine * lean(stoop * 0.45), chest * lean(stoop));
+        let stoops = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) - straight;
         let from_hips = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) + head * (eyes - rest[NECK]);
+        self.sits_back = (from_hips - facing(self.yaw) * (eyes - rest[HIPS])).dot(facing(self.yaw) * Vec3::NEG_Z).clamp(0.0, 0.35) * much;
         let back = facing(m.yaw) * Vec3::Z;
         // Chest and shoulders go all the way back, the hips not so far.
         let chest_back = back * self.bow * 0.35;
-        let mut at = m.eye - from_hips + back * (BACK + self.bow * 0.65);
+        let mut at = m.eye - from_hips + back * (BACK + self.bow * 0.65) + facing(self.yaw) * stride.shift * long * much;
+
+        at += stoops.with_y(0.0) * (1.0 - much) + Vec3::Y * (stoops.y - stoop * (0.05 + 0.06 * much));
+
+        // Real hips are lower the faster one goes, however far the back leans; the view above them stays as calm as it was.
+        let hangs = m.eye.y - (eyes.y - rest[HIPS].y) + (stride.shift.y - strides::lower(strides::like(self.easy.min(self.speed + 1.4), self.manner.steps))) * long - stoop * 0.08;
+        at.y = at.y.lerp(hangs, much * (1.0 - bent));
+
+        // Never quite still: a centimetre this way and that.
+        let sways = self.rests.eased * if self.real { ((self.rests.still * 0.55).sin() + (self.rests.still * 0.31).sin()) * 0.005 } else { 0.0 };
+        at += facing(self.yaw) * Vec3::X * (0.055 * on + sways) - Vec3::Y * 0.022 * on.abs();
 
         // Where the feet hang in the air: one a little before the other, knees up as one rises.
-        let long = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
         let high = ankle_high(rest);
         let mut ankles = [Vec3::ZERO; 2];
         for leg in 0..2 {
@@ -375,8 +640,13 @@ impl Gait {
         }
         // A leg too short for where its foot stands: the hips give, not the foot.
         if m.ground {
-            let need = (0..2).filter(|l| self.feet[*l].carries).map(|l| (at + hips * part(HIPS, LEGS[l][1])).distance(ankles[l]) - long * 0.995).fold(0.0, f32::max);
-            at.y -= (need * 1.15).min(0.24);
+            let short = |l: usize| (at + hips * part(HIPS, LEGS[l][1])).distance(ankles[l]) - long * 0.995;
+            let bears = |l: usize| if self.feet[l].carries { 1.0 } else if self.real && self.went { self.feet[l].comes } else { 0.0 };
+            let need = (0..2).map(|l| short(l) * bears(l)).fold(0.0, f32::max);
+            let need = (need * 1.15).min(0.24);
+            // Down at once, or the foot is torn off the ground; up again without haste.
+            self.sinks = if self.real { need.max(towards(self.sinks, need, 9.0, m.dt)) } else { need };
+            at.y -= self.sinks;
         }
         out.at[HIPS] = at;
         out.turn[HIPS] = hips;
@@ -397,8 +667,17 @@ impl Gait {
             let (upper, lower) = (part(thigh, shin), part(shin, foot));
             let (bend, ankle) = knee(hip, ankles[leg], upper.length(), lower.length(), look);
             // How the leg was made bends hardly at all: its knee looks ahead.
-            out.turn[thigh] = aim(upper, Vec3::NEG_Z, bend - hip, look);
-            out.turn[shin] = aim(lower, Vec3::NEG_Z, ankle - bend, look);
+            // A knee is a hinge that lies across: said so, a thigh may come up level without turning over.
+            let across = look.cross(Vec3::Y).normalize_or(facing(self.yaw) * Vec3::X);
+            let front = |along: Vec3| if self.real { across.cross(along) } else { look };
+            out.turn[thigh] = aim(upper, Vec3::NEG_Z, bend - hip, front(bend - hip));
+            out.turn[shin] = aim(lower, Vec3::NEG_Z, ankle - bend, front(ankle - bend));
+            if self.real {
+                // A shin that swings up behind points where the knee looks: it is turned on from the thigh instead.
+                let with = out.turn[thigh] * lower.normalize_or(Vec3::NEG_Y);
+                let hinge = Quat::from_rotation_arc(with, (ankle - bend).normalize_or(Vec3::NEG_Y)) * out.turn[thigh];
+                out.turn[shin] = out.turn[shin].slerp(hinge, smooth(0.0, 0.4, self.easy));
+            }
             out.turn[half] = hips.slerp(out.turn[thigh], 0.5);
             out.turn[knee_half] = out.turn[thigh].slerp(out.turn[shin], 0.5);
             (out.at[half], out.at[thigh], out.at[knee_half], out.at[shin], out.at[foot]) = (hip, hip, bend, bend, ankle);
@@ -408,14 +687,34 @@ impl Gait {
             let [half, upper, elbow_half, fore, hand] = ARMS[arm];
             let s = side(arm);
             // Each swings with the other leg.
-            let goes = swing * s * (0.30 + 0.28 * run);
-            let ahead = goes - 0.02 - 0.03 * run + 0.45 * bent + 0.02 * self.air - 0.5 * self.slide;
-            let flex = 0.10 + 0.22 * going + 1.00 * run + 0.45 * self.air + 0.7 * bent + goes.max(0.0) * 0.25;
+            let goes = swing * s * (0.30 + 0.28 * run) * self.manner.arms;
+            // Whoever is bent has the hands hanging a little ahead.
+            let hang = self.manner.bent * (1.0 - bent);
+            let ahead = goes + 0.35 * hang - 0.02 - 0.03 * run + 0.45 * bent + 0.02 * self.air - 0.5 * self.slide;
+            let flex = 0.10 + 0.45 * hang + 0.22 * going + 1.00 * run + 0.45 * self.air + 0.7 * bent + goes.max(0.0) * 0.25;
             let out_by = 0.03 + 0.05 * going + 0.13 * self.air + 0.25 * self.slide;
             let shoulder = out.at[CHEST] + chest * part(CHEST, upper);
             let turn = chest * Quat::from_rotation_z(s * out_by) * Quat::from_rotation_x(ahead);
             // Hands come inwards a little as the elbow bends.
             let low = turn * Quat::from_rotation_y(s * 0.35 * smooth(0.2, 1.2, flex)) * Quat::from_rotation_x(flex);
+            // Real arms point where they were seen to, whichever way the chest turns.
+            let (turn, low, flex) = if much > 0.0 {
+                let mut seen = stride.arms[arm];
+                if self.manner.arms < 1.0 {
+                    // The other arm, seen in a mirror, is half a round further on: between the two lies the middle of the swing.
+                    let other = stride.arms[1 - arm];
+                    let calm = |a: Vec3, b: Vec3| ((a + b * Vec3::new(-1.0, 1.0, 1.0)) * 0.5).lerp(a, self.manner.arms).normalize_or(a);
+                    (seen.upper, seen.fore) = (calm(seen.upper, other.upper), calm(seen.fore, other.fore));
+                }
+                (seen.upper, seen.fore) = (Quat::from_rotation_x(0.35 * hang) * seen.upper, Quat::from_rotation_x(0.70 * hang) * seen.fore);
+                let sagittal = |v: Vec3| Vec3::new(0.0, -v.z, v.y).normalize_or(Vec3::NEG_Z);
+                let way = facing(self.yaw + left * 0.80);
+                let up = way * aim(part(upper, fore), Vec3::NEG_Z, seen.upper, seen.fore + sagittal(seen.upper) * 0.6);
+                let on = way * aim(part(fore, hand), Vec3::NEG_Z, seen.fore, sagittal(seen.fore));
+                (turn.slerp(up, much), low.slerp(on, much), flex.lerp(seen.bend + 0.35 * hang, much))
+            } else {
+                (turn, low, flex)
+            };
             (out.at[half], out.at[upper]) = (shoulder, shoulder);
             out.turn[half] = chest.slerp(turn, 0.5);
             out.turn[upper] = turn;
@@ -506,8 +805,14 @@ pub(super) mod tests {
 
     /// Goes at one speed for some seconds and hands over every picture.
     fn goes(speed: f32, low: bool, ground: &dyn Fn(Vec3) -> (f32, Vec3), mut each: impl FnMut(&Gait, &Pose, &Moment)) {
+        for real in [false, true] {
+            goes_so(real, speed, low, ground, &mut each);
+        }
+    }
+
+    fn goes_so(real: bool, speed: f32, low: bool, ground: &dyn Fn(Vec3) -> (f32, Vec3), each: &mut impl FnMut(&Gait, &Pose, &Moment)) {
         let (rest, eyes) = made();
-        let mut gait = Gait::default();
+        let mut gait = Gait { real, ..default() };
         let mut feet = Vec3::ZERO;
         for i in 0..400 {
             let dt = 1.0 / 60.0;
@@ -531,7 +836,8 @@ pub(super) mod tests {
                 for leg in 0..2 {
                     let now = gait.planted(leg).then_some(gait.feet[leg].at);
                     if let (Some(a), Some(b)) = (was[leg], now) {
-                        assert!(a.distance(b) < 1e-4, "slides {} at {speed}", a.distance(b));
+                        // From one walk to the other it is far.
+                        assert!(a.distance(b) < 1e-4 || a.distance(b) > 5.0, "slides {} at {speed}", a.distance(b));
                     }
                     steps += usize::from(was[leg].is_none() && now.is_some());
                     was[leg] = now;
@@ -539,6 +845,276 @@ pub(super) mod tests {
             });
             assert!(speed == 0.0 || steps > 8, "{steps} steps at {speed}");
         }
+    }
+
+    #[test]
+    fn real_people_take_as_many_steps_as_were_counted() {
+        // Steps a minute, measured: 104 at 1.22 m/s, 181 at 4.73. This one's legs are shorter.
+        let (rest, _) = made();
+        let leg = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
+        for (speed, wanted) in [(1.22, 104.0), (1.6, 116.0), (4.73, 181.0)] {
+            let (mut steps, mut was, mut pictures) = (0, [true; 2], 0);
+            goes_so(true, speed, false, &level, &mut |gait, _, _| {
+                pictures += 1;
+                for leg in 0..2 {
+                    let now = gait.feet[leg].carries;
+                    steps += i32::from(now && !was[leg]);
+                    was[leg] = now;
+                }
+            });
+            let minute = steps as f32 * 3600.0 / pictures as f32;
+            let wanted = wanted * strides::LEG / leg;
+            assert!((minute - wanted).abs() < 13.0, "{minute} for {wanted} at {speed}");
+        }
+    }
+
+    #[test]
+    #[ignore = "prints one stride, to look at"]
+    fn shows_a_stride() {
+        for real in [false, true] {
+            for speed in [1.3, 4.6, 8.4] {
+                let (mut n, mut was) = (0, None::<Pose>);
+                goes_so(real, speed, false, &level, &mut |gait, pose, _| {
+                    n += 1;
+                    if n < 80 {
+                        let lean = |q: Quat| (q * Vec3::NEG_Y).z.atan2(-(q * Vec3::NEG_Y).y).to_degrees();
+                        let [_, thigh, _, shin, foot, _] = LEGS[0];
+                        let by = was.as_ref().map_or(0.0, |w| pose.turn[shin].angle_between(w.turn[shin]).to_degrees());
+                        println!("{real} {speed} {:.3} bears {} heel {:4.0} thigh {:4.0} shin {:4.0} ({by:4.1}) foot up {:.3} hips up {:.3} yaw {:.1}", gait.round(0), u8::from(gait.feet[0].carries), gait.feet[0].heel.to_degrees(), lean(pose.turn[thigh]), lean(pose.turn[shin]), pose.at[foot].y, pose.at[HIPS].y, pose.turn[HIPS].to_euler(EulerRot::YXZ).0.to_degrees());
+                    }
+                    was = Some(pose.clone());
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_of_a_real_walk_jumps_from_one_picture_to_the_next() {
+        for speed in [1.3, 4.6, 8.4] {
+            let mut was: Option<Pose> = None;
+            goes_so(true, speed, false, &level, &mut |_, pose, m| {
+                if let Some(was) = &was {
+                    for (i, name) in BONES.iter().enumerate() {
+                        let gone = (pose.at[i] - was.at[i] - m.vel * m.dt).length();
+                        assert!(gone < 0.05 + speed * 0.035, "{name} goes {gone} at {speed}");
+                        let turned = pose.turn[i].angle_between(was.turn[i]);
+                        assert!(turned < 0.14 + 0.05 * speed, "{name} turns {turned} at {speed}");
+                    }
+                }
+                was = Some(pose.clone());
+            });
+        }
+    }
+
+    /// What people do between standing, walking and running: speed, where to and where they look, second by second.
+    /// `(name, how the ground lies, what is wanted at a time)`: speed and direction in radians.
+    type Scene = (&'static str, fn(Vec3) -> (f32, Vec3), fn(f32) -> (f32, f32));
+
+    fn slope(p: Vec3, by: f32) -> (f32, Vec3) {
+        (-p.z * by, Vec3::new(0.0, 1.0, by).normalize())
+    }
+
+    const SCENES: [Scene; 14] = [
+        ("steady 1.4", level, |_| (1.4, 0.0)),
+        ("steady 4.6", level, |_| (4.6, 0.0)),
+        ("steady 8.4", level, |_| (8.4, 0.0)),
+        ("start 1.4", level, |t| (if t < 1.0 { 0.0 } else { 1.4 }, 0.0)),
+        ("start 4.6", level, |t| (if t < 1.0 { 0.0 } else { 4.6 }, 0.0)),
+        ("stop 1.4", level, |t| (if t < 2.33 { 1.4 } else { 0.0 }, 0.0)),
+        ("stop 4.6", level, |t| (if t < 2.33 { 4.6 } else { 0.0 }, 0.0)),
+        ("stop 8.4", level, |t| (if t < 2.33 { 8.4 } else { 0.0 }, 0.0)),
+        ("walk, run, sprint, walk", level, |t| (if t < 2.0 { 1.4 } else if t < 3.5 { 4.6 } else if t < 5.0 { 8.4 } else { 1.4 }, 0.0)),
+        ("quarter turn at 4.6", level, |t| (4.6, if t < 2.4 { 0.0 } else { ((t - 2.4) * 5.0).min(PI * 0.5) })),
+        ("about turn at 1.4", level, |t| (1.4, if t < 2.4 { 0.0 } else { ((t - 2.4) * 5.0).min(PI) })),
+        ("up a slope", |p| slope(p, 0.27), |_| (4.6, 0.0)),
+        ("down a slope", |p| slope(p, -0.27), |_| (4.6, 0.0)),
+        ("up stairs", |p| (((-p.z).max(0.0) / 0.28).floor() * 0.17, Vec3::Y), |_| (1.6, 0.0)),
+    ];
+
+    /// The worst of a scene, each with the second it happened: how far a standing foot slides, how suddenly hips and feet
+    /// change their speed (metres a second from one picture to the next), how far a joint turns in one picture, a leg pulled longer
+    /// than it is, a sole under the ground.
+    fn plays(real: bool, (_, ground, wants): &Scene) -> ([(f32, f32); 6], &'static str) {
+        let (rest, eyes) = made();
+        let mut gait = Gait { real, ..default() };
+        let (mut feet, mut vel, mut view) = (Vec3::ZERO, Vec3::ZERO, 0.0f32);
+        let mut worst = [(0.0f32, 0.0f32); 6];
+        let mut which_joint = "";
+        let mut was: Vec<(Pose, [Option<Vec3>; 2], Vec3)> = vec![];
+        let long = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
+        for i in 0..400 {
+            let (dt, t) = (1.0 / 60.0, i as f32 / 60.0);
+            let (speed, yaw) = wants(t);
+            vel = vel.move_towards(facing(yaw) * Vec3::NEG_Z * speed, 42.0 * dt);
+            feet += vel * dt;
+            // The view rides over stairs, as the player's does.
+            let high = ground(feet).0;
+            view = if i == 0 { high } else { towards(view, high, 14.0, dt) };
+            feet.y = view;
+            let m = Moment { eye: feet + Vec3::Y * 1.62, feet, yaw, pitch: 0.0, holds: [None; 2], vel, ground: true, low: false, sliding: false, dt };
+            let pose = gait.step(&m, &rest, eyes, ground);
+            let stands = [0, 1].map(|leg| gait.planted(leg).then_some(gait.feet[leg].at));
+            if i > 40 {
+                let mut note = |which: usize, much: f32| {
+                    if much > worst[which].0 {
+                        worst[which] = (much, t);
+                    }
+                };
+                let [.., (b, _, _), (a, foot, _)] = was.as_slice() else { unreachable!() };
+                for leg in 0..2 {
+                    if let (Some(p), Some(q)) = (foot[leg], stands[leg]) {
+                        note(0, p.distance(q));
+                    }
+                    let [_, thigh, _, _, ankle, _] = LEGS[leg];
+                    note(2, (pose.at[ankle] - a.at[ankle] * 2.0 + b.at[ankle]).length() / dt);
+                    note(4, pose.at[thigh].distance(pose.at[ankle]) / long - 1.0);
+                    let sole = pose.at[ankle] - pose.turn[ankle] * Vec3::Y * rest[ankle].y;
+                    note(5, ground(sole).0 - sole.y);
+                }
+                note(1, (pose.at[HIPS] - a.at[HIPS] * 2.0 + b.at[HIPS]).length() / dt);
+                for bone in 0..27 {
+                    let turned = pose.turn[bone].angle_between(a.turn[bone]).to_degrees();
+                    if turned > worst[3].0 {
+                        (worst[3], which_joint) = ((turned, t), BONES[bone]);
+                    }
+                }
+            }
+            was.push((pose, stands, feet));
+        }
+        (worst, which_joint)
+    }
+
+    #[test]
+    #[ignore = "prints the worst of every scene, to look at"]
+    fn shows_what_happens_between() {
+        println!("{:26}{:>16}{:>16}{:>16}{:>16}{:>16}{:>16}", "", "slides cm", "hips m/s", "feet m/s", "joint deg", "leg too long %", "sole under cm");
+        for scene in &SCENES {
+            for real in [false, true] {
+                let by = [100.0, 1.0, 1.0, 1.0, 100.0, 100.0];
+                let (worst, joint) = plays(real, scene);
+                let said: String = worst.iter().zip(by).map(|((much, when), by)| format!("{:>9.2} @{when:<5.2}", much * by)).collect();
+                println!("{:22}{:4}{said} {joint}", scene.0, if real { "new" } else { "old" });
+            }
+        }
+    }
+
+    /// How low the hips come in the second after a stop, against the lowest in the run before it.
+    #[test]
+    fn whoever_stops_does_not_sit_down_first() {
+        let (rest, eyes) = made();
+        // From a sprint to nothing in a fifth of a second: there the knees give, as anybody's would.
+        for (speed, more) in [(1.4, 0.01), (4.6, 0.035), (8.4, 0.08)] {
+            // Wherever in the stride it happens.
+            for stop in (120..140).step_by(3) {
+                let mut gait = Gait { real: true, ..default() };
+                let (mut feet, mut vel, mut runs, mut stops) = (Vec3::ZERO, Vec3::ZERO, f32::MAX, (f32::MAX, 0));
+                for i in 0..stop + 60 {
+                    let dt = 1.0 / 60.0;
+                    vel = vel.move_towards(Vec3::NEG_Z * if i < stop { speed } else { 0.0 }, 42.0 * dt);
+                    feet += vel * dt;
+                    let m = Moment { eye: feet + Vec3::Y * 1.62, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground: true, low: false, sliding: false, dt };
+                    let hips = gait.step(&m, &rest, eyes, &level).at[HIPS].y;
+                    if (60..stop).contains(&i) {
+                        runs = runs.min(hips);
+                    } else if i >= stop && hips < stops.0 {
+                        stops = (hips, i - stop);
+                    }
+                }
+                assert!(stops.0 > runs - more, "out of {speed}, stopped at {stop}: hips at {:.3}, {} pictures after, {runs:.3} before", stops.0, stops.1);
+            }
+        }
+    }
+
+    /// Somebody old: shorter steps and more of them, less arm, head lower and further ahead; and feet stand as firmly.
+    #[test]
+    fn the_old_go_like_the_old() {
+        let (rest, eyes) = made();
+        for speed in [0.0, 0.7, 1.2, 1.6] {
+            let mut seen = [[0.0_f32; 6]; 2];
+            for (who, manner) in [Manner::USUAL, Manner::OLD].into_iter().enumerate() {
+                let mut gait = Gait::of(manner);
+                let (mut feet, mut trod, mut hands, mut knees) = (Vec3::ZERO, vec![], [f32::MAX, f32::MIN], f32::MAX);
+                let mut stood: [Option<Vec3>; 2] = [None; 2];
+                for i in 0..900 {
+                    let dt = 1.0 / 60.0;
+                    let vel = Vec3::NEG_Z * speed;
+                    feet += vel * dt;
+                    let m = Moment { eye: feet + Vec3::Y * 1.62, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground: true, low: false, sliding: false, dt };
+                    let pose = gait.step(&m, &rest, eyes, &level);
+                    if i < 120 {
+                        continue;
+                    }
+                    if let Some((_, at)) = gait.trod {
+                        trod.push(at.z);
+                    }
+                    for leg in 0..2 {
+                        let at = gait.feet[leg].carries.then_some(gait.feet[leg].at);
+                        if let (Some(at), Some(was)) = (at, stood[leg]) {
+                            assert!(at.distance(was) < 1e-3, "a foot slides at {speed}");
+                        }
+                        stood[leg] = at;
+                        assert!(pose.at[LEGS[leg][4]].y > 0.06, "a foot sinks at {speed}: {}", pose.at[LEGS[leg][4]].y);
+                        knees = knees.min((pose.at[LEGS[leg][3]] - pose.at[LEGS[leg][1]]).angle_between(pose.at[LEGS[leg][4]] - pose.at[LEGS[leg][3]]).to_degrees());
+                    }
+                    let hand = pose.at[ARMS[1][4]].z - pose.at[CHEST].z;
+                    hands = [hands[0].min(hand), hands[1].max(hand)];
+                    let row = &mut seen[who];
+                    row[2] += pose.at[HEAD].y / 780.0;
+                    row[3] += (pose.at[HIPS].z - pose.at[HEAD].z) / 780.0;
+                    row[5] += pose.at[HIPS].y / 780.0;
+                }
+                let steps: Vec<f32> = trod.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
+                (seen[who][0], seen[who][1], seen[who][4]) = (steps.iter().sum::<f32>() / steps.len().max(1) as f32, hands[1] - hands[0], knees);
+            }
+            let [usual, old] = seen;
+            println!("{speed}: step, hand's way, head high, head ahead of hips, straightest knee, hips high\n   {usual:.3?}\n   {old:.3?}");
+            assert!(old[3] > usual[3] + 0.05 && old[2] < usual[2] - 0.005 && old[2] > usual[2] - 0.11, "the back");
+            if speed > 0.6 {
+                assert!((old[0] / usual[0] - Manner::OLD.steps).abs() < 0.07 && old[1] < usual[1] * 0.65, "steps and arms");
+            }
+        }
+    }
+
+    /// A minute and a half of waiting: now on one leg, now on the other, the free knee gives, nothing jerks, no sole moves.
+    #[test]
+    fn whoever_waits_shifts_their_weight() {
+        let (rest, eyes) = made();
+        let mut gait = Gait { real: true, ..default() };
+        let (mut was, mut stood, mut began): (Option<Pose>, _, _) = (None, None, None);
+        let (mut far, mut knees, mut changes, mut on) = ([0.0_f32; 2], 0.0_f32, 0, 0.0);
+        for i in 0..90 * 60 {
+            let m = Moment { eye: Vec3::Y * 1.62, feet: Vec3::ZERO, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel: Vec3::ZERO, ground: true, low: false, sliding: false, dt: 1.0 / 60.0 };
+            let pose = gait.step(&m, &rest, eyes, &level);
+            if i < 60 {
+                continue;
+            }
+            let feet = [LEGS[0][4], LEGS[1][4]].map(|f| pose.at[f]);
+            let first = *stood.get_or_insert(feet);
+            assert!(feet[0].distance(first[0]) < 1e-3 && feet[1].distance(first[1]) < 1e-3, "a foot moves");
+            let head = *began.get_or_insert(pose.at[HEAD]);
+            // The hips go nine centimetres, the head six or seven, as in the recording, and it keeps its height.
+            assert!(pose.at[HEAD].distance(head) < 0.08, "the head goes {:?}", pose.at[HEAD] - head);
+            let x = pose.at[HIPS].x;
+            far = [far[0].min(x), far[1].max(x)];
+            let bend = |leg: [usize; 6]| (pose.at[leg[3]] - pose.at[leg[1]]).angle_between(pose.at[leg[4]] - pose.at[leg[3]]).to_degrees();
+            if gait.rests.on.abs() > 0.95 {
+                let (stands, free) = if gait.rests.on < 0.0 { (0, 1) } else { (1, 0) };
+                knees = knees.max(bend(LEGS[free]) - bend(LEGS[stands]));
+                changes += usize::from(on != gait.rests.on.signum());
+                on = gait.rests.on.signum();
+            }
+            if let Some(was) = &was {
+                for (i, name) in BONES.iter().enumerate() {
+                    assert!((pose.at[i] - was.at[i]).length() < 0.006, "{name} goes {:?}", pose.at[i] - was.at[i]);
+                    assert!(pose.turn[i].angle_between(was.turn[i]) < 0.03, "{name} turns");
+                }
+            }
+            was = Some(pose);
+        }
+        println!("hips {far:?}, the free knee {knees:.0} degrees more, {changes} changes");
+        assert!(far[0] < -0.05 && far[1] > 0.05, "{far:?}");
+        assert!((8.0..40.0).contains(&knees), "{knees}");
+        assert!((4..20).contains(&changes), "{changes}");
     }
 
     #[test]
@@ -567,9 +1143,11 @@ pub(super) mod tests {
     fn the_eyes_are_where_the_view_is_and_bones_stay_as_long() {
         let (rest, eyes) = made();
         for (speed, low) in [(0.0, false), (4.6, false), (8.4, false), (2.0, true)] {
-            goes(speed, low, &level, |_, pose, m| {
+            goes(speed, low, &level, |gait, pose, m| {
+                // Real hips sway and go to and fro under a view that does not.
+                let sways = if gait.real { 0.05 } else { 0.0 };
                 let sees = pose.at[HEAD] + pose.turn[HEAD] * (eyes - rest[HEAD]);
-                assert!(sees.with_y(0.0).distance(m.eye.with_y(0.0)) < BACK + 0.01 && (m.eye.y - sees.y).abs() < 0.25, "{sees} for {}", m.eye);
+                assert!(sees.with_y(0.0).distance(m.eye.with_y(0.0)) < BACK + 0.01 + sways && (m.eye.y - sees.y).abs() < 0.25, "{sees} for {}", m.eye);
                 for [_, thigh, _, shin, foot, _] in LEGS {
                     assert!((pose.at[thigh].distance(pose.at[shin]) - rest[thigh].distance(rest[shin])).abs() < 1e-3);
                     assert!((pose.at[shin].distance(pose.at[foot]) - rest[shin].distance(rest[foot])).abs() < 1e-3);
@@ -639,5 +1217,85 @@ pub(super) mod tests {
             in_the_air += usize::from(lowest > 0.2);
         }
         assert!(in_the_air > 10 && gait.feet.iter().all(|f| f.carries && f.at.y.abs() < 1e-3));
+    }
+
+    /// A reviewer's trial: ways of going that no scene has. For each the worst jump of an ankle beyond the body's own way, in cm.
+    #[test]
+    #[ignore = "prints"]
+    fn review_shows_the_untried() {
+        let stairs: fn(Vec3) -> (f32, Vec3) = |p| (-((-p.z).max(0.0) / 0.28).floor() * 0.17, Vec3::Y);
+        type Way = fn(f32) -> f32;
+        // Which way one goes, against the way one looks.
+        let ways: [(&str, Way); 5] = [("ahead", |_| 0.0), ("sideways", |_| PI * 0.5), ("sideways, view wobbles", |t| PI * 0.5 + 0.12 * (t * 9.0).sin()), ("slanting ahead", |_| PI * 0.25), ("back", |_| PI)];
+        for (what, way) in ways {
+            for speed in [1.4f32, 4.6] {
+                for fps in [60.0f32, 25.0, 12.0] {
+                    for (land, ground) in [("level", level as fn(Vec3) -> (f32, Vec3)), ("down stairs", stairs)] {
+                        if land != "level" && (what != "ahead" || speed > 2.0) { continue; }
+                        for real in [false, true] {
+                            let (rest, eyes) = made();
+                            let mut gait = Gait { real, ..default() };
+                            let (mut feet, mut view, mut was) = (Vec3::ZERO, 0.0f32, None::<(Pose, Vec3)>);
+                            let (mut jump, mut turn, mut flips, mut side_was, mut trods, mut torn) = ((0.0f32, 0.0f32), (0.0f32, 0.0f32), 0, None, 0, 0.0f32);
+                            let long = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
+                            for i in 0..(fps * 7.0) as usize {
+                                let (dt, t) = (1.0 / fps, i as f32 / fps);
+                                // One goes along -z; the view is turned away from that.
+                                let vel = Vec3::NEG_Z * speed;
+                                feet += vel * dt;
+                                let high = ground(feet).0;
+                                view = if i == 0 { high } else { towards(view, high, 14.0, dt) };
+                                feet.y = view;
+                                let m = Moment { eye: feet + Vec3::Y * 1.62, feet, yaw: way(t), pitch: 0.0, holds: [None; 2], vel, ground: true, low: false, sliding: false, dt };
+                                let pose = gait.step(&m, &rest, eyes, ground_of(&ground));
+                                trods += usize::from(gait.trod.is_some());
+                                if t > 1.0 {
+                                    let now = gait.ahead > 0.5;
+                                    if side_was.is_some_and(|w| w != now) { flips += 1; }
+                                    side_was = Some(now);
+                                    if let Some((a, at)) = &was {
+                                        for leg in LEGS {
+                                            // Against the body: a foot goes back at most as fast as the body goes on, and ahead some three times that.
+                                            let by = (pose.at[leg[4]] - feet).distance(a.at[leg[4]] - *at) / (speed * dt);
+                                            if by > jump.0 { jump = (by, t); }
+                                            let turned = pose.turn[leg[4]].angle_between(a.turn[leg[4]]).to_degrees() / dt / 60.0;
+                                            if turned > turn.0 { turn = (turned, t); }
+                                            torn = torn.max(pose.at[leg[1]].distance(pose.at[leg[4]]) / long - 1.0);
+                                        }
+                                    }
+                                }
+                                was = Some((pose, feet));
+                            }
+                            println!("TRY {what:23} {land:11} {speed} m/s {fps:>3} fps {:4} foot at most {:>5.1} x the pace @{:<5.2} turns {:>5.1} deg @{:<5.2} rule changes {flips:>3} steps {trods:>3} leg too long {:>4.1} %", if real { "new" } else { "old" }, jump.0, jump.1, turn.0, turn.1, torn * 100.0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn ground_of(f: &fn(Vec3) -> (f32, Vec3)) -> &dyn Fn(Vec3) -> (f32, Vec3) {
+        f
+    }
+
+    /// Sideways while the view wanders: the rules a foot goes by change only when it is lifted.
+    #[test]
+    fn whoever_looks_about_sideways_does_not_twist_a_foot() {
+        let (rest, eyes) = made();
+        for (speed, most) in [(1.4, 8.0), (4.6, 18.0)] {
+            let (mut gait, mut feet, mut was) = (Gait::real(), Vec3::ZERO, None::<Pose>);
+            for i in 0..600 {
+                let (dt, t) = (1.0 / 60.0, i as f32 / 60.0);
+                let vel = Vec3::NEG_Z * speed;
+                feet += vel * dt;
+                let m = Moment { eye: feet + Vec3::Y * 1.62, feet, yaw: PI * 0.5 + 0.12 * (t * 9.0).sin(), pitch: 0.0, holds: [None; 2], vel, ground: true, low: false, sliding: false, dt };
+                let pose = gait.step(&m, &rest, eyes, &level);
+                for leg in LEGS.iter().filter(|_| i > 60) {
+                    let turned = was.as_ref().map_or(0.0, |w| pose.turn[leg[4]].angle_between(w.turn[leg[4]]).to_degrees());
+                    assert!(turned < most, "at {speed} a foot turns {turned:.0} degrees in one picture, after {t:.2} s");
+                }
+                was = Some(pose);
+            }
+        }
     }
 }
