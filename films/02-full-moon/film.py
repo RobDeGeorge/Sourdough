@@ -195,5 +195,5 @@ f.chord("calm_glass", where["credits"] + 0.3, [0, 3, 7, 12], 0.5, None, spread=0
 bar = lambda s: s / BAR
 f.ride = [[0, 0.7], [bar(DROP) - 1.5, 0.8], [bar(DROP) - 0.05, 0.5], [bar(DROP), 1.0], [400, 1.0]]
 f.push = 1.9
-f.level = -14.0
+f.level = -14.8
 f.done()
