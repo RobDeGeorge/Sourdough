@@ -146,6 +146,8 @@ struct Shot {
     /// Who is to be there from the first: `mermaid`, `pod`. `eye_on` and `at_on` know them by the same names.
     #[serde(default)]
     calls: Vec<String>,
+    /// The jellyfish, all of them, gathered here: x, z and how far round.
+    jellies: Option<[f32; 3]>,
     /// From that second on: the blue one and the orange one, each its middle and the way it looks out of its wall; `null`
     /// shuts them. Those in floor and ceiling lie along x.
     #[serde(default)]
@@ -608,7 +610,7 @@ fn direct(
     (mut splashes, mut bursts, mut dusts): (MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>),
     behind: Res<Behind>,
     coming: Query<(), With<Screenshot>>,
-    (mut mermaid, mut pod): (ResMut<MermaidAt>, ResMut<PodAt>),
+    (mut mermaid, mut pod, mut jellies): (ResMut<MermaidAt>, ResMut<PodAt>, ResMut<crate::world::jellies::Afloat>),
 ) {
     let set = &mut *set;
     *FOUND.lock().unwrap() = [mermaid.at, pod.at];
@@ -637,6 +639,7 @@ fn direct(
         ask.write(ToGame::Clock { hour: Some(shot.hour[0][1].rem_euclid(24.0)), minutes: Some(0.0), day: Some(shot.day) });
         wolf.0 = None;
         (mermaid.now, pod.now) = (shot.calls.iter().any(|c| c == "mermaid"), shot.calls.iter().any(|c| c == "pod"));
+        jellies.1 = shot.jellies;
         info!("shot {}", shot.name);
     } else {
         let lacking = UNMADE.load(Relaxed) > 0 || behind.0;

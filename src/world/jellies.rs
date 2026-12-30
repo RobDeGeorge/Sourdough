@@ -149,9 +149,9 @@ impl Plugin for JelliesPlugin {
     }
 }
 
-/// Where each of them is, for whoever wants to look at it.
+/// Where each of them is, for whoever wants to look at it; and where a film wants them all: x, z and how far round.
 #[derive(Resource, Default)]
-pub struct Afloat(pub Vec<Vec3>);
+pub struct Afloat(pub Vec<Vec3>, pub Option<[f32; 3]>);
 
 #[derive(Resource)]
 struct Jellies {
@@ -202,7 +202,10 @@ fn live(
     let (t, dt, off) = (time.elapsed_secs(), time.delta_secs().min(0.05), origin.patterns());
     afloat.0.clear();
     for (mut jelly, mut at, mut tag, mut shape, mut shown) in &mut all {
-        let over = jelly.over(t) + jelly.pushed.xz();
+        let mut over = jelly.over(t) + jelly.pushed.xz();
+        if let Some([x, z, wide]) = afloat.1 {
+            over = Vec2::new(x, z) + (over - jelly.home) * wide / jelly.wide;
+        }
         let drawn = over - off;
         let far = drawn.distance(eye.translation.xz());
         let high = (far < SEEN).then(|| bed(over)).flatten().and_then(|bed| jelly.high(t, bed, level));

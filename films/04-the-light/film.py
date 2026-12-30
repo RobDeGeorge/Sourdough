@@ -26,7 +26,7 @@ def beam(times, seconds):
 still = lambda z, x=-2.0, faces=0: dict(at=[x, DECK, z], faces=faces)
 # 1. Where we are.
 f.shot("where", 5.5, [[0, -13, 3.2, -31], [5.5, -11.5, 3.0, -28.5]], [[0, 3, 8.5, 0]], fov=48, **night, fade=[[0, 1], [1.8, 0]], beacon=[[0, 60], [5.5, 330]],
-       titles=[dict(text="THE LIGHT", **{"from": 1.4}, to=4.4, size=0.06, spaced=0.5, weight=300, soft=0.7, at=[0.5, 0.80], colour=[0.95, 0.93, 0.86, 0.9])], gain=0.9)
+       titles=[dict(text="THE LIGHT", **{"from": 1.4}, to=4.4, size=0.06, spaced=0.5, weight=300, soft=0.7, at=[0.72, 0.30], colour=[0.95, 0.93, 0.86, 0.9])], gain=0.9)
 # 2. From the end of the dock. It comes by: nothing. Again: somebody.
 A = [2.0, 6.0, 9.6, 12.8]
 f.shot("dock", 16.0, [[0, *EYE], [16, EYE[0], EYE[1], EYE[2] - 0.15]], [[0, -2.0, 2.05, -3.0]], fov=[[0, 50], [16, 41]], **dark, shake=[[0, 0.12], [9, 0.18], [13, 0.5], [16, 0.35]],
