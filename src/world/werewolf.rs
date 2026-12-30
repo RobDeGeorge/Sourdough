@@ -25,6 +25,7 @@ use super::pseudo_rand;
 use super::tiles::{Land, Plan, Raw};
 use super::timber::Timber;
 use super::water::Sea;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
@@ -541,7 +542,7 @@ fn come(mut commands: Commands, wolf: Res<Wolf>, gltfs: Res<Assets<Gltf>>, here:
     if here.is_empty()
         && let Some(scene) = gltfs.get(&wolf.file).and_then(|gltf| gltf.scenes.first())
     {
-        commands.spawn((InArea, Name::new("Werewolf"), Werewolf, WorldAssetRoot(scene.clone()), Transform::from_xyz(0.0, -400.0, 0.0), Visibility::Hidden));
+        commands.spawn(((InArea, Layer::Animals), Name::new("Werewolf"), Werewolf, WorldAssetRoot(scene.clone()), Transform::from_xyz(0.0, -400.0, 0.0), Visibility::Hidden));
     }
 }
 

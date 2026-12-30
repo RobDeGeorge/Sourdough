@@ -24,6 +24,7 @@ use super::painted::{LandPaint, Painted};
 use super::ripples::{Pool, RINGS};
 use super::surf::{Surf, Water};
 use super::tide::Tide;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::graphics::{Graphics, Much};
 use crate::player::{CameraSystems, PlayerCamera};
@@ -335,7 +336,7 @@ fn choose(
         // Chosen anew, or another step before the last was there.
         if under_way.is_none_or(|(to, ..)| to != much) {
             rehearsed.iter().for_each(|e| commands.entity(e).despawn());
-            let below = || (Transform::from_xyz(0.0, -9_000.0, 0.0), Rehearsal, InArea, NotShadowCaster, NoFrustumCulling);
+            let below = || (Transform::from_xyz(0.0, -9_000.0, 0.0), Rehearsal, (InArea, Layer::Water), NotShadowCaster, NoFrustumCulling);
             if let Some(sea) = old_seas.first().and_then(|(_, sea)| seas.get(sea)).cloned() {
                 let sea = seas.add(OceanMaterial { much, ..sea });
                 old_seas.into_iter().for_each(|(mesh, _)| _ = commands.spawn((mesh, MeshMaterial3d(sea.clone()), below())));

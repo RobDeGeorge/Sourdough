@@ -74,7 +74,7 @@ impl MoveMode {
 /// Seconds one stands and waits for ground that should be there.
 const LONGEST_WAIT: f32 = 10.0;
 
-#[derive(Component)]
+#[derive(Component, Default)]
 pub struct Player {
     /// Body position one fixed tick ago, as if standing up, for smooth drawing between ticks.
     previous: Vec3,
