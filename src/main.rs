@@ -34,6 +34,7 @@ mod shaders;
 mod state;
 mod switches;
 mod ui;
+mod voice;
 mod world;
 
 use bevy::asset::AssetMetaCheck;
