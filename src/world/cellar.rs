@@ -424,8 +424,7 @@ fn set_down(
     let pane = lantern.named_materials.get("Lantern_Glass").and_then(|m| glass.get(&m.id())).cloned();
     let light = camp::light_as(&mut commands, &mut painted, lamp, LAMP, Vec3::new(0.0, -0.18, 0.0), [None, pane], (camp::LUMENS * 5.0, 9.0));
     commands.entity(light).insert(LAMPLIT.union(&FIRELIT));
-    // Nobody but him gets into the cleft.
-    commands.spawn((Name::new("Cellar_Cleft"), RigidBody::Static, Collider::cuboid(1.8, 2.4, 0.3), Transform::from_xyz(-0.75, FLOOR + 1.2, 9.0), ChildOf(whole)));
+    // The cleft is open: 0.8 m wide and 1.3 high at its narrowest, so whoever crouches gets in after him (note 111).
     den.at = Some(middle);
     info!("cellar: the floor sees {sky:.2} of the sky");
     info!("cellar: under {middle:.2}, its lamp {:.2} above the tower's floor", top + 0.1);
