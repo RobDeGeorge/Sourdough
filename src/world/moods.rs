@@ -68,6 +68,8 @@ pub struct Mood {
     jolted: Option<(f32, bool)>,
     /// For a moment after it nothing else startles.
     numb: f32,
+    /// Whether what it shows now is heard as well: relief after a start is not, the start ended in a breath out already.
+    pub heard: bool,
 }
 
 impl Mood {
@@ -85,6 +87,7 @@ impl Mood {
         self.lasts -= dt;
         if self.lasts <= 0.0 && self.shows.is_some() {
             let after = self.then.take();
+            self.heard = false;
             (self.shows, self.lasts) = (after, if after.is_some() { 2.2 } else { 0.0 });
         }
         if let Some((much, grave)) = self.jolted.take() {
@@ -116,6 +119,7 @@ impl Mood {
 
     /// Shows this for so long, whatever was before.
     fn show(&mut self, which: Option<usize>, much: f32, long: f32) {
+        self.heard = true;
         (self.shows, self.lasts, self.then) = (which.map(|w| (w, much)), long, None);
     }
 
@@ -179,6 +183,14 @@ mod tests {
         assert_eq!(after(&mut mood, Some(false), 9.0), Some("surprise"), "long forgotten");
         assert_eq!(after(&mut mood, Some(true), 4.0), Some("fear"));
         assert!(mood.shows.is_none(), "and it passes");
+        // Somebody is suddenly there: heard; and what a relief: not heard.
+        let mut mood = Mood::default();
+        mood.step(60.0, false, false, DT);
+        assert!(mood.step(1.5, true, true, DT).flatten().is_some_and(|f| FEELINGS[f.0] == "surprise") && mood.heard);
+        while mood.shows.is_some_and(|f| FEELINGS[f.0] == "surprise") {
+            mood.step(1.5, true, false, DT);
+        }
+        assert!(mood.shows.is_some_and(|f| FEELINGS[f.0] == "smile") && !mood.heard);
     }
 
     #[test]

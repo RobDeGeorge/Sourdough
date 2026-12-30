@@ -97,6 +97,8 @@ pub struct Face {
     mouth: [f32; 3],
     /// How loud the voice is and how bright, 0 to 1.
     pub voice: Vec2,
+    /// How far open and how round the mouth is, 0 to 1, for a sound that knows it itself; else it follows the voice.
+    pub mouths: Option<Vec2>,
     /// What the eyes are to look at, seen from the head: left and up, radians.
     pub look: Vec2,
 }
@@ -129,6 +131,7 @@ impl Face {
             next_leap: 0.0,
             mouth: [0.0; 3],
             voice: Vec2::ZERO,
+            mouths: None,
             look: Vec2::ZERO,
         };
         // Not everybody blinks when the world begins.
@@ -180,6 +183,14 @@ impl Face {
         self.gaze = self.gaze.lerp(to, 1.0 - (-60.0 * dt).exp());
         let (loud, bright) = (self.voice.x.clamp(0.0, 1.0), self.voice.y.clamp(0.0, 1.0));
         let shall = [loud, loud * (bright * 2.0 - 1.0).max(0.0) * 0.7, loud * (1.0 - bright * 2.0).max(0.0) * 0.8];
+        if let Some(so) = self.mouths {
+            // It is told anew in every picture: only as much ease as hides a jump.
+            let so = so.clamp(Vec2::ZERO, Vec2::ONE);
+            for (now, to) in self.mouth.iter_mut().zip([so.x, 0.0, so.y]) {
+                *now += (to - *now) * (1.0 - (-60.0 * dt).exp());
+            }
+            return;
+        }
         for (now, to) in self.mouth.iter_mut().zip(shall) {
             *now += (to - *now) * (1.0 - (-dt * if to > *now { 30.0 } else { 14.0 }).exp());
         }

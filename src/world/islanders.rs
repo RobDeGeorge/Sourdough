@@ -11,7 +11,7 @@ use bevy::prelude::*;
 
 use super::body::{Figure, OPEN};
 use super::bones::{Bare, Hold, WHOSE, drawn};
-use super::faces::{Face, Shapes, babble};
+use super::faces::{FEELINGS, Face, Shapes, babble};
 use super::gait::{Gait, LEGS, Manner, Moment, smooth};
 use super::lights::{FIRELIT, SHADOW_ONLY};
 use super::moods::{Mood, STARTS, feeling, start, swoop};
@@ -51,6 +51,24 @@ pub enum Does {
     /// Sits so high, bent over what the hands hold.
     Sits(f32, [Vec3; 2]),
 }
+
+/// Somebody feels something that can be heard: a voice without words. For the sounds (claude-5).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Uttered {
+    /// The entity with the [`Mouth`] that is to move with it.
+    pub by: Entity,
+    /// 0 Mara, 1 the sailor, 2 the old man; and one of `FEELINGS`, how strongly, 0 to 1.
+    pub who: usize,
+    pub what: &'static str,
+    pub much: f32,
+    pub seed: u32,
+    /// Where the head is.
+    pub at: Vec3,
+}
+
+/// Open and round, 0 to 1 each, set anew in every picture by whoever makes the sound; `None` when it is over.
+#[derive(Component, Default)]
+pub struct Mouth(pub Option<Vec2>);
 
 /// Put on an entity that stands where they stand.
 #[derive(Component)]
@@ -143,7 +161,7 @@ pub struct IslandersPlugin;
 
 impl Plugin for IslandersPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Folk>().add_systems(Update, send_early).add_systems(Update, (come, live).chain().run_if(in_state(AppState::Playing)));
+        app.init_resource::<Folk>().add_message::<Uttered>().add_systems(Update, send_early).add_systems(Update, (come, live).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -209,7 +227,7 @@ fn come(
         });
         let mut face = Face::new(11 + 40 * whose as u32);
         face.whose = whose;
-        commands.entity(one).insert(Alive { whose, joints, mug, gait: Gait::of(if islander.who == "fisher" { Manner::OLD } else { Manner::USUAL }), face, look: Vec2::ZERO, watching: false, mood: Mood::default(), minds: (Vec3::ZERO, 0.0), start: Start::default(), says: 0.0, clock: 13.0 * whose as f32 });
+        commands.entity(one).insert((Mouth::default(), Alive { whose, joints, mug, gait: Gait::of(if islander.who == "fisher" { Manner::OLD } else { Manner::USUAL }), face, look: Vec2::ZERO, watching: false, mood: Mood::default(), minds: (Vec3::ZERO, 0.0), start: Start::default(), says: 0.0, clock: 13.0 * whose as f32 }));
         info!("{} is there on the new bones", islander.who);
     }
 }
@@ -354,7 +372,8 @@ fn live(
     time: Res<Time>,
     (folk, shapes): (Res<Folk>, Option<Res<Shapes>>),
     eye: Single<&GlobalTransform, With<PlayerCamera>>,
-    mut people: Query<(Entity, &Islander, &mut Alive, &GlobalTransform)>,
+    mut people: Query<(Entity, &Islander, &mut Alive, &GlobalTransform, &Mouth)>,
+    mut uttered: MessageWriter<Uttered>,
     mut asked: MessageReader<ToGame>,
     (mut blows, ships): (MessageReader<Blow>, Query<&Ship>),
     mut joints: Query<&mut Transform>,
@@ -365,10 +384,10 @@ fn live(
     // Whoever one looks at, of those near enough to see it.
     let spoken_to = told.as_ref().and_then(|_| {
         let ahead = |at: &GlobalTransform| (at.translation() + Vec3::Y * 1.4 - eye.translation()).normalize_or_zero().dot(*eye.forward());
-        let near = people.iter().filter(|(.., at)| at.translation().distance(eye.translation()) < HEARS && ahead(at) > 0.6);
+        let near = people.iter().filter(|(_, _, _, at, _)| at.translation().distance(eye.translation()) < HEARS && ahead(at) > 0.6);
         near.max_by(|a, b| ahead(a.3).total_cmp(&ahead(b.3))).map(|(entity, ..)| entity)
     });
-    for (entity, islander, mut one, at) in &mut people {
+    for (entity, islander, mut one, at, mouth) in &mut people {
         let one = &mut *one;
         let Some(bare) = &folk.bare[one.whose] else { continue };
         let there = at.affine().inverse().transform_point3(eye.translation());
@@ -428,11 +447,18 @@ fn live(
                 felt = Some(one.mood.told(feeling(shows), *much));
             }
         }
+        if let Some(Some((what, much))) = felt
+            && one.mood.heard
+        {
+            let seed = (one.clock * 997.0) as u32 ^ (one.whose as u32) << 24;
+            uttered.write(Uttered { by: entity, who: one.whose, what: FEELINGS[what], much, seed, at: head });
+        }
         if let Some(felt) = felt {
             one.face.feel(felt.map(|f| f.0), felt.map_or(0.0, |f| f.1));
         }
         one.says = (one.says - dt).max(0.0);
         one.face.voice = if one.says > 0.0 { babble(one.says) } else { Vec2::ZERO };
+        one.face.mouths = mouth.0;
         one.face.step(dt);
         if let Some(mut mug) = one.mug.and_then(|mug| joints.get_mut(mug).ok()) {
             *mug = mug_at(one.gait.shoulders(one.look.x));
