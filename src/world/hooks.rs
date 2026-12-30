@@ -4,8 +4,9 @@
 
 use avian3d::prelude::*;
 use bevy::camera::visibility::VisibilityRange;
-use bevy::gltf::{Gltf, GltfMesh, GltfNode};
+use bevy::gltf::{Gltf, GltfMaterialName, GltfMesh, GltfNode};
 use bevy::light::NotShadowCaster;
+use bevy::mesh::Indices;
 use bevy::prelude::*;
 
 use super::lights::{FIRELIT, SHADOW_ONLY};
@@ -42,7 +43,17 @@ const HANGS: [(&str, Vec3); 11] = [
     ("driftwood-bench", Vec3::ZERO),
 ];
 /// The boots stood beside the bench in the modeler's picture. Here that is the way through, so they stand before it.
-const BOOTS: (&str, Vec3, f32) = ("sea-boots", Vec3::new(0.34, 0.0, -0.61), 0.22);
+/// As far under it as their shafts go: they are higher than the rail before the seat.
+const BOOTS: (&str, Vec3, f32) = ("sea-boots", Vec3::new(0.24, 0.0, -0.53), 0.22);
+
+/// The coat and the boots that hung and stood here before, of a plainer make: they are no things of their own but part of
+/// one, the great room's odds and ends, so they are cut out of the copy that is drawn. Two opposite corners from that
+/// thing's own middle, and their paints: the pegs and the towel on the same wall stay.
+const OLD: &str = "House_great_things";
+const GONE: [([Vec3; 2], &[&str]); 2] = [
+    ([Vec3::new(4.21, 0.06, 0.05), Vec3::new(4.41, 0.93, 0.63)], &["Indoor_Cloth", "Indoor_Paint"]),
+    ([Vec3::new(4.04, -0.75, -0.69), Vec3::new(4.45, -0.41, -0.22)], &["Indoor_Glaze"]),
+];
 
 pub struct HooksPlugin;
 
@@ -50,7 +61,9 @@ impl Plugin for HooksPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Coming>())
             .add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(Update, hang.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)));
+            .add_systems(Update, hang.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)))
+            // Before what is left there is drawn as one with other things.
+            .add_systems(Update, clear_away.before(super::merge::merge));
     }
 }
 
@@ -71,6 +84,34 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
 
 fn file(name: &str, far: bool) -> String {
     format!("things/hooks/{name}{}.glb", if far { "-far" } else { "" })
+}
+
+fn clear_away(
+    mut commands: Commands,
+    switches: Res<Switches>,
+    fresh: Query<(Entity, &Mesh3d, &GltfMaterialName, &ChildOf), Added<Mesh3d>>,
+    names: Query<&Name>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    for (part, mesh, paint, object) in &fresh {
+        let Some((corners, _)) = GONE.iter().find(|(_, paints)| paints.contains(&paint.0.as_str())).filter(|_| switches.on("hooks")) else { continue };
+        if names.get(object.parent()).is_ok_and(|n| n.as_str() == OLD)
+            && let Some((left, gone)) = meshes.get(&mesh.0).and_then(|m| without(m, *corners))
+        {
+            info!("hooks: {gone} triangles of the old coat and boots put away ({})", paint.0);
+            commands.entity(part).insert(Mesh3d(meshes.add(left)));
+        }
+    }
+}
+
+/// The mesh without the triangles that lie wholly between two corners, and how many those were.
+fn without(mesh: &Mesh, [low, high]: [Vec3; 2]) -> Option<(Mesh, usize)> {
+    let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
+    let inside: Vec<bool> = points.iter().map(|p| Vec3::from(*p)).map(|p| p.cmpge(low).all() && p.cmple(high).all()).collect();
+    let all: Vec<u32> = mesh.indices()?.iter().map(|i| i as u32).collect();
+    let left: Vec<u32> = all.chunks_exact(3).filter(|t| !t.iter().all(|i| inside[*i as usize])).flatten().copied().collect();
+    let gone = (all.len() - left.len()) / 3;
+    (gone > 0).then(|| (mesh.clone().with_inserted_indices(Indices::U32(left)), gone))
 }
 
 /// The floor at the foot of the wall under the middle of the board, looking into the room.
@@ -150,6 +191,18 @@ mod tests {
         assert!(at.forward().dot(Vec3::new(-0.9945, 0.0, 0.1045)) > 0.999, "{:?}", at.forward());
         // +x is on the left for whoever faces the wall: towards the way to the bedrooms, west along z.
         assert!((at.rotation * Vec3::X).z < -0.99);
+    }
+
+    #[test]
+    fn only_what_lies_wholly_between_the_corners_goes() {
+        let mut two = Mesh::from(Cuboid::from_length(0.2)).translated_by(Vec3::X);
+        two.merge(&Mesh::from(Cuboid::from_length(0.2))).unwrap();
+        let near = [Vec3::splat(-0.15), Vec3::splat(0.15)];
+        let (left, gone) = without(&two, near).unwrap();
+        assert_eq!((gone, left.indices().unwrap().len()), (12, 36));
+        assert!(without(&left, near).is_none(), "nothing more to take");
+        // One that is only touched stays whole.
+        assert!(without(&two, [Vec3::ZERO, Vec3::splat(0.15)]).is_none());
     }
 
     #[test]
