@@ -14,15 +14,17 @@ use super::{Blow, Bubbles, Burst, By, Fumes, ShipNews, pseudo_rand};
 use crate::world::layers::Layer;
 use crate::area::InArea;
 use crate::player::motion::{LOOSE, Motion};
-use crate::player::{MoveMode, Player};
+use crate::player::{MoveMode, Player, PlayerCamera};
 
 /// What she weighs, in kilograms, for blows told in newton seconds.
-const WEIGHS: f32 = 2500.0;
+pub const WEIGHS: f32 = 2500.0;
 /// Middle of each pod, where the smoke comes out.
 const POD: Vec3 = Vec3::new(2.93, 1.44, 1.2);
 /// Seconds the pieces lie about, and the smoke stands over the place.
 const LIES: f32 = 120.0;
 const SMOKES: f32 = 40.0;
+/// Seconds in which they dwindle away where she is to stand again.
+const CLEARS: f32 = 3.0;
 /// Where she is while there is no ship: out of everybody's way.
 const NOWHERE: f32 = -600.0;
 
@@ -49,6 +51,145 @@ pub fn cut(mesh: &Mesh, piece: usize) -> Option<(Mesh, Vec<Vec3>)> {
     Some((mesh.clone().with_inserted_indices(bevy::mesh::Indices::U32(mine)), points))
 }
 
+/// Where she can be marked, seen from outside and the way in, and how far a mark reaches from its middle: bow, flanks, wings, tail.
+const SPOTS: [(Vec3, Vec3); 8] = [
+    (Vec3::new(4.0, 0.45, -2.9), Vec3::NEG_X),
+    (Vec3::new(-4.0, 0.45, -2.9), Vec3::X),
+    (Vec3::new(4.0, 0.35, 1.2), Vec3::NEG_X),
+    (Vec3::new(-4.0, 0.35, 1.2), Vec3::X),
+    (Vec3::new(2.05, 4.0, 0.75), Vec3::NEG_Y),
+    (Vec3::new(-2.05, 4.0, 0.75), Vec3::NEG_Y),
+    (Vec3::new(4.0, 0.95, 3.0), Vec3::NEG_X),
+    (Vec3::new(-4.0, 0.95, 3.0), Vec3::X),
+];
+const MARK: f32 = 0.62;
+
+/// Her skin as triangles: corners and which way they face.
+pub type Skin = Vec<[(Vec3, Vec3); 3]>;
+
+pub fn skin(mesh: &Mesh) -> Skin {
+    let read = |what| mesh.attribute(what).and_then(|a| a.as_float3());
+    let (Some(places), Some(faces), Some(corners)) = (read(Mesh::ATTRIBUTE_POSITION), read(Mesh::ATTRIBUTE_NORMAL), mesh.indices()) else { return vec![] };
+    let corners: Vec<usize> = corners.iter().collect();
+    corners.chunks_exact(3).map(|t| [0, 1, 2].map(|k| (Vec3::from(places[t[k]]), Vec3::from(faces[t[k]])))).collect()
+}
+
+/// The mark at one of the `SPOTS`: her own skin round it, lifted off by a hair, with the picture laid flat on it. And its middle.
+pub fn mark(skin: &Skin, spot: usize, lift: f32) -> Option<(Vec3, Mesh)> {
+    let (from, way) = *SPOTS.get(spot)?;
+    let mut near = f32::MAX;
+    for t in skin {
+        let [a, b, c] = t.map(|c| c.0);
+        let face = (b - a).cross(c - a);
+        let slope = face.dot(way);
+        // Only what faces whoever looks from there; by thin edges one goes past.
+        if slope > -0.3 * face.length() || face.length_squared() < 1e-12 {
+            continue;
+        }
+        let far = face.dot(a - from) / slope;
+        let at = from + way * far;
+        let inside = [(a, b), (b, c), (c, a)].iter().all(|(p, q)| (*q - *p).cross(at - *p).dot(face) >= 0.0);
+        if inside && far > 0.0 && far < near {
+            near = far;
+        }
+    }
+    if near == f32::MAX {
+        return None;
+    }
+    let middle = from + way * near;
+    // How the skin lies there on the whole, and not at one rivet.
+    let out = skin.iter().flatten().filter(|(p, n)| p.distance(middle) < 0.35 && n.dot(way) < -0.3).map(|(_, n)| *n).sum::<Vec3>().try_normalize().unwrap_or(-way);
+    // Along the picture runs the way she flies.
+    let along = (Vec3::Z - out * out.z).try_normalize()?;
+    let across = out.cross(along);
+    let (mut places, mut faces, mut flat) = (vec![], vec![], vec![]);
+    for t in skin {
+        let off = t.map(|c| c.0 - middle);
+        let face = (off[1] - off[0]).cross(off[2] - off[0]).normalize_or_zero();
+        let on = off.map(|p| Vec2::new(p.dot(along), p.dot(across)) / MARK);
+        let (low, high) = (on[0].min(on[1]).min(on[2]), on[0].max(on[1]).max(on[2]));
+        if face.dot(out) < 0.35 || off.iter().any(|p| p.dot(out).abs() > 0.45) || low.max_element() > 1.0 || high.min_element() < -1.0 {
+            continue;
+        }
+        for (k, (p, n)) in t.iter().enumerate() {
+            places.push((*p + *n * lift).to_array());
+            faces.push(n.to_array());
+            // Beyond the picture nothing of it is seen: its rim is clear.
+            flat.push((on[k] * 0.5 + 0.5).to_array());
+        }
+    }
+    if places.is_empty() {
+        return None;
+    }
+    let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, places)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, faces)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, flat);
+    Some((middle, mesh))
+}
+
+pub const MARKS: usize = SPOTS.len();
+
+/// A mark on her, and where on her it is. Hidden until she is hit.
+#[derive(Component)]
+pub struct Mark(pub Vec3);
+
+/// At least so many marks go with a stage, and no more once she is mended to it.
+fn marks_of(stage: Stage) -> usize {
+    match stage {
+        Stage::Whole | Stage::Gone => 0,
+        Stage::Scarred => 2,
+        Stage::Smoking => 4,
+        Stage::Burning => 6,
+        Stage::Lost => MARKS,
+    }
+}
+
+/// Which of the marks are to be seen, after blows at these places on her. What a stage asks for beyond them begins on the wing of
+/// her worse side: there whoever flies her sees it, from behind as well.
+fn marked(marks: &[Vec3], mut shown: Vec<bool>, hits: &[Vec3], stage: Stage, better: bool, side: f32) -> Vec<bool> {
+    let next = |shown: &[bool], at: Vec3| (0..marks.len()).filter(|i| !shown[*i]).min_by(|a, b| marks[*a].distance(at).total_cmp(&marks[*b].distance(at)));
+    for hit in hits {
+        if let Some(i) = next(&shown, *hit) {
+            shown[i] = true;
+        }
+    }
+    let wing = Vec3::new(2.05 * side, 1.6, 0.75);
+    let (many, last) = (marks_of(stage), hits.last().copied().unwrap_or(wing));
+    let on_wing = (0..marks.len()).filter(|i| marks[*i].distance(wing) < 0.5).any(|i| shown[i]);
+    if !on_wing && shown.iter().filter(|s| **s).count() < many && let Some(i) = next(&shown, wing) {
+        shown[i] = true;
+    }
+    while shown.iter().filter(|s| **s).count() < many.min(marks.len()) {
+        let Some(i) = next(&shown, last) else { break };
+        shown[i] = true;
+    }
+    while better && shown.iter().filter(|s| **s).count() > many {
+        let Some(i) = shown.iter().rposition(|s| *s) else { break };
+        shown[i] = false;
+    }
+    shown
+}
+
+/// Drawn a few times right before the eye, too small to be seen: the graphics card makes its programs behind the loader then, and
+/// not in the moment she is hit or blows up.
+#[derive(Component)]
+pub struct Once(u8);
+
+pub fn once(commands: &mut Commands, mesh: Handle<Mesh>, paint: Handle<Painted>) {
+    commands.spawn(((InArea, Layer::Boats), Once(10), Mesh3d(mesh), MeshMaterial3d(paint), Transform::from_scale(Vec3::splat(0.0005)), NotShadowCaster));
+}
+
+pub fn show_once(mut commands: Commands, eye: Single<&GlobalTransform, With<PlayerCamera>>, mut all: Query<(Entity, &mut Once, &mut Transform)>) {
+    for (entity, mut once, mut at) in &mut all {
+        at.translation = eye.translation() + eye.forward() * 2.0;
+        once.0 -= 1;
+        if once.0 == 0 {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
 /// A piece of her, hidden until she blows up.
 #[derive(Component)]
 pub struct Piece {
@@ -66,6 +207,9 @@ pub fn make(commands: &mut Commands, looks: Vec<Look>, points: Vec<Vec3>) {
     let middle = points.iter().sum::<Vec3>() / points.len().max(1) as f32;
     // A little smaller than it looks, or the pieces throw each other apart in the first moment.
     let Some(shape) = super::ship_shape::whole(points.into_iter().map(|p| (p - middle) * 0.85)) else { return };
+    for (mesh, paint, _) in &looks {
+        once(commands, mesh.clone(), paint.clone());
+    }
     let piece = commands.spawn(((InArea, Layer::Boats), Name::new("Ship_Piece"), Piece { middle, shape, left: 0.0 }, Transform::from_xyz(0.0, NOWHERE, 0.0), Visibility::Hidden)).id();
     for (mesh, paint, off) in looks {
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), Transform::from_translation(off - middle), NotShadowCaster, ChildOf(piece)));
@@ -95,13 +239,14 @@ pub fn suffer(
     time: Res<Time>,
     mut blows: ParamSet<(MessageReader<Blow>, MessageWriter<Blow>)>,
     owners: Query<&ColliderOf>,
-    mut ships: Query<(Entity, &mut Ship, &mut Transform, &mut Visibility), Without<Piece>>,
+    mut ships: Query<(Entity, &mut Ship, &mut Transform, &mut Visibility), (Without<Piece>, Without<Mark>)>,
+    mut marks: Query<(&Mark, &mut Visibility), (Without<Ship>, Without<Piece>, Without<Flash>)>,
     mut aboard: ResMut<Aboard>,
     player: Single<(&mut Motion, &mut MoveMode), With<Player>>,
     (mut fumes, mut bubbles, mut bursts, mut news): (MessageWriter<Fumes>, MessageWriter<Bubbles>, MessageWriter<Burst>, MessageWriter<ShipNews>),
     mut embers: ResMut<Embers>,
-    mut pieces: Query<(Entity, &mut Piece, &mut Transform, &mut Visibility), (Without<Ship>, Without<Flash>)>,
-    mut light: Query<(&mut PointLight, &mut Transform, &mut Visibility), (With<Flash>, Without<Ship>, Without<Piece>)>,
+    mut pieces: Query<(Entity, &mut Piece, &mut Transform, &mut Visibility), (Without<Ship>, Without<Flash>, Without<Mark>)>,
+    mut light: Query<(&mut PointLight, &mut Transform, &mut Visibility), (With<Flash>, Without<Ship>, Without<Piece>, Without<Mark>)>,
     mut things: Query<(&Loose, &ComputedMass, Forces)>,
 ) {
     let dt = time.delta_secs();
@@ -113,11 +258,14 @@ pub fn suffer(
         for blow in &dealt {
             let on_her = blow.on.is_some_and(|on| on == me || owners.get(on).is_ok_and(|c| c.body == me)) || blow.on.is_none() && blow.at.distance(place) < blow.wide + 2.0;
             if on_her {
-                ship.hurts.push((blow.push.length() / WEIGHS, (turn.inverse() * (blow.at - place)).x));
+                ship.hurts.push((blow.push.length() / WEIGHS, turn.inverse() * (blow.at - place)));
             }
         }
-        for (hard, side) in std::mem::take(&mut ship.hurts) {
+        let (before, mut hits) = (ship.wreck.told(), Vec::new());
+        for (hard, on) in std::mem::take(&mut ship.hurts) {
+            let side = on.x;
             if ship.wreck.take(hard, side) {
+                hits.push(on);
                 news.write(ShipNews { at: place, what: Told::Hit(hard) });
                 bursts.write(Burst { at: place + turn * Vec3::new(side.clamp(-1.2, 1.2), 0.5, 0.0), sparks: (hard * 1.5) as u32 + 8 });
             }
@@ -128,6 +276,16 @@ pub fn suffer(
             news.write(ShipNews { at: place, what: Told::Now(stage) });
         }
         let stage = ship.wreck.stage();
+        if !hits.is_empty() || told.stage.is_some() {
+            // In the order they were made, whatever order they are kept in.
+            let mut on_her: Vec<_> = marks.iter_mut().collect();
+            on_her.sort_by(|a, b| a.0.0.to_array().partial_cmp(&b.0.0.to_array()).unwrap_or(std::cmp::Ordering::Equal));
+            let places: Vec<Vec3> = on_her.iter().map(|m| m.0.0).collect();
+            let shown = on_her.iter().map(|m| *m.1 != Visibility::Hidden).collect();
+            for ((_, seen), show) in on_her.iter_mut().zip(marked(&places, shown, &hits, stage, stage < before || stage == Stage::Gone, ship.wreck.side)) {
+                seen.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+            }
+        }
         let below = ship.craft.footing == Footing::Under;
         let pod = place + turn * (POD * Vec3::new(ship.wreck.side, 1.0, 1.0));
         if told.cough {
@@ -165,19 +323,23 @@ pub fn suffer(
                 lies.translation = place + Vec3::Y * 2.0;
                 *lit = Visibility::Inherited;
             }
+            // Whoever is thrown out gets none of it in the face: on their side nothing flies.
+            let clear = if aboard.on(me) { (turn * Vec3::NEG_X * ship.wreck.side).with_y(0.0).normalize_or(Vec3::X) } else { Vec3::ZERO };
             for (i, (entity, mut piece, mut lies, mut shown)) in pieces.iter_mut().enumerate() {
                 let r = |k: u32| pseudo_rand(embers.count.wrapping_mul(97) + i as u32 * 13 + k) - 0.5;
                 piece.left = LIES;
                 *lies = Transform { translation: place + turn * piece.middle, rotation: turn, scale: Vec3::ONE };
                 *shown = Visibility::Inherited;
                 let out = turn * piece.middle.normalize_or(Vec3::Y);
+                let mut way = ship.craft.vel * 0.45 + out * (5.0 + 5.0 * (r(0) + 0.5)) + Vec3::Y * (5.0 + 6.0 * (r(1) + 0.5));
+                way -= clear * (way.dot(clear).max(0.0) * 1.4 + 2.5);
                 commands.entity(entity).insert((
                     RigidBody::Dynamic,
                     piece.shape.clone(),
                     CollisionLayers::new(LOOSE, LayerMask::DEFAULT),
                     ColliderDensity(120.0),
                     (LinearDamping(0.25), AngularDamping(1.2), Friction::new(0.7)),
-                    LinearVelocity(ship.craft.vel * 0.45 + out * (5.0 + 5.0 * (r(0) + 0.5)) + Vec3::Y * (5.0 + 6.0 * (r(1) + 0.5))),
+                    LinearVelocity(way),
                     AngularVelocity(Vec3::new(r(2), r(3), r(4)) * 9.0),
                     TransformInterpolation,
                 ));
@@ -194,14 +356,26 @@ pub fn suffer(
                 // Thrown clear, out over the side that is whole. Nobody dies of it.
                 *aboard = default();
                 *mode = MoveMode::Walk;
-                let side = turn * Vec3::NEG_X * ship.wreck.side;
-                *motion = Motion::standing_at(place + side.with_y(0.0).normalize_or(Vec3::X) * 3.4 + Vec3::Y * 1.8);
-                motion.vel = side.with_y(0.0) * 5.0 + ship.craft.vel.with_y(0.0) * 0.3 + Vec3::Y * 7.5;
+                let side = clear;
+                *motion = Motion::standing_at(place + side * 4.5 + Vec3::Y * 1.8);
+                motion.vel = side * 8.0 + ship.craft.vel.with_y(0.0) * 0.3 + Vec3::Y * 7.5;
                 motion.flung = true;
             }
             *seen = Visibility::Hidden;
             ship.craft = Craft::resting(Vec3::new(place.x, NOWHERE, place.z), ship.craft.heading);
             at.translation = ship.craft.pos;
+        }
+        // Where she is about to stand no wreck lies in the way: it is gone just before.
+        let soon = ship.wreck.returns();
+        if told.back || (soon > 0.0 && soon < CLEARS) {
+            for (_, mut piece, mut lies, _) in &mut pieces {
+                if piece.left > 0.0 && lies.translation.distance(ship.stands.pos) < 14.0 {
+                    lies.scale = Vec3::splat((soon / CLEARS).clamp(0.02, 1.0));
+                    if soon < 0.1 {
+                        piece.left = piece.left.min(0.001);
+                    }
+                }
+            }
         }
         if told.back {
             ship.craft = ship.stands;
@@ -247,6 +421,40 @@ pub fn suffer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blow_marks_the_place_it_hit_and_mending_takes_marks_away() {
+        let marks: Vec<Vec3> = SPOTS.iter().map(|(from, way)| *from + *way * if way.y < 0.0 { 2.4 } else { 3.0 }).collect();
+        let count = |s: &[bool]| s.iter().filter(|x| **x).count();
+        let tail = marked(&marks, vec![false; MARKS], &[Vec3::new(-1.0, 1.0, 3.2)], Stage::Scarred, false, -1.0);
+        assert!(tail[7] && tail[5] && count(&tail) == 2, "{tail:?}");
+        let more = marked(&marks, tail.clone(), &[], Stage::Smoking, false, -1.0);
+        assert!(count(&more) == 4 && more[7]);
+        // Not worse by a stage, and yet one more to see.
+        assert_eq!(count(&marked(&marks, more.clone(), &[Vec3::NEG_Z * 3.0], Stage::Smoking, false, 1.0)), 5);
+        assert_eq!(count(&marked(&marks, vec![true; MARKS], &[Vec3::ZERO], Stage::Lost, false, 1.0)), MARKS);
+        assert_eq!(count(&marked(&marks, more.clone(), &[], Stage::Scarred, true, 1.0)), 2);
+        assert_eq!(count(&marked(&marks, more, &[], Stage::Whole, true, 1.0)), 0);
+        assert!(marked(&[], vec![], &[Vec3::ZERO], Stage::Lost, false, 1.0).is_empty());
+    }
+
+    #[test]
+    fn a_mark_lies_on_the_skin_that_faces_out() {
+        // Two walls of a box, one behind the other, and both faces of a third in between that is seen from its edge.
+        let wall = |x: f32, face: f32| -> Skin {
+            let c = |y: f32, z: f32| (Vec3::new(x, y, z), Vec3::X * face);
+            let (a, b, d, e) = (c(-1.0, -4.5), c(2.0, -4.5), c(2.0, 4.5), c(-1.0, 4.5));
+            if face > 0.0 { vec![[a, b, d], [a, d, e]] } else { vec![[a, d, b], [a, e, d]] }
+        };
+        let box_: Skin = [wall(1.0, 1.0), wall(-1.0, -1.0)].concat();
+        let (at, mesh) = mark(&box_, 0, 0.004).expect("no mark at the bow");
+        assert!((at.x - 1.0).abs() < 1e-4, "{at}");
+        let places = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+        assert!(places.len() == 6 && places.iter().all(|p| (p[0] - 1.004).abs() < 1e-4), "{places:?}");
+        assert!((mark(&box_, 1, 0.0).unwrap().0.x + 1.0).abs() < 1e-4);
+        // Nothing over the wings.
+        assert!(mark(&box_, 4, 0.0).is_none());
+    }
 
     #[test]
     fn every_triangle_goes_with_one_piece_and_none_is_lost() {
