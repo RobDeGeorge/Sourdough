@@ -15,6 +15,7 @@ use bevy::transform::TransformSystems;
 
 use super::origin::Origin;
 use super::water::so_deep;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::{CameraSystems, PlayerCamera};
 use crate::switches::Switches;
@@ -153,7 +154,7 @@ fn hang(
     }
     let seen = images.add(Image::new_target_texture(DOTS.x, DOTS.y, TextureFormat::Rgba16Float, None));
     let mut eye = commands.spawn((
-        InArea,
+        (InArea, Layer::Things),
         Eye(0.0),
         // High and dry, or half the picture is taken for sea.
         so_deep(-10.0),
@@ -170,7 +171,7 @@ fn hang(
     }
     for (i, (_, size, _)) in PANES.iter().enumerate() {
         let paint = paints.add(MirrorMaterial { pane: size.extend(0.0).extend(0.0), seen: seen.clone() });
-        commands.spawn((InArea, Glass(i), Mesh3d(meshes.add(Rectangle::from_size(*size))), MeshMaterial3d(paint), NotShadowCaster, Visibility::Hidden));
+        commands.spawn(((InArea, Layer::Things), Glass(i), Mesh3d(meshes.add(Rectangle::from_size(*size))), MeshMaterial3d(paint), NotShadowCaster, Visibility::Hidden));
     }
 }
 
