@@ -6,6 +6,7 @@
   "bracken": { "on": false, "reload": true, "what": "the fern under the pines; its numbers are in recipes/bracken.json" },
   "build": { "on": true, "what": "build mode: M places, moves and takes away things while the game runs; what was placed stands either way" },
   "camp": { "on": true, "reload": true, "what": "the camp on the knoll over the eastern sea: the tent and what is in it, and the kettle; the fire itself is part of the island" },
+  "lamplit_ground": { "on": true, "what": "the ground is lit by fire and lanterns only while one of them may be in sight, which is faster; off: always" },
   "early_meadows": { "on": true, "reload": true, "what": "grass grows on threads of its own and further ahead, the long blades first, so that whoever flies low does not see bare ground; off: as before" },
   "fishing_boat": { "on": true, "reload": true, "what": "the old fisherman's boat at anchor in the east bay" },
   "fisherman": { "on": true, "reload": true, "what": "the old fisherman who sits on his boat and mends a net" },

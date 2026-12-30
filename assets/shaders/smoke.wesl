@@ -45,7 +45,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let shade = 0.72 + 0.30 * q.y + 0.55 * (lump - 0.41);
         // Do not fill the whole view when you walk into it.
         let near = smoothstep(0.3, 1.6, distance(in.world_position.xyz, view.world_position.xyz));
-        let a = body * color.a * near * (0.6 + 0.8 * n);
+        var a = body * color.a * near * (0.6 + 0.8 * n);
+        @if(VERTEX_UVS_B) {
+            // Mist over a pond thins out down to the water. From below the water it is not seen.
+            a *= smoothstep(0.02, 0.38, in.world_position.y - in.uv_b.x + (n - 0.5) * 0.25) * step(in.uv_b.x, view.world_position.y);
+        }
         return vec4<f32>(color.rgb * max(shade, 0.35) * a, a);
     }
     let dot_shape = smoothstep(1.0, 0.2, r);
