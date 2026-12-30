@@ -90,6 +90,7 @@ mod shadow_view;
 pub mod ship;
 mod spent_lights;
 pub mod ship_lights;
+mod ship_shape;
 mod sky;
 mod slates;
 mod small;
@@ -145,8 +146,10 @@ impl Plugin for WorldPlugin {
             .add_message::<Dust>()
             .add_message::<Splash>()
             .add_message::<Spray>()
+            .add_message::<Bubbles>()
             .add_message::<Stir>()
-            .add_message::<Struck>();
+            .add_message::<Struck>()
+            .add_message::<Blow>();
         // One to a line and in this order, so that two branches that each add one merge by themselves.
         app.add_plugins(beam::BeamPlugin);
         app.add_plugins(birds::BirdsPlugin);
@@ -235,6 +238,17 @@ pub struct Spray {
     pub mist: f32,
 }
 
+/// Air let go under water: it climbs, and is gone at the surface.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Bubbles {
+    pub at: Vec3,
+    /// Metres a second.
+    pub push: Vec3,
+    pub count: u32,
+    /// Metres it starts spread over.
+    pub wide: f32,
+}
+
 /// Drops falling back into the sea, this frame.
 #[derive(Resource, Default)]
 pub struct Drips(pub Vec<Vec3>);
@@ -261,6 +275,33 @@ pub struct Struck {
     pub at: Vec3,
     /// Which way, and as long as it was hard: 1 is a quick cut with a sword.
     pub push: Vec3,
+}
+
+/// Who deals a `Blow`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    Ship,
+    Sword,
+    Hammer,
+    Shot,
+    Robot,
+    Thrown,
+    Fall,
+    /// A blast close by.
+    Blast,
+}
+
+/// Something is hit so hard that it may break. Whoever strikes only says so; whoever can suffer reads it and decides alone.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Blow {
+    pub at: Vec3,
+    /// Which way, and as long as it is hard, in newton seconds.
+    pub push: Vec3,
+    /// Metres round the place that feel it.
+    pub wide: f32,
+    pub by: By,
+    /// What was hit, if whoever strikes knows it.
+    pub on: Option<Entity>,
 }
 
 /// Something moving through the water shoves it along.
