@@ -456,8 +456,7 @@ fn change(
     };
     let mut heard = |what: Option<&'static str>| _ = what.map(|what| ui.write(ToUi::Sound { what, gain: 0.5, way: camera.forward().to_array() }));
     // What goes, and in the same picture what comes after it.
-    for _ in 0..2 {
-        let Some((mut tool, mut at)) = tools.iter_mut().find(|(t, _)| t.place == Place::Hand) else { break };
+    if let Some((mut tool, mut at)) = tools.iter_mut().find(|(t, _)| t.place == Place::Hand) {
         let tool = &mut *tool;
         let m = manner(tool.name);
         if wanted.one == Some(tool.one) {
@@ -488,10 +487,6 @@ fn change(
             wanted.lay = None;
         }
         wanted.was = None;
-        break;
-    }
-    if wanted.was.is_some() {
-        return;
     }
     let Some(one) = wanted.one else { return };
     let Some((mut tool, _)) = tools.iter_mut().find(|(t, _)| t.one == one) else {
