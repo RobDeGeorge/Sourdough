@@ -18,7 +18,7 @@
     }
   ],
   "knobs": {
-    "level": -3,
+    "level": -8,
     "hold": 2,
     "vary_pitch": 2,
     "vary_level": 2,
@@ -166,6 +166,11 @@
       "from": "size",
       "to": "3.cutoff",
       "by": -0.04
+    },
+    {
+      "from": "size",
+      "to": "level",
+      "by": 0.0962
     }
   ]
 }

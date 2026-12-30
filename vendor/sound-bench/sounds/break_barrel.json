@@ -12,7 +12,7 @@
     }
   ],
   "knobs": {
-    "level": -3,
+    "level": -9,
     "hold": 1.2,
     "vary_pitch": 1.6,
     "vary_level": 2,
@@ -135,6 +135,11 @@
       "from": "force",
       "to": "2.bright",
       "by": 0.12
+    },
+    {
+      "from": "force",
+      "to": "level",
+      "by": 0.1154
     }
   ],
   "stack": [
