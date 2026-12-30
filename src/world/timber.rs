@@ -32,14 +32,20 @@ pub const REACH: f32 = 5.0;
 /// The thick wood of one tree as it was drawn: balls, middle and radius. Worked out beside the
 /// pictures; until then it is empty.
 #[derive(Component, Clone, Default)]
-pub struct Timber(Arc<OnceLock<Vec<Vec4>>>);
+pub struct Timber(Arc<OnceLock<Vec<Vec4>>>, Arc<OnceLock<Vec<Vec4>>>);
 
 impl Timber {
     pub fn of(bark: &Mesh) -> Self {
         let it = Self::default();
         let Ok(faces) = bark.triangles() else { return it };
-        let (faces, to) = (faces.map(|t| t.vertices).collect::<Vec<_>>(), it.0.clone());
-        AsyncComputeTaskPool::get().spawn(async move { drop(to.set(balls(&faces))) }).detach();
+        let (faces, to) = (faces.map(|t| t.vertices).collect::<Vec<_>>(), (it.0.clone(), it.1.clone()));
+        AsyncComputeTaskPool::get()
+            .spawn(async move {
+                let all = balls(&faces);
+                drop(to.1.set(trunk(&all)));
+                drop(to.0.set(all));
+            })
+            .detach();
         it
     }
 
@@ -48,10 +54,24 @@ impl Timber {
         self.0.get()?.iter().map(|b| b.y).max_by(f32::total_cmp)
     }
 
+    /// Half the thickness of the trunk where one would lay hands on it, before its size. None until that is worked out.
+    pub fn foot(&self) -> Option<f32> {
+        self.1.get()?.iter().filter(|b| (0.2..1.6).contains(&b.y)).map(|b| b.w).max_by(f32::total_cmp)
+    }
+
     /// The balls near a place, in the world, of a tree that stands so.
     pub fn near(&self, tree: &Transform, place: Vec3, reach: f32) -> impl Iterator<Item = Vec4> + '_ {
+        Self::those(&self.0, tree, place, reach)
+    }
+
+    /// The same of its trunk alone, or of its trunks: no boughs.
+    pub fn near_trunk(&self, tree: &Transform, place: Vec3, reach: f32) -> impl Iterator<Item = Vec4> + '_ {
+        Self::those(&self.1, tree, place, reach)
+    }
+
+    fn those<'a>(balls: &'a OnceLock<Vec<Vec4>>, tree: &Transform, place: Vec3, reach: f32) -> impl Iterator<Item = Vec4> + 'a {
         let (tree, size) = (*tree, tree.scale.max_element());
-        self.0.get().into_iter().flatten().filter_map(move |b| {
+        balls.get().into_iter().flatten().filter_map(move |b| {
             let (at, wide) = (tree.transform_point(b.truncate()), b.w * size);
             (wide > THIN && at.distance_squared(place) < (reach + wide).powi(2)).then(|| at.extend(wide))
         })
@@ -79,6 +99,22 @@ fn balls(faces: &[[Vec3; 3]]) -> Vec<Vec4> {
         }
     }
     cells.into_values().map(|(sum, many)| sum / many).collect()
+}
+
+/// Of the balls at each height, the thickest and what comes close to it: several trunks may stand on one foot.
+fn trunk(all: &[Vec4]) -> Vec<Vec4> {
+    let step = |b: &Vec4| (b.y * 2.0).floor() as i32;
+    let mut most: HashMap<i32, f32> = default();
+    for b in all {
+        let one = most.entry(step(b)).or_default();
+        *one = one.max(b.w);
+    }
+    all.iter().filter(|b| b.w >= most[&step(b)] * 0.6).copied().collect()
+}
+
+/// How deep she is in one ball, and which way out.
+pub fn touches(pos: Vec3, turn: Quat, ball: Vec4) -> Option<(Vec3, f32)> {
+    deepest(pos, turn, &[ball])
 }
 
 /// Moves her out of the wood she has flown into on the way from `was`, and says how hard it was.
