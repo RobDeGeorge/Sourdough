@@ -685,8 +685,7 @@ fn drive(
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
     now: Option<Res<crate::world::day::Now>>,
-    (mut struck, mut portals, mut graphics): (MessageReader<crate::world::Struck>, ResMut<crate::world::see_through::Portals>, ResMut<crate::graphics::Graphics>),
-    mut switches: ResMut<crate::switches::Switches>,
+    (mut struck, mut portals, mut graphics, mut switches): (MessageReader<crate::world::Struck>, ResMut<crate::world::see_through::Portals>, ResMut<crate::graphics::Graphics>, ResMut<crate::switches::Switches>),
 ) {
     if !run.begun {
         run.begun = true;
