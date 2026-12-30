@@ -88,6 +88,7 @@ mod smithy;
 mod seats;
 mod shadow_view;
 pub mod ship;
+mod spent_lights;
 pub mod ship_lights;
 mod sky;
 mod slates;
@@ -194,6 +195,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins((crabs::CrabsPlugin, beasts::BeastsPlugin, jellies::JelliesPlugin, dolphins::DolphinsPlugin, mermaid::MermaidPlugin, werewolf::WerewolfPlugin, anemones::AnemonesPlugin, body::BodyPlugin));
         app.add_plugins(seats::SeatsPlugin);
         app.add_plugins(shadow_view::ShadowViewPlugin);
+        app.add_plugins(spent_lights::SpentLightsPlugin);
         app.add_plugins(ship::ShipPlugin);
         app.add_plugins(ship_lights::ShipLightsPlugin);
         app.add_plugins(sky::SkyPlugin);
