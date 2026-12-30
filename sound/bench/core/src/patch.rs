@@ -184,6 +184,12 @@ impl Patch {
         self
     }
 
+    /// For a ship heard from outside: three voices a layer, and nothing on top, so its ignition is not heard.
+    pub fn outside(mut self) -> Self {
+        self.stack.clear();
+        self.lean(3)
+    }
+
     fn made(raw: Raw, whole: bool) -> Result<Self, String> {
         let mut it = Self { name: raw.name, ..Self::default() };
         if raw.inputs.len() > INPUTS {
@@ -197,6 +203,7 @@ impl Patch {
                 return Err(format!("input {} stands at {}, not between 0 and 1", input.name, input.at));
             }
         }
+        it.inputs.clone_from(&raw.inputs);
         for (id, value) in &raw.knobs {
             let i = find(id).ok_or_else(|| format!("there is no knob \"{id}\""))?;
             let k = knob(i);

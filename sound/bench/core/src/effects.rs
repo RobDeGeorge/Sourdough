@@ -191,11 +191,14 @@ impl Effects {
         let (drive, squash, width) = (g(W::out_drive), g(W::out_squash), g(W::out_width));
         let level = boost(g(W::level));
         let (quick, slow) = (1.0 - (-1.0 / (0.004 * rate)).exp(), 1.0 - (-1.0 / (0.12 * rate)).exp());
+        for ((side, low), push) in x.iter_mut().zip(&mut self.cut).zip(&mut self.push) {
+            side.iter_mut().for_each(|x| *x = low.run(*x, &cut).2);
+            if drive > 0.001 {
+                push.block(side, drive);
+            }
+        }
         for i in 0..BLOCK {
-            let [mut l, mut r] = [0, 1].map(|s| {
-                let x = self.cut[s].run(x[s][i], &cut).2;
-                if drive > 0.001 { self.push[s].run(x, drive) } else { x }
-            });
+            let [mut l, mut r] = [x[0][i], x[1][i]];
             if squash > 0.001 {
                 let now = l.abs().max(r.abs());
                 self.ears += (now - self.ears) * if now > self.ears { quick } else { slow };

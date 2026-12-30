@@ -6,6 +6,8 @@ use crate::layer::{BLOCK, Block, Layer, Told};
 use crate::patch::{BANDS, DRAWN, FRAMES, Patch, Print, ROUTES, Route};
 
 const LFOS: usize = 3;
+/// Seconds after which nothing of a start is left; not more, or a sample is too little to add to it.
+pub const SETTLED: f32 = 30.0;
 const ENVS: usize = 2;
 /// All that can move a knob, and then how far round each wobble is.
 pub const MOVERS: usize = INPUTS + SOURCES.len() + LFOS;
@@ -59,6 +61,8 @@ pub struct Player {
     struck: (f32, f32),
     /// It was started, goes on by itself, and has not been let go.
     going: bool,
+    /// Whether it was started, and whether a knob was turned, since `stirred` was last asked.
+    stir: (bool, bool),
     rate: f32,
     rng: Rng,
     voices: Vec<Voice>,
@@ -111,6 +115,7 @@ impl Player {
             over: Vec::new(),
             struck: (0.0, 1.0),
             going: false,
+            stir: (false, false),
             rate,
             rng: Rng::new(seed),
             voices: (0..voices.clamp(1, 16)).map(|_| voice()).collect(),
@@ -218,7 +223,9 @@ impl Player {
     pub fn turn(&mut self, knob_at: usize, value: f32) {
         if knob_at < COUNT && value.is_finite() {
             let k = knob(knob_at);
-            self.want[knob_at] = value.clamp(k.min, k.max);
+            let value = value.clamp(k.min, k.max);
+            self.stir.1 |= value != self.want[knob_at];
+            self.want[knob_at] = value;
         }
     }
 
@@ -266,6 +273,7 @@ impl Player {
             let oldest = self.voices.iter().enumerate().max_by(|a, b| a.1.age.total_cmp(&b.1.age));
             oldest.map_or(0, |(i, _)| i)
         });
+        self.stir.0 = true;
         self.struck = (semitones, loud);
         self.going = self.goes_on();
         let rng = &mut self.rng;
@@ -307,6 +315,88 @@ impl Player {
             if going {
                 o.waits = None;
             }
+        }
+    }
+
+    /// Where its inputs were put, and how far they have come.
+    pub(crate) fn told(&self) -> (&[f32; INPUTS], &[f32; INPUTS]) {
+        (&self.told, &self.inputs)
+    }
+
+    /// Starts what goes on by itself as if it had been going for a while: without what sounds only at the start, such as an engine's ignition.
+    /// For one that takes the place of another, a ship heard from inside after outside.
+    pub fn join(&mut self, semitones: f32, loud: f32) {
+        self.start(semitones, loud);
+        if !self.going || !semitones.is_finite() || !loud.is_finite() {
+            return;
+        }
+        for o in self.over.iter_mut().filter(|o| o.on && o.every <= 0.0) {
+            if o.player.goes_on() {
+                o.waits = None;
+                o.player.join(semitones.clamp(-96.0, 96.0) + o.pitch, loud);
+            } else {
+                (o.waits, o.lasts) = (None, None);
+            }
+        }
+        if let Some(v) = self.voices.iter_mut().filter(|v| v.on).min_by(|a, b| a.age.total_cmp(&b.age)) {
+            // All that moves it only at the start has arrived: slides, sweep, envelopes, wobbles that go once.
+            v.age = SETTLED;
+            for n in 0..ENVS {
+                (v.envs[n], v.been[n]) = (self.now[W::env1_sustain as usize + 4 * n], true);
+            }
+            for n in 0..LFOS {
+                if self.now[W::lfo1_once as usize + n] > 0.5 {
+                    v.turns[n] = 1.0;
+                }
+            }
+            for (n, layer) in v.layers.iter_mut().enumerate() {
+                layer.join(&self.now[of(n, L::kind)..][..LAYER_COUNT]);
+            }
+        }
+    }
+
+    /// Whether it was started, and whether a knob was turned, since this was last asked.
+    pub(crate) fn stirred(&mut self) -> (bool, bool) {
+        std::mem::take(&mut self.stir)
+    }
+
+    /// Goes at once to where knobs and inputs were put: for what nobody hears just now.
+    pub(crate) fn arrive(&mut self) {
+        (self.now, self.inputs) = (self.want, self.told);
+        self.over.iter_mut().for_each(|o| o.player.arrive());
+    }
+
+    /// Seconds after its start until all of it has come up: what is quiet before that may still be loud.
+    pub(crate) fn settles(&self) -> f32 {
+        let k = |i: usize| self.want[i];
+        let layers = (0..LAYERS).filter(|n| k(of(*n, L::kind)) > 0.5).map(|n| k(of(n, L::delay)) + k(of(n, L::attack)));
+        let movers = [(3, W::sweep_rise), (5, W::env1_attack), (6, W::env2_attack)];
+        let moved = movers.into_iter().filter(|(n, _)| self.routes.iter().any(|r| r.by != 0.0 && r.from == INPUTS + n)).map(|(_, w)| k(w as usize));
+        let over = self.over.iter().filter(|o| o.on && o.every <= 0.0).map(|o| o.delay + o.player.settles());
+        layers.chain(moved).chain(over).fold(0.0, f32::max)
+    }
+
+    /// Seconds in which a slow wobble takes it once from its quietest to its loudest and back, if one does so by much; else 0.
+    pub(crate) fn swells(&self) -> f32 {
+        let slow = |n: usize| {
+            let much = |r: &&Route| r.from == INPUTS + n && r.by.abs() >= 0.12 && (0..LAYERS).any(|l| r.to == of(l, L::level));
+            if self.routes.iter().any(|r| much(&r)) { (1.0 / self.want[W::lfo1_rate as usize + 2 * n]).min(30.0) } else { 0.0 }
+        };
+        (0..LFOS).map(slow).chain(self.over.iter().filter(|o| o.on && o.every <= 0.0).map(|o| o.player.swells())).fold(0.0, f32::max)
+    }
+
+    /// Whether something in it comes again by chance, so that it may be quiet now and loud in a moment.
+    pub(crate) fn by_chance(&self) -> bool {
+        self.going && self.over.iter().any(|o| o.on && o.every > 0.0)
+    }
+
+    /// As if it had not been started. Only for what has not been rendered since: nothing of it is in the echoes yet.
+    pub(crate) fn never(&mut self) {
+        self.voices.iter_mut().for_each(|v| v.on = false);
+        (self.going, self.quiet) = (false, 1e9);
+        for o in &mut self.over {
+            (o.waits, o.lasts) = (None, None);
+            o.player.never();
         }
     }
 

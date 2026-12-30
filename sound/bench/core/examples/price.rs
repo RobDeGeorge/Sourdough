@@ -37,12 +37,12 @@ fn main() {
         let full = best(&patch);
         // The cheaper settings matter for the dear ones only.
         let lean = (full.0 > 2.5).then(|| [4, 3].map(|v| best(&patch.clone().lean(v)).0));
-        let alone = (full.0 > 2.5 && !patch.stack.is_empty()).then(|| best(&Patch { stack: Vec::new(), ..patch.clone().lean(3) }).0);
+        let alone = (full.0 > 2.5).then(|| best(&patch.clone().outside()).0);
         (path.file_stem().unwrap().to_string_lossy().into_owned(), full, lean, alone)
     }).collect();
     rows.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
     let some = |x: Option<f64>| x.map_or(String::new(), |x| format!("{x:.1}"));
-    let mut table = String::from("| Sound | on average | dearest 0.1 s | `lean(4)` | `lean(3)` | `lean(3)`, no stack |\n|---|--:|--:|--:|--:|--:|\n");
+    let mut table = String::from("| Sound | on average | dearest 0.1 s | `lean(4)` | `lean(3)` | `outside()` |\n|---|--:|--:|--:|--:|--:|\n");
     for (name, (mean, top), lean, alone) in &rows {
         table += &format!("| {name} | {mean:.1} | {top:.1} | {} | {} | {} |\n", some(lean.map(|l| l[0])), some(lean.map(|l| l[1])), some(*alone));
     }
