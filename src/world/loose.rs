@@ -42,6 +42,30 @@ pub struct Loose {
     /// It has found its place, or somebody moved it before it could.
     settled: bool,
     age: f32,
+    fidgets: Fidgets,
+}
+
+/// Where a thing has been about for how long.
+#[derive(Clone, Copy, Default)]
+struct Fidgets {
+    spot: Vec3,
+    turn: Quat,
+    stays: f32,
+}
+
+/// Whoever has not got further than this, in metres and radians, for so many seconds is going nowhere.
+const ABOUT: (f32, f32) = (0.12, 0.5);
+const GOING_NOWHERE: f32 = 4.0;
+
+impl Fidgets {
+    /// Is it still about the same spot, and has it been long enough?
+    fn on_the_spot(&mut self, at: &Transform, dt: f32) -> bool {
+        if at.translation.distance(self.spot) > ABOUT.0 || at.rotation.angle_between(self.turn) > ABOUT.1 {
+            *self = Self { spot: at.translation, turn: at.rotation, stays: 0.0 };
+        }
+        self.stays += dt;
+        self.stays >= GOING_NOWHERE
+    }
 }
 
 impl Loose {
@@ -83,7 +107,7 @@ impl Plugin for LoosePlugin {
             .add_systems(Update, reach_out.after(super::stones::throw).run_if(in_state(AppState::Playing)))
             // What calms a thing that has nearly stopped is in `float`. While a large land was still coming it stood
             // without that for seconds: the lantern on the dock rocked until it fell between two planks.
-            .add_systems(FixedUpdate, (settle, wake_with_the_tide, float).before(shove).run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
+            .add_systems(FixedUpdate, (settle, wake_with_the_tide, lay_to_rest, float).before(shove).run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
             .add_systems(FixedUpdate, (shove, carry, bring_back).run_if(in_state(AppState::Playing)));
     }
 }
@@ -121,7 +145,7 @@ pub fn let_go(
     let size = half * 2.0;
     let turn = Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y);
     commands.entity(object).insert((
-        Loose { points, centre: (lo + hi) * 0.5 * size, half, volume, chunk: half.min_element().max(0.03) * 0.8, layer, wet: false, leaned_on: false, home: at, settled: false, age: 0.0 },
+        Loose { points, centre: (lo + hi) * 0.5 * size, half, volume, chunk: half.min_element().max(0.03) * 0.8, layer, wet: false, leaned_on: false, home: at, settled: false, age: 0.0, fidgets: Fidgets::default() },
         RigidBody::Dynamic,
         Mass(mass),
         AngularInertia::new((turn * mass / 12.0).max(Vec3::splat(1e-4))),
@@ -200,6 +224,37 @@ fn wake_with_the_tide(mut commands: Commands, sea: Sea, mut last: Local<f32>, as
     for (thing, at) in &asleep {
         if (at.translation.y - level).abs() < 0.7 {
             commands.entity(thing).remove::<Sleeping>();
+        }
+    }
+}
+
+/// A crate wedged on top of two others shuffled a few centimetres to and fro for ever: the engine lets nothing sleep that moves,
+/// and each time everything near was painted anew, which one saw as a jerk (30 December). What only fidgets is put to sleep;
+/// whoever pushes it wakes it as ever, and then it is let go sooner.
+fn lay_to_rest(
+    mut commands: Commands,
+    time: Res<Time>,
+    hands: Res<Hands>,
+    mut things: Query<(Entity, &mut Loose, &Transform), (Without<Sleeping>, Without<RigidBodyDisabled>)>,
+) {
+    let mut going = Vec::new();
+    let mut still = Vec::new();
+    for (thing, mut loose, at) in &mut things {
+        let held = hands.0 == Some(thing);
+        if loose.fidgets.on_the_spot(at, time.delta_secs()) && !loose.wet && !loose.leaned_on && !held {
+            still.push((thing, at.translation));
+        } else if loose.fidgets.stays < 1.0 || held || loose.leaned_on {
+            going.push(at.translation);
+        }
+    }
+    for (thing, at) in still {
+        // What touches it sleeps with it: not while something still rolls there.
+        if going.iter().any(|g| g.distance(at) < 1.5) {
+            continue;
+        }
+        commands.queue(SleepBody(thing));
+        if let Ok((_, mut loose, _)) = things.get_mut(thing) {
+            loose.fidgets.stays = GOING_NOWHERE - 1.5;
         }
     }
 }
@@ -394,5 +449,74 @@ fn bring_back(
             vel.0 = Vec3::ZERO;
             spin.0 = Vec3::ZERO;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player::motion::tests::world;
+
+    #[derive(Resource)]
+    struct Clock(f32);
+
+    /// A crate on the floor that something keeps shaking, as the solver shook the one on the dock.
+    fn shaken(by: f32) -> (App, Entity) {
+        let mut app = world([]);
+        app.init_resource::<Hands>().insert_resource(Clock(0.0));
+        let shape = Collider::cuboid(0.6, 0.2, 0.4);
+        let half = Vec3::new(0.3, 0.1, 0.2);
+        let object = app.world_mut().spawn((Transform::from_xyz(0.0, 0.1, 0.0), Visibility::default())).id();
+        let part = app.world_mut().spawn((Transform::default(), ChildOf(object))).id();
+        let_go(&mut app.world_mut().commands(), object, Transform::from_xyz(0.0, 0.1, 0.0), vec![(part, shape, Aabb3 { min: -half, max: half })], 190.0);
+        app.world_mut().flush();
+        app.add_systems(
+            FixedUpdate,
+            (lay_to_rest, move |mut clock: ResMut<Clock>, mut bodies: Query<&mut LinearVelocity, (With<Loose>, Without<Sleeping>)>| {
+                clock.0 += 1.0;
+                for mut v in &mut bodies {
+                    v.x = if by > 0.0 { by } else { (clock.0 * 0.4).sin() * 0.25 };
+                }
+            })
+                .chain(),
+        );
+        (app, object)
+    }
+
+    fn sleeps_after(app: &mut App, thing: Entity, ticks: usize) -> Option<usize> {
+        (0..ticks).find(|_| {
+            app.update();
+            app.world().get::<Sleeping>(thing).is_some()
+        })
+    }
+
+    #[test]
+    fn what_only_fidgets_is_laid_to_rest_and_wakes_when_pushed() {
+        let (mut app, crate_) = shaken(0.0);
+        let first = sleeps_after(&mut app, crate_, 1000).expect("it never came to rest");
+        assert!(first > 200, "too soon: {first}");
+        let at = app.world().get::<Transform>(crate_).unwrap().translation;
+        (0..200).for_each(|_| app.update());
+        assert!(app.world().get::<Transform>(crate_).unwrap().translation.distance(at) < 0.001);
+        // Pushed, it goes; let be, it lies down sooner than the first time.
+        app.world_mut().entity_mut(crate_).remove::<Sleeping>();
+        app.update();
+        assert!(app.world().get::<Sleeping>(crate_).is_none());
+        let again = sleeps_after(&mut app, crate_, 1000).expect("it did not come to rest again");
+        assert!(again < first, "{first}, then {again}");
+    }
+
+    #[test]
+    fn what_is_on_its_way_goes_on() {
+        let (mut app, crate_) = shaken(0.1);
+        assert_eq!(sleeps_after(&mut app, crate_, 800), None);
+        assert!(app.world().get::<Transform>(crate_).unwrap().translation.x > 0.9);
+    }
+
+    #[test]
+    fn not_while_it_is_carried() {
+        let (mut app, crate_) = shaken(0.0);
+        app.world_mut().resource_mut::<Hands>().0 = Some(crate_);
+        assert_eq!(sleeps_after(&mut app, crate_, 600), None);
     }
 }
