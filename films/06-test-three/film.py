@@ -24,10 +24,10 @@ def room(name, seconds, eye, at, robots, white=1.0, lamps=(), **k):
            props=[dict(model="things/test_room/test_room.glb", place=[[0, *O, 0, 0, 0, 1]])], **{**dict(corners=0.25, exposure=0.5, warmth=0.03), **k})
 
 
-def sign(text, a, b, small=None, **k):
-    out = [dict(text=text, **{"from": a}, to=b, size=0.062, at=[0.5, 0.90], weight=700, spaced=0.12, colour=[1, 1, 1, 1], **k)]
+def sign(text, a, b, small=None, ink=(0.03, 0.035, 0.06, 1), **k):
+    out = [dict(text=text, **{"from": a}, to=b, size=0.062, at=[0.31, 0.215], weight=700, spaced=0.12, colour=list(ink), **k)]
     if small:
-        out.append(dict(text=small, **{"from": a + 0.7}, to=b, size=0.030, at=[0.5, 0.955], weight=400, spaced=0.10, colour=[1.0, 0.62, 0.15, 1]))
+        out.append(dict(text=small, **{"from": a + 0.7}, to=b, size=0.030, at=[0.31, 0.272], weight=700, spaced=0.10, colour=[0.72, 0.22, 0.01, 1]))
     return out
 
 
@@ -42,8 +42,8 @@ room("one", s, [0, 1.75, 5.2], [0, 1.52, -2], [robot(walk(0), steps=0.6), robot(
 # ---- 2: he meets somebody he likes
 s = 16 * B
 hello = [[0, 0.40, 0.84, -0.14, 1], [1.2, 0.40, 0.84, -0.14, 1], [1.6, 0.44, 1.95, -0.2, 1], [1.9, 0.72, 1.9, -0.2, 1], [2.2, 0.42, 1.95, -0.2, 1], [2.5, 0.72, 1.9, -0.2, 1], [2.8, 0.42, 1.95, -0.2, 1], [3.4, 0.40, 0.95, -0.2, 1], [4.6, 0.40, 0.95, -0.2, 1], [5.2, 0.16, 1.80, -0.12, 1], [5.5, 0.19, 1.86, -0.10, 1], [5.8, 0.15, 1.80, -0.12, 1], [6.1, 0.19, 1.86, -0.10, 1]]
-room("two", s, [[0, 1.5, 1.80, -1.12], [s, 1.3, 1.80, -1.16]], [-3, 1.28, -1.98], [robot([[0, -0.75, 0, -2.38, 90], [3.5, -0.75, 0, -2.38, 90], [3.85, -0.75, 0, -2.38, 268], [4.35, -0.75, 0, -2.38, 268], [4.75, -0.75, 0, -2.38, 90]], right=hello,
-     bends=dict(Head=[[0, 0, 0, 0], [0.7, 0.1, 0, 0.18], [1.4, 0.1, 0, 0], [5.0, 0, 0, 0], [5.4, -0.1, 0, 0.2]]))], fov=42, portals=[(-9, WALLS)],
+room("two", s, [[0, 1.5, 1.80, -1.12], [s, 1.3, 1.80, -1.16]], [-3, 1.34, -2.22], [robot([[0, -0.75, 0, -2.38, 90], [3.5, -0.75, 0, -2.38, 90], [3.85, -0.75, 0, -2.38, 268], [4.35, -0.75, 0, -2.38, 268], [4.75, -0.75, 0, -2.38, 90]], right=hello,
+     bends=dict(Head=[[0, 0, 0, 0], [0.7, 0.1, 0, 0.18], [1.4, 0.1, 0, 0], [5.0, 0, 0, 0], [5.4, -0.1, 0, 0.2]]))], fov=37, portals=[(-9, WALLS)],
      titles=sign("TEST 2", 0.0, s, "SAY HELLO"), gain=0.8)
 # ---- 3: he stands still
 s = 13 * B
@@ -113,7 +113,7 @@ for i, (p, c) in enumerate((((-2.6, 2.9, -0.6), [1.0, 0.05, 0.35]), ((2.6, 2.9, 
         ks += [[round(h * B / 2, 4), 260000 if on else 9000], [round(h * B / 2 + B * 0.42, 4), 90000 if on else 7000]]
     disco.append(dict(at=[[0, *W(*p)]], colour=c, range=10, lumens=ks))
 room("disco", s, [[0, 0, 1.7, 4.9], [s, 0, 1.7, 3.6]], front[1], pair(s, left=L, right=R, fire=[[i * B / 2, 3.4 if i % 2 == 0 else 1.0] for i in range(36)], bends=dict(Chest=chest, Head=head, Thigh_L=legs[0], Thigh_R=legs[1])),
-     white=0.05, lamps=disco, titles=sign("DAY 9", 0, s), cues=swish(s), gain=0.8, **falls)
+     white=0.05, lamps=disco, titles=sign("DAY 9", 0, s, ink=(1, 1, 1, 1)), cues=swish(s), gain=0.8, **falls)
 
 # ---- two come to look: their heads go up and down with him
 def nod(seconds, late=0.0):

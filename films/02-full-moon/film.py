@@ -9,7 +9,7 @@ BAR = 4 * B
 DROP = 9 * BAR                   # 15.43 s
 WX, WY, WZ = -105.9, 8.75, -16.1   # where he dances
 FACE = -114.0 + 90               # set below: towards the eye
-EX, EY, EZ = -94.0, 9.58, -10.8
+EX, EY, EZ = -100.8, 9.9, -13.8
 
 
 def way(fx, fz, tx, tz):
@@ -22,18 +22,18 @@ face = way(WX, WZ, EX, EZ)
 # ---- alone
 lantern = lambda t0, keys: dict(at=[[t0, *k] for k in [keys]] if not isinstance(keys[0], list) else keys, colour=[1.0, 0.55, 0.22], range=16, lumens=[[0, 60000]])
 f.shot("walks", 5 * B + 2 * BAR, [[0, -88.5, 9.75, -8.3], [4.8, -92.6, 9.62, -10.3], [5.6, -92.9, 9.6, -10.4]], [[0, -100, 9.5, -13.5], [3.0, -103, 9.3, -12.0], [4.6, -104, 9.4, -19.0], [5.6, -106, 9.4, -17]],
-       fov=52, shake=[[0, 0.9], [4.6, 0.7], [5.6, 0.25]], **night, corners=0.8, exposure=0.5,
+       fov=52, shake=[[0, 0.9], [4.6, 0.7], [5.6, 0.25]], **night, corners=0.7, exposure=1.1,
        fade=[[0, 1], [1.2, 0]],
        lamps=[dict(at=[[0, -89.3, 9.35, -8.9], [4.8, -93.3, 9.2, -10.9], [5.6, -93.6, 9.2, -11.0]], colour=[1.0, 0.55, 0.22], range=15, lumens=[[0, 52000], [0.9, 60000], [1.7, 47000], [2.6, 61000], [3.4, 50000], [4.4, 60000], [5.0, 30000], [5.1, 58000], [5.6, 52000]], shadows=True)],
        titles=[dict(text="FULL MOON", **{"from": 1.2}, to=4.0, size=0.075, spaced=0.35, weight=300, soft=0.6, at=[0.5, 0.5], colour=[0.9, 0.95, 1, 0.9])],
        cues=[[t * 0.62 + 0.3, "step_dirt", 0.5, None] for t in range(8)] + [[5.25, "branch", 1.3, [-108, 9, -20]]], gain=1.3)
 # A pair of eyes that was not there.
-f.shot("eyes", 2 * BAR + 3 * B, [[0, -92.9, 9.6, -10.4], [4.7, -93.3, 9.6, -10.6]], [[0, -108.5, 9.35, -17.2]], fov=[[0, 40], [4.7, 24]], **night, corners=0.9, exposure=0.5, shake=0.3,
+f.shot("eyes", 2 * BAR + 3 * B, [[0, -92.9, 9.6, -10.4], [4.7, -93.3, 9.6, -10.6]], [[0, -108.5, 9.35, -17.2]], fov=[[0, 40], [4.7, 24]], **night, corners=0.8, exposure=1.2, shake=0.3,
        lamps=[dict(at=[-93.6, 9.0, -11.0], colour=[1.0, 0.55, 0.22], range=15, lumens=[[0, 50000], [1.6, 50000], [1.65, 6000], [1.8, 42000], [2.4, 40000], [2.45, 3000], [2.6, 26000], [3.1, 22000], [3.16, 0], [4.7, 0]])],
        wolf=[[-9, None], [1.7, dict(at=[-108.3, 8.5, -17.2], faces=way(-108.3, -17.2, -93, -10.5))]],
        cues=[[2.0, "wolf_breath", 0.9, [-108, 9.6, -17]], [3.3, "growl", 1.3, [-108, 9.6, -17]]], gain=1.4)
 # Nearer.
-f.shot("near", 2 * BAR, [[0, -97.6, 9.7, -12.6], [3.4, -97.3, 9.7, -12.4]], [[0, -104, 9.9, -15.3]], fov=[[0, 44], [3.4, 38]], **night, corners=0.95, exposure=0.7, shake=[[0, 0.5], [3.4, 1.2]],
+f.shot("near", 2 * BAR, [[0, -97.6, 9.7, -12.6], [3.4, -97.3, 9.7, -12.4]], [[0, -104, 9.9, -15.3]], fov=[[0, 44], [3.4, 38]], **night, corners=0.85, exposure=1.3, shake=[[0, 0.5], [3.4, 1.2]],
        lamps=[dict(at=[-98.2, 8.9, -12.9], colour=[1.0, 0.45, 0.16], range=12, lumens=[[0, 0], [0.5, 0], [0.55, 16000], [0.62, 0], [1.3, 0], [1.35, 20000], [1.45, 2000], [1.5, 16000], [1.62, 0], [2.4, 0], [2.42, 26000], [2.6, 0], [3.4, 0]])],
        prowls=[dict(**{"from": -9}, to=99, path=[[0, -106.3, 8.7, -16.2], [3.4, -101.4, 8.8, -14.1]], gait="stalk")],
        cues=[[0.2, "wolf_step", 1.0, [-105, 9, -15]], [0.9, "wolf_step", 1.1, [-104, 9, -15]], [1.6, "wolf_step", 1.2, [-103, 9, -15]], [2.2, "wolf_step", 1.3, [-102, 9, -14]], [2.5, "growl", 1.8, [-101, 9.6, -14]]], gain=1.4)
@@ -44,14 +44,15 @@ print("the drop at", f.now)
 def lights(seconds, off=0):
     """Red, blue, green and gold by turns on the beat, from both sides and from behind."""
     out = []
-    spots = [([WX + 3.0, WY + 3.4, WZ - 3.0], [1.0, 0.05, 0.25]), ([WX + 1.0, WY + 3.2, WZ + 4.5], [0.05, 0.35, 1.0]), ([WX - 3.4, WY + 3.0, WZ - 1.0], [0.1, 1.0, 0.35]), ([WX + 4.0, WY + 2.4, WZ + 1.5], [1.0, 0.5, 0.1])]
+    spots = [([WX + 2.6, WY + 3.2, WZ - 1.6], [1.0, 0.05, 0.25]), ([WX + 0.6, WY + 3.2, WZ + 3.6], [0.05, 0.35, 1.0]), ([WX + 1.8, WY + 3.0, WZ + 1.2], [0.1, 1.0, 0.35]), ([WX + 3.6, WY + 2.4, WZ + 0.4], [1.0, 0.5, 0.1])]
     for i, (at, colour) in enumerate(spots):
         ks, n = [], int(seconds / B * 2) + 2
         for h in range(n):
             t = h * B / 2
             on = (h // 2 + off) % 4 == i or (h + off) % 8 == 2 * i + 1
-            ks += [[round(t, 4), 150000 if on else 12000], [round(t + B * 0.42, 4), 60000 if on else 9000]]
+            ks += [[round(t, 4), 1500000 if on else 130000], [round(t + B * 0.42, 4), 650000 if on else 100000]]
         out.append(dict(at=[[0, *at]], colour=colour, range=17, lumens=ks, shadows=i == 0))
+    out.append(dict(at=[-101.2, 11.4, -13.4], colour=[1.0, 0.86, 0.75], range=18, lumens=[[0, 700000]]))
     return out
 
 
@@ -94,7 +95,7 @@ def dance(move, seconds, side=1, late=0.0):
     return dict(left=r(L), right=r(R), off=r(off), bends=dict(Chest=r(chest), Head=r(head)))
 
 
-SPOTS = [(-107.3, -12.9), (-104.0, -18.6), (-109.2, -17.6)]
+SPOTS = [(-107.6, -12.7), (-105.2, -18.3), (-109.0, -15.2)]
 
 
 def crew(move, seconds, turn=0, fire=None):
@@ -141,23 +142,23 @@ def party(name, bars, eye, at, move, kind, fov=42, off=0, **k):
 
 s2 = 2 * BAR
 kick = lambda s, much=0.7: [k for i in range(int(s / BAR) + 1) for k in ([i * BAR, much], [i * BAR + 0.25, 0.05], [i * BAR + BAR - 0.02, 0.05])]
-party("drop1", 2, [[0, -98.6, 9.9, -13.0], [0.35, -97.9, 9.9, -12.6], [s2, -97.4, 9.8, -12.4]], [WX - 0.6, 9.75, WZ + 0.3], "pump", "hop", fov=[[0, 28], [0.3, 50], [s2, 46]], shake=kick(s2, 1.4),
+party("drop1", 2, [[0, -101.6, 9.9, -14.0], [0.35, -100.6, 9.95, -13.7], [s2, -100.0, 9.9, -13.5]], [[0, WX - 1.0, 9.95, WZ + 0.9]], "pump", "hop", fov=[[0, 30], [0.3, 52], [s2, 48]], shake=kick(s2, 1.4),
       fade=[[0, 0.9], [0.25, 0]], fade_to=[1, 1, 1])
-party("drop2", 1, [[0, -103.0, 9.1, -13.2], [BAR, -103.4, 9.3, -14.4]], [[0, WX, 10.3, WZ]], "pump", "hop", fov=46, off=1, shake=kick(BAR))
-party("drop3", 1, [[0, -104.6, 10.4, -11.0], [BAR, -104.0, 10.3, -12.0]], [[0, -107.3, 10.0, -12.9]], "disco", "step", fov=40, off=2)
-party("drop4", 2, [[0, -99.4, 11.3, -19.6], [s2, -98.6, 10.4, -14.0]], [[0, WX - 0.4, 9.6, WZ]], "disco", "step", fov=44, off=3)
-party("drop5", 1, [[0, -102.4, 9.5, -14.0], [BAR, -102.7, 9.6, -14.3]], [[0, WX, 10.25, WZ]], "robot", "spin", fov=38, off=0, shake=kick(BAR))
-party("drop6", 1, [[0, -97.2, 9.4, -12.2], [BAR, -98.6, 9.5, -12.9]], [[0, WX - 0.8, 9.7, WZ]], "robot", "hop", fov=44, off=1)
-party("drop7", 2, [[0, -98.4, 9.0, -17.6], [s2, -98.9, 9.1, -10.6]], [[0, WX - 0.6, 9.9, WZ]], "wave", "hop", fov=48, off=2, shake=kick(s2, 0.8))
+party("drop2", 1, [[0, -103.0, 9.3, -14.6], [BAR, -103.3, 9.5, -15.0]], [[0, WX, 10.1, WZ]], "pump", "hop", fov=50, off=1, shake=kick(BAR))
+party("drop3", 1, [[0, -104.8, 10.4, -11.2], [BAR, -104.4, 10.3, -11.8]], [[0, -107.7, 10.0, -12.8]], "disco", "step", fov=44, off=2)
+party("drop4", 2, [[0, -101.4, 10.9, -12.4], [s2, -101.0, 9.6, -15.4]], [[0, WX - 0.8, 9.8, WZ + 0.6]], "disco", "step", fov=52, off=3)
+party("drop5", 1, [[0, -102.9, 9.7, -14.5], [BAR, -103.2, 9.8, -14.8]], [[0, WX, 10.0, WZ]], "robot", "spin", fov=46, off=0, shake=kick(BAR))
+party("drop6", 1, [[0, -100.6, 9.6, -13.7], [BAR, -101.6, 9.7, -14.1]], [[0, WX - 1.0, 9.9, WZ + 0.6]], "robot", "hop", fov=50, off=1)
+party("drop7", 2, [[0, -101.6, 9.5, -15.8], [s2, -101.8, 9.7, -12.6]], [[0, WX - 0.9, 9.95, WZ + 0.5]], "wave", "hop", fov=54, off=2, shake=kick(s2, 0.8))
 # He sees that somebody has been standing there all along.
 stop = 4.6
 frozen = [dict(stands=[[0, x, WY + 0.2, z, round(way(x, z, EX, EZ), 2)]], steps=0, fire=[[0, 1.2]],
                left=[[0, -0.80, 1.7, -0.12, 1]] if i != 1 else [[0, -0.62, 2.05, -0.15, 1], [2.9, -0.62, 2.05, -0.15, 1], [3.3, -0.4, 0.8, -0.1, 1]],
                right=[[0, 0.80, 1.4, -0.12, 1]] if i != 1 else [[0, 0.34, 1.03, 0, 1]],
-               looks=[[0, x + 3, 9.5, z - 3, 0.8], [0.7, x + 3, 9.5, z - 3, 0.8], [0.95 + 0.2 * i, EX, EY, EZ, 1]]) for i, (x, z) in enumerate(SPOTS)]
-f.shot("caught", stop, [[0, -97.9, 9.75, -12.6], [stop, -98.2, 9.75, -12.75]], [WX - 0.6, 9.75, WZ + 0.2], fov=[[0, 46], [1.5, 46], [stop, 37]], **{**night, "bars": 1}, exposure=0.5, corners=0.6, gain=1.6,
+               looks=[[0, x + 3, 9.5, z - 3, 0.8], [0.7, x + 3, 9.5, z - 3, 0.8], [0.95 + 0.2 * i, -100.8, 9.9, -13.8, 1]]) for i, (x, z) in enumerate(SPOTS)]
+f.shot("caught", stop, [[0, -100.6, 9.9, -13.7], [stop, -101.2, 9.9, -13.95]], [WX - 0.8, 9.9, WZ + 0.5], fov=[[0, 50], [1.5, 50], [stop, 42]], **{**night, "bars": 1}, exposure=0.5, corners=0.6, gain=1.6,
        robots=frozen, prowls=[dict(**{"from": -9}, to=99, path=[[0, WX, WY, WZ]], gait="stalk", rounds=[[0, 4.2]], faces=[[0, face + 95], [0.8, face + 95], [1.15, face]])],
-       lamps=[dict(at=[-98.2, 9.2, -12.0], colour=[1.0, 0.6, 0.3], range=18, lumens=[[0, 70000]], shadows=True)],
+       lamps=[dict(at=[-101.4, 11.2, -12.6], colour=[1.0, 0.72, 0.45], range=20, lumens=[[0, 1300000]], shadows=True)],
        cues=[[0.15, "portal_no", 0.9, None], [1.2, "joint", 0.9, None], [1.4, "joint", 0.7, None], [3.0, "joint", 0.8, None], [3.35, "snort", 1.2, [WX, 10, WZ]]])
 f.shot("credits", 3.6, [0, 60, -400], [0, 60, -500], hour=23, settle=0.2, fade=1, gain=0, titles=[
     dict(text="he only wanted\nto dance", **{"from": 0.25}, to=3.4, size=0.075, spaced=0.05, weight=300, soft=0.3, colour=[0.9, 0.95, 1, 0.95])])
