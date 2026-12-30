@@ -161,6 +161,8 @@ const CELLAR_EDGE: f32 = 0.26;
 // The skin of this pixel, for sun and lamps alike, and which way it faces without its pores (skin.wesl).
 @if(SKIN) var<private> flesh: Flesh;
 @if(SKIN) var<private> flesh_faces: vec3<f32>;
+// What its paint calls metal is how strong the shine is.
+@if(SKIN) var<private> flesh_shines: f32;
 
 // Every lamp that stays put, with the shadows of whatever stays put round it.
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
@@ -247,6 +249,13 @@ fn middle_of(instance: u32, model: mat4x4<f32>) -> vec4<f32> {
     if (tag >> 30u) == 0u { return model[3]; }
     let steps = vec3<f32>(vec3<u32>(tag >> 20u, tag >> 10u, tag) & vec3<u32>(1023u)) - 512.0;
     return model * vec4<f32>(steps * 0.25, 1.0);
+}
+
+// Whoever has bones is where their body is (`stand` in body.rs puts it there), not where one of the bones is.
+@if(VISIBILITY_RANGE_DITHER)
+fn whole_body(instance: u32, model: mat4x4<f32>) -> mat4x4<f32> {
+    @if(SKINNED) { return mesh_functions::get_world_from_local(instance); }
+    @if(!SKINNED) { return model; }
 }
 
 // Details end further away on a fast machine: `Further::at` in src/world/soft.rs.
@@ -407,7 +416,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = raw.instance_index;
     @if(VISIBILITY_RANGE_DITHER)
-    out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(raw.instance_index, middle_of(raw.instance_index, model));
+    out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(raw.instance_index, middle_of(raw.instance_index, whole_body(raw.instance_index, model)));
     return out;
 }
 
@@ -1678,6 +1687,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         return plain;
     }
     var pbr = pbr_input_from_standard_material(in, is_front);
+    @if(FRINGE) {
+        // Hair, the second time and soft. What is thick lies there already from the first time (`Mask(0.6)` in bones.rs), and of nothing nothing is seen.
+        if pbr.material.base_color.a < 0.04 || pbr.material.base_color.a >= 0.6 { discard; }
+    }
+    @if(SKIN) {
+        flesh_shines = pbr.material.metallic;
+        pbr.material.metallic = 0.0;
+    }
     pbr.material.base_color = alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
     let p = in.world_position.xyz;
     let place = placed(p);
@@ -2561,8 +2578,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let fades = shadows_fade(p);
         @if(SKIN) {
             flesh_faces = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
-            flesh = skin_here(p, flesh_faces, pbr.material.metallic);
-            pbr.material.metallic = 0.0;
+            flesh = skin_here(p, flesh_faces, flesh_shines);
         }
         @if(SKIN || (!SKINNED && !MULLEIN)) { out.color = sunlit(pbr, fades); }
         @if(!SKIN && (SKINNED || MULLEIN)) {
