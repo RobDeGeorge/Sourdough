@@ -460,13 +460,13 @@ fn splashes(
 fn knocks(
     ear: Single<&Transform, With<PlayerCamera>>,
     water: Sea,
-    things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>), Without<Sleeping>>,
+    things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>, Option<&super::breaking::Piece>), Without<Sleeping>>,
     mut before: Local<HashMap<Entity, Vec3>>,
     (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     let was = std::mem::take(&mut *before);
-    for (thing, kind, at, vel, mass, wooden) in &things {
-        if *kind != RigidBody::Dynamic {
+    for (thing, kind, at, vel, mass, wooden, piece) in &things {
+        if *kind != RigidBody::Dynamic || piece.is_some_and(|p| !p.heard) {
             continue;
         }
         before.insert(thing, vel.0);
