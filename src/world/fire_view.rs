@@ -74,9 +74,11 @@ fn choose(
     let seen = CUBE_MAP_FACES.map(|side| may_meet(side.target, at, light.range, &view));
     let still = switches.on("still_fire");
     if still {
+        // One's own body is on a layer of its own, and the fire sees that only with `fire_folk`.
+        let throws = if switches.on("fire_folk") { super::lights::FIRELIT.with(super::lights::OTHERS) } else { super::lights::FIRELIT };
         // What really moves near the fire has its shadow drawn anew in every picture, whichever sides it is on.
         for (thing, place, changed, bounds, layers, bends) in &moving {
-            if !(bends || changed.is_changed()) || !layers.intersects(&super::lights::FIRELIT) {
+            if !(bends || changed.is_changed()) || !layers.intersects(&throws) {
                 continue;
             }
             let off = place.transform_point(bounds.center.into()) - at;
