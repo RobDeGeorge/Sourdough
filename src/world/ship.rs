@@ -17,16 +17,17 @@ use super::boat::BOAT;
 use super::grove::Growing;
 use super::timber::{self, Timber};
 use super::day::Now;
-use super::flight::{CRUISE, Craft, EDGE, FASTEST, Felt, Footing, Helm, Rest, SURGE};
+use super::flight::{CRUISE, Craft, EDGE, FASTEST, Felt, Footing, Helm, Rest};
 use super::lights::SHADOW_ONLY;
 use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
+use super::ship_shape;
 use super::water::Sea;
 use super::{Dust, Splash, Spray, Stir, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::{ToGame, ToUi};
-use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, HALF_HEIGHT, Motion};
+use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, HALF_HEIGHT, MOVABLE, Motion};
 use crate::player::{Camp, CameraSystems, EYE_HEIGHT, IntentSystems, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::Switches;
@@ -158,6 +159,9 @@ pub(super) struct Aboard {
     outside: bool,
     /// A barrel roll that was asked for: -1 left, 1 right.
     roll: f32,
+    /// How far A and D have turned her since the first of two taps, and whether the key of the second is still down.
+    swung: f32,
+    held: bool,
 }
 
 /// What somebody in the ship has their hands and feet on, for `body.rs`.
@@ -296,6 +300,7 @@ fn launch(
             TransformInterpolation,
         ))
         .id();
+    // What of her is solid is gathered part by part: `ship_shape.rs`.
     let mut todo: Vec<(Entity, Handle<GltfNode>)> = root.children.iter().map(|c| (ship, c.clone())).collect();
     while let Some((parent, handle)) = todo.pop() {
         let Some(node) = nodes.get(&handle) else { continue };
@@ -323,8 +328,13 @@ fn launch(
         } else if name == "Ship_Planks" {
             commands.entity(object).insert((Seen(SMALL_THINGS, PLAINER), Visibility::Hidden));
         }
+        let mut corners = Vec::new();
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let look = part.material.as_ref().map(|m| m.id());
+            if matches!(name, "Ship_Plain_Hull" | "Ship_Pod_R" | "Ship_Pod_L" | "Ship_Hood" | "Ship_Screen") || name.starts_with("Ship_Leg_") {
+                let places = meshes.get(&part.mesh).and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)).and_then(|a| a.as_float3());
+                corners.extend(places.unwrap_or_default().iter().map(|p| Vec3::from(*p)));
+            }
             if let Some(lit) = look.and_then(|id| dusk.get(&id)) {
                 commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(lit.0.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, lit.clone(), ChildOf(object)));
                 continue;
@@ -356,16 +366,10 @@ fn launch(
             if name == "Ship_Hull" || matches!(name, "Ship_Inside" | "Ship_Pod_R" | "Ship_Pod_L") && look.is_some_and(|id| small.contains(&id)) {
                 piece.insert(NotShadowCaster);
             }
-            // Solid as she looks where people can walk into her, roughly elsewhere.
-            let shape = meshes.get(&part.mesh).and_then(|mesh| match name {
-                "Ship_Hull" | "Ship_Inside" => Collider::trimesh_from_mesh(mesh),
-                "Ship_Pod_R" | "Ship_Pod_L" => Collider::convex_hull_from_mesh(mesh),
-                n if n.starts_with("Ship_Leg_") => Collider::convex_hull_from_mesh(mesh),
-                _ => None,
-            });
-            if let Some(shape) = shape {
-                piece.insert((shape, CollisionLayers::new(BOAT, LayerMask::ALL)));
-            }
+        }
+        let solid = if name == "Ship_Plain_Hull" { ship_shape::hull(&corners) } else if corners.is_empty() { vec![] } else { ship_shape::whole(corners).into_iter().collect() };
+        for shape in solid {
+            commands.spawn((shape, CollisionLayers::new(BOAT, LayerMask::ALL), Transform::default(), ChildOf(object)));
         }
         todo.extend(node.children.iter().map(|c| (object, c.clone())));
     }
@@ -400,14 +404,18 @@ fn footing(space: &SpatialQuery, me: Entity, craft: &Craft, reach: f32) -> Optio
 
 /// Somewhere to stand at the bottom of the ladder.
 fn ashore(space: &SpatialQuery, me: Entity, ship: &Transform, sea: Option<f32>) -> Option<Vec3> {
-    let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
+    let any = SpatialQueryFilter::from_excluded_entities([me]);
+    let (ground, solid) = (any.clone().with_mask(LayerMask::DEFAULT), any.with_mask([LayerMask::DEFAULT, BOAT, MOVABLE]));
     let body = Collider::capsule(BODY_RADIUS * 0.9, BODY_HEIGHT - 2.0 * BODY_RADIUS);
-    [(-2.15, -1.45), (-2.5, -1.45), (-2.2, -2.2), (-2.2, -0.7), (-2.9, -1.45), (-2.6, -2.8), (-2.5, 0.2)].into_iter().find_map(|(x, z)| {
-        let from = ship.transform_point(Vec3::new(x, 1.0, z));
-        let hit = space.cast_ray(from, Dir3::NEG_Y, 3.1, true, &filter)?;
+    // At the ladder, on the other side, before and behind her, and at last on a wing: there she herself carries one.
+    let left = [(-2.15, -1.45), (-2.5, -1.45), (-2.2, -2.2), (-2.2, -0.7), (-2.9, -1.45), (-2.6, -2.8), (-2.5, 0.2)];
+    let beside = left.into_iter().chain(left.map(|(x, z)| (-x, z))).chain([(-1.2, 5.2), (1.2, 5.2), (0.0, -5.4)]).map(|(x, z)| (x, 1.0, z, &ground));
+    beside.chain([(-1.8, 2.6, 0.75, &solid), (1.8, 2.6, 0.75, &solid)]).find_map(|(x, y, z, on)| {
+        let from = ship.transform_point(Vec3::new(x, y, z));
+        let hit = space.cast_ray(from, Dir3::NEG_Y, 3.1, true, on)?;
         let feet = from - Vec3::Y * hit.distance;
         let dry = sea.is_none_or(|s| feet.y > s - 0.75);
-        let free = space.shape_intersections(&body, feet + Vec3::Y * (HALF_HEIGHT + 0.12), Quat::IDENTITY, &filter).is_empty();
+        let free = space.shape_intersections(&body, feet + Vec3::Y * (HALF_HEIGHT + 0.12), Quat::IDENTITY, &solid).is_empty();
         (hit.normal.y > 0.7 && dry && free).then_some(feet)
     })
 }
@@ -421,10 +429,10 @@ fn hands_full(mut intent: ResMut<PlayerIntent>, mode: Single<&MoveMode, With<Pla
     }
 }
 
-/// Left or right twice, so quickly, is a barrel roll. In the seat these keys do nothing else: she turns with the mouse.
+/// Left or right twice, so quickly, is a barrel roll. Held, these keys turn her: what the taps turned is taken back.
 const TWICE: f32 = 0.32;
 
-fn taps(time: Res<Time>, intent: Res<PlayerIntent>, switches: Res<Switches>, mut aboard: ResMut<Aboard>, mut was: Local<f32>, mut last: Local<(f32, f32)>) {
+fn taps(time: Res<Time>, mut intent: ResMut<PlayerIntent>, switches: Res<Switches>, mut aboard: ResMut<Aboard>, mut was: Local<f32>, mut last: Local<(f32, f32)>) {
     let way = if intent.travel.x.abs() > 0.5 { intent.travel.x.signum() } else { 0.0 };
     if std::mem::replace(&mut *was, way) == way || way == 0.0 || !aboard.seated() {
         return;
@@ -432,9 +440,12 @@ fn taps(time: Res<Time>, intent: Res<PlayerIntent>, switches: Res<Switches>, mut
     let now = time.elapsed_secs();
     if last.0 == way && now - last.1 < TWICE && switches.on("ship_dash") {
         aboard.roll = way;
+        intent.yaw += std::mem::take(&mut aboard.swung);
+        aboard.held = true;
         *last = default();
     } else {
         *last = (way, now);
+        aboard.swung = 0.0;
     }
 }
 
@@ -527,8 +538,12 @@ fn board(
     }
     // A and D turn her, as they turn the boat.
     if aboard.seated() {
-        let turning = intent.travel.x * 1.25;
-        intent.yaw -= turning * time.delta_secs().min(0.05);
+        aboard.held &= intent.travel.x != 0.0;
+        if !aboard.held {
+            let turning = intent.travel.x * 1.25 * time.delta_secs().min(0.05);
+            intent.yaw -= turning;
+            aboard.swung += turning;
+        }
     }
     camp.0 = ships.iter().find(|(_, s, _)| s.craft.footing == Footing::Ground && beyond(s.craft.pos)).map(|(_, s, _)| s.craft.pos);
     claimed.0 |= now.is_some_and(|n| n != "beside");
@@ -728,7 +743,14 @@ fn climb(
     }
     let along = aboard.at;
     let start = if aboard.leaving { aboard.to + Vec3::Y * EYE_HEIGHT } else { aboard.from };
-    let place = |i: usize| if i == 0 { start } else { at.transform_point(WAY_IN[i]) };
+    // Out on the other side, or over the wing, as the place lies.
+    let to = at.compute_affine().inverse().transform_point3(aboard.to);
+    let (side, over) = if aboard.leaving { (if to.x > 0.3 { -1.0 } else { 1.0 }, to.y > 0.5 || to.z.abs() > 4.0) } else { (1.0, false) };
+    let place = |i: usize| match i {
+        0 => start,
+        1 if over => at.transform_point(Vec3::new(-1.5 * side, 3.4, -0.6)),
+        _ => at.transform_point(WAY_IN[i] * Vec3::new(side, 1.0, 1.0)),
+    };
     let i = (0..4).find(|i| along < WHEN[i + 1]).unwrap_or(3);
     let k = ((along - WHEN[i]) / (WHEN[i + 1] - WHEN[i])).clamp(0.0, 1.0);
     // Through every place without stopping at any of them.
@@ -773,10 +795,6 @@ fn climb(
     }
 }
 
-/// So much wider one sees at full speed, and so far the horizon tips when she rolls, seen from behind her: 9 and 30 degrees.
-const WIDER: f32 = 0.157;
-const TIPS: f32 = 0.52;
-
 /// From the seat, or from behind her: V changes.
 fn outlook(
     time: Res<Time>,
@@ -802,10 +820,10 @@ fn outlook(
     let fast = (c.vel.length() / FASTEST).clamp(0.0, 1.0);
     let rough = ship.shaken + if out { 0.0 } else { 0.004 * c.power + 0.010 * fast * fast };
     // The burner: while it still gains one is pressed back, and at full speed one sees wider.
-    let push = if c.boost && switches.on("ship_dash") { c.burn * (1.0 - c.vel.length() / SURGE).max(0.0) * smooth((c.vel.length() - 4.0) / 10.0) } else { 0.0 };
-    let dash = if switches.on("ship_dash") { c.burn * smooth((c.vel.length() - CRUISE) / (SURGE - CRUISE)) } else { 0.0 };
+    let push = if c.boost && switches.on("ship_dash") { c.burn * (1.0 - c.vel.length() / c.feels.hurry).max(0.0) * smooth((c.vel.length() - 4.0) / 10.0) } else { 0.0 };
+    let dash = if switches.on("ship_dash") { c.burn * smooth((c.vel.length() - CRUISE) / (c.feels.hurry - CRUISE)) } else { 0.0 };
     let rough = rough + 0.35 * push + 0.12 * dash;
-    let wide = WIDER * dash;
+    let wide = c.feels.wider * dash;
     view.wide += (wide - view.wide) * (1.0 - (-5.0 * dt).exp());
     if view.wide < 1e-4 {
         view.wide = 0.0;
@@ -816,13 +834,13 @@ fn outlook(
         2.0 * q.z.atan2(q.w)
     };
     // In the seat one goes round with her, or she would turn round one's head; behind her the horizon only tips.
-    let rolls = if c.whirl() == 0.0 { 0.0 } else if out { -c.whirl().signum() * TIPS * (1.0 - round.cos()) * 0.5 } else { round };
+    let rolls = if c.whirl() == 0.0 { 0.0 } else if out { -c.whirl().signum() * c.feels.tips * (1.0 - round.cos()) * 0.5 } else { round };
     view.lean = c.bank * if out { 0.25 } else { 0.7 } + rolls;
     view.shake = Vec3::new((t * 47.0).sin(), (t * 61.0 + 1.0).sin(), (t * 53.0 + 2.0).sin()) * rough * 0.05;
     if !out {
         view.shake.z += 0.05 * push;
     }
-    let mut want = if out { 8.6 + 3.6 * fast + 2.0 * push + 1.6 * dash } else { 0.0 };
+    let mut want = if out { 8.6 + 3.6 * fast + c.feels.back * push + 1.6 * dash } else { 0.0 };
     if out {
         // Nothing may come between her and the eye.
         let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);

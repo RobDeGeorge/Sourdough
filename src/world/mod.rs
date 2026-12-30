@@ -90,6 +90,7 @@ mod shadow_view;
 pub mod ship;
 mod spent_lights;
 pub mod ship_lights;
+mod ship_shape;
 mod sky;
 mod slates;
 mod small;
