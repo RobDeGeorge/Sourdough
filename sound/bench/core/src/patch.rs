@@ -184,6 +184,12 @@ impl Patch {
         self
     }
 
+    /// For a ship heard from outside: three voices a layer, and nothing on top, so its ignition is not heard.
+    pub fn outside(mut self) -> Self {
+        self.stack.clear();
+        self.lean(3)
+    }
+
     fn made(raw: Raw, whole: bool) -> Result<Self, String> {
         let mut it = Self { name: raw.name, ..Self::default() };
         if raw.inputs.len() > INPUTS {
