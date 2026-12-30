@@ -88,7 +88,7 @@
   "rifle": { "on": true, "reload": true, "what": "the laser rifle: a beam with the left button, the scope with the right" },
   "own_body": { "on": true, "reload": true, "what": "one's own body, as made on the character page: look down and there are chest, legs and feet, and all of it throws a shadow" },
   "real_walk": { "on": false, "reload": true, "what": "one goes as three real people were measured to: a walk below 2 metres a second, a jog at 4.6, hips and shoulders against each other" },
-  "new_bones": { "on": false, "reload": true, "what": "Mara, the sailor and the fisherman on new bones, in clothes that bend with them; oneself stays as today" },
+  "new_bones": { "on": true, "reload": true, "what": "Mara, the sailor and the fisherman on new bones, in clothes that bend with them; oneself stays as today" },
   "own_new_bones": { "on": false, "reload": true, "what": "a trial, with new_bones: oneself on the new bones too, still in the clothes of the islander whose head one has" },
   "mirrors": { "on": true, "reload": true, "what": "the looking glasses in the bathroom and the visitor's room show the room and oneself, once one has a body (own_body)" },
   "gloves": { "on": true, "reload": true, "what": "the gloved hands and sleeves round the sword, axe, hammer, portal gun and laser rifle one holds" },
