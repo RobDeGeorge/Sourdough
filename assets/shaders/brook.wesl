@@ -17,6 +17,8 @@ import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, ring
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> thing: vec4<f32>; // round what stands in it: middle, radius
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var bed_picture: texture_2d<f32>; // bed.rs
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var bed_sampler: sampler;
+// What stands round a pool: its middle and level, then two of 32 directions to each, how far and how high. `Round` in brook.rs.
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var<uniform> round: array<vec4<f32>, 17>;
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
@@ -112,6 +114,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let thin = (1.0 - smoothstep(0.07, 0.20, depth)) * (1.0 - falling);
     let open = max(max(smoothstep(0.04, 0.26, R.y), still * 0.6), max(thin, bare));
     var mirror = mix(bank, sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z))), open);
+    if round[0].w > 0.0 {
+        let rock = stands_round(p + air.origin.xyz * vec3<f32>(1.0, 0.0, 1.0), R);
+        mirror = mix(mirror, rock.rgb, rock.a);
+    }
     // Brown-green over stones, darker where it is deep.
     let body = mix(mix(vec3<f32>(0.042, 0.046, 0.028), vec3<f32>(0.115, 0.135, 0.095), still), mix(vec3<f32>(0.014, 0.022, 0.015), vec3<f32>(0.018, 0.050, 0.046), still), smoothstep(0.05, mix(0.35, 0.9, still), depth)) * air.hour.y;
     var under = body;
@@ -447,6 +453,37 @@ fn crowded(p: vec3<f32>, eye: vec3<f32>) -> f32 {
         if seen.a > 1.0 && off > -0.25 && off < 1.6 { sum += 1.0 - 0.045 * f32(i); }
     }
     return smoothstep(0.0, 6.5, sum);
+}
+
+fn round_at(turn: f32) -> vec2<f32> {
+    let k = i32(turn) & 31;
+    let two = round[1 + k / 2];
+    return select(two.xy, two.zw, (k & 1) == 1);
+}
+
+// What a look mirrored at `p` meets of the ground round the pool: its colour, and how surely it is there. The ground is taken
+// for a wall in every direction, as far off and as high as it hides the sky from the middle of the pool.
+fn stands_round(p: vec3<f32>, R: vec3<f32>) -> vec4<f32> {
+    let flat_way = max(length(R.xz), 0.001);
+    let way = R.xz / flat_way;
+    let from_middle = p.xz - round[0].xz;
+    var to = way;
+    var wall = vec2<f32>(0.0);
+    var goes = 0.0;
+    // First as if from the middle, then from where it really is.
+    for (var i = 0; i < 2; i++) {
+        let turn = fract(atan2(to.y, to.x) / 6.2831853 + 1.0) * 32.0;
+        wall = mix(round_at(floor(turn)), round_at(floor(turn) + 1.0), fract(turn));
+        let along = dot(from_middle, way);
+        goes = max(sqrt(max(along * along + wall.x * wall.x - dot(from_middle, from_middle), 0.0)) - along, 0.3);
+        to = from_middle + way * goes;
+    }
+    let up = max(R.y, 0.0) / flat_way * goes;
+    let hides = 1.0 - smoothstep(wall.y * 0.88 - 0.15, wall.y * 1.06 + 0.10, up);
+    // Bare rock where it is steep, with its beds one over the other; else a green bank.
+    let steep = smoothstep(0.65, 1.25, wall.y / max(wall.x, 0.1));
+    let beds = 1.0 + 0.45 * noise2(vec2<f32>(up * 1.9, (to.x + to.y) * 0.35)) + 0.25 * noise2(vec2<f32>(up * 5.0, (to.x - to.y) * 0.9));
+    return vec4<f32>(mix(vec3<f32>(0.030, 0.042, 0.020), vec3<f32>(0.052, 0.046, 0.038), steep) * beds * air.hour.y, hides);
 }
 
 // How much the water leans outward, `struck` as the pool's mesh tells it.
