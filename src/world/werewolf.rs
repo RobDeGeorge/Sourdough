@@ -32,7 +32,9 @@ use crate::state::AppState;
 use crate::switches::Switches;
 
 const FILE: &str = "things/werewolf.glb";
-const GAITS: [&str; 3] = ["stand", "stalk", "four"];
+/// The last three are one: down on hands and feet, his weight on the left, on the right, and thrown forward with the snarl. Each is one
+/// breath long and beats with the one that is heard; `crouch.py` beside the model wrote them.
+const GAITS: [&str; 6] = ["stand", "stalk", "four", "crouch_l", "crouch_r", "crouch_out"];
 /// Metres to a round of each gait, as its feet go in the model.
 const STRIDE: [f32; 3] = [f32::MAX, 0.78, 2.88];
 
@@ -120,9 +122,6 @@ const WAY_OUT: [Vec3; 6] = [
     Vec3::new(-0.9, -3.64, 9.6),
     Vec3::new(-3.4, -3.64, 10.7),
 ];
-/// Of a round on hands and feet the moment in which both feet and a hand are on the floor, the other hand lifted: at the end of a
-/// round he hangs in the air, hands a foot high (`four` in werewolf.glb, reckoned 30 December).
-const DOWN: f32 = 0.43;
 /// Who comes so near down there, or looks at him for so long, wakes him.
 const WAKES: (f32, f32) = (3.6, 1.6);
 /// Seconds until he is back, once nobody is there.
@@ -369,7 +368,7 @@ impl He {
             Mood::Stands if by.abs() < 0.06 => 0.0,
             Mood::Stands => 0.9,
             Mood::Stalks => 1.8,
-            Mood::Runs => 4.5,
+            Mood::Runs | Mood::Crouches => 4.5,
         };
         self.faces += by.clamp(-turn * dt, turn * dt);
         howl
@@ -423,12 +422,8 @@ impl He {
                 (look, turn) = (way, 7.0);
             }
             Lair::Hides => {
-                self.prowl.mood = Mood::Runs;
-                // Not frozen in mid leap: on to the moment in which he is down.
-                let left = (DOWN - self.prowl.rounds).rem_euclid(1.0);
-                if (0.002..0.998).contains(&left) {
-                    self.prowl.rounds += left.min(1.6 * dt);
-                }
+                // His hands stay where they are; he turns on them, slowly.
+                (self.prowl.mood, turn) = (Mood::Crouches, 1.0);
             }
         }
         let by = (facing(look) - self.faces + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
@@ -508,7 +503,8 @@ struct Wolf {
     warm: u32,
     /// Seconds until he may lie in the cellar again.
     rest: f32,
-    share: [f32; 3],
+    /// How much of each `Mood` there is in him.
+    share: [f32; 4],
     time: f32,
     combed: bool,
     /// Called for a picture down in the cellar.
@@ -527,7 +523,7 @@ struct Head;
 
 /// On the thing that plays his gaits: which of them is which, and how long.
 #[derive(Component)]
-struct Gaits([(AnimationNodeIndex, f32); 3]);
+struct Gaits([(AnimationNodeIndex, f32); 6]);
 
 pub struct WerewolfPlugin;
 
@@ -546,7 +542,7 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     if area.id != "island_cove" || !switches.on("werewolf") {
         return;
     }
-    commands.insert_resource(Wolf { file: assets.load(FILE), he: He::new(FIRST), trunks: vec![], look: 0.0, warm: 0, rest: 0.0, share: [1.0, 0.0, 0.0], time: 0.0, combed: false, low: false });
+    commands.insert_resource(Wolf { file: assets.load(FILE), he: He::new(FIRST), trunks: vec![], look: 0.0, warm: 0, rest: 0.0, share: [1.0, 0.0, 0.0, 0.0], time: 0.0, combed: false, low: false });
 }
 
 /// Seconds until he may come for the first time. Pictures and walks of others are not disturbed; one that wants him says so.
@@ -849,7 +845,7 @@ fn live(
 fn pose(
     mut commands: Commands,
     mut wolf: ResMut<Wolf>,
-    called: Res<Called>,
+    (called, throat): (Res<Called>, Res<super::prowl::Throat>),
     time: Res<Time>,
     (gltfs, clips): (Res<Assets<Gltf>>, Res<Assets<AnimationClip>>),
     mut graphs: ResMut<Assets<AnimationGraph>>,
@@ -868,8 +864,9 @@ fn pose(
             let clip = gltf.named_animations.get(name)?;
             Some((graph.add_clip(clip.clone(), 1.0, root), clips.get(clip)?.duration()))
         });
-        let [Some(a), Some(b), Some(c)] = all else { return };
-        for (node, _) in [a, b, c] {
+        let [Some(a), Some(b), Some(c), Some(d), Some(e), Some(f)] = all else { return };
+        let all = [a, b, c, d, e, f];
+        for (node, _) in all {
             plays.play(node).set_weight(0.0).pause();
         }
         if let Some(head) = wolves.iter().flat_map(|w| children.iter_descendants(w)).find(|e| names.get(*e).is_ok_and(|n| n.as_str() == "Head")) {
@@ -881,24 +878,29 @@ fn pose(
                 commands.spawn((ChildOf(head), Shine, Mesh3d(ball.clone()), MeshMaterial3d(look.clone()), at, NotShadowCaster, NotShadowReceiver, NoFrustumCulling));
             }
         }
-        commands.entity(who).insert((AnimationGraphHandle(graphs.add(graph)), Gaits([a, b, c])));
+        commands.entity(who).insert((AnimationGraphHandle(graphs.add(graph)), Gaits(all)));
         return;
     };
     if called.0.is_none() && !wolf.he.there() {
         return;
     }
-    let mut shares = [wolf.time / 4.0, wolf.he.prowl.rounds, wolf.he.prowl.rounds];
+    let breath = (throat.breath / BREATH).min(0.9999);
+    let mut rounds = [wolf.time / 4.0, wolf.he.prowl.rounds, wolf.he.prowl.rounds, breath, breath, breath];
+    let mut much = [0.0; 6];
     if let Some(call) = called.0.as_ref().filter(|c| !c.flees) {
         let which = GAITS.iter().position(|g| *g == call.gait).unwrap_or(0);
-        shares = [call.share.clamp(0.0, 0.9999); 3];
-        wolf.share = [0, 1, 2].map(|i| f32::from(i == which));
+        rounds = [call.share.clamp(0.0, 0.9999); 6];
+        much[which] = 1.0;
+        wolf.share = [0, 1, 2, 3].map(|i| f32::from(i == which.min(3)));
     } else {
         let (now, by) = (wolf.he.prowl.mood as usize, time.delta_secs() / 0.35);
         for (i, share) in wolf.share.iter_mut().enumerate() {
             *share = (*share + if i == now { by } else { -by }).clamp(0.0, 1.0);
         }
+        let ([a, b, c, low], out, side) = (wolf.share, thrown(throat.snarl), leaning(wolf.time));
+        much = [a, b, c, low * (1.0 - out) * (1.0 - side), low * (1.0 - out) * side, low * out];
     }
-    for ((node, long), (share, round)) in gaits.0.iter().zip(wolf.share.iter().zip(shares)) {
+    for ((node, long), (share, round)) in gaits.0.iter().zip(much.iter().zip(rounds)) {
         if let Some(plays) = plays.animation_mut(*node) {
             plays.set_weight(*share).seek_to(long * round.rem_euclid(1.0));
         }
@@ -908,11 +910,24 @@ fn pose(
 /// How far his head goes round after whoever he watches, radians.
 const TURNS: f32 = 1.0;
 
+/// So long are the clips of his crouch: one breath, in and out.
+const BREATH: f32 = 3.0;
+
+/// How far he is thrown forward, so many seconds after he began to snarl: out at once, and slowly back.
+fn thrown(since: f32) -> f32 {
+    let ease = |x: f32| x * x * (3.0 - 2.0 * x);
+    ease((since / 0.13).clamp(0.0, 1.0)) * (1.0 - ease(((since - 0.4) / 0.9).clamp(0.0, 1.0)))
+}
+
+/// On which side his weight is while he waits, 0 to 1: long on one, now and then over to the other.
+fn leaning(time: f32) -> f32 {
+    0.5 + 0.5 * (4.0 * (0.40 * time + 1.6 * (0.17 * time).sin()).sin()).tanh()
+}
+
 /// Standing or stalking he keeps his eyes on them, whatever his body does.
 fn look(wolf: Res<Wolf>, eye: Single<&Transform, (With<PlayerCamera>, Without<Head>)>, bones: Query<&GlobalTransform>, mut heads: Query<(&ChildOf, &mut Transform), With<Head>>) {
     // On all fours he looks where he runs; but not where he hides.
-    let lies = wolf.low || matches!(wolf.he.does, Does::Dens(Lair::Hides));
-    let much = wolf.share[0] + 0.75 * wolf.share[1] + if lies { 0.8 * wolf.share[2] } else { 0.0 };
+    let much = wolf.share[0] + 0.75 * wolf.share[1] + 0.8 * wolf.share[3];
     for (on, mut head) in &mut heads {
         let Ok(neck) = bones.get(on.parent()) else { continue };
         let is = neck.rotation() * head.rotation * Vec3::Y;
@@ -1004,9 +1019,7 @@ mod tests {
                     he.dens(middle, after, Vec3::NEG_X, true, 1.0 / 60.0);
                 }
                 assert_eq!((he.at, he.does), (at, Does::Dens(Lair::Hides)));
-                // Down on the floor, not held in mid leap.
-                let off = (he.prowl.rounds - DOWN + 0.5).rem_euclid(1.0) - 0.5;
-                assert!(off.abs() < 0.03, "{off}");
+                assert_eq!(he.prowl.mood, Mood::Crouches);
                 let by = (facing((after - at).xz()) - he.faces + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
                 assert!(by.abs() < 0.1, "{by}");
                 return;
@@ -1015,6 +1028,139 @@ mod tests {
             least = least.min((he.at - near).xz().length());
         }
         panic!("he never got away: {:?} {}", he.does, he.at - middle);
+    }
+
+    /// What of werewolf.glb says how he moves, as the game reads it.
+    struct Model {
+        told: serde_json::Value,
+        bytes: Vec<u8>,
+    }
+
+    impl Model {
+        fn read() -> Self {
+            let raw = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(FILE)).unwrap();
+            let long = u32::from_le_bytes(raw[12..16].try_into().unwrap()) as usize;
+            Self { told: serde_json::from_slice(&raw[20..20 + long]).unwrap(), bytes: raw[28 + long..].to_vec() }
+        }
+
+        fn numbers(&self, which: &serde_json::Value) -> Vec<Vec<f32>> {
+            let number = |v: &serde_json::Value| v.as_u64().unwrap_or(0) as usize;
+            let of = &self.told["accessors"][number(which)];
+            let view = &self.told["bufferViews"][number(&of["bufferView"])];
+            let many = match of["type"].as_str().unwrap() {
+                "SCALAR" => 1,
+                "VEC3" => 3,
+                "VEC4" => 4,
+                _ => 16,
+            };
+            let kind = number(&of["componentType"]);
+            let wide = match kind {
+                5126 | 5125 => 4,
+                5123 => 2,
+                _ => 1,
+            };
+            let (from, step) = (number(&view["byteOffset"]) + number(&of["byteOffset"]), number(&view["byteStride"]).max(0));
+            let step = if step == 0 { many * wide } else { step };
+            let one = |at: usize| {
+                let b = &self.bytes[at..at + wide];
+                if kind == 5126 { f32::from_le_bytes(b.try_into().unwrap()) } else { b.iter().rev().fold(0u32, |n, b| n * 256 + *b as u32) as f32 }
+            };
+            (0..number(&of["count"])).map(|i| (0..many).map(|k| one(from + i * step + k * wide)).collect()).collect()
+        }
+
+        /// Every node as it stands when these clips are mixed, so far into them.
+        fn stands(&self, mix: &[(&str, f32)], share: f32) -> Vec<Transform> {
+            let list = |v: &serde_json::Value| v.as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap() as f32).collect::<Vec<_>>());
+            let nodes = self.told["nodes"].as_array().unwrap();
+            let mut own: Vec<Transform> = nodes
+                .iter()
+                .map(|n| Transform {
+                    translation: list(&n["translation"]).map_or(Vec3::ZERO, |v| Vec3::from_slice(&v)),
+                    rotation: list(&n["rotation"]).map_or(Quat::IDENTITY, |v| Quat::from_slice(&v)),
+                    scale: list(&n["scale"]).map_or(Vec3::ONE, |v| Vec3::from_slice(&v)),
+                })
+                .collect();
+            let mut all = 0.0;
+            for (name, much) in mix {
+                all += much;
+                let part = much / all;
+                let clip = self.told["animations"].as_array().unwrap().iter().find(|a| a["name"] == *name).unwrap();
+                for channel in clip["channels"].as_array().unwrap() {
+                    let sampler = &clip["samplers"][channel["sampler"].as_u64().unwrap() as usize];
+                    let (times, values) = (self.numbers(&sampler["input"]), self.numbers(&sampler["output"]));
+                    let at = share * times.last().unwrap()[0];
+                    let k = times.iter().rposition(|t| t[0] <= at).unwrap_or(0).min(times.len().saturating_sub(2));
+                    let next = (k + 1).min(times.len() - 1);
+                    let on = ((at - times[k][0]) / (times[next][0] - times[k][0]).max(1e-6)).clamp(0.0, 1.0);
+                    let it = &mut own[channel["target"]["node"].as_u64().unwrap() as usize];
+                    let three = || Vec3::from_slice(&values[k]).lerp(Vec3::from_slice(&values[next]), on);
+                    match channel["target"]["path"].as_str().unwrap() {
+                        "translation" => it.translation = it.translation.lerp(three(), part),
+                        "scale" => it.scale = it.scale.lerp(three(), part),
+                        _ => it.rotation = it.rotation.slerp(Quat::from_slice(&values[k]).slerp(Quat::from_slice(&values[next]), on), part),
+                    }
+                }
+            }
+            let mut whole = vec![None; own.len()];
+            fn down(i: usize, on: Transform, nodes: &[serde_json::Value], own: &[Transform], whole: &mut [Option<Transform>]) {
+                let here = on * own[i];
+                whole[i] = Some(here);
+                for c in nodes[i]["children"].as_array().into_iter().flatten() {
+                    down(c.as_u64().unwrap() as usize, here, nodes, own, whole);
+                }
+            }
+            for root in self.told["scenes"][0]["nodes"].as_array().unwrap() {
+                down(root.as_u64().unwrap() as usize, Transform::IDENTITY, nodes, &own, &mut whole);
+            }
+            whole.into_iter().map(Option::unwrap_or_default).collect()
+        }
+
+        /// The lowest point of one of his parts.
+        fn lowest(&self, part: &str, stands: &[Transform]) -> Vec3 {
+            let node = self.told["nodes"].as_array().unwrap().iter().find(|n| n["name"] == part).unwrap();
+            let skin = &self.told["skins"][node["skin"].as_u64().unwrap() as usize];
+            let binds = self.numbers(&skin["inverseBindMatrices"]);
+            let bones: Vec<Mat4> = skin["joints"].as_array().unwrap().iter().zip(&binds).map(|(j, b)| stands[j.as_u64().unwrap() as usize].to_matrix() * Mat4::from_cols_slice(b)).collect();
+            let mut low = Vec3::MAX;
+            for p in self.told["meshes"][node["mesh"].as_u64().unwrap() as usize]["primitives"].as_array().unwrap() {
+                let of = |kind: &str| self.numbers(&p["attributes"][kind]);
+                for ((at, on), much) in of("POSITION").iter().zip(of("JOINTS_0")).zip(of("WEIGHTS_0")) {
+                    let all: f32 = much.iter().sum();
+                    let at = on.iter().zip(&much).map(|(j, w)| bones[*j as usize].transform_point3(Vec3::from_slice(at)) * *w / all).sum::<Vec3>();
+                    low = if at.y < low.y { at } else { low };
+                }
+            }
+            low
+        }
+    }
+
+    #[test]
+    fn where_he_crouches_hands_and_feet_are_on_the_floor_and_stay_there() {
+        let model = Model::read();
+        let parts = ["Wolf_handL", "Wolf_handR", "Wolf_footL", "Wolf_footR"];
+        let rest = model.stands(&[("crouch_l", 1.0)], 0.0);
+        let first = parts.map(|p| model.lowest(p, &rest));
+        let head = |stands: &[Transform]| {
+            let i = model.told["nodes"].as_array().unwrap().iter().position(|n| n["name"] == "Head").unwrap();
+            stands[i].translation
+        };
+        for mix in [vec![("crouch_l", 1.0)], vec![("crouch_r", 1.0)], vec![("crouch_out", 1.0)], vec![("crouch_l", 0.5), ("crouch_r", 0.5)], vec![("crouch_r", 0.5), ("crouch_out", 0.5)]] {
+            for share in [0.0, 0.3, 0.6] {
+                let stands = model.stands(&mix, share);
+                for (part, was) in parts.iter().zip(first) {
+                    let is = model.lowest(part, &stands);
+                    assert!(is.y.abs() < 0.03, "{part} is {:.3} m off the floor, {mix:?} at {share}", is.y);
+                    assert!((is - was).xz().length() < 0.05, "{part} slides from {was} to {is}, {mix:?} at {share}");
+                }
+            }
+        }
+        // One sees him breathe, and the snarl throws him forward.
+        let (full, out) = (model.stands(&[("crouch_l", 1.0)], 0.33), model.stands(&[("crouch_out", 1.0)], 0.0));
+        assert!(head(&full).y - head(&rest).y > 0.02, "{}", head(&full).y - head(&rest).y);
+        assert!(head(&rest).z - head(&out).z > 0.12, "{}", head(&rest).z - head(&out).z);
+        assert!(thrown(0.0) == 0.0 && thrown(0.2) == 1.0 && thrown(1.4) == 0.0 && thrown(99.0) == 0.0);
+        let (least, most) = (0..6000).map(|i| leaning(i as f32 * 0.1)).fold((1.0_f32, 0.0_f32), |(l, m), x| (l.min(x), m.max(x)));
+        assert!(least < 0.02 && most > 0.98);
     }
 
     #[test]
