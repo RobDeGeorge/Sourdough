@@ -77,7 +77,7 @@ fn switch(intent: Res<PlayerIntent>, aboard: Res<Aboard>, hands: Res<Hands>, mut
     if intent.light || intent.throw && hands.0.is_none() {
         worn.on = !worn.on;
         worn.used = true;
-        ui.write(ToUi::Sound { what: "knock_light", gain: 0.12, way: [0.0, -1.0, 0.0] });
+        ui.write(ToUi::Switched { what: "lamp_click", on: worn.on });
     }
 }
 
