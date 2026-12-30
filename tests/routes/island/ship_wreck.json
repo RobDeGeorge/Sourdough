@@ -2,7 +2,7 @@
  "area": "island_cove",
  "legs": [
   {
-   "name": "harmed, burning, blown up and home again",
+   "name": "harmed, burning, blown up and home again, and the pieces gone two minutes later",
    "from": [
     -5.18,
     2.6,
@@ -683,6 +683,86 @@
       -4
      ],
      "shot": "wreck-076",
+     "on": "Walk"
+    },
+    {
+     "seconds": 10.0,
+     "look": [
+      300,
+      -4
+     ],
+     "on": "Walk"
+    },
+    {
+     "seconds": 10.0,
+     "look": [
+      300,
+      -4
+     ],
+     "on": "Walk"
+    },
+    {
+     "seconds": 10.0,
+     "look": [
+      300,
+      -4
+     ],
+     "on": "Walk"
+    },
+    {
+     "seconds": 10.0,
+     "look": [
+      300,
+      -4
+     ],
+     "on": "Walk"
+    },
+    {
+     "seconds": 10.0,
+     "look": [
+      300,
+      -4
+     ],
+     "on": "Walk"
+    },
+    {
+     "seconds": 10.0,
+     "look": [
+      300,
+      -4
+     ],
+     "on": "Walk"
+    },
+    {
+     "seconds": 10.0,
+     "look": [
+      300,
+      -4
+     ],
+     "on": "Walk"
+    },
+    {
+     "seconds": 10.0,
+     "look": [
+      300,
+      -4
+     ],
+     "on": "Walk"
+    },
+    {
+     "seconds": 10.0,
+     "look": [
+      300,
+      -4
+     ],
+     "on": "Walk"
+    },
+    {
+     "seconds": 10.0,
+     "look": [
+      300,
+      -4
+     ],
      "on": "Walk"
     }
    ]

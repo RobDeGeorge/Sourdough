@@ -333,7 +333,8 @@ pub fn suffer(
                 let out = turn * piece.middle.normalize_or(Vec3::Y);
                 let mut way = ship.craft.vel * 0.45 + out * (5.0 + 5.0 * (r(0) + 0.5)) + Vec3::Y * (5.0 + 6.0 * (r(1) + 0.5));
                 way -= clear * (way.dot(clear).max(0.0) * 1.4 + 2.5);
-                commands.entity(entity).insert((
+                // From the last time it may lie asleep somewhere.
+                commands.entity(entity).remove::<Sleeping>().insert((
                     RigidBody::Dynamic,
                     piece.shape.clone(),
                     CollisionLayers::new(LOOSE, LayerMask::DEFAULT),
@@ -368,8 +369,10 @@ pub fn suffer(
         // Where she is about to stand no wreck lies in the way: it is gone just before.
         let soon = ship.wreck.returns();
         if told.back || (soon > 0.0 && soon < CLEARS) {
-            for (_, mut piece, mut lies, _) in &mut pieces {
+            for (entity, mut piece, mut lies, _) in &mut pieces {
                 if piece.left > 0.0 && lies.translation.distance(ship.stands.pos) < 14.0 {
+                    // Awake, or what it leans on is not told that it dwindles.
+                    commands.entity(entity).remove::<Sleeping>();
                     lies.scale = Vec3::splat((soon / CLEARS).clamp(0.02, 1.0));
                     if soon < 0.1 {
                         piece.left = piece.left.min(0.001);
@@ -412,15 +415,73 @@ pub fn suffer(
                 // Nothing of it stays that costs anything.
                 *shown = Visibility::Hidden;
                 lies.translation = Vec3::Y * NOWHERE;
-                commands.entity(entity).remove::<(RigidBody, Collider, LinearVelocity, AngularVelocity, TransformInterpolation)>();
+                set_aside(&mut commands, entity);
             }
         }
     }
 }
 
+/// It lies about no longer. Body and shape stay on it, touching nothing: taken off one that sleeps among others, the physics
+/// loses count of who touches whom and stops the game.
+fn set_aside(commands: &mut Commands, piece: Entity) {
+    commands
+        .entity(piece)
+        .insert((RigidBody::Kinematic, CollisionLayers::NONE, LinearVelocity::ZERO, AngularVelocity::ZERO))
+        .remove::<(Sleeping, TransformInterpolation)>();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::player::motion::tests::world;
+
+    /// They come down in a heap, fall asleep, and are cleared away, some first and the rest later; and all that twice, the second
+    /// time out of their sleep.
+    #[test]
+    fn a_heap_of_sleeping_pieces_is_cleared_away_and_used_again() {
+        /// Down they come, or away they go: in the physics' own tick, as `suffer` does it.
+        #[derive(Resource, Default)]
+        struct Asked(Vec<(Entity, Option<Vec3>)>);
+        let mut app = world([]);
+        app.init_resource::<Asked>().add_systems(FixedUpdate, |mut commands: Commands, mut asked: ResMut<Asked>, mut places: Query<&mut Transform>| {
+            for (piece, to) in std::mem::take(&mut asked.0) {
+                *places.get_mut(piece).unwrap() = Transform::from_translation(to.unwrap_or(Vec3::Y * NOWHERE));
+                if to.is_some() {
+                    commands.entity(piece).remove::<Sleeping>().insert((
+                        (RigidBody::Dynamic, Collider::cuboid(1.4, 0.5, 2.2), CollisionLayers::new(LOOSE, LayerMask::ALL), ColliderDensity(120.0)),
+                        (LinearDamping(0.25), AngularDamping(1.2), Friction::new(0.7), LinearVelocity::ZERO, AngularVelocity(Vec3::ONE)),
+                        TransformInterpolation,
+                    ));
+                } else {
+                    set_aside(&mut commands, piece);
+                }
+            }
+        });
+        let pieces: Vec<Entity> = (0..8).map(|_| app.world_mut().spawn(Transform::from_xyz(0.0, NOWHERE, 0.0)).id()).collect();
+        let sleeping = |app: &mut App| pieces.iter().filter(|p| app.world().get::<Sleeping>(**p).is_some()).count();
+        for round in 0..3 {
+            let falls = |i: usize| Vec3::new((i % 3) as f32 * 0.7, 1.0 + i as f32 * 0.8, (i % 2) as f32 * 0.6);
+            app.world_mut().resource_mut::<Asked>().0 = pieces.iter().enumerate().map(|(i, p)| (*p, Some(falls(i)))).collect();
+            (0..64).for_each(|_| app.update());
+            let mut ticks = 0;
+            while sleeping(&mut app) < pieces.len() && ticks < 64 * 40 {
+                app.update();
+                ticks += 1;
+            }
+            println!("round {round}: {} asleep after {ticks} ticks", sleeping(&mut app));
+            assert_eq!(sleeping(&mut app), pieces.len(), "round {round}: not all asleep");
+            if round == 1 {
+                // Blown up again while they still lie there.
+                continue;
+            }
+            for some in [&pieces[2..5], &pieces[..2], &pieces[5..]] {
+                app.world_mut().resource_mut::<Asked>().0 = some.iter().map(|p| (*p, None)).collect();
+                (0..40).for_each(|_| app.update());
+            }
+            let low: Vec<f32> = pieces.iter().map(|p| app.world().get::<Transform>(*p).unwrap().translation.y).collect();
+            assert!(low.iter().all(|y| (y - NOWHERE).abs() < 1.0), "they stay where they are put: {low:?}");
+        }
+    }
 
     #[test]
     fn a_blow_marks_the_place_it_hit_and_mending_takes_marks_away() {
