@@ -46,6 +46,7 @@ pub mod sound_view;
 mod hearing;
 pub mod herbs;
 mod gloves;
+mod draw;
 pub mod in_hand;
 pub mod portal;
 mod portal_gun;
@@ -90,6 +91,10 @@ mod shadow_view;
 pub mod ship;
 mod spent_lights;
 pub mod ship_lights;
+mod ship_shape;
+mod ship_cries;
+mod ship_wreck;
+pub mod wreck;
 mod sky;
 mod slates;
 mod small;
@@ -145,8 +150,12 @@ impl Plugin for WorldPlugin {
             .add_message::<Dust>()
             .add_message::<Splash>()
             .add_message::<Spray>()
+            .add_message::<Bubbles>()
+            .add_message::<Fumes>()
+            .add_message::<ShipNews>()
             .add_message::<Stir>()
-            .add_message::<Struck>();
+            .add_message::<Struck>()
+            .add_message::<Blow>();
         // One to a line and in this order, so that two branches that each add one merge by themselves.
         app.add_plugins(beam::BeamPlugin);
         app.add_plugins(birds::BirdsPlugin);
@@ -181,7 +190,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
-        app.add_plugins((see_through::SeeThroughPlugin, mirror::MirrorPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin));
+        app.add_plugins((see_through::SeeThroughPlugin, mirror::MirrorPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin, ship_cries::ShipCriesPlugin));
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(blocks::BlocksPlugin);
         app.add_plugins(order::OrderPlugin);
@@ -235,6 +244,38 @@ pub struct Spray {
     pub mist: f32,
 }
 
+/// Air let go under water: it climbs, and is gone at the surface.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Bubbles {
+    pub at: Vec3,
+    /// Metres a second.
+    pub push: Vec3,
+    pub count: u32,
+    /// Metres it starts spread over.
+    pub wide: f32,
+}
+
+/// Thick smoke or flames from something that burns and is no fireplace.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Fumes {
+    pub at: Vec3,
+    /// Metres a second.
+    pub push: Vec3,
+    pub count: u32,
+    /// Metres it starts spread over, and how large each puff is.
+    pub wide: f32,
+    pub size: f32,
+    /// Flames, or the black smoke over them.
+    pub fire: bool,
+}
+
+/// What has just befallen the ship, for whoever makes the sounds.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct ShipNews {
+    pub at: Vec3,
+    pub what: wreck::Told,
+}
+
 /// Drops falling back into the sea, this frame.
 #[derive(Resource, Default)]
 pub struct Drips(pub Vec<Vec3>);
@@ -261,6 +302,43 @@ pub struct Struck {
     pub at: Vec3,
     /// Which way, and as long as it was hard: 1 is a quick cut with a sword.
     pub push: Vec3,
+}
+
+impl Struck {
+    /// What a quick cut with a sword gives, in newton seconds: some 1.1 kg at 8 m/s.
+    const CUT: f32 = 9.0;
+
+    /// The same, said to whatever may break.
+    pub fn blow(&self, by: By) -> Blow {
+        Blow { at: self.at, push: self.push * Self::CUT, wide: 0.15, by, on: Some(self.body) }
+    }
+}
+
+/// Who deals a `Blow`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    Ship,
+    Sword,
+    Hammer,
+    Shot,
+    Robot,
+    Thrown,
+    Fall,
+    /// A blast close by.
+    Blast,
+}
+
+/// Something is hit so hard that it may break. Whoever strikes only says so; whoever can suffer reads it and decides alone.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Blow {
+    pub at: Vec3,
+    /// Which way, and as long as it is hard, in newton seconds.
+    pub push: Vec3,
+    /// Metres round the place that feel it.
+    pub wide: f32,
+    pub by: By,
+    /// What was hit, if whoever strikes knows it.
+    pub on: Option<Entity>,
 }
 
 /// Something moving through the water shoves it along.
