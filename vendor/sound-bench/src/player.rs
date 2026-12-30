@@ -436,6 +436,11 @@ impl Player {
         }
     }
 
+    /// How many times over it is sounding just now.
+    pub fn sounding(&self) -> usize {
+        self.voices.iter().filter(|v| v.on).count()
+    }
+
     /// Whether anything is still to be heard, echoes too. If not, `render` costs next to nothing.
     pub fn sounds(&self) -> bool {
         self.alone() || self.over.iter().any(|o| o.waits.is_some() || o.player.sounds())

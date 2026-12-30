@@ -120,6 +120,9 @@ const WAY_OUT: [Vec3; 6] = [
     Vec3::new(-0.9, -3.64, 9.6),
     Vec3::new(-3.4, -3.64, 10.7),
 ];
+/// Of a round on hands and feet the moment in which both feet and a hand are on the floor, the other hand lifted: at the end of a
+/// round he hangs in the air, hands a foot high (`four` in werewolf.glb, reckoned 30 December).
+const DOWN: f32 = 0.43;
 /// Who comes so near down there, or looks at him for so long, wakes him.
 const WAKES: (f32, f32) = (3.6, 1.6);
 /// Seconds until he is back, once nobody is there.
@@ -419,7 +422,14 @@ impl He {
                 self.prowl.rounds += went / STRIDE[Mood::Runs as usize];
                 (look, turn) = (way, 7.0);
             }
-            Lair::Hides => self.prowl.mood = Mood::Runs,
+            Lair::Hides => {
+                self.prowl.mood = Mood::Runs;
+                // Not frozen in mid leap: on to the moment in which he is down.
+                let left = (DOWN - self.prowl.rounds).rem_euclid(1.0);
+                if (0.002..0.998).contains(&left) {
+                    self.prowl.rounds += left.min(1.6 * dt);
+                }
+            }
         }
         let by = (facing(look) - self.faces + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         self.faces += by.clamp(-turn * dt, turn * dt);
@@ -501,6 +511,8 @@ struct Wolf {
     share: [f32; 3],
     time: f32,
     combed: bool,
+    /// Called for a picture down in the cellar.
+    low: bool,
 }
 
 #[derive(Component)]
@@ -534,7 +546,7 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     if area.id != "island_cove" || !switches.on("werewolf") {
         return;
     }
-    commands.insert_resource(Wolf { file: assets.load(FILE), he: He::new(FIRST), trunks: vec![], look: 0.0, warm: 0, rest: 0.0, share: [1.0, 0.0, 0.0], time: 0.0, combed: false });
+    commands.insert_resource(Wolf { file: assets.load(FILE), he: He::new(FIRST), trunks: vec![], look: 0.0, warm: 0, rest: 0.0, share: [1.0, 0.0, 0.0], time: 0.0, combed: false, low: false });
 }
 
 /// Seconds until he may come for the first time. Pictures and walks of others are not disturbed; one that wants him says so.
@@ -727,11 +739,13 @@ fn live(
     } else if let Some(call) = &called.0 {
         let place = Vec3::from(call.at);
         let below = den.at.is_some_and(|middle| super::cellar::holds(place + Vec3::Y * 0.5 - middle));
+        wolf.low = below;
         let high = woods.ground(place.xz()).filter(|g| !below && (g - place.y).abs() < 20.0).unwrap_or(place.y);
         *at = Transform::from_translation(place.with_y(high)).with_rotation(Quat::from_rotation_y(call.faces.to_radians()));
         shown.set_if_neq(Visibility::Inherited);
         return;
     }
+    wolf.low = false;
     // Under the ground before anybody's eyes: what draws him is built then, and not when he first shows himself.
     if wolf.warm < 30 {
         wolf.warm += 1;
@@ -896,7 +910,9 @@ const TURNS: f32 = 1.0;
 
 /// Standing or stalking he keeps his eyes on them, whatever his body does.
 fn look(wolf: Res<Wolf>, eye: Single<&Transform, (With<PlayerCamera>, Without<Head>)>, bones: Query<&GlobalTransform>, mut heads: Query<(&ChildOf, &mut Transform), With<Head>>) {
-    let much = wolf.share[0] + 0.75 * wolf.share[1];
+    // On all fours he looks where he runs; but not where he hides.
+    let lies = wolf.low || matches!(wolf.he.does, Does::Dens(Lair::Hides));
+    let much = wolf.share[0] + 0.75 * wolf.share[1] + if lies { 0.8 * wolf.share[2] } else { 0.0 };
     for (on, mut head) in &mut heads {
         let Ok(neck) = bones.get(on.parent()) else { continue };
         let is = neck.rotation() * head.rotation * Vec3::Y;
@@ -918,7 +934,7 @@ fn shine(wolf: Res<Wolf>, now: Option<Res<Now>>, eye: Single<(&Transform, &Camer
     // Fog swallows them as it does the rest of him: `haze` in weather.rs.
     let (mut dark, mut thick) = now.map_or((0.0, 0.0), |n| (n.dark(), 0.042 * n.weather.fog * n.weather.fog));
     // In the cellar it is always night, and never foggy.
-    if matches!(wolf.he.does, Does::Dens(_)) {
+    if wolf.low || matches!(wolf.he.does, Does::Dens(_)) {
         (dark, thick) = (1.0, 0.0);
     }
     let (eye, camera, lens) = *eye;
@@ -988,6 +1004,9 @@ mod tests {
                     he.dens(middle, after, Vec3::NEG_X, true, 1.0 / 60.0);
                 }
                 assert_eq!((he.at, he.does), (at, Does::Dens(Lair::Hides)));
+                // Down on the floor, not held in mid leap.
+                let off = (he.prowl.rounds - DOWN + 0.5).rem_euclid(1.0) - 0.5;
+                assert!(off.abs() < 0.03, "{off}");
                 let by = (facing((after - at).xz()) - he.faces + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
                 assert!(by.abs() < 0.1, "{by}");
                 return;
