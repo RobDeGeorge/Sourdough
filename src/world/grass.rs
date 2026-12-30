@@ -457,10 +457,11 @@ fn regrow(mut commands: Commands, mut lawns: Query<(&Shaped, &mut Lawn)>, mut me
         // A picture later than the new was shown, so that there is never a hole.
         lawn.old.drain(..).for_each(|part| commands.entity(part).despawn());
         if lawn.thick != thick {
+            // Not there yet: asked again in the next picture.
+            let Some(ground) = meshes.get(&shaped.whole).cloned() else { continue };
             lawn.thick = thick;
             lawn.fresh.drain(..).for_each(|part| commands.entity(part).despawn());
             lawn.left.clear();
-            let Some(ground) = meshes.get(&shaped.whole).cloned() else { continue };
             let (faces_from, taken, paints, (grass, herbs)) = (shaped.faces_from, lawn.taken.clone(), lawn.paints.clone(), so_thick(thick, &area.recipes.grass, &area.recipes.herbs));
             lawn.coming = Some(AsyncComputeTaskPool::get().spawn(async move {
                 let (shaped, mut grown) = (Shaped { lips: vec![], faces_from, whole: default() }, Grown::default());
