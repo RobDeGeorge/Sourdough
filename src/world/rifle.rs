@@ -23,7 +23,7 @@ use super::water::Sea;
 use super::{Burst, Dust, Ignite, Splash, Struck};
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToUi;
-use crate::player::motion::{LOOSE, MOVABLE, Motion};
+use crate::player::motion::{Motion, met_by_blows};
 use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -230,7 +230,7 @@ fn wield(
     mut intent: ResMut<PlayerIntent>,
     player: Single<(Entity, &Motion, &MoveMode), With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
-    (space, sea, bodies, fixed): (SpatialQuery, Sea, Query<&ColliderOf>, Query<&RigidBody>),
+    (space, sea, bodies, kinds, places): (SpatialQuery, Sea, Query<&ColliderOf>, Query<&RigidBody>, Query<&GlobalTransform>),
     mut guns: Query<(&Carried, &mut Rifle, &mut Transform, &mut Visibility), (Without<PlayerCamera>, Without<Round>)>,
     mut things: Query<(&mut Loose, Forces), Without<Rifle>>,
     mut round: Query<&mut Visibility, With<Round>>,
@@ -280,7 +280,7 @@ fn wield(
         let (mut from, mut look, mut starts, mut left) = (camera.translation, *camera.forward(), muzzle, FAR);
         // In at one portal and out at the other, but not for ever between two that face each other.
         for _ in 0..5 {
-            let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT | MOVABLE | LOOSE).with_excluded_entities([me]);
+            let filter = met_by_blows(me);
             let Ok(way) = Dir3::new(look) else { break };
             let hit = space.cast_ray(from, way, left, false, &filter);
             let far = hit.map_or(left, |h| h.distance);
@@ -310,7 +310,7 @@ fn wield(
             if let Ok((mut thing, mut forces)) = things.get_mut(body) {
                 thing.taken();
                 forces.apply_linear_impulse_at_point(look * 7.0, to);
-            } else if fixed.get(body).is_ok_and(|b| b.is_static()) {
+            } else if let Ok(kind) = kinds.get(body) {
                 if marks.iter().len() >= MARKS && let Some((oldest, _)) = marks.iter().max_by(|a, b| a.1.age.total_cmp(&b.1.age)) {
                     commands.entity(oldest).try_despawn();
                 }
@@ -325,7 +325,12 @@ fn wield(
                     ..default()
                 });
                 let flat = Transform::from_translation(to + hit.normal * 0.012).looking_to(-hit.normal, hit.normal.any_orthonormal_vector()).with_scale(Vec3::splat(0.17));
-                commands.spawn((InArea, Mark { age: 0.0, look: look.clone() }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(look), flat, NotShadowCaster));
+                let mark = (InArea, Mark { age: 0.0, look: look.clone() }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(look), NotShadowCaster);
+                match places.get(hit.entity) {
+                    // On the ship it flies along.
+                    Ok(place) if !kind.is_static() => _ = commands.spawn((mark, GlobalTransform::from(flat).reparented_to(place), ChildOf(hit.entity))),
+                    _ => _ = commands.spawn((mark, flat)),
+                }
             }
             break;
         }

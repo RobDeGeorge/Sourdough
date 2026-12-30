@@ -22,7 +22,7 @@ use super::tiles::{Land, Plan, Raw};
 use super::{Burst, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToUi;
-use crate::player::motion::Motion;
+use crate::player::motion::{Motion, met_by_blows};
 use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -280,7 +280,8 @@ fn wield(
         (gun.rests, gun.kicked) = (RESTS, 1.0);
         let look = *camera.forward();
         let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities([me]);
-        let hit = walls.space.cast_ray(camera.translation, camera.forward(), FAR, false, &filter);
+        // It flies no further than what it meets first, and there only what `holds` takes a portal: no ship, no boat, no crate.
+        let hit = walls.space.cast_ray(camera.translation, camera.forward(), FAR, false, &met_by_blows(me));
         let to = camera.translation + look * hit.map_or(FAR, |h| h.distance);
         let opens = hit.filter(|h| walls.holds(h.entity)).and_then(|h| walls.portal(to, h.normal, look, &filter));
         commands.spawn((

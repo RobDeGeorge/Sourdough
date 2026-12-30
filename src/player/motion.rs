@@ -38,6 +38,12 @@ pub const LOOSE: LayerMask = LayerMask(1 << 1);
 /// Things that stand in the way but give when pushed.
 pub const MOVABLE: LayerMask = LayerMask(1 << 2);
 
+/// All that a blow, a shot or a bolt meets: whatever somebody walks against, and what lies about as well. Everybody who
+/// strikes or shoots asks here. They once named the layers they knew, and went through the ship and the boats.
+pub fn met_by_blows(me: Entity) -> SpatialQueryFilter {
+    SpatialQueryFilter::from_excluded_entities([me])
+}
+
 pub fn body_collider() -> Collider {
     Collider::capsule(BODY_RADIUS, BODY_HEIGHT - 2.0 * BODY_RADIUS)
 }
