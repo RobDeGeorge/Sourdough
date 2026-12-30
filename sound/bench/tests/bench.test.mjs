@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { Bench } from '../web/bench.js';
+import { render } from '../web/engine.js';
+import { match } from '../web/match.js';
+import { compare, level, measure, printOf } from '../web/measure.js';
+import { fromWav, toWav } from '../web/wav.js';
+import { HERE, Store, core, dress } from '../store.js';
+import { serve } from '../server.js';
+
+const tone = (o = {}) => ({ name: 'x', knobs: { '1.kind': 'tone', '1.shape': 0, '1.pitch': 440, ...o } });
+const bench = () => { const data = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-')); fs.cpSync(path.join(HERE, 'sounds'), path.join(data, 'sounds'), { recursive: true }); return data; };
+
+test('what is measured is what was made', () => {
+  const m = measure(render(core, tone({ '1.sustain': 1, hold: 1 })));
+  assert.ok(Math.abs(m.pitch.hz - 440) < 2); assert.equal(m.pitch.note, 'A4');
+  assert.ok(Math.abs(m.seconds - 1.05) < 0.1, String(m.seconds));
+});
+test('a print sounds as loud and as bright as what it was measured from', () => {
+  const src = render(core, { name: 'n', knobs: { '1.kind': 'noise', '1.color': 0.5, '1.attack': 0.05, '1.decay': 1.5 } });
+  const again = render(core, { name: 'p', knobs: { '1.kind': 'print', '1.level': 0 }, prints: { 1: printOf(src, core.list.bands) } });
+  assert.ok(Math.abs(measure(again).loud_db - measure(level(src)).loud_db) < 2.5);
+  assert.ok(compare(again, src).score > 80);
+});
+test('it finds its way to a reference', async () => {
+  const goal = render(core, tone({ '1.pitch': 900, '1.bend': -30, '1.bend_time': 0.3, '1.decay': 0.9, '1.shape': 2 }));
+  const r = await match(core, tone({ '1.shape': 1.5 }), goal, { seconds: 8 });
+  assert.ok(r.after > r.before + 25 && r.after > 70, JSON.stringify(r));
+});
+test('WAV files there and back', () => {
+  const a = { rate: 44100, left: Float32Array.of(0, 0.5, -0.5), right: Float32Array.of(0.25, 0, -1) }, b = fromWav(toWav(a));
+  assert.equal(b.rate, 44100); a.right.forEach((v, i) => assert.ok(Math.abs(v - b.right[i]) < 1e-4));
+});
+test('undo, and whose file it is', () => {
+  const b = new Bench(core, tone(), 'one');
+  b.knobs({ '1.pitch': 500 }, 'You'); b.knobs({ '1.pitch': 600 }, 'You');
+  assert.equal(b.past.length, 1, 'one twist is one step');
+  assert.throws(() => b.knobs({ '1.pitch': 1e9 }, 'You'), /not between/); assert.equal(b.sound.knobs['1.pitch'], 600);
+  b.open(tone({ '1.pitch': 100 }), 'two', 'You'); b.undo('You');
+  assert.equal(b.file, 'one'); assert.ok(b.state().changed);
+  b.redo('You'); assert.equal(b.file, 'two'); assert.ok(!b.state().changed);
+});
+test('renamed inputs keep their routes', () => {
+  const b = new Bench(core, { ...tone(), inputs: [{ name: 'power', at: 0 }], routes: [{ from: 'power', to: '1.pitch', by: 0.5 }] });
+  b.inputs([{ name: 'throttle', at: 0 }], 'You'); assert.equal(b.sound.routes[0].from, 'throttle');
+  b.inputs([], 'You'); assert.equal(b.sound.routes, undefined);
+});
+test('files are written as they are read', () => { for (const { sound } of new Store().all()) assert.deepEqual(JSON.parse(dress(sound)), sound); });
+
+test('page and agents share one bench, and no other site gets in', async t => {
+  const s = await serve({ port: 0, data: bench() }), at = `http://127.0.0.1:${s.port}`;
+  t.after(() => { s.server.close(); s.server.closeAllConnections(); });
+  let id = 0;
+  const call = async (name, args = {}) => (await (await fetch(at + '/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
+  await call('open_sound', { file: 'laser_rifle' });
+  await fetch(at + '/api/do', { method: 'POST', body: JSON.stringify({ act: 'knobs', knobs: { '1.pitch': 5000 } }) });
+  assert.match((await call('look_at_bench')).content[0].text, /You: 1.pitch 5000 Hz/);
+  assert.equal((await call('listen')).content[1].type, 'image');
+  assert.ok((await call('save_sound', { file: '../../x' })).isError);
+  assert.ok((await call('save_sound', { file: 'thruster' })).isError, 'another sound is not written over');
+  assert.ok(!(await call('save_sound', { file: 'zap' })).isError); assert.ok(s.store.has('zap'));
+  const wav = path.join(bench(), 'Real Thing.wav');
+  fs.writeFileSync(wav, toWav(render(core, s.store.read('hull_clang'))));
+  await call('add_reference', { path: wav });
+  await call('new_sound', { name: 'Clang', knobs: { '1.kind': 'struck', '1.pitch': 200 } });
+  assert.match((await call('compare_with_reference', { reference: 'real_thing' })).content[0].text, /score/);
+  const tuned = await call('tune_to_reference', { reference: 'real_thing', seconds: 3 }); assert.ok(!tuned.isError, JSON.stringify(tuned));
+  assert.ok(!(await call('shape_from_reference', { reference: 'real_thing', layer: 2 })).isError);
+  assert.equal((await fetch(at + '/api/do', { method: 'POST', body: '{"act":"undo"}', headers: { origin: 'http://evil.example' } })).status, 403);
+  assert.equal((await fetch(at + '/%2e%2e%2fserver.js')).status, 404);
+});
+test('over stdin and stdout, with nobody at the bench yet', async () => {
+  const p = spawn('node', [path.join(HERE, 'mcp.js')], { env: { ...process.env, SOUND_BENCH_PORT: '18811' }, stdio: ['pipe', 'pipe', 'ignore'] });
+  p.stdin.end(['{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}', '{"jsonrpc":"2.0","method":"notifications/initialized"}', '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'].join('\n') + '\n');
+  let s = ''; for await (const d of p.stdout) s += d;
+  const [a, b] = s.trim().split('\n').map(JSON.parse);
+  assert.equal(a.result.serverInfo.name, 'sound-bench'); assert.ok(b.result.tools.length > 20);
+});

@@ -1,0 +1,432 @@
+//! One layer of a sound: something that makes a noise, its shape in time, and what is done to it.
+use crate::dsp::{Line, Noise, Rng, Svf, SvfSet, db, push, sine, wave};
+use crate::knobs::L;
+use crate::patch::{BANDS, Print, bands};
+
+/// Samples worked out at a time; the knobs move once for each.
+pub const BLOCK: usize = 32;
+pub type Block = [f32; BLOCK];
+
+const MODES: usize = 16;
+const SPARKS: usize = 32;
+/// Down to this share a sound counts as over: 100 dB.
+const GONE: f32 = 1e-5;
+
+/// The notes in things that are struck, against their lowest, and how much sooner the high ones die.
+const MATERIALS: [([f32; MODES], f32); 4] = [
+    ([1.0, 2.57, 3.01, 4.95, 5.64, 6.7, 8.1, 9.4, 10.8, 12.3, 13.9, 15.1, 16.7, 18.2, 19.9, 21.5], 1.35),
+    ([1.0, 2.32, 2.36, 4.25, 4.31, 6.63, 6.7, 9.38, 9.5, 12.2, 12.5, 15.4, 15.9, 18.9, 19.4, 23.0], 0.8),
+    ([1.0, 1.73, 2.41, 2.92, 3.87, 4.36, 5.9, 6.3, 7.2, 8.6, 9.7, 11.1, 12.6, 14.3, 16.2, 18.5], 0.62),
+    ([0.5, 1.0, 1.183, 1.506, 2.0, 2.514, 2.662, 3.011, 4.166, 5.433, 6.796, 8.215, 9.9, 11.6, 13.5, 15.4], 0.75),
+];
+
+#[derive(Clone, Copy, Default)]
+struct Mode {
+    at: f32,
+    loud: f32,
+    ratio: f32,
+    damp: f32,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Spark {
+    at: f32,
+    step: f32,
+    loud: f32,
+    left: f32,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Waits,
+    Up,
+    Falls,
+    LetGo,
+    Over,
+}
+
+/// What the whole voice tells each of its layers.
+pub struct Told<'a> {
+    pub rate: f32,
+    /// How many times higher it is played.
+    pub higher: f32,
+    /// How many times longer.
+    pub longer: f32,
+    pub held: bool,
+    pub loops: bool,
+    pub print: &'a Print,
+}
+
+pub struct Layer {
+    stage: Stage,
+    env: f32,
+    /// Seconds since this layer began.
+    age: f32,
+    waited: f32,
+    phases: [f32; 7],
+    second: f32,
+    last: f32,
+    noise: [Noise; 2],
+    filters: [Svf; 2],
+    pipes: [Line; 2],
+    dull: [f32; 2],
+    robot: f32,
+    modes: [Mode; MODES],
+    sparks: [Spark; SPARKS],
+    strips: [Svf; BANDS],
+    gains: [f32; BANDS],
+    mix: [f32; 3],
+    fresh: bool,
+    quiet: u32,
+    /// How loud it was at its loudest lately, for a meter.
+    pub heard: f32,
+}
+
+impl Layer {
+    pub fn new(rate: f32) -> Self {
+        let line = || Line::new((rate / 22.0) as usize + 4);
+        Self {
+            stage: Stage::Over,
+            env: 0.0,
+            age: 0.0,
+            waited: 0.0,
+            phases: [0.0; 7],
+            second: 0.0,
+            last: 0.0,
+            noise: Default::default(),
+            filters: Default::default(),
+            pipes: [line(), line()],
+            dull: [0.0; 2],
+            robot: 0.0,
+            modes: Default::default(),
+            sparks: [Spark::default(); SPARKS],
+            strips: [Svf::default(); BANDS],
+            gains: [0.0; BANDS],
+            mix: [0.0; 3],
+            fresh: true,
+            quiet: 0,
+            heard: 0.0,
+        }
+    }
+
+    pub fn start(&mut self, k: &[f32], rng: &mut Rng) {
+        self.stage = Stage::Waits;
+        (self.env, self.age, self.waited, self.second, self.last, self.robot, self.fresh, self.quiet) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, true, 0);
+        // One tone always starts at the same place, so that a thump is the same thump; several begin anywhere.
+        for (i, p) in self.phases.iter_mut().enumerate() {
+            *p = if i == 0 { 0.0 } else { rng.roll() };
+        }
+        self.filters = Default::default();
+        self.strips = [Svf::default(); BANDS];
+        self.gains = [0.0; BANDS];
+        self.dull = [0.0; 2];
+        self.pipes.iter_mut().for_each(Line::clear);
+        self.sparks = [Spark::default(); SPARKS];
+        let m = k[L::material as usize].clamp(0.0, 3.0);
+        let (low, part) = ((m as usize).min(2), m - (m as usize).min(2) as f32);
+        let ((a, da), (b, db)) = (&MATERIALS[low], &MATERIALS[low + 1]);
+        let soft = 2.4 * (1.0 - k[L::bright as usize]);
+        let mut sum = 0.0;
+        for (i, mode) in self.modes.iter_mut().enumerate() {
+            let ratio = a[i] * (b[i] / a[i]).powf(part);
+            let loud = ratio.max(0.7).powf(-soft) * (0.75 + 0.5 * rng.roll());
+            sum += loud * loud;
+            *mode = Mode { at: 0.0, loud, ratio, damp: ratio.max(1.0).powf(da + (db - da) * part) };
+        }
+        self.modes.iter_mut().for_each(|m| m.loud /= sum.sqrt());
+    }
+
+    pub fn over(&self) -> bool {
+        self.stage == Stage::Over && self.quiet > 8
+    }
+
+    /// Adds this layer to what is heard and to what the room gets.
+    pub fn run(&mut self, k: &[f32], told: &Told, rng: &mut Rng, out: &mut [Block; 2], room: &mut [Block; 2]) {
+        let g = |l: L| k[l as usize];
+        let kind = g(L::kind) as u32;
+        if kind == 0 {
+            (self.stage, self.quiet) = (Stage::Over, 99);
+            return;
+        }
+        if self.stage == Stage::Over && self.quiet > 8 {
+            return;
+        }
+        let rate = told.rate;
+        let block = BLOCK as f32 / rate;
+        if self.stage == Stage::Waits {
+            // A layer that has not begun when the trigger is let go still comes, but not in what goes on until stopped.
+            if told.loops && !told.held {
+                (self.stage, self.quiet) = (Stage::Over, 99);
+                return;
+            }
+            if self.waited + 0.5 * block < g(L::delay) * told.longer {
+                self.waited += block;
+                return;
+            }
+            self.stage = Stage::Up;
+        }
+        let own_end = kind == 4 || (kind == 6 && !told.loops);
+        let slid = |time: f32| 1.0 - (-3.0 * self.age / (time * told.longer)).exp();
+        let higher = if g(L::tracks) > 0.5 { told.higher } else { 1.0 };
+        let bent = (g(L::bend) / 12.0 * slid(g(L::bend_time))).exp2();
+        let note = (g(L::pitch) * higher * bent).clamp(4.0, rate * 0.45);
+
+        let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+        let spread = g(L::spread);
+        match kind {
+            1 => {
+                let many = (g(L::voices) as usize).clamp(1, 7);
+                let (shape, width) = (g(L::shape), g(L::width));
+                for v in 0..many {
+                    let off = if many == 1 { 0.0 } else { v as f32 / (many - 1) as f32 * 2.0 - 1.0 };
+                    let step = (note * (off * g(L::detune) / 1200.0).exp2() / rate).min(0.45);
+                    let loud = 0.6 / (many as f32).sqrt();
+                    let (l, r) = (loud * (1.0 - (off * spread).max(0.0)), loud * (1.0 + (off * spread).min(0.0)));
+                    let mut at = self.phases[v];
+                    for i in 0..BLOCK {
+                        let x = wave(at, step, shape, width);
+                        left[i] += x * l;
+                        right[i] += x * r;
+                        at += step;
+                        at -= at.floor();
+                    }
+                    self.phases[v] = at;
+                }
+            }
+            2 => {
+                let color = g(L::color);
+                for i in 0..BLOCK {
+                    let (a, b) = (rng.bi(), rng.bi());
+                    let x = self.noise[0].next(a, color);
+                    let y = self.noise[1].next(b, color);
+                    left[i] = x * 0.8;
+                    right[i] = (x + (y - x) * spread) * 0.8;
+                }
+            }
+            3 => {
+                let rest = g(L::index_rest);
+                let depth = g(L::index) * (rest + (1.0 - rest) * (-3.0 * self.age / (g(L::index_fall) * told.longer)).exp()) / std::f32::consts::TAU;
+                let (step, other) = (note / rate, (note * g(L::ratio) / rate).min(0.49));
+                let own = g(L::feedback) * 0.28;
+                for i in 0..BLOCK {
+                    self.last = 0.5 * (self.last + sine(self.second + self.last * own));
+                    let x = sine(self.phases[0] + depth * self.last) * 0.6;
+                    self.phases[0] = (self.phases[0] + step).fract();
+                    self.second = (self.second + other).fract();
+                    (left[i], right[i]) = (x, x);
+                }
+            }
+            4 => {
+                let ring = g(L::ring) * told.longer;
+                let mut loudest: f32 = 0.0;
+                for m in &mut self.modes {
+                    let step = note * m.ratio / rate;
+                    if step > 0.45 || m.loud < GONE {
+                        continue;
+                    }
+                    let fall = (-6.9078 * m.damp / (ring * rate)).exp();
+                    for x in &mut left {
+                        *x += sine(m.at) * m.loud * 0.8;
+                        m.at += step;
+                        m.at -= m.at.floor();
+                        m.loud *= fall;
+                    }
+                    loudest = loudest.max(m.loud);
+                }
+                // What strikes makes a noise too, for a moment.
+                let hard = g(L::bright);
+                if self.age < 0.03 {
+                    for (i, x) in left.iter_mut().enumerate() {
+                        let t = self.age + i as f32 / rate;
+                        *x += self.noise[0].next(rng.bi(), 0.4 + 0.6 * hard) * (0.15 + 0.5 * hard) * (-t * (300.0 + 900.0 * hard)).exp();
+                    }
+                }
+                right = left;
+                if loudest < GONE {
+                    self.stage = Stage::Over;
+                }
+            }
+            5 => {
+                let (often, length, color) = (g(L::rate) / rate, g(L::spark), g(L::color));
+                let fall = (-6.9078 / (length * rate)).exp();
+                // Many at once would be louder than few.
+                let loud = 1.1 / (1.0 + g(L::rate) * length * 0.3).sqrt();
+                for i in 0..BLOCK {
+                    if rng.roll() < often
+                        && let Some(s) = self.sparks.iter_mut().find(|s| s.loud < 1e-4)
+                    {
+                        let step = (note * (rng.bi() * g(L::scatter) / 12.0).exp2() / rate).min(0.45);
+                        let hit = rng.roll();
+                        *s = Spark { at: 0.0, step, loud: loud * (0.12 + 0.88 * hit * hit), left: 0.5 - 0.5 * rng.bi() * spread };
+                    }
+                    let hiss = rng.bi() * color * 1.4;
+                    for s in &mut self.sparks {
+                        if s.loud >= 1e-4 {
+                            let x = (sine(s.at) * (1.0 - color) + hiss) * s.loud;
+                            left[i] += x * s.left * 2.0;
+                            right[i] += x * (1.0 - s.left) * 2.0;
+                            s.at = (s.at + s.step).fract();
+                            s.loud *= fall;
+                        }
+                    }
+                }
+            }
+            _ => {
+                let frames = told.print.levels.len() / BANDS;
+                let at = self.age / (told.print.hop * g(L::stretch) * told.longer).max(1e-4);
+                let last = frames.saturating_sub(1) as f32;
+                if frames == 0 || (!told.loops && at > last + 1.0) {
+                    self.stage = Stage::Over;
+                } else {
+                    // On and on: there and back over all but its beginning.
+                    let from = (last * 0.2).floor();
+                    let at = if at > last && last > from {
+                        let on = (at - last) % (2.0 * (last - from));
+                        if on < last - from { last - on } else { from + on - (last - from) }
+                    } else {
+                        at
+                    };
+                    let (row, part) = ((at as usize).min(frames - 1), at.fract());
+                    let next = (row + 1).min(frames - 1);
+                    let moved = (g(L::shift) / 12.0).exp2() * higher;
+                    let hiss: Block = std::array::from_fn(|_| rng.bi());
+                    for (b, middle) in bands().into_iter().enumerate() {
+                        let (one, two) = (told.print.levels[row * BANDS + b], told.print.levels[next * BANDS + b]);
+                        let f = middle * moved;
+                        let want = if f > rate * 0.42 || at > last { 0.0 } else { (one + (two - one) * part) * (rate / f).sqrt() * STRIP };
+                        let have = self.gains[b];
+                        self.gains[b] = want;
+                        if want < 1e-6 && have < 1e-6 {
+                            continue;
+                        }
+                        let set = SvfSet::new(f, STRIP_Q, rate);
+                        for i in 0..BLOCK {
+                            let loud = have + (want - have) * (i as f32 / BLOCK as f32);
+                            left[i] += self.strips[b].run(hiss[i], &set).1 * loud;
+                        }
+                    }
+                }
+                right = left;
+            }
+        }
+
+        // Its shape in time.
+        if own_end {
+            let up = g(L::attack).min(0.0006) * rate;
+            for i in 0..BLOCK {
+                self.env = (self.env + 1.0 / up).min(1.0);
+                left[i] *= self.env;
+                right[i] *= self.env;
+            }
+            self.age += block;
+        } else {
+            let slow = rate * told.longer;
+            let (up, sustain) = (1.0 / (g(L::attack) * slow), g(L::sustain));
+            let (fall, go) = ((-6.9078 / (g(L::decay) * slow)).exp(), (-6.9078 / (g(L::release) * slow)).exp());
+            let stays = (g(L::attack) + g(L::stay)) * told.longer;
+            for i in 0..BLOCK {
+                match self.stage {
+                    Stage::Up => {
+                        self.env = (self.env + up).min(1.0);
+                        if !told.held && told.loops {
+                            self.stage = Stage::LetGo;
+                        } else if self.env >= 1.0 && self.age >= stays {
+                            self.stage = Stage::Falls;
+                        }
+                    }
+                    Stage::Falls => {
+                        self.env = sustain + (self.env - sustain) * fall;
+                        // What dies away by itself runs its course, held or not.
+                        if !told.held && sustain > 0.0 {
+                            self.stage = Stage::LetGo;
+                        } else if sustain <= 0.0 && self.env < GONE {
+                            self.stage = Stage::Over;
+                        }
+                    }
+                    Stage::LetGo => {
+                        self.env *= go;
+                        if self.env < GONE {
+                            self.stage = Stage::Over;
+                        }
+                    }
+                    _ => self.env = 0.0,
+                }
+                self.age += 1.0 / rate;
+                left[i] *= self.env;
+                right[i] *= self.env;
+            }
+        }
+
+        // What is done to it.
+        let robot = g(L::robot);
+        if robot > 0.001 {
+            let step = g(L::robot_at) / rate;
+            for i in 0..BLOCK {
+                let by = 1.0 - robot + robot * sine(self.robot) * 1.4;
+                left[i] *= by;
+                right[i] *= by;
+                self.robot = (self.robot + step).fract();
+            }
+        }
+        let drive = g(L::drive);
+        if drive > 0.001 {
+            left.iter_mut().chain(&mut right).for_each(|x| *x = push(*x, drive));
+        }
+        let filter = g(L::filter) as u32;
+        if filter > 0 {
+            let at = g(L::cutoff) * (g(L::cutoff_bend) * slid_at(self.age, g(L::cutoff_time) * told.longer)).exp2();
+            let set = SvfSet::new(at, g(L::q), rate);
+            for (side, f) in [&mut left, &mut right].into_iter().zip(&mut self.filters) {
+                for x in side {
+                    let (low, band, high) = f.run(*x, &set);
+                    *x = match filter {
+                        1 => low,
+                        2 => high,
+                        3 => band,
+                        _ => low + high,
+                    };
+                }
+            }
+        }
+        let pipe = g(L::pipe);
+        if pipe > 0.001 {
+            let back = rate / g(L::pipe_at) - 1.0;
+            let keep = (1.0 - pipe * pipe).sqrt().max(0.2);
+            for ((side, line), dull) in [&mut left, &mut right].into_iter().zip(&mut self.pipes).zip(&mut self.dull) {
+                for x in side {
+                    *dull += (line.back(back) - *dull) * 0.7;
+                    let y = *x + *dull * pipe;
+                    line.push(y);
+                    *x = y * keep;
+                }
+            }
+        }
+
+        let level = db(g(L::level));
+        let pan = g(L::pan);
+        let want = [level * (1.0 - pan.max(0.0)), level * (1.0 + pan.min(0.0)), g(L::room)];
+        let have = if self.fresh { want } else { self.mix };
+        (self.mix, self.fresh) = (want, false);
+        let mut peak: f32 = 0.0;
+        for i in 0..BLOCK {
+            let t = i as f32 / BLOCK as f32;
+            let [a, b, c] = std::array::from_fn(|n| have[n] + (want[n] - have[n]) * t);
+            let (l, r) = (left[i] * a, right[i] * b);
+            peak = peak.max(l.abs()).max(r.abs());
+            out[0][i] += l;
+            out[1][i] += r;
+            room[0][i] += l * c;
+            room[1][i] += r * c;
+        }
+        self.heard = self.heard.max(peak);
+        self.quiet = if self.stage == Stage::Over && peak < GONE * 4.0 { self.quiet + 1 } else { 0 };
+    }
+}
+
+/// How narrow a strip of a print is, and what makes noise through it as loud as was measured: tests/bench.test.mjs checks it.
+const STRIP_Q: f32 = 4.2;
+const STRIP: f32 = 1.55;
+
+fn slid_at(age: f32, time: f32) -> f32 {
+    1.0 - (-3.0 * age / time).exp()
+}

@@ -17,5 +17,7 @@ Rainforest references: dawn chorus at Kīpuka Kī by Dr. Jacob Job, NPS and Colo
 Farm references: CC0 clips from Freesound via ESC-50 (each clip's own licence was checked). `X(...)` lines in `build.py` follow the pitch of the throat and every harmonic of it (`throat` and `harmonics` in `tools/voice.py`), then keep the breath and rasp left over as noise bands. The church bell's tones and decay times were measured from the same collection.
 
 ## Rust version
+`bench/` is for what nature does not make, engines, weapons, portals: a page with knobs, and an MCP server. See `bench/README.md`.
+
 `rust/` is the one for games, and where the work goes on: rain, wind, fire, sea, streams,
 waterfalls, songbirds, owls, crickets, gulls and footsteps so far. Everything else (thunder, birds, frogs, farm animals, tools) exists only in `engine.js` until it is carried over. See `rust/README.md`, and `rust/bevy/README.md` for the Bevy plugin.

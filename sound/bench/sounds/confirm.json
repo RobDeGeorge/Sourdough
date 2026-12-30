@@ -1,0 +1,29 @@
+{
+  "name": "Yes",
+  "about": "Two clear notes upward.",
+  "tags": ["interface"],
+  "knobs": {
+    "level": 0.4,
+    "hold": 0.05,
+    "room.size": 0.3,
+    "room.decay": 0.7,
+    "1.kind": "fm",
+    "1.level": -7,
+    "1.room": 0.25,
+    "1.pitch": 659.3,
+    "1.ratio": 2,
+    "1.index": 1.2,
+    "1.index_fall": 0.12,
+    "1.index_rest": 0,
+    "1.decay": 0.3,
+    "2.kind": "fm",
+    "2.room": 0.3,
+    "2.pitch": 987.8,
+    "2.ratio": 2,
+    "2.index": 1.2,
+    "2.index_fall": 0.14,
+    "2.index_rest": 0,
+    "2.delay": 0.09,
+    "2.decay": 0.5
+  }
+}

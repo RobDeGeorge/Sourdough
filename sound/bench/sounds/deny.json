@@ -1,0 +1,32 @@
+{
+  "name": "No",
+  "about": "A short low buzz, twice.",
+  "tags": ["interface"],
+  "knobs": {
+    "level": -2.2,
+    "hold": 0.05,
+    "1.kind": "tone",
+    "1.level": -7,
+    "1.pitch": 155.6,
+    "1.shape": 2.8,
+    "1.voices": 2,
+    "1.detune": 18,
+    "1.stay": 0.06,
+    "1.decay": 0.07,
+    "1.filter": "low",
+    "1.cutoff": 1500,
+    "1.q": 1.2,
+    "2.kind": "tone",
+    "2.level": -7,
+    "2.pitch": 138.6,
+    "2.shape": 2.8,
+    "2.voices": 2,
+    "2.detune": 18,
+    "2.delay": 0.13,
+    "2.stay": 0.1,
+    "2.decay": 0.1,
+    "2.filter": "low",
+    "2.cutoff": 1300,
+    "2.q": 1.2
+  }
+}

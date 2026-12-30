@@ -1,0 +1,403 @@
+// The page: knobs drawn from the engine's own list, and one sound that it shares with the agents.
+import { Core, render } from './engine.js';
+import { Out } from './audio.js';
+import { link } from './link.js';
+import { compare, measure, note, picture, mono, printOf } from './measure.js';
+import { toWav } from './wav.js';
+
+const $ = id => document.getElementById(id);
+const el = (tag, o = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(o)) if (k in e && k !== 'list') e[k] = v; else e.setAttribute(k, v); e.append(...kids); return e; };
+const svg = (tag, o, ...kids) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(o)) e.setAttribute(k, v); e.append(...kids); return e; };
+
+const bytes = await (await fetch('bench.wasm')).arrayBuffer();
+const core = new Core(await WebAssembly.compile(bytes)), out = new Out(core, bytes), KINDS = core.list.layer[0].choices;
+let S = null, sound = null, layer = 1, desk, playing = false, refName = null, refSound = null, library = [];
+const mute = new Set(), solo = new Set(), told = {}, faces = new Map();
+
+let hush;
+function toast(words, button) {
+  const t = $('toast');
+  t.replaceChildren(words, ...(button ? [button] : []));
+  t.classList.add('on');
+  clearTimeout(hush);
+  hush = setTimeout(() => t.classList.remove('on'), button ? 9000 : 4000);
+}
+const doing = o => desk.do(o).catch(e => { toast(e.message); throw e; }).catch(() => {});
+
+// Turning.
+const val = id => core.value(sound, id);
+const shown = (k, v) => { const a = Math.abs(v); return a >= 1000 && k.unit === 'Hz' ? +(v / 1000).toFixed(2) + 'k' : a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : a >= 1 || !a ? v.toFixed(2).replace(/\.?0+$/, '') : +v.toPrecision(2) + ''; };
+let waiting = {}, sending = null;
+function turn(id, v) {
+  const k = core.by[id];
+  v = Math.min(k.max, Math.max(k.min, v));
+  if (k.curve === 'whole') v = Math.round(v);
+  sound.knobs[id] = v;
+  waiting[id] = v;
+  hear(id);
+  faces.get(id)?.();
+  if (k.own === 'level') strips();
+  if (/^\d\.(attack|stay|decay|sustain|release|delay)$/.test(id)) drawShape();
+  if (k.own === 'pitch') tune();
+  sending ??= setTimeout(send, 60);
+  later();
+}
+async function send() {
+  clearTimeout(sending); sending = null;
+  const knobs = waiting; waiting = {};
+  if (Object.keys(knobs).length) await doing({ act: 'knobs', knobs });
+}
+/** Other changes go after the knobs that are still on their way. */
+const act = async o => { await send(); return doing(o); };
+const quietly = n => mute.has(n) || (solo.size && !solo.has(n));
+const hear = id => { const k = core.by[id]; out.turn(k.at, k.own === 'level' && quietly(k.layer) ? k.min : val(id)); };
+const mutes = () => { for (let n = 1; n <= 6; n++) hear(`${n}.level`); strips(); };
+
+function dial(id, label) {
+  const k = core.by[id], arc = (a, b) => { const p = t => { const w = (-225 + 270 * t) * Math.PI / 180; return `${32 + 25 * Math.cos(w)} ${32 + 25 * Math.sin(w)}`; }; return `M${p(a)}A25 25 0 ${Math.abs(b - a) * 270 > 180 ? 1 : 0} 1 ${p(b)}`; };
+  const track = svg('path', { d: arc(0, 1), fill: 'none', stroke: '#150f0c', 'stroke-width': 5, 'stroke-linecap': 'round' }), lit = svg('path', { fill: 'none', stroke: '#e09a45', 'stroke-width': 5, 'stroke-linecap': 'round' });
+  const mark = svg('line', { x1: 32, y1: 15, x2: 32, y2: 24, stroke: '#2c211b', 'stroke-width': 4, 'stroke-linecap': 'round' });
+  const face = svg('svg', { viewBox: '0 0 64 64', tabindex: 0, role: 'slider', 'aria-label': `${k.layer ? `Layer ${k.layer} ` : ''}${k.label}`, 'aria-valuemin': k.min, 'aria-valuemax': k.max }, track, lit,
+    svg('circle', { cx: 32, cy: 34, r: 19, fill: '#0c0806' }), svg('circle', { cx: 32, cy: 32, r: 19, fill: '#c9b596' }), svg('circle', { cx: 32, cy: 31, r: 17, fill: '#efe3cb' }), mark);
+  const box = el('input', { type: 'text', inputMode: 'decimal', id: `k-${id.replace('.', '-')}`, autocomplete: 'off' });
+  box.setAttribute('aria-label', `${k.label}, as a number`);
+  const zero = k.min < 0 && k.max > 0 ? core.turned(id, 0) : 0;
+  const draw = () => {
+    const v = val(id), t = core.turned(id, v), lo = Math.min(t, zero), hi = Math.max(t, zero);
+    lit.setAttribute('d', hi - lo > 0.004 ? arc(lo, hi) : '');
+    mark.setAttribute('transform', `rotate(${-135 + 270 * t} 32 32)`);
+    face.setAttribute('aria-valuenow', +v.toPrecision(4)); face.setAttribute('aria-valuetext', `${shown(k, v)} ${k.unit}`);
+    if (document.activeElement !== box) box.value = `${shown(k, v)}${k.unit ? ' ' + k.unit : ''}`;
+  };
+  const by = d => turn(id, k.curve === 'whole' ? val(id) + Math.sign(d) : core.valued(id, core.turned(id, val(id)) + d));
+  let from = null;
+  face.addEventListener('pointerdown', e => { face.setPointerCapture(e.pointerId); from = { y: e.clientY, x: e.clientX, t: core.turned(id, val(id)) }; face.focus(); });
+  face.addEventListener('pointermove', e => {
+    if (!from) return;
+    from.t = Math.min(1, Math.max(0, from.t + ((from.y - e.clientY) + (e.clientX - from.x)) / (e.shiftKey ? 1200 : 190)));
+    [from.x, from.y] = [e.clientX, e.clientY];
+    turn(id, core.valued(id, from.t));
+  });
+  for (const w of ['pointerup', 'pointercancel']) face.addEventListener(w, () => { from = null; });
+  face.addEventListener('dblclick', () => turn(id, k.default));
+  face.addEventListener('wheel', e => { if (document.activeElement === face) { e.preventDefault(); by(-Math.sign(e.deltaY) * (e.shiftKey ? 0.004 : 0.02)); } }, { passive: false });
+  face.addEventListener('keydown', e => { const d = { ArrowUp: 0.01, ArrowRight: 0.01, ArrowDown: -0.01, ArrowLeft: -0.01, PageUp: 0.1, PageDown: -0.1 }[e.key]; if (d) { e.preventDefault(); by(d); } if (e.key === 'Home') { e.preventDefault(); turn(id, k.default); } });
+  box.addEventListener('focus', () => { box.value = +val(id).toPrecision(4); box.select(); });
+  box.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { if (e.key === 'Escape') box.value = ''; box.blur(); } });
+  box.addEventListener('blur', () => { const m = /^\s*(-?[\d.]+)\s*(k)?/i.exec(box.value.replace(',', '.')); if (m && isFinite(+m[1])) { const v = +m[1] * (m[2] ? 1000 : 1); if (Math.abs(v - val(id)) > 1e-3 * Math.abs(v)) turn(id, v); } draw(); });
+  draw();
+  faces.set(id, draw);
+  const moved = (sound.routes ?? []).filter(r => r.to === id).map(r => r.from);
+  return el('div', { className: `k${moved.length ? ' moved' : ''}`, title: `${k.help}${moved.length ? `\nMoved by ${moved.join(', ')}` : ''}\nDrag up or down; Shift for finer, double-click for the first value` }, el('span', { className: 'n' }, label ?? k.label), face, box);
+}
+function pick(id) {
+  const k = core.by[id], s = el('select', { id: `k-${id.replace('.', '-')}`, title: k.help }, ...k.choices.map(c => el('option', { value: c }, c)));
+  s.value = k.choices[val(id)];
+  s.addEventListener('change', () => act({ act: 'knobs', knobs: { [id]: s.value } }));
+  return el('label', { className: 'pick' }, k.label, s);
+}
+const control = k => k.choices ? pick(k.id) : dial(k.id);
+const rack = (title, kids, top = []) => el('div', { className: 'rack' }, el('h3', {}, title), ...top, el('div', { className: 'ks' }, ...kids));
+
+// Drawing the desk.
+const NAMES = { source: 'Source', mix: 'To the mixer', pitch: 'Note', shape: 'Shape in time', filter: 'Filter', grit: 'Grit', lfo1: 'Wobble 1', lfo2: 'Wobble 2', lfo3: 'Wobble 3', sweep: 'Sweep, once a play', play: 'Playing', eq: 'Equalizer', crush: 'Crush', swirl: 'Swirl', echo: 'Echo', room: 'Room', out: 'Out' };
+function strips() {
+  const now = [...$('mixer').children];
+  for (let n = 1; n <= 7; n++) {
+    let s = now[n - 1];
+    const id = n < 7 ? `${n}.level` : 'level';
+    if (!s) {
+      const f = el('input', { type: 'range', step: 0.1, min: core.by[id].min, max: core.by[id].max, id: `f-${n}` });
+      f.setAttribute('aria-label', n < 7 ? `Layer ${n} level` : 'Whole level');
+      f.addEventListener('input', () => turn(id, +f.value));
+      f.addEventListener('dblclick', () => turn(id, core.by[id].default));
+      const b = el('button', {}), o = el('output', {});
+      s = el('div', { className: 'strip' }, b, el('div', { className: 'fader' }, f, el('div', { className: 'meter' }, el('i'))), o);
+      if (n < 7) {
+        b.addEventListener('click', () => { layer = n; build(); });
+        const flip = (set, label, title) => { const x = el('button', { title }, label); x.addEventListener('click', () => { set.has(n) ? set.delete(n) : set.add(n); mutes(); }); return x; };
+        s.append(el('div', { className: 'ms' }, flip(mute, 'Mute', 'Silent while you listen; the saved sound keeps it'), flip(solo, 'Solo', 'Only this one while you listen')));
+      } else b.disabled = true, b.style.opacity = 1;
+      $('mixer').append(s);
+    }
+    const kind = n < 7 ? KINDS[val(`${n}.kind`)] : null, v = val(id), f = s.querySelector('input');
+    s.className = `strip${n === layer && n < 7 ? ' sel' : ''}${kind === 'off' || (n < 7 && quietly(n)) ? ' off' : ''}`;
+    s.firstChild.replaceChildren(n < 7 ? `Layer ${n}` : 'Whole', el('small', {}, n < 7 ? kind : 'sound'));
+    if (document.activeElement !== f || +f.value !== v) f.value = v;
+    s.querySelector('output').textContent = v <= -60 ? 'silent' : `${v.toFixed(1)} dB`;
+    s.querySelectorAll('.ms button').forEach((x, i) => x.setAttribute('aria-pressed', [mute, solo][i].has(n)));
+  }
+}
+function drawShape() {
+  const g = o => val(`${layer}.${o}`), box = document.querySelector('.shape path');
+  if (!box) return;
+  const loops = val('loops') > 0, sus = g('sustain'), held = loops ? 1 : val('hold'), d = g('delay'), a = g('attack'), s = g('stay');
+  const at = t => { t -= d; if (t < 0) return 0; if (t < a) return t / a; if (t < a + s) return 1; return sus + (1 - sus) * Math.exp(-6.9 * (t - a - s) / g('decay')); };
+  const off = Math.max(held, d + a + s), end = Math.max(sus > 0 ? off + g('release') * 0.6 : d + a + s + g('decay') * 0.7, 0.03), p = [];
+  for (let i = 0; i <= 160; i++) { const t = end * i / 160; const v = sus > 0 && t > off ? at(off) * Math.exp(-6.9 * (t - off) / g('release')) : at(t); p.push(`${(i / 160 * 300).toFixed(1)} ${(50 - v * 46).toFixed(1)}`); }
+  box.setAttribute('d', `M0 54L${p.join('L')}L300 54Z`);
+}
+function tune() {
+  const t = document.querySelector('.tuner');
+  if (!t) return;
+  const hz = val(`${layer}.pitch`), n = note(hz);
+  t.querySelector('b').textContent = n.name;
+  t.querySelector('.c').textContent = `${n.cents > 0 ? '+' : ''}${n.cents} cents, ${hz.toFixed(1)} Hz`;
+  t.querySelector('i').style.left = `${50 + n.cents}%`;
+}
+function tuner() {
+  const id = `${layer}.pitch`, step = by => () => turn(id, val(id) * 2 ** (by / 12));
+  const b = (label, title, f) => { const x = el('button', { title }, label); x.addEventListener('click', f); return x; };
+  return el('div', { className: 'rack' }, el('h3', {}, 'Tuner'), el('div', { className: 'tuner' }, el('b'), el('div', { className: 'needle' }, el('i')), el('span', { className: 'c soft' }),
+    el('div', { className: 'row' }, b('−1', 'A semitone lower', step(-1)), b('To note', 'Exactly onto the nearest note', () => turn(id, note(val(id)).hz)), b('+1', 'A semitone higher', step(1)))));
+}
+function build() {
+  faces.clear();
+  strips();
+  const kind = KINDS[val(`${layer}.kind`)];
+  $('which').textContent = `Layer ${layer}`;
+  $('kinds').replaceChildren(...KINDS.filter(k => k !== 'print' || kind === 'print' || sound.prints?.[layer]).map(k => { const b = el('button', {}, k); b.setAttribute('aria-pressed', k === kind); b.addEventListener('click', () => act({ act: 'knobs', knobs: { [`${layer}.kind`]: k } })); return b; }));
+  const groups = Object.groupBy ? Object.groupBy(core.knobs, k => (k.layer ? 'L' : '') + k.group) : core.knobs.reduce((o, k) => { (o[(k.layer ? 'L' : '') + k.group] ??= []).push(k); return o; }, {});
+  if (kind === 'off') $('layer').replaceChildren(el('p', {}, 'This layer is off. Choose a source above: tone, noise, fm (metallic, alien), struck (things that ring) or sparks (crackle, debris).'));
+  else {
+    const racks = [];
+    for (const g of ['source', 'pitch', 'shape', 'filter', 'grit', 'mix']) {
+      const ks = groups['L' + g].filter(k => k.layer === layer && k.own !== 'kind' && (g !== 'mix' || k.own !== 'level') && (!k.for || k.for.includes(kind)));
+      if (!ks.length || (g === 'pitch' && ks.length < 2)) continue;
+      const top = g === 'shape' && ks.length > 1 ? [svg('svg', { class: 'shape', viewBox: '0 0 300 54', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, svg('path', { fill: '#4cc7c7' }))] : [];
+      racks.push(rack(NAMES[g], ks.map(control), top));
+      if (g === 'pitch') racks.push(tuner());
+    }
+    $('layer').replaceChildren(...racks);
+    drawShape(); tune();
+  }
+  $('movers').replaceChildren(...['lfo1', 'lfo2', 'lfo3', 'sweep'].map(g => rack(NAMES[g], groups[g].map(control))));
+  $('whole').replaceChildren(...['play', 'eq', 'swirl', 'echo', 'room', 'crush', 'out'].map(g => rack(NAMES[g], groups[g].filter(k => k.id !== 'level').map(control))));
+  moves(); inputs();
+}
+const called = id => { const k = core.by[id]; return `${k.layer ? `Layer ${k.layer}` : NAMES[k.group]}: ${k.label}`; };
+function moves() {
+  const routes = sound.routes ?? [], put = list => act({ act: 'routes', routes: list });
+  const names = [...(sound.inputs ?? []).map(i => i.name), ...core.list.sources], words = { lfo1: 'Wobble 1', lfo2: 'Wobble 2', lfo3: 'Wobble 3', sweep: 'Sweep', chance: 'Chance' };
+  const can = core.knobs.filter(k => !['choice', 'whole'].includes(k.curve) && (!k.layer || (val(`${k.layer}.kind`) && (!k.for || k.for.includes(KINDS[val(`${k.layer}.kind`)])))));
+  $('routes').replaceChildren(...routes.map((r, i) => {
+    const change = o => put(routes.map((x, j) => j === i ? { ...x, ...o } : x));
+    const from = el('select', { ariaLabel: 'What moves it' }, ...names.map(n => el('option', { value: n }, words[n] ?? n))); from.value = r.from;
+    const ids = can.map(k => k.id); if (!ids.includes(r.to)) ids.push(r.to);
+    const to = el('select', { ariaLabel: 'Which knob' }, ...ids.map(id => el('option', { value: id }, called(id)))); to.value = r.to;
+    const o = el('span', {}, `${r.by > 0 ? '+' : ''}${Math.round(r.by * 100)}%`), by = el('input', { type: 'range', min: -1, max: 1, step: 0.01, value: r.by, ariaLabel: 'How far' }), x = el('button', { title: 'Take it away' }, '×');
+    from.addEventListener('change', () => change({ from: from.value })); to.addEventListener('change', () => change({ to: to.value }));
+    by.addEventListener('input', () => { o.textContent = `${by.value > 0 ? '+' : ''}${Math.round(by.value * 100)}%`; }); by.addEventListener('change', () => change({ by: +by.value || 0.01 }));
+    x.addEventListener('click', () => put(routes.filter((_, j) => j !== i)));
+    return el('div', { className: 'r' }, from, to, el('label', {}, o, by), x);
+  }));
+  $('route').disabled = routes.length >= core.list.routes;
+  const ins = sound.inputs ?? [], set = list => act({ act: 'inputs', inputs: list });
+  $('game').replaceChildren(...ins.map((n, i) => {
+    const change = o => set(ins.map((x, j) => j === i ? { ...x, ...o } : x));
+    const name = el('input', { type: 'text', value: n.name, ariaLabel: 'Name', maxLength: 20 }), about = el('input', { type: 'text', value: n.about ?? '', placeholder: 'What it means in the game', ariaLabel: 'What it means' }), x = el('button', { title: 'Take it away' }, '×');
+    name.addEventListener('change', () => change({ name: name.value.trim() || n.name })); about.addEventListener('change', () => change({ about: about.value }));
+    x.addEventListener('click', () => set(ins.filter((_, j) => j !== i)));
+    return el('div', { className: 'r i' }, name, about, x);
+  }));
+  if (!ins.length) $('game').replaceChildren(el('p', { style: 'margin-bottom:8px' }, 'Nothing yet. An engine might have “power”, a rifle “charge”.'));
+  $('addinput').disabled = ins.length >= core.list.inputs;
+}
+function inputs() {
+  $('inputs').replaceChildren(...(sound.inputs ?? []).map((n, i) => {
+    const v = told[n.name] ?? n.at, o = el('output', {}, `${Math.round(v * 100)}%`), r = el('input', { type: 'range', min: 0, max: 1, step: 0.01, value: v, id: `in-${i}` });
+    out.input(i, v);
+    r.addEventListener('input', () => { told[n.name] = +r.value; o.textContent = `${Math.round(r.value * 100)}%`; out.input(i, +r.value); later(500); });
+    return el('label', { title: n.about ?? '' }, n.name, o, r);
+  }));
+}
+
+// Listening and looking.
+let due, whole = null, seen = null;
+const HEAT = [[21, 15, 12], [54, 43, 48], [38, 92, 98], [76, 199, 199], [224, 154, 69], [255, 240, 214]];
+function paint(c, p, long) {
+  let loud = -120;
+  for (const v of p.levels) loud = Math.max(loud, v);
+  const w = Math.max(1, Math.ceil(long / p.hop)), img = new ImageData(w, p.strips);
+  for (let f = 0; f < w; f++) for (let b = 0; b < p.strips; b++) {
+    const v = f < p.frames ? Math.max(0, Math.min(0.999, (p.levels[f * p.strips + b] - loud + 72) / 72)) : 0, at = v * 5, i = Math.floor(at), o = ((p.strips - 1 - b) * w + f) * 4;
+    for (let k = 0; k < 3; k++) img.data[o + k] = HEAT[i][k] + (HEAT[i + 1][k] - HEAT[i][k]) * (at - i);
+    img.data[o + 3] = 255;
+  }
+  const s = el('canvas', { width: w, height: p.strips }), d = Math.min(2, devicePixelRatio || 1);
+  s.getContext('2d').putImageData(img, 0, 0);
+  c.width = c.clientWidth * d; c.height = c.clientHeight * d;
+  const x = c.getContext('2d');
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(s, 0, 0, c.width, c.height);
+  return [x, d];
+}
+function look() {
+  due = null;
+  whole = render(core, sound, { inputs: told, longest: 8, held: 2 });
+  seen = measure(whole);
+  const long = Math.max(0.25, Math.min(whole.left.length / whole.rate, seen.begins + seen.seconds * 1.15));
+  const p = picture(mono(whole).subarray(0, Math.ceil(long * whole.rate)), whole.rate, { strips: 110, hop: Math.max(0.003, long / 420), size: 2048 });
+  whole.long = long;
+  const [x, d] = paint($('picture'), p, long), w = $('picture').width, h = $('picture').height;
+  x.font = `${13 * d}px Outfit,sans-serif`; x.fillStyle = '#efe3cb'; x.shadowColor = '#000'; x.shadowBlur = 5 * d;
+  for (const [hz, t] of [[100, '100 Hz'], [1000, '1 kHz'], [10000, '10 kHz']]) { const y = h * (1 - Math.log(hz / p.low) / Math.log(p.high / p.low)); x.fillText(t, 8 * d, y + 4 * d); }
+  const every = [0.05, 0.1, 0.25, 0.5, 1, 2].find(e => long / e < 8) ?? 4;
+  for (let t = every; t < long; t += every) x.fillText(`${+t.toFixed(2)} s`, t / long * w + 3 * d, h - 7 * d);
+  $('facts').replaceChildren(el('b', {}, seen.pitch ? seen.pitch.note : 'no clear note'), el('br'), seen.pitch ? `${seen.pitch.hz} Hz, ${seen.pitch.cents > 0 ? '+' : ''}${seen.pitch.cents} cents` : '', el('br'), `${seen.seconds.toFixed(2)} s, peak ${seen.peak_db} dB`);
+  against();
+}
+function later(ms = 170) { clearTimeout(due); due = setTimeout(look, ms); }
+function against() {
+  if (!refSound || !whole) return;
+  const r = compare(whole, refSound), box = $('against'), c = el('canvas', { role: 'img', ariaLabel: `Picture of ${refName}` });
+  const go = el('button', { id: 'tune' }, 'Tune it for 20 seconds'), shape = el('button', {}, `Shape layer ${layer} from it`);
+  go.addEventListener('click', async () => { go.disabled = true; await act({ act: 'tune', reference: refName, seconds: 20 }).then(r => r && toast(r.after > r.before ? `From ${r.before} to ${r.after} in ${r.tries} tries. Undo takes it back.` : `No better than ${r.before}. Try other layers.`)); go.disabled = false; });
+  shape.addEventListener('click', () => { const put = () => act({ act: 'print', layer, print: printOf(refSound, core.list.bands, { from: refName }) }); put(); });
+  box.replaceChildren(el('div', { className: 'row' }, el('span', { className: 'score' }, String(r.score)), el('span', { className: 'soft', id: 'tuning' }, `of 100 near ${refName}`)), c, r.say.length ? el('ul', {}, ...r.say.map(s => el('li', {}, s))) : el('p', {}, 'Nothing stands out: it is as near as these measures can tell.'), el('div', { className: 'row' }, go, shape));
+  const x = mono(refSound), long = Math.min(4, x.length / refSound.rate);
+  paint(c, picture(x.subarray(0, Math.ceil(long * refSound.rate)), refSound.rate, { strips: 60, hop: Math.max(0.004, long / 300), size: 1024 }), long);
+}
+async function references(choose) {
+  const names = await desk.references();
+  if (choose) { refName = choose; refSound = await desk.reference(choose); against(); }
+  $('refs').replaceChildren(...names.map(n => { const b = el('button', {}, n); b.setAttribute('aria-pressed', n === refName); b.addEventListener('click', () => references(n)); return b; }));
+}
+async function take(file) {
+  try {
+    await out.wake();
+    const a = await out.ctx.decodeAudioData(await file.arrayBuffer()), most = 30 * a.sampleRate;
+    await references(await desk.addReference(file.name.replace(/\.[^.]*$/, ''), { rate: a.sampleRate, left: a.getChannelData(0).slice(0, most), right: a.getChannelData(a.numberOfChannels > 1 ? 1 : 0).slice(0, most) }));
+  } catch (e) { toast(`That could not be read as sound: ${e.message}`); }
+}
+
+const loops = () => val('loops') > 0;
+async function play(semitones = 0) {
+  try { await out.start(semitones); } catch (e) { return toast(`No sound: ${e.message}`); }
+  playing = loops();
+  button();
+}
+function stop() { out.stop(); playing = false; button(); }
+const button = () => { $('play').classList.toggle('on', playing); $('play').firstChild.textContent = playing ? 'Stop' : loops() ? 'Start' : 'Play'; };
+const wave = new Float32Array(2048);
+function frame() {
+  requestAnimationFrame(frame);
+  const c = $('scope'), d = Math.min(2, devicePixelRatio || 1), w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d);
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const x = c.getContext('2d');
+  x.fillStyle = '#150f0c'; x.fillRect(0, 0, w, h);
+  x.strokeStyle = '#4cc7c7'; x.lineWidth = 2 * d; x.beginPath();
+  if (out.look && out.sounds) {
+    out.look.getFloatTimeDomainData(wave);
+    // From where it climbs through nought, so that it stands still.
+    let s = 0; while (s < 1024 && !(wave[s] <= 0 && wave[s + 1] > 0)) s++;
+    for (let i = 0; i < 1024; i++) x.lineTo(i / 1023 * w, h / 2 - wave[(s + i) % 2048] * h * 0.48);
+  } else if (whole) {
+    const n = Math.floor(whole.long * whole.rate), by = n / w;
+    x.fillStyle = '#e09a45';
+    for (let i = 0; i < w; i++) { let m = 0; for (let j = Math.floor(i * by); j < (i + 1) * by; j += 3) m = Math.max(m, Math.abs(whole.left[j] ?? 0)); x.fillRect(i, h / 2 - m * h * 0.48, 1, Math.max(1, m * h * 0.96)); }
+  }
+  x.stroke();
+  [...$('mixer').children].forEach((s, i) => {
+    const v = i < 6 ? out.heard[i] : Math.max(0, ...wave.subarray(0, out.sounds ? 1024 : 0)), t = out.sounds && v > 0 ? Math.max(0, Math.min(1, (20 * Math.log10(v) + 54) / 54)) : 0;
+    s.querySelector('i').style.clipPath = `inset(${100 - t * 100}% 0 0 0)`;
+  });
+}
+
+// What comes from the bench.
+function shelf() {
+  const q = $('find').value.trim().toLowerCase(), hit = library.filter(s => !q || [s.sound.name, s.sound.about, ...(s.sound.tags ?? [])].join(' ').toLowerCase().includes(q)), groups = new Map();
+  for (const s of hit) { const g = s.own ? 'Yours' : s.sound.tags?.[0] ?? 'other'; groups.set(g, [...(groups.get(g) ?? []), s]); }
+  $('sounds').replaceChildren(...[...groups].flatMap(([g, list]) => [el('h3', {}, g[0].toUpperCase() + g.slice(1)), ...list.map(s => { const b = el('button', { title: s.sound.about ?? '' }, s.sound.name); b.setAttribute('aria-pressed', s.file === S?.file); b.addEventListener('click', async () => { stop(); await act({ act: 'open', file: s.file }); if (!loops()) play(); }); return b; })]));
+  if (!hit.length) $('sounds').replaceChildren(el('p', {}, 'None by that name.'));
+}
+const shelves = async () => { library = await desk.sounds(); shelf(); };
+function meta() {
+  $('saved').textContent = S.file == null ? 'Not saved yet' : S.changed ? 'Changed' : 'Saved';
+  $('undo').disabled = !S.undo; $('redo').disabled = !S.redo;
+  $('takes').replaceChildren(...['A', 'B', 'C', 'D'].map(t => { const has = !!S.takes[t], b = el('button', { className: has ? 'has' : '', title: has ? `Back to take ${t}; Shift-click keeps the sound here instead` : `Keep the sound as it is now, as take ${t}` }, t); b.addEventListener('click', e => act({ act: 'take', slot: t, how: has && !e.shiftKey ? 'back' : 'keep' })); return b; }));
+  $('log').replaceChildren(...S.log.slice(-25).reverse().map(l => el('li', { className: l.who === 'You' ? '' : 'c' }, el('b', {}, l.who), el('span', {}, l.what))));
+}
+function news(m) {
+  if (m.type === 'state') {
+    const other = S?.file !== m.state.file || S?.sound.name !== m.state.sound.name;
+    S = m.state;
+    meta();
+    // Our own twist comes back late: the hand is further on by now.
+    if (!(m.mine && sound && (sending || Object.keys(waiting).length || m.state.log.at(-1)?.key?.includes('.level') || document.activeElement?.closest?.('.k')))) {
+      const was = JSON.stringify(sound);
+      sound = structuredClone(S.sound); sound.knobs ??= {};
+      for (const [id, v] of Object.entries(waiting)) sound.knobs[id] = v;
+      if (other) { for (const k of Object.keys(told)) delete told[k]; mute.clear(); solo.clear(); if (!val(`${layer}.kind`)) layer = 1; }
+      if (JSON.stringify(sound) !== was) { out.load(sound); mutes(); build(); button(); later(30); }
+      if (document.activeElement !== $('name')) $('name').value = sound.name;
+    }
+    if (other) shelf();
+  } else if (m.type === 'play') {
+    Object.assign(told, m.inputs); inputs();
+    if (out.ctx?.state !== 'running') { const b = el('button', {}, 'Hear it'); b.addEventListener('click', () => { $('toast').classList.remove('on'); play(); }); return toast('Claude wants to play you this.', b); }
+    play(); if (loops()) setTimeout(stop, m.held * 1000);
+  } else if (m.type === 'tuning') { const t = $('tuning'); if (t && !m.over) t.textContent = `${m.before} → ${m.score}, ${m.tries} tries, ${Math.ceil(m.left)} s left`; }
+  else if (m.type === 'sounds') shelves();
+  else if (m.type === 'references') references();
+  else if (m.type === 'link') $('link').textContent = m.on ? 'Shared with Claude: you both turn the same knobs' : 'The bench is not answering; start it again with node server.js';
+}
+
+desk = await link(core, news);
+if (!desk.shared) $('link').textContent = 'On its own: sounds stay in this browser';
+await shelves();
+references();
+
+const run = { undo: () => act({ act: 'undo' }), redo: () => act({ act: 'redo' }) };
+async function save(over, file) {
+  await send();
+  try { await desk.do({ act: 'save', over, file }); toast('Saved.'); }
+  catch (e) {
+    if (!e.exists) return toast(e.message);
+    const b = el('button', {}, 'Write over it'); b.addEventListener('click', () => save(true, e.exists)); toast(e.message + ' Rename yours, or', b);
+  }
+}
+$('undo').onclick = run.undo; $('redo').onclick = run.redo; $('save').onclick = () => save();
+$('new').onclick = () => { stop(); act({ act: 'new' }); };
+$('find').oninput = shelf;
+$('play').onclick = () => playing ? stop() : play();
+$('shake').onclick = async () => { await act({ act: 'shake', much: +$('much').value }); if (!loops()) play(); };
+$('volume').oninput = e => out.loudness(e.target.value ** 2);
+out.loudness(0.64);
+$('name').onchange = e => act({ act: 'words', name: e.target.value.trim() || sound.name });
+$('route').onclick = () => act({ act: 'routes', routes: [...(sound.routes ?? []), { from: 'lfo1', to: `${layer}.${val(`${layer}.filter`) ? 'cutoff' : 'level'}`, by: 0.1 }] });
+$('addinput').onclick = () => { const names = (sound.inputs ?? []).map(i => i.name); act({ act: 'inputs', inputs: [...(sound.inputs ?? []), { name: ['power', 'charge', 'speed', 'strain', 'input'].find(n => !names.includes(n)), at: 0.5 }] }); };
+$('ref').onchange = e => { if (e.target.files[0]) take(e.target.files[0]); e.target.value = ''; };
+$('drop').ondragover = e => { e.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = e => { e.preventDefault(); $('drop').classList.remove('over'); if (e.dataTransfer.files[0]) take(e.dataTransfer.files[0]); };
+$('file').onclick = async () => { await send(); $('text').value = JSON.stringify(S.sound, null, 1); $('wrong').textContent = ''; $('filebox').showModal(); };
+$('shut').onclick = () => $('filebox').close();
+$('copy').onclick = () => navigator.clipboard.writeText($('text').value).then(() => toast('Copied.'), () => { $('text').select(); toast('Press Ctrl+C to copy.'); });
+$('use').onclick = async () => { try { const s = JSON.parse($('text').value); core.check(s); await act({ act: 'whole', sound: s, why: 'pasted a sound file' }); $('filebox').close(); } catch (e) { $('wrong').textContent = e.message; } };
+$('wav').onclick = async () => {
+  const data = toWav(render(core, sound, { inputs: told, held: 4 })), filename = `${S.file ?? 'sound'}.wav`, blob = new Blob([data], { type: 'audio/wav' });
+  try {
+    if (window.claude?.use) { const d = await Promise.race([window.claude.use('downloads'), new Promise(r => setTimeout(r, 4000))]); if (d) return void await d.save({ filename, data: blob }); return toast('This viewer cannot save files.'); }
+    const a = el('a', { href: URL.createObjectURL(blob), download: filename }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);
+  } catch (e) { toast(`Not saved: ${e.message ?? e}`); }
+};
+for (let n = -12; n <= 12; n++) {
+  const black = [1, 3, 6, 8, 10].includes((n + 12) % 12), b = el('button', { className: `${black ? 'b' : ''}${n ? '' : ' zero'}`, title: n ? `${n > 0 ? '+' : ''}${n} semitones` : 'As made' });
+  b.setAttribute('aria-label', b.title);
+  b.addEventListener('pointerdown', () => play(n)); b.addEventListener('pointerup', () => loops() && stop()); b.addEventListener('pointerleave', e => e.buttons && loops() && stop());
+  b.addEventListener('keydown', e => { if (e.key === 'Enter') play(n); });
+  $('keys').append(b);
+}
+addEventListener('keydown', e => {
+  if ($('filebox').open) return;
+  const typing = e.target.matches?.('input:not([type=range]),textarea,select');
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? run.redo() : run.undo(); }
+  else if (e.key === ' ' && !typing && !e.repeat) { e.preventDefault(); playing ? stop() : play(); }
+});
+// Space is for playing, also when a button was the last thing touched.
+addEventListener('keyup', e => { if (e.key === ' ' && e.target.matches?.('button')) e.preventDefault(); });
+new ResizeObserver(() => sound && later(120)).observe($('picture'));
+frame();
+document.body.dataset.ready = 1;
