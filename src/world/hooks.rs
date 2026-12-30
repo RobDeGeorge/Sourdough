@@ -24,8 +24,9 @@ const WALL: Vec2 = Vec2::new(0.500, 1.268);
 const HIGH: f32 = 1.80;
 /// From here on the far shapes do, and from there on nothing of it is seen, not through a window either.
 const SEEN: [f32; 2] = [4.0, 24.0];
-/// The bench, to bump into: half its width, height and depth.
-const BENCH: Vec3 = Vec3::new(0.55, 0.23, 0.20);
+/// The bench, to bump into: half its width, height and depth. Twice as high as it is, or one would step on to it and
+/// stand with one's head among the coats: `Body::Upright` in `yard.rs`.
+const BENCH: Vec3 = Vec3::new(0.55, 0.50, 0.20);
 
 /// What hangs or stands where: +x is on the left for whoever stands before it, -z comes out of the wall. On the board
 /// it is from its middle hook, else from the floor under that.
