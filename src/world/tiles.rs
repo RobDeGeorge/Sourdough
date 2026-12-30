@@ -29,7 +29,7 @@ use super::strewn::{Spot, sky_left};
 use super::painted::{Kind, LandPaint, Painted, PaintedLight};
 use super::edges::Shaped;
 use super::loose::Loose;
-use super::grass::{GrassPaint, GrassRecipe, Grown, Piece, grow_on, so_thick};
+use super::grass::{GrassPaint, GrassRecipe, Grown, Lawn, Piece, grow_on, so_thick};
 use super::heath::{Heaths, Sower};
 use super::heather::Taken;
 use super::herbs::HerbRecipe;
@@ -851,7 +851,7 @@ fn on_own_ground(at: Vec3, half: Option<f32>) -> bool {
     half.is_some_and(|half| at.xz().abs().max_element() < half - 1.0)
 }
 
-pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, further: Res<Further>, mut behind: ResMut<Behind>, mut was: Local<[bool; 3]>) {
+pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, further: Res<Further>, lawns: Query<&Lawn>, mut behind: ResMut<Behind>, mut was: Local<[bool; 3]>) {
     let at = eye(&area, &player);
     let plan = plans.get(&land.plan);
     let off = |s: &Square| s.away(at, *origin).hypot(plan.map_or(0.0, |plan| land.high(plan, &raws, at, *s)));
@@ -859,7 +859,7 @@ pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<Curren
     let why = [
         land.wanted.iter().any(|s| near(s) && !land.drawn.contains_key(s)),
         land.tiles.iter().any(|(t, raw)| near(&Square { wide: 128, x: t.x, y: t.y }) && !raws.contains(raw)),
-        land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at, *origin) < 30.0 && off(s) < 30.0 && !land.grass.get(s).is_some_and(|m| m.enough(off(s), *further))),
+        land.wanted.iter().any(|s| s.wide == SMALLEST && s.away(at, *origin) < 30.0 && off(s) < 30.0 && !land.grass.get(s).is_some_and(|m| m.enough(off(s), *further))) || lawns.iter().any(Lawn::busy),
     ];
     behind.0 = why.contains(&true);
     if *was != why {

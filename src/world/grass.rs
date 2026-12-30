@@ -1,12 +1,15 @@
 //! Grass, grown on the ground when an area is built. Nothing to download: the
 //! land tool already painted where it belongs.
 
+use std::sync::Arc;
+
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::{NotShadowCaster, TransmittedShadowReceiver};
 use bevy::mesh::{AttributeQuantization, MeshAttributeCompressionFlags, MeshCompressionArgs, Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use serde::{Deserialize, Serialize};
 
 use super::edges::Shaped;
@@ -162,7 +165,7 @@ pub struct GrassPlugin;
 
 impl Plugin for GrassPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(grow).add_systems(Update, flowers::come_close.run_if(resource_exists::<CurrentArea>));
+        app.add_observer(grow).add_systems(Update, (flowers::come_close, regrow).run_if(resource_exists::<CurrentArea>));
     }
 }
 
@@ -365,8 +368,8 @@ fn grow(
         taken = taken.and(flowers.iter().filter_map(flowers::Spot::low));
     }
     let mut grown = Grown::default();
-    // Such an area grows once: another choice shows when one comes back to it.
-    let (grass, herbs) = so_thick(graphics.map_or(Much::Usual, |g| g.plants()), &area.recipes.grass, &area.recipes.herbs);
+    let thick = graphics.map_or(Much::Usual, |g| g.plants());
+    let (grass, herbs) = so_thick(thick, &area.recipes.grass, &area.recipes.herbs);
     grow_on(mesh, shaped, 0, &grass, &herbs, &taken, &mut grown);
     let patches = &grown.patches;
     info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
@@ -378,9 +381,8 @@ fn grow(
         }
     }
     let paints = GrassPaint::new(&area, &mut painted, &switches);
-    for (mesh, paint, at, seen, _) in grown.pieces(&paints) {
-        commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen));
-    }
+    let parts = grown.pieces(&paints).map(|(mesh, paint, at, seen, _)| commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id()).collect();
+    commands.entity(ready.entity).insert(Lawn { thick, taken: Arc::new(taken), paints, parts, old: vec![], coming: None, left: vec![], fresh: vec![] });
     let material = painted.add(Painted {
         // How much light goes through is for painted.wesl to say; here only that some does.
         base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: 0.92, diffuse_transmission: 0.01, thickness: 0.03, ..default() },
@@ -416,6 +418,72 @@ fn grow(
             if simple == 2 || !recipe.shadow {
                 one.insert(NotShadowCaster);
             }
+        }
+    }
+}
+
+/// The grass on ground that is one piece, such as the cove's. Land in tiles looks after its own: `Meadow` in tiles.rs.
+#[derive(Component)]
+pub struct Lawn {
+    thick: Much,
+    /// What bushes and flowers take of it.
+    taken: Arc<Taken>,
+    paints: GrassPaint,
+    parts: Vec<Entity>,
+    /// What stood here until a moment ago.
+    old: Vec<Entity>,
+    /// Another choice was made: what grows for it, what has grown and is on its way to the graphics card, and what is there, unseen.
+    coming: Option<Task<Vec<Piece>>>,
+    left: Vec<Piece>,
+    fresh: Vec<Entity>,
+}
+
+impl Lawn {
+    /// Whether what one sees is not yet what was chosen.
+    pub fn busy(&self) -> bool {
+        self.coming.is_some() || !self.left.is_empty() || !self.fresh.is_empty() || !self.old.is_empty()
+    }
+}
+
+/// Thinner or thicker while one plays. It grows on another thread, comes a little at a time, and changes places with what stands
+/// here once all of it is there.
+fn regrow(mut commands: Commands, mut lawns: Query<(&Shaped, &mut Lawn)>, mut meshes: ResMut<Assets<Mesh>>, area: Res<CurrentArea>, graphics: Option<Res<Graphics>>) {
+    let thick = graphics.map_or(Much::Usual, |g| g.plants());
+    for (shaped, mut lawn) in &mut lawns {
+        if lawn.thick == thick && !lawn.busy() {
+            continue;
+        }
+        let lawn = &mut *lawn;
+        // A picture later than the new was shown, so that there is never a hole.
+        lawn.old.drain(..).for_each(|part| commands.entity(part).despawn());
+        if lawn.thick != thick {
+            lawn.thick = thick;
+            lawn.fresh.drain(..).for_each(|part| commands.entity(part).despawn());
+            lawn.left.clear();
+            let Some(ground) = meshes.get(&shaped.whole).cloned() else { continue };
+            let (faces_from, taken, paints, (grass, herbs)) = (shaped.faces_from, lawn.taken.clone(), lawn.paints.clone(), so_thick(thick, &area.recipes.grass, &area.recipes.herbs));
+            lawn.coming = Some(AsyncComputeTaskPool::get().spawn(async move {
+                let (shaped, mut grown) = (Shaped { lips: vec![], faces_from, whole: default() }, Grown::default());
+                grow_on(&ground, &shaped, 0, &grass, &herbs, &taken, &mut grown);
+                grown.pieces(&paints).collect()
+            }));
+        }
+        if let Some(pieces) = lawn.coming.as_mut().and_then(check_ready) {
+            (lawn.coming, lawn.left) = (None, pieces);
+        }
+        if lawn.coming.is_some() {
+            continue;
+        }
+        if lawn.left.is_empty() && !lawn.fresh.is_empty() {
+            for part in &lawn.fresh {
+                commands.entity(*part).insert(Visibility::Inherited);
+            }
+            lawn.old = std::mem::replace(&mut lawn.parts, std::mem::take(&mut lawn.fresh));
+        }
+        let mut handed = 0;
+        while handed < super::grove::HANDED && let Some((mesh, paint, at, seen, _)) = lawn.left.pop() {
+            handed += mesh.count_vertices();
+            lawn.fresh.push(commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen, Visibility::Hidden)).id());
         }
     }
 }
