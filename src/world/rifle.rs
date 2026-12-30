@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::hearing::{heard, of_a_gun};
-use super::in_hand::{Carried, Kept, POST, Place, dark_wood, pieces, stand};
+use super::in_hand::{Carried, Glows, Kept, POST, Place, dark_wood, pieces, stand};
 use super::loose::Loose;
 use super::origin::Origin;
 use super::painted::Painted;
@@ -23,7 +23,7 @@ use super::water::Sea;
 use super::{Burst, Dust, Ignite, Splash, Struck};
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToUi;
-use crate::player::motion::{LOOSE, MOVABLE, Motion};
+use crate::player::motion::{Motion, met_by_blows};
 use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -34,7 +34,7 @@ const LIES: Vec2 = Vec2::new(POST.x + 0.9, POST.y - 1.6);
 const OVER: f32 = 1.03;
 const STAND: &str = "Stand_Laser_Rifle";
 /// At the hip; and with the eye behind the scope, whose eyepiece is 15 cm over the grip.
-const HIP: Vec3 = Vec3::new(0.18, -0.20, -0.26);
+pub(super) const HIP: Vec3 = Vec3::new(0.18, -0.20, -0.26);
 const AIMED: Vec3 = Vec3::new(0.0, -0.15, -0.19);
 const MUZZLE: Vec3 = Vec3::new(0.0, 0.07, -0.862);
 /// How many times nearer the scope brings things, and how long it takes to be behind it.
@@ -168,10 +168,14 @@ fn set_up(
     let foot = Vec3::new(middle.x + LIES.x + off.x, ground.high, middle.y + LIES.y + off.y);
 
     let paints = super::yard::paints(FILE, gltf, &assets, &looks, &mut painted, &area);
-    if let Some(mut glow) = gltf.named_materials.get("Rifle_Glow").and_then(|m| paints.get(&m.id())).and_then(|p| painted.get_mut(p)) {
+    let mut glows = vec![];
+    if let Some(its) = gltf.named_materials.get("Rifle_Glow").and_then(|m| paints.get(&m.id()))
+        && let Some(mut glow) = painted.get_mut(its)
+    {
         glow.extension.surface.by_itself();
         glow.base.emissive_exposure_weight = 1.0;
         glow.base.emissive = glow.base.emissive * 900.0;
+        glows.push((its.clone(), glow.base.emissive));
     }
     let rack = Transform::from_translation(foot + Vec3::Y * OVER).with_rotation(Quat::from_rotation_y(2.6));
     let rifle = commands
@@ -179,7 +183,8 @@ fn set_up(
             InArea,
             Name::new("Laser_Rifle"),
             Switch::new("rifle"),
-            Carried { name: "Laser_Rifle", one: 4, place: Place::Rack, rack: Some(rack) },
+            Carried::new("Laser_Rifle", 4, Some(rack)),
+            Glows { paints: glows, now: 1.0 },
             Rifle { rests: 0.0, kicked: 0.0, raised: 0.0, sway: default() },
             rack,
             Visibility::default(),
@@ -230,13 +235,13 @@ fn wield(
     mut intent: ResMut<PlayerIntent>,
     player: Single<(Entity, &Motion, &MoveMode), With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
-    (space, sea, bodies, fixed): (SpatialQuery, Sea, Query<&ColliderOf>, Query<&RigidBody>),
-    mut guns: Query<(&Carried, &mut Rifle, &mut Transform, &mut Visibility), (Without<PlayerCamera>, Without<Round>)>,
+    (space, sea, bodies, kinds, places): (SpatialQuery, Sea, Query<&ColliderOf>, Query<&RigidBody>, Query<&GlobalTransform>),
+    mut guns: Query<(&mut Carried, &mut Rifle, &mut Transform, &mut Visibility), (Without<PlayerCamera>, Without<Round>)>,
     mut things: Query<(&mut Loose, Forces), Without<Rifle>>,
     mut round: Query<&mut Visibility, With<Round>>,
     marks: Query<(Entity, &Mark)>,
     mut looks: ResMut<Assets<StandardMaterial>>,
-    (mut struck, mut splashes, mut bursts, mut dusts, mut ignites, mut ui): (MessageWriter<Struck>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<Ignite>, MessageWriter<ToUi>),
+    (mut struck, mut blows, mut splashes, mut bursts, mut dusts, mut ignites, mut ui): (MessageWriter<Struck>, MessageWriter<super::Blow>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<Ignite>, MessageWriter<ToUi>),
 ) {
     let (me, motion, mode) = *player;
     let dt = time.delta_secs();
@@ -244,12 +249,13 @@ fn wield(
     if guns.is_empty() {
         intent.zoom = 1.0;
     }
-    for (carried, mut gun, mut at, mut seen) in &mut guns {
+    for (mut carried, mut gun, mut at, mut seen) in &mut guns {
         gun.rests -= dt;
         gun.kicked *= (-7.0 * dt).exp();
         let held = carried.place == Place::Hand && matches!(mode, MoveMode::Walk | MoveMode::Fly);
+        let ready = carried.draw.ready();
         let up = if held && intent.second { 1.0 } else { 0.0 };
-        gun.raised = if held { gun.raised + (up - gun.raised).clamp(-dt / LIFTS, dt / LIFTS) } else { 0.0 };
+        gun.raised = if held && ready { gun.raised + (up - gun.raised).clamp(-dt / LIFTS, dt / LIFTS) } else { 0.0 };
         let raised = smooth(0.0, 1.0, gun.raised);
         let through = raised > BEHIND;
         intent.zoom = if through { NEARER } else { 1.0 + 0.5 * raised };
@@ -266,12 +272,17 @@ fn wield(
         gun.sway.step(&Heft { lags: 1.3, ..SWORD }, Vec2::new(intent.yaw, intent.pitch), pace, dt);
         let kick = gun.kicked;
         let hip = gun.sway.put_on(Pose { at: HIP, turn: Quat::from_rotation_y(0.03) });
-        let mut pose = hip.towards(Pose { at: AIMED, turn: Quat::IDENTITY }, raised);
+        let aimed = Pose { at: AIMED, turn: Quat::IDENTITY };
+        let mut pose = hip.towards(aimed, raised);
+        if ready {
+            carried.pose = Pose { at: HIP, turn: Quat::from_rotation_y(0.03) }.towards(aimed, raised);
+        }
         pose.at += Vec3::new(0.0, 0.010, 0.075) * kick;
         pose.turn *= Quat::from_rotation_x(0.07 * kick);
+        let pose = carried.draw.put_on(pose);
         *at = Transform { translation: camera.transform_point(pose.at), rotation: camera.rotation * pose.turn, scale: Vec3::ONE };
 
-        let Some(kit) = kit.as_ref().filter(|_| intent.use_hand && gun.rests <= 0.0) else { continue };
+        let Some(kit) = kit.as_ref().filter(|_| ready && intent.use_hand && gun.rests <= 0.0) else { continue };
         (gun.rests, gun.kicked) = (RESTS, 1.0);
         let muzzle = if through { camera.transform_point(Vec3::new(0.0, -0.06, -0.3)) } else { at.transform_point(MUZZLE) };
         ui.write(of_a_gun(&switches, &camera, "laser", muzzle, 0.7, (0.7, default())));
@@ -280,7 +291,7 @@ fn wield(
         let (mut from, mut look, mut starts, mut left) = (camera.translation, *camera.forward(), muzzle, FAR);
         // In at one portal and out at the other, but not for ever between two that face each other.
         for _ in 0..5 {
-            let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT | MOVABLE | LOOSE).with_excluded_entities([me]);
+            let filter = met_by_blows(me);
             let Ok(way) = Dir3::new(look) else { break };
             let hit = space.cast_ray(from, way, left, false, &filter);
             let far = hit.map_or(left, |h| h.distance);
@@ -300,7 +311,9 @@ fn wield(
             }
             let Some(hit) = hit else { break };
             let body = bodies.get(hit.entity).map_or(hit.entity, |c| c.body);
-            struck.write(Struck { body, at: to, push: look * HARD });
+            let strikes = Struck { body, at: to, push: look * HARD };
+            struck.write(strikes);
+            blows.write(strikes.blow(super::By::Shot));
             ignites.write(Ignite(body));
             bursts.write(Burst { at: to + hit.normal * 0.03, sparks: 16 });
             dusts.write(Dust { at: to, push: hit.normal * 0.5 + Vec3::Y * 0.4, wide: 0.05, puffs: 2 });
@@ -310,7 +323,7 @@ fn wield(
             if let Ok((mut thing, mut forces)) = things.get_mut(body) {
                 thing.taken();
                 forces.apply_linear_impulse_at_point(look * 7.0, to);
-            } else if fixed.get(body).is_ok_and(|b| b.is_static()) {
+            } else if let Ok(kind) = kinds.get(body) {
                 if marks.iter().len() >= MARKS && let Some((oldest, _)) = marks.iter().max_by(|a, b| a.1.age.total_cmp(&b.1.age)) {
                     commands.entity(oldest).try_despawn();
                 }
@@ -325,7 +338,12 @@ fn wield(
                     ..default()
                 });
                 let flat = Transform::from_translation(to + hit.normal * 0.012).looking_to(-hit.normal, hit.normal.any_orthonormal_vector()).with_scale(Vec3::splat(0.17));
-                commands.spawn((InArea, Mark { age: 0.0, look: look.clone() }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(look), flat, NotShadowCaster));
+                let mark = (InArea, Mark { age: 0.0, look: look.clone() }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(look), NotShadowCaster);
+                match places.get(hit.entity) {
+                    // On the ship it flies along.
+                    Ok(place) if !kind.is_static() => _ = commands.spawn((mark, GlobalTransform::from(flat).reparented_to(place), ChildOf(hit.entity))),
+                    _ => _ = commands.spawn((mark, flat)),
+                }
             }
             break;
         }
