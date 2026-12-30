@@ -449,12 +449,17 @@ fn through_sea(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, deep: f32) -> ve
 
 // What the air does to a surface seen through it; or the sea, if the eye is in it.
 fn through_air(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
-    let hazed = through_haze(color, at, eye);
-    if eye_under(at) > 0.0 { return hazed; }
+    return min(through_haze(color, at, eye) + lamps_between(at, eye), vec3<f32>(60.0));
+}
+
+// The light of lamps and windows in the mist between the eye and there. It goes through all the lamps: who has several
+// colours at one place asks for it once and adds it to `through_haze` of each.
+fn lamps_between(at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
+    if eye_under(at) > 0.0 { return vec3<f32>(0.0); }
     let line = at - eye;
     let dist = max(length(line), 0.001);
     let dir = line / dist;
-    return min(hazed + lamp_glow(eye, dir, dist) + window_shafts(eye, dir, dist), vec3<f32>(60.0));
+    return lamp_glow(eye, dir, dist) + window_shafts(eye, dir, dist);
 }
 
 // The same without the light of lamps in the mist, for what is solid: that gets it from glow.wesl.
