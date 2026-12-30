@@ -190,6 +190,11 @@ impl Nature {
         Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir })
     }
 
+    #[cfg(test)]
+    pub fn up_at_once(&self) {
+        self.into.gain().cancel_scheduled_values(0.0).set_value_at_time(LOUDER, 0.0);
+    }
+
     /// It dies away. Dropped at once it would end in a click: `GONE` seconds later it may be.
     pub fn fades(&self, now: f64) {
         self.into.gain().set_target_at_time(0.0, now, FADES);
@@ -304,6 +309,22 @@ impl Nature {
         let size = (0.18 * (1.0 + k.mass.max(0.0)).ln()).clamp(0.05, 0.95);
         let place = Place::at(k.off).reach(16.0 + 14.0 * size).size(0.2 + 0.6 * size).volume(loud(KNOCK * times)).blocked(0.7 * self.indoors);
         self.once(place, k.off, Event::Knock { on: if k.stone { Matter::Stone } else { Matter::Wood }, size, force: k.force.clamp(0.05, 1.0) });
+    }
+
+    /// Doors, timbers, a slack rope, iron, a drop in the cave.
+    pub fn happens(&mut self, what: &str, gain: f32, off: [f32; 3], times: f32) {
+        self.count = self.count.wrapping_add(1);
+        let (event, level, reach) = match what {
+            "drip" => (Event::Drip { size: (self.count as f32 * 0.618).fract() }, 0.8 * DRIP, 24.0),
+            "door_shut" => (Event::Door, DOOR, 24.0),
+            "creak" => (Event::Creak { size: 0.0 }, CREAK, 14.0),
+            "timber" => (Event::Creak { size: 0.9 }, TIMBER, 18.0),
+            "rig" => (Event::Rope, ROPE, 18.0),
+            "anvil" => (Event::Knock { on: Matter::Metal, size: 0.45, force: 0.9 }, IRON, 45.0),
+            _ => (Event::Knock { on: Matter::Metal, size: 0.7, force: gain.clamp(0.2, 1.0) }, IRON, 40.0),
+        };
+        let place = Place::at(off).reach(reach).size(0.3).volume(loud(level * gain * times)).blocked(0.7 * self.indoors);
+        self.once(place, off, event);
     }
 
     /// It sounds once, on its real ways if they are known. One too many is not missed.
@@ -448,6 +469,11 @@ const GULL: f32 = 0.42;
 const SPLASH: f32 = 0.5;
 const DRIP: f32 = 0.4;
 const OAR: f32 = 0.5;
+const DOOR: f32 = 0.14;
+const CREAK: f32 = 0.32;
+const TIMBER: f32 = 0.24;
+const ROPE: f32 = 0.38;
+const IRON: f32 = 0.42;
 const KNOCK: f32 = 0.6;
 const HULL: f32 = 0.85;
 const BIRD: f32 = 0.22;
@@ -602,7 +628,7 @@ mod tests {
             let all = ctx.start_rendering_sync();
             let (l, r) = (all.get_channel_data(0), all.get_channel_data(1));
             // The first second is only fading in, but for what calls at once.
-            let at_once = name.starts_with("gull") || name.starts_with("bird") || ["splash", "drip", "oar"].iter().any(|w| name.starts_with(w));
+            let at_once = name.starts_with("gull") || name.starts_with("bird") || ["splash", "drip", "oar", "thing"].iter().any(|w| name.starts_with(w));
             let bytes: Vec<u8> = l.iter().zip(r).skip(if at_once { 0 } else { RATE }).flat_map(|(l, r)| [*l, *r]).flat_map(f32::to_le_bytes).collect();
             let level = |d: &[f32]| 10.0 * (d[if at_once { 0 } else { RATE }..].iter().map(|v| v * v).sum::<f32>() / (d.len() - RATE) as f32).max(1e-12).log10();
             println!("{name:22} {:6.1} {:6.1} dB", level(l), level(r));
@@ -616,6 +642,10 @@ mod tests {
                 let mut s = Synth::new(OfflineAudioContext::new(2, (RATE as f64 * long) as usize, RATE as f32), 11);
                 s.nature(if engine { ALL } else { Takes::default() });
                 s.at(0.0);
+                // What happens once happens at once, and would be lost in the fading in.
+                if engine {
+                    s.up_at_once();
+                }
                 s
             };
             for (name, air) in beds {
@@ -676,6 +706,22 @@ mod tests {
                     s.at(1.05);
                 }
                 s.splash(strength, off);
+                s.tick(0.0);
+                write(&format!("{name}-{whose}"), s);
+            }
+            // Close by, as loud as the game says it; the doors at arm's length, the boat and the iron some steps off.
+            for (name, what, loud, off, reach) in [
+                ("thing-door", "door_shut", 0.5, [0.5, -0.3, -1.6], 7.0f32), ("thing-door-far", "door_shut", 0.5, [4.0, -0.3, -9.0], 7.0), ("thing-creak", "creak", 0.3, [0.5, -0.3, -1.3], 7.0),
+                ("thing-timber", "timber", 0.4, [1.0, -1.5, -4.0], 4.0), ("thing-rig", "rig", 0.2, [0.5, 3.0, -4.0], 5.0), ("thing-clang", "clang", 0.6, [0.4, -0.2, -1.4], 9.0),
+                ("thing-anvil", "anvil", 0.6, [0.4, -0.7, -1.2], 9.0), ("thing-drip", "drip", 0.7, [2.0, -1.5, -5.0], 14.0),
+            ] {
+                let mut s = new(4.0);
+                s.air(Air { wave_due: f32::INFINITY, ..quiet });
+                if !engine {
+                    s.at(1.05);
+                }
+                let far = off.iter().map(|v| v * v).sum::<f32>().sqrt();
+                s.happens(what, loud, off, (loud / (1.0 + (far / reach).powi(2)), off.map(|v| v / far)));
                 s.tick(0.0);
                 write(&format!("{name}-{whose}"), s);
             }

@@ -196,7 +196,8 @@ impl Plugin for RealSpacePlugin {
                 lasting.0.clear();
             })
             .add_systems(PreUpdate, move_along)
-            .add_systems(Update, follow.in_set(Follows).after(super::hearing::HearingSystems).run_if(in_state(AppState::Playing)));
+            // When all that sounds in this picture has said so: its ways must be known as it begins.
+            .add_systems(PostUpdate, (super::hearing::also_seen, follow.in_set(Follows)).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -241,8 +242,7 @@ fn follow(
         o.2 > 0.0
     });
     let mut new = false;
-    // Drips are still our own sound, not the engine's: there is nothing to lead there.
-    for s in sounds.read().filter(|s| !matches!(s.what, "step" | "drip")) {
+    for s in sounds.read().filter(|s| s.what != "step") {
         space.next += 1;
         space.once.push((space.next, s.at, ONCE));
         new = true;

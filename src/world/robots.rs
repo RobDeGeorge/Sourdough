@@ -567,7 +567,7 @@ fn hit(
             let down = matches!(part, HIPS | CHEST | FURNACE) || (15..=20).contains(&part);
             let sparks = if down { 34 } else { 16 };
             bursts.write(Burst { at: blow.at, sparks });
-            ui.write(ToUi::Sound { what: if down { "touchdown" } else { "clang" }, gain: gain * 0.8, way });
+            ui.write(if down { ToUi::Sound { what: "touchdown", gain: gain * 0.8, way } } else { super::hearing::happens(&ear, "clang", blow.at, 0.8, 9.0) });
             if down {
                 robot.fall(&mut commands, &bodies, part, blow.push);
                 break;

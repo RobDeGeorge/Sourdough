@@ -679,7 +679,7 @@ mod tests {
         let mut world = World::new();
         assert_eq!(world.ask("sound old fire").1, [r#"Switch { names: ["nature_fire"], on: false }"#]);
         assert_eq!(world.ask("sound new waterfall").0.unwrap(), "waterfall: the new sound.");
-        assert_eq!(world.ask("sound new").1[0].matches("nature_").count(), SOUNDS.len());
+        assert_eq!(world.ask("sound new").1[0].matches('"').count(), 2 * SOUNDS.len());
         assert_eq!(world.ask("sound see step").1, [r#"Sound(See { only: Some("step") })"#]);
         assert_eq!(world.ask("sound see").1, ["Sound(Sight { slow: 10.0 })"]);
         assert_eq!(world.ask("sound see 1").1, ["Sound(Sight { slow: 1.0 })"]);

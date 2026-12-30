@@ -1271,6 +1271,14 @@ impl<C: BaseAudioContext> Synth<C> {
         self.play(knock.old.0, knock.old.1, knock.old.2);
     }
 
+    pub fn happens(&mut self, what: &str, loud: f32, off: Way, old: (f32, Way)) {
+        let takes = if what == "drip" { self.takes.water } else { self.takes.things };
+        if let Some(nature) = self.nature.as_mut().filter(|_| takes) {
+            return nature.happens(what, loud, off, times(&self.told, what));
+        }
+        self.play(what, old.0, old.1);
+    }
+
     pub fn splash(&mut self, strength: f32, off: Way) {
         if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.water) {
             return nature.splash(strength, off, times(&self.told, "splash"));
@@ -1621,6 +1629,16 @@ impl<C: BaseAudioContext> Synth<C> {
     }
 
     /// Hearing is not linear: square it, so the slider feels even.
+    /// As loud from the first moment as it is after a while: for what a test wants to hear at once.
+    #[cfg(test)]
+    pub fn up_at_once(&mut self) {
+        let full = self.volume * self.volume;
+        self.out.gain().cancel_scheduled_values(0.0).set_value_at_time(full, 0.0);
+        if let Some(n) = &self.nature {
+            n.up_at_once();
+        }
+    }
+
     pub fn set_volume(&mut self, volume: f32) {
         self.volume = volume;
         let hushed = if self.hushed { 0.35 } else { 1.0 };

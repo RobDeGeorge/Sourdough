@@ -556,7 +556,8 @@ fn fly(
             hard = hard.max(struck);
             if hard > 1.2 {
                 ship.shaken = (hard * 0.12).min(1.0);
-                ui.write(ToUi::Sound { what: "clang", gain: (hard * 0.09).min(1.0) * near, way: hear(ship.craft.pos) });
+                let (loud, off) = ((hard * 0.09).min(1.0), ship.craft.pos - body.pos);
+                ui.write(ToUi::Happens { what: "clang", loud, off: off.to_array(), old: (loud * near, hear(ship.craft.pos)) });
             }
         }
         if let Some(speed) = felt.landed {

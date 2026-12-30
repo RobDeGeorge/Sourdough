@@ -230,6 +230,9 @@ pub enum ToUi {
     Splash { strength: f32, off: [f32; 3] },
     /// Something struck something. `off` points from the ear to it; `old` is how the sounds of before are asked for it.
     Knock { stone: bool, mass: f32, force: f32, off: [f32; 3], old: (&'static str, f32, [f32; 3]) },
+    /// Something sounded once at a place: a door, a timber, a drop. `loud` is how loud close by, `off` points from the ear to it;
+    /// `old` is how loud and from where the sounds of before are asked for it.
+    Happens { what: &'static str, loud: f32, off: [f32; 3], old: (f32, [f32; 3]) },
     /// All songbirds there are round about, some ten times a second; who is missing has stopped.
     Songs { birds: [Option<Perch>; PERCHES] },
     /// `within_reach`, `carrying`, or nothing to pick up.
