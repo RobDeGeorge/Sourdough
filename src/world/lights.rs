@@ -90,6 +90,9 @@ impl Plugin for LightsPlugin {
     }
 }
 
+/// A fire burning lower than this, 1 being by night, throws no moving shadows.
+const EMBERS: f32 = 0.12;
+
 fn setup_sky_light(mut commands: Commands, area: Res<CurrentArea>) {
     commands.insert_resource(GlobalAmbientLight { brightness: 0.0, ..default() });
 
@@ -414,7 +417,9 @@ fn flicker(
             // Now painted.wesl lights it, from what was worked out before.
             light.intensity = 0.0;
         }
-        let shaded = near && ease.0 == 0 && !turn.fire_waits;
+        // By day it is embers in the sun: nobody sees what shadow they throw, and drawing it was a sixth of a picture's work.
+        let pale = blaze.0 < 0.05 && now.as_ref().is_some_and(|n| if f.alone { n.camp_fire() } else { n.lamps[f.lamp] } < EMBERS);
+        let shaded = near && ease.0 == 0 && !turn.fire_waits && !pale;
         if light.shadow_maps_enabled != shaded {
             light.shadow_maps_enabled = shaded;
         }

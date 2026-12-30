@@ -36,7 +36,7 @@ impl Page {
 
 const PAGES: [(Page, &str); 6] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Graphics, "graphics"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes")];
 
-const KEYS: [(&str, &str); 28] = [
+const KEYS: [(&str, &str); 29] = [
     ("W A S D", "Move"),
     ("Space", "Jump (up, when flying)"),
     ("F, or L", "The lamp you wear, or the ship's when aboard. Carrying something, F throws it"),
@@ -49,6 +49,7 @@ const KEYS: [(&str, &str); 28] = [
     ("E", "Use: doors, lamps, seats, oars, the ship's ladder"),
     ("Tab", "Walk, or fly about"),
     ("H", "Show or hide the map and the card"),
+    ("J", "See the world by its sounds, and as it is again"),
     ("P", "Show or hide the compass and coordinates"),
     ("Enter", "Talk to Claude, and see what it is doing"),
     ("T", "Console: type help for the commands"),

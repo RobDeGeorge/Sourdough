@@ -6,6 +6,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod again;
 mod area;
+#[cfg(not(target_arch = "wasm32"))]
+mod cores;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 mod autotest;
 mod graphics;
@@ -82,7 +84,7 @@ fn main() -> AppExit {
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        app.add_plugins((journal::JournalPlugin, world::rounds::RoundsPlugin));
+        app.add_plugins((cores::CoresPlugin, journal::JournalPlugin, world::rounds::RoundsPlugin));
         if world::offscreen::asked() {
             app.add_plugins(world::offscreen::OffscreenPlugin);
         }

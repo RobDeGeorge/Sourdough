@@ -110,6 +110,8 @@ pub enum ToGame {
 pub enum SoundView {
     /// The world lit by what sounds in it, so many times slower than it is.
     Sight { slow: f32 },
+    /// The same, on if it was off and off if it was on: the key J.
+    Turn,
     /// The rays of every sound, or only of those of this name.
     See { only: Option<String> },
     Off,

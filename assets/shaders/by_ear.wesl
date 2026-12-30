@@ -11,7 +11,7 @@ struct Told {
     world_from_clip: mat4x4<f32>,
     eye: vec4<f32>,  // where, and the time
     sea: vec4<f32>,  // how high it stands, how loud it is, metres a second that sound is shown to go, how many waves
-    rain: vec4<f32>, // how much; the wind; how many that never stop
+    rain: vec4<f32>, // how much; the wind; how many that never stop; how much of all this is seen, 1 all
     waves: array<Wave, 32>,
     // Falling and running water. `at`: where, how loud. `how`: half as loud so far off, how high it is, which of the maps, whether it falls
     steady: array<Wave, 5>,
@@ -20,6 +20,7 @@ struct Told {
 @group(0) @binding(1) var<uniform> told: Told;
 @group(0) @binding(2) var<storage, read> maps: array<f32>;  // how far it is to the first thing, 32 x 32 ways round each
 @group(0) @binding(3) var<storage, read> cover: array<f32>; // the rain's: how high the first thing under the sky stands
+@group(0) @binding(4) var plain: texture_2d<f32>;           // the world as the eye sees it
 
 const SIDE: i32 = 32;
 
@@ -96,6 +97,12 @@ fn rings(p: vec2<f32>, square: f32, t: f32, pixel: f32) -> f32 {
 
 @fragment
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let heard = by_ear(in);
+    if told.rain.w >= 1.0 { return heard; }
+    return mix(textureLoad(plain, vec2<i32>(in.position.xy), 0), heard, told.rain.w);
+}
+
+fn by_ear(in: FullscreenVertexOutput) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(depth));
     let at = vec2<i32>(in.position.xy);
     let here = place(at, size);
