@@ -499,7 +499,7 @@ fn wield(
         let way = (edge[2] - before[2]).normalize_or(*camera.forward());
         let strikes = Struck { body, at: place, push: way * hard };
         struck.write(strikes);
-        blows.write(strikes.blow(if tool.name == "Hammer" { super::By::Hammer } else { super::By::Sword }));
+        blows.write(strikes.blow(if carried.name == "Hammer" { super::By::Hammer } else { super::By::Sword }));
         let (gain, from) = heard(&camera, place, 9.0);
         let mut say = |what: &'static str, loud: f32| _ = ui.write(ToUi::Sound { what, gain: gain * loud, way: from });
         if let Ok((mut thing, mut forces)) = things.get_mut(body) {
