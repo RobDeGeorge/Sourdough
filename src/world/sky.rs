@@ -13,6 +13,7 @@ use super::air::Air;
 use super::day::Now;
 use super::moons::{self, Moon};
 use super::pseudo_rand;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -156,7 +157,7 @@ fn setup_sky(
         air: Air::of(&area),
     });
     commands.spawn((
-        InArea,
+        (InArea, Layer::Sky),
         NotShadowCaster,
         Mesh3d(meshes.add(Sphere::new(340.0).mesh().uv(48, 24).scaled_by(Vec3::splat(-1.0)))),
         MeshMaterial3d(dome.clone()),
@@ -169,7 +170,7 @@ fn setup_sky(
     let ball = meshes.add(Sphere::new(1.0).mesh().uv(32, 16));
     for vesper in [false, true] {
         commands.spawn((
-            InArea,
+            (InArea, Layer::Sky),
             HidesStars { vesper },
             NotShadowCaster,
             NoFrustumCulling,
@@ -210,7 +211,7 @@ fn setup_sky(
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, tints)
         .with_inserted_indices(Indices::U32(faces));
     commands.spawn((
-        InArea,
+        (InArea, Layer::Sky),
         Stars,
         SkyFollower,
         NotShadowCaster,

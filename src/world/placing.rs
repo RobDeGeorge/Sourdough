@@ -21,6 +21,7 @@ use super::day::Now;
 use super::origin::Origin;
 use super::tiles::brush::{Brush, Kind};
 use super::things::{Placed, Put, Shell, Thing, is_land};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::{ToGame, ToUi};
 use crate::player::{CameraSystems, IntentSystems, Player, PlayerCamera, PlayerIntent};
@@ -378,7 +379,7 @@ fn show(
         // Of the dark ones only the far sides are drawn: a rim round the bright.
         let paints = [paint(Color::linear_rgb(2.0, 0.95, 0.2), Face::Back), paint(Color::linear_rgb(0.012, 0.008, 0.005), Face::Front)].map(|p| looks.add(p));
         for (edge, dark) in (0..12).flat_map(|e| [(e, false), (e, true)]) {
-            commands.spawn((InArea, Frame { edge, dark }, Name::new("Build_Frame"), Mesh3d(beam.clone()), MeshMaterial3d(paints[dark as usize].clone()), NotShadowCaster, Transform::default(), Visibility::Hidden));
+            commands.spawn(((InArea, Layer::Things), Frame { edge, dark }, Name::new("Build_Frame"), Mesh3d(beam.clone()), MeshMaterial3d(paints[dark as usize].clone()), NotShadowCaster, Transform::default(), Visibility::Hidden));
         }
         return;
     }

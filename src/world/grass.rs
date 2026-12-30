@@ -19,6 +19,7 @@ use super::herbs::{Bed, Footing, HerbRecipe, Herbs, patchy};
 use super::mullein::{LEAF, Mullein, MulleinRecipe};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::graphics::{Graphics, Much};
 use crate::recipes::Recipe;
@@ -375,13 +376,13 @@ fn grow(
     info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
     let paint = flowers::paint(&area, &mut painted);
     for (mesh, at, seen, close) in flowers::pieces(&flowers, &area.recipes.flowers, f32::MAX) {
-        let mut part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), Transform::from_translation(at), seen));
+        let mut part = commands.spawn(((InArea, Layer::Grass), NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint.clone()), Transform::from_translation(at), seen));
         if let Some(close) = close {
             part.insert(close);
         }
     }
     let paints = GrassPaint::new(&area, &mut painted, &switches);
-    let parts = grown.pieces(&paints).map(|(mesh, paint, at, seen, _)| commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id()).collect();
+    let parts = grown.pieces(&paints).map(|(mesh, paint, at, seen, _)| commands.spawn(((InArea, Layer::Grass), NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id()).collect();
     commands.entity(ready.entity).insert(Lawn { thick, taken: Arc::new(taken), paints, parts, old: vec![], coming: None, left: vec![], fresh: vec![] });
     let material = painted.add(Painted {
         // How much light goes through is for painted.wesl to say; here only that some does.
@@ -407,7 +408,7 @@ fn grow(
             let shape = stand(&plants, middle, simple, recipe);
             drawn += shape.indices().map_or(0, Indices::len) / 3;
             let mut one = commands.spawn((
-                InArea,
+                (InArea, Layer::Grass),
                 TransmittedShadowReceiver,
                 Mesh3d(meshes.add(shape)),
                 MeshMaterial3d(material.clone()),
@@ -484,7 +485,7 @@ fn regrow(mut commands: Commands, mut lawns: Query<(&Shaped, &mut Lawn)>, mut me
         let mut handed = 0;
         while handed < super::grove::HANDED && let Some((mesh, paint, at, seen, _)) = lawn.left.pop() {
             handed += mesh.count_vertices();
-            lawn.fresh.push(commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen, Visibility::Hidden)).id());
+            lawn.fresh.push(commands.spawn(((InArea, Layer::Grass), NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen, Visibility::Hidden)).id());
         }
     }
 }
