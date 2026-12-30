@@ -113,11 +113,16 @@ pub fn sift(mut sieve: ResMut<Sieve>, area: Res<CurrentArea>, firm: Firm, query:
         // To and fro, or the land has to come anew at the end of each row.
         sieve.squares = (0..long).flat_map(|j| (0..wide).map(move |i| (if j % 2 == 0 { i } else { wide - 1 - i }, j))).map(|(i, j)| Vec2::new(b.min_x, b.min_z) + (Vec2::new(i as f32, j as f32) + 0.5) * WIDE).collect();
         println!("{} squares of {WIDE} m, a walker every {} m", sieve.squares.len(), sieve.every);
+        // For many machines at once, each with its share: up to this one, which is no longer walked.
+        if let Ok(to) = std::env::var("MINDTIDE_SIEVE_TO") {
+            sieve.squares.truncate(to.parse().expect("MINDTIDE_SIEVE_TO is a number of squares"));
+            println!("walked from {} to {}", sieve.at, sieve.squares.len());
+        }
     }
     let Some(&middle) = sieve.squares.get(sieve.at) else {
         let [walked, blocked, fell, late] = sieve.count;
         println!("SIEVE {walked} walkers, {fell} fell through; {blocked} places were taken, {late} squares never came");
-        exit.write(if fell == 0 { AppExit::Success } else { AppExit::error() });
+        exit.write(if fell == 0 && late == 0 { AppExit::Success } else { AppExit::error() });
         return;
     };
     let high = Vec3::new(middle.x, 60.0, middle.y);
