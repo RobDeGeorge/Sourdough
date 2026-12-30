@@ -81,7 +81,8 @@ const FLAT: f32 = 0.004;
 const FELT: f32 = 0.4;
 /// What a blast gives a thing the size of a crate, of all it has.
 const CATCHES: f32 = 0.002;
-/// Hoops are solid discs to the physics, with staves inside them: pieces that carry this do not meet each other.
+/// Hoops are solid discs to the physics, with staves inside them: they meet everything but the other pieces. They are on this layer
+/// alone, for one that two things share is enough for them to meet; so a hoop cannot be picked up.
 const HOOPS: LayerMask = LayerMask(1 << 9);
 
 /// Something broke, for the sounds (claude-5).
@@ -425,11 +426,7 @@ fn suffer(
             };
             let_go(&mut commands, body, set, vec![(part, piece.shape.clone(), piece.bounds)], weighs);
             commands.entity(body).insert((LinearVelocity(go), AngularVelocity(turns)));
-            if piece.hoop {
-                commands.entity(part).insert(CollisionLayers::new(LOOSE | HOOPS, LayerMask::ALL));
-            } else {
-                commands.entity(part).insert(CollisionLayers::new(LOOSE, LayerMask(!HOOPS.0)));
-            }
+            commands.entity(part).insert(meets(piece.hoop));
         }
         // What stood on it or leaned against it falls.
         let near = loose.half().length() + 1.2;
@@ -445,6 +442,10 @@ fn suffer(
         ui.write(ToUi::Knock { stone: kind.stuff != Stuff::Wood, mass: mass.0, force: 0.6 + 0.4 * force, off: off.to_array(), old: ("knock_heavy", gain, off.normalize_or_zero().to_array()) });
         commands.queue(move |world: &mut World| away(world, thing));
     }
+}
+
+fn meets(hoop: bool) -> CollisionLayers {
+    if hoop { CollisionLayers::new(HOOPS, LayerMask::ALL) } else { CollisionLayers::new(LOOSE, LayerMask(!HOOPS.0)) }
 }
 
 /// Far off, or behind whoever looks.
@@ -621,6 +622,13 @@ mod tests {
         run(&mut app, 30);
         assert!(pieces(&mut app).is_empty() && app.world().get::<ColliderDisabled>(part).is_none());
         assert!(app.world().get::<Loose>(thing).is_some() && app.world().get::<Transform>(thing).unwrap().translation.length() < 0.6);
+    }
+
+    #[test]
+    fn a_hoop_does_not_throw_the_staves_apart() {
+        let (hoop, stave, ground) = (meets(true), meets(false), CollisionLayers::default());
+        assert!(!hoop.interacts_with(stave) && stave.interacts_with(stave));
+        assert!(hoop.interacts_with(ground) && stave.interacts_with(ground));
     }
 
     #[test]

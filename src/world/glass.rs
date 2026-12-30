@@ -43,7 +43,7 @@ pub(super) struct GlassMaterial {
 /// Colouring what is behind it, or shining.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Wall {
+pub(super) struct Wall {
     colours: bool,
 }
 
