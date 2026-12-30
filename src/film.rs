@@ -25,6 +25,8 @@ use crate::player::{CameraSystems, EYE_HEIGHT, MoveMode, PlayerCamera};
 use crate::state::AppState;
 use crate::world::flight::{Craft, Footing, between};
 use crate::world::offscreen::Picture;
+use crate::world::portal::Portal;
+use crate::world::see_through::Portals;
 use crate::world::stage::{Actor, Stage};
 use crate::world::tiles::Behind;
 use crate::world::werewolf::{Call, Called};
@@ -136,6 +138,10 @@ struct Shot {
     sparks: Vec<[f32; 5]>,
     #[serde(default)]
     dust: Vec<[f32; 5]>,
+    /// From that second on: the blue one and the orange one, each its middle and the way it looks out of its wall; `null`
+    /// shuts them. Those in floor and ceiling lie along x.
+    #[serde(default)]
+    portals: Vec<(f32, Option<[[[f32; 3]; 2]; 2]>)>,
 }
 
 #[derive(Deserialize)]
@@ -584,7 +590,7 @@ impl Plugin for FilmPlugin {
 
 /// Next picture: which one it is, and what happens in it. The world stands still while something cannot be drawn yet.
 fn direct(
-    (mut set, mut clock, mut stage, mut wolf): (ResMut<Set>, ResMut<TimeUpdateStrategy>, ResMut<Stage>, ResMut<Called>),
+    (mut set, mut clock, mut stage, mut wolf, mut open): (ResMut<Set>, ResMut<TimeUpdateStrategy>, ResMut<Stage>, ResMut<Called>, ResMut<Portals>),
     (mut ask, mut ui, mut exit): (MessageWriter<ToGame>, MessageWriter<ToUi>, MessageWriter<AppExit>),
     (mut splashes, mut bursts, mut dusts): (MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>),
     behind: Res<Behind>,
@@ -651,6 +657,11 @@ fn direct(
     while let Some((_, what)) = shot.asks.get(set.asked).filter(|a| a.0 <= now) {
         ask.write(what.clone());
         set.asked += 1;
+    }
+    let two = shot.portals.iter().rfind(|p| p.0 <= now).and_then(|p| p.1);
+    let two = two.map_or([None; 2], |two| two.map(|[at, out]| Some(Portal::on(at.into(), out.into(), Vec3::X))));
+    if open.0 != two {
+        open.0 = two;
     }
     let mut call = shot.wolf.iter().rfind(|w| w.0 <= now).and_then(|w| w.1.clone());
     if let Some(prowl) = shot.prowls.iter().rfind(|p| (p.from..p.to).contains(&now)) {
