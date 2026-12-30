@@ -322,7 +322,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     }
 
     // Lamps draw long wavering streaks towards you.
-    for (var i = 0; i < 24; i++) {
+    for (var i = 0; i < i32(air.reached_all.y); i++) {
         let tint = air.lamp_colors[i];
         if tint.w == 0.0 { break; }
         if air.lamps[i].w <= 0.0 { continue; }

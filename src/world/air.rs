@@ -61,7 +61,7 @@ pub struct Air {
     pub reached: Vec4,
     /// Which lamps, and from bit `MAX_LAMPS` on which windows, throw light on each square. All others cost nothing there.
     pub reached_by: [UVec4; SQUARES * SQUARES / 4],
-    /// x: lamps somebody carries about and has put down, asked for everywhere. They are not in the squares.
+    /// x: lamps somebody carries about and has put down, asked for everywhere. They are not in the squares. y: `count_burning`.
     pub reached_all: UVec4,
     /// How far each lamp is lit, four to a row: for its glass.
     pub lamp_lit: [Vec4; MAX_LAMPS / 4],
@@ -101,6 +101,12 @@ impl Air {
         }
         self.moon.w = own.2;
         self.reached_all = own.3;
+        self.count_burning();
+    }
+
+    /// Up to where in the list lamps burn. By day none does, and whoever sums up their light for each dot need not even ask.
+    fn count_burning(&mut self) {
+        self.reached_all.y = self.lamps.iter().rposition(|l| l.w > 0.0).map_or(0, |last| last as u32 + 1);
     }
 
     /// A lamp somebody carries now stands at a place and gives so much; nothing while the hand has it or it is out.
@@ -108,6 +114,7 @@ impl Air {
         if let (Some(l), Some(g)) = (self.lamps.get_mut(lamp), self.lamp_lights.get_mut(lamp)) {
             (*l, *g) = (place, gives);
             self.reached_all.x = self.reached_all.x & !(1 << lamp) | ((gives.w != 0.0) as u32) << lamp;
+            self.count_burning();
         }
     }
 
@@ -245,6 +252,7 @@ impl Air {
             dry: super::rain::dry(),
         };
         air.map_reach();
+        air.count_burning();
         air
     }
 }
@@ -253,16 +261,38 @@ impl Air {
 mod tests {
     use super::*;
 
-    /// Whatever a lamp or a window can light must be in the squares, or its light would end along a straight line.
-    #[test]
-    fn no_lamp_is_missing_where_it_reaches() {
+    fn cove() -> CurrentArea {
         fn read<T: serde::de::DeserializeOwned>(name: &str) -> T {
             let path = format!("{}/assets/areas/twinmoon_cove/{name}", env!("CARGO_MANIFEST_DIR"));
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
         }
         let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
         let spawn = *layout.spawns.values().next().unwrap();
-        let area = CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() };
+        CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() }
+    }
+
+    #[test]
+    fn no_burning_lamp_is_left_out() {
+        let area = cove();
+        let at = |hour| Air::at(&area, &Now::at(0, hour, default(), &area));
+        let (noon, night) = (at(12.0), at(23.5));
+        let burning = |air: &Air| air.lamps.iter().rposition(|l| l.w > 0.0).map_or(0, |last| last as u32 + 1);
+        assert!(night.reached_all.y > 1 && noon.reached_all.y < night.reached_all.y, "{} by day, {} by night", noon.reached_all.y, night.reached_all.y);
+        // One that somebody carries, put down by day; then the evening comes, and then it is taken up again.
+        let free = (0..MAX_LAMPS).rev().find(|i| night.lamp_lights[*i].w == 0.0).unwrap();
+        let mut air = noon;
+        air.set_down(free, Vec4::new(1.0, 2.0, 3.0, 0.8), Vec4::new(1.0, 1.0, 1.0, 9.0));
+        assert_eq!(air.reached_all.y, free as u32 + 1);
+        air.turn_to(&night);
+        assert_eq!((air.reached_all.y, air.lamps[free].w), (burning(&air), 0.8));
+        air.set_down(free, Vec4::ZERO, Vec4::ZERO);
+        assert_eq!(air.reached_all.y, burning(&air));
+    }
+
+    /// Whatever a lamp or a window can light must be in the squares, or its light would end along a straight line.
+    #[test]
+    fn no_lamp_is_missing_where_it_reaches() {
+        let area = cove();
         let air = Air::at(&area, &Now::at(0, 23.5, default(), &area));
         let asked = |p: Vec2| {
             let at = (p - air.reached.xy()) * air.reached.zw();

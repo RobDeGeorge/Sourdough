@@ -5,7 +5,7 @@ import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
 @if(VIEW_TRANSMISSION_TEXTURE)
 import bevy_pbr::render::mesh_view_bindings::view_transmission_texture;
-import super::air::{air, eye_under, open_water, sky_at, through_air, through_haze, lamps_between, through_sea, rain_rings, rained_on};
+import super::air::{air, eye_under, open_water, sky_at, through_air, haze_between, hazed_by, lamps_between, through_sea, rain_rings, rained_on};
 import super::bed::{bed_from, corner, noise2, some};
 import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
 
@@ -274,7 +274,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if dark > 0.0 {
         // Black water: what little it shows is a lamp's light, broken by the ripples of a drop.
         var spark = vec3<f32>(0.0);
-        for (var i = 0; i < 24; i++) {
+        for (var i = 0; i < i32(air.reached_all.y); i++) {
             if air.lamps[i].w <= 0.0 { continue; }
             let to_lamp = air.lamps[i].xyz - p;
             let d2 = dot(to_lamp, to_lamp);
@@ -290,8 +290,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let uneven = 0.5 + 0.5 * noise2(rim_place(p) * 6.0 + 2.0);
         color *= mix(1.0, mix(0.38, 1.0, smoothstep(0.01, 0.07 + 0.07 * uneven, depth)), shore_pool);
     }
+    // Up to three colours of one place go through the same air: it is worked out once.
     let lamps = lamps_between(p, eye);
-    color = min(through_haze(color, p, eye) + lamps, vec3<f32>(60.0));
+    let under_water = eye_under(p);
+    var haze = vec4<f32>(0.0);
+    if under_water <= 0.0 { haze = haze_between(p, eye); }
+    color = airy(color, p, eye, under_water, haze, lamps);
 
     // Gone before the sea begins, whatever the tide.
     let above = smoothstep(-0.03, 0.10, p.y - air.sky[0].w);
@@ -309,7 +313,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let has_colour = mix(1.0, smoothstep(0.0, 0.17, laps), pond);
     if has_colour < 1.0 {
-        let wet = min(through_haze(vec3<f32>(0.030, 0.025, 0.017) * air.hour.y, p, eye) + lamps, vec3<f32>(60.0));
+        let wet = airy(vec3<f32>(0.030, 0.025, 0.017) * air.hour.y, p, eye, under_water, haze, lamps);
         color = mix(wet * (1.0 - fresnel) + color * fresnel, color, has_colour);
     }
     let edge = mix(smoothstep(0.0, 0.045 - 0.02 * pond, laps + wander - 0.015 * runs), 1.0, falling);
@@ -333,9 +337,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let film = soaked(p.xz + air.origin.xz, depth) * runs * above * seen_above;
     if film <= 0.0 { return vec4<f32>(color, covers); }
     // Under the thin edge of the water and beside it: earth, dark with wet, that keeps a little of the sky.
-    let earth = min(through_haze(vec3<f32>(0.020, 0.016, 0.010) * air.hour.y + sky_at(vec3<f32>(0.0, 1.0, 0.0)) * 0.012, p, eye) + lamps, vec3<f32>(60.0));
+    let earth = airy(vec3<f32>(0.020, 0.016, 0.010) * air.hour.y + sky_at(vec3<f32>(0.0, 1.0, 0.0)) * 0.012, p, eye, under_water, haze, lamps);
     let all = covers + film * (1.0 - covers);
     return vec4<f32>((color * covers + earth * film * (1.0 - covers)) / max(all, 0.001), all);
+}
+
+// `through_air` in air.wesl, for who has the haze and the light in it already.
+fn airy(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, under_water: f32, haze: vec4<f32>, lamps: vec3<f32>) -> vec3<f32> {
+    if under_water > 0.0 { return through_sea(color, at, eye, under_water); }
+    return min(hazed_by(color, haze) + lamps, vec3<f32>(60.0));
 }
 
 // As in ocean.wesl: straight up a window with the whole sky in it, and round that a mirror of the deep.
