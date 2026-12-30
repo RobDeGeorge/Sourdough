@@ -31,13 +31,15 @@ pub struct Sieve {
     count: [usize; 4],
     /// Places where land is drawn above the sea and nothing solid is there.
     holes: usize,
+    /// The same, where it is left out on purpose and there is a floor below.
+    cut: usize,
 }
 
 pub fn wanted() -> Option<Sieve> {
     let every: f32 = std::env::var("MINDTIDE_SIEVE").ok()?.parse().expect("MINDTIDE_SIEVE is a distance in metres");
     // One that was stopped goes on where it was: the number of its last line of squares.
     let from = std::env::var("MINDTIDE_SIEVE_FROM").map_or(0, |n| n.parse().expect("MINDTIDE_SIEVE_FROM is a number of squares"));
-    Some(Sieve { every, squares: vec![], at: from, ready: 0, waited: 0, count: [0; 4], holes: 0 })
+    Some(Sieve { every, squares: vec![], at: from, ready: 0, waited: 0, count: [0; 4], holes: 0, cut: 0 })
 }
 
 #[derive(Resource)]
@@ -123,6 +125,7 @@ pub fn sift(mut sieve: ResMut<Sieve>, area: Res<CurrentArea>, firm: Firm, query:
     }
     let Some(&middle) = sieve.squares.get(sieve.at) else {
         let [walked, blocked, fell, late] = sieve.count;
+        println!("{} places are left out of the land for the well or a cave, with a floor below", sieve.cut);
         println!("SIEVE {walked} walkers, {fell} fell through; {blocked} places were taken, {late} squares never came, {} holes", sieve.holes);
         exit.write(if fell == 0 && late == 0 && sieve.holes == 0 { AppExit::Success } else { AppExit::error() });
         return;
@@ -149,6 +152,12 @@ pub fn sift(mut sieve: ResMut<Sieve>, area: Res<CurrentArea>, firm: Firm, query:
         let Some(hit) = space.cast_ray_predicate(from, Dir3::NEG_Y, 800.0, true, &filter, &land) else {
             // Sea, or a hole: only the land's own data can say.
             if let Some(high) = firm.drawn(from).filter(|high| *high > sea) {
+                // The well's shaft and the mouth of the cave are cut out of the land, and have a floor of their own.
+                let floor = space.cast_ray(from.with_y(high + 0.3).into(), Dir3::NEG_Y, 40.0, true, &filter);
+                if firm.cut(from) && floor.is_some() {
+                    sieve.cut += 1;
+                    continue;
+                }
                 sieve.holes += 1;
                 if sieve.holes <= 20 {
                     println!("HOLE at {:.2}: the land is drawn there, and nothing is solid", from.with_y(high));
