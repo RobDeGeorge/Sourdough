@@ -168,6 +168,8 @@ impl Hood {
 
 /// What is left from one sample to the next of what fades: it is 20 dB down in an eighth of a second.
 const FADES: f32 = 0.9996;
+/// Added for each sample while it comes back: a fiftieth of a second.
+const RISES: f32 = 0.001;
 
 /// One of them on the sound card's thread, as a guest of the engine.
 struct Plays {
@@ -180,6 +182,7 @@ struct Plays {
     /// As in `Told`, and how loud it still is while it fades.
     over: u32,
     fades: Option<f32>,
+    rises: bool,
     goes: bool,
     told: Arc<Told>,
 }
@@ -190,7 +193,7 @@ impl Plays {
         let patch = Patch::read(made.file)?;
         player.load(&if made.lean { patch.outside() } else { patch });
         let hood = made.ship.then_some(Hood { rate, at: 16000.0, kept: [[0.0; 2]; 2] });
-        Ok(Self { player, made, hood, struck: 0, missed: 0, over: 0, fades: None, goes: false, told })
+        Ok(Self { player, made, hood, struck: 0, missed: 0, over: 0, fades: None, rises: false, goes: false, told })
     }
 }
 
@@ -202,15 +205,20 @@ impl Guest for Plays {
         for (name, to) in self.made.turns.iter().zip(&told.turns) {
             player.input(name, to.get());
         }
-        if struck != self.struck {
-            (self.struck, self.missed) = (struck, struck);
-            self.fades = None;
-            player.start(0.0, 1.0);
-        }
+        // Before the blow: what ended while nobody listened must not fade the next one.
         let over = told.over.load(Acquire);
         if over != self.over {
             self.over = over;
-            self.fades = player.sounds().then_some(1.0);
+            (self.fades, self.rises) = (player.sounds().then_some(1.0), false);
+        }
+        if struck != self.struck {
+            (self.struck, self.missed) = (struck, struck);
+            // Struck while it fades: it comes back in a glide, for a jump would click.
+            self.rises = player.sounds();
+            if !self.rises {
+                self.fades = None;
+            }
+            player.start(0.0, 1.0);
         }
         if goes != self.goes {
             self.goes = goes;
@@ -232,16 +240,20 @@ impl Guest for Plays {
             }
             if let Some(still) = &mut self.fades {
                 for (l, r) in l.iter_mut().zip(r.iter_mut()) {
-                    *still *= FADES;
+                    *still = if self.rises { (*still + RISES).min(1.0) } else { *still * FADES };
                     (*l, *r) = (*l * *still, *r * *still);
                 }
             }
             left.iter_mut().zip(l).for_each(|(to, v)| *to += *v);
             right.iter_mut().zip(r).for_each(|(to, v)| *to += *v);
         }
-        if self.fades.is_some_and(|still| still < 1e-4) {
-            self.fades = None;
-            player.cut();
+        match self.fades {
+            Some(still) if self.rises && still >= 1.0 => self.fades = None,
+            Some(still) if !self.rises && still < 1e-4 => {
+                self.fades = None;
+                player.cut();
+            }
+            _ => {}
         }
     }
 
@@ -759,6 +771,25 @@ mod tests {
         let at = |a: f32, b: f32| level(&l[(a * RATE as f32) as usize..(b * RATE as f32) as usize]);
         println!("before {:.1}, after {:.1}, the next {:.1}", at(2.0, 2.5), at(3.2, 3.9), at(6.0, 7.5));
         assert!(at(3.2, 3.9) < -80.0 && at(2.0, 2.5) > -60.0 && at(6.0, 7.5) > -60.0);
+    }
+
+    /// It had ended by itself, and nobody listened, when the tree lay: that must not take the next one's fall.
+    #[test]
+    fn a_fall_that_was_over_does_not_fade_the_next() {
+        let play = |ends: Option<f32>| heard(9.0, move |t, b| {
+            if t == 0.5 || t == 5.0 {
+                b.bench.tells("tree_falls", [0.5, if t == 0.5 { 0.0 } else { 1.0 }]);
+                assert!(b.happens("tree_falls", 0.8, AHEAD, t as f64));
+            }
+            if ends == Some(t) {
+                b.bench.ends("tree_falls");
+            }
+        });
+        let at = |l: &[f32], a: f32, b: f32| level(&l[(a * RATE as f32) as usize..(b * RATE as f32) as usize]);
+        let ([with, _], [without, _]) = (play(Some(4.5)), play(None));
+        println!("the next one: {:.1}, and with nothing ended before it {:.1}", at(&with, 6.0, 8.5), at(&without, 6.0, 8.5));
+        assert!(at(&without, 4.0, 4.5) < -80.0, "the first is over by itself");
+        assert!(at(&with, 6.0, 8.5) > -60.0 && (at(&with, 6.0, 8.5) - at(&without, 6.0, 8.5)).abs() < 3.0);
     }
 
     /// The groan and the air last as long as the tree falls, and a large one is deeper when it lands.
