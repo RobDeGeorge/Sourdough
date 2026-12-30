@@ -67,13 +67,16 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let turn = (atan((last - nearest) / off) - turn0) / f32(STEPS);
     let shift = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715))));
     let t = globals.time * 0.25;
+    // In the open nothing cuts it, and it runs out by itself.
+    let cut_short = 1.0 - smoothstep(0.80, 1.0, stop / long);
     var sum = 0.0;
     for (var i = 0; i < STEPS; i++) {
         let on = nearest + off * tan(turn0 + (f32(i) + shift) * turn);
         let p = w + dir * on;
         let r = max(length(p), 0.05);
         let x = clamp((dot(p, aim) / r - edge) / (1.0 - edge), 0.0, 1.0);
-        let end = 1.0 - smoothstep(0.35, 1.0, r / long);
+        // Where something solid stops it, it thins out before that: cut off there it hung in the air as a bright box (seen in note 94).
+        let end = (1.0 - smoothstep(0.35, 1.0, r / long)) * (1.0 - cut_short * smoothstep(0.62, 1.0, dot(p, aim) / stop));
         let q = (p + shine.lamp.xyz) * 0.16;
         let mist = 0.8 + 0.2 * sin(q.x * 1.3 + t + sin(q.z * 0.9 - t * 0.7) * 1.5) * cos(q.y * 1.9 + q.z * 0.6 + t);
         sum += x * x * (0.6 + 0.4 * x) * pow(r, 0.75) * end * mist;

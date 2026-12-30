@@ -22,6 +22,7 @@ use super::herbs::patchy;
 use super::lights::SHADOW_ONLY;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::recipes::Recipe;
 use crate::switches::Switches;
@@ -431,7 +432,7 @@ fn grow(
             // thing about it. Under trees nobody misses the shadow a few steps away.
             if simple == 1 && recipe.shadow {
                 commands.spawn((
-                    InArea,
+                    (InArea, Layer::Plants),
                     Mesh3d(mesh.clone()),
                     MeshMaterial3d(material.clone()),
                     Transform::from_translation(middle),
@@ -440,7 +441,7 @@ fn grow(
                 ));
             }
             commands.spawn((
-                InArea,
+                (InArea, Layer::Plants),
                 Mesh3d(mesh),
                 MeshMaterial3d(material.clone()),
                 Transform::from_translation(middle),

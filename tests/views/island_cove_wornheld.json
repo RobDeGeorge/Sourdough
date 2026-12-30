@@ -1,0 +1,98 @@
+[
+ {
+  "name": "gun-day",
+  "pos": [
+   -72.4,
+   46.4,
+   158.4
+  ],
+  "target": [
+   -79,
+   44,
+   150
+  ],
+  "hour": 18.2,
+  "sword": "Portal_Gun held",
+  "worn": true
+ },
+ {
+  "name": "gun-night",
+  "pos": [
+   -14.5,
+   6,
+   201
+  ],
+  "target": [
+   -16,
+   5.2,
+   190
+  ],
+  "hour": 23,
+  "sword": "Portal_Gun held",
+  "worn": true
+ },
+ {
+  "name": "hammer-day",
+  "pos": [
+   -72.4,
+   46.4,
+   158.4
+  ],
+  "target": [
+   -79,
+   44,
+   150
+  ],
+  "hour": 18.2,
+  "sword": "Hammer held",
+  "worn": true
+ },
+ {
+  "name": "hammer-night",
+  "pos": [
+   -14.5,
+   6,
+   201
+  ],
+  "target": [
+   -16,
+   5.2,
+   190
+  ],
+  "hour": 23,
+  "sword": "Hammer held",
+  "worn": true
+ },
+ {
+  "name": "rifle-day",
+  "pos": [
+   -72.4,
+   46.4,
+   158.4
+  ],
+  "target": [
+   -79,
+   44,
+   150
+  ],
+  "hour": 18.2,
+  "sword": "Laser_Rifle held",
+  "worn": true
+ },
+ {
+  "name": "rifle-night",
+  "pos": [
+   -14.5,
+   6,
+   201
+  ],
+  "target": [
+   -16,
+   5.2,
+   190
+  ],
+  "hour": 23,
+  "sword": "Laser_Rifle held",
+  "worn": true
+ }
+]

@@ -125,8 +125,8 @@ impl Around for Walls<'_, '_> {
         let (from, way) = (Vec3::from(from), Vec3::from(way));
         let ahead = Dir3::new(way).ok()?;
         let filter = SpatialQueryFilter::from_excluded_entities(self.me.iter()).with_mask(!LOOSE);
-        let solid = self.space.cast_ray(from, ahead, far, true, &filter);
-        // The sea is no solid thing, and still it throws sound back.
+        let solid = self.space.cast_ray(from, ahead, far, false, &filter);
+        // From inside something, the cockpit, its far wall counts. The sea is no solid thing, and still it throws sound back.
         let level = self.sea.level().unwrap_or(f32::NEG_INFINITY);
         let to_sea = (level - from.y) / way.y;
         let wet = (from.y > level && to_sea > 0.0 && to_sea < solid.map_or(far, |s| s.distance)).then_some(to_sea).filter(|d| self.sea.here(from + way * *d).is_some());

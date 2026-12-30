@@ -38,6 +38,12 @@ pub const LOOSE: LayerMask = LayerMask(1 << 1);
 /// Things that stand in the way but give when pushed.
 pub const MOVABLE: LayerMask = LayerMask(1 << 2);
 
+/// All that a blow, a shot or a bolt meets: whatever somebody walks against, and what lies about as well. Everybody who
+/// strikes or shoots asks here. They once named the layers they knew, and went through the ship and the boats.
+pub fn met_by_blows(me: Entity) -> SpatialQueryFilter {
+    SpatialQueryFilter::from_excluded_entities([me])
+}
+
 pub fn body_collider() -> Collider {
     Collider::capsule(BODY_RADIUS, BODY_HEIGHT - 2.0 * BODY_RADIUS)
 }
@@ -201,7 +207,7 @@ impl Solids<'_, '_, '_> {
 
     /// Slide along whatever is in the way. With `wall_steep`, slopes too steep
     /// to walk act as upright walls, so pushing at one does not climb it.
-    pub(super) fn slide(&self, from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
+    pub(crate) fn slide(&self, from: Vec3, vel: Vec3, dt: Duration, wall_steep: bool) -> (Vec3, Vec3) {
         self.slide_past(&[], from, vel, dt, wall_steep)
     }
 
@@ -396,6 +402,20 @@ pub(crate) mod tests {
             app.update();
         }
         app
+    }
+
+    /// Whatever kind of thing stops somebody walking, a blade does not go through it: the ship, the boats, a crate, a wall.
+    #[test]
+    fn a_blow_meets_all_that_one_walks_against() {
+        let mut world = World::new();
+        let [me, thing] = [world.spawn_empty().id(), world.spawn_empty().id()];
+        let (walks, blow) = (SpatialQueryFilter::from_excluded_entities([me]), met_by_blows(me));
+        for bit in 0..32 {
+            let layers = CollisionLayers::new(LayerMask(1 << bit), LayerMask::ALL);
+            assert_eq!(walks.test(thing, layers), blow.test(thing, layers), "layer {bit}");
+            assert!(blow.test(thing, layers), "layer {bit}");
+        }
+        assert!(!blow.test(me, CollisionLayers::default()), "nobody strikes themselves");
     }
 
     #[test]

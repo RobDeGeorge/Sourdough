@@ -33,6 +33,8 @@ const HIGH: usize = 5;
 pub struct Main;
 #[derive(Component)]
 pub struct Left;
+#[derive(Component)]
+pub struct Body;
 /// A window that is there on some pages only.
 #[derive(Component)]
 pub struct Side(&'static [Page]);
@@ -53,6 +55,9 @@ pub enum Fact {
     About,
     Costs,
     Theme,
+    /// The line of the page "dev" that is chosen, and what it is.
+    Tool,
+    What,
 }
 #[derive(Component)]
 pub struct Block {
@@ -105,6 +110,7 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     let column = |commands: &mut Commands| commands.spawn((ChildOf(body), Node { flex_direction: FlexDirection::Column, row_gap: px(8), flex_shrink: 0.0, ..default() })).id();
     let left = column(commands);
     commands.entity(left).insert(Left);
+    commands.entity(body).insert(Body);
     let main = window(commands, left, "menu", true, default());
     commands.entity(main).insert(Main);
     commands.spawn((
@@ -119,7 +125,10 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
         window(commands, holder, title, false, node)
     };
     let keys = side(commands, left, "keys", &[Page::Main, Page::Settings, Page::Graphics], default());
-    told(commands, keys, &[("↑ ↓", " choose   "), ("← →", " change   "), ("1-6", " pages")]);
+    let dev_keys = side(commands, left, "keys", &[Page::Dev], default());
+    told(commands, dev_keys, &[("↑ ↓", " choose   "), ("enter", " does it   "), ("← →", " change")]);
+    told(commands, dev_keys, &[("letters", " look for something in an open part   "), ("F1", " closes")]);
+    told(commands, keys, &[("↑ ↓", " choose   "), ("← →", " change   "), ("1-7", " pages")]);
     told(commands, keys, &[("mouse", " does it all   "), ("esc", " resumes")]);
 
     let right = column(commands);
@@ -144,7 +153,7 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     swatches(commands, theme, 48.0, 26.0);
     commands.spawn((ChildOf(theme), words("Menus, map, card and compass wear it", 13.0, muted()), Node { margin: UiRect::top(px(8)), ..default() }));
 
-    let speed = side(commands, right, "speed", &[Page::Graphics], Node { width: px(400), ..default() });
+    let speed = side(commands, right, "speed", &[Page::Graphics, Page::Dev], Node { width: px(400), ..default() });
     commands.spawn((ChildOf(speed), Fact::Spark, Text::new(""), font(14.0), TextColor(palette()[3]), TextLayout::no_wrap(), LineHeight::RelativeToFont(1.0)));
     commands.spawn((ChildOf(speed), Fact::Speed, words("", 14.0, pearl()), Node { margin: UiRect::top(px(8)), ..default() }));
 
@@ -152,6 +161,10 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     commands.spawn((ChildOf(about), Fact::About, words("", 14.0, gold())));
     commands.spawn((ChildOf(about), Fact::Costs, words("", 14.0, pearl()), Node { min_height: px(42), ..default() }));
     commands.spawn((ChildOf(about), words("All but \"finer\" changes at once", 13.0, muted()), Node { margin: UiRect::top(px(6)), ..default() }));
+
+    let tool = side(commands, right, "what it is", &[Page::Dev], Node { width: px(400), ..default() });
+    commands.spawn((ChildOf(tool), Fact::Tool, words("", 14.0, gold())));
+    commands.spawn((ChildOf(tool), Fact::What, words("", 14.0, pearl()), Node { min_height: px(84), ..default() }));
 }
 
 /// Keys and what they do, on one line.
@@ -215,7 +228,12 @@ pub(super) fn row(commands: &mut Commands, into: Entity, i: usize, item: &Item) 
         .id();
     let wide = |width: f32| Node { width: px(width), flex_shrink: 0.0, ..default() };
     let does = matches!(item, Item::Do(..) | Item::Travel { .. });
-    commands.spawn((ChildOf(row), Label(i), Text::new(""), font(15.0), TextColor(pearl()), TextLayout::no_wrap(), wide(if does { 270.0 } else { 196.0 })));
+    commands.spawn((ChildOf(row), Label(i), Text::new(""), font(15.0), TextColor(pearl()), TextLayout::no_wrap(), wide(match item {
+        Item::Tool { bar: Some(_), .. } => 170.0,
+        Item::Part { .. } | Item::Tool { .. } => 300.0,
+        _ if does => 270.0,
+        _ => 196.0,
+    })));
     if has_bar(item) {
         let bar = commands.spawn((ChildOf(row), Bar(i), Node { height: px(LINE), align_items: AlignItems::Center, column_gap: px(2), flex_shrink: 0.0, ..default() })).id();
         for at in 0..BLOCKS {
@@ -232,7 +250,7 @@ pub(super) fn row(commands: &mut Commands, into: Entity, i: usize, item: &Item) 
 
 fn has_bar(item: &Item) -> bool {
     match item {
-        Item::Slide(..) => true,
+        Item::Slide(..) | Item::Tool { bar: Some(_), .. } => true,
         // How many pictures a second is a number, not a more or less.
         Item::Graphic(i) => CHOICES[*i].steps.len() > 2 && CHOICES[*i].what != What::Frames,
         _ => false,
@@ -263,6 +281,7 @@ pub fn fit(
     children: Query<&Children>,
     mut texts: Query<&mut Text>,
     sides: Query<(Entity, &Side)>,
+    bodies: Query<Entity, With<Body>>,
     mut shown: Local<Option<(Page, usize, Entity)>>,
 ) {
     let Ok((main, outer)) = mains.single() else { return };
@@ -272,10 +291,18 @@ pub fn fit(
     let long = menu.items.is_empty();
     let wide = match menu.page {
         Page::Main => 420.0,
+        Page::Dev => 520.0,
         _ if long => 1040.0,
         _ => 610.0,
     };
-    let high = if long { 620.0 } else { menu.items.len() as f32 * LINE + 38.0 };
+    // Longer than the window is high: then it moves.
+    let high = if menu.page == Page::Dev { (menu.items.len() as f32 * LINE + 38.0).min(500.0) } else if long { 620.0 } else { menu.items.len() as f32 * LINE + 38.0 };
+    // To the sides, with the world between.
+    for body in &bodies {
+        if let Ok(mut node) = nodes.get_mut(body) {
+            node.justify_content = if menu.page == Page::Dev { JustifyContent::SpaceBetween } else { JustifyContent::Center };
+        }
+    }
     if let Ok(mut node) = nodes.get_mut(outer.parent()) {
         (node.width, node.height) = (px(wide), px(high));
     }
@@ -343,6 +370,13 @@ pub(super) fn paint(
                 _ => continue,
             },
             Fact::Theme => format!("‹ {} ›", kept.theme),
+            Fact::Tool | Fact::What => match (menu.items.get(menu.row), fact) {
+                (Some(Item::Tool { name, .. } | Item::Part { name, .. }), Fact::Tool) => name.clone(),
+                (Some(Item::Tool { what, .. }), Fact::What) => what.clone(),
+                (Some(Item::Part { open: true, .. }), Fact::What) => "Type a word to look for it here.".into(),
+                (Some(Item::Part { .. }), Fact::What) => "Enter or a click opens it.".into(),
+                _ => continue,
+            },
         };
         text.set_if_neq(Text(says));
     }
@@ -363,6 +397,7 @@ pub(super) fn paint(
                 // The first is "by itself": none is lit then.
                 steps.iter().position(|s| s.0 == now).unwrap_or(0) as f32 / (steps.len() - 1).max(1) as f32
             }
+            Some(Item::Tool { bar: Some(part), .. }) => *part,
             _ => continue,
         };
         color.set_if_neq(BackgroundColor(if block.at < lit(part) { gold() } else { rim() }));
@@ -395,10 +430,12 @@ pub fn remember(pace: Res<Pace>, time: Res<Time<Real>>, mut paces: ResMut<Paces>
 }
 
 /// The world lies blurred behind the windows.
-pub fn blur(mut commands: Commands, panel: Res<Panel>, theme: Res<Theme>, eye: Option<Single<(Entity, Has<DepthOfField>), With<PlayerCamera>>>) {
+pub fn blur(mut commands: Commands, panel: Res<Panel>, menu: Res<Menu>, theme: Res<Theme>, eye: Option<Single<(Entity, Has<DepthOfField>), With<PlayerCamera>>>) {
     let Some(eye) = eye else { return };
     let (eye, blurred) = *eye;
-    let wanted = theme.terminal() && matches!(*panel, Panel::Paused | Panel::Picture | Panel::Person);
+    // On the page "dev" one wants to see what one changes.
+    let clear = matches!(*panel, Panel::Paused) && menu.page == Page::Dev;
+    let wanted = theme.terminal() && !clear && matches!(*panel, Panel::Paused | Panel::Picture | Panel::Person);
     if wanted && !blurred {
         // Sharp only a hand's breadth before the eye, where nothing is: everything else as soft as is allowed.
         commands.entity(eye).insert(DepthOfField { mode: DepthOfFieldMode::Gaussian, focal_distance: 0.1, aperture_f_stops: 0.02, max_circle_of_confusion_diameter: 30.0, ..default() });
