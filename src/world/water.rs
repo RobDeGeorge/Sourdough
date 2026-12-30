@@ -47,13 +47,10 @@ pub struct Detail(pub Much);
 
 impl Detail {
     pub fn tell(self, descriptor: &mut RenderPipelineDescriptor) {
-        let word = match self.0 {
-            Much::Less => "LESS",
-            Much::Usual => return,
-            Much::More => "MORE",
-        };
-        if let Some(fragment) = &mut descriptor.fragment {
-            fragment.shader_defs.push(word.into());
+        if self.0 == Much::Less
+            && let Some(fragment) = &mut descriptor.fragment
+        {
+            fragment.shader_defs.push("LESS".into());
         }
     }
 }

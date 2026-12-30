@@ -458,7 +458,10 @@ fn lamps_between(at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let line = at - eye;
     let dist = max(length(line), 0.001);
     let dir = line / dist;
-    return lamp_glow(eye, dir, dist) + window_shafts(eye, dir, dist);
+    let lamps = lamp_glow(eye, dir, dist);
+    // Water that is "simple" leaves out the thin shafts from lit windows.
+    @if(LESS) { return lamps; }
+    @if(!LESS) { return lamps + window_shafts(eye, dir, dist); }
 }
 
 // The same without the light of lamps in the mist, for what is solid: that gets it from glow.wesl.
@@ -498,7 +501,8 @@ fn haze_between(at: vec3<f32>, eye: vec3<f32>) -> vec4<f32> {
     // Round a large land the sea goes on.
     var rim = smoothstep(150.0, 310.0, max(abs(at.x), abs(at.z))) * (1.0 - smoothstep(1.0, 5.0, at.y)) * smoothstep(9.0, 30.0, eye.y);
     @if(!SMALL) { rim *= 1.0 - air.origin.w; }
-    let veil = max(1.0 - exp(-pow(depth, 1.25)), rim);
+    var veil = max(1.0 - exp(-pow(depth, 1.25)), rim);
+    @if(LESS) { veil = max(veil - 0.015, 0.0) / 0.985; }
     // Close by there is no haze to be seen, and the sky behind it is dear.
     if veil < 0.002 { return vec4<f32>(0.0); }
     let sky = sky_at(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)));

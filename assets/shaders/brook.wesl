@@ -153,7 +153,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         }
         let beside = 1.0 - smoothstep(thing.w - 1.5, thing.w, distance(p.xz, thing.xz));
         if beside > 0.0 {
-            let shade = 1.0 - 0.55 * crowded(p, eye) * beside;
+            var near_it = 0.35;
+            @if(!LESS) { near_it = crowded(p, eye); }
+            let shade = 1.0 - 0.55 * near_it * beside;
             under *= shade;
             mirror *= mix(1.0, shade, 0.5);
         }
@@ -204,7 +206,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Where it runs over stones that lie shallow: small white water that stays in its place.
     let shallows = (1.0 - still) * (1.0 - falling) * (1.0 - runs);
     var riffle = 0.0;
-    if shallows > 0.0 {
+    var stony = shallows > 0.0;
+    @if(LESS) { stony = false; }
+    if stony {
         // Bent and turned, or the squares of the noise show.
         let bent = q + 0.30 * vec2<f32>(noise2(q * 2.1 + 3.0), noise2(q * 1.9 + 21.0)) + 0.10 * vec2<f32>(noise2(q * 6.3 + 9.0), noise2(q * 5.7 + 33.0));
         let turned = vec2<f32>(bent.x * 0.80 - bent.y * 0.60, bent.x * 0.60 + bent.y * 0.80);
@@ -252,7 +256,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if bends > 0.0 || (runs > 0.0 && (net > 0.0 || foam > 0.0)) {
         // The current pulls it out into rags, some longer than others, that bend round what stands in the way.
         bow = 0.55 * noise2(rim_place(p) * 0.9 + 17.0) + 0.16 * noise2(rim_place(p) * 3.7);
-        rags = some(vec2<f32>((q.x + bow) * 8.0, way * 1.2)) * 0.42 + some(vec2<f32>((q.x + bow) * 21.0 + 3.0, way * 3.4)) * 0.34 + some(vec2<f32>((q.x + bow) * 47.0, way * 10.0 + 9.0)) * 0.24;
+        rags = some(vec2<f32>((q.x + bow) * 8.0, way * 1.2)) * 0.42 + some(vec2<f32>((q.x + bow) * 21.0 + 3.0, way * 3.4)) * 0.34;
+        @if(LESS) { rags = rags * 1.32; }
+        @if(!LESS) { rags += some(vec2<f32>((q.x + bow) * 47.0, way * 10.0 + 9.0)) * 0.24; }
     }
     // Never a white sheet: even at the foot of a step the water shows between the streaks, and a streak is bubbles.
     let least_white = mix(0.68, 0.53, net);
@@ -302,7 +308,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // The rim wanders in and out between what lies there.
     let rim_at = p.xz + air.origin.xz;
     var wander = 0.0;
-    if runs > 0.0 && depth < 0.12 { wander = (noise2(rim_at * 2.7) * 0.5 + noise2(rim_at * 8.3 + 9.0) * 0.3 + noise2(rim_at * 21.0) * 0.2) * 0.055 * runs; }
+    if runs > 0.0 && depth < 0.12 { 
+        wander = noise2(rim_at * 2.7) * 0.5;
+        @if(!LESS) { wander += noise2(rim_at * 8.3 + 9.0) * 0.3 + noise2(rim_at * 21.0) * 0.2; }
+        wander *= 0.055 * runs;
+    }
     // The pond lies on ground so even that it ended in a line drawn with a ruler (the owner's note 42). It comes and goes a hand or
     // two, and is so thin there that one sees the ground through it, dark with wet, before it has a bed and a colour of its own.
     let pond = high * (1.0 - shore_pool) * (1.0 - falling);
@@ -507,7 +517,8 @@ fn soaked(at: vec2<f32>, depth: f32) -> f32 {
     // It goes on under the water until that has a bed of its own: it ended at a hand's depth, and there the dry bank shone
     // through as a pale line along both sides (the owner's note 44).
     if depth > 0.30 { return 0.0; }
-    let ragged = noise2(at * 1.3 + 5.0) * 0.5 + noise2(at * 4.1) * 0.3 + noise2(at * 13.0 + 7.0) * 0.2;
+    var ragged = noise2(at * 1.3 + 5.0) * 0.5;
+    @if(!LESS) { ragged += noise2(at * 4.1) * 0.3 + noise2(at * 13.0 + 7.0) * 0.2; }
     return 0.72 * (1.0 - smoothstep(0.02, 0.19 + 0.10 * ragged, -depth + 0.05 * ragged)) * (1.0 - smoothstep(0.16, 0.30, depth));
 }
 
@@ -516,7 +527,9 @@ fn soaked(at: vec2<f32>, depth: f32) -> f32 {
 // a second and a bit; while one is taken back to where it began only the other is seen. So nothing is ever drawn out.
 fn running_waves(at: vec2<f32>, goes: vec2<f32>, t: f32, dist: f32, rough: f32) -> vec4<f32> {
     let lasts = 1.15;
-    let small = 1.0 - smoothstep(6.0, 26.0, dist);
+    var small = 1.0 - smoothstep(6.0, 26.0, dist);
+    // "simple": the two large waves, and none of the small ones that lie on them.
+    @if(LESS) { small = 0.0; }
     var sum = vec4<f32>(0.0);
     for (var i = 0; i < 2; i++) {
         let n = t / lasts + f32(i) * 0.5;
