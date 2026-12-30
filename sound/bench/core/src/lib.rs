@@ -16,6 +16,9 @@
 //! of that kind when it was loaded: load it anew, away from the audio thread.
 //!
 //! Many at once: `Pool` holds them all and works out no more than so many, the loudest where the player stands.
+//!
+//! `Band` plays a whole `Song` (`songs/*.json`) with these sounds.
+//!
 //! The bench's page and its MCP server run this same code as WebAssembly (`wasm.rs`), so what is heard there is what the game plays.
 #![deny(unsafe_code)]
 mod bus;
@@ -28,6 +31,7 @@ mod layer;
 mod patch;
 mod player;
 mod pool;
+mod song;
 mod tables;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
@@ -36,3 +40,4 @@ pub use knobs::{COUNT, INPUTS, Knob, LAYERS, SOURCES, find, knob, schema};
 pub use patch::{Input, Patch, Print, Route, STACK, Stacked};
 pub use player::{MOVERS, Player};
 pub use pool::{Key, Pool};
+pub use song::{Band, Song};

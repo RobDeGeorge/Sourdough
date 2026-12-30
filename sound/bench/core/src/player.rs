@@ -59,8 +59,8 @@ pub struct Player {
     struck: (f32, f32),
     /// It was started, goes on by itself, and has not been let go.
     going: bool,
-    /// Whether it was started, and how far it was turned, since `stirred` was last asked.
-    stir: (bool, f32),
+    /// Whether it was started, and whether a knob was turned, since `stirred` was last asked.
+    stir: (bool, bool),
     rate: f32,
     rng: Rng,
     voices: Vec<Voice>,
@@ -113,7 +113,7 @@ impl Player {
             over: Vec::new(),
             struck: (0.0, 1.0),
             going: false,
-            stir: (false, 0.0),
+            stir: (false, false),
             rate,
             rng: Rng::new(seed),
             voices: (0..voices.clamp(1, 16)).map(|_| voice()).collect(),
@@ -222,7 +222,7 @@ impl Player {
         if knob_at < COUNT && value.is_finite() {
             let k = knob(knob_at);
             let value = value.clamp(k.min, k.max);
-            self.stir.1 += (value != self.want[knob_at]) as u8 as f32;
+            self.stir.1 |= value != self.want[knob_at];
             self.want[knob_at] = value;
         }
     }
@@ -242,9 +242,7 @@ impl Player {
 
     pub fn input_at(&mut self, i: usize, value: f32) {
         if i < INPUTS && value.is_finite() {
-            let value = value.clamp(0.0, 1.0);
-            self.stir.1 += (value - self.told[i]).abs();
-            self.told[i] = value;
+            self.told[i] = value.clamp(0.0, 1.0);
             if !self.sounds() {
                 self.inputs[i] = self.told[i];
             }
@@ -318,8 +316,35 @@ impl Player {
         }
     }
 
-    /// Whether it was started, and how far it was turned, since this was last asked.
-    pub(crate) fn stirred(&mut self) -> (bool, f32) {
+    /// Where its inputs were put, and how far they have come.
+    pub(crate) fn told(&self) -> (&[f32; INPUTS], &[f32; INPUTS]) {
+        (&self.told, &self.inputs)
+    }
+
+    /// Starts what goes on by itself as if it had been going for a while: without what sounds only at the start, such as an engine's ignition.
+    /// For one that takes the place of another, a ship heard from inside after outside.
+    pub fn join(&mut self, semitones: f32, loud: f32) {
+        self.start(semitones, loud);
+        if !self.going || !semitones.is_finite() || !loud.is_finite() {
+            return;
+        }
+        for o in self.over.iter_mut().filter(|o| o.every <= 0.0) {
+            if o.player.goes_on() {
+                o.waits = None;
+                o.player.join(semitones.clamp(-96.0, 96.0) + o.pitch, loud);
+            } else {
+                (o.waits, o.lasts) = (None, None);
+            }
+        }
+        if let Some(v) = self.voices.iter_mut().filter(|v| v.on).min_by(|a, b| a.age.total_cmp(&b.age)) {
+            for (n, layer) in v.layers.iter_mut().enumerate() {
+                layer.join(&self.now[of(n, L::kind)..][..LAYER_COUNT]);
+            }
+        }
+    }
+
+    /// Whether it was started, and whether a knob was turned, since this was last asked.
+    pub(crate) fn stirred(&mut self) -> (bool, bool) {
         std::mem::take(&mut self.stir)
     }
 

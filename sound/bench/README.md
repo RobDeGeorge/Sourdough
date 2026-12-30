@@ -56,6 +56,15 @@ softly when there is room, or when an input or a new start gives it a chance to 
 `input` and `render` ask for no memory. Letting go of what `remove` returns gives memory back, so do that beside the audio thread too. The pool's
 output is not held under 1.
 
+A sleeper counts as loud as it was when its inputs last stood where they are now, and as a new sound where they never stood; so turned up it comes back,
+and one that trembles in silence takes nobody's place.
+
+### Songs in the game
+`Song::read` a file of `songs/`, then `Band::new(rate, &song, |file| ..)` with the sounds it names, beside the audio thread. `render` asks for no memory; `again(true)` plays it
+round and round, `level(to, seconds)` brings it in and out, `input` turns an input of all its sounds. It does what `web/song.js` does. A song is dear: in percent of one core
+at 48 kHz, on average and in the dearest 10 ms, Still water 10 and 21, Dubstep 11 and 27, Boss battle 15 and 40 (`cargo run --release --example song -- still_water`).
+It is no part of a pool and has no limit of its own.
+
 ### What the game turns, and from what
 All inputs go from 0 to 1 and glide by themselves (`ease`), so ten times a second is enough, except for a blade: every frame. Levels are the owner's to judge by ear.
 
@@ -88,7 +97,9 @@ All inputs go from 0 to 1 and glide by themselves (`ease`), so ten times a secon
 Percent of one core at 48 kHz, native, while it sounds, all inputs full (Ryzen 7 9700X; `cargo run --release --example price -- --readme` in `core/` writes this anew). A slower processor
 takes more. `lean(n)` on a `Patch`, before `load`, is the cheaper setting: at most `n` voices a layer, nearly as loud (derelict_ship 1.4 dB quieter, the others within 0.7), less lush; shown for those over 2.5 %. With `lean(4)` no strong part of the
 sound moved by more than 1.3 dB in the 14 that were dearest, with `lean(3)` by up to 3.2 dB (`dub_wobble`, `ion_drive` most). `outside()` is `lean(3)` without what lies on top (`stack`): a
-ship heard from outside, without its ignition. All that would be over 3 % stay under it so. To go from one to the other, hold both in the pool and move `ears` from the one to the other: `load` asks for memory.
+ship heard from outside, without its ignition. All that would be over 3 % stay under it so. To go from one to the other, hold both in
+the pool, since `load` asks for memory: when somebody boards, set the inputs of the inside one, `join` it (that is `start` without the ignition), and turn
+the outside one down over about a second, for the inside one comes up as softly as its attacks say; then `stop` that.
 
 <!-- prices -->
 | Sound | on average | dearest 0.1 s | `lean(4)` | `lean(3)` | `outside()` |

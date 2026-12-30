@@ -1,5 +1,5 @@
 //! Every sound that ships: it is heard, it ends, it never breaks, and playing it never asks for memory.
-use sound_bench::{COUNT, INPUTS, LAYERS, Patch, Player, Pool, find, knob};
+use sound_bench::{Band, COUNT, INPUTS, LAYERS, Patch, Player, Pool, Song, find, knob};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -471,4 +471,120 @@ fn inputs_are_known_by_name() {
     assert!(hears(&mut p, 0.5) < 0.01);
     p.input("power", 1.0);
     assert!(hears(&mut p, 0.5) > 0.2, "what lies on top follows");
+}
+
+fn band(text: &str) -> Band {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../sounds/");
+    Band::new(RATE, &Song::read(text).unwrap(), |f| Patch::read(&std::fs::read_to_string(format!("{dir}{f}.json")).ok()?).ok()).unwrap()
+}
+
+/// Every shipped song plays to its end, asks for no memory while it does, and never goes over 1.
+#[test]
+fn songs_play_to_their_end() {
+    for f in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../songs")).unwrap().map(|f| f.unwrap().path()) {
+        let mut band = band(&std::fs::read_to_string(&f).unwrap());
+        let (mut l, mut r) = ([0.0; 480], [0.0; 480]);
+        let (before, mut top, mut blocks) = (ASKED.get(), 0f32, 0);
+        while !band.over() {
+            band.render(&mut l, &mut r);
+            top = l.iter().chain(&r).fold(top, |a, x| a.max(x.abs()));
+            blocks += 1;
+        }
+        assert_eq!(ASKED.get(), before, "{f:?} asked for memory");
+        assert!(top > 0.2 && top < 1.0, "{f:?}: {top}");
+        assert!((blocks as f64 * 0.01 - band.seconds()).abs() < 0.02 && band.seconds() > 30.0);
+    }
+}
+
+/// Again and again, softly in and out, and mistakes are said.
+#[test]
+fn a_song_goes_round_and_fades() {
+    let text = r#"{"name":"two","bpm":120,"bars":2,"tracks":[{"sound":"dub_kick","ducks":{"long":0.2},"notes":[[0,0,1],[16,0,1]]},{"sound":"dub_pad","under":0.5,"notes":[[0,0,0.5]]}]}"#;
+    let mut b = band(text);
+    let bar = |b: &mut Band| {
+        let (mut l, mut r) = (vec![0.0; 192_000], vec![0.0; 192_000]);
+        b.render(&mut l, &mut r);
+        l.iter().fold(0f32, |a, x| a.max(x.abs()))
+    };
+    b.again(true);
+    let first = bar(&mut b);
+    let second = bar(&mut b);
+    assert!(first > 0.2 && (second / first - 1.0).abs() < 0.1, "{first} {second}");
+    b.level(0.0, 1.0);
+    bar(&mut b);
+    assert_eq!(bar(&mut b), 0.0);
+    b.again(false);
+    b.level(1.0, 0.0);
+    bar(&mut b);
+    assert!(b.over());
+    assert_eq!(bar(&mut b), 0.0);
+    let wrong = |t: &str| Song::read(t).and_then(|s| Band::new(RATE, &s, |_| None).map(|_| ())).unwrap_err();
+    assert!(wrong(text).contains("no sound \"dub_kick\""));
+    assert!(wrong(r#"{"name":"x","bpm":5,"bars":2,"tracks":[]}"#).contains("bpm"));
+    assert!(wrong(r#"{"name":"x","bpm":100,"bars":2,"tracks":[{"sound":"a","notes":[[0,1]]}]}"#).contains("a note of"));
+}
+
+/// Turned up in one step while it is about to fall asleep, and slow to follow: it comes back, though nothing is turned any more.
+#[test]
+fn turned_up_at_the_last_moment() {
+    for early in 0..60 {
+        let (mut pool, engine) = full(&ENGINE.replace("\"ease\":0.5", "\"ease\":1.4"));
+        left(&mut pool, engine, 0.02 + 0.005 * early as f32);
+        pool.player(engine).unwrap().input("power", 1.0);
+        left(&mut pool, engine, 3.0);
+        let on = left(&mut pool, engine, 0.3);
+        assert!(on > 0.35, "turned up after {early} steps it is lost: {on}");
+    }
+}
+
+/// A silent thing in a trembling hand does not push out what can be heard, also after it was swung once.
+#[test]
+fn trembling_takes_no_place() {
+    let (mut pool, engine) = full(ENGINE);
+    pool.ears(engine, 1.0, 1.0);
+    let (mut l, mut r) = ([0.0; 160], [0.0; 160]);
+    let mut third = |pool: &mut Pool, seconds: f32, at: &dyn Fn(usize) -> f32| {
+        let mut least = f32::MAX;
+        let mut peak = 0f32;
+        for i in 0..(seconds * 300.0) as usize {
+            pool.player(engine).unwrap().input("power", at(i));
+            pool.render(&mut l, &mut r);
+            peak = l.iter().fold(peak, |a, x| a.max(x.abs()));
+            // Loud enough to hear one of two hums drop out.
+            if i % 15 == 14 {
+                least = least.min(peak);
+                peak = 0.0;
+            }
+        }
+        least
+    };
+    let both = |i: usize| 0.06 * ((i * 7919) % 13) as f32 / 13.0;
+    third(&mut pool, 6.0, &both);
+    let calm = third(&mut pool, 6.0, &|_| 0.0);
+    let trembling = third(&mut pool, 6.0, &both);
+    assert!(trembling > calm * 0.9, "{trembling} {calm}");
+    third(&mut pool, 0.5, &|_| 1.0);
+    third(&mut pool, 20.0, &both);
+    let trembling = third(&mut pool, 6.0, &both);
+    assert!(trembling > calm * 0.9, "after a swing: {trembling} {calm}");
+}
+
+/// Joined, an engine is there without its ignition, and as loud as one that has been going.
+#[test]
+fn joined_without_its_start() {
+    let json = r#"{"name":"engine","knobs":{"loops":"yes","1.kind":"tone","1.pitch":200,"1.sustain":1,"1.attack":0.05,"1.level":-20,"2.kind":"noise","2.sustain":0,"2.decay":0.5,"2.level":0},
+        "stack":[{"sound":{"name":"ignition","knobs":{"1.kind":"tone","1.pitch":900,"1.level":0,"1.decay":0.6}}},{"every":3,"loose":0,"delay":1,"sound":{"name":"tick","knobs":{"1.kind":"tone","1.level":-3}}}]}"#;
+    let mut p = Player::new(RATE, 1);
+    p.load(&Patch::read(json).unwrap());
+    p.start(0.0, 1.0);
+    let started = hears(&mut p, 0.5);
+    hears(&mut p, 0.4);
+    p.cut();
+    p.join(0.0, 1.0);
+    let joined = hears(&mut p, 0.5);
+    assert!(started > 0.4 && joined < 0.1 && joined > 0.03, "{started} {joined}");
+    assert!(hears(&mut p, 1.0) > 0.2, "what comes again still comes");
+    p.stop();
+    hears(&mut p, 5.0);
+    assert!(!p.sounds());
 }

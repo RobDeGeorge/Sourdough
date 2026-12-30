@@ -1,4 +1,5 @@
 //! Many sounds, of which at most so many are worked out at any moment. The quietest and farthest give way first, with a short fade.
+use crate::knobs::INPUTS;
 use crate::player::Player;
 
 const STEP: usize = 32;
@@ -6,11 +7,12 @@ const STEP: usize = 32;
 const FADE: f32 = 0.012;
 /// Whoever is heard already stays, unless another is this many times louder: else two alike would take turns.
 const STAYS: f32 = 1.4;
-/// How loud a sound counts at least that has only begun, was turned while it slept, or has something in it that comes by chance; and for how
-/// many seconds it does so after all of it has come up.
+/// How loud a sound counts at least that has only begun, stands where it never stood before, or has something in it that comes by chance; and
+/// for how many seconds a new one does so after all of it has come up.
 const NEW: (f32, f32) = (0.25, 0.08);
-/// Turned by so much of an input's way, a sleeper may be another than when it fell asleep.
-const TURNED: f32 = 0.02;
+/// Of how many places of its inputs a sound remembers how loud it was there, and how far apart they lie.
+const PLACES: usize = 16;
+const APART: f32 = 0.05;
 
 /// Names one sound in a pool. After `remove` it names nothing, also when its place is taken by another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -28,16 +30,41 @@ struct One {
     chosen: bool,
     /// How loud it was lately, before distance.
     loud: f32,
-    /// Whether it has been worked out at all since it began, and for how many seconds more it counts as new.
+    /// Whether it has been worked out at all since it began; for how many seconds more it counts as new, and then as how loud.
     heard: bool,
-    new: f32,
-    /// How far it was turned since it fell asleep.
-    turned: f32,
+    new: (f32, f32),
+    /// Where its inputs stood, and how loud it was there. What sleeps is not measured, so this is all there is to go by when it is turned.
+    known: [([f32; INPUTS], f32); PLACES],
+    many: usize,
+    next: usize,
 }
 
 impl One {
+    /// Which of the places it remembers is this one, if any.
+    fn place(&self, at: &[f32; INPUTS]) -> Option<usize> {
+        let far = |n: usize| self.known[n].0.iter().zip(at).fold(0f32, |a, (x, y)| a.max((x - y).abs()));
+        (0..self.many).map(|n| (far(n), n)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|p| p.0 <= APART).map(|p| p.1)
+    }
+
+    /// How loud it would be, were it awake: as it was where its inputs have now been put, or as if new if it never stood there.
+    fn would(&self) -> f32 {
+        self.place(self.player.told().0).map_or(NEW.0, |n| self.known[n].1)
+    }
+
+    fn learns(&mut self) {
+        let at = *self.player.told().1;
+        let n = self.place(&at).unwrap_or_else(|| {
+            let n = self.next;
+            (self.next, self.many) = ((n + 1) % PLACES, (self.many + 1).min(PLACES));
+            self.known[n].0 = at;
+            n
+        });
+        self.known[n].1 = self.loud;
+    }
+
     fn counts(&self) -> f32 {
-        let loud = if self.new > 0.0 || self.player.by_chance() { self.loud.max(NEW.0) } else { self.loud };
+        let loud = if self.awake || !self.heard { self.loud } else { self.would() };
+        let loud = loud.max(if self.new.0 > 0.0 { self.new.1 } else { 0.0 }).max(if self.player.by_chance() { NEW.0 } else { 0.0 });
         self.want[0].max(self.want[1]) * loud * self.matters * if self.awake { STAYS } else { 1.0 }
     }
 }
@@ -75,7 +102,7 @@ impl Pool {
     #[allow(clippy::result_large_err)]
     pub fn add(&mut self, player: Player) -> Result<Key, Player> {
         let Some(i) = self.all.iter().position(Option::is_none) else { return Err(player) };
-        self.all[i] = Some(One { player, want: [1.0; 2], ears: [1.0; 2], matters: 1.0, awake: false, fade: 0.0, chosen: false, loud: 0.0, heard: false, new: 0.0, turned: 0.0 });
+        self.all[i] = Some(One { player, want: [1.0; 2], ears: [1.0; 2], matters: 1.0, awake: false, fade: 0.0, chosen: false, loud: 0.0, heard: false, new: (0.0, 0.0), known: [([0.0; INPUTS], 0.0); PLACES], many: 0, next: 0 });
         Ok(Key(i, self.turns[i]))
     }
 
@@ -150,17 +177,15 @@ impl Pool {
             o.chosen = false;
             let (started, turned) = o.player.stirred();
             if started {
-                o.new = o.player.settles() + NEW.1;
+                o.new = (o.player.settles() + NEW.1, NEW.0);
             }
-            // What sleeps is not measured: turned up, it must have a chance to show how loud it is now.
-            o.turned = if o.awake { 0.0 } else { o.turned + turned };
-            if o.turned > TURNED {
-                (o.turned, o.new) = (0.0, o.new.max(NEW.1));
+            if turned {
+                (o.many, o.next) = (0, 0);
             }
             if o.player.sounds() {
                 self.order.push((o.counts(), i));
             } else {
-                (o.awake, o.fade, o.loud, o.heard, o.new, o.turned) = (false, 0.0, 0.0, false, 0.0, 0.0);
+                (o.awake, o.fade, o.loud, o.heard, o.new, o.many, o.next) = (false, 0.0, 0.0, false, (0.0, 0.0), 0, 0);
             }
         }
         // Of two alike the one with the lower place, always: no taking turns.
@@ -182,6 +207,9 @@ impl Pool {
                     // What only begins has its own beginning; what was asleep comes back softly.
                     o.fade = if o.heard { 0.0 } else { 1.0 };
                     if o.heard {
+                        // As loud as was thought, until it has shown it.
+                        o.new = (o.new.0.max(NEW.1), o.new.1.max(o.would()));
+                        o.loud = 0.0;
                         o.player.arrive();
                     }
                     o.heard = true;
@@ -205,7 +233,13 @@ impl Pool {
             // Falls by half in 0.2 s, what goes on by itself in 2 s, so that a pause between two beats does not cost it its place.
             let falls = if o.player.going() { 2.9 } else { 0.29 };
             o.loud = peak.max(o.loud * (-(STEP as f32) / (falls * self.rate)).exp());
-            o.new -= STEP as f32 / self.rate;
+            o.new.0 -= STEP as f32 / self.rate;
+            if o.new.0 <= 0.0 {
+                o.new.1 = 0.0;
+                if o.player.going() {
+                    o.learns();
+                }
+            }
             let (was, next) = (o.fade, (o.fade + if o.chosen { by } else { -by }).clamp(0.0, 1.0));
             for (s, side) in heard.iter().enumerate() {
                 let (from, to) = (o.ears[s], o.ears[s] + (o.want[s] - o.ears[s]) * 0.08);

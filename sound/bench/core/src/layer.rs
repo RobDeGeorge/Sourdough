@@ -135,6 +135,14 @@ impl Layer {
         }
     }
 
+    /// Just started, but the sound is to seem as if it had been going: what only dies away is over, and nothing waits.
+    pub fn join(&mut self, k: &[f32]) {
+        if k[L::kind as usize] as u32 == 4 || k[L::sustain as usize] <= 0.0 {
+            (self.stage, self.quiet) = (Stage::Over, 99);
+        }
+        self.waited = f32::MAX;
+    }
+
     pub fn start(&mut self, k: &[f32], rng: &mut Rng) {
         self.stage = Stage::Waits;
         (self.env, self.age, self.waited, self.second, self.last, self.robot, self.fresh, self.quiet) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, true, 0);
