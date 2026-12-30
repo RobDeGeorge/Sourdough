@@ -17,6 +17,7 @@ use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use super::surf::Surf;
 use super::water::Sea;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -430,7 +431,7 @@ fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>
     for n in 0..HOMES.len() {
         let paint = MeshMaterial3d(paints[[0, 2, 1, 0, 3, 0, 2, 0][n % 8]].clone());
         let thing = |part: Part, shape: usize, at: Transform| (part, Of(n), Mesh3d(shapes[shape].clone()), paint.clone(), at);
-        commands.spawn((InArea, Part::Whole, Of(n), Transform::default(), Visibility::Hidden)).with_children(|crab| {
+        commands.spawn(((InArea, Layer::Animals), Part::Whole, Of(n), Transform::default(), Visibility::Hidden)).with_children(|crab| {
             crab.spawn((thing(Part::Far, 11, Transform::default()), NotShadowCaster));
             crab.spawn(thing(Part::Body, 10, Transform::default())).with_children(|body| {
                 for leg in 0..8 {
