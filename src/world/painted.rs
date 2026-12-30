@@ -506,6 +506,10 @@ impl MaterialExtension for PaintedLight {
 #[derive(Resource, Default, PartialEq)]
 pub struct Unspared(pub bool);
 
+/// Whether turf seen from afar has tussocks: `far_tussocks` in assets/switches.json, told to every surface with its air.
+#[derive(Resource, Default, PartialEq)]
+pub struct Tussocks(pub bool);
+
 pub struct PaintedPlugin;
 
 impl Plugin for PaintedPlugin {
@@ -513,9 +517,10 @@ impl Plugin for PaintedPlugin {
         app.add_plugins(MaterialPlugin::<Painted>::default())
             .init_resource::<LandPaint>()
             .init_resource::<Unspared>()
+            .init_resource::<Tussocks>()
             .add_systems(PreStartup, |mut images: ResMut<Assets<Image>>| _ = images.insert(CORNERS.id(), corners()))
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
-            .add_systems(Update, light_skin)
+            .add_systems(Update, (light_skin, |switches: Res<Switches>, mut tussocks: ResMut<Tussocks>| _ = tussocks.set_if_neq(Tussocks(switches.on("far_tussocks")))))
             .add_observer(paint_scene);
     }
 }

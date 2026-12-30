@@ -11,7 +11,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::hearing::{heard, of_a_gun};
-use super::in_hand::{Carried, Kept, POST, Place, dark_wood, pieces, stand};
+use super::in_hand::{Carried, Glows, Kept, POST, Place, dark_wood, pieces, stand};
 use super::loose::Loose;
 use super::origin::Origin;
 use super::painted::Painted;
@@ -22,7 +22,7 @@ use super::tiles::{Land, Plan, Raw};
 use super::{Burst, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToUi;
-use crate::player::motion::Motion;
+use crate::player::motion::{Motion, met_by_blows};
 use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -35,7 +35,7 @@ const OVER: f32 = 1.03;
 /// The stand's name in the laboratory's file.
 const STAND: &str = "Stand_Portal_Gun";
 /// In the hand: right of the eye, below it and before it.
-const HELD: Vec3 = Vec3::new(0.17, -0.19, -0.36);
+pub(super) const HELD: Vec3 = Vec3::new(0.17, -0.19, -0.36);
 /// The middle of its muzzle, from the grip.
 const MUZZLE: Vec3 = Vec3::new(0.0, 0.078, -0.277);
 /// As far as it shoots, and how fast a bolt flies there.
@@ -139,13 +139,16 @@ fn set_up(
     let foot = Vec3::new(middle.x + LIES.x + off.x, ground.high, middle.y + LIES.y + off.y);
 
     let paints = super::yard::paints(FILE, gltf, &assets, &looks, &mut painted, &area);
+    let mut glows = vec![];
     for (name, one) in &gltf.named_materials {
         if (name.starts_with("Portal_Glow") || &**name == "Portal_Core")
-            && let Some(mut paint) = paints.get(&one.id()).and_then(|p| painted.get_mut(p))
+            && let Some(its) = paints.get(&one.id())
+            && let Some(mut paint) = painted.get_mut(its)
         {
             paint.extension.surface.by_itself();
             paint.base.emissive_exposure_weight = 1.0;
             paint.base.emissive = paint.base.emissive * GLOW;
+            glows.push((its.clone(), paint.base.emissive));
         }
     }
     let rack = Transform::from_translation(foot + Vec3::Y * OVER).with_rotation(Quat::from_rotation_y(2.2));
@@ -154,7 +157,8 @@ fn set_up(
             InArea,
             Name::new("Portal_Gun"),
             Switch::new("portals"),
-            Carried { name: "Portal_Gun", one: 3, place: Place::Rack, rack: Some(rack) },
+            Carried::new("Portal_Gun", 3, Some(rack)),
+            Glows { paints: glows, now: 1.0 },
             Gun { rests: 0.0, kicked: 0.0, sway: default() },
             rack,
             Visibility::default(),
@@ -273,14 +277,19 @@ fn wield(
         gun.sway.step(&Heft { lags: 0.9, ..SWORD }, Vec2::new(intent.yaw, intent.pitch), pace, dt);
         let kick = gun.kicked;
         let pose = gun.sway.put_on(Pose { at: HELD + Vec3::new(0.0, 0.012, 0.055) * kick, turn: Quat::from_rotation_y(0.05) * Quat::from_rotation_x(0.13 * kick) });
+        let pose = carried.draw.put_on(pose);
         *at = Transform { translation: camera.transform_point(pose.at), rotation: camera.rotation * pose.turn, scale: Vec3::ONE };
+        if !carried.draw.ready() {
+            continue;
+        }
 
         let which = if intent.use_hand { 0 } else if second { 1 } else { continue };
         let Some(light) = light.as_ref().filter(|_| gun.rests <= 0.0) else { continue };
         (gun.rests, gun.kicked) = (RESTS, 1.0);
         let look = *camera.forward();
         let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities([me]);
-        let hit = walls.space.cast_ray(camera.translation, camera.forward(), FAR, false, &filter);
+        // It flies no further than what it meets first, and there only what `holds` takes a portal: no ship, no boat, no crate.
+        let hit = walls.space.cast_ray(camera.translation, camera.forward(), FAR, false, &met_by_blows(me));
         let to = camera.translation + look * hit.map_or(FAR, |h| h.distance);
         let opens = hit.filter(|h| walls.holds(h.entity)).and_then(|h| walls.portal(to, h.normal, look, &filter));
         commands.spawn((
