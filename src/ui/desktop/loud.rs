@@ -19,5 +19,5 @@ fn set(kept: Res<Kept>, panel: Res<Panel>, talk: Res<Talk>, mut loudness: ResMut
     // Whoever types a note or a command still hears the sea, as on the page.
     let hushed = !matches!(*panel, Panel::None | Panel::Note | Panel::Console | Panel::Claude);
     let tuned = talk.sounds.as_object().into_iter().flatten().filter_map(|(name, by)| Some((name.clone(), by.as_f64()? as f32))).collect();
-    loudness.set_if_neq(Loudness { volume: kept.volume / 100.0, tuned, hushed });
+    loudness.set_if_neq(Loudness { volume: kept.volume / 100.0, tuned, hushed, menu: kept.menu_sounds });
 }
