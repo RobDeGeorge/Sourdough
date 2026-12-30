@@ -1023,10 +1023,10 @@ fn rise(mut commands: Commands, time: Res<Time>, mut rising: Query<(Entity, &mut
 /// On land in tiles flowers too go under before the last square of them: `ends` in painted.wesl.
 fn tell_the_grass(land: Res<Land>, mut painted: ResMut<Assets<Painted>>) {
     for paint in land.grass_paint.all() {
-        if painted.get(paint).is_some_and(|m| m.extension.air.sky[3].w == 0.0)
+        if painted.get(paint).is_some_and(|m| !m.extension.surface.has_an_end())
             && let Some(mut m) = painted.get_mut(paint)
         {
-            m.extension.air.sky[3].w = 1.0;
+            m.extension.surface.ends();
         }
     }
 }

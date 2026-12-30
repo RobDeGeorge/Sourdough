@@ -21,7 +21,7 @@ use super::merge::Together;
 use super::hearing::heard;
 use super::lights::{Flickers, LAMPLIT, SHADOW_ONLY, Turn};
 use super::loose::{Hands, Loose};
-use super::painted::Painted;
+use super::painted::{Painted, SharedAir};
 use super::sky::SkyMaterial;
 use super::water::{OceanMaterial, Sea};
 use crate::area::{CurrentArea, LAMP_SIDE, LAMPS_WIDE};
@@ -406,7 +406,7 @@ fn tell_the_air(
     area: Res<CurrentArea>,
     mut waits: Local<Option<bool>>,
     mut lamps: Query<(&mut HandLamp, &Transform)>,
-    mut painted: ResMut<Assets<Painted>>,
+    mut shared: ResMut<SharedAir>,
     mut seas: ResMut<Assets<OceanMaterial>>,
     mut skies: ResMut<Assets<SkyMaterial>>,
     mut glow: Option<ResMut<super::glow::Glow>>,
@@ -434,7 +434,9 @@ fn tell_the_air(
             air.set_down(*i, *place, *gives);
         }
     };
-    painted.iter_mut().for_each(|(_, m)| set(&mut m.extension.air));
+    if let Some(air) = &mut shared.0 {
+        set(air);
+    }
     seas.iter_mut().for_each(|(_, m)| set(&mut m.air));
     skies.iter_mut().for_each(|(_, m)| set(&mut m.air));
     if let Some(glow) = &mut glow {

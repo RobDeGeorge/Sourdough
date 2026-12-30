@@ -34,7 +34,9 @@ struct Air {
     dry: array<vec4<f32>, 12>,         // what lies dry under a roof: middle and half its size; floor, ceiling, which way it is turned
 }
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
+// All painted surfaces share one: `SharedAir` in painted.rs. Sky, sea, glass and the like each have their own.
+@if(SHARED_AIR) @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<storage, read> air: Air;
+@if(!SHARED_AIR) @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
 
 fn hash2(p: vec2<f32>) -> f32 {
     var q = fract(vec3<f32>(p.xyx) * 0.1031);
