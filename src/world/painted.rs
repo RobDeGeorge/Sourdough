@@ -4,7 +4,7 @@
 //! A material named "Land" is coloured from the amounts the land tool painted.
 //! Names starting "Leaf" move in the wind.
 
-use bevy::asset::{RenderAssetUsages, uuid_handle};
+use bevy::asset::{AssetEventSystems, RenderAssetUsages, uuid_handle};
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::gltf::GltfMaterialName;
@@ -12,6 +12,8 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use bevy::render::render_resource::encase::{StorageBuffer, internal::WriteInto};
+use bevy::render::storage::ShaderBuffer;
 use bevy::render::render_resource::{AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat};
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
@@ -40,8 +42,9 @@ const WORN: f32 = 15.0;
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 #[bind_group_data(Variant)]
 pub struct PaintedLight {
-    #[uniform(100)]
-    pub air: Air,
+    /// `SharedAir`, the same for all.
+    #[storage(100, read_only)]
+    pub(super) air: Handle<ShaderBuffer>,
     #[uniform(101)]
     pub surface: Surface,
     #[texture(102)]
@@ -57,10 +60,44 @@ pub struct PaintedLight {
     /// `corners`: what the noise of all paint is made of.
     #[texture(105, visibility(fragment))]
     pub corners: Handle<Image>,
+    /// What lies close by, the same for all paint: `contact.rs` writes into it, and no surface has to be told.
+    #[texture(106, sample_type = "float", filterable = false, visibility(fragment))]
+    pub nearby: Handle<Image>,
+    /// Land without tiles.
+    pub(super) small: bool,
+}
+
+/// The air as every painted surface has it. Once each had a copy, and the engine made each ready anew whenever a lamp was carried a
+/// step: 12 ms a picture (#316). What stays as large as it was is only written over, and no surface notices.
+#[derive(Resource, Default)]
+pub struct SharedAir(pub Option<Air>);
+
+const AIR: Handle<ShaderBuffer> = uuid_handle!("0f6c1f0e-3f0b-4d53-9a44-5c1b7f6e2d10");
+
+/// As the card reads it.
+fn written<T: ShaderType + WriteInto>(what: &T) -> ShaderBuffer {
+    let mut bytes = StorageBuffer::new(Vec::<u8>::new());
+    bytes.write(what).expect("memory for a few numbers");
+    ShaderBuffer::from(bytes.into_inner())
+}
+
+/// There from the start, as large as they will stay: a surface without them would not be drawn.
+fn lay_out(mut buffers: ResMut<Assets<ShaderBuffer>>) {
+    let _ = buffers.insert(AIR.id(), ShaderBuffer::from(vec![0u8; Air::min_size().get() as usize]));
+}
+
+fn hand_over(air: Res<SharedAir>, mut buffers: ResMut<Assets<ShaderBuffer>>) {
+    if air.is_changed()
+        && let Some(air) = &air.0
+    {
+        let _ = buffers.insert(AIR.id(), written(air));
+    }
 }
 
 /// The one picture of `corners`, for all paint.
 const CORNERS: Handle<Image> = uuid_handle!("5b0d5a7e-6f2c-4c39-9d5b-6d1e0c5f2a80");
+/// The one picture of what lies close by: a dot for each of `NEAR` things, its middle and how big it is.
+pub(super) const NEARBY: Handle<Image> = uuid_handle!("c1f0a3d4-2b7e-4a56-8f19-3e7d5b9a6c02");
 /// Squares of noise until it repeats, each way. `noise2` in air.wesl has it less one, to cut off by. So large that all
 /// that decides where a path or the turf ends is what it was everywhere on the island: with 256 grass grew over a path.
 const AGAIN: i32 = 2048;
@@ -87,6 +124,12 @@ fn corners() -> Image {
     }
     let size = Extent3d { width: AGAIN as u32, height: AGAIN as u32, depth_or_array_layers: 1 };
     Image::new(size, TextureDimension::D2, dots, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
+}
+
+/// Nothing lies anywhere yet.
+fn nothing_near() -> Image {
+    let size = Extent3d { width: NEAR as u32, height: 1, depth_or_array_layers: 1 };
+    Image::new_fill(size, TextureDimension::D2, &[0; 16], TextureFormat::Rgba32Float, RenderAssetUsages::RENDER_WORLD)
 }
 
 /// What needs a pipeline of its own.
@@ -140,7 +183,7 @@ impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
         #[allow(clippy::let_and_return)]
-        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: paint.surface.is_skin(), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.w == 0.0 && shader_of(kind.x) < TOLD, lamps: paint.lamps };
+        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.small, skin: paint.surface.is_skin(), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.w == 0.0 && shader_of(kind.x) < TOLD, lamps: paint.lamps };
         #[cfg(feature = "measure")]
         let new = if crate::measure::old_kinds() { Self { kind: TOLD, usual: false, lamps: true, ..new } } else { new };
         new
@@ -171,8 +214,6 @@ pub struct Surface {
     path: Vec4,
     /// x and z, then which way the foot pointed.
     pub prints: [Vec4; PRINTS],
-    /// Loose things close by: middle, and how big they are.
-    pub near: [Vec4; NEAR],
     /// `Pool::place`: where the stirred water is, and whether it moves.
     pub pool: Vec4,
     /// `Pool::rings`.
@@ -190,6 +231,15 @@ pub struct Surface {
 impl Surface {
     fn is_skin(&self) -> bool {
         self.kind.x == 0.0 && matches!(self.kind.w, 6.0 | BENDS_SKIN)
+    }
+
+    /// Flowers on land in tiles: they go under before the last square of them, `ends` in painted.wesl.
+    pub fn ends(&mut self) {
+        self.wet.w = 2.0;
+    }
+
+    pub fn has_an_end(&self) -> bool {
+        self.wet.w == 2.0
     }
 
     /// It glows by what it is told, not by the nearest of the area's lamps.
@@ -332,7 +382,9 @@ impl PaintedLight {
             lifted: None,
             lamps: true,
             corners: CORNERS,
-            air: Air::of(area),
+            nearby: NEARBY,
+            air: AIR,
+            small: !area.def.tiles,
             surface: Surface {
                 kind: Vec4::new(code, sway, area.def.water_level_y.unwrap_or(-1000.0), 0.0),
                 sand: c(look.sand),
@@ -343,7 +395,6 @@ impl PaintedLight {
                 rock_dark: c(look.rock_dark),
                 path: c(look.path),
                 prints: [Vec4::ZERO; PRINTS],
-                near: [Vec4::ZERO; NEAR],
                 pool: Vec4::ZERO,
                 rings: [Vec4::ZERO; RINGS],
                 roof: Vec4::ZERO,
@@ -432,6 +483,10 @@ impl MaterialExtension for PaintedLight {
         _: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.vertex.shader_defs.push("SHARED_AIR".into());
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("SHARED_AIR".into());
+        }
         if key.bind_group_data.wet && let Some(fragment) = &mut descriptor.fragment {
             fragment.shader_defs.push("WET".into());
         }
@@ -517,8 +572,14 @@ impl Plugin for PaintedPlugin {
         app.add_plugins(MaterialPlugin::<Painted>::default())
             .init_resource::<LandPaint>()
             .init_resource::<Unspared>()
+            .init_resource::<SharedAir>()
             .init_resource::<Tussocks>()
-            .add_systems(PreStartup, |mut images: ResMut<Assets<Image>>| _ = images.insert(CORNERS.id(), corners()))
+            .add_systems(PreStartup, |mut images: ResMut<Assets<Image>>| {
+                _ = images.insert(CORNERS.id(), corners());
+                _ = images.insert(NEARBY.id(), nothing_near());
+            })
+            .add_systems(PreStartup, lay_out)
+            .add_systems(PostUpdate, hand_over.before(AssetEventSystems))
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
             .add_systems(Update, (light_skin, |switches: Res<Switches>, mut tussocks: ResMut<Tussocks>| _ = tussocks.set_if_neq(Tussocks(switches.on("far_tussocks")))))
             .add_observer(paint_scene);
@@ -698,6 +759,28 @@ fn paint_scene(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only so does the engine write over the air where it lies (`prepare_asset` in its storage.rs). Otherwise it makes a new buffer
+    /// each time, all paint is made ready anew, and nobody notices but the clock.
+    #[test]
+    fn the_air_can_be_written_over_where_it_lies() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<ShaderBuffer>().init_resource::<SharedAir>();
+        app.add_systems(PreStartup, lay_out).add_systems(PostUpdate, hand_over);
+        let look = |app: &App| {
+            let air = app.world().resource::<Assets<ShaderBuffer>>().get(&AIR).unwrap();
+            (air.buffer_size(), air.buffer_usage, air.label.clone())
+        };
+        app.update();
+        let laid = look(&app);
+        assert!(laid.0 > 0 && laid.1.contains(bevy::render::render_resource::BufferUsages::COPY_DST));
+        let area = crate::world::day::tests::cove();
+        app.insert_resource(SharedAir(Some(Air::of(&area))));
+        app.update();
+        assert_eq!(look(&app), laid);
+        let bytes = app.world().resource::<Assets<ShaderBuffer>>().get(&AIR).unwrap().cast_slice::<u8>().unwrap();
+        assert!(bytes.iter().any(|b| *b != 0), "the air has arrived");
+    }
 
     #[test]
     fn no_footprint_lies_outside_its_six() {
