@@ -60,6 +60,10 @@ impl Plugin for ProwlPlugin {
     }
 }
 
+/// So near his middle is an arm's length before his teeth; and what one hears then.
+const ARM: f32 = 1.9;
+const WARNS: &str = "growl";
+
 /// When in a round a foot or a hand comes down.
 fn feet(mood: Mood) -> &'static [f32] {
     match mood {
@@ -123,6 +127,8 @@ fn prowls(
         let (gain, way) = heard(&ear, at + Vec3::Y * high, reach);
         ui.write(ToUi::Sound { what, gain: gain * loud * walls, way });
     };
+    // Down on hands and feet, and still: he hides, in the cellar's cleft.
+    let hides = he.mood == prowl.mood && prowl.mood == Mood::Runs && he.rounds == prowl.rounds;
     let steps = if he.mood == prowl.mood { came_down(prowl.mood, he.rounds, prowl.rounds) } else { 0 };
     (he.rounds, he.mood) = (prowl.rounds, prowl.mood);
     let runs = prowl.mood == Mood::Runs;
@@ -142,7 +148,13 @@ fn prowls(
     }
     he.growl -= dt;
     // He growls when one comes at him, and then he runs: from 24 to 18 m there are only 1.5 to 4 seconds.
-    if off > 24.0 || runs {
+    if hides && off < ARM {
+        // The one place where whoever comes too near a hidden wolf is warned: his own sound for it goes in here.
+        if he.growl < 0.0 {
+            he.growl = 3.5 + 2.0 * c;
+            say(WARNS, 0.7, 4.0, 0.6);
+        }
+    } else if off > 24.0 || runs {
         he.growl = he.growl.max(0.6);
     } else if he.growl < 0.0 {
         he.growl = 8.0 + 9.0 * c;
