@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-use crate::messages::{Perch, WayTo, Ways};
+use crate::messages::{Click, Perch, WayTo, Ways};
 use crate::world::real_space;
 use nature_sound::{Bank, BirdKind, Birds, Config, Control, Crickets, Event, Falls, Fire, Gull, Laps, Listener, Matter, Mixer, Motion, Owl, Place, Rain, RainOn, Sea, Sound, SoundId, Space, Step, Stream, Surface, Wind, engine, packs};
 use web_audio_api::context::BaseAudioContext;
@@ -174,8 +174,8 @@ fn start(rate: u32, seed: u32) -> Result<(Control, Mixer), nature_sound::PackErr
     for pack in [packs::RAIN, packs::WIND, packs::FIRE, packs::SEA, packs::STREAM, packs::FALLS, packs::BIRDS, packs::OWL, packs::CRICKETS, packs::GULL, packs::THINGS, packs::FOOTSTEPS] {
         bank.add(pack)?;
     }
-    // Its own faint air is off: we have the sea and the wind. Twelve places are the bench's for as long as it is on.
-    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_sounds: 52, air: 0.0, ..Config::default() }, bank))
+    // Its own faint air is off: we have the sea and the wind. Twenty-five places are the bench's, in one row in bench.rs, for as long as it is on.
+    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_sounds: 66, air: 0.0, ..Config::default() }, bank))
 }
 
 /// It squares its volumes; we count in loudness.
@@ -535,6 +535,16 @@ impl Nature {
     pub fn bench_swing(&mut self, fast: f32, weight: f32, times: f32) {
         if let Some(bench) = &mut self.bench {
             bench.swing(&mut self.control, fast, weight, times);
+        }
+    }
+
+    pub fn bench_struck(&mut self, what: &str, turn: f32, times: f32) -> bool {
+        self.bench.as_mut().is_some_and(|b| b.strikes(&mut self.control, what, turn, times))
+    }
+
+    pub fn bench_click(&mut self, kind: Click, times: f32, now: f64) {
+        if let Some(bench) = &mut self.bench {
+            bench.click(&mut self.control, kind, times, now);
         }
     }
 

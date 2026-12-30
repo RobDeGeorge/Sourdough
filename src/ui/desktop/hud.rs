@@ -56,6 +56,7 @@ fn hint(held: &Held) -> &'static str {
             "parked" => "*Space* Take off   *E* Climb out   *F* Light   *V* View",
             "hemmed" => "*Space* Take off   *F* Light   No room to climb out here",
             "adrift" => "*W* Taxi   *Space* Take off   *F* Light   Too deep to climb out",
+            "under" => "*W S* Ahead, back   *A D* or mouse Steer   *Space Q* Up, down   *Shift* Faster   *F* Light   *V* View",
             "flying" => STEER,
             "steep" => "Too steep to land here",
             "edge" => "The wind turns you back: that is as far as the world goes",
@@ -187,7 +188,7 @@ fn hear(
             }
             // Named one by one, so that a new message cannot be forgotten: the files beside
             // this one hear these. `Sound`, `Air` and `Hum` are for `ui/sound.rs`.
-            ToUi::Ready { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Chart { .. } | ToUi::Hud { .. } | ToUi::Sound { .. } | ToUi::Foot { .. } | ToUi::Air { .. } | ToUi::Hum { .. } | ToUi::Songs { .. } | ToUi::Splash { .. } | ToUi::Knock { .. } | ToUi::Swing { .. } | ToUi::Happens { .. } | ToUi::Waves(_) | ToUi::ByEar(_) | ToUi::Ways(_) | ToUi::Clock { .. } | ToUi::Lamps { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } | ToUi::Pointed { .. } | ToUi::Placed { .. } | ToUi::Shaped { .. } | ToUi::UndoPlaced | ToUi::RedoPlaced | ToUi::SavePlaced | ToUi::Placing { .. } => {}
+            ToUi::Ready { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Chart { .. } | ToUi::Hud { .. } | ToUi::Sound { .. } | ToUi::Foot { .. } | ToUi::Air { .. } | ToUi::Hum { .. } | ToUi::Songs { .. } | ToUi::Splash { .. } | ToUi::Knock { .. } | ToUi::Swing { .. } | ToUi::Switched { .. } | ToUi::Click(_) | ToUi::Happens { .. } | ToUi::Waves(_) | ToUi::ByEar(_) | ToUi::Ways(_) | ToUi::Clock { .. } | ToUi::Lamps { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } | ToUi::Pointed { .. } | ToUi::Placed { .. } | ToUi::Shaped { .. } | ToUi::UndoPlaced | ToUi::RedoPlaced | ToUi::SavePlaced | ToUi::Placing { .. } => {}
         }
     }
     if hint(&before) != hint(&held) {
@@ -315,7 +316,7 @@ mod tests {
     /// Whatever the game can say has to mean something here, or be left out on purpose.
     #[test]
     fn stars_come_in_pairs() {
-        for ship in ["ladder", "beside", "parked", "hemmed", "adrift", "flying", "steep", "edge"] {
+        for ship in ["ladder", "beside", "parked", "hemmed", "adrift", "under", "flying", "steep", "edge"] {
             let line = hint(&Held { ship: Some(ship), ..default() });
             assert!(!line.is_empty() && line.matches('*').count() % 2 == 0, "{ship}");
         }

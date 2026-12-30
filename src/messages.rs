@@ -179,6 +179,26 @@ pub struct Perch {
     pub hush: f32,
 }
 
+/// What one hears of a menu, whichever page it is and whether by keys or by mouse (note 113). Nowhere in the world: no place, no echo.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+pub enum Click {
+    /// Another line, or a button under the mouse. Said as often as you like: the sound keeps to twelve a second.
+    Hover,
+    Choose,
+    Back,
+    /// A slider stands so high now, 0 to 1.
+    Slide(f32),
+    /// That cannot be done.
+    No,
+    Open,
+    Shut,
+}
+
+/// The one way in: `ui.write(ui_sound(Click::Choose))`. Silent when "Menu Sounds" is off.
+pub fn ui_sound(kind: Click) -> ToUi {
+    ToUi::Click(kind)
+}
+
 /// Game -> interface.
 #[derive(Message, Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -234,6 +254,10 @@ pub enum ToUi {
     /// How fast the tip of what one holds goes through the air, against its fastest, in every picture while it moves and once with 0;
     /// `weight`: 0 a sword, 0.5 an axe, 1 a hammer.
     Swing { fast: f32, weight: f32 },
+    /// A small switch by one's own ear: `lamp_click`, `relay_click`, `lantern_wheel`, on or off.
+    Switched { what: &'static str, on: bool },
+    /// The menu and whatever is like one: made by `ui_sound`.
+    Click(Click),
     /// Something sounded once at a place: a door, a timber, a drop. `loud` is how loud close by, `off` points from the ear to it;
     /// `old` is how loud and from where the sounds of before are asked for it.
     Happens { what: &'static str, loud: f32, off: [f32; 3], old: (f32, [f32; 3]) },
@@ -248,7 +272,8 @@ pub enum ToUi {
     Ship { state: Option<&'static str> },
     /// The ship's engines, ten times a second while they run. `power`, `burn`
     /// (the long flame) and `near` are 0..1; `way` points to her from the player's head. `boost`: the long flame is asked for; that is told at once.
-    Engine { power: f32, burn: f32, speed: f32, high: f32, near: f32, way: [f32; 3], aboard: bool, inside: bool, boost: bool },
+    /// `throttle`, -1..1: what the pilot asks ahead. `roll`, -1..1: how fast she rolls, left to right.
+    Engine { power: f32, burn: f32, speed: f32, high: f32, near: f32, way: [f32; 3], aboard: bool, inside: bool, boost: bool, throttle: f32, roll: f32 },
     /// A `seat` within reach, `seated`, or none.
     Seat { state: Option<&'static str> },
     /// A door within reach that is `shut` or `open`, or none.
