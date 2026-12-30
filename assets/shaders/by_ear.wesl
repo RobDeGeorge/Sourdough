@@ -11,7 +11,7 @@ struct Told {
     world_from_clip: mat4x4<f32>,
     eye: vec4<f32>,  // where, and the time
     sea: vec4<f32>,  // how high it stands, how loud it is, metres a second that sound is shown to go, how many waves
-    rain: vec4<f32>, // how much
+    rain: vec4<f32>, // how much; and the wind
     waves: array<Wave, 32>,
 }
 @group(0) @binding(0) var depth: texture_2d<f32>;
@@ -104,6 +104,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     var p = here.xyz;
     var normal = vec3<f32>(0.0, 1.0, 0.0);
     var edge = 0.0;
+    var busy = 0.0;
     var deep = 1000.0;
     // The sea has no depth of its own: it lies where the look meets its height.
     let to_sea = (told.sea.x - eye.y) / min(way.y, -1e-4);
@@ -127,40 +128,57 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         // Where it jumps in depth or bends, there is an edge.
         let bend = abs(left.w + right.w - 2.0 * here.w) + abs(up.w + down.w - 2.0 * here.w);
         edge = smoothstep(0.004, 0.07, bend / max(here.w, 1e-7));
+        // Leaves and blades are edges all over. A line stands out only where it is quiet beside it.
+        for (var i = 0; i < 4; i++) {
+            let to = vec2<i32>(select(-4, 4, (i & 1) == 0), select(-3, 3, i < 2));
+            let one = place(at + to, size).w;
+            let two = place(at + to * 2, size).w;
+            busy += smoothstep(0.02, 0.10, abs(one - two) / max(min(one, two), 1e-7)) * 0.25;
+        }
+        edge *= 1.0 - 0.72 * busy * smoothstep(2.0, 14.0, distance(p, eye));
     }
     let far = distance(p, eye);
     let pixel = far * 0.0011;
     let rim = pow(1.0 - abs(dot(normal, way)), 3.0);
-    let shape = 0.10 + 0.45 * rim * exp(-far * 0.02) + 1.15 * edge * exp(-far * 0.012);
+    let shape = 0.10 + 0.45 * rim * exp(-far * 0.02) + 1.25 * edge * (0.22 + 0.78 * exp(-far * 0.05));
 
     var glow = 0.0;
     var front = 0.0;
+    var back = 0.0;
     for (var i = 0; i < i32(told.sea.w); i++) {
         let wave = told.waves[i];
         let off = p - wave.at.xyz;
         let d = length(off);
         if d > wave.how.y { continue; }
         let age = t - wave.at.w - d / told.sea.z;
-        if age < 0.0 || age > 3.2 { continue; }
+        if age < 0.0 || age > 6.0 { continue; }
         let near = 1.0 - d / wave.how.y;
         let turned = 0.35 + 0.65 * max(dot(normal, -off / max(d, 1e-3)), 0.0);
         let loud = wave.how.x * near * near * reaches(i32(wave.how.z), off / max(d, 1e-3), d);
         // A bright front, then what it showed fades.
-        front += loud * turned * exp(-age * 22.0);
-        glow += loud * turned * exp(-age * 2.3);
+        // An echo has a colour of its own, a little towards violet.
+        let new = loud * turned * exp(-age * 16.0);
+        front += new * (1.0 - wave.how.w) * (1.0 + wave.how.x);
+        back += new * wave.how.w;
+        // What was loud stays longer.
+        glow += loud * turned * (0.62 * exp(-age * 0.75 / (0.35 + wave.how.x)) + 0.6 * exp(-age * 5.0));
     }
     // The sea is never quiet: it breaks along its edge, now here, now there.
     let rush = pow(soft_noise(p.xz * 0.11 + vec2<f32>(t * 0.23, -t * 0.17)), 2.0) * 1.6;
-    let by_sea = told.sea.y * rush * exp(-far * 0.018);
+    let by_sea = told.sea.y * rush * exp(-far * 0.012);
     if wet {
         let wander = soft_noise(p.xz * vec2<f32>(0.9, 0.35) + t * 0.5) + soft_noise(p.xz * vec2<f32>(0.4, 1.3) - t * 0.4);
         let line = smoothstep(0.10 + pixel, 0.0, abs(wander - 1.0)) * exp(-far * 0.03);
-        glow += by_sea * (0.12 * line + 0.9 * exp(-deep * 2.2));
+        glow += by_sea * (0.30 * line + 1.6 * exp(-deep * 1.6));
         glow *= 0.4 + line;
     } else {
-        glow += by_sea * exp(-abs(p.y - told.sea.x) * 1.7) * 0.8;
+        glow += by_sea * exp(-abs(p.y - told.sea.x) * 1.1) * 1.5;
     }
+    // The wind goes through leaves and grass, now here, now there: whatever is edges all over rustles.
+    let gust = soft_noise(p.xz * 0.13 - vec2<f32>(t * 0.9, t * 0.5)) * soft_noise(p.xz * 0.45 - vec2<f32>(t * 2.1, -t * 0.8));
+    glow += busy * told.rain.y * smoothstep(0.12, 0.62, gust) * exp(-far * 0.028) * 1.3;
     // Rain draws everything, drop by drop.
+    var drizzle = 0.0;
     if told.rain.x > 0.01 {
         let open = open_there(p + normal * 0.2, far);
         let flat = smoothstep(0.35, 0.75, normal.y);
@@ -169,11 +187,13 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let spot = hash(floor(p * 7.0) + floor(t * 9.0 + hash(floor(p * 7.0)).x) % 256.0);
         let glitter = step(0.90, spot.x) * exp(-far * 0.05);
         let falls = told.rain.x * exp(-far * 0.016);
-        front += falls * open * (flat * drops * 0.55 + (1.0 - flat) * glitter * 0.30);
-        glow += falls * (0.06 + 0.30 * open);
+        front += falls * open * (flat * drops * 1.5 + (1.0 - flat) * glitter * 0.30);
+        // It lights what it falls on more than its outlines, and flickers.
+        let flickers = 0.45 + 1.1 * soft_noise(p.xz * 1.7 + vec2<f32>(t * 2.3, -t * 1.9)) * soft_noise(p.zx * 0.31 - t * 0.7);
+        drizzle = falls * (0.10 + 0.9 * open) * flickers * ((0.05 + 0.13 * max(normal.y, 0.0)) * (1.0 - 0.4 * busy) + 0.22 * edge * exp(-far * 0.07));
     }
     let cold = vec3<f32>(0.20, 0.43, 0.86);
     let white = vec3<f32>(0.72, 0.88, 1.0);
-    let light = cold * (glow * 1.1 + 0.006) * shape * 1.7 + white * front * (0.10 + shape) * 1.1;
+    let light = cold * ((glow * 1.1 + 0.006) * shape + drizzle) * 1.7 + (white * front + vec3<f32>(0.60, 0.50, 1.0) * back * 1.4) * (0.10 + shape) * 1.1;
     return vec4<f32>(light, 1.0);
 }

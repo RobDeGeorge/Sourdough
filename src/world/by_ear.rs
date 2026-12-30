@@ -32,7 +32,7 @@ const MAPS: usize = 16;
 const SIDE: usize = 32;
 /// Rays for each picture. A map is whole after three of them.
 const RAYS: usize = 350;
-const FAR: f32 = 80.0;
+const FAR: f32 = 160.0;
 const AIR: f32 = 340.0;
 /// Shown so many times slower than it is, if nobody says otherwise: at its own speed it is everywhere at once.
 pub const SLOW: f32 = 10.0;
@@ -161,7 +161,8 @@ fn next_way(known: usize) -> usize {
 }
 
 fn reach(loud: f32) -> f32 {
-    3.0 + 52.0 * loud
+    // A clap reaches the tower from the landing stage, a step a dozen metres.
+    5.0 + 20.0 * loud + 135.0 * loud.powi(3)
 }
 
 impl Sight {
@@ -189,7 +190,7 @@ impl Sight {
             }
         };
         self.maps[map].used = self.maps[map].used.max(time);
-        if echo == 0.0 && loud > 0.3 {
+        if echo == 0.0 && loud > 0.55 {
             self.maps[map].waits.push((loud, time));
         }
         self.waves.push_back((Wave { at: at.extend(time), how: Vec4::new(loud, reach(loud), map as f32, echo) }, map as u32));
@@ -241,7 +242,7 @@ fn go_on(
     for s in sounds.read() {
         // A step is heard at the sole and seen from a little higher, or the ground would hide itself.
         let (up, loud) = match s.what {
-            "step" => (0.6, 0.10 + 0.25 * s.loud),
+            "step" => (0.6, 0.34 + 0.4 * s.loud),
             "clap" => (0.0, 1.0),
             _ => (0.3, 0.12 + 0.6 * s.loud),
         };
@@ -254,7 +255,7 @@ fn go_on(
     {
         let luck = (t * 91.7).sin() * 0.5 + 0.5;
         sight.fire = 0.22 + 0.5 * luck;
-        sight.sounds(at + Vec3::Y * 0.4, 0.13 + 0.10 * (1.0 - luck), t, 0.0);
+        sight.sounds(at + Vec3::Y * 0.4, 0.28 + 0.14 * (1.0 - luck), t, 0.0);
     }
 
     let mut left = RAYS;
@@ -281,14 +282,14 @@ fn go_on(
     for (at, loud, when) in new {
         sight.sounds(at, loud, when, 1.0);
     }
-    sight.waves.retain(|(w, _)| t - w.at.w < w.how.y / speed + 3.2);
+    sight.waves.retain(|(w, _)| t - w.at.w < w.how.y / speed + if w.how.x > 0.55 { 6.0 } else { 3.2 });
 
     let told = &mut heard.told;
     told.eye = eye.translation.extend(t);
     // Whoever is under water has no sea before the eyes.
     let level = sea.level().filter(|l| eye.translation.y > *l).unwrap_or(-1e6);
-    told.sea = Vec4::new(level, 0.5, speed, sight.waves.len() as f32);
-    told.rain = Vec4::new(now.weather.rain, 0.0, 0.0, 0.0);
+    told.sea = Vec4::new(level, 0.8, speed, sight.waves.len() as f32);
+    told.rain = Vec4::new(now.weather.rain, 0.35 + 0.65 * now.weather.wind, 0.0, 0.0);
     for (to, (wave, _)) in told.waves.iter_mut().zip(&sight.waves) {
         *to = *wave;
     }
