@@ -157,9 +157,9 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let loud = wave.how.x * near * near * reaches(i32(wave.how.z), off / max(d, 1e-3), d);
         // A bright front, then what it showed fades.
         // An echo has a colour of its own, a little towards violet.
-        let new = loud * turned * exp(-age * 16.0);
-        front += new * (1.0 - wave.how.w) * (1.0 + wave.how.x);
-        back += new * wave.how.w;
+        let fresh = loud * turned * exp(-age * 16.0);
+        front += fresh * (1.0 - wave.how.w) * (1.0 + wave.how.x);
+        back += fresh * wave.how.w;
         // What was loud stays longer.
         glow += loud * turned * (0.62 * exp(-age * 0.75 / (0.35 + wave.how.x)) + 0.6 * exp(-age * 5.0));
     }
