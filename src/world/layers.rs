@@ -306,7 +306,8 @@ mod tests {
     #[test]
     fn what_is_left_out_comes_back_as_it_was() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default())).init_asset::<Mesh>().add_plugins((bevy::camera::visibility::VisibilityPlugin, LayersPlugin));
+        app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default())).init_asset::<Mesh>().init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>();
+        app.add_plugins((bevy::camera::visibility::VisibilityPlugin, LayersPlugin));
         let tree = app.world_mut().spawn((InArea, Layer::Trees, Visibility::default(), Transform::default())).id();
         let leaf = app.world_mut().spawn((Mesh3d::default(), ChildOf(tree))).id();
         let hidden_leaf = app.world_mut().spawn((Mesh3d::default(), Visibility::Hidden, ChildOf(tree))).id();
@@ -324,6 +325,28 @@ mod tests {
         assert_eq!(sees(&mut app), [true, false, false]);
         app.world_mut().resource_mut::<Hidden>().all_on();
         assert_eq!(sees(&mut app), [true, false, true]);
+    }
+
+    /// Somebody goes out of sight or comes back by themselves while their layer is left out: that counts when it returns.
+    #[test]
+    fn who_was_hidden_meanwhile_stays_hidden() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default())).init_asset::<Mesh>().init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>();
+        app.add_plugins((bevy::camera::visibility::VisibilityPlugin, LayersPlugin));
+        let man = app.world_mut().spawn((InArea, Layer::People, Visibility::Inherited, Transform::default())).id();
+        let coat = app.world_mut().spawn((Mesh3d::default(), ChildOf(man))).id();
+        let sees = |app: &mut App| {
+            (0..3).for_each(|_| app.update());
+            app.world().get::<InheritedVisibility>(coat).unwrap().get()
+        };
+        for own in [Visibility::Hidden, Visibility::Inherited, Visibility::Hidden] {
+            app.world_mut().resource_mut::<Hidden>().turn(Layer::People);
+            assert!(!sees(&mut app));
+            app.world_mut().entity_mut(man).insert(own);
+            assert!(!sees(&mut app), "{own:?} brought them back while their layer is left out");
+            app.world_mut().resource_mut::<Hidden>().turn(Layer::People);
+            assert_eq!(sees(&mut app), own == Visibility::Inherited);
+        }
     }
 
     /// Whoever puts something new into the world says what it is, or it could never be left out.
