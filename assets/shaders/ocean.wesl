@@ -322,10 +322,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     }
 
     // Lamps draw long wavering streaks towards you.
-    for (var i = 0; i < 24; i++) {
+    for (var left = air.reached_all.y; left != 0u; left &= left - 1u) {
+        let i = i32(firstTrailingBit(left));
         let tint = air.lamp_colors[i];
-        if tint.w == 0.0 { break; }
-        if air.lamps[i].w <= 0.0 { continue; }
         let to_lamp = air.lamps[i].xyz - p;
         let d2 = dot(to_lamp, to_lamp);
         let H = normalize(to_lamp / sqrt(d2) + V);
