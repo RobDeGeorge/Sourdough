@@ -35,6 +35,7 @@ use super::heather::Taken;
 use super::herbs::HerbRecipe;
 use super::surf::{Surf, Water};
 use super::water::SeaPaint;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::graphics::{Graphics, Much};
 use crate::player::motion::Motion;
@@ -740,7 +741,7 @@ fn draw(
             let mut water = open_sea(plan.size, level);
             surf.teach(&mut water, Water::Beside, Vec2::ZERO);
             let middle = origin.here(IVec2::ZERO);
-            commands.spawn((InArea, Name::new("Open sea"), Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), Transform::from_xyz(middle.x, 0.0, middle.y), NotShadowCaster));
+            commands.spawn(((InArea, Layer::Water), Name::new("Open sea"), Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), Transform::from_xyz(middle.x, 0.0, middle.y), NotShadowCaster));
         }
     }
     let began = bevy::platform::time::Instant::now();
@@ -750,7 +751,7 @@ fn draw(
         let Some(points) = land.points(plan, &raws, s) else { continue };
         let own = Own::seen_from(&area, plan, s, land.shaft);
         let part = commands
-            .spawn((InArea, Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
+            .spawn(((InArea, Layer::Ground), Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
             .id();
         if let Some(mut mesh) = ground(&points, plan.patch, s.wide as f32, own) {
             shade(&mut mesh, shadow(&points, plan, &area, s, &switches), plan.patch);
@@ -761,7 +762,7 @@ fn draw(
         }
         if let Some(mut water) = area.def.water_level_y.and_then(|level| water(&points, plan.patch, s.wide as f32, level, own)) {
             surf.teach(&mut water, Water::Beside, frame(s.least()) + s.wide as f32 * 0.5);
-            commands.entity(part).with_child((Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), NotShadowCaster));
+            commands.entity(part).with_child((Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), NotShadowCaster, Layer::Water));
         }
         land.drawn.insert(s, part);
         changed = true;
@@ -811,7 +812,7 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
             continue;
         };
         let part = commands
-            .spawn((InArea, Heights, Name::new("Ground"), Transform::from_translation(s.middle(*origin)), Visibility::default()))
+            .spawn(((InArea, Layer::Ground), Heights, Name::new("Ground"), Transform::from_translation(s.middle(*origin)), Visibility::default()))
             .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32, Own::seen_from(&area, plan, *s, land.shaft)), Transform::default()))
             .id();
         land.solid.insert(*s, part);
@@ -979,7 +980,7 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
                         // Only what one would see spring up; what comes in time stands at once, or a flyer is past before it is up.
                         let late = meadow.old.is_empty() && away(&s) > RISES_FROM && away(&s) < further.at(seen.end_margin.end);
                         let at = at + Vec3::new(off.x, if late { -RISES.0 } else { 0.0 }, off.y);
-                        let part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
+                        let part = commands.spawn(((InArea, Layer::Grass), NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
                         if late {
                             commands.entity(part).insert(Rising(0.0));
                         }

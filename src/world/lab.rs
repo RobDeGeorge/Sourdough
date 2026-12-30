@@ -15,6 +15,7 @@ use super::heather::Taken;
 use super::origin::Origin;
 use super::painted::Painted;
 use super::yard;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -117,7 +118,7 @@ fn set_down(
     let off = origin.here(IVec2::ZERO);
     let mut place = whole();
     place.translation += Vec3::new(off.x, 0.0, off.y);
-    let lab = commands.spawn((InArea, Lab, Name::new("Lab"), super::rain::Shelter(INSIDE.0, INSIDE.1), Switch::new("lab"), place, Visibility::default())).id();
+    let lab = commands.spawn(((InArea, Layer::Buildings), Lab, Name::new("Lab"), super::rain::Shelter(INSIDE.0, INSIDE.1), Switch::new("lab"), place, Visibility::default())).id();
     let (mut count, mut grown) = (0, Grown::default());
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
         let name = node.name.as_str();
@@ -156,7 +157,7 @@ fn set_down(
     let green = GrassPaint::new(&area, &mut painted, &switches);
     let mut plots = 0;
     for (mesh, paint, at, seen, _) in grown.pieces(&green) {
-        commands.spawn((InArea, OnRoof, Name::new("Lab_Grass"), Switch::new("lab"), NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen));
+        commands.spawn(((InArea, Layer::Grass), OnRoof, Name::new("Lab_Grass"), Switch::new("lab"), NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen));
         plots += 1;
     }
     info!("lab: stands at {:.1}, {count} solid parts, {plots} plots of grass on its roof", place.translation);

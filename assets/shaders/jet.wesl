@@ -51,7 +51,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let t = globals.time;
     let step = far / f32(STEPS);
     let shift = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715))));
-    let burn = blast.size.w;
+    // Over 1 is the push at full speed: whiter.
+    let burn = min(blast.size.w, 1.0);
+    let white = clamp(blast.size.w - 1.0, 0.0, 1.0);
     let hard = smoothstep(0.35, 0.8, power) * burn;
     var body = 0.0;
     var core = 0.0;
@@ -77,7 +79,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     body *= step / blast.size.x;
     core *= step / blast.size.x;
     let breath = (0.94 + 0.06 * sin(t * 41.0 + blast.mouth.x)) * (0.45 + 0.55 * power) * mix(0.22, 1.0, burn);
-    let light = (vec3<f32>(0.05, 0.24, 1.10) * body * 1.5 + vec3<f32>(0.55, 0.85, 1.25) * core * 2.6) * breath;
+    let light = (vec3<f32>(0.05, 0.24, 1.10) * body * 1.5 + mix(vec3<f32>(0.55, 0.85, 1.25), vec3<f32>(1.10, 1.20, 1.35), white) * core * (2.6 + 1.6 * white)) * breath;
     // A little of what is behind goes, or by day it would only turn pale sand paler.
     return vec4<f32>(light, 0.75 * (1.0 - exp(-body * 1.3 * breath)));
 }
