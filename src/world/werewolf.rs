@@ -725,7 +725,8 @@ fn live(
         }
     } else if let Some(call) = &called.0 {
         let place = Vec3::from(call.at);
-        let high = woods.ground(place.xz()).filter(|g| (g - place.y).abs() < 20.0).unwrap_or(place.y);
+        let below = den.at.is_some_and(|middle| super::cellar::holds(place + Vec3::Y * 0.5 - middle));
+        let high = woods.ground(place.xz()).filter(|g| !below && (g - place.y).abs() < 20.0).unwrap_or(place.y);
         *at = Transform::from_translation(place.with_y(high)).with_rotation(Quat::from_rotation_y(call.faces.to_radians()));
         shown.set_if_neq(Visibility::Inherited);
         return;
