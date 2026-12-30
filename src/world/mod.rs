@@ -19,6 +19,11 @@ pub mod glow_worms;
 mod fishing_boat;
 mod brook;
 pub mod bracken;
+pub mod breaking;
+mod broken;
+mod tree_cries;
+pub mod felling;
+mod snap;
 mod burning;
 mod camp;
 mod collision;
@@ -164,6 +169,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(boat::BoatPlugin);
         app.add_plugins((brook::BrookPlugin, banks::BanksPlugin, reed::ReedPlugin));
         app.add_plugins((bracken::BrackenPlugin, hawthorn::HawthornPlugin, heath::HeathPlugin, heather::HeatherPlugin));
+        app.add_plugins(breaking::BreakingPlugin);
+        app.add_plugins(felling::FellingPlugin);
         app.add_plugins(burning::BurningPlugin);
         app.add_plugins(contact::ContactPlugin);
         app.add_plugins(day::DayPlugin);
@@ -193,7 +200,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
-        app.add_plugins((see_through::SeeThroughPlugin, mirror::MirrorPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin, ship_cries::ShipCriesPlugin));
+        app.add_plugins((see_through::SeeThroughPlugin, mirror::MirrorPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin, ship_cries::ShipCriesPlugin, broken::BrokenPlugin, tree_cries::TreeCriesPlugin));
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(blocks::BlocksPlugin);
         app.add_plugins(order::OrderPlugin);

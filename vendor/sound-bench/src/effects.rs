@@ -245,7 +245,8 @@ impl Effects {
 
     fn reverb(&mut self, k: &[f32], x: &mut [Block; 2], send: &[Block; 2]) {
         let g = |w: W| k[w as usize];
-        let into = send.iter().flatten().fold(0f32, |a, v| a.max(v.abs()));
+        // A room that gives nothing back need not be worked out: `depth` sends to it always.
+        let into = if g(W::room_level) > 1e-4 { send.iter().flatten().fold(0f32, |a, v| a.max(v.abs())) } else { 0.0 };
         self.room_quiet = if into > 1e-6 { 0 } else { self.room_quiet + 1 };
         // Nothing went in for as long as it rings: nothing to work out.
         if self.room_quiet as f32 * BLOCK as f32 > (g(W::room_decay) * 1.8 + 0.2) * self.rate {
