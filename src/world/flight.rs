@@ -318,7 +318,9 @@ impl Craft {
 
                 let out = self.pos.with_y(0.0);
                 if out.length() > self.edge {
-                    self.vel -= out.normalize() * (out.length() - self.edge).min(30.0_f32.max(speed * 0.8)) * 1.6 * dt;
+                    // The burner alone would push through the wind of old.
+                    let blows = if helm.hurry && helm.swift { 5.0 } else { 1.6 };
+                    self.vel -= out.normalize() * (out.length() - self.edge).min(30.0) * blows * dt;
                 }
 
                 let turn = (between(self.heading, helm.yaw) * 2.4).clamp(-TURN, TURN);
@@ -332,7 +334,7 @@ impl Craft {
                 if plunges && high < 0.0 {
                     felt.dived = Some(self.vel.length());
                     self.footing = Footing::Under;
-                } else if high <= 0.02 && self.vel.y <= 0.3 && helm.rise <= 0.0 {
+                } else if !plunges && high <= 0.02 && self.vel.y <= 0.3 && helm.rise <= 0.0 {
                     let holds = afloat || rest.is_some_and(|r| r.up.y > STEEP);
                     if holds {
                         felt.landed = Some(-self.vel.y);
@@ -354,18 +356,21 @@ impl Craft {
             }
             Footing::Under => {
                 let top = if helm.hurry { DIVES_FAST } else { DIVES };
+                // `along` is over the sea bed; with the bow down or up less of her speed goes there.
+                let pitch = helm.pitch.clamp(-1.2, 1.2);
+                let top = top * pitch.cos();
                 let goal = if helm.ahead > 0.0 { top } else { 3.0 } * helm.ahead;
                 // Water takes the speed of flying off her at once, but not at one stroke.
                 let speed = along + (goal - along) * ease(if along > top { 1.7 } else { 0.8 }, dt);
                 let across = (self.vel - fore * along).with_y(0.0);
                 let way = smooth(1.0, 5.0, speed);
                 let alone = helm.ahead.abs() < 0.05 && helm.rise.abs() < 0.05;
-                let mut climb = helm.rise * HEAVES + speed * helm.pitch.sin() * way;
+                let mut climb = helm.rise * HEAVES + speed * pitch.tan() * way;
                 if alone {
                     climb += FLOATS_UP;
                 }
                 let sinks = self.vel.y + (climb - self.vel.y) * ease(if self.vel.y < -HEAVES { 1.9 } else { 1.3 }, dt);
-                self.vel = (fore * speed * (1.0 - way + way * helm.pitch.cos()) + across * (-1.6 * dt).exp()).with_y(sinks);
+                self.vel = (fore * speed + across * (-1.6 * dt).exp()).with_y(sinks);
                 let out = self.pos.with_y(0.0);
                 if out.length() > self.edge {
                     self.vel -= out.normalize() * (out.length() - self.edge).min(20.0) * 1.2 * dt;
@@ -516,9 +521,14 @@ mod tests {
         assert!(c.burn < 0.01);
     }
 
+    /// Far from where the wind turns her back: at full speed that comes within four seconds.
+    fn at_sea(high: f32) -> Craft {
+        Craft { edge: 1e6, ..aloft(high) }
+    }
+
     #[test]
     fn with_the_switch_a_hurry_is_two_hundred_and_twenty() {
-        let mut c = aloft(40.0);
+        let mut c = at_sea(40.0);
         let ahead = Helm { ahead: 1.0, swift: true, ..manned() };
         fly(&mut c, ahead, None, None, 6.0);
         assert!((c.vel.length() - CRUISE).abs() < 0.5 && c.dash() == 0.0);
@@ -531,7 +541,7 @@ mod tests {
         fly(&mut c, ahead, None, None, 1.0);
         assert!((34.0..46.0).contains(&c.vel.length()), "{}", c.vel.length());
         // Without it she flies as ever.
-        let mut old = aloft(40.0);
+        let mut old = at_sea(40.0);
         fly(&mut old, Helm { swift: false, ..dash }, None, None, 12.0);
         assert!((old.vel.length() - FASTEST).abs() < 0.5 && old.dash() == 0.0);
     }
@@ -539,7 +549,7 @@ mod tests {
     #[test]
     fn a_barrel_roll_goes_once_round_and_keeps_course_and_height() {
         for (way, swift) in [(-1.0, false), (1.0, true)] {
-            let mut c = aloft(40.0);
+            let mut c = at_sea(40.0);
             let ahead = Helm { ahead: 1.0, hurry: swift, swift, ..manned() };
             fly(&mut c, ahead, None, None, 6.0);
             let (side, high) = (c.pos.x, c.pos.y);
@@ -593,7 +603,7 @@ mod tests {
     fn she_dives_from_the_air_goes_about_below_and_leaps_out() {
         let dive = Helm { ahead: 1.0, pitch: -0.6, dives: true, ..manned() };
         for swift in [false, true] {
-            let mut c = aloft(30.0);
+            let mut c = at_sea(30.0);
             let ahead = Helm { pitch: 0.0, hurry: swift, swift, ..dive };
             fly(&mut c, ahead, Some(BED), Some(0.0), 5.0);
             let mut dived = None;
