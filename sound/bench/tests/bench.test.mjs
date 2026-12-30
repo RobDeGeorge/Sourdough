@@ -3,6 +3,7 @@ import { perform } from '../web/song.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -109,8 +110,29 @@ test('page and agents share one bench, and no other site gets in', async t => {
   const tuned = await call('tune_to_reference', { reference: 'real_thing', seconds: 3 }); assert.ok(!tuned.isError, JSON.stringify(tuned));
   assert.ok(!(await call('shape_from_reference', { reference: 'real_thing', layer: 2 })).isError);
   assert.equal((await fetch(at + '/api/do', { method: 'POST', body: '{"act":"undo"}', headers: { origin: 'http://evil.example' } })).status, 403);
+  const asks = (url, headers) => new Promise((yes, no) => http.get(at + url, { headers }, r => { r.resume(); yes(r.statusCode); }).on('error', no));
+  for (const site of ['cross-site', 'same-site']) for (const url of ['/api/wav', '/sounds.json', '/api/events']) assert.equal(await asks(url, { 'sec-fetch-site': site, 'sec-fetch-mode': 'no-cors' }), 403, `${site} ${url}`);
+  assert.equal(await asks('/api/wav', { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }), 403);
+  assert.equal(await asks('/', { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }), 200, 'a link to the page works');
+  assert.equal(await asks('/api/wav', { 'sec-fetch-site': 'same-origin' }), 200);
   assert.equal((await fetch(at + '/%2e%2e%2fserver.js')).status, 404);
 });
+test('open to the network, it reads no file but references', async t => {
+  const data = bench(), refs = path.join(data, 'references'), secret = path.join(data, 'secret.wav');
+  const wav = toWav(render(core, new Store().read('laser_rifle'), {}));
+  const s = await serve({ port: 0, listen: '0.0.0.0', data }), at = `http://127.0.0.1:${s.port}/mcp`;
+  t.after(() => { s.server.close(); s.server.closeAllConnections(); });
+  const add = async file => (await (await fetch(at, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'add_reference', arguments: { path: file } } }) })).json()).result;
+  assert.ok((await add(secret)).isError, 'no references folder at all');
+  fs.mkdirSync(refs, { recursive: true });
+  fs.writeFileSync(secret, wav); fs.writeFileSync(path.join(refs, 'mine.wav'), wav); fs.symlinkSync(secret, path.join(refs, 'link.wav'));
+  for (const file of [secret, '../secret.wav', path.join(refs, '..', 'secret.wav'), path.join(refs, 'link.wav'), '/etc/hostname', '/not/there']) {
+    const r = await add(file);
+    assert.ok(r.isError && /only reads files/.test(r.content[0].text), file);
+  }
+  assert.ok(!(await add('mine.wav')).isError);
+});
+
 test('over stdin and stdout, with nobody at the bench yet', async () => {
   const p = spawn('node', [path.join(HERE, 'mcp.js')], { env: { ...process.env, SOUND_BENCH_PORT: '18811' }, stdio: ['pipe', 'pipe', 'ignore'] });
   p.stdin.end(['{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}', '{"jsonrpc":"2.0","method":"notifications/initialized"}', '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'].join('\n') + '\n');

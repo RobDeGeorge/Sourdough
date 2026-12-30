@@ -167,14 +167,24 @@ impl Line {
     }
 }
 
-/// Pushes a sound against a soft ceiling; about as loud before as after.
+/// `tanh`, off by 0.0001 at most, and several at once where the processor can.
 #[inline]
-pub fn push(x: f32, drive: f32) -> f32 {
-    if drive <= 0.001 {
-        return x;
+pub fn soft(x: f32) -> f32 {
+    let x = x.clamp(-4.97, 4.97);
+    let q = x * x;
+    x * (135_135.0 + q * (17_325.0 + q * (378.0 + q))) / (135_135.0 + q * (62_370.0 + q * (3_150.0 + q * 28.0)))
+}
+
+/// Adds in four lanes: in the one order that floats ask for, it could do only one at a time.
+#[inline]
+fn weighed(taps: &[f32; TAPS], x: &[f32]) -> f32 {
+    let mut sums = [0.0; 4];
+    for (t, x) in taps.chunks_exact(4).zip(x[..TAPS].chunks_exact(4)) {
+        for i in 0..4 {
+            sums[i] += t[i] * x[i];
+        }
     }
-    let by = 1.0 + drive * drive * 40.0;
-    (x * by).tanh() / by.powf(0.62)
+    (sums[0] + sums[1]) + (sums[2] + sums[3])
 }
 
 const TAPS: usize = 12;
@@ -223,13 +233,13 @@ impl<const BY: usize> Down<BY> {
             (self.kept[p][self.at], self.kept[p][self.at + TAPS]) = (x[p], x[p]);
             // The newest of the samples meets the first of the taps.
             let taps = &self.taps[BY - 1 - p];
-            sum += taps.iter().zip(&self.kept[p][self.at..self.at + TAPS]).map(|(t, x)| t * x).sum::<f32>();
+            sum += weighed(taps, &self.kept[p][self.at..]);
         }
         sum
     }
 }
 
-/// `push`, worked out at four times the rate: grit that belongs to the note, without the false tones beside it.
+/// Pushes a sound against a soft ceiling, about as loud before as after, worked out at four times the rate: grit that belongs to the note, without the false tones beside it.
 #[derive(Clone)]
 pub struct Push {
     taps: [[f32; TAPS]; 4],
@@ -251,13 +261,24 @@ impl Push {
     }
     #[inline]
     pub fn run(&mut self, x: f32, drive: f32) -> f32 {
+        let by = 1.0 + drive * drive * 40.0;
+        self.run_by(x, by, 1.0 / by.powf(0.62))
+    }
+    /// What `run` works out of `drive`, once for many samples.
+    pub fn block(&mut self, x: &mut [f32], drive: f32) {
+        let by = 1.0 + drive * drive * 40.0;
+        let back = 1.0 / by.powf(0.62);
+        x.iter_mut().for_each(|x| *x = self.run_by(*x, by, back));
+    }
+    #[inline]
+    fn run_by(&mut self, x: f32, by: f32, back: f32) -> f32 {
         self.at = if self.at == 0 { TAPS - 1 } else { self.at - 1 };
         (self.kept[self.at], self.kept[self.at + TAPS]) = (x, x);
         let mut four = [0.0; 4];
         for (v, taps) in four.iter_mut().zip(&self.taps) {
-            let x: f32 = taps.iter().zip(&self.kept[self.at..self.at + TAPS]).map(|(t, x)| t * x).sum();
-            *v = push(x * 4.0, drive);
+            *v = weighed(taps, &self.kept[self.at..]) * 4.0 * by;
         }
+        let four = four.map(|x| soft(x) * back);
         self.down.run(four)
     }
 }

@@ -205,6 +205,11 @@ impl Player {
         &self.movers
     }
 
+    /// Whether it was started, goes on by itself, and has not been stopped.
+    pub fn going(&self) -> bool {
+        self.going
+    }
+
     fn goes_on(&self) -> bool {
         self.want[W::loops as usize] > 0.5
     }
@@ -244,7 +249,12 @@ impl Player {
         }
     }
 
+    /// `semitones` up or down, at most 96; `loud` 0 to 2. What is no number starts nothing.
     pub fn start(&mut self, semitones: f32, loud: f32) {
+        if !semitones.is_finite() || !loud.is_finite() {
+            return;
+        }
+        let semitones = semitones.clamp(-96.0, 96.0);
         if self.voices.iter().all(|v| !v.on) {
             (self.now, self.inputs) = (self.want, self.told);
         }

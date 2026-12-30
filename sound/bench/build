@@ -2,6 +2,9 @@
 # After a change in core/: makes web/bench.wasm again. Needs `rustup target add wasm32-unknown-unknown`, once.
 set -e
 cd "$(dirname "$0")/core"
+# The notices of all that goes in, and no folder of whoever builds it.
+python3 ../licences.py
+export RUSTFLAGS="--remap-path-prefix=$HOME=/build ${RUSTFLAGS:-}"
 cargo build --release --target wasm32-unknown-unknown
 cp target/wasm32-unknown-unknown/release/sound_bench.wasm ../web/bench.wasm
 ls -l ../web/bench.wasm

@@ -35,7 +35,7 @@ const text = v => ({ type: 'text', text: typeof v === 'string' ? v : JSON.string
 const image = (...m) => ({ type: 'image', mimeType: 'image/png', data: drawing(m).toString('base64') });
 const brief = ({ env, picture, begins, ...m }) => ({ ...m, parts_db: m.parts, parts: undefined });
 
-export function tools({ bench, store, tell, pages }) {
+export function tools({ bench, store, tell, pages, near = false }) {
   const WHO = 'Claude';
   const hear = (o = {}, sound = bench.sound) => {
     for (const n of Object.keys(o.inputs ?? {})) if (!(sound.inputs ?? []).some(i => i.name === n)) throw new Error(`this sound has no input "${n}"; it has: ${(sound.inputs ?? []).map(i => i.name).join(', ') || 'none'}`);
@@ -83,7 +83,7 @@ export function tools({ bench, store, tell, pages }) {
       const at = store.write(file, bench.sound); bench.kept(file, WHO); return [text(`Saved: ${at}`)];
     }],
     export_wav: [obj({ inputs: INPUTS, held: num('Seconds') }), 'Writes it as a WAV file, for a place that cannot run the synthesizer.', o => [text(`Written: ${store.writeWav(bench.file || fileName(bench.sound.name), hear(o))}`)]],
-    add_reference: [obj({ path: str('A sound file on this computer: WAV, or anything ffmpeg reads'), name: str('What to call it') }, ['path']), 'Takes a recording to measure against (its first 30 s). It stays on this computer, outside git, and is never part of a sound.', ({ path, name }) => { const n = store.addReferenceFile(path, name), m = measure(store.reference(n)); tell({ type: 'references' }); return [text({ reference: n, heard: brief(m) }), image(m)]; }],
+    add_reference: [obj({ path: str('A sound file on this computer: WAV, or anything ffmpeg reads'), name: str('What to call it') }, ['path']), 'Takes a recording to measure against (its first 30 s). It stays on this computer, outside git, and is never part of a sound. If the bench is open to the network, only files that lie in its references folder already.', ({ path, name }) => { const n = store.addReferenceFile(near ? path : store.inReferences(path), name), m = measure(store.reference(n)); tell({ type: 'references' }); return [text({ reference: n, heard: brief(m) }), image(m)]; }],
     list_references: [obj({}), 'The recordings there are to measure against.', () => [text(store.referenceNames())], true],
     compare_with_reference: [obj({ reference: str('From list_references'), inputs: INPUTS, held: num('Seconds') }, ['reference']), 'Lays the sound beside a reference: a score (100 is the same; over 75 is close), what is different in words, and both pictures (A is ours, B the reference).', ({ reference, ...o }) => { const a = hear(o), b = store.reference(reference); return [text(compare(a, b)), image(measure(a), measure(b))]; }, true],
     tune_to_reference: [obj({ reference: str('From list_references'), knobs: { type: 'array', items: { type: 'string' }, description: 'Which to turn; if not said, all that matter in the layers in use' }, seconds: num('How long to try, 5 to 45; 20 if not said') }, ['reference']), 'Turns knobs by itself, hundreds of tries, until the sound is as near the reference as those knobs can bring it. Set up fitting layers first: it turns knobs, it does not choose sources. One step of undo takes it back.', async ({ reference, knobs, seconds = 20 }) => {

@@ -12,6 +12,10 @@
 //! player.render(&mut left, &mut right); // in the audio callback: never asks for memory
 //! player.stop();
 //! ```
+//! `load` makes ready what the sound's layers need. Turning a `kind` to `wave` or `plaits` while it plays is silent, unless that layer was
+//! of that kind when it was loaded: load it anew, away from the audio thread.
+//!
+//! Many at once: `Pool` holds them all and works out no more than so many, the loudest where the player stands.
 //! The bench's page and its MCP server run this same code as WebAssembly (`wasm.rs`), so what is heard there is what the game plays.
 #![deny(unsafe_code)]
 mod bus;
@@ -23,6 +27,7 @@ mod knobs;
 mod layer;
 mod patch;
 mod player;
+mod pool;
 mod tables;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
@@ -30,3 +35,4 @@ mod wasm;
 pub use knobs::{COUNT, INPUTS, Knob, LAYERS, SOURCES, find, knob, schema};
 pub use patch::{Input, Patch, Print, Route, STACK, Stacked};
 pub use player::{MOVERS, Player};
+pub use pool::{Key, Pool};

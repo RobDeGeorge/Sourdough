@@ -1,5 +1,5 @@
 //! A sound as it lies in a file, and how it is read. A mistake in a file is said, never guessed round.
-use crate::knobs::{COUNT, INPUTS, LAYERS, SOURCES, find, knob};
+use crate::knobs::{COUNT, INPUTS, L, LAYERS, SOURCES, find, knob, of};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -172,6 +172,16 @@ impl Default for Patch {
 impl Patch {
     pub fn read(text: &str) -> Result<Self, String> {
         Self::made(serde_json::from_str(text).map_err(|e| format!("not a sound: {e}"))?, true)
+    }
+
+    /// The cheaper setting: at most so many voices a layer, in what lies on top too. Nearly as loud as before, a little less lush.
+    pub fn lean(mut self, voices: u8) -> Self {
+        for n in 0..LAYERS {
+            let k = &mut self.knobs[of(n, L::voices)];
+            *k = k.min(voices.max(1) as f32);
+        }
+        self.stack = self.stack.into_iter().map(|s| Stacked { sound: s.sound.lean(voices), ..s }).collect();
+        self
     }
 
     fn made(raw: Raw, whole: bool) -> Result<Self, String> {
