@@ -23,7 +23,7 @@ use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::ship_shape;
 use super::ship_wreck;
-use super::wreck::{Stage, Wreck};
+use super::wreck::{self, Stage, Wreck};
 use super::water::Sea;
 use super::{Bubbles, Dust, Splash, Spray, Stir, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
@@ -708,7 +708,10 @@ fn fly(
             if hard > 1.2 {
                 ship.shaken = (hard * 0.12).min(1.0);
                 let (loud, off) = ((hard * 0.09).min(1.0), ship.craft.pos - body.pos);
-                ui.write(ToUi::Happens { what: "clang", loud, off: off.to_array(), old: (loud * near, hear(ship.craft.pos)) });
+                // A blow that harms her has a sound of its own, which comes with `ShipNews`.
+                if hard < wreck::SOFT || !switches.on("ship_breaks") {
+                    ui.write(ToUi::Happens { what: "clang", loud, off: off.to_array(), old: (loud * near, hear(ship.craft.pos)) });
+                }
             }
         }
         ship.deep = if ship.craft.footing == Footing::Under { water.map_or(0.0, |w| (w - ship.craft.pos.y).max(0.0)) } else { 0.0 };
