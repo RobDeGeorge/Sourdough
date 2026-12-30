@@ -21,6 +21,7 @@ use super::ripples::{Pool, RINGS};
 use super::surf::{Surf, Water};
 use super::tide::Tide;
 use crate::area::CurrentArea;
+use crate::graphics::{Graphics, Much};
 use crate::player::{CameraSystems, PlayerCamera};
 use crate::state::AppState;
 
@@ -38,7 +39,33 @@ struct Ocean {
     beam_color: Vec4,
 }
 
+/// How much a sheet of water works out: the line "Water" on the page "graphics". Each step is a program of its own for the
+/// card, and the usual one says nothing to its shader, so that it stays word for word what it was.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Detail(pub Much);
+
+impl Detail {
+    pub fn tell(self, descriptor: &mut RenderPipelineDescriptor) {
+        let word = match self.0 {
+            Much::Less => "LESS",
+            Much::Usual => return,
+            Much::More => "MORE",
+        };
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push(word.into());
+        }
+    }
+}
+
+impl From<&OceanMaterial> for Detail {
+    fn from(sea: &OceanMaterial) -> Self {
+        Self(sea.much)
+    }
+}
+
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+#[bind_group_data(Detail)]
 pub struct OceanMaterial {
     #[uniform(0)]
     ocean: Ocean,
@@ -53,6 +80,7 @@ pub struct OceanMaterial {
     rings: [Vec4; RINGS],
     #[uniform(100)]
     pub air: Air,
+    pub much: Much,
 }
 
 impl OceanMaterial {
@@ -89,7 +117,7 @@ impl Material for OceanMaterial {
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.primitive.cull_mode = None;
         // The ripples shine by their slope, so the noise under them may not jump where its cells meet: it drew
@@ -98,6 +126,7 @@ impl Material for OceanMaterial {
         if let Some(fragment) = &mut descriptor.fragment {
             fragment.shader_defs.push("LARGE".into());
         }
+        key.bind_group_data.tell(descriptor);
         Ok(())
     }
 
@@ -202,7 +231,7 @@ pub struct WaterPlugin;
 
 impl Plugin for WaterPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Surf>().add_plugins(MaterialPlugin::<OceanMaterial>::default()).add_observer(pour_sea).add_systems(Update, (stir, rise))
+        app.init_resource::<Surf>().add_plugins(MaterialPlugin::<OceanMaterial>::default()).add_observer(pour_sea).add_systems(Update, (stir, rise, choose))
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<SeaPaint>())
             .add_systems(Update, wet_eye.after(CameraSystems).run_if(in_state(AppState::Playing)));
     }
@@ -261,6 +290,23 @@ fn stir(
     }
 }
 
+/// The step that was chosen, for the water that is there and for what is poured later. A water is touched only when it changes.
+fn choose(graphics: Option<Res<Graphics>>, mut seas: ResMut<Assets<OceanMaterial>>, mut brooks: ResMut<Assets<BrookMaterial>>) {
+    let much = graphics.map_or(Much::Usual, |g| g.water());
+    let stale: Vec<_> = seas.iter().filter(|(_, sea)| sea.much != much).map(|(id, _)| id).collect();
+    for id in stale {
+        if let Some(mut sea) = seas.get_mut(id) {
+            sea.much = much;
+        }
+    }
+    let stale: Vec<_> = brooks.iter().filter(|(_, brook)| brook.much != much).map(|(id, _)| id).collect();
+    for id in stale {
+        if let Some(mut brook) = brooks.get_mut(id) {
+            brook.much = much;
+        }
+    }
+}
+
 /// Tell the sea how high to stand, when it has moved by a hair or more.
 fn rise(tide: Res<Tide>, mut seas: ResMut<Assets<OceanMaterial>>) {
     let stale: Vec<_> = seas.iter().filter(|(_, sea)| (sea.ocean.foam.w - tide.height).abs() > 0.0008).map(|(id, _)| id).collect();
@@ -305,6 +351,7 @@ fn pour_sea(
         pool: Vec4::ZERO,
         slopes: None, rings: [Vec4::ZERO; RINGS],
         air: Air::of(&area),
+        much: Much::Usual,
     });
     commands.insert_resource(SeaPaint(sea.clone()));
     // The far sea is another object, coarser: the waves there go straight on.

@@ -16,6 +16,8 @@ use super::{Dust, Spray};
 use super::air::Air;
 use super::origin::Origin;
 use super::tiles::{Land, Plan};
+use super::water::Detail;
+use crate::graphics::Much;
 use crate::switches::Switches;
 use crate::state::AppState;
 use crate::area::{CurrentArea, InArea};
@@ -339,6 +341,7 @@ impl Ponds {
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+#[bind_group_data(Detail)]
 pub struct BrookMaterial {
     /// Where the simulated water is, while it is a pond's and not the sea's, and the slopes of its surface: `stir` in water.rs.
     #[uniform(0)]
@@ -363,11 +366,18 @@ pub struct BrookMaterial {
     pub sees: bool,
     /// White water that lies on the pool: drawn after it, whichever of the two is nearer.
     pub on_top: bool,
+    pub much: Much,
+}
+
+impl From<&BrookMaterial> for Detail {
+    fn from(brook: &BrookMaterial) -> Self {
+        Self(brook.much)
+    }
 }
 
 impl BrookMaterial {
     pub fn new(area: &CurrentArea) -> Self {
-        Self { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], thing: Vec4::ZERO, bed: super::bed::BED, air: Air::of(area), sees: false, on_top: false }
+        Self { pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; super::ripples::RINGS], thing: Vec4::ZERO, bed: super::bed::BED, air: Air::of(area), sees: false, on_top: false, much: Much::Usual }
     }
 }
 
@@ -391,8 +401,9 @@ impl Material for BrookMaterial {
     }
 
     /// One can stand behind a fall.
-    fn specialize(_: &MaterialPipeline, descriptor: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+    fn specialize(_: &MaterialPipeline, descriptor: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, key: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.primitive.cull_mode = None;
+        key.bind_group_data.tell(descriptor);
         Ok(())
     }
 }

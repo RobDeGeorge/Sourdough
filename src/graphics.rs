@@ -129,7 +129,7 @@ pub enum Smoothing {
 }
 
 #[allow(dead_code)] // until the lines are filled
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Much {
     Less,
     Usual,
