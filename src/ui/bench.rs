@@ -74,12 +74,12 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/ship_alarm.json"), turns: &[], voices: 2, level: 0.5, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/ship_blast.json"), turns: &[], voices: 1, level: 0.55, ship: false, lean: false },
     // Things that break (note 110), told how hard the blow was for them.
-    Made { file: include_str!("../../vendor/sound-bench/sounds/break_barrel.json"), turns: &["force"], voices: 2, level: 0.7, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/break_crate.json"), turns: &["force"], voices: 2, level: 0.7, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/break_bucket.json"), turns: &["force"], voices: 2, level: 0.7, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/break_float.json"), turns: &["force"], voices: 2, level: 0.7, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/break_bottle.json"), turns: &["force"], voices: 2, level: 0.7, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/break_ware.json"), turns: &["force"], voices: 2, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_barrel.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_crate.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_bucket.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_float.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_bottle.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_ware.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
     // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
@@ -593,6 +593,20 @@ mod tests {
         let [l, _] = heard(9.0, |t, b| b.bench.gate(&mut b.engine, if (0.5..4.0).contains(&t) { 0.8 } else { 0.0 }, AHEAD, None));
         let at = |from: usize, to: usize| level(&l[from * RATE..to * RATE]);
         assert!(at(2, 4) > -60.0 && at(8, 9) < at(2, 4) - 40.0, "{} {}", at(2, 4), at(8, 9));
+    }
+
+    /// Three crates and three barrels within a quarter of a second: one voice each, no louder than our limiter after it can hold, and an end.
+    #[test]
+    fn a_stack_comes_down_within_bounds_and_ends() {
+        let sound = heard(9.0, |t, b| {
+            if [0.5, 0.58, 0.66].iter().any(|at| (t - at).abs() < 0.004) {
+                assert!(b.happens("break_crate", 1.0, [0.5, 0.0, -2.0], t as f64) && b.happens("break_barrel", 1.0, [-0.5, 0.0, -2.0], t as f64));
+            }
+        });
+        let peak = sound.iter().flatten().fold(0f32, |a, v| a.max(v.abs()));
+        println!("a stack: peak {peak:.2}");
+        assert!((0.2..1.3).contains(&peak), "{peak}");
+        assert!(level(&sound[0][RATE * 8..]) < -70.0, "it ends");
     }
 
     /// Harder is louder, and no two are the same.
