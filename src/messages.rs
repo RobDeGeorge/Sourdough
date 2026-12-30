@@ -18,6 +18,8 @@ pub enum ToGame {
     Panel { open: bool },
     /// This into the hand, of what one carries: "Sword", "Axe", "Hammer", "Portal_Gun" or "Laser_Rifle". Nothing: empty hands.
     InHand { what: Option<String> },
+    /// This was carried when the game was left: it is on one again as soon as it is there. Said once, also when it was nothing.
+    Carry { what: Vec<String> },
     /// Which lamps somebody put out or lit on an earlier visit.
     Lamps { set: std::collections::BTreeMap<String, bool> },
     /// What is nearest first, and only that is painted; or as before. For comparing: painted_depth.wesl.
@@ -236,6 +238,8 @@ pub enum ToUi {
         /// The name of what one carries.
         hand: Option<String>,
     },
+    /// All that one carries, in the hand or not, and what is in the hand: whenever it changes, named as in `InHand`.
+    Carries { what: Vec<String>, hand: Option<String> },
     /// Something made a noise. `web/sound.js` knows the names.
     /// `way` points to it from the player's head, in the world.
     Sound { what: &'static str, gain: f32, way: [f32; 3] },
