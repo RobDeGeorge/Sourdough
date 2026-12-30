@@ -140,7 +140,7 @@ impl Layer {
         if k[L::kind as usize] as u32 == 4 || k[L::sustain as usize] <= 0.0 {
             (self.stage, self.quiet) = (Stage::Over, 99);
         }
-        self.waited = f32::MAX;
+        (self.waited, self.age) = (f32::MAX, crate::player::SETTLED);
     }
 
     pub fn start(&mut self, k: &[f32], rng: &mut Rng) {

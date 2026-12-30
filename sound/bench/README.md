@@ -60,10 +60,26 @@ A sleeper counts as loud as it was when its inputs last stood where they are now
 and one that trembles in silence takes nobody's place.
 
 ### Songs in the game
-`Song::read` a file of `songs/`, then `Band::new(rate, &song, |file| ..)` with the sounds it names, beside the audio thread. `render` asks for no memory; `again(true)` plays it
-round and round, `level(to, seconds)` brings it in and out, `input` turns an input of all its sounds. It does what `web/song.js` does. A song is dear: in percent of one core
-at 48 kHz, on average and in the dearest 10 ms, Still water 10 and 21, Dubstep 11 and 27, Boss battle 15 and 40 (`cargo run --release --example song -- still_water`).
-It is no part of a pool and has no limit of its own.
+`Song::read` a file of `songs/`, then `Band::new(rate, &song, |file| ..)` with the sounds it names. It does what `web/song.js` does. A song is dear, so it does not belong in the
+audio thread: `band.ahead(seconds)` splits it in two. A thread of low priority calls `fill` now and then and works it out ahead; the audio thread calls `render` on the other
+half, which only copies, without a lock and without asking for memory. Should the first come too late, the sound dies away without a click, and `missed` counts it.
+
+| Song | Length | Percent of a core, average / dearest 10 ms | Memory to play it | plus 4 s ahead | or plus all of it |
+|---|--:|--:|--:|--:|--:|
+| Still water | 124 s | 10 / 21 | 36 MB | 1.5 MB | 48 MB |
+| Dubstep | 60 s | 11 / 30 | 70 MB | 1.5 MB | 23 MB |
+| Boss battle | 72 s | 15 / 40 | 62 MB | 1.5 MB | 28 MB |
+
+Worked out once whole (`ahead` with a little more than its length, `fill` until it says false), the memory to play it can be let go and only the last column stays, but it plays once.
+
+- **Stays live:** `level(to, seconds)` on the copying half. Before the first sample, `level(0.0, 0.0)` and then `level(1.0, 3.0)` brings it in softly.
+- **Comes late:** `input` on the band (`ahead.band()`), by as much as lies ahead, so 4 s with 4 s; with less ahead sooner. None of the three songs has a sound with inputs.
+- **Is lost** when it is worked out whole: inputs, and the small differences from one time to the next. Random hats are then the same each time round.
+- `again(true)` before `ahead` plays it round and round; another song is another band.
+
+### Memory
+A `Player` holds about 4 MB, as it has room for six notes at once and long echoes, and each sound stacked on it about 2.5 MB more: `neon_drive` 7, `thunderstorm` 10, `derelict_ship` 19.
+`Player::with_voices(rate, seed, 2)` is enough for what goes on by itself and takes 2.3 instead of 4. So a pool of 64 sounds is some 250 MB: put in it what the place needs, not all there is.
 
 ### What the game turns, and from what
 All inputs go from 0 to 1 and glide by themselves (`ease`), so ten times a second is enough, except for a blade: every frame. Levels are the owner's to judge by ear.

@@ -6,6 +6,8 @@ use crate::layer::{BLOCK, Block, Layer, Told};
 use crate::patch::{BANDS, DRAWN, FRAMES, Patch, Print, ROUTES, Route};
 
 const LFOS: usize = 3;
+/// Seconds after which nothing of a start is left; not more, or a sample is too little to add to it.
+pub const SETTLED: f32 = 30.0;
 const ENVS: usize = 2;
 /// All that can move a knob, and then how far round each wobble is.
 pub const MOVERS: usize = INPUTS + SOURCES.len() + LFOS;
@@ -328,7 +330,7 @@ impl Player {
         if !self.going || !semitones.is_finite() || !loud.is_finite() {
             return;
         }
-        for o in self.over.iter_mut().filter(|o| o.every <= 0.0) {
+        for o in self.over.iter_mut().filter(|o| o.on && o.every <= 0.0) {
             if o.player.goes_on() {
                 o.waits = None;
                 o.player.join(semitones.clamp(-96.0, 96.0) + o.pitch, loud);
@@ -337,6 +339,16 @@ impl Player {
             }
         }
         if let Some(v) = self.voices.iter_mut().filter(|v| v.on).min_by(|a, b| a.age.total_cmp(&b.age)) {
+            // All that moves it only at the start has arrived: slides, sweep, envelopes, wobbles that go once.
+            v.age = SETTLED;
+            for n in 0..ENVS {
+                (v.envs[n], v.been[n]) = (self.now[W::env1_sustain as usize + 4 * n], true);
+            }
+            for n in 0..LFOS {
+                if self.now[W::lfo1_once as usize + n] > 0.5 {
+                    v.turns[n] = 1.0;
+                }
+            }
             for (n, layer) in v.layers.iter_mut().enumerate() {
                 layer.join(&self.now[of(n, L::kind)..][..LAYER_COUNT]);
             }
@@ -362,6 +374,15 @@ impl Player {
         let moved = movers.into_iter().filter(|(n, _)| self.routes.iter().any(|r| r.by != 0.0 && r.from == INPUTS + n)).map(|(_, w)| k(w as usize));
         let over = self.over.iter().filter(|o| o.on && o.every <= 0.0).map(|o| o.delay + o.player.settles());
         layers.chain(moved).chain(over).fold(0.0, f32::max)
+    }
+
+    /// Seconds in which a slow wobble takes it once from its quietest to its loudest and back, if one does so by much; else 0.
+    pub(crate) fn swells(&self) -> f32 {
+        let slow = |n: usize| {
+            let much = |r: &&Route| r.from == INPUTS + n && r.by.abs() >= 0.12 && (0..LAYERS).any(|l| r.to == of(l, L::level));
+            if self.routes.iter().any(|r| much(&r)) { (1.0 / self.want[W::lfo1_rate as usize + 2 * n]).min(30.0) } else { 0.0 }
+        };
+        (0..LFOS).map(slow).chain(self.over.iter().filter(|o| o.on && o.every <= 0.0).map(|o| o.player.swells())).fold(0.0, f32::max)
     }
 
     /// Whether something in it comes again by chance, so that it may be quiet now and loud in a moment.

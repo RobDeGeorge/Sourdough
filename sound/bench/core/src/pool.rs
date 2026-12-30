@@ -46,24 +46,29 @@ impl One {
         (0..self.many).map(|n| (far(n), n)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|p| p.0 <= APART).map(|p| p.1)
     }
 
-    /// How loud it would be, were it awake: as it was where its inputs have now been put, or as if new if it never stood there.
+    /// How loud it is to be where its inputs have now been put: as it was there, or as if new if it never stood there.
     fn would(&self) -> f32 {
         self.place(self.player.told().0).map_or(NEW.0, |n| self.known[n].1)
     }
 
-    fn learns(&mut self) {
+    /// It was so loud just now. What swells slowly is quiet for long and is not to be taken for silent: a place it knows falls by half in 15 s.
+    fn learns(&mut self, peak: f32, falls: f32) {
         let at = *self.player.told().1;
         let n = self.place(&at).unwrap_or_else(|| {
             let n = self.next;
             (self.next, self.many) = ((n + 1) % PLACES, (self.many + 1).min(PLACES));
-            self.known[n].0 = at;
+            self.known[n] = (at, 0.0);
             n
         });
-        self.known[n].1 = self.loud;
+        self.known[n].1 = peak.max(self.known[n].1 * falls);
     }
 
     fn counts(&self) -> f32 {
-        let loud = if self.awake || !self.heard { self.loud } else { self.would() };
+        let loud = match (self.heard && self.player.going(), self.awake) {
+            (true, true) => self.loud.max(self.would()),
+            (true, false) => self.would(),
+            _ => self.loud,
+        };
         let loud = loud.max(if self.new.0 > 0.0 { self.new.1 } else { 0.0 }).max(if self.player.by_chance() { NEW.0 } else { 0.0 });
         self.want[0].max(self.want[1]) * loud * self.matters * if self.awake { STAYS } else { 1.0 }
     }
@@ -177,7 +182,7 @@ impl Pool {
             o.chosen = false;
             let (started, turned) = o.player.stirred();
             if started {
-                o.new = (o.player.settles() + NEW.1, NEW.0);
+                o.new = (o.player.settles() + o.player.swells() + NEW.1, NEW.0);
             }
             if turned {
                 (o.many, o.next) = (0, 0);
@@ -208,7 +213,8 @@ impl Pool {
                     o.fade = if o.heard { 0.0 } else { 1.0 };
                     if o.heard {
                         // As loud as was thought, until it has shown it.
-                        o.new = (o.new.0.max(NEW.1), o.new.1.max(o.would()));
+                        let first = if o.place(o.player.told().0).is_none() { o.player.swells() } else { 0.0 };
+                        o.new = (o.new.0.max(NEW.1 + first), o.new.1.max(o.would()));
                         o.loud = 0.0;
                         o.player.arrive();
                     }
@@ -236,9 +242,9 @@ impl Pool {
             o.new.0 -= STEP as f32 / self.rate;
             if o.new.0 <= 0.0 {
                 o.new.1 = 0.0;
-                if o.player.going() {
-                    o.learns();
-                }
+            }
+            if o.player.going() {
+                o.learns(peak, (-(STEP as f32) / (21.6 * self.rate)).exp());
             }
             let (was, next) = (o.fade, (o.fade + if o.chosen { by } else { -by }).clamp(0.0, 1.0));
             for (s, side) in heard.iter().enumerate() {

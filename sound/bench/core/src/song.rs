@@ -48,15 +48,26 @@ impl Song {
         if it.tracks.is_empty() {
             return Err("it has no tracks".into());
         }
+        if it.push.is_some_and(|p| !(0.0..=8.0).contains(&p)) || it.ride.iter().flatten().any(|p| !(0.0..=4.0).contains(&p[1])) {
+            return Err("push goes from 0 to 8, how loud the ride is from 0 to 4".into());
+        }
         if it.ride.as_ref().is_some_and(|r| r.is_empty() || r.windows(2).any(|p| p[0][0] >= p[1][0])) {
             return Err("the ride needs points from left to right".into());
         }
         for t in &it.tracks {
-            if t.notes.iter().any(|n| n.len() < 3 || n[..3].iter().any(|v| v.as_f64().is_none())) {
-                return Err(format!("a note of \"{}\" is not [step, semitones, loudness, steps it lasts, knobs]", t.sound));
+            let within = |i: usize, n: &[Value], least: f64, most: f64| n.get(i).is_none_or(|v| v.as_f64().is_some_and(|v| (least..=most).contains(&v)));
+            let fine = |n: &Vec<Value>| {
+                (3..=5).contains(&n.len()) && within(0, n, 0.0, it.bars * 16.0) && within(1, n, -96.0, 96.0) && within(2, n, 0.0, 2.0)
+                    && within(3, n, 0.001, 6400.0) && n.get(4).is_none_or(Value::is_object)
+            };
+            if let Some(n) = t.notes.iter().find(|n| !fine(n)) {
+                return Err(format!("a note of \"{}\" is not [step in the song, semitones -96 to 96, loudness 0 to 2, steps it lasts over 0, {{knobs}}]: {}", t.sound, Value::from(n.clone())));
             }
-            if t.ducks.as_ref().is_some_and(|d| d.long <= 0.0) {
-                return Err(format!("\"{}\" ducks for no time at all", t.sound));
+            for (what, v, least, most) in [("level", Some(t.level), -60.0, 24.0), ("under", Some(t.under), 0.0, 1.0), ("ducks.long", t.ducks.as_ref().map(|d| d.long), 0.001, 10.0),
+                ("ducks.by", t.ducks.as_ref().and_then(|d| d.by), 0.0, 1.0), ("ducks.from", t.ducks.as_ref().and_then(|d| d.from), 0.0, 2.0)] {
+                if v.is_some_and(|v| !(least..=most).contains(&v)) {
+                    return Err(format!("{what} of \"{}\" is {}, not {least} to {most}", t.sound, v.unwrap_or(0.0)));
+                }
             }
         }
         Ok(it)
@@ -80,6 +91,8 @@ struct Part {
     next: usize,
     gain: f32,
     under: f32,
+    /// The knobs that notes turn, and where the sound itself has them.
+    own: Vec<(usize, f32)>,
 }
 
 /// Plays a song.
@@ -110,6 +123,7 @@ pub struct Band {
     again: bool,
     level: [f32; 2],
     glide: f32,
+    begun: bool,
     out: [[f32; BLOCK]; 2],
     used: usize,
 }
@@ -150,9 +164,12 @@ impl Band {
             }
             // At the same moment the old note stops before the new one starts.
             todo.sort_by(|a, b| a.0.total_cmp(&b.0).then((!matches!(a.1, Does::Stops)).cmp(&!matches!(b.1, Does::Stops))));
+            let mut own: Vec<(usize, f32)> = todo.iter().filter_map(|(_, d)| if let Does::Turns(knob, _) = d { Some((*knob, patch.knobs[*knob])) } else { None }).collect();
+            own.sort_by_key(|o| o.0);
+            own.dedup_by_key(|o| o.0);
             let mut player = Player::new(rate, 11);
             player.load(&patch);
-            parts.push(Part { player, todo, next: 0, gain: 10f64.powf(t.level / 20.0) as f32, under: t.under as f32 });
+            parts.push(Part { player, todo, next: 0, gain: 10f64.powf(t.level / 20.0) as f32, under: t.under as f32, own });
         }
         hits.sort_by(|a, b| a[0].total_cmp(&b[0]));
         let bar = step * 16.0 * hz;
@@ -170,6 +187,7 @@ impl Band {
             again: false,
             level: [1.0; 2],
             glide: 1.0,
+            begun: false,
             out: [[0.0; BLOCK]; 2],
             used: BLOCK,
         })
@@ -180,11 +198,14 @@ impl Band {
         self.again = on;
     }
 
-    /// How loud, reached in so many seconds; 0 at the start is for a song that comes in softly.
+    /// How loud, reached in so many seconds. Before the first sample 0 seconds is at once: `level(0.0, 0.0)`, then `level(1.0, 3.0)`, and it comes in softly.
     pub fn level(&mut self, to: f32, seconds: f32) {
         if to.is_finite() && seconds.is_finite() {
             self.level[1] = to.clamp(0.0, 4.0);
             let blocks = (seconds as f64 * self.rate / BLOCK as f64).max(1.0) as f32;
+            if seconds <= 0.0 && !self.begun {
+                self.level[0] = self.level[1];
+            }
             self.glide = (self.level[1] - self.level[0]).abs() / blocks;
         }
     }
@@ -192,6 +213,10 @@ impl Band {
     /// Turns an input of every sound in it that has one of that name. False if none has.
     pub fn input(&mut self, name: &str, value: f32) -> bool {
         self.parts.iter_mut().fold(false, |any, p| p.player.input(name, value) | any)
+    }
+
+    pub(crate) fn rate(&self) -> f64 {
+        self.rate
     }
 
     /// How long it is, and where it stands, in seconds.
@@ -211,6 +236,7 @@ impl Band {
         for p in &mut self.parts {
             p.player.cut();
             p.next = 0;
+            p.own.iter().for_each(|(knob, value)| p.player.turn(*knob, *value));
         }
         (self.at, self.first, self.env, self.used) = (0, 0, 0.0, BLOCK);
     }
@@ -238,6 +264,7 @@ impl Band {
     }
 
     fn block(&mut self) {
+        self.begun = true;
         self.out = [[0.0; BLOCK]; 2];
         if self.at >= self.all {
             if !self.again {

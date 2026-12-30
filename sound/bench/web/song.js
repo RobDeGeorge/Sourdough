@@ -1,12 +1,17 @@
 // A song: notes for sounds that are in the bench, and how they are mixed. It is worked out as it plays, a second at a time.
 import { Desk } from './engine.js';
 
-/** What is wrong with a song, in words; null if nothing is. */
+const within = (v, least, most) => typeof v === 'number' && v >= least && v <= most, or = (v, ...by) => v == null || within(v, ...by);
+
+/** What is wrong with a song, in words; null if nothing is. The same is refused as in core/src/song.rs. */
 export function faults(song, sounds) {
   if (!(song.bpm >= 20 && song.bpm <= 400) || !(song.bars >= 1 && song.bars <= 400)) return 'bpm (20 to 400) and bars (1 to 400) are needed';
+  if (!or(song.push, 0, 8) || !(song.ride ?? [[0, 1]]).every((p, i, all) => within(p[1], 0, 4) && (!i || p[0] > all[i - 1][0]))) return 'push goes from 0 to 8, the ride from left to right and from 0 to 4';
   for (const t of song.tracks ?? []) {
+    if (!or(t.level, -60, 24) || !or(t.under, 0, 1) || (t.ducks && !(within(t.ducks.long, 0.001, 10) && or(t.ducks.by, 0, 1) && or(t.ducks.from, 0, 2)))) return `level, under or ducks of "${t.sound}" is out of bounds`;
     if (!sounds[t.sound]) return `there is no sound "${t.sound}"`;
-    if (!t.notes.every(n => n.slice(0, 3).every(Number.isFinite))) return `a note of "${t.sound}" is not [step, semitones, loudness, steps it lasts, knobs]`;
+    const bad = t.notes.find(n => !(n.length >= 3 && n.length <= 5 && within(n[0], 0, song.bars * 16) && within(n[1], -96, 96) && within(n[2], 0, 2) && (n.length < 4 || within(n[3], 0.001, 6400)) && (n.length < 5 || (n[4] && typeof n[4] === 'object' && !Array.isArray(n[4])))));
+    if (bad) return `a note of "${t.sound}" is not [step in the song, semitones -96 to 96, loudness 0 to 2, steps it lasts over 0, {knobs}]: ${JSON.stringify(bad)}`;
   }
   return song.tracks?.length ? null : 'it has no tracks';
 }

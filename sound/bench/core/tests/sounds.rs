@@ -521,7 +521,26 @@ fn a_song_goes_round_and_fades() {
     let wrong = |t: &str| Song::read(t).and_then(|s| Band::new(RATE, &s, |_| None).map(|_| ())).unwrap_err();
     assert!(wrong(text).contains("no sound \"dub_kick\""));
     assert!(wrong(r#"{"name":"x","bpm":5,"bars":2,"tracks":[]}"#).contains("bpm"));
-    assert!(wrong(r#"{"name":"x","bpm":100,"bars":2,"tracks":[{"sound":"a","notes":[[0,1]]}]}"#).contains("a note of"));
+    for note in ["[0,1]", "[0,0,1,0]", "[0,0,1,-2]", "[0,0,1,1,3]", "[-1,0,1]", "[40,0,1]", "[0,0,1,\"2\"]", "[0,0,1,1,{},1]", "[0,200,1]"] {
+        assert!(wrong(&format!(r#"{{"name":"x","bpm":100,"bars":2,"tracks":[{{"sound":"a","notes":[{note}]}}]}}"#)).contains("a note of"), "{note}");
+    }
+    for (of, what) in [(r#""level":10000"#, "level"), (r#""under":1.5"#, "under"), (r#""ducks":{"long":0}"#, "ducks.long"), (r#""ducks":{"long":1,"by":-1}"#, "ducks.by")] {
+        assert!(wrong(&format!(r#"{{"name":"x","bpm":100,"bars":2,"tracks":[{{"sound":"a",{of},"notes":[]}}]}}"#)).contains(what), "{of}");
+    }
+    assert!(wrong(r#"{"name":"x","bpm":100,"bars":2,"push":99,"tracks":[{"sound":"a","notes":[]}]}"#).contains("push"));
+    assert!(wrong(r#"{"name":"x","bpm":100,"bars":2,"ride":[[0,1e9]],"tracks":[{"sound":"a","notes":[]}]}"#).contains("ride"));
+    // It comes in softly, and each time round it is the same, whatever its notes have turned.
+    let text = r#"{"name":"x","bpm":120,"bars":2,"tracks":[{"sound":"calm_keys","notes":[[0,0,1],[8,0,1,1,{"1.level":-60,"2.level":-60,"3.level":-60}]]}]}"#;
+    let mut b = band(text);
+    b.level(0.0, 0.0);
+    b.level(1.0, 3.0);
+    let (mut l, mut r) = ([0.0; 480], [0.0; 480]);
+    b.render(&mut l, &mut r);
+    assert!(l.iter().all(|x| x.abs() < 0.01));
+    let mut b = band(text);
+    b.again(true);
+    let (first, second) = (bar(&mut b), bar(&mut b));
+    assert!((second / first - 1.0).abs() < 0.3, "{first} {second}");
 }
 
 /// Turned up in one step while it is about to fall asleep, and slow to follow: it comes back, though nothing is turned any more.
@@ -540,33 +559,53 @@ fn turned_up_at_the_last_moment() {
 /// A silent thing in a trembling hand does not push out what can be heard, also after it was swung once.
 #[test]
 fn trembling_takes_no_place() {
-    let (mut pool, engine) = full(ENGINE);
-    pool.ears(engine, 1.0, 1.0);
-    let (mut l, mut r) = ([0.0; 160], [0.0; 160]);
-    let mut third = |pool: &mut Pool, seconds: f32, at: &dyn Fn(usize) -> f32| {
+    let mut pool = Pool::new(RATE, 8, 2);
+    let mut p = Player::new(RATE, 2);
+    p.load(&Patch::read(ENGINE).unwrap());
+    let engine = pool.add(p).ok().unwrap();
+    // One hum at each ear, so that neither hides that the other is gone.
+    for i in 0..2 {
+        let k = pool.add(hum(200.0 + i as f32)).ok().unwrap();
+        pool.ears(k, 0.25 * (1 - i) as f32, 0.25 * i as f32);
+        pool.player(k).unwrap().start(0.0, 1.0);
+    }
+    pool.player(engine).unwrap().start(0.0, 1.0);
+    let (mut l, mut r) = ([0.0; 480], [0.0; 480]);
+    let mut least = |pool: &mut Pool, seconds: f32, at: &dyn Fn(usize) -> f32| {
         let mut least = f32::MAX;
-        let mut peak = 0f32;
-        for i in 0..(seconds * 300.0) as usize {
+        for i in 0..(seconds * 100.0) as usize {
             pool.player(engine).unwrap().input("power", at(i));
             pool.render(&mut l, &mut r);
-            peak = l.iter().fold(peak, |a, x| a.max(x.abs()));
-            // Loud enough to hear one of two hums drop out.
-            if i % 15 == 14 {
-                least = least.min(peak);
-                peak = 0.0;
+            for side in [&l, &r] {
+                least = least.min(side.iter().fold(0f32, |a, x| a.max(x.abs())));
             }
         }
         least
     };
-    let both = |i: usize| 0.06 * ((i * 7919) % 13) as f32 / 13.0;
-    third(&mut pool, 6.0, &both);
-    let calm = third(&mut pool, 6.0, &|_| 0.0);
-    let trembling = third(&mut pool, 6.0, &both);
+    let trembles = |i: usize| 0.06 * ((i * 7919) % 13) as f32 / 13.0;
+    least(&mut pool, 6.0, &trembles);
+    let calm = least(&mut pool, 6.0, &|_| 0.0);
+    assert!(calm > 0.02, "{calm}");
+    let trembling = least(&mut pool, 6.0, &trembles);
     assert!(trembling > calm * 0.9, "{trembling} {calm}");
-    third(&mut pool, 0.5, &|_| 1.0);
-    third(&mut pool, 20.0, &both);
-    let trembling = third(&mut pool, 6.0, &both);
+    least(&mut pool, 0.5, &|_| 1.0);
+    least(&mut pool, 20.0, &trembles);
+    let trembling = least(&mut pool, 6.0, &trembles);
     assert!(trembling > calm * 0.9, "after a swing: {trembling} {calm}");
+}
+
+/// What swells once in fifteen seconds is not forgotten in its trough.
+#[test]
+fn a_slow_swell_comes_back() {
+    let swell = r#"{"name":"swell","inputs":[{"name":"wind","at":0}],"knobs":{"loops":"yes","lfo1.rate":0.067,"1.kind":"tone","1.pitch":300,"1.sustain":1,"1.level":-32},"routes":[{"from":"lfo1","to":"1.level","by":0.38}]}"#;
+    let (mut pool, key) = full(swell);
+    let mut alone = Player::new(RATE, 2);
+    alone.load(&Patch::read(swell).unwrap());
+    alone.start(0.0, 1.0);
+    let crest = hears(&mut alone, 15.0);
+    left(&mut pool, key, 14.0);
+    let heard: Vec<f32> = (0..4).map(|_| left(&mut pool, key, 15.0)).collect();
+    assert!(crest > 0.2 && heard.iter().all(|x| *x > crest * 0.9), "{crest} {heard:?}");
 }
 
 /// Joined, an engine is there without its ignition, and as loud as one that has been going.
@@ -587,4 +626,76 @@ fn joined_without_its_start() {
     p.stop();
     hears(&mut p, 5.0);
     assert!(!p.sounds());
+    // Slides, envelopes and sweeps are where they end; what is switched off stays off.
+    let glides = r#"{"name":"g","knobs":{"loops":"yes","env1.attack":2,"env1.decay":3,"env1.sustain":0.25,"sweep.fall":4,"lfo1.once":"once","lfo1.rate":0.2,"1.kind":"tone","1.sustain":1,"1.level":-20},
+        "routes":[{"from":"env1","to":"1.pitch","by":0.3},{"from":"sweep","to":"1.cutoff","by":0.3}],"stack":[{"off":true,"sound":{"name":"o","knobs":{"loops":"yes","1.kind":"noise","1.sustain":1,"1.level":6}}}]}"#;
+    let mut p = Player::new(RATE, 1);
+    p.load(&Patch::read(glides).unwrap());
+    p.join(0.0, 1.0);
+    let peak = hears(&mut p, 0.2);
+    let (pitch, cutoff) = (find("1.pitch").unwrap(), find("1.cutoff").unwrap());
+    let at = [p.seen()[pitch], p.seen()[cutoff], p.movers()[INPUTS]];
+    let more = hears(&mut p, 3.0);
+    let then = [p.seen()[pitch], p.seen()[cutoff], p.movers()[INPUTS]];
+    assert!(at.iter().zip(&then).all(|(a, b)| (a - b).abs() < 0.01 * a.abs().max(0.1)), "{at:?} {then:?}");
+    assert!(peak < 0.12 && more < 0.12, "{peak} {more}");
+}
+
+/// Worked out by another thread and copied, a song is what it is without; the level is heard at once, and what comes too late makes no click.
+#[test]
+fn a_song_from_another_thread() {
+    let text = r#"{"name":"two","bpm":120,"bars":2,"tracks":[{"sound":"calm_pulse","notes":[[0,0,1],[4,0,1],[16,0,1]]}]}"#;
+    let (mut l, mut r) = ([0.0; 500], [0.0; 500]);
+    let mut own = band(text);
+    let mut want = Vec::new();
+    while !own.over() {
+        own.render(&mut l, &mut r);
+        want.extend(l);
+    }
+    let (mut ahead, mut song) = band(text).ahead(0.5);
+    assert!(ahead.fill());
+    let worker = std::thread::spawn(move || {
+        while ahead.fill() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    });
+    let (mut got, before) = (Vec::with_capacity(want.len() + 1000), ASKED.get());
+    while !song.over() {
+        // Faster than time, but not faster than the other.
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        song.render(&mut l, &mut r);
+        got.extend(l);
+    }
+    assert_eq!(ASKED.get(), before);
+    worker.join().unwrap();
+    if song.missed() == 0 {
+        assert!(want.iter().zip(&got).all(|(a, b)| a == b));
+    }
+
+    // Nobody fills it any more: it dies away.
+    let (mut ahead, mut song) = band(text).ahead(0.1);
+    ahead.fill();
+    let (mut last, mut jump) = (0f32, 0f32);
+    for _ in 0..40 {
+        song.render(&mut l, &mut r);
+        for x in l {
+            jump = jump.max((x - last).abs());
+            last = x;
+        }
+    }
+    let most = want.windows(2).fold(0f32, |a, w| a.max((w[1] - w[0]).abs()));
+    assert!(song.missed() > 10_000 && last == 0.0 && jump <= most * 1.01, "{jump} {most}");
+    // Level, and nobody listening.
+    let (_ahead, mut soft) = { let (mut a, s) = band(text).ahead(1.0); a.fill(); (a, s) };
+    soft.level(0.0, 0.0);
+    soft.level(1.0, 1.0);
+    soft.render(&mut l, &mut r);
+    assert!(l.iter().zip(&want).all(|(a, b)| a.abs() <= b.abs() * 0.011 + 1e-6), "comes in softly");
+    song.level(0.0, 0.0);
+    song.render(&mut l, &mut r);
+    ahead.fill();
+    song.render(&mut l, &mut r);
+    assert_eq!(l, [0.0; 500]);
+    drop(song);
+    assert!(!ahead.fill());
 }
