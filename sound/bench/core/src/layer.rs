@@ -1,7 +1,7 @@
 //! One layer of a sound: something that makes a noise, its shape in time, and what is done to it.
 use crate::dsp::{Down, Line, Noise, Push, Rng, Svf, SvfSet, db, sine, wave};
 use crate::engines::Engines;
-use crate::filters::{LADDER, Rich};
+use crate::filters::{LADDER, Rich, ladder};
 use crate::knobs::L;
 use crate::patch::{BANDS, Print, bands};
 use crate::tables;
@@ -452,21 +452,26 @@ impl Layer {
         let drive = g(L::drive);
         if drive > 0.001 {
             for (side, p) in [&mut left, &mut right].into_iter().zip(&mut self.push) {
-                side.iter_mut().for_each(|x| *x = p.run(*x, drive));
+                p.block(side, drive);
             }
         }
         let filter = g(L::filter) as u32;
         let heat = g(L::heat);
         if filter > 0 && heat > 0.001 {
             for (side, p) in [&mut left, &mut right].into_iter().zip(&mut self.heat) {
-                side.iter_mut().for_each(|x| *x = p.run(*x, heat));
+                p.block(side, heat);
             }
         }
         if filter >= LADDER {
             let at = g(L::cutoff) * (g(L::cutoff_bend) * slid_at(self.age, g(L::cutoff_time) * told.longer)).exp2();
             let ring = (g(L::q) / 0.3).ln() / (40.0f32 / 0.3).ln();
-            for (side, f) in [&mut left, &mut right].into_iter().zip(&mut self.rich) {
-                f.run(filter, at, ring.clamp(0.0, 1.0), rate, side);
+            let ring = ring.clamp(0.0, 1.0);
+            if filter == LADDER {
+                ladder(&mut self.rich, at, ring, rate, [&mut left, &mut right]);
+            } else {
+                for (side, f) in [&mut left, &mut right].into_iter().zip(&mut self.rich) {
+                    f.run(filter, at, ring, rate, side);
+                }
             }
         } else if filter > 0 {
             let at = g(L::cutoff) * (g(L::cutoff_bend) * slid_at(self.age, g(L::cutoff_time) * told.longer)).exp2();

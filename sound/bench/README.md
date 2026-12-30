@@ -48,15 +48,144 @@ to it, can turn the knobs towards it by itself, and can shape a layer of fresh n
 See the top of `core/src/lib.rs`: `load`, `input`, `start`, `render`, `stop`. `render` never asks for memory. It could be one more node in
 `src/ui/synth.rs`, as `nature.rs` is, with a switch of its own.
 
+### Many at once
+`Pool::new(rate, room, most)` holds up to `room` sounds and works out no more than `most` at any moment; `limit(n)` changes that while it plays.
+The game says how loud each is at either ear (`ears(key, left, right)`: distance, direction, walls) and, if something must not be lost, that it
+`matters` more. Whatever counts least (loudness of the sound × nearer ear × `matters`) fades within 12 ms. What goes on by itself sleeps, costs nothing, and comes back
+softly when there is room; a shot that nobody would hear is dropped, not played late. Load a `Player` beside the audio thread, `add` it there; `ears`, `start`,
+`input` and `render` ask for no memory. Letting go of what `remove` returns gives memory back, so do that beside the audio thread too. The pool's
+output is not held under 1.
+
+### What the game turns, and from what
+All inputs go from 0 to 1 and glide by themselves (`ease`), so ten times a second is enough, except for a blade: every frame. Levels are the owner's to judge by ear.
+
+| In the game | Sound | Turn | From what the game has |
+|---|---|---|---|
+| Ship's engines | `aether_drive`, `neon_drive`, `crystal_engine`, `dragon_heart`, `ion_drive`, `wind_spirit` or `thruster`: the owner chooses | `power` (all) | `Engine.power` as it is. `start` when it rises over 0.01, `stop` when it falls under |
+| | `thruster` | `burn` | `Engine.burn` |
+| | `ion_drive`, `dragon_heart` | `strain`, `rage` | `Engine.burn` |
+| | `aether_drive` | `wonder` | `Engine.speed / 38`, at most 1, as `synth.rs` does for the rush of air |
+| | `crystal_engine` | `crack` | `Ship.shaken` (not in `ToUi::Engine` yet); else leave it at 0 |
+| | any | ears | `Engine.near` and `way`; `matters` 10 when `inside`. The dulling under the hood is a filter of the game's: keep it behind this |
+| Laser rifle | `laser_rifle` | nothing | A shot is always whole: `start(0, 1)`. The game has no charge |
+| | `laser_charged` | `charge` | Only if the rifle ever gets one: seconds held / seconds to full; `stop` fires it |
+| Portal gun | `portal_blue`, `portal_orange` | nothing | `start(0, 1)` when shot |
+| | `portal_open`, `deny` | ears | Where the ball lands: `heard(.., 16.0)`, `deny` at 0.8 of it |
+| Open portal | `portal_hum` | `near` | `1 - distance / 4 m`, at least 0 (the hum's own reach is 1.8 m) |
+| | | `stir` | 1 when `Motion.flung` begins or `portal_open` sounds, then down to 0 in about 0.6 s |
+| Going through | `teleport` | nothing | When `Motion.flung` begins |
+| Sword, axe, hammer | `blade` (a blade of light, for a sword that is one) | `swing` | Speed of the tip / 35 m/s, at most 1: `edge[3]` against `before[3]` over `dt` in `in_hand.rs`. By `swing.rs` a sword's tip reaches 33 to 39 m/s, an axe's 17 to 19, a hammer's 15 to 18 |
+| | `sword_clash` | `start(semitones, loud)` | When it hits iron: semitones `-5 * (hard - 1)`, loud `0.6 * hard`, at most 1, with `Heft.hard` 1, 1.5 and 2.2 |
+| Robots | `servo` | `speed` | The head's `turn.length() / 1.1` (1.1 rad/s is its limit). `start` over 0.5 rad/s, `stop` under 0.08, where `joint` is said now. Falling limbs: `Member.speed.length() / 9` |
+| | `hull_clang`, `metal_groan` | `loud` | `clang` when a part comes off; `metal_groan` when it falls (`touchdown`) |
+| Forge, coals | `campfire` | `size` | Forge 1. A robot's furnace: `fire * fire`, as `coals()` gives |
+| Anvil | `hull_clang` | `start(semitones, loud)` | semitones about +12, loud `0.6 * hard`, at most 1 |
+
+There is no steel whoosh, no bellows and no anvil among the sounds yet: for those `whoosh`, `forge` and `anvil` in `synth.rs` are nearer.
+
+### What each costs
+Percent of one core at 48 kHz, native, while it sounds, all inputs full (Ryzen 7 9700X; `cargo run --release --example price -- --readme` in `core/` writes this anew). A slower processor
+takes more. `lean(n)` on a `Patch`, before `load`, is the cheaper setting: at most `n` voices a layer, nearly as loud (derelict_ship 1.4 dB quieter, the others within 0.7), less lush; shown for those over 2.5 %. With `lean(4)` no strong part of the
+sound moved by more than 1.3 dB in the 14 that were dearest, with `lean(3)` by up to 3.2 dB (`dub_wobble`, `ion_drive` most). The last column also clears `patch.stack`, which takes away what lies on top: for what is far off.
+
+<!-- prices -->
+| Sound | on average | dearest 0.1 s | `lean(4)` | `lean(3)` | `lean(3)`, no stack |
+|---|--:|--:|--:|--:|--:|
+| neon_drive | 5.8 | 7.6 | 5.0 | 4.8 | 3.6 |
+| dragon_heart | 5.2 | 6.9 | 4.9 | 4.6 | 3.4 |
+| aether_drive | 5.0 | 6.7 | 4.6 | 4.4 | 3.2 |
+| crystal_engine | 4.5 | 6.2 | 4.3 | 4.1 | 2.9 |
+| reactor_room | 3.7 | 4.9 | 3.6 | 3.5 | 2.1 |
+| cave | 3.7 | 4.9 | 3.6 | 3.5 | 1.1 |
+| ion_drive | 3.5 | 3.7 | 2.5 | 2.3 |  |
+| black_hole | 3.4 | 3.7 | 2.8 | 2.7 |  |
+| dub_wobble | 3.1 | 3.3 | 2.7 | 2.5 |  |
+| dub_growl | 3.1 | 3.4 | 2.9 | 2.7 |  |
+| derelict_ship | 3.1 | 3.7 | 2.8 | 2.7 | 1.6 |
+| warp_core | 2.8 | 2.9 | 2.2 | 2.0 |  |
+| alien_jungle | 2.7 | 3.7 | 2.6 | 2.6 | 1.5 |
+| beast_roar | 2.7 | 4.3 | 2.5 | 2.4 |  |
+| thruster | 2.6 | 2.8 | 2.5 | 2.5 |  |
+| time_stop | 2.2 | 3.1 |  |  |  |
+| star_boost | 2.0 | 3.6 |  |  |  |
+| calm_pad | 2.0 | 2.1 |  |  |  |
+| laser_charged | 2.0 | 2.2 |  |  |  |
+| heal | 1.9 | 3.8 |  |  |  |
+| plasma_cannon | 1.9 | 2.8 |  |  |  |
+| wind_spirit | 1.9 | 2.2 |  |  |  |
+| arc | 1.9 | 2.0 |  |  |  |
+| dub_screech | 1.8 | 2.0 |  |  |  |
+| blade | 1.7 | 1.9 |  |  |  |
+| treasure | 1.7 | 2.8 |  |  |  |
+| portal_hum | 1.7 | 1.9 |  |  |  |
+| boss_choir | 1.7 | 2.4 |  |  |  |
+| shield | 1.6 | 1.8 |  |  |  |
+| explosion | 1.6 | 2.4 |  |  |  |
+| ufo | 1.6 | 1.8 |  |  |  |
+| star_ignite | 1.6 | 3.0 |  |  |  |
+| laser_rifle | 1.6 | 2.2 |  |  |  |
+| giant_step | 1.6 | 2.4 |  |  |  |
+| fireball | 1.6 | 3.3 |  |  |  |
+| portal_open | 1.5 | 2.2 |  |  |  |
+| plasma_hit | 1.5 | 2.4 |  |  |  |
+| dub_boom | 1.4 | 1.8 |  |  |  |
+| dub_pad | 1.4 | 1.8 |  |  |  |
+| ghost_wail | 1.4 | 2.0 |  |  |  |
+| boss_taiko | 1.4 | 1.6 |  |  |  |
+| servo | 1.4 | 1.5 |  |  |  |
+| ice_spell | 1.4 | 2.6 |  |  |  |
+| boss_brass | 1.3 | 2.5 |  |  |  |
+| teleport | 1.3 | 2.1 |  |  |  |
+| dub_riser | 1.3 | 1.5 |  |  |  |
+| metal_groan | 1.2 | 1.6 |  |  |  |
+| hull_clang | 1.2 | 1.9 |  |  |  |
+| alien_speech | 1.2 | 1.3 |  |  |  |
+| boss_crash | 1.2 | 1.8 |  |  |  |
+| portal_orange | 1.2 | 1.7 |  |  |  |
+| lightning | 1.2 | 2.8 |  |  |  |
+| dub_snare | 1.2 | 1.5 |  |  |  |
+| portal_blue | 1.1 | 1.6 |  |  |  |
+| airlock | 1.1 | 1.5 |  |  |  |
+| dub_kick | 1.0 | 1.2 |  |  |  |
+| calm_glass | 1.0 | 1.4 |  |  |  |
+| deny | 1.0 | 1.1 |  |  |  |
+| sword_clash | 1.0 | 1.7 |  |  |  |
+| boss_strings | 1.0 | 2.0 |  |  |  |
+| dub_robot | 0.9 | 1.3 |  |  |  |
+| calm_bass | 0.9 | 1.0 |  |  |  |
+| boss_lead | 0.9 | 2.1 |  |  |  |
+| glass_break | 0.9 | 1.7 |  |  |  |
+| water_drip | 0.9 | 1.1 |  |  |  |
+| dub_pluck | 0.9 | 1.4 |  |  |  |
+| thunder | 0.9 | 1.1 |  |  |  |
+| thunderstorm | 0.9 | 1.5 |  |  |  |
+| campfire | 0.8 | 0.9 |  |  |  |
+| tiny_critter | 0.8 | 1.0 |  |  |  |
+| calm_keys | 0.8 | 1.0 |  |  |  |
+| dub_lead | 0.8 | 1.7 |  |  |  |
+| calm_pulse | 0.7 | 0.9 |  |  |  |
+| steam_burst | 0.7 | 0.9 |  |  |  |
+| calm_shore | 0.7 | 0.8 |  |  |  |
+| night_creature | 0.7 | 1.0 |  |  |  |
+| confirm | 0.7 | 0.8 |  |  |  |
+| calm_brush | 0.7 | 0.9 |  |  |  |
+| boss_bass | 0.7 | 1.2 |  |  |  |
+| dub_sub | 0.5 | 0.5 |  |  |  |
+| dub_open_hat | 0.3 | 0.3 |  |  |  |
+| dub_hat | 0.2 | 0.3 |  |  |  |
+<!-- /prices -->
+
 ## Files
 - `core/src/knobs.rs`: every knob, once. Page, tools and player all read this list. After a change in `core/`: `./build`, which makes `web/bench.wasm`.
 - `web/`: the page. `bench.js` holds the sound, its log and undo; `measure.js` describes and compares; `match.js` tunes.
 - `server.js`, `tools.js`, `mcp.js`: the server and the tools for agents.
+- `licences.py`: writes `THIRD-PARTY-RUST.txt`, the notices of the crates in `web/bench.wasm`; `./build` runs it.
 
 ## Tests
 `npm test` here, and `cargo test` in `core/`.
 
 ## Good to know
 - It listens on this computer only. `--listen 0.0.0.0` opens it to the network: there is no password, so anybody there can change and save sounds.
+  Agents can then only add references that lie in `references/` already.
 - Over a plain network address browsers keep their audio thread to themselves; the page then plays by an older way that may stutter when the computer is busy.
 - `web/outfit.ttf` is Outfit, under the OFL (`web/outfit-OFL.txt`).

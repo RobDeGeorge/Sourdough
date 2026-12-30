@@ -1,5 +1,5 @@
 //! Every sound that ships: it is heard, it ends, it never breaks, and playing it never asks for memory.
-use sound_bench::{COUNT, INPUTS, LAYERS, Patch, Player, find, knob};
+use sound_bench::{COUNT, INPUTS, LAYERS, Patch, Player, Pool, find, knob};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -248,5 +248,128 @@ fn mistakes_are_said() {
     ] {
         let e = Patch::read(text).unwrap_err();
         assert!(e.contains(says), "{e}");
+    }
+}
+
+fn hum(pitch: f32) -> Player {
+    let mut p = Player::new(RATE, 1);
+    p.load(&Patch::read(&format!(r#"{{"name":"hum","knobs":{{"loops":"yes","1.kind":"tone","1.shape":0,"1.pitch":{pitch},"1.sustain":1,"1.level":-12}}}}"#)).unwrap());
+    p
+}
+
+/// Never more than so many; the quietest go, come back when there is room, and nothing clicks or asks for memory.
+#[test]
+fn a_pool_keeps_the_loudest() {
+    let mut pool = Pool::new(RATE, 16, 4);
+    let keys: Vec<_> = (0..10).map(|i| pool.add(hum(90.0 + 7.0 * i as f32)).ok().unwrap()).collect();
+    let before = ASKED.get();
+    for (i, k) in keys.iter().enumerate() {
+        pool.ears(*k, 0.02 * (i + 1) as f32, 0.02 * (i + 1) as f32);
+        pool.player(*k).unwrap().start(0.0, 1.0);
+    }
+    let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
+    let (mut last, mut jump) = (None, 0f32);
+    let mut run = |pool: &mut Pool, blocks: usize| {
+        for _ in 0..blocks {
+            pool.render(&mut l, &mut r);
+            assert!(pool.awake() <= 4);
+            for x in l {
+                jump = jump.max((x - last.unwrap_or(x)).abs());
+                last = Some(x);
+            }
+        }
+    };
+    run(&mut pool, 100);
+    assert_eq!(pool.awake(), 4);
+    // The quietest comes near: it is heard, and the others make room.
+    pool.ears(keys[0], 0.5, 0.5);
+    run(&mut pool, 40);
+    // All far but three, then the limit falls and rises.
+    keys[1..8].iter().for_each(|k| pool.ears(*k, 0.0, 0.0));
+    run(&mut pool, 40);
+    pool.limit(1);
+    run(&mut pool, 40);
+    assert_eq!(pool.awake(), 1);
+    pool.limit(4);
+    run(&mut pool, 40);
+    assert_eq!(pool.awake(), 4);
+    assert!(keys.iter().all(|k| pool.sounds(*k)), "what sleeps goes on");
+    keys.iter().for_each(|k| pool.player(*k).unwrap().stop());
+    run(&mut pool, 400);
+    assert!(keys.iter().all(|k| !pool.sounds(*k)));
+    assert_eq!((pool.awake(), ASKED.get()), (0, before));
+    // Ten hums of 0.02 to 0.5 at 150 Hz at most: a step from one sample to the next is far smaller than a click.
+    assert!(jump < 0.012, "a step of {jump}");
+    let old = keys[3];
+    assert!(pool.remove(old).is_some() && pool.remove(old).is_none());
+    let new = pool.add(hum(100.0)).ok().unwrap();
+    assert!(new != old && pool.player(old).is_none());
+}
+
+/// A near shot is heard even when all places are taken; a far one is let go and does not come late.
+#[test]
+fn a_shot_takes_a_place_or_is_gone() {
+    let mut pool = Pool::new(RATE, 8, 2);
+    for i in 0..2 {
+        let k = pool.add(hum(100.0 + i as f32)).ok().unwrap();
+        pool.ears(k, 0.2, 0.2);
+        pool.player(k).unwrap().start(0.0, 1.0);
+    }
+    let mut shot = Player::new(RATE, 2);
+    shot.load(&Patch::read(r#"{"name":"shot","knobs":{"1.kind":"tone","1.pitch":2000,"1.decay":0.2}}"#).unwrap());
+    let shot = pool.add(shot).ok().unwrap();
+    let (mut l, mut r) = ([0.0; 480], [0.0; 480]);
+    pool.render(&mut l, &mut r);
+    let mut fire = |pool: &mut Pool, near: f32| {
+        pool.ears(shot, near, near);
+        pool.player(shot).unwrap().start(0.0, 1.0);
+        let mut peak = 0f32;
+        for _ in 0..4 {
+            pool.render(&mut l, &mut r);
+            peak = l.iter().fold(peak, |a, x| a.max(x.abs()));
+        }
+        peak
+    };
+    assert!(fire(&mut pool, 0.01) < 0.2 && !pool.sounds(shot), "too far");
+    assert!(fire(&mut pool, 1.0) > 0.3 && pool.sounds(shot), "near");
+}
+
+/// No number that is none gets in by `start`: a Plaits voice would keep it in its filters for good.
+#[test]
+fn a_bad_start_breaks_nothing() {
+    for knobs in [r#""1.kind":"plaits""#, r#""1.kind":"wave""#, r#""1.kind":"tone""#, r#""1.kind":"struck""#] {
+        for loops in ["no", "yes"] {
+            let patch = Patch::read(&format!(r#"{{"name":"n","knobs":{{{knobs},"loops":"{loops}"}}}}"#)).unwrap();
+            let engines = if knobs.contains("plaits") { 24 } else { 1 };
+            for engine in 0..engines {
+                let mut p = Player::new(RATE, 1);
+                p.load(&patch);
+                p.set("1.engine", engine as f32);
+                for (semitones, loud) in [(f32::NAN, 1.0), (0.0, f32::NAN), (f32::INFINITY, 1.0), (-f32::INFINITY, 1.0), (1e30, 1.0), (-1e30, 1.0), (0.0, f32::INFINITY)] {
+                    p.start(semitones, loud);
+                    assert!(hears(&mut p, 0.2).is_finite());
+                    p.cut();
+                    p.start(0.0, 1.0);
+                    let peak = hears(&mut p, 0.3);
+                    // Particles (18) come by chance, now and then none.
+                    assert!(peak.is_finite() && (peak > 0.01 || engine == 18), "{knobs} engine {engine} loops {loops} after ({semitones}, {loud}): {peak}");
+                    p.cut();
+                }
+            }
+        }
+    }
+}
+
+/// The tenth strike is no fainter than the first (one that swells slowly may be louder: it goes on from where it was, as a DX7 does). The dx7 engines once grew fainter with each.
+#[test]
+fn every_strike_is_alike() {
+    for engine in 2..5 {
+        for place in 0..12 {
+            let mut p = Player::new(RATE, 1);
+            p.load(&Patch::read(&format!(r#"{{"name":"n","knobs":{{"1.kind":"plaits","1.harmonics":{}}}}}"#, place as f32 / 11.0)).unwrap());
+            p.set("1.engine", engine as f32);
+            let all: Vec<f32> = (0..10).map(|_| { p.start(0.0, 1.0); let peak = hears(&mut p, 0.3); p.cut(); peak }).collect();
+            assert!(all.iter().all(|x| *x > all[0] * 0.5), "engine {engine} at {place}: {all:?}");
+        }
     }
 }

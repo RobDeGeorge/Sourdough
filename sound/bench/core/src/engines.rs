@@ -41,9 +41,17 @@ impl Engines {
     pub fn start(&mut self, k: &[f32]) {
         self.turn(k);
         self.patch.note = midi(k[L::pitch as usize]);
-        self.voice.reload_resources();
-        // It lets a trigger wait for eight steps. Those pass here, so that it sounds at once, and what was left of the last note goes.
         let (mut a, mut b) = ([0.0; STEP], [0.0; STEP]);
+        // It lets a trigger wait for eight steps. The dx7 engines must see the last note let go before they are emptied, or their
+        // envelopes go on from where they were and every strike is fainter than the one before.
+        if matches!(self.patch.engine, 2..=4) {
+            self.how.trigger = 0.0;
+            for _ in 0..9 {
+                self.voice.render(&self.patch, &self.how, &mut a, &mut b);
+            }
+        }
+        self.voice.reload_resources();
+        // Those steps pass here, so that it sounds at once, and what was left of the last note goes.
         for n in 0..16 {
             self.how.trigger = (n >= 9) as u8 as f32;
             self.voice.render(&self.patch, &self.how, &mut a, &mut b);
