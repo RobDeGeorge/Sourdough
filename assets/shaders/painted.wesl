@@ -4,13 +4,17 @@ import bevy_pbr::render::mesh_functions;
 @if(SKINNED)
 import bevy_pbr::render::skinning;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
-import bevy_pbr::render::mesh_view_bindings::{view, globals, lights};
+import bevy_pbr::render::mesh_view_bindings::{view, globals, lights, clustered_lights};
 import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
+import bevy_pbr::render::mesh_view_types::{DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT, POINT_LIGHT_FLAGS_SHADOWS_ENABLED_BIT, POINT_LIGHT_FLAGS_SPOT_LIGHT_Y_NEGATIVE};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 @if(VISIBILITY_RANGE_DITHER)
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
 import bevy_pbr::render::pbr_types::{STANDARD_MATERIAL_FLAGS_UNLIT_BIT, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS, STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK};
+import bevy_pbr::render::clustered_forward;
+import bevy_pbr::render::pbr_types::PbrInput;
+import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow, fetch_spot_shadow};
 import super::skin::{DARK, hollow, skin_by_lamp};
 import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
@@ -422,6 +426,80 @@ fn shadows_fade(p: vec3<f32>) -> f32 {
     let deep = -(view.view_from_world * vec4<f32>(p, 1.0)).z;
     return smoothstep(end * 0.70, end * 0.99, deep);
 }
+
+// The sun or moon on it, by the engine's own sums (`directional_light` in pbr_lighting.wesl), but only those there is any need
+// of here: no lamps, no metal, no second light, and no look at the shadow map for what is turned away. The engine's whole
+// `apply_pbr_lighting` took 2 to 3 ms of a picture, twice over where the shadows run out (29 December, #315).
+@if(!SKINNED && !MULLEIN)
+fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
+    let view_z = dot(vec4<f32>(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), it.world_position);
+    let near = clustered_forward::unpack_clusterable_object_index_ranges(clustered_forward::view_fragment_cluster_index(it.frag_coord.xy, view_z, it.is_orthographic));
+    let even = clamp(it.material.perceptual_roughness, 0.089, 1.0);
+    let rough = even * even;
+    let nv = max(dot(it.N, it.V), 0.0001);
+    let metal = it.material.metallic;
+    let f0 = mix(0.16 * it.material.reflectance * it.material.reflectance, it.material.base_color.rgb, metal);
+    let body = it.material.base_color.rgb * (1.0 - metal);
+    var sum = vec3<f32>(0.0);
+    let light = &lights.directional_lights[0];
+    let l = (*light).direction_to_light.xyz;
+    let nl = clamp(dot(it.N, l), 0.0, 1.0);
+    if nl > 0.0 && lights.n_directional_lights > 0u {
+        var shadow = 1.0;
+        if fades < 1.0 && (it.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u && ((*light).flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+            shadow = mix(fetch_directional_shadow(0u, it.world_position, it.world_normal, view_z, it.frag_coord.xy), 1.0, fades);
+        }
+        sum = answers(it.N, it.V, l, nl, nv, rough, body, f0) * (*light).color.rgb * shadow;
+    }
+    // The camp fire near by, the lantern in the hand, the lamps of the ship: they alone are the engine's, for their shadows move.
+    for (var i = near.first_point_light_index_offset; i < near.first_rect_light_index_offset; i++) {
+        let id = clustered_forward::get_clusterable_object_id(i);
+        let lamp = &clustered_lights.data[id];
+        let to = (*lamp).position_radius.xyz - it.world_position.xyz;
+        let d2 = max(dot(to, to), 0.0001);
+        let part = d2 * (*lamp).color_inverse_square_range.w;
+        let towards = to * inverseSqrt(d2);
+        let facing = clamp(dot(it.N, towards), 0.0, 1.0);
+        if part >= 1.0 || facing <= 0.0 { continue; }
+        var gives = (1.0 - part * part) * (1.0 - part * part) / d2;
+        let spot = i >= near.first_spot_light_index_offset;
+        if spot {
+            var way = vec3<f32>((*lamp).light_custom_data.x, 0.0, (*lamp).light_custom_data.y);
+            way.y = sqrt(max(0.0, 1.0 - way.x * way.x - way.z * way.z));
+            if ((*lamp).flags & POINT_LIGHT_FLAGS_SPOT_LIGHT_Y_NEGATIVE) != 0u { way.y = -way.y; }
+            let cone = clamp(dot(-way, towards) * (*lamp).light_custom_data.z + (*lamp).light_custom_data.w, 0.0, 1.0);
+            gives *= cone * cone;
+        }
+        if gives <= 0.0 { continue; }
+        if (it.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u && ((*lamp).flags & POINT_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+            if spot {
+                gives *= fetch_spot_shadow(id, it.world_position, it.world_normal, (*lamp).shadow_map_near_z, it.frag_coord.xy);
+            } else {
+                gives *= fetch_point_shadow(id, it.world_position, it.world_normal, it.frag_coord.xy);
+            }
+        }
+        sum += answers(it.N, it.V, towards, facing, nv, rough, body, f0) * (*lamp).color_inverse_square_range.rgb * gives;
+    }
+    let glow = it.material.emissive.rgb * mix(1.0, view.exposure, it.material.emissive.a);
+    return vec4<f32>(sum * view.exposure + glow, it.material.base_color.a);
+}
+
+// What a surface gives back of light from `l`: Burley's rule for the body, GGX for the shine, as in the engine.
+fn answers(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, nl: f32, nv: f32, rough: f32, body: vec3<f32>, f0: vec3<f32>) -> vec3<f32> {
+    let h = normalize(l + v);
+    let nh = clamp(dot(n, h), 0.0, 1.0);
+    let lh = clamp(dot(l, h), 0.0, 1.0);
+    let f90 = 0.5 + 2.0 * rough * lh * lh;
+    let even = body * ((1.0 + (f90 - 1.0) * fifth(1.0 - nl)) * (1.0 + (f90 - 1.0) * fifth(1.0 - nv)));
+    let a = nh * rough;
+    let k = rough / (1.0 - nh * nh + a * a);
+    let a2 = rough * rough;
+    let seen = 0.5 / (nl * sqrt((nv - a2 * nv) * nv + a2) + nv * sqrt((nl - a2 * nl) * nl + a2));
+    let shine = (f0 + (clamp(dot(f0, vec3<f32>(16.5)), 0.0, 1.0) - f0) * fifth(1.0 - lh)) * (k * k * seen);
+    return (even + shine) * (nl / 3.14159265);
+}
+
+fn fifth(x: f32) -> f32 { let two = x * x; return two * two * x; }
 
 // Two greens in broad drifts, shared by the ground and the blades on it.
 fn turf(broad: f32, mid: f32) -> vec3<f32> {
@@ -2365,11 +2443,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
         }
         let fades = shadows_fade(p);
-        out.color = vec4<f32>(0.0);
-        if fades < 1.0 { out.color = apply_pbr_lighting(pbr); }
-        if fades > 0.0 {
-            pbr.flags &= ~MESH_FLAGS_SHADOW_RECEIVER_BIT;
-            out.color = mix(apply_pbr_lighting(pbr), out.color, 1.0 - fades);
+        @if(!SKINNED && !MULLEIN) { out.color = sunlit(pbr, fades); }
+        @if(SKINNED || MULLEIN) {
+            out.color = vec4<f32>(0.0);
+            if fades < 1.0 { out.color = apply_pbr_lighting(pbr); }
+            if fades > 0.0 {
+                pbr.flags &= ~MESH_FLAGS_SHADOW_RECEIVER_BIT;
+                out.color = mix(apply_pbr_lighting(pbr), out.color, 1.0 - fades);
+            }
         }
         // So far that is the sun or moon alone, its shadows taken out, for no light
         // here comes from all sides. The waves gather only that into a net.
