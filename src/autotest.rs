@@ -298,6 +298,10 @@ struct View {
     /// `clear` if it does not say; MINDTIDE_WEATHER gives all of them another, for measuring.
     #[serde(default)]
     weather: Option<crate::world::weather::Kind>,
+    /// "thin", "normal" or "thick", as on the page "graphics", chosen so many frames before the picture (28 at most). Under 8 and the picture
+    /// shows it while it changes. It stays for the views after.
+    #[serde(default)]
+    plants: Option<(String, usize)>,
 }
 
 /// How many shaders are still being built, on other threads. What waits for one is not drawn,
@@ -381,7 +385,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice, mut portals): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<(&mut crate::world::in_hand::Carried, Option<&mut crate::world::in_hand::Tool>, &mut Transform), Without<crate::world::hand_lamp::HandLamp>>, ResMut<crate::world::robots::Practice>, ResMut<crate::world::see_through::Portals>),
+    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice, mut portals, mut graphics): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<(&mut crate::world::in_hand::Carried, Option<&mut crate::world::in_hand::Tool>, &mut Transform), Without<crate::world::hand_lamp::HandLamp>>, ResMut<crate::world::robots::Practice>, ResMut<crate::world::see_through::Portals>, ResMut<crate::graphics::Graphics>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -451,6 +455,11 @@ fn take_photos(
         (view.pos, view.target) = ((middle + Vec3::from(view.pos)).into(), (middle + Vec3::from(view.target)).into());
     }
     let view = &photos.views[index];
+    if let Some((word, ago)) = &view.plants
+        && step == PHOTO_FRAMES - 12 - (*ago).min(PHOTO_FRAMES - 12)
+    {
+        graphics.name(crate::graphics::What::Plants, word);
+    }
     if step == 0 && view.robots.is_some() {
         practice.0 = view.robots.clone();
     }

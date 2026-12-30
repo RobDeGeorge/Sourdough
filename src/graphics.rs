@@ -249,6 +249,14 @@ impl Graphics {
         *place
     }
 
+    /// A step by the word that stands on the page.
+    pub fn name(&mut self, what: What, word: &str) {
+        match step_named(what, word) {
+            Some(step) => _ = self.at(what, Some(step)),
+            None => warn!("there is no step \"{word}\" on that line of the page graphics"),
+        }
+    }
+
     pub fn get(mut self, what: What) -> f32 {
         self.at(what, None)
     }
@@ -359,10 +367,7 @@ pub fn at_first() -> Graphics {
     let mut graphics = asked().unwrap_or_default();
     for (name, what) in [("MINDTIDE_SMOOTHING", What::Smooth), ("MINDTIDE_SHADOW_QUALITY", What::Shade), ("MINDTIDE_PLANTS", What::Plants), ("MINDTIDE_WATER", What::Water)] {
         if let Ok(word) = std::env::var(name) {
-            match step_named(what, &word) {
-                Some(step) => _ = graphics.at(what, Some(step)),
-                None => warn!("{name}={word}: there is no such step"),
-            }
+            graphics.name(what, &word);
         }
     }
     graphics

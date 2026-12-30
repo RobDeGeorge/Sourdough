@@ -1,0 +1,695 @@
+[
+ {
+  "name": "a-meadow-0warm",
+  "pos": [
+   -22,
+   5.9,
+   40
+  ],
+  "target": [
+   -12,
+   6.5,
+   30
+  ],
+  "stand": [
+   -22,
+   40
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "a-meadow-1normal",
+  "pos": [
+   -22,
+   5.9,
+   40
+  ],
+  "target": [
+   -12,
+   6.5,
+   30
+  ],
+  "stand": [
+   -22,
+   40
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "a-meadow-2to-thin",
+  "pos": [
+   -22,
+   5.9,
+   40
+  ],
+  "target": [
+   -12,
+   6.5,
+   30
+  ],
+  "stand": [
+   -22,
+   40
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thin",
+   5
+  ]
+ },
+ {
+  "name": "a-meadow-3thin",
+  "pos": [
+   -22,
+   5.9,
+   40
+  ],
+  "target": [
+   -12,
+   6.5,
+   30
+  ],
+  "stand": [
+   -22,
+   40
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thin",
+   28
+  ]
+ },
+ {
+  "name": "a-meadow-4to-thick",
+  "pos": [
+   -22,
+   5.9,
+   40
+  ],
+  "target": [
+   -12,
+   6.5,
+   30
+  ],
+  "stand": [
+   -22,
+   40
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thick",
+   5
+  ]
+ },
+ {
+  "name": "a-meadow-5thick",
+  "pos": [
+   -22,
+   5.9,
+   40
+  ],
+  "target": [
+   -12,
+   6.5,
+   30
+  ],
+  "stand": [
+   -22,
+   40
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thick",
+   28
+  ]
+ },
+ {
+  "name": "a-meadow-6normal-again",
+  "pos": [
+   -22,
+   5.9,
+   40
+  ],
+  "target": [
+   -12,
+   6.5,
+   30
+  ],
+  "stand": [
+   -22,
+   40
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "b-hillside-0warm",
+  "pos": [
+   -35,
+   25,
+   49.2
+  ],
+  "target": [
+   -20,
+   8,
+   41.5
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "b-hillside-1normal",
+  "pos": [
+   -35,
+   25,
+   49.2
+  ],
+  "target": [
+   -20,
+   8,
+   41.5
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "b-hillside-2to-thin",
+  "pos": [
+   -35,
+   25,
+   49.2
+  ],
+  "target": [
+   -20,
+   8,
+   41.5
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thin",
+   5
+  ]
+ },
+ {
+  "name": "b-hillside-3thin",
+  "pos": [
+   -35,
+   25,
+   49.2
+  ],
+  "target": [
+   -20,
+   8,
+   41.5
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thin",
+   28
+  ]
+ },
+ {
+  "name": "b-hillside-4to-thick",
+  "pos": [
+   -35,
+   25,
+   49.2
+  ],
+  "target": [
+   -20,
+   8,
+   41.5
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thick",
+   5
+  ]
+ },
+ {
+  "name": "b-hillside-5thick",
+  "pos": [
+   -35,
+   25,
+   49.2
+  ],
+  "target": [
+   -20,
+   8,
+   41.5
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thick",
+   28
+  ]
+ },
+ {
+  "name": "b-hillside-6normal-again",
+  "pos": [
+   -35,
+   25,
+   49.2
+  ],
+  "target": [
+   -20,
+   8,
+   41.5
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "c-turf-0warm",
+  "pos": [
+   -0.6,
+   2.6,
+   5.6
+  ],
+  "target": [
+   -2.6,
+   2.2,
+   7.6
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "c-turf-1normal",
+  "pos": [
+   -0.6,
+   2.6,
+   5.6
+  ],
+  "target": [
+   -2.6,
+   2.2,
+   7.6
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "c-turf-2to-thin",
+  "pos": [
+   -0.6,
+   2.6,
+   5.6
+  ],
+  "target": [
+   -2.6,
+   2.2,
+   7.6
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thin",
+   5
+  ]
+ },
+ {
+  "name": "c-turf-3thin",
+  "pos": [
+   -0.6,
+   2.6,
+   5.6
+  ],
+  "target": [
+   -2.6,
+   2.2,
+   7.6
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thin",
+   28
+  ]
+ },
+ {
+  "name": "c-turf-4to-thick",
+  "pos": [
+   -0.6,
+   2.6,
+   5.6
+  ],
+  "target": [
+   -2.6,
+   2.2,
+   7.6
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thick",
+   5
+  ]
+ },
+ {
+  "name": "c-turf-5thick",
+  "pos": [
+   -0.6,
+   2.6,
+   5.6
+  ],
+  "target": [
+   -2.6,
+   2.2,
+   7.6
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thick",
+   28
+  ]
+ },
+ {
+  "name": "c-turf-6normal-again",
+  "pos": [
+   -0.6,
+   2.6,
+   5.6
+  ],
+  "target": [
+   -2.6,
+   2.2,
+   7.6
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "d-marram-0warm",
+  "pos": [
+   -7,
+   3.0,
+   1
+  ],
+  "target": [
+   -13,
+   2.0,
+   7
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "d-marram-1normal",
+  "pos": [
+   -7,
+   3.0,
+   1
+  ],
+  "target": [
+   -13,
+   2.0,
+   7
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "d-marram-2to-thin",
+  "pos": [
+   -7,
+   3.0,
+   1
+  ],
+  "target": [
+   -13,
+   2.0,
+   7
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thin",
+   5
+  ]
+ },
+ {
+  "name": "d-marram-3thin",
+  "pos": [
+   -7,
+   3.0,
+   1
+  ],
+  "target": [
+   -13,
+   2.0,
+   7
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thin",
+   28
+  ]
+ },
+ {
+  "name": "d-marram-4to-thick",
+  "pos": [
+   -7,
+   3.0,
+   1
+  ],
+  "target": [
+   -13,
+   2.0,
+   7
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thick",
+   5
+  ]
+ },
+ {
+  "name": "d-marram-5thick",
+  "pos": [
+   -7,
+   3.0,
+   1
+  ],
+  "target": [
+   -13,
+   2.0,
+   7
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thick",
+   28
+  ]
+ },
+ {
+  "name": "d-marram-6normal-again",
+  "pos": [
+   -7,
+   3.0,
+   1
+  ],
+  "target": [
+   -13,
+   2.0,
+   7
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "e-woods-0warm",
+  "pos": [
+   3.4,
+   6.4,
+   42
+  ],
+  "target": [
+   -3,
+   5.5,
+   66
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "e-woods-1normal",
+  "pos": [
+   3.4,
+   6.4,
+   42
+  ],
+  "target": [
+   -3,
+   5.5,
+   66
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ },
+ {
+  "name": "e-woods-2to-thin",
+  "pos": [
+   3.4,
+   6.4,
+   42
+  ],
+  "target": [
+   -3,
+   5.5,
+   66
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thin",
+   5
+  ]
+ },
+ {
+  "name": "e-woods-3thin",
+  "pos": [
+   3.4,
+   6.4,
+   42
+  ],
+  "target": [
+   -3,
+   5.5,
+   66
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thin",
+   28
+  ]
+ },
+ {
+  "name": "e-woods-4to-thick",
+  "pos": [
+   3.4,
+   6.4,
+   42
+  ],
+  "target": [
+   -3,
+   5.5,
+   66
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thick",
+   5
+  ]
+ },
+ {
+  "name": "e-woods-5thick",
+  "pos": [
+   3.4,
+   6.4,
+   42
+  ],
+  "target": [
+   -3,
+   5.5,
+   66
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "thick",
+   28
+  ]
+ },
+ {
+  "name": "e-woods-6normal-again",
+  "pos": [
+   3.4,
+   6.4,
+   42
+  ],
+  "target": [
+   -3,
+   5.5,
+   66
+  ],
+  "hour": 12,
+  "weather": "clear",
+  "plants": [
+   "normal",
+   28
+  ]
+ }
+]
