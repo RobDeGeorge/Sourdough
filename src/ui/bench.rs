@@ -52,7 +52,7 @@ const NOTCHES: f64 = 1.0 / 25.0;
 const RESTED: f64 = 0.35;
 /// As fast as she gets with it, in metres a second.
 const FASTEST: f32 = 61.0;
-const GUNS: [(&str, f32, f32); 16] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2)];
+const GUNS: [(&str, f32, f32); 19] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
 static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: &["heat"], voices: 4, level: 0.7, ship: false, lean: false },
@@ -80,6 +80,10 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/break_float.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/break_bottle.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/break_ware.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
+    // The werewolf, told how close one is to him.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/wolf_breath.json"), turns: &["near"], voices: 2, level: 0.8, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/wolf_growl.json"), turns: &["near"], voices: 2, level: 0.8, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/wolf_snarl.json"), turns: &["near"], voices: 2, level: 0.8, ship: false, lean: false },
     // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
@@ -325,12 +329,12 @@ impl Bench {
                 let gun = GUNS.iter().position(|g| g.0 == what);
                 let (n, reach, size) = gun.map_or((ANVIL, IRON, 0.3), |i| (GATE + 1 + i, GUNS[i].1, GUNS[i].2));
                 if hard.is_finite() && off.iter().all(|v| v.is_finite()) {
-                    let breaks = ALL[n].turns.first() == Some(&"force");
-                    if breaks {
+                    // The first thing told of these is how hard, or how near. What just gives way or is far off is not silent either.
+                    let turns = gun.is_some() && !ALL[n].turns.is_empty();
+                    if turns {
                         self.told[n].turns[0].set(hard.clamp(0.0, 1.0));
                     }
-                    // What just gives way is not soft either.
-                    let hard = if breaks && hard > 0.0 { 0.55 + 0.45 * hard } else { hard };
+                    let hard = if turns && hard > 0.0 { 0.55 + 0.45 * hard } else { hard };
                     engine.place(self.ids[n], Place::at(off).reach(reach).size(size).volume(loud(ALL[n].level * hard.max(0.0))).blocked(0.7 * indoors));
                     // It has to be there before it sounds.
                     engine.update();
