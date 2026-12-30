@@ -8,6 +8,7 @@ pub mod motion;
 pub mod moves;
 pub mod swim;
 mod through;
+pub mod under;
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -26,6 +27,7 @@ use crate::world::water::Sea;
 use motion::{HALF_HEIGHT, Motion, Solids};
 use moves::{Ask, Both, Moves};
 use swim::Swim;
+use under::Under;
 
 const WALK_SPEED: f32 = 4.6;
 const SPRINT_SPEED: f32 = 8.4;
@@ -38,6 +40,8 @@ const WADE_DEPTH: f32 = 0.85;
 const NO_SEA: f32 = -200.0;
 /// Further below the sea than this is through the bottom of the world.
 const LOST_DEPTH: f32 = 40.0;
+/// Whoever fell through the land goes back to where they last stood if it is no further than this.
+const NEAR: f32 = 30.0;
 
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MoveMode {
@@ -74,7 +78,7 @@ impl MoveMode {
 /// Seconds one stands and waits for ground that should be there.
 const LONGEST_WAIT: f32 = 10.0;
 
-#[derive(Component)]
+#[derive(Component, Default)]
 pub struct Player {
     /// Body position one fixed tick ago, as if standing up, for smooth drawing between ticks.
     previous: Vec3,
@@ -82,6 +86,8 @@ pub struct Player {
     safe_feet: Vec3,
     /// Seconds spent waiting for the ground to come.
     waited: f32,
+    /// When they were last put back on top of the land, in seconds.
+    caught: f32,
 }
 
 impl Player {
@@ -126,7 +132,7 @@ fn spawn_player(mut commands: Commands, area: Res<CurrentArea>, mut intent: ResM
     commands.spawn((
         InArea,
         Name::new("Player"),
-        Player { previous: motion.pos, safe_feet: feet, waited: 0.0 },
+        Player { previous: motion.pos, safe_feet: feet, waited: 0.0, caught: -10.0 },
         MoveMode::Walk,
         Swim::No,
         Moves::default(),
@@ -150,7 +156,7 @@ fn move_player(
     query: MoveAndSlide,
     firm: Firm,
     switches: Res<Switches>,
-    mut was_low: Local<bool>,
+    (mut was_low, mut on_foot): (Local<bool>, Local<bool>),
     player: Single<(Entity, &MoveMode, &mut Swim, &mut Moves, &mut Player, &mut Motion, &mut Transform)>,
 ) {
     let (entity, mode, mut swim, mut moves, mut player, mut motion, mut transform) = player.into_inner();
@@ -162,6 +168,7 @@ fn move_player(
     let crouch = std::mem::take(&mut intent.crouch);
     player.previous = before.pos + Vec3::Y * (HALF_HEIGHT - before.half());
     if *mode != MoveMode::Walk {
+        *on_foot = false;
         motion.up();
         moves.stop();
         swim.set_if_neq(Swim::No);
@@ -194,6 +201,15 @@ fn move_player(
             let filter = SpatialQueryFilter::from_excluded_entities([entity]).with_mask(!motion::LOOSE);
             let (tall, low) = (motion::body_collider(), motion::low_collider());
             let with = |low_now: bool| Solids { query: &query, shape: if low_now { &low } else { &tall }, filter: &filter };
+            // Down from flying, or up from a seat: with the feet in the ground, one is stood on it before anything else.
+            let net = switches.on("back_on_top") && firm.tiled(motion.pos);
+            if net && !std::mem::replace(&mut *on_foot, true)
+                && let Under::Sunk(top) | Under::Below(top) = under::under(&query.spatial_query, &filter, &|e| firm.is_land(e), &motion)
+            {
+                info!("stood on the ground: feet at {:.2}, it is {top:.2} high", motion.feet());
+                *motion = motion.put(motion.feet().with_y(top + 0.05));
+                player.previous = motion.pos;
+            }
             let surface = water.surface(motion.pos);
             let deep = surface.map_or(0.0, |s| s - motion.feet().y);
             let flow = water.flow(motion.pos.with_y(surface.unwrap_or(motion.pos.y)));
@@ -242,7 +258,19 @@ fn move_player(
             };
 
             let feet = motion.feet();
-            if feet.y < sea - LOST_DEPTH {
+            let at = if net { under::under(&query.spatial_query, &filter, &|e| firm.is_land(e), &motion) } else { Under::No };
+            if let Under::Sunk(top) | Under::Below(top) = at {
+                // Straight up out of the ground; from below it, back to where one stood, if that is near.
+                // Not there twice in a row: that place may have sunk under the land itself.
+                let again = std::mem::replace(&mut player.caught, time.elapsed_secs()) > time.elapsed_secs() - 1.5;
+                let near = matches!(at, Under::Below(_)) && !again && player.safe_feet.xz().distance(feet.xz()) < NEAR;
+                let back = if near { player.safe_feet } else { feet.with_y(top) };
+                info!("back on top: {at:?}, feet at {feet:.2}, now at {back:.2}");
+                *motion = motion.put(back + Vec3::Y * 0.05);
+                moves.stop();
+                swim.set_if_neq(Swim::No);
+                player.previous = motion.pos;
+            } else if feet.y < sea - LOST_DEPTH {
                 // The tide may have covered it since.
                 if player.safe_feet.y < sea - WADE_DEPTH {
                     player.safe_feet = Vec3::from(area.spawn.pos) + Vec3::Y * 0.1;

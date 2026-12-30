@@ -12,6 +12,8 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 
+use super::painted::Painted;
+
 /// How much of the way to the line lies on either side of it.
 const WIDTH: f32 = 0.10;
 /// Details are seen from so many times as far as on a slow machine, which draws them at 1: "Details
@@ -50,20 +52,27 @@ struct Steps {
     width: f32,
     times: f32,
     further: Further,
+    /// Soft on a machine that sees no further, too: `Fades`.
+    always: bool,
 }
+
+/// Its owner knows how near one is to its lines, and says so only while one is: then it is soft on every machine, and costs
+/// nothing before and after, when it is as hard as anything. Without this it is soft where details go further, all of the time.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+pub(super) struct Fades(pub bool);
 
 impl Steps {
     fn asked(by: Option<&str>) -> Self {
         match by {
-            None => Self { width: WIDTH, times: 1.0, further: Further(1.0) },
-            Some(by) => Self { width: 0.0, times: by.parse().unwrap_or(1.0), further: Further(1.0) },
+            None => Self { width: WIDTH, times: 1.0, further: Further(1.0), always: false },
+            Some(by) => Self { width: 0.0, times: by.parse().unwrap_or(1.0), further: Further(1.0), always: false },
         }
     }
 
     /// Two shapes that meet at a line must both get the same stretch from it.
     fn line(self, at: f32) -> std::ops::Range<f32> {
         let at = if at < NO_END { self.further.at(at) * self.times } else { at };
-        let wide = if at < NO_END && self.further > SOFT_FROM { at * self.width } else { 0.0 };
+        let wide = if at < NO_END && (self.always || self.further > SOFT_FROM) { at * self.width } else { 0.0 };
         at - wide..at + wide
     }
 
@@ -98,7 +107,7 @@ impl Plugin for SoftPlugin {
 
 /// Not yet looked at, or set anew by whoever owns it, as flowers do when their fine shape has come.
 /// Bounds are worked out only once the mesh is there.
-type New = (With<Mesh3d>, Or<(Without<Softened>, Changed<VisibilityRange>)>);
+type New = (With<Mesh3d>, Or<(Without<Softened>, Changed<VisibilityRange>, Changed<Fades>)>);
 
 /// What was made of its range here: as long as it says that, nobody else has touched it. And what its owner
 /// had asked for, from which it is made again when details go further.
@@ -107,6 +116,7 @@ struct Softened {
     made: VisibilityRange,
     asked: VisibilityRange,
     at: Further,
+    fades: Option<Fades>,
 }
 
 /// Details go further now, or less far: every line anew, from what its owner asked for.
@@ -127,16 +137,22 @@ fn go_further(further: Res<Further>, mut steps: ResMut<Steps>, mut all: Query<(&
 fn soften(
     steps: Res<Steps>,
     mut commands: Commands,
-    mut new: Query<(Entity, &mut VisibilityRange, Option<&Softened>, Option<&Aabb>, Has<NotShadowCaster>, Has<NoFrustumCulling>), New>,
+    mut paints: Query<&mut MeshMaterial3d<Painted>>,
+    mut new: Query<(Entity, &mut VisibilityRange, Option<&Softened>, Option<&Aabb>, Has<NotShadowCaster>, Has<NoFrustumCulling>, Option<&Fades>), New>,
 ) {
-    for (entity, mut range, done, bounds, no_shadow, unbounded) in &mut new {
-        if done.is_some_and(|done| done.made == *range && done.at == steps.further) {
+    for (entity, mut range, done, bounds, no_shadow, unbounded, fades) in &mut new {
+        let fades = fades.copied();
+        if done.is_some_and(|done| done.made == *range && done.at == steps.further && done.fades == fades) {
             continue;
         }
         let mut how = *steps;
+        if let Some(Fades(now)) = fades {
+            how.always = now;
+            how.width *= now as u8 as f32;
+        }
         if range.use_aabb {
             if unbounded {
-                commands.entity(entity).insert(Softened { made: range.clone(), asked: range.clone(), at: steps.further });
+                commands.entity(entity).insert(Softened { made: range.clone(), asked: range.clone(), at: steps.further, fades });
                 continue;
             }
             let Some(bounds) = bounds else { continue };
@@ -147,9 +163,18 @@ fn soften(
                 how.width = 0.0;
             }
         }
-        let asked = range.clone();
+        // Only that it fades is new: it was asked for what it was.
+        let asked = done.filter(|done| done.made == *range).map_or_else(|| range.clone(), |done| done.asked.clone());
+        let hard = range.is_abrupt();
         *range = how.over(&asked);
-        commands.entity(entity).insert(Softened { made: range.clone(), asked, at: steps.further });
+        // The engine asks whether something fades only when it chooses its shader, and a new range is no reason for it to choose
+        // again: both shapes would be drawn whole, one within the other.
+        if hard != range.is_abrupt()
+            && let Ok(mut paint) = paints.get_mut(entity)
+        {
+            paint.set_changed();
+        }
+        commands.entity(entity).insert(Softened { made: range.clone(), asked, at: steps.further, fades });
     }
 }
 
@@ -167,6 +192,38 @@ mod tests {
         let r = Steps::asked(None).over(&VisibilityRange::abrupt(16.0, 42.0));
         assert!(r.is_abrupt());
         assert_eq!((r.start_margin.end, r.end_margin.start), (16.0, 42.0));
+    }
+
+    /// What stands there and begins to fade gets another shader for it, and only then.
+    #[test]
+    fn the_engine_hears_of_it_when_something_begins_to_fade() {
+        #[derive(Resource, Default)]
+        struct Heard(usize);
+        let mut app = App::new();
+        app.insert_resource(Steps::asked(None)).init_resource::<Heard>();
+        app.add_systems(Update, (soften, |all: Query<(), Changed<MeshMaterial3d<Painted>>>, mut heard: ResMut<Heard>| heard.0 = all.iter().count()).chain());
+        let tree = app.world_mut().spawn((Mesh3d::default(), MeshMaterial3d::<Painted>::default(), VisibilityRange::abrupt(16.0, 42.0), Fades(false))).id();
+        let mut now = |app: &mut App, fades: bool| {
+            if let Some(mut own) = app.world_mut().get_mut::<Fades>(tree) {
+                own.set_if_neq(Fades(fades));
+            }
+            app.update();
+            (app.world().resource::<Heard>().0, app.world().get::<VisibilityRange>(tree).unwrap().is_abrupt())
+        };
+        now(&mut app, false);
+        assert_eq!(now(&mut app, false), (0, true));
+        assert_eq!(now(&mut app, true), (1, false));
+        assert_eq!(now(&mut app, true), (0, false));
+        assert_eq!(now(&mut app, false), (1, true));
+        assert_eq!(*app.world().get::<VisibilityRange>(tree).unwrap(), VisibilityRange::abrupt(16.0, 42.0), "its lines are where they were");
+    }
+
+    #[test]
+    fn what_says_so_is_soft_on_a_slow_machine_too() {
+        let soft = Steps { always: true, ..Steps::asked(None) };
+        let (fine, plain) = (soft.over(&VisibilityRange::abrupt(0.0, 16.0)), soft.over(&VisibilityRange::abrupt(16.0, 42.0)));
+        assert_eq!(fine.end_margin, plain.start_margin);
+        assert!((fine.end_margin.start - 14.4).abs() < 1e-3 && !fine.is_abrupt());
     }
 
     #[test]
