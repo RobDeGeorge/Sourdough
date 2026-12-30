@@ -56,6 +56,7 @@ fn hint(held: &Held) -> &'static str {
             "parked" => "*Space* Take off   *E* Climb out   *F* Light   *V* View",
             "hemmed" => "*Space* Take off   *F* Light   No room to climb out here",
             "adrift" => "*W* Taxi   *Space* Take off   *F* Light   Too deep to climb out",
+            "under" => "*W S* Ahead, back   *A D* or mouse Steer   *Space Q* Up, down   *Shift* Faster   *F* Light   *V* View",
             "flying" => STEER,
             "steep" => "Too steep to land here",
             "edge" => "The wind turns you back: that is as far as the world goes",
@@ -315,7 +316,7 @@ mod tests {
     /// Whatever the game can say has to mean something here, or be left out on purpose.
     #[test]
     fn stars_come_in_pairs() {
-        for ship in ["ladder", "beside", "parked", "hemmed", "adrift", "flying", "steep", "edge"] {
+        for ship in ["ladder", "beside", "parked", "hemmed", "adrift", "under", "flying", "steep", "edge"] {
             let line = hint(&Held { ship: Some(ship), ..default() });
             assert!(!line.is_empty() && line.matches('*').count() % 2 == 0, "{ship}");
         }
