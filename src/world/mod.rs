@@ -46,6 +46,7 @@ pub mod sound_view;
 mod hearing;
 pub mod herbs;
 mod gloves;
+mod draw;
 pub mod in_hand;
 pub mod portal;
 mod portal_gun;

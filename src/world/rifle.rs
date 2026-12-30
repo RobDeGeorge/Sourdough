@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::hearing::{heard, of_a_gun};
-use super::in_hand::{Carried, Kept, POST, Place, dark_wood, pieces, stand};
+use super::in_hand::{Carried, Glows, Kept, POST, Place, dark_wood, pieces, stand};
 use super::loose::Loose;
 use super::origin::Origin;
 use super::painted::Painted;
@@ -34,7 +34,7 @@ const LIES: Vec2 = Vec2::new(POST.x + 0.9, POST.y - 1.6);
 const OVER: f32 = 1.03;
 const STAND: &str = "Stand_Laser_Rifle";
 /// At the hip; and with the eye behind the scope, whose eyepiece is 15 cm over the grip.
-const HIP: Vec3 = Vec3::new(0.18, -0.20, -0.26);
+pub(super) const HIP: Vec3 = Vec3::new(0.18, -0.20, -0.26);
 const AIMED: Vec3 = Vec3::new(0.0, -0.15, -0.19);
 const MUZZLE: Vec3 = Vec3::new(0.0, 0.07, -0.862);
 /// How many times nearer the scope brings things, and how long it takes to be behind it.
@@ -168,10 +168,14 @@ fn set_up(
     let foot = Vec3::new(middle.x + LIES.x + off.x, ground.high, middle.y + LIES.y + off.y);
 
     let paints = super::yard::paints(FILE, gltf, &assets, &looks, &mut painted, &area);
-    if let Some(mut glow) = gltf.named_materials.get("Rifle_Glow").and_then(|m| paints.get(&m.id())).and_then(|p| painted.get_mut(p)) {
+    let mut glows = vec![];
+    if let Some(its) = gltf.named_materials.get("Rifle_Glow").and_then(|m| paints.get(&m.id()))
+        && let Some(mut glow) = painted.get_mut(its)
+    {
         glow.extension.surface.by_itself();
         glow.base.emissive_exposure_weight = 1.0;
         glow.base.emissive = glow.base.emissive * 900.0;
+        glows.push((its.clone(), glow.base.emissive));
     }
     let rack = Transform::from_translation(foot + Vec3::Y * OVER).with_rotation(Quat::from_rotation_y(2.6));
     let rifle = commands
@@ -179,7 +183,8 @@ fn set_up(
             InArea,
             Name::new("Laser_Rifle"),
             Switch::new("rifle"),
-            Carried { name: "Laser_Rifle", one: 4, place: Place::Rack, rack: Some(rack) },
+            Carried::new("Laser_Rifle", 4, Some(rack)),
+            Glows { paints: glows, now: 1.0 },
             Rifle { rests: 0.0, kicked: 0.0, raised: 0.0, sway: default() },
             rack,
             Visibility::default(),
@@ -231,7 +236,7 @@ fn wield(
     player: Single<(Entity, &Motion, &MoveMode), With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
     (space, sea, bodies, kinds, places): (SpatialQuery, Sea, Query<&ColliderOf>, Query<&RigidBody>, Query<&GlobalTransform>),
-    mut guns: Query<(&Carried, &mut Rifle, &mut Transform, &mut Visibility), (Without<PlayerCamera>, Without<Round>)>,
+    mut guns: Query<(&mut Carried, &mut Rifle, &mut Transform, &mut Visibility), (Without<PlayerCamera>, Without<Round>)>,
     mut things: Query<(&mut Loose, Forces), Without<Rifle>>,
     mut round: Query<&mut Visibility, With<Round>>,
     marks: Query<(Entity, &Mark)>,
@@ -244,12 +249,13 @@ fn wield(
     if guns.is_empty() {
         intent.zoom = 1.0;
     }
-    for (carried, mut gun, mut at, mut seen) in &mut guns {
+    for (mut carried, mut gun, mut at, mut seen) in &mut guns {
         gun.rests -= dt;
         gun.kicked *= (-7.0 * dt).exp();
         let held = carried.place == Place::Hand && matches!(mode, MoveMode::Walk | MoveMode::Fly);
+        let ready = carried.draw.ready();
         let up = if held && intent.second { 1.0 } else { 0.0 };
-        gun.raised = if held { gun.raised + (up - gun.raised).clamp(-dt / LIFTS, dt / LIFTS) } else { 0.0 };
+        gun.raised = if held && ready { gun.raised + (up - gun.raised).clamp(-dt / LIFTS, dt / LIFTS) } else { 0.0 };
         let raised = smooth(0.0, 1.0, gun.raised);
         let through = raised > BEHIND;
         intent.zoom = if through { NEARER } else { 1.0 + 0.5 * raised };
@@ -266,12 +272,17 @@ fn wield(
         gun.sway.step(&Heft { lags: 1.3, ..SWORD }, Vec2::new(intent.yaw, intent.pitch), pace, dt);
         let kick = gun.kicked;
         let hip = gun.sway.put_on(Pose { at: HIP, turn: Quat::from_rotation_y(0.03) });
-        let mut pose = hip.towards(Pose { at: AIMED, turn: Quat::IDENTITY }, raised);
+        let aimed = Pose { at: AIMED, turn: Quat::IDENTITY };
+        let mut pose = hip.towards(aimed, raised);
+        if ready {
+            carried.pose = Pose { at: HIP, turn: Quat::from_rotation_y(0.03) }.towards(aimed, raised);
+        }
         pose.at += Vec3::new(0.0, 0.010, 0.075) * kick;
         pose.turn *= Quat::from_rotation_x(0.07 * kick);
+        let pose = carried.draw.put_on(pose);
         *at = Transform { translation: camera.transform_point(pose.at), rotation: camera.rotation * pose.turn, scale: Vec3::ONE };
 
-        let Some(kit) = kit.as_ref().filter(|_| intent.use_hand && gun.rests <= 0.0) else { continue };
+        let Some(kit) = kit.as_ref().filter(|_| ready && intent.use_hand && gun.rests <= 0.0) else { continue };
         (gun.rests, gun.kicked) = (RESTS, 1.0);
         let muzzle = if through { camera.transform_point(Vec3::new(0.0, -0.06, -0.3)) } else { at.transform_point(MUZZLE) };
         ui.write(of_a_gun(&switches, &camera, "laser", muzzle, 0.7, (0.7, default())));
