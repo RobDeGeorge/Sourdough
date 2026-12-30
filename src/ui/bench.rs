@@ -526,10 +526,12 @@ mod tests {
     /// Each of them sounds, from its side, and dies away; and a portal hums for as long as it stands open.
     #[test]
     fn the_guns_are_heard_from_their_side_and_end() {
-        for (what, ..) in GUNS {
+        for (what, _, size) in GUNS {
+            // Close to something as big as the ship the sound is all around, and has no side.
+            let off = (1.5 * size).max(1.5);
             let [l, r] = heard(7.0, |t, b| {
                 if t == 0.5 {
-                    assert!(b.happens(what, 0.7, [1.5, 0.0, -0.5], t as f64));
+                    assert!(b.happens(what, 0.7, [off, 0.0, -0.5], t as f64));
                 }
             });
             let at = |d: &[f32], from: f32, to: f32| level(&d[(from * RATE as f32) as usize..(to * RATE as f32) as usize]);
