@@ -585,6 +585,17 @@ impl Firm<'_, '_> {
         land.spot(self.plans.get(&land.plan)?, &self.raws, at.xz() + origin).map(|s| s.high)
     }
 
+    /// Whether the land is left out there on purpose, for the mouth of a cave or the well.
+    pub fn cut(&self, at: Vec3) -> bool {
+        let (Some(land), Some(area)) = (&self.land, &self.area) else { return false };
+        let Some(plan) = self.plans.get(&land.plan) else { return false };
+        let s = Square::holding(at, SMALLEST, *self.origin);
+        let own = Own::seen_from(area, plan, s, land.shaft);
+        let p = at.xz() + self.origin.0.as_vec2() - own.from;
+        // A piece of the ground is left out by where its middle is: so a place at the rim counts by its neighbours.
+        [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().any(|by| own.open(p.x + by.x * 0.5, p.y + by.y * 0.5, HOLE_STEP))
+    }
+
     /// How high the land is about there, if that part of it is loaded.
     pub fn height(&self, at: Vec3) -> Option<f32> {
         let (land, plan) = (self.land.as_ref()?, self.plans.get(&self.land.as_ref()?.plan)?);
