@@ -106,5 +106,6 @@
   "sound_see": { "on": true, "reload": false, "what": "the console can show how sound spreads: sound see, sound clap, sound room; costs nothing until asked for" },
   "crisp": { "on": false, "reload": false, "what": "when the world is drawn with fewer points than the window has (graphics, sharpness 75% or 85%), its edges are sharpened again" },
   "cellar": { "on": true, "reload": true, "what": "the cellar under the lighthouse: the round stone in the floor with a ring in it, E lifts it; a ladder, a lamp, and by day the werewolf" },
+  "things_break": { "on": true, "reload": false, "what": "barrels, crates, buckets, glass floats, mugs and bottles break under a hard blow or a hard fall, into their own boards, hoops and shards; they are gone after two minutes, and Mend Everything on the Dev page makes all whole" },
   "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" }
 }
