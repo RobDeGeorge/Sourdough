@@ -1,6 +1,7 @@
 //! Light in an area: moonlight, afterglow, lanterns, embers and the beacon.
 
 use bevy::camera::visibility::RenderLayers;
+use bevy::mesh::skinning::SkinnedMesh;
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, Cascades, GlobalAmbientLight, NotShadowCaster, SimulationLightSystems};
 use bevy::camera::primitives::Aabb;
 use bevy::prelude::*;
@@ -12,6 +13,7 @@ use super::beam::{BeamMaterial, beam_mesh};
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::{AppState, Ease};
+use crate::switches::Switches;
 
 /// WebGL2 allows one directional light and one shadow cascade. Asking for more
 /// is not an error there: the extras silently disappear. So ask for less.
@@ -80,6 +82,7 @@ impl Plugin for LightsPlugin {
         .insert_resource(ShadowReach(std::env::var("MINDTIDE_SHADOWS").ok().and_then(|m| m.parse().ok()).unwrap_or_else(|| crate::graphics::asked().map_or(0.0, |g| g.shadows))))
         .add_systems(PostUpdate, shade_far_off)
         .add_systems(OnEnter(AppState::Playing), gather_round)
+        .add_systems(Update, folk_by_the_fire.run_if(in_state(AppState::Playing).and_then(|on: Res<Switches>| on.on("fire_folk"))))
         .add_systems(Update, (flicker.in_set(Flickers), turn_beacon, ease_moon, wheel_heaven, turn_heaven.run_if(resource_exists::<Now>)))
         .add_systems(
             PostUpdate,
@@ -395,7 +398,7 @@ fn flicker(
     blaze: Res<super::Blaze>,
     ease: Res<Ease>,
     now: Option<Res<Now>>,
-    switches: Option<Res<crate::switches::Switches>>,
+    switches: Option<Res<Switches>>,
     mut turn: ResMut<Turn>,
     eye: Query<&Transform, (With<PlayerCamera>, Without<Flicker>)>,
     mut lights: Query<(&mut PointLight, &mut Transform, &Flicker)>,
@@ -478,6 +481,20 @@ fn gather_round(
         if size < 8.0 && fires.iter().any(|(_, f)| middle.distance(f.home) - size < ROUND_THE_FIRE) {
             commands.entity(thing).insert(FIRELIT.with(0));
         }
+    }
+}
+
+/// Whoever has a body throws a shadow by the fire: animals as they come, and oneself, whose whole body no eye of one's own sees.
+fn folk_by_the_fire(
+    mut commands: Commands,
+    mut fires: Query<(&Flicker, &mut RenderLayers), With<PointLight>>,
+    folk: Query<Entity, (With<SkinnedMesh>, With<Mesh3d>, Without<NotShadowCaster>, Without<RenderLayers>)>,
+) {
+    for (_, mut layers) in fires.iter_mut().filter(|(f, l)| f.casts && !l.intersects(&RenderLayers::layer(OTHERS))) {
+        *layers = layers.clone().with(OTHERS);
+    }
+    for body in &folk {
+        commands.entity(body).insert(FIRELIT.with(0));
     }
 }
 
