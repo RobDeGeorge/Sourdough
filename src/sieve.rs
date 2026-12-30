@@ -33,7 +33,9 @@ pub struct Sieve {
 
 pub fn wanted() -> Option<Sieve> {
     let every: f32 = std::env::var("MINDTIDE_SIEVE").ok()?.parse().expect("MINDTIDE_SIEVE is a distance in metres");
-    Some(Sieve { every, squares: vec![], at: 0, ready: 0, waited: 0, count: [0; 4] })
+    // One that was stopped goes on where it was: the number of its last line of squares.
+    let from = std::env::var("MINDTIDE_SIEVE_FROM").map_or(0, |n| n.parse().expect("MINDTIDE_SIEVE_FROM is a number of squares"));
+    Some(Sieve { every, squares: vec![], at: from, ready: 0, waited: 0, count: [0; 4] })
 }
 
 #[derive(Resource)]
