@@ -8,6 +8,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::VisibilityRange;
 use bevy::prelude::*;
 
 use super::indoors::{Furnishing, Within};
@@ -44,7 +45,8 @@ pub fn merge(
     area: Res<CurrentArea>,
     shown: Query<
         (Entity, &ChildOf, &Mesh3d, &MeshMaterial3d<Painted>, &GlobalTransform, Option<&RenderLayers>, Has<NotShadowCaster>, Has<Furnishing>),
-        Without<Within>,
+        // One that is drawn only from so near or so far would forget that among the others.
+        (Without<Within>, Without<VisibilityRange>),
     >,
     names: Query<&Name>,
     painted: Res<Assets<Painted>>,
