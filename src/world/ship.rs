@@ -23,7 +23,7 @@ use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::ship_shape;
 use super::water::Sea;
-use super::{Dust, Splash, Spray, Stir, pseudo_rand};
+use super::{Bubbles, Dust, Splash, Spray, Stir, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::{ToGame, ToUi};
@@ -64,6 +64,8 @@ const BODY: [(Vec3, f32); 9] = [
     (Vec3::new(0.0, 1.55, -0.90), 0.55),
     (Vec3::new(0.0, 0.00, -0.60), 0.50),
 ];
+/// How far out from the middle of the island the wind turns her back.
+const FAR_OUT: f32 = 400.0;
 /// Middle of each pod.
 const POD: Vec3 = Vec3::new(2.93, 1.44, 0.72);
 
@@ -80,12 +82,20 @@ pub struct Ship {
     ashore: Option<Vec3>,
     drops: f32,
     shaken: f32,
+    /// Metres of water over her, and seconds that water still runs off her.
+    deep: f32,
+    wet: f32,
 }
 
 impl Ship {
     /// How she moves, for `ship_lights.rs` and the walks in `autotest.rs`.
     pub fn craft(&self) -> &Craft {
         &self.craft
+    }
+
+    /// How dark the water over her makes it, 0 to 1: her lamp minds it as it minds the night.
+    pub fn gloom(&self) -> f32 {
+        smooth((self.deep - 1.5) / 5.0)
     }
 
     /// How high her feet are.
@@ -292,7 +302,7 @@ fn launch(
         .spawn((
             InArea,
             Name::new("Petrel"),
-            Ship { craft, home: (place, heading), hood: 0.0, high: 0.0, steep: 0.0, ashore: None, drops: 0.0, shaken: 0.0 },
+            Ship { craft, home: (place, heading), hood: 0.0, high: 0.0, steep: 0.0, ashore: None, drops: 0.0, shaken: 0.0, deep: 0.0, wet: 0.0 },
             Transform::from_translation(place).with_rotation(craft.attitude()),
             Visibility::default(),
             RigidBody::Kinematic,
@@ -496,11 +506,13 @@ fn board(
         } else if ship.craft.footing == Footing::Air {
             if ship.steep > 0.0 {
                 "steep"
-            } else if ship.craft.pos.with_y(0.0).length() > EDGE {
+            } else if ship.craft.pos.with_y(0.0).length() > ship.craft.edge {
                 "edge"
             } else {
                 "flying"
             }
+        } else if ship.craft.footing == Footing::Under {
+            "under"
         } else if ship.ashore.is_some() {
             "parked"
         } else if ship.craft.footing == Footing::Water {
@@ -561,7 +573,8 @@ fn fly(
     sea: Sea,
     player: Single<(Entity, &Motion), With<Player>>,
     mut ships: Query<(Entity, &mut Ship, &mut Transform)>,
-    (mut splashes, mut dusts, mut ui): (MessageWriter<Splash>, MessageWriter<Dust>, MessageWriter<ToUi>),
+    (mut splashes, mut sprays, mut bubbles, mut dusts, mut ui): (MessageWriter<Splash>, MessageWriter<Spray>, MessageWriter<Bubbles>, MessageWriter<Dust>, MessageWriter<ToUi>),
+    area: Res<CurrentArea>,
     (grown, trees): (Option<Res<Growing>>, Query<(&Timber, &GlobalTransform)>),
 ) {
     let (me, body) = *player;
@@ -571,12 +584,14 @@ fn fly(
         let ship = &mut *ship;
         let mine = aboard.ship == Some(entity) && aboard.seated();
         let helm = if mine {
-            Helm { manned: true, ahead: intent.travel.z, rise: intent.travel.y, hurry: intent.sprint, yaw: intent.yaw, pitch: intent.pitch, swift: switches.on("ship_dash"), roll }
+            Helm { manned: true, ahead: intent.travel.z, rise: intent.travel.y, hurry: intent.sprint, yaw: intent.yaw, pitch: intent.pitch, swift: switches.on("ship_dash"), dives: switches.on("ship_dives"), roll }
         } else {
             Helm::default()
         };
         let cold = !mine && ship.craft.footing == Footing::Ground && ship.craft.power < 0.01 && ship.craft.sag.abs() < 0.001;
         let water = sea.surface(ship.craft.pos);
+        // Round the island there is sea bed for twice as far.
+        ship.craft.edge = if area.def.tiles && switches.on("ship_dives") { FAR_OUT } else { EDGE };
         // Parked and cold, she needs looking after only when the sea comes in.
         let rest = footing(&space, me, &ship.craft, 260.0);
         let (was, came) = (ship.craft.vel, ship.craft.pos);
@@ -587,7 +602,7 @@ fn fly(
         let hear = |at: Vec3| (at - body.pos).normalize_or(Vec3::NEG_Y).to_array();
         let near = 1.0 / (1.0 + (ship.craft.pos.distance(body.pos) / 14.0).powi(2));
 
-        if ship.craft.footing == Footing::Air {
+        if matches!(ship.craft.footing, Footing::Air | Footing::Under) {
             let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
             let core = ship.craft.pos + Vec3::Y * 0.7;
             let turn = ship.craft.attitude();
@@ -624,6 +639,33 @@ fn fly(
                 ui.write(ToUi::Happens { what: "clang", loud, off: off.to_array(), old: (loud * near, hear(ship.craft.pos)) });
             }
         }
+        ship.deep = if ship.craft.footing == Footing::Under { water.map_or(0.0, |w| (w - ship.craft.pos.y).max(0.0)) } else { 0.0 };
+        if let (Some(speed), Some(top)) = (felt.dived.or(felt.rose), water) {
+            // A wall of foam to both sides, and a column where she went through.
+            let at = ship.craft.pos.with_y(top);
+            let hard = (speed / 25.0).clamp(0.15, 1.6);
+            splashes.write(Splash { at, strength: (0.8 + 1.6 * hard).min(3.0) });
+            for along in [-2.6, 0.0, 2.6] {
+                for side in [-1.0, 1.0] {
+                    let out = ship.craft.way() * Vec3::X * side;
+                    let push = out * (1.5 + 2.5 * hard) + ship.craft.vel.with_y(0.0) * 0.22 + Vec3::Y * (2.0 + 4.5 * hard);
+                    sprays.write(Spray { at: at - ship.craft.fore() * along + out * 0.9, push, drops: (10.0 + 14.0 * hard) as u32, wide: 0.9, mist: 0.75 });
+                }
+            }
+            if felt.dived.is_some() {
+                bubbles.write(Bubbles { at: ship.craft.pos - Vec3::Y * 0.6, push: ship.craft.vel * 0.35, count: (30.0 + 40.0 * hard) as u32, wide: 1.6 });
+                ship.shaken = ship.shaken.max((hard * 0.5).min(0.8));
+            } else {
+                ship.wet = 1.8;
+            }
+        }
+        if ship.wet > 0.0 && ship.craft.footing != Footing::Under {
+            // What she took up with her runs off along the wings.
+            ship.wet -= dt;
+            let r = |i: u32| pseudo_rand((t * 997.0) as u32 * 7 + i);
+            let at = ship.craft.pos + ship.craft.attitude() * Vec3::new((r(0) - 0.5) * 5.0, 0.6 * r(1), (r(2) - 0.5) * 3.5);
+            sprays.write(Spray { at, push: ship.craft.vel * 0.8, drops: (4.0 * ship.wet).ceil() as u32, wide: 0.5, mist: 0.15 });
+        }
         if let Some(speed) = felt.landed {
             let foot = ship.craft.pos;
             if ship.craft.footing == Footing::Water {
@@ -641,7 +683,7 @@ fn fly(
         }
         ship.shaken *= (-3.5 * dt).exp();
         ship.drops += dt;
-        if ship.craft.footing != Footing::Air && (ship.drops > 0.4 || felt.landed.is_some()) {
+        if matches!(ship.craft.footing, Footing::Ground | Footing::Water) && (ship.drops > 0.4 || felt.landed.is_some()) {
             ship.drops = 0.0;
             ship.ashore = ashore(&space, me, &at, sea.level());
         }
@@ -676,7 +718,7 @@ fn blow(
     mut count: Local<u32>,
     mut stirs: MessageWriter<Stir>,
     mut sprays: MessageWriter<Spray>,
-    mut dusts: MessageWriter<Dust>,
+    (mut dusts, mut bubbles): (MessageWriter<Dust>, MessageWriter<Bubbles>),
 ) {
     let dt = time.delta_secs();
     *wait -= dt;
@@ -697,6 +739,17 @@ fn blow(
                     sprays.write(Spray { at: nose + out * 0.9, push: out * 1.6 + c.vel * 0.5 + Vec3::Y * 1.3, drops: 6, wide: 0.5, mist: 0.5 });
                 }
             }
+        }
+        if c.footing == Footing::Under {
+            // Behind each pod a stream of bubbles, thick in a hurry.
+            for side in [-1.0, 1.0] {
+                let pod = c.pos + c.attitude() * (POD * Vec3::new(side, 1.0, 1.0) + Vec3::Z * 0.9);
+                if puff && c.power > 0.1 && pod.y < c.pos.y + ship.deep {
+                    let astern = (c.attitude() * Vec3::Z) * (2.0 + 4.0 * c.power);
+                    bubbles.write(Bubbles { at: pod, push: astern + c.vel, count: 2 + (c.power * 3.0 + c.burn * 3.0) as u32, wide: 0.16 });
+                }
+            }
+            continue;
         }
         if force <= 0.02 || ship.high > 9.0 {
             continue;

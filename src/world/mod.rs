@@ -146,6 +146,7 @@ impl Plugin for WorldPlugin {
             .add_message::<Dust>()
             .add_message::<Splash>()
             .add_message::<Spray>()
+            .add_message::<Bubbles>()
             .add_message::<Stir>()
             .add_message::<Struck>()
             .add_message::<Blow>();
@@ -235,6 +236,17 @@ pub struct Spray {
     pub wide: f32,
     /// 0 clean drops, 1 a white cloud of them.
     pub mist: f32,
+}
+
+/// Air let go under water: it climbs, and is gone at the surface.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Bubbles {
+    pub at: Vec3,
+    /// Metres a second.
+    pub push: Vec3,
+    pub count: u32,
+    /// Metres it starts spread over.
+    pub wide: f32,
 }
 
 /// Drops falling back into the sea, this frame.
