@@ -274,8 +274,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if dark > 0.0 {
         // Black water: what little it shows is a lamp's light, broken by the ripples of a drop.
         var spark = vec3<f32>(0.0);
-        for (var i = 0; i < i32(air.reached_all.y); i++) {
-            if air.lamps[i].w <= 0.0 { continue; }
+        for (var left = air.reached_all.y; left != 0u; left &= left - 1u) {
+            let i = i32(firstTrailingBit(left));
             let to_lamp = air.lamps[i].xyz - p;
             let d2 = dot(to_lamp, to_lamp);
             if d2 > 400.0 { continue; }
