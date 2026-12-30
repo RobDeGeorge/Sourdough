@@ -1,0 +1,54 @@
+{
+  "name": "Menu breath",
+  "about": "The menu opens on a short breath of current, or shuts on one.",
+  "tags": [
+    "menu"
+  ],
+  "inputs": [
+    {
+      "name": "shut",
+      "at": 0,
+      "about": "it shuts"
+    }
+  ],
+  "knobs": {
+    "ease": 0.005,
+    "hold": 0.12,
+    "out.low_cut": 90,
+    "out.width": 0.6,
+    "vary_level": 1,
+    "1.kind": "noise",
+    "1.level": -17,
+    "1.spread": 0.5,
+    "1.color": 0.4,
+    "1.attack": 0.05,
+    "1.decay": 0.18,
+    "1.filter": "band",
+    "1.cutoff": 700,
+    "1.cutoff_bend": 0.9,
+    "1.cutoff_time": 0.14,
+    "1.q": 1.2,
+    "2.kind": "tone",
+    "2.level": -19,
+    "2.pitch": 98,
+    "2.shape": 0.8,
+    "2.voices": 2,
+    "2.detune": 8,
+    "2.attack": 0.04,
+    "2.decay": 0.2,
+    "2.filter": "low",
+    "2.cutoff": 500
+  },
+  "routes": [
+    {
+      "from": "shut",
+      "to": "1.cutoff",
+      "by": -0.07
+    },
+    {
+      "from": "shut",
+      "to": "2.pitch",
+      "by": -0.04
+    }
+  ]
+}

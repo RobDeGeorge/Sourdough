@@ -20,7 +20,7 @@ use super::menu::Menu;
 use super::someone::{BEARDS_NOW, HEADS, LETTERS, Style, TOPS, Tone, named};
 use super::studio::Studio;
 use super::typing::{Typed, line, set_words, take_keys};
-use crate::messages::ToUi;
+use crate::messages::{Click, ToUi, ui_sound};
 use crate::switches::Switches;
 
 #[cfg(feature = "autotest")]
@@ -425,7 +425,7 @@ impl Plugin for MakerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Draft>()
             .add_systems(Startup, (|commands: Commands, figure: Res<Figure>| setup(commands, &figure)).after(super::figure::setup))
-            .add_systems(Update, (dress, arrive, open, press_keys, mouse, name, lay_out, fill).chain().after(super::press_keys));
+            .add_systems(Update, (dress, arrive, open, press_keys, mouse, heard, name, lay_out, fill).chain().after(super::press_keys));
     }
 }
 
@@ -637,11 +637,20 @@ struct Around<'w, 's> {
     focus: ResMut<'w, InputFocus>,
     entry: Single<'w, 's, (Entity, &'static mut EditableText), With<NameLine>>,
     time: Res<'w, Time<Real>>,
+    ui: MessageWriter<'w, ToUi>,
 }
 
 impl Around<'_, '_> {
     fn press(&mut self, draft: &mut Draft, press: Press) {
         let was = (draft.folk.who, draft.folk.now().map(|p| p.name.clone()));
+        let can = match press {
+            Press::New => draft.folk.all.len() < MOST,
+            Press::Remove => draft.folk.all.len() > 1,
+            Press::Do(Do::Undo) => !draft.before.is_empty(),
+            Press::Do(Do::Redo) => !draft.after.is_empty(),
+            _ => true,
+        };
+        self.ui.write(ui_sound(if can { Click::Choose } else { Click::No }));
         match press {
             Press::Group(i) => {
                 draft.turn_to(i);
@@ -777,6 +786,7 @@ fn mouse(
     hold: Single<(&ComputedNode, &UiGlobalTransform), With<Hold>>,
     mut held: Local<Option<Vec2>>,
     mut was_open: Local<bool>,
+    mut over: Local<Option<Press>>,
 ) {
     let rolled: f32 = wheel.read().map(|w| w.y * if w.unit == MouseScrollUnit::Line { 0.14 } else { 0.002 }).sum();
     // The click that opened the page is not one on it.
@@ -830,6 +840,7 @@ fn mouse(
     }
     let on_foot = (draft.row >= all.len()).then(|| FOOT[draft.foot].0);
     let mut pressed = None;
+    let mut now_over = None;
     for (press, node, place, mut edge) in &mut buttons {
         let under = node.contains_point(*place, at) && draft.held.is_none() && held.is_none();
         let chosen = match press {
@@ -841,13 +852,40 @@ fn mouse(
             Press::New | Press::Remove => false,
         };
         edge.set_if_neq(BorderColor::from(if under || chosen { gold() } else { rim() }));
+        if under {
+            now_over = Some(*press);
+        }
         if under && click {
             pressed = Some(*press);
+        }
+    }
+    if *over != now_over {
+        *over = now_over;
+        if now_over.is_some() {
+            around.ui.write(ui_sound(Click::Hover));
         }
     }
     if let Some(press) = pressed {
         around.press(&mut draft, press);
     }
+}
+
+/// The lines and sliders of the page, for keys and mouse alike; what is pressed is heard in `Around::press`.
+fn heard(draft: Res<Draft>, mut was: Local<Option<(usize, usize, usize, Option<f32>)>>, mut ui: MessageWriter<ToUi>) {
+    let slider = match rows(draft.group).get(draft.row) {
+        Some(Row::Slide(_, slide)) => draft.folk.now().map(|who| slide.now(who)),
+        _ => None,
+    };
+    let before = std::mem::replace(&mut *was, draft.open.then_some((draft.group, draft.row, draft.foot, slider)));
+    let kind = match (before, *was) {
+        (None, Some(_)) => Click::Open,
+        (Some(_), None) => Click::Shut,
+        (Some(b), Some(n)) if b.0 == n.0 && (b.1, b.2) != (n.1, n.2) => Click::Hover,
+        // From -1 to 1, or from nothing: the same ladder of notes.
+        (Some(b), Some(n)) if b.0 == n.0 && b.3 != n.3 => Click::Slide(n.3.unwrap_or(0.0) * 0.5 + 0.5),
+        _ => return,
+    };
+    ui.write(ui_sound(kind));
 }
 
 fn name(entry: Single<(Entity, &EditableText), With<NameLine>>, focus: Res<InputFocus>, mut draft: ResMut<Draft>) {
