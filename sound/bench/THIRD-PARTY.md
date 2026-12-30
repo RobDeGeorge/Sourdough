@@ -29,5 +29,9 @@ Under the MIT licence:
 
 Original code (c) 2016 Emilie Gillet, MIT licence: <https://github.com/pichenettes/eurorack>.
 
+## Rust crates
+`web/bench.wasm` also contains serde, serde_json, libm, spin and others, and parts of Rust's standard library. Each with its notice and licence in full:
+[THIRD-PARTY-RUST.txt](THIRD-PARTY-RUST.txt), which `./build` writes anew from what is really linked in. The game contains the same.
+
 ## Outfit
 The page's letters, under the OFL: `web/outfit-OFL.txt`.
