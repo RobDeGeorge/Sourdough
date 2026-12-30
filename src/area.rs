@@ -356,6 +356,9 @@ pub struct LightDef {
     /// It hangs, and moves in the wind.
     #[serde(default)]
     pub swings: bool,
+    /// No flame burns in it.
+    #[serde(default)]
+    pub electric: bool,
 }
 
 /// Blender lamp watts to lumens, matched by eye.

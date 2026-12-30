@@ -209,7 +209,7 @@ for (const [model, [, kg, place, turn]] of Object.entries(STOCK)) loose(model, .
 let k = 0;
 const lamp = (x, z, watts, color = [1.0, 0.93, 0.8]) => {
   put('lamp', x, 4.2, z, 0, { solid: NONE });
-  lights.push({ name: `ceiling_${++k}`, pos: [x, FLOOR + 3.8, z], color, watts: watts * 1.8, embers: 0, flicker: k === 7 ? 0.8 : 0, fixed: true, swings: false });
+  lights.push({ name: `ceiling_${++k}`, pos: [x, FLOOR + 3.8, z], color, watts: watts * 1.8, embers: 0, flicker: k === 7 ? 0.8 : 0, fixed: true, swings: false, electric: true });
 };
 for (const x of [-11.5, -5.35, 0.8]) for (const z of [-10.4, -5.25, 0, 5.25, 10.4]) lamp(x, z, z ? 74 : 60);
 lamp(9, 0, 130);

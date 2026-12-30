@@ -1,9 +1,11 @@
 # Last Boat
 
+![The warehouse at night, the pallets by the gate](../../docs/pictures/last_boat.jpg)
+
 A small game in the Sourdough engine. A night shift in a warehouse that stands in the sea: the boat calls out five
 orders, and you find each thing on the racks and put it on the pallets by the gate before her time is up.
 
-Play it with `scripts/last_boat/play`, or from the game: Esc, "Travel to Last Boat".
+Play it with `scripts/last_boat/play`.
 
 - The clock starts with your first steps. It stands still while a menu is open.
 - **G** picks up and puts down, **F** throws. For the high shelves step back and look up.
