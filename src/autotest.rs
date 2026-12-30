@@ -94,6 +94,12 @@ struct Leg {
     /// On arrival, take the sword from its place and strike the practice post: twice lightly, once with all one has.
     #[serde(default)]
     strike: bool,
+    /// Strike this instead of the post, by its name; what one struck has to be that.
+    #[serde(default)]
+    strikes: Option<String>,
+    /// The ship has been put down here first: x, y, z and where her bow points.
+    #[serde(default)]
+    ship: Option<[f32; 4]>,
     /// On arrival, look at the thing of this name and take it with G: a weapon from its peg.
     #[serde(default)]
     take: Option<String>,
@@ -173,6 +179,8 @@ struct Hold {
     /// And no lower than this, no slower than this.
     above: Option<f32>,
     pace: Option<f32>,
+    /// As it begins, harm the ship: `worse` by one stage, or `end`.
+    harm: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -672,12 +680,12 @@ fn drive(
     player: Single<(&mut Motion, &mut MoveMode, &mut Swim, &Moves)>,
     things: Query<(&Name, &GlobalTransform)>,
     (mut lamps, standing): (Query<&mut crate::world::hand_lamp::HandLamp>, Query<&crate::world::lamps::StandingLamp>),
-    ships: Query<&crate::world::ship::Ship>,
+    mut ships: Query<&mut crate::world::ship::Ship>,
     mut asks: MessageWriter<ToGame>,
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
     now: Option<Res<crate::world::day::Now>>,
-    (mut struck, mut portals, mut graphics): (MessageReader<crate::world::Struck>, ResMut<crate::world::see_through::Portals>, ResMut<crate::graphics::Graphics>),
+    (mut struck, mut portals, mut graphics, mut switches): (MessageReader<crate::world::Struck>, ResMut<crate::world::see_through::Portals>, ResMut<crate::graphics::Graphics>, ResMut<crate::switches::Switches>),
 ) {
     if !run.begun {
         run.begun = true;
@@ -719,7 +727,7 @@ fn drive(
     let thing = leg.moves.as_ref().and_then(|w| things.iter().find(|(n, _)| n.as_str() == w)).map(|(_, t)| t.translation());
     if run.settling.is_some() && leg.strike {
         let place = |name: &str| things.iter().find(|(n, _)| n.as_str() == name).map(|(_, t)| t.translation());
-        let (Some(sword), Some(post)) = (place("Sword"), place("Practice_Post")) else {
+        let (Some(sword), Some(post)) = (place("Sword"), place(leg.strikes.as_deref().unwrap_or("Practice_Post"))) else {
             println!("FAIL  no sword or no post at {}", leg.name);
             run.failures += 1;
             (run.settling, run.index) = (None, run.index + 1);
@@ -736,8 +744,9 @@ fn drive(
         intent.use_hand = [1.2, 2.2, 3.2].into_iter().any(at);
         intent.using = (3.2..4.0).contains(&now);
         for hit in struck.read() {
-            println!("      struck at {:.2?}, as hard as {:.2}, {now:.2} s after arriving", hit.at, hit.push.length());
-            run.passed += 1;
+            let what = things.get(hit.body).map_or("something without a name", |(n, _)| n.as_str());
+            println!("      struck {what} at {:.2?}, as hard as {:.2}, {now:.2} s after arriving", hit.at, hit.push.length());
+            run.passed += leg.strikes.as_ref().is_none_or(|it| it == what) as usize;
         }
         if let Some(dir) = &run.shots {
             for (t, name) in [(1.0, "in-the-hand"), (1.42, "light"), (3.9, "lifted"), (4.12, "heavy"), (4.3, "after")] {
@@ -748,7 +757,7 @@ fn drive(
         }
         if now > 5.5 {
             let ok = run.passed == 3;
-            println!("{}  the post was struck {} times of 3", if ok { "ok  " } else { "FAIL" }, run.passed);
+            println!("{}  {} was struck {} times of 3", if ok { "ok  " } else { "FAIL" }, leg.strikes.as_deref().unwrap_or("the post"), run.passed);
             run.failures += !ok as u32;
             (run.settling, run.rowing, run.passed, run.index) = (None, 0.0, 0, run.index + 1);
         }
@@ -867,6 +876,16 @@ fn drive(
         intent.sprint = hold.hurry;
         intent.interact = first && hold.board;
         intent.change_view = first && hold.view;
+        if first
+            && let Some(harm) = &hold.harm
+            && let Ok(mut ship) = ships.single_mut()
+        {
+            // Off for whoever plays, it is still walked.
+            if !switches.on("ship_breaks") {
+                switches.turn("ship_breaks");
+            }
+            if harm == "end" { ship.blow_up() } else { ship.worse() }
+        }
         if let Some([way, up]) = hold.look {
             let (way, up) = (way.to_radians(), up.to_radians());
             intent.look_along(Vec3::new(way.cos() * up.cos(), up.sin(), way.sin() * up.cos()));
@@ -874,7 +893,7 @@ fn drive(
         if run.rowing < hold.seconds {
             return;
         }
-        let Ok(ship) = ships.single() else {
+        let Ok(ship) = ships.single_mut() else {
             println!("FAIL  there is no ship");
             run.failures += 1;
             run.index += 1;
@@ -1089,6 +1108,9 @@ fn drive(
     }
 
     if run.elapsed == 0.0 {
+        if let Some(place) = leg.ship {
+            ships.iter_mut().for_each(|mut ship| ship.park(place));
+        }
         if let Some(from) = leg.from {
             *motion = Motion::standing_at(from.into());
             *mode = MoveMode::Walk;
