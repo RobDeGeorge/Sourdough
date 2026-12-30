@@ -166,6 +166,8 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         // What was loud stays longer.
         glow += loud * turned * smoothstep(0.0, 0.05, age) * (0.62 * exp(-age * 0.75 / (0.35 + wave.how.x)) + 0.6 * exp(-age * 5.0));
     }
+    // One's own breath and clothes are always there, and the air is never quite still: enough to find the way by.
+    glow += 0.075 * exp(-far * 0.16) * (0.75 + 0.25 * sin(t * 1.7)) + 0.016 * exp(-far * 0.02);
     // The sea is never quiet: it breaks along its edge, now here, now there.
     let rush = pow(soft_noise(p.xz * 0.11 + vec2<f32>(t * 0.23, -t * 0.17)), 2.0) * 1.6;
     let by_sea = told.sea.y * rush * exp(-far * 0.012);
