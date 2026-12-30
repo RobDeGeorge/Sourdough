@@ -229,6 +229,7 @@ pub(super) fn row(commands: &mut Commands, into: Entity, i: usize, item: &Item) 
     let wide = |width: f32| Node { width: px(width), flex_shrink: 0.0, ..default() };
     let does = matches!(item, Item::Do(..) | Item::Travel { .. });
     commands.spawn((ChildOf(row), Label(i), Text::new(""), font(15.0), TextColor(pearl()), TextLayout::no_wrap(), wide(match item {
+        Item::Tool { bar: Some(_), .. } => 170.0,
         Item::Part { .. } | Item::Tool { .. } => 300.0,
         _ if does => 270.0,
         _ => 196.0,
@@ -249,7 +250,7 @@ pub(super) fn row(commands: &mut Commands, into: Entity, i: usize, item: &Item) 
 
 fn has_bar(item: &Item) -> bool {
     match item {
-        Item::Slide(..) => true,
+        Item::Slide(..) | Item::Tool { bar: Some(_), .. } => true,
         // How many pictures a second is a number, not a more or less.
         Item::Graphic(i) => CHOICES[*i].steps.len() > 2 && CHOICES[*i].what != What::Frames,
         _ => false,
@@ -396,6 +397,7 @@ pub(super) fn paint(
                 // The first is "by itself": none is lit then.
                 steps.iter().position(|s| s.0 == now).unwrap_or(0) as f32 / (steps.len() - 1).max(1) as f32
             }
+            Some(Item::Tool { bar: Some(part), .. }) => *part,
             _ => continue,
         };
         color.set_if_neq(BackgroundColor(if block.at < lit(part) { gold() } else { rim() }));

@@ -392,6 +392,8 @@ pub enum Act {
     /// A part of the Dev page, open or shut; and one of its lines, as `Tool::does` has it.
     DevPart(usize),
     Dev(usize, i32),
+    /// So many thousandths along its bar.
+    DevTo(usize, u16),
     Quit,
 }
 

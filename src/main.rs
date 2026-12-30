@@ -9,6 +9,7 @@ mod area;
 #[cfg(not(target_arch = "wasm32"))]
 mod cores;
 mod dev;
+mod feel;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 mod autotest;
 mod graphics;
@@ -81,6 +82,7 @@ fn main() -> AppExit {
             state::StatePlugin,
             messages::MessagesPlugin,
             switches::SwitchPlugin,
+            feel::FeelPlugin,
             area::AreaPlugin,
             world::WorldPlugin,
             player::PlayerPlugin,

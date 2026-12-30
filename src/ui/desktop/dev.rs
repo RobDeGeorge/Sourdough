@@ -251,6 +251,11 @@ fn act(mut acts: MessageReader<Act>, mut commands: Commands, mut dev: ResMut<Dev
                     commands.queue(move |world: &mut World| does(world, step));
                 }
             }
+            Act::DevTo(line, part) => {
+                if let Some((_, slides)) = dev.lines.get(line).and_then(|t| t.bar.clone()) {
+                    commands.queue(move |world: &mut World| slides(world, f32::from(part) / 1000.0));
+                }
+            }
             _ => {}
         }
     }
@@ -273,7 +278,7 @@ fn list(world: &mut World, mut was: Local<bool>, mut next: Local<f32>) {
         let part = world.resource::<Dev>().open.and_then(|open| world.resource::<DevTools>().0.get(open)).map(|p| p.1);
         let lines = part.map_or(vec![], |lines| lines(world));
         world.resource_mut::<Dev>().lines = lines;
-    } else if now < *next && !world.resource::<Messages<Act>>().iter_current_update_messages().any(|a| matches!(a, Act::Dev(..))) {
+    } else if now < *next && !world.resource::<Messages<Act>>().iter_current_update_messages().any(|a| matches!(a, Act::Dev(..) | Act::DevTo(..))) {
         return;
     }
     *next = now + 0.2;
@@ -283,7 +288,7 @@ fn list(world: &mut World, mut was: Local<bool>, mut next: Local<f32>) {
         let open = dev.open == Some(at);
         items.push(Item::Part { at, name: (*part).into(), open, search: if open { dev.search.clone() } else { String::new() } });
         if open {
-            items.extend(dev.shown().map(|(at, t)| Item::Tool { at, name: t.name.clone(), what: t.what.clone(), says: t.says.as_ref().map(|says| says(world)) }));
+            items.extend(dev.shown().map(|(at, t)| Item::Tool { at, name: t.name.clone(), what: t.what.clone(), says: t.says.as_ref().map(|says| says(world)), bar: t.bar.as_ref().map(|(part, _)| part(world)) }));
         }
     }
     world.resource_mut::<Menu>().put(items);

@@ -143,7 +143,7 @@ pub enum Item {
     Graphic(usize),
     /// A part of the page "dev", and a line of the one that is open.
     Part { at: usize, name: String, open: bool, search: String },
-    Tool { at: usize, name: String, what: String, says: Option<String> },
+    Tool { at: usize, name: String, what: String, says: Option<String>, bar: Option<f32> },
 }
 
 /// The areas there are, and what they are called.
@@ -555,7 +555,7 @@ fn keys(
     let mut step = keys.just_pressed(KeyCode::ArrowRight) as i32 - keys.just_pressed(KeyCode::ArrowLeft) as i32;
     if step != 0 {
         *held_since = now;
-    } else if now - *held_since > 0.4 && matches!(menu.items[menu.row], Item::Slide(..)) {
+    } else if now - *held_since > 0.4 && matches!(menu.items[menu.row], Item::Slide(..) | Item::Tool { bar: Some(_), .. }) {
         // Held down: twenty steps a second.
         step = keys.pressed(KeyCode::ArrowRight) as i32 - keys.pressed(KeyCode::ArrowLeft) as i32;
         *held_since += if step != 0 { 0.05 } else { 0.0 };
@@ -619,6 +619,7 @@ fn mouse(
                         kept.graphics.put(&CHOICES[i], to);
                     }
                 }
+                Item::Tool { at, bar: Some(_), .. } => _ = acts.write(Act::DevTo(at, (along.clamp(0.0, 1.0) * 1000.0) as u16)),
                 _ => {}
             }
         }
@@ -633,7 +634,9 @@ fn mouse(
     if menu.row != row {
         menu.row = row;
     }
-    if matches!(item, Item::Tool { .. }) {
+    if let Item::Tool { bar, .. } = &item
+        && bar.is_none()
+    {
         // The right button is what → is on the keys.
         let right = button.just_pressed(MouseButton::Right);
         if click || right {
@@ -642,7 +645,7 @@ fn mouse(
         return;
     }
     let on_bar = bars.iter().any(|(bar, node, place)| bar.0 == row && node.contains_point(*place, at));
-    if click && (matches!(item, Item::Slide(..)) || on_bar) {
+    if click && (matches!(item, Item::Slide(..) | Item::Tool { .. }) || on_bar) {
         menu.held = on_bar.then_some(row);
     } else if click {
         use_item(&item, 1.0, &mut kept, &mut heading, now, &mut acts, &mut game);
@@ -667,8 +670,8 @@ pub fn wheel(
 }
 
 /// The lines of the page that is open.
-fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut ScrollPosition), With<Pane>>, mut shown: Local<Option<(Page, usize, Entity)>>) {
-    let now = (menu.page, menu.items.len(), pane.0);
+fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut ScrollPosition), With<Pane>>, mut shown: Local<Option<(Page, usize, Entity, usize)>>) {
+    let now = (menu.page, menu.items.len(), pane.0, menu.items.iter().filter(|i| matches!(i, Item::Tool { bar: Some(_), .. })).count());
     if shown.replace(now) == Some(now) {
         return;
     }

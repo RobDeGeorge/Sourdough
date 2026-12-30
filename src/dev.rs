@@ -5,6 +5,8 @@ use bevy::prelude::*;
 use std::sync::Arc;
 
 type Says = Arc<dyn Fn(&World) -> String + Send + Sync>;
+type Part = Arc<dyn Fn(&World) -> f32 + Send + Sync>;
+type Slides = Arc<dyn Fn(&mut World, f32) + Send + Sync>;
 type Does = Arc<dyn Fn(&mut World, i32) + Send + Sync>;
 
 /// One line of the page.
@@ -17,17 +19,24 @@ pub struct Tool {
     pub says: Option<Says>,
     /// 0 for Enter or a click, 1 and -1 for right and left (the right button of the mouse is right).
     pub does: Does,
+    /// How far along its bar it is, 0 to 1, and what the mouse on the bar does.
+    pub bar: Option<(Part, Slides)>,
 }
 
 impl Tool {
     /// Something that is done.
     pub fn button(name: impl Into<String>, what: impl Into<String>, does: impl Fn(&mut World) + Send + Sync + 'static) -> Self {
-        Self { name: name.into(), what: what.into(), says: None, does: Arc::new(move |world, _| does(world)) }
+        Self { name: name.into(), what: what.into(), says: None, does: Arc::new(move |world, _| does(world)), bar: None }
     }
 
     /// Something that stands somehow, and can be moved.
     pub fn moved(name: impl Into<String>, what: impl Into<String>, says: impl Fn(&World) -> String + Send + Sync + 'static, does: impl Fn(&mut World, i32) + Send + Sync + 'static) -> Self {
-        Self { name: name.into(), what: what.into(), says: Some(Arc::new(says)), does: Arc::new(does) }
+        Self { name: name.into(), what: what.into(), says: Some(Arc::new(says)), does: Arc::new(does), bar: None }
+    }
+
+    /// With a bar one can take hold of.
+    pub fn with_bar(self, part: impl Fn(&World) -> f32 + Send + Sync + 'static, slides: impl Fn(&mut World, f32) + Send + Sync + 'static) -> Self {
+        Self { bar: Some((Arc::new(part), Arc::new(slides))), ..self }
     }
 }
 
