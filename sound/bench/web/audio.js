@@ -40,6 +40,40 @@ export class Out {
   async start(semitones = 0) { await this.wake(); this.say('start', semitones, 1); this.began = this.ctx.currentTime; }
   async repeat(every, semitones = 0) { await this.wake(); this.say('repeat', every, semitones); }
   stop() { this.say?.('stop'); }
+  /** A song, worked out beside the page and played as it comes. `told` hears { at, of } now and then, and { over } or { wrong } at the end. */
+  async song(song, sounds, told) {
+    this.hush();
+    const mine = this.tune = { told, parts: new Set(), next: 0 };
+    await this.wake();
+    if (this.tune !== mine) return;
+    const { ctx } = this, w = mine.worker = new Worker(new URL('./song-worker.js', import.meta.url), { type: 'module' });
+    const end = o => { if (this.tune === mine) { this.hush(); told(o); } };
+    w.onerror = e => end({ wrong: e.message || 'it could not be worked out' });
+    w.onmessage = ({ data: p }) => {
+      if (this.tune !== mine) return;
+      if (p.wrong) return end(p);
+      if (p.over) { mine.done = true; if (!mine.parts.size) end({ over: true }); return; }
+      const b = ctx.createBuffer(2, p.left.length, ctx.sampleRate), s = ctx.createBufferSource();
+      b.copyToChannel(p.left, 0); b.copyToChannel(p.right, 1);
+      s.buffer = b; s.connect(this.look);
+      // A slow computer falls behind: then a gap, and on it goes.
+      mine.next = Math.max(mine.next, ctx.currentTime + 0.15);
+      mine.began ??= mine.next; mine.of = p.of;
+      s.start(mine.next); mine.next += b.duration;
+      mine.parts.add(s);
+      s.onended = () => { mine.parts.delete(s); if (mine.done && !mine.parts.size) end({ over: true }); };
+    };
+    mine.clock = setInterval(() => mine.began && told({ at: Math.max(0, ctx.currentTime - mine.began), of: mine.of }), 200);
+    w.postMessage({ bytes: this.bytes, song, sounds, rate: ctx.sampleRate });
+  }
+  /** Ends the song. */
+  hush() {
+    const t = this.tune;
+    if (!t) return;
+    this.tune = null;
+    clearInterval(t.clock); t.worker?.terminate();
+    for (const s of t.parts) { s.onended = null; try { s.stop(); } catch { /* not begun yet */ } s.disconnect(); }
+  }
   cut() { this.say?.('cut'); }
   loudness(v) { this.loud = v; if (this.volume) this.volume.gain.value = v; }
 }

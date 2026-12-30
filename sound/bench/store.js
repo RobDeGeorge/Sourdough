@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Core } from './web/engine.js';
 import { fileName, neat } from './web/bench.js';
+import { faults } from './web/song.js';
 import { fromWav, toWav } from './web/wav.js';
 
 export const HERE = import.meta.dirname ?? path.dirname(new URL(import.meta.url).pathname);
@@ -11,7 +12,7 @@ export const core = new Core(new WebAssembly.Module(fs.readFileSync(path.join(HE
 
 export class Store {
   constructor(dir = HERE) {
-    this.sounds = path.join(dir, 'sounds'); this.references = path.join(dir, 'references'); this.exports = path.join(dir, 'exports');
+    this.sounds = path.join(dir, 'sounds'); this.references = path.join(dir, 'references'); this.exports = path.join(dir, 'exports'); this.tunes = path.join(dir, 'songs');
     fs.mkdirSync(this.sounds, { recursive: true });
     this.loaded = new Map();
   }
@@ -44,6 +45,16 @@ export class Store {
     return at;
   }
   has(file) { return fs.existsSync(this.#in(this.sounds, file, '.json')); }
+  /** Songs: notes for the sounds here. One that cannot be played is left out, and says why where the bench was started. */
+  songs() {
+    return this.#names(this.tunes, '.json').flatMap(file => {
+      try {
+        const song = JSON.parse(fs.readFileSync(path.join(this.tunes, file + '.json'), 'utf8')), wrong = faults(song, Object.fromEntries((song.tracks ?? []).map(t => [t.sound, this.has(t.sound)])));
+        if (wrong) throw new Error(wrong);
+        return [{ file, song }];
+      } catch (e) { console.error(`song ${file}: ${e.message}`); return []; }
+    });
+  }
   referenceNames() { return this.#names(this.references, '.wav'); }
   reference(name) {
     if (!this.loaded.has(name)) {

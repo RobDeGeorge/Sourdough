@@ -518,7 +518,7 @@ function frame() {
   const x = c.getContext('2d');
   x.fillStyle = '#150f0c'; x.fillRect(0, 0, w, h);
   x.strokeStyle = '#4cc7c7'; x.lineWidth = 2 * d; x.beginPath();
-  if (out.look && out.sounds) {
+  if (out.look && (out.sounds || out.tune)) {
     out.look.getFloatTimeDomainData(wave);
     // From where it climbs through nought, so that it stands still.
     let s = 0; while (s < 1024 && !(wave[s] <= 0 && wave[s + 1] > 0)) s++;
@@ -535,11 +535,34 @@ function frame() {
   });
 }
 
+// Songs: notes for the sounds here. Each is played with the sounds as they are saved now.
+let songs = [], onAir = null;
+function jukebox() {
+  $('songs').replaceChildren(...(songs.length ? [el('h3', {}, 'Songs')] : []), ...songs.map(({ file, song }) => {
+    const on = onAir === file, small = el('small', {}, on ? 'Starting…' : 'Click to play'), b = el('button', { title: song.about ?? '' }, el('b', {}, song.name), small);
+    b.setAttribute('aria-pressed', on);
+    b.addEventListener('click', () => {
+      out.hush();
+      if (onAir === file) { onAir = null; return jukebox(); }
+      if (playing) stop();
+      onAir = file; jukebox();
+      const time = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, mine = $('songs').querySelector('[aria-pressed=true]');
+      out.song(song, Object.fromEntries(song.tracks.map(t => [t.sound, library.find(s => s.file === t.sound)?.sound])), m => {
+        if (m.wrong) toast(`The song stopped: ${m.wrong}`);
+        if (m.wrong || m.over) { onAir = null; return jukebox(); }
+        mine.style.setProperty('--v', m.at / m.of); mine.querySelector('small').textContent = `${time(m.at)} of ${time(m.of)}, click to stop`;
+      }).catch(e => { out.hush(); onAir = null; jukebox(); toast(`No sound: ${e.message}`); });
+    });
+    return b;
+  }));
+}
+const silence = () => { if (onAir) { out.hush(); onAir = null; jukebox(); } };
+
 // What comes from the bench.
 function shelf() {
   const q = $('find').value.trim().toLowerCase(), hit = library.filter(s => !q || [s.sound.name, s.sound.about, ...(s.sound.tags ?? [])].join(' ').toLowerCase().includes(q)), groups = new Map();
   for (const s of hit) { const g = s.own ? 'Yours' : s.sound.tags?.[0] ?? 'other'; groups.set(g, [...(groups.get(g) ?? []), s]); }
-  $('sounds').replaceChildren(...[...groups].flatMap(([g, list]) => [el('h3', {}, g[0].toUpperCase() + g.slice(1)), ...list.map(s => { const b = el('button', { title: s.sound.about ?? '' }, s.sound.name); b.setAttribute('aria-pressed', s.file === S?.file); b.addEventListener('click', async () => { stop(); await act({ act: 'open', file: s.file }); if (!loops()) play(); }); return b; })]));
+  $('sounds').replaceChildren(...[...groups].flatMap(([g, list]) => [el('h3', {}, g[0].toUpperCase() + g.slice(1)), ...list.map(s => { const b = el('button', { title: s.sound.about ?? '' }, s.sound.name); b.setAttribute('aria-pressed', s.file === S?.file); b.addEventListener('click', async () => { silence(); stop(); await act({ act: 'open', file: s.file }); if (!loops()) play(); }); return b; })]));
   if (!hit.length) $('sounds').replaceChildren(el('p', {}, 'None by that name.'));
 }
 const recurs = () => loops() && (sound.stack ?? []).some(o => o.every && !o.off);
@@ -579,6 +602,8 @@ tab('layers');
 desk = await link(core, news);
 if (!desk.shared) $('link').textContent = 'On its own: sounds stay in this browser';
 await shelves();
+songs = await fetch('songs.json').then(r => r.ok ? r.json() : [], () => []);
+jukebox();
 references();
 
 const run = { undo: () => act({ act: 'undo' }), redo: () => act({ act: 'redo' }) };

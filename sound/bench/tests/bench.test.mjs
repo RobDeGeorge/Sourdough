@@ -1,3 +1,4 @@
+import { perform } from '../web/song.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -64,6 +65,15 @@ test('what comes again is kept, and heard again and again', () => {
   b.stack(piled('confirm', s.read('confirm'), { every: 1.5, loose: 0.5, roam: 1 }), 'You');
   const [o] = JSON.parse(dress(b.sound)).stack; assert.deepEqual([o.every, o.loose, o.roam], [1.5, 0.5, 1]);
   const w = loud(); assert.ok(w.filter((v, i) => v > 0.02 && !(w[i - 1] > 0.02)).length >= 3);
+});
+test('songs play from the sounds that are here', () => {
+  const st = new Store(), all = st.songs(); assert.ok(all.length);
+  for (const { song } of all) {
+    const sounds = Object.fromEntries(song.tracks.map(t => [t.sound, st.read(t.sound)])), short = { ...song, bars: 6 }; let many = 0, top = 0;
+    for (const p of perform(core, short, sounds)) { many += p.left.length; for (const v of p.left) top = Math.max(top, Math.abs(v)); }
+    assert.equal(many, Math.round(6 * 16 * 15 / song.bpm * 48000)); assert.ok(top > 0.1 && top <= 0.93);
+  }
+  assert.throws(() => [...perform(core, all[0].song, {})], /there is no sound/);
 });
 test('files are written as they are read', () => { for (const { sound } of new Store().all()) assert.deepEqual(JSON.parse(dress(sound)), sound); });
 

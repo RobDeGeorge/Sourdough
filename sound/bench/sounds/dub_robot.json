@@ -1,0 +1,30 @@
+{
+  "name": "Dub robot voice",
+  "tags": ["dubstep"],
+  "knobs": {
+    "hold": 0.55,
+    "lfo1.rate": 1.8,
+    "lfo1.shape": "drawn smooth",
+    "echo.mix": 0.3,
+    "echo.time": 0.2143,
+    "depth.mix": 0.3,
+    "out.drive": 0.3,
+    "out.low_cut": 180,
+    "lfo1.once": "once",
+    "1.kind": "plaits",
+    "1.pitch": 87.31,
+    "1.spread": 0.8,
+    "1.attack": 0.005,
+    "1.sustain": 1,
+    "1.release": 0.08,
+    "1.drive": 0.3,
+    "1.engine": "speech",
+    "1.harmonics": 0.3,
+    "1.morph": 0.3
+  },
+  "routes": [
+    { "from": "lfo1", "to": "1.morph", "by": 0.5 },
+    { "from": "lfo1", "to": "1.timbre", "by": 0.2 }
+  ],
+  "curves": {"lfo1":[[0,-1],[0.3,1],[0.6,-0.4],[1,0.8]]}
+}

@@ -1,0 +1,26 @@
+{
+  "name": "Dub hat",
+  "tags": ["dubstep"],
+  "knobs": {
+    "hold": 0.02,
+    "vary_pitch": 0.6,
+    "vary_level": 2,
+    "out.low_cut": 2000,
+    "1.kind": "plaits",
+    "1.pitch": 420,
+    "1.spread": 0.7,
+    "1.decay": 0.12,
+    "1.engine": "hi-hat",
+    "1.harmonics": 0.6,
+    "1.timbre": 0.75,
+    "1.morph": 0.2,
+    "2.kind": "noise",
+    "2.level": -12,
+    "2.spread": 1,
+    "2.color": 1,
+    "2.attack": 0.0004,
+    "2.decay": 0.05,
+    "2.filter": "high",
+    "2.cutoff": 7500
+  }
+}

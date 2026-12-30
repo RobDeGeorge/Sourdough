@@ -60,6 +60,7 @@ export function serve({ port = PORT, listen = '127.0.0.1', data = HERE } = {}) {
           return;
         }
         if (at === '/sounds.json') return send(200, store.all());
+        if (at === '/songs.json') return send(200, store.songs());
         if (at === '/api/references') return send(200, store.referenceNames());
         if (at.startsWith('/api/reference/')) return send(200, toWav(store.reference(at.slice(15))), 'audio/wav');
         if (at === '/api/wav') return send(200, toWav(render(core, bench.sound, { inputs: JSON.parse(url.searchParams.get('inputs') ?? '{}') })), 'audio/wav', { 'content-disposition': `attachment; filename="${bench.file || fileName(bench.sound.name)}.wav"` });

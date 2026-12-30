@@ -28,6 +28,10 @@ file, so the game needs only the one. An input moves whatever has an input of th
 On a sound that goes on, one can come again (`every` so many seconds, `loose` for chance in when and how loud, `roam` for how far to either side): that is how
 an ambience is made, a bed with things that happen in it.
 
+## Songs
+A file in `songs/` is notes for sounds in `sounds/`, no recording: `bpm`, `bars`, and `tracks`, each a `sound`, its `level` in dB and its `notes` as
+`[step, semitones, loudness, steps it lasts, knobs]`, sixteen steps to a bar. The page lists them and plays them with the sounds as they are saved. `web/song.js` is all there is to it.
+
 `wave` glides through one of twelve tables of single waves, warps it, and plays up to 16 voices of it. The tables are worked out from formulas in
 `core/src/tables.rs` when a sound is loaded. The filters `ladder`, `comb`, `vowel` and `phaser` are in `core/src/filters.rs`. All of it is our own code.
 
