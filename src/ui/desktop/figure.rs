@@ -112,7 +112,7 @@ const LEATHER: Vec3 = Vec3::new(0.105, 0.046, 0.019);
 /// What bare hands were painted in, to be anybody's.
 const HAND: Vec3 = Vec3::splat(0.4);
 /// What all hair was painted in.
-const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
+pub const HAIR: Vec3 = Vec3::new(0.115, 0.07, 0.045);
 /// Hair and beards whose hairs are painted: which, its name in its file, what the file is called after the head, the picture
 /// of its hairs, and how much more of them there are than its points can say. Locks are ribbons (blender/people/kit/curls.py),
 /// most other hair ones that lie on the skin (lying.py). Beards are painted into the skin alone (beardskin.py).
