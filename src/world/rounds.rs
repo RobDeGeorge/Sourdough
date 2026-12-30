@@ -250,6 +250,7 @@ fn go_round(
     }
     if spot.film > 0.0 && rounds.developing == 0 {
         let (long, name) = (spot.film, spot.name.clone());
+        let (from, over, target) = (Vec3::from(spot.pos), spot.over, spot.target);
         let (rate, kind) = spot.a_second.map_or((12.0, "png"), |r| (r, "jpg"));
         // Longer to settle: what still comes in would be seen.
         let mut at = gone - SETTLE * 2.0;
@@ -271,9 +272,9 @@ fn go_round(
             ask.write(ToGame::Teleport { pos: pos.into(), target: (him + Vec3::Y * 1.2).into(), walk: false });
             rounds.chase = Some((pos, him));
         }
-        if let Some(over) = spot.over {
+        if let Some(over) = over {
             let part = 1.0 - (2.0 * (at / long).clamp(0.0, 1.0) - 1.0).abs();
-            ask.write(ToGame::Teleport { pos: Vec3::from(spot.pos).lerp(over.into(), part).into(), target: spot.target, walk: false });
+            ask.write(ToGame::Teleport { pos: from.lerp(over.into(), part).into(), target, walk: false });
         }
         if at >= rounds.filmed as f32 / rate
             && let Ok(dir) = std::env::var("MINDTIDE_SHOTS")
