@@ -36,6 +36,10 @@ const GONE: f32 = 260.0;
 const TURN: f32 = 0.78;
 const UP: f32 = 0.55;
 const DOWN: f32 = 0.75;
+/// With only a mug in the hands one turns on one's feet, mug and all, but not until the elbows are over the desk.
+const TURN_WITH_MUG: f32 = 1.75;
+/// So much further round somebody is still noticed: out of the corner of the eye.
+const CORNER: f32 = 0.47;
 /// Eyes do this much of the way by themselves.
 const EYES: f32 = 0.30;
 
@@ -307,6 +311,15 @@ fn room() -> Aabb {
     Aabb::from_min_max(Vec3::splat(-1.2), Vec3::splat(1.2))
 }
 
+/// How far the head goes to either side, body and all.
+fn round(does: Does) -> f32 {
+    match does {
+        Does::Stands => std::f32::consts::PI,
+        Does::Warms(_) => TURN_WITH_MUG,
+        Does::Holds(_) | Does::Sits(..) => TURN,
+    }
+}
+
 /// Where they look when nobody is near. Whoever works looks at their hands, now and then at the sea.
 fn idles(does: Does, clock: f32) -> Vec2 {
     let r = |i: u32| pseudo_rand((clock / 4.7) as u32 * 11 + i);
@@ -420,17 +433,20 @@ fn live(
             }
         }
         one.start.step(dt);
-        let turns = !matches!(islander.does, Does::Stands);
+        let round = round(islander.does);
         let was = one.watching;
         // Whoever has their hands full does not look over their shoulder.
-        one.watching = far < if was { FORGET } else { NOTICE } && !(turns && seen.x.abs() > TURN * 1.6);
+        one.watching = far < if was { FORGET } else { NOTICE } && seen.x.abs() <= round + CORNER;
         let minds = one.minds.1 > 0.0;
         let want = if minds {
             towards(Vec3::Y * high, at.affine().inverse().transform_point3(one.minds.0))
         } else if one.watching && !one.mood.averts() { seen } else { idles(islander.does, one.clock) };
-        let held = Vec2::new(if turns { want.x.clamp(-TURN, TURN) } else { want.x }, want.y.clamp(-DOWN, UP));
-        // Turning round goes the short way.
-        let way = Vec2::new((held.x - one.look.x + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI, held.y - one.look.y);
+        let held = Vec2::new(want.x.clamp(-round, round), want.y.clamp(-DOWN, UP));
+        // Turning round goes the short way, but never through what is behind somebody who cannot turn all the way.
+        let mut way = held - one.look;
+        if matches!(islander.does, Does::Stands) {
+            way.x = (way.x + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        }
         one.look += way * (1.0 - (-if minds { 7.0 } else if one.watching { 3.4 } else { 1.8 } * dt).exp());
         // Eyes are there at once, and give back what the head makes good.
         let left = Vec2::new((want.x - one.look.x + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI, want.y - one.look.y);
@@ -592,7 +608,7 @@ mod tests {
         for _ in 0..120 {
             posed(&bare, Does::Warms(ROUND_A_MUG), &mut gait, Vec2::ZERO, 1.0 / 60.0);
         }
-        for look in [0.0, 0.7, -0.7] {
+        for look in [0.0, 0.7, -0.7, 1.45, -1.45, TURN_WITH_MUG, -TURN_WITH_MUG] {
             let mut pose = posed(&bare, Does::Warms(ROUND_A_MUG), &mut gait, Vec2::new(look, 0.0), 1.0 / 60.0);
             (0..120).for_each(|_| pose = posed(&bare, Does::Warms(ROUND_A_MUG), &mut gait, Vec2::new(look, 0.0), 1.0 / 60.0));
             let now = bare.frame.carry(&pose, [CUPPED; 2], None);
@@ -601,6 +617,23 @@ mod tests {
                 let (deepest, near) = (gaps.iter().copied().fold(1.0, f32::min), gaps.iter().filter(|g| **g < 0.012).count());
                 assert!(deepest > -0.005 && near > 8, "looking {look}, hand {arm}: {deepest} deep, {near} near");
             }
+        }
+    }
+
+    /// On the porch one comes up beside Mara, 83 degrees round from where she looks: she turns to whoever does.
+    #[test]
+    fn mara_turns_to_whoever_comes_up_the_porch() {
+        let seen = 1.45;
+        assert!(seen < round(Does::Warms(ROUND_A_MUG)) && seen > round(Does::Holds(ROUND_A_MUG)) + CORNER * 0.5);
+        let like: Places = crate::world::bones::tests::like();
+        let bare = Bare::bones_only(0, Frame::new(WHOSE[0].2, &like).unwrap());
+        let mut gait = Gait::real();
+        let mut pose = posed(&bare, Does::Warms(ROUND_A_MUG), &mut gait, Vec2::ZERO, 1.0 / 60.0);
+        (0..240).for_each(|_| pose = posed(&bare, Does::Warms(ROUND_A_MUG), &mut gait, Vec2::new(seen, 0.0), 1.0 / 60.0));
+        let faces = pose.turn[HEAD] * Vec3::NEG_Z;
+        assert!(faces.with_y(0.0).normalize().dot(Quat::from_rotation_y(seen) * Vec3::NEG_Z) > 0.95, "{faces}");
+        for leg in LEGS {
+            assert!(pose.at[leg[4]].with_y(0.0).length() < 0.25, "she turns where she stands: {}", pose.at[leg[4]]);
         }
     }
 
