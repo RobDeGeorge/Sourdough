@@ -21,6 +21,7 @@ use super::edges::Shaped;
 use super::hawthorn::{Luck, Shape};
 use super::lights::SHADOW_ONLY;
 use super::painted::{Kind, Painted, PaintedLight};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::recipes::Recipe;
 use crate::switches::Switches;
@@ -572,9 +573,9 @@ fn plant(
             let at = Transform::from_translation(middle);
             // The simplest throws the shadow for the two nearer ones: what throws one is drawn twice.
             if simple == 2 && recipe.shadow {
-                commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(leaf.clone()), at, VisibilityRange::abrupt(0.0, seen[2]), SHADOW_ONLY));
+                commands.spawn(((InArea, Layer::Plants), Mesh3d(mesh.clone()), MeshMaterial3d(leaf.clone()), at, VisibilityRange::abrupt(0.0, seen[2]), SHADOW_ONLY));
             }
-            commands.spawn((InArea, Mesh3d(mesh), MeshMaterial3d(leaf.clone()), at, VisibilityRange::abrupt(seen[simple], seen[simple + 1]), NotShadowCaster));
+            commands.spawn(((InArea, Layer::Plants), Mesh3d(mesh), MeshMaterial3d(leaf.clone()), at, VisibilityRange::abrupt(seen[simple], seen[simple + 1]), NotShadowCaster));
         }
     }
     info!("heather: {stands} bushes in {} drifts; {drawn:?} triangles", drifts.len());

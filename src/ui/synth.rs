@@ -61,6 +61,8 @@ pub struct Engine {
     pub aboard: bool,
     pub inside: bool,
     pub boost: bool,
+    /// So much louder the burner is than it came, one for twice.
+    pub louder: f32,
 }
 
 struct Dice(Cell<u32>);

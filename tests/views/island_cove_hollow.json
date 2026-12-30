@@ -1,0 +1,76 @@
+[
+ {
+  "name": "01-with-the-lamp-one-wears",
+  "pos": [
+   16.05,
+   3.88,
+   25.35
+  ],
+  "target": [
+   14.5,
+   3.6,
+   26.2
+  ],
+  "hour": 12.5,
+  "wolf": {
+   "at": [
+    13.67,
+    2.91,
+    26.58
+   ],
+   "faces": -66.0,
+   "gait": "four",
+   "share": 0.0
+  },
+  "worn": true
+ },
+ {
+  "name": "02-without-a-light",
+  "pos": [
+   16.05,
+   3.88,
+   25.35
+  ],
+  "target": [
+   14.5,
+   3.6,
+   26.2
+  ],
+  "hour": 12.5,
+  "wolf": {
+   "at": [
+    13.67,
+    2.91,
+    26.58
+   ],
+   "faces": -66.0,
+   "gait": "four",
+   "share": 0.0
+  }
+ },
+ {
+  "name": "03-from-before-the-cleft",
+  "pos": [
+   16.6,
+   3.88,
+   24.1
+  ],
+  "target": [
+   15.8,
+   3.6,
+   25.6
+  ],
+  "hour": 12.5,
+  "wolf": {
+   "at": [
+    13.67,
+    2.91,
+    26.58
+   ],
+   "faces": -66.0,
+   "gait": "four",
+   "share": 0.0
+  },
+  "worn": true
+ }
+]
