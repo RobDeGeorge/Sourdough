@@ -181,7 +181,7 @@ fn items(page: Page) -> Vec<Item> {
             Item::Fps,
             Item::FullScreen,
         ],
-        Page::Graphics => std::iter::once(Item::Level).chain((0..CHOICES.len()).map(Item::Graphic)).collect(),
+        Page::Graphics => std::iter::once(Item::Level).chain((0..CHOICES.len()).filter(|i| CHOICES[*i].ready).map(Item::Graphic)).collect(),
         Page::Keys | Page::Board | Page::Notes => vec![],
     }
 }

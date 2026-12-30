@@ -49,6 +49,10 @@ bevy = { version = "0.20.1", default-features = false, features = [
 ] }
 # Pictures that go with a note, as JPEG.
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# Smoothing over time (src/world/over_time.rs), and only AMD's: MIT, assets/licenses/bevy_framegen.txt. Nothing else of it may be
+# switched on: NVIDIA's part has a licence the owner would have to accept themselves. The build stops if somebody does.
+bevy_framegen = { version = "=0.2.0", default-features = false, features = ["fsr"] }
+sp-fidelity = "=0.3.3"
 # Sound. Our own copy: vendor/web-audio-api/MINDTIDE.md says what is different.
 web-audio-api = { version = "=1.8.0", path = "vendor/web-audio-api" }
 # The owner's own sound engine, the same as sound/rust in Sourdough: change it there, never here. vendor/nature-sound/MINDTIDE.md

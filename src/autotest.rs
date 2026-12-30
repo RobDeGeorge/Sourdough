@@ -142,6 +142,12 @@ struct Leg {
     /// And by the end it must have answered with these words.
     #[serde(default)]
     says: Option<String>,
+    /// As this leg begins, "thin", "normal" or "thick" is chosen on the page "graphics", and one walks on meanwhile.
+    #[serde(default)]
+    plants: Option<String>,
+    /// On the way there, a picture every half second.
+    #[serde(default)]
+    film: bool,
 }
 
 /// Keys held for a while in the ship.
@@ -213,6 +219,8 @@ struct Run {
     presses: (u32, bool),
     /// How long each picture took meanwhile, in milliseconds.
     ticks: Vec<f32>,
+    /// The same while walking there.
+    strides: Vec<f32>,
     ticked: Option<std::time::Instant>,
     heard: String,
     /// Frames waited for shaders before closing.
@@ -298,6 +306,10 @@ struct View {
     /// `clear` if it does not say; MINDTIDE_WEATHER gives all of them another, for measuring.
     #[serde(default)]
     weather: Option<crate::world::weather::Kind>,
+    /// "thin", "normal" or "thick", as on the page "graphics", chosen so many frames before the picture (28 at most). Under 8 and the picture
+    /// shows it while it changes. It stays for the views after.
+    #[serde(default)]
+    plants: Option<(String, usize)>,
 }
 
 /// How many shaders are still being built, on other threads. What waits for one is not drawn,
@@ -381,7 +393,7 @@ fn take_photos(
     mut exit: MessageWriter<AppExit>,
     behind: Res<crate::world::tiles::Behind>,
     mut patience: Local<u32>,
-    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice, mut portals): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<(&mut crate::world::in_hand::Carried, Option<&mut crate::world::in_hand::Tool>, &mut Transform), Without<crate::world::hand_lamp::HandLamp>>, ResMut<crate::world::robots::Practice>, ResMut<crate::world::see_through::Portals>),
+    (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice, mut portals, mut graphics): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<(&mut crate::world::in_hand::Carried, Option<&mut crate::world::in_hand::Tool>, &mut Transform), Without<crate::world::hand_lamp::HandLamp>>, ResMut<crate::world::robots::Practice>, ResMut<crate::world::see_through::Portals>, ResMut<crate::graphics::Graphics>),
 ) {
     // Pictures are only fair once everything has arrived.
     if *settled < 90 {
@@ -451,6 +463,11 @@ fn take_photos(
         (view.pos, view.target) = ((middle + Vec3::from(view.pos)).into(), (middle + Vec3::from(view.target)).into());
     }
     let view = &photos.views[index];
+    if let Some((word, ago)) = &view.plants
+        && step == PHOTO_FRAMES - 12 - (*ago).min(PHOTO_FRAMES - 12)
+    {
+        graphics.name(crate::graphics::What::Plants, word);
+    }
     if step == 0 && view.robots.is_some() {
         practice.0 = view.robots.clone();
     }
@@ -598,6 +615,7 @@ impl Plugin for AutotestPlugin {
             lingered: 0.0,
             presses: (0, false),
             ticks: vec![],
+            strides: vec![],
             ticked: None,
             heard: String::new(),
             waited: 0,
@@ -659,7 +677,7 @@ fn drive(
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
     now: Option<Res<crate::world::day::Now>>,
-    (mut struck, mut portals): (MessageReader<crate::world::Struck>, ResMut<crate::world::see_through::Portals>),
+    (mut struck, mut portals, mut graphics): (MessageReader<crate::world::Struck>, ResMut<crate::world::see_through::Portals>, ResMut<crate::graphics::Graphics>),
 ) {
     if !run.begun {
         run.begun = true;
@@ -1092,8 +1110,21 @@ fn drive(
         run.aside = 0.0;
         run.rescued = false;
         run.thing_was = thing;
+        run.strides.clear();
+        if let Some(word) = &leg.plants {
+            graphics.name(crate::graphics::What::Plants, word);
+        }
+    } else {
+        run.strides.push(time.delta_secs() * 1000.0);
     }
     run.elapsed += time.delta_secs();
+    if leg.film
+        && (run.elapsed * 2.0) as u32 != ((run.elapsed - time.delta_secs()) * 2.0) as u32
+        && let Some(dir) = &run.shots
+    {
+        let name = leg.name.replace(' ', "-");
+        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{:02}-{name}-{:04}.png", run.index, (run.elapsed * 100.0) as u32)));
+    }
     run.furthest = run.furthest.max((motion.pos - run.start).with_y(0.0).length());
     let line = (Vec3::new(leg.to[0], 0.0, leg.to[1]) - run.start).with_y(0.0).normalize_or_zero();
     run.aside = run.aside.max((motion.pos - run.start).with_y(0.0).cross(line).y.abs());
@@ -1175,6 +1206,12 @@ fn drive(
         if ok { "ok  " } else { "FAIL" },
         leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, run.aside, left, run.elapsed
     );
+    if leg.plants.is_some() && run.strides.len() > 20 {
+        let mut strides = std::mem::take(&mut run.strides);
+        strides.sort_by(f32::total_cmp);
+        let late = strides.iter().filter(|ms| **ms > 33.0).count();
+        println!("      {} pictures while walking: middle {:.1} ms, one in twenty over {:.1}, the slowest {:.1}, {late} over 33 ms", strides.len(), strides[strides.len() / 2], strides[strides.len() * 19 / 20], strides[strides.len() - 1]);
+    }
     if leg.into_boat {
         println!("      {}", if seated { "at the oars already" } else { "stands in her" });
     }

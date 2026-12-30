@@ -5,7 +5,7 @@ import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{globals, view};
 @if(VIEW_TRANSMISSION_TEXTURE)
 import bevy_pbr::render::mesh_view_bindings::view_transmission_texture;
-import super::air::{air, eye_under, open_water, sky_at, through_air, through_sea, rain_rings, rained_on};
+import super::air::{air, eye_under, open_water, sky_at, through_air, through_haze, lamps_between, through_sea, rain_rings, rained_on};
 import super::bed::{bed_from, corner, noise2, some};
 import super::sea_life::{ring_light, ring_wave, rings_capped, rings_gather, rings_tinted, RINGS_IN_WATER, RINGS_REFLECT};
 
@@ -290,7 +290,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let uneven = 0.5 + 0.5 * noise2(rim_place(p) * 6.0 + 2.0);
         color *= mix(1.0, mix(0.38, 1.0, smoothstep(0.01, 0.07 + 0.07 * uneven, depth)), shore_pool);
     }
-    color = through_air(color, p, eye);
+    let lamps = lamps_between(p, eye);
+    color = min(through_haze(color, p, eye) + lamps, vec3<f32>(60.0));
 
     // Gone before the sea begins, whatever the tide.
     let above = smoothstep(-0.03, 0.10, p.y - air.sky[0].w);
@@ -307,7 +308,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         laps = depth - pond * 0.055 * (1.0 + bays);
     }
     let has_colour = mix(1.0, smoothstep(0.0, 0.17, laps), pond);
-    color = mix(through_air(vec3<f32>(0.030, 0.025, 0.017) * air.hour.y, p, eye) * (1.0 - fresnel) + color * fresnel, color, has_colour);
+    if has_colour < 1.0 {
+        let wet = min(through_haze(vec3<f32>(0.030, 0.025, 0.017) * air.hour.y, p, eye) + lamps, vec3<f32>(60.0));
+        color = mix(wet * (1.0 - fresnel) + color * fresnel, color, has_colour);
+    }
     let edge = mix(smoothstep(0.0, 0.045 - 0.02 * pond, laps + wander - 0.015 * runs), 1.0, falling);
     // A stream is shallow and brown with peat: it hides more of its bed than a pool so deep would.
     let sheet = clamp(1.0 - exp(-depth * mix(6.0, 1.9, still)) + 0.05 + fresnel * 0.9 + foam, 0.0, 1.0);
@@ -329,7 +333,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let film = soaked(p.xz + air.origin.xz, depth) * runs * above * seen_above;
     if film <= 0.0 { return vec4<f32>(color, covers); }
     // Under the thin edge of the water and beside it: earth, dark with wet, that keeps a little of the sky.
-    let earth = through_air(vec3<f32>(0.020, 0.016, 0.010) * air.hour.y + sky_at(vec3<f32>(0.0, 1.0, 0.0)) * 0.012, p, eye);
+    let earth = min(through_haze(vec3<f32>(0.020, 0.016, 0.010) * air.hour.y + sky_at(vec3<f32>(0.0, 1.0, 0.0)) * 0.012, p, eye) + lamps, vec3<f32>(60.0));
     let all = covers + film * (1.0 - covers);
     return vec4<f32>((color * covers + earth * film * (1.0 - covers)) / max(all, 0.001), all);
 }
@@ -359,7 +363,7 @@ fn from_below(p: vec3<f32>, eye: vec3<f32>, D: vec3<f32>, N: vec3<f32>, dist: f3
 // painted here. `painted.wesl` writes that. `lean` is how far the ripples push the look aside, in metres.
 @if(VIEW_TRANSMISSION_TEXTURE)
 fn behind(at: vec2<f32>, lean: vec2<f32>, dist: f32) -> vec4<f32> {
-    let size = vec2<f32>(textureDimensions(view_transmission_texture));
+    let size = min(vec2<f32>(textureDimensions(view_transmission_texture)), view.viewport.xy + view.viewport.zw);
     let aside = vec3<f32>(lean.x, 0.0, lean.y);
     let dots = view.clip_from_view[1][1] * view.viewport.w * 0.5 / max(dist, 0.3);
     let moved = vec2<f32>(dot(aside, view.world_from_view[0].xyz), -dot(aside, view.world_from_view[1].xyz)) * dots;
@@ -389,7 +393,7 @@ fn drawn_at(place: vec3<f32>, size: vec2<f32>) -> vec4<f32> {
 // What the water mirrors of the things in the picture, and how surely: along the mirrored look in steps that grow.
 @if(VIEW_TRANSMISSION_TEXTURE)
 fn mirrored(p: vec3<f32>, R: vec3<f32>, dist: f32) -> vec4<f32> {
-    let size = vec2<f32>(textureDimensions(view_transmission_texture));
+    let size = min(vec2<f32>(textureDimensions(view_transmission_texture)), view.viewport.xy + view.viewport.zw);
     let eye = view.world_position.xyz;
     let way = normalize(vec3<f32>(R.x, max(R.y, 0.02), R.z));
     var far = 0.04;
@@ -413,7 +417,7 @@ fn mirrored(p: vec3<f32>, R: vec3<f32>, dist: f32) -> vec4<f32> {
 // How closely things stand round this place of the water, 0 to 1.
 @if(VIEW_TRANSMISSION_TEXTURE)
 fn crowded(p: vec3<f32>, eye: vec3<f32>) -> f32 {
-    let size = vec2<f32>(textureDimensions(view_transmission_texture));
+    let size = min(vec2<f32>(textureDimensions(view_transmission_texture)), view.viewport.xy + view.viewport.zw);
     var sum = 0.0;
     for (var i = 0; i < 12; i++) {
         let turn = f32(i) * 2.4;

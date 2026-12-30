@@ -16,7 +16,7 @@ import bevy_pbr::render::clustered_forward;
 import bevy_pbr::render::pbr_types::PbrInput;
 import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow, fetch_spot_shadow};
 import bevy_pbr::render::pbr_lighting::F_AB;
-import super::skin::{DARK, hollow, skin_by_lamp};
+import super::skin::{DARK, Flesh, hollow, skin_by, skin_by_lamp, skin_by_sun, skin_here};
 import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
@@ -157,6 +157,10 @@ const CELLAR_SKIN: vec2<f32> = vec2<f32>(0.08, 0.46);
 // And how much of it hangs in the werewolf's fur.
 const CELLAR_EDGE: f32 = 0.26;
 
+// The skin of this pixel, for sun and lamps alike, and which way it faces without its pores (skin.wesl).
+@if(SKIN) var<private> flesh: Flesh;
+@if(SKIN) var<private> flesh_faces: vec3<f32>;
+
 // Every lamp that stays put, with the shadows of whatever stays put round it.
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
 fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: vec3<f32>, rough: f32) -> vec3<f32> {
@@ -203,7 +207,12 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         }
         @if(SKIN) {
             // By rules of its own, and then on to the next lamp.
-            if facing > DARK {
+            if surface.prints[3].y > 0.5 {
+                if facing > DARK || flesh.thin > 0.0 {
+                    let ends = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
+                    sum += skin_by(lamp.rgb * (unsteady(i) * ends * ends / d2), vec3<f32>(reaches(i, way, deep, max(turned, 0.2))), flesh, body, n, flesh_faces, l, v);
+                }
+            } else if facing > DARK {
                 let ends = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
                 sum += skin_by_lamp(lamp.rgb * (unsteady(i) * ends * ends / d2), facing, body, n, l, v) * reaches(i, way, deep, max(turned, 0.2));
             }
@@ -450,7 +459,7 @@ fn shadows_fade(p: vec3<f32>) -> f32 {
 // The sun or moon on it, by the engine's own sums (`directional_light` in pbr_lighting.wesl), but only those there is any need
 // of here: no lamps, no metal, no second light, and no look at the shadow map for what is turned away. The engine's whole
 // `apply_pbr_lighting` took 2 to 3 ms of a picture, twice over where the shadows run out (29 December, #315).
-@if(!SKINNED && !MULLEIN)
+@if(SKIN || (!SKINNED && !MULLEIN))
 fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
     let view_z = dot(vec4<f32>(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), it.world_position);
     let even = clamp(it.material.perceptual_roughness, 0.089, 1.0);
@@ -465,7 +474,14 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
     let light = &lights.directional_lights[0];
     let l = (*light).direction_to_light.xyz;
     let nl = clamp(dot(it.N, l), 0.0, 1.0);
-    if nl > 0.0 && lights.n_directional_lights > 0u {
+    var plain = true;
+    @if(SKIN) {
+        if surface.prints[3].y > 0.5 {
+            plain = false;
+            if lights.n_directional_lights > 0u { sum = skin_by_sun(it.world_position, it.frag_coord.xy, view_z, fades, flesh, body, it.N, flesh_faces, it.V); }
+        }
+    }
+    if plain && nl > 0.0 && lights.n_directional_lights > 0u {
         var shadow = 1.0;
         if fades < 1.0 && (it.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u && ((*light).flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
             shadow = mix(fetch_directional_shadow(0u, it.world_position, it.world_normal, view_z, it.frag_coord.xy), 1.0, fades);
@@ -492,7 +508,7 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
             let aside = max(0.0001, dot(to, mirrored)) * mirrored - to;
             let nearest = normalize(to + aside * clamp(size * inverseSqrt(max(dot(aside, aside), 1e-12)), 0.0, 1.0));
             let faces = clamp(dot(it.N, nearest), 0.0, 1.0);
-            if facing <= 0.0 && faces <= 0.0 { continue; }
+            if plain && facing <= 0.0 && faces <= 0.0 { continue; }
             var gives = (1.0 - part * part) * (1.0 - part * part) / d2;
             let spot = i >= near.first_spot_light_index_offset;
             if spot {
@@ -508,6 +524,12 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
                     gives *= fetch_spot_shadow(id, it.world_position, it.world_normal, (*lamp).shadow_map_near_z, it.frag_coord.xy);
                 } else {
                     gives *= fetch_point_shadow(id, it.world_position, it.world_normal, it.frag_coord.xy);
+                }
+            }
+            @if(SKIN) {
+                if !plain {
+                    sum += skin_by((*lamp).color_inverse_square_range.rgb * gives, vec3<f32>(1.0), flesh, body, it.N, flesh_faces, towards, it.V);
+                    continue;
                 }
             }
             let wider = clamp(rough + size / (2.0 * away), 0.0, 1.0);
@@ -2509,8 +2531,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
         }
         let fades = shadows_fade(p);
-        @if(!SKINNED && !MULLEIN) { out.color = sunlit(pbr, fades); }
-        @if(SKINNED || MULLEIN) {
+        @if(SKIN) {
+            flesh_faces = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
+            flesh = skin_here(p, flesh_faces, pbr.material.metallic);
+            pbr.material.metallic = 0.0;
+        }
+        @if(SKIN || (!SKINNED && !MULLEIN)) { out.color = sunlit(pbr, fades); }
+        @if(!SKIN && (SKINNED || MULLEIN)) {
             out.color = vec4<f32>(0.0);
             if fades < 1.0 { out.color = apply_pbr_lighting(pbr); }
             if fades > 0.0 {

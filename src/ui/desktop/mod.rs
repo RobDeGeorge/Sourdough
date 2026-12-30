@@ -21,6 +21,7 @@ mod pace;
 #[cfg(feature = "autotest")]
 mod album;
 mod figure;
+mod flesh;
 mod folk;
 mod kit;
 mod maker;
@@ -100,7 +101,7 @@ impl Plugin for DesktopUiPlugin {
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
             .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, (place::PlacePlugin, rate::RatePlugin, waves::WavesPlugin), studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
             .add_plugins(build::BuildPlugin)
-            .add_plugins((figure::FigurePlugin, maker::MakerPlugin, whole::WholePlugin))
+            .add_plugins((figure::FigurePlugin, flesh::FleshPlugin, maker::MakerPlugin, whole::WholePlugin))
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
             .add_systems(PreUpdate, (way_out.after(InputSystems), grow))

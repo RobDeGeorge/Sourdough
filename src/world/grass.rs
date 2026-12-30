@@ -1,12 +1,15 @@
 //! Grass, grown on the ground when an area is built. Nothing to download: the
 //! land tool already painted where it belongs.
 
+use std::sync::Arc;
+
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::{NotShadowCaster, TransmittedShadowReceiver};
 use bevy::mesh::{AttributeQuantization, MeshAttributeCompressionFlags, MeshCompressionArgs, Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use serde::{Deserialize, Serialize};
 
 use super::edges::Shaped;
@@ -17,6 +20,7 @@ use super::mullein::{LEAF, Mullein, MulleinRecipe};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
+use crate::graphics::{Graphics, Much};
 use crate::recipes::Recipe;
 use crate::switches::Switches;
 
@@ -93,6 +97,30 @@ impl Recipe for GrassRecipe {
     }
 }
 
+/// "Grass and Plants" on the page "graphics": how much of the turf, of the tussocks and of the low plants there is, and
+/// how wide blades are. How many stand on a bit of ground is so much and a throw of the dice that is always the same:
+/// so thin is the usual meadow with some left out, each by itself, everywhere alike, and thick is the usual one with
+/// more between. Wider blades make up for some that are missing. Flowers stay, they are few.
+const THIN: [f32; 4] = [0.35, 0.45, 0.5, 1.25];
+const THICK: [f32; 4] = [1.8, 1.8, 1.4, 1.0];
+
+/// The two recipes for a meadow so thick.
+pub(super) fn so_thick(plants: Much, grass: &GrassRecipe, herbs: &HerbRecipe) -> (GrassRecipe, HerbRecipe) {
+    let (mut grass, mut herbs) = (grass.clone(), herbs.clone());
+    let [turf, tussocks, low, wide] = match plants {
+        Much::Less => THIN,
+        Much::Usual => return (grass, herbs),
+        Much::More => THICK,
+    };
+    grass.turf *= turf;
+    grass.tussocks *= tussocks;
+    grass.wide *= wide;
+    for many in [&mut herbs.mallows, &mut herbs.chickweeds, &mut herbs.toothed, &mut herbs.straws, &mut herbs.stubs] {
+        *many *= low;
+    }
+    (grass, herbs)
+}
+
 /// Blades are gathered into patches this wide, so unseen ones are skipped.
 const PATCH: f32 = 12.5;
 
@@ -137,7 +165,7 @@ pub struct GrassPlugin;
 
 impl Plugin for GrassPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(grow).add_systems(Update, flowers::come_close.run_if(resource_exists::<CurrentArea>));
+        app.add_observer(grow).add_systems(Update, (flowers::come_close, regrow).run_if(resource_exists::<CurrentArea>));
     }
 }
 
@@ -324,6 +352,7 @@ fn grow(
     mut painted: ResMut<Assets<Painted>>,
     area: Res<CurrentArea>,
     switches: Res<Switches>,
+    graphics: Option<Res<Graphics>>,
     things: Query<(&Name, &Transform)>,
 ) {
     let Ok(shaped) = parts.get(ready.entity) else { return };
@@ -339,7 +368,9 @@ fn grow(
         taken = taken.and(flowers.iter().filter_map(flowers::Spot::low));
     }
     let mut grown = Grown::default();
-    grow_on(mesh, shaped, 0, &area.recipes.grass, &area.recipes.herbs, &taken, &mut grown);
+    let thick = graphics.map_or(Much::Usual, |g| g.plants());
+    let (grass, herbs) = so_thick(thick, &area.recipes.grass, &area.recipes.herbs);
+    grow_on(mesh, shaped, 0, &grass, &herbs, &taken, &mut grown);
     let patches = &grown.patches;
     info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
     let paint = flowers::paint(&area, &mut painted);
@@ -350,9 +381,8 @@ fn grow(
         }
     }
     let paints = GrassPaint::new(&area, &mut painted, &switches);
-    for (mesh, paint, at, seen, _) in grown.pieces(&paints) {
-        commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen));
-    }
+    let parts = grown.pieces(&paints).map(|(mesh, paint, at, seen, _)| commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id()).collect();
+    commands.entity(ready.entity).insert(Lawn { thick, taken: Arc::new(taken), paints, parts, old: vec![], coming: None, left: vec![], fresh: vec![] });
     let material = painted.add(Painted {
         // How much light goes through is for painted.wesl to say; here only that some does.
         base: StandardMaterial { fog_enabled: false, cull_mode: None, double_sided: false, perceptual_roughness: 0.92, diffuse_transmission: 0.01, thickness: 0.03, ..default() },
@@ -388,6 +418,73 @@ fn grow(
             if simple == 2 || !recipe.shadow {
                 one.insert(NotShadowCaster);
             }
+        }
+    }
+}
+
+/// The grass on ground that is one piece, such as the cove's. Land in tiles looks after its own: `Meadow` in tiles.rs.
+#[derive(Component)]
+pub struct Lawn {
+    thick: Much,
+    /// What bushes and flowers take of it.
+    taken: Arc<Taken>,
+    paints: GrassPaint,
+    parts: Vec<Entity>,
+    /// What stood here until a moment ago.
+    old: Vec<Entity>,
+    /// Another choice was made: what grows for it, what has grown and is on its way to the graphics card, and what is there, unseen.
+    coming: Option<Task<Vec<Piece>>>,
+    left: Vec<Piece>,
+    fresh: Vec<Entity>,
+}
+
+impl Lawn {
+    /// Whether what one sees is not yet what was chosen.
+    pub fn busy(&self) -> bool {
+        self.coming.is_some() || !self.left.is_empty() || !self.fresh.is_empty() || !self.old.is_empty()
+    }
+}
+
+/// Thinner or thicker while one plays. It grows on another thread, comes a little at a time, and changes places with what stands
+/// here once all of it is there.
+fn regrow(mut commands: Commands, mut lawns: Query<(&Shaped, &mut Lawn)>, mut meshes: ResMut<Assets<Mesh>>, area: Res<CurrentArea>, graphics: Option<Res<Graphics>>) {
+    let thick = graphics.map_or(Much::Usual, |g| g.plants());
+    for (shaped, mut lawn) in &mut lawns {
+        if lawn.thick == thick && !lawn.busy() {
+            continue;
+        }
+        let lawn = &mut *lawn;
+        // A picture later than the new was shown, so that there is never a hole.
+        lawn.old.drain(..).for_each(|part| commands.entity(part).despawn());
+        if lawn.thick != thick {
+            // Not there yet: asked again in the next picture.
+            let Some(ground) = meshes.get(&shaped.whole).cloned() else { continue };
+            lawn.thick = thick;
+            lawn.fresh.drain(..).for_each(|part| commands.entity(part).despawn());
+            lawn.left.clear();
+            let (faces_from, taken, paints, (grass, herbs)) = (shaped.faces_from, lawn.taken.clone(), lawn.paints.clone(), so_thick(thick, &area.recipes.grass, &area.recipes.herbs));
+            lawn.coming = Some(AsyncComputeTaskPool::get().spawn(async move {
+                let (shaped, mut grown) = (Shaped { lips: vec![], faces_from, whole: default() }, Grown::default());
+                grow_on(&ground, &shaped, 0, &grass, &herbs, &taken, &mut grown);
+                grown.pieces(&paints).collect()
+            }));
+        }
+        if let Some(pieces) = lawn.coming.as_mut().and_then(check_ready) {
+            (lawn.coming, lawn.left) = (None, pieces);
+        }
+        if lawn.coming.is_some() {
+            continue;
+        }
+        if lawn.left.is_empty() && !lawn.fresh.is_empty() {
+            for part in &lawn.fresh {
+                commands.entity(*part).insert(Visibility::Inherited);
+            }
+            lawn.old = std::mem::replace(&mut lawn.parts, std::mem::take(&mut lawn.fresh));
+        }
+        let mut handed = 0;
+        while handed < super::grove::HANDED && let Some((mesh, paint, at, seen, _)) = lawn.left.pop() {
+            handed += mesh.count_vertices();
+            lawn.fresh.push(commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen, Visibility::Hidden)).id());
         }
     }
 }
@@ -812,6 +909,36 @@ mod tests {
         assert_ne!(fingerprint(&grass, &herbs), USUAL);
         (grass.turf_tall[0], herbs) = (0.10, default());
         assert_ne!(fingerprint(&grass, &herbs), USUAL);
+    }
+
+    #[test]
+    fn thin_leaves_out_here_and_there_and_thick_adds() {
+        let (mesh, shaped) = meadow();
+        let feet = |much: Much| {
+            let (mut grass, herbs) = so_thick(much, &GrassRecipe::default(), &HerbRecipe::default());
+            // Only where they stand is compared.
+            grass.wide = 1.0;
+            let mut all: HashMap<(i32, i32), Vec<[u32; 3]>> = HashMap::default();
+            for ((x, z, short), patch) in grown(&mesh, &shaped, &grass, &herbs).patches {
+                if short {
+                    all.entry((x, z)).or_default().extend(patch.positions.iter().map(|p| p.map(f32::to_bits)));
+                }
+            }
+            all
+        };
+        let (thin, usual, thick) = (feet(Much::Less), feet(Much::Usual), feet(Much::More));
+        let within = |few: &HashMap<_, Vec<[u32; 3]>>, many: &HashMap<_, Vec<[u32; 3]>>| few.iter().all(|(at, few)| {
+            let many: bevy::platform::collections::HashSet<_> = many[at].iter().collect();
+            few.iter().all(|p| many.contains(p))
+        });
+        assert!(within(&thin, &usual) && within(&usual, &thick), "the same blades, fewer or more");
+        // Alike in every patch: none bare, none as it was.
+        for (at, usual) in usual.iter().filter(|(_, points)| points.len() > 5000) {
+            let share = |of: &HashMap<_, Vec<_>>| of.get(at).map_or(0, Vec::len) as f32 / usual.len() as f32;
+            assert!((0.27..0.45).contains(&share(&thin)) && (1.6..2.0).contains(&share(&thick)), "{at:?}: {} and {}", share(&thin), share(&thick));
+        }
+        let (grass, herbs) = so_thick(Much::Usual, &GrassRecipe::default(), &HerbRecipe::default());
+        assert!(grass == GrassRecipe::default() && herbs == HerbRecipe::default());
     }
 
     #[test]
