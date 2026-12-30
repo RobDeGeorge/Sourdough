@@ -276,6 +276,8 @@ pub struct Tracer {
     volume: f64,
     /// How far it was to the walls, all told.
     walls: f64,
+    /// And the logarithms of that: the few that look far out through a mouth do not move their mean.
+    logs: f64,
     path: f64,
     first: f64,
     count: u64,
@@ -317,6 +319,7 @@ impl Tracer {
             open: 0.0,
             volume: 0.0,
             walls: 0.0,
+            logs: 0.0,
             path: 0.0,
             first: 0.0,
             count: 0,
@@ -405,7 +408,7 @@ impl Tracer {
             w.curve.clear();
         }
         self.curve.fill(([0.0; 3], 0.0));
-        (self.open, self.volume, self.walls, self.path, self.first, self.count) = (0.0, 0.0, 0.0, 0.0, 0.0, 0);
+        (self.open, self.volume, self.walls, self.logs, self.path, self.first, self.count) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0);
         self.seen.clear();
         self.at = 0;
         for f in &mut self.follow {
@@ -427,7 +430,15 @@ impl Tracer {
             w.curve.clear();
         }
         let (at, way, first) = (self.walks[i].at, self.walks[i].way, self.walks[i].first);
+        // The hills one sees from a cave are none of its walls: what comes back from there has nothing to do with how it rings.
+        let near = self.first - self.open;
+        let round = if near > 20.0 { ((self.logs / near).exp() as f32 * 6.0).max(15.0) } else { 40.0 };
         let met = self.cast(world, at, way, FAR);
+        // They are remembered all the same: sound may bend round them.
+        if let Some((far, p, came, hit)) = met.as_ref().filter(|m| m.0 >= round) {
+            self.remember(*p, *came, *far, hit.normal);
+        }
+        let met = met.filter(|m| m.0 < round);
         let far = met.as_ref().map_or(FAR, |m| m.0);
         if first {
             self.first += 1.0;
@@ -435,6 +446,7 @@ impl Tracer {
             if met.is_some() {
                 self.volume += (far.min(120.0) as f64).powi(3);
                 self.walls += far.min(120.0) as f64;
+                self.logs += (far.max(0.05) as f64).ln();
             }
             self.open += met.is_none() as u8 as f64;
         }
@@ -465,19 +477,24 @@ impl Tracer {
         let w = &mut self.walks[i];
         (w.at, w.way) = (add(p, hit.normal, OFF), on);
         if w.bounces <= 2 {
-            let share = self.r.next() as f32;
-            let seen = Seen { at: p, normal: hit.normal, air: add(p, came, -far.min(30.0) * share) };
-            if self.seen.len() < SEEN {
-                self.seen.push(seen);
-            } else {
-                self.seen[self.at % SEEN] = seen;
-            }
-            self.at += 1;
+            self.remember(p, came, far, hit.normal);
         }
         if over {
             self.walks[i].bounces = BOUNCES;
             self.learn(i);
         }
+    }
+
+    /// A place on a wall, and one in the air before it, for those who look for a way round.
+    fn remember(&mut self, p: V, came: V, far: f32, normal: V) {
+        let share = self.r.next() as f32;
+        let seen = Seen { at: p, normal, air: add(p, came, -far.min(30.0) * share) };
+        if self.seen.len() < SEEN {
+            self.seen.push(seen);
+        } else {
+            self.seen[self.at % SEEN] = seen;
+        }
+        self.at += 1;
     }
 
     /// A way has come to its end: what was left of it, and when, goes into the common curve.
@@ -493,7 +510,7 @@ impl Tracer {
                 *count += 1.0;
             }
         }
-        for x in [&mut self.open, &mut self.volume, &mut self.walls, &mut self.first] {
+        for x in [&mut self.open, &mut self.volume, &mut self.walls, &mut self.logs, &mut self.first] {
             *x *= keep;
         }
         self.walks[i].bounces = BOUNCES;
@@ -589,7 +606,8 @@ impl Tracer {
         } else {
             // the best way round that is known, that one moved a little, and some others
             let known = self.follow[i].corner;
-            let tries = if self.follow[i].known { 4 } else { 12 };
+            // A new one has to be right at once: it may be over before it has settled.
+            let tries = if self.follow[i].known { 4 } else { 60 };
             // the place between the two that is nearest to p, and p pulled towards it like a string
             let line = |p: V| add(ear, straight, (dot(sub(p, ear), straight) / dot(straight, straight).max(1e-6)).clamp(0.0, 1.0));
             let mut best: Option<(f32, V)> = None;
@@ -597,12 +615,17 @@ impl Tracer {
                 let p = match (n, known) {
                     (0, Some(c)) => c,
                     (0, None) => continue,
-                    (n, _) if n % 2 == 1 && best.is_some() => {
+                    (n, _) if (n % 2 == 1 || n > 12) && best.is_some() => {
                         let c = best.map_or(ear, |b| b.1);
-                        let to = sub(line(c), c);
-                        let (any, wide) = (any_way(&mut self.r), 0.3 * len(to) * self.r.next() as f32);
-                        let pull = self.r.next() as f32;
-                        add(add(c, to, pull * pull), any, wide * pull)
+                        let (any, far, step) = (any_way(&mut self.r), len(sub(line(c), c)), self.r.next() as f32);
+                        let slide = if self.follow[i].known { step * step } else { step };
+                        // It slides back along either of its two legs, which is always shorter, until it lies at the edge; and
+                        // along the edge by a step anywhere, now a long one, now a short one.
+                        match self.r.below(4) {
+                            0 => add(c, sub(ear, c), slide),
+                            1 => add(c, sub(s.at, c), slide),
+                            _ => add(c, any, far * step * step),
+                        }
                     }
                     _ if self.seen.is_empty() => continue,
                     _ => self.seen[self.r.below(self.seen.len())].air,
