@@ -86,6 +86,8 @@ pub struct Player {
     safe_feet: Vec3,
     /// Seconds spent waiting for the ground to come.
     waited: f32,
+    /// When they were last put back on top of the land, in seconds.
+    caught: f32,
 }
 
 impl Player {
@@ -130,7 +132,7 @@ fn spawn_player(mut commands: Commands, area: Res<CurrentArea>, mut intent: ResM
     commands.spawn((
         InArea,
         Name::new("Player"),
-        Player { previous: motion.pos, safe_feet: feet, waited: 0.0 },
+        Player { previous: motion.pos, safe_feet: feet, waited: 0.0, caught: -10.0 },
         MoveMode::Walk,
         Swim::No,
         Moves::default(),
@@ -200,12 +202,12 @@ fn move_player(
             let (tall, low) = (motion::body_collider(), motion::low_collider());
             let with = |low_now: bool| Solids { query: &query, shape: if low_now { &low } else { &tall }, filter: &filter };
             // Down from flying, or up from a seat: with the feet in the ground, one is stood on it before anything else.
-            let net = switches.on("back_on_top") && firm.tiled();
+            let net = switches.on("back_on_top") && firm.tiled(motion.pos);
             if net && !std::mem::replace(&mut *on_foot, true)
                 && let Under::Sunk(top) | Under::Below(top) = under::under(&query.spatial_query, &filter, &|e| firm.is_land(e), &motion)
             {
                 info!("stood on the ground: feet at {:.2}, it is {top:.2} high", motion.feet());
-                *motion = Motion::standing_at(motion.feet().with_y(top + 0.05));
+                *motion = motion.put(motion.feet().with_y(top + 0.05));
                 player.previous = motion.pos;
             }
             let surface = water.surface(motion.pos);
@@ -259,10 +261,12 @@ fn move_player(
             let at = if net { under::under(&query.spatial_query, &filter, &|e| firm.is_land(e), &motion) } else { Under::No };
             if let Under::Sunk(top) | Under::Below(top) = at {
                 // Straight up out of the ground; from below it, back to where one stood, if that is near.
-                let near = matches!(at, Under::Below(_)) && player.safe_feet.xz().distance(feet.xz()) < NEAR;
+                // Not there twice in a row: that place may have sunk under the land itself.
+                let again = std::mem::replace(&mut player.caught, time.elapsed_secs()) > time.elapsed_secs() - 1.5;
+                let near = matches!(at, Under::Below(_)) && !again && player.safe_feet.xz().distance(feet.xz()) < NEAR;
                 let back = if near { player.safe_feet } else { feet.with_y(top) };
                 info!("back on top: {at:?}, feet at {feet:.2}, now at {back:.2}");
-                *motion = Motion::standing_at(back + Vec3::Y * 0.05);
+                *motion = motion.put(back + Vec3::Y * 0.05);
                 moves.stop();
                 swim.set_if_neq(Swim::No);
                 player.previous = motion.pos;

@@ -557,9 +557,10 @@ pub struct Firm<'w, 's> {
 }
 
 impl Firm<'_, '_> {
-    /// Whether the land here is in tiles: a thin sheet, with nothing under it.
-    pub fn tiled(&self) -> bool {
-        self.land.is_some()
+    /// Whether what one walks on there is land in tiles: a thin sheet, with nothing under it. A place that is set into the
+    /// land has ground of its own, and the sheet runs on below that, through its cellar too: there it says nothing.
+    pub fn tiled(&self, at: Vec3) -> bool {
+        self.land.is_some() && self.area.as_ref().is_some_and(|area| !on_own_ground(at, area.def.own_ground))
     }
 
     /// Whether something solid is a piece of that land.

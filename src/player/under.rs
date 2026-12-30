@@ -2,8 +2,9 @@
 //!
 //! Land in tiles is a thin sheet with nothing under it. A body whose feet are up to half a metre below it is pushed back up;
 //! from there to a metre it hangs in it, and deeper it falls out at the bottom: whoever comes down from flying low, with
-//! only the head above the ground. So after each step: is the sheet between head and feet, or the first thing overhead? In a cave, a
-//! cellar or the well something else is overhead, or nothing.
+//! only the head above the ground. So after each step: is the sheet between head and feet, or the first thing overhead? In a cave or the
+//! well something else is overhead, or nothing. Where a place with its own ground is set into the land, nobody asks this: the
+//! sheet runs on under it and through its cellar.
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
