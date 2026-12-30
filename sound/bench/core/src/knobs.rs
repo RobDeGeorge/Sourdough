@@ -74,9 +74,11 @@ impl Knob {
     }
 }
 
-const TUNED: &[&str] = &["tone", "fm", "struck", "sparks", "plaits"];
-const ENV: &[&str] = &["tone", "noise", "fm", "sparks", "print", "plaits"];
+const TUNED: &[&str] = &["tone", "fm", "struck", "sparks", "plaits", "wave"];
+const ENV: &[&str] = &["tone", "noise", "fm", "sparks", "print", "plaits", "wave"];
 const T: &[&str] = &["tone"];
+const O: &[&str] = &["tone", "wave"];
+const V: &[&str] = &["wave"];
 const F: &[&str] = &["fm"];
 const S: &[&str] = &["struck"];
 const G: &[&str] = &["sparks"];
@@ -141,7 +143,7 @@ table! { WHOLE, WHOLES, W:
 table! {
     /// The knobs of one layer; there are `LAYERS` of these after the whole sound's. In a file they are called `1.pitch` to `6.pitch`.
     LAYER, LAYER_COUNT, L:
-    kind = k("source", "kind", "Source", "", [0.0, 1.0, 0.0], Choice, "What makes the sound: tone (saws and pulses), noise, fm (metallic, alien), struck (things that ring), sparks (crackle, debris), print (noise shaped by a measured recording), plaits (24 engines of a well-known synthesizer)").pick(&["off", "tone", "noise", "fm", "struck", "sparks", "print", "plaits"]);
+    kind = k("source", "kind", "Source", "", [0.0, 1.0, 0.0], Choice, "What makes the sound: tone (saws and pulses), noise, fm (metallic, alien), struck (things that ring), sparks (crackle, debris), print (noise shaped by a measured recording), plaits (24 engines of a well-known synthesizer), wave (glides through a table of waves and warps them)").pick(&["off", "tone", "noise", "fm", "struck", "sparks", "print", "plaits", "wave"]);
     level = k("mix", "level", "Level", "dB", [-60.0, 12.0, -6.0], Line, "How loud this layer is; -60 is silent");
     pan = k("mix", "pan", "Pan", "", [-1.0, 1.0, 0.0], Line, "Left to right");
     room = k("mix", "room", "To room", "", [0.0, 1.0, 0.0], Line, "How much of it goes to the room");
@@ -151,9 +153,9 @@ table! {
     tracks = k("pitch", "tracks", "Tracks", "", [0.0, 1.0, 1.0], Choice, "Whether this layer moves when the sound is played higher or lower").pick(&["no", "yes"]);
     shape = k("source", "shape", "Shape", "", [0.0, 3.0, 2.0], Line, "0 sine, 1 triangle, 2 saw, 3 pulse, and all between").only(T);
     width = k("source", "width", "Pulse width", "", [0.03, 0.97, 0.5], Line, "Thin and nasal to hollow; only near shape 3").only(T);
-    voices = k("source", "voices", "Voices", "", [1.0, 7.0, 1.0], Whole, "How many copies, slightly out of tune").only(T);
-    detune = k("source", "detune", "Detune", "ct", [0.0, 100.0, 14.0], Square, "How far the copies are apart, in hundredths of a semitone").only(T);
-    spread = k("source", "spread", "Spread", "", [0.0, 1.0, 0.3], Line, "How wide it is from left to right").only(&["tone", "noise", "sparks", "plaits"]);
+    voices = k("source", "voices", "Voices", "", [1.0, 16.0, 1.0], Whole, "How many copies, slightly out of tune").only(O);
+    detune = k("source", "detune", "Detune", "ct", [0.0, 100.0, 14.0], Square, "How far the copies are apart, in hundredths of a semitone").only(O);
+    spread = k("source", "spread", "Spread", "", [0.0, 1.0, 0.3], Line, "How wide it is from left to right").only(&["tone", "noise", "sparks", "plaits", "wave"]);
     color = k("source", "color", "Colour", "", [0.0, 1.0, 0.5], Line, "Noise: rumble, 0.5 pink, 1 hiss. Sparks: from pure pips to clicks of noise").only(&["noise", "sparks"]);
     ratio = k("source", "ratio", "Ratio", "x", [0.1, 16.0, 1.41], Log, "The second tone against the first: whole numbers ring true, others clang").only(F);
     index = k("source", "index", "Depth", "", [0.0, 24.0, 3.0], Square, "How hard the second tone shakes the first: brighter and rougher").only(F);
@@ -174,7 +176,7 @@ table! {
     decay = k("shape", "decay", "Decay", "s", [0.005, 15.0, 0.4], Log, "How long it then takes to fall by 60 dB").only(ENV);
     sustain = k("shape", "sustain", "Sustain", "", [0.0, 1.0, 0.0], Square, "Where it stops falling while it is held").only(ENV);
     release = k("shape", "release", "Release", "s", [0.005, 15.0, 0.15], Log, "How long it takes to fall by 60 dB once let go").only(ENV);
-    filter = k("filter", "filter", "Filter", "", [0.0, 1.0, 0.0], Choice, "low lets low notes through, high the high ones, band a strip, notch all but a strip").pick(&["off", "low", "high", "band", "notch"]);
+    filter = k("filter", "filter", "Filter", "", [0.0, 1.0, 0.0], Choice, "low lets low notes through, high the high ones, band a strip, notch all but a strip. ladder is warm and squelches, comb rings like a tube, vowel speaks (cutoff goes a, e, i, o, u), phaser swims").pick(&["off", "low", "high", "band", "notch", "ladder", "comb", "vowel", "phaser"]);
     cutoff = k("filter", "cutoff", "Cutoff", "Hz", [20.0, 20000.0, 2000.0], Log, "Where the filter begins");
     cutoff_bend = k("filter", "cutoff_bend", "Slide", "oct", [-8.0, 8.0, 0.0], Line, "By how many octaves it slides away after the start");
     cutoff_time = k("filter", "cutoff_time", "Slide time", "s", [0.003, 8.0, 0.2], Log, "How long that takes");
@@ -188,6 +190,12 @@ table! {
     harmonics = k("source", "harmonics", "Harmonics", "", [0.0, 1.0, 0.5], Line, "Each engine's main character: how far its parts lie apart, or which of its kinds it is").only(M);
     timbre = k("source", "timbre", "Timbre", "", [0.0, 1.0, 0.5], Line, "From dark to bright, in each engine's own way").only(M);
     morph = k("source", "morph", "Morph", "", [0.0, 1.0, 0.5], Line, "From one side of the engine to the other; how long the struck ones ring").only(M);
+    table = k("source", "table", "Table", "", [0.0, 1.0, 0.0], Choice, "Which row of waves").only(V).pick(crate::tables::NAMES);
+    place = k("source", "place", "Position", "", [0.0, 1.0, 0.3], Line, "Where in the table: let something move this, and the sound comes alive").only(V);
+    warp = k("source", "warp", "Warp", "", [0.0, 1.0, 0.0], Choice, "sync tears, bend leans, squeeze sharpens, mirror folds it back, fm growls, steps makes it digital").only(V).pick(crate::tables::WARPS);
+    warp_by = k("source", "warp_by", "Warp by", "", [0.0, 1.0, 0.3], Line, "How hard").only(V);
+    fan = k("source", "fan", "Fan", "", [0.0, 1.0, 0.15], Line, "The voices stand at different places in the table: thicker").only(V);
+    heat = k("filter", "heat", "Heat", "", [0.0, 1.0, 0.0], Line, "Pushes the sound into the filter: warm, then burning");
 }
 
 pub const COUNT: usize = WHOLES + LAYERS * LAYER_COUNT;

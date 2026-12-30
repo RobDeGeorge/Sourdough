@@ -40,6 +40,7 @@ function turn(id, v) {
   if (k.own === 'level') strips();
   if (/^\d\.(attack|stay|decay|sustain|release|delay)$/.test(id)) drawShape();
   if (k.own === 'pitch') tune();
+  if (['place', 'warp_by', 'fan'].includes(k.own)) drawTable();
   sending ??= setTimeout(send, 60);
   later();
 }
@@ -138,6 +139,22 @@ function drawShape() {
   for (let i = 0; i <= 160; i++) { const t = end * i / 160; const v = sus > 0 && t > off ? at(off) * Math.exp(-6.9 * (t - off) / g('release')) : at(t); p.push(`${(i / 160 * 300).toFixed(1)} ${(50 - v * 46).toFixed(1)}`); }
   box.setAttribute('d', `M0 54L${p.join('L')}L300 54Z`);
 }
+/** The whole table, wave behind wave, and where the voices stand in it. */
+function drawTable() {
+  const c = document.querySelector('.table');
+  if (!c) return;
+  const g = o => val(`${layer}.${o}`), d = Math.min(2, devicePixelRatio || 1), w = c.width = Math.round(c.clientWidth * d), h = c.height = Math.round(c.clientHeight * d), x = c.getContext('2d');
+  const line = (place, colour, wide) => {
+    const v = core.wave(g('table'), place, g('warp'), g('warp_by')), left = w * (0.04 + 0.2 * place), y = h * (0.76 - 0.5 * place), wd = w * 0.72;
+    x.beginPath();
+    for (let i = 0; i < 256; i++) x.lineTo(left + i / 255 * wd, y - v[i] * h * 0.13);
+    x.strokeStyle = colour; x.lineWidth = wide * d; x.stroke();
+  };
+  for (let i = 23; i >= 0; i--) line(i / 23, `rgba(201,181,150,${0.16 + 0.2 * (1 - i / 23)})`, 1);
+  const fan = g('voices') > 1 ? g('fan') * 0.5 : 0, at = p => Math.min(1, Math.max(0, p));
+  if (fan > 0.005) for (const s of [1, -1]) line(at(g('place') + s * fan), 'rgba(224,154,69,.75)', 1.5);
+  line(at(g('place')), '#4cc7c7', 3);
+}
 function tune() {
   const t = document.querySelector('.tuner');
   if (!t) return;
@@ -159,18 +176,18 @@ function build() {
   $('which').textContent = `Layer ${layer}`;
   $('kinds').replaceChildren(...KINDS.filter(k => k !== 'print' || kind === 'print' || sound.prints?.[layer]).map(k => { const b = el('button', {}, k); b.setAttribute('aria-pressed', k === kind); b.addEventListener('click', () => act({ act: 'knobs', knobs: { [`${layer}.kind`]: k } })); return b; }));
   const groups = Object.groupBy ? Object.groupBy(core.knobs, k => (k.layer ? 'L' : '') + k.group) : core.knobs.reduce((o, k) => { (o[(k.layer ? 'L' : '') + k.group] ??= []).push(k); return o; }, {});
-  if (kind === 'off') $('layer').replaceChildren(el('p', {}, 'This layer is off. Choose a source above: tone, noise, fm (metallic, alien), struck (things that ring), sparks (crackle, debris) or plaits (24 engines of a well-known synthesizer).'));
+  if (kind === 'off') $('layer').replaceChildren(el('p', {}, 'This layer is off. Choose a source above: tone, noise, fm (metallic, alien), struck (things that ring), sparks (crackle, debris) wave (glides through a table of waves) or plaits (24 engines of a well-known synthesizer).'));
   else {
     const racks = [];
     for (const g of ['source', 'pitch', 'shape', 'filter', 'grit', 'mix']) {
       const ks = groups['L' + g].filter(k => k.layer === layer && k.own !== 'kind' && (g !== 'mix' || k.own !== 'level') && (!k.for || k.for.includes(kind)));
       if (!ks.length || (g === 'pitch' && ks.length < 2)) continue;
-      const top = g === 'shape' && ks.length > 1 ? [svg('svg', { class: 'shape', viewBox: '0 0 300 54', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, svg('path', { fill: '#4cc7c7' }))] : [];
+      const top = g === 'source' && kind === 'wave' ? [el('canvas', { className: 'table', role: 'img', ariaLabel: 'The waves of this table, one behind the other; the bright one is played' })] : g === 'shape' && ks.length > 1 ? [svg('svg', { class: 'shape', viewBox: '0 0 300 54', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, svg('path', { fill: '#4cc7c7' }))] : [];
       racks.push(rack(NAMES[g], ks.map(control), top));
       if (g === 'pitch') racks.push(tuner());
     }
     $('layer').replaceChildren(...racks);
-    drawShape(); tune();
+    drawShape(); tune(); drawTable();
   }
   $('movers').replaceChildren(...['lfo1', 'lfo2', 'lfo3', 'sweep'].map(g => rack(NAMES[g], groups[g].map(control))));
   $('whole').replaceChildren(...['depth', 'play', 'eq', 'swirl', 'echo', 'room', 'crush', 'out'].map(g => rack(NAMES[g], groups[g].filter(k => k.id !== 'level').map(control))));
@@ -204,6 +221,8 @@ function moves() {
   if (!ins.length) $('game').replaceChildren(el('p', { style: 'margin-bottom:8px' }, 'Nothing yet. An engine might have “power”, a rifle “charge”.'));
   $('addinput').disabled = ins.length >= core.list.inputs;
 }
+/** The wavetables: what each is good for, its note, position, warp and how much. */
+const TABLES = { basics: ['sine to square', 55, .7, 'off', .3], pulse: ['hollow to razor', 55, .4, 'off', .3], voices: ['a throat, a creature', 110, .3, 'off', .3], hollow: ['pipes, reeds, wind', 82, .4, 'bend', .2], metal: ['hulls, machines', 55, .4, 'off', .3], glass: ['ice, crystals, shields', 110, .5, 'off', .3], growl: ['engines, beasts', 41, .4, 'fm', .35], choir: ['wide, eerie pads', 82, .4, 'off', .3], jet: ['thrust, turbines', 41, .5, 'off', .3], laser: ['beams, energy', 110, .5, 'sync', .3], fold: ['hot, tearing', 55, .5, 'off', .3], broken: ['glitches, wrecks', 55, .5, 'off', .3] };
 /** The engines of Plaits, each as a button: what it is good for, and the note and turns it begins with. */
 const ENGINES = {
   'Go on by themselves': { swarm: ['a cloud of detuned saws', 55, .55, .55, .6], 'filtered noise': ['wind, jets, steam', 220, .5, .45, .4], particles: ['crackle, plasma, dust', 220, .5, .5, .6], 'formant grains': ['throats, alien engines', 82, .5, .5, .5], wavefold: ['growl, metal, energy', 55, .5, .55, .4], terrain: ['rough, shifting drones', 82, .5, .5, .5], 'two-op fm': ['bells, clangs, alarms', 110, .5, .5, .5], 'analog pair': ['two thick oscillators', 55, .55, .5, .5], 'analog filter': ['bass, a classic sweep', 55, .5, .5, .5], 'phase bend': ['buzzy, digital', 82, .5, .5, .4], harmonics: ['organ, glass, hum', 110, .4, .5, .5], wavetable: ['changing digital tones', 110, .4, .5, .5], chords: ['pads, warnings', 110, .5, .5, .6], 'string machine': ['wide, soft pads', 110, .5, .6, .5], chiptune: ['screens, toys', 220, .5, .5, .5], speech: ['robot voices', 110, .5, .5, .5] },
@@ -211,18 +230,23 @@ const ENGINES = {
 };
 let alone = false;
 function palette() {
-  const kind = KINDS[val(`${layer}.kind`)], free = [1, 2, 3, 4, 5, 6].find(n => !val(`${n}.kind`)), to = kind === 'plaits' ? layer : free ?? layer;
-  const now = kind === 'plaits' ? core.by[`${layer}.engine`].choices[val(`${layer}.engine`)] : null;
-  $('goes').textContent = kind === 'plaits' ? `Layer ${layer} plays one of these. Another click changes it.` : free ? `A click puts it on layer ${to}, which is free.` : `All six layers are in use: a click takes the place of layer ${to}. Undo brings it back.`;
+  const kind = KINDS[val(`${layer}.kind`)], ours = ['plaits', 'wave'].includes(kind), free = [1, 2, 3, 4, 5, 6].find(n => !val(`${n}.kind`)), to = ours ? layer : free ?? layer;
+  const now = kind === 'plaits' ? core.by[`${layer}.engine`].choices[val(`${layer}.engine`)] : kind === 'wave' ? core.by[`${layer}.table`].choices[val(`${layer}.table`)] : null;
+  $('goes').textContent = ours ? `Layer ${layer} plays one of these. Another click changes it.` : free ? `A click puts it on layer ${to}, which is free.` : `All six layers are in use: a click takes the place of layer ${to}. Undo brings it back.`;
   $('alone').setAttribute('aria-pressed', alone);
-  $('engines').replaceChildren(...Object.entries(ENGINES).flatMap(([title, all]) => [el('h3', {}, title), el('div', { className: 'tiles' }, ...Object.entries(all).map(([name, [about, pitch, harmonics, timbre, morph]]) => {
+  $('engines').replaceChildren(...Object.entries({ 'Wavetables': TABLES, ...ENGINES }).flatMap(([title, all]) => [el('h3', {}, all === TABLES ? title : `Plaits: ${title.toLowerCase()}`), el('div', { className: 'tiles' }, ...Object.entries(all).map(([name, [about, pitch, ...how]]) => {
+    const own = all === TABLES ? 'wave' : 'plaits';
     const b = el('button', {}, el('b', {}, name), el('small', {}, about));
-    b.setAttribute('aria-pressed', name === now);
+    b.setAttribute('aria-pressed', own === kind && name === now);
     b.addEventListener('click', async () => {
       const n = to, id = x => `${n}.${x}`, on = loops(), knobs = {};
-      for (const k of Object.keys(sound.knobs)) if (k.startsWith(`${n}.`) && kind !== 'plaits') knobs[k] = null;
-      if (kind !== 'plaits') Object.assign(knobs, { [id('level')]: -10, [id('spread')]: 0.8, [id('attack')]: on ? 0.08 : 0.001, [id('sustain')]: on ? 1 : 0, [id('decay')]: 1.2, [id('release')]: 0.5 });
-      Object.assign(knobs, { [id('kind')]: 'plaits', [id('engine')]: name, [id('pitch')]: pitch, [id('harmonics')]: harmonics, [id('timbre')]: timbre, [id('morph')]: morph });
+      for (const k of Object.keys(sound.knobs)) if (k.startsWith(`${n}.`) && kind !== own) knobs[k] = null;
+      if (kind !== own) Object.assign(knobs, { [id('level')]: -10, [id('spread')]: 0.8, [id('attack')]: on ? 0.08 : 0.001, [id('sustain')]: on ? 1 : 0, [id('decay')]: 1.2, [id('release')]: 0.5 });
+      if (own === 'plaits') Object.assign(knobs, { [id('kind')]: own, [id('engine')]: name, [id('pitch')]: pitch, [id('harmonics')]: how[0], [id('timbre')]: how[1], [id('morph')]: how[2] });
+      else {
+        Object.assign(knobs, { [id('kind')]: own, [id('table')]: name, [id('pitch')]: pitch, [id('place')]: how[0], [id('warp')]: how[1], [id('warp_by')]: how[2] });
+        if (kind !== own) Object.assign(knobs, { [id('voices')]: 7, [id('detune')]: 16, [id('fan')]: 0.25, [id('filter')]: 'ladder', [id('cutoff')]: 3200, [id('q')]: 1.2 });
+      }
       layer = n;
       if (alone) { solo.clear(); solo.add(n); }
       // Here at once: what we did ourselves is not taken from the server again.
@@ -421,7 +445,7 @@ $('shake').onclick = async () => { await act({ act: 'shake', much: +$('much').va
 $('volume').oninput = e => out.loudness(e.target.value ** 2);
 out.loudness(0.64);
 $('name').onchange = e => act({ act: 'words', name: e.target.value.trim() || sound.name });
-$('alone').onclick = () => { alone = !alone; solo.clear(); if (alone && KINDS[val(`${layer}.kind`)] === 'plaits') solo.add(layer); mutes(); palette(); };
+$('alone').onclick = () => { alone = !alone; solo.clear(); if (alone && ['plaits', 'wave'].includes(KINDS[val(`${layer}.kind`)])) solo.add(layer); mutes(); palette(); };
 $('route').onclick = () => act({ act: 'routes', routes: [...(sound.routes ?? []), { from: 'lfo1', to: `${layer}.${val(`${layer}.filter`) ? 'cutoff' : 'level'}`, by: 0.1 }] });
 $('addinput').onclick = () => { const names = (sound.inputs ?? []).map(i => i.name); act({ act: 'inputs', inputs: [...(sound.inputs ?? []), { name: ['power', 'charge', 'speed', 'strain', 'input'].find(n => !names.includes(n)), at: 0.5 }] }); };
 $('ref').onchange = e => { if (e.target.files[0]) take(e.target.files[0]); e.target.value = ''; };

@@ -45,6 +45,8 @@ export class Core {
     const wrong = this.x.load(desk);
     if (wrong) throw new Error(this.#read(wrong));
   }
+  /** One round of a wave, 256 samples. */
+  wave(table, place, warp, by) { return new Float32Array(this.x.memory.buffer, this.x.picture(table, place, warp, by), 256).slice(); }
   /** The value of a knob in a sound, as a number. */
   value(sound, id) {
     const k = this.by[id], v = sound.knobs?.[id] ?? k.default;

@@ -85,6 +85,26 @@ fn every_engine_is_heard_and_ends() {
     }
 }
 
+/// Each table under each warp, through each filter: heard, sane, ends, and asks for no memory.
+#[test]
+fn every_table_warp_and_filter_works() {
+    let (tables, warps, filters) = (knob(find("1.table").unwrap()).choices.len(), knob(find("1.warp").unwrap()).choices.len(), knob(find("1.filter").unwrap()).choices.len());
+    for n in 0..tables * warps {
+        let mut patch = Patch::read(r#"{"name":"x","knobs":{"1.kind":"wave","1.sustain":1,"1.voices":7,"1.warp_by":0.6,"1.q":6,"1.cutoff":1500}}"#).unwrap();
+        for (id, v) in [("1.table", n % tables), ("1.warp", n / tables), ("1.filter", n % filters)] {
+            patch.knobs[find(id).unwrap()] = v as f32;
+        }
+        let mut p = Player::new(RATE, 3);
+        p.load(&patch);
+        let before = ASKED.get();
+        p.start(0.0, 1.0);
+        assert!(hears(&mut p, 0.4) > 0.02, "{n} is not heard");
+        hears(&mut p, 2.0);
+        assert!(!p.sounds(), "{n} never ends");
+        assert_eq!(ASKED.get(), before, "{n} asked for memory");
+    }
+}
+
 const PILE: &str = r#"{"name":"low","knobs":{"1.kind":"tone","1.shape":0,"1.pitch":100,"1.decay":0.1},
     "stack":[{"delay":0.5,"level":-6,"sound":{"name":"high","knobs":{"1.kind":"tone","1.shape":0,"1.pitch":2000,"1.decay":0.1}}}]}"#;
 

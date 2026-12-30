@@ -19,12 +19,15 @@ claude mcp add sound-bench -- node sound/bench/mcp.js
 saved: its own `sounds/`. With several working folders, start `server.js` in the one that counts.
 
 ## What a sound is
-A small file in `sounds/`: only the knobs that were turned. Six layers (tone, noise, fm, struck, sparks, print, plaits), each with a note that bends,
+A small file in `sounds/`: only the knobs that were turned. Six layers (tone, noise, fm, struck, sparks, print, plaits, wave), each with a note that bends,
 a shape in time, a filter and grit; then equalizer, crush, swirl, echo, depth, room and out. *Routes* let a wobble, chance or the game turn a knob.
 *Inputs* are what the game turns while it plays: `power` of a thruster, `charge` of a rifle.
 
 Up to four other whole sounds can lie *on top* (`stack`), each with its own layers and effects, level, pitch and delay. They are copied into the
 file, so the game needs only the one. An input moves whatever has an input of that name. What goes on by itself ends with the sound it lies on.
+
+`wave` glides through one of twelve tables of single waves, warps it, and plays up to 16 voices of it. The tables are worked out from formulas in
+`core/src/tables.rs` when a sound is loaded. The filters `ladder`, `comb`, `vowel` and `phaser` are in `core/src/filters.rs`. All of it is our own code.
 
 `plaits` is the 24 engines of Mutable Instruments Plaits, borrowed: see [THIRD-PARTY.md](THIRD-PARTY.md).
 

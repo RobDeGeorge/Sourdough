@@ -65,6 +65,19 @@ pub unsafe extern "C" fn load(d: *mut Desk) -> usize {
         Err(e) => say(e),
     }
 }
+/// One round of a warped wave in 256 samples, to be drawn.
+#[unsafe(no_mangle)]
+pub extern "C" fn picture(table: usize, place: f32, warp: u32, by: f32) -> *const f32 {
+    thread_local!(static DRAWN: RefCell<[f32; 256]> = const { RefCell::new([0.0; 256]) });
+    let (table, haste) = (crate::tables::make(table), crate::tables::haste(warp, by));
+    DRAWN.with_borrow_mut(|d| {
+        for (i, v) in d.iter_mut().enumerate() {
+            let (x, loud) = crate::tables::warped(warp, by, haste, i as f32 / 256.0);
+            *v = table.at(2, place, x) * loud;
+        }
+        d.as_ptr()
+    })
+}
 /// Where a value stands on its knob, 0 to 1, and the other way round.
 #[unsafe(no_mangle)]
 pub extern "C" fn turned(at: usize, value: f32) -> f32 {

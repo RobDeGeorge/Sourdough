@@ -1,13 +1,16 @@
 //! One layer of a sound: something that makes a noise, its shape in time, and what is done to it.
 use crate::dsp::{Down, Line, Noise, Push, Rng, Svf, SvfSet, db, sine, wave};
 use crate::engines::Engines;
+use crate::filters::{LADDER, Rich};
 use crate::knobs::L;
 use crate::patch::{BANDS, Print, bands};
+use crate::tables;
 
 /// Samples worked out at a time; the knobs move once for each.
 pub const BLOCK: usize = 32;
 pub type Block = [f32; BLOCK];
 
+const VOICES: usize = 16;
 const MODES: usize = 16;
 const SPARKS: usize = 32;
 /// Down to this share a sound counts as over: 100 dB.
@@ -64,7 +67,7 @@ pub struct Layer {
     /// Seconds since this layer began.
     age: f32,
     waited: f32,
-    phases: [f32; 7],
+    phases: [f32; VOICES],
     second: f32,
     last: f32,
     noise: [Noise; 2],
@@ -78,6 +81,8 @@ pub struct Layer {
     gains: [f32; BANDS],
     down: [Down<2>; 2],
     push: [Push; 2],
+    heat: [Push; 2],
+    rich: [Rich; 2],
     /// Only where a sound uses them: they are big, and are made when it is loaded.
     engines: Option<Box<Engines>>,
     mix: [f32; 3],
@@ -95,7 +100,7 @@ impl Layer {
             env: 0.0,
             age: 0.0,
             waited: 0.0,
-            phases: [0.0; 7],
+            phases: [0.0; VOICES],
             second: 0.0,
             last: 0.0,
             noise: Default::default(),
@@ -109,6 +114,8 @@ impl Layer {
             gains: [0.0; BANDS],
             down: Default::default(),
             push: Default::default(),
+            heat: Default::default(),
+            rich: [Rich::new(rate), Rich::new(rate)],
             engines: None,
             mix: [0.0; 3],
             fresh: true,
@@ -118,7 +125,11 @@ impl Layer {
     }
 
     /// Asks for memory, so not while it plays.
-    pub fn needs(&mut self, kind: u32, rate: f32) {
+    pub fn needs(&mut self, k: &[f32], rate: f32) {
+        let kind = k[L::kind as usize] as u32;
+        if kind == 8 {
+            tables::make(k[L::table as usize] as usize);
+        }
         if kind == 7 && self.engines.is_none() {
             self.engines = Some(Engines::new(rate));
         }
@@ -136,7 +147,8 @@ impl Layer {
         self.gains = [0.0; BANDS];
         self.dull = [0.0; 2];
         self.down.iter_mut().for_each(Down::clear);
-        self.push.iter_mut().for_each(Push::clear);
+        self.push.iter_mut().chain(&mut self.heat).for_each(Push::clear);
+        self.rich.iter_mut().for_each(Rich::clear);
         if k[L::kind as usize] as u32 == 7
             && let Some(e) = &mut self.engines
         {
@@ -197,7 +209,7 @@ impl Layer {
         let spread = g(L::spread);
         match kind {
             1 => {
-                let many = (g(L::voices) as usize).clamp(1, 7);
+                let many = (g(L::voices) as usize).clamp(1, VOICES);
                 let (shape, width) = (g(L::shape), g(L::width));
                 // At twice the rate, or high notes fold back.
                 let mut twice = [[[0.0; 2]; BLOCK]; 2];
@@ -306,6 +318,40 @@ impl Layer {
                     e.run(k, note, told.held || self.age < 0.02, spread, &mut left, &mut right);
                 }
             }
+            8 => {
+                if let Some(table) = tables::get(g(L::table) as usize) {
+                    let many = (g(L::voices) as usize).clamp(1, VOICES);
+                    let (place, fan, warp, by) = (g(L::place), g(L::fan), g(L::warp) as u32, g(L::warp_by));
+                    let haste = tables::haste(warp, by);
+                    let loud = 0.6 / (many as f32).sqrt();
+                    let mut twice = [[[0.0; 2]; BLOCK]; 2];
+                    for v in 0..many {
+                        // Not evenly apart, or they would all beat together. Next to one another in pitch is left and right.
+                        let even = if many == 1 { 0.0 } else { v as f32 / (many - 1) as f32 * 2.0 - 1.0 };
+                        let off = even * (0.8 + 0.2 * even.abs()) + if many > 2 { 0.09 * sine(v as f32 * 0.381_97) } else { 0.0 };
+                        let side = if v % 2 == 0 { -1.0 } else { 1.0 } * if many == 1 { 0.0 } else { 0.35 + 0.65 * even.abs() } * spread;
+                        let step = (note * (off * g(L::detune) / 1200.0).exp2() / rate).min(0.45) * 0.5;
+                        let (l, r) = (loud * (1.0 - side.max(0.0)), loud * (1.0 + side.min(0.0)));
+                        let (size, here) = (tables::Table::size(step * 2.0 * haste), place + even * fan * 0.5);
+                        let mut at = self.phases[v];
+                        for i in 0..BLOCK {
+                            for half in 0..2 {
+                                let (x, by) = tables::warped(warp, by, haste, at);
+                                let y = table.at(size, here, x) * by;
+                                twice[0][i][half] += y * l;
+                                twice[1][i][half] += y * r;
+                                at += step;
+                                at -= at.floor();
+                            }
+                        }
+                        self.phases[v] = at;
+                    }
+                    for i in 0..BLOCK {
+                        left[i] = self.down[0].run(twice[0][i]);
+                        right[i] = self.down[1].run(twice[1][i]);
+                    }
+                }
+            }
             _ => {
                 let frames = told.print.levels.len() / BANDS;
                 let at = self.age / (told.print.hop * g(L::stretch) * told.longer).max(1e-4);
@@ -410,7 +456,19 @@ impl Layer {
             }
         }
         let filter = g(L::filter) as u32;
-        if filter > 0 {
+        let heat = g(L::heat);
+        if filter > 0 && heat > 0.001 {
+            for (side, p) in [&mut left, &mut right].into_iter().zip(&mut self.heat) {
+                side.iter_mut().for_each(|x| *x = p.run(*x, heat));
+            }
+        }
+        if filter >= LADDER {
+            let at = g(L::cutoff) * (g(L::cutoff_bend) * slid_at(self.age, g(L::cutoff_time) * told.longer)).exp2();
+            let ring = (g(L::q) / 0.3).ln() / (40.0f32 / 0.3).ln();
+            for (side, f) in [&mut left, &mut right].into_iter().zip(&mut self.rich) {
+                f.run(filter, at, ring.clamp(0.0, 1.0), rate, side);
+            }
+        } else if filter > 0 {
             let at = g(L::cutoff) * (g(L::cutoff_bend) * slid_at(self.age, g(L::cutoff_time) * told.longer)).exp2();
             let set = SvfSet::new(at, g(L::q), rate);
             for (side, f) in [&mut left, &mut right].into_iter().zip(&mut self.filters) {

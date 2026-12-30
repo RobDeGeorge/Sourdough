@@ -17,10 +17,12 @@
 mod dsp;
 mod effects;
 mod engines;
+mod filters;
 mod knobs;
 mod layer;
 mod patch;
 mod player;
+mod tables;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 

@@ -126,7 +126,7 @@ impl Player {
         }
         for v in &mut self.voices {
             for (n, layer) in v.layers.iter_mut().enumerate() {
-                layer.needs(patch.knobs[of(n, L::kind)] as u32, self.rate);
+                layer.needs(&patch.knobs[of(n, L::kind)..][..LAYER_COUNT], self.rate);
             }
         }
         let going = self.now[W::loops as usize] > 0.5 && self.voices.iter().any(|v| v.on && v.held);
