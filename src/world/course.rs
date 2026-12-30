@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use super::origin::Origin;
 use super::painted::Painted;
 use super::yard;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -154,7 +155,7 @@ fn set_up(
     let Some(gltf) = gltfs.get(&model.0) else { return };
     commands.remove_resource::<Model>();
     let off = origin.here(IVec2::ZERO);
-    let whole = commands.spawn((InArea, Name::new("Course"), Switch::new("course"), Transform::from_xyz(off.x, 0.0, off.y), Visibility::default())).id();
+    let whole = commands.spawn(((InArea, Layer::Things), Name::new("Course"), Switch::new("course"), Transform::from_xyz(off.x, 0.0, off.y), Visibility::default())).id();
     for bit in &BITS {
         let (solid, place) = bit.made();
         commands.spawn((Name::new(bit.name), place, RigidBody::Static, solid, ChildOf(whole)));
