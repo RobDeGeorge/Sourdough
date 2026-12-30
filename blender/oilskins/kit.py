@@ -132,7 +132,7 @@ def image(name, size, data):
     i = bpy.data.images.new(name, size, size, float_buffer=False); i.colorspace_settings.name = "Non-Color" if data else "sRGB"; return i
 
 
-def dress(o, fines, size, tag, normal=True, out=.0025, reach=.008, two=False, tint=1.):
+def dress(o, fines, size, tag, normal=True, out=.0025, reach=.008, two=False, tint=1., tilt=.60):
     """Bakes the fine shapes onto `o` and gives it a plain glTF material: colour, normal, and shade/roughness."""
     s = bpy.context.scene; mat = bpy.data.materials.new(tag); n, l = nodes(mat); b = next(x for x in n if x.type == "BSDF_PRINCIPLED")
     o.data.materials.clear(); o.data.materials.append(mat); hold = n.new("ShaderNodeTexImage"); n.active = hold
@@ -158,7 +158,7 @@ def dress(o, fines, size, tag, normal=True, out=.0025, reach=.008, two=False, ti
     shade = go("AO", "shade", True, 8 if QUICK else 48)[:, 0]
     # where a ray met the back of the cloth, or nothing, the picture is wrong: take it from round about
     read = lambda i: (lambda a: (i.pixels.foreach_get(a), a.reshape(size, size, 4))[1])(np.empty(size * size * 4, np.float32)); col = read(got["color"]); layers = [col, rough.reshape(size, size, 1).copy(), shade.reshape(size, size, 1).copy()]; bad = col[..., :3].max(-1) < .004
-    if normal: nor = read(got["normal"]); layers.append(nor); bad |= nor[..., 2] < .60
+    if normal: nor = read(got["normal"]); layers.append(nor); bad |= nor[..., 2] < tilt
     for _ in range(2): bad = bad | np.roll(bad, 1, 0) | np.roll(bad, 1, 1)
     bad = np.roll(bad, (-1, -1), (0, 1)); ok = ~bad; first = bad.mean()
     for _ in range(24):
