@@ -107,7 +107,7 @@ impl Plugin for LoosePlugin {
             .add_systems(Update, reach_out.after(super::stones::throw).run_if(in_state(AppState::Playing)))
             // What calms a thing that has nearly stopped is in `float`. While a large land was still coming it stood
             // without that for seconds: the lantern on the dock rocked until it fell between two planks.
-            .add_systems(FixedUpdate, (settle, wake_with_the_tide, lay_to_rest, float).before(shove).run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
+            .add_systems(FixedUpdate, (settle, wake_with_the_tide, lay_to_rest.before(float), float).before(shove).run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
             .add_systems(FixedUpdate, (shove, carry, bring_back).run_if(in_state(AppState::Playing)));
     }
 }
@@ -454,6 +454,8 @@ fn bring_back(
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
     use crate::player::motion::tests::world;
 
@@ -504,6 +506,32 @@ mod tests {
         assert!(app.world().get::<Sleeping>(crate_).is_none());
         let again = sleeps_after(&mut app, crate_, 1000).expect("it did not come to rest again");
         assert!(again < first, "{first}, then {again}");
+    }
+
+    /// Nobody pushes here by a force of ours: something large that moves by itself runs into it, as the ship does.
+    #[test]
+    fn what_was_laid_to_rest_is_knocked_aside_and_shot_away() {
+        let (mut app, crate_) = shaken(0.0);
+        sleeps_after(&mut app, crate_, 1000).expect("it never came to rest");
+        let from = app.world().get::<Transform>(crate_).unwrap().translation;
+        app.world_mut().spawn((RigidBody::Kinematic, Collider::cuboid(1.0, 1.0, 1.0), Transform::from_xyz(from.x, 0.6, from.z - 1.5), LinearVelocity(Vec3::Z * 3.0)));
+        (0..64).for_each(|_| app.update());
+        let now = app.world().get::<Transform>(crate_).unwrap().translation;
+        assert!(now.z > from.z + 0.8, "run into at 3 m/s it went from {from} to {now}");
+
+        let (mut app, crate_) = shaken(0.0);
+        sleeps_after(&mut app, crate_, 1000).expect("it never came to rest");
+        let from = app.world().get::<Transform>(crate_).unwrap().translation;
+        app.world_mut()
+            .run_system_once(|mut things: Query<Forces, With<Loose>>| {
+                for mut thing in &mut things {
+                    thing.apply_linear_impulse(Vec3::Z * 60.0);
+                }
+            })
+            .unwrap();
+        (0..30).for_each(|_| app.update());
+        let now = app.world().get::<Transform>(crate_).unwrap().translation;
+        assert!(now.z > from.z + 0.2, "struck it went from {from} to {now}");
     }
 
     #[test]
