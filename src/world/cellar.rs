@@ -25,6 +25,7 @@ use super::origin::Origin;
 use super::painted::Painted;
 use super::postures::Ladder;
 use super::{camp, collision, pseudo_rand, yard};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::ToUi;
@@ -337,7 +338,7 @@ fn set_down(
             }
         }
     }
-    let whole = commands.spawn((InArea, Cellar, Name::new("Cellar"), super::rain::Shelter(BOX.0, BOX.1.with_y(LOW)), Switch::new("cellar"), Transform::from_translation(middle), Visibility::default())).id();
+    let whole = commands.spawn(((InArea, Layer::Buildings), Cellar, Name::new("Cellar"), super::rain::Shelter(BOX.0, BOX.1.with_y(LOW)), Switch::new("cellar"), Transform::from_translation(middle), Visibility::default())).id();
     if let Some(slate) = slate {
         commands.spawn((Name::new("Cellar_Slates"), Mesh3d(meshes.add(ring(0.47, 1.97))), MeshMaterial3d(slate), Transform::from_xyz(0.0, -0.035, 0.0), NotShadowCaster, InFloor, ChildOf(whole)));
     }

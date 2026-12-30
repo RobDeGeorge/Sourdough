@@ -19,6 +19,7 @@ use super::painted::Painted;
 use super::tiles::{Land, Plan, Raw};
 use super::yard;
 use super::{Burst, Struck, pseudo_rand};
+use crate::world::layers::Layer;
 use crate::area::{AreaHandles, CurrentArea, InArea, Places};
 use crate::messages::ToUi;
 use crate::player::PlayerCamera;
@@ -337,12 +338,12 @@ fn stand(
             own.extension.surface.by_itself();
             painted.add(own)
         });
-        let robot = commands.spawn((InArea, Name::new("Stoker"))).id();
+        let robot = commands.spawn(((InArea, Layer::Things), Name::new("Stoker"))).id();
         let at = pose(&rest, |_| Vec3::ZERO, Vec3::ZERO);
         let parts: Vec<Member> = (0..MANY)
             .map(|part| {
                 let mut body = commands.spawn((
-                    InArea,
+                    (InArea, Layer::Things),
                     Name::new(format!("Stoker_{}", LINKS[part].0)),
                     Switch::new("robots"),
                     Belongs { robot, part },
@@ -463,7 +464,7 @@ impl Robot {
             if part != on && self.parts[on].hold == Hold::Off {
                 let joint = SphericalJoint::new(self.parts[on].body, self.parts[part].body).with_local_anchor1(self.rest[part] - self.rest[on]).with_local_anchor2(Vec3::ZERO);
                 let limp = joint.with_swing_limits(0.0, 1.2).with_twist_limits(-0.6, 0.6);
-                self.joints.push(commands.spawn((InArea, limp, JointCollisionDisabled, JointDamping { linear: 0.0, angular: 3.0 })).id());
+                self.joints.push(commands.spawn(((InArea, Layer::Things), limp, JointCollisionDisabled, JointDamping { linear: 0.0, angular: 3.0 })).id());
             }
         }
     }

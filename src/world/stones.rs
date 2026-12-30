@@ -6,6 +6,7 @@ use bevy::prelude::*;
 
 use super::painted::{Kind, Painted, PaintedLight};
 use super::{Splash, pseudo_rand};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::motion::LOOSE;
 use crate::player::{PlayerCamera, PlayerIntent};
@@ -76,7 +77,7 @@ pub fn throw(
     let r = |i: u32| pseudo_rand(pebbles.thrown * 13 + i);
     let hand = view.translation + view.forward() * 0.55 + view.right() * 0.22 - view.up() * 0.18;
     commands.spawn((
-        InArea,
+        (InArea, Layer::Rocks),
         Stone { thrown: pebbles.thrown, under: false },
         Mesh3d(pebbles.mesh.clone()),
         MeshMaterial3d(pebbles.look.clone()),
