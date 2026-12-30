@@ -56,7 +56,7 @@ const NOTCHES: f64 = 1.0 / 25.0;
 const RESTED: f64 = 0.35;
 /// As fast as she gets with it, in metres a second.
 const FASTEST: f32 = 61.0;
-const GUNS: [(&str, f32, f32); 19] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4)];
+const GUNS: [(&str, f32, f32); 22] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4), ("tree_crack", 45.0, 1.0), ("tree_falls", 28.0, 3.0), ("tree_lands", 45.0, 3.0)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
 static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: &["heat"], voices: 4, level: 0.7, ship: false, lean: false, costs: 2.6, matters: 3.0 },
@@ -88,6 +88,10 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/wolf_breath.json"), turns: &["near"], voices: 2, level: 0.8, ship: false, lean: false, costs: 1.2, matters: 4.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/wolf_growl.json"), turns: &["near"], voices: 2, level: 0.8, ship: false, lean: false, costs: 3.4, matters: 8.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/wolf_snarl.json"), turns: &["near"], voices: 2, level: 0.8, ship: false, lean: false, costs: 3.5, matters: 8.0 },
+    // A tree that breaks (note 99), told how hard, how large it is, and how long it falls.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/tree_crack.json"), turns: &["force", "size"], voices: 2, level: 0.9, ship: false, lean: false, costs: 2.0, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/tree_falls.json"), turns: &["force", "size", "long"], voices: 2, level: 0.9, ship: false, lean: false, costs: 2.9, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/tree_lands.json"), turns: &["force", "size"], voices: 2, level: 0.9, ship: false, lean: false, costs: 2.3, matters: 3.0 },
     // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 19.7, matters: 6.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 7.1, matters: 6.0 },
@@ -336,6 +340,14 @@ impl Bench {
             None => somewhere(way, 0.15, level * much, 16000.0),
         });
         self.told[FORGE].goes.store(much > 0.004, Release);
+    }
+
+    /// What more there is to tell of something that is about to happen: for a tree how large it is, and how long it falls.
+    pub fn tells(&self, what: &str, more: [f32; 2]) {
+        if let Some(i) = GUNS.iter().position(|g| g.0 == what) {
+            let turns = &self.told[GATE + 1 + i].turns;
+            turns[1..].iter().zip(more).for_each(|(turn, to)| turn.set(if to.is_finite() { to.clamp(0.0, 1.0) } else { 0.0 }));
+        }
     }
 
     /// Whether it knows what happened there, `off` metres from the ear, and which of the engine's sounds that is.
@@ -662,6 +674,24 @@ mod tests {
         let she = ALL[ABOARD].costs + ALL[FIRE].costs + ALL[GROUND].costs;
         assert!(she + gun("ship_blast") + gun("ship_alarm") + gun("ship_hit") < most, "{she}");
         assert!(ALL.iter().all(|m| m.costs > 0.0 && m.costs * m.voices as f32 <= most && m.matters > 0.0));
+    }
+
+    /// The groan and the air last as long as the tree falls, and a large one is deeper when it lands.
+    #[test]
+    fn a_tree_falls_as_long_as_it_is_told() {
+        let play = |what: &'static str, more: [f32; 2]| heard(6.0, move |t, b| {
+            if t == 0.5 {
+                b.bench.tells(what, more);
+                assert!(b.happens(what, 0.8, AHEAD, t as f64));
+            }
+        });
+        let at = |l: &[f32], a: f32, b: f32| level(&l[((0.5 + a) * RATE as f32) as usize..((0.5 + b) * RATE as f32) as usize]);
+        let ([short, _], [long, _]) = (play("tree_falls", [0.5, 0.0]), play("tree_falls", [0.5, 1.0]));
+        println!("falls, before it lies: {:.1} and {:.1}; after: {:.1} and {:.1}", at(&short, 0.6, 0.95), at(&long, 3.2, 3.8), at(&short, 2.2, 3.0), at(&long, 5.0, 5.5));
+        assert!(at(&short, 0.6, 0.95) > at(&short, 2.2, 3.0) + 15.0, "over when it lies");
+        assert!(at(&long, 3.2, 3.8) > at(&long, 1.0, 1.6) && at(&long, 3.2, 3.8) > at(&short, 3.2, 3.8) + 15.0, "still rising after three seconds");
+        let ([small, _], [large, _]) = (play("tree_lands", [0.0, 0.0]), play("tree_lands", [1.0, 0.0]));
+        assert!(at(&large, 0.0, 1.0) > at(&small, 0.0, 1.0) + 3.0);
     }
 
     /// Three crates and three barrels within a quarter of a second: one voice each, no louder than our limiter after it can hold, and an end.

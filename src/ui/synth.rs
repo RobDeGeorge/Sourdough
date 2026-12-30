@@ -1377,6 +1377,14 @@ impl<C: BaseAudioContext> Synth<C> {
         self.play(what, old.0, old.1);
     }
 
+    /// Without the bench a tree is only knocked over: `Knock` says that.
+    pub fn tree(&mut self, what: &str, turns: [f32; 3], off: Way) {
+        let (times, now) = (times(&self.told, what), self.now);
+        if let Some(nature) = &mut self.nature {
+            nature.bench_tree(what, turns, off, times, now);
+        }
+    }
+
     pub fn splash(&mut self, strength: f32, off: Way) {
         if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.water) {
             return nature.splash(strength, off, times(&self.told, "splash"));
