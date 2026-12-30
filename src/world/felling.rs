@@ -412,7 +412,7 @@ fn put_up(
     (firm, space, sea, ships): (Firm, SpatialQuery, Sea, Query<Entity, With<Ship>>),
     camera: Single<&Transform, With<PlayerCamera>>,
     tops: Query<(Entity, &Top)>,
-    (mut told, mut ui): (MessageWriter<Felled>, MessageWriter<ToUi>),
+    mut told: MessageWriter<Felled>,
 ) {
     let Yard { coming, fresh } = &mut *yard;
     let mut done = vec![];
@@ -472,7 +472,6 @@ fn put_up(
         let takes = fall.takes();
         info!("a tree broke {:.1} m up, {:.2} m thick: {tall:.1} m of it fall for {takes:.1} s", from.y - stood.translation.y, thick * 2.0);
         told.write(Felled { at: from, what: Moment::Cracks { force, takes }, tall, thick, needles });
-        knock(&mut ui, &camera, from, 60.0 + 900.0 * thick, force);
 
         let leaf = paints.iter().find(|p| !p.2).or(paints.first()).map(|p| p.1.clone()).unwrap_or_default();
         let tufts: Vec<Handle<Mesh>> = halves.tufts.into_iter().map(|m| meshes.add(m)).collect();
@@ -511,13 +510,6 @@ fn put_up(
     }
 }
 
-/// Until the trees have sounds of their own.
-fn knock(ui: &mut MessageWriter<ToUi>, ear: &Transform, at: Vec3, mass: f32, force: f32) {
-    let off = at - ear.translation;
-    let gain = (1.0 / (1.0 + off.length() / 14.0)).min(1.0);
-    ui.write(ToUi::Knock { stone: false, mass, force: 0.5 + 0.5 * force, off: off.to_array(), old: ("knock_heavy", gain, off.normalize_or_zero().to_array()) });
-}
-
 /// Tufts of its leaves, round a place.
 fn blow_about(commands: &mut Commands, top: &Top, at: Vec3, wide: f32, floor: f32, push: Vec3, many: u32, seed: u32) {
     if top.tufts.is_empty() {
@@ -541,11 +533,10 @@ fn fall(
     mut commands: Commands,
     time: Res<Time>,
     mut shifts: MessageReader<Shifted>,
-    camera: Single<&Transform, (With<PlayerCamera>, Without<Top>)>,
     mut tops: Query<(Entity, &mut Top, &mut Transform)>,
     mut stumps: Query<&mut Hardens>,
     mut dusts: MessageWriter<Dust>,
-    (mut told, mut ui): (MessageWriter<Felled>, MessageWriter<ToUi>),
+    mut told: MessageWriter<Felled>,
 ) {
     let off: Vec3 = shifts.read().map(|s| s.0).sum();
     if off != Vec3::ZERO {
@@ -568,8 +559,6 @@ fn fall(
         let (tall, thick, needles) = (top.tall, top.thick, top.needles);
         if let Some(what) = lands {
             told.write(Felled { at: crown, what, tall, thick, needles });
-            let Moment::Lands { fast } = what else { continue };
-            knock(&mut ui, &camera, crown, 100.0 + 1500.0 * thick, (fast / 14.0).clamp(0.2, 1.0));
             let floor = fall.ground(fall.out + tall * 0.6);
             blow_about(&mut commands, &top, crown, fall.wide, floor, Vec3::Y * 1.5, 22, entity.index_u32());
             for k in 1..4 {
