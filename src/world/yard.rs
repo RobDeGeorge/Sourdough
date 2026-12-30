@@ -16,6 +16,7 @@ use super::origin::Origin;
 use super::painted::{LandPaint, Painted, dressed};
 use super::slates;
 use super::tiles::{Land, Plan};
+use crate::world::layers::Layer;
 use crate::area::{AreaHandles, CurrentArea, InArea, Places, SolidDef};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -156,7 +157,7 @@ fn set_up(
             paint.extension.under_roof(at + SHED[0], SHED[1]);
         }
     }
-    let yard = commands.spawn((InArea, Name::new("Yard"), super::rain::Shelter((SHED[0] - SHED[1]).extend(-1.0).xzy(), (SHED[0] + SHED[1]).extend(2.5).xzy()), Switch::new("yard"), Transform::from_translation(place), Visibility::default())).id();
+    let yard = commands.spawn(((InArea, Layer::Buildings), Name::new("Yard"), super::rain::Shelter((SHED[0] - SHED[1]).extend(-1.0).xzy(), (SHED[0] + SHED[1]).extend(2.5).xzy()), Switch::new("yard"), Transform::from_translation(place), Visibility::default())).id();
     let glass = gltf.named_materials.get("Lantern_Glass").and_then(|m| paints.get(&m.id())).cloned();
     camp::light_as(&mut commands, &mut painted, yard, "shed_lantern", LAMP, [None, glass], (LUMENS, 12.0));
     let mut count = 0;

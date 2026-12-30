@@ -10,10 +10,13 @@ use bevy::mesh::Indices;
 use bevy::prelude::*;
 
 use super::lights::{FIRELIT, SHADOW_ONLY};
+use super::merge::Alone;
 use super::origin::Origin;
 use super::painted::Painted;
 use super::yard;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, HouseDef, InArea};
+use crate::player::motion::{LOOSE, MOVABLE};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
@@ -23,10 +26,12 @@ const WALL: Vec2 = Vec2::new(0.500, 1.268);
 /// The middle one of the lower hooks, over the floor.
 const HIGH: f32 = 1.80;
 /// From here on the far shapes do, and from there on nothing of it is seen, not through a window either.
-const SEEN: [f32; 2] = [4.0, 24.0];
-/// The bench, to bump into: half its width, height and depth. Twice as high as it is, or one would step on to it and
-/// stand with one's head among the coats: `Body::Upright` in `yard.rs`.
-const BENCH: Vec3 = Vec3::new(0.55, 0.50, 0.20);
+const SEEN: [f32; 2] = [8.0, 24.0];
+/// The bench: half its width, height and depth.
+const BENCH: Vec3 = Vec3::new(0.55, 0.23, 0.20);
+/// So high it is for whoever walks, or one would step on to it and stand with one's head among the coats. Not for loose
+/// things: a cup put on it would hang in the air.
+const TOO_HIGH: f32 = 1.0;
 
 /// What hangs or stands where: +x is on the left for whoever stands before it, -z comes out of the wall. On the board
 /// it is from its middle hook, else from the floor under that.
@@ -115,6 +120,11 @@ fn without(mesh: &Mesh, [low, high]: [Vec3; 2]) -> Option<(Mesh, usize)> {
     (gone > 0).then(|| (mesh.clone().with_inserted_indices(Indices::U32(left)), gone))
 }
 
+/// Solid, but not for what lies about.
+fn for_walkers() -> CollisionLayers {
+    CollisionLayers::new(LayerMask::DEFAULT, !(LOOSE | MOVABLE))
+}
+
 /// The floor at the foot of the wall under the middle of the board, looking into the room.
 fn place(house: &HouseDef) -> Transform {
     let turn = Quat::from_rotation_y(house.turn.to_radians());
@@ -141,8 +151,11 @@ fn hang(
     let mut at = place(house);
     let off = origin.here(IVec2::ZERO);
     at.translation += Vec3::new(off.x, 0.0, off.y);
-    let wall = commands.spawn((InArea, Name::new("Hooks"), Switch::new("hooks"), at, Visibility::default())).id();
-    commands.spawn((Name::new("Hooks_Bench"), RigidBody::Static, Collider::cuboid(BENCH.x * 2.0, BENCH.y * 2.0, BENCH.z * 2.0), Transform::from_xyz(0.0, BENCH.y, -BENCH.z), ChildOf(wall)));
+    let wall = commands.spawn(((InArea, Layer::Things), Name::new("Hooks"), Switch::new("hooks"), at, Visibility::default())).id();
+    for (high, layers) in [(BENCH.y * 2.0, CollisionLayers::default()), (TOO_HIGH, for_walkers())] {
+        let shape = Collider::cuboid(BENCH.x * 2.0, high, BENCH.z * 2.0);
+        commands.spawn((Name::new("Hooks_Bench"), RigidBody::Static, shape, layers, Transform::from_xyz(0.0, high * 0.5, -BENCH.z), ChildOf(wall)));
+    }
     let stands = HANGS.map(|(name, at)| (name, Transform::from_translation(at)));
     let boots = (BOOTS.0, Transform::from_translation(BOOTS.1).with_rotation(Quat::from_rotation_y(BOOTS.2)));
     for (name, both) in &coming.0 {
@@ -162,10 +175,10 @@ fn hang(
                     for (_, at) in stands.iter().chain([&boots]).filter(|(its, _)| its == name) {
                         let shape = (Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), *at * node.transform, ChildOf(wall));
                         let range = if far == 1 { VisibilityRange::abrupt(SEEN[0], SEEN[1]) } else { VisibilityRange::abrupt(0.0, SEEN[0]) };
-                        commands.spawn((Name::new(*name), shape.clone(), range, NotShadowCaster, FIRELIT.with(0)));
+                        commands.spawn((Name::new(*name), shape.clone(), range, Alone, NotShadowCaster, FIRELIT.with(0)));
                         if far == 1 {
                             // The far shape throws the shadow of both.
-                            commands.spawn((Name::new(*name), shape, VisibilityRange::abrupt(0.0, SEEN[1]), SHADOW_ONLY));
+                            commands.spawn((Name::new(*name), shape, VisibilityRange::abrupt(0.0, SEEN[1]), Alone, SHADOW_ONLY));
                         }
                     }
                 }
@@ -204,6 +217,15 @@ mod tests {
         assert!(without(&left, near).is_none(), "nothing more to take");
         // One that is only touched stays whole.
         assert!(without(&two, [Vec3::ZERO, Vec3::splat(0.15)]).is_none());
+    }
+
+    #[test]
+    fn a_cup_goes_through_what_stops_a_walker() {
+        for loose in [LOOSE, MOVABLE] {
+            assert!(!for_walkers().interacts_with(CollisionLayers::new(loose, LayerMask::ALL)));
+            assert!(CollisionLayers::default().interacts_with(CollisionLayers::new(loose, LayerMask::ALL)), "but it lies on the bench");
+        }
+        assert!(for_walkers().interacts_with(CollisionLayers::default()));
     }
 
     #[test]

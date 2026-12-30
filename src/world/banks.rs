@@ -20,6 +20,7 @@ use super::seats::Seat;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::strewn::{number, share};
 use super::tiles::{Land, Plan};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::state::AppState;
 use crate::switches::Switches;
@@ -104,14 +105,14 @@ fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans:
                 rotation: Quat::from_rotation_y(stone.turn),
                 scale: Vec3::splat(stone.size),
             };
-            let mut put = commands.spawn((InArea, Name::new(SHAPES[stone.kind].0), Mesh3d(shapes.0[stone.kind].clone()), MeshMaterial3d(paint.clone()), at, VisibilityRange::abrupt(0.0, SHAPES[stone.kind].1)));
+            let mut put = commands.spawn(((InArea, Layer::Rocks), Name::new(SHAPES[stone.kind].0), Mesh3d(shapes.0[stone.kind].clone()), MeshMaterial3d(paint.clone()), at, VisibilityRange::abrupt(0.0, SHAPES[stone.kind].1)));
             if let Some(solid) = solid[stone.kind].clone() {
                 put.insert((RigidBody::Static, solid));
             }
             if stone.kind == FLAT {
                 let mut seat = seat_on(&stone, s.pool.middle);
                 seat.translation += Vec3::new(middle.x, 0.0, middle.y);
-                commands.spawn((InArea, Name::new("flat-rock-seat"), Seat { wide: 1.1, reach: 1.85 }, seat));
+                commands.spawn(((InArea, Layer::Rocks), Name::new("flat-rock-seat"), Seat { wide: 1.1, reach: 1.85 }, seat));
             }
         }
     }
@@ -138,7 +139,7 @@ fn set_down(mut commands: Commands, shapes: Res<Shapes>, land: Res<Land>, plans:
         let drawn = [(0, 0.0, fern::SEEN[0], false), (1, fern::SEEN[0], fern::SEEN[1], false), (2, fern::SEEN[1], fern::SEEN[2], false), (2, 0.0, 22.0, true)];
         for (simple, from, to, shadow) in drawn {
             let (size, mesh) = &shapes[f.kind][simple];
-            let mut part = commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(leaf.clone()), at, VisibilityRange::abrupt(from, to)));
+            let mut part = commands.spawn(((InArea, Layer::Plants), Mesh3d(mesh.clone()), MeshMaterial3d(leaf.clone()), at, VisibilityRange::abrupt(from, to)));
             if let Some(size) = size {
                 part.insert((*size, NoAutoAabb));
             }
@@ -195,16 +196,16 @@ fn plant(mut commands: Commands, birches: Res<Birches>, area: Res<CurrentArea>, 
         for (_, wood, level, mesh) in found.iter().filter(|f| f.0 == b.kind) {
             let paint = if *wood { &bark } else { &leaf };
             let from = if *level == 0 { 0.0 } else { BIRCH_SEEN[level - 1] };
-            let mut part = commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), at, VisibilityRange::abrupt(from, BIRCH_SEEN[*level])));
+            let mut part = commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), at, VisibilityRange::abrupt(from, BIRCH_SEEN[*level])));
             if *level != 1 {
                 part.insert(NotShadowCaster);
             }
             // Near by the next simpler one throws the shadow.
             if *level == 1 {
-                commands.spawn((InArea, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), at, VisibilityRange::abrupt(0.0, from), SHADOW_ONLY));
+                commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), at, VisibilityRange::abrupt(0.0, from), SHADOW_ONLY));
             }
         }
-        commands.spawn((InArea, RigidBody::Static, Collider::capsule_endpoints(0.11, Vec3::ZERO, Vec3::Y * 4.0), at));
+        commands.spawn(((InArea, Layer::Plants), RigidBody::Static, Collider::capsule_endpoints(0.11, Vec3::ZERO, Vec3::Y * 4.0), at));
     }
 }
 
