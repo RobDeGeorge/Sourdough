@@ -546,15 +546,27 @@ impl Land {
 /// Whether there is solid ground somewhere, for whoever is about to be put there. It is laid only
 /// round the player, a piece a frame: after a jump it comes a moment later.
 #[derive(SystemParam)]
-pub struct Firm<'w> {
+pub struct Firm<'w, 's> {
     land: Option<Res<'w, Land>>,
     area: Option<Res<'w, CurrentArea>>,
     origin: Res<'w, Origin>,
     plans: Res<'w, Assets<Plan>>,
     raws: Res<'w, Assets<Raw>>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    grounds: Query<'w, 's, (), With<Heights>>,
 }
 
-impl Firm<'_> {
+impl Firm<'_, '_> {
+    /// Whether the land here is in tiles: a thin sheet, with nothing under it.
+    pub fn tiled(&self) -> bool {
+        self.land.is_some()
+    }
+
+    /// Whether something solid is a piece of that land.
+    pub fn is_land(&self, part: Entity) -> bool {
+        self.parents.get(part).is_ok_and(|p| self.grounds.contains(p.parent()))
+    }
+
     /// Always, where land is not in tiles, and on ground that the place set into it brought along.
     pub fn at(&self, at: Vec3) -> bool {
         let (Some(land), Some(area)) = (&self.land, &self.area) else { return true };
