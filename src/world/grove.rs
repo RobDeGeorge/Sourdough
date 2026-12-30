@@ -723,9 +723,11 @@ impl Growing {
 }
 
 /// The near ones: how finely each is drawn, and whether it is solid.
-fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, (reach, way): (Res<Reach>, Res<Way>), mut turn: Local<usize>, mut made_for: Local<Option<(bool, TreesRecipe)>>) {
+fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, (reach, way, state): (Res<Reach>, Res<Way>, Option<Res<State<AppState>>>), mut turn: Local<usize>, mut made_for: Local<Option<(bool, TreesRecipe)>>) {
     let _watch = super::survey::watch("step");
     let at = eye(&area, &player);
+    // Before anybody sees it all of them fade: so the shader for that is there when the first tree needs it.
+    let unseen = super::tiles::unseen(&state);
     let Growing { models, lots, .. } = &mut *growing;
     *turn = turn.wrapping_add(1);
     // Details going further by themselves moves the lines and no more: what stands there stays.
@@ -789,7 +791,7 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
             }
             // It is looked at every eighth picture.
             let fades = fading(seen_from, way.vel.length() * 0.1, real);
-            let fades = if held { 0b111 } else { fades };
+            let fades = if held || unseen { 0b111 } else { fades };
             if made || fades != one.fades {
                 for (k, part) in one.parts.iter().filter(|(k, _)| made || (fades ^ one.fades) & (1 << k) != 0) {
                     commands.entity(*part).insert(Fades(fades & (1 << k) != 0));

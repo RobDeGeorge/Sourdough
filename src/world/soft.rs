@@ -12,6 +12,8 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 
+use super::painted::Painted;
+
 /// How much of the way to the line lies on either side of it.
 const WIDTH: f32 = 0.10;
 /// Details are seen from so many times as far as on a slow machine, which draws them at 1: "Details
@@ -135,6 +137,7 @@ fn go_further(further: Res<Further>, mut steps: ResMut<Steps>, mut all: Query<(&
 fn soften(
     steps: Res<Steps>,
     mut commands: Commands,
+    mut paints: Query<&mut MeshMaterial3d<Painted>>,
     mut new: Query<(Entity, &mut VisibilityRange, Option<&Softened>, Option<&Aabb>, Has<NotShadowCaster>, Has<NoFrustumCulling>, Option<&Fades>), New>,
 ) {
     for (entity, mut range, done, bounds, no_shadow, unbounded, fades) in &mut new {
@@ -162,7 +165,15 @@ fn soften(
         }
         // Only that it fades is new: it was asked for what it was.
         let asked = done.filter(|done| done.made == *range).map_or_else(|| range.clone(), |done| done.asked.clone());
+        let hard = range.is_abrupt();
         *range = how.over(&asked);
+        // The engine asks whether something fades only when it chooses its shader, and a new range is no reason for it to choose
+        // again: both shapes would be drawn whole, one within the other.
+        if hard != range.is_abrupt()
+            && let Ok(mut paint) = paints.get_mut(entity)
+        {
+            paint.set_changed();
+        }
         commands.entity(entity).insert(Softened { made: range.clone(), asked, at: steps.further, fades });
     }
 }
@@ -181,6 +192,30 @@ mod tests {
         let r = Steps::asked(None).over(&VisibilityRange::abrupt(16.0, 42.0));
         assert!(r.is_abrupt());
         assert_eq!((r.start_margin.end, r.end_margin.start), (16.0, 42.0));
+    }
+
+    /// What stands there and begins to fade gets another shader for it, and only then.
+    #[test]
+    fn the_engine_hears_of_it_when_something_begins_to_fade() {
+        #[derive(Resource, Default)]
+        struct Heard(usize);
+        let mut app = App::new();
+        app.insert_resource(Steps::asked(None)).init_resource::<Heard>();
+        app.add_systems(Update, (soften, |all: Query<(), Changed<MeshMaterial3d<Painted>>>, mut heard: ResMut<Heard>| heard.0 = all.iter().count()).chain());
+        let tree = app.world_mut().spawn((Mesh3d::default(), MeshMaterial3d::<Painted>::default(), VisibilityRange::abrupt(16.0, 42.0), Fades(false))).id();
+        let mut now = |app: &mut App, fades: bool| {
+            if let Some(mut own) = app.world_mut().get_mut::<Fades>(tree) {
+                own.set_if_neq(Fades(fades));
+            }
+            app.update();
+            (app.world().resource::<Heard>().0, app.world().get::<VisibilityRange>(tree).unwrap().is_abrupt())
+        };
+        now(&mut app, false);
+        assert_eq!(now(&mut app, false), (0, true));
+        assert_eq!(now(&mut app, true), (1, false));
+        assert_eq!(now(&mut app, true), (0, false));
+        assert_eq!(now(&mut app, false), (1, true));
+        assert_eq!(*app.world().get::<VisibilityRange>(tree).unwrap(), VisibilityRange::abrupt(16.0, 42.0), "its lines are where they were");
     }
 
     #[test]
