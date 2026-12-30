@@ -80,6 +80,9 @@ struct Spot {
     glide: Option<[[f32; 3]; 2]>,
     /// The sword in the hand, and a blow every so many seconds. Only in the walking program.
     #[cfg(feature = "autotest")]
+    /// In a film, from which second on what is in the hand: a weapon by its name, "Lantern", or "" for nothing.
+    #[serde(default)]
+    takes: Vec<(f32, String)>,
     #[serde(default)]
     blows: Option<f32>,
     #[serde(default)]
@@ -156,7 +159,7 @@ impl Plugin for RoundsPlugin {
             .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths).run_if(in_state(AppState::Playing)))
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
         #[cfg(feature = "autotest")]
-        app.add_systems(PreUpdate, blows.after(IntentSystems).run_if(in_state(AppState::Playing)));
+        app.add_systems(PreUpdate, (blows, takes).after(IntentSystems).run_if(in_state(AppState::Playing)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));
         }
@@ -176,6 +179,28 @@ fn blows(rounds: Res<Rounds>, time: Res<Time>, mut intent: ResMut<PlayerIntent>,
         last.1 = 0.0;
         intent.use_hand = true;
     }
+}
+
+/// Things are changed as in the game, by asking for them; all of them are carried.
+#[cfg(feature = "autotest")]
+fn takes(
+    rounds: Res<Rounds>,
+    mut carried: Query<&mut super::in_hand::Carried>,
+    mut hands: ResMut<super::loose::Hands>,
+    lanterns: Query<Entity, With<super::hand_lamp::HandLamp>>,
+    mut ask: MessageWriter<ToGame>,
+    mut last: Local<Option<(usize, usize)>>,
+) {
+    let Some(spot) = rounds.spots.get(rounds.at).filter(|s| !s.takes.is_empty() && rounds.since.is_some()) else { return };
+    let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
+    let Some(step) = spot.takes.iter().rposition(|(from, _)| second >= *from) else { return };
+    if last.replace((rounds.at, step)) == Some((rounds.at, step)) {
+        return;
+    }
+    carried.iter_mut().for_each(|mut one| one.carry());
+    let what = spot.takes[step].1.as_str();
+    hands.0 = lanterns.iter().next().filter(|_| what == "Lantern");
+    ask.write(ToGame::InHand { what: Some(what.to_string()).filter(|w| !w.is_empty() && w != "Lantern") });
 }
 
 /// The lamps one has on oneself there.

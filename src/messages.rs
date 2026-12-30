@@ -16,6 +16,8 @@ use crate::world::tune::{Shift, Tune};
 pub enum ToGame {
     /// A panel opened or closed.
     Panel { open: bool },
+    /// This into the hand, of what one carries: "Sword", "Axe", "Hammer", "Portal_Gun" or "Laser_Rifle". Nothing: empty hands.
+    InHand { what: Option<String> },
     /// Which lamps somebody put out or lit on an earlier visit.
     Lamps { set: std::collections::BTreeMap<String, bool> },
     /// What is nearest first, and only that is painted; or as before. For comparing: painted_depth.wesl.
