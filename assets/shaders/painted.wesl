@@ -15,6 +15,7 @@ import bevy_pbr::render::pbr_types::{STANDARD_MATERIAL_FLAGS_UNLIT_BIT, STANDARD
 import bevy_pbr::render::clustered_forward;
 import bevy_pbr::render::pbr_types::PbrInput;
 import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow, fetch_spot_shadow};
+import bevy_pbr::render::pbr_lighting::F_AB;
 import super::skin::{DARK, hollow, skin_by_lamp};
 import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
@@ -458,6 +459,8 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
     let metal = it.material.metallic;
     let f0 = mix(0.16 * it.material.reflectance * it.material.reflectance, it.material.base_color.rgb, metal);
     let body = it.material.base_color.rgb * (1.0 - metal);
+    let f_ab = F_AB(even, nv);
+    let more = 1.0 + f0 * (1.0 / (f_ab.x + f_ab.y) - 1.0);
     var sum = vec3<f32>(0.0);
     let light = &lights.directional_lights[0];
     let l = (*light).direction_to_light.xyz;
@@ -467,7 +470,7 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
         if fades < 1.0 && (it.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u && ((*light).flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
             shadow = mix(fetch_directional_shadow(0u, it.world_position, it.world_normal, view_z, it.frag_coord.xy), 1.0, fades);
         }
-        sum = answers(it.N, it.V, l, nl, nv, rough, body, f0) * (*light).color.rgb * shadow;
+        sum = (body_gives(it.N, it.V, l, nl, nv, rough, body) * nl + shine_gives(it.N, it.V, l, nl, nv, rough, f0, more)) * (*light).color.rgb * shadow;
     }
     @if(LAMPS) {
         let near = clustered_forward::unpack_clusterable_object_index_ranges(clustered_forward::view_fragment_cluster_index(it.frag_coord.xy, view_z, it.is_orthographic));
@@ -480,7 +483,16 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
             let part = d2 * (*lamp).color_inverse_square_range.w;
             let towards = to * inverseSqrt(d2);
             let facing = clamp(dot(it.N, towards), 0.0, 1.0);
-            if part >= 1.0 || facing <= 0.0 { continue; }
+            if part >= 1.0 { continue; }
+            // A flame has a size, and close by that counts: the shine comes from the point of it nearest to the mirrored look,
+            // so brass turned away from its middle shines all the same (`point_light` in the engine).
+            let size = (*lamp).position_radius.w;
+            let away = sqrt(d2);
+            let mirrored = reflect(-it.V, it.N);
+            let aside = max(0.0001, dot(to, mirrored)) * mirrored - to;
+            let nearest = normalize(to + aside * clamp(size * inverseSqrt(max(dot(aside, aside), 1e-12)), 0.0, 1.0));
+            let faces = clamp(dot(it.N, nearest), 0.0, 1.0);
+            if facing <= 0.0 && faces <= 0.0 { continue; }
             var gives = (1.0 - part * part) * (1.0 - part * part) / d2;
             let spot = i >= near.first_spot_light_index_offset;
             if spot {
@@ -498,26 +510,35 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
                     gives *= fetch_point_shadow(id, it.world_position, it.world_normal, it.frag_coord.xy);
                 }
             }
-            sum += answers(it.N, it.V, towards, facing, nv, rough, body, f0) * (*lamp).color_inverse_square_range.rgb * gives;
+            let wider = clamp(rough + size / (2.0 * away), 0.0, 1.0);
+            let sharp = (1.0 - rough) * (1.0 - rough);
+            var strength = (rough / wider) * (rough / wider);
+            if size > 0.0 { strength *= clamp(faces / max(faces + size * size / d2, 0.0001), 0.0, 1.0); }
+            let shine = shine_gives(it.N, it.V, nearest, faces, nv, mix(rough, wider, 1.0 - sharp * sharp), f0, more) * strength;
+            sum += (body_gives(it.N, it.V, towards, facing, nv, rough, body) * facing + shine) * (*lamp).color_inverse_square_range.rgb * gives;
         }
     }
     let glow = it.material.emissive.rgb * mix(1.0, view.exposure, it.material.emissive.a);
     return vec4<f32>(sum * view.exposure + glow, it.material.base_color.a);
 }
 
-// What a surface gives back of light from `l`: Burley's rule for the body, GGX for the shine, as in the engine.
-fn answers(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, nl: f32, nv: f32, rough: f32, body: vec3<f32>, f0: vec3<f32>) -> vec3<f32> {
+// What a body gives back of light from `l`, by Burley's rule as in the engine; still to be multiplied by how far it faces there.
+fn body_gives(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, nl: f32, nv: f32, rough: f32, body: vec3<f32>) -> vec3<f32> {
+    let lh = clamp(dot(l, normalize(l + v)), 0.0, 1.0);
+    let f90 = 0.5 + 2.0 * rough * lh * lh;
+    return body * ((1.0 + (f90 - 1.0) * fifth(1.0 - nl)) * (1.0 + (f90 - 1.0) * fifth(1.0 - nv)) / 3.14159265);
+}
+
+// And its shine: GGX, times `more`, what rough metal keeps by throwing light to and fro in itself. Already times how far it faces there.
+fn shine_gives(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, nl: f32, nv: f32, rough: f32, f0: vec3<f32>, more: vec3<f32>) -> vec3<f32> {
     let h = normalize(l + v);
     let nh = clamp(dot(n, h), 0.0, 1.0);
     let lh = clamp(dot(l, h), 0.0, 1.0);
-    let f90 = 0.5 + 2.0 * rough * lh * lh;
-    let even = body * ((1.0 + (f90 - 1.0) * fifth(1.0 - nl)) * (1.0 + (f90 - 1.0) * fifth(1.0 - nv)));
     let a = nh * rough;
     let k = rough / (1.0 - nh * nh + a * a);
     let a2 = rough * rough;
     let seen = 0.5 / (nl * sqrt((nv - a2 * nv) * nv + a2) + nv * sqrt((nl - a2 * nl) * nl + a2));
-    let shine = (f0 + (clamp(dot(f0, vec3<f32>(16.5)), 0.0, 1.0) - f0) * fifth(1.0 - lh)) * (k * k * seen);
-    return (even + shine) * (nl / 3.14159265);
+    return (f0 + (clamp(dot(f0, vec3<f32>(16.5)), 0.0, 1.0) - f0) * fifth(1.0 - lh)) * more * (k * k * seen * nl / 3.14159265);
 }
 
 fn fifth(x: f32) -> f32 { let two = x * x; return two * two * x; }
