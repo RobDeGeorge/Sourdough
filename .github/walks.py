@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 AT_ONCE = 2       # each world takes up to 4 GB, the machine has 16
 LONGEST = 1500    # seconds; the game itself gives up a walk after 15 minutes
-TOLD = re.compile(r"^SIEVE (\d+) walkers, (\d+) fell through; (\d+) places were taken, (\d+) squares never came$", re.M)
+TOLD = re.compile(r"^SIEVE (\d+) walkers, (\d+) fell through; (\d+) places were taken, (\d+) squares never came(?:, (\d+) holes)?$", re.M)
 SQUARES = 1024    # the island's, of 32 m; should there be more one day, the last share takes them
 WRONG = "cannot open"  # the game says so when it has not the right island, and opens the small cove instead
 SECONDS = {"new_sounds": 430}  # where the number of legs says nothing about how long it takes
@@ -88,11 +88,11 @@ def sieve(program, lot):
     asked = {"MINDTIDE_SIEVE": "2", "MINDTIDE_SIEVE_FROM": str(first)} | ({"MINDTIDE_SIEVE_TO": str(end)} if end < SQUARES else {})
     code, said, took = run(program, f"squares-{first}-{end}", "island_cove", **asked)
     last = TOLD.search(said)
-    good = code == 0 and WRONG not in said and last and last[2] == last[4] == "0"
+    good = code == 0 and WRONG not in said and last and last[2] == last[4] == (last[5] or "0") == "0"
     if good:
         # A stretch without a walker is nothing but sea. That not all of them are, `add_up` sees to.
         print(last[0] if last[1] != "0" else f"squares {first} to {end}: only sea")
-    return judge(f"squares {first} to {end}", code, said, took, good, "FELL|SIEVE")
+    return judge(f"squares {first} to {end}", code, said, took, good, "FELL|HOLE|SIEVE")
 
 
 def stretches(parts):
@@ -105,10 +105,10 @@ def add_up(folder, parts):
     logs = {lot: f"{folder}/squares-{lot[0]}-{lot[1]}.log" for lot in stretches(parts)}
     told = {lot: TOLD.search(open(f, errors="replace").read()) for lot, f in logs.items() if os.path.exists(f)}
     missing = [f"{a} to {b}" for a, b in logs if not told.get((a, b))]
-    walked, fell, _, late = (sum(int(t[k]) for t in told.values() if t) for k in range(1, 5))
+    walked, fell, _, late, holes = (sum(int(t[k] or 0) for t in told.values() if t) for k in range(1, 6))
     sea = sum(t[1] == "0" for t in told.values() if t)
-    good = not missing and walked > 0 and fell == late == 0
-    text = f"the whole island: {walked} walkers, {fell} fell through, {late} squares never came, {sea} of {len(logs)} stretches only sea"
+    good = not missing and walked > 0 and fell == late == holes == 0
+    text = f"the whole island: {walked} walkers, {fell} fell through, {holes} holes, {late} squares never came, {sea} of {len(logs)} stretches only sea"
     note("notice" if good else "error", text + (f"; NO RESULT from squares {', '.join(missing)}" if missing else "") + ("" if walked else "; nobody walked at all"))
     sys.exit(not good)
 
