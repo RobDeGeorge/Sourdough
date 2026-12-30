@@ -31,7 +31,6 @@ struct Surface {
     rock_dark: vec4<f32>,
     path: vec4<f32>,
     prints: array<vec4<f32>, 24>, // footprints: x, z, and which way the foot pointed
-    near: array<vec4<f32>, 12>, // loose things: middle and size; the nearest come first
     pool: vec4<f32>, // the stirred water of src/world/ripples.rs: corner x and z, width, in use
     rings: array<vec4<f32>, 16>, // sea_life.wesl: ring_wave
     roof: vec4<f32>, // an open shed, all of it below 9 m: its middle, and half its size along x and z; 0 is none
@@ -44,6 +43,8 @@ struct Surface {
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> surface: Surface;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var lamp_map: texture_2d<f32>;
+// Loose things: a dot for each, middle and size; the nearest come first. One picture for all paint, written by contact.rs.
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var nearby: texture_2d<f32>;
 
 // --- Trunks of the far woods. Change a number, reload the page: this file is not compiled in.
 const FAR_BARK_PLATES: f32 = 0.75;  // how strongly plates of bark stand out
@@ -589,7 +590,7 @@ fn pebbles(p: vec2<f32>) -> vec3<f32> {
 fn beside_things(p: vec3<f32>, n: vec3<f32>) -> f32 {
     var left = 1.0;
     for (var i = 0; i < 12; i++) {
-        let lump = surface.near[i];
+        let lump = textureLoad(nearby, vec2<i32>(i, 0), 0);
         if lump.w <= 0.0 { break; }
         let to = lump.xyz - p;
         let far2 = dot(to, to);
@@ -886,6 +887,26 @@ fn ground_at(weights: vec4<f32>, drawn: vec3<f32>, facet: vec3<f32>, lie: f32, j
             c = mix(c, c * vec3<f32>(0.56, 0.68, 0.58), smoothstep(0.05, 0.50, growth) * 0.75 * come * wide);
             c = mix(c, c * vec3<f32>(1.42, 1.26, 1.02), smoothstep(0.05, 0.55, -growth) * 0.65 * come * wide);
             c *= 1.0 + come * (clamp(side * 0.70, -0.24, 0.26) - mix(0.24, 0.13, above) * foot);
+            // Tussocks with dark hollows between, or a slope seen from afar looks brushed on. Each size is there for as long as a point
+            // of this very screen, or of the scope, is well smaller than it. Turned against one another, or the squares of the noise show.
+            let point = from_eye * 2.0 / (view.viewport.w * view.clip_from_view[1][1]) / max(steep, 0.20);
+            let seen = 1.0 - smoothstep(vec3<f32>(0.24), vec3<f32>(0.56), point * vec3<f32>(0.95, 2.1, 4.3));
+            if seen.x > 0.0 && air.sky[4].w > 0.0 {
+                let large = noise2(vec2<f32>(p.x * 0.80 + p.z * 0.51, p.z * 0.80 - p.x * 0.51) + 11.0);
+                var middle = 0.0;
+                var little = 0.0;
+                if seen.y > 0.0 { middle = noise2(vec2<f32>(p.x * 1.12 - p.z * 1.78, p.z * 1.12 + p.x * 1.78) + 27.0); }
+                if seen.z > 0.0 { little = noise2(vec2<f32>(p.x * 3.9 + p.z * 1.8, p.z * 3.9 - p.x * 1.8) + 53.0) * seen.z; }
+                // The large ones are torn by the smaller, so that no edge runs on for long.
+                var tussocks = (smoothstep(-0.70, 0.32, large + 0.75 * middle * seen.y + 0.35 * little) - 0.66) * 0.62 * seen.x;
+                tussocks += (smoothstep(-0.70, 0.32, middle + 0.8 * little) - 0.66) * 0.50 * seen.y + little * 0.20;
+                // Many here and few there, not all of them equally dark; and on dry turf they are pale, or they stand on it like camouflage.
+                let dry_turf = smoothstep(-0.20, 0.50, broad + mid * 0.45);
+                tussocks *= mix(0.38, 1.0, company) * mix(1.0, 0.62, max(dry_turf, dry)) * clamp(0.90 + 0.55 * growth, 0.55, 1.25);
+                tussocks = clamp(tussocks * come, -0.55, 0.36);
+                // The tops are drier than what lies deep.
+                c *= 1.0 + tussocks * select(vec3<f32>(1.0), vec3<f32>(1.22, 1.08, 0.80), tussocks > 0.0);
+            }
         }
         // Under close pines: brown needles, red where they are fresh, grey where old, with moss in the hollows.
         var needles = needles_torn(p.xz, surface.wood);
@@ -2455,7 +2476,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         out.color = pbr.material.base_color;
     } else {
         var left = 1.0;
-        if surface.near[0].w > 0.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 && distance(p, view.world_position.xyz) < 17.0 {
+        if sort() != 2.0 && sort() != 3.0 && sort() != 13.0 && distance(p, view.world_position.xyz) < 17.0 {
             left = beside_things(p, pbr.N);
         }
         open *= left;
