@@ -3,3 +3,5 @@ Changed: `Cargo.toml` (no workspace, mi-plaits-dsp from beside it), and `src/was
 Make and change sounds on the bench, then copy them here again and write the new commit above. `src/ui/bench.rs` plays them.
 In `sounds/bellows.json` the coals under it crackle less than on the bench: beside a hearth 37 clicks a second lay over everything else.
 Layer 3: level -13 to -17, rate 5 to 3, color 0.9 to 0.6. Layer 4: level -26 to -33, rate 28 to 9, color 1 to 0.7. Copying the sound anew brings the old ones back.
+The guns and portals (`portal_*`, `laser_rifle`; `portal_through` is the bench's `teleport`, `portal_no` is made from `portal_blue`) are tuned to the ship's chord,
+G and D, and have her choir and glass in the tail. They are only here so far, not on the bench: copying the bench's anew loses that.
