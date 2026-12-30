@@ -1,0 +1,73 @@
+{
+  "name": "Lantern wheel",
+  "about": "The little wheel of a lantern rasps, and the flame gives a puff. off: turned down, and it only goes out.",
+  "tags": [
+    "switch"
+  ],
+  "inputs": [
+    {
+      "name": "off",
+      "at": 0,
+      "about": "turned down"
+    }
+  ],
+  "knobs": {
+    "ease": 0.005,
+    "hold": 0.22,
+    "vary_pitch": 1,
+    "vary_level": 2,
+    "vary_time": 0.15,
+    "out.low_cut": 90,
+    "1.kind": "sparks",
+    "1.level": -15,
+    "1.pitch": 2300,
+    "1.spread": 0.15,
+    "1.color": 0.55,
+    "1.rate": 38,
+    "1.spark": 0.006,
+    "1.scatter": 5,
+    "1.attack": 0.01,
+    "1.decay": 0.05,
+    "1.sustain": 0.7,
+    "1.release": 0.03,
+    "2.kind": "noise",
+    "2.level": -26,
+    "2.spread": 0.15,
+    "2.color": 0.55,
+    "2.attack": 0.02,
+    "2.decay": 0.1,
+    "2.sustain": 0.6,
+    "2.release": 0.05,
+    "2.filter": "band",
+    "2.cutoff": 2600,
+    "2.q": 1.2,
+    "3.kind": "noise",
+    "3.level": -15,
+    "3.spread": 0.4,
+    "3.color": 0.25,
+    "3.delay": 0.2,
+    "3.attack": 0.03,
+    "3.decay": 0.28,
+    "3.filter": "low",
+    "3.cutoff": 420,
+    "3.cutoff_bend": -1.2,
+    "3.cutoff_time": 0.2
+  },
+  "routes": [
+    {
+      "from": "off",
+      "to": "1.pitch",
+      "by": -0.04
+    },
+    {
+      "from": "off",
+      "to": "3.cutoff",
+      "by": -0.06
+    },
+    {
+      "from": "off",
+      "to": "3.level",
+      "by": -0.05
+    }
+  ]
+}

@@ -12,6 +12,7 @@ use std::rc::Rc;
 use crate::messages::Perch;
 
 use super::bench::of_the_guns;
+use crate::messages::Click;
 use super::nature::{FADES, Foot, GONE, HOLDS, Knock, Nature, Takes};
 use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioBufferSourceNode, AudioNode, AudioScheduledSourceNode, BiquadFilterNode, BiquadFilterType, DistanceModelType, GainNode, OscillatorNode, OscillatorType, PannerNode, PanningModelType};
@@ -153,6 +154,9 @@ impl Puff {
         Self { delay, ..self }
     }
 }
+
+/// What is left of the world's loudness under a menu.
+const HUSHED: f32 = 0.35;
 
 pub struct Synth<C: BaseAudioContext> {
     pub ctx: C,
@@ -968,6 +972,23 @@ impl<C: BaseAudioContext> Synth<C> {
         self.nature.as_ref().is_some_and(|n| n.has_bench())
     }
 
+    /// A switch by one's own ear. Without the bench, as ever.
+    pub fn switched(&mut self, what: &str, on: bool) {
+        let much = times(&self.told, what);
+        if !self.nature.as_mut().is_some_and(|n| n.bench_struck(what, 1.0 - f32::from(on), much)) && what != "lantern_wheel" {
+            self.play("knock_light", 0.13, [0.0, -1.0, 0.0]);
+        }
+    }
+
+    /// The menu, only from the bench. The world is made softer under it, and these are not.
+    pub fn click(&mut self, kind: Click) {
+        let much = times(&self.told, "menu") * if self.hushed { 1.0 / HUSHED } else { 1.0 };
+        let now = self.now;
+        if let Some(nature) = &mut self.nature {
+            nature.bench_click(kind, much, now);
+        }
+    }
+
     pub fn swing(&mut self, fast: f32, weight: f32) {
         if let Some(nature) = &mut self.nature {
             nature.bench_swing(fast, weight, times(&self.told, "whoosh"));
@@ -1714,7 +1735,7 @@ impl<C: BaseAudioContext> Synth<C> {
 
     pub fn set_volume(&mut self, volume: f32) {
         self.volume = volume;
-        let hushed = if self.hushed { 0.35 } else { 1.0 };
+        let hushed = if self.hushed { HUSHED } else { 1.0 };
         self.out.gain().set_target_at_time(volume * volume * hushed, self.now, 0.25);
     }
 
