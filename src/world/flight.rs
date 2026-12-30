@@ -12,9 +12,31 @@ pub const CRUISE: f32 = 17.0;
 pub const FASTEST: f32 = 38.0;
 /// The same with the switch `ship_dash`: 220 km/h.
 pub const SURGE: f32 = 61.0;
-/// A barrel roll: seconds once round, metres to the side, and so high up at least.
-const ROLL: f32 = 0.9;
-const ASIDE: f32 = 6.0;
+
+/// What one feels flying her, all in one place so that it can be tried while the game runs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Feels {
+    /// How fast she goes in a hurry, metres a second.
+    pub hurry: f32,
+    /// How hard the burner pushes.
+    pub push: f32,
+    /// A barrel roll: seconds once round, and metres to the side.
+    pub roll: f32,
+    pub aside: f32,
+    /// How far the horizon tips in a roll seen from behind her, and how much wider one sees at full speed, in radians.
+    pub tips: f32,
+    pub wider: f32,
+    /// Metres the eye falls back behind her while the burner pushes.
+    pub back: f32,
+}
+
+impl Default for Feels {
+    fn default() -> Self {
+        Self { hurry: SURGE, push: 0.75, roll: 0.9, aside: 6.0, tips: 0.52, wider: 0.157, back: 2.0 }
+    }
+}
+
+/// So high up at least she rolls.
 const ROLLS_FROM: f32 = 5.0;
 const ASTERN: f32 = 6.0;
 const CLIMB: f32 = 8.0;
@@ -69,6 +91,7 @@ pub struct Craft {
     next: f32,
     /// Something was in the way: the rest of it goes round on the spot.
     held: bool,
+    pub feels: Feels,
 }
 
 /// What the pilot asks for. All zero, with nobody aboard.
@@ -143,6 +166,7 @@ impl Craft {
             rolled: 0.0,
             next: 0.0,
             held: false,
+            feels: Feels::default(),
         }
     }
 
@@ -175,7 +199,7 @@ impl Craft {
 
     /// 1 when the burner pushes her as fast as she goes; never without the switch.
     pub fn dash(&self) -> f32 {
-        self.burn * smooth(FASTEST + 1.0, SURGE - 3.0, self.vel.length())
+        self.burn * smooth(FASTEST + 1.0, (self.feels.hurry - 3.0).max(FASTEST + 2.0), self.vel.length())
     }
 
     fn roll(&mut self, asked: f32, high: f32, dt: f32) {
@@ -190,9 +214,9 @@ impl Craft {
             return;
         }
         let was = smooth(0.0, 1.0, self.rolled);
-        self.rolled = (self.rolled + dt / ROLL).min(1.0);
+        self.rolled = (self.rolled + dt / self.feels.roll).min(1.0);
         if self.footing == Footing::Air && !self.held {
-            self.pos += self.way() * Vec3::X * self.rolling * ASIDE * (smooth(0.0, 1.0, self.rolled) - was);
+            self.pos += self.way() * Vec3::X * self.rolling * self.feels.aside * (smooth(0.0, 1.0, self.rolled) - was);
         }
         if self.rolled >= 1.0 {
             let next = if self.footing == Footing::Air && high > ROLLS_FROM { self.next } else { 0.0 };
@@ -238,14 +262,14 @@ impl Craft {
         match self.footing {
             Footing::Air => {
                 let top = match (helm.hurry, helm.swift) {
-                    (true, true) => SURGE,
+                    (true, true) => self.feels.hurry,
                     (true, false) => FASTEST,
                     _ => CRUISE,
                 };
                 let goal = if helm.ahead > 0.0 { top * helm.ahead } else { ASTERN * helm.ahead };
                 let pull = match (goal > along, helm.swift) {
                     // It comes with the flame, and is felt.
-                    (true, true) if helm.hurry => 0.75 + 0.75 * self.burn,
+                    (true, true) if helm.hurry => 0.75 + self.feels.push * self.burn,
                     (false, true) if along > CRUISE => 0.6,
                     (true, _) => 0.75,
                     (false, _) => 0.85,
@@ -440,7 +464,7 @@ mod tests {
             assert!((c.attitude() * Vec3::Y).y < -0.95 && c.whirl() * way > 0.95, "on her back half way");
             fly(&mut c, ahead, None, None, 0.6);
             assert!(c.whirl() == 0.0 && (c.attitude() * Vec3::Y).y > 0.99);
-            assert!((c.pos.x - side - way * ASIDE).abs() < 0.2 && (c.pos.y - high).abs() < 0.1 && c.heading.abs() < 0.01, "{:?}", c.pos);
+            assert!((c.pos.x - side - way * Feels::default().aside).abs() < 0.2 && (c.pos.y - high).abs() < 0.1 && c.heading.abs() < 0.01, "{:?}", c.pos);
         }
     }
 
@@ -453,7 +477,7 @@ mod tests {
         fly(&mut c, manned(), None, None, 0.8);
         assert!(c.whirl() > 0.5);
         fly(&mut c, manned(), None, None, 0.8);
-        assert!(c.whirl() == 0.0 && (c.pos.x - 2.0 * ASIDE).abs() < 0.2, "{:?}", c.pos);
+        assert!(c.whirl() == 0.0 && (c.pos.x - 2.0 * Feels::default().aside).abs() < 0.2, "{:?}", c.pos);
         let mut low = aloft(1.0 + ROLLS_FROM - 0.5);
         low.step(&Helm { roll: 1.0, ..manned() }, Some(FLAT), None, DT);
         assert!(low.whirl() == 0.0 && low.pos.x == 0.0);
