@@ -209,7 +209,7 @@ impl Guest for Plays {
         let over = told.over.load(Acquire);
         if over != self.over {
             self.over = over;
-            (self.fades, self.rises) = (player.sounds().then_some(1.0), false);
+            (self.fades, self.rises) = (player.sounds().then_some(self.fades.unwrap_or(1.0)), false);
         }
         if struck != self.struck {
             (self.struck, self.missed) = (struck, struck);
@@ -322,7 +322,7 @@ pub struct Bench {
 impl Bench {
     /// Loads all its sounds: not for the sound card's thread, nor for the one of the pictures.
     pub fn new(engine: &mut Control, rate: f32, seed: u32) -> Result<Self, String> {
-        let told: [Arc<Told>; ALL.len()] = Default::default();
+        let told: [Arc<Told>; ALL.len()] = std::array::from_fn(|_| Arc::default());
         let mut ids = Vec::new();
         for (n, (made, told)) in ALL.iter().zip(&told).enumerate() {
             let plays = Plays::new(rate, seed.wrapping_add(n as u32 * 7919), made, told.clone());
