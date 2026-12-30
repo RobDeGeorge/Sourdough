@@ -37,8 +37,10 @@ jobs:
       - if: failure()
         shell: bash
         run: |
+          set +e +o pipefail   # a search that finds nothing is no fault
           [ -f out.txt ] || exit 0
           say() { python3 -c 'import sys; t=sys.stdin.read()[:3500]; t and print("::error::"+t.replace("%","%25").replace("\r","").replace("\n","%0A"))'; }
           grep -E '^test .*FAILED|^test result' out.txt | say
           grep -A12 -E '^error' out.txt | head -80 | say
           grep -A4 -E "panicked at" out.txt | head -80 | say
+          true
