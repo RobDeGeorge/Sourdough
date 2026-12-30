@@ -71,6 +71,28 @@ fn a_box_rings_as_long_as_the_formula_says() {
     assert!(room.open == 0.0 && (room.path / (4.0 * volume / surface) - 1.0).abs() < 0.15, "{room:?}");
 }
 
+/// A cave: rock all round and a mouth of two by two and a half metres. It rings as a room of its size, less what goes out there.
+#[test]
+fn a_cave_with_a_mouth_still_rings() {
+    let r = Material::ROCK;
+    let world = Boxes(vec![
+        ([-9.0, -1.0, -9.0], [9.0, 0.0, 9.0], r),
+        ([-9.0, 6.0, -9.0], [9.0, 7.0, 9.0], r),
+        ([-6.0, 0.0, -9.0], [-5.0, 6.0, 9.0], r),
+        ([-5.0, 0.0, -7.0], [5.0, 6.0, -6.0], r),
+        ([-5.0, 0.0, 6.0], [5.0, 6.0, 7.0], r),
+        ([5.0, 0.0, -6.0], [6.0, 6.0, -1.0], r),
+        ([5.0, 0.0, 1.0], [6.0, 6.0, 6.0], r),
+        ([5.0, 2.5, -1.0], [6.0, 6.0, 1.0], r),
+    ]);
+    let room = listen(&world, [-1.0, 1.7, 1.0], [2.0, 1.5, -3.0], 200).room();
+    let (volume, surface, mouth) = (720.0f32, 504.0f32, 5.0f32);
+    let takes = (surface - mouth) * -(1.0 - r.swallows[1]).ln() + mouth;
+    let (loud, long) = ((16.0 * std::f32::consts::PI / takes).sqrt(), 13.8155 * 4.0 * volume / (AIR * takes));
+    let db = 20.0 * (room.level[1] / loud).log10();
+    assert!(db.abs() < 2.5 && (room.decay[1] / long - 1.0).abs() < 0.3, "{db} dB beside the formula, {long} s by it, {room:?}");
+}
+
 #[test]
 fn an_open_field_has_no_tail() {
     let world = Boxes(vec![([-500.0, -1.0, -500.0], [500.0, 0.0, 500.0], Material::GRASS)]);

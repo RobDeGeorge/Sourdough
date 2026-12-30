@@ -274,6 +274,8 @@ pub struct Tracer {
     curve: Vec<([f64; 3], f64)>,
     open: f64,
     volume: f64,
+    /// How far it was to the walls, all told.
+    walls: f64,
     path: f64,
     first: f64,
     count: u64,
@@ -314,6 +316,7 @@ impl Tracer {
             curve: vec![([0.0; 3], 0.0); STEPS],
             open: 0.0,
             volume: 0.0,
+            walls: 0.0,
             path: 0.0,
             first: 0.0,
             count: 0,
@@ -402,7 +405,7 @@ impl Tracer {
             w.curve.clear();
         }
         self.curve.fill(([0.0; 3], 0.0));
-        (self.open, self.volume, self.path, self.first, self.count) = (0.0, 0.0, 0.0, 0.0, 0);
+        (self.open, self.volume, self.walls, self.path, self.first, self.count) = (0.0, 0.0, 0.0, 0.0, 0.0, 0);
         self.seen.clear();
         self.at = 0;
         for f in &mut self.follow {
@@ -429,7 +432,10 @@ impl Tracer {
         if first {
             self.first += 1.0;
             // how much air there is round the ear: exact where every wall can be seen from it
-            self.volume += (far.min(120.0) as f64).powi(3);
+            if met.is_some() {
+                self.volume += (far.min(120.0) as f64).powi(3);
+                self.walls += far.min(120.0) as f64;
+            }
             self.open += met.is_none() as u8 as f64;
         }
         self.walks[i].first = false;
@@ -487,7 +493,7 @@ impl Tracer {
                 *count += 1.0;
             }
         }
-        for x in [&mut self.open, &mut self.volume, &mut self.first] {
+        for x in [&mut self.open, &mut self.volume, &mut self.walls, &mut self.first] {
             *x *= keep;
         }
         self.walks[i].bounces = BOUNCES;
@@ -498,7 +504,11 @@ impl Tracer {
         if self.first < 1.0 || self.curve[0].1 < 1.0 {
             return Room::default();
         }
-        let volume = self.volume / self.first * std::f64::consts::PI * 4.0 / 3.0;
+        // What looks out at the mouth of a cave does not make the cave a hall: the air out there is not what rings. It counts as
+        // twice as far as the walls are. The more is open, the less of it comes round to the ear again.
+        let shut = (1.0 - self.open / self.first).max(0.0);
+        let mouth = self.open * (2.0 * self.walls / (self.first - self.open).max(1.0)).powi(3);
+        let volume = (self.volume + mouth) / self.first * std::f64::consts::PI * 4.0 / 3.0;
         let (mut decay, mut level) = ([0.0; 3], [0.0; 3]);
         for band in 0..3 {
             // a straight line through the logarithm, for as long as there is enough to go by
@@ -526,7 +536,7 @@ impl Tracer {
             if slope.is_finite() && slope < -1e-3 {
                 decay[band] = (13.8155 / -slope).min(20.0) as f32;
             }
-            level[band] = (4.0 * std::f64::consts::PI * AIR as f64 * sum / volume.max(1.0)).sqrt() as f32;
+            level[band] = (4.0 * std::f64::consts::PI * AIR as f64 * sum / volume.max(1.0)).sqrt() as f32 * (shut * shut) as f32;
         }
         Room { decay, level, path: (self.path / self.count.max(1) as f64) as f32, open: (self.open / self.first) as f32 }
     }
