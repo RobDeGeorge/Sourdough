@@ -24,7 +24,7 @@ use super::loose::Hands;
 use super::origin::Origin;
 use super::painted::Painted;
 use super::postures::Ladder;
-use super::{camp, collision, pseudo_rand, yard};
+use super::{camp, pseudo_rand, yard};
 use crate::area::{CurrentArea, InArea};
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::ToUi;
@@ -77,6 +77,29 @@ const UP: [(f32, Vec3); 5] = [
 const LAMPLIT: RenderLayers = RenderLayers::layer(12);
 /// The floor is uneven, and lower than `FLOOR` where they stand.
 const SUNK: f32 = -0.035;
+
+/// Where the middle of somebody who crawls through the cleft may be: z, the least x and the most, and the floor above `BOTTOM`.
+/// The rock there has ledges at the height of a step, and whoever got up on one was wedged below the roof and never came out
+/// again (note 111). So what one touches in there is smooth, and lies within the rock one sees.
+const CLEFT: [[f32; 4]; 12] = [
+    [8.10, -0.72, 0.10, 0.0],
+    [8.45, -0.64, -0.20, 0.0],
+    [8.80, -0.66, -0.30, 0.08],
+    [9.05, -0.78, -0.42, 0.14],
+    [9.30, -0.96, -0.52, 0.20],
+    [9.55, -1.14, -0.58, 0.24],
+    [9.80, -1.42, -0.78, 0.16],
+    [10.10, -1.80, -1.05, 0.04],
+    [10.35, -2.60, -1.25, 0.0],
+    [10.60, -3.20, -1.35, 0.0],
+    [10.80, -3.20, -1.60, 0.0],
+    [11.00, -2.70, -2.00, 0.0],
+];
+const BOTTOM: f32 = -3.64;
+/// Room for who crouches, none to stand up.
+const OVERHEAD: f32 = 1.32;
+/// From here on the rock itself is only seen.
+const SMOOTH: f32 = 8.45;
 /// The lamp stands on the first.
 const BARRELS: [(&str, Vec3, f32, bool); 6] = [
     ("Porch_Barrel", Vec3::new(-1.45, SUNK, 0.96), 0.4, false),
@@ -349,8 +372,9 @@ fn set_down(
         let name = node.name.as_str();
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             if name == "Cellar_Shell" {
-                if let Some(shell) = meshes.get(&part.mesh).and_then(|m| collision::collider(None, m)) {
+                if let Some(shell) = meshes.get(&part.mesh).and_then(rock) {
                     commands.spawn((Name::new("Cellar_Shell"), RigidBody::Static, shell, node.transform, ChildOf(whole)));
+                    commands.spawn((Name::new("Cellar_Cleft"), RigidBody::Static, cleft(), Transform::default(), ChildOf(whole)));
                 }
                 // It alone stands in the lamp's light, for all of the rock.
                 if let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) {
@@ -424,8 +448,7 @@ fn set_down(
     let pane = lantern.named_materials.get("Lantern_Glass").and_then(|m| glass.get(&m.id())).cloned();
     let light = camp::light_as(&mut commands, &mut painted, lamp, LAMP, Vec3::new(0.0, -0.18, 0.0), [None, pane], (camp::LUMENS * 5.0, 9.0));
     commands.entity(light).insert(LAMPLIT.union(&FIRELIT));
-    // Nobody but him gets into the cleft.
-    commands.spawn((Name::new("Cellar_Cleft"), RigidBody::Static, Collider::cuboid(1.8, 2.4, 0.3), Transform::from_xyz(-0.75, FLOOR + 1.2, 9.0), ChildOf(whole)));
+    // The cleft is open: 0.8 m wide and 1.3 high at its narrowest, so whoever crouches gets in after him (note 111).
     den.at = Some(middle);
     info!("cellar: the floor sees {sky:.2} of the sky");
     info!("cellar: under {middle:.2}, its lamp {:.2} above the tower's floor", top + 0.1);
@@ -678,9 +701,115 @@ fn drips(time: Res<Time>, den: Res<Den>, ear: Single<&Transform, With<PlayerCame
     ui.write(super::hearing::happens(&ear, "drip", at, 0.8, 4.0));
 }
 
+/// The rock one can touch: all but the cleft.
+fn rock(mesh: &Mesh) -> Option<Collider> {
+    let points: Vec<Vec3> = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.iter().map(|p| Vec3::from(*p)).collect();
+    let all: Vec<u32> = mesh.indices()?.iter().map(|i| i as u32).collect();
+    let faces = all.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).filter(|t| t.iter().any(|&i| points[i as usize].z <= SMOOTH)).collect();
+    Some(Collider::trimesh(points, faces))
+}
+
+/// The cleft and the hollow behind it, as smooth as a pipe: floor, sides, roof and the end.
+fn cleft() -> Collider {
+    let wide = crate::player::motion::BODY_RADIUS + 0.02;
+    let mut points = Vec::new();
+    let mut faces: Vec<[u32; 3]> = Vec::new();
+    let last = CLEFT[CLEFT.len() - 1];
+    let end = [last[0] + wide, last[1], last[2], last[3]];
+    for [z, least, most, up] in CLEFT.into_iter().chain([end]) {
+        let (a, b, low) = (least - wide, most + wide, BOTTOM + up);
+        points.extend([Vec3::new(a, low, z), Vec3::new(b, low, z), Vec3::new(b, low + OVERHEAD, z), Vec3::new(a, low + OVERHEAD, z)]);
+    }
+    let rings = points.len() as u32 / 4;
+    for ring in 0..rings - 1 {
+        for side in 0..4 {
+            let (a, b) = (ring * 4 + side, ring * 4 + (side + 1) % 4);
+            faces.extend([[a, b, b + 4], [a, b + 4, a + 4]]);
+        }
+    }
+    let shut = (rings - 1) * 4;
+    faces.extend([[shut, shut + 1, shut + 2], [shut, shut + 2, shut + 3]]);
+    Collider::trimesh(points, faces)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rock of the model as the game reads it.
+    fn shell() -> Mesh {
+        let raw = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(MODEL)).unwrap();
+        let long = u32::from_le_bytes(raw[12..16].try_into().unwrap()) as usize;
+        let told: serde_json::Value = serde_json::from_slice(&raw[20..20 + long]).unwrap();
+        let bytes = &raw[28 + long..];
+        let number = |v: &serde_json::Value| v.as_u64().unwrap_or(0) as usize;
+        let node = told["nodes"].as_array().unwrap().iter().find(|n| n["name"] == "Cellar_Shell").unwrap();
+        assert!(["translation", "rotation", "scale", "matrix"].iter().all(|k| node.get(k).is_none()), "it stands as it is drawn");
+        let part = &told["meshes"][number(&node["mesh"])]["primitives"][0];
+        let read = |which: &serde_json::Value| {
+            let of = &told["accessors"][number(which)];
+            let view = &told["bufferViews"][number(&of["bufferView"])];
+            (number(&view["byteOffset"]) + number(&of["byteOffset"]), number(&of["count"]), number(&of["componentType"]), number(&view["byteStride"]))
+        };
+        let (from, count, _, stride) = read(&part["attributes"]["POSITION"]);
+        let float = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let points: Vec<[f32; 3]> = (0..count).map(|i| [0, 4, 8].map(|k| float(from + i * stride.max(12) + k))).collect();
+        let (from, count, kind, _) = read(&part["indices"]);
+        let wide = if kind == 5123 { 2 } else { 4 };
+        let order = (0..count).map(|i| (0..wide).map(|k| (bytes[from + i * wide + k] as u32) << (8 * k)).sum()).collect();
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points).with_inserted_indices(Indices::U32(order))
+    }
+
+    /// Note 111: whoever crouches gets in and always out again, from wherever they are, slowly and fast.
+    #[test]
+    fn nobody_is_shut_in_the_cleft() {
+        use crate::player::motion::{Solids, advance, low_collider, tests::world};
+        use bevy::ecs::system::RunSystemOnce;
+        use std::time::Duration;
+        let set = |shape: Collider| (shape, Transform::from_xyz(0.0, 10.0, 0.0));
+        let mut app = world([set(rock(&shell()).unwrap()), set(cleft())]);
+        let go = move |query: MoveAndSlide| {
+            let (shape, filter) = (low_collider(), SpatialQueryFilter::default());
+            let solids = Solids { query: &query, shape: &shape, filter: &filter };
+            let into = [Vec2::new(-0.60, 7.82), Vec2::new(-0.45, 8.6), Vec2::new(-0.85, 9.4), Vec2::new(-1.45, 10.1), Vec2::new(-2.2, 10.6)];
+            let out: Vec<Vec2> = into.iter().rev().skip(1).copied().chain([Vec2::new(-0.17, 7.1)]).collect();
+            let mut ways = Vec::new();
+            for from in [Vec2::new(-0.17, 7.0), Vec2::new(-1.1, 6.6), Vec2::new(0.8, 6.8)] {
+                ways.push((from, into.to_vec()));
+            }
+            // From each corner of the hollow and of the passage.
+            for [z, least, most, _] in CLEFT {
+                for x in [least + 0.02, (least + most) / 2.0, most - 0.02] {
+                    let on: Vec<Vec2> = out.iter().copied().filter(|p| p.y < z - 0.1).collect();
+                    ways.push((Vec2::new(x, z), on));
+                }
+            }
+            let mut wrong = Vec::new();
+            for (from, way) in &ways {
+                for (pace, rate) in [(1.0, 60.0), (2.2, 60.0), (2.2, 200.0), (4.6, 15.0)] {
+                    let floor = 10.0 + BOTTOM + 0.3;
+                    let mut m = Motion::standing_at(Vec3::new(from.x, floor, from.y));
+                    m.crouch();
+                    let tick = Duration::from_secs_f32(1.0 / rate);
+                    for (i, to) in way.iter().enumerate() {
+                        let mut left = (8.0 * rate) as usize;
+                        while m.pos.xz().distance(*to) > 0.25 && left > 0 {
+                            let wish = (*to - m.pos.xz()).normalize() * pace;
+                            advance(&mut m, &solids, Vec3::new(wish.x, 0.0, wish.y), false, tick);
+                            left -= 1;
+                        }
+                        if left == 0 {
+                            wrong.push(format!("from {from:.2} at {pace} m/s, {rate} a second: before {i} of {}, {to:.2}, feet at {:.2}", way.len(), m.feet() - Vec3::Y * 10.0));
+                            break;
+                        }
+                    }
+                }
+            }
+            (ways.len() * 4, wrong)
+        };
+        let (all, wrong) = app.world_mut().run_system_once(go).unwrap();
+        assert!(wrong.is_empty(), "{} of {all} stuck:\n{}", wrong.len(), wrong.join("\n"));
+    }
 
     #[test]
     fn the_way_down_ends_on_the_floor_and_the_way_up_beside_the_hole() {
