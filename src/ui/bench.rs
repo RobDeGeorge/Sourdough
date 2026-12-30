@@ -416,7 +416,7 @@ impl Bench {
             told.goes.store(runs && much > 0.0, Release);
         }
         // It burns behind her, for whoever is in her as for all others.
-        let level = ALL[BURNER].level * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 };
+        let level = ALL[BURNER].level * if e.louder.is_finite() { (1.0 + e.louder).clamp(0.0, 2.5) } else { 1.0 } * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 };
         let place = if e.inside || e.way.iter().any(|v| !v.is_finite()) { Place::everywhere().volume(loud(level)) } else { somewhere(e.way, 0.5, level, 16000.0) };
         engine.place(self.ids[BURNER], place);
         self.told[BURNER].goes.store(runs && e.boost, Release);

@@ -29,9 +29,25 @@ pub struct Feel {
 }
 
 impl Feel {
-    #[allow(dead_code)] // the first number to use it comes with the ship
     pub fn get(&self, name: &str, usual: f32) -> f32 {
         self.moved.get(name).copied().or(self.file.get(name).map(|l| l.now)).unwrap_or(usual)
+    }
+
+    /// For a number that has a file of its own: that one counts until it is moved on the page.
+    pub fn over(&self, name: &str, own: f32) -> f32 {
+        self.moved.get(name).copied().unwrap_or(own)
+    }
+
+    #[cfg(test)]
+    pub fn of_the_file() -> Self {
+        let mut feel = Self::default();
+        feel.take(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/feel.json")).unwrap()).unwrap();
+        feel
+    }
+
+    #[cfg(test)]
+    pub fn came_as(&self, name: &str) -> Option<f32> {
+        self.file.get(name).map(|l| l.now)
     }
 
     fn put(&mut self, name: &str, to: f32) {
@@ -128,7 +144,6 @@ mod tests {
 
     #[test]
     fn the_file_can_be_read() {
-        let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/feel.json")).unwrap();
-        Feel::default().take(&text).unwrap();
+        assert!(!Feel::of_the_file().file.is_empty());
     }
 }

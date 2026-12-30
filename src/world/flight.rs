@@ -5,6 +5,7 @@
 //! She is easy on purpose. Let go of everything and she stops and hangs there;
 //! come down as hard as you like and she catches herself at the end.
 
+use crate::feel::Feel;
 use bevy::prelude::*;
 
 /// Metres a second: ahead, ahead in a hurry, backwards, up, down.
@@ -33,6 +34,23 @@ pub struct Feels {
 impl Default for Feels {
     fn default() -> Self {
         Self { hurry: SURGE, push: 0.75, roll: 0.9, aside: 6.0, tips: 0.52, wider: 0.157, back: 2.0 }
+    }
+}
+
+impl Feels {
+    /// As they stand in `feel.json`, or were moved on the Dev page.
+    pub fn of(feel: &Feel) -> Self {
+        let own = Self::default();
+        let get = |name: &str, usual| feel.get(&format!("ship.{name}"), usual);
+        Self {
+            hurry: get("hurry", own.hurry),
+            push: get("push", own.push),
+            roll: get("roll", own.roll),
+            aside: get("aside", own.aside),
+            tips: get("tips", own.tips),
+            wider: get("wider", own.wider),
+            back: get("back", own.back),
+        }
     }
 }
 
@@ -480,6 +498,12 @@ impl Craft {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_file_of_numbers_says_what_the_ship_came_with() {
+        assert_eq!(Feels::of(&Feel::of_the_file()), Feels::default());
+        assert_eq!(Feels::of(&Feel::default()), Feels::default());
+    }
 
     const DT: f32 = 1.0 / 64.0;
     const FLAT: Rest = Rest { height: 1.0, up: Vec3::Y };

@@ -17,7 +17,7 @@ use super::boat::BOAT;
 use super::grove::Growing;
 use super::timber::{self, Timber};
 use super::day::Now;
-use super::flight::{CRUISE, Craft, EDGE, FASTEST, Felt, Footing, Helm, Rest};
+use super::flight::{CRUISE, Craft, EDGE, FASTEST, Feels, Felt, Footing, Helm, Rest};
 use super::lights::SHADOW_ONLY;
 use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
@@ -28,6 +28,7 @@ use super::water::Sea;
 use super::{Bubbles, Dust, Splash, Spray, Stir, pseudo_rand};
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
+use crate::feel::Feel;
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, HALF_HEIGHT, MOVABLE, Motion};
@@ -632,7 +633,7 @@ fn board(
 
 fn fly(
     time: Res<Time>,
-    (mut aboard, switches): (ResMut<Aboard>, Res<Switches>),
+    (mut aboard, switches, feel): (ResMut<Aboard>, Res<Switches>, Option<Res<Feel>>),
     intent: Res<PlayerIntent>,
     space: SpatialQuery,
     sea: Sea,
@@ -661,6 +662,9 @@ fn fly(
         let cold = !mine && ship.craft.footing == Footing::Ground && ship.craft.power < 0.01 && ship.craft.sag.abs() < 0.001;
         let water = sea.surface(ship.craft.pos);
         // Round the island there is sea bed for twice as far.
+        if mine && let Some(feel) = &feel {
+            ship.craft.feels = Feels::of(feel);
+        }
         ship.craft.edge = if area.def.tiles && switches.on("ship_dives") { FAR_OUT } else { EDGE };
         // Parked and cold, she needs looking after only when the sea comes in.
         let rest = footing(&space, me, &ship.craft, 260.0);
@@ -1098,7 +1102,7 @@ fn smooth(t: f32) -> f32 {
 /// What the page needs for her sound and for the line at the bottom.
 fn report(
     time: Res<Time>,
-    (aboard, intent): (Res<Aboard>, Res<PlayerIntent>),
+    (aboard, intent, feel): (Res<Aboard>, Res<PlayerIntent>, Option<Res<Feel>>),
     view: Res<Outlook>,
     camera: Single<&Transform, With<PlayerCamera>>,
     ships: Query<(Entity, &Ship)>,
@@ -1132,6 +1136,7 @@ fn report(
         aboard: mine,
         inside: mine && view.behind < 1.0,
         boost: c.boost && !*quiet,
+        louder: feel.map_or(1.0, |f| f.get("ship.burner_loud", 1.0)) - 1.0,
         throttle: if mine { intent.travel.z } else { 0.0 },
         roll: c.whirl(),
     });
