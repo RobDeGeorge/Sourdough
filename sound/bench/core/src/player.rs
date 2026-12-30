@@ -42,6 +42,11 @@ struct Over {
     now: f32,
     pitch: f32,
     delay: f32,
+    every: f32,
+    loose: f32,
+    roam: f32,
+    /// Where it is heard, left to right, and where it was a moment ago.
+    side: [f32; 2],
     /// Seconds until it begins, and how loud.
     waits: Option<(f32, f32, f32)>,
     /// What goes on by itself on a sound that does not is let go with it, in so many seconds.
@@ -52,6 +57,8 @@ pub struct Player {
     over: Vec<Over>,
     /// How it was started last.
     struck: (f32, f32),
+    /// It was started, goes on by itself, and has not been let go.
+    going: bool,
     rate: f32,
     rng: Rng,
     voices: Vec<Voice>,
@@ -103,6 +110,7 @@ impl Player {
         Self {
             over: Vec::new(),
             struck: (0.0, 1.0),
+            going: false,
             rate,
             rng: Rng::new(seed),
             voices: (0..voices.clamp(1, 16)).map(|_| voice()).collect(),
@@ -159,14 +167,21 @@ impl Player {
             // What lay there already goes on sounding, wherever in the pile it lies now.
             let mut o = match old.iter().position(|o| o.name == s.sound.name) {
                 Some(i) => old.remove(i),
-                None => Over { name: s.sound.name.clone(), player: Self::with_voices(self.rate, self.rng.bits(), self.voices.len()), on: false, level: 0.0, now: 0.0, pitch: 0.0, delay: 0.0, waits: None, lasts: None },
+                None => Over { name: s.sound.name.clone(), player: Self::with_voices(self.rate, self.rng.bits(), 3), on: false, level: 0.0, now: 0.0, pitch: 0.0, delay: 0.0, every: 0.0, loose: 0.0, roam: 0.0, side: [0.0; 2], waits: None, lasts: None },
             };
             o.player.load(&s.sound);
-            let came = s.on && !o.on;
+            let came = s.on && (!o.on || (s.every > 0.0) != (o.every > 0.0));
+            // Asked to come more often: not only after the long wait it had begun.
+            if s.every > 0.0 && s.every < o.every && let Some((left, ..)) = &mut o.waits {
+                *left = left.min(s.every);
+            }
+            (o.every, o.loose, o.roam) = (s.every, s.loose, s.roam);
             (o.on, o.level, o.pitch, o.delay) = (s.on, db(s.level), s.pitch, s.delay);
             if came {
                 o.now = o.level;
-                if going && o.player.goes_on() {
+                if going && o.every > 0.0 {
+                    o.waits = Some((0.2, self.struck.0 + o.pitch, self.struck.1));
+                } else if going && o.player.goes_on() {
                     o.player.start(self.struck.0 + o.pitch, self.struck.1);
                 }
             } else if !o.on {
@@ -242,9 +257,13 @@ impl Player {
             oldest.map_or(0, |(i, _)| i)
         });
         self.struck = (semitones, loud);
-        let lasts = if self.goes_on() { None } else { Some(self.now[W::hold as usize]) };
+        self.going = self.goes_on();
+        let rng = &mut self.rng;
+        let lasts = if self.going { None } else { Some(self.now[W::hold as usize]) };
         for o in self.over.iter_mut().filter(|o| o.on) {
-            o.waits = Some((o.delay, semitones + o.pitch, loud));
+            // What comes again does not all come at once at the start.
+            let first = if self.going && o.every > 0.0 { o.every * o.loose * rng.roll() } else { 0.0 };
+            o.waits = Some((o.delay + first, semitones + o.pitch, loud));
             o.lasts = lasts.filter(|_| o.player.goes_on()).map(|s| s + o.delay);
         }
         let (rng, k, v) = (&mut self.rng, &self.now, &mut self.voices[at]);
@@ -272,7 +291,7 @@ impl Player {
     /// Lets go: it dies away as its releases say.
     pub fn stop(&mut self) {
         self.voices.iter_mut().for_each(|v| v.held = false);
-        let going = self.goes_on();
+        let going = std::mem::take(&mut self.going);
         for o in &mut self.over {
             o.player.stop();
             if going {
@@ -285,6 +304,7 @@ impl Player {
     pub fn cut(&mut self) {
         self.voices.iter_mut().for_each(|v| v.on = false);
         self.effects.clear();
+        self.going = false;
         (self.quiet, self.at, self.cut_off) = (1e9, BLOCK, [0.0; 2]);
         for o in &mut self.over {
             (o.waits, o.lasts) = (None, None);
@@ -329,8 +349,20 @@ impl Player {
             if let Some((left, semitones, loud)) = &mut o.waits {
                 *left -= long;
                 if *left <= 0.0 {
-                    o.player.start(*semitones, *loud);
-                    o.waits = None;
+                    let by = 1.0 - 0.65 * o.loose * if o.every > 0.0 { self.rng.roll() } else { 0.0 };
+                    o.player.start(*semitones, *loud * by);
+                    o.side[0] = o.roam * self.rng.bi();
+                    if !o.player.sounds() {
+                        o.side[1] = o.side[0];
+                    }
+                    if self.going && o.every > 0.0 {
+                        if o.player.goes_on() {
+                            o.lasts = Some(o.player.want[W::hold as usize]);
+                        }
+                        *left = (o.every * (1.0 + 0.9 * o.loose * self.rng.bi())).max(0.03);
+                    } else {
+                        o.waits = None;
+                    }
                 }
             }
             if let Some(left) = &mut o.lasts {
@@ -349,10 +381,15 @@ impl Player {
             o.player.render(&mut l, &mut r);
             let was = o.now;
             o.now += (o.level - o.now) * 0.12;
+            let side = o.side[1];
+            o.side[1] += (o.side[0] - side) * 0.05;
             for i in 0..BLOCK {
                 let by = was + (o.now - was) * i as f32 / BLOCK as f32;
-                self.out[0][i] += l[i] * by;
-                self.out[1][i] += r[i] * by;
+                let side = side + (o.side[1] - side) * i as f32 / BLOCK as f32;
+                // To one side: that ear keeps it, and gets some of the other's.
+                let (a, b) = (l[i] * by, r[i] * by);
+                self.out[0][i] += a * (1.0 - side.max(0.0)) + b * (-side).max(0.0) * 0.5;
+                self.out[1][i] += b * (1.0 + side.min(0.0)) + a * side.max(0.0) * 0.5;
             }
         }
         if any {

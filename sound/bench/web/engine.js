@@ -62,7 +62,7 @@ export class Core {
     if (wrong) throw new Error(this.#read(wrong));
   }
   /** One round of a wave, 256 samples. */
-  wave(table, place, warp, by) { return new Float32Array(this.x.memory.buffer, this.x.picture(table, place, warp, by), 256).slice(); }
+  wave(table, place, warp, by) { const at = this.x.picture(table, place, warp, by); /* The memory may have grown just now: only then is it asked for. */ return new Float32Array(this.x.memory.buffer, at, 256).slice(); }
   /** The value of a knob in a sound, as a number. */
   value(sound, id) {
     const k = this.by[id], v = sound.knobs?.[id] ?? k.default;

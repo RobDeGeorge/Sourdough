@@ -145,6 +145,32 @@ fn many_at_once_make_no_click() {
     assert!(step < 0.02, "a step of {step}");
 }
 
+/// Drips over a bed: they come again and again, never quite alike, and stop with it.
+#[test]
+fn what_comes_again_comes_until_let_go() {
+    let text = r#"{"name":"bed","knobs":{"loops":"yes","1.kind":"noise","1.level":-60,"1.sustain":1},
+        "stack":[{"every":0.5,"loose":0.6,"roam":1,"sound":{"name":"drip","knobs":{"1.kind":"tone","1.shape":0,"1.pitch":900,"1.decay":0.05}}}]}"#;
+    let mut p = Player::new(RATE, 5);
+    p.load(&Patch::read(text).unwrap());
+    let (mut l, mut r, mut drips, mut quiet) = ([0.0; 480], [0.0; 480], Vec::with_capacity(2000), true);
+    let before = ASKED.get();
+    p.start(0.0, 1.0);
+    for n in 0..2000 {
+        p.render(&mut l, &mut r);
+        let (a, b) = [&l, &r].map(|s| s.iter().fold(0f32, |m, x| m.max(x.abs()))).into();
+        if quiet && a.max(b) > 0.02 {
+            drips.push((n, a / (a + b)));
+        }
+        quiet = a.max(b) < 0.01;
+    }
+    assert!((25..60).contains(&drips.len()), "{} in 20 s", drips.len());
+    assert!(drips.iter().any(|d| d.1 > 0.65) && drips.iter().any(|d| d.1 < 0.35), "left and right");
+    p.stop();
+    hears(&mut p, 2.0);
+    assert!(!p.sounds());
+    assert_eq!(ASKED.get(), before);
+}
+
 const PILE: &str = r#"{"name":"low","knobs":{"1.kind":"tone","1.shape":0,"1.pitch":100,"1.decay":0.1},
     "stack":[{"delay":0.5,"level":-6,"sound":{"name":"high","knobs":{"1.kind":"tone","1.shape":0,"1.pitch":2000,"1.decay":0.1}}}]}"#;
 

@@ -1,4 +1,5 @@
 //! What is done to the whole sound: tone, grit, flanger, echo, room, and the ceiling at the end.
+use crate::bus::Bus;
 use crate::dsp::{Line, Push, Smear, Svf, SvfSet, sine};
 use crate::knobs::W;
 use crate::layer::{BLOCK, Block};
@@ -10,6 +11,7 @@ const LONG: [f32; LINES] = [29.7, 37.1, 41.1, 43.7, 53.3, 59.9, 67.7, 73.1];
 const SMEAR: [[f32; 5]; 2] = [[2.13, 3.59, 5.03, 8.31, 12.73], [2.41, 3.29, 5.51, 7.79, 13.37]];
 
 pub struct Effects {
+    bus: Bus,
     rate: f32,
     low: [Svf; 2],
     mid: [Svf; 2],
@@ -52,6 +54,7 @@ fn boost(v: f32) -> f32 {
 impl Effects {
     pub fn new(rate: f32) -> Self {
         Self {
+            bus: Bus::new(rate),
             rate,
             low: Default::default(),
             mid: Default::default(),
@@ -83,6 +86,7 @@ impl Effects {
     }
 
     pub fn clear(&mut self) {
+        self.bus.clear();
         (self.low, self.mid, self.high, self.cut) = Default::default();
         (self.held, self.dull, self.damp, self.ears, self.late, self.size, self.count, self.turn) = ([0.0; 2], [0.0; 2], [0.0; LINES], 0.0, 0.0, 0.0, 1.0, 0.0);
         self.swirl.iter_mut().chain(&mut self.echo).chain(&mut self.near).chain(&mut self.room).for_each(Line::clear);
@@ -135,6 +139,12 @@ impl Effects {
                 }
             }
         }
+        if g(W::phaser_mix) > 0.001 {
+            self.bus.phaser([W::phaser_mix, W::phaser_rate, W::phaser_depth, W::phaser_feedback, W::phaser_at].map(g), x);
+        }
+        if g(W::chorus_mix) > 0.001 {
+            self.bus.chorus(g(W::chorus_mix), g(W::chorus_rate), g(W::chorus_depth), x);
+        }
         let mix = g(W::echo_mix);
         if mix > 0.001 {
             let want = g(W::echo_time) * rate;
@@ -172,6 +182,10 @@ impl Effects {
             self.near(depth, g(W::depth_size), g(W::depth_move), x, &mut room);
         }
         self.reverb(k, x, &room);
+        let trim = [W::bands_low, W::bands_middle, W::bands_high].map(|w| boost(g(w)));
+        if g(W::bands_mix) > 0.001 {
+            self.bus.bands(g(W::bands_mix), g(W::bands_quick), trim, x);
+        }
 
         let cut = SvfSet::new(g(W::out_low_cut), 0.707, rate);
         let (drive, squash, width) = (g(W::out_drive), g(W::out_squash), g(W::out_width));

@@ -27,14 +27,14 @@ export function neat(core, s) {
   if (prints.length) out.prints = Object.fromEntries(prints);
   const curves = Object.entries(s.curves ?? {}).filter(([id]) => !core.by[`${id}.shape`] || core.value(s, `${id}.shape`) >= 6);
   if (curves.length) out.curves = Object.fromEntries(curves.map(([id, points]) => [id, points.map(p => p.map(v => +(+v).toFixed(3)))]));
-  if (s.stack?.length) out.stack = s.stack.map(o => ({ ...(o.from && { from: String(o.from) }), ...(o.level && { level: tidy(+o.level) }), ...(o.pitch && { pitch: tidy(+o.pitch) }), ...(o.delay && { delay: tidy(+o.delay) }), ...(o.off && { off: true }), sound: neat(core, o.sound) }));
+  if (s.stack?.length) out.stack = s.stack.map(o => ({ ...(o.from && { from: String(o.from) }), ...(o.level && { level: tidy(+o.level) }), ...(o.pitch && { pitch: tidy(+o.pitch) }), ...Object.fromEntries(['delay', 'every', 'loose', 'roam'].filter(k => o[k]).map(k => [k, tidy(+o[k])])), ...(o.off && { off: true }), sound: neat(core, o.sound) }));
   return out;
 }
 
 /** A saved sound as something to lay on another. What lay on it already comes along, each beside it. */
-export function piled(file, sound, { level = 0, pitch = 0, delay = 0 } = {}) {
+export function piled(file, sound, { level = 0, pitch = 0, delay = 0, ...again } = {}) {
   const { stack = [], ...alone } = clone(sound);
-  return [{ from: file, level, pitch, delay, sound: alone }, ...stack.map(o => ({ ...o, level: Math.max(-60, Math.min(12, (o.level ?? 0) + level)), pitch: (o.pitch ?? 0) + pitch, delay: (o.delay ?? 0) + delay }))];
+  return [{ from: file, level, pitch, delay, ...again, sound: alone }, ...stack.map(o => ({ ...o, level: Math.max(-60, Math.min(12, (o.level ?? 0) + level)), pitch: (o.pitch ?? 0) + pitch, delay: (o.delay ?? 0) + delay }))];
 }
 
 export const fileName = name => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'sound';

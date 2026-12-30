@@ -42,23 +42,24 @@
       <div id="keys" aria-label="Play it higher or lower"></div>
       <p class="hint">Keys 1 to 0, − and = play the numbered notes; hold Shift for an octave lower. R repeats, space plays.</p>
     </section>
-    <section aria-label="Palette"><div class="head"><h2>Palette</h2><p>12 wavetables, and the 24 engines of Mutable Instruments Plaits. <span id="goes"></span></p><button id="alone" title="Mutes the other layers while you listen">Hear it alone</button></div>
+    <div id="tabs" role="tablist" aria-label="Parts of the sound"></div>
+    <section data-tab="layers" aria-label="Mixer"><h2>Mixer</h2><div id="mixer"></div></section>
+    <section data-tab="layers" aria-label="Layer"><div class="head"><h2 id="which">Layer 1</h2><div id="kinds" class="row"></div></div><div id="layer" class="racks"></div></section>
+    <section data-tab="palette" aria-label="Palette"><div class="head"><h2>Palette</h2><p>12 wavetables, and the 24 engines of Mutable Instruments Plaits. <span id="goes"></span></p><button id="alone" title="Mutes the other layers while you listen">Hear it alone</button></div>
       <div id="engines"></div></section>
     <div id="movebar" role="toolbar" aria-label="What can move a knob"></div>
-    <section aria-label="Sounds on top"><div class="head"><h2>Sounds on top</h2><p>Lay other whole sounds over this one. They play together and are saved with it.</p></div>
+    <section data-tab="top" aria-label="Sounds on top"><div class="head"><h2>Sounds on top</h2><p>Lay other whole sounds over this one. They play together and are saved with it. For an ambience, let some <b>come again</b>: drips, creaks, far thunder, each time a little different. <span id="notloop"></span></p></div>
       <div id="stack"></div><div class="row"><select id="ontop" aria-label="Which sound to lay on top"></select><span id="full" class="soft"></span></div></section>
-    <section aria-label="Mixer"><h2>Mixer</h2><div id="mixer"></div></section>
-    <section aria-label="Layer"><div class="head"><h2 id="which">Layer 1</h2><div id="kinds" class="row"></div></div><div id="layer" class="racks"></div></section>
-    <section aria-label="What moves by itself"><div class="head"><h2>Movement</h2><p>Drag a chip from the bar at the foot of the page onto any knob. Or click a chip to light it: then turning a knob sets how far it is moved.</p></div><div id="movers" class="racks"></div>
+    <section data-tab="movement" aria-label="What moves by itself"><div class="head"><h2>Movement</h2><p>Drag a chip from the bar at the foot of the page onto any knob. Or click a chip to light it: then turning a knob sets how far it is moved.</p></div><div id="movers" class="racks"></div>
       <div class="two"><div><h3>What moves what</h3><div id="routes"></div><button id="route">Add a route</button></div>
       <div><h3>What the game can turn</h3><div id="game"></div><button id="addinput">Add an input</button></div></div></section>
-    <section aria-label="Effects"><h2>The whole sound</h2><div id="whole" class="racks"></div></section>
-    <section aria-label="Reference"><div class="head"><h2>Real-world reference</h2><p>A recording to measure against. It is never part of the sound.</p></div>
+    <section data-tab="effects" aria-label="Effects"><h2>The whole sound</h2><div id="whole" class="racks"></div></section>
+    <section data-tab="reference" aria-label="Reference"><div class="head"><h2>Real-world reference</h2><p>A recording to measure against. It is never part of the sound.</p></div>
       <div class="two"><div>
         <label class="drop" id="drop"><b>Drop a recording here</b><span>or choose a file: WAV, MP3, OGG</span><input id="ref" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a"></label>
         <div id="refs" class="row"></div></div>
       <div id="against"><p>Pick one, and here stands how near the sound is, and what to turn.</p></div></div></section>
-    <section aria-label="What was changed"><h2>Lately</h2><ol id="log"></ol></section>
+    <section data-tab="lately" aria-label="What was changed"><h2>Lately</h2><ol id="log"></ol></section>
   </div>
 </main>
 <dialog id="filebox"><h2>Sound file</h2><p>This text is the whole sound. Copy it to keep or send it, or paste another in and use it.</p><textarea id="text" rows="16" spellcheck="false" aria-label="Sound file"></textarea><p id="wrong" role="alert"></p>

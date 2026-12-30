@@ -70,6 +70,6 @@
     { "from": "charge", "to": "1.pitch", "by": 0.1 },
     { "from": "charge", "to": "2.pitch", "by": 0.1 },
     { "from": "charge", "to": "3.pitch", "by": 0.1 },
-    { "from": "charge", "to": "lfo1.rate", "by": 0.35 }
+    { "from": "charge", "to": "lfo1.rate", "by": 0.285 }
   ]
 }

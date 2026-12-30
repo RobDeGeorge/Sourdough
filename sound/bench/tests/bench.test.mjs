@@ -56,8 +56,14 @@ test('sounds lie on top of one another', () => {
   assert.deepEqual(JSON.parse(dress(b.sound)), b.sound, 'written as it is read');
   assert.notDeepEqual(render(core, b.sound).left.slice(0, 48000), quiet.left.slice(0, 48000));
   const two = piled('x', b.sound, { level: -2 }); assert.equal(two.length, 2); assert.equal(two[1].level, -5); assert.equal(two[0].sound.stack, undefined);
-  assert.throws(() => b.stack([1, 2, 3, 4, 5].flatMap(n => piled('y', { ...tone(), name: `y${n}` })), 'You'), /at most 4/);
+  assert.throws(() => b.stack([1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap(n => piled('y', { ...tone(), name: `y${n}` })), 'You'), /at most 8/);
   b.undo('You'); assert.equal(b.sound.stack, undefined);
+});
+test('what comes again is kept, and heard again and again', () => {
+  const s = new Store(), b = new Bench(core, { name: 'bed', knobs: { loops: 'yes', '1.kind': 'noise', '1.level': -60, '1.sustain': 1 } }), loud = () => { const { left, right } = render(core, b.sound, { held: 9 }), w = []; for (let i = 0; i < left.length; i += 4800) w.push(left.slice(i, i + 4800).reduce((m, v, j) => Math.max(m, Math.abs(v), Math.abs(right[i + j])), 0)); return w; };
+  b.stack(piled('confirm', s.read('confirm'), { every: 1.5, loose: 0.5, roam: 1 }), 'You');
+  const [o] = JSON.parse(dress(b.sound)).stack; assert.deepEqual([o.every, o.loose, o.roam], [1.5, 0.5, 1]);
+  const w = loud(); assert.ok(w.filter((v, i) => v > 0.02 && !(w[i - 1] > 0.02)).length >= 3);
 });
 test('files are written as they are read', () => { for (const { sound } of new Store().all()) assert.deepEqual(JSON.parse(dress(sound)), sound); });
 

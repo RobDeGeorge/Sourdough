@@ -11,7 +11,7 @@ const POINTS: usize = 32;
 pub const BANDS: usize = 32;
 pub const FRAMES: usize = 256;
 /// How many whole sounds may lie on top of one.
-pub const STACK: usize = 4;
+pub const STACK: usize = 8;
 
 /// The middle of each strip, in Hz: 50 to 16000, evenly by ear.
 pub fn bands() -> [f32; BANDS] {
@@ -57,6 +57,12 @@ pub struct Stacked {
     pub pitch: f32,
     /// How many seconds later it begins.
     pub delay: f32,
+    /// Comes again about so many seconds apart for as long as the sound under it goes on; 0 is only once.
+    pub every: f32,
+    /// How much chance there is in when and how loud, 0 to 1.
+    pub loose: f32,
+    /// How far to the left or right it may turn up, 0 to 1.
+    pub roam: f32,
     pub on: bool,
     pub sound: Patch,
 }
@@ -110,6 +116,12 @@ struct RawStacked {
     pitch: f32,
     #[serde(default)]
     delay: f32,
+    #[serde(default)]
+    every: f32,
+    #[serde(default)]
+    loose: f32,
+    #[serde(default)]
+    roam: f32,
     #[serde(default)]
     off: bool,
     sound: Raw,
@@ -234,12 +246,12 @@ impl Patch {
             return Err(format!("at most {STACK} sounds on top of one, not {}", raw.stack.len()));
         }
         for s in raw.stack {
-            for (what, v, least, most) in [("level", s.level, -60.0, 12.0), ("pitch", s.pitch, -48.0, 48.0), ("delay", s.delay, 0.0, 10.0)] {
+            for (what, v, least, most) in [("level", s.level, -60.0, 12.0), ("pitch", s.pitch, -48.0, 48.0), ("delay", s.delay, 0.0, 10.0), ("every", s.every, 0.0, 120.0), ("loose", s.loose, 0.0, 1.0), ("roam", s.roam, 0.0, 1.0)] {
                 if !(least..=most).contains(&v) {
                     return Err(format!("the {what} of \"{}\" on top is {v}, not between {least} and {most}", s.sound.name));
                 }
             }
-            it.stack.push(Stacked { level: s.level, pitch: s.pitch, delay: s.delay, on: !s.off, sound: Self::made(s.sound, false)? });
+            it.stack.push(Stacked { level: s.level, pitch: s.pitch, delay: s.delay, every: s.every, loose: s.loose, roam: s.roam, on: !s.off, sound: Self::made(s.sound, false)? });
         }
         Ok(it)
     }

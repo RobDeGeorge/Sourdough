@@ -14,6 +14,7 @@
 //! ```
 //! The bench's page and its MCP server run this same code as WebAssembly (`wasm.rs`), so what is heard there is what the game plays.
 #![deny(unsafe_code)]
+mod bus;
 mod dsp;
 mod effects;
 mod engines;

@@ -144,6 +144,8 @@ function movebar() {
       ghost.style.left = `${e.clientX}px`; ghost.style.top = `${e.clientY}px`;
       // Near an edge the page comes along.
       if (e.clientY < 70) scrollBy(0, -18); else if (e.clientY > innerHeight - 30) scrollBy(0, 18);
+      // Held over a tab, it opens.
+      document.elementFromPoint(e.clientX, e.clientY)?.closest('#tabs button[aria-selected=false]')?.click();
       const k = document.elementFromPoint(e.clientX, e.clientY)?.closest('.k'), can = k && core.by[k.dataset.id].curve !== 'whole' ? k : null;
       if (can !== over) { over?.classList.remove('over'); can?.classList.add('over'); over = can; }
     });
@@ -227,7 +229,7 @@ const control = k => k.choices ? pick(k.id) : dial(k.id);
 const rack = (title, kids, top = []) => el('div', { className: 'rack' }, el('h3', {}, title), ...top, el('div', { className: 'ks' }, ...kids));
 
 // Drawing the desk.
-const NAMES = { source: 'Source', mix: 'To the mixer', pitch: 'Note', shape: 'Shape in time', filter: 'Filter', grit: 'Grit', lfo1: 'Wobble 1', lfo2: 'Wobble 2', lfo3: 'Wobble 3', sweep: 'Sweep, once a play', env1: 'Envelope 1', env2: 'Envelope 2', play: 'Playing', eq: 'Equalizer', crush: 'Crush', swirl: 'Swirl', echo: 'Echo', room: 'Room', out: 'Out', depth: 'Depth' };
+const NAMES = { source: 'Source', mix: 'To the mixer', pitch: 'Note', shape: 'Shape in time', filter: 'Filter', grit: 'Grit', lfo1: 'Wobble 1', lfo2: 'Wobble 2', lfo3: 'Wobble 3', sweep: 'Sweep, once a play', env1: 'Envelope 1', env2: 'Envelope 2', play: 'Playing', eq: 'Equalizer', crush: 'Crush', swirl: 'Swirl', echo: 'Echo', room: 'Room', phaser: 'Phaser', chorus: 'Chorus', bands: 'Three-band squeeze', out: 'Out', depth: 'Depth' };
 function strips() {
   const now = [...$('mixer').children];
   for (let n = 1; n <= 7; n++) {
@@ -315,7 +317,7 @@ function build() {
     drawShape(); tune(); drawTable();
   }
   $('movers').replaceChildren(...['lfo1', 'lfo2', 'lfo3', 'env1', 'env2', 'sweep'].map(g => rack(NAMES[g], groups[g].map(control), g.startsWith('lfo') ? [wobble(g)] : [])));
-  $('whole').replaceChildren(...['depth', 'play', 'eq', 'swirl', 'echo', 'room', 'crush', 'out'].map(g => rack(NAMES[g], groups[g].filter(k => k.id !== 'level').map(control))));
+  $('whole').replaceChildren(...['play', 'eq', 'crush', 'swirl', 'phaser', 'chorus', 'echo', 'depth', 'room', 'bands', 'out'].map(g => rack(NAMES[g], groups[g].filter(k => k.id !== 'level').map(control))));
   moves(); inputs(); stack(); palette(); movebar();
 }
 const called = id => { const k = core.by[id]; return `${k.layer ? `Layer ${k.layer}` : NAMES[k.group]}: ${k.label}`; };
@@ -384,12 +386,20 @@ function palette() {
     return b;
   }))]));
 }
+/** The parts of the page, one at a time. */
+const TABS = { layers: 'Layers', palette: 'Palette', movement: 'Movement', effects: 'Effects', top: 'On top', reference: 'Reference', lately: 'Lately' };
+function tab(to) {
+  $('tabs').replaceChildren(...Object.entries(TABS).map(([id, label]) => { const b = el('button', { role: 'tab' }, label); b.setAttribute('aria-selected', id === to); b.addEventListener('click', () => tab(id)); return b; }));
+  for (const s of document.querySelectorAll('[data-tab]')) s.hidden = s.dataset.tab !== to;
+  $('movebar').hidden = !['layers', 'movement', 'effects'].includes(to);
+  if (sound) drawTable();
+}
 /** What lies on top of this sound. */
 function stack() {
   const list = sound.stack ?? [], put = (l, why) => act({ act: 'stack', stack: l, why });
   $('stack').replaceChildren(...list.map((o, i) => {
     const slide = (key, label, unit, min, max, step) => {
-      const say = v => `${key !== 'delay' && v > 0 ? '+' : ''}${+(+v).toFixed(2)} ${unit}`, t = el('output', {}, say(o[key] ?? 0)), r = el('input', { type: 'range', min, max, step, value: o[key] ?? 0, ariaLabel: `${o.sound.name}: ${label}` });
+      const say = v => key === 'every' && !+v ? 'only once' : unit === '%' ? `${Math.round(v * 100)}%` : `${['level', 'pitch'].includes(key) && v > 0 ? '+' : ''}${+(+v).toFixed(2)} ${unit}`, t = el('output', {}, say(o[key] ?? 0)), r = el('input', { type: 'range', min, max, step, value: o[key] ?? 0, ariaLabel: `${o.sound.name}: ${label}` });
       r.addEventListener('input', () => { t.textContent = say(r.value); o[key] = +r.value; out.load(sound); mutes(); later(400); });
       r.addEventListener('change', () => put(list, `${o.sound.name} on top: ${label.toLowerCase()} ${say(r.value)}`));
       r.addEventListener('dblclick', () => { o[key] = 0; put(list, `${o.sound.name} on top: ${label.toLowerCase()} ${say(0)}`); });
@@ -399,9 +409,10 @@ function stack() {
     const off = b('Mute', 'Silent, and saved so', () => put(list.map((x, j) => j === i ? { ...x, off: !x.off } : x), `${o.sound.name} on top: ${o.off ? 'on' : 'off'}`));
     off.setAttribute('aria-pressed', !!o.off);
     const mine = library.find(s => s.file === o.from), old = mine && JSON.stringify({ ...mine.sound, stack: undefined }) !== JSON.stringify(o.sound);
-    return el('div', { className: `on-top${o.off ? ' off' : ''}` }, el('b', {}, o.sound.name), slide('level', 'Level', 'dB', -40, 12, 0.5), slide('pitch', 'Pitch', 'st', -24, 24, 1), slide('delay', 'Starts after', 's', 0, 3, 0.01),
+    return el('div', { className: `on-top${o.off ? ' off' : ''}` }, el('b', {}, o.sound.name), slide('level', 'Level', 'dB', -40, 12, 0.5), slide('pitch', 'Pitch', 'st', -24, 24, 1), slide('delay', 'Starts after', 's', 0, 10, 0.01), slide('every', 'Comes again', 's', 0, 40, 0.1), slide('loose', 'By chance', '%', 0, 1, 0.01), slide('roam', 'Around you', '%', 0, 1, 0.01),
       el('div', { className: 'row' }, off, ...(old ? [b('Update', 'Its own file was changed since: take it as it is now', () => put(list.map((x, j) => j === i ? { ...x, sound: piled(o.from, mine.sound)[0].sound } : x), `${o.sound.name} on top: taken anew`))] : []), b('×', 'Take it away', () => put(list.filter((_, j) => j !== i), `${o.sound.name} taken off`))));
   }));
+  $('notloop').textContent = !loops() && list.some(o => o.every) ? 'This sound plays only once, so nothing comes again: set “Goes on” under Effects, Playing.' : '';
   const full = list.length >= core.list.stack, pickOne = $('ontop');
   pickOne.replaceChildren(el('option', { value: '' }, 'Add a sound on top…'), ...library.filter(s => s.file !== S?.file).map(s => el('option', { value: s.file }, s.sound.name)));
   pickOne.disabled = full;
@@ -439,7 +450,7 @@ function paint(c, p, long) {
 }
 function look() {
   due = null;
-  whole = render(core, sound, { inputs: told, longest: 8, held: 2 });
+  whole = render(core, sound, { inputs: told, longest: 8, held: recurs() ? 7 : 2 });
   seen = measure(whole);
   const long = Math.max(0.25, Math.min(whole.left.length / whole.rate, seen.begins + seen.seconds * 1.15));
   const p = picture(mono(whole).subarray(0, Math.ceil(long * whole.rate)), whole.rate, { strips: 110, hop: Math.max(0.003, long / 420), size: 2048 });
@@ -531,6 +542,7 @@ function shelf() {
   $('sounds').replaceChildren(...[...groups].flatMap(([g, list]) => [el('h3', {}, g[0].toUpperCase() + g.slice(1)), ...list.map(s => { const b = el('button', { title: s.sound.about ?? '' }, s.sound.name); b.setAttribute('aria-pressed', s.file === S?.file); b.addEventListener('click', async () => { stop(); await act({ act: 'open', file: s.file }); if (!loops()) play(); }); return b; })]));
   if (!hit.length) $('sounds').replaceChildren(el('p', {}, 'None by that name.'));
 }
+const recurs = () => loops() && (sound.stack ?? []).some(o => o.every && !o.off);
 const shelves = async () => { library = await desk.sounds(); shelf(); if (sound) stack(); };
 function meta() {
   $('saved').textContent = S.file == null ? 'Not saved yet' : S.changed ? 'Changed' : 'Saved';
@@ -563,6 +575,7 @@ function news(m) {
   else if (m.type === 'link') $('link').textContent = m.on ? 'Shared with Claude: you both turn the same knobs' : 'The bench is not answering; start it again with node server.js';
 }
 
+tab('layers');
 desk = await link(core, news);
 if (!desk.shared) $('link').textContent = 'On its own: sounds stay in this browser';
 await shelves();
@@ -597,7 +610,7 @@ $('shut').onclick = () => $('filebox').close();
 $('copy').onclick = () => navigator.clipboard.writeText($('text').value).then(() => toast('Copied.'), () => { $('text').select(); toast('Press Ctrl+C to copy.'); });
 $('use').onclick = async () => { try { const s = JSON.parse($('text').value); core.check(s); await act({ act: 'whole', sound: s, why: 'pasted a sound file' }); $('filebox').close(); } catch (e) { $('wrong').textContent = e.message; } };
 $('wav').onclick = async () => {
-  const data = toWav(render(core, sound, { inputs: told, held: 4 })), filename = `${S.file ?? 'sound'}.wav`, blob = new Blob([data], { type: 'audio/wav' });
+  const data = toWav(render(core, sound, { inputs: told, ...(recurs() ? { held: 60, longest: 75 } : { held: 4 }) })), filename = `${S.file ?? 'sound'}.wav`, blob = new Blob([data], { type: 'audio/wav' });
   try {
     if (window.claude?.use) { const d = await Promise.race([window.claude.use('downloads'), new Promise(r => setTimeout(r, 4000))]); if (d) return void await d.save({ filename, data: blob }); return toast('This viewer cannot save files.'); }
     const a = el('a', { href: URL.createObjectURL(blob), download: filename }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);

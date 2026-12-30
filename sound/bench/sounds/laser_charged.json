@@ -72,7 +72,7 @@
     { "from": "charge", "to": "2.index", "by": 0.25 },
     { "from": "charge", "to": "3.rate", "by": 0.42 },
     { "from": "charge", "to": "3.level", "by": 0.16 },
-    { "from": "charge", "to": "lfo1.rate", "by": 0.2 },
+    { "from": "charge", "to": "lfo1.rate", "by": 0.163 },
     { "from": "lfo1", "to": "1.level", "by": 0.03 },
     { "from": "charge", "to": "4.pitch", "by": 0.1 }
   ]
