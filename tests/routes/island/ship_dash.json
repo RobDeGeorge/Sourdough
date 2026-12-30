@@ -327,7 +327,8 @@
      "on": "Air",
      "shot": "outside-021",
      "ahead": 1,
-     "hurry": true
+     "hurry": true,
+     "rolls": true
     },
     {
      "seconds": 0.1,
@@ -499,7 +500,8 @@
      "on": "Air",
      "shot": "outside-034",
      "ahead": 1,
-     "hurry": true
+     "hurry": true,
+     "rolls": true
     },
     {
      "seconds": 0.1,
@@ -925,7 +927,8 @@
      "on": "Air",
      "shot": "seat-021",
      "ahead": 1,
-     "hurry": true
+     "hurry": true,
+     "rolls": true
     },
     {
      "seconds": 0.1,
@@ -1097,7 +1100,8 @@
      "on": "Air",
      "shot": "seat-034",
      "ahead": 1,
-     "hurry": true
+     "hurry": true,
+     "rolls": true
     },
     {
      "seconds": 0.1,

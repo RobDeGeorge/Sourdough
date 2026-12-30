@@ -25,7 +25,7 @@ use super::ship_shape;
 use super::ship_wreck;
 use super::wreck::{self, Stage, Wreck};
 use super::water::Sea;
-use super::{Bubbles, Dust, Splash, Spray, Stir, pseudo_rand};
+use super::{Blow, Bubbles, By, Dust, Splash, Spray, Stir, pseudo_rand};
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::feel::Feel;
@@ -245,7 +245,7 @@ impl Plugin for ShipPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Aboard>().init_resource::<Cabin>().init_resource::<ship_wreck::Embers>()
             .add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(PreUpdate, (hands_full, taps).after(IntentSystems).run_if(in_state(AppState::Playing)))
+            .add_systems(PreUpdate, (hands_full, taps).in_set(Tapping).after(IntentSystems).run_if(in_state(AppState::Playing)))
             .add_systems(
                 Update,
                 (
@@ -505,6 +505,10 @@ fn hands_full(mut intent: ResMut<PlayerIntent>, mode: Single<&MoveMode, With<Pla
     }
 }
 
+/// Where taps are told from holding. Who steers in place of the keys must have done so before, or nobody hears it.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Tapping;
+
 /// Left or right twice, so quickly, is a barrel roll. Held, these keys turn her: what the taps turned is taken back.
 const TWICE: f32 = 0.32;
 
@@ -631,6 +635,9 @@ fn board(
     }
 }
 
+/// Metres a second from which others hear that she ran into something: she can settle beside a barrel and leave it whole.
+const TELLS: f32 = 1.5;
+
 fn fly(
     time: Res<Time>,
     (mut aboard, switches, feel): (ResMut<Aboard>, Res<Switches>, Option<Res<Feel>>),
@@ -639,7 +646,7 @@ fn fly(
     sea: Sea,
     player: Single<(Entity, &Motion), With<Player>>,
     mut ships: Query<(Entity, &mut Ship, &mut Transform)>,
-    (mut splashes, mut sprays, mut bubbles, mut dusts, mut ui): (MessageWriter<Splash>, MessageWriter<Spray>, MessageWriter<Bubbles>, MessageWriter<Dust>, MessageWriter<ToUi>),
+    (mut splashes, mut sprays, mut bubbles, mut dusts, mut ui, mut blows): (MessageWriter<Splash>, MessageWriter<Spray>, MessageWriter<Bubbles>, MessageWriter<Dust>, MessageWriter<ToUi>, MessageWriter<Blow>),
     area: Res<CurrentArea>,
     (grown, trees): (Option<Res<Growing>>, Query<(&Timber, &GlobalTransform)>),
 ) {
@@ -681,6 +688,8 @@ fn fly(
             let core = ship.craft.pos + Vec3::Y * 0.7;
             let turn = ship.craft.attitude();
             let mut hard = 0.0f32;
+            // What she runs into feels it as well: the hardest of this tick.
+            let mut blow: Option<Blow> = None;
             for (place, wide) in BODY {
                 let to = ship.craft.pos + turn * place - core;
                 let (far, feeler) = (to.length() + wide, 0.22);
@@ -692,6 +701,9 @@ fn fly(
                     if deep > 0.0 && !(place.y < 0.1 && hit.normal1.y > 0.7) {
                         let knock = ship.craft.bump(hit.normal1, deep * 0.35);
                         ship.hurts.push((knock, if place.x == 0.0 { -(turn.inverse() * hit.normal1).x } else { place.x }));
+                        if knock > hard.max(TELLS) {
+                            blow = Some(Blow { at: hit.point1, push: -hit.normal1 * knock * ship_wreck::WEIGHS, wide: 1.5, by: By::Ship, on: Some(hit.entity) });
+                        }
                         hard = hard.max(knock);
                     }
                 }
@@ -704,7 +716,14 @@ fn fly(
                     wood.extend(tree.near(&at.compute_transform(), round, reach));
                 }
             }
+            let on = ship.craft.vel.normalize_or_zero();
             let struck = timber::stop(&mut ship.craft, came, &wood);
+            if struck > hard.max(TELLS) {
+                blow = Some(Blow { at: ship.craft.pos + on * 2.0, push: on * struck * ship_wreck::WEIGHS, wide: 2.5, by: By::Ship, on: None });
+            }
+            if let Some(blow) = blow {
+                blows.write(blow);
+            }
             if struck > 1.2 {
                 info!("ship: against wood at {:.1}, {struck:.1} m/s", ship.craft.pos);
             }

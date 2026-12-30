@@ -17,12 +17,14 @@ use crate::player::motion::{LOOSE, Motion};
 use crate::player::{MoveMode, Player};
 
 /// What she weighs, in kilograms, for blows told in newton seconds.
-const WEIGHS: f32 = 2500.0;
+pub const WEIGHS: f32 = 2500.0;
 /// Middle of each pod, where the smoke comes out.
 const POD: Vec3 = Vec3::new(2.93, 1.44, 1.2);
 /// Seconds the pieces lie about, and the smoke stands over the place.
 const LIES: f32 = 120.0;
 const SMOKES: f32 = 40.0;
+/// Seconds in which they dwindle away where she is to stand again.
+const CLEARS: f32 = 3.0;
 /// Where she is while there is no ship: out of everybody's way.
 const NOWHERE: f32 = -600.0;
 
@@ -165,19 +167,23 @@ pub fn suffer(
                 lies.translation = place + Vec3::Y * 2.0;
                 *lit = Visibility::Inherited;
             }
+            // Whoever is thrown out gets none of it in the face: on their side nothing flies.
+            let clear = if aboard.on(me) { (turn * Vec3::NEG_X * ship.wreck.side).with_y(0.0).normalize_or(Vec3::X) } else { Vec3::ZERO };
             for (i, (entity, mut piece, mut lies, mut shown)) in pieces.iter_mut().enumerate() {
                 let r = |k: u32| pseudo_rand(embers.count.wrapping_mul(97) + i as u32 * 13 + k) - 0.5;
                 piece.left = LIES;
                 *lies = Transform { translation: place + turn * piece.middle, rotation: turn, scale: Vec3::ONE };
                 *shown = Visibility::Inherited;
                 let out = turn * piece.middle.normalize_or(Vec3::Y);
+                let mut way = ship.craft.vel * 0.45 + out * (5.0 + 5.0 * (r(0) + 0.5)) + Vec3::Y * (5.0 + 6.0 * (r(1) + 0.5));
+                way -= clear * (way.dot(clear).max(0.0) * 1.4 + 2.5);
                 commands.entity(entity).insert((
                     RigidBody::Dynamic,
                     piece.shape.clone(),
                     CollisionLayers::new(LOOSE, LayerMask::DEFAULT),
                     ColliderDensity(120.0),
                     (LinearDamping(0.25), AngularDamping(1.2), Friction::new(0.7)),
-                    LinearVelocity(ship.craft.vel * 0.45 + out * (5.0 + 5.0 * (r(0) + 0.5)) + Vec3::Y * (5.0 + 6.0 * (r(1) + 0.5))),
+                    LinearVelocity(way),
                     AngularVelocity(Vec3::new(r(2), r(3), r(4)) * 9.0),
                     TransformInterpolation,
                 ));
@@ -194,14 +200,26 @@ pub fn suffer(
                 // Thrown clear, out over the side that is whole. Nobody dies of it.
                 *aboard = default();
                 *mode = MoveMode::Walk;
-                let side = turn * Vec3::NEG_X * ship.wreck.side;
-                *motion = Motion::standing_at(place + side.with_y(0.0).normalize_or(Vec3::X) * 3.4 + Vec3::Y * 1.8);
-                motion.vel = side.with_y(0.0) * 5.0 + ship.craft.vel.with_y(0.0) * 0.3 + Vec3::Y * 7.5;
+                let side = clear;
+                *motion = Motion::standing_at(place + side * 4.5 + Vec3::Y * 1.8);
+                motion.vel = side * 8.0 + ship.craft.vel.with_y(0.0) * 0.3 + Vec3::Y * 7.5;
                 motion.flung = true;
             }
             *seen = Visibility::Hidden;
             ship.craft = Craft::resting(Vec3::new(place.x, NOWHERE, place.z), ship.craft.heading);
             at.translation = ship.craft.pos;
+        }
+        // Where she is about to stand no wreck lies in the way: it is gone just before.
+        let soon = ship.wreck.returns();
+        if told.back || (soon > 0.0 && soon < CLEARS) {
+            for (_, mut piece, mut lies, _) in &mut pieces {
+                if piece.left > 0.0 && lies.translation.distance(ship.stands.pos) < 14.0 {
+                    lies.scale = Vec3::splat((soon / CLEARS).clamp(0.02, 1.0));
+                    if soon < 0.1 {
+                        piece.left = piece.left.min(0.001);
+                    }
+                }
+            }
         }
         if told.back {
             ship.craft = ship.stands;
