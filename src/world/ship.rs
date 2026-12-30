@@ -15,6 +15,7 @@ use bevy::prelude::*;
 
 use super::boat::BOAT;
 use super::grove::Growing;
+use super::felling;
 use super::timber::{self, Timber};
 use super::day::Now;
 use super::flight::{CRUISE, Craft, EDGE, FASTEST, Feels, Felt, Footing, Helm, Rest};
@@ -641,7 +642,7 @@ fn fly(
     mut ships: Query<(Entity, &mut Ship, &mut Transform)>,
     (mut splashes, mut sprays, mut bubbles, mut dusts, mut ui): (MessageWriter<Splash>, MessageWriter<Spray>, MessageWriter<Bubbles>, MessageWriter<Dust>, MessageWriter<ToUi>),
     area: Res<CurrentArea>,
-    (grown, trees): (Option<Res<Growing>>, Query<(&Timber, &GlobalTransform)>),
+    (mut grown, trees, mut rammed): (Option<ResMut<Growing>>, Query<(&Timber, &GlobalTransform)>, MessageWriter<felling::Rammed>),
 ) {
     let (me, body) = *player;
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -677,10 +678,15 @@ fn fly(
         let near = 1.0 / (1.0 + (ship.craft.pos.distance(body.pos) / 14.0).powi(2));
 
         if matches!(ship.craft.footing, Footing::Air | Footing::Under) {
-            let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
+            // Trunks that cannot hold her give way, before anything of them is in her way.
+            let by = feel.as_ref().map_or(felling::COSTS, |f| f.get("trees.break_costs", felling::COSTS));
+            let through = grown.as_mut().map_or(vec![], |g| felling::ram(&mut ship.craft, came, g, by, &mut rammed));
+            let broken: Vec<Entity> = grown.iter().flat_map(|g| g.solid_of_broken()).chain([me]).collect();
+            let filter = SpatialQueryFilter::from_excluded_entities(broken).with_mask(LayerMask::DEFAULT);
             let core = ship.craft.pos + Vec3::Y * 0.7;
             let turn = ship.craft.attitude();
-            let mut hard = 0.0f32;
+            let mut hard = through.iter().map(|t| t.0).fold(0.0f32, f32::max);
+            ship.hurts.extend(through);
             for (place, wide) in BODY {
                 let to = ship.craft.pos + turn * place - core;
                 let (far, feeler) = (to.length() + wide, 0.22);

@@ -216,6 +216,9 @@ struct Model {
     paint: Handle<Painted>,
     /// Grows upright; what does not lies as the ground does.
     upright: bool,
+    /// Which of its meshes are bark, and whether it has needles.
+    bark: Vec<AssetId<Mesh>>,
+    needles: bool,
 }
 
 struct Plain {
@@ -241,6 +244,8 @@ enum How {
 }
 
 struct One {
+    /// Its place in the world, the same however its square is cut: `name_of`.
+    name: IVec2,
     model: (usize, usize),
     at: Transform,
     level: usize,
@@ -277,6 +282,11 @@ pub(super) struct Growing {
     coming: HashMap<Lot, Coming>,
     /// What it needs to know, the same for every lot. None until the plan has come.
     ways: Option<Arc<Ways>>,
+    /// Whether trees break (`trees_break`); those that gave way to the ship, and those of them that are down already: they
+    /// grow nowhere any more, neither alone nor in heaps.
+    pub(super) breaks: bool,
+    gave_way: HashSet<IVec2>,
+    felled: Arc<HashSet<IVec2>>,
 }
 
 enum Coming {
@@ -293,7 +303,7 @@ struct Ways {
 /// What stands on one lot, counted from its corner, before anything of it is in the world.
 #[derive(Default)]
 struct Grown {
-    ones: Vec<((usize, usize), Transform)>,
+    ones: Vec<(IVec2, (usize, usize), Transform)>,
     heaps: Vec<(Handle<Painted>, Mesh, Option<Aabb>)>,
     points: usize,
     /// Seconds of work.
@@ -331,7 +341,7 @@ impl Plugin for GrovePlugin {
 
 fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>) {
     if area.def.tiles && !area.def.strewn.is_empty() {
-        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), old: default(), coming: default(), ways: None });
+        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), old: default(), coming: default(), ways: None, breaks: false, gave_way: default(), felled: default() });
     }
 }
 
@@ -384,7 +394,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 break;
             }
             names.sort();
-            let mut model = Model { levels: default(), far: default(), solid: None, wood: default(), reach: 0.0, paint: default(), upright: true };
+            let mut model = Model { levels: default(), far: default(), solid: None, wood: default(), reach: 0.0, paint: default(), upright: true, bark: vec![], needles: false };
             for name in names {
                 let Some((material, level)) = name[start.len()..].rsplit_once('.').and_then(|(m, l)| Some((m, l.parse::<usize>().ok().filter(|l| *l < 4)?))) else { continue };
                 // All of the file, or none of it.
@@ -402,6 +412,10 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                         painted.add(paint)
                     })
                     .clone();
+                if material == "Bark" {
+                    model.bark.push(handle.id());
+                }
+                model.needles |= matches!(material, "Leaf_Pine" | "Leaf_Needles" | "Leaf_Redwood");
                 if level == 0 {
                     let shape = match material {
                         "Bark" => Some(SolidDef::Trunk { radius: 0.2, height: 4.0 }),
@@ -519,7 +533,12 @@ fn lots(land: &Land, plan: &Plan, raws: &Assets<Raw>, [at, soon]: [Vec3; 2], eac
 }
 
 /// Everything on one lot. Knows nothing of the world as it is now, so any thread can do it.
-fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways) -> Grown {
+/// What a thing on a square is called: its place in the world, in steps in which `strewn` counts exactly.
+fn name_of(least: IVec2, at: Vec3) -> IVec2 {
+    least * 256 + (at.xz() * 256.0).round().as_ivec2()
+}
+
+fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways, felled: &HashSet<IVec2>) -> Grown {
     let began = Instant::now();
     let points = land.points();
     let least = lot.square.least();
@@ -541,13 +560,17 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways)
         let Some(kind) = models.get(s.rule).filter(|k| !k.is_empty()) else { continue };
         let which = s.own as usize % kind.len();
         let model = &kind[which];
+        let name = name_of(least, s.at);
+        if felled.contains(&name) {
+            continue;
+        }
         // Dry rocks do not stand in a stream: `banks.rs` lays wet ones there.
         if !model.upright && ways.plan.streams.iter().any(|w| w.runs(least.as_vec2() + s.at.xz(), 0.5)) {
             continue;
         }
         let place = place(&ways.rules[s.rule], model, s);
         if lot.how == How::Each {
-            grown.ones.push(((s.rule, which), place));
+            grown.ones.push((name, (s.rule, which), place));
             continue;
         }
         // By the square and not by the thing, so that none goes while you look.
@@ -672,10 +695,10 @@ fn stand(
                 });
                 from.and_then(|(over, kept)| {
                     if one_thread {
-                        return Some(grow(*lot, over, &kept, &growing.models, &ways));
+                        return Some(grow(*lot, over, &kept, &growing.models, &ways, &growing.felled));
                     }
-                    let (lot, models, ways) = (*lot, growing.models.clone(), ways.clone());
-                    let task = if unseen { &*EARLY_HANDS } else { &*HANDS }.spawn(async move { grow(lot, over, &kept, &models, &ways) });
+                    let (lot, models, ways, felled) = (*lot, growing.models.clone(), ways.clone(), growing.felled.clone());
+                    let task = if unseen { &*EARLY_HANDS } else { &*HANDS }.spawn(async move { grow(lot, over, &kept, &models, &ways, &felled) });
                     growing.coming.insert(lot, Coming::Growing(task));
                     None
                 })
@@ -697,7 +720,7 @@ fn stand(
         tally.waited = tally.waited.max(grown.done.map_or(0.0, |d| d.elapsed().as_secs_f32()));
         let corner = origin.here(lot.square.least());
         let corner = Vec3::new(corner.x, 0.0, corner.y);
-        let ones = grown.ones.into_iter().map(|(model, place)| One { model, at: place.with_translation(place.translation + corner), level: usize::MAX, shapes: 0, fades: 0, parts: vec![], solid: None });
+        let ones = grown.ones.into_iter().map(|(name, model, place)| One { name, model, at: place.with_translation(place.translation + corner), level: usize::MAX, shapes: 0, fades: 0, parts: vec![], solid: None });
         let mut made = Made { drawn: vec![], ones: ones.collect() };
         for (paint, mesh, size) in grown.heaps {
             let part = commands.spawn(((InArea, Layer::Trees), Name::new("Grove"), FarShade, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(corner), Visibility::default())).id();
@@ -747,12 +770,91 @@ fn stand(
 }
 
 impl Growing {
-    /// The thick wood of what grows round a place, in the world.
-    pub(super) fn wood(&self, place: Vec3, reach: f32) -> impl Iterator<Item = Vec4> + '_ {
+    fn near(&self, place: Vec3, reach: f32) -> impl Iterator<Item = (&Model, &One)> + '_ {
         let ones = self.lots.values().flat_map(|m| &m.ones);
         ones.map(|o| (&self.models[o.model.0][o.model.1], o))
-            .filter(move |(m, o)| o.at.translation.distance(place) < reach + m.reach * o.at.scale.x)
-            .flat_map(move |(m, o)| m.wood.near(&o.at, place, reach))
+            .filter(move |(m, o)| o.at.translation.distance(place) < reach + m.reach * o.at.scale.x && !self.gave_way.contains(&o.name))
+    }
+
+    /// The thick wood of what grows round a place, in the world. Where trees break, the boughs of those that can give way.
+    pub(super) fn wood(&self, place: Vec3, reach: f32) -> impl Iterator<Item = Vec4> + '_ {
+        self.near(place, reach).flat_map(move |(m, o)| {
+            let gives = self.breaks && m.gives(o);
+            let (all, trunk) = (!gives).then(|| m.wood.near(&o.at, place, reach)).map_or((None, Some(m.wood.near_trunk(&o.at, place, reach))), |all| (Some(all), None));
+            all.into_iter().flatten().chain(trunk.into_iter().flatten())
+        })
+    }
+
+    /// The trunks round a place that can break, and whose they are.
+    pub(super) fn trunks(&self, place: Vec3, reach: f32) -> Vec<(IVec2, Vec4)> {
+        self.near(place, reach).filter(|(m, o)| m.gives(o)).flat_map(|(m, o)| m.wood.near_trunk(&o.at, place, reach).map(|b| (o.name, b))).collect()
+    }
+
+    pub(super) fn give_way(&mut self, name: IVec2) {
+        self.gave_way.insert(name);
+    }
+
+    pub(super) fn gave_way(&self, name: IVec2) -> bool {
+        self.gave_way.contains(&name)
+    }
+
+    pub(super) fn stands_again(&mut self, name: IVec2) {
+        self.gave_way.remove(&name);
+    }
+
+    /// What is solid of trees that gave way and are not down yet: the ship is not to be held up by it.
+    pub(super) fn solid_of_broken(&self) -> impl Iterator<Item = Entity> + '_ {
+        let any = self.gave_way.len() > self.felled.len();
+        self.lots.values().filter(move |_| any).flat_map(|m| &m.ones).filter(|o| self.gave_way.contains(&o.name)).filter_map(|o| o.solid)
+    }
+
+    /// Where it stands, its two finest levels (level, mesh, paint, whether that is bark), and whether it has needles.
+    pub(super) fn shapes_of(&self, name: IVec2) -> Option<(Transform, Vec<(usize, Handle<Mesh>, Handle<Painted>, bool)>, bool)> {
+        let one = self.lots.values().flat_map(|m| &m.ones).find(|o| o.name == name)?;
+        let model = &self.models[one.model.0][one.model.1];
+        let parts = (0..2).flat_map(|k| model.levels[k].iter().map(move |(mesh, paint)| (k, mesh.clone(), paint.clone(), model.bark.contains(&mesh.id())))).collect();
+        Some((one.at, parts, model.needles))
+    }
+
+    /// It is gone from its square at once, and from every square that is made from now on; nothing else is made anew.
+    pub(super) fn fell(&mut self, name: IVec2, commands: &mut Commands) {
+        self.gave_way.insert(name);
+        Arc::make_mut(&mut self.felled).insert(name);
+        // What another thread is at may have it still.
+        self.coming.retain(|lot, _| !lot.holds(name));
+        for made in self.lots.values_mut().chain(self.old.values_mut()) {
+            for one in made.ones.extract_if(.., |o| o.name == name) {
+                one.parts.into_iter().map(|p| p.1).chain(one.solid).for_each(|e| commands.entity(e).despawn());
+            }
+        }
+    }
+
+    /// All of them stand again. Their squares are grown anew, and stay as they are until then. Says how many were down.
+    pub(super) fn grow_again(&mut self, commands: &mut Commands) -> usize {
+        let felled = std::mem::take(&mut self.felled);
+        self.gave_way.clear();
+        let had = |lot: &Lot| felled.iter().any(|name| lot.holds(*name));
+        self.coming.retain(|lot, _| !had(lot));
+        for (lot, made) in self.lots.extract_if(|lot, _| had(lot)) {
+            if let Some(mut twice) = self.old.insert(lot, made) {
+                twice.clear(commands);
+            }
+        }
+        felled.len()
+    }
+}
+
+impl Lot {
+    fn holds(&self, name: IVec2) -> bool {
+        let (least, wide) = (self.square.least() * 256, self.square.wide * 256);
+        (name - least).min_element() >= 0 && (name - least).max_element() <= wide
+    }
+}
+
+impl Model {
+    /// Thin enough at its foot to break.
+    fn gives(&self, one: &One) -> bool {
+        self.wood.foot().is_some_and(|foot| foot * one.at.scale.x < super::felling::STANDS)
     }
 }
 
@@ -879,12 +981,12 @@ mod tests {
         let (painted, meshes) = (Assets::<Painted>::default(), Assets::<Mesh>::default());
         let (bark, leaf) = (painted.reserve_handle(), painted.reserve_handle());
         let part = |paint: &Handle<Painted>| (meshes.reserve_handle(), paint.clone());
-        let model = |levels| Model { levels, far: default(), solid: None, wood: default(), reach: 1.0, paint: default(), upright: true };
+        let model = |levels| Model { levels, far: default(), solid: None, wood: default(), reach: 1.0, paint: default(), upright: true, bark: vec![], needles: false };
         let models = vec![vec![model([vec![part(&bark), part(&leaf)], vec![part(&bark)], vec![], vec![]]), model([vec![part(&bark)], vec![], vec![], vec![]])]];
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(AppState::Building);
         app.insert_resource(Reach { ready: true, ..default() });
-        app.insert_resource(Growing { file: default(), models: Arc::new(models), lots: default(), old: default(), coming: default(), ways: None });
+        app.insert_resource(Growing { file: default(), models: Arc::new(models), lots: default(), old: default(), coming: default(), ways: None, breaks: false, gave_way: default(), felled: default() });
         app.add_systems(Update, try_all);
         let count = |app: &mut App, fades: bool| app.world_mut().query_filtered::<&Fades, With<Trial>>().iter(app.world()).filter(|f| f.0 == fades).count();
         app.update();
@@ -894,6 +996,29 @@ mod tests {
         app.update();
         app.update();
         assert_eq!((count(&mut app, false), count(&mut app, true)), (0, 0));
+    }
+
+    /// A felled tree is gone from its square and from no other, and stands again when all is mended.
+    #[test]
+    fn one_tree_goes_and_the_rest_of_its_square_stays() {
+        let square = Square { wide: 32, x: -2, y: 1 };
+        let least = square.least();
+        let names = [Vec3::new(3.25, 5.0, 7.5), Vec3::new(20.0, 5.0, 1.0)].map(|at| name_of(least, at));
+        // The same place, seen from the larger square round it.
+        let large = square.under(FAR).least();
+        assert_eq!(name_of(large, Vec3::new(3.25, 5.0, 7.5) + (least - large).as_vec2().extend(0.0).xzy()), names[0]);
+        let one = |name| One { name, model: (0, 0), at: Transform::default(), level: 0, shapes: 0, fades: 0, parts: vec![], solid: None };
+        let lot = Lot { square, how: How::Each };
+        let beside = Lot { square: Square { wide: 32, x: -1, y: 1 }, how: How::Each };
+        let made = Made { drawn: vec![], ones: names.map(one).into() };
+        let mut growing = Growing { file: default(), models: default(), lots: [(lot, made), (beside, Made::default())].into_iter().collect(), old: default(), coming: default(), ways: None, breaks: true, gave_way: default(), felled: default() };
+        let mut world = World::new();
+        growing.fell(names[0], &mut world.commands());
+        assert_eq!(growing.lots[&lot].ones.iter().map(|o| o.name).collect::<Vec<_>>(), [names[1]]);
+        assert!(growing.felled.contains(&names[0]) && growing.gave_way(names[0]) && growing.lots.len() == 2);
+        assert_eq!(growing.grow_again(&mut world.commands()), 1);
+        // The square waits among the old ones until it is grown anew; the one beside it is left alone.
+        assert!(growing.lots.contains_key(&beside) && !growing.lots.contains_key(&lot) && growing.old.contains_key(&lot) && growing.felled.is_empty());
     }
 
     #[test]

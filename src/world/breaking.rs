@@ -166,7 +166,7 @@ fn kind_of(name: &str) -> Option<&'static Kind> {
 }
 
 /// What hangs together in a mesh, as lists of corners. Corners in the same place are one, whatever their normals.
-fn boards(places: &[Vec3], corners: &[u32]) -> Vec<Vec<u32>> {
+pub(super) fn boards(places: &[Vec3], corners: &[u32]) -> Vec<Vec<u32>> {
     fn root(of: &mut [usize], mut i: usize) -> usize {
         while of[i] != i {
             of[i] = of[of[i]];
