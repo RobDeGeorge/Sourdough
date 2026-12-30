@@ -197,6 +197,7 @@ impl Patch {
                 return Err(format!("input {} stands at {}, not between 0 and 1", input.name, input.at));
             }
         }
+        it.inputs.clone_from(&raw.inputs);
         for (id, value) in &raw.knobs {
             let i = find(id).ok_or_else(|| format!("there is no knob \"{id}\""))?;
             let k = knob(i);

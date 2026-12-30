@@ -373,3 +373,102 @@ fn every_strike_is_alike() {
         }
     }
 }
+
+/// A pool with both places taken by hums, and a third sound that goes on, started and not loud enough for one.
+fn full(json: &str) -> (Pool, sound_bench::Key) {
+    let mut pool = Pool::new(RATE, 8, 2);
+    let mut p = Player::new(RATE, 2);
+    p.load(&Patch::read(json).unwrap());
+    let key = pool.add(p).ok().unwrap();
+    pool.player(key).unwrap().start(0.0, 1.0);
+    for i in 0..2 {
+        let k = pool.add(hum(100.0 + i as f32)).ok().unwrap();
+        pool.ears(k, 0.25, 0.25);
+        pool.player(k).unwrap().start(0.0, 1.0);
+    }
+    (pool, key)
+}
+
+/// Whether it has a place: alone at the left ear, the hums at the right.
+fn left(pool: &mut Pool, key: sound_bench::Key, seconds: f32) -> f32 {
+    let (mut l, mut r) = (vec![0.0; (seconds * RATE) as usize], vec![0.0; (seconds * RATE) as usize]);
+    pool.ears(key, 1.0, 1.0);
+    pool.render(&mut l, &mut r);
+    l.iter().zip(&r).fold(0f32, |a, (l, r)| a.max(l.abs().max(r.abs())))
+}
+
+const ENGINE: &str = r#"{"name":"engine","inputs":[{"name":"power","at":0}],"knobs":{"loops":"yes","ease":0.5,"1.kind":"tone","1.pitch":300,"1.sustain":1,"1.attack":0.02,"1.level":-60},
+    "routes":[{"from":"power","to":"1.level","by":0.8}]}"#;
+
+/// It fell asleep silent, with the throttle shut. Opened, it is heard, though all places are taken.
+#[test]
+fn a_sleeper_that_is_turned_up_is_heard() {
+    let (mut pool, engine) = full(ENGINE);
+    let idle = left(&mut pool, engine, 12.0);
+    assert!(idle < 0.2 && pool.sounds(engine), "{idle}");
+    // Slowly, as a throttle goes: no step is large by itself.
+    for i in 1..=100 {
+        pool.player(engine).unwrap().input("power", i as f32 / 100.0);
+        left(&mut pool, engine, 0.01);
+    }
+    let on = left(&mut pool, engine, 0.5);
+    assert!(on > 0.35, "still asleep: {on}");
+    // And shut again it does not keep its place for ever.
+    pool.player(engine).unwrap().input("power", 0.0);
+    left(&mut pool, engine, 15.0);
+    let idle = left(&mut pool, engine, 0.5);
+    assert!(idle < 0.2, "{idle}");
+}
+
+/// What comes up slowly, and what is quiet until something in it comes by chance, are not taken for silent.
+#[test]
+fn slow_and_seldom_keep_their_place() {
+    let slow = r#"{"name":"slow","knobs":{"loops":"yes","1.kind":"tone","1.pitch":300,"1.sustain":1,"1.attack":3,"1.level":-3}}"#;
+    let (mut pool, key) = full(slow);
+    left(&mut pool, key, 4.0);
+    assert!(left(&mut pool, key, 0.5) > 0.35, "slow");
+    let storm = r#"{"name":"storm","knobs":{"loops":"yes","1.kind":"noise","1.sustain":1,"1.level":-50},
+        "stack":[{"every":20,"loose":0,"delay":10,"sound":{"name":"clap","knobs":{"1.kind":"tone","1.pitch":200,"1.decay":1,"1.level":0}}}]}"#;
+    let (mut pool, key) = full(storm);
+    assert!(left(&mut pool, key, 9.0) < 0.2);
+    assert!(left(&mut pool, key, 2.0) > 0.35, "the clap");
+}
+
+/// A shot that is dropped before it was heard leaves the echo of the one before alone.
+#[test]
+fn a_dropped_shot_keeps_the_echo() {
+    let shot = r#"{"name":"shot","knobs":{"1.kind":"tone","1.pitch":600,"1.decay":0.05,"echo.mix":1,"echo.time":0.3,"echo.feedback":0.8}}"#;
+    let mut p = Player::new(RATE, 2);
+    p.load(&Patch::read(shot).unwrap());
+    let mut pool = Pool::new(RATE, 4, 1);
+    let key = pool.add(p).ok().unwrap();
+    pool.player(key).unwrap().start(0.0, 1.0);
+    assert!(left(&mut pool, key, 0.1) > 0.2);
+    pool.player(key).unwrap().start(0.0, 1.0);
+    assert!(left(&mut pool, key, 0.1) > 0.2);
+    assert!(left(&mut pool, key, 0.5) > 0.05, "the echo");
+}
+
+/// The game turns inputs by their names, and where a file says they stand at first, there they stand; in what lies on top too.
+#[test]
+fn inputs_are_known_by_name() {
+    for (name, patch) in shipped() {
+        let mut p = Player::new(RATE, 1);
+        p.load(&patch);
+        assert!(!p.input("no such thing", 1.0));
+        for (i, input) in patch.inputs.iter().enumerate() {
+            p.start(0.0, 1.0);
+            hears(&mut p, 0.01);
+            assert!((p.movers()[i] - input.at).abs() < 0.001, "{name}: {} begins at {}", input.name, p.movers()[i]);
+            assert!(p.input(&input.name, 1.0), "{name} does not know {}", input.name);
+            p.cut();
+        }
+    }
+    let routed = r#""inputs":[{"name":"power","at":0}],"knobs":{"loops":"yes","1.kind":"tone","1.sustain":1,"1.level":-60},"routes":[{"from":"power","to":"1.level","by":0.8}]"#;
+    let mut p = Player::new(RATE, 1);
+    p.load(&Patch::read(&format!(r#"{{"name":"under","inputs":[{{"name":"power","at":0}}],"knobs":{{"loops":"yes","1.kind":"noise","1.level":-60,"1.sustain":1}},"stack":[{{"sound":{{"name":"over",{routed}}}}}]}}"#)).unwrap());
+    p.start(0.0, 1.0);
+    assert!(hears(&mut p, 0.5) < 0.01);
+    p.input("power", 1.0);
+    assert!(hears(&mut p, 0.5) > 0.2, "what lies on top follows");
+}

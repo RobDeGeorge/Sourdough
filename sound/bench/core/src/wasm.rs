@@ -73,7 +73,7 @@ pub extern "C" fn picture(table: usize, place: f32, warp: u32, by: f32) -> *cons
     DRAWN.with_borrow_mut(|d| {
         for (i, v) in d.iter_mut().enumerate() {
             let (x, loud) = crate::tables::warped(warp, by, haste, i as f32 / 256.0);
-            *v = table.at(2, place, x) * loud;
+            *v = table.between(2, place).at(x) * loud;
         }
         d.as_ptr()
     })

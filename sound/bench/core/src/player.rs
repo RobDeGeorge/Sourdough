@@ -59,6 +59,8 @@ pub struct Player {
     struck: (f32, f32),
     /// It was started, goes on by itself, and has not been let go.
     going: bool,
+    /// Whether it was started, and how far it was turned, since `stirred` was last asked.
+    stir: (bool, f32),
     rate: f32,
     rng: Rng,
     voices: Vec<Voice>,
@@ -111,6 +113,7 @@ impl Player {
             over: Vec::new(),
             struck: (0.0, 1.0),
             going: false,
+            stir: (false, 0.0),
             rate,
             rng: Rng::new(seed),
             voices: (0..voices.clamp(1, 16)).map(|_| voice()).collect(),
@@ -218,7 +221,9 @@ impl Player {
     pub fn turn(&mut self, knob_at: usize, value: f32) {
         if knob_at < COUNT && value.is_finite() {
             let k = knob(knob_at);
-            self.want[knob_at] = value.clamp(k.min, k.max);
+            let value = value.clamp(k.min, k.max);
+            self.stir.1 += (value != self.want[knob_at]) as u8 as f32;
+            self.want[knob_at] = value;
         }
     }
 
@@ -237,7 +242,9 @@ impl Player {
 
     pub fn input_at(&mut self, i: usize, value: f32) {
         if i < INPUTS && value.is_finite() {
-            self.told[i] = value.clamp(0.0, 1.0);
+            let value = value.clamp(0.0, 1.0);
+            self.stir.1 += (value - self.told[i]).abs();
+            self.told[i] = value;
             if !self.sounds() {
                 self.inputs[i] = self.told[i];
             }
@@ -266,6 +273,7 @@ impl Player {
             let oldest = self.voices.iter().enumerate().max_by(|a, b| a.1.age.total_cmp(&b.1.age));
             oldest.map_or(0, |(i, _)| i)
         });
+        self.stir.0 = true;
         self.struck = (semitones, loud);
         self.going = self.goes_on();
         let rng = &mut self.rng;
@@ -307,6 +315,42 @@ impl Player {
             if going {
                 o.waits = None;
             }
+        }
+    }
+
+    /// Whether it was started, and how far it was turned, since this was last asked.
+    pub(crate) fn stirred(&mut self) -> (bool, f32) {
+        std::mem::take(&mut self.stir)
+    }
+
+    /// Goes at once to where knobs and inputs were put: for what nobody hears just now.
+    pub(crate) fn arrive(&mut self) {
+        (self.now, self.inputs) = (self.want, self.told);
+        self.over.iter_mut().for_each(|o| o.player.arrive());
+    }
+
+    /// Seconds after its start until all of it has come up: what is quiet before that may still be loud.
+    pub(crate) fn settles(&self) -> f32 {
+        let k = |i: usize| self.want[i];
+        let layers = (0..LAYERS).filter(|n| k(of(*n, L::kind)) > 0.5).map(|n| k(of(n, L::delay)) + k(of(n, L::attack)));
+        let movers = [(3, W::sweep_rise), (5, W::env1_attack), (6, W::env2_attack)];
+        let moved = movers.into_iter().filter(|(n, _)| self.routes.iter().any(|r| r.by != 0.0 && r.from == INPUTS + n)).map(|(_, w)| k(w as usize));
+        let over = self.over.iter().filter(|o| o.on && o.every <= 0.0).map(|o| o.delay + o.player.settles());
+        layers.chain(moved).chain(over).fold(0.0, f32::max)
+    }
+
+    /// Whether something in it comes again by chance, so that it may be quiet now and loud in a moment.
+    pub(crate) fn by_chance(&self) -> bool {
+        self.going && self.over.iter().any(|o| o.on && o.every > 0.0)
+    }
+
+    /// As if it had not been started. Only for what has not been rendered since: nothing of it is in the echoes yet.
+    pub(crate) fn never(&mut self) {
+        self.voices.iter_mut().for_each(|v| v.on = false);
+        (self.going, self.quiet) = (false, 1e9);
+        for o in &mut self.over {
+            (o.waits, o.lasts) = (None, None);
+            o.player.never();
         }
     }
 

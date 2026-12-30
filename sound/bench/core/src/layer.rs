@@ -212,7 +212,7 @@ impl Layer {
                 let many = (g(L::voices) as usize).clamp(1, VOICES);
                 let (shape, width) = (g(L::shape), g(L::width));
                 // At twice the rate, or high notes fold back.
-                let mut twice = [[[0.0; 2]; BLOCK]; 2];
+                let mut twice = [[[0.0; BLOCK]; 2]; 2];
                 for v in 0..many {
                     let off = if many == 1 { 0.0 } else { v as f32 / (many - 1) as f32 * 2.0 - 1.0 };
                     let step = (note * (off * g(L::detune) / 1200.0).exp2() / rate).min(0.45);
@@ -222,18 +222,15 @@ impl Layer {
                     for i in 0..BLOCK {
                         for half in 0..2 {
                             let x = wave(at, step * 0.5, shape, width);
-                            twice[0][i][half] += x * l;
-                            twice[1][i][half] += x * r;
+                            twice[0][half][i] += x * l;
+                            twice[1][half][i] += x * r;
                             at += step * 0.5;
                             at -= at.floor();
                         }
                     }
                     self.phases[v] = at;
                 }
-                for i in 0..BLOCK {
-                    left[i] = self.down[0].run(twice[0][i]);
-                    right[i] = self.down[1].run(twice[1][i]);
-                }
+                (left, right) = (self.down[0].block(&twice[0]), self.down[1].block(&twice[1]));
             }
             2 => {
                 let color = g(L::color);
@@ -324,7 +321,7 @@ impl Layer {
                     let (place, fan, warp, by) = (g(L::place), g(L::fan), g(L::warp) as u32, g(L::warp_by));
                     let haste = tables::haste(warp, by);
                     let loud = 0.6 / (many as f32).sqrt();
-                    let mut twice = [[[0.0; 2]; BLOCK]; 2];
+                    let mut twice = [[[0.0; BLOCK]; 2]; 2];
                     for v in 0..many {
                         // Not evenly apart, or they would all beat together. Next to one another in pitch is left and right.
                         let even = if many == 1 { 0.0 } else { v as f32 / (many - 1) as f32 * 2.0 - 1.0 };
@@ -333,23 +330,21 @@ impl Layer {
                         let step = (note * (off * g(L::detune) / 1200.0).exp2() / rate).min(0.45) * 0.5;
                         let (l, r) = (loud * (1.0 - side.max(0.0)), loud * (1.0 + side.min(0.0)));
                         let (size, here) = (tables::Table::size(step * 2.0 * haste), place + even * fan * 0.5);
+                        let waves = table.between(size, here);
                         let mut at = self.phases[v];
                         for i in 0..BLOCK {
                             for half in 0..2 {
                                 let (x, by) = tables::warped(warp, by, haste, at);
-                                let y = table.at(size, here, x) * by;
-                                twice[0][i][half] += y * l;
-                                twice[1][i][half] += y * r;
+                                let y = waves.at(x) * by;
+                                twice[0][half][i] += y * l;
+                                twice[1][half][i] += y * r;
                                 at += step;
                                 at -= at.floor();
                             }
                         }
                         self.phases[v] = at;
                     }
-                    for i in 0..BLOCK {
-                        left[i] = self.down[0].run(twice[0][i]);
-                        right[i] = self.down[1].run(twice[1][i]);
-                    }
+                    (left, right) = (self.down[0].block(&twice[0]), self.down[1].block(&twice[1]));
                 }
             }
             _ => {

@@ -1,4 +1,5 @@
 //! Small building blocks. Nothing here asks for memory after it is made.
+use crate::layer::{BLOCK, Block};
 use std::f32::consts::PI;
 
 #[derive(Clone)]
@@ -175,18 +176,6 @@ pub fn soft(x: f32) -> f32 {
     x * (135_135.0 + q * (17_325.0 + q * (378.0 + q))) / (135_135.0 + q * (62_370.0 + q * (3_150.0 + q * 28.0)))
 }
 
-/// Adds in four lanes: in the one order that floats ask for, it could do only one at a time.
-#[inline]
-fn weighed(taps: &[f32; TAPS], x: &[f32]) -> f32 {
-    let mut sums = [0.0; 4];
-    for (t, x) in taps.chunks_exact(4).zip(x[..TAPS].chunks_exact(4)) {
-        for i in 0..4 {
-            sums[i] += t[i] * x[i];
-        }
-    }
-    (sums[0] + sums[1]) + (sums[2] + sums[3])
-}
-
 const TAPS: usize = 12;
 
 /// A low pass between one rate and `BY` times that rate: what lies over what can be heard goes, and does not fold back as false tones.
@@ -206,80 +195,81 @@ fn between<const BY: usize>() -> [[f32; TAPS]; BY] {
     all
 }
 
+/// `TAPS - 1` samples of before, and then a block.
+type Row = [f32; TAPS - 1 + BLOCK];
+
+/// Adds the row, weighed by the taps, to each sample of a block. Tap by tap over the whole block, so that the processor takes many samples at a time.
+#[inline]
+fn weigh(taps: &[f32; TAPS], row: &Row, out: &mut Block) {
+    for (n, tap) in taps.iter().enumerate() {
+        for (o, x) in out.iter_mut().zip(&row[TAPS - 1 - n..][..BLOCK]) {
+            *o += tap * x;
+        }
+    }
+}
+
 /// Takes what was worked out at `BY` times the rate back to the rate.
 #[derive(Clone)]
 pub struct Down<const BY: usize> {
     taps: [[f32; TAPS]; BY],
-    /// Each twice, one behind the other, so that the last `TAPS` always lie in one row.
-    kept: [[f32; TAPS * 2]; BY],
-    at: usize,
+    rows: [Row; BY],
 }
 
 impl<const BY: usize> Default for Down<BY> {
     fn default() -> Self {
-        Self { taps: between::<BY>(), kept: [[0.0; TAPS * 2]; BY], at: 0 }
+        Self { taps: between::<BY>(), rows: [[0.0; TAPS - 1 + BLOCK]; BY] }
     }
 }
 
 impl<const BY: usize> Down<BY> {
     pub fn clear(&mut self) {
-        self.kept = [[0.0; TAPS * 2]; BY];
+        self.rows = [[0.0; TAPS - 1 + BLOCK]; BY];
     }
+    /// `x[p][i]`: of sample `i`, the part `p`.
     #[inline]
-    pub fn run(&mut self, x: [f32; BY]) -> f32 {
-        self.at = if self.at == 0 { TAPS - 1 } else { self.at - 1 };
-        let mut sum = 0.0;
-        for p in 0..BY {
-            (self.kept[p][self.at], self.kept[p][self.at + TAPS]) = (x[p], x[p]);
+    pub fn block(&mut self, x: &[Block; BY]) -> Block {
+        let mut out = [0.0; BLOCK];
+        for (p, row) in self.rows.iter_mut().enumerate() {
+            row.copy_within(BLOCK.., 0);
+            row[TAPS - 1..].copy_from_slice(&x[p]);
             // The newest of the samples meets the first of the taps.
-            let taps = &self.taps[BY - 1 - p];
-            sum += weighed(taps, &self.kept[p][self.at..]);
+            weigh(&self.taps[BY - 1 - p], row, &mut out);
         }
-        sum
+        out
     }
 }
 
-/// Pushes a sound against a soft ceiling, about as loud before as after, worked out at four times the rate: grit that belongs to the note, without the false tones beside it.
+/// Pushes a sound against a soft ceiling, about as loud before as after, worked out at four times the rate: grit that belongs to the note,
+/// without the false tones beside it.
 #[derive(Clone)]
 pub struct Push {
     taps: [[f32; TAPS]; 4],
-    kept: [f32; TAPS * 2],
-    at: usize,
+    row: Row,
     down: Down<4>,
 }
 
 impl Default for Push {
     fn default() -> Self {
-        Self { taps: between::<4>(), kept: [0.0; TAPS * 2], at: 0, down: Down::default() }
+        Self { taps: between::<4>(), row: [0.0; TAPS - 1 + BLOCK], down: Down::default() }
     }
 }
 
 impl Push {
     pub fn clear(&mut self) {
-        self.kept = [0.0; TAPS * 2];
+        self.row = [0.0; TAPS - 1 + BLOCK];
         self.down.clear();
     }
-    #[inline]
-    pub fn run(&mut self, x: f32, drive: f32) -> f32 {
-        let by = 1.0 + drive * drive * 40.0;
-        self.run_by(x, by, 1.0 / by.powf(0.62))
-    }
-    /// What `run` works out of `drive`, once for many samples.
-    pub fn block(&mut self, x: &mut [f32], drive: f32) {
+    pub fn block(&mut self, x: &mut Block, drive: f32) {
         let by = 1.0 + drive * drive * 40.0;
         let back = 1.0 / by.powf(0.62);
-        x.iter_mut().for_each(|x| *x = self.run_by(*x, by, back));
-    }
-    #[inline]
-    fn run_by(&mut self, x: f32, by: f32, back: f32) -> f32 {
-        self.at = if self.at == 0 { TAPS - 1 } else { self.at - 1 };
-        (self.kept[self.at], self.kept[self.at + TAPS]) = (x, x);
-        let mut four = [0.0; 4];
-        for (v, taps) in four.iter_mut().zip(&self.taps) {
-            *v = weighed(taps, &self.kept[self.at..]) * 4.0 * by;
+        self.row.copy_within(BLOCK.., 0);
+        self.row[TAPS - 1..].copy_from_slice(x);
+        let mut four = [[0.0; BLOCK]; 4];
+        for (part, taps) in four.iter_mut().zip(&self.taps) {
+            weigh(taps, &self.row, part);
+            part.iter_mut().for_each(|x| *x = soft(*x * 4.0 * by) * back);
         }
-        let four = four.map(|x| soft(x) * back);
-        self.down.run(four)
+        *x = self.down.block(&four);
     }
 }
 

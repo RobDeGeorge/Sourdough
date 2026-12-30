@@ -179,18 +179,31 @@ impl Table {
         (0..SIZES).find(|s| (MOST >> s) as f32 <= most).unwrap_or(SIZES - 1)
     }
 
-    /// `place` 0 to 1 along the table.
+    /// The two waves between which `place`, 0 to 1 along the table, lies.
     #[inline]
-    pub fn at(&self, size: usize, place: f32, x: f32) -> f32 {
+    pub fn between(&self, size: usize, place: f32) -> Between<'_> {
         let place = place.clamp(0.0, 1.0) * (FRAMES - 1) as f32;
         let row = (place as usize).min(FRAMES - 2);
-        let (one, two) = (&self.0[(size * FRAMES + row) * LONG..][..LONG], &self.0[(size * FRAMES + row + 1) * LONG..][..LONG]);
+        let wave = |row: usize| self.0[(size * FRAMES + row) * LONG..].first_chunk().unwrap_or(&[0.0; LONG]);
+        Between { one: wave(row), two: wave(row + 1), down: place - row as f32 }
+    }
+}
+
+pub struct Between<'a> {
+    one: &'a [f32; LONG],
+    two: &'a [f32; LONG],
+    down: f32,
+}
+
+impl Between<'_> {
+    #[inline]
+    pub fn at(&self, x: f32) -> f32 {
         let at = x * LONG as f32;
         let i = at as usize & (LONG - 1);
-        let (j, part, down) = ((i + 1) & (LONG - 1), at.fract(), place - row as f32);
-        let a = one[i] + (one[j] - one[i]) * part;
-        let b = two[i] + (two[j] - two[i]) * part;
-        a + (b - a) * down
+        let (j, part) = ((i + 1) & (LONG - 1), at - (at as usize) as f32);
+        let a = self.one[i] + (self.one[j] - self.one[i]) * part;
+        let b = self.two[i] + (self.two[j] - self.two[i]) * part;
+        a + (b - a) * self.down
     }
 }
 

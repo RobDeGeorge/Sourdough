@@ -6,8 +6,11 @@ const STEP: usize = 32;
 const FADE: f32 = 0.012;
 /// Whoever is heard already stays, unless another is this many times louder: else two alike would take turns.
 const STAYS: f32 = 1.4;
-/// How loud a sound counts that has not been heard yet, and for how many seconds it counts as at least that.
+/// How loud a sound counts at least that has only begun, was turned while it slept, or has something in it that comes by chance; and for how
+/// many seconds it does so after all of it has come up.
 const NEW: (f32, f32) = (0.25, 0.08);
+/// Turned by so much of an input's way, a sleeper may be another than when it fell asleep.
+const TURNED: f32 = 0.02;
 
 /// Names one sound in a pool. After `remove` it names nothing, also when its place is taken by another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -23,14 +26,18 @@ struct One {
     /// 1 is all there, 0 is gone.
     fade: f32,
     chosen: bool,
-    /// How loud it was lately, before distance; and for how long it has been worked out.
+    /// How loud it was lately, before distance.
     loud: f32,
-    age: f32,
+    /// Whether it has been worked out at all since it began, and for how many seconds more it counts as new.
+    heard: bool,
+    new: f32,
+    /// How far it was turned since it fell asleep.
+    turned: f32,
 }
 
 impl One {
     fn counts(&self) -> f32 {
-        let loud = if self.age < NEW.1 { self.loud.max(NEW.0) } else { self.loud };
+        let loud = if self.new > 0.0 || self.player.by_chance() { self.loud.max(NEW.0) } else { self.loud };
         self.want[0].max(self.want[1]) * loud * self.matters * if self.awake { STAYS } else { 1.0 }
     }
 }
@@ -68,7 +75,7 @@ impl Pool {
     #[allow(clippy::result_large_err)]
     pub fn add(&mut self, player: Player) -> Result<Key, Player> {
         let Some(i) = self.all.iter().position(Option::is_none) else { return Err(player) };
-        self.all[i] = Some(One { player, want: [1.0; 2], ears: [1.0; 2], matters: 1.0, awake: false, fade: 0.0, chosen: false, loud: 0.0, age: 0.0 });
+        self.all[i] = Some(One { player, want: [1.0; 2], ears: [1.0; 2], matters: 1.0, awake: false, fade: 0.0, chosen: false, loud: 0.0, heard: false, new: 0.0, turned: 0.0 });
         Ok(Key(i, self.turns[i]))
     }
 
@@ -141,10 +148,19 @@ impl Pool {
         for (i, o) in self.all.iter_mut().enumerate() {
             let Some(o) = o else { continue };
             o.chosen = false;
+            let (started, turned) = o.player.stirred();
+            if started {
+                o.new = o.player.settles() + NEW.1;
+            }
+            // What sleeps is not measured: turned up, it must have a chance to show how loud it is now.
+            o.turned = if o.awake { 0.0 } else { o.turned + turned };
+            if o.turned > TURNED {
+                (o.turned, o.new) = (0.0, o.new.max(NEW.1));
+            }
             if o.player.sounds() {
                 self.order.push((o.counts(), i));
             } else {
-                (o.awake, o.fade, o.loud, o.age) = (false, 0.0, 0.0, 0.0);
+                (o.awake, o.fade, o.loud, o.heard, o.new, o.turned) = (false, 0.0, 0.0, false, 0.0, 0.0);
             }
         }
         // Of two alike the one with the lower place, always: no taking turns.
@@ -164,12 +180,16 @@ impl Pool {
                     awake += 1;
                     o.awake = true;
                     // What only begins has its own beginning; what was asleep comes back softly.
-                    o.fade = if o.age == 0.0 { 1.0 } else { 0.0 };
+                    o.fade = if o.heard { 0.0 } else { 1.0 };
+                    if o.heard {
+                        o.player.arrive();
+                    }
+                    o.heard = true;
                     o.ears = o.want;
                 }
             } else if !o.player.going() {
                 // A shot that nobody would hear is not kept for later.
-                o.player.cut();
+                if o.heard { o.player.cut() } else { o.player.never() }
             }
         }
     }
@@ -182,9 +202,10 @@ impl Pool {
             let [l, r] = &mut heard;
             o.player.render(l, r);
             let peak = heard.iter().flatten().fold(0f32, |a, x| a.max(x.abs()));
-            // Falls by half in 0.2 s, so that a pause between two beats does not cost it its place.
-            o.loud = peak.max(o.loud * (-(STEP as f32) / (0.29 * self.rate)).exp());
-            o.age += STEP as f32 / self.rate;
+            // Falls by half in 0.2 s, what goes on by itself in 2 s, so that a pause between two beats does not cost it its place.
+            let falls = if o.player.going() { 2.9 } else { 0.29 };
+            o.loud = peak.max(o.loud * (-(STEP as f32) / (falls * self.rate)).exp());
+            o.new -= STEP as f32 / self.rate;
             let (was, next) = (o.fade, (o.fade + if o.chosen { by } else { -by }).clamp(0.0, 1.0));
             for (s, side) in heard.iter().enumerate() {
                 let (from, to) = (o.ears[s], o.ears[s] + (o.want[s] - o.ears[s]) * 0.08);
