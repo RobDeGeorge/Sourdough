@@ -548,16 +548,17 @@ fn blow(
         let fast = (craft.vel.length() / FASTEST).clamp(0.0, 1.0) * craft.cruise;
         let burn = craft.burn;
         // Tame until the pilot is in a hurry: then the long flame.
-        let long = 0.30 + 0.35 * power + burn * (2.3 + 2.4 * fast);
+        let dash = craft.dash();
+        let long = 0.30 + 0.35 * power + burn * (2.3 + 2.4 * fast) + 4.0 * dash;
         let (from, along) = (at.translation(), at.forward());
         let wide = jet.wide;
         // It does not go into the ground or the sea, but out along it.
         let ground = space.cast_ray(from, Dir3::NEG_Y, long + 1.0, true, &filter).map(|h| from.y - h.distance);
         let floor = ground.into_iter().chain(sea.surface(from)).fold(-1000.0, f32::max);
         room.set_if_neq(Transform::from_scale(Vec3::new(wide * ROOM, wide * ROOM, long)));
-        light.intensity = 90_000.0 * power * power * (0.08 + 0.92 * burn);
+        light.intensity = 90_000.0 * power * power * (0.08 + 0.92 * burn + 0.6 * dash);
         if let Some(mut paint) = paints.get_mut(&jet.paint) {
-            paint.blast = Blast { mouth: from.extend(power), along: along.as_vec3().extend(long), size: Vec4::new(wide, floor, wide * ROOM, burn) };
+            paint.blast = Blast { mouth: from.extend(power), along: along.as_vec3().extend(long), size: Vec4::new(wide, floor, wide * ROOM, burn + dash) };
         }
     }
 }
