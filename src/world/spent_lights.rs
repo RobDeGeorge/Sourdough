@@ -33,10 +33,18 @@ fn wanted(switches: Extract<Option<Res<Switches>>>) -> bool {
 }
 
 /// With the list of its views gone the engine takes them away itself. A lamp that shines again gets a new, empty list with its light.
+/// What `extract_lights` has just ordered is not done yet when this runs, so whether the light is still gone is asked when it is
+/// this order's turn: one that was hidden for a single picture would lose the list it needs, and be dark.
 fn clear_away(mut commands: Commands, spent: Query<(Entity, &PointAndSpotLightViewEntities), Without<ExtractedPointLight>>) {
     for (light, views) in &spent {
         if !views.is_empty() {
-            commands.entity(light).remove::<PointAndSpotLightViewEntities>();
+            commands.queue(move |world: &mut World| {
+                if let Ok(mut light) = world.get_entity_mut(light)
+                    && !light.contains::<ExtractedPointLight>()
+                {
+                    light.remove::<PointAndSpotLightViewEntities>();
+                }
+            });
         }
     }
 }
@@ -61,5 +69,44 @@ mod tests {
         app.update();
         assert!(!app.world().entity(spent).contains::<PointAndSpotLightViewEntities>());
         assert!(app.world().entity(empty).contains::<PointAndSpotLightViewEntities>());
+    }
+
+    fn shining() -> ExtractedPointLight {
+        ExtractedPointLight {
+            color: LinearRgba::WHITE,
+            intensity: 1.0,
+            range: 1.0,
+            radius: 0.0,
+            transform: default(),
+            shadow_maps_enabled: true,
+            contact_shadows_enabled: false,
+            shadow_depth_bias: 0.0,
+            shadow_normal_bias: 0.0,
+            shadow_map_near_z: 0.1,
+            spot_light_angles: None,
+            volumetric: false,
+            soft_shadows_enabled: false,
+            affects_lightmapped_mesh_diffuse: false,
+        }
+    }
+
+    #[test]
+    fn a_light_that_comes_back_in_the_same_picture_keeps_its_views() {
+        #[derive(Resource)]
+        struct Lamp(Entity);
+        let mut app = App::new();
+        // As in `ExtractSchedule`: what the first one orders is not done yet when the second one looks.
+        app.add_systems(Update, ((|mut commands: Commands, lamp: Res<Lamp>| {
+            commands.entity(lamp.0).insert(shining());
+        }), clear_away).chain_ignore_deferred());
+        let view = app.world_mut().spawn_empty().id();
+        let mut views = PointAndSpotLightViewEntities::default();
+        views.push(view);
+        let lamp = app.world_mut().spawn(views).id();
+        app.insert_resource(Lamp(lamp));
+        app.update();
+        let lamp = app.world().entity(lamp);
+        assert!(lamp.contains::<ExtractedPointLight>());
+        assert_eq!(lamp.get::<PointAndSpotLightViewEntities>().map(|v| v.len()), Some(1));
     }
 }
