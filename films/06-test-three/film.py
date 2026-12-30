@@ -159,7 +159,7 @@ reach = lambda x: [[0, x * 0.40, 0.84, -0.14, 1], [6 * B, x * 0.40, 0.84, -0.14,
 catcher["left"], catcher["right"] = reach(-1), reach(1)
 catcher["stands"] = [[0, *W(-1.28, 0, Zr - 0.05), -92]]
 other = watcher(1, s, 0.14)
-other["bends"] = dict(Head=[[t, a, -0.35, 0] for t, a in nod(7.6 * B, 0.14)] + [[CATCH + 0.6, 0.0, 0, 0], [12 * B, 0.0, 0, 0], [12.6 * B, 0, -1.05, 0], [15 * B, 0, -1.05, 0], [16 * B, 0, 0, 0], [THROW, 0, 0, 0], [THROW + 0.5, -0.7, 0, 0]])
+other["bends"] = dict(Head=[[t, a, -0.35, 0] for t, a in nod(7.6 * B, 0.14) if t < CATCH] + [[CATCH + 0.6, 0.0, 0, 0], [12 * B, 0.0, 0, 0], [12.6 * B, 0, -1.05, 0], [15 * B, 0, -1.05, 0], [16 * B, 0, 0, 0], [THROW, 0, 0, 0], [THROW + 0.5, -0.7, 0, 0]])
 room("catch", s, [[0, 0, 1.72, 4.6], [6 * B, 0, 1.72, 4.6], [10 * B, -0.35, 1.72, 3.3], [19 * B, -0.35, 1.72, 3.1], [s, 0, 1.72, 4.6]], [[0, 0, 1.6, -2], [6 * B, 0, 1.6, -2], [10 * B, -0.35, 1.5, -2], [19 * B, -0.35, 1.5, -2], [s, 0, 1.6, -2]],
      [*[falling(s, w, left=grope(-1), right=grope(1), fire=1.6, free=gone(CATCH), bends=dict(Thigh_L=[[0, 0.12, 0, 0]])) for w in (0, 1)], catcher, other, *keeper],
      titles=sign("TEST 4", 0, s, "CATCH"), cues=swish(s) + [[CATCH, "clang", 1.6, None], [CATCH + 0.02, "joint", 1.2, None], [THROW, "whoosh", 0.7, None], [THROW + 0.45, "portal_through", 1.0, None], [THROW + 0.9, "clang", 0.6, None], [THROW + 1.3, "knock_heavy", 0.7, None]], sparks=[[CATCH, *W(-0.4, 1.4, Zr), 30]], gain=1.0, **falls)

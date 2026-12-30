@@ -17,7 +17,7 @@ def way(fx, fz, tx, tz):
     return math.degrees(math.atan2(-(tx - fx), -(tz - fz)))
 
 
-night = dict(hour=22.6, day=1, bars=1)
+night = dict(hour=22.6, bars=1)
 face = way(WX, WZ, EX, EZ)
 # ---- alone
 lantern = lambda t0, keys: dict(at=[[t0, *k] for k in [keys]] if not isinstance(keys[0], list) else keys, colour=[1.0, 0.55, 0.22], range=16, lumens=[[0, 60000]])
@@ -131,7 +131,7 @@ def wolf(seconds, kind, x=WX, z=WZ, base=None):
     return [dict(**{"from": -9}, to=99, path=[[0, x, WY, z]], gait="stalk", rounds=[[round(a, 4), round(b + 4, 4)] for a, b in rounds], faces=[[round(a, 4), round(b, 2)] for a, b in faces], lifted=[[round(a, 4), b] for a, b in lift])]
 
 
-club = dict(hour=22.6, day=1, bars=1, exposure=0.4, colour=1.25, corners=0.45)
+club = dict(hour=22.6, bars=1, exposure=0.4, colour=1.25, corners=0.45)
 
 
 def party(name, bars, eye, at, move, kind, fov=42, off=0, **k):

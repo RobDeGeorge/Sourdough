@@ -9,6 +9,7 @@ def keys(v, n):
     """One value, or [second, ...] rows."""
     if v is None:
         return []
+    v = list(v) if isinstance(v, tuple) else v
     if isinstance(v, (int, float)):
         return [[0, v]]
     if len(v) == n and not isinstance(v[0], (list, tuple)):
@@ -32,6 +33,11 @@ class Film:
         s = dict(name=name, seconds=seconds, eye=keys(eye, 3), at=keys(at, 3), hour=keys(hour, 1))
         for key, v in k.items():
             s[key] = keys(v, WIDE[key]) if key in WIDE else v
+        s["lamps"] = [{**l, "at": keys(l["at"], 3), "lumens": keys(l["lumens"], 1)} for l in s.get("lamps", [])]
+        for r in s.get("robots", []):
+            for key, n in (("stands", 4), ("left", 4), ("right", 4), ("looks", 4), ("off", 3), ("fire", 1)):
+                if key in r:
+                    r[key] = keys(r[key], n)
         for key in ("eye", "at", "hour", "fov", "roll", "exposure"):
             for row in s.get(key, []):
                 row[:] = [round(float(x), 4) for x in row]

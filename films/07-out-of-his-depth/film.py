@@ -50,7 +50,7 @@ spot = lambda u, w: (round(HX + ux * u + wx * w, 3), round(HZ + uz * u + wz * w,
 cx, cz = spot(27.0, 1.2)
 rx, rz = spot(3.4, 0.85)
 away = math.degrees(math.atan2(ux, uz))      # looking at her: from the camera to where she is
-night = dict(hour=21.2, day=3, **look, exposure=1.1)
+night = dict(hour=21.2, **look, exposure=1.1)
 s = 11 * B
 rise = [[-1, -2.9], [1.2, -2.9], [2.6, -1.62], [3.3, -1.42], [5.0, -1.46], [6.4, -1.42], [s, -1.45]]
 f.shot("her", s, [[0, cx, 1.15, cz], [s, cx, 1.1, cz]], [HX + 0.6, 0.35, HZ - 0.4], fov=[[0, 13], [s, 11]], **night, calls=["mermaid"], settle=1.5,
@@ -68,7 +68,7 @@ f.shot("dives", s, [[0, nx, 1.0, nz]], [HX + 0.6, 0.35, HZ - 0.4], fov=18, **nig
 # 7. But then.
 s = 12 * B
 qx, qz = spot(0.4, 1.35)
-f.shot("both", s, [[0, cx, 1.3, cz], [s, cx + 3.5, 2.2, cz + 3.3]], [[0, HX + 0.5, 0.42, HZ - 0.4], [s, HX + 0.5, 1.6, HZ - 0.4]], fov=[[0, 9], [6, 11], [s, 30]], hour=22.4, day=3, **look, exposure=1.2, calls=["mermaid"], settle=1.5,
+f.shot("both", s, [[0, cx, 1.3, cz], [s, cx + 3.5, 2.2, cz + 3.3]], [[0, HX + 0.5, 0.42, HZ - 0.4], [s, HX + 0.5, 1.6, HZ - 0.4]], fov=[[0, 9], [6, 11], [s, 30]], hour=22.4, **look, exposure=1.2, calls=["mermaid"], settle=1.5,
        robots=[dict(stands=[[0, qx, -1.42, qz, away - 180]], grounded=False, steps=0, **REST, fire=[[0, 0.6], [2.4, 0.6], [2.9, 3.6], [4.2, 2.4]],
                     bends=dict(Head=[[0, -0.40, 0, 0], [1.2, -0.40, 0, 0], [2.0, 0.0, -1.0, 0], [2.9, 0, -1.0, 0], [3.8, 0.05, 0, 0], [5.2, 0.05, 0, 0], [6.4, 0.05, -0.1, -0.28]]))],
        lamps=[dict(at=[[0, qx + 0.9 * ux, 0.9, qz + 0.9 * uz]], colour=[1.0, 0.6, 0.28], range=7, lumens=[[0, 1200], [2.4, 1200], [2.9, 9000], [4.2, 6000]])], sparks=[[2.9, qx, 0.55, qz, 14]], cues=[[2.85, "flare", 0.6, None]], fade=[[0, 0], [s - 1.4, 0], [s, 1]], gain=0.9)
