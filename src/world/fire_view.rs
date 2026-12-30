@@ -130,7 +130,11 @@ fn in_turn(ages: &mut [Option<u32>; 6], seen: [bool; 6]) -> [bool; 6] {
         drawn[i] = seen[i] && ages[i].is_none();
         ages[i] = seen[i].then(|| ages[i].map_or(0, |a| a + 1));
     }
-    if drawn == [false; 6] && let Some(oldest) = (0..6).filter(|i| seen[*i]).max_by_key(|i| ages[*i]) {
+    // Something that moves without end on one side does not keep the others waiting: a shadow of what is gone would stay there.
+    let many = seen.iter().filter(|s| **s).count() as u32;
+    if let Some(oldest) = (0..6).filter(|i| seen[*i]).max_by_key(|i| ages[*i])
+        && (drawn == [false; 6] || ages[oldest] >= Some(many))
+    {
         drawn[oldest] = true;
         ages[oldest] = Some(0);
     }
@@ -192,6 +196,25 @@ fn leave_out(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_side_that_always_moves_does_not_hold_up_the_others() {
+        for seen in [[true, true, false, true, false, false], [true; 6]] {
+            let many = seen.iter().filter(|s| **s).count();
+            let (mut ages, mut last, mut most, mut drew) = ([None; 6], [0usize; 6], 0, 0);
+            for picture in 1..=600 {
+                ages[0] = None;
+                for (i, drawn) in in_turn(&mut ages, seen).into_iter().enumerate().filter(|(i, _)| seen[*i]) {
+                    if drawn {
+                        (last[i], drew) = (picture, drew + 1);
+                    }
+                    most = most.max(picture - last[i]);
+                }
+            }
+            assert!(most < 2 * many, "one waited for {most} pictures of {many} sides");
+            assert!(drew <= 600 * 2, "never more than the moving one and one besides: {drew}");
+        }
+    }
 
     #[test]
     fn sides_take_turns_and_new_ones_do_not_wait() {
