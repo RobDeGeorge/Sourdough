@@ -517,6 +517,13 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
                 if ((*lamp).flags & POINT_LIGHT_FLAGS_SPOT_LIGHT_Y_NEGATIVE) != 0u { way.y = -way.y; }
                 let cone = clamp(dot(-way, towards) * (*lamp).light_custom_data.z + (*lamp).light_custom_data.w, 0.0, 1.0);
                 gives *= cone * cone;
+                // The lamp one wears is as strong as what one looks at is far off. What is held beside it, and the bush at one's elbow,
+                // would be burnt white by that (note 112): they get no more than so many lux.
+                let worn_off = (*lamp).position_radius.xyz - view.world_position;
+                if dot(worn_off, worn_off) < 0.16 {
+                    let lux = max((*lamp).color_inverse_square_range.x * gives, 0.0001);
+                    gives *= min(1.0, mix(700.0, 6000.0, smoothstep(0.9, 2.2, away)) / lux);
+                }
             }
             if gives <= 0.0 { continue; }
             if (it.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u && ((*lamp).flags & POINT_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
