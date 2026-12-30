@@ -378,10 +378,12 @@ fn take(
 ) {
     wanted.adopt(tools.iter().find(|t| t.place == Place::Hand).map(|t| t.one));
     let was = wanted.one;
-    let mut held = was;
+    let (mut held, mut frees) = (was, false);
     for ask in asks.read() {
         if let ToGame::InHand { what } = ask {
             held = what.as_ref().and_then(|what| tools.iter().find(|t| t.name == what.as_str() && t.place != Place::Rack)).map(|t| t.one);
+            // A lantern or a crate in the hands is set down for it, as by the key for that (`reach_out` in loose.rs).
+            frees = held.is_some() && hands.0.is_some();
         }
     }
     if intent.grab && hands.0.is_none() {
@@ -401,7 +403,9 @@ fn take(
             wanted.lay = Some(one).filter(|_| held.is_none());
         }
     }
-    if hands.0.is_some() {
+    if frees {
+        intent.grab = true;
+    } else if hands.0.is_some() {
         // Two hands for a crate.
         held = None;
     } else if intent.next_tool {
@@ -874,6 +878,24 @@ mod tests {
             run(&mut app, 1.2);
             assert_eq!(hand(&mut app), Some(("Axe", true)), "{quick} pictures between");
         }
+    }
+
+    #[test]
+    fn what_fills_the_hands_is_set_down_for_what_is_asked_for() {
+        let mut app = armoury(&["Hammer"]);
+        // As `reach_out` does it, which needs a world with weight.
+        app.add_systems(Update, (|intent: Res<PlayerIntent>, mut hands: ResMut<Hands>| if intent.grab { hands.0 = None }).after(change));
+        let lantern = app.world_mut().spawn_empty().id();
+        app.world_mut().resource_mut::<Hands>().0 = Some(lantern);
+        // What one does not carry is no reason to let go, and neither are empty hands.
+        for nothing in ["Axe", ""] {
+            ask(&mut app, nothing);
+            run(&mut app, 0.5);
+            assert_eq!((app.world().resource::<Hands>().0, hand(&mut app)), (Some(lantern), None));
+        }
+        ask(&mut app, "Hammer");
+        run(&mut app, 0.8);
+        assert_eq!((app.world().resource::<Hands>().0, hand(&mut app)), (None, Some(("Hammer", true))));
     }
 
     #[test]

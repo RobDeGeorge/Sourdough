@@ -195,12 +195,20 @@ fn takes(
     let Some(spot) = rounds.spots.get(rounds.at).filter(|s| !s.takes.is_empty() && rounds.since.is_some()) else { return };
     let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
     let Some(step) = spot.takes.iter().rposition(|(from, _)| second >= *from) else { return };
+    let lantern = lanterns.iter().next().filter(|_| spot.takes[step].1 == "Lantern");
     if last.replace((rounds.at, step)) == Some((rounds.at, step)) {
+        // It stands further off than one reaches, and is lost until it has come.
+        if hands.0.is_none() && lantern.is_some() {
+            hands.0 = lantern;
+        }
         return;
     }
     carried.iter_mut().for_each(|mut one| one.carry());
     let what = spot.takes[step].1.as_str();
-    hands.0 = lanterns.iter().next().filter(|_| what == "Lantern");
+    // Only a lantern is put there: to be set down for the next thing is what the film shows.
+    if lantern.is_some() {
+        hands.0 = lantern;
+    }
     ask.write(ToGame::InHand { what: Some(what.to_string()).filter(|w| !w.is_empty() && w != "Lantern") });
 }
 
