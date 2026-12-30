@@ -12,7 +12,7 @@
 //! `MINDTIDE_LEVEL=high` takes all of a level (`graphics.rs`), also where speeds are measured.
 //! `MINDTIDE_FINER=auto` lets a test build choose as a player's does, on a screen nobody sees, and tells every five seconds how fast it is.
 use bevy::anti_alias::contrast_adaptive_sharpening::ContrastAdaptiveSharpening;
-use bevy::camera::RenderTarget;
+use bevy::camera::{CameraUpdateSystems, RenderTarget};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::window::{Monitor, OnMonitor, PrimaryWindow};
@@ -216,7 +216,7 @@ impl Plugin for FinerPlugin {
         if !finer.settled || finer.unseen {
             app.add_systems(Update, (switched, notice.run_if(in_state(AppState::Playing)), go_further.run_if(|| std::env::var_os("MINDTIDE_FAR").is_none())).chain().before(fit));
         }
-        app.insert_resource(Screen(PICTURES)).init_resource::<Drawn>().insert_resource(finer).add_systems(Update, (crisp, fit, fit_offscreen.run_if(resource_exists::<Picture>)));
+        app.insert_resource(Screen(PICTURES)).init_resource::<Drawn>().insert_resource(finer).add_systems(Update, (crisp, fit, fit_offscreen.run_if(resource_exists::<Picture>))).add_systems(PostUpdate, look_again.before(CameraUpdateSystems));
     }
 }
 
@@ -296,6 +296,13 @@ fn fit_offscreen(finer: Res<Finer>, world: Option<Single<Entity, With<PlayerCame
         commands.entity(*world).insert(RenderTarget::Image(picture.clone().into()));
         commands.insert_resource(Picture(picture));
     }
+}
+
+/// A camera that is given something else to draw into goes on with the size and the scale of what it had: the engine looks again
+/// only when a window or a picture changes, or how the camera sees. Back from a picture twice as large as the window, the whole
+/// interface was half as large, and a click fell beside what was drawn (the owner's note 101).
+fn look_again(mut cameras: Query<&mut Projection, Changed<RenderTarget>>) {
+    cameras.iter_mut().for_each(|mut how| how.set_changed());
 }
 
 fn fit(
@@ -440,6 +447,89 @@ mod tests {
         let gone = slow(146.0, true);
         assert!(gone > 8.0 && gone < 15.0, "{gone}");
         assert_eq!(slow(170.0, false), slow(170.0, true), "170 is enough to stay");
+    }
+
+    /// Through every level and back, on every screen: what is drawn is as large as it was, and a click falls on it.
+    #[test]
+    fn the_interface_keeps_its_size_and_its_place_whatever_level_is_chosen() {
+        use bevy::render::{RenderPlugin, settings::{RenderCreation, WgpuSettings}};
+        use bevy::ui::ComputedNode;
+        use bevy::window::WindowResolution;
+        use crate::graphics::Level;
+
+        #[derive(Component)]
+        struct Corner;
+        #[derive(Component)]
+        struct Letters;
+
+        for (wide, high) in [(1920, 1080), (2560, 1440), (3840, 2160), (1920, 1034)] {
+            for dots in [1.0, 1.5, 2.0] {
+                let mut app = App::new();
+                let nothing_drawn = WgpuSettings { backends: None, ..default() };
+                let window = Window { resolution: WindowResolution::new(wide, high).with_scale_factor_override(dots), ..default() };
+                app.add_plugins(
+                    DefaultPlugins
+                        .build()
+                        .disable::<bevy::winit::WinitPlugin>()
+                        .disable::<bevy::log::LogPlugin>()
+                        .set(WindowPlugin { primary_window: Some(window), ..default() })
+                        .set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(nothing_drawn)), ..default() }),
+                )
+                .init_resource::<Kept>()
+                .init_resource::<Drawn>()
+                .init_resource::<Finer>()
+                .init_resource::<super::super::look::Theme>()
+                .insert_resource(super::super::Panel::None)
+                .add_systems(Startup, |mut commands: Commands| {
+                    commands.spawn((PlayerCamera, Camera3d::default(), bevy::ui::IsDefaultUiCamera));
+                    commands.spawn((Corner, Node { position_type: PositionType::Absolute, right: px(20), bottom: px(10), width: px(60), height: px(40), ..default() }));
+                    commands.spawn((Letters, Text::new("The 8 and the e, side by side"), super::super::look::font(13.0)));
+                })
+                .add_systems(PreUpdate, super::super::grow)
+                .add_systems(Update, (switched, fit).chain())
+                .add_systems(PostUpdate, look_again.before(CameraUpdateSystems));
+                app.finish();
+                app.cleanup();
+
+                // Every size there is, by hand; and those that are tried by themselves, up and down again: note 108 was one of them.
+                let by_hand = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0].map(|sharp| Graphics { level: Level::Custom, sharp, ..default() });
+                let (medium, itself) = (Graphics::of(Level::Medium), Graphics::of(Level::Automatic));
+                let mut ways: Vec<(Graphics, usize)> = vec![(medium, 0)];
+                Level::ALL.map(Graphics::of).iter().chain(&by_hand).for_each(|one| ways.extend([(*one, 0), (itself, 0), (*one, 0), (medium, 0)]));
+                ways.extend([0, 1, 2, 1, 0, 2, 0].map(|step| (itself, step)));
+                ways.push((medium, 0));
+                let (mut first, mut sizes) = (None, vec![]);
+                for (graphics, step) in ways {
+                    if app.world().resource::<Kept>().graphics != graphics {
+                        app.world_mut().resource_mut::<Kept>().graphics = graphics;
+                        app.update();
+                    }
+                    if graphics == itself {
+                        app.world_mut().resource_mut::<Finer>().step = step;
+                    }
+                    (0..4).for_each(|_| app.update());
+                    let world = app.world_mut();
+                    sizes.push(world.resource::<Drawn>().0);
+                    let letters = world.resource::<UiScale>().0 * dots;
+                    let (node, place) = world.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<Corner>>().single(world).unwrap();
+                    // The mouse is told in the window's own dots.
+                    let mouse = Vec2::new(wide as f32 - 50.0 * letters, high as f32 - 30.0 * letters);
+                    let case = format!("{wide}x{high} at {dots}, {:?} {} step {step}", graphics.level, graphics.sharp);
+                    assert!((node.size - Vec2::new(60.0, 40.0) * letters).abs().max_element() < 1.5, "{case}: {} instead of {}", node.size, Vec2::new(60.0, 40.0) * letters);
+                    assert!(node.contains_point(*place, mouse), "{case}: a click at {mouse} falls beside, it is at {}", place.translation);
+                    // Every letter as large and in the same place, dot for dot.
+                    let text = world.query_filtered::<&bevy::text::TextLayoutInfo, With<Letters>>().single(world).unwrap();
+                    let drawn: Vec<_> = text.glyphs.iter().map(|g| (g.position.to_array(), g.atlas_info.rect.size().to_array())).collect();
+                    assert!(!drawn.is_empty(), "{case}: no letters");
+                    let now = (node.size, drawn);
+                    assert!(*first.get_or_insert_with(|| now.clone()) == now, "{case}: the letters are others than on Medium");
+                    // They are drawn into the window itself, never into the world's picture.
+                    let over: Vec<_> = world.query_filtered::<&RenderTarget, With<bevy::ui::IsDefaultUiCamera>>().iter(world).collect();
+                    assert!(matches!(over[..], [RenderTarget::Window(_)]), "{case}: {over:?}");
+                }
+                assert!(sizes.contains(&1.25) && sizes.contains(&0.75), "{wide}x{high}: {sizes:?}");
+            }
+        }
     }
 
     #[test]

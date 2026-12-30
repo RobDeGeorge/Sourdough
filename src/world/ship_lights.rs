@@ -290,7 +290,7 @@ impl Plugin for ShipLightsPlugin {
 fn by_hand(intent: Res<PlayerIntent>, aboard: Res<Aboard>, now: Res<Now>, mut by_hand: ResMut<ByHand>, mut ui: MessageWriter<ToUi>) {
     if aboard.seated() && intent.light {
         by_hand.turn(now.lamps[0]);
-        ui.write(ToUi::Sound { what: "knock_light", gain: 0.14, way: [0.0, -1.0, 0.0] });
+        ui.write(ToUi::Switched { what: "relay_click", on: by_hand.lit(now.lamps[0]) > 0.3 });
     }
 }
 
