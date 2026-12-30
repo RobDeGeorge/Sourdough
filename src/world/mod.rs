@@ -21,6 +21,7 @@ mod brook;
 pub mod bracken;
 pub mod breaking;
 mod broken;
+mod tree_cries;
 pub mod felling;
 mod snap;
 mod burning;
@@ -199,7 +200,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
-        app.add_plugins((see_through::SeeThroughPlugin, mirror::MirrorPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin, ship_cries::ShipCriesPlugin, broken::BrokenPlugin));
+        app.add_plugins((see_through::SeeThroughPlugin, mirror::MirrorPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin, ship_cries::ShipCriesPlugin, broken::BrokenPlugin, tree_cries::TreeCriesPlugin));
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(blocks::BlocksPlugin);
         app.add_plugins(order::OrderPlugin);

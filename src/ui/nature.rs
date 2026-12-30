@@ -540,6 +540,10 @@ impl Nature {
     pub fn bench_tree(&mut self, what: &str, [hard, large, long]: [f32; 3], off: [f32; 3], times: f32, now: f64) -> bool {
         if let Some(bench) = &self.bench {
             bench.tells(what, [large, long]);
+            // `long` of one that lands: whether it was the last that fell.
+            if what == "tree_lands" && long > 0.5 {
+                bench.ends("tree_falls");
+            }
         }
         self.bench_happens(what, hard * times, off, now)
     }

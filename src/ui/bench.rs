@@ -134,6 +134,8 @@ struct Told {
     turns: [Number; 4],
     /// Goes up by one for each time it is struck.
     struck: AtomicU32,
+    /// Goes up when what sounds is over in the world sooner than it was told: it fades.
+    over: AtomicU32,
     /// Whether one that lasts is to go on.
     goes: AtomicBool,
     /// It goes on for another that ends: without its beginning.
@@ -164,6 +166,9 @@ impl Hood {
     }
 }
 
+/// What is left from one sample to the next of what fades: it is 20 dB down in an eighth of a second.
+const FADES: f32 = 0.9996;
+
 /// One of them on the sound card's thread, as a guest of the engine.
 struct Plays {
     player: Player,
@@ -172,6 +177,9 @@ struct Plays {
     struck: u32,
     /// A blow that nobody heard in the block before.
     missed: u32,
+    /// As in `Told`, and how loud it still is while it fades.
+    over: u32,
+    fades: Option<f32>,
     goes: bool,
     told: Arc<Told>,
 }
@@ -182,7 +190,7 @@ impl Plays {
         let patch = Patch::read(made.file)?;
         player.load(&if made.lean { patch.outside() } else { patch });
         let hood = made.ship.then_some(Hood { rate, at: 16000.0, kept: [[0.0; 2]; 2] });
-        Ok(Self { player, made, hood, struck: 0, missed: 0, goes: false, told })
+        Ok(Self { player, made, hood, struck: 0, missed: 0, over: 0, fades: None, goes: false, told })
     }
 }
 
@@ -196,7 +204,13 @@ impl Guest for Plays {
         }
         if struck != self.struck {
             (self.struck, self.missed) = (struck, struck);
+            self.fades = None;
             player.start(0.0, 1.0);
+        }
+        let over = told.over.load(Acquire);
+        if over != self.over {
+            self.over = over;
+            self.fades = player.sounds().then_some(1.0);
         }
         if goes != self.goes {
             self.goes = goes;
@@ -216,8 +230,18 @@ impl Guest for Plays {
             if let Some(hood) = &mut self.hood {
                 hood.dulls([&mut *l, &mut *r], told.dull.get());
             }
+            if let Some(still) = &mut self.fades {
+                for (l, r) in l.iter_mut().zip(r.iter_mut()) {
+                    *still *= FADES;
+                    (*l, *r) = (*l * *still, *r * *still);
+                }
+            }
             left.iter_mut().zip(l).for_each(|(to, v)| *to += *v);
             right.iter_mut().zip(r).for_each(|(to, v)| *to += *v);
+        }
+        if self.fades.is_some_and(|still| still < 1e-4) {
+            self.fades = None;
+            player.cut();
         }
     }
 
@@ -347,6 +371,13 @@ impl Bench {
         if let Some(i) = GUNS.iter().position(|g| g.0 == what) {
             let turns = &self.told[GATE + 1 + i].turns;
             turns[1..].iter().zip(more).for_each(|(turn, to)| turn.set(if to.is_finite() { to.clamp(0.0, 1.0) } else { 0.0 }));
+        }
+    }
+
+    /// It is over in the world: what still sounds of it fades.
+    pub fn ends(&self, what: &str) {
+        if let Some(i) = GUNS.iter().position(|g| g.0 == what) {
+            self.told[GATE + 1 + i].over.fetch_add(1, Release);
         }
     }
 
@@ -674,6 +705,23 @@ mod tests {
         let she = ALL[ABOARD].costs + ALL[FIRE].costs + ALL[GROUND].costs;
         assert!(she + gun("ship_blast") + gun("ship_alarm") + gun("ship_hit") < most, "{she}");
         assert!(ALL.iter().all(|m| m.costs > 0.0 && m.costs * m.voices as f32 <= most && m.matters > 0.0));
+    }
+
+    /// On a slow machine a tree lies later than was reckoned, or sooner: then its fall fades, and the next is whole again.
+    #[test]
+    fn a_fall_fades_when_the_tree_lies() {
+        let [l, _] = heard(8.0, |t, b| {
+            if t == 0.5 || t == 4.0 {
+                b.bench.tells("tree_falls", [0.5, 1.0]);
+                assert!(b.happens("tree_falls", 0.8, AHEAD, t as f64));
+            }
+            if t == 2.5 {
+                b.bench.ends("tree_falls");
+            }
+        });
+        let at = |a: f32, b: f32| level(&l[(a * RATE as f32) as usize..(b * RATE as f32) as usize]);
+        println!("before {:.1}, after {:.1}, the next {:.1}", at(2.0, 2.5), at(3.2, 3.9), at(6.0, 7.5));
+        assert!(at(3.2, 3.9) < -80.0 && at(2.0, 2.5) > -60.0 && at(6.0, 7.5) > -60.0);
     }
 
     /// The groan and the air last as long as the tree falls, and a large one is deeper when it lands.
