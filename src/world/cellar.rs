@@ -675,8 +675,7 @@ fn drips(time: Res<Time>, den: Res<Den>, ear: Single<&Transform, With<PlayerCame
     };
     *wait = 1.6 + 6.0 * roll();
     let at = middle + Vec3::new(4.0 * roll() - 1.0, FLOOR, 1.0 + 7.0 * roll());
-    let (gain, way) = heard(&ear, at, 4.0);
-    ui.write(ToUi::Sound { what: "drip", gain: gain * 0.8, way });
+    ui.write(super::hearing::happens(&ear, "drip", at, 0.8, 4.0));
 }
 
 #[cfg(test)]

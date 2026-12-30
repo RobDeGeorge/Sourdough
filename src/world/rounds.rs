@@ -17,7 +17,7 @@ use super::offscreen::Picture;
 use super::origin::Origin;
 use super::tiles::brush::{Brush, Kind};
 use crate::player::{IntentSystems, PlayerIntent};
-use crate::messages::ToGame;
+use crate::messages::{SoundView, ToGame};
 use crate::state::AppState;
 
 const SETTLE: f32 = 1.5;
@@ -83,6 +83,9 @@ struct Spot {
     /// The werewolf stands here, as for a picture.
     #[serde(default)]
     wolf: Option<super::werewolf::Call>,
+    /// Seen with the ears there, as after `sound see`.
+    #[serde(default)]
+    by_ear: bool,
 }
 
 #[derive(Resource)]
@@ -175,6 +178,7 @@ fn go_round(
         }
         wolf.0 = spot.wolf.clone().filter(|w| !w.flees);
         ask.write(ToGame::Weather { kind: spot.weather });
+        ask.write(ToGame::Sound(if spot.by_ear { SoundView::Sight { slow: 10.0 } } else { SoundView::Off }));
         ask.write(ToGame::Teleport { pos: spot.pos, target: spot.target, walk: spot.on_foot });
         // The first spot also waits for what still arrives, as the page does.
         rounds.since = Some(now + std::time::Duration::from_secs_f32(if rounds.at == 0 { 3.0 } else { 0.0 }));

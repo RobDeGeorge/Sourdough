@@ -11,7 +11,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::brook::{self, BrookMaterial, Ponds, Still};
-use super::hearing::heard;
+use super::hearing::happens;
 use super::{Splash, collision, glow_worms, pseudo_rand};
 use super::origin::Origin;
 use super::painted::{Kind, Painted, PaintedLight};
@@ -106,8 +106,7 @@ fn drip(time: Res<Time>, switches: Res<Switches>, caves: Query<(&Hollow, &Transf
         let (turn, far) = (luck(2) * std::f32::consts::TAU, 1.5 + 5.0 * luck(3));
         place = ear.translation + Vec3::new(turn.cos() * far, -1.5, turn.sin() * far);
     }
-    let (gain, way) = heard(&ear, place, 14.0);
-    ui.write(ToUi::Sound { what: "drip", gain: gain * (0.45 + 0.55 * luck(4)), way });
+    ui.write(happens(&ear, "drip", place, 0.45 + 0.55 * luck(4), 14.0));
     if !passage && place.distance(ear.translation) < 20.0 {
         splashes.write(Splash { at: place, strength: 0.05 });
     }

@@ -7,5 +7,6 @@
 3. `python3 hems.py in.glb out.glb`: narrower hems over the shoes, once only
 4. `python3 under.py in.glb out.glb`: the shirt as it is worn under the waistcoat, without what nobody sees there
 5. `python3 grip.py in.glb out.glb`: bare hands closed round a handle, Hand_Grip_L and Hand_Grip_R (shapes 16 and 17)
+6. `python3 boots.py in.glb out.glb`: the laced boot's shaft goes inside the pants, a clean red band on the rubber boot, once only
 
 Not needed after a new export, only for a file made before 29 December: `loosen.py` (the hands) and `unshade.py` (the shirt).

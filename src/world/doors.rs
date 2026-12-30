@@ -123,13 +123,13 @@ fn open(
                     if sees || to.xz().length() < 0.5 { to.length() } else { f32::MAX }
                 });
                 let far = far[0].min(far[1]);
-                (far < REACH).then_some((far, door))
+                (far < REACH).then_some((far, at.translation + door.leaf(door.now) * 0.3 + Vec3::Y * HIGH, door))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, mut door)) = near {
+        if let Some((_, hinge, mut door)) = near {
             if intent.interact {
                 door.wanted = !door.wanted;
-                ui.write(ToUi::Sound { what: "creak", gain: 0.3, way: [0.0, 0.0, 0.0] });
+                ui.write(super::hearing::happens(&eye, "creak", hinge, 0.3, 7.0));
             }
             state = Some(if door.wanted { "open" } else { "shut" });
             claimed.0 = true;
@@ -159,8 +159,7 @@ fn swing(time: Res<Time>, body: Single<&Motion>, mut ajar: ResMut<Ajar>, mut doo
         door.now = next;
         at.rotation = door.turned(next);
         if next == 0.0 {
-            let (gain, way) = super::hearing::heard(&ear, hinge + door.leaf(0.0) * 0.5, 7.0);
-            ui.write(ToUi::Sound { what: "door_shut", gain: gain * 0.5, way });
+            ui.write(super::hearing::happens(&ear, "door_shut", hinge + door.leaf(0.0) * 0.5 + Vec3::Y * HIGH, 0.5, 7.0));
         }
     }
 }

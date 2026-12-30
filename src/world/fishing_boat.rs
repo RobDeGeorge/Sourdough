@@ -283,15 +283,13 @@ fn sounds(
         if turned && due.0 <= 0.0 {
             due.0 = 2.5 + 5.0 * luck(1);
             let place = at.transform_point(Vec3::new(0.0, 0.5, (luck(2) - 0.5) * 5.0));
-            let (gain, way) = super::hearing::heard(&ear, place, 4.0);
-            ui.write(ToUi::Sound { what: "timber", gain: gain * (0.25 + 0.25 * luck(3)), way });
+            ui.write(super::hearing::happens(&ear, "timber", place, 0.25 + 0.25 * luck(3), 4.0));
         }
         if due.1 <= 0.0 {
             let mast = at.transform_point(Vec3::new(0.0, 3.6, -0.6));
             let blows = super::wind::wind_at(mast, time.elapsed_secs_wrapped()).length();
             due.1 = (1.5 + 7.0 * luck(4)) / blows.clamp(0.4, 2.0);
-            let (gain, way) = super::hearing::heard(&ear, mast, 5.0);
-            ui.write(ToUi::Sound { what: "rig", gain: gain * (0.12 + 0.16 * luck(5)), way });
+            ui.write(super::hearing::happens(&ear, "rig", mast, 0.12 + 0.16 * luck(5), 5.0));
         }
     }
 }
