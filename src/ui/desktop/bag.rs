@@ -452,7 +452,8 @@ fn lamps_and_eye(commands: &mut Commands, picture: Handle<Image>) {
         Msaa::Sample4,
         Transform::from_translation(ROOM + Vec3::new(0.0, 0.22, 2.35)).looking_at(ROOM, Vec3::Y),
     ));
-    for (at, color, much, size) in [(Vec3::new(-0.9, 1.1, 1.2), [1.0, 0.84, 0.66], 80_000.0, 0.10), (Vec3::new(1.2, 0.2, 1.0), [0.55, 0.70, 1.0], 26_000.0, 0.20), (Vec3::new(0.5, 0.9, -1.1), [1.0, 0.66, 0.36], 45_000.0, 0.05)] {
+    // The last two are wide and soft: a blade shows only what it mirrors, and was nearly black without them.
+    for (at, color, much, size) in [(Vec3::new(-0.9, 1.1, 1.2), [1.0, 0.84, 0.66], 80_000.0, 0.10), (Vec3::new(1.2, 0.2, 1.0), [0.55, 0.70, 1.0], 26_000.0, 0.20), (Vec3::new(0.5, 0.9, -1.1), [1.0, 0.66, 0.36], 45_000.0, 0.05), (Vec3::new(-1.5, -0.1, 1.5), [1.0, 0.93, 0.84], 90_000.0, 0.60), (Vec3::new(0.3, 0.5, 2.3), [0.90, 0.95, 1.0], 90_000.0, 0.50)] {
         commands.spawn((Room, LAYER, PointLight { color: Color::linear_rgb(color[0], color[1], color[2]), intensity: much, range: 6.0, radius: size, shadow_maps_enabled: false, ..default() }, Transform::from_translation(ROOM + at)));
     }
 }

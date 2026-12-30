@@ -21,6 +21,21 @@ pub enum Mood {
     Stalks,
     /// On hands and feet.
     Runs,
+    /// Down on them, and still: he hides.
+    Crouches,
+}
+
+/// Seconds since he last drew breath, and since he last snarled: his body goes along with what is heard of him.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct Throat {
+    pub breath: f32,
+    pub snarl: f32,
+}
+
+impl Default for Throat {
+    fn default() -> Self {
+        Self { breath: 9.0, snarl: 99.0 }
+    }
 }
 
 /// On the thing whose place is his.
@@ -52,7 +67,7 @@ pub struct ProwlPlugin;
 
 impl Plugin for ProwlPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Hush>()
+        app.init_resource::<Hush>().init_resource::<Throat>()
             .init_resource::<OnItsWay>()
             .add_message::<Howl>()
             .add_systems(OnExit(AppState::Playing), |mut hush: ResMut<Hush>, mut coming: ResMut<OnItsWay>| (*hush, *coming) = default())
@@ -83,7 +98,7 @@ fn warns(off: f32, stays: f32, c: f32) -> (&'static str, f32) {
 /// When in a round a foot or a hand comes down.
 fn feet(mood: Mood) -> &'static [f32] {
     match mood {
-        Mood::Stands => &[],
+        Mood::Stands | Mood::Crouches => &[],
         Mood::Stalks => &[0.0, 0.5],
         Mood::Runs => &[0.0, 0.35, 0.45, 0.84],
     }
@@ -124,7 +139,7 @@ fn prowls(
     area: Res<CurrentArea>,
     switches: Res<Switches>,
     wolves: Query<(&Prowl, &GlobalTransform)>,
-    mut hush: ResMut<Hush>,
+    (mut hush, mut throat): (ResMut<Hush>, ResMut<Throat>),
     mut he: Local<Breath>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -148,8 +163,8 @@ fn prowls(
     };
     // The bench has a breath, a growl and a snarl for him, told how close one is; without it, as before.
     let bench = super::broken::bench(&switches);
-    // Down on hands and feet, and still: he hides, in the cellar's cleft.
-    let hides = he.mood == prowl.mood && prowl.mood == Mood::Runs && he.rounds == prowl.rounds;
+    // In the cellar's cleft.
+    let hides = prowl.mood == Mood::Crouches;
     let steps = if he.mood == prowl.mood { came_down(prowl.mood, he.rounds, prowl.rounds) } else { 0 };
     (he.rounds, he.mood) = (prowl.rounds, prowl.mood);
     let runs = prowl.mood == Mood::Runs;
@@ -160,9 +175,15 @@ fn prowls(
             say("branch", 0.0, 12.0, 0.9);
         }
     }
+    (throat.breath, throat.snarl) = (throat.breath + dt, throat.snarl + dt);
     he.breath -= dt;
     if he.breath < 0.0 {
-        he.breath = if runs { 1.3 } else { 2.6 + 1.2 * b };
+        throat.breath = 0.0;
+        he.breath = match prowl.mood {
+            Mood::Runs => 1.3,
+            Mood::Crouches => 3.0 + 0.8 * b,
+            _ => 2.6 + 1.2 * b,
+        };
         if !bench && off < 22.0 {
             say("wolf_breath", 1.6, 6.0, 1.0);
         } else if off < 22.0 && !(hides && off < WARNS) {
@@ -180,6 +201,7 @@ fn prowls(
             if what == "wolf_snarl" {
                 // Not at once again.
                 he.stays = -4.0 * b;
+                throat.snarl = 0.0;
             }
             said.push((what, 0.7, close(off)));
         }
@@ -189,7 +211,7 @@ fn prowls(
             he.growl = 3.5 + 2.0 * c;
             say("growl", 0.7, 4.0, 0.6);
         }
-    } else if off > 24.0 || runs {
+    } else if off > 24.0 || runs || hides {
         he.growl = he.growl.max(0.6);
     } else if he.growl < 0.0 {
         he.growl = 8.0 + 9.0 * c;
@@ -264,7 +286,7 @@ mod tests {
 
     #[test]
     fn a_foot_is_heard_once_when_it_comes_down() {
-        for (mood, each) in [(Mood::Stands, 0), (Mood::Stalks, 2), (Mood::Runs, 4)] {
+        for (mood, each) in [(Mood::Stands, 0), (Mood::Stalks, 2), (Mood::Runs, 4), (Mood::Crouches, 0)] {
             let (mut rounds, mut all) = (0.01, 0);
             for _ in 0..1000 {
                 all += came_down(mood, rounds, rounds + 0.01);
