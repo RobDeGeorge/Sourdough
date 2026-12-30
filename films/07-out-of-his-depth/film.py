@@ -37,7 +37,7 @@ f.shot("pod", s, [[0, -28.4, -7.7, -95.6], [s, -28.6, -7.9, -95.9]], [[0, -30.1,
        robots=[dict(stands=[[0, -30.2, -8.9, -99.0, 205]], fire=1.5, steps=0, **REST, bends=dict(Head=[[0, 0, 0, 0], [1.2, 0, 0, 0], [2.2, 0.75, 0.2, 0], [s, 0.7, -0.4, 0]]))],
        lamps=[lamp([[0, -30.2, -8.9, -99.0]], 40000)], gain=1.0)
 s = 5 * B
-f.shot("over", s, [[0, -30.2, -7.2, -98.0], [s, -30.2, -7.0, -98.0]], [0, 0, 0], at_on="pod", hour=17.0, fov=[[0, 34], [s, 24]], exposure=0.6, **look, calls=["pod"], settle=1.2, cut=False, gain=1.0)
+f.shot("over", s, [[0, -30.2, -7.2, -98.0], [s, -30.2, -7.0, -98.0]], [0, 0, 0], at_on="pod", hour=17.0, fov=[[0, 34], [s, 24]], exposure=0.6, **look, calls=["pod"], settle=1.2, gain=1.0)
 # 4. One does not touch those.
 s = 8 * B
 f.shot("jelly", s, [[0, -9.6, -3.1, -43.6], [s, -9.1, -3.2, -43.0]], [[0, -7.9, -3.15, -40.2]], hour=21.5, fov=50, exposure=1.0, **look, jellies=[-7.8, -40.6, 2.6, 2069.0], settle=0.6,
@@ -51,6 +51,7 @@ wx, wz = 0.684, -0.73
 spot = lambda u, w: (round(HX + ux * u + wx * w, 3), round(HZ + uz * u + wz * w, 3))
 cx, cz = spot(27.0, 1.2)
 rx, rz = spot(3.4, 0.85)
+lx, lz = spot(7.0, -0.6)                     # the light on her face, on this side of her wherever she drifts
 away = math.degrees(math.atan2(ux, uz))      # looking at her: from the camera to where she is
 night = dict(hour=21.2, **look, exposure=1.1)
 s = 11 * B
@@ -58,7 +59,7 @@ rise = [[-1, -2.9], [1.2, -2.9], [2.6, -1.15], [3.3, -0.92], [5.0, -0.98], [6.4,
 f.shot("her", s, [[0, cx, 1.15, cz], [s, cx, 1.1, cz]], [HX + 0.55, 0.62, HZ - 0.35], fov=[[0, 7.5], [s, 6.2]], **night, calls=["mermaid"], settle=1.5,
        robots=[dict(stands=[[t, rx, y, rz, away] for t, y in rise], grounded=False, steps=0, fire=1.5, left=REST["left"], right=[[0, 0.40, 0.84, -0.14, 1], [5.2, 0.40, 0.84, -0.14, 1], [5.9, 0.52, 1.95, -0.15, 1], [6.3, 0.70, 1.9, -0.15, 1], [6.7, 0.50, 1.95, -0.15, 1], [7.1, 0.70, 1.9, -0.15, 1], [7.6, 0.50, 1.95, -0.15, 1]],
                     bends=dict(Head=[[0, 0.1, 0, 0], [3.4, 0.0, 0.6, 0], [4.0, 0, 0.6, 0], [4.5, 0.1, 0, 0], [7.4, 0.1, 0, 0.2]]))],
-       lamps=[dict(at=[[0, *[(a + b) / 2 for a, b in zip((rx, rz), (HX, HZ))][:1], 1.0, (rz + HZ) / 2]], colour=[1.0, 0.6, 0.28], range=7, lumens=[[0, 0], [2.4, 0], [3.3, 60000]])],
+       lamps=[dict(at=[[0, lx, 1.5, lz]], colour=[1.0, 0.68, 0.40], range=16, lumens=[[0, 0], [2.4, 0], [3.3, 600000]])],
        splashes=[[2.3, rx, 0, rz, 0.3]], cues=[[2.3, "splash", 0.35, None], [5.8, "rig", 0.5, None]], gain=0.9)
 # 6. Too forward.
 s = 7 * B
@@ -66,7 +67,7 @@ nx, nz = spot(17.0, 0.9)
 f.shot("dives", s, [[0, nx, 1.0, nz]], [HX + 0.55, 0.62, HZ - 0.35], fov=10.5, **night, calls=["mermaid"], settle=0.25,
        robots=[dict(stands=[[0, rx, -0.95, rz, away], [2.8, rx, -0.95, rz, away], [3.3, rx, -0.95, rz, away - 178], [4.4, rx, -0.95, rz, away - 178], [s, rx, -1.3, rz, away - 178]], grounded=False, steps=0, fire=[[0, 1.5], [3.2, 1.5], [5, 0.7]], left=REST["left"],
                     right=[[0, 0.50, 1.95, -0.15, 1], [0.4, 0.70, 1.9, -0.15, 1], [0.8, 0.50, 1.95, -0.15, 1], [2.4, 0.52, 1.95, -0.15, 1], [3.4, 0.42, 0.9, -0.2, 1]], bends=dict(Head=[[0, 0.1, 0, 0.2], [1.8, 0.1, 0, 0], [3.3, 0, 0, 0], [4.2, -0.45, 0, 0]]))],
-       lamps=[dict(at=[[0, (rx + HX) / 2, 1.0, (rz + HZ) / 2]], colour=[1.0, 0.6, 0.28], range=7, lumens=[[0, 60000], [3.3, 60000], [5, 15000]])], gain=0.9)
+       lamps=[dict(at=[[0, lx, 1.5, lz]], colour=[1.0, 0.68, 0.40], range=16, lumens=[[0, 600000], [3.3, 600000], [5, 150000]])], gain=0.9)
 # 7. But then.
 s = 12 * B
 qx, qz = spot(0.4, 1.35)
