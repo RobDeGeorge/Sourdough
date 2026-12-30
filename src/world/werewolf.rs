@@ -117,7 +117,7 @@ const WAY_OUT: [Vec3; 6] = [
     Vec3::new(-0.2, -3.64, 7.6),
     Vec3::new(-0.6, -3.64, 8.4),
     Vec3::new(-0.9, -3.64, 9.6),
-    Vec3::new(-2.9, -3.64, 10.65),
+    Vec3::new(-3.4, -3.64, 10.7),
 ];
 /// Who comes so near down there, or looks at him for so long, wakes him.
 const WAKES: (f32, f32) = (3.6, 1.6);
@@ -525,7 +525,7 @@ impl Plugin for WerewolfPlugin {
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Wolf>())
             .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(PostUpdate, look.after(bevy::app::AnimationSystems).before(TransformSystems::Propagate).run_if(resource_exists::<Wolf>.and_then(in_state(AppState::Playing))))
-            .add_systems(Update, (come, comb, live, pose, shine).chain().run_if(resource_exists::<Wolf>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
+            .add_systems(Update, (come, comb, live, bulk, pose, shine).chain().run_if(resource_exists::<Wolf>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
     }
 }
 
@@ -627,6 +627,41 @@ impl Woods for Around<'_, '_, '_> {
     fn open(&self, from: Vec3, to: Vec3) -> bool {
         let Ok((way, far)) = Dir3::new_and_length(to - from) else { return true };
         self.space.cast_ray(from, way, far, true, self.solid).is_none()
+    }
+}
+
+/// What of him is solid while he hides: on hands and feet, from haunch to throat.
+#[derive(Component)]
+struct Bulk;
+
+const GIRTH: f32 = 0.27;
+/// From haunch to throat, along where he looks, and how high.
+const LONG: [f32; 2] = [-0.55, 0.62];
+const BACK_HIGH: f32 = 0.62;
+
+/// Whether he is solid to somebody there, seen from him along the ground. `out` is the way out of the cleft. Only to whoever has
+/// that way free behind them: he never shuts anybody in. And he does not become solid round somebody.
+fn bars(them: Vec2, faces: Vec2, out: Vec2, already: bool) -> bool {
+    let off = them.distance(faces * them.dot(faces).clamp(LONG[0], LONG[1]));
+    them.dot(out) > 0.3 && off > if already { 0.2 } else { GIRTH + 0.45 }
+}
+
+fn bulk(wolf: Res<Wolf>, switches: Res<Switches>, them: Single<&Transform, (With<Player>, Without<Bulk>)>, mut own: Query<(Entity, &mut Transform), With<Bulk>>, mut commands: Commands) {
+    let he = &wolf.he;
+    let ahead = Quat::from_rotation_y(he.faces) * Vec3::NEG_Z;
+    let out = (WAY_OUT[4] - WAY_OUT[5]).xz().normalize();
+    let is = own.single_mut();
+    let wants = switches.on("werewolf") && he.does == Does::Dens(Lair::Hides) && bars((them.translation - he.at).xz(), ahead.xz(), out, is.is_ok());
+    let at = Transform::from_translation(he.at + ahead * (LONG[0] + LONG[1]) * 0.5 + Vec3::Y * BACK_HIGH).with_rotation(Quat::from_rotation_y(he.faces) * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2));
+    match (is, wants) {
+        (Ok((_, mut now)), true) => {
+            now.set_if_neq(at);
+        }
+        (Ok((it, _)), false) => commands.entity(it).despawn(),
+        (Err(_), true) => {
+            commands.spawn((InArea, Bulk, Name::new("Werewolf_Bulk"), RigidBody::Kinematic, Collider::capsule(GIRTH, LONG[1] - LONG[0]), at));
+        }
+        (Err(_), false) => {}
     }
 }
 
@@ -959,6 +994,19 @@ mod tests {
             least = least.min((he.at - near).xz().length());
         }
         panic!("he never got away: {:?} {}", he.does, he.at - middle);
+    }
+
+    #[test]
+    fn he_is_solid_in_the_hollow_but_shuts_nobody_in() {
+        let out = (WAY_OUT[4] - WAY_OUT[5]).xz().normalize();
+        // Whoever comes in is held off, from the first and all the way up to him.
+        assert!(bars(out * 1.5, out, out, false) && bars(out * 1.2, out, out, true));
+        // Whoever was there before him, behind or beside him, gets out through him.
+        for them in [-out * 0.9, -out * 0.2, out.perp() * 0.5, -out.perp() * 0.5, Vec2::ZERO] {
+            assert!(!bars(them, out, out, false) && !bars(them, out, out, true), "{them}");
+        }
+        // Nor does he grow solid round somebody who is where he comes to.
+        assert!(!bars(out * 0.5, out, out, false));
     }
 
     fn prey(x: f32, z: f32, looks: Vec3) -> Prey {
