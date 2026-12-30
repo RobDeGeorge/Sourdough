@@ -11,7 +11,7 @@ from mathutils import Vector
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "lib"))
-OUT = HERE.parents[1] / "assets_src/models/oilskins"
+OUT = pathlib.Path(os.environ.get("OUT", HERE.parents[1] / "assets_src/models/oilskins"))
 QUICK = "quick" in sys.argv
 LOOK = pathlib.Path(os.environ.get("LOOK", OUT / "pictures"))
 T0 = time.time()
@@ -47,6 +47,26 @@ def fine(name, grain=.0009, high=.00012, cloth=None):
     l.new(c.outputs["Color"], b.inputs["Base Color"]); l.new(c.outputs["Alpha"], b.inputs["Roughness"])
     m["nodes"] = [b.name, c.name]
     return m
+
+
+def knitted(name, high=.0011, fuzz=.00025):
+    """Wool: every stitch a V. The attribute Knit says which column and row a point is in; `Knit.z` how much it shows."""
+    m = fine(name, .0012, fuzz); n, l = m.node_tree.nodes, m.node_tree.links; a = n.new("ShaderNodeAttribute"); a.attribute_name = "Knit"; sep = n.new("ShaderNodeSeparateXYZ"); l.new(a.outputs["Vector"], sep.inputs[0])
+    def f(op, x, y=0.):
+        q = n.new("ShaderNodeMath"); q.operation = op
+        for i, v in enumerate((x, y)):
+            if isinstance(v, (int, float)): q.inputs[i].default_value = v
+            else: l.new(v, q.inputs[i])
+        return q.outputs[0]
+    side = f("ABSOLUTE", f("SUBTRACT", f("FRACT", sep.outputs[0]), .5)); row = f("FRACT", f("SUBTRACT", sep.outputs[1], f("MULTIPLY", side, 1.5)))
+    leg = f("SINE", f("MULTIPLY", side, 2 * math.pi)); yarn = f("SINE", f("MULTIPLY", row, math.pi)); up = f("MULTIPLY", f("MULTIPLY", f("POWER", f("MAXIMUM", leg, 0.), .6), f("POWER", yarn, .6)), sep.outputs[2])
+    old = next(x for x in n if x.type == "BUMP"); b = n.new("ShaderNodeBump"); b.inputs["Distance"].default_value = high; l.new(up, b.inputs["Height"]); l.new(b.outputs[0], old.inputs["Normal"])
+    c = n.new("ShaderNodeMix"); c.data_type = "RGBA"; c.blend_type = "MULTIPLY"; c.inputs[0].default_value = 1; vc = n[m["nodes"][1]]; shade = f("ADD", .62, f("MULTIPLY", up, .50)); col = n.new("ShaderNodeCombineColor"); [l.new(shade, col.inputs[i]) for i in range(3)]
+    ins = [i for i in c.inputs if i.type == "RGBA"]; out = next(o for o in c.outputs if o.type == "RGBA"); l.new(vc.outputs["Color"], ins[0]); l.new(col.outputs[0], ins[1]); l.new(out, n[m["nodes"][0]].inputs["Base Color"]); m["mixed"] = c.name; return m
+
+
+def stitches(me, uvw):
+    q = me.attributes.new("Knit", "FLOAT_VECTOR", "POINT"); q.data.foreach_set("vector", uvw.astype(np.float32).ravel())
 
 
 def paint(me, rgb, rough):
@@ -87,6 +107,27 @@ def unwrap(o, angle=62, gap=.004):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
+def unwrap_twice(o, outer, inner, share=.4, angle=62, gap=.004):
+    """As unwrap, but the inside (`inner` faces after the first `outer`) gets less of the picture: hardly anybody sees it."""
+    me = o.data; kind = np.zeros(len(me.polygons), bool); kind[outer:outer + inner] = True; only(o)
+    for who in (~kind, kind):
+        bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_mode(type="FACE"); bpy.ops.mesh.select_all(action="DESELECT"); bpy.ops.object.mode_set(mode="OBJECT"); me.polygons.foreach_set("select", who); me.update()
+        bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.uv.smart_project(angle_limit=math.radians(angle), island_margin=gap, rotate_method="AXIS_ALIGNED", scale_to_bounds=False); bpy.ops.object.mode_set(mode="OBJECT")
+    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get("uv", uv); uv = uv.reshape(-1, 2); tot = np.empty(len(me.polygons), int); me.polygons.foreach_get("loop_total", tot); inside = np.repeat(kind, tot); uv[inside] = uv[inside] * share + (2, 0); me.uv_layers.active.data.foreach_set("uv", uv.ravel())
+    bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.uv.select_all(action="SELECT"); bpy.ops.uv.pack_islands(rotate=False, scale=True, margin=gap); bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def unwrap_known(o, faces, flat, chart, share=1., gap=.004):
+    """Cloth that lay flat once needs no guessing. The first `faces` are the outside, as many the inside again. `flat`: metres, for every corner
+    of the outside; `chart`: which piece each face belongs to. Edges and threads are projected and brought to the same scale."""
+    me = o.data; m = len(me.polygons); tot = np.empty(m, int); me.polygons.foreach_get("loop_total", tot); rest = np.arange(m) >= 2 * faces; only(o)
+    bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_mode(type="FACE"); bpy.ops.mesh.select_all(action="DESELECT"); bpy.ops.object.mode_set(mode="OBJECT"); me.polygons.foreach_set("select", rest); me.update(); bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=gap, rotate_method="AXIS_ALIGNED", scale_to_bounds=False); bpy.ops.object.mode_set(mode="OBJECT")
+    uv = np.empty(len(me.loops) * 2, np.float32); lay = me.uv_layers.active.data; lay.foreach_get("uv", uv); uv = uv.reshape(-1, 2); tail = 6 * faces; area = np.empty(m); me.polygons.foreach_get("area", area); start = np.r_[0, np.cumsum(tot)[:-1]]
+    on = sum(abs(np.cross(np.append(uv[start[i] + 1] - uv[start[i]], 0), np.append(uv[start[i] + 2] - uv[start[i]], 0))[2]) / 2 * (tot[i] - 2) for i in np.nonzero(rest)[0]); uv[tail:] = uv[tail:] * math.sqrt(area[rest].sum() / max(on, 1e-9)) * .8 + (0, 9)
+    big = np.ptp(flat.reshape(-1, 2), axis=0).max() * 1.5; put_ = flat + np.c_[chart * big, chart * 0.][:, None, :]; uv[:3 * faces] = put_.reshape(-1, 2); uv[3 * faces:tail] = (put_[:, ::-1] * (-1, 1)).reshape(-1, 2) * share - (0, 9); lay.foreach_set("uv", uv.ravel().astype(np.float32))
+    bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.uv.select_all(action="SELECT"); bpy.ops.uv.pack_islands(rotate=True, rotate_method="AXIS_ALIGNED", scale=True, margin=gap); bpy.ops.object.mode_set(mode="OBJECT")
+
+
 def image(name, size, data): 
     i = bpy.data.images.new(name, size, size, float_buffer=False); i.colorspace_settings.name = "Non-Color" if data else "sRGB"; return i
 
@@ -105,7 +146,7 @@ def dress(o, fines, size, tag, normal=True, out=.0025, reach=.008, two=False, ti
     # Colour and roughness as light given off: exactly what is painted, with no light of ours in it.
     for m in mats.values():
         mn, ml = m.node_tree.nodes, m.node_tree.links; e = mn.new("ShaderNodeEmission"); e.name = "bake"; outp = next(x for x in mn if x.type == "OUTPUT_MATERIAL")
-        ml.new(mn[m["nodes"][1]].outputs["Color"], e.inputs[0]); ml.new(e.outputs[0], outp.inputs[0])
+        ml.new(next(o for o in mn[m["mixed"]].outputs if o.type == "RGBA") if "mixed" in m else mn[m["nodes"][1]].outputs["Color"], e.inputs[0]); ml.new(e.outputs[0], outp.inputs[0])
     go("EMIT", "color", False, 4)
     for m in mats.values(): m.node_tree.links.new(m.node_tree.nodes[m["nodes"][1]].outputs["Alpha"], m.node_tree.nodes["bake"].inputs[0])
     rough = go("EMIT", "rough", True, 4)[:, 0]

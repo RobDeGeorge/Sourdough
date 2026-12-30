@@ -133,14 +133,16 @@ def sheet_of(X, R, Q, levels):
     m = o.modifiers.new("s", "SUBSURF"); m.levels = m.render_levels = levels; e = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(o); P, N = points(e); r = np.empty(len(P) * 3, np.float32); e.attributes["rest"].data.foreach_get("vector", r); return e, P, N, r.reshape(-1, 3).astype(float)
 
 
-def hook_parts(small=False):
+def hook_parts(small=False, rounder=False):
     """A forged hook on an oval plate."""
-    made, k, iron = [], 5 if small else 8, (V(.034, .029, .026), .62)
-    hook = [(0, -.002, 0), (0, .022, -.002), (0, .046, -.010), (0, .070, -.014), (0, .090, -.004), (0, .098, .016), (0, .096, .032)]
-    made.append((tube(hook if not small else hook[::2], [.0058, .0056, .0052, .0050, .0050, .0046, .0040] if not small else .0052, k, up=(1, 0, 0)), *iron))
-    plate = [[(math.cos(a) * .017 * f, y, .004 + math.sin(a) * .034 * f) for a in np.linspace(0, 2 * math.pi, 8 if small else 20, endpoint=False)] for f, y in ((1, -.001), (1, .0030), (.88, .0046))]; made.append((solid(plate), *iron))
+    made, k, iron = [], 5 if small else 16 if rounder else 8, (V(.034, .029, .026), .62)
+    hook = [(0, -.002, 0), (0, .022, -.002), (0, .046, -.010), (0, .070, -.014), (0, .090, -.004), (0, .098, .016), (0, .096, .032)]; thick = [.0058, .0056, .0052, .0050, .0050, .0046, .0040]
+    if rounder:   # the same bend in more steps, for the hook that hangs alone
+        t = np.linspace(0, 6, 31); q = np.array(hook); at = np.clip(t.astype(int), 0, 5); w = (t - at)[:, None]; p = [q[np.clip(at + i, 0, 6)] for i in (-1, 0, 1, 2)]; hook = [tuple(v) for v in .5 * (2 * p[1] + (p[2] - p[0]) * w + (2 * p[0] - 5 * p[1] + 4 * p[2] - p[3]) * w ** 2 + (3 * p[1] - p[0] - 3 * p[2] + p[3]) * w ** 3)]; thick = list(np.interp(t, range(7), thick))
+    made.append((tube(hook if not small else hook[::2], thick if not small else .0052, k, up=(1, 0, 0)), *iron))
+    plate = [[(math.cos(a) * .017 * f, y, .004 + math.sin(a) * .034 * f) for a in np.linspace(0, 2 * math.pi, 8 if small else 40 if rounder else 20, endpoint=False)] for f, y in ((1, -.001), (1, .0030), (.88, .0046))]; made.append((solid(plate), *iron))
     if not small:
-        ball = [[(math.cos(a) * r, .0955 + math.sin(a) * r, .034 + h) for a in np.linspace(0, 2 * math.pi, 9, endpoint=False)] for r, h in ((.003, -.0062), (.0066, -.003), (.0074, 0), (.0062, .0038), (.002, .0064))]; made.append((solid(ball), *iron)); made += [(solid([[(math.cos(a) * r, y, z + math.sin(a) * r) for a in np.linspace(0, 2 * math.pi, 8, endpoint=False)] for r, y in ((.0042, .003), (.0040, .0058), (.0022, .0068))]), *iron) for z in (-.021, .029)]
+        ball = [[(math.cos(a) * r, .0955 + math.sin(a) * r, .034 + h) for a in np.linspace(0, 2 * math.pi, 20 if rounder else 9, endpoint=False)] for r, h in (((.003, -.0062), (.0066, -.003), (.0074, 0), (.0062, .0038), (.002, .0064)) if not rounder else [(.0074 * math.cos(b), .0074 * math.sin(b)) for b in np.linspace(-1.35, 1.35, 9)])]; made.append((solid(ball), *iron)); made += [(solid([[(math.cos(a) * r, y, z + math.sin(a) * r) for a in np.linspace(0, 2 * math.pi, 8, endpoint=False)] for r, y in ((.0042, .003), (.0040, .0058), (.0022, .0068))]), *iron) for z in (-.021, .029)]
     return made
 
 
