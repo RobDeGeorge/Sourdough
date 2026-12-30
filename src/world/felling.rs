@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::flight::Craft;
-use super::grove::Growing;
+use super::grove::{ALL, Growing};
 use super::layers::Layer;
 use super::lights::SHADOW_ONLY;
 use super::loose::Loose;
@@ -24,7 +24,7 @@ use super::painted::{Painted, dressed};
 use super::ship::Ship;
 use super::snap::{Halves, Whole, snap};
 use super::tiles::{Firm, unseen};
-use super::timber;
+use super::timber::{self, Timber};
 use super::water::Sea;
 use super::{Dust, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
@@ -262,7 +262,7 @@ impl Plugin for FellingPlugin {
             .add_systems(Update, sample.run_if(resource_exists::<Growing>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(
                 Update,
-                (asked, begin, put_up, fall, harden, flutter, load, mend)
+                (scene, asked, begin, put_up, fall, harden, flutter, load, mend)
                     .chain()
                     .run_if(in_state(AppState::Playing).and_then(resource_exists::<Growing>).and_then(resource_exists::<CurrentArea>)),
             );
@@ -316,6 +316,26 @@ pub(super) fn ram(craft: &mut Craft, came: Vec3, growing: &mut Growing, by: f32,
         }
     }
     felt
+}
+
+/// The pines that came with the cove, beside the ship's berth, break like the grown ones.
+#[allow(clippy::type_complexity)]
+fn scene(mut growing: ResMut<Growing>, trees: Query<(Entity, &Timber, &ChildOf, &GlobalTransform)>, names: Query<&Name>, children: Query<&Children>, shapes: Query<(&Mesh3d, &MeshMaterial3d<Painted>)>) {
+    if !growing.breaks {
+        return;
+    }
+    for (solid, wood, on, at) in &trees {
+        let at = at.compute_transform();
+        if wood.foot().is_none() || growing.stands_at(solid, at) || !names.get(on.parent()).is_ok_and(|n| n.starts_with("pine_")) {
+            continue;
+        }
+        let parts = children.get(on.parent()).into_iter().flatten().filter_map(|e| shapes.get(*e).ok().map(|(mesh, paint)| (*e, mesh.0.clone(), paint.0.clone(), *e == solid)));
+        let parts: Vec<_> = parts.collect();
+        // Its leaves may not have their paint yet.
+        if parts.len() > 1 {
+            growing.knows(solid, at, wood.clone(), parts);
+        }
+    }
 }
 
 fn sample(
@@ -494,11 +514,15 @@ fn put_up(
         for ((level, paint, _), (low, high)) in paints.into_iter().zip(halves.parts) {
             for (of, mesh) in [(stump, low), (crown, high)] {
                 let Some(mesh) = mesh.map(|m| meshes.add(m)) else { continue };
-                let seen = if level == 0 { VisibilityRange::abrupt(0.0, FINE) } else { VisibilityRange::abrupt(FINE, SEEN) };
+                let seen = match level {
+                    0 => VisibilityRange::abrupt(0.0, FINE),
+                    ALL => VisibilityRange::abrupt(0.0, SEEN),
+                    _ => VisibilityRange::abrupt(FINE, SEEN),
+                };
                 let mut part = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), seen, ChildOf(of)));
                 if level == 0 {
                     part.insert(NotShadowCaster);
-                } else {
+                } else if level != ALL {
                     // Close by the plainer shape throws the shadow, as with all trees.
                     commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint.clone()), Transform::default(), VisibilityRange::abrupt(0.0, FINE), SHADOW_ONLY, ChildOf(of)));
                 }
