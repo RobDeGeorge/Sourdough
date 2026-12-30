@@ -307,7 +307,6 @@ mod tests {
     fn what_is_left_out_comes_back_as_it_was() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default())).init_asset::<Mesh>().add_plugins((bevy::camera::visibility::VisibilityPlugin, LayersPlugin));
-        app.register_required_components::<Mesh3d, Visibility>();
         let tree = app.world_mut().spawn((InArea, Layer::Trees, Visibility::default(), Transform::default())).id();
         let leaf = app.world_mut().spawn((Mesh3d::default(), ChildOf(tree))).id();
         let hidden_leaf = app.world_mut().spawn((Mesh3d::default(), Visibility::Hidden, ChildOf(tree))).id();
@@ -341,7 +340,8 @@ mod tests {
                 }
                 let text = std::fs::read_to_string(&path).unwrap();
                 let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
-                if code.contains("Mesh3d(") && code.contains("InArea,") && !code.contains("Layer::") {
+                // `merge.rs` takes over the layer of what it puts together.
+                if code.contains("Mesh3d(") && code.contains("InArea,") && !code.contains("Layer::") && !code.contains("layer_of(") {
                     without.push(path.file_name().unwrap().to_string_lossy().into_owned());
                 }
             }
