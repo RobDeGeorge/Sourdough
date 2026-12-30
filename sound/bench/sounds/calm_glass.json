@@ -2,6 +2,7 @@
   "name": "Calm glass bell",
   "tags": ["calm"],
   "knobs": {
+    "level": 8,
     "hold": 0.1,
     "vary_level": 2,
     "vary_time": 0.1,
