@@ -119,7 +119,7 @@ fn choose(
             Smoothing::OverTime => Smoothing::Simple,
             other => other,
         };
-        let can = support.as_ref().is_some_and(|s| s.fsr) && !square;
+        let can = (own() || support.as_ref().is_some_and(|s| s.fsr)) && !square;
         let over_time = asked == Smoothing::OverTime && can;
         if let Some(mut simple) = simple {
             let on = asked != Smoothing::Off && (!over_time || only_part().is_some());
