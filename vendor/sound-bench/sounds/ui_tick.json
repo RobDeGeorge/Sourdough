@@ -1,0 +1,32 @@
+{
+  "name": "Menu tick",
+  "about": "The pointer comes onto something: hardly there.",
+  "tags": [
+    "menu"
+  ],
+  "inputs": [],
+  "knobs": {
+    "ease": 0.005,
+    "hold": 0.05,
+    "out.low_cut": 90,
+    "out.width": 0.6,
+    "vary_pitch": 0.5,
+    "vary_level": 1.5,
+    "1.kind": "struck",
+    "1.level": -14,
+    "1.pitch": 1900,
+    "1.material": 0.8,
+    "1.ring": 0.014,
+    "1.bright": 0.3,
+    "2.kind": "noise",
+    "2.level": -24,
+    "2.spread": 0,
+    "2.color": 0.5,
+    "2.attack": 0.0005,
+    "2.decay": 0.008,
+    "2.filter": "band",
+    "2.cutoff": 2400,
+    "2.q": 1
+  },
+  "routes": []
+}
