@@ -1080,9 +1080,9 @@ fn splash(time: Res<Time>, player: Query<&Motion>, mut feet: Query<(&mut Foot, &
         if turn.is_multiple_of(3) {
             sprays.write(Spray { at: from + Vec3::Y * 0.05, push: way * 0.5 + Vec3::Y * 1.5 * hard, drops: 10, wide: 0.7, mist: 0.6 });
         }
-        // A soft veil over the white, as wide as the fall and as high as one's knee or hip: the falling water drives the air before it.
-        if turn.is_multiple_of(2) {
-            mists.write(Dust { at: at + along + foot.out * 0.5 * r(6) + Vec3::Y * 0.12, push: foot.out * 0.6 + Vec3::Y * (0.30 + 0.45 * r(7)), puffs: 1, wide: 1.0 });
+        // A thin veil, low over the water: the falling water drives the air before it. Seldom, or it is smoke.
+        if turn.is_multiple_of(7) {
+            mists.write(Dust { at: at + along + Vec3::Y * 0.20, push: foot.out * 0.8 + Vec3::Y * 0.35, puffs: 1, wide: 1.6 });
         }
     }
 }
