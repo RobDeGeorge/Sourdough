@@ -382,6 +382,8 @@ pub enum Act {
     OpenClaude,
     /// The character page.
     OpenPerson,
+    /// What one carries.
+    OpenBag,
     /// To where a note was left.
     GoTo(u32),
     Settle(u32, bool),
