@@ -104,17 +104,20 @@ enum Lair {
     Wakes(f32),
     /// To which of `WAY_OUT`.
     Flees(usize),
+    /// At the end of it he stays on hands and feet, for the rock is too low to stand, and watches whoever comes, until nobody is
+    /// down there who could see him go.
+    Hides,
 }
 
 /// Where he lies in the cellar and how he gets away, from the middle of the tower's floor: the empties `Wolf_*` of the model.
-/// The last is deep in the cleft, where no light comes and nobody gets in.
+/// The last is deep in the cleft, where no light comes. One can crouch in after him (note 111).
 const WAY_OUT: [Vec3; 6] = [
     Vec3::new(3.0, -3.64, 6.3),
     Vec3::new(0.8, -3.64, 7.3),
     Vec3::new(-0.2, -3.64, 7.6),
     Vec3::new(-0.6, -3.64, 8.4),
     Vec3::new(-0.9, -3.64, 9.6),
-    Vec3::new(-1.8, -3.64, 10.6),
+    Vec3::new(-2.9, -3.64, 10.65),
 ];
 /// Who comes so near down there, or looks at him for so long, wakes him.
 const WAKES: (f32, f32) = (3.6, 1.6);
@@ -393,7 +396,8 @@ impl He {
             Lair::Flees(next) => {
                 self.prowl.mood = Mood::Runs;
                 let Some(goal) = WAY_OUT.get(next) else {
-                    self.away();
+                    self.speed = 0.0;
+                    self.does = Does::Dens(Lair::Hides);
                     return;
                 };
                 let mut way = (middle + goal - self.at).xz();
@@ -414,6 +418,7 @@ impl He {
                 self.prowl.rounds += went / STRIDE[Mood::Runs as usize];
                 (look, turn) = (way, 7.0);
             }
+            Lair::Hides => self.prowl.mood = Mood::Runs,
         }
         let by = (facing(look) - self.faces + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         self.faces += by.clamp(-turn * dt, turn * dt);
@@ -711,8 +716,8 @@ fn live(
     if let Some(middle) = den.at {
         wolf.rest -= if den.visited { 0.0 } else { dt };
         let lies = matches!(wolf.he.does, Does::Dens(_));
-        // He comes and goes there only while nobody sees it: from the hatch one does not see so far in.
-        if !night && !wolf.he.there() && !den.visited && wolf.rest <= 0.0 {
+        // He comes and goes there only while nobody sees it, not through the open hatch or a portal either.
+        if !night && !wolf.he.there() && !den.visited && !den.looked_into && wolf.rest <= 0.0 {
             wolf.he.at = middle + WAY_OUT[0];
             wolf.he.faces = facing(Vec2::new(0.3, 1.0));
             (wolf.he.stared, wolf.he.speed, wolf.he.prowl.mood) = (0.0, 0.0, Mood::Stands);
@@ -721,6 +726,10 @@ fn live(
             wolf.he.away();
         } else if lies {
             wolf.he.dens(middle, eye.translation, *eye.forward(), den.visited, dt);
+            // Not before one's eyes, nor through a portal that looks in.
+            if wolf.he.does == Does::Dens(Lair::Hides) && !den.visited && !den.looked_into {
+                wolf.he.away();
+            }
             if !wolf.he.there() {
                 wolf.rest = BACK;
             }
@@ -931,10 +940,19 @@ mod tests {
         for i in 0..900 {
             let was = he.at;
             he.dens(middle, near, Vec3::NEG_X, true, 1.0 / 60.0);
-            if !he.there() {
-                assert!(i > 90, "he does not vanish at once");
-                assert!((was - middle - WAY_OUT[5]).length() < 1.0);
+            assert!(he.there(), "he vanishes before one's eyes");
+            if he.does == Does::Dens(Lair::Hides) {
+                assert!(i > 90, "he does not get there at once");
+                assert!((he.at - middle - WAY_OUT[5]).length() < 1.0);
                 assert!(least > 0.8, "{least}");
+                // Whoever crawls in after him finds him there, still and watching.
+                let (at, after) = (he.at, middle + Vec3::new(-1.3, -2.6, 9.8));
+                for _ in 0..600 {
+                    he.dens(middle, after, Vec3::NEG_X, true, 1.0 / 60.0);
+                }
+                assert_eq!((he.at, he.does), (at, Does::Dens(Lair::Hides)));
+                let by = (facing((after - at).xz()) - he.faces + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                assert!(by.abs() < 0.1, "{by}");
                 return;
             }
             assert!(he.at.distance(was) < 0.15);
