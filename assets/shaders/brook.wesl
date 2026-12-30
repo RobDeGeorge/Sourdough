@@ -415,8 +415,9 @@ fn boiling(in: VertexOutput) -> vec4<f32> {
     let p = in.world_position.xyz;
     let eye = view.world_position.xyz;
     let q = in.uv;
-    let far = length(q);
-    let out = q / max(far, 0.05);
+    // Not from a point: a fall comes down along a line as wide as its strands hang (`Struck` in brook.rs).
+    let far = in.color.g * 3.6;
+    let out = in.uv_b / max(length(in.uv_b), 0.05);
     // It comes in gusts, further on one side than on the other.
     let gust = 0.35 * noise2(out * 1.3 + vec2<f32>(t * 0.23, -t * 0.17));
     let r = far * (1.0 + gust) / 3.6;
@@ -424,7 +425,7 @@ fn boiling(in: VertexOutput) -> vec4<f32> {
     let e = 0.035;
     let slope = vec2<f32>(froth_at(q + vec2<f32>(e, 0.0), out, far, t) - here, froth_at(q + vec2<f32>(0.0, e), out, far, t) - here) / e;
     // Whole in the middle, then lace, then shreds that go out.
-    let least = mix(0.28, 0.98, pow(clamp(r, 0.0, 1.0), 0.55));
+    let least = mix(0.20, 0.98, pow(clamp(r, 0.0, 1.0), 0.62));
     // It is made of bubbles: up close one sees them, and where it thins out they lie singly.
     let close = 1.0 - smoothstep(4.0, 14.0, distance(p, eye));
     let adrift = q - out * 0.55 * exp(-far * 0.35) * t;
