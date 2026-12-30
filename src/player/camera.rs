@@ -50,6 +50,8 @@ pub struct Outlook {
     pub lean: f32,
     /// Metres off, right now.
     pub shake: Vec3,
+    /// Radians one sees wider.
+    pub wide: f32,
 }
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -180,7 +182,7 @@ fn zoomed(fov: f32, times: f32) -> f32 {
 
 fn apply_fov(
     mut requests: MessageReader<ToGame>,
-    intent: Res<PlayerIntent>,
+    (intent, outlook): (Res<PlayerIntent>, Res<Outlook>),
     mut wide: Local<Option<f32>>,
     mut projections: Query<&mut Projection, With<PlayerCamera>>,
 ) {
@@ -189,7 +191,7 @@ fn apply_fov(
             *wide = Some(fov.clamp(45.0, 95.0).to_radians());
         }
     }
-    let fov = zoomed(wide.unwrap_or(DEFAULT_FOV_DEG.to_radians()), intent.zoom);
+    let fov = zoomed(wide.unwrap_or(DEFAULT_FOV_DEG.to_radians()) + outlook.wide, intent.zoom);
     for mut projection in &mut projections {
         if matches!(&*projection, Projection::Perspective(p) if (p.fov - fov).abs() > 1e-5)
             && let Projection::Perspective(p) = &mut *projection

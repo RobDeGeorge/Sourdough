@@ -1,0 +1,46 @@
+[
+ {
+  "name": "Menus and Writing",
+  "what": "Choose any graphics level: the menus, the map and all writing stay as large and as sharp as they were."
+ },
+ {
+  "name": "The Smithy",
+  "what": "The forge can be heard: the coals, and the bellows when they breathe.",
+  "place": [
+   [
+    56.4,
+    6.55,
+    95.1
+   ],
+   [
+    62.0,
+    5.8,
+    104.6
+   ]
+  ]
+ },
+ {
+  "name": "Far Slopes",
+  "what": "Grass seen from afar has tussocks and hollows instead of soft patches. Look for the switch \"far tussocks\" to compare.",
+  "place": [
+   [
+    -1.5,
+    2.9,
+    1.5
+   ],
+   [
+    9,
+    7,
+    12
+   ]
+  ]
+ },
+ {
+  "name": "Lamps and Menus",
+  "what": "F clicks when it lights your lamp, and the menus have sounds of their own."
+ },
+ {
+  "name": "This Page",
+  "what": "F1 opens it from anywhere. The world goes on behind it, so you see at once what you change."
+ }
+]

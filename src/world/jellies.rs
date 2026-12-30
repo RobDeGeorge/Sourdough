@@ -19,6 +19,7 @@ use super::pseudo_rand;
 use super::surf::Surf;
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -174,7 +175,7 @@ fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>
         for i in 0..many {
             let jelly = Jelly::new(home, wide, 4000 + n as u32 * 700 + i as u32 * 31);
             // Bent out of its box by the shader.
-            commands.spawn((InArea, jelly, NotShadowCaster, NoFrustumCulling, Mesh3d(shapes[1].clone()), MeshMaterial3d(paint.clone()), MeshTag::new(0), Transform::default(), Visibility::Hidden));
+            commands.spawn(((InArea, Layer::Animals), jelly, NotShadowCaster, NoFrustumCulling, Mesh3d(shapes[1].clone()), MeshMaterial3d(paint.clone()), MeshTag::new(0), Transform::default(), Visibility::Hidden));
         }
     }
     commands.insert_resource(Jellies { shapes, paint });

@@ -6,3 +6,4 @@ Layer 3: level -13 to -17, rate 5 to 3, color 0.9 to 0.6. Layer 4: level -26 to 
 The guns and portals (`portal_*`, `laser_rifle`; `portal_through` is the bench's `teleport`, `portal_no` is made from `portal_blue`) are tuned to the ship's chord,
 G and D, and have her choir and glass in the tail. They are only here so far, not on the bench: copying the bench's anew loses that.
 The switches and the menu (`lamp_click`, `relay_click`, `lantern_wheel`, `ui_*`) are made here too, for notes 112 and 113.
+`aether_burn` (note 97) is her burner, made here to go over `aether_drive`; that one lost its own push (`star_boost`), has more body and three low voices instead of five.

@@ -1,0 +1,101 @@
+[
+ {
+  "name": "a-day-off",
+  "pos": [
+   -72.4,
+   46.4,
+   158.4
+  ],
+  "target": [
+   -79,
+   44,
+   150
+  ],
+  "hour": 18.2,
+  "sword": "Sword held"
+ },
+ {
+  "name": "b-day-lamp",
+  "pos": [
+   -72.4,
+   46.4,
+   158.4
+  ],
+  "target": [
+   -79,
+   44,
+   150
+  ],
+  "hour": 18.2,
+  "sword": "Sword held",
+  "worn": true
+ },
+ {
+  "name": "c-night-lamp",
+  "pos": [
+   -14.5,
+   6,
+   201
+  ],
+  "target": [
+   -16,
+   5.2,
+   190
+  ],
+  "hour": 23,
+  "sword": "Sword held",
+  "worn": true
+ },
+ {
+  "name": "d-wall-lamp",
+  "pos": [
+   -16,
+   6,
+   187
+  ],
+  "target": [
+   -18.5,
+   5.7,
+   184
+  ],
+  "hour": 22,
+  "sword": "Sword held",
+  "worn": true
+ },
+ {
+  "name": "e-cave-lamp",
+  "pos": [
+   -15.6,
+   6,
+   180
+  ],
+  "target": [
+   -13,
+   5.3,
+   170
+  ],
+  "hour": 22,
+  "sword": "Sword held",
+  "worn": true
+ },
+ {
+  "name": "f-beam-side",
+  "pos": [
+   38.6,
+   6.14,
+   75.8
+  ],
+  "target": [
+   44.9,
+   5.25,
+   86.0
+  ],
+  "hour": 19.9,
+  "ship": [
+   62.0,
+   5.2,
+   86.0,
+   95.0
+  ]
+ }
+]
