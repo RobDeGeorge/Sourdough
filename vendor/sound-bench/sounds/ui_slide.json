@@ -1,0 +1,48 @@
+{
+  "name": "Menu ratchet",
+  "about": "One notch of a slider, higher the further it stands.",
+  "tags": [
+    "menu"
+  ],
+  "inputs": [
+    {
+      "name": "value",
+      "at": 0.5,
+      "about": "where the slider stands"
+    }
+  ],
+  "knobs": {
+    "ease": 0.005,
+    "hold": 0.05,
+    "out.low_cut": 90,
+    "out.width": 0.6,
+    "vary_level": 1,
+    "1.kind": "struck",
+    "1.level": -14,
+    "1.pitch": 900,
+    "1.material": 0.9,
+    "1.ring": 0.016,
+    "1.bright": 0.35,
+    "2.kind": "noise",
+    "2.level": -25,
+    "2.spread": 0,
+    "2.color": 0.5,
+    "2.attack": 0.0005,
+    "2.decay": 0.007,
+    "2.filter": "band",
+    "2.cutoff": 2000,
+    "2.q": 1
+  },
+  "routes": [
+    {
+      "from": "value",
+      "to": "1.pitch",
+      "by": 0.12
+    },
+    {
+      "from": "value",
+      "to": "2.cutoff",
+      "by": 0.08
+    }
+  ]
+}
