@@ -1,9 +1,13 @@
 //! A light that is out draws no more shadows.
 //!
 //! The engine keeps a view for each of the six sides of a lamp that throws live shadows, and takes them away when it sees the
-//! lamp again with its shadows off. A lamp that is hidden in the same picture, as a lantern is once it is lit from its own map,
-//! or one that is out of view by then, it never sees again: the six sides were drawn on and on for a light that is not there,
-//! for as long as the game ran. Half a millisecond of the card and more of the processor (measured in the keeper's room).
+//! lamp again with its shadows off. A lamp that is hidden in the same picture it never sees again, and drew the six sides on and
+//! on for a light that is not there: a lantern put down and lit from its own map, one put out, the camp fire behind one's back.
+//! Half a millisecond of the card and more of the processor for each (measured in the keeper's room).
+//!
+//! The engine's fault, bevy_pbr 0.20.1, src/render/light.rs: `extract_lights` (line 482, spot lights 614) takes `ExtractedPointLight`
+//! from a hidden light, and `prepare_lights` (line 1593) clears `PointAndSpotLightViewEntities` only of lights that still have it.
+//! Once that is mended there this file can go.
 //!
 //! In `assets/switches.json`: `spent_lights`.
 
