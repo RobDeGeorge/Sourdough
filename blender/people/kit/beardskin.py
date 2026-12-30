@@ -39,5 +39,12 @@ def strokes(much, many, longest):   # a picture dot is about half a millimetre: 
                 if 0 <= yy < h and 0 <= xx < w: hair[yy, xx] = max(hair[yy, xx], st * c_)
     return M, hair
 M, hair = strokes(much, .7, 5.)
-scalp = np.clip(np.mean([s.grows(p + np.array(q) * .0065) for q in ((0, 0, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0), (0, -1, 0), (0, .7, .7), (0, -.7, -.7), (0, .7, -.7), (0, -.7, .7))], 0) * (1 + .25 * n3(p, .006, 9)), 0, 1); S_, sh = strokes(smooth(.12, 1., scalp), .8, 6.); px[..., 1] = np.clip(S_ ** 1.5 * .50 + sh * (.35 + .65 * np.sqrt(S_)), 0, 1) * (S_ > .004)
+from mathutils.geometry import convex_hull_2d
+stick = X[(np.abs(X[:, 0]) > .080) & (X[:, 2] > EYES_AT - .045) & (X[:, 2] < EYES_AT + .030)][:, 1:]; rim_ = stick[convex_hull_2d([tuple(q) for q in stick])]; rim_ = rim_ if ((np.roll(rim_, -1, 0) - rim_)[:, 0] * rim_[:, 1] - (np.roll(rim_, -1, 0) - rim_)[:, 1] * rim_[:, 0]).sum() > 0 else rim_[::-1]
+def past_ear(p):   # metres outside the ear's own outline, seen from the side; less than nothing inside it
+    a, d_ = rim_, np.roll(rim_, -1, 0) - rim_; out = np.stack([d_[:, 1], -d_[:, 0]], 1); out /= np.linalg.norm(out, axis=1)[:, None] + 1e-12; return np.max([(p[:, 1:] - a[k]) @ (out[k] if ((rim_.mean(0) - a[k]) @ out[k]) < 0 else -out[k]) for k in range(len(a))], 0)
+def close_cut(p):   # as grows() has it, but down to the ear itself, before it a short sideburn, behind it a narrow bare strip
+    top_ = rim_[:, 1].max() - EYES_AT; t = s.turn(p); line = np.interp(t, (0, .35, .62, .90, 1.12, 1.32, 1.50, 1.62, 1.95, 2.25, 2.7, 3.15), (.066, .067, .060, .038, .010, -.014, -.016, top_ - .006, -.020, -.038, -.050, -.053))
+    bare = np.where(p[:, 1] < rim_[:, 0].mean(), .0045, .0010); return smooth(-.004, .007, p[:, 2] - EYES_AT - line + .005 * n3(p, .007, 3)) * np.where(np.abs(p[:, 0]) > .045, smooth(bare, bare + .003, past_ear(p)), 1)
+scalp = np.clip(np.mean([close_cut(p + np.array(q) * .0045) for q in ((0, 0, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0), (0, -1, 0), (0, .7, .7), (0, -.7, -.7), (0, .7, -.7), (0, -.7, .7))], 0) * (1 + .25 * n3(p, .006, 9)), 0, 1); S_, sh = strokes(smooth(.12, 1., scalp), .8, 6.); px[..., 1] = np.clip(S_ ** 1.5 * .50 + sh * (.35 + .65 * np.sqrt(S_)), 0, 1) * (S_ > .004)
 M2 = np.clip(M ** 1.2 * .36 + hair * (.35 + .65 * np.sqrt(M)), 0, 1) * (M > .004); px[..., 2] = M2; out = bpy.data.images.new("c", w, h, alpha=True, is_data=True); out.alpha_mode = "CHANNEL_PACKED"; out.pixels.foreach_set(px[::-1].astype(np.float32).ravel()); out.filepath_raw = str(OUT / f"{WHO_}-c.png"); out.file_format = "PNG"; out.save()

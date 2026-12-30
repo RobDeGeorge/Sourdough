@@ -127,7 +127,7 @@ fn deepest(pos: Vec3, turn: Quat, wood: &[Vec4]) -> Option<(Vec3, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::flight::{FASTEST, Footing, Helm};
+    use crate::world::flight::{FASTEST, Footing, Helm, SURGE};
 
     const DT: f32 = 1.0 / 60.0;
 
@@ -172,7 +172,7 @@ mod tests {
         c.footing = Footing::Air;
         c.vel = c.fore() * speed;
         assert!(c.fore().z < -0.9, "she flies towards the tree");
-        let helm = Helm { manned: true, ahead: (speed / FASTEST).max(0.1), hurry: speed > 20.0, ..default() };
+        let helm = Helm { manned: true, ahead: (speed / FASTEST).clamp(0.1, 1.0), hurry: speed > 20.0, swift: speed > FASTEST, ..default() };
         let mut hard = 0.0f32;
         for _ in 0..(40.0 / speed / DT) as usize {
             let was = c.pos;
@@ -187,7 +187,7 @@ mod tests {
     #[test]
     fn a_trunk_stops_her_slow_and_fast_wherever_it_meets_her() {
         let wood = balls(&tree());
-        for speed in [1.5, 12.0, FASTEST] {
+        for speed in [1.5, 12.0, FASTEST, SURGE] {
             // The nose, the wing between hull and pod, the pod.
             for aside in [0.05, 1.9, -1.9, 2.9] {
                 let (c, hard) = flown(aside, speed, &wood);
