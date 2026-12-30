@@ -31,7 +31,6 @@ struct Surface {
     rock_dark: vec4<f32>,
     path: vec4<f32>,
     prints: array<vec4<f32>, 24>, // footprints: x, z, and which way the foot pointed
-    near: array<vec4<f32>, 12>, // loose things: middle and size; the nearest come first
     pool: vec4<f32>, // the stirred water of src/world/ripples.rs: corner x and z, width, in use
     rings: array<vec4<f32>, 16>, // sea_life.wesl: ring_wave
     roof: vec4<f32>, // an open shed, all of it below 9 m: its middle, and half its size along x and z; 0 is none
@@ -44,6 +43,8 @@ struct Surface {
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> surface: Surface;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var lamp_map: texture_2d<f32>;
+// Loose things: a dot for each, middle and size; the nearest come first. One picture for all paint, written by contact.rs.
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var nearby: texture_2d<f32>;
 
 // --- Trunks of the far woods. Change a number, reload the page: this file is not compiled in.
 const FAR_BARK_PLATES: f32 = 0.75;  // how strongly plates of bark stand out
@@ -596,7 +597,7 @@ fn pebbles(p: vec2<f32>) -> vec3<f32> {
 fn beside_things(p: vec3<f32>, n: vec3<f32>) -> f32 {
     var left = 1.0;
     for (var i = 0; i < 12; i++) {
-        let lump = surface.near[i];
+        let lump = textureLoad(nearby, vec2<i32>(i, 0), 0);
         if lump.w <= 0.0 { break; }
         let to = lump.xyz - p;
         let far2 = dot(to, to);
@@ -2482,7 +2483,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         out.color = pbr.material.base_color;
     } else {
         var left = 1.0;
-        if surface.near[0].w > 0.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 && distance(p, view.world_position.xyz) < 17.0 {
+        if sort() != 2.0 && sort() != 3.0 && sort() != 13.0 && distance(p, view.world_position.xyz) < 17.0 {
             left = beside_things(p, pbr.N);
         }
         open *= left;
