@@ -3,6 +3,7 @@
 //! `Panel` says which panel is open; only this file changes it. While one is, the mouse
 //! is free and the player stands still. The gallery of renders is only in the browser.
 
+mod bag;
 mod build;
 mod chart;
 mod console;
@@ -48,6 +49,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindo
 use crate::messages::{ToGame, ToUi};
 use crate::player::PlayerCamera;
 use crate::state::PanelOpen;
+use crate::switches::Switches;
 use crate::world::offscreen::Picture;
 pub use build::made_folder;
 use here::{Seen, look};
@@ -89,6 +91,8 @@ pub enum Panel {
     Picture,
     /// Who one is: `person.rs`.
     Person,
+    /// What one carries: `bag.rs`.
+    Bag,
     Failed(String),
 }
 
@@ -100,7 +104,7 @@ impl Plugin for DesktopUiPlugin {
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
             .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, (place::PlacePlugin, rate::RatePlugin, waves::WavesPlugin), studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
-            .add_plugins(build::BuildPlugin)
+            .add_plugins((build::BuildPlugin, bag::BagPlugin))
             .add_plugins((figure::FigurePlugin, flesh::FleshPlugin, maker::MakerPlugin, whole::WholePlugin))
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
@@ -164,6 +168,11 @@ fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, panel: Res<Panel>,
             None => 1.0,
         },
     };
+    // The bag stands before the world: as large as everything else, but never larger than the window.
+    let to = match (&*panel, &window) {
+        (Panel::Bag, Some(window)) => to.min(fitting(window.size(), bag::NEEDS)),
+        _ => to,
+    };
     if scale.0 != to {
         scale.0 = to;
     }
@@ -206,7 +215,7 @@ fn press_keys(
     mut soon: ResMut<Soon>,
     mouse: Res<ButtonInput<MouseButton>>,
     time: Res<Time<Real>>,
-    mut game: MessageWriter<ToGame>,
+    (mut game, switches): (MessageWriter<ToGame>, Option<Res<Switches>>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let mut asked: Vec<Act> = acts.read().copied().collect();
@@ -233,6 +242,8 @@ fn press_keys(
             } else if keys.just_pressed(KeyCode::KeyB) {
                 menu.turn_to(Page::Board);
                 *panel = Panel::Paused;
+            } else if keys.just_pressed(KeyCode::KeyI) {
+                asked.push(Act::OpenBag);
             } else if keys.just_pressed(KeyCode::KeyM) {
                 game.write(ToGame::Placing);
             } else if keys.just_pressed(KeyCode::KeyJ) {
@@ -252,13 +263,15 @@ fn press_keys(
         }
         Panel::Paused if escape => asked.push(Act::Resume),
         Panel::Person if escape => *panel = Panel::None,
+        Panel::Bag if escape || keys.just_pressed(KeyCode::KeyI) => *panel = Panel::None,
         Panel::Picture if escape || mouse.just_pressed(MouseButton::Left) => *panel = Panel::Paused,
         _ => {}
     }
     for act in asked {
         match (act, &mut *panel) {
             (Act::Resume, Panel::Paused) => *panel = Panel::None,
-            (Act::OpenPerson, Panel::Paused) => *panel = Panel::Person,
+            (Act::OpenPerson, Panel::Paused | Panel::Bag) => *panel = Panel::Person,
+            (Act::OpenBag, Panel::None) if switches.is_none_or(|s| s.on("bag")) => *panel = Panel::Bag,
             (Act::BackToStart, Panel::Paused) => {
                 game.write(ToGame::ReturnToSpawn);
                 *panel = Panel::None;
@@ -370,6 +383,21 @@ mod tests {
     }
 
     #[test]
+    fn i_opens_the_bag_and_closes_it_as_esc_does() {
+        for shuts in [KeyCode::KeyI, KeyCode::Escape] {
+            let mut app = game();
+            tap(&mut app, KeyCode::KeyI);
+            assert!(matches!(app.world().resource(), Panel::Bag));
+            tap(&mut app, shuts);
+            assert!(matches!(app.world().resource(), Panel::None));
+        }
+        let mut app = game();
+        app.insert_resource(Panel::Note);
+        tap(&mut app, KeyCode::KeyI);
+        assert!(matches!(app.world().resource(), Panel::Note), "an i in a note is a letter");
+    }
+
+    #[test]
     fn a_key_in_the_same_picture_as_esc_is_not_lost() {
         let mut app = game();
         app.insert_resource(Panel::Console);
@@ -392,7 +420,7 @@ mod tests {
             tap(&mut app, KeyCode::KeyJ);
             assert_eq!(turns(&mut app), 1);
         }
-        for panel in [Panel::Arriving, Panel::Paused, Panel::Note, Panel::Console, Panel::Claude, Panel::Picture, Panel::Person] {
+        for panel in [Panel::Arriving, Panel::Paused, Panel::Note, Panel::Console, Panel::Claude, Panel::Picture, Panel::Person, Panel::Bag] {
             app.insert_resource(panel);
             tap(&mut app, KeyCode::KeyJ);
             assert_eq!(turns(&mut app), 0, "{:?}", app.world().resource::<Panel>());
@@ -401,7 +429,7 @@ mod tests {
 
     #[test]
     fn whatever_is_open_f10_leaves_and_f11_changes_the_window() {
-        for panel in [Panel::Arriving, Panel::None, Panel::Paused, Panel::Note, Panel::Console, Panel::Claude, Panel::Picture, Panel::Person, Panel::Failed("broken".into())] {
+        for panel in [Panel::Arriving, Panel::None, Panel::Paused, Panel::Note, Panel::Console, Panel::Claude, Panel::Picture, Panel::Person, Panel::Bag, Panel::Failed("broken".into())] {
             let mut app = game();
             app.insert_resource(panel);
             for key_code in [KeyCode::F11, KeyCode::F10] {
