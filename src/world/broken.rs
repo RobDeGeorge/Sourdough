@@ -47,7 +47,7 @@ fn in_turn(ear: Vec3, mut broke: Vec<Broke>) -> Vec<(f32, Broke)> {
         };
         if n < AT_ONCE {
             // Not like a clock.
-            all.push((n as f32 * APART * (0.7 + 0.6 * pseudo_rand(one.at.x.to_bits() ^ n as u32)), one));
+            all.push((n as f32 * APART * (0.85 + 0.3 * pseudo_rand(one.at.x.to_bits() ^ n as u32)), one));
         }
     }
     all
@@ -82,7 +82,7 @@ mod tests {
         let crates: Vec<&(f32, Broke)> = heard.iter().filter(|h| h.1.sound == "break_crate").collect();
         assert_eq!((heard.len(), crates.len()), (AT_ONCE + 1, AT_ONCE));
         assert!(crates[0].0 == 0.0 && crates[0].1.at.x == 1.0, "the nearest at once");
-        assert!(crates.windows(2).all(|w| w[1].0 > w[0].0 + 0.02) && crates[AT_ONCE - 1].0 < 0.3);
+        assert!(crates.windows(2).all(|w| w[1].0 > w[0].0 + 0.04) && crates[AT_ONCE - 1].0 < 0.3);
         assert!(heard.iter().any(|h| h.1.sound == "break_float" && h.0 == 0.0));
     }
 }
