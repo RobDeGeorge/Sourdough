@@ -48,7 +48,7 @@ fn skin_by(gives: vec3<f32>, open: vec3<f32>, s: Flesh, body: vec3<f32>, n: vec3
     let broad = dot(smooth_n, l);
     var back = falls(mix(vec3<f32>(broad), vec3<f32>(fine), SEES_PORES), s.creeps);
     // Through an ear, from its far side, comes what blood lets by.
-    back += vec3<f32>(0.40, 0.10, 0.045) * s.thin * clamp(0.25 - broad, 0.0, 1.0);
+    back += vec3<f32>(0.27, 0.09, 0.05) * s.thin * clamp(0.25 - broad, 0.0, 1.0);
     let h = normalize(l + v + vec3<f32>(0.0, 0.00001, 0.0));
     let nh = max(dot(n, h), 0.0);
     let lh = max(dot(l, h), 0.0);

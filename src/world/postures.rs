@@ -25,6 +25,8 @@ pub struct Plan {
     /// So far behind the eyes the chest is held.
     pub back: f32,
     pub ankles: [Vec3; 2],
+    /// In the water: the ankles from the hips, in parts of the leg, so that long and short legs kick alike. It goes before the above.
+    pub kicks: Option<[Vec3; 2]>,
     pub soles: [Quat; 2],
     /// Which way the knees look.
     pub knees: [Vec3; 2],
@@ -35,6 +37,8 @@ pub struct Plan {
     pub palms: [(Vec3, Vec3, f32); 2],
     /// What a hand is closed round, an oar or a rung: where, and which way along it the thumb lies. It goes before the two above.
     pub handles: [Option<(Vec3, Vec3)>; 2],
+    /// Where it goes through the hand: `IN_FIST`, or as another hand has it.
+    pub fist: Vec3,
 }
 
 /// Where a handle goes through a closed right hand, from its wrist as the arm hangs; the thumb is ahead. The wardrobe is made with
@@ -45,7 +49,7 @@ impl Plan {
     fn new(turn: Quat) -> Self {
         let out = |arm: usize| turn * Vec3::new(side(arm) * 0.55, -1.0, 0.45);
         let ahead = |leg: usize| turn * Vec3::new(side(leg) * 0.12, 0.45, -1.0);
-        Self { turn, lean: [0.0; 3], head: turn, back: 0.0, ankles: [Vec3::ZERO; 2], soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2], handles: [None; 2] }
+        Self { turn, lean: [0.0; 3], head: turn, back: 0.0, ankles: [Vec3::ZERO; 2], kicks: None, soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2], handles: [None; 2], fist: IN_FIST }
     }
 }
 
@@ -137,6 +141,9 @@ pub fn climbs(frame: Transform, ladder: &Ladder, eye: Vec3, high: f32) -> Plan {
     plan
 }
 
+/// How long the leg is that the strokes were drawn for, hip to ankle.
+const LEG: f32 = 0.79;
+
 /// In the water. `stroke` runs on by one with every stroke, `along` is how much one lies along the way: 0 upright, 1 flat.
 /// `water` is how high the surface lies at a place.
 pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3, water: &dyn Fn(Vec3) -> Option<f32>) -> Plan {
@@ -182,6 +189,7 @@ pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3, water: &d
         let slow = Vec3::new(s * 0.05, -0.66 + 0.05 * beat.cos(), 0.04 + 0.17 * beat.sin());
         let kick = Vec3::new(0.0, -0.77, 0.03 + 0.12 * (beat * 2.0).sin());
         plan.ankles[limb] = hip + turn * slow.lerp(kick, along);
+        plan.kicks.get_or_insert_default()[limb] = turn * slow.lerp(kick, along) / LEG;
         // The toes hang.
         plan.soles[limb] = turn * Quat::from_rotation_x(-0.55 - 0.55 * along);
         plan.knees[limb] = turn * Vec3::new(s * 0.15, 0.0, -1.0);
@@ -229,7 +237,8 @@ pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) 
         let [half, thigh, knee_half, shin, foot, toe] = LEGS[leg];
         let hip = at + hips * part(HIPS, thigh);
         let (upper, lower) = (part(thigh, shin), part(shin, foot));
-        let (bend, ankle) = knee(hip, plan.ankles[leg], upper.length(), lower.length(), plan.knees[leg]);
+        let goes = plan.kicks.map_or(plan.ankles[leg], |k| hip + k[leg] * (upper.length() + lower.length()));
+        let (bend, ankle) = knee(hip, goes, upper.length(), lower.length(), plan.knees[leg]);
         out.turn[thigh] = aim(upper, Vec3::NEG_Z, bend - hip, plan.knees[leg]);
         out.turn[shin] = aim(lower, Vec3::NEG_Z, ankle - bend, plan.knees[leg]);
         out.turn[half] = hips.slerp(out.turn[thigh], 0.5);
@@ -258,7 +267,7 @@ pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) 
             for _ in 0..3 {
                 let turn = aim(Vec3::NEG_Z, made, thumb, low * made);
                 (out.at[half], out.at[upper]) = (shoulder, shoulder);
-                low = out.arm_to(rest, arm, at - turn * (IN_FIST * Vec3::new(side(arm), 1.0, 1.0)), plan.elbows[arm], chest);
+                low = out.arm_to(rest, arm, at - turn * (plan.fist * Vec3::new(side(arm), 1.0, 1.0)), plan.elbows[arm], chest);
                 out.turn[hand] = turn;
             }
             continue;
@@ -382,6 +391,13 @@ mod tests {
                     assert!((0..27).all(|b| was.at[b].distance(pose.at[b]) < 0.09), "a limb jumps, {along}");
                 }
                 last = Some(pose);
+            }
+            // Lying flat nobody's knees are drawn up.
+            if along > 0.9 {
+                let pose = last.as_ref().unwrap();
+                let leg = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
+                assert!(pose.at[LEGS[0][1]].distance(pose.at[LEGS[0][4]]) > 0.94 * leg, "{leg}");
+                println!("LEG {leg}");
             }
             // Flat, the feet are behind; upright, below.
             let feet = last.unwrap().at[LEGS[0][4]];
