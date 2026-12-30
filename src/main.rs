@@ -6,6 +6,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod again;
 mod area;
+mod bag;
 #[cfg(not(target_arch = "wasm32"))]
 mod cores;
 mod dev;
