@@ -67,6 +67,8 @@ pub struct Engine {
     pub deep: f32,
     /// How fast she rolls, -1 to 1.
     pub roll: f32,
+    /// She dives.
+    pub under: bool,
 }
 
 struct Dice(Cell<u32>);

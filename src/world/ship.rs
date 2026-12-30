@@ -1140,5 +1140,6 @@ fn report(
         deep: feel.as_ref().map_or(1.0, |f| f.get("ship.bass", 1.0)) - 1.0,
         throttle: if mine { intent.travel.z } else { 0.0 },
         roll: c.whirl(),
+        under: c.footing == Footing::Under,
     });
 }
