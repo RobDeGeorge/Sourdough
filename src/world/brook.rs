@@ -458,11 +458,11 @@ fn look_in(
 }
 
 /// What a stream sounds like, in the axes of its parent: where it runs, a metre apart, with how
-/// loud it is there, and from where to where it falls.
+/// loud it is there; from where to where it falls, and which way it goes on.
 #[derive(Component, Default)]
 pub(super) struct Voice {
     runs: Vec<(Vec3, f32)>,
-    falls: Vec<(Vec3, Vec3)>,
+    falls: Vec<(Vec3, Vec3, Vec3)>,
 }
 
 /// Running water as it is heard from one place, 0..1.
@@ -487,7 +487,7 @@ impl Voice {
                 continue;
             }
             if let Some(lip) = from.take() {
-                voice.falls.push((lip, w[0]));
+                voice.falls.push((lip, w[0], ((w[1] - w[0]) * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero()));
             }
             // On the flat it only talks to itself; in the pool it is still.
             if i % 4 == 0 && s.pool.out(w[0]) > 1.0 && s.spring.as_ref().is_none_or(|p| p.out(w[0]) > 1.0) {
@@ -501,7 +501,7 @@ impl Voice {
     /// left of it (the owner's note 82). A stream is heard from beside it.
     pub(super) fn from(&self, ear: Vec3) -> Murmur {
         let mut all = Murmur::default();
-        for (lip, foot) in &self.falls {
+        for (lip, foot, _) in &self.falls {
             // Most of it comes from below, where the water strikes.
             let low = Vec3::new(foot.x, ear.y.clamp(foot.y, foot.y.lerp(lip.y, 0.4)), foot.z);
             let far = low.distance(ear);
@@ -524,10 +524,10 @@ impl Voice {
         all
     }
 
-    /// For `sound see`: the foot of the nearest fall and how high it is; and where the stream runs loudest near `ear`, four
+    /// For `sound see`: the foot of the nearest fall, a metre out of the rock the way the water goes on, and how high it is; and where the stream runs loudest near `ear`, four
     /// places at most, some metres apart, with how strong it is there.
     pub(super) fn shown(&self, ear: Vec3) -> (Option<(Vec3, f32)>, Vec<(Vec3, f32)>) {
-        let fall = self.falls.iter().map(|(lip, foot)| (*foot, lip.y - foot.y)).filter(|f| f.0.distance(ear) < 80.0).min_by(|a, b| a.0.distance(ear).total_cmp(&b.0.distance(ear)));
+        let fall = self.falls.iter().map(|(lip, foot, on)| (*foot + *on, lip.y - foot.y)).filter(|f| f.0.distance(ear) < 80.0).min_by(|a, b| a.0.distance(ear).total_cmp(&b.0.distance(ear)));
         let mut near: Vec<(Vec3, f32)> = self.runs.iter().filter(|r| r.0.distance(ear) < 25.0).copied().collect();
         near.sort_by(|a, b| a.0.distance(ear).total_cmp(&b.0.distance(ear)));
         let mut runs: Vec<(Vec3, f32)> = Vec::new();

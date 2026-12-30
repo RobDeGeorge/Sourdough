@@ -274,10 +274,8 @@ fn go_on(
     for (voice, at) in &brooks {
         let (fall, runs) = voice.shown(eye.translation - at.translation);
         if let Some((foot, high)) = fall.filter(|_| flows < STEADY) {
-            // Out of the rock behind it.
-            let foot = foot + at.translation + Vec3::Y * 1.2 + ((eye.translation - at.translation - foot) * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero();
-            // It stays where it is while one walks about: to the metre.
-            let foot = (foot * Vec3::new(1.0, 5.0, 1.0)).round() / Vec3::new(1.0, 5.0, 1.0);
+            // Always the same place: at a new one it would be dark until all ways from there are known.
+            let foot = foot + at.translation + Vec3::Y * 1.2;
             if let Some(map) = sight.map_at(foot, t) {
                 steady[flows] = Wave { at: foot.extend(1.1 * (high / 8.0).clamp(0.0, 1.0).sqrt()), how: Vec4::new(7.0, high * 0.8, map as f32, 1.0) };
                 flows += 1;
