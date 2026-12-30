@@ -38,6 +38,8 @@ pub struct Wreck {
     mending: f32,
     since: f32,
     coughs: f32,
+    /// The stage the others last heard of. Blows fall between two steps, so a step alone doesn't see the change.
+    told: Stage,
 }
 
 /// What the ears get of it.
@@ -65,7 +67,7 @@ pub struct News {
 
 impl Default for Wreck {
     fn default() -> Self {
-        Self { left: 1.0, side: 1.0, fuse: FUSE, away: 0.0, mending: 0.0, since: APART, coughs: 3.0 }
+        Self { left: 1.0, side: 1.0, fuse: FUSE, away: 0.0, mending: 0.0, since: APART, coughs: 3.0, told: Stage::Whole }
     }
 }
 
@@ -103,7 +105,7 @@ impl Wreck {
 
     /// `home`: she stands cold by the smithy.
     pub fn step(&mut self, home: bool, dt: f32) -> News {
-        let was = self.stage();
+        let (was, told) = (self.stage(), self.told);
         let mut news = News::default();
         self.since += dt;
         match was {
@@ -144,7 +146,8 @@ impl Wreck {
             }
         }
         let now = self.stage();
-        news.stage = (now != was).then_some(now);
+        news.stage = (now != told).then_some(now);
+        self.told = now;
         news
     }
 
@@ -180,8 +183,10 @@ impl Wreck {
         }
     }
 
+    /// In pieces, she comes home at the next step, by the same way as ever.
     pub fn mend(&mut self) {
-        *self = Self::default();
+        let away = if self.away > 0.0 { 1e-3 } else { 0.0 };
+        *self = Self { away, told: self.told, ..Self::default() };
     }
 }
 
@@ -239,6 +244,26 @@ mod tests {
         let news = wait(&mut w, false, 1.0);
         assert!(news.len() == 1 && news[0].back && news[0].stage == Some(Stage::Whole));
         assert_eq!(w.stage(), Stage::Whole);
+    }
+
+    #[test]
+    fn every_stage_is_told_once_whatever_brought_it() {
+        let stages = |news: Vec<News>| news.iter().filter_map(|n| n.stage).collect::<Vec<_>>();
+        let mut w = Wreck::default();
+        w.take(HARD, 1.0);
+        let now = w.stage();
+        assert_eq!(stages(wait(&mut w, false, 1.0)), [now]);
+        w.take(HARD, 1.0);
+        // The alarm hangs on this one.
+        assert_eq!(stages(wait(&mut w, false, 1.0)), [Stage::Lost]);
+        w.mend();
+        assert_eq!(stages(wait(&mut w, false, 1.0)), [Stage::Whole]);
+        w.end();
+        assert_eq!(stages(wait(&mut w, false, 1.0)), [Stage::Gone]);
+        // Called home out of her pieces.
+        w.mend();
+        let news = wait(&mut w, false, 1.0);
+        assert!(news.len() == 1 && news[0].back && news[0].stage == Some(Stage::Whole), "{news:?}");
     }
 
     #[test]
