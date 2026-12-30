@@ -2,7 +2,7 @@
 
     python blender/clothes/shirt.py sailor [quick] [again]      # again: use the folds of last time (shirt-<who>.npz)
 """
-import math, sys
+import json, math, sys
 import bpy, bmesh
 import numpy as np
 from mathutils import Matrix, Vector
@@ -22,6 +22,7 @@ DP, DN, DT = fit.still(D); BODY = BVHTree.FromPolygons(DP.tolist(), DT.tolist())
 NECK = J["neck_1"]; HIP = J["thigh_r"][2]; CHEST = J["chest"]
 END = .80                                                  # how far down the upper arm the sleeve reaches
 HEM = HIP - .085
+SIZE = json.loads((fit.TAILOR / "sizes.json").read_text())[WHO]; WIDE = max(0, SIZE["seat"] - SIZE["chest"] - 95) / 37; BELLY = .03 if SIZE["seat"] < SIZE["chest"] else 0    # hips much wider than the chest want more flare, or the cloth piles up on them; over a belly the cloth starts to go with the thighs further down
 
 
 def armline(side):
@@ -44,7 +45,7 @@ def body_sheet():
     zs = np.arange(CHEST[2] + .03, HEM - .05, -.01); th = np.linspace(0, 2 * math.pi, 96, endpoint=False); mid = np.array([0., .035]); keep = armish < .25; last = None; rings = []
     for z in zs:
         q = DP[keep & (abs(DP[:, 2] - z) < .02)][:, :2] - mid; r = np.array([(q @ (math.cos(t), math.sin(t))).max() for t in th])     # the hull's support, which has no hollows
-        dirs = np.c_[np.cos(th), np.sin(th)]; r = np.array([min(r[j] / max(dirs[j] @ e, 1e-3) for j in range(96) if dirs[j] @ e > .3) for e in dirs]) + .016 + .010 * float(smooth(CHEST[2] - .12, HIP + .10, z))
+        dirs = np.c_[np.cos(th), np.sin(th)]; r = np.array([min(r[j] / max(dirs[j] @ e, 1e-3) for j in range(96) if dirs[j] @ e > .3) for e in dirs]) + .016 + (.010 + .014 * WIDE) * float(smooth(CHEST[2] - .12, HIP + .10, z))
         if last is not None: r = np.maximum(r, last - .0011)
         last = r; rings.append(np.c_[mid + dirs * r[:, None], np.full(96, z)])
     parts = [top.data, tube(rings)]
@@ -109,7 +110,7 @@ def fall(me):
         a, d, long, _, _ = armline(s); t = (Q - a) @ d / long; pin.add([int(i) for i in np.nonzero((t > END - .03) & (Q[:, 2] > HIP + .06) & (Q[:, 0] * (1 if s == "r" else -1) > .1))[0]], .25, "REPLACE")
     hard = put("hard", D.data.copy()); c = hard.modifiers.new("c", "COLLISION"); hard.collision.thickness_outer, hard.collision.cloth_friction = .006, 12
     m = o.modifiers.new("cloth", "CLOTH"); k = m.settings; k.quality, k.mass, k.air_damping = 6, .16, 2.
-    k.tension_stiffness = k.compression_stiffness = 14; k.shear_stiffness, k.bending_stiffness = 6, .35; k.tension_damping = k.compression_damping = k.shear_damping = 8; k.bending_damping = .6; k.shrink_min = -.03; k.vertex_group_mass = "pin"
+    k.tension_stiffness = k.compression_stiffness = 14; k.shear_stiffness, k.bending_stiffness = 6, .35; k.tension_damping = k.compression_damping = k.shear_damping = 8; k.bending_damping = .6; k.shrink_min = -.03 + .018 * WIDE; k.vertex_group_mass = "pin"
     m.collision_settings.collision_quality, m.collision_settings.distance_min, m.collision_settings.use_self_collision = 2, .004, False
     s = bpy.context.scene; last = 30 if kit.QUICK else 55; m.point_cache.frame_end = last
     for f in range(1, last + 1): s.frame_set(f)
@@ -310,8 +311,8 @@ def made(name, counts, size, bits):
     o.data.set_sharp_from_angle(angle=math.radians(58)); kit.unwrap(o, 58, .003); use = fines if bits else fines[:4]; kit.dress(o, use, size, name, out=.0025 if bits else .006, reach=.006 if bits else .014, tilt=.2, two=True)
     for k, f in enumerate(fines): apart(f.data, -min(k, 4))
     p, _ = kit.points(o.data); piece = np.round((p[:, 1] - .03) / 2.); p[:, 1] -= 2. * piece; o.data.vertices.foreach_set("co", p.astype(np.float32).ravel()); o.data.update()
-    p, _ = kit.points(o.data); lap = lambda q: (smooth(HIP + .045, HIP - .055, q[:, 2]) * smooth(.045, .085, q[:, 1]) * (abs(q[:, 0]) < .24), smooth(-.07, .07, q[:, 0]))
-    fit.weigh(o, arm, D, smooth(HIP + .10, HIP + .0, p[:, 2]) * .9 + .1, 30 if bits else 6, lap, piece > 0); fit.ease(o, arm, D); return o
+    p, _ = kit.points(o.data); lap = lambda q: (smooth(HIP + .045 - BELLY, HIP - .055 - BELLY / 3, q[:, 2]) * smooth(.045, .085, q[:, 1]) * (abs(q[:, 0]) < .24), smooth(-.07, .07, q[:, 0]))
+    fit.weigh(o, arm, D, smooth(HIP + .10 - BELLY * 5 / 3, HIP - BELLY, p[:, 2]) * .9 + .1, 30 if bits else 6, lap, piece > 0); fit.ease(o, arm, D); return o
 
 
 if "look" in sys.argv and "rough" in sys.argv: near = None

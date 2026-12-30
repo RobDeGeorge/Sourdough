@@ -88,29 +88,39 @@ def still(o):
 
 def through(o, arm, d, poses=POSES, deep=.025):
     """How many points of the body stand outside the garment, and how far, in every pose. Only what it covers at rest counts. Outside means:
-    no cloth over the point, but cloth just beneath it that faces the same way."""
+    no cloth over the point, but cloth just beneath it that faces the same way, and it can be seen: a crease of the dummy's own under a collar cannot."""
+    k = np.arange(80) + .5; h = 1 - k / 80; g = k * math.pi * (1 + 5 ** .5); fan = np.c_[np.cos(g) * np.sqrt(1 - h * h), np.sin(g) * np.sqrt(1 - h * h), h]
     def look(P, N, T):
         tree = BVHTree.FromPolygons(P.tolist(), T.tolist())
         def hit(b, n, way, far): at, m, _, dist = tree.ray_cast(Vector(b) + Vector(n) * way * 1e-5, Vector(n) * way, far); return None if at is None or m.dot(Vector(n)) < .2 else dist
-        return hit
-    pose(arm, "rest"); hit = look(*bent(o)); B, M, _ = bent(d); under = np.nonzero([hit(b, n, 1, .10) is not None for b, n in zip(B, M)])[0]; res = {}
+        def seen(b, n, body):
+            turn = np.array(Vector(n).to_track_quat("Z", "Y").to_matrix())
+            return any(tree.ray_cast(Vector(b) + v * 2e-4, v, 3)[0] is None and body.ray_cast(Vector(b) + v * 2e-4, v, 3)[0] is None for v in (Vector(turn @ f) for f in fan))
+        return hit, seen
+    pose(arm, "rest"); hit, _ = look(*bent(o)); B, M, _ = bent(d); under = np.nonzero([hit(b, n, 1, .10) is not None for b, n in zip(B, M)])[0]; res = {}
+    # where the dummy's own skin is folded over, a point faces into the body: nothing can be said about it
+    fold = {i for i in under if M[i] @ (lambda a: a / np.linalg.norm(a))(M[np.linalg.norm(B - B[i], axis=1) < .02].sum(0)) < .3}; under = np.array([i for i in under if i not in fold])
+    if fold: kit.say(len(fold), "points in folds of the dummy left out")
     for name in ["rest", *poses]:
-        pose(arm, name); hit = look(*bent(o)); B, M, _ = bent(d); far = np.zeros(len(B))
+        pose(arm, name); hit, seen = look(*bent(o)); B, M, K = bent(d); body = BVHTree.FromPolygons(B.tolist(), K.tolist()); far = np.zeros(len(B))
         for i in under:
-            if hit(B[i], M[i], 1, deep * 2) is None: far[i] = hit(B[i], M[i], -1, deep) or 0
+            if hit(B[i], M[i], 1, deep * 2) is None:
+                f = hit(B[i], M[i], -1, deep) or 0
+                if f and seen(B[i], M[i], body): far[i] = f
         res[name] = far; kit.say("in pose", name, int((far > .0003).sum()), "of", len(under), "points come through, at most %.1f mm" % (far.max() * 1000))
     pose(arm, "rest"); return res, under
 
-def ease(o, arm, d, rounds=4, most=.009):
-    """Where the body would come through in some pose the garment is let out a little."""
-    P0, N0 = [a.copy() for a in kit.points(o.data)]; B, _, _ = still(d); lift = np.zeros(len(P0))
+def ease(o, arm, d, rounds=9, most=.021):
+    """Where the body would come through in some pose the garment is let out a little, straight away from the body."""
+    P0 = kit.points(o.data)[0].copy(); B, M, _ = still(d); L = np.zeros_like(P0); E = np.array([e.vertices[:] for e in o.data.edges]); wide = max(.022, 1.1 * float(np.linalg.norm(P0[E[:, 0]] - P0[E[:, 1]], axis=1).mean())); best = (1e9, L)
     for k in range(rounds):
-        res, _ = through(o, arm, d); far = np.max(list(res.values()), axis=0); bad = np.nonzero(far > .0003)[0]
+        res, _ = through(o, arm, d); far = np.max(list(res.values()), axis=0); bad = np.nonzero(far > .0003)[0]; left = sum(f.sum() for f in res.values())
+        if left < best[0]: best = (left, L.copy())
         if not len(bad): break
-        for i in bad: g = np.exp(-(np.linalg.norm(P0 - B[i], axis=1) / .022) ** 2); lift = np.maximum(lift, np.minimum(lift + (far[i] + .001) * g, most))
-        o.data.vertices.foreach_set("co", (P0 + N0 * lift[:, None]).astype(np.float32).ravel()); o.data.update()
-    kit.say("let out by up to %.1f mm" % (lift.max() * 1000))
-
+        was = L.copy()
+        for i in bad: g = np.exp(-(np.linalg.norm(P0 - B[i], axis=1) / wide) ** 2); L += np.maximum(0, np.minimum(was @ M[i] + (far[i] + .001) * g, most) - L @ M[i])[:, None] * M[i]
+        o.data.vertices.foreach_set("co", (P0 + L).astype(np.float32).ravel()); o.data.update()
+    o.data.vertices.foreach_set("co", (P0 + best[1]).astype(np.float32).ravel()); o.data.update(); kit.say("let out by up to %.1f mm" % (np.linalg.norm(best[1], axis=1).max() * 1000))
 
 def export(name, arm, o):
     kit.OUT.mkdir(parents=True, exist_ok=True); pose(arm, "rest"); kit.only(arm, o); f = kit.OUT / f"{name}.glb"
