@@ -607,7 +607,7 @@ impl Tracer {
             // the best way round that is known, that one moved a little, and some others
             let known = self.follow[i].corner;
             // A new one has to be right at once: it may be over before it has settled.
-            let tries = if self.follow[i].known { 4 } else { 60 };
+            let tries = if self.follow[i].known { 6 } else { 60 };
             // the place between the two that is nearest to p, and p pulled towards it like a string
             let line = |p: V| add(ear, straight, (dot(sub(p, ear), straight) / dot(straight, straight).max(1e-6)).clamp(0.0, 1.0));
             let mut best: Option<(f32, V)> = None;
@@ -615,7 +615,7 @@ impl Tracer {
                 let p = match (n, known) {
                     (0, Some(c)) => c,
                     (0, None) => continue,
-                    (n, _) if (n % 2 == 1 || n > 12) && best.is_some() => {
+                    (n, _) if (n % 3 != 0 || n > 12) && best.is_some() => {
                         let c = best.map_or(ear, |b| b.1);
                         let (any, far, step) = (any_way(&mut self.r), len(sub(line(c), c)), self.r.next() as f32);
                         let slide = if self.follow[i].known { step * step } else { step };
