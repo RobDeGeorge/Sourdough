@@ -26,7 +26,7 @@ struct Air {
     lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors
     reached: vec4<f32>,                // the ground in squares: the corner, then squares to a metre
     reached_by: array<vec4<u32>, 64>,  // which lamps light each square; from bit 24 on, which windows
-    reached_all: vec4<u32>,            // x: lamps put down by somebody, asked for everywhere
+    reached_all: vec4<u32>,            // x: lamps put down by somebody, asked for everywhere; y: the lamps that burn, a bit for each
     lamp_lit: array<vec4<f32>, 6>,     // how far each is lit, for its glass
     tower: array<vec4<f32>, 3>,        // its middle x and z, cos and sin of the way its door looks; floor, ceiling, radius, top of the way in; the room in front: from, to, half its width, top
     origin: vec4<f32>,                 // xz: add to a drawn position for the place patterns go by; zero in the cove. w 1 on a large land, in tiles
@@ -253,11 +253,10 @@ fn lamp_glow(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
     let here = f32(room_of(eye));
     // Fog swallows the far ones: how much a metre of it takes.
     let takes = air.weather.w * air.weather.w * 0.09;
-    for (var i = 0; i < 24; i++) {
+    // Those that are out are not even asked, for this goes on for every pixel there is.
+    for (var left = air.reached_all.y; left != 0u; left &= left - 1u) {
+        let i = i32(firstTrailingBit(left));
         let tint = air.lamp_colors[i];
-        if tint.w == 0.0 { break; }
-        // Out by day: nothing to work out, and this is asked for every pixel there is.
-        if air.lamps[i].w <= 0.0 { continue; }
         let its = air.lamp_rooms[i / 4][i % 4];
         if its != here && (its >= 0.0 || i > 0) && (its >= 0.0 || here >= 0.0) { continue; }
         let to_lamp = air.lamps[i].xyz - eye;
@@ -459,13 +458,26 @@ fn lamps_between(at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let line = at - eye;
     let dist = max(length(line), 0.001);
     let dir = line / dist;
-    return lamp_glow(eye, dir, dist) + window_shafts(eye, dir, dist);
+    let lamps = lamp_glow(eye, dir, dist);
+    // Water that is "simple" leaves out the thin shafts from lit windows.
+    @if(LESS) { return lamps; }
+    @if(!LESS) { return lamps + window_shafts(eye, dir, dist); }
 }
 
 // The same without the light of lamps in the mist, for what is solid: that gets it from glow.wesl.
 fn through_haze(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     let deep = eye_under(at);
     if deep > 0.0 { return through_sea(color, at, eye, deep); }
+    return hazed_by(color, haze_between(at, eye));
+}
+
+// The clamp also catches anything that is not a number.
+fn hazed_by(color: vec3<f32>, haze: vec4<f32>) -> vec3<f32> {
+    return clamp(mix(color, haze.rgb, haze.a), vec3<f32>(0.0), vec3<f32>(60.0));
+}
+
+// The haze between the eye, above the water, and there: its colour, and how much of it one sees.
+fn haze_between(at: vec3<f32>, eye: vec3<f32>) -> vec4<f32> {
     let line = at - eye;
     let dist = max(length(line), 0.001);
     let dir = line / dist;
@@ -489,10 +501,10 @@ fn through_haze(color: vec3<f32>, at: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
     // Round a large land the sea goes on.
     var rim = smoothstep(150.0, 310.0, max(abs(at.x), abs(at.z))) * (1.0 - smoothstep(1.0, 5.0, at.y)) * smoothstep(9.0, 30.0, eye.y);
     @if(!SMALL) { rim *= 1.0 - air.origin.w; }
-    let veil = max(1.0 - exp(-pow(depth, 1.25)), rim);
+    var veil = max(1.0 - exp(-pow(depth, 1.25)), rim);
+    @if(LESS) { veil = max(veil - 0.015, 0.0) / 0.985; }
     // Close by there is no haze to be seen, and the sky behind it is dear.
-    if veil < 0.002 { return clamp(color, vec3<f32>(0.0), vec3<f32>(60.0)); }
+    if veil < 0.002 { return vec4<f32>(0.0); }
     let sky = sky_at(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)));
-    // The clamp also catches anything that is not a number.
-    return clamp(mix(color, sky, veil), vec3<f32>(0.0), vec3<f32>(60.0));
+    return vec4<f32>(sky, veil);
 }

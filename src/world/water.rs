@@ -1,6 +1,9 @@
 //! The sea. Its surface comes with the scene, as meshes whose material is
 //! named "Sea"; this gives them their look.
 
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+use bevy::camera::visibility::NoFrustumCulling;
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::GltfMaterialName;
 use bevy::light::NotShadowCaster;
@@ -8,7 +11,8 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::camera::MipBias;
-use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
+use bevy::render::render_resource::{AsBindGroup, PipelineCache, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
+use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
@@ -20,7 +24,8 @@ use super::painted::{LandPaint, Painted};
 use super::ripples::{Pool, RINGS};
 use super::surf::{Surf, Water};
 use super::tide::Tide;
-use crate::area::CurrentArea;
+use crate::area::{CurrentArea, InArea};
+use crate::graphics::{Graphics, Much};
 use crate::player::{CameraSystems, PlayerCamera};
 use crate::state::AppState;
 
@@ -38,7 +43,30 @@ struct Ocean {
     beam_color: Vec4,
 }
 
+/// How much a sheet of water works out: the line "Water" on the page "graphics". Each step is a program of its own for the
+/// card, and the usual one says nothing to its shader, so that it stays word for word what it was.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Detail(pub Much);
+
+impl Detail {
+    pub fn tell(self, descriptor: &mut RenderPipelineDescriptor) {
+        if self.0 == Much::Less
+            && let Some(fragment) = &mut descriptor.fragment
+        {
+            fragment.shader_defs.push("LESS".into());
+        }
+    }
+}
+
+impl From<&OceanMaterial> for Detail {
+    fn from(sea: &OceanMaterial) -> Self {
+        Self(sea.much)
+    }
+}
+
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+#[bind_group_data(Detail)]
 pub struct OceanMaterial {
     #[uniform(0)]
     ocean: Ocean,
@@ -53,9 +81,16 @@ pub struct OceanMaterial {
     rings: [Vec4; RINGS],
     #[uniform(100)]
     pub air: Air,
+    pub much: Much,
 }
 
 impl OceanMaterial {
+    #[cfg(test)]
+    fn for_tests(area: &CurrentArea) -> Self {
+        let ocean = Ocean { deep: Vec4::ZERO, shallow: Vec4::ZERO, foam: Vec4::ZERO, other: Vec4::Y, beam: Vec4::ZERO, beam_way: Vec4::ZERO, beam_color: Vec4::ZERO };
+        Self { ocean, pool: Vec4::ZERO, slopes: None, rings: [Vec4::ZERO; RINGS], air: Air::of(area), much: Much::Usual }
+    }
+
     /// The moon that is not lighting the world makes a road too.
     pub fn set_other(&mut self, moon: Vec4) {
         self.ocean.other = moon;
@@ -89,7 +124,7 @@ impl Material for OceanMaterial {
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.primitive.cull_mode = None;
         // The ripples shine by their slope, so the noise under them may not jump where its cells meet: it drew
@@ -98,6 +133,7 @@ impl Material for OceanMaterial {
         if let Some(fragment) = &mut descriptor.fragment {
             fragment.shader_defs.push("LARGE".into());
         }
+        key.bind_group_data.tell(descriptor);
         Ok(())
     }
 
@@ -202,9 +238,12 @@ pub struct WaterPlugin;
 
 impl Plugin for WaterPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Surf>().add_plugins(MaterialPlugin::<OceanMaterial>::default()).add_observer(pour_sea).add_systems(Update, (stir, rise))
+        app.init_resource::<Surf>().add_plugins(MaterialPlugin::<OceanMaterial>::default()).add_observer(pour_sea).add_systems(Update, (stir, rise, choose))
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<SeaPaint>())
             .add_systems(Update, wet_eye.after(CameraSystems).run_if(in_state(AppState::Playing)));
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.add_systems(Render, (|cache: Res<PipelineCache>| UNMADE.store(cache.waiting_pipelines().count(), Relaxed)).in_set(RenderSystems::Cleanup));
+        }
     }
 }
 
@@ -261,6 +300,78 @@ fn stir(
     }
 }
 
+/// Programs the card is still being taught.
+static UNMADE: AtomicUsize = AtomicUsize::new(0);
+
+/// Water of the step that was chosen, far below the world where nobody sees it: so the card learns its programs while the water
+/// of before is still there. Without that the sea was gone for a second, and one looked at its bed.
+#[derive(Component)]
+struct Rehearsal;
+
+/// So many pictures until what is new has been asked for, and as many with nothing left to learn.
+const SETTLES: u32 = 6;
+/// Then it changes all the same, in seconds.
+const PATIENCE: f32 = 15.0;
+
+type Sheets<'w, 's, M> = Query<'w, 's, (&'static Mesh3d, &'static MeshMaterial3d<M>), Without<Rehearsal>>;
+
+/// The step that was chosen, for the water that is there and for what is poured later. A water is touched only when it changes.
+#[allow(clippy::too_many_arguments)]
+fn choose(
+    mut commands: Commands,
+    graphics: Option<Res<Graphics>>,
+    state: Option<Res<State<AppState>>>,
+    time: Res<Time<Real>>,
+    (mut seas, mut brooks): (ResMut<Assets<OceanMaterial>>, ResMut<Assets<BrookMaterial>>),
+    (sheets, fresh): (Sheets<OceanMaterial>, Sheets<BrookMaterial>),
+    rehearsed: Query<Entity, With<Rehearsal>>,
+    mut under_way: Local<Option<(Much, f32, u32, u32)>>,
+) {
+    let much = graphics.map_or(Much::Usual, |g| g.water());
+    let old_seas: Vec<_> = sheets.iter().filter(|(_, m)| seas.get(&m.0).is_some_and(|sea| sea.much != much)).map(|(mesh, m)| (mesh.clone(), m.0.clone())).collect();
+    let old_brooks: Vec<_> = fresh.iter().filter(|(_, m)| brooks.get(&m.0).is_some_and(|brook| brook.much != much)).map(|(mesh, m)| (mesh.clone(), m.0.clone())).collect();
+    let seen = state.is_some_and(|state| *state.get() == AppState::Playing) && !(old_seas.is_empty() && old_brooks.is_empty());
+    if seen {
+        // Chosen anew, or another step before the last was there.
+        if under_way.is_none_or(|(to, ..)| to != much) {
+            rehearsed.iter().for_each(|e| commands.entity(e).despawn());
+            let below = || (Transform::from_xyz(0.0, -9_000.0, 0.0), Rehearsal, InArea, NotShadowCaster, NoFrustumCulling);
+            if let Some(sea) = old_seas.first().and_then(|(_, sea)| seas.get(sea)).cloned() {
+                let sea = seas.add(OceanMaterial { much, ..sea });
+                old_seas.into_iter().for_each(|(mesh, _)| _ = commands.spawn((mesh, MeshMaterial3d(sea.clone()), below())));
+            }
+            if let Some(brook) = old_brooks.first().and_then(|(_, brook)| brooks.get(brook)).cloned() {
+                let brook = brooks.add(BrookMaterial { much, ..brook });
+                old_brooks.into_iter().for_each(|(mesh, _)| _ = commands.spawn((mesh, MeshMaterial3d(brook.clone()), below())));
+            }
+            *under_way = Some((much, time.elapsed_secs(), 0, 0));
+            return;
+        }
+        if let Some((_, since, pictures, quiet)) = under_way.as_mut() {
+            *pictures += 1;
+            *quiet = if *pictures > SETTLES && UNMADE.load(Relaxed) == 0 { *quiet + 1 } else { 0 };
+            if *quiet < SETTLES && time.elapsed_secs() - *since < PATIENCE {
+                return;
+            }
+        }
+    }
+    if under_way.take().is_some() {
+        rehearsed.iter().for_each(|e| commands.entity(e).despawn());
+    }
+    let stale: Vec<_> = seas.iter().filter(|(_, sea)| sea.much != much).map(|(id, _)| id).collect();
+    for id in stale {
+        if let Some(mut sea) = seas.get_mut(id) {
+            sea.much = much;
+        }
+    }
+    let stale: Vec<_> = brooks.iter().filter(|(_, brook)| brook.much != much).map(|(id, _)| id).collect();
+    for id in stale {
+        if let Some(mut brook) = brooks.get_mut(id) {
+            brook.much = much;
+        }
+    }
+}
+
 /// Tell the sea how high to stand, when it has moved by a hair or more.
 fn rise(tide: Res<Tide>, mut seas: ResMut<Assets<OceanMaterial>>) {
     let stale: Vec<_> = seas.iter().filter(|(_, sea)| (sea.ocean.foam.w - tide.height).abs() > 0.0008).map(|(id, _)| id).collect();
@@ -305,6 +416,7 @@ fn pour_sea(
         pool: Vec4::ZERO,
         slopes: None, rings: [Vec4::ZERO; RINGS],
         air: Air::of(&area),
+        much: Much::Usual,
     });
     commands.insert_resource(SeaPaint(sea.clone()));
     // The far sea is another object, coarser: the waves there go straight on.
@@ -333,6 +445,40 @@ fn pour_sea(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_water_of_before_stays_until_the_new_one_can_be_drawn() {
+        let mut app = scenes::app();
+        let mut graphics = Graphics::default();
+        app.add_plugins(bevy::state::app::StatesPlugin).insert_state(AppState::Playing);
+        app.init_asset::<OceanMaterial>().init_asset::<BrookMaterial>().insert_resource(graphics).add_systems(Update, choose);
+        let sea = OceanMaterial::for_tests(app.world().resource::<CurrentArea>());
+        let sea = app.world_mut().resource_mut::<Assets<OceanMaterial>>().add(sea);
+        app.world_mut().spawn((Mesh3d::default(), MeshMaterial3d(sea.clone())));
+        app.update();
+        graphics.name(crate::graphics::What::Water, "simple");
+        app.insert_resource(graphics);
+        let step = |app: &App| app.world().resource::<Assets<OceanMaterial>>().get(&sea).unwrap().much;
+        let below = |app: &mut App| app.world_mut().query::<&Rehearsal>().iter(app.world()).count();
+        UNMADE.store(2, Relaxed);
+        for _ in 0..40 {
+            app.update();
+            assert_eq!((step(&app), below(&mut app)), (Much::Usual, 1));
+        }
+        UNMADE.store(0, Relaxed);
+        for _ in 0..=SETTLES {
+            app.update();
+        }
+        assert_eq!((step(&app), below(&mut app)), (Much::Less, 0));
+        // Back again before it has come: nothing is left lying below.
+        graphics.name(crate::graphics::What::Water, "normal");
+        app.insert_resource(graphics);
+        app.update();
+        graphics.name(crate::graphics::What::Water, "simple");
+        app.insert_resource(graphics);
+        app.update();
+        assert_eq!((step(&app), below(&mut app)), (Much::Less, 0));
+    }
     use crate::world::geometry::scenes;
     use crate::world::surf::Calm;
 
