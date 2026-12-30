@@ -25,6 +25,10 @@ struct Made {
     /// The ship is behind her hood; and she has a leaner sound for whoever is not aboard.
     ship: bool,
     lean: bool,
+    /// What one of it takes of a core of kora in its busiest second, all turned up and the machine full of other work, in hundredths; and
+    /// how much it matters when all together is too much for `nature::MOST_WORK`: the least and quietest goes first.
+    costs: f32,
+    matters: f32,
 }
 
 const ANVIL: usize = 0;
@@ -55,47 +59,47 @@ const FASTEST: f32 = 61.0;
 const GUNS: [(&str, f32, f32); 19] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
 static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
-    Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: &["heat"], voices: 4, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: &["heat"], voices: 4, level: 0.7, ship: false, lean: false, costs: 2.6, matters: 3.0 },
     // Its coals lie under it, so it is the whole forge.
-    Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: &["press", "draw"], voices: 2, level: 3.2, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/steel_whoosh.json"), turns: &["swing", "weight"], voices: 2, level: 0.45, ship: false, lean: false },
-    Made { file: DRIVE, turns: &["power", "wonder"], voices: 2, level: 0.18, ship: true, lean: false },
-    Made { file: DRIVE, turns: &["power", "wonder"], voices: 2, level: 0.18, ship: true, lean: true },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_hum.json"), turns: &["near"], voices: 1, level: 0.2, ship: false, lean: true },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_blue.json"), turns: &[], voices: 3, level: 0.78, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_orange.json"), turns: &[], voices: 3, level: 1.1, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_open.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_no.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_through.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/laser_rifle.json"), turns: &[], voices: 3, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: &["press", "draw"], voices: 2, level: 3.2, ship: false, lean: false, costs: 6.5, matters: 2.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/steel_whoosh.json"), turns: &["swing", "weight"], voices: 2, level: 0.45, ship: false, lean: false, costs: 2.8, matters: 3.0 },
+    Made { file: DRIVE, turns: &["power", "wonder"], voices: 2, level: 0.18, ship: true, lean: false, costs: 13.4, matters: 8.0 },
+    Made { file: DRIVE, turns: &["power", "wonder"], voices: 2, level: 0.18, ship: true, lean: true, costs: 6.0, matters: 8.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_hum.json"), turns: &["near"], voices: 1, level: 0.2, ship: false, lean: true, costs: 6.4, matters: 1.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_blue.json"), turns: &[], voices: 3, level: 0.78, ship: false, lean: false, costs: 4.7, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_orange.json"), turns: &[], voices: 3, level: 1.1, ship: false, lean: false, costs: 4.7, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_open.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false, costs: 6.5, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_no.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false, costs: 3.6, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/portal_through.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false, costs: 5.1, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/laser_rifle.json"), turns: &[], voices: 3, level: 0.7, ship: false, lean: false, costs: 4.5, matters: 4.0 },
     // The ship takes harm (note 102).
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_hit.json"), turns: &[], voices: 2, level: 0.5, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_cough.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_alarm.json"), turns: &[], voices: 2, level: 0.5, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_blast.json"), turns: &[], voices: 1, level: 0.55, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_hit.json"), turns: &[], voices: 2, level: 0.5, ship: false, lean: false, costs: 3.2, matters: 8.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_cough.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false, costs: 2.3, matters: 5.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_alarm.json"), turns: &[], voices: 2, level: 0.5, ship: false, lean: false, costs: 1.6, matters: 10.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ship_blast.json"), turns: &[], voices: 1, level: 0.55, ship: false, lean: false, costs: 6.0, matters: 10.0 },
     // Things that break (note 110), told how hard the blow was for them.
-    Made { file: include_str!("../../vendor/sound-bench/sounds/break_barrel.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/break_crate.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/break_bucket.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/break_float.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/break_bottle.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/break_ware.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_barrel.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 3.7, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_crate.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 2.3, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_bucket.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 3.7, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_float.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 2.2, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_bottle.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 2.1, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_ware.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 1.2, matters: 3.0 },
     // The werewolf, told how close one is to him.
-    Made { file: include_str!("../../vendor/sound-bench/sounds/wolf_breath.json"), turns: &["near"], voices: 2, level: 0.8, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/wolf_growl.json"), turns: &["near"], voices: 2, level: 0.8, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/wolf_snarl.json"), turns: &["near"], voices: 2, level: 0.8, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/wolf_breath.json"), turns: &["near"], voices: 2, level: 0.8, ship: false, lean: false, costs: 1.2, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/wolf_growl.json"), turns: &["near"], voices: 2, level: 0.8, ship: false, lean: false, costs: 3.4, matters: 8.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/wolf_snarl.json"), turns: &["near"], voices: 2, level: 0.8, ship: false, lean: false, costs: 3.5, matters: 8.0 },
     // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
-    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_under.json"), turns: &["thrust", "boost", "speed"], voices: 2, level: 0.24, ship: true, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/lamp_click.json"), turns: &["off"], voices: 3, level: 0.5, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/relay_click.json"), turns: &["off"], voices: 2, level: 0.6, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/lantern_wheel.json"), turns: &["off"], voices: 2, level: 0.5, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_tick.json"), turns: &[], voices: 3, level: 0.25, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_key.json"), turns: &["back"], voices: 3, level: 0.4, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_slide.json"), turns: &["value"], voices: 3, level: 0.3, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_no.json"), turns: &[], voices: 2, level: 0.35, ship: false, lean: false },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_breath.json"), turns: &["shut"], voices: 2, level: 0.3, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 19.7, matters: 6.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 7.1, matters: 6.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/aether_under.json"), turns: &["thrust", "boost", "speed"], voices: 2, level: 0.24, ship: true, lean: false, costs: 3.4, matters: 6.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/lamp_click.json"), turns: &["off"], voices: 3, level: 0.5, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/relay_click.json"), turns: &["off"], voices: 2, level: 0.6, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/lantern_wheel.json"), turns: &["off"], voices: 2, level: 0.5, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_tick.json"), turns: &[], voices: 3, level: 0.25, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_key.json"), turns: &["back"], voices: 3, level: 0.4, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_slide.json"), turns: &["value"], voices: 3, level: 0.3, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_no.json"), turns: &[], voices: 2, level: 0.35, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_breath.json"), turns: &["shut"], voices: 2, level: 0.3, ship: false, lean: false, costs: 1.3, matters: 10.0 },
 ];
 /// How far they carry, in metres: at so many a fifth is left.
 const IRON: f32 = 45.0;
@@ -219,7 +223,19 @@ impl Guest for Plays {
 
     /// A blow that nobody could hear is not heard later either. But where it fell is told by another way, which may be read one
     /// block later: only what has waited since the block before counts as missed.
+    fn costs(&self) -> f32 {
+        self.made.costs * self.player.sounding().max(1) as f32
+    }
+
+    fn matters(&self) -> f32 {
+        self.made.matters
+    }
+
     fn skipped(&mut self, _: usize) {
+        // What sounds once and had to make room does not come back in its middle.
+        if !self.goes && self.player.sounds() {
+            self.player.cut();
+        }
         self.struck = self.missed;
         self.missed = self.told.struck.load(Relaxed);
     }
@@ -535,7 +551,7 @@ mod tests {
     }
 
     fn desk() -> (Desk, nature_sound::Mixer) {
-        let config = nature_sound::Config { sample_rate: RATE as u32, seed: 5, air: 0.0, ..Default::default() };
+        let config = nature_sound::Config { sample_rate: RATE as u32, seed: 5, air: 0.0, max_work: super::super::nature::MOST_WORK, ..Default::default() };
         let (mut engine, mixer) = nature_sound::engine(config, nature_sound::Bank::new());
         engine.listener(nature_sound::Listener { forward: AHEAD, ..Default::default() });
         let bench = Bench::new(&mut engine, RATE as f32, 5).unwrap();
@@ -597,6 +613,55 @@ mod tests {
         let [l, _] = heard(9.0, |t, b| b.bench.gate(&mut b.engine, if (0.5..4.0).contains(&t) { 0.8 } else { 0.0 }, AHEAD, None));
         let at = |from: usize, to: usize| level(&l[from * RATE..to * RATE]);
         assert!(at(2, 4) > -60.0 && at(8, 9) < at(2, 4) - 40.0, "{} {}", at(2, 4), at(8, 9));
+    }
+
+    /// Too much at once: what is quiet and matters least is not worked out, and what costs little may still fit in.
+    #[test]
+    fn the_least_important_waits_when_all_is_too_much() {
+        struct One(f32, f32, Arc<AtomicU32>);
+        impl Guest for One {
+            fn render(&mut self, _: &mut [f32], _: &mut [f32]) {
+                self.2.fetch_add(1, Relaxed);
+            }
+            fn quiet(&self) -> bool {
+                false
+            }
+            fn costs(&self) -> f32 {
+                self.0
+            }
+            fn matters(&self) -> f32 {
+                self.1
+            }
+        }
+        // What it costs, how much it matters, how loud: she, a crash, a far hum, a click.
+        let all = [(40.0, 6.0, 0.5), (15.0, 3.0, 0.7), (10.0, 1.0, 0.5), (4.0, 1.0, 0.2)];
+        for (most, heard) in [(f32::INFINITY, [true; 4]), (69.0, [true; 4]), (60.0, [true, true, false, true]), (42.0, [true, false, false, false]), (1.0, [true, false, false, false])] {
+            let config = nature_sound::Config { sample_rate: RATE as u32, air: 0.0, max_work: most, ..Default::default() };
+            let (mut engine, mut mixer) = nature_sound::engine(config, nature_sound::Bank::new());
+            let counts = all.map(|(costs, matters, loud)| {
+                let count = Arc::new(AtomicU32::new(0));
+                engine.guest(Box::new(One(costs, matters, count.clone())), Place::at([0.0, 0.0, -2.0]).volume(loud)).unwrap();
+                count
+            });
+            engine.update();
+            let mut out = vec![0.0; RATE];
+            // The first moments may still fade.
+            mixer.render(&mut out);
+            let before = counts.each_ref().map(|c| c.load(Relaxed));
+            mixer.render(&mut out);
+            let on: [bool; 4] = std::array::from_fn(|n| counts[n].load(Relaxed) > before[n]);
+            assert_eq!(on, heard, "of {most}");
+        }
+    }
+
+    /// Her engines, her end and what warns of it fit in together, whatever else goes on; and nothing alone is more than there is.
+    #[test]
+    fn what_matters_most_always_fits() {
+        let most = super::super::nature::MOST_WORK;
+        let gun = |what: &str| ALL[GATE + 1 + GUNS.iter().position(|g| g.0 == what).unwrap()].costs;
+        let she = ALL[ABOARD].costs + ALL[FIRE].costs + ALL[GROUND].costs;
+        assert!(she + gun("ship_blast") + gun("ship_alarm") + gun("ship_hit") < most, "{she}");
+        assert!(ALL.iter().all(|m| m.costs > 0.0 && m.costs * m.voices as f32 <= most && m.matters > 0.0));
     }
 
     /// Three crates and three barrels within a quarter of a second: one voice each, no louder than our limiter after it can hold, and an end.
@@ -1170,17 +1235,23 @@ mod tests {
         let began = Instant::now();
         let (mut desk, mut mixer) = desk();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
-        for (what, forge, blade, struck) in [("nothing", false, false, false), ("forge", true, false, false), ("gate", false, false, false), ("blade", false, true, false), ("anvil", false, false, true), ("all", true, true, true), ("ship", false, false, false), ("ashore", false, false, false), ("dives", false, false, false)] {
+        for (what, forge, blade, struck) in [("nothing", false, false, false), ("forge", true, false, false), ("gate", false, false, false), ("blade", false, true, false), ("anvil", false, false, true), ("all", true, true, true), ("ship", false, false, false), ("ashore", false, false, false), ("dives", false, false, false), ("too much", true, true, true)] {
             let mut took = Vec::new();
             for block in 0..RATE * 10 / 128 {
                 let t = block as f64 * 128.0 / RATE as f64;
                 desk.bench.tick(&mut desk.engine, t);
-                desk.ship(&Engine { under: what == "dives", ..flies(if matches!(what, "ship" | "ashore" | "dives") { 0.7 } else { 0.0 }, what != "ashore", t % 4.0 > 2.0) }, 1.0);
+                desk.ship(&Engine { under: what == "dives", ..flies(if matches!(what, "ship" | "ashore" | "dives" | "too much") { 0.7 } else { 0.0 }, what != "ashore", t % 4.0 > 2.0) }, 1.0);
                 desk.forge(if forge { 0.8 } else { 0.0 }, AHEAD);
                 desk.bench.gate(&mut desk.engine, if what == "gate" { 0.8 } else { 0.0 }, AHEAD, None);
                 desk.swing(if blade { 0.7 } else { 0.0 }, 0.0, 1.0);
                 if struck && block % 200 == 0 {
                     desk.happens("anvil", 0.6, AHEAD, t);
+                }
+                // The ship with her burner, things breaking, the wolf and the guns, over and over.
+                if what == "too much" && block % 100 == 0 {
+                    for (what, ..) in GUNS {
+                        desk.happens(what, 1.0, AHEAD, t);
+                    }
                 }
                 desk.engine.update();
                 let mut both = [0.0; 256];

@@ -169,13 +169,17 @@ impl Drop for Nature {
     }
 }
 
+/// The one limit to what all sounds together may take of the sound card's thread, in hundredths of a core of kora: what each takes stands
+/// beside it in `ALL` in bench.rs, one of the engine's own is counted as 1. The rest is for echoes, our own nodes and bad moments.
+pub(super) const MOST_WORK: f32 = 60.0;
+
 fn start(rate: u32, seed: u32) -> Result<(Control, Mixer), nature_sound::PackError> {
     let mut bank = Bank::new();
     for pack in [packs::RAIN, packs::WIND, packs::FIRE, packs::SEA, packs::STREAM, packs::FALLS, packs::BIRDS, packs::OWL, packs::CRICKETS, packs::GULL, packs::THINGS, packs::FOOTSTEPS] {
         bank.add(pack)?;
     }
     // Its own faint air is off: we have the sea and the wind. Thirty-six places are the bench's, in one row in bench.rs, for as long as it is on.
-    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_sounds: 77, air: 0.0, ..Config::default() }, bank))
+    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_work: MOST_WORK, max_sounds: 77, air: 0.0, ..Config::default() }, bank))
 }
 
 /// It squares its volumes; we count in loudness.

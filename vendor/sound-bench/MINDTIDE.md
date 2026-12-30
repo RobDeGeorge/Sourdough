@@ -1,5 +1,5 @@
 The player of the owner's sound bench: `sound/bench/core` in Sourdough at commit ee8aae95, 29 December 2026, and of `sound/bench/sounds` what the game plays.
-Changed: `src/effects.rs`, where a room at level 0 is no longer worked out (for her fire that was a quarter of the cost, and nobody heard it); `Cargo.toml` (no workspace, mi-plaits-dsp from beside it), and `src/wasm.rs`, which is for the bench's page, is not here.
+Changed: `src/player.rs`, which says how many of its voices sound; `src/effects.rs`, where a room at level 0 is no longer worked out (for her fire that was a quarter of the cost, and nobody heard it); `Cargo.toml` (no workspace, mi-plaits-dsp from beside it), and `src/wasm.rs`, which is for the bench's page, is not here.
 Make and change sounds on the bench, then copy them here again and write the new commit above. `src/ui/bench.rs` plays them.
 In `sounds/bellows.json` the coals under it crackle less than on the bench: beside a hearth 37 clicks a second lay over everything else.
 Layer 3: level -13 to -17, rate 5 to 3, color 0.9 to 0.6. Layer 4: level -26 to -33, rate 28 to 9, color 1 to 0.7. Copying the sound anew brings the old ones back.
