@@ -10,6 +10,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::water::Sea;
 use super::Splash;
+use super::real_space::{self, Lasting, Sounded};
 use super::brook::Voice;
 use super::camp::{FIRE, PAN_STEAMS};
 use super::day::Now;
@@ -31,11 +32,21 @@ const AIR_RATE: f32 = 20.0;
 
 /// What the ground is made of, coarsely, and where the tide line runs.
 #[derive(Resource, Default)]
-struct GroundMap {
+pub(super) struct GroundMap {
     amounts: HashMap<IVec2, Vec4>,
     /// Where the sea can meet the land, from the lowest tide to the highest.
     shore: Vec<Vec3>,
 }
+
+impl GroundMap {
+    /// Sand, turf, rock and the rest, near there.
+    pub fn at(&self, p: Vec3) -> Option<Vec4> {
+        self.amounts.get(&(p.xz() / SQUARE).round().as_ivec2()).copied()
+    }
+}
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct HearingSystems;
 
 pub struct HearingPlugin;
 
@@ -43,7 +54,7 @@ impl Plugin for HearingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GroundMap>().add_observer(survey).add_systems(
             Update,
-            (air, hums, footsteps, splashes, knocks).run_if(in_state(AppState::Playing)),
+            (air, hums, footsteps, splashes, knocks).in_set(HearingSystems).run_if(in_state(AppState::Playing)),
         );
     }
 }
@@ -95,6 +106,21 @@ pub(super) fn heard(ear: &Transform, at: Vec3, reach: f32) -> (f32, [f32; 3]) {
     (1.0 / (1.0 + (far / reach).powi(2)), off.normalize_or(Vec3::NEG_Y).to_array())
 }
 
+/// Something sounds once, there: `loud` is 0..1 close by, and it is half as loud `reach` metres off.
+pub(super) fn happens(ear: &Transform, what: &'static str, at: Vec3, loud: f32, reach: f32) -> ToUi {
+    let (gain, way) = heard(ear, at, reach);
+    ToUi::Happens { what, loud, off: (at - ear.translation).to_array(), old: (gain * loud, way) }
+}
+
+/// What sounds once goes its real ways, and is seen in `sound see`.
+pub(super) fn also_seen(mut said: MessageReader<ToUi>, ear: Single<&Transform, With<PlayerCamera>>, mut seen: MessageWriter<Sounded>) {
+    for s in said.read() {
+        if let ToUi::Happens { what, loud, off, .. } = s {
+            seen.write(Sounded { what, at: ear.translation + Vec3::from(*off), loud: *loud });
+        }
+    }
+}
+
 fn air(
     time: Res<Time>,
     area: Res<CurrentArea>,
@@ -104,7 +130,7 @@ fn air(
     brooks: Query<(&Voice, &Transform), Without<PlayerCamera>>,
     caves: Query<&Transform, (With<super::cave::Hollow>, Without<PlayerCamera>)>,
     labs: Query<&Transform, (With<super::lab::Lab>, Without<PlayerCamera>)>,
-    (switches, hush, den): (Res<Switches>, Res<super::prowl::Hush>, Res<super::cellar::Den>),
+    (switches, hush, den, mut lasting): (Res<Switches>, Res<super::prowl::Hush>, Res<super::cellar::Den>, ResMut<Lasting>),
     space: SpatialQuery,
     tides: Sea,
     mut wait: Local<f32>,
@@ -132,6 +158,10 @@ fn air(
         .map(|l| heard(&ear, l.pos.into(), 3.2))
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .unwrap_or_default();
+    if let Some(l) = area.layout.lights.iter().filter(|l| l.embers > 0).min_by(|a, b| Vec3::from(a.pos).distance(ear.translation).total_cmp(&Vec3::from(b.pos).distance(ear.translation))) {
+        lasting.say(real_space::FIRE, l.pos.into());
+    }
+    lasting.say(real_space::FEET, ear.translation - Vec3::Y * 1.45);
     let camp = area.layout.lights.iter().find(|l| l.name == FIRE && switches.on("camp") && switches.on("pan"));
     let pan = camp.map_or(0.0, |l| pan_heard((Vec3::from(l.pos) + PAN_STEAMS).distance(ear.translation)));
     let here = ear.translation;
@@ -315,7 +345,7 @@ fn footsteps(
     mut falling: Local<f32>,
     mut left: Local<bool>,
     now: Option<Res<Now>>,
-    mut ui: MessageWriter<ToUi>,
+    (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     let Ok((me, body, moves)) = player.single() else { return };
     let feet = body.feet();
@@ -387,15 +417,17 @@ fn footsteps(
     // Under a roof the ground stays dry, whatever the weather was.
     let wet = now.map_or(0.0, |n| n.weather.wet);
     let wet = if wet > 0.0 && roof_over(&space, ear.translation).is_some() { 0.0 } else { wet };
+    seen.write(Sounded { what: "step", at: feet + Vec3::Y * 0.05, loud: gain * 0.5 });
     ui.write(ToUi::Foot { what, gain, way: (side - Vec3::Y).to_array(), speed: pace, landed: landed && !slides, wet });
 }
 
 fn splashes(
     ear: Single<&Transform, With<PlayerCamera>>,
     mut splashes: MessageReader<Splash>,
-    mut ui: MessageWriter<ToUi>,
+    (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     for hit in splashes.read() {
+        seen.write(Sounded { what: "splash", at: hit.at + Vec3::Y * 0.1, loud: hit.strength.min(1.0) });
         ui.write(ToUi::Splash { strength: hit.strength, off: (hit.at - ear.translation).to_array() });
     }
 }
@@ -406,7 +438,7 @@ fn knocks(
     water: Sea,
     things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>), Without<Sleeping>>,
     mut before: Local<HashMap<Entity, Vec3>>,
-    mut ui: MessageWriter<ToUi>,
+    (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     let was = std::mem::take(&mut *before);
     for (thing, kind, at, vel, mass, wooden) in &things {
@@ -426,7 +458,8 @@ fn knocks(
             (true, _) => "knock_light",
             _ => "knock_stone",
         };
-        ui.write(ToUi::Sound { what, gain: gain * (jolt * 0.16).min(1.0), way });
+        seen.write(Sounded { what: "knock", at: at.translation, loud: (jolt * 0.16).min(1.0) });
+        ui.write(ToUi::Knock { stone: !wooden, mass: mass.value(), force: (jolt * 0.16).min(1.0), off: (at.translation - ear.translation).to_array(), old: (what, gain * (jolt * 0.16).min(1.0), way) });
     }
 }
 

@@ -4,7 +4,7 @@ use crate::{dsp::{Rng, BLOCK}, maker::Carriers, space::{Reverb, Space}, voices::
 
 pub(crate) fn bank() -> Bank {
     let mut b = Bank::new();
-    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "birds", "owl", "crickets", "gull", "footsteps"] {
+    for p in ["rain", "wind", "fire", "sea", "stream", "falls", "birds", "owl", "crickets", "gull", "things", "footsteps"] {
         b.add(&std::fs::read(format!("packs/{p}.nspk")).unwrap()).unwrap();
     }
     b

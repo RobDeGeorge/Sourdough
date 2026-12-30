@@ -381,6 +381,25 @@ impl Maker {
         });
     }
 
+    /// Something solid rings at `f` Hz and is down to a third after `long` seconds.
+    pub fn ring(&mut self, delay: f64, f: f64, long: f64, gain: f64, pan: f64) {
+        if self.rings.len() == MAX_RINGS || f > self.sr * 0.45 || gain < 1e-5 {
+            return;
+        }
+        let (kk, w) = ((-1.0 / (long * self.sr)).exp(), TAU * f / self.sr);
+        self.rings.push(Ring {
+            d: (delay.max(0.0) * self.sr) as usize,
+            n: (long * 7.0 * self.sr) as i64,
+            a: 0.0,
+            c: 2.0 * kk * w.cos(),
+            k2: kk * kk,
+            y1: -gain * w.sin() / kk,
+            y2: -gain * (2.0 * w).sin() / (kk * kk),
+            l: (1.0 - pan).sqrt(),
+            r: (1.0 + pan).sqrt(),
+        });
+    }
+
     /// One of the first `n` models, but not the same one twice running.
     pub fn pick(&mut self, r: &mut Rng, set: usize, n: usize) -> usize {
         let mut i = r.below(n);

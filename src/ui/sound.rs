@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use web_audio_api::context::{AudioContext, AudioContextLatencyCategory, AudioContextOptions, BaseAudioContext};
 
-use super::nature::{Foot, Takes};
+use super::nature::{Foot, Knock, Takes};
 use super::synth::{Air, Engine, Synth};
-use crate::messages::{PERCHES, Perch, ToUi};
+use crate::messages::{PERCHES, Perch, ToUi, Ways};
 use crate::switches::Switches;
 
 /// How loud everything is. Whoever draws the settings writes here.
@@ -37,6 +37,9 @@ enum Say {
     Hum(&'static str, f32, [f32; 3]),
     Songs([Option<Perch>; PERCHES]),
     Splash(f32, [f32; 3]),
+    Knock(Knock),
+    Happens(&'static str, f32, [f32; 3], (f32, [f32; 3])),
+    Ways(Option<Ways>),
     Engine(Engine),
     Play(&'static str, f32, [f32; 3]),
     Foot(Foot),
@@ -79,7 +82,14 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
         *natural = takes;
         say(Say::Nature(*natural));
     }
-    for event in events.read() {
+    // The ways first: what sounds in this very picture asks for them.
+    let events: Vec<_> = events.read().collect();
+    for event in &events {
+        if let ToUi::Ways(ways) = event {
+            say(Say::Ways(ways.clone()));
+        }
+    }
+    for event in events {
         match *event {
             ToUi::Sound { what, gain, way } => say(Say::Play(what, gain, way)),
             ToUi::Foot { what, gain, way, speed, landed, wet } => say(Say::Foot(Foot { what, gain, way, speed, landed, wet })),
@@ -89,6 +99,8 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
             ToUi::Hum { what, gain, way } => say(Say::Hum(what, gain, way)),
             ToUi::Songs { birds } => say(Say::Songs(birds)),
             ToUi::Splash { strength, off } => say(Say::Splash(strength, off)),
+            ToUi::Happens { what, loud, off, old } => say(Say::Happens(what, loud, off, old)),
+            ToUi::Knock { stone, mass, force, off, old } => say(Say::Knock(Knock { stone, mass, force, off, old })),
             ToUi::Engine { power, burn, speed, near, way, inside, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, inside })),
             _ => {}
         }
@@ -201,6 +213,9 @@ fn keep_playing(told: Receiver<Say>) {
                         Say::Hum(what, gain, way) => s.hum(what, gain, way),
                         Say::Songs(birds) => s.songs(&birds),
                         Say::Splash(strength, off) => s.splash(strength, off),
+                        Say::Knock(knock) => s.knock(knock),
+                        Say::Happens(what, loud, off, old) => s.happens(what, loud, off, old),
+                        Say::Ways(ways) => s.ways(ways),
                         Say::Engine(e) => s.engine(e),
                         Say::Play(what, gain, way) => s.play(what, gain, way),
                         Say::Loudness(l) => {

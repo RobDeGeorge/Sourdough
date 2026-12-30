@@ -487,7 +487,8 @@ fn wield(
         } else {
             tool.swing.stop();
             bursts.write(Burst { at: place + normal * 0.03, sparks: (9.0 * hard) as u32 });
-            say(if names.get(part).is_ok_and(|n| n.as_str() == "Solid_Anvil") { "anvil" } else { "clang" }, 0.6);
+            let iron = if names.get(part).is_ok_and(|n| n.as_str() == "Solid_Anvil") { "anvil" } else { "clang" };
+            ui.write(super::hearing::happens(&camera, iron, place, 0.6, 9.0));
         }
     }
 }

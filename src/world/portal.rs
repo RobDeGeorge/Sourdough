@@ -77,6 +77,13 @@ impl Way {
         v.clamp_length_max(MOST)
     }
 
+    /// A ray that goes in, no further than `far`: after how many metres, and where and which way it goes on, clear of the wall.
+    pub fn ray(&self, from: Vec3, way: Vec3, far: f32) -> Option<(f32, Vec3, Vec3)> {
+        let k = self.from.crossed(from, from + way * far)?;
+        let on = self.look(way);
+        Some((k * far, self.place(from + way * k * far) + self.to.out() * 0.06, on))
+    }
+
     /// The eye behind the other portal that sees what is to be seen in this one.
     pub fn eye(&self, eye: Transform) -> Transform {
         Transform { translation: self.place(eye.translation), rotation: self.turns() * eye.rotation, scale: Vec3::ONE }

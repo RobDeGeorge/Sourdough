@@ -132,8 +132,8 @@ fn setup(mut commands: Commands, terminal: bool) {
     ));
 }
 
-fn show(kept: Res<Kept>, panel: Res<Panel>, curtain: Res<Curtain>, mut place: Single<&mut Visibility, With<Place>>) {
-    let shown = kept.compass && (curtain.hides() || !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person));
+fn show(sound: Res<super::waves::Last>, kept: Res<Kept>, panel: Res<Panel>, curtain: Res<Curtain>, mut place: Single<&mut Visibility, With<Place>>) {
+    let shown = kept.compass && !sound.seen() && (curtain.hides() || !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person));
     place.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
 }
 

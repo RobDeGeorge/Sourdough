@@ -108,11 +108,18 @@ impl Material for RainMaterial {
 }
 
 #[derive(Component)]
-struct Rain {
+pub(super) struct Rain {
     /// Which spot of the world each place in the picture stands for.
     spots: Vec<Option<IVec2>>,
     next: usize,
     heights: Vec<f32>,
+}
+
+impl Rain {
+    /// How high the first thing under the sky stands: near by, then coarser. As `cover` in rain.wesl.
+    pub fn heights(&self) -> &[f32] {
+        &self.heights
+    }
 }
 
 pub struct RainPlugin;

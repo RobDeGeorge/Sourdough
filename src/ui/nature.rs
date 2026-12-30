@@ -5,8 +5,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-use crate::messages::Perch;
-use nature_sound::{Bank, BirdKind, Birds, Config, Control, Crickets, Event, Falls, Fire, Gull, Laps, Listener, Mixer, Motion, Owl, Place, Rain, RainOn, Sea, Sound, SoundId, Space, Step, Stream, Surface, Wind, engine, packs};
+use crate::messages::{Perch, WayTo, Ways};
+use crate::world::real_space;
+use nature_sound::{Bank, BirdKind, Birds, Config, Control, Crickets, Event, Falls, Fire, Gull, Laps, Listener, Matter, Mixer, Motion, Owl, Place, Rain, RainOn, Sea, Sound, SoundId, Space, Step, Stream, Surface, Wind, engine, packs};
 use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioNode, GainNode};
 use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
@@ -32,6 +33,7 @@ pub struct Takes {
     pub gull: bool,
     pub songs: bool,
     pub water: bool,
+    pub things: bool,
 }
 
 impl Takes {
@@ -49,6 +51,7 @@ impl Takes {
             gull: switches.on("nature_gull"),
             songs: switches.on("songbirds"),
             water: switches.on("nature_water"),
+            things: switches.on("nature_things"),
         }
     }
 
@@ -68,6 +71,17 @@ pub struct Foot {
     pub speed: f32,
     pub landed: bool,
     pub wet: f32,
+}
+
+/// Something struck something: `ToUi::Knock`.
+#[derive(Clone, Copy)]
+pub struct Knock {
+    pub stone: bool,
+    /// Kilograms.
+    pub mass: f32,
+    pub force: f32,
+    pub off: [f32; 3],
+    pub old: (&'static str, f32, [f32; 3]),
 }
 
 /// The engine's own side, on the sound card's thread. It never waits and never asks for memory.
@@ -130,6 +144,9 @@ pub struct Nature {
     /// How many things have happened once: no two are quite as large.
     count: u32,
     windy: f32,
+    /// The ways the sounds here really take, while `real_space` is on, and what sounded once and may still echo.
+    ways: Option<Vec<WayTo>>,
+    once: Vec<(SoundId, u64)>,
     /// By the number of their trees.
     birds: Vec<(u32, SoundId)>,
     /// For how long nobody has taken a step, in seconds.
@@ -147,7 +164,7 @@ impl Drop for Nature {
 
 fn start(rate: u32, seed: u32) -> Result<(Control, Mixer), nature_sound::PackError> {
     let mut bank = Bank::new();
-    for pack in [packs::RAIN, packs::WIND, packs::FIRE, packs::SEA, packs::STREAM, packs::FALLS, packs::BIRDS, packs::OWL, packs::CRICKETS, packs::GULL, packs::FOOTSTEPS] {
+    for pack in [packs::RAIN, packs::WIND, packs::FIRE, packs::SEA, packs::STREAM, packs::FALLS, packs::BIRDS, packs::OWL, packs::CRICKETS, packs::GULL, packs::THINGS, packs::FOOTSTEPS] {
         bank.add(pack)?;
     }
     // Its own faint air is off: we have the sea and the wind.
@@ -170,7 +187,12 @@ impl Nature {
         comes(&into, LOUDER, now);
         node.connect(&into);
         into.connect(to);
-        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir })
+        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir })
+    }
+
+    #[cfg(test)]
+    pub fn up_at_once(&self) {
+        self.into.gain().cancel_scheduled_values(0.0).set_value_at_time(LOUDER, 0.0);
     }
 
     /// It dies away. Dropped at once it would end in a click: `GONE` seconds later it may be.
@@ -211,7 +233,13 @@ impl Nature {
         }
         // In the same room as whoever hears it: no walls between.
         let fire = Fire { size: 0.8, crackle: 0.4, snaps: 0.05 };
-        go_on(&mut self.control, &mut self.fire, Sound::Fire(fire), somewhere(a.fire_way, 0.1, FIRE * a.fire * times("fire"), 900.0 + 14000.0 * a.fire), a.fire);
+        let at = match self.way(real_space::FIRE) {
+            // As far as it really is: half as loud three metres off, as ours.
+            Some(way) => Place::at(way.off).reach(6.0).size(0.5).volume(loud(its(takes.fire, FIRE * times("fire")))),
+            None => somewhere(a.fire_way, 0.1, FIRE * a.fire * times("fire"), 900.0 + 14000.0 * a.fire),
+        };
+        go_on(&mut self.control, &mut self.fire, Sound::Fire(fire), at, a.fire);
+        self.lead(self.fire, real_space::FIRE);
         let fall = somewhere(a.fall_way, 0.12 + 0.6 * a.fall, FALL * a.fall * times("fall"), 1100.0 + 15000.0 * a.fall.max(0.0).sqrt());
         go_on(&mut self.control, &mut self.fall, Sound::Falls(Falls { flow: 0.55, height: 0.6 }), fall.blocked(0.8 * i), a.fall);
         let brook = somewhere(a.brook_way, 0.15 + 1.1 * a.brook_wide, BROOK * a.brook * times("brook"), 1100.0 + 15000.0 * a.brook.max(0.0).sqrt());
@@ -272,8 +300,80 @@ impl Nature {
         }
         let size = (strength / 2.0).clamp(0.0, 1.0);
         let place = Place::at(off).reach(14.0 + 22.0 * size).size(0.3 + size).volume(loud(SPLASH * times)).blocked(0.7 * self.indoors);
-        // One too many is not missed.
-        let _ = self.control.happen(place, Event::Splash { size });
+        self.once(place, off, Event::Splash { size });
+    }
+
+    /// Wood on wood, stone on stone.
+    pub fn knock(&mut self, k: Knock, times: f32) {
+        // A cup is a tenth, a crate a half, a boat nearly one.
+        let size = (0.18 * (1.0 + k.mass.max(0.0)).ln()).clamp(0.05, 0.95);
+        let place = Place::at(k.off).reach(16.0 + 14.0 * size).size(0.2 + 0.6 * size).volume(loud(KNOCK * times)).blocked(0.7 * self.indoors);
+        self.once(place, k.off, Event::Knock { on: if k.stone { Matter::Stone } else { Matter::Wood }, size, force: k.force.clamp(0.05, 1.0) });
+    }
+
+    /// Doors, timbers, a slack rope, iron, a drop in the cave.
+    pub fn happens(&mut self, what: &str, gain: f32, off: [f32; 3], times: f32) {
+        self.count = self.count.wrapping_add(1);
+        let (event, level, reach) = match what {
+            "drip" => (Event::Drip { size: (self.count as f32 * 0.618).fract() }, 0.8 * DRIP, 24.0),
+            "door_shut" => (Event::Door, DOOR, 24.0),
+            "creak" => (Event::Creak { size: 0.0 }, CREAK, 14.0),
+            "timber" => (Event::Creak { size: 0.9 }, TIMBER, 18.0),
+            "rig" => (Event::Rope, ROPE, 18.0),
+            "anvil" => (Event::Knock { on: Matter::Metal, size: 0.45, force: 0.9 }, IRON, 45.0),
+            _ => (Event::Knock { on: Matter::Metal, size: 0.7, force: gain.clamp(0.2, 1.0) }, IRON, 40.0),
+        };
+        let place = Place::at(off).reach(reach).size(0.3).volume(loud(level * gain * times)).blocked(0.7 * self.indoors);
+        self.once(place, off, event);
+    }
+
+    /// It sounds once, on its real ways if they are known. One too many is not missed.
+    fn once(&mut self, place: Place, off: [f32; 3], event: Event) {
+        let Ok(id) = self.control.happen(place, event) else { return };
+        let far = |w: &WayTo| (0..3).map(|i| (w.off[i] - off[i]).powi(2)).sum::<f32>();
+        let way = self.ways.iter().flatten().filter(|w| w.id > real_space::BIRDS && far(w) < 0.3).min_by(|a, b| far(a).total_cmp(&far(b)));
+        if let Some(way) = way {
+            self.control.paths(id, way.paths);
+            self.once.push((id, way.id));
+        }
+    }
+
+    fn way(&self, id: u64) -> Option<WayTo> {
+        self.ways.iter().flatten().find(|w| w.id == id).copied()
+    }
+
+    /// Tells one that goes on which ways it takes.
+    fn lead(&mut self, sound: Option<SoundId>, id: u64) {
+        if let (Some(sound), Some(way)) = (sound, self.way(id)) {
+            self.control.paths(sound, way.paths);
+        }
+    }
+
+    /// What is known of all ways now, or that they count no more.
+    pub fn ways(&mut self, ways: Option<Ways>) {
+        let Some(Ways { ways, room }) = ways else {
+            if self.ways.take().is_some() {
+                // Who has once had real ways cannot do without them: begun anew.
+                self.control.room(None);
+                self.once.clear();
+                let birds = std::mem::take(&mut self.birds).into_iter().map(|b| b.1);
+                birds.chain(self.fire.take()).chain(self.feet.take()).for_each(|id| self.control.stop(id));
+            }
+            return;
+        };
+        self.control.room(Some(room));
+        self.ways = Some(ways);
+        self.lead(self.fire, real_space::FIRE);
+        self.lead(self.feet, real_space::FEET);
+        for i in 0..self.birds.len() {
+            let (key, id) = self.birds[i];
+            self.lead(Some(id), real_space::BIRDS + key as u64);
+        }
+        self.once.retain(|(id, _)| self.control.is_playing(*id));
+        for i in 0..self.once.len() {
+            let (id, way) = self.once[i];
+            self.lead(Some(id), way);
+        }
     }
 
     /// A drop in the cave, or an oar in its lock.
@@ -332,6 +432,7 @@ impl Nature {
         }
         let Some(feet) = self.feet else { return false };
         self.control.place(feet, place);
+        self.lead(self.feet, real_space::FEET);
         // Before the step: both wait for `update`, and the step itself does not.
         let _ = self.control.update();
         let step = Step {
@@ -368,6 +469,12 @@ const GULL: f32 = 0.42;
 const SPLASH: f32 = 0.5;
 const DRIP: f32 = 0.4;
 const OAR: f32 = 0.5;
+const DOOR: f32 = 0.14;
+const CREAK: f32 = 0.32;
+const TIMBER: f32 = 0.24;
+const ROPE: f32 = 0.38;
+const IRON: f32 = 0.42;
+const KNOCK: f32 = 0.6;
 const HULL: f32 = 0.85;
 const BIRD: f32 = 0.22;
 const OWL: f32 = 0.2;
@@ -409,7 +516,7 @@ mod tests {
     use web_audio_api::context::OfflineAudioContext;
 
     const RATE: usize = 48000;
-    const ALL: Takes = Takes { rain: true, roof: true, wind: true, fire: true, steps: true, fall: true, brook: true, sea: true, crickets: true, gull: true, songs: true, water: true };
+    const ALL: Takes = Takes { rain: true, roof: true, wind: true, fire: true, steps: true, fall: true, brook: true, sea: true, crickets: true, gull: true, songs: true, water: true, things: true };
 
     fn storm() -> Air {
         Air { facing: [0.0, 0.0, -1.0], sea_way: [1.0, 0.0, 0.0], sea: 0.3, wind: 0.8, grass: 0.8, rain: 1.0, roof: 0.6, fire: 0.8, fire_way: [0.6, -0.4, -0.7], ..Default::default() }
@@ -549,7 +656,7 @@ mod tests {
             let all = ctx.start_rendering_sync();
             let (l, r) = (all.get_channel_data(0), all.get_channel_data(1));
             // The first second is only fading in, but for what calls at once.
-            let at_once = name.starts_with("gull") || name.starts_with("bird") || ["splash", "drip", "oar"].iter().any(|w| name.starts_with(w));
+            let at_once = name.starts_with("gull") || name.starts_with("bird") || ["splash", "drip", "oar", "thing"].iter().any(|w| name.starts_with(w));
             let bytes: Vec<u8> = l.iter().zip(r).skip(if at_once { 0 } else { RATE }).flat_map(|(l, r)| [*l, *r]).flat_map(f32::to_le_bytes).collect();
             let level = |d: &[f32]| 10.0 * (d[if at_once { 0 } else { RATE }..].iter().map(|v| v * v).sum::<f32>() / (d.len() - RATE) as f32).max(1e-12).log10();
             println!("{name:22} {:6.1} {:6.1} dB", level(l), level(r));
@@ -563,6 +670,10 @@ mod tests {
                 let mut s = Synth::new(OfflineAudioContext::new(2, (RATE as f64 * long) as usize, RATE as f32), 11);
                 s.nature(if engine { ALL } else { Takes::default() });
                 s.at(0.0);
+                // What happens once happens at once, and would be lost in the fading in.
+                if engine {
+                    s.up_at_once();
+                }
                 s
             };
             for (name, air) in beds {
@@ -623,6 +734,22 @@ mod tests {
                     s.at(1.05);
                 }
                 s.splash(strength, off);
+                s.tick(0.0);
+                write(&format!("{name}-{whose}"), s);
+            }
+            // Close by, as loud as the game says it; the doors at arm's length, the boat and the iron some steps off.
+            for (name, what, loud, off, reach) in [
+                ("thing-door", "door_shut", 0.5, [0.5, -0.3, -1.6], 7.0f32), ("thing-door-far", "door_shut", 0.5, [4.0, -0.3, -9.0], 7.0), ("thing-creak", "creak", 0.3, [0.5, -0.3, -1.3], 7.0),
+                ("thing-timber", "timber", 0.4, [1.0, -1.5, -4.0], 4.0), ("thing-rig", "rig", 0.2, [0.5, 3.0, -4.0], 5.0), ("thing-clang", "clang", 0.6, [0.4, -0.2, -1.4], 9.0),
+                ("thing-anvil", "anvil", 0.6, [0.4, -0.7, -1.2], 9.0), ("thing-drip", "drip", 0.7, [2.0, -1.5, -5.0], 14.0),
+            ] {
+                let mut s = new(4.0);
+                s.air(Air { wave_due: f32::INFINITY, ..quiet });
+                if !engine {
+                    s.at(1.05);
+                }
+                let far = off.iter().map(|v| v * v).sum::<f32>().sqrt();
+                s.happens(what, loud, off, (loud / (1.0 + (far / reach).powi(2)), off.map(|v| v / far)));
                 s.tick(0.0);
                 write(&format!("{name}-{whose}"), s);
             }
@@ -690,7 +817,7 @@ mod tests {
         let (control, mut mixer) = start(RATE as u32, 1).unwrap();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
         let ctx = OfflineAudioContext::new(2, 128, RATE as f32);
-        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir };
+        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir };
         let mut took = Vec::new();
         let mut out = [0.0f32; 256];
         for block in 0..RATE * 20 / 128 {
