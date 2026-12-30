@@ -1,4 +1,5 @@
 // The page: knobs drawn from the engine's own list, and one sound that it shares with the agents.
+import { KINDS as LUCK, invent } from './random.js';
 import { Core, render } from './engine.js';
 import { Out } from './audio.js';
 import { link } from './link.js';
@@ -617,6 +618,14 @@ async function save(over, file) {
 }
 $('undo').onclick = run.undo; $('redo').onclick = run.redo; $('save').onclick = () => save();
 $('new').onclick = () => { stop(); act({ act: 'new' }); };
+$('luck').replaceChildren(...Object.entries(LUCK).map(([value, label]) => el('option', { value }, label)));
+$('random').onclick = async () => {
+  silence(); stop();
+  const sound = invent(core, $('luck').value);
+  await act({ act: 'new', sound });
+  toast(`${sound.name}. Undo brings back what was here before.`);
+  play();
+};
 $('find').oninput = shelf;
 $('play').onclick = () => playing ? stop() : play();
 $('shake').onclick = async () => { await act({ act: 'shake', much: +$('much').value }); if (!loops()) play(); };
@@ -677,6 +686,7 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? run.redo() : run.undo(); }
   else if (e.key.toLowerCase() === 'r' && !typing && !e.repeat && !e.ctrlKey && !e.metaKey) $('repeat').click();
+  else if (e.key.toLowerCase() === 'x' && !typing && !e.repeat && !e.ctrlKey && !e.metaKey) $('random').click();
   else if (e.key === 'Escape' && armed) { armed = null; build(); }
   else if (e.key === ' ' && !typing && !e.repeat) { e.preventDefault(); playing ? stop() : play(); }
 });

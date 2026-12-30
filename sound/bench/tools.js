@@ -3,6 +3,7 @@ import { render } from './web/engine.js';
 import { compare, measure, printOf } from './web/measure.js';
 import { match, worth } from './web/match.js';
 import { fileName, piled } from './web/bench.js';
+import { KINDS as LUCK, invent } from './web/random.js';
 import { drawing } from './png.js';
 import { core } from './store.js';
 
@@ -74,6 +75,7 @@ export function tools({ bench, store, tell, pages }) {
     play_for_owner: [obj({ inputs: INPUTS, held: num('Seconds') }), 'Plays it aloud in the owner\'s browser, if the bench is open there. They must have clicked in the page once.', ({ inputs, held }) => { const n = pages(); if (n) tell({ type: 'play', inputs, held: Math.min(10, held ?? 2.5) }); return [text(n ? `Playing in ${n} page${n > 1 ? 's' : ''}.` : 'The bench is not open in any browser, so nobody heard it.')]; }],
     undo: [obj({ steps: num('How many; 1 if not said') }), 'Goes back.', ({ steps = 1 }) => { for (let i = 0; i < Math.min(50, steps); i++) bench.undo(WHO); return report({}, 'gone back'); }],
     take: [obj({ slot: { type: 'string', enum: ['A', 'B', 'C', 'D'] }, how: { type: 'string', enum: ['keep', 'back'] } }, ['slot', 'how']), 'Keeps the sound as it is now as take A to D, or goes back to one: for trying two ways and letting the owner choose.', ({ slot, how }) => { bench.take(slot, how, WHO); return [text(how === 'keep' ? `Kept as ${slot}.` : `Back to ${slot}.`)]; }],
+    invent_sound: [obj({ kind: { type: 'string', enum: Object.keys(LUCK), description: 'anything if not said' } }), 'Invents a whole new sound of a kind by chance, as the Random button does. A place to begin from; undo brings back what was there.', ({ kind }) => { bench.open(invent(core, kind), null, WHO); return report({}, 'invented'); }],
     shake: [obj({ much: num('0.05 a cousin, 0.5 a stranger; 0.2 if not said') }), 'Turns everything in use a little, by chance.', ({ much = 0.2 }) => { bench.shake(Math.min(1, Math.max(0.01, much)), WHO); return [text(bench.sound.knobs), ...report({})]; }],
     save_sound: [obj({ file: str('File name, small letters and _; made from the sound\'s name if not said'), over: yes('Yes to write over another sound of that name') }), 'Saves what is on the bench to sound/bench/sounds, where the game\'s own files are.', ({ file, over }) => {
       file = file || bench.file || fileName(bench.sound.name);

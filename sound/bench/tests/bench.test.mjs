@@ -1,3 +1,4 @@
+import { KINDS as LUCK, invent } from '../web/random.js';
 import { perform } from '../web/song.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -74,6 +75,15 @@ test('songs play from the sounds that are here', () => {
     assert.equal(many, Math.round(6 * 16 * 15 / song.bpm * 48000)); assert.ok(top > 0.1 && top <= 0.93);
   }
   assert.throws(() => [...perform(core, all[0].song, {})], /there is no sound/);
+});
+test('what is invented by chance can be heard, whatever comes up', () => {
+  let seed = 5; const roll = () => (seed = seed * 48271 % 2147483647) / 2147483647;
+  for (const kind of Object.keys(LUCK)) for (let n = 0; n < 12; n++) {
+    const s = invent(core, kind, roll); core.check(s);
+    const a = render(core, s, { held: 1.5, longest: 3 }), top = a.left.reduce((m, v, i) => Math.max(m, Math.abs(v), Math.abs(a.right[i])), 0);
+    assert.ok(top > 0.05 && top <= 1, `${kind} ${s.name}: ${top}`);
+  }
+  assert.throws(() => invent(core, 'x'), /no such kind/);
 });
 test('files are written as they are read', () => { for (const { sound } of new Store().all()) assert.deepEqual(JSON.parse(dress(sound)), sound); });
 

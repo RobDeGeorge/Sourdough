@@ -17,6 +17,7 @@
 <main>
   <nav aria-label="Sounds">
     <div class="find"><input id="find" type="search" placeholder="Find a sound" aria-label="Find a sound"><button id="new">New</button></div>
+    <div class="find luck"><button id="random" title="Invents a new sound by chance (X). Undo brings back what was here">Random</button><select id="luck" aria-label="What kind of sound to invent"></select></div>
     <div id="songs"></div>
     <div id="sounds"></div>
   </nav>
@@ -41,7 +42,7 @@
         <div class="takes"><span>Takes</span><div id="takes" class="row"></div><label class="shake">Shake <input id="much" type="range" min="0.03" max="0.6" step="0.01" value="0.18" aria-label="How much"></label><button id="shake" title="Turns everything in use a little, by chance">Shake it</button></div>
       </div>
       <div id="keys" aria-label="Play it higher or lower"></div>
-      <p class="hint">Keys 1 to 0, − and = play the numbered notes; hold Shift for an octave lower. R repeats, space plays.</p>
+      <p class="hint">Keys 1 to 0, − and = play the numbered notes; hold Shift for an octave lower. R repeats, space plays, X invents a new sound.</p>
     </section>
     <div id="tabs" role="tablist" aria-label="Parts of the sound"></div>
     <section data-tab="layers" aria-label="Mixer"><h2>Mixer</h2><div id="mixer"></div></section>

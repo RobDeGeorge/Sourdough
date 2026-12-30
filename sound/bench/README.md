@@ -28,6 +28,9 @@ file, so the game needs only the one. An input moves whatever has an input of th
 On a sound that goes on, one can come again (`every` so many seconds, `loose` for chance in when and how loud, `roam` for how far to either side): that is how
 an ambience is made, a bed with things that happen in it.
 
+## By chance
+*Random* (or X) invents a sound of the kind chosen beside it: `web/random.js` puts each kind together from parts that suit it. Undo brings back what was there.
+
 ## Songs
 A file in `songs/` is notes for sounds in `sounds/`, no recording: `bpm`, `bars`, and `tracks`, each a `sound`, its `level` in dB and its `notes` as
 `[step, semitones, loudness, steps it lasts, knobs]`, sixteen steps to a bar. The page lists them and plays them with the sounds as they are saved. `web/song.js` is all there is to it.
