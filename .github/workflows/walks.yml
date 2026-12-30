@@ -1,0 +1,146 @@
+# Walks through the world without drawing it, for unfinished work (branches walks/...), on many machines at once.
+# On main only the island's land is made, and kept for all branches. No secrets, nothing is published.
+name: walks
+on:
+  push:
+    branches: [main, "walks/**"]
+permissions:
+  contents: read
+concurrency:
+  group: walks-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+env:
+  RUST: "1.101.0"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"      # the disk is small
+  CARGO_TERM_COLOR: never
+  NEEDS: pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libfontconfig-dev
+  LAND: assets/areas/island_cove
+
+jobs:
+  # scripts/island makes it from what is in the repository: numpy only, about twenty minutes. Kept until something in it changes.
+  land:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.14.10" }
+      - run: |
+          echo "numpy==2.5.5 --hash=sha256:c48960d420e90cf305cb1fde0d4e6082cc90512cda87a9acf0b6e04e91cf4abe" > "$RUNNER_TEMP/numpy.txt"
+          pip install -q --only-binary :all: --no-deps --require-hashes -r "$RUNNER_TEMP/numpy.txt"
+      # The script itself names all that goes in.
+      - id: key
+        run: echo "key=land-$(cat scripts/island <(python3 -B scripts/island --list) | sha256sum | cut -c1-20)" >> "$GITHUB_OUTPUT"
+      - id: kept
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.LAND }}
+          key: ${{ steps.key.outputs.key }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -o pipefail
+          began=$SECONDS
+          python3 -B scripts/island "$LAND" | tee "$RUNNER_TEMP/island.txt"
+          made=$(tail -n 1 "$RUNNER_TEMP/island.txt")
+          wanted=$(awk '$1 == "island_cove" { print $2 }' assets/made.txt)
+          echo "::notice::the island was made in $(((SECONDS - began) / 60)) min, number $made"
+          # Another kind of processor may round the last digit otherwise. Walked on all the same, but it is said.
+          [ "$made" = "$wanted" ] || echo "::warning::the island came out as $made, assets/made.txt says $wanted"
+
+  program:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends $NEEDS
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      # What main has built already (check.yml); only main saves.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target/debug
+          key: tests-${{ env.RUST }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'vendor/**') }}
+          restore-keys: tests-${{ env.RUST }}-
+      - shell: bash
+        run: |
+          set -o pipefail
+          cargo build --locked --features autotest 2>&1 | tee out.txt
+          mkdir built && strip -o built/mindtide target/debug/mindtide && ls -la built
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: program, path: built, retention-days: 1, if-no-files-found: error }
+      - if: failure()
+        shell: bash
+        run: |
+          set +e +o pipefail
+          [ -f out.txt ] || exit 0
+          grep -A12 -E '^error' out.txt | head -80 | python3 -c 'import sys; t=sys.stdin.read()[:3500]; t and print("::error::"+t.replace("%","%25").replace("\r","").replace("\n","%0A"))'
+          true
+
+  walk:
+    needs: [land, program]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends $NEEDS
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.LAND }}
+          key: ${{ needs.land.outputs.key }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: program, path: built }
+      - run: chmod +x built/mindtide && python3 -B .github/walks.py walk built/mindtide ${{ matrix.part }} ${{ strategy.job-total }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "walked-${{ matrix.part }}", path: "walked/*.log", retention-days: 5 }
+
+  # A trial: is a processor good enough to draw still pictures, for shapes and menus only? Never for speed. Fails nothing.
+  look:
+    needs: [land, program]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends $NEEDS mesa-vulkan-drivers xvfb xauth libx11-6 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxkbcommon-x11-0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.LAND }}
+          key: ${{ needs.land.outputs.key }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: program, path: built }
+      - shell: bash
+        run: |
+          set +e
+          chmod +x built/mindtide; mkdir -p shots home
+          python3 - <<'P'
+          import json
+          views = json.load(open("tests/views/island_cove_camp.json"))
+          json.dump([v for v in views if v["name"] in ("3-front-day", "4-side-day")], open("two.json", "w"))
+          P
+          began=$SECONDS
+          env BEVY_ASSET_ROOT="$PWD" MINDTIDE_AREA=island_cove MINDTIDE_PHOTOS=two.json MINDTIDE_SHOTS=shots MINDTIDE_SERVER=http://127.0.0.1:9 \
+            NO_COLOR=1 RUST_LOG=warn,bevy_render=info XDG_CACHE_HOME="$PWD/home" XDG_CONFIG_HOME="$PWD/home" XDG_STATE_HOME="$PWD/home" \
+            timeout 1080 xvfb-run -a -s '-screen 0 1280x720x24' built/mindtide > look.txt 2>&1
+          code=$?
+          echo "::notice::two pictures: ended with $code after $((SECONDS - began)) s, $(find shots -type f | wc -l) files; $(grep -o -m1 'AdapterInfo.*' look.txt | cut -c1-200)"
+          tail -n 40 look.txt
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: pictures, path: "shots\nlook.txt", retention-days: 5 }
