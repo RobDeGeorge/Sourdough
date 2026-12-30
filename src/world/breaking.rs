@@ -13,6 +13,7 @@ use super::glass::GlassMaterial;
 use super::layers::Layer;
 use super::loose::{Aabb3, Hands, Loose, let_go};
 use super::painted::Painted;
+use super::ship::Ship;
 use super::{Blow, By, pseudo_rand};
 use crate::area::InArea;
 use crate::messages::{ToGame, ToUi};
@@ -81,9 +82,14 @@ const FLAT: f32 = 0.004;
 const FELT: f32 = 0.4;
 /// What a blast gives a thing the size of a crate, of all it has.
 const CATCHES: f32 = 0.002;
+/// And of the ship running into something beside it. What she touches herself is told by the physics.
+const SHAKES: f32 = 0.006;
 /// Hoops are solid discs to the physics, with staves inside them: they meet everything but the other pieces. They are on this layer
 /// alone, for one that two things share is enough for them to meet; so a hoop cannot be picked up.
 const HOOPS: LayerMask = LayerMask(1 << 9);
+
+/// No part of the ship is further from her middle, with room for the largest barrel.
+const REACHES: f32 = 7.0;
 
 /// Something broke, for the sounds (claude-5).
 #[derive(Message, Debug, Clone, Copy)]
@@ -305,17 +311,22 @@ fn make_ready(
 
 /// How much of a blow a thing feels whose middle is so far off and which is so large, in newton seconds.
 fn felt(blow: &Blow, me: Entity, middle: Vec3, half: f32) -> Vec3 {
-    if let Some(on) = blow.on {
-        return if on == me { blow.push } else { Vec3::ZERO };
+    // Where the ship runs into a wall, what stands beside it feels it too.
+    match blow.on {
+        Some(on) if on == me => return blow.push,
+        Some(_) if blow.by != By::Ship => return Vec3::ZERO,
+        _ => {}
     }
     let far = (middle - blow.at).length();
     let gap = (far - half).max(0.0);
     if gap >= blow.wide {
         return Vec3::ZERO;
     }
-    if blow.by == By::Blast {
-        let left = 1.0 - gap / blow.wide;
-        return (middle - blow.at + Vec3::Y * 0.5).normalize_or(Vec3::Y) * blow.push.length() * CATCHES * left * left;
+    let left = (1.0 - gap / blow.wide).powi(2);
+    match blow.by {
+        By::Blast => return (middle - blow.at + Vec3::Y * 0.5).normalize_or(Vec3::Y) * blow.push.length() * CATCHES * left,
+        By::Ship => return blow.push * SHAKES * left,
+        _ => {}
     }
     blow.push
 }
@@ -350,6 +361,7 @@ fn suffer(
     asleep: Query<(Entity, &Transform), (With<Loose>, With<Sleeping>)>,
     camera: Single<&Transform, With<PlayerCamera>>,
     (mut broke, mut ui): (MessageWriter<Broke>, MessageWriter<ToUi>),
+    (ships, touching, owners): (Query<(Entity, &Ship)>, Collisions, Query<&ColliderOf>),
 ) {
     if !switches.on("things_break") {
         blows.clear();
@@ -366,7 +378,9 @@ fn suffer(
     }
     for (thing, loose, mut breaks, at, speed, spin, mass, asleep_now) in &mut things {
         let held = hands.0 == Some(thing);
-        if asleep_now && dealt.is_empty() {
+        // Slower than this she only pushes it aside.
+        let ram = ships.iter().find(|(_, s)| s.craft.vel.length() > breaks.kind.falls && s.craft.pos.distance(at.translation) < REACHES);
+        if asleep_now && dealt.is_empty() && ram.is_none() {
             continue;
         }
         let kind = breaks.kind;
@@ -375,6 +389,12 @@ fn suffer(
         let now = (speed.0, at.translation);
         let hit = breaks.was.replace(now).map_or(0.0, |was| jolt(was, now, dt, breaks.free, kind.falls));
         let mut push = Vec3::ZERO;
+        if let Some((her, ship)) = ram
+            && breaks.parts.iter().any(|p| touching.entities_colliding_with(*p).any(|e| e == her || owners.get(e).is_ok_and(|o| o.body == her)))
+        {
+            breaks.worn += kind.holds;
+            push += ship.craft.vel * mass.0;
+        }
         for blow in &dealt {
             let one = felt(blow, thing, middle, loose.half().length());
             if one.length() > kind.holds * FELT {
@@ -638,6 +658,9 @@ mod tests {
         assert_eq!((felt(&cut, me, Vec3::ZERO, 0.5), felt(&cut, other, Vec3::ZERO, 0.5)), (cut.push, Vec3::ZERO));
         let blast = Blow { at: Vec3::ZERO, push: Vec3::Y * 60_000.0, wide: 9.0, by: By::Blast, on: None };
         let at = |far: f32| felt(&blast, me, Vec3::X * far, 0.5).length();
+        // She lands beside it at 2 m/s, and flies into the wall beside it at 30.
+        let ship = |fast: f32| felt(&Blow { at: Vec3::ZERO, push: Vec3::X * fast * 2500.0, wide: 1.5, by: By::Ship, on: Some(other) }, me, Vec3::X * 1.1, 0.5).length();
+        assert!(ship(2.0) < KINDS[1].holds && ship(30.0) > KINDS[0].holds, "{} {}", ship(2.0), ship(30.0));
         assert!(at(2.0) > KINDS[0].holds && at(8.0) < KINDS[1].holds && at(12.0) == 0.0);
     }
 }
