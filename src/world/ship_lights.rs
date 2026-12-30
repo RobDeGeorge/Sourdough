@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use super::beam::beam_mesh;
 use super::cave::Hollow;
 use super::day::Now;
-use super::flight::FASTEST;
+use super::flight::{FASTEST, Footing};
 use super::ship::{Aboard, Ship};
 use super::water::{OceanMaterial, Sea};
 use crate::area::CurrentArea;
@@ -287,9 +287,9 @@ impl Plugin for ShipLightsPlugin {
 }
 
 /// F, or L, at the controls: `hands_full` in ship.rs makes light of both.
-fn by_hand(intent: Res<PlayerIntent>, aboard: Res<Aboard>, now: Res<Now>, mut by_hand: ResMut<ByHand>, mut ui: MessageWriter<ToUi>) {
+fn by_hand(intent: Res<PlayerIntent>, aboard: Res<Aboard>, now: Res<Now>, ships: Query<&Ship>, mut by_hand: ResMut<ByHand>, mut ui: MessageWriter<ToUi>) {
     if aboard.seated() && intent.light {
-        by_hand.turn(now.lamps[0]);
+        by_hand.turn(now.lamps[0].max(ships.iter().next().map_or(0.0, Ship::gloom)));
         ui.write(ToUi::Sound { what: "knock_light", gain: 0.14, way: [0.0, -1.0, 0.0] });
     }
 }
@@ -407,9 +407,10 @@ fn shine(
     mut beams: Query<&mut Visibility, Without<NoseLamp>>,
     (eye, caves): (Query<&Transform, (With<PlayerCamera>, Without<NoseLamp>)>, Query<(&Hollow, &Transform), (Without<PlayerCamera>, Without<NoseLamp>)>),
 ) {
-    let Some(craft) = ships.iter().next().map(Ship::craft) else { return };
+    let Some((craft, gloom)) = ships.iter().next().map(|s| (s.craft(), s.gloom())) else { return };
     let recipe = &area.recipes.ship_lamp;
-    let lit = by_hand.lit(now.lamps[0]);
+    let lit = by_hand.lit(now.lamps[0].max(gloom));
+    let below = craft.footing == Footing::Under;
     let from = craft.pos + Vec3::Y;
     let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);
     for (mut lamp, mut at, was, mut seen) in &mut lamps {
@@ -418,7 +419,7 @@ fn shine(
             continue;
         }
         let ground = space.cast_ray(from, Dir3::NEG_Y, 250.0, true, &filter).map(|h| from.y - h.distance);
-        let floor = ground.into_iter().chain(sea.surface(from)).fold(from.y - 250.0, f32::max);
+        let floor = ground.into_iter().chain(sea.surface(from).filter(|_| !below)).fold(from.y - 250.0, f32::max);
         // Slowly, as somebody turning it by hand; tree tops do not make it nod.
         let high = lamp.high + (from.y - floor - lamp.high) * (1.0 - (-1.5 * time.delta_secs()).exp());
         lamp.high = high;
@@ -469,8 +470,8 @@ fn shine(
 }
 
 /// Tell the beam where the lamp has just been turned to.
-fn hang(now: Option<Res<Now>>, by_hand: Res<ByHand>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, &GlobalTransform)>, mut paints: ResMut<Assets<ShineMaterial>>) {
-    let hour = now.map_or(0.0, |n| n.lamps[0]);
+fn hang(now: Option<Res<Now>>, by_hand: Res<ByHand>, ships: Query<&Ship>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, &GlobalTransform)>, mut paints: ResMut<Assets<ShineMaterial>>) {
+    let hour = now.map_or(0.0, |n| n.lamps[0]).max(ships.iter().next().map_or(0.0, Ship::gloom));
     let lit = by_hand.lit(hour);
     if lit <= 0.3 {
         return;
@@ -546,18 +547,21 @@ fn blow(
         }
         let power = craft.power.min(1.0);
         let fast = (craft.vel.length() / FASTEST).clamp(0.0, 1.0) * craft.cruise;
-        let burn = craft.burn;
+        // Under water no flame, but a short glowing stream.
+        let below = craft.footing == Footing::Under;
+        let burn = craft.burn * if below { 0.12 } else { 1.0 };
         // Tame until the pilot is in a hurry: then the long flame.
-        let long = 0.30 + 0.35 * power + burn * (2.3 + 2.4 * fast);
+        let dash = craft.dash();
+        let long = 0.30 + 0.35 * power + burn * (2.3 + 2.4 * fast) + 4.0 * dash;
         let (from, along) = (at.translation(), at.forward());
         let wide = jet.wide;
         // It does not go into the ground or the sea, but out along it.
         let ground = space.cast_ray(from, Dir3::NEG_Y, long + 1.0, true, &filter).map(|h| from.y - h.distance);
-        let floor = ground.into_iter().chain(sea.surface(from)).fold(-1000.0, f32::max);
+        let floor = ground.into_iter().chain(sea.surface(from).filter(|_| !below)).fold(-1000.0, f32::max);
         room.set_if_neq(Transform::from_scale(Vec3::new(wide * ROOM, wide * ROOM, long)));
-        light.intensity = 90_000.0 * power * power * (0.08 + 0.92 * burn);
+        light.intensity = 90_000.0 * power * power * (0.08 + 0.92 * burn + 0.6 * dash);
         if let Some(mut paint) = paints.get_mut(&jet.paint) {
-            paint.blast = Blast { mouth: from.extend(power), along: along.as_vec3().extend(long), size: Vec4::new(wide, floor, wide * ROOM, burn) };
+            paint.blast = Blast { mouth: from.extend(power), along: along.as_vec3().extend(long), size: Vec4::new(wide, floor, wide * ROOM, burn + dash) };
         }
     }
 }
