@@ -402,6 +402,7 @@ fn flicker(
 ) {
     let eye = eye.single().map_or(Vec3::ZERO, |e| e.translation);
     let t = time.elapsed_secs_wrapped();
+    let still = switches.as_ref().is_some_and(|switches| switches.on("fire_view") && switches.on("still_fire"));
     let spares = switches.is_none_or(|switches| switches.on("pale_fire"));
     turn.by_the_fire = false;
     for (mut light, mut at, f) in &mut lights {
@@ -431,7 +432,8 @@ fn flicker(
                 (t * 7.1).sin() * 0.9 + (t * 15.7).sin() * 0.5,
                 (t * 6.1 + 2.0).sin() + (t * 13.3).sin() * 0.6,
             );
-            at.translation = f.home + sway * f.dance * 0.6;
+            // Sides that are drawn in turn must all be drawn from one place: fire_view.rs.
+            at.translation = f.home + if still && shaded { Vec3::ZERO } else { sway * f.dance * 0.6 };
         }
     }
 }
