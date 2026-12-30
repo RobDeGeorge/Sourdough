@@ -173,6 +173,8 @@ struct Hold {
     /// And no lower than this, no slower than this.
     above: Option<f32>,
     pace: Option<f32>,
+    /// As it begins, harm the ship: `worse` by one stage, or `end`.
+    harm: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -672,7 +674,7 @@ fn drive(
     player: Single<(&mut Motion, &mut MoveMode, &mut Swim, &Moves)>,
     things: Query<(&Name, &GlobalTransform)>,
     (mut lamps, standing): (Query<&mut crate::world::hand_lamp::HandLamp>, Query<&crate::world::lamps::StandingLamp>),
-    ships: Query<&crate::world::ship::Ship>,
+    mut ships: Query<&mut crate::world::ship::Ship>,
     mut asks: MessageWriter<ToGame>,
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
@@ -867,6 +869,12 @@ fn drive(
         intent.sprint = hold.hurry;
         intent.interact = first && hold.board;
         intent.change_view = first && hold.view;
+        if first
+            && let Some(harm) = &hold.harm
+            && let Ok(mut ship) = ships.single_mut()
+        {
+            if harm == "end" { ship.blow_up() } else { ship.worse() }
+        }
         if let Some([way, up]) = hold.look {
             let (way, up) = (way.to_radians(), up.to_radians());
             intent.look_along(Vec3::new(way.cos() * up.cos(), up.sin(), way.sin() * up.cos()));
@@ -874,7 +882,7 @@ fn drive(
         if run.rowing < hold.seconds {
             return;
         }
-        let Ok(ship) = ships.single() else {
+        let Ok(ship) = ships.single_mut() else {
             println!("FAIL  there is no ship");
             run.failures += 1;
             run.index += 1;
