@@ -888,6 +888,7 @@ fn drive(
         };
         let first = run.rowing == 0.0;
         run.rowing += time.delta_secs();
+        run.strides.push(time.delta_secs() * 1000.0);
         intent.travel = Vec3::new(hold.turn, hold.rise, hold.ahead);
         intent.sprint = hold.hurry;
         intent.interact = first && hold.board;
@@ -925,6 +926,10 @@ fn drive(
             && (!hold.rolls || c.whirl() != 0.0);
         println!("{}  {} part {}: on {on}, at {:.1?}, {:.1} m/s, power {:.2}, feet {:.2?}", if ok { "ok  " } else { "FAIL" }, leg.name, run.passed, c.pos, c.vel.length(), c.power, motion.feet());
         run.failures += !ok as u32;
+        // What this part of the flight cost, picture by picture: only a drawn walk says something by it.
+        let strides = std::mem::take(&mut run.strides);
+        let late = strides.iter().filter(|ms| **ms > 33.0).count();
+        println!("      {} pictures, {:.1} ms on average, the slowest {:.1}, {late} over 33 ms", strides.len(), strides.iter().sum::<f32>() / strides.len().max(1) as f32, strides.iter().copied().fold(0.0, f32::max));
         if let (Some(shot), Some(dir)) = (&hold.shot, &run.shots) {
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{:02}-{shot}.png", run.index)));
         }
