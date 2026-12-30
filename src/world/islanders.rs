@@ -395,8 +395,8 @@ fn live(
             }
             if one.mood.jolt(much, grave) {
                 one.face.flinch();
-                // Whoever holds the rail or sits at the net stays where they are.
-                let free = matches!(islander.does, Does::Stands | Does::Warms(_));
+                // Whoever has their hands full stays where they are. Mara has the desk of the visitors' book right behind her: 24 cm.
+                let free = matches!(islander.does, Does::Stands);
                 one.start.begin(at.affine().inverse().transform_point3(place), much, grave && free);
             }
         }
