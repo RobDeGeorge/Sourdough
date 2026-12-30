@@ -17,6 +17,7 @@ use super::hearing::heard;
 use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::seats::Choosing;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea, LightDef};
 use crate::interaction::{Claimed, Noticing, Somebody, faces_somebody, in_reach};
 use crate::messages::{ToGame, ToUi};
@@ -176,7 +177,7 @@ fn fixed(area: &CurrentArea) -> impl Iterator<Item = (usize, &LightDef)> {
     area.layout.lights.iter().enumerate().map(move |(i, l)| (first + i, l)).filter(|(i, l)| *i < MAX_LAMPS && l.fixed && !l.is_fire())
 }
 
-fn burn(time: Res<Time>, area: Res<CurrentArea>, mut hand: ResMut<ByHand>, mut now: ResMut<Now>) {
+fn burn(time: Res<Time>, area: Res<CurrentArea>, mut hand: ResMut<ByHand>, mut now: ResMut<Now>, hidden: Option<Res<super::layers::Hidden>>, mut dark: Local<bool>) {
     let dt = time.delta_secs().min(0.1);
     let hand = hand.bypass_change_detection();
     let (before, mut lamps) = (hand.shown, now.by_hour);
@@ -185,6 +186,17 @@ fn burn(time: Res<Time>, area: Res<CurrentArea>, mut hand: ResMut<ByHand>, mut n
     }
     for (i, lamp) in fixed(&area) {
         lamps[i] = hand.step(i, &lamp.name, now.by_hour[i], dt);
+    }
+    // Left out on the Dev page: none burns, and every surface hears of it at once, as when they come back.
+    let was = std::mem::replace(&mut *dark, hidden.is_some_and(|h| h.has(Layer::Lights)));
+    if *dark || was {
+        if *dark {
+            lamps.fill(0.0);
+        }
+        if lamps != now.lamps {
+            now.set_lamps(lamps);
+        }
+        return;
     }
     // Only while one goes up or down: then every surface there is hears of it at once, which is dear.
     if before != hand.shown {
@@ -345,7 +357,7 @@ fn build_valve(mut commands: Commands, area: Res<CurrentArea>, mut meshes: ResMu
         let way = Quat::from_rotation_z(k as f32 / 5.0 * std::f32::consts::TAU + 0.2);
         wheel.merge(&rod(0.0068, 0.080).translated_by(Vec3::Y * 0.048).rotated_by(way)).expect("made alike");
     }
-    commands.spawn((InArea, at, Visibility::default(), Name::new("Great_Light_Valve"))).with_children(|on| {
+    commands.spawn(((InArea, Layer::Buildings), at, Visibility::default(), Name::new("Great_Light_Valve"))).with_children(|on| {
         on.spawn((Mesh3d(meshes.add(fixed)), brass, NotShadowCaster));
         on.spawn((Wheel, Mesh3d(meshes.add(wheel)), enamel, NotShadowCaster));
     });
