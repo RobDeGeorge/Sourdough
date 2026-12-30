@@ -50,8 +50,7 @@ TOOLCHAIN = os.path.expanduser("~/.rustup/toolchains/stable-x86_64-unknown-linux
 def builder(release):
     """Its place, its folder, and what goes before the command there."""
     src = "src-release" if release else "src"
-    # Without what cargo keeps for next time: it grew to 11 GB within two hours, and every branch began anew all the same.
-    return "release" if release else "build", src, (f"export PATH=$HOME/rust/bin:$PATH CARGO_TARGET_DIR=$HOME/target CARGO_INCREMENTAL=0 BEVY_ASSET_ROOT=$HOME/{src}; "
+    return "release" if release else "build", src, (f"export PATH=$HOME/rust/bin:$PATH CARGO_TARGET_DIR=$HOME/target BEVY_ASSET_ROOT=$HOME/{src}; "
                                                     f"{'renice -n 19 $$ >/dev/null; ' if release else ''}cd ~/{src} && ")
 COMPILES = os.path.join(os.environ.get("MINDTIDE_DASHBOARD", "/home/kora/mindtide-board/dashboard"), "compiles.log")
 AUTOMATIC = "2.5"  # times as far: what Automatic (src/ui/desktop/finer.rs) reaches on zion; with it comes the second shadow map (lights.rs)
