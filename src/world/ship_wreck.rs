@@ -145,15 +145,21 @@ fn marks_of(stage: Stage) -> usize {
     }
 }
 
-/// Which of the marks are to be seen, after blows at these places on her.
-fn marked(marks: &[Vec3], mut shown: Vec<bool>, hits: &[Vec3], stage: Stage, better: bool) -> Vec<bool> {
+/// Which of the marks are to be seen, after blows at these places on her. What a stage asks for beyond them begins on the wing of
+/// her worse side: there whoever flies her sees it, from behind as well.
+fn marked(marks: &[Vec3], mut shown: Vec<bool>, hits: &[Vec3], stage: Stage, better: bool, side: f32) -> Vec<bool> {
     let next = |shown: &[bool], at: Vec3| (0..marks.len()).filter(|i| !shown[*i]).min_by(|a, b| marks[*a].distance(at).total_cmp(&marks[*b].distance(at)));
     for hit in hits {
         if let Some(i) = next(&shown, *hit) {
             shown[i] = true;
         }
     }
-    let (many, last) = (marks_of(stage), hits.last().copied().unwrap_or(Vec3::NEG_Z * 3.0));
+    let wing = Vec3::new(2.05 * side, 1.6, 0.75);
+    let (many, last) = (marks_of(stage), hits.last().copied().unwrap_or(wing));
+    let on_wing = (0..marks.len()).filter(|i| marks[*i].distance(wing) < 0.5).any(|i| shown[i]);
+    if !on_wing && shown.iter().filter(|s| **s).count() < many && let Some(i) = next(&shown, wing) {
+        shown[i] = true;
+    }
     while shown.iter().filter(|s| **s).count() < many.min(marks.len()) {
         let Some(i) = next(&shown, last) else { break };
         shown[i] = true;
@@ -276,7 +282,7 @@ pub fn suffer(
             on_her.sort_by(|a, b| a.0.0.to_array().partial_cmp(&b.0.0.to_array()).unwrap_or(std::cmp::Ordering::Equal));
             let places: Vec<Vec3> = on_her.iter().map(|m| m.0.0).collect();
             let shown = on_her.iter().map(|m| *m.1 != Visibility::Hidden).collect();
-            for ((_, seen), show) in on_her.iter_mut().zip(marked(&places, shown, &hits, stage, stage < before || stage == Stage::Gone)) {
+            for ((_, seen), show) in on_her.iter_mut().zip(marked(&places, shown, &hits, stage, stage < before || stage == Stage::Gone, ship.wreck.side)) {
                 seen.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
             }
         }
@@ -418,18 +424,18 @@ mod tests {
 
     #[test]
     fn a_blow_marks_the_place_it_hit_and_mending_takes_marks_away() {
-        let marks: Vec<Vec3> = SPOTS.iter().map(|(from, way)| *from + *way * 3.0).collect();
+        let marks: Vec<Vec3> = SPOTS.iter().map(|(from, way)| *from + *way * if way.y < 0.0 { 2.4 } else { 3.0 }).collect();
         let count = |s: &[bool]| s.iter().filter(|x| **x).count();
-        let tail = marked(&marks, vec![false; MARKS], &[Vec3::new(-1.0, 1.0, 3.2)], Stage::Scarred, false);
-        assert!(tail[7] && count(&tail) == 2, "{tail:?}");
-        let more = marked(&marks, tail.clone(), &[], Stage::Smoking, false);
+        let tail = marked(&marks, vec![false; MARKS], &[Vec3::new(-1.0, 1.0, 3.2)], Stage::Scarred, false, -1.0);
+        assert!(tail[7] && tail[5] && count(&tail) == 2, "{tail:?}");
+        let more = marked(&marks, tail.clone(), &[], Stage::Smoking, false, -1.0);
         assert!(count(&more) == 4 && more[7]);
         // Not worse by a stage, and yet one more to see.
-        assert_eq!(count(&marked(&marks, more.clone(), &[Vec3::NEG_Z * 3.0], Stage::Smoking, false)), 5);
-        assert_eq!(count(&marked(&marks, vec![true; MARKS], &[Vec3::ZERO], Stage::Lost, false)), MARKS);
-        assert_eq!(count(&marked(&marks, more.clone(), &[], Stage::Scarred, true)), 2);
-        assert_eq!(count(&marked(&marks, more, &[], Stage::Whole, true)), 0);
-        assert!(marked(&[], vec![], &[Vec3::ZERO], Stage::Lost, false).is_empty());
+        assert_eq!(count(&marked(&marks, more.clone(), &[Vec3::NEG_Z * 3.0], Stage::Smoking, false, 1.0)), 5);
+        assert_eq!(count(&marked(&marks, vec![true; MARKS], &[Vec3::ZERO], Stage::Lost, false, 1.0)), MARKS);
+        assert_eq!(count(&marked(&marks, more.clone(), &[], Stage::Scarred, true, 1.0)), 2);
+        assert_eq!(count(&marked(&marks, more, &[], Stage::Whole, true, 1.0)), 0);
+        assert!(marked(&[], vec![], &[Vec3::ZERO], Stage::Lost, false, 1.0).is_empty());
     }
 
     #[test]
