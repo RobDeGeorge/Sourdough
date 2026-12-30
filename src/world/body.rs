@@ -453,7 +453,7 @@ fn stand(
         let is = |yes: bool| if yes { 1.0 } else { 0.0 };
         let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
         // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
-        let to = Hold { bound: is(holds.is_some() || plan.is_some() && manner != 5), grip: is(round), flat: is(matches!(manner, 5 | 6)).max(0.6 * is(manner == 1)) };
+        let to = Hold { bound: is(holds.is_some() || plan.is_some() && manner != 5), grip: is(round), flat: is(matches!(manner, 5 | 6)).max(0.6 * is(manner == 1)), ..default() };
         held.towards(to, 1.0 - (-10.0 * dt).exp());
     }
     let pose = if let Some(mut plan) = plan {
