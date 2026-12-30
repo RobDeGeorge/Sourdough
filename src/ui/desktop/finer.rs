@@ -459,6 +459,8 @@ mod tests {
 
         #[derive(Component)]
         struct Corner;
+        #[derive(Component)]
+        struct Letters;
 
         for (wide, high) in [(1920, 1080), (2560, 1440), (3840, 2160), (1920, 1034)] {
             for dots in [1.0, 1.5, 2.0] {
@@ -481,6 +483,7 @@ mod tests {
                 .add_systems(Startup, |mut commands: Commands| {
                     commands.spawn((PlayerCamera, Camera3d::default(), bevy::ui::IsDefaultUiCamera));
                     commands.spawn((Corner, Node { position_type: PositionType::Absolute, right: px(20), bottom: px(10), width: px(60), height: px(40), ..default() }));
+                    commands.spawn((Letters, Text::new("The 8 and the e, side by side"), super::super::look::font(13.0)));
                 })
                 .add_systems(PreUpdate, super::super::grow)
                 .add_systems(Update, (switched, fit).chain())
@@ -488,26 +491,43 @@ mod tests {
                 app.finish();
                 app.cleanup();
 
-                // By hand twice as fine as well: that is where it was seen.
-                let by_hand = Graphics { level: Level::Custom, sharp: 2.0, ..default() };
-                let all = Level::ALL.map(Graphics::of);
-                let mut ways = vec![Graphics::of(Level::Automatic)];
-                all.iter().chain([&by_hand]).for_each(|one| ways.extend([*one, Graphics::of(Level::Automatic), Graphics::of(Level::Medium)]));
-                ways.extend(all.iter().chain([&by_hand]).chain(all.iter().rev()));
-                let mut first = None;
-                for graphics in ways {
-                    app.world_mut().resource_mut::<Kept>().graphics = graphics;
+                // Every size there is, by hand; and those that are tried by themselves, up and down again: note 108 was one of them.
+                let by_hand = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0].map(|sharp| Graphics { level: Level::Custom, sharp, ..default() });
+                let (medium, itself) = (Graphics::of(Level::Medium), Graphics::of(Level::Automatic));
+                let mut ways: Vec<(Graphics, usize)> = vec![(medium, 0)];
+                Level::ALL.map(Graphics::of).iter().chain(&by_hand).for_each(|one| ways.extend([(*one, 0), (itself, 0), (*one, 0), (medium, 0)]));
+                ways.extend([0, 1, 2, 1, 0, 2, 0].map(|step| (itself, step)));
+                ways.push((medium, 0));
+                let (mut first, mut sizes) = (None, vec![]);
+                for (graphics, step) in ways {
+                    if app.world().resource::<Kept>().graphics != graphics {
+                        app.world_mut().resource_mut::<Kept>().graphics = graphics;
+                        app.update();
+                    }
+                    if graphics == itself {
+                        app.world_mut().resource_mut::<Finer>().step = step;
+                    }
                     (0..4).for_each(|_| app.update());
                     let world = app.world_mut();
+                    sizes.push(world.resource::<Drawn>().0);
                     let letters = world.resource::<UiScale>().0 * dots;
                     let (node, place) = world.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<Corner>>().single(world).unwrap();
                     // The mouse is told in the window's own dots.
                     let mouse = Vec2::new(wide as f32 - 50.0 * letters, high as f32 - 30.0 * letters);
-                    let case = format!("{wide}x{high} at {dots}, {:?} {}", graphics.level, graphics.sharp);
+                    let case = format!("{wide}x{high} at {dots}, {:?} {} step {step}", graphics.level, graphics.sharp);
                     assert!((node.size - Vec2::new(60.0, 40.0) * letters).abs().max_element() < 1.5, "{case}: {} instead of {}", node.size, Vec2::new(60.0, 40.0) * letters);
                     assert!(node.contains_point(*place, mouse), "{case}: a click at {mouse} falls beside, it is at {}", place.translation);
-                    assert_eq!(*first.get_or_insert(node.size), node.size, "{case}");
+                    // Every letter as large and in the same place, dot for dot.
+                    let text = world.query_filtered::<&bevy::text::TextLayoutInfo, With<Letters>>().single(world).unwrap();
+                    let drawn: Vec<_> = text.glyphs.iter().map(|g| (g.position.to_array(), g.atlas_info.rect.size().to_array())).collect();
+                    assert!(!drawn.is_empty(), "{case}: no letters");
+                    let now = (node.size, drawn);
+                    assert!(*first.get_or_insert_with(|| now.clone()) == now, "{case}: the letters are others than on Medium");
+                    // They are drawn into the window itself, never into the world's picture.
+                    let over: Vec<_> = world.query_filtered::<&RenderTarget, With<bevy::ui::IsDefaultUiCamera>>().iter(world).collect();
+                    assert!(matches!(over[..], [RenderTarget::Window(_)]), "{case}: {over:?}");
                 }
+                assert!(sizes.contains(&1.25) && sizes.contains(&0.75), "{wide}x{high}: {sizes:?}");
             }
         }
     }
