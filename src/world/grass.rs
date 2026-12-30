@@ -17,6 +17,7 @@ use super::mullein::{LEAF, Mullein, MulleinRecipe};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
 use crate::area::{CurrentArea, InArea};
+use crate::graphics::{Graphics, Much};
 use crate::recipes::Recipe;
 use crate::switches::Switches;
 
@@ -91,6 +92,30 @@ impl Recipe for GrassRecipe {
         all.extend(self.tint.iter_mut().map(|v| (v, 0.0, 3.0)));
         all
     }
+}
+
+/// "Grass and Plants" on the page "graphics": how much of the turf, of the tussocks and of the low plants there is, and
+/// how wide blades are. How many stand on a bit of ground is so much and a throw of the dice that is always the same:
+/// so thin is the usual meadow with some left out, each by itself, everywhere alike, and thick is the usual one with
+/// more between. Wider blades make up for some that are missing. Flowers stay, they are few.
+const THIN: [f32; 4] = [0.5, 0.6, 0.6, 1.25];
+const THICK: [f32; 4] = [1.5, 1.35, 1.3, 1.0];
+
+/// The two recipes for a meadow so thick.
+pub(super) fn so_thick(plants: Much, grass: &GrassRecipe, herbs: &HerbRecipe) -> (GrassRecipe, HerbRecipe) {
+    let (mut grass, mut herbs) = (grass.clone(), herbs.clone());
+    let [turf, tussocks, low, wide] = match plants {
+        Much::Less => THIN,
+        Much::Usual => return (grass, herbs),
+        Much::More => THICK,
+    };
+    grass.turf *= turf;
+    grass.tussocks *= tussocks;
+    grass.wide *= wide;
+    for many in [&mut herbs.mallows, &mut herbs.chickweeds, &mut herbs.toothed, &mut herbs.straws, &mut herbs.stubs] {
+        *many *= low;
+    }
+    (grass, herbs)
 }
 
 /// Blades are gathered into patches this wide, so unseen ones are skipped.
@@ -324,6 +349,7 @@ fn grow(
     mut painted: ResMut<Assets<Painted>>,
     area: Res<CurrentArea>,
     switches: Res<Switches>,
+    graphics: Option<Res<Graphics>>,
     things: Query<(&Name, &Transform)>,
 ) {
     let Ok(shaped) = parts.get(ready.entity) else { return };
@@ -339,7 +365,9 @@ fn grow(
         taken = taken.and(flowers.iter().filter_map(flowers::Spot::low));
     }
     let mut grown = Grown::default();
-    grow_on(mesh, shaped, 0, &area.recipes.grass, &area.recipes.herbs, &taken, &mut grown);
+    // Such an area grows once: another choice shows when one comes back to it.
+    let (grass, herbs) = so_thick(graphics.map_or(Much::Usual, |g| g.plants()), &area.recipes.grass, &area.recipes.herbs);
+    grow_on(mesh, shaped, 0, &grass, &herbs, &taken, &mut grown);
     let patches = &grown.patches;
     info!("grass: {} points in the short, {} in the long", patches.iter().filter(|p| p.0.2).map(|p| p.1.positions.len()).sum::<usize>(), patches.iter().filter(|p| !p.0.2).map(|p| p.1.positions.len()).sum::<usize>());
     let paint = flowers::paint(&area, &mut painted);
@@ -812,6 +840,36 @@ mod tests {
         assert_ne!(fingerprint(&grass, &herbs), USUAL);
         (grass.turf_tall[0], herbs) = (0.10, default());
         assert_ne!(fingerprint(&grass, &herbs), USUAL);
+    }
+
+    #[test]
+    fn thin_leaves_out_here_and_there_and_thick_adds() {
+        let (mesh, shaped) = meadow();
+        let feet = |much: Much| {
+            let (mut grass, herbs) = so_thick(much, &GrassRecipe::default(), &HerbRecipe::default());
+            // Only where they stand is compared.
+            grass.wide = 1.0;
+            let mut all: HashMap<(i32, i32), Vec<[u32; 3]>> = HashMap::default();
+            for ((x, z, short), patch) in grown(&mesh, &shaped, &grass, &herbs).patches {
+                if short {
+                    all.entry((x, z)).or_default().extend(patch.positions.iter().map(|p| p.map(f32::to_bits)));
+                }
+            }
+            all
+        };
+        let (thin, usual, thick) = (feet(Much::Less), feet(Much::Usual), feet(Much::More));
+        let within = |few: &HashMap<_, Vec<[u32; 3]>>, many: &HashMap<_, Vec<[u32; 3]>>| few.iter().all(|(at, few)| {
+            let many: bevy::platform::collections::HashSet<_> = many[at].iter().collect();
+            few.iter().all(|p| many.contains(p))
+        });
+        assert!(within(&thin, &usual) && within(&usual, &thick), "the same blades, fewer or more");
+        // Alike in every patch: none bare, none as it was.
+        for (at, usual) in usual.iter().filter(|(_, points)| points.len() > 5000) {
+            let share = |of: &HashMap<_, Vec<_>>| of.get(at).map_or(0, Vec::len) as f32 / usual.len() as f32;
+            assert!((0.4..0.62).contains(&share(&thin)) && (1.35..1.65).contains(&share(&thick)), "{at:?}: {} and {}", share(&thin), share(&thick));
+        }
+        let (grass, herbs) = so_thick(Much::Usual, &GrassRecipe::default(), &HerbRecipe::default());
+        assert!(grass == GrassRecipe::default() && herbs == HerbRecipe::default());
     }
 
     #[test]

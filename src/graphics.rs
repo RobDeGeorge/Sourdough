@@ -186,7 +186,7 @@ pub const CHOICES: [Choice; 9] = [
         name: "Grass and Plants",
         costs: "Costs a good deal in the meadow and on the beach",
         steps: &[(0.0, "by itself"), (1.0, "thin"), (2.0, "normal"), (3.0, "thick")],
-        ready: false,
+        ready: true,
     },
     Choice {
         what: What::Water,

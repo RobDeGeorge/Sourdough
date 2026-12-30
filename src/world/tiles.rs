@@ -29,13 +29,14 @@ use super::strewn::{Spot, sky_left};
 use super::painted::{Kind, LandPaint, Painted, PaintedLight};
 use super::edges::Shaped;
 use super::loose::Loose;
-use super::grass::{GrassPaint, Grown, Piece, grow_on};
+use super::grass::{GrassPaint, GrassRecipe, Grown, Piece, grow_on, so_thick};
 use super::heath::{Heaths, Sower};
 use super::heather::Taken;
+use super::herbs::HerbRecipe;
 use super::surf::{Surf, Water};
 use super::water::SeaPaint;
 use crate::area::{CurrentArea, InArea};
-use crate::recipes::Recipes;
+use crate::graphics::{Graphics, Much};
 use crate::player::motion::Motion;
 use crate::state::AppState;
 use crate::switches::Switches;
@@ -399,6 +400,8 @@ pub struct Land {
     drawn: HashMap<Square, Entity>,
     solid: HashMap<Square, Entity>,
     grass: HashMap<Square, Meadow>,
+    /// How thick it was grown: the page "graphics".
+    thick: Much,
     grass_paint: GrassPaint,
     /// Meadows grow on threads of their own, and further ahead: the switch `early_meadows`.
     early: bool,
@@ -438,6 +441,8 @@ struct Meadow {
     /// What can be seen from furthest comes last here, and is handed over first.
     left: Option<Vec<(Piece, Option<Aabb>)>>,
     parts: Vec<Entity>,
+    /// What stood here before somebody chose thinner or thicker plants. It goes once the new is there.
+    old: Vec<Entity>,
     /// What the heather on it takes; none until that is known.
     taken: Option<Arc<Taken>>,
     done: bool,
@@ -454,6 +459,13 @@ impl Meadow {
     /// Something of it has grown and is not handed over yet.
     fn waits(&self) -> bool {
         self.left.as_ref().is_some_and(|left| !left.is_empty())
+    }
+
+    /// From the beginning again; what stands here stays until then.
+    fn anew(&mut self) {
+        let parts = std::mem::take(&mut self.parts);
+        self.old.extend(parts);
+        (self.coming, self.beds_done, self.grown, self.left, self.done) = (None, 0, Grown::default(), None, false);
     }
 }
 
@@ -619,6 +631,7 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         drawn: default(),
         solid: default(),
         grass: default(),
+        thick: Much::Usual,
         grass_paint: GrassPaint::new(&area, &mut painted, &switches),
         early: switches.on("early_meadows"),
         looked: None,
@@ -856,7 +869,7 @@ pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<Curren
 }
 
 /// Grass, nearest first, a few milliseconds of it each frame.
-fn plant((origin, further, state): (Res<Origin>, Res<Further>, Option<Res<State<AppState>>>), mut commands: Commands, mut whole: ResMut<Land>, mut heaths: Option<ResMut<Heaths>>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
+fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<Res<State<AppState>>>, Option<Res<Graphics>>), mut commands: Commands, mut whole: ResMut<Land>, mut heaths: Option<ResMut<Heaths>>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
     let _watch = super::survey::watch("plant");
     let Some(plan) = plans.get(&whole.plan) else { return };
     let at = eye(&area, &player);
@@ -865,6 +878,10 @@ fn plant((origin, further, state): (Res<Origin>, Res<Further>, Option<Res<State<
     let lead = whole.lead * if early { 1.5 } else { 1.0 };
     let ahead = at + lead;
     let mut meadows = std::mem::take(&mut whole.grass);
+    let thick = graphics.map_or(Much::Usual, |g| g.plants());
+    if std::mem::replace(&mut whole.thick, thick) != thick {
+        meadows.values_mut().for_each(Meadow::anew);
+    }
     let land = &*whole;
     // From high up there is none to see.
     let away = |s: &Square| s.away(at, *origin).hypot(land.high(plan, &raws, at, *s));
@@ -874,6 +891,10 @@ fn plant((origin, further, state): (Res<Origin>, Res<Further>, Option<Res<State<
         let keep = away(s).min(soon(s)) < reach * 1.3;
         if !keep {
             meadow.parts.drain(..).for_each(|part| commands.entity(part).despawn());
+        }
+        // A picture later than the last of the new was handed over, so that there is never a hole.
+        if !keep || !meadow.old.is_empty() && meadow.enough(away(s), *further) {
+            meadow.old.drain(..).for_each(|part| commands.entity(part).despawn());
         }
         keep
     });
@@ -930,7 +951,7 @@ fn plant((origin, further, state): (Res<Origin>, Res<Further>, Option<Res<State<
         let taken = meadow.taken.clone().unwrap_or_default();
         if !one_thread && meadow.left.is_none() {
             if meadow.coming.is_none() && coming < at_once && let Some(kept) = land.keep(plan, &raws, s) {
-                let (patch, own, floors, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s, land.shaft), Floors::of(&area.def), land.grass_paint.clone(), area.recipes.clone());
+                let (patch, own, floors, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s, land.shaft), Floors::of(&area.def), land.grass_paint.clone(), so_thick(thick, &area.recipes.grass, &area.recipes.herbs));
                 meadow.coming = Some(if unseen { &*EARLY_HANDS } else if early { &*MEADOW_HANDS } else { AsyncComputeTaskPool::get() }.spawn(async move {
                     let mut grown = Grown::default();
                     (0..across * across).for_each(|k| sprout(&kept.points(), patch, s, k, own, floors, &recipes, &paint, &taken, &mut grown));
@@ -944,7 +965,7 @@ fn plant((origin, further, state): (Res<Origin>, Res<Further>, Option<Res<State<
         while !meadow.enough(near, *further) {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
-                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, plan, s, land.shaft), Floors::of(&area.def), &area.recipes, &land.grass_paint, &taken, &mut meadow.grown);
+                sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, plan, s, land.shaft), Floors::of(&area.def), &so_thick(thick, &area.recipes.grass, &area.recipes.herbs), &land.grass_paint, &taken, &mut meadow.grown);
                 meadow.beds_done += 1;
             } else {
                 let left = meadow.left.get_or_insert_with(|| in_line(std::mem::take(&mut meadow.grown).pieces(&land.grass_paint).map(|piece| (piece, None))));
@@ -955,7 +976,7 @@ fn plant((origin, further, state): (Res<Origin>, Res<Further>, Option<Res<State<
                         // From the numbers of patterns to here.
                         let off = origin.here(s.least()) - frame(s.least());
                         // Only what one would see spring up; what comes in time stands at once, or a flyer is past before it is up.
-                        let late = away(&s) > RISES_FROM && away(&s) < further.at(seen.end_margin.end);
+                        let late = meadow.old.is_empty() && away(&s) > RISES_FROM && away(&s) < further.at(seen.end_margin.end);
                         let at = at + Vec3::new(off.x, if late { -RISES.0 } else { 0.0 }, off.y);
                         let part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
                         if late {
@@ -1010,14 +1031,14 @@ fn tell_the_grass(land: Res<Land>, mut painted: ResMut<Assets<Painted>>) {
 }
 
 /// What grows on one bed of a square. Knows nothing of the world as it is now, so any thread can do it.
-fn sprout(points: &Points, patch: usize, s: Square, k: usize, own: Own, floors: Floors, recipes: &Recipes, paints: &GrassPaint, taken: &Taken, grown: &mut Grown) {
+fn sprout(points: &Points, patch: usize, s: Square, k: usize, own: Own, floors: Floors, (grass, herbs): &(GrassRecipe, HerbRecipe), paints: &GrassPaint, taken: &Taken, grown: &mut Grown) {
     let across = SMALLEST as usize / BED;
     // Every plant in the world has a number of its own.
     let first = (s.x as usize).wrapping_mul(0x9E37_79B1) ^ (s.y as usize).wrapping_mul(0x85EB_CA77) ^ (k * 0x1_0001);
     if let Some(bed) = bed(points, patch, s, (k % across, k / across), patch / across, own, floors) {
         let (first, shaped) = (first & 0x3FFF_FFFF, Shaped { lips: vec![], faces_from: usize::MAX, whole: default() });
         let low = grown.flower(&bed, &shaped, first, paints, taken);
-        grow_on(&bed, &shaped, first, &recipes.grass, &recipes.herbs, low.as_ref().unwrap_or(taken), grown);
+        grow_on(&bed, &shaped, first, grass, herbs, low.as_ref().unwrap_or(taken), grown);
     }
 }
 
@@ -1378,6 +1399,14 @@ mod tests {
         meadow.left.as_mut().unwrap().clear();
         assert!(meadow.enough(0.0, slow) && !meadow.waits());
         assert!(!Meadow::default().enough(500.0, slow), "nothing has grown yet");
+    }
+
+    #[test]
+    fn a_meadow_grown_anew_keeps_the_old_one_until_then() {
+        let mut meadow = Meadow { left: Some(vec![]), parts: vec![Entity::PLACEHOLDER], beds_done: 64, done: true, ..default() };
+        meadow.anew();
+        assert_eq!((meadow.old.len(), meadow.parts.len(), meadow.beds_done), (1, 0, 0));
+        assert!(!meadow.enough(0.0, Further(1.0)), "it has to grow first");
     }
 
     #[test]
