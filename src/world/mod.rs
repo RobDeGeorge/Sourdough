@@ -107,7 +107,7 @@ pub mod jellies;
 pub mod fishes;
 pub mod shoal;
 mod survey;
-mod swing;
+pub(crate) mod swing;
 pub mod things;
 pub mod placing;
 pub mod through;

@@ -595,6 +595,64 @@ mod tests {
         }
     }
 
+    /// Twenty seconds at the smithy and twenty in the ship, for ears: `cargo test twenty_seconds -- --ignored`, into `target/ears`. As the
+    /// game makes them: its own blows with their own speed, its own nodes, volume and limit, the sea and the wind round about.
+    #[test]
+    #[ignore]
+    fn twenty_seconds() {
+        use crate::world::swing::{AXE, HAMMER, Heft, SWORD, Swing, Told};
+        std::fs::create_dir_all("target/ears").unwrap();
+        // When, with what, how long it is held down, and what it strikes.
+        let blows: [(f32, &Heft, f32, f32, f32, &str); 9] = [
+            (1.5, &SWORD, 0.05, 0.0, 35.0, "anvil"), (3.0, &SWORD, 0.05, 0.0, 35.0, "anvil"), (4.6, &HAMMER, 0.05, 1.0, 17.0, "anvil"),
+            (7.5, &HAMMER, 0.05, 1.0, 17.0, "bellows"), (11.0, &SWORD, 0.05, 0.0, 35.0, ""), (12.0, &SWORD, 0.05, 0.0, 35.0, ""), (13.4, &SWORD, 0.45, 0.0, 35.0, ""),
+            (15.4, &AXE, 0.05, 0.5, 18.0, ""), (17.2, &HAMMER, 0.85, 1.0, 17.0, ""),
+        ];
+        let (mut swing, mut tip, mut struck) = (Swing::default(), None::<bevy::math::Vec3>, [false; 9]);
+        let smithy = heard(20.0, |t, b| {
+            // From four steps off the forge, up to it.
+            let far = (4.0 - t).max(1.6);
+            b.forge(0.8 / (1.0 + (far / 3.0).powi(2)), [0.5, -0.3, -0.8]);
+            let (n, blow) = blows.iter().enumerate().rfind(|(_, b)| t >= b.0 - 0.005).unwrap_or((0, &blows[0]));
+            let (at, heft, held, weight, fastest, what) = *blow;
+            let since = t - at;
+            swing.step(heft, Told { pressed: since.abs() < 0.006, held: (0.0..held).contains(&since), block: false }, 0.01);
+            if !what.is_empty() && !struck[n] && swing.stretched(heft) {
+                struck[n] = true;
+                let loud = (0.6 * heft.hard).min(1.0) / (1.0 + (1.4f32 / 9.0).powi(2));
+                b.happens(what, loud, [0.28, -0.48, -0.83], t as f64);
+                swing.stop();
+            }
+            let now = swing.pose().along(heft.long * 0.95);
+            let fast = tip.replace(now).map_or(0.0, |was| was.distance(now) / 0.01 / fastest).min(1.0);
+            b.swing(if fast < 0.03 { 0.0 } else { fast }, weight, 1.0);
+        });
+        assert!(struck[..4].iter().all(|s| *s), "all four blows landed: {struck:?}");
+        // She wakes, takes off, is pushed at nine and at fourteen, and sinks to rest.
+        let ship = heard(20.0, |t, b| {
+            let boost = (9.0..11.0).contains(&t) || (14.0..15.0).contains(&t);
+            let power = if t < 1.0 { 0.0 } else if t < 17.0 { ((t - 1.0) / 5.0).min(1.0) * 0.6 + if boost { 0.3 } else { 0.0 } + 0.1 } else { 0.7 * (1.0 - (t - 17.0) / 2.0).max(0.0) };
+            b.ship(&Engine { speed: ((t - 3.0) * 3.0).clamp(0.0, 30.0), ..flies(power, true, boost) }, 1.0);
+        });
+        for (name, sound, sea) in [("smithy", smithy, 0.12), ("ship", ship, 0.05)] {
+            let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 20, RATE as f32), 11);
+            s.nature(Takes { sea: true, wind: true, ..Default::default() });
+            s.at(0.0);
+            s.air(Air { facing: AHEAD, sea, sea_way: [1.0, 0.0, 0.0], wind: 0.25, wave_due: f32::INFINITY, ..Default::default() });
+            s.up_at_once();
+            s.also(sound.to_vec());
+            let all = s.ctx.start_rendering_sync();
+            let (l, r) = (all.get_channel_data(0), all.get_channel_data(1));
+            println!("{name}: mean {:.1} dB, highest {:.2}", level(l), l.iter().chain(r).fold(0f32, |a, x| a.max(x.abs())));
+            let bytes: Vec<u8> = l.iter().zip(r).flat_map(|(l, r)| [*l, *r]).flat_map(|v| ((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect();
+            let mut file = Vec::new();
+            for part in [&b"RIFF"[..], &(36 + bytes.len() as u32).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &2u16.to_le_bytes(), &(RATE as u32).to_le_bytes(), &(RATE as u32 * 4).to_le_bytes(), &4u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &(bytes.len() as u32).to_le_bytes(), &bytes] {
+                file.extend_from_slice(part);
+            }
+            std::fs::write(format!("target/ears/{name}.wav"), file).unwrap();
+        }
+    }
+
     /// `cargo test --release what_it_costs -- --ignored --nocapture`: of the 2.67 ms there are for a block of 128.
     #[test]
     #[ignore]

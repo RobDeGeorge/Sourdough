@@ -992,6 +992,15 @@ impl<C: BaseAudioContext> Synth<C> {
         self.play(foot.what, foot.gain, foot.way);
     }
 
+    /// What was worked out beforehand, both ears, goes into the same mix.
+    #[cfg(test)]
+    pub fn also(&mut self, sides: Vec<Vec<f32>>) {
+        let mut s = self.ctx.create_buffer_source();
+        s.set_buffer(AudioBuffer::from(sides, self.ctx.sample_rate()));
+        s.connect(&self.out);
+        s.start_at(0.0);
+    }
+
     /// The same at a time to come, in a sound that is written to a file.
     #[cfg(test)]
     pub fn step_at(&mut self, foot: Foot, when: f64) {
