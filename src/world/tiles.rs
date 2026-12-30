@@ -35,6 +35,7 @@ use super::heather::Taken;
 use super::herbs::HerbRecipe;
 use super::surf::{Surf, Water};
 use super::water::SeaPaint;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::graphics::{Graphics, Much};
 use crate::player::motion::Motion;
@@ -546,15 +547,28 @@ impl Land {
 /// Whether there is solid ground somewhere, for whoever is about to be put there. It is laid only
 /// round the player, a piece a frame: after a jump it comes a moment later.
 #[derive(SystemParam)]
-pub struct Firm<'w> {
+pub struct Firm<'w, 's> {
     land: Option<Res<'w, Land>>,
     area: Option<Res<'w, CurrentArea>>,
     origin: Res<'w, Origin>,
     plans: Res<'w, Assets<Plan>>,
     raws: Res<'w, Assets<Raw>>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    grounds: Query<'w, 's, (), With<Heights>>,
 }
 
-impl Firm<'_> {
+impl Firm<'_, '_> {
+    /// Whether what one walks on there is land in tiles: a thin sheet, with nothing under it. A place that is set into the
+    /// land has ground of its own, and the sheet runs on below that, through its cellar too: there it says nothing.
+    pub fn tiled(&self, at: Vec3) -> bool {
+        self.land.is_some() && self.area.as_ref().is_some_and(|area| !on_own_ground(at, area.def.own_ground))
+    }
+
+    /// Whether something solid is a piece of that land.
+    pub fn is_land(&self, part: Entity) -> bool {
+        self.parents.get(part).is_ok_and(|p| self.grounds.contains(p.parent()))
+    }
+
     /// Always, where land is not in tiles, and on ground that the place set into it brought along.
     pub fn at(&self, at: Vec3) -> bool {
         let (Some(land), Some(area)) = (&self.land, &self.area) else { return true };
@@ -564,6 +578,12 @@ impl Firm<'_> {
             || on_own_ground(at, area.def.own_ground)
             || land.solid.contains_key(&s)
             || self.plans.get(&land.plan).is_some_and(|plan| !Land::on_map(plan, s))
+    }
+
+    /// How high the land is drawn right there, by its own data, if that part of it is loaded: whether or not anything solid is there.
+    pub fn drawn(&self, at: Vec3) -> Option<f32> {
+        let (land, origin) = (self.land.as_ref()?, self.origin.0.as_vec2());
+        land.spot(self.plans.get(&land.plan)?, &self.raws, at.xz() + origin).map(|s| s.high)
     }
 
     /// How high the land is about there, if that part of it is loaded.
@@ -740,7 +760,7 @@ fn draw(
             let mut water = open_sea(plan.size, level);
             surf.teach(&mut water, Water::Beside, Vec2::ZERO);
             let middle = origin.here(IVec2::ZERO);
-            commands.spawn((InArea, Name::new("Open sea"), Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), Transform::from_xyz(middle.x, 0.0, middle.y), NotShadowCaster));
+            commands.spawn(((InArea, Layer::Water), Name::new("Open sea"), Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), Transform::from_xyz(middle.x, 0.0, middle.y), NotShadowCaster));
         }
     }
     let began = bevy::platform::time::Instant::now();
@@ -750,7 +770,7 @@ fn draw(
         let Some(points) = land.points(plan, &raws, s) else { continue };
         let own = Own::seen_from(&area, plan, s, land.shaft);
         let part = commands
-            .spawn((InArea, Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
+            .spawn(((InArea, Layer::Ground), Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
             .id();
         if let Some(mut mesh) = ground(&points, plan.patch, s.wide as f32, own) {
             shade(&mut mesh, shadow(&points, plan, &area, s, &switches), plan.patch);
@@ -761,7 +781,7 @@ fn draw(
         }
         if let Some(mut water) = area.def.water_level_y.and_then(|level| water(&points, plan.patch, s.wide as f32, level, own)) {
             surf.teach(&mut water, Water::Beside, frame(s.least()) + s.wide as f32 * 0.5);
-            commands.entity(part).with_child((Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), NotShadowCaster));
+            commands.entity(part).with_child((Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), NotShadowCaster, Layer::Water));
         }
         land.drawn.insert(s, part);
         changed = true;
@@ -811,7 +831,7 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
             continue;
         };
         let part = commands
-            .spawn((InArea, Heights, Name::new("Ground"), Transform::from_translation(s.middle(*origin)), Visibility::default()))
+            .spawn(((InArea, Layer::Ground), Heights, Name::new("Ground"), Transform::from_translation(s.middle(*origin)), Visibility::default()))
             .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32, Own::seen_from(&area, plan, *s, land.shaft)), Transform::default()))
             .id();
         land.solid.insert(*s, part);
@@ -979,7 +999,7 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
                         // Only what one would see spring up; what comes in time stands at once, or a flyer is past before it is up.
                         let late = meadow.old.is_empty() && away(&s) > RISES_FROM && away(&s) < further.at(seen.end_margin.end);
                         let at = at + Vec3::new(off.x, if late { -RISES.0 } else { 0.0 }, off.y);
-                        let part = commands.spawn((InArea, NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
+                        let part = commands.spawn(((InArea, Layer::Grass), NotShadowCaster, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(at), seen)).id();
                         if late {
                             commands.entity(part).insert(Rising(0.0));
                         }

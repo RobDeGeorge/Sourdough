@@ -5,15 +5,19 @@
 //! light of the world, and told what the ground is like. Nothing here moves the view or the player. Switch `own_body`.
 
 use avian3d::prelude::*;
-use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling, RenderLayers};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::VertexAttributeValues;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 
 pub use super::gait::{BONES, HEAD, Places};
-use super::gait::{HANDS, NECK};
+use super::gait::{HANDS, HIPS, NECK};
 use super::boat::{Aboard, Boat, Grips};
+use super::bones::{Bare, Hold, drawn};
+use super::contact::Soles;
+use super::faces::{FEELINGS, Face, Shapes, babble};
 use super::cave::Hollow;
 use super::gait::{Gait, LEGS, Moment};
 use super::gloves::{Wears, Wrists};
@@ -22,7 +26,9 @@ use super::painted::{Painted, dressed};
 use super::postures::{self, Blend, Ladder};
 use super::seats::Sitting;
 use super::ship::{Cabin, PILOT};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
+use crate::messages::ToGame;
 use crate::player::motion::{HALF_HEIGHT, LOOSE, Motion};
 use crate::player::moves::Moves;
 use super::water::Sea;
@@ -61,10 +67,14 @@ pub struct Piece {
 /// Who one is, from head to foot, as they were shaped. Put there by the interface, whenever somebody else is chosen.
 #[derive(Resource)]
 pub struct Figure {
+    /// Whose head it is, by its name on the page.
+    pub head: String,
     pub pieces: Vec<Piece>,
     /// Where the bones begin while nothing is bent.
     pub joints: Places,
     pub eyes: Vec3,
+    /// The skin of a bare hand in this one's tone, and its relief: for the hands of `bones.rs`, whose places it was painted for.
+    pub hand: Option<[Handle<Image>; 2]>,
 }
 
 #[derive(Component)]
@@ -97,6 +107,11 @@ struct Own {
     /// The water: how far through a stroke, how flat one lies.
     stroke: f32,
     along: f32,
+    /// What each hand does: bound to what it holds or lies on, closed, flat.
+    held: [Hold; 2],
+    face: Option<Face>,
+    /// For so many seconds more the mouth moves as if one spoke: there are no voices yet.
+    says: f32,
 }
 
 /// The ship's ladder in her own space: `petrel.py`.
@@ -108,13 +123,27 @@ const IN_SHIP: Vec3 = Vec3::new(0.17, 0.46, -1.36);
 /// Further behind oneself than this one sees all of oneself: in the ship, with V.
 const BEHIND: f32 = 0.6;
 
+/// The last foot that touched the ground as one goes: what is heard and what is pressed into the sand follow it.
+#[derive(Resource, Default)]
+pub struct Trod {
+    /// Whether steps are counted here at all: only as real people go, and only on one's feet. Else by the metre, as ever.
+    pub counts: bool,
+    pub steps: u32,
+    /// Left 0, right 1.
+    pub foot: usize,
+    pub at: Vec3,
+}
+
 pub struct BodyPlugin;
 
 impl Plugin for BodyPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Own>().init_resource::<Shown>().add_systems(
+        if let Some(shapes) = Shapes::read() {
+            app.insert_resource(shapes);
+        }
+        app.init_resource::<Own>().init_resource::<Shown>().init_resource::<Trod>().add_systems(
             Update,
-            (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.after(CameraSystems).after(Wears), eye_sees, in_the_dark).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
+            (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.after(CameraSystems).after(Wears), (eye_sees, is_where_the_hips_are), in_the_dark).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
         #[cfg(feature = "autotest")]
         app.add_systems(Update, (tests::from_outside, tests::redress.run_if(resource_exists::<Figure>)).after(stand).run_if(in_state(AppState::Playing)));
@@ -128,7 +157,7 @@ fn arrived(bones: Query<(), With<Bone>>) -> bool {
 
 fn hang(
     mut commands: Commands,
-    figure: Res<Figure>,
+    (figure, bare): (Res<Figure>, Option<Res<Bare>>),
     mut shown: ResMut<Shown>,
     switches: Res<Switches>,
     area: Res<CurrentArea>,
@@ -148,10 +177,14 @@ fn hang(
     if !on {
         return;
     }
-    let joints: Vec<Entity> = BONES.iter().enumerate().map(|(i, name)| commands.spawn((InArea, Bone(i), Name::new(format!("Body_{name}")), Transform::from_translation(figure.joints[i]))).id()).collect();
+    let names: Vec<&str> = bare.as_ref().map_or_else(|| BONES.to_vec(), |b| b.frame.names.iter().map(String::as_str).collect());
+    let joints: Vec<Entity> = names.iter().enumerate().map(|(i, name)| commands.spawn(((InArea, Layer::People), Bone(i), Name::new(format!("Body_{name}")), Transform::default())).id()).collect();
     // Bones are only told how far they turn from how they were made, so all of them rest unturned.
-    let bind = binds.add(figure.joints.iter().map(|at| Mat4::from_translation(-*at)).collect::<Vec<_>>());
-    for piece in &figure.pieces {
+    let bind = binds.add(bare.as_ref().map_or_else(|| figure.joints.iter().map(|at| Mat4::from_translation(-*at)).collect::<Vec<_>>(), |b| b.frame.binds()));
+    let neck = bare.as_ref().map_or(figure.joints[NECK], |b| b.frame.neck_made());
+    let worn = bare.as_ref().map(|b| b.worn(&figure, 0));
+    let begins: Vec<f32> = std::iter::once(0.0).chain(bare.iter().flat_map(|b| b.far.iter().map(|f| f.0))).collect();
+    for piece in worn.as_ref().unwrap_or(&figure.pieces) {
         let paint = dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint.clone(), &area);
         let mut worn = paint.clone();
         if !piece.skin && !piece.head {
@@ -165,9 +198,9 @@ fn hang(
             if own && piece.head {
                 continue;
             }
-            let mesh = if own { without_collar(&piece.mesh, figure.joints[NECK]) } else { piece.mesh.clone() };
+            let mesh = if own { without_collar(&piece.mesh, neck) } else { piece.mesh.clone() };
             let mut flesh = commands.spawn((
-                InArea,
+                (InArea, Layer::People),
                 Flesh,
                 Name::new("Body_Piece"),
                 Mesh3d(meshes.add(mesh)),
@@ -185,9 +218,57 @@ fn hang(
                 flesh.insert((RenderLayers::layer(OWN_EYE), NotShadowCaster));
             } else if piece.fine {
                 flesh.insert((RenderLayers::layer(OTHERS), NotShadowCaster));
+            } else if begins.len() > 1 {
+                // A lighter shape throws the shadow.
+                flesh.insert((RenderLayers::layer(OTHERS), NotShadowCaster));
             } else {
                 flesh.insert(SHADOW_ONLY.with(OTHERS));
             }
+            if !own && bare.is_some() {
+                // Out of sight it is not drawn, once it has been made ready. One's own arms are always in sight.
+                flesh.insert((NoAutoAabb, room()));
+            }
+            if !own && begins.len() > 1 {
+                flesh.insert(drawn(&begins, 0));
+            }
+        }
+    }
+    let Some(bare) = bare else { return };
+    for far in 1..begins.len() {
+        for piece in bare.worn(&figure, far) {
+            let mesh = meshes.add(piece.mesh);
+            let paint = painted.add(dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint, &area));
+            let body = || (InArea, Flesh, Name::new("Body_Lighter"), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() }, NoAutoAabb, room(), NoFrustumCulling, Transform::default(), Visibility::Hidden);
+            commands.spawn((body(), RenderLayers::layer(OTHERS), NotShadowCaster, drawn(&begins, far)));
+            if far == 1 {
+                commands.spawn((body(), SHADOW_ONLY));
+            }
+        }
+    }
+}
+
+/// What a body can reach from its hips, whichever way it lies: arms up it is 1.3 m.
+fn room() -> Aabb {
+    Aabb::from_min_max(Vec3::splat(-1.4), Vec3::splat(1.4))
+}
+
+/// Bones move the body, not its entity. How far off it is, and so which shape is drawn, is asked of that. Those who are about to
+/// go have hips of their own: the new ones wait far down until they can be drawn, and are drawn there, seen or not, to be made ready.
+#[allow(clippy::type_complexity)]
+fn is_where_the_hips_are(
+    mut commands: Commands,
+    shown: Res<Shown>,
+    bones: Query<(&Bone, &Transform, Has<Old>), Without<Flesh>>,
+    mut flesh: Query<(Entity, &mut Transform, Has<Old>, Has<NoFrustumCulling>), (With<Flesh>, With<NoAutoAabb>)>,
+) {
+    let hips = |whose: bool| bones.iter().find(|(bone, _, old)| bone.0 == HIPS && *old == whose).map(|(_, at, _)| at.translation);
+    let hips = [hips(false), hips(true)];
+    for (piece, mut at, old, always) in &mut flesh {
+        if let Some(hips) = hips[usize::from(old)] {
+            at.translation = hips;
+        }
+        if shown.whole && !old && always {
+            commands.entity(piece).remove::<NoFrustumCulling>();
         }
     }
 }
@@ -277,13 +358,14 @@ fn ground(space: &SpatialQuery, not: &SpatialQueryFilter, soles: f32, at: Vec3) 
 #[allow(clippy::type_complexity)]
 fn stand(
     (time, fixed): (Res<Time>, Res<Time<Fixed>>),
-    figure: Res<Figure>,
+    (figure, bare, switches): (Res<Figure>, Option<Res<Bare>>, Res<Switches>),
     (intent, outlook): (Res<PlayerIntent>, Res<Outlook>),
     (space, sea): (SpatialQuery, Sea),
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
-    (mut own, mut shown, wrists): (ResMut<Own>, ResMut<Shown>, Res<Wrists>),
+    (mut own, mut shown, wrists, mut trod): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>),
     (sitting, aboard, grips, cabin, ladder, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>),
+    (shapes, mut told, mut soles): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
     (mut flesh, old): (Query<(&mut Visibility, Option<&Hand>, Has<Old>), With<Flesh>>, Query<(), (With<Flesh>, With<Old>)>),
 ) {
@@ -313,6 +395,9 @@ fn stand(
     }
     if !seen {
         *own = Own::default();
+        // Nobody's shoes stay on the ground, and nobody's steps are waited for.
+        soles.0.clear();
+        trod.counts = false;
         return;
     }
     let own = &mut *own;
@@ -320,7 +405,8 @@ fn stand(
     let not = SpatialQueryFilter::from_mask(!LOOSE).with_excluded_entities([body]);
     let feet = player.drawn_feet(motion, fixed.overstep_fraction());
     let pitch = asked().filter(|a| a[0] == 0.0).map_or(intent.pitch, |a| a[2].to_radians());
-    let (rest, eyes, look) = (&figure.joints, figure.eyes, (intent.yaw, pitch));
+    let (rest, eyes) = bare.as_ref().map_or((&figure.joints, figure.eyes), |b| (&b.frame.places, b.frame.eyes));
+    let look = (intent.yaw, pitch);
     let high = rest[LEGS[0][4]].y;
     let eye = camera.translation;
     let mirrored = |p: Vec3| [Vec3::new(-p.x, p.y, p.z), p];
@@ -362,8 +448,22 @@ fn stand(
         }
         _ => (0, eye, None),
     };
+    // Whoever swims has a plan too, and nothing in their hands.
+    for (side, (held, holds)) in own.held.iter_mut().zip(wrists.0).enumerate() {
+        let is = |yes: bool| if yes { 1.0 } else { 0.0 };
+        let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
+        // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
+        let to = Hold { bound: is(holds.is_some() || plan.is_some() && manner != 5), grip: is(round), flat: is(matches!(manner, 5 | 6)).max(0.6 * is(manner == 1)) };
+        held.towards(to, 1.0 - (-10.0 * dt).exp());
+    }
     let pose = if let Some(mut plan) = plan {
         own.gait = Gait::default();
+        trod.counts = false;
+        match &bare {
+            Some(bare) => plan.fist = bare.frame.fist,
+            // Today's body swims as it did.
+            None => plan.kicks = None,
+        }
         // What one holds one goes on holding.
         for (hand, holds) in plan.hands.iter_mut().zip(wrists.0) {
             *hand = holds.or(*hand);
@@ -374,9 +474,48 @@ fn stand(
         postures::lay(&plan, eye, look, rest, eyes)
     } else {
         let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds: wrists.0, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
-        own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at))
+        own.gait.real = switches.on("real_walk");
+        let pose = own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at));
+        trod.counts = own.gait.real;
+        if let Some((foot, at)) = own.gait.trod {
+            (trod.steps, trod.foot, trod.at) = (trod.steps.wrapping_add(1), foot, at);
+        }
+        pose
     };
     let pose = own.blend.step(manner, pose, eye, dt);
+    if let Some(bare) = &bare {
+        let own = &mut *own;
+        let face = bare.frame.skull().zip(shapes.as_ref()).map(|(skull, shapes)| {
+            let face = own.face.get_or_insert_with(|| Face::new(7));
+            for told in told.read() {
+                let ToGame::Face { shows, much } = told else { continue };
+                own.says = if shows == "say" { 6.0 } else { 0.0 };
+                if shows != "say" {
+                    face.feel(FEELINGS.iter().position(|f| f == shows), *much);
+                }
+            }
+            own.says = (own.says - dt).max(0.0);
+            face.voice = if own.says > 0.0 { babble(own.says) } else { Vec2::ZERO };
+            face.whose = bare.whose;
+            face.step(dt);
+            face.bones(shapes, skull)
+        });
+        let carried = bare.frame.carry(&pose, own.held, face.as_ref());
+        soles.0.clear();
+        // One's own shoes are only seen when one looks down.
+        if shown.whole && trod.counts && intent.pitch < -0.5 {
+            soles.0.extend(bare.frame.soles(&carried));
+        }
+        for (bone, mut at, old) in &mut bones {
+            let Some(mut now) = carried.get(bone.0).copied() else { continue };
+            if (0..2).any(|side| bare.frame.hand(side) == bone.0 && wrists.0[side].is_some()) {
+                now.scale = Vec3::splat(0.001);
+            }
+            now.translation.y -= if shown.whole || old { 0.0 } else { AWAY };
+            *at = now;
+        }
+        return;
+    }
     for (bone, mut at, old) in &mut bones {
         // Arms were made hanging: along them is up and down.
         let mut scale = Vec3::new(1.0, pose.long[bone.0], 1.0);

@@ -24,6 +24,7 @@ use bevy::prelude::*;
 use super::lights::SHADOW_ONLY;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, FIRST_SPAWN, InArea};
 use crate::state::AppState;
 
@@ -134,7 +135,7 @@ fn shape(
     for ((x, z), heap) in stones {
         pebbled += heap.positions.len();
         commands.spawn((
-            InArea,
+            (InArea, Layer::Rocks),
             NotShadowCaster,
             Mesh3d(meshes.add(heap.mesh())),
             MeshMaterial3d(material.clone()),
