@@ -427,8 +427,9 @@ fn run_clock(
     area: Res<CurrentArea>,
     now: Option<Res<Now>>,
     switches: Res<Switches>,
+    hidden: Option<Res<super::layers::Hidden>>,
     mut ui: MessageWriter<ToUi>,
-    mut told: Local<f32>,
+    (mut told, mut clear): (Local<f32>, Local<bool>),
 ) {
     if clock.minutes > 0.0 {
         let hours = time.delta_secs() * 24.0 / (clock.minutes * 60.0);
@@ -448,19 +449,28 @@ fn run_clock(
     let want = if switches.on("weather") { clock.asked.unwrap_or_else(|| Weather::at(moons::since(clock.day, clock.hour), clock.hour)) } else { Weather::default() };
     let want = if switches.on("rain") { want } else { want.without_rain() };
     clock.weather = clock.weather.step(want, time.delta_secs(), clock.towards.is_some());
+    // Rain and fog left out on the Dev page: the weather goes on, and only nobody sees it.
+    let no_haze = hidden.is_some_and(|h| h.has(super::layers::Layer::Weather));
+    let turned = std::mem::replace(&mut *clear, no_haze) != no_haze;
+    let seen = |w: Weather| if no_haze { Weather { fog: 0.0, ..w.without_rain() } } else { w };
+    let (weather, want) = (seen(clock.weather), seen(want));
     // Small steps, for they are dear; but the last one is taken.
     let drifts = now.as_ref().is_some_and(|n| {
-        let gap = n.weather.gap(&clock.weather);
-        gap > 0.008 || gap > 0.0 && clock.weather == want
+        let gap = n.weather.gap(&weather);
+        gap > 0.008 || gap > 0.0 && weather == want
     });
     let stale = now.as_ref().is_none_or(|n| {
         let gap = ((n.hour - clock.hour + 36.0).rem_euclid(24.0) - 12.0).abs();
         n.day != clock.day || gap > 0.0 && (clock.towards.is_some() || gap > 24.0 * STEP / (clock.minutes.max(0.01) * 60.0) || clock.minutes == 0.0)
     }) || area.is_changed() || drifts;
-    if stale {
+    if stale || turned {
         super::wind::blow(clock.weather.blows());
         let jump = now.is_none_or(|n| (n.day - clock.day).abs() > 1 || (n.day != clock.day && (4.0..20.0).contains(&clock.hour)) || ((n.hour - clock.hour + 36.0).rem_euclid(24.0) - 12.0).abs() > 0.05);
-        commands.insert_resource(Now { rush: jump || clock.towards.is_some() || drifts && cfg!(feature = "autotest") || area.is_changed(), ..Now::at(clock.day, clock.hour, clock.weather, &area) });
+        let mut next = Now::at(clock.day, clock.hour, weather, &area);
+        if no_haze {
+            (next.sky.haze, next.sky.mist) = (next.sky.haze * 0.02, next.sky.mist * 0.02);
+        }
+        commands.insert_resource(Now { rush: jump || turned || clock.towards.is_some() || drifts && cfg!(feature = "autotest") || area.is_changed(), ..next });
     }
     if (t - *told).abs() > 0.5 {
         *told = t;

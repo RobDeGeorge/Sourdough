@@ -21,6 +21,7 @@ use bevy::transform::TransformSystems;
 
 use super::portal::{HALF, Portal, Way};
 use super::water::{Sea, so_deep};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::{CameraSystems, PlayerCamera};
 use crate::state::AppState;
@@ -124,7 +125,7 @@ fn set_up(
     for i in 0..2 {
         let seen = images.add(picture(UVec2::new(960, 540)));
         let mut eye = commands.spawn((
-            InArea,
+            (InArea, Layer::Things),
             Eye(i),
             Camera3d::default(),
             Camera { order: -10 + i as isize, is_active: false, ..default() },
@@ -153,7 +154,7 @@ fn set_up(
             eye.insert(NoIndirectDrawing);
         }
         let rim = COLOURS[i].extend(0.0);
-        commands.spawn((InArea, Opening(i), Mesh3d(sheet.clone()), MeshMaterial3d(paints.add(PortalMaterial { rim, seen })), NotShadowCaster, Visibility::Hidden));
+        commands.spawn(((InArea, Layer::Things), Opening(i), Mesh3d(sheet.clone()), MeshMaterial3d(paints.add(PortalMaterial { rim, seen })), NotShadowCaster, Visibility::Hidden));
     }
 }
 

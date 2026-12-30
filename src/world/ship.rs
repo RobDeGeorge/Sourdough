@@ -23,6 +23,7 @@ use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::water::Sea;
 use super::{Dust, Splash, Spray, Stir, pseudo_rand};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::{ToGame, ToUi};
@@ -281,7 +282,7 @@ fn launch(
 
     let ship = commands
         .spawn((
-            InArea,
+            (InArea, Layer::Boats),
             Name::new("Petrel"),
             Ship { craft, home: (place, heading), hood: 0.0, high: 0.0, steep: 0.0, ashore: None, drops: 0.0, shaken: 0.0 },
             Transform::from_translation(place).with_rotation(craft.attitude()),

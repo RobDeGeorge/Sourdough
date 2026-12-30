@@ -25,6 +25,8 @@ pub enum Page {
     Keys,
     Board,
     Notes,
+    /// What we work with: `dev.rs`.
+    Dev,
 }
 
 impl Page {
@@ -34,9 +36,9 @@ impl Page {
     }
 }
 
-const PAGES: [(Page, &str); 6] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Graphics, "graphics"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes")];
+const PAGES: [(Page, &str); 7] = [(Page::Main, "menu"), (Page::Settings, "settings"), (Page::Graphics, "graphics"), (Page::Keys, "keys"), (Page::Board, "board"), (Page::Notes, "notes"), (Page::Dev, "dev")];
 
-const KEYS: [(&str, &str); 29] = [
+const KEYS: [(&str, &str); 30] = [
     ("W A S D", "Move"),
     ("Space", "Jump (up, when flying)"),
     ("F, or L", "The lamp you wear, or the ship's when aboard. Carrying something, F throws it"),
@@ -63,13 +65,14 @@ const KEYS: [(&str, &str); 29] = [
     ("V", "Aboard: see her from outside, or from the seat"),
     ("C", "Bookmark this view"),
     ("Esc", "This menu"),
-    ("1 to 6", "In the menu: its pages"),
+    ("1 to 7", "In the menu: its pages"),
+    ("F1", "The page dev: layers, time, weather, places, switches"),
     ("F11", "Full screen, or a window"),
     ("F10", "Leave the game, whatever is open"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Knob {
+pub enum Knob {
     Sensitivity,
     Fov,
     Volume,
@@ -109,18 +112,18 @@ pub fn clock(hour: f32) -> String {
 
 const DAYS: [(f32, &str); 5] = [(0.0, "Time stands still"), (12.0, "12 minutes"), (48.0, "48 minutes"), (180.0, "3 hours"), (1440.0, "A real day")];
 
-fn day_words(minutes: f32) -> String {
+pub fn day_words(minutes: f32) -> String {
     DAYS.iter().find(|(m, _)| *m == minutes).map_or_else(|| format!("{minutes} minutes"), |(_, words)| words.to_string())
 }
 
 /// The next length of a day in the list, whatever it was before.
-fn next_day(minutes: f32, on: bool) -> f32 {
+pub fn next_day(minutes: f32, on: bool) -> f32 {
     let mut lengths = DAYS.iter().map(|(m, _)| *m);
     if on { lengths.find(|m| *m > minutes).unwrap_or(DAYS[0].0) } else { lengths.rev().find(|m| *m < minutes).unwrap_or(DAYS[4].0) }
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Item {
+pub enum Item {
     Do(Act, &'static str),
     Travel { area: String, name: String },
     Slide(Knob, &'static str),
@@ -138,6 +141,9 @@ enum Item {
     Level,
     /// One of `CHOICES`.
     Graphic(usize),
+    /// A part of the page "dev", and a line of the one that is open.
+    Part { at: usize, name: String, open: bool, search: String },
+    Tool { at: usize, name: String, what: String, says: Option<String>, bar: Option<f32> },
 }
 
 /// The areas there are, and what they are called.
@@ -182,7 +188,7 @@ fn items(page: Page) -> Vec<Item> {
             Item::FullScreen,
         ],
         Page::Graphics => std::iter::once(Item::Level).chain((0..CHOICES.len()).filter(|i| CHOICES[*i].ready).map(Item::Graphic)).collect(),
-        Page::Keys | Page::Board | Page::Notes => vec![],
+        Page::Keys | Page::Board | Page::Notes | Page::Dev => vec![],
     }
 }
 
@@ -221,11 +227,13 @@ pub struct Menu {
     pub person: bool,
     /// Whether it wears the terminal look.
     terminal: bool,
+    /// Whether there is a page "dev".
+    pub dev: bool,
 }
 
 impl Default for Menu {
     fn default() -> Self {
-        Self { page: Page::Main, row: 0, items: items(Page::Main), mode: "Walk", here: String::new(), held: None, person: false, terminal: false }
+        Self { page: Page::Main, row: 0, items: items(Page::Main), mode: "Walk", here: String::new(), held: None, person: false, terminal: false, dev: false }
     }
 }
 
@@ -242,8 +250,22 @@ impl Menu {
     }
 }
 
+impl Menu {
+    /// The lines of the page "dev" as they are now.
+    pub fn put(&mut self, items: Vec<Item>) {
+        if self.items != items {
+            self.items = items;
+            self.row = self.row.min(self.items.len().saturating_sub(1));
+        }
+    }
+}
+
+/// When the lines of the page are made.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Fills;
+
 #[derive(Component)]
-struct Card;
+pub struct Card;
 #[derive(Component)]
 struct Tab(Page);
 #[derive(Component)]
@@ -322,8 +344,32 @@ impl Plugin for MenuPlugin {
             .init_resource::<tiles::Paces>()
             .add_systems(Startup, setup)
             .add_systems(Update, ((rebuild, tiles::fit, tiles::paint).chain().after(paint), tiles::remember, tiles::blur.after(super::press_keys)))
-            .add_systems(Update, (hear, sky::name, keys.before(super::press_keys), (fill, paint).chain().after(super::press_keys), speed))
+            .add_systems(Update, (hear, sky::name, keys.before(super::press_keys), (fill, paint).chain().in_set(Fills).after(super::press_keys), speed, allowed.before(super::press_keys)))
+            .add_systems(PostUpdate, follow.after(UiSystems::PostLayout).before(show_bars))
             .add_systems(PostUpdate, (mouse, wheel, show_bars).chain().after(UiSystems::PostLayout));
+    }
+}
+
+fn allowed(switches: Res<crate::switches::Switches>, mut menu: ResMut<Menu>) {
+    if menu.dev != switches.on("dev_page") {
+        menu.dev = !menu.dev;
+    }
+}
+
+/// The chosen line stays in sight on a page that is longer than its frame.
+fn follow(menu: Res<Menu>, rows: Query<(&Row, &ComputedNode, &UiGlobalTransform)>, pane: Single<(&mut ScrollPosition, &ComputedNode, &UiGlobalTransform), With<Pane>>, mut was: Local<Option<(Page, usize)>>) {
+    let now = Some((menu.page, menu.row));
+    if *was == now || menu.items.is_empty() {
+        return;
+    }
+    let (mut scroll, node, place) = pane.into_inner();
+    let Some((_, row, at)) = rows.iter().find(|(row, node, _)| row.0 == menu.row && !node.is_empty()) else { return };
+    *was = now;
+    let off = at.translation.y - place.translation.y;
+    let (above, below) = (off - row.size.y / 2.0 + node.size.y / 2.0, off + row.size.y / 2.0 - node.size.y / 2.0);
+    let by = if above < 0.0 { above } else { below.max(0.0) };
+    if by != 0.0 {
+        scroll.0.y = (scroll.0.y + by * node.inverse_scale_factor).max(0.0);
     }
 }
 
@@ -388,7 +434,7 @@ fn setup(mut commands: Commands, mut pictures: ResMut<Assets<Image>>) {
         ChildOf(card),
         BorderColor::from(rim()),
         Node { justify_content: JustifyContent::SpaceBetween, padding: UiRect::axes(px(20), px(9)), ..line(UiRect::top(px(1))) },
-        children![(Here, words("", 12.0, muted())), words("1-6 pages · arrows move · Esc resumes", 12.0, muted())],
+        children![(Here, words("", 12.0, muted())), words("1-7 pages · arrows move · Esc resumes", 12.0, muted())],
     ));
 }
 
@@ -439,6 +485,8 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
         Item::Theme => kept.theme = next_theme(&kept.theme, step >= 0.0).into(),
         Item::Level => kept.graphics.turn(step >= 0.0),
         Item::Graphic(i) => kept.graphics.step(&CHOICES[*i], step >= 0.0),
+        Item::Part { at, .. } => _ = acts.write(Act::DevPart(*at)),
+        Item::Tool { at, .. } => _ = acts.write(Act::Dev(*at, step as i32)),
     }
 }
 
@@ -476,8 +524,8 @@ fn keys(
     mut pane: Single<&mut ScrollPosition, With<Pane>>,
     mut held_since: Local<f32>,
 ) {
-    let numbers = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
-    let number = numbers.iter().position(|k| keys.just_pressed(*k)).map(|i| PAGES[i].0);
+    let numbers = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7];
+    let number = numbers.iter().position(|k| keys.just_pressed(*k)).map(|i| PAGES[i].0).filter(|page| *page != Page::Dev || menu.dev);
     if !matches!(*panel, Panel::Paused) {
         // It opens on its first page, unless another is asked for or a picture lies over it.
         if matches!(*panel, Panel::None) && (menu.page != Page::Main || menu.row != 0) {
@@ -507,7 +555,7 @@ fn keys(
     let mut step = keys.just_pressed(KeyCode::ArrowRight) as i32 - keys.just_pressed(KeyCode::ArrowLeft) as i32;
     if step != 0 {
         *held_since = now;
-    } else if now - *held_since > 0.4 && matches!(menu.items[menu.row], Item::Slide(..)) {
+    } else if now - *held_since > 0.4 && matches!(menu.items[menu.row], Item::Slide(..) | Item::Tool { bar: Some(_), .. }) {
         // Held down: twenty steps a second.
         step = keys.pressed(KeyCode::ArrowRight) as i32 - keys.pressed(KeyCode::ArrowLeft) as i32;
         *held_since += if step != 0 { 0.05 } else { 0.0 };
@@ -515,7 +563,7 @@ fn keys(
     let enter = keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]);
     let item = menu.items[menu.row].clone();
     // Left and right only move what can be moved: they never leave the menu.
-    let moves = !matches!(item, Item::Do(..) | Item::Travel { .. });
+    let moves = !matches!(item, Item::Do(..) | Item::Travel { .. } | Item::Part { .. } | Item::Tool { says: None, .. });
     if (step != 0 && moves) || (enter && !matches!(item, Item::Slide(..))) {
         use_item(&item, step as f32, &mut kept, &mut heading, now, &mut acts, &mut game);
     }
@@ -550,7 +598,7 @@ fn mouse(
     let moved = last.replace(at).is_some_and(|before| before != at);
     let click = button.just_pressed(MouseButton::Left);
     let now = time.elapsed_secs();
-    if click && let Some((tab, ..)) = tabs.iter().find(|(_, node, place)| node.contains_point(**place, at)) {
+    if click && let Some((tab, ..)) = tabs.iter().filter(|t| t.0.0 != Page::Dev || menu.dev).find(|(_, node, place)| node.contains_point(**place, at)) {
         return menu.turn_to(tab.0);
     }
     if let Some(held) = menu.held {
@@ -571,12 +619,13 @@ fn mouse(
                         kept.graphics.put(&CHOICES[i], to);
                     }
                 }
+                Item::Tool { at, bar: Some(_), .. } => _ = acts.write(Act::DevTo(at, (along.clamp(0.0, 1.0) * 1000.0) as u16)),
                 _ => {}
             }
         }
         return;
     }
-    if !(moved || click) || !pane.0.contains_point(*pane.1, at) {
+    if !(moved || click || button.just_pressed(MouseButton::Right)) || !pane.0.contains_point(*pane.1, at) {
         return;
     }
     let Some(row) = rows.iter().find(|(_, node, place)| node.contains_point(**place, at)).map(|(row, ..)| row.0) else { return };
@@ -585,8 +634,18 @@ fn mouse(
     if menu.row != row {
         menu.row = row;
     }
+    if let Item::Tool { bar, .. } = &item
+        && bar.is_none()
+    {
+        // The right button is what → is on the keys.
+        let right = button.just_pressed(MouseButton::Right);
+        if click || right {
+            use_item(&item, f32::from(right), &mut kept, &mut heading, now, &mut acts, &mut game);
+        }
+        return;
+    }
     let on_bar = bars.iter().any(|(bar, node, place)| bar.0 == row && node.contains_point(*place, at));
-    if click && (matches!(item, Item::Slide(..)) || on_bar) {
+    if click && (matches!(item, Item::Slide(..) | Item::Tool { .. }) || on_bar) {
         menu.held = on_bar.then_some(row);
     } else if click {
         use_item(&item, 1.0, &mut kept, &mut heading, now, &mut acts, &mut game);
@@ -611,8 +670,8 @@ pub fn wheel(
 }
 
 /// The lines of the page that is open.
-fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut ScrollPosition), With<Pane>>, mut shown: Local<Option<(Page, usize, Entity)>>) {
-    let now = (menu.page, menu.items.len(), pane.0);
+fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut ScrollPosition), With<Pane>>, mut shown: Local<Option<(Page, usize, Entity, usize)>>) {
+    let now = (menu.page, menu.items.len(), pane.0, menu.items.iter().filter(|i| matches!(i, Item::Tool { bar: Some(_), .. })).count());
     if shown.replace(now) == Some(now) {
         return;
     }
@@ -627,7 +686,7 @@ fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut 
         }
         let row = commands.spawn((ChildOf(into), Row(i), Node { padding: UiRect::vertical(px(5)), column_gap: px(12), flex_shrink: 0.0, ..default() })).id();
         let graphic = menu.page == Page::Graphics;
-        let setting = graphic || menu.page == Page::Settings;
+        let setting = graphic || matches!(menu.page, Page::Settings | Page::Dev);
         commands.spawn((ChildOf(row), Label(i), words("", 14.0, pearl()), wide(if setting { 215.0 } else { 600.0 })));
         if matches!(item, Item::Slide(..)) {
             commands.spawn((
@@ -734,6 +793,8 @@ fn paint(
             Item::Theme => "Theme".into(),
             Item::Level => "All of It".into(),
             Item::Graphic(i) => CHOICES[*i].name.into(),
+            Item::Part { name, .. } => name.clone(),
+            Item::Tool { name, .. } => format!("  {name}"),
         };
         let name = if menu.terminal && !matches!(item, Item::Do(..) | Item::Travel { .. }) { tiles::label(&name, here) } else { name };
         text.set_if_neq(Text(name));
@@ -754,6 +815,12 @@ fn paint(
             Some(Item::Theme) => format!("< {} >", kept.theme),
             Some(Item::Level) => format!("< {} >", kept.graphics.level.name()),
             Some(Item::Graphic(i)) => kept.graphics.words(&CHOICES[*i]),
+            Some(Item::Part { open, search, .. }) => match (open, search.as_str()) {
+                (false, _) => "+".into(),
+                (true, "") => "–".into(),
+                (true, word) => format!("with \"{word}\""),
+            },
+            Some(Item::Tool { says, .. }) => says.clone().unwrap_or_default(),
             _ => continue,
         };
         text.set_if_neq(Text(words));

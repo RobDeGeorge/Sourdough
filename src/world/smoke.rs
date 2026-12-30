@@ -18,6 +18,7 @@ use super::brook::Ponds;
 use super::origin::Origin;
 use super::tide::Tide;
 use super::{Blaze, Burst, Drips, Dust, Splash, Spray, pseudo_rand};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::motion::Motion;
 use crate::player::{Player, PlayerCamera};
@@ -202,7 +203,7 @@ fn clear_air(
     air.floor = area.def.water_level_y.unwrap_or(-1000.0);
     air.mesh = meshes.add(sheet(&[], Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::ZERO, &[]));
     commands.spawn((
-        InArea,
+        (InArea, Layer::Fire),
         NotShadowCaster,
         (NoFrustumCulling, NoAutoAabb, super::afterwards::Afterwards),
         Mesh3d(air.mesh.clone()),
