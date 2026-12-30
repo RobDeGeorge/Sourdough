@@ -41,6 +41,8 @@ pub struct Shapes {
     /// How each of `HEADS` looks with nothing on their mind: never quite the same left and right. All else is added to it.
     resting: [Shape; 3],
     feelings: [Shape; 5],
+    /// What each of `HEADS` has over and above that in a smile: behind a beard it is the cheeks and the eyes that smile.
+    smiles: [Shape; 3],
     sounds: [Shape; 3],
 }
 
@@ -63,8 +65,9 @@ impl Shapes {
             }
             shape
         };
+        let smiles = HEADS.map(|who| shape("smiles", who).map_or([(Vec3::ZERO, Vec3::ZERO); 20], strong));
         let all = |group: &str, names: &[&str]| names.iter().map(|n| shape(group, n)).collect::<Option<Vec<_>>>();
-        Some(Self { resting: all("resting", &HEADS)?.try_into().ok()?, feelings: all("expressions", &FEELINGS)?.into_iter().map(strong).collect::<Vec<_>>().try_into().ok()?, sounds: all("sounds", &SOUNDS)?.try_into().ok()? })
+        Some(Self { resting: all("resting", &HEADS)?.try_into().ok()?, feelings: all("expressions", &FEELINGS)?.into_iter().map(strong).collect::<Vec<_>>().try_into().ok()?, smiles, sounds: all("sounds", &SOUNDS)?.try_into().ok()? })
     }
 }
 
@@ -197,6 +200,7 @@ impl Face {
         for (shape, sides) in shapes.feelings.iter().zip(&self.feels) {
             add(shape, sides.map(|w| w.now()));
         }
+        add(&shapes.smiles[self.whose.min(HEADS.len() - 1)], self.feels[0].map(|w| w.now()));
         // Wide and round open the jaw themselves: the three together never more than one of them.
         let all = self.mouth.iter().sum::<f32>().max(1.0);
         for (shape, much) in shapes.sounds.iter().zip(self.mouth) {
@@ -313,6 +317,21 @@ mod tests {
             }
         }
         assert!(there.is_some_and(|t| (0.15..0.5).contains(&t)), "{there:?}");
+    }
+
+    #[test]
+    fn the_old_man_smiles_with_his_cheeks_and_keeps_his_eyes_open() {
+        let (shapes, skull) = (Shapes::read().unwrap(), skull());
+        let [mara, _, fisher] = [0, 1, 2].map(|whose| {
+            let mut face = Face { whose, ..Face::new(3) };
+            let before = face.bones(&shapes, &skull);
+            face.feel(Some(0), 1.0);
+            face.feels.iter_mut().flatten().for_each(|w| w.gone = 1.0);
+            let after = face.bones(&shapes, &skull);
+            (after[15].0.y - before[15].0.y, after[LOWS[0]].1.to_scaled_axis().x - before[LOWS[0]].1.to_scaled_axis().x)
+        });
+        assert!(fisher.0 > mara.0 + 0.003, "{fisher:?} {mara:?}");
+        assert!(fisher.1 < 0.2, "the lower lid shuts the eye: {fisher:?}");
     }
 
     #[test]

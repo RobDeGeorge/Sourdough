@@ -162,6 +162,8 @@ fn come(
     }
 }
 
+/// How much more than others each of them smiles: under a beard as thick as the old man's nobody saw it.
+const SMILES: [f32; 3] = [1.0, 1.0, 1.64];
 /// Where the mug's foot is, and where the wrists are for it.
 const MUG: Vec3 = Vec3::new(0.0, 1.13, -0.27);
 /// Where the fingers of her right hand point.
@@ -334,6 +336,11 @@ fn live(
         let left = Vec2::new((want.x - one.look.x + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI, want.y - one.look.y);
         one.face.look = left.clamp(Vec2::splat(-EYES * 1.6), Vec2::splat(EYES * 1.6));
         let mut felt = one.mood.step(there.distance(Vec3::Y * high), one.watching, one.watching && !was, dt);
+        if let Some(Some((what, much))) = &mut felt
+            && Some(*what) == feeling("smile")
+        {
+            *much = (*much * SMILES[one.whose]).min(1.0);
+        }
         if let Some((shows, much)) = told.as_ref().filter(|_| spoken_to == Some(entity)) {
             one.says = if shows == "say" { 6.0 } else { 0.0 };
             if shows != "say" {
