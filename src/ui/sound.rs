@@ -12,7 +12,7 @@ use web_audio_api::context::{AudioContext, AudioContextLatencyCategory, AudioCon
 
 use super::nature::{Foot, Knock, Takes};
 use super::synth::{Air, Engine, Synth};
-use crate::messages::{PERCHES, Perch, ToUi, Ways};
+use crate::messages::{Click, PERCHES, Perch, ToUi, Ways};
 use crate::switches::Switches;
 
 /// How loud everything is. Whoever draws the settings writes here.
@@ -24,11 +24,13 @@ pub struct Loudness {
     pub tuned: HashMap<String, f32>,
     /// Softer, while a menu lies over the world.
     pub hushed: bool,
+    /// Whether the menu is heard.
+    pub menu: bool,
 }
 
 impl Default for Loudness {
     fn default() -> Self {
-        Self { volume: 0.7, tuned: HashMap::new(), hushed: false }
+        Self { volume: 0.7, tuned: HashMap::new(), hushed: false, menu: true }
     }
 }
 
@@ -46,6 +48,8 @@ enum Say {
     Nature(Takes),
     Bench(bool),
     Swing(f32, f32),
+    Switched(&'static str, bool),
+    Click(Click),
     Loudness(Loudness),
     Hush(bool),
 }
@@ -107,6 +111,8 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
             ToUi::Splash { strength, off } => say(Say::Splash(strength, off)),
             ToUi::Happens { what, loud, off, old } => say(Say::Happens(what, loud, off, old)),
             ToUi::Knock { stone, mass, force, off, old } => say(Say::Knock(Knock { stone, mass, force, off, old })),
+            ToUi::Switched { what, on } => say(Say::Switched(what, on)),
+            ToUi::Click(kind) if loudness.menu => say(Say::Click(kind)),
             ToUi::Swing { fast, weight } => say(Say::Swing(fast, weight)),
             ToUi::Engine { power, burn, speed, near, way, aboard, inside, boost, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, aboard, inside, boost })),
             _ => {}
@@ -235,6 +241,8 @@ fn keep_playing(told: Receiver<Say>) {
                         Say::Foot(foot) => s.step(foot),
                         Say::Nature(takes) => s.nature(takes),
                         Say::Bench(on) => s.benched(on),
+                        Say::Switched(what, on) => s.switched(what, on),
+                        Say::Click(kind) => s.click(kind),
                         Say::Swing(fast, weight) => s.swing(fast, weight),
                     }
                 }

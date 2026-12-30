@@ -42,6 +42,12 @@ struct Glove {
 #[derive(Component)]
 struct Sleeve;
 
+/// A piece of the left hand on a gun: it takes hold when the gun is nearly up, and lets go first.
+#[derive(Component)]
+struct Second(Vec3);
+/// Where that hand is till then, from its grip, as the eye sees it.
+const AWAY: Vec3 = Vec3::new(-0.20, -0.45, 0.05);
+
 /// Where a glove ends, as the glove was made, and whether it is the right hand's.
 #[derive(Component)]
 struct Cuff {
@@ -100,7 +106,7 @@ impl Plugin for GlovesPlugin {
             Update,
             (
                 set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)),
-                (put_on.run_if(resource_exists::<Pairs>), show.in_set(Wears), sleeves).chain().after(Holds).run_if(in_state(AppState::Playing)),
+                (put_on.run_if(resource_exists::<Pairs>), second, show.in_set(Wears), sleeves).chain().after(Holds).run_if(in_state(AppState::Playing)),
             ),
         );
     }
@@ -151,6 +157,9 @@ fn put_on(mut commands: Commands, pairs: Res<Pairs>, meshes: Res<Assets<Mesh>>, 
         for piece in own {
             let (name, shape, paint, at) = piece;
             let mut part = commands.spawn((Name::new(format!("{}_Glove", carried.name)), Mesh3d(shape.clone()), MeshMaterial3d(paint.clone()), *at, NotShadowCaster, ChildOf(hands)));
+            if name.starts_with("Hand_L_") {
+                part.insert(Second(at.translation));
+            }
             // First the glove, then its sleeve: `models/hands`.
             if let Some(glove) = before.filter(|b| b.0 == *name) {
                 part.insert(Sleeve);
@@ -159,6 +168,22 @@ fn put_on(mut commands: Commands, pairs: Res<Pairs>, meshes: Res<Assets<Mesh>>, 
                 }
             }
             before = Some(piece);
+        }
+    }
+}
+
+fn second(
+    camera: Single<&Transform, (With<PlayerCamera>, Without<Second>)>,
+    things: Query<(&Carried, &Transform), Without<Second>>,
+    gloves: Query<&ChildOf, With<Glove>>,
+    mut pieces: Query<(&ChildOf, &Second, &mut Transform)>,
+) {
+    for (of, second, mut at) in &mut pieces {
+        let Some((thing, tool)) = gloves.get(of.parent()).ok().and_then(|g| things.get(g.parent()).ok()).filter(|(t, _)| t.place == Place::Hand) else { continue };
+        let away = thing.draw.lets_go();
+        let to = second.0 + if away > 0.0 { tool.rotation.inverse() * (camera.rotation * AWAY) * away } else { Vec3::ZERO };
+        if at.translation != to {
+            at.translation = to;
         }
     }
 }
@@ -175,9 +200,15 @@ fn show(
         let held = things.get(of.parent()).ok().filter(|(t, _)| t.place == Place::Hand);
         let was = *seen;
         seen.set_if_neq(if held.is_some() { Visibility::Inherited } else { Visibility::Hidden });
-        let (Some((_, tool)), Some(arm)) = (held, glove.arm) else { continue };
+        let Some((thing, tool)) = held else { continue };
         let back = camera.rotation.inverse();
         let tool = Transform { translation: back * (tool.translation - camera.translation), rotation: back * tool.rotation, scale: Vec3::ONE };
+        // On its way to a thing on its peg, or back from there, the hand is by itself.
+        let off = thing.draw.hand().map_or(Vec3::ZERO, |hand| tool.rotation.inverse() * (hand - tool.translation));
+        if at.translation != off {
+            at.translation = off;
+        }
+        let Some(arm) = glove.arm else { continue };
         if let Some(to) = wants(&tool, arm) {
             // At once when it is taken up, else quickly: a hand does not jump.
             let k = if was == Visibility::Hidden { 1.0 } else { 1.0 - (-35.0 * time.delta_secs()).exp() };
