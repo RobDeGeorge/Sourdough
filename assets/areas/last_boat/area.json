@@ -1,0 +1,32 @@
+{
+ "name": "Last Boat",
+ "water_level_y": 0,
+ "edge_margin": 0.8,
+ "own_body": false,
+ "hour": 23,
+ "look": {
+  "lamp_glow": 0.006,
+  "haze": 0.003
+ },
+ "house": {
+  "middle": [
+   0,
+   0
+  ],
+  "turn": 0,
+  "size": [
+   30,
+   25
+  ],
+  "floor": 1.5,
+  "ceiling": 6.15,
+  "rooms": [
+   [
+    0,
+    30,
+    0,
+    25
+   ]
+  ]
+ }
+}

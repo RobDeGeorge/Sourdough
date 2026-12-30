@@ -55,6 +55,8 @@ mod indoors;
 mod lab;
 mod cellar;
 pub mod lamps;
+#[cfg(not(target_arch = "wasm32"))]
+mod last_boat;
 pub mod lights;
 pub mod loose;
 #[cfg(not(target_arch = "wasm32"))]
@@ -171,6 +173,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(indoors::IndoorsPlugin);
         app.add_plugins(lights::LightsPlugin);
         app.add_plugins(lamps::LampsPlugin);
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_plugins(last_boat::LastBoatPlugin);
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);

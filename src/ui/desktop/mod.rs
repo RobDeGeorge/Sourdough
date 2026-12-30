@@ -29,6 +29,7 @@ mod place;
 mod rate;
 mod skin;
 mod sky;
+mod slip;
 mod someone;
 mod studio;
 mod talk;
@@ -99,7 +100,7 @@ impl Plugin for DesktopUiPlugin {
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
             .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, (place::PlacePlugin, rate::RatePlugin, waves::WavesPlugin), studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
-            .add_plugins(build::BuildPlugin)
+            .add_plugins((build::BuildPlugin, slip::SlipPlugin))
             .add_plugins((figure::FigurePlugin, maker::MakerPlugin, whole::WholePlugin))
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.

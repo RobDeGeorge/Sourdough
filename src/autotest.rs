@@ -69,6 +69,9 @@ struct Leg {
     /// Before that, pick up what we are looking at.
     #[serde(default)]
     grab: bool,
+    /// On arrival, let go of what one carries, looking at `look`.
+    #[serde(default)]
+    put_down: bool,
     /// Sprint there, and press these as each point is passed: `["jump", [x, z]]` or `["crouch", [x, z]]`.
     #[serde(default)]
     sprint: Option<Vec<(String, [f32; 2])>>,
@@ -981,7 +984,7 @@ fn drive(
             intent.look_towards(motion.pos + Vec3::Y * 0.75, first.map_or(look.into(), |t| t + Vec3::Y * 0.1));
         }
         let start = if leg.grab { THROW_FRAME + GRAB_TIME } else { THROW_FRAME };
-        intent.grab = leg.grab && *frames == start - 2;
+        intent.grab = leg.grab && *frames == start - 2 || leg.put_down && *frames == SETTLE_FRAMES; // once what one carries hangs still
         intent.throw = leg.throw && leg.grab && *frames == THROW_FRAME;
         intent.pebble = leg.throw && !leg.grab && *frames == THROW_FRAME;
         if leg.press && *frames == SETTLE_FRAMES - 5 {
@@ -1182,5 +1185,5 @@ fn drive(
     run.presses = (0, false);
     run.heard.clear();
     asks.write_batch(leg.ask.iter().cloned());
-    run.settling = Some(if leg.grab { THROW_FRAME + GRAB_TIME } else if leg.throw || leg.moves.is_some() { THROW_FRAME + 1 } else if leg.climb { CLIMB_FRAMES } else { SETTLE_FRAMES });
+    run.settling = Some(if leg.grab { THROW_FRAME + GRAB_TIME } else if leg.throw || leg.put_down || leg.moves.is_some() { THROW_FRAME + 1 } else if leg.climb { CLIMB_FRAMES } else { SETTLE_FRAMES });
 }

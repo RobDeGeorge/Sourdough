@@ -188,7 +188,7 @@ fn room_of(drawn: vec3<f32>) -> i32 {
     let p = drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z);
     if air.house_up.z == 0.0 || p.y < air.house_up.x || p.y > air.house_up.y { return -1; }
     let off = vec2<f32>(p.x - air.house.x, air.house.y - p.z);
-    if dot(off, off) > 100.0 { return -1; }
+    if dot(off, off) > 400.0 { return -1; }
     let at = vec2<f32>(off.x * air.house.z + off.y * air.house.w, off.y * air.house.z - off.x * air.house.w);
     for (var i = 0; i < 6; i++) {
         let r = air.rooms[i];

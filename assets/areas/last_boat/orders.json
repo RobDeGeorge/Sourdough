@@ -1,0 +1,99 @@
+{
+ "_about": "What the boat wants, order by order: src/world/last_boat.rs. Change a number and start the game again; nothing is compiled. scripts/last_boat/build.mjs writes this file.",
+ "pallet": {
+  "middle": [
+   9,
+   2.4000000000000004,
+   0
+  ],
+  "half": [
+   1.24,
+   0.75,
+   1.22
+  ]
+ },
+ "wrong": 8,
+ "item": 10,
+ "second": 1,
+ "says": {
+  "Stock_corn_flakes": "Heartwood corn flakes",
+  "Stock_milk": "Yellow milk carton",
+  "Stock_orange_juice": "Orange juice",
+  "Stock_green_kettle": "Green kettle",
+  "Stock_teapot": "White teapot",
+  "Stock_bread_book": "The World of Bread (book)",
+  "Stock_tire": "Car tire",
+  "Stock_hammer": "Claw hammer",
+  "Stock_vise": "Blue bench vise",
+  "Stock_extinguisher": "Fire extinguisher",
+  "Stock_headphones": "Headphones",
+  "Stock_puzzle_cube": "Puzzle cube",
+  "Stock_alarm_clock": "Brass alarm clock",
+  "Stock_nvidia_cube": "NVIDIA cube",
+  "Stock_chips": "Bag of red chips",
+  "Stock_sourdough": "Round sourdough loaf",
+  "Stock_tin_loaf": "Tin-baked sourdough",
+  "Stock_tomato_soup": "Blue can of tomato soup",
+  "Stock_frying_pan": "Green frying pan",
+  "Stock_toaster": "Toaster",
+  "Stock_berry_cereal": "WildBerry cereal",
+  "Stock_noodle_soup": "Chicken noodle soup",
+  "Stock_ketchup": "Ketchup",
+  "Stock_black_kettle": "Black kettle",
+  "Stock_mallet": "Rubber mallet",
+  "Stock_paddle": "Table tennis bat",
+  "Stock_wheel": "Steering wheel"
+ },
+ "orders": [
+  {
+   "name": "Breakfast for the crew",
+   "seconds": 90,
+   "items": [
+    "Stock_corn_flakes",
+    "Stock_milk",
+    "Stock_orange_juice"
+   ]
+  },
+  {
+   "name": "Tea for two",
+   "seconds": 90,
+   "items": [
+    "Stock_green_kettle",
+    "Stock_teapot",
+    "Stock_bread_book"
+   ]
+  },
+  {
+   "name": "The engine room",
+   "seconds": 110,
+   "items": [
+    "Stock_hammer",
+    "Stock_tire",
+    "Stock_vise",
+    "Stock_extinguisher"
+   ]
+  },
+  {
+   "name": "The night watch",
+   "seconds": 120,
+   "items": [
+    "Stock_headphones",
+    "Stock_puzzle_cube",
+    "Stock_alarm_clock",
+    "Stock_nvidia_cube",
+    "Stock_chips"
+   ]
+  },
+  {
+   "name": "Sourdough, or no breakfast",
+   "seconds": 130,
+   "items": [
+    "Stock_sourdough",
+    "Stock_tin_loaf",
+    "Stock_tomato_soup",
+    "Stock_frying_pan",
+    "Stock_toaster"
+   ]
+  }
+ ]
+}

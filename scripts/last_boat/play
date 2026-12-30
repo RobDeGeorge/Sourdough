@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Plays Last Boat: scripts/last_boat/play. The first time the whole game is compiled, which takes a while.
+set -eu
+cd "$(dirname "$0")/../.."
+MINDTIDE_AREA=last_boat exec cargo run --release

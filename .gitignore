@@ -22,3 +22,5 @@ assets/areas/*/tiles/
 /assets/areas/island_cove/
 # the kitchen of one house: names, addresses, folders
 /kitchen/settings.json
+scripts/last_boat/node_modules
+scripts/last_boat/package-lock.json

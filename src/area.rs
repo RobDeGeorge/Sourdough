@@ -75,6 +75,16 @@ pub struct AreaDef {
     /// Where the ship stands: `src/world/ship.rs`.
     #[serde(default)]
     pub ship: Option<ShipDef>,
+    /// Here it is always this hour, in quiet weather. The player's own clock goes on meanwhile.
+    #[serde(default)]
+    pub hour: Option<f32>,
+    /// Whether one sees one's own body here, where the switch `own_body` is on.
+    #[serde(default = "yes")]
+    pub own_body: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl AreaDef {

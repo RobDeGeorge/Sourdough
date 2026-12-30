@@ -568,7 +568,7 @@ fn comb(mut wolf: ResMut<Wolf>, assets: Res<AssetServer>, mut images: ResMut<Ass
 }
 
 /// Adds each picture at half the size behind the one before, down to a single dot, and says how many there are.
-fn smaller(data: &mut Vec<u8>, mut wide: usize, mut high: usize) -> u32 {
+pub(super) fn smaller(data: &mut Vec<u8>, mut wide: usize, mut high: usize) -> u32 {
     let mut last: Vec<[f32; 4]> = data.chunks_exact(4).map(|p| [0, 1, 2, 3].map(|k| p[k] as f32 / 255.0)).collect();
     let cover = last.iter().filter(|p| p[3] > 0.5).count() as f32 / last.len() as f32;
     let mut levels = 1;

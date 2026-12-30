@@ -179,6 +179,22 @@ pub struct Perch {
     pub hush: f32,
 }
 
+/// The slip of paper with one order on it, in Last Boat.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Slip {
+    pub title: String,
+    /// Under the title: what to do, or how it went.
+    pub says: String,
+    /// Seconds left, where a clock runs.
+    pub left: Option<u32>,
+    /// What is wanted, whether it is there, and which way to look for it.
+    pub lines: Vec<(String, bool, String)>,
+    pub score: u32,
+    pub best: u32,
+    /// The shift is over: R begins another.
+    pub over: bool,
+}
+
 /// Game -> interface.
 #[derive(Message, Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -190,6 +206,9 @@ pub enum ToUi {
     /// Which ways all sounds near here take to the ear, twenty times a second; none when that is switched off.
     #[serde(skip)]
     Ways(Option<Ways>),
+    /// What the boat still wants, in Last Boat: `world/last_boat.rs`.
+    #[serde(skip)]
+    Slip(Slip),
     /// Leaving wherever this was and loading `area`.
     Arriving { area: String },
     /// The world is ready to walk in.

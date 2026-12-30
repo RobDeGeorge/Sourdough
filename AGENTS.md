@@ -310,6 +310,7 @@ the world looks wrong: look at `target/shots/`.
 | `src/world/moons.rs` | where the two moons are on any night, their phases and eclipses. `sky.wesl` draws them and the dust along their path |
 | `assets/shaders/cloud.wesl` | where the clouds are, for the sky and for the stars behind them. How much cloud: `clouds` in `Look` |
 | `src/world/smoke.rs`, `fire.rs`, `wind.rs` | smoke, sparks, spray, flames, and the wind that moves them |
+| `src/world/last_boat.rs`, `src/ui/desktop/slip.rs` | the small game Last Boat, only in the area `last_boat`: `scripts/last_boat/README.md` |
 | `src/world/day.rs` | the clock: what every hour looks like, sun, moons, when lamps burn |
 | `src/world/grass.rs`, `herbs.rs` | turf, tussocks of marram, mallow, chickweed and straw, grown on the ground when an area is built |
 | `src/world/mullein.rs` | the shape and colours of mullein, tall in the meadow; `mulleins` in `grass.rs` says where it stands |

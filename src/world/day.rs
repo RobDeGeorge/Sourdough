@@ -444,6 +444,13 @@ fn run_clock(
             clock.towards = None;
         }
     }
+    if let Some(hour) = area.def.hour {
+        if now.is_none_or(|n| n.hour != hour) || area.is_changed() {
+            super::wind::blow(Weather::default().blows());
+            commands.insert_resource(Now { rush: true, ..Now::at(0, hour, Weather::default(), &area) });
+        }
+        return;
+    }
     let t = time.elapsed_secs();
     let want = if switches.on("weather") { clock.asked.unwrap_or_else(|| Weather::at(moons::since(clock.day, clock.hour), clock.hour)) } else { Weather::default() };
     let want = if switches.on("rain") { want } else { want.without_rain() };

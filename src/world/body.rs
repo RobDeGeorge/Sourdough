@@ -135,7 +135,7 @@ fn hang(
     was: Query<(Entity, Has<Old>), Or<(With<Bone>, With<Flesh>)>>,
     (mut meshes, mut painted, mut binds): (ResMut<Assets<Mesh>>, ResMut<Assets<Painted>>, ResMut<Assets<SkinnedMeshInverseBindposes>>),
 ) {
-    let on = switches.on("own_body");
+    let on = switches.on("own_body") && area.def.own_body;
     for (e, old) in &was {
         // What could be seen until now stays until the new one can: of the last two, one. What never was goes at once.
         if !on || old == shown.whole {
