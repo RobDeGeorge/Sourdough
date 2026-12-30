@@ -120,6 +120,8 @@ pub struct Hunt {
     pub driven: bool,
     /// Seconds until he can bite again.
     wait: f32,
+    /// Whether he was after them a moment ago.
+    began: bool,
     /// He is on the hunt just now.
     pub near: bool,
 }
@@ -451,6 +453,29 @@ impl He {
         }
         let by = (facing(look) - self.faces + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         self.faces += by.clamp(-turn * dt, turn * dt);
+    }
+
+    /// Out of the dark behind their back, wherever they are: a hunt needs no trees. Whether he found a place.
+    fn ambush(&mut self, woods: &impl Woods, trunks: &[Trunk], prey: &Prey) -> bool {
+        let back = -prey.looks.xz().normalize_or(Vec2::X);
+        for k in 0..12 {
+            // Straight behind first, and then ever further round to either side.
+            let turn = (k / 2) as f32 * 0.32 * if k % 2 == 0 { 1.0 } else { -1.0 };
+            let at = prey.eye.xz() + Vec2::from_angle(turn).rotate(back) * (30.0 + 14.0 * self.luck());
+            let Some(high) = woods.ground(at) else { continue };
+            if (high - prey.eye.y).abs() > 14.0 || trunks.iter().any(|t| t.at.distance(at) < t.wide + 0.6) {
+                continue;
+            }
+            self.at = Vec3::new(at.x, high, at.y);
+            if self.shows(woods, trunks, prey) {
+                continue;
+            }
+            self.faces = facing(prey.eye.xz() - at);
+            (self.here, self.seen, self.stared, self.blind, self.stuck, self.speed, self.off, self.unseen) = default();
+            self.does = Does::Hunts;
+            return true;
+        }
+        false
     }
 
     /// One moment of a hunt. Whether he bites.
@@ -843,9 +868,19 @@ fn live(
         return;
     }
     if hunt.on {
+        // When it begins he is not far.
+        if !std::mem::replace(&mut hunt.began, true) && let Does::Away(wait) = &mut wolf.he.does {
+            *wait = wait.min(6.0);
+        }
         match wolf.he.does {
             // Not for minutes, as he else would.
             Does::Away(wait) if wait > hunt.respite => wolf.he.does = Does::Away(hunt.respite),
+            Does::Away(wait) if wait <= dt * 2.0 && outside && !hunt.safe => {
+                let Wolf { he, trunks, .. } = &mut *wolf;
+                if he.ambush(&woods, trunks, &prey) {
+                    howls.write(Howl { at: he.at });
+                }
+            }
             // He shows himself for a moment before he comes.
             Does::Watches | Does::Goes(_) if wolf.he.here > 2.5 && !hunt.safe => {
                 wolf.he.does = Does::Hunts;
@@ -856,6 +891,7 @@ fn live(
     } else if wolf.he.does == Does::Hunts {
         wolf.he.does = Does::Leaves(true);
     }
+    hunt.began &= hunt.on;
     hunt.near = wolf.he.does == Does::Hunts;
     if hunt.near {
         if wolf.he.hunts(&woods, &wolf.trunks, &prey, &mut hunt, dt) {
@@ -1051,6 +1087,23 @@ mod tests {
     }
 
     const DT: f32 = 1.0 / 60.0;
+
+    #[test]
+    fn a_hunt_needs_no_trees_and_ends_at_the_fire() {
+        let mut he = He::new(0.0);
+        let open = prey(0.0, 0.0, Vec3::NEG_X);
+        assert!(he.ambush(&Slope, &[], &open));
+        assert!((25.0..50.0).contains(&he.at.distance(open.eye)) && !he.shows(&Slope, &[], &open));
+        let mut hunt = Hunt { on: true, pace: 6.0, ..default() };
+        let bites = (0..900).filter(|_| he.hunts(&Slope, &[], &open, &mut hunt, DT)).count();
+        assert!((2..8).contains(&bites), "{bites} in fifteen seconds");
+        // Struck, he stands; by the fire he gives up.
+        hunt.dazed = 1.0;
+        assert!((0..50).all(|_| !he.hunts(&Slope, &[], &open, &mut hunt, DT)));
+        hunt.safe = true;
+        assert!(!he.hunts(&Slope, &[], &open, &mut hunt, DT));
+        assert_eq!(he.does, Does::Leaves(true));
+    }
 
     #[test]
     fn he_comes_behind_ones_back_watches_and_flees() {

@@ -15,11 +15,12 @@ use std::time::Duration;
 use super::rules::{End, Event, Phase};
 use super::{BESIDE_THE_FIRE, DOCK, Find, Game, Happened, OIL_ROOM, ToLay, What, Wish};
 use crate::messages::ToGame;
+use crate::player::{IntentSystems, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::world::lamps::{ByHand, GREAT};
 use crate::world::offscreen::Picture;
 use crate::world::painted::Painted;
-use crate::world::werewolf::{Bite, Hunt};
+use crate::world::werewolf::{Bite, Hunt, Whereabouts};
 
 pub struct BotPlugin;
 
@@ -46,8 +47,9 @@ impl Plugin for BotPlugin {
             bites: 0,
             hunts: 0,
             hunted: false,
+            swings: false,
             shots: vec![],
-        }).add_systems(Update, play.run_if(in_state(AppState::Playing)));
+        }).add_systems(Update, play.run_if(in_state(AppState::Playing))).add_systems(PreUpdate, swing.after(IntentSystems));
     }
 }
 
@@ -73,7 +75,13 @@ struct Bot {
     bites: u32,
     hunts: u32,
     hunted: bool,
+    swings: bool,
     shots: Vec<String>,
+}
+
+/// The left button, as long as the wolf is in reach.
+fn swing(bot: Res<Bot>, mut intent: ResMut<PlayerIntent>) {
+    intent.use_hand |= bot.swings;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -82,7 +90,7 @@ fn play(
     time: Res<Time>,
     mut bot: ResMut<Bot>,
     game: Res<Game>,
-    (lay, hunt, picture): (Res<ToLay>, Res<Hunt>, Option<Res<Picture>>),
+    (lay, hunt, picture, he, eye): (Res<ToLay>, Res<Hunt>, Option<Res<Picture>>, Whereabouts, Single<&Transform, With<PlayerCamera>>),
     finds: Query<&Find>,
     mut wish: ResMut<Wish>,
     mut hand: ResMut<ByHand>,
@@ -103,6 +111,12 @@ fn play(
     bot.bites += bites.read().count() as u32;
     bot.hunts += (hunt.near && !bot.hunted) as u32;
     bot.hunted = hunt.near;
+    // The third night it lets itself be bitten, the fourth it fights.
+    let wolf = he.now().filter(|at| hunt.near && run.night == 4 && at.distance(eye.translation) < 4.5);
+    bot.swings = wolf.is_some();
+    if wolf.is_some() {
+        bot.wait = bot.wait.min(0.15);
+    }
     for Happened(event) in happened.read() {
         println!("{:6.0} s  night {}  {event:?}  oil {:.0} health {:.0}", bot.all, run.night, run.oil, run.health);
         match event {
@@ -150,7 +164,15 @@ fn play(
         Phase::Day | Phase::Night if bot.idle => {}
         Phase::Day | Phase::Night => {
             let next = |what: What| finds.iter().find(|f| f.what == what).map(|f| f.foot);
-            let goes = if let Some(at) = next(What::Castaway) {
+            let waits = run.phase == Phase::Night && (3..5).contains(&run.night) && run.into < 75.0;
+            if let Some(wolf) = wolf {
+                stand(eye.translation.xz(), wolf + Vec3::Y);
+                bot.wait = 0.3;
+                return;
+            }
+            let goes = if waits {
+                Vec3::new(30.0, 0.0, 45.0)
+            } else if let Some(at) = next(What::Castaway) {
                 at
             } else if run.flasks == run.carries() && run.oil < 50.0 {
                 Vec3::new(OIL_ROOM.0.x, 0.0, OIL_ROOM.0.y)
@@ -170,8 +192,8 @@ fn play(
         }
         Phase::Leaving => stand(DOCK.xz(), light),
         Phase::Over(end) => {
-            println!("over after {:.1} min: {end:?}, {} saved, {} lost, {} rescued, {} pages, {} falls, {} hunts, {} bites, {} points, {}", bot.all / 60.0, run.saved, run.lost, run.rescued, run.pages, run.falls, bot.hunts, bot.bites, run.score(), run.rank());
-            let well = if bot.idle { end == End::Dismissed } else { end == End::Relieved && run.pages == super::PAGES && run.rescued > 0 && bot.hunts > 0 && bot.all > 1800.0 };
+            println!("over after {:.1} min: {end:?}, {} saved, {} lost, {} rescued, {} pages, {} falls, {} hunts, {} bites, driven off {}, {} points, {}", bot.all / 60.0, run.saved, run.lost, run.rescued, run.pages, run.falls, bot.hunts, bot.bites, game.drove, run.score(), run.rank());
+            let well = if bot.idle { end == End::Dismissed } else { end == End::Relieved && run.pages == super::PAGES && run.rescued > 0 && bot.hunts > 0 && bot.bites > 0 && game.drove > 0 && bot.all > 1800.0 };
             exit.write(if well { AppExit::Success } else { AppExit::error() });
         }
     }

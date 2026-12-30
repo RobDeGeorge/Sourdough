@@ -68,6 +68,8 @@ struct Game {
     reading: Option<u8>,
     given: bool,
     blows: u8,
+    /// How often the wolf was driven off.
+    drove: u32,
     /// Seconds until the next blow counts.
     swung: f32,
     /// How red the edges are from a bite.
@@ -82,7 +84,7 @@ struct Game {
 
 impl Game {
     fn new(seed: u32) -> Self {
-        Self { run: Run::new(seed), reading: None, given: false, blows: 0, swung: 0.0, hurt: 0.0, best: best(), runs: true, fresh: true, haste: haste() }
+        Self { run: Run::new(seed), reading: None, given: false, blows: 0, drove: 0, swung: 0.0, hurt: 0.0, best: best(), runs: true, fresh: true, haste: haste() }
     }
 }
 
@@ -539,6 +541,7 @@ fn strike(
     if game.blows >= game.run.blows() {
         hunt.driven = true;
         game.blows = 0;
+        game.drove += 1;
         news.say("The wolf has had enough, for now");
     }
 }
