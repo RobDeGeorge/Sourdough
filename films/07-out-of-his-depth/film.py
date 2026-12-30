@@ -37,7 +37,7 @@ f.shot("pod", s, [[0, -28.4, -7.7, -95.6], [s, -28.6, -7.9, -95.9]], [[0, -30.1,
        robots=[dict(stands=[[0, -30.2, -8.9, -99.0, 205]], fire=1.5, steps=0, **REST, bends=dict(Head=[[0, 0, 0, 0], [1.2, 0, 0, 0], [2.2, 0.75, 0.2, 0], [s, 0.7, -0.4, 0]]))],
        lamps=[lamp([[0, -30.2, -8.9, -99.0]], 40000)], gain=1.0)
 s = 5 * B
-f.shot("over", s, [[0, -30.2, -7.2, -98.0], [s, -30.2, -7.0, -98.0]], [0, 0, 0], at_on="pod", hour=17.0, fov=[[0, 34], [s, 24]], exposure=0.6, **look, calls=["pod"], settle=1.2, gain=1.0)
+f.shot("over", s, [[0, 4.2, -2.6, 3.0], [s, 3.0, -2.2, 3.6]], [0, 0, 0], eye_on="pod", at_on="pod", hour=17.0, fov=54, exposure=0.6, **look, calls=["pod"], settle=1.2, gain=1.0)
 # 4. One does not touch those.
 s = 8 * B
 f.shot("jelly", s, [[0, -9.6, -3.1, -43.6], [s, -9.1, -3.2, -43.0]], [[0, -7.9, -3.15, -40.2]], hour=21.5, fov=50, exposure=1.0, **look, jellies=[-7.8, -40.6, 2.6, 2069.0], settle=0.6,
