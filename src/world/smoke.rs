@@ -18,6 +18,7 @@ use super::brook::Ponds;
 use super::origin::Origin;
 use super::tide::Tide;
 use super::{Blaze, Burst, Drips, Dust, Splash, Spray, pseudo_rand};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::motion::Motion;
 use crate::player::{Player, PlayerCamera};
@@ -48,6 +49,11 @@ enum Kind {
     Drop,
     Mist,
     Fly,
+    /// Under water.
+    Bubble,
+    /// Of a wreck.
+    Flame,
+    Soot,
 }
 
 #[derive(Clone, Copy)]
@@ -147,7 +153,7 @@ impl Plugin for SmokePlugin {
         app.init_resource::<Airborne>()
             .add_plugins(MaterialPlugin::<SmokeMaterial>::default())
             .add_systems(OnEnter(AppState::Building), clear_air)
-            .add_systems(Update, (tint.run_if(resource_exists::<Now>), take_up, splash, dust, shower, drift, mix, deflect, flit, draw).chain());
+            .add_systems(Update, (tint.run_if(resource_exists::<Now>), take_up, splash, fizz, billow, dust, shower, drift, mix, deflect, flit, draw).chain());
     }
 }
 
@@ -202,7 +208,7 @@ fn clear_air(
     air.floor = area.def.water_level_y.unwrap_or(-1000.0);
     air.mesh = meshes.add(sheet(&[], Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::ZERO, &[]));
     commands.spawn((
-        InArea,
+        (InArea, Layer::Fire),
         NotShadowCaster,
         (NoFrustumCulling, NoAutoAabb, super::afterwards::Afterwards),
         Mesh3d(air.mesh.clone()),
@@ -321,6 +327,49 @@ fn dust(mut dusts: MessageReader<Dust>, mut air: ResMut<Airborne>) {
     }
 }
 
+fn fizz(mut bubbles: MessageReader<super::Bubbles>, mut air: ResMut<Airborne>) {
+    for some in bubbles.read() {
+        for _ in 0..some.count {
+            air.count = air.count.wrapping_add(1);
+            let seed = air.count.wrapping_mul(97);
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            let off = Vec3::new(r(0) - 0.5, r(1) - 0.5, r(2) - 0.5) * 2.0;
+            // One in four is a whole cloud of tiny ones.
+            let cloud = r(3) < 0.25;
+            air.bits.push(Bit {
+                kind: Kind::Bubble,
+                pos: some.at + off * some.wide,
+                vel: some.push * (0.6 + 0.6 * r(4)) + off * 0.5,
+                life: if cloud { 0.9 + 0.8 * r(5) } else { 1.6 + 2.0 * r(5) },
+                size: if cloud { 0.14 + 0.16 * r(6) } else { 0.008 + 0.022 * r(6) * r(6) },
+                seed,
+                ..Bit::NONE
+            });
+        }
+    }
+}
+
+fn billow(mut fumes: MessageReader<super::Fumes>, mut air: ResMut<Airborne>) {
+    for some in fumes.read() {
+        for _ in 0..some.count {
+            air.count = air.count.wrapping_add(1);
+            let seed = air.count.wrapping_mul(97);
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            let off = Vec3::new(r(0) - 0.5, r(1) - 0.5, r(2) - 0.5) * 2.0;
+            air.bits.push(Bit {
+                kind: if some.fire { Kind::Flame } else { Kind::Soot },
+                pos: some.at + off * some.wide,
+                vel: some.push * (0.7 + 0.6 * r(3)) + off * (0.4 + some.push.length() * 0.10),
+                heat: 1.0,
+                life: if some.fire { 0.35 + 0.45 * r(4) } else { 4.0 + 4.0 * r(4) },
+                size: some.size * (0.7 + 0.6 * r(5)),
+                seed,
+                ..Bit::NONE
+            });
+        }
+    }
+}
+
 fn shower(mut bursts: MessageReader<Burst>, mut air: ResMut<Airborne>) {
     for burst in bursts.read() {
         // Whatever fell knocks the smoke out of the fire in a ball.
@@ -425,6 +474,11 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
         }
         // No wind blows in a room.
         let mut around = if area.as_ref().is_some_and(|a| a.room_at(b.pos).is_some()) { Vec3::Y * 0.3 } else { wind_at(b.pos, t) };
+        if b.kind == Kind::Bubble {
+            // No wind down there: they wobble on their way up.
+            let turn = b.seed as f32 + b.age * 9.0;
+            around = Vec3::new(turn.sin(), 0.0, (turn * 0.83).cos()) * 0.12;
+        }
         if b.kind == Kind::Smoke {
             // Slow wide eddies pull the whole plume about, more as it cools.
             let (q, loose) = (b.pos * 0.55 - Vec3::Y * t * 0.55, 1.0 - 0.7 * b.heat);
@@ -434,9 +488,13 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
         let (lift, drag, cooling) = match b.kind {
             Kind::Smoke => (1.9 * b.heat, 1.3 / (1.0 + b.size), 0.36),
             Kind::Steam => (1.3 * b.heat, 1.6, 0.9),
+            Kind::Flame => (4.5 * b.heat, 1.4, 1.2),
+            Kind::Soot => (2.2 * b.heat, 1.1 / (1.0 + b.size), 0.30),
             Kind::Spark => (3.4 * b.heat - 0.9, 1.5, 0.55),
             Kind::Drop | Kind::Fly => (-9.8, 0.25, 0.0),
             Kind::Mist => (-5.0, 2.2, 0.0),
+            // Large ones climb faster: 0.4 to 1 m/s.
+            Kind::Bubble => (1.4 + (b.size * 40.0).min(2.0), 3.2, 0.0),
         };
         b.vel.y += lift * dt;
         b.vel += (around - b.vel) * (1.0 - (-drag * dt).exp());
@@ -447,11 +505,20 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
             // Mixing with clean air spreads it, fast at first.
             b.size += (0.15 * b.heat + 0.075) * dt;
         }
+        if b.kind == Kind::Soot {
+            b.size += (0.35 * b.heat + 0.16) * dt;
+        }
+        if b.kind == Kind::Flame {
+            b.size *= (0.9 * dt).exp();
+        }
         if b.kind == Kind::Steam {
             b.size += 0.06 * dt;
         }
         if b.kind == Kind::Mist {
             b.size += 0.45 * dt;
+        }
+        if b.kind == Kind::Bubble && b.size > 0.1 {
+            b.size += 0.30 * dt;
         }
     }
     if let (Some(tide), Some(area)) = (tide, area) {
@@ -479,7 +546,9 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
         if home && b.size > 0.012 && drips.0.len() < 12 {
             drips.0.push(b.pos);
         }
-        b.age < b.life && !home
+        // At the surface a bubble bursts.
+        let out = b.kind == Kind::Bubble && b.pos.y > floor(b.pos) - 0.05;
+        b.age < b.life && !home && !out
     });
     let extra = air.bits.len().saturating_sub(MOST);
     air.bits.drain(..extra);
@@ -717,6 +786,23 @@ fn sheet(bits: &[Bit], eye: Vec3, right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec
             Kind::Mist => {
                 let shown = (young * 7.0).min(1.0) * (1.0 - young).powi(2);
                 ((sky * 3.0 + Vec3::splat(0.05)).extend(0.42 * shown), right * b.size, up * b.size, 0.0)
+            }
+            Kind::Flame => {
+                let shown = (young * 10.0).min(1.0) * (1.0 - young).powf(1.3);
+                let c = Vec3::new(4.2, 1.5 * (1.0 - young) + 0.35, 0.28 * (1.0 - young));
+                (c.extend(0.55 * shown), right * b.size * 0.8, up * b.size * 1.25, 0.0)
+            }
+            Kind::Soot => {
+                let shown = (young * 8.0).min(1.0) * (1.0 - young).powf(1.2);
+                // Lit from below by its own fire while it is young.
+                let c = sky * 0.42 + Vec3::new(0.9, 0.30, 0.07) * (0.35 * (1.0 - young * 6.0).max(0.0));
+                (c.extend(0.62 * shown), right * b.size, up * b.size, 0.0)
+            }
+            Kind::Bubble => {
+                let shown = (young * 12.0).min(1.0) * (1.0 - young).sqrt();
+                let c = sky * 2.2 + Vec3::new(0.02, 0.05, 0.05);
+                let cloud = b.size > 0.1;
+                (c.extend(if cloud { 0.30 } else { 0.70 } * shown), right * b.size, up * b.size * 0.85, if cloud { 0.0 } else { 4.0 })
             }
             Kind::Drop => {
                 let way = (b.vel * 0.016).clamp_length_max(0.09) + up * b.size;

@@ -17,6 +17,7 @@ use super::painted::Painted;
 use super::origin::Origin;
 use super::tiles::{Land, Plan, Raw};
 use super::{pseudo_rand, yard};
+use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
@@ -168,7 +169,7 @@ fn settle(
             return false;
         };
         let whole = Transform::from_translation(place).with_rotation(Quat::from_rotation_y(who.turn));
-        let one = commands.spawn((InArea, Name::new(who.named), (who.switch)(), whole, Visibility::default())).id();
+        let one = commands.spawn(((InArea, Layer::People), Name::new(who.named), (who.switch)(), whole, Visibility::default())).id();
         let [wide, high, deep, back] = who.solid;
         let solid = commands.spawn((Name::new(format!("Solid_{}", who.named)), Collider::cuboid(wide, high, deep), Transform::from_xyz(0.0, high / 2.0, back), ChildOf(one))).id();
         match on {
