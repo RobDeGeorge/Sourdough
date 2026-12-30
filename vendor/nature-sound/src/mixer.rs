@@ -8,7 +8,7 @@ use crate::{
     dsp::{lerp, Drift, Lowpass, Pink, Rng, BLOCK, TAU},
     maker::Carriers,
     space::{Reverb, Space},
-    voices::{Event, CueKind, Sound, Step, Voice},
+    voices::{CueKind, Event, Guest, Sound, Step, Voice},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::{collections::VecDeque, fmt, sync::Arc};
@@ -144,6 +144,8 @@ struct Emitter {
     once: bool,
     leaving: bool,
     fresh: bool,
+    /// Silent, and nothing told of that is to come.
+    idle: bool,
     awake: bool,
     now: Aim,
     aim: Aim,
@@ -285,7 +287,17 @@ impl Control {
         }
     }
 
+    /// Takes in a sound that is made elsewhere. It goes on until it is stopped, and falls silent and begins anew by itself in
+    /// between. Its memory is freed on the game's side.
+    pub fn guest(&mut self, guest: Box<dyn Guest>, place: Place) -> Result<SoundId, PlayError> {
+        self.begin(Sound::Guest, place, false, None, Some(guest))
+    }
+
     fn start(&mut self, sound: Sound, place: Place, once: bool, first: Option<(Step, f64)>) -> Result<SoundId, PlayError> {
+        self.begin(sound, place, once, first, None)
+    }
+
+    fn begin(&mut self, sound: Sound, place: Place, once: bool, first: Option<(Step, f64)>, guest: Option<Box<dyn Guest>>) -> Result<SoundId, PlayError> {
         if self.live.len() >= self.cfg.max_sounds {
             return Err(PlayError::TooMany);
         }
@@ -299,9 +311,12 @@ impl Control {
         if let Sound::Event(e) = sound {
             voice.happen(e);
         }
+        if let Some(guest) = guest {
+            voice.hosts(guest);
+        }
         self.next += 1;
         self.live.push(id);
-        let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), ears: Ears::default(), past: [[0.0; EAR]; 2], route: None };
+        let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, idle: false, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), ears: Ears::default(), past: [[0.0; EAR]; 2], route: None };
         self.send(Command::Play(Box::new(e)));
         Ok(id)
     }
@@ -816,8 +831,9 @@ impl Mixer {
         self.order.clear();
         for (i, e) in self.emitters.iter_mut().enumerate() {
             e.aim = Aim::new(&e.place, e.sound.trim(), &self.listener, self.cfg.hearing, e.route.as_deref());
-            let idle = e.done(self.sr) && e.sound == Sound::Feet;
-            if e.aim.gain > 1e-5 && !e.leaving && !idle {
+            // asked once a block: a guest may be told of a blow at any moment, and one between two answers would be lost
+            e.idle = e.done(self.sr) && matches!(e.sound, Sound::Feet | Sound::Guest);
+            if e.aim.gain > 1e-5 && !e.leaving && !e.idle {
                 self.order.push((e.aim.gain * if e.awake { 1.4 } else { 1.0 }, i as u32));
             }
         }
@@ -847,7 +863,7 @@ impl Mixer {
                 }
                 e.fresh = false;
             }
-            if e.sound == Sound::Feet && e.done(self.sr) {
+            if e.idle {
                 e.now.gain = 0.0;
                 e.fresh = true; // so that the next step starts at full strength
                 continue;
@@ -856,6 +872,7 @@ impl Mixer {
                 if e.sound == Sound::Feet {
                     e.voice.silence(); // steps nobody could hear must not be heard later
                 }
+                e.voice.skipped();
                 e.now = Aim { gain: 0.0, ..e.aim };
                 continue;
             }

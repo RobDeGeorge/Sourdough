@@ -47,6 +47,8 @@ pub struct Craft {
     pub power: f32,
     /// 0 a glow in the nozzles, 1 the long flame of a pilot in a hurry.
     pub burn: f32,
+    /// Whether the burner is asked for: the flame itself takes a moment.
+    pub boost: bool,
     /// 0 the pods hold her up, 1 they push her along.
     pub cruise: f32,
     /// 1 when the legs are down.
@@ -115,6 +117,7 @@ impl Craft {
             up: Vec3::Y,
             power: 0.0,
             burn: 0.0,
+            boost: false,
             cruise: 0.0,
             legs: 1.0,
             sag: 0.0,
@@ -162,6 +165,7 @@ impl Craft {
         self.power += (want - self.power) * ease(if want > self.power { 2.0 } else { 1.1 }, dt);
         // The flame is there in a third of a second, and dies away softly.
         let burn = if helm.hurry && asks > 0.1 && self.footing != Footing::Ground { 1.0 } else { 0.0 };
+        self.boost = burn > 0.0;
         self.burn += (burn - self.burn) * ease(if burn > self.burn { 8.0 } else { 2.2 }, dt);
 
         let fore = self.fore();

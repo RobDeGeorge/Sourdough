@@ -16,6 +16,7 @@ use super::origin::Origin;
 use super::painted::Painted;
 use super::yard;
 use crate::area::{AreaHandles, CurrentArea, InArea, Places};
+use crate::messages::ToUi;
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
@@ -163,17 +164,23 @@ fn draught(t: f32) -> f32 {
     1.0 + 0.10 * (t * 0.9).sin() + 0.07 * (t * 2.3 + 1.0).sin() + 0.07 * (t * 9.7).sin() + 0.045 * (t * 15.1 + 2.0).sin()
 }
 
-fn breathe(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, mut coals: Query<(&Coals, &mut PointLight, &mut super::hearing::Hum, &InheritedVisibility)>, mut cones: Query<(&mut SpotLight, &InheritedVisibility, &Name)>, mut told: Local<f32>) {
+fn breathe(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, mut coals: Query<(&Coals, &mut PointLight, &mut super::hearing::Hum, &InheritedVisibility)>, mut cones: Query<(&mut SpotLight, &InheritedVisibility, &Name)>, mut told: Local<f32>, mut said: MessageReader<ToUi>, mut blown: Local<f32>) {
     if coals.is_empty() {
         return;
     }
-    let now = draught(time.elapsed_secs_wrapped());
+    // Whoever strikes the bellows blows into it: it flares, and takes some seconds to calm down.
+    if said.read().any(|s| matches!(s, ToUi::Happens { what: "bellows", .. })) {
+        *blown = 1.0;
+    }
+    *blown *= (-time.delta_secs() / 1.4).exp();
+    let calm = draught(time.elapsed_secs_wrapped());
+    let now = calm + 0.7 * *blown;
     for (mut light, shown, _) in cones.iter_mut().filter(|(_, _, name)| name.as_str() == "Forge_Glow") {
         light.intensity = if shown.get() { LIGHT.0 * now } else { 0.0 };
     }
     for (coals, mut light, mut hum, shown) in &mut coals {
         // It roars as it glows.
-        hum.loud = 0.8 * now * now;
+        hum.loud = 0.8 * calm * calm;
         light.intensity = if shown.get() { NEAR.0 * now } else { 0.0 };
         // Telling a paint anew is dear, so only when one would see it.
         if (now - *told).abs() > 0.03 {

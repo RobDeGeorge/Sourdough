@@ -56,7 +56,9 @@ pub struct Engine {
     pub speed: f32,
     pub near: f32,
     pub way: Way,
+    pub aboard: bool,
     pub inside: bool,
+    pub boost: bool,
 }
 
 struct Dice(Cell<u32>);
@@ -172,6 +174,8 @@ pub struct Synth<C: BaseAudioContext> {
     yields: [f64; 3],
     /// Those just switched off, and when they may go: `Nature::fades`.
     fading: Vec<(f64, Nature)>,
+    /// Whether the sounds of the owner's bench are wanted.
+    benched: bool,
     /// Beds that can be the engine's: all that ours is made of.
     parts: HashMap<&'static str, Rc<GainNode>>,
     pan: Option<AudioParam>,
@@ -383,6 +387,7 @@ impl<C: BaseAudioContext> Synth<C> {
             nature: None,
             yields: [0.0; 3],
             fading: Default::default(),
+            benched: false,
             parts: HashMap::new(),
             fire: Rc::new(fire),
             pan: None,
@@ -713,6 +718,9 @@ impl<C: BaseAudioContext> Synth<C> {
         }
         let Some(&(name, level, _)) = HUMS.iter().find(|h| h.0 == what) else { return };
         let mut gain = gain;
+        if name == "forge" && self.nature.as_mut().is_some_and(|n| n.bench_forge(gain, way, times(&self.told, name))) {
+            gain = 0.0;
+        }
         if let Some(nature) = self.nature.as_mut().filter(|_| name == "hull") {
             nature.hull(if self.takes.water { gain * times(&self.told, name) } else { 0.0 }, way);
             if self.takes.water {
@@ -824,7 +832,7 @@ impl<C: BaseAudioContext> Synth<C> {
     pub fn tick(&mut self, now: f64) {
         self.now = now;
         if let Some(nature) = &mut self.nature {
-            nature.tick();
+            nature.tick(now);
         }
         for i in 0..self.wanders.len() {
             if now >= self.wanders[i].next {
@@ -910,16 +918,7 @@ impl<C: BaseAudioContext> Synth<C> {
             return;
         }
         let was = std::mem::replace(&mut self.takes, takes);
-        if takes.any() != self.nature.is_some() {
-            if let Some(old) = self.nature.take() {
-                old.fades(self.now);
-                self.fading.push((self.now + GONE, old));
-            }
-            if takes.any() {
-                let seed = self.seed();
-                self.nature = Nature::new(&self.ctx, &self.out, seed, self.now).inspect_err(|e| bevy::log::error!("the sound engine: {e}; ours goes on")).ok();
-            }
-        }
+        self.hosts();
         // Making it took a while: ours counts from here.
         self.now = self.now.max(self.ctx.current_time());
         for (until, new) in self.yields.iter_mut().zip([takes.rain && !was.rain, takes.roof && !was.roof, takes.wind && !was.wind]) {
@@ -928,6 +927,44 @@ impl<C: BaseAudioContext> Synth<C> {
             }
         }
         self.steadies();
+    }
+
+    /// Begins the engine when anything of it is wanted, and lets it go when nothing is.
+    fn hosts(&mut self) {
+        let wanted = self.takes.any() || self.benched;
+        if wanted != self.nature.is_some() {
+            if let Some(old) = self.nature.take() {
+                old.fades(self.now);
+                self.fading.push((self.now + GONE, old));
+            }
+            if wanted {
+                let seed = self.seed();
+                self.nature = Nature::new(&self.ctx, &self.out, seed, self.now).inspect_err(|e| bevy::log::error!("the sound engine: {e}; ours goes on")).ok();
+            }
+        }
+        if let Some(nature) = &mut self.nature {
+            nature.benched(self.benched);
+        }
+    }
+
+    /// Whether the bench's sounds take the place of ours and the engine's.
+    pub fn benched(&mut self, on: bool) {
+        if on != self.benched {
+            self.benched = on;
+            self.hosts();
+            // Making it took a while.
+            self.now = self.now.max(self.ctx.current_time());
+        }
+    }
+
+    fn has_bench(&self) -> bool {
+        self.nature.as_ref().is_some_and(|n| n.has_bench())
+    }
+
+    pub fn swing(&mut self, fast: f32, weight: f32) {
+        if let Some(nature) = &mut self.nature {
+            nature.bench_swing(fast, weight, times(&self.told, "whoosh"));
+        }
     }
 
     fn seed(&self) -> u32 {
@@ -953,6 +990,15 @@ impl<C: BaseAudioContext> Synth<C> {
             return;
         }
         self.play(foot.what, foot.gain, foot.way);
+    }
+
+    /// What was worked out beforehand, both ears, goes into the same mix.
+    #[cfg(test)]
+    pub fn also(&mut self, sides: Vec<Vec<f32>>) {
+        let mut s = self.ctx.create_buffer_source();
+        s.set_buffer(AudioBuffer::from(sides, self.ctx.sample_rate()));
+        s.connect(&self.out);
+        s.start_at(0.0);
     }
 
     /// The same at a time to come, in a sound that is written to a file.
@@ -1070,13 +1116,17 @@ impl<C: BaseAudioContext> Synth<C> {
     }
 
     pub fn engine(&mut self, e: Engine) {
+        let benched = self.has_bench();
+        if let Some(nature) = &mut self.nature {
+            nature.bench_ship(&e, times(&self.told, "engine"));
+        }
         if self.engines.is_none() {
-            if e.power <= 0.0 {
+            if e.power <= 0.0 || benched {
                 return;
             }
             self.engines = Some(self.start_engines());
         }
-        let loud = (e.power * 4.0).min(1.0) * (0.62 + 0.45 * e.burn) * e.near * 0.5 * self.times("engine");
+        let loud = if benched { 0.0 } else { (e.power * 4.0).min(1.0) * (0.62 + 0.45 * e.burn) * e.near * 0.5 * self.times("engine") };
         let Some(it) = &self.engines else { return };
         let (power, fast) = (e.power, (e.speed / 38.0).min(1.0));
         let set = |what: &AudioParam, v: f32| {
@@ -1278,6 +1328,9 @@ impl<C: BaseAudioContext> Synth<C> {
     }
 
     pub fn happens(&mut self, what: &str, loud: f32, off: Way, old: (f32, Way)) {
+        if self.nature.as_mut().is_some_and(|n| n.bench_happens(what, loud * times(&self.told, what), off, self.now)) {
+            return;
+        }
         let takes = if what == "drip" { self.takes.water } else { self.takes.things };
         if let Some(nature) = self.nature.as_mut().filter(|_| takes) {
             return nature.happens(what, loud, off, times(&self.told, what));
@@ -1296,6 +1349,10 @@ impl<C: BaseAudioContext> Synth<C> {
 
     pub fn play(&mut self, what: &str, gain: f32, way: Way) {
         if gain < 0.004 || !SOUNDS.contains(&what) {
+            return;
+        }
+        // The bench's sword is heard by how it moves: `swing`.
+        if what == "whoosh" && self.has_bench() {
             return;
         }
         if what == "gull" && self.takes.gull && self.nature.as_mut().is_some_and(|n| n.gull(gain, way, times(&self.told, what))) {
