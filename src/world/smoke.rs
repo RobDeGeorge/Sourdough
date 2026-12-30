@@ -66,6 +66,8 @@ struct Bit {
     /// Where it last looked for walls, and how far the nearest one was.
     looked: Vec3,
     open: f32,
+    /// How high the fresh water under it stands, for mist.
+    over: f32,
 }
 
 impl Bit {
@@ -75,7 +77,7 @@ impl Bit {
         self.pos.distance(self.looked) + room >= self.open
     }
 
-    const NONE: Self = Self { kind: Kind::Smoke, pos: Vec3::ZERO, vel: Vec3::ZERO, heat: 0.0, age: 0.0, life: 1.0, size: 0.1, seed: 0, spin: Vec3::ZERO, looked: Vec3::ZERO, open: 0.0 };
+    const NONE: Self = Self { kind: Kind::Smoke, pos: Vec3::ZERO, vel: Vec3::ZERO, heat: 0.0, age: 0.0, life: 1.0, size: 0.1, seed: 0, spin: Vec3::ZERO, looked: Vec3::ZERO, open: 0.0, over: NOWHERE };
 }
 
 /// Something solid on its way through the air.
@@ -134,6 +136,9 @@ struct Airborne {
 }
 
 const MOST: usize = 620;
+
+/// The height of fresh water where there is none.
+const NOWHERE: f32 = -10_000.0;
 
 pub struct SmokePlugin;
 
@@ -460,6 +465,13 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
         });
         fresh.map_or(sea, |(_, level)| level.max(sea))
     };
+    // A puff over a pond ends softly above it: the water cut it off in a straight line, and it hung in the water as a grey smudge.
+    if let Some((ponds, origin)) = &fresh {
+        let middle = origin.here(IVec2::ZERO);
+        for b in air.bits.iter_mut().filter(|b| b.kind == Kind::Mist) {
+            b.over = ponds.here(b.pos - Vec3::new(middle.x, 0.0, middle.y)).map_or(NOWHERE, |(_, level)| level);
+        }
+    }
     drips.0.clear();
     air.bits.retain(|b| {
         let home = b.kind == Kind::Drop && b.age > 0.0 && b.vel.y <= 0.0 && b.pos.y < floor(b.pos);
@@ -662,10 +674,12 @@ fn draw(
 
 /// A card for every bit. UV: the corner, plus twice a number of its own in U
 /// to vary the puff, and in V what it is: 0 smoke, 2 spark, 4 drop, 6 firefly.
+/// The second UV: how high the fresh water under it stands.
 fn sheet(bits: &[Bit], eye: Vec3, right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh {
     let n = bits.len().max(1);
     let (mut at, mut uvs, mut colors, mut indices) =
         (Vec::with_capacity(n * 4), Vec::with_capacity(n * 4), Vec::with_capacity(n * 4), Vec::with_capacity(n * 6));
+    let mut over = Vec::with_capacity(n * 4);
     for b in bits.iter().filter(|b| b.age >= 0.0) {
         let young = b.age / b.life;
         let (color, x, y, what) = match b.kind {
@@ -716,6 +730,7 @@ fn sheet(bits: &[Bit], eye: Vec3, right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec
             at.push((b.pos + x * u + y * v).to_array());
             uvs.push([own + (u + 1.0) * 0.5, what + (v + 1.0) * 0.5]);
             colors.push(color.to_array());
+            over.push([b.over, 0.0]);
         }
         indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
     }
@@ -725,11 +740,13 @@ fn sheet(bits: &[Bit], eye: Vec3, right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec
         colors = vec![[0.0; 4]; 4];
         indices = vec![0, 1, 2];
     }
+    over.resize(at.len(), [NOWHERE, 0.0]);
     let normals = vec![[0.0, 1.0, 0.0]; at.len()];
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, over)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
         .with_inserted_indices(Indices::U32(indices))
 }

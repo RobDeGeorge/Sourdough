@@ -86,6 +86,17 @@ struct Spot {
     /// Seen with the ears there, as after `sound see`.
     #[serde(default)]
     by_ear: bool,
+    /// The small lamp on the chest is on there; in a film it goes on and off every second with `blinks`.
+    #[serde(default)]
+    worn: bool,
+    #[serde(default)]
+    blinks: bool,
+    /// The lantern is in the hand there.
+    #[serde(default)]
+    held: bool,
+    /// In a film, go over there and back again, at one pace and still looking at the target.
+    #[serde(default)]
+    over: Option<[f32; 3]>,
     /// Clap as the counting begins, and say what the dearest fifth of a second cost.
     #[serde(default)]
     clap: bool,
@@ -125,11 +136,30 @@ impl Plugin for RoundsPlugin {
             return;
         };
         app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![], filmed: 0, chase: None })
-            .add_systems(PreUpdate, keys.after(IntentSystems).run_if(in_state(AppState::Playing)))
+            .add_systems(PreUpdate, (keys.after(IntentSystems), lamps).run_if(in_state(AppState::Playing)))
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));
         }
+    }
+}
+
+/// The lamps one has on oneself there.
+fn lamps(rounds: Res<Rounds>, mut worn: ResMut<super::worn_lamp::Worn>, mut hands: ResMut<super::loose::Hands>, lanterns: Query<Entity, With<super::hand_lamp::HandLamp>>, mut held: Local<bool>) {
+    let Some(spot) = rounds.spots.get(rounds.at) else { return };
+    let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
+    let on = spot.worn && !(spot.blinks && second as u32 % 2 == 0);
+    if worn.on != on {
+        worn.on = on;
+    }
+    // Once one stands there: whoever jumps so far loses what is in the hand.
+    let there = rounds.since.is_some_and(|since| Instant::now().saturating_duration_since(since).as_secs_f32() > 0.3);
+    if spot.held && there && hands.0.is_none() {
+        hands.0 = lanterns.iter().next();
+        *held = true;
+    } else if *held && !spot.held {
+        hands.0 = None;
+        *held = false;
     }
 }
 
@@ -225,6 +255,7 @@ fn go_round(
     }
     if spot.film > 0.0 && rounds.developing == 0 {
         let (long, name) = (spot.film, spot.name.clone());
+        let (from, over, target) = (Vec3::from(spot.pos), spot.over, spot.target);
         let (rate, kind) = spot.a_second.map_or((12.0, "png"), |r| (r, "jpg"));
         // Longer to settle: what still comes in would be seen.
         let mut at = gone - SETTLE * 2.0;
@@ -245,6 +276,10 @@ fn go_round(
             let pos = wolves.standing(from + step);
             ask.write(ToGame::Teleport { pos: pos.into(), target: (him + Vec3::Y * 1.2).into(), walk: false });
             rounds.chase = Some((pos, him));
+        }
+        if let Some(over) = over {
+            let part = 1.0 - (2.0 * (at / long).clamp(0.0, 1.0) - 1.0).abs();
+            ask.write(ToGame::Teleport { pos: from.lerp(over.into(), part).into(), target, walk: false });
         }
         if at >= rounds.filmed as f32 / rate
             && let Ok(dir) = std::env::var("MINDTIDE_SHOTS")
