@@ -29,6 +29,8 @@ use crate::switches::Switches;
 
 const WAVES: usize = 32;
 const MAPS: usize = 16;
+/// What never stops: a fall, and a stream in four places.
+const STEADY: usize = 5;
 const SIDE: usize = 32;
 /// Rays for each picture. A map is whole after ten of them, long before a slowed sound has got far.
 const RAYS: usize = 110;
@@ -51,6 +53,7 @@ struct Told {
     sea: Vec4,
     rain: Vec4,
     waves: [Wave; WAVES],
+    steady: [Wave; STEADY],
 }
 
 /// What the card is told, for every picture anew while it is on.
@@ -166,14 +169,8 @@ fn reach(loud: f32) -> f32 {
 }
 
 impl Sight {
-    /// A sound sets out. What it cannot reach is worked out while it is on its way.
-    fn sounds(&mut self, at: Vec3, loud: f32, time: f32, echo: f32) {
-        if self.waves.len() >= WAVES {
-            // The one that has the least left to show goes.
-            let least = |w: &(Wave, u32)| w.0.how.x * (-(time - w.0.at.w).max(0.0)).exp();
-            let Some(i) = (0..self.waves.len()).min_by(|a, b| least(&self.waves[*a]).total_cmp(&least(&self.waves[*b]))) else { return };
-            self.waves.remove(i);
-        }
+    /// The map of what can be reached from there, a new one if there is none.
+    fn map_at(&mut self, at: Vec3, time: f32) -> Option<usize> {
         let map = match self.maps.iter().position(|m| m.at.distance_squared(at) < 0.04) {
             Some(i) => i,
             None => {
@@ -182,7 +179,7 @@ impl Sight {
                     self.maps.push(new);
                     self.maps.len() - 1
                 } else {
-                    let Some(oldest) = (0..MAPS).min_by(|a, b| self.maps[*a].used.total_cmp(&self.maps[*b].used)) else { return };
+                    let oldest = (0..MAPS).min_by(|a, b| self.maps[*a].used.total_cmp(&self.maps[*b].used))?;
                     self.waves.retain(|w| w.1 != oldest as u32);
                     self.maps[oldest] = new;
                     oldest
@@ -190,6 +187,18 @@ impl Sight {
             }
         };
         self.maps[map].used = self.maps[map].used.max(time);
+        Some(map)
+    }
+
+    /// A sound sets out. What it cannot reach is worked out while it is on its way.
+    fn sounds(&mut self, at: Vec3, loud: f32, time: f32, echo: f32) {
+        if self.waves.len() >= WAVES {
+            // The one that has the least left to show goes.
+            let least = |w: &(Wave, u32)| w.0.how.x * (-(time - w.0.at.w).max(0.0)).exp();
+            let Some(i) = (0..self.waves.len()).min_by(|a, b| least(&self.waves[*a]).total_cmp(&least(&self.waves[*b]))) else { return };
+            self.waves.remove(i);
+        }
+        let Some(map) = self.map_at(at, time) else { return };
         if echo == 0.0 && loud > 0.55 {
             self.maps[map].waits.push((loud, time));
         }
@@ -226,7 +235,7 @@ fn go_on(
     walls: Walls,
     eye: Single<&Transform, With<PlayerCamera>>,
     lasting: Res<Lasting>,
-    rain: Query<&Rain>,
+    (rain, brooks): (Query<&Rain>, Query<(&super::brook::Voice, &Transform), Without<PlayerCamera>>),
     mut sight: ResMut<Sight>,
     mut heard: ResMut<Heard>,
     mut sounds: MessageReader<Sounded>,
@@ -258,6 +267,28 @@ fn go_on(
         let luck = (t * 91.7).sin() * 0.5 + 0.5;
         sight.fire = 0.22 + 0.5 * luck;
         sight.sounds(at + Vec3::Y * 0.4, 0.28 + 0.14 * (1.0 - luck), t, 0.0);
+    }
+    // Falling and running water never stops.
+    let mut steady = [Wave::default(); STEADY];
+    let mut flows = 0;
+    for (voice, at) in &brooks {
+        let (fall, runs) = voice.shown(eye.translation - at.translation);
+        if let Some((foot, high)) = fall.filter(|_| flows < STEADY) {
+            // Out of the rock behind it.
+            let foot = foot + at.translation + Vec3::Y * 1.2 + ((eye.translation - at.translation - foot) * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero();
+            // It stays where it is while one walks about: to the metre.
+            let foot = (foot * Vec3::new(1.0, 5.0, 1.0)).round() / Vec3::new(1.0, 5.0, 1.0);
+            if let Some(map) = sight.map_at(foot, t) {
+                steady[flows] = Wave { at: foot.extend(1.1 * (high / 8.0).clamp(0.0, 1.0).sqrt()), how: Vec4::new(7.0, high * 0.8, map as f32, 1.0) };
+                flows += 1;
+            }
+        }
+        for (run, strong) in runs {
+            if flows < STEADY {
+                steady[flows] = Wave { at: (run + at.translation + Vec3::Y * 0.2).extend(0.55 * strong), how: Vec4::new(1.8, 0.0, -1.0, 0.0) };
+                flows += 1;
+            }
+        }
     }
 
     let mut left = RAYS;
@@ -291,7 +322,8 @@ fn go_on(
     // Whoever is under water has no sea before the eyes.
     let level = sea.level().filter(|l| eye.translation.y > *l).unwrap_or(-1e6);
     told.sea = Vec4::new(level, 0.8, speed, sight.waves.len() as f32);
-    told.rain = Vec4::new(now.weather.rain, 0.35 + 0.65 * now.weather.wind, 0.0, 0.0);
+    told.rain = Vec4::new(now.weather.rain, 0.35 + 0.65 * now.weather.wind, flows as f32, 0.0);
+    told.steady = steady;
     for (to, (wave, _)) in told.waves.iter_mut().zip(&sight.waves) {
         *to = *wave;
     }

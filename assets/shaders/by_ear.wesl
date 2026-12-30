@@ -11,8 +11,10 @@ struct Told {
     world_from_clip: mat4x4<f32>,
     eye: vec4<f32>,  // where, and the time
     sea: vec4<f32>,  // how high it stands, how loud it is, metres a second that sound is shown to go, how many waves
-    rain: vec4<f32>, // how much; and the wind
+    rain: vec4<f32>, // how much; the wind; how many that never stop
     waves: array<Wave, 32>,
+    // Falling and running water. `at`: where, how loud. `how`: half as loud so far off, how high it is, which of the maps, whether it falls
+    steady: array<Wave, 5>,
 }
 @group(0) @binding(0) var depth: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> told: Told;
@@ -167,7 +169,28 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         glow += loud * turned * smoothstep(0.0, 0.05, age) * (0.62 * exp(-age * 0.75 / (0.35 + wave.how.x)) + 0.6 * exp(-age * 5.0));
     }
     // One's own breath and clothes are always there, and the air is never quite still: enough to find the way by.
-    glow += 0.075 * exp(-far * 0.16) * (0.75 + 0.25 * sin(t * 1.7)) + 0.016 * exp(-far * 0.02);
+    glow += 0.06 * exp(-far * 0.16) + 0.028 * exp(-far * 0.02);
+    // Out, and more softly in again, every four seconds: it wanders off two or three metres and lights them dimly.
+    let breath = fract((t - far * 0.10) / 4.0);
+    let puff = smoothstep(0.0, 0.10, breath) * smoothstep(0.50, 0.14, breath) + 0.4 * smoothstep(0.55, 0.68, breath) * smoothstep(0.98, 0.74, breath);
+    glow += 0.85 * puff * exp(-far * far * 0.16) * (0.5 + 0.5 * abs(dot(normal, way)));
+    // Water that falls and runs lights what is round it, and never holds still.
+    for (var i = 0; i < i32(told.rain.z); i++) {
+        let water = told.steady[i];
+        let from = p - water.at.xyz;
+        let off = from - vec3<f32>(0.0, clamp(from.y, 0.0, water.how.y), 0.0);
+        let d = length(off);
+        let wide = water.how.x;
+        if d > wide * 7.0 { continue; }
+        let long = length(from);
+        // Close to it the rock behind flickers downwards, further off the light trembles outwards.
+        let across = (from.x - 0.6 * from.z) / max(long, 0.1) * 2.5;
+        let falling = soft_noise(vec2<f32>((from.x + from.z) * 2.3, from.y * 0.7 + t * 5.0));
+        let outward = soft_noise(vec2<f32>(across + 40.0, d * 0.9 - t * 2.6));
+        let stirs = 0.45 + 1.1 * mix(outward, falling, water.how.w * smoothstep(5.0, 2.0, d));
+        let turned = 0.35 + 0.65 * max(dot(normal, -off / max(d, 1e-3)), 0.0);
+        glow += water.at.w * stirs * turned * (1.0 - d / (wide * 7.0)) / (1.0 + d * d / (wide * wide)) * reaches(i32(water.how.z), from / max(long, 1e-3), long);
+    }
     // The sea is never quiet: it breaks along its edge, now here, now there.
     let rush = pow(soft_noise(p.xz * 0.11 + vec2<f32>(t * 0.23, -t * 0.17)), 2.0) * 1.6;
     let by_sea = told.sea.y * rush * exp(-far * 0.012);

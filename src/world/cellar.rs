@@ -594,7 +594,7 @@ fn slide(time: Res<Time>, mut way: ResMut<Way>, ear: Single<&Transform, (With<Pl
     // Stone over stone, and down it comes.
     for at in [0.30, 0.48, 0.66] {
         if (was < at) != (way.open < at) {
-            say("slide_hard", 2.4);
+            say("slide_stone", 2.4);
         }
     }
     if way.open == goal {

@@ -523,6 +523,21 @@ impl Voice {
         all.brook_wide = 1.0 - (lean / f32::max(sum, 1e-6)).length().min(1.0);
         all
     }
+
+    /// For `sound see`: the foot of the nearest fall and how high it is; and where the stream runs loudest near `ear`, four
+    /// places at most, some metres apart, with how strong it is there.
+    pub(super) fn shown(&self, ear: Vec3) -> (Option<(Vec3, f32)>, Vec<(Vec3, f32)>) {
+        let fall = self.falls.iter().map(|(lip, foot)| (*foot, lip.y - foot.y)).filter(|f| f.0.distance(ear) < 80.0).min_by(|a, b| a.0.distance(ear).total_cmp(&b.0.distance(ear)));
+        let mut near: Vec<(Vec3, f32)> = self.runs.iter().filter(|r| r.0.distance(ear) < 25.0).copied().collect();
+        near.sort_by(|a, b| a.0.distance(ear).total_cmp(&b.0.distance(ear)));
+        let mut runs: Vec<(Vec3, f32)> = Vec::new();
+        for r in near {
+            if runs.len() < 4 && runs.iter().all(|o| o.0.distance(r.0) > 3.5) {
+                runs.push(r);
+            }
+        }
+        (fall, runs)
+    }
 }
 
 pub struct BrookPlugin;
