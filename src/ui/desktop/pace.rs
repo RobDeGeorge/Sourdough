@@ -19,7 +19,7 @@ pub struct PacePlugin;
 
 impl Plugin for PacePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Pace>().init_resource::<Graphics>().add_systems(Update, count);
+        app.init_resource::<Pace>().insert_resource(crate::graphics::at_first()).add_systems(Update, count);
         // Where walks, pictures and speeds are taken, everything is as whoever asked for them says.
         if !unattended() {
             app.add_systems(Update, hand_on.run_if(resource_exists_and_changed::<Kept>)).add_systems(Last, wait);
