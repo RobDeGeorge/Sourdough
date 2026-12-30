@@ -211,7 +211,7 @@ impl Plugin for WaterPlugin {
 /// Tell every shader at once how far the eye is under water: `eye_under` in air.wesl. The camera
 /// has no slot for a word of ours, but it has one for how sharp textures are, which nothing here
 /// uses. A ten-thousandth of a step in that is not to be seen.
-fn wet_eye(mut commands: Commands, sea: Sea, eye: Single<(Entity, &Transform), With<PlayerCamera>>) {
+pub(crate) fn wet_eye(mut commands: Commands, sea: Sea, eye: Single<(Entity, &Transform), With<PlayerCamera>>) {
     let (camera, at) = *eye;
     let under = sea.surface(at.translation).map_or(-1.0, |level| level - at.translation.y);
     commands.entity(camera).insert(so_deep(under));

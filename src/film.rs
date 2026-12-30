@@ -593,7 +593,7 @@ impl Plugin for FilmPlugin {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / reel.rate)))
             .insert_resource(Set { reel, folder, every, shot: 0, frame: 0, begun: false, asked: 0, whole: 0, waited: 0, heard: 0.0, said: vec![], recordings: vec![], skips })
             .add_systems(First, direct.before(bevy::time::TimeSystems).run_if(in_state(AppState::Playing)))
-            .add_systems(Update, (furnish, stand.before(CameraSystems), look.after(CameraSystems), write_titles).run_if(in_state(AppState::Playing)))
+            .add_systems(Update, (furnish, stand.before(CameraSystems), look.after(CameraSystems).before(crate::world::water::wet_eye), write_titles).run_if(in_state(AppState::Playing)))
             .add_systems(Last, (listen, take).run_if(in_state(AppState::Playing)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));

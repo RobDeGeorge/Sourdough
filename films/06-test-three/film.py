@@ -17,10 +17,11 @@ REST = dict(left=[[0, -0.40, 0.84, -0.14, 1]], right=[[0, 0.40, 0.84, -0.14, 1]]
 def room(name, seconds, eye, at, robots, white=1.0, lamps=(), **k):
     eye = [[t, *W(*p)] for t, *p in (eye if isinstance(eye[0], list) else [[0, *eye]])]
     at = [[t, *W(*p)] for t, *p in (at if isinstance(at[0], list) else [[0, *at]])]
-    own = [dict(at=W(x, 3.05, z), colour=[0.93, 0.97, 1.0], range=11, lumens=[[0, 30000 * white]], shadows=i == 0) for i, (x, z) in enumerate(((-1.5, -1.6), (1.5, -1.6)))]
-    own.append(dict(at=W(0, 2.2, 2.5), colour=[0.95, 0.97, 1.0], range=12, lumens=[[0, 16000 * white]]))
+    own = [dict(at=W(x, 3.05, z), colour=[1.0, 0.97, 0.92], range=13, lumens=[[0, 150000 * white]], shadows=i == 0) for i, (x, z) in enumerate(((-1.5, -1.6), (1.5, -1.6)))]
+    own.append(dict(at=W(-2.2, 2.9, 3.2), colour=[1.0, 0.96, 0.9], range=14, lumens=[[0, 330000 * white]], shadows=True))
+    own.append(dict(at=W(2.6, 1.6, 3.4), colour=[0.9, 0.95, 1.0], range=14, lumens=[[0, 170000 * white]]))
     f.shot(name, seconds, eye, at, hour=1.0, day=4, settle=1.5, robots=robots, lamps=[dict(l, at=[[0, *l["at"]]]) for l in own] + list(lamps),
-           props=[dict(model="things/test_room/test_room.glb", place=[[0, *O, 0, 0, 0, 1]])], **{**dict(corners=0.3), **k})
+           props=[dict(model="things/test_room/test_room.glb", place=[[0, *O, 0, 0, 0, 1]])], **{**dict(corners=0.25, exposure=0.5, warmth=0.03), **k})
 
 
 def sign(text, a, b, small=None, **k):
@@ -36,13 +37,13 @@ robot = lambda path, **k: dict(stands=[[t, *W(x, y, z), d] for t, x, y, z, d in 
 s = 11 * B
 def walk(off):
     return [[-2, 4.4 + off, 0, Zr, 90], [0, 1.7 + off, 0, Zr, 90], [s, 1.7 - 1.42 * s + off, 0, Zr, 90], [s + 1, 1.7 - 1.42 * (s + 1) + off, 0, Zr, 90]]
-room("one", s, [0, 1.75, 5.2], [0, 1.52, -2], [robot(walk(0), steps=0.6), robot(walk(6), steps=0.6)], fov=44, portals=[(-9, WALLS)],
+room("one", s, [0, 1.75, 5.2], [0, 1.52, -2], [robot(walk(0), steps=0.6), robot(walk(6), steps=0.6)], fov=34, portals=[(-9, WALLS)],
      titles=sign("TEST 1", 0.25, s, "WALK"), cues=[[0.05, "portal_open", 0.6, None], [2.55, "portal_through", 0.8, None]], gain=0.9)
 # ---- 2: he meets somebody he likes
 s = 16 * B
 hello = [[0, 0.40, 0.84, -0.14, 1], [1.2, 0.40, 0.84, -0.14, 1], [1.6, 0.44, 1.95, -0.2, 1], [1.9, 0.72, 1.9, -0.2, 1], [2.2, 0.42, 1.95, -0.2, 1], [2.5, 0.72, 1.9, -0.2, 1], [2.8, 0.42, 1.95, -0.2, 1], [3.4, 0.40, 0.95, -0.2, 1], [4.6, 0.40, 0.95, -0.2, 1], [5.2, 0.16, 1.80, -0.12, 1], [5.5, 0.19, 1.86, -0.10, 1], [5.8, 0.15, 1.80, -0.12, 1], [6.1, 0.19, 1.86, -0.10, 1]]
-room("two", s, [[0, 1.25, 1.98, -1.15], [s, 1.05, 1.98, -1.2]], [-3, 1.30, Zr], [robot([[0, -0.75, 0, Zr, 90], [3.5, -0.75, 0, Zr, 90], [3.85, -0.75, 0, Zr, 268], [4.35, -0.75, 0, Zr, 268], [4.75, -0.75, 0, Zr, 90]], right=hello,
-     bends=dict(Head=[[0, 0, 0, 0], [0.7, 0.1, 0, 0.18], [1.4, 0.1, 0, 0], [5.0, 0, 0, 0], [5.4, -0.1, 0, 0.2]]))], fov=52, portals=[(-9, WALLS)],
+room("two", s, [[0, 1.5, 1.80, -1.12], [s, 1.3, 1.80, -1.16]], [-3, 1.28, -1.98], [robot([[0, -0.75, 0, -2.38, 90], [3.5, -0.75, 0, -2.38, 90], [3.85, -0.75, 0, -2.38, 268], [4.35, -0.75, 0, -2.38, 268], [4.75, -0.75, 0, -2.38, 90]], right=hello,
+     bends=dict(Head=[[0, 0, 0, 0], [0.7, 0.1, 0, 0.18], [1.4, 0.1, 0, 0], [5.0, 0, 0, 0], [5.4, -0.1, 0, 0.2]]))], fov=42, portals=[(-9, WALLS)],
      titles=sign("TEST 2", 0.0, s, "SAY HELLO"), gain=0.8)
 # ---- 3: he stands still
 s = 13 * B
@@ -50,7 +51,7 @@ FALL = 8 * B
 drop = lambda up: [[0, 0, up, Zr, 180], [FALL, 0, up, Zr, 180]] + [[FALL + i / 24, 0, up - 4.9 * (i / 24) ** 2, Zr, 180] for i in range(1, 60)]
 still = dict(Head=[[0, 0, 0, 0], [3 * B, 0, 0, 0], [3.6 * B, -0.75, 0, 0], [5.2 * B, -0.75, 0, 0], [5.8 * B, 0.05, 0, 0.12], [FALL, 0.05, 0, 0.12], [FALL + 0.2, 0.5, 0, 0]])
 up_ = lambda x: [[0, x * 0.40, 0.84, -0.14, 1], [FALL, x * 0.40, 0.84, -0.14, 1], [FALL + 0.25, x * 0.62, 2.0, -0.1, 1]]
-room("three", s, [[0, 0, 1.7, 5.0], [s, 0, 1.7, 4.6]], [0, 1.55, -2], [robot(drop(n * H), bends=still, left=up_(-1), right=up_(1)) for n in range(4)], fov=44, portals=[(-9, None), (2.4 * B, HOLES)],
+room("three", s, [[0, 0, 1.7, 5.0], [s, 0, 1.7, 4.6]], [0, 1.55, -2], [robot(drop(n * H), bends=still, left=up_(-1), right=up_(1)) for n in range(4)], fov=34, portals=[(-9, None), (2.4 * B, HOLES)],
      titles=sign("TEST 3", 0.0, s, "STAND STILL"), cues=[[2.4 * B, "portal_open", 1.2, None], [FALL + 0.1, "portal_through", 1.0, None], [FALL + 0.75, "portal_through", 0.7, None], [FALL + 1.05, "portal_through", 0.5, None]], gain=1.0)
 
 # ---- and falls, once round every two beats
@@ -78,8 +79,8 @@ def pair(seconds, **k):
     return [falling(seconds, 0, **k), falling(seconds, 1, **k)]
 
 
-falls = dict(portals=[(-9, HOLES)], fov=44)
-front = ([0, 1.7, 4.9], [0, 1.6, -2])
+falls = dict(portals=[(-9, HOLES)], fov=34)
+front = ([0, 1.75, 5.0], [0, 1.62, -2])
 swish = lambda s, g=0.35: [[round(i * ROUND + 0.2, 3), "portal_through", g, None] for i in range(int(s / ROUND))]
 # arms and legs everywhere
 s = 8 * B
@@ -109,10 +110,10 @@ for i, (p, c) in enumerate((((-2.6, 2.9, -0.6), [1.0, 0.05, 0.35]), ((2.6, 2.9, 
     ks = []
     for h in range(34):
         on = (h // 2) % 4 == i or h % 8 == 2 * i + 1
-        ks += [[round(h * B / 2, 4), 70000 if on else 5000], [round(h * B / 2 + B * 0.42, 4), 25000 if on else 4000]]
+        ks += [[round(h * B / 2, 4), 260000 if on else 9000], [round(h * B / 2 + B * 0.42, 4), 90000 if on else 7000]]
     disco.append(dict(at=[[0, *W(*p)]], colour=c, range=10, lumens=ks))
 room("disco", s, [[0, 0, 1.7, 4.9], [s, 0, 1.7, 3.6]], front[1], pair(s, left=L, right=R, fire=[[i * B / 2, 3.4 if i % 2 == 0 else 1.0] for i in range(36)], bends=dict(Chest=chest, Head=head, Thigh_L=legs[0], Thigh_R=legs[1])),
-     white=0.10, lamps=disco, titles=sign("DAY 9", 0, s), cues=swish(s), gain=0.8, **falls)
+     white=0.05, lamps=disco, titles=sign("DAY 9", 0, s), cues=swish(s), gain=0.8, **falls)
 
 # ---- two come to look: their heads go up and down with him
 def nod(seconds, late=0.0):
@@ -132,7 +133,7 @@ def watcher(side, seconds, late, **k):
 
 lazy2 = {**folded, "bends": dict(Head=[[0, 0, 0, 0.1]])}
 s = 12 * B
-room("month", s, [0, 1.72, 4.6], [0, 1.6, -2], [*pair(s, **lazy2), watcher(-1, s, 0.10), watcher(1, s, 0.14)], titles=sign("DAY 30", 0, s), cues=swish(s), gain=0.8, **falls)
+room("month", s, [0, 1.72, 4.9], [0, 1.6, -2], [*pair(s, **lazy2), watcher(-1, s, 0.10), watcher(1, s, 0.14)], titles=sign("DAY 30", 0, s), cues=swish(s), gain=0.8, **falls)
 
 # ---- 4: catching
 s = 27 * B
@@ -160,9 +161,9 @@ catcher["left"], catcher["right"] = reach(-1), reach(1)
 catcher["stands"] = [[0, *W(-1.28, 0, Zr - 0.05), -92]]
 other = watcher(1, s, 0.14)
 other["bends"] = dict(Head=[[t, a, -0.35, 0] for t, a in nod(7.6 * B, 0.14) if t < CATCH] + [[CATCH + 0.6, 0.0, 0, 0], [12 * B, 0.0, 0, 0], [12.6 * B, 0, -1.05, 0], [15 * B, 0, -1.05, 0], [16 * B, 0, 0, 0], [THROW, 0, 0, 0], [THROW + 0.5, -0.7, 0, 0]])
-room("catch", s, [[0, 0, 1.72, 4.6], [6 * B, 0, 1.72, 4.6], [10 * B, -0.35, 1.72, 3.3], [19 * B, -0.35, 1.72, 3.1], [s, 0, 1.72, 4.6]], [[0, 0, 1.6, -2], [6 * B, 0, 1.6, -2], [10 * B, -0.35, 1.5, -2], [19 * B, -0.35, 1.5, -2], [s, 0, 1.6, -2]],
+room("catch", s, [[0, 0, 1.72, 4.9], [6 * B, 0, 1.72, 4.9], [10 * B, -0.35, 1.72, 3.5], [19 * B, -0.35, 1.72, 3.3], [s, 0, 1.72, 4.9]], [[0, 0, 1.6, -2], [6 * B, 0, 1.6, -2], [10 * B, -0.35, 1.5, -2], [19 * B, -0.35, 1.5, -2], [s, 0, 1.6, -2]],
      [*[falling(s, w, left=grope(-1), right=grope(1), fire=1.6, free=gone(CATCH), bends=dict(Thigh_L=[[0, 0.12, 0, 0]])) for w in (0, 1)], catcher, other, *keeper],
-     titles=sign("TEST 4", 0, s, "CATCH"), cues=swish(s) + [[CATCH, "clang", 1.6, None], [CATCH + 0.02, "joint", 1.2, None], [THROW, "whoosh", 0.7, None], [THROW + 0.45, "portal_through", 1.0, None], [THROW + 0.9, "clang", 0.6, None], [THROW + 1.3, "knock_heavy", 0.7, None]], sparks=[[CATCH, *W(-0.4, 1.4, Zr), 30]], gain=1.0, **falls)
+     titles=sign("TEST 4", 0, s, "CATCH"), cues=swish(s) + [[CATCH, "clang", 1.6, None], [CATCH + 0.02, "joint", 1.2, None], [THROW, "whoosh", 0.7, None], [THROW + 0.45, "portal_through", 1.0, None], [THROW + 0.9, "clang", 0.6, None], [THROW + 1.3, "knock_heavy", 0.7, None]], gain=1.0, **falls)
 f.shot("name", 12 * B, [0, 60, -400], [0, 60, -500], hour=1, settle=0.2, fade=1, gain=0, titles=[
     dict(text="TEST 5", **{"from": 0.05}, to=12 * B, size=0.11, at=[0.5, 0.45], weight=700, spaced=0.12),
     dict(text="WE NEED ANOTHER VOLUNTEER", **{"from": 4 * B}, to=12 * B, size=0.036, at=[0.5, 0.58], weight=400, spaced=0.12, colour=[1.0, 0.62, 0.15, 1])])
