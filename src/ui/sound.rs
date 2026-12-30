@@ -108,7 +108,7 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
             ToUi::Happens { what, loud, off, old } => say(Say::Happens(what, loud, off, old)),
             ToUi::Knock { stone, mass, force, off, old } => say(Say::Knock(Knock { stone, mass, force, off, old })),
             ToUi::Swing { fast, weight } => say(Say::Swing(fast, weight)),
-            ToUi::Engine { power, burn, speed, near, way, inside, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, inside })),
+            ToUi::Engine { power, burn, speed, near, way, aboard, inside, boost, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, aboard, inside, boost })),
             _ => {}
         }
     }

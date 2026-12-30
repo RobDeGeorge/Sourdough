@@ -1,5 +1,5 @@
 //! Sounds made on the owner's sound bench (`vendor/sound-bench`): the anvil, the smith's bellows with the coals under
-//! them, and the air round a blade. One node of `synth.rs`'s graph, as `nature.rs` is, behind the switch `sound_bench`.
+//! them, the air round a blade, and the ship's engines. One node of `synth.rs`'s graph, as `nature.rs` is, behind the switch `sound_bench`.
 //!
 //! All are loaded when it is switched on, on the thread that tells the sound card's thread what to play. That one is told by plain numbers
 //! that lie between the two: nobody waits, nothing is sent and nothing asks for memory there.
@@ -13,24 +13,34 @@ use web_audio_api::node::{AudioNode, GainNode};
 use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
 
 use super::nature::FADES;
+use super::synth::Engine;
 
 /// One of its sounds: its file, what the game turns in it, how many at once, and how loud it goes into ours. That was set beside
 /// those of before: `beside_those_of_before`.
 struct Made {
     file: &'static str,
-    turns: [&'static str; 2],
+    turns: [&'static str; 3],
     voices: usize,
     level: f32,
+    /// The ship is by herself, behind her hood; and she has a leaner sound for whoever is not aboard.
+    ship: bool,
+    lean: bool,
 }
 
 const ANVIL: usize = 0;
 const FORGE: usize = 1;
 const BLADE: usize = 2;
-const ALL: [Made; 3] = [
-    Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: ["heat", ""], voices: 4, level: 0.7 },
+/// Her engines for whoever flies her, and for all others.
+const ABOARD: usize = 3;
+const ASHORE: usize = 4;
+const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
+const ALL: [Made; 5] = [
+    Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: ["heat", "", ""], voices: 4, level: 0.7, ship: false, lean: false },
     // Its coals lie under it, so it is the whole forge.
-    Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: ["press", "draw"], voices: 2, level: 3.2 },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/steel_whoosh.json"), turns: ["swing", "weight"], voices: 2, level: 0.45 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: ["press", "draw", ""], voices: 2, level: 3.2, ship: false, lean: false },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/steel_whoosh.json"), turns: ["swing", "weight", ""], voices: 2, level: 0.45, ship: false, lean: false },
+    Made { file: DRIVE, turns: ["power", "wonder", "boost"], voices: 2, level: 0.33, ship: true, lean: false },
+    Made { file: DRIVE, turns: ["power", "wonder", ""], voices: 2, level: 0.33, ship: true, lean: true },
 ];
 /// So many are worked out at once at most; the quietest gives way.
 const MOST: usize = 4;
@@ -55,11 +65,13 @@ impl Number {
 #[derive(Default)]
 struct Told {
     ears: [Number; 2],
-    turns: [Number; 2],
+    turns: [Number; 3],
     /// Goes up by one for each time it is struck.
     struck: AtomicU32,
     /// Whether one that lasts is to go on.
     goes: AtomicBool,
+    /// It goes on for another that ends: without its beginning.
+    joins: AtomicBool,
 }
 
 #[derive(Default)]
@@ -67,6 +79,8 @@ struct Wires {
     told: [Told; ALL.len()],
     /// How much rock is round about.
     hollow: Number,
+    /// Above so many hertz the ship's hood, or the way from her, keeps it.
+    dull: Number,
     wanted: AtomicBool,
 }
 
@@ -106,8 +120,32 @@ impl Rock {
     }
 }
 
+/// What the hood and the air between leave of the ship.
+struct Hood {
+    rate: f32,
+    at: f32,
+    kept: [[f32; 2]; 2],
+}
+
+impl Hood {
+    fn dulls(&mut self, sides: [&mut [f32]; 2], from: f32) {
+        let want = if from.is_finite() { from.clamp(200.0, 16000.0) } else { 16000.0 };
+        self.at += (want - self.at) * 0.03;
+        let k = 1.0 - (-std::f32::consts::TAU * self.at / self.rate).exp();
+        for (side, kept) in sides.into_iter().zip(&mut self.kept) {
+            for x in side {
+                kept[0] += (*x - kept[0]) * k;
+                kept[1] += (kept[0] - kept[1]) * k;
+                *x = kept[1];
+            }
+        }
+    }
+}
+
 struct Plays {
     pool: Pool,
+    ship: Pool,
+    hood: Hood,
     keys: [Key; ALL.len()],
     struck: [u32; ALL.len()],
     goes: [bool; ALL.len()],
@@ -117,15 +155,16 @@ struct Plays {
 
 impl Plays {
     fn new(rate: f32, seed: u32, wires: Arc<Wires>) -> Result<Self, String> {
-        let mut pool = Pool::new(rate, ALL.len(), MOST);
+        let (mut pool, mut ship) = (Pool::new(rate, ALL.len(), MOST), Pool::new(rate, 2, 2));
         let mut keys = Vec::new();
         for (n, made) in ALL.iter().enumerate() {
             let mut player = Player::with_voices(rate, seed.wrapping_add(n as u32 * 7919).max(1), made.voices);
-            player.load(&Patch::read(made.file)?);
-            keys.push(pool.add(player).map_err(|_| "no room in the pool")?);
+            let patch = Patch::read(made.file)?;
+            player.load(&if made.lean { patch.outside() } else { patch });
+            keys.push(if made.ship { &mut ship } else { &mut pool }.add(player).map_err(|_| "no room in the pool")?);
         }
         let keys = keys.try_into().map_err(|_| "not all are there")?;
-        Ok(Self { pool, keys, struck: Default::default(), goes: Default::default(), rock: Rock::new(rate), wires })
+        Ok(Self { pool, ship, hood: Hood { rate, at: 16000.0, kept: [[0.0; 2]; 2] }, keys, struck: Default::default(), goes: Default::default(), rock: Rock::new(rate), wires })
     }
 
     fn fill(&mut self, left: &mut [f32], right: &mut [f32]) {
@@ -134,8 +173,9 @@ impl Plays {
             let key = self.keys[n];
             // First whether, then how: whoever tells it says how first.
             let (struck, goes) = (told.struck.load(Acquire), told.goes.load(Acquire));
-            self.pool.ears(key, told.ears[0].get(), told.ears[1].get());
-            let Some(player) = self.pool.player(key) else { continue };
+            let pool = if ALL[n].ship { &mut self.ship } else { &mut self.pool };
+            pool.ears(key, told.ears[0].get(), told.ears[1].get());
+            let Some(player) = pool.player(key) else { continue };
             for (name, to) in ALL[n].turns.iter().zip(&told.turns) {
                 player.input(name, to.get());
             }
@@ -145,10 +185,23 @@ impl Plays {
             }
             if goes != self.goes[n] {
                 self.goes[n] = goes;
-                if goes { player.start(0.0, 1.0) } else { player.stop() }
+                match goes {
+                    true if told.joins.load(Relaxed) => player.join(0.0, 1.0),
+                    true => player.start(0.0, 1.0),
+                    false => player.stop(),
+                }
             }
         }
-        self.pool.render(left, right);
+        // By small pieces, so that nothing has to be asked for.
+        for (left, right) in left.chunks_mut(128).zip(right.chunks_mut(128)) {
+            let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+            let (l, r) = (&mut l[..left.len()], &mut r[..left.len()]);
+            self.ship.render(l, r);
+            self.hood.dulls([&mut *l, &mut *r], wires.dull.get());
+            self.pool.render(left, right);
+            left.iter_mut().zip(l).for_each(|(to, v)| *to += *v);
+            right.iter_mut().zip(r).for_each(|(to, v)| *to += *v);
+        }
         self.rock.answer(left, right, wires.hollow.get());
     }
 }
@@ -188,6 +241,9 @@ pub struct Bench {
     blown: Option<(f64, f32)>,
     /// Since when the blade has been still.
     still: Option<f64>,
+    /// The ship as she was told of last, and how far one is aboard: her two sounds change places softly.
+    ship: Engine,
+    boarded: f32,
     now: f64,
 }
 
@@ -208,7 +264,7 @@ impl Bench {
         let into = ctx.create_gain();
         node.connect(&into);
         into.connect(to);
-        Ok(Self { wires, into, facing: [1.0, 0.0, 0.0], at: [(0.0, [0.0, -1.0, 0.0]); ALL.len()], blown: None, still: None, now: 0.0 })
+        Ok(Self { wires, into, facing: [1.0, 0.0, 0.0], at: [(0.0, [0.0, -1.0, 0.0]); ALL.len()], blown: None, still: None, ship: Engine::default(), boarded: 0.0, now: 0.0 })
     }
 
     pub fn fades(&self, now: f64) {
@@ -274,8 +330,53 @@ impl Bench {
         }
     }
 
+    /// Her engines: ten times a second, and at once when the burner is asked for.
+    pub fn ship(&mut self, e: &Engine, times: f32) {
+        let loud = if e.near.is_finite() { e.near * times } else { 0.0 };
+        let runs = e.power > 0.01;
+        if runs && self.ship.power <= 0.01 {
+            // She starts: whoever is in her or beside her hears one of them only.
+            self.boarded = e.aboard as u8 as f32;
+        }
+        self.ship = Engine { near: loud, ..*e };
+        let fast = (e.speed / 38.0).min(1.0);
+        for n in [ABOARD, ASHORE] {
+            let told = &self.wires.told[n];
+            told.turns[0].set(e.power);
+            told.turns[1].set(fast);
+            told.turns[2].set(e.boost as u8 as f32);
+        }
+        self.wires.dull.set(match (e.inside, e.boost) {
+            // Under the hood only the lower part gets in, and more of it when she is pushed.
+            (true, false) => 1500.0 + 1500.0 * fast,
+            (true, true) => 5000.0,
+            (false, _) => 500.0 + 12000.0 * e.near,
+        });
+        self.boards();
+    }
+
+    fn boards(&mut self) {
+        let e = self.ship;
+        let runs = e.power > 0.01;
+        // Within her there is no side.
+        let way = if e.inside { [0.0; 3] } else { e.way };
+        for (n, much) in [(ABOARD, self.boarded), (ASHORE, 1.0 - self.boarded)] {
+            self.place(n, e.near * much.sqrt(), way);
+            let told = &self.wires.told[n];
+            // One that is there already hands on to the other.
+            told.joins.store(much < 1.0, Relaxed);
+            told.goes.store(runs && much > 0.0, Release);
+        }
+    }
+
     pub fn tick(&mut self, now: f64, hollow: f32) {
+        let passed = (now - self.now).clamp(0.0, 0.1) as f32;
         self.now = now;
+        let aboard = self.ship.aboard as u8 as f32;
+        if self.boarded != aboard {
+            self.boarded += (aboard - self.boarded).clamp(-passed, passed);
+            self.boards();
+        }
         self.wires.hollow.set(if hollow.is_finite() { hollow } else { 0.0 });
         if let Some((from, hard)) = self.blown {
             let now = breath((now - from).max(0.0) as f32);
@@ -370,6 +471,31 @@ mod tests {
         assert!(fast > slow + 6.0 && fast > -50.0, "{slow} {fast}");
     }
 
+    fn flies(power: f32, aboard: bool, boost: bool) -> Engine {
+        Engine { power, near: 1.0, way: AHEAD, aboard, inside: aboard, boost, ..Default::default() }
+    }
+
+    #[test]
+    fn she_is_heard_and_pushed_and_falls_silent() {
+        let fly = |pushed: bool| heard(12.0, |t, b| b.ship(&flies(if t < 6.0 { 0.6 } else { 0.0 }, true, pushed && (3.0..5.0).contains(&t)), 1.0));
+        let ([calm, _], [push, _]) = (fly(false), fly(true));
+        let of = |l: &[f32], a: f32, b: f32| level(&l[(a * RATE as f32) as usize..(b * RATE as f32) as usize]);
+        assert!(of(&calm, 2.0, 3.0) > -45.0, "her chord: {}", of(&calm, 2.0, 3.0));
+        assert!(of(&push, 3.2, 4.0) > of(&calm, 3.2, 4.0) + 2.0, "the push: {} over {}", of(&push, 3.2, 4.0), of(&calm, 3.2, 4.0));
+        assert!(of(&calm, 11.0, 12.0) < -80.0, "gone: {}", of(&calm, 11.0, 12.0));
+    }
+
+    #[test]
+    fn boarding_leaves_no_hole_and_no_bang() {
+        let [l, r] = heard(9.0, |t, b| b.ship(&Engine { inside: false, ..flies(0.5, (3.0..6.0).contains(&t), false) }, 1.0));
+        let tenths: Vec<f32> = l.chunks(RATE / 5).map(level).collect();
+        let usual = tenths[12..15].iter().sum::<f32>() / 3.0;
+        assert!(tenths[15..45].iter().all(|d| (usual - 9.0..usual + 9.0).contains(d)), "{usual}: {tenths:.0?}");
+        // No step from one sample to the next that the sound itself does not have.
+        let step = |d: &[f32]| d.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        assert!(step(&r[RATE * 29 / 10..RATE * 7]) < 3.0 * step(&r[RATE * 2..RATE * 29 / 10]));
+    }
+
     #[test]
     fn what_is_no_number_breaks_nothing() {
         heard(0.5, |_, b| {
@@ -377,6 +503,7 @@ mod tests {
             b.forge(f32::NAN, [f32::NAN; 3]);
             b.happens("anvil", f32::INFINITY, AHEAD, f64::NAN);
             b.swing(f32::NAN, f32::NAN, f32::NAN);
+            b.ship(&Engine { power: 0.5, burn: f32::NAN, speed: f32::NAN, near: f32::NAN, way: [f32::NAN; 3], ..Default::default() }, f32::NAN);
             b.wires.hollow.set(f32::NAN);
         });
     }
@@ -428,7 +555,8 @@ mod tests {
             }
         };
         let way = [0.28, -0.48, -0.83];
-        for (scene, weight, long, gain) in [("anvil", 0.0, 0.0, 0.58), ("forge", 0.0, 0.0, 0.8), ("bellows", 0.0, 0.0, 0.8), ("sword", 0.0, 0.26, 0.38), ("axe", 0.5, 0.36, 0.46), ("hammer", 1.0, 0.45, 0.57)] {
+        for (scene, weight, long, gain) in [("anvil", 0.0, 0.0, 0.58), ("forge", 0.0, 0.0, 0.8), ("bellows", 0.0, 0.0, 0.8), ("sword", 0.0, 0.26, 0.38), ("axe", 0.5, 0.36, 0.46), ("hammer", 1.0, 0.45, 0.57), ("ship-in", 0.0, 0.0, 0.6), ("ship-out", 0.0, 0.0, 0.6), ("ship-far", 0.0, 0.0, 0.6)] {
+            let flight = Engine { power: gain, speed: 15.0, near: if scene == "ship-far" { 0.2 } else { 1.0 }, way: AHEAD, aboard: scene == "ship-in", inside: scene == "ship-in", ..Default::default() };
             let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 9, RATE as f32), 11);
             s.nature(Takes { things: true, ..Default::default() });
             s.at(0.0);
@@ -437,6 +565,7 @@ mod tests {
             match scene {
                 "anvil" => s.happens("anvil", 0.6, [0.4, -0.7, -1.2], (gain, way)),
                 "forge" | "bellows" => s.hum("forge", gain, way),
+                _ if scene.starts_with("ship") => s.engine(flight),
                 _ => {
                     s.at(1.0);
                     s.play("whoosh", gain, AHEAD);
@@ -444,10 +573,10 @@ mod tests {
             }
             (0..200).for_each(|n| s.tick(n as f64 * 0.04));
             let all = s.ctx.start_rendering_sync();
-            let from = if matches!(scene, "forge" | "bellows") { RATE * 3 } else { 0 };
+            let from = if matches!(scene, "forge" | "bellows") || scene.starts_with("ship") { RATE * 3 } else { 0 };
             write(scene, "before", [&all.get_channel_data(0)[from..], &all.get_channel_data(1)[from..]]);
 
-            let lasts = matches!(scene, "forge" | "bellows");
+            let lasts = matches!(scene, "forge" | "bellows") || scene.starts_with("ship");
             let mut new = heard(9.0, |t, b| match scene {
                 "anvil" if t == 0.0 => _ = b.happens("anvil", gain, way, 0.0),
                 "forge" | "bellows" => {
@@ -456,6 +585,7 @@ mod tests {
                         b.happens("bellows", 0.6, way, t as f64);
                     }
                 }
+                _ if scene.starts_with("ship") => b.ship(&flight, 1.0),
                 "sword" | "axe" | "hammer" => b.swing(if (1.0..1.0 + long).contains(&t) { ((t - 1.0) / long * std::f32::consts::PI).sin().powi(2) } else { 0.0 }, weight, 1.0),
                 _ => {}
             });
@@ -474,11 +604,12 @@ mod tests {
         let mut bench = Bench::new(&ctx, &ctx.destination(), 5).unwrap();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
         let mut plays = Plays::new(RATE as f32, 5, bench.wires.clone()).unwrap();
-        for (what, forge, blade, struck) in [("nothing", false, false, false), ("forge", true, false, false), ("blade", false, true, false), ("anvil", false, false, true), ("all", true, true, true)] {
+        for (what, forge, blade, struck) in [("nothing", false, false, false), ("forge", true, false, false), ("blade", false, true, false), ("anvil", false, false, true), ("all", true, true, true), ("ship", false, false, false), ("ashore", false, false, false)] {
             let mut took = Vec::new();
             for block in 0..RATE * 10 / 128 {
                 let t = block as f64 * 128.0 / RATE as f64;
                 bench.tick(t, 1.0);
+                bench.ship(&flies(if matches!(what, "ship" | "ashore") { 0.7 } else { 0.0 }, what == "ship", t % 4.0 > 2.0), 1.0);
                 bench.forge(if forge { 0.8 } else { 0.0 }, AHEAD);
                 bench.swing(if blade { 0.7 } else { 0.0 }, 0.0, 1.0);
                 if struck && block % 200 == 0 {

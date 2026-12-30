@@ -57,7 +57,9 @@ pub struct Engine {
     pub speed: f32,
     pub near: f32,
     pub way: Way,
+    pub aboard: bool,
     pub inside: bool,
+    pub boost: bool,
 }
 
 struct Dice(Cell<u32>);
@@ -1109,13 +1111,17 @@ impl<C: BaseAudioContext> Synth<C> {
     }
 
     pub fn engine(&mut self, e: Engine) {
+        let benched = self.bench.is_some();
+        if let Some(bench) = &mut self.bench {
+            bench.ship(&e, times(&self.told, "engine"));
+        }
         if self.engines.is_none() {
-            if e.power <= 0.0 {
+            if e.power <= 0.0 || benched {
                 return;
             }
             self.engines = Some(self.start_engines());
         }
-        let loud = (e.power * 4.0).min(1.0) * (0.62 + 0.45 * e.burn) * e.near * 0.5 * self.times("engine");
+        let loud = if benched { 0.0 } else { (e.power * 4.0).min(1.0) * (0.62 + 0.45 * e.burn) * e.near * 0.5 * self.times("engine") };
         let Some(it) = &self.engines else { return };
         let (power, fast) = (e.power, (e.speed / 38.0).min(1.0));
         let set = |what: &AudioParam, v: f32| {

@@ -86,7 +86,7 @@
   "weather": { "on": true, "reload": false, "what": "weather that comes and goes by itself, or from the console (weather rain): clouds, wind, sea fog, rain" },
   "depth_first": { "on": true, "reload": true, "what": "what is nearest is found first and only that is painted; looks the same, meant to be faster, in the woods above all" },
   "nature_things": { "on": true, "reload": false, "what": "knocks, doors, creaks, iron and rope from the owner's own sound engine; off, they sound as before" },
-  "sound_bench": { "on": false, "reload": false, "what": "sounds made on the owner's sound bench: the anvil, the smith's bellows and coals, and the air round sword, axe and hammer; off, as before" },
+  "sound_bench": { "on": false, "reload": false, "what": "sounds made on the owner's sound bench: the anvil, the smith's bellows and coals, the air round sword, axe and hammer, and the ship's engines with their push; off, as before" },
   "real_space": { "on": true, "reload": false, "what": "sound in the real place: echoes off the walls that are there, dull round corners, far things late, a tail as long as the room makes it" },
   "sound_see": { "on": true, "reload": false, "what": "the console can show how sound spreads: sound see, sound clap, sound room; costs nothing until asked for" },
   "crisp": { "on": false, "reload": false, "what": "when the world is drawn with fewer points than the window has (graphics, sharpness 75% or 85%), its edges are sharpened again" },
