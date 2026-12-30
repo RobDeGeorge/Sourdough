@@ -186,6 +186,10 @@ pub struct Aabb3 {
 }
 
 impl Aabb3 {
+    pub fn size(&self) -> Vec3 {
+        self.max - self.min
+    }
+
     pub fn of(mesh: &Mesh) -> Self {
         let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|a| a.as_float3()).unwrap_or_default();
         points.iter().fold(Self { min: Vec3::MAX, max: Vec3::MIN }, |b, p| Self {
