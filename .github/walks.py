@@ -4,6 +4,7 @@
     walks.py list                             what would be walked, a line each
     walks.py walk <program> <part> <parts>    this machine's share
     walks.py sieve <program> <part> <parts>   its share of the squares of the whole island: does anybody fall through? src/sieve.rs
+    walks.py sum <folder> <parts>             what all shares together said: every stretch there, and somebody on land at all
 
 Every route the full check takes: the cove's, and the island's where the game opens on it; one that `needs` a switch waits
 for that. What fails is said as a note on the run, which can be read without signing in.
@@ -13,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 AT_ONCE = 2       # each world takes up to 4 GB, the machine has 16
 LONGEST = 1500    # seconds; the game itself gives up a walk after 15 minutes
+TOLD = re.compile(r"^SIEVE (\d+) walkers, (\d+) fell through; (\d+) places were taken, (\d+) squares never came$", re.M)
 SQUARES = 1024    # the island's, of 32 m; should there be more one day, the last share takes them
 WRONG = "cannot open"  # the game says so when it has not the right island, and opens the small cove instead
 SECONDS = {"new_sounds": 430}  # where the number of legs says nothing about how long it takes
@@ -85,23 +87,42 @@ def sieve(program, lot):
     first, end = lot
     asked = {"MINDTIDE_SIEVE": "2", "MINDTIDE_SIEVE_FROM": str(first)} | ({"MINDTIDE_SIEVE_TO": str(end)} if end < SQUARES else {})
     code, said, took = run(program, f"squares-{first}-{end}", "island_cove", **asked)
-    last = re.search(r"^SIEVE ([1-9]\d*) walkers, 0 fell through.*, 0 squares never came$", said, re.M)
-    good = code == 0 and WRONG not in said and last
+    last = TOLD.search(said)
+    good = code == 0 and WRONG not in said and last and last[2] == last[4] == "0"
     if good:
-        print(last[0])
+        # A stretch without a walker is nothing but sea. That not all of them are, `add_up` sees to.
+        print(last[0] if last[1] != "0" else f"squares {first} to {end}: only sea")
     return judge(f"squares {first} to {end}", code, said, took, good, "FELL|SIEVE")
+
+
+def stretches(parts):
+    lots = parts * AT_ONCE
+    cuts = [SQUARES * k // lots for k in range(lots + 1)]
+    return list(zip(cuts, cuts[1:]))
+
+
+def add_up(folder, parts):
+    logs = {lot: f"{folder}/squares-{lot[0]}-{lot[1]}.log" for lot in stretches(parts)}
+    told = {lot: TOLD.search(open(f, errors="replace").read()) for lot, f in logs.items() if os.path.exists(f)}
+    missing = [f"{a} to {b}" for a, b in logs if not told.get((a, b))]
+    walked, fell, _, late = (sum(int(t[k]) for t in told.values() if t) for k in range(1, 5))
+    sea = sum(t[1] == "0" for t in told.values() if t)
+    good = not missing and walked > 0 and fell == late == 0
+    text = f"the whole island: {walked} walkers, {fell} fell through, {late} squares never came, {sea} of {len(logs)} stretches only sea"
+    note("notice" if good else "error", text + (f"; NO RESULT from squares {', '.join(missing)}" if missing else "") + ("" if walked else "; nobody walked at all"))
+    sys.exit(not good)
 
 
 def main():
     if sys.argv[1:] == ["list"]:
         return print("\n".join(f"{long(r):4} {r}" for r in routes()))
+    if sys.argv[1:2] == ["sum"]:
+        return add_up(sys.argv[2], int(sys.argv[3]))
     how, program, part, parts = sys.argv[1], os.path.abspath(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
     if how == "sieve":
         if not os.path.exists("src/sieve.rs") or "MINDTIDE_SIEVE_TO" not in open("src/sieve.rs").read():
             return note("warning", "NOT walked: this version cannot go over a part of the island, src/sieve.rs is missing or older")
-        lots = parts * AT_ONCE
-        cuts = [SQUARES * k // lots for k in range(lots + 1)]
-        mine, one, called = list(zip(cuts, cuts[1:]))[part * AT_ONCE:][:AT_ONCE], sieve, "stretches of the island"
+        mine, one, called = stretches(parts)[part * AT_ONCE:][:AT_ONCE], sieve, "stretches of the island"
     elif how == "walk":
         mine, one, called = share(part, parts), walk, "walks"
     else:

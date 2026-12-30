@@ -134,6 +134,19 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "sieved-${{ matrix.part }}", path: "walked/*.log", retention-days: 5 }
 
+  # All shares together: is there a result from every stretch, and did anybody stand on land at all?
+  sieved:
+    needs: sieve
+    if: ${{ !cancelled() && contains(github.ref, 'sieve') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "sieved-*", path: all, merge-multiple: true }
+      - run: python3 -B .github/walks.py sum all 8   # as many parts as `sieve` has
+
   # A trial: is a processor good enough to draw still pictures, for shapes and menus only? Never for speed. Fails nothing.
   look:
     needs: [land, program]
