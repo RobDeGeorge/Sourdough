@@ -2839,6 +2839,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "dyn-clone"
+version = "1.0.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4090,6 +4096,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mi-plaits-dsp"
+version = "0.1.0"
+dependencies = [
+ "dyn-clone",
+ "num-traits",
+ "spin",
+]
+
+[[package]]
 name = "mindtide"
 version = "0.2.0"
 dependencies = [
@@ -4103,6 +4118,7 @@ dependencies = [
  "nature-sound",
  "serde",
  "serde_json",
+ "sound-bench",
  "thiserror 2.0.24",
  "tikv-jemalloc-ctl",
  "tikv-jemallocator",
@@ -5866,6 +5882,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sound-bench"
+version = "0.1.0"
+dependencies = [
+ "mi-plaits-dsp",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "spade"
 version = "2.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5883,6 +5908,7 @@ version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0134f9043ed38b087ac4f7d4af44c79e2c9e5094421fe3164f435ce585953b10"
 dependencies = [
+ "lock_api",
  "portable-atomic",
 ]
 

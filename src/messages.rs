@@ -231,6 +231,9 @@ pub enum ToUi {
     Splash { strength: f32, off: [f32; 3] },
     /// Something struck something. `off` points from the ear to it; `old` is how the sounds of before are asked for it.
     Knock { stone: bool, mass: f32, force: f32, off: [f32; 3], old: (&'static str, f32, [f32; 3]) },
+    /// How fast the tip of what one holds goes through the air, against its fastest, in every picture while it moves and once with 0;
+    /// `weight`: 0 a sword, 0.5 an axe, 1 a hammer.
+    Swing { fast: f32, weight: f32 },
     /// Something sounded once at a place: a door, a timber, a drop. `loud` is how loud close by, `off` points from the ear to it;
     /// `old` is how loud and from where the sounds of before are asked for it.
     Happens { what: &'static str, loud: f32, off: [f32; 3], old: (f32, [f32; 3]) },

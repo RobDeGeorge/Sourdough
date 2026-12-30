@@ -87,6 +87,8 @@ pub struct Tool {
     /// This blow has struck, or gone into water, already.
     done: bool,
     wet: bool,
+    /// Where the tip was, from the eye, and whether it was heard: for the sound of the air round it.
+    tip: Option<(Vec3, bool)>,
     /// How far the arm reaches out, for what stands a little too far off.
     out: f32,
     /// For a picture: it stays as it is.
@@ -247,7 +249,7 @@ fn set_up(
                 Name::new(name),
                 Switch::new("sword"),
                 Carried { name, one, place: Place::Rack, rack },
-                Tool { heft, swing: default(), sway: default(), edge: None, done: false, wet: false, out: 0.0, still: false },
+                Tool { heft, swing: default(), sway: default(), edge: None, done: false, wet: false, tip: None, out: 0.0, still: false },
                 rack.unwrap_or_default(),
                 Visibility::Hidden,
             ))
@@ -379,6 +381,15 @@ fn take(
     }
 }
 
+/// How heavy the air round it sounds, and how fast its tip goes at most, in metres a second: `swing.rs`.
+fn airs(name: &str) -> (f32, f32) {
+    match name {
+        "Axe" => (0.5, 18.0),
+        "Hammer" => (1.0, 17.0),
+        _ => (0.0, 35.0),
+    }
+}
+
 fn wield(
     time: Res<Time>,
     intent: Res<PlayerIntent>,
@@ -390,7 +401,9 @@ fn wield(
     mut tools: Query<(&Carried, &mut Tool, &mut Transform), Without<PlayerCamera>>,
     (mut things, posts, names): (Query<(&mut Loose, Forces), Without<Tool>>, Query<(), With<Post>>, Query<&Name>),
     (mut struck, mut splashes, mut bursts, mut dusts, mut ui): (MessageWriter<Struck>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<ToUi>),
+    switches: Res<Switches>,
 ) {
+    let benched = switches.on("sound_bench");
     let (me, motion, mode) = *player;
     let free = matches!(mode, MoveMode::Walk | MoveMode::Fly);
     let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT | MOVABLE | LOOSE).with_excluded_entities([me]);
@@ -410,6 +423,9 @@ fn wield(
         if carried.place != Place::Hand || !free {
             // Taken up again it begins anew.
             (tool.edge, tool.out) = (None, 0.0);
+            if tool.tip.take().is_some_and(|t| t.1) {
+                ui.write(ToUi::Swing { fast: 0.0, weight: 0.0 });
+            }
             if !tool.still {
                 tool.swing = default();
             }
@@ -428,6 +444,18 @@ fn wield(
         tool.out += (short.clamp(0.0, REACHES_OUT) - tool.out) * (1.0 - (-24.0 * dt).exp());
         pose.at.z -= tool.out;
         *at = Transform { translation: camera.transform_point(pose.at), rotation: camera.rotation * pose.turn, scale: Vec3::ONE };
+
+        if benched && !tool.still {
+            let tip = at.transform_point(Vec3::new(0.0, tool.heft.long * 0.95, -tool.heft.head)) - camera.translation;
+            let (weight, fastest) = airs(carried.name);
+            let fast = tool.tip.map_or(0.0, |(was, _)| tip.distance(was) / dt.max(1e-3) / fastest).min(1.0);
+            // At rest it breathes with the hand: that is not heard, and need not be told.
+            let fast = if fast < 0.03 { 0.0 } else { fast };
+            if fast > 0.0 || tool.tip.is_some_and(|t| t.1) {
+                ui.write(ToUi::Swing { fast, weight });
+            }
+            tool.tip = Some((tip, fast > 0.0));
+        }
 
         // The moment after the cut still counts: with few pictures a second it may be over from one to the next.
         let cuts = tool.swing.cutting();
@@ -487,8 +515,13 @@ fn wield(
         } else {
             tool.swing.stop();
             bursts.write(Burst { at: place + normal * 0.03, sparks: (9.0 * hard) as u32 });
-            let iron = if names.get(part).is_ok_and(|n| n.as_str() == "Solid_Anvil") { "anvil" } else { "clang" };
-            ui.write(super::hearing::happens(&camera, iron, place, 0.6, 9.0));
+            let what = match names.get(part).map(|n| n.as_str()) {
+                Ok("Solid_Anvil") => "anvil",
+                Ok("Solid_Bellows") if benched => "bellows",
+                _ => "clang",
+            };
+            let loud = if benched && what != "clang" { (0.6 * hard).min(1.0) } else { 0.6 };
+            ui.write(super::hearing::happens(&camera, what, place, loud, 9.0));
         }
     }
 }
