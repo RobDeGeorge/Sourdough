@@ -19,6 +19,7 @@ use crate::switches::{Switches, switched_on};
 use crate::world::hearing::{happens, of_a_gun};
 use crate::world::layers::Layer;
 use crate::world::painted::Painted;
+use crate::world::shots::{Faces, Lit, Sort};
 use crate::world::{in_hand, rifle, shots};
 
 /// The right arm: shoulder, elbow, hand.
@@ -152,10 +153,9 @@ struct Since(f32);
 
 #[derive(Resource)]
 struct Pistol {
-    ball: Handle<Mesh>,
     block: Handle<Mesh>,
-    core: Handle<StandardMaterial>,
     halo: Handle<StandardMaterial>,
+    core: Handle<StandardMaterial>,
     dark: Handle<Painted>,
 }
 
@@ -194,22 +194,18 @@ fn asked(mut asks: MessageReader<ToGame>, mut rising: ResMut<Rising>) {
     }
 }
 
-fn kit(mut commands: Commands, area: Res<CurrentArea>, mut meshes: ResMut<Assets<Mesh>>, mut looks: ResMut<Assets<StandardMaterial>>, mut painted: ResMut<Assets<Painted>>) {
-    let mut light = |colour: LinearRgba, bright: f32| {
-        looks.add(StandardMaterial { base_color: Color::BLACK, emissive: colour * bright, emissive_exposure_weight: 1.0, alpha_mode: AlphaMode::Add, fog_enabled: false, ..default() })
-    };
+fn kit(mut commands: Commands, area: Res<CurrentArea>, mut meshes: ResMut<Assets<Mesh>>, mut looks: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut painted: ResMut<Assets<Painted>>) {
     commands.insert_resource(Pistol {
-        ball: meshes.add(Sphere::new(1.0)),
         block: meshes.add(Cuboid::new(0.055, 0.34, 0.075)),
-        core: light(LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0),
-        halo: light(RED, 3_000.0),
+        halo: looks.add(shots::glow_paint(&mut images, RED, 6_000.0)),
+        core: looks.add(shots::glow_paint(&mut images, LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0)),
         dark: painted.add(in_hand::dark_wood(&area)),
     });
 }
 
-/// A plain block for now, along the arm, and at its end what glows: round, so that it is seen from every side, and with a light
-/// of its own for the dark.
-fn arm(mut commands: Commands, kit: Res<Pistol>, new: Query<(Entity, &Robot), Without<Armed>>) {
+/// A plain block for now, along the arm, and at its end what glows: it turns its face to the eye, so that it is seen from every side,
+/// and the nearest one lights up the dark.
+fn arm(mut commands: Commands, kit: Res<Pistol>, shots: Res<shots::Kit>, new: Query<(Entity, &Robot), Without<Armed>>) {
     for (robot, its) in &new {
         let along = its.hangs();
         let turn = Quat::from_rotation_arc(Vec3::Y, along);
@@ -220,12 +216,13 @@ fn arm(mut commands: Commands, kit: Res<Pistol>, new: Query<(Entity, &Robot), Wi
                 Glow,
                 Transform::from_translation(along * MUZZLE).with_scale(Vec3::splat(0.01)),
                 Visibility::Hidden,
-                PointLight { color: RED.into(), intensity: 0.0, range: 7.0, radius: 0.05, shadow_maps_enabled: false, ..default() },
+                Lit { sort: Sort::Muzzle, colour: RED, lumens: 0.0 },
                 ChildOf(hand),
             ))
             .with_children(|on| {
-                on.spawn((Mesh3d(kit.ball.clone()), MeshMaterial3d(kit.core.clone()), Transform::from_scale(Vec3::splat(0.4)), NotShadowCaster));
-                on.spawn((Mesh3d(kit.ball.clone()), MeshMaterial3d(kit.halo.clone()), Transform::IDENTITY, NotShadowCaster));
+                for (paint, wide) in [(&kit.core, 1.6), (&kit.halo, 4.0)] {
+                    on.spawn((Faces::Round, Mesh3d(shots.sheet.clone()), MeshMaterial3d(paint.clone()), Transform::from_scale(Vec3::new(wide, wide, 1.0)), NotShadowCaster));
+                }
             })
             .id();
         commands.entity(robot).insert(Armed { glow });
@@ -248,7 +245,7 @@ fn fight(
     camera: Single<&Transform, (With<PlayerCamera>, Without<Belongs>, Without<Glow>)>,
     bodies: Query<&Transform, (With<Belongs>, Without<Glow>)>,
     mut robots: Query<(&mut Robot, &Armed)>,
-    mut glows: Query<(&mut Transform, &mut Visibility, &mut PointLight), With<Glow>>,
+    mut glows: Query<(&mut Transform, &mut Visibility, &mut Lit), With<Glow>>,
     mut ui: MessageWriter<ToUi>,
 ) {
     let (me, motion, mode, health) = *player;
@@ -288,7 +285,12 @@ fn fight(
                     // Heard before it is seen.
                     ui.write(happens(&camera, "joint", shoulder, 0.6, 9.0));
                 }
-                (Does::Aims(_), Does::Warns(_)) => since.0 = 0.0,
+                (Does::Aims(_), Does::Warns(_)) => {
+                    since.0 = 0.0;
+                    // It fills, for as long as it glows.
+                    let muzzle = bodies.get(robot.parts[ARM[2]].body).map_or(shoulder, |hand| hand.transform_point(robot.hangs() * MUZZLE));
+                    ui.write(happens(&camera, "robot_charge", muzzle, 1.0, 16.0));
+                }
                 _ => {}
             }
             if shoots && let Ok(hand) = bodies.get(robot.parts[ARM[2]].body) {
@@ -309,9 +311,9 @@ fn fight(
         if let Ok((mut at, mut seen, mut light)) = glows.get_mut(armed.glow) {
             let much = if shoots { 0.0 } else { robot.fight.glows(warns) };
             seen.set_if_neq(if much > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+            light.lumens = 40_000.0 * much * much;
             if much > 0.0 {
                 at.scale = Vec3::splat(0.03 + 0.07 * much);
-                light.intensity = 40_000.0 * much * much;
             }
         }
     }
