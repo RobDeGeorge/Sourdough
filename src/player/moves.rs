@@ -77,15 +77,13 @@ pub struct MovesRecipe {
     /// How quickly speed and way change on the ground and in the air, in metres a second each second.
     pub grips: f32,
     pub steers: f32,
-    /// In the air: how far beside an edge the head still slips past it, and how far below a top the feet still get on to it, in metres
-    /// (switch `rounds_corners`).
+    /// In the air: how far beside an edge the head still slips past it, in metres (switch `rounds_corners`).
     pub head_rounds: f32,
-    pub feet_round: f32,
 }
 
 impl MovesRecipe {
     pub fn limbs(&self) -> Limbs {
-        Limbs { walk: self.walk, run: self.run, crouched: self.crouched, jump: self.jump, gravity: self.gravity, hangs: self.hangs, hangs_under: self.hangs_under, grips: self.grips, steers: self.steers, head_rounds: self.head_rounds, feet_round: self.feet_round, ..Limbs::default() }
+        Limbs { walk: self.walk, run: self.run, crouched: self.crouched, jump: self.jump, gravity: self.gravity, hangs: self.hangs, hangs_under: self.hangs_under, grips: self.grips, steers: self.steers, head_rounds: self.head_rounds, ..Limbs::default() }
     }
 }
 
@@ -131,7 +129,6 @@ impl Default for MovesRecipe {
             grips: limbs.grips,
             steers: limbs.steers,
             head_rounds: 0.16,
-            feet_round: 0.22,
         }
     }
 }
@@ -179,7 +176,6 @@ impl Recipe for MovesRecipe {
             (&mut self.grips, 8.0, 120.0),
             (&mut self.steers, 0.0, 60.0),
             (&mut self.head_rounds, 0.0, 0.3),
-            (&mut self.feet_round, 0.0, 0.4),
         ]
     }
 }

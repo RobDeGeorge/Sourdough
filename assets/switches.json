@@ -60,7 +60,7 @@
   "milkshakes": { "on": true, "reload": true, "what": "milkshakes that heal: on the kitchen table, in the lab and by the camp fire; take one with G and click to drink" },
   "health": { "on": true, "reload": false, "what": "hard falls hurt: the bar on the card goes down and fills up again in peace; with nothing left one wakes up at the last safe place" },
   "hangs": { "on": true, "what": "whoever comes down past an edge within reach holds on to it: go on forward or press Space to pull up, sideways to move along it, back or Ctrl to let go" },
-  "rounds_corners": { "on": true, "what": "in the air a head that strikes just beside an edge slips past it, and feet that barely miss a top get on to it" },
+  "rounds_corners": { "on": true, "what": "in the air a head that strikes just beside an edge slips past it" },
   "moves": { "on": true, "what": "sliding, vaulting and pulling oneself up while sprinting; their numbers are in recipes/moves.json" },
   "draw_things": { "on": true, "reload": false, "what": "what one holds goes down and out before the next comes up, each in its own way; off: at once" },
   "trees_go_further": { "on": false, "reload": false, "what": "trees take part in Details Seen From, change softly from one shape to the next, and are ready where one flies to; on every level of the graphics" },

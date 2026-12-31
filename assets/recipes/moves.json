@@ -37,6 +37,5 @@
   "hands": 2,
   "sidles": 0.8,
   "pulls": 0.6,
-  "head_rounds": 0.16,
-  "feet_round": 0.22
+  "head_rounds": 0.16
 }
