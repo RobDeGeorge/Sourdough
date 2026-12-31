@@ -1,5 +1,6 @@
 //! Everything in an area that is not the player.
 
+mod rubs;
 mod air;
 mod airspace;
 mod beam;
@@ -14,6 +15,7 @@ mod boat;
 pub mod body;
 #[allow(dead_code)]
 mod anatomy;
+pub mod big_tent;
 pub mod bones;
 pub(crate) mod gait;
 mod strides;
@@ -44,10 +46,12 @@ mod fire_view;
 mod faces;
 mod lamplit;
 pub mod layers;
+mod wires;
 pub mod flight;
 mod footprints;
 mod geometry;
 mod glass;
+mod ice;
 mod glow;
 pub mod grass;
 mod grove;
@@ -66,11 +70,15 @@ pub mod in_hand;
 pub mod portal;
 mod portal_gun;
 mod rifle;
+pub mod shots;
+mod gusts;
+mod spells;
 pub mod see_through;
 mod indoors;
 mod lab;
 mod cellar;
 pub mod lamps;
+mod lightning;
 pub mod lights;
 pub mod loose;
 #[cfg(not(target_arch = "wasm32"))]
@@ -98,6 +106,7 @@ pub mod painted;
 pub use painted::Unspared;
 mod people;
 mod ripples;
+mod roots;
 mod sea_life;
 pub mod robots;
 mod hooks;
@@ -118,6 +127,7 @@ mod sky;
 mod slates;
 mod small;
 mod smoke;
+mod underfoot;
 pub mod splinters;
 pub mod soft;
 mod stones;
@@ -147,14 +157,21 @@ mod rain;
 pub mod tune;
 pub mod weather;
 mod waiting;
+mod wash;
 pub mod water;
 mod well;
 mod wind;
 pub mod cave;
+mod cannon;
+mod dangers;
+mod milkshakes;
 pub mod places;
 pub mod wood;
 mod yard;
 pub mod course;
+mod course_time;
+mod crystal;
+mod hop;
 pub mod worn_lamp;
 
 pub use faces::FEELINGS;
@@ -172,6 +189,9 @@ impl Plugin for WorldPlugin {
             .add_message::<Dust>()
             .add_message::<Splash>()
             .add_message::<Spray>()
+            .add_message::<wash::Foam>()
+            .add_message::<wash::Veil>()
+            .init_resource::<wash::Wash>()
             .add_message::<Bubbles>()
             .add_message::<Fumes>()
             .add_message::<ShipNews>()
@@ -198,7 +218,9 @@ impl Plugin for WorldPlugin {
         app.add_plugins(footprints::FootprintsPlugin);
         app.add_plugins(geometry::GeometryPlugin);
         app.add_plugins(glass::GlassPlugin);
+        app.add_plugins(ice::IcePlugin);
         app.add_plugins(glow::GlowPlugin);
+        app.add_plugins(lightning::LightningPlugin);
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins((over_time::OverTimePlugin, afterwards::AfterwardsPlugin));
         app.add_plugins(grass::GrassPlugin);
@@ -212,6 +234,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(lights::LightsPlugin);
         app.add_plugins(lamps::LampsPlugin);
         app.add_plugins(layers::LayersPlugin);
+        app.add_plugins(wires::WiresPlugin);
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
@@ -236,6 +259,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(sky::SkyPlugin);
         app.add_plugins(slates::SlatesPlugin);
         app.add_plugins(smoke::SmokePlugin);
+        app.add_plugins(underfoot::UnderfootPlugin);
         app.add_plugins(soft::SoftPlugin);
         app.add_plugins(stones::StonesPlugin);
         app.add_plugins(survey::SurveyPlugin);
@@ -246,7 +270,10 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin, glow_worms::GlowWormsPlugin));
-        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, (course::CoursePlugin, course_time::CourseTimePlugin, hop::HopPlugin, crystal::CrystalPlugin), well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
+        app.add_plugins((cannon::CannonPlugin, dangers::DangersPlugin, milkshakes::MilkshakesPlugin));
+        app.add_plugins((shots::ShotsPlugin, spells::SpellsPlugin, gusts::GustsPlugin));
+        app.add_plugins(big_tent::BigTentPlugin);
     }
 }
 
