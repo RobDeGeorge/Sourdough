@@ -58,7 +58,7 @@ impl From<Kind> for Weather {
             Kind::Clouds => Self { grey: 1.0, wind: 0.2, ..none },
             Kind::Rain => Self { fog: 0.22, wind: 0.45, grey: 1.0, rain: 1.0, wet: 1.0, ..none },
             Kind::Storm => Self { fog: 0.12, wind: 0.8, grey: 1.0, rain: 1.0, wet: 1.0, storm: 1.0, ..none },
-            Kind::After => Self { wind: 0.2, grey: 0.25, wet: 0.9, ..none },
+            Kind::After => Self { wind: 0.2, grey: 0.25, wet: 1.0, ..none },
         }
     }
 }

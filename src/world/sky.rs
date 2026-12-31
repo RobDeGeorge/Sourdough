@@ -100,7 +100,7 @@ impl SkyMaterial {
         self.sky.eye.x = (0.4 + 2.2 * now.stars) * now.weather.moon_seen();
         self.sky.eye.y = now.weather.fog;
         self.sky.band = (now.turned * band_leans() * Vec3::Y).extend(now.stars * now.stars);
-        self.sky.heart = (now.turned * band_leans() * Vec3::X).extend(ring_round_the_sun(now.day));
+        self.sky.heart = (now.turned * band_leans() * Vec3::X).extend(0.5 * ring_round_the_sun(now.day) + if rainbow(now.day, &now.weather) { 1.0 } else { 0.0 });
         self.sky.clouds.x = now.weather.clouds(self.sky.clouds.w);
     }
 }
@@ -249,6 +249,11 @@ fn scattered(i: u32) -> OneStar {
     let hue = pseudo_rand(i * 31 + 7) * 2.0 - 1.0;
     let hue = hue.signum() * hue.abs().powf(3.0 - 2.4 * (bright * 2.5).min(1.0));
     (Vec3::new(theta.cos() * flat, up, theta.sin() * flat), 0.16 + 0.42 * bright, hue)
+}
+
+/// Not after every shower: on one day in three. Or when somebody asked for it, for by itself it is never so wet without a drop falling.
+fn rainbow(day: i32, weather: &super::weather::Weather) -> bool {
+    pseudo_rand(day.unsigned_abs() * 53 + 8) < 0.34 || weather.rain == 0.0 && weather.wet > 0.97
 }
 
 /// On one day in four there is ice high up, and a ring round the sun: how much of one.
