@@ -13,7 +13,7 @@ use super::folk::Person;
 use super::keep::Kept;
 use super::kit::{Follows, Kit, KitFile};
 use super::someone::{HEADS, Someone};
-use super::skin::{HAND, LAYERS, Layers, hand, skin_tone, strands};
+use super::skin::{HAND, Layers, hand, layers_of, skin_tone, strands};
 use crate::player::EYE_HEIGHT;
 use crate::switches::Switches;
 use crate::world::bones::WHOSE;
@@ -28,7 +28,7 @@ struct Coming {
     kit: Handle<KitFile>,
     pieces: Vec<(Piece, Handle<Mesh>, Handle<StandardMaterial>)>,
     /// The skin of the face in layers, where it shines, and the pictures of hairs.
-    layers: [Handle<Image>; 7],
+    layers: Vec<Handle<Image>>,
     shine: Handle<Image>,
     hairs: Vec<(&'static str, Handle<Image>)>,
     /// The skin of a hand in layers, and how high it stands.
@@ -75,7 +75,8 @@ impl Plugin for WholePlugin {
 
 fn send_for(kept: Res<Kept>, switches: Res<Switches>, assets: Res<AssetServer>, folk: Res<Folk>, mut all: ResMut<Everybody>) {
     let [own, others @ ..] = &mut all.bypass_change_detection().0;
-    if (kept.is_changed() || own.who.is_none()) && switches.on("own_body") && let Some(who) = super::maker::folk_of(&kept).now() {
+    super::folk::real(&switches);
+    if (kept.is_changed() || switches.is_changed() || own.who.is_none()) && switches.on("own_body") && let Some(who) = super::maker::folk_of(&kept).now() {
         ask(own, who, &assets);
     }
     for (i, one) in others.iter_mut().enumerate().filter(|(i, one)| folk.wanted[*i] && one.who.is_none()) {
@@ -101,7 +102,7 @@ fn ask(whole: &mut Whole, who: &Person, assets: &AssetServer) {
         .map(|(mesh, paint, p)| (p, mesh, paint))
         .collect();
     whole.work = None;
-    let layers = LAYERS.map(|l| numbers(assets, format!("things/people/skin/{}-{l}.png", who.from)));
+    let layers = layers_of(&who.from).map(|l| numbers(assets, format!("things/people/skin/{}-{l}.png", who.from))).collect();
     let hairs = hairs_of(&who).into_iter().map(|name| (name, numbers(assets, format!("things/people/page/{name}.png")))).collect();
     whole.coming = Some(Coming { kit: assets.load("things/people/kit.folk"), pieces, layers, shine: shines(assets, &who.from), hairs, hand: HAND.map(|l| numbers(assets, l.to_string())), who: who.clone() });
     whole.who = Some(who);
@@ -161,7 +162,7 @@ fn shaped(whole: &mut Whole, assets: &AssetServer, kits: &Assets<KitFile>, meshe
     let ready: Option<Vec<_>> = coming.pieces.iter().map(|(p, m, paint)| Some((p.clone(), meshes.get(m)?.clone(), paints.get(paint)?.clone()))).collect();
     let ready = ready?;
     let (kit, who) = (kit.0.clone(), coming.who.clone());
-    let layers = if faceless { None } else { Layers::read(coming.layers.each_ref().map(|h| images.get(h).expect("just seen"))) };
+    let layers = if faceless { None } else { Layers::read(&coming.layers.iter().filter_map(|h| images.get(h)).collect::<Vec<_>>()) };
     let raw: Vec<_> = coming.hairs.iter().filter_map(|(name, h)| Some((*name, images.get(h)?.clone()))).collect();
     let hand = (!handless).then(|| (coming.hand.each_ref().map(|h| images.get(h).expect("just seen").clone()), std::array::from_fn(|_| images.reserve_handle())));
     let face = Face { layers, hand, shine: coming.shine.clone(), coat: std::array::from_fn(|_| images.reserve_handle()), hairs: raw.iter().map(|(name, _)| (*name, images.reserve_handle())).collect() };
@@ -263,7 +264,7 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             Some(body::Piece { hand, mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine })
         })
         .collect();
-    Some(Made { figure: Figure { head: who.from.clone(), pieces, joints, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size), hand }, pictures })
+    Some(Made { figure: Figure { head: super::folk::before(&who.from).into(), pieces, joints, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size), hand }, pictures })
 }
 
 /// The places at the open edges of a piece: a line between two corners that belongs to one triangle only.
