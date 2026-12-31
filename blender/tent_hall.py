@@ -273,27 +273,34 @@ for part in cushion(0.46, 0.15, (0.24, 0.045, 0.030), 7, (0.36, 0.22, 0.08)):
 # ---- a fleece beside the bed ----
 FX, FD = -2.42, 7.30
 hide = lambda a: 0.40 + 0.05 * math.sin(4 * a + 0.6) + 0.035 * math.sin(7 * a)
+curl = lambda x, z: 0.55 * noisy(x * 34 + 50, z * 34 + 50) + 0.45 * noisy(x * 75 + 9, z * 75 + 30)
+wool = np.array([0.50, 0.43, 0.33])
+a, q = np.meshgrid(np.arange(96) / 96 * 2 * np.pi, np.linspace(0, 1, 40) ** 0.8)
+r = np.vectorize(hide)(a) * q * (1 + 0.03 * q**4 * (noisy(np.cos(a) * 14 + 40, np.sin(a) * 14 + 40) - 0.5))
+x, z = r * np.cos(a), r * np.sin(a) * 1.55
+c = curl(x, z)
+skin = np.stack([x, (0.010 + 0.012 * c) * np.clip((1 - q) * 9, 0, 1) ** 0.5 + 0.001, z], -1)
+shade = np.concatenate([wool * (0.62 + 0.62 * c)[..., None], OPEN * (0.70 + 0.30 * c)[..., None]], -1)
+p, n, c, f = grid(skin, shade, around=True)
+if n[:, 1].sum() < 0:
+    n, f = -n, f[:, ::-1]
+put("Hall_Fleece", "Hall_Cloth", (p, n, c, f), FX, 0.017, FD, 0.25)
 P, N, C, F = [], [], [], []
-for k in range(7000):
-    a, q = rng.uniform(0, 2 * np.pi), math.sqrt(rng.uniform()) * 1.0
+for k in range(9000):  # fine locks that lie down, more upright nowhere
+    a, q = rng.uniform(0, 2 * np.pi), math.sqrt(rng.uniform())
     r = hide(a) * q
     x, z = r * math.cos(a), r * math.sin(a) * 1.55
-    lean = rng.uniform(0, 2 * np.pi)
-    clump = some(x * 16 + 50, z * 16 + 50)
-    out = np.array([math.cos(lean) + 1.2 * x / 0.4 * q**3, 0, math.sin(lean) + 1.2 * z / 0.6 * q**3]) * 0.020
-    tall = 0.026 * (0.6 + 0.7 * clump)
-    across = np.array([-math.sin(lean), 0, math.cos(lean)]) * 0.0085
-    foot = np.array([x, 0.0, z])
-    p = [foot - across, foot + across, foot + out * 0.6 + [0, tall * 0.8, 0] + across * 0.8, foot + out * 0.6 + [0, tall * 0.8, 0] - across * 0.8, foot + out * 1.5 + [0, tall, 0]]
-    tone = np.array([0.56, 0.49, 0.38]) * (0.75 + 0.35 * clump + 0.1 * rng.uniform())
-    n = np.array([out[0] * 14, 1.0, out[2] * 14])
-    n /= np.linalg.norm(n)
+    lean = 6.0 * some(x * 9 + 20, z * 9 + 20) + rng.uniform(-0.7, 0.7)
+    way, across = np.array([math.cos(lean), 0, math.sin(lean)]), np.array([-math.sin(lean), 0, math.cos(lean)])
+    c = 0.55 * some(x * 34 + 50, z * 34 + 50) + 0.45 * some(x * 75 + 9, z * 75 + 30)
+    foot = np.array([x, (0.008 + 0.012 * c) * min((1 - q) * 9, 1) ** 0.5, z])
     b = len(P)
-    P += p
-    N += [n] * 5
-    C += [np.append(tone * s, OPEN * s_) for s, s_ in ((0.45, 0.45), (0.45, 0.45), (0.9, 0.85), (0.9, 0.85), (1.05, 1.0))]
-    F += [(b, b + 1, b + 2), (b, b + 2, b + 3), (b + 3, b + 2, b + 4)]
-put("Hall_Fleece", "Hall_Cloth", (np.array(P), np.array(N), np.array(C), np.array(F)), FX, 0.017, FD, 0.25)
+    P += [foot - across * 0.0028, foot + across * 0.0028, foot + way * 0.017 + [0, 0.006, 0]]
+    N += [[0, 1, 0]] * 3
+    tone = wool * (0.72 + 0.55 * c + 0.12 * rng.uniform())
+    C += [np.append(tone * 0.9, OPEN * 0.85)] * 2 + [np.append(tone * 1.1, OPEN)]
+    F += [(b, b + 1, b + 2)]
+put("Hall_Fleece", "Hall_Cloth", (np.array(P), np.array(N, float), np.array(C), np.array(F)), FX, 0.017, FD, 0.25)
 
 # ---- the coat stand, a coat and a hat ----
 CX, CD = -4.05, 1.75
@@ -397,6 +404,59 @@ tops = [y for y in flat if 0.05 < y < 1.5]
 shelves = [y for k, y in enumerate(tops) if k + 1 == len(tops) or tops[k + 1] - y > 0.06]
 books([y for y in shelves if y < 1.45][:5])
 
+# A wool blanket over the foot of the bed.
+bed = np.concatenate([a["POSITION"] for m, a, _ in shape_of("House_mara_bed") if m["name"] == "Indoor_Cloth"])
+high = lambda d: float(bed[np.abs(bed[:, 2] - (d - 7.72)) < 0.16][:, 1].max())
+u, v = np.meshgrid(np.linspace(-1, 1, 61), np.linspace(0, 1, 26))
+along = 6.86 + 0.80 * v + 0.012 * np.sin(u * 9)
+far = 0.93 * u
+flat, r = 0.675, 0.045
+arc = np.clip(np.abs(far) - flat, 0, r * math.pi / 2)
+down = np.clip(np.abs(far) - flat - r * math.pi / 2, 0, None)
+x = np.sign(far) * (np.minimum(np.abs(far), flat) + r * np.sin(arc / r) + 0.012 * np.sin(along * 26 + 2) * np.clip(down * 8, 0, 1))
+y = np.vectorize(high)(along) + 0.014 + 0.010 * (noisy(u * 5 + 30, v * 4 + 30) - 0.3) - r * (1 - np.cos(arc / r)) - down
+band = np.abs((v * 0.80 / 0.16) % 1 - 0.5)
+cloth = np.where((band < 0.10)[..., None], [0.40, 0.31, 0.19], np.where((band < 0.17)[..., None], [0.045, 0.070, 0.115], [0.20, 0.040, 0.030]))
+cloth = cloth * (0.80 + 0.40 * noisy(u * 60 + 70, v * 52 + 70))[..., None]
+p, n, c, f = grid(np.stack([x, y, -along], -1), np.concatenate([cloth, np.full(u.shape + (1,), OPEN)], -1))
+if n[:, 1].sum() < 0:
+    n, f = -n, f[:, ::-1]
+put("Hall_Blanket", "Hall_Cloth", (p, n, c, f), -3.75, 0.0, 0.0)
+
+
+def opened(P, N, solid, rays=40, reach=0.7):
+    """How open each corner is to the hall, 0 to 1: rays all round its slope, into what stands there and the floor."""
+    k = np.arange(rays) + 0.5
+    lift, turn = np.sqrt(1 - k / rays), k * 2.399963
+    local = np.stack([np.sqrt(k / rays) * np.cos(turn), np.sqrt(k / rays) * np.sin(turn), lift], -1)
+    a, b, c = solid[:, 0], solid[:, 1] - solid[:, 0], solid[:, 2] - solid[:, 0]
+    out = np.ones(len(P))
+    for i in range(len(P)):
+        n = N[i] / max(np.linalg.norm(N[i]), 1e-9)
+        s_ = np.cross(n, [0, 1, 0] if abs(n[1]) < 0.9 else [1, 0, 0])
+        s_ /= np.linalg.norm(s_)
+        ways = local @ np.stack([s_, np.cross(n, s_), n])
+        o = P[i] + n * 0.004
+        near = np.linalg.norm(a - o, axis=1) < reach + 1.3
+        A, B, C_ = a[near], b[near], c[near]
+        T = o - A
+        Q = np.cross(T, B)
+        h = np.cross(ways[:, None], C_[None])
+        det = (B[None] * h).sum(-1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            f = 1 / det
+            u_ = f * (T[None] * h).sum(-1)
+            v_ = f * (ways @ Q.T)
+            t = f * (C_ * Q).sum(-1)[None]
+            hit = (np.abs(det) > 1e-10) & (u_ >= 0) & (v_ >= 0) & (u_ + v_ <= 1) & (t > 1e-4) & (t < reach)
+        t = np.where(hit, t, reach).min(1) if len(A) else np.full(rays, reach)
+        floor = np.where(ways[:, 1] < -1e-3, o[1] / np.maximum(-ways[:, 1], 1e-3), reach)
+        # What the floor hides it gives back in part.
+        got = np.where(t < np.minimum(floor, reach), (t / reach) ** 0.6 * 0.6, np.where(floor < reach, 0.45 + 0.55 * floor / reach, 1.0))
+        out[i] = got.mean()
+    return out
+
+
 nodes, meshes, looks, views, accessors, data = [], [], [], [], [], bytearray()
 
 
@@ -434,10 +494,11 @@ def write(name, parts):
     nodes.append({"name": name, "mesh": len(meshes) - 1})
 
 
+ALL = []
 for name, x, y, d, turn in [
     ("House_mara_bed", -3.75, 0.0, 7.72, math.pi), ("House_mara_bed_head", -3.75, 0.0, 7.72, math.pi), ("House_mara_trunk", -3.75, 0.0, 6.35, 0.04),
     ("House_side_table", -2.72, 0.0, 8.48, 0.1), ("House_book_settle", -2.76, 0.565, 8.50, 0.5), ("House_mug_mara", -2.62, 0.562, 8.38, 2.2),
-    ("House_mara_chair", 1.75, 0.0, 7.55, None), ("House_wool_basket", 1.20, 0.0, 8.05, 0.4), ("House_bookcase", KX, 0.0, KD, -math.pi / 2), ("House_woodbox", 4.42, 0.0, 7.35, math.pi / 2),
+    ("House_mara_chair", 1.75, 0.0, 7.55, None), ("House_wool_basket", 1.20, 0.0, 8.05, 0.4), ("House_bookcase", KX, 0.0, KD, math.pi / 2), ("House_woodbox", 4.42, 0.0, 7.35, math.pi / 2),
 ]:
     if turn is None:  # Its back away from the stove and a little towards the wall.
         turn = math.atan2(-1.0, 0.25) if back(name, 0.8) > 0 else math.atan2(1.0, -0.25)
@@ -445,7 +506,7 @@ for name, x, y, d, turn in [
     for paint, a, f in shape_of(name):
         p, q = place(a["POSITION"].astype(float), a["NORMAL"].astype(float), x, y, d, turn)
         parts.append((paint, a | {"POSITION": p.astype("<f4"), "NORMAL": q.astype("<f4")}, f))
-    write(name.replace("House_", "Hall_House_"), parts)
+    ALL.append((name.replace("House_", "Hall_House_"), parts))
 for name, paints in MADE.items():
     parts = []
     for paint, pieces in paints.items():
@@ -456,6 +517,16 @@ for name, paints in MADE.items():
         if paint == "Hall_Embers":
             its["emissiveFactor"] = [1.0, 0.30, 0.05]
         parts.append((its, {"POSITION": P.astype("<f4"), "NORMAL": N.astype("<f4"), "COLOR_0": np.round(np.clip(C, 0, 1) * 65535).astype("<u2")}, np.concatenate([p[3] + k for p, k in zip(pieces, first)]).ravel()))
+    ALL.append((name, parts))
+# The shade the house had baked into them was that of their old places. What stands together shades each other.
+for group in [("Hall_House_mara_bed", "Hall_House_mara_bed_head", "Hall_Blanket"), ("Hall_House_mara_trunk",), ("Hall_House_side_table", "Hall_House_book_settle", "Hall_House_mug_mara"), ("Hall_House_mara_chair",), ("Hall_House_wool_basket",), ("Hall_House_bookcase", "Hall_Books"), ("Hall_House_woodbox", "Hall_Logs")]:
+    its = [q for name, parts in ALL if name in group for q in parts]
+    solid = np.concatenate([a["POSITION"][f.reshape(-1, 3).astype(int)] for _, a, f in its]).astype(float)
+    for _, a, _ in its:
+        c = a["COLOR_0"].astype(float) / (1 if a["COLOR_0"].dtype.kind == "f" else np.iinfo(a["COLOR_0"].dtype).max)
+        c[:, 3] = OPEN * (0.32 + 0.68 * np.clip(opened(a["POSITION"].astype(float), a["NORMAL"].astype(float), solid) * 1.12, 0, 1))
+        a["COLOR_0"] = np.round(np.clip(c, 0, 1) * 65535).astype("<u2")
+for name, parts in ALL:
     write(name, parts)
 while len(data) % 4:
     data.append(0)
