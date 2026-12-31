@@ -225,7 +225,7 @@ fn from_hatch(drawn: vec3<f32>) -> vec3<f32> {
 }
 
 // The hall in the tent: src/world/big_tent.rs.
-fn in_hall(drawn: vec3<f32>) -> bool {
+fn in_tent(drawn: vec3<f32>) -> bool {
     if air.tent[0].w == 0.0 { return false; }
     let p = drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z);
     return all(p > air.tent[0].xyz) && all(p < air.tent[1].xyz);
