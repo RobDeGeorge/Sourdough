@@ -1071,7 +1071,10 @@ impl<C: BaseAudioContext> Synth<C> {
             self.step = self.now;
             return;
         }
-        self.play(foot.what, foot.gain, foot.way);
+        // Without the engine a step is one sound.
+        if foot.part.first() {
+            self.play(foot.what, foot.gain, foot.way);
+        }
     }
 
     /// What was worked out beforehand, both ears, goes into the same mix.
@@ -1971,7 +1974,7 @@ mod tests {
         let all = Takes { rain: true, roof: true, wind: true, fire: true, steps: true, fall: true, brook: true, sea: true, crickets: true, gull: true, songs: true, water: true, things: true };
         let storm = Air { facing: ahead, sea: 0.5, sea_way: [1.0, 0.0, 0.0], fall: 0.4, fall_way: ahead, brook: 0.4, brook_way: ahead, wind: 0.8, grass: 0.8, crickets: 0.6, rain: 0.8, roof: 0.5, fire: 0.8, fire_way: ahead, pan: 0.5, wave_due: f32::INFINITY, ..Default::default() };
         let still = Air { facing: ahead, wave_due: f32::INFINITY, ..Default::default() };
-        let foot = Foot { what: "step_stone", gain: 0.9, way: [0.1, -1.0, 0.0], speed: 5.0, landed: true, wet: 0.0 };
+        let foot = Foot { what: "step_stone", gain: 0.9, way: [0.1, -1.0, 0.0], speed: 5.0, landed: true, wet: 0.0, part: Default::default() };
         type Act<'a> = (String, Takes, bool, Box<dyn Fn(&mut Synth<OfflineAudioContext>) + 'a>);
         let mut kinds: Vec<Act> = vec![
             ("our beds".into(), Takes::default(), false, Box::new(|s| s.air(storm))),

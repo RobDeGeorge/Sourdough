@@ -139,7 +139,6 @@ pub struct Trod {
 
 /// Heel or toes of one's own foot have come down, in the picture in which they are drawn there. `hearing.rs` may sound it.
 #[derive(Message, Clone, Copy, Debug)]
-#[allow(dead_code)] // until it is heard
 pub struct Touch {
     /// Left 0, right 1.
     pub foot: usize,
