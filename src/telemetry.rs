@@ -27,6 +27,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::window::PrimaryWindow;
 use serde_json::{Value, json};
 
+use crate::dev::{DevList, Tool};
 use crate::graphics::Graphics;
 use crate::player::motion::Motion;
 use crate::state::AppState;
@@ -365,7 +366,7 @@ impl Plugin for TelemetryPlugin {
             return;
         }
         ON.store(1, Relaxed);
-        app.init_resource::<Ring>().init_resource::<Sums>();
+        app.init_resource::<Ring>().init_resource::<Sums>().dev_list("What It Costs", costs);
         if let Some(writer) = begin() {
             app.insert_resource(writer);
         }
@@ -420,6 +421,83 @@ impl Plugin for TelemetryPlugin {
             );
         }
     }
+}
+
+/// Milliseconds of a picture at 60 a second: where a bar is full.
+const FULL: f32 = 16.7;
+/// Dearest named parts on the page.
+const SHOWN: usize = 14;
+
+impl Ring {
+    /// Mean and longest of the last second, in milliseconds.
+    fn lately(&self, of: impl Fn(&Picture) -> f32) -> (f32, f32) {
+        let now = self.back().next().map_or(0.0, |p| p.at);
+        let (n, sum, most) = self.back().take_while(|p| p.at > now - 1.0).map(of).fold((0, 0.0, 0.0f32), |(n, sum, most), v| (n + 1, sum + v, most.max(v)));
+        (sum / n.max(1) as f32, most)
+    }
+
+    /// The longest picture of each of the last 30 seconds, the oldest first; 0 where there was none.
+    fn seconds(&self) -> [f32; 30] {
+        let now = self.back().next().map_or(0.0, |p| p.at);
+        let mut all = [0.0f32; 30];
+        for p in self.back() {
+            let Some(at) = 29usize.checked_sub((now - p.at) as usize) else { break };
+            all[at] = all[at].max(p.took);
+        }
+        all
+    }
+
+    fn part(&self, p: &Picture, name: &str) -> f32 {
+        p.parts.iter().filter(|q| q.2 > 0.0 && self.names[q.0 as usize] == name).map(|q| q.2).sum()
+    }
+}
+
+/// Eight heights: the lowest up to 8 ms, the fourth up to 17, the highest over 33.
+fn step(ms: f32) -> char {
+    let lines = [8.0, 11.0, 14.0, FULL, 20.0, SLOW, 33.4];
+    ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'][lines.iter().filter(|l| ms > **l).count()]
+}
+
+/// The part "What It Costs" of the Dev page: nothing of it is worked out while it is closed.
+fn costs(world: &World) -> Vec<Tool> {
+    let line = |name: String, what: &str, of: Box<dyn Fn(&Ring, &Picture) -> f32 + Send + Sync>| {
+        let of = std::sync::Arc::new(of);
+        let bar = of.clone();
+        let says = move |w: &World| {
+            let ring = w.resource::<Ring>();
+            let (mean, most) = ring.lately(|p| of(ring, p));
+            format!("{mean:.1} ms, longest {most:.1}")
+        };
+        let full = move |w: &World| {
+            let ring = w.resource::<Ring>();
+            (ring.lately(|p| bar(ring, p)).0 / FULL).min(1.0)
+        };
+        Tool::moved(name, what, says, |_, _| {}).with_bar(full, |_, _| {})
+    };
+    let mut lines = vec![line("Whole Picture".into(), "Over the last second. The bar is full at 16.7 ms, which is 60 pictures a second.", Box::new(|_, p| p.took))];
+    let graph = |w: &World| w.resource::<Ring>().seconds().map(|s| if s > 0.0 { step(s) } else { ' ' }).iter().collect();
+    lines.push(Tool::moved("Last 30 Seconds", "The longest picture of every second. Up to half height it is under 16.7 ms, at full height over 33.", graph, |_, _| {}));
+    let slow = |w: &World| {
+        let ring = w.resource::<Ring>();
+        let now = ring.back().next().map_or(0.0, |p| p.at);
+        ring.back().position(|p| p.took > SLOW && p.counts).map_or("none yet".into(), |ago| {
+            let p = ring.back().nth(ago).copied().unwrap_or_default();
+            format!("{:.0} ms, {:.0} s ago: {}", p.took, now - p.at, ring.why(ago).what)
+        })
+    };
+    lines.push(Tool::moved("Last Slow Picture", "The last one over 25 ms, and what grew most in it. \"unknown\" where nothing explains it.", slow, |_, _| {}));
+    lines.push(Tool::moved("Memory", "What the game itself holds, without the graphics card's.", |_| format!("{} MB", HOLDS.load(Relaxed)), |_, _| {}));
+    for (s, name) in STAGES.iter().enumerate() {
+        let (side, what) = if s < DRAWING { ("World", "One stage of the world. They come one after the other and together make the whole picture. In \"handing over\" it waits for the drawing.") } else { ("Drawing", "One stage of the drawing, which goes on beside the next world.") };
+        lines.push(line(format!("{side}: {name}"), what, Box::new(move |_, p| p.stages[s])));
+    }
+    let ring = world.resource::<Ring>();
+    let mut names: Vec<_> = ring.names.iter().map(|n| (*n, ring.lately(|p| ring.part(p, n)).0)).collect();
+    names.sort_by(|a, b| b.1.total_cmp(&a.1));
+    for (name, _) in names.into_iter().take(SHOWN) {
+        lines.push(line(format!("· {name}"), "A part with a name of its own. It belongs to one of the stages above, and some go on beside each other.", Box::new(move |ring, p| ring.part(p, name))));
+    }
+    lines
 }
 
 fn folder() -> Option<PathBuf> {
@@ -710,6 +788,32 @@ mod tests {
         assert_eq!((minutes.len(), minutes[0]["slow"].as_u64(), minutes[0]["unknown"].as_u64()), (1, Some(21), Some(21)));
         let told: u64 = minutes[0]["spread"].as_array().unwrap().iter().map(|n| n.as_u64().unwrap()).sum();
         assert!((5999..=6002).contains(&told), "{told}");
+    }
+
+    #[test]
+    fn the_page_shows_the_last_second_and_the_longest_of_each_of_thirty() {
+        let mut ring = Ring { names: vec!["water", "trees"], ..default() };
+        for i in 0..4000 {
+            let mut one = quiet(i as f32 * 0.01);
+            if i == 3499 {
+                one.took = 40.0;
+            }
+            ring.put(one);
+        }
+        let (mean, most) = ring.lately(|p| p.took);
+        assert!((mean - 10.0).abs() < 0.01 && most == 10.0, "{mean} {most}");
+        assert!((ring.lately(|p| ring.part(p, "trees")).0 - 0.5).abs() < 0.01);
+        let seconds = ring.seconds();
+        assert_eq!(seconds.iter().filter(|s| **s == 40.0).count(), 1);
+        assert!(seconds[24] == 40.0 || seconds[25] == 40.0, "{seconds:?}");
+        assert_eq!([5.0, 16.0, 17.0, 26.0, 50.0].map(step), ['▁', '▄', '▅', '▇', '█']);
+        let mut app = App::new();
+        app.insert_resource(ring);
+        let lines = costs(app.world());
+        assert_eq!(lines.len(), 4 + STAGES.len() + 2);
+        for l in &lines {
+            assert!(!l.says.as_ref().unwrap()(app.world()).is_empty(), "{}", l.name);
+        }
     }
 
     #[test]
