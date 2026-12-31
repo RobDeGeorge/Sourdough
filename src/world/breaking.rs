@@ -412,6 +412,7 @@ fn suffer(
     (mut broke, mut ui): (MessageWriter<Broke>, MessageWriter<ToUi>),
     (ships, touching, owners): (Query<(Entity, &Ship)>, Collisions, Query<&ColliderOf>),
 ) {
+    let _watch = super::survey::watch("breaking");
     if !switches.on("things_break") {
         blows.clear();
         return;

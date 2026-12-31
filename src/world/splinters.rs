@@ -342,6 +342,7 @@ fn aslant(slab: &Slab, stands: Quat, at: Vec3, ground: Vec3, up: Vec3, beds: &[B
 }
 
 pub fn fall(time: Res<Time>, space: SpatialQuery, fixed: Query<&RigidBody>, owners: Query<&ColliderOf>, sea: Option<Sea>, mut all: Query<(Entity, &mut Splinter, &mut Transform)>) {
+    let _watch = super::survey::watch("broken pieces");
     if all.is_empty() {
         return;
     }
