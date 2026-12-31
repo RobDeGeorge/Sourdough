@@ -405,6 +405,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
     let Some(file) = files.get(&growing.file) else { return };
     let mut paints: HashMap<String, Handle<Painted>> = default();
     let mut all = vec![];
+    let mut digging = std::time::Duration::ZERO;
     for rule in &area.def.strewn {
         let mut kind = vec![];
         for number in 1.. {
@@ -419,7 +420,9 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 let Some((material, level)) = name[start.len()..].rsplit_once('.').and_then(|(m, l)| Some((m, l.parse::<usize>().ok().filter(|l| *l < 4)?))) else { continue };
                 // All of the file, or none of it.
                 let Some(handle) = shapes.get(&file.named_meshes[name]).and_then(|m| m.primitives.first()).map(|p| p.mesh.clone()) else { return };
+                let since = std::time::Instant::now();
                 let dug = (material == "Bark" && level < 2 && switches.on("roots_follow")).then(|| meshes.get(&handle).and_then(roots::dug_out)).flatten();
+                digging += since.elapsed();
                 let handle = dug.map_or(handle, |dug| meshes.add(dug));
                 let Some(mesh) = meshes.get(&handle) else { return };
                 let paint = paints
@@ -474,6 +477,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
         }
         all.push(kind);
     }
+    info!("the roots of all shapes raised in {:.0} ms", digging.as_secs_f32() * 1000.0);
     growing.models = Arc::new(all);
 }
 

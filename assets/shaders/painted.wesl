@@ -321,7 +321,8 @@ fn push_of(p: vec3<f32>, free: f32, t: f32) -> f32 {
 // Roots follow the land: how far the bark goes up here, and how steeply the ground rises towards x and z. `off` is from the tree's
 // foot. The same as `lift` in src/world/roots.rs; painted_depth.wesl asks too.
 fn root_lift(off: vec3<f32>, tag: u32) -> vec3<f32> {
-    if tag == 0u { return vec3<f32>(0.0); }
+    // Its two highest bits are never a root's: a number that has them says something else.
+    if tag == 0u || (tag >> 30u) != 0u { return vec3<f32>(0.0); }
     let slope = (vec2<f32>(vec2<u32>(tag, tag >> 6u) & vec2<u32>(63u)) - 32.0) * 0.03;
     // A bowl, a saddle, and a saddle turned by an eighth.
     let bend = (vec3<f32>(vec3<u32>(tag >> 12u, tag >> 18u, tag >> 24u) & vec3<u32>(63u)) - 32.0) * 0.006;
