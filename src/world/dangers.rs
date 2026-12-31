@@ -20,8 +20,9 @@ const BLAST: f32 = 70.0;
 /// Of a hundred, for each metre a second that the ship was stopped by beyond a mere knock; and at the most.
 const KNOCK: f32 = 6.0;
 const CRASH: f32 = 75.0;
-/// Seconds in which one crash is one, however often she touches.
-const ONE: f32 = 0.6;
+/// Knocks that follow each other within so many seconds are one crash, and it costs what the hardest of them costs: through a grove,
+/// or along a wall, one does not pay for every touch.
+const ONE: f32 = 1.5;
 
 pub struct DangersPlugin;
 
@@ -60,14 +61,37 @@ fn crash(knock: f32) -> f32 {
     ((knock - wreck::SOFT) * KNOCK).clamp(0.0, CRASH)
 }
 
+/// The crash one is in: when she last knocked against something, and what it has cost so far.
+#[derive(Default)]
+struct Crash {
+    last: Option<f32>,
+    cost: f32,
+}
+
+impl Crash {
+    /// What this knock costs on top.
+    fn takes(&mut self, now: f32, knock: f32) -> f32 {
+        let much = crash(knock);
+        if much <= 0.0 {
+            return 0.0;
+        }
+        if self.last.is_none_or(|last| now - last > ONE) {
+            self.cost = 0.0;
+        }
+        self.last = Some(now);
+        let more = (much - self.cost).max(0.0);
+        self.cost += more;
+        more
+    }
+}
+
 fn blows(
     time: Res<Time>,
     mut blows: MessageReader<Blow>,
     living: Query<(Entity, &GlobalTransform), With<Health>>,
     player: Single<(Entity, &MoveMode), With<Player>>,
     mut harms: MessageWriter<Harm>,
-    // When the crash began, and what it has cost so far.
-    mut last: Local<(f32, f32)>,
+    mut crash: Local<Crash>,
 ) {
     let (me, mode) = *player;
     let now = time.elapsed_secs();
@@ -82,12 +106,10 @@ fn blows(
                 }
             }
             By::Ship if *mode == MoveMode::Ride => {
-                if now - last.0 > ONE {
-                    *last = (now, 0.0);
-                }
-                let much = crash(blow.push.length() / ship_wreck::WEIGHS) - last.1;
+                let knock = blow.push.length() / ship_wreck::WEIGHS;
+                let much = crash.takes(now, knock);
                 if much > 0.0 {
-                    last.1 += much;
+                    info!("crash: {knock:.1} m/s against {:?} at {:.1} costs {much:.0}", blow.on, blow.at);
                     harms.write(Harm { on: me, much, kind: Kind::Crash, from: Some(blow.at) });
                 }
             }
@@ -112,6 +134,16 @@ mod tests {
         assert!(blast(0.0, 9.0) < 100.0 && blast(4.5, 9.0) == BLAST / 2.0 && blast(9.5, 9.0) == 0.0);
         assert_eq!(crash(5.0), 0.0);
         assert!(crash(10.0) > 10.0 && crash(200.0) == CRASH);
+    }
+
+    #[test]
+    fn knock_after_knock_is_one_crash_and_never_the_end() {
+        let mut one = Crash::default();
+        let cost: f32 = (0..12).map(|i| one.takes(i as f32 * 0.7, 14.0 + (i % 3) as f32)).sum();
+        assert!((cost - crash(16.0)).abs() < 1e-3, "{cost}");
+        assert_eq!(Crash::default().takes(0.0, 200.0), CRASH);
+        // Another one, later, counts anew; a touch does not make the old one longer.
+        assert_eq!((one.takes(9.0, 3.0), one.takes(9.5, 14.0)), (0.0, crash(14.0)));
     }
 
     #[test]
