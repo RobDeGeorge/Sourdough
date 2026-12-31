@@ -770,9 +770,12 @@ impl Pose {
         let shoulder = self.at[upper] + (wrist - self.at[upper]).normalize_or_zero() * missing.min(0.07);
         let long = (shoulder.distance(wrist) / (whole * 0.985)).clamp(1.0, 1.35);
         let (elbow, end) = knee(shoulder, wrist, far_upper.length() * long, far_fore.length() * long, pole);
-        // As the arm hangs, its elbow looks back.
-        let turn = aim(far_upper, Vec3::Z, elbow - shoulder, pole);
-        let low = aim(far_fore, Vec3::Z, end - elbow, pole);
+        // As the arm hangs, its elbow looks back. Folded tight, `pole` may lie on the wrong side of the upper arm, which was then
+        // wrung half round, sleeve and all: the back of an elbow is where the other half of the arm is not.
+        let (up, down) = ((elbow - shoulder).normalize_or(Vec3::NEG_Y), (end - elbow).normalize_or(Vec3::NEG_Y));
+        let back = |along: Vec3, away: Vec3| if (away - along * away.dot(along)).length() > 0.05 && (pole - along * pole.dot(along)).dot(away) < 0.0 { away } else { pole };
+        let turn = aim(far_upper, Vec3::Z, up, back(up, -down));
+        let low = aim(far_fore, Vec3::Z, down, back(down, up));
         (self.at[half], self.at[upper], self.at[elbow_half], self.at[fore], self.at[hand]) = (shoulder, shoulder, elbow, elbow, end);
         (self.turn[half], self.turn[upper], self.turn[elbow_half], self.turn[fore]) = (chest.slerp(turn, 0.5), turn, turn.slerp(low, 0.5), low);
         for bone in [upper, elbow_half, fore] {
@@ -825,6 +828,50 @@ pub(super) mod tests {
                 each(&gait, &pose, &m);
             }
         }
+    }
+
+    /// A shoulder turns the arm about its own length by a quarter at most, or the sleeve closes up like a sweet's wrapper.
+    #[test]
+    fn no_arm_is_wrung_in_a_crouch() {
+        let (rest, eyes) = made();
+        for real in [false, true] {
+            for high in [0.92, 1.05, 1.2] {
+                let mut gait = Gait { real, ..default() };
+                for i in 0..240 {
+                    let low = i > 60;
+                    let m = Moment { eye: Vec3::Y * if low { high } else { 1.62 }, feet: Vec3::ZERO, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel: Vec3::ZERO, ground: true, low, sliding: false, dt: 1.0 / 60.0 };
+                    let pose = gait.step(&m, &rest, eyes, &level);
+                    for [_, upper, _, fore, _] in ARMS {
+                        let axis = (rest[fore] - rest[upper]).normalize();
+                        let (_, twist) = crate::world::anatomy::swing_twist(pose.turn[CHEST].inverse() * pose.turn[upper], axis);
+                        let by = twist.angle_between(Quat::IDENTITY).to_degrees();
+                        assert!(by < 90.0, "{by:.0} degrees, eye {high}, picture {i}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every bone of somebody who crouches down and stays there, for `blender/people/legs/layers`: `POSES=file cargo test bones_in_a_crouch -- --ignored`.
+    #[test]
+    #[ignore]
+    fn bones_in_a_crouch() {
+        let (rest, eyes) = made();
+        let mut all = vec![];
+        for (real, pitch) in [(false, 0.0), (true, 0.0), (true, -0.8), (true, 0.6)] {
+            for high in [0.92, 1.05, 1.2] {
+                let mut gait = Gait { real, ..default() };
+                for i in 0..240 {
+                    let low = i > 60;
+                    let m = Moment { eye: Vec3::Y * if low { high } else { 1.62 }, feet: Vec3::ZERO, yaw: 0.0, pitch, holds: [None; 2], vel: Vec3::ZERO, ground: true, low, sliding: false, dt: 1.0 / 60.0 };
+                    let pose = gait.step(&m, &rest, eyes, &level);
+                    if [60, 70, 80, 100, 239].contains(&i) {
+                        all.push(serde_json::json!({"real": real, "pitch": pitch, "eye": high, "frame": i, "at": pose.at.map(|v| v.to_array()), "turn": pose.turn.map(|q| q.to_array()), "long": pose.long}));
+                    }
+                }
+            }
+        }
+        std::fs::write(std::env::var("POSES").expect("POSES says where to"), serde_json::json!({"rest": rest.map(|v| v.to_array()), "poses": all}).to_string()).unwrap();
     }
 
     #[test]

@@ -143,8 +143,11 @@ fn time(_: &World) -> Vec<Tool> {
 }
 
 fn weather(_: &World) -> Vec<Tool> {
-    let kinds = [("Clear", Some(Kind::Clear)), ("Clouds", Some(Kind::Clouds)), ("Wind", Some(Kind::Wind)), ("Fog", Some(Kind::Fog)), ("Rain", Some(Kind::Rain)), ("As It Comes", None)];
-    kinds.map(|(name, kind)| Tool::button(name, "It takes a little while to change.", move |w| say(w, ToGame::Weather { kind }))).into()
+    let kinds = [("Clear", Some(Kind::Clear)), ("Clouds", Some(Kind::Clouds)), ("Wind", Some(Kind::Wind)), ("Fog", Some(Kind::Fog)), ("Rain", Some(Kind::Rain)), ("Thunderstorm", Some(Kind::Storm)), ("As It Comes", None)];
+    let mut lines: Vec<Tool> = kinds.map(|(name, kind)| Tool::button(name, "It takes a little while to change.", move |w| say(w, ToGame::Weather { kind }))).into();
+    let strikes = [("Lightning Near By", "It strikes 300 metres off, whatever the weather. Its thunder comes a second later.", true), ("Lightning Out at Sea", "It strikes a kilometre off. Its thunder takes three seconds.", false)];
+    lines.extend(strikes.map(|(name, what, near)| Tool::button(name, what, move |w| say(w, ToGame::Strike { near }))));
+    lines
 }
 
 /// The first letter large.
@@ -170,7 +173,7 @@ fn moving(_: &World) -> Vec<Tool> {
     vec![
         Tool::moved(
             "Fly",
-            "Through the air, and through nothing solid. Tab does it too.",
+            "Through the air, and through nothing solid. Caps Lock does it too.",
             |w| on(w.resource::<Here>().mode == "Fly"),
             |w, _| {
                 let fly = w.resource::<Here>().mode != "Fly";
