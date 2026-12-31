@@ -167,6 +167,38 @@ pub fn folder() -> Option<PathBuf> {
     base.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config"))).map(|p| p.join("mindtide"))
 }
 
+/// Something that can only be there from the start on, and costs too much to be there always: asked for in one game, there in the next
+/// one, and only in that. A file with its name in the player's folder.
+pub struct NextStart(pub &'static str);
+
+impl NextStart {
+    fn path(&self) -> Option<PathBuf> {
+        // Tests and photos leave the player's folder alone.
+        (!unattended()).then(folder)?.map(|f| f.join(self.0))
+    }
+
+    pub fn asked(&self) -> bool {
+        self.path().is_some_and(|p| p.exists())
+    }
+
+    pub fn ask(&self, on: bool) {
+        let Some(path) = self.path() else { return };
+        let done = if on { write(&path, "") } else { std::fs::remove_file(&path) };
+        if let Err(err) = done {
+            warn!("{} could not be asked for: {err}", self.0);
+        }
+    }
+
+    /// At the start: whether it was asked for, and then no longer.
+    pub fn take(&self) -> bool {
+        let asked = self.asked();
+        if asked {
+            self.ask(false);
+        }
+        asked
+    }
+}
+
 /// Beside the old one first, so that a stop halfway leaves the old one whole.
 pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
@@ -280,6 +312,13 @@ fn in_turn(turn: u32, work: impl FnOnce() -> std::io::Result<()>) -> std::io::Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_test_asks_for_nothing_at_the_next_start() {
+        let one = NextStart("never");
+        one.ask(true);
+        assert!(one.path().is_none() && !one.asked() && !one.take());
+    }
 
     #[test]
     fn people_outlive_a_game_that_does_not_know_them() {
