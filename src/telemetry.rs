@@ -16,10 +16,13 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use avian3d::prelude::PhysicsSystems;
 use bevy::app::MainScheduleOrder;
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::ecs::schedule::ScheduleLabel;
 use bevy::prelude::*;
 use bevy::render::render_resource::PipelineCache;
+use bevy::ui::UiSystems;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::window::PrimaryWindow;
 use serde_json::{Value, json};
@@ -213,12 +216,33 @@ pub fn took(what: &'static str, ms: f32) {
     if ON.load(Relaxed) == 0 {
         return;
     }
-    let stage = STAGE.load(Relaxed);
+    took_in(what, STAGE.load(Relaxed), ms);
+}
+
+fn took_in(what: &'static str, stage: u8, ms: f32) {
     if let Ok(mut all) = PARTS.lock() {
-        match all.iter_mut().find(|p| p.0 == what) {
+        match all.iter_mut().find(|p| p.0 == what && p.1 == stage) {
             Some(p) => p.2 += ms,
             None => all.push((what, stage, ms)),
         }
+    }
+}
+
+/// Work of the engine that has a name here: from one system to another round a whole set of its systems.
+const SPANS: [&str; 6] = ["solid things", "everything's place", "how large things are", "what is seen", "the interface", "paint and pictures"];
+static SINCE: [Mutex<Option<Instant>>; SPANS.len()] = [const { Mutex::new(None) }; SPANS.len()];
+
+fn from<const N: usize>() {
+    if let Ok(mut since) = SINCE[N].lock() {
+        *since = Some(Instant::now());
+    }
+}
+
+/// `stage` is one of the drawing's, or 0: whichever the world is in.
+fn to<const N: usize, const STAGE_OF_DRAWING: u8>() {
+    if let Ok(Some(since)) = SINCE[N].lock().map(|mut s| s.take()) {
+        let stage = if STAGE_OF_DRAWING == 0 { STAGE.load(Relaxed) } else { STAGE_OF_DRAWING };
+        took_in(SPANS[N], stage, since.elapsed().as_secs_f32() * 1000.0);
     }
 }
 
@@ -336,7 +360,8 @@ pub struct TelemetryPlugin;
 
 impl Plugin for TelemetryPlugin {
     fn build(&self, app: &mut App) {
-        if !app.world().resource::<Switches>().on("telemetry") {
+        let switches = app.world().resource::<Switches>();
+        if !switches.on("telemetry") {
             return;
         }
         ON.store(1, Relaxed);
@@ -350,6 +375,16 @@ impl Plugin for TelemetryPlugin {
             .add_systems(Mark(3), world_mark::<3>)
             .add_systems(Mark(4), world_mark::<4>)
             .add_systems(Mark(5), picture)
+            .add_systems(FixedPostUpdate, (from::<0>.before(PhysicsSystems::First), to::<0, 0>.after(PhysicsSystems::Last)))
+            .add_systems(
+                PostUpdate,
+                (
+                    (from::<1>.before(TransformSystems::Propagate), to::<1, 0>.after(TransformSystems::Propagate)),
+                    (from::<2>.before(VisibilitySystems::CalculateBounds), to::<2, 0>.after(VisibilitySystems::CalculateBounds)),
+                    (from::<3>.before(VisibilitySystems::CheckVisibility), to::<3, 0>.after(VisibilitySystems::CheckVisibility)),
+                    (from::<4>.before(UiSystems::Layout), to::<4, 0>.after(UiSystems::Layout)),
+                ),
+            )
             .add_systems(Last, last.run_if(on_message::<AppExit>));
         let mut order = app.world_mut().resource_mut::<MainScheduleOrder>();
         // The picture before ends where this one begins.
@@ -361,12 +396,21 @@ impl Plugin for TelemetryPlugin {
         order.insert_after(PostUpdate, Mark(3));
         order.insert_after(Last, Mark(4));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            // What is copied from the world to the drawing, while neither can go on: the part of handing over that is no waiting.
+            if let Some(mut hand_over) = render.take_extract() {
+                render.set_extract(move |world, drawing| {
+                    let began = Instant::now();
+                    hand_over(world, drawing);
+                    took_in("copying", HANDING as u8, began.elapsed().as_secs_f32() * 1000.0);
+                });
+            }
             use RenderSystems as R;
             render.add_systems(
                 Render,
                 (
                     draw_begins.before(R::ExtractCommands),
                     // The surface is waited for in PrepareViews (`prepare_windows`).
+                    (from::<5>.after(R::ExtractCommands).before(R::PrepareAssets), to::<5, 6>.after(R::PrepareAssets).before(R::PrepareMeshes)),
                     draw_mark::<6>.after(R::Specialize).before(R::PrepareViews),
                     draw_mark::<7>.after(R::PrepareViews).before(R::Queue),
                     draw_mark::<8>.after(R::Prepare).before(R::Render),

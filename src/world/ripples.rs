@@ -699,6 +699,7 @@ fn half(value: f32) -> u16 {
 }
 
 fn publish(pool: Option<ResMut<Pool>>, mut images: ResMut<Assets<Image>>) {
+    let _watch = super::survey::watch("water: publish");
     let Some(mut pool) = pool else { return };
     if !pool.changed {
         return;
