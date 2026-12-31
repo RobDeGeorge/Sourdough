@@ -58,17 +58,29 @@ const WAY_IN: [Vec3; 5] = [
 const WHEN: [f32; 5] = [0.0, 0.95, 1.90, 2.65, 3.40];
 /// How near the foot of the ladder counts as at it.
 const REACH: f32 = 1.7;
-/// How wide she is all round, for things in the way: place and radius.
-const BODY: [(Vec3, f32); 9] = [
-    (Vec3::new(0.0, 0.40, -3.65), 0.55),
-    (Vec3::new(0.0, 0.35, -1.80), 1.05),
-    (Vec3::new(0.0, 0.40, 0.60), 1.10),
-    (Vec3::new(0.0, 0.95, 3.60), 0.50),
-    (Vec3::new(0.0, 2.10, 3.40), 0.45),
-    (Vec3::new(2.93, 1.44, 0.72), 0.85),
-    (Vec3::new(-2.93, 1.44, 0.72), 0.85),
-    (Vec3::new(0.0, 1.55, -0.90), 0.55),
-    (Vec3::new(0.0, 0.00, -0.60), 0.50),
+/// How wide she is all round, for things in the way: a ball goes from her middle to each place and so far beyond it. Place, how far
+/// beyond, and the ball. Laid out against the corners of her model: bow, flanks, belly, fin, hood; then on each side the pod's front,
+/// back and outside, the tip of the tailplane, and the hull before and behind the wing. What she feels falls 5 cm short of her as a rule.
+const BODY: [(Vec3, f32, f32); 19] = [
+    (Vec3::new(0.00, 0.40, -3.65), 0.55, 0.45),
+    (Vec3::new(0.00, 0.35, -1.80), 1.05, 0.45),
+    (Vec3::new(0.00, 0.40, 0.60), 1.10, 0.45),
+    (Vec3::new(0.00, 0.95, 3.60), 0.50, 0.40),
+    (Vec3::new(0.00, 2.10, 3.40), 0.45, 0.22),
+    (Vec3::new(0.00, 1.55, -0.90), 0.55, 0.45),
+    (Vec3::new(0.00, 0.00, -0.60), 0.50, 0.45),
+    (Vec3::new(2.75, 1.60, -0.15), 0.50, 0.40),
+    (Vec3::new(2.75, 1.30, 1.60), 0.50, 0.40),
+    (Vec3::new(2.93, 1.44, 0.72), 0.55, 0.40),
+    (Vec3::new(1.30, 1.12, 3.75), 0.30, 0.22),
+    (Vec3::new(0.80, 0.55, -2.40), 0.25, 0.40),
+    (Vec3::new(0.80, 0.50, 1.40), 0.30, 0.40),
+    (Vec3::new(-2.75, 1.60, -0.15), 0.50, 0.40),
+    (Vec3::new(-2.75, 1.30, 1.60), 0.50, 0.40),
+    (Vec3::new(-2.93, 1.44, 0.72), 0.55, 0.40),
+    (Vec3::new(-1.30, 1.12, 3.75), 0.30, 0.22),
+    (Vec3::new(-0.80, 0.55, -2.40), 0.25, 0.40),
+    (Vec3::new(-0.80, 0.50, 1.40), 0.30, 0.40),
 ];
 /// How far out from the middle of the island the wind turns her back.
 const FAR_OUT: f32 = 400.0;
@@ -110,6 +122,11 @@ impl Ship {
 
     pub fn mend(&mut self) {
         self.wreck.mend();
+    }
+
+    /// How well her lamps are fed just now, 0 to 1.
+    pub fn current(&self, seconds: f32) -> f32 {
+        self.wreck.current(seconds)
     }
 
     /// How she moves, for `ship_lights.rs` and the walks in `autotest.rs`.
@@ -255,7 +272,7 @@ impl Plugin for ShipPlugin {
                 )
                     .run_if(in_state(AppState::Playing)),
             )
-            .add_systems(FixedUpdate, (fly, blow, ship_wreck::suffer.run_if(suffers), climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (fly, blow, (ship_wreck::suffer, ship_wreck::stay_above).chain().run_if(suffers), climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -486,7 +503,8 @@ fn launch(
             warn!("the ship: no skin for mark {spot}, her model has changed");
             continue;
         };
-        let paint = &scars[(spot * 3 + spot / 4) % scars.len()];
+        // Never the same on both sides of her: a hole on the right wing, two gashes on the left.
+        let paint = &scars[[0, 3, 1, 2, 2, 1, 3, 0][spot % 8]];
         let mark = commands.spawn((Name::new("Ship_Mark"), ship_wreck::Mark(at), Transform::default(), Visibility::Hidden, ChildOf(ship))).id();
         for (mesh, seen, shown) in [(near, Seen(0.0, PLAINER), Visibility::Inherited), (far, Seen(PLAINER, f32::MAX), Visibility::Hidden)] {
             let mesh = meshes.add(mesh);
@@ -750,9 +768,9 @@ fn fly(
             ship.hurts.extend(through);
             // What she runs into feels it as well: the hardest of this tick. A trunk that gives way is broken already.
             let mut blow: Option<Blow> = None;
-            for (place, wide) in BODY {
+            for (place, wide, feeler) in BODY {
                 let to = ship.craft.pos + turn * place - core;
-                let (far, feeler) = (to.length() + wide, 0.22);
+                let far = to.length() + wide;
                 let Ok(dir) = Dir3::new(to) else { continue };
                 let how = ShapeCastConfig { max_distance: far - feeler, ignore_origin_penetration: true, ..default() };
                 if let Some(hit) = space.cast_shape(&Collider::sphere(feeler), core, Quat::IDENTITY, dir, &how, &filter) {
@@ -1145,8 +1163,9 @@ fn work_parts(
 }
 
 /// The lamp under the dash comes on with the others; by day it is not drawn at all.
-fn light_panel(now: Option<Res<Now>>, mut lit: Query<(Ref<Dusk>, &mut Visibility)>, mut paints: ResMut<Assets<StandardMaterial>>, mut was: Local<f32>) {
-    let lamp = now.map_or(0.0, |n| n.lamps[0]);
+fn light_panel(time: Res<Time>, now: Option<Res<Now>>, ships: Query<&Ship>, mut lit: Query<(Ref<Dusk>, &mut Visibility)>, mut paints: ResMut<Assets<StandardMaterial>>, mut was: Local<f32>) {
+    let steady = ships.iter().next().map_or(1.0, |s| s.current(time.elapsed_secs()));
+    let lamp = now.map_or(0.0, |n| n.lamps[0]) * steady;
     let turned = (lamp - *was).abs() > 0.004 || (lamp != *was && (lamp == 0.0 || lamp == 1.0));
     for (dusk, mut shown) in &mut lit {
         if !turned && !dusk.is_added() {
