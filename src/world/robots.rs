@@ -208,9 +208,16 @@ pub(super) struct Robot {
     /// Its head is on the way to somewhere else.
     turns: bool,
     fight: shoots::Fight,
+    /// Seconds for which it is still stiff with cold: ice has hit it (`shots.rs`).
+    cold: f32,
 }
 
 impl Robot {
+    /// How fast time goes for it.
+    fn quick(&self) -> f32 {
+        if self.cold > 0.0 { 0.4 } else { 1.0 }
+    }
+
     /// Where its fire is, and how much of it burns.
     pub(super) fn coals(&self) -> (Vec3, f32) {
         (self.stands.transform_point(self.rest[FURNACE]), self.fire * self.fire)
@@ -398,6 +405,7 @@ fn stand(
             shown: -1.0,
             own: *count,
             turns: false,
+            cold: 0.0,
             fight: default(),
         });
     }
@@ -496,7 +504,7 @@ impl Robot {
 /// What a blow does: it swings, it hurts, and what was hurt enough comes off.
 fn hit(
     mut commands: Commands,
-    mut struck: MessageReader<Struck>,
+    (mut struck, mut chilled): (MessageReader<Struck>, MessageReader<super::shots::Chilled>),
     mut practice: ResMut<Practice>,
     whose: Query<&Belongs>,
     bodies: Query<&Transform, With<Belongs>>,
@@ -505,6 +513,13 @@ fn hit(
     ear: Single<&Transform, (With<PlayerCamera>, Without<Belongs>)>,
     (mut bursts, mut ui): (MessageWriter<Burst>, MessageWriter<ToUi>),
 ) {
+    for it in chilled.read() {
+        if let Ok(on) = whose.get(it.body)
+            && let Ok((_, mut robot)) = robots.get_mut(on.robot)
+        {
+            robot.cold = robot.cold.max(it.seconds);
+        }
+    }
     let mut blows: Vec<Struck> = struck.read().copied().collect();
     let real = blows.len();
     if let Some(what) = practice.0.take() {
@@ -647,7 +662,8 @@ fn step(
         let eye = robot.stands.compute_affine().inverse().transform_point3(ear.translation) - robot.rest[HEAD] - Vec3::Y * 0.12;
         let sees = far < LOOKS && eye.z < 0.3 && robot.fire > 0.5;
         let want = if sees { Vec2::new((-eye.x).atan2(-eye.z).clamp(-0.8, 0.8), (eye.y / eye.xz().length().max(0.3)).atan().clamp(-0.35, 0.3)) } else { Vec2::ZERO };
-        let turn = ((want - robot.looks) * 2.2).clamp_length_max(1.1);
+        let turn = ((want - robot.looks) * 2.2).clamp_length_max(1.1) * robot.quick();
+        robot.cold = (robot.cold - dt).max(0.0);
         robot.looks += turn * dt;
         // Heard when it sets out, and not again before it has come to rest.
         if !robot.turns && turn.length() > 0.5 {
@@ -827,7 +843,7 @@ mod tests {
     /// One robot on a floor, of the real model's joints but with small boxes for bodies, and an eye beside it.
     fn yard() -> (App, Entity) {
         let mut app = world([]);
-        app.add_message::<Struck>().add_message::<Burst>().add_message::<ToUi>().init_resource::<Practice>().init_resource::<Switches>();
+        app.add_message::<super::super::shots::Chilled>().add_message::<Struck>().add_message::<Burst>().add_message::<ToUi>().init_resource::<Practice>().init_resource::<Switches>();
         app.add_systems(FixedUpdate, (hit, mend, step).chain());
         app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(0.0, 1.7, -4.0)));
         let mut rest = rest();
@@ -842,7 +858,7 @@ mod tests {
                 Member { body: app.world_mut().spawn(body).id(), hold: Hold::Fast, hurt: 0.0, bend: Vec3::ZERO, speed: Vec3::ZERO }
             })
             .collect();
-        let whole = Robot { stands: Transform::IDENTITY, parts, joints: vec![], rest, off: Vec3::ZERO, pace: Vec3::ZERO, looks: Vec2::ZERO, quiet: 100.0, fallen: false, ember: None, shine: Entity::PLACEHOLDER, fire: 1.0, flash: 0.0, shown: -1.0, own: 1, turns: false, fight: default() };
+        let whole = Robot { stands: Transform::IDENTITY, parts, joints: vec![], rest, off: Vec3::ZERO, pace: Vec3::ZERO, looks: Vec2::ZERO, quiet: 100.0, fallen: false, ember: None, shine: Entity::PLACEHOLDER, fire: 1.0, flash: 0.0, shown: -1.0, own: 1, turns: false, fight: default(), cold: 0.0 };
         app.world_mut().entity_mut(robot).insert(whole);
         app.update();
         (app, robot)
