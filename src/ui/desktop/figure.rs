@@ -717,6 +717,15 @@ pub(super) fn hairs_of(who: &Person) -> Vec<&'static str> {
     all
 }
 
+/// The strip of lashes as single ones, as in the world.
+fn one_by_one(strip: &mut Mesh) {
+    let Some(points) = strip.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) else { return };
+    let points: Vec<Vec3> = points.iter().map(|p| Vec3::from(*p)).collect();
+    if points.len() % 6 == 0 {
+        *strip = crate::world::bones::apart(&points, strip.asset_usage).0;
+    }
+}
+
 fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shaped, meshes: &mut Assets<Mesh>, paints: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
     if let Some((wish, new)) = done.painted {
         let relief = new.relief.map(|r| images.add(r)).or_else(|| bench.coat.as_ref().map(|c| c.1[1].clone())).unwrap_or_default();
@@ -731,7 +740,10 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
         }
         stays
     });
-    for (piece, mesh) in done.pieces {
+    for (piece, mut mesh) in done.pieces {
+        if piece.called == "Lashes" && let Some(mesh) = &mut mesh {
+            one_by_one(mesh);
+        }
         let key = key(&piece);
         let Some(Slot::Ready(_, made)) = bench.slots.get(&key) else { continue };
         let Some(mut paint) = paints.get(made).cloned() else { continue };
