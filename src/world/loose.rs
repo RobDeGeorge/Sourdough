@@ -216,6 +216,14 @@ fn bends(high: f32) -> f32 {
     if far < BENDS[0] { 0.0 } else { far.min(BENDS[1]) }
 }
 
+/// Where a thing may stand if there is no room where one looks: what one looks at first, then hand by hand towards oneself, but never
+/// so near that it stands on one's own feet.
+fn nearer(seen: Vec3, eye: Vec3, wide: f32) -> impl Iterator<Item = Vec3> {
+    let back = (eye - seen).with_y(0.0);
+    let free = back.length() - BODY_RADIUS - wide;
+    (0..=6).map(|i| i as f32 * 0.08).filter(move |d| *d == 0.0 || *d <= free).map(move |d| seen + back.normalize_or_zero() * d)
+}
+
 /// It is there when it is as near as this; and what is in its way does not hold it up for longer than this.
 const THERE: f32 = 0.025;
 const TRIES: f32 = 0.9;
@@ -531,14 +539,18 @@ pub(super) fn reach_out(
         } else if intent.grab && !intent.throw && !lost && by_hand {
             // On to what one looks at, if it is flat, near enough, and free.
             let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities(std::iter::once(body).chain(parts.iter_descendants(body)));
+            let turned = Quat::from_rotation_y(forces.rotation().to_euler(EulerRot::YXZ).0);
+            let room = Collider::cuboid(thing.half.x * 1.8, thing.half.y * 1.8, thing.half.z * 1.8);
             way.put = space.cast_ray(camera.translation, look, LOOKS, true, &solid).filter(|h| h.normal.y > 0.7).and_then(|h| {
-                let on = camera.translation + *look * h.distance;
-                let to = on + Vec3::Y * (thing.half.y + 0.008);
-                if (camera.translation - Vec3::Y * deep(to)).distance(on) > SETS_DOWN {
-                    return None;
-                }
-                let room = Collider::cuboid(thing.half.x * 1.8, thing.half.y * 1.8, thing.half.z * 1.8);
-                space.shape_intersections(&room, to + Vec3::Y * 0.02, Quat::IDENTITY, &solid).is_empty().then_some((to, 0.0))
+                let seen = camera.translation + *look * h.distance;
+                nearer(seen, camera.translation, thing.half.x.max(thing.half.z)).find_map(|on| {
+                    // Still on the same table or floor.
+                    let under = space.cast_ray(on + Vec3::Y * 0.10, Dir3::NEG_Y, 0.20, true, &solid).filter(|u| u.distance > 0.0 && u.normal.y > 0.7)?;
+                    let on = on + Vec3::Y * (0.10 - under.distance);
+                    let to = on + Vec3::Y * (thing.half.y + 0.008);
+                    let reached = (camera.translation - Vec3::Y * deep(to)).distance(on) <= SETS_DOWN;
+                    (reached && space.shape_intersections(&room, to + Vec3::Y * 0.02, turned, &solid).is_empty()).then_some((to, 0.0))
+                })
             });
         }
         if intent.throw || lost || there || intent.grab && way.put.is_none() {
@@ -709,6 +721,18 @@ mod tests {
     struct Clock(f32);
 
     /// A crate on the floor that something keeps shaking, as the solver shook the one on the dock.
+    /// What one looks at comes first; then nearer, but not onto one's own feet.
+    #[test]
+    fn a_place_is_looked_for_towards_oneself() {
+        let (eye, seen) = (Vec3::new(10.0, 8.17, 12.4), Vec3::new(10.4, 6.55, 13.2));
+        let all: Vec<Vec3> = nearer(seen, eye, 0.29).collect();
+        assert_eq!(all[0], seen);
+        assert!(all.len() >= 4, "{all:?}");
+        assert!(all.iter().skip(1).all(|p| p.y == seen.y && p.with_y(0.0).distance(eye.with_y(0.0)) >= BODY_RADIUS + 0.28));
+        // Straight before one's feet there is only the one.
+        assert_eq!(nearer(Vec3::new(10.1, 6.55, 12.5), eye, 0.29).count(), 1);
+    }
+
     fn shaken(by: f32) -> (App, Entity) {
         let mut app = world([]);
         app.init_resource::<Hands>().insert_resource(Clock(0.0));
