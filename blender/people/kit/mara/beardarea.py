@@ -8,7 +8,7 @@ b=s(top+.004,top-.010,y)*s(low-.006,low+.008,y)*s(.012,-.002,q)
 b*=1-.55*s(1.530,1.556,y)*s(.030,.044,x)              # cheeks thinner
 c=1.5315-.0014*s(.012,.024,x); mouth=((x/.0285)**2+((y-c)/.0078)**2); b*=np.where(q<-.06,s(.85,1.35,mouth),1)
 b*=1-.75*s(.030,.020,x)*s(1.546,1.550,y)*(q<-.06)      # nostrils
-b*=1-.5*np.exp(-((x-.019)/.007)**2-((y-1.519)/.005)**2)*(q<-.06)   # beside the tuft under the lip
+b=np.where((q<-.06)&(x<.022)&(y<1.524)&(y>1.50)&on,np.maximum(b,.9),b); b*=1-.35*np.exp(-((x-.019)/.007)**2-((y-1.519)/.005)**2)*(q<-.06)   # beside the tuft under the lip
 b=np.where(on,b,0)*(1+.5*cloud(24)); im=Image.open(f'{d}/masks/{who}-c.png'); ch=list(im.split()); size=ch[2].size
 ch[2]=Image.fromarray((b.clip(0,1)*255).astype('u1')).filter(ImageFilter.MaxFilter(5)).resize(size,Image.BICUBIC); Image.merge(im.mode,ch).save(f'{d}/masks/{who}-f-c.png'); Image.open(f'{d}/masks/{who}-d.png').save(f'{d}/masks/{who}-f-d.png')
 v,u=np.where(on&(X[...,1]>1.46)&(X[...,1]<1.62)&(q<.03)); bx=(int(u.min()),int(v.min()),int(u.max()),int(v.max())); sk=Image.open(f'{d}/skin/skin.png').convert('RGB'); a=np.asarray(sk).astype(float); w=(np.asarray(ch[2].resize((2048,1024))).astype(float)/255)[...,None]*.8; Image.fromarray((a*(1-w)+225*w).astype('u1')).crop(bx).save(sys.argv[3])
