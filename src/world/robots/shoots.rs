@@ -294,7 +294,7 @@ fn fight(
             if shoots && let Ok(hand) = bodies.get(robot.parts[ARM[2]].body) {
                 let muzzle = hand.transform_point(robot.hangs() * MUZZLE);
                 let astray = Vec3::new(robot.rand() - 0.5, robot.rand() - 0.5, robot.rand() - 0.5) * 2.0 * ASTRAY;
-                let way = ((robot.fight.at - muzzle).normalize_or(hand.rotation * robot.hangs()) + astray;
+                let way = (robot.fight.at - muzzle).normalize_or(hand.rotation * robot.hangs()) + astray;
                 if let Ok(way) = Dir3::new(way) {
                     kit.fire(&mut commands, &feel, shots::What::RobotBolt, muzzle, way, filter);
                 }
