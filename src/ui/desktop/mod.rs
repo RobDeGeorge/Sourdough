@@ -18,6 +18,7 @@ mod loud;
 mod look;
 mod menu;
 mod net;
+pub use net::send_run;
 mod notes;
 mod pace;
 #[cfg(feature = "autotest")]
