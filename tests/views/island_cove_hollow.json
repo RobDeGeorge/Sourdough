@@ -19,8 +19,8 @@
     26.58
    ],
    "faces": -66.0,
-   "gait": "four",
-   "share": 0.0
+   "gait": "crouch_l",
+   "share": 0.3
   },
   "worn": true
  },
@@ -44,8 +44,8 @@
     26.58
    ],
    "faces": -66.0,
-   "gait": "four",
-   "share": 0.0
+   "gait": "crouch_r",
+   "share": 0.3
   }
  },
  {
@@ -68,8 +68,8 @@
     26.58
    ],
    "faces": -66.0,
-   "gait": "four",
-   "share": 0.0
+   "gait": "crouch_out",
+   "share": 0.3
   },
   "worn": true
  }
