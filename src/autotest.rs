@@ -79,6 +79,9 @@ struct Leg {
     /// By the end, the object with this name must have moved half a metre.
     #[serde(default)]
     moves: Option<String>,
+    /// By the end, the object with this name must be out of sight: burnt, or in pieces.
+    #[serde(default)]
+    gone: Option<String>,
     /// On arrival, take the oars, row through these x, z points and step out.
     #[serde(default)]
     row: Vec<[f32; 2]>,
@@ -592,7 +595,7 @@ pub struct AutotestPlugin;
 impl Plugin for AutotestPlugin {
     fn build(&self, app: &mut App) {
         if std::env::var("MINDTIDE_RESTLESS").is_ok() {
-            app.add_systems(FixedPostUpdate, restless.run_if(in_state(AppState::Playing)));
+            app.add_systems(FixedPostUpdate, restless.in_set(crate::state::Playing));
         }
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unbuilt.in_set(RenderSystems::Cleanup));
@@ -604,8 +607,8 @@ impl Plugin for AutotestPlugin {
             app.insert_resource(Photos { views, frame: 0 }).add_systems(
                 Update,
                 (
-                    take_photos.run_if(in_state(AppState::Playing)),
-                    hold_under.before(crate::player::CameraSystems).run_if(in_state(AppState::Playing)),
+                    take_photos.in_set(crate::state::Playing),
+                    hold_under.before(crate::player::CameraSystems).in_set(crate::state::Playing),
                     give_up.run_if(not(in_state(AppState::Playing))),
                 ),
             );
@@ -613,12 +616,12 @@ impl Plugin for AutotestPlugin {
         }
         if let Some(crawl) = crate::sieve::crawls() {
             app.insert_resource(TimeUpdateStrategy::ManualDuration(TICK)).insert_resource(crawl);
-            app.add_systems(Update, (crate::sieve::crawl.run_if(in_state(AppState::Playing)), give_up.run_if(not(in_state(AppState::Playing)))));
+            app.add_systems(Update, (crate::sieve::crawl.in_set(crate::state::Playing), give_up.run_if(not(in_state(AppState::Playing)))));
             return;
         }
         if let Some(sieve) = crate::sieve::wanted() {
             app.insert_resource(TimeUpdateStrategy::ManualDuration(TICK)).insert_resource(sieve);
-            app.add_systems(Update, (crate::sieve::sift.run_if(in_state(AppState::Playing)), give_up.run_if(not(in_state(AppState::Playing)))));
+            app.add_systems(Update, (crate::sieve::sift.in_set(crate::state::Playing), give_up.run_if(not(in_state(AppState::Playing)))));
             return;
         }
         let Ok(path) = std::env::var("MINDTIDE_ROUTE") else { return };
@@ -661,11 +664,11 @@ impl Plugin for AutotestPlugin {
         })
         .add_systems(
             PreUpdate,
-            drive.after(IntentSystems).before(crate::world::ship::Tapping).run_if(in_state(AppState::Playing)),
+            drive.after(IntentSystems).before(crate::world::ship::Tapping).in_set(crate::state::Playing),
         )
         .init_resource::<Watched>()
         .add_systems(Update, (give_up.run_if(not(in_state(AppState::Playing))), hurry_up))
-        .add_systems(PostUpdate, watch.before(TransformSystems::Propagate).run_if(in_state(AppState::Playing)));
+        .add_systems(PostUpdate, watch.before(TransformSystems::Propagate).in_set(crate::state::Playing));
     }
 }
 
@@ -722,7 +725,7 @@ fn drive(
     area: Res<CurrentArea>,
     sea: crate::world::water::Sea,
     player: Single<(&mut Motion, &mut MoveMode, &mut Swim, &Moves)>,
-    things: Query<(&Name, &GlobalTransform)>,
+    (things, sights): (Query<(&Name, &GlobalTransform)>, Query<(&Name, &Visibility)>),
     (mut lamps, standing, picture): (Query<&mut crate::world::hand_lamp::HandLamp>, Query<&crate::world::lamps::StandingLamp>, Option<Res<crate::world::offscreen::Picture>>),
     mut ships: Query<&mut crate::world::ship::Ship>,
     mut asks: MessageWriter<ToGame>,
@@ -751,6 +754,10 @@ fn drive(
             return;
         }
         println!("{} legs, {} failed", run.legs.len(), run.failures);
+        let [searches, longest] = [&crate::player::motion::SEARCHES, &crate::player::motion::LONGEST_SEARCH].map(|n| n.load(std::sync::atomic::Ordering::Relaxed));
+        if searches > 0 {
+            println!("a way round a trunk: looked for {searches} times, at the longest {:.2} ms", longest as f32 / 1000.0);
+        }
         exit.write(if run.failures == 0 { AppExit::Success } else { AppExit::error() });
         return;
     };
@@ -1140,6 +1147,11 @@ fn drive(
                 let far = thing.zip(run.thing_was).map_or(0.0, |(now, was)| now.distance(was));
                 println!("{}  {what} moved {far:.2} m, to {:.3?}", if far > 0.5 { "ok  " } else { "FAIL" }, thing.unwrap_or_default());
                 run.failures += (far <= 0.5) as u32;
+            }
+            if let Some(what) = &leg.gone {
+                let ok = sights.iter().find(|(n, _)| n.as_str() == what).is_some_and(|(_, seen)| *seen == Visibility::Hidden);
+                println!("{}  {what} is {}", if ok { "ok  " } else { "FAIL" }, if ok { "gone" } else { "still there, or was never" });
+                run.failures += !ok as u32;
             }
             if let Some(want) = leg.lamp {
                 let lit = lamps.iter().any(|l| l.lit);
