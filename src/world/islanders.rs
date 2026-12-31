@@ -444,9 +444,9 @@ fn startled(bare: &Bare, does: Does, gait: &mut Gait, look: Vec2, start: &Start,
         plan.lean[2] -= gait.air_in.map_or(0.008 * breath, |air| TILTS * (air - 0.4)) + 0.09 * start.left();
         // The weight goes to one half and back: the hips over a little, the back after them and a little ahead; hands and feet stay.
         let over = if gait.air_in.is_some() { gait.sits(dt.min(0.25)) } else { 0.0 };
-        plan.turn *= Quat::from_rotation_y(-0.05 * over) * Quat::from_rotation_z(-0.045 * over);
-        plan.lean[1] += 0.05 * over.abs();
-        let on = on + Vec3::X * 0.022 * over;
+        plan.turn *= Quat::from_rotation_y(-0.10 * over) * Quat::from_rotation_z(-0.085 * over);
+        plan.lean[1] += 0.08 * over.abs();
+        let on = on + Vec3::X * 0.035 * over;
         let first = postures::lay(&plan, Vec3::Y, (look.x, look.y), rest, eyes);
         let hips = (first.at[LEGS[0][1]] + first.at[LEGS[1][1]]) * 0.5;
         let eye = Vec3::Y + on + Vec3::Y * 0.085 - hips;
@@ -773,6 +773,13 @@ mod tests {
                 }
                 let mut gait = Gait::real();
                 clock(&format!("{whose} pose"), Box::new(|| _ = std::hint::black_box(posed(&bare, does, &mut gait, Vec2::ZERO, 1.0 / 60.0))));
+                let (mut gait, mut bearing, mut look) = (Gait::real(), Bearing::of(whose, whose == 2), Vec2::ZERO);
+                clock(&format!("{whose} pose, bearing themselves"), Box::new(|| {
+                    let way = std::hint::black_box(Vec2::new(0.4, 0.1)) - look;
+                    bearing.looks(&mut look, way, 3.4, 1.0 / 60.0);
+                    (gait.chest, gait.air_in) = (Some(bearing.chest(look.x, 1.0 / 60.0)), Some(bearing.breathes(1.0 / 60.0)));
+                    std::hint::black_box(posed(&bare, does, &mut gait, look, 1.0 / 60.0));
+                }));
                 let pose = posed(&bare, does, &mut Gait::real(), Vec2::ZERO, 1.0 / 60.0);
                 clock(&format!("{whose} all bones, {}", bare.frame.names.len()), Box::new(|| _ = std::hint::black_box(bare.frame.carry(&pose, [Hold::default(); 2], None))));
             }
