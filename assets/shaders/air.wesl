@@ -152,7 +152,10 @@ fn banded(c: vec3<f32>, dir: vec3<f32>, h: f32) -> vec3<f32> {
 }
 
 // The clear sky in a direction.
-fn sky_at(dir: vec3<f32>) -> vec3<f32> {
+fn sky_at(dir: vec3<f32>) -> vec3<f32> { return sky_with(dir, 1.0); }
+
+// The same with so much of the evening's bands: they are dear, and where little of the sky is seen in a thing nobody can tell.
+fn sky_with(dir: vec3<f32>, bands: f32) -> vec3<f32> {
     let h = clamp(asin(clamp(dir.y, -1.0, 1.0)) / 1.5708, 0.0, 1.0);
     var c = mix(air.sky[0].rgb, air.sky[1].rgb, smoothstep(0.0, 0.13, h));
     c = mix(c, air.sky[2].rgb, smoothstep(0.08, 0.42, h));
@@ -161,7 +164,7 @@ fn sky_at(dir: vec3<f32>) -> vec3<f32> {
     // Away from the sunset the horizon cools to violet.
     c = mix(c * vec3<f32>(0.42, 0.50, 0.78), c, mix(1.0, smoothstep(0.1, 0.9, west), air.sun.w));
     c += air.sky[4].rgb * pow(west, 5.0) * pow(1.0 - h, 7.0);
-    c = banded(c, dir, h);
+    if bands > 0.0 { c = mix(c, banded(c, dir, h), bands); }
     // The moon lights the air around it.
     let near_moon = max(dot(dir, air.moon.xyz), 0.0);
     c += air.moon_color.rgb * (pow(near_moon, 24.0) * 0.045 + pow(near_moon, 220.0) * 0.10);
@@ -550,6 +553,6 @@ fn haze_between(at: vec3<f32>, eye: vec3<f32>) -> vec4<f32> {
     @if(LESS) { veil = max(veil - 0.015, 0.0) / 0.985; }
     // Close by there is no haze to be seen, and the sky behind it is dear.
     if veil < 0.002 { return vec4<f32>(0.0); }
-    let sky = sky_at(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)));
+    let sky = sky_with(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)), smoothstep(0.06, 0.20, veil));
     return vec4<f32>(sky, veil);
 }
