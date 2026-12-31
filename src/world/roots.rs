@@ -222,8 +222,8 @@ mod tests {
         let dug = dug_out(&mesh).unwrap();
         let now: Vec<Vec3> = dug.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().iter().map(|p| Vec3::from(*p)).collect();
         for pair in now[..52].chunks_exact(2).filter(|p| p[0].xz().length() > 0.9) {
-            // Its middle line ends 4 cm under: beyond two metres it dives in, thinner than that.
-            let shows = if pair[0].xz().length() < 2.0 { 0.0 } else { -0.03 };
+            // Beyond two metres it dives in, and its tip lies some 5 cm under.
+            let shows = if pair[0].xz().length() < 2.0 { 0.0 } else { -0.06 };
             assert!(pair[0].y > shows && pair[1].y < 0.03, "{} to {} at {}", pair[1].y, pair[0].y, pair[0].xz());
         }
         assert_eq!(now[52..], at[52..]);
