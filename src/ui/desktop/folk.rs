@@ -103,18 +103,17 @@ pub struct Group {
     pub sliders: &'static [(&'static str, &'static str)],
 }
 
-pub const FACE: [Group; 10] = [
+pub const FACE: [Group; 5] = [
     Group { name: "Face", sliders: &[("age", "Age"), ("softness", "Softness"), ("fullness", "Fullness"), ("roundness", "Roundness")] },
-    Group { name: "Head", sliders: &[("head_long", "Height"), ("head_wide", "Width"), ("head_deep", "Depth"), ("forehead_high", "Forehead height"), ("forehead_slope", "Forehead slope"), ("temples", "Temples")] },
-    Group { name: "Brow", sliders: &[("brow_height", "Height"), ("brow_ridge", "Ridge"), ("brow_tilt", "Tilt")] },
-    Group { name: "Eyes", sliders: &[("eyes_size", "Size"), ("eyes_apart", "Distance"), ("eyes_height", "Height"), ("eyes_tilt", "Tilt"), ("eyes_open", "Openness"), ("eye_fold", "Fold"), ("eye_corner", "Inner corner"), ("eye_bags", "Bags")] },
-    Group { name: "Nose", sliders: &[("nose_long", "Length"), ("nose_wide", "Width"), ("nose_big", "Size"), ("nose_bridge", "Bridge"), ("nose_hump", "Hump"), ("nose_tip", "Tip"), ("nose_tip_wide", "Tip width"), ("nostrils", "Nostrils")] },
-    Group { name: "Cheeks", sliders: &[("cheekbones", "Cheekbones"), ("cheeks_full", "Fullness"), ("cheeks_hollow", "Hollows")] },
-    Group { name: "Mouth", sliders: &[("mouth_wide", "Width"), ("mouth_height", "Height"), ("lip_upper", "Upper lip"), ("lip_lower", "Lower lip"), ("mouth_corners", "Corners"), ("lip_bow", "Lip bow"), ("mouth_lines", "Lines")] },
-    Group { name: "Jaw", sliders: &[("jaw_wide", "Width"), ("jaw_drop", "Depth"), ("chin_long", "Chin length"), ("chin_forward", "Chin forward"), ("chin_cleft", "Chin cleft"), ("double_chin", "Double chin")] },
-    Group { name: "Ears", sliders: &[("ears_size", "Size"), ("ears_out", "Stick out"), ("ear_lobes", "Lobes"), ("ears_pointed", "Points")] },
-    Group { name: "Uneven", sliders: &[("uneven_brow", "Brow"), ("uneven_nose", "Nose"), ("uneven_mouth", "Mouth")] },
+    Group { name: "Head, ears", sliders: &[("head_long", "Height"), ("head_wide", "Width"), ("head_deep", "Depth"), ("forehead_high", "Forehead height"), ("forehead_slope", "Forehead slope"), ("ears_size", "Ear size"), ("ears_out", "Ears stick out"), ("ears_pointed", "Pointed ears")] },
+    Group { name: "Eyes", sliders: &[("brow_height", "Brow height"), ("brow_ridge", "Brow ridge"), ("brow_tilt", "Brow tilt"), ("eyes_size", "Eye size"), ("eyes_apart", "Eye distance"), ("eyes_height", "Eye height"), ("eyes_tilt", "Eye tilt"), ("eyes_open", "Eyes open")] },
+    Group { name: "Nose, mouth", sliders: &[("nose_long", "Nose length"), ("nose_wide", "Nose width"), ("nose_big", "Nose size"), ("nose_hump", "Nose hump"), ("nose_tip", "Nose tip"), ("mouth_wide", "Mouth width"), ("mouth_height", "Mouth height"), ("lip_upper", "Upper lip"), ("lip_lower", "Lower lip"), ("mouth_corners", "Mouth corners")] },
+    Group { name: "Cheeks, jaw", sliders: &[("cheekbones", "Cheekbones"), ("cheeks_full", "Full cheeks"), ("jaw_wide", "Jaw width"), ("chin_long", "Chin length"), ("chin_forward", "Chin forward")] },
 ];
+/// What moves too little to be seen from two metres is not on the page. Who has it already keeps it, and chance still uses it.
+pub const HIDDEN: [&str; 17] = ["cheeks_hollow", "chin_cleft", "double_chin", "ear_lobes", "eye_bags", "eye_corner", "eye_fold", "jaw_drop", "lip_bow", "mouth_lines", "nose_bridge", "nose_tip_wide", "nostrils", "temples", "uneven_brow", "uneven_mouth", "uneven_nose"];
+/// How much further a slider goes on the heads made anew than it was made: measured in pictures, each at its end is to be seen from two metres.
+pub const FURTHER: [(&str, f32); 29] = [("fullness", 1.4), ("head_deep", 1.5), ("forehead_slope", 1.5), ("ears_size", 1.4), ("ears_out", 1.4), ("ears_pointed", 1.3), ("brow_height", 1.2), ("brow_ridge", 1.7), ("brow_tilt", 1.4), ("eyes_size", 2.2), ("eyes_apart", 2.0), ("eyes_height", 1.6), ("eyes_tilt", 2.4), ("eyes_open", 1.8), ("nose_long", 2.2), ("nose_wide", 2.2), ("nose_big", 1.8), ("nose_hump", 2.4), ("nose_tip", 1.6), ("mouth_wide", 2.4), ("mouth_height", 1.5), ("lip_upper", 2.2), ("lip_lower", 1.8), ("mouth_corners", 2.0), ("cheekbones", 2.2), ("cheeks_full", 1.6), ("jaw_wide", 1.6), ("chin_long", 1.3), ("chin_forward", 1.6)];
 pub const BODY: Group = Group { name: "Body", sliders: &[("height", "Height"), ("build", "Build"), ("muscle", "Muscle"), ("figure", "Figure"), ("shoulders", "Shoulders"), ("chest", "Chest"), ("belly", "Belly"), ("hips", "Hips"), ("neck_thick", "Neck")] };
 
 impl Garment {
@@ -263,14 +262,14 @@ impl Person {
         let much = throw() * 0.5;
         let mut who = one.clone();
         who.name.clear();
-        let face: Vec<_> = FACE.iter().flat_map(|g| g.sliders).collect();
-        for (sliders, a, b, into, own) in [(face, &one.face, &other.face, &mut who.face, 0.5), (BODY.sliders.iter().collect(), &one.body, &other.body, &mut who.body, 0.7)] {
-            for (name, _) in sliders {
-                let at = |m: &BTreeMap<String, f32>| m.get(*name).copied().unwrap_or(0.0);
+        let face: Vec<&str> = FACE.iter().flat_map(|g| g.sliders).map(|s| s.0).chain(HIDDEN).collect();
+        for (sliders, a, b, into, own) in [(face, &one.face, &other.face, &mut who.face, 0.5), (BODY.sliders.iter().map(|s| s.0).collect(), &one.body, &other.body, &mut who.body, 0.7)] {
+            for name in sliders {
+                let at = |m: &BTreeMap<String, f32>| m.get(name).copied().unwrap_or(0.0);
                 // Three throws together lie near the middle.
-                let odd = name.starts_with("uneven") || name.starts_with("ears_p") || matches!(*name, "figure" | "age" | "double_chin" | "eye_bags" | "mouth_lines");
+                let odd = name.starts_with("uneven") || name.starts_with("ears_p") || matches!(name, "figure" | "age" | "double_chin" | "eye_bags" | "mouth_lines");
                 let v = at(a) * (1.0 - much) + at(b) * much + ((throw() + throw() + throw()) / 3.0 - 0.5) * own * if odd { 0.3 } else { 1.0 };
-                into.insert((*name).into(), (v.clamp(-1.0, 1.0) * 50.0).round() / 50.0);
+                into.insert(name.into(), (v.clamp(-1.0, 1.0) * 50.0).round() / 50.0);
             }
             into.retain(|_, v| *v != 0.0);
         }
@@ -383,7 +382,7 @@ mod tests {
     fn those_to_begin_from_are_as_they_are_written() {
         let all = looks();
         assert_eq!(all.len(), 10);
-        let sliders: Vec<&str> = FACE.iter().chain([&BODY]).flat_map(|g| g.sliders).map(|s| s.0).collect();
+        let sliders: Vec<&str> = FACE.iter().chain([&BODY]).flat_map(|g| g.sliders).map(|s| s.0).chain(HIDDEN).collect();
         for who in all {
             assert!(!who.name.is_empty() && who.body.contains_key("figure"));
             assert!(who.face.keys().chain(who.body.keys()).all(|k| sliders.contains(&k.as_str())), "{who:?}");

@@ -501,7 +501,7 @@ fn setup(mut commands: Commands, figure: &Figure) {
         .id();
     commands.spawn((ChildOf(field), NameLine, line(false, 16.0))).insert(EditableText { visible_lines: Some(1.0), max_characters: Some(LETTERS), ..default() });
     let middle = commands.spawn((ChildOf(right), Node { flex_grow: 1.0, min_height: px(0), column_gap: px(18), ..default() })).id();
-    let groups = commands.spawn((ChildOf(middle), Node { width: px(98), flex_shrink: 0.0, flex_direction: FlexDirection::Column, row_gap: px(4), ..default() })).id();
+    let groups = commands.spawn((ChildOf(middle), Node { width: px(108), flex_shrink: 0.0, flex_direction: FlexDirection::Column, row_gap: px(4), ..default() })).id();
     for i in 0..GROUPS {
         button(&mut commands, groups, Press::Group(i), group_name(i), false, 28.0);
     }

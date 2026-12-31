@@ -12,7 +12,7 @@ use bevy::asset::{AssetLoader, LoadContext, io::Reader};
 use bevy::prelude::*;
 use serde::Deserialize;
 
-use super::folk::{GROWN_ON, Person, before};
+use super::folk::{FURTHER, GROWN_ON, Person, anew, before};
 
 /// Sliders that the base body has no list for: they weigh its ages, sexes and builds anew.
 #[cfg(test)]
@@ -49,6 +49,8 @@ struct Move {
 struct Slider {
     group: String,
     body: bool,
+    /// On a head made anew: `FURTHER`.
+    further: f32,
     more: Move,
     less: Move,
 }
@@ -244,7 +246,7 @@ impl Kit {
         let mut kit = Self {
             arm: Arc::new(vec![]),
             base: points(info.base)?,
-            sliders: info.sliders.iter().map(|s| Some((s.name.clone(), Slider { group: s.group.clone(), body: s.group == "Body", more: end(&s.more)?, less: end(&s.less)? }))).collect::<Option<_>>()?,
+            sliders: info.sliders.iter().map(|s| Some((s.name.clone(), Slider { group: s.group.clone(), body: s.group == "Body", further: FURTHER.iter().find(|f| f.0 == s.name).map_or(1.0, |f| f.1), more: end(&s.more)?, less: end(&s.less)? }))).collect::<Option<_>>()?,
             corners: info.corners.iter().map(|c| Some((c.name.clone(), moves(&c.at)?))).collect::<Option<_>>()?,
             heads: info.heads.iter().map(|h| Some((h.id.clone(), Head { points: points(h.points)?, own: Macros { woman: h.woman, age: h.age, muscle: h.muscle, weight: h.weight, roots: h.roots } }))).collect::<Option<_>>()?,
             eyes: [group("eye_l")?, group("eye_r")?],
@@ -300,7 +302,7 @@ impl Kit {
     }
 
     /// How far every point goes for the sliders of the kit alone.
-    fn slid(&self, sliders: &BTreeMap<String, f32>, body: bool, into: &mut [Vec3]) {
+    fn slid(&self, sliders: &BTreeMap<String, f32>, body: bool, further: bool, into: &mut [Vec3]) {
         // One or two may go to their ends. Many of one place together would fold it up, so they share.
         let mut much: HashMap<&str, f32> = HashMap::new();
         let known = || sliders.iter().filter_map(|(name, v)| self.sliders.get(name).filter(|s| s.body == body && v.is_finite()).map(|s| (s, v.clamp(-1.0, 1.0))));
@@ -308,6 +310,7 @@ impl Kit {
         for (slider, v) in known() {
             let most = if matches!(slider.group.as_str(), "Nose" | "Mouth" | "Jaw") { CLOSE } else { TOGETHER };
             let v = v / (much[slider.group.as_str()].sqrt() / most).max(1.0);
+            let v = if further { v * slider.further } else { v };
             let end = if v > 0.0 { &slider.more } else { &slider.less };
             end.at.iter().zip(&end.by).for_each(|(i, by)| into[*i as usize] += *by * v.abs());
         }
@@ -346,7 +349,7 @@ impl Kit {
             self.put(&mut is);
             face.iter_mut().zip(is.iter().zip(&was)).for_each(|(d, (is, was))| *d = *is - *was);
         }
-        self.slid(&who.face, false, &mut face);
+        self.slid(&who.face, false, anew(&who.from), &mut face);
         self.calm(&mut face, 2);
         // All heads are made of the same points, so that between any two of them lies a face as well.
         if let Some((other, much)) = other {
@@ -391,7 +394,7 @@ impl Kit {
                 more.at.iter().zip(&more.by).for_each(|(i, by)| body[*i as usize] += *by * much);
             }
         }
-        self.slid(&who.body, true, &mut body);
+        self.slid(&who.body, true, false, &mut body);
         body.iter_mut().zip(&self.piece).for_each(|(d, piece)| *d = self.turns[*piece as usize] * *d);
         // Cloth lies over what is beneath it, and does not follow every hollow.
         // Calming also takes a little from what goes round a limb: that is given back.
@@ -864,7 +867,7 @@ impl Part {
 
 #[cfg(test)]
 mod tests {
-    use super::super::folk::{BODY, FACE, Person};
+    use super::super::folk::{BODY, FACE, HIDDEN, Person};
     use super::super::someone::HEADS;
     use super::*;
 
@@ -914,7 +917,7 @@ mod tests {
     #[test]
     fn the_page_and_the_kit_know_the_same_sliders() {
         let kit = kit();
-        let said: Vec<_> = FACE.iter().flat_map(|g| g.sliders).map(|s| (s.0, false)).chain(BODY.sliders.iter().map(|s| (s.0, true))).collect();
+        let said: Vec<_> = FACE.iter().flat_map(|g| g.sliders).map(|s| (s.0, false)).chain(HIDDEN.map(|s| (s, false))).chain(BODY.sliders.iter().map(|s| (s.0, true))).collect();
         for (name, body) in &said {
             assert!(kit.knows(name, *body), "{name}");
         }
@@ -992,7 +995,7 @@ mod tests {
         let lock: Vec<Vec3> = (0..24).map(|i| Vec3::new(0.10, 1.62 - i as f32 * 0.01, 0.0)).collect();
         let knots = kit.tie(&lock, &follows);
         for end in [-1.0, 1.0] {
-            let head = FACE.iter().find(|g| g.name == "Head").unwrap().sliders.iter().map(|s| (s.0.to_string(), end)).collect();
+            let head = FACE.iter().find(|g| g.name == "Head, ears").unwrap().sliders.iter().map(|s| (s.0.to_string(), end)).collect();
             let goes = kit.goes(&Person { from: "mara".into(), face: head, ..default() }).unwrap();
             let moved = goes.moved(&lock, &knots, &follows);
             assert!(moved.windows(2).all(|w| w[0].distance(w[1]) < 0.02), "{moved:?}");
