@@ -19,6 +19,8 @@ use crate::area::CurrentArea;
 /// What gets through where the wall is thickest, by the name of the material.
 fn tint_of(name: &str) -> Option<Vec3> {
     match name {
+        // Clear, for whatever is in it: `milkshakes.rs`.
+        "Glass_Clear" => Some(Vec3::new(0.86, 0.91, 0.90)),
         // Old sea-blue glass.
         "Glass_Bottle" => Some(Vec3::new(0.06, 0.29, 0.68)),
         // Clear glass with kerosene behind it: "thick" is where the kerosene stands.
