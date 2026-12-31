@@ -10,7 +10,7 @@ use super::{Belongs, CHEST, Hold, Robot};
 use crate::area::{CurrentArea, InArea};
 use crate::dev::{DevList, Tool};
 use crate::feel::Feel;
-use crate::health::{Down, Harm, Health, Kind};
+use crate::health::{Down, Health};
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::Motion;
 use crate::player::{MoveMode, Player, PlayerCamera};
@@ -19,8 +19,7 @@ use crate::switches::{Switches, switched_on};
 use crate::world::hearing::{happens, of_a_gun};
 use crate::world::layers::Layer;
 use crate::world::painted::Painted;
-use crate::world::see_through::Portals;
-use crate::world::{Blow, Burst, By, in_hand, rifle};
+use crate::world::{in_hand, rifle, shots};
 
 /// The right arm: shoulder, elbow, hand.
 pub(super) const ARM: [usize; 3] = [12, 13, 14];
@@ -37,11 +36,8 @@ const AT_ONCE: usize = 3;
 const BETWEEN: f32 = 0.4;
 /// Radians the bolt goes astray at most.
 const ASTRAY: f32 = 0.026;
-/// From the hand's joint to the muzzle, and how long a bolt is.
+/// From the hand's joint to the muzzle.
 const MUZZLE: f32 = 0.42;
-const LONG: f32 = 0.7;
-/// Newton seconds: it knocks a bottle down and breaks no barrel.
-const PUSH: f32 = 5.0;
 const RED: LinearRgba = LinearRgba::rgb(1.0, 0.10, 0.045);
 
 /// How one shot goes on, each with the seconds it has lasted.
@@ -155,8 +151,7 @@ pub struct Rising(pub bool);
 struct Since(f32);
 
 #[derive(Resource)]
-struct Kit {
-    rod: Handle<Mesh>,
+struct Pistol {
     ball: Handle<Mesh>,
     block: Handle<Mesh>,
     core: Handle<StandardMaterial>,
@@ -172,14 +167,6 @@ struct Armed {
 
 #[derive(Component)]
 struct Glow;
-
-#[derive(Component)]
-struct Bolt {
-    way: Vec3,
-    left: f32,
-    /// Everything but whoever shot it.
-    meets: SpatialQueryFilter,
-}
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Rising>()
@@ -197,8 +184,8 @@ pub(super) fn plugin(app: &mut App) {
         })
         .add_systems(OnEnter(AppState::Building), kit)
         .add_systems(Update, asked)
-        .add_systems(Update, (arm, fly).run_if(in_state(AppState::Playing)).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Kit>))
-        .add_systems(FixedUpdate, fight.after(super::hit).before(super::step).run_if(in_state(AppState::Playing)).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Kit>));
+        .add_systems(Update, arm.run_if(in_state(AppState::Playing)).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Pistol>))
+        .add_systems(FixedUpdate, fight.after(super::hit).before(super::step).run_if(in_state(AppState::Playing)).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Pistol>));
 }
 
 fn asked(mut asks: MessageReader<ToGame>, mut rising: ResMut<Rising>) {
@@ -211,8 +198,7 @@ fn kit(mut commands: Commands, area: Res<CurrentArea>, mut meshes: ResMut<Assets
     let mut light = |colour: LinearRgba, bright: f32| {
         looks.add(StandardMaterial { base_color: Color::BLACK, emissive: colour * bright, emissive_exposure_weight: 1.0, alpha_mode: AlphaMode::Add, fog_enabled: false, ..default() })
     };
-    commands.insert_resource(Kit {
-        rod: meshes.add(Capsule3d::new(1.0, 1.0)),
+    commands.insert_resource(Pistol {
         ball: meshes.add(Sphere::new(1.0)),
         block: meshes.add(Cuboid::new(0.055, 0.34, 0.075)),
         core: light(LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0),
@@ -223,7 +209,7 @@ fn kit(mut commands: Commands, area: Res<CurrentArea>, mut meshes: ResMut<Assets
 
 /// A plain block for now, along the arm, and at its end what glows: round, so that it is seen from every side, and with a light
 /// of its own for the dark.
-fn arm(mut commands: Commands, kit: Res<Kit>, new: Query<(Entity, &Robot), Without<Armed>>) {
+fn arm(mut commands: Commands, kit: Res<Pistol>, new: Query<(Entity, &Robot), Without<Armed>>) {
     for (robot, its) in &new {
         let along = its.hangs();
         let turn = Quat::from_rotation_arc(Vec3::Y, along);
@@ -254,7 +240,7 @@ fn sees(space: &SpatialQuery, from: Vec3, to: Vec3, whom: Entity, filter: &Spati
 
 fn fight(
     mut commands: Commands,
-    (time, feel, kit, rising, switches): (Res<Time>, Res<Feel>, Res<Kit>, Res<Rising>, Res<Switches>),
+    (time, feel, kit, rising, switches): (Res<Time>, Res<Feel>, Res<shots::Kit>, Res<Rising>, Res<Switches>),
     mut since: ResMut<Since>,
     mut downs: MessageReader<Down>,
     space: SpatialQuery,
@@ -308,8 +294,10 @@ fn fight(
             if shoots && let Ok(hand) = bodies.get(robot.parts[ARM[2]].body) {
                 let muzzle = hand.transform_point(robot.hangs() * MUZZLE);
                 let astray = Vec3::new(robot.rand() - 0.5, robot.rand() - 0.5, robot.rand() - 0.5) * 2.0 * ASTRAY;
-                let way = ((robot.fight.at - muzzle).normalize_or(hand.rotation * robot.hangs()) + astray).normalize();
-                loose(&mut commands, &kit, muzzle, Bolt { way, left: REACH, meets: filter });
+                let way = (robot.fight.at - muzzle).normalize_or(hand.rotation * robot.hangs()) + astray;
+                if let Ok(way) = Dir3::new(way) {
+                    kit.fire(&mut commands, &feel, shots::What::RobotBolt, muzzle, way, filter);
+                }
                 rifle::flash(&mut commands, muzzle, 60_000.0);
                 ui.write(of_a_gun(&switches, &camera, "laser", muzzle, 0.5, (0.8, default())));
                 // The arm is thrown up a little.
@@ -325,70 +313,6 @@ fn fight(
                 at.scale = Vec3::splat(0.03 + 0.07 * much);
                 light.intensity = 40_000.0 * much * much;
             }
-        }
-    }
-}
-
-fn loose(commands: &mut Commands, kit: &Kit, from: Vec3, bolt: Bolt) {
-    let turn = Quat::from_rotation_arc(Vec3::Y, bolt.way);
-    commands
-        .spawn((
-            (InArea, Layer::Things),
-            Name::new("Robot_Bolt"),
-            bolt,
-            Transform::from_translation(from).with_rotation(turn),
-            Visibility::default(),
-            PointLight { color: RED.into(), intensity: 30_000.0, range: 6.0, radius: 0.05, shadow_maps_enabled: false, ..default() },
-        ))
-        .with_children(|on| {
-            for (wide, look) in [(0.014, &kit.core), (0.045, &kit.halo)] {
-                // The capsule is three high: its middle, and half a ball at each end.
-                on.spawn((Mesh3d(kit.rod.clone()), MeshMaterial3d(look.clone()), Transform::from_scale(Vec3::new(wide, LONG / 3.0, wide)), NotShadowCaster));
-            }
-        });
-}
-
-/// A bolt is no body: each picture it looks along the piece it flies, so nothing is too thin for it.
-fn fly(
-    mut commands: Commands,
-    (time, feel, open): (Res<Time>, Res<Feel>, Res<Portals>),
-    space: SpatialQuery,
-    player: Single<Entity, With<Player>>,
-    bodies: Query<&ColliderOf>,
-    mut bolts: Query<(Entity, &mut Bolt, &mut Transform)>,
-    (mut harms, mut blows, mut bursts): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Burst>),
-) {
-    let speed = feel.get("robots.bolt", 22.0);
-    for (one, mut bolt, mut at) in &mut bolts {
-        let mut goes = (speed * time.delta_secs()).min(bolt.left);
-        bolt.left -= goes;
-        // Through a portal and on, but not for ever within one picture.
-        for _ in 0..4 {
-            let Ok(way) = Dir3::new(bolt.way) else { break };
-            let hit = space.cast_ray(at.translation, way, goes, true, &bolt.meets);
-            let far = hit.map_or(goes, |h| h.distance);
-            if let Some((d, on)) = rifle::enters(&open, at.translation, bolt.way, (far + 0.3).min(goes)) {
-                bolt.way = on.turns() * bolt.way;
-                at.translation = on.place(at.translation + *way * d) + bolt.way * 0.02;
-                at.rotation = Quat::from_rotation_arc(Vec3::Y, bolt.way);
-                goes = (goes - d).max(0.0);
-                continue;
-            }
-            at.translation += *way * far;
-            let Some(hit) = hit else { break };
-            let body = bodies.get(hit.entity).map_or(hit.entity, |c| c.body);
-            if body == *player {
-                harms.write(Harm { on: body, much: feel.get("robots.harm", 14.0), kind: Kind::Shot });
-            } else {
-                blows.write(Blow { at: at.translation, push: bolt.way * PUSH, wide: 0.1, by: By::Robot, on: Some(body) });
-                bursts.write(Burst { at: at.translation + hit.normal * 0.03, sparks: 10 });
-            }
-            rifle::flash(&mut commands, at.translation + hit.normal * 0.1, 90_000.0);
-            bolt.left = 0.0;
-            break;
-        }
-        if bolt.left <= 0.0 {
-            commands.entity(one).despawn();
         }
     }
 }
@@ -476,7 +400,6 @@ mod tests {
         let mut world = World::new();
         _ = IntoSystem::into_system(arm).initialize(&mut world);
         _ = IntoSystem::into_system(fight).initialize(&mut world);
-        _ = IntoSystem::into_system(fly).initialize(&mut world);
         _ = IntoSystem::into_system(crate::world::robots::step).initialize(&mut world);
     }
 }
