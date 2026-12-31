@@ -474,40 +474,49 @@ impl Bare {
     }
 }
 
-/// Lashes one by one, thin and running out to nothing. The page has them as one closed strip: over a shut eye that was a black bar.
+/// Lashes one by one, thin and running out to nothing. The head has them as one closed strip: over a shut eye that was a black bar,
+/// and from the side a black patch in the corner of an open one.
 fn single(rows: &[Lash], usage: bevy::asset::RenderAssetUsages) -> Mesh {
-    const ROW: usize = 3;
+    let (mesh, from) = apart(&rows.iter().map(|l| l.at).collect::<Vec<_>>(), 1.0, usage);
+    let much = |(n, t): &(usize, f32)| std::array::from_fn::<f32, 4, _>(|i| rows[*n].much[i] + (rows[n + ROW].much[i] - rows[*n].much[i]) * t);
+    mesh.with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(from.iter().map(|(n, _)| rows[*n].bones).collect()))
+        .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, from.iter().map(much).collect::<Vec<_>>())
+}
+
+/// The points of the strip from the root to the end of a lash.
+const ROW: usize = 3;
+
+/// The strip of both eyes, cut into lashes, and what each of their points was made of: a point of the strip, and how far on to the same in the next row.
+/// `thick`: times as wide as they are.
+pub fn apart(strip: &[Vec3], thick: f32, usage: bevy::asset::RenderAssetUsages) -> (Mesh, Vec<(usize, f32)>) {
     const EACH: usize = 2;
-    let eye = rows.len() / 2;
-    let (mut at, mut bones, mut much, mut corners) = (vec![], vec![], vec![], vec![]);
-    for (side, rows) in rows.chunks_exact(eye).enumerate() {
-        for i in 0..(eye / ROW - 1) * EACH {
+    let eye = strip.len() / 2;
+    let (mut at, mut made, mut corners) = (vec![], vec![], vec![]);
+    for side in 0..2 {
+        for i in 0..(eye / ROW).saturating_sub(1) * EACH {
             let any = |k: f32| ((i + side * 97) as f32 * k).sin() * 0.5;
             let t = (i % EACH) as f32 / EACH as f32 + 0.25 + any(12.9898) * 0.3;
-            let from = i / EACH * ROW;
-            let on = |k: usize| (&rows[from + k], &rows[from + ROW + k]);
-            let place = |k: usize| on(k).0.at.lerp(on(k).1.at, t);
-            let along = (on(0).1.at - on(0).0.at).normalize_or(Vec3::X);
+            let from = side * eye + i / EACH * ROW;
+            let place = |k: usize| strip[from + k].lerp(strip[from + ROW + k], t);
+            let along = (strip[from + ROW] - strip[from]).normalize_or(Vec3::X);
             let (root, long) = (place(0), 0.85 + any(78.233) * 0.3);
             let first = at.len() as u16;
             for (k, half) in [(0, -0.00011), (0, 0.00011), (1, -0.00007), (1, 0.00007), (2, 0.0)] {
                 // Their ends lean a little this way and that.
                 let lean = along * any(37.719) * 0.0006 * k as f32;
-                at.push((root + (place(k) - root) * long + lean + along * half).to_array());
-                bones.push(on(k).0.bones);
-                much.push(std::array::from_fn::<f32, 4, _>(|n| on(k).0.much[n] + (on(k).1.much[n] - on(k).0.much[n]) * t));
+                at.push((root + (place(k) - root) * long + lean + along * half * thick).to_array());
+                made.push((from + k, t));
             }
             corners.extend([0, 1, 2, 2, 1, 3, 2, 3, 4].map(|c| first + c));
         }
     }
     let n = at.len();
-    Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, usage)
+    let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, usage)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.5, -0.866]; n])
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.050, 0.030, 0.021, 1.0]; n])
-        .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(bones))
-        .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, much)
-        .with_inserted_indices(bevy::mesh::Indices::U16(corners))
+        .with_inserted_indices(bevy::mesh::Indices::U16(corners));
+    (mesh, made)
 }
 
 /// On which lid a lash grows, by where it is: above the middle of its eye, or below.
@@ -719,6 +728,22 @@ pub mod tests {
 
     /// The bones of the face go with the head, and at rest nothing of it is moved from how it was made.
     #[test]
+    fn lashes_are_thin_and_stay_on_their_own_eye() {
+        // Two strips of ten rows, 4 mm wide.
+        let strip: Vec<Vec3> = [-0.04_f32, 0.02]
+            .iter()
+            .flat_map(|x| (0..10).flat_map(move |row| (0..3).map(move |k| Vec3::new(x + row as f32 * 0.002, 1.6, -0.07 - k as f32 * 0.002))))
+            .collect();
+        let (mesh, made) = super::apart(&strip, 1.0, bevy::asset::RenderAssetUsages::default());
+        let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).unwrap();
+        assert_eq!((points.len(), made.len()), (2 * 9 * 2 * 5, 2 * 9 * 2 * 5));
+        for (lash, from) in points.chunks_exact(5).zip(made.chunks_exact(5)) {
+            assert!(Vec3::from(lash[0]).distance(Vec3::from(lash[1])) < 0.0003);
+            assert!(lash.iter().zip(from).all(|(p, (n, _))| (p[0] > 0.0) == (*n >= 30) && n + 3 < 60));
+        }
+    }
+
+    #[test]
     fn lashes_grow_on_their_own_lid() {
         let sees = [Vec3::new(-0.03, 1.62, -0.08), Vec3::new(0.03, 1.62, -0.08)];
         let at = |x: f32, y: f32| lid_of(Vec3::new(x, y, -0.09), sees);
@@ -820,7 +845,7 @@ pub mod tests {
                     .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, vec![[1.0, 0.0, 0.0, 0.0]; n]);
                 Piece { hand: None, mesh, paint: default(), skin: false, head: true, fine: true }
             };
-            let figure = Figure { head: who.into(), pieces: vec![page(1), page(2), page(3)], joints: like(), eyes: Vec3::ZERO, hand: None };
+            let figure = Figure { head: who.into(), pieces: vec![page(1), page(2), page(3)], joints: like(), bulk: default(), eyes: Vec3::ZERO, hand: None };
             let bare = Bare::bones_only(whose, Frame::new(said, &like()).unwrap());
             let (worn, frame) = (bare.worn(&figure, 0), &bare.frame);
             assert_eq!(worn.len(), 3, "{who}");
