@@ -23,7 +23,7 @@ use super::lights::SHADOW_ONLY;
 use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::ship_shape;
-use super::ship_wreck;
+use super::{ship_arm, ship_wreck};
 use super::wreck::{self, Stage, Wreck};
 use super::water::Sea;
 use super::{Blow, Bubbles, By, Dust, Splash, Spray, Stir, pseudo_rand};
@@ -83,7 +83,7 @@ const BODY: [(Vec3, f32, f32); 19] = [
     (Vec3::new(-0.80, 0.50, 1.40), 0.30, 0.40),
 ];
 /// How far out from the middle of the island the wind turns her back.
-const FAR_OUT: f32 = 400.0;
+pub(super) const FAR_OUT: f32 = 400.0;
 /// Middle of each pod.
 const POD: Vec3 = Vec3::new(2.93, 1.44, 0.72);
 
@@ -386,7 +386,9 @@ fn launch(
         ))
         .id();
     // What of her is solid is gathered part by part: `ship_shape.rs`.
-    let mut torn: [(Vec<ship_wreck::Look>, Vec<Vec3>); ship_wreck::CUT + 2] = default();
+    let mut torn: [(Vec<ship_wreck::Look>, Vec<Vec3>); ship_wreck::CUT + 3] = default();
+    // The arm of her searchlight comes down in one piece, as it is when it is out.
+    let arm = ship_arm::Rig::read(|name| Some(nodes.get(gltf.named_nodes.get(name)?)?.transform)).map(|rig| rig.placed(1.0, Vec2::ZERO));
     // Her skin, near by and from further off, for the marks of blows.
     let mut skins: [ship_wreck::Skin; 2] = default();
     let skinned: Vec<_> = ["Petrel_Hull", "Petrel_Cream", "Petrel_Ink"].iter().filter_map(|n| gltf.named_materials.get(*n)).map(|h| h.id()).collect();
@@ -436,6 +438,16 @@ fn launch(
                 continue;
             }
             let Some(paint) = look.and_then(|id| paints.get(&id)) else { continue };
+            if let Some(i) = ship_arm::PARTS.iter().position(|n| *n == name) {
+                if let Some(lies) = arm.map(|a| a[i]) {
+                    let points = meshes.get(&part.mesh).and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)).and_then(|a| a.as_float3()).unwrap_or_default();
+                    torn[ship_wreck::CUT + 2].1.extend(points.iter().map(|p| lies.transform_point(Vec3::from(*p))));
+                    torn[ship_wreck::CUT + 2].0.push((part.mesh.clone(), paint.clone(), lies));
+                }
+                // It hangs in her own shade, and is too small to be made out from far off.
+                commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), Seen(0.0, PLAINER), NotShadowCaster, ChildOf(object)));
+                continue;
+            }
             if matches!(name, "Ship_Hull" | "Ship_Plain_Hull") && look.is_some_and(|id| skinned.contains(&id)) && let Some(mesh) = meshes.get(&part.mesh) {
                 skins[usize::from(name == "Ship_Plain_Hull")].extend(ship_wreck::skin(mesh));
             }
@@ -452,11 +464,11 @@ fn launch(
                     // The pods hang from a node of their own; their shape is told in its space, so off to the side they go.
                     let off = POD * Vec3::new(if pod == ship_wreck::CUT { -1.0 } else { 1.0 }, 1.0, 1.0);
                     torn[pod].1.extend(points.iter().map(|p| Vec3::from(*p) + off));
-                    torn[pod].0.push((part.mesh.clone(), black.clone(), off));
+                    torn[pod].0.push((part.mesh.clone(), black.clone(), Transform::from_translation(off)));
                 } else {
                     let cuts: Vec<_> = (0..ship_wreck::CUT).filter_map(|p| Some((p, ship_wreck::cut(meshes.get(&part.mesh)?, p)?))).collect();
                     for (p, (mesh, points)) in cuts {
-                        torn[p].0.push((meshes.add(mesh), black.clone(), Vec3::ZERO));
+                        torn[p].0.push((meshes.add(mesh), black.clone(), Transform::IDENTITY));
                         torn[p].1.extend(points);
                     }
                 }
@@ -776,13 +788,14 @@ fn fly(
             ship.hurts.extend(through);
             // What grows on the land, and the trees that came with the scene.
             let (round, reach) = (ship.craft.pos, timber::REACH + 1.0);
-            let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).collect();
+            let mut others: Vec<Vec4> = vec![];
             for (own, tree, at) in &trees {
                 // Those that can break came with the grown ones.
                 if !grown.as_ref().is_some_and(|g| g.has(own)) && at.translation().distance(round) < 30.0 {
-                    wood.extend(tree.near(&at.compute_transform(), round, reach));
+                    others.extend(tree.near(&at.compute_transform(), round, reach));
                 }
             }
+            let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).chain(others.iter().copied()).collect();
             let before = (ship.craft.pos.y, ship.craft.vel.y);
             let mut in_wood = timber::in_it(&ship.craft, &wood);
             // What she runs into feels it as well: the hardest of this tick. A trunk that gives way is broken already.
@@ -814,7 +827,25 @@ fn fly(
                 timber::slip(&mut ship.craft);
                 timber::only_trunks(&mut wood);
             }
-            let struck = timber::stop(&mut ship.craft, came, &wood);
+            let mut struck = 0.0;
+            // Each time round one tree fewer.
+            for _ in 0..6 {
+                let free = ship.craft;
+                let (hit, against) = timber::stopped_by(&mut ship.craft, came, &wood);
+                struck = hit;
+                let Some(ball) = against else { break };
+                let Some(lost) = grown.as_mut().and_then(|g| felling::yields(g, ball, hit, free.vel, by, &mut rammed)) else { break };
+                ship.craft = free;
+                let fast = ship.craft.vel.length().max(0.1);
+                ship.craft.vel *= (1.0 - lost / fast).max(0.0);
+                let at = ship.craft.attitude().inverse() * (ball.truncate() - ship.craft.pos);
+                ship.hurts.push((lost, at));
+                struck = 0.0;
+                wood = grown.iter().flat_map(|g| g.wood(round, reach)).chain(others.iter().copied()).collect();
+                if ship.gives {
+                    timber::only_trunks(&mut wood);
+                }
+            }
             if in_wood && ship.craft.footing == Footing::Air && helm.rise >= 0.0 {
                 timber::keep_height(&mut ship.craft, ship.high, before);
             }
@@ -1052,7 +1083,7 @@ fn climb(
 }
 
 /// From the seat, or from behind her: V changes.
-fn outlook(
+pub(super) fn outlook(
     time: Res<Time>,
     mut intent: ResMut<PlayerIntent>,
     (mut aboard, switches): (ResMut<Aboard>, Res<Switches>),

@@ -6,10 +6,11 @@ use std::sync::Arc;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::{NotShadowCaster, TransmittedShadowReceiver};
-use bevy::mesh::{AttributeQuantization, MeshAttributeCompressionFlags, MeshCompressionArgs, Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::mesh::{AttributeQuantization, MeshAttributeCompressionFlags, MeshCompressionArgs, MeshVertexAttribute, Indices, PrimitiveTopology, VertexAttributeValues, VertexFormat};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
+use half::f16;
 use serde::{Deserialize, Serialize};
 
 use super::edges::Shaped;
@@ -174,7 +175,8 @@ impl Plugin for GrassPlugin {
 struct Patch {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
-    colors: Vec<[f32; 4]>,
+    /// As the graphics card gets them.
+    colors: Vec<[f16; 4]>,
     indices: Vec<u32>,
 }
 
@@ -205,11 +207,23 @@ const SEEDING: &[(f32, f32)] = &[(0.0, 0.5), (0.45, 0.4), (0.74, 0.35), (0.80, 1
 /// The wind off the sea has been at everything here: `art.md`.
 const LEEWARD: Vec2 = Vec2::new(0.96, 0.28);
 
+/// Room for so many more. A list left to itself doubles, and half of it stands empty; there are thousands of them at a time.
+pub(super) fn make_room<T>(list: &mut Vec<T>, more: usize) {
+    if list.capacity() - list.len() < more {
+        list.reserve_exact(more.max(list.len() / 4).max(64));
+    }
+}
+
 impl Patch {
     /// Colour: red is height up the blade, green its shade, blue its length in
     /// metres, alpha how far wind moves it.
     fn blade(&mut self, foot: Vec3, normal: Vec3, b: Blade) {
         let first = self.positions.len() as u32;
+        let points = b.shape.len() * 2;
+        make_room(&mut self.positions, points);
+        make_room(&mut self.normals, points);
+        make_room(&mut self.colors, points);
+        make_room(&mut self.indices, points * 3);
         let (mut at, mut before) = (foot - Vec3::Y * 0.035, 0.0);
         for (joint, &(t, w)) in b.shape.iter().enumerate() {
             let mut over = b.from + (b.to - b.from) * t * t.sqrt();
@@ -228,7 +242,7 @@ impl Patch {
                 self.normals.push(faces.to_array());
                 // Short turf says no more than 0.3, and goes sooner.
                 let long = if b.shape.len() == SHORT.len() { (b.long * 1.2).min(TURF) } else { (b.long * 1.2).max(TURF + 0.03) };
-                self.colors.push([t, b.shade, long, t * t * b.long * b.sways]);
+                self.colors.push([t, b.shade, long, t * t * b.long * b.sways].map(f16::from_f32));
             }
         }
         let tip = (b.shape.len() as u32 - 1) * 2;
@@ -338,9 +352,9 @@ impl Patch {
         let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+            // How far wind moves a long blade is more than 1.
+            .with_inserted_attribute(MeshVertexAttribute { format: VertexFormat::Float16x4, ..Mesh::ATTRIBUTE_COLOR }, VertexAttributeValues::Float16x4(self.colors))
             .with_inserted_indices(Indices::U32(self.indices));
-        // How far wind moves a long blade is more than 1.
         packed(mesh, AttributeQuantization::Float16)
     }
 }
@@ -895,21 +909,21 @@ mod tests {
         grown
     }
 
-    /// Every number of every point that grows on it, in one.
+    /// Every number of every point that grows on it, in one, as the graphics card gets them.
     fn fingerprint(recipe: &GrassRecipe, herbs: &HerbRecipe) -> u64 {
         let (mesh, shaped) = meadow();
         let Grown { patches, beds: plots, .. } = grown(&mesh, &shaped, recipe, herbs);
         let mut all = 0xcbf2_9ce4_8422_2325u64;
-        let mut take = |bits: u32| all = (all ^ bits as u64).wrapping_mul(0x0100_0000_01b3);
+        let mut take = |mesh: Mesh| {
+            let points = mesh.create_packed_vertex_buffer_data();
+            points.iter().chain(mesh.get_index_buffer_bytes().unwrap()).for_each(|b| all = (all ^ *b as u64).wrapping_mul(0x0100_0000_01b3));
+        };
         let mut patches: Vec<_> = patches.into_iter().collect();
         patches.sort_by_key(|p| p.0);
-        for (_, p) in &patches {
-            p.positions.iter().chain(&p.normals).flatten().chain(p.colors.iter().flatten()).for_each(|v| take(v.to_bits()));
-            p.indices.iter().for_each(|i| take(*i));
-        }
+        patches.into_iter().for_each(|(_, p)| take(p.mesh()));
         let mut plots: Vec<_> = plots.into_iter().map(|((x, z, sort), bed)| ((x, z, match sort { Sort::Broad(n) => n, Sort::Small => 3, Sort::Early => 4 }), bed)).collect();
         plots.sort_by_key(|p| p.0);
-        plots.iter().for_each(|(_, bed)| bed.numbers().for_each(&mut take));
+        plots.into_iter().filter(|(_, bed)| !bed.is_empty()).for_each(|(_, bed)| take(bed.mesh(0.0)));
         all
     }
 
@@ -917,7 +931,7 @@ mod tests {
     /// grows, on purpose? Then this is the new number.
     #[test]
     fn the_usual_recipe_is_the_usual_grass() {
-        const USUAL: u64 = 0xdea6_88fa_01ee_4d1d;
+        const USUAL: u64 = 0x0f93_b5a8_5831_42e9;
         let (mut grass, mut herbs) = (GrassRecipe::default(), HerbRecipe::default());
         assert_eq!(fingerprint(&grass, &herbs), USUAL, "{:#x}", fingerprint(&grass, &herbs));
         herbs.straws = 180.0;
@@ -965,7 +979,7 @@ mod tests {
         let files = (crate::recipes::from_file::<GrassRecipe>(), crate::recipes::from_file::<HerbRecipe>());
         for (grass, herbs) in extremes.iter().chain([&files]) {
             let Grown { patches, beds: plots, .. } = grown(&mesh, &shaped, grass, herbs);
-            assert!(patches.values().all(|p| p.positions.iter().chain(&p.normals).flatten().chain(p.colors.iter().flatten()).all(|v| v.is_finite())));
+            assert!(patches.values().all(|p| p.positions.iter().chain(&p.normals).flatten().all(|v| v.is_finite()) && p.colors.iter().flatten().all(|v| v.is_finite())));
             assert!(plots.values().all(|b| b.is_empty() || b.span().is_finite()));
         }
     }

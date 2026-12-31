@@ -286,7 +286,8 @@ struct Through {
 }
 
 /// On her way from `came` to where she is now: the trunks that cannot hold her. She is slower by each.
-fn through(craft: &mut Craft, came: Vec3, trunks: &[(IVec2, Vec4)], by: f32) -> Vec<Through> {
+/// With each ball of wood comes half the thickness of its trunk at the foot: where boughs meet a ball is far thicker than the trunk.
+fn through(craft: &mut Craft, came: Vec3, trunks: &[(IVec2, Vec4, f32)], by: f32) -> Vec<Through> {
     let turn = craft.attitude();
     let on = craft.vel.normalize_or_zero();
     let to = craft.pos + on * AHEAD;
@@ -295,20 +296,23 @@ fn through(craft: &mut Craft, came: Vec3, trunks: &[(IVec2, Vec4)], by: f32) -> 
     for k in 1..=steps as usize {
         let pos = came.lerp(to, k as f32 / steps);
         // Of each tree, where she goes against it hardest: the first touch may only graze it, and a step on she is full into it.
-        let mut now: Vec<(IVec2, Vec4, f32)> = vec![];
-        for (tree, ball) in trunks.iter().filter(|t| !met.iter().any(|m| m.tree == t.0)) {
+        let mut now: Vec<(IVec2, Vec4, f32, f32)> = vec![];
+        for (tree, ball, foot) in trunks.iter().filter(|t| !met.iter().any(|m| m.tree == t.0)) {
             let Some((out, _)) = timber::touches(pos, turn, *ball) else { continue };
             let into = -craft.vel.dot(out.with_y(out.y * 0.3).normalize_or_zero());
             match now.iter_mut().find(|n| n.0 == *tree) {
                 Some(n) if n.2 >= into => (),
-                Some(n) => *n = (*tree, *ball, into),
-                None => now.push((*tree, *ball, into)),
+                Some(n) => *n = (*tree, *ball, into, *foot),
+                None => now.push((*tree, *ball, into, *foot)),
             }
         }
-        for (tree, ball, into) in now {
-            let (need, lost) = costs(ball.w, by);
+        for (tree, ball, into, foot) in now {
+            let (need, lost) = costs(ball.w.min(foot), by);
             // Not marked as met: the next step may meet it squarely.
             if into < need {
+                if into > 5.0 {
+                    info!("ship: a trunk held at {into:.1} of {need:.1} m/s, ball {ball:.2}, foot {foot:.2}");
+                }
                 continue;
             }
             craft.vel *= (1.0 - lost / craft.vel.length()).max(0.0);
@@ -334,6 +338,24 @@ pub(super) fn ram(craft: &mut Craft, came: Vec3, growing: &mut Growing, by: f32,
             (t.lost, back * (t.at - craft.pos))
         })
         .collect()
+}
+
+/// She was about to be stopped by this ball. Is it the trunk of a tree that cannot hold her at that speed, it gives way after all:
+/// `through` looks ahead before she has met anything else in the same moment, and on 31 December trees that break held her
+/// at 39 m/s. Says what it costs her.
+pub(super) fn yields(growing: &mut Growing, ball: Vec4, struck: f32, way: Vec3, by: f32, told: &mut MessageWriter<Rammed>) -> Option<f32> {
+    if !growing.breaks {
+        return None;
+    }
+    let (tree, _, foot) = growing.trunks(ball.truncate(), 0.5).into_iter().find(|(_, b, _)| b.distance_squared(ball) < 1e-6)?;
+    let (need, lost) = costs(ball.w.min(foot), by);
+    if struck < need {
+        return None;
+    }
+    info!("ship: a tree gives way late, at {struck:.1} of {need:.1} m/s, ball {ball:.2}, foot {foot:.2}, way {way:.1}");
+    growing.give_way(tree);
+    told.write(Rammed { tree, at: ball.truncate(), way: way * (1.0 - lost / way.length().max(0.1)).max(0.0), hard: struck });
+    Some(lost)
 }
 
 /// The pines that came with the cove, beside the ship's berth, break like the grown ones.
@@ -396,7 +418,7 @@ fn asked(mut asked: MessageReader<ToGame>, camera: Single<&Transform, With<Playe
                 let mut near = growing.trunks(eye, *within);
                 near.sort_by(|a, b| (a.1.y - eye.y).abs().total_cmp(&(b.1.y - eye.y).abs()));
                 let mut many = 0;
-                for (tree, ball) in near {
+                for (tree, ball, _) in near {
                     if !growing.breaks || growing.gave_way(tree) {
                         continue;
                     }
@@ -791,7 +813,7 @@ mod tests {
     #[test]
     fn she_gets_through_six_pines_and_none_holds_her() {
         use super::super::flight::{FASTEST, Footing, Helm};
-        let pine = |k: i32, x: f32| (0..36).map(move |n| (IVec2::new(k, 0), Vec4::new(x, n as f32 * 0.25, -8.0 * k as f32, 0.33 - n as f32 * 0.006)));
+        let pine = |k: i32, x: f32| (0..36).map(move |n| (IVec2::new(k, 0), Vec4::new(x, n as f32 * 0.25, -8.0 * k as f32, if n == 20 { 1.4 } else { 0.33 - n as f32 * 0.006 }), 0.33));
         for aside in [0.0, 0.4, 0.95, 1.3, 1.9, 2.9, 3.6] {
             let mut trunks: Vec<_> = (0..6).flat_map(|k| pine(k, aside * if k % 2 == 0 { 1.0 } else { -1.0 })).collect();
             let mut c = Craft::resting(Vec3::new(0.0, 3.0, 12.0), 0.0);
