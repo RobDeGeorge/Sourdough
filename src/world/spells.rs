@@ -129,7 +129,7 @@ fn peaks(p: Vec2) -> f32 {
         within(side.max(foot - p.y).max(p.y - foot - high) * 0.8)
     };
     let gap = |x: f32| 1.0 - within((p.x - x).abs() - 0.02);
-    let all = (peak(-0.36, -0.42, 0.62, 0.20) * gap(-0.17)).max(peak(0.0, -0.42, 1.02, 0.25)).max(peak(0.36, -0.42, 0.50, 0.20) * gap(0.17));
+    let all = (peak(-0.34, -0.42, 0.62, 0.18) * gap(-0.17)).max(peak(0.0, -0.42, 1.02, 0.25)).max(peak(0.34, -0.42, 0.50, 0.18) * gap(0.17));
     all.max(ring(p))
 }
 
