@@ -1052,7 +1052,7 @@ fn climb(
 }
 
 /// From the seat, or from behind her: V changes.
-fn outlook(
+pub(super) fn outlook(
     time: Res<Time>,
     mut intent: ResMut<PlayerIntent>,
     (mut aboard, switches): (ResMut<Aboard>, Res<Switches>),
