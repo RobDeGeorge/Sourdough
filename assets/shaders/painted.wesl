@@ -650,9 +650,17 @@ fn beside_things(p: vec3<f32>, n: vec3<f32>) -> f32 {
     for (var i = 0; i < 12; i++) {
         let lump = textureLoad(nearby, vec2<i32>(i, 0), 0);
         if lump.w <= 0.0 { break; }
-        let to = lump.xyz - p;
+        var to = lump.xyz - p;
+        var wide = lump.w;
+        // A rod: it reaches to the next one, which is no lump of its own. `rod` in contact.rs.
+        if wide > 100.0 {
+            wide -= 100.0;
+            i++;
+            let along = textureLoad(nearby, vec2<i32>(i, 0), 0).xyz - lump.xyz;
+            to += along * clamp(-dot(to, along) / max(dot(along, along), 1e-4), 0.0, 1.0);
+        }
         let far2 = dot(to, to);
-        let r2 = lump.w * lump.w;
+        let r2 = wide * wide;
         if far2 > r2 * 16.0 { continue; }
         // What a ball of that size hides from a surface facing `n`.
         let hides = clamp(dot(n, to) / sqrt(max(far2, 1e-6)) + 0.12, 0.0, 1.0) * r2 / max(far2, r2);
