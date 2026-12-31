@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU32, Ordering::{Acquire, Relaxed, Release}};
 use nature_sound::{Control, Guest, Place, SoundId};
 
 use super::nature::loud;
-use crate::rings::{Stuff, TONES, Touch, tones};
+use crate::rings::{Shard, Stuff, TONES, Touch, tones};
 
 /// So many things at once; for one more, the one that was touched longest ago falls silent.
 const MOST: usize = 6;
@@ -238,6 +238,161 @@ impl Rings {
     }
 }
 
+/// The pieces of one broken thing, all heard from one place. So many ring at once; one more takes the place of the faintest.
+const RINGING: usize = 14;
+const LOW: usize = 5;
+/// So many may land within one block of the sound card.
+const SLOTS: usize = 32;
+/// So many broken things at once; and pieces within so many metres of the first belong to the same.
+const HEAPS: usize = 3;
+const ROUND: f32 = 3.0;
+
+#[derive(Default)]
+struct Landings {
+    count: AtomicU32,
+    /// Stuff, size, blow, who.
+    slots: [[AtomicU32; 4]; SLOTS],
+}
+
+#[derive(Clone, Copy, Default)]
+struct Ping {
+    rungs: [Rung; LOW],
+    push: (f32, f32, f32),
+    pan: f32,
+    left: f32,
+}
+
+struct Heap {
+    rate: f32,
+    told: Arc<Landings>,
+    count: u32,
+    pings: [Ping; RINGING],
+}
+
+impl Heap {
+    fn new(rate: f32, told: Arc<Landings>) -> Self {
+        Self { rate, told, count: 0, pings: [Ping::default(); RINGING] }
+    }
+
+    fn lands(&mut self, slot: usize) {
+        let [stuff, size, blow, who] = &self.told.slots[slot];
+        let stuff = Stuff::ALL[(stuff.load(Relaxed) as usize).min(Stuff::ALL.len() - 1)];
+        let (size, blow, who) = (get(size), get(blow).min(1.0), who.load(Relaxed));
+        let Some(ping) = self.pings.iter_mut().min_by(|a, b| a.left.total_cmp(&b.left)) else { return };
+        let long = (stuff.soft() * (1.6 - 0.9 * blow) * self.rate).max(2.0);
+        *ping = Ping { push: (long, long, 0.25 * blow + 0.75 * blow * blow), pan: (who % 201) as f32 / 201.0 - 0.5, left: 1.0, ..Default::default() };
+        for (rung, tone) in ping.rungs.iter_mut().zip(tones(stuff, size, who as u64)) {
+            if tone.hz < self.rate * 0.4 {
+                // It lies on the ground a moment later, and that damps it.
+                let (w, left) = (TAU * tone.hz / self.rate, 10f32.powf(-3.0 / (tone.dies * 0.6 * self.rate)));
+                *rung = Rung { a: 2.0 * left * w.cos(), b: left * left, gain: w.sin() * tone.loud, side: 0.0, y: [0.0; 2] };
+            }
+        }
+    }
+}
+
+impl Guest for Heap {
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let count = self.told.count.load(Acquire);
+        let new = count.wrapping_sub(self.count).min(SLOTS as u32);
+        for n in 0..new {
+            self.lands(count.wrapping_sub(new - n) as usize % SLOTS);
+        }
+        self.count = count;
+        for p in self.pings.iter_mut().filter(|p| p.left > 0.0) {
+            let mut top = 0f32;
+            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                let mut x = 0.0;
+                if p.push.0 > 0.0 {
+                    x = p.push.2 * (1.0 - (TAU * p.push.0 / p.push.1).cos()) / p.push.1;
+                    p.push.0 -= 1.0;
+                }
+                let mut sum = 0.0;
+                for g in &mut p.rungs {
+                    let y = g.a * g.y[0] - g.b * g.y[1] + g.gain * x;
+                    g.y = [y, g.y[0]];
+                    sum += y;
+                }
+                top = top.max(sum.abs());
+                *l += sum * (1.0 - p.pan);
+                *r += sum * (1.0 + p.pan);
+            }
+            p.left = if top < 1e-5 && p.push.0 <= 0.0 { 0.0 } else { top };
+        }
+    }
+
+    fn quiet(&self) -> bool {
+        self.told.count.load(Relaxed) == self.count && self.pings.iter().all(|p| p.left <= 0.0)
+    }
+
+    fn skipped(&mut self, _: usize) {
+        self.count = self.told.count.load(Acquire);
+        self.pings.iter_mut().for_each(|p| p.left = 0.0);
+    }
+
+    fn costs(&self) -> f32 {
+        0.3 + self.pings.iter().filter(|p| p.left > 0.0).count() as f32 * 0.1
+    }
+
+    fn matters(&self) -> f32 {
+        3.0
+    }
+}
+
+struct Pieces {
+    sound: SoundId,
+    told: Arc<Landings>,
+    off: [f32; 3],
+    last: f64,
+}
+
+#[derive(Default)]
+pub struct Shards(Vec<Pieces>);
+
+impl Shards {
+    /// Gives the sound if it is a new one, so that it can be led on its real ways.
+    pub fn lands(&mut self, engine: &mut Control, rate: f32, s: &Shard, times: f32, indoors: f32, now: f64) -> Option<SoundId> {
+        if !(s.off.iter().all(|v| v.is_finite()) && times.is_finite()) {
+            return None;
+        }
+        let far = |p: &Pieces| (0..3).map(|i| (p.off[i] - s.off[i]).powi(2)).sum::<f32>().sqrt();
+        let known = self.0.iter().position(|p| far(p) < ROUND);
+        let at = match known {
+            Some(at) => at,
+            None => {
+                if self.0.len() >= HEAPS {
+                    let oldest = (0..self.0.len()).min_by(|a, b| self.0[*a].last.total_cmp(&self.0[*b].last))?;
+                    engine.stop(self.0.swap_remove(oldest).sound);
+                }
+                let place = Place::at(s.off).reach(14.0).size(1.0).volume(loud(LEVEL * times.max(0.0))).blocked(0.7 * indoors);
+                let told = Arc::new(Landings::default());
+                let sound = engine.guest(Box::new(Heap::new(rate, told.clone())), place).ok()?;
+                self.0.push(Pieces { sound, told, off: s.off, last: now });
+                self.0.len() - 1
+            }
+        };
+        let p = &mut self.0[at];
+        p.last = now;
+        let slot = &p.told.slots[p.told.count.load(Relaxed) as usize % SLOTS];
+        slot[0].store(Stuff::ALL.iter().position(|o| *o == s.stuff).unwrap_or(0) as u32, Relaxed);
+        put(&slot[1], s.size);
+        put(&slot[2], s.blow);
+        slot[3].store(s.who, Relaxed);
+        p.told.count.fetch_add(1, Release);
+        known.is_none().then_some(p.sound)
+    }
+
+    pub fn over(&mut self, engine: &mut Control, now: f64) {
+        self.0.retain(|p| {
+            let stays = now - p.last < KEPT;
+            if !stays {
+                engine.stop(p.sound);
+            }
+            stays
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,5 +485,39 @@ mod tests {
             it.render(l, r);
         }
         assert!(it.quiet(), "{}", it.left);
+    }
+
+    #[test]
+    fn shards_land_one_by_one() {
+        let told = Arc::new(Landings::default());
+        let mut heap = Heap::new(RATE, told.clone());
+        let land = |stuff: Stuff, size: f32, blow: f32, who: u32| {
+            let slot = &told.slots[told.count.load(Relaxed) as usize % SLOTS];
+            slot[0].store(Stuff::ALL.iter().position(|o| *o == stuff).unwrap() as u32, Relaxed);
+            put(&slot[1], size);
+            put(&slot[2], blow);
+            slot[3].store(who, Relaxed);
+            told.count.fetch_add(1, Release);
+        };
+        let mut run = |heap: &mut Heap, seconds: f32| {
+            let mut all = vec![0.0; (seconds * RATE) as usize / 128 * 128];
+            let mut other = [0.0; 128];
+            all.chunks_mut(128).for_each(|c| heap.render(c, &mut other));
+            all
+        };
+        assert!(heap.quiet());
+        land(Stuff::Wood, 0.35, 0.6, 1);
+        let stave = run(&mut heap, 1.0);
+        land(Stuff::Glass, 0.03, 0.6, 2);
+        let shard = run(&mut heap, 1.0);
+        println!("stave {:.1} dB about {:.0} Hz, shard {:.1} dB about {:.0} Hz", level(&stave[..4800]), height(&stave[..4800]), level(&shard[..4800]), height(&shard[..4800]));
+        assert!(height(&shard[..4800]) > 3.0 * height(&stave[..4800]));
+        assert!([&stave, &shard].iter().all(|d| (-50.0..-6.0).contains(&level(&d[..4800]))));
+        // More than there is room for: nothing breaks, and it ends.
+        (0..200).for_each(|n| land(Stuff::Glass, 0.04, 1.0, n));
+        let many = run(&mut heap, 4.0);
+        let top = many.iter().fold(0f32, |a, v| a.max(v.abs()));
+        println!("two hundred at once: at most {top:.2}");
+        assert!(many.iter().all(|v| v.is_finite()) && top < 4.0 && heap.quiet());
     }
 }

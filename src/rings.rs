@@ -143,6 +143,20 @@ pub struct Touch {
     pub deaf: f32,
 }
 
+/// A piece of something broken knocks against something, once.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Shard {
+    pub stuff: Stuff,
+    /// Half its longest side, in metres.
+    pub size: f32,
+    /// 0 to 1.
+    pub blow: f32,
+    /// No two alike, but this one always the same.
+    pub who: u32,
+    /// From the ear to it.
+    pub off: [f32; 3],
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

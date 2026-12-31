@@ -1401,6 +1401,13 @@ impl<C: BaseAudioContext> Synth<C> {
         self.play(knock.old.0, knock.old.1, knock.old.2);
     }
 
+    pub fn shard(&mut self, shard: &crate::rings::Shard) {
+        let (times, now) = (times(&self.told, "shards"), self.now);
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.things) {
+            nature.shard(shard, times, now);
+        }
+    }
+
     /// A loose thing is struck, dragged or rolls.
     pub fn touch(&mut self, touch: &crate::rings::Touch) {
         let (times, now) = (times(&self.told, "things"), self.now);

@@ -61,7 +61,9 @@ pub(super) fn rubs(
     if !on(&switches) {
         return;
     }
-    let mut near: Vec<_> = things.iter().filter(|t| t.2.translation.distance(ear.translation) < HEARD && !t.8.is_some_and(|p| p.hushed())).collect();
+    // The two largest boards are bodies like any other: with the shards their first fall is heard too.
+    let lands = super::broken::land(&switches);
+    let mut near: Vec<_> = things.iter().filter(|t| t.2.translation.distance(ear.translation) < HEARD && (lands || !t.8.is_some_and(|p| p.hushed()))).collect();
     near.sort_by(|a, b| a.2.translation.distance_squared(ear.translation).total_cmp(&b.2.translation.distance_squared(ear.translation)));
     near.truncate(MOST);
     for (thing, loose, at, vel, turns, mass, parts, name, _) in near {
