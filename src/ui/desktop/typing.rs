@@ -59,6 +59,16 @@ impl Plugin for TypingPlugin {
     }
 }
 
+/// Caps Lock flies in this game, so letters go by Shift alone: whoever flew an odd number of times would write in capitals.
+fn by_shift(text: &str, shift: bool) -> String {
+    let one = |c: char| {
+        let other: Vec<char> = if shift { c.to_uppercase().collect() } else { c.to_lowercase().collect() };
+        // What has no single other letter, such as ß, stays.
+        if let [other] = other[..] { other } else { c }
+    };
+    text.chars().map(one).collect()
+}
+
 /// What a key does to the words, or `None` if it is not for them.
 fn edit(key: &Key, text: Option<&str>, many: bool, ctrl: bool, alt: bool, shift: bool) -> Option<TextEdit> {
     if ctrl && !alt {
@@ -88,7 +98,7 @@ fn edit(key: &Key, text: Option<&str>, many: bool, ctrl: bool, alt: bool, shift:
         Key::ArrowDown if many => Some(TextEdit::Down(shift)),
         Key::Home => Some(TextEdit::LineStart(shift)),
         Key::End => Some(TextEdit::LineEnd(shift)),
-        _ => text.filter(|t| !t.is_empty() && !t.chars().any(char::is_control)).map(|t| TextEdit::Insert(t.into())),
+        _ => text.filter(|t| !t.is_empty() && !t.chars().any(char::is_control)).map(|t| TextEdit::Insert(by_shift(t, shift).into())),
     }
 }
 
@@ -158,6 +168,16 @@ mod tests {
         assert_eq!(edit(&Key::Character("w".into()), Some("\u{17}"), false, true, false, false), None);
         // AltGr comes as both on some keyboards, and types @ and the like.
         assert_eq!(edit(&Key::Character("@".into()), Some("@"), false, true, true, false), Some(TextEdit::Insert("@".into())));
+    }
+
+    #[test]
+    fn capitals_come_from_shift_and_not_from_caps_lock() {
+        let typed = |text: &str, shift| edit(&Key::Character(text.into()), Some(text), false, false, false, shift);
+        let is = |text: &str| Some(TextEdit::Insert(text.into()));
+        // With the lamp on the keyboard says N for n, and n for Shift and n.
+        assert_eq!((typed("N", false), typed("n", true)), (is("n"), is("N")));
+        assert_eq!((typed("n", false), typed("N", true)), (is("n"), is("N")));
+        assert_eq!((typed("Ä", false), typed("ß", true), typed("!", true), typed("1", false)), (is("ä"), is("ß"), is("!"), is("1")));
     }
 
     #[test]
