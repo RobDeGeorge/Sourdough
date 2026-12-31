@@ -1,0 +1,146 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "fisher-1m",
+   "beside": "fisher",
+   "pos": [
+    0.35,
+    1.6,
+    -1.0
+   ],
+   "target": [
+    0,
+    1.56,
+    0
+   ],
+   "film": 3,
+   "a_second": 4
+  },
+  {
+   "name": "fisher-side",
+   "beside": "fisher",
+   "pos": [
+    1.0,
+    1.6,
+    -0.15
+   ],
+   "target": [
+    0,
+    1.54,
+    0
+   ],
+   "film": 2,
+   "a_second": 4
+  },
+  {
+   "name": "fisher-2m",
+   "beside": "fisher",
+   "pos": [
+    0.5,
+    1.62,
+    -2.0
+   ],
+   "target": [
+    0,
+    1.45,
+    0
+   ],
+   "film": 3,
+   "a_second": 4
+  },
+  {
+   "name": "fisher-smile",
+   "beside": "fisher",
+   "pos": [
+    0.2,
+    1.6,
+    -1.1
+   ],
+   "target": [
+    0,
+    1.56,
+    0
+   ],
+   "film": 3,
+   "a_second": 4,
+   "feels": [
+    "smile",
+    1.0
+   ]
+  },
+  {
+   "name": "fisher-lids",
+   "beside": "fisher",
+   "pos": [
+    0.1,
+    1.62,
+    -0.8
+   ],
+   "target": [
+    0,
+    1.6,
+    0
+   ],
+   "film": 8,
+   "a_second": 30
+  },
+  {
+   "name": "fisher-4m",
+   "beside": "fisher",
+   "pos": [
+    1.0,
+    1.62,
+    -4.0
+   ],
+   "target": [
+    0,
+    1.2,
+    0
+   ],
+   "film": 2,
+   "a_second": 4
+  },
+  {
+   "name": "fisher-12m",
+   "beside": "fisher",
+   "pos": [
+    2.0,
+    1.62,
+    -12.0
+   ],
+   "target": [
+    0,
+    1.2,
+    0
+   ],
+   "film": 2,
+   "a_second": 4
+  },
+  {
+   "name": "9-lids",
+   "beside": "mara",
+   "pos": [
+    0,
+    1.64,
+    -0.6
+   ],
+   "target": [
+    0,
+    1.5,
+    -0.05
+   ],
+   "hour": 12.5,
+   "feels": [
+    "rest",
+    1.0
+   ],
+   "film": 8.0,
+   "a_second": 30.0
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "new_heads,lively_eyes"
+ }
+}
