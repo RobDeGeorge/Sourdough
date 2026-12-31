@@ -56,6 +56,8 @@ pub struct Kept {
     pub bag: crate::bag::Bag,
     /// Lamps that were put out (false) or lit by hand, by name.
     pub lamps: BTreeMap<String, bool>,
+    /// The best time over the course, in seconds.
+    pub course_best: Option<f32>,
     /// Who one is: the character page.
     #[serde(deserialize_with = "super::someone::read")]
     pub someone: Someone,
@@ -67,7 +69,7 @@ pub struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, fps: true, menu_sounds: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, bag: default(), lamps: BTreeMap::new(), someone: Someone::default(), folk: Folk::default() }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, fps: true, menu_sounds: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, bag: default(), lamps: BTreeMap::new(), course_best: None, someone: Someone::default(), folk: Folk::default() }
     }
 }
 
@@ -201,6 +203,7 @@ impl Plugin for KeepPlugin {
 fn tell(kept: Res<Kept>, mut game: MessageWriter<ToGame>) {
     game.write(kept.settings());
     game.write(ToGame::Lamps { set: kept.lamps.clone() });
+    game.write(ToGame::CourseBest { secs: kept.course_best });
     game.write(ToGame::Clock { hour: Some(kept.hour), minutes: Some(kept.minutes), day: Some(kept.day) });
 }
 
@@ -213,6 +216,9 @@ fn hear_clock(mut events: MessageReader<ToUi>, mut kept: ResMut<Kept>, mut headi
         }
         if let ToUi::Lamps { set } = event {
             kept.lamps = set.clone();
+        }
+        if let ToUi::CourseBest { secs } = event {
+            kept.course_best = Some(*secs);
         }
     }
 }
