@@ -26,7 +26,7 @@ use super::painted::{Painted, dressed, made_of};
 use super::postures::{self, Blend, Ladder};
 use super::seats::Sitting;
 use super::uses::Uses;
-use super::ship::{Cabin, PILOT};
+use super::ship::Cabin;
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToGame;
@@ -525,13 +525,13 @@ fn stand(
             (3, eye, Some(postures::climbs(cabin.frame, &LADDER, eye, high, stood, &sand)))
         }
         (MoveMode::Ride, _) => {
-            let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(PILOT) } else { eye };
+            let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(cabin.head) } else { eye };
             // Over the rim one keeps the hands before one, and reaches for lever and stick on the way down.
             let hands = [0, 1].map(|i| {
                 let free = eye + cabin.frame.rotation * Vec3::new(side(i) * 0.34, -0.56, -0.32);
                 Some(free.lerp(cabin.frame.transform_point(cabin.hands[i] + Vec3::new(0.0, 0.03, 0.085)), cabin.sits))
             });
-            let mut plan = postures::aboard(cabin.frame, mirrored(IN_SHIP), hands, 0.3, eye);
+            let mut plan = postures::aboard(cabin.frame, cabin.feet.unwrap_or(mirrored(IN_SHIP)), hands, 0.3, eye);
             if cabin.sits < 1.0 {
                 (8, eye, Some(plan))
             } else {
