@@ -70,6 +70,14 @@ pub struct ShipLampRecipe {
     pub haze_within: f32,
     /// How bright the sea gets where it lands.
     pub on_water: f32,
+    /// The same lamp drawn narrow, when somebody at the controls searches with it: about 12 m across a hundred metres off.
+    /// Its cone, how long it is in the air, how strongly, and what is left of that looking along it.
+    pub search_cone: [f32; 2],
+    pub search_beam: f32,
+    pub search_haze: f32,
+    pub search_along: f32,
+    /// So many times as bright where it lands, but not on what is close by.
+    pub search_lands: f32,
     pub warm: [f32; 3],
     /// Warmer in the air, for there it is laid over a blue night.
     pub haze_color: [f32; 3],
@@ -90,6 +98,11 @@ impl Default for ShipLampRecipe {
             haze_along: 0.03,
             haze_within: 0.3,
             on_water: 2.5,
+            search_cone: [0.040, 0.085],
+            search_beam: 190.0,
+            search_haze: 7.0,
+            search_along: 0.22,
+            search_lands: 2.2,
             warm: [1.0, 0.80, 0.52],
             haze_color: [1.0, 0.69, 0.40],
         }
@@ -103,11 +116,14 @@ impl Recipe for ShipLampRecipe {
         let mut all = vec![
             (&mut self.ahead, 10.0, 400.0), (&mut self.far, 14.0, 400.0), (&mut self.reach, 30.0, 600.0), (&mut self.beam, 5.0, 300.0),
             (&mut self.haze, 0.0, 20.0), (&mut self.haze_along, 0.0, 1.0), (&mut self.haze_within, 0.0, 1.0), (&mut self.on_water, 0.0, 10.0), (&mut self.on_ground, 0.0, 6000.0),
+            (&mut self.search_beam, 5.0, 300.0), (&mut self.search_haze, 0.0, 40.0), (&mut self.search_along, 0.0, 1.0), (&mut self.search_lands, 0.0, 6.0),
         ];
         all.extend(self.lands.iter_mut().map(|v| (v, 0.0, 60_000.0)));
         all.extend(self.tip.iter_mut().map(|v| (v, 0.02, 1.2)));
         let [full, none] = &mut self.cone;
         all.extend([(full, 0.0, 0.7), (none, 0.05, 0.8)]);
+        let [full, none] = &mut self.search_cone;
+        all.extend([(full, 0.0, 0.7), (none, 0.03, 0.8)]);
         all.extend(self.warm.iter_mut().chain(&mut self.haze_color).map(|v| (v, 0.0, 1.0)));
         all
     }
@@ -120,6 +136,17 @@ impl ShipLampRecipe {
         let [least, most] = self.tip;
         let tip = high.max(0.0).atan2(self.ahead).clamp(least, most.max(least));
         (tip, (high / tip.sin()).clamp(14.0, self.far.max(14.0)))
+    }
+
+    /// Searching: where it points in her own space, turn and rise in radians, and how far off it lands. `look` is where the pilot
+    /// looks, seen from her. Level it is the lamp of always; further down it goes where they look, and up with them.
+    fn seeks(&self, high: f32, look: Vec2) -> (Vec2, f32) {
+        let (tip, _) = self.aim(high);
+        // Over her bow, and over the board from the seat: right where one looks it would be hidden behind her own nose.
+        let down = if look.y > 0.0 { tip - look.y } else { tip.max(-look.y - OVER) };
+        let down = down.clamp(-RISES, DIPS);
+        let far = if down > 0.02 { high.max(0.0) / down.sin() } else { self.far };
+        (Vec2::new(look.x.clamp(-SWINGS, SWINGS), -down), far.clamp(14.0, self.far.max(14.0)))
     }
 
     /// What it gives where it lands: the full strength only from high up and on something far off. A slope
@@ -136,10 +163,36 @@ impl ShipLampRecipe {
         strength.max(self.on_ground / square.clamp(0.09, 1.0))
     }
 
-    /// Never fuller than it is wide.
-    fn cone(&self) -> (f32, f32) {
-        (self.cone[0].min(self.cone[1] - 0.01), self.cone[1])
+    /// Never fuller than it is wide. `narrow` is how far it is drawn together for searching, 0 to 1.
+    fn cone(&self, narrow: f32) -> (f32, f32) {
+        let none = self.cone[1].lerp(self.search_cone[1], narrow);
+        (self.cone[0].lerp(self.search_cone[0], narrow).min(none - 0.01), none)
     }
+
+    /// What its light in the air is stretched by, sideways and lengthways: it is made for the wide one.
+    fn drawn(&self, narrow: f32) -> Vec3 {
+        let long = self.beam.lerp(self.search_beam, narrow) / self.beam;
+        let wide = self.cone(narrow).1.tan() / self.cone(0.0).1.tan() * long;
+        Vec3::new(wide, wide, long)
+    }
+
+    /// How many times as bright a narrow one is on what it lands on `far` off: a wall close by is not burnt white.
+    fn brighter(&self, narrow: f32, far: f32) -> f32 {
+        1.0 + (self.search_lands - 1.0) * narrow * ((far - 15.0) / 45.0).clamp(0.0, 1.0)
+    }
+}
+
+/// How far the lamp turns to either side, up and down when it follows the pilot's look, in radians: never into her own hull. And how fast.
+const SWINGS: f32 = 1.4;
+const RISES: f32 = 0.6;
+const DIPS: f32 = 1.3;
+const TURNS: f32 = 2.4;
+/// So far above the middle of the view it lands.
+const OVER: f32 = 0.16;
+
+/// One step of the way there: quickly off, gently in, and never faster than a lamp of brass can be swung.
+fn swung(from: Vec2, to: Vec2, dt: f32) -> Vec2 {
+    from + ((to - from) * (1.0 - (-7.0 * dt).exp())).clamp_length_max(TURNS * dt)
 }
 
 /// How wide the glass is.
@@ -237,12 +290,20 @@ struct Jet {
     light: Entity,
 }
 
+/// The light of her lamp in the air: turned by the lamp, stretched by itself.
+#[derive(Component)]
+struct Shaft;
+
 /// Sits at the glass and tips up and down.
 #[derive(Component)]
 struct NoseLamp {
     light: Entity,
     beam: Entity,
     paint: Handle<ShineMaterial>,
+    /// Where it points in her own space, turn and rise.
+    points: Vec2,
+    /// How far it is drawn together for searching, 0 to 1.
+    narrow: f32,
     /// How high it is above what is under it.
     high: f32,
     /// How far off it lands, and how strong it is made for that: a wall close by is not burnt white.
@@ -339,7 +400,7 @@ fn fit(
             lamps.push(commands.spawn((Transform::from_translation(NOSE), Visibility::default(), ChildOf(ship))).id());
         }
         let lamp_as = &area.recipes.ship_lamp;
-        let (full, none) = lamp_as.cone();
+        let (full, none) = lamp_as.cone(0.0);
         let [red, green, blue] = lamp_as.warm;
         let cone = meshes.add(beam_mesh(Vec3::NEG_Z, lamp_as.beam, GLASS, GLASS + lamp_as.beam * none.tan()));
         for lamp in lamps {
@@ -352,8 +413,8 @@ fn fit(
                     ChildOf(pivot),
                 ))
                 .id();
-            let beam = commands.spawn((NotShadowCaster, Mesh3d(cone.clone()), MeshMaterial3d(paint.clone()), Transform::default(), Visibility::Inherited, ChildOf(pivot))).id();
-            commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, high: 0.0, lands: 14.0, gets: 0.0, shut: 0.0, square: 1.0 }));
+            let beam = commands.spawn((Shaft, NotShadowCaster, Mesh3d(cone.clone()), MeshMaterial3d(paint.clone()), Transform::default(), Visibility::Inherited, ChildOf(pivot))).id();
+            commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, points: Vec2::ZERO, narrow: 0.0, high: 0.0, lands: 14.0, gets: 0.0, shut: 0.0, square: 1.0 }));
         }
     }
 }
@@ -396,7 +457,7 @@ fn gets_to(rays: [Option<f32>; 5], whole: f32) -> f32 {
 
 /// Her lamp burns when the others do, and looks for the ground.
 fn shine(
-    (now, by_hand): (Res<Now>, Res<ByHand>),
+    (now, by_hand, intent, aboard, switches): (Res<Now>, Res<ByHand>, Res<PlayerIntent>, Res<Aboard>, Res<Switches>),
     area: Res<CurrentArea>,
     time: Res<Time>,
     ships: Query<&Ship>,
@@ -405,10 +466,10 @@ fn shine(
     player: Single<Entity, With<Player>>,
     mut lamps: Query<(&mut NoseLamp, &mut Transform, &GlobalTransform, &mut Visibility)>,
     mut lights: Query<&mut SpotLight>,
-    mut beams: Query<&mut Visibility, Without<NoseLamp>>,
-    (eye, caves): (Query<&Transform, (With<PlayerCamera>, Without<NoseLamp>)>, Query<(&Hollow, &Transform), (Without<PlayerCamera>, Without<NoseLamp>)>),
+    mut beams: Query<(&mut Visibility, &mut Transform), (With<Shaft>, Without<NoseLamp>)>,
+    (eye, caves): (Query<&Transform, (With<PlayerCamera>, Without<NoseLamp>, Without<Shaft>)>, Query<(&Hollow, &Transform), (Without<PlayerCamera>, Without<NoseLamp>, Without<Shaft>)>),
 ) {
-    let Some((craft, gloom)) = ships.iter().next().map(|s| (s.craft(), s.gloom())) else { return };
+    let Some((craft, gloom, current)) = ships.iter().next().map(|s| (s.craft(), s.gloom(), s.current(time.elapsed_secs()))) else { return };
     let recipe = &area.recipes.ship_lamp;
     let lit = by_hand.lit(now.lamps[0].max(gloom));
     let below = craft.footing == Footing::Under;
@@ -424,13 +485,26 @@ fn shine(
         // Slowly, as somebody turning it by hand; tree tops do not make it nod.
         let high = lamp.high + (from.y - floor - lamp.high) * (1.0 - (-1.5 * time.delta_secs()).exp());
         lamp.high = high;
-        let (tip, far) = recipe.aim(high);
-        at.rotation = Quat::from_rotation_x(-tip);
+        let (to, far) = if !aboard.seated() || !switches.on("ship_search") {
+            let (tip, far) = recipe.aim(high);
+            (Vec2::new(0.0, -tip), far)
+        } else if craft.whirl() != 0.0 {
+            // In a barrel roll it goes round with her.
+            (lamp.points, lamp.lands)
+        } else {
+            let way = craft.attitude().inverse() * (Quat::from_euler(EulerRot::YXZ, intent.yaw, intent.pitch, 0.0) * Vec3::NEG_Z);
+            recipe.seeks(high, Vec2::new((-way.x).atan2(-way.z), way.y.clamp(-1.0, 1.0).asin()))
+        };
+        lamp.points = swung(lamp.points, to, time.delta_secs());
+        // Standing or just above the ground it lights the way, and is wide.
+        let search = if aboard.seated() && switches.on("ship_search") { ((high - 4.0) / 6.0).clamp(0.0, 1.0) } else { 0.0 };
+        lamp.narrow += (search - lamp.narrow) * (1.0 - (-2.5 * time.delta_secs()).exp());
+        at.rotation = Quat::from_euler(EulerRot::YXZ, lamp.points.x, lamp.points.y, 0.0);
         // What stands in its way is nearer than the ground. It dims quickly and recovers slowly,
         // so that passing between trees does not make it flicker.
         // Ground it only grazes is where it should land, and not in its way.
         let ray = |way: Dir3| space.cast_ray(was.translation(), way, far, true, &filter).map_or(far, |h| stands_at(h.distance, h.normal.dot(*way).abs(), far));
-        let aside = recipe.cone().1 * 0.5;
+        let aside = recipe.cone(lamp.narrow).1 * 0.5;
         let sides = [Quat::from_rotation_y(aside), Quat::from_rotation_y(-aside), Quat::from_rotation_x(aside), Quat::from_rotation_x(-aside)]
             .map(|turn| Dir3::new(was.rotation() * turn * Vec3::NEG_Z).unwrap_or(was.forward()));
         let beside = sides.map(ray);
@@ -458,53 +532,57 @@ fn shine(
             behind_rock(deep, rock)
         });
         lamp.shut = if time.delta_secs() <= 0.0 { shut } else { lamp.shut + (shut - lamp.shut) * (1.0 - (-5.0 * time.delta_secs()).exp()) };
-        let lit = lit * (1.0 - lamp.shut);
+        let lit = lit * (1.0 - lamp.shut) * current;
         if let Ok(mut light) = lights.get_mut(lamp.light) {
-            let lands = recipe.grazing(recipe.strength(high, far), lamp.square);
+            let lands = recipe.grazing(recipe.strength(high, far), lamp.square) * recipe.brighter(lamp.narrow, far);
+            (light.inner_angle, light.outer_angle) = recipe.cone(lamp.narrow);
             light.intensity = 4.0 * std::f32::consts::PI * lands * far * far * lit / left_of_it(far, lamp.gets);
             light.range = lamp.gets;
         }
-        if let Ok(mut beam) = beams.get_mut(lamp.beam) {
+        if let Ok((mut beam, mut drawn)) = beams.get_mut(lamp.beam) {
+            drawn.set_if_neq(Transform::from_scale(recipe.drawn(lamp.narrow)));
             beam.set_if_neq(if lit > 0.3 { Visibility::Inherited } else { Visibility::Hidden });
         }
     }
 }
 
 /// Tell the beam where the lamp has just been turned to.
-fn hang(now: Option<Res<Now>>, by_hand: Res<ByHand>, ships: Query<&Ship>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, &GlobalTransform)>, mut paints: ResMut<Assets<ShineMaterial>>) {
+fn hang(time: Res<Time>, now: Option<Res<Now>>, by_hand: Res<ByHand>, ships: Query<&Ship>, area: Res<CurrentArea>, lamps: Query<(&NoseLamp, &GlobalTransform)>, mut paints: ResMut<Assets<ShineMaterial>>) {
     let hour = now.map_or(0.0, |n| n.lamps[0]).max(ships.iter().next().map_or(0.0, Ship::gloom));
-    let lit = by_hand.lit(hour);
+    let lit = by_hand.lit(hour) * ships.iter().next().map_or(1.0, |s| s.current(time.elapsed_secs()));
     if lit <= 0.3 {
         return;
     }
     let recipe = &area.recipes.ship_lamp;
-    let (_, none) = recipe.cone();
     let [red, green, blue] = recipe.haze_color;
     for (lamp, at) in &lamps {
         let Some(mut paint) = paints.get_mut(&lamp.paint) else { continue };
         let along = at.forward().as_vec3();
-        // The cone comes to a point a little behind the glass.
-        let point = at.translation() - along * (GLASS / none.tan());
+        // The cone comes to a point a little behind the glass, further the longer it is drawn.
+        let long = recipe.drawn(lamp.narrow).z;
+        let behind = GLASS * long / recipe.cone(0.0).1.tan();
+        let point = at.translation() - along * behind;
         paint.shine = Shine {
             // By day the air shows next to nothing of it.
-            lamp: point.extend(recipe.haze * (1.0 - lamp.shut) * (lit - 0.3) / 0.7 * (0.12 + 0.88 * hour.clamp(0.0, 1.0))),
-            along: along.extend(recipe.beam),
-            size: Vec4::new(none.cos(), at.translation().y - lamp.high - 1.0, recipe.haze_along, recipe.haze_within),
+            lamp: point.extend(recipe.haze.lerp(recipe.search_haze, lamp.narrow) * (1.0 - lamp.shut) * (lit - 0.3) / 0.7 * (0.12 + 0.88 * hour.clamp(0.0, 1.0))),
+            along: along.extend(recipe.beam * long),
+            size: Vec4::new(recipe.cone(lamp.narrow).1.cos(), at.translation().y - lamp.high - 1.0, recipe.haze_along.lerp(recipe.search_along, lamp.narrow), recipe.haze_within),
             // It ends where the lamp lands, a little into it, so that no gap shows before a slope.
-            color: Vec4::new(red, green, blue, GLASS / none.tan() + lamp.lands * 1.06 + 0.5),
+            color: Vec4::new(red, green, blue, behind + lamp.lands * 1.06 + 0.5),
         };
     }
 }
 
 /// The sea is lit in its own shader, which has to be told; also when the lamp goes out.
 fn on_the_sea(
-    (now, by_hand): (Option<Res<Now>>, Res<ByHand>),
+    (time, now, by_hand, ships): (Res<Time>, Option<Res<Now>>, Res<ByHand>, Query<&Ship>),
     area: Option<Res<CurrentArea>>,
     switches: Res<Switches>,
     lamps: Query<(&NoseLamp, &GlobalTransform)>,
     mut seas: ResMut<Assets<OceanMaterial>>,
 ) {
-    let lit = by_hand.lit(now.map_or(0.0, |n| n.lamps[0]));
+    let current = ships.iter().next().map_or(1.0, |s| s.current(time.elapsed_secs()));
+    let lit = by_hand.lit(now.map_or(0.0, |n| n.lamps[0])) * current;
     let mut beam = [Vec4::ZERO; 3];
     if let (Some(area), Some((lamp, at))) = (area, lamps.iter().next())
         && lit > 0.02
@@ -513,7 +591,7 @@ fn on_the_sea(
         let recipe = &area.recipes.ship_lamp;
         beam = [
             at.translation().extend(lamp.lands * lamp.lands * lit * recipe.on_water),
-            at.forward().as_vec3().extend(recipe.cone().1.cos()),
+            at.forward().as_vec3().extend(recipe.cone(lamp.narrow).1.cos()),
             Vec3::from(recipe.warm).extend(lamp.gets),
         ];
     }
@@ -570,6 +648,67 @@ fn blow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two of its queries reaching for the same thing stop the game as it begins, and no other test here would notice.
+    fn starts<M>(system: impl IntoSystem<(), (), M>) {
+        let _ = IntoSystem::into_system(system).initialize(&mut World::new());
+    }
+
+    #[test]
+    fn her_lights_can_begin() {
+        starts(by_hand);
+        starts(fit);
+        starts(shine);
+        starts(hang);
+        starts(on_the_sea);
+        starts(blow);
+    }
+
+    #[test]
+    fn the_searchlight_goes_where_one_looks_and_never_into_her_hull() {
+        let recipe = ShipLampRecipe::default();
+        // Straight ahead it is the lamp of always.
+        let (tip, far) = recipe.aim(30.0);
+        let (ahead, lands) = recipe.seeks(30.0, Vec2::ZERO);
+        assert!((ahead.y + tip).abs() < 1e-5 && ahead.x == 0.0 && (lands - far).abs() < 0.01);
+        // Down there: exactly there, and it knows how far that is.
+        let (down, lands) = recipe.seeks(30.0, Vec2::new(0.5, -0.8));
+        assert!((down - Vec2::new(0.5, OVER - 0.8)).length() < 1e-5 && (lands - 30.0 / (0.8 - OVER).sin()).abs() < 0.01, "{down} {lands}");
+        // Up, and all round: as far as it can, and it lands far off.
+        assert!(recipe.seeks(30.0, Vec2::Y).0.y > 0.5 && recipe.seeks(30.0, Vec2::Y).1 == recipe.far.max(14.0));
+        for look in [Vec2::new(3.1, -1.5), Vec2::new(-3.1, 1.5)] {
+            let (to, lands) = recipe.seeks(0.0, look);
+            assert!(to.x.abs() <= SWINGS && (-DIPS..=RISES).contains(&to.y) && lands.is_finite());
+        }
+        // It gets there in a moment, and does not jump.
+        let (mut at, dt) = (Vec2::ZERO, 1.0 / 60.0);
+        for _ in 0..90 {
+            let next = swung(at, down, dt);
+            assert!(next.distance(at) <= TURNS * dt + 1e-5);
+            at = next;
+        }
+        assert!(at.distance(down) < 0.02, "{at}");
+    }
+
+    #[test]
+    fn searching_it_is_narrow_and_its_light_in_the_air_fits_it() {
+        let r = crate::recipes::from_file::<ShipLampRecipe>();
+        // Half as bright about here: some 12 m across, a hundred metres off.
+        let (full, none) = r.cone(1.0);
+        let across = 200.0 * ((full + none) / 2.0).tan();
+        assert!((10.0..15.0).contains(&across), "{across}");
+        assert!((r.drawn(0.0) - Vec3::ONE).length() < 1e-5);
+        for narrow in [0.0, 0.4, 1.0] {
+            // The rim of the drawn cone, seen from the point the shader counts from, lies on the cone that it works out.
+            let (by, wide) = (r.drawn(narrow), r.cone(0.0).1.tan());
+            let behind = GLASS * by.z / wide;
+            for on in [0.0, r.beam * 0.5, r.beam] {
+                let slope = (GLASS + on * wide) * by.x / (behind + on * by.z);
+                assert!((slope - r.cone(narrow).1.tan()).abs() < 1e-4, "{narrow} {on}: {slope}");
+            }
+        }
+        assert!(r.brighter(1.0, 10.0) == 1.0 && r.brighter(1.0, 100.0) == r.search_lands && r.brighter(0.0, 100.0) == 1.0);
+    }
 
     #[test]
     fn rock_keeps_the_lamp_out_of_the_cave_but_not_the_open_mouth() {
@@ -642,7 +781,8 @@ mod tests {
     #[test]
     fn no_file_can_turn_the_cone_inside_out() {
         let (r, _) = crate::recipes::read::<ShipLampRecipe>(&serde_json::json!({ "cone": [0.7, 0.05], "tip": [1.0, 0.1], "beam": 0 }));
-        let (full, none) = r.cone();
+        assert!((0..=10).all(|n| r.cone(n as f32 / 10.0).0 < r.cone(n as f32 / 10.0).1));
+        let (full, none) = r.cone(0.0);
         assert!(full >= 0.0 && full < none && r.beam > 0.0 && r.aim(20.0).1.is_finite());
     }
 
