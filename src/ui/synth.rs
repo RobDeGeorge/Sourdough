@@ -829,7 +829,8 @@ impl<C: BaseAudioContext> Synth<C> {
             }
             // Mains, the second a hair off so that it beats slowly, and air in the ducts.
             "lab" => {
-                for (f, g) in [(60.0, 0.26), (120.0, 0.20), (120.35, 0.12), (180.2, 0.05), (240.5, 0.03)] {
+                // Measured in the game: louder than a barrel that breaks, and on good speakers a drone. So a third of that.
+                for (f, g) in [(60.0, 0.08), (120.0, 0.07), (120.35, 0.04), (180.2, 0.02), (240.5, 0.012)] {
                     self.drone(f, g, &to);
                 }
                 self.blow(true, 0.9, Bandpass, 480.0, 0.5, 0.22, &to);
@@ -1071,7 +1072,10 @@ impl<C: BaseAudioContext> Synth<C> {
             self.step = self.now;
             return;
         }
-        self.play(foot.what, foot.gain, foot.way);
+        // Without the engine a step is one sound.
+        if foot.part.first() {
+            self.play(foot.what, foot.gain, foot.way);
+        }
     }
 
     /// What was worked out beforehand, both ears, goes into the same mix.
@@ -1814,6 +1818,25 @@ impl<C: BaseAudioContext> Synth<C> {
                     burst!(puff(Bandpass, f, f * 0.8, 3.5, 0.010, r!(0.6, 1.3)).delay(0.035 + i as f32 * 0.013 + r!(0.0, 0.006)));
                 }
             }
+            // Out of a leap: one hand, the other, then the hind feet nearly at once with all his weight; it drives the breath out of
+            // him, the claws tear the turf, and what they threw up comes down again bit by bit.
+            "wolf_lands" => {
+                for (d, w) in [(0.0, 0.55), (r!(0.030, 0.048), 0.5), (r!(0.105, 0.125), 1.0), (r!(0.135, 0.160), 0.9)] {
+                    let f = r!(44.0, 56.0) + 14.0 * (1.0 - w);
+                    self.ring(to, f, f * 0.62, 0.17 + 0.10 * w, 0.42 * w, d);
+                    burst!(puff(Lowpass, r!(420.0, 560.0), 120.0, 0.7, 0.10 + 0.08 * w, 0.95 * w).attack(0.006).delay(d));
+                    burst!(puff(Bandpass, r!(1500.0, 2200.0), 900.0, 0.6, 0.09, 0.40 * w).attack(0.02).delay(d + 0.01));
+                }
+                burst!(puff(Bandpass, 560.0, 270.0, 1.2, 0.26, 0.55).attack(0.03).delay(0.15));
+                for i in 0..6 {
+                    let f = r!(1500.0, 2400.0);
+                    burst!(puff(Bandpass, f, f * 0.7, 3.0, 0.014, r!(0.7, 1.4)).delay(0.11 + i as f32 * 0.016 + r!(0.0, 0.008)));
+                }
+                for i in 0..13 {
+                    let f = r!(500.0, 1500.0);
+                    burst!(puff(Bandpass, f, f * 0.6, 1.8, r!(0.012, 0.030), r!(0.5, 1.8) * (1.0 - i as f32 / 17.0)).delay(0.30 + i as f32 * 0.036 + r!(0.0, 0.05)));
+                }
+            }
             // Dead wood as thick as a thumb: it cracks, gives, and the fibres go after it.
             "branch" => {
                 let (mut t, f) = (0.0, r!(620.0, 880.0));
@@ -1861,8 +1884,8 @@ impl<C: BaseAudioContext> Synth<C> {
 }
 
 /// Everything `play` knows.
-pub const SOUNDS: [&str; 48] = [
-    "howl", "howl_back", "growl", "wolf_breath", "wolf_step", "branch",
+pub const SOUNDS: [&str; 49] = [
+    "howl", "howl_back", "growl", "wolf_breath", "wolf_step", "wolf_lands", "branch",
     "anvil", "timber", "rig", "joint",
     "whoosh", "straw", "creak", "door_shut", "blow", "snort",
     "slide_sand", "slide_grass", "slide_dirt", "slide_stone", "slide_wood",
@@ -1925,7 +1948,7 @@ mod tests {
             .collect();
         assert!(left.is_empty(), "{} of {} never end, or never began: {left:?}", left.len(), played.len());
     }
-    /// Note 130: the great crystal hums deep, under the hall's own hum but not lost in it, with glass over it only close by, and nothing
+    /// Note 130: the great crystal hums deep, over the hall's own hum close by and under it from 3 m on, with glass over it only close by, and nothing
     /// is heard of it from across the hall.
     #[test]
     fn the_crystal_hums_deep_and_glassy_close_by() {
@@ -1956,7 +1979,10 @@ mod tests {
         let [near, off, far] = [0.59, 0.138, 0.010].map(|g| heard("crystal", g));
         let hall = heard("lab", 1.0);
         println!("crystal at 1 m {near:.1?}, 3 m {off:.1?}, 6 m {far:.1?}; the hall {hall:.1?} dB, whole and over 900 Hz");
-        assert!(near[0] > hall[0] - 10.0 && near[0] < hall[0] + 6.0, "too loud or lost beside the hall's hum");
+        // The hall's mains are 10 dB quieter since 31 December, the crystal is what it was. In the game its deep notes lay 8 dB under them
+        // with one's nose at it, where this said 2: so what is 8 over here is a little over there. It must not carry: at 3 m the hall is louder.
+        assert!(near[0] > hall[0] - 1.0 && near[0] < hall[0] + 9.0, "too loud or lost beside the hall's hum");
+        assert!(off[0] < hall[0] - 2.0, "from 3 m on it lies under the hall");
         assert!((15.0..40.0).contains(&(near[0] - near[1])), "deep, with a little glass");
         assert!(far[0] < near[0] - 25.0, "it stays by its foot");
     }
@@ -1971,7 +1997,7 @@ mod tests {
         let all = Takes { rain: true, roof: true, wind: true, fire: true, steps: true, fall: true, brook: true, sea: true, crickets: true, gull: true, songs: true, water: true, things: true };
         let storm = Air { facing: ahead, sea: 0.5, sea_way: [1.0, 0.0, 0.0], fall: 0.4, fall_way: ahead, brook: 0.4, brook_way: ahead, wind: 0.8, grass: 0.8, crickets: 0.6, rain: 0.8, roof: 0.5, fire: 0.8, fire_way: ahead, pan: 0.5, wave_due: f32::INFINITY, ..Default::default() };
         let still = Air { facing: ahead, wave_due: f32::INFINITY, ..Default::default() };
-        let foot = Foot { what: "step_stone", gain: 0.9, way: [0.1, -1.0, 0.0], speed: 5.0, landed: true, wet: 0.0 };
+        let foot = Foot { what: "step_stone", gain: 0.9, way: [0.1, -1.0, 0.0], speed: 5.0, landed: true, wet: 0.0, part: Default::default() };
         type Act<'a> = (String, Takes, bool, Box<dyn Fn(&mut Synth<OfflineAudioContext>) + 'a>);
         let mut kinds: Vec<Act> = vec![
             ("our beds".into(), Takes::default(), false, Box::new(|s| s.air(storm))),
@@ -2023,6 +2049,27 @@ mod tests {
             assert!(above > -95.0, "{name} is not to be heard at all: {above}");
             assert!(above - below > 25.0 || below < -94.0, "{name}: {above} above the water and {below} under it");
         }
+    }
+
+    /// The werewolf out of a leap: far heavier than a step of his, deeper, and it is not over at once.
+    #[test]
+    fn the_werewolf_lands_heavily() {
+        const RATE: f32 = 48000.0;
+        let heard = |what: &'static str| {
+            let mut s = Synth::new(OfflineAudioContext::new(2, (RATE * 2.0) as usize, RATE), 4242);
+            s.set_volume(1.0);
+            s.at(0.6);
+            s.play(what, 1.0, [0.0, 0.0, -1.0]);
+            let made = s.ctx.start_rendering_sync();
+            let x = &made.get_channel_data(0)[(RATE * 0.6) as usize..];
+            let db = |a: f32, b: f32| 10.0 * (x[(a * RATE) as usize..(b * RATE) as usize].iter().map(|v| v * v).sum::<f32>() / ((b - a) * RATE) + 1e-14).log10();
+            ([db(0.0, 0.1), db(0.1, 0.3), db(0.3, 0.8), db(1.2, 1.4)], x.iter().fold(0f32, |a, v| a.max(v.abs())))
+        };
+        let ((step, top), (lands, most)) = (heard("wolf_step"), heard("wolf_lands"));
+        println!("a step {step:.1?} dB peak {top:.2}; out of a leap {lands:.1?} dB peak {most:.2}: 0 to 0.1 s, to 0.3, to 0.8, after 1.2");
+        assert!(lands[1] > step[0] + 3.0, "the hind feet carry his weight");
+        assert!(lands[2] > lands[1] - 32.0 && lands[2] < lands[1] - 6.0, "earth patters after it");
+        assert!(lands[3] < lands[1] - 45.0 && most < 1.0);
     }
 
     /// Whoever walks from place to place all evening must not take all their sounds along.

@@ -68,7 +68,7 @@ impl Plugin for PersonPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Draft { who: Someone::default(), own_name: false, open: false })
             .add_systems(Startup, (|commands: Commands, studio: Res<Studio>| setup(commands, &studio)).after(super::studio::setup))
-            .add_systems(Update, (dress, arrive, open, mouse, name, lay_out).chain().after(super::press_keys));
+            .add_systems(Update, (arrive, (dress, open, mouse).chain().in_set(super::Pages), name, lay_out.in_set(super::Pages)).chain().after(super::press_keys));
     }
 }
 
