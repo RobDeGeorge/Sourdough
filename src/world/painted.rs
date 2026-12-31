@@ -39,6 +39,8 @@ const EDGED: f32 = 13.0;
 const WORN: f32 = 15.0;
 /// Panes before a room that is there: clear from near by (`real_windows`).
 const CLEAR: f32 = 1.0;
+/// The same in the lighthouse, and its painted panes too: from near by those look like the bare stair behind them.
+const CLEAR_TOWER: f32 = 2.0;
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 #[bind_group_data(Variant)]
@@ -667,6 +669,9 @@ fn paint_scene(
             if clear && name.starts_with("Glass_House") {
                 paint.extension.surface.kind.w = CLEAR;
             }
+            if clear && name == "Emissive_WindowFar" {
+                paint.extension.surface.kind.w = CLEAR_TOWER;
+            }
             let paint = painted.add(paint);
             if name == "Land" {
                 land = Some(paint.clone());
@@ -685,7 +690,7 @@ fn paint_scene(
         {
             let glass = glass.get_or_insert_with(|| {
                 let mut paint = dressed("Glass_House", standard.get(&material.0).cloned().unwrap_or_default(), &area);
-                paint.extension.surface.kind.w = CLEAR;
+                paint.extension.surface.kind.w = CLEAR_TOWER;
                 painted.add(paint)
             });
             commands.entity(part).insert(TowerPane::Painted);
