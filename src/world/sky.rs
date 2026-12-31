@@ -25,7 +25,10 @@ struct HidesStars {
 }
 
 #[derive(Component)]
-struct Stars;
+struct Stars {
+    /// Those of the Milky Way, only in the richer sky.
+    milky: bool,
+}
 
 /// Stays centred on the viewer, so the horizon never gets closer.
 #[derive(Component)]
@@ -180,66 +183,100 @@ fn setup_sky(
         ));
     }
 
-    // The stars turn with the night, and the brightest show first at dusk.
-    // One mesh: a thousand separate stars would cost more than the whole cove.
-    // Every corner of a star's card is at the star itself; the shader spreads them.
-    // UV: which corner. Second UV: how wide it looks, and a number of its own.
+    // The stars turn with the night, and the brightest show first at dusk. The Milky Way is as many again, faint.
+    for (mesh, milky) in [(star_mesh(900, scattered), false), (star_mesh(MILKY, in_the_band), true)] {
+        let mut stars = commands.spawn((
+            (InArea, Layer::Sky),
+            Stars { milky },
+            SkyFollower,
+            NotShadowCaster,
+            NoFrustumCulling,
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(materials.add(StarMaterial { star: Star { color: Vec4::ZERO, clouds } })),
+            Transform::default(),
+        ));
+        if milky {
+            stars.insert(Visibility::Hidden);
+        }
+    }
+}
+
+/// Stars of the Milky Way. All stay far under a pixel: together they are a soft band, not dots.
+const MILKY: u32 = 5200;
+
+/// A star: where, how wide it looks at 305 m, and how warm, -1 blue to 1 amber.
+type OneStar = (Vec3, f32, f32);
+
+/// Anywhere; many faint, few bright. Most are white, some lean to amber, some to blue.
+fn scattered(i: u32) -> OneStar {
+    let theta = pseudo_rand(i * 53 + 19) * std::f32::consts::TAU;
+    let up = pseudo_rand(i * 71 + 5) * 2.0 - 1.0;
+    let flat = (1.0 - up * up).sqrt();
+    (Vec3::new(theta.cos() * flat, up, theta.sin() * flat), 0.16 + 0.42 * pseudo_rand(i * 97 + 13).powi(5), (pseudo_rand(i * 31 + 7) * 2.0 - 1.0).powi(3))
+}
+
+/// Along a great circle that is leant over, in clumps, wider and warmer towards its middle, with a dark lane down it.
+fn in_the_band(i: u32) -> OneStar {
+    let r = |k: u32| pseudo_rand(i * 67 + k * 7919 + 101);
+    let along = (r(1) + 0.045 * ((r(1) * 41.0).sin() + (r(1) * 97.0).sin())) * std::f32::consts::TAU;
+    let heart = (0.5 + 0.5 * along.cos()).powi(3);
+    // The sum of three is near enough to a bell.
+    let bell = (r(2) + r(3) + r(4)) * 2.0 / 3.0 - 1.0;
+    let mut off = bell * (0.13 + 0.12 * heart);
+    let lane = 0.02 + 0.015 * (along * 5.0).sin();
+    if (off - lane).abs() < 0.018 * (0.4 + heart) {
+        off += 0.05 * bell.signum();
+    }
+    let turn = Quat::from_rotation_x(0.62) * Quat::from_rotation_z(1.05);
+    let at = turn * Vec3::new(along.cos() * off.cos(), off.sin(), along.sin() * off.cos());
+    (at, 0.085 + 0.10 * r(5).powi(4), (heart * 0.9 - 0.35 + 0.5 * (r(6) - 0.5)).clamp(-1.0, 1.0))
+}
+
+/// One mesh: a thousand separate stars would cost more than the whole cove.
+/// Every corner of a star's card is at the star itself; the shader spreads them.
+/// UV: which corner. Second UV: how wide it looks, and a number of its own.
+fn star_mesh(many: u32, star: impl Fn(u32) -> OneStar) -> Mesh {
     let (mut points, mut corners, mut own, mut tints, mut faces) = (vec![], vec![], vec![], vec![], vec![]);
-    for i in 0..900u32 {
-        let theta = pseudo_rand(i * 53 + 19) * std::f32::consts::TAU;
-        let up = pseudo_rand(i * 71 + 5) * 2.0 - 1.0;
-        let flat = (1.0 - up * up).sqrt();
-        // Many faint, few bright.
-        let size = 0.16 + 0.42 * pseudo_rand(i * 97 + 13).powi(5);
-        // Most are white; some lean to amber, some to blue.
-        let warm = (pseudo_rand(i * 31 + 7) * 2.0 - 1.0).powi(3);
+    for i in 0..many {
+        let (at, size, warm) = star(i);
         let tint = [1.0 + 0.22 * warm, 1.0 - 0.06 * warm.abs(), 1.0 - 0.34 * warm.max(0.0) - 0.10 * warm.min(0.0), 1.0];
         let first = points.len() as u32;
         for corner in [[-1.0f32, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]] {
-            points.push([theta.cos() * flat * 305.0, up * 305.0, theta.sin() * flat * 305.0]);
+            points.push((at * 305.0).to_array());
             corners.push(corner);
             own.push([size / 305.0, pseudo_rand(i * 11 + 3)]);
             tints.push(tint);
         }
         faces.extend([0, 1, 2, 0, 2, 3].map(|k| first + k));
     }
-    let stars = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; points.len()])
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, corners)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, own)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, tints)
-        .with_inserted_indices(Indices::U32(faces));
-    commands.spawn((
-        (InArea, Layer::Sky),
-        Stars,
-        SkyFollower,
-        NotShadowCaster,
-        NoFrustumCulling,
-        Mesh3d(meshes.add(stars)),
-        MeshMaterial3d(materials.add(StarMaterial { star: Star { color: Vec4::ZERO, clouds } })),
-        Transform::default(),
-    ));
+        .with_inserted_indices(Indices::U32(faces))
 }
 
 /// The stars go round once a day, the way the sun does.
 fn turn_heavens(
     now: Res<Now>,
     area: Res<CurrentArea>,
+    rich: Res<super::painted::RichSky>,
     fresh: Query<(), Added<Stars>>,
-    mut stars: Query<(&mut Transform, &mut Visibility, &MeshMaterial3d<StarMaterial>), With<Stars>>,
+    mut stars: Query<(&mut Transform, &mut Visibility, &MeshMaterial3d<StarMaterial>, &Stars)>,
     mut materials: ResMut<Assets<StarMaterial>>,
 ) {
-    if !now.is_changed() && fresh.is_empty() {
+    if !now.is_changed() && !rich.is_changed() && fresh.is_empty() {
         return;
     }
     let shown = |yes| if yes { Visibility::Inherited } else { Visibility::Hidden };
-    for (mut at, mut seen, look) in &mut stars {
+    for (mut at, mut seen, look, which) in &mut stars {
         at.rotation = now.turned;
-        seen.set_if_neq(shown(now.stars > 0.01));
+        seen.set_if_neq(shown(now.stars > 0.01 && (rich.0 || !which.milky)));
         if let Some(mut m) = materials.get_mut(&look.0) {
             let k = now.stars * now.stars * area.tune.stars;
-            m.star.color = Vec4::new(6.0 * k, 6.3 * k, 7.2 * k, area.tune.twinkle);
+            m.star.color = Vec4::new(6.0 * k, 6.3 * k, 7.2 * k, area.tune.twinkle * if rich.0 { 1.7 } else { 1.0 });
             m.star.clouds.x = now.weather.clouds(area.def.look.clouds);
         }
     }

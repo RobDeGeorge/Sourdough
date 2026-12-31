@@ -1,0 +1,7 @@
+[{"name":"a-golden","stand":[0,-6],"pos":[0,3,-6],"target":[-4,7,-25],"hour":18.3},
+ {"name":"b-sunset","stand":[0,-6],"pos":[0,3,-6],"target":[-4,8,-25],"hour":19.0},
+ {"name":"c-after","stand":[0,-6],"pos":[0,3,-6],"target":[-4,10,-25],"hour":19.67},
+ {"name":"d-opposite","stand":[0,-6],"pos":[0,20,-6],"target":[3,28,30],"hour":19.2},
+ {"name":"e-note125","pos":[14.2,34.8,55.3],"target":[24.88,39.15,51.93],"hour":19.67},
+ {"name":"f-dawn","stand":[0,-6],"pos":[0,20,-6],"target":[4,28,30],"hour":6.2},
+ {"name":"g-night","stand":[0,-6],"pos":[0,3,-6],"target":[-10,20,-25],"hour":23.0}]
