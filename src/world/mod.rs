@@ -158,6 +158,7 @@ pub mod weather;
 mod waiting;
 pub mod water;
 mod well;
+mod cinema;
 mod wind;
 pub mod cave;
 mod cannon;
