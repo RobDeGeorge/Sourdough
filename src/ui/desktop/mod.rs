@@ -71,6 +71,12 @@ pub fn unattended() -> bool {
     cfg!(test) || asked("MINDTIDE_SPOTS") || asked("MINDTIDE_SURVEY") || (cfg!(feature = "autotest") && (asked("MINDTIDE_PEOPLE") || asked("MINDTIDE_ROUTE") || asked("MINDTIDE_PHOTOS")))
 }
 
+/// Whether the loader hides the world until all can be drawn. Not where nobody waits before it; `MINDTIDE_LOADER=1` keeps it
+/// there too, to see what a player sees when it goes.
+pub fn loads() -> bool {
+    !unattended() || std::env::var_os("MINDTIDE_LOADER").is_some()
+}
+
 /// `MINDTIDE_OPEN=graphics` or `graphics+moonwater`: what a picture is to show open, and in which colours. Only where nobody plays.
 pub fn opened() -> (String, Option<String>) {
     let said = if unattended() { std::env::var("MINDTIDE_OPEN").unwrap_or_default() } else { String::new() };
@@ -201,7 +207,7 @@ fn hear_game(
                 *panel = Panel::Paused;
                 menu.turn_to(Page::named(&opened().0).unwrap_or(Page::Main));
             }
-            ToUi::Ready { .. } if unattended() => *panel = Panel::None,
+            ToUi::Ready { .. } if !loads() => *panel = Panel::None,
             // The curtain says when: `curtain.rs`.
             ToUi::Ready { .. } => {}
             _ => {}
