@@ -19,6 +19,8 @@ impl Plugin for ShownPlugin {
 
 const SIGNS: usize = 10;
 const WIDE: f32 = 190.0;
+/// How far the panel reaches from the right and from the top.
+const PANEL: Vec2 = Vec2::new(400.0, 295.0);
 
 #[derive(Component)]
 struct Over;
@@ -69,7 +71,7 @@ fn setup(mut commands: Commands) {
     ));
     commands.spawn((
         GlobalZIndex(26),
-        Node { position_type: PositionType::Absolute, top: percent(78), width: percent(100), padding: UiRect::horizontal(px(60)), justify_content: JustifyContent::Center, ..default() },
+        Node { position_type: PositionType::Absolute, bottom: percent(16), width: percent(100), padding: UiRect::horizontal(px(60)), justify_content: JustifyContent::Center, ..default() },
         children![(Told, Text::new(""), font(16.0), TextColor(pearl()), shadow(), TextLayout::justify(Justify::Center))],
     ));
     commands.spawn((Hurt, GlobalZIndex(23), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() }, BackgroundColor(Color::NONE)));
@@ -210,7 +212,8 @@ fn signs(
         }
         all.extend(finds.iter().filter(|f| f.what == What::Page).map(|f| (f.foot + Vec3::Y, "page", Color::srgb(0.9, 0.87, 0.75))));
         all.extend(finds.iter().filter(|f| f.what == What::Castaway).map(|f| (f.foot + Vec3::Y * 1.5, "castaway", Color::srgb(1.0, 0.42, 0.34))));
-        if run.flasks > 0 || run.phase == Phase::Night {
+        // At its door one knows.
+        if (run.flasks > 0 || run.phase == Phase::Night) && here.xz().distance(OIL_ROOM.0) > 12.0 {
             all.push((Vec3::new(OIL_ROOM.0.x, 9.5, OIL_ROOM.0.y), "lighthouse", gold()));
         }
         if run.phase == Phase::Leaving {
@@ -232,6 +235,9 @@ fn signs(
         let spot = spot.unwrap_or(Vec2::new(if to.x < 0.0 { 0.0 } else { size.x }, size.y * 0.6));
         // Between the panel at the top right, the map, and the news at the bottom.
         let mut spot = spot.clamp(Vec2::new(30.0, 60.0), size - Vec2::new(130.0, 110.0)) / scale.0;
+        if spot.x > size.x / scale.0 - PANEL.x - 60.0 {
+            spot.y = spot.y.max(PANEL.y);
+        }
         // Two never lie over each other: the later one goes below.
         while let Some(other) = taken.iter().find(|o| (o.x - spot.x).abs() < 95.0 && (o.y - spot.y).abs() < 15.0) {
             spot.y = other.y + 15.5;

@@ -1,7 +1,8 @@
 //! Plays "Last Light" from the title to the end by itself: `MINDTIDE_BOT=1 MINDTIDE_GAME=1`, with `MINDTIDE_BLIND=1`
 //! without drawing and as fast as it goes. It does not walk but is set down where it wants to be: that everything can
 //! be reached on foot is for whoever plays. It goes through the same finds, lamp, wolf, pages and ends as a player.
-//! `MINDTIDE_BOT=idle` brings no oil and has to lose. `MINDTIDE_SHOTS` is a folder for pictures.
+//! `MINDTIDE_BOT=idle` brings no oil and has to lose. `MINDTIDE_BOT=sights` only takes pictures: a day, then the third
+//! night with the wolf and a ship from near by, a page and an ending. `MINDTIDE_SHOTS` is a folder for pictures.
 
 use bevy::camera::primitives::{Aabb, MeshAabb};
 use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling, VisibilitySystems, calculate_bounds};
@@ -40,8 +41,10 @@ impl Plugin for BotPlugin {
         app.insert_resource(Bot {
             frames: 0,
             ready: 0,
+            open: 0,
             since: std::time::Instant::now(),
             idle: how == "idle",
+            sights: how == "sights",
             wait: 0.0,
             dark: 0.0,
             all: 0.0,
@@ -50,7 +53,7 @@ impl Plugin for BotPlugin {
             hunted: false,
             swings: false,
             shots: vec![],
-        }).add_systems(Update, play.run_if(in_state(AppState::Playing))).add_systems(PreUpdate, swing.after(IntentSystems));
+        }).add_systems(Update, (sights, play).chain().run_if(in_state(AppState::Playing))).add_systems(PreUpdate, swing.after(IntentSystems));
     }
 }
 
@@ -68,8 +71,10 @@ fn bounds_once(mut commands: Commands, meshes: Res<Assets<Mesh>>, new: Query<(En
 struct Bot {
     frames: u32,
     ready: u32,
+    open: u32,
     since: std::time::Instant,
     idle: bool,
+    sights: bool,
     wait: f32,
     /// Seconds until a lamp that went out is lit again.
     dark: f32,
@@ -79,6 +84,34 @@ struct Bot {
     hunted: bool,
     swings: bool,
     shots: Vec<String>,
+}
+
+impl Bot {
+    fn has(&self, name: &str) -> bool {
+        self.shots.iter().any(|s| s.starts_with(name))
+    }
+}
+
+/// Fast to the third night, slowly through it, and to the end once all has been seen.
+fn sights(bot: Res<Bot>, mut game: ResMut<Game>, mut ask: MessageWriter<ToGame>) {
+    if !bot.sights || bot.ready < 40 || matches!(game.run.phase, Phase::Title | Phase::Over(_)) {
+        return;
+    }
+    if game.run.night == 1 {
+        // As if two nights were over.
+        (game.run.night, game.run.saved, game.run.phase) = (2, 3, Phase::Night);
+        game.run.into = super::rules::NIGHT - 0.1;
+    }
+    let haste = if game.run.phase == Phase::Night { 2.0 } else { 16.0 };
+    if game.haste != haste {
+        game.haste = haste;
+        if game.runs {
+            ask.write(ToGame::Clock { hour: None, minutes: Some(super::rules::DAY_MINUTES / haste), day: None });
+        }
+    }
+    if bot.has("wolf") && bot.has("ship") {
+        (game.run.pages, game.run.phase) = (super::PAGES, Phase::Over(End::Relieved));
+    }
 }
 
 /// The left button, as long as the wolf is in reach.
@@ -93,7 +126,7 @@ fn play(
     mut bot: ResMut<Bot>,
     game: Res<Game>,
     (lay, hunt, picture, he, eye): (Res<ToLay>, Res<Hunt>, Option<Res<Picture>>, Whereabouts, Single<&Transform, With<PlayerCamera>>),
-    finds: Query<&Find>,
+    (finds, ships): (Query<&Find>, Query<&Transform, (With<super::Vessel>, Without<PlayerCamera>)>),
     mut wish: ResMut<Wish>,
     mut hand: ResMut<ByHand>,
     mut happened: MessageReader<Happened>,
@@ -122,8 +155,10 @@ fn play(
     bot.hunts += (hunt.near && !bot.hunted) as u32;
     bot.hunted = hunt.near;
     // The third night it lets itself be bitten, the fourth it fights.
-    let wolf = he.now().filter(|at| hunt.near && run.night == 4 && at.distance(eye.translation) < 4.5);
-    bot.swings = wolf.is_some();
+    let sights = bot.sights;
+    let wolf = he.now().filter(|at| hunt.near && if sights { at.distance(eye.translation) < 22.0 } else { run.night == 4 && at.distance(eye.translation) < 4.5 });
+    bot.swings = wolf.is_some() && !sights;
+    let faced = |at: Vec3| (at - eye.translation).normalize_or(Vec3::Y).dot(*eye.forward()) > 0.93;
     if wolf.is_some() {
         bot.wait = bot.wait.min(0.15);
     }
@@ -143,11 +178,22 @@ fn play(
     }
     let name = match (game.reading, run.phase) {
         (Some(_), _) => "page".to_string(),
+        (_, Phase::Night) if sights => match (wolf, ships.iter().next()) {
+            (Some(wolf), _) if wolf.distance(eye.translation) < 9.0 && faced(wolf) => "wolf".into(),
+            (_, Some(ship)) if bot.has("wolf") && faced(ship.translation) => "ship".into(),
+            _ => "night".into(),
+        },
         (_, Phase::Night) if hunt.near => format!("wolf-{}", run.night),
         (_, phase) => format!("{phase:?}-{}", run.night).to_lowercase().replace(['(', ')'], "-"),
     };
+    // A page is open only a moment after the game is at it.
+    let paged = game.reading.is_some() || matches!(run.phase, Phase::Title | Phase::Choose | Phase::Over(_));
+    bot.open = if paged { bot.open + 1 } else { 0 };
+    if paged && bot.open < 10 {
+        return;
+    }
     // Late enough that something has happened there.
-    let ripe = !matches!(run.phase, Phase::Day | Phase::Night) || run.into > 12.0;
+    let ripe = !matches!(run.phase, Phase::Day | Phase::Night) || run.into > 12.0 || matches!(name.as_str(), "wolf" | "ship");
     if ripe && bot.wait < 0.5 && !bot.shots.contains(&name) && let Ok(folder) = std::env::var("MINDTIDE_SHOTS") {
         let shot = match &picture {
             Some(picture) => Screenshot::image(picture.0.clone()),
@@ -179,6 +225,10 @@ fn play(
             if let Some(wolf) = wolf {
                 stand(eye.translation.xz(), wolf + Vec3::Y);
                 bot.wait = 0.3;
+                return;
+            }
+            if let Some(ship) = ships.iter().next().filter(|_| sights && bot.has("wolf")) {
+                stand(DOCK.xz(), ship.translation + Vec3::Y * 8.0);
                 return;
             }
             let goes = if waits {

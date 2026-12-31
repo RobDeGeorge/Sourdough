@@ -122,6 +122,9 @@ impl News {
     fn say(&mut self, words: impl Into<String>) {
         let words = words.into();
         info!("game: {words}");
+        // The same news of a different number takes the place of the old.
+        let kind = |s: &str| s.split(':').next().unwrap_or(s).to_string();
+        self.0.retain(|n| kind(&n.0) != kind(&words));
         self.0.push((words, 0.0));
         if self.0.len() > 3 {
             self.0.remove(0);
