@@ -9,6 +9,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
+use super::burning::Burning;
 use super::glass::GlassMaterial;
 use super::layers::Layer;
 use super::loose::{Aabb3, Hands, Loose, let_go};
@@ -141,7 +142,7 @@ struct Ready {
 
 /// This can break, and into that.
 #[derive(Component)]
-struct Breaks {
+pub(super) struct Breaks {
     kind: &'static Kind,
     pieces: Vec<Ready>,
     parts: Vec<Entity>,
@@ -161,6 +162,10 @@ pub struct Stands;
 pub fn stands(name: &str) -> bool {
     CHAIRS.iter().any(|c| name.starts_with(c))
 }
+
+/// It falls apart where it stands, without a blow: burnt through (`burning.rs`).
+#[derive(Component)]
+pub(super) struct Crumbles;
 
 /// Looked at; it does not break.
 #[derive(Component)]
@@ -394,7 +399,7 @@ fn jolt(was: (Vec3, Vec3), now: (Vec3, Vec3), dt: f32, free: f32, falls: f32) ->
 type Things<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static Loose, &'static mut Breaks, &'static Transform, &'static LinearVelocity, &'static AngularVelocity, &'static Mass, Has<Sleeping>),
+    (Entity, &'static Loose, &'static mut Breaks, &'static Transform, &'static LinearVelocity, &'static AngularVelocity, &'static Mass, Has<Sleeping>, Has<Crumbles>),
     Without<RigidBodyDisabled>,
 >;
 type Look<'w, 's> = Query<'w, 's, (Option<&'static MeshMaterial3d<Painted>>, Option<&'static MeshMaterial3d<GlassMaterial>>, Option<&'static RenderLayers>)>;
@@ -428,11 +433,11 @@ fn suffer(
         // The oldest last, for they are taken from there.
         spare.sort_by(|a, b| b.0.total_cmp(&a.0));
     }
-    for (thing, loose, mut breaks, at, speed, spin, mass, asleep_now) in &mut things {
+    for (thing, loose, mut breaks, at, speed, spin, mass, asleep_now, crumbles) in &mut things {
         let held = hands.0 == Some(thing);
         // Slower than this she only pushes it aside.
         let ram = ships.iter().find(|(_, s)| s.craft.vel.length() > breaks.kind.falls && s.craft.pos.distance(at.translation) < REACHES);
-        if asleep_now && dealt.is_empty() && ram.is_none() {
+        if asleep_now && dealt.is_empty() && ram.is_none() && !crumbles {
             continue;
         }
         let kind = breaks.kind;
@@ -454,7 +459,7 @@ fn suffer(
                 push += one;
             }
         }
-        if hit < kind.falls && breaks.worn < kind.holds {
+        if hit < kind.falls && breaks.worn < kind.holds && !crumbles {
             continue;
         }
         let force = (hit / kind.falls).max(push.length() / kind.holds).clamp(1.0, 3.0) / 3.0;
@@ -703,12 +708,21 @@ fn away(world: &mut World, thing: Entity) {
     let Ok(mut it) = world.get_entity_mut(thing) else { return };
     let Some(loose) = it.take::<Loose>() else { return };
     it.insert((Broken(loose), RigidBodyDisabled, Visibility::Hidden));
+    it.remove::<Crumbles>();
+    // What is in pieces no longer burns as a whole: else its flames would stand there for ever.
+    let looks = it.take::<Burning>().map_or(vec![], Burning::looks);
     let parts: Vec<Entity> = it.get::<Children>().map_or(vec![], |c| c.iter().collect());
     for part in parts {
         if let Ok(mut part) = world.get_entity_mut(part)
             && part.contains::<Collider>()
         {
             part.insert(ColliderDisabled);
+        }
+    }
+    // Whole again it will not be black.
+    for (part, look) in looks {
+        if let Ok(mut part) = world.get_entity_mut(part) {
+            part.insert(MeshMaterial3d(look));
         }
     }
     if let Some(mut hands) = world.get_resource_mut::<Hands>()
@@ -921,6 +935,21 @@ mod tests {
         run(&mut app, 30);
         assert!(pieces(&mut app).is_empty() && app.world().get::<ColliderDisabled>(part).is_none());
         assert!(app.world().get::<Loose>(thing).is_some() && app.world().get::<Transform>(thing).unwrap().translation.length() < 0.6);
+
+        // Burnt through it falls into its boards, which are black; and no fire is left on what is not there, and whole again it is as before.
+        const WHOLE: Handle<Painted> = bevy::asset::uuid_handle!("0e8d1c52-7a43-4b0e-9a57-3f1f0c6b2d01");
+        const BLACK: Handle<Painted> = bevy::asset::uuid_handle!("0e8d1c52-7a43-4b0e-9a57-3f1f0c6b2d02");
+        app.init_resource::<super::super::Blaze>().add_message::<super::super::Burst>().add_systems(Update, super::super::burning::burn);
+        app.world_mut().entity_mut(part).insert(MeshMaterial3d(BLACK));
+        app.world_mut().entity_mut(thing).insert(Burning::nearly_out(vec![(part, WHOLE)]));
+        run(&mut app, 30);
+        assert!(pieces(&mut app).is_empty(), "it still burns");
+        run(&mut app, 60);
+        assert_eq!(pieces(&mut app).len(), 4);
+        let black = app.world_mut().query::<&MeshMaterial3d<Painted>>().iter(app.world()).filter(|m| m.0 == BLACK).count();
+        assert_eq!(black, 4, "all boards are charred");
+        assert!(app.world().get::<Burning>(thing).is_none() && app.world().get::<Crumbles>(thing).is_none());
+        assert!(app.world().get::<MeshMaterial3d<Painted>>(part).unwrap().0 == WHOLE);
     }
 
     /// A chair is part of the house until it is hit: lightly it moves, hard it breaks, and mended it stands where it stood.
