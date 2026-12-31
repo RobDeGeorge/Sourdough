@@ -30,6 +30,9 @@ const ANEW: [Option<(&str, &str, &str)>; 3] = [
     None,
 ];
 
+/// Whose new face has folds that stand out by themselves, not only in its colours: how far each dot leans, as with the hands.
+const FOLDS: [Option<&str>; 3] = [None, None, None];
+
 /// File, what is said about it, and the picture of its strands: today's or made anew.
 fn whom(whose: usize, anew: bool) -> (&'static str, &'static str, &'static str) {
     ANEW[whose].filter(|_| anew).unwrap_or((WHOSE[whose].1, WHOSE[whose].2, TUFTS[whose]))
@@ -133,6 +136,8 @@ pub struct Bare {
     pub whose: usize,
     /// This one's skin where the page's has the hair painted on.
     unpainted: Handle<Image>,
+    /// The folds of this one's face, if they are more than paint.
+    folds: Option<Handle<Image>>,
     pub frame: Frame,
     pub pieces: Vec<Piece>,
     /// Lighter shapes of the same body, each with how many metres off it begins, near to far.
@@ -392,7 +397,7 @@ impl Frame {
 impl Bare {
     #[cfg(test)]
     pub fn bones_only(whose: usize, frame: Frame) -> Self {
-        Self { whose, unpainted: default(), frame, pieces: vec![], far: vec![] }
+        Self { whose, unpainted: default(), folds: None, frame, pieces: vec![], far: vec![] }
     }
 
     /// What there is to hang up: the new body, and on its head what whoever was chosen has on theirs, the colours of the face, eyes,
@@ -410,6 +415,10 @@ impl Bare {
         if let Some(face) = figure.pieces.iter().find(|p| p.skin && p.head) {
             all[1].paint = face.paint.clone();
             all[1].paint.base_color_texture = Some(self.unpainted.clone());
+            // From 3 m on nobody sees them.
+            if far == 0 && self.folds.is_some() {
+                all[1].paint.normal_map_texture = self.folds.clone();
+            }
         }
         // From 9 m on nobody sees an eye that is not painted.
         if far > 1 {
@@ -584,7 +593,11 @@ fn begin(coming: &mut Coming, whose: usize, anew: bool, assets: &AssetServer) {
     for (file, all) in std::iter::once((format!("things/people/{file}.glb"), (0..PIECES).chain([MOUTH, STRANDS]).collect::<Vec<_>>())).chain(lighter.iter().map(|n| (format!("things/people/{file}{n}.glb"), (0..FAR_PIECES).collect()))) {
         parts.extend(all.into_iter().map(|i| (assets.load(GltfAssetLabel::Primitive { mesh: 0, primitive: i }.from_asset(file.clone())), assets.load(format!("{file}#Material{i}/std")))));
     }
-    let pictures = [tufts, file].map(|p| assets.load(format!("things/people/skin/{p}.png"))).to_vec();
+    let mut pictures = [tufts, file].map(|p| assets.load(format!("things/people/skin/{p}.png"))).to_vec();
+    if let Some(folds) = FOLDS[whose].filter(|_| anew) {
+        // Numbers, not colours.
+        pictures.push(assets.load_builder().with_settings(|s: &mut bevy::image::ImageLoaderSettings| s.is_srgb = false).load(format!("things/people/skin/{folds}.png")));
+    }
     *coming = Coming { whose: Some(whose), parts, pictures, useless: false };
 }
 
@@ -648,6 +661,7 @@ fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, m
         coming.useless = true;
         return None;
     };
+    let folds = coming.pictures.get(2).and_then(|p| images.get(p)).and_then(crate::ui::from_afar).map(|p| images.add(p));
     let (tufts, unpainted) = (images.add(tufts), images.add(unpainted));
     let paint = &mut pieces[PIECES + 1].paint;
     (paint.base_color_texture, paint.alpha_mode) = (Some(tufts), AlphaMode::Mask(0.6));
@@ -661,7 +675,7 @@ fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, m
     let mut soft = pieces[PIECES + 1].clone();
     (soft.paint.alpha_mode, soft.paint.depth_bias) = (AlphaMode::Blend, 1000.0);
     pieces.push(soft);
-    Some(Bare { whose, unpainted, frame, pieces, far })
+    Some(Bare { whose, unpainted, folds, frame, pieces, far })
 }
 
 #[cfg(test)]
