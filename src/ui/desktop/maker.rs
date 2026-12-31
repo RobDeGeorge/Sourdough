@@ -1075,7 +1075,7 @@ mod tests {
 
     #[test]
     fn there_is_a_picture_of_everybody_to_begin_from() {
-        let all = looks().iter().map(look_picture).chain(HEADS.iter().map(|h| h.id).chain(super::folk::ANEW.map(|a| a.1)).map(|h| format!("things/people/page/{h}.jpg")));
+        let all = looks().iter().map(look_picture).chain(HEADS.iter().map(|h| h.id).chain(crate::ui::desktop::folk::ANEW.map(|a| a.1)).map(|h| format!("things/people/page/{h}.jpg")));
         for picture in all {
             let (wide, high) = image::image_dimensions(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(&picture)).unwrap();
             assert!(wide == high && wide >= 200, "{picture}");
