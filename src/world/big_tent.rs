@@ -871,6 +871,16 @@ mod tests {
             let line = format!("const HALL_LAMP_{k}: vec3<f32> = vec3<f32>({:?}, {:?}, {:?});", at.x, at.y, at.z);
             assert!(wesl.contains(&line), "{line}");
         }
+        // Its stove glows where it stands, on the side its door looks to.
+        let stove = FURNITURE.iter().find(|f| f.0 == "Hall_Stove").unwrap().1;
+        let of = |name: &str| -> Vec3 {
+            let line = wesl.lines().find(|l| l.starts_with(&format!("const {name}:"))).unwrap_or_else(|| panic!("{name}"));
+            let n: Vec<f32> = line.rsplit('(').next().unwrap().trim_end_matches(");").split(',').map(|n| n.trim().parse().unwrap()).collect();
+            Vec3::new(n[0], n[1], n[2])
+        };
+        let (at, looks) = (of("HALL_STOVE"), of("HALL_STOVE_LOOKS"));
+        let off = Vec3::new(at.x - stove.x, 0.0, at.z + stove.y);
+        assert!((0.3..0.55).contains(&off.length()) && off.normalize().dot(looks) > 0.98, "{off} {looks}");
     }
 
     #[test]
