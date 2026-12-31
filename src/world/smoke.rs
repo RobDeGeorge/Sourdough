@@ -403,6 +403,7 @@ fn shower(mut bursts: MessageReader<Burst>, mut air: ResMut<Airborne>) {
 }
 
 fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Option<Res<CurrentArea>>, fresh: Option<(Res<Ponds>, Res<Origin>)>, mut drips: ResMut<Drips>, mut air: ResMut<Airborne>) {
+    let _watch = super::survey::watch("smoke");
     // A long pause between frames must not throw everything out of the world.
     let dt = time.delta_secs().min(0.05);
     let t = time.elapsed_secs_wrapped();
@@ -639,6 +640,7 @@ fn mingle(bits: &mut [Bit], movers: &[Mover], dt: f32) {
 
 /// Smoke goes round walls and under eaves. Each puff looks every sixth frame.
 fn deflect(mut air: ResMut<Airborne>, space: SpatialQuery) {
+    let _watch = super::survey::watch("smoke round things");
     air.frame = air.frame.wrapping_add(1);
     let turn = air.frame % 6;
     let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
