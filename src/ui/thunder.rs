@@ -256,10 +256,14 @@ mod tests {
         10.0 * (d.iter().map(|v| v * v).sum::<f32>() / d.len().max(1) as f32).max(1e-12).log10()
     }
 
-    /// What is over 1000 Hz of it.
+    /// What is over 1000 Hz of it. Three times over: once lets a rumble at 100 Hz through at -20 dB, which far off is more than all the rest.
     fn bright(d: &[f32]) -> f32 {
-        let (k, mut slow) = (1.0 - (-std::f32::consts::TAU * 1000.0 / RATE).exp(), 0.0);
-        level(&d.iter().map(|v| { slow += (v - slow) * k; v - slow }).collect::<Vec<_>>())
+        let (k, mut slow) = (1.0 - (-std::f32::consts::TAU * 1000.0 / RATE).exp(), [0.0; 3]);
+        let over = |v: &f32| slow.iter_mut().fold(*v, |v, s| {
+            *s += (v - *s) * k;
+            v - *s
+        });
+        level(&d.iter().map(over).collect::<Vec<_>>())
     }
 
     #[test]
