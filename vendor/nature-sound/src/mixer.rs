@@ -30,14 +30,17 @@ pub struct Place {
     pub size: f32,
     /// How much stands between the source and the listener: 0 nothing, 1 a thick wall.
     pub blocked: f32,
+    /// It goes past whatever the game does to all the rest, such as the water over a diver's ears, and has no echo:
+    /// see [`Mixer::render_apart`].
+    pub aside: bool,
 }
 
 impl Place {
     pub fn at(p: [f32; 3]) -> Self {
-        Place { at: Some(p), volume: 0.8, reach: 25.0, size: 0.5, blocked: 0.0 }
+        Place { at: Some(p), volume: 0.8, reach: 25.0, size: 0.5, blocked: 0.0, aside: false }
     }
     pub fn everywhere() -> Self {
-        Place { at: None, volume: 0.8, reach: 25.0, size: 0.0, blocked: 0.0 }
+        Place { at: None, volume: 0.8, reach: 25.0, size: 0.0, blocked: 0.0, aside: false }
     }
     pub fn volume(self, volume: f32) -> Self {
         Place { volume, ..self }
@@ -51,6 +54,9 @@ impl Place {
     pub fn blocked(self, blocked: f32) -> Self {
         Place { blocked, ..self }
     }
+    pub fn aside(self, aside: bool) -> Self {
+        Place { aside, ..self }
+    }
     fn tidy(self) -> Self {
         let u = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
         let ok = self.at.is_none_or(|p| p.iter().all(|x| x.is_finite()));
@@ -60,6 +66,7 @@ impl Place {
             reach: if self.reach.is_finite() { self.reach.max(0.1) } else { 25.0 },
             size: if self.size.is_finite() { self.size.max(0.0) } else { 0.0 },
             blocked: u(self.blocked),
+            aside: self.aside,
         }
     }
 }
@@ -157,6 +164,8 @@ struct Emitter {
     past: [[f32; EAR]; 2],
     /// The real ways it takes, once the game has said so.
     route: Option<Box<Route>>,
+    /// How much of it goes aside, 0 to 1: it glides over.
+    beside: f64,
 }
 
 /// Longest delay between the ears, in samples (0.8 ms at 192 kHz), with room to read in between them.
@@ -258,6 +267,7 @@ pub fn engine(cfg: Config, bank: Bank) -> (Control, Mixer) {
         ar,
         breath,
         ready: [[0.0; BLOCK]; 2],
+        apart: [[0.0; BLOCK]; 2],
         pos: BLOCK,
     };
     let control = Control {
@@ -319,7 +329,7 @@ impl Control {
         }
         self.next += 1;
         self.live.push(id);
-        let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, idle: false, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), ears: Ears::default(), past: [[0.0; EAR]; 2], route: None };
+        let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, idle: false, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), ears: Ears::default(), past: [[0.0; EAR]; 2], route: None, beside: 0.0 };
         self.send(Command::Play(Box::new(e)));
         Ok(id)
     }
@@ -543,6 +553,8 @@ pub struct Mixer {
     ar: Rng,
     breath: Drift,
     ready: [[f32; BLOCK]; 2],
+    /// What goes past all that the game does to the rest.
+    apart: [[f32; BLOCK]; 2],
     pos: usize,
 }
 
@@ -821,6 +833,7 @@ impl Mixer {
         let dt = BLOCK as f64 / self.sr;
         let k = 1.0 - (-dt / 0.045).exp(); // changes glide over about a twentieth of a second
         self.ready = [[0.0; BLOCK]; 2];
+        self.apart = [[0.0; BLOCK]; 2];
         self.pos = 0;
         let goal = if self.paused { 0.0 } else { self.master_aim };
         let m0 = self.master;
@@ -876,6 +889,9 @@ impl Mixer {
         let now = self.blocks as f64 * dt;
         let (mut send, mut hall) = ([0f32; BLOCK], [0f32; BLOCK]);
         for e in &mut self.emitters {
+            let aside = (e.place.aside || e.route.as_ref().is_some_and(|r| r.paths.aside)) as u8 as f64;
+            let was = if e.fresh || (aside - e.beside).abs() < 1e-3 { aside } else { e.beside };
+            e.beside = was + (aside - was) * k;
             if e.fresh {
                 e.now = e.aim; // a new sound starts where it is, not gliding in from somewhere else
                 if !e.awake {
@@ -902,7 +918,23 @@ impl Mixer {
                     let _ = report.push(Report::Cue(Cue { id, kind, at: now + delay }));
                 }
             };
-            e.render(self.sr, k, !e.awake, &mut self.ready, &mut send, &mut hall, (&self.listener, self.cfg.hearing, self.hall.room.path), &mut cue);
+            let ears = (&self.listener, self.cfg.hearing, self.hall.room.path);
+            if was == 0.0 && e.beside == 0.0 {
+                e.render(self.sr, k, !e.awake, &mut self.ready, &mut send, &mut hall, ears, &mut cue);
+                continue;
+            }
+            let (mut both, mut echoes) = ([[0f32; BLOCK]; 2], [[0f32; BLOCK]; 2]);
+            let [a, b] = &mut echoes;
+            e.render(self.sr, k, !e.awake, &mut both, a, b, ears, &mut cue);
+            for i in 0..BLOCK {
+                let much = lerp(was, e.beside, i as f64 / BLOCK as f64) as f32;
+                for ear in 0..2 {
+                    self.ready[ear][i] += both[ear][i] * (1.0 - much);
+                    self.apart[ear][i] += both[ear][i] * much;
+                }
+                send[i] += echoes[0][i] * (1.0 - much);
+                hall[i] += echoes[1][i] * (1.0 - much);
+            }
         }
 
         // where we are takes over from where we were
@@ -938,7 +970,7 @@ impl Mixer {
 
         // When it stays too loud, turn everything down together. Brief peaks, such as a log popping, are left
         // to the soft rounding below, because dipping the whole mix for each one would be heard.
-        let power = self.ready.iter().flatten().map(|&x| (x * x) as f64).sum::<f64>() / (2 * BLOCK) as f64 * self.master.max(m0).powi(2);
+        let power = self.ready.iter().flatten().zip(self.apart.iter().flatten()).map(|(&x, &y)| ((x + y) * (x + y)) as f64).sum::<f64>() / (2 * BLOCK) as f64 * self.master.max(m0).powi(2);
         self.power += (power.min(1e6) - self.power) * (1.0 - (-dt / 0.06).exp());
         let l0 = self.limit;
         let want = (LOUD / self.power.sqrt().max(1e-9)).min(1.0);
@@ -946,7 +978,7 @@ impl Mixer {
         if !self.power.is_finite() {
             self.power = 0.0;
         }
-        for ear in &mut self.ready {
+        for ear in self.ready.iter_mut().chain(&mut self.apart) {
             for (i, x) in ear.iter_mut().enumerate() {
                 let u = i as f64 / BLOCK as f64;
                 let y = *x as f64 * lerp(m0, self.master, u) * lerp(l0, self.limit, u);
@@ -982,15 +1014,30 @@ impl Mixer {
     /// Fills a buffer of left, right, left, right... of any length. Call it from the audio callback.
     pub fn render(&mut self, out: &mut [f32]) {
         for f in out.chunks_mut(2) {
-            if self.pos >= BLOCK {
-                self.block();
+            let [l, r, x, y] = self.next();
+            f[0] = l + x;
+            if let Some(right) = f.get_mut(1) {
+                *right = r + y;
             }
-            f[0] = self.ready[0][self.pos];
-            if let Some(r) = f.get_mut(1) {
-                *r = self.ready[1][self.pos];
-            }
-            self.pos += 1;
         }
+    }
+
+    /// The same, but what is to go past the rest, by [`Place::aside`] or [`Paths::beneath`], in a buffer of its own. Both are as long.
+    pub fn render_apart(&mut self, out: &mut [f32], aside: &mut [f32]) {
+        for (f, g) in out.chunks_exact_mut(2).zip(aside.chunks_exact_mut(2)) {
+            let [l, r, x, y] = self.next();
+            f.copy_from_slice(&[l, r]);
+            g.copy_from_slice(&[x, y]);
+        }
+    }
+
+    fn next(&mut self) -> [f32; 4] {
+        if self.pos >= BLOCK {
+            self.block();
+        }
+        let i = self.pos;
+        self.pos += 1;
+        [self.ready[0][i], self.ready[1][i], self.apart[0][i], self.apart[1][i]]
     }
 
     /// Sounds being worked on, and sounds that exist.

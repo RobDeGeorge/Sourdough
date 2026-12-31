@@ -280,6 +280,9 @@ pub enum ToUi {
     /// A lasting sound of one place, twenty times a second while it is to be heard, and once with `gain` 0 when it is not
     /// any more: `forge`, `hull`, `lab`, `portal`, `coals`. `hollow` is no sound: it says how much rock answers all others.
     Hum { what: &'static str, gain: f32, way: [f32; 3] },
+    /// The ears are `deep` metres under the water that is drawn, waves and all; above it 0. Said as they go in and come out, and ten times
+    /// a second while they are in. `pull`: one's arms just began to pull so hard; `swims`: one swims there and sits in no ship.
+    Under { deep: f32, pull: Option<f32>, swims: bool },
     /// Something falls into water. `off` points from the ear to it.
     Splash { strength: f32, off: [f32; 3] },
     /// Something struck something. `off` points from the ear to it; `old` is how the sounds of before are asked for it.
