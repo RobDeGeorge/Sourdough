@@ -267,10 +267,10 @@ fn some(p: Vec2, again: i32) -> f32 {
     low + (high - low) * t.y
 }
 
-/// How far hanging cloth stands out into the hall `along` metres from its edge, and how open it is there. `long` is its whole
-/// length: at both ends it is held, and at its upper edge (`up` 1).
-fn hangs(along: f32, long: f32, up: f32, seed: f32) -> (f32, f32) {
-    let held = smooth(0.0, 0.35, along) * smooth(0.0, 0.35, long - along) * (1.0 - up.powi(3));
+/// How far hanging cloth stands out into the hall, `along` metres along its wall, and how open it is there. Its folds hang straight
+/// down whatever its edges do; it is held at both of these, so many metres off, and at its upper edge (`up` 1).
+fn hangs(along: f32, edges: [f32; 2], up: f32, seed: f32) -> (f32, f32) {
+    let held = smooth(0.0, 0.35, edges[0]) * smooth(0.0, 0.35, edges[1]) * (1.0 - up.powi(3));
     let wave = 0.5 + 0.5 * (std::f32::consts::TAU * along / 0.56 + 1.6 * (along * 1.3 + seed).sin() + 0.5 * up).sin();
     let belly = some(Vec2::new(along * 0.7 + seed * 3.0, up * 1.5), 64);
     (held * (0.055 * wave + 0.10 * belly), 1.0 - held * 0.38 * (1.0 - wave))
@@ -399,7 +399,11 @@ fn cloth() -> Cloth {
     let slope = Vec2::new(HALF, RIDGE - EAVES).length();
     for side in [-1.0f32, 1.0] {
         walls.folds([108, 14], Vec3::NEG_X * side, |p| Vec2::new(DOOR - p.z, p.y), |u, v| {
-            let (out, open) = hangs(u * BACK, BACK, v, side);
+            let along = u * BACK;
+            let (out, open) = hangs(along, [along, BACK - along], v, side);
+            // It hangs behind its poles, not over them.
+            let pole = (along / BAY - (along / BAY).round()).abs() * BAY;
+            let out = out * (0.25 + 0.75 * smooth(0.10, 0.60, pole));
             (Vec3::new(side * (HALF - out), v * EAVES, DOOR - u * BACK), open * (0.70 + 0.30 * smooth(0.0, 0.25, v)) * (0.72 + 0.28 * smooth(1.0, 0.85, v)))
         });
         walls.folds([90, 30], Vec3::new(-side * (RIDGE - EAVES), -HALF, 0.0), |p| Vec2::new(DOOR - p.z, p.x.abs() / HALF * slope), |u, v| {
@@ -420,7 +424,7 @@ fn cloth() -> Cloth {
             let outer = HALF * ((RIDGE - y) / (RIDGE - EAVES)).min(1.0);
             let x = inner + (outer - inner) * u;
             // In the middle of the far end the two halves meet, so there they must agree: only a rim holds still.
-            let (out, open) = hangs(x - inner, outer - inner, (y / (EAVES + (RIDGE - EAVES) * (1.0 - x / HALF))).min(1.0), 5.0 + side + z);
+            let (out, open) = hangs(x, [x - inner, outer - x], (y / (EAVES + (RIDGE - EAVES) * (1.0 - x / HALF))).min(1.0), 5.0 + side + z);
             (Vec3::new(side * x, y, z + into * out), open * (0.70 + 0.30 * smooth(0.0, 0.5, y)) * (0.75 + 0.25 * smooth(0.0, 0.3, outer - x)))
         });
     }
@@ -546,7 +550,7 @@ pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: 
     }
     // Its lanterns, as the one by the bed; theirs are always lit. What light they give is in painted.wesl.
     let glows = lantern.glass.as_ref().and_then(|g| painted.get(g)).cloned().map(|mut glass| {
-        glass.base.emissive = LinearRgba::rgb(1.0, 0.55, 0.18) * 900.0;
+        glass.base.emissive = LinearRgba::rgb(1.0, 0.55, 0.18) * 2400.0;
         painted.add(glass)
     });
     for lamp in LAMPS {
@@ -612,6 +616,9 @@ fn set_up(
         lens.clone(),
         crate::player::light_grid(),
         RenderLayers::from_layers(&[0, super::lights::OTHERS]),
+        // Dry on both sides of the line, wherever it stands. It said nothing, was taken for an eye at the surface, and half of
+        // what one saw in the opening was blue.
+        super::water::so_deep(-10.0),
     ));
     if depth {
         eye.insert(DepthPrepass);
@@ -787,6 +794,11 @@ mod tests {
                 let up: Vec3 = face.iter().map(|k| Vec3::from(cloth.up[*k as usize])).sum();
                 assert!(across.length() < 1e-5 || across.dot(up) > 0.0, "{what} {a} {b} {c}");
             }
+        }
+        for p in cloth().at.iter().filter(|p| p[0].abs() > HALF - 0.4 && p[1] < EAVES * 0.9) {
+            let along = DOOR - p[2];
+            let pole = (along / BAY - (along / BAY).round()).abs() * BAY;
+            assert!(pole > 0.05 || along < 0.4 || along > BACK - 0.4 || HALF - p[0].abs() < 0.05, "over its pole: {p:?}");
         }
         for p in cloth().at.iter().filter(|p| p[2] > DOOR - 0.3) {
             assert!(!under_cloth(Vec3::from(*p), -0.01), "in the opening: {p:?}");
