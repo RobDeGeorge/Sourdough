@@ -1,0 +1,282 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "slab-turf2",
+   "on_foot": true,
+   "pos": [
+    -4,
+    3.9,
+    11
+   ],
+   "target": [
+    -4,
+    2.6,
+    14.5
+   ],
+   "hour": 11,
+   "film": 5.5,
+   "a_second": 12,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "seconds": [
+    1.0,
+    1.75,
+    2.5
+   ],
+   "holds": [
+    3.25,
+    4.25
+   ]
+  },
+  {
+   "name": "row-turf2",
+   "on_foot": true,
+   "pos": [
+    -4,
+    3.9,
+    11
+   ],
+   "target": [
+    -4,
+    2.4,
+    15
+   ],
+   "hour": 11,
+   "film": 6.5,
+   "a_second": 12,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "seconds": [
+    1.0,
+    1.75,
+    2.5
+   ],
+   "holds": [
+    3.25,
+    3.3
+   ]
+  },
+  {
+   "name": "slab-sand2",
+   "on_foot": true,
+   "pos": [
+    150.5,
+    2.6,
+    60.0
+   ],
+   "target": [
+    150,
+    1.2,
+    63.5
+   ],
+   "hour": 11,
+   "film": 5.5,
+   "a_second": 12,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "seconds": [
+    1.0,
+    1.75,
+    2.5
+   ],
+   "holds": [
+    3.25,
+    4.25
+   ]
+  },
+  {
+   "name": "row-sand2",
+   "on_foot": true,
+   "pos": [
+    150.5,
+    2.6,
+    60.0
+   ],
+   "target": [
+    150,
+    1.4,
+    67
+   ],
+   "hour": 11,
+   "film": 6.5,
+   "a_second": 12,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "seconds": [
+    1.0,
+    1.75,
+    2.5
+   ],
+   "holds": [
+    3.25,
+    3.3
+   ]
+  },
+  {
+   "name": "row-lab2",
+   "on_foot": true,
+   "pos": [
+    -130.35,
+    10.1,
+    -6.5
+   ],
+   "target": [
+    -126.4,
+    9.2,
+    -5.8
+   ],
+   "hour": 11,
+   "film": 6.5,
+   "a_second": 12,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "seconds": [
+    1.0,
+    1.75,
+    2.5
+   ],
+   "holds": [
+    3.25,
+    3.3
+   ]
+  },
+  {
+   "name": "slab-lab2",
+   "on_foot": true,
+   "pos": [
+    -130.35,
+    10.1,
+    -6.5
+   ],
+   "target": [
+    -127.0,
+    8.7,
+    -5.9
+   ],
+   "hour": 11,
+   "film": 5.5,
+   "a_second": 12,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "seconds": [
+    1.0,
+    1.75,
+    2.5
+   ],
+   "holds": [
+    3.25,
+    4.25
+   ]
+  }
+ ],
+ "as": "spots"
+}
