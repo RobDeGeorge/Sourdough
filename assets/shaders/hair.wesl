@@ -18,6 +18,7 @@ struct Strand {
     along: vec3<f32>, // which way it runs, from root to tip; length 1
     tint: vec3<f32>,  // the hair's own colour
     rough: f32,       // how wide the bands are: about 0.25 for sleek hair, 0.45 for dull
+    out: vec3<f32>,   // away from the head: what comes from behind it has the head in its way
     own: f32,         // this strand's own lean, or all would shine in one ruled line
 }
 
@@ -56,6 +57,9 @@ fn mirrored(x: f32) -> f32 {
 /// Hair by one light. `gives`: its light here, whichever way the lock faces; `lit`: what no shadow takes of it; `deep`: how open the place
 /// is, 0 at the roots of thick hair; `l` and `v`: to the light and to the eye.
 fn hair_by(gives: vec3<f32>, lit: f32, deep: f32, s: Strand, l: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
+    // Only at the rim does light from behind get through; no shadow map knows of the head so near under the hair.
+    let reached = lit * deep * smoothstep(-0.35, 0.45, dot(s.out, l));
+    if reached <= 0.0 { return vec3<f32>(0.0); }
     let sl = clamp(dot(s.along, l), -1.0, 1.0);
     let sv = clamp(dot(s.along, v), -1.0, 1.0);
     // Half the angle between the two as seen from the side of the hair, and the angle between them round it.
@@ -81,7 +85,6 @@ fn hair_by(gives: vec3<f32>, lit: f32, deep: f32, s: Strand, l: vec3<f32>, v: ve
     // From hair to hair: the deeper, the more of it is the hair's own colour.
     let faces = round_v * inverseSqrt(max(dot(round_v, round_v), 0.0001));
     let grey = max(dot(s.tint, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.001);
-    let reached = lit * deep;
     sum += sqrt(s.tint) * pow(s.tint / grey, vec3<f32>(1.0 - reached)) * (max(dot(faces, l) + 1.0, 0.0) * 0.0795775);
     return gives * sum * reached;
 }
