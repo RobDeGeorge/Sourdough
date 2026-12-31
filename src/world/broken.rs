@@ -3,10 +3,12 @@
 
 use bevy::prelude::*;
 
-use super::breaking::Broke;
+use super::breaking::{Broke, Stuff};
+use super::splinters::Landed;
 use super::pseudo_rand;
 use super::hearing::{HearingSystems, happens};
 use crate::messages::ToUi;
+use crate::rings::{self, Shard};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
 use crate::switches::Switches;
@@ -15,7 +17,7 @@ pub struct BrokenPlugin;
 
 impl Plugin for BrokenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, crash.in_set(HearingSystems).run_if(in_state(AppState::Playing)));
+        app.add_systems(Update, (crash, shards).in_set(HearingSystems).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -53,6 +55,52 @@ fn in_turn(ear: Vec3, mut broke: Vec<Broke>) -> Vec<(f32, Broke)> {
     all
 }
 
+/// Whether the pieces are heard where and when they really land (James O'Brien and others, 2002): then the breaking itself is only the crack.
+pub(super) fn land(switches: &Switches) -> bool {
+    bench(switches) && switches.on("shards_land")
+}
+
+/// The same without what falls down.
+fn cracks(sound: &'static str) -> &'static str {
+    match sound {
+        "break_barrel" => "crack_barrel",
+        "break_crate" => "crack_crate",
+        "break_bucket" => "crack_bucket",
+        "break_float" => "crack_float",
+        "break_bottle" => "crack_bottle",
+        "break_ware" => "crack_ware",
+        "break_chair" => "crack_chair",
+        other => other,
+    }
+}
+
+/// Metres from the ear within which one is heard, and so many in one picture: the hardest.
+const HEARD: f32 = 20.0;
+const LAND_AT_ONCE: usize = 8;
+
+fn shard(l: &Landed, ear: Vec3) -> Shard {
+    let stuff = match (l.iron, l.stuff) {
+        (true, _) => rings::Stuff::Iron,
+        (_, Stuff::Wood) => rings::Stuff::Wood,
+        (_, Stuff::Glass) => rings::Stuff::Glass,
+        (_, Stuff::Ware) => rings::Stuff::Ware,
+    };
+    let size = l.half.max_element();
+    // A crumb is not a stave.
+    let blow = (l.into / 5.0 * (size / 0.25).max(0.0).powf(0.6).min(1.3)).clamp(0.0, 1.0);
+    Shard { stuff, size, blow, who: l.half.x.to_bits() ^ l.half.z.to_bits().rotate_left(13) ^ l.half.y.to_bits().rotate_left(7), off: (l.at - ear).to_array() }
+}
+
+fn shards(switches: Res<Switches>, ear: Single<&Transform, With<PlayerCamera>>, mut landed: MessageReader<Landed>, mut ui: MessageWriter<ToUi>) {
+    if landed.is_empty() {
+        return;
+    }
+    let mut all: Vec<Shard> = landed.read().filter(|l| land(&switches) && l.at.distance(ear.translation) < HEARD).map(|l| shard(l, ear.translation)).collect();
+    all.sort_by(|a, b| b.blow.total_cmp(&a.blow));
+    all.truncate(LAND_AT_ONCE);
+    ui.write_batch(all.into_iter().map(ToUi::Shard));
+}
+
 fn crash(time: Res<Time>, switches: Res<Switches>, ear: Single<&Transform, With<PlayerCamera>>, mut broke: MessageReader<Broke>, mut wait: Local<Vec<(f32, Broke)>>, mut ui: MessageWriter<ToUi>) {
     let new: Vec<Broke> = broke.read().copied().filter(|_| bench(&switches)).collect();
     if new.is_empty() && wait.is_empty() {
@@ -62,7 +110,7 @@ fn crash(time: Res<Time>, switches: Res<Switches>, ear: Single<&Transform, With<
     wait.extend(in_turn(ear.translation, new));
     wait.retain(|(left, one)| {
         if *left <= 0.0 {
-            ui.write(happens(&ear, one.sound, one.at, one.force, 14.0));
+            ui.write(happens(&ear, if land(&switches) { cracks(one.sound) } else { one.sound }, one.at, one.force, 14.0));
         }
         *left > 0.0
     });
@@ -70,8 +118,16 @@ fn crash(time: Res<Time>, switches: Res<Switches>, ear: Single<&Transform, With<
 
 #[cfg(test)]
 mod tests {
-    use super::super::breaking::Stuff;
     use super::*;
+
+    #[test]
+    fn a_stave_is_heavier_than_a_splinter_and_a_hoop_is_iron() {
+        let of = |stuff, iron, long, into| shard(&Landed { at: Vec3::X, stuff, iron, half: Vec3::new(long, 0.01, 0.04), into }, Vec3::ZERO);
+        assert!(of(Stuff::Wood, false, 0.4, 3.0).blow > 1.8 * of(Stuff::Wood, false, 0.08, 3.0).blow);
+        assert!(of(Stuff::Glass, false, 0.05, 4.0).blow > of(Stuff::Glass, false, 0.05, 1.0).blow);
+        assert_eq!(of(Stuff::Wood, true, 0.3, 2.0).stuff, rings::Stuff::Iron);
+        assert!(["break_barrel", "break_crate", "break_bucket", "break_float", "break_bottle", "break_ware", "break_chair"].iter().all(|s| cracks(s).starts_with("crack_")));
+    }
 
     #[test]
     fn ten_at_once_are_a_few_one_after_the_other() {
