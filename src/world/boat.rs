@@ -668,6 +668,7 @@ fn ride(
     player: Single<(Entity, &mut Motion, &MoveMode)>,
     mut boats: Query<(Entity, &mut Boat, &mut Transform)>,
 ) {
+    let _watch = super::survey::watch("boat");
     let (me, mut player, mode) = player.into_inner();
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     for (entity, mut boat, mut at) in &mut boats {
