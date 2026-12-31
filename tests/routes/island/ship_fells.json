@@ -134,13 +134,13 @@
   {
    "name": "what fell lies still",
    "from": [
-    -5.18,
-    2.6,
-    -0.4
+    -13.5,
+    4.6,
+    11.0
    ],
    "to": [
-    -6.72,
-    1.44
+    -13.0,
+    12.5
    ],
    "expect": "reach",
    "ask": [
@@ -149,18 +149,48 @@
     }
    ],
    "says": "trees are down, all lie still",
-   "linger": 1
+   "linger": 4,
+   "look": [
+    -10.5,
+    3.8,
+    20.0
+   ]
+  },
+  {
+   "name": "barrels lean on the trunks",
+   "from": [
+    -13.5,
+    4.6,
+    11.0
+   ],
+   "to": [
+    -13.0,
+    12.5
+   ],
+   "expect": "reach",
+   "ask": [
+    {
+     "type": "load_tops"
+    }
+   ],
+   "says": "barrels lean on trunks",
+   "linger": 8,
+   "look": [
+    -10.5,
+    3.8,
+    20.0
+   ]
   },
   {
    "name": "mended, they stand again",
    "from": [
-    -5.18,
-    2.6,
-    -0.4
+    -13.5,
+    4.6,
+    11.0
    ],
    "to": [
-    -6.72,
-    1.44
+    -13.0,
+    12.5
    ],
    "expect": "reach",
    "ask": [
@@ -169,7 +199,12 @@
     }
    ],
    "says": "again.",
-   "linger": 4
+   "linger": 4,
+   "look": [
+    -10.5,
+    3.8,
+    20.0
+   ]
   },
   {
    "name": "and none is down",

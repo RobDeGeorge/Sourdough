@@ -127,7 +127,7 @@ pub struct RainPlugin;
 
 impl Plugin for RainPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<RainMaterial>::default())
+        app.add_plugins(crate::ready::PaintPlugin::<RainMaterial>::default())
             .add_systems(OnEnter(AppState::Building), gather)
             .add_systems(Update, note_shelters)
             .add_systems(Update, fall.run_if(in_state(AppState::Playing).and_then(resource_exists::<Now>)));
