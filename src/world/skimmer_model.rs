@@ -2,6 +2,7 @@
 //! How she is put together is in `assets_src/models/skimmer/README.md`. Switch `skimmer_model`.
 //! Her handlebar turns with the `Bar` of `skimmer.rs`, whose post is where the model has it.
 
+use avian3d::prelude::*;
 use bevy::gltf::{Gltf, GltfMaterial, GltfMesh, GltfNode};
 use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
@@ -14,7 +15,7 @@ use super::painted::{Kind, Painted, PaintedLight};
 use super::ship_lights::Nozzle;
 use super::skimmer::{Bar, Skimmer, StandIn};
 use crate::area::CurrentArea;
-use crate::player::PlayerCamera;
+use crate::player::{Player, PlayerCamera};
 use crate::switches::switched_on;
 
 const MODEL: &str = "things/skimmer.glb";
@@ -25,11 +26,34 @@ const SLACK: f32 = 1.5;
 const DRAWN_UP: f32 = 0.27;
 /// How fast the fan turns at full power, radians a second: thirteen blades, faster would seem to stand still at sixty pictures.
 const SPINS: f32 = 11.0;
-/// Her lamp: how strong, how far, how wide, and how far it is tipped down.
-const LAMP: f32 = 3.2e6;
+/// Her lamp: how strong in candela, how far, how wide, and how far it is tipped down: from her bow its middle meets level ground
+/// and sea some twenty metres ahead.
+const LAMP: f32 = 2.5e6;
 const REACHES: f32 = 70.0;
-const CONE: [f32; 2] = [0.12, 0.42];
-const TIPPED: f32 = 0.11;
+const CONE: [f32; 2] = [0.08, 0.25];
+const TIPPED: f32 = 0.055;
+const WARM: Vec3 = Vec3::new(1.0, 0.80, 0.52);
+/// What something square in its way gets at most, in lux: a rock close in front would be a white disc.
+const SQUARE: f32 = 4000.0;
+/// The same light on the sea, which has its own shader: how strong as `Ocean::beam` counts, and where it has faded out.
+const ON_WATER: f32 = 1000.0;
+const FADES: f32 = 62.0;
+
+/// Her lamp as the sea has to be told of it, while it burns. There is room for one there, and the ship's gives way: nobody rides
+/// the one and flies the other.
+#[derive(Resource, Default)]
+pub(super) struct OnTheSea(pub Option<[Vec4; 3]>);
+
+/// How strong it may shine at what is `off` metres ahead and struck so `square`: 1 is a wall, near 0 sand that is only grazed.
+fn dimmed(off: f32, square: f32) -> f32 {
+    LAMP.min(SQUARE / square.clamp(0.05, 1.0) * off.max(2.0).powi(2))
+}
+
+/// Which way it shines: along her bow, but level however she pitches and leans, or its light would swing over the sea.
+fn shines(her: Quat) -> Quat {
+    let bow = (her * Vec3::NEG_Z).with_y(0.0).normalize_or(Vec3::NEG_Z);
+    Transform::default().looking_to(bow, Vec3::Y).rotation * Quat::from_rotation_x(-TIPPED)
+}
 
 /// Her model, until it is there; `None` after it came to nothing.
 #[derive(Default)]
@@ -48,6 +72,8 @@ struct Dressed {
     up: f32,
     shone: f32,
     afar: bool,
+    /// How strong her lamp may shine just now, in candela.
+    lamp: f32,
 }
 
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -67,7 +93,7 @@ pub struct SkimmerModelPlugin;
 
 impl Plugin for SkimmerModelPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (dress.run_if(switched_on("skimmer_model")), work).chain().in_set(crate::state::Playing));
+        app.init_resource::<OnTheSea>().add_systems(Update, (dress.run_if(switched_on("skimmer_model")), work).chain().in_set(crate::state::Playing));
     }
 }
 
@@ -149,7 +175,7 @@ fn dress(
             "Skim_Fan" => _ = commands.entity(object).insert(Part::Fan),
             "Skim_Skids" => _ = commands.entity(object).insert(Part::Skids),
             "Skim_Lamp" => {
-                let light = SpotLight { color: Color::linear_rgb(1.0, 0.80, 0.52), intensity: 0.0, range: REACHES, inner_angle: CONE[0], outer_angle: CONE[1], shadow_maps_enabled: false, ..default() };
+                let light = SpotLight { color: Color::linear_rgb(WARM.x, WARM.y, WARM.z), intensity: 0.0, range: REACHES, inner_angle: CONE[0], outer_angle: CONE[1], shadow_maps_enabled: false, ..default() };
                 commands.spawn((Part::Lamp, light, Transform::from_rotation(Quat::from_rotation_x(-TIPPED)), Visibility::Hidden, ChildOf(object)));
             }
             _ => {}
@@ -161,13 +187,16 @@ fn dress(
             // `Skim_Shade` throws the shadow for all of her.
             if name == "Skim_Shade" {
                 one.insert(SHADOW_ONLY);
+            } else if name == "Skim_Skids" {
+                // They throw their own, for they are drawn up: without it she seemed to float a hand above the sand.
+                one.insert((Seen { afar }, Visibility::Inherited));
             } else {
                 one.insert((Seen { afar }, if afar { Visibility::Hidden } else { Visibility::Inherited }, NotShadowCaster));
             }
         }
         todo.extend(node.children.iter().map(|c| (object, c.clone())));
     }
-    commands.entity(her).insert(Dressed { fire, turned: 0.0, up: 0.0, shone: 0.0, afar: false });
+    commands.entity(her).insert(Dressed { fire, turned: 0.0, up: 0.0, shone: 0.0, afar: false, lamp: LAMP });
 }
 
 /// How bright the fire in her nozzle is: `power` 0 to 1, `push` as in [`Nozzle`].
@@ -185,7 +214,10 @@ fn work(
     mut parts: Query<(&Part, &mut Transform, &mut Visibility, Option<&mut SpotLight>), Without<Seen>>,
     mut pieces: Query<(&Seen, &mut Visibility), Without<Part>>,
     mut painted: ResMut<Assets<Painted>>,
+    (space, player): (SpatialQuery, Option<Single<Entity, With<Player>>>),
+    mut sea: ResMut<OnTheSea>,
 ) {
+    sea.0 = None;
     let Some((her, at, mut is)) = hers.iter_mut().next() else { return };
     let Some((nozzle, _)) = nozzles.iter().find(|n| n.1.parent() == her) else { return };
     let (dt, power) = (time.delta_secs(), nozzle.power);
@@ -202,7 +234,7 @@ fn work(
     is.turned = (is.turned + SPINS * power * dt).rem_euclid(std::f32::consts::TAU);
     let lit = now.map_or(0.0, |n| n.lamps[0]) * power;
     let drawn = super::gait::smooth(0.0, 1.0, is.up);
-    for (part, to, mut shown, light) in &mut parts {
+    for (part, mut to, mut shown, light) in &mut parts {
         match part {
             Part::Fan => _ = to.map_unchanged(|t| &mut t.rotation).set_if_neq(Quat::from_rotation_z(is.turned)),
             Part::Skids => {
@@ -211,9 +243,21 @@ fn work(
             }
             Part::Lamp => {
                 shown.set_if_neq(if lit > 0.02 { Visibility::Inherited } else { Visibility::Hidden });
-                if let Some(light) = light {
-                    _ = light.map_unchanged(|l| &mut l.intensity).set_if_neq(if lit > 0.02 { LAMP * lit } else { 0.0 });
+                if lit <= 0.02 {
+                    continue;
                 }
+                let turn = shines(at.rotation());
+                to.rotation = at.rotation().inverse() * turn;
+                let (from, way) = (at.transform_point(BULB), Dir3::new(turn * Vec3::NEG_Z).unwrap_or(Dir3::NEG_Z));
+                let filter = SpatialQueryFilter::from_excluded_entities(player.iter().map(|p| **p)).with_mask(LayerMask::DEFAULT);
+                let may = space.cast_ray(from, way, REACHES, true, &filter).map_or(LAMP, |h| dimmed(h.distance, h.normal.dot(*way).abs()));
+                // Dims quickly, comes back slowly: rocks passing in front do not make it flicker.
+                let quick = if may < is.lamp { 14.0 } else { 2.0 };
+                is.lamp += (may - is.lamp) * (1.0 - (-quick * dt).exp());
+                if let Some(mut light) = light {
+                    light.intensity = 4.0 * std::f32::consts::PI * is.lamp * lit;
+                }
+                sea.0 = Some([from.extend(ON_WATER * lit * is.lamp / LAMP), way.extend(CONE[1].cos()), WARM.extend(FADES)]);
             }
         }
     }
@@ -227,6 +271,8 @@ fn work(
     }
 }
 
+/// Where the bulb is, in her own space: the model's `Skim_Lamp`.
+const BULB: Vec3 = Vec3::new(0.0, 0.548, -2.455);
 /// Where the node of the skids is, as she stands.
 const HANGS: f32 = 0.30;
 
@@ -256,7 +302,27 @@ mod tests {
         for name in ["Skim_Hull", "Skim_Plain_Hull", "Skim_Fan", "Skim_Glow", "Skim_Screen", "Skim_Shade"] {
             assert!(node(name).1["mesh"].is_u64(), "{name} has no shape");
         }
-        node("Skim_Lamp");
+        assert!(node("Skim_Lamp").0.distance(BULB) < 1e-3);
+    }
+
+    #[test]
+    fn her_lamp_lies_on_the_sea_ahead_however_she_pitches() {
+        for (nose, roll) in [(0.0, 0.0), (0.3, 0.0), (-0.2, 0.4)] {
+            let way = shines(Quat::from_euler(EulerRot::YXZ, 0.7, nose, roll)) * Vec3::NEG_Z;
+            // From where the bulb is as she hovers, 1.1 m up.
+            let lands = way.with_y(0.0).length() / -way.y * 1.1;
+            assert!((15.0..30.0).contains(&lands), "{lands} m ahead");
+            let bow = Quat::from_rotation_y(0.7) * Vec3::NEG_Z;
+            assert!(way.with_y(0.0).normalize().dot(bow) > 0.98);
+        }
+    }
+
+    #[test]
+    fn a_rock_in_front_does_not_burn_white() {
+        assert!(dimmed(20.0, 0.055) == LAMP);
+        for off in [2.0, 6.0, 15.0] {
+            assert!(dimmed(off, 1.0) / (off * off) <= SQUARE + 0.1);
+        }
     }
 
     /// Bevy finds two queries that want the same thing only when the system is first made ready, in the game.
