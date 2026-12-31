@@ -288,7 +288,7 @@ pub enum ToUi {
     /// The next `wave` has its crest at the nearest shore in `wave_due` seconds; 1 is an ordinary one. `gale`: how rough the sea is.
     Air { facing: [f32; 3], sea: f32, sea_way: [f32; 3], sea_wide: f32, fall: f32, fall_way: [f32; 3], brook: f32, brook_way: [f32; 3], brook_wide: f32, fire: f32, fire_way: [f32; 3], pan: f32, wind: f32, grass: f32, crickets: f32, indoors: f32, rain: f32, roof: f32, wave_due: f32, wave: f32, gale: f32 },
     /// A lasting sound of one place, twenty times a second while it is to be heard, and once with `gain` 0 when it is not
-    /// any more: `forge`, `hull`, `lab`, `portal`, `coals`. `hollow` is no sound: it says how much rock answers all others.
+    /// any more: `forge`, `hull`, `lab`, `portal`, `coals`, `crystal`. `hollow` is no sound: it says how much rock answers all others.
     Hum { what: &'static str, gain: f32, way: [f32; 3] },
     /// The ears are `deep` metres under the water that is drawn, waves and all; above it 0. Said as they go in and come out, and ten times
     /// a second while they are in. `pull`: one's arms just began to pull so hard; `swims`: one swims there and sits in no ship.

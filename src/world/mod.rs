@@ -51,6 +51,7 @@ pub mod flight;
 mod footprints;
 mod geometry;
 mod glass;
+mod ice;
 mod glow;
 pub mod grass;
 mod grove;
@@ -169,6 +170,7 @@ pub mod wood;
 mod yard;
 pub mod course;
 mod course_time;
+mod crystal;
 mod hop;
 pub mod worn_lamp;
 
@@ -213,6 +215,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(footprints::FootprintsPlugin);
         app.add_plugins(geometry::GeometryPlugin);
         app.add_plugins(glass::GlassPlugin);
+        app.add_plugins(ice::IcePlugin);
         app.add_plugins(glow::GlowPlugin);
         app.add_plugins(lightning::LightningPlugin);
         #[cfg(not(target_arch = "wasm32"))]
@@ -264,7 +267,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin, glow_worms::GlowWormsPlugin));
-        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, (course::CoursePlugin, course_time::CourseTimePlugin, hop::HopPlugin), well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, (course::CoursePlugin, course_time::CourseTimePlugin, hop::HopPlugin, crystal::CrystalPlugin), well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
         app.add_plugins((cannon::CannonPlugin, dangers::DangersPlugin, milkshakes::MilkshakesPlugin));
         app.add_plugins((shots::ShotsPlugin, spells::SpellsPlugin, gusts::GustsPlugin));
         app.add_plugins(big_tent::BigTentPlugin);

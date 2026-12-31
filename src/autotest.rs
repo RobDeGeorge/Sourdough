@@ -177,6 +177,10 @@ struct Hold {
     look: Option<[f32; 2]>,
     /// Take a picture at the end, and call it this.
     shot: Option<String>,
+    /// This part goes on until one sits in or on something, E pressed every second: what one boards may be late.
+    aboard: bool,
+    /// And until all shaders are built: before a film.
+    ready: bool,
     /// All the while so many pictures a second, as jpg: a film, with `MINDTIDE_STEADY=1` at an even pace.
     film: f32,
     /// What she must then be on: `Air`, `Ground`, `Water`; or `Walk`: out of her.
@@ -912,7 +916,8 @@ fn drive(
         run.strides.push(time.delta_secs() * 1000.0);
         intent.travel = Vec3::new(hold.turn, hold.rise, hold.ahead);
         intent.sprint = hold.hurry;
-        intent.interact = first && hold.board;
+        let each = |s: f32| (run.rowing / s).floor() != ((run.rowing - time.delta_secs()) / s).floor();
+        intent.interact = first && hold.board || hold.aboard && *mode != MoveMode::Ride && each(1.0);
         intent.change_view = first && hold.view;
         intent.light = first && hold.light;
         commands.insert_resource(Watched(hold.watch.map(Vec3::from)));
@@ -938,8 +943,13 @@ fn drive(
             let shot = picture.as_ref().map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
             commands.spawn(shot).observe(save_to_disk(format!("{dir}/{:02}-{:02}-{nth:03}.jpg", run.index, run.passed)));
         }
-        if run.rowing < hold.seconds {
+        // Not for ever, or a fault in boarding would never be told.
+        if run.rowing < hold.seconds || hold.aboard && *mode != MoveMode::Ride && run.rowing < 120.0 || hold.ready && unbuilt(&mut run.waited) {
             return;
+        }
+        if hold.aboard && *mode != MoveMode::Ride {
+            println!("FAIL  {}: never got aboard", leg.name);
+            run.failures += 1;
         }
         let Ok(ship) = ships.single_mut() else {
             println!("FAIL  there is no ship");

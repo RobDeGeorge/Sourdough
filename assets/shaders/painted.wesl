@@ -17,7 +17,7 @@ import bevy_pbr::render::pbr_types::PbrInput;
 import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow, fetch_spot_shadow};
 import bevy_pbr::render::pbr_lighting::F_AB;
 import super::skin::{DARK, Flesh, hollow, skin_by, skin_by_lamp, skin_by_sun, skin_here};
-import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
+import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, gem_light, gem_mirror, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 
@@ -160,6 +160,15 @@ const HALL_LAMP_2: vec3<f32> = vec3<f32>(-2.5, 1.95, -6.0);
 fn hall_lamp(to: vec3<f32>, n: vec3<f32>) -> f32 {
     let d2 = dot(to, to);
     return max(0.25 + 0.75 * dot(n, to) * inverseSqrt(d2 + 0.0001), 0.0) / (d2 + 0.5);
+}
+// The slits in its stove's door, and the way they look: blender/tent_hall.py. Its light goes into the hall before it, hardly behind.
+const HALL_STOVE: vec3<f32> = vec3<f32>(2.98, 0.47, -7.25);
+const HALL_STOVE_LOOKS: vec3<f32> = vec3<f32>(-0.876, 0.0, 0.482);
+fn hall_stove(to: vec3<f32>, n: vec3<f32>) -> f32 {
+    let d2 = dot(to, to);
+    let way = to * inverseSqrt(d2 + 0.0001);
+    let ahead = 0.10 + 0.90 * smoothstep(-0.25, 0.65, -dot(way, HALL_STOVE_LOOKS));
+    return ahead * max(0.18 + 0.82 * dot(n, way), 0.0) / (d2 + 0.30);
 }
 const CELLAR_LAMP: vec3<f32> = vec3<f32>(-1.45, -2.4, 0.96);
 const CELLAR_HATCH: f32 = 1.2;
@@ -1994,7 +2003,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // as a root, a quarter of it. The paint came multiplied with that.
             let root = max(in.color.rgb, vec3<f32>(0.02));
             pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb / root, 1.0);
-            kept = pbr.material.base_color.rgb * root * root * 4.0 * LAB_LIGHT;
+            kept = pbr.material.base_color.rgb * (root * root * 4.0 * LAB_LIGHT + gem_light(in.world_position.xyz, pbr.N));
         }
     }
 
@@ -2673,6 +2682,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
         }
         var fill: vec3<f32>;
+        // How much of the sky gets here: less in the laboratory's hall, which is no room of `indoors`.
+        var sky_gets = 1.0;
         if indoors == 6 {
             // Under the ground no sky comes in: only what the rock gives back of the lamp there, and less where it is hollow.
             let from_lamp = from_hatch(p) - CELLAR_LAMP;
@@ -2693,6 +2704,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let q = p + vec3<f32>(air.origin.x, 0.0, air.origin.z) - vec3<f32>(0.5 * (air.tent[0].x + air.tent[1].x), air.tent[0].y + 0.3, air.tent[1].z - 0.1);
                 let lamps = hall_lamp(HALL_LAMP_0 - q, pbr.N) + hall_lamp(HALL_LAMP_1 - q, pbr.N) + hall_lamp(HALL_LAMP_2 - q, pbr.N);
                 fill = vec3<f32>(1.0, 0.68, 0.38) * HALL_BACK * (0.07 * (1.0 - 0.25 * pbr.N.y) + 2.6 * lamps) * min(open.x * 1.4, 1.0) * left;
+                fill += vec3<f32>(1.0, 0.40, 0.12) * (HALL_BACK * 1.5 * (1.0 + 0.07 * sin(globals.time * 3.1) + 0.06 * sin(globals.time * 7.3 + 1.0) + 0.04 * sin(globals.time * 13.7)) * hall_stove(HALL_STOVE - q, pbr.N)) * min(open.x * 1.4, 1.0) * left;
             }
             // And what falls in at the open hatch, straight down for the most part.
             let up = -from_hatch(p);
@@ -2722,7 +2734,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // of the sky it gets what the door and the glass let in. The walls have theirs kept: `kept`.
             if special() != 12.0 && sort() != 1.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 {
                 let hall = in_hall(p);
-                if hall.x > 0.0 { fill = mix(fill, HALL_LIGHT * (0.95 + 0.30 * pbr.N.y) * left + fill * mix(0.08, 0.45, hall.y * hall.y), hall.x); }
+                if hall.x > 0.0 {
+                    let through_door = mix(0.08, 0.45, hall.y * hall.y);
+                    fill = mix(fill, HALL_LIGHT * (0.95 + 0.30 * pbr.N.y) * left + fill * through_door + gem_light(p, pbr.N), hall.x);
+                    sky_gets = mix(1.0, through_door, hall.x);
+                    if pbr.material.metallic > 0.5 { kept += pbr.material.base_color.rgb * gem_mirror(p, reflect(-pbr.V, pbr.N)) * hall.x; }
+                }
             }
         }
         @if(!MULLEIN)
@@ -2777,7 +2794,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             mirror = sky_with(reflect(-pbr.V, pbr.N), select(0.0, 1.0, wet_shine > 0.0 || film > 0.0 || puddle > 0.0));
         }
         @if(!MULLEIN)
-        if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + max(wet_shine, film) * (0.05 + graze * 0.8)), out.color.a); }
+        if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * sky_gets * (graze * 0.10 + max(wet_shine, film) * (0.05 + graze * 0.8)), out.color.a); }
         if puddle > 0.0 {
             // Water: the colour of the sky it lies under, the more so the flatter one looks.
             let gives = 0.02 + 0.98 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 5.0);

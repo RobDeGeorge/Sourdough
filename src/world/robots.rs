@@ -138,7 +138,7 @@ impl Plugin for RobotsPlugin {
                 Update,
                 (find_bays, stand.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), lift.after(super::tiles::brush::paint), glow).chain(),
             )
-            .add_systems(FixedUpdate, (hit, mend, step).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (hit, shoved, mend, step).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -609,6 +609,27 @@ fn hit(
     }
 }
 
+/// The wind of a spell (`gusts.rs`) hurts nothing: it throws the chest back, the head and the arms after it, and the whole a step.
+fn shoved(mut wind: MessageReader<super::gusts::Shoved>, whose: Query<&Belongs>, mut robots: Query<&mut Robot>) {
+    for by in wind.read() {
+        let Ok(&Belongs { robot, part: CHEST }) = whose.get(by.body) else { continue };
+        let Ok(mut robot) = robots.get_mut(robot) else { continue };
+        if robot.fallen {
+            continue;
+        }
+        let push = (robot.stands.rotation.inverse() * by.push).with_y(0.0);
+        // What stands on its joint leans the way it is pushed, what hangs from it swings there.
+        let over = Vec3::Y.cross(push);
+        for (part, much) in [(CHEST, 6.5), (HEAD, 4.0), (9, -7.0), (12, -5.0)] {
+            if robot.parts[part].hold == Hold::Fast {
+                robot.parts[part].speed += over * much;
+            }
+        }
+        robot.quiet = 0.0;
+        robot.pace += push * 1.5 - Vec3::Y * 0.3 * push.length();
+    }
+}
+
 /// Left in peace for long enough, all that came off goes back to its place, from the feet up.
 fn mend(mut commands: Commands, time: Res<Time>, bodies: Query<&Transform, With<Belongs>>, mut robots: Query<&mut Robot>) {
     for mut robot in &mut robots {
@@ -843,8 +864,8 @@ mod tests {
     /// One robot on a floor, of the real model's joints but with small boxes for bodies, and an eye beside it.
     fn yard() -> (App, Entity) {
         let mut app = world([]);
-        app.add_message::<super::super::shots::Chilled>().add_message::<Struck>().add_message::<Burst>().add_message::<ToUi>().init_resource::<Practice>().init_resource::<Switches>();
-        app.add_systems(FixedUpdate, (hit, mend, step).chain());
+        app.add_message::<super::super::gusts::Shoved>().add_message::<super::super::shots::Chilled>().add_message::<Struck>().add_message::<Burst>().add_message::<ToUi>().init_resource::<Practice>().init_resource::<Switches>();
+        app.add_systems(FixedUpdate, (hit, shoved, mend, step).chain());
         app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(0.0, 1.7, -4.0)));
         let mut rest = rest();
         for (part, at) in [(CHEST, [0.0, 0.945, 0.1]), (HEAD, [0.0, 1.505, -0.02]), (FURNACE, [0.0, 1.285, -0.015]), (DOOR, [-0.08, 1.29, -0.196]), (9, [-0.365, 1.53, -0.02]), (10, [-0.405, 1.155, 0.03]), (11, [-0.375, 0.8, -0.165])] {
@@ -896,6 +917,24 @@ mod tests {
         after(&mut app, 4.0);
         assert!(off(&app, robot).is_empty());
         assert!(app.world().get::<Robot>(robot).unwrap().parts[CHEST].bend.length() < 0.02, "and it stands still again");
+    }
+
+    #[test]
+    fn a_gust_throws_its_chest_back_and_hurts_nothing() {
+        let (mut app, robot) = yard();
+        let chest = app.world().get::<Robot>(robot).unwrap().parts[CHEST].body;
+        let was = app.world().get::<Transform>(app.world().get::<Robot>(robot).unwrap().parts[HEAD].body).unwrap().translation;
+        // It looks towards -Z; the wind comes from there.
+        app.world_mut().write_message(super::super::gusts::Shoved { body: chest, push: Vec3::Z * 0.8 });
+        let mut most = 0.0_f32;
+        for _ in 0..24 {
+            app.update();
+            most = most.max(app.world().get::<Transform>(app.world().get::<Robot>(robot).unwrap().parts[HEAD].body).unwrap().translation.z - was.z);
+        }
+        assert!((0.15..0.6).contains(&most), "its head goes back {most} m");
+        after(&mut app, 4.0);
+        let r = app.world().get::<Robot>(robot).unwrap();
+        assert!(r.parts[CHEST].bend.length() < 0.02 && r.parts.iter().all(|p| p.hurt == 0.0));
     }
 
     #[test]

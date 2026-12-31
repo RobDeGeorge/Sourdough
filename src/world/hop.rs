@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use super::beam::BeamMaterial;
 use super::hearing::of_a_gun;
 use super::in_hand::{Carried, Glows, Place, pieces};
-use super::painted::Painted;
+use super::painted::{Painted, dressed};
 use super::portal::Way;
 use super::see_through::Portals;
 use super::swing::{Heft, Pose, SWORD, Sway};
@@ -195,7 +195,7 @@ fn stands(
     time: Res<Time>,
     named: Query<(&Name, &GlobalTransform), Without<Carried>>,
     mut glass: Query<(&mut Carried, &mut Glass, &mut Transform)>,
-    (mut meshes, mut looks): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    (mut meshes, mut painted, area): (ResMut<Assets<Mesh>>, ResMut<Assets<Painted>>, Res<CurrentArea>),
     mut asks: Local<f32>,
 ) {
     for (mut carried, mut glass, mut at) in &mut glass {
@@ -222,16 +222,25 @@ fn stands(
         // The other two hang so high over the floor.
         const OVER: f32 = 1.22;
         const TALL: f32 = 1.06;
-        let white = looks.add(StandardMaterial { base_color: Color::linear_rgb(0.55, 0.57, 0.60), perceptual_roughness: 0.5, ..default() });
+        // Painted, or the light of the hall, which is no lamp of the engine, would pass it by.
+        let dark = painted.add(dressed("Hop_Glass_Stand", StandardMaterial { base_color: Color::linear_rgb(0.060, 0.066, 0.074), perceptual_roughness: 0.42, ..default() }, &area));
+        let mut rim = dressed("Hop_Glass_Rim", StandardMaterial { base_color: Color::BLACK, emissive: LinearRgba::rgb(0.45, 1.35, 1.60), emissive_exposure_weight: 0.0, ..default() }, &area);
+        rim.extension.surface.by_itself();
+        let rim = painted.add(rim);
         commands.spawn((
             (InArea, Layer::Things),
             Name::new("Hop_Glass_Stand"),
             Switch::new("hop_glass"),
             Mesh3d(meshes.add(ConicalFrustum { radius_top: 0.13, radius_bottom: 0.20, height: TALL })),
-            MeshMaterial3d(white),
+            MeshMaterial3d(dark),
             Transform::from_translation(place.translation - Vec3::Y * (OVER - TALL * 0.5)),
             RigidBody::Static,
             Collider::cylinder(0.18, TALL),
+            // Light runs round its top and round its foot, as with the other two.
+            children![
+                (Mesh3d(meshes.add(Torus { minor_radius: 0.007, major_radius: 0.128 })), MeshMaterial3d(rim.clone()), Transform::from_xyz(0.0, TALL * 0.5, 0.0), NotShadowCaster),
+                (Mesh3d(meshes.add(Torus { minor_radius: 0.009, major_radius: 0.204 })), MeshMaterial3d(rim), Transform::from_xyz(0.0, 0.009 - TALL * 0.5, 0.0), NotShadowCaster),
+            ],
         ));
     }
 }

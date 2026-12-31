@@ -261,7 +261,8 @@ fn close_the_loop(d: &mut [f32], n: usize) {
 
 /// What hums in one place, how loud it is close by, and whether the walls let it through as it is: that is so for what is
 /// in the same room as whoever hears it.
-pub const HUMS: [(&str, f32, bool); 5] = [("forge", 0.30, true), ("coals", 0.16, true), ("hull", 0.40, false), ("lab", 0.16, true), ("portal", 0.13, true)];
+pub const HUMS: [(&str, f32, bool); 6] = [("forge", 0.30, true), ("coals", 0.16, true), ("hull", 0.40, false), ("lab", 0.16, true), ("portal", 0.13, true),
+    ("crystal", 0.17, true)];
 
 /// How loud the pan is with one's nose in it: over the fire where the fire has least, from 3000 up.
 const PAN: f32 = 1.8;
@@ -832,6 +833,18 @@ impl<C: BaseAudioContext> Synth<C> {
                     self.drone(f, g, &to);
                 }
                 self.blow(true, 0.9, Bandpass, 480.0, 0.5, 0.22, &to);
+            }
+            // The great crystal (note 130): two deep notes a hair apart, so that it turns over slowly, their fifth and octave, a
+            // fifth over the mains of the hall so that they agree; and high above, thin as a rim of glass one strokes, notes
+            // that come and go each by itself. Those are heard only close by: `hum` takes the top off what is further away.
+            "crystal" => {
+                for (f, g) in [(90.0, 0.34), (90.23, 0.24), (134.9, 0.13), (180.1, 0.10), (270.4, 0.05)] {
+                    self.drone(f, g, &to);
+                }
+                for (f, low, high, slow) in [(1080.6, 0.020, 0.080, 2.6), (1621.3, 0.012, 0.050, 3.7), (2432.0, 0.004, 0.028, 3.1)] {
+                    let v = self.drone(f, low, &to);
+                    self.wander(&v, low, high, slow);
+                }
             }
             // Three low notes that never quite agree, and a thin shimmer that wanders over them.
             "portal" => {
@@ -1912,6 +1925,42 @@ mod tests {
             .collect();
         assert!(left.is_empty(), "{} of {} never end, or never began: {left:?}", left.len(), played.len());
     }
+    /// Note 130: the great crystal hums deep, under the hall's own hum but not lost in it, with glass over it only close by, and nothing
+    /// is heard of it from across the hall.
+    #[test]
+    fn the_crystal_hums_deep_and_glassy_close_by() {
+        const RATE: f32 = 48000.0;
+        // How loud from 2 s on, and of that what is over 900 Hz, in dB.
+        let heard = |what: &'static str, gain: f32| {
+            let mut s = Synth::new(OfflineAudioContext::new(2, (RATE * 12.0) as usize, RATE), 4242);
+            s.set_volume(1.0);
+            for n in 0..240 {
+                s.tick(n as f64 * 0.05);
+                s.hum(what, gain, [0.0, 0.0, -1.0]);
+            }
+            let made = s.ctx.start_rendering_sync();
+            let all = &made.get_channel_data(0)[(RATE * 2.0) as usize..];
+            let (mut top, mut low) = (0.0f32, [0.0f32; 3]);
+            for x in all {
+                let mut x = *x;
+                for l in &mut low {
+                    *l += (x - *l) * (1.0 - (-std::f32::consts::TAU * 900.0 / RATE).exp());
+                    x -= *l;
+                }
+                top += x * x;
+            }
+            let db = |sum: f32| 10.0 * (sum / all.len() as f32 + 1e-14).log10();
+            [db(all.iter().map(|x| x * x).sum()), db(top)]
+        };
+        // As `hum_heard` has it with a reach of 1.2 m, at 1, 3 and 6 m.
+        let [near, off, far] = [0.59, 0.138, 0.010].map(|g| heard("crystal", g));
+        let hall = heard("lab", 1.0);
+        println!("crystal at 1 m {near:.1?}, 3 m {off:.1?}, 6 m {far:.1?}; the hall {hall:.1?} dB, whole and over 900 Hz");
+        assert!(near[0] > hall[0] - 10.0 && near[0] < hall[0] + 6.0, "too loud or lost beside the hall's hum");
+        assert!((15.0..40.0).contains(&(near[0] - near[1])), "deep, with a little glass");
+        assert!(far[0] < near[0] - 25.0, "it stays by its foot");
+    }
+
     /// Note 121: whatever sounds, ours or the engine's, a bed or a blow, goes through the water over one's ears. Whoever joins something
     /// to the graph anew and leads it past the water fails here.
     #[test]

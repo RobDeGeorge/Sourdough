@@ -14,11 +14,11 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::hearing::happens;
+use super::ice::Ice;
 use super::layers::Layer;
-use super::painted::Painted;
 use super::see_through::Portals;
 use super::water::Sea;
-use super::{Blow, Burst, By, Dust, Fumes, Ignite, Splash, Struck, pseudo_rand, rifle};
+use super::{Blow, Burst, By, Dust, Fumes, Ignite, Splash, Spray, Struck, pseudo_rand, rifle};
 use crate::area::{CurrentArea, InArea};
 use crate::feel::Feel;
 use crate::health::{Harm, Health, Kind};
@@ -77,12 +77,14 @@ pub struct Shot {
     pub passes: Option<&'static str>,
 }
 
-/// So many stick at once, and the oldest makes room; for so many seconds a robot is slow after one; and so deep they go in, in metres.
+/// So many stick at once, and the oldest makes room; for so many seconds a robot is slow after one; and so much of their length goes in.
 const STUCK: usize = 12;
 const COLD: f32 = 4.0;
-const DEEP: f32 = 0.12;
+const DEEP: f32 = 0.28;
 /// Seconds in which it melts away at the end.
 const MELTS: f32 = 2.5;
+/// So wide is the frost round it, in metres.
+const FROSTED: f32 = 0.24;
 
 /// So many bodies round a burst feel it as a blow.
 const NEAREST: usize = 5;
@@ -178,7 +180,10 @@ pub struct Kit {
     /// What burning ones have besides: the tongues they draw after them.
     pub tongues: Handle<StandardMaterial>,
     /// A spike of ice, one long and one thick, its point to +Y.
-    ice: (Handle<Mesh>, Handle<Painted>),
+    pub ice: (Handle<Mesh>, Handle<Ice>),
+    /// Its paint once it has struck, with less light of its own, and the frost round it, drawn on `sheet`.
+    struck: Handle<Ice>,
+    frost: Handle<StandardMaterial>,
 }
 
 /// A spike has hit something and stays in it.
@@ -186,6 +191,8 @@ pub struct Kit {
 struct Sticks {
     on: Entity,
     at: Transform,
+    /// Which way the ground, or whatever it is, looks there.
+    out: Vec3,
     /// Seconds.
     stays: f32,
 }
@@ -197,9 +204,13 @@ pub struct Chilled {
     pub seconds: f32,
 }
 
-/// One that sticks: how long it still does, and its size.
+/// One that sticks: how long it still does, and how it stood at first.
 #[derive(Component)]
-struct Stuck(f32, Vec3);
+struct Stuck(f32, Transform);
+
+/// The frost where one went in, and how long it lies.
+#[derive(Component)]
+struct Frost(f32);
 
 /// A sheet that always turns its face to the eye: all round, or about the way its parent points (its Y).
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
@@ -319,36 +330,99 @@ fn spike(look: &Look) -> Vec3 {
     Vec3::new(look.core.2 * 2.0, look.long, look.core.2 * 2.0)
 }
 
-/// Six-sided and flat on every side, thickest near its back: a long point before that, a short blunt end behind.
-fn crystal() -> Mesh {
-    let rings = [(0.35, -0.5), (1.0, -0.26), (0.80, 0.08), (0.0, 0.5)];
-    let (mut points, mut normals, mut uvs) = (vec![], vec![], vec![]);
-    let corner = |k: usize, (r, y): (f32, f32)| {
-        let turn = (k % 6) as f32 / 6.0 * std::f32::consts::TAU;
-        // No two sides are quite as wide.
-        let r = r * [1.0, 0.86, 1.05, 0.92, 1.0, 0.80][k % 6];
-        Vec3::new(turn.cos() * r, y, turn.sin() * r)
-    };
-    let mut face = |a: Vec3, b: Vec3, c: Vec3| {
+/// Crystals cut into one mesh. Where a side is on the paint says how far it is to its edges: `ice.wesl`.
+#[derive(Default)]
+struct Cut {
+    points: Vec<Vec3>,
+    normals: Vec<Vec3>,
+    uvs: Vec<[f32; 2]>,
+}
+
+impl Cut {
+    fn side(&mut self, corners: [(Vec3, [f32; 2]); 3]) {
+        let [a, b, c] = corners.map(|c| c.0);
         let Ok(normal) = Dir3::new((b - a).cross(c - a)) else { return };
-        for p in [a, b, c] {
-            points.push(p);
-            normals.push(*normal);
-            uvs.push([p.x + p.z, p.y]);
-        }
-    };
-    for k in 0..6 {
-        face(Vec3::Y * rings[0].1, corner(k, rings[0]), corner(k + 1, rings[0]));
-        for pair in rings.windows(2) {
-            let [a, b, c, d] = [corner(k, pair[0]), corner(k + 1, pair[0]), corner(k + 1, pair[1]), corner(k, pair[1])];
-            face(a, d, b);
-            face(b, d, c);
+        for (p, uv) in corners {
+            self.points.push(p);
+            self.normals.push(*normal);
+            self.uvs.push(uv);
         }
     }
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+
+    /// Six-sided and flat on every side, thickest near its back: a long point before that, a short blunt end behind.
+    fn crystal(&mut self) {
+        let rings = [(0.35, -0.5), (1.0, -0.26), (0.80, 0.08), (0.0, 0.5)];
+        let corner = |k: usize, (r, y): (f32, f32)| {
+            let turn = (k % 6) as f32 / 6.0 * std::f32::consts::TAU;
+            // No two sides are quite as wide.
+            let r = r * [1.0, 0.86, 1.05, 0.92, 1.0, 0.80][k % 6];
+            Vec3::new(turn.cos() * r, y, turn.sin() * r)
+        };
+        // The left half of the paint is for sides with four corners, the right one for those with three.
+        let three = [[0.51, 0.0], [0.99, 0.0], [0.75, 1.0]];
+        for k in 0..6 {
+            // Its back is one flat side: only the outer edge of this third of it is a real one.
+            let cap = [[0.75, 0.0], [0.75, 0.0], [0.75, 0.5]];
+            self.side([(corner(k, rings[0]), cap[0]), (corner(k + 1, rings[0]), cap[1]), (Vec3::Y * rings[0].1, cap[2])]);
+            for pair in rings.windows(2) {
+                let [a, b, c, d] = [corner(k, pair[0]), corner(k + 1, pair[0]), corner(k + 1, pair[1]), corner(k, pair[1])];
+                if pair[1].0 == 0.0 {
+                    self.side([(a, three[0]), (d, three[2]), (b, three[1])]);
+                    continue;
+                }
+                let four = [[0.01, 0.0], [0.49, 0.0], [0.49, 1.0], [0.01, 1.0]];
+                self.side([(a, four[0]), (d, four[3]), (b, four[1])]);
+                self.side([(b, four[1]), (d, four[3]), (c, four[2])]);
+            }
+        }
+    }
+
+    fn mesh(self) -> Mesh {
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
+    }
+}
+
+fn crystal() -> Cut {
+    let mut cut = Cut::default();
+    cut.crystal();
+    cut
+}
+
+/// Where a spike so long goes into what it struck, from its middle.
+fn enters(long: f32) -> f32 {
+    long * (0.5 - DEEP)
+}
+
+/// Where it goes in, frost covers what it struck: a white patch, ragged at its border, thinner outwards.
+fn frost(p: Vec2) -> f32 {
+    let far = p.length() + 0.55 * (ragged(p * 3.2 + 3.0) - 0.5);
+    let t = ((0.86 - far) / 0.34).clamp(0.0, 1.0);
+    // Never up to the end of the sheet.
+    t * (0.70 + 0.30 * ragged(p * 11.0)) * ((1.0 - p.length()) / 0.08).clamp(0.0, 1.0)
+}
+
+fn frost_paint(images: &mut Assets<Image>) -> StandardMaterial {
+    StandardMaterial {
+        base_color: Color::linear_rgb(0.86, 0.94, 1.0),
+        base_color_texture: Some(images.add(covers(frost))),
+        emissive: LinearRgba::rgb(0.035, 0.05, 0.06),
+        emissive_exposure_weight: 0.0,
+        perceptual_roughness: 0.75,
+        alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
+        ..default()
+    }
+}
+
+/// White everywhere, and as thick as `much` says at each place from -1 to 1.
+fn covers(much: fn(Vec2) -> f32) -> Image {
+    const SIZE: u32 = 64;
+    let at = |i: u32| (i as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0;
+    let dots = (0..SIZE * SIZE).flat_map(|i| [255, 255, 255, (much(Vec2::new(at(i % SIZE), at(i / SIZE))).clamp(0.0, 1.0) * 255.0).round() as u8]).collect();
+    Image::new(Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 }, TextureDimension::D2, dots, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
 }
 
 /// Spikes stay where they hit; on what moves they go along, and with what breaks they are gone.
@@ -363,23 +437,56 @@ fn stick(mut commands: Commands, kit: Option<Res<Kit>>, mut new: MessageReader<S
         }
         let still = kinds.get(bodies.get(it.on).map_or(it.on, |c| c.body)).is_ok_and(|k| k.is_static());
         let at = if still { it.at } else { GlobalTransform::from(it.at).reparented_to(place) };
-        let mut spike = commands.spawn(((InArea, Layer::Things), Name::new("Ice_Spike"), Stuck(it.stays, at.scale), Mesh3d(kit.ice.0.clone()), MeshMaterial3d(kit.ice.1.clone()), NotShadowCaster, at));
+        let mut spike = commands.spawn(((InArea, Layer::Things), Name::new("Ice_Spike"), Stuck(it.stays, at), Mesh3d(kit.ice.0.clone()), MeshMaterial3d(kit.struck.clone()), NotShadowCaster, at));
         if !still {
             spike.insert(ChildOf(it.on));
         }
+        let spike = spike.id();
+        // Flat on what was struck, a hair above it.
+        let lies = it.at.transform_point(Vec3::Y * enters(1.0)) + it.out * 0.006;
+        let lies = Transform::from_translation(lies).with_rotation(Quat::from_rotation_arc(Vec3::Z, it.out.normalize_or(Vec3::Y))).with_scale(Vec3::splat(FROSTED));
+        let lies = if still { lies } else { GlobalTransform::from(lies).reparented_to(place) };
+        let mut frost = commands.spawn(((InArea, Layer::Things), Name::new("Ice_Frost"), Frost(it.stays + 1.0), Mesh3d(kit.sheet.clone()), MeshMaterial3d(kit.frost.clone()), NotShadowCaster, lies));
+        if !still {
+            frost.insert(ChildOf(it.on));
+        }
         // Only those that are there already make room.
-        old.insert(0, (it.stays, spike.id()));
+        old.insert(0, (it.stays, spike));
     }
 }
 
-fn melt(mut commands: Commands, time: Res<Time>, mut stuck: Query<(Entity, &mut Stuck, &mut Transform)>) {
-    for (one, mut it, mut at) in &mut stuck {
-        it.0 -= time.delta_secs();
+/// It ends where it struck, and now and then a drop falls from it.
+fn melt(mut commands: Commands, time: Res<Time>, mut stuck: Query<(Entity, &mut Stuck, &mut Transform, &GlobalTransform)>, mut drops: MessageWriter<Spray>) {
+    let dt = time.delta_secs();
+    for (one, mut it, mut at, there) in &mut stuck {
+        let was = it.0;
+        it.0 -= dt;
+        // Each at moments of its own, more of them at the end.
+        let every = if it.0 < MELTS { 0.45 } else { 1.7 };
+        let own = one.to_bits() as u32 as f32 * 0.37;
+        if ((was + own) / every).floor() != ((it.0 + own) / every).floor() {
+            drops.write(Spray { at: there.transform_point(Vec3::Y * -0.1), push: Vec3::NEG_Y * 0.1, drops: 1, wide: 0.01, mist: 0.0 });
+        }
         if it.0 <= 0.0 {
             commands.entity(one).try_despawn();
         } else if it.0 < MELTS {
             let k = it.0 / MELTS;
-            at.scale = it.1 * Vec3::new(k.sqrt(), 0.35 + 0.65 * k, k.sqrt());
+            let high = 0.35 + 0.65 * k;
+            at.scale = it.1.scale * Vec3::new(k.sqrt(), high, k.sqrt());
+            // It draws back to where it went in, or its point would come out into the air.
+            at.translation = it.1.translation + it.1.rotation * Vec3::Y * enters(it.1.scale.y) * (1.0 - high);
+        }
+    }
+}
+
+/// The frost outlasts its spike a little, and shrinks away.
+fn thaw(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut Frost, &mut Transform)>) {
+    for (one, mut left, mut at) in &mut all {
+        left.0 -= time.delta_secs();
+        if left.0 <= 0.0 {
+            commands.entity(one).try_despawn();
+        } else if left.0 < MELTS {
+            at.scale = Vec3::splat(FROSTED * (left.0 / MELTS).sqrt());
         }
     }
 }
@@ -393,7 +500,7 @@ pub struct ShotsPlugin;
 impl Plugin for ShotsPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Sticks>().add_message::<Chilled>();
-        app.add_systems(OnEnter(AppState::Building), kit).add_systems(Update, (fly.in_set(Flies), (face, shine, (stick, melt).chain())).chain().run_if(in_state(AppState::Playing)));
+        app.add_systems(OnEnter(AppState::Building), kit).add_systems(Update, (fly.in_set(Flies), (face, shine, (stick, melt, thaw).chain())).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -441,7 +548,7 @@ fn ball(p: Vec2) -> f32 {
 }
 
 /// Tongues that stream from a round head near the top: y is 1 there and -1 at their tips.
-fn tongues(p: Vec2) -> f32 {
+pub fn tongues(p: Vec2) -> f32 {
     let back = ((0.6 - p.y) / 1.6).clamp(0.0, 1.0);
     // They sway more the further back they are, and between them it is torn.
     let x = p.x + (rough(Vec2::new(4.0, p.y * 2.2 + 20.0)) - 0.5) * 0.8 * back;
@@ -485,7 +592,7 @@ pub fn glow_paint(images: &mut Assets<Image>, colour: LinearRgba, bright: f32) -
     }
 }
 
-fn kit(mut commands: Commands, area: Res<CurrentArea>, mut painted: ResMut<Assets<Painted>>, mut meshes: ResMut<Assets<Mesh>>, mut paints: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+fn kit(mut commands: Commands, area: Res<CurrentArea>, mut ices: ResMut<Assets<Ice>>, mut meshes: ResMut<Assets<Mesh>>, mut paints: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let mut paint = |(colour, bright, _): (LinearRgba, f32, f32)| {
         paints.add(StandardMaterial { base_color: Color::BLACK, emissive: colour * bright, emissive_exposure_weight: 1.0, alpha_mode: AlphaMode::Add, fog_enabled: false, ..default() })
     };
@@ -495,11 +602,9 @@ fn kit(mut commands: Commands, area: Res<CurrentArea>, mut painted: ResMut<Asset
         [core, paints.add(halo)]
     }).collect();
     let tongues = StandardMaterial { emissive_texture: Some(images.add(drawn_fire(tongues, [96, 256]))), ..glow_paint(&mut images, LinearRgba::WHITE, 11_000.0) };
-    let mut ice = super::in_hand::paint(&area, super::painted::Kind::Plain, [0.40, 0.60, 0.70], 0.12, 0.0);
-    // It holds a little light, or it would be a dark splinter by night.
-    (ice.base.emissive, ice.base.emissive_exposure_weight) = (LinearRgba::rgb(0.05, 0.11, 0.15), 0.0);
-    let ice = (meshes.add(crystal()), painted.add(ice));
-    commands.insert_resource(Kit { ice, rod: meshes.add(Capsule3d::new(1.0, 1.0)), sheet: meshes.add(Rectangle::new(1.0, 1.0)), looks, tongues: paints.add(tongues) });
+    let ice = (meshes.add(crystal().mesh()), ices.add(Ice::new(&area, 2.6)));
+    let (struck, frost) = (ices.add(Ice::new(&area, 0.5)), paints.add(frost_paint(&mut images)));
+    commands.insert_resource(Kit { ice, struck, frost, rod: meshes.add(Capsule3d::new(1.0, 1.0)), sheet: meshes.add(Rectangle::new(1.0, 1.0)), looks, tongues: paints.add(tongues) });
     for sort in [Sort::Muzzle, Sort::Flying, Sort::Hand] {
         commands.spawn((InArea, Name::new(format!("Lamp_{sort:?}")), Lamp(sort), Transform::default(), Visibility::Hidden, PointLight { intensity: 0.0, range: 7.0, radius: 0.05, shadow_maps_enabled: false, ..default() }));
     }
@@ -674,8 +779,8 @@ fn fly(
             // Not in anybody alive: it would stand before their own eyes.
             if shot.sticks > 0.0 && !living.contains(body) {
                 let size = spike(&shot.look) * it.much.sqrt();
-                let lies = Transform::from_translation(at.translation + *way * (DEEP - size.y * 0.5)).with_rotation(Quat::from_rotation_arc(Vec3::Y, *way)).with_scale(size);
-                wet.2.write(Sticks { on: hit.entity, at: lies, stays: shot.sticks });
+                let lies = Transform::from_translation(at.translation + *way * -enters(size.y)).with_rotation(Quat::from_rotation_arc(Vec3::Y, *way)).with_scale(size);
+                wet.2.write(Sticks { on: hit.entity, at: lies, out: hit.normal, stays: shot.sticks });
                 wet.3.write(Chilled { body, seconds: COLD * it.much });
                 wet.1.write(Dust { at: at.translation + hit.normal * 0.05, push: hit.normal * 0.5, wide: 0.08, puffs: 2 });
             }
@@ -805,26 +910,33 @@ mod tests {
 
     #[test]
     fn a_spike_looks_outwards_on_every_side() {
-        let mesh = crystal();
-        let of = |what: bevy::mesh::MeshVertexAttribute| mesh.attribute(what).and_then(|v| v.as_float3()).unwrap().iter().map(|p| Vec3::from(*p)).collect::<Vec<_>>();
-        let (points, normals) = (of(Mesh::ATTRIBUTE_POSITION), of(Mesh::ATTRIBUTE_NORMAL));
-        assert!(points.len() == normals.len() && points.len() >= 6 * 6 * 3);
-        for (p, n) in points.chunks(3).zip(normals.chunks(3)) {
+        let cut = crystal();
+        assert!(cut.points.len() == cut.normals.len() && cut.points.len() >= 6 * 6 * 3);
+        for (p, n) in cut.points.chunks(3).zip(cut.normals.chunks(3)) {
             assert!(((p[0] + p[1] + p[2]) / 3.0 + Vec3::Y * 0.1).dot(n[0]) > 0.0, "{p:?} {}", n[0]);
         }
     }
 
     #[test]
+    fn frost_is_thick_in_the_middle_and_gone_at_the_border() {
+        assert!(frost(Vec2::ZERO) > 0.6);
+        let round: Vec<f32> = (0..64).map(|k| Vec2::from_angle(k as f32 / 64.0 * std::f32::consts::TAU)).map(|way| (0..50).map(|i| i as f32 / 50.0).take_while(|r| frost(way * *r) > 0.3).count() as f32 / 50.0).collect();
+        let (least, most) = (round.iter().copied().fold(1.0, f32::min), round.iter().copied().fold(0.0, f32::max));
+        assert!(least > 0.15 && most - least > 0.12, "its border is ragged: {least} to {most}");
+        assert!((0..64).all(|k| frost(Vec2::from_angle(k as f32)) == 0.0));
+    }
+
+    #[test]
     fn spikes_stay_a_while_and_the_oldest_makes_room() {
         let mut app = App::new();
-        app.init_resource::<Time>().add_message::<Sticks>();
-        app.insert_resource(Kit { rod: default(), sheet: default(), looks: vec![], tongues: default(), ice: default() });
+        app.init_resource::<Time>().add_message::<Sticks>().add_message::<Spray>();
+        app.insert_resource(Kit { rod: default(), sheet: default(), looks: vec![], tongues: default(), ice: default(), struck: default(), frost: default() });
         app.add_systems(Update, (stick, melt).chain());
         let wall = app.world_mut().spawn((RigidBody::Static, GlobalTransform::default())).id();
         let crate_ = app.world_mut().spawn((RigidBody::Dynamic, Transform::from_xyz(5.0, 0.0, 0.0), GlobalTransform::from_xyz(5.0, 0.0, 0.0))).id();
         let many = |app: &mut App| app.world_mut().query::<&Stuck>().iter(app.world()).count();
         for on in std::iter::repeat_n(wall, STUCK + 3).chain([crate_]) {
-            app.world_mut().write_message(Sticks { on, at: Transform::from_xyz(6.0, 0.0, 0.0), stays: 8.0 });
+            app.world_mut().write_message(Sticks { on, at: Transform::from_xyz(6.0, 0.0, 0.0), out: Vec3::Y, stays: 8.0 });
             app.update();
             app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(20));
         }

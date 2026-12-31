@@ -31,9 +31,6 @@ use moves::{Ask, Both, Moves};
 use swim::Swim;
 use under::Under;
 
-const WALK_SPEED: f32 = 4.6;
-const SPRINT_SPEED: f32 = 8.4;
-const LOW_SPEED: f32 = 2.0;
 const FLY_SPEED: f32 = 10.5;
 const FLY_FAST_SPEED: f32 = 22.0;
 /// Whoever is put down somewhere is put down no deeper than this.
@@ -178,6 +175,7 @@ fn move_player(
     let (entity, mode, mut swim, mut moves, mut player, mut motion, mut transform) = player.into_inner();
     // With no sea, only a fall out of the world counts as lost.
     let sea = water.level().unwrap_or(NO_SEA);
+    motion.limbs = area.recipes.moves.limbs();
     let before = *motion;
     // Whoever rows gets out with a jump: `world/boat.rs` takes that one.
     let jump = *mode != MoveMode::Row && std::mem::take(&mut intent.jump);
@@ -239,7 +237,7 @@ fn move_player(
             }
             let both = Both { tall: with(false), low: with(true) };
             let jump = if quick && switches.on("forgiving_jumps") { moves.press(&mut motion, &both, jump, surface, &area.recipes.moves, time.delta()) } else { jump };
-            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run") };
+            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs") };
             let moved = quick && moves.advance(&mut motion, &both, ask, &area.recipes.moves, time.delta());
             // Jumping, and water to the chest, bring you up as well.
             if moved {
@@ -252,7 +250,7 @@ fn move_player(
             let solids = with(motion.low);
             let mut wants = Vec3::ZERO;
             if !moved && (motion.low || !swim::advance(&mut motion, &mut swim, &solids, &intent, jump, surface, flow, time.delta())) {
-                let speed = if motion.low { LOW_SPEED } else if intent.sprint { SPRINT_SPEED } else { WALK_SPEED };
+                let speed = if motion.low { motion.limbs.crouched } else if intent.sprint { motion.limbs.run } else { motion.limbs.walk };
                 let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep) + flow.with_y(0.0) * swim::pushed(deep);
                 let wish = if quick { moves::carried(&motion, ask, wish) } else { wish };
                 motion::advance(&mut motion, &solids, wish, jump, time.delta());

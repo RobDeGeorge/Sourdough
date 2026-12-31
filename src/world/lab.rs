@@ -50,7 +50,7 @@ impl Plugin for LabPlugin {
 struct Coming(Handle<Gltf>);
 
 /// The hall inside its walls, from its middle: how far to the back and to the door, to the sides, and up to the ceiling. As in blender/lab.py.
-const INSIDE: (Vec3, Vec3) = (Vec3::new(-6.0, -0.5, -9.0), Vec3::new(5.8, 2.7, 9.0));
+pub(super) const INSIDE: (Vec3, Vec3) = (Vec3::new(-6.0, -0.5, -9.0), Vec3::new(5.8, 2.7, 9.0));
 
 /// All of it, and the grass on its roof.
 #[derive(Component)]
@@ -65,10 +65,15 @@ fn inside(eye: Vec3) -> bool {
 
 /// Whether its light falls on what stands in it: the switches `lab_light` and `lab`.
 static LIGHTS: AtomicBool = AtomicBool::new(false);
+/// Whether the crystal stands in it: `crystal.rs` says so.
+pub(super) static CRYSTAL: AtomicBool = AtomicBool::new(false);
 
 /// For `Air`: the middle of the hall in the world, then 1 if it lights what is in it; half its size, and cos and sin of its turn.
 pub(super) fn hall(tiles: bool) -> [Vec4; 2] {
-    if tiles && LIGHTS.load(Ordering::Relaxed) { measured() } else { [Vec4::ZERO; 2] }
+    let mut hall = if tiles && LIGHTS.load(Ordering::Relaxed) { measured() } else { [Vec4::ZERO; 2] };
+    // 2 with the crystal in it, that lights it too.
+    hall[0].w *= if CRYSTAL.load(Ordering::Relaxed) { 2.0 } else { 1.0 };
+    hall
 }
 
 fn measured() -> [Vec4; 2] {
