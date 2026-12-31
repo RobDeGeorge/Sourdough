@@ -18,12 +18,15 @@ use crate::world::islanders::Folk;
 use crate::area::{AreaHandles, Places};
 use crate::messages::ToUi;
 use crate::player::{CameraSystems, PlayerCamera};
+use crate::ready::{Unseen, Untried};
 use crate::state::NotYet;
 
 /// Pictures in a row with nothing left to wait for: the card is told of a view some pictures late.
 pub(super) const QUIET: u32 = 12;
 /// Rather a thing that comes late than a loader for ever.
 const LONGEST: f32 = 150.0;
+/// Things that are not there to be tried out for so many seconds hold nobody up any longer.
+const STUCK: f32 = 2.0;
 /// So long do bodies hold up a world that is ready otherwise.
 const FOR_BODIES: f32 = 10.0;
 
@@ -57,6 +60,8 @@ pub struct Curtain {
     down: bool,
     since: f32,
     quiet: u32,
+    /// How many things have not been tried out yet, and when that last changed.
+    untried: (usize, f32),
     /// Since when nothing but somebody's body can be missing.
     ready: Option<f32>,
 }
@@ -144,7 +149,7 @@ fn look_about(
     mut panel: ResMut<Panel>,
     mut camera: Query<&mut Transform, With<PlayerCamera>>,
     mut tell: MessageWriter<Tell>,
-    (switches, body, folk): (Res<Switches>, Res<Shown>, Res<Folk>),
+    (switches, body, folk, mut unseen, untried): (Res<Switches>, Res<Shown>, Res<Folk>, ResMut<Unseen>, Res<Untried>),
 ) {
     let now = time.elapsed_secs();
     for event in events.read() {
@@ -177,7 +182,13 @@ fn look_about(
         return;
     }
     // From here on it is where the player stands.
-    curtain.quiet = if waiting.0.load(Relaxed) == 0 { curtain.quiet + 1 } else { 0 };
+    let more = untried.all();
+    if curtain.untried.0 != more {
+        curtain.untried = (more, now);
+    }
+    // What has not come within a while may never come: a shape that is empty, a picture that is missing.
+    let tried = more == 0 || now - curtain.untried.1 > STUCK;
+    curtain.quiet = if waiting.0.load(Relaxed) == 0 && tried { curtain.quiet + 1 } else { 0 };
     let left = waiting.0.load(Relaxed);
     // Both: ten of the hundred take nearly all the time, so how many are left may stand still, and the seconds never do.
     let seconds = (now - curtain.since) as u32;
@@ -212,6 +223,7 @@ fn look_about(
         }
         waiting.2.0.store(false, Relaxed);
         curtain.down = false;
+        unseen.0 = false;
         crate::hands::few_now();
         crate::cores::LOADING.store(false, Relaxed);
         if matches!(*panel, Panel::Arriving) {

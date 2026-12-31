@@ -58,17 +58,29 @@ const WAY_IN: [Vec3; 5] = [
 const WHEN: [f32; 5] = [0.0, 0.95, 1.90, 2.65, 3.40];
 /// How near the foot of the ladder counts as at it.
 const REACH: f32 = 1.7;
-/// How wide she is all round, for things in the way: place and radius.
-const BODY: [(Vec3, f32); 9] = [
-    (Vec3::new(0.0, 0.40, -3.65), 0.55),
-    (Vec3::new(0.0, 0.35, -1.80), 1.05),
-    (Vec3::new(0.0, 0.40, 0.60), 1.10),
-    (Vec3::new(0.0, 0.95, 3.60), 0.50),
-    (Vec3::new(0.0, 2.10, 3.40), 0.45),
-    (Vec3::new(2.93, 1.44, 0.72), 0.85),
-    (Vec3::new(-2.93, 1.44, 0.72), 0.85),
-    (Vec3::new(0.0, 1.55, -0.90), 0.55),
-    (Vec3::new(0.0, 0.00, -0.60), 0.50),
+/// How wide she is all round, for things in the way: a ball goes from her middle to each place and so far beyond it. Place, how far
+/// beyond, and the ball. Laid out against the corners of her model: bow, flanks, belly, fin, hood; then on each side the pod's front,
+/// back and outside, the tip of the tailplane, and the hull before and behind the wing. What she feels falls 5 cm short of her as a rule.
+const BODY: [(Vec3, f32, f32); 19] = [
+    (Vec3::new(0.00, 0.40, -3.65), 0.55, 0.45),
+    (Vec3::new(0.00, 0.35, -1.80), 1.05, 0.45),
+    (Vec3::new(0.00, 0.40, 0.60), 1.10, 0.45),
+    (Vec3::new(0.00, 0.95, 3.60), 0.50, 0.40),
+    (Vec3::new(0.00, 2.10, 3.40), 0.45, 0.22),
+    (Vec3::new(0.00, 1.55, -0.90), 0.55, 0.45),
+    (Vec3::new(0.00, 0.00, -0.60), 0.50, 0.45),
+    (Vec3::new(2.75, 1.60, -0.15), 0.50, 0.40),
+    (Vec3::new(2.75, 1.30, 1.60), 0.50, 0.40),
+    (Vec3::new(2.93, 1.44, 0.72), 0.55, 0.40),
+    (Vec3::new(1.30, 1.12, 3.75), 0.30, 0.22),
+    (Vec3::new(0.80, 0.55, -2.40), 0.25, 0.40),
+    (Vec3::new(0.80, 0.50, 1.40), 0.30, 0.40),
+    (Vec3::new(-2.75, 1.60, -0.15), 0.50, 0.40),
+    (Vec3::new(-2.75, 1.30, 1.60), 0.50, 0.40),
+    (Vec3::new(-2.93, 1.44, 0.72), 0.55, 0.40),
+    (Vec3::new(-1.30, 1.12, 3.75), 0.30, 0.22),
+    (Vec3::new(-0.80, 0.55, -2.40), 0.25, 0.40),
+    (Vec3::new(-0.80, 0.50, 1.40), 0.30, 0.40),
 ];
 /// How far out from the middle of the island the wind turns her back.
 const FAR_OUT: f32 = 400.0;
@@ -93,6 +105,9 @@ pub struct Ship {
     ashore: Option<Vec3>,
     drops: f32,
     pub(super) shaken: f32,
+    /// Caught among trees, and whether they give way to her just now.
+    wedged: timber::Wedged,
+    gives: bool,
     /// Metres of water over her, and seconds that water still runs off her.
     deep: f32,
     wet: f32,
@@ -110,6 +125,11 @@ impl Ship {
 
     pub fn mend(&mut self) {
         self.wreck.mend();
+    }
+
+    /// How well her lamps are fed just now, 0 to 1.
+    pub fn current(&self, seconds: f32) -> f32 {
+        self.wreck.current(seconds)
     }
 
     /// How she moves, for `ship_lights.rs` and the walks in `autotest.rs`.
@@ -230,6 +250,11 @@ impl Aboard {
         self.ship == Some(ship)
     }
 
+    /// Out of the seat, over the board and her nose.
+    pub(super) fn from_seat(&self) -> bool {
+        self.seated() && !self.outside
+    }
+
     pub(super) fn seated(&self) -> bool {
         self.ship.is_some() && !self.leaving && self.at >= WHEN[4]
     }
@@ -255,7 +280,7 @@ impl Plugin for ShipPlugin {
                 )
                     .run_if(in_state(AppState::Playing)),
             )
-            .add_systems(FixedUpdate, (fly, blow, ship_wreck::suffer.run_if(suffers), climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (fly, blow, (ship_wreck::suffer, ship_wreck::stay_above).chain().run_if(suffers), climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -352,7 +377,7 @@ fn launch(
         .spawn((
             (InArea, Layer::Boats),
             Name::new("Petrel"),
-            Ship { craft, stands: craft, wreck: Wreck::default(), hurts: vec![], home: (place, heading), hood: 0.0, high: 0.0, steep: 0.0, ashore: None, drops: 0.0, shaken: 0.0, deep: 0.0, wet: 0.0 },
+            Ship { craft, stands: craft, wreck: Wreck::default(), hurts: vec![], home: (place, heading), hood: 0.0, high: 0.0, steep: 0.0, ashore: None, drops: 0.0, shaken: 0.0, wedged: default(), gives: false, deep: 0.0, wet: 0.0 },
             Transform::from_translation(place).with_rotation(craft.attitude()),
             Visibility::default(),
             RigidBody::Kinematic,
@@ -486,7 +511,8 @@ fn launch(
             warn!("the ship: no skin for mark {spot}, her model has changed");
             continue;
         };
-        let paint = &scars[(spot * 3 + spot / 4) % scars.len()];
+        // Never the same on both sides of her: a hole on the right wing, two gashes on the left.
+        let paint = &scars[[0, 3, 1, 2, 2, 1, 3, 0][spot % 8]];
         let mark = commands.spawn((Name::new("Ship_Mark"), ship_wreck::Mark(at), Transform::default(), Visibility::Hidden, ChildOf(ship))).id();
         for (mesh, seen, shown) in [(near, Seen(0.0, PLAINER), Visibility::Inherited), (far, Seen(PLAINER, f32::MAX), Visibility::Hidden)] {
             let mesh = meshes.add(mesh);
@@ -703,7 +729,7 @@ fn fly(
     mut ships: Query<(Entity, &mut Ship, &mut Transform)>,
     (mut splashes, mut sprays, mut bubbles, mut dusts, mut ui, mut blows): (MessageWriter<Splash>, MessageWriter<Spray>, MessageWriter<Bubbles>, MessageWriter<Dust>, MessageWriter<ToUi>, MessageWriter<Blow>),
     area: Res<CurrentArea>,
-    (mut grown, trees, mut rammed): (Option<ResMut<Growing>>, Query<(&Timber, &GlobalTransform)>, MessageWriter<felling::Rammed>),
+    (mut grown, trees, mut rammed): (Option<ResMut<Growing>>, Query<(Entity, &Timber, &GlobalTransform)>, MessageWriter<felling::Rammed>),
 ) {
     let (me, body) = *player;
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -748,17 +774,31 @@ fn fly(
             let turn = ship.craft.attitude();
             let mut hard = through.iter().map(|t| t.0).fold(0.0f32, f32::max);
             ship.hurts.extend(through);
+            // What grows on the land, and the trees that came with the scene.
+            let (round, reach) = (ship.craft.pos, timber::REACH + 1.0);
+            let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).collect();
+            for (own, tree, at) in &trees {
+                // Those that can break came with the grown ones.
+                if !grown.as_ref().is_some_and(|g| g.has(own)) && at.translation().distance(round) < 30.0 {
+                    wood.extend(tree.near(&at.compute_transform(), round, reach));
+                }
+            }
+            let before = (ship.craft.pos.y, ship.craft.vel.y);
+            let mut in_wood = timber::in_it(&ship.craft, &wood);
             // What she runs into feels it as well: the hardest of this tick. A trunk that gives way is broken already.
             let mut blow: Option<Blow> = None;
-            for (place, wide) in BODY {
+            for (place, wide, feeler) in BODY {
                 let to = ship.craft.pos + turn * place - core;
-                let (far, feeler) = (to.length() + wide, 0.22);
+                let far = to.length() + wide;
                 let Ok(dir) = Dir3::new(to) else { continue };
                 let how = ShapeCastConfig { max_distance: far - feeler, ignore_origin_penetration: true, ..default() };
                 if let Some(hit) = space.cast_shape(&Collider::sphere(feeler), core, Quat::IDENTITY, dir, &how, &filter) {
                     let deep = far - feeler - hit.distance;
                     // The keel stands on things; `footing` sees to that.
                     if deep > 0.0 && !(place.y < 0.1 && hit.normal1.y > 0.7) {
+                        if timber::is_wood(hit.point1, &wood) {
+                            in_wood = true;
+                        }
                         let knock = ship.craft.bump(hit.normal1, deep * 0.35);
                         let into = -(turn.inverse() * hit.normal1);
                         ship.hurts.push((knock, if place.x == 0.0 { place + into * wide } else { place }));
@@ -769,16 +809,17 @@ fn fly(
                     }
                 }
             }
-            // What grows on the land, and the trees that came with the scene.
-            let (round, reach) = (ship.craft.pos, timber::REACH + 1.0);
-            let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).collect();
-            for (tree, at) in &trees {
-                if at.translation().distance(round) < 30.0 {
-                    wood.extend(tree.near(&at.compute_transform(), round, reach));
-                }
-            }
             let on = ship.craft.vel.normalize_or_zero();
+            if ship.gives {
+                timber::slip(&mut ship.craft);
+                timber::only_trunks(&mut wood);
+            }
             let struck = timber::stop(&mut ship.craft, came, &wood);
+            if in_wood && ship.craft.footing == Footing::Air && helm.rise >= 0.0 {
+                timber::keep_height(&mut ship.craft, ship.high, before);
+            }
+            let asks = mine && (helm.ahead.abs() > 0.3 || helm.rise > 0.3);
+            ship.gives = ship.wedged.gives(asks, ship.craft.pos, in_wood, dt);
             if struck > hard.max(TELLS) {
                 blow = Some(Blow { at: ship.craft.pos + on * 2.0, push: on * struck * ship_wreck::WEIGHS, wide: 2.5, by: By::Ship, on: None });
             }
@@ -786,7 +827,8 @@ fn fly(
                 blows.write(blow);
             }
             if struck > 1.2 {
-                info!("ship: against wood at {:.1}, {struck:.1} m/s", ship.craft.pos);
+                let own = trees.iter().filter(|(e, _, at)| at.translation().distance(ship.craft.pos) < 14.0 && !grown.as_ref().is_some_and(|g| g.has(*e))).map(|(e, tree, at)| (e, at.translation(), tree.foot(), tree.near(&at.compute_transform(), ship.craft.pos, 4.0).count())).collect::<Vec<_>>();
+                info!("ship: against wood at {:.1}, {struck:.1} m/s; own {own:?}; grown {:?}", ship.craft.pos, grown.as_ref().map(|g| g.about(ship.craft.pos, 5.0)));
             }
             // At her bow, on neither side.
             ship.hurts.push((struck, Vec3::NEG_Z * 3.0));
@@ -1145,8 +1187,9 @@ fn work_parts(
 }
 
 /// The lamp under the dash comes on with the others; by day it is not drawn at all.
-fn light_panel(now: Option<Res<Now>>, mut lit: Query<(Ref<Dusk>, &mut Visibility)>, mut paints: ResMut<Assets<StandardMaterial>>, mut was: Local<f32>) {
-    let lamp = now.map_or(0.0, |n| n.lamps[0]);
+fn light_panel(time: Res<Time>, now: Option<Res<Now>>, ships: Query<&Ship>, mut lit: Query<(Ref<Dusk>, &mut Visibility)>, mut paints: ResMut<Assets<StandardMaterial>>, mut was: Local<f32>) {
+    let steady = ships.iter().next().map_or(1.0, |s| s.current(time.elapsed_secs()));
+    let lamp = now.map_or(0.0, |n| n.lamps[0]) * steady;
     let turned = (lamp - *was).abs() > 0.004 || (lamp != *was && (lamp == 0.0 || lamp == 1.0));
     for (dusk, mut shown) in &mut lit {
         if !turned && !dusk.is_added() {
