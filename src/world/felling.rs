@@ -368,14 +368,24 @@ pub(super) fn yields(growing: &mut Growing, ball: Vec4, struck: f32, way: Vec3, 
     Some(lost)
 }
 
+type WoodNews = (With<Timber>, Or<(Changed<Timber>, Changed<GlobalTransform>, Changed<ChildOf>)>);
+
 /// The pines that came with the cove, beside the ship's berth, break like the grown ones.
 #[allow(clippy::type_complexity)]
-fn scene(mut growing: ResMut<Growing>, trees: Query<(Entity, &Timber, &ChildOf, &GlobalTransform)>, names: Query<&Name>, children: Query<&Children>, shapes: Query<(&Mesh3d, &MeshMaterial3d<Painted>)>) {
+fn scene(mut growing: ResMut<Growing>, trees: Query<(Entity, &Timber, &ChildOf, &GlobalTransform)>, names: Query<&Name>, children: Query<&Children>, shapes: Query<(&Mesh3d, &MeshMaterial3d<Painted>)>, news: Query<(), WoodNews>) {
+    // Those that came or moved since this last looked, also while it was not asked.
+    let news = !news.is_empty();
     if !growing.breaks {
+        growing.unsure |= news;
         return;
     }
+    if !news && !growing.unsure {
+        return;
+    }
+    let mut unsure = false;
     for (solid, wood, on, at) in &trees {
         let at = at.compute_transform();
+        unsure |= !wood.known();
         if wood.foot().is_none() || growing.stands_at(solid, at) || !names.get(on.parent()).is_ok_and(|n| n.starts_with("pine_")) {
             continue;
         }
@@ -384,8 +394,11 @@ fn scene(mut growing: ResMut<Growing>, trees: Query<(Entity, &Timber, &ChildOf, 
         // Its leaves may not have their paint yet.
         if parts.len() > 1 {
             growing.knows(solid, at, wood.clone(), parts);
+        } else {
+            unsure = true;
         }
     }
+    growing.unsure = unsure;
 }
 
 fn sample(
@@ -787,6 +800,27 @@ fn mend(mut commands: Commands, mut asked: MessageReader<ToGame>, mut growing: R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Trees are looked at when one is new or was not worked out yet, and then no more.
+    #[test]
+    fn a_new_tree_is_looked_at_until_it_is_known() {
+        let mut world = World::new();
+        world.insert_resource(Growing::nothing(false));
+        let scene_of = world.spawn(Name::new("pine_1")).id();
+        let tree = world.spawn((Timber::default(), GlobalTransform::default(), ChildOf(scene_of))).id();
+        let mut unsure = |world: &mut World| {
+            world.run_system_cached(scene).unwrap();
+            world.resource::<Growing>().unsure
+        };
+        // Switched off it only keeps in mind that there is something.
+        assert!(unsure(&mut world));
+        world.resource_mut::<Growing>().breaks = true;
+        assert!(unsure(&mut world) && unsure(&mut world), "its trunk is still being worked out");
+        world.entity_mut(tree).insert(Timber::bare());
+        assert!(!unsure(&mut world) && !unsure(&mut world));
+        world.spawn((Timber::default(), GlobalTransform::default(), ChildOf(scene_of)));
+        assert!(unsure(&mut world));
+    }
 
     #[test]
     fn the_furthest_go_and_never_more_than_there_are() {
