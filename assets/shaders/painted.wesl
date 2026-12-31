@@ -16,7 +16,7 @@ import bevy_pbr::render::clustered_forward;
 import bevy_pbr::render::pbr_types::PbrInput;
 import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow, fetch_spot_shadow};
 import bevy_pbr::render::pbr_lighting::F_AB;
-@if(HAIR) import super::hair::{Strand, hair_by, runs};
+@if(HAIR) import super::hair::{Strand, hair_by, one_hair, runs};
 import super::skin::{DARK, Flesh, hollow, skin_by, skin_by_lamp, skin_by_sun, skin_here};
 import super::air::{air, sway, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, gem_light, gem_mirror, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
@@ -530,7 +530,7 @@ fn shadows_fade(p: vec3<f32>) -> f32 {
 // The sun or moon on it, by the engine's own sums (`directional_light` in pbr_lighting.wesl), but only those there is any need
 // of here: no lamps, no metal, no second light, and no look at the shadow map for what is turned away. The engine's whole
 // `apply_pbr_lighting` took 2 to 3 ms of a picture, twice over where the shadows run out (29 December, #315).
-@if(SKIN || (!SKINNED && !MULLEIN))
+@if(SKIN || HAIR || (!SKINNED && !MULLEIN))
 fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
     let view_z = dot(vec4<f32>(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), it.world_position);
     let even = clamp(it.material.perceptual_roughness, 0.089, 1.0);
@@ -2706,7 +2706,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         @if(HAIR) {
             // Each hair's brightness in the picture is its own: so is its lean. What the vertices say of the roots is shade.
             let pale = dot(pbr.material.base_color.rgb, vec3<f32>(0.3333));
-            strand_here = Strand(hair_runs, clamp(pbr.material.base_color.rgb, vec3<f32>(0.004), vec3<f32>(0.92)), clamp(pbr.material.perceptual_roughness * 0.55, 0.22, 0.48), (fract(pale * 37.0) - 0.5) * 0.10);
+            strand_here = Strand(hair_runs, one_hair(pbr.material.base_color.rgb), clamp(pbr.material.perceptual_roughness * 0.55, 0.22, 0.48), (fract(pale * 37.0) - 0.5) * 0.10);
             hair_open = clamp(open.x, 0.0, 1.0);
             // Its picture (blender/people/kit/tufts3.py) has two rows of tufts, each with its roots on top: down there the others stand close.
             @if(VERTEX_UVS_A) { hair_open *= mix(0.45, 1.0, smoothstep(0.0, 0.55, fract(in.uv.y * 2.0))); }

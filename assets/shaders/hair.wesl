@@ -36,6 +36,13 @@ fn runs(p: vec3<f32>, uv: vec2<f32>, n: vec3<f32>) -> vec3<f32> {
     return way * inverseSqrt(long);
 }
 
+/// The paint says what colour a head of hair is seen to be; the sums below want what one hair does to the light, and by them dark hair
+/// would come out twice too bright.
+fn one_hair(seen: vec3<f32>) -> vec3<f32> {
+    let c = clamp(seen, vec3<f32>(0.004), vec3<f32>(0.92));
+    return max(c * min(4.0 * dot(c, vec3<f32>(0.3333)), 1.0), vec3<f32>(0.0008));
+}
+
 fn bell(wide: f32, x: f32) -> f32 {
     return exp(-0.5 * x * x / (wide * wide)) * 0.39894 / wide;
 }
