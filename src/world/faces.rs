@@ -76,6 +76,8 @@ pub struct Skull {
     pub middle: [Vec3; 20],
     /// How far each upper lid turns until it is shut.
     pub shut: [f32; 2],
+    /// How far the upper lids hang while nothing else moves them: old ones are heavy.
+    pub heavy: f32,
     /// Which bones go with the jaw, and how much of its turn they take.
     pub with_jaw: [f32; 20],
 }
@@ -94,6 +96,15 @@ pub struct Face {
     gaze: Vec2,
     leap: Vec2,
     next_leap: f32,
+    /// Eyes as measured on people, switch `lively_eyes`: now and then away from whoever is looked at, more so while talking.
+    pub lively: bool,
+    /// The last leap: from where, how long ago, how long it takes, and whether the eyes are away now.
+    from: Vec2,
+    leapt: f32,
+    takes: f32,
+    away: bool,
+    /// Seconds since the voice was last heard: between two words one is still talking.
+    quiet: f32,
     mouth: [f32; 3],
     /// How loud the voice is and how bright, 0 to 1.
     pub voice: Vec2,
@@ -129,6 +140,12 @@ impl Face {
             gaze: Vec2::ZERO,
             leap: Vec2::ZERO,
             next_leap: 0.0,
+            lively: false,
+            from: Vec2::ZERO,
+            leapt: 0.0,
+            takes: 0.0,
+            away: false,
+            quiet: f32::MAX,
             mouth: [0.0; 3],
             voice: Vec2::ZERO,
             mouths: None,
@@ -164,7 +181,34 @@ impl Face {
         (self.blink, self.next_blink) = (0.0, self.between(0.9, 2.5));
     }
 
+    /// The next leap of lively eyes. How far: Lee, Badler and Badler 2002, most of them small, the chance falling by e every 6.9
+    /// degrees; how long: 20 ms and 2 more for each degree. How long they rest is not from there but chosen by eye.
+    fn leaps(&mut self) {
+        let talks = self.quiet < 1.0;
+        self.from = self.gaze - self.look.clamp(-EYES_GO, EYES_GO);
+        self.away = !self.away && self.between(0.0, 1.0) < if talks { 0.55 } else { 0.25 };
+        self.leap = if self.away {
+            let far = (2.5 - 6.9 * self.between(0.02, 1.0).ln()).min(if talks { 12.0 } else { 10.0 }).to_radians();
+            // Sideways and down rather than up.
+            let side = if self.between(0.0, 1.0) < 0.5 { -1.0 } else { 1.0 };
+            let up = self.between(-0.6, 0.3);
+            Vec2::new(side * up.cos(), up.sin()) * far
+        } else {
+            // From one eye of the other to the other, and to the mouth.
+            Vec2::new(self.between(-0.03, 0.03), self.between(-0.030, 0.012))
+        };
+        self.next_leap = match (self.away, talks) {
+            (true, true) => self.between(0.5, 1.6),
+            (true, false) => self.between(0.3, 0.9),
+            (false, true) => self.between(0.4, 1.8),
+            (false, false) => self.between(0.4, 2.4),
+        };
+        self.leapt = 0.0;
+        self.takes = 0.020 + 0.002 * self.from.distance(self.leap).to_degrees();
+    }
+
     pub fn step(&mut self, dt: f32) {
+        self.quiet = if self.voice.x > 0.1 { 0.0 } else { self.quiet + dt };
         self.feels.iter_mut().flatten().for_each(|w| w.gone += dt);
         self.blink += dt;
         self.next_blink -= dt;
@@ -172,15 +216,30 @@ impl Face {
             self.blink = 0.0;
             // Now and then twice in a row.
             self.next_blink = if self.between(0.0, 1.0) < 0.15 { self.between(0.35, 0.5) } else { self.between(1.8, 6.5) };
+            // 26 a minute while talking, 17 at rest: Bentivoglio and others 1997.
+            if self.lively && self.quiet < 1.0 {
+                self.next_blink *= 17.0 / 26.0;
+            }
         }
         self.next_leap -= dt;
-        if self.next_leap <= 0.0 {
+        self.leapt += dt;
+        if self.next_leap <= 0.0 && self.lively {
+            self.leaps();
+        } else if self.next_leap <= 0.0 {
             self.leap = Vec2::new(self.between(-0.03, 0.03), self.between(-0.018, 0.018));
             self.next_leap = self.between(0.3, 2.2);
         }
         // Eyes do not glide, they leap: there in a twentieth of a second.
         let to = (self.look + self.leap).clamp(-EYES_GO, EYES_GO);
-        self.gaze = self.gaze.lerp(to, 1.0 - (-60.0 * dt).exp());
+        self.gaze = if self.lively {
+            let t = if self.takes > 0.0 { (self.leapt / self.takes).min(1.0) } else { 1.0 };
+            let at = self.from.lerp(self.leap, t * t * (3.0 - 2.0 * t));
+            // What is looked at may leap as well: that part follows as it always did.
+            let to = (self.look + at).clamp(-EYES_GO, EYES_GO);
+            if t < 1.0 { to } else { self.gaze.lerp(to, 1.0 - (-60.0 * dt).exp()) }
+        } else {
+            self.gaze.lerp(to, 1.0 - (-60.0 * dt).exp())
+        };
         let (loud, bright) = (self.voice.x.clamp(0.0, 1.0), self.voice.y.clamp(0.0, 1.0));
         let shall = [loud, loud * (bright * 2.0 - 1.0).max(0.0) * 0.7, loud * (1.0 - bright * 2.0).max(0.0) * 0.8];
         if let Some(so) = self.mouths {
@@ -193,6 +252,16 @@ impl Face {
         }
         for (now, to) in self.mouth.iter_mut().zip(shall) {
             *now += (to - *now) * (1.0 - (-dt * if to > *now { 30.0 } else { 14.0 }).exp());
+        }
+    }
+
+    /// In the middle of a blink, with the lids that far shut.
+    #[cfg(test)]
+    pub fn shut_by(&mut self, much: f32) {
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..24 {
+            self.blink = (low + high) * 0.5 * FALLS;
+            if self.lid() < much { low = self.blink / FALLS } else { high = self.blink / FALLS }
         }
     }
 
@@ -225,9 +294,12 @@ impl Face {
         let (shut, up) = (self.lid(), self.gaze.y);
         for i in 0..2 {
             // Lids go along with the eye, the upper one most of the way; and shut is shut, whatever the face shows.
-            let open = goes[LIDS[i]].1.x + up * if up < 0.0 { 0.70 } else { 0.55 };
+            let open = goes[LIDS[i]].1.x + skull.heavy + up * if up < 0.0 { 0.70 } else { 0.55 };
             // Raised further, one sees its inside from below, and the lashes stand above that like a drawn line.
             goes[LIDS[i]].1.x = (open.min(0.11) + (skull.shut[i] - open.min(0.11)) * shut).max(skull.shut[i]);
+            // Under a shut lid the ball draws back a little, as a real one does: the bulge before the iris never comes through.
+            let t = ((shut - 0.7) / 0.3).clamp(0.0, 1.0);
+            goes[EYES[i]].0.z += 0.001 * t * t * (3.0 - 2.0 * t);
             goes[LOWS[i]].1.x = (goes[LOWS[i]].1.x + (up * if up < 0.0 { 0.28 } else { 0.10 }).clamp(-0.157, 0.052)) * (1.0 - shut);
         }
         let jaw = goes[JAW].1.x;
@@ -254,7 +326,7 @@ mod tests {
         middle[JAW] = Vec3::new(0.0, 1.5655, 0.0);
         let mut with_jaw = [0.0; 20];
         (with_jaw[1], with_jaw[2], with_jaw[14], with_jaw[18], with_jaw[19]) = (0.517, 0.517, 1.0, 1.0, 1.0);
-        Skull { middle, shut: [-0.53, -0.537], with_jaw }
+        Skull { middle, shut: [-0.53, -0.537], heavy: 0.0, with_jaw }
     }
 
     #[test]
@@ -276,6 +348,33 @@ mod tests {
             let most = off.into_iter().fold(0.0, f32::max);
             assert!((0.0002..0.006).contains(&most), "{} {off:?}", HEADS[whose]);
         }
+    }
+
+    /// Lively eyes: away for a good part of the time while talking, less while listening; never without end, and most leaps are small.
+    #[test]
+    fn lively_eyes_look_away_more_while_talking() {
+        let share = |talks: bool| {
+            let (mut away, mut blinks, mut far) = (0, 0, 0.0_f32);
+            for seed in 1..9 {
+                let mut face = Face { lively: true, ..Face::new(seed) };
+                let mut was = false;
+                for i in 0..(120.0 / DT) as usize {
+                    face.voice = if talks { babble(i as f32 * DT) } else { Vec2::ZERO };
+                    face.step(DT);
+                    far = far.max(face.gaze.length().to_degrees());
+                    away += usize::from(face.gaze.length() > 0.05);
+                    let now = face.lid() > 0.5;
+                    blinks += usize::from(now && !was);
+                    was = now;
+                }
+            }
+            (away as f32 * DT / 960.0, blinks as f32 / 16.0, far)
+        };
+        let (talking, listening) = (share(true), share(false));
+        println!("away, blinks a minute, furthest: talking {talking:?}, listening {listening:?}");
+        assert!((0.2..0.5).contains(&talking.0) && (0.05..0.25).contains(&listening.0) && talking.0 > listening.0 * 1.3, "{talking:?} {listening:?}");
+        assert!((21.0..32.0).contains(&talking.1) && (13.0..21.0).contains(&listening.1), "{talking:?} {listening:?}");
+        assert!(talking.2 < 13.0 && listening.2 < 11.0, "{talking:?} {listening:?}");
     }
 
     #[test]
