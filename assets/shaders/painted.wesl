@@ -2855,7 +2855,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         // A thin bright outline where a surface turns away towards the sky.
         // Not on one's own clothes: looked down on they turn away nearly everywhere, and in the fold of an armpit altogether.
-        let graze = select(pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0), 0.0, sort() == 0.0 && (special() == 15.0 || special() == 16.0 && surface.prints[3].y > 0.5));
+        let graze = select(pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0), 0.0, sort() == 0.0 && (special() == 15.0 || (special() == 16.0 && surface.prints[3].y > 0.5)));
         // Under one part in five hundred of the sky's light nobody sees it.
         var mirror = vec3<f32>(0.0);
         if graze > 0.02 || wet_shine > 0.0 || film > 0.0 || puddle > 0.0 {
