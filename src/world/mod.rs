@@ -107,7 +107,10 @@ mod seats;
 mod shadow_view;
 pub mod ship;
 mod spent_lights;
+mod ship_arm;
 pub mod ship_lights;
+mod skim;
+mod skimmer;
 mod ship_shape;
 mod ship_cries;
 mod ship_wreck;
@@ -152,7 +155,7 @@ pub mod cave;
 pub mod places;
 pub mod wood;
 mod yard;
-mod course;
+pub mod course;
 pub mod worn_lamp;
 
 pub use faces::FEELINGS;
@@ -231,6 +234,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(spent_lights::SpentLightsPlugin);
         app.add_plugins(ship::ShipPlugin);
         app.add_plugins(ship_lights::ShipLightsPlugin);
+        app.add_plugins(skimmer::SkimmerPlugin);
         app.add_plugins(sky::SkyPlugin);
         app.add_plugins(slates::SlatesPlugin);
         app.add_plugins(smoke::SmokePlugin);
