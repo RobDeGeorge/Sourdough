@@ -47,6 +47,28 @@ struct Sky {
     dust: Vec4,
     /// How bright the moons are to an eye used to this hour; how much fog there is.
     eye: Vec4,
+    /// Lightning: `Flash`.
+    flash: Vec4,
+}
+
+/// One flash of lightning in the clouds. `at` is a place as things are drawn, `strength` 0 to 1; at 0 it costs nothing. Whoever makes the
+/// weather writes it, as often as wanted within one strike; only the sky is lit by it.
+#[derive(Resource, Clone, Copy, PartialEq, Default, Debug)]
+pub struct Flash {
+    pub at: Vec3,
+    pub strength: f32,
+}
+
+fn strike(flash: Res<Flash>, domes: Query<&MeshMaterial3d<SkyMaterial>>, mut skies: ResMut<Assets<SkyMaterial>>) {
+    let now = flash.at.extend(flash.strength.clamp(0.0, 1.0));
+    for dome in &domes {
+        // Asking for it in order to change it already sends it to the card.
+        if skies.get(&dome.0).is_some_and(|s| s.sky.flash != now && (s.sky.flash.w > 0.0 || now.w > 0.0))
+            && let Some(mut sky) = skies.get_mut(&dome.0)
+        {
+            sky.sky.flash = now;
+        }
+    }
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -127,7 +149,9 @@ pub struct SkyPlugin;
 impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((crate::ready::PaintPlugin::<SkyMaterial>::default(), crate::ready::PaintPlugin::<StarMaterial>::default()))
+            .init_resource::<Flash>()
             .add_systems(OnEnter(AppState::Building), setup_sky)
+            .add_systems(PostUpdate, strike)
             .add_systems(PostUpdate, follow_camera.before(TransformSystems::Propagate))
             .add_systems(Update, turn_heavens.run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)));
     }
@@ -152,6 +176,7 @@ fn setup_sky(
             vesper: vesper.at.extend(vesper.body),
             dust: Vec4::Y.with_w(0.0),
             eye: Vec4::ONE,
+            flash: Vec4::ZERO,
         },
         luma: asset_server.load("textures/luma_albedo.png"),
         luma_relief: relief("luma"),

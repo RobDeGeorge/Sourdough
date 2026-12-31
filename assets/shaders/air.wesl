@@ -32,6 +32,7 @@ struct Air {
     origin: vec4<f32>,                 // xz: add to a drawn position for the place patterns go by; zero in the cove. w 1 on a large land, in tiles
     weather: vec4<f32>,                // how wet the rain has made everything, how hard it rains, how many times as hard as usual it blows, how much fog
     dry: array<vec4<f32>, 12>,         // what lies dry under a roof: middle and half its size; floor, ceiling, which way it is turned
+    heaven: vec4<f32>,                 // the richer sky: x 1 if it is on, y what sort of evening it is, 0 clear and golden to 1 rose and violet
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -110,13 +111,13 @@ fn sunward(z: f32) -> f32 {
 // How much of twilight there is: nothing by day and at night, most from just before the sun is down until it is well under.
 fn twilight() -> f32 {
     let up = air.sun.y;
-    return smoothstep(-0.30, -0.10, up) * (1.0 - smoothstep(0.06, 0.30, up));
+    return smoothstep(-0.50, -0.24, up) * (1.0 - smoothstep(0.06, 0.30, up));
 }
 
 // Nothing for the plain sky, else 1; and what sort of evening it is, 0 clear and golden to 1 rose and violet.
 // TRIAL: fixed until the program sends them.
-fn richer() -> f32 { return 1.0; }
-fn evening() -> f32 { return 0.45; }
+fn richer() -> f32 { return air.heaven.x; }
+fn evening() -> f32 { return air.heaven.y; }
 
 // The bands of a twilight sky, laid over what the hour has: only the hue is theirs, the light stays what it was, so the
 // sea, the fog and the land go along. `h` 0 at the horizon to 1 overhead. Towards the sun orange, gold, a breath of
@@ -128,21 +129,24 @@ fn banded(c: vec3<f32>, dir: vec3<f32>, h: f32) -> vec3<f32> {
     let sun = air.sun.xyz;
     let flat = dir.xz / max(length(dir.xz), 0.05);
     let to = dot(flat, sun.xz / max(length(sun.xz), 0.05)) * min(length(dir.xz) * 3.0, 1.0);
-    let sunk = clamp(-sun.y / 0.22, 0.0, 1.0);
+    let sunk = clamp(-sun.y / 0.36, 0.0, 1.0);
     let mood = evening();
-    // Towards the sun. Every hue has about the same light.
+    // Towards the sun. Every hue has about the same light. In the morning, with mist about, the lowest band is paler: the mist takes
+    // its colour, and all the land lay in orange.
+    let pale = select(0.0, 0.55, air.hour.x < 0.0);
     var hue = mix(vec3<f32>(2.30, 0.62, 0.13), vec3<f32>(1.95, 0.80, 0.16), smoothstep(0.0, 0.05, h));
+    hue = mix(hue, vec3<f32>(1.42, 0.84, 0.78), pale);
     hue = mix(hue, mix(vec3<f32>(1.45, 0.98, 0.52), vec3<f32>(1.75, 0.76, 0.66), mood), smoothstep(0.05, 0.13, h));
-    hue = mix(hue, mix(vec3<f32>(0.66, 1.18, 1.16), vec3<f32>(1.20, 0.88, 1.12), mood), smoothstep(0.12, 0.22, h));
+    hue = mix(hue, mix(vec3<f32>(0.40, 1.26, 1.22), vec3<f32>(1.05, 0.92, 1.22), mood), smoothstep(0.12, 0.22, h));
     hue = mix(hue, mix(vec3<f32>(0.80, 0.94, 1.75), vec3<f32>(1.22, 0.70, 1.80), max(mood, sunk * 0.7)), smoothstep(0.22, 0.36, h));
     hue = mix(hue, vec3<f32>(0.55, 0.92, 2.30), smoothstep(0.40, 0.75, h));
     // Opposite: the shadow climbs as the sun goes under.
     let edge = 0.015 + 0.13 * sunk;
-    var back = mix(vec3<f32>(0.62, 0.95, 1.95), vec3<f32>(1.62, 0.70, 1.05), smoothstep(edge - 0.025, edge + 0.045, h));
+    var back = mix(vec3<f32>(0.62, 0.95, 1.95), vec3<f32>(1.52, 0.72, 1.18), smoothstep(edge - 0.025, edge + 0.045, h));
     back = mix(back, vec3<f32>(1.02, 0.86, 1.50), smoothstep(edge + 0.06, edge + 0.16, h));
     back = mix(back, vec3<f32>(0.55, 0.92, 2.30), smoothstep(0.30, 0.65, h));
     let side = smoothstep(-0.55, 0.60, to);
-    let strong = much * mix(0.72, 0.85, side) * (1.0 - 0.45 * smoothstep(0.45, 0.95, h));
+    let strong = much * mix(0.85, 0.90, side) * (1.0 - 0.45 * smoothstep(0.45, 0.95, h));
     return mix(c, mix(back, hue, side) * light * mix(1.12, 1.10, side), strong);
 }
 

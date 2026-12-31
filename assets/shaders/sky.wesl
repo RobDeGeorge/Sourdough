@@ -11,6 +11,7 @@ struct Sky {
     vesper: vec4<f32>,
     dust: vec4<f32>,   // square to its path; w how bright
     eye: vec4<f32>,    // x how bright moons look at this hour, y how much fog
+    flash: vec4<f32>,  // lightning: where, as things are drawn; w how strong, 0 for none
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> heaven: Sky;
@@ -128,7 +129,7 @@ fn clouds(dir: vec3<f32>) -> vec4<f32> {
         glow = mix(glow, vec3<f32>(0.82, 0.26, 0.46), smoothstep(0.42, 0.68, far));
         glow = mix(glow, vec3<f32>(0.42, 0.22, 0.56), smoothstep(0.66, 1.0, far));
         // The glow leaves the clouds overhead last, and the ones by the sun later still.
-        let left = smoothstep(-0.30, -0.02, sun.y - 0.10 * (1.0 - near));
+        let left = smoothstep(-0.52, -0.08, sun.y - 0.12 * (1.0 - near));
         flame = mix(flame, glow * mix(0.10, 0.95, left), rich);
     }
 
@@ -148,6 +149,15 @@ fn clouds(dir: vec3<f32>) -> vec4<f32> {
     var colour = mix(shaded, bright, clamp(lit, 0.0, 1.0));
     let closed = smoothstep(1.25, 1.55, heaven.clouds.x);
     if closed > 0.0 { colour = mix(colour, mix(colour, grey, 0.5) * mix(1.30, 0.66, bellies(p)), closed); }
+    if heaven.flash.w > 0.0 {
+        // Lightning inside it: hot round the strike, and a faint light through the whole mass. Thin cloud lets it out, a thick middle holds
+        // it back, so the shapes stand out dark against it.
+        let to = heaven.flash.xyz - view.world_position.xyz;
+        let far = max(length(to), 1.0);
+        let off = acos(clamp(dot(dir, to / far), -1.0, 1.0)) * far;
+        let lets = mix(1.25, 0.30, deep) * mix(0.55, 1.35, edge);
+        colour += vec3<f32>(0.78, 0.86, 1.10) * heaven.flash.w * lets * (3.2 * exp(-off / 130.0) + 0.70 * exp(-off / 620.0));
+    }
     // Far off it melts into the haze.
     let melt = smoothstep(0.0, 0.10, dir.y);
     return vec4<f32>(mix(sky_at(dir), colour, melt), body);
