@@ -7,6 +7,7 @@ mod harm;
 mod input;
 pub mod motion;
 pub mod moves;
+pub mod outside;
 pub mod swim;
 mod through;
 pub mod under;
@@ -118,7 +119,7 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Camp>()
-            .add_plugins((input::InputPlugin, camera::CameraPlugin, harm::HarmPlugin))
+            .add_plugins((input::InputPlugin, camera::CameraPlugin, outside::OutsidePlugin, harm::HarmPlugin))
             .add_systems(OnEnter(AppState::Playing), spawn_player)
             .add_systems(
                 Update,
@@ -220,12 +221,14 @@ fn move_player(
             let surface = water.surface(motion.pos);
             let deep = surface.map_or(0.0, |s| s - motion.feet().y);
             let flow = water.flow(motion.pos.with_y(surface.unwrap_or(motion.pos.y)));
-            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run") };
             let quick = switches.on("moves") && *swim == Swim::No && deep < 0.6;
             if !quick {
                 moves.stop();
             }
-            let moved = quick && moves.advance(&mut motion, &Both { tall: with(false), low: with(true) }, ask, &area.recipes.moves, time.delta());
+            let both = Both { tall: with(false), low: with(true) };
+            let jump = if quick && switches.on("forgiving_jumps") { moves.press(&mut motion, &both, jump, surface, &area.recipes.moves, time.delta()) } else { jump };
+            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run") };
+            let moved = quick && moves.advance(&mut motion, &both, ask, &area.recipes.moves, time.delta());
             // Jumping, and water to the chest, bring you up as well.
             if moved {
             } else if motion.low && (crouch || jump || deep > 0.9) {
