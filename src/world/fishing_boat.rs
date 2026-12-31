@@ -57,8 +57,8 @@ impl Plugin for FishingBoatPlugin {
             .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(Update, moor.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(Update, windows)
-            .add_systems(Update, sounds.run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, ride.after(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, sounds.in_set(crate::state::Playing))
+            .add_systems(FixedUpdate, ride.after(MoveSystems).in_set(crate::state::Playing));
     }
 }
 
