@@ -45,7 +45,7 @@ pub(super) struct Heaven;
 
 /// The great lamp, and how bright it is when lit.
 #[derive(Component)]
-struct GreatLamp(f32);
+pub(super) struct GreatLamp(f32);
 
 /// How strong its beam is in the air when it burns.
 const BEAM: f32 = 0.42;
