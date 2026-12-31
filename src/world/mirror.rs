@@ -119,7 +119,7 @@ pub struct MirrorPlugin;
 
 impl Plugin for MirrorPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<MirrorMaterial>::default())
+        app.add_plugins(crate::ready::PaintPlugin::<MirrorMaterial>::default())
             .add_systems(Update, hang.run_if(resource_exists::<CurrentArea>))
             .add_systems(PostUpdate, look.after(CameraSystems).before(CameraUpdateSystems).before(TransformSystems::Propagate));
     }
