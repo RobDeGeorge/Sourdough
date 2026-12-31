@@ -18,7 +18,8 @@ struct Star {
 
 // Around 1. Three slow waves that never line up, at each star's own pace.
 fn flicker(t: f32, own: f32) -> f32 {
-    let pace = 0.7 + 0.9 * fract(own * 7.31);
+    // Those that twinkle more do it quicker too.
+    let pace = (0.7 + 0.9 * fract(own * 7.31)) * mix(1.0, 1.4, smoothstep(1.2, 4.0, star.color.w));
     let p = own * 6.2832;
     return 0.46 * sin(t * 1.27 * pace + p * 3.0) + 0.33 * sin(t * 2.93 * pace + p * 11.0) + 0.21 * sin(t * 6.1 * pace + p * 29.0);
 }
@@ -42,7 +43,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
 
     // Low stars shine through more air, and tremble and colour more.
     let low = 1.0 - smoothstep(0.05, 0.75, dir.y);
-    let deep = mix(0.13, 0.40, low) * (0.35 + 0.65 * fract(own * 13.7)) * star.color.w;
+    let deep = min(mix(0.13, 0.40, low) * (0.35 + 0.65 * fract(own * 13.7)) * star.color.w, 0.95);
     let t = globals.time;
     let shine = max(1.0 + deep * flicker(t, own), 0.0);
     let hue = deep * 0.35 * sin(t * 2.1 * (0.6 + own) + own * 40.0);
