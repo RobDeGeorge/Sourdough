@@ -13,7 +13,7 @@ struct Sky {
     eye: vec4<f32>,    // x how bright moons look at this hour, y how much fog
     flash: vec4<f32>,  // lightning: where, as things are drawn; w how strong, 0 for none
     band: vec4<f32>,   // the pole of the Milky Way's circle; w how bright its glow
-    heart: vec4<f32>,  // where on it the middle is; w how much of a ring the sun has today
+    heart: vec4<f32>,  // where on it the middle is; w half of how much of a ring the sun has today, and 1 more if rain leaves a bow
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> heaven: Sky;
@@ -132,14 +132,14 @@ fn bow_and_ring(dir: vec3<f32>) -> vec3<f32> {
     let sun = air.sun.xyz;
     let near = dot(dir, sun);
     let up = smoothstep(0.03, 0.12, sun.y) * smoothstep(0.03, 0.12, richer());
-    let bow = up * smoothstep(0.30, 0.75, air.weather.x) * (1.0 - smoothstep(0.10, 0.45, air.weather.y)) * (1.0 - smoothstep(0.1, 0.5, air.weather.w));
+    let bow = up * step(1.0, heaven.heart.w) * smoothstep(0.30, 0.75, air.weather.x) * (1.0 - smoothstep(0.10, 0.45, air.weather.y)) * (1.0 - smoothstep(0.1, 0.5, air.weather.w));
     if bow > 0.0 && near < -0.55 {
         let off = degrees(acos(clamp(-near, -1.0, 1.0)));
         c += spectrum((off - 40.0) / 2.6) * 0.55 + spectrum((53.8 - off) / 3.8) * 0.16;
         c += 0.10 * (1.0 - smoothstep(38.0, 41.5, off)) - 0.07 * smoothstep(42.4, 43.6, off) * (1.0 - smoothstep(49.0, 51.0, off));
         c *= bow;
     }
-    let ring = up * heaven.heart.w * (1.0 - smoothstep(0.02, 0.20, air.weather.y)) * (1.0 - smoothstep(0.1, 0.4, air.weather.w));
+    let ring = up * min(fract(heaven.heart.w) * 2.0, 1.0) * (1.0 - smoothstep(0.02, 0.20, air.weather.y)) * (1.0 - smoothstep(0.1, 0.4, air.weather.w));
     if ring > 0.0 && near > 0.84 && near < 0.95 {
         let off = degrees(acos(clamp(near, -1.0, 1.0)));
         let edge = vec3<f32>(off) - vec3<f32>(21.4, 21.8, 22.2);
