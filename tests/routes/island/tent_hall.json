@@ -273,11 +273,12 @@
    "height": 7.4,
    "look": [
     126.62,
-    8.6,
+    9.9,
     224.0
    ],
    "grab": true,
-   "crouch": true
+   "crouch": true,
+   "moves": "Prop_crate2_10"
   },
   {
    "name": "turn round with it",
