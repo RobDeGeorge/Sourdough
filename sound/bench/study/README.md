@@ -20,6 +20,12 @@ Nearer still, for this machine only:
 10. `node study/cut.mjs W cuts.mjs` cuts hits and notes out of those parts into sounds of the kind `sample`. They belong to whoever made the record: only `private_*`, never in git or in a game.
     `python3 study/words.py W drums 0 111 16` picks the few bars that stand in best for all others. What never repeats, such as a long pad, needs a cut for every bar.
 
+All in one go, once `open` and `split.py` are done:
+
+11. `python3 study/digest.py W` puts the tempo and the first beat right by the drums alone (a tempo 0.03 % off is 60 ms at the end of a song), says key, chords, drum pattern and sections, and keeps
+    only the bars that are needed to say all of it. `node study/digest.mjs W <file> "<name>"` makes a song of them, `private_<file>`: voice, drums, bass and the rest as tracks that follow the BPM and can be cut up in
+    Score, and a kit of the record's own hits for the keys. `python3 study/beside.py W` says how near it is: about 2 dB off per strip and bar is usual. Up to 90 MB a song.
+
 What went wrong before, and is now built in or worth remembering:
 
 - **Never let a search turn every knob.** It copied a riff that rang under a snare as a rising chirp, and hid a hiss of two seconds behind a kick, at 85 points of 100. `drum.mjs` only has the parts a drum has.
