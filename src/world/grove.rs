@@ -214,9 +214,9 @@ struct Model {
     /// The corners of its lowest wood, three to a face, for those that stand on a slope; and the ends of its roots.
     low: Arc<Vec<Vec3>>,
     tips: Vec<Vec3>,
-    /// The upper side of its roots, and how much they are raised: `roots::raise`.
+    /// The upper side of its roots, for the list of note 144.
+    #[cfg_attr(not(feature = "autotest"), allow(dead_code))]
     tops: Vec<Vec3>,
-    raise: f32,
     /// Its thick wood, for the ship.
     wood: Timber,
     /// From where it stands to its furthest point.
@@ -398,7 +398,7 @@ fn try_all(mut commands: Commands, growing: Res<Growing>, reach: Res<Reach>, sta
     }
 }
 
-fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Assets<Gltf>>, shapes: Res<Assets<GltfMesh>>, meshes: Res<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>) {
+fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Assets<Gltf>>, shapes: Res<Assets<GltfMesh>>, mut meshes: ResMut<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>, switches: Res<Switches>) {
     if !growing.models.is_empty() {
         return;
     }
@@ -414,11 +414,13 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 break;
             }
             names.sort();
-            let mut model = Model { levels: default(), far: default(), solid: None, low: default(), tips: vec![], tops: vec![], raise: 0.0, wood: default(), reach: 0.0, paint: default(), upright: true, bark: vec![], needles: false };
+            let mut model = Model { levels: default(), far: default(), solid: None, low: default(), tips: vec![], tops: vec![], wood: default(), reach: 0.0, paint: default(), upright: true, bark: vec![], needles: false };
             for name in names {
                 let Some((material, level)) = name[start.len()..].rsplit_once('.').and_then(|(m, l)| Some((m, l.parse::<usize>().ok().filter(|l| *l < 4)?))) else { continue };
                 // All of the file, or none of it.
                 let Some(handle) = shapes.get(&file.named_meshes[name]).and_then(|m| m.primitives.first()).map(|p| p.mesh.clone()) else { return };
+                let dug = (material == "Bark" && level < 2 && switches.on("roots_follow")).then(|| meshes.get(&handle).and_then(roots::dug_out)).flatten();
+                let handle = dug.map_or(handle, |dug| meshes.add(dug));
                 let Some(mesh) = meshes.get(&handle) else { return };
                 let paint = paints
                     .entry(material.to_string())
@@ -450,7 +452,6 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                         let corners: Vec<Vec3> = mesh.triangles().into_iter().flatten().filter(|t| t.vertices.iter().any(|p| p.y < collision::TRUNK_TOP)).flat_map(|t| t.vertices).collect();
                         model.tips = roots::tips(&corners);
                         model.tops = roots::tops(&corners);
-                        model.raise = roots::raise(&model.tops);
                         model.low = Arc::new(if model.tips.is_empty() { vec![] } else { corners });
                     }
                     model.upright &= material != "Rock";
@@ -563,16 +564,16 @@ fn name_of(least: IVec2, at: Vec3) -> IVec2 {
     least * 256 + (at.xz() * 256.0).round().as_ivec2()
 }
 
-/// The ground on four sides of it. Past the rim of what is known here it goes on as it lies under the tree.
-fn lies(points: &super::tiles::Points, offset: Vec2, wide: f32, steps: usize, s: &Stands, raise: f32) -> u32 {
+/// The ground round it. Past the rim of what is known here it goes on as it lies under the tree.
+fn lies(points: &super::tiles::Points, offset: Vec2, wide: f32, steps: usize, s: &Stands) -> u32 {
     let up = s.up.y.max(0.2);
-    roots::pack([Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y].map(|way| {
-        let p = s.at.xz() + offset + way * roots::OUT;
+    roots::pack(|by| {
+        let p = s.at.xz() + offset + by;
         match p.min_element() >= 0.0 && p.max_element() <= wide {
             true => points.spot(p, wide, steps).high - s.at.y,
-            false => -s.up.xz().dot(way) / up * roots::OUT,
+            false => -s.up.xz().dot(by) / up,
         }
-    }), raise)
+    })
 }
 
 /// For the list of note 144: whose roots end in the air, as they were made and as they lie now, and how many places of their upper
@@ -633,7 +634,7 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways,
         }
         let place = place(&ways.rules[s.rule], model, s);
         if lot.how == How::Each {
-            let tag = if ways.roots && !model.tips.is_empty() { lies(&points, offset, over.wide as f32, ways.plan.patch, s, model.raise) } else { 0 };
+            let tag = if ways.roots && !model.tips.is_empty() { lies(&points, offset, over.wide as f32, ways.plan.patch, s) } else { 0 };
             #[cfg(feature = "autotest")]
             if std::env::var("MINDTIDE_ROOTS").is_ok() && !model.tips.is_empty() {
                 clear_of_the_ground(&points, offset, over, ways.plan.patch, least, &place, model, tag, &ways.rules[s.rule].kind);
@@ -1147,7 +1148,7 @@ mod tests {
         let (painted, meshes) = (Assets::<Painted>::default(), Assets::<Mesh>::default());
         let (bark, leaf) = (painted.reserve_handle(), painted.reserve_handle());
         let part = |paint: &Handle<Painted>| (meshes.reserve_handle(), paint.clone());
-        let model = |levels| Model { levels, far: default(), solid: None, low: default(), tips: vec![], tops: vec![], raise: 0.0, wood: default(), reach: 1.0, paint: default(), upright: true, bark: vec![], needles: false };
+        let model = |levels| Model { levels, far: default(), solid: None, low: default(), tips: vec![], tops: vec![], wood: default(), reach: 1.0, paint: default(), upright: true, bark: vec![], needles: false };
         let models = vec![vec![model([vec![part(&bark), part(&leaf)], vec![part(&bark)], vec![], vec![]]), model([vec![part(&bark)], vec![], vec![], vec![]])]];
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(AppState::Building);

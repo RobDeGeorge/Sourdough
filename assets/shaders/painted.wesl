@@ -321,14 +321,13 @@ fn push_of(p: vec3<f32>, free: f32, t: f32) -> f32 {
 // foot. The same as `lift` in src/world/roots.rs; painted_depth.wesl asks too.
 fn root_lift(off: vec3<f32>, tag: u32) -> vec3<f32> {
     if tag == 0u { return vec3<f32>(0.0); }
-    let rises = (vec4<f32>(vec4<u32>(tag, tag >> 6u, tag >> 12u, tag >> 18u) & vec4<u32>(63u)) - 32.0) * 0.06 / 2.5;
-    let slope = vec2<f32>(select(rises.x, -rises.y, off.x < 0.0), select(rises.z, -rises.w, off.z < 0.0));
-    // Made under the ground, they are brought up: `raised` there.
-    let far = length(off.xz);
-    let up = f32((tag >> 24u) & 15u) / 8.0 * (1.0 - smoothstep(0.0, 1.2, off.y));
-    let out = off.xz / max(far, 0.01);
-    return vec3<f32>(dot(slope, off.xz), slope) * (1.0 - smoothstep(0.4, 3.0, off.y))
-        + up * vec3<f32>(0.15 * smoothstep(0.3, 0.7, far) + 0.2 * far, 0.2 * out);
+    let slope = (vec2<f32>(vec2<u32>(tag, tag >> 6u) & vec2<u32>(63u)) - 32.0) * 0.03;
+    // A bowl, a saddle, and a saddle turned by an eighth.
+    let bend = (vec3<f32>(vec3<u32>(tag >> 12u, tag >> 18u, tag >> 24u) & vec3<u32>(63u)) - 32.0) * 0.006;
+    let p = off.xz;
+    let up = dot(slope, p) + bend.x * dot(p, p) + bend.y * (p.x * p.x - p.y * p.y) + bend.z * 2.0 * p.x * p.y;
+    let rises = slope + 2.0 * vec2<f32>((bend.x + bend.y) * p.x + bend.z * p.y, (bend.x - bend.y) * p.y + bend.z * p.x);
+    return vec3<f32>(up, rises) * (1.0 - smoothstep(0.4, 3.0, off.y));
 }
 
 // Needles and leaves drawn on a card, `uv_x` and `uv_y` being how `uv` runs from pixel to pixel; below 0 there is nothing.
