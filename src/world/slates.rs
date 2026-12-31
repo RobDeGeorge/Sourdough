@@ -146,6 +146,9 @@ mod tests {
             assert!(laid.iter().any(|l| l.contains("steady_way(")), "{from}");
             assert!(laid.iter().all(|l| !l.contains("facet") && !l.contains("up.")), "{laid:?}");
         }
+        // Nor may a slate's own number, which comes from its corners, be scrambled.
+        let slate = paint.split_once("let own = laid.x;").unwrap().1.split_once("} else if up.y > 0.4 {").unwrap().0;
+        assert!(slate.contains("to_and_fro(own") && !slate.contains("hash"));
     }
 
     #[test]
