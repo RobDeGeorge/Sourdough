@@ -1060,6 +1060,9 @@ fn drive(
         if let Some(ok) = done {
             let feet = motion.feet();
             println!("{}  rowed {} of {} points in {:.1} s and stood at {feet:.2?}", if ok { "ok  " } else { "FAIL" }, run.passed, leg.row.len(), run.rowing);
+            if !ok {
+                println!("      by then: {:?}", *mode);
+            }
             run.failures += !ok as u32;
             (run.settling, run.rowing, run.passed) = (None, 0.0, 0);
             run.index += 1;
@@ -1122,6 +1125,11 @@ fn drive(
         }
         if *frames == 25 && leg.douse {
             lamps.iter_mut().for_each(|mut l| l.lit = false);
+        }
+        // The step to the seat takes its time.
+        if *frames == 20 && leg.sit && *mode != MoveMode::Sit && run.lingered < 1.5 {
+            run.lingered += time.delta_secs();
+            return;
         }
         if *frames == 20 && run.lingered < leg.linger {
             run.lingered += time.delta_secs();
