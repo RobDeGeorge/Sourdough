@@ -16,7 +16,7 @@ import bevy_pbr::render::clustered_forward;
 import bevy_pbr::render::pbr_types::PbrInput;
 import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow, fetch_spot_shadow};
 import bevy_pbr::render::pbr_lighting::F_AB;
-@if(HAIR) import super::hair::{Strand, hair_by, one_hair, runs};
+@if(HAIR) import super::hair::{Strand, goes, hair_by, hairs_own, one_hair, runs};
 import super::skin::{DARK, Flesh, hollow, skin_by, skin_by_lamp, skin_by_sun, skin_here};
 import super::air::{air, sway, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, gem_light, gem_mirror, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
@@ -1771,6 +1771,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     var pbr = pbr_input_from_standard_material(in, is_front);
     @if(HAIR && VERTEX_UVS_A) { hair_runs = runs(in.world_position.xyz, in.uv, pbr.N); }
+    @if(HAIR && VERTEX_TANGENTS) { hair_runs = goes(in.world_tangent.xyz, pbr.N); }
     @if(FRINGE) {
         // Hair, the second time and soft. What is thick lies there already from the first time (`Mask(0.6)` in bones.rs), and of nothing nothing is seen.
         if pbr.material.base_color.a < 0.04 || pbr.material.base_color.a >= 0.6 { discard; }
@@ -2702,15 +2703,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             flesh_faces = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
             flesh = skin_here(p, flesh_faces, flesh_shines);
         }
-        @if(SKIN || (!SKINNED && !MULLEIN)) { out.color = sunlit(pbr, fades); }
         @if(HAIR) {
             // Each hair's brightness in the picture is its own: so is its lean. What the vertices say of the roots is shade.
-            let pale = dot(pbr.material.base_color.rgb, vec3<f32>(0.3333));
-            strand_here = Strand(hair_runs, one_hair(pbr.material.base_color.rgb), clamp(pbr.material.perceptual_roughness * 0.55, 0.22, 0.48), pbr.N, (fract(pale * 37.0) - 0.5) * 0.10);
+            var plain_hair = pbr.material.base_color.rgb;
+            @if(VERTEX_COLORS) { plain_hair /= max(in.color.rgb, vec3<f32>(0.001)); }
+            strand_here = Strand(hair_runs, one_hair(pbr.material.base_color.rgb), clamp(pbr.material.perceptual_roughness * 0.55, 0.22, 0.48), pbr.N, hairs_own(plain_hair));
             hair_open = clamp(open.x, 0.0, 1.0);
             // Its picture (blender/people/kit/tufts3.py) has two rows of tufts, each with its roots on top: down there the others stand close.
             @if(VERTEX_UVS_A) { hair_open *= mix(0.45, 1.0, smoothstep(0.0, 0.55, fract(in.uv.y * 2.0))); }
         }
+        @if(SKIN || (!SKINNED && !MULLEIN)) { out.color = sunlit(pbr, fades); }
         @if(!SKIN && (SKINNED || MULLEIN)) {
             out.color = vec4<f32>(0.0);
             var by_strands = false;
