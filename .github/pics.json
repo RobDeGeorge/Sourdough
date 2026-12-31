@@ -1,0 +1,24 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "12",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_OUTSIDE": "2.6,40,-5,0.1"
+ },
+ "views": [
+  {
+   "name": "shake",
+   "route": "tests/routes/holds/shake.json"
+  },
+  {
+   "name": "lantern",
+   "route": "tests/routes/holds/lantern.json"
+  },
+  {
+   "name": "crate",
+   "route": "tests/routes/holds/crate.json"
+  }
+ ],
+ "as": "routes"
+}

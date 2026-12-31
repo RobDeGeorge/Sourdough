@@ -22,6 +22,8 @@ pub struct Kept {
     pub fov: f32,
     /// 0 to 100.
     pub volume: f32,
+    /// The sea beside all other sounds, in percent.
+    pub sea: f32,
     pub dot: bool,
     /// The row of keys at the bottom of the screen. Off, unless asked for (note 71).
     pub hints: bool,
@@ -33,6 +35,8 @@ pub struct Kept {
     pub fps: bool,
     /// Whether the menu is heard (note 113).
     pub menu_sounds: bool,
+    /// Lightning flickers as it does, or only swells softly.
+    pub flashes: bool,
     pub full_screen: bool,
     #[serde(deserialize_with = "crate::graphics::read")]
     pub graphics: Graphics,
@@ -56,6 +60,8 @@ pub struct Kept {
     pub bag: crate::bag::Bag,
     /// Lamps that were put out (false) or lit by hand, by name.
     pub lamps: BTreeMap<String, bool>,
+    /// The best time over the course, in seconds.
+    pub course_best: Option<f32>,
     /// Who one is: the character page.
     #[serde(deserialize_with = "super::someone::read")]
     pub someone: Someone,
@@ -67,7 +73,7 @@ pub struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, fps: true, menu_sounds: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, bag: default(), lamps: BTreeMap::new(), someone: Someone::default(), folk: Folk::default() }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, sea: 100.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, fps: true, menu_sounds: true, flashes: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, bag: default(), lamps: BTreeMap::new(), course_best: None, someone: Someone::default(), folk: Folk::default() }
     }
 }
 
@@ -112,6 +118,7 @@ impl Kept {
         self.sensitivity = self.sensitivity.clamp(0.3, 2.5);
         self.fov = self.fov.clamp(48.0, 88.0);
         self.volume = self.volume.clamp(0.0, 100.0);
+        self.sea = self.sea.clamp(0.0, 200.0);
         self.graphics = self.graphics.within();
         (self.finer, self.further) = (self.graphics.sharp != 1.0, self.graphics.far);
         self.hour = self.hour.rem_euclid(24.0);
@@ -162,6 +169,38 @@ pub fn folder() -> Option<PathBuf> {
     base.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config"))).map(|p| p.join("mindtide"))
 }
 
+/// Something that can only be there from the start on, and costs too much to be there always: asked for in one game, there in the next
+/// one, and only in that. A file with its name in the player's folder.
+pub struct NextStart(pub &'static str);
+
+impl NextStart {
+    fn path(&self) -> Option<PathBuf> {
+        // Tests and photos leave the player's folder alone.
+        (!unattended()).then(folder)?.map(|f| f.join(self.0))
+    }
+
+    pub fn asked(&self) -> bool {
+        self.path().is_some_and(|p| p.exists())
+    }
+
+    pub fn ask(&self, on: bool) {
+        let Some(path) = self.path() else { return };
+        let done = if on { write(&path, "") } else { std::fs::remove_file(&path) };
+        if let Err(err) = done {
+            warn!("{} could not be asked for: {err}", self.0);
+        }
+    }
+
+    /// At the start: whether it was asked for, and then no longer.
+    pub fn take(&self) -> bool {
+        let asked = self.asked();
+        if asked {
+            self.ask(false);
+        }
+        asked
+    }
+}
+
 /// Beside the old one first, so that a stop halfway leaves the old one whole.
 pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
@@ -200,7 +239,9 @@ impl Plugin for KeepPlugin {
 
 fn tell(kept: Res<Kept>, mut game: MessageWriter<ToGame>) {
     game.write(kept.settings());
+    game.write(ToGame::Flashes { soft: !kept.flashes });
     game.write(ToGame::Lamps { set: kept.lamps.clone() });
+    game.write(ToGame::CourseBest { secs: kept.course_best });
     game.write(ToGame::Clock { hour: Some(kept.hour), minutes: Some(kept.minutes), day: Some(kept.day) });
 }
 
@@ -213,6 +254,9 @@ fn hear_clock(mut events: MessageReader<ToUi>, mut kept: ResMut<Kept>, mut headi
         }
         if let ToUi::Lamps { set } = event {
             kept.lamps = set.clone();
+        }
+        if let ToUi::CourseBest { secs } = event {
+            kept.course_best = Some(*secs);
         }
     }
 }
@@ -274,6 +318,13 @@ fn in_turn(turn: u32, work: impl FnOnce() -> std::io::Result<()>) -> std::io::Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_test_asks_for_nothing_at_the_next_start() {
+        let one = NextStart("never");
+        one.ask(true);
+        assert!(one.path().is_none() && !one.asked() && !one.take());
+    }
 
     #[test]
     fn people_outlive_a_game_that_does_not_know_them() {
