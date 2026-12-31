@@ -1,0 +1,52 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "row-night3",
+   "on_foot": true,
+   "pos": [
+    -4,
+    3.9,
+    11.5
+   ],
+   "target": [
+    -4,
+    2.4,
+    15.5
+   ],
+   "hour": 22,
+   "film": 6.5,
+   "a_second": 12,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "seconds": [
+    1.0,
+    1.75,
+    2.5
+   ],
+   "holds": [
+    3.25,
+    3.3
+   ]
+  }
+ ],
+ "as": "spots"
+}
