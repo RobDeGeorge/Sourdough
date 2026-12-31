@@ -59,11 +59,11 @@ const BUDGES: f32 = 0.2;
 
 const KINDS: [Kind; 9] = [
     // Fixed until something hits them: `Stands`. The two stuffed ones hold.
-    Kind { names: &CHAIRS, stuff: Stuff::Wood, holds: 18.0, falls: 6.5, shards: 0, sound: "break_crate", holds_in: &[] },
+    Kind { names: &CHAIRS, stuff: Stuff::Wood, holds: 18.0, falls: 6.5, shards: 0, sound: "break_chair", holds_in: &[] },
     Kind { names: &["Dock_Barrel", "Porch_Barrel"], stuff: Stuff::Wood, holds: 26.0, falls: 7.5, shards: 0, sound: "break_barrel", holds_in: &[] },
     Kind { names: &["Prop_crate", "Prop_workshop_crate"], stuff: Stuff::Wood, holds: 17.0, falls: 5.5, shards: 0, sound: "break_crate", holds_in: &[] },
     Kind { names: &["Prop_bucket", "Prop_workshop_bucket"], stuff: Stuff::Wood, holds: 14.0, falls: 8.0, shards: 0, sound: "break_bucket", holds_in: &[] },
-    Kind { names: &["Prop_stool"], stuff: Stuff::Wood, holds: 18.0, falls: 8.5, shards: 0, sound: "break_crate", holds_in: &[] },
+    Kind { names: &["Prop_stool"], stuff: Stuff::Wood, holds: 18.0, falls: 8.5, shards: 0, sound: "break_chair", holds_in: &[] },
     Kind {
         names: &["Prop_amber", "Prop_blue", "Prop_green", "Prop_workshop_amber", "Prop_workshop_blue", "Prop_workshop_green"],
         stuff: Stuff::Glass,
@@ -718,6 +718,14 @@ mod tests {
             assert!((size - Vec3::new(0.6, 0.1, 0.02)).abs().max_element() < 0.001, "{size}");
             assert!((piece.middle.y - 0.12 * n as f32).abs() < 0.001 && !piece.hoop);
             assert_eq!(made[n].count_vertices(), 36);
+        }
+    }
+
+    /// A name the sound bench does not know would be silent.
+    #[test]
+    fn whatever_breaks_has_a_sound() {
+        for kind in KINDS.iter() {
+            assert!(crate::ui::bench::of_the_guns(kind.sound), "{} is not in the bench", kind.sound);
         }
     }
 
