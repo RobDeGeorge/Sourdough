@@ -344,7 +344,8 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         q *= Vec3::ONE - Vec3::new(0.24, 0.32, 0.32) * (c[3] * lines);
         q = q.lerp(shadow, c[2] * stubble * 0.95);
         q = q.lerp(root, c[1] * 0.92);
-        q = q.lerp(brow, c[0]);
+        // Where hairs stand in the brow it is only their shade.
+        q = q.lerp(brow, c[0] * if real.is_some() { 0.45 } else { 1.0 });
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);
         let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();

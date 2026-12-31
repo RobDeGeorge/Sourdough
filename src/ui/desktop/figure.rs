@@ -129,9 +129,24 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
     ("back", "Hair_Back", "lying-back", "streaks", 1.7),
 ];
 
+/// The same for the heads made anew, made on them: brows, that everybody has, a short cut and a short beard. What is not here they take from `PAINTED`.
+const OWN_HAIR: [(&str, &str, &str, &str, f32); 3] = [
+    ("brows", "Brows", "own-brows", "own-hairs", 1.4),
+    ("crop", "Hair", "own-crop", "own-hairs", 1.4),
+    ("short", "Beard", "own-beard", "own-hairs", 1.4),
+];
+
+/// The painted hairs somebody has on their head, and whether they were made on it.
+fn grows(who: &Person) -> impl Iterator<Item = (&'static (&'static str, &'static str, &'static str, &'static str, f32), bool)> {
+    let new = before(&who.from) != who.from;
+    let has = |id: &str| id == who.cut || id == who.beard;
+    let own = OWN_HAIR.iter().filter(move |p| new && (p.0 == "brows" || has(p.0))).map(|p| (p, true));
+    own.chain(PAINTED.iter().filter(move |p| has(p.0) && !(new && OWN_HAIR.iter().any(|o| o.0 == p.0))).map(|p| (p, false))).collect::<Vec<_>>().into_iter()
+}
+
 /// The picture of its hairs, if a piece has one, and how much more of them.
 pub(super) fn painted_hairs(file: &str) -> Option<(&'static str, f32)> {
-    PAINTED.iter().find(|p| file.strip_suffix(p.2).is_some_and(|own| own.ends_with('-'))).map(|p| (p.3, p.4))
+    PAINTED.iter().chain(&OWN_HAIR).find(|p| file.strip_suffix(p.2).is_some_and(|own| own.ends_with('-'))).map(|p| (p.3, p.4))
 }
 const GROWN: [(&str, &str); 2] = [("curls", "Hair_Curls"), ("swept", "Hair_Swept")];
 
@@ -157,8 +172,9 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     ];
     let hair = || Follows::Hair(who.from.clone());
     let own = format!("page/{}", before(&who.from));
-    for (_, called, file, ..) in PAINTED.iter().filter(|p| p.0 == who.cut || p.0 == who.beard) {
-        all.push(Piece { file: format!("{own}-{file}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hair, rough: None });
+    for ((_, called, file, ..), own_hair) in grows(who) {
+        let (file, follows) = if own_hair { (format!("page/{}-{file}", who.from), Follows::Own(who.from.clone())) } else { (format!("{own}-{file}"), hair()) };
+        all.push(Piece { file, shape: 0, paint: 0, called, follows, dye: Dye::Hair, rough: None });
     }
     for (id, called) in GROWN.iter().filter(|(id, _)| *id == who.cut) {
         all.push(Piece { file: format!("{own}-{id}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hair, rough: None });
@@ -457,7 +473,7 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
             *coat = read.map_or(Coat::Lost, |l| Coat::Ready(Arc::new(l)));
         }
     }
-    for name in ["strands", "streaks"] {
+    for name in ["strands", "streaks", "own-hairs"] {
         let (file, card) = bench.strands.entry(name).or_insert_with(|| (numbers(&assets, format!("things/people/page/{name}.png")), Locks::Come));
         if matches!(card, Locks::Come) {
             if let Some(read) = images.get(&*file) {
@@ -619,7 +635,7 @@ fn shape(
                 _ => return,
             }
         }
-        if PAINTED.iter().any(|p| (p.0 == who.cut || p.0 == who.beard) && !matches!(bench.strands.get(p.3), Some((_, Locks::Ready(_))))) {
+        if hairs_of(&who).iter().any(|name| !matches!(bench.strands.get(name), Some((_, Locks::Ready(_))))) {
             return;
         }
         let layers = match bench.layers.get(&who.from) {
@@ -687,7 +703,9 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
 
 /// Which pictures of hairs somebody needs.
 pub(super) fn hairs_of(who: &Person) -> Vec<&'static str> {
-    PAINTED.iter().filter(|p| p.0 == who.cut || p.0 == who.beard).map(|p| p.3).collect()
+    let mut all: Vec<_> = grows(who).map(|(p, _)| p.3).collect();
+    all.dedup();
+    all
 }
 
 fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shaped, meshes: &mut Assets<Mesh>, paints: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
@@ -818,6 +836,19 @@ mod tests {
                 assert_eq!(said["meshes"][piece.shape]["primitives"][0]["material"], piece.paint, "{piece:?}");
                 assert!(piece.called.is_empty() || said["nodes"].as_array().unwrap().iter().any(|n| n["name"] == piece.called && n["mesh"] == piece.shape), "{piece:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_head_made_anew_wears_its_own_hair_and_the_older_hats() {
+        for (cut, beard, hat, many) in [("crop", "short", "no_hat", 3), ("pony", "none", "no_hat", 2), ("shaved", "none", "felt_hat", 2)] {
+            let who = Person { from: "mara2".into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
+            let all = pieces(&who);
+            assert_eq!(all.iter().filter(|p| matches!(p.follows, Follows::Own(_) | Follows::Hair(_))).count(), many, "{cut} {beard} {hat}");
+            for piece in all {
+                assert_eq!(glb(&piece.file).0["meshes"][piece.shape]["primitives"][0]["material"], piece.paint, "{piece:?}");
+            }
+            assert!(hairs_of(&who).contains(&"own-hairs"));
         }
     }
 
