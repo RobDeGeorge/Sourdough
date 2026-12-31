@@ -83,7 +83,9 @@ const COLD: f32 = 4.0;
 const DEEP: f32 = 0.28;
 /// Seconds in which it melts away at the end.
 const MELTS: f32 = 2.5;
-/// So wide is the frost round it, in metres.
+/// How much of what is under it the frost hides at most, how long it lies, in seconds, and how wide, in metres.
+const THIN: f32 = 0.42;
+const LIES: f32 = 4.5;
 const FROSTED: f32 = 0.24;
 
 /// So many bodies round a burst feel it as a blow.
@@ -149,8 +151,9 @@ pub const SHOTS: [Shot; 3] = [Shot {
     strikes: 1.3,
     bursts: 0.0,
     burns: false,
-    sparks: 8,
-    flash: 25_000.0,
+    // No sparks from ice, and no smoke with them: chips of it fly instead, below.
+    sparks: 0,
+    flash: 9_000.0,
     trails: false,
     sticks: 8.0,
     passes: None,
@@ -396,12 +399,14 @@ fn enters(long: f32) -> f32 {
     long * (0.5 - DEEP)
 }
 
-/// Where it goes in, frost covers what it struck: a white patch, ragged at its border, thinner outwards.
+/// Where it goes in, a breath of frost lies on what it struck: thin everywhere, torn at its border and full of holes, so that grass
+/// and iron show through.
 fn frost(p: Vec2) -> f32 {
-    let far = p.length() + 0.55 * (ragged(p * 3.2 + 3.0) - 0.5);
-    let t = ((0.86 - far) / 0.34).clamp(0.0, 1.0);
+    let far = p.length() + 0.95 * (ragged(p * 2.6 + 3.0) - 0.5) + 0.40 * (ragged(p * 8.0 + 9.0) - 0.5);
+    let t = ((0.80 - far) / 0.55).clamp(0.0, 1.0);
+    let torn = ((ragged(p * 6.5 + 21.0) * 0.55 + ragged(p * 17.0) * 0.45 - 0.34) / 0.34).clamp(0.0, 1.0);
     // Never up to the end of the sheet.
-    t * (0.70 + 0.30 * ragged(p * 11.0)) * ((1.0 - p.length()) / 0.08).clamp(0.0, 1.0)
+    THIN * t * (0.12 + 0.88 * torn) * ((1.0 - p.length()) / 0.12).clamp(0.0, 1.0)
 }
 
 fn frost_paint(images: &mut Assets<Image>) -> StandardMaterial {
@@ -419,7 +424,7 @@ fn frost_paint(images: &mut Assets<Image>) -> StandardMaterial {
 
 /// White everywhere, and as thick as `much` says at each place from -1 to 1.
 fn covers(much: fn(Vec2) -> f32) -> Image {
-    const SIZE: u32 = 64;
+    const SIZE: u32 = 128;
     let at = |i: u32| (i as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0;
     let dots = (0..SIZE * SIZE).flat_map(|i| [255, 255, 255, (much(Vec2::new(at(i % SIZE), at(i / SIZE))).clamp(0.0, 1.0) * 255.0).round() as u8]).collect();
     Image::new(Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 }, TextureDimension::D2, dots, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
@@ -446,7 +451,7 @@ fn stick(mut commands: Commands, kit: Option<Res<Kit>>, mut new: MessageReader<S
         let lies = it.at.transform_point(Vec3::Y * enters(1.0)) + it.out * 0.006;
         let lies = Transform::from_translation(lies).with_rotation(Quat::from_rotation_arc(Vec3::Z, it.out.normalize_or(Vec3::Y))).with_scale(Vec3::splat(FROSTED));
         let lies = if still { lies } else { GlobalTransform::from(lies).reparented_to(place) };
-        let mut frost = commands.spawn(((InArea, Layer::Things), Name::new("Ice_Frost"), Frost(it.stays + 1.0), Mesh3d(kit.sheet.clone()), MeshMaterial3d(kit.frost.clone()), NotShadowCaster, lies));
+        let mut frost = commands.spawn(((InArea, Layer::Things), Name::new("Ice_Frost"), Frost(LIES), Mesh3d(kit.sheet.clone()), MeshMaterial3d(kit.frost.clone()), NotShadowCaster, lies));
         if !still {
             frost.insert(ChildOf(it.on));
         }
@@ -479,7 +484,7 @@ fn melt(mut commands: Commands, time: Res<Time>, mut stuck: Query<(Entity, &mut 
     }
 }
 
-/// The frost outlasts its spike a little, and shrinks away.
+/// The frost is gone before its spike: it shrinks away.
 fn thaw(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut Frost, &mut Transform)>) {
     for (one, mut left, mut at) in &mut all {
         left.0 -= time.delta_secs();
@@ -689,7 +694,7 @@ fn fly(
     living: Query<(Entity, &Transform), (With<Health>, Without<Flying>)>,
     eye: Option<Single<&Transform, (With<PlayerCamera>, Without<Flying>)>>,
     mut flying: Query<(Entity, &mut Flying, &mut Transform)>,
-    (mut harms, mut blows, mut struck, mut bursts, mut fumes, mut ignites, mut brands, mut wet, mut ui): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Struck>, MessageWriter<Burst>, MessageWriter<Fumes>, MessageWriter<Ignite>, MessageWriter<rifle::Brand>, (MessageWriter<Splash>, MessageWriter<Dust>, MessageWriter<Sticks>, MessageWriter<Chilled>), MessageWriter<ToUi>),
+    (mut harms, mut blows, mut struck, mut bursts, mut fumes, mut ignites, mut brands, mut wet, mut ui): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Struck>, MessageWriter<Burst>, MessageWriter<Fumes>, MessageWriter<Ignite>, MessageWriter<rifle::Brand>, (MessageWriter<Splash>, MessageWriter<Dust>, MessageWriter<Sticks>, MessageWriter<Chilled>, MessageWriter<Spray>), MessageWriter<ToUi>),
 ) {
     let dt = time.delta_secs();
     for (one, mut it, mut at) in &mut flying {
@@ -792,7 +797,7 @@ fn fly(
                 let lies = Transform::from_translation(at.translation + *way * -enters(size.y)).with_rotation(Quat::from_rotation_arc(Vec3::Y, *way)).with_scale(size);
                 wet.2.write(Sticks { on: hit.entity, at: lies, out: hit.normal, stays: shot.sticks });
                 wet.3.write(Chilled { body, seconds: COLD * it.much });
-                wet.1.write(Dust { at: at.translation + hit.normal * 0.05, push: hit.normal * 0.5, wide: 0.08, puffs: 2 });
+                wet.4.write(Spray { at: at.translation + hit.normal * 0.05, push: hit.normal * 1.6 + Vec3::Y * 0.6, drops: 7, wide: 0.05, mist: 0.0 });
             }
             if shot.trails {
                 fumes.write(Fumes { at: at.translation + hit.normal * 0.15, push: hit.normal * 2.2 + Vec3::Y * 1.0, count: 20, wide: 0.28 * it.much, size: 0.32, fire: true });
@@ -838,7 +843,7 @@ mod tests {
     /// Fires along +X at somebody ten metres off, with a wall between them or not, and says what harm came of it.
     fn harm(wall: bool, shot: &'static Shot) -> f32 {
         let mut app = world(if wall { vec![block(Vec3::new(0.05, 3.0, 4.0), Vec3::new(5.0, 1.5, 0.0))] } else { vec![] });
-        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().add_message::<ToUi>().add_message::<Struck>().add_message::<Fumes>().add_message::<rifle::Brand>().add_message::<Splash>().add_message::<Dust>().add_message::<Sticks>().add_message::<Chilled>().init_resource::<Portals>().init_resource::<Feel>();
+        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().add_message::<ToUi>().add_message::<Struck>().add_message::<Fumes>().add_message::<rifle::Brand>().add_message::<Splash>().add_message::<Spray>().add_message::<Dust>().add_message::<Sticks>().add_message::<Chilled>().init_resource::<Portals>().init_resource::<Feel>();
         app.add_systems(Update, fly);
         let at = Transform::from_xyz(10.0, 1.0, 0.0);
         app.world_mut().spawn((Health::default(), RigidBody::Kinematic, Collider::capsule(0.3, 1.15), at));
@@ -936,11 +941,15 @@ mod tests {
     }
 
     #[test]
-    fn frost_is_thick_in_the_middle_and_gone_at_the_border() {
-        assert!(frost(Vec2::ZERO) > 0.6);
-        let round: Vec<f32> = (0..64).map(|k| Vec2::from_angle(k as f32 / 64.0 * std::f32::consts::TAU)).map(|way| (0..50).map(|i| i as f32 / 50.0).take_while(|r| frost(way * *r) > 0.3).count() as f32 / 50.0).collect();
+    fn frost_is_thin_torn_and_gone_at_the_border() {
+        let at = |i: usize| (i as f32 + 0.5) / 40.0 * 2.0 - 1.0;
+        let inside: Vec<f32> = (0..1600).map(|i| Vec2::new(at(i % 40), at(i / 40))).filter(|p| p.length() < 0.45).map(frost).collect();
+        let mean = inside.iter().sum::<f32>() / inside.len() as f32;
+        let bare = inside.iter().filter(|f| **f < THIN * 0.3).count() as f32 / inside.len() as f32;
+        assert!((0.10..0.33).contains(&mean) && bare > 0.10, "it hides {mean} of what is under it, and {bare} of it is holes");
+        let round: Vec<f32> = (0..64).map(|k| Vec2::from_angle(k as f32 / 64.0 * std::f32::consts::TAU)).map(|way| (0..50).rev().map(|i| i as f32 / 50.0).find(|r| frost(way * *r) > 0.06).unwrap_or(0.0)).collect();
         let (least, most) = (round.iter().copied().fold(1.0, f32::min), round.iter().copied().fold(0.0, f32::max));
-        assert!(least > 0.15 && most - least > 0.12, "its border is ragged: {least} to {most}");
+        assert!(most - least > 0.2, "its border is ragged: {least} to {most}");
         assert!((0..64).all(|k| frost(Vec2::from_angle(k as f32)) == 0.0));
     }
 
