@@ -19,7 +19,7 @@ pub(super) const REACH: f32 = 1.15;
 const TAKES: [f32; 2] = [0.75, 1.5];
 const HURRIES: f32 = 1.5;
 /// One sits down from here, before the middle of the seat: over one's own feet.
-const BEFORE: f32 = 0.40;
+const BEFORE: f32 = 0.48;
 /// The step there: near enough, at this share of full speed, and for no longer than this if something is in the way.
 const NEAR: f32 = 0.12;
 const STEPS: f32 = 0.45;
