@@ -1,0 +1,16 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "22.5",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_ON": "skimmer"
+ },
+ "views": [
+  {
+   "name": "jets",
+   "route": "tests/routes/skimmer/ship_glow.json"
+  }
+ ],
+ "as": "routes"
+}
