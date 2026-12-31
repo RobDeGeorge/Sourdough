@@ -7,9 +7,9 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-use super::hearing::happens;
 use super::origin::Origin;
 use crate::messages::{ToGame, ToUi};
+use crate::rings::Touch;
 use crate::player::motion::Motion;
 use crate::player::{MoveMode, Player, PlayerCamera};
 use crate::state::AppState;
@@ -20,6 +20,8 @@ const START: [Vec2; 2] = [Vec2::new(-63.72, 61.52), Vec2::new(-64.28, 58.48)];
 const BELL: Vec2 = Vec2::new(-120.08, 70.20);
 /// So near the bell's post the shoulder strikes it.
 const STRIKES: f32 = 0.85;
+/// By this number the engine knows it: no entity has it.
+const BELL_ID: u64 = u64::MAX - 60;
 /// What has to be crossed in between, from post to post, and how high the feet must be at least.
 const GATES: [(Vec2, Vec2, f32); 6] = [
     (Vec2::new(-68.63, 62.47), Vec2::new(-69.21, 59.32), 0.0),
@@ -115,11 +117,13 @@ struct Times {
 pub(super) struct Swings {
     pub hangs: Quat,
     age: f32,
+    /// How hard it was struck in this picture, 0 to 1.
+    blow: f32,
 }
 
 impl Swings {
     pub fn new(hangs: Quat) -> Self {
-        Self { hangs, age: f32::MAX }
+        Self { hangs, age: f32::MAX, blow: 0.0 }
     }
 }
 
@@ -289,7 +293,6 @@ fn run(
     (switches, origin): (Res<Switches>, Res<Origin>),
     mut times: ResMut<Times>,
     player: Single<(&Motion, &MoveMode), With<Player>>,
-    ear: Single<&Transform, With<PlayerCamera>>,
     mut bells: Query<&mut Swings>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -306,9 +309,7 @@ fn run(
         return;
     }
     if before.distance(here) < PUT && strikes(before.xz(), here.xz()).is_some() {
-        bells.iter_mut().for_each(|mut b| b.age = 0.0);
-        let at = Vec3::new(BELL.x + off.x, here.y + 1.9, BELL.y + off.y);
-        ui.write(happens(&ear, "clang", at, 0.45, 9.0));
+        bells.iter_mut().for_each(|mut b| (b.age, b.blow) = (0.0, (body.vel.length() / 8.0).clamp(0.3, 1.0)));
     }
     let mut lap = times.lap;
     let ends = goes(&mut lap, before, here, time.delta_secs());
@@ -343,11 +344,13 @@ fn write(time: Res<Time>, times: Res<Times>, mut board: ResMut<Board>, mut image
     board.says = now;
 }
 
-fn swing(time: Res<Time>, mut bells: Query<(&mut Swings, &mut Transform)>) {
-    for (mut bell, mut at) in &mut bells {
+fn swing(time: Res<Time>, ear: Single<&Transform, (With<PlayerCamera>, Without<Swings>)>, mut bells: Query<(&mut Swings, &mut Transform, &GlobalTransform)>, mut ui: MessageWriter<ToUi>) {
+    for (mut bell, mut at, there) in &mut bells {
         if bell.age > 7.0 {
             continue;
         }
+        // Told as long as it rings, so that the sound stays where it hangs.
+        ui.write(ToUi::Touch(Touch::bell(BELL_ID, (there.translation() - ear.translation).to_array(), std::mem::take(&mut bell.blow))));
         bell.age += time.delta_secs();
         at.rotation = Quat::from_axis_angle(WAY.cross(Vec3::Y), -swung(bell.age)) * bell.hangs;
     }
