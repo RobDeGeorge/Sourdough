@@ -72,6 +72,12 @@ impl Fidgets {
 }
 
 impl Loose {
+    /// For tests of what is done with one.
+    #[cfg(test)]
+    pub fn of_nothing() -> Self {
+        Loose { points: vec![], centre: Vec3::ZERO, half: Vec3::splat(0.1), volume: 0.0, chunk: 0.1, layer: LayerMask::NONE, wet: false, leaned_on: false, home: default(), settled: false, age: 0.0, fidgets: default() }
+    }
+
     /// Its middle, seen from its origin.
     pub fn middle(&self) -> Vec3 {
         self.centre
