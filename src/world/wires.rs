@@ -1,6 +1,7 @@
 //! The triangles that things are made of, drawn as lines over the picture, or alone. For the Dev page (note 142).
 //! Bevy draws them (`bevy::pbr::wireframe`); here every mesh gets its lines while it is on, coloured by how fine the model is that is
-//! shown just now. While it is off nothing carries any, and then neither Bevy's steps nor these have anything to do.
+//! shown just now. Bevy's part of it costs half a millisecond in every frame even while nothing has lines (measured 30 and 31 December),
+//! so it is only there in a game that was started for it: asked for on the Dev page, there from the next start on, and only until its end.
 //!
 //! What it cannot show is what is not drawn as a plain mesh, and leaves and grass stand still in it while they sway in the picture.
 
@@ -8,17 +9,17 @@ use bevy::camera::visibility::VisibilityRange;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
-use bevy::pbr::wireframe::{Mesh3dWireframe, NoWireframe, Wireframe, Wireframe3d, WireframeMaterial, WireframePlugin, wireframe_3d};
+use bevy::pbr::wireframe::{Mesh3dWireframe, NoWireframe, Wireframe, WireframeMaterial, WireframePlugin, wireframe_3d};
 use bevy::prelude::*;
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
-use bevy::render::render_phase::ViewBinnedRenderPhases;
 use bevy::render::render_resource::{LoadOp, Operations, RenderPassDescriptor, StoreOp, WgpuFeatures};
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
 use bevy::render::view::ViewTarget;
-use bevy::render::{Render, RenderApp, RenderSystems};
+use bevy::render::RenderApp;
 
 use crate::dev::{DevList, Tool};
 use crate::messages::ToGame;
+use crate::ui::NextStart;
 
 /// Not kept: the next start shows the world as it is.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default, ExtractResource)]
@@ -66,22 +67,26 @@ fn fineness(range: Option<&VisibilityRange>) -> usize {
 #[derive(Resource)]
 struct Paints([Handle<WireframeMaterial>; 5]);
 
+/// It is there, whether the card can do it or not.
+#[derive(Resource)]
+struct Loaded;
+
+const NEXT: NextStart = NextStart("wireframes-next-start");
+
 pub struct WiresPlugin;
 
 impl Plugin for WiresPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Wires>().dev_list("Wireframes", tools);
-        // Walks without a picture have no card to ask.
-        if app.get_sub_app(RenderApp).is_none() {
+        // A film or a test asks with `MINDTIDE_WIRES`. Walks without a picture have no card to ask.
+        if !(NEXT.take() || std::env::var_os("MINDTIDE_WIRES").is_some()) || app.get_sub_app(RenderApp).is_none() {
             return;
         }
-        app.add_plugins((WireframePlugin::default(), ExtractResourcePlugin::<Wires>::default()))
+        app.insert_resource(Loaded).add_plugins((WireframePlugin::default(), ExtractResourcePlugin::<Wires>::default()))
             .add_systems(Update, asked.before(put_on))
             .add_systems(Update, steps());
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
-            render
-                .add_systems(Core3d, blank.after(Core3dSystems::MainPass).before(wireframe_3d))
-                .add_systems(Render, nothing_to_do.in_set(RenderSystems::PrepareMeshes));
+            render.add_systems(Core3d, blank.after(Core3dSystems::MainPass).before(wireframe_3d));
         }
     }
 
@@ -108,7 +113,7 @@ fn asked(mut asks: MessageReader<ToGame>, mut wires: ResMut<Wires>) {
 }
 
 /// Not only at the moment it goes off: what came into the world in that very frame got its lines after all, and kept them
-/// (red grass on the hill, 30 December). While nothing carries any, this only asks whether there is anything.
+/// (red grass on the hill, 30 December).
 fn steps() -> ScheduleConfigs<ScheduleSystem> {
     (put_on.run_if(not(are_off)), take_off.run_if(are_off).run_if(any_with_component::<Wireframe>)).chain()
 }
@@ -126,22 +131,6 @@ fn put_on(mut commands: Commands, paints: Option<Res<Paints>>, bare: Query<(Enti
 
 fn take_off(mut commands: Commands, all: Query<Entity, With<Wireframe>>) {
     all.iter().for_each(|e| _ = commands.entity(e).try_remove::<(Wireframe, Mesh3dWireframe)>());
-}
-
-/// Bevy makes a list of what gets lines for every camera and every frame, and goes through its steps for it, empty or not: 0.4 to 0.9 ms
-/// (measured 30 December). Without the list each of them stops at once. Only some frames after they went off, so that Bevy still hears
-/// what lost its lines; and the list is there again in the first frame in which they are on.
-fn nothing_to_do(wires: Option<Res<Wires>>, lists: Option<ResMut<ViewBinnedRenderPhases<Wireframe3d>>>, mut off: Local<u32>) {
-    *off = still_off(*off, wires.is_none_or(|w| *w == Wires::Off));
-    if *off >= HEARD && let Some(mut lists) = lists {
-        lists.clear();
-    }
-}
-
-const HEARD: u32 = 10;
-
-fn still_off(so_far: u32, off: bool) -> u32 {
-    if off { (so_far + 1).min(HEARD) } else { 0 }
 }
 
 /// With the lines alone the picture is wiped before they are drawn. How far off everything was stays, so what is hidden stays hidden.
@@ -162,13 +151,19 @@ fn blank(view: ViewQuery<&ViewTarget>, wires: Option<Res<Wires>>, mut ctx: Rende
 }
 
 fn tools(world: &World) -> Vec<Tool> {
+    if !world.contains_resource::<Loaded>() {
+        let what = "The triangles that everything is made of. They cost something even while they're off, so the game has to start with them. \
+            Enter or a click: they're here from the next start on, and gone again after it. Then switch them on in this place.";
+        let says = |_: &World| if NEXT.asked() { "from the next start" } else { "not in this game" }.into();
+        return vec![Tool::moved("Wireframes", what, says, |_, _| NEXT.ask(!NEXT.asked()))];
+    }
     if !world.contains_resource::<Paints>() {
         return vec![Tool::button("Wireframes", "This graphics card can't draw them.", |_| ())];
     }
     let what = "The triangles that everything is made of. Enter or a click: over the picture, lines only, off.\n\n\
         White: the same model from everywhere.\nGreen: the finest, close by.\nYellow, orange, red: simpler ones, for further and further off. Walk up to something and you see them change.\n\n\
         It goes along with Layers: hide the grass there and its lines go too. Missing are smoke, sparks, spray and the sky, which aren't made that way; leaves and grass don't sway in it. \
-        It costs a lot while it's on, and nothing when it's off.";
+        It costs a lot while it's on, and a little when it's off. After this game it's gone, unless you ask for it again.";
     vec![Tool::moved("Wireframes", what, |w| w.resource::<Wires>().says().into(), |w, step| {
         let to = w.resource::<Wires>().turned(step < 0);
         *w.resource_mut::<Wires>() = to;
@@ -185,16 +180,6 @@ mod tests {
             assert_eq!(from.turned(false).turned(false).turned(false), from);
             assert_eq!(from.turned(false).turned(true), from);
         }
-    }
-
-    #[test]
-    fn its_list_goes_a_while_after_the_lines_and_comes_back_at_once() {
-        let mut off = 0;
-        (1..HEARD).for_each(|_| off = still_off(off, true));
-        assert!(off < HEARD);
-        off = still_off(still_off(off, true), true);
-        assert_eq!(off, HEARD);
-        assert_eq!(still_off(off, false), 0);
     }
 
     #[test]
