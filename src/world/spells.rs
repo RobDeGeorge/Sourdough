@@ -14,7 +14,8 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::gusts::{Air, Gust};
-use super::hearing::{happens, heard};
+use super::quake::{Quake, Rocks};
+use super::hearing::happens;
 use super::in_hand::{Carried, Place, pieces};
 use super::lab::Lab;
 use super::layers::Layer;
@@ -39,6 +40,9 @@ const FILE: &str = "things/spell-book.glb";
 pub(super) const HELD: Vec3 = Vec3::new(-0.215, -0.175, -0.60);
 /// The palm of the right one.
 pub(super) const PALM: Vec3 = Vec3::new(0.24, -0.20, -0.50);
+/// How the open hand stands away from `PALM` just now, as the eye sees it; the hand itself is in `gloves.rs`.
+#[derive(Resource, Clone, Copy, Default)]
+pub(super) struct Casting(pub Transform);
 /// Seconds to grow to its strongest, for the page to fill again, and to turn it.
 const GROWS: f32 = 1.0;
 const RESTS: f32 = 0.6;
@@ -46,9 +50,18 @@ const TURNS: f32 = 0.50;
 /// Metres to which one aims.
 const AIMS: f32 = 60.0;
 
+/// What a spell does.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Flies(What),
+    /// `gusts.rs`
+    Blows,
+    /// `quake.rs`
+    Rises,
+}
+
 struct Spell {
-    /// What flies; nothing for the gust (`gusts.rs`).
-    what: Option<What>,
+    does: Kind,
     /// How many leave the hand, one after the other, and seconds between them.
     many: u32,
     apart: f32,
@@ -56,11 +69,22 @@ struct Spell {
     sign: fn(Vec2) -> f32,
 }
 
-const SPELLS: [Spell; 3] = [
-    Spell { what: Some(What::Fireball), many: 1, apart: 0.0, sign: flame },
-    Spell { what: Some(What::IceSpike), many: 3, apart: 0.10, sign: shards },
-    Spell { what: None, many: 1, apart: 0.0, sign: spiral },
+const SPELLS: [Spell; 4] = [
+    Spell { does: Kind::Flies(What::Fireball), many: 1, apart: 0.0, sign: flame },
+    Spell { does: Kind::Flies(What::IceSpike), many: 3, apart: 0.10, sign: shards },
+    Spell { does: Kind::Blows, many: 1, apart: 0.0, sign: spiral },
+    Spell { does: Kind::Rises, many: 1, apart: 0.0, sign: peaks },
 ];
+/// The page of the earth spell, turned over while its switch is off.
+const EARTH: usize = 3;
+
+impl Spell {
+    fn what(&self) -> Option<What> {
+        if let Kind::Flies(what) = self.does { Some(what) } else { None }
+    }
+}
+/// Ochre: not to be taken for the fire's.
+pub(super) const OCHRE: LinearRgba = LinearRgba::rgb(0.80, 0.66, 0.16);
 pub(super) const WIND: LinearRgba = LinearRgba::rgb(0.42, 0.95, 0.66);
 
 /// 1 inside, 0 outside, soft over a little way; `d` is how far outside.
@@ -98,6 +122,18 @@ fn spiral(p: Vec2) -> f32 {
     let across = turn.min(PI - turn) * out / (1.0 + (7.0 * out).powi(2)).sqrt();
     let thick = 0.075 * (1.0 - out / 0.80);
     within((across - thick).max(out - 0.74)).max(ring(p))
+}
+
+/// Three peaks that stand on one line, the middle one highest, in a ring.
+fn peaks(p: Vec2) -> f32 {
+    let peak = |x: f32, foot: f32, high: f32, wide: f32| {
+        let up = (p.y - foot) / high;
+        let side = (p.x - x).abs() - wide * (1.0 - up);
+        within(side.max(foot - p.y).max(p.y - foot - high) * 0.8)
+    };
+    let gap = |x: f32| 1.0 - within((p.x - x).abs() - 0.02);
+    let all = (peak(-0.34, -0.42, 0.62, 0.18) * gap(-0.17)).max(peak(0.0, -0.42, 1.02, 0.25)).max(peak(0.34, -0.42, 0.50, 0.18) * gap(0.17));
+    all.max(ring(p))
 }
 
 fn ring(p: Vec2) -> f32 {
@@ -145,6 +181,10 @@ struct Book {
     /// The right button was down already.
     held: bool,
     sway: Sway,
+    /// Seconds since something left the hand, and how strong it was.
+    kick: Option<(f32, f32)>,
+    /// Where the hand is in its gesture: aside, and turned.
+    hand: (Vec3, Vec3),
 }
 
 #[derive(PartialEq, Debug)]
@@ -217,6 +257,7 @@ pub struct SpellsPlugin;
 
 impl Plugin for SpellsPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<Casting>();
         app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Coming>());
         app.add_systems(OnEnter(AppState::Building), |mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, switches: Res<Switches>| {
             if area.def.tiles && switches.on("spells") {
@@ -226,7 +267,7 @@ impl Plugin for SpellsPlugin {
         app.add_systems(
             Update,
             (
-                set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<shots::Kit>).and_then(resource_exists::<Air>).and_then(resource_exists::<CurrentArea>)),
+                set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<shots::Kit>).and_then(resource_exists::<Air>).and_then(resource_exists::<Rocks>).and_then(resource_exists::<CurrentArea>)),
                 (wield.in_set(super::in_hand::Holds), turn, chill).chain().after(CameraSystems).after(super::in_hand::Shows).before(shots::Flies).in_set(crate::state::Playing),
             ),
         );
@@ -241,7 +282,7 @@ fn set_up(
     mut commands: Commands,
     (coming, assets): (Res<Coming>, Res<AssetServer>),
     lab: Query<&Transform, With<Lab>>,
-    (area, kit, air): (Res<CurrentArea>, Res<shots::Kit>, Res<Air>),
+    (area, kit, air, rocks): (Res<CurrentArea>, Res<shots::Kit>, Res<Air>, Res<Rocks>),
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     (mut painted, mut looks, mut images): (ResMut<Assets<Painted>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Image>>),
 ) {
@@ -287,7 +328,7 @@ fn set_up(
         (sign.emissive_texture, sign.base_color_texture, sign.alpha_mode) = (Some(ink.clone()), Some(ink), AlphaMode::Blend);
         sign.base_color = Color::linear_rgb(colour.red * 0.10, colour.green * 0.10, colour.blue * 0.10);
         commands.spawn((Sign(i), Name::new("Spell_Book_Sign"), Mesh3d(kit.sheet.clone()), MeshMaterial3d(looks.add(sign)), on_page(), Visibility::Hidden, NotShadowCaster, ChildOf(book)));
-        let (burns, icy) = (spell.what == Some(What::Fireball), spell.what == Some(What::IceSpike));
+        let (burns, icy) = (spell.what() == Some(What::Fireball), spell.what() == Some(What::IceSpike));
         let gleam = looks.add(glow_paint(&mut images, if burns { LinearRgba::rgb(1.0, 0.62, 0.22) } else { colour }, if burns { 3_500.0 } else if icy { 1_400.0 } else { 700.0 }));
         commands.spawn((Gleam(i), Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam), Transform::from_scale(Vec3::new(0.13, 0.13, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
         // It burns upwards as long as it lies in the hand: the tongues that stream behind a ball in flight, stood on their heads.
@@ -295,7 +336,16 @@ fn set_up(
             let up = Transform::from_xyz(0.0, size.y * -0.28, 0.0).with_scale(size.extend(1.0));
             commands.spawn((Gleam(i), Faces::Along, Flickers { seed, size }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(burning.clone()), up, Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
         }
-        if spell.what.is_none() {
+        if spell.does == Kind::Rises {
+            // Three stones go round each other, heavy and slowly.
+            let round = commands.spawn((Gleam(i), Whirls(0.9), Transform::default(), Visibility::Hidden, ChildOf(palm))).id();
+            for (k, size) in [(0u32, 0.062), (1, 0.045), (2, 0.036)] {
+                let turn = Quat::from_rotation_y(k as f32 * 2.1);
+                let at = Transform::from_translation(turn * Vec3::X * 0.046 + Vec3::Y * (0.014 * k as f32 - 0.014)).with_rotation(Quat::from_euler(EulerRot::YXZ, k as f32 * 1.3, 0.5, k as f32)).with_scale(Vec3::splat(size));
+                commands.spawn((Mesh3d(rocks.pebble()), MeshMaterial3d(rocks.paint.clone()), at, NotShadowCaster, ChildOf(round)));
+            }
+        }
+        if spell.does == Kind::Blows {
             for (mesh, paint, round) in [(&air.whirl.0, &air.whirl.1, 5.5), (&air.leaves.0, &air.leaves.1, 3.4)] {
                 commands.spawn((Gleam(i), Whirls(round), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::from_scale(Vec3::splat(1.6)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
             }
@@ -313,7 +363,11 @@ fn set_up(
 
 /// The colour of a spell is that of what it lets fly.
 fn its(spell: &Spell) -> LinearRgba {
-    SHOTS.iter().find(|s| Some(s.what) == spell.what).map_or(WIND, |s| s.look.halo.0)
+    match spell.does {
+        Kind::Flies(what) => SHOTS.iter().find(|s| s.what == what).map_or(WIND, |s| s.look.halo.0),
+        Kind::Blows => WIND,
+        Kind::Rises => OCHRE,
+    }
 }
 
 /// How far each half lies back from the spine, and where the leaf turns.
@@ -337,14 +391,14 @@ fn way(from: Vec3, to: Vec3, speed: f32, falls: f32) -> Vec3 {
 
 fn wield(
     mut commands: Commands,
-    (time, kit, feel): (Res<Time>, Res<shots::Kit>, Res<Feel>),
+    (time, kit, feel, switches): (Res<Time>, Res<shots::Kit>, Res<Feel>, Res<Switches>),
     intent: Res<PlayerIntent>,
     player: Single<(Entity, &Motion, &MoveMode), With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
     mut books: Query<(&mut Carried, &mut Book, &mut Transform), Without<PlayerCamera>>,
     mut palm: Query<(&mut Transform, &mut Visibility, &mut Lit), (With<Palm>, Without<Book>, Without<PlayerCamera>)>,
-    (mut ui, mut gusts): (MessageWriter<ToUi>, MessageWriter<Gust>),
+    (mut ui, mut gusts, mut quakes, mut casting): (MessageWriter<ToUi>, MessageWriter<Gust>, MessageWriter<Quake>, ResMut<Casting>),
 ) {
     let (me, motion, mode) = *player;
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -355,7 +409,7 @@ fn wield(
             seen.set_if_neq(if ready { Visibility::Inherited } else { Visibility::Hidden });
         }
         if !held {
-            (book.grows, book.leaves) = (None, None);
+            (book.grows, book.leaves, book.kick, book.hand) = (None, None, None, default());
             palm.iter_mut().for_each(|(_, _, mut lit)| lit.lumens = 0.0);
             continue;
         }
@@ -368,23 +422,41 @@ fn wield(
         if ready {
             carried.pose = rests();
         }
+        // What grows in the hand shakes it, more and more; and what leaves it throws both back.
+        let grown = (book.grows.unwrap_or(0.0) / GROWS).min(1.0);
+        let shiver = Vec3::new((t * 67.0).sin(), (t * 83.0 + 1.0).sin(), 0.0) * 0.0022 * grown * grown;
+        let back = book.kick.map_or(0.0, |(gone, much)| kicked(gone) * much) * feel.get("spells.kick", 1.0);
+        book.kick = book.kick.map(|(gone, much)| (gone + dt, much)).filter(|k| k.0 < 0.5);
+        pose.at += Vec3::new(-0.010, -0.012, 0.030) * back + shiver;
+        pose.turn = Quat::from_rotation_x(0.10 * back) * pose.turn;
         let pose = carried.draw.put_on(pose);
         *at = Transform { translation: camera.transform_point(pose.at), rotation: camera.rotation * pose.turn, scale: Vec3::ONE };
 
-        let from = camera.transform_point(PALM);
+        // The hand gathers while it grows, and throws, pushes or lifts what it lets go.
         let spell = &SPELLS[book.page];
-        let grown = (book.grows.unwrap_or(0.0) / GROWS).min(1.0);
+        let to = gesture(spell.does, grown, book.kick);
+        let (k, much) = (1.0 - (-45.0 * dt).exp(), feel.get("spells.hand", 1.0));
+        let was = book.hand;
+        book.hand = (was.0.lerp(to.0, k), was.1.lerp(to.1, k));
+        let (aside, turned) = (book.hand.0 * much + shiver, book.hand.1 * much);
+        casting.0 = Transform::from_translation(aside).with_rotation(Quat::from_scaled_axis(turned));
+        let from = camera.transform_point(PALM + aside);
         for (mut palm, _, mut lit) in &mut palm {
             palm.translation = from;
             // Faint while it waits, and it swells with what it is to become.
-            palm.scale = Vec3::splat((0.45 + if spell.what == Some(What::Fireball) { 0.60 } else { 1.1 } * grown + 0.04 * (t * 9.0).sin()) * book.full().max(0.15));
+            palm.scale = Vec3::splat((0.45 + if spell.what() == Some(What::Fireball) { 0.60 } else { 1.1 } * grown + 0.04 * (t * 9.0).sin()) * book.full().max(0.15));
             (lit.colour, lit.lumens) = (its(spell), (3_000.0 + 40_000.0 * grown * grown) * book.full());
         }
         if !ready {
             continue;
         }
         match book.asked(intent.use_hand, intent.using, intent.second, dt) {
-            Does::Turns => _ = ui.write(happens(&camera, "joint", at.translation, 0.25, 5.0)),
+            Does::Turns => {
+                if book.page == EARTH && !switches.on("earth_spell") {
+                    book.page = 0;
+                }
+                ui.write(happens(&camera, "page_turns", at.translation, 0.6, 5.0));
+            }
             Does::Casts(much) => book.leaves = Some((spell.many, much, 0.0)),
             Does::Nothing => {}
         }
@@ -394,12 +466,18 @@ fn wield(
             continue;
         }
         book.leaves = (left > 1).then_some((left - 1, much, spell.apart));
+        // Three splinters are three small ones.
+        book.kick = Some((0.0, much / (spell.many as f32).sqrt()));
+        if spell.does == Kind::Rises {
+            quakes.write(Quake { feet: motion.feet(), eye: camera.translation, look: camera.forward(), much });
+            continue;
+        }
         let filter = met_by_blows(me);
         let look = camera.forward();
         let far = space.cast_ray(camera.translation, look, AIMS, true, &filter).map_or(AIMS, |h| h.distance);
-        let Some(shot) = SHOTS.iter().find(|s| Some(s.what) == spell.what) else {
+        let Some(shot) = SHOTS.iter().find(|s| Some(s.what) == spell.what()) else {
             gusts.write(Gust { at: from, way: Dir3::new(camera.translation + look * far.min(8.0) - from).unwrap_or(look), much });
-            ui.write(happens(&camera, "whoosh", from, 1.0, 12.0));
+            ui.write(happens(&camera, "gust_cast", from, 0.5 * much, 12.0));
             continue;
         };
         // Those after the first go a little to one side and the other.
@@ -409,11 +487,7 @@ fn wield(
         if let Ok(way) = Dir3::new(to.normalize_or_zero() + aside) {
             kit.throw(&mut commands, &feel, shot.what, from, way, filter, much);
         }
-        let (gain, side) = heard(&camera, from, 22.0);
-        match shot.what {
-            What::Fireball => _ = ui.write(ToUi::Sound { what: "flare", gain, way: side }),
-            _ => _ = ui.write(happens(&camera, "hiss", from, 0.5, 9.0)),
-        }
+        ui.write(happens(&camera, if shot.what == What::Fireball { "fire_cast" } else { "ice_cast" }, from, 0.5 * much, 14.0));
     }
 }
 
@@ -446,6 +520,34 @@ fn chill(time: Res<Time>, mut ice: Query<(&Splinter, &mut Transform, &Visibility
     for (one, mut at, _) in cold.iter_mut().filter(|(.., seen)| **seen != Visibility::Hidden) {
         (at.translation, at.scale) = breath(one.0, t);
     }
+}
+
+/// How far hand and book are thrown back so long after a spell has left, 0 to 1: at once, and slowly home again.
+fn kicked(t: f32) -> f32 {
+    const BACK: f32 = 0.045;
+    if t < BACK { t / BACK } else { (1.0 - (t - BACK) / 0.42).max(0.0).powi(2) }
+}
+
+/// What the hand does for a spell, as the eye sees it: how far from where it rests, and round which axis by how much. `grown`: how far
+/// what is in it has grown; `gone`: seconds since it left, and how strong it was. Fire is thrown from a palm that opens forward, ice
+/// flicked from the fingers, the wind pushed away across the view, and the earth pressed down and pulled up.
+fn gesture(does: Kind, grown: f32, gone: Option<(f32, f32)>) -> (Vec3, Vec3) {
+    let v = Vec3::new;
+    let (gathers, lets_go) = match does {
+        Kind::Flies(What::IceSpike) => ((v(0.012, 0.010, 0.030), v(0.16, 0.0, 0.0)), (v(-0.010, 0.012, -0.050), v(-0.26, 0.05, 0.0))),
+        Kind::Flies(_) => ((v(0.010, 0.012, 0.045), v(-0.10, 0.0, 0.0)), (v(-0.018, 0.024, -0.080), v(0.32, 0.06, 0.0))),
+        Kind::Blows => ((v(0.045, 0.004, 0.035), v(0.0, -0.18, 0.0)), (v(-0.060, 0.020, -0.065), v(0.24, 0.26, 0.0))),
+        Kind::Rises => ((v(0.0, -0.040, -0.010), v(-0.14, 0.0, 0.0)), (v(0.0, 0.075, -0.015), v(0.22, 0.0, 0.0))),
+    };
+    // A strong one is thrown a little further, not twice as far.
+    let k = gone.map_or(0.0, |(t, much)| goes(t) * (0.75 + 0.25 * much).min(1.25));
+    (gathers.0 * grown + lets_go.0 * k, gathers.1 * grown + lets_go.1 * k)
+}
+
+/// So long after it has let go: out quickly, there for a moment, and slowly home.
+fn goes(t: f32) -> f32 {
+    let ease = |x: f32| x * x * (3.0 - 2.0 * x);
+    if t < 0.06 { ease(t / 0.06) } else { 1.0 - ease(((t - 0.14) / 0.36).clamp(0.0, 1.0)) }
 }
 
 /// How it is held: its pages look up at the eye, and a little to the middle.
@@ -524,13 +626,38 @@ mod tests {
     }
 
     #[test]
+    fn hand_and_book_are_thrown_back_and_come_home() {
+        assert_eq!((kicked(0.0), kicked(0.5)), (0.0, 0.0));
+        assert!(kicked(0.045) > 0.95 && (0.1..0.5).contains(&kicked(0.2)));
+    }
+
+    /// The hand comes back to where it rests, never leaves the view, and does something else for each spell.
+    #[test]
+    fn every_spell_has_a_gesture_of_its_own() {
+        for spell in &SPELLS {
+            assert_eq!(gesture(spell.does, 0.0, None), (Vec3::ZERO, Vec3::ZERO));
+            assert!(gesture(spell.does, 0.0, Some((0.5, 2.0))).0.length() < 1e-4);
+            let far = gesture(spell.does, 0.0, Some((0.10, 1.0)));
+            assert!(far.0.length() > 0.045, "one has to see it");
+            for (grown, much) in [(0.0, 1.0), (1.0, 2.0)] {
+                for i in 0..50 {
+                    let (at, turned) = gesture(spell.does, grown, Some((i as f32 * 0.01, much)));
+                    assert!(at.length() < 0.13 && turned.length() < 0.5, "{at} {turned}");
+                }
+            }
+        }
+        let way = |i: usize| gesture(SPELLS[i].does, 0.0, Some((0.10, 1.0))).0;
+        assert!(way(0).z < -0.06 && way(2).x < -0.04 && way(EARTH).y > 0.06);
+    }
+
+    #[test]
     fn nothing_is_drawn_beside_a_sign() {
         // The arms of the wind do run out to the ring.
-        for spell in SPELLS.iter().filter(|s| s.what.is_some()) {
+        for spell in SPELLS.iter().filter(|s| s.does != Kind::Blows) {
             for k in 0..400 {
                 let y = k as f32 / 200.0 - 1.0;
                 for x in [-0.6, 0.6] {
-                    assert!(Vec2::new(x, y).length() > 0.8 || (spell.sign)(Vec2::new(x, y)) == 0.0, "{:?} at {x} {y}", spell.what);
+                    assert!(Vec2::new(x, y).length() > 0.8 || (spell.sign)(Vec2::new(x, y)) == 0.0, "{:?} at {x} {y}", spell.what());
                 }
             }
         }
@@ -580,7 +707,7 @@ mod tests {
             let part = one.iter().sum::<f32>() / 1024.0;
             assert!((0.12..0.6).contains(&part), "{part}");
         }
-        for [a, b] in [[0, 1], [1, 2], [0, 2]] {
+        for [a, b] in [[0, 1], [1, 2], [0, 2], [0, 3], [1, 3], [2, 3]] {
             assert!(all[a].iter().zip(&all[b]).filter(|(a, b)| (**a - **b).abs() > 0.5).count() > 60, "{a} looks like {b}");
         }
     }
