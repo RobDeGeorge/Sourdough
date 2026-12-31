@@ -131,10 +131,18 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
 
 /// The same for the heads made anew, made on them: brows, that everybody has, a short cut and a short beard. What is not here they take from `PAINTED`.
 const OWN_HAIR: [(&str, &str, &str, &str, f32); 3] = [
-    ("brows", "Brows", "own-brows", "own-hairs", 2.6),
+    ("brows", "Brows", "own-brows", "own-hairs", 1.15),
     ("crop", "Hair", "own-crop", "own-hairs", 1.4),
     ("short", "Beard", "own-beard", "own-hairs", 1.4),
 ];
+
+/// Their locks are painted half as light as the dye, dark at the root: so much lighter are they drawn, or the hair would not be the colour chosen.
+const OWN_LIGHT: f32 = 1.55;
+
+/// Whether the hair on somebody's head was made on it: the scalp beneath is then as dark as its roots.
+pub(super) fn own_cut(who: &Person) -> bool {
+    before(&who.from) != who.from && OWN_HAIR.iter().any(|p| p.0 == who.cut)
+}
 
 /// The painted hairs somebody has on their head, and whether they were made on it.
 fn grows(who: &Person) -> impl Iterator<Item = (&'static (&'static str, &'static str, &'static str, &'static str, f32), bool)> {
@@ -691,7 +699,7 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
     let times = match piece.dye {
         Dye::Skin if coat.is_some() => Vec3::ONE,
         Dye::Skin => linear(who.skin) / Vec3::from(head.tone),
-        Dye::Hair => linear(who.hair) / HAIR,
+        Dye::Hair => linear(who.hair) / HAIR * if painted.is_some_and(|p| p.0 == "own-hairs") { OWN_LIGHT } else { 1.0 },
         Dye::Hat(made) => who.hat.dye.map_or(Vec3::ONE, |d| linear(d) / made),
         _ => Vec3::ONE,
     };

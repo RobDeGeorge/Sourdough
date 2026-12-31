@@ -58,6 +58,8 @@ pub struct Wish {
     /// Whether hair grows on the head at all, or it is shaved: then only a shadow is left.
     much: [f32; 6],
     eye: [Vec3; 2],
+    /// How light the scalp is under the hair, against hair that lies on it.
+    scalp: f32,
 }
 
 impl Wish {
@@ -77,7 +79,7 @@ impl Wish {
         });
         let own = own(&who.from);
         let eye = who.eyes.map_or(own.eye.map(Vec3::from), |t| [linear(t) * 0.70, linear(t) * 1.75]);
-        Self { head: who.from.clone(), tone: skin_tone(who.skin), hair: linear(who.hair), much, eye }
+        Self { head: who.from.clone(), tone: skin_tone(who.skin), hair: linear(who.hair), much, eye, scalp: if super::figure::own_cut(who) { 0.40 } else { 1.0 } }
     }
 
     /// Whether the light falls as on the other, so that its picture can stay.
@@ -306,7 +308,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     let under = tone * Vec3::new(0.80, 0.65, 0.66);
     let mole = tone * Vec3::new(0.30, 0.20, 0.17);
     // Between the hairs of a brow the skin is seen: gray ones would else be blue on it.
-    let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30), (wish.hair * 0.90).lerp(tone * 0.5, 0.20));
+    let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30), (wish.hair * 0.90).lerp(tone * 0.5, 0.20) * wish.scalp);
     // Hair that has just been cut shows its skin between.
     let shadow = (tone * 0.30 + wish.hair * 0.50).lerp(tone * 0.10 + wish.hair * 0.85, smooth(0.6, 1.0, stubble));
     let to = |v: f32| v / 255.0;
@@ -345,7 +347,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         q = q.lerp(shadow, c[2] * stubble * 0.95);
         q = q.lerp(root, c[1] * 0.92);
         // Where hairs stand in the brow it is a little less: they are fine, and from two steps away only this is seen.
-        q = q.lerp(brow, c[0] * if real.is_some() { 0.85 } else { 1.0 });
+        q = q.lerp(brow, c[0] * if real.is_some() { 0.55 } else { 1.0 });
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);
         let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
@@ -475,7 +477,7 @@ mod tests {
         let plain = |q| flat(q, 32);
         let from = Layers { size: UVec2::new(8, 4), fine: UVec2::new(8, 4), eye: UVec2::ONE, skin: [plain([127, 127, 127, 0]), plain([0; 4]), plain([0; 4]), plain([0; 4])], relief: plain([128; 4]), eyes: [vec![0; 4], vec![0; 4]], real: Some(real) };
         for tone in [Vec3::new(0.45, 0.28, 0.21), Vec3::new(0.07, 0.035, 0.022)] {
-            let wish = Wish { head: "mara2".into(), tone, hair: Vec3::ZERO, much: [0.0; 6], eye: [Vec3::ZERO; 2] };
+            let wish = Wish { head: "mara2".into(), tone, hair: Vec3::ZERO, much: [0.0; 6], eye: [Vec3::ZERO; 2], scalp: 1.0 };
             let made = skin(&from, &wish);
             let is = made.data.unwrap();
             for k in 0..3 {
