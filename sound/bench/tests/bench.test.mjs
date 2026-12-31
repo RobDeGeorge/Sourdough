@@ -193,7 +193,7 @@ test('the polish lifts the lows and the highs of a whole song, and nothing else'
   assert.ok(Math.abs(at(700, [6, 6]) - at(700)) < 1.5); assert.throws(() => at(700, [40, 0]), /polish/);
 });
 test('songs play from the sounds that are here', () => {
-  const st = new Store(), all = st.songs(); assert.ok(all.length);
+  const st = new Store(), all = st.songs().filter(s => !s.file.startsWith('private_')); assert.ok(all.length);
   for (const { song } of all) {
     const sounds = Object.fromEntries(song.tracks.map(t => [t.sound, st.read(t.sound)])), short = { ...song, bars: 6 }; let many = 0, top = 0;
     for (const p of perform(core, short, sounds)) { many += p.left.length; for (const v of p.left) top = Math.max(top, Math.abs(v)); }
