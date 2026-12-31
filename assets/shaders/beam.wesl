@@ -28,6 +28,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let t = globals.time * 0.25;
     let mist = 0.82 + 0.18 * sin(p.x * 1.3 + t + sin(p.z * 0.9 - t * 0.7) * 1.5) * cos(p.y * 1.9 + p.z * 0.6 + t);
     let along = mix(1.0, fade * mist, glow.shape.y) * over_the_sea(in.world_position.xyz, view.world_position.xyz);
+    // A ray that passes close by the eye is cut open by it, and one would see the cut: the haze round it ends softly before that.
+    let by_the_eye = mix(1.0, smoothstep(0.14, 0.50, distance(view.world_position.xyz, in.world_position.xyz)), glow.axis.w);
     // Zero alpha adds to what is behind; anything more would darken it.
-    return vec4<f32>(glow.color.rgb * glow.color.a * mix(1.0, view.exposure, glow.shape.z) * through * along, 0.0);
+    return vec4<f32>(glow.color.rgb * glow.color.a * mix(1.0, view.exposure, glow.shape.z) * through * along * by_the_eye, 0.0);
 }
