@@ -12,6 +12,7 @@ use avian3d::prelude::*;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
+use super::doze::{Doze, Eyes, Since, steps};
 use super::origin::{Origin, Shifted};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::pseudo_rand;
@@ -403,8 +404,18 @@ impl Plugin for CrabsPlugin {
                 known.0.clear();
             })
             .add_systems(OnEnter(AppState::Building), begin)
-            .add_systems(Update, live.run_if(resource_exists::<Crabs>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
+            .add_systems(Update, live.run_if(resource_exists::<Crabs>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing)).and_then(awake)));
     }
+}
+
+/// They doze while nobody can see any of them. A place that is still to be found counts as if one were there.
+fn awake(crabs: Res<Crabs>, sea: Sea, origin: Res<Origin>, eyes: Eyes, mut doze: Doze) -> bool {
+    let level = sea.level().unwrap_or(0.0);
+    let near = crabs.all.iter().zip(HOMES).any(|(crab, rough)| {
+        let at = crab.as_ref().map_or_else(|| (rough - origin.patterns()).extend(level).xzy(), |c| c.at);
+        eyes.may_see(at, if crab.is_some() { 1.0 } else { 6.0 }, SEEN + 20.0)
+    });
+    doze.over(near, 0.09)
 }
 
 fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>, mut paints: ResMut<Assets<Painted>>) {
@@ -505,7 +516,7 @@ fn live(
     origin: Res<Origin>,
     area: Res<CurrentArea>,
     space: SpatialQuery,
-    time: Res<Time>,
+    (time, mut slept): (Res<Time>, Local<Since>),
     eye: Single<&Transform, With<PlayerCamera>>,
     mut shifts: MessageReader<Shifted>,
     mut known: ResMut<Whereabouts>,
@@ -515,12 +526,13 @@ fn live(
     let crabs = &mut *crabs;
     let moved: Vec3 = shifts.read().map(|s| s.0).sum();
     let shore = Around { level, middle, surf: &surf, off: origin.patterns(), space: &space };
-    let (who, dt) = (eye.translation, time.delta_secs().min(0.05));
+    let (who, since) = (eye.translation, slept.last(&time));
+    let (many, dt) = steps(since);
     // Who has just been put here from elsewhere did not walk here.
-    let fast = crabs.before.map_or(0.0, |b| (who + moved - b).length() / dt.max(1e-3));
+    let fast = crabs.before.map_or(0.0, |b| (who + moved - b).length() / since.max(1e-3));
     let fast = if fast > 12.0 { 0.0 } else { fast };
     crabs.before = Some(who);
-    crabs.looks -= dt;
+    crabs.looks -= since.min(1.0);
     let looks = crabs.looks <= 0.0;
     if looks {
         crabs.looks = 1.0;
@@ -540,12 +552,11 @@ fn live(
             *crab = Some(Crab::new(at.xz(), at, up, 4_001 + n as u32 * 977));
         }
         if let Some(crab) = crab
-            && dt > 0.0
             && far < SEEN
         {
             // Somebody up on the dock, or in the air, is no danger.
             let danger = (who.y - crab.at.y < 2.4).then_some((who.xz(), fast));
-            crab.live(&shore, danger, dt);
+            (0..many).for_each(|_| crab.live(&shore, danger, dt));
         }
     }
     known.0.clear();

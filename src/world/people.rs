@@ -13,7 +13,6 @@ use super::lights::SHADOW_ONLY;
 use super::pseudo_rand;
 use crate::interaction::Somebody;
 use crate::player::PlayerCamera;
-use crate::state::AppState;
 
 /// Notices company this near, and has lost interest this far away.
 const NOTICE: f32 = 6.5;
@@ -53,7 +52,7 @@ pub struct PeoplePlugin;
 
 impl Plugin for PeoplePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(meet).add_systems(Update, (live, plainer).chain().run_if(in_state(AppState::Playing)));
+        app.add_observer(meet).add_systems(Update, (live, plainer).chain().in_set(crate::state::Playing));
     }
 }
 
