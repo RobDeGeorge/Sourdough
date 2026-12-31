@@ -22,6 +22,8 @@ pub struct Kept {
     pub fov: f32,
     /// 0 to 100.
     pub volume: f32,
+    /// The sea beside all other sounds, in percent.
+    pub sea: f32,
     pub dot: bool,
     /// The row of keys at the bottom of the screen. Off, unless asked for (note 71).
     pub hints: bool,
@@ -33,6 +35,8 @@ pub struct Kept {
     pub fps: bool,
     /// Whether the menu is heard (note 113).
     pub menu_sounds: bool,
+    /// Lightning flickers as it does, or only swells softly.
+    pub flashes: bool,
     pub full_screen: bool,
     #[serde(deserialize_with = "crate::graphics::read")]
     pub graphics: Graphics,
@@ -67,7 +71,7 @@ pub struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, fps: true, menu_sounds: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, bag: default(), lamps: BTreeMap::new(), someone: Someone::default(), folk: Folk::default() }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, sea: 100.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, fps: true, menu_sounds: true, flashes: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, bag: default(), lamps: BTreeMap::new(), someone: Someone::default(), folk: Folk::default() }
     }
 }
 
@@ -112,6 +116,7 @@ impl Kept {
         self.sensitivity = self.sensitivity.clamp(0.3, 2.5);
         self.fov = self.fov.clamp(48.0, 88.0);
         self.volume = self.volume.clamp(0.0, 100.0);
+        self.sea = self.sea.clamp(0.0, 200.0);
         self.graphics = self.graphics.within();
         (self.finer, self.further) = (self.graphics.sharp != 1.0, self.graphics.far);
         self.hour = self.hour.rem_euclid(24.0);
@@ -200,6 +205,7 @@ impl Plugin for KeepPlugin {
 
 fn tell(kept: Res<Kept>, mut game: MessageWriter<ToGame>) {
     game.write(kept.settings());
+    game.write(ToGame::Flashes { soft: !kept.flashes });
     game.write(ToGame::Lamps { set: kept.lamps.clone() });
     game.write(ToGame::Clock { hour: Some(kept.hour), minutes: Some(kept.minutes), day: Some(kept.day) });
 }
