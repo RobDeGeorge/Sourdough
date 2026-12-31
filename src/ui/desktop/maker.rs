@@ -425,7 +425,7 @@ impl Plugin for MakerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Draft>()
             .add_systems(Startup, (|commands: Commands, figure: Res<Figure>| setup(commands, &figure)).after(super::figure::setup))
-            .add_systems(Update, (dress, arrive, open, press_keys, mouse, heard, name, lay_out, fill).chain().after(super::press_keys));
+            .add_systems(Update, (arrive, (dress, open, press_keys, mouse, heard, name, lay_out, fill).chain().in_set(super::Pages)).chain().after(super::press_keys));
     }
 }
 
