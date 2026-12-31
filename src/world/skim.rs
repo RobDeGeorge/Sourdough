@@ -11,6 +11,11 @@ const G: f32 = 9.81;
 pub const SPRINGS: [Vec3; 4] = [Vec3::new(0.0, 0.0, -1.9), Vec3::new(0.0, 0.0, 1.6), Vec3::new(1.1, 0.0, 0.15), Vec3::new(-1.1, 0.0, 0.15)];
 /// How hard she is to tip over her bow, and over her side: metres squared, for every kilogram.
 const HEAVY: Vec2 = Vec2::new(1.2, 0.4);
+/// So far above a spring she still takes it for ground, metres; and the ground throws her up no faster than this, metres a second.
+const CLIMBS: f32 = 0.5;
+const THROWS: f32 = 12.0;
+/// No faster up through the air than this for long, metres a second: two and a half metres high.
+const LEAPS: f32 = 7.0;
 /// No step of the sum is longer.
 const STEP: f32 = 1.0 / 240.0;
 
@@ -69,6 +74,8 @@ pub struct Sledge {
     pub pressed: f32,
     /// Seconds since a spring last bore her.
     pub aloft: f32,
+    /// What a hop the rider meant gave her upwards, metres a second: that much more she may fly up.
+    meant: f32,
     /// What was under each spring at the last tick.
     under: Option<[f32; 4]>,
 }
@@ -76,7 +83,7 @@ pub struct Sledge {
 impl Sledge {
     /// Standing on level ground.
     pub fn resting(pos: Vec3, heading: f32) -> Self {
-        Self { pos, vel: Vec3::ZERO, heading, nose: 0.0, roll: 0.0, spin: Vec3::ZERO, power: 0.0, pressed: 0.0, aloft: 0.0, under: None }
+        Self { pos, vel: Vec3::ZERO, heading, nose: 0.0, roll: 0.0, spin: Vec3::ZERO, power: 0.0, pressed: 0.0, aloft: 0.0, meant: 0.0, under: None }
     }
 
     pub fn attitude(&self) -> Quat {
@@ -112,14 +119,22 @@ impl Sledge {
         if dt <= 0.0 {
             return 0.0;
         }
-        let was = self.under.replace(under).unwrap_or(under);
+        // A cliff is no ground that rises: what stands so far above a spring is a wall, and her body's affair. And over an edge
+        // she is thrown up as by a ramp at her pace, not as fast as the ground's height changes there.
+        let was = self.under.unwrap_or(under);
+        let reach = CLIMBS + (-self.vel.y * dt * 1.5).max(0.0);
+        let throws = (self.vel.with_y(0.0).length() * 0.7 + 1.5).min(THROWS);
+        let points = self.springs(dt);
+        let under: [f32; 4] = std::array::from_fn(|k| if under[k] > points[k].y + reach { was[k].min(points[k].y) } else { under[k] });
+        self.under = Some(under);
         let many = (dt / STEP).ceil().max(1.0);
         let small = dt / many;
         let mut struck = 0f32;
         for i in 0..many as usize {
             let along = (i as f32 + 1.0) / many;
             let floor = std::array::from_fn(|k| was[k].lerp(under[k], along));
-            let rises = std::array::from_fn(|k| (under[k] - was[k]) / dt);
+            // The ground itself is where it is, and she never in it; only the speed it gives her has a limit.
+            let rises = std::array::from_fn(|k| ((under[k] - was[k]) / dt).min(throws));
             struck = struck.max(self.small(feel, ride, floor, rises, afloat, small));
         }
         struck
@@ -130,13 +145,16 @@ impl Sledge {
         self.power = (self.power + if ride.on { dt } else { -dt } / 1.5).clamp(0.0, 1.0);
         let up = self.power * self.power * (3.0 - 2.0 * self.power);
         let borne = self.aloft < 0.12;
+        // Her engine off and all but standing she lies at anchor: she bobs, but neither the tide nor a slope takes her along.
+        let moored = (!ride.on && self.power == 0.0 && borne && self.vel.with_y(0.0).length() < 0.4 && self.nose.abs().max(self.roll.abs()) < 0.5).then_some(self.pos);
 
         // Let go after pressing down: a hop, but only from the ground.
         if ride.press && ride.on {
             self.pressed = (self.pressed + dt / 0.45).min(1.0);
         } else if self.pressed > 0.0 {
             if borne {
-                self.vel.y += (2.0 * G * feel.hop).sqrt() * self.pressed * up;
+                self.meant = (2.0 * G * feel.hop).sqrt() * self.pressed * up;
+                self.vel.y += self.meant;
             }
             self.pressed = 0.0;
         }
@@ -190,6 +208,9 @@ impl Sledge {
             bank += push * SPRINGS[i].x / HEAVY.y;
         }
         self.aloft = if bears { 0.0 } else { self.aloft + dt };
+        if bears && self.vel.y <= 0.0 {
+            self.meant = 0.0;
+        }
         self.vel.y += (lift - G) * dt;
         // On a slope what bears her pushes her down it a little; the engine holds against most of that.
         let leans = (turned * Vec3::Y).with_y(0.0);
@@ -197,6 +218,8 @@ impl Sledge {
         self.spin.x += tip * dt;
         self.spin.z += bank * dt;
         if !bears {
+            // Rough ground may lift her as fast as it must, but it doesn't throw her: past a good jump the way up is soon braked.
+            self.vel.y -= (self.vel.y - LEAPS - self.meant).max(0.0) * near(8.0);
             // In the air she comes level by herself, slowly.
             self.spin.x -= (self.spin.x * 1.5 + self.nose * 5.0) * dt;
             self.spin.z -= (self.spin.z * 1.5 + self.roll * 8.0) * dt;
@@ -204,6 +227,9 @@ impl Sledge {
         self.nose = (self.nose + self.spin.x * dt).clamp(-1.0, 1.0);
         self.roll = (self.roll + self.spin.z * dt).clamp(-1.0, 1.0);
         self.pos += self.vel * dt;
+        if let Some(at) = moored {
+            (self.pos.x, self.pos.z, self.vel.x, self.vel.z) = (at.x, at.z, 0.0, 0.0);
+        }
 
         // Whatever the springs could not catch, her keel does: never into the ground.
         let turned = self.attitude();
@@ -248,6 +274,79 @@ mod tests {
         let mut s = Sledge::resting(Vec3::ZERO, 0.0);
         go(&mut s, IDLE, 4.0, DT, FLAT);
         s
+    }
+
+    /// 31 December: parked half in the water at noon she was out of reach after a minute.
+    #[test]
+    fn parked_she_stays_where_she_is_afloat_and_on_a_slope() {
+        for afloat in [true, false] {
+            let mut s = Sledge::resting(Vec3::ZERO, 0.3);
+            let mut t = 0.0;
+            while t < 300.0 {
+                t += DT;
+                let under = s.springs(DT).map(|p| if afloat { 0.15 * (p.z * 0.6 + t).sin() + 0.05 * p.z } else { 0.2 * p.z });
+                s.step(&Feel::default(), Ride::default(), under, afloat, DT);
+            }
+            assert!(s.pos.with_y(0.0).length() < 0.5, "afloat {afloat}: {:?}", s.pos);
+            // And off she goes again with somebody on her.
+            for _ in 0..(5.0 / DT) as usize {
+                let under = s.springs(DT).map(|p| if afloat { 0.0 } else { 0.2 * p.z });
+                s.step(&Feel::default(), GAS, under, afloat, DT);
+            }
+            assert!(s.pos.with_y(0.0).length() > 10.0, "afloat {afloat}: {:?}", s.pos);
+        }
+    }
+
+    /// Her second ride, 31 December: against the cliff behind the beach, and 113 metres up into the air.
+    #[test]
+    fn a_cliff_stops_her_and_does_not_throw_her_into_the_sky() {
+        for (burn, high, turn) in [(false, 8.0, 0.0), (true, 8.0, 0.0), (true, 1.9, 0.0), (true, 30.0, 0.3), (false, 3.0, -0.4)] {
+            let mut s = riding();
+            let (wall, mut top) = (-60.0, 0f32);
+            for _ in 0..64 * 9 {
+                let under = s.springs(DT).map(|p| {
+                    // As the ray sees it, from 1.3 m above the spring down: from within the rock it finds itself at once.
+                    if p.z > wall { 0.0 } else if p.y + 1.3 > high { high } else { p.y + 1.3 }
+                });
+                s.step(&Feel::default(), Ride { gas: 1.0, burn, turn, ..IDLE }, under, false, DT);
+                // Her nose, as `ride` in skimmer.rs feels with it.
+                let nose = s.pos + s.attitude() * Vec3::new(0.0, 0.45, -2.3);
+                if nose.z < wall && nose.y < high {
+                    s.bump(Vec3::Z, (wall - nose.z) * 0.35);
+                }
+                top = top.max(s.pos.y);
+            }
+            assert!(top < high.min(3.0) + 5.0, "{high} m high, burner {burn}: up to {top}");
+        }
+    }
+
+    /// Boulders, a beach that gets steep, a rim she shoots over: at every pace and from every side she stays near the ground.
+    #[test]
+    fn whatever_the_ground_does_it_throws_her_no_higher_than_a_few_metres() {
+        let boulder = |x: f32, z: f32, high: f32| (high * (1.0 - (Vec2::new(x, z + 60.0).length() / 3.0).powi(4))).max(0.0);
+        let grounds: [(&str, Box<dyn Fn(Vec3) -> f32>); 4] = [
+            ("boulder", Box::new(move |p| boulder(p.x, p.z, 1.6))),
+            ("boulders", Box::new(move |p| (0..5).map(|i| boulder(p.x + i as f32 * 4.0 - 8.0, p.z + i as f32 * 9.0, 0.6 + 0.4 * i as f32)).fold(0.0, f32::max))),
+            ("steep beach", Box::new(|p| ((-40.0 - p.z) * 0.7).clamp(0.0, 9.0))),
+            ("steps", Box::new(|p| ((-40.0 - p.z) / 4.0).ceil().clamp(0.0, 6.0) * 0.45)),
+        ];
+        for (name, ground) in &grounds {
+            for burn in [false, true] {
+                for aim in [-0.5, -0.2, 0.0, 0.1, 0.3] {
+                    let mut s = riding();
+                    s.heading = aim;
+                    s.pos.x = 55.0 * f32::tan(aim);
+                    let mut top = 0f32;
+                    for _ in 0..64 * 9 {
+                        let under = s.springs(DT).map(|p| ground(p).min(p.y + 1.3));
+                        s.step(&Feel::default(), Ride { gas: 1.0, burn, ..IDLE }, under, false, DT);
+                        top = top.max(s.pos.y - ground(s.pos));
+                        assert!(s.pos.is_finite());
+                    }
+                    assert!(top < 9.5, "{name}, burner {burn}, from {aim}: {top} m above the ground");
+                }
+            }
+        }
     }
 
     #[test]
@@ -324,6 +423,14 @@ mod tests {
         }
         assert!((1.6..2.9).contains(&top), "{top}");
         assert!((s.pos.y - 1.0).abs() < 0.1);
+        // Nothing takes a hop away from who meant it, however high it is set: `skimmer.hop`.
+        let (mut s, mut top) = (riding(), 0f32);
+        let high = Feel { hop: 5.0, ..Feel::default() };
+        for i in 0..192 {
+            s.step(&high, Ride { press: i < 40, ..IDLE }, [0.0; 4], false, DT);
+            top = top.max(s.pos.y);
+        }
+        assert!(top > 4.5, "{top}");
         // Off the top of a dune at speed there is air under her.
         let dune = |p: Vec3, _: f32| 2.5 * (-((p.z + 90.0) / 9.0).powi(2)).exp();
         let mut s = riding();

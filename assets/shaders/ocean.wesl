@@ -11,7 +11,7 @@ struct Ocean {
     deep: vec4<f32>,
     shallow: vec4<f32>,
     foam: vec4<f32>,   // w how high the tide stands
-    other: vec4<f32>, // xyz towards the moon that is not lighting the world, w how bright it is
+    other: vec4<f32>, // xyz towards the moon that is not lighting the world, w how bright it is. Below 0 it is lightning that way, so strong
     beam: vec4<f32>,  // where the ship's lamp is, w how strong: as bright as it should be this far off, squared. 0 is out
     beam_way: vec4<f32>, // which way it shines, w cosine of how wide
     beam_color: vec4<f32>, // w how far it gets before rock stops it
@@ -322,7 +322,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
 
     let fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
     let R = reflect(-V, N);
-    let mirror = sky_at(normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z)));
+    let up = normalize(vec3<f32>(R.x, abs(R.y) + 0.02, R.z));
+    var mirror = sky_at(up);
+    // For that moment the clouds themselves are bright, most of all where it strikes.
+    let flash = max(-ocean.other.w, 0.0);
+    if flash > 0.0 {
+        let near_it = max(dot(up, ocean.other.xyz), 0.0);
+        mirror += vec3<f32>(0.78, 0.86, 1.10) * flash * (0.05 + 0.30 * pow(near_it, 5.0) + 0.9 * pow(near_it, 40.0));
+    }
 
     // How much water is really over the sand here, swash and all.
     let sheet = still + w.lift + swash(place, still, w) - 0.012 * (noise2(place * 1.6) + 1.0) - 0.007 * (noise2(place * 5.0) + 1.0);
@@ -367,10 +374,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
     var other_sheen = 0.0;
     if even > 0.0 {
         sheen = flakes_together(air.moon.xyz + V, dist, to_eye.y, place, t);
-        if ocean.other.w > 0.0 { other_sheen = flakes_together(ocean.other.xyz + V, dist, to_eye.y, place, t); }
+        if ocean.other.w != 0.0 { other_sheen = flakes_together(ocean.other.xyz + V, dist, to_eye.y, place, t); }
     }
     color += air.moon_color.rgb * mix(smoothstep(0.12, 0.55, luma), sheen, even) * 0.85
-        + vec3<f32>(0.55, 0.72, 1.0) * mix(smoothstep(0.2, 0.6, other), other_sheen, even) * 0.35 * ocean.other.w;
+        + vec3<f32>(0.55, 0.72, 1.0) * mix(smoothstep(0.2, 0.6, other), other_sheen, even) * 0.35 * max(ocean.other.w, 9.0 * flash);
 
     // Steep little crests catch the light and froth.
     // Where water was broken the bubbles stay a while, in shreds.
