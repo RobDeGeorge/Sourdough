@@ -13,19 +13,13 @@ use super::day::Now;
 use super::lights::{Heaven, turn_heaven, wheel_heaven};
 use super::origin::Shifted;
 use super::pseudo_rand;
+use super::sky::Flash;
 use crate::area::{CurrentArea, InArea};
 use crate::bolt::{Piece, bolt};
 use crate::messages::{ToGame, ToUi};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
 use crate::switches::Switches;
-
-/// Where the clouds light up, and how strongly, 0 to 1. A stand-in: claude-7's sky brings its own, in sky.rs.
-#[derive(Resource, Default, Clone, Copy, Debug)]
-pub struct Flash {
-    pub at: Vec3,
-    pub strength: f32,
-}
 
 /// Metres over the sea at which the clouds hang.
 const CLOUDS: f32 = 850.0;
@@ -95,8 +89,7 @@ pub struct LightningPlugin;
 
 impl Plugin for LightningPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Flash>()
-            .init_resource::<Storm>()
+        app.init_resource::<Storm>()
             .add_systems(Update, (asks, strike, glare.after(turn_heaven).after(wheel_heaven)).chain().run_if(in_state(AppState::Playing)).run_if(resource_exists::<Now>).run_if(resource_exists::<CurrentArea>))
             .add_systems(PostUpdate, bolt_fades.before(SimulationLightSystems::UpdateDirectionalLightCascades))
             .add_systems(OnExit(AppState::Playing), |mut storm: ResMut<Storm>, mut flash: ResMut<Flash>| (storm.now, storm.lit, flash.strength) = (None, false, 0.0));
