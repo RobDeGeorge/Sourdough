@@ -772,16 +772,25 @@ pub(super) mod tests {
     }
 
     fn desk() -> (Desk, nature_sound::Mixer) {
-        let config = nature_sound::Config { sample_rate: RATE as u32, seed: 5, air: 0.0, max_work: super::super::nature::MOST_WORK, ..Default::default() };
+        desk_by(5)
+    }
+
+    fn desk_by(seed: u32) -> (Desk, nature_sound::Mixer) {
+        let config = nature_sound::Config { sample_rate: RATE as u32, seed, air: 0.0, max_work: super::super::nature::MOST_WORK, ..Default::default() };
         let (mut engine, mixer) = nature_sound::engine(config, nature_sound::Bank::new());
         engine.listener(nature_sound::Listener { forward: AHEAD, ..Default::default() });
-        let bench = Bench::new(&mut engine, RATE as f32, 5).unwrap();
+        let bench = Bench::new(&mut engine, RATE as f32, seed).unwrap();
         (Desk { bench, engine }, mixer)
     }
 
     /// What is told at the start of each hundredth of a second, and what comes out.
-    fn heard(seconds: f32, mut tell: impl FnMut(f32, &mut Desk)) -> [Vec<f32>; 2] {
-        let (mut desk, mut mixer) = desk();
+    fn heard(seconds: f32, tell: impl FnMut(f32, &mut Desk)) -> [Vec<f32>; 2] {
+        heard_by(5, seconds, tell)
+    }
+
+    /// With other chances: `seed` is thrown for everything that is left to chance.
+    fn heard_by(seed: u32, seconds: f32, mut tell: impl FnMut(f32, &mut Desk)) -> [Vec<f32>; 2] {
+        let (mut desk, mut mixer) = desk_by(seed);
         let mut out = [Vec::new(), Vec::new()];
         for n in 0..(seconds * 100.0) as usize {
             let t = n as f32 / 100.0;
@@ -1302,21 +1311,31 @@ pub(super) mod tests {
     /// Note 97, with the power the game gives her: 0.68 ahead and 1 with the burner, so that her bass in plain flight does not eat up the push.
     #[test]
     fn the_burner_is_plain_over_full_flight() {
-        let fly = |pushed: bool| {
-            heard(5.0, |t, b| {
+        let fly = |seed: u32, pushed: bool| {
+            heard_by(seed, 5.0, |t, b| {
                 let boost = pushed && t >= 3.0;
                 b.ship(&Engine { speed: 25.0, ..flies(if boost { 1.0 - 0.32 * (-2.0 * (t - 3.0)).exp() } else { 0.68 }, true, boost) }, 1.0)
             })
         };
-        let ([calm, _], [push, _]) = (fly(false), fly(true));
+        // Her flame flickers as chance has it, and every sound added to `ALL` before it throws other dice for it. One half second of
+        // one flight says little, then: twelve flights, and their middle.
+        let flights: Vec<_> = (5..17).map(|seed| (fly(seed, false), fly(seed, true))).collect();
         for (a, z) in [(3.1, 3.6), (4.0, 5.0)] {
-            let of = |l: &[f32]| (level(&l[(a * RATE as f32) as usize..(z * RATE as f32) as usize]), over(&l[(a * RATE as f32) as usize..(z * RATE as f32) as usize], 300.0));
-            let (was, is) = (of(&calm), of(&push));
-            let ear = [&push, &calm].map(|l| by_ear(&l[(a * RATE as f32) as usize..(z * RATE as f32) as usize]));
-            println!("{a} to {z} s: {:.1} over calm, over 300 Hz {:.1}, by ear {:.1}", is.0 - was.0, is.1 - was.1, ear[0] - ear[1]);
+            let cut = |l: &[f32]| l[(a * RATE as f32) as usize..(z * RATE as f32) as usize].to_vec();
+            let mut all = [Vec::new(), Vec::new(), Vec::new()];
+            for ([calm, _], [push, _]) in &flights {
+                let (was, is) = (cut(calm), cut(push));
+                all[0].push(level(&is) - level(&was));
+                all[1].push(over(&is, 300.0) - over(&was, 300.0));
+                all[2].push(by_ear(&is) - by_ear(&was));
+            }
+            for (what, v) in ["over calm", "over 300 Hz", "by ear"].iter().zip(&all) {
+                println!("{a} to {z} s, {what}: {}", v.iter().map(|d| format!("{d:.1}")).collect::<Vec<_>>().join(" "));
+            }
+            let [plain, clear, ear] = all.map(|v| v.iter().sum::<f32>() / v.len() as f32);
             // The first try with more bass had 9.4 and 9.7 here, the old sound 13.
-            assert!(ear[0] > ear[1] + 10.0, "by ear, from {a} s: {ear:?}");
-            assert!(is.0 > was.0 + 5.0 && is.1 > was.1 + 7.0, "from {a} s: {was:?}, {is:?}");
+            assert!(ear > 10.0, "by ear, from {a} s: {ear}, plainly {plain}, over 300 Hz {clear}");
+            assert!(plain > 5.0 && clear > 7.0, "from {a} s: {plain}, {clear}");
         }
     }
 
