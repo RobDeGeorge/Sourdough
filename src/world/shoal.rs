@@ -295,7 +295,7 @@ pub struct ShoalPlugin;
 impl Plugin for ShoalPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Heart>()
-            .add_plugins(MaterialPlugin::<FishMaterial>::default())
+            .add_plugins(crate::ready::PaintPlugin::<FishMaterial>::default())
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Shoals>())
             .add_systems(OnEnter(AppState::Building), begin)
             .add_systems(Update, (live, light).chain().run_if(resource_exists::<Shoals>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));

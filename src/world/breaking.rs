@@ -59,11 +59,11 @@ const BUDGES: f32 = 0.2;
 
 const KINDS: [Kind; 9] = [
     // Fixed until something hits them: `Stands`. The two stuffed ones hold.
-    Kind { names: &CHAIRS, stuff: Stuff::Wood, holds: 18.0, falls: 6.5, shards: 0, sound: "break_crate", holds_in: &[] },
+    Kind { names: &CHAIRS, stuff: Stuff::Wood, holds: 18.0, falls: 6.5, shards: 0, sound: "break_chair", holds_in: &[] },
     Kind { names: &["Dock_Barrel", "Porch_Barrel"], stuff: Stuff::Wood, holds: 26.0, falls: 7.5, shards: 0, sound: "break_barrel", holds_in: &[] },
     Kind { names: &["Prop_crate", "Prop_workshop_crate"], stuff: Stuff::Wood, holds: 17.0, falls: 5.5, shards: 0, sound: "break_crate", holds_in: &[] },
     Kind { names: &["Prop_bucket", "Prop_workshop_bucket"], stuff: Stuff::Wood, holds: 14.0, falls: 8.0, shards: 0, sound: "break_bucket", holds_in: &[] },
-    Kind { names: &["Prop_stool"], stuff: Stuff::Wood, holds: 18.0, falls: 8.5, shards: 0, sound: "break_crate", holds_in: &[] },
+    Kind { names: &["Prop_stool"], stuff: Stuff::Wood, holds: 18.0, falls: 8.5, shards: 0, sound: "break_chair", holds_in: &[] },
     Kind {
         names: &["Prop_amber", "Prop_blue", "Prop_green", "Prop_workshop_amber", "Prop_workshop_blue", "Prop_workshop_green"],
         stuff: Stuff::Glass,
@@ -162,6 +162,8 @@ pub struct Piece {
     left: f32,
     /// Seconds since it came off.
     age: f32,
+    /// Where its middle was a tick ago; at first that of the whole thing, which stood above the ground.
+    was: Vec3,
 }
 
 impl Piece {
@@ -178,7 +180,7 @@ impl Plugin for BreakingPlugin {
         app.add_message::<Broke>()
             .add_systems(Update, make_ready.run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
             .add_systems(Update, (mend, smash, count, vanish).run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, (suffer, touched).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (suffer, touched, stay_above).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -469,7 +471,7 @@ fn suffer(
                 }
             }
             let body = commands
-                .spawn(((InArea, Layer::Things), Name::new("Broken_Piece"), Piece { left: LIES + 10.0 * chance(6), age: 0.0 }, set, Visibility::default()))
+                .spawn(((InArea, Layer::Things), Name::new("Broken_Piece"), Piece { left: LIES + 10.0 * chance(6), age: 0.0, was: middle }, set, Visibility::default()))
                 .add_child(part)
                 .id();
             let weighs = match (kind.stuff, piece.hoop) {
@@ -496,6 +498,38 @@ fn suffer(
             ui.write(ToUi::Knock { stone: kind.stuff != Stuff::Wood, mass: mass.0, force: 0.6 + 0.4 * force, off: off.to_array(), old: ("knock_heavy", gain, off.normalize_or_zero().to_array()) });
         }
         commands.queue(move |world: &mut World| away(world, thing));
+    }
+}
+
+/// Ground is a shell. A board is thinner than what presses on it in a heap, and once its middle is below, the shell pushes it down
+/// instead of up: so whatever passes with its middle through something fixed is put back, and goes no further that way.
+fn stay_above(
+    space: SpatialQuery,
+    hands: Res<Hands>,
+    fixed: Query<&RigidBody>,
+    owners: Query<&ColliderOf>,
+    mut lying: Query<(Entity, &mut Piece, &Loose, &mut Transform, &mut LinearVelocity), Without<Sleeping>>,
+) {
+    let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+    for (piece, mut lies, loose, mut at, mut speed) in &mut lying {
+        let middle = at.transform_point(loose.middle());
+        let was = std::mem::replace(&mut lies.was, middle);
+        let Ok((way, far)) = Dir3::new_and_length(middle - was) else { continue };
+        if hands.0 == Some(piece) {
+            continue;
+        }
+        let still = |e: Entity| fixed.get(owners.get(e).map_or(e, |o| o.body)).is_ok_and(|b| b.is_static());
+        let Some(hit) = space.cast_ray_predicate(was, way, far, true, &solid, &still) else { continue };
+        // Begun inside something: that is for the physics to push it out of.
+        if hit.distance <= 0.0 {
+            continue;
+        }
+        let up = if hit.normal.dot(*way) > 0.0 { -hit.normal } else { hit.normal };
+        let to = was + *way * hit.distance + up * loose.half().min_element().clamp(0.004, 0.03);
+        at.translation += to - middle;
+        lies.was = to;
+        let into = speed.0.dot(up).min(0.0);
+        speed.0 -= up * into;
     }
 }
 
@@ -541,23 +575,31 @@ fn around<'a>(pieces: impl IntoIterator<Item = &'a Ready>) -> Aabb3 {
     pieces.into_iter().fold(Aabb3 { min: Vec3::MAX, max: Vec3::MIN }, |b, p| Aabb3 { min: b.min.min(p.middle + p.bounds.min), max: b.max.max(p.middle + p.bounds.max) })
 }
 
-/// Out of the common mesh, and a loose thing from now on.
+/// What a chair was before it came loose, part by part: its shape, its place in the common mesh and its corners there.
+#[derive(Component)]
+struct Once(Transform, Vec<(Entity, Collider, Option<(Share, Vec<[f32; 3]>)>)>);
+
+/// Out of the common mesh, and a loose thing until it is mended.
 fn loosen(world: &mut World, chair: Entity, push: Vec3, worn: f32) {
     let Ok(mut it) = world.get_entity_mut(chair) else { return };
     let (Some(at), Some(mut breaks)) = (it.get::<Transform>().copied(), it.take::<Breaks>()) else { return };
     it.remove::<Stands>();
-    let mut shells = vec![];
+    it.remove_with_requires::<NoTransformEasing>();
+    let (mut shells, mut once) = (vec![], vec![]);
     for (n, part) in breaks.parts.iter().enumerate() {
         let Ok(mut one) = world.get_entity_mut(*part) else { continue };
         let shape = one.take::<Collider>();
         one.remove::<RigidBody>();
+        let mut shared = None;
         if let Some(share) = one.take::<Share>() {
             one.insert((Mesh3d(share.mesh.clone()), MeshMaterial3d(share.paint.clone())));
             let mut meshes = world.resource_mut::<Assets<Mesh>>();
             let many = meshes.get(&share.mesh).map_or(0, |m| m.count_vertices());
-            if let Some(mut whole) = meshes.get_mut(&share.whole) {
-                share.leave(&mut whole, many);
-            }
+            let were = meshes.get_mut(&share.whole).map_or(vec![], |mut whole| share.leave(&mut whole, many));
+            shared = Some((share, were));
+        }
+        if let Some(shape) = &shape {
+            once.push((*part, shape.clone(), shared));
         }
         let own: Vec<&Ready> = breaks.pieces.iter().filter(|p| p.part == n).collect();
         if let Some(shape) = shape
@@ -579,7 +621,41 @@ fn loosen(world: &mut World, chair: Entity, push: Vec3, worn: f32) {
     }
     let mass = it.get::<Mass>().map_or(6.0, |m| m.0);
     let go = (push / mass).clamp_length_max(4.0);
-    it.insert((breaks, Shifted(at.translation), LinearVelocity(go), AngularVelocity(Vec3::Y.cross(go) * 0.8)));
+    it.insert((breaks, Once(at, once), Shifted(at.translation), LinearVelocity(go), AngularVelocity(Vec3::Y.cross(go) * 0.8)));
+}
+
+/// Part of the house again, where it stood, as if nothing had happened.
+fn stand(world: &mut World, chair: Entity) {
+    let Ok(mut it) = world.get_entity_mut(chair) else { return };
+    let Some(Once(at, parts)) = it.take::<Once>() else { return };
+    it.remove::<(Loose, Broken, Shifted, RigidBody, RigidBodyDisabled, Sleeping, Mass, AngularInertia, CenterOfMass, SweptCcd)>();
+    it.remove::<(NoAutoMass, NoAutoAngularInertia, NoAutoCenterOfMass, LinearDamping, AngularDamping, SleepThreshold, LinearVelocity, AngularVelocity, Position, Rotation)>();
+    // Between two ticks nothing is drawn: 0.06 blended with 0.06 is not always 0.06, and it would never be quite still. Taking `TransformInterpolation`
+    // away is no use, what it brought along would go on and put back the last place it was drawn at.
+    it.insert((at, Visibility::Inherited, Stands, NoTransformEasing));
+    if let Some(mut breaks) = it.get_mut::<Breaks>() {
+        (breaks.worn, breaks.was, breaks.owed) = (0.0, None, Vec3::ZERO);
+    }
+    for (part, shape, shared) in parts {
+        let Ok(mut one) = world.get_entity_mut(part) else { continue };
+        one.remove::<(Collider, ColliderDisabled, CollisionLayers, Friction, Restitution, Position, Rotation)>();
+        let there = at.mul_transform(one.get::<Transform>().copied().unwrap_or_default());
+        one.insert((RigidBody::Static, shape, Position(there.translation), Rotation(there.rotation)));
+        if let Some((share, were)) = shared {
+            one.remove::<(Mesh3d, MeshMaterial3d<Painted>)>();
+            if let Some(mut whole) = world.resource_mut::<Assets<Mesh>>().get_mut(&share.whole) {
+                share.join(&mut whole, &were);
+            }
+            if let Ok(mut one) = world.get_entity_mut(part) {
+                one.insert(share);
+            }
+        }
+    }
+    if let Some(mut hands) = world.get_resource_mut::<Hands>()
+        && hands.0 == Some(chair)
+    {
+        hands.0 = None;
+    }
 }
 
 fn meets(hoop: bool) -> CollisionLayers {
@@ -630,14 +706,14 @@ fn back(world: &mut World, thing: Entity) {
     }
 }
 
-fn mend(mut commands: Commands, mut asked: MessageReader<ToGame>, broken: Query<Entity, With<Broken>>, lying: Query<Entity, With<Piece>>, mut ui: MessageWriter<ToUi>) {
+fn mend(mut commands: Commands, mut asked: MessageReader<ToGame>, broken: Query<(Entity, Has<Once>), Or<(With<Broken>, With<Once>)>>, lying: Query<Entity, With<Piece>>, mut ui: MessageWriter<ToUi>) {
     if !asked.read().any(|a| matches!(a, ToGame::Mend)) {
         return;
     }
     lying.iter().for_each(|piece| commands.entity(piece).despawn());
     let mut many = 0;
-    for thing in &broken {
-        commands.queue(move |world: &mut World| back(world, thing));
+    for (thing, chair) in &broken {
+        commands.queue(move |world: &mut World| if chair { stand(world, thing) } else { back(world, thing) });
         many += 1;
     }
     let text = match many {
@@ -650,30 +726,52 @@ fn mend(mut commands: Commands, mut asked: MessageReader<ToGame>, broken: Query<
 
 fn smash(mut asked: MessageReader<ToGame>, camera: Single<&Transform, With<PlayerCamera>>, mut blows: MessageWriter<Blow>) {
     for ask in asked.read() {
-        if let ToGame::Break { within } = ask {
-            blows.write(Blow { at: camera.translation, push: camera.forward() * 60.0, wide: *within, by: By::Hammer, on: None });
+        if let ToGame::Break { within, push } = ask {
+            blows.write(Blow { at: camera.translation, push: camera.forward() * push.unwrap_or(60.0), wide: *within, by: By::Hammer, on: None });
         }
     }
 }
 
-/// For the walks: a piece with nothing solid under it is through the ground.
+/// Why those that are left are still there: seconds left, whether unseen, whether held.
+fn stays(all: impl Iterator<Item = (f32, bool, bool)>) -> String {
+    let (mut early, mut last, mut seen, mut held, mut stuck) = (0, 0.0f32, 0, 0, 0);
+    for (left, unseen, in_hand) in all {
+        match (left > 0.0, in_hand, unseen) {
+            (true, ..) => (early, last) = (early + 1, last.max(left)),
+            (_, true, _) => held += 1,
+            (.., false) => seen += 1,
+            _ => stuck += 1,
+        }
+    }
+    format!("Not yet due {early}, the last in {last:.0} s; due but looked at {seen}, held {held}, for no reason {stuck}.")
+}
+
+/// For the walks: a piece with ground above it is through the ground. Whether there is some below it says nothing: under the cove's own
+/// ground lies that of the island, a metre deeper, and pieces lay on it for all to be well.
 fn count(
     mut asked: MessageReader<ToGame>,
     space: SpatialQuery,
-    lying: Query<(&Transform, Has<Sleeping>), With<Piece>>,
+    lying: Query<(&Transform, &LinearVelocity, Has<Sleeping>), With<Piece>>,
+    (camera, due): (Single<&Transform, With<PlayerCamera>>, Query<(Entity, &Piece, &Transform)>),
+    hands: Res<Hands>,
+    (names, parents): (Query<&Name>, Query<&ChildOf>),
     broken: Query<(), With<Broken>>,
     mut ui: MessageWriter<ToUi>,
 ) {
     if !asked.read().any(|a| matches!(a, ToGame::Pieces)) {
         return;
     }
-    let ground = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
-    let (all, moving) = (lying.iter().len(), lying.iter().filter(|(_, still)| !still).count());
-    // From a little above, for they bed into the sand.
-    let through = lying.iter().filter(|(at, _)| space.cast_ray(at.translation + Vec3::Y * 0.3, Dir3::NEG_Y, 200.0, true, &ground).is_none()).count();
-    let still = if moving == 0 { "all lie still".to_string() } else { format!("{moving} still move") };
+    let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+    let ground = |e: Entity| names.get(e).is_ok_and(|n| n.as_str() == "Ground") || parents.get(e).is_ok_and(|p| names.get(p.parent()).is_ok_and(|n| n.as_str() == "Ground"));
+    let (all, moving) = (lying.iter().len(), lying.iter().filter(|(.., still)| !still).count());
+    // They bed into the sand a little.
+    let through = lying.iter().filter(|(at, ..)| space.cast_ray_predicate(at.translation + Vec3::Y * 60.0, Dir3::NEG_Y, 60.0 - 0.05, true, &solid, &ground).is_some()).count();
+    let still = if moving == 0 { "all lie still".to_string() } else { lying.iter().filter(|(.., still)| !still).max_by(|a, b| a.1.length().total_cmp(&b.1.length())).map_or(String::new(), |(at, speed, _)| {
+        format!("{moving} still move, the fastest {:.3} m/s at {:.2}", speed.length(), at.translation)
+    }) };
+    let lowest = lying.iter().map(|(at, ..)| at.translation).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or_default();
     let held = if through == 0 { "none fell through".to_string() } else { format!("{through} fell through") };
-    let text = if all == 0 { format!("No pieces of {} broken things.", broken.iter().len()) } else { format!("{all} pieces of {} broken things, {still}, {held}.", broken.iter().len()) };
+    let text = if all == 0 { format!("No pieces of {} broken things.", broken.iter().len()) } else { format!("{all} pieces of {} broken things, {still}, {held}, the lowest at {lowest:.2}. {}", broken.iter().len(), stays(due.iter().map(|(piece, lies, at)| (lies.left, unseen(&camera, at.translation), hands.0 == Some(piece))))) };
     ui.write(ToUi::Answer { text, ok: moving + through == 0 });
 }
 
@@ -718,6 +816,14 @@ mod tests {
             assert!((size - Vec3::new(0.6, 0.1, 0.02)).abs().max_element() < 0.001, "{size}");
             assert!((piece.middle.y - 0.12 * n as f32).abs() < 0.001 && !piece.hoop);
             assert_eq!(made[n].count_vertices(), 36);
+        }
+    }
+
+    /// A name the sound bench does not know would be silent.
+    #[test]
+    fn whatever_breaks_has_a_sound() {
+        for kind in KINDS.iter() {
+            assert!(crate::ui::bench::of_the_guns(kind.sound), "{} is not in the bench", kind.sound);
         }
     }
 
@@ -820,8 +926,101 @@ mod tests {
         assert_eq!(app.world_mut().query::<&Piece>().iter(app.world()).count(), 4);
         app.world_mut().write_message(ToGame::Mend);
         run(&mut app, 60);
-        let home = place(&app);
-        assert!(home.xz().length() < 0.15 && app.world().get::<Loose>(chair).is_some(), "{home}");
+        assert_eq!(place(&app), at.translation, "it stands where it stood");
+        assert!(app.world().get::<Loose>(chair).is_none(), "it is still loose");
+        assert!(app.world().get::<Stands>(chair).is_some(), "it does not stand");
+        assert_eq!(app.world().get::<RigidBody>(part), Some(&RigidBody::Static));
+        assert!(app.world().get::<Position>(part).unwrap().0.distance(at.translation) < 0.001 && app.world().get::<ColliderDisabled>(part).is_none());
+        // And a second time.
+        hit(&mut app, 25.0);
+        run(&mut app, 10);
+        assert_eq!(app.world_mut().query::<&Piece>().iter(app.world()).count(), 4);
+    }
+
+    /// Fourteen staves in a ring and two lids of four boards.
+    fn barrel() -> Mesh {
+        let mut all = block(Vec3::new(0.02, 0.8, 0.12), Vec3::X * 0.28);
+        for i in 1..14 {
+            all.merge(&block(Vec3::new(0.02, 0.8, 0.12), Vec3::X * 0.28).rotated_by(Quat::from_rotation_y(i as f32 * std::f32::consts::TAU / 14.0))).unwrap();
+        }
+        for (i, y) in (0..8).map(|i| (i % 4, if i < 4 { -0.37 } else { 0.37 })) {
+            all.merge(&block(Vec3::new(0.45, 0.02, 0.11), Vec3::new(0.0, y, i as f32 * 0.115 - 0.1725))).unwrap();
+        }
+        all
+    }
+
+    /// Heaps of eleven barrels on ground that is a shell, with more ground a metre below, all broken at once: how many pieces end below the shell, of how many.
+    fn sunk(heaps: usize, kept: bool) -> (usize, usize) {
+        let high = |x: f32, z: f32| 1.0 + 0.12 * (x * 0.9).sin() + 0.10 * (z * 1.3).cos() + 0.1 * z;
+        const SIDE: u32 = 40;
+        let at = |i: u32, k: u32| (i as f32 * 0.5 - 10.0, k as f32 * 0.5 - 10.0);
+        let points: Vec<Vec3> = (0..=SIDE).flat_map(|i| (0..=SIDE).map(move |k| at(i, k))).map(|(x, z)| Vec3::new(x, high(x, z), z)).collect();
+        let faces: Vec<[u32; 3]> = (0..SIDE).flat_map(|i| (0..SIDE).map(move |k| i * (SIDE + 1) + k)).flat_map(|a| [[a, a + 1, a + SIDE + 2], [a, a + SIDE + 2, a + SIDE + 1]]).collect();
+        let mut app = crate::player::motion::tests::world([(Collider::trimesh(points, faces), Transform::default())]);
+        app.init_resource::<Hands>()
+            .insert_resource(Switches::with(&["things_break"]))
+            .add_message::<Blow>()
+            .add_message::<Broke>()
+            .add_message::<ToGame>()
+            .add_message::<ToUi>()
+            .add_systems(Update, make_ready)
+            .add_systems(FixedUpdate, (suffer, stay_above.run_if(move || kept)).chain());
+        app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(0.0, 3.0, 4.0)));
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(barrel());
+        let half = Vec3::new(0.29, 0.4, 0.29);
+        let (mut below, mut all) = (0, 0);
+        for heap in 0..heaps {
+            for i in 0..11 {
+                let chance = |k: u32| pseudo_rand(heap as u32 * 97 + i * 7 + k) - 0.5;
+                let at = Transform::from_xyz(chance(0) * 1.4, 1.7 + i as f32 * 0.45, chance(1) * 1.4).with_rotation(Quat::from_euler(EulerRot::XYZ, chance(2), chance(3) * 6.0, chance(4) * 3.0));
+                let thing = app.world_mut().spawn((Name::new("Dock_Barrel_1"), at, Visibility::default())).id();
+                let part = app.world_mut().spawn((Mesh3d(mesh.clone()), Transform::default(), ChildOf(thing))).id();
+                let shape = Collider::cylinder(half.x, half.y * 2.0);
+                let_go(&mut app.world_mut().commands(), thing, at, vec![(part, shape, Aabb3 { min: -half, max: half })], 210.0);
+            }
+            app.world_mut().flush();
+            (0..150).for_each(|_| app.update());
+            // Whole, and thick, they have to stay above by themselves.
+            for at in app.world_mut().query_filtered::<&Transform, With<Breaks>>().iter(app.world()) {
+                let p = at.translation;
+                assert!(p.x.abs() > 9.9 || p.z.abs() > 9.9 || p.y > high(p.x, p.z), "a whole barrel went through: {p}");
+            }
+            app.world_mut().write_message(Blow { at: Vec3::new(0.0, 2.7, 3.0), push: Vec3::new(0.0, -5.0, -60.0), wide: 9.0, by: By::Hammer, on: None });
+            (0..300).for_each(|_| app.update());
+            for at in app.world_mut().query_filtered::<&Transform, With<Piece>>().iter(app.world()) {
+                let p = at.translation;
+                all += 1;
+                below += usize::from(p.x.abs() < 9.9 && p.z.abs() < 9.9 && p.y < high(p.x, p.z) - 0.05);
+            }
+            let gone: Vec<Entity> = app.world_mut().query_filtered::<Entity, Or<(With<Piece>, With<Breaks>)>>().iter(app.world()).collect();
+            gone.into_iter().for_each(|e| _ = app.world_mut().despawn(e));
+            app.update();
+        }
+        (below, all)
+    }
+
+    #[test]
+    fn thirty_heaps_and_nothing_goes_through_the_ground() {
+        let (below, all) = sunk(30, true);
+        println!("kept above: {below} of {all}");
+        assert!(all > 1500 && below == 0, "{below} of {all}");
+    }
+
+    #[test]
+    fn without_being_kept_above_some_go_through() {
+        let (below, all) = sunk(30, false);
+        println!("left alone: {below} of {all}");
+        assert!(below > 0, "{below} of {all}: is it still needed?");
+    }
+
+    #[test]
+    fn it_is_said_why_a_piece_is_still_there() {
+        let all = [(12.4, true, false), (3.0, false, false), (-5.0, false, false), (-5.0, true, true), (-0.1, true, false)];
+        assert_eq!(stays(all.into_iter()), "Not yet due 2, the last in 12 s; due but looked at 1, held 1, for no reason 1.");
+        // Whoever looks at the sky sees nothing of what lies about, wherever they stand among it.
+        let eye = Transform::from_xyz(-4.0, 3.6, 12.0).looking_at(Vec3::new(-4.0, 30.0, 8.0), Vec3::Y);
+        assert!([Vec3::new(-2.62, 1.14, 9.76), Vec3::new(-4.0, 2.0, 5.0), Vec3::new(-4.0, 2.0, 16.0)].iter().all(|p| unseen(&eye, *p)));
+        assert!(!unseen(&Transform::from_xyz(-4.0, 3.6, 12.0).looking_at(Vec3::new(-4.0, 2.5, 0.0), Vec3::Y), Vec3::new(-2.62, 1.14, 9.76)));
     }
 
     #[test]
