@@ -12,8 +12,9 @@ use super::painted::{Kind, Painted, PaintedLight};
 use super::ship::{self, Cabin, FAR_OUT, PILOT};
 use super::ship_lights::Nozzle;
 use super::skim::{Feel, Ride, Sledge};
+use super::wash::{Foam, Veil};
 use super::water::Sea;
-use super::{Dust, Spray, Stir};
+use super::{Dust, Stir};
 use crate::area::{CurrentArea, InArea};
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::ToUi;
@@ -71,7 +72,7 @@ fn blows(gas: f32, burner: bool, pace: f32) -> f32 {
 /// `right` is her right side in the world.
 fn wake(vel: Vec3, right: Vec3, power: f32) -> [(Vec3, f32, Vec3); 5] {
     // Harder than this the little waves of the pool only turn to noise.
-    let along = vel.with_y(0.0).clamp_length_max(9.0) * 3.0;
+    let along = vel.with_y(0.0).clamp_length_max(9.0) * 7.0;
     let out = right.with_y(0.0).normalize_or(Vec3::X) * (3.0 * power + along.length() * 0.35);
     [
         (Vec3::new(0.0, 0.0, -1.6), 0.7, along),
@@ -287,7 +288,8 @@ fn ride(
     mut hers: Query<(Entity, &mut Skimmer, &mut Transform)>,
     (mut bars, mut nozzles): (Query<&mut Transform, (With<Bar>, Without<Skimmer>)>, Query<(&mut Nozzle, &ChildOf)>),
     mut shifts: MessageReader<super::origin::Shifted>,
-    (mut dusts, mut sprays, mut stirs, mut ui): (MessageWriter<Dust>, MessageWriter<Spray>, MessageWriter<Stir>, MessageWriter<ToUi>),
+    (mut dusts, mut veils, mut foams, mut stirs, mut ui): (MessageWriter<Dust>, MessageWriter<Veil>, MessageWriter<Foam>, MessageWriter<Stir>, MessageWriter<ToUi>),
+    switches: Res<Switches>,
 ) {
     let (me, mut motion, mut mode) = player.into_inner();
     let off: Vec3 = shifts.read().map(|s| s.0).sum();
@@ -362,24 +364,24 @@ fn ride(
                 stirs.write(Stir { at: at.with_y(under[0]), radius: push.1, push: push.2 * dt });
             }
         }
-        if her.puff <= 0.0 && her.sledge.power > 0.5 && her.sledge.aloft < 0.1 && pace > 5.0 {
-            her.puff = if afloat { 0.05 } else { 0.07 };
-            let behind = her.sledge.pos + turn * Vec3::new(0.0, 0.0, 1.6);
-            let low = behind.with_y(under[1] + 0.05);
-            let back = -her.sledge.vel * 0.15 + Vec3::Y * (0.6 + pace * 0.06);
-            if afloat {
-                sprays.write(Spray { at: low, push: back + Vec3::Y * pace * 0.05, drops: 5 + (pace * 0.2) as u32, wide: 0.8, mist: 1.2 });
-                // And from under the bows of her floats, outwards, where the rider sees it.
-                if pace > 8.0 {
-                    for side in [-1.0, 1.0] {
-                        let bow = her.sledge.pos + turn * Vec3::new(1.35 * side, 0.0, -0.9);
-                        let out = turn * Vec3::X * side * (1.1 + pace * 0.09) + Vec3::Y * (0.7 + pace * 0.06) + her.sledge.vel * 0.5;
-                        sprays.write(Spray { at: bow.with_y(under[0] + 0.05), push: out, drops: 2 + (pace * 0.12) as u32, wide: 0.3, mist: 0.9 });
-                    }
+        // Low over the sea: a fan of fine droplets from under each float, and a line of foam behind it.
+        if switches.on("skimmer_spray") {
+            let low = afloat && her.sledge.power > 0.1 && her.sledge.aloft < 0.1;
+            for (line, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+                let [tail, bow] = [0.9, -0.7].map(|z| (her.sledge.pos + turn * Vec3::new(1.25 * side, 0.0, z)).with_y(under[0]));
+                let out = (turn * Vec3::X * side).with_y(0.0).normalize_or_zero();
+                foams.write(Foam { line, at: tail, out, white: if low { ((pace - 3.0) / 9.0).clamp(0.0, 1.0) } else { 0.0 } });
+                if low && pace > 5.0 {
+                    let push = her.sledge.vel.with_y(0.0) * 0.45 + out * (0.9 + pace * 0.07) + Vec3::Y * (0.5 + pace * 0.035);
+                    veils.write(Veil { at: bow + Vec3::Y * 0.04, along: tail - bow, push, count: if pace > 14.0 { 5 } else { 3 } });
                 }
-            } else {
-                dusts.write(Dust { at: low, push: back * 0.6, wide: 0.6, puffs: 1 });
             }
+        }
+        if her.puff <= 0.0 && !afloat && her.sledge.power > 0.5 && her.sledge.aloft < 0.1 && pace > 5.0 {
+            her.puff = 0.07;
+            let behind = her.sledge.pos + turn * Vec3::new(0.0, 0.0, 1.6);
+            let back = -her.sledge.vel * 0.15 + Vec3::Y * (0.6 + pace * 0.06);
+            dusts.write(Dust { at: behind.with_y(under[1] + 0.05), push: back * 0.6, wide: 0.6, puffs: 1 });
         }
         for (mut nozzle, _) in nozzles.iter_mut().filter(|n| n.1.parent() == hull) {
             let push = blows(go.gas, go.burn, her.sledge.vel.length());
@@ -512,7 +514,7 @@ mod tests {
         for vel in [Vec3::ZERO, Vec3::NEG_Z * 4.0, Vec3::NEG_Z * 38.0] {
             let pushes = wake(vel, Vec3::X, 1.0);
             let sum: Vec3 = pushes.iter().map(|p| p.2).sum();
-            assert!(sum.x.abs() < 1e-3 && pushes.iter().all(|p| p.2.length() < 40.0), "{vel}: {pushes:?}");
+            assert!(sum.x.abs() < 1e-3 && pushes.iter().all(|p| p.2.length() < 95.0), "{vel}: {pushes:?}");
         }
         // White water comes from 4.5 on (`ripples.rs`): none where she only hovers, much under way.
         assert!(wake(Vec3::ZERO, Vec3::X, 1.0).iter().all(|p| p.2.length() < 4.5));

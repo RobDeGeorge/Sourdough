@@ -7,6 +7,7 @@
 use avian3d::math::*;
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::primitives::Frustum;
 use bevy::camera::visibility::{RenderLayers, VisibilitySystems};
 use bevy::camera::{CameraProjection, CameraUpdateSystems, Exposure, Hdr, RenderTarget, SubCameraView, Viewport};
 use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass};
@@ -20,6 +21,7 @@ use bevy::render::camera::TemporalJitter;
 use bevy::render::render_resource::{AsBindGroup, Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension, TextureFormat};
 use bevy::render::view::NoIndirectDrawing;
 use bevy::shader::ShaderRef;
+use bevy::shape::{HalfSpace, ViewFrustum};
 use bevy::transform::TransformSystems;
 
 use super::cellar::Bounce;
@@ -28,7 +30,7 @@ use super::loose::Loose;
 use super::origin::{Origin, Shifted};
 use super::painted::{Painted, corner, dressed};
 use super::portal::Portal;
-use super::see_through::{cut_by, piece};
+use super::see_through::{cut_by, whole_dots};
 use crate::area::{CurrentArea, InArea};
 use crate::player::{CameraSystems, PlayerCamera};
 use crate::state::AppState;
@@ -148,6 +150,7 @@ impl Plugin for BigTentPlugin {
             .add_systems(PostUpdate, (
                 look.after(CameraSystems).before(TransformSystems::Propagate).before(CameraUpdateSystems),
                 whole_lens.after(CameraUpdateSystems).before(VisibilitySystems::UpdateFrusta).before(SimulationLightSystems::UpdateDirectionalLightCascades),
+                only_what_is_seen.after(VisibilitySystems::UpdateFrusta).before(VisibilitySystems::CheckVisibility),
             ));
     }
 }
@@ -256,7 +259,7 @@ impl Cloth {
 /// Metres from one pair of poles to the next.
 const BAY: f32 = 3.0;
 /// The flames of the hall's lanterns, from the floor at the middle of its front: `HALL_LAMPS` in painted.wesl are the same.
-const LAMPS: [Vec3; 3] = [Vec3::new(0.0, 2.35, -1.7), Vec3::new(2.5, 2.05, -3.0), Vec3::new(-2.5, 1.95, -6.0)];
+const LAMPS: [Vec3; 4] = [Vec3::new(0.0, 2.35, -1.7), Vec3::new(2.5, 2.05, -3.0), Vec3::new(-2.5, 1.95, -6.0), Vec3::new(0.0, 2.3, -7.6)];
 
 /// What stands in the hall: blender/tent_hall.py makes it, and where it stands is said there too.
 pub(super) const THINGS: &str = "things/tent_hall.glb";
@@ -281,7 +284,7 @@ fn under(at: Vec2) -> f32 {
     FURNITURE.iter().map(|(_, middle, half, _)| {
         let off = (at - *middle).abs() - *half;
         let far = off.max(Vec2::ZERO).length() + off.max_element().min(0.0);
-        0.38 + 0.62 * smooth(-0.12, 0.30, far)
+        0.20 + 0.80 * smooth(-0.06, 0.32, far)
     }).fold(1.0, f32::min)
 }
 
@@ -557,7 +560,7 @@ fn poles() -> Cloth {
     all
 }
 
-/// The lantern that hangs in the hall three times: the camp's own, its flame, and which of its paints is glass.
+/// The lantern that hangs in the hall four times: the camp's own, its flame, and which of its paints is glass.
 pub(super) struct Lantern {
     pub parts: Vec<(Handle<Mesh>, Handle<Painted>)>,
     pub glass: Option<Handle<Painted>>,
@@ -710,6 +713,38 @@ fn set_up(
     }
 }
 
+/// The six corners of a sheet: the opening's triangle, and the same set back.
+fn corners(stands: Vec3, deep: f32) -> [Vec3; 6] {
+    let [a, b, c] = [Vec3::new(-WIDE, 0.0, 0.0), Vec3::new(WIDE, 0.0, 0.0), Vec3::new(0.0, HIGH, 0.0)].map(|p| stands + p);
+    let back = Vec3::Z * deep;
+    [a, b, c, a + back, b + back, c + back]
+}
+
+/// The piece of the picture that a sheet covers with its sides, however close one stands; nothing if one looks past it. It was the
+/// whole picture from 2.5 m on, and from within often one that nobody saw: that took 2 and 4 ms (31 December).
+fn covers(clip: &Mat4, sheet: [Vec3; 6], picture: UVec2) -> Option<(UVec2, UVec2)> {
+    /// Nearer than the lens itself sees.
+    const NEAR: f32 = 0.02;
+    const EDGES: [(usize, usize); 9] = [(0, 1), (1, 2), (2, 0), (3, 4), (4, 5), (5, 3), (0, 3), (1, 4), (2, 5)];
+    let at = sheet.map(|p| *clip * p.extend(1.0));
+    let (mut least, mut most) = (Vec2::MAX, Vec2::MIN);
+    let mut takes = |p: Vec4| {
+        let dot = (p.xy() / p.w * Vec2::new(0.5, -0.5) + 0.5) * picture.as_vec2();
+        (least, most) = (least.min(dot), most.max(dot));
+    };
+    at.iter().filter(|p| p.w >= NEAR).for_each(|p| takes(*p));
+    // Where an edge goes past the eye, it ends.
+    for (a, b) in EDGES.map(|(a, b)| (at[a], at[b])) {
+        if (a.w < NEAR) != (b.w < NEAR) {
+            takes(a.lerp(b, (NEAR - a.w) / (b.w - a.w)).with_w(NEAR));
+        }
+    }
+    if least.x > most.x {
+        return None;
+    }
+    whole_dots(least, most, picture)
+}
+
 fn picture(size: UVec2) -> Image {
     Image::new_target_texture(size.x.max(1), size.y.max(1), TextureFormat::Rgba16Float, None)
 }
@@ -746,13 +781,8 @@ fn look(
         shown.set_if_neq(if off.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         let (Some(off), Some(size)) = (off, camera.physical_target_size()) else { continue };
         let clip = lens.get_clip_from_view() * eye.to_matrix().inverse();
-        let corners = [Vec3::new(-WIDE, 0.0, 0.0), Vec3::new(WIDE, 0.0, 0.0), Vec3::new(-WIDE, HIGH, 0.0), Vec3::new(WIDE, HIGH, 0.0)].map(|c| stands + c);
-        // From close by, or from aside, the whole picture: the sides of the sheet show as well.
-        let near = eye.translation.distance(stands + Vec3::Y * 0.9) < 2.5;
-        let Some((corner, wide)) = (if near { Some((UVec2::ZERO, size)) } else { piece(&clip, corners, size) }) else { continue };
-        if near && eye.forward().dot((stands + Vec3::Y * 0.9 - eye.translation).normalize_or_zero()) < -0.5 {
-            continue;
-        }
+        let deep = if *which == Sheet::In { -DEEP } else { DEEP };
+        let Some((corner, wide)) = covers(&clip, corners(stands, deep), size) else { continue };
         if let Some(seen) = paints.get(&paint.0).map(|p| p.seen.clone())
             && images.get(&seen).is_some_and(|now| now.size() != size)
         {
@@ -789,6 +819,38 @@ fn whole_lens(player: Option<Single<&Projection, With<PlayerCamera>>>, mut eyes:
             lens.aspect_ratio = own.aspect_ratio;
         }
     }
+}
+
+/// What cannot be seen need not go to the card: of the eye behind a sheet, all beside the opening; of one's own in the hall, all that lies
+/// beyond its walls. The island was drawn behind the canvas, 1200 things.
+fn only_what_is_seen(
+    door: Res<Doorway>,
+    mut own: Query<(&mut Frustum, &GlobalTransform), (With<PlayerCamera>, Without<Eye>)>,
+    mut eyes: Query<(&mut Frustum, &GlobalTransform, &Projection, &Camera), With<Eye>>,
+) {
+    for (mut sees, at, lens, camera) in &mut eyes {
+        if camera.is_active && camera.sub_camera_view.is_some() {
+            let clip = camera.clip_from_view() * at.affine().inverse();
+            *sees = Frustum(ViewFrustum::from_clip_from_world_custom_far(&clip, &at.translation(), &at.back(), lens.far()));
+        }
+    }
+    let Some((tent, down)) = door.0 else { return };
+    for (mut sees, at) in &mut own {
+        if door.holds(at.translation()) {
+            // The engine leaves nothing out for being too far. For being too near it does, and what is behind one the sides leave out already.
+            sees.half_spaces[ViewFrustum::NEAR_PLANE_IDX] = ends(tent - Vec3::Y * down, at.forward().into());
+        }
+    }
+}
+
+/// All of the hall, whose middle of the tent is here, lies on the near side of this; it looks back at whoever looks this way.
+fn ends(tent: Vec3, way: Vec3) -> HalfSpace {
+    let corner = |x: f32, y: f32, z: f32| tent + Vec3::new(x * (HALF + 0.3), y, z);
+    let far = [-1.0, 1.0].into_iter()
+        .flat_map(|x| [-0.5, RIDGE + 0.3].map(|y| (x, y)))
+        .flat_map(|(x, y)| [DOOR - BACK - 0.3, DOOR + 1.5].map(|z| corner(x, y, z).dot(way)))
+        .fold(f32::MIN, f32::max);
+    HalfSpace::new((-way).extend(far))
 }
 
 /// Whatever is thrown or carried in goes through as well.
@@ -848,6 +910,48 @@ mod tests {
         app.update();
         assert!(sees(&app, bed));
         assert!(sees_only(Sheet::Out).intersects(app.world().get::<RenderLayers>(tree).unwrap()));
+    }
+
+    #[test]
+    fn only_the_piece_that_the_opening_covers_is_drawn() {
+        let size = UVec2::new(1280, 720);
+        let lens = PerspectiveProjection { fov: 1.05, aspect_ratio: 16.0 / 9.0, near: 0.1, far: 650.0, ..default() };
+        let sees = |from: Vec3, to: Vec3, deep: f32| covers(&(lens.get_clip_from_view() * Transform::from_translation(from).looking_at(to, Vec3::Y).to_matrix().inverse()), corners(Vec3::ZERO, deep), size);
+        let part = |seen: Option<(UVec2, UVec2)>| seen.map_or(0.0, |(_, wide)| wide.as_vec2().element_product() / size.as_vec2().element_product());
+        let middle = Vec3::Y * 0.9;
+        let (far, close) = (part(sees(Vec3::new(0.0, 1.6, 5.0), middle, -DEEP)), part(sees(Vec3::new(0.0, 1.6, 2.4), middle, -DEEP)));
+        assert!(far > 0.05 && far < close && close < 0.65, "{far} {close}");
+        // On the line itself all of it, whichever way one looks into it.
+        assert_eq!(part(sees(Vec3::new(0.0, 0.6, 0.02), Vec3::new(0.0, 0.6, -3.0), -DEEP)), 1.0);
+        // In the hall with one's back to the opening: nothing, also half a metre from it, where the price was taken.
+        for from in [Vec3::new(0.45, 1.6, -0.5), Vec3::new(0.0, 0.6, -4.0)] {
+            assert_eq!(sees(from, from + Vec3::new(-0.6, -0.8, -6.5), DEEP), None, "{from}");
+        }
+        assert!(sees(Vec3::new(0.0, 1.6, -4.0), middle, DEEP).is_some());
+        // No dot of the sheet lies outside its piece, from anywhere near.
+        let (eye, to) = (Vec3::new(0.9, 1.4, 1.1), Vec3::new(-0.4, 0.5, 0.0));
+        let clip = lens.get_clip_from_view() * Transform::from_translation(eye).looking_at(to, Vec3::Y).to_matrix().inverse();
+        let (corner, wide) = covers(&clip, corners(Vec3::ZERO, -DEEP), size).unwrap();
+        for k in 0..=400 {
+            let (i, j) = ((k % 21) as f32 / 20.0, (k / 21) as f32 / 20.0);
+            let p = clip * Vec3::new((i * 2.0 - 1.0) * WIDE * (1.0 - j), HIGH * j, 0.0).extend(1.0);
+            let dot = (p.xy() / p.w * Vec2::new(0.5, -0.5) + 0.5) * size.as_vec2();
+            if p.w > 0.1 && dot.cmpge(Vec2::ZERO).all() && dot.cmplt(size.as_vec2()).all() {
+                assert!(dot.cmpge(corner.as_vec2()).all() && dot.cmple((corner + wide).as_vec2()).all(), "{dot} {corner} {wide}");
+            }
+        }
+    }
+
+    #[test]
+    fn from_within_all_of_the_hall_is_seen_and_the_island_is_not() {
+        let tent = Vec3::new(126.1, 0.88, 217.4);
+        for way in [Vec3::NEG_Z, Vec3::Z, Vec3::X, Vec3::new(0.6, -0.4, -0.7).normalize(), Vec3::Y] {
+            let end = ends(tent, way);
+            let inside = |p: Vec3| end.normal_d().dot(p.extend(1.0)) > 0.0;
+            assert!(LAMPS.iter().all(|l| inside(tent + *l + Vec3::Z * DOOR)) && inside(tent + Vec3::Z * (DOOR + DEEP)));
+            assert!(FURNITURE.iter().all(|f| inside(tent + Vec3::new(f.1.x, 0.0, DOOR - f.1.y))));
+            assert!(!inside(tent + way * 20.0), "{way}");
+        }
     }
 
     #[test]
@@ -926,7 +1030,7 @@ mod tests {
             assert!(at.x.abs() + half.x < HALF - 0.1 && at.y + half.y < BACK - 0.1, "{name} is in the cloth");
             assert!(at.x.abs() - half.x > 0.9, "{name} is in the way");
         }
-        assert!(under(FURNITURE[0].1) < 0.4 && under(Vec2::new(0.0, 4.5)) == 1.0);
+        assert!(under(FURNITURE[0].1) < 0.25 && under(Vec2::new(0.0, 4.5)) == 1.0);
     }
 
     #[test]

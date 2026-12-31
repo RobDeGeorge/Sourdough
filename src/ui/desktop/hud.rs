@@ -86,6 +86,8 @@ fn hint(held: &Held) -> &'static str {
         Some("seat") => "*E* Sit down",
         Some("shut") => "*E* Open the door",
         Some("open") => "*E* Shut the door",
+        Some("robots_rest") => "*E* Make the robots fight back",
+        Some("robots_fight") => "*E* Calm the robots down",
         Some("seated") => "*E* Get up",
         Some("low") => "*Ctrl* Stand up",
         Some("swimming") => "*Q* Dive   *Shift* Faster",
@@ -301,6 +303,8 @@ mod tests {
     fn the_dot_grows_only_before_something_to_use() {
         for (held, want) in [
             (Held { door: Some("shut"), ..default() }, true),
+            (Held { door: Some("robots_rest"), ..default() }, true),
+            (Held { door: Some("robots_fight"), ..default() }, true),
             (Held { lamp: Some("lit"), ..default() }, true),
             (Held { seat: Some("seat"), ..default() }, true),
             (Held { hands: Some("within_reach"), ..default() }, true),

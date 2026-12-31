@@ -157,6 +157,7 @@ mod rain;
 pub mod tune;
 pub mod weather;
 mod waiting;
+mod wash;
 pub mod water;
 mod well;
 mod cinema;
@@ -189,6 +190,9 @@ impl Plugin for WorldPlugin {
             .add_message::<Dust>()
             .add_message::<Splash>()
             .add_message::<Spray>()
+            .add_message::<wash::Foam>()
+            .add_message::<wash::Veil>()
+            .init_resource::<wash::Wash>()
             .add_message::<Bubbles>()
             .add_message::<Fumes>()
             .add_message::<ShipNews>()

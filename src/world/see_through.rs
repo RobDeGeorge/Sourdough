@@ -227,6 +227,12 @@ pub(super) fn piece(clip_from_world: &Mat4, corners: [Vec3; 4], picture: UVec2) 
         let dot = (at.xy() / at.w * Vec2::new(0.5, -0.5) + 0.5) * full;
         (least, most) = (least.min(dot), most.max(dot));
     }
+    whole_dots(least, most, picture)
+}
+
+/// From one corner to the other in whole dots, with some to spare, as far as the picture goes; nothing if that is outside.
+pub(super) fn whole_dots(least: Vec2, most: Vec2, picture: UVec2) -> Option<(UVec2, UVec2)> {
+    let full = picture.as_vec2();
     let least = (least - SPARE).floor().max(Vec2::ZERO);
     let most = (most + SPARE).ceil().min(full);
     if (most - least).min_element() < 1.0 {

@@ -398,10 +398,11 @@ fn stand(
     };
     let there = !flesh.is_empty();
     // One does not work with one glove.
-    let gloved = matches!(wrists.0, [None, Some(_)]);
+    let gloved = matches!(wrists.0, [None, Some(_)]) && !wrists.1[1];
     let hands = [0, 1].map(|side| match mode {
         MoveMode::Row if grips.0[side].is_some() => CLOSED,
         MoveMode::Ride => CLOSED,
+        _ if wrists.1[side] => CLOSED,
         _ if gloved && side == 0 => GLOVED,
         _ => OPEN,
     });
@@ -475,7 +476,7 @@ fn stand(
         let is = |yes: bool| if yes { 1.0 } else { 0.0 };
         let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
         // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
-        let to = Hold { bound: is(holds.is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round), flat: is(matches!(manner, 5 | 6) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ..default() };
+        let to = Hold { bound: is(holds.is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]), flat: is(matches!(manner, 5 | 6) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ..default() };
         held.towards(to, 1.0 - (-10.0 * dt).exp());
     }
     let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(edge.map(|(at, way)| {
@@ -541,7 +542,7 @@ fn stand(
         }
         for (bone, mut at, old) in &mut bones {
             let Some(mut now) = carried.get(bone.0).copied() else { continue };
-            if (0..2).any(|side| bare.frame.hand(side) == bone.0 && wrists.0[side].is_some()) {
+            if (0..2).any(|side| bare.frame.hand(side) == bone.0 && wrists.0[side].is_some() && !wrists.1[side]) {
                 now.scale = Vec3::splat(0.001);
             }
             now.translation.y -= if shown.whole || old { 0.0 } else { AWAY };
@@ -553,7 +554,7 @@ fn stand(
         // Arms were made hanging: along them is up and down.
         let mut scale = Vec3::new(1.0, pose.long[bone.0], 1.0);
         // A glove that holds something is the hand then.
-        if HANDS.iter().zip(wrists.0).any(|(hand, holds)| *hand == bone.0 && holds.is_some()) {
+        if HANDS.iter().zip(wrists.0).zip(wrists.1).any(|((hand, holds), own)| *hand == bone.0 && holds.is_some() && !own) {
             scale = Vec3::splat(0.001);
         }
         *at = Transform { translation: pose.at[bone.0] - if shown.whole || old { Vec3::ZERO } else { Vec3::Y * AWAY }, rotation: pose.turn[bone.0], scale };

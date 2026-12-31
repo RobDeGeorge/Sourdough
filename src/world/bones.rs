@@ -113,6 +113,8 @@ pub struct Frame {
     face: Option<(Skull, [usize; 20])>,
     /// The lashes, point by point as the page has them: where they are here, and the bones they hang on.
     lashes: Vec<Lash>,
+    /// How much larger the page's eyeballs are in this head, where that was measured: too large, they come through a shut lid.
+    ball: Option<f32>,
     /// The middle of each eye in the head. None: it is not one of the page's.
     sees: Option<[Vec3; 2]>,
     /// The fingers of a right hand, each bone turned from the hand: hanging, flat, closed. The left one is its mirror.
@@ -212,6 +214,7 @@ impl Frame {
         };
         let (sides, spine_2, neck_2) = ([side(0, "l")?, side(1, "r")?], find("spine_2")?, find("neck_2")?);
         let lifts = said["muscle"].as_f64()? as f32;
+        let ball = said["ball"].as_f64().map(|b| b as f32);
         let sees = point(&said["sees"][0]).zip(point(&said["sees"][1])).map(|(l, r)| [l, r]);
         let face = (|| {
             let of = &said["face"];
@@ -236,7 +239,7 @@ impl Frame {
         };
         let shapes = [shape("hanging")?, shape("flat")?, shape("grip")?];
         let fist = stance[same[ARMS[1][4]]] * point(&said["rod"])?;
-        Some(Self { fist, shapes, lifts, face, lashes, sees, names, made, stance, rest, parents, same, sides, spine_2, neck_2, places, eyes: eyes + up })
+        Some(Self { fist, shapes, lifts, face, lashes, ball, sees, names, made, stance, rest, parents, same, sides, spine_2, neck_2, places, eyes: eyes + up })
     }
 
     /// From the makers' pose to how the body stands: what turns a bone after that is the pose alone.
@@ -422,7 +425,12 @@ impl Bare {
             // Behind the two eyes come the lashes: each goes with the lid it grows on.
             let mut grows = vec![];
             if let Some(VertexAttributeValues::Float32x3(points)) = piece.mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
-                points.iter_mut().for_each(|p| *p = ((Vec3::from(*p) - (l + r) * 0.5) * size + (sees[0] + sees[1]) * 0.5).to_array());
+                // Each ball in its own socket, if the head says how large they are.
+                let (from, to, size) = match self.frame.ball {
+                    Some(ball) if which < 2 => ([l, r][which], sees[which], ball),
+                    _ => ((l + r) * 0.5, (sees[0] + sees[1]) * 0.5, size),
+                };
+                points.iter_mut().for_each(|p| *p = ((Vec3::from(*p) - from) * size + to).to_array());
                 if let Some(face) = self.frame.face.as_ref().filter(|_| piece.fine && which == 2) {
                     grows = points.iter().map(|p| face.1[lid_of(Vec3::from(*p), sees)] as u16).collect();
                 }

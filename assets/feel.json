@@ -13,7 +13,7 @@
   "health.fall_all": {"now": 28, "least": 12, "most": 40, "step": 0.5, "what": "Landing this fast takes everything. 28 is about 27 metres deep."},
   "health.peace": {"now": 5, "least": 0, "most": 30, "step": 0.5, "what": "Seconds without harm before one gets better."},
   "health.heals": {"now": 8, "least": 1, "most": 60, "step": 1, "what": "Seconds from nearly nothing to quite well."},
-  "robots.harm": {"now": 14, "least": 0, "most": 100, "step": 1, "what": "What one bolt of a robot takes, of a hundred."},
+  "robots.harm": {"now": 10, "least": 0, "most": 100, "step": 1, "what": "What one bolt of a robot takes, of a hundred."},
   "robots.bolt": {"now": 22, "least": 6, "most": 80, "step": 1, "what": "How fast a robot's bolt flies, metres a second. Slower is easier to dodge."},
   "robots.warns": {"now": 0.4, "least": 0.1, "most": 2, "step": 0.05, "what": "Seconds the muzzle glows before the shot. From then on it no longer follows you."},
   "robots.rests": {"now": 2, "least": 0.2, "most": 8, "step": 0.1, "what": "Seconds a robot rests between two shots, a quarter more or less."},
