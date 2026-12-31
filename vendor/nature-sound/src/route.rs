@@ -205,73 +205,45 @@ impl Route {
 
 const LINES: usize = 12;
 
-/// The tail of a real place. Its length in three pitches, its loudness and its beginning glide while it sounds.
-pub(crate) struct Hall {
-    sr: f64,
+/// Twelve ways round a place that feed one another. How long they are is how large it sounds, however soon it dies away.
+struct Rounds {
     lines: [Vec<f32>; LINES],
     at: [usize; LINES],
     low: [f64; LINES],
     high: [f64; LINES],
-    early: Vec<f32>,
-    start: usize,
-    /// How much it is there at all, 0..1.
-    pub on: f64,
-    pub on_aim: f64,
-    level: f64,
-    decay: [f64; 3],
-    wait: f64,
-    pub room: Room,
-    turn: f64,
+    /// How much of the tail is from these, 0..1.
+    share: f64,
 }
 
-impl Hall {
-    pub fn new(sr: f64) -> Self {
-        // lengths that share no factor, from 17 to 71 ms
-        let ms: [f64; LINES] = [17.3, 20.9, 24.7, 28.1, 32.3, 36.7, 41.9, 46.3, 51.7, 57.9, 64.1, 71.3];
-        Hall {
-            sr,
-            lines: ms.map(|m| vec![0.0; (m * 0.001 * sr) as usize | 1]),
-            at: [0; LINES],
-            low: [0.0; LINES],
-            high: [0.0; LINES],
-            early: vec![0.0; ((0.2 * sr) as usize).next_power_of_two()],
-            start: 0,
-            on: 0.0,
-            on_aim: 0.0,
-            level: 0.0,
-            decay: [0.3; 3],
-            wait: 0.01,
-            room: Room::default(),
-            turn: 0.0,
-        }
+impl Rounds {
+    fn new(sr: f64, ms: [f64; LINES], share: f64) -> Self {
+        Rounds { lines: ms.map(|m| vec![0.0; (m * 0.001 * sr) as usize | 1]), at: [0; LINES], low: [0.0; LINES], high: [0.0; LINES], share }
     }
 
-    pub fn render(&mut self, k: f64, input: &[f32; BLOCK], left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
-        // the place itself changes more slowly than what moves in it
-        let slow = k * 0.25;
-        self.on += (self.on_aim - self.on) * k;
-        let r = &self.room;
-        for (d, to) in self.decay.iter_mut().zip(r.decay) {
-            *d += ((to as f64).clamp(0.08, 20.0) - *d) * slow;
+    /// Glides to its new share.
+    fn share(&mut self, to: f64, k: f64) -> (f64, f64) {
+        let was = self.share;
+        self.share += (to - was) * k;
+        if (to - self.share).abs() < 1e-3 {
+            self.share = to;
         }
-        let was = self.level;
-        self.level += ((r.level[1] as f64).clamp(0.0, 3.0) - self.level) * slow;
-        self.wait += ((r.path as f64 / AIR as f64).clamp(0.002, 0.15) - self.wait) * slow;
-        if self.on < 1e-4 && self.on_aim == 0.0 {
-            return;
-        }
-        let c1 = 1.0 - (-TAU * 500.0 / self.sr).exp();
-        let c2 = 1.0 - (-TAU * 2500.0 / self.sr).exp();
-        let g: [[f64; 3]; LINES] = std::array::from_fn(|j| self.decay.map(|d| 10f64.powf(-3.0 * self.lines[j].len() as f64 / self.sr / d)));
+        (was, self.share)
+    }
+
+    /// What is no longer heard is forgotten, or it would come back with the next visit.
+    fn forget(&mut self) {
+        self.lines.iter_mut().for_each(|l| l.fill(0.0));
+        (self.low, self.high) = ([0.0; LINES], [0.0; LINES]);
+    }
+
+    fn run(&mut self, sr: f64, decay: [f64; 3], input: &[f64; BLOCK], level: (f64, f64), left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
+        let c1 = 1.0 - (-TAU * 500.0 / sr).exp();
+        let c2 = 1.0 - (-TAU * 2500.0 / sr).exp();
+        let g: [[f64; 3]; LINES] = std::array::from_fn(|j| decay.map(|d| 10f64.powf(-3.0 * self.lines[j].len() as f64 / sr / d)));
         // so that one full click of energy comes back as one, whatever its length: the lines lose (1 - g^2) at each pass
         let lost = (g.iter().map(|g| 1.0 - g[1] * g[1]).sum::<f64>() / LINES as f64).max(1e-4);
-        let out = (lost / LINES as f64).sqrt() * self.on * std::f64::consts::SQRT_2;
-        let mask = self.early.len() - 1;
-        let wait = (self.wait * self.sr) as usize;
-        for i in 0..BLOCK {
-            self.early[self.start] = input[i] + 1e-20;
-            let x = self.early[self.start.wrapping_sub(wait) & mask] as f64;
-            self.start = (self.start + 1) & mask;
+        let out = (lost / LINES as f64).sqrt() * std::f64::consts::SQRT_2;
+        for (i, x) in input.iter().enumerate() {
             let (mut v, mut sum) = ([0.0; LINES], 0.0);
             let (mut l, mut r) = (0.0, 0.0);
             for j in 0..LINES {
@@ -287,14 +259,90 @@ impl Hall {
             }
             sum *= 2.0 / LINES as f64;
             for j in 0..LINES {
-                self.lines[j][self.at[j]] = (v[j] - sum + if j % 3 == 1 { -x } else { x }) as f32;
+                self.lines[j][self.at[j]] = (v[j] - sum + if j % 3 == 1 { -x } else { *x }) as f32;
                 self.at[j] = if self.at[j] + 1 == self.lines[j].len() { 0 } else { self.at[j] + 1 };
             }
-            let e = out * lerp(was, self.level, i as f64 / BLOCK as f64);
+            let e = out * lerp(level.0, level.1, i as f64 / BLOCK as f64);
             left[i] += (l * e) as f32;
             right[i] += (r * e) as f32;
         }
-        self.turn += 1.0;
+    }
+}
+
+/// The tail of a real place. Its length in three pitches, its loudness and its beginning glide while it sounds.
+pub(crate) struct Hall {
+    sr: f64,
+    /// Of a hall or a cave, and of a room one lives in: there the walls are near and answer at once, and close together.
+    wide: Rounds,
+    small: Rounds,
+    early: Vec<f32>,
+    start: usize,
+    /// How much it is there at all, 0..1.
+    pub on: f64,
+    pub on_aim: f64,
+    level: f64,
+    decay: [f64; 3],
+    wait: f64,
+    pub room: Room,
+}
+
+/// 1 for a small room that is soon silent, 0 for all others. Short rounds that ring for long would whistle.
+fn small(r: &Room) -> f64 {
+    let ease = |x: f32| { let x = x.clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) };
+    (ease((4.5 - r.path) / 1.5) * ease((1.2 - r.decay[1]) / 0.4)) as f64
+}
+
+impl Hall {
+    pub fn new(sr: f64) -> Self {
+        Hall {
+            sr,
+            // lengths that share no factor, in ms
+            wide: Rounds::new(sr, [17.3, 20.9, 24.7, 28.1, 32.3, 36.7, 41.9, 46.3, 51.7, 57.9, 64.1, 71.3], 1.0),
+            small: Rounds::new(sr, [3.1, 4.7, 6.1, 7.9, 9.7, 11.3, 13.1, 14.9, 16.7, 18.7, 20.9, 23.3], 0.0),
+            early: vec![0.0; ((0.2 * sr) as usize).next_power_of_two()],
+            start: 0,
+            on: 0.0,
+            on_aim: 0.0,
+            level: 0.0,
+            decay: [0.3; 3],
+            wait: 0.01,
+            room: Room::default(),
+        }
+    }
+
+    pub fn render(&mut self, k: f64, input: &[f32; BLOCK], left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
+        // the place itself changes more slowly than what moves in it
+        let slow = k * 0.25;
+        self.on += (self.on_aim - self.on) * k;
+        let r = &self.room;
+        for (d, to) in self.decay.iter_mut().zip(r.decay) {
+            *d += ((to as f64).clamp(0.08, 20.0) - *d) * slow;
+        }
+        let was = self.level;
+        self.level += ((r.level[1] as f64).clamp(0.0, 3.0) - self.level) * slow;
+        self.wait += ((r.path as f64 / AIR as f64).clamp(0.002, 0.15) - self.wait) * slow;
+        let near = small(r);
+        if self.on < 1e-4 && self.on_aim == 0.0 {
+            return;
+        }
+        let mask = self.early.len() - 1;
+        let wait = (self.wait * self.sr) as usize;
+        let mut x = [0.0; BLOCK];
+        for (x, new) in x.iter_mut().zip(input) {
+            self.early[self.start] = new + 1e-20;
+            *x = self.early[self.start.wrapping_sub(wait) & mask] as f64;
+            self.start = (self.start + 1) & mask;
+        }
+        for (rounds, share) in [(&mut self.wide, 1.0 - near), (&mut self.small, near)] {
+            let (before, now) = rounds.share(share, slow);
+            if before.max(now) > 0.0 {
+                rounds.run(self.sr, self.decay, &x, (was * self.on * before.sqrt(), self.level * self.on * now.sqrt()), left, right);
+                // After its last block, which still wrote into it.
+                if now == 0.0 {
+                    rounds.forget();
+                }
+            }
+        }
     }
 }
 
@@ -304,8 +352,14 @@ mod tests {
 
     /// The energy of a click's tail, and how long it takes to fall by 60 dB.
     fn click(decay: f32, level: f32) -> (f64, f64) {
+        let (energy, long, _) = click_in(decay, level, 3.0);
+        (energy, long)
+    }
+
+    /// The same in a place whose walls are so far apart, and how much of it is there within 30 ms.
+    fn click_in(decay: f32, level: f32, path: f32) -> (f64, f64, f64) {
         let mut h = Hall::new(48000.0);
-        h.room = Room { decay: [decay; 3], level: [level; 3], path: 3.0, open: 0.0 };
+        h.room = Room { decay: [decay; 3], level: [level; 3], path, open: 0.0 };
         h.on_aim = 1.0;
         let (mut a, mut b) = ([0.0; BLOCK], [0.0; BLOCK]);
         (0..3000).for_each(|_| h.render(0.06, &[0.0; BLOCK], &mut a, &mut b));
@@ -323,7 +377,8 @@ mod tests {
             let mut left = whole;
             all.iter().position(|e| { left -= e; left < whole * 10f64.powf(-db / 10.0) }).unwrap() as f64 * BLOCK as f64 / 48000.0
         };
-        (whole / 2.0, (when(35.0) - when(5.0)) * 2.0)
+        let soon = all[..(0.03 * 375.0) as usize].iter().sum::<f64>() / whole;
+        (whole / 2.0, (when(35.0) - when(5.0)) * 2.0, soon)
     }
 
     #[test]
@@ -334,5 +389,33 @@ mod tests {
             let db = 10.0 * (energy / (level * level) as f64).log10();
             assert!(db.abs() < 1.5, "{decay} s: {db} dB from as loud as it should be");
         }
+    }
+
+    #[test]
+    fn a_small_room_answers_at_once() {
+        let (energy, long, soon) = click_in(0.45, 1.0, 2.2);
+        assert!((long / 0.45 - 1.0).abs() < 0.12, "0.45 s became {long}");
+        assert!((10.0 * energy.log10()).abs() < 1.5, "energy {energy}");
+        let (_, _, hall) = click_in(0.45, 1.0, 9.0);
+        println!("within 30 ms: {soon:.2} of it in a room, {hall:.2} in a hall");
+        assert!(soon > 0.4 && soon > 3.0 * hall, "within 30 ms {soon} of it, in a hall {hall}");
+    }
+
+    #[test]
+    fn from_the_room_into_the_hall_nothing_jumps() {
+        let mut h = Hall::new(48000.0);
+        (h.on_aim, h.room) = (1.0, Room { decay: [0.45; 3], level: [1.0; 3], path: 2.2, open: 0.0 });
+        let mut loudest: f64 = 0.0;
+        for n in 0..6000 {
+            if n == 2000 { h.room = Room { decay: [2.0; 3], level: [1.0; 3], path: 6.0, open: 0.0 } }
+            if n == 4000 { h.room = Room { decay: [0.45; 3], level: [1.0; 3], path: 2.2, open: 0.0 } }
+            let x = std::array::from_fn(|i| ((n * BLOCK + i) as f32 * 0.03).sin() * 0.1);
+            let (mut a, mut b) = ([0.0; BLOCK], [0.0; BLOCK]);
+            h.render(0.06, &x, &mut a, &mut b);
+            loudest = a.iter().chain(&b).fold(loudest, |m, v| m.max(v.abs() as f64));
+        }
+        assert!(loudest.is_finite() && loudest < 1.5, "{loudest}");
+        assert_eq!(h.wide.share, 0.0);
+        assert!(h.wide.lines.iter().flatten().all(|v| *v == 0.0), "what is no longer heard is forgotten");
     }
 }
