@@ -47,3 +47,45 @@ impl Plugin for StatePlugin {
         app.init_state::<AppState>().init_resource::<PanelOpen>().init_resource::<NotYet>().init_resource::<Ease>().add_systems(PreUpdate, take_it_easy);
     }
 }
+
+/// How the hop glass feels: `world/hop.rs`.
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct Hop {
+    /// This share of one's speed one keeps on arriving.
+    pub keeps: f32,
+    /// It comes back to the hand by itself, instead of a new one on its stand.
+    pub returns: bool,
+}
+
+impl Default for Hop {
+    fn default() -> Self {
+        Self { keeps: 1.0, returns: true }
+    }
+}
+
+/// Whose eyes one sees with on foot: one's own, or somebody's behind one or before one. `player/outside.rs`.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Eye {
+    #[default]
+    Own,
+    Behind,
+    Front,
+}
+
+impl Eye {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Own => Self::Behind,
+            Self::Behind => Self::Front,
+            Self::Front => Self::Own,
+        }
+    }
+
+    pub fn says(self) -> &'static str {
+        match self {
+            Self::Own => "first person",
+            Self::Behind => "third person",
+            Self::Front => "from the front",
+        }
+    }
+}
