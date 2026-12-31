@@ -1,0 +1,41 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "3-door-night",
+   "pos": [
+    -177.6,
+    3.25,
+    -10.05
+   ],
+   "target": [
+    -175.2,
+    2.95,
+    -13.3
+   ],
+   "hour": 23,
+   "film": 7,
+   "a_second": 1
+  },
+  {
+   "name": "4-far",
+   "pos": [
+    -183.69,
+    4.2,
+    0.84
+   ],
+   "target": [
+    -175.2,
+    3.65,
+    -13.3
+   ],
+   "hour": 13,
+   "film": 7,
+   "a_second": 1
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "cinema"
+ }
+}
