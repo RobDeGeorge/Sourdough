@@ -40,11 +40,11 @@ const WIDE: f32 = 1.2;
 const HIGH: f32 = 1.85;
 /// The hall: half its width, how far it goes back from the opening, its walls and its ridge.
 const HALF: f32 = 5.0;
-const BACK: f32 = 14.0;
-const EAVES: f32 = 2.6;
-const RIDGE: f32 = 4.6;
-/// So much earth stays above the ridge.
-const EARTH: f32 = 0.6;
+const BACK: f32 = 9.0;
+const EAVES: f32 = 2.2;
+const RIDGE: f32 = 3.4;
+/// So much earth stays above its roof. Behind the tent the land falls from 7.4 to 4 m, and no hall of 14 by 4.6 m found room there.
+const EARTH: f32 = 0.45;
 /// The sheet has sides so deep, or the eye would look past it in the moment it goes through.
 const DEEP: f32 = 0.2;
 /// Whoever stands right on the line is not to go up and down.
@@ -207,16 +207,18 @@ fn sheet(deep: f32) -> Mesh {
     cloth.mesh()
 }
 
-/// How far down the hall must lie so that the land covers it. None until the land there is known, or where the sea is too near.
+/// How far down the hall must lie so that the land covers it, and above the highest tide (half a metre). None until the land there is known, or where the sea is too near.
 pub(super) fn depth(tent: Vec2, high: f32, sea: f32, ground: impl Fn(Vec2) -> Option<f32>) -> Option<Option<f32>> {
-    let mut least = high;
-    for x in -4..=4 {
-        for z in 0..=8 {
-            least = least.min(ground(tent + Vec2::new(x as f32 * 0.25 * (HALF + 0.5), DOOR - z as f32 * 0.125 * (BACK + 0.5)))?);
+    let mut floor = high - EARTH - RIDGE;
+    for i in -8..=8 {
+        for z in 0..=16 {
+            let x = i as f32 * 0.125 * (HALF + 0.3);
+            let land = ground(tent + Vec2::new(x, DOOR - z as f32 * 0.0625 * (BACK + 0.3)))?;
+            // Under its eaves it needs less than under its ridge.
+            floor = floor.min(land - EARTH - RIDGE + (RIDGE - EAVES) * (x.abs() / HALF).min(1.0));
         }
     }
-    let floor = least - EARTH - RIDGE;
-    Some((floor > sea + 0.3).then_some(high - floor))
+    Some((floor > sea + 0.6).then_some(high - floor))
 }
 
 /// The plain hall, on `inside`, whose place is the tent's, only lower; `tent` stands above it.
@@ -250,16 +252,22 @@ pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted:
     let slab = |a: Vec3, b: Vec3| (Collider::cuboid((b - a).x, (b - a).y, (b - a).z), Transform::from_translation((a + b) * 0.5));
     let mut solid = vec![
         slab(Vec3::new(-HALF, -0.4, far), Vec3::new(HALF, 0.0, DOOR + 1.0)),
-        slab(Vec3::new(-HALF, 0.0, far - 0.3), Vec3::new(HALF, RIDGE, far)),
-        slab(Vec3::new(-HALF - 0.3, 0.0, far), Vec3::new(-HALF, RIDGE, DOOR)),
-        slab(Vec3::new(HALF, 0.0, far), Vec3::new(HALF + 0.3, RIDGE, DOOR)),
-        slab(Vec3::new(-HALF, RIDGE, far), Vec3::new(HALF, RIDGE + 0.3, DOOR)),
+        slab(Vec3::new(-HALF - 0.3, 0.0, far), Vec3::new(-HALF, EAVES, DOOR)),
+        slab(Vec3::new(HALF, 0.0, far), Vec3::new(HALF + 0.3, EAVES, DOOR)),
         // The flap that hangs shut, as in the tent: `Tent_Shell`.
         slab(Vec3::new(-1.25, 0.0, 1.38), Vec3::new(-0.42, 1.0, 1.43)),
     ];
-    for side in [-1.0, 1.0] {
-        let corners: Vec<_> = beside(side).iter().flat_map(|p| [*p, *p + Vec3::Z * 0.1]).map(|p| p.real()).collect();
+    // The roof is solid along its slopes: flat over the ridge it would stick out of the ground above, unseen, where the land falls.
+    let mut hull = |corners: &[Vec3], thick: Vec3| {
+        let corners: Vec<_> = corners.iter().flat_map(|p| [*p, *p + thick]).map(|p| p.real()).collect();
         solid.extend(Collider::convex_hull(&corners).map(|c| (c, Transform::default())));
+    };
+    hull(&[Vec3::new(-HALF, 0.0, far), Vec3::new(HALF, 0.0, far), Vec3::new(HALF, EAVES, far), Vec3::new(0.0, RIDGE, far), Vec3::new(-HALF, EAVES, far)], Vec3::NEG_Z * 0.3);
+    for side in [-1.0, 1.0] {
+        hull(&beside(side), Vec3::Z * 0.1);
+        let (low, top) = (Vec3::new(side * HALF, EAVES, far), Vec3::new(0.0, RIDGE, far));
+        let along = Vec3::Z * BACK;
+        hull(&[low, top, low + along, top + along], Vec3::Y * 0.2);
     }
     for (shape, at) in solid {
         commands.spawn((RigidBody::Static, shape, Name::new("Tent_Hall"), at, ChildOf(inside)));
@@ -431,7 +439,10 @@ mod tests {
         assert_eq!(depth(Vec2::ZERO, 8.0, 0.0, |_| None), None, "the land has not come");
         let sloping = |p: Vec2| Some(8.0 + p.y * 0.05);
         let down = depth(Vec2::ZERO, 8.0, 0.0, sloping).unwrap().unwrap();
-        assert!(8.0 - down + RIDGE < 8.0 - 0.05 * (BACK - DOOR), "{down}");
+        assert!(8.0 - down + RIDGE + 0.2 < 8.0 - 0.05 * (BACK - DOOR), "{down}");
+        // As at the camp: flat under the tent, and four metres lower behind it.
+        let camp = |p: Vec2| Some(if p.y > -4.0 { 7.3 } else { 5.0 - 0.15 * (-4.0 - p.y) });
+        assert!(depth(Vec2::ZERO, 7.4, 0.0, camp).unwrap().is_some());
         assert_eq!(depth(Vec2::ZERO, 8.0, 4.0, sloping), Some(None), "the sea would come in");
     }
 
