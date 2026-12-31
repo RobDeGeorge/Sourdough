@@ -147,6 +147,9 @@ pub struct Gait {
     bow: f32,
     /// From the middle of the thigh to the top of the trousers on it, where a hand rests: `body.rs` measures it on whoever one is.
     pub lap: f32,
+    /// In the air: how far the knees are drawn up, 0 to 1, and to which side the legs swing, -1 to 1.
+    pub curl: f32,
+    pub aside: f32,
     /// How far each arm is on its way to what it holds, and to the knee.
     holds: [f32; 2],
     knees: f32,
@@ -221,7 +224,7 @@ impl Rests {
 
 impl Default for Gait {
     fn default() -> Self {
-        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], lap: 0.08, knees: 0.0, was: None, breath: 0.0, real: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
+        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], lap: 0.08, curl: 0.0, aside: 0.0, knees: 0.0, was: None, breath: 0.0, real: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
     }
 }
 
@@ -352,7 +355,7 @@ impl Gait {
         let jumped = self.was.is_none_or(|w| w.distance(m.feet) > 1.5);
         self.was = Some(m.feet);
         if jumped {
-            *self = Self { yaw: m.yaw, was: self.was, breath: self.breath, real: self.real, manner: self.manner, lap: self.lap, low: if m.low { 1.0 } else { 0.0 }, ..default() };
+            *self = Self { yaw: m.yaw, was: self.was, breath: self.breath, real: self.real, manner: self.manner, lap: self.lap, curl: self.curl, aside: self.aside, low: if m.low { 1.0 } else { 0.0 }, ..default() };
         }
         self.breath = (self.breath + dt * 0.25).fract();
         self.speed = if jumped { speed } else { towards(self.speed, speed, 14.0, dt) };
@@ -710,10 +713,13 @@ impl Gait {
             if self.air > 0.001 && !m.sliding {
                 let tuck = smooth(-6.0, 4.0, m.vel.y);
                 let hip = at + hips * part(HIPS, LEGS[leg][1]);
-                let hangs = hip + facing(self.yaw) * Vec3::new(0.0, -long * (0.93 - 0.20 * tuck - 0.12 * leg as f32), if leg == 0 { 0.16 } else { -0.20 }) - Vec3::Y * high;
+                // Out of a run it is a leap: the legs open wide at its height, and come together for the ground.
+                let leaps = 0.9 * smooth(3.0, 8.0, m.vel.xz().length()) * (1.0 - self.curl);
+                let opens = 0.6 + (0.4 + leaps) * smooth(0.0, 0.6, tuck);
+                let hangs = hip + facing(self.yaw) * Vec3::new(0.34 * self.aside * self.curl, -long * (0.93 - 0.20 * tuck * (1.0 - self.curl) - 0.12 * leg as f32 - 0.36 * self.curl), opens * if leg == 0 { 0.16 } else { -0.20 }) - Vec3::Y * high;
                 if !m.ground {
                     // It goes along with the body, and from where it was to where it hangs.
-                    foot.at = (foot.at + m.vel * m.dt.min(0.05)).lerp(hangs, 1.0 - (-9.0 * m.dt).exp());
+                    foot.at = (foot.at + m.vel * m.dt.min(0.05)).lerp(hangs, 1.0 - (-(9.0 + 9.0 * self.curl) * m.dt).exp());
                     foot.heel = towards(foot.heel, if leg == 0 { 0.65 } else { 0.25 }, 8.0, m.dt);
                 }
             }
