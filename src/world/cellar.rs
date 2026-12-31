@@ -159,9 +159,9 @@ pub(super) struct Den {
 }
 
 /// For the shaders, `house_up.w` in air.wesl: 0 while nobody looks into it, else 1, how many thirds the hatch is open, and behind the
-/// point how bright the lamp burns.
+/// point how bright the lamp burns. And the tent's hall, dark like it: `hall` in air.wesl.
 #[derive(Resource, Default, PartialEq)]
-pub(super) struct Bounce(pub f32);
+pub(super) struct Bounce(pub f32, pub [Vec4; 2]);
 
 impl Den {
     /// How much rock is all round somebody there, 0 to 1: one goes down into it on the ladder.
@@ -723,7 +723,8 @@ fn glow(den: Res<Den>, way: Res<Way>, switches: Res<Switches>, lamps: Query<&Sta
     let there = den.looked_into && switches.on("cellar");
     let lit = lamps.iter().find(|l| l.name() == LAMP).map_or(0.0, |l| l.lit);
     // In steps: all paints are told of each.
-    bounce.set_if_neq(Bounce(if there { 1.0 + (way.open * 3.0).round() + (lit * 4.0).round() / 4.0 * 0.99 } else { 0.0 }));
+    let hall = bounce.1;
+    bounce.set_if_neq(Bounce(if there { 1.0 + (way.open * 3.0).round() + (lit * 4.0).round() / 4.0 * 0.99 } else { 0.0 }, hall));
 }
 
 /// Now and then a drop falls from the roof.
