@@ -178,6 +178,8 @@ struct Book {
     /// The right button was down already.
     held: bool,
     sway: Sway,
+    /// Seconds since something left the hand, and how strong it was.
+    kick: Option<(f32, f32)>,
 }
 
 #[derive(PartialEq, Debug)]
@@ -414,12 +416,19 @@ fn wield(
         if ready {
             carried.pose = rests();
         }
+        // What grows in the hand shakes it, more and more; and what leaves it throws both back.
+        let grown = (book.grows.unwrap_or(0.0) / GROWS).min(1.0);
+        let shiver = Vec3::new((t * 67.0).sin(), (t * 83.0 + 1.0).sin(), 0.0) * 0.0022 * grown * grown;
+        let back = book.kick.map_or(0.0, |(gone, much)| kicked(gone) * much) * feel.get("spells.kick", 1.0);
+        book.kick = book.kick.map(|(gone, much)| (gone + dt, much)).filter(|k| k.0 < 0.5);
+        pose.at += Vec3::new(-0.010, -0.012, 0.030) * back + shiver;
+        pose.turn = Quat::from_rotation_x(0.10 * back) * pose.turn;
         let pose = carried.draw.put_on(pose);
         *at = Transform { translation: camera.transform_point(pose.at), rotation: camera.rotation * pose.turn, scale: Vec3::ONE };
 
-        let from = camera.transform_point(PALM);
+        // The hand draws back while it grows, and is thrown back by what it lets go.
+        let from = camera.transform_point(PALM + Vec3::new(0.0, 0.010, 0.035) * grown + Vec3::new(0.012, 0.020, 0.055) * back + shiver);
         let spell = &SPELLS[book.page];
-        let grown = (book.grows.unwrap_or(0.0) / GROWS).min(1.0);
         for (mut palm, _, mut lit) in &mut palm {
             palm.translation = from;
             // Faint while it waits, and it swells with what it is to become.
@@ -445,6 +454,8 @@ fn wield(
             continue;
         }
         book.leaves = (left > 1).then_some((left - 1, much, spell.apart));
+        // Three splinters are three small ones.
+        book.kick = Some((0.0, much / (spell.many as f32).sqrt()));
         if spell.does == Kind::Rises {
             quakes.write(Quake { feet: motion.feet(), eye: camera.translation, look: camera.forward(), much });
             continue;
@@ -497,6 +508,12 @@ fn chill(time: Res<Time>, mut ice: Query<(&Splinter, &mut Transform, &Visibility
     for (one, mut at, _) in cold.iter_mut().filter(|(.., seen)| **seen != Visibility::Hidden) {
         (at.translation, at.scale) = breath(one.0, t);
     }
+}
+
+/// How far hand and book are thrown back so long after a spell has left, 0 to 1: at once, and slowly home again.
+fn kicked(t: f32) -> f32 {
+    const BACK: f32 = 0.045;
+    if t < BACK { t / BACK } else { (1.0 - (t - BACK) / 0.42).max(0.0).powi(2) }
 }
 
 /// How it is held: its pages look up at the eye, and a little to the middle.
@@ -572,6 +589,12 @@ mod tests {
         };
         let (Does::Casts(half), Does::Casts(long)) = (held(0.5), held(5.0)) else { panic!("nothing left the hand") };
         assert!((1.4..1.6).contains(&half) && long == 2.0, "{half} {long}");
+    }
+
+    #[test]
+    fn hand_and_book_are_thrown_back_and_come_home() {
+        assert_eq!((kicked(0.0), kicked(0.5)), (0.0, 0.0));
+        assert!(kicked(0.045) > 0.95 && (0.1..0.5).contains(&kicked(0.2)));
     }
 
     #[test]

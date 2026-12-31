@@ -23,7 +23,7 @@ use crate::area::{CurrentArea, InArea};
 use crate::feel::Feel;
 use crate::health::{Harm, Health, Kind};
 use crate::messages::ToUi;
-use crate::player::PlayerCamera;
+use crate::player::{Jar, PlayerCamera};
 use crate::state::AppState;
 
 /// What pulls down whoever walks, too: `player/motion.rs`.
@@ -719,7 +719,7 @@ fn fly(
     living: Query<(Entity, &Transform), (With<Health>, Without<Flying>)>,
     eye: Option<Single<&Transform, (With<PlayerCamera>, Without<Flying>)>>,
     mut flying: Query<(Entity, &mut Flying, &mut Transform)>,
-    (mut harms, mut blows, mut struck, mut bursts, mut fumes, mut ignites, mut brands, mut wet, mut ui): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Struck>, MessageWriter<Burst>, MessageWriter<Fumes>, MessageWriter<Ignite>, MessageWriter<rifle::Brand>, (MessageWriter<Splash>, MessageWriter<Dust>, MessageWriter<Sticks>, MessageWriter<Chilled>, MessageWriter<Spray>), MessageWriter<ToUi>),
+    (mut harms, mut blows, mut struck, mut bursts, mut fumes, mut ignites, mut brands, mut wet, mut ui): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Struck>, MessageWriter<Burst>, MessageWriter<Fumes>, MessageWriter<Ignite>, MessageWriter<rifle::Brand>, (MessageWriter<Splash>, MessageWriter<Dust>, MessageWriter<Sticks>, MessageWriter<Chilled>, MessageWriter<Spray>, MessageWriter<Jar>), MessageWriter<ToUi>),
 ) {
     let dt = time.delta_secs();
     for (one, mut it, mut at) in &mut flying {
@@ -787,6 +787,9 @@ fn fly(
                 let what = if shot.bursts > 0.0 { Some(("fire_burst", 34.0)) } else if shot.sticks > 0.0 { Some(("ice_hits", 16.0)) } else { None };
                 if let Some((what, reach)) = what {
                     ui.write(happens(eye, what, at.translation, 0.5 * it.much, reach));
+                    if shot.bursts > 0.0 {
+                        wet.5.write(Jar { at: at.translation, much: 0.8 * it.much, reach: 5.0 });
+                    }
                 }
             }
             let body = bodies.get(hit.entity).map_or(hit.entity, |c| c.body);
@@ -875,7 +878,7 @@ mod tests {
     /// Fires along +X at somebody ten metres off, with a wall between them or not, and says what harm came of it.
     fn harm(wall: bool, shot: &'static Shot) -> f32 {
         let mut app = world(if wall { vec![block(Vec3::new(0.05, 3.0, 4.0), Vec3::new(5.0, 1.5, 0.0))] } else { vec![] });
-        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().add_message::<ToUi>().add_message::<Struck>().add_message::<Fumes>().add_message::<rifle::Brand>().add_message::<Splash>().add_message::<Spray>().add_message::<Dust>().add_message::<Sticks>().add_message::<Chilled>().init_resource::<Portals>().init_resource::<Feel>();
+        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().add_message::<ToUi>().add_message::<Struck>().add_message::<Fumes>().add_message::<rifle::Brand>().add_message::<Splash>().add_message::<Jar>().add_message::<Spray>().add_message::<Dust>().add_message::<Sticks>().add_message::<Chilled>().init_resource::<Portals>().init_resource::<Feel>();
         app.add_systems(Update, fly);
         let at = Transform::from_xyz(10.0, 1.0, 0.0);
         app.world_mut().spawn((Health::default(), RigidBody::Kinematic, Collider::capsule(0.3, 1.15), at));

@@ -26,7 +26,7 @@ use crate::feel::Feel;
 use crate::health::{Harm, Health, Kind};
 use crate::messages::ToUi;
 use crate::player::motion::Motion;
-use crate::player::{Player, PlayerCamera};
+use crate::player::{Jar, Player, PlayerCamera};
 use crate::state::AppState;
 
 /// Cast at least so strong it is the slab, else the row. A click is 1, a second of holding 2.
@@ -387,7 +387,7 @@ impl Around<'_, '_> {
     }
 }
 
-type Tells<'w> = (MessageWriter<'w, Harm>, MessageWriter<'w, Blow>, MessageWriter<'w, Struck>, MessageWriter<'w, Shoved>, MessageWriter<'w, Dust>, MessageWriter<'w, Splash>, MessageWriter<'w, ToUi>);
+type Tells<'w> = (MessageWriter<'w, Harm>, MessageWriter<'w, Blow>, MessageWriter<'w, Struck>, MessageWriter<'w, Shoved>, MessageWriter<'w, Dust>, MessageWriter<'w, Splash>, MessageWriter<'w, ToUi>, MessageWriter<'w, Jar>);
 
 fn rise(
     mut commands: Commands,
@@ -400,7 +400,7 @@ fn rise(
     mut things: Query<(&ComputedMass, &mut LinearVelocity, &mut AngularVelocity), Without<RigidBodyDisabled>>,
     mut risen: Query<&mut Risen>,
     mut rows: Local<Vec<Row>>,
-    (mut harms, mut blows, mut struck, mut shoved, mut dusts, mut wet, mut ui): Tells,
+    (mut harms, mut blows, mut struck, mut shoved, mut dusts, mut wet, mut ui, mut jars): Tells,
 ) {
     let (me, motion) = *player;
     // All that is hit about there, once each.
@@ -474,6 +474,7 @@ fn rise(
             clods(&mut commands, &rocks, at + side * wide * (k as f32 / 5.0 - 0.5), way, earth, 1, motion.pos.x.to_bits().wrapping_add(k * 31));
         }
         dusts.write(Dust { at, push: Vec3::Y * 1.0, wide, puffs: 9 });
+        jars.write(Jar { at, much: 0.55 * quake.much, reach: 6.0 });
         ui.write(happens(&camera, "earth_wall", at, 0.5 * quake.much, 18.0));
     }
 
@@ -514,6 +515,8 @@ fn rise(
             hits(&mut commands, at, WIDE, row.way, row.much, &mut row.hit);
             clods(&mut commands, &rocks, at, row.way, earth, 3, at.x.to_bits().wrapping_add(row.nth * 57));
             dusts.write(Dust { at: at + Vec3::Y * 0.1, push: Vec3::Y * 1.3 + row.way * 0.8, wide: 0.5, puffs: 3 });
+            // Seven of them, so each only a little: together they are felt as the ground that breaks open.
+            jars.write(Jar { at, much: 0.22 + 0.10 * k, reach: 4.0 });
             ui.write(happens(&camera, "earth_spike", at, 0.4 + 0.5 * k, 25.0));
             row.nth += 1;
             if row.nth >= MANY {
