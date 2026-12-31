@@ -40,7 +40,7 @@ pub struct Apart {
     /// Thighs, shins, trunk, from the eye, in the world's directions.
     limbs: Vec<Rod>,
     elbows: [Vec3; 2],
-    /// How far what is held has been pushed.
+    /// How far what is held has been pushed, as one looks (right, up, behind), level: whoever turns takes it along.
     by: Vec3,
     /// Seconds it still stays there.
     stays: f32,
@@ -131,24 +131,28 @@ impl Apart {
         });
         let ahead = (look * Vec3::NEG_Z + look * Vec3::Y * 0.5).with_y(0.0).normalize_or(Vec3::NEG_Z);
         let right = ahead.cross(Vec3::Y);
+        let level = Quat::from_rotation_y((-ahead.x).atan2(-ahead.z));
+        let now = level * self.by;
         let down = smooth(0.6, 1.25, -(look * Vec3::NEG_Z).y.clamp(-1.0, 1.0).asin());
         // From where it is now, no more than it must; from where it belongs, only when nothing has been near for a while.
         let (out, home) = if pushes && !self.limbs.is_empty() {
             let whole = vec![Rod(held.translation, held.translation, FIST), Rod(held.translation, held.transform_point(reaches(name)), THING)];
             let start = (right * ASIDE.x * held.translation.dot(right).signum() + ahead * ASIDE.y) * down;
             let held = Holding { whole, arms };
-            (out_of(&self.limbs, &held, self.by, ahead), out_of(&self.limbs, &held, start, ahead))
+            (out_of(&self.limbs, &held, now, ahead), out_of(&self.limbs, &held, start, ahead))
         } else {
-            (self.by, Vec3::ZERO)
+            (now, Vec3::ZERO)
         };
         self.stays = if pushes { self.stays - dt } else { 0.0 };
-        if out.distance(self.by) > 0.001 {
-            self.by += (out - self.by) * (1.0 - (-OUT * dt).exp());
+        let mut to = now;
+        if out.distance(now) > 0.001 {
+            to += (out - now) * (1.0 - (-OUT * dt).exp());
             self.stays = STAYS;
         } else if self.stays <= 0.0 {
-            self.by += (home - self.by) * (1.0 - (-BACK * dt).exp());
+            to += (home - now) * (1.0 - (-BACK * dt).exp());
         }
-        self.by
+        self.by = level.inverse() * to;
+        to
     }
 }
 
@@ -198,12 +202,12 @@ mod tests {
     /// The deepest that fist, fore-arm or thing goes into a limb, and the furthest the hand jumps in a picture beside how the look moves it.
     fn worst(name: &str, does: (&str, f32, bool, bool, f32), real: bool, clear: bool) -> (f32, f32, f32) {
         // Slowly down to the end, and up again.
-        let (deep, jump, far, _) = plays(name, does, real, clear, |i| -1.45 * smooth(0.0, 1.0, 1.0 - ((i as f32 - 330.0) / 230.0).abs()));
+        let (deep, jump, far, _) = plays(name, does, real, clear, |i| (0.0, -1.45 * smooth(0.0, 1.0, 1.0 - ((i as f32 - 330.0) / 230.0).abs())));
         (deep, jump, far)
     }
 
-    /// The same for any look, and every push of the last four seconds.
-    fn plays(name: &str, does: (&str, f32, bool, bool, f32), real: bool, clear: bool, look: impl Fn(u32) -> f32) -> (f32, f32, f32, Vec<Vec3>) {
+    /// The same for any look, yaw and pitch, and every push of the last four seconds, as one looks.
+    fn plays(name: &str, does: (&str, f32, bool, bool, f32), real: bool, clear: bool, look: impl Fn(u32) -> (f32, f32)) -> (f32, f32, f32, Vec<Vec3>) {
         let mut last = vec![];
         let (rest, eyes) = made();
         let mut gait = if real { Gait::real() } else { Gait::default() };
@@ -216,8 +220,8 @@ mod tests {
         for i in 0..600u32 {
             let vel = Vec3::NEG_Z * does.1;
             feet += vel * dt;
-            let pitch = look(i);
-            let turned = Quat::from_rotation_x(pitch);
+            let (yaw, pitch) = look(i);
+            let turned = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
             let eye = feet + Vec3::Y * does.4;
             let pose = manner(name).rest;
             let held = Transform { translation: turned * pose.at, rotation: turned * pose.turn, scale: Vec3::ONE };
@@ -228,7 +232,7 @@ mod tests {
             let to = now.translation + (turned * Vec3::new(if left { -0.02 } else { 0.02 }, -0.05, 0.07));
             wrist = Some(to);
             let holds = if left { [Some(to + eye), None] } else { [None, Some(to + eye)] };
-            let m = Moment { eye, feet, yaw: 0.0, pitch, holds, vel, ground: true, low: does.2, sliding: does.3, dt };
+            let m = Moment { eye, feet, yaw, pitch, holds, vel, ground: true, low: does.2, sliding: does.3, dt };
             let pose = gait.step(&m, &rest, eyes, &|_: Vec3| (0.0, Vec3::Y));
             apart.saw(&pose, eye);
             if i > 90 {
@@ -236,12 +240,12 @@ mod tests {
                 for mine in [Rod(now.translation, now.translation, FIST), Rod(now.translation, now.transform_point(reaches(name)), THING), arm] {
                     deep = apart.limbs.iter().map(|l| depth(l, &mine, Vec3::NEG_Z).0).fold(deep, f32::max);
                 }
-                (jump, far) = (jump.max((by - was).length()), far.max(by.length()));
+                (jump, far) = (jump.max((apart.by - was).length()), far.max(by.length()));
             }
             if i >= 360 {
-                last.push(by);
+                last.push(apart.by);
             }
-            was = by;
+            was = apart.by;
         }
         (deep, jump, far, last)
     }
@@ -255,7 +259,7 @@ mod tests {
             for does in DOES {
                 for name in ALL {
                     for pitch in [-0.8, -1.1, -1.4] {
-                        let (.., last) = plays(name, does, real, true, |i| pitch * smooth(0.0, 60.0, i as f32));
+                        let (.., last) = plays(name, does, real, true, |i| (0.0, pitch * smooth(0.0, 60.0, i as f32)));
                         let (low, high) = last.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(*p), h.max(*p)));
                         // To and fro: how often it turns round, not counting what nobody could see.
                         let steps: Vec<Vec3> = last.windows(2).map(|w| w[1] - w[0]).filter(|d| d.length() > 0.0003).collect();
@@ -288,6 +292,27 @@ mod tests {
             }
         }
         println!("{said}");
+        assert!(!wrong, "\n{said}");
+    }
+
+    /// Looking down and turning right round in half a second: what one holds comes along where it is in the picture, not left behind
+    /// pointing the old way, and creeping home (claude-6 saw it). The legs come after a turn, so a hand may brush them for a moment.
+    #[test]
+    fn whoever_turns_takes_the_push_along() {
+        let (mut said, mut wrong) = (String::new(), false);
+        for real in [false, true] {
+            for does in DOES.into_iter().filter(|d| d.1 == 0.0) {
+                for name in ALL {
+                    let turns = |i: u32| (std::f32::consts::PI * ((i as f32 - 400.0) / 30.0).clamp(0.0, 1.0), -1.1 * smooth(0.0, 60.0, i as f32));
+                    let (deep, jump, _, last) = plays(name, does, real, true, turns);
+                    let before = last[30];
+                    let off = last[40..].iter().map(|p| p.distance(before)).fold(0.0, f32::max);
+                    let bad = off > 0.05 || jump > 0.03 || deep > 0.03;
+                    wrong |= bad;
+                    said += &format!("{} real {real} {:14} {name:12} strays {:.1} cm in the picture, twitch {:.1} cm, deep {:.1} cm\n", if bad { "BAD" } else { "ok " }, does.0, off * 100.0, jump * 100.0, deep * 100.0);
+                }
+            }
+        }
         assert!(!wrong, "\n{said}");
     }
 
