@@ -16,6 +16,8 @@ pub struct Song {
     push: Option<f64>,
     /// `[bar, how loud]`, from left to right.
     ride: Option<Vec<[f64; 2]>>,
+    /// The lows and the highs of the whole, dB.
+    polish: Option<[f64; 2]>,
     tracks: Vec<Track>,
 }
 
@@ -50,6 +52,9 @@ impl Song {
         }
         if it.push.is_some_and(|p| !(0.0..=8.0).contains(&p)) || it.ride.iter().flatten().any(|p| !(0.0..=4.0).contains(&p[1])) {
             return Err("push goes from 0 to 8, how loud the ride is from 0 to 4".into());
+        }
+        if it.polish.iter().flatten().any(|v| !(-12.0..=12.0).contains(v)) {
+            return Err("polish is [lows, highs], each -12 to 12 dB".into());
         }
         if it.ride.as_ref().is_some_and(|r| r.is_empty() || r.windows(2).any(|p| p[0][0] >= p[1][0])) {
             return Err("the ride needs points from left to right".into());
@@ -115,6 +120,9 @@ pub struct Band {
     first: usize,
     ride: Vec<[f64; 2]>,
     push: f64,
+    /// How much more of the lows and of the highs, and what each side has been under both edges.
+    polish: Option<[f64; 2]>,
+    low: [[f64; 2]; 2],
     /// Samples in a bar, and in all.
     bar: f64,
     all: usize,
@@ -132,6 +140,8 @@ pub struct Band {
 const DUCK: f64 = 0.6;
 const HOLDS: f64 = 0.03;
 const FADE: f64 = 2.2;
+/// Under the first are the lows of the polish, over the second its highs, Hz.
+const EDGES: [f64; 2] = [150.0, 3000.0];
 
 impl Band {
     /// `find_sound` gives the sound of a file, or nothing if there is none.
@@ -169,6 +179,7 @@ impl Band {
             own.dedup_by_key(|o| o.0);
             let mut player = Player::new(rate, 11);
             player.load(&patch);
+            player.tempo(song.bpm as f32);
             parts.push(Part { player, todo, next: 0, gain: 10f64.powf(t.level / 20.0) as f32, under: t.under as f32, own });
         }
         hits.sort_by(|a, b| a[0].total_cmp(&b[0]));
@@ -180,6 +191,8 @@ impl Band {
             first: 0,
             ride: song.ride.clone().unwrap_or_else(|| vec![[0.0, 1.0]]),
             push: song.push.unwrap_or(1.0),
+            polish: song.polish.map(|p| p.map(|v| 10f64.powf(v / 20.0) - 1.0)),
+            low: [[0.0; 2]; 2],
             bar,
             all: (song.bars * bar).round() as usize,
             at: 0,
@@ -239,6 +252,7 @@ impl Band {
             p.own.iter().for_each(|(knob, value)| p.player.turn(*knob, *value));
         }
         (self.at, self.first, self.env, self.used) = (0, 0, 0.0, BLOCK);
+        self.low = [[0.0; 2]; 2];
     }
 
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
@@ -306,6 +320,17 @@ impl Band {
                 let g = p.gain * (1.0 - p.under * duck[i]);
                 self.out[0][i] += l[i] * g;
                 self.out[1][i] += r[i] * g;
+            }
+        }
+        if let Some(more) = self.polish {
+            let slow = EDGES.map(|f| 1.0 - (-std::f64::consts::TAU * f / self.rate).exp());
+            for (out, low) in self.out.iter_mut().zip(&mut self.low) {
+                for x in out {
+                    let v = *x as f64;
+                    low[0] += (v - low[0]) * slow[0];
+                    low[1] += (v - low[1]) * slow[1];
+                    *x = (v + more[0] * low[0] + more[1] * (v - low[1])) as f32;
+                }
             }
         }
         // The end of it: glue, a soft ceiling, a fade.
