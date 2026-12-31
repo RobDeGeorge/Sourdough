@@ -64,7 +64,6 @@ impl Plugin for HearingPlugin {
     }
 }
 
-/// Ears in the air.
 /// With less life than this one hears one's heart.
 const FAINT: f32 = 0.3;
 
@@ -84,6 +83,7 @@ fn heart(time: Res<Time>, me: Query<&crate::health::Health, With<Player>>, mut w
     }
 }
 
+/// Ears in the air.
 const UP: ToUi = ToUi::Under { deep: 0.0, pull: None, swims: false };
 /// Where in a stroke the arms begin to pull: `swims` in postures.rs.
 const PULLS: f32 = 0.22;
