@@ -17,7 +17,7 @@ import bevy_pbr::render::pbr_types::PbrInput;
 import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow, fetch_spot_shadow};
 import bevy_pbr::render::pbr_lighting::F_AB;
 import super::skin::{DARK, Flesh, hollow, skin_by, skin_by_lamp, skin_by_sun, skin_here};
-import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
+import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, gem_light, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 
@@ -1994,7 +1994,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // as a root, a quarter of it. The paint came multiplied with that.
             let root = max(in.color.rgb, vec3<f32>(0.02));
             pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb / root, 1.0);
-            kept = pbr.material.base_color.rgb * root * root * 4.0 * LAB_LIGHT;
+            kept = pbr.material.base_color.rgb * (root * root * 4.0 * LAB_LIGHT + gem_light(in.world_position.xyz, pbr.N));
         }
     }
 
@@ -2726,7 +2726,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let hall = in_hall(p);
                 if hall.x > 0.0 {
                     let through_door = mix(0.08, 0.45, hall.y * hall.y);
-                    fill = mix(fill, HALL_LIGHT * (0.95 + 0.30 * pbr.N.y) * left + fill * through_door, hall.x);
+                    fill = mix(fill, HALL_LIGHT * (0.95 + 0.30 * pbr.N.y) * left + fill * through_door + gem_light(p, pbr.N), hall.x);
                     sky_gets = mix(1.0, through_door, hall.x);
                 }
             }
