@@ -1,0 +1,594 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "base-fisher",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-height-min",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "height": -1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-height-max",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "height": 1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-build-min",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "build": -1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-build-max",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "build": 1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-muscle-min",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "muscle": -1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-muscle-max",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "muscle": 1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-figure-min",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-figure-max",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": 1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-shoulders-min",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "shoulders": -1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-shoulders-max",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "shoulders": 1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-chest-min",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "chest": -1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-chest-max",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "chest": 1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-belly-min",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "belly": -1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-belly-max",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "belly": 1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-hips-min",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "hips": -1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-hips-max",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "hips": 1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-neck_thick-min",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "neck_thick": -1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "b-neck_thick-max",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "neck_thick": 1.0
+    },
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "basenear-fisher",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "k-redness",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {},
+    "skin": {
+     "redness": 1.0
+    },
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "k-freckles",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {},
+    "skin": {
+     "freckles": 1.0
+    },
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "k-wrinkles",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {},
+    "skin": {
+     "wrinkles": 1.0
+    },
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "k-tired",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {},
+    "skin": {
+     "tired": 1.0
+    },
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "k-stubble",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {},
+    "skin": {
+     "stubble": 1.0
+    },
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "k-moles",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {},
+    "skin": {
+     "moles": 1.0
+    },
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "k0-redness",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {},
+    "skin": {
+     "redness": 0.0
+    },
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "k0-wrinkles",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {},
+    "skin": {
+     "wrinkles": 0.0
+    },
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "k0-stubble",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {},
+    "skin": {
+     "stubble": 0.0
+    },
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "dice1",
+   "open": "dice1:far"
+  },
+  {
+   "name": "dice2",
+   "open": "dice2:far"
+  },
+  {
+   "name": "dice3",
+   "open": "dice3:far"
+  },
+  {
+   "name": "dice4",
+   "open": "dice4:far"
+  },
+  {
+   "name": "dice5",
+   "open": "dice5:far"
+  },
+  {
+   "name": "dice6",
+   "open": "dice6:far"
+  },
+  {
+   "name": "dice7",
+   "open": "dice7:far"
+  },
+  {
+   "name": "dice8",
+   "open": "dice8:far"
+  },
+  {
+   "name": "dice9",
+   "open": "dice9:far"
+  },
+  {
+   "name": "dice10",
+   "open": "dice10:far"
+  },
+  {
+   "name": "dice11",
+   "open": "dice11:far"
+  },
+  {
+   "name": "dice12",
+   "open": "dice12:far"
+  },
+  {
+   "name": "dicenear1",
+   "open": "dice1:near"
+  },
+  {
+   "name": "dicenear2",
+   "open": "dice2:near"
+  },
+  {
+   "name": "dicenear3",
+   "open": "dice3:near"
+  },
+  {
+   "name": "dicenear4",
+   "open": "dice4:near"
+  },
+  {
+   "name": "dicenear5",
+   "open": "dice5:near"
+  },
+  {
+   "name": "dicenear6",
+   "open": "dice6:near"
+  },
+  {
+   "name": "dicenear7",
+   "open": "dice7:near"
+  },
+  {
+   "name": "dicenear8",
+   "open": "dice8:near"
+  },
+  {
+   "name": "dicenear9",
+   "open": "dice9:near"
+  },
+  {
+   "name": "dicenear10",
+   "open": "dice10:near"
+  },
+  {
+   "name": "dicenear11",
+   "open": "dice11:near"
+  },
+  {
+   "name": "dicenear12",
+   "open": "dice12:near"
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker"
+ }
+}
