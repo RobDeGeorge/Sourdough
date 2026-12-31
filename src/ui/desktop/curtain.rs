@@ -93,6 +93,12 @@ impl Plugin for CurtainPlugin {
     }
 }
 
+/// How long the texts of the programs took to put together so far, one after the other (#312).
+fn texts() -> String {
+    let (all, checks, many) = wesl::spent();
+    format!("the texts of {many} programs took {all:.1} s, {checks:.1} s of it to check them")
+}
+
 /// Lets the world be built once the loader can be seen, which needs programs of its own; nothing
 /// moves while it is built. A computer that is slow about them builds without waiting for ever.
 /// Only what was drawn may go over the whole screen, and that gets a moment: time and not pictures,
@@ -163,7 +169,7 @@ fn look_about(
                 curtain.later = views(spots);
             }
             curtain.views = camera.single().map(|c| views([(c.translation.into(), (c.translation + *c.forward()).into())].into_iter())).unwrap_or_default();
-            info!("start: the world stands after {now:.1} s");
+            info!("start: the world stands after {now:.1} s; {}", texts());
         }
     }
     if !curtain.down {
@@ -216,7 +222,7 @@ fn look_about(
             warn!("{left} drawing programs are still not ready after {now:.1} s: {names}");
             tell.write(Tell(format!("Not everything can be drawn yet and comes by itself: {names}")));
         } else {
-            info!("start: all can be drawn after {now:.1} s, {} programs", waiting.1.load(Relaxed));
+            info!("start: all can be drawn after {now:.1} s, {} programs; {}", waiting.1.load(Relaxed), texts());
         }
         if !own || folk.waits {
             warn!("begun without {} after {now:.1} s: the figures of old stay until it comes", if own { "an islander's new body" } else { "one's own body" });
