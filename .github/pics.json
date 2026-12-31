@@ -1,0 +1,40 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_ON": "real_walk,course_lap,moves_body"
+ },
+ "views": [
+  {
+   "name": "side",
+   "route": "tests/routes/uses/start-stop-turn.json"
+  },
+  {
+   "name": "front",
+   "route": "tests/routes/uses/seen-front.json"
+  },
+  {
+   "name": "slope",
+   "route": "tests/routes/uses/slope.json"
+  },
+  {
+   "name": "steps",
+   "route": "tests/routes/uses/steps.json"
+  },
+  {
+   "name": "stair",
+   "route": "tests/routes/uses/stair.json"
+  },
+  {
+   "name": "ship",
+   "route": "tests/routes/uses/ship.json"
+  },
+  {
+   "name": "cellar",
+   "route": "tests/routes/uses/ladder.json"
+  }
+ ],
+ "as": "routes"
+}
