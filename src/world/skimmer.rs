@@ -10,9 +10,10 @@ use super::layers::Layer;
 use super::merge::Alone;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::ship::{self, Cabin, FAR_OUT, PILOT};
+use super::ship_lights::Nozzle;
 use super::skim::{Feel, Ride, Sledge};
 use super::water::Sea;
-use super::{Dust, Spray};
+use super::{Dust, Spray, Stir};
 use crate::area::{CurrentArea, InArea};
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::ToUi;
@@ -54,6 +55,32 @@ struct Skimmer {
     outside: bool,
     shaken: f32,
     puff: f32,
+}
+
+/// Where her engine blows from, and how wide.
+const MOUTH: Vec3 = Vec3::new(0.0, 0.98, 2.42);
+const MOUTH_WIDE: f32 = 0.20;
+
+/// How hard her engine blows: a glow as she hovers, more with the gas and the faster she goes, most with the burner.
+fn blows(gas: f32, burner: bool, pace: f32) -> f32 {
+    let (gas, fast) = (gas.clamp(0.0, 1.0), (pace / 38.0).clamp(0.0, 1.0));
+    0.45 * fast + gas * (0.20 + 0.20 * fast) + if burner { 0.45 * gas } else { 0.0 }
+}
+
+/// How she pushes the water about: from where in her own space, how wide, which way and how hard a second.
+/// `right` is her right side in the world.
+fn wake(vel: Vec3, right: Vec3, power: f32) -> [(Vec3, f32, Vec3); 5] {
+    // Harder than this the little waves of the pool only turn to noise.
+    let along = vel.with_y(0.0).clamp_length_max(9.0) * 3.0;
+    let out = right.with_y(0.0).normalize_or(Vec3::X) * (3.0 * power + along.length() * 0.35);
+    [
+        (Vec3::new(0.0, 0.0, -1.6), 0.7, along),
+        (Vec3::new(1.25, 0.0, 0.2), 0.5, along + out),
+        (Vec3::new(-1.25, 0.0, 0.2), 0.5, along - out),
+        // Under her middle it gives way to both sides.
+        (Vec3::new(0.5, 0.0, 0.9), 0.6, out),
+        (Vec3::new(-0.5, 0.0, 0.9), 0.6, -out),
+    ]
 }
 
 /// Turns with the way she is steered.
@@ -156,6 +183,7 @@ fn launch(
                 put(&rod, &dark, bar(Vec3::new(0.30 * side, 0.04, 0.9), Vec3::new(0.18 * side, 0.30, 0.9), 0.02));
                 put(&ball, &dark, egg(0.46 * side, 0.36, 0.05, 0.13, 0.03, 0.45));
             }
+            on.spawn((Nozzle { wide: MOUTH_WIDE, ..default() }, Transform::from_translation(MOUTH).with_rotation(Quat::from_rotation_y(std::f32::consts::PI))));
             // The handlebar turns about its post.
             on.spawn((Bar, Transform::from_translation(POST), Visibility::default())).with_children(|bars| {
                 for (paint, from, to, thick) in [
@@ -256,17 +284,17 @@ fn ride(
     space: SpatialQuery,
     sea: Sea,
     player: Single<(Entity, &mut Motion, &mut MoveMode), With<Player>>,
-    mut hers: Query<(&mut Skimmer, &mut Transform)>,
-    mut bars: Query<&mut Transform, (With<Bar>, Without<Skimmer>)>,
+    mut hers: Query<(Entity, &mut Skimmer, &mut Transform)>,
+    (mut bars, mut nozzles): (Query<&mut Transform, (With<Bar>, Without<Skimmer>)>, Query<(&mut Nozzle, &ChildOf)>),
     mut shifts: MessageReader<super::origin::Shifted>,
-    (mut dusts, mut sprays, mut ui): (MessageWriter<Dust>, MessageWriter<Spray>, MessageWriter<ToUi>),
+    (mut dusts, mut sprays, mut stirs, mut ui): (MessageWriter<Dust>, MessageWriter<Spray>, MessageWriter<Stir>, MessageWriter<ToUi>),
 ) {
     let (me, mut motion, mut mode) = player.into_inner();
     let off: Vec3 = shifts.read().map(|s| s.0).sum();
     let dt = time.delta_secs();
     let feel = numbers(feel.as_deref());
     let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
-    for (mut her, mut at) in &mut hers {
+    for (hull, mut her, mut at) in &mut hers {
         let her = &mut *her;
         her.sledge.pos -= off;
         her.home.0 -= off;
@@ -327,24 +355,37 @@ fn ride(
         // What her springs and her haste stir up.
         her.puff -= dt;
         let pace = her.sledge.vel.with_y(0.0).length();
+        // The air she rides on presses a trough into the sea; under way she leaves two waves and white water.
+        if afloat && her.sledge.power > 0.1 && her.sledge.aloft < 0.1 {
+            for push in wake(her.sledge.vel, turn * Vec3::X, her.sledge.power) {
+                let at = her.sledge.pos + turn * push.0;
+                stirs.write(Stir { at: at.with_y(under[0]), radius: push.1, push: push.2 * dt });
+            }
+        }
         if her.puff <= 0.0 && her.sledge.power > 0.5 && her.sledge.aloft < 0.1 && pace > 5.0 {
-            her.puff = 0.07;
+            her.puff = if afloat { 0.05 } else { 0.07 };
             let behind = her.sledge.pos + turn * Vec3::new(0.0, 0.0, 1.6);
             let low = behind.with_y(under[1] + 0.05);
             let back = -her.sledge.vel * 0.15 + Vec3::Y * (0.6 + pace * 0.06);
             if afloat {
-                sprays.write(Spray { at: low, push: back, drops: 4 + (pace * 0.3) as u32, wide: 0.7, mist: 0.7 });
+                sprays.write(Spray { at: low, push: back + Vec3::Y * pace * 0.05, drops: 5 + (pace * 0.2) as u32, wide: 0.8, mist: 1.2 });
                 // And from under the bows of her floats, outwards, where the rider sees it.
                 if pace > 8.0 {
                     for side in [-1.0, 1.0] {
                         let bow = her.sledge.pos + turn * Vec3::new(1.35 * side, 0.0, -0.9);
-                        let out = turn * Vec3::X * side * (0.8 + pace * 0.05) + Vec3::Y * (0.5 + pace * 0.04) + her.sledge.vel * 0.5;
-                        sprays.write(Spray { at: bow.with_y(under[0] + 0.05), push: out, drops: 2 + (pace * 0.12) as u32, wide: 0.25, mist: 0.35 });
+                        let out = turn * Vec3::X * side * (1.1 + pace * 0.09) + Vec3::Y * (0.7 + pace * 0.06) + her.sledge.vel * 0.5;
+                        sprays.write(Spray { at: bow.with_y(under[0] + 0.05), push: out, drops: 2 + (pace * 0.12) as u32, wide: 0.3, mist: 0.9 });
                     }
                 }
             } else {
                 dusts.write(Dust { at: low, push: back * 0.6, wide: 0.6, puffs: 1 });
             }
+        }
+        for (mut nozzle, _) in nozzles.iter_mut().filter(|n| n.1.parent() == hull) {
+            let push = blows(go.gas, go.burn, her.sledge.vel.length());
+            let push = nozzle.push + (push - nozzle.push) * (1.0 - (-6.0 * dt).exp());
+            // From behind one looks over it: never as far as the eye.
+            nozzle.set_if_neq(Nozzle { wide: MOUTH_WIDE, power: her.sledge.power, push, long: 0.25 + 1.15 * push });
         }
         at.translation = her.sledge.pos;
         at.rotation = turn;
@@ -436,6 +477,8 @@ fn view(
     cabin.frame = Transform::from_translation(at.transform_point(EYE - PILOT)).with_rotation(at.rotation);
     let steered = bars.iter().next().map_or(Quat::IDENTITY, |b| b.rotation);
     cabin.hands = GRIPS.map(|g| POST + steered * (g - POST) - EYE + PILOT);
+    // The bar lies crosswise: knuckles forward, the thumbs towards each other.
+    cabin.thumbs = [Vec3::X, Vec3::NEG_X].map(|way| steered * way);
 }
 
 #[cfg(test)]
@@ -454,6 +497,26 @@ mod tests {
         starts(ride);
         starts(view);
         starts(change_view);
+    }
+
+    #[test]
+    fn her_engine_blows_harder_the_faster_she_goes() {
+        assert_eq!(blows(0.0, false, 0.0), 0.0);
+        let faster: Vec<f32> = [0.0, 8.0, 16.0, 25.0].map(|v| blows(1.0, false, v)).to_vec();
+        assert!(faster.windows(2).all(|w| w[0] < w[1]) && faster[3] < blows(1.0, true, 25.0), "{faster:?}");
+        assert!(blows(-1.0, true, 10.0) < blows(1.0, false, 10.0));
+    }
+
+    #[test]
+    fn she_parts_the_water_evenly_and_never_too_hard() {
+        for vel in [Vec3::ZERO, Vec3::NEG_Z * 4.0, Vec3::NEG_Z * 38.0] {
+            let pushes = wake(vel, Vec3::X, 1.0);
+            let sum: Vec3 = pushes.iter().map(|p| p.2).sum();
+            assert!(sum.x.abs() < 1e-3 && pushes.iter().all(|p| p.2.length() < 40.0), "{vel}: {pushes:?}");
+        }
+        // White water comes from 4.5 on (`ripples.rs`): none where she only hovers, much under way.
+        assert!(wake(Vec3::ZERO, Vec3::X, 1.0).iter().all(|p| p.2.length() < 4.5));
+        assert!(wake(Vec3::NEG_Z * 12.0, Vec3::X, 1.0).iter().all(|p| p.2.length() > 4.5));
     }
 
     #[test]

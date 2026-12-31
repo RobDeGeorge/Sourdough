@@ -1,0 +1,81 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "glow",
+   "from": [
+    -5.18,
+    2.6,
+    -0.4
+   ],
+   "to": [
+    -6.72,
+    1.44
+   ],
+   "expect": "reach",
+   "look": [
+    -9.5,
+    2.0,
+    2.5
+   ],
+   "why": "The ship's jets: a glow, tame, a hurry, let go; for before and after. MINDTIDE_HOUR=22.5",
+   "fly": [
+    {
+     "seconds": 0.3
+    },
+    {
+     "seconds": 4.2,
+     "aboard": true
+    },
+    {
+     "seconds": 1.0,
+     "view": true
+    },
+    {
+     "seconds": 10.0,
+     "ready": true
+    },
+    {
+     "seconds": 1.5,
+     "film": 3.0
+    },
+    {
+     "seconds": 4.0,
+     "rise": 1
+    },
+    {
+     "seconds": 2.0,
+     "film": 3.0
+    },
+    {
+     "seconds": 4.0,
+     "ahead": 1,
+     "look": [
+      180,
+      4
+     ],
+     "film": 3.0
+    },
+    {
+     "seconds": 3.5,
+     "ahead": 1,
+     "hurry": true,
+     "look": [
+      180,
+      4
+     ],
+     "film": 3.0
+    },
+    {
+     "seconds": 2.0,
+     "ahead": 1,
+     "look": [
+      180,
+      4
+     ],
+     "film": 3.0
+    }
+   ]
+  }
+ ]
+}
