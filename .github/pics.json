@@ -1,0 +1,40 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "bed-a",
+   "pos": [
+    24.4,
+    8.5,
+    36.6
+   ],
+   "target": [
+    22.9,
+    7.4,
+    35.0
+   ],
+   "hour": 13,
+   "weather": "clear",
+   "film": 5.0,
+   "a_second": 1
+  },
+  {
+   "name": "bed-b",
+   "pos": [
+    21.7,
+    8.6,
+    36.5
+   ],
+   "target": [
+    23.0,
+    7.4,
+    34.9
+   ],
+   "hour": 13,
+   "weather": "clear",
+   "film": 5.0,
+   "a_second": 1
+  }
+ ],
+ "as": "spots"
+}
