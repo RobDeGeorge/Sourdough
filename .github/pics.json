@@ -1,0 +1,169 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "0-warm",
+   "pos": [
+    2.9000000000000004,
+    2.3,
+    -1.5
+   ],
+   "target": [
+    8.5,
+    1.7,
+    -1.5
+   ],
+   "hour": 13
+  },
+  {
+   "name": "1-warm-back",
+   "pos": [
+    10.9,
+    2.8,
+    3.3
+   ],
+   "target": [
+    8.5,
+    1.9,
+    -1.5
+   ],
+   "hour": 13
+  },
+  {
+   "name": "1-warm-again",
+   "pos": [
+    2.9000000000000004,
+    2.3,
+    -1.5
+   ],
+   "target": [
+    8.5,
+    1.7,
+    -1.5
+   ],
+   "hour": 13
+  },
+  {
+   "name": "2-side",
+   "pos": [
+    2.9000000000000004,
+    2.3,
+    -1.5
+   ],
+   "target": [
+    8.5,
+    1.7,
+    -1.5
+   ],
+   "hour": 13
+  },
+  {
+   "name": "3-back",
+   "pos": [
+    10.9,
+    2.8,
+    3.3
+   ],
+   "target": [
+    8.5,
+    1.9,
+    -1.5
+   ],
+   "hour": 13
+  },
+  {
+   "name": "4-low",
+   "pos": [
+    8.9,
+    1.45,
+    1.6
+   ],
+   "target": [
+    8.5,
+    1.1,
+    -1.5
+   ],
+   "hour": 13
+  },
+  {
+   "name": "a-warm-crate",
+   "hour": 12,
+   "weather": "clear",
+   "pos": [
+    4.6,
+    1.9,
+    -2.3
+   ],
+   "target": [
+    3.4,
+    0.6,
+    -0.9
+   ]
+  },
+  {
+   "name": "beach-crate",
+   "hour": 12,
+   "weather": "clear",
+   "pos": [
+    4.6,
+    1.9,
+    -2.3
+   ],
+   "target": [
+    3.4,
+    0.6,
+    -0.9
+   ]
+  },
+  {
+   "name": "house-crate",
+   "hour": 12,
+   "weather": "clear",
+   "pos": [
+    8.4,
+    8.0,
+    13.4
+   ],
+   "target": [
+    9.8,
+    6.4,
+    14.6
+   ]
+  },
+  {
+   "name": "house-crate-clouds",
+   "hour": 15,
+   "weather": "clouds",
+   "pos": [
+    8.4,
+    8.0,
+    13.4
+   ],
+   "target": [
+    9.8,
+    6.4,
+    14.6
+   ]
+  },
+  {
+   "name": "mara-feet",
+   "beside": "mara",
+   "pos": [
+    1.486,
+    1.0,
+    -0.187
+   ],
+   "target": [
+    0,
+    0.35,
+    0
+   ],
+   "hour": 11,
+   "weather": "clear"
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "skimmer_model"
+ }
+}
