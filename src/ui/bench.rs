@@ -56,7 +56,7 @@ const NOTCHES: f64 = 1.0 / 25.0;
 const RESTED: f64 = 0.35;
 /// As fast as she gets with it, in metres a second.
 const FASTEST: f32 = 61.0;
-const GUNS: [(&str, f32, f32); 22] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4), ("tree_crack", 45.0, 1.0), ("tree_falls", 28.0, 3.0), ("tree_lands", 45.0, 3.0)];
+const GUNS: [(&str, f32, f32); 29] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4), ("tree_crack", 45.0, 1.0), ("tree_falls", 28.0, 3.0), ("tree_lands", 45.0, 3.0), ("hold_sword", 4.0, 0.3), ("hold_axe", 4.0, 0.3), ("hold_hammer", 4.0, 0.3), ("hold_portal", 4.0, 0.3), ("hold_rifle", 4.0, 0.3), ("hold_lantern", 4.0, 0.3), ("hold_crate", 4.0, 0.3)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
 static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: &["heat"], voices: 4, level: 0.7, ship: false, lean: false, costs: 2.6, matters: 3.0 },
@@ -92,6 +92,14 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/tree_crack.json"), turns: &["force", "size"], voices: 2, level: 0.9, ship: false, lean: false, costs: 2.0, matters: 3.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/tree_falls.json"), turns: &["force", "size", "long"], voices: 2, level: 0.9, ship: false, lean: false, costs: 2.9, matters: 3.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/tree_lands.json"), turns: &["force", "size"], voices: 2, level: 0.9, ship: false, lean: false, costs: 2.3, matters: 3.0 },
+    // What one holds comes into the hand and goes again (note 94): how firmly, whether it comes, and how slowly.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_sword.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 1.4, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_axe.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 1.2, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_hammer.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 1.2, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_portal.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 2.6, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_rifle.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 2.6, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_lantern.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 1.3, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_crate.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 1.3, matters: 4.0 },
     // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 19.7, matters: 6.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 7.1, matters: 6.0 },
@@ -932,6 +940,32 @@ mod tests {
         println!("a stack: peak {peak:.2}");
         assert!((0.2..1.3).contains(&peak), "{peak}");
         assert!(level(&sound[0][RATE * 8..]) < -70.0, "it ends");
+    }
+
+    /// What one holds is over in time, the slower the longer, and never twice the same.
+    #[test]
+    fn what_one_holds_keeps_time() {
+        for (what, ..) in GUNS.iter().filter(|g| g.0.starts_with("hold")) {
+            let [l, _] = heard(9.0, |t, b| {
+                if let Some(n) = [0.5, 2.5, 4.5, 6.5].iter().position(|at| (t - at).abs() < 0.004) {
+                    b.bench.tells(what, [[1.0, 0.545], [1.0, 0.545], [0.0, 0.545], [1.0, 1.0]][n]);
+                    assert!(b.happens(what, 0.8, AHEAD, t as f64));
+                }
+            });
+            let of = |n: usize| &l[RATE * (1 + 4 * n) / 2..RATE * (1 + 4 * n) / 2 + RATE * 3 / 2];
+            // Nine tenths of it have been heard after so many seconds.
+            let long = |l: &[f32]| {
+                let all: f32 = l.iter().map(|v| v * v).sum();
+                let mut so_far = 0.0;
+                l.iter().position(|v| { so_far += v * v; so_far > 0.9 * all }).unwrap() as f32 / RATE as f32
+            };
+            let peak = l.iter().fold(0f32, |a, v| a.max(v.abs()));
+            println!("{what}: up {:.2} and {:.2} s, away {:.2}, slowly up {:.2}; {:.1} dB, peak {peak:.2}", long(of(0)), long(of(1)), long(of(2)), long(of(3)), level(&of(0)[..RATE / 2]));
+            assert!(long(of(0)) < 0.55 && long(of(2)) < 0.35 && (0.01..0.7).contains(&peak), "{what}");
+            let (a, b) = (of(0), of(1));
+            let (ab, aa, bb) = a.iter().zip(b).fold((0.0, 0.0, 0.0), |(ab, aa, bb), (a, b)| (ab + a * b, aa + a * a, bb + b * b));
+            assert!((ab / (aa * bb as f32).sqrt()).abs() < 0.95, "{what} is the same twice");
+        }
     }
 
     /// Harder is louder, and no two are the same.

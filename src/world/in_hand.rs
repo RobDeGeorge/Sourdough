@@ -431,11 +431,6 @@ impl Wanted {
     }
 }
 
-/// The sound of a thing that comes up or goes down. None there yet: claude-5.
-fn sound(_name: &str, _up: bool) -> Option<&'static str> {
-    None
-}
-
 /// First what is in the hand goes, then what is wanted comes (the owner's note 94). Without the switch both are done at once.
 fn change(
     time: Res<Time>,
@@ -451,7 +446,8 @@ fn change(
     let free = matches!(**mode, MoveMode::Walk | MoveMode::Fly);
     let up_again = free && !std::mem::replace(&mut *was_free, free);
     let slowly = free && switches.on("draw_things");
-    let mut dt = if slowly { time.delta_secs() * feel.map_or(1.0, |f| f.get("hands.quick", 1.0)) } else { AT_ONCE };
+    let quick = feel.map_or(1.0, |f| f.get("hands.quick", 1.0));
+    let mut dt = if slowly { time.delta_secs() * quick } else { AT_ONCE };
     let hand = tools.iter().find(|(t, _)| t.place == Place::Hand).map(|(t, _)| t.one);
     if wanted.adopt(hand) {
         tools.iter_mut().for_each(|(mut t, _)| t.draw = Draw::default());
@@ -460,7 +456,11 @@ fn change(
         let (rack, back) = (t.rack?, camera.rotation.inverse());
         Some(Off::between(manner(t.name).rest, Pose { at: back * (rack.translation - camera.translation), turn: back * rack.rotation }))
     };
-    let mut heard = |what: Option<&'static str>| _ = what.map(|what| ui.write(ToUi::Sound { what, gain: 0.5, way: camera.forward().to_array() }));
+    let mut heard = |name: &str, up: bool| {
+        if let Some(it) = super::held_cries::tool(&switches, name, up, quick, &camera, time.elapsed().as_millis() as u32).filter(|_| slowly) {
+            ui.write(it);
+        }
+    };
     // What goes, and in the same picture what comes after it.
     if let Some((mut tool, mut at)) = tools.iter_mut().find(|(t, _)| t.place == Place::Hand) {
         let tool = &mut *tool;
@@ -474,7 +474,7 @@ fn change(
         } else if !tool.draw.goes() {
             let lay = wanted.lay == Some(tool.one) && tool.rack.is_some();
             tool.draw.go(&m, Off::between(m.rest, tool.pose), lay);
-            heard(sound(tool.name, false));
+            heard(tool.name, false);
         }
         if tool.draw.ready() {
             return;
@@ -503,7 +503,7 @@ fn change(
     let m = manner(tool.name);
     tool.draw.come(&m, tool.place == Place::Rack && tool.rack.is_some());
     (tool.place, tool.pose, wanted.was) = (Place::Hand, m.rest, Some(one));
-    heard(sound(tool.name, true));
+    heard(tool.name, true);
     if slowly {
         dt = 0.0;
     }

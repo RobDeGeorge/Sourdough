@@ -60,7 +60,7 @@ const KINDS: [(&str, &[&str]); 9] = [
 ];
 
 /// Is a thing by this name in the scene what the player means by `what`?
-fn is_a(name: &str, what: &str) -> bool {
+pub(super) fn is_a(name: &str, what: &str) -> bool {
     let name = name.to_lowercase();
     KINDS.iter().any(|(kind, starts)| *kind == what && starts.iter().any(|s| name.starts_with(s)))
 }
