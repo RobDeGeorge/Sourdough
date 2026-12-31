@@ -152,7 +152,7 @@ pub struct GustsPlugin;
 
 impl Plugin for GustsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Gust>().add_message::<Shoved>().add_systems(Update, (blow, stream).chain().run_if(in_state(AppState::Playing)));
+        app.add_message::<Gust>().add_message::<Shoved>().add_systems(Update, (blow, stream).chain().in_set(crate::state::Playing));
         app.add_systems(OnEnter(AppState::Building), |mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut paints: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>| {
             let streaks = images.add(super::spells::drawn(shots::tongues));
             let paint = StandardMaterial { emissive_texture: Some(streaks), ..glow_paint(&mut images, LinearRgba::rgb(0.75, 1.0, 0.88), 1_800.0) };

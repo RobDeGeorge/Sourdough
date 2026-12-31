@@ -13,7 +13,6 @@ use super::cave::Hollow;
 use super::pseudo_rand;
 use crate::player::PlayerCamera;
 use crate::recipes::Recipe;
-use crate::state::AppState;
 
 /// `assets/recipes/glow_worms.json`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -70,7 +69,7 @@ pub struct GlowWormsPlugin;
 
 impl Plugin for GlowWormsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, wake.run_if(in_state(AppState::Playing)));
+        app.add_systems(Update, wake.in_set(crate::state::Playing));
     }
 }
 
