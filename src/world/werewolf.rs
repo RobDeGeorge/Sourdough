@@ -437,6 +437,7 @@ impl He {
         } else {
             self.speed = 0.0;
         }
+        self.prowl.aloft = self.leap.is_some();
         let went = self.at.xz().distance(was.xz());
         self.stuck = if want.is_some() && went < 0.1 * dt { self.stuck + dt } else { 0.0 };
         let mood = match (want.is_some(), speed > 2.0 && !upright) {
