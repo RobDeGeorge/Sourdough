@@ -1,0 +1,14 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_PATIENCE": "3300"
+ },
+ "views": [
+  {
+   "name": "mirrors-film",
+   "route": "tests/looks/mirrors_film.json"
+  }
+ ],
+ "as": "routes"
+}

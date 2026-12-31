@@ -18,7 +18,7 @@ use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey, ScreenSpaceTransmission};
 use bevy::prelude::*;
 use bevy::render::camera::TemporalJitter;
-use bevy::render::render_resource::{AsBindGroup, Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension, TextureFormat};
+use bevy::render::render_resource::{AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension, TextureFormat};
 use bevy::render::view::NoIndirectDrawing;
 use bevy::shader::ShaderRef;
 use bevy::shape::{HalfSpace, ViewFrustum};
@@ -53,6 +53,14 @@ const RIDGE: f32 = 3.4;
 const EARTH: f32 = 0.45;
 /// The sheet has sides so deep, or the eye would look past it in the moment it goes through.
 const DEEP: f32 = 0.2;
+/// The cloth sags on its ropes, and half as wide as here it is at such a height, on the line and `DEEP` within it: measured on `Tent_Lining`.
+/// The sheet as the plain triangle stood out of it by up to 20 cm (note 153).
+const SAGS: [[f32; 3]; 10] = [
+    [0.0, 1.150, 1.120], [0.10, 1.044, 0.990], [0.18, 0.967, 0.899], [0.28, 0.888, 0.809], [0.42, 0.790, 0.700],
+    [0.60, 0.667, 0.574], [0.80, 0.536, 0.445], [1.00, 0.406, 0.329], [1.20, 0.280, 0.227], [1.55, 0.093, 0.081],
+];
+/// So far within the cloth the sheet ends: what the cloth sags between those two.
+const CLEAR: f32 = 0.015;
 /// Whoever stands right on the line is not to go up and down.
 const SURE: f32 = 0.02;
 /// Further off the opening is a few dots, and the tent dark within.
@@ -125,8 +133,9 @@ impl Material for DoorMaterial {
         AlphaMode::Premultiplied
     }
 
+    // Of the sheet's sides nothing is seen from without.
     fn specialize(_: &MaterialPipeline, descriptor: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
-        descriptor.primitive.cull_mode = None;
+        descriptor.primitive.cull_mode = Some(Face::Back);
         Ok(())
     }
 }
@@ -436,15 +445,42 @@ fn beside(side: f32) -> [Vec3; 6] {
     [p(HALF, 0.0), p(WIDE, 0.0), p(0.0, HIGH), p(0.0, RIDGE), p(HALF, EAVES), p(HALF, EAVES * 0.5)]
 }
 
-/// The sheet: the opening's triangle, set back by `deep`, and the sides that lead to it.
-fn sheet(deep: f32) -> Mesh {
+/// The sheet in the tent: as the cloth hangs there, set back by `DEEP`, and the sides that lead to it. Only who stands before it sees
+/// it, and of its sides only who is between them.
+fn sheet_in() -> Mesh {
+    let ring = |which: usize, z: f32| -> Vec<Vec3> {
+        let side = |s: f32| SAGS.iter().map(move |row| Vec3::new(s * (row[which] - CLEAR), row[0], z));
+        side(-1.0).chain([Vec3::new(0.0, 1.80, z)]).chain(side(1.0).rev()).collect()
+    };
+    let (front, back) = (ring(1, 0.0), ring(2, -DEEP));
+    let mut cloth = Cloth::default();
+    // It is hollow at its sides, so it is made of bands from left to right and not of one piece.
+    let many = back.len();
+    for k in 0..many / 2 {
+        let (a, b, c, d) = (back[k], back[many - 1 - k], back[many - 2 - k], back[k + 1]);
+        if k + 1 == many / 2 {
+            cloth.piece(&[a, b, d], Vec3::Z);
+        } else {
+            cloth.piece(&[a, b, c, d], Vec3::Z);
+        }
+    }
+    for k in 0..many {
+        let n = (k + 1) % many;
+        let middle = (front[k] + front[n] + back[k] + back[n]) * 0.25;
+        cloth.piece(&[front[k], front[n], back[n], back[k]], Vec3::new(0.0, 0.7, middle.z) - middle);
+    }
+    cloth.mesh()
+}
+
+/// The sheet in the hall: the opening's triangle, set back by `DEEP`, and the sides that lead to it.
+fn sheet_out() -> Mesh {
     let mut cloth = Cloth::default();
     let [a, b, c] = [Vec3::new(-WIDE, 0.0, 0.0), Vec3::new(WIDE, 0.0, 0.0), Vec3::new(0.0, HIGH, 0.0)];
-    let back = Vec3::Z * deep;
-    let out = Vec3::Z * -deep.signum();
-    cloth.piece(&[a + back, b + back, c + back], out);
+    let back = Vec3::Z * DEEP;
+    cloth.piece(&[a + back, b + back, c + back], Vec3::NEG_Z);
+    let middle = Vec3::new(0.0, HIGH / 3.0, DEEP * 0.5);
     for (p, q) in [(a, b), (b, c), (c, a)] {
-        cloth.piece(&[p, q, q + back, p + back], Vec3::Y);
+        cloth.piece(&[p, q, q + back, p + back], middle - (p + q + back) * 0.5);
     }
     cloth.mesh()
 }
@@ -741,8 +777,8 @@ fn set_up(
         eye.insert(NoIndirectDrawing);
     }
     let paint = paints.add(DoorMaterial { seen });
-    for (which, deep, at) in [(Sheet::In, -DEEP, tent), (Sheet::Out, DEEP, tent - Vec3::Y * down)] {
-        commands.spawn(((InArea, Layer::Things), which, Mesh3d(meshes.add(sheet(deep))), MeshMaterial3d(paint.clone()), NotShadowCaster, Transform::from_translation(at + Vec3::Z * DOOR), Visibility::Hidden));
+    for (which, shape, at) in [(Sheet::In, sheet_in(), tent), (Sheet::Out, sheet_out(), tent - Vec3::Y * down)] {
+        commands.spawn(((InArea, Layer::Things), which, Mesh3d(meshes.add(shape)), MeshMaterial3d(paint.clone()), NotShadowCaster, Transform::from_translation(at + Vec3::Z * DOOR), Visibility::Hidden));
     }
 }
 
@@ -1056,6 +1092,33 @@ mod tests {
         app.world_mut().resource_mut::<Hands>().0 = Some(thing);
         *app.world_mut().get_mut::<GlobalTransform>(eye).unwrap() = GlobalTransform::from_translation(outside + Vec3::Z * 5.0);
         assert!(twins(&mut app).is_empty(), "too far off to reach over it");
+    }
+
+    /// Note 153: a brown strip down the canvas.
+    #[test]
+    fn the_sheet_stays_within_the_cloth_and_shows_only_its_inner_side() {
+        for (mesh, out) in [(sheet_in(), Vec3::Z), (sheet_out(), Vec3::NEG_Z)] {
+            let at: Vec<Vec3> = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().iter().map(|p| Vec3::from(*p)).collect();
+            let faces: Vec<usize> = mesh.indices().unwrap().iter().collect();
+            // Between its sides, as high as whoever creeps through. From higher up the cloth itself hides the lowest.
+            for eye in [Vec3::new(0.0, 0.4, -0.1 * out.z), Vec3::new(0.0, 0.5, -0.05 * out.z)] {
+                for f in faces.chunks(3) {
+                    let [a, b, c] = [at[f[0]], at[f[1]], at[f[2]]];
+                    let turned = (b - a).cross(c - a);
+                    assert!(turned.length() < 1e-6 || turned.dot(eye - a) > 0.0, "{a} {b} {c} is not seen from {eye}");
+                }
+            }
+        }
+        let mesh = sheet_in();
+        for p in mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap() {
+            let row = SAGS.windows(2).find(|w| p[1] <= w[1][0]);
+            let hangs = row.map_or(0.05, |w| {
+                let k = (p[1] - w[0][0]) / (w[1][0] - w[0][0]);
+                let at = |which: usize| w[0][which] + (w[1][which] - w[0][which]) * k;
+                at(1) + (at(2) - at(1)) * (-p[2] / DEEP)
+            });
+            assert!(p[0].abs() <= hangs - CLEAR + 1e-4, "{p:?} of {hangs}");
+        }
     }
 
     #[test]
