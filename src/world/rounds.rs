@@ -31,6 +31,7 @@ const TICK: f32 = 1.0 / 30.0;
 /// Pictures in a row that lack nothing before a spot counts, and the seconds after which it is measured all the same, and said.
 const WHOLE: u32 = 30;
 const LONGEST: f32 = 120.0;
+const FOR_SOMEBODY: f32 = 300.0;
 /// Programs for the graphics card still being made. What waits for one is not drawn: on 28 December the grass was
 /// missing for ten seconds and more, and an island without it was measured.
 static UNMADE: AtomicUsize = AtomicUsize::new(0);
@@ -441,12 +442,14 @@ fn go_round(
     if whole.0 < WHOLE {
         whole.0 = if UNMADE.load(Relaxed) == 0 && !awaited.waits { whole.0 + 1 } else { 0 };
         whole.1 += took / 1000.0;
-        if whole.0 < WHOLE && whole.1 < LONGEST {
+        // Whoever is filmed is worth a longer wait: without a card their programs take minutes.
+        let longest = if spot.beside.is_some() { FOR_SOMEBODY } else { LONGEST };
+        if whole.0 < WHOLE && whole.1 < longest {
             rounds.since = Some(since.max(now));
             return;
         }
         if whole.0 < WHOLE {
-            println!("NOTE  {}: {} programs are still not made after {LONGEST} s; measured without what they draw", spot.name, UNMADE.load(Relaxed));
+            println!("NOTE  {}: {} programs are still not made after {longest} s; measured without what they draw", spot.name, UNMADE.load(Relaxed));
         }
         *whole = (WHOLE, whole.1);
     }

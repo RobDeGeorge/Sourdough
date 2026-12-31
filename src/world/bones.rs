@@ -682,6 +682,11 @@ fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, m
 pub mod tests {
     use super::*;
 
+    /// What is said about the new head.
+    pub fn anew(whose: usize) -> String {
+        whom(whose, true).1.into()
+    }
+
     /// Today's body, as `whole.rs` has it for the middle one.
     pub fn like() -> Places {
         let mut at = [Vec3::ZERO; 27];

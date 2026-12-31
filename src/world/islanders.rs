@@ -162,22 +162,41 @@ struct Alive {
     hidden: Option<Hidden>,
     /// They came up just now: every joint is set, however far off one stands.
     fresh: bool,
+    /// Seconds since their pose was last worked out.
+    owed: f32,
+}
+
+/// So many seconds may lie between two poses of somebody; `None`: they need none. `to`: from the eye to the middle of them.
+/// Minds, clocks and where they look go on in every picture and cost next to nothing. So whoever comes into view has the pose of
+/// now in that same picture, and nothing jumps. `through`: a portal is open, and may show them from anywhere.
+fn pause(to: Vec3, ahead: Vec3, through: bool) -> Option<f32> {
+    let far = to.length();
+    // 78 degrees to every side, which is more than the widest view has, and all they can reach besides.
+    if through || to.dot(ahead) + 1.6 > 0.2 * far {
+        // Over 20 m a head goes less than half a dot in that time.
+        return Some(if far < 20.0 { 0.0 } else { 0.066 });
+    }
+    // Their shadow may lie before one's feet, and a looking glass is not far.
+    (far < 12.0).then_some(0.125)
 }
 
 /// Nobody is seen before the card can draw all of them, or a shaved man would sit there and grow his beard. Until then they are far
 /// down, with every one of their shapes, near and far: only what is drawn is made ready to be drawn. The figure of old stays meanwhile.
 #[derive(Default)]
 struct Hidden {
-    /// Pictures in a row in which the card waited for nothing, and the seconds so far.
-    quiet: u32,
-    since: f32,
+    /// Pictures in a row in which the card waited for nothing, and how many seconds they took.
+    quiet: (u32, f32),
+    /// The same since the beginning.
+    since: (u32, f32),
 }
 
 impl Hidden {
     fn over(&mut self, dt: f32, lacks: bool) -> bool {
-        self.quiet = if lacks { 0 } else { self.quiet + 1 };
-        self.since += dt;
-        self.quiet > 12 && self.since > 0.2 || self.since > 30.0
+        self.quiet = if lacks { (0, 0.0) } else { (self.quiet.0 + 1, self.quiet.1 + dt) };
+        self.since = (self.since.0 + 1, self.since.1 + dt);
+        // A card needs a few pictures to say what it lacks. Not for ever, for land that comes meanwhile keeps it busy too; but where a
+        // picture takes seconds, 30 of them are ten pictures: on 31 December a beard hung in the air alone.
+        self.quiet.0 > 4 && self.quiet.1 > 0.2 || self.since.1 > 30.0 && self.since.0 > 1800
     }
 }
 
@@ -266,7 +285,7 @@ fn come(
         });
         let mut face = Face::new(11 + 40 * whose as u32);
         face.whose = whose;
-        commands.entity(one).insert((Mouth::default(), Alive { whose, joints, mug, gait: Gait::of(if islander.who == "fisher" { Manner::OLD } else { Manner::USUAL }), face, look: Vec2::ZERO, watching: false, mood: Mood::default(), minds: (Vec3::ZERO, 0.0), start: Start::default(), says: 0.0, clock: 13.0 * whose as f32, hidden: Some(Hidden::default()), fresh: true }));
+        commands.entity(one).insert((Mouth::default(), Alive { whose, joints, mug, gait: Gait::of(if islander.who == "fisher" { Manner::OLD } else { Manner::USUAL }), face, look: Vec2::ZERO, watching: false, mood: Mood::default(), minds: (Vec3::ZERO, 0.0), start: Start::default(), says: 0.0, clock: 13.0 * whose as f32, hidden: Some(Hidden::default()), fresh: true, owed: 0.0 }));
     }
 }
 
@@ -452,7 +471,7 @@ fn live(
     mut uttered: MessageWriter<Uttered>,
     mut asked: MessageReader<ToGame>,
     (mut blows, ships): (MessageReader<Blow>, Query<&Ship>),
-    mut joints: Query<&mut Transform>,
+    (mut joints, open): (Query<&mut Transform>, Res<super::see_through::Portals>),
     mut waits: Local<Option<(String, f32, f32)>>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -479,7 +498,7 @@ fn live(
             continue;
         }
         one.clock += dt;
-        one.fresh = false;
+        one.owed += dt;
         let down = if one.hidden.is_some() { AWAY } else { Vec3::ZERO };
         let high = match islander.does {
             Does::Sits(seat, _) => seat + 0.75,
@@ -551,11 +570,18 @@ fn live(
         one.face.mouths = mouth.0;
         one.face.lively = lively;
         one.face.step(dt);
+        // Far down, waiting to be drawn, one pose will do.
+        let pause = if one.hidden.is_some() { None } else { pause(at.transform_point(Vec3::Y) - eye.translation(), *eye.forward(), open.0.iter().any(|p| p.is_some())) };
+        if !one.fresh && pause.is_none_or(|pause| one.owed < pause) {
+            continue;
+        }
+        let owed = std::mem::take(&mut one.owed).min(0.25);
+        one.fresh = false;
         if let Some(mut mug) = one.mug.and_then(|mug| joints.get_mut(mug).ok()) {
             *mug = mug_at(one.gait.shoulders(one.look.x));
             mug.translation += one.start.feet + one.start.head() + down;
         }
-        let pose = startled(bare, islander.does, &mut one.gait, one.look, &one.start, dt);
+        let pose = startled(bare, islander.does, &mut one.gait, one.look, &one.start, owed);
         let hand = match islander.does {
             Does::Stands => Hold::default(),
             Does::Warms(_) => CUPPED,
@@ -577,14 +603,17 @@ mod tests {
     use crate::world::bones::Frame;
     use crate::world::gait::{ARMS, HEAD, Places};
 
-    /// Every side of the mug faces the way its corners say.
     #[test]
     fn nobody_is_seen_before_all_of_them_can_be_drawn() {
         let mut hidden = Hidden::default();
         assert!((0..300).all(|_| !hidden.over(0.016, true)), "seen while a program is missing");
         assert!((0..12).all(|_| !hidden.over(0.016, false)), "the card had no time to ask");
         assert!(hidden.over(0.016, false));
-        assert!(Hidden { since: 29.99, quiet: 0 }.over(0.016, true), "gone for ever");
+        // Without a card a picture takes three seconds: a few that lack nothing will do, and time alone brings nobody up.
+        let mut slow = Hidden::default();
+        assert!((0..200).all(|_| !slow.over(3.0, true)), "in parts, because the picture was slow");
+        assert!((0..4).all(|_| !slow.over(3.0, false)) && slow.over(3.0, false));
+        assert!(Hidden { since: (1800, 29.99), ..default() }.over(0.016, true), "gone for ever");
         // Waiting, a piece is drawn from anywhere, by the kind of program it needs later.
         for later in [VisibilityRange::abrupt(0.0, 40.0), drawn(&[0.0, 3.0, 9.0], 0), drawn(&[0.0, 3.0, 9.0], 1)] {
             let now = everywhere(&later);
@@ -592,6 +621,75 @@ mod tests {
         }
     }
 
+    #[test]
+    fn whoever_is_out_of_sight_rests_and_wakes_at_once() {
+        let ahead = Vec3::NEG_Z;
+        let at = |far: f32, off: f32| Quat::from_rotation_y(off.to_radians()) * ahead * far;
+        // In sight every picture, to the edge of the widest view and beyond it: 95 degrees high on a screen of 16 to 9 is 63 to a side.
+        for far in [0.3, 1.0, 3.0, 12.0, 19.0] {
+            assert!((0..=70).all(|off| pause(at(far, off as f32), ahead, false) == Some(0.0) && pause(at(far, -off as f32), ahead, false) == Some(0.0)), "{far} m");
+        }
+        assert!(pause(at(30.0, 60.0), ahead, false).is_some_and(|p| p > 0.0 && p < 0.1));
+        // Behind one's back: now and then near by, for the shadow, else never. A portal may show them.
+        assert!(pause(at(5.0, 180.0), ahead, false) == Some(0.125) && pause(at(15.0, 180.0), ahead, false).is_none());
+        assert!(pause(at(15.0, 180.0), ahead, true) == Some(0.0));
+        // One turns round: the next pose is due in that picture, whatever was owed.
+        assert!(pause(at(15.0, 180.0), at(1.0, 180.0), false) == Some(0.0));
+    }
+
+    /// They rested while one looked away, and looked elsewhere meanwhile: the first pose in sight and the next lie close together.
+    #[test]
+    fn nobody_jumps_who_wakes() {
+        let like: Places = crate::world::bones::tests::like();
+        for (whose, does) in [(0, Does::Warms(ROUND_A_MUG)), (1, Does::Stands), (2, Does::Sits(0.44, [Vec3::new(-0.110, 0.625, -0.235), Vec3::new(0.135, 0.675, -0.215)]))] {
+            let bare = Bare::bones_only(whose, Frame::new(WHOSE[whose].2, &like).unwrap());
+            let mut gait = Gait::real();
+            let mut now = |look: Vec2, dt: f32| bare.frame.carry(&posed(&bare, does, &mut gait, look, dt), [Hold::default(); 2], None);
+            (0..120).for_each(|_| _ = now(Vec2::ZERO, 1.0 / 60.0));
+            let mut was = now(Vec2::new(0.6, -0.2), 0.25);
+            for picture in 0..60 {
+                let next = now(Vec2::new(0.6, -0.2), 1.0 / 60.0);
+                let far = was.iter().zip(&next).map(|(a, b)| a.translation.distance(b.translation)).fold(0.0, f32::max);
+                // 3 m a second: a foot that is set over.
+                assert!(far < 0.05, "{whose}, picture {picture}: {far} m");
+                was = next;
+            }
+        }
+    }
+
+    /// What a person costs, by parts. By hand: `cargo test --release what_a_person_costs -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn what_a_person_costs() {
+        let like: Places = crate::world::bones::tests::like();
+        let shapes = Shapes::read().unwrap();
+        let many = 20000;
+        let clock = |what: &str, mut work: Box<dyn FnMut() + '_>| {
+            let since = std::time::Instant::now();
+            (0..many).for_each(|_| work());
+            println!("{what}: {:.3} thousandths of a millisecond", since.elapsed().as_secs_f64() * 1.0e9 / many as f64 / 1000.0);
+        };
+        for (whose, does) in [(0, Does::Warms(ROUND_A_MUG)), (1, Does::Stands), (2, Does::Sits(0.44, [Vec3::new(-0.110, 0.625, -0.235), Vec3::new(0.135, 0.675, -0.215)]))] {
+            for file in [WHOSE[whose].2.to_string(), crate::world::bones::tests::anew(whose)] {
+                let bare = Bare::bones_only(whose, Frame::new(&file, &like).unwrap());
+                println!("{whose}, {}", if bare.frame.face.is_some() { "the new head" } else { "the old head" });
+                for lively in [false, true] {
+                    let mut face = Face { lively, ..Face::new(3) };
+                    clock(&format!("{whose} minds of the face, lively {lively}"), Box::new(move || face.step(std::hint::black_box(1.0 / 60.0))));
+                }
+                let face = Face::new(3);
+                if let Some(skull) = bare.frame.skull() {
+                    clock(&format!("{whose} shapes of the face"), Box::new(|| _ = std::hint::black_box(face.bones(&shapes, skull))));
+                }
+                let mut gait = Gait::real();
+                clock(&format!("{whose} pose"), Box::new(|| _ = std::hint::black_box(posed(&bare, does, &mut gait, Vec2::ZERO, 1.0 / 60.0))));
+                let pose = posed(&bare, does, &mut Gait::real(), Vec2::ZERO, 1.0 / 60.0);
+                clock(&format!("{whose} all bones, {}", bare.frame.names.len()), Box::new(|| _ = std::hint::black_box(bare.frame.carry(&pose, [Hold::default(); 2], None))));
+            }
+        }
+    }
+
+    /// Every side of the mug faces the way its corners say.
     #[test]
     fn the_mug_is_not_inside_out() {
         let mug = mug();
