@@ -39,13 +39,17 @@ impl Flicker {
     }
 }
 
+/// Those that say how bright the sun or moon is and where: whoever changes that for a moment comes after them.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct Heavens;
+
 /// The sun, or by night the moon.
 #[derive(Component)]
 pub(super) struct Heaven;
 
 /// The great lamp, and how bright it is when lit.
 #[derive(Component)]
-pub(super) struct GreatLamp(f32);
+struct GreatLamp(f32);
 
 /// How strong its beam is in the air when it burns.
 const BEAM: f32 = 0.42;
@@ -83,7 +87,7 @@ impl Plugin for LightsPlugin {
         .add_systems(PostUpdate, shade_far_off)
         .add_systems(OnEnter(AppState::Playing), gather_round)
         .add_systems(Update, folk_by_the_fire.run_if(in_state(AppState::Playing).and_then(|on: Res<Switches>| on.on("fire_folk"))))
-        .add_systems(Update, (flicker.in_set(Flickers), turn_beacon, ease_moon, wheel_heaven, turn_heaven.run_if(resource_exists::<Now>)))
+        .add_systems(Update, (flicker.in_set(Flickers), turn_beacon, ease_moon, wheel_heaven.in_set(Heavens), turn_heaven.in_set(Heavens).run_if(resource_exists::<Now>)))
         .add_systems(
             PostUpdate,
             steady_shadows
@@ -291,7 +295,7 @@ fn moon_shadows(far: f32, to: f32) -> CascadeShadowConfig {
     CascadeShadowConfigBuilder { num_cascades: 2, first_cascade_far_bound: far, maximum_distance: to, ..near }.build()
 }
 
-pub(super) fn turn_heaven(
+fn turn_heaven(
     now: Res<Now>,
     mut heaven: Query<&mut DirectionalLight, With<Heaven>>,
     mut great: Query<(&mut SpotLight, &GreatLamp)>,
@@ -322,7 +326,7 @@ pub(super) fn turn_heaven(
 
 /// The sun and moons go round without a stop. In steps, however small, the edge
 /// of every shadow would be seen to hop.
-pub(super) fn wheel_heaven(clock: Res<super::day::Clock>, mut heaven: Query<&mut Transform, With<Heaven>>) {
+fn wheel_heaven(clock: Res<super::day::Clock>, mut heaven: Query<&mut Transform, With<Heaven>>) {
     let way = super::day::light_from(clock.day, clock.hour);
     // Never flat along the ground, where shadows would run for ever.
     let from = way.with_y(way.y.max(0.045)).normalize();
