@@ -442,7 +442,16 @@ impl<C: BaseAudioContext> Synth<C> {
         };
         // Below this, small speakers only rattle.
         let rumble = it.filter(Highpass, 48.0, 0.7);
-        chain(&[&it.out, &water, &rumble, &limit, &it.ctx.destination()]);
+        // The limiter needs a few thousandths of a second to wake up, and a crack of thunder is through by then. What is over 0.8 is bent
+        // round so that nothing comes to 1, where the sound card would cut it off; all below stays as it is. The curve reaches from -2 to 2.
+        let half = it.ctx.create_gain();
+        half.gain().set_value(0.5);
+        let mut ceiling = it.ctx.create_wave_shaper();
+        ceiling.set_curve((0..=4096).map(|i| {
+            let v = i as f32 / 1024.0 - 2.0;
+            v.signum() * if v.abs() < 0.8 { v.abs() } else { 0.8 + 0.19 * ((v.abs() - 0.8) / 0.19).tanh() }
+        }).collect());
+        chain(&[&it.out, &water, &rumble, &limit, &half, &ceiling, &it.ctx.destination()]);
         it.clear.connect(&rumble);
         it.set_volume(0.7);
         // What comes from outside goes through the walls, when there are any.

@@ -1792,6 +1792,27 @@ pub(super) mod tests {
         }
     }
 
+    #[test]
+    fn a_strike_near_by_is_not_cut_off_at_full_volume() {
+        // Rain, a gale, a high sea and thunder at once: above 1 the sound card cuts it off, and that rasps.
+        for (seed, far) in [(1u32, 60.0f32), (2, 60.0), (120295, 300.0)] {
+            let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 5, RATE as f32), 11);
+            s.nature(Takes { sea: true, wind: true, rain: true, ..Default::default() });
+            s.at(0.0);
+            s.set_volume(1.0);
+            s.air(Air { facing: AHEAD, wave_due: 1.0, rain: 1.0, sea: 1.0, sea_way: [-1.0, 0.0, 0.0], wind: 1.0, ..Default::default() });
+            s.up_at_once();
+            s.thunder(seed, [far * 0.3, 850.0, -far], [0.0, -4.0, -far]);
+            let all = s.ctx.start_rendering_sync();
+            let both = [all.get_channel_data(0), all.get_channel_data(1)];
+            let most = both.iter().flat_map(|d| d.iter()).fold(0f32, |a, x| a.max(x.abs()));
+            let over = both.iter().flat_map(|d| d.iter()).filter(|x| x.abs() > 1.0).count();
+            println!("THUNDER {far} m, all at once: highest {most:.2}, {over} samples over 1, loudest tenth {:.1} dB", both[0].chunks(RATE / 10).map(level).fold(f32::MIN, f32::max));
+            assert!(most > 0.2, "nothing is heard");
+            assert!(most <= 1.0, "{far} m: {most}");
+        }
+    }
+
     /// `cargo test --release what_it_costs -- --ignored --nocapture`: of the 2.67 ms there are for a block of 128.
     #[test]
     #[ignore]
