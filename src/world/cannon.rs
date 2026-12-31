@@ -15,7 +15,7 @@ use super::origin::{Origin, Shifted};
 use super::painted::{Kind, Painted};
 use super::tiles::{Firm, Land, Plan, Raw};
 use super::water::Sea;
-use super::{Burst, Dust, rifle, seats, ship};
+use super::{Burst, Dust, pseudo_rand, rifle, seats, ship};
 use crate::area::{CurrentArea, InArea};
 use crate::feel::Feel;
 use crate::interaction::{Claimed, Noticing};
@@ -155,11 +155,15 @@ impl Plugin for CannonPlugin {
 /// Round about -Z: the outside from the back to the mouth, over its edge and down the bore. Radius, and how far ahead.
 fn barrel() -> Mesh {
     let outside = [(0.0, -1.22), (0.11, -1.18), (0.13, -1.10), (0.07, -1.02), (0.30, -0.99), (0.56, -0.90), (0.62, -0.70), (0.62, -0.55), (0.67, -0.52), (0.67, -0.42), (0.61, -0.39), (0.60, 0.40), (0.65, 0.43), (0.65, 0.53), (0.58, 0.56), (0.52, 1.75), (0.56, 1.79), (0.56, 1.87), (0.52, 1.91), (0.53, 2.08), (0.61, 2.20), (0.61, LONG)];
-    let bore = [(BORE + 0.03, LONG), (BORE, LONG - 0.03), (BORE, 0.2), (0.0, 0.1)];
-    const ROUND: usize = 40;
-    let (mut points, mut normals, mut uvs) = (vec![], vec![], vec![]);
+    // One looks out through it from close by, so its edge is round and it is cut into short pieces, each with a shade of its own.
+    let edge = (0..=4).map(|k| (k as f32 / 4.0 * TAU / 4.0).sin_cos()).map(|(sin, cos)| (BORE + 0.03 * (1.0 - sin), LONG - 0.03 * (1.0 - cos)));
+    let bore: Vec<(f32, f32)> = edge.chain((1..=PIECES).map(|k| (BORE, (LONG - 0.03).lerp(0.2, k as f32 / PIECES as f32)))).chain([(0.0, 0.1)]).collect();
+    const PIECES: usize = 24;
+    const ROUND: usize = 96;
+    let (mut points, mut normals, mut uvs, mut colours) = (vec![], vec![], vec![], vec![]);
     // Every strip has its own points, so that its edges stay edges.
     for pair in outside.windows(2).chain([[outside[21], bore[0]]].iter().map(|p| &p[..])).chain(bore.windows(2)) {
+        let within = pair[1].0 <= BORE + 0.03 && pair[1].1 > 0.0;
         let [(r0, a0), (r1, a1)] = [pair[0], pair[1]];
         let out = Vec2::new(a1 - a0, r0 - r1).normalize_or(Vec2::X);
         for i in 0..ROUND {
@@ -169,8 +173,21 @@ fn barrel() -> Mesh {
                 (side * r - Vec3::Z * a, side * out.x - Vec3::Z * out.y, [turn, a])
             };
             let [a, b, c, d] = [corner(i, r0, a0), corner(i + 1, r0, a0), corner(i + 1, r1, a1), corner(i, r1, a1)];
+            // Worn along its length by what has gone through it, bright where a ball has scraped.
+            let k = ((LONG - a1) / 0.12) as u32;
+            let (worn, scraped) = (pseudo_rand(i as u32 * 31 + 5), pseudo_rand(i as u32 * 57 + k / 5 * 13 + 1) > 0.95);
+            let shade = |a: f32| {
+                if !within {
+                    return [1.0; 4];
+                }
+                let deep = ((LONG - a) / (DEEP * 1.15)).clamp(0.0, 1.0).powf(0.7);
+                let light = 1.0_f32.lerp(0.10, deep);
+                let c = light * (0.70 + 0.40 * worn) * if scraped { 1.7 } else { 1.0 };
+                [c, c, c, light]
+            };
             // Counter-clockwise from where its normal points, or one looks through the wall onto the far one.
-            for (p, n, uv) in [a, c, b, a, d, c] {
+            for ((p, n, uv), a) in [(a, a0), (c, a1), (b, a0), (a, a0), (d, a1), (c, a1)] {
+                colours.push(shade(a));
                 points.push(p);
                 normals.push(n);
                 uvs.push(uv);
@@ -181,6 +198,7 @@ fn barrel() -> Mesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
 }
 
 fn set_up(
