@@ -85,6 +85,18 @@ struct Spot {
     /// Go on ahead all the while: walk, swim, row.
     #[serde(default)]
     ahead: bool,
+    /// In the film, on foot, from which second on one goes which way: to the right and ahead, -1 to 1.
+    #[serde(default)]
+    goes: Vec<(f32, [f32; 2])>,
+    /// In the film, press E at this second.
+    #[serde(default)]
+    enters: Option<f32>,
+    /// In the film, hold the left button from this second to that one.
+    #[serde(default)]
+    holds: Option<[f32; 2]>,
+    /// In the film, the right button is pressed at these seconds, for a moment.
+    #[serde(default)]
+    seconds: Vec<f32>,
     /// In the film, from here in a straight line to there, looking there at the end.
     #[serde(default)]
     glide: Option<[[f32; 3]; 2]>,
@@ -279,8 +291,25 @@ fn smooths(rounds: Res<Rounds>, mut graphics: ResMut<crate::graphics::Graphics>,
 }
 
 /// What a player would press at this spot.
-fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Local<Option<usize>>) {
+fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Local<Option<usize>>, mut down: Local<bool>) {
     let (Some(spot), Some(since)) = (rounds.spots.get(rounds.at), rounds.since) else { return };
+    let filmed = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
+    if spot.enters.is_some_and(|at| filmed >= at) && *pressed != Some(rounds.at) {
+        *pressed = Some(rounds.at);
+        intent.interact = true;
+    }
+    let using = spot.holds.is_some_and(|[from, to]| (from..to).contains(&filmed));
+    intent.use_hand |= using && !std::mem::replace(&mut *down, using);
+    *down = using;
+    intent.using |= using;
+    intent.second |= spot.seconds.iter().any(|at| (*at..*at + 0.1).contains(&filmed));
+    if !spot.goes.is_empty() {
+        let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
+        if let Some((_, [aside, ahead])) = spot.goes.iter().rev().find(|(from, _)| second >= *from) {
+            intent.travel = Vec3::new(*aside, 0.0, *ahead);
+        }
+        return;
+    }
     if !spot.press && !spot.ahead || Instant::now().saturating_duration_since(since).as_secs_f32() < 0.4 {
         return;
     }
