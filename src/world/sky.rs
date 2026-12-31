@@ -234,7 +234,9 @@ fn setup_sky(
 }
 
 /// Stars of the Milky Way. All stay far under a pixel: together they are a soft band, not dots.
-const MILKY: u32 = 5200;
+const MILKY: u32 = 8400;
+/// From this one on they are the faintest, close to its middle line.
+const FAINT: u32 = 5200;
 
 /// A star: where, how wide it looks at 305 m, and how warm, -1 blue to 1 amber.
 type OneStar = (Vec3, f32, f32);
@@ -274,12 +276,12 @@ fn in_the_band(i: u32) -> OneStar {
     let along = (r(1) + 0.02 * ((r(1) * 41.0).sin() + (r(1) * 97.0).sin())) * std::f32::consts::TAU;
     let heart = (0.5 + 0.5 * along.cos()).powi(3);
     // A true bell: the sum of a few numbers has an edge, and it showed.
-    let off = (-2.0 * r(2).max(1e-4).ln()).sqrt() * (r(3) * std::f32::consts::TAU).cos() * (0.10 + 0.07 * heart);
+    let off = (-2.0 * r(2).max(1e-4).ln()).sqrt() * (r(3) * std::f32::consts::TAU).cos() * (0.10 + 0.07 * heart) * if i < FAINT { 1.0 } else { 0.7 };
     let lane = 0.02 + 0.015 * (along * 5.0).sin();
     let dark = 1.0 - 0.6 * (-((off - lane) / 0.022).powi(2)).exp();
     let at = band_leans() * Vec3::new(along.cos() * off.cos(), off.sin(), along.sin() * off.cos());
     // Ten times as many of each fainter kind.
-    let wide = 0.042 * (r(4) + 0.012).powf(-0.40);
+    let wide = if i < FAINT { 0.042 * (r(4) + 0.012).powf(-0.40) } else { 0.040 + 0.016 * r(4) };
     // The eye sees colour in the bright ones only.
     let hue = (r(6) * 2.0 - 1.0) * ((wide - 0.06) / 0.10).clamp(0.0, 1.0);
     (at, wide * dark, (heart * 0.35 - 0.12 + hue).clamp(-1.0, 1.0))

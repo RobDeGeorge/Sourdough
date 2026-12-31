@@ -114,9 +114,15 @@ fn band(dir: vec3<f32>) -> vec3<f32> {
     let soft = exp(-bent * bent / (wide * wide)) * smoothstep(0.62, 0.40, abs(off));
     let lane = (off - 0.02 - 0.10 * (fine - 0.5)) / 0.035;
     let dark = 1.0 - (0.35 + 0.35 * heart) * exp(-lane * lane);
-    // Old yellow stars in its middle, young blue ones at its rim.
-    let hue = mix(vec3<f32>(0.58, 0.80, 1.34), vec3<f32>(1.26, 0.91, 0.66), (0.25 + 0.75 * heart) * exp(-off * off / 0.012));
-    return hue * (much * soft * dark * max(0.45 + 0.75 * clumps + 0.30 * fine, 0.0) * (0.022 + 0.036 * heart)) * through_air(dir.y);
+    // Old yellow stars in its middle, then rose and violet, young blue ones at its rim; and here and there a breath of blue-green.
+    let core = exp(-off * off / 0.012);
+    let rim = 1.0 - exp(-off * off / 0.045);
+    var hue = mix(vec3<f32>(1.10, 0.74, 0.98), vec3<f32>(1.34, 1.00, 0.70), core * (0.35 + 0.65 * heart));
+    hue = mix(hue, vec3<f32>(0.66, 0.66, 1.42), rim * 0.85);
+    hue = mix(hue, vec3<f32>(0.52, 1.10, 1.12), 0.55 * smoothstep(0.62, 0.95, fine) * (1.0 - 0.6 * core));
+    // Clouds of glowing gas: small and rose.
+    hue = mix(hue, vec3<f32>(1.60, 0.56, 0.86), 0.6 * smoothstep(0.80, 1.05, clumps) * (1.0 - rim));
+    return hue * (much * soft * dark * max(0.45 + 0.75 * clumps + 0.30 * fine, 0.0) * (0.030 + 0.080 * heart * (0.4 + 0.6 * core))) * through_air(dir.y);
 }
 
 // The colours of a rainbow, from violet at 0 to red at 1.
@@ -135,7 +141,7 @@ fn bow_and_ring(dir: vec3<f32>) -> vec3<f32> {
     let bow = up * step(1.0, heaven.heart.w) * smoothstep(0.30, 0.75, air.weather.x) * (1.0 - smoothstep(0.10, 0.45, air.weather.y)) * (1.0 - smoothstep(0.1, 0.5, air.weather.w));
     if bow > 0.0 && near < -0.55 {
         let off = degrees(acos(clamp(-near, -1.0, 1.0)));
-        c += spectrum((off - 40.0) / 2.6) * vec3<f32>(0.40, 0.32, 0.30) + spectrum((53.8 - off) / 3.8) * 0.09;
+        c += spectrum((off - 40.0) / 2.6) * vec3<f32>(0.48, 0.44, 0.44) + spectrum((53.8 - off) / 3.8) * 0.13;
         c += 0.10 * (1.0 - smoothstep(38.0, 41.5, off)) - 0.07 * smoothstep(42.4, 43.6, off) * (1.0 - smoothstep(49.0, 51.0, off));
         c *= bow;
     }
