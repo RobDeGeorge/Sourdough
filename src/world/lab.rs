@@ -2,6 +2,8 @@
 //! its pit and heaps the flanks (docs/plans/lab_ground.py); hall, front, glass and the turf on the roof are the model's.
 //! Its rooms take none of the area's lamps: what its glowing surfaces give is kept in the vertex colours.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use avian3d::prelude::*;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::gltf::{Gltf, GltfMaterialName, GltfMesh, GltfNode};
@@ -39,6 +41,7 @@ impl Plugin for LabPlugin {
                 }
             })
             .add_systems(Update, set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)))
+            .add_systems(Update, |switches: Res<Switches>| LIGHTS.store(switches.on("lab") && switches.on("lab_light"), Ordering::Relaxed))
             .add_systems(Update, spare_the_roof.run_if(in_state(AppState::Playing)));
     }
 }
@@ -58,6 +61,19 @@ struct OnRoof;
 /// `eye` as the laboratory sees it.
 fn inside(eye: Vec3) -> bool {
     eye.cmpge(INSIDE.0).all() && eye.cmple(INSIDE.1).all()
+}
+
+/// Whether its light falls on what stands in it: the switches `lab_light` and `lab`.
+static LIGHTS: AtomicBool = AtomicBool::new(false);
+
+/// For `Air`: the middle of the hall in the world, then 1 if it lights what is in it; half its size, and cos and sin of its turn.
+pub(super) fn hall(tiles: bool) -> [Vec4; 2] {
+    if !tiles || !LIGHTS.load(Ordering::Relaxed) {
+        return [Vec4::ZERO; 2];
+    }
+    let (middle, half) = (whole() * ((INSIDE.0 + INSIDE.1) * 0.5), (INSIDE.1 - INSIDE.0) * 0.5);
+    let (sin, cos) = TURN.to_radians().sin_cos();
+    [middle.extend(1.0), Vec4::new(half.x, half.z, cos, sin)]
 }
 
 /// How far somebody is outside the hall that stands at `lab`; 0 in it.
@@ -172,6 +188,24 @@ mod tests {
         assert_eq!(out(&whole(), MIDDLE + Vec3::Y * 1.7), 0.0);
         let before_the_door = whole() * Vec3::new(INSIDE.1.x + 4.0, 1.7, 0.0);
         assert!((out(&whole(), before_the_door) - 4.0).abs() < 0.01);
+    }
+
+    /// `in_hall` in air.wesl turns a place back into the hall like this.
+    #[test]
+    fn what_the_shader_is_told_of_the_hall_fits_it() {
+        LIGHTS.store(true, Ordering::Relaxed);
+        let [middle, size] = hall(true);
+        assert_eq!(hall(false)[0].w, 0.0);
+        let at = |there: Vec3| {
+            let off = whole() * there - middle.truncate();
+            Vec3::new(off.x * size.z - off.z * size.w, off.y, off.x * size.w + off.z * size.z)
+        };
+        let (robot, door, roof) = (at(Vec3::new(-5.4, 0.0, 6.7)), at(Vec3::new(INSIDE.1.x + 1.0, 1.0, 0.0)), at(Vec3::new(0.0, 3.2, 0.0)));
+        assert!(robot.x.abs() < size.x && robot.z.abs() < size.y && robot.y.abs() < 1.7, "{robot}");
+        assert!((robot.x + 5.3).abs() < 0.01 && (robot.z - 6.7).abs() < 0.01, "{robot}");
+        assert!((door.x - size.x - 1.0).abs() < 0.01 && roof.y > 1.7, "{door} {roof}");
+        // Nobody else who asks for the air in a test wants it lit.
+        LIGHTS.store(false, Ordering::Relaxed);
     }
 
     #[test]

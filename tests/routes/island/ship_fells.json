@@ -20,7 +20,7 @@
    ],
    "fly": [
     {
-     "seconds": 0.3,
+     "seconds": 18.0,
      "on": "Walk"
     },
     {
