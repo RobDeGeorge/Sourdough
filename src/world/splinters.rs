@@ -5,6 +5,7 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
+use super::breaking::Stuff;
 use super::water::Sea;
 
 const G: f32 = 9.81;
@@ -106,6 +107,22 @@ enum Does {
     Lies { looks: f32 },
 }
 
+/// A piece knocked against something, or fell over flat: for whoever lets it be heard (`hearing.rs`).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Landed {
+    pub at: Vec3,
+    pub stuff: Stuff,
+    /// A hoop, whatever the thing was made of.
+    pub iron: bool,
+    /// Half of its slab: long, thick, wide.
+    pub half: Vec3,
+    /// How fast, in metres a second.
+    pub into: f32,
+}
+
+/// Slower than this, a knock is not worth telling.
+const TELLS: f32 = 0.4;
+
 #[derive(Component, Debug, Clone, Copy)]
 pub struct Splinter {
     slab: Slab,
@@ -113,7 +130,10 @@ pub struct Splinter {
     spin: Vec3,
     does: Does,
     bounces: f32,
-    floats: bool,
+    stuff: Stuff,
+    iron: bool,
+    /// How fast it knocked against something in this picture.
+    knocked: f32,
     /// From its middle to that of the whole thing, until the first picture: that stood above the ground, its lowest board perhaps not.
     inward: Vec3,
 }
@@ -122,8 +142,13 @@ pub struct Splinter {
 type Met = Option<(f32, Vec3)>;
 
 impl Splinter {
-    pub fn new(slab: Slab, speed: Vec3, spin: Vec3, wood: bool, inward: Vec3) -> Self {
-        Self { slab, speed, spin, does: Does::Flies { knocks: 0 }, bounces: if wood { 0.3 } else { 0.2 }, floats: wood, inward }
+    pub fn new(slab: Slab, speed: Vec3, spin: Vec3, (stuff, iron): (Stuff, bool), inward: Vec3) -> Self {
+        let wood = stuff == Stuff::Wood && !iron;
+        Self { slab, speed, spin, does: Does::Flies { knocks: 0 }, bounces: if wood { 0.3 } else { 0.2 }, stuff, iron, knocked: 0.0, inward }
+    }
+
+    fn floats(&self) -> bool {
+        self.stuff == Stuff::Wood && !self.iron
     }
 
     pub fn lies(&self) -> bool {
@@ -153,6 +178,7 @@ impl Splinter {
 
     /// One picture. `ray` asks what fixed thing is that way within so far, `water` how high it stands there, and `beds` are the others.
     fn moves(&mut self, at: &mut Transform, dt: f32, ray: impl Fn(Vec3, Vec3, f32) -> Met, water: impl Fn(Vec3) -> Option<f32>, beds: impl Fn() -> Vec<Bed>) {
+        self.knocked = 0.0;
         let slab = self.slab;
         let mut place = at.transform_point(slab.middle);
         let mut stands = at.rotation * slab.turn;
@@ -186,7 +212,7 @@ impl Splinter {
                     return;
                 }
                 // What it lay on is gone: a door, the seat of a chair.
-                if !(self.floats && water(place).is_some_and(|w| w > place.y - 0.3)) {
+                if !(self.floats() && water(place).is_some_and(|w| w > place.y - 0.3)) {
                     (self.does, self.speed, self.spin) = (Does::Flies { knocks: 1 }, Vec3::ZERO, Vec3::ZERO);
                 }
                 return;
@@ -195,7 +221,7 @@ impl Splinter {
                 self.speed.y -= G * dt;
                 self.speed *= 1.0 - 0.15 * dt;
                 if let Some(level) = water(place).filter(|w| place.y < *w) {
-                    if self.floats {
+                    if self.floats() {
                         self.does = Does::Floats;
                     }
                     // Glass sinks, but slowly.
@@ -220,6 +246,7 @@ impl Splinter {
                             place = next + face * (to - off);
                             let into = -self.speed.dot(face);
                             if into > 0.0 {
+                                self.knocked = into;
                                 let along = self.speed + face * into;
                                 let held = (RUBS * into * (1.0 + self.bounces)).min(along.length());
                                 self.speed = along - along.normalize_or_zero() * held + face * into * self.bounces;
@@ -254,6 +281,10 @@ impl Splinter {
                 let now = (tips * dt).min(left);
                 if left > 1e-4 {
                     stands = (Quat::from_axis_angle(axis, now) * stands).normalize();
+                    if left > 0.02 && left - now < 1e-3 {
+                        // Flat: its far edge comes down the fastest.
+                        self.knocked = tips * slab.half.x;
+                    }
                 }
                 let wants = ground.y + slab.reach(stands, face) / face.y;
                 // It may not sink with its middle, however fast the ground rises.
@@ -341,7 +372,7 @@ fn aslant(slab: &Slab, stands: Quat, at: Vec3, ground: Vec3, up: Vec3, beds: &[B
     (up * tilt.cos() - along * tilt.sin()).normalize()
 }
 
-pub fn fall(time: Res<Time>, space: SpatialQuery, fixed: Query<&RigidBody>, owners: Query<&ColliderOf>, sea: Option<Sea>, mut all: Query<(Entity, &mut Splinter, &mut Transform)>) {
+pub fn fall(time: Res<Time>, space: SpatialQuery, fixed: Query<&RigidBody>, owners: Query<&ColliderOf>, sea: Option<Sea>, mut all: Query<(Entity, &mut Splinter, &mut Transform)>, mut landed: MessageWriter<Landed>) {
     let _watch = super::survey::watch("broken pieces");
     if all.is_empty() {
         return;
@@ -366,6 +397,9 @@ pub fn fall(time: Res<Time>, space: SpatialQuery, fixed: Query<&RigidBody>, owne
         // Only what moves is told to have changed.
         let (mut next, mut to) = (*one, *at);
         next.moves(&mut to, dt, ray, water, || beds.iter().filter(|b| b.0 != me).map(|b| b.1).collect());
+        if next.knocked > TELLS {
+            landed.write(Landed { at: to.transform_point(next.slab.middle), stuff: next.stuff, iron: next.iron, half: next.slab.half, into: next.knocked });
+        }
         let moved = !(one.lies() && next.lies());
         if to != *at {
             *at = to;
@@ -419,7 +453,7 @@ mod tests {
         for i in 0..many {
             let c = |k: u32| super::super::pseudo_rand(i * 11 + k) - 0.5;
             let slab = Slab { turn: Quat::IDENTITY, half: STAVE, middle: Vec3::ZERO };
-            let one = Splinter::new(slab, Vec3::new(c(0) * 3.0, c(1) * 2.0, c(2) * 3.0), Vec3::new(c(3), c(4), c(5)) * 8.0, true, Vec3::ZERO);
+            let one = Splinter::new(slab, Vec3::new(c(0) * 3.0, c(1) * 2.0, c(2) * 3.0), Vec3::new(c(3), c(4), c(5)) * 8.0, (Stuff::Wood, false), Vec3::ZERO);
             let at = Transform::from_xyz(c(6) * 0.5, 1.2, c(7) * 0.5).with_rotation(Quat::from_euler(EulerRot::XYZ, c(8) * 6.0, c(9) * 6.0, c(10) * 6.0));
             all.push((one, at));
             let mut t = 0.0;
@@ -457,7 +491,7 @@ mod tests {
         let slab = Slab { turn: Quat::IDENTITY, half: STAVE, middle: Vec3::ZERO };
         let lies = |turned: f32, x: f32, beds: Vec<Bed>| {
             let mut at = Transform::from_xyz(x, 0.5, 0.0).with_rotation(Quat::from_rotation_y(turned));
-            let mut one = Splinter::new(slab, Vec3::ZERO, Vec3::ZERO, true, Vec3::ZERO);
+            let mut one = Splinter::new(slab, Vec3::ZERO, Vec3::ZERO, (Stuff::Wood, false), Vec3::ZERO);
             (0..600).for_each(|_| one.moves(&mut at, 1.0 / 60.0, &ray, |_| None, || beds.clone()));
             assert!(one.lies());
             (one.bed(&at).unwrap(), at)
@@ -490,7 +524,7 @@ mod tests {
                     let spin = (Vec3::new(c(0), c(1), c(2)) - 0.5) * 7.0 + super::super::breaking::opens(Vec3::Y, out);
                     let go = out * (0.5 + 1.3 * c(3)) + Vec3::Y * 0.7 * c(4);
                     let at = Transform::from_translation(out * 0.3 + Vec3::Y * 0.46).with_rotation(round * Quat::from_rotation_z(-std::f32::consts::FRAC_PI_2) * Quat::from_rotation_z(std::f32::consts::PI));
-                    (Splinter::new(slab, go, spin, true, Vec3::ZERO), at)
+                    (Splinter::new(slab, go, spin, (Stuff::Wood, false), Vec3::ZERO), at)
                 })
                 .collect();
             for _ in 0..600 {
@@ -527,7 +561,7 @@ mod tests {
         let slab = Slab { turn: Quat::IDENTITY, half: STAVE, middle: Vec3::ZERO };
         let under = Bed { at: Vec3::new(0.2, 0.05, 0.0), stands: Quat::IDENTITY, half: Vec3::new(0.05, 0.05, 0.4), rests: true };
         let mut at = Transform::from_xyz(0.0, 0.5, 0.0);
-        let mut one = Splinter::new(slab, Vec3::ZERO, Vec3::ZERO, true, Vec3::ZERO);
+        let mut one = Splinter::new(slab, Vec3::ZERO, Vec3::ZERO, (Stuff::Wood, false), Vec3::ZERO);
         let steep = |at: &Transform| (at.rotation * Vec3::Y).y.min(1.0).acos().to_degrees();
         (0..400).for_each(|_| one.moves(&mut at, 1.0 / 60.0, &ray, |_| None, || vec![under]));
         assert!(one.lies() && steep(&at) > 5.0, "{}", steep(&at));
@@ -552,9 +586,25 @@ mod tests {
     fn what_was_in_the_ground_as_it_broke_comes_out_on_top() {
         let slab = Slab { turn: Quat::IDENTITY, half: STAVE, middle: Vec3::ZERO };
         let mut at = Transform::from_xyz(0.0, -0.1, 0.0);
-        let mut one = Splinter::new(slab, Vec3::X, Vec3::Z, true, Vec3::Y * 0.4);
+        let mut one = Splinter::new(slab, Vec3::X, Vec3::Z, (Stuff::Wood, false), Vec3::Y * 0.4);
         (0..300).for_each(|_| one.moves(&mut at, 1.0 / 60.0, hill(0.0), |_| None, Vec::new));
         assert!((at.translation.y - STAVE.y).abs() < 0.002, "{at:?}");
+    }
+
+    #[test]
+    fn a_board_is_heard_when_it_comes_down_and_not_once_it_lies() {
+        let slab = Slab { turn: Quat::IDENTITY, half: STAVE, middle: Vec3::ZERO };
+        let mut at = Transform::from_xyz(0.0, 1.5, 0.0).with_rotation(Quat::from_rotation_z(1.2));
+        let mut one = Splinter::new(slab, Vec3::ZERO, Vec3::ZERO, (Stuff::Wood, false), Vec3::ZERO);
+        let mut knocks = vec![];
+        for _ in 0..600 {
+            one.moves(&mut at, 1.0 / 60.0, hill(0.0), |_| None, Vec::new);
+            if one.knocked > TELLS {
+                knocks.push(one.knocked);
+            }
+        }
+        assert!((1..=6).contains(&knocks.len()) && knocks[0] > 3.0, "{knocks:?}");
+        assert!(one.lies() && one.knocked == 0.0);
     }
 
     #[test]
@@ -562,7 +612,7 @@ mod tests {
         for (wood, high) in [(true, 2.0), (false, 0.0)] {
             let slab = Slab { turn: Quat::IDENTITY, half: STAVE, middle: Vec3::ZERO };
             let mut at = Transform::from_xyz(0.0, 3.0, 0.0);
-            let mut one = Splinter::new(slab, Vec3::X, Vec3::Z, wood, Vec3::ZERO);
+            let mut one = Splinter::new(slab, Vec3::X, Vec3::Z, (if wood { Stuff::Wood } else { Stuff::Glass }, false), Vec3::ZERO);
             (0..1200).for_each(|_| one.moves(&mut at, 1.0 / 60.0, hill(0.0), |_| Some(2.0), Vec::new));
             assert!((at.translation.y - high).abs() < 0.05, "wood {wood}: {}", at.translation.y);
         }

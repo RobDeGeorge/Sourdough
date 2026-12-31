@@ -15,7 +15,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::gltf::{Gltf, GltfMesh};
 use bevy::camera::{primitives::{Aabb, MeshAabb}, visibility::{NoAutoAabb, NoFrustumCulling, VisibilityRange}};
 use bevy::light::NotShadowCaster;
-use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::mesh::{Indices, MeshTag, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
@@ -25,6 +25,7 @@ use super::collision;
 use super::lights::{FarShade, SHADOW_ONLY};
 use super::origin::Origin;
 use super::soft::{Fades, Further};
+use super::roots;
 use super::painted::{Kind, Painted, PaintedLight, dressed};
 use super::timber::Timber;
 use super::strewn::{Rule, Stands, strewn};
@@ -210,6 +211,12 @@ struct Model {
     /// The last two, for putting many together.
     far: [Option<Plain>; 2],
     solid: Option<Collider>,
+    /// The corners of its lowest wood, three to a face, for those that stand on a slope; and the ends of its roots.
+    low: Arc<Vec<Vec3>>,
+    tips: Vec<Vec3>,
+    /// The upper side of its roots, for the list of note 144.
+    #[cfg_attr(not(feature = "autotest"), allow(dead_code))]
+    tops: Vec<Vec3>,
     /// Its thick wood, for the ship.
     wood: Timber,
     /// From where it stands to its furthest point.
@@ -249,6 +256,8 @@ struct One {
     name: IVec2,
     model: (usize, usize),
     at: Transform,
+    /// How the ground lies round it: `roots::pack`.
+    roots: u32,
     level: usize,
     /// Which shapes stand there, a bit for each, where they fade into one another.
     shapes: u8,
@@ -285,6 +294,8 @@ pub(super) struct Growing {
     waiting: Waiting,
     /// What it needs to know, the same for every lot. None until the plan has come.
     ways: Option<Arc<Ways>>,
+    /// Solid shapes that are being laid on their slopes.
+    bending: Vec<(Entity, Task<Collider>)>,
     /// Whether trees break (`trees_break`); those that gave way to the ship, and those of them that are down already: they
     /// grow nowhere any more, neither alone nor in heaps.
     pub(super) breaks: bool,
@@ -303,12 +314,14 @@ struct Ways {
     rules: Vec<Rule>,
     plan: Plan,
     own_ground: Option<f32>,
+    /// The switch `roots_follow`.
+    roots: bool,
 }
 
 /// What stands on one lot, counted from its corner, before anything of it is in the world.
 #[derive(Default)]
 struct Grown {
-    ones: Vec<(IVec2, (usize, usize), Transform)>,
+    ones: Vec<(IVec2, (usize, usize), Transform, u32)>,
     heaps: Vec<(Handle<Painted>, Mesh, Option<Aabb>)>,
     points: usize,
     /// Of the heaps, as they wait.
@@ -348,7 +361,7 @@ impl Plugin for GrovePlugin {
 
 fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>) {
     if area.def.tiles && !area.def.strewn.is_empty() {
-        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), old: default(), coming: default(), waiting: default(), ways: None, breaks: false, gave_way: default(), felled: default(), own: default() });
+        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), old: default(), coming: default(), waiting: default(), ways: None, bending: vec![], breaks: false, gave_way: default(), felled: default(), own: default() });
     }
 }
 
@@ -385,13 +398,14 @@ fn try_all(mut commands: Commands, growing: Res<Growing>, reach: Res<Reach>, sta
     }
 }
 
-fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Assets<Gltf>>, shapes: Res<Assets<GltfMesh>>, meshes: Res<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>) {
+fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Assets<Gltf>>, shapes: Res<Assets<GltfMesh>>, mut meshes: ResMut<Assets<Mesh>>, mut painted: ResMut<Assets<Painted>>, switches: Res<Switches>) {
     if !growing.models.is_empty() {
         return;
     }
     let Some(file) = files.get(&growing.file) else { return };
     let mut paints: HashMap<String, Handle<Painted>> = default();
     let mut all = vec![];
+    let mut digging = std::time::Duration::ZERO;
     for rule in &area.def.strewn {
         let mut kind = vec![];
         for number in 1.. {
@@ -401,11 +415,15 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 break;
             }
             names.sort();
-            let mut model = Model { levels: default(), far: default(), solid: None, wood: default(), reach: 0.0, paint: default(), upright: true, bark: vec![], needles: false };
+            let mut model = Model { levels: default(), far: default(), solid: None, low: default(), tips: vec![], tops: vec![], wood: default(), reach: 0.0, paint: default(), upright: true, bark: vec![], needles: false };
             for name in names {
                 let Some((material, level)) = name[start.len()..].rsplit_once('.').and_then(|(m, l)| Some((m, l.parse::<usize>().ok().filter(|l| *l < 4)?))) else { continue };
                 // All of the file, or none of it.
                 let Some(handle) = shapes.get(&file.named_meshes[name]).and_then(|m| m.primitives.first()).map(|p| p.mesh.clone()) else { return };
+                let since = std::time::Instant::now();
+                let dug = (material == "Bark" && level < 2 && switches.on("roots_follow")).then(|| meshes.get(&handle).and_then(roots::dug_out)).flatten();
+                digging += since.elapsed();
+                let handle = dug.map_or(handle, |dug| meshes.add(dug));
                 let Some(mesh) = meshes.get(&handle) else { return };
                 let paint = paints
                     .entry(material.to_string())
@@ -434,6 +452,10 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                     }
                     if material == "Bark" {
                         model.wood = Timber::of(mesh);
+                        let corners: Vec<Vec3> = mesh.triangles().into_iter().flatten().filter(|t| t.vertices.iter().any(|p| p.y < collision::TRUNK_TOP)).flat_map(|t| t.vertices).collect();
+                        model.tips = roots::tips(&corners);
+                        model.tops = roots::tops(&corners);
+                        model.low = Arc::new(if model.tips.is_empty() { vec![] } else { corners });
                     }
                     model.upright &= material != "Rock";
                 }
@@ -455,6 +477,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
         }
         all.push(kind);
     }
+    info!("the roots of all shapes raised in {:.0} ms", digging.as_secs_f32() * 1000.0);
     growing.models = Arc::new(all);
 }
 
@@ -545,6 +568,44 @@ fn name_of(least: IVec2, at: Vec3) -> IVec2 {
     least * 256 + (at.xz() * 256.0).round().as_ivec2()
 }
 
+/// The ground round it. Past the rim of what is known here it goes on as it lies under the tree.
+fn lies(points: &super::tiles::Points, offset: Vec2, wide: f32, steps: usize, s: &Stands) -> u32 {
+    let up = s.up.y.max(0.2);
+    roots::pack(|by| {
+        let p = s.at.xz() + offset + by;
+        match p.min_element() >= 0.0 && p.max_element() <= wide {
+            true => points.spot(p, wide, steps).high - s.at.y,
+            false => -s.up.xz().dot(by) / up,
+        }
+    })
+}
+
+/// For the list of note 144: whose roots end in the air, as they were made and as they lie now, and how many places of their upper
+/// side can be seen; also those of which less than half can.
+#[cfg(feature = "autotest")]
+fn clear_of_the_ground(points: &super::tiles::Points, offset: Vec2, over: Square, steps: usize, least: IVec2, place: &Transform, model: &Model, tag: u32, kind: &str) {
+    let (mut before, mut after, mut seen) = (f32::MIN, f32::MIN, [0, 0]);
+    for (tip, top) in model.tips.iter().map(|t| (t, false)).chain(model.tops.iter().map(|t| (t, true))) {
+        let at = place.transform_point(*tip);
+        let p = at.xz() + offset;
+        if p.min_element() >= 0.0 && p.max_element() <= over.wide as f32 {
+            let clear = at.y - points.spot(p, over.wide as f32, steps).high;
+            let now = clear + roots::lift(at - place.translation, tag);
+            if top {
+                // Its upper side should be out of the ground, and it is thicker than 15 cm: what is higher hangs in the air.
+                seen = [seen[0] + (now > 0.0) as u32, seen[1] + 1];
+                after = after.max(now - 0.15);
+            } else {
+                before = before.max(clear);
+                after = after.max(now);
+            }
+        }
+    }
+    if before.max(after) > 0.05 || seen[0] * 2 < seen[1] {
+        println!("ROOTS {kind} {:.1} {:.1} before {before:.2} after {after:.2} seen {} of {}", least.x as f32 + place.translation.x, least.y as f32 + place.translation.z, seen[0], seen[1]);
+    }
+}
+
 fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways, felled: &HashSet<IVec2>) -> Grown {
     let began = Instant::now();
     let points = land.points();
@@ -578,7 +639,12 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways,
         }
         let place = place(&ways.rules[s.rule], model, s);
         if lot.how == How::Each {
-            grown.ones.push((name, (s.rule, which), place));
+            let tag = if ways.roots && !model.tips.is_empty() { lies(&points, offset, over.wide as f32, ways.plan.patch, s) } else { 0 };
+            #[cfg(feature = "autotest")]
+            if std::env::var("MINDTIDE_ROOTS").is_ok() && !model.tips.is_empty() {
+                clear_of_the_ground(&points, offset, over, ways.plan.patch, least, &place, model, tag, &ways.rules[s.rule].kind);
+            }
+            grown.ones.push((name, (s.rule, which), place, tag));
             continue;
         }
         // By the square and not by the thing, so that none goes while you look.
@@ -647,7 +713,7 @@ fn stand(
     mut growing: ResMut<Growing>,
     origin: Res<Origin>,
     land: Res<Land>,
-    (area, through, state, reach, way): (Res<CurrentArea>, Res<Through>, Option<Res<State<AppState>>>, Res<Reach>, Res<Way>),
+    (area, through, state, reach, way, switches): (Res<CurrentArea>, Res<Through>, Option<Res<State<AppState>>>, Res<Reach>, Res<Way>, Res<Switches>),
     player: Query<&Motion>,
     plans: Res<Assets<Plan>>,
     raws: Res<Assets<Raw>>,
@@ -663,7 +729,7 @@ fn stand(
         behind.0 = true;
         return;
     }
-    let ways = growing.ways.get_or_insert_with(|| Arc::new(Ways { rules: area.def.strewn.clone(), plan: plan.clone(), own_ground: area.def.own_ground })).clone();
+    let ways = growing.ways.get_or_insert_with(|| Arc::new(Ways { rules: area.def.strewn.clone(), plan: plan.clone(), own_ground: area.def.own_ground, roots: switches.on("roots_follow") })).clone();
     let at = eye(&area, &player);
     let wanted = lots(&land, plan, &raws, [at, at + (way.soon - way.at)], reach.each(), *origin, &through);
     if touched.0 != land.touches {
@@ -739,7 +805,7 @@ fn stand(
         tally.waited = tally.waited.max(grown.done.map_or(0.0, |d| d.elapsed().as_secs_f32()));
         let corner = origin.here(lot.square.least());
         let corner = Vec3::new(corner.x, 0.0, corner.y);
-        let ones = grown.ones.into_iter().map(|(name, model, place)| One { name, model, at: place.with_translation(place.translation + corner), level: usize::MAX, shapes: 0, fades: 0, parts: vec![], solid: None });
+        let ones = grown.ones.into_iter().map(|(name, model, place, roots)| One { name, model, at: place.with_translation(place.translation + corner), roots, level: usize::MAX, shapes: 0, fades: 0, parts: vec![], solid: None });
         let mut made = Made { drawn: vec![], ones: ones.collect() };
         for (paint, mesh, size) in grown.heaps {
             let part = commands.spawn(((InArea, Layer::Trees), Name::new("Grove"), FarShade, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(corner), Visibility::default())).id();
@@ -821,6 +887,12 @@ impl Growing {
         self.own.insert(Self::name_of(solid), Own { at, wood, parts, solid, down: false });
     }
 
+    /// The finest leaves and the bark of every kind of tree that can break.
+    pub(super) fn leaves(&self) -> Vec<(Handle<Mesh>, Handle<Painted>)> {
+        let kinds = self.models.iter().flatten().filter(|m| m.wood.foot().is_some());
+        kinds.flat_map(|m| m.levels.iter().take(2).flatten().cloned()).collect()
+    }
+
     /// Whether this tree of the scene can break: then `wood` and `trunks` have it.
     pub(super) fn has(&self, solid: Entity) -> bool {
         self.breaks && self.own.get(&Self::name_of(solid)).is_some_and(|o| o.solid == solid && o.gives())
@@ -849,8 +921,13 @@ impl Growing {
     }
 
     /// The trunks round a place that can break, and whose they are.
-    pub(super) fn trunks(&self, place: Vec3, reach: f32) -> Vec<(IVec2, Vec4)> {
-        self.near(place, reach).filter(|(m, o)| m.gives(o)).flat_map(|(m, o)| m.wood.near_trunk(&o.at, place, reach).map(|b| (o.name, b))).chain(self.own_trunks(place, reach)).collect()
+    pub(super) fn trunks(&self, place: Vec3, reach: f32) -> Vec<(IVec2, Vec4, f32)> {
+        let grown = self.near(place, reach).filter(|(m, o)| m.gives(o)).flat_map(|(m, o)| {
+            let foot = m.wood.foot().unwrap_or(0.0) * o.at.scale.x;
+            m.wood.near_trunk(&o.at, place, reach).map(move |b| (o.name, b, foot))
+        });
+        let own = self.own_trunks(place, reach).map(|(name, b)| (name, b, self.own.get(&name).and_then(|o| Some(o.wood.foot()? * o.at.scale.x)).unwrap_or(0.0)));
+        grown.chain(own).collect()
     }
 
     /// For the journal: what stands there, how thick, and whether it can break.
@@ -874,7 +951,8 @@ impl Growing {
 
     /// What is solid of trees that gave way and are not down yet: the ship is not to be held up by it.
     pub(super) fn solid_of_broken(&self) -> impl Iterator<Item = Entity> + '_ {
-        let any = self.gave_way.len() > self.felled.len();
+        // The cove's own never come among `felled`.
+        let any = self.gave_way.len() > self.felled.len() + self.own.values().filter(|o| o.down).count();
         let own = self.own.iter().filter(|(name, o)| !o.down && self.gave_way.contains(*name)).map(|(_, o)| o.solid);
         self.lots.values().filter(move |_| any).flat_map(|m| &m.ones).filter(|o| self.gave_way.contains(&o.name)).filter_map(|o| o.solid).chain(own)
     }
@@ -888,6 +966,11 @@ impl Growing {
         let model = &self.models[one.model.0][one.model.1];
         let parts = (0..2).flat_map(|k| model.levels[k].iter().map(move |(mesh, paint)| (k, mesh.clone(), paint.clone(), model.bark.contains(&mesh.id())))).collect();
         Some((one.at, parts, model.needles))
+    }
+
+    /// How the ground lies round it, for what is left of it.
+    pub(super) fn roots_of(&self, name: IVec2) -> u32 {
+        self.lots.values().flat_map(|m| &m.ones).find(|o| o.name == name).map_or(0, |o| o.roots)
     }
 
     /// It is gone from its square at once, and from every square that is made from now on; nothing else is made anew.
@@ -951,7 +1034,17 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
     let at = eye(&area, &player);
     // Before anybody sees it all of them fade: so the shader for that is there when the first tree needs it.
     let unseen = super::tiles::unseen(&state);
-    let Growing { models, lots, .. } = &mut *growing;
+    let Growing { models, lots, bending, .. } = &mut *growing;
+    bending.retain_mut(|(solid, task)| match check_ready(task) {
+        Some(shape) => {
+            // It may be gone since.
+            if let Ok(mut solid) = commands.get_entity(*solid) {
+                solid.try_insert(shape);
+            }
+            false
+        }
+        None => true,
+    });
     *turn = turn.wrapping_add(1);
     // Details going further by themselves moves the lines and no more: what stands there stays.
     let anew = made_for.replace((reach.ready, reach.recipe)) != Some((reach.ready, reach.recipe));
@@ -996,7 +1089,7 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
                     // `soft.rs` makes a stretch of each line, and moves it as far out as details go.
                     let seen = VisibilityRange::abrupt(lines[k], lines[k + 1]);
                     for (mesh, paint) in &model.levels[k] {
-                        let mut part = commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, Visibility::default(), seen.clone(), Fades(false)));
+                        let mut part = commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), MeshTag::new(one.roots), one.at, Visibility::default(), seen.clone(), Fades(false)));
                         match k {
                             0 => _ = part.insert(NotShadowCaster),
                             1 => (),
@@ -1006,7 +1099,7 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
                     }
                     if k == 0 {
                         for (mesh, paint) in &model.levels[1] {
-                            one.parts.push((0, commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, seen.clone(), Fades(false), SHADOW_ONLY)).id()));
+                            one.parts.push((0, commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), MeshTag::new(one.roots), one.at, seen.clone(), Fades(false), SHADOW_ONLY)).id()));
                         }
                     }
                 }
@@ -1030,7 +1123,7 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
             late(if now < 2 && !reach.ready { 1 << now } else { 0 }, ends.map(|end| end.min(reach.recipe.each)));
             one.parts.drain(..).for_each(|p| commands.entity(p.1).despawn());
             for (mesh, paint) in &model.levels[now] {
-                let mut part = commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, Visibility::default()));
+                let mut part = commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), MeshTag::new(one.roots), one.at, Visibility::default()));
                 match now {
                     0 => _ = part.insert(NotShadowCaster),
                     1 if !far_shade => (),
@@ -1042,7 +1135,7 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
             // and nobody counts the leaves of a shadow.
             if now == 0 && !far_shade {
                 for (mesh, paint) in &model.levels[1] {
-                    one.parts.push((0, commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), one.at, SHADOW_ONLY)).id()));
+                    one.parts.push((0, commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), MeshTag::new(one.roots), one.at, SHADOW_ONLY)).id()));
                 }
             }
             one.level = now;
@@ -1050,6 +1143,14 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
         // What you would step over is not in the way.
         if away < SOLID && one.solid.is_none() && large > 0.3 {
             one.solid = model.solid.clone().map(|c| commands.spawn(((InArea, Layer::Trees), RigidBody::Static, c, one.at)).id());
+            // On a slope its own shape follows; until that is worked out, elsewhere, the one for level ground stands there.
+            if let Some(solid) = one.solid.filter(|_| roots::leans(one.roots)) {
+                let (low, at, tag) = (model.low.clone(), one.at, one.roots);
+                bending.push((solid, HANDS.spawn(async move {
+                    let faces = (0..low.len() as u32 / 3).map(|i| [i * 3, i * 3 + 1, i * 3 + 2]).collect();
+                    Collider::trimesh(roots::bent(&low, &at, tag), faces)
+                })));
+            }
         } else if away > SOLID * 1.3
             && let Some(solid) = one.solid.take()
         {
@@ -1068,12 +1169,12 @@ mod tests {
         let (painted, meshes) = (Assets::<Painted>::default(), Assets::<Mesh>::default());
         let (bark, leaf) = (painted.reserve_handle(), painted.reserve_handle());
         let part = |paint: &Handle<Painted>| (meshes.reserve_handle(), paint.clone());
-        let model = |levels| Model { levels, far: default(), solid: None, wood: default(), reach: 1.0, paint: default(), upright: true, bark: vec![], needles: false };
+        let model = |levels| Model { levels, far: default(), solid: None, low: default(), tips: vec![], tops: vec![], wood: default(), reach: 1.0, paint: default(), upright: true, bark: vec![], needles: false };
         let models = vec![vec![model([vec![part(&bark), part(&leaf)], vec![part(&bark)], vec![], vec![]]), model([vec![part(&bark)], vec![], vec![], vec![]])]];
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(AppState::Building);
         app.insert_resource(Reach { ready: true, ..default() });
-        app.insert_resource(Growing { file: default(), models: Arc::new(models), lots: default(), old: default(), coming: default(), waiting: default(), ways: None, breaks: false, gave_way: default(), felled: default(), own: default() });
+        app.insert_resource(Growing { file: default(), models: Arc::new(models), lots: default(), old: default(), coming: default(), waiting: default(), ways: None, bending: vec![], breaks: false, gave_way: default(), felled: default(), own: default() });
         app.add_systems(Update, try_all);
         let count = |app: &mut App, fades: bool| app.world_mut().query_filtered::<&Fades, With<Trial>>().iter(app.world()).filter(|f| f.0 == fades).count();
         app.update();
@@ -1094,11 +1195,11 @@ mod tests {
         // The same place, seen from the larger square round it.
         let large = square.under(FAR).least();
         assert_eq!(name_of(large, Vec3::new(3.25, 5.0, 7.5) + (least - large).as_vec2().extend(0.0).xzy()), names[0]);
-        let one = |name| One { name, model: (0, 0), at: Transform::default(), level: 0, shapes: 0, fades: 0, parts: vec![], solid: None };
+        let one = |name| One { name, model: (0, 0), at: Transform::default(), roots: 0, level: 0, shapes: 0, fades: 0, parts: vec![], solid: None };
         let lot = Lot { square, how: How::Each };
         let beside = Lot { square: Square { wide: 32, x: -1, y: 1 }, how: How::Each };
         let made = Made { drawn: vec![], ones: names.map(one).into() };
-        let mut growing = Growing { file: default(), models: default(), lots: [(lot, made), (beside, Made::default())].into_iter().collect(), old: default(), coming: default(), waiting: default(), ways: None, breaks: true, gave_way: default(), felled: default(), own: default() };
+        let mut growing = Growing { file: default(), models: default(), lots: [(lot, made), (beside, Made::default())].into_iter().collect(), old: default(), coming: default(), waiting: default(), ways: None, bending: vec![], breaks: true, gave_way: default(), felled: default(), own: default() };
         let mut world = World::new();
         growing.fell(names[0], &mut world.commands());
         assert_eq!(growing.lots[&lot].ones.iter().map(|o| o.name).collect::<Vec<_>>(), [names[1]]);
