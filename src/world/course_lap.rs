@@ -52,8 +52,8 @@ const LOG: Frame = Frame::new([-144.6, 81.2], [0.8275, 0.5615]);
 const STEPS: Frame = Frame::new([-136.5, 87.2], [0.7461, 0.6658]);
 const BEAM: Frame = Frame::new([-129.4, 93.4], [0.9918, 0.1280]);
 const BRANCH: Frame = Frame::new([-105.5, 102.3], [0.7479, -0.6638]);
-const GAP: Frame = Frame::new([-100.0, 95.0], [1.0, 0.0]);
-const WALLS: Frame = Frame::new([-79.5, 91.2], [0.9630, -0.2696]);
+const GAP: Frame = Frame::new([-97.5, 95.0], [1.0, 0.0]);
+const WALLS: Frame = Frame::new([-78.0, 90.8], [0.9630, -0.2696]);
 const FIVE: Frame = Frame::new([-67.5, 83.0], [-1.0, 0.0]);
 /// The clearing is level.
 const LEVEL: f32 = 12.21;
@@ -139,16 +139,19 @@ fn turning(all: &mut Vec<Piece>, left: Vec3, right: Vec3) {
 fn pieces() -> Vec<Piece> {
     use Of::{Rock, Wood};
     let mut all = vec![
-        // Four metres to crawl; the land rises by 0.6 m meanwhile. Banks on both sides, or one would run past.
-        block("Lap_Log_Left", Wood, LOG, [1.0, 5.0], [-0.75, -0.55], [7.2, 9.35]),
-        block("Lap_Log_Right", Wood, LOG, [1.0, 5.0], [0.55, 0.75], [7.2, 9.35]),
-        board("Lap_Log_Roof", Wood, LOG, [1.0, 5.0], [-0.75, 0.75], [9.10, 9.70], 0.2),
-        block("Lap_Bank_Left", Rock, LOG, [2.0, 4.0], [-4.0, -0.75], [6.9, 9.9]),
-        block("Lap_Bank_Right", Rock, LOG, [2.0, 4.0], [0.75, 4.0], [6.9, 9.9]),
+        // Four metres to crawl; the land rises by 0.6 m meanwhile. Banks on both sides, or one would run past; and two
+        // boards inside that leave room first on the right and then on the left, or one would slide straight through.
+        block("Lap_Log_Left", Wood, LOG, [1.0, 5.0], [-0.95, -0.75], [7.2, 9.35]),
+        block("Lap_Log_Right", Wood, LOG, [1.0, 5.0], [0.75, 0.95], [7.2, 9.35]),
+        board("Lap_Log_Roof", Wood, LOG, [1.0, 5.0], [-0.95, 0.95], [9.10, 9.70], 0.2),
+        block("Lap_Log_Knot_1", Wood, LOG, [1.7, 1.9], [-0.75, -0.02], [7.2, 9.1]),
+        block("Lap_Log_Knot_2", Wood, LOG, [3.6, 3.8], [0.02, 0.75], [7.2, 9.4]),
+        block("Lap_Bank_Left", Rock, LOG, [2.0, 4.0], [-4.0, -0.95], [6.9, 9.9]),
+        block("Lap_Bank_Right", Rock, LOG, [2.0, 4.0], [0.95, 4.0], [6.9, 9.9]),
         // Up to the first with a jump; from there one hangs from the second, and only to the right of its boulder one gets up.
         block("Lap_Step_1", Rock, STEPS, [2.0, 4.0], [-2.6, 0.5], [8.2, 10.5]),
-        block("Lap_Step_2", Rock, STEPS, [4.0, 8.7], [-2.6, 4.4], [8.2, 12.7]),
-        block("Lap_Step_Boulder", Rock, STEPS, [4.0, 5.2], [-2.6, 2.6], [12.7, 14.0]),
+        block("Lap_Step_2", Rock, STEPS, [4.0, 8.7], [-2.6, 4.4], [8.2, 13.0]),
+        block("Lap_Step_Boulder", Rock, STEPS, [4.0, 5.2], [-2.6, 2.6], [13.0, 14.3]),
         block("Lap_Beam", Wood, BEAM, [-1.0, 12.6], [-0.2, 0.2], [12.42, 12.7]),
         post("Lap_Beam_Post_1", Wood, BEAM.up(4.0, 0.0, 10.26), 2.15, 0.12),
         post("Lap_Beam_Post_2", Wood, BEAM.up(8.0, 0.0, 10.86), 1.55, 0.12),
@@ -158,9 +161,9 @@ fn pieces() -> Vec<Piece> {
         post("Lap_Branch_Post_1", Wood, BRANCH.up(6.0, -2.2, 11.85), 1.4, 0.10),
         post("Lap_Branch_Post_2", Wood, BRANCH.up(6.0, 2.2, 12.90), 1.45, 0.10),
         // Ten metres: one jump and the hands do not get there, two jumps do.
-        board("Lap_Ramp", Wood, GAP, [0.2, 5.5], [-1.7, 1.7], [11.45, 13.70], 0.2),
-        block("Lap_Ramp_Foot", Wood, GAP, [4.6, 5.4], [-1.5, 1.5], [11.0, 13.3]),
-        block("Lap_Landing", Wood, GAP, [15.5, 19.0], [-1.7, 1.7], [11.2, 13.60]),
+        board("Lap_Ramp", Wood, GAP, [0.2, 4.5], [-1.7, 1.7], [11.45, 13.70], 0.2),
+        block("Lap_Ramp_Foot", Wood, GAP, [3.7, 4.4], [-1.5, 1.5], [11.0, 13.2]),
+        block("Lap_Landing", Wood, GAP, [14.5, 17.8], [-1.7, 1.7], [11.2, 13.60]),
         // As the walls of the first part, the other way round.
         block("Lap_Wall_Left", Rock, WALLS, [1.0, 7.0], [-1.85, -1.35], [11.8, 15.61]),
         block("Lap_Wall_Right", Rock, WALLS, [5.0, 11.5], [1.35, 1.85], [11.8, 15.61]),
@@ -188,12 +191,12 @@ pub fn gates() -> Vec<Gate> {
     const ANY: f32 = 1000.0;
     vec![
         // In the trunk and not on it.
-        LOG.gate(3.0, [-0.6, 0.6], [0.0, 8.7]),
-        STEPS.gate(7.0, [-2.6, 4.4], [12.5, ANY]),
+        LOG.gate(3.0, [-0.75, 0.75], [0.0, 8.7]),
+        STEPS.gate(7.0, [-2.6, 4.4], [12.8, ANY]),
         BEAM.gate(9.0, [-0.6, 0.6], [12.4, ANY]),
         BRANCH.gate(6.0, [-2.2, 2.2], [0.0, 13.3]),
         // Eight metres out: higher than one jump is there.
-        GAP.gate(13.5, [-3.0, 3.0], [12.6, ANY]),
+        GAP.gate(12.5, [-3.0, 3.0], [12.6, ANY]),
         // Close along the second wall, off the ground.
         WALLS.gate(8.5, [0.4, 1.35], [LEVEL + 0.35, ANY]),
         WALLS.gate(14.2, [-1.7, 1.7], [14.6, ANY]),
@@ -226,7 +229,7 @@ pub fn hardest_landing() -> f32 {
     const FALLS: f32 = 14.5;
     let up: f32 = [5.4, crate::player::moves::MovesRecipe::default().second].iter().map(|v| v * v / (2.0 * FALLS)).sum();
     // The boulder on the second step, over the foot of the steps; and the walls, over the clearing.
-    [(14.0, 8.7), (15.61, LEVEL)].iter().map(|(top, foot)| (2.0 * FALLS * (top + up - foot)).sqrt()).fold(0.0, f32::max)
+    [(14.3, 8.5), (15.61, LEVEL)].iter().map(|(top, foot)| (2.0 * FALLS * (top + up - foot)).sqrt()).fold(0.0, f32::max)
 }
 
 #[cfg(test)]
