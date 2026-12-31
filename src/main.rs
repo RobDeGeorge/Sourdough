@@ -7,6 +7,7 @@
 mod again;
 mod area;
 mod bag;
+mod bolt;
 #[cfg(not(target_arch = "wasm32"))]
 mod cores;
 mod dev;
@@ -31,6 +32,7 @@ mod messages;
 mod player;
 mod ready;
 mod recipes;
+mod rings;
 #[cfg(test)]
 mod shaders;
 mod state;
