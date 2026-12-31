@@ -34,8 +34,8 @@ pub struct StonesPlugin;
 impl Plugin for StonesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Building), gather)
-            .add_systems(Update, throw.run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, meet_water.run_if(in_state(AppState::Playing)));
+            .add_systems(Update, throw.in_set(crate::state::Playing))
+            .add_systems(FixedUpdate, meet_water.in_set(crate::state::Playing));
     }
 }
 

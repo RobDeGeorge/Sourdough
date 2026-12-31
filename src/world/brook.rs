@@ -627,7 +627,7 @@ impl Plugin for BrookPlugin {
             .init_resource::<Ponds>()
             .add_systems(OnEnter(AppState::Loading), |mut ponds: ResMut<Ponds>| *ponds = default())
             // Until one plays both lie there, so that the card's programs for both are made while the loader waits.
-            .add_systems(Update, look_in.run_if(in_state(AppState::Playing)))
+            .add_systems(Update, look_in.in_set(crate::state::Playing))
             .add_systems(Update, (flow, look_round, splash, boil).run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)));
     }
 }
