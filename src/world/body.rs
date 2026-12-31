@@ -22,7 +22,7 @@ use super::cave::Hollow;
 use super::gait::{Gait, LEGS, Moment, side};
 use super::gloves::{Wears, Wrists};
 use super::lights::{OTHERS, OWN_EYE, SHADOW_ONLY};
-use super::painted::{Painted, dressed};
+use super::painted::{Painted, dressed, made_of};
 use super::postures::{self, Blend, Ladder};
 use super::seats::Sitting;
 use super::ship::{Cabin, PILOT};
@@ -231,7 +231,7 @@ fn hang(
     debug!("the thigh with trousers is {:.1} cm thick to the front", shown.lap * 100.0);
     let begins: Vec<f32> = std::iter::once(0.0).chain(bare.iter().flat_map(|b| b.far.iter().map(|f| f.0))).collect();
     for piece in worn.as_ref().unwrap_or(&figure.pieces) {
-        let paint = dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint.clone(), &area);
+        let paint = dressed(made_of(piece.skin, &piece.paint), piece.paint.clone(), &area);
         let mut worn = paint.clone();
         if !piece.skin && !piece.head {
             // Where cloth folds in an armpit one sees its inside: lit as if it looked up to the sky, that was a pale face.
@@ -283,7 +283,7 @@ fn hang(
     for far in 1..begins.len() {
         for piece in bare.worn(&figure, far) {
             let mesh = meshes.add(piece.mesh);
-            let paint = painted.add(dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint, &area));
+            let paint = painted.add(dressed(made_of(piece.skin, &piece.paint), piece.paint, &area));
             let body = || (InArea, Flesh, Name::new("Body_Lighter"), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() }, NoAutoAabb, room(), NoFrustumCulling, Transform::default(), Visibility::Hidden);
             commands.spawn((body(), RenderLayers::layer(OTHERS), NotShadowCaster, drawn(&begins, far)));
             if far == 1 {

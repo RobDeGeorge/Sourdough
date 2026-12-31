@@ -21,7 +21,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::curtain::{QUIET, Waiting};
 use super::folk::{Person, before};
-use super::flesh::{InSocket, SkinOf};
+use super::flesh::{Grows, InSocket, SkinOf};
 use super::skin::{Layers, Painted, Wish, layers_of, paint, skin_tone, strands};
 use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
 use super::someone::{HEADS, linear};
@@ -703,7 +703,7 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
         Dye::Skin if coat.is_some() => Vec3::ONE,
         Dye::Skin => linear(who.skin) / Vec3::from(head.tone),
         // Over the painted brow single hairs are only a little darker than what lies between them.
-        Dye::Hair if piece.called == "Brows" => (linear(who.hair) * OWN_LIGHT).lerp(linear(who.skin) * 0.6, 0.35) / HAIR,
+        Dye::Hair if piece.called == "Brows" => (linear(who.hair) * OWN_LIGHT).lerp(linear(who.skin) * 0.6, 0.68) / HAIR,
         Dye::Hair => linear(who.hair) / HAIR * if painted.is_some_and(|p| p.0 == "own-hairs") { OWN_LIGHT } else { 1.0 },
         Dye::Hat(made) => who.hat.dye.map_or(Vec3::ONE, |d| linear(d) / made),
         _ => Vec3::ONE,
@@ -770,6 +770,7 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
             match piece.dye {
                 Dye::Skin => commands.entity(entity).insert(SkinOf(paint.clone())),
                 Dye::Eye => commands.entity(entity).insert((SkinOf(paint.clone()), InSocket)),
+                Dye::Hair if let Some((name, _)) = painted_hairs(&piece.file) => commands.entity(entity).insert((SkinOf(paint.clone()), Grows(name.starts_with("own")))),
                 _ => commands.entity(entity).insert(MeshMaterial3d(paint.clone())),
             };
             bench.worn.insert(key, Worn { entity, shape, paint });
