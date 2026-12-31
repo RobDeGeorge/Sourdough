@@ -1,0 +1,75 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "along the ridge",
+   "from": [
+    -5.18,
+    2.6,
+    -0.4
+   ],
+   "to": [
+    -6.72,
+    1.44
+   ],
+   "expect": "reach",
+   "look": [
+    -9.5,
+    2.0,
+    2.5
+   ],
+   "ask": [
+    {
+     "type": "clock",
+     "hour": 7.5,
+     "minutes": 0.0
+    },
+    {
+     "type": "weather",
+     "kind": "clear"
+    },
+    {
+     "type": "teleport",
+     "pos": [
+      17.16,
+      14.88,
+      34.1
+     ],
+     "target": [
+      25.25,
+      9.0,
+      34.24
+     ]
+    }
+   ],
+   "fly": [
+    {
+     "seconds": 8.0,
+     "look": [
+      1,
+      -36
+     ],
+     "ready": true
+    },
+    {
+     "seconds": 1.5,
+     "film": 30.0,
+     "look": [
+      1,
+      -36
+     ]
+    },
+    {
+     "seconds": 4.0,
+     "ahead": 0.1,
+     "rise": 0.0588,
+     "film": 30.0,
+     "look": [
+      1,
+      -36
+     ]
+    }
+   ]
+  }
+ ]
+}
