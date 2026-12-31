@@ -56,7 +56,7 @@ impl Plugin for HearingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GroundMap>().add_observer(survey).add_systems(
             Update,
-            (air, hums, footsteps, splashes, knocks, super::rubs::rubs).in_set(HearingSystems).in_set(crate::state::Playing),
+            (air, hums, footsteps, splashes, knocks, super::rubs::rubs.run_if(super::rubs::near)).in_set(HearingSystems).in_set(crate::state::Playing),
         )
         .add_systems(Update, dives.after(crate::player::CameraSystems).in_set(crate::state::Playing))
         .add_systems(Update, heart.in_set(crate::state::Playing))
