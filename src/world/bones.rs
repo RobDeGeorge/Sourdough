@@ -47,7 +47,7 @@ const MOUTH: usize = 6;
 const STRANDS: usize = 7;
 /// Whose file has them once more behind everything, by the order of `WHOSE`: a quarter as many and wider, for the first of the lighter
 /// shapes. Its closed one then only throws the shadow (`blender/people/kit/newstrands.py`).
-const COARSER: [bool; 3] = [false, false, true];
+const COARSER: [bool; 3] = [true; 3];
 const COARSE: usize = 8;
 /// By the order of `WHOSE`: the picture their strands are cut from, tied hair or curls.
 const TUFTS: [&str; 3] = ["tufts-tied", "tufts-curls", "tufts-tied"];
