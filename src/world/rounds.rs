@@ -18,7 +18,6 @@ use super::origin::Origin;
 use super::tiles::brush::{Brush, Kind};
 use crate::player::{IntentSystems, PlayerIntent};
 use crate::messages::{SoundView, ToGame};
-use crate::state::AppState;
 
 const SETTLE: f32 = 1.5;
 const COUNT: f32 = 1.5;
@@ -105,6 +104,10 @@ struct Spot {
     /// In the film, hold the left button from this second to that one.
     #[serde(default)]
     holds: Option<[f32; 2]>,
+    /// While it is measured, by the clock on the wall: turns so many pages of the spell book, then again and again, every so many
+    /// seconds, holds the left button for so long.
+    #[serde(default)]
+    casts: Option<(u32, f32, f32)>,
     /// In the film, the right button is pressed at these seconds, for a moment.
     #[serde(default)]
     seconds: Vec<f32>,
@@ -190,10 +193,10 @@ impl Plugin for RoundsPlugin {
             return;
         };
         app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![], filmed: 0, chase: None })
-            .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths, asks).run_if(in_state(AppState::Playing)))
-            .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
+            .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths, asks).in_set(crate::state::Playing))
+            .add_systems(Last, go_round.in_set(crate::state::Playing));
         #[cfg(feature = "autotest")]
-        app.add_systems(PreUpdate, (blows, takes, body).after(IntentSystems).run_if(in_state(AppState::Playing)));
+        app.add_systems(PreUpdate, (blows, takes, body).after(IntentSystems).in_set(crate::state::Playing));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));
         }
@@ -335,6 +338,17 @@ fn smooths(rounds: Res<Rounds>, mut graphics: ResMut<crate::graphics::Graphics>,
     }
 }
 
+/// Whether the left and the right button are down so many seconds after one came, for `casts`.
+fn casting((pages, every, long): (u32, f32, f32), gone: f32) -> (bool, bool) {
+    const TURNS: f32 = 0.8;
+    let turned = pages as f32 * TURNS + 1.0;
+    if gone < turned {
+        let turn = (gone - 0.5) / TURNS;
+        return (false, turn >= 0.0 && turn < pages as f32 && turn.fract() * TURNS < 0.1);
+    }
+    ((gone - turned) % every.max(0.1) < long, false)
+}
+
 /// What a player would press at this spot.
 fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Local<Option<usize>>, mut down: Local<bool>) {
     let (Some(spot), Some(since)) = (rounds.spots.get(rounds.at), rounds.since) else { return };
@@ -343,11 +357,12 @@ fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Loca
         *pressed = Some(rounds.at);
         intent.interact = true;
     }
-    let using = spot.holds.is_some_and(|[from, to]| (from..to).contains(&filmed));
+    let (casts, turns) = spot.casts.map_or((false, false), |c| casting(c, Instant::now().saturating_duration_since(since).as_secs_f32()));
+    let using = casts || spot.holds.is_some_and(|[from, to]| (from..to).contains(&filmed));
     intent.use_hand |= using && !std::mem::replace(&mut *down, using);
     *down = using;
     intent.using |= using;
-    intent.second |= spot.seconds.iter().any(|at| (*at..*at + 0.1).contains(&filmed));
+    intent.second |= turns || spot.seconds.iter().any(|at| (*at..*at + 0.1).contains(&filmed));
     if !spot.goes.is_empty() {
         let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
         if let Some((_, [aside, ahead])) = spot.goes.iter().rev().find(|(from, _)| second >= *from) {
@@ -373,12 +388,16 @@ fn go_round(
     picture: Option<Res<Picture>>,
     mut exit: MessageWriter<AppExit>,
     (mut brush, origin, mut ships, mut wolf, mut open): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>, ResMut<super::werewolf::Called>, ResMut<super::see_through::Portals>),
-    (wolves, coming, folk): (super::werewolf::Whereabouts, Query<(), With<Screenshot>>, Query<(&super::islanders::Islander, &GlobalTransform)>),
+    (wolves, coming, folk, awaited): (super::werewolf::Whereabouts, Query<(), With<Screenshot>>, Query<(&super::islanders::Islander, &GlobalTransform)>, Res<super::islanders::Folk>),
     (mut clock, mut played): (ResMut<TimeUpdateStrategy>, Local<f32>),
     mut whole: Local<(u32, f32)>,
 ) {
     let now = Instant::now();
     let took = now.duration_since(std::mem::replace(&mut rounds.last, now)).as_secs_f32() * 1000.0;
+    // With `MINDTIDE_LOADER=1` it looks about first, as for a player.
+    if crate::ready::hidden() {
+        return;
+    }
     let Some(spot) = rounds.spots.get(rounds.at) else {
         // Pictures still on their way would be lost.
         if !coming.is_empty() {
@@ -417,9 +436,9 @@ fn go_round(
         rounds.since = Some(now + std::time::Duration::from_secs_f32(if rounds.at == 0 { 3.0 } else { 0.0 }));
         return;
     };
-    // The time to settle begins when all there is to see here can be drawn.
+    // The time to settle begins when all there is to see here can be drawn, and the islanders are themselves.
     if whole.0 < WHOLE {
-        whole.0 = if UNMADE.load(Relaxed) == 0 { whole.0 + 1 } else { 0 };
+        whole.0 = if UNMADE.load(Relaxed) == 0 && !awaited.waits { whole.0 + 1 } else { 0 };
         whole.1 += took / 1000.0;
         if whole.0 < WHOLE && whole.1 < LONGEST {
             rounds.since = Some(since.max(now));
@@ -472,8 +491,20 @@ fn go_round(
         }
         if let Some([pos, target]) = spot.glide {
             let share = (at / long).clamp(0.0, 1.0);
-            let on = |from: [f32; 3], to: [f32; 3]| Vec3::from(from).lerp(to.into(), share).into();
+            // Towards somebody, if it says beside whom.
+            let one = spot.beside.as_ref().and_then(|who| folk.iter().find(|(one, _)| one.who == *who)).map(|(_, at)| *at);
+            let off = origin.here(IVec2::ZERO);
+            let on = |from: [f32; 3], to: [f32; 3]| {
+                let to = Vec3::from(from).lerp(to.into(), share);
+                one.map_or(to, |one| one.transform_point(to) - Vec3::new(off.x, 0.0, off.y)).into()
+            };
             ask.write(ToGame::Teleport { pos: on(spot.pos, pos), target: on(spot.target, target), walk: false });
+        }
+        if at > 0.0
+            && rounds.filmed == 0
+            && let Some((shows, much)) = spot.feels.clone()
+        {
+            ask.write(ToGame::Face { shows, much });
         }
         if let Some(after) = spot.chase {
             let (from, him) = rounds.chase.unwrap_or((spot.pos.into(), spot.target.into()));
@@ -550,4 +581,22 @@ fn go_round(
     rounds.at += 1;
     rounds.since = None;
     *whole = (0, 0.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_turns_the_pages_and_then_casts_again_and_again() {
+        let presses = |which: fn((bool, bool)) -> bool, pages: u32, to: f32| {
+            let down: Vec<bool> = (0..(to * 60.0) as usize).map(|i| which(casting((pages, 1.5, 0.8), i as f32 / 60.0))).collect();
+            down.windows(2).filter(|w| !w[0] && w[1]).count()
+        };
+        for pages in 0..3 {
+            assert_eq!(presses(|b| b.1, pages, 12.0), pages as usize, "pages");
+            assert_eq!(presses(|b| b.0, pages, 1.0 + pages as f32 * 0.8 + 4.4), 3, "casts");
+        }
+        assert!((0..60).all(|i| casting((0, 1.5, 0.8), i as f32 / 61.0) == (false, false)), "none before it has settled");
+    }
 }
