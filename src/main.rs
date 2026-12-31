@@ -49,6 +49,9 @@ use bevy::prelude::*;
 fn main() -> AppExit {
     #[cfg(not(target_arch = "wasm32"))]
     again::if_there_is_no_card();
+    // Films and photos look for a broken shader in the log by the words of our own check, so it stays in them (vendor/wesl/MINDTIDE.md).
+    #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
+    wesl::keep_the_check();
     let mut app = App::new();
     let plugins = DefaultPlugins
         .set(AssetPlugin {
