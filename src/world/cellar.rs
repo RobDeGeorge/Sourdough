@@ -51,6 +51,8 @@ const HIGH: (Vec2, Vec2) = (Vec2::new(-2.1, -1.2), Vec2::new(4.7, 8.2));
 const HOLE: f32 = 0.405;
 const WIDER: f32 = 0.56;
 const LAND: f32 = 1.2;
+/// Just under the collar round the lid, whose lowest is at -0.084, and under the lid.
+const UNDER: f32 = -0.095;
 
 /// Where the stone comes to lie, off the hole.
 const ASIDE: Vec3 = Vec3::new(0.86, 0.112, 0.34);
@@ -336,6 +338,16 @@ fn ring(inner: f32, outer: f32) -> Mesh {
         .with_inserted_indices(Indices::U32(tris))
 }
 
+/// The same, looking down.
+fn ceiling(ring: Mesh) -> Mesh {
+    let all = ring.count_vertices();
+    let mut ring = ring.with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, -1.0, 0.0]; all]);
+    if let Some(Indices::U32(tris)) = ring.indices_mut() {
+        tris.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
+    }
+    ring
+}
+
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn set_down(
     mut commands: Commands,
@@ -403,6 +415,11 @@ fn set_down(
     }
     let whole = commands.spawn(((InArea, Layer::Buildings), Cellar, Name::new("Cellar"), super::rain::Shelter(BOX.0, BOX.1.with_y(LOW)), Switch::new("cellar"), Transform::from_translation(middle), Visibility::default())).id();
     if let Some(slate) = slate {
+        // The lid does not close to a hair, and with the cellar hidden there would be sky in the crack.
+        let dark = ring(0.0, 0.52);
+        let all = dark.count_vertices();
+        let dark = dark.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.03f32, 0.028, 0.025, 0.0]; all]);
+        commands.spawn((Name::new("Cellar_Shut"), Mesh3d(meshes.add(dark)), MeshMaterial3d(slate.clone()), Transform::from_xyz(0.0, UNDER, 0.0), NotShadowCaster, (InFloor, Shut), ChildOf(whole)));
         commands.spawn((Name::new("Cellar_Slates"), Mesh3d(meshes.add(ring(0.47, 1.97))), MeshMaterial3d(slate), Transform::from_xyz(0.0, -0.035, 0.0), NotShadowCaster, InFloor, ChildOf(whole)));
     }
     let deep = commands.spawn((Deep, Name::new("Cellar_Deep"), Transform::default(), Visibility::Hidden, ChildOf(whole))).id();
@@ -420,6 +437,8 @@ fn set_down(
                 // It alone stands in the lamp's light, for all of the rock.
                 if let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) {
                     let shade = meshes.get(&part.mesh).map(behind).unwrap_or_else(|| Mesh::from(Cuboid::default()));
+                    // The collar round the lid has no light on its under side, a black ring from below: there the rock closes in under it.
+                    commands.spawn((Name::new("Cellar_Lip"), Mesh3d(meshes.add(ceiling(ring(HOLE, 0.60)))), MeshMaterial3d(paint.clone()), Transform::from_xyz(0.0, UNDER, 0.0), NotShadowCaster, ChildOf(deep)));
                     commands.spawn((Name::new("Cellar_Shade"), Mesh3d(meshes.add(shade)), MeshMaterial3d(paint.clone()), node.transform, LAMPLIT, ChildOf(deep)));
                 }
                 continue;
@@ -671,11 +690,15 @@ fn slide(time: Res<Time>, mut way: ResMut<Way>, ear: Single<&Transform, (With<Pl
 #[derive(Component)]
 struct InFloor;
 
-fn show_floor(area: Res<CurrentArea>, den: Res<Den>, ajar: Res<super::doors::Ajar>, eye: Single<&Transform, With<PlayerCamera>>, mut pieces: Query<&mut Visibility, With<InFloor>>) {
+/// The dark under the lid, as long as nobody looks into the cellar.
+#[derive(Component)]
+struct Shut;
+
+fn show_floor(area: Res<CurrentArea>, den: Res<Den>, ajar: Res<super::doors::Ajar>, eye: Single<&Transform, With<PlayerCamera>>, mut pieces: Query<(&mut Visibility, Has<Shut>), With<InFloor>>, switches: Res<Switches>) {
     let Some(tower) = area.def.house.as_ref().and_then(|h| h.tower.as_ref()) else { return };
-    let seen = den.looked_into || tower.shows(super::indoors::Within::Well, eye.translation, ajar.0);
-    for mut piece in &mut pieces {
-        piece.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
+    let seen = den.looked_into || tower.shows(super::indoors::Within::Well, eye.translation, ajar.0) || switches.on("real_windows") && tower.through_window(eye.translation);
+    for (mut piece, shut) in &mut pieces {
+        piece.set_if_neq(if seen && !(shut && den.looked_into) { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
