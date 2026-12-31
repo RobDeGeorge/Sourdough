@@ -305,6 +305,19 @@ struct Jet {
     light: Entity,
 }
 
+/// An engine that is not the ship's, -Z the way it blows: whoever has it says how hard, and the fire comes by itself.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+#[require(Transform, Visibility)]
+pub struct Nozzle {
+    pub wide: f32,
+    /// How far the engine has come up, 0 to 1.
+    pub power: f32,
+    /// 0 a glow in the nozzle, 1 the whole flame, over 1 whiter.
+    pub push: f32,
+    /// How long the flame is, metres.
+    pub long: f32,
+}
+
 /// The light of her lamp in the air: turned by the lamp, stretched by itself.
 #[derive(Component)]
 struct Shaft;
@@ -361,6 +374,7 @@ impl Plugin for ShipLightsPlugin {
             .init_resource::<ByHand>()
             .add_systems(OnEnter(AppState::Loading), |mut by_hand: ResMut<ByHand>| by_hand.0 = None)
             .add_systems(Update, (swing.before(shine).run_if(resource_exists::<Now>), lay.after(shine).after(swing)).run_if(in_state(AppState::Playing)))
+            .add_systems(Update, fit_nozzles.run_if(in_state(AppState::Playing)))
             .add_systems(Update, (fit, by_hand.before(swing).before(shine).run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp")), shine.run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp"))).run_if(in_state(AppState::Playing)))
             // Where the pods have just been turned to, or the jets would trail behind.
             .add_systems(PostUpdate, (blow.run_if(switched_on("ship_jets")), hang.run_if(switched_on("ship_lamp")), on_the_sea).after(TransformSystems::Propagate).run_if(in_state(AppState::Playing)));
@@ -389,6 +403,31 @@ fn out(arm: Option<&Arm>, switches: &Switches) -> f32 {
     arm.filter(|_| switches.on("ship_arm")).map_or(1.0, Arm::burns)
 }
 
+/// The room a flame may fill: one long, one wide, from the nozzle along -Z.
+fn flame_room() -> Mesh {
+    Cylinder::new(1.0, 1.0).mesh().resolution(20).build().rotated_by(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)).translated_by(Vec3::NEG_Z * 0.5)
+}
+
+/// Fire and light at a nozzle, dark until it blows.
+fn kindle(commands: &mut Commands, nozzle: Entity, wide: f32, room: Handle<Mesh>, paint: Handle<JetMaterial>) {
+    let space = commands.spawn((Mesh3d(room), MeshMaterial3d(paint.clone()), NotShadowCaster, Transform::default(), Visibility::Hidden, ChildOf(nozzle))).id();
+    let light = commands
+        .spawn((
+            PointLight { color: Color::linear_rgb(0.16, 0.42, 1.0), intensity: 0.0, range: 9.0, radius: 0.2, shadow_maps_enabled: false, ..default() },
+            Transform::from_translation(Vec3::NEG_Z * 0.8),
+            Visibility::Hidden,
+            ChildOf(nozzle),
+        ))
+        .id();
+    commands.entity(nozzle).insert((Switch::new("ship_jets"), Jet { paint, wide, room: space, light }));
+}
+
+fn fit_nozzles(mut commands: Commands, new: Query<(Entity, &Nozzle), Added<Nozzle>>, mut meshes: ResMut<Assets<Mesh>>, mut jets: ResMut<Assets<JetMaterial>>) {
+    for (nozzle, how) in &new {
+        kindle(&mut commands, nozzle, how.wide, meshes.add(flame_room()), jets.add(JetMaterial::default()));
+    }
+}
+
 fn fit(
     mut commands: Commands,
     area: Res<CurrentArea>,
@@ -409,23 +448,13 @@ fn fit(
         if nozzles.is_empty() {
             nozzles = called("Ship_Pod_").into_iter().map(|pod| commands.spawn((aft, Visibility::default(), ChildOf(pod))).id()).collect();
         }
-        // One long, one wide, from the nozzle along -Z.
-        let room = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(20).build().rotated_by(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)).translated_by(Vec3::NEG_Z * 0.5));
+        let room = meshes.add(flame_room());
         for nozzle in nozzles {
-            let paint = jets.add(JetMaterial::default());
-            let space = commands.spawn((Mesh3d(room.clone()), MeshMaterial3d(paint.clone()), NotShadowCaster, Transform::default(), Visibility::Hidden, ChildOf(nozzle))).id();
-            let light = commands
-                .spawn((
-                    PointLight { color: Color::linear_rgb(0.16, 0.42, 1.0), intensity: 0.0, range: 9.0, radius: 0.2, shadow_maps_enabled: false, ..default() },
-                    Transform::from_translation(Vec3::NEG_Z * 0.8),
-                    Visibility::Hidden,
-                    ChildOf(nozzle),
-                ))
-                .id();
             // Its scale is a measure and must not shrink what hangs on it.
             let place = places.get(nozzle).copied().unwrap_or(aft);
             let wide = if place.scale.x < 0.9 { place.scale.x } else { WIDE };
-            commands.entity(nozzle).insert((Switch::new("ship_jets"), Jet { paint, wide, room: space, light }, place.with_scale(Vec3::ONE)));
+            commands.entity(nozzle).insert(place.with_scale(Vec3::ONE));
+            kindle(&mut commands, nozzle, wide, room.clone(), jets.add(JetMaterial::default()));
         }
 
         let arm = Arm::find(&parts, &places);
@@ -648,7 +677,7 @@ fn on_the_sea(
 
 fn blow(
     ships: Query<&Ship>,
-    jets: Query<(&Jet, &GlobalTransform)>,
+    jets: Query<(&Jet, &GlobalTransform, Option<&Nozzle>)>,
     space: SpatialQuery,
     sea: Sea,
     player: Single<Entity, With<Player>>,
@@ -656,34 +685,41 @@ fn blow(
     mut rooms: Query<(&mut Transform, &mut Visibility), Without<PointLight>>,
     mut lights: Query<(&mut PointLight, &mut Visibility)>,
 ) {
-    let Some(craft) = ships.iter().next().map(Ship::craft) else { return };
+    let craft = ships.iter().next().map(Ship::craft);
     let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);
-    for (jet, at) in &jets {
+    for (jet, at, own) in &jets {
         let (Ok((mut room, mut seen)), Ok((mut light, mut lit))) = (rooms.get_mut(jet.room), lights.get_mut(jet.light)) else { continue };
-        let on = craft.power > LIGHTS_UP;
+        let Some(power) = own.map(|n| n.power).or(craft.map(|c| c.power)) else { continue };
+        let on = power > LIGHTS_UP;
         let show = if on { Visibility::Inherited } else { Visibility::Hidden };
         seen.set_if_neq(show);
         lit.set_if_neq(show);
         if !on {
             continue;
         }
-        let power = craft.power.min(1.0);
-        let fast = (craft.vel.length() / FASTEST).clamp(0.0, 1.0) * craft.cruise;
-        // Under water no flame, but a short glowing stream.
-        let below = craft.footing == Footing::Under;
-        let burn = craft.burn * if below { 0.12 } else { 1.0 };
-        // Tame until the pilot is in a hurry: then the long flame.
-        let dash = craft.dash();
-        let long = 0.30 + 0.35 * power + burn * (2.3 + 2.4 * fast) + 4.0 * dash;
+        let power = power.min(1.0);
+        let (push, long, bright, below) = if let Some(own) = own {
+            (own.push, own.long, 0.04 + 0.5 * own.push, false)
+        } else if let Some(craft) = craft {
+            let fast = (craft.vel.length() / FASTEST).clamp(0.0, 1.0) * craft.cruise;
+            // Under water no flame, but a short glowing stream.
+            let below = craft.footing == Footing::Under;
+            let burn = craft.burn * if below { 0.12 } else { 1.0 };
+            // Tame until the pilot is in a hurry: then the long flame.
+            let dash = craft.dash();
+            (burn + dash, 0.30 + 0.35 * power + burn * (2.3 + 2.4 * fast) + 4.0 * dash, 0.08 + 0.92 * burn + 0.6 * dash, below)
+        } else {
+            continue;
+        };
         let (from, along) = (at.translation(), at.forward());
         let wide = jet.wide;
         // It does not go into the ground or the sea, but out along it.
         let ground = space.cast_ray(from, Dir3::NEG_Y, long + 1.0, true, &filter).map(|h| from.y - h.distance);
         let floor = ground.into_iter().chain(sea.surface(from).filter(|_| !below)).fold(-1000.0, f32::max);
         room.set_if_neq(Transform::from_scale(Vec3::new(wide * ROOM, wide * ROOM, long)));
-        light.intensity = 90_000.0 * power * power * (0.08 + 0.92 * burn + 0.6 * dash);
+        light.intensity = 90_000.0 * power * power * bright;
         if let Some(mut paint) = paints.get_mut(&jet.paint) {
-            paint.blast = Blast { mouth: from.extend(power), along: along.as_vec3().extend(long), size: Vec4::new(wide, floor, wide * ROOM, burn + dash) };
+            paint.blast = Blast { mouth: from.extend(power), along: along.as_vec3().extend(long), size: Vec4::new(wide, floor, wide * ROOM, push) };
         }
     }
 }
@@ -701,6 +737,7 @@ mod tests {
     fn her_lights_can_begin() {
         starts(by_hand);
         starts(fit);
+        starts(fit_nozzles);
         starts(swing);
         starts(lay);
         starts(shine);
