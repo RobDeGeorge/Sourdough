@@ -612,7 +612,8 @@ mod tests {
                 let step = |i: usize| {
                     let ask = Ask { way: Vec3::X, sprint: i < off, jump: false, crouch: i == ctrl, air: true };
                     if !moves.advance(&mut m, &both, ask, &r, TICK) {
-                        motion::advance(&mut m, if m.low { &both.low } else { &both.tall }, Vec3::X * if ask.sprint { RUN } else { 4.6 }, false, TICK);
+                        let shape = if m.low { &both.low } else { &both.tall };
+                        motion::advance(&mut m, shape, Vec3::X * if ask.sprint { RUN } else { 4.6 }, false, TICK);
                     }
                     (m, moves)
                 };
