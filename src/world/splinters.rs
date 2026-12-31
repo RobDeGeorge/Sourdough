@@ -147,6 +147,10 @@ impl Splinter {
         Self { slab, speed, spin, does: Does::Flies { knocks: 0 }, bounces: if wood { 0.3 } else { 0.2 }, stuff, iron, knocked: 0.0, inward }
     }
 
+    fn floats(&self) -> bool {
+        self.stuff == Stuff::Wood && !self.iron
+    }
+
     pub fn lies(&self) -> bool {
         matches!(self.does, Does::Lies { .. })
     }
@@ -208,7 +212,7 @@ impl Splinter {
                     return;
                 }
                 // What it lay on is gone: a door, the seat of a chair.
-                if !(self.floats && water(place).is_some_and(|w| w > place.y - 0.3)) {
+                if !(self.floats() && water(place).is_some_and(|w| w > place.y - 0.3)) {
                     (self.does, self.speed, self.spin) = (Does::Flies { knocks: 1 }, Vec3::ZERO, Vec3::ZERO);
                 }
                 return;
@@ -217,7 +221,7 @@ impl Splinter {
                 self.speed.y -= G * dt;
                 self.speed *= 1.0 - 0.15 * dt;
                 if let Some(level) = water(place).filter(|w| place.y < *w) {
-                    if self.stuff == Stuff::Wood && !self.iron {
+                    if self.floats() {
                         self.does = Does::Floats;
                     }
                     // Glass sinks, but slowly.
