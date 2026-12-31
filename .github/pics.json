@@ -1,0 +1,24 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_OUTSIDE": "2.4,40,-8,0.1"
+ },
+ "views": [
+  {
+   "name": "take-and-put",
+   "route": "tests/routes/uses/take-and-put.json"
+  },
+  {
+   "name": "crate",
+   "route": "tests/routes/holds/crate.json"
+  },
+  {
+   "name": "door",
+   "route": "tests/routes/uses/door.json"
+  }
+ ],
+ "as": "routes"
+}
