@@ -56,7 +56,7 @@ const NOTCHES: f64 = 1.0 / 25.0;
 const RESTED: f64 = 0.35;
 /// As fast as she gets with it, in metres a second.
 const FASTEST: f32 = 61.0;
-const GUNS: [(&str, f32, f32); 22] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4), ("tree_crack", 45.0, 1.0), ("tree_falls", 28.0, 3.0), ("tree_lands", 45.0, 3.0)];
+const GUNS: [(&str, f32, f32); 32] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4), ("tree_crack", 45.0, 1.0), ("tree_falls", 28.0, 3.0), ("tree_lands", 45.0, 3.0), ("hold_sword", 4.0, 0.3), ("hold_axe", 4.0, 0.3), ("hold_hammer", 4.0, 0.3), ("hold_portal", 4.0, 0.3), ("hold_rifle", 4.0, 0.3), ("hold_lantern", 4.0, 0.3), ("hold_crate", 4.0, 0.3), ("hull_struck", 14.0, 0.5), ("wreck_lands", 40.0, 1.5), ("break_chair", 14.0, 0.4)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
 static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: &["heat"], voices: 4, level: 0.7, ship: false, lean: false, costs: 2.6, matters: 3.0 },
@@ -92,6 +92,18 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/tree_crack.json"), turns: &["force", "size"], voices: 2, level: 0.9, ship: false, lean: false, costs: 2.0, matters: 3.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/tree_falls.json"), turns: &["force", "size", "long"], voices: 2, level: 0.9, ship: false, lean: false, costs: 2.9, matters: 3.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/tree_lands.json"), turns: &["force", "size"], voices: 2, level: 0.9, ship: false, lean: false, costs: 2.3, matters: 3.0 },
+    // What one holds comes into the hand and goes again (note 94): how firmly, whether it comes, and how slowly.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_sword.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 1.4, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_axe.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 1.2, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_hammer.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 1.2, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_portal.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 2.6, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_rifle.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 2.6, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_lantern.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 1.3, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hold_crate.json"), turns: &["firm", "up", "slow"], voices: 2, level: 0.55, ship: false, lean: false, costs: 1.3, matters: 4.0 },
+    // Thin sheet under a blade (note 96), a piece of her that comes down, by how big it is; and a chair (note 110).
+    Made { file: include_str!("../../vendor/sound-bench/sounds/hull_struck.json"), turns: &["force"], voices: 2, level: 0.5, ship: false, lean: false, costs: 1.5, matters: 4.5 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/wreck_lands.json"), turns: &["force", "size"], voices: 3, level: 0.8, ship: false, lean: false, costs: 2.0, matters: 5.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/break_chair.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 1.5, matters: 5.0 },
     // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 19.7, matters: 6.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 7.1, matters: 6.0 },
@@ -142,6 +154,77 @@ struct Told {
     joins: AtomicBool,
     /// Above so many hertz the ship's hood, or the way from her, keeps it.
     dull: Number,
+    /// The ship from outside: how many metres off she is.
+    far: Number,
+}
+
+/// Metres a second that sound makes in air.
+const AIR: f32 = 340.0;
+/// Further off than this her sound takes no longer: it is hardly there.
+const FURTHEST: f32 = 460.0;
+
+/// The way through the air. What comes over takes its time, so a burner lit far off is heard later than it is seen; and when she
+/// comes nearer that time gets shorter, which lifts the pitch, and lets it fall as she goes past.
+struct Travels {
+    rate: f32,
+    kept: [Vec<f32>; 2],
+    at: usize,
+    /// In samples; smoothed twice, for the distance is told in steps.
+    takes: [f64; 2],
+    /// For so many samples the ship herself has been silent.
+    silent: usize,
+    /// Nobody listened for a while: what is kept here is of then.
+    lost: bool,
+    /// How loud what sets out now is: after such a while it begins softly.
+    sets_out: f32,
+}
+
+impl Travels {
+    fn new(rate: f32) -> Self {
+        let room = ((FURTHEST / AIR * rate) as usize + 1024).next_power_of_two();
+        Self { rate, kept: [vec![0.0; room], vec![0.0; room]], at: 0, takes: [0.0; 2], silent: usize::MAX, lost: false, sets_out: 1.0 }
+    }
+
+    fn wants(&self, far: f32) -> f64 {
+        if far.is_finite() { (far.clamp(0.0, FURTHEST) / AIR * self.rate) as f64 } else { 0.0 }
+    }
+
+    /// Nothing is under way any more, and the way is as long as it is now.
+    fn anew(&mut self, far: f32) {
+        self.kept.iter_mut().for_each(|k| k.fill(0.0));
+        (self.takes, self.silent, self.lost) = ([self.wants(far); 2], usize::MAX, false);
+    }
+
+    /// The last of it has come over.
+    fn over(&self) -> bool {
+        self.silent as f64 > self.takes[1] + 1.0
+    }
+
+    fn goes(&mut self, sides: [&mut [f32]; 2], far: f32, sounds: bool) {
+        let (want, k) = (self.wants(far), 1.0 - (-1.0 / (0.12 * self.rate as f64)).exp());
+        let room = self.kept[0].len();
+        if sounds {
+            self.silent = 0;
+        }
+        // Nothing overtakes its own sound, whatever leaps the ship is told to make.
+        let most = 0.4;
+        let [l, r] = sides;
+        for (l, r) in l.iter_mut().zip(r.iter_mut()) {
+            self.takes[0] += ((want - self.takes[0]) * k).clamp(-most, most);
+            self.takes[1] += ((self.takes[0] - self.takes[1]) * k).clamp(-most, most);
+            let (whole, part) = (self.takes[1].floor(), self.takes[1].fract() as f32);
+            self.sets_out = (self.sets_out + RISES).min(1.0);
+            for (side, kept) in [l, r].into_iter().zip(&mut self.kept) {
+                kept[self.at] = *side * self.sets_out;
+                let of = |n: usize| kept[(self.at + room - whole as usize - n) & (room - 1)];
+                *side = of(0) + (of(1) - of(0)) * part;
+            }
+            self.at = (self.at + 1) & (room - 1);
+            if !sounds {
+                self.silent = self.silent.saturating_add(1);
+            }
+        }
+    }
 }
 
 /// What the hood and the air between leave of the ship.
@@ -176,6 +259,7 @@ struct Plays {
     player: Player,
     made: &'static Made,
     hood: Option<Hood>,
+    travels: Option<Travels>,
     struck: u32,
     /// A blow that nobody heard in the block before.
     missed: u32,
@@ -193,7 +277,8 @@ impl Plays {
         let patch = Patch::read(made.file)?;
         player.load(&if made.lean { patch.outside() } else { patch });
         let hood = made.ship.then_some(Hood { rate, at: 16000.0, kept: [[0.0; 2]; 2] });
-        Ok(Self { player, made, hood, struck: 0, missed: 0, over: 0, fades: None, rises: false, goes: false, told })
+        let travels = made.ship.then(|| Travels::new(rate));
+        Ok(Self { player, made, hood, travels, struck: 0, missed: 0, over: 0, fades: None, rises: false, goes: false, told })
     }
 }
 
@@ -222,14 +307,22 @@ impl Guest for Plays {
         }
         if goes != self.goes {
             self.goes = goes;
+            if let Some(travels) = self.travels.as_mut().filter(|t| goes && t.over()) {
+                travels.anew(told.far.get());
+            }
             match goes {
                 true if told.joins.load(Relaxed) => player.join(0.0, 1.0),
                 true => player.start(0.0, 1.0),
                 false => player.stop(),
             }
         }
-        if !player.sounds() {
+        // What she sounded like a moment ago is still on its way.
+        if !player.sounds() && self.travels.as_ref().is_none_or(Travels::over) {
             return;
+        }
+        if let Some(travels) = self.travels.as_mut().filter(|t| t.lost) {
+            travels.anew(told.far.get());
+            travels.sets_out = 0.0;
         }
         for (left, right) in left.chunks_mut(128).zip(right.chunks_mut(128)) {
             let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
@@ -243,6 +336,9 @@ impl Guest for Plays {
                     *still = if self.rises { (*still + RISES).min(1.0) } else { *still * FADES };
                     (*l, *r) = (*l * *still, *r * *still);
                 }
+            }
+            if let Some(travels) = &mut self.travels {
+                travels.goes([&mut *l, &mut *r], told.far.get(), player.sounds());
             }
             left.iter_mut().zip(l).for_each(|(to, v)| *to += *v);
             right.iter_mut().zip(r).for_each(|(to, v)| *to += *v);
@@ -258,7 +354,7 @@ impl Guest for Plays {
     }
 
     fn quiet(&self) -> bool {
-        !self.player.sounds() && self.struck == self.told.struck.load(Relaxed) && self.goes == self.told.goes.load(Relaxed)
+        !self.player.sounds() && self.travels.as_ref().is_none_or(Travels::over) && self.struck == self.told.struck.load(Relaxed) && self.goes == self.told.goes.load(Relaxed)
     }
 
     /// The ship's own are counted once: a second voice of them is only the tail of the first, while she starts anew.
@@ -276,6 +372,12 @@ impl Guest for Plays {
         // What sounds once and had to make room does not come back in its middle.
         if !self.goes && self.player.sounds() {
             self.player.cut();
+        }
+        if let Some(travels) = &mut self.travels {
+            travels.lost = true;
+            if !self.player.sounds() {
+                travels.silent = usize::MAX;
+            }
         }
         self.struck = self.missed;
         self.missed = self.told.struck.load(Relaxed);
@@ -312,6 +414,8 @@ pub struct Bench {
     /// The ship as she was told of last, and how far one is aboard: her two sounds change places softly.
     ship: Engine,
     boarded: f32,
+    /// From outside, how many metres off she was last.
+    far: f32,
     /// When she came up out of the water last.
     risen: f64,
     now: f64,
@@ -336,7 +440,7 @@ impl Bench {
             }
         }
         let ids = ids.try_into().map_err(|_| "not all are there")?;
-        Ok(Self { told, ids, blown: None, still: None, ship: Engine::default(), boarded: 0.0, risen: f64::NEG_INFINITY, now: 0.0, ticked: -1.0 })
+        Ok(Self { told, ids, blown: None, still: None, ship: Engine::default(), boarded: 0.0, far: 0.0, risen: f64::NEG_INFINITY, now: 0.0, ticked: -1.0 })
     }
 
     /// They die away, and are taken apart where nobody waits.
@@ -481,7 +585,17 @@ impl Bench {
 
     /// Her engines: ten times a second, and at once when the burner is asked for.
     pub fn ship(&mut self, engine: &mut Control, e: &Engine, times: f32) {
-        let near = if e.near.is_finite() { e.near * times } else { 0.0 };
+        // From outside she dies away slowly, as whatever is loud does: half as loud at 28 m, a tenth at 160. `near` itself is from ship.rs.
+        let near = match e.near {
+            n if !n.is_finite() => 0.0,
+            n if e.aboard => n,
+            n => n.max(0.0).sqrt(),
+        } * times;
+        let far = if e.aboard || !e.near.is_finite() { 0.0 } else { 16.0 * (1.0 / e.near.clamp(1e-5, 1.0) - 1.0).sqrt() };
+        // Whoever has boarded was last so far off.
+        if !e.aboard {
+            self.far = far;
+        }
         let runs = e.power > 0.01;
         if runs && self.ship.power <= 0.01 {
             // She starts: whoever is in her or beside her hears one of them only.
@@ -499,7 +613,9 @@ impl Bench {
             // Under the hood only the lower part gets in, and more of it when she is pushed.
             (true, false) => 1700.0 + 1500.0 * fast,
             (true, true) => 5200.0,
-            (false, _) => 500.0 + 12000.0 * e.near,
+            (false, _) if e.aboard => 500.0 + 12000.0 * e.near,
+            // The air takes the brightness first: from afar only the growl is left.
+            (false, _) => 250.0 + 11000.0 / (1.0 + (far / 25.0).powf(1.3)),
         };
         for n in [ABOARD, ASHORE] {
             let told = &self.told[n];
@@ -529,6 +645,9 @@ impl Bench {
     fn boards(&mut self, engine: &mut Control) {
         let e = self.ship;
         let runs = e.power > 0.01;
+        // Within the second in which one gets in or out the way shrinks to nothing or grows: at once, it would be heard in the pitch.
+        self.told[ASHORE].far.set(self.far);
+        [FIRE, GROUND, UNDER].iter().for_each(|n| self.told[*n].far.set(self.far * (1.0 - self.boarded)));
         for (n, much) in [(ABOARD, self.boarded), (ASHORE, 1.0 - self.boarded)] {
             let level = ALL[n].level * room(e.deep) * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 } * much.sqrt();
             // Within her there is no side, and what is outside does not answer. What the way takes of her brightness the hood does.
@@ -541,7 +660,9 @@ impl Bench {
         }
         // It burns behind her, for whoever is in her as for all others.
         let more = |by: f32| if by.is_finite() { (1.0 + by).clamp(0.0, 2.5) } else { 1.0 };
-        for (n, much, goes) in [(FIRE, more(e.louder), !e.under), (GROUND, more(e.deep), true), (UNDER, 1.0, e.under)] {
+        // Whoever stands outside has nothing between their ears and the fire.
+        let open = 1.4 - 0.4 * self.boarded;
+        for (n, much, goes) in [(FIRE, (more(e.louder) * open).min(2.5), !e.under), (GROUND, more(e.deep), true), (UNDER, 1.0, e.under)] {
             let level = ALL[n].level * room(e.deep) * much * if e.near.is_finite() { e.near.max(0.0) } else { 0.0 };
             let place = if e.inside || e.way.iter().any(|v| !v.is_finite()) { Place::everywhere().volume(loud(level)) } else { somewhere(e.way, 0.5, level, 16000.0) };
             engine.place(self.ids[n], place);
@@ -655,9 +776,14 @@ mod tests {
     fn the_guns_are_heard_from_their_side_and_end() {
         for (what, _, size) in GUNS {
             // Close to something as big as the ship the sound is all around, and has no side.
-            let off = (1.5 * size).max(1.5);
+            // What one holds is heard where the hand is, and here it comes into it.
+            let held = what.starts_with("hold");
+            let off = if held { 0.45 } else { (1.5 * size).max(1.5) };
             let [l, r] = heard(7.0, |t, b| {
                 if t == 0.5 {
+                    if held {
+                        b.bench.tells(what, [1.0, 0.545]);
+                    }
                     assert!(b.happens(what, 0.7, [off, 0.0, -0.5], t as f64));
                 }
             });
@@ -825,6 +951,38 @@ mod tests {
         assert!(level(&sound[0][RATE * 8..]) < -70.0, "it ends");
     }
 
+    /// What one holds is over in time, the slower the longer, and never twice the same.
+    #[test]
+    fn what_one_holds_keeps_time() {
+        for (what, ..) in GUNS.iter().filter(|g| g.0.starts_with("hold")) {
+            let [l, _] = heard(9.0, |t, b| {
+                if let Some(n) = [0.5, 2.5, 4.5, 6.5].iter().position(|at| (t - at).abs() < 0.004) {
+                    b.bench.tells(what, [[1.0, 0.545], [1.0, 0.545], [0.0, 0.545], [1.0, 1.0]][n]);
+                    assert!(b.happens(what, 0.8, AHEAD, t as f64));
+                }
+            });
+            let of = |n: usize| &l[RATE * (1 + 4 * n) / 2..RATE * (1 + 4 * n) / 2 + RATE * 3 / 2];
+            // Nine tenths of it have been heard after so many seconds.
+            let long = |l: &[f32]| {
+                let all: f32 = l.iter().map(|v| v * v).sum();
+                let mut so_far = 0.0;
+                l.iter().position(|v| { so_far += v * v; so_far > 0.9 * all }).unwrap() as f32 / RATE as f32
+            };
+            let peak = l.iter().fold(0f32, |a, v| a.max(v.abs()));
+            println!("{what}: up {:.2} and {:.2} s, away {:.2}, slowly up {:.2}; {:.1} dB, peak {peak:.2}", long(of(0)), long(of(1)), long(of(2)), long(of(3)), level(&of(0)[..RATE / 2]));
+            assert!(long(of(0)) < 0.55 && long(of(2)) < 0.35 && (0.01..0.7).contains(&peak), "{what}");
+            // Going away is heard over calm air as well, which is at -53.
+            for n in 0..4 {
+                let loud = by_ear(&of(n)[..RATE / 2]);
+                println!("  by ear {loud:.1}");
+                assert!((-51.0..-28.0).contains(&loud), "{what}, {n}: {loud}");
+            }
+            let (a, b) = (of(0), of(1));
+            let (ab, aa, bb) = a.iter().zip(b).fold((0.0, 0.0, 0.0), |(ab, aa, bb), (a, b)| (ab + a * b, aa + a * a, bb + b * b));
+            assert!((ab / (aa * bb as f32).sqrt()).abs() < 0.95, "{what} is the same twice");
+        }
+    }
+
     /// Harder is louder, and no two are the same.
     #[test]
     fn what_breaks_is_heard_by_how_hard_it_was_struck() {
@@ -963,6 +1121,80 @@ mod tests {
 
     fn flies(power: f32, aboard: bool, boost: bool) -> Engine {
         Engine { power, near: 1.0, way: AHEAD, aboard, inside: aboard, boost, ..Default::default() }
+    }
+
+    /// Past at 40 m/s: as she comes the pitch is an eighth higher, and when she has gone a tenth lower.
+    #[test]
+    fn the_pitch_falls_as_she_goes_past() {
+        let mut travels = Travels::new(RATE as f32);
+        let far = |t: f32| ((t - 4.0) * 40.0).hypot(5.0);
+        travels.anew(far(0.0));
+        let mut l = vec![];
+        for n in 0..RATE * 8 / 128 {
+            let mut side: Vec<f32> = (0..128).map(|i| (std::f32::consts::TAU * (440.0 * ((n * 128 + i) as f32 / RATE as f32)).fract()).sin()).collect();
+            let mut other = side.clone();
+            // Told 25 times a second, as in the game.
+            let t = ((n * 128) as f32 / RATE as f32 * 25.0).floor() / 25.0;
+            travels.goes([&mut side, &mut other], far(t), true);
+            l.extend(side);
+        }
+        let hz = |a: f32, b: f32| {
+            let l = &l[(a * RATE as f32) as usize..(b * RATE as f32) as usize];
+            l.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f32 / (b - a)
+        };
+        println!("comes {:.0} Hz, goes {:.0} Hz", hz(2.0, 3.0), hz(5.0, 6.0));
+        assert!((hz(2.0, 3.0) - 440.0 * AIR / (AIR - 40.0)).abs() < 10.0 && (hz(5.0, 6.0) - 440.0 * AIR / (AIR + 40.0)).abs() < 10.0);
+        let leap = l[RATE..].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+        assert!(leap < 0.08, "no click: {leap}");
+    }
+
+    /// She flew on unheard from 400 m to 5: she is heard from there at once and at her own pitch, and begins softly.
+    #[test]
+    fn what_comes_back_into_hearing_is_where_it_is() {
+        let mut travels = Travels::new(RATE as f32);
+        let mut phase = 0.0f32;
+        let mut plays = |travels: &mut Travels, blocks: usize, far: f32| -> Vec<f32> {
+            (0..blocks).flat_map(|_| {
+                let mut side: Vec<f32> = (0..128).map(|_| { phase = (phase + 440.0 / RATE as f32).fract(); (std::f32::consts::TAU * phase).sin() }).collect();
+                let mut other = side.clone();
+                travels.goes([&mut side, &mut other], far, true);
+                side
+            }).collect()
+        };
+        travels.anew(400.0);
+        plays(&mut travels, 800, 400.0);
+        travels.anew(5.0);
+        travels.sets_out = 0.0;
+        let l = plays(&mut travels, 375, 5.0);
+        let hz = l[RATE / 10..].windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f32 / 0.9;
+        let leap = l.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+        println!("back: {hz:.0} Hz, largest leap {leap:.3}");
+        assert!((hz - 440.0).abs() < 4.0 && leap < 0.062);
+        // And when she is silent, the rest still comes over while she flies off, and then it ends.
+        let mut heard = 0;
+        for n in 0..2000 {
+            let (mut a, mut b) = ([0.0; 128], [0.0; 128]);
+            travels.goes([&mut a, &mut b], 5.0 + 40.0 * n as f32 * 128.0 / RATE as f32, false);
+            heard += a.iter().filter(|v| **v != 0.0).count();
+            if travels.over() {
+                break;
+            }
+        }
+        assert!(travels.over() && (690..900).contains(&heard), "{heard}");
+    }
+
+    /// Half a kilometre off nothing is bright any more, and nothing is lost either.
+    #[test]
+    fn from_afar_a_growl_is_left_of_her() {
+        let at = |far: f32, boost: bool| {
+            let [l, _] = heard(5.0, |_, b| b.ship(&Engine { speed: 30.0, near: 1.0 / (1.0 + (far / 16.0).powi(2)), ..flies(if boost { 1.0 } else { 0.68 }, false, boost) }, 1.0));
+            let l = &l[RATE * 3..];
+            (level(l), over(l, 1500.0))
+        };
+        let (here, there, burns) = (at(5.0, false), at(150.0, false), at(400.0, true));
+        println!("5 m {here:.1?}, 150 m {there:.1?}, 400 m with the burner {burns:.1?}");
+        assert!((12.0..24.0).contains(&(here.0 - there.0)) && burns.0 > there.0 - 8.0);
+        assert!(there.0 - there.1 > here.0 - here.1 + 4.0, "the high goes first");
     }
 
     /// `ship.bass` in assets/feel.json: her weight, and nothing else.
@@ -1116,19 +1348,19 @@ mod tests {
             }
             std::fs::write(format!("target/ears/{name}.wav"), file).unwrap();
         };
-        for far in [5.0f32, 30.0, 150.0] {
+        for (far, boost) in [(5.0f32, false), (30.0, false), (150.0, false), (5.0, true), (400.0, true)] {
             // From the left to the right at 40 m/s, before one's face; past at 5 s.
             let sound = heard(10.0, |t, b| {
                 let along = (t - 5.0) * 40.0;
                 let away = along.hypot(far);
-                b.ship(&Engine { speed: 40.0, near: 1.0 / (1.0 + (away / 16.0).powi(2)), way: [along / away, 0.0, -far / away], inside: false, ..flies(0.68, false, false) }, 1.0);
+                b.ship(&Engine { speed: 40.0, near: 1.0 / (1.0 + (away / 16.0).powi(2)), way: [along / away, 0.0, -far / away], inside: false, ..flies(if boost { 1.0 } else { 0.68 }, false, boost) }, 1.0);
             });
             let at = |s: &[f32], t: f32| level(&s[((t - 0.25) * RATE as f32) as usize..((t + 0.25) * RATE as f32) as usize]);
             for t in [2.0, 4.0, 5.0, 6.0, 8.0] {
                 println!("{far} m, {t} s: left {:.1}, right {:.1}, over 1500 Hz {:.1}", at(&sound[0], t), at(&sound[1], t), over(&sound[0][((t - 0.25) * RATE as f32) as usize..((t + 0.25) * RATE as f32) as usize], 1500.0));
             }
             println!("{far} m: peak {:.2}", sound.iter().flatten().fold(0f32, |a, v| a.max(v.abs())));
-            keep(&format!("past-{far}"), &sound);
+            keep(&format!("past-{far}{}", if boost { "-burner" } else { "" }), &sound);
         }
         for (name, inside) in [("seat", true), ("outside", false)] {
             let sound = heard(20.0, |t, b| b.ship(&dives(t, inside), 1.0));

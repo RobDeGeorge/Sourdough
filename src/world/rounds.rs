@@ -72,6 +72,10 @@ struct Spot {
     /// And what they are to show in the picture, as the console's `face` has it: a feeling and how much; "rest" for none.
     #[serde(default)]
     feels: Option<(String, f32)>,
+    /// What is asked of the game there, and at which second: of the film where one is taken (before it begins, below 0: 3 seconds at
+    /// most), else since arriving; counted is from 1.5 to 3.
+    #[serde(default)]
+    asks: Vec<(f32, ToGame)>,
     /// On foot there, looking the same way: then one has a body, and is measured with it.
     #[serde(default)]
     on_foot: bool,
@@ -163,13 +167,31 @@ impl Plugin for RoundsPlugin {
             return;
         };
         app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![], filmed: 0, chase: None })
-            .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths).run_if(in_state(AppState::Playing)))
+            .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths, asks).run_if(in_state(AppState::Playing)))
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
         #[cfg(feature = "autotest")]
         app.add_systems(PreUpdate, (blows, takes).after(IntentSystems).run_if(in_state(AppState::Playing)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));
         }
+    }
+}
+
+/// Each in its turn, and once.
+fn asks(rounds: Res<Rounds>, mut ask: MessageWriter<ToGame>, mut done: Local<(usize, usize)>) {
+    let (Some(spot), Some(since)) = (rounds.spots.get(rounds.at), rounds.since) else { return };
+    if done.0 != rounds.at {
+        *done = (rounds.at, 0);
+    }
+    let gone = Instant::now().saturating_duration_since(since).as_secs_f32();
+    let second = match spot.film > 0.0 {
+        true if rounds.filmed > 0 => rounds.filmed as f32 / spot.a_second.unwrap_or(12.0),
+        true => (gone - SETTLE * 2.0).min(0.0),
+        false => gone,
+    };
+    while let Some((_, what)) = spot.asks.get(done.1).filter(|(when, _)| second >= *when) {
+        ask.write(what.clone());
+        done.1 += 1;
     }
 }
 
