@@ -211,11 +211,10 @@ impl Moves {
     pub fn advance(&mut self, m: &mut Motion, solids: &Both, ask: Ask, r: &MovesRecipe, dt: Duration) -> bool {
         let secs = dt.as_secs_f32();
         self.rested += secs;
-        self.wants = match (ask.sprint, m.ground.is_none()) {
-            (false, _) => 0.0,
-            (true, true) if ask.crouch => EARLY,
-            (true, true) => self.wants,
-            (true, false) => (self.wants - secs).max(0.0),
+        self.wants = match m.ground.is_none() {
+            true if ask.crouch => EARLY,
+            true => self.wants,
+            false => (self.wants - secs).max(0.0),
         };
         let (now, had) = (m.vel.with_y(0.0), self.had.clamp_length_max((self.had.length() - FORGETS * secs).max(0.0)));
         self.had = if now.length() >= had.length() { now } else { had };
@@ -239,20 +238,27 @@ impl Moves {
         if m.ground.is_some() {
             (self.last_wall, self.caught, self.leapt) = (None, None, false);
         }
+        // By how fast one goes and not by the key: whoever lets go of Shift a moment before Ctrl (0.24 s from a full run) slides
+        // as well, at the speed of before (note 137). A wall in between has the last word.
+        let flat = m.vel.with_y(0.0);
+        let fast = if flat.length() > r.slide_to && self.had.dot(flat) > 0.9 * self.had.length() * flat.length() { self.had.length().max(flat.length()) } else { flat.length() };
+        if !m.low && m.ground.is_some() && (ask.crouch || self.wants > 0.0) && fast >= r.slide_from {
+            let push = r.slide_push * (self.rested / r.slide_rest.max(0.01)).min(1.0);
+            m.vel = flat.normalize() * (fast + push).min(r.slide_push_to.max(fast));
+            m.crouch();
+            (self.doing, self.bent, self.wants) = (Doing::Sliding, true, 0.0);
+            return self.slide(m, solids, Ask { crouch: false, ..ask }, r, dt);
+        }
+        if !ask.sprint && m.ground.is_some() {
+            // Too slow for it on landing: no slide out of the blue once one runs again.
+            self.wants = 0.0;
+        }
         if m.low || !ask.sprint {
             // Whoever fell off an edge crouching stands up for it, if there is room.
             if m.ground.is_none() && ask.jump && ask.air && !self.leapt && m.rise(&solids.low) {
                 self.leap(m, ask, r);
             }
             return false;
-        }
-        let flat = m.vel.with_y(0.0);
-        if m.ground.is_some() && (ask.crouch || self.wants > 0.0) && flat.length() >= r.slide_from {
-            let push = r.slide_push * (self.rested / r.slide_rest.max(0.01)).min(1.0);
-            m.vel = flat.normalize() * (flat.length() + push).min(r.slide_push_to.max(flat.length()));
-            m.crouch();
-            (self.doing, self.bent, self.wants) = (Doing::Sliding, true, 0.0);
-            return self.slide(m, solids, Ask { crouch: false, ..ask }, r, dt);
         }
         // From the ground only when asked to, in the air by itself, once one no longer shoots up.
         let high = if m.ground.is_some() { r.vault } else { r.reach };
@@ -591,6 +597,39 @@ mod tests {
         let path = run(&mut world([deck]), Vec3::new(-8.0, 6.0, 0.0), 2.2, true, |m, _| (false, m.ground.is_none() && m.feet().y > 5.8));
         let lands = path.iter().position(|(m, _)| m.ground.is_some() && m.feet().y < 0.1).unwrap();
         assert!(path[lands + 2].1.sliding(), "{:?}", path[lands + 2]);
+    }
+
+    /// Shift is let go in tick `off`, Ctrl pressed in tick `ctrl`.
+    fn let_go(off: usize, ctrl: usize) -> Vec<(Motion, Moves)> {
+        world([])
+            .world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
+                let both = Both { tall: Solids { query: &query, shape: &tall, filter: &filter }, low: Solids { query: &query, shape: &short, filter: &filter } };
+                let (mut m, mut moves, r) = (Motion::standing_at(Vec3::X * -15.0), Moves::default(), MovesRecipe::default());
+                (0..10).for_each(|_| motion::advance(&mut m, &both.tall, Vec3::ZERO, false, TICK));
+                m.vel = Vec3::X * RUN;
+                let step = |i: usize| {
+                    let ask = Ask { way: Vec3::X, sprint: i < off, jump: false, crouch: i == ctrl, air: true };
+                    if !moves.advance(&mut m, &both, ask, &r, TICK) {
+                        motion::advance(&mut m, if m.low { &both.low } else { &both.tall }, Vec3::X * if ask.sprint { RUN } else { 4.6 }, false, TICK);
+                    }
+                    (m, moves)
+                };
+                (0..ctrl + 5).map(step).collect::<Vec<_>>()
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn ctrl_slides_a_moment_after_shift_and_not_from_a_walk() {
+        let ticks = |seconds: f32| (seconds / TICK.as_secs_f32()) as usize;
+        let last = |path: Vec<(Motion, Moves)>| path.last().copied().unwrap();
+        let (m, moves) = last(let_go(20, 20 + ticks(0.12)));
+        assert!(moves.sliding() && m.low && m.vel.length() > 7.5, "{m:?}");
+        assert!(last(let_go(20, 20 + ticks(0.2))).1.sliding());
+        assert!(!last(let_go(20, 20 + ticks(0.6))).1.sliding(), "that is a walk");
+        assert!(!last(let_go(0, 60)).1.sliding());
     }
 
     #[test]
