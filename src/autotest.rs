@@ -172,6 +172,8 @@ struct Hold {
     look: Option<[f32; 2]>,
     /// Take a picture at the end, and call it this.
     shot: Option<String>,
+    /// All the while so many pictures a second, as jpg: a film, with `MINDTIDE_STEADY=1` at an even pace.
+    film: f32,
     /// What she must then be on: `Air`, `Ground`, `Water`; or `Walk`: out of her.
     on: Option<String>,
     /// How high one's feet must be, within a hand.
@@ -906,6 +908,14 @@ fn drive(
         if let Some([way, up]) = hold.look {
             let (way, up) = (way.to_radians(), up.to_radians());
             intent.look_along(Vec3::new(way.cos() * up.cos(), up.sin(), way.sin() * up.cos()));
+        }
+        let nth = (run.rowing * hold.film) as u32;
+        if hold.film > 0.0
+            && nth != ((run.rowing - time.delta_secs()).max(0.0) * hold.film) as u32
+            && let Some(dir) = &run.shots
+        {
+            let shot = picture.as_ref().map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
+            commands.spawn(shot).observe(save_to_disk(format!("{dir}/{:02}-{:02}-{nth:03}.jpg", run.index, run.passed)));
         }
         if run.rowing < hold.seconds {
             return;
