@@ -276,6 +276,9 @@ pub enum Event {
     Oar { pull: bool },
 }
 
+/// From here on a guest goes before all that matters less: see [`Guest::matters`].
+pub const FIRST: f32 = 8.0;
+
 /// A sound that is made elsewhere, by a synthesizer of the game's own for instance, and heard in this world: with the same ears,
 /// the same distance and the same echoes as all others. See [`Control::guest`](crate::Control::guest).
 pub trait Guest: Send {
@@ -285,6 +288,15 @@ pub trait Guest: Send {
     fn quiet(&self) -> bool;
     /// It is too far away to be heard, or too much else is louder: so much time goes by without `render`.
     fn skipped(&mut self, _samples: usize) {}
+    /// How much work it is just now, in the unit of `Config::max_work`; one of the engine's own sounds counts as 1.
+    fn costs(&self) -> f32 {
+        1.0
+    }
+    /// How much it matters: when there is too much, it stays as if it were so many times as loud. From `FIRST` on it goes before
+    /// everything that matters less, however far off it is.
+    fn matters(&self) -> f32 {
+        1.0
+    }
 }
 
 /// A sound that can be placed in the world.
@@ -498,6 +510,12 @@ impl Voice {
 
     pub fn quiet(&self) -> bool {
         self.guest.as_ref().map_or_else(|| self.k.quiet(), |g| g.quiet())
+    }
+
+    /// What it costs, and how much it matters.
+    pub fn worth(&self) -> (f32, f32) {
+        let tidy = |v: f32| if v.is_finite() { v.max(0.0) } else { 1.0 };
+        self.guest.as_ref().map_or((1.0, 1.0), |g| (tidy(g.costs()), tidy(g.matters())))
     }
 
     /// Nobody hears this block of it.

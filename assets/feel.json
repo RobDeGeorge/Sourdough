@@ -6,11 +6,14 @@
   "ship.tips": {"now": 0.52, "least": 0, "most": 1.2, "step": 0.04, "what": "How far the horizon tips in a roll seen from behind."},
   "ship.wider": {"now": 0.157, "least": 0, "most": 0.4, "step": 0.001, "what": "How much wider one sees at full speed."},
   "ship.back": {"now": 2, "least": 0, "most": 6, "step": 0.25, "what": "Metres the eye falls back while the burner pushes."},
-  "ship.burner_loud": {"now": 1, "least": 0, "most": 2.5, "step": 0.05, "what": "How loud the burner is. 1 is as it came, 0 is silent."},
+  "ship.burner_loud": {"now": 1, "least": 0, "most": 2.5, "step": 0.05, "what": "How loud the ship's fire is, burner and all, without the bass under it. 1 is as it came, 0 is silent."},
+  "ship.bass": {"now": 1, "least": 0, "most": 2.5, "step": 0.05, "what": "How much bass the ship has: 1 is as it came, 2 is twice as strong, 0 is none."},
+  "hands.quick": {"now": 1, "least": 0.4, "most": 3, "step": 0.05, "what": "How quickly one thing goes from the hand and the next comes up. 2 is twice as fast."},
   "trees.fine": {"now": 5, "least": 0, "most": 60, "step": 0.5, "what": "Metres within which trees have their finest shape."},
   "trees.fine_large": {"now": 1.5, "least": 0, "most": 10, "step": 0.25, "what": "The same, so many metres more for each metre a tree is large."},
   "trees.middle": {"now": 16, "least": 0, "most": 150, "step": 1, "what": "Metres within which trees have their middle shape."},
   "trees.middle_large": {"now": 5.5, "least": 0, "most": 20, "step": 0.5, "what": "The same, so many metres more for each metre a tree is large."},
   "trees.each": {"now": 64, "least": 32, "most": 160, "step": 4, "what": "Metres within which each tree is a thing of its own."},
+  "trees.break_costs": {"now": 40, "least": 0, "most": 300, "step": 5, "what": "What a trunk costs the ship when it breaks: metres a second, times the square of half its thickness."},
   "trees.ahead": {"now": 1.5, "least": 0, "most": 4, "step": 0.25, "what": "Trees are ready for where one will be in so many seconds."}
 }

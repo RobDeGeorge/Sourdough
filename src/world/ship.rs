@@ -15,6 +15,7 @@ use bevy::prelude::*;
 
 use super::boat::BOAT;
 use super::grove::Growing;
+use super::felling;
 use super::timber::{self, Timber};
 use super::day::Now;
 use super::flight::{CRUISE, Craft, EDGE, FASTEST, Feels, Felt, Footing, Helm, Rest};
@@ -25,16 +26,17 @@ use super::ship_shape;
 use super::ship_wreck;
 use super::wreck::{self, Stage, Wreck};
 use super::water::Sea;
-use super::{Bubbles, Dust, Splash, Spray, Stir, pseudo_rand};
+use super::{Blow, Bubbles, By, Dust, Splash, Spray, Stir, pseudo_rand};
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
+use crate::dev::{DevList, Tool};
 use crate::feel::Feel;
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, HALF_HEIGHT, MOVABLE, Motion};
 use crate::player::{Camp, CameraSystems, EYE_HEIGHT, IntentSystems, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
-use crate::switches::{Switches, switched_on};
+use crate::switches::Switches;
 
 const MODEL: &str = "things/petrel.glb";
 
@@ -81,7 +83,7 @@ pub struct Ship {
     pub(super) stands: Craft,
     pub(super) wreck: Wreck,
     /// Knocks of this tick, metres a second and on which side, for `ship_wreck.rs`.
-    pub(super) hurts: Vec<(f32, f32)>,
+    pub(super) hurts: Vec<(f32, Vec3)>,
     /// 0 shut, 1 slid right back.
     hood: f32,
     /// How far under her the ground or the sea is.
@@ -98,17 +100,14 @@ pub struct Ship {
 
 impl Ship {
     /// For the Dev page: one stage worse, the end at once, or whole again.
-    #[allow(dead_code)]
     pub fn worse(&mut self) {
         self.wreck.worse();
     }
 
-    #[allow(dead_code)]
     pub fn blow_up(&mut self) {
         self.wreck.end();
     }
 
-    #[allow(dead_code)]
     pub fn mend(&mut self) {
         self.wreck.mend();
     }
@@ -243,20 +242,41 @@ pub struct ShipPlugin;
 
 impl Plugin for ShipPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Aboard>().init_resource::<Cabin>().init_resource::<ship_wreck::Embers>()
+        app.dev_list("The Ship", tools)
+            .init_resource::<Aboard>().init_resource::<Cabin>().init_resource::<ship_wreck::Embers>()
             .add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(PreUpdate, (hands_full, taps).after(IntentSystems).run_if(in_state(AppState::Playing)))
+            .add_systems(PreUpdate, (hands_full, taps).in_set(Tapping).after(IntentSystems).run_if(in_state(AppState::Playing)))
             .add_systems(
                 Update,
                 (
                     launch.run_if(resource_exists::<Model>),
                     (board.after(super::seats::Choosing).before(Noticing), (outlook, work_parts, cabin, report)).chain().before(CameraSystems),
-                    (light_panel, plainer),
+                    (light_panel, plainer, ship_wreck::show_once),
                 )
                     .run_if(in_state(AppState::Playing)),
             )
-            .add_systems(FixedUpdate, (fly, blow, ship_wreck::suffer.run_if(switched_on("ship_breaks")), climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (fly, blow, ship_wreck::suffer.run_if(suffers), climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
     }
+}
+
+/// Switched off while she lies in pieces, she still comes home first.
+fn suffers(switches: Res<Switches>, ships: Query<&Ship>) -> bool {
+    switches.on("ship_breaks") || ships.iter().any(|s| s.wreck.returns() > 0.0)
+}
+
+fn tools(_: &World) -> Vec<Tool> {
+    fn to_her(world: &mut World, what: fn(&mut Ship)) {
+        let mut switches = world.resource_mut::<Switches>();
+        if !switches.on("ship_breaks") {
+            switches.turn("ship_breaks");
+        }
+        world.query::<&mut Ship>().iter_mut(world).for_each(|mut ship| what(&mut ship));
+    }
+    vec![
+        Tool::button("Damage Her One Stage", "Marks, then smoke, then flames, then five seconds to get out. Turns on the switch for damage.", |w| to_her(w, Ship::worse)),
+        Tool::button("Blow Her Up", "At once, without a warning. Whoever sits in her is thrown clear, and she is back in half a minute.", |w| to_her(w, Ship::blow_up)),
+        Tool::button("Make Her Whole", "Everything mended. In pieces, she stands on the beach again.", |w| to_her(w, Ship::mend)),
+    ]
 }
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, assets: Res<AssetServer>, mut aboard: ResMut<Aboard>, mut camp: ResMut<Camp>, mut outlook: ResMut<Outlook>) {
@@ -342,6 +362,9 @@ fn launch(
         .id();
     // What of her is solid is gathered part by part: `ship_shape.rs`.
     let mut torn: [(Vec<ship_wreck::Look>, Vec<Vec3>); ship_wreck::CUT + 2] = default();
+    // Her skin, near by and from further off, for the marks of blows.
+    let mut skins: [ship_wreck::Skin; 2] = default();
+    let skinned: Vec<_> = ["Petrel_Hull", "Petrel_Cream", "Petrel_Ink"].iter().filter_map(|n| gltf.named_materials.get(*n)).map(|h| h.id()).collect();
     let mut scorched: HashMap<AssetId<Painted>, Handle<Painted>> = default();
     let mut todo: Vec<(Entity, Handle<GltfNode>)> = root.children.iter().map(|c| (ship, c.clone())).collect();
     while let Some((parent, handle)) = todo.pop() {
@@ -388,6 +411,9 @@ fn launch(
                 continue;
             }
             let Some(paint) = look.and_then(|id| paints.get(&id)) else { continue };
+            if matches!(name, "Ship_Hull" | "Ship_Plain_Hull") && look.is_some_and(|id| skinned.contains(&id)) && let Some(mesh) = meshes.get(&part.mesh) {
+                skins[usize::from(name == "Ship_Plain_Hull")].extend(ship_wreck::skin(mesh));
+            }
             if name == "Ship_Plain_Hull" || pod.is_some() {
                 let black = scorched.entry(paint.id()).or_insert_with(|| {
                     let mut burnt = painted.get(paint).cloned().expect("her own paint");
@@ -444,6 +470,30 @@ fn launch(
         todo.extend(node.children.iter().map(|c| (object, c.clone())));
     }
     ship_wreck::flash(&mut commands);
+    let scars: [Handle<Painted>; 4] = std::array::from_fn(|i| {
+        let base = StandardMaterial {
+            base_color_texture: Some(assets.load(format!("textures/ship_scar_{i}.png"))),
+            perceptual_roughness: 0.75,
+            alpha_mode: AlphaMode::Blend,
+            depth_bias: 8.0,
+            fog_enabled: false,
+            ..default()
+        };
+        painted.add(Painted { base, extension: PaintedLight::new(&area, Kind::Plain) })
+    });
+    for spot in 0..ship_wreck::MARKS {
+        let (Some((at, near)), Some((_, far))) = (ship_wreck::mark(&skins[0], spot, 0.004), ship_wreck::mark(&skins[1], spot, 0.012)) else {
+            warn!("the ship: no skin for mark {spot}, her model has changed");
+            continue;
+        };
+        let paint = &scars[(spot * 3 + spot / 4) % scars.len()];
+        let mark = commands.spawn((Name::new("Ship_Mark"), ship_wreck::Mark(at), Transform::default(), Visibility::Hidden, ChildOf(ship))).id();
+        for (mesh, seen, shown) in [(near, Seen(0.0, PLAINER), Visibility::Inherited), (far, Seen(PLAINER, f32::MAX), Visibility::Hidden)] {
+            let mesh = meshes.add(mesh);
+            ship_wreck::once(&mut commands, mesh.clone(), paint.clone());
+            commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint.clone()), Transform::default(), seen, shown, NotShadowCaster, ChildOf(mark)));
+        }
+    }
     for (looks, points) in torn {
         if !points.is_empty() {
             ship_wreck::make(&mut commands, looks, points);
@@ -505,6 +555,10 @@ fn hands_full(mut intent: ResMut<PlayerIntent>, mode: Single<&MoveMode, With<Pla
     }
 }
 
+/// Where taps are told from holding. Who steers in place of the keys must have done so before, or nobody hears it.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Tapping;
+
 /// Left or right twice, so quickly, is a barrel roll. Held, these keys turn her: what the taps turned is taken back.
 const TWICE: f32 = 0.32;
 
@@ -553,6 +607,11 @@ fn board(
         // Not from under somebody, nor away from somebody she carried out there.
         let stays = *mode == MoveMode::Ride || beyond(motion.pos);
         for (_, mut ship, _) in ships.iter_mut().filter(|_| !stays) {
+            if ship.wreck.returns() > 0.0 {
+                // In pieces: `suffer` sets her up whole.
+                ship.wreck.mend();
+                continue;
+            }
             let (place, heading) = ship.home;
             ship.craft = Craft::resting(place, heading);
         }
@@ -631,6 +690,9 @@ fn board(
     }
 }
 
+/// Metres a second from which others hear that she ran into something: she can settle beside a barrel and leave it whole.
+const TELLS: f32 = 1.5;
+
 fn fly(
     time: Res<Time>,
     (mut aboard, switches, feel): (ResMut<Aboard>, Res<Switches>, Option<Res<Feel>>),
@@ -639,9 +701,9 @@ fn fly(
     sea: Sea,
     player: Single<(Entity, &Motion), With<Player>>,
     mut ships: Query<(Entity, &mut Ship, &mut Transform)>,
-    (mut splashes, mut sprays, mut bubbles, mut dusts, mut ui): (MessageWriter<Splash>, MessageWriter<Spray>, MessageWriter<Bubbles>, MessageWriter<Dust>, MessageWriter<ToUi>),
+    (mut splashes, mut sprays, mut bubbles, mut dusts, mut ui, mut blows): (MessageWriter<Splash>, MessageWriter<Spray>, MessageWriter<Bubbles>, MessageWriter<Dust>, MessageWriter<ToUi>, MessageWriter<Blow>),
     area: Res<CurrentArea>,
-    (grown, trees): (Option<Res<Growing>>, Query<(&Timber, &GlobalTransform)>),
+    (mut grown, trees, mut rammed): (Option<ResMut<Growing>>, Query<(Entity, &Timber, &GlobalTransform)>, MessageWriter<felling::Rammed>),
 ) {
     let (me, body) = *player;
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -677,10 +739,17 @@ fn fly(
         let near = 1.0 / (1.0 + (ship.craft.pos.distance(body.pos) / 14.0).powi(2));
 
         if matches!(ship.craft.footing, Footing::Air | Footing::Under) {
-            let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
+            // Trunks that cannot hold her give way, before anything of them is in her way.
+            let by = feel.as_ref().map_or(felling::COSTS, |f| f.get("trees.break_costs", felling::COSTS));
+            let through = grown.as_mut().map_or(vec![], |g| felling::ram(&mut ship.craft, came, g, by, &mut rammed));
+            let broken: Vec<Entity> = grown.iter().flat_map(|g| g.solid_of_broken()).chain([me]).collect();
+            let filter = SpatialQueryFilter::from_excluded_entities(broken).with_mask(LayerMask::DEFAULT);
             let core = ship.craft.pos + Vec3::Y * 0.7;
             let turn = ship.craft.attitude();
-            let mut hard = 0.0f32;
+            let mut hard = through.iter().map(|t| t.0).fold(0.0f32, f32::max);
+            ship.hurts.extend(through);
+            // What she runs into feels it as well: the hardest of this tick. A trunk that gives way is broken already.
+            let mut blow: Option<Blow> = None;
             for (place, wide) in BODY {
                 let to = ship.craft.pos + turn * place - core;
                 let (far, feeler) = (to.length() + wide, 0.22);
@@ -691,7 +760,11 @@ fn fly(
                     // The keel stands on things; `footing` sees to that.
                     if deep > 0.0 && !(place.y < 0.1 && hit.normal1.y > 0.7) {
                         let knock = ship.craft.bump(hit.normal1, deep * 0.35);
-                        ship.hurts.push((knock, if place.x == 0.0 { -(turn.inverse() * hit.normal1).x } else { place.x }));
+                        let into = -(turn.inverse() * hit.normal1);
+                        ship.hurts.push((knock, if place.x == 0.0 { place + into * wide } else { place }));
+                        if knock > hard.max(TELLS) {
+                            blow = Some(Blow { at: hit.point1, push: -hit.normal1 * knock * ship_wreck::WEIGHS, wide: 1.5, by: By::Ship, on: Some(hit.entity) });
+                        }
                         hard = hard.max(knock);
                     }
                 }
@@ -699,16 +772,26 @@ fn fly(
             // What grows on the land, and the trees that came with the scene.
             let (round, reach) = (ship.craft.pos, timber::REACH + 1.0);
             let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).collect();
-            for (tree, at) in &trees {
-                if at.translation().distance(round) < 30.0 {
+            for (own, tree, at) in &trees {
+                // Those that can break came with the grown ones.
+                if !grown.as_ref().is_some_and(|g| g.has(own)) && at.translation().distance(round) < 30.0 {
                     wood.extend(tree.near(&at.compute_transform(), round, reach));
                 }
             }
+            let on = ship.craft.vel.normalize_or_zero();
             let struck = timber::stop(&mut ship.craft, came, &wood);
-            if struck > 1.2 {
-                info!("ship: against wood at {:.1}, {struck:.1} m/s", ship.craft.pos);
+            if struck > hard.max(TELLS) {
+                blow = Some(Blow { at: ship.craft.pos + on * 2.0, push: on * struck * ship_wreck::WEIGHS, wide: 2.5, by: By::Ship, on: None });
             }
-            ship.hurts.push((struck, 0.0));
+            if let Some(blow) = blow {
+                blows.write(blow);
+            }
+            if struck > 1.2 {
+                let own = trees.iter().filter(|(e, _, at)| at.translation().distance(ship.craft.pos) < 14.0 && !grown.as_ref().is_some_and(|g| g.has(*e))).map(|(e, tree, at)| (e, at.translation(), tree.foot(), tree.near(&at.compute_transform(), ship.craft.pos, 4.0).count())).collect::<Vec<_>>();
+                info!("ship: against wood at {:.1}, {struck:.1} m/s; own {own:?}; grown {:?}", ship.craft.pos, grown.as_ref().map(|g| g.about(ship.craft.pos, 5.0)));
+            }
+            // At her bow, on neither side.
+            ship.hurts.push((struck, Vec3::NEG_Z * 3.0));
             hard = hard.max(struck);
             if hard > 1.2 {
                 ship.shaken = (hard * 0.12).min(1.0);
@@ -1136,8 +1219,10 @@ fn report(
         aboard: mine,
         inside: mine && view.behind < 1.0,
         boost: c.boost && !*quiet,
-        louder: feel.map_or(1.0, |f| f.get("ship.burner_loud", 1.0)) - 1.0,
+        louder: feel.as_ref().map_or(1.0, |f| f.get("ship.burner_loud", 1.0)) - 1.0,
+        deep: feel.as_ref().map_or(1.0, |f| f.get("ship.bass", 1.0)) - 1.0,
         throttle: if mine { intent.travel.z } else { 0.0 },
         roll: c.whirl(),
+        under: c.footing == Footing::Under,
     });
 }
