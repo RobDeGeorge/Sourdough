@@ -280,7 +280,7 @@ fn sees(space: &SpatialQuery, from: Vec3, to: Vec3, whom: Entity, filter: &Spati
 
 fn fight(
     mut commands: Commands,
-    (time, feel, kit, rising, switches): (Res<Time>, Res<Feel>, Res<shots::Kit>, Res<Rising>, Res<Switches>),
+    (time, feel, kit, mut rising, switches): (Res<Time>, Res<Feel>, Res<shots::Kit>, ResMut<Rising>, Res<Switches>),
     (mut since, mut risen): (ResMut<Since>, Local<f32>),
     mut downs: MessageReader<Down>,
     space: SpatialQuery,
@@ -294,11 +294,14 @@ fn fight(
     let (me, motion, mode, health) = *player;
     let dt = time.delta_secs();
     since.0 += dt;
+    // Whoever has just gone down has peace, wherever they wake up: the lever goes up too, or they would be shot at again and again.
+    let over = downs.read().count() > 0;
+    if over && rising.0 {
+        rising.0 = false;
+    }
     // Told to be peaceful again, they are so at once.
     let calmed = !rising.0 && *risen > 0.0;
     *risen = if rising.0 { *risen + dt } else { 0.0 };
-    // Whoever has just gone down has peace, wherever they wake up.
-    let over = downs.read().count() > 0;
     let there = *mode != MoveMode::Fly && health.is_none_or(|h| !h.spared);
     let (warns, rests) = (feel.get("robots.warns", 0.4), feel.get("robots.rests", 2.0));
     let mut up = robots.iter().filter(|(r, _)| r.fight.arm_is_up()).count();
