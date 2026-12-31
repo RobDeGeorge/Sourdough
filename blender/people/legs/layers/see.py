@@ -26,7 +26,9 @@ def islands(who,names):
         size=np.bincount(lab.ravel())[1:]
         for i in range(1,k+1):
             if size[i-1]==size.max() or size[i-1]>.25*size.max(): continue
-            m=lab==i; e=ni.binary_dilation(m,np.ones((3,3)))&~m; v=who[e]
+            m=lab==i
+            if m[0].any() or m[-1].any() or m[:,0].any() or m[:,-1].any(): continue   # cut off by the frame, not a patch
+            e=ni.binary_dilation(m,np.ones((3,3)))&~m; v=who[e]
             if len(v) and (v>=0).mean()>.97: bad+=int(size[i-1]); spots|=m
     return bad,spots
 if __name__=='__main__':

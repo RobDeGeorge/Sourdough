@@ -34,6 +34,12 @@ def under(name,new,drop):
         l=q.get('children',q.get('nodes',[]))
         if old in l: l.append(me)
     print(new,'shape',len(G['meshes'])-1,'triangles',len(drop),'->',len(stay))
+# The shirt under a waistcoat ends 25 mm above the waistcoat's hem, all round: its tail hung out in tatters.
+def tail():
+    w=M['Top_Waistcoat']['POSITION']; x=M['Top_Shirt_Under']; P=x['POSITION']; sleeve=np.isin(x['JOINTS_0'],ARMS)*x['WEIGHTS_0']; way=lambda p:((np.arctan2(p[:,0],p[:,2]+.0)/(2*np.pi)%1)*36).astype(int)%36
+    hem=np.array([w[way(w)==k][:,1].min() if (way(w)==k).any() else np.nan for k in range(36)]); hem=np.where(np.isnan(hem),np.nanmax(hem),hem); hem=np.max([np.roll(hem,k) for k in(-1,0,1)],0); low=(P[:,1]<hem[way(P)]+.025)&(sleeve.sum(1)<.02); drop=low[x['F']].any(1); print('waistcoat hem',hem.min().round(3),hem.max().round(3),'shirt tail',P[sleeve.sum(1)<.02,1].min().round(3),'triangles out',drop.sum(),'of',len(drop))
+    pr=G['meshes'][num['Top_Shirt_Under']]['primitives'][0]; a=G['accessors'][pr['indices']]; v=G['bufferViews'][a['bufferView']]; t={5123:'<u2',5125:'<u4'}[a['componentType']]; z=x['F'][~drop].astype(t).tobytes(); at=v.get('byteOffset',0)+a.get('byteOffset',0); assert sum(q.get('bufferView')==a['bufferView'] for q in G['accessors'])==1; body[at:at+len(z)]=z; a['count']=int((~drop).sum()*3); v['byteLength']=len(z); a.pop('min',0); a.pop('max',0)
+tail()
 for l in ('Bottom_Oilskin','Bottom_Work'): under(l,l+'_Under',np.all([hidden(l,(t,),.06) for t in TOPS],0))
 under('Feet_SeaBoot','Feet_SeaBoot_Under',hidden('Feet_SeaBoot',('Bottom_Oilskin',),.08)); under('Feet_Laced','Feet_Laced_Under',hidden('Feet_Laced',('Bottom_Oilskin',),.06)&hidden('Feet_Laced',('Bottom_Work','Bottom_Work_Cuffs'),.06))
 G['buffers'][0]['byteLength']=len(body); js=json.dumps(G,separators=(',',':')).encode(); js+=b' '*(-len(js)%4); body.extend(b'\0'*(-len(body)%4)); open(sys.argv[2],'wb').write(struct.pack('<4sII',b'glTF',2,28+len(js)+len(body))+struct.pack('<I4s',len(js),b'JSON')+js+struct.pack('<I4s',len(body),b'BIN\0')+bytes(body))
