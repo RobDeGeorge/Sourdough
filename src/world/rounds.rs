@@ -102,6 +102,27 @@ struct Spot {
     #[cfg(feature = "autotest")]
     #[serde(default)]
     eye: Option<String>,
+    /// Seen from outside, so many metres off, so many degrees round to the right of straight ahead, and so many up. Only in the
+    /// walking program.
+    #[cfg(feature = "autotest")]
+    #[serde(default)]
+    outside: Option<[f32; 3]>,
+    /// One crouches there. Only in the walking program.
+    #[cfg(feature = "autotest")]
+    #[serde(default)]
+    crouches: bool,
+    /// In the film, sprint through these places one after the other, looking to the next, and press there "jump", "crouch" or "".
+    /// Only in the walking program.
+    #[cfg(feature = "autotest")]
+    #[serde(default)]
+    runs: Vec<([f32; 2], String)>,
+    /// So many seconds one stands there first, until the body has come; pictures are kept only from shortly before that.
+    #[serde(default)]
+    after: f32,
+    /// Seen from outside by an eye that stands still: where it is, and where it looks. Only in the walking program.
+    #[cfg(feature = "autotest")]
+    #[serde(default)]
+    fixed: Option<[[f32; 3]; 2]>,
     /// In the film, hold the left button from this second to that one.
     #[serde(default)]
     holds: Option<[f32; 2]>,
@@ -276,6 +297,9 @@ fn body(
     mut eye: ResMut<crate::state::Eye>,
     mut harm: MessageWriter<crate::health::Harm>,
     mut done: Local<[Option<usize>; 2]>,
+    stands: Query<&crate::player::motion::Motion>,
+    mut asked: Local<f32>,
+    mut ran: Local<(usize, usize)>,
 ) {
     use crate::state::Eye;
     let Some(spot) = rounds.spots.get(rounds.at).filter(|_| rounds.since.is_some()) else { return };
@@ -286,10 +310,40 @@ fn body(
             _ => Eye::Own,
         });
     }
+    if rounds.spots.iter().any(|s| s.outside.is_some() || s.fixed.is_some())
+        && let Ok(mut outside) = super::body::OUTSIDE.lock()
+    {
+        // One that stands still counts as outside too, wherever it is.
+        *outside = spot.outside.or(spot.fixed.map(|_| [4.0, 0.0, 0.0])).map(|[far, round, up]| [far, round, up, f32::MAX]);
+    }
+    if rounds.spots.iter().any(|s| s.fixed.is_some())
+        && let Ok(mut fixed) = super::body::FIXED.lock()
+    {
+        *fixed = spot.fixed.map(|two| two.map(Vec3::from));
+    }
+    // The key goes down and up again: asked for twice a second until it is so.
+    let since = rounds.since.map_or(0.0, |since| Instant::now().saturating_duration_since(since).as_secs_f32());
+    if rounds.spots.iter().any(|s| s.crouches) && since > 0.5 && (since - *asked).abs() > 0.5 && stands.iter().any(|m| m.low != spot.crouches) {
+        *asked = since;
+        intent.crouch = true;
+    }
     if rounds.filmed == 0 {
         return;
     }
     let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
+    if ran.0 != rounds.at {
+        *ran = (rounds.at, 0);
+    }
+    if let (Some((to, key)), Some(me)) = (spot.runs.get(ran.1).filter(|_| second >= spot.after), stands.iter().next()) {
+        intent.look_towards(me.pos, Vec3::new(to[0], me.pos.y, to[1]));
+        intent.travel = Vec3::Z;
+        intent.sprint = true;
+        if Vec2::from(*to).distance(me.pos.xz()) < 0.45 {
+            intent.jump |= key == "jump";
+            intent.crouch |= key == "crouch";
+            ran.1 += 1;
+        }
+    }
     if spot.grabs.is_some_and(|at| second >= at) && done[0].replace(rounds.at) != Some(rounds.at) {
         intent.grab = true;
     }
@@ -524,8 +578,10 @@ fn go_round(
         if at >= rounds.filmed as f32 / rate
             && let Ok(dir) = std::env::var("MINDTIDE_SHOTS")
         {
-            let shot = picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
-            commands.spawn(shot).observe(save_to_disk(format!("{dir}/{name}-{:03}.{kind}", rounds.filmed)));
+            if at >= spot.after - 0.3 {
+                let shot = picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
+                commands.spawn(shot).observe(save_to_disk(format!("{dir}/{name}-{:03}.{kind}", rounds.filmed)));
+            }
             rounds.filmed += 1;
         }
         if at > long {
