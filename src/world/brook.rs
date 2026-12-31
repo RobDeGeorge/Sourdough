@@ -623,7 +623,7 @@ pub struct BrookPlugin;
 
 impl Plugin for BrookPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<BrookMaterial>::default())
+        app.add_plugins(crate::ready::PaintPlugin::<BrookMaterial>::default())
             .init_resource::<Ponds>()
             .add_systems(OnEnter(AppState::Loading), |mut ponds: ResMut<Ponds>| *ponds = default())
             // Until one plays both lie there, so that the card's programs for both are made while the loader waits.

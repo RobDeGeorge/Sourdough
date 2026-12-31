@@ -151,7 +151,7 @@ pub struct SmokePlugin;
 impl Plugin for SmokePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Airborne>()
-            .add_plugins(MaterialPlugin::<SmokeMaterial>::default())
+            .add_plugins(crate::ready::PaintPlugin::<SmokeMaterial>::default())
             .add_systems(OnEnter(AppState::Building), clear_air)
             .add_systems(Update, (tint.run_if(resource_exists::<Now>), take_up, splash, fizz, billow, dust, shower, drift, mix, deflect, flit, draw).chain());
     }
