@@ -1,26 +1,26 @@
 //! The robots shoot back (note 128). Peaceful until struck, or until all are told to on the Dev page. Then the right arm comes
 //! up and follows whoever plays, stands still while the muzzle glows, and lets go of a bolt that flies where one stood when the
-//! glow began: a step aside is enough. Nothing here throws dice but for a small scatter. Switch `robots_shoot`.
+//! glow began: a step aside is enough. The first and every second one go past on purpose. Nothing here throws dice but for a small scatter. Switch `robots_shoot`.
 
 use avian3d::prelude::*;
+use bevy::camera::visibility::VisibilityRange;
+use bevy::gltf::{Gltf, GltfMesh};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::{Belongs, CHEST, Hold, Robot};
-use crate::area::{CurrentArea, InArea};
 use crate::dev::{DevList, Tool};
 use crate::feel::Feel;
-use crate::health::{Down, Harm, Health, Kind};
+use crate::health::{Down, Health};
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::Motion;
 use crate::player::{MoveMode, Player, PlayerCamera};
 use crate::state::AppState;
 use crate::switches::{Switches, switched_on};
 use crate::world::hearing::{happens, of_a_gun};
-use crate::world::layers::Layer;
 use crate::world::painted::Painted;
-use crate::world::see_through::Portals;
-use crate::world::{Blow, Burst, By, in_hand, rifle};
+use crate::world::shots::{Faces, Lit, Sort};
+use crate::world::{rifle, shots};
 
 /// The right arm: shoulder, elbow, hand.
 pub(super) const ARM: [usize; 3] = [12, 13, 14];
@@ -35,13 +35,16 @@ const REACH: f32 = 40.0;
 /// So many at most have the arm up, and so many seconds lie between two shots.
 const AT_ONCE: usize = 3;
 const BETWEEN: f32 = 0.4;
+/// Seconds after all were told to, before the first of them stirs.
+pub(super) const WARNED: f32 = 2.0;
 /// Radians the bolt goes astray at most.
 const ASTRAY: f32 = 0.026;
-/// From the hand's joint to the muzzle, and how long a bolt is.
+/// Metres by which one goes past that is meant to.
+const BESIDE: f32 = 0.9;
+/// From the hand's joint to the muzzle.
 const MUZZLE: f32 = 0.42;
-const LONG: f32 = 0.7;
-/// Newton seconds: it knocks a bottle down and breaks no barrel.
-const PUSH: f32 = 5.0;
+/// Metres from which the pistol cannot be made out.
+const FAR: f32 = 45.0;
 const RED: LinearRgba = LinearRgba::rgb(1.0, 0.10, 0.045);
 
 /// How one shot goes on, each with the seconds it has lasted.
@@ -63,17 +66,34 @@ pub(super) struct Fight {
     raised: f32,
     /// What it points at, in the world.
     at: Vec3,
+    /// Shots since it woke.
+    shots: u32,
 }
 
 impl Default for Fight {
     fn default() -> Self {
-        Self { angry: 0.0, does: Does::Rests(0.0, 0.3), raised: 0.0, at: Vec3::ZERO }
+        Self { angry: 0.0, does: Does::Rests(0.0, 0.3), raised: 0.0, at: Vec3::ZERO, shots: 0 }
     }
 }
 
 impl Fight {
     pub(super) fn struck(&mut self) {
+        if self.angry <= 0.0 {
+            self.shots = 0;
+        }
         self.angry = ANGRY;
+    }
+
+    /// Where the next bolt goes, `side` being -1 or 1. The first after it woke and every second one from then on go past on
+    /// purpose, near enough to be seen and heard.
+    fn next(&mut self, muzzle: Vec3, side: f32, astray: Vec3) -> Vec3 {
+        self.shots += 1;
+        let way = (self.at - muzzle).normalize_or_zero();
+        if self.shots % 2 == 1 {
+            (self.at + way.cross(Vec3::Y).normalize_or(Vec3::X) * side * BESIDE - muzzle).normalize_or_zero()
+        } else {
+            way + astray
+        }
     }
 
     pub(super) fn awake(&self) -> bool {
@@ -154,14 +174,18 @@ pub struct Rising(pub bool);
 #[derive(Resource, Default)]
 struct Since(f32);
 
+/// The robots' own iron, from their file (`stand`): the pistol's file has no paint.
 #[derive(Resource)]
-struct Kit {
-    rod: Handle<Mesh>,
-    ball: Handle<Mesh>,
-    block: Handle<Mesh>,
-    core: Handle<StandardMaterial>,
+pub(super) struct Iron(pub Handle<Painted>);
+
+/// Made with the robots' toolkit, `models/robot-pistol/pistol.py`: +y runs to the muzzle, +z is its upper side.
+const PISTOL: &str = "things/robot-pistol.glb";
+
+#[derive(Resource)]
+struct Pistol {
+    file: Handle<Gltf>,
     halo: Handle<StandardMaterial>,
-    dark: Handle<Painted>,
+    core: Handle<StandardMaterial>,
 }
 
 /// What its pistol glows with.
@@ -172,14 +196,6 @@ struct Armed {
 
 #[derive(Component)]
 struct Glow;
-
-#[derive(Component)]
-struct Bolt {
-    way: Vec3,
-    left: f32,
-    /// Everything but whoever shot it.
-    meets: SpatialQueryFilter,
-}
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Rising>()
@@ -197,8 +213,8 @@ pub(super) fn plugin(app: &mut App) {
         })
         .add_systems(OnEnter(AppState::Building), kit)
         .add_systems(Update, asked)
-        .add_systems(Update, (arm, fly).run_if(in_state(AppState::Playing)).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Kit>))
-        .add_systems(FixedUpdate, fight.after(super::hit).before(super::step).run_if(in_state(AppState::Playing)).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Kit>));
+        .add_systems(Update, arm.run_if(in_state(AppState::Playing)).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Pistol>))
+        .add_systems(FixedUpdate, fight.after(super::hit).before(super::step).run_if(in_state(AppState::Playing)).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Pistol>));
 }
 
 fn asked(mut asks: MessageReader<ToGame>, mut rising: ResMut<Rising>) {
@@ -207,39 +223,45 @@ fn asked(mut asks: MessageReader<ToGame>, mut rising: ResMut<Rising>) {
     }
 }
 
-fn kit(mut commands: Commands, area: Res<CurrentArea>, mut meshes: ResMut<Assets<Mesh>>, mut looks: ResMut<Assets<StandardMaterial>>, mut painted: ResMut<Assets<Painted>>) {
-    let mut light = |colour: LinearRgba, bright: f32| {
-        looks.add(StandardMaterial { base_color: Color::BLACK, emissive: colour * bright, emissive_exposure_weight: 1.0, alpha_mode: AlphaMode::Add, fog_enabled: false, ..default() })
-    };
-    commands.insert_resource(Kit {
-        rod: meshes.add(Capsule3d::new(1.0, 1.0)),
-        ball: meshes.add(Sphere::new(1.0)),
-        block: meshes.add(Cuboid::new(0.055, 0.34, 0.075)),
-        core: light(LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0),
-        halo: light(RED, 3_000.0),
-        dark: painted.add(in_hand::dark_wood(&area)),
+fn kit(mut commands: Commands, assets: Res<AssetServer>, mut looks: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+    commands.insert_resource(Pistol {
+        file: assets.load(PISTOL),
+        halo: looks.add(shots::glow_paint(&mut images, RED, 6_000.0)),
+        core: looks.add(shots::glow_paint(&mut images, LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0)),
     });
 }
 
-/// A plain block for now, along the arm, and at its end what glows: round, so that it is seen from every side, and with a light
-/// of its own for the dark.
-fn arm(mut commands: Commands, kit: Res<Kit>, new: Query<(Entity, &Robot), Without<Armed>>) {
+/// How it lies in the claw: its muzzle along the arm, its sight to the front, which is above once the arm points.
+fn lies(along: Vec3) -> Quat {
+    let up = Vec3::NEG_Z.reject_from_normalized(along).normalize_or(Vec3::Y);
+    Quat::from_mat3(&Mat3::from_cols(along.cross(up), along, up))
+}
+
+/// The pistol along the arm, and at its end what glows: it turns its face to the eye, so that it is seen from every side,
+/// and the nearest one lights up the dark.
+fn arm(mut commands: Commands, kit: Res<Pistol>, iron: Option<Res<Iron>>, shots: Res<shots::Kit>, (gltfs, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfMesh>>), new: Query<(Entity, &Robot), Without<Armed>>) {
+    let (Some(iron), Some(file)) = (iron, gltfs.get(&kit.file)) else { return };
+    let mesh = |name: &str| file.named_meshes.get(name).and_then(|m| shapes.get(m)).and_then(|m| m.primitives.first()).map(|p| p.mesh.clone());
     for (robot, its) in &new {
         let along = its.hangs();
-        let turn = Quat::from_rotation_arc(Vec3::Y, along);
         let hand = its.parts[ARM[2]].body;
-        commands.spawn((Name::new("Robot_Pistol"), Mesh3d(kit.block.clone()), MeshMaterial3d(kit.dark.clone()), Transform::from_translation(along * (MUZZLE - 0.19)).with_rotation(turn), ChildOf(hand)));
+        for (name, seen) in [("Pistol", VisibilityRange::abrupt(0.0, super::PLAIN)), ("Pistol_Far", VisibilityRange::abrupt(super::PLAIN, FAR))] {
+            if let Some(mesh) = mesh(name) {
+                commands.spawn((Name::new("Robot_Pistol"), Mesh3d(mesh), MeshMaterial3d(iron.0.clone()), Transform::from_rotation(lies(along)), seen, ChildOf(hand)));
+            }
+        }
         let glow = commands
             .spawn((
                 Glow,
                 Transform::from_translation(along * MUZZLE).with_scale(Vec3::splat(0.01)),
                 Visibility::Hidden,
-                PointLight { color: RED.into(), intensity: 0.0, range: 7.0, radius: 0.05, shadow_maps_enabled: false, ..default() },
+                Lit { sort: Sort::Muzzle, colour: RED, lumens: 0.0 },
                 ChildOf(hand),
             ))
             .with_children(|on| {
-                on.spawn((Mesh3d(kit.ball.clone()), MeshMaterial3d(kit.core.clone()), Transform::from_scale(Vec3::splat(0.4)), NotShadowCaster));
-                on.spawn((Mesh3d(kit.ball.clone()), MeshMaterial3d(kit.halo.clone()), Transform::IDENTITY, NotShadowCaster));
+                for (paint, wide) in [(&kit.core, 1.6), (&kit.halo, 4.0)] {
+                    on.spawn((Faces::Round, Mesh3d(shots.sheet.clone()), MeshMaterial3d(paint.clone()), Transform::from_scale(Vec3::new(wide, wide, 1.0)), NotShadowCaster));
+                }
             })
             .id();
         commands.entity(robot).insert(Armed { glow });
@@ -254,20 +276,23 @@ fn sees(space: &SpatialQuery, from: Vec3, to: Vec3, whom: Entity, filter: &Spati
 
 fn fight(
     mut commands: Commands,
-    (time, feel, kit, rising, switches): (Res<Time>, Res<Feel>, Res<Kit>, Res<Rising>, Res<Switches>),
-    mut since: ResMut<Since>,
+    (time, feel, kit, rising, switches): (Res<Time>, Res<Feel>, Res<shots::Kit>, Res<Rising>, Res<Switches>),
+    (mut since, mut risen): (ResMut<Since>, Local<f32>),
     mut downs: MessageReader<Down>,
     space: SpatialQuery,
     player: Single<(Entity, &Motion, &MoveMode, Option<&Health>), With<Player>>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Belongs>, Without<Glow>)>,
     bodies: Query<&Transform, (With<Belongs>, Without<Glow>)>,
     mut robots: Query<(&mut Robot, &Armed)>,
-    mut glows: Query<(&mut Transform, &mut Visibility, &mut PointLight), With<Glow>>,
+    mut glows: Query<(&mut Transform, &mut Visibility, &mut Lit), With<Glow>>,
     mut ui: MessageWriter<ToUi>,
 ) {
     let (me, motion, mode, health) = *player;
     let dt = time.delta_secs();
     since.0 += dt;
+    // Told to be peaceful again, they are so at once.
+    let calmed = !rising.0 && *risen > 0.0;
+    *risen = if rising.0 { *risen + dt } else { 0.0 };
     // Whoever has just gone down has peace, wherever they wake up.
     let over = downs.read().count() > 0;
     let there = *mode != MoveMode::Fly && health.is_none_or(|h| !h.spared);
@@ -276,10 +301,10 @@ fn fight(
     for (mut robot, armed) in &mut robots {
         let robot = &mut *robot;
         let far = robot.stands.translation.distance(motion.pos);
-        if over || far > REACH {
+        if over || calmed || far > REACH {
             robot.fight.angry = 0.0;
-        } else if rising.0 {
-            robot.fight.angry = ANGRY;
+        } else if *risen > WARNED {
+            robot.fight.struck();
         }
         if !robot.fight.awake() {
             continue;
@@ -295,22 +320,31 @@ fn fight(
             // To raise the arm there must be room among them; to warn, some time since the last.
             let may = if robot.fight.arm_is_up() { since.0 >= BETWEEN } else { up < AT_ONCE };
             let rest = rests * (0.75 + 0.5 * robot.rand());
-            shoots = robot.fight.go_on(dt, seen, may, warns, rest);
+            // Stiff with cold, all of it takes longer: arm, aim and warning.
+            shoots = robot.fight.go_on(dt * robot.quick(), seen, may, warns, rest);
             match (had, robot.fight.does) {
                 (Does::Rests(..), Does::Lifts(_)) => {
                     up += 1;
                     // Heard before it is seen.
                     ui.write(happens(&camera, "joint", shoulder, 0.6, 9.0));
                 }
-                (Does::Aims(_), Does::Warns(_)) => since.0 = 0.0,
+                (Does::Aims(_), Does::Warns(_)) => {
+                    since.0 = 0.0;
+                    // It fills, for as long as it glows.
+                    let muzzle = bodies.get(robot.parts[ARM[2]].body).map_or(shoulder, |hand| hand.transform_point(robot.hangs() * MUZZLE));
+                    ui.write(happens(&camera, "robot_charge", muzzle, 1.0, 16.0));
+                }
                 _ => {}
             }
             if shoots && let Ok(hand) = bodies.get(robot.parts[ARM[2]].body) {
                 let muzzle = hand.transform_point(robot.hangs() * MUZZLE);
                 let astray = Vec3::new(robot.rand() - 0.5, robot.rand() - 0.5, robot.rand() - 0.5) * 2.0 * ASTRAY;
-                let way = ((robot.fight.at - muzzle).normalize_or(hand.rotation * robot.hangs()) + astray).normalize();
-                loose(&mut commands, &kit, muzzle, Bolt { way, left: REACH, meets: filter });
-                rifle::flash(&mut commands, muzzle, 60_000.0);
+                let side = if robot.rand() < 0.5 { -1.0 } else { 1.0 };
+                let way = robot.fight.next(muzzle, side, astray);
+                if let Ok(way) = Dir3::new(way) {
+                    kit.fire(&mut commands, &feel, shots::What::RobotBolt, muzzle, way, filter);
+                }
+                rifle::flash(&mut commands, muzzle, 60_000.0, RED);
                 ui.write(of_a_gun(&switches, &camera, "laser", muzzle, 0.5, (0.8, default())));
                 // The arm is thrown up a little.
                 robot.parts[ARM[0]].speed += Vec3::X * 1.6;
@@ -321,74 +355,10 @@ fn fight(
         if let Ok((mut at, mut seen, mut light)) = glows.get_mut(armed.glow) {
             let much = if shoots { 0.0 } else { robot.fight.glows(warns) };
             seen.set_if_neq(if much > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+            light.lumens = 40_000.0 * much * much;
             if much > 0.0 {
                 at.scale = Vec3::splat(0.03 + 0.07 * much);
-                light.intensity = 40_000.0 * much * much;
             }
-        }
-    }
-}
-
-fn loose(commands: &mut Commands, kit: &Kit, from: Vec3, bolt: Bolt) {
-    let turn = Quat::from_rotation_arc(Vec3::Y, bolt.way);
-    commands
-        .spawn((
-            (InArea, Layer::Things),
-            Name::new("Robot_Bolt"),
-            bolt,
-            Transform::from_translation(from).with_rotation(turn),
-            Visibility::default(),
-            PointLight { color: RED.into(), intensity: 30_000.0, range: 6.0, radius: 0.05, shadow_maps_enabled: false, ..default() },
-        ))
-        .with_children(|on| {
-            for (wide, look) in [(0.014, &kit.core), (0.045, &kit.halo)] {
-                // The capsule is three high: its middle, and half a ball at each end.
-                on.spawn((Mesh3d(kit.rod.clone()), MeshMaterial3d(look.clone()), Transform::from_scale(Vec3::new(wide, LONG / 3.0, wide)), NotShadowCaster));
-            }
-        });
-}
-
-/// A bolt is no body: each picture it looks along the piece it flies, so nothing is too thin for it.
-fn fly(
-    mut commands: Commands,
-    (time, feel, open): (Res<Time>, Res<Feel>, Res<Portals>),
-    space: SpatialQuery,
-    player: Single<Entity, With<Player>>,
-    bodies: Query<&ColliderOf>,
-    mut bolts: Query<(Entity, &mut Bolt, &mut Transform)>,
-    (mut harms, mut blows, mut bursts): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Burst>),
-) {
-    let speed = feel.get("robots.bolt", 22.0);
-    for (one, mut bolt, mut at) in &mut bolts {
-        let mut goes = (speed * time.delta_secs()).min(bolt.left);
-        bolt.left -= goes;
-        // Through a portal and on, but not for ever within one picture.
-        for _ in 0..4 {
-            let Ok(way) = Dir3::new(bolt.way) else { break };
-            let hit = space.cast_ray(at.translation, way, goes, true, &bolt.meets);
-            let far = hit.map_or(goes, |h| h.distance);
-            if let Some((d, on)) = rifle::enters(&open, at.translation, bolt.way, (far + 0.3).min(goes)) {
-                bolt.way = on.turns() * bolt.way;
-                at.translation = on.place(at.translation + *way * d) + bolt.way * 0.02;
-                at.rotation = Quat::from_rotation_arc(Vec3::Y, bolt.way);
-                goes = (goes - d).max(0.0);
-                continue;
-            }
-            at.translation += *way * far;
-            let Some(hit) = hit else { break };
-            let body = bodies.get(hit.entity).map_or(hit.entity, |c| c.body);
-            if body == *player {
-                harms.write(Harm { on: body, much: feel.get("robots.harm", 14.0), kind: Kind::Shot });
-            } else {
-                blows.write(Blow { at: at.translation, push: bolt.way * PUSH, wide: 0.1, by: By::Robot, on: Some(body) });
-                bursts.write(Burst { at: at.translation + hit.normal * 0.03, sparks: 10 });
-            }
-            rifle::flash(&mut commands, at.translation + hit.normal * 0.1, 90_000.0);
-            bolt.left = 0.0;
-            break;
-        }
-        if bolt.left <= 0.0 {
-            commands.entity(one).despawn();
         }
     }
 }
@@ -452,6 +422,40 @@ mod tests {
     }
 
     #[test]
+    fn the_first_after_waking_and_every_second_go_past() {
+        let muzzle = Vec3::new(0.0, 1.4, 0.0);
+        for at in [Vec3::new(2.0, 1.0, 0.5), Vec3::new(-9.0, 1.2, 4.0), Vec3::new(0.0, 3.0, -30.0)] {
+            let mut fight = Fight { at, ..default() };
+            fight.struck();
+            let mut past = |fight: &mut Fight, side| {
+                let way = fight.next(muzzle, side, Vec3::ZERO).normalize();
+                (at - muzzle).reject_from_normalized(way).length()
+            };
+            for side in [-1.0, 1.0, 1.0] {
+                let far = past(&mut fight, side);
+                assert!((0.6..1.5).contains(&far), "{far} m past, heard and seen but not felt");
+                assert!(past(&mut fight, side) < 0.01);
+            }
+            // Struck again while it is awake, it does not begin anew; calmed down and woken, it does.
+            fight.struck();
+            assert_eq!(fight.shots, 6);
+            fight.angry = 0.0;
+            fight.struck();
+            assert_eq!(fight.shots, 0);
+        }
+    }
+
+    #[test]
+    fn the_pistol_points_along_the_arm_with_its_sight_above() {
+        let along = Vec3::new(0.01, -0.73, -0.145).normalize();
+        let lies = lies(along);
+        assert!((lies * Vec3::Y).distance(along) < 1e-4);
+        // The arm comes up to the front: what hung down points ahead.
+        let raised = Quat::from_rotation_arc(along, Vec3::NEG_Z);
+        assert!((raised * lies * Vec3::Z).y > 0.95, "{}", raised * lies * Vec3::Z);
+    }
+
+    #[test]
     fn it_does_not_see_through_a_wall() {
         for (wall, seen) in [(false, true), (true, false)] {
             let mut solid = vec![block(Vec3::new(0.6, 1.8, 0.6), Vec3::new(0.0, 0.9, -10.0))];
@@ -476,7 +480,6 @@ mod tests {
         let mut world = World::new();
         _ = IntoSystem::into_system(arm).initialize(&mut world);
         _ = IntoSystem::into_system(fight).initialize(&mut world);
-        _ = IntoSystem::into_system(fly).initialize(&mut world);
         _ = IntoSystem::into_system(crate::world::robots::step).initialize(&mut world);
     }
 }
