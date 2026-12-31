@@ -1,0 +1,117 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "on_foot": true,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "hand",
+   "a_second": 15,
+   "pos": [
+    -130.35,
+    10.1,
+    -6.5
+   ],
+   "target": [
+    -126.02,
+    9.6,
+    -9.01
+   ],
+   "hour": 23.5,
+   "film": 4.0,
+   "seconds": [
+    0.3
+   ],
+   "holds": [
+    2.0,
+    3.4
+   ]
+  },
+  {
+   "on_foot": true,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "near",
+   "a_second": 15,
+   "pos": [
+    -127.7,
+    10.1,
+    -8.05
+   ],
+   "target": [
+    -126.02,
+    9.55,
+    -9.01
+   ],
+   "hour": 23.5,
+   "film": 11.0,
+   "holds": [
+    0.6,
+    0.7
+   ]
+  },
+  {
+   "on_foot": true,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "day",
+   "a_second": 15,
+   "pos": [
+    -4,
+    3.6,
+    9
+   ],
+   "target": [
+    -4,
+    1.7,
+    11.6
+   ],
+   "hour": 14,
+   "film": 11.0,
+   "holds": [
+    0.8,
+    1.6
+   ]
+  },
+  {
+   "on_foot": true,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "fire-day",
+   "a_second": 15,
+   "pos": [
+    -4,
+    3.6,
+    9
+   ],
+   "target": [
+    -4,
+    2.4,
+    14.5
+   ],
+   "hour": 14,
+   "film": 2.5,
+   "seconds": [
+    0.2,
+    1.1
+   ]
+  }
+ ],
+ "as": "spots"
+}
