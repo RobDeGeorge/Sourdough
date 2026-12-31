@@ -1,0 +1,9 @@
+"""python3 scalpin.py <islander.glb> [room m=.006]: skin that comes through the cap, or nearly: under the wool the scalp is pushed in until there is that much room. Changes the file."""
+import sys,json,struct,numpy as np
+f=sys.argv[1]; room=float(sys.argv[2]) if len(sys.argv)>2 else .006; d=open(f,'rb').read(); n=struct.unpack('<I',d[12:16])[0]; g=json.loads(d[20:20+n]); b=bytearray(d[28+n:]); T={5126:'<f4',5123:'<u2',5121:'u1',5125:'<u4'}
+def A(i): a=g['accessors'][i]; v=g['bufferViews'][a['bufferView']]; t=np.dtype(T[a['componentType']]); k=dict(SCALAR=1,VEC2=2,VEC3=3,VEC4=4)[a['type']]; return np.ndarray((a['count'],k),t,b,v.get('byteOffset',0)+a.get('byteOffset',0),(v.get('byteStride',t.itemsize*k),t.itemsize))
+pr={g['materials'][p['material']]['name']:p for p in g['meshes'][0]['primitives']}; Q=A(pr['Skin']['attributes']['POSITION']); P=Q.astype(float); S=A(pr['Suit']['attributes']['POSITION']).astype(float); G=A(pr['Suit']['indices']).reshape(-1,3).astype(int)
+c=np.array([0,1.66,-.045]); near=S[G].min(1)[:,1]>1.60; t=S[G[near]]; brim=S[np.unique(G[near])]; brim=brim[brim[:,2]<-.12][:,1].min(); use=np.flatnonzero(P[:,1]>brim+.012); w=P[use]-c; far=np.linalg.norm(w,axis=1); w/=far[:,None]; e1,e2=t[:,1]-t[:,0],t[:,2]-t[:,0]; s=c-t[:,0]; r=np.zeros(len(use))
+for k in range(0,len(use),300):
+    D=w[k:k+300]; h=np.cross(D[:,None],e2[None]); det=(e1*h).sum(-1); q=1/np.where(abs(det)<1e-14,np.inf,det); a=q*(s*h).sum(-1); z=np.cross(s,e1); v=q*(D@z.T); L=q*(e2*z).sum(-1); ok=(a>=-1e-4)&(v>=-1e-4)&(a+v<=1.0001)&(L>.03); L=np.where(ok,L,9); m=L.min(1); r[k:k+300]=np.where(m<9,m,0)    # the innermost wool
+to=np.where(r>0,np.minimum(far,r-room),far); print(f.split('/')[-1],'brim',round(brim,3),'scalp points under wool',(r>0).sum(),'nearer than wanted',(to<far-1e-6).sum(),'through',((r>0)&(far>r)).sum(),'pushed in at most mm',((far-to).max()*1e3).round(1)); Q[use]=(c+w*to[:,None]).astype('<f4'); open(f,'wb').write(d[:28+n]+bytes(b))

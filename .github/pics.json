@@ -1,0 +1,251 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "on_foot": true,
+   "a_second": 30,
+   "name": "pond-wade-in",
+   "pos": [
+    -101.3,
+    40.8,
+    170.9
+   ],
+   "target": [
+    -92,
+    38.9,
+    168.6
+   ],
+   "hour": 11,
+   "film": 9.0,
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     6.0,
+     [
+      0,
+      0
+     ]
+    ]
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 30,
+   "name": "pond-wade-behind",
+   "pos": [
+    -101.3,
+    40.8,
+    170.9
+   ],
+   "target": [
+    -92,
+    39.9,
+    168.6
+   ],
+   "hour": 11,
+   "film": 9.0,
+   "eye": "behind",
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     6.0,
+     [
+      0,
+      0
+     ]
+    ]
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 30,
+   "name": "pond-rings",
+   "pos": [
+    -101.3,
+    40.8,
+    170.9
+   ],
+   "target": [
+    -97.5,
+    38.6,
+    170.0
+   ],
+   "hour": 19,
+   "film": 9.0,
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     2.9,
+     [
+      0,
+      0
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "pond-under-up",
+   "pos": [
+    -88,
+    38.0,
+    168
+   ],
+   "target": [
+    -82,
+    40.6,
+    165
+   ],
+   "hour": 13,
+   "film": 5.0,
+   "a_second": 30
+  },
+  {
+   "name": "pond-under-bed",
+   "pos": [
+    -88,
+    38.6,
+    170
+   ],
+   "target": [
+    -83,
+    37.2,
+    167
+   ],
+   "hour": 13,
+   "film": 5.0,
+   "a_second": 30
+  },
+  {
+   "on_foot": true,
+   "a_second": 30,
+   "name": "stream-crate-hill",
+   "pos": [
+    -40.6,
+    35.2,
+    158.6
+   ],
+   "target": [
+    -39.9,
+    33.0,
+    156.2
+   ],
+   "hour": 11,
+   "film": 12.0,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ],
+    [
+     2.0,
+     {
+      "type": "bring",
+      "what": "crate"
+     }
+    ]
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 30,
+   "name": "stream-crate-below",
+   "pos": [
+    28.6,
+    5.6,
+    137.4
+   ],
+   "target": [
+    29.7,
+    3.2,
+    135.4
+   ],
+   "hour": 11,
+   "film": 12.0,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ],
+    [
+     2.0,
+     {
+      "type": "bring",
+      "what": "crate"
+     }
+    ]
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 6,
+   "name": "pond-knocked-out",
+   "pos": [
+    -101.3,
+    40.8,
+    170.9
+   ],
+   "target": [
+    -92,
+    39.4,
+    168.6
+   ],
+   "hour": 11,
+   "film": 26.0,
+   "goes": [
+    [
+     8.0,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     8.8,
+     [
+      0,
+      0
+     ]
+    ]
+   ],
+   "hurts": [
+    18.0,
+    200.0
+   ]
+  }
+ ],
+ "as": "spots"
+}
