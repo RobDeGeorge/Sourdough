@@ -112,6 +112,8 @@ pub struct Face {
     pub mouths: Option<Vec2>,
     /// What the eyes are to look at, seen from the head: left and up, radians.
     pub look: Vec2,
+    /// Lids held that far shut, 0 to 1: asked for in a film, to look at them.
+    pub held: Option<f32>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -150,6 +152,7 @@ impl Face {
             voice: Vec2::ZERO,
             mouths: None,
             look: Vec2::ZERO,
+            held: None,
         };
         // Not everybody blinks when the world begins.
         face.next_blink = face.between(0.5, 5.0);
@@ -267,6 +270,9 @@ impl Face {
 
     /// How far shut the lids are, 0 to 1.
     fn lid(&self) -> f32 {
+        if let Some(much) = self.held {
+            return much;
+        }
         let t = if self.blink < FALLS { self.blink / FALLS } else { 1.0 - ((self.blink - FALLS) / RISES).min(1.0) };
         t * t * (3.0 - 2.0 * t)
     }

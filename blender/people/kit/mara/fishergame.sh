@@ -18,4 +18,5 @@ j=json.dumps(g,separators=(',',':')).encode(); j+=b' '*(-len(j)%4); r=d[20+n:]; 
 s=open(js).read(); D=json.loads(s); print('lids shut, as made',D['face']['shut']); D['face']['shut']=[round(q*1.10,4) for q in D['face']['shut']]; open(js,'w').write(json.dumps(D,separators=(',',':')))
 P
 EYES="${EYES:-.35 15.4}"; python3 $K/eyeset.py $A/islander-fisher-b $A/page/fisher.glb $EYES; cp $A/islander-fisher-b.json $G/fisher-json-before-back.json; python3 $G/eyeback.py 2.5 30.2 1 .5 -.09
+for k in "" 3 9; do python3 $K/scalpin.py $O/capped/islander-fisher$k.glb; done
 step files; for k in "" 3 9 25; do cp $O/capped/islander-fisher$k.glb $A/islander-fisher-b$k.glb; done; cp $O/skin.png $A/skin/islander-fisher-b.png; cp $T/hair-game/hair.png $A/skin/tufts-full-b.png; cp $T/skin/normal.png $A/skin/islander-fisher-b-folds.png; ls -la $A/islander-fisher-b* $A/skin/*-b.png | cut -c24-; echo READY
