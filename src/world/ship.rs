@@ -250,6 +250,11 @@ impl Aboard {
         self.ship == Some(ship)
     }
 
+    /// Out of the seat, over the board and her nose.
+    pub(super) fn from_seat(&self) -> bool {
+        self.seated() && !self.outside
+    }
+
     pub(super) fn seated(&self) -> bool {
         self.ship.is_some() && !self.leaving && self.at >= WHEN[4]
     }

@@ -140,11 +140,12 @@ impl ShipLampRecipe {
 
     /// Searching: where it points in her own space, turn and rise in radians, and how far off it lands. `look` is where the pilot
     /// looks, seen from her. Level it is the lamp of always; further down it goes where they look, and up with them.
-    fn seeks(&self, high: f32, look: Vec2) -> (Vec2, f32) {
+    fn seeks(&self, high: f32, look: Vec2, seat: bool) -> (Vec2, f32) {
         let (tip, _) = self.aim(high);
         // Over her bow, and over the board from the seat: right where one looks it would be hidden behind her own nose.
         let down = if look.y > 0.0 { tip - look.y } else { tip.max(-look.y - OVER) };
-        let down = down.clamp(-RISES, DIPS);
+        // Out of the seat nothing is seen steeply below: there it runs along ahead, as low as it still shows over her nose.
+        let down = down.clamp(-RISES, if seat { SHOWS } else { DIPS });
         let far = if down > 0.02 { high.max(0.0) / down.sin() } else { self.far };
         (Vec2::new(look.x.clamp(-SWINGS, SWINGS), -down), far.clamp(14.0, self.far.max(14.0)))
     }
@@ -186,6 +187,7 @@ impl ShipLampRecipe {
 const SWINGS: f32 = 1.4;
 const RISES: f32 = 0.6;
 const DIPS: f32 = 1.3;
+const SHOWS: f32 = 0.15;
 const TURNS: f32 = 2.4;
 /// So far above the middle of the view it lands.
 const OVER: f32 = 0.16;
@@ -493,7 +495,7 @@ fn shine(
             (lamp.points, lamp.lands)
         } else {
             let way = craft.attitude().inverse() * (Quat::from_euler(EulerRot::YXZ, intent.yaw, intent.pitch, 0.0) * Vec3::NEG_Z);
-            recipe.seeks(high, Vec2::new((-way.x).atan2(-way.z), way.y.clamp(-1.0, 1.0).asin()))
+            recipe.seeks(high, Vec2::new((-way.x).atan2(-way.z), way.y.clamp(-1.0, 1.0).asin()), aboard.from_seat())
         };
         lamp.points = swung(lamp.points, to, time.delta_secs());
         // Standing or just above the ground it lights the way, and is wide.
@@ -669,15 +671,17 @@ mod tests {
         let recipe = ShipLampRecipe::default();
         // Straight ahead it is the lamp of always.
         let (tip, far) = recipe.aim(30.0);
-        let (ahead, lands) = recipe.seeks(30.0, Vec2::ZERO);
+        let (ahead, lands) = recipe.seeks(30.0, Vec2::ZERO, false);
         assert!((ahead.y + tip).abs() < 1e-5 && ahead.x == 0.0 && (lands - far).abs() < 0.01);
         // Down there: exactly there, and it knows how far that is.
-        let (down, lands) = recipe.seeks(30.0, Vec2::new(0.5, -0.8));
+        let (down, lands) = recipe.seeks(30.0, Vec2::new(0.5, -0.8), false);
         assert!((down - Vec2::new(0.5, OVER - 0.8)).length() < 1e-5 && (lands - 30.0 / (0.8 - OVER).sin()).abs() < 0.01, "{down} {lands}");
+        // From the seat that would be behind her own nose.
+        assert!((recipe.seeks(30.0, Vec2::new(0.5, -0.8), true).0 - Vec2::new(0.5, -SHOWS)).length() < 1e-5);
         // Up, and all round: as far as it can, and it lands far off.
-        assert!(recipe.seeks(30.0, Vec2::Y).0.y > 0.5 && recipe.seeks(30.0, Vec2::Y).1 == recipe.far.max(14.0));
+        assert!(recipe.seeks(30.0, Vec2::Y, false).0.y > 0.5 && recipe.seeks(30.0, Vec2::Y, false).1 == recipe.far.max(14.0));
         for look in [Vec2::new(3.1, -1.5), Vec2::new(-3.1, 1.5)] {
-            let (to, lands) = recipe.seeks(0.0, look);
+            let (to, lands) = recipe.seeks(0.0, look, false);
             assert!(to.x.abs() <= SWINGS && (-DIPS..=RISES).contains(&to.y) && lands.is_finite());
         }
         // It gets there in a moment, and does not jump.
