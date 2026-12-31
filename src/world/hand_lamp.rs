@@ -24,7 +24,7 @@ use super::loose::{Hands, Loose};
 use super::painted::Painted;
 use super::sky::SkyMaterial;
 use super::water::{OceanMaterial, Sea};
-use crate::area::{CurrentArea, FARTHEST, LAMP_SIDE, LAMPS_WIDE, direction};
+use crate::area::{CurrentArea, LAMP_SIDE, LAMPS_WIDE};
 use crate::messages::ToUi;
 use crate::player::{Player, PlayerCamera};
 use crate::state::{AppState, Ease};
@@ -231,12 +231,25 @@ fn follow(
 
 /// Directions tried in a frame: a whole look round takes 48 frames.
 const FEELS: usize = 192;
+/// Metres that a full 16 bits of the map stand for: `FARTHEST` in reach.py.
+const FARTHEST: f32 = 40.0;
 /// Seconds between looks round while it stands still, in case things moved.
 const LOOKS_EVERY: f32 = 8.0;
 /// It still knows its surroundings this far from where it last looked.
 const SAME_PLACE: f32 = 0.05;
 /// Beyond this from the eye nobody can tell.
 const WORTH_IT: f32 = 60.0;
+
+/// Which way direction `k` of a lamp's square goes: `directions` in reach.py.
+fn direction(k: usize) -> Vec3 {
+    let side = LAMP_SIDE as f32;
+    let a = ((k % LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
+    let b = ((k / LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
+    let down = 1.0 - a.abs() - b.abs();
+    let sign = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+    let (x, z) = if down < 0.0 { ((1.0 - b.abs()) * sign(a), (1.0 - a.abs()) * sign(b)) } else { (a, b) };
+    Vec3::new(x, -down, z).normalize()
+}
 
 fn feel_around(
     time: Res<Time>,
