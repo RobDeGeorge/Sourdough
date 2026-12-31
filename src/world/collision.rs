@@ -60,6 +60,9 @@ fn shifted(
 
 /// The mesh as it looks, up to `top` above where it stands. Higher than that
 /// nobody walks into it.
+/// Nobody reaches a trunk above this.
+pub(super) const TRUNK_TOP: f32 = 2.4;
+
 fn lower_part(mesh: &Mesh, top: f32) -> Option<Collider> {
     let corners: Vec<Vec3> = mesh.triangles().ok()?.filter(|t| t.vertices.iter().any(|p| p.y < top)).flat_map(|t| t.vertices).collect();
     let faces = (0..corners.len() as u32 / 3).map(|i| [i * 3, i * 3 + 1, i * 3 + 2]).collect::<Vec<_>>();
@@ -92,7 +95,7 @@ pub fn collider(solid: Option<SolidDef>, mesh: &Mesh) -> Option<Collider> {
         }
         // Trees lean and bend, so theirs is cut from the tree itself. People are
         // shorter than this, and an upright post will do for them.
-        Some(SolidDef::Trunk { height, .. }) if height > 2.5 => lower_part(mesh, 2.4),
+        Some(SolidDef::Trunk { height, .. }) if height > 2.5 => lower_part(mesh, TRUNK_TOP),
         Some(SolidDef::Trunk { radius, height }) => Some(Collider::capsule_endpoints(
             radius,
             Vec3::Y * radius,

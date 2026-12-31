@@ -1,0 +1,9 @@
+Last steps on page/wardrobe.glb, after the hems: pit.py in a.glb 120 .07,.15 ; smooth.py a b 30 .05,.12 ; tuckpit.py b c ; crotch.py c wardrobe.glb 600
+
+Last of all: `unblot.py in.glb out.glb` takes the shade of a waistcoat out of the pale shirt; `shade.py glb garment out.png` draws the color stored in a garment.
+
+Then `armhole.py in.glb out.glb .03 1.30`: the shirt under a waistcoat reaches 3 cm further in at the armpit, where one saw past its end. Higher up it would come through the front with the arms raised.
+
+Then `iron.py out.glb` (from the top of the repository): the front of the shirt as one smooth surface. How cloth hangs from a chest is worked out in the game, `hung` in kit.rs; `drape.py out.png` draws it.
+
+Then `armhole.py in.glb a.glb .09 1.30`, `cap.py a.glb b.glb` (the waistcoat's armholes were closed by a flat panel, the sleeve came through it in rags) and `pitlight.py b.glb out.glb` (the armpit's normals turned outward; a trial, to be judged in the game).
