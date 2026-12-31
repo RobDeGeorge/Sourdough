@@ -673,6 +673,38 @@ fn joined_without_its_start() {
     assert!(peak < 0.12 && more < 0.12, "{peak} {more}");
 }
 
+/// Tracks come and go with a mood, without asking for memory; what is made to go round has no hole where it begins again.
+#[test]
+fn a_song_with_moods() {
+    let text = r#"{"name":"m","bpm":120,"bars":2,"round":true,"moods":[{"name":"danger","rise":0.5}],"tracks":[{"sound":"calm_pad","notes":[[0,0,0.8,32]]},{"sound":"boss_lead","moods":{"danger":[0.4,0.8]},"notes":[[0,0,0.8,2],[16,0,0.8,2],[20,0,0.8,2]]}]}"#;
+    let hear = |b: &mut Band, seconds: f32| {
+        let (mut l, mut r) = ([0.0; 480], [0.0; 480]);
+        (0..(seconds * 100.0) as usize).map(|_| { b.render(&mut l, &mut r); l.iter().map(|x| x * x).sum::<f32>() / 480.0 }).sum::<f32>() / (seconds * 100.0)
+    };
+    assert_eq!(Song::read(text).unwrap().moods().collect::<Vec<_>>(), ["danger"]);
+    let (mut calm, mut turned, mut bare) = (band(text), band(text), band(&text.replace(r#","moods":{"danger":[0.4,0.8]},"notes":[[0,0,0.8,2],[16,0,0.8,2],[20,0,0.8,2]]"#, r#","notes":[]"#)));
+    let before = ASKED.get();
+    assert!(!turned.mood("joy", 1.0));
+    assert_eq!(hear(&mut calm, 1.0), hear(&mut bare, 1.0), "nothing of it is heard");
+    hear(&mut turned, 1.0);
+    assert!(turned.mood("danger", 1.0));
+    hear(&mut turned, 1.0);
+    hear(&mut calm, 1.0);
+    let (a, b) = (hear(&mut calm, 1.0), hear(&mut turned, 1.0));
+    assert!(b > 1.5 * a, "{a} {b}");
+    // Over the seam, four seconds in: again and again, and quiet nowhere.
+    calm.rewind();
+    calm.again(true);
+    hear(&mut calm, 3.0);
+    let usual = hear(&mut calm, 0.5);
+    let seam = (0..10).map(|_| hear(&mut calm, 0.1)).fold(f32::MAX, f32::min);
+    assert!(seam > 0.1 * usual, "{usual} {seam}");
+    assert_eq!(ASKED.get(), before, "asked for memory");
+    for bad in [r#""moods":{"joy":[0,1]}"#, r#""moods":{"danger":[0.4,0.4]}"#, r#""moods":{"danger":[0,2]}"#] {
+        assert!(Song::read(&text.replace(r#""moods":{"danger":[0.4,0.8]}"#, bad)).unwrap_err().contains("follows the mood"), "{bad}");
+    }
+}
+
 /// Worked out by another thread and copied, a song is what it is without; the level is heard at once, and what comes too late makes no click.
 #[test]
 fn a_song_from_another_thread() {

@@ -25,6 +25,7 @@ onmessage = ({ data: m }) => {
     if (m.quiet) band.quiet = new Set(m.quiet);
     if (m.song) song = m.song;
     if (m.song || m.sounds) load();
+    if (m.moods) for (const [name, v] of Object.entries(m.moods)) band.mood(name, v);
     if ('play' in m) { turn = m.turn; ahead = 0; band.hush(); band.seek(m.play); plays = true; }
     if (m.stop) { turn = m.turn; plays = false; }
     fill();
