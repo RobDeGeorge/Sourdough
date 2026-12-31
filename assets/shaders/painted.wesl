@@ -575,6 +575,11 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
                 way.y = sqrt(max(0.0, 1.0 - way.x * way.x - way.z * way.z));
                 if ((*lamp).flags & POINT_LIGHT_FLAGS_SPOT_LIGHT_Y_NEGATIVE) != 0u { way.y = -way.y; }
                 let cone = clamp(dot(-way, towards) * (*lamp).light_custom_data.z + (*lamp).light_custom_data.w, 0.0, 1.0);
+                // The wide light over the Skimmer's bow is known by its size: strong enough for ground that it only grazes, and no spot
+                // gets more than so many lux of it, or trunks close by would burn white. `HELD` in skimmer_model.rs.
+                if size > 0.015 && size < 0.025 {
+                    gives *= min(1.0, 5000.0 / max((*lamp).color_inverse_square_range.x * gives * max(facing, 0.05), 0.0001));
+                }
                 gives *= cone * cone;
                 // The lamp one wears is as strong as what one looks at is far off. What is held beside it, and the bush at one's elbow,
                 // would be burnt white by that (note 112): they get no more than so many lux.

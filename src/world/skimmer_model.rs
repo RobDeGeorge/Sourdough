@@ -36,13 +36,16 @@ const TIPPED: f32 = 0.055;
 const WARM: Vec3 = Vec3::new(1.0, 0.80, 0.52);
 /// And a wide, soft light on the ground from some three metres on, or one would not see a rock coming: her hull hides what the beam
 /// lights near by. It hangs higher than the lamp, where nobody sees it: from low over the grass the ground gets next to nothing.
-/// The sea does not know of it.
-const FLOOD: f32 = 4.5e5;
+/// The sea does not know of it. No spot gets more than `HELD` lux of it: painted.wesl sees to that for a spot light of this size
+/// (`FLOOD_SIZE`), so it may be strong enough for grazed ground without a trunk close by burning white. It used to dim as a
+/// whole for such a trunk, to a tenth, and in a wood the moon outshone it.
+const FLOOD: f32 = 2.0e6;
 const FLOODS: [f32; 2] = [0.15, 0.62];
-const FLOOD_TIPPED: f32 = 0.20;
+const FLOOD_TIPPED: f32 = 0.45;
 const FLOOD_OVER: f32 = 1.7;
-/// How far to either side of the bow it looks for what would burn white in it, in radians.
-const BESIDE: f32 = 0.30;
+const FLOOD_SIZE: f32 = 0.02;
+#[cfg(test)]
+const HELD: f32 = 5000.0;
 /// What something square in its way gets at most, in lux: a rock close in front would be a white disc.
 const SQUARE: f32 = 4000.0;
 /// The same light on the sea, which has its own shader: how strong as `Ocean::beam` counts, and where it has faded out.
@@ -82,9 +85,8 @@ struct Dressed {
     up: f32,
     shone: f32,
     afar: bool,
-    /// How strong her lamp may shine just now, in candela, and the wide light.
+    /// How strong her lamp may shine just now, in candela.
     lamp: f32,
-    flood: f32,
 }
 
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -188,7 +190,7 @@ fn dress(
             "Skim_Skids" => _ = commands.entity(object).insert(Part::Skids),
             "Skim_Lamp" => {
                 let light = SpotLight { color: Color::linear_rgb(WARM.x, WARM.y, WARM.z), intensity: 0.0, range: REACHES, inner_angle: CONE[0], outer_angle: CONE[1], shadow_maps_enabled: false, ..default() };
-                let flood = SpotLight { range: 30.0, inner_angle: FLOODS[0], outer_angle: FLOODS[1], ..light };
+                let flood = SpotLight { range: 40.0, radius: FLOOD_SIZE, inner_angle: FLOODS[0], outer_angle: FLOODS[1], ..light };
                 commands.spawn((Part::Lamp, light, Transform::default(), Visibility::Hidden, ChildOf(object)));
                 commands.spawn((Part::Flood, flood, Transform::default(), Visibility::Hidden, ChildOf(object)));
             }
@@ -210,7 +212,7 @@ fn dress(
         }
         todo.extend(node.children.iter().map(|c| (object, c.clone())));
     }
-    commands.entity(her).insert(Dressed { fire, turned: 0.0, up: 0.0, shone: 0.0, afar: false, lamp: LAMP, flood: FLOOD });
+    commands.entity(her).insert(Dressed { fire, turned: 0.0, up: 0.0, shone: 0.0, afar: false, lamp: LAMP });
 }
 
 /// How bright the fire in her nozzle is: `power` 0 to 1, `push` as in [`Nozzle`].
@@ -281,18 +283,9 @@ fn work(
                 if lit <= 0.02 {
                     continue;
                 }
-                let level = shines(at.rotation(), 0.0);
-                let bulb = at.transform_point(BULB);
                 *to = Transform::from_translation(at.rotation().inverse() * Vec3::Y * FLOOD_OVER).with_rotation(at.rotation().inverse() * shines(at.rotation(), FLOOD_TIPPED));
-                let filter = SpatialQueryFilter::from_excluded_entities(player.iter().map(|p| **p)).with_mask(LayerMask::DEFAULT);
-                let may = [-BESIDE, 0.0, BESIDE].into_iter().fold(FLOOD, |least, aside| {
-                    let way = Dir3::new(level * Quat::from_rotation_y(aside) * Vec3::NEG_Z).unwrap_or(Dir3::NEG_Z);
-                    space.cast_ray(bulb, way, 12.0, true, &filter).map_or(least, |h| least.min(dimmed(FLOOD, h.distance, h.normal.dot(*way).abs())))
-                });
-                let quick = if may < is.flood { 14.0 } else { 2.0 };
-                is.flood += (may - is.flood) * (1.0 - (-quick * dt).exp());
                 if let Some(mut light) = light {
-                    light.intensity = 4.0 * std::f32::consts::PI * is.flood * lit;
+                    light.intensity = 4.0 * std::f32::consts::PI * FLOOD * lit;
                 }
             }
         }
@@ -362,21 +355,26 @@ mod tests {
         }
     }
 
-    /// What level ground gets straight ahead, from the light that hangs over the bow: about what the full moon gives, or more.
+    /// What ground that lies level gets from the light over her bow as she rides a metre up. The same sum as in painted.wesl.
+    fn on_ground(ahead: f32, aside: f32) -> f32 {
+        let high = 1.0 + BULB.y + FLOOD_OVER;
+        let to = Vec3::new(aside, -high, -ahead);
+        let off = to.angle_between(Quat::from_rotation_x(-FLOOD_TIPPED) * Vec3::NEG_Z);
+        let cone = ((off.cos() - FLOODS[1].cos()) / (FLOODS[0].cos() - FLOODS[1].cos())).clamp(0.0, 1.0);
+        (FLOOD / to.length_squared() * high / to.length()).min(HELD) * cone * cone
+    }
+
+    /// The moons give the ground up to 2700 lux, and whatever is to be seen beside them must give more.
     #[test]
-    fn the_ground_is_lit_from_near_by_on() {
-        let high = 1.1 + FLOOD_OVER;
-        let gets = |ahead: f32, aside: f32| {
-            let to = Vec3::new(aside, -high, -ahead);
-            let off = to.angle_between(Quat::from_rotation_x(-FLOOD_TIPPED) * Vec3::NEG_Z);
-            let cone = ((off.cos() - FLOODS[1].cos()) / (FLOODS[0].cos() - FLOODS[1].cos())).clamp(0.0, 1.0);
-            FLOOD * cone * cone / to.length_squared() * high / to.length()
-        };
-        for ahead in [4.0, 5.0, 6.0, 7.0] {
-            assert!((2200.0..7000.0).contains(&gets(ahead, 0.0)), "{} lux at {ahead} m", gets(ahead, 0.0));
+    fn the_ground_ahead_is_brighter_than_the_moons_make_it() {
+        for ahead in [4.0, 5.0, 7.0, 10.0] {
+            assert!(on_ground(ahead, 0.0) > 1.3 * 2700.0, "{} lux at {ahead} m", on_ground(ahead, 0.0));
         }
-        assert!(gets(6.0, 2.0) > 1500.0, "{} lux beside", gets(6.0, 2.0));
-        assert!(gets(1.5, 0.0) < 500.0, "not on her own bow");
+        assert!(on_ground(6.0, 2.0) > 2700.0, "{} lux two metres aside", on_ground(6.0, 2.0));
+        assert!(on_ground(1.0, 0.0) < 500.0, "not on her own bow");
+        let paint = std::fs::read_to_string("assets/shaders/painted.wesl").unwrap();
+        assert!(paint.contains("size > 0.015 && size < 0.025") && paint.contains(&format!("{HELD:.1} / max(")), "the shader holds it to the same");
+        assert!((0.015..0.025).contains(&FLOOD_SIZE));
     }
 
     #[test]
