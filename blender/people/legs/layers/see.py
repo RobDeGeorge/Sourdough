@@ -15,7 +15,18 @@ def draw(names,T,eye,to,f=.9):
                 D=(b[0]-a[0])*(e[1]-a[1])-(e[0]-a[0])*(b[1]-a[1]); D=np.where(np.abs(D)<1e-9,np.nan,D); s_=((X-a[0])*(e[1]-a[1])-(e[0]-a[0])*(Y-a[1]))/D; t=((b[0]-a[0])*(Y-a[1])-(X-a[0])*(b[1]-a[1]))/D; m=(s_>=0)&(t>=0)&(s_+t<=1)&(X>=0)&(X<R_)&(Y>=0)&(Y<R_)
                 if not m.any(): continue
                 w=(1/((1-s_-t)/a[2]+s_/b[2]+t/e[2]))[m]; yy,xx=Y[m].astype(int),X[m].astype(int); l=np.broadcast_to(lit[c][:,None,None],m.shape)[m]; o_=np.argsort(-w); yy,xx,w,l=yy[o_],xx[o_],w[o_],l[o_]; near=w<z[yy,xx]; yy,xx,w,l=yy[near],xx[near],w[near],l[near]; z[yy,xx]=w; who[yy,xx]=n; sh[yy,xx]=l   # the nearest is written last
-    return who,sh
+    draw.z=z; return who,sh
+def open_front():
+    """A waistcoat stands open 20 mm in front, and there one sees the shirt: that strip of the shirt counts with the waistcoat."""
+    x,w=M['Top_Shirt_Under'],M['Top_Waistcoat']; c=REST_[x['F']].mean(1); s=(np.abs(c[:,0])<.05)&(c[:,2]<-.02)&(c[:,1]>.88); n=len(w['POSITION']); j=dict(w); [j.__setitem__(k,np.r_[w[k],x[k]]) for k in ('POSITION','NORMAL','JOINTS_0','WEIGHTS_0')]; j['F']=np.r_[w['F'],x['F'][s]+n]; k=dict(x); k['F']=x['F'][~s]; M['Top_Waistcoat+'],M['Top_Shirt_Under+']=j,k
+REST_=M['Top_Shirt_Under']['POSITION'].copy()
+def faults(who,names,T,eye,to,f):
+    """Of these patches the pixels where another piece lies less than 30 mm behind: there it has come through. In an opening nothing lies behind."""
+    z0=draw.z.copy(); n0,sp=islands(who,names); sp=sp&(who!=0); n0=sp.any()   # the first is the outermost: it comes through nothing
+    out=np.zeros_like(sp)
+    for n in np.unique(who[sp]) if n0 else []:
+        draw([a for i,a in enumerate(names) if i!=n],T,eye,to,f); m=sp&(who==n); out|=m&(draw.z-z0<.03)
+    return int(out.sum()),out
 def islands(who,names):
     """Pixels of patches of a piece that touch only another piece (no sky, no main part of its own)."""
     bad=0; spots=np.zeros(who.shape,bool)

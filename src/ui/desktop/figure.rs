@@ -172,9 +172,11 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     if oilskins {
         wear(18, 0, "Bottom_Oilskin_Under", Dye::Legs(OIL), 0.42);
     } else {
-        wear(19, 1, "Bottom_Work_Under", Dye::Legs(WORK), 0.92);
-        // In high boots they end inside.
-        if !boots {
+        // In high boots they end inside, and tighter, or a bent knee pushes them over the edge.
+        if boots {
+            wear(22, 1, "Bottom_Work_Tucked", Dye::Legs(WORK), 0.92);
+        } else {
+            wear(19, 1, "Bottom_Work_Under", Dye::Legs(WORK), 0.92);
             wear(2, 1, "Bottom_Work_Cuffs", Dye::Legs(WORK), 0.92);
         }
     }

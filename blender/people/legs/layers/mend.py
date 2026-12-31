@@ -42,4 +42,11 @@ def tail():
 tail()
 for l in ('Bottom_Oilskin','Bottom_Work'): under(l,l+'_Under',np.all([hidden(l,(t,),.06) for t in TOPS],0))
 under('Feet_SeaBoot','Feet_SeaBoot_Under',hidden('Feet_SeaBoot',('Bottom_Oilskin',),.08)); under('Feet_Laced','Feet_Laced_Under',hidden('Feet_Laced',('Bottom_Oilskin',),.06)&hidden('Feet_Laced',('Bottom_Work','Bottom_Work_Cuffs'),.06))
+# Work trousers in sea boots: a shape of their own that stays 7 mm inside the shaft, or knee and shin push them over its edge in a squat.
+def tuck(new='Bottom_Work_Tucked'):
+    x=M['Bottom_Work']; P=x['POSITION'].astype(float); b=M['Feet_SeaBoot']; V=b['POSITION'].astype(float); one,bk=np.unique(P.round(5),axis=0,return_inverse=True); bk=bk.ravel(); top=V[:,1].max(); low=one[:,1]<top+.03; side=np.where(one[:,0]>0,1,-1); mid=np.stack([V[(V[:,0]*k>0)&(V[:,1]>top-.05)][:,[0,2]].mean(0) for k in(-1,1)])[(side+1)//2]; way=np.c_[one[:,0]-mid[:,0],np.zeros(len(one)),one[:,2]-mid[:,1]]; r=np.linalg.norm(way,axis=1); way/=r[:,None]+1e-9
+    O_=np.c_[mid[:,0],np.minimum(one[:,1],top-.006),mid[:,1]]; d=hit(O_[low],way[low],V,b['F'],.2,0); inner=np.full(len(one),np.inf); inner[low]=d; want=np.minimum(r,inner-.007); s_=1-S(top+.004,top+.03,one[:,1]); r2=np.where(np.isfinite(inner)&low,r+(want-r)*s_,r); Q=one+way*(r2-r)[:,None]; print(new,'pulled in',(r-r2>5e-4).sum(),'points, most mm',((r-r2).max()*1e3).round(1)); Q=Q[bk].astype('<f4')
+    pr=G['meshes'][num['Bottom_Work']]['primitives'][0]; q=dict(G['accessors'][pr['attributes']['POSITION']]); body.extend(b'\0'*(-len(body)%4)); at=len(body); body.extend(Q.tobytes()); G['bufferViews'].append(dict(buffer=0,byteLength=Q.nbytes,byteOffset=at,target=34962)); q.update(bufferView=len(G['bufferViews'])-1,min=Q.min(0).tolist(),max=Q.max(0).tolist()); q.pop('byteOffset',0); G['accessors'].append(q); here=len(G['accessors'])-1
+    under('Bottom_Work',new,np.all([hidden('Bottom_Work',(t,),.06) for t in TOPS],0)); p=G['meshes'][-1]['primitives'][0]; p['attributes']=dict(p['attributes'],POSITION=here)
+tuck()
 G['buffers'][0]['byteLength']=len(body); js=json.dumps(G,separators=(',',':')).encode(); js+=b' '*(-len(js)%4); body.extend(b'\0'*(-len(body)%4)); open(sys.argv[2],'wb').write(struct.pack('<4sII',b'glTF',2,28+len(js)+len(body))+struct.pack('<I4s',len(js),b'JSON')+js+struct.pack('<I4s',len(body),b'BIN\0')+bytes(body))

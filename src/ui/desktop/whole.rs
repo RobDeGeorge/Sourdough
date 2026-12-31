@@ -399,7 +399,7 @@ mod tests {
         }
     }
 
-    /// Every piece of the wardrobe as it lies on people of many shapes, for `blender/people/legs/layers/see.py`, which counts what comes
+    /// Every piece of the wardrobe as it lies on people of many shapes, for `blender/people/legs/layers/come.py`, which counts what comes
     /// through what in twelve postures: `CLOTHES=folder cargo test the_clothes_as_worn -- --ignored`.
     #[test]
     #[ignore]
