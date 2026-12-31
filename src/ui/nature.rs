@@ -12,6 +12,7 @@ use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioNode, GainNode};
 use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
 
+use super::below::Diver;
 use super::bench::Bench;
 use super::speaks::Voices;
 use super::synth::{Air, Engine};
@@ -100,12 +101,15 @@ impl AudioWorkletProcessor for Player {
     }
 
     fn process<'a, 'b>(&mut self, _: &'b [&'a [&'a [f32]]], to: &'b mut [&'a mut [&'a mut [f32]]], _: AudioParamValues<'b>, _: &'b AudioWorkletGlobalScope) -> bool {
-        if let [left, right] = &mut *to[0] {
-            let mut both = [0.0f32; 256];
-            for (l, r) in left.chunks_mut(128).zip(right.chunks_mut(128)) {
-                let both = &mut both[..l.len() * 2];
-                self.mixer.render(both);
-                for (pair, (l, r)) in both.chunks_exact(2).zip(l.iter_mut().zip(r)) {
+        // The second is what goes past the water over one's ears.
+        if let [main, aside] = to
+            && let ([left, right], [beside_left, beside_right]) = (&mut **main, &mut **aside)
+        {
+            let (mut both, mut past) = ([0.0f32; 256], [0.0f32; 256]);
+            for ((l, r), (x, y)) in left.chunks_mut(128).zip(right.chunks_mut(128)).zip(beside_left.chunks_mut(128).zip(beside_right.chunks_mut(128))) {
+                let n = l.len() * 2;
+                self.mixer.render_apart(&mut both[..n], &mut past[..n]);
+                for (pair, (l, r)) in both[..n].chunks_exact(2).zip(l.iter_mut().zip(r)).chain(past[..n].chunks_exact(2).zip(x.iter_mut().zip(y))) {
                     (*l, *r) = (pair[0], pair[1]);
                 }
             }
@@ -129,6 +133,8 @@ fn comes(into: &GainNode, loud: f32, now: f64) {
 pub struct Nature {
     control: Control,
     into: GainNode,
+    /// The same for what goes past the water over one's ears.
+    clear: GainNode,
     wanted: Arc<AtomicBool>,
     rain: Option<SoundId>,
     roof: Option<SoundId>,
@@ -161,6 +167,8 @@ pub struct Nature {
     bench: Option<Bench>,
     /// The islanders' voices, from the first time that one of them says something.
     voices: Option<Voices>,
+    /// What one hears of oneself under water, from the first time that one is.
+    diver: Option<Diver>,
     rate: f32,
     seed: u32,
 }
@@ -169,6 +177,7 @@ impl Drop for Nature {
     fn drop(&mut self) {
         self.wanted.store(false, Relaxed);
         self.into.disconnect();
+        self.clear.disconnect();
     }
 }
 
@@ -182,7 +191,7 @@ fn start(rate: u32, seed: u32) -> Result<(Control, Mixer), nature_sound::PackErr
         bank.add(pack)?;
     }
     // Its own faint air is off: we have the sea and the wind. Forty-nine places are the bench's, in one row in bench.rs, for as long as it is on.
-    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_work: MOST_WORK, max_sounds: 93, air: 0.0, ..Config::default() }, bank))
+    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_work: MOST_WORK, max_sounds: 94, air: 0.0, ..Config::default() }, bank))
 }
 
 /// It squares its volumes; we count in loudness.
@@ -192,26 +201,29 @@ pub(super) fn loud(level: f32) -> f32 {
 
 impl Nature {
     /// Takes a tenth of a second or so.
-    pub fn new(ctx: &impl BaseAudioContext, to: &dyn AudioNode, seed: u32, now: f64) -> Result<Self, String> {
+    pub fn new(ctx: &impl BaseAudioContext, [to, past]: [&dyn AudioNode; 2], seed: u32, now: f64) -> Result<Self, String> {
         let (control, mixer) = start(ctx.sample_rate() as u32, seed).map_err(|e| format!("{e:?}"))?;
         let wanted = Arc::new(AtomicBool::new(true));
-        let options = AudioWorkletNodeOptions { number_of_inputs: 0, number_of_outputs: 1, output_channel_count: vec![2], parameter_data: Default::default(), processor_options: (mixer, wanted.clone()), audio_node_options: Default::default() };
+        let options = AudioWorkletNodeOptions { number_of_inputs: 0, number_of_outputs: 2, output_channel_count: vec![2, 2], parameter_data: Default::default(), processor_options: (mixer, wanted.clone()), audio_node_options: Default::default() };
         let node = AudioWorkletNode::new::<Player>(ctx, options);
-        let into = ctx.create_gain();
-        comes(&into, LOUDER, now);
-        node.connect(&into);
-        into.connect(to);
-        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, rate: ctx.sample_rate(), seed })
+        let [into, clear] = [(0, to), (1, past)].map(|(n, to)| {
+            let into = ctx.create_gain();
+            comes(&into, LOUDER, now);
+            node.connect_from_output_to_input(&into, n, 0);
+            into.connect(to);
+            into
+        });
+        Ok(Self { control, into, clear, diver: None, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, rate: ctx.sample_rate(), seed })
     }
 
     #[cfg(test)]
     pub fn up_at_once(&self) {
-        self.into.gain().cancel_scheduled_values(0.0).set_value_at_time(LOUDER, 0.0);
+        [&self.into, &self.clear].iter().for_each(|i| _ = i.gain().cancel_scheduled_values(0.0).set_value_at_time(LOUDER, 0.0));
     }
 
     /// It dies away. Dropped at once it would end in a click: `GONE` seconds later it may be.
     pub fn fades(&self, now: f64) {
-        self.into.gain().set_target_at_time(0.0, now, FADES);
+        [&self.into, &self.clear].iter().for_each(|i| _ = i.gain().set_target_at_time(0.0, now, FADES));
     }
 
     /// `hollow` is how much rock is round the listener; `times` how many times the usual a sound is wanted.
@@ -537,6 +549,19 @@ impl Nature {
             self.leads_from(id, off);
         }
         true
+    }
+
+    /// The ears are so deep in the water, or in the air again.
+    pub fn under(&mut self, deep: f32, pull: Option<f32>, swims: bool, times: f32) {
+        if self.diver.is_none() && deep > 0.0 {
+            self.diver = Diver::new(&mut self.control, self.rate, self.seed);
+        }
+        if let Some(diver) = &self.diver {
+            diver.dives(&mut self.control, deep, pull, swims, loud(times));
+        }
+        if let Some(bench) = &mut self.bench {
+            bench.wets(&mut self.control, deep > 0.0);
+        }
     }
 
     pub fn utters(&mut self, who: usize, says: crate::voice::Says, much: f32, seed: u32, off: [f32; 3], times: f32) {
@@ -970,7 +995,7 @@ mod tests {
         let (control, mut mixer) = start(RATE as u32, 1).unwrap();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
         let ctx = OfflineAudioContext::new(2, 128, RATE as f32);
-        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, rate: RATE as f32, seed: 5 };
+        let mut n = Nature { control, into: ctx.create_gain(), clear: ctx.create_gain(), diver: None, wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, rate: RATE as f32, seed: 5 };
         let mut took = Vec::new();
         let mut out = [0.0f32; 256];
         for block in 0..RATE * 20 / 128 {
