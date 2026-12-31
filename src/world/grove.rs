@@ -413,6 +413,8 @@ fn try_all(mut commands: Commands, growing: Res<Growing>, reach: Res<Reach>, sta
         }
         for fades in [false, true] {
             let mut trial = commands.spawn(((InArea, Trial, NoFrustumCulling), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::from_xyz(0.0, DEEP, 0.0), Visibility::default(), VisibilityRange::abrupt(0.0, 4000.0), Fades(fades)));
+            #[cfg(feature = "measure")]
+            trial.insert(Name::new("a tree being tried out"));
             if level == 0 {
                 trial.insert(NotShadowCaster);
             }

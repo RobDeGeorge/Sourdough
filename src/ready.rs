@@ -197,6 +197,8 @@ fn try_out<M: Material>(
             }
             let at = Transform::from_xyz(0.0, DEEP, 0.0).with_scale(Vec3::splat(TINY));
             let mut trial = commands.spawn(((InArea, Trial, NoFrustumCulling), Mesh3d(mesh.0.clone()), MeshMaterial3d(wears.0.clone()), at, layers.cloned().unwrap_or_default()));
+            #[cfg(feature = "measure")]
+            trial.insert(crate::measure::programs::StandsFor(*entity));
             if fades {
                 trial.insert(VisibilityRange { start_margin: 0.0..0.0, end_margin: 5000.0..6000.0, use_aabb: false });
             }
@@ -229,7 +231,7 @@ fn name_the_late(cache: Res<PipelineCache>, mut known: Local<Option<usize>>, mut
     }
 }
 
-fn named_as(of: &PipelineDescriptor) -> String {
+pub fn named_as(of: &PipelineDescriptor) -> String {
     let of = match of {
         PipelineDescriptor::RenderPipelineDescriptor(of) => of,
         PipelineDescriptor::ComputePipelineDescriptor(of) => return format!("a calculation, {:?}", of.label),

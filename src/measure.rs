@@ -3,6 +3,8 @@
 //! how many pixels are painted; and how many separate things are drawn, in how many goes. The processor's side is Bevy's own
 //! trace: `TRACE_CHROME=<file>` and `RUST_LOG=info`. What asks for memory: `_RJEM_MALLOC_CONF=prof:true,lg_prof_interval:33`.
 
+pub mod programs;
+
 use std::sync::Mutex;
 
 use bevy::camera::primitives::Aabb;
@@ -33,6 +35,7 @@ pub struct MeasurePlugin;
 
 impl Plugin for MeasurePlugin {
     fn build(&self, app: &mut App) {
+        programs::build(app);
         app.add_plugins(RenderDiagnosticsPlugin).add_systems(Last, (card, whose, late)).add_systems(PostUpdate, leave_out.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, corners.in_set(RenderSystems::Cleanup));
