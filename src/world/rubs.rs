@@ -45,12 +45,18 @@ pub(super) struct Known {
     sounds: bool,
 }
 
+/// Whether anything is awake near the ear, and once more after that: then the last of them is told that it is over.
+pub(super) fn near(ear: Single<&Transform, With<PlayerCamera>>, awake: Query<&Transform, (With<Loose>, Without<Sleeping>, Without<RigidBodyDisabled>)>, mut was: Local<bool>) -> bool {
+    let now = awake.iter().any(|at| at.translation.distance_squared(ear.translation) < HEARD * HEARD);
+    std::mem::replace(&mut *was, now) || now
+}
+
 pub(super) fn rubs(
     ear: Single<&Transform, With<PlayerCamera>>,
     (switches, hands, map): (Res<Switches>, Res<Hands>, Res<GroundMap>),
     water: Sea,
     touching: Collisions,
-    things: Query<(Entity, &Loose, &Transform, &LinearVelocity, &AngularVelocity, &ComputedMass, &RigidBodyColliders, Option<&Name>, Option<&super::breaking::Piece>), Without<Sleeping>>,
+    things: Query<(Entity, &Loose, &Transform, &LinearVelocity, &AngularVelocity, &ComputedMass, &RigidBodyColliders, Option<&Name>, Option<&super::breaking::Piece>), (Without<Sleeping>, Without<RigidBodyDisabled>)>,
     others: Query<(&LinearVelocity, &AngularVelocity, &Transform)>,
     owners: Query<&ColliderOf>,
     names: Query<&Name>,
@@ -143,6 +149,23 @@ mod tests {
         assert_eq!(moves(Vec3::NEG_Y * 5.0, Vec3::ZERO, arm, Vec3::Y, Vec3::ZERO), (0.0, 0.0));
         assert_eq!(moves(Vec3::X * 0.05, Vec3::ZERO, arm, Vec3::Y, Vec3::ZERO), (0.0, 0.0));
         assert_eq!(moves(vel, Vec3::ZERO, arm, Vec3::Y, vel), (0.0, 0.0));
+    }
+
+    /// It works while something near is awake, and one picture longer.
+    #[test]
+    fn nothing_is_done_while_all_sleeps() {
+        #[derive(Resource, Default)]
+        struct Ran(u32);
+        let mut app = App::new();
+        app.init_resource::<Ran>().add_systems(Update, (|mut ran: ResMut<Ran>| ran.0 += 1).run_if(near));
+        app.world_mut().spawn((PlayerCamera::default(), Transform::default()));
+        let thing = app.world_mut().spawn((Loose::of_nothing(), Transform::from_xyz(5.0, 0.0, 0.0), Sleeping)).id();
+        let mut ran = |app: &mut App| { app.update(); std::mem::take(&mut app.world_mut().resource_mut::<Ran>().0) };
+        assert_eq!(ran(&mut app), 0);
+        app.world_mut().entity_mut(thing).remove::<Sleeping>();
+        assert_eq!([ran(&mut app), ran(&mut app)], [1, 1]);
+        app.world_mut().entity_mut(thing).get_mut::<Transform>().unwrap().translation.x = HEARD + 1.0;
+        assert_eq!([ran(&mut app), ran(&mut app), ran(&mut app)], [1, 0, 0]);
     }
 
     #[test]
