@@ -14,6 +14,8 @@ const HEAVY: Vec2 = Vec2::new(1.2, 0.4);
 /// So far above a spring she still takes it for ground, metres; and the ground throws her up no faster than this, metres a second.
 const CLIMBS: f32 = 0.5;
 const THROWS: f32 = 12.0;
+/// No faster up through the air than this for long, metres a second: two and a half metres high.
+const LEAPS: f32 = 7.0;
 /// No step of the sum is longer.
 const STEP: f32 = 1.0 / 240.0;
 
@@ -72,6 +74,8 @@ pub struct Sledge {
     pub pressed: f32,
     /// Seconds since a spring last bore her.
     pub aloft: f32,
+    /// What a hop the rider meant gave her upwards, metres a second: that much more she may fly up.
+    meant: f32,
     /// What was under each spring at the last tick.
     under: Option<[f32; 4]>,
 }
@@ -79,7 +83,7 @@ pub struct Sledge {
 impl Sledge {
     /// Standing on level ground.
     pub fn resting(pos: Vec3, heading: f32) -> Self {
-        Self { pos, vel: Vec3::ZERO, heading, nose: 0.0, roll: 0.0, spin: Vec3::ZERO, power: 0.0, pressed: 0.0, aloft: 0.0, under: None }
+        Self { pos, vel: Vec3::ZERO, heading, nose: 0.0, roll: 0.0, spin: Vec3::ZERO, power: 0.0, pressed: 0.0, aloft: 0.0, meant: 0.0, under: None }
     }
 
     pub fn attitude(&self) -> Quat {
@@ -149,7 +153,8 @@ impl Sledge {
             self.pressed = (self.pressed + dt / 0.45).min(1.0);
         } else if self.pressed > 0.0 {
             if borne {
-                self.vel.y += (2.0 * G * feel.hop).sqrt() * self.pressed * up;
+                self.meant = (2.0 * G * feel.hop).sqrt() * self.pressed * up;
+                self.vel.y += self.meant;
             }
             self.pressed = 0.0;
         }
@@ -203,6 +208,9 @@ impl Sledge {
             bank += push * SPRINGS[i].x / HEAVY.y;
         }
         self.aloft = if bears { 0.0 } else { self.aloft + dt };
+        if bears && self.vel.y <= 0.0 {
+            self.meant = 0.0;
+        }
         self.vel.y += (lift - G) * dt;
         // On a slope what bears her pushes her down it a little; the engine holds against most of that.
         let leans = (turned * Vec3::Y).with_y(0.0);
@@ -210,6 +218,8 @@ impl Sledge {
         self.spin.x += tip * dt;
         self.spin.z += bank * dt;
         if !bears {
+            // Rough ground may lift her as fast as it must, but it doesn't throw her: past a good jump the way up is soon braked.
+            self.vel.y -= (self.vel.y - LEAPS - self.meant).max(0.0) * near(8.0);
             // In the air she comes level by herself, slowly.
             self.spin.x -= (self.spin.x * 1.5 + self.nose * 5.0) * dt;
             self.spin.z -= (self.spin.z * 1.5 + self.roll * 8.0) * dt;
@@ -413,6 +423,14 @@ mod tests {
         }
         assert!((1.6..2.9).contains(&top), "{top}");
         assert!((s.pos.y - 1.0).abs() < 0.1);
+        // Nothing takes a hop away from who meant it, however high it is set: `skimmer.hop`.
+        let (mut s, mut top) = (riding(), 0f32);
+        let high = Feel { hop: 5.0, ..Feel::default() };
+        for i in 0..192 {
+            s.step(&high, Ride { press: i < 40, ..IDLE }, [0.0; 4], false, DT);
+            top = top.max(s.pos.y);
+        }
+        assert!(top > 4.5, "{top}");
         // Off the top of a dune at speed there is air under her.
         let dune = |p: Vec3, _: f32| 2.5 * (-((p.z + 90.0) / 9.0).powi(2)).exp();
         let mut s = riding();
