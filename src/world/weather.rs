@@ -26,6 +26,8 @@ pub enum Kind {
     #[serde(alias = "grey")]
     Clouds,
     Rain,
+    /// It has rained just now, and the sun is out: with a low sun there is a rainbow (switch `rich_sky`).
+    After,
 }
 
 /// How much there is of each, 0 to 1.
@@ -50,6 +52,7 @@ impl From<Kind> for Weather {
             // Wind brings cloud with it.
             Kind::Wind => Self { wind: 1.0, grey: 0.35, ..none },
             Kind::Clouds => Self { grey: 1.0, wind: 0.2, ..none },
+            Kind::After => Self { wind: 0.2, grey: 0.25, wet: 1.0, ..none },
             Kind::Rain => Self { fog: 0.22, wind: 0.45, grey: 1.0, rain: 1.0, wet: 1.0, blue: 0.0 },
         }
     }
