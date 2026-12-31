@@ -32,6 +32,7 @@ mod messages;
 mod player;
 mod ready;
 mod recipes;
+mod rings;
 #[cfg(test)]
 mod shaders;
 mod state;

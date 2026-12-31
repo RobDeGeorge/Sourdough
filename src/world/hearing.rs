@@ -56,7 +56,7 @@ impl Plugin for HearingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GroundMap>().add_observer(survey).add_systems(
             Update,
-            (air, hums, footsteps, splashes, knocks).in_set(HearingSystems).run_if(in_state(AppState::Playing)),
+            (air, hums, footsteps, splashes, knocks, super::rubs::rubs).in_set(HearingSystems).run_if(in_state(AppState::Playing)),
         )
         .add_systems(Update, dives.after(crate::player::CameraSystems).run_if(in_state(AppState::Playing)))
         .add_systems(Update, heart.run_if(in_state(AppState::Playing)))
@@ -537,8 +537,10 @@ fn knocks(
     (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     let was = std::mem::take(&mut *before);
+    let rings = super::rubs::on(&switches);
     for (thing, kind, at, vel, mass, wooden, piece, hers) in &things {
-        if *kind != RigidBody::Dynamic || piece.is_some_and(|p| p.hushed()) {
+        // Loose things ring by themselves: `rubs.rs`.
+        if *kind != RigidBody::Dynamic || piece.is_some_and(|p| p.hushed()) || (wooden && rings) {
             continue;
         }
         before.insert(thing, vel.0);

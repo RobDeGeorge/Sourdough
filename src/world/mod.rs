@@ -1,5 +1,6 @@
 //! Everything in an area that is not the player.
 
+mod rubs;
 mod air;
 mod airspace;
 mod beam;

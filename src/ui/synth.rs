@@ -1401,6 +1401,18 @@ impl<C: BaseAudioContext> Synth<C> {
         self.play(knock.old.0, knock.old.1, knock.old.2);
     }
 
+    /// A loose thing is struck, dragged or rolls.
+    pub fn touch(&mut self, touch: &crate::rings::Touch) {
+        let (times, now) = (times(&self.told, "things"), self.now);
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.things) {
+            return nature.touch(touch, times, now);
+        }
+        if touch.blow > 0.0 {
+            let far = touch.off.iter().map(|v| v * v).sum::<f32>().sqrt().max(0.01);
+            self.play(if touch.size > 0.25 { "knock_heavy" } else { "knock_light" }, touch.blow / (1.0 + far / 7.0), touch.off.map(|v| v / far));
+        }
+    }
+
     pub fn happens(&mut self, what: &str, loud: f32, off: Way, old: (f32, Way)) {
         if self.nature.as_mut().is_some_and(|n| n.bench_happens(what, loud * times(&self.told, what), off, self.now)) {
             return;
