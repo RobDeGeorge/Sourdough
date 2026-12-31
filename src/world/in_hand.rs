@@ -334,7 +334,7 @@ pub(super) trait Kept: Component {
 #[derive(Resource, Default)]
 struct Stands(Vec<Entity>);
 
-fn note_stand(new: On<Add, Name>, names: Query<&Name>, mut stands: ResMut<Stands>) {
+fn note_stand(new: On<Add<Name>>, names: Query<&Name>, mut stands: ResMut<Stands>) {
     if names.get(new.entity).is_ok_and(|n| n.starts_with("Stand_")) {
         stands.0.push(new.entity);
     }
@@ -362,12 +362,11 @@ fn stand<G: Kept>(
     mut things: Query<(&mut Carried, &mut Transform), With<G>>,
     until: Query<Entity, With<G::Until>>,
 ) {
-    let its = |(name, _): &(&Name, &GlobalTransform)| name.as_str() == G::STAND;
     // Those of the area before are gone.
     if stands.0.iter().any(|s| !names.contains(*s)) {
         stands.0.retain(|s| names.contains(*s));
     }
-    let Some((_, at)) = all.iter_many(&stands.0).filter(its).last() else { return };
+    let Some((_, at)) = all.iter_many(&stands.0).filter(|(name, _)| name.as_str() == G::STAND).last() else { return };
     let place = at.compute_transform();
     for (mut thing, mut now) in &mut things {
         thing.rack = Some(place);
