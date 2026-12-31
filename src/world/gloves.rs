@@ -49,6 +49,11 @@ struct Second(Vec3);
 /// Where that hand is till then, from its grip, as the eye sees it.
 const AWAY: Vec3 = Vec3::new(-0.20, -0.45, 0.05);
 
+/// A piece of the open hand beside the spell book: it holds nothing, so it goes with the eye and not with the book. Its origin
+/// is where the flame hovers.
+#[derive(Component)]
+struct Open(Transform);
+
 /// Where a glove ends, as the glove was made, and whether it is the right hand's.
 #[derive(Component)]
 struct Cuff {
@@ -107,7 +112,7 @@ impl Plugin for GlovesPlugin {
             Update,
             (
                 set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)),
-                (put_on.run_if(resource_exists::<Pairs>), second, show.in_set(Wears), sleeves).chain().after(Holds).run_if(in_state(AppState::Playing)),
+                (put_on.run_if(resource_exists::<Pairs>), second, open, show.in_set(Wears), sleeves).chain().after(Holds).run_if(in_state(AppState::Playing)),
             ),
         );
     }
@@ -138,10 +143,13 @@ fn set_up(
     commands.insert_resource(Pairs(pieces(gltf, &paints, &nodes, &shapes)));
 }
 
+/// The right hand while the left one has the book.
+const OPEN: &str = "Hand_R_Spell_Open";
+
 /// `Hand_R_Portal_Gun` holds the `Portal_Gun`. The laser rifle's are called after a rifle.
 fn holds(hand: &str, thing: &str) -> bool {
     let thing = if thing == "Laser_Rifle" { "Rifle" } else { thing };
-    ["Hand_R_", "Hand_L_"].iter().any(|side| hand.strip_prefix(side) == Some(thing))
+    ["Hand_R_", "Hand_L_"].iter().any(|side| hand.strip_prefix(side) == Some(thing)) || (hand, thing) == (OPEN, "Spell_Book")
 }
 
 /// The sword and the guns come in their own time, so each gets its hands when it is there.
@@ -160,6 +168,9 @@ fn put_on(mut commands: Commands, pairs: Res<Pairs>, meshes: Res<Assets<Mesh>>, 
             let mut part = commands.spawn((Name::new(format!("{}_Glove", carried.name)), Mesh3d(shape.clone()), MeshMaterial3d(paint.clone()), *at, NotShadowCaster, ChildOf(hands)));
             if name.starts_with("Hand_L_") {
                 part.insert(Second(at.translation));
+            }
+            if name == OPEN {
+                part.insert(Open(*at));
             }
             // First the glove, then its sleeve: `models/hands`.
             if let Some(glove) = before.filter(|b| b.0 == *name) {
@@ -187,6 +198,26 @@ fn second(
             at.translation = to;
         }
     }
+}
+
+/// It comes up from below when the book is there, and goes first.
+fn open(
+    camera: Single<&Transform, (With<PlayerCamera>, Without<Open>)>,
+    things: Query<(&Carried, &Transform), Without<Open>>,
+    gloves: Query<(&ChildOf, &Transform), (With<Glove>, Without<Open>)>,
+    mut pieces: Query<(&ChildOf, &Open, &mut Transform)>,
+) {
+    for (of, open, mut at) in &mut pieces {
+        let Ok((thing, hands)) = gloves.get(of.parent()) else { continue };
+        let Some((thing, tool)) = things.get(thing.parent()).ok().filter(|(t, _)| t.place == Place::Hand) else { continue };
+        *at = beside(&camera, &(*tool * *hands), thing.draw.lets_go()) * open.0;
+    }
+}
+
+/// Where the open hand is, as `grip` sees it, so that it stays where it is for the eye whatever the book does.
+fn beside(eye: &Transform, grip: &Transform, away: f32) -> Transform {
+    let there = Transform::from_translation(super::spells::PALM + Vec3::new(0.10, -0.45, 0.05) * away);
+    Transform::from_matrix(grip.to_matrix().inverse() * (*eye * there).to_matrix())
 }
 
 fn show(
@@ -249,6 +280,19 @@ mod tests {
         for (thing, hands) in [("Sword", 1), ("Axe", 1), ("Hammer", 1), ("Portal_Gun", 2), ("Laser_Rifle", 2)] {
             assert_eq!(names.iter().filter(|n| holds(n, thing)).count(), hands, "{thing}: {names:?}");
         }
+    }
+
+    #[test]
+    fn the_open_hand_stays_before_the_eye_while_the_book_sways() {
+        let eye = Transform::from_xyz(3.0, 9.0, -120.0).with_rotation(Quat::from_euler(EulerRot::YXZ, 1.1, -0.4, 0.0));
+        for sway in [0.0, 0.3] {
+            let book = eye * Transform::from_xyz(-0.26, -0.22 + sway, -0.6).with_rotation(Quat::from_rotation_z(sway));
+            let hand = book * beside(&eye, &book, 0.0);
+            let seen = eye.to_matrix().inverse().transform_point3(hand.translation);
+            assert!(seen.distance(super::super::spells::PALM) < 1e-3, "{seen}");
+            assert!(hand.rotation.angle_between(eye.rotation) < 1e-2);
+        }
+        assert!(holds(OPEN, "Spell_Book") && !holds(OPEN, "Sword"));
     }
 
     /// Through every blow the arm comes from below and behind, never from ahead, and the hand does not spin.
