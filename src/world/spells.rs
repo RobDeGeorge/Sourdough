@@ -30,7 +30,7 @@ use crate::switches::{Switch, Switches};
 const STANDS: Vec3 = Vec3::new(1.2, 0.0, -2.6);
 const HIGH: f32 = 1.10;
 /// Over the left hand: left of the eye, below it and before it.
-pub(super) const HELD: Vec3 = Vec3::new(-0.21, -0.17, -0.46);
+pub(super) const HELD: Vec3 = Vec3::new(-0.26, -0.225, -0.60);
 /// The palm of the right one.
 const PALM: Vec3 = Vec3::new(0.24, -0.20, -0.50);
 /// Seconds to grow to its strongest, for the page to fill again, and to turn it.
@@ -61,7 +61,7 @@ fn flame(p: Vec2) -> f32 {
     let tongue = |p: Vec2, size: f32| {
         let p = p / size;
         let up = ((p.y + 0.75) / 1.5).clamp(0.0, 1.0);
-        let wide = 0.52 * (up * std::f32::consts::PI).sin().powf(0.8) * (1.15 - up);
+        let wide = 0.52 * (up * std::f32::consts::PI).sin().max(0.0).powf(0.8) * (1.15 - up);
         ((p.x - 0.16 * (up * 5.0).sin() * up).abs() - wide).max(p.y.abs() - 0.75) * size
     };
     let one = within(tongue(p, 0.85)) * (1.0 - within(tongue(p + Vec2::Y * 0.22, 0.42)));
@@ -191,8 +191,11 @@ fn set_up(
 
     let mut look = |kind, colour, rough, metal| painted.add(paint(&area, kind, colour, rough, metal));
     let leather = look(Kind::Plain, [0.065, 0.022, 0.018], 0.62, 0.0);
-    let paper = look(Kind::Plain, [0.56, 0.45, 0.28], 0.95, 0.0);
+    // Its pages shine a little of themselves: one reads them in the dark too, and in the laboratory no lamp reaches them.
+    let mut pages = paint(&area, Kind::Plain, [0.56, 0.45, 0.28], 0.95, 0.0);
+    (pages.base.emissive, pages.base.emissive_exposure_weight) = (LinearRgba::rgb(0.075, 0.054, 0.030), 0.0);
     let brass = look(Kind::Plain, [0.62, 0.40, 0.13], 0.38, 1.0);
+    let paper = painted.add(pages);
     let wood = painted.add(dark_wood(&area));
 
     let stand = commands
@@ -223,8 +226,8 @@ fn set_up(
         let mut sign = glow_paint(&mut images, colour, 1_500.0);
         sign.emissive_texture = Some(images.add(drawn(spell.sign)));
         commands.spawn((Sign(i), Name::new("Spell_Book_Sign"), Mesh3d(kit.sheet.clone()), MeshMaterial3d(looks.add(sign)), on_page(), Visibility::Hidden, NotShadowCaster, ChildOf(book)));
-        let gleam = looks.add(glow_paint(&mut images, colour, 2_500.0));
-        commands.spawn((Gleam(i), Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam), Transform::from_scale(Vec3::new(0.16, 0.16, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
+        let gleam = looks.add(glow_paint(&mut images, colour, 9_000.0));
+        commands.spawn((Gleam(i), Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam), Transform::from_scale(Vec3::new(0.13, 0.13, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
     }
 }
 
@@ -411,6 +414,18 @@ mod tests {
         };
         let (Does::Casts(half), Does::Casts(long)) = (held(0.5), held(5.0)) else { panic!("nothing left the hand") };
         assert!((1.4..1.6).contains(&half) && long == 2.0, "{half} {long}");
+    }
+
+    #[test]
+    fn nothing_is_drawn_beside_a_sign() {
+        for spell in &SPELLS {
+            for k in 0..400 {
+                let y = k as f32 / 200.0 - 1.0;
+                for x in [-0.6, 0.6] {
+                    assert!(Vec2::new(x, y).length() > 0.8 || (spell.sign)(Vec2::new(x, y)) == 0.0, "{:?} at {x} {y}", spell.what);
+                }
+            }
+        }
     }
 
     #[test]
