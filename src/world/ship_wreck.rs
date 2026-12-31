@@ -172,19 +172,20 @@ fn marked(marks: &[Vec3], mut shown: Vec<bool>, hits: &[Vec3], stage: Stage, bet
 }
 
 /// Drawn a few times right before the eye, too small to be seen: the graphics card makes its programs behind the loader then, and
-/// not in the moment she is hit or blows up.
+/// not in the moment she is hit or blows up. For a while by the clock as well: what still waits for its picture asks for no
+/// program, and on a fast computer ten pictures are over before that is there.
 #[derive(Component)]
-pub struct Once(u8);
+pub struct Once(u8, f32);
 
 pub fn once(commands: &mut Commands, mesh: Handle<Mesh>, paint: Handle<Painted>) {
-    commands.spawn(((InArea, Layer::Boats), Once(10), Mesh3d(mesh), MeshMaterial3d(paint), Transform::from_scale(Vec3::splat(0.0005)), NotShadowCaster));
+    commands.spawn(((InArea, Layer::Boats), Once(10, 4.0), Mesh3d(mesh), MeshMaterial3d(paint), Transform::from_scale(Vec3::splat(0.0005)), NotShadowCaster));
 }
 
-pub fn show_once(mut commands: Commands, eye: Single<&GlobalTransform, With<PlayerCamera>>, mut all: Query<(Entity, &mut Once, &mut Transform)>) {
+pub fn show_once(mut commands: Commands, time: Res<Time<Real>>, eye: Single<&GlobalTransform, With<PlayerCamera>>, mut all: Query<(Entity, &mut Once, &mut Transform)>) {
     for (entity, mut once, mut at) in &mut all {
         at.translation = eye.translation() + eye.forward() * 2.0;
-        once.0 -= 1;
-        if once.0 == 0 {
+        *once = Once(once.0.saturating_sub(1), once.1 - time.delta_secs().min(0.1));
+        if once.0 == 0 && once.1 <= 0.0 {
             commands.entity(entity).despawn();
         }
     }
