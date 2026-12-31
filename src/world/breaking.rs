@@ -54,6 +54,8 @@ struct Kind {
 const CHAIRS: [&str; 5] = ["House_desk_chair", "House_friend_chair", "House_kitchen_chair", "House_mara_window_chair", "House_visitor_chair"];
 /// Kilograms in a cubic metre of the box round a chair: it is mostly air.
 const AIRY: f32 = 45.0;
+/// How much of what turns a chair is left to it: the air and the floor take the rest away quickly, see `AngularDamping` in `loose.rs`.
+const TIPS: f32 = 1.0;
 /// This share of what it holds moves a chair from its place.
 const BUDGES: f32 = 0.2;
 
@@ -550,13 +552,16 @@ fn touched(
     for (chair, breaks, at) in &standing {
         let bounds = around(&breaks.pieces);
         let middle = at.transform_point((bounds.min + bounds.max) * 0.5);
-        let (mut worn, mut push) = (0.0, Vec3::ZERO);
+        let (mut worn, mut push, mut turn) = (0.0, Vec3::ZERO, Vec3::ZERO);
         for blow in &dealt {
             // Fixed, each of its parts is a body of its own.
             let me = blow.on.filter(|on| breaks.parts.contains(on)).unwrap_or(chair);
             let one = felt(blow, me, middle, bounds.size().length() * 0.5);
             if one.length() > breaks.kind.holds * BUDGES {
                 push += one;
+                // Where it is hit counts: at the top it goes over, at the seat it slides.
+                let there = at.compute_affine().inverse().transform_point3(blow.at).clamp(bounds.min, bounds.max);
+                turn += (at.transform_point(there) - middle).cross(one);
                 worn += if one.length() > breaks.kind.holds * FELT { one.length() } else { 0.0 };
             }
         }
@@ -564,7 +569,7 @@ fn touched(
         if push == Vec3::ZERO || people.iter().any(|p| p.translation().xz().distance(middle.xz()) < 0.6) {
             continue;
         }
-        commands.queue(move |world: &mut World| loosen(world, chair, push, worn));
+        commands.queue(move |world: &mut World| loosen(world, chair, push, turn, worn));
     }
 }
 
@@ -578,7 +583,7 @@ fn around<'a>(pieces: impl IntoIterator<Item = &'a Ready>) -> Aabb3 {
 struct Once(Transform, Vec<(Entity, Collider, Option<(Share, Vec<[f32; 3]>)>)>);
 
 /// Out of the common mesh, and a loose thing until it is mended.
-fn loosen(world: &mut World, chair: Entity, push: Vec3, worn: f32) {
+fn loosen(world: &mut World, chair: Entity, push: Vec3, turn: Vec3, worn: f32) {
     let Ok(mut it) = world.get_entity_mut(chair) else { return };
     let (Some(at), Some(mut breaks)) = (it.get::<Transform>().copied(), it.take::<Breaks>()) else { return };
     it.remove::<Stands>();
@@ -619,7 +624,10 @@ fn loosen(world: &mut World, chair: Entity, push: Vec3, worn: f32) {
     }
     let mass = it.get::<Mass>().map_or(6.0, |m| m.0);
     let go = (push / mass).clamp_length_max(4.0);
-    it.insert((breaks, Once(at, once), Shifted(at.translation), LinearVelocity(go), AngularVelocity(Vec3::Y.cross(go) * 0.8)));
+    // Its legs stand on the floor and hold it back below: so it turns about them, and not about its middle, which takes three times as much.
+    let size = around(&breaks.pieces).size();
+    let spin = (turn * 12.0 / (mass * size.length_squared().max(0.1)) * TIPS).clamp_length_max(6.0);
+    it.insert((breaks, Once(at, once), Shifted(at.translation), LinearVelocity(go), AngularVelocity(spin)));
 }
 
 /// Part of the house again, where it stood, as if nothing had happened.
@@ -1001,6 +1009,50 @@ mod tests {
         let (below, all) = sunk(30, false);
         println!("left alone: {below} of {all}");
         assert!(below > 0, "{below} of {all}: is it still needed?");
+    }
+
+    /// Two boards for a seat, four legs, a high back.
+    fn chair() -> Mesh {
+        let mut all = block(Vec3::new(0.42, 0.03, 0.21), Vec3::new(0.0, 0.44, -0.105));
+        all.merge(&block(Vec3::new(0.42, 0.03, 0.20), Vec3::new(0.0, 0.44, 0.105))).unwrap();
+        for (x, z) in [(-0.19, -0.19), (-0.19, 0.19), (0.19, -0.19), (0.19, 0.19)] {
+            all.merge(&block(Vec3::new(0.035, 0.42, 0.035), Vec3::new(x, 0.21, z))).unwrap();
+        }
+        for z in [-0.19, 0.19] {
+            all.merge(&block(Vec3::new(0.035, 0.45, 0.035), Vec3::new(-0.19, 0.69, z))).unwrap();
+        }
+        all.merge(&block(Vec3::new(0.02, 0.12, 0.33), Vec3::new(-0.19, 0.85, 0.0))).unwrap();
+        all
+    }
+
+    /// Hit from behind so high up and so hard, of the 18 it holds: where its own up points two seconds later.
+    fn hit_at(high: f32, hard: f32) -> Vec3 {
+        let mut app = crate::player::motion::tests::world([]);
+        app.init_resource::<Hands>()
+            .insert_resource(Switches::with(&["things_break"]))
+            .add_message::<Blow>()
+            .add_message::<Broke>()
+            .add_message::<ToGame>()
+            .add_message::<ToUi>()
+            .add_systems(Update, make_ready)
+            .add_systems(FixedUpdate, (suffer, touched, stay_above).chain());
+        app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(0.0, 1.6, 5.0)));
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(chair());
+        let thing = app.world_mut().spawn((Name::new("House_kitchen_chair"), Stands, Transform::from_xyz(0.0, 0.01, 0.0), Visibility::default())).id();
+        let part = app.world_mut().spawn((Mesh3d(mesh), RigidBody::Static, Collider::convex_hull_from_mesh(&chair()).unwrap(), Transform::default(), ChildOf(thing))).id();
+        (0..30).for_each(|_| app.update());
+        app.world_mut().write_message(Blow { at: Vec3::new(-0.3, high, 0.0), push: Vec3::X * hard, wide: 0.15, by: By::Hammer, on: Some(part) });
+        (0..130).for_each(|_| app.update());
+        assert!(app.world().get::<Loose>(thing).is_some(), "it broke, or never came loose");
+        *app.world().get::<Transform>(thing).unwrap().up()
+    }
+
+    #[test]
+    fn a_chair_hit_at_the_top_goes_over_and_a_nudge_at_the_seat_moves_it() {
+        // Hard at the seat it trips over its own legs, as a real one does.
+        let all = [(0.85, 12.0), (0.85, 7.0), (0.44, 7.0), (0.44, 5.0)].map(|(high, hard)| hit_at(high, hard));
+        println!("up after 12 and 7 at the top, 7 and 5 at the seat: {all:.2?}");
+        assert!(all[0].y < 0.4 && all[3].y > 0.95, "{all:?}");
     }
 
     #[test]
