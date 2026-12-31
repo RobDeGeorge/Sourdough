@@ -124,6 +124,14 @@ impl Door {
         Some(hinge + to)
     }
 
+    /// Whether one would go through the opening on the way there: nobody is shut out of the room they are in.
+    fn through(&self, hinge: Vec3, body: Vec3, to: Vec3) -> bool {
+        self.grip.is_some_and(|[_, out]| {
+            let out = self.turned(0.0) * out;
+            (body - hinge).dot(out) * (to - hinge).dot(out) <= 0.0
+        })
+    }
+
     /// Which way one steps back from the leaf as it comes: straight from the hinge, till it passes.
     fn gives_way(&self, hinge: Vec3, body: Vec3) -> Option<Vec3> {
         let goal = if self.wanted { 1.0 } else { 0.0 };
@@ -244,6 +252,7 @@ fn open(
             let still = door.now == if door.wanted { 1.0 } else { 0.0 };
             // With a hand free, one goes to a handle that is out of reach.
             let far = switches.on("hands_doors") && still && wrists.0.iter().any(Option::is_none) && door.handle(hinge, side).is_some_and(|at| !uses.near(at, eye.translation, intent.yaw, wrists.0.map(|w| w.is_none())));
+            let far = far && door.stand(hinge, side).is_some_and(|to| !door.through(hinge, eye.translation, to));
             if intent.interact && door.comes.is_none() && far {
                 door.comes = Some(0.0);
             } else if intent.interact && door.comes.is_none() {
@@ -384,6 +393,21 @@ mod tests {
                     assert_eq!(door.now, goal, "{} {side}: it stopped against one", hung.name);
                     assert!(body.distance(stands) < 0.6, "{} {side}: driven back {:.2} m", hung.name, body.distance(stands));
                 }
+            }
+        }
+    }
+
+    /// Whoever shuts a door that stands open in the next room stays in their own; from in there one goes to it.
+    #[test]
+    fn nobody_is_led_through_the_opening_to_shut_a_door() {
+        for hung in &DOORS {
+            let door = Door { grip: Some(grip(hung.name, hung.leaf)), now: 1.0, wanted: true, ..Door::hung(Quat::from_rotation_y(0.7), hung.opens, hung.leaf) };
+            let out = (door.turned(0.0) * door.grip.unwrap()[1]).with_y(0.0).normalize();
+            let room = door.leaf(1.0).dot(out).signum();
+            for (way, led) in [(room, false), (-room, true)] {
+                let body = door.leaf(0.0) * 0.5 + out * way * 0.75;
+                let to = door.stand(Vec3::ZERO, door.side(Vec3::ZERO, body)).unwrap();
+                assert_eq!(door.through(Vec3::ZERO, body, to), led, "{}: from {body} to {to}", hung.name);
             }
         }
     }
