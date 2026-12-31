@@ -115,6 +115,7 @@
   "weather": { "on": true, "reload": false, "what": "weather that comes and goes by itself, or from the console (weather rain): clouds, wind, sea fog, rain" },
   "far_tussocks": { "on": true, "reload": false, "what": "slopes of grass seen from afar have tussocks with dark hollows between; off, soft patches of colour as before" },
   "real_windows": { "on": true, "reload": true, "what": "through the windows of lighthouse and house one sees from near by the rooms that are really there, behind glass with a little dust; off, painted shelves in the lighthouse, as before" },
+  "rich_sky": { "on": false, "reload": false, "what": "dusk and dawn in all their colours, no two evenings alike, clouds lit from gold to violet, and a Milky Way with more colour and twinkle in the stars; off, as before" },
   "depth_first": { "on": true, "reload": true, "what": "what is nearest is found first and only that is painted; looks the same, meant to be faster, in the woods above all" },
   "nature_things": { "on": true, "reload": false, "what": "knocks, doors, creaks, iron and rope from the owner's own sound engine; off, they sound as before" },
   "sound_bench": { "on": true, "reload": false, "what": "sounds made on the owner's sound bench: the anvil, the smith's bellows and coals, the air round sword, axe and hammer, and the ship's engines with their push; off, as before" },
@@ -128,5 +129,8 @@
   "things_break": { "on": true, "reload": false, "what": "barrels, crates, buckets, glass floats, mugs and bottles break under a hard blow or a hard fall, into their own boards, hoops and shards; they are gone after two minutes, and Mend Everything on the Dev page makes all whole" },
   "trees_break": { "on": false, "reload": false, "what": "trees that are not too thick break where the ship runs into them, fall away from her and lie there; it costs her speed, by the thickness of the trunk. Redwoods and old oaks stop her, as before. Mend Everything on the Dev page, or a new start, puts them back" },
   "pictures_on_card": { "on": true, "reload": true, "what": "pictures that come with a model are kept on the graphics card only, not in main memory as well: some 770 MB less" },
-  "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" }
+  "shards_land": { "on": true, "reload": false, "what": "of a broken barrel, chair or bottle each board, hoop and shard is heard when and where it lands, by how large it is; off, the breaking has a made-up clatter in it. Needs sound_bench and sound_guns" },
+  "things_ring": { "on": true, "reload": false, "what": "barrels, bottles, cans and the like ring by what they are made of and how large they are when they fall, and are heard as one drags or rolls them; off, they only knock" },
+  "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" },
+  "lightning": { "on": true, "reload": false, "what": "in a thunderstorm lightning strikes and thunder follows it; off, it only rains and blows hard. The Dev page can still ask for one" }
 }
