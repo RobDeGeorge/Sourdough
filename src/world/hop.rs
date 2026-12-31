@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use super::beam::BeamMaterial;
 use super::hearing::of_a_gun;
 use super::in_hand::{Carried, Glows, Place, pieces};
-use super::painted::Painted;
+use super::painted::{Painted, dressed};
 use super::portal::Way;
 use super::see_through::Portals;
 use super::swing::{Heft, Pose, SWORD, Sway};
@@ -195,7 +195,7 @@ fn stands(
     time: Res<Time>,
     named: Query<(&Name, &GlobalTransform), Without<Carried>>,
     mut glass: Query<(&mut Carried, &mut Glass, &mut Transform)>,
-    (mut meshes, mut looks): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    (mut meshes, mut painted, area): (ResMut<Assets<Mesh>>, ResMut<Assets<Painted>>, Res<CurrentArea>),
     mut asks: Local<f32>,
 ) {
     for (mut carried, mut glass, mut at) in &mut glass {
@@ -222,7 +222,8 @@ fn stands(
         // The other two hang so high over the floor.
         const OVER: f32 = 1.22;
         const TALL: f32 = 1.06;
-        let white = looks.add(StandardMaterial { base_color: Color::linear_rgb(0.55, 0.57, 0.60), perceptual_roughness: 0.5, ..default() });
+        // Painted, or the light of the hall, which is no lamp of the engine, would pass it by.
+        let white = painted.add(dressed("Hop_Glass_Stand", StandardMaterial { base_color: Color::linear_rgb(0.55, 0.57, 0.60), perceptual_roughness: 0.5, ..default() }, &area));
         commands.spawn((
             (InArea, Layer::Things),
             Name::new("Hop_Glass_Stand"),

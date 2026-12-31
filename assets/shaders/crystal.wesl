@@ -3,7 +3,7 @@
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_functions::get_world_from_local;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
-import super::air::{air, through_air, noise2, hash2, gem_breath, gem_colour};
+import super::air::{air, through_air, noise2, hash2, gem_breath, gem_colour, hall_at};
 
 struct Stone {
     // x: how bright its depth is; y: how large it is, 1 for the great one.
@@ -11,18 +11,6 @@ struct Stone {
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> stone: Stone;
-
-// What the hall shows a mirror: a dark floor, gray walls, and tubes along the ceiling.
-fn hall_at(dir: vec3<f32>) -> vec3<f32> {
-    let up = dir.y;
-    var c = mix(vec3<f32>(0.055, 0.060, 0.066), vec3<f32>(0.20, 0.215, 0.22), smoothstep(-0.25, 0.30, up));
-    if up > 0.05 {
-        let at = dir.xz / up;
-        let tubes = 1.0 - smoothstep(0.05, 0.20, abs(fract(at.x * 0.55 + at.y * 0.31) - 0.5));
-        c += vec3<f32>(1.5, 1.75, 1.85) * tubes * smoothstep(0.10, 0.45, up);
-    }
-    return c;
-}
 
 fn veil(q: vec3<f32>) -> f32 {
     return noise2(q.xy * 1.9 + q.z * 1.3) * 0.62 + noise2(q.zy * 3.7 - q.x * 2.1 + 7.0) * 0.38;
@@ -74,7 +62,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let band = floor(q.y * 2.3 + sector * 0.37);
     let thrown = hash2(vec2<f32>(sector + 9.0, band + 21.0));
     let back = hall_at(normalize(turn * vec3<f32>(cos(sector * 1.0472 + thrown * 2.0), thrown * 1.7 - 0.55, sin(sector * 1.0472 + thrown * 2.0))));
-    lit += clear * back * vec3<f32>(0.42, 0.70, 0.86) * (0.25 + 0.75 * thrown);
+    // It has come through much stone by then: never white, in the stone's own colour, and uneven from cloud to cloud.
+    let through = 0.30 + 1.05 * smoothstep(0.30, 0.75, veil(q * 5.0 + thrown * 3.0));
+    lit += clear * min(back, vec3<f32>(0.62)) * mix(vec3<f32>(0.42, 0.70, 0.86), gem_colour(shift + thrown * 0.5 - 0.25), 0.45) * (0.12 + 0.68 * thrown * thrown) * through;
+    // Only here and there a sliver of a tube comes through whole.
+    let sliver = abs(fract(dot(q, vec3<f32>(3.1, 1.3, 2.3)) + thrown * 5.0) - 0.5);
+    lit += clear * vec3<f32>(0.80, 0.95, 1.0) * (1.0 - smoothstep(0.012, 0.045, sliver)) * step(0.62, thrown) * 0.75;
 
     // Cracks in it, thin as air: they shine all at once, and in all colours, when one looks along the right way.
     for (var k = 0; k < 3; k++) {
