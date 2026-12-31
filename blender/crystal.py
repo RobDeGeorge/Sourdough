@@ -14,6 +14,9 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "lib"))
+from slim import slim
+
 ARGS = sys.argv[sys.argv.index("--") + 1:]
 OUT = pathlib.Path(ARGS[0]).resolve()
 OUT.mkdir(parents=True, exist_ok=True)
@@ -80,9 +83,13 @@ def prism(tall, wide, up, down, chips=3, edge=0.004):
             away = Vector((math.cos(a) * math.sin(s), math.sin(a) * math.sin(s), sign * math.cos(s)))
             cut(Vector((0, 0, sign * tall / 2)) + away * wide * (0.0 if i % 2 else rng.uniform(0.02, 0.16)), away)
     for _ in range(chips):
-        v = bm.verts[int(rng.integers(len(bm.verts)))] if not bm.verts.ensure_lookup_table() else None
-        away = (v.co.normalized() * 0.6 + Vector(rng.normal(size=3)) * 0.35).normalized()
-        cut(v.co - away * wide * rng.uniform(0.05, 0.14), away)
+        # Corners break, the points stay.
+        corners = [v.co.copy() for v in bm.verts if abs(v.co.z) < tall * 0.40]
+        if not corners:
+            break
+        at = corners[int(rng.integers(len(corners)))]
+        away = (at.normalized() * 0.4 + at.to_2d().to_3d().normalized() * 0.6 + Vector(rng.normal(size=3)) * 0.12).normalized()
+        cut(at - away * wide * rng.uniform(0.04, 0.11), away)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.002)
     bmesh.ops.dissolve_limit(bm, angle_limit=0.01, verts=bm.verts, edges=bm.edges)
     bmesh.ops.bevel(bm, geom=bm.edges[:], offset=edge, segments=1, affect="EDGES", clamp_overlap=True)
@@ -183,7 +190,7 @@ for i in range(4):
     for k in range(3):
         b = a + math.radians(22.5 + 22.5 * k)
         bolt = lathe([(0.016, 0.0), (0.016, 0.008), (0.011, 0.013), (0.0005, 0.013)], 6, BRASS, "bolt")
-        bolt.matrix_world = Matrix.Translation((0.622, 0, 0.0515)) if False else Matrix.Rotation(b, 4, "Z") @ Matrix.Translation((0.622, 0, 0.052))
+        bolt.matrix_world = Matrix.Rotation(b, 4, "Z") @ Matrix.Translation((0.622, 0, 0.052))
         stand.append(bolt)
 # Cables lie on the floor as they fell and end in a flat box each.
 for a, far, sway, r in ((200, 1.32, 0.16, 0.021), (212, 1.36, -0.12, 0.015), (318, 1.24, 0.20, 0.021), (82, 1.28, -0.18, 0.018)):
@@ -231,6 +238,7 @@ for ob in scene.objects:
     print("PART", ob.name, len(ob.data.loop_triangles), [round(x, 3) for x in ob.dimensions])
 print("TRIANGLES", sum(len(o.data.loop_triangles) for o in scene.objects))
 bpy.ops.export_scene.gltf(filepath=str(OUT / "crystal.glb"), export_format="GLB", export_yup=True, export_apply=True, export_normals=True)
+slim(str(OUT / "crystal.glb"))
 if "look" not in ARGS:
     sys.exit()
 
