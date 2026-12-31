@@ -124,19 +124,25 @@ pub fn climbs(frame: Transform, ladder: &Ladder, eye: Vec3, high: f32) -> Plan {
     let own = frame.compute_affine().inverse().transform_point3(eye);
     plan.back = 0.02;
     plan.lean = [0.02, 0.08, 0.10];
+    // Whoever is still on the way to it walks there: feet that reached for the rungs from afar left one sitting in the air.
+    let off = (ladder.at(own.y - 1.42) - own).xz().length();
+    let there = 1.0 - smooth(0.65, 1.0, off);
     for limb in 0..2 {
         // The left hand goes with the right foot.
         let foot = ladder.at(ladder.hold(own.y - 1.42, limb));
-        plan.ankles[limb] = frame.transform_point(foot + Vec3::new(-0.09, high, side(limb) * 0.10));
+        let step = (off / 0.7 + limb as f32) * PI;
+        let walks = Vec3::new(own.x + 0.18 * step.cos(), ladder.foot.y - 0.02 + high + 0.07 * step.sin().max(0.0), own.z + side(limb) * 0.10);
+        plan.ankles[limb] = frame.transform_point(walks.lerp(foot + Vec3::new(-0.09, high, side(limb) * 0.10), there));
         plan.soles[limb] = turn;
         plan.knees[limb] = turn * Vec3::new(side(limb) * 0.5, 0.3, -1.0);
         let hand = ladder.at(ladder.hold(own.y + 0.10, 1 - limb));
         // Not there yet, at the bottom: then they reach out for it.
         let shoulder = eye + turn * Vec3::new(side(limb) * 0.17, -0.27, 0.06);
         let to = frame.transform_point(hand + Vec3::new(-0.09, -0.03, side(limb) * 0.19)) - shoulder;
-        plan.hands[limb] = Some(shoulder + to.clamp_length_max(0.56));
+        let hangs = turn * Vec3::new(side(limb) * 0.08, -0.52, -0.12);
+        plan.hands[limb] = Some(shoulder + hangs.lerp(to.clamp_length_max(0.56), there));
         let rung = frame.transform_point(hand + Vec3::Z * side(limb) * 0.13) - shoulder;
-        plan.handles[limb] = Some((shoulder + rung.clamp_length_max(0.62), frame.rotation * Vec3::NEG_Z * side(limb)));
+        plan.handles[limb] = Some((shoulder + hangs.lerp(rung.clamp_length_max(0.62), there), frame.rotation * Vec3::NEG_Z * side(limb)));
     }
     plan
 }
@@ -412,6 +418,24 @@ mod tests {
                 assert!((0..27).all(|b| was.at[b].distance(pose.at[b]) < 0.08), "a limb jumps at {k}");
             }
             last = Some(pose);
+        }
+    }
+
+    /// Seen from outside on 31 December: E pressed two metres off, and one sat in the air with the legs stretched out ahead.
+    #[test]
+    fn whoever_goes_to_the_ladder_walks_there() {
+        let (rest, eyes) = made();
+        let ladder = Ladder { foot: Vec3::new(-1.51, -1.03, 0.0), knee: Vec3::new(-1.21, 0.80, 0.0), top: Vec3::new(-0.70, 1.17, 0.0), rung: 0.262 };
+        for i in 0..150 {
+            let eye = Vec3::new(-3.3 + 1.5 * i as f32 / 150.0, 0.55, 0.0);
+            let pose = lay(&climbs(Transform::IDENTITY, &ladder, eye, 0.09), eye, (-PI * 0.5, 0.0), &rest, eyes);
+            whole(&pose, &rest);
+            if eye.x < -2.55 {
+                for leg in LEGS {
+                    let (hip, ankle) = (pose.at[leg[1]], pose.at[leg[4]]);
+                    assert!((ankle.x - hip.x).abs() < 0.40 && ankle.y < -0.85, "{ankle} under {hip}, eye {eye}");
+                }
+            }
         }
     }
 
