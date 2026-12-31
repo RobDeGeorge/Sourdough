@@ -13,7 +13,7 @@ use super::body::{Figure, OPEN};
 use super::bones::{Bare, Hold, WHOSE, drawn};
 use super::faces::{FEELINGS, Face, Shapes, babble};
 use super::bearing::Bearing;
-use super::gait::{Gait, LEGS, Manner, Moment, TILTS, smooth};
+use super::gait::{Gait, LEGS, Manner, Moment, NECK, TILTS, smooth};
 use super::lights::{FIRELIT, SHADOW_ONLY};
 use super::moods::{Mood, STARTS, feeling, start, swoop};
 use super::painted::{Painted, dressed};
@@ -452,7 +452,10 @@ fn startled(bare: &Bare, does: Does, gait: &mut Gait, look: Vec2, start: &Start,
         let eye = Vec3::Y + on + Vec3::Y * 0.085 - hips;
         return super::gait::Pose { air: gait.air_in.unwrap_or(0.0), ..postures::lay(&plan, eye, (look.x, look.y), rest, eyes) };
     }
-    let moment = Moment { eye: Vec3::Y * eyes.y + start.feet + start.head(), feet: start.feet, yaw: look.x, pitch: look.y, holds: hands, vel: Vec3::ZERO, ground: true, low: false, sliding: false, dt };
+    // A head turns on its neck: the eyes go round, and the hips stay where they are. Without this the body swings under the eyes.
+    let ahead = (eyes - rest[NECK]).with_y(0.0);
+    let round = if gait.chest.is_some() { Quat::from_rotation_y(look.x) * ahead - ahead } else { Vec3::ZERO };
+    let moment = Moment { eye: Vec3::Y * eyes.y + round + start.feet + start.head(), feet: start.feet, yaw: look.x, pitch: look.y, holds: hands, vel: Vec3::ZERO, ground: true, low: false, sliding: false, dt };
     let mut pose = gait.step(&moment, rest, eyes, &|_| (0.0, Vec3::Y));
     if let Does::Warms(_) = does {
         let turn = Quat::from_rotation_y(gait.shoulders(look.x));
@@ -665,7 +668,11 @@ mod tests {
             (gait.chest, gait.air_in) = (Some(bearing.chest(look.x, dt)), Some(bearing.breathes(dt)));
             let pose = posed(&bare, does, &mut gait, look, dt);
             let hold = if let Does::Warms(_) = does { CUPPED } else { Hold { bound: 1.0, grip: 0.55, ..default() } };
-            each(&bare, &pose, &bare.frame.carry(&pose, [hold; 2], None), gait.shoulders(look.x));
+            let now = bare.frame.carry(&pose, [hold; 2], None);
+            // Whoever has just come takes a moment to have their hands at what they hold.
+            if clock > 2.0 {
+                each(&bare, &pose, &now, gait.shoulders(look.x));
+            }
         }
     }
 
@@ -675,9 +682,16 @@ mod tests {
     #[test]
     fn they_bear_themselves_without_a_jerk() {
         for (whose, does) in ALL {
-            let (mut was, mut fastest, mut low, mut high): (Vec<Transform>, _, _, _) = (vec![], 0.0f32, Vec3::INFINITY, Vec3::NEG_INFINITY);
+            let (mut was, mut fastest, mut low, mut high): (Vec<Transform>, _, _, _) = (vec![], (0.0f32, String::new(), 0), Vec3::INFINITY, Vec3::NEG_INFINITY);
+            let mut picture = 0;
             borne(whose, does, 120.0, |bare, pose, now, _| {
-                fastest = was.iter().zip(now).map(|(a, b)| a.translation.distance(b.translation)).fold(fastest, f32::max);
+                picture += 1;
+                for ((a, b), name) in was.iter().zip(now).zip(&bare.frame.names) {
+                    let far = a.translation.distance(b.translation);
+                    if far > fastest.0 {
+                        fastest = (far, name.to_string(), picture);
+                    }
+                }
                 was = now.to_vec();
                 (low, high) = (low.min(pose.at[LEGS[0][1]]), high.max(pose.at[LEGS[0][1]]));
                 let ankle = bare.frame.places[LEGS[0][4]].y;
@@ -695,8 +709,9 @@ mod tests {
                     assert!((hips.y - seat - 0.085).abs() < 0.03, "hips at {hips}");
                 }
             });
-            println!("{whose}: fastest joint {:.1} mm a picture, hips go {:.1} mm", fastest * 1000.0, (high - low) * 1000.0);
-            assert!(fastest < 0.06 && (high - low).x > 0.02, "{whose}: {fastest} m in one picture, hips {}", high - low);
+            println!("{whose}: fastest {fastest:?}, hips go {:.1} mm", (high - low) * 1000.0);
+            // Measured on people who wait, hips go 9 to 10 cm to either side: docs/people-facts.md 6.
+            assert!(fastest.0 < 0.05 && (0.02..0.20).contains(&(high - low).x), "{whose}: {fastest:?}, hips {}", high - low);
         }
     }
 

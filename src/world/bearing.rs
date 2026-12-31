@@ -66,7 +66,9 @@ impl Bearing {
     /// one is a deep one.
     pub fn breathes(&mut self, dt: f32) -> f32 {
         let chance = |k: u32| pseudo_rand(self.breaths.wrapping_mul(17).wrapping_add(self.whose * 1009 + k));
-        let (long, deep) = (self.takes * (0.86 + 0.28 * chance(1)), if chance(2) < 0.06 { 1.5 } else { 0.8 + 0.35 * chance(3) });
+        let sighs = chance(2) < 0.06;
+        // A deep breath takes its time.
+        let (long, deep) = (self.takes * (0.86 + 0.28 * chance(1)) * if sighs { 1.4 } else { 1.0 }, if sighs { 1.5 } else { 0.8 + 0.35 * chance(3) });
         self.breath += dt / long;
         if self.breath >= 1.0 {
             (self.breath, self.breaths) = (self.breath.fract(), self.breaths.wrapping_add(1));
