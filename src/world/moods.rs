@@ -1,5 +1,5 @@
-//! What somebody on the island makes of whoever comes near them: a smile in greeting, a start when one rushes up or is suddenly
-//! there, unease when one stands too close for too long. Only what is felt; `faces.rs` shows it.
+//! What somebody on the island makes of whoever comes near them: a smile in greeting, raised brows before it when one rushes up or
+//! is suddenly there, a start when something breaks beside them, unease when one stands too close for too long. Only what is felt; `faces.rs` shows it.
 
 use bevy::math::Vec3;
 
@@ -10,9 +10,12 @@ use super::{Blow, By};
 const CLOSE: f32 = 0.85;
 /// So long one may stand there.
 const BEARS: f32 = 5.0;
-/// Whoever comes at one so fast, and is so near, gives one a start.
-const RUSHES: f32 = 4.0;
+/// Whoever comes at one so fast, and is so near, makes one raise the brows. One walks at 4.6 and runs at 8.4 (`Limbs`):
+/// at 4.0 everybody who simply walked up to them gave them a start.
+const RUSHES: f32 = 6.0;
 const RUSH_AT: f32 = 3.2;
+/// So much of a start whoever rushes up is worth: the brows go up a little, the lips hardly part.
+const BROWS: f32 = 0.22;
 /// Further than this between two pictures nobody walks: they were not there, and now are.
 const LEAP: f32 = 3.0;
 
@@ -68,7 +71,7 @@ pub struct Mood {
     jolted: Option<(f32, bool)>,
     /// For a moment after it nothing else startles.
     numb: f32,
-    /// Whether what it shows now is heard as well: relief after a start is not, the start ended in a breath out already.
+    /// Whether what it shows now is heard as well: brows that go up are not.
     pub heard: bool,
 }
 
@@ -87,7 +90,8 @@ impl Mood {
         self.lasts -= dt;
         if self.lasts <= 0.0 && self.shows.is_some() {
             let after = self.then.take();
-            self.heard = false;
+            // The brows made no sound: the greeting after them does.
+            self.heard = after.is_some();
             (self.shows, self.lasts) = (after, if after.is_some() { 2.2 } else { 0.0 });
         }
         if let Some((much, grave)) = self.jolted.take() {
@@ -101,9 +105,10 @@ impl Mood {
             }
             (self.startled, self.greeted) = (JADED, self.greeted.max(JADED));
         } else if self.startled <= 0.0 && far < RUSH_AT && (leapt || self.comes > RUSHES) {
-            // A start, and then relief: it is only you.
-            self.show(feeling("surprise"), 0.85, 1.1);
-            self.then = feeling("smile").map(|f| (f, 0.35));
+            // Oh, it is you. No more than that: at 0.85 the mouth stood wide open whenever somebody came running.
+            self.show(feeling("surprise"), BROWS, 0.7);
+            self.heard = false;
+            self.then = feeling("smile").map(|f| (f, 0.45));
             (self.startled, self.greeted) = (12.0, 25.0);
         } else if self.crowded > BEARS {
             // For as long as it goes on.
@@ -183,14 +188,14 @@ mod tests {
         assert_eq!(after(&mut mood, Some(false), 9.0), Some("surprise"), "long forgotten");
         assert_eq!(after(&mut mood, Some(true), 4.0), Some("fear"));
         assert!(mood.shows.is_none(), "and it passes");
-        // Somebody is suddenly there: heard; and what a relief: not heard.
+        // Somebody is suddenly there: the brows go up a little, without a sound; then a greeting, and that is heard.
         let mut mood = Mood::default();
         mood.step(60.0, false, false, DT);
-        assert!(mood.step(1.5, true, true, DT).flatten().is_some_and(|f| FEELINGS[f.0] == "surprise") && mood.heard);
+        assert!(mood.step(1.5, true, true, DT).flatten().is_some_and(|f| FEELINGS[f.0] == "surprise" && f.1 < 0.3) && !mood.heard);
         while mood.shows.is_some_and(|f| FEELINGS[f.0] == "surprise") {
             mood.step(1.5, true, false, DT);
         }
-        assert!(mood.shows.is_some_and(|f| FEELINGS[f.0] == "smile") && !mood.heard);
+        assert!(mood.shows.is_some_and(|f| FEELINGS[f.0] == "smile") && mood.heard);
     }
 
     #[test]
@@ -205,12 +210,15 @@ mod tests {
     #[test]
     fn who_walks_up_is_greeted_once() {
         assert_eq!(shown(|t| (9.0 - 1.4 * t).max(1.4), 20.0), [Some("smile"), None]);
+        // As fast as one walks in the game, straight at them.
+        let walk = crate::player::motion::Limbs::default().walk;
+        assert_eq!(shown(|t| (20.0 - walk * t).max(1.4), 20.0), [Some("smile"), None]);
         // Going off and coming back at once is no reason to smile again.
         assert_eq!(shown(|t| 5.5 + 4.0 * (t * 0.35).cos(), 24.0).iter().filter(|s| **s == Some("smile")).count(), 1);
     }
 
     #[test]
-    fn who_rushes_up_or_is_suddenly_there_gives_a_start_and_then_relief() {
+    fn whoever_rushes_up_or_is_suddenly_there_is_noticed_and_then_greeted() {
         assert_eq!(shown(|t| (20.0 - 7.0 * t).max(1.2), 12.0)[1..], [Some("surprise"), Some("smile"), None]);
         assert_eq!(shown(|t| if t < 1.0 { 60.0 } else { 1.5 }, 12.0), [Some("surprise"), Some("smile"), None]);
         // Running past at some distance does not.
