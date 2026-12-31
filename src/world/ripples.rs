@@ -116,10 +116,15 @@ pub struct Pool {
 }
 
 impl Pool {
-    /// Corner and width in metres, for the shader.
-    pub fn place(&self) -> Vec4 {
+    /// Corner and width in metres, for the shader, and whether there is anything to be seen in it.
+    pub fn place(&self, seen: bool) -> Vec4 {
         let c = self.corner.as_vec2() * CELL;
-        Vec4::new(c.x, c.y, N as f32 * CELL, if self.stirring { 1.0 } else { 0.0 })
+        Vec4::new(c.x, c.y, N as f32 * CELL, if seen { 1.0 } else { 0.0 })
+    }
+
+    /// Whether the square round the player moves: that is always near enough to be seen.
+    pub fn moves(&self) -> bool {
+        self.waves
     }
 
     /// From now on it is another water: that lies still, and nobody has looked at it yet.
@@ -143,11 +148,15 @@ impl Pool {
         (y - self.level).abs() < 1.5
     }
 
-    /// For the shaders: middle, g t^2 / 4, and how high in metres. After the last one all are zero.
-    pub fn rings(&self) -> [Vec4; RINGS] {
+    /// For the shaders: middle, g t^2 / 4, and how high in metres. After the last one all are zero. Only those that
+    /// `sees` says yes to, for a middle and how far it goes round it.
+    pub fn rings(&self, sees: impl Fn(Vec3, f32) -> bool) -> [Vec4; RINGS] {
         let mut out = [Vec4::ZERO; RINGS];
         // Never quite at rest while it lives, for the first zero ends the list.
-        for (to, ring) in out.iter_mut().zip(&self.rings) {
+        // Past the last, longest wave: x = 0.06 in `ring_wave`, at 11 to the metre.
+        let round = |r: &Ring| (9.81 * 0.25 * r.age * r.age / (0.06 * 11.0)).sqrt() + 0.5;
+        let seen = self.rings.iter().filter(|r| sees(Vec3::new(r.at.x, self.level, r.at.y), round(r)));
+        for (to, ring) in out.iter_mut().zip(seen) {
             let left = 1.0 - ring.age / RING_LASTS;
             *to = ring.at.extend(9.81 * 0.25 * ring.age * ring.age).extend((0.012 * ring.hard * left * left).max(1e-6));
         }
@@ -792,7 +801,8 @@ mod tests {
             pool.spread(STEP);
             pool.step();
         }
-        assert!(pool.stirring && !pool.waves && !pool.changed && pool.rings()[0].w > 0.0);
+        assert!(pool.stirring && !pool.waves && !pool.changed && pool.rings(|_, _| true)[0].w > 0.0);
+        assert!(pool.rings(|at, _| at.x < 200.0) == [Vec4::ZERO; RINGS]);
         pool.push(Vec2::splat(N as f32 * 0.5 * CELL), 0.4, |_| -2.0);
         pool.step();
         assert!(pool.waves && pool.changed && pool.has_news() && pool.has_news());
@@ -813,12 +823,12 @@ mod tests {
             pool.ring(Vec2::new(n as f32, 0.0), 1.0);
             pool.spread(0.1);
         }
-        let told = pool.rings();
+        let told = pool.rings(|_, _| true);
         assert!(told.iter().all(|r| r.w > 0.0) && told[0].x == 3.0 && told[0].z > told[RINGS - 1].z);
         pool.step();
         assert!(pool.stirring);
         pool.spread(RING_LASTS);
-        assert!(pool.rings() == [Vec4::ZERO; RINGS]);
+        assert!(pool.rings(|_, _| true) == [Vec4::ZERO; RINGS]);
         pool.step();
         assert!(!pool.stirring);
     }
