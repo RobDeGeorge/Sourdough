@@ -13,7 +13,7 @@ use crate::player::motion::{BODY_RADIUS, Motion};
 use crate::player::{MoveMode, PlayerCamera, PlayerIntent};
 use crate::switches::Switches;
 use super::gloves::Wrists;
-use super::uses::{ARRIVES, Uses};
+use super::uses::{ARRIVES, For, Uses};
 
 struct Hung {
     name: &'static str,
@@ -201,17 +201,17 @@ fn lead(
         let Some(side) = door.held else { continue };
         let there = door.now == if door.wanted { 1.0 } else { 0.0 };
         // Another door may have been taken meanwhile: one hand has one handle.
-        if by_the_hand || there || !uses.holds() || **mode != MoveMode::Walk {
+        if by_the_hand || there || !uses.holds(For::Door) || **mode != MoveMode::Walk {
             door.held = None;
             continue;
         }
         by_the_hand = true;
         if let Some(handle) = door.handle(at.translation, side) {
-            uses.follow(handle);
+            uses.follow(For::Door, [Some(handle); 2]);
         }
     }
     if !by_the_hand {
-        uses.let_go();
+        uses.let_go(For::Door);
     }
     uses.step(eye.translation, intent.yaw, time.delta_secs());
 }

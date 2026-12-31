@@ -17,6 +17,8 @@ const LONGEST: f32 = 1.5;
 /// From the shoulder to what is held in the fist, with the arm not quite straight; and so far one goes with it before letting go.
 const REACHES: f32 = 0.70;
 const FOLLOWS: f32 = 0.76;
+/// From the shoulder to the wrist of an arm held out.
+const STRETCHED: f32 = 0.56;
 /// What is held goes through the fist so far beyond the wrist, and so far to the side of the palm: `IN_FIST` in postures.rs.
 const BEYOND: f32 = 0.062;
 const PALM: f32 = 0.036;
@@ -37,81 +39,99 @@ fn hangs(eye: Vec3, yaw: f32, arm: usize) -> Vec3 {
     eye + Quat::from_rotation_y(yaw) * Vec3::new(side(arm) * 0.27, -0.80, -0.03)
 }
 
+/// What a hand is used for: each lets go only of its own.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum For {
+    Door,
+    Thing,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Hand {
-    arm: usize,
-    /// What it takes hold of, in the world, where that is now.
+    what: For,
+    /// What it takes hold of, in the world, where that is now; for a thing where the wrist is to be.
     thing: Vec3,
+    /// Whether the fingers close round it.
+    grips: bool,
     since: f32,
     /// Seconds since it let go.
     left: Option<f32>,
 }
 
-/// The hand that is using something now.
+/// The hands that are using something now, left and right.
 #[derive(Resource, Default)]
 pub struct Uses {
-    hand: Option<Hand>,
+    hands: [Option<Hand>; 2],
 }
 
 impl Uses {
-    /// Take hold of this, if an arm is long enough and a hand is free. Says whether one does: then what is taken hold of should wait for it.
+    /// Take hold of this handle, if an arm is long enough and a hand is free. Says whether one does: then the door should wait for it.
     pub fn take(&mut self, thing: Vec3, eye: Vec3, yaw: f32, free: [bool; 2]) -> bool {
         // The hand on the side where it is; what is straight ahead is for the right one.
         let right = (Quat::from_rotation_y(-yaw) * (thing - eye)).x > -0.06;
         let near = |arm: &usize| free[*arm] && shoulder(eye, yaw, *arm).distance(thing) < REACHES;
         let arm = [right as usize, !right as usize].into_iter().find(near);
         if let Some(arm) = arm {
-            self.hand = Some(Hand { arm, thing, since: 0.0, left: None });
+            self.hands = [None; 2];
+            self.hands[arm] = Some(Hand { what: For::Door, thing, grips: true, since: 0.0, left: None });
         }
         arm.is_some()
     }
 
+    /// Go for a thing: with one hand or both, as it is held afterwards. Further than an arm reaches they only go towards it.
+    pub fn fetch(&mut self, wrists: [Option<Vec3>; 2]) {
+        let one = wrists.iter().flatten().count() == 1;
+        self.hands = wrists.map(|w| w.map(|thing| Hand { what: For::Thing, thing, grips: one, since: 0.0, left: None }));
+    }
+
     /// It has moved: the hand goes with it.
-    pub fn follow(&mut self, thing: Vec3) {
-        if let Some(hand) = self.hand.as_mut().filter(|h| h.left.is_none()) {
-            hand.thing = thing;
+    pub fn follow(&mut self, what: For, things: [Option<Vec3>; 2]) {
+        for (hand, thing) in self.hands.iter_mut().zip(things) {
+            if let (Some(hand), Some(thing)) = (hand.as_mut().filter(|h| h.left.is_none() && h.what == what), thing) {
+                hand.thing = thing;
+            }
         }
     }
 
-    pub fn let_go(&mut self) {
-        if let Some(hand) = &mut self.hand {
+    pub fn let_go(&mut self, what: For) {
+        for hand in self.hands.iter_mut().flatten().filter(|h| h.what == what) {
             hand.left.get_or_insert(0.0);
         }
     }
 
-    /// Whether a hand is on its way to something or has hold of it.
-    pub fn holds(&self) -> bool {
-        self.hand.is_some_and(|h| h.left.is_none())
+    /// Whether a hand is on its way to something of this kind or has hold of it.
+    pub fn holds(&self, what: For) -> bool {
+        self.hands.iter().flatten().any(|h| h.what == what && h.left.is_none())
     }
 
     pub fn step(&mut self, eye: Vec3, yaw: f32, dt: f32) {
-        let Some(hand) = &mut self.hand else { return };
-        hand.since += dt;
-        if let Some(left) = &mut hand.left {
-            *left += dt;
-            if *left > LEAVES {
-                self.hand = None;
+        for (arm, slot) in self.hands.iter_mut().enumerate() {
+            let Some(hand) = slot else { continue };
+            hand.since += dt;
+            if let Some(left) = &mut hand.left {
+                *left += dt;
+                if *left > LEAVES {
+                    *slot = None;
+                }
+            } else if hand.since > LONGEST || hand.what == For::Door && shoulder(eye, yaw, arm).distance(hand.thing) > FOLLOWS {
+                hand.left = Some(0.0);
             }
-        } else if hand.since > LONGEST || shoulder(eye, yaw, hand.arm).distance(hand.thing) > FOLLOWS {
-            hand.left = Some(0.0);
         }
     }
 
     /// Where each wrist is to be, and how far that hand is closed.
     pub fn wrists(&self, eye: Vec3, yaw: f32) -> [Option<(Vec3, f32)>; 2] {
-        let mut out = [None; 2];
-        if let Some(h) = &self.hand {
-            let from = shoulder(eye, yaw, h.arm);
-            let to = (h.thing - from).normalize_or(Vec3::NEG_Z);
-            let on = h.thing - to * BEYOND + Quat::from_rotation_y(yaw) * Vec3::X * side(h.arm) * PALM;
-            let much = match h.left {
-                None => smoothest(h.since / ARRIVES),
-                Some(left) => smoothest(h.since / ARRIVES) * (1.0 - smoothest(left / LEAVES)),
+        std::array::from_fn(|arm| {
+            let h = self.hands[arm]?;
+            let from = shoulder(eye, yaw, arm);
+            let on = match h.what {
+                For::Door => h.thing - (h.thing - from).normalize_or(Vec3::NEG_Z) * BEYOND + Quat::from_rotation_y(yaw) * Vec3::X * side(arm) * PALM,
+                For::Thing => from + (h.thing - from).clamp_length_max(STRETCHED),
             };
-            let closed = if h.left.is_none() { ((h.since - ARRIVES * 0.75) / (ARRIVES * 0.25)).clamp(0.0, 1.0) } else { 0.0 };
-            out[h.arm] = Some((hangs(eye, yaw, h.arm).lerp(on, much), closed));
-        }
-        out
+            let much = smoothest(h.since / ARRIVES) * (1.0 - h.left.map_or(0.0, |left| smoothest(left / LEAVES)));
+            let closed = if h.left.is_none() && h.grips { ((h.since - ARRIVES * 0.75) / (ARRIVES * 0.25)).clamp(0.0, 1.0) } else { 0.0 };
+            Some((hangs(eye, yaw, arm).lerp(on, much), closed))
+        })
     }
 }
 
@@ -121,17 +141,38 @@ mod tests {
 
     const EYE: Vec3 = Vec3::new(0.0, 1.62, 0.0);
 
+    fn which(uses: &Uses) -> usize {
+        uses.hands.iter().position(|h| h.is_some()).unwrap()
+    }
+
+    /// A crate takes both hands, and no arm is longer than an arm.
+    #[test]
+    fn both_hands_go_for_a_crate_and_stay_arms() {
+        let mut uses = Uses::default();
+        uses.fetch([Some(Vec3::new(-0.3, 0.4, -1.4)), Some(Vec3::new(0.3, 0.4, -1.4))]);
+        (0..30).for_each(|_| uses.step(EYE, 0.0, 1.0 / 60.0));
+        for (arm, hand) in uses.wrists(EYE, 0.0).into_iter().enumerate() {
+            let (at, closed) = hand.expect("both hands");
+            assert!(at.distance(shoulder(EYE, 0.0, arm)) < STRETCHED + 0.01 && at.z < -0.3 && closed == 0.0, "{at}");
+        }
+        uses.let_go(For::Door);
+        assert!(uses.holds(For::Thing), "a door does not take the crate out of one's hands");
+        uses.let_go(For::Thing);
+        (0..30).for_each(|_| uses.step(EYE, 0.0, 1.0 / 60.0));
+        assert!(uses.wrists(EYE, 0.0).iter().all(Option::is_none));
+    }
+
     #[test]
     fn the_nearer_free_hand_takes_the_handle_and_none_what_is_out_of_reach() {
         let mut uses = Uses::default();
         assert!(uses.take(Vec3::new(0.2, 1.02, -0.45), EYE, 0.0, [true; 2]));
-        assert_eq!(uses.hand.unwrap().arm, 1);
+        assert_eq!(which(&uses), 1);
         assert!(uses.take(Vec3::new(-0.3, 1.02, -0.45), EYE, 0.0, [true; 2]));
-        assert_eq!(uses.hand.unwrap().arm, 0);
+        assert_eq!(which(&uses), 0);
         assert!(uses.take(Vec3::new(0.2, 1.02, -0.35), EYE, 0.0, [true, false]), "the left one is free");
-        assert_eq!(uses.hand.unwrap().arm, 0);
+        assert_eq!(which(&uses), 0);
         let mut uses = Uses::default();
-        assert!(!uses.take(Vec3::new(0.2, 1.02, -1.3), EYE, 0.0, [true; 2]) && !uses.holds());
+        assert!(!uses.take(Vec3::new(0.2, 1.02, -1.3), EYE, 0.0, [true; 2]) && !uses.holds(For::Door));
         assert!(!uses.take(Vec3::new(0.2, 1.02, -0.45), EYE, 0.0, [false; 2]));
     }
 
@@ -148,7 +189,7 @@ mod tests {
             if i as f32 * dt > ARRIVES {
                 open = (open + 1.4 * dt).min(1.6);
             }
-            uses.follow(handle(open));
+            uses.follow(For::Door, [Some(handle(open)); 2]);
             let now = uses.wrists(EYE, 0.0)[1];
             if let (Some((at, closed)), Some(was)) = (now, last) {
                 assert!(at.distance(was) / dt < 4.0, "{} m/s in picture {i}", at.distance(was) / dt);
