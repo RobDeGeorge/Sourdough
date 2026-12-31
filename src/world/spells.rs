@@ -16,7 +16,7 @@ use super::in_hand::{Carried, Place, dark_wood, paint};
 use super::lab::Lab;
 use super::layers::Layer;
 use super::painted::{Kind, Painted};
-use super::shots::{self, FALLS, Faces, Lit, SHOTS, Sort, What, glow_paint};
+use super::shots::{self, FALLS, Faces, Flickers, Lit, SHOTS, Sort, What, fire_paint, glow_paint};
 use super::swing::{Heft, Pose, SWORD, Sway};
 use crate::area::{CurrentArea, InArea};
 use crate::feel::Feel;
@@ -226,8 +226,12 @@ fn set_up(
         let mut sign = glow_paint(&mut images, colour, 1_500.0);
         sign.emissive_texture = Some(images.add(drawn(spell.sign)));
         commands.spawn((Sign(i), Name::new("Spell_Book_Sign"), Mesh3d(kit.sheet.clone()), MeshMaterial3d(looks.add(sign)), on_page(), Visibility::Hidden, NotShadowCaster, ChildOf(book)));
-        let gleam = looks.add(glow_paint(&mut images, colour, 9_000.0));
-        commands.spawn((Gleam(i), Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam), Transform::from_scale(Vec3::new(0.13, 0.13, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
+        let burns = spell.what == What::Fireball;
+        let gleam = looks.add(if burns { fire_paint(&mut images, 14_000.0) } else { glow_paint(&mut images, colour, 9_000.0) });
+        let mut in_palm = commands.spawn((Gleam(i), Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam), Transform::from_scale(Vec3::new(0.13, 0.13, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
+        if burns {
+            in_palm.insert(Flickers { seed: 4, size: Vec2::splat(0.20) });
+        }
     }
 }
 

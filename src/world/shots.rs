@@ -16,7 +16,7 @@ use super::hearing::happens;
 use super::layers::Layer;
 use super::see_through::Portals;
 use super::water::Sea;
-use super::{Blow, Burst, By, Dust, Fumes, Ignite, Splash, Struck, rifle};
+use super::{Blow, Burst, By, Dust, Fumes, Ignite, Splash, Struck, pseudo_rand, rifle};
 use crate::area::InArea;
 use crate::feel::Feel;
 use crate::health::{Harm, Health, Kind};
@@ -104,7 +104,7 @@ pub const SHOTS: [Shot; 3] = [Shot {
     passes: Some("bolt_passes"),
 }, Shot {
     what: What::Fireball,
-    look: Look { core: (LinearRgba::rgb(1.0, 0.78, 0.42), 30_000.0, 0.05), halo: (EMBER, 9_000.0, 0.26), long: 0.15, light: 90_000.0 },
+    look: Look { core: (LinearRgba::rgb(1.0, 0.82, 0.50), 34_000.0, 0.045), halo: (EMBER, 14_000.0, 0.26), long: 0.15, light: 220_000.0 },
     speed: (18.0, "spells.fire_speed"),
     falls: 0.35,
     far: 60.0,
@@ -161,6 +161,8 @@ pub struct Kit {
     pub sheet: Handle<Mesh>,
     /// Middle and glow of each, in the order of `SHOTS`.
     looks: Vec<[Handle<StandardMaterial>; 2]>,
+    /// What burning ones have besides: the tongues they draw after them.
+    tongues: Handle<StandardMaterial>,
 }
 
 /// A sheet that always turns its face to the eye: all round, or about the way its parent points (its Y).
@@ -168,6 +170,27 @@ pub struct Kit {
 pub enum Faces {
     Round,
     Along,
+}
+
+/// A sheet of fire is never twice the same: it turns, is mirrored and grows and shrinks, each by its own number.
+#[derive(Component, Clone, Copy)]
+pub struct Flickers {
+    pub seed: u32,
+    pub size: Vec2,
+}
+
+impl Flickers {
+    /// How it stands at this moment, on top of facing the eye: turned about its own middle, and its size.
+    fn now(&self, faces: Faces, t: f32) -> (Quat, Vec3) {
+        let step = (t * 24.0) as u32;
+        let r = |k: u32| pseudo_rand(self.seed.wrapping_mul(7919).wrapping_add(step.wrapping_mul(13)).wrapping_add(k));
+        let mirrored = if r(0) < 0.5 { -1.0 } else { 1.0 };
+        let grown = Vec2::new(0.88 + 0.24 * r(1), 0.82 + 0.36 * r(2));
+        match faces {
+            Faces::Round => (Quat::from_rotation_z(r(3) * std::f32::consts::TAU), (self.size * grown.x).extend(1.0) * Vec3::new(mirrored, 1.0, 1.0)),
+            Faces::Along => (Quat::IDENTITY, (self.size * grown).extend(1.0) * Vec3::new(mirrored, 1.0, 1.0)),
+        }
+    }
 }
 
 /// It lights up what is round it, with so many lumens; but only the nearest of its sort does. Each with a light of its own cost
@@ -221,7 +244,7 @@ impl Kit {
                 (InArea, Layer::Things),
                 Name::new(format!("Shot_{what:?}")),
                 Flying { shot, vel: *way * feel.get(shot.speed.1, shot.speed.0), left: shot.far, much, passed: false, meets },
-                Transform::from_translation(from).with_rotation(Quat::from_rotation_arc(Vec3::Y, *way)).with_scale(Vec3::splat(much.sqrt())),
+                Transform::from_translation(from).with_rotation(Quat::from_rotation_arc(Vec3::Y, *way)).with_scale(Vec3::splat(grown(shot, 0.0, much))),
                 Visibility::default(),
                 Lit { sort: Sort::Flying, colour: look.halo.0, lumens: look.light * much },
             ))
@@ -230,12 +253,26 @@ impl Kit {
                 // The capsule is three high: its middle, and half a ball at each end.
                 on.spawn((Mesh3d(self.rod.clone()), MeshMaterial3d(paints[0].clone()), Transform::from_scale(Vec3::new(thin, look.long / 3.0, thin)), NotShadowCaster));
                 // One glow along it, and a round one for whoever it comes at.
+                if shot.trails {
+                    // Two sheets of tongues behind it, one longer than the other, and a ragged ball for whoever looks after it.
+                    for (seed, size) in [(1, Vec2::new(0.42, 1.15)), (2, Vec2::new(0.30, 0.75))] {
+                        on.spawn((Faces::Along, Flickers { seed, size }, Mesh3d(self.sheet.clone()), MeshMaterial3d(self.tongues.clone()), Transform::from_xyz(0.0, 0.13 - size.y * 0.5, 0.0).with_scale(size.extend(1.0)), NotShadowCaster));
+                    }
+                    let size = Vec2::splat(wide * 2.0);
+                    on.spawn((Faces::Round, Flickers { seed: 3, size }, Mesh3d(self.sheet.clone()), MeshMaterial3d(paints[1].clone()), Transform::from_scale(size.extend(1.0)), NotShadowCaster));
+                    return;
+                }
                 for (faces, high) in [(Faces::Along, look.long * 1.3), (Faces::Round, wide * 2.0)] {
                     let across = if faces == Faces::Round { wide * 2.0 } else { wide };
                     on.spawn((faces, Mesh3d(self.sheet.clone()), MeshMaterial3d(paints[1].clone()), Transform::from_scale(Vec3::new(across, high, 1.0)), NotShadowCaster));
                 }
             });
     }
+}
+
+/// How large it is after so many metres: fire leaves the hand small and spreads.
+fn grown(shot: &Shot, flown: f32, much: f32) -> f32 {
+    much.sqrt() * if shot.trails { 0.3 + 0.7 * (flown / 2.5).min(1.0) } else { 1.0 }
 }
 
 /// When all that flies has gone on.
@@ -270,6 +307,58 @@ fn soft_dot() -> Image {
     Image::new(size, TextureDimension::D2, dots, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
 }
 
+/// Between 0 and 1, smooth from one whole number to the next.
+fn rough(p: Vec2) -> f32 {
+    let (at, t) = (p.floor(), p.fract_gl());
+    let t = t * t * (Vec2::splat(3.0) - 2.0 * t);
+    let corner = |x: f32, y: f32| pseudo_rand(((at.x + x) as i32 as u32).wrapping_mul(1619) ^ ((at.y + y) as i32 as u32).wrapping_mul(31_337));
+    corner(0.0, 0.0).lerp(corner(1.0, 0.0), t.x).lerp(corner(0.0, 1.0).lerp(corner(1.0, 1.0), t.x), t.y)
+}
+
+/// The same, coarse and fine together.
+fn ragged(p: Vec2) -> f32 {
+    rough(p) * 0.55 + rough(p * 2.1 + 17.0) * 0.30 + rough(p * 4.3 + 5.0) * 0.15
+}
+
+/// A ball of fire, by a place from -1 to 1: hot in the middle, torn at the rim. 1 is hottest.
+fn ball(p: Vec2) -> f32 {
+    let out = p.length();
+    // Along the rim in steps that close.
+    let round = p.normalize_or(Vec2::X) * 2.6;
+    let rim = 0.34 + 0.60 * ragged(round + Vec2::splat(9.0 - out * 1.7));
+    let heat = (1.0 - out / rim).clamp(0.0, 1.0);
+    heat * heat * (1.0 - ((out - 0.8) / 0.2).clamp(0.0, 1.0))
+}
+
+/// Tongues that stream from a round head near the top: y is 1 there and -1 at their tips.
+fn tongues(p: Vec2) -> f32 {
+    let back = ((0.6 - p.y) / 1.6).clamp(0.0, 1.0);
+    // They sway more the further back they are, and between them it is torn.
+    let x = p.x + (rough(Vec2::new(4.0, p.y * 2.2 + 20.0)) - 0.5) * 0.8 * back;
+    let out = Vec2::new(x / (0.62 - 0.12 * back), (p.y - 0.6) / if p.y > 0.6 { 0.38 } else { 1.6 }).length();
+    let torn = rough(Vec2::new(x * 4.5 + 3.0, p.y * 1.7 + 8.0)) * 0.65 + rough(Vec2::new(x * 10.0 + 1.0, p.y * 3.6 + 4.0)) * 0.35;
+    let heat = (1.0 - out - (torn * 1.5 - 0.35) * back.powf(0.6)).clamp(0.0, 1.0);
+    (heat * 1.25).min(1.0) * (1.0 - ((p.x.abs() - 0.85) / 0.15).clamp(0.0, 1.0))
+}
+
+/// Fire drawn on a sheet: yellow white where it is hottest, then orange, and red where it ends.
+fn drawn_fire(heat: fn(Vec2) -> f32, [wide, high]: [u32; 2]) -> Image {
+    let at = |i: u32, of: u32| (i as f32 + 0.5) / of as f32 * 2.0 - 1.0;
+    let dots = (0..wide * high)
+        .flat_map(|i| {
+            let h = heat(Vec2::new(at(i % wide, wide), -at(i / wide, high)));
+            [h.powf(0.9), 0.80 * h.powf(1.9), 0.42 * h.powf(3.4)].map(|c| (c * 255.0).round() as u8).into_iter().chain([255])
+        })
+        .collect();
+    let size = Extent3d { width: wide, height: high, depth_or_array_layers: 1 };
+    Image::new(size, TextureDimension::D2, dots, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
+}
+
+/// Paint for a ball of fire, for a sheet that `Flickers`.
+pub fn fire_paint(images: &mut Assets<Image>, bright: f32) -> StandardMaterial {
+    StandardMaterial { emissive_texture: Some(images.add(drawn_fire(ball, [128, 128]))), ..glow_paint(images, LinearRgba::WHITE, bright) }
+}
+
 /// Paint for a sheet that glows and has no rim.
 pub fn glow_paint(images: &mut Assets<Image>, colour: LinearRgba, bright: f32) -> StandardMaterial {
     StandardMaterial {
@@ -291,8 +380,12 @@ fn kit(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut paints: Res
         paints.add(StandardMaterial { base_color: Color::BLACK, emissive: colour * bright, emissive_exposure_weight: 1.0, alpha_mode: AlphaMode::Add, fog_enabled: false, ..default() })
     };
     let cores: Vec<_> = SHOTS.iter().map(|s| paint(s.look.core)).collect();
-    let looks = cores.into_iter().zip(&SHOTS).map(|(core, s)| [core, paints.add(glow_paint(&mut images, s.look.halo.0, s.look.halo.1))]).collect();
-    commands.insert_resource(Kit { rod: meshes.add(Capsule3d::new(1.0, 1.0)), sheet: meshes.add(Rectangle::new(1.0, 1.0)), looks });
+    let looks = cores.into_iter().zip(&SHOTS).map(|(core, s)| {
+        let halo = if s.trails { fire_paint(&mut images, s.look.halo.1) } else { glow_paint(&mut images, s.look.halo.0, s.look.halo.1) };
+        [core, paints.add(halo)]
+    }).collect();
+    let tongues = StandardMaterial { emissive_texture: Some(images.add(drawn_fire(tongues, [96, 256]))), ..glow_paint(&mut images, LinearRgba::WHITE, 11_000.0) };
+    commands.insert_resource(Kit { rod: meshes.add(Capsule3d::new(1.0, 1.0)), sheet: meshes.add(Rectangle::new(1.0, 1.0)), looks, tongues: paints.add(tongues) });
     for sort in [Sort::Muzzle, Sort::Flying, Sort::Hand] {
         commands.spawn((InArea, Name::new(format!("Lamp_{sort:?}")), Lamp(sort), Transform::default(), Visibility::Hidden, PointLight { intensity: 0.0, range: 7.0, radius: 0.05, shadow_maps_enabled: false, ..default() }));
     }
@@ -312,15 +405,20 @@ fn turned(faces: Faces, eye: &Transform, at: Vec3, along: Vec3) -> Quat {
 }
 
 fn face(
+    time: Res<Time>,
     eye: Single<&Transform, (With<PlayerCamera>, Without<Faces>)>,
     parents: Query<(&GlobalTransform, &Transform, Has<Flying>), Without<Faces>>,
-    mut sheets: Query<(&Faces, &ChildOf, &mut Transform)>,
+    mut sheets: Query<(&Faces, &ChildOf, &mut Transform, Option<&Flickers>)>,
 ) {
-    for (faces, of, mut at) in &mut sheets {
+    for (faces, of, mut at, flickers) in &mut sheets {
         let Ok((there, now, flies)) = parents.get(of.parent()) else { continue };
         // One that has only just been shot has no place in the world yet but this.
         let (place, stands) = if flies { (now.translation, now.rotation) } else { (there.translation(), there.rotation()) };
         at.rotation = stands.inverse() * turned(*faces, &eye, place, stands * Vec3::Y);
+        if let Some(flickers) = flickers {
+            let (turn, size) = flickers.now(*faces, time.elapsed_secs());
+            (at.rotation, at.scale) = (at.rotation * turn, size);
+        }
     }
 }
 
@@ -368,9 +466,21 @@ fn fly(
         it.vel.y -= FALLS * shot.falls * dt;
         let mut goes = (it.vel.length() * dt).min(it.left);
         it.left -= goes;
-        // One flame for every third of a metre, however fast the pictures come.
-        if shot.trails && (it.left / 0.3) as u32 != ((it.left + goes) / 0.3) as u32 {
-            fumes.write(Fumes { at: at.translation, push: it.vel * 0.12 + Vec3::Y * 0.3, count: 1, wide: 0.05, size: 0.15 * it.much.sqrt(), fire: true });
+        if shot.trails {
+            // So many for every metre, however fast the pictures come: small flames that run after it, a thread of smoke, sparks that fall.
+            let (was, flown) = (shot.far - it.left - goes, shot.far - it.left);
+            let due = |each: f32| (was / each) as u32 != (flown / each) as u32;
+            let big = it.much.sqrt();
+            if due(0.25) {
+                fumes.write(Fumes { at: at.translation, push: it.vel * 0.30 + Vec3::Y * 0.2, count: 1, wide: 0.03, size: 0.055 * big, fire: true });
+            }
+            if due(1.1) {
+                fumes.write(Fumes { at: at.translation, push: it.vel * 0.04 + Vec3::Y * 0.2, count: 1, wide: 0.02, size: 0.035 * big, fire: false });
+            }
+            if due(0.8) {
+                bursts.write(Burst { at: at.translation, sparks: 2 });
+            }
+            at.scale = Vec3::splat(grown(shot, flown, it.much));
         }
         // Through a portal and on, but not for ever within one picture.
         for _ in 0..4 {
@@ -549,6 +659,18 @@ mod tests {
         }
         app.update();
         assert_eq!(has(&app).2, Visibility::Hidden);
+    }
+
+    /// A sheet whose rim is not quite dark shows that it is one.
+    #[test]
+    fn fire_ends_before_its_sheet_does() {
+        for k in 0..=100 {
+            let a = k as f32 / 50.0 - 1.0;
+            for p in [Vec2::new(a, 1.0), Vec2::new(a, -1.0), Vec2::new(1.0, a), Vec2::new(-1.0, a)] {
+                assert!(ball(p) < 0.004 && tongues(p) < 0.004, "{p}: {} {}", ball(p), tongues(p));
+            }
+        }
+        assert!(ball(Vec2::ZERO) > 0.9 && tongues(Vec2::new(0.0, 0.6)) > 0.3);
     }
 
     #[test]
