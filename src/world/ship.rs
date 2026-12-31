@@ -1026,11 +1026,12 @@ fn climb(
     time: Res<Time>,
     mut aboard: ResMut<Aboard>,
     mut intent: ResMut<PlayerIntent>,
-    player: Single<(&mut Motion, &mut MoveMode)>,
+    player: Single<(Entity, &mut Motion, &mut MoveMode)>,
     ships: Query<(&Ship, &Transform)>,
+    space: SpatialQuery,
     mut ui: MessageWriter<ToUi>,
 ) {
-    let (mut motion, mut mode) = player.into_inner();
+    let (body, mut motion, mut mode) = player.into_inner();
     let Some((ship, at)) = aboard.ship.filter(|_| *mode == MoveMode::Ride).and_then(|s| ships.get(s).ok()) else { return };
     let dt = time.delta_secs();
     if !aboard.seated() {
@@ -1054,6 +1055,18 @@ fn climb(
     let out = if i == 3 { Vec3::ZERO } else { (place(i + 2) - a) * 0.5 };
     let (k2, k3) = (k * k, k * k * k);
     let mut eye = a * (2.0 * k3 - 3.0 * k2 + 1.0) + into * (k3 - 2.0 * k2 + k) + b * (3.0 * k2 - 2.0 * k3) + out * (k3 - k2);
+    if i == 0 && !over {
+        // Upright as far as the ladder, and only then up: whoever rose on the way there walked on air.
+        const WALKS: f32 = 0.5;
+        let k = ((k - WALKS) / (1.0 - WALKS)).max(0.0);
+        let (k2, k3) = (k * k, k * k * k);
+        let up = 3.0 * k2 - 2.0 * k3;
+        // The sand rises on the way: the eye goes up with it, or one comes to the ladder squatting.
+        let not = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities(aboard.ship.into_iter().chain([body]));
+        let sand = |at: Vec3| space.cast_ray(at.with_y(a.y - 0.6), Dir3::NEG_Y, 2.2, true, &not).filter(|h| h.normal.y > 0.5 && h.distance > 0.0).map(|h| -h.distance);
+        let rises = sand(eye).zip(sand(a)).map_or(0.0, |(here, there)| (here - there).clamp(-0.6, 0.6));
+        eye.y = a.y + rises * (1.0 - up) + (b.y - a.y) * up + out.y * (1.0 - WALKS) * (k3 - k2);
+    }
     if aboard.outside && aboard.seated() {
         // Behind her one doesn't go round with the seat when she rolls.
         eye = at.translation + ship.craft.level() * PILOT;
@@ -1088,6 +1101,41 @@ fn climb(
         *motion = Motion::standing_at(aboard.to + Vec3::Y * 0.03);
         aboard.ship = None;
     }
+}
+
+/// What a feeler beside the straight way back met: how far off, and whether it is the same thing that stands in that way.
+type Beside = Option<(f32, bool)>;
+
+/// Whether what stands `off` in the way of the eye is a wall, by what the feelers to its left, to its right and above it met: it
+/// is itself as wide as that, or closed on both sides. A trunk or a mast goes by, whatever else stands about.
+fn is_wall(off: f32, left: Beside, right: Beside, above: Beside) -> bool {
+    let same = [left, right, above].into_iter().flatten().filter(|(_, same)| *same).count();
+    let level = |b: Beside| b.is_some_and(|(far, _)| (far - off).abs() < 0.8);
+    same >= 2 || (level(left) && level(right))
+}
+
+/// How far back from `from` the eye behind a ship can stand, `want` at most. Every trunk that went by behind her used to throw it to
+/// her bow and back. `wide` is how far aside and above it feels whether what is in its way is a wall.
+pub(super) fn eye_has(space: &SpatialQuery, filter: &SpatialQueryFilter, from: Vec3, back: Vec3, want: f32, wide: [f32; 2]) -> f32 {
+    const BALL: f32 = 0.35;
+    let Ok(way) = Dir3::new(back) else { return want };
+    let ball = Collider::sphere(BALL);
+    let side = way.cross(Vec3::Y).normalize_or(Vec3::X) * wide[0];
+    // One thing after another: behind a trunk there may be a cliff.
+    let mut others = filter.clone();
+    let mut nearest = want;
+    for _ in 0..6 {
+        let Some(hit) = space.cast_shape(&ball, from, Quat::IDENTITY, way, &ShapeCastConfig::from_max_distance(want), &others) else { break };
+        let [left, right, above] = [-side, side, Vec3::Y * wide[1]].map(|off| space.cast_ray(from + off, way, want, true, filter).map(|h| (h.distance, h.entity == hit.entity)));
+        if is_wall(hit.distance, left, right, above) {
+            return hit.distance;
+        }
+        nearest = nearest.min(hit.distance);
+        others.excluded_entities.insert(hit.entity);
+    }
+    // Only not inside a trunk: rather a little nearer.
+    let free = |far: f32| space.shape_intersections(&ball, from + way * far, Quat::IDENTITY, filter).is_empty();
+    (0..6).map(|i| want - i as f32 * 0.8).find(|far| *far >= nearest && free(*far)).unwrap_or(nearest)
 }
 
 /// From the seat, or from behind her: V changes.
@@ -1137,12 +1185,10 @@ pub(super) fn outlook(
     }
     let mut want = if out { 8.6 + 3.6 * fast + c.feels.back * push + 1.6 * dash } else { 0.0 };
     if out {
-        // Nothing may come between her and the eye.
+        // No wall may come between her and the eye.
         let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);
         let from = at.transform_point(PILOT) + Vec3::Y * 1.0;
-        if let Some(hit) = space.cast_shape(&Collider::sphere(0.35), from, Quat::IDENTITY, camera.back(), &ShapeCastConfig::from_max_distance(want), &filter) {
-            want = hit.distance;
-        }
+        want = eye_has(&space, &filter, from, *camera.back(), want, [1.4, 1.2]);
     }
     let rate = if want < view.behind { 14.0 } else { 3.5 };
     view.behind += (want - view.behind) * (1.0 - (-rate * dt).exp());
@@ -1305,4 +1351,34 @@ fn report(
         roll: c.whirl(),
         under: c.footing == Footing::Under,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player::motion::tests::{block, world};
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// Before what stands behind her the eye comes to rest so many metres off, when it would like to be ten.
+    fn far(solids: Vec<(Collider, Transform)>) -> f32 {
+        world(solids).world_mut().run_system_once(|space: SpatialQuery| eye_has(&space, &SpatialQueryFilter::default(), Vec3::Y * 4.0, Vec3::Z, 10.0, [1.4, 1.2])).unwrap()
+    }
+
+    #[test]
+    fn trunks_go_by_between_her_and_the_eye_and_walls_do_not() {
+        let trunk = |z: f32| block(Vec3::new(0.7, 12.0, 0.7), Vec3::new(0.2, 5.0, z));
+        assert_eq!(far(vec![]), 10.0);
+        assert_eq!(far(vec![trunk(4.0)]), 10.0, "a trunk half way");
+        assert_eq!(far(vec![trunk(2.0), block(Vec3::new(0.7, 12.0, 0.7), Vec3::new(1.4, 5.0, 6.0))]), 10.0, "two, one of them aside: the other side is free");
+        let wood = (0..9).map(|i| block(Vec3::new(0.7, 12.0, 0.7), Vec3::new((i % 3) as f32 * 1.4 - 1.2, 5.0, 1.5 + i as f32 * 0.9))).collect();
+        assert!(far(wood) > 7.0, "a dense wood");
+        let near = far(vec![trunk(10.0)]);
+        assert!((8.0..9.4).contains(&near), "not inside the trunk: {near}");
+        let wall = far(vec![block(Vec3::new(12.0, 12.0, 1.0), Vec3::new(0.0, 5.0, 5.0))]);
+        assert!((3.9..4.3).contains(&wall), "before the wall: {wall}");
+        let behind = far(vec![trunk(2.0), block(Vec3::new(12.0, 12.0, 1.0), Vec3::new(0.0, 5.0, 7.0))]);
+        assert!((5.9..6.3).contains(&behind), "a wall behind a trunk: {behind}");
+        let corner = far(vec![block(Vec3::new(6.0, 12.0, 1.0), Vec3::new(2.9, 5.0, 5.0))]);
+        assert!(corner < 4.3, "a wall that ends beside her is one: {corner}");
+    }
 }
