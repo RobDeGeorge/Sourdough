@@ -32,6 +32,7 @@ struct Air {
     origin: vec4<f32>,                 // xz: add to a drawn position for the place patterns go by; zero in the cove. w 1 on a large land, in tiles
     weather: vec4<f32>,                // how wet the rain has made everything, how hard it rains, how many times as hard as usual it blows, how much fog
     dry: array<vec4<f32>, 12>,         // what lies dry under a roof: middle and half its size; floor, ceiling, which way it is turned
+    hall: array<vec4<f32>, 2>,         // the laboratory's hall in the world: its middle, w 1 if it lights what is in it; half its size x and z, cos and sin of its turn
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -195,6 +196,19 @@ fn room_of(drawn: vec3<f32>) -> i32 {
         if at.x > r.x && at.x < r.y && at.y > r.z && at.y < r.w { return i; }
     }
     return -1;
+}
+
+// How far within the laboratory's hall a place is, 0 outside to 1 a step inside its door; y: how near the front
+// with its glass, 0 at the back wall to 1. Its height is that of the ceiling both ways, or its roof would be in it.
+fn in_hall(drawn: vec3<f32>) -> vec2<f32> {
+    if air.hall[0].w == 0.0 { return vec2<f32>(0.0); }
+    let off = drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z) - air.hall[0].xyz;
+    if dot(off.xz, off.xz) > 130.0 || abs(off.y) > 1.7 { return vec2<f32>(0.0); }
+    let turn = air.hall[1].zw;
+    let at = vec2<f32>(off.x * turn.x - off.z * turn.y, off.x * turn.y + off.z * turn.x);
+    // Walls stand on three sides; only through the front does one see it end, so there it ends softly.
+    if at.x < -air.hall[1].x - 0.1 || abs(at.y) > air.hall[1].y + 0.1 { return vec2<f32>(0.0); }
+    return vec2<f32>(1.0 - smoothstep(-0.9, 0.3, at.x - air.hall[1].x), clamp(at.x / air.hall[1].x * 0.5 + 0.5, 0.0, 1.0));
 }
 
 // How far the rain gets there: 0 well under a roof, 1 in the open. It blows in a little way at the edge.

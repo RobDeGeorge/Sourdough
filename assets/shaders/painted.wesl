@@ -17,7 +17,7 @@ import bevy_pbr::render::pbr_types::PbrInput;
 import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow, fetch_spot_shadow};
 import bevy_pbr::render::pbr_lighting::F_AB;
 import super::skin::{DARK, Flesh, hollow, skin_by, skin_by_lamp, skin_by_sun, skin_here};
-import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
+import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 
@@ -50,6 +50,7 @@ struct Surface {
 const FAR_BARK_PLATES: f32 = 0.75;  // how strongly plates of bark stand out
 const FAR_BARK_SHADE: f32 = 0.58;   // light in the deepest dapples of the crown; 1 is none
 const FAR_NEEDLES: f32 = 0.75;      // how strongly tufts stand out in their crowns
+const HALL_LIGHT: vec3<f32> = vec3<f32>(0.46, 0.50, 0.52); // the same on what stands in its hall: the middle of all that is kept in those colours
 const LAB_LIGHT: f32 = 3.0;           // the light kept in the laboratory's vertex colours: what Blender's 1 is here (src/world/lab.rs)
 const FAR_BARK_GREY: vec3<f32> = vec3<f32>(1.10, 1.28, 1.42);  // what turns the brown grey in places
 @if(SEA_BED) @group(constants::MATERIAL_BIND_GROUP) @binding(103) var ripples: texture_2d<f32>;
@@ -2678,6 +2679,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let within = surface.roof.zw - abs(place.xz - surface.roof.xy);
                 let under = smoothstep(-0.3, 1.0, min(within.x, within.y));
                 fill = mix(fill, dot(fill, vec3<f32>(0.2126, 0.7152, 0.0722)) * vec3<f32>(0.98, 1.0, 1.03), under * 0.85);
+            }
+            // What stands in the laboratory is lit as its walls are, day and night, a little more from above, where the tubes are;
+            // of the sky it gets what the door and the glass let in. The walls have theirs kept: `kept`.
+            if special() != 12.0 && sort() != 1.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 {
+                let hall = in_hall(p);
+                if hall.x > 0.0 { fill = mix(fill, HALL_LIGHT * (0.95 + 0.30 * pbr.N.y) * left + fill * mix(0.08, 0.45, hall.y * hall.y), hall.x); }
             }
         }
         @if(!MULLEIN)
