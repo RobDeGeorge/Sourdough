@@ -392,6 +392,7 @@ fn live(
     mut heart: ResMut<Heart>,
     mut fish: Query<(&OfShoal, &mut Transform, &mut MeshTag, &mut Mesh3d, &mut Visibility), Without<PlayerCamera>>,
 ) {
+    let _watch = super::survey::watch("fishes");
     let (Some(level), Some(middle)) = (sea.level(), area.def.water_level_y) else { return };
     let shoals = &mut *shoals;
     let moved: Vec3 = shifts.read().map(|s| s.0).sum();
