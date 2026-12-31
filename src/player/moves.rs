@@ -185,8 +185,8 @@ enum Doing {
     #[default]
     Nothing,
     Sliding,
-    /// Up along the first of these and along the second, given for the soles; then on at that velocity.
-    Over { from: Vec3, by: Vec3, to: Vec3, done: f32, takes: f32, then: Vec3, edge: Vec3 },
+    /// Up along the first of these and along the second, given for the soles; then on at that velocity. `past` it, or up on it.
+    Over { from: Vec3, by: Vec3, to: Vec3, done: f32, takes: f32, then: Vec3, edge: Vec3, past: bool },
     /// Along a wall that looks this way, for so many seconds more.
     Along { out: Vec3, left: f32 },
     /// By the hands from this edge, whose wall is that way, for so many seconds already.
@@ -208,6 +208,8 @@ pub struct Moves {
     last_wall: Option<Vec3>,
     caught: Option<f32>,
     leapt: bool,
+    /// Seconds since the second jump.
+    leapt_for: f32,
     /// Seconds since the feet went off an edge; `NEVER` after a jump.
     off: f32,
     /// A Space that waits for the ground: for how many seconds more.
@@ -220,7 +222,7 @@ pub struct Moves {
 
 impl Default for Moves {
     fn default() -> Self {
-        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, off: NEVER, early: None, let_go: NEVER, aloft: 0.0 }
+        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, aloft: 0.0 }
     }
 }
 
@@ -297,6 +299,16 @@ impl Moves {
         matches!(self.doing, Doing::Hangs { .. })
     }
 
+    /// How far one has got over something, from 0 to 1, and whether one goes past it (a vault) or up on it.
+    pub fn over(&self) -> Option<(f32, bool)> {
+        if let Doing::Over { done, past, .. } = self.doing { Some((done, past)) } else { None }
+    }
+
+    /// Seconds since the second jump, until one touches the ground or an edge.
+    pub fn second(&self) -> Option<f32> {
+        self.leapt.then_some(self.leapt_for)
+    }
+
     /// Low by one's own wish.
     pub fn bent(&self) -> bool {
         self.bent
@@ -355,6 +367,7 @@ impl Moves {
         let secs = dt.as_secs_f32();
         self.rested += secs;
         self.let_go += secs;
+        self.leapt_for += secs;
         self.aloft = if m.ground.is_none() { self.aloft + secs } else { 0.0 };
         self.wants = match m.ground.is_none() {
             true if ask.crouch => EARLY,
@@ -365,7 +378,7 @@ impl Moves {
         self.had = if now.length() >= had.length() { now } else { had };
         self.bent &= m.low;
         match self.doing {
-            Doing::Over { from, by, to, done, takes, then, edge } => {
+            Doing::Over { from, by, to, done, takes, then, edge, past } => {
                 let done = (done + secs / takes).min(1.0);
                 let feet = from.lerp(by, done).lerp(by.lerp(to, done), done);
                 if m.feet().distance(feet) > ELSEWHERE {
@@ -374,7 +387,7 @@ impl Moves {
                 }
                 m.pos = feet + Vec3::Y * m.half();
                 (m.vel, m.ground) = (then, None);
-                self.doing = if done < 1.0 { Doing::Over { from, by, to, done, takes, then, edge } } else { Doing::Nothing };
+                self.doing = if done < 1.0 { Doing::Over { from, by, to, done, takes, then, edge, past } } else { Doing::Nothing };
                 return true;
             }
             Doing::Sliding => return self.slide(m, solids, ask, r, dt),
@@ -452,7 +465,7 @@ impl Moves {
 
     /// Once more, in the air. It may go another way than the first one did.
     fn leap(&mut self, m: &mut Motion, ask: Ask, r: &MovesRecipe) {
-        self.leapt = true;
+        (self.leapt, self.leapt_for) = (true, 0.0);
         let flat = m.vel.with_y(0.0);
         // Only a sprinter gets speed from it.
         let least = if ask.sprint { r.wall_from } else { 0.0 };
@@ -508,7 +521,7 @@ impl Moves {
             let clear = (0..=8).all(|i| fits(&solids.low, by.lerp(to, i as f32 / 8.0), LOW_HALF)) && fits(&solids.low, from.lerp(by, 0.5), LOW_HALF);
             if clear {
                 m.crouch();
-                (self.doing, self.bent) = (Doing::Over { from, by, to, done: 0.0, takes: r.pulls, then: into * 1.5, edge }, true);
+                (self.doing, self.bent) = (Doing::Over { from, by, to, done: 0.0, takes: r.pulls, then: into * 1.5, edge, past: false }, true);
                 return true;
             }
         }
@@ -714,10 +727,10 @@ fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, high: f32, r: &MovesReci
         let edge = (1..).map(|i| face + i as f32 * 0.05).take_while(|f| *f < face + r.thin).find(|f| drops(*f)).unwrap_or(face + r.thin);
         let to = top_at(edge + BODY_RADIUS + 0.05);
         let speed = speed.max(4.5);
-        return Some(Doing::Over { from: feet, by, to, done: 0.0, takes: (feet.distance(by) + by.distance(to)) / speed / 1.1, then: way * speed - Vec3::Y * DOWN, edge: grips });
+        return Some(Doing::Over { from: feet, by, to, done: 0.0, takes: (feet.distance(by) + by.distance(to)) / speed / 1.1, then: way * speed - Vec3::Y * DOWN, edge: grips, past: true });
     }
     let to = top_at(face + BODY_RADIUS + 0.1);
-    clear(to).then(|| Doing::Over { from: feet, by, to, done: 0.0, takes: r.climb + r.climb_more * top, then: way * speed * r.climb_keeps, edge: grips })
+    clear(to).then(|| Doing::Over { from: feet, by, to, done: 0.0, takes: r.climb + r.climb_more * top, then: way * speed * r.climb_keeps, edge: grips, past: false })
 }
 
 #[cfg(test)]
@@ -1176,6 +1189,20 @@ mod tests {
 
     fn with_ticks() -> usize {
         (2.0 / TICK.as_secs_f32()) as usize
+    }
+
+    /// The slab of the earth spell: jumped at in a run, one gets on to it or over it, as with any wall so high, and nobody is stuck in it.
+    #[test]
+    fn up_on_to_the_slab_of_the_earth_spell() {
+        use crate::world::quake;
+        for much in [quake::SLAB, 1.6, 2.0] {
+            let size = quake::large(much);
+            let stands = Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
+            let path = run(&mut world([(quake::slab(size), stands)]), Vec3::X * -3.0, 2.0, true, |m, _| (m.pos.x > -1.2 && m.ground.is_some() && m.feet().y < 0.1 && m.pos.x < 0.0, false));
+            let most = path.iter().fold(0.0f32, |most, (m, _)| most.max(m.feet().y));
+            assert!(most > size.y * 0.8, "{much}: {most} of {}, {:?}", size.y, path.last());
+            assert!(path.last().unwrap().0.pos.x > 0.0, "{much}: {:?}", path.last());
+        }
     }
 
     #[test]
