@@ -1,0 +1,136 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "on_foot": true,
+   "a_second": 30,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "gust-barrel",
+   "pos": [
+    -4,
+    3.6,
+    9
+   ],
+   "target": [
+    -4,
+    2.4,
+    14.5
+   ],
+   "hour": 15,
+   "film": 5.0,
+   "seconds": [
+    0.2,
+    1.2
+   ],
+   "holds": [
+    2.6,
+    2.7
+   ],
+   "asks": [
+    [
+     -2.8,
+     {
+      "type": "bring",
+      "what": "barrel"
+     }
+    ]
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 30,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "gust-up",
+   "pos": [
+    -4,
+    3.6,
+    9
+   ],
+   "target": [
+    -3.4,
+    1.9,
+    9.9
+   ],
+   "hour": 15,
+   "film": 4.0,
+   "holds": [
+    1.0,
+    1.1
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 30,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "gust-robots",
+   "pos": [
+    -130.35,
+    10.1,
+    -6.5
+   ],
+   "target": [
+    -126.02,
+    9.6,
+    -9.01
+   ],
+   "hour": 23.5,
+   "film": 5.0,
+   "holds": [
+    1.5,
+    1.6
+   ],
+   "asks": [
+    [
+     -2.9,
+     {
+      "type": "robots",
+      "fight": false
+     }
+    ]
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 30,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "pages",
+   "pos": [
+    -130.35,
+    10.1,
+    -6.5
+   ],
+   "target": [
+    -126.02,
+    9.6,
+    -9.01
+   ],
+   "hour": 23.5,
+   "film": 4.5,
+   "seconds": [
+    0.8,
+    2.4
+   ]
+  }
+ ],
+ "as": "spots"
+}
