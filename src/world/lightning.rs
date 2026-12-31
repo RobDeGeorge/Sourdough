@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use super::layers::Layer;
 use super::day::Now;
-use super::lights::{Heaven, turn_heaven, wheel_heaven};
+use super::lights::{Heaven, Heavens};
 use super::origin::Shifted;
 use super::pseudo_rand;
 use super::sky::Flash;
@@ -26,6 +26,8 @@ const CLOUDS: f32 = 850.0;
 /// The nearest and the farthest it comes by itself.
 const NEAR: f32 = 280.0;
 const FAR: f32 = 6500.0;
+/// Beyond this the clouds are lost in the haze, and their light with them: one would hear thunder from nothing.
+const HAZE: f32 = 7800.0;
 /// The bolt is drawn no further off than this, and as large as it looks from there: beyond it nothing is drawn.
 const DRAWN: f32 = 600.0;
 /// Lux on the land from one that strikes near by; a clear noon has 8000.
@@ -90,7 +92,7 @@ pub struct LightningPlugin;
 impl Plugin for LightningPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Storm>()
-            .add_systems(Update, (asks, strike, glare.after(turn_heaven).after(wheel_heaven)).chain().run_if(in_state(AppState::Playing)).run_if(resource_exists::<Now>).run_if(resource_exists::<CurrentArea>))
+            .add_systems(Update, (asks, strike, glare.after(Heavens)).chain().run_if(in_state(AppState::Playing)).run_if(resource_exists::<Now>).run_if(resource_exists::<CurrentArea>))
             .add_systems(PostUpdate, bolt_fades.before(SimulationLightSystems::UpdateDirectionalLightCascades))
             .add_systems(OnExit(AppState::Playing), |mut storm: ResMut<Storm>, mut flash: ResMut<Flash>| (storm.now, storm.lit, flash.strength) = (None, false, 0.0));
     }
@@ -155,7 +157,7 @@ fn strike(
     let far = match asked {
         Some(true) => 300.0,
         Some(false) => 1000.0,
-        None => (away(time.elapsed_secs_wrapped()) * (0.7 + 0.7 * r(1))).max(NEAR),
+        None => (away(time.elapsed_secs_wrapped()) * (0.7 + 0.7 * r(1))).clamp(NEAR, HAZE),
     };
     storm.wait = pause(far, r(2)).max(APART);
     let ahead = eye.forward();
