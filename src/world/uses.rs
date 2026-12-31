@@ -176,31 +176,36 @@ mod tests {
         assert!(!uses.take(Vec3::new(0.2, 1.02, -0.45), EYE, 0.0, [false; 2]));
     }
 
-    /// Never faster than a hand is, there in time, and with a door only as far as the arm goes.
+    /// Never faster than a hand is, there in time, and with a door only as far as the arm goes: whoever pushes gives it a shove, whoever
+    /// pulls brings it along until it is nearly open. It moves as `doors.rs` has it, slowly at first.
     #[test]
     fn a_hand_goes_there_with_it_and_back_without_a_jump() {
-        let (mut uses, dt) = (Uses::default(), 1.0 / 60.0);
+        let dt = 1.0 / 60.0;
         let hinge = Vec3::new(-0.60, 1.02, -0.50);
         let handle = |open: f32| hinge + Quat::from_rotation_y(open) * Vec3::X * 0.87;
-        assert!(uses.take(handle(0.0), EYE, 0.0, [true; 2]));
-        let (mut last, mut open, mut held): (Option<Vec3>, f32, u32) = (None, 0.0, 0);
-        for i in 0..240 {
-            uses.step(EYE, 0.0, dt);
-            if i as f32 * dt > ARRIVES {
-                open = (open + 1.4 * dt).min(1.6);
-            }
-            uses.follow(For::Door, [Some(handle(open)); 2]);
-            let now = uses.wrists(EYE, 0.0)[1];
-            if let (Some((at, closed)), Some(was)) = (now, last) {
-                assert!(at.distance(was) / dt < 4.0, "{} m/s in picture {i}", at.distance(was) / dt);
-                if closed > 0.99 {
-                    held += 1;
-                    assert!(at.distance(handle(open)) < 0.09, "{at} is not at the handle in picture {i}");
+        for (opens, at_least) in [(1.66, 8), (-1.66, 35)] {
+            let mut uses = Uses::default();
+            assert!(uses.take(handle(0.0), EYE, 0.0, [true; 2]));
+            let (mut last, mut now, mut held): (Option<Vec3>, f32, u32) = (None, 0.0, 0);
+            for i in 0..240 {
+                uses.step(EYE, 0.0, dt);
+                if i as f32 * dt > ARRIVES {
+                    now = (now + dt / 1.1).min(1.0);
                 }
+                let at_it = handle(opens * now * now * (3.0 - 2.0 * now));
+                uses.follow(For::Door, [Some(at_it); 2]);
+                let hand = uses.wrists(EYE, 0.0)[1];
+                if let (Some((at, closed)), Some(was)) = (hand, last) {
+                    assert!(at.distance(was) / dt < 4.0, "{} m/s in picture {i}", at.distance(was) / dt);
+                    if closed > 0.99 {
+                        held += 1;
+                        assert!(at.distance(at_it) < 0.09, "{at} is not at the handle in picture {i}");
+                    }
+                }
+                last = hand.map(|n| n.0);
             }
-            last = now.map(|n| n.0);
+            assert!(held >= at_least, "held it for {held} pictures only, opening by {opens}");
+            assert!(last.is_none(), "it never came back");
         }
-        assert!(held > 10, "held it for {held} pictures only");
-        assert!(last.is_none(), "it never came back");
     }
 }
