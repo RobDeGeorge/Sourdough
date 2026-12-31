@@ -751,6 +751,10 @@ fn drive(
             return;
         }
         println!("{} legs, {} failed", run.legs.len(), run.failures);
+        let [searches, longest] = [&crate::player::motion::SEARCHES, &crate::player::motion::LONGEST_SEARCH].map(|n| n.load(std::sync::atomic::Ordering::Relaxed));
+        if searches > 0 {
+            println!("a way round a trunk: looked for {searches} times, at the longest {:.2} ms", longest as f32 / 1000.0);
+        }
         exit.write(if run.failures == 0 { AppExit::Success } else { AppExit::error() });
         return;
     };

@@ -7,7 +7,13 @@
 use avian3d::math::*;
 use avian3d::prelude::*;
 use bevy::prelude::*;
+use bevy::platform::time::Instant;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::Duration;
+
+/// How often somebody at a trunk looked for a way round it, and the longest that took, in microseconds: a walk tells both at its end.
+pub static SEARCHES: AtomicU32 = AtomicU32::new(0);
+pub static LONGEST_SEARCH: AtomicU32 = AtomicU32::new(0);
 
 pub const BODY_HEIGHT: f32 = 1.75;
 pub const BODY_RADIUS: f32 = 0.30;
@@ -426,7 +432,13 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, wish: Vec3, up: Vec3, dt: D
             m.round = None;
         }
         if m.round.is_none() && way != Vec3::ZERO && moved(pos, way) < flat.length().max(0.5) * secs * 0.35 {
+            let since = Instant::now();
             m.round = solids.way_round(start, way, m.vel);
+            let took = since.elapsed().as_micros() as u32;
+            if m.round.is_some() {
+                SEARCHES.fetch_add(1, Relaxed);
+                LONGEST_SEARCH.fetch_max(took, Relaxed);
+            }
         }
         if let Some(round) = m.round.as_mut().filter(|r| r.rests <= 0.0) {
             let speed = (m.vel.with_y(0.0).length() + m.limbs.grips * secs).min(wish.length() * 0.9);
