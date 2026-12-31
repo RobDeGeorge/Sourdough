@@ -185,7 +185,8 @@ fn read_input(
     intent.jump |= keys.just_pressed(Space);
     // A tap and not a hold: the browser closes the page on Ctrl with W.
     intent.crouch |= keys.any_just_pressed([ControlLeft, ControlRight]);
-    intent.toggle_mode |= keys.just_pressed(Tab);
+    // The key and not its lamp: every press counts once, whether capitals are on or off.
+    intent.toggle_mode |= keys.just_pressed(CapsLock);
     intent.interact = keys.just_pressed(KeyE);
     intent.bookmark = keys.just_pressed(KeyC);
     intent.throw = keys.just_pressed(KeyF);
