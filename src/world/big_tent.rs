@@ -53,6 +53,10 @@ const SURE: f32 = 0.02;
 /// Further off the opening is a few dots, and the tent dark within.
 const SEEN: f32 = 40.0;
 
+/// The layer of what is in the hall. The eye that looks in from outside sees nothing else: it stands under the land, and drew the
+/// whole island a second time, 1200 things for some sixty, with the sun's shadows. That took 3 ms of a picture (31 December).
+const HALLS: usize = 21;
+
 /// Where the tent stands, and how far below it the hall is.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
 pub struct Doorway(pub Option<(Vec3, f32)>);
@@ -123,6 +127,10 @@ struct Eye;
 #[derive(Component)]
 struct Hall;
 
+/// One thing in it, or that has been in it: the eye outside sees it.
+#[derive(Component)]
+struct InHall;
+
 pub struct BigTentPlugin;
 
 impl Plugin for BigTentPlugin {
@@ -136,7 +144,7 @@ impl Plugin for BigTentPlugin {
             // Before the body takes its next step.
             .add_systems(PreUpdate, move_along)
             .add_systems(FixedUpdate, things_go_through.run_if(in_state(AppState::Playing)))
-            .add_systems(Update, set_up.run_if(resource_exists::<CurrentArea>))
+            .add_systems(Update, (set_up.run_if(resource_exists::<CurrentArea>), furnished, stays_seen))
             .add_systems(PostUpdate, (
                 look.after(CameraSystems).before(TransformSystems::Propagate).before(CameraUpdateSystems),
                 whole_lens.after(CameraUpdateSystems).before(VisibilitySystems::UpdateFrusta).before(SimulationLightSystems::UpdateDirectionalLightCascades),
@@ -621,6 +629,38 @@ pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: 
     info!("the tent's hall lies {down:.2} m below it, its floor {:.2} m up", floor.y);
 }
 
+/// Everything the hall was built with is on its layer.
+fn furnished(mut commands: Commands, halls: Query<Entity, Added<Hall>>, below: Query<&Children>, seen: Query<Option<&RenderLayers>, Or<(With<Mesh3d>, With<PointLight>)>>) {
+    for hall in &halls {
+        let_in(&mut commands, hall, &below, &seen);
+    }
+}
+
+fn let_in(commands: &mut Commands, thing: Entity, below: &Query<&Children>, seen: &Query<Option<&RenderLayers>, Or<(With<Mesh3d>, With<PointLight>)>>) {
+    for part in std::iter::once(thing).chain(below.iter_descendants(thing)) {
+        if let Ok(layers) = seen.get(part) {
+            commands.entity(part).insert((InHall, layers.cloned().unwrap_or_default().with(HALLS)));
+        }
+    }
+}
+
+/// Others put things on layers of their own, such as what lies round a fire (`gather_round` in lights.rs), and take them off this one.
+fn stays_seen(mut things: Query<&mut RenderLayers, (With<InHall>, Changed<RenderLayers>)>) {
+    for mut layers in &mut things {
+        if !layers.intersects(&RenderLayers::layer(HALLS)) {
+            *layers = layers.clone().with(HALLS);
+        }
+    }
+}
+
+/// What the eye behind a sheet has to see.
+fn sees_only(which: Sheet) -> RenderLayers {
+    match which {
+        Sheet::In => RenderLayers::layer(HALLS),
+        Sheet::Out => RenderLayers::from_layers(&[0, super::lights::OTHERS]),
+    }
+}
+
 /// The eye and the two sheets, once there is a hall.
 fn set_up(
     mut commands: Commands,
@@ -647,7 +687,7 @@ fn set_up(
         light.copied().unwrap_or_default(),
         lens.clone(),
         crate::player::light_grid(),
-        RenderLayers::from_layers(&[0, super::lights::OTHERS]),
+        sees_only(Sheet::In),
         // Dry on both sides of the line, wherever it stands. It said nothing, was taken for an eye at the surface, and half of
         // what one saw in the opening was blue.
         super::water::so_deep(-10.0),
@@ -689,11 +729,11 @@ fn look(
     door: Res<Doorway>,
     player: Option<Single<(&Transform, &Projection, &Camera), With<PlayerCamera>>>,
     mut sheets: Query<(&Sheet, &mut Transform, &mut Visibility, &MeshMaterial3d<DoorMaterial>), (Without<PlayerCamera>, Without<Eye>, Without<Hall>)>,
-    mut eyes: Query<(&mut Transform, &mut Projection, &mut Camera), (With<Eye>, Without<PlayerCamera>)>,
+    mut eyes: Query<(&mut Transform, &mut Projection, &mut Camera, &mut RenderLayers), (With<Eye>, Without<PlayerCamera>)>,
     mut halls: Query<&mut Visibility, (With<Hall>, Without<Sheet>)>,
     (mut images, mut paints): (ResMut<Assets<Image>>, ResMut<Assets<DoorMaterial>>),
 ) {
-    let (Some(player), Ok((mut place, mut glass, mut draws)), Some((tent, down))) = (player, eyes.single_mut(), door.0) else { return };
+    let (Some(player), Ok((mut place, mut glass, mut draws, mut layers)), Some((tent, down))) = (player, eyes.single_mut(), door.0) else { return };
     let (eye, lens, camera) = *player;
     let Projection::Perspective(lens) = lens else { return };
     let within = door.holds(eye.translation);
@@ -730,6 +770,7 @@ fn look(
         *glass = Projection::Perspective(if past { lens.clone() } else { PerspectiveProjection { near_clip_plane: cut_by(&line, &place, 0.0), ..lens.clone() } });
         draws.viewport = Some(Viewport { physical_position: corner, physical_size: wide, ..default() });
         draws.sub_camera_view = Some(SubCameraView { full_size: size, offset: corner.as_vec2(), size: wide });
+        layers.set_if_neq(sees_only(*which));
         drawn = true;
     }
     if draws.is_active != drawn {
@@ -751,14 +792,18 @@ fn whole_lens(player: Option<Single<&Projection, With<PlayerCamera>>>, mut eyes:
 }
 
 /// Whatever is thrown or carried in goes through as well.
-fn things_go_through(door: Res<Doorway>, mut things: Query<&mut Position, With<Loose>>) {
+#[allow(clippy::type_complexity)]
+fn things_go_through(mut commands: Commands, door: Res<Doorway>, mut things: Query<(Entity, &mut Position), With<Loose>>, below: Query<&Children>, seen: Query<Option<&RenderLayers>, Or<(With<Mesh3d>, With<PointLight>)>>) {
     if door.0.is_none() {
         return;
     }
-    for mut at in &mut things {
+    for (thing, mut at) in &mut things {
         let by = door.takes(at.f32());
         if by != Vec3::ZERO {
             at.0 = (at.f32() + by).real();
+            if by.y < 0.0 {
+                let_in(&mut commands, thing, &below, &seen);
+            }
         }
     }
 }
@@ -783,6 +828,26 @@ mod tests {
             assert_eq!(door.takes(p), Vec3::ZERO, "beside, behind and above the tent it is only a tent: {p}");
         }
         assert_eq!(Doorway::default().takes(creeps(0.0)), Vec3::ZERO);
+    }
+
+    #[test]
+    fn the_eye_outside_sees_the_hall_and_nothing_else() {
+        use super::super::lights::FIRELIT;
+        let mut app = App::new();
+        app.add_systems(Update, (furnished, stays_seen).chain());
+        let world = app.world_mut();
+        let hall = world.spawn(Hall).id();
+        let (bed, lamp) = (world.spawn((Mesh3d::default(), FIRELIT.with(0), ChildOf(hall))).id(), world.spawn((PointLight::default(), ChildOf(hall))).id());
+        let (tree, sun) = (world.spawn((Mesh3d::default(), RenderLayers::layer(0))).id(), RenderLayers::layer(0).union(&super::super::lights::SHADOW_ONLY));
+        app.update();
+        let sees = |app: &App, thing| app.world().get::<RenderLayers>(thing).unwrap().intersects(&sees_only(Sheet::In));
+        assert!(sees(&app, bed) && sees(&app, lamp) && !sees(&app, tree) && !sees_only(Sheet::In).intersects(&sun));
+        assert!(app.world().get::<RenderLayers>(bed).unwrap().intersects(&FIRELIT), "the fire's light still falls on it");
+        // Gathered round the fire, as `gather_round` does it.
+        app.world_mut().entity_mut(bed).insert(FIRELIT.with(0));
+        app.update();
+        assert!(sees(&app, bed));
+        assert!(sees_only(Sheet::Out).intersects(app.world().get::<RenderLayers>(tree).unwrap()));
     }
 
     #[test]
