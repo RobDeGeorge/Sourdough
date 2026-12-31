@@ -11,6 +11,8 @@ use super::water::Sea;
 /// Lines at most: two for the Skimmer.
 pub(super) const LINES: usize = 2;
 const LASTS: f32 = 2.8;
+/// Seconds until a line is as white as it gets.
+const COMES: f32 = 0.4;
 /// Metres from one place of a line to the next.
 const EVERY: f32 = 0.7;
 
@@ -57,7 +59,9 @@ impl Mark {
         let middle = self.at + self.out * (0.9 * (1.0 - (-1.1 * self.age).exp()));
         let half = across * (0.13 + 0.27 * self.age);
         let left = (1.0 - self.age / LASTS).max(0.0);
-        Rib { edges: [middle - half, middle + half], white: self.white * left }
+        // It comes up behind her, and does not begin at an edge.
+        let come = (self.age / COMES).min(1.0);
+        Rib { edges: [middle - half, middle + half], white: self.white * left * come * come * (3.0 - 2.0 * come) }
     }
 }
 
@@ -134,7 +138,8 @@ mod tests {
         let (old, new) = (lines[0][0], *lines[0].last().unwrap());
         let wide = |r: Rib| r.edges[0].distance(r.edges[1]);
         assert!(wide(old) > 1.2 && wide(new) < 0.35, "{} {}", wide(old), wide(new));
-        assert!(old.white < 0.05 && new.white > 0.95);
+        let most = lines[0].iter().map(|r| r.white).fold(0.0, f32::max);
+        assert!(old.white < 0.05 && new.white < 0.01 && (0.75..0.95).contains(&most), "it comes and goes: {most}");
         assert!(old.edges[0].x.min(old.edges[1].x) > 1.0, "it drifts away from her: {old:?}");
         let long = old.edges[0].distance(new.edges[0]);
         assert!((50.0..60.0).contains(&long), "{long}");
