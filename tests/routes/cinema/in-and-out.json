@@ -1,0 +1,171 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "to-the-door",
+   "from": [
+    -177.32,
+    1.4,
+    -11.18
+   ],
+   "to": [
+    -176.15,
+    -12.35
+   ],
+   "expect": "reach",
+   "look": [
+    -174.49,
+    2.95,
+    -14.01
+   ],
+   "fly": [
+    {
+     "seconds": 10,
+     "ready": true
+    },
+    {
+     "seconds": 0.5,
+     "film": 10
+    },
+    {
+     "seconds": 2.2,
+     "board": true,
+     "film": 10,
+     "shot": "open"
+    }
+   ]
+  },
+  {
+   "name": "down-the-passage",
+   "to": [
+    -169.26,
+    -19.24
+   ],
+   "expect": "reach",
+   "height": 1.65,
+   "look": [
+    -156.39,
+    3.15,
+    -15.14
+   ],
+   "fly": [
+    {
+     "seconds": 3,
+     "film": 4,
+     "shot": "hall"
+    }
+   ]
+  },
+  {
+   "name": "down-the-steps",
+   "to": [
+    -165.19,
+    -15.46
+   ],
+   "expect": "reach",
+   "height": 1.45,
+   "look": [
+    -163.04,
+    2.25,
+    -18.11
+   ]
+  },
+  {
+   "name": "to-a-seat",
+   "to": [
+    -164.1,
+    -16.62
+   ],
+   "expect": "reach",
+   "look": [
+    -155.05,
+    3.55,
+    -12.24
+   ],
+   "fly": [
+    {
+     "seconds": 1,
+     "board": true
+    },
+    {
+     "seconds": 26,
+     "film": 2,
+     "shot": "film"
+    },
+    {
+     "seconds": 1.5,
+     "board": true,
+     "shot": "up"
+    }
+   ]
+  },
+  {
+   "name": "all-the-way-down",
+   "through": [
+    [
+     -165.3,
+     -15.42
+    ]
+   ],
+   "to": [
+    -161.55,
+    -11.67
+   ],
+   "expect": "reach",
+   "height": 1.05,
+   "look": [
+    -163.18,
+    2.2,
+    -19.66
+   ],
+   "fly": [
+    {
+     "seconds": 1,
+     "shot": "from-the-front"
+    }
+   ]
+  },
+  {
+   "name": "out-again",
+   "through": [
+    [
+     -165.3,
+     -15.42
+    ],
+    [
+     -169.26,
+     -19.24
+    ]
+   ],
+   "to": [
+    -176.76,
+    -11.74
+   ],
+   "expect": "reach",
+   "look": [
+    -174.49,
+    2.95,
+    -14.01
+   ],
+   "fly": [
+    {
+     "seconds": 2,
+     "shot": "left-open"
+    }
+   ]
+  },
+  {
+   "name": "the-rock-is-solid",
+   "from": [
+    -176.19,
+    2.45,
+    -9.76
+   ],
+   "to": [
+    -171.81,
+    -14.15
+   ],
+   "expect": "blocked"
+  }
+ ]
+}
