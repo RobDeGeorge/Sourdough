@@ -21,7 +21,7 @@ const ROLLS: [f32; 3] = [1.9, 1.2, 0.35];
 const GIVE_BACK: f32 = 0.16;
 /// More than this many at once are one noise.
 const MOST: usize = 3;
-const LEVEL: f32 = 2.2;
+const LEVEL: f32 = 3.2;
 
 /// All that is heard of a flash whose ends are so far from the ear.
 fn flash(seed: u32, top: Vec3, foot: Vec3) -> Vec<Piece> {
@@ -47,6 +47,8 @@ impl Roll {
         let far = pieces.iter().map(|p| p.from.length().max(p.to.length())).fold(0.0, f32::max).min(FAR[1] * 1.3);
         let whole = 1.0 - ((near - FAR[0]) / (FAR[1] - FAR[0])).clamp(0.0, 1.0);
         let begins = near / SOUND;
+        // Real thunder is far louder than a loudspeaker: one from a kilometre off drowns the rain. So here it loses less on its way.
+        let carries = (near / 100.0).max(1.0).powf(0.38);
         // The further it came, the more hills and layers of air it met on the way: more of it is echo, and that lasts longer.
         let rolls = ROLLS.map(|r| r * (1.0 + near / 2500.0).min(3.0));
         let give = GIVE_BACK * (1.0 + near / 1200.0).min(4.0);
@@ -84,7 +86,7 @@ impl Roll {
                 left -= 1;
                 swell += (to - swell) * STEP / 0.12;
                 std::array::from_fn(|b| {
-                    let loud = ((new[b] + back[b] * swell) / STEP).sqrt() * whole;
+                    let loud = ((new[b] + back[b] * swell) / STEP).sqrt() * whole * carries;
                     back[b] = back[b] * (-STEP * 6.0 / rolls[b]).exp() + new[b] * give * STEP * 6.0 / rolls[b];
                     // Right beside it ears would hurt: louder than loud it only grows slowly.
                     loud / (1.0 + loud * 0.55)
