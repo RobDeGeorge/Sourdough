@@ -53,14 +53,13 @@ pub struct HarmPlugin;
 
 impl Plugin for HarmPlugin {
     fn build(&self, app: &mut App) {
-        let playing = in_state(AppState::Playing);
         app.init_resource::<Safe>()
             .init_resource::<Faint>()
             .init_resource::<Falling>()
             .dev_list("Health", tools)
             .add_systems(OnEnter(AppState::Playing), |mut faint: ResMut<Faint>| faint.0 = None)
-            .add_systems(FixedUpdate, (falling.before(MoveSystems), landed.after(MoveSystems)).run_if(playing.clone()).run_if(switched_on("health")))
-            .add_systems(Update, (give, spare, remember, wake.after(crate::health::live), tell, felt).chain().run_if(playing));
+            .add_systems(FixedUpdate, (falling.before(MoveSystems), landed.after(MoveSystems)).in_set(crate::state::Playing).run_if(switched_on("health")))
+            .add_systems(Update, (give, spare, remember, wake.after(crate::health::live), tell, felt).chain().in_set(crate::state::Playing));
     }
 }
 
@@ -112,7 +111,8 @@ fn remember(time: Res<Time>, water: Sea, player: Single<(&Motion, &MoveMode, &mu
         return;
     }
     let feet = motion.feet();
-    let dry = water.level().is_none_or(|sea| feet.y > sea);
+    // In a pond or a stream nobody wants to wake up either.
+    let dry = water.here(feet).is_none_or(|(_, level)| feet.y > level);
     match &mut player.soon {
         Some((_, waited)) if *waited < PEACE => *waited += time.delta_secs(),
         _ if *mode == MoveMode::Walk && motion.ground.is_some() && dry => {

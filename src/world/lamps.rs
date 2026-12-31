@@ -153,9 +153,9 @@ impl Plugin for LampsPlugin {
                     remember,
                     listen.before(reach),
                     // Before a seat or a door can take the key: whoever looks straight at a lamp means the lamp.
-                    reach.before(Choosing).run_if(in_state(AppState::Playing)),
+                    reach.before(Choosing).in_set(crate::state::Playing),
                     // A seat has the last word on what is claimed, so say it again after that.
-                    (|meant: Res<Meant>, mut claimed: ResMut<Claimed>| claimed.0 |= meant.0).after(Choosing).before(Noticing).run_if(in_state(AppState::Playing)),
+                    (|meant: Res<Meant>, mut claimed: ResMut<Claimed>| claimed.0 |= meant.0).after(Choosing).before(Noticing).in_set(crate::state::Playing),
                 ),
             )
             .add_systems(OnExit(AppState::Playing), |mut meant: ResMut<Meant>| meant.0 = false);

@@ -83,7 +83,7 @@ impl Plugin for SoundViewPlugin {
         app.init_resource::<View>()
             .add_systems(PreUpdate, move_along)
             .add_systems(OnEnter(AppState::Building), |mut view: ResMut<View>| *view = default())
-            .add_systems(Update, (asked.in_set(Asked).before(super::real_space::Follows), begin.after(super::real_space::Follows), go_on).chain().after(super::hearing::HearingSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (asked.in_set(Asked).before(super::real_space::Follows), begin.after(super::real_space::Follows), go_on).chain().after(super::hearing::HearingSystems).in_set(crate::state::Playing));
     }
 }
 
