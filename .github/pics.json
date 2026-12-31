@@ -1,0 +1,633 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "shirt-pale-front",
+   "open": "front:day:far",
+   "person": {
+    "kit": 1,
+    "name": "Pale",
+    "face": {
+     "from": "sailor",
+     "age": -0.4,
+     "eye_bags": -0.8,
+     "mouth_corners": 0.35,
+     "mouth_lines": -0.9,
+     "jaw_wide": -0.3,
+     "cheekbones": 0.65,
+     "chin_forward": 0.15,
+     "chin_long": 0.45,
+     "head_long": 0.2,
+     "nose_wide": 0.35,
+     "nose_bridge": -0.35,
+     "nose_long": -0.3,
+     "lip_upper": 0.45,
+     "lip_lower": 0.45,
+     "eyes_apart": 0.2,
+     "brow_ridge": -0.2
+    },
+    "body": {
+     "figure": -1.0,
+     "height": 0.35,
+     "muscle": 0.35
+    },
+    "skin": {
+     "tone": [
+      104,
+      68,
+      50
+     ],
+     "wrinkles": 0.0,
+     "redness": 0.12,
+     "tired": 0.0,
+     "freckles": 0.0
+    },
+    "hair": {
+     "cut": "crop",
+     "color": [
+      26,
+      21,
+      19
+     ],
+     "beard": "stubble"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "worn": 0.0
+     },
+     {
+      "is": "work_trousers",
+      "worn": 0.35
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     }
+    ]
+   }
+  },
+  {
+   "name": "shirt-pale-side",
+   "open": "side:day:far",
+   "person": {
+    "kit": 1,
+    "name": "Pale",
+    "face": {
+     "from": "sailor",
+     "age": -0.4,
+     "eye_bags": -0.8,
+     "mouth_corners": 0.35,
+     "mouth_lines": -0.9,
+     "jaw_wide": -0.3,
+     "cheekbones": 0.65,
+     "chin_forward": 0.15,
+     "chin_long": 0.45,
+     "head_long": 0.2,
+     "nose_wide": 0.35,
+     "nose_bridge": -0.35,
+     "nose_long": -0.3,
+     "lip_upper": 0.45,
+     "lip_lower": 0.45,
+     "eyes_apart": 0.2,
+     "brow_ridge": -0.2
+    },
+    "body": {
+     "figure": -1.0,
+     "height": 0.35,
+     "muscle": 0.35
+    },
+    "skin": {
+     "tone": [
+      104,
+      68,
+      50
+     ],
+     "wrinkles": 0.0,
+     "redness": 0.12,
+     "tired": 0.0,
+     "freckles": 0.0
+    },
+    "hair": {
+     "cut": "crop",
+     "color": [
+      26,
+      21,
+      19
+     ],
+     "beard": "stubble"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "worn": 0.0
+     },
+     {
+      "is": "work_trousers",
+      "worn": 0.35
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     }
+    ]
+   }
+  },
+  {
+   "name": "shirt-pale-back",
+   "open": "back:day:far",
+   "person": {
+    "kit": 1,
+    "name": "Pale",
+    "face": {
+     "from": "sailor",
+     "age": -0.4,
+     "eye_bags": -0.8,
+     "mouth_corners": 0.35,
+     "mouth_lines": -0.9,
+     "jaw_wide": -0.3,
+     "cheekbones": 0.65,
+     "chin_forward": 0.15,
+     "chin_long": 0.45,
+     "head_long": 0.2,
+     "nose_wide": 0.35,
+     "nose_bridge": -0.35,
+     "nose_long": -0.3,
+     "lip_upper": 0.45,
+     "lip_lower": 0.45,
+     "eyes_apart": 0.2,
+     "brow_ridge": -0.2
+    },
+    "body": {
+     "figure": -1.0,
+     "height": 0.35,
+     "muscle": 0.35
+    },
+    "skin": {
+     "tone": [
+      104,
+      68,
+      50
+     ],
+     "wrinkles": 0.0,
+     "redness": 0.12,
+     "tired": 0.0,
+     "freckles": 0.0
+    },
+    "hair": {
+     "cut": "crop",
+     "color": [
+      26,
+      21,
+      19
+     ],
+     "beard": "stubble"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "worn": 0.0
+     },
+     {
+      "is": "work_trousers",
+      "worn": 0.35
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     }
+    ]
+   }
+  },
+  {
+   "name": "shirt-lark-front",
+   "open": "front:day:far",
+   "person": {
+    "kit": 1,
+    "name": "Lark",
+    "face": {
+     "from": "sailor",
+     "age": -0.4,
+     "eye_bags": -0.8,
+     "mouth_corners": 0.35,
+     "mouth_lines": -0.9,
+     "softness": 0.8,
+     "nose_wide": -0.6,
+     "nose_big": -0.4,
+     "jaw_wide": -0.6,
+     "chin_long": 0.3,
+     "brow_ridge": -0.8,
+     "brow_height": 0.35,
+     "eyes_size": 0.35,
+     "lip_upper": 0.1,
+     "cheekbones": 0.4
+    },
+    "body": {
+     "figure": 1.0,
+     "build": -0.3
+    },
+    "skin": {
+     "tone": [
+      196,
+      144,
+      108
+     ],
+     "wrinkles": 0.0,
+     "redness": 0.12,
+     "tired": 0.0,
+     "freckles": 0.0
+    },
+    "hair": {
+     "cut": "pony",
+     "color": [
+      44,
+      30,
+      24
+     ],
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "worn": 0.3,
+      "dye": [
+       222,
+       212,
+       190
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "worn": 0.35
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     }
+    ]
+   }
+  },
+  {
+   "name": "shirt-lark-side",
+   "open": "side:day:far",
+   "person": {
+    "kit": 1,
+    "name": "Lark",
+    "face": {
+     "from": "sailor",
+     "age": -0.4,
+     "eye_bags": -0.8,
+     "mouth_corners": 0.35,
+     "mouth_lines": -0.9,
+     "softness": 0.8,
+     "nose_wide": -0.6,
+     "nose_big": -0.4,
+     "jaw_wide": -0.6,
+     "chin_long": 0.3,
+     "brow_ridge": -0.8,
+     "brow_height": 0.35,
+     "eyes_size": 0.35,
+     "lip_upper": 0.1,
+     "cheekbones": 0.4
+    },
+    "body": {
+     "figure": 1.0,
+     "build": -0.3
+    },
+    "skin": {
+     "tone": [
+      196,
+      144,
+      108
+     ],
+     "wrinkles": 0.0,
+     "redness": 0.12,
+     "tired": 0.0,
+     "freckles": 0.0
+    },
+    "hair": {
+     "cut": "pony",
+     "color": [
+      44,
+      30,
+      24
+     ],
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "worn": 0.3,
+      "dye": [
+       222,
+       212,
+       190
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "worn": 0.35
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     }
+    ]
+   }
+  },
+  {
+   "name": "shirt-lark-back",
+   "open": "back:day:far",
+   "person": {
+    "kit": 1,
+    "name": "Lark",
+    "face": {
+     "from": "sailor",
+     "age": -0.4,
+     "eye_bags": -0.8,
+     "mouth_corners": 0.35,
+     "mouth_lines": -0.9,
+     "softness": 0.8,
+     "nose_wide": -0.6,
+     "nose_big": -0.4,
+     "jaw_wide": -0.6,
+     "chin_long": 0.3,
+     "brow_ridge": -0.8,
+     "brow_height": 0.35,
+     "eyes_size": 0.35,
+     "lip_upper": 0.1,
+     "cheekbones": 0.4
+    },
+    "body": {
+     "figure": 1.0,
+     "build": -0.3
+    },
+    "skin": {
+     "tone": [
+      196,
+      144,
+      108
+     ],
+     "wrinkles": 0.0,
+     "redness": 0.12,
+     "tired": 0.0,
+     "freckles": 0.0
+    },
+    "hair": {
+     "cut": "pony",
+     "color": [
+      44,
+      30,
+      24
+     ],
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "worn": 0.3,
+      "dye": [
+       222,
+       212,
+       190
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "worn": 0.35
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     }
+    ]
+   }
+  },
+  {
+   "name": "vest-front",
+   "open": "front:day:far",
+   "person": {
+    "kit": 1,
+    "name": "Moss",
+    "face": {
+     "from": "sailor",
+     "age": -0.4,
+     "eye_bags": -0.8,
+     "mouth_corners": 0.35,
+     "mouth_lines": -0.9,
+     "nose_wide": -0.2,
+     "nose_bridge": 0.3,
+     "jaw_wide": 0.65,
+     "chin_long": 0.35,
+     "cheekbones": 0.25,
+     "brow_ridge": 0.6,
+     "chin_cleft": 0.4,
+     "nose_big": 0.3,
+     "nose_hump": 0.45,
+     "brow_height": -0.3,
+     "eyes_open": -0.15,
+     "mouth_wide": 0.25,
+     "cheeks_hollow": 0.3
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.15,
+     "muscle": 0.55,
+     "shoulders": 0.3
+    },
+    "skin": {
+     "tone": [
+      172,
+      122,
+      90
+     ],
+     "wrinkles": 0.0,
+     "redness": 0.12,
+     "tired": 0.0,
+     "freckles": 0.0
+    },
+    "hair": {
+     "cut": "crop",
+     "color": [
+      38,
+      28,
+      22
+     ],
+     "beard": "short"
+    },
+    "wears": [
+     {
+      "is": "waistcoat",
+      "worn": 0.3
+     },
+     {
+      "is": "work_trousers",
+      "worn": 0.35
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     }
+    ]
+   }
+  },
+  {
+   "name": "vest-turn35",
+   "open": "turn35:day:far",
+   "person": {
+    "kit": 1,
+    "name": "Moss",
+    "face": {
+     "from": "sailor",
+     "age": -0.4,
+     "eye_bags": -0.8,
+     "mouth_corners": 0.35,
+     "mouth_lines": -0.9,
+     "nose_wide": -0.2,
+     "nose_bridge": 0.3,
+     "jaw_wide": 0.65,
+     "chin_long": 0.35,
+     "cheekbones": 0.25,
+     "brow_ridge": 0.6,
+     "chin_cleft": 0.4,
+     "nose_big": 0.3,
+     "nose_hump": 0.45,
+     "brow_height": -0.3,
+     "eyes_open": -0.15,
+     "mouth_wide": 0.25,
+     "cheeks_hollow": 0.3
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.15,
+     "muscle": 0.55,
+     "shoulders": 0.3
+    },
+    "skin": {
+     "tone": [
+      172,
+      122,
+      90
+     ],
+     "wrinkles": 0.0,
+     "redness": 0.12,
+     "tired": 0.0,
+     "freckles": 0.0
+    },
+    "hair": {
+     "cut": "crop",
+     "color": [
+      38,
+      28,
+      22
+     ],
+     "beard": "short"
+    },
+    "wears": [
+     {
+      "is": "waistcoat",
+      "worn": 0.3
+     },
+     {
+      "is": "work_trousers",
+      "worn": 0.35
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     }
+    ]
+   }
+  },
+  {
+   "name": "vest-turn-35",
+   "open": "turn-35:day:far",
+   "person": {
+    "kit": 1,
+    "name": "Moss",
+    "face": {
+     "from": "sailor",
+     "age": -0.4,
+     "eye_bags": -0.8,
+     "mouth_corners": 0.35,
+     "mouth_lines": -0.9,
+     "nose_wide": -0.2,
+     "nose_bridge": 0.3,
+     "jaw_wide": 0.65,
+     "chin_long": 0.35,
+     "cheekbones": 0.25,
+     "brow_ridge": 0.6,
+     "chin_cleft": 0.4,
+     "nose_big": 0.3,
+     "nose_hump": 0.45,
+     "brow_height": -0.3,
+     "eyes_open": -0.15,
+     "mouth_wide": 0.25,
+     "cheeks_hollow": 0.3
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.15,
+     "muscle": 0.55,
+     "shoulders": 0.3
+    },
+    "skin": {
+     "tone": [
+      172,
+      122,
+      90
+     ],
+     "wrinkles": 0.0,
+     "redness": 0.12,
+     "tired": 0.0,
+     "freckles": 0.0
+    },
+    "hair": {
+     "cut": "crop",
+     "color": [
+      38,
+      28,
+      22
+     ],
+     "beard": "short"
+    },
+    "wears": [
+     {
+      "is": "waistcoat",
+      "worn": 0.3
+     },
+     {
+      "is": "work_trousers",
+      "worn": 0.35
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     }
+    ]
+   }
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker"
+ }
+}
