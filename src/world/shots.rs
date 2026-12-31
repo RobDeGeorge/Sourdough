@@ -9,15 +9,17 @@ use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParamValidationError;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::hearing::happens;
 use super::layers::Layer;
+use super::painted::Painted;
 use super::see_through::Portals;
 use super::water::Sea;
 use super::{Blow, Burst, By, Dust, Fumes, Ignite, Splash, Struck, pseudo_rand, rifle};
-use crate::area::InArea;
+use crate::area::{CurrentArea, InArea};
 use crate::feel::Feel;
 use crate::health::{Harm, Health, Kind};
 use crate::messages::ToUi;
@@ -69,9 +71,18 @@ pub struct Shot {
     pub flash: f32,
     /// It draws flames after it.
     pub trails: bool,
+    /// It is of ice: it stays in what it meets for so many seconds, melts away at last, and slows a robot down.
+    pub sticks: f32,
     /// What one hears when it goes by close to the ear.
     pub passes: Option<&'static str>,
 }
+
+/// So many stick at once, and the oldest makes room; for so many seconds a robot is slow after one; and so deep they go in, in metres.
+const STUCK: usize = 12;
+const COLD: f32 = 4.0;
+const DEEP: f32 = 0.12;
+/// Seconds in which it melts away at the end.
+const MELTS: f32 = 2.5;
 
 /// So many bodies round a burst feel it as a blow.
 const NEAREST: usize = 5;
@@ -101,6 +112,7 @@ pub const SHOTS: [Shot; 3] = [Shot {
     sparks: 10,
     flash: 90_000.0,
     trails: false,
+    sticks: 0.0,
     passes: Some("bolt_passes"),
 }, Shot {
     what: What::Fireball,
@@ -119,6 +131,7 @@ pub const SHOTS: [Shot; 3] = [Shot {
     sparks: 45,
     flash: 260_000.0,
     trails: true,
+    sticks: 0.0,
     passes: None,
 }, Shot {
     what: What::IceSpike,
@@ -137,6 +150,7 @@ pub const SHOTS: [Shot; 3] = [Shot {
     sparks: 8,
     flash: 25_000.0,
     trails: false,
+    sticks: 8.0,
     passes: None,
 }];
 
@@ -162,8 +176,30 @@ pub struct Kit {
     /// Middle and glow of each, in the order of `SHOTS`.
     looks: Vec<[Handle<StandardMaterial>; 2]>,
     /// What burning ones have besides: the tongues they draw after them.
-    tongues: Handle<StandardMaterial>,
+    pub tongues: Handle<StandardMaterial>,
+    /// A spike of ice, one long and one thick, its point to +Y.
+    ice: (Handle<Mesh>, Handle<Painted>),
 }
+
+/// A spike has hit something and stays in it.
+#[derive(Message, Clone, Copy)]
+struct Sticks {
+    on: Entity,
+    at: Transform,
+    /// Seconds.
+    stays: f32,
+}
+
+/// This body has become so cold, for so many seconds: `robots.rs`.
+#[derive(Message, Clone, Copy)]
+pub struct Chilled {
+    pub body: Entity,
+    pub seconds: f32,
+}
+
+/// One that sticks: how long it still does, and its size.
+#[derive(Component)]
+struct Stuck(f32, Vec3);
 
 /// A sheet that always turns its face to the eye: all round, or about the way its parent points (its Y).
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
@@ -251,7 +287,11 @@ impl Kit {
             .with_children(|on| {
                 let (thin, wide) = (look.core.2, look.halo.2);
                 // The capsule is three high: its middle, and half a ball at each end.
-                on.spawn((Mesh3d(self.rod.clone()), MeshMaterial3d(paints[0].clone()), Transform::from_scale(Vec3::new(thin, look.long / 3.0, thin)), NotShadowCaster));
+                if shot.sticks > 0.0 {
+                    on.spawn((Mesh3d(self.ice.0.clone()), MeshMaterial3d(self.ice.1.clone()), Transform::from_scale(spike(look)), NotShadowCaster));
+                } else {
+                    on.spawn((Mesh3d(self.rod.clone()), MeshMaterial3d(paints[0].clone()), Transform::from_scale(Vec3::new(thin, look.long / 3.0, thin)), NotShadowCaster));
+                }
                 // One glow along it, and a round one for whoever it comes at.
                 if shot.trails {
                     // Two sheets of tongues behind it, one longer than the other, and a ragged ball for whoever looks after it.
@@ -275,6 +315,75 @@ fn grown(shot: &Shot, flown: f32, much: f32) -> f32 {
     much.sqrt() * if shot.trails { 0.3 + 0.7 * (flown / 2.5).min(1.0) } else { 1.0 }
 }
 
+fn spike(look: &Look) -> Vec3 {
+    Vec3::new(look.core.2 * 2.0, look.long, look.core.2 * 2.0)
+}
+
+/// Six-sided and flat on every side, thickest near its back: a long point before that, a short blunt end behind.
+fn crystal() -> Mesh {
+    let rings = [(0.35, -0.5), (1.0, -0.26), (0.80, 0.08), (0.0, 0.5)];
+    let (mut points, mut normals, mut uvs) = (vec![], vec![], vec![]);
+    let corner = |k: usize, (r, y): (f32, f32)| {
+        let turn = (k % 6) as f32 / 6.0 * std::f32::consts::TAU;
+        // No two sides are quite as wide.
+        let r = r * [1.0, 0.86, 1.05, 0.92, 1.0, 0.80][k % 6];
+        Vec3::new(turn.cos() * r, y, turn.sin() * r)
+    };
+    let mut face = |a: Vec3, b: Vec3, c: Vec3| {
+        let Ok(normal) = Dir3::new((b - a).cross(c - a)) else { return };
+        for p in [a, b, c] {
+            points.push(p);
+            normals.push(*normal);
+            uvs.push([p.x + p.z, p.y]);
+        }
+    };
+    for k in 0..6 {
+        face(Vec3::Y * rings[0].1, corner(k, rings[0]), corner(k + 1, rings[0]));
+        for pair in rings.windows(2) {
+            let [a, b, c, d] = [corner(k, pair[0]), corner(k + 1, pair[0]), corner(k + 1, pair[1]), corner(k, pair[1])];
+            face(a, d, b);
+            face(b, d, c);
+        }
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+}
+
+/// Spikes stay where they hit; on what moves they go along, and with what breaks they are gone.
+fn stick(mut commands: Commands, kit: Option<Res<Kit>>, mut new: MessageReader<Sticks>, stuck: Query<(Entity, &Stuck)>, (bodies, kinds, places): (Query<&ColliderOf>, Query<&RigidBody>, Query<&GlobalTransform>)) {
+    let Some(kit) = kit else { return };
+    let mut old: Vec<_> = stuck.iter().map(|(e, s)| (s.0, e)).collect();
+    old.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for it in new.read() {
+        let Ok(place) = places.get(it.on) else { continue };
+        if old.len() >= STUCK && let Some((_, oldest)) = old.pop() {
+            commands.entity(oldest).try_despawn();
+        }
+        let still = kinds.get(bodies.get(it.on).map_or(it.on, |c| c.body)).is_ok_and(|k| k.is_static());
+        let at = if still { it.at } else { GlobalTransform::from(it.at).reparented_to(place) };
+        let mut spike = commands.spawn(((InArea, Layer::Things), Name::new("Ice_Spike"), Stuck(it.stays, at.scale), Mesh3d(kit.ice.0.clone()), MeshMaterial3d(kit.ice.1.clone()), NotShadowCaster, at));
+        if !still {
+            spike.insert(ChildOf(it.on));
+        }
+        // Only those that are there already make room.
+        old.insert(0, (it.stays, spike.id()));
+    }
+}
+
+fn melt(mut commands: Commands, time: Res<Time>, mut stuck: Query<(Entity, &mut Stuck, &mut Transform)>) {
+    for (one, mut it, mut at) in &mut stuck {
+        it.0 -= time.delta_secs();
+        if it.0 <= 0.0 {
+            commands.entity(one).try_despawn();
+        } else if it.0 < MELTS {
+            let k = it.0 / MELTS;
+            at.scale = it.1 * Vec3::new(k.sqrt(), 0.35 + 0.65 * k, k.sqrt());
+        }
+    }
+}
+
 /// When all that flies has gone on.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Flies;
@@ -283,7 +392,8 @@ pub struct ShotsPlugin;
 
 impl Plugin for ShotsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::Building), kit).add_systems(Update, (fly.in_set(Flies), (face, shine)).chain().run_if(in_state(AppState::Playing)));
+        app.add_message::<Sticks>().add_message::<Chilled>();
+        app.add_systems(OnEnter(AppState::Building), kit).add_systems(Update, (fly.in_set(Flies), (face, shine, (stick, melt).chain())).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -355,7 +465,7 @@ fn drawn_fire(heat: fn(Vec2) -> f32, [wide, high]: [u32; 2]) -> Image {
 }
 
 /// Paint for a ball of fire, for a sheet that `Flickers`.
-pub fn fire_paint(images: &mut Assets<Image>, bright: f32) -> StandardMaterial {
+fn fire_paint(images: &mut Assets<Image>, bright: f32) -> StandardMaterial {
     StandardMaterial { emissive_texture: Some(images.add(drawn_fire(ball, [128, 128]))), ..glow_paint(images, LinearRgba::WHITE, bright) }
 }
 
@@ -375,7 +485,7 @@ pub fn glow_paint(images: &mut Assets<Image>, colour: LinearRgba, bright: f32) -
     }
 }
 
-fn kit(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut paints: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+fn kit(mut commands: Commands, area: Res<CurrentArea>, mut painted: ResMut<Assets<Painted>>, mut meshes: ResMut<Assets<Mesh>>, mut paints: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let mut paint = |(colour, bright, _): (LinearRgba, f32, f32)| {
         paints.add(StandardMaterial { base_color: Color::BLACK, emissive: colour * bright, emissive_exposure_weight: 1.0, alpha_mode: AlphaMode::Add, fog_enabled: false, ..default() })
     };
@@ -385,7 +495,11 @@ fn kit(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut paints: Res
         [core, paints.add(halo)]
     }).collect();
     let tongues = StandardMaterial { emissive_texture: Some(images.add(drawn_fire(tongues, [96, 256]))), ..glow_paint(&mut images, LinearRgba::WHITE, 11_000.0) };
-    commands.insert_resource(Kit { rod: meshes.add(Capsule3d::new(1.0, 1.0)), sheet: meshes.add(Rectangle::new(1.0, 1.0)), looks, tongues: paints.add(tongues) });
+    let mut ice = super::in_hand::paint(&area, super::painted::Kind::Plain, [0.40, 0.60, 0.70], 0.12, 0.0);
+    // It holds a little light, or it would be a dark splinter by night.
+    (ice.base.emissive, ice.base.emissive_exposure_weight) = (LinearRgba::rgb(0.05, 0.11, 0.15), 0.0);
+    let ice = (meshes.add(crystal()), painted.add(ice));
+    commands.insert_resource(Kit { ice, rod: meshes.add(Capsule3d::new(1.0, 1.0)), sheet: meshes.add(Rectangle::new(1.0, 1.0)), looks, tongues: paints.add(tongues) });
     for sort in [Sort::Muzzle, Sort::Flying, Sort::Hand] {
         commands.spawn((InArea, Name::new(format!("Lamp_{sort:?}")), Lamp(sort), Transform::default(), Visibility::Hidden, PointLight { intensity: 0.0, range: 7.0, radius: 0.05, shadow_maps_enabled: false, ..default() }));
     }
@@ -438,6 +552,8 @@ fn shine(
         if let Some((lit, place)) = near {
             at.translation = place;
             (light.color, light.intensity) = (lit.colour.into(), lit.lumens);
+            // What is bright is large as well: a point would be a hard spot on a floor that shines.
+            light.radius = rifle::wide(lit.lumens);
         }
     }
 }
@@ -458,7 +574,7 @@ fn fly(
     living: Query<(Entity, &Transform), (With<Health>, Without<Flying>)>,
     eye: Option<Single<&Transform, (With<PlayerCamera>, Without<Flying>)>>,
     mut flying: Query<(Entity, &mut Flying, &mut Transform)>,
-    (mut harms, mut blows, mut struck, mut bursts, mut fumes, mut ignites, mut brands, mut wet, mut ui): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Struck>, MessageWriter<Burst>, MessageWriter<Fumes>, MessageWriter<Ignite>, MessageWriter<rifle::Brand>, (MessageWriter<Splash>, MessageWriter<Dust>), MessageWriter<ToUi>),
+    (mut harms, mut blows, mut struck, mut bursts, mut fumes, mut ignites, mut brands, mut wet, mut ui): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Struck>, MessageWriter<Burst>, MessageWriter<Fumes>, MessageWriter<Ignite>, MessageWriter<rifle::Brand>, (MessageWriter<Splash>, MessageWriter<Dust>, MessageWriter<Sticks>, MessageWriter<Chilled>), MessageWriter<ToUi>),
 ) {
     let dt = time.delta_secs();
     for (one, mut it, mut at) in &mut flying {
@@ -504,16 +620,18 @@ fn fly(
                 ui.write(happens(eye, what, near, 1.0 - near.distance(eye.translation) / CLOSE, 6.0));
             }
             let Some(hit) = hit else {
-                // Fire goes out in water, with a hiss and a cloud of steam.
-                if shot.burns
+                // Fire goes out in water, with a hiss and a cloud of steam; ice goes in with a splash.
+                if (shot.burns || shot.sticks > 0.0)
                     && let Some(top) = sea.as_ref().ok().and_then(|sea| sea.surface(at.translation))
                     && at.translation.y < top
                 {
                     let there = at.translation.with_y(top);
                     it.left = 0.0;
-                    wet.0.write(Splash { at: there, strength: 0.5 * it.much });
-                    wet.1.write(Dust { at: there + Vec3::Y * 0.1, push: Vec3::Y * 1.6, wide: 0.35, puffs: 10 });
-                    if let Some(eye) = &eye {
+                    wet.0.write(Splash { at: there, strength: if shot.burns { 0.5 } else { 0.2 } * it.much });
+                    if shot.burns {
+                        wet.1.write(Dust { at: there + Vec3::Y * 0.1, push: Vec3::Y * 1.6, wide: 0.35, puffs: 10 });
+                    }
+                    if shot.burns && let Some(eye) = &eye {
                         ui.write(happens(eye, "hiss", there, 1.0, 20.0));
                     }
                 }
@@ -553,9 +671,17 @@ fn fly(
                     struck.write(Struck { body, at: place, push: (place - at.translation).normalize_or(Vec3::Y) * shot.strikes * it.much * (1.0 - far / wide) });
                 }
             }
+            // Not in anybody alive: it would stand before their own eyes.
+            if shot.sticks > 0.0 && !living.contains(body) {
+                let size = spike(&shot.look) * it.much.sqrt();
+                let lies = Transform::from_translation(at.translation + *way * (DEEP - size.y * 0.5)).with_rotation(Quat::from_rotation_arc(Vec3::Y, *way)).with_scale(size);
+                wet.2.write(Sticks { on: hit.entity, at: lies, stays: shot.sticks });
+                wet.3.write(Chilled { body, seconds: COLD * it.much });
+                wet.1.write(Dust { at: at.translation + hit.normal * 0.05, push: hit.normal * 0.5, wide: 0.08, puffs: 2 });
+            }
             if shot.trails {
-                fumes.write(Fumes { at: at.translation + hit.normal * 0.15, push: hit.normal * 1.6 + Vec3::Y * 0.8, count: 16, wide: 0.35 * it.much, size: 0.45, fire: true });
-                fumes.write(Fumes { at: at.translation + hit.normal * 0.4, push: hit.normal * 0.8 + Vec3::Y * 1.0, count: 8, wide: 0.4 * it.much, size: 0.5, fire: false });
+                fumes.write(Fumes { at: at.translation + hit.normal * 0.15, push: hit.normal * 2.2 + Vec3::Y * 1.0, count: 20, wide: 0.28 * it.much, size: 0.32, fire: true });
+                fumes.write(Fumes { at: at.translation + hit.normal * 0.4, push: hit.normal * 1.1 + Vec3::Y * 1.3, count: 14, wide: 0.55 * it.much, size: 0.26, fire: false });
             }
             if shot.burns {
                 brands.write(rifle::Brand { at: at.translation, normal: hit.normal, wide: 1.1 * it.much.sqrt(), on: hit.entity });
@@ -563,9 +689,13 @@ fn fly(
             }
             // Nobody is to see sparks fly from their own chest.
             if !living.contains(body) {
-                bursts.write(Burst { at: at.translation + hit.normal * 0.03, sparks: shot.sparks });
+                // With many sparks at once comes the pale smoke of a fireplace, lit from below; a ball of fire has its own.
+                let at_once = if shot.trails { 2 } else { shot.sparks };
+                for _ in 0..shot.sparks / at_once.max(1) {
+                    bursts.write(Burst { at: at.translation + hit.normal * 0.03, sparks: at_once });
+                }
             }
-            rifle::flash(&mut commands, at.translation + hit.normal * 0.1, shot.flash * it.much);
+            rifle::flash(&mut commands, at.translation + hit.normal * 0.1, shot.flash * it.much, shot.look.halo.0);
             break;
         }
         at.rotation = Quat::from_rotation_arc(Vec3::Y, it.vel.normalize_or(Vec3::Y));
@@ -593,7 +723,7 @@ mod tests {
     /// Fires along +X at somebody ten metres off, with a wall between them or not, and says what harm came of it.
     fn harm(wall: bool, shot: &'static Shot) -> f32 {
         let mut app = world(if wall { vec![block(Vec3::new(0.05, 3.0, 4.0), Vec3::new(5.0, 1.5, 0.0))] } else { vec![] });
-        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().add_message::<ToUi>().add_message::<Struck>().add_message::<Fumes>().add_message::<rifle::Brand>().add_message::<Splash>().add_message::<Dust>().init_resource::<Portals>().init_resource::<Feel>();
+        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().add_message::<ToUi>().add_message::<Struck>().add_message::<Fumes>().add_message::<rifle::Brand>().add_message::<Splash>().add_message::<Dust>().add_message::<Sticks>().add_message::<Chilled>().init_resource::<Portals>().init_resource::<Feel>();
         app.add_systems(Update, fly);
         let at = Transform::from_xyz(10.0, 1.0, 0.0);
         app.world_mut().spawn((Health::default(), RigidBody::Kinematic, Collider::capsule(0.3, 1.15), at));
@@ -671,6 +801,41 @@ mod tests {
             }
         }
         assert!(ball(Vec2::ZERO) > 0.9 && tongues(Vec2::new(0.0, 0.6)) > 0.3);
+    }
+
+    #[test]
+    fn a_spike_looks_outwards_on_every_side() {
+        let mesh = crystal();
+        let of = |what: bevy::mesh::MeshVertexAttribute| mesh.attribute(what).and_then(|v| v.as_float3()).unwrap().iter().map(|p| Vec3::from(*p)).collect::<Vec<_>>();
+        let (points, normals) = (of(Mesh::ATTRIBUTE_POSITION), of(Mesh::ATTRIBUTE_NORMAL));
+        assert!(points.len() == normals.len() && points.len() >= 6 * 6 * 3);
+        for (p, n) in points.chunks(3).zip(normals.chunks(3)) {
+            assert!(((p[0] + p[1] + p[2]) / 3.0 + Vec3::Y * 0.1).dot(n[0]) > 0.0, "{p:?} {}", n[0]);
+        }
+    }
+
+    #[test]
+    fn spikes_stay_a_while_and_the_oldest_makes_room() {
+        let mut app = App::new();
+        app.init_resource::<Time>().add_message::<Sticks>();
+        app.insert_resource(Kit { rod: default(), sheet: default(), looks: vec![], tongues: default(), ice: default() });
+        app.add_systems(Update, (stick, melt).chain());
+        let wall = app.world_mut().spawn((RigidBody::Static, GlobalTransform::default())).id();
+        let crate_ = app.world_mut().spawn((RigidBody::Dynamic, Transform::from_xyz(5.0, 0.0, 0.0), GlobalTransform::from_xyz(5.0, 0.0, 0.0))).id();
+        let many = |app: &mut App| app.world_mut().query::<&Stuck>().iter(app.world()).count();
+        for on in std::iter::repeat_n(wall, STUCK + 3).chain([crate_]) {
+            app.world_mut().write_message(Sticks { on, at: Transform::from_xyz(6.0, 0.0, 0.0), stays: 8.0 });
+            app.update();
+            app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(20));
+        }
+        app.update();
+        assert_eq!(many(&mut app), STUCK);
+        let along: Vec<_> = app.world_mut().query_filtered::<(&ChildOf, &Transform), With<Stuck>>().iter(app.world()).map(|(of, at)| (of.parent(), at.translation.x)).collect();
+        assert_eq!(along, [(crate_, 1.0)], "it goes along with what moves");
+        app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_secs(9));
+        app.update();
+        app.update();
+        assert_eq!(many(&mut app), 0);
     }
 
     #[test]

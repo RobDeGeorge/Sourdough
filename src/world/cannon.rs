@@ -376,7 +376,7 @@ fn work(
                     for (far, much) in [(0.3, 9.0), (1.0, 6.0), (1.8, 3.0)] {
                         dusts.write(Dust { at: mouth + way * far, push: way * much + Vec3::Y * 0.6, wide: 0.7, puffs: 9 });
                     }
-                    rifle::flash(&mut commands, mouth + way * 0.5, 900_000.0);
+                    rifle::flash(&mut commands, mouth + way * 0.5, 900_000.0, LinearRgba::rgb(1.0, 0.52, 0.20));
                     ui.write(happens(&camera, "touchdown", mouth, 1.0, 60.0));
                 }
             }

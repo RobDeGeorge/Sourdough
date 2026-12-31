@@ -277,7 +277,8 @@ fn fight(
             // To raise the arm there must be room among them; to warn, some time since the last.
             let may = if robot.fight.arm_is_up() { since.0 >= BETWEEN } else { up < AT_ONCE };
             let rest = rests * (0.75 + 0.5 * robot.rand());
-            shoots = robot.fight.go_on(dt, seen, may, warns, rest);
+            // Stiff with cold, all of it takes longer: arm, aim and warning.
+            shoots = robot.fight.go_on(dt * robot.quick(), seen, may, warns, rest);
             match (had, robot.fight.does) {
                 (Does::Rests(..), Does::Lifts(_)) => {
                     up += 1;
@@ -299,7 +300,7 @@ fn fight(
                 if let Ok(way) = Dir3::new(way) {
                     kit.fire(&mut commands, &feel, shots::What::RobotBolt, muzzle, way, filter);
                 }
-                rifle::flash(&mut commands, muzzle, 60_000.0);
+                rifle::flash(&mut commands, muzzle, 60_000.0, RED);
                 ui.write(of_a_gun(&switches, &camera, "laser", muzzle, 0.5, (0.8, default())));
                 // The arm is thrown up a little.
                 robot.parts[ARM[0]].speed += Vec3::X * 1.6;

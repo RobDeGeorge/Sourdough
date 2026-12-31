@@ -392,12 +392,17 @@ fn mark(commands: &mut Commands, kit: &Kit, looks: &mut Assets<StandardMaterial>
     }
 }
 
-/// Red light for a moment, where something was shot or hit.
-pub(super) fn flash(commands: &mut Commands, at: Vec3, bright: f32) {
+/// How large something is that shines so brightly, in metres.
+pub(super) fn wide(lumens: f32) -> f32 {
+    (lumens / 600_000.0).clamp(0.05, 0.45)
+}
+
+/// Light for a moment, where something was shot or hit, in the colour of what it was.
+pub(super) fn flash(commands: &mut Commands, at: Vec3, bright: f32, colour: LinearRgba) {
     commands.spawn((
         (InArea, Layer::Things),
         Flash { age: 0.0, bright },
-        PointLight { color: RED.into(), range: 9.0, radius: 0.05, shadow_maps_enabled: false, ..default() },
+        PointLight { color: colour.into(), range: 9.0, radius: wide(bright), shadow_maps_enabled: false, ..default() },
         Transform::from_translation(at),
     ));
 }

@@ -18,7 +18,7 @@ use super::in_hand::{Carried, Place, pieces};
 use super::lab::Lab;
 use super::layers::Layer;
 use super::painted::Painted;
-use super::shots::{self, FALLS, Faces, Flickers, Lit, SHOTS, Sort, What, fire_paint, glow_paint};
+use super::shots::{self, FALLS, Faces, Flickers, Lit, SHOTS, Sort, What, glow_paint};
 use super::swing::{Heft, Pose, SWORD, Sway};
 use crate::area::{CurrentArea, InArea};
 use crate::feel::Feel;
@@ -235,10 +235,12 @@ fn set_up(
         sign.emissive_texture = Some(images.add(drawn(spell.sign)));
         commands.spawn((Sign(i), Name::new("Spell_Book_Sign"), Mesh3d(kit.sheet.clone()), MeshMaterial3d(looks.add(sign)), on_page(), Visibility::Hidden, NotShadowCaster, ChildOf(book)));
         let burns = spell.what == What::Fireball;
-        let gleam = looks.add(if burns { fire_paint(&mut images, 14_000.0) } else { glow_paint(&mut images, colour, 9_000.0) });
-        let mut in_palm = commands.spawn((Gleam(i), Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam), Transform::from_scale(Vec3::new(0.13, 0.13, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
-        if burns {
-            in_palm.insert(Flickers { seed: 4, size: Vec2::splat(0.20) });
+        let gleam = looks.add(glow_paint(&mut images, if burns { LinearRgba::rgb(1.0, 0.62, 0.22) } else { colour }, if burns { 16_000.0 } else { 9_000.0 }));
+        commands.spawn((Gleam(i), Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam), Transform::from_scale(Vec3::new(0.13, 0.13, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
+        // It burns upwards as long as it lies in the hand: the tongues that stream behind a ball in flight, stood on their heads.
+        for (seed, size) in [(4, Vec2::new(0.17, -0.30)), (5, Vec2::new(0.12, -0.21))].into_iter().filter(|_| burns) {
+            let up = Transform::from_xyz(0.0, size.y * -0.28, 0.0).with_scale(size.extend(1.0));
+            commands.spawn((Gleam(i), Faces::Along, Flickers { seed, size }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(kit.tongues.clone()), up, Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
         }
     }
 }
