@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 use super::keep::Kept;
-use super::{Panel, Tell, unattended};
+use super::{Panel, Tell, loads};
 use crate::switches::Switches;
 use crate::world::body::Shown;
 use crate::world::islanders::Folk;
@@ -80,11 +80,11 @@ pub struct CurtainPlugin;
 impl Plugin for CurtainPlugin {
     fn build(&self, app: &mut App) {
         let waiting = Waiting::default();
-        app.init_resource::<Curtain>().insert_resource(Drawn(unattended())).insert_resource(waiting.clone());
+        app.init_resource::<Curtain>().insert_resource(Drawn(!loads())).insert_resource(waiting.clone());
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(waiting).add_systems(Render, count.in_set(RenderSystems::Cleanup));
         }
-        if unattended() {
+        if !loads() {
             return;
         }
         app.insert_resource(NotYet(true))
