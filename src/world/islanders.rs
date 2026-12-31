@@ -4,7 +4,7 @@
 //! theirs is there, and without the switch, the old figure stays.
 
 use bevy::camera::primitives::Aabb;
-use bevy::camera::visibility::{NoAutoAabb, VisibilityRange};
+use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling, VisibilityRange};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
@@ -159,13 +159,53 @@ struct Alive {
     /// How long they still speak.
     says: f32,
     clock: f32,
+    hidden: Option<Hidden>,
+    /// They came up just now: every joint is set, however far off one stands.
+    fresh: bool,
 }
+
+/// Nobody is seen before the card can draw all of them, or a shaved man would sit there and grow his beard. Until then they are far
+/// down, with every one of their shapes, near and far: only what is drawn is made ready to be drawn. The figure of old stays meanwhile.
+#[derive(Default)]
+struct Hidden {
+    /// Pictures in a row in which the card waited for nothing, and the seconds so far.
+    quiet: u32,
+    since: f32,
+}
+
+impl Hidden {
+    fn over(&mut self, dt: f32, lacks: bool) -> bool {
+        self.quiet = if lacks { 0 } else { self.quiet + 1 };
+        self.since += dt;
+        self.quiet > 12 && self.since > 0.2 || self.since > 30.0
+    }
+}
+
+/// How far down.
+const AWAY: Vec3 = Vec3::new(0.0, -60.0, 0.0);
+
+/// From where to where this piece is seen once they are.
+#[derive(Component)]
+struct Later(VisibilityRange);
+
+/// Seen from everywhere, and by a program of the same kind: one that fades is another than one that does not.
+fn everywhere(later: &VisibilityRange) -> VisibilityRange {
+    if later.is_abrupt() { VisibilityRange::abrupt(0.0, 1.0e6) } else { VisibilityRange { start_margin: 0.0..0.0, end_margin: 1.0e6..1.1e6, use_aabb: false } }
+}
+
+fn waiting(later: VisibilityRange) -> (VisibilityRange, Later, NoFrustumCulling) {
+    (everywhere(&later), Later(later), NoFrustumCulling)
+}
+
+/// Whether the card still waits for a program: `ui/desktop/whole.rs` says so.
+#[derive(Resource, Default)]
+pub struct Lacks(pub bool);
 
 pub struct IslandersPlugin;
 
 impl Plugin for IslandersPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Folk>().add_message::<Uttered>().add_systems(Update, send_early).add_systems(Update, (come, live).chain().run_if(in_state(AppState::Playing)));
+        app.init_resource::<Folk>().init_resource::<Lacks>().add_message::<Uttered>().add_systems(Update, send_early).add_systems(Update, (come, appear, live).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -181,11 +221,10 @@ fn come(
     switches: Res<crate::switches::Switches>,
     mut folk: ResMut<Folk>,
     area: Res<CurrentArea>,
-    who: Query<(Entity, &Islander), Without<Alive>>,
-    children: Query<&Children>,
+    (who, there): (Query<(Entity, &Islander), Without<Alive>>, Query<&Alive>),
     (mut meshes, mut painted, mut binds): (ResMut<Assets<Mesh>>, ResMut<Assets<Painted>>, ResMut<Assets<SkinnedMeshInverseBindposes>>),
 ) {
-    let waits = !who.is_empty() && switches.on("new_bones");
+    let waits = (!who.is_empty() || there.iter().any(|one| one.hidden.is_some())) && switches.on("new_bones");
     if folk.waits != waits {
         folk.waits = waits;
     }
@@ -208,7 +247,7 @@ fn come(
                 let paint = painted.add(dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint, &area));
                 let body = |seen: VisibilityRange| {
                     let skin = SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() };
-                    (Name::new("Islander_Piece"), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), skin, Transform::from_xyz(0.0, 0.9, 0.0), NoAutoAabb, room(), seen, ChildOf(one))
+                    (Name::new("Islander_Piece"), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), skin, Transform::from_xyz(0.0, 0.9, 0.0), NoAutoAabb, room(), waiting(seen), ChildOf(one))
                 };
                 commands.spawn((body(seen.clone()), FIRELIT.with(0), NotShadowCaster));
                 // The first of the lighter shapes throws the shadow for all of them.
@@ -217,21 +256,45 @@ fn come(
                 }
             }
         }
+        if let Does::Sits(high, _) = islander.does {
+            let paint = painted.add(dressed("PaintCloth", StandardMaterial { perceptual_roughness: 0.85, reflectance: 0.25, ..default() }, &area));
+            commands.spawn((Name::new("Islander_Box"), Mesh3d(meshes.add(crate_of(high))), MeshMaterial3d(paint), Transform::from_translation(AWAY), FIRELIT.with(0), waiting(VisibilityRange::abrupt(0.0, GONE)), ChildOf(one)));
+        }
+        let mug = matches!(islander.does, Does::Warms(_)).then(|| {
+            let paint = painted.add(dressed("PaintWet", StandardMaterial { perceptual_roughness: 0.30, reflectance: 0.45, ..default() }, &area));
+            commands.spawn((Name::new("Islander_Mug"), Mesh3d(meshes.add(mug())), MeshMaterial3d(paint), Transform::from_translation(MUG + AWAY), FIRELIT.with(0), waiting(VisibilityRange::abrupt(0.0, 40.0)), ChildOf(one))).id()
+        });
+        let mut face = Face::new(11 + 40 * whose as u32);
+        face.whose = whose;
+        commands.entity(one).insert((Mouth::default(), Alive { whose, joints, mug, gait: Gait::of(if islander.who == "fisher" { Manner::OLD } else { Manner::USUAL }), face, look: Vec2::ZERO, watching: false, mood: Mood::default(), minds: (Vec3::ZERO, 0.0), start: Start::default(), says: 0.0, clock: 13.0 * whose as f32, hidden: Some(Hidden::default()), fresh: true }));
+    }
+}
+
+/// All of somebody can be drawn: up with them, and off with the figure of old, in the same picture.
+fn appear(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    lacks: Res<Lacks>,
+    mut people: Query<(Entity, &Islander, &mut Alive)>,
+    children: Query<&Children>,
+    mut pieces: Query<(Entity, &Later, &ChildOf, &mut Transform)>,
+) {
+    for (entity, islander, mut one) in &mut people {
+        if !one.hidden.as_mut().is_some_and(|hidden| hidden.over(time.delta_secs(), lacks.0)) {
+            continue;
+        }
+        (one.hidden, one.fresh) = (None, true);
+        for (piece, later, _, mut at) in pieces.iter_mut().filter(|p| p.2.parent() == entity) {
+            commands.entity(piece).insert(later.0.clone()).remove::<(Later, NoFrustumCulling)>();
+            // The box goes with nobody's bones; where the cup is, `live` says.
+            if at.translation == AWAY {
+                at.translation = Vec3::ZERO;
+            }
+        }
         // The stiff figure has nothing left to show: hidden alone, its lids would still come out to blink. What one bumps into stays.
         for part in islander.instead.iter().flat_map(|old| std::iter::once(*old).chain(children.iter_descendants(*old))) {
             commands.entity(part).try_remove::<Mesh3d>();
         }
-        if let Does::Sits(high, _) = islander.does {
-            let paint = painted.add(dressed("PaintCloth", StandardMaterial { perceptual_roughness: 0.85, reflectance: 0.25, ..default() }, &area));
-            commands.spawn((Name::new("Islander_Box"), Mesh3d(meshes.add(crate_of(high))), MeshMaterial3d(paint), FIRELIT.with(0), VisibilityRange::abrupt(0.0, GONE), ChildOf(one)));
-        }
-        let mug = matches!(islander.does, Does::Warms(_)).then(|| {
-            let paint = painted.add(dressed("PaintWet", StandardMaterial { perceptual_roughness: 0.30, reflectance: 0.45, ..default() }, &area));
-            commands.spawn((Name::new("Islander_Mug"), Mesh3d(meshes.add(mug())), MeshMaterial3d(paint), Transform::from_translation(MUG), FIRELIT.with(0), VisibilityRange::abrupt(0.0, 40.0), ChildOf(one))).id()
-        });
-        let mut face = Face::new(11 + 40 * whose as u32);
-        face.whose = whose;
-        commands.entity(one).insert((Mouth::default(), Alive { whose, joints, mug, gait: Gait::of(if islander.who == "fisher" { Manner::OLD } else { Manner::USUAL }), face, look: Vec2::ZERO, watching: false, mood: Mood::default(), minds: (Vec3::ZERO, 0.0), start: Start::default(), says: 0.0, clock: 13.0 * whose as f32 }));
         info!("{} is there on the new bones", islander.who);
     }
 }
@@ -383,17 +446,24 @@ fn cup(bare: &Bare, pose: &mut super::gait::Pose, turn: Quat, fingers: Vec3) {
 
 fn live(
     time: Res<Time>,
-    (folk, shapes): (Res<Folk>, Option<Res<Shapes>>),
+    (folk, shapes, switches): (Res<Folk>, Option<Res<Shapes>>, Res<crate::switches::Switches>),
     eye: Single<&GlobalTransform, With<PlayerCamera>>,
     mut people: Query<(Entity, &Islander, &mut Alive, &GlobalTransform, &Mouth)>,
     mut uttered: MessageWriter<Uttered>,
     mut asked: MessageReader<ToGame>,
     (mut blows, ships): (MessageReader<Blow>, Query<&Ship>),
     mut joints: Query<&mut Transform>,
+    mut waits: Local<Option<(String, f32, f32)>>,
 ) {
     let dt = time.delta_secs().min(0.05);
+    let lively = switches.on("lively_eyes");
     let dealt: Vec<Blow> = blows.read().copied().collect();
-    let told = asked.read().filter_map(|ask| if let ToGame::Face { shows, much } = ask { Some((shows.clone(), *much)) } else { None }).last();
+    // A film asks before whoever is meant has all of a body: there it holds until somebody can do it, 20 seconds at most.
+    *waits = waits.take().map(|(shows, much, left)| (shows, much, left - dt)).filter(|w| w.2 > 0.0);
+    if let Some((shows, much)) = asked.read().filter_map(|ask| if let ToGame::Face { shows, much } = ask { Some((shows.clone(), *much)) } else { None }).last() {
+        *waits = Some((shows, much, if super::rounds::asked() { 20.0 } else { 0.0 }));
+    }
+    let told = waits.as_ref().map(|(shows, much, _)| (shows.clone(), *much));
     // Whoever one looks at, of those near enough to see it.
     let spoken_to = told.as_ref().and_then(|_| {
         let ahead = |at: &GlobalTransform| (at.translation() + Vec3::Y * 1.4 - eye.translation()).normalize_or_zero().dot(*eye.forward());
@@ -405,10 +475,12 @@ fn live(
         let Some(bare) = &folk.bare[one.whose] else { continue };
         let there = at.affine().inverse().transform_point3(eye.translation());
         // The first picture counts from wherever one looks: before it they stand as they were made.
-        if there.length() > STILL && one.clock > 0.0 && one.gait.breath > 0.0 {
+        if there.length() > STILL && one.clock > 0.0 && one.gait.breath > 0.0 && !one.fresh {
             continue;
         }
         one.clock += dt;
+        one.fresh = false;
+        let down = if one.hidden.is_some() { AWAY } else { Vec3::ZERO };
         let high = match islander.does {
             Does::Sits(seat, _) => seat + 0.75,
             _ => bare.frame.eyes.y,
@@ -458,7 +530,9 @@ fn live(
             *much = (*much * SMILES[one.whose]).min(1.0);
         }
         if let Some((shows, much)) = told.as_ref().filter(|_| spoken_to == Some(entity)) {
+            *waits = None;
             one.says = if shows == "say" { 6.0 } else { 0.0 };
+            one.face.held = (shows == "shut").then_some(*much);
             if shows != "say" {
                 felt = Some(one.mood.told(feeling(shows), *much));
             }
@@ -475,10 +549,11 @@ fn live(
         one.says = (one.says - dt).max(0.0);
         one.face.voice = if one.says > 0.0 { babble(one.says) } else { Vec2::ZERO };
         one.face.mouths = mouth.0;
+        one.face.lively = lively;
         one.face.step(dt);
         if let Some(mut mug) = one.mug.and_then(|mug| joints.get_mut(mug).ok()) {
             *mug = mug_at(one.gait.shoulders(one.look.x));
-            mug.translation += one.start.feet + one.start.head();
+            mug.translation += one.start.feet + one.start.head() + down;
         }
         let pose = startled(bare, islander.does, &mut one.gait, one.look, &one.start, dt);
         let hand = match islander.does {
@@ -490,6 +565,7 @@ fn live(
         for (joint, now) in one.joints.iter().zip(bare.frame.carry(&pose, [hand; 2], face.as_ref())) {
             if let Ok(mut at) = joints.get_mut(*joint) {
                 *at = now;
+                at.translation += down;
             }
         }
     }
@@ -502,6 +578,20 @@ mod tests {
     use crate::world::gait::{ARMS, HEAD, Places};
 
     /// Every side of the mug faces the way its corners say.
+    #[test]
+    fn nobody_is_seen_before_all_of_them_can_be_drawn() {
+        let mut hidden = Hidden::default();
+        assert!((0..300).all(|_| !hidden.over(0.016, true)), "seen while a program is missing");
+        assert!((0..12).all(|_| !hidden.over(0.016, false)), "the card had no time to ask");
+        assert!(hidden.over(0.016, false));
+        assert!(Hidden { since: 29.99, quiet: 0 }.over(0.016, true), "gone for ever");
+        // Waiting, a piece is drawn from anywhere, by the kind of program it needs later.
+        for later in [VisibilityRange::abrupt(0.0, 40.0), drawn(&[0.0, 3.0, 9.0], 0), drawn(&[0.0, 3.0, 9.0], 1)] {
+            let now = everywhere(&later);
+            assert!(now.is_abrupt() == later.is_abrupt() && now.is_visible_at_all(0.5) && now.is_visible_at_all(900.0));
+        }
+    }
+
     #[test]
     fn the_mug_is_not_inside_out() {
         let mug = mug();
