@@ -531,7 +531,7 @@ pub(super) fn reach_out(
         *since += time.delta_secs();
         // Broken, gone, pushed away, or one has walked off: the hands come back empty.
         let still = things.get_mut(*body).ok().and_then(|(thing, _, grasp, broken, forces)| {
-            let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation().0);
+            let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
             let middle = at.transform_point(thing.centre);
             (!broken && by_hand && middle.distance(*was) < SLIPS && middle.distance(camera.translation) < REACH + 0.6)
                 .then(|| thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look()))
@@ -562,7 +562,7 @@ pub(super) fn reach_out(
         bodies.get(hit).map(|c| c.body).ok().filter(|b| things.contains(*b))
     });
     if by_hand && intent.grab && way.fetch.is_none() && let Some(body) = found && let Ok((thing, _, grasp, _, forces)) = things.get_mut(body) {
-        let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation().0);
+        let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
         uses.fetch(thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look()));
         way.fetch = Some((body, at.transform_point(thing.centre), 0.0));
     }
