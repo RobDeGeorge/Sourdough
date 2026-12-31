@@ -442,7 +442,16 @@ impl<C: BaseAudioContext> Synth<C> {
         };
         // Below this, small speakers only rattle.
         let rumble = it.filter(Highpass, 48.0, 0.7);
-        chain(&[&it.out, &water, &rumble, &limit, &it.ctx.destination()]);
+        // The limiter needs a few thousandths of a second to wake up, and a crack of thunder is through by then. What is over 0.8 is bent
+        // round so that nothing comes to 1, where the sound card would cut it off; all below stays as it is. The curve reaches from -2 to 2.
+        let half = it.ctx.create_gain();
+        half.gain().set_value(0.5);
+        let mut ceiling = it.ctx.create_wave_shaper();
+        ceiling.set_curve((0..=4096).map(|i| {
+            let v = i as f32 / 1024.0 - 2.0;
+            v.signum() * if v.abs() < 0.8 { v.abs() } else { 0.8 + 0.19 * ((v.abs() - 0.8) / 0.19).tanh() }
+        }).collect());
+        chain(&[&it.out, &water, &rumble, &limit, &half, &ceiling, &it.ctx.destination()]);
         it.clear.connect(&rumble);
         it.set_volume(0.7);
         // What comes from outside goes through the walls, when there are any.
@@ -1005,6 +1014,12 @@ impl<C: BaseAudioContext> Synth<C> {
         }
     }
 
+    /// Only from the bench, too.
+    pub fn heart(&mut self, loud: f32) {
+        let much = loud * times(&self.told, "heart");
+        self.nature.as_mut().map(|n| n.bench_struck("heart", 0.0, much));
+    }
+
     /// The menu, only from the bench. The world is made softer under it, and these are not.
     pub fn click(&mut self, kind: Click) {
         // In rain and surf one speaks up: at one and the same loudness they were drowned there or hard in a quiet place (note 124).
@@ -1043,7 +1058,10 @@ impl<C: BaseAudioContext> Synth<C> {
             self.step = self.now;
             return;
         }
-        self.play(foot.what, foot.gain, foot.way);
+        // Without the engine a step is one sound.
+        if foot.part.first() {
+            self.play(foot.what, foot.gain, foot.way);
+        }
     }
 
     /// What was worked out beforehand, both ears, goes into the same mix.
@@ -1372,7 +1390,11 @@ impl<C: BaseAudioContext> Synth<C> {
     /// Something falls into water, so far off.
     pub fn ways(&mut self, ways: Option<crate::messages::Ways>) {
         if let Some(nature) = &mut self.nature {
-            nature.ways(ways);
+            let echo = times(&self.told, "echo").clamp(0.0, 4.0);
+            nature.ways(ways.map(|mut w| {
+                w.room.level = w.room.level.map(|l| l * echo);
+                w
+            }));
         }
     }
 
@@ -1389,6 +1411,25 @@ impl<C: BaseAudioContext> Synth<C> {
             return nature.knock(knock, times(&self.told, knock.old.0));
         }
         self.play(knock.old.0, knock.old.1, knock.old.2);
+    }
+
+    pub fn shard(&mut self, shard: &crate::rings::Shard) {
+        let (times, now) = (times(&self.told, "shards"), self.now);
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.things) {
+            nature.shard(shard, times, now);
+        }
+    }
+
+    /// A loose thing is struck, dragged or rolls.
+    pub fn touch(&mut self, touch: &crate::rings::Touch) {
+        let (times, now) = (times(&self.told, "things"), self.now);
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.things) {
+            return nature.touch(touch, times, now);
+        }
+        if touch.blow > 0.0 {
+            let far = touch.off.iter().map(|v| v * v).sum::<f32>().sqrt().max(0.01);
+            self.play(if touch.size > 0.25 { "knock_heavy" } else { "knock_light" }, touch.blow / (1.0 + far / 7.0), touch.off.map(|v| v / far));
+        }
     }
 
     pub fn happens(&mut self, what: &str, loud: f32, off: Way, old: (f32, Way)) {
@@ -1409,6 +1450,14 @@ impl<C: BaseAudioContext> Synth<C> {
         let times = times(&self.told, "voice");
         if let Some(nature) = &mut self.nature {
             nature.utters(who, says, much, seed, off, times);
+        }
+    }
+
+    /// Lightning struck there, this moment.
+    pub fn thunder(&mut self, seed: u32, top: Way, foot: Way) {
+        let (times, now) = (times(&self.told, "thunder"), self.now);
+        if let Some(nature) = &mut self.nature {
+            nature.thunder(seed, top, foot, times, now);
         }
     }
 
@@ -1876,7 +1925,7 @@ mod tests {
         let all = Takes { rain: true, roof: true, wind: true, fire: true, steps: true, fall: true, brook: true, sea: true, crickets: true, gull: true, songs: true, water: true, things: true };
         let storm = Air { facing: ahead, sea: 0.5, sea_way: [1.0, 0.0, 0.0], fall: 0.4, fall_way: ahead, brook: 0.4, brook_way: ahead, wind: 0.8, grass: 0.8, crickets: 0.6, rain: 0.8, roof: 0.5, fire: 0.8, fire_way: ahead, pan: 0.5, wave_due: f32::INFINITY, ..Default::default() };
         let still = Air { facing: ahead, wave_due: f32::INFINITY, ..Default::default() };
-        let foot = Foot { what: "step_stone", gain: 0.9, way: [0.1, -1.0, 0.0], speed: 5.0, landed: true, wet: 0.0 };
+        let foot = Foot { what: "step_stone", gain: 0.9, way: [0.1, -1.0, 0.0], speed: 5.0, landed: true, wet: 0.0, part: Default::default() };
         type Act<'a> = (String, Takes, bool, Box<dyn Fn(&mut Synth<OfflineAudioContext>) + 'a>);
         let mut kinds: Vec<Act> = vec![
             ("our beds".into(), Takes::default(), false, Box::new(|s| s.air(storm))),

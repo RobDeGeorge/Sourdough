@@ -76,6 +76,8 @@ pub enum ToGame {
     LoadTops,
     /// The ship back where she was built.
     ShipHome,
+    /// The wireframes, as on the Dev page: 0 off, 1 over the picture, 2 alone. For pictures of them.
+    Wires { how: u8 },
     /// Switches turned while playing, over what the file and the server say, until the game ends: `switches.rs`.
     Switch { names: Vec<String>, on: bool },
     /// The sound made visible: `sound_view.rs`.
@@ -121,6 +123,10 @@ pub enum ToGame {
         #[serde(default)]
         kind: Option<crate::world::weather::Kind>,
     },
+    /// Lightning, now: near by, or a kilometre out at sea.
+    Strike { near: bool },
+    /// Whether lightning only swells softly, for eyes that cannot bear flashes.
+    Flashes { soft: bool },
     Settings {
         sensitivity: Option<f32>,
         fov_deg: Option<f32>,
@@ -223,6 +229,37 @@ pub fn ui_sound(kind: Click) -> ToUi {
     ToUi::Click(kind)
 }
 
+/// Which part of a step is heard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub enum Part {
+    /// All of it at once: heel, roll and toe.
+    #[default]
+    Whole,
+    /// The heel, and then its toes.
+    Heel,
+    Toe,
+    /// The toes first, as in a run, and then the heel.
+    Ball,
+    Settle,
+}
+
+impl Part {
+    /// What touches now, when `before` is what touched last of this foot in the same step: whether it was the toes.
+    pub fn next(toe: bool, before: Option<bool>) -> Self {
+        match (before, toe) {
+            (Some(false), true) => Self::Toe,
+            (Some(true), false) => Self::Settle,
+            (_, false) => Self::Heel,
+            (_, true) => Self::Ball,
+        }
+    }
+
+    /// Whether the step begins with it.
+    pub fn first(self) -> bool {
+        !matches!(self, Self::Toe | Self::Settle)
+    }
+}
+
 /// Game -> interface.
 #[derive(Message, Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -248,6 +285,8 @@ pub enum ToUi {
     Chart { at: [f32; 2], turn: f32, ship: Option<[f32; 3]> },
     /// How well one is, 1 to 0, and how dark the picture, 0 to 1: whenever it changes.
     Health { left: f32, dark: f32 },
+    /// One's own heart beats, so loud, 0 to 1.
+    Heart { loud: f32 },
     /// Sent about ten times a second.
     Hud {
         mode: &'static str,
@@ -266,7 +305,7 @@ pub enum ToUi {
     /// `way` points to it from the player's head, in the world.
     Sound { what: &'static str, gain: f32, way: [f32; 3] },
     /// A foot of the player comes down on something, `step_sand`, or scrapes along it, `slide_sand`: `speed` in metres a second, `wet` 0..1.
-    Foot { what: &'static str, gain: f32, way: [f32; 3], speed: f32, landed: bool, wet: f32 },
+    Foot { what: &'static str, gain: f32, way: [f32; 3], speed: f32, landed: bool, wet: f32, part: Part },
     /// What the air is full of here, each 0..1. Sent twenty times a second.
     /// `facing` is the way the player looks; `sea_wide` how far round them the surf is, 0..1,
     /// and `brook_wide` the same of running water. `fall` is water that comes down.
@@ -282,6 +321,10 @@ pub enum ToUi {
     Splash { strength: f32, off: [f32; 3] },
     /// Something struck something. `off` points from the ear to it; `old` is how the sounds of before are asked for it.
     Knock { stone: bool, mass: f32, force: f32, off: [f32; 3], old: (&'static str, f32, [f32; 3]) },
+    /// A loose thing is struck, dragged or rolls, in every picture while it does: `world/rubs.rs`.
+    Touch(crate::rings::Touch),
+    /// A piece of something broken lands: `world/broken.rs`.
+    Shard(crate::rings::Shard),
     /// How fast the tip of what one holds goes through the air, against its fastest, in every picture while it moves and once with 0;
     /// `weight`: 0 a sword, 0.5 an axe, 1 a hammer.
     Swing { fast: f32, weight: f32 },
@@ -292,6 +335,8 @@ pub enum ToUi {
     /// Something sounded once at a place: a door, a timber, a drop. `loud` is how loud close by, `off` points from the ear to it;
     /// `old` is how loud and from where the sounds of before are asked for it.
     Happens { what: &'static str, loud: f32, off: [f32; 3], old: (f32, [f32; 3]) },
+    /// Lightning, this very moment: `crate::bolt` with that seed, its two ends in metres from the ear. Its thunder comes when it comes.
+    Thunder { seed: u32, top: [f32; 3], foot: [f32; 3] },
     /// One of the islanders (0 Mara, 1 the sailor, 2 the old man) is heard, without words; `off` metres from the ear. The same `seed` moves their mouth.
     Utters { who: usize, says: crate::voice::Says, much: f32, seed: u32, off: [f32; 3] },
     /// Something of the bench's that needs telling more than how hard. What comes into the hand or goes, `hold_sword` and its like: how firmly,
@@ -349,5 +394,18 @@ pub struct MessagesPlugin;
 impl Plugin for MessagesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ToGame>().add_message::<ToUi>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_is_heel_then_toes_or_toes_then_heel() {
+        assert_eq!([Part::next(false, None), Part::next(true, Some(false))], [Part::Heel, Part::Toe]);
+        assert_eq!([Part::next(true, None), Part::next(false, Some(true))], [Part::Ball, Part::Settle]);
+        // The heel twice: a new step whose toes never came.
+        assert!(Part::next(false, Some(false)).first() && Part::next(true, Some(true)).first());
     }
 }
