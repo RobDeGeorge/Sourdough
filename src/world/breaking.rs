@@ -16,7 +16,7 @@ use super::merge::Share;
 use super::painted::Painted;
 use super::seats::Shifted;
 use super::ship::Ship;
-use super::splinters::{self, Slab, Splinter};
+use super::splinters::{self, Landed, Slab, Splinter};
 use super::{Blow, By, pseudo_rand};
 use crate::area::InArea;
 use crate::interaction::Somebody;
@@ -92,6 +92,11 @@ const MOST_OF_ONE: usize = 34;
 /// `splinters.rs`: they fall by themselves and then lie.
 const BODIES_OF_ONE: usize = 2;
 const BODIES: usize = 8;
+/// What stands upright all round opens like a flower: the spin that takes its head outward. `long` is which way it is long.
+pub(super) fn opens(long: Vec3, out: Vec3) -> Vec3 {
+    Vec3::Y.cross(out.with_y(0.0)) * 3.0 * long.y * long.y
+}
+
 /// Nails and splinters shorter than this are nobody's loss.
 const CRUMB: f32 = 0.03;
 /// Thinner than this it is a mere face, drawn from one side only.
@@ -185,7 +190,7 @@ pub struct BreakingPlugin;
 
 impl Plugin for BreakingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Broke>()
+        app.add_message::<Broke>().add_message::<Landed>()
             .add_systems(Update, make_ready.run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
             .add_systems(Update, (mend, smash, count, vanish, splinters::fall).run_if(in_state(AppState::Playing)))
             .add_systems(FixedUpdate, (suffer, touched, stay_above).chain().run_if(in_state(AppState::Playing)));
@@ -407,6 +412,7 @@ fn suffer(
     (mut broke, mut ui): (MessageWriter<Broke>, MessageWriter<ToUi>),
     (ships, touching, owners): (Query<(Entity, &Ship)>, Collisions, Query<&ColliderOf>),
 ) {
+    let _watch = super::survey::watch("breaking");
     if !switches.on("things_break") {
         blows.clear();
         return;
@@ -467,7 +473,7 @@ fn suffer(
             let place = at.transform_point(piece.middle);
             let out = (place - middle).normalize_or(Vec3::Y);
             let go = speed.0 + share * (0.5 + chance(0)) + out * (0.5 + 1.3 * chance(1)) * (0.6 + force) + Vec3::Y * 0.7 * chance(2);
-            let turns = spin.0 + (Vec3::new(chance(3), chance(4), chance(5)) - 0.5) * 7.0;
+            let turns = spin.0 + (Vec3::new(chance(3), chance(4), chance(5)) - 0.5) * 7.0 + opens(at.rotation * piece.slab.turn * Vec3::X, out);
             let set = Transform { translation: place, rotation: at.rotation, scale: Vec3::ONE };
             let part = commands.spawn((Mesh3d(piece.mesh.clone()), Transform::default())).id();
             if let Some(Ok((paint, glass, layers))) = breaks.parts.get(piece.part).map(|p| looks.get(*p)) {
@@ -486,7 +492,7 @@ fn suffer(
                 .add_child(part)
                 .id();
             if piece.hoop || kind.stuff != Stuff::Wood || solid == BODIES_OF_ONE || bodies >= BODIES {
-                commands.entity(body).insert(Splinter::new(piece.slab, go, turns, kind.stuff == Stuff::Wood && !piece.hoop, middle - place));
+                commands.entity(body).insert(Splinter::new(piece.slab, go, turns, (kind.stuff, piece.hoop), middle - place));
                 continue;
             }
             (solid, bodies) = (solid + 1, bodies + 1);
@@ -882,7 +888,7 @@ mod tests {
         app.init_resource::<Hands>()
             .insert_resource(Switches::with(&["things_break"]))
             .add_message::<Blow>()
-            .add_message::<Broke>()
+            .add_message::<Broke>().add_message::<Landed>()
             .add_message::<ToGame>()
             .add_message::<ToUi>()
             .add_systems(Update, (make_ready, mend, vanish))
@@ -923,7 +929,7 @@ mod tests {
         app.init_resource::<Hands>()
             .insert_resource(Switches::with(&["things_break"]))
             .add_message::<Blow>()
-            .add_message::<Broke>()
+            .add_message::<Broke>().add_message::<Landed>()
             .add_message::<ToGame>()
             .add_message::<ToUi>()
             .add_systems(Update, (make_ready, mend, vanish))
@@ -986,7 +992,7 @@ mod tests {
         app.init_resource::<Hands>()
             .insert_resource(Switches::with(&["things_break"]))
             .add_message::<Blow>()
-            .add_message::<Broke>()
+            .add_message::<Broke>().add_message::<Landed>()
             .add_message::<ToGame>()
             .add_message::<ToUi>()
             .add_systems(Update, make_ready)
@@ -1062,7 +1068,7 @@ mod tests {
         app.init_resource::<Hands>()
             .insert_resource(Switches::with(&["things_break"]))
             .add_message::<Blow>()
-            .add_message::<Broke>()
+            .add_message::<Broke>().add_message::<Landed>()
             .add_message::<ToGame>()
             .add_message::<ToUi>()
             .add_systems(Update, make_ready)
