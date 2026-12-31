@@ -23,7 +23,7 @@ impl Plugin for TreeCriesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Loading), |mut falling: ResMut<Falling>| *falling = Falling::default())
             .init_resource::<Falling>()
-            .add_systems(Update, cry.in_set(HearingSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, cry.in_set(HearingSystems).in_set(crate::state::Playing));
     }
 }
 
