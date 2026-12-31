@@ -161,6 +161,9 @@ struct Leg {
     /// On the way there, a picture every half second.
     #[serde(default)]
     film: bool,
+    /// This part is filmed from outside: as `MINDTIDE_OUTSIDE` has it.
+    #[serde(default)]
+    outside: Option<[f32; 4]>,
 }
 
 /// Keys held for a while in the ship.
@@ -762,6 +765,9 @@ fn drive(
         return;
     };
 
+    if let Ok(mut outside) = crate::world::body::OUTSIDE.lock() {
+        *outside = leg.outside;
+    }
     if let Some(what) = &leg.at {
         let found = things.iter().filter(|(n, _)| n.starts_with(what.as_str())).min_by_key(|(n, _)| n.as_str());
         let Some((_, there)) = found else {
@@ -1060,6 +1066,9 @@ fn drive(
         if let Some(ok) = done {
             let feet = motion.feet();
             println!("{}  rowed {} of {} points in {:.1} s and stood at {feet:.2?}", if ok { "ok  " } else { "FAIL" }, run.passed, leg.row.len(), run.rowing);
+            if !ok {
+                println!("      by then: {:?}", *mode);
+            }
             run.failures += !ok as u32;
             (run.settling, run.rowing, run.passed) = (None, 0.0, 0);
             run.index += 1;
