@@ -14,7 +14,6 @@
    ],
    "expect": "reach",
    "linger": 6.0,
-   "film": true,
    "look": [
     19.47,
     8.41,
@@ -34,7 +33,6 @@
    ],
    "expect": "reach",
    "linger": 6.0,
-   "film": true,
    "look": [
     25.21,
     8.32,
