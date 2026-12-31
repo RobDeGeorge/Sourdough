@@ -152,6 +152,9 @@ struct Leg {
     /// As this leg begins, "thin", "normal" or "thick" is chosen on the page "graphics", and one walks on meanwhile.
     #[serde(default)]
     plants: Option<String>,
+    /// Walk there backward, with one's back to it.
+    #[serde(default)]
+    backward: bool,
     /// On the way there, a picture every half second.
     #[serde(default)]
     film: bool,
@@ -177,6 +180,12 @@ struct Hold {
     look: Option<[f32; 2]>,
     /// Take a picture at the end, and call it this.
     shot: Option<String>,
+    /// This part goes on until one sits in or on something, E pressed every second: what one boards may be late.
+    aboard: bool,
+    /// And until all shaders are built: before a film.
+    ready: bool,
+    /// All the while so many pictures a second, as jpg: a film, with `MINDTIDE_STEADY=1` at an even pace.
+    film: f32,
     /// What she must then be on: `Air`, `Ground`, `Water`; or `Walk`: out of her.
     on: Option<String>,
     /// How high one's feet must be, within a hand.
@@ -696,8 +705,10 @@ fn give_up(mut watch: Local<Stopwatch>, mut exit: MessageWriter<AppExit>) {
 
 /// Each leg has a limit in the world's time; this is for a world that hangs or crawls.
 fn hurry_up(mut watch: Local<Stopwatch>, run: Res<Run>, mut exit: MessageWriter<AppExit>) {
-    if watch.read() > 900.0 {
-        println!("FAIL  not done after fifteen minutes, at leg {} of {}", run.index + 1, run.legs.len());
+    // Drawn by a processor, a film of thirty seconds takes most of an hour: `MINDTIDE_PATIENCE` in seconds.
+    let patience = std::env::var("MINDTIDE_PATIENCE").ok().and_then(|p| p.parse().ok()).unwrap_or(900.0);
+    if watch.read() > patience {
+        println!("FAIL  not done after {:.0} minutes, at leg {} of {}", patience / 60.0, run.index + 1, run.legs.len());
         exit.write(AppExit::error());
     }
 }
@@ -712,12 +723,12 @@ fn drive(
     sea: crate::world::water::Sea,
     player: Single<(&mut Motion, &mut MoveMode, &mut Swim, &Moves)>,
     things: Query<(&Name, &GlobalTransform)>,
-    (mut lamps, standing): (Query<&mut crate::world::hand_lamp::HandLamp>, Query<&crate::world::lamps::StandingLamp>),
+    (mut lamps, standing, picture): (Query<&mut crate::world::hand_lamp::HandLamp>, Query<&crate::world::lamps::StandingLamp>, Option<Res<crate::world::offscreen::Picture>>),
     mut ships: Query<&mut crate::world::ship::Ship>,
     mut asks: MessageWriter<ToGame>,
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
-    now: Option<Res<crate::world::day::Now>>,
+    (now, tent): (Option<Res<crate::world::day::Now>>, Res<crate::world::big_tent::Doorway>),
     (mut struck, mut portals, mut graphics, mut switches): (MessageReader<crate::world::Struck>, ResMut<crate::world::see_through::Portals>, ResMut<crate::graphics::Graphics>, ResMut<crate::switches::Switches>),
 ) {
     if !run.begun {
@@ -740,6 +751,10 @@ fn drive(
             return;
         }
         println!("{} legs, {} failed", run.legs.len(), run.failures);
+        let [searches, longest] = [&crate::player::motion::SEARCHES, &crate::player::motion::LONGEST_SEARCH].map(|n| n.load(std::sync::atomic::Ordering::Relaxed));
+        if searches > 0 {
+            println!("a way round a trunk: looked for {searches} times, at the longest {:.2} ms", longest as f32 / 1000.0);
+        }
         exit.write(if run.failures == 0 { AppExit::Success } else { AppExit::error() });
         return;
     };
@@ -908,7 +923,8 @@ fn drive(
         run.strides.push(time.delta_secs() * 1000.0);
         intent.travel = Vec3::new(hold.turn, hold.rise, hold.ahead);
         intent.sprint = hold.hurry;
-        intent.interact = first && hold.board;
+        let each = |s: f32| (run.rowing / s).floor() != ((run.rowing - time.delta_secs()) / s).floor();
+        intent.interact = first && hold.board || hold.aboard && *mode != MoveMode::Ride && each(1.0);
         intent.change_view = first && hold.view;
         intent.light = first && hold.light;
         commands.insert_resource(Watched(hold.watch.map(Vec3::from)));
@@ -926,8 +942,21 @@ fn drive(
             let (way, up) = (way.to_radians(), up.to_radians());
             intent.look_along(Vec3::new(way.cos() * up.cos(), up.sin(), way.sin() * up.cos()));
         }
-        if run.rowing < hold.seconds {
+        let nth = (run.rowing * hold.film) as u32;
+        if hold.film > 0.0
+            && nth != ((run.rowing - time.delta_secs()).max(0.0) * hold.film) as u32
+            && let Some(dir) = &run.shots
+        {
+            let shot = picture.as_ref().map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
+            commands.spawn(shot).observe(save_to_disk(format!("{dir}/{:02}-{:02}-{nth:03}.jpg", run.index, run.passed)));
+        }
+        // Not for ever, or a fault in boarding would never be told.
+        if run.rowing < hold.seconds || hold.aboard && *mode != MoveMode::Ride && run.rowing < 120.0 || hold.ready && unbuilt(&mut run.waited) {
             return;
+        }
+        if hold.aboard && *mode != MoveMode::Ride {
+            println!("FAIL  {}: never got aboard", leg.name);
+            run.failures += 1;
         }
         let Ok(ship) = ships.single_mut() else {
             println!("FAIL  there is no ship");
@@ -1192,7 +1221,9 @@ fn drive(
     let line = (Vec3::new(leg.to[0], 0.0, leg.to[1]) - run.start).with_y(0.0).normalize_or_zero();
     run.aside = run.aside.max((motion.pos - run.start).with_y(0.0).cross(line).y.abs());
     // Nothing but a rescue moves the body this far in one frame, unless that took long at a run.
-    let leapt = motion.pos.distance(run.last) > 1.5f32.max(20.0 * time.delta_secs());
+    // Nor does the tent's opening, which lets one down into its hall or lifts one out.
+    let through = tent.holds(motion.pos) != tent.holds(run.last) && tent.0.is_some_and(|(_, down)| ((motion.pos.y - run.last.y).abs() - down).abs() < 0.5);
+    let leapt = !through && motion.pos.distance(run.last) > 1.5f32.max(20.0 * time.delta_secs());
     if leapt {
         println!("      from {:.2} to {:.2} in one frame of {:.0} ms", run.last, motion.pos, time.delta_secs() * 1000.0);
     }
@@ -1236,8 +1267,8 @@ fn drive(
     if !arrived && !run.rescued && run.elapsed < time_limit {
         let from = motion.pos;
         let down = leg.dive.map_or(0.0, |d| (from.y - (sea.here(from).map_or(sea.tide.height, |(_, level)| level) - d)).clamp(-2.0, 2.0));
-        intent.look_towards(from, goal - Vec3::Y * down);
-        intent.travel = Vec3::Z;
+        intent.look_towards(from, if leg.backward { from * 2.0 - goal } else { goal - Vec3::Y * down });
+        intent.travel = if leg.backward { Vec3::NEG_Z } else { Vec3::Z };
         intent.sprint = leg.sprint.is_some();
         if let Some((key, at)) = leg.sprint.as_ref().and_then(|keys| keys.get(run.keyed))
             && Vec2::from(*at).distance(from.xz()) < 0.4
