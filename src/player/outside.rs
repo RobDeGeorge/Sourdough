@@ -34,6 +34,25 @@ pub struct Outside {
     look: Quat,
     /// What the dot points at.
     at: Option<Vec3>,
+    /// From the front: how far round the head the eye has gone, for there was something in its way.
+    round: f32,
+}
+
+/// Where the eye looks for room before the face, in this order, in radians round the head.
+const ROUND: [f32; 7] = [0.0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8];
+/// So much room is enough, in metres.
+const ROOM: f32 = 1.3;
+
+/// How far round the eye goes: straight before the face if there is all the room, else where it is as long as there is enough,
+/// else to the first place that has enough, else to the best.
+fn goes_round(now: f32, most: f32, free: impl Fn(f32) -> f32) -> f32 {
+    if free(0.0) >= most - 0.01 || now == 0.0 && free(0.0) >= ROOM {
+        return 0.0;
+    }
+    if now != 0.0 && free(now) >= ROOM {
+        return now;
+    }
+    ROUND.into_iter().find(|r| free(*r) >= ROOM).unwrap_or_else(|| ROUND.into_iter().fold(0.0, |best, r| if free(r) > free(best) { r } else { best }))
 }
 
 /// The eye leaves the head. Whoever wants to know where the head is comes before it.
@@ -121,12 +140,23 @@ fn step_out(
     let head = *camera;
     let front = *eye == Eye::Front;
     // Whoever looks one in the face looks up where one looks down.
-    let look = if front { outside.look * Quat::from_rotation_y(std::f32::consts::PI) } else { outside.look };
-    let to = look * if front { BEFORE } else { BEHIND };
     let filter = SpatialQueryFilter::from_mask(!LOOSE).with_excluded_entities([body]);
+    let ball = Collider::sphere(BALL);
+    let cast = |to: Vec3| {
+        let way = Dir3::new(to).ok()?;
+        space.cast_shape(&ball, head.translation, Quat::IDENTITY, way, &ShapeCastConfig::from_max_distance(to.length()), &filter).map(|hit| hit.distance)
+    };
+    let face = outside.look * Quat::from_rotation_y(std::f32::consts::PI);
+    let round = if front { goes_round(outside.round, BEFORE.length(), |r| cast(Quat::from_rotation_y(r) * face * BEFORE).unwrap_or(BEFORE.length())) } else { 0.0 };
+    if round != outside.round {
+        // It is there at once: on the way there it would be in what it goes round.
+        (outside.round, outside.off) = (round, 0.0);
+    }
+    let look = if front { Quat::from_rotation_y(round) * face } else { outside.look };
+    let to = look * if front { BEFORE } else { BEHIND };
     let Ok(way) = Dir3::new(to) else { return };
-    let free = space.cast_shape(&Collider::sphere(BALL), head.translation, Quat::IDENTITY, way, &ShapeCastConfig::from_max_distance(to.length()), &filter);
-    let off = comes(outside.off, to.length(), free.map(|hit| hit.distance), time.delta_secs());
+    let free = cast(to);
+    let off = comes(outside.off, to.length(), free, time.delta_secs());
     outside.off = if off < NEAREST { 0.0 } else { off };
     let mut place = head.translation + way * outside.off;
     // The surface is not to go through the eye: with the head over it the eye is over it, too.
@@ -160,6 +190,16 @@ fn comes(off: f32, most: f32, hit: Option<f32>, dt: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn before_the_face_it_goes_round_what_stands_there() {
+        let trunk = |r: f32| if r.abs() < 0.4 { 0.3 } else { 2.3 };
+        assert_eq!(goes_round(0.0, 2.3, trunk), 0.6);
+        assert_eq!(goes_round(-0.6, 2.3, trunk), -0.6, "and stays there");
+        assert_eq!(goes_round(0.6, 2.3, |_| 2.3), 0.0);
+        assert_eq!(goes_round(0.0, 2.3, |_| 1.5), 0.0, "a wall further off is no reason");
+        assert_eq!(goes_round(0.0, 2.3, |r| if r > 1.0 { 0.9 } else { 0.2 }), 1.2);
+    }
 
     #[test]
     fn the_eye_goes_out_and_never_stays_behind_a_wall() {
