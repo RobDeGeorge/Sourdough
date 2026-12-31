@@ -35,6 +35,8 @@ const REACH: f32 = 40.0;
 /// So many at most have the arm up, and so many seconds lie between two shots.
 const AT_ONCE: usize = 3;
 const BETWEEN: f32 = 0.4;
+/// Seconds after all were told to, before the first of them stirs.
+pub(super) const WARNED: f32 = 2.0;
 /// Radians the bolt goes astray at most.
 const ASTRAY: f32 = 0.026;
 /// Metres by which one goes past that is meant to.
@@ -275,7 +277,7 @@ fn sees(space: &SpatialQuery, from: Vec3, to: Vec3, whom: Entity, filter: &Spati
 fn fight(
     mut commands: Commands,
     (time, feel, kit, rising, switches): (Res<Time>, Res<Feel>, Res<shots::Kit>, Res<Rising>, Res<Switches>),
-    mut since: ResMut<Since>,
+    (mut since, mut risen): (ResMut<Since>, Local<f32>),
     mut downs: MessageReader<Down>,
     space: SpatialQuery,
     player: Single<(Entity, &Motion, &MoveMode, Option<&Health>), With<Player>>,
@@ -288,6 +290,9 @@ fn fight(
     let (me, motion, mode, health) = *player;
     let dt = time.delta_secs();
     since.0 += dt;
+    // Told to be peaceful again, they are so at once.
+    let calmed = !rising.0 && *risen > 0.0;
+    *risen = if rising.0 { *risen + dt } else { 0.0 };
     // Whoever has just gone down has peace, wherever they wake up.
     let over = downs.read().count() > 0;
     let there = *mode != MoveMode::Fly && health.is_none_or(|h| !h.spared);
@@ -296,9 +301,9 @@ fn fight(
     for (mut robot, armed) in &mut robots {
         let robot = &mut *robot;
         let far = robot.stands.translation.distance(motion.pos);
-        if over || far > REACH {
+        if over || calmed || far > REACH {
             robot.fight.angry = 0.0;
-        } else if rising.0 {
+        } else if *risen > WARNED {
             robot.fight.struck();
         }
         if !robot.fight.awake() {
