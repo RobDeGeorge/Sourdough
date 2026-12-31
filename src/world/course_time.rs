@@ -8,6 +8,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
+use super::course_lap;
 use super::origin::Origin;
 use super::painted::{Painted, dressed};
 use crate::area::CurrentArea;
@@ -25,15 +26,49 @@ const BELL: Vec2 = Vec2::new(-120.08, 70.20);
 const STRIKES: f32 = 0.85;
 /// By this number the engine knows it: no entity has it.
 const BELL_ID: u64 = u64::MAX - 60;
+/// A line to be crossed the runner's way, from its left end to its right, with the feet between two heights.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Gate {
+    pub from: Vec2,
+    pub to: Vec2,
+    pub feet: [f32; 2],
+}
+
+const fn gate(from: [f32; 2], to: [f32; 2], least: f32) -> Gate {
+    Gate { from: Vec2::from_array(from), to: Vec2::from_array(to), feet: [least, 1000.0] }
+}
+
 /// What has to be crossed in between, from post to post, and how high the feet must be at least.
-const GATES: [(Vec2, Vec2, f32); 6] = [
-    (Vec2::new(-68.63, 62.47), Vec2::new(-69.21, 59.32), 0.0),
-    (Vec2::new(-72.57, 63.18), Vec2::new(-73.14, 60.04), 0.0),
-    (Vec2::new(-81.00, 64.87), Vec2::new(-81.00, 61.31), 0.0),
-    (Vec2::new(-90.26, 66.50), Vec2::new(-90.87, 63.16), 14.6),
-    (Vec2::new(-97.40, 67.80), Vec2::new(-98.00, 64.45), 14.2),
-    (Vec2::new(-113.82, 71.10), Vec2::new(-114.54, 67.16), 0.0),
+const GATES: [Gate; 6] = [
+    gate([-68.63, 62.47], [-69.21, 59.32], 0.0),
+    gate([-72.57, 63.18], [-73.14, 60.04], 0.0),
+    gate([-81.00, 64.87], [-81.00, 61.31], 0.0),
+    gate([-90.26, 66.50], [-90.87, 63.16], 14.6),
+    gate([-97.40, 67.80], [-98.00, 64.45], 14.2),
+    gate([-113.82, 71.10], [-114.54, 67.16], 0.0),
 ];
+
+/// The way there is: today's, or the whole lap of note 151 (switch `course_lap`).
+#[derive(Resource, Debug)]
+pub(super) struct Track {
+    gates: Vec<Gate>,
+    pub bell: Vec2,
+    /// Where the boards stand, and which way whoever reads them comes.
+    boards: [(Vec3, Vec3); 2],
+    /// Nobody is faster than this, in seconds: a best time below it is from the shorter way.
+    least: f32,
+}
+
+impl Track {
+    pub fn new(lap: bool) -> Self {
+        if lap {
+            let gates = GATES.into_iter().chain(course_lap::gates()).collect();
+            return Self { gates, bell: course_lap::BELL.xz(), boards: [(BOARDS[0], WAY), (course_lap::BOARD, course_lap::HOME.way())], least: 28.0 };
+        }
+        Self { gates: GATES.to_vec(), bell: BELL, boards: BOARDS.map(|b| (b, WAY)), least: 0.0 }
+    }
+}
+
 /// Who goes further than this in one picture was put there, in metres; and after so many seconds nobody runs any more.
 const PUT: f32 = 4.0;
 const LONGEST: f32 = 300.0;
@@ -42,7 +77,7 @@ const LONGEST: f32 = 300.0;
 fn crosses(a: Vec2, b: Vec2, (from, to): (Vec2, Vec2)) -> Option<f32> {
     let (go, line) = (b - a, to - from);
     let across = go.perp_dot(line);
-    if go.x >= 0.0 || across.abs() < 1e-6 {
+    if across < 1e-6 {
         return None;
     }
     let (at, on) = ((from - a).perp_dot(line) / across, (from - a).perp_dot(go) / across);
@@ -61,27 +96,29 @@ enum Ends {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Lap {
     secs: f32,
-    done: [bool; GATES.len()],
+    /// One bit for each gate.
+    done: u32,
 }
 
 /// One picture further: from `a` to `b`, x, height of the feet and z, in `dt` seconds.
-fn goes(lap: &mut Option<Lap>, a: Vec3, b: Vec3, dt: f32) -> Option<Ends> {
+fn goes(track: &Track, lap: &mut Option<Lap>, a: Vec3, b: Vec3, dt: f32) -> Option<Ends> {
     if a.distance(b) > PUT {
         *lap = None;
         return None;
     }
     let (from, to) = (a.xz(), b.xz());
     if let Some(at) = crosses(from, to, (START[0], START[1])) {
-        *lap = Some(Lap { secs: dt * (1.0 - at), done: [false; GATES.len()] });
+        *lap = Some(Lap { secs: dt * (1.0 - at), done: 0 });
         return None;
     }
     let run = lap.as_mut()?;
-    for ((from_post, to_post, high), done) in GATES.iter().zip(&mut run.done) {
-        *done |= crosses(from, to, (*from_post, *to_post)).is_some_and(|at| a.lerp(b, at).y >= *high);
+    for (i, gate) in track.gates.iter().enumerate() {
+        let through = crosses(from, to, (gate.from, gate.to)).is_some_and(|at| (gate.feet[0]..=gate.feet[1]).contains(&a.lerp(b, at).y));
+        run.done |= (through as u32) << i;
     }
-    if let Some(at) = strikes(from, to) {
+    if let Some(at) = strikes(track.bell, from, to) {
         let secs = run.secs + dt * at;
-        let whole = run.done.iter().all(|d| *d);
+        let whole = run.done.count_ones() as usize == track.gates.len();
         *lap = None;
         return Some(if whole { Ends::Whole(secs) } else { Ends::Short });
     }
@@ -93,8 +130,8 @@ fn goes(lap: &mut Option<Lap>, a: Vec3, b: Vec3, dt: f32) -> Option<Ends> {
 }
 
 /// Where in the way from `a` to `b` the bell is reached.
-fn strikes(a: Vec2, b: Vec2) -> Option<f32> {
-    let (was, is) = (a.distance(BELL), b.distance(BELL));
+fn strikes(bell: Vec2, a: Vec2, b: Vec2) -> Option<f32> {
+    let (was, is) = (a.distance(bell), b.distance(bell));
     (was > STRIKES && is <= STRIKES).then(|| (was - STRIKES) / (was - is))
 }
 
@@ -255,12 +292,12 @@ struct Board {
 }
 
 /// Where the frame of each stands: the piece `Course_Board` of the model, two posts with bars between them.
-pub(super) fn frames(turn: Quat) -> [Transform; 2] {
-    BOARDS.map(|foot| Transform::from_translation(foot).with_rotation(turn))
+pub(super) fn frames(track: &Track) -> [Transform; 2] {
+    track.boards.map(|(foot, way)| Transform::from_translation(foot).with_rotation(Quat::from_rotation_arc(Vec3::X, way.normalize())))
 }
 
 /// The screens in both frames, and what is solid of them.
-pub(super) fn stand(commands: &mut Commands, whole: Entity, area: &CurrentArea, meshes: &mut Assets<Mesh>, looks: &mut Assets<StandardMaterial>, painted: &mut Assets<Painted>, images: &mut Assets<Image>) {
+pub(super) fn stand(commands: &mut Commands, track: Track, whole: Entity, area: &CurrentArea, meshes: &mut Assets<Mesh>, looks: &mut Assets<StandardMaterial>, painted: &mut Assets<Painted>, images: &mut Assets<Image>) {
     use avian3d::prelude::{Collider, RigidBody};
     let says = says(&Times::default());
     let size = Extent3d { width: SIZE[0] as u32, height: SIZE[1] as u32, depth_or_array_layers: 1 };
@@ -271,8 +308,8 @@ pub(super) fn stand(commands: &mut Commands, whole: Entity, area: &CurrentArea, 
     let face = meshes.add(Rectangle::new(WIDE, HIGH));
     let (across, down) = (meshes.add(Cuboid::new(WIDE + 2.0 * EDGE, EDGE, DEPTH)), meshes.add(Cuboid::new(EDGE, HIGH, DEPTH)));
     let back = meshes.add(Cuboid::new(WIDE + 2.0 * EDGE, HIGH + 2.0 * EDGE, 0.02));
-    for foot in BOARDS {
-        let middle = Transform::from_translation(foot + Vec3::Y * STANDS).looking_to(WAY, Vec3::Y);
+    for (foot, way) in track.boards {
+        let middle = Transform::from_translation(foot + Vec3::Y * STANDS).looking_to(way, Vec3::Y);
         let near = || (NotShadowCaster, VisibilityRange::abrupt(0.0, READ));
         // It lies a finger deep in its rim, with a pane before it.
         commands.spawn((Name::new("Course_Board_Face"), Mesh3d(face.clone()), MeshMaterial3d(look.clone()), middle * Transform::from_xyz(0.0, 0.0, 0.004), near(), ChildOf(whole)));
@@ -289,15 +326,16 @@ pub(super) fn stand(commands: &mut Commands, whole: Entity, area: &CurrentArea, 
         }
     }
     commands.insert_resource(Board { picture, look, says });
+    commands.insert_resource(track);
 }
 
 /// From further off nobody reads the board.
 const ABOUT: f32 = 60.0;
 
 /// Whether somebody runs, is near the start or the bell, or the bell still swings.
-fn matters(origin: Res<Origin>, times: Res<Times>, player: Option<Single<&Motion, With<Player>>>, bells: Query<&Swings>, mut awake: Local<crate::state::Awake>) -> bool {
+fn matters(track: Res<Track>, origin: Res<Origin>, times: Res<Times>, player: Option<Single<&Motion, With<Player>>>, bells: Query<&Swings>, mut awake: Local<crate::state::Awake>) -> bool {
     let off = origin.here(IVec2::ZERO);
-    let near = player.is_some_and(|body| [BELL, START[0]].iter().any(|at| (body.pos.xz() - off).distance(*at) < ABOUT));
+    let near = player.is_some_and(|body| [track.bell, START[0]].iter().any(|at| (body.pos.xz() - off).distance(*at) < ABOUT));
     awake.while_(near || times.lap.is_some() || bells.iter().any(|bell| bell.age <= 7.0))
 }
 
@@ -307,10 +345,11 @@ impl Plugin for CourseTimePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Times>()
             .add_systems(Update, remember)
-            .add_systems(Update, (run, write, swing).chain().in_set(crate::state::Playing).run_if(resource_exists::<Board>.and_then(matters)))
+            .add_systems(Update, (run, write, swing).chain().in_set(crate::state::Playing).run_if(resource_exists::<Board>.and_then(resource_exists::<Track>).and_then(matters)))
             .add_systems(OnExit(AppState::Playing), |mut commands: Commands, mut times: ResMut<Times>| {
                 (times.lap, times.was) = (None, None);
                 commands.remove_resource::<Board>();
+                commands.remove_resource::<Track>();
             });
     }
 }
@@ -325,7 +364,7 @@ fn remember(mut asks: MessageReader<ToGame>, mut times: ResMut<Times>) {
 
 fn run(
     time: Res<Time>,
-    (switches, origin): (Res<Switches>, Res<Origin>),
+    (switches, origin, track): (Res<Switches>, Res<Origin>, Res<Track>),
     mut times: ResMut<Times>,
     player: Single<(&Motion, &MoveMode), With<Player>>,
     mut bells: Query<&mut Swings>,
@@ -340,14 +379,18 @@ fn run(
         return;
     };
     // Far from it all there is nothing to do.
-    if times.lap.is_none() && here.xz().distance(BELL) > 5.0 && here.xz().distance(START[0]) > 8.0 {
+    if times.lap.is_none() && here.xz().distance(track.bell) > 5.0 && here.xz().distance(START[0]) > 8.0 {
         return;
     }
-    if before.distance(here) < PUT && strikes(before.xz(), here.xz()).is_some() {
+    if before.distance(here) < PUT && strikes(track.bell, before.xz(), here.xz()).is_some() {
         bells.iter_mut().for_each(|mut b| (b.age, b.blow) = (0.0, (body.vel.length() / 8.0).clamp(0.3, 1.0)));
     }
+    // The best time of the shorter way is none here.
+    if times.best.is_some_and(|best| best < track.least) {
+        times.best = None;
+    }
     let mut lap = times.lap;
-    let ends = goes(&mut lap, before, here, time.delta_secs());
+    let ends = goes(&track, &mut lap, before, here, time.delta_secs());
     times.lap = lap;
     if let Some(ends) = ends {
         times.record = false;
@@ -387,7 +430,7 @@ fn swing(time: Res<Time>, ear: Single<&Transform, (With<PlayerCamera>, Without<S
         // Told as long as it rings, so that the sound stays where it hangs.
         ui.write(ToUi::Touch(Touch::bell(BELL_ID, (there.translation() - ear.translation).to_array(), std::mem::take(&mut bell.blow))));
         bell.age += time.delta_secs();
-        at.rotation = Quat::from_axis_angle(WAY.cross(Vec3::Y), -swung(bell.age)) * bell.hangs;
+        at.rotation = Quat::from_axis_angle((bell.hangs * Vec3::X).cross(Vec3::Y), -swung(bell.age)) * bell.hangs;
     }
 }
 
@@ -397,13 +440,17 @@ mod tests {
 
     /// Runs through these places at 8 m/s, so many pictures a second.
     fn runs(places: &[[f32; 3]], rate: f32) -> (Vec<Ends>, Option<Lap>) {
+        on(&Track::new(false), places, rate)
+    }
+
+    fn on(track: &Track, places: &[[f32; 3]], rate: f32) -> (Vec<Ends>, Option<Lap>) {
         let (mut lap, mut ends) = (None, vec![]);
         let mut at = Vec3::from_array(places[0]);
         for to in &places[1..] {
             let to = Vec3::from_array(*to);
             while at.distance(to) > 1e-3 {
                 let next = at.move_towards(to, 8.0 / rate);
-                ends.extend(goes(&mut lap, at, next, 1.0 / rate));
+                ends.extend(goes(track, &mut lap, at, next, 1.0 / rate));
                 at = next;
             }
         }
@@ -433,11 +480,40 @@ mod tests {
         assert_eq!(runs(&beside, 60.0).0, [Ends::Short]);
     }
 
+    /// The lap of note 151, with the feet as high at each place as one is there.
+    const LAP: [[f32; 3]; 25] = [
+        [-114.2, 8.0, 69.2], [-122.0, 7.3, 71.3], [-128.0, 7.1, 72.0], [-134.5, 6.4, 70.5], [-141.0, 6.3, 70.0], [-146.5, 6.7, 75.0], [-144.6, 7.5, 81.2],
+        [-142.12, 7.9, 82.88], [-139.6, 8.3, 84.6], [-133.5, 12.7, 92.0], [-129.4, 12.7, 93.4], [-117.0, 12.7, 95.0], [-105.5, 13.5, 102.3], [-101.0, 12.35, 98.3],
+        [-97.5, 11.7, 95.2], [-100.0, 11.4, 95.0], [-94.5, 13.7, 95.0], [-86.5, 14.4, 95.0], [-82.0, 13.6, 95.0], [-79.5, 12.2, 91.2], [-71.1, 13.2, 89.75],
+        [-65.5, 14.81, 87.3], [-67.5, 12.2, 83.0], [-72.5, 13.13, 83.0], [-76.4, 13.31, 83.0],
+    ];
+    const HOME: [[f32; 3]; 5] = [[-83.0, 12.2, 83.0], [-84.6, 12.2, 81.0], [-81.38, 14.81, 79.18], [-78.0, 12.2, 77.27], [-66.3, 12.2, 70.67]];
+
+    #[test]
+    fn the_lap_counts_for_whoever_goes_all_the_way_round() {
+        let track = Track::new(true);
+        let whole: Vec<[f32; 3]> = ALL[..6].iter().chain(&LAP).chain(&HOME).copied().collect();
+        let (ends, lap) = on(&track, &whole, 60.0);
+        let [Ends::Whole(secs)] = ends[..] else { panic!("{ends:?}, {lap:?}") };
+        assert!((25.0..40.0).contains(&secs), "{secs} s at 8 m/s without a stop");
+        // Over the hollow trunk instead of through it.
+        let mut over = whole.clone();
+        over.iter_mut().filter(|p| p[0] == -142.12).for_each(|p| p[1] = 9.6);
+        assert_eq!(on(&track, &over, 60.0).0, [Ends::Short]);
+        // Under the gap, on the ground.
+        let mut under = whole.clone();
+        under.iter_mut().filter(|p| p[0] == -86.5).for_each(|p| p[1] = 11.7);
+        assert_eq!(on(&track, &under, 60.0).0, [Ends::Short]);
+        // The first part alone and straight across to the bell is no lap.
+        let short: Vec<[f32; 3]> = ALL[..4].iter().chain(&HOME[3..]).copied().collect();
+        assert_eq!(on(&track, &short, 60.0).0, [Ends::Short]);
+    }
+
     #[test]
     fn nothing_starts_backwards_and_whoever_is_put_away_does_not_run() {
         assert_eq!(runs(&[ALL[1], ALL[0]], 60.0), (vec![], None));
-        let mut lap = Some(Lap { secs: 3.0, done: [true; GATES.len()] });
-        assert_eq!(goes(&mut lap, Vec3::ZERO, Vec3::X * 50.0, 0.016), None);
+        let mut lap = Some(Lap { secs: 3.0, done: 63 });
+        assert_eq!(goes(&Track::new(false), &mut lap, Vec3::ZERO, Vec3::X * 50.0, 0.016), None);
         assert_eq!(lap, None);
     }
 
