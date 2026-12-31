@@ -22,7 +22,7 @@
     }
   ],
   "knobs": {
-    "level": -4.5,
+    "level": -2.4,
     "hold": 0.6,
     "vary_pitch": 0.9,
     "vary_level": 1.2,
@@ -56,7 +56,7 @@
     "3.ring": 0.11,
     "3.bright": 0.5,
     "3.delay": 0.04328,
-    "4.level": -10,
+    "4.level": -11.9,
     "4.kind": "struck",
     "4.material": 2.0,
     "4.pitch": 1320,
@@ -111,7 +111,7 @@
     {
       "from": "up",
       "to": "4.level",
-      "by": -0.6944
+      "by": -0.6681
     },
     {
       "from": "slow",

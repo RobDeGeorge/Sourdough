@@ -22,7 +22,7 @@
     }
   ],
   "knobs": {
-    "level": 0.1,
+    "level": 1.7,
     "hold": 0.6,
     "vary_pitch": 0.9,
     "vary_level": 1.2,
@@ -65,7 +65,7 @@
     "4.ring": 0.09,
     "4.bright": 0.35,
     "4.delay": 0.09389,
-    "5.level": -9.9,
+    "5.level": -9.3,
     "5.kind": "noise",
     "5.spread": 0.15,
     "5.color": 0.45,
@@ -76,7 +76,7 @@
     "5.cutoff_bend": -0.5,
     "5.cutoff_time": 0.03333,
     "5.q": 0.7,
-    "6.level": -4.9,
+    "6.level": -4.3,
     "6.kind": "struck",
     "6.material": 0.1,
     "6.pitch": 212.0,
@@ -143,7 +143,7 @@
     {
       "from": "up",
       "to": "5.level",
-      "by": -0.6958
+      "by": -0.7042
     },
     {
       "from": "slow",
@@ -163,7 +163,7 @@
     {
       "from": "up",
       "to": "6.level",
-      "by": -0.7653
+      "by": -0.7736
     },
     {
       "from": "slow",

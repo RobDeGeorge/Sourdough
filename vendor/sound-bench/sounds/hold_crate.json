@@ -22,7 +22,7 @@
     }
   ],
   "knobs": {
-    "level": -0.1,
+    "level": 3.0,
     "hold": 0.6,
     "vary_pitch": 0.9,
     "vary_level": 1.2,
@@ -59,20 +59,20 @@
     "3.bright": 0.6,
     "3.delay": 0.06326,
     "3.pan": 0.2,
-    "4.level": -13,
+    "4.level": -14,
     "4.kind": "struck",
     "4.material": 0,
     "4.pitch": 210,
-    "4.ring": 0.05,
-    "4.bright": 0.35,
+    "4.ring": 0.055,
+    "4.bright": 0.65,
     "4.delay": 0.01665,
-    "5.level": -16,
+    "5.level": -19,
     "5.kind": "sparks",
     "5.pitch": 620,
     "5.scatter": 8,
     "5.color": 0.5,
-    "5.rate": 45,
-    "5.spark": 0.012,
+    "5.rate": 120,
+    "5.spark": 0.01,
     "5.spread": 0.3,
     "5.attack": 0.01667,
     "5.decay": 0.05333
@@ -121,7 +121,7 @@
     {
       "from": "up",
       "to": "4.level",
-      "by": -0.6528
+      "by": -0.6389
     },
     {
       "from": "slow",
@@ -161,12 +161,12 @@
     {
       "from": "lfo1",
       "to": "1.level",
-      "by": 0.1
+      "by": 0.045
     },
     {
       "from": "chance",
       "to": "1.cutoff",
-      "by": 0.05
+      "by": 0.03
     }
   ]
 }
