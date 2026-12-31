@@ -239,13 +239,20 @@ impl Drop for Counts {
     }
 }
 
-/// Mindtide: naga checks the finished text again, and more strictly. Ours says it better, so it stays where one develops and
-/// tests, and is left out of what is played. `MINDTIDE_SHADER_CHECK=1` or `0` says it for one run.
+static WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Mindtide: keep the check in a release build too. To be said before the first shader is compiled.
+pub fn keep_the_check() {
+    WANTED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Mindtide: naga checks the finished text again. Ours says it better and finds a name that is there twice, so it stays where one
+/// develops and tests, and is left out of what is played. `MINDTIDE_SHADER_CHECK=1` or `0` says it for one run.
 fn checks() -> bool {
     static CHECKS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| match std::env::var("MINDTIDE_SHADER_CHECK").as_deref() {
         Ok("0") => false,
         Ok(_) => true,
-        Err(_) => cfg!(debug_assertions),
+        Err(_) => cfg!(debug_assertions) || WANTED.load(std::sync::atomic::Ordering::Relaxed),
     });
     *CHECKS
 }
