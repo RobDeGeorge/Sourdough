@@ -423,7 +423,7 @@ mod tests {
     fn only_the_nearest_lights_up_the_room() {
         let mut app = App::new();
         app.add_systems(Update, shine);
-        app.world_mut().spawn((PlayerCamera, Transform::default()));
+        app.world_mut().spawn((PlayerCamera::default(), Transform::default()));
         let lamp = app.world_mut().spawn((Lamp(Sort::Muzzle), Transform::default(), Visibility::Hidden, PointLight::default())).id();
         let glows = [(9.0, 500.0), (4.0, 300.0), (1.0, 0.0)].map(|(x, lumens)| {
             let at = Transform::from_xyz(x, 0.0, 0.0);
