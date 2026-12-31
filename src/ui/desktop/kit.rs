@@ -594,6 +594,11 @@ impl Goes {
         Vec3::new(q.x * wide, q.y * self.size, q.z * wide)
     }
 
+    /// What each point of a piece of cloth is moved by, and how much of an arm it is.
+    fn pulled(&self, knots: &[Knot]) -> Vec<Vec4> {
+        knots.iter().map(|k| (0..3).map(|i| self.cloth[k.at[i] as usize].extend(self.arm[k.at[i] as usize].x) * k.of[i]).sum()).collect()
+    }
+
     /// A piece's points where they are for this person.
     pub fn moved(&self, points: &[Vec3], knots: &[Knot], follows: &Follows) -> Vec<Vec3> {
         let by = |all: &[Vec3], k: &Knot| (0..3).map(|i| all[k.at[i] as usize] * k.of[i]).sum::<Vec3>();
@@ -714,14 +719,56 @@ pub struct Part {
     welded: Vec<u32>,
     pub follows: Follows,
     knots: Vec<Knot>,
+    pits: Vec<Pit>,
+}
+
+/// A point of cloth in or round an armpit, and those it hangs together with.
+struct Pit {
+    at: u32,
+    much: f32,
+    near: Vec<u32>,
+}
+
+/// There one point is nearest to the arm and the next one to the trunk, and they go up to 3 cm apart.
+const PIT: Vec3 = Vec3::new(0.165, 1.20, 0.015);
+
+fn pits(points: &[Vec3], tris: &[[u32; 3]], welded: &[u32]) -> Vec<Pit> {
+    let mut near: HashMap<u32, Vec<u32>> = HashMap::new();
+    for t in tris {
+        let t = t.map(|i| welded[i as usize]);
+        for (a, b) in [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (t[a], t[b])).into_iter().filter(|(a, b)| a != b) {
+            for (a, b) in [(a, b), (b, a)] {
+                let all = near.entry(a).or_default();
+                if !all.contains(&b) {
+                    all.push(b);
+                }
+            }
+        }
+    }
+    let much = |p: Vec3| ((0.16 - Vec3::new(p.x.abs(), p.y, p.z).distance(PIT)) / 0.05).clamp(0.0, 1.0) * 0.6;
+    let mut all: Vec<Pit> = near.into_iter().map(|(at, near)| Pit { at, much: much(points[at as usize]), near }).filter(|p| p.much > 0.0).collect();
+    all.sort_by_key(|p| p.at);
+    all
+}
+
+/// What the points round an armpit are moved by, shared out among neighbours. The fourth number is how much of an arm they are.
+fn shared_out(by: &mut [Vec4], pits: &[Pit], welded: &[u32]) {
+    for _ in 0..20 {
+        let next: Vec<Vec4> = pits.iter().map(|p| by[p.at as usize].lerp(p.near.iter().map(|k| by[*k as usize]).sum::<Vec4>() / p.near.len() as f32, p.much)).collect();
+        pits.iter().zip(next).for_each(|(p, to)| by[p.at as usize] = to);
+    }
+    for i in 0..by.len() {
+        by[i] = by[welded[i] as usize];
+    }
 }
 
 impl Part {
     pub fn new(kit: &Kit, follows: Follows, points: Vec<Vec3>, normals: Vec<Vec3>, colors: Vec<Vec4>, dye: Vec<Vec2>, tris: Vec<[u32; 3]>) -> Self {
         let mut first = HashMap::new();
-        let welded = points.iter().enumerate().map(|(i, p)| *first.entry((*p * 1e5).round().as_ivec3()).or_insert(i as u32)).collect();
+        let welded: Vec<u32> = points.iter().enumerate().map(|(i, p)| *first.entry((*p * 1e5).round().as_ivec3()).or_insert(i as u32)).collect();
         let knots = if matches!(follows, Follows::Eye(..)) { vec![] } else { kit.tie(&points, &follows) };
-        Self { points, normals, colors, dye, tris, welded, follows, knots }
+        let pits = if follows == Follows::Dress { pits(&points, &tris, &welded) } else { vec![] };
+        Self { points, normals, colors, dye, tris, welded, follows, knots, pits }
     }
 
     fn facing(&self, points: &[Vec3]) -> Vec<Vec3> {
@@ -736,7 +783,13 @@ impl Part {
 
     /// Points and normals for one person.
     pub fn shaped(&self, goes: &Goes) -> (Vec<Vec3>, Vec<Vec3>) {
-        let points = goes.moved(&self.points, &self.knots, &self.follows);
+        let points = if self.pits.is_empty() {
+            goes.moved(&self.points, &self.knots, &self.follows)
+        } else {
+            let mut by = goes.pulled(&self.knots);
+            shared_out(&mut by, &self.pits, &self.welded);
+            self.points.iter().zip(&by).map(|(p, by)| goes.dress(*p, by.truncate(), by.w)).collect()
+        };
         // A lock of hair keeps the light it was given; skin and cloth turn as they are bent.
         if matches!(self.follows, Follows::Hair(_) | Follows::Eye(..)) {
             return (points, self.normals.clone());
@@ -791,6 +844,20 @@ mod tests {
             let out = |all: &[Vec3]| under.iter().map(|i| -all[*i].z).fold(f32::MIN, f32::max);
             assert!(out(&goes.cloth) > out(&goes.body) - 0.03, "figure {figure}, build {build}: {} of {}", out(&goes.cloth), out(&goes.body));
         }
+    }
+
+    /// Round an armpit one point goes with the arm and the next with the trunk: what they are moved by has no step in it.
+    #[test]
+    fn no_step_in_an_armpit() {
+        // A strip of cloth from the flank through the pit to the inside of the arm, 4 mm apart.
+        let points: Vec<Vec3> = (0..60).flat_map(|i| [0.0, 0.004].map(|z| PIT + Vec3::new(0.0, 0.004 * (i as f32 - 30.0), z))).collect();
+        let tris: Vec<[u32; 3]> = (0..59).flat_map(|i| [[2 * i, 2 * i + 1, 2 * i + 2], [2 * i + 1, 2 * i + 3, 2 * i + 2]]).collect();
+        let welded: Vec<u32> = (0..120).collect();
+        let mut by: Vec<Vec4> = (0..120).map(|i| if i < 60 { Vec4::ZERO } else { Vec4::new(0.03, 0.0, 0.0, 1.0) }).collect();
+        shared_out(&mut by, &pits(&points, &tris, &welded), &welded);
+        let step = (0..59).map(|i| by[2 * i].distance(by[2 * i + 2])).fold(0.0, f32::max);
+        assert!(step < 0.2, "{step}");
+        assert!(by[0].length() < 0.02 && by[119].distance(Vec4::new(0.03, 0.0, 0.0, 1.0)) < 0.02, "and further off all is as it was: {} {}", by[0], by[119]);
     }
 
     fn kit() -> Kit {
