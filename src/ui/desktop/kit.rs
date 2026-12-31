@@ -380,7 +380,8 @@ impl Kit {
         let mut collar = (Vec3::ZERO, 0.0_f32);
         self.dressed.iter().zip(&body).filter(|(p, _)| ring(**p)).for_each(|(_, d)| collar = (collar.0 + *d, collar.1 + 1.0));
         let collar = Vec3::new(0.0, 1.0, 1.0) * collar.0 / collar.1.max(1.0);
-        Some(Goes { face, eyes, body, collar, size, wide, arm: self.arm.clone(), arms_in: ARMS_IN * (1.0 - 0.5 * build.max(0.0) - 0.25 * figure.max(0.0) - 0.15 * muscle.max(0.0)) })
+        let cloth = self.hung(&body);
+        Some(Goes { face, eyes, body, cloth, collar, size, wide, arm: self.arm.clone(), arms_in: ARMS_IN * (1.0 - 0.5 * build.max(0.0) - 0.25 * figure.max(0.0) - 0.15 * muscle.max(0.0)) })
     }
 
     /// Where every bone of somebody begins while they stand, in the game's axes: names and order as in
@@ -388,6 +389,73 @@ impl Kit {
     pub fn joints(&self, goes: &Goes) -> Vec<(&str, Vec3)> {
         let ring = |all: &[Vec3], j: &InfoJoint| j.ring.iter().zip(&j.share).map(|(i, much)| all[*i as usize] * *much).sum::<Vec3>();
         self.joints.iter().map(|j| (j.name.as_str(), goes.dress(j.at, ring(&goes.body, j), ring(&goes.arm, j).x))).collect()
+    }
+
+    /// How much a point of the body lies under the front of a shirt, 0 to 1.
+    fn chest(&self, i: usize) -> f32 {
+        let p = self.dressed[i];
+        smooth(1.02, 1.12, p.y) * smooth(1.45, 1.38, p.y) * smooth(0.05, 0.0, p.z) * smooth(0.6, 0.2, self.arm[i].x)
+    }
+
+    /// What is worn does not follow a chest like paint: it spans from where that stands out most, falls nearly straight from there,
+    /// and shows nothing smaller than a hand.
+    fn hung(&self, body: &[Vec3]) -> Vec<Vec3> {
+        const WIDE: f32 = 0.032;
+        let under: Vec<(usize, f32)> = (0..body.len()).map(|i| (i, self.chest(i))).filter(|(_, much)| *much > 0.02).collect();
+        // Where points lie close together each counts for less.
+        let counts: Vec<f32> = under
+            .iter()
+            .map(|(i, _)| {
+                let near = &self.beside[*i];
+                (near.iter().map(|k| self.dressed[*i].distance(self.dressed[*k as usize])).sum::<f32>() / near.len().max(1) as f32).powi(2)
+            })
+            .collect();
+        let even = |moves: &[Vec3]| -> Vec<Vec3> {
+            under
+                .iter()
+                .enumerate()
+                .map(|(n, (i, _))| {
+                    let mut sum = (Vec3::ZERO, 0.0);
+                    for (((k, _), count), by) in under.iter().zip(&counts).zip(moves) {
+                        let far = self.dressed[*i].distance_squared(self.dressed[*k]);
+                        if far < 16.0 * WIDE * WIDE {
+                            let much = (-far / (2.0 * WIDE * WIDE)).exp() * count;
+                            sum = (sum.0 + *by * much, sum.1 + much);
+                        }
+                    }
+                    if sum.1 > 0.0 { sum.0 / sum.1 } else { moves[n] }
+                })
+                .collect()
+        };
+        let own: Vec<Vec3> = under.iter().map(|(i, _)| body[*i]).collect();
+        let smoothed = even(&own);
+        let hangs: Vec<Vec3> = under
+            .iter()
+            .zip(&own)
+            .map(|((i, _), by)| {
+                let at = self.dressed[*i];
+                let out = under.iter().zip(&smoothed).map(|((k, _), s)| {
+                    let to = self.dressed[*k] - at;
+                    -s.z - if to.y >= 0.0 { 0.14 * to.y } else { -1.2 * to.y } - 0.25 * to.x.abs()
+                });
+                by.with_z(-out.fold(f32::MIN, f32::max))
+            })
+            .collect();
+        let mut cloth = body.to_vec();
+        for ((i, much), by) in under.iter().zip(even(&hangs)) {
+            cloth[*i] = cloth[*i].lerp(by, *much);
+        }
+        for _ in 0..6 {
+            let was = cloth.clone();
+            for (i, much) in &under {
+                let near = &self.beside[*i];
+                if !near.is_empty() {
+                    let mean = near.iter().map(|k| was[*k as usize]).sum::<Vec3>() / near.len() as f32;
+                    cloth[*i] = was[*i].lerp(was[*i] * 0.4 + mean * 0.6, *much);
+                }
+            }
+        }
+        cloth
     }
 
     fn calm(&self, moves: &mut Vec<Vec3>, times: usize) {
@@ -474,6 +542,8 @@ pub struct Goes {
     face: Vec<Vec3>,
     eyes: [Eye; 2],
     body: Vec<Vec3>,
+    /// The same for what is worn: over the chest it hangs.
+    cloth: Vec<Vec3>,
     collar: Vec3,
     size: f32,
     wide: f32,
@@ -533,7 +603,7 @@ impl Goes {
             Follows::Dress => points
                 .iter()
                 .zip(knots)
-                .map(|(p, k)| self.dress(*p, by(&self.body, k), by(&self.arm, k).x))
+                .map(|(p, k)| self.dress(*p, by(&self.cloth, k), by(&self.arm, k).x))
                 .collect(),
         }
     }
@@ -693,6 +763,31 @@ mod tests {
     use super::super::folk::{BODY, FACE, Person};
     use super::super::someone::HEADS;
     use super::*;
+
+    /// Nothing of a body is to be seen through what is worn over its chest: the cloth goes evenly there, whoever it is.
+    #[test]
+    fn a_shirt_hangs_from_the_chest() {
+        let kit = kit();
+        for (figure, build, muscle) in [(1.0, -0.3, 0.0), (1.0, 1.0, 0.0), (-1.0, 0.15, 0.55), (-1.0, 0.35, 0.0)] {
+            let body = [("figure".to_string(), figure), ("build".to_string(), build), ("muscle".to_string(), muscle)].into();
+            let goes = kit.goes(&Person { body, ..Default::default() }).unwrap();
+            let under: Vec<usize> = (0..kit.dressed.len()).filter(|i| kit.chest(*i) > 0.9).collect();
+            assert!(under.len() > 300);
+            let mut steepest = 0.0_f32;
+            for (n, a) in under.iter().enumerate() {
+                for b in &under[n + 1..] {
+                    let far = kit.dressed[*a].distance(kit.dressed[*b]);
+                    if (0.004..0.012).contains(&far) {
+                        steepest = steepest.max((goes.cloth[*a].z - goes.cloth[*b].z).abs() / far);
+                    }
+                }
+            }
+            assert!(steepest < 0.6, "figure {figure}, build {build}: {steepest}");
+            // And it is never drawn in by more than a little: who stands out there still does.
+            let out = |all: &[Vec3]| under.iter().map(|i| -all[*i].z).fold(f32::MIN, f32::max);
+            assert!(out(&goes.cloth) > out(&goes.body) - 0.03, "figure {figure}, build {build}: {} of {}", out(&goes.cloth), out(&goes.body));
+        }
+    }
 
     fn kit() -> Kit {
         Kit::read(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/things/people/kit.folk")).unwrap()).unwrap()
