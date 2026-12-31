@@ -83,7 +83,7 @@ const BODY: [(Vec3, f32, f32); 19] = [
     (Vec3::new(-0.80, 0.50, 1.40), 0.30, 0.40),
 ];
 /// How far out from the middle of the island the wind turns her back.
-const FAR_OUT: f32 = 400.0;
+pub(super) const FAR_OUT: f32 = 400.0;
 /// Middle of each pod.
 const POD: Vec3 = Vec3::new(2.93, 1.44, 0.72);
 
@@ -1052,7 +1052,7 @@ fn climb(
 }
 
 /// From the seat, or from behind her: V changes.
-fn outlook(
+pub(super) fn outlook(
     time: Res<Time>,
     mut intent: ResMut<PlayerIntent>,
     (mut aboard, switches): (ResMut<Aboard>, Res<Switches>),
