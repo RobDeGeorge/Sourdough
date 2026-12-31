@@ -109,6 +109,8 @@ mod kept {
             "world/big_tent.rs",
             "world/bones.rs",
             "world/camp.rs",
+            "world/course.rs",
+            "world/course_time.rs",
             "world/hand_lamp.rs",
             "world/mirror.rs",
             "world/offscreen.rs",
