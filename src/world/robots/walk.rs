@@ -100,6 +100,12 @@ impl Walk {
         if left.abs() > 0.004 { left.signum() } else { 0.0 }
     }
 
+    /// How far it looks whether anything is in its way: no further than it still goes, or its own bay's back wall keeps it from
+    /// coming home.
+    fn looks(&self) -> f32 {
+        ROOM.min((self.goal - self.ahead).abs())
+    }
+
     /// Where it stands, for everything else that asks.
     pub fn stands(&self) -> Transform {
         let low = (self.feet[0].min(self.feet[1]) - PLATE.0 + 0.3) / 0.3;
@@ -220,14 +226,18 @@ impl Walk {
         })
     }
 
-    /// Where its feet keep the light from the floor, heel and toes of each, and how large: less, the higher they are.
-    pub fn treads(&self, rest: [Vec3; 2]) -> [Vec4; 4] {
+    /// What keeps the light from the floor, and how large: heel and toes of each foot, less the higher they are, and softly the
+    /// body above them.
+    pub fn treads(&self, rest: [Vec3; 2]) -> [Vec4; 5] {
+        const UP: f32 = 0.055;
         let (here, feet) = (self.stands(), self.feet(rest));
-        [(0, BACK * 0.4), (0, -BALL), (1, BACK * 0.4), (1, -BALL)].map(|(leg, z)| {
-            let at = here * feet[leg].transform_point(Vec3::new(0.0, 0.02 - ANKLE, z));
-            let high = (at.y - here.translation.y - 0.02).max(0.0);
-            at.extend(0.085 * (1.0 - high / 0.10).clamp(0.0, 1.0))
-        })
+        let foot = |leg: usize, z: f32| {
+            let at = here * feet[leg].transform_point(Vec3::new(0.0, UP - ANKLE, z));
+            let high = (at.y - here.translation.y - UP).max(0.0);
+            at.extend(0.115 * (1.0 - high / 0.10).clamp(0.0, 1.0))
+        };
+        let body = here.transform_point(Vec3::Y * 0.42).extend(0.25);
+        [foot(0, BACK * 0.4), foot(0, -BALL), foot(1, BACK * 0.4), foot(1, -BALL), body]
     }
 
     /// It has fallen: it will stand up where it lies, on both feet.
@@ -267,7 +277,7 @@ pub(super) fn walk(time: Res<Time>, switches: Res<Switches>, space: SpatialQuery
             let filter = SpatialQueryFilter::from_excluded_entities(robot.parts.iter().map(|p| p.body));
             let side = robot.stands.rotation * Vec3::NEG_Z * way;
             let from = robot.stands.transform_point(Vec3::Y * 0.95);
-            let how = ShapeCastConfig::from_max_distance(ROOM);
+            let how = ShapeCastConfig::from_max_distance(walk.looks());
             walk.stuck = Dir3::new(side).is_ok_and(|side| space.cast_shape(&Collider::capsule(0.24, 0.8), from, Quat::IDENTITY, side, &how, &filter).is_some());
         }
         if !walk.moving() && walk.much < 0.001 {
@@ -310,6 +320,21 @@ mod tests {
             each(t, &walk, heard);
         }
         walk
+    }
+
+    /// The back wall of its bay is nearer behind it than `ROOM`. Beyond where it goes nothing is in its way.
+    #[test]
+    fn its_own_bay_does_not_keep_it_from_coming_home() {
+        const WALL: f32 = 0.10;
+        let walk = there_and_back(|t, w, _| {
+            if t > 9.0 && w.way() < 0.0 {
+                assert!(w.looks() <= w.ahead + WALL, "sees the wall from {}", w.ahead);
+            }
+        });
+        assert_eq!(walk.ahead, 0.0);
+        let mut out = Walk::new(Transform::IDENTITY);
+        out.goes(true);
+        assert_eq!(out.looks(), ROOM, "on the way it looks as far as ever");
     }
 
     #[test]
@@ -387,7 +412,7 @@ mod tests {
         let ankles = ankles(&rest());
         there_and_back(|t, w, _| {
             let dark = w.treads(ankles);
-            assert!(dark.iter().any(|d| d.w > 0.08), "at {t}: one of them always stands");
+            assert!(dark[..4].iter().any(|d| d.w > 0.08), "at {t}: one of them always stands");
             if let Some((leg, over, _)) = w.step
                 && (0.62..0.68).contains(&over)
                 && w.large > 0.9
