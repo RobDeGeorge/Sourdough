@@ -485,6 +485,12 @@ fn go_round(
             };
             ask.write(ToGame::Teleport { pos: on(spot.pos, pos), target: on(spot.target, target), walk: false });
         }
+        if at > 0.0
+            && rounds.filmed == 0
+            && let Some((shows, much)) = spot.feels.clone()
+        {
+            ask.write(ToGame::Face { shows, much });
+        }
         if let Some(after) = spot.chase {
             let (from, him) = rounds.chase.unwrap_or((spot.pos.into(), spot.target.into()));
             let him = wolves.now().unwrap_or(him);
@@ -496,12 +502,6 @@ fn go_round(
         if let Some(over) = over {
             let part = 1.0 - (2.0 * (at / long).clamp(0.0, 1.0) - 1.0).abs();
             ask.write(ToGame::Teleport { pos: from.lerp(over.into(), part).into(), target, walk: false });
-        }
-        if at > 0.0
-            && rounds.filmed == 0
-            && let Some((shows, much)) = spot.feels.clone()
-        {
-            ask.write(ToGame::Face { shows, much });
         }
         if at >= rounds.filmed as f32 / rate
             && let Ok(dir) = std::env::var("MINDTIDE_SHOTS")
