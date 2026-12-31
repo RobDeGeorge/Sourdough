@@ -3,10 +3,11 @@
 
 mod arrive;
 mod camera;
-mod harm;
+pub mod harm;
 mod input;
 pub mod motion;
 pub mod moves;
+pub mod outside;
 pub mod swim;
 mod through;
 pub mod under;
@@ -30,9 +31,6 @@ use moves::{Ask, Both, Moves};
 use swim::Swim;
 use under::Under;
 
-const WALK_SPEED: f32 = 4.6;
-const SPRINT_SPEED: f32 = 8.4;
-const LOW_SPEED: f32 = 2.0;
 const FLY_SPEED: f32 = 10.5;
 const FLY_FAST_SPEED: f32 = 22.0;
 /// Whoever is put down somewhere is put down no deeper than this.
@@ -54,6 +52,8 @@ pub enum MoveMode {
     Sit,
     /// In the ship, or on her ladder: `world/ship.rs`.
     Ride,
+    /// In the cannon: `world/cannon.rs`.
+    Barrel,
 }
 
 /// Somewhere past the edge of the area where the player was set down. They can
@@ -72,6 +72,7 @@ impl MoveMode {
             Self::Row => "Row",
             Self::Sit => "Sit",
             Self::Ride => "Ship",
+            Self::Barrel => "Cannon",
         }
     }
 }
@@ -91,13 +92,19 @@ pub struct Player {
     /// Seconds spent waiting for the ground to come.
     waited: f32,
     /// When they were last put back on top of the land, in seconds.
-    caught: f32,
+    /// When one was last lifted out of the ground, by the game's clock.
+    pub caught: f32,
 }
 
 impl Player {
     /// Where the soles are drawn between two ticks, `share` of the way: as the view does it.
     pub fn drawn_feet(&self, motion: &Motion, share: f32) -> Vec3 {
         self.previous.lerp(motion.pos + Vec3::Y * (HALF_HEIGHT - motion.half()), share) - Vec3::Y * HALF_HEIGHT
+    }
+
+    /// Put somewhere else: there at once, not across the land between.
+    pub fn arrives(&mut self, motion: &Motion) {
+        self.previous = motion.pos + Vec3::Y * (HALF_HEIGHT - motion.half());
     }
 
     /// The middle of the numbers has moved: `world/origin.rs`.
@@ -118,7 +125,7 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Camp>()
-            .add_plugins((input::InputPlugin, camera::CameraPlugin, harm::HarmPlugin))
+            .add_plugins((input::InputPlugin, camera::CameraPlugin, harm::HarmPlugin, outside::OutsidePlugin))
             .add_systems(OnEnter(AppState::Playing), spawn_player)
             .add_systems(
                 Update,
@@ -168,6 +175,7 @@ fn move_player(
     let (entity, mode, mut swim, mut moves, mut player, mut motion, mut transform) = player.into_inner();
     // With no sea, only a fall out of the world counts as lost.
     let sea = water.level().unwrap_or(NO_SEA);
+    motion.limbs = area.recipes.moves.limbs();
     let before = *motion;
     // Whoever rows gets out with a jump: `world/boat.rs` takes that one.
     let jump = *mode != MoveMode::Row && std::mem::take(&mut intent.jump);
@@ -181,7 +189,7 @@ fn move_player(
     }
 
     match mode {
-        MoveMode::Row | MoveMode::Sit | MoveMode::Ride => {}
+        MoveMode::Row | MoveMode::Sit | MoveMode::Ride | MoveMode::Barrel => {}
         MoveMode::Fly => {
             let speed = if intent.sprint { FLY_FAST_SPEED } else { FLY_SPEED };
             let wish = intent.fly_direction() * speed * intent.pace;
@@ -191,8 +199,11 @@ fn move_player(
             motion.ground = None;
         }
         // Put down where the ground has yet to come: wait for it, or one falls through the land.
-        MoveMode::Walk if !firm.at(motion.pos) => {
-            motion.vel = Vec3::ZERO;
+        // Whoever is flung high over it needs none yet, and keeps their speed where they have to wait.
+        MoveMode::Walk if !firm.at(motion.pos) && !(motion.flung && firm.height(motion.pos).is_some_and(|h| motion.feet().y > h + 8.0)) => {
+            if !motion.flung {
+                motion.vel = Vec3::ZERO;
+            }
             player.waited += time.delta_secs();
             // It never came: back to where one stood last, and if that is here, to the start.
             if player.waited > LONGEST_WAIT {
@@ -220,12 +231,14 @@ fn move_player(
             let surface = water.surface(motion.pos);
             let deep = surface.map_or(0.0, |s| s - motion.feet().y);
             let flow = water.flow(motion.pos.with_y(surface.unwrap_or(motion.pos.y)));
-            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run") };
             let quick = switches.on("moves") && *swim == Swim::No && deep < 0.6;
             if !quick {
                 moves.stop();
             }
-            let moved = quick && moves.advance(&mut motion, &Both { tall: with(false), low: with(true) }, ask, &area.recipes.moves, time.delta());
+            let both = Both { tall: with(false), low: with(true) };
+            let jump = if quick && switches.on("forgiving_jumps") { moves.press(&mut motion, &both, jump, surface, &area.recipes.moves, time.delta()) } else { jump };
+            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs") };
+            let moved = quick && moves.advance(&mut motion, &both, ask, &area.recipes.moves, time.delta());
             // Jumping, and water to the chest, bring you up as well.
             if moved {
             } else if motion.low && (crouch || jump || deep > 0.9) {
@@ -237,7 +250,7 @@ fn move_player(
             let solids = with(motion.low);
             let mut wants = Vec3::ZERO;
             if !moved && (motion.low || !swim::advance(&mut motion, &mut swim, &solids, &intent, jump, surface, flow, time.delta())) {
-                let speed = if motion.low { LOW_SPEED } else if intent.sprint { SPRINT_SPEED } else { WALK_SPEED };
+                let speed = if motion.low { motion.limbs.crouched } else if intent.sprint { motion.limbs.run } else { motion.limbs.walk };
                 let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep) + flow.with_y(0.0) * swim::pushed(deep);
                 let wish = if quick { moves::carried(&motion, ask, wish) } else { wish };
                 motion::advance(&mut motion, &solids, wish, jump, time.delta());
@@ -288,6 +301,13 @@ fn move_player(
                 player.safe_feet = feet;
             }
         }
+    }
+    // Into the tent's hall or out of it. Both ends of the step move, so that the eye glides on.
+    let by = firm.tent_takes(motion.pos);
+    if by != Vec3::ZERO {
+        motion.pos += by;
+        player.previous += by;
+        info!("through the tent's opening, {:.2} m", by.y);
     }
     if *was_low != motion.low {
         *was_low = motion.low;
@@ -407,7 +427,7 @@ fn obey_interface(
     }
     if toggle {
         *mode = match *mode {
-            MoveMode::Walk | MoveMode::Row | MoveMode::Sit | MoveMode::Ride => MoveMode::Fly,
+            MoveMode::Walk | MoveMode::Row | MoveMode::Sit | MoveMode::Ride | MoveMode::Barrel => MoveMode::Fly,
             MoveMode::Fly => MoveMode::Walk,
         };
     }
