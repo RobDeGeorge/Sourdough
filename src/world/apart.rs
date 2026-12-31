@@ -27,7 +27,9 @@ const FOREARM: f32 = 0.038;
 const THING: f32 = 0.012;
 /// A share of a second to get out of the way, and to come back.
 const OUT: f32 = 30.0;
-const BACK: f32 = 6.0;
+const BACK: f32 = 4.0;
+/// Once out of the way it stays there for so long after a leg last came near: longer than a stride, or it would bob at every step.
+const STAYS: f32 = 1.3;
 /// Out to the side and ahead, looking all the way down.
 const ASIDE: Vec2 = Vec2::new(0.05, 0.07);
 /// Further than this nothing is pushed: then something else is wrong.
@@ -40,6 +42,8 @@ pub struct Apart {
     elbows: [Vec3; 2],
     /// How far what is held has been pushed.
     by: Vec3,
+    /// Seconds it still stays there.
+    stays: f32,
     /// The thing as it was last drawn, from which the wrists were counted.
     was: Option<Transform>,
     /// Where the eye was then: wrists are told in the world.
@@ -128,15 +132,22 @@ impl Apart {
         let ahead = (look * Vec3::NEG_Z + look * Vec3::Y * 0.5).with_y(0.0).normalize_or(Vec3::NEG_Z);
         let right = ahead.cross(Vec3::Y);
         let down = smooth(0.6, 1.25, -(look * Vec3::NEG_Z).y.clamp(-1.0, 1.0).asin());
-        let to = if pushes && !self.limbs.is_empty() {
+        // From where it is now, no more than it must; from where it belongs, only when nothing has been near for a while.
+        let (out, home) = if pushes && !self.limbs.is_empty() {
             let whole = vec![Rod(held.translation, held.translation, FIST), Rod(held.translation, held.transform_point(reaches(name)), THING)];
             let start = (right * ASIDE.x * held.translation.dot(right).signum() + ahead * ASIDE.y) * down;
-            out_of(&self.limbs, &Holding { whole, arms }, start, ahead)
+            let held = Holding { whole, arms };
+            (out_of(&self.limbs, &held, self.by, ahead), out_of(&self.limbs, &held, start, ahead))
         } else {
-            Vec3::ZERO
+            (self.by, Vec3::ZERO)
         };
-        let rate = if to.length_squared() > self.by.length_squared() { OUT } else { BACK };
-        self.by += (to - self.by) * (1.0 - (-rate * dt).exp());
+        self.stays = if pushes { self.stays - dt } else { 0.0 };
+        if out.distance(self.by) > 0.001 {
+            self.by += (out - self.by) * (1.0 - (-OUT * dt).exp());
+            self.stays = STAYS;
+        } else if self.stays <= 0.0 {
+            self.by += (home - self.by) * (1.0 - (-BACK * dt).exp());
+        }
         self.by
     }
 }
@@ -152,7 +163,7 @@ pub(super) fn keep(
 ) {
     let eye = camera.translation;
     let Some((thing, mut at)) = things.iter_mut().find(|(t, _)| t.place == Place::Hand).filter(|_| switches.on("hands_clear")) else {
-        (apart.was, apart.by) = (None, Vec3::ZERO);
+        (apart.was, apart.by, apart.stays) = (None, Vec3::ZERO, 0.0);
         return;
     };
     let held = Transform { translation: at.translation - eye, ..*at };
@@ -186,6 +197,14 @@ mod tests {
 
     /// The deepest that fist, fore-arm or thing goes into a limb, and the furthest the hand jumps in a picture beside how the look moves it.
     fn worst(name: &str, does: (&str, f32, bool, bool, f32), real: bool, clear: bool) -> (f32, f32, f32) {
+        // Slowly down to the end, and up again.
+        let (deep, jump, far, _) = plays(name, does, real, clear, |i| -1.45 * smooth(0.0, 1.0, 1.0 - ((i as f32 - 330.0) / 230.0).abs()));
+        (deep, jump, far)
+    }
+
+    /// The same for any look, and every push of the last four seconds.
+    fn plays(name: &str, does: (&str, f32, bool, bool, f32), real: bool, clear: bool, look: impl Fn(u32) -> f32) -> (f32, f32, f32, Vec<Vec3>) {
+        let mut last = vec![];
         let (rest, eyes) = made();
         let mut gait = if real { Gait::real() } else { Gait::default() };
         let mut apart = Apart::default();
@@ -194,20 +213,19 @@ mod tests {
         let mut wrist: Option<Vec3> = None;
         let mut was = Vec3::ZERO;
         let left = name == "Spell_Book";
-        for i in 0..600 {
+        for i in 0..600u32 {
             let vel = Vec3::NEG_Z * does.1;
             feet += vel * dt;
-            // Slowly down to the end, and up again.
-            let pitch = -1.45 * smooth(0.0, 1.0, 1.0 - ((i as f32 - 330.0) / 230.0).abs());
-            let look = Quat::from_rotation_x(pitch);
+            let pitch = look(i);
+            let turned = Quat::from_rotation_x(pitch);
             let eye = feet + Vec3::Y * does.4;
             let pose = manner(name).rest;
-            let held = Transform { translation: look * pose.at, rotation: look * pose.turn, scale: Vec3::ONE };
-            let by = if clear { apart.step(name, held, if left { [wrist, None] } else { [None, wrist] }, look, true, dt) } else { Vec3::ZERO };
+            let held = Transform { translation: turned * pose.at, rotation: turned * pose.turn, scale: Vec3::ONE };
+            let by = if clear { apart.step(name, held, if left { [wrist, None] } else { [None, wrist] }, turned, true, dt) } else { Vec3::ZERO };
             let now = Transform { translation: held.translation + by, ..held };
             apart.was = Some(now);
             // A hand's length behind the grip, towards the elbow.
-            let to = now.translation + (look * Vec3::new(if left { -0.02 } else { 0.02 }, -0.05, 0.07));
+            let to = now.translation + (turned * Vec3::new(if left { -0.02 } else { 0.02 }, -0.05, 0.07));
             wrist = Some(to);
             let holds = if left { [Some(to + eye), None] } else { [None, Some(to + eye)] };
             let m = Moment { eye, feet, yaw: 0.0, pitch, holds, vel, ground: true, low: does.2, sliding: does.3, dt };
@@ -220,9 +238,37 @@ mod tests {
                 }
                 (jump, far) = (jump.max((by - was).length()), far.max(by.length()));
             }
+            if i >= 360 {
+                last.push(by);
+            }
             was = by;
         }
-        (deep, jump, far)
+        (deep, jump, far, last)
+    }
+
+    /// Whoever walks along looking down sees their sword lie still: after the first strides it neither bobs with the legs nor trembles at
+    /// the edge of one.
+    #[test]
+    fn nothing_trembles_while_one_walks_and_looks_down() {
+        let (mut said, mut wrong) = (String::new(), false);
+        for real in [false, true] {
+            for does in DOES {
+                for name in ALL {
+                    for pitch in [-0.8, -1.1, -1.4] {
+                        let (.., last) = plays(name, does, real, true, |i| pitch * smooth(0.0, 60.0, i as f32));
+                        let (low, high) = last.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(*p), h.max(*p)));
+                        // To and fro: how often it turns round, not counting what nobody could see.
+                        let steps: Vec<Vec3> = last.windows(2).map(|w| w[1] - w[0]).filter(|d| d.length() > 0.0003).collect();
+                        let turns = steps.windows(2).filter(|w| w[0].dot(w[1]) < 0.0).count();
+                        if (high - low).length() > 0.006 || turns > 2 {
+                            wrong = true;
+                            said += &format!("BAD real {real} {:14} {name:12} looking {pitch}: wanders {:.1} cm, turns round {turns} times in 4 s\n", does.0, (high - low).length() * 100.0);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(!wrong, "\n{said}");
     }
 
     /// Note 120: whatever one holds and whatever one does, from level to straight down: hand, fore-arm and thing are a centimetre at most
