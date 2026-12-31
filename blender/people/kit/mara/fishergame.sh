@@ -17,5 +17,5 @@ f,js=sys.argv[1:]; d=open(f,'rb').read(); n=struct.unpack('<I',d[12:16])[0]; g=j
 j=json.dumps(g,separators=(',',':')).encode(); j+=b' '*(-len(j)%4); r=d[20+n:]; open(f,'wb').write(struct.pack('<III',0x46546C67,2,20+len(j)+len(r))+struct.pack('<II',len(j),0x4E4F534A)+j+r)
 s=open(js).read(); D=json.loads(s); print('lids shut, as made',D['face']['shut']); D['face']['shut']=[round(q*1.10,4) for q in D['face']['shut']]; open(js,'w').write(json.dumps(D,separators=(',',':')))
 P
-EYES="${EYES:-.35 15.4}"; python3 $K/eyeset.py $A/islander-fisher-b $A/page/fisher.glb $EYES
-step files; for k in "" 3 9 25; do cp $O/capped/islander-fisher$k.glb $A/islander-fisher-b$k.glb; done; cp $O/skin.png $A/skin/islander-fisher-b.png; cp $T/hair-game/hair.png $A/skin/tufts-full-b.png; ls -la $A/islander-fisher-b* $A/skin/*-b.png | cut -c24-; echo READY
+EYES="${EYES:-.35 15.4}"; python3 $K/eyeset.py $A/islander-fisher-b $A/page/fisher.glb $EYES; cp $A/islander-fisher-b.json $G/fisher-json-before-back.json; python3 $G/eyeback.py 2.5 30.2 1 .5 -.09
+step files; for k in "" 3 9 25; do cp $O/capped/islander-fisher$k.glb $A/islander-fisher-b$k.glb; done; cp $O/skin.png $A/skin/islander-fisher-b.png; cp $T/hair-game/hair.png $A/skin/tufts-full-b.png; cp $T/skin/normal.png $A/skin/islander-fisher-b-folds.png; ls -la $A/islander-fisher-b* $A/skin/*-b.png | cut -c24-; echo READY

@@ -14,7 +14,7 @@ for e,s in enumerate('lr'):
     front=X[np.hypot(X[:,0],X[:,1])<.006]; near=F[np.linalg.norm(P[F].mean(1)-c,axis=1)<.030]; wl=((J==joint('lid_'+s))*W).sum(1); pl=np.array(D['made'][joint('lid_'+s)]); lows=[n for n in names if n.startswith('low') and n.endswith(s)]; ww=((J==joint(lows[0]))*W).sum(1) if lows else 0*wl; pw=np.array(D['made'][joint(lows[0])]) if lows else pl; q,qw=rest('lid_'+s),rest(lows[0]) if lows else np.zeros(6)
     for shut in(0,.5,.8,1.):
         for look in((0,0),):
-            up=look[1]; op=min(q[3]+up*(.70 if up<0 else .55),.11); a=max(op+(D['face']['shut'][e]-op)*shut,D['face']['shut'][e]); al=(qw[3]+np.clip(up*(.28 if up<0 else .10),-.157,.052))*(1-shut)
-            V=P+((P-pl)@rx(a).T+pl+q[:3]-P)*wl[:,None]+((P-pw)@rx(al).T+pw+qw[:3]-P)*ww[:,None]; Y=front@(ry(look[0])@rx(up)).T+[0,0,more*sm((shut-.7)/.3)]; r=np.linalg.norm(Y,axis=1); lid=ray(c,Y/r[:,None],V,near); lid=np.where((lid>0)&(lid<.024),lid,0); on=lid>0; g=(lid-r)[on]*1e3
+            up=look[1]; op=min(q[3]+D['face'].get('heavy',0)+up*(.70 if up<0 else .55),.11); a=max(op+(D['face']['shut'][e]-op)*shut,D['face']['shut'][e]); al=(qw[3]+np.clip(up*(.28 if up<0 else .10),-.157,.052))*(1-shut)
+            V=P+((P-pl)@rx(a).T+pl+q[:3]-P)*wl[:,None]+((P-pw)@rx(al).T+pw+qw[:3]-P)*ww[:,None]; Y=front@(ry(look[0])@rx(up)).T+[0,0,more*sm((shut-.7)/.3)]; r=np.linalg.norm(Y,axis=1); lid=ray(c,Y/r[:,None],V,near); lid=np.where((lid>r-.005)&(lid<.024),lid,0); on=lid>0; g=(lid-r)[on]*1e3
             t=worst.setdefault((s,shut),[9,0,0]); t[0]=min(t[0],round(float(g.min()),2) if on.any() else 9); t[1]=max(t[1],int((g<0).sum())); t[2]=max(t[2],int((~on).sum()))
 print(who,'wide',arg[1],'back',arg[2],'shut back',more*1e3,'| least room mm, places through, places bare:',{k[0]+str(k[1]):v for k,v in worst.items()})

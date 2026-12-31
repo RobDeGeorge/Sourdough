@@ -76,6 +76,8 @@ pub struct Skull {
     pub middle: [Vec3; 20],
     /// How far each upper lid turns until it is shut.
     pub shut: [f32; 2],
+    /// How far the upper lids hang while nothing else moves them: old ones are heavy.
+    pub heavy: f32,
     /// Which bones go with the jaw, and how much of its turn they take.
     pub with_jaw: [f32; 20],
 }
@@ -292,7 +294,7 @@ impl Face {
         let (shut, up) = (self.lid(), self.gaze.y);
         for i in 0..2 {
             // Lids go along with the eye, the upper one most of the way; and shut is shut, whatever the face shows.
-            let open = goes[LIDS[i]].1.x + up * if up < 0.0 { 0.70 } else { 0.55 };
+            let open = goes[LIDS[i]].1.x + skull.heavy + up * if up < 0.0 { 0.70 } else { 0.55 };
             // Raised further, one sees its inside from below, and the lashes stand above that like a drawn line.
             goes[LIDS[i]].1.x = (open.min(0.11) + (skull.shut[i] - open.min(0.11)) * shut).max(skull.shut[i]);
             // Under a shut lid the ball draws back a little, as a real one does: the bulge before the iris never comes through.
@@ -324,7 +326,7 @@ mod tests {
         middle[JAW] = Vec3::new(0.0, 1.5655, 0.0);
         let mut with_jaw = [0.0; 20];
         (with_jaw[1], with_jaw[2], with_jaw[14], with_jaw[18], with_jaw[19]) = (0.517, 0.517, 1.0, 1.0, 1.0);
-        Skull { middle, shut: [-0.53, -0.537], with_jaw }
+        Skull { middle, shut: [-0.53, -0.537], heavy: 0.0, with_jaw }
     }
 
     #[test]
