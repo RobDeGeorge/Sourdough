@@ -407,6 +407,14 @@ for z, w in ((-0.265, 0.024), (-0.57, 0.021)):  # the clapper, and the knot one 
     u, v = np.meshgrid(np.linspace(-np.pi / 2, np.pi / 2, 9), np.arange(13) / 12 * 2 * np.pi, indexing="ij")
     q.add(np.stack([np.cos(u) * np.cos(v) * w, np.cos(u) * np.sin(v) * w, z + np.sin(u) * w * 1.15], -1).reshape(-1, 3), net(9, 13), "Course_Brass" if w > 0.022 else "Paint", (0.20, 0.13, 0.06) if w > 0.022 else (0.27, 0.21, 0.13))
 
+q = piece("Course_Board")  # the frame of the two boards with the times; course_time.rs hangs the screen in it: its middle 1.50 up
+for k, y in enumerate((0.655, -0.655)):
+    trunk(q, (0.01, y, IN), (0, y * 0.995, 2.02 + 0.05 * k), 0.068, 0.058, 81 + k, lambda s, z: smooth(2.15, 2.40, s) * 1.2, (False, True))
+for k, (z, over) in enumerate(((1.852, 0.13), (1.148, 0.10))):
+    trunk(q, (-0.012, 0.655 + over, z), (-0.012, -0.655 - over * 0.8, z + 0.012), 0.046, 0.041, 84 + k, lambda s, z: smooth(-0.6, 0.4, z) * 1.1, sides=20, bow=0.004)
+    for j, y in enumerate((0.655, -0.655)):
+        lashed(q, (-0.004, y, z), (0, 0, 1), (0, 1, 0), 0.068, 2 * k + j)
+
 print("STEP 5 of 5: shade and file", flush=True)
 objects = {n: p.done() for n, p in all_.items()}
 for n, o in objects.items():
@@ -416,7 +424,7 @@ for n, o in objects.items():
 # In their places, for shade and pictures; the runner starts at x 0.
 PLACE = {"Course_Start_1": (0, 1.55, 0), "Course_Start_2": (0, -1.55, 0.32), "Course_Rope": (0, 1.55, 0), "Course_Vault": (5, 1.6, 0), "Course_Low": (9, 1.6, 0), "Course_Wall_Right": (12, -1.75, 0), "Course_Wall_Left": (16.5, 1.75, 0),
          "Course_Boulder_1": (14, 0.5, 0), "Course_Boulder_2": (16, -0.4, 0), "Course_Boulder_3": (18.2, 0.4, 0), "Course_Boulder_4": (20, -0.5, 0), "Course_Boulder_5": (21.8, 0.3, 0), "Course_Deck_1": (25.5, 0, 0),
-         "Course_Step_1": (23.15, -2.4, 0), "Course_Step_2": (23.96, -2.4, 0), "Course_Step_3": (24.78, -2.4, 0), "Course_Rock": (25.3, 3.2, 0), "Course_Deck_2": (33, 0, -0.32), "Course_Slide": (51.0, 2, -4.28), "Course_Bell_Post": (57, 0, -4.61), "Course_Bell": (57, -0.47, -4.61 + 1.945)}
+         "Course_Step_1": (23.15, -2.4, 0), "Course_Step_2": (23.96, -2.4, 0), "Course_Step_3": (24.78, -2.4, 0), "Course_Rock": (25.3, 3.2, 0), "Course_Deck_2": (33, 0, -0.32), "Course_Slide": (51.0, 2, -4.28), "Course_Bell_Post": (57, 0, -4.61), "Course_Board": (62, 0, -4.61), "Course_Bell": (57, -0.47, -4.61 + 1.945)}
 assert set(PLACE) == set(objects), set(PLACE) ^ set(objects)
 for n, at in PLACE.items():
     objects[n].location = at
