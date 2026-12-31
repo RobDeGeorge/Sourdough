@@ -1,0 +1,14 @@
+"""python3 armhole.py in.glb out.glb [reach m=.030] [only below this height]: under the waistcoat the shirt was cut off right at the armhole, and with the arm hanging one saw past its end into nothing.
+The triangles left out within that reach of the cut, at the armholes only, come back."""
+import json,struct,sys,numpy as np
+d=open(sys.argv[1],'rb').read(); reach=float(sys.argv[3]) if len(sys.argv)>3 else .030; n=struct.unpack('<I',d[12:16])[0]; g=json.loads(d[20:20+n]); b=bytearray(d[28+n:]); T={5126:'<f4',5123:'<u2',5121:'u1',5125:'<u4'}; N=dict(SCALAR=1,VEC2=2,VEC3=3,VEC4=4)
+def A(i): a=g['accessors'][i]; v=g['bufferViews'][a['bufferView']]; t=np.dtype(T[a['componentType']]); m=N[a['type']]; return np.ndarray((a['count'],m),t,b,v.get('byteOffset',0)+a.get('byteOffset',0),(v.get('byteStride',t.itemsize*m),t.itemsize))
+p={m['name']:m['primitives'][0] for m in g['meshes']}; full=A(p['Top_Shirt']['indices']).reshape(-1,3).astype(int); q=p['Top_Shirt_Under']; have=A(q['indices']).reshape(-1,3).astype(int); P=A(q['attributes']['POSITION']).astype(float); P0=A(p['Top_Shirt']['attributes']['POSITION']); assert len(P)==len(P0)
+seen=set(map(tuple,np.sort(have,1))); gone=np.array([t for t in full if tuple(sorted(t)) not in seen]); _,w=np.unique(P0.round(5),axis=0,return_inverse=True); w=w.ravel()
+rim=np.intersect1d(w[have],w[gone]); X=np.array([P0[w==i][0] for i in rim]).astype(float); V=A(p['Top_Waistcoat']['attributes']['POSITION']).astype(float); at=X[(np.abs(X[:,0])>.10)&(X[:,1]>1.13)]; print('shirt',len(full),'under',len(have),'left out',len(gone),'| points on the cut',len(X),'at the armholes',len(at),'height',at[:,1].min().round(3),at[:,1].max().round(3))
+c=P0[gone].astype(float).mean(1); near=np.linalg.norm(c[:,None]-at[None],axis=-1).min(1)<reach; near&=np.abs(c[:,0])>.085; top=float(sys.argv[4]) if len(sys.argv)>4 else 9; near&=c[:,1]<top; k=c[near]; print('of them x',np.abs(k[:,0]).min().round(3),np.abs(k[:,0]).max().round(3),'y',k[:,1].min().round(3),k[:,1].max().round(3),'z',k[:,2].min().round(3),k[:,2].max().round(3)); add=gone[near]; print('come back',len(add)); F=np.r_[have,add]
+if '--look' in sys.argv: sys.exit()
+while len(b)%4: b.append(0)
+raw=F.reshape(-1).astype(T[g['accessors'][q['indices']]['componentType']]).tobytes(); g['bufferViews'].append(dict(buffer=0,byteOffset=len(b),byteLength=len(raw))); a=dict(g['accessors'][q['indices']],bufferView=len(g['bufferViews'])-1,count=len(F)*3); a.pop('byteOffset',None); [a.pop(k,None) for k in('min','max')]; g['accessors'].append(a); q['indices']=len(g['accessors'])-1; b+=raw
+while len(b)%4: b.append(0)
+g['buffers'][0]['byteLength']=len(b); j=json.dumps(g,separators=(',',':')).encode(); j+=b' '*(-len(j)%4); open(sys.argv[2],'wb').write(struct.pack('<III',0x46546C67,2,28+len(j)+len(b))+struct.pack('<II',len(j),0x4E4F534A)+j+struct.pack('<II',len(b),0x004E4942)+bytes(b))
