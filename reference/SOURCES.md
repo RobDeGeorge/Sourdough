@@ -224,3 +224,9 @@ For looking at, not for use in the world. The owner's own photographs are in
 | `redwood/08.jpg` | [Redwood Bark MG 2111.jpg](https://commons.wikimedia.org/wiki/File:Redwood_Bark_MG_2111.jpg) | PeteBobb | CC BY-SA 3.0 |
 | `redwood/09.jpg` | [Sequoia sempervirens bark - Flickr - brewbooks.jpg](https://commons.wikimedia.org/wiki/File:Sequoia_sempervirens_bark_-_Flickr_-_brewbooks.jpg) | brewbooks from near Seattle, USA | CC BY-SA 2.0 |
 | `redwood/10.jpg` | [Stout Memorial Grove in Jedediah Smith Redwoods State Park i](https://commons.wikimedia.org/wiki/File:Stout_Memorial_Grove_in_Jedediah_Smith_Redwoods_State_Park_in_2011_(21).JPG) | Chmee2 | CC BY-SA 3.0 |
+| `sky/01.jpg` | [Ahuriri River before sunrise, Canterbury, New Zealand.jpg](https://commons.wikimedia.org/wiki/File:Ahuriri_River_before_sunrise,_Canterbury,_New_Zealand.jpg) | Michal Klajban | CC BY-SA 4.0 |
+| `sky/02.jpg` | [Back-scattering crepuscular rays.jpg](https://commons.wikimedia.org/wiki/File:Back-scattering_crepuscular_rays.jpg) | Brocken Inaglory | CC BY-SA 3.0 |
+| `sky/03.jpg` | [Belt of Venus (2017 11 18 Paranal Venus Belt-CC).jpg](https://commons.wikimedia.org/wiki/File:Belt_of_Venus_(2017_11_18_Paranal_Venus_Belt-CC).jpg) | P. Horálek/ESO | CC BY 4.0 |
+| `sky/04.jpg` | [Belt of Venus before sunrise in Tuntorp, Brastad 1.jpg](https://commons.wikimedia.org/wiki/File:Belt_of_Venus_before_sunrise_in_Tuntorp,_Brastad_1.jpg) | W.carter | CC BY-SA 4.0 |
+| `sky/05.jpg` | [Clifton Beach 4.jpg](https://commons.wikimedia.org/wiki/File:Clifton_Beach_4.jpg) | JJ Harrison ( https://www.jjharrison.com.au/ ) | CC BY-SA 3.0 |
+| `sky/06.jpg` | [Rainbow over Waimakariri River, New Zealand.jpg](https://commons.wikimedia.org/wiki/File:Rainbow_over_Waimakariri_River,_New_Zealand.jpg) | Michal Klajban | CC BY-SA 4.0 |
