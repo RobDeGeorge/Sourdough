@@ -1,0 +1,158 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "cellar-still",
+   "pos": [
+    16.97,
+    4.55,
+    17.78
+   ],
+   "target": [
+    15.95,
+    3.1,
+    19.9
+   ],
+   "film": 1.5,
+   "on_foot": true,
+   "hour": 14,
+   "a_second": 4,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "cellar-fire",
+   "pos": [
+    18.67,
+    4.55,
+    17.08
+   ],
+   "target": [
+    15.67,
+    3.25,
+    16.88
+   ],
+   "film": 9.0,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "holds": [
+    3.0,
+    3.3
+   ],
+   "on_foot": true,
+   "hour": 14,
+   "a_second": 4,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "cellar-ice",
+   "pos": [
+    16.97,
+    4.55,
+    17.78
+   ],
+   "target": [
+    15.95,
+    3.1,
+    19.9
+   ],
+   "film": 10.0,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "casts": [
+    1,
+    1.5,
+    0.3
+   ],
+   "on_foot": true,
+   "hour": 14,
+   "a_second": 4,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "cellar-sword",
+   "pos": [
+    16.97,
+    4.55,
+    17.78
+   ],
+   "target": [
+    15.87,
+    3.55,
+    17.86
+   ],
+   "film": 9.0,
+   "takes": [
+    [
+     0.0,
+     "Sword"
+    ]
+   ],
+   "blows": 1.5,
+   "on_foot": true,
+   "hour": 14,
+   "a_second": 4,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}
