@@ -190,7 +190,7 @@ fn hear(
             }
             // Named one by one, so that a new message cannot be forgotten: the files beside
             // this one hear these. `Sound`, `Air` and `Hum` are for `ui/sound.rs`.
-            ToUi::Ready { .. } | ToUi::Tree { .. } | ToUi::Utters { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Chart { .. } | ToUi::Hud { .. } | ToUi::Carries { .. } | ToUi::Sound { .. } | ToUi::Foot { .. } | ToUi::Air { .. } | ToUi::Hum { .. } | ToUi::Songs { .. } | ToUi::Splash { .. } | ToUi::Under { .. } | ToUi::Knock { .. } | ToUi::Swing { .. } | ToUi::Switched { .. } | ToUi::Click(_) | ToUi::Happens { .. } | ToUi::Waves(_) | ToUi::ByEar(_) | ToUi::Ways(_) | ToUi::Clock { .. } | ToUi::Lamps { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } | ToUi::Pointed { .. } | ToUi::Placed { .. } | ToUi::Shaped { .. } | ToUi::UndoPlaced | ToUi::RedoPlaced | ToUi::SavePlaced | ToUi::Placing { .. } => {}
+            ToUi::Health { .. } | ToUi::Ready { .. } | ToUi::Tree { .. } | ToUi::Utters { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Chart { .. } | ToUi::Hud { .. } | ToUi::Carries { .. } | ToUi::Sound { .. } | ToUi::Foot { .. } | ToUi::Air { .. } | ToUi::Hum { .. } | ToUi::Songs { .. } | ToUi::Splash { .. } | ToUi::Under { .. } | ToUi::Knock { .. } | ToUi::Swing { .. } | ToUi::Switched { .. } | ToUi::Click(_) | ToUi::Happens { .. } | ToUi::Waves(_) | ToUi::ByEar(_) | ToUi::Ways(_) | ToUi::Clock { .. } | ToUi::Lamps { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } | ToUi::Pointed { .. } | ToUi::Placed { .. } | ToUi::Shaped { .. } | ToUi::UndoPlaced | ToUi::RedoPlaced | ToUi::SavePlaced | ToUi::Placing { .. } => {}
         }
     }
     if hint(&before) != hint(&held) {
