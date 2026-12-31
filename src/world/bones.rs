@@ -45,6 +45,10 @@ const MOUTH: usize = 6;
 /// Behind it hair, brows and beard in strands cut out of one picture. From further off, and for the sun, there
 /// is a closed shape instead.
 const STRANDS: usize = 7;
+/// Whose file has them once more behind everything, by the order of `WHOSE`: a quarter as many and wider, for the first of the lighter
+/// shapes. Its closed one then only throws the shadow (`blender/people/kit/newstrands.py`).
+const COARSER: [bool; 3] = [false, false, true];
+const COARSE: usize = 8;
 /// By the order of `WHOSE`: the picture their strands are cut from, tied hair or curls.
 const TUFTS: [&str; 3] = ["tufts-tied", "tufts-curls", "tufts-tied"];
 /// The lighter shapes bring their hair with them.
@@ -609,6 +613,10 @@ fn begin(coming: &mut Coming, whose: usize, anew: bool, assets: &AssetServer) {
     for (file, all) in std::iter::once((format!("things/people/{file}.glb"), (0..PIECES).chain([MOUTH, STRANDS]).collect::<Vec<_>>())).chain(lighter.iter().map(|n| (format!("things/people/{file}{n}.glb"), (0..FAR_PIECES).collect()))) {
         parts.extend(all.into_iter().map(|i| (assets.load(GltfAssetLabel::Primitive { mesh: 0, primitive: i }.from_asset(file.clone())), assets.load(format!("{file}#Material{i}/std")))));
     }
+    if anew && COARSER[whose] {
+        let file = format!("things/people/{file}.glb");
+        parts.push((assets.load(GltfAssetLabel::Primitive { mesh: 0, primitive: COARSE }.from_asset(file.clone())), assets.load(format!("{file}#Material{COARSE}/std"))));
+    }
     let mut pictures = [tufts, file].map(|p| assets.load(format!("things/people/skin/{p}.png"))).to_vec();
     if let Some(folds) = FOLDS[whose].filter(|_| anew) {
         // Numbers, not colours.
@@ -659,6 +667,7 @@ fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, m
         return None;
     };
     info!("new bones, {file}: {} of them instead of {}, {} triangles, eyes at {:.3} m of {EYE_HEIGHT}", frame.names.len(), BONES.len(), pieces.iter().filter_map(|p| p.mesh.indices()).map(|i| i.len() / 3).sum::<usize>(), frame.eyes.y);
+    let coarse = if anew && COARSER[whose] { pieces.pop() } else { None };
     let mut far = vec![];
     for (k, from) in lighter.iter().enumerate().rev() {
         let mut shape = pieces.split_off(near + FAR_PIECES * k);
@@ -688,6 +697,14 @@ fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, m
     }
     // Once more over it, soft: what is finer than a point on the screen is seen through. Cut hard, a beard was blots.
     // The sea is seen through as well: the push has it drawn before the hair.
+    if let (Some(mut coarse), Some((_, first))) = (coarse, far.first_mut()) {
+        coarse.paint = pieces[PIECES + 1].paint.clone();
+        (coarse.head, coarse.fine) = (true, true);
+        if let Some(closed) = first.last_mut() {
+            closed.head = true;
+        }
+        first.push(coarse);
+    }
     let mut soft = pieces[PIECES + 1].clone();
     (soft.paint.alpha_mode, soft.paint.depth_bias) = (AlphaMode::Blend, 1000.0);
     pieces.push(soft);
