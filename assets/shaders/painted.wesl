@@ -17,7 +17,7 @@ import bevy_pbr::render::pbr_types::PbrInput;
 import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow, fetch_spot_shadow};
 import bevy_pbr::render::pbr_lighting::F_AB;
 import super::skin::{DARK, Flesh, hollow, skin_by, skin_by_lamp, skin_by_sun, skin_here};
-import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
+import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_hall, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 
@@ -150,6 +150,7 @@ fn in_air(color: vec3<f32>, p: vec3<f32>, flags: u32) -> vec3<f32> {
 
 // What the walls of the cellar give back of its lamp (`Bounce` in src/world/cellar.rs).
 const CELLAR_BACK: f32 = 2.1;
+const HALL_BACK: f32 = 2.1;
 const CELLAR_LAMP: vec3<f32> = vec3<f32>(-1.45, -2.4, 0.96);
 const CELLAR_HATCH: f32 = 1.2;
 // How much of that a body gets, on the side away from the lamp and towards it: its clothes, and its skin, which is far paler than rock.
@@ -2535,7 +2536,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.diffuse_occlusion = open;
         // Indoors the sky is only what the windows show of it.
         var indoors = -1;
-        if sort() != 1.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 { indoors = select(room_of(p), 6, in_cellar(p)); }
+        if sort() != 1.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 { indoors = select(room_of(p), 6, in_cellar(p) || in_hall(p)); }
         if indoors >= 0 && indoors < 6 && sort() == 7.0 {
             // Boards under a roof keep their colour: scrubbed and waxed, not silvered.
             let deep = dot(pbr.material.base_color.rgb, vec3<f32>(0.33));
@@ -2654,6 +2655,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 var gets = CELLAR_CLOTHES;
                 @if(SKIN) { gets = CELLAR_SKIN; }
                 fill *= mix(gets.x, gets.y, turned * turned);
+            }
+            // The cloth of the tent's hall hands its lanterns' light on, from everywhere about the same.
+            // Less of it up in the roof and at the far end.
+            if in_hall(p) {
+                let at = (p + vec3<f32>(air.origin.x, 0.0, air.origin.z) - air.tent[0].xyz) / max(air.tent[1].xyz - air.tent[0].xyz, vec3<f32>(0.01));
+                let aside = abs(at.x * 2.0 - 1.0);
+                let lit = (1.0 - 0.45 * at.y * at.y) * mix(0.55, 1.0, smoothstep(0.0, 0.8, at.z)) * (1.0 - 0.35 * aside * aside);
+                fill = vec3<f32>(1.0, 0.72, 0.45) * HALL_BACK * 0.55 * lit * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
             }
             // And what falls in at the open hatch, straight down for the most part.
             let up = -from_hatch(p);
