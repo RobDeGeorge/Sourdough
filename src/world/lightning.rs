@@ -165,11 +165,13 @@ fn strike(
         None => (away(time.elapsed_secs_wrapped()) * (0.7 + 0.7 * r(1))).max(NEAR),
     };
     storm.wait = pause(far, r(2)).max(APART);
+    let ahead = eye.forward();
     let eye = eye.translation;
     // Asked for, it is before one's eyes or out over the sea, which lies towards -z.
     let turn = match asked {
         Some(false) => -std::f32::consts::FRAC_PI_2 + (r(3) - 0.5) * 0.6,
-        _ => r(3) * std::f32::consts::TAU,
+        Some(true) => ahead.z.atan2(ahead.x) + (r(3) - 0.5) * 0.7,
+        None => r(3) * std::f32::consts::TAU,
     };
     let there = Vec2::from(eye.xz()) + Vec2::from_angle(turn) * far;
     let level = sea.level().unwrap_or(0.0);
@@ -185,6 +187,8 @@ fn strike(
         let along = Vec2::from_angle(r(5) * std::f32::consts::TAU) * (500.0 + 1200.0 * r(6));
         (Vec3::new(there.x, cloud + 60.0, there.y), Vec3::new(there.x + along.x, cloud + 160.0 * r(7), there.y + along.y))
     };
+    // For the sound of a film, which is made afterwards.
+    debug!("lightning {seed} from {:?} to {:?}", (top - eye).to_array(), (foot - eye).to_array());
     ui.write(ToUi::Thunder { seed, top: (top - eye).to_array(), foot: (foot - eye).to_array() });
     // Half of it a kilometre off; what stays in the clouds reaches the land through them.
     let near = 1.0 / (1.0 + (far / 1000.0).powi(2)) * if down { 1.0 } else { 0.35 };
