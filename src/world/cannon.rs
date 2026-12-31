@@ -509,7 +509,7 @@ mod tests {
                         }
                         m
                     })
-                    .collect()
+                    .collect::<Vec<_>>()
             })
             .unwrap()
     }
