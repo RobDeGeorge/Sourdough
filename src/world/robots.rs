@@ -28,6 +28,8 @@ use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
 mod shoots;
+mod walk;
+mod wall;
 
 const MODEL: &str = "things/robot.glb";
 /// Where three of them stand, by the smithy: in a row across this place, so far apart. The others have bays in the laboratory.
@@ -126,7 +128,7 @@ pub struct RobotsPlugin;
 
 impl Plugin for RobotsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(shoots::plugin)
+        app.add_plugins((shoots::plugin, wall::plugin))
             .init_resource::<Bays>()
             .init_resource::<Practice>()
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands, mut bays: ResMut<Bays>| {
@@ -138,7 +140,7 @@ impl Plugin for RobotsPlugin {
                 Update,
                 (find_bays, stand.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), lift.after(super::tiles::brush::paint), glow).chain(),
             )
-            .add_systems(FixedUpdate, (hit, mend, step).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (hit, shoved, mend, walk::walk, step).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -148,7 +150,7 @@ struct Coming(Handle<Gltf>, bool);
 
 /// Empties called `Robot_1` and so on, which the laboratory keeps for them, as long as they are empty: -z is where a robot looks.
 #[derive(Resource, Default)]
-struct Bays(Vec<Entity>);
+struct Bays(Vec<(Entity, bool)>);
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
     if area.def.tiles && switches.on("robots") {
@@ -157,8 +159,8 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
 }
 
 fn find_bays(mut bays: ResMut<Bays>, new: Query<(Entity, &Name), Added<Name>>) {
-    for (bay, _) in new.iter().filter(|(_, name)| name.strip_prefix("Robot_").is_some_and(|n| n.parse::<u8>().is_ok())) {
-        bays.0.push(bay);
+    for (bay, name) in new.iter().filter(|(_, name)| name.strip_prefix("Robot_").is_some_and(|n| n.parse::<u8>().is_ok())) {
+        bays.0.push((bay, name.as_str() == walk::WHO));
     }
 }
 
@@ -208,9 +210,18 @@ pub(super) struct Robot {
     /// Its head is on the way to somewhere else.
     turns: bool,
     fight: shoots::Fight,
+    /// Seconds for which it is still stiff with cold: ice has hit it (`shots.rs`).
+    cold: f32,
+    /// Those that may leave their place.
+    walk: Option<walk::Walk>,
 }
 
 impl Robot {
+    /// How fast time goes for it.
+    fn quick(&self) -> f32 {
+        if self.cold > 0.0 { 0.4 } else { 1.0 }
+    }
+
     /// Where its fire is, and how much of it burns.
     pub(super) fn coals(&self) -> (Vec3, f32) {
         (self.stands.transform_point(self.rest[FURNACE]), self.fire * self.fire)
@@ -230,6 +241,11 @@ fn towards(from: Vec3, to: Vec3) -> Quat {
 
 /// Where every part is, seen from between the feet.
 fn pose(rest: &[Vec3; MANY], bend: impl Fn(usize) -> Vec3, off: Vec3) -> [Transform; MANY] {
+    pose_on(rest, bend, off, walk::ankles(rest).map(Transform::from_translation))
+}
+
+/// The same on feet that stand elsewhere: `walk.rs`.
+fn pose_on(rest: &[Vec3; MANY], bend: impl Fn(usize) -> Vec3, off: Vec3, feet: [Transform; 2]) -> [Transform; MANY] {
     let mut at = [Transform::IDENTITY; MANY];
     at[HIPS] = Transform::from_translation(rest[HIPS] + off).with_rotation(Quat::from_scaled_axis(Vec3::new(off.z, 0.0, -off.x) * 0.8));
     for part in 1..LEGS[0][0] {
@@ -237,20 +253,22 @@ fn pose(rest: &[Vec3; MANY], bend: impl Fn(usize) -> Vec3, off: Vec3) -> [Transf
         at[part] = at[on] * Transform::from_translation(rest[part] - rest[on]).with_rotation(Quat::from_scaled_axis(bend(part)));
     }
     // The feet stay where they are, so hips that give way bend the knees.
-    for [thigh, shin, foot] in LEGS {
-        let (hip, ankle) = (at[HIPS].transform_point(rest[thigh] - rest[HIPS]), rest[foot]);
+    for ([thigh, shin, foot], stands) in LEGS.into_iter().zip(feet) {
+        let (hip, ankle) = (at[HIPS].transform_point(rest[thigh] - rest[HIPS]), stands.translation);
         let (upper, lower) = ((rest[shin] - rest[thigh]).length(), (rest[foot] - rest[shin]).length());
         let way = ankle - hip;
         let far = way.length().clamp((upper - lower).abs() + 0.01, upper + lower - 0.002);
         let along = way.normalize_or(Vec3::NEG_Y);
         let down = (upper * upper - lower * lower + far * far) / (2.0 * far);
-        // The knee goes the way it went at rest.
+        // The knee goes the way it went at rest: square to the leg as it was then, or a foot far ahead would turn the knee over.
         let was = rest[shin] - rest[thigh];
-        let out = (was - along * was.dot(along)).normalize_or(Vec3::NEG_Z);
+        let leg = (rest[foot] - rest[thigh]).normalize_or(Vec3::NEG_Y);
+        let ahead = was - leg * was.dot(leg);
+        let out = (ahead - along * ahead.dot(along)).normalize_or(Vec3::NEG_Z);
         let knee = hip + along * down + out * (upper * upper - down * down).max(0.0).sqrt();
         at[thigh] = Transform::from_translation(hip).with_rotation(towards(was, knee - hip));
         at[shin] = Transform::from_translation(knee).with_rotation(towards(rest[foot] - rest[shin], ankle - knee));
-        at[foot] = Transform::from_translation(ankle);
+        at[foot] = stands;
     }
     at
 }
@@ -274,7 +292,7 @@ fn stand(
     }
     let (Some(gltf), Some(plan), Some(named)) = (gltfs.get(&coming.0), plans.get(&land.plan), named.get(&handles.places)) else { return };
     // The land comes in pieces and the laboratory when it is ready, before them or after: each stands as soon as its place is there.
-    let mut spots: Vec<Transform> = vec![];
+    let mut spots: Vec<(Transform, bool)> = vec![];
     if !coming.1 {
         if let (Some(at), Some(from)) = (plan.place(PLACE), named.places.get(PLACE)) {
             let off = origin.here(IVec2::ZERO);
@@ -283,7 +301,7 @@ fn stand(
             let spot = |i: usize| at + ahead.perp() * (i as f32 - (ROW - 1) as f32 * 0.5) * APART;
             let high: Option<Vec<f32>> = (0..ROW).map(|i| land.spot(plan, &raws, spot(i)).map(|s| s.high)).collect();
             for (i, high) in high.into_iter().flatten().enumerate() {
-                spots.push(Transform::from_xyz(spot(i).x + off.x, high, spot(i).y + off.y).with_rotation(Quat::from_rotation_y((-ahead.x).atan2(-ahead.y))));
+                spots.push((Transform::from_xyz(spot(i).x + off.x, high, spot(i).y + off.y).with_rotation(Quat::from_rotation_y((-ahead.x).atan2(-ahead.y))), false));
             }
             coming.1 = !spots.is_empty();
         } else {
@@ -292,10 +310,10 @@ fn stand(
     }
     // A bay says where it is only in the picture after it has come, and after the middle of the numbers has moved.
     if *state.get() == AppState::Playing && !origin.is_changed() {
-        bays.0.retain(|bay| match places.get(*bay) {
+        bays.0.retain(|(bay, walks)| match places.get(*bay) {
             Ok(at) if at.is_added() => true,
             Ok(at) => {
-                spots.push(at.compute_transform().with_scale(Vec3::ONE));
+                spots.push((at.compute_transform().with_scale(Vec3::ONE), *walks));
                 false
             }
             Err(_) => false,
@@ -306,6 +324,9 @@ fn stand(
     }
     let paints = paints.insert(yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area));
     let coals = gltf.named_materials.get("Robot_Ember").map(|m| m.id());
+    if let Some(iron) = gltf.named_materials.get("Robot_Iron").and_then(|m| paints.get(&m.id())) {
+        commands.insert_resource(shoots::Iron(iron.clone()));
+    }
 
     let mut models: Vec<(Vec<(Handle<Mesh>, AssetId<bevy::gltf::GltfMaterial>, bool)>, Option<Collider>)> = (0..MANY).map(|_| (vec![], None)).collect();
     let mut rest = [Vec3::ZERO; MANY];
@@ -335,7 +356,7 @@ fn stand(
         warn!("{MODEL}: {found} parts of {MANY}, so none stands");
         return;
     }
-    for stands in &spots {
+    for (stands, walks) in &spots {
         *count += 1;
         let ember = coals.and_then(|m| paints.get(&m)).and_then(|p| painted.get(p)).cloned().map(|mut own| {
             own.base.emissive_exposure_weight = 1.0;
@@ -398,10 +419,12 @@ fn stand(
             shown: -1.0,
             own: *count,
             turns: false,
+            cold: 0.0,
             fight: default(),
+            walk: walks.then(|| walk::Walk::new(*stands)),
         });
     }
-    info!("robots: {} stand, the first at {:.1}", spots.len(), spots[0].translation);
+    info!("robots: {} stand, the first at {:.1}", spots.len(), spots[0].0.translation);
 }
 
 /// The ground under them rises or sinks: `tiles/brush.rs`.
@@ -411,6 +434,9 @@ fn lift(origin: Res<Origin>, mut moved: MessageReader<super::tiles::brush::Moved
         for mut robot in &mut robots {
             let up = m.at(robot.stands.translation.xz() - off).map_or(0.0, |(by, _)| by);
             robot.stands.translation.y += up;
+            if let Some(walk) = &mut robot.walk {
+                walk.home.translation.y += up;
+            }
             for part in &robot.parts {
                 let Ok(mut at) = parts.get_mut(part.body) else { continue };
                 // Whole ones go with their feet; what lies about goes with the ground it lies on.
@@ -496,7 +522,7 @@ impl Robot {
 /// What a blow does: it swings, it hurts, and what was hurt enough comes off.
 fn hit(
     mut commands: Commands,
-    mut struck: MessageReader<Struck>,
+    (mut struck, mut chilled): (MessageReader<Struck>, MessageReader<super::shots::Chilled>),
     mut practice: ResMut<Practice>,
     whose: Query<&Belongs>,
     bodies: Query<&Transform, With<Belongs>>,
@@ -505,6 +531,13 @@ fn hit(
     ear: Single<&Transform, (With<PlayerCamera>, Without<Belongs>)>,
     (mut bursts, mut ui): (MessageWriter<Burst>, MessageWriter<ToUi>),
 ) {
+    for it in chilled.read() {
+        if let Ok(on) = whose.get(it.body)
+            && let Ok((_, mut robot)) = robots.get_mut(on.robot)
+        {
+            robot.cold = robot.cold.max(it.seconds);
+        }
+    }
     let mut blows: Vec<Struck> = struck.read().copied().collect();
     let real = blows.len();
     if let Some(what) = practice.0.take() {
@@ -594,6 +627,27 @@ fn hit(
     }
 }
 
+/// The wind of a spell (`gusts.rs`) hurts nothing: it throws the chest back, the head and the arms after it, and the whole a step.
+fn shoved(mut wind: MessageReader<super::gusts::Shoved>, whose: Query<&Belongs>, mut robots: Query<&mut Robot>) {
+    for by in wind.read() {
+        let Ok(&Belongs { robot, part: CHEST }) = whose.get(by.body) else { continue };
+        let Ok(mut robot) = robots.get_mut(robot) else { continue };
+        if robot.fallen {
+            continue;
+        }
+        let push = (robot.stands.rotation.inverse() * by.push).with_y(0.0);
+        // What stands on its joint leans the way it is pushed, what hangs from it swings there.
+        let over = Vec3::Y.cross(push);
+        for (part, much) in [(CHEST, 6.5), (HEAD, 4.0), (9, -7.0), (12, -5.0)] {
+            if robot.parts[part].hold == Hold::Fast {
+                robot.parts[part].speed += over * much;
+            }
+        }
+        robot.quiet = 0.0;
+        robot.pace += push * 1.5 - Vec3::Y * 0.3 * push.length();
+    }
+}
+
 /// Left in peace for long enough, all that came off goes back to its place, from the feet up.
 fn mend(mut commands: Commands, time: Res<Time>, bodies: Query<&Transform, With<Belongs>>, mut robots: Query<&mut Robot>) {
     for mut robot in &mut robots {
@@ -631,7 +685,7 @@ fn step(
     let (t, dt) = (time.elapsed_secs_wrapped(), time.delta_secs());
     for mut robot in &mut robots {
         let robot = &mut *robot;
-        let busy = robot.quiet < LACKS + 8.0 || robot.fight.awake();
+        let busy = robot.quiet < LACKS + 8.0 || robot.fight.awake() || robot.walk.as_ref().is_some_and(walk::Walk::moving);
         let far = ear.translation.distance(robot.stands.translation);
         if far > ASLEEP && !busy {
             continue;
@@ -647,7 +701,8 @@ fn step(
         let eye = robot.stands.compute_affine().inverse().transform_point3(ear.translation) - robot.rest[HEAD] - Vec3::Y * 0.12;
         let sees = far < LOOKS && eye.z < 0.3 && robot.fire > 0.5;
         let want = if sees { Vec2::new((-eye.x).atan2(-eye.z).clamp(-0.8, 0.8), (eye.y / eye.xz().length().max(0.3)).atan().clamp(-0.35, 0.3)) } else { Vec2::ZERO };
-        let turn = ((want - robot.looks) * 2.2).clamp_length_max(1.1);
+        let turn = ((want - robot.looks) * 2.2).clamp_length_max(1.1) * robot.quick();
+        robot.cold = (robot.cold - dt).max(0.0);
         robot.looks += turn * dt;
         // Heard when it sets out, and not again before it has come to rest.
         if !robot.turns && turn.length() > 0.5 {
@@ -663,25 +718,29 @@ fn step(
         let own = robot.own as f32 % 7.0;
         let breath = (t * 0.25 * TAU + own).sin() * robot.fire;
         let (parts, looks) = (&robot.parts, robot.looks);
-        let sways = Vec3::new(breath * 0.012, looks.x * 0.2, (t * 0.11 * TAU + own).sin() * 0.012);
+        // Whoever walks has the hips over one foot, and shoulders and arms against the legs.
+        let (feet, hips, apart) = robot.walk.as_ref().map_or((walk::ankles(&robot.rest).map(Transform::from_translation), Vec3::ZERO, 0.0), |w| (w.feet(walk::ankles(&robot.rest)), w.hips(), w.apart()));
+        let off = robot.off + hips;
+        let sways = Vec3::new(breath * 0.012, looks.x * 0.2 + apart * 0.09, (t * 0.11 * TAU + own).sin() * 0.012 + hips.x * 0.5);
         // As the chest sees it, which has turned after whoever is there.
-        let shoulder = robot.rest[shoots::ARM[0]] + robot.off;
+        let shoulder = robot.rest[shoots::ARM[0]] + off;
         let aims = robot.stands.compute_affine().inverse().transform_point3(robot.fight.aims_at()) - shoulder;
         let aims = robot.fight.turn(robot.hangs(), Quat::from_scaled_axis(parts[CHEST].bend + sways).inverse() * aims);
-        let at = pose(
+        let at = pose_on(
             &robot.rest,
             |part| {
                 parts[part].bend
                     + match part {
                         CHEST => sways,
                         HEAD => Vec3::new(looks.y, looks.x * 0.8, 0.0),
-                        9 => Vec3::new(breath * 0.02, 0.0, 0.0),
-                        12 => Vec3::new(breath * 0.02, 0.0, 0.0) + aims,
+                        9 => Vec3::new(breath * 0.02 - apart * 0.16, 0.0, 0.0),
+                        12 => Vec3::new(breath * 0.02 + apart * 0.16, 0.0, 0.0) + aims,
                         10 | 13 => Vec3::new(breath * -0.03, 0.0, 0.0),
                         _ => Vec3::ZERO,
                     }
             },
-            robot.off + Vec3::Y * (breath * 0.004 - 0.004),
+            off + Vec3::Y * (breath * 0.004 - 0.004),
+            feet,
         );
         for part in 0..MANY {
             if robot.parts[part].hold == Hold::Rides {
@@ -757,12 +816,12 @@ fn glow(time: Res<Time>, mut painted: ResMut<Assets<Painted>>, eye: Query<&Globa
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::player::motion::tests::{TICK, world};
 
     /// As in the model.
-    fn rest() -> [Vec3; MANY] {
+    pub(super) fn rest() -> [Vec3; MANY] {
         let mut rest = [Vec3::new(0.0, 1.4, 0.0); MANY];
         rest[HIPS] = Vec3::new(0.0, 0.945, 0.1);
         for (side, [thigh, shin, foot]) in [-1.0, 1.0].into_iter().zip(LEGS) {
@@ -827,8 +886,8 @@ mod tests {
     /// One robot on a floor, of the real model's joints but with small boxes for bodies, and an eye beside it.
     fn yard() -> (App, Entity) {
         let mut app = world([]);
-        app.add_message::<Struck>().add_message::<Burst>().add_message::<ToUi>().init_resource::<Practice>().init_resource::<Switches>();
-        app.add_systems(FixedUpdate, (hit, mend, step).chain());
+        app.add_message::<super::super::gusts::Shoved>().add_message::<super::super::shots::Chilled>().add_message::<Struck>().add_message::<Burst>().add_message::<ToUi>().init_resource::<Practice>().init_resource::<Switches>();
+        app.add_systems(FixedUpdate, (hit, shoved, mend, step).chain());
         app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(0.0, 1.7, -4.0)));
         let mut rest = rest();
         for (part, at) in [(CHEST, [0.0, 0.945, 0.1]), (HEAD, [0.0, 1.505, -0.02]), (FURNACE, [0.0, 1.285, -0.015]), (DOOR, [-0.08, 1.29, -0.196]), (9, [-0.365, 1.53, -0.02]), (10, [-0.405, 1.155, 0.03]), (11, [-0.375, 0.8, -0.165])] {
@@ -842,7 +901,7 @@ mod tests {
                 Member { body: app.world_mut().spawn(body).id(), hold: Hold::Fast, hurt: 0.0, bend: Vec3::ZERO, speed: Vec3::ZERO }
             })
             .collect();
-        let whole = Robot { stands: Transform::IDENTITY, parts, joints: vec![], rest, off: Vec3::ZERO, pace: Vec3::ZERO, looks: Vec2::ZERO, quiet: 100.0, fallen: false, ember: None, shine: Entity::PLACEHOLDER, fire: 1.0, flash: 0.0, shown: -1.0, own: 1, turns: false, fight: default() };
+        let whole = Robot { stands: Transform::IDENTITY, parts, joints: vec![], rest, off: Vec3::ZERO, pace: Vec3::ZERO, looks: Vec2::ZERO, quiet: 100.0, fallen: false, ember: None, shine: Entity::PLACEHOLDER, fire: 1.0, flash: 0.0, shown: -1.0, own: 1, turns: false, fight: default(), cold: 0.0, walk: None };
         app.world_mut().entity_mut(robot).insert(whole);
         app.update();
         (app, robot)
@@ -880,6 +939,24 @@ mod tests {
         after(&mut app, 4.0);
         assert!(off(&app, robot).is_empty());
         assert!(app.world().get::<Robot>(robot).unwrap().parts[CHEST].bend.length() < 0.02, "and it stands still again");
+    }
+
+    #[test]
+    fn a_gust_throws_its_chest_back_and_hurts_nothing() {
+        let (mut app, robot) = yard();
+        let chest = app.world().get::<Robot>(robot).unwrap().parts[CHEST].body;
+        let was = app.world().get::<Transform>(app.world().get::<Robot>(robot).unwrap().parts[HEAD].body).unwrap().translation;
+        // It looks towards -Z; the wind comes from there.
+        app.world_mut().write_message(super::super::gusts::Shoved { body: chest, push: Vec3::Z * 0.8 });
+        let mut most = 0.0_f32;
+        for _ in 0..24 {
+            app.update();
+            most = most.max(app.world().get::<Transform>(app.world().get::<Robot>(robot).unwrap().parts[HEAD].body).unwrap().translation.z - was.z);
+        }
+        assert!((0.15..0.6).contains(&most), "its head goes back {most} m");
+        after(&mut app, 4.0);
+        let r = app.world().get::<Robot>(robot).unwrap();
+        assert!(r.parts[CHEST].bend.length() < 0.02 && r.parts.iter().all(|p| p.hurt == 0.0));
     }
 
     #[test]
