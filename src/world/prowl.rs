@@ -100,7 +100,8 @@ fn feet(mood: Mood) -> &'static [f32] {
     match mood {
         Mood::Stands | Mood::Crouches => &[],
         Mood::Stalks => &[0.0, 0.5],
-        Mood::Runs => &[0.0, 0.35, 0.45, 0.84],
+        // Hind, hind, hand, hand: between the lope's and the gallop's, a hundredth of a second off at most.
+        Mood::Runs => &[0.0, 0.12, 0.49, 0.62],
     }
 }
 
