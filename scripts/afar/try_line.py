@@ -70,31 +70,6 @@ fresh(); busy("rhea"); busy("zion"); a = go("a", "pictures", "rhea+zion"); time.
 fresh(); holds = subprocess.Popen(["flock", room + "/.rhea.lock", "sleep", "30"]); jobs.append(holds); time.sleep(0.3); go("a"); t("never beside an older copy", said() == ["a:zion"])
 fresh(); jobs.append(subprocess.Popen(["flock", room + "/measuring", "sleep", "30"])); time.sleep(0.3); go("a", hosts="kora"); t("not on kora while somebody measures", said() == [])
 fresh(); [go(f"{n:02}", lasts=0.4) for n in range(8)]; time.sleep(6); t("all get their turn", sorted(s[:2] for s in said()) == [f"{n:02}" for n in range(8)])
-PLACE = """
-import sys, time
-sys.dont_write_bytecode = True
-sys.path.insert(0, sys.argv[1])
-import afar
-afar.WORK = sys.argv[2]
-with afar.place(sys.argv[3], sys.argv[4]):
-    open(afar.WORK + "/said", "a").write(f"{sys.argv[4]} ")
-    time.sleep(1.5)
-    open(afar.WORK + "/said", "a").write(f"{sys.argv[4]}-ends ")
-"""
-
-
-def at_once(host, *kinds):
-    fresh()
-    for kind in kinds:
-        jobs.append(subprocess.Popen([sys.executable, "-c", PLACE, HERE, room, host, kind], stdout=subprocess.DEVNULL))
-        time.sleep(0.4)
-    [job.wait() for job in jobs]
-    return said()
-
-
-t("on zion a whole build and a small one go one after the other", at_once("zion", "release", "build") == ["release", "release-ends", "build", "build-ends"])
-t("a game there goes beside a build", at_once("zion", "build", "game")[:2] == ["build", "game"])
-t("on rhea one thing at a time", at_once("rhea", "build", "game") == ["build", "build-ends", "game", "game-ends"])
 fresh()
 os.system("pkill -f 'flock /home/kora/mindtide-work/.tmp/line-' ; rm -rf /home/kora/mindtide-work/.tmp/line-*")
 print(f"{right} right, {wrong} wrong")

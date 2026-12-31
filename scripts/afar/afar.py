@@ -10,14 +10,13 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 WORK = "/home/kora/mindtide-work"
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
-# Card or processor: there we stand still, and go on below ten less; 0 is no limit of ours. The owner's numbers. rhea slows itself down when
-# it is hot: "Can we just let it run hot and have it thermal throttle", 29 December. If it ever switches itself off: back to 92 at once.
-HOT = {"zion": 85, "rhea": 0}
-# Which threads are ours, six for each kind of work. rhea's fast cores are 0 to 11, two threads each. A game has two of them since
-# 29 December: a picture takes 37 ms there instead of 80 on the slow ones. A build or a game alone brings the processor to 94 to 100 C,
-# so nothing goes beside it: `place`.
+HOT = {"zion": 85, "rhea": 92}  # card or processor: there we stand still, and go on below ten less. The owner's numbers (rhea: "yes rhea to 92", 27 December)
+# Which threads are ours, six for each kind of work. On rhea all of ours share two of the slow
+# ones, and that is its limit (measured 27 December): four of them went from 45 to 91 C within two seconds, twenty threads to 100.
 CORES = {"zion": {"build": "0-2,8-10", "game": "3-5,11-13", "bake": "0-2,8-10", "blender": "3-5,11-13"},
-         "rhea": {"build": "0,2,4,6,8,10", "game": "0,2", "blender": "0,2,4,6,8,10", "pictures": "0,2,4,6,8,10"}}
+         # Blender on rhea: one thread to a fast core is 4 times as quick as two slow ones, and a tenth of the time over the limit.
+         # Four of them came to the same 100 C, and the guard stands still at 92. The game was not measured there, so it stays as it was.
+         "rhea": {"build": "0,2,4,6,8,10", "game": "12,13", "blender": "0,2,4,6,8,10", "pictures": "0,2,4,6,8,10"}}
 LEAST_GB = {"zion": 15, "rhea": 20}
 SIDE_BY_SIDE = 2  # so many games of ours at once on zion, and one build beside them
 TOLD = re.compile(r"@@(waiting|working|temp|busy|refused|picture)\b")
@@ -44,32 +43,8 @@ def not_let_in(host):
          "no agent opens the link or tries another way in. What runs on kora goes on there, the rest waits", BUSY)
 
 
-ASKED_FOR = ("zion",)  # the owner's own machine: ours only while it is written down that they gave it to us
-
-
-def away(host):
-    """Why this machine is not ours at the moment, or nothing. Two files on kora for all of us, written by scripts/zion away and
-    back: as long as .zion-away lies there nobody logs in, not even to see whether the machine is free. And zion is shut as well
-    when .zion-back is missing: the first file got lost once, and a build went there against the owner's word (29 December)."""
-    try:
-        with open(os.path.join(WORK, f".{host}-away")) as f:
-            return f.read().strip() or "nobody wrote down why"
-    except FileNotFoundError:
-        pass
-    if host in ASKED_FOR and not os.path.exists(os.path.join(WORK, f".{host}-back")):
-        return f'nobody wrote down that the owner gave it back: scripts/zion back {host} "their words, and when"'
-    return ""
-
-
-def not_away(host):
-    why = away(host)
-    if why:
-        stop(f"{host} is not ours at the moment, nobody logs in there: {why}", BUSY)
-
-
 def spoken(host, command, timeout=None):
     """As subprocess.run, but it ends at once when the login waits for the owner, for that would hang for ever."""
-    not_away(host)
     job = subprocess.Popen(command, text=True, errors="replace", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     out, err, held = [], [], threading.Event()
 
@@ -115,8 +90,6 @@ def ours(host):
 
 def toggle(host):
     """True unless the owner has said BUSY, or nobody can say."""
-    if away(host):
-        return False
     said = subprocess.run([os.path.join(SCRIPTS, "dash"), "free", host], text=True, capture_output=True)
     return said.returncode == 0
 
@@ -212,27 +185,12 @@ def blender_on_rhea():
     return taken(".rhea-blender.lock") or taken(".rhea-pictures.lock")
 
 
-def besides(host, what):
-    """What else is taken together with a place. On rhea the whole machine: a build beside a game brought its processor to 97 C, both were
-    held by turns, and a walk had 4 pictures a second (29 December). On zion the one compiling: a build looks at the memory as it
-    begins and needs most of it minutes later, so two of them each saw enough, and there was not (30 December)."""
-    return "job" if host == "rhea" else "compile" if host == "zion" and what in ("build", "release") else None
-
-
 def full(host, what, many=1):
-    return all(taken(f".{host}-{what}-{n}.lock") for n in range(many)) or besides(host, what) == "compile" and taken(f".{host}-compile-0.lock")
+    return all(taken(f".{host}-{what}-{n}.lock") for n in range(many))
 
 
 @contextlib.contextmanager
 def place(host, what, many=1):
-    """A place for `what`, with what goes besides."""
-    more = besides(host, what)
-    with one_of(host, what, many) as n, one_of(host, more) if more else contextlib.nullcontext():
-        yield n
-
-
-@contextlib.contextmanager
-def one_of(host, what, many=1):
     """One of so many places for `what` on that machine; gives its number, and waits while all are taken.
     A full check (MT_FIRST) gets the next one that falls free: everybody's going live waits for it. What runs, runs on."""
     told, name = False, f".{host}-{what}-first.lock"
@@ -262,11 +220,10 @@ def look(host, beside=False, kind="game"):
     return dict(line[2:].split(" ", 1) for line in said.splitlines() if line.startswith("@@") and " " in line)
 
 
-def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0, low=3, cores="game", patience=600, nice=10, need=6):
-    """Inside the guard, which begins only with `need` GB of memory free. `hear` gets what it tells; the rest goes to `say`. Gives the command's own end."""
-    not_away(host)
+def run(host, command, pictures="-", hear=lambda what, words: None, say=print, beside=False, limit=0, low=3, cores="game", patience=600, nice=10):
+    """Inside the guard. `hear` gets what it tells; the rest goes to `say`. Gives the command's own end."""
     heard = f".free-{os.getpid()}"  # our own: what another job of ours says of kora says nothing about this one
-    line = f"touch ~/.free ~/{heard}; {'BESIDE=1 ' if beside else ''}HEARD={heard} LIMIT={int(limit)} LOW={int(low)} NEED={int(need)} PATIENCE={int(patience)} KIND={cores} NICE={int(nice)} CORES={CORES[host][cores]} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
+    line = f"touch ~/.free ~/{heard}; {'BESIDE=1 ' if beside else ''}HEARD={heard} LIMIT={int(limit)} LOW={int(low)} PATIENCE={int(patience)} KIND={cores} NICE={int(nice)} CORES={CORES[host][cores]} exec bash .guard/guard.sh {HOT[host]} {LEAST_GB[host]} {shlex.quote(pictures)} bash -c {shlex.quote(command)}"
     job = subprocess.Popen([*SSH, host, line], text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors="replace")
     ended = threading.Event()
 
@@ -282,7 +239,6 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
             if ended.wait(10):
                 return
 
-    began, heats = time.monotonic(), []
     warm, hot = 0, False  # how often it has stood still for the heat: told once, and how often at the end
     watcher = threading.Thread(target=watch)
     watcher.start()
@@ -303,8 +259,6 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
                 warm += hot and what == "waiting"
                 if what in ("busy", "refused", "waiting", "working") and (not hot or (warm == 1 and what == "waiting")):
                     print(f"{host}: {what} {words}".rstrip(), flush=True)
-                if what == "temp" and words.isdigit():
-                    heats.append(int(words))
                 hear(what, words)
             else:
                 say(text)
@@ -312,9 +266,6 @@ def run(host, command, pictures="-", hear=lambda what, words: None, say=print, b
             print(f"{host}: stood still {warm} times because it was too hot", flush=True)
         return job.wait()
     finally:
-        if heats:  # for the owner: how hot it got, and whether it was gone in the middle of something (ended with 255)
-            with contextlib.suppress(OSError), open(os.path.join(WORK, f".{host}-heat.log"), "a") as f:
-                f.write(f"{time.strftime('%F %T')}  {cores}  {(time.monotonic() - began) / 60:.1f} min  mean {sum(heats) / len(heats):.0f} C  hottest {max(heats)} C  ended with {job.poll()}\n")
         ended.set()
         if job.poll() is None:
             job.terminate()

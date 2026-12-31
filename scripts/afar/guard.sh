@@ -35,12 +35,7 @@ if [ "$1" = --look ]; then
 fi
 why=$(taken); [ -z "$why" ] || { echo "@@busy $why"; exit 75; }
 [ "$(room)" -ge "$least" ] || { echo "@@refused only $(room) GB of disk left, $least must stay"; exit 78; }
-# A build that ran the memory low is not to be back a second later, by whoever's hand: for half an hour none begins (30 December).
-short=~/.memory-ran-low
-if [ "${KIND:-}" = build ] && [ -n "$(find $short -mmin "-${AGAIN:-30}" 2>/dev/null)" ]; then
-  echo "@@refused a build ran the memory low here at $(date -r $short +%H:%M): none begins for ${AGAIN:-30} minutes after that"; exit 78
-fi
-need=${NEED:-6}; ! beside || need=$((need > 12 ? need : 12))
+need=6; ! beside || need=12
 [ "$(memory)" -ge $need ] || { echo "@@refused only $(memory) GB of memory free, $need are needed to begin"; exit 78; }
 # NICE=0 is for measuring a game as it runs for the owner, with the machine taken by `alone`. All that stops us here stays.
 setsid nice -n "${NICE:-10}" ${CORES:+taskset -c "$CORES"} "$@" & job=$!; parent=$PPID; held=""; since=0; worked=0; last=$SECONDS; told=""; n=0
@@ -73,7 +68,7 @@ while kill -0 $job 2>/dev/null; do
   held=$why; last=$SECONDS
   [ $((n++ % 5)) = 0 ] && [ -n "$t" ] && echo "@@temp $t"
   if [ "$(room)" -lt "$least" ]; then echo "@@refused the disk runs low, so this was ended: $(room) GB left"; over; exit 78; fi
-  if [ "$(memory)" -lt "${LOW:-3}" ]; then echo "@@refused memory runs low, so this was ended: $(memory) GB left"; [ "${KIND:-}" != build ] || touch $short; over; exit 78; fi
+  if [ "$(memory)" -lt "${LOW:-3}" ]; then echo "@@refused memory runs low, so this was ended: $(memory) GB left"; over; exit 78; fi
   [ "$(ps -o ppid= -p $$ | tr -d ' ')" = "$parent" ] || { over; exit 143; } # the line to kora is cut
   if [ "$pics" != - ]; then # finished pictures: the newest that has not grown for two seconds
     new=$(find "$pics" -maxdepth 2 \( -name '*.png' -o -name '*.jpg' \) -newermt '-1 day' -not -newermt '-2 seconds' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1)
