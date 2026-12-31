@@ -112,7 +112,7 @@ impl Plugin for HopPlugin {
             .add_systems(Update, set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(
                 Update,
-                (stands, wield, fly, arrive, pop)
+                (stands, wield.in_set(super::in_hand::Holds), fly, arrive, pop)
                     .chain()
                     .after(CameraSystems)
                     .after(super::in_hand::Shows)
