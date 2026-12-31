@@ -4,6 +4,7 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
+use super::breaking::{Breaks, Crumbles};
 use super::hearing::heard;
 use super::loose::{Hands, Loose};
 use super::painted::Painted;
@@ -12,6 +13,7 @@ use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::PlayerCamera;
 use crate::state::AppState;
+use crate::switches::Switches;
 
 /// Names of loose things made of wood.
 const WOOD: [&str; 5] = ["stick_", "Prop_crate", "Prop_bucket", "Prop_stool", "driftwood"];
@@ -34,6 +36,16 @@ impl Burning {
     /// How much of it there still is, 1 to 0.
     pub fn left(&self) -> f32 {
         (1.0 - self.age / self.life).max(0.0)
+    }
+
+    #[cfg(test)]
+    pub fn nearly_out(looks: Vec<(Entity, Handle<Painted>)>) -> Self {
+        Self { age: 19.0, life: 20.0, fuel: 0.5, looks, gone: false }
+    }
+
+    /// The paint it had before, for whoever puts it out by breaking it.
+    pub fn looks(self) -> Vec<(Entity, Handle<Painted>)> {
+        self.looks
     }
 
     /// As it was before the fire. Where it goes is for the caller to say.
@@ -67,6 +79,7 @@ pub(super) fn hearts(area: &CurrentArea) -> impl Iterator<Item = (Vec3, f32)> + 
 
 fn catch(
     mut commands: Commands,
+    time: Res<Time>,
     area: Res<CurrentArea>,
     hands: Res<Hands>,
     ear: Single<&Transform, With<PlayerCamera>>,
@@ -90,34 +103,36 @@ fn catch(
         }).or_else(|| lit.contains(&thing).then_some((middle, IN_IT))) else {
             continue;
         };
+        let fuel = (mass.0 / 3.0).clamp(0.45, 1.3);
+        let life = 12.0 + 14.0 * fuel;
         let mut looks = Vec::new();
         for part in children.iter_descendants(thing) {
             let Ok(look) = parts.get(part) else { continue };
             let Some(mut black) = painted.get(&look.0).cloned() else { continue };
-            black.extension.char_it();
+            black.extension.char_it(time.elapsed_secs_wrapped() + life);
             looks.push((part, look.0.clone()));
             commands.entity(part).insert(MeshMaterial3d(painted.add(black)));
         }
-        let fuel = (mass.0 / 3.0).clamp(0.45, 1.3);
-        commands.entity(thing).insert(Burning { age: 0.0, life: 12.0 + 14.0 * fuel, fuel, looks, gone: false });
+        commands.entity(thing).insert(Burning { age: 0.0, life, fuel, looks, gone: false });
         bursts.write(Burst { at: heart + Vec3::Y * 0.3, sparks: (30.0 * fuel) as u32 });
         let (gain, way) = heard(&ear, heart, 8.0);
         ui.write(ToUi::Sound { what: "flare", gain, way });
     }
 }
 
-fn burn(
+pub(super) fn burn(
     mut commands: Commands,
     time: Res<Time>,
     mut blaze: ResMut<Blaze>,
     mut hands: ResMut<Hands>,
     eye: Single<&Transform, (With<PlayerCamera>, Without<Burning>)>,
-    mut things: Query<(Entity, &mut Burning, &mut Transform, &Loose, &mut Visibility, &mut LinearVelocity, &mut AngularVelocity)>,
+    mut things: Query<(Entity, &mut Burning, &mut Transform, &Loose, &mut Visibility, &mut LinearVelocity, &mut AngularVelocity, Has<Breaks>)>,
+    switches: Res<Switches>,
     mut bursts: MessageWriter<Burst>,
 ) {
     let dt = time.delta_secs();
     let mut want = 0.0f32;
-    for (thing, mut it, mut at, loose, mut seen, mut vel, mut spin) in &mut things {
+    for (thing, mut it, mut at, loose, mut seen, mut vel, mut spin, breaks) in &mut things {
         it.age += dt;
         if it.gone {
             let home = loose.home.translation;
@@ -132,6 +147,11 @@ fn burn(
         // Up fast, down slowly.
         let k = it.age / it.life;
         want = want.max(it.fuel * (it.age * 1.6).min(1.0) * (1.0 - k * k));
+        // Burnt through, it falls apart into its own boards, black as they are by then.
+        if k >= 1.0 && breaks && switches.on("things_break") {
+            commands.entity(thing).insert(Crumbles);
+            continue;
+        }
         if k >= 1.0 {
             it.gone = true;
             *seen = Visibility::Hidden;

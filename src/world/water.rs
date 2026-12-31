@@ -19,9 +19,10 @@ use bevy::world_serialization::WorldInstanceReady;
 use super::air::Air;
 use super::brook::{Body, BrookMaterial, Ponds};
 use super::geometry::AreaRoot;
-use super::origin::Origin;
+use super::origin::{Origin, Shifted};
 use super::painted::{LandPaint, Painted};
 use super::ripples::{Pool, RINGS};
+use super::see_through::Portals;
 use super::surf::{Surf, Water};
 use super::tide::Tide;
 use crate::world::layers::Layer;
@@ -245,7 +246,7 @@ pub struct WaterPlugin;
 
 impl Plugin for WaterPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Surf>().add_plugins(crate::ready::PaintPlugin::<OceanMaterial>::default()).add_observer(pour_sea).add_systems(Update, (stir, rise, choose))
+        app.init_resource::<Surf>().add_plugins(crate::ready::PaintPlugin::<OceanMaterial>::default()).add_observer(pour_sea).add_systems(Update, (stir.after(CameraSystems), rise, choose))
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<SeaPaint>())
             .add_systems(Update, wet_eye.after(CameraSystems).run_if(in_state(AppState::Playing)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
@@ -269,9 +270,32 @@ pub fn so_deep(under: f32) -> MipBias {
     MipBias(under.clamp(-10.0, 60.0) / 10_000.0)
 }
 
+/// So many metres off, for an eye that sees 60 degrees, nothing is left of a ring: `ring_wave` in sea_life.wesl leaves out
+/// what is finer than the picture, and of the rest the steepest slope of the hardest splash is a twentieth of a degree.
+const RINGS_SEEN: f32 = 300.0;
+/// More than the edge of the picture, for whoever turns: the sine of it.
+const ASIDE: f32 = 0.35;
+
+/// Whether an eye at `from` that looks along `way` can make out something at `place` that goes `round` it so far. `half` is the tangent
+/// of half the angle it sees upwards, `aspect` how many times as wide the picture is.
+fn makes_out(from: Vec3, way: Vec3, half: f32, aspect: f32, place: Vec3, round: f32) -> bool {
+    let to = place - from;
+    let away = to.length() - round;
+    if away < 25.0 {
+        return true;
+    }
+    // A scope brings it nearer.
+    if away * half / 0.577 > RINGS_SEEN {
+        return false;
+    }
+    let corner = (half * aspect.max(1.0).hypot(1.0)).atan() + ASIDE.asin() + (round / to.length()).min(1.0).asin();
+    corner >= std::f32::consts::PI || to.normalize().dot(way) > corner.cos()
+}
+
 /// Hand the simulated water to the shader, and to the sea bed, where its waves
 /// gather the light. Touching the material is also what
-/// makes it notice the new picture.
+/// makes it notice the new picture, and has all of them made ready anew: so not for rings that nobody can see.
+#[allow(clippy::too_many_arguments)]
 fn stir(
     pool: Option<Res<Pool>>,
     mut seas: ResMut<Assets<OceanMaterial>>,
@@ -279,29 +303,46 @@ fn stir(
     land: Option<Res<LandPaint>>,
     mut painted: ResMut<Assets<Painted>>,
     mut was: Local<bool>,
+    // Portals and mirrors have eyes of their own.
+    eyes: Query<(&Camera, &GlobalTransform, &Projection), With<Camera3d>>,
+    portals: Option<Res<Portals>>,
+    mut shifts: MessageReader<Shifted>,
 ) {
+    // The rings have moved along with the world, and the eyes are told where they are only after this: for this picture nobody
+    // knows who sees what. And the eye behind a portal is opened after this too.
+    let all = shifts.read().count() > 0 || portals.is_some_and(|p| p.0.iter().all(Option::is_some));
     let Some(pool) = pool else { return };
     if !pool.stirring && !*was {
         return;
     }
-    *was = pool.stirring;
+    let rings = pool.rings(|place, round| {
+        all || eyes.iter().filter(|(camera, ..)| camera.is_active).any(|(_, at, how)| match how {
+            Projection::Perspective(p) => makes_out(at.translation(), *at.forward(), (p.fov * 0.5).tan(), p.aspect_ratio, place, round),
+            _ => true,
+        })
+    });
+    let seen = pool.moves() || rings[0].w > 0.0;
+    if !seen && !*was {
+        return;
+    }
+    *was = seen;
     // Only the water that is stirred shows it; the sea may lie under the same place, far below a pond.
-    let (salt, fresh) = if pool.body == Body::Sea { (pool.place(), Vec4::ZERO) } else { (Vec4::ZERO, pool.place()) };
+    let (salt, fresh) = if pool.body == Body::Sea { (pool.place(seen), Vec4::ZERO) } else { (Vec4::ZERO, pool.place(seen)) };
     for (_, brook) in brooks.iter_mut() {
         brook.pool = fresh;
         brook.slopes = Some(pool.slopes.clone());
-        brook.rings = pool.rings();
+        brook.rings = rings;
     }
     for (_, sea) in seas.iter_mut() {
         sea.pool = salt;
         sea.slopes = Some(pool.slopes.clone());
-        sea.rings = pool.rings();
+        sea.rings = rings;
     }
     // The ground of the scene, and that of the tiles.
     for ground in land.iter().flat_map(|l| &l.0) {
         if let Some(mut bed) = painted.get_mut(ground) {
             bed.extension.surface.pool = salt;
-            bed.extension.surface.rings = pool.rings();
+            bed.extension.surface.rings = rings;
             bed.extension.ripples = Some(pool.slopes.clone());
         }
     }
@@ -454,6 +495,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rings_are_made_out_near_by_and_where_somebody_looks() {
+        let half = 30.0f32.to_radians().tan();
+        let sees = |way: Vec3, half: f32, at: Vec3| makes_out(Vec3::Y * 10.0, way.normalize(), half, 16.0 / 9.0, at, 8.0);
+        let ahead = Vec3::NEG_Z;
+        // Close by also behind one's back; further off only in the picture and somewhat beside it.
+        assert!(sees(ahead, half, Vec3::new(0.0, 0.0, 20.0)) && sees(ahead, half, Vec3::new(40.0, 0.0, -100.0)));
+        assert!(sees(ahead, half, Vec3::new(130.0, 0.0, -100.0)), "just past the edge, for whoever turns");
+        assert!(!sees(ahead, half, Vec3::new(0.0, 0.0, 100.0)) && !sees(ahead, half, Vec3::new(200.0, 0.0, 10.0)));
+        // Too far for the eye, but not for a scope.
+        let far = Vec3::new(0.0, 0.0, -500.0);
+        assert!(!sees(ahead, half, far) && sees(ahead, half / 6.0, far));
+        assert!(sees(Vec3::new(0.0, -1.0, 0.01), half, Vec3::new(4.0, 0.0, 6.0)));
+    }
+
+    #[test]
     fn the_water_of_before_stays_until_the_new_one_can_be_drawn() {
         let mut app = scenes::app();
         let mut graphics = Graphics::default();
@@ -486,6 +542,32 @@ mod tests {
         app.update();
         assert_eq!((step(&app), below(&mut app)), (Much::Less, 0));
     }
+    /// While a ring is behind one's back nothing is written, but no ring may be gone for a picture when the world is shifted.
+    #[test]
+    fn rings_stay_in_the_picture_in_which_the_world_shifts() {
+        let mut app = scenes::app();
+        app.init_asset::<OceanMaterial>().init_asset::<BrookMaterial>().init_asset::<Painted>().add_message::<Shifted>().add_systems(Update, stir);
+        let sea = OceanMaterial::for_tests(app.world().resource::<CurrentArea>());
+        let sea = app.world_mut().resource_mut::<Assets<OceanMaterial>>().add(sea);
+        let eye = |x: f32| GlobalTransform::from(Transform::from_xyz(x, 2.0, 0.0));
+        let eyes = app.world_mut().spawn((Camera3d::default(), Projection::default(), eye(0.0))).id();
+        app.insert_resource(Pool::with_ring(Vec2::new(0.0, -50.0)));
+        let shown = |app: &mut App| {
+            app.update();
+            let sea = app.world().resource::<Assets<OceanMaterial>>().get(&sea).unwrap();
+            (sea.pool.w, sea.rings[0].w > 0.0)
+        };
+        assert_eq!(shown(&mut app), (1.0, true));
+        // As it is for one picture: the ring has moved, the eye not yet.
+        app.world_mut().entity_mut(eyes).insert(eye(512.0));
+        app.world_mut().write_message(Shifted(Vec3::X * 512.0));
+        assert_eq!(shown(&mut app), (1.0, true));
+        // And if it stayed so far off, it would be gone with the next.
+        assert_eq!(shown(&mut app), (0.0, false));
+        app.world_mut().entity_mut(eyes).insert(eye(0.0));
+        assert_eq!(shown(&mut app), (1.0, true));
+    }
+
     use crate::world::geometry::scenes;
     use crate::world::surf::Calm;
 
