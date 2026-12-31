@@ -157,6 +157,16 @@ fn before(look: Quat) -> Quat {
     Quat::from_euler(EulerRot::YXZ, yaw, pitch.clamp(-0.5, 0.5), 0.0)
 }
 
+/// The way to it round one's own body: whoever turns about quickly has it on the far side, and straight there it would press against
+/// their back and stay. Both flat, from the eyes.
+fn way_round(now: Vec3, to: Vec3) -> Quat {
+    /// So far it goes ahead of where the thing is.
+    const AHEAD: f32 = 1.0;
+    let (Some(now), Some(flat)) = (now.with_y(0.0).try_normalize(), to.with_y(0.0).try_normalize()) else { return Quat::IDENTITY };
+    let off = flat.cross(now).y.atan2(flat.dot(now));
+    Quat::from_rotation_y(off - off.clamp(-AHEAD, AHEAD))
+}
+
 impl Loose {
     /// Where the wrists are of whoever holds it, seen from outside.
     pub fn wrists(&self, at: &Transform, grasp: Grasp, look: Quat) -> [Option<Vec3>; 2] {
@@ -216,7 +226,7 @@ pub fn let_go(
     let size = half * 2.0;
     let turn = Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y);
     commands.entity(object).insert((
-        Loose { points, centre: (lo + hi) * 0.5 * size, half, volume, chunk: half.min_element().max(0.03) * 0.8, layer, wet: false, leaned_on: false, home: at, settled: false, age: 0.0, fidgets: Fidgets::default() },
+        Loose { points, centre: (lo + hi) * 0.5 * at.scale, half, volume, chunk: half.min_element().max(0.03) * 0.8, layer, wet: false, leaned_on: false, home: at, settled: false, age: 0.0, fidgets: Fidgets::default() },
         RigidBody::Dynamic,
         Mass(mass),
         AngularInertia::new((turn * mass / 12.0).max(Vec3::splat(1e-4))),
@@ -514,13 +524,17 @@ fn carry(
     let away = 0.95 + thing.volume.cbrt() * 0.9;
     // Out of one's own eyes it floats where it does not hide the view; seen from outside it is in the hands.
     let seen = outside.is_some_and(|o| o.off > 0.0) && switches.is_some_and(|s| s.on("arms_lift"));
+    let middle = forces.position() + forces.rotation() * thing.centre;
     let target = camera.translation
         + match seen {
-            true => before(look) * Holding::of(thing.half, grasp.is_some_and(|g| g.hangs)).place(thing.half),
-            false => look * Vec3::new(0.0, -0.28, -away),
+            true => {
+                let to = before(look) * Holding::of(thing.half, grasp.is_some_and(|g| g.hangs)).place(thing.half);
+                way_round(middle - camera.translation, to) * to
+            }
+            false => look * Vec3::new(0.0, -0.36, -away),
         };
     let firm = (260.0 / mass.0).clamp(5.0, 14.0);
-    let want = ((target - forces.position() - forces.rotation() * thing.centre) * firm).clamp_length_max(9.0);
+    let want = ((target - middle) * firm).clamp_length_max(9.0);
     let ease = 1.0 - (-18.0 * time.delta_secs()).exp();
     let now = forces.linear_velocity();
     *forces.linear_velocity_mut() = now.lerp(want, ease) + Vec3::Y * G * time.delta_secs();
@@ -764,6 +778,33 @@ mod tests {
         let (mut app, crate_) = shaken(0.25);
         assert_eq!(sleeps_after(&mut app, crate_, 800), None);
         assert!(app.world().get::<Transform>(crate_).unwrap().translation.x > 0.9);
+    }
+
+    #[test]
+    fn it_comes_round_the_body_and_not_through_it() {
+        let to = Vec3::new(0.0, -0.46, -0.62);
+        for begins in [3.0_f32, -3.0, 2.0, -1.4, 0.3] {
+            let mut now = Quat::from_rotation_y(begins) * to;
+            for _ in 0..60 {
+                let next = way_round(now, to) * to;
+                assert!(next.xz().normalize().dot(now.xz().normalize()) > 0.5, "from {begins} it is sent through the body");
+                now = now.lerp(next, 0.2);
+                assert!(now.xz().length() > 0.5, "from {begins}: {} m from the neck", now.xz().length());
+            }
+            assert!(now.distance(to) < 0.02, "from {begins} it ends at {now}");
+        }
+    }
+
+    #[test]
+    fn the_middle_is_the_middle() {
+        // A lantern's origin is its hook: all of it is below that.
+        let mut app = App::new();
+        let (shape, part) = (Collider::cuboid(0.12, 0.28, 0.09), app.world_mut().spawn_empty().id());
+        let lantern = app.world_mut().spawn_empty().id();
+        let box_ = Aabb3 { min: Vec3::new(-0.06, -0.28, -0.045), max: Vec3::new(0.06, 0.0, 0.045) };
+        let_go(&mut app.world_mut().commands(), lantern, Transform::default(), vec![(part, shape, box_)], 190.0);
+        app.world_mut().flush();
+        assert!(app.world().get::<Loose>(lantern).unwrap().middle().distance(Vec3::new(0.0, -0.14, 0.0)) < 1e-4);
     }
 
     #[test]
