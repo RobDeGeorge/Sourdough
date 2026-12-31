@@ -38,6 +38,28 @@ use crate::player::{CameraSystems, MoveMode, Outlook, Player, PlayerCamera, Play
 use crate::state::AppState;
 use crate::switches::Switches;
 
+/// How far whatever is worn stands out before the middle of the thigh, a third of the way from the knee to the hip: there the hand of
+/// whoever squats rests. As it was made, standing; the mean of both legs.
+fn lap(pieces: &[Piece], made: &Places) -> f32 {
+    let mut front = [0.0f32; 2];
+    for piece in pieces.iter().filter(|p| p.hand.is_none() && !p.head) {
+        let Some(points) = piece.mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) else { continue };
+        for (leg, front) in front.iter_mut().enumerate() {
+            let (hip, knee) = (made[LEGS[leg][1]], made[LEGS[leg][3]]);
+            for p in points {
+                let up = (p[1] - knee.y) / (hip.y - knee.y);
+                let axis = knee.lerp(hip, up);
+                if (0.22..0.40).contains(&up) && (p[0] - axis.x).abs() < 0.03 {
+                    *front = front.max(axis.z - p[2]);
+                }
+            }
+        }
+    }
+    let lap = (front[0] + front[1]) * 0.5;
+    // Nobody's thigh is thinner or thicker than that: then the mesh is not one.
+    if (0.04..0.16).contains(&lap) { lap } else { 0.08 }
+}
+
 /// The ground is looked for from this far above the soles to that far below.
 const OVER: f32 = 0.55;
 const UNDER: f32 = 0.75;
@@ -96,6 +118,8 @@ pub struct Shown {
     pub whole: bool,
     /// One's own arms are there now.
     pub arms: bool,
+    /// How thick the thigh is where a hand rests, trousers and all.
+    pub lap: f32,
 }
 
 /// Until all of it can be drawn it stands so far under the ground: only what is drawn is made ready to be drawn.
@@ -192,7 +216,7 @@ fn hang(
             commands.entity(e).insert(Old);
         }
     }
-    *shown = Shown { whole: false, arms: on && shown.arms };
+    *shown = Shown { whole: false, arms: on && shown.arms, lap: shown.lap };
     if !on {
         return;
     }
@@ -202,6 +226,9 @@ fn hang(
     let bind = binds.add(bare.as_ref().map_or_else(|| figure.joints.iter().map(|at| Mat4::from_translation(-*at)).collect::<Vec<_>>(), |b| b.frame.binds()));
     let neck = bare.as_ref().map_or(figure.joints[NECK], |b| b.frame.neck_made());
     let worn = bare.as_ref().map(|b| b.worn(&figure, 0));
+    let made = bare.as_ref().map_or(&figure.joints, |b| &b.frame.places);
+    shown.lap = lap(worn.as_ref().unwrap_or(&figure.pieces), made);
+    debug!("the thigh with trousers is {:.1} cm thick to the front", shown.lap * 100.0);
     let begins: Vec<f32> = std::iter::once(0.0).chain(bare.iter().flat_map(|b| b.far.iter().map(|f| f.0))).collect();
     for piece in worn.as_ref().unwrap_or(&figure.pieces) {
         let paint = dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint.clone(), &area);
@@ -501,6 +528,7 @@ fn stand(
     } else {
         let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
         own.gait.real = switches.on("real_walk");
+        own.gait.lap = shown.lap;
         let pose = own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at));
         trod.counts = own.gait.real;
         for (foot, parts) in own.gait.touched.iter().enumerate() {

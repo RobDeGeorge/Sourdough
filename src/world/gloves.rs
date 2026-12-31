@@ -111,11 +111,11 @@ pub struct GlovesPlugin;
 
 impl Plugin for GlovesPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Wrists>().add_systems(OnEnter(AppState::Building), send_for).add_systems(
+        app.init_resource::<super::apart::Apart>().init_resource::<Wrists>().add_systems(OnEnter(AppState::Building), send_for).add_systems(
             Update,
             (
                 set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)),
-                (put_on.run_if(resource_exists::<Pairs>), second, open, (show, lifts).chain().in_set(Wears), sleeves).chain().after(Holds).run_if(in_state(AppState::Playing)),
+                (super::apart::keep, put_on.run_if(resource_exists::<Pairs>), second, open, (show, lifts).chain().in_set(Wears), sleeves).chain().after(Holds).run_if(in_state(AppState::Playing)),
             ),
         );
     }
