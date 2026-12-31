@@ -111,3 +111,39 @@ fn what_is_far_outside_does_not_ring_in_a_small_room() {
     let (near, off) = (more(2.0), more(40.0));
     assert!(near > 1.15 && off < 1.06, "{near} close by, {off} from outside");
 }
+
+#[test]
+fn what_goes_aside_is_all_there_and_changes_over_without_a_jump() {
+    // the same crickets three times: never aside, always, and with a change to and fro
+    let play = |aside: &dyn Fn(usize) -> bool, apart: bool| {
+        let (mut c, mut m) = start();
+        let place = Place::everywhere().volume(1.0);
+        let id = c.play(Sound::Crickets(Crickets { count: 6, warmth: 0.7, hush: 0.0 }), place.aside(aside(0))).unwrap();
+        let (mut both, mut beside) = (vec![], vec![]);
+        for n in 0..120 {
+            c.place(id, place.aside(aside(n)));
+            c.update();
+            let (mut out, mut past) = (vec![0.0; 1600], vec![0.0; 1600]);
+            if apart {
+                m.render_apart(&mut out, &mut past);
+            } else {
+                m.render(&mut out);
+            }
+            both.extend(out);
+            beside.extend(past);
+        }
+        (both, beside)
+    };
+    let power = |x: &[f32]| x.iter().map(|v| (v * v) as f64).sum::<f64>();
+    let (plain, _) = play(&|_| false, false);
+    let (out, past) = play(&|_| false, true);
+    assert!(out == plain && power(&past) == 0.0 && power(&out) > 1.0);
+    let (out, past) = play(&|_| true, true);
+    assert!(power(&out) < 1e-12 && power(&past) > 0.9 * power(&plain), "{} and {} of {}", power(&out), power(&past), power(&plain));
+    let (out, past) = play(&|n| (40..80).contains(&n), true);
+    let part = |x: &[f32], from: usize, to: usize| power(&x[from * 1600..to * 1600]);
+    assert!(part(&past, 0, 40) == 0.0 && part(&out, 65, 80) < 1e-6 && part(&past, 65, 80) > 0.0 && part(&past, 105, 120) < 1e-6);
+    // no click: from one sample to the next it never jumps further than the crickets by themselves do
+    let jump = |x: &dyn Fn(usize) -> f32| (2..plain.len()).map(|i| (x(i) - x(i - 2)).abs()).fold(0.0, f32::max);
+    assert!(jump(&|i| out[i] + past[i]) <= jump(&|i| plain[i]) * 1.05);
+}

@@ -288,7 +288,7 @@ fn a_stalled_game_or_audio_device_does_no_harm() {
 fn nonsense_from_the_game_is_harmless() {
     let (mut c, mut m) = start(Config { sample_rate: 0, max_active: 0, ..Config::default() });
     let nan = f32::NAN;
-    let id = c.play(Sound::Fire(Fire { size: nan, crackle: 1e30, snaps: nan }), Place { at: Some([nan; 3]), volume: nan, reach: 0.0, size: -1.0, blocked: 9.0 }).unwrap();
+    let id = c.play(Sound::Fire(Fire { size: nan, crackle: 1e30, snaps: nan }), Place { at: Some([nan; 3]), volume: nan, reach: 0.0, size: -1.0, blocked: 9.0, aside: false }).unwrap();
     let w = c.play(Sound::Walker(Step { pace: f32::INFINITY, weight: -5.0, ..Step::default() }), Place::at([0.0; 3]).volume(1e9)).unwrap();
     c.listener(Listener { at: [nan; 3], forward: [0.0; 3], up: [0.0; 3] });
     c.listener(Listener { at: [0.0; 3], forward: [0.0; 3], up: [0.0; 3] });
