@@ -90,14 +90,18 @@ struct Storm {
 #[derive(Component)]
 struct Bolt;
 
+/// Whether there is a flash, and a few pictures more, in which the bolt goes and the sea is as before.
+fn strikes(storm: Res<Storm>, mut awake: Local<crate::state::Awake>) -> bool {
+    awake.while_(storm.now.is_some() || storm.lit)
+}
+
 pub struct LightningPlugin;
 
 impl Plugin for LightningPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Storm>()
-            .add_systems(Update, (asks, strike, glare.after(Heavens)).chain().run_if(in_state(AppState::Playing)).run_if(resource_exists::<Now>).run_if(resource_exists::<CurrentArea>))
-            .add_systems(PostUpdate, on_the_sea.run_if(resource_exists::<Now>))
-            .add_systems(PostUpdate, bolt_fades.before(SimulationLightSystems::UpdateDirectionalLightCascades))
+            .add_systems(Update, (asks, strike, glare.after(Heavens)).chain().in_set(crate::state::Playing).run_if(resource_exists::<Now>).run_if(resource_exists::<CurrentArea>))
+            .add_systems(PostUpdate, (on_the_sea.run_if(resource_exists::<Now>), bolt_fades.before(SimulationLightSystems::UpdateDirectionalLightCascades)).run_if(strikes))
             .add_systems(OnExit(AppState::Playing), |mut storm: ResMut<Storm>, mut flash: ResMut<Flash>| (storm.now, storm.lit, flash.strength) = (None, false, 0.0));
     }
 }
