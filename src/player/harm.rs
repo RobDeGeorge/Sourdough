@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 
-use super::{MoveMode, MoveSystems, Player, moves::Moves, motion::Motion, swim::Swim};
+use super::{MoveMode, MoveSystems, Player, PlayerCamera, moves::Moves, motion::Motion, swim::Swim};
 use crate::area::CurrentArea;
 use crate::dev::{DevList, Tool};
 use crate::feel::Feel;
@@ -26,6 +26,10 @@ const SPARED: f32 = 2.0;
 const PEACE: f32 = 3.0;
 /// So deep water takes the whole of a fall, in metres.
 const SOFT: f32 = 1.0;
+
+/// On whoever plays, for as long as no landing shall hurt: out of the cannon.
+#[derive(Component)]
+pub struct Soft;
 
 /// Not hurt by anything, by the Dev page.
 #[derive(Resource, Default)]
@@ -56,7 +60,7 @@ impl Plugin for HarmPlugin {
             .dev_list("Health", tools)
             .add_systems(OnEnter(AppState::Playing), |mut faint: ResMut<Faint>| faint.0 = None)
             .add_systems(FixedUpdate, (falling.before(MoveSystems), landed.after(MoveSystems)).run_if(playing.clone()).run_if(switched_on("health")))
-            .add_systems(Update, (give, spare, remember, wake.after(crate::health::live), tell).chain().run_if(playing));
+            .add_systems(Update, (give, spare, remember, wake.after(crate::health::live), tell, felt).chain().run_if(playing));
     }
 }
 
@@ -73,7 +77,7 @@ fn falling(mut was: ResMut<Falling>, player: Single<(&Motion, &MoveMode), With<P
     was.0 = if *mode == MoveMode::Walk && motion.ground.is_none() { -motion.vel.y } else { 0.0 };
 }
 
-fn landed(was: Res<Falling>, feel: Res<Feel>, water: Sea, player: Single<(Entity, &Motion, &Swim), With<Player>>, mut harms: MessageWriter<Harm>) {
+fn landed(was: Res<Falling>, feel: Res<Feel>, water: Sea, player: Single<(Entity, &Motion, &Swim), (With<Player>, Without<Soft>)>, mut harms: MessageWriter<Harm>) {
     let (on, motion, swim) = *player;
     if motion.ground.is_none() || was.0 < 5.0 || *swim != Swim::No {
         return;
@@ -81,7 +85,7 @@ fn landed(was: Res<Falling>, feel: Res<Feel>, water: Sea, player: Single<(Entity
     let deep = water.surface(motion.pos).map_or(0.0, |s| (s - motion.feet().y).max(0.0));
     let much = fall_costs(was.0, deep, [feel.get("health.fall_begins", FALLS[0]), feel.get("health.fall_all", FALLS[1])]);
     if much > 0.0 {
-        harms.write(Harm { on, much, kind: Kind::Fall });
+        harms.write(Harm { on, much, kind: Kind::Fall, from: None });
     }
 }
 
@@ -171,6 +175,17 @@ fn tell(faint: Res<Faint>, health: Query<&Health, With<Player>>, mut ui: Message
     }
 }
 
+/// Tells the interface what has just hurt, and from which side. What cost nothing, because one is spared, is no harm.
+fn felt(mut harms: MessageReader<Harm>, player: Single<(Entity, &Health), With<Player>>, camera: Single<&Transform, With<PlayerCamera>>, mut had: Local<f32>, mut ui: MessageWriter<ToUi>) {
+    let (me, health) = *player;
+    let from = harms.read().filter(|h| h.on == me).last().and_then(|h| h.from);
+    let lost = std::mem::replace(&mut *had, health.left()) - health.left();
+    if lost > 0.0 {
+        let side = from.map_or(0.0, |at| (at - camera.translation).with_y(0.0).normalize_or_zero().dot(*camera.right()));
+        ui.write(ToUi::Hurt { much: lost, side });
+    }
+}
+
 fn tools(_: &World) -> Vec<Tool> {
     vec![
         Tool::moved("Can't Be Hurt", "Nothing hurts any more, until this is off again or the game ends.", |w| if w.resource::<Safe>().0 { "on" } else { "off" }.into(), |w, _| {
@@ -180,7 +195,7 @@ fn tools(_: &World) -> Vec<Tool> {
         Tool::button("Hurt Me a Little", "Takes a third, to see the bar go down and fill up again. Three times quickly, and you wake up elsewhere. Not while flying free.", |w| {
             let me = w.query_filtered::<Entity, With<Player>>().single(w);
             if let Ok(on) = me {
-                w.write_message(Harm { on, much: 34.0, kind: Kind::Trial });
+                w.write_message(Harm { on, much: 34.0, kind: Kind::Trial, from: None });
             }
         }),
     ]
@@ -222,5 +237,6 @@ mod tests {
         _ = IntoSystem::into_system(remember).initialize(&mut world);
         _ = IntoSystem::into_system(wake).initialize(&mut world);
         _ = IntoSystem::into_system(tell).initialize(&mut world);
+        _ = IntoSystem::into_system(felt).initialize(&mut world);
     }
 }

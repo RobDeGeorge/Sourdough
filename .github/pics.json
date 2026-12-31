@@ -1,0 +1,164 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "on_foot": true,
+   "a_second": 15,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "pos": [
+    -4,
+    3.6,
+    9
+   ],
+   "target": [
+    -4,
+    2.4,
+    14.5
+   ],
+   "hour": 14,
+   "name": "flame-day",
+   "film": 3.0,
+   "holds": [
+    0.8,
+    2.2
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 15,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "pos": [
+    -130.35,
+    10.1,
+    -6.5
+   ],
+   "target": [
+    -126.02,
+    9.6,
+    -9.01
+   ],
+   "hour": 23.5,
+   "name": "flame-lab",
+   "film": 3.0,
+   "holds": [
+    0.8,
+    2.2
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 15,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "pos": [
+    -100,
+    10,
+    20
+   ],
+   "target": [
+    -90,
+    9.5,
+    24
+   ],
+   "hour": 15,
+   "name": "hands-day",
+   "film": 5.0,
+   "seconds": [
+    1.6,
+    3.2
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 15,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "pos": [
+    -130.35,
+    10.1,
+    -6.5
+   ],
+   "target": [
+    -126.02,
+    9.6,
+    -9.01
+   ],
+   "hour": 23.5,
+   "name": "hands-lab",
+   "film": 5.0,
+   "seconds": [
+    1.6,
+    3.2
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 15,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "pos": [
+    -100,
+    10,
+    20
+   ],
+   "target": [
+    -90,
+    9.5,
+    24
+   ],
+   "hour": 15,
+   "name": "hands-throw",
+   "film": 3.0,
+   "holds": [
+    1.0,
+    1.9
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 15,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "pos": [
+    -100,
+    10,
+    20
+   ],
+   "target": [
+    -97,
+    8.2,
+    21.2
+   ],
+   "hour": 15,
+   "name": "hands-down",
+   "film": 2.0
+  }
+ ],
+ "as": "spots"
+}
