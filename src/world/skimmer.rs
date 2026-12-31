@@ -25,7 +25,7 @@ use crate::switches::{Switch, Switches, switched_on};
 const EYE: Vec3 = Vec3::new(0.0, 1.62, 0.25);
 const GRIPS: [Vec3; 2] = [Vec3::new(-0.34, 1.12, -0.42), Vec3::new(0.34, 1.12, -0.42)];
 /// From her middle one can get on, metres. And so far to her left one gets off.
-const REACH: f32 = 2.6;
+const REACH: f32 = 1.9;
 const OFF: f32 = 1.9;
 /// How deep the feet of a swimmer hang: let go higher, one drops and goes under.
 const FLOATS: f32 = 1.50;
@@ -180,6 +180,12 @@ fn change_view(mut intent: ResMut<PlayerIntent>, mut hers: Query<&mut Skimmer>) 
     }
 }
 
+/// How far this place is from the line from her nose to her engine.
+fn from_hull(at: &Transform, place: Vec3) -> f32 {
+    let on = at.rotation.inverse() * (place - at.translation);
+    on.distance(Vec3::new(0.0, 0.0, on.z.clamp(-1.8, 2.0)))
+}
+
 /// E beside her, and E on her.
 fn board(
     intent: Res<PlayerIntent>,
@@ -207,7 +213,7 @@ fn board(
             her.leaving |= intent.interact;
             // Gas again, and one stays.
             her.leaving &= intent.travel.z <= 0.0;
-        } else if *mode == MoveMode::Walk && switches.on("skimmer") && motion.feet().distance(at.translation) < REACH {
+        } else if *mode == MoveMode::Walk && switches.on("skimmer") && from_hull(at, motion.feet()) < REACH {
             now = Some("skim_near");
             if intent.interact && !claimed.0 {
                 (her.ridden, her.leaving) = (true, false);
