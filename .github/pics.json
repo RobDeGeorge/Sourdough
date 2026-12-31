@@ -1,0 +1,85 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "pistol-near",
+   "on_foot": true,
+   "pos": [
+    -127.55,
+    9.75,
+    -8.6
+   ],
+   "target": [
+    -126.0,
+    9.35,
+    -9.0
+   ],
+   "hour": 23.5,
+   "film": 2.0,
+   "a_second": 15,
+   "asks": [
+    [
+     -2.9,
+     {
+      "type": "robots",
+      "fight": false
+     }
+    ]
+   ]
+  },
+  {
+   "name": "pistol-aims",
+   "on_foot": true,
+   "pos": [
+    -128.6,
+    10.1,
+    -7.4
+   ],
+   "target": [
+    -126.02,
+    9.6,
+    -9.01
+   ],
+   "hour": 23.5,
+   "film": 5.0,
+   "a_second": 20,
+   "asks": [
+    [
+     -2.9,
+     {
+      "type": "robots",
+      "fight": true
+     }
+    ]
+   ]
+  },
+  {
+   "name": "lever",
+   "on_foot": true,
+   "pos": [
+    -124.8,
+    10.1,
+    -5.5
+   ],
+   "target": [
+    -123.5,
+    9.68,
+    -5.8
+   ],
+   "hour": 23.5,
+   "film": 4.0,
+   "a_second": 15,
+   "asks": [
+    [
+     -2.9,
+     {
+      "type": "robots",
+      "fight": false
+     }
+    ]
+   ],
+   "enters": 1.5
+  }
+ ],
+ "as": "spots"
+}
