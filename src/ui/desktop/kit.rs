@@ -69,6 +69,19 @@ struct Macros {
     roots: [f32; 3],
 }
 
+impl Macros {
+    fn toward(&self, to: &Self, much: f32) -> Self {
+        let between = |a: f32, b: f32| a + (b - a) * much;
+        Self {
+            woman: between(self.woman, to.woman),
+            age: between(self.age, to.age),
+            muscle: between(self.muscle, to.muscle),
+            weight: between(self.weight, to.weight),
+            roots: std::array::from_fn(|i| between(self.roots[i], to.roots[i])),
+        }
+    }
+}
+
 /// Between everybody: the one all clothes were cut for.
 const BETWEEN: Macros = Macros { woman: 0.5, age: 30.0, muscle: 0.5, weight: 0.5, roots: [1.0; 3] };
 
@@ -308,7 +321,9 @@ impl Kit {
         let (tall, build, muscle, figure) = (of(&who.body, "height"), of(&who.body, "build"), of(&who.body, "muscle"), of(&who.body, "figure"));
 
         // The face: from as it was modelled to as it is wanted.
-        let own = head.own;
+        let other = self.heads.get(&who.with).filter(|_| who.mix.is_finite() && who.mix > 0.0).map(|h| (h, who.mix.min(1.0)));
+        // Whoever is half another is half as old as they, too.
+        let own = other.map_or(head.own, |(h, much)| head.own.toward(&h.own, much));
         let mut to = own;
         to.age = if age > 0.0 { own.age + age * (82.0 - own.age).max(0.0) } else { own.age + age * (own.age - 25.0).max(0.0) };
         // Somewhat beyond the end, so that the slider does something on both sides whoever one begins from.
@@ -324,6 +339,10 @@ impl Kit {
         }
         self.slid(&who.face, false, &mut face);
         self.calm(&mut face, 2);
+        // All heads are made of the same points, so that between any two of them lies a face as well.
+        if let Some((other, much)) = other {
+            face.iter_mut().zip(other.points.iter().zip(&head.points)).for_each(|(d, (is, was))| *d += (*is - *was) * much);
+        }
         let eyes = self.eyes.each_ref().map(|eye| {
             let ball = |at: &dyn Fn(usize) -> Vec3| {
                 let mid = eye.iter().map(|i| at(*i as usize)).sum::<Vec3>() / eye.len().max(1) as f32;
@@ -904,6 +923,21 @@ mod tests {
             let follows = Follows::Skin(head.id.into());
             let knots = kit.tie(points, &follows);
             goes.moved(points, &knots, &follows).iter().zip(points).for_each(|(a, b)| assert!(a.distance(larger(*b) + neck) < 1e-5));
+        }
+    }
+
+    #[test]
+    fn a_face_mixed_wholly_is_the_other_one() {
+        let kit = kit();
+        for (a, b) in [("mara2", "fisher2"), ("mara2", "sailor2"), ("fisher2", "sailor2")] {
+            let (from, to) = (&kit.heads[a], &kit.heads[b]);
+            let of = |mix| kit.goes(&Person { from: a.into(), with: b.into(), mix, ..default() }).unwrap();
+            let (whole, half, none) = (of(1.0), of(0.5), of(0.0));
+            for i in (0..from.points.len()).filter(|i| from.points[*i].y > 1.53) {
+                let by = to.points[i] - from.points[i];
+                assert!(whole.face[i].distance(by) < 1e-4 && half.face[i].distance(by * 0.5) < 1e-4 && none.face[i].length() < 1e-5, "{a} {b} {i}");
+            }
+            assert!(whole.eyes.iter().all(|e| (0.9..1.1).contains(&e.size)), "{a} {b}");
         }
     }
 

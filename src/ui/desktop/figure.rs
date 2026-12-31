@@ -361,6 +361,7 @@ pub(super) fn nameless(who: &Person) -> Person {
 pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     let mut who = nameless(who);
     who.from = who.head().into();
+    who.with = super::folk::drawn(&who.with).into();
     let painted = |id: &str| lost && PAINTED.iter().any(|p| p.0 == id);
     if painted(&who.cut) {
         who.cut = "curls".into();
@@ -570,7 +571,7 @@ fn same_shape(of: &Piece, a: &Person, b: &Person) -> bool {
             // The shirt under a waistcoat is the shirt that a moment ago was dyed.
             _ => a.top == b.top,
         },
-        _ => body && a.from == b.from && a.face == b.face,
+        _ => body && a.from == b.from && a.with == b.with && a.mix == b.mix && a.face == b.face,
     }
 }
 

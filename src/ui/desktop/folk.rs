@@ -43,6 +43,9 @@ pub struct Person {
     pub name: String,
     /// `Head::id`: whose face the sliders begin from.
     pub from: String,
+    /// Another head that is mixed in, by its shape, and how much of it: 0 none, 1 all. Empty: nobody.
+    pub with: String,
+    pub mix: f32,
     /// Sliders that are not in the middle, -1 to 1, by their names in the kit.
     pub face: BTreeMap<String, f32>,
     pub body: BTreeMap<String, f32>,
@@ -93,8 +96,9 @@ pub struct Group {
     pub sliders: &'static [(&'static str, &'static str)],
 }
 
-pub const FACE: [Group; 9] = [
-    Group { name: "Head", sliders: &[("age", "Age"), ("softness", "Softness"), ("head_long", "Height"), ("head_wide", "Width"), ("head_deep", "Depth"), ("fullness", "Fullness"), ("roundness", "Roundness"), ("forehead_high", "Forehead height"), ("forehead_slope", "Forehead slope"), ("temples", "Temples")] },
+pub const FACE: [Group; 10] = [
+    Group { name: "Face", sliders: &[("age", "Age"), ("softness", "Softness"), ("fullness", "Fullness"), ("roundness", "Roundness")] },
+    Group { name: "Head", sliders: &[("head_long", "Height"), ("head_wide", "Width"), ("head_deep", "Depth"), ("forehead_high", "Forehead height"), ("forehead_slope", "Forehead slope"), ("temples", "Temples")] },
     Group { name: "Brow", sliders: &[("brow_height", "Height"), ("brow_ridge", "Ridge"), ("brow_tilt", "Tilt")] },
     Group { name: "Eyes", sliders: &[("eyes_size", "Size"), ("eyes_apart", "Distance"), ("eyes_height", "Height"), ("eyes_tilt", "Tilt"), ("eyes_open", "Openness"), ("eye_fold", "Fold"), ("eye_corner", "Inner corner"), ("eye_bags", "Bags")] },
     Group { name: "Nose", sliders: &[("nose_long", "Length"), ("nose_wide", "Width"), ("nose_big", "Size"), ("nose_bridge", "Bridge"), ("nose_hump", "Hump"), ("nose_tip", "Tip"), ("nose_tip_wide", "Tip width"), ("nostrils", "Nostrils")] },
@@ -112,6 +116,12 @@ impl Garment {
     }
 }
 
+/// The head that is drawn for one of `HEADS`: the one made anew if there is one.
+pub fn drawn(head: &str) -> &str {
+    let real = REAL_SKINS.load(std::sync::atomic::Ordering::Relaxed);
+    ANEW.iter().find(|(id, _)| real && *id == head).map_or(head, |(_, new)| new)
+}
+
 impl Default for Person {
     fn default() -> Self {
         Self::of(&Someone::default())
@@ -126,6 +136,8 @@ impl Person {
         Self {
             name: who.name,
             from: who.head,
+            with: String::new(),
+            mix: 0.0,
             face: BTreeMap::new(),
             body: BTreeMap::new(),
             skin: SKINS[who.skin],
@@ -144,8 +156,7 @@ impl Person {
 
     /// Which head is drawn: the one made anew if there is one.
     pub fn head(&self) -> &str {
-        let real = REAL_SKINS.load(std::sync::atomic::Ordering::Relaxed);
-        ANEW.iter().find(|(id, _)| real && *id == self.from).map_or(&self.from, |(_, new)| new)
+        drawn(&self.from)
     }
 
     /// How much of `SKIN[which]` shows, 0 to 1.
@@ -172,11 +183,16 @@ impl Person {
             as_modelled.wear(head);
             who = Self { name: who.name, ..Self::of(&as_modelled) };
         }
+        let other = word(&said["face"]["with"]).filter(|id| *id != who.from && HEADS.iter().any(|h| h.id == id));
+        if let (Some(other), Some(much)) = (other, said["face"]["mix"].as_f64()) {
+            (who.with, who.mix) = (other, (much as f32).clamp(0.0, 1.0));
+        }
         let sliders = |v: &Value| -> BTreeMap<String, f32> {
             let all = v.as_object().into_iter().flatten();
             all.filter_map(|(name, v)| Some((name.clone(), (v.as_f64()? as f32).clamp(-1.0, 1.0)))).filter(|(_, v)| *v != 0.0).take(200).collect()
         };
         (who.face, who.body) = (sliders(&said["face"]), sliders(&said["body"]));
+        who.face.remove("mix");
         who.skin = tone(&said["skin"]["tone"]).unwrap_or(who.skin);
         let parts = SKIN.iter().filter_map(|(name, _)| Some(((*name).to_owned(), (said["skin"][*name].as_f64()? as f32).clamp(0.0, 1.0))));
         who.skin_is = parts.collect();
@@ -199,6 +215,10 @@ impl Person {
         let sliders = |all: &BTreeMap<String, f32>| -> serde_json::Map<String, Value> { all.iter().filter(|(_, v)| **v != 0.0).map(|(n, v)| (n.clone(), json!((*v as f64 * 100.0).round() / 100.0))).collect() };
         let mut face = sliders(&self.face);
         face.insert("from".into(), json!(self.from));
+        if !self.with.is_empty() {
+            face.insert("with".into(), json!(self.with));
+            face.insert("mix".into(), json!((self.mix as f64 * 100.0).round() / 100.0));
+        }
         let wears: Vec<Value> = [&self.top, &self.legs, &self.feet, &self.hands, &self.hat]
             .iter()
             .map(|g| {
@@ -279,6 +299,11 @@ impl Person {
         }
         for g in [&mut who.top, &mut who.legs, &mut who.feet] {
             g.worn = (throw() * 12.0).round() / 20.0;
+        }
+        // Two in three have something of another face.
+        if throw() < 0.67 {
+            let others: Vec<_> = HEADS.iter().filter(|h| h.id != who.from).collect();
+            (who.with, who.mix) = (others[of(throw(), others.len())].id.into(), two(0.15 + 0.45 * throw()));
         }
         who
     }
@@ -379,6 +404,17 @@ mod tests {
     fn loose_curls_are_only_on_this_page() {
         let who = Person { cut: "loose".into(), ..Person::anybody(3) };
         assert_eq!((Person::read(&who.write()).cut, who.someone().cut), ("loose".to_string(), "curls".to_string()));
+    }
+
+    #[test]
+    fn a_second_face_is_kept_and_a_wrong_one_is_not() {
+        let who = Person { with: "fisher".into(), mix: 0.35, ..Person { from: "mara".into(), ..Person::default() } };
+        let again = Person::read(&who.write());
+        assert_eq!((again.with.as_str(), again.mix, again.face.len()), ("fisher", 0.35, 0));
+        for (with, mix) in [(json!("mara"), json!(0.5)), (json!("nobody"), json!(0.5)), (json!("fisher"), json!("much"))] {
+            let who = Person::read(&json!({ "face": { "from": "mara", "with": with, "mix": mix } }));
+            assert_eq!((who.with.as_str(), who.mix, who.face.len()), ("", 0.0, 0));
+        }
     }
 
     #[test]

@@ -269,6 +269,9 @@ fn first() -> Vec<Step> {
         key(KeyCode::Tab, "", &[]),
         see("Tab goes to the next group", |w| w.resource::<Draft>().group == 1),
         remember(),
+        // Past the two rows of faces and how much of the second.
+        key(KeyCode::ArrowDown, "", &[]),
+        key(KeyCode::ArrowDown, "", &[]),
         key(KeyCode::ArrowDown, "", &[]),
         key(KeyCode::ArrowRight, "", &[]),
         see("an arrow moves a slider", |w| folk(w).now().is_some_and(|p| p.face.len() == 1)),
