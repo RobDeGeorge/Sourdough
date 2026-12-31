@@ -11,7 +11,7 @@ use bevy::window::PrimaryWindow;
 use std::collections::BTreeMap;
 
 use super::keep::{Heading, Kept};
-use super::look::{Act, Theme, ink, next_theme, rim, gold, muted, glass, pearl, bold, font, words};
+use super::look::{Act, Theme, ink, next_theme, rim, gold, muted, glass, pearl, bold, font, held, words};
 use super::place::{compass, whereabouts};
 use super::{Panel, sky};
 use crate::graphics::CHOICES;
@@ -420,7 +420,7 @@ fn setup(mut commands: Commands, mut pictures: ResMut<Assets<Image>>) {
         .spawn((ChildOf(card), BorderColor::from(rim()), Node { height: px(sky::HIGH), overflow: Overflow::clip(), ..line(UiRect::bottom(px(1))) }))
         .id();
     sky::spawn(&mut commands, head, &mut pictures);
-    let tabs = commands.spawn((ChildOf(card), BorderColor::from(rim()), line(UiRect::bottom(px(1))))).id();
+    let tabs = commands.spawn((ChildOf(card), BorderColor::from(rim()), Node { flex_wrap: FlexWrap::Wrap, ..line(UiRect::bottom(px(1))) })).id();
     for (page, name) in PAGES {
         commands.spawn((
             ChildOf(tabs),
@@ -795,10 +795,10 @@ fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut 
             commands.spawn((ChildOf(row), Node { flex_grow: 1.0, ..default() }));
         }
         if setting {
-            commands.spawn((ChildOf(row), Value(i), words("", 14.0, gold()), if graphic { wide(160.0) } else { default() }));
+            commands.spawn((ChildOf(row), Value(i), held("", 14.0, gold(), Justify::Left, if graphic { wide(160.0) } else { Node { flex_shrink: 1.0, ..default() } })));
         }
         if graphic {
-            commands.spawn((ChildOf(row), Costs(i), words("", 12.0, muted()), Node { flex_shrink: 1.0, ..default() }));
+            commands.spawn((ChildOf(row), Costs(i), held("", 12.0, muted(), Justify::Left, Node { flex_grow: 1.0, flex_basis: px(0), ..default() })));
         }
     }
     if menu.page == Page::Graphics && !menu.terminal {
@@ -1037,6 +1037,57 @@ mod tests {
         assert_eq!(items.last(), Some(&Item::Do(Act::Quit, "Leave the Game (F10)")));
         assert!(areas().contains_key("twinmoon_cove") && !areas().contains_key("workshop"));
         assert!(!items.iter().any(|i| matches!(i, Item::Travel { .. })), "there is one place, so nowhere to go");
+    }
+
+    /// Every page in both looks, with every choice there is: what is written stays in its box, whatever the window.
+    #[test]
+    fn no_page_lets_its_words_out() {
+        let mut wrong = vec![];
+        for theme in [Theme::Worn, Theme::Lantern] {
+            for ((wide, high), dots) in [(730, 1386), (1280, 689), (1920, 1080), (2560, 1440)].into_iter().flat_map(|w| [0.8, 1.0, 1.5].map(|d| (w, d))) {
+                let mut app = super::super::look::laid_out((wide, high), dots, Panel::Paused);
+                app.insert_resource(theme)
+                    .insert_resource(Menu { person: true, terminal: theme.terminal(), mode: "Walk", here: "NNW  -1234.5, 123.4, -1234.5".into(), ..default() })
+                    .init_resource::<Kept>()
+                    .init_resource::<Heading>()
+                    .init_resource::<super::super::place::Place>()
+                    .init_resource::<super::super::pace::Pace>()
+                    .init_resource::<super::super::finer::Drawn>()
+                    .init_resource::<tiles::Paces>()
+                    .add_systems(Update, (fill, paint, tiles::fit, tiles::paint, costs_told).chain());
+                match theme.terminal() {
+                    true => _ = app.world_mut().run_system_cached(|mut commands: Commands, mut pictures: ResMut<Assets<Image>>| tiles::setup(&mut commands, &mut pictures)),
+                    false => _ = app.world_mut().run_system_cached(setup),
+                }
+                for page in [Page::Main, Page::Settings, Page::Graphics, Page::Keys] {
+                    app.world_mut().resource_mut::<Menu>().turn_to(page);
+                    // One choice after the other on every line at once.
+                    let steps = if page == Page::Graphics { CHOICES.iter().map(|c| c.steps.len()).max().unwrap() } else { 1 };
+                    for step in 0..steps {
+                        let world = app.world_mut();
+                        for choice in &CHOICES {
+                            world.resource_mut::<Kept>().graphics.put(choice, step.min(choice.steps.len() - 1));
+                        }
+                        let mut menu = world.resource_mut::<Menu>();
+                        menu.row = step.min(menu.items.len().saturating_sub(1));
+                        (0..3).for_each(|_| app.update());
+                        let out = super::super::look::spilled(app.world_mut());
+                        wrong.extend(out.into_iter().map(|o| format!("{theme:?} {page:?} {wide}x{high} at {dots}, step {step}: {o}")));
+                    }
+                }
+            }
+        }
+        wrong.dedup_by_key(|w| w.split('"').nth(1).map(str::to_owned));
+        assert!(wrong.is_empty(), "{} of them: {:#?}", wrong.len(), &wrong[..wrong.len().min(24)]);
+    }
+
+    /// `speed` without all that it asks of the world.
+    fn costs_told(menu: Res<Menu>, mut costs: Query<(&Costs, &mut Text)>) {
+        for (at, mut text) in &mut costs {
+            if let Some(Item::Graphic(i)) = menu.items.get(at.0) {
+                text.set_if_neq(Text(CHOICES[*i].costs.into()));
+            }
+        }
     }
 
     #[test]
