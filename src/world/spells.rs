@@ -119,7 +119,7 @@ enum Does {
 impl Book {
     /// What one asks of it by the two buttons: `tapped` in this picture, `down` still, and the other one.
     fn asked(&mut self, tapped: bool, down: bool, other: bool, dt: f32) -> Does {
-        let turns = other && !std::mem::replace(&mut self.held, other);
+        let turns = !std::mem::replace(&mut self.held, other) && other;
         self.turned = (self.turned + dt / TURNS).min(1.0);
         self.rests = (self.rests - dt).max(0.0);
         if turns && self.turned >= 1.0 && self.leaves.is_none() {
