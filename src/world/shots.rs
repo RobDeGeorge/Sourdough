@@ -14,7 +14,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use super::hearing::happens;
 use super::layers::Layer;
 use super::see_through::Portals;
-use super::{Blow, Burst, By, Ignite, rifle};
+use super::{Blow, Burst, By, Fumes, Ignite, Struck, rifle};
 use crate::area::InArea;
 use crate::feel::Feel;
 use crate::health::{Harm, Health, Kind};
@@ -23,11 +23,13 @@ use crate::player::PlayerCamera;
 use crate::state::AppState;
 
 /// What pulls down whoever walks, too: `player/motion.rs`.
-const FALLS: f32 = 14.5;
+pub(super) const FALLS: f32 = 14.5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
     RobotBolt,
+    Fireball,
+    IceSpike,
 }
 
 pub struct Look {
@@ -52,24 +54,35 @@ pub struct Shot {
     /// Of a hundred, for whoever has `Health`, with its name in feel.json.
     pub harm: (f32, &'static str),
     pub kind: Kind,
+    /// A `By::Blast` hurts everybody round it by itself (`dangers.rs`); then `harm` is only for whoever it hits, on top.
     pub by: By,
-    /// Newton seconds, to what it meets.
+    /// Newton seconds, to what it meets; of a blast, as strong as it is (`breaking.rs`).
     pub push: f32,
+    /// How hard a robot feels it, 1 being a quick cut with the sword; 0 not at all.
+    pub strikes: f32,
     /// It bursts so wide, and hurts and pushes less towards the edge; 0 is only what it meets.
     pub bursts: f32,
     pub burns: bool,
     pub sparks: u32,
     pub flash: f32,
+    /// It draws flames after it.
+    pub trails: bool,
     /// What one hears when it goes by close to the ear.
     pub passes: Option<&'static str>,
 }
+
+/// So many bodies round a burst feel it as a blow.
+const NEAREST: usize = 5;
 
 /// So near it has to go by to be heard, in metres.
 const CLOSE: f32 = 3.0;
 
 const RED: LinearRgba = LinearRgba::rgb(1.0, 0.10, 0.045);
 
-pub const SHOTS: [Shot; 1] = [Shot {
+const EMBER: LinearRgba = LinearRgba::rgb(1.0, 0.30, 0.045);
+const FROST: LinearRgba = LinearRgba::rgb(0.22, 0.58, 1.0);
+
+pub const SHOTS: [Shot; 3] = [Shot {
     what: What::RobotBolt,
     look: Look { core: (LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0, 0.009), halo: (RED, 6_000.0, 0.11), long: 1.1, light: 30_000.0 },
     speed: (22.0, "robots.bolt"),
@@ -80,11 +93,49 @@ pub const SHOTS: [Shot; 1] = [Shot {
     by: By::Robot,
     // It knocks a bottle down and breaks no barrel.
     push: 5.0,
+    strikes: 0.0,
     bursts: 0.0,
     burns: false,
     sparks: 10,
     flash: 90_000.0,
+    trails: false,
     passes: Some("bolt_passes"),
+}, Shot {
+    what: What::Fireball,
+    look: Look { core: (LinearRgba::rgb(1.0, 0.78, 0.42), 30_000.0, 0.05), halo: (EMBER, 9_000.0, 0.26), long: 0.15, light: 90_000.0 },
+    speed: (18.0, "spells.fire_speed"),
+    falls: 0.35,
+    far: 60.0,
+    harm: (20.0, "spells.fire_harm"),
+    kind: Kind::Fire,
+    by: By::Blast,
+    // A barrel within half a metre breaks.
+    push: 26_000.0,
+    strikes: 3.4,
+    bursts: 2.5,
+    burns: true,
+    sparks: 45,
+    flash: 260_000.0,
+    trails: true,
+    passes: None,
+}, Shot {
+    what: What::IceSpike,
+    look: Look { core: (LinearRgba::rgb(0.72, 0.90, 1.0), 9_000.0, 0.016), halo: (FROST, 3_000.0, 0.09), long: 0.42, light: 14_000.0 },
+    speed: (30.0, "spells.ice_speed"),
+    falls: 0.10,
+    far: 50.0,
+    harm: (12.0, "spells.ice_harm"),
+    kind: Kind::Shot,
+    by: By::Shot,
+    // Each cracks a barrel a little less than it holds.
+    push: 13.0,
+    strikes: 1.3,
+    bursts: 0.0,
+    burns: false,
+    sparks: 8,
+    flash: 25_000.0,
+    trails: false,
+    passes: None,
 }];
 
 impl What {
@@ -130,6 +181,8 @@ pub struct Lit {
 pub enum Sort {
     Muzzle,
     Flying,
+    /// In the palm of whoever holds the spell book.
+    Hand,
 }
 
 /// The one light there is for a sort.
@@ -141,6 +194,8 @@ struct Flying {
     shot: &'static Shot,
     vel: Vec3,
     left: f32,
+    /// How strong it is: 1 is as its line has it.
+    much: f32,
     /// It has been heard going by.
     passed: bool,
     /// Everything but whoever shot it.
@@ -150,6 +205,12 @@ struct Flying {
 impl Kit {
     /// `meets` leaves out whoever shoots.
     pub fn fire(&self, commands: &mut Commands, feel: &Feel, what: What, from: Vec3, way: Dir3, meets: SpatialQueryFilter) {
+        self.throw(commands, feel, what, from, way, meets, 1.0);
+    }
+
+    /// The same, and so many times as strong: it is larger, too.
+    #[allow(clippy::too_many_arguments)]
+    pub fn throw(&self, commands: &mut Commands, feel: &Feel, what: What, from: Vec3, way: Dir3, meets: SpatialQueryFilter, much: f32) {
         let shot = what.shot();
         let look = &shot.look;
         let Some(paints) = SHOTS.iter().position(|s| s.what == what).and_then(|i| self.looks.get(i)) else { return };
@@ -157,10 +218,10 @@ impl Kit {
             .spawn((
                 (InArea, Layer::Things),
                 Name::new(format!("Shot_{what:?}")),
-                Flying { shot, vel: *way * feel.get(shot.speed.1, shot.speed.0), left: shot.far, passed: false, meets },
-                Transform::from_translation(from).with_rotation(Quat::from_rotation_arc(Vec3::Y, *way)),
+                Flying { shot, vel: *way * feel.get(shot.speed.1, shot.speed.0), left: shot.far, much, passed: false, meets },
+                Transform::from_translation(from).with_rotation(Quat::from_rotation_arc(Vec3::Y, *way)).with_scale(Vec3::splat(much.sqrt())),
                 Visibility::default(),
-                Lit { sort: Sort::Flying, colour: look.halo.0, lumens: look.light },
+                Lit { sort: Sort::Flying, colour: look.halo.0, lumens: look.light * much },
             ))
             .with_children(|on| {
                 let (thin, wide) = (look.core.2, look.halo.2);
@@ -175,11 +236,15 @@ impl Kit {
     }
 }
 
+/// When all that flies has gone on.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Flies;
+
 pub struct ShotsPlugin;
 
 impl Plugin for ShotsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::Building), kit).add_systems(Update, (fly, (face, shine)).chain().run_if(in_state(AppState::Playing)));
+        app.add_systems(OnEnter(AppState::Building), kit).add_systems(Update, (fly.in_set(Flies), (face, shine)).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -226,7 +291,7 @@ fn kit(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut paints: Res
     let cores: Vec<_> = SHOTS.iter().map(|s| paint(s.look.core)).collect();
     let looks = cores.into_iter().zip(&SHOTS).map(|(core, s)| [core, paints.add(glow_paint(&mut images, s.look.halo.0, s.look.halo.1))]).collect();
     commands.insert_resource(Kit { rod: meshes.add(Capsule3d::new(1.0, 1.0)), sheet: meshes.add(Rectangle::new(1.0, 1.0)), looks });
-    for sort in [Sort::Muzzle, Sort::Flying] {
+    for sort in [Sort::Muzzle, Sort::Flying, Sort::Hand] {
         commands.spawn((InArea, Name::new(format!("Lamp_{sort:?}")), Lamp(sort), Transform::default(), Visibility::Hidden, PointLight { intensity: 0.0, range: 7.0, radius: 0.05, shadow_maps_enabled: false, ..default() }));
     }
 }
@@ -289,11 +354,11 @@ fn fly(
     mut commands: Commands,
     (time, feel, open): (Res<Time>, Res<Feel>, Res<Portals>),
     space: SpatialQuery,
-    bodies: Query<&ColliderOf>,
+    (bodies, places): (Query<&ColliderOf>, Query<&GlobalTransform, Without<Flying>>),
     living: Query<(Entity, &Transform), (With<Health>, Without<Flying>)>,
     eye: Option<Single<&Transform, (With<PlayerCamera>, Without<Flying>)>>,
     mut flying: Query<(Entity, &mut Flying, &mut Transform)>,
-    (mut harms, mut blows, mut bursts, mut ignites, mut ui): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Burst>, MessageWriter<Ignite>, MessageWriter<ToUi>),
+    (mut harms, mut blows, mut struck, mut bursts, mut fumes, mut ignites, mut ui): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Struck>, MessageWriter<Burst>, MessageWriter<Fumes>, MessageWriter<Ignite>, MessageWriter<ToUi>),
 ) {
     let dt = time.delta_secs();
     for (one, mut it, mut at) in &mut flying {
@@ -301,6 +366,10 @@ fn fly(
         it.vel.y -= FALLS * shot.falls * dt;
         let mut goes = (it.vel.length() * dt).min(it.left);
         it.left -= goes;
+        // One flame for every third of a metre, however fast the pictures come.
+        if shot.trails && (it.left / 0.3) as u32 != ((it.left + goes) / 0.3) as u32 {
+            fumes.write(Fumes { at: at.translation, push: it.vel * 0.12 + Vec3::Y * 0.3, count: 1, wide: 0.05, size: 0.15 * it.much.sqrt(), fire: true });
+        }
         // Through a portal and on, but not for ever within one picture.
         for _ in 0..4 {
             let Ok(way) = Dir3::new(it.vel) else { break };
@@ -325,17 +394,41 @@ fn fly(
             let Some(hit) = hit else { break };
             it.left = 0.0;
             let body = bodies.get(hit.entity).map_or(hit.entity, |c| c.body);
-            let much = feel.get(shot.harm.1, shot.harm.0);
+            let (wide, much) = (shot.bursts * it.much.sqrt(), feel.get(shot.harm.1, shot.harm.0) * it.much);
             for (on, place) in &living {
-                let part = if on == body { 1.0 } else { shot.part(place.translation.distance(at.translation)) };
+                let part = if on == body { 1.0 } else if shot.by == By::Blast { 0.0 } else { shot.part(place.translation.distance(at.translation)) };
                 if part > 0.0 {
                     harms.write(Harm { on, much: much * part, kind: shot.kind, from: Some(at.translation - *way) });
                 }
             }
             if shot.bursts > 0.0 {
-                blows.write(Blow { at: at.translation, push: Vec3::Y * shot.push, wide: shot.bursts, by: shot.by, on: None });
+                blows.write(Blow { at: at.translation, push: Vec3::Y * shot.push * it.much, wide, by: shot.by, on: None });
             } else if !living.contains(body) {
-                blows.write(Blow { at: at.translation, push: *way * shot.push, wide: 0.1, by: shot.by, on: Some(body) });
+                blows.write(Blow { at: at.translation, push: *way * shot.push * it.much, wide: 0.1, by: shot.by, on: Some(body) });
+            }
+            if shot.strikes > 0.0 {
+                struck.write(Struck { body, at: at.translation, push: *way * shot.strikes * it.much });
+                // And what is round a burst, the nearest of it: a robot is many bodies, and not each is to be knocked off at once.
+                let mut near: Vec<(f32, Entity, Vec3)> = vec![];
+                if wide > 0.0 {
+                    for part in space.shape_intersections(&Collider::sphere(wide), at.translation, Quat::IDENTITY, &it.meets) {
+                        let other = bodies.get(part).map_or(part, |c| c.body);
+                        if let Ok(place) = places.get(other)
+                            && other != body
+                            && !near.iter().any(|n| n.1 == other)
+                        {
+                            near.push((place.translation().distance(at.translation), other, place.translation()));
+                        }
+                    }
+                }
+                near.sort_by(|a, b| a.0.total_cmp(&b.0));
+                for (far, body, place) in near.into_iter().take(NEAREST).filter(|n| n.0 < wide) {
+                    struck.write(Struck { body, at: place, push: (place - at.translation).normalize_or(Vec3::Y) * shot.strikes * it.much * (1.0 - far / wide) });
+                }
+            }
+            if shot.trails {
+                fumes.write(Fumes { at: at.translation + hit.normal * 0.15, push: hit.normal * 1.6 + Vec3::Y * 0.8, count: 16, wide: 0.35 * it.much, size: 0.45, fire: true });
+                fumes.write(Fumes { at: at.translation + hit.normal * 0.4, push: hit.normal * 0.8 + Vec3::Y * 1.0, count: 8, wide: 0.4 * it.much, size: 0.5, fire: false });
             }
             if shot.burns {
                 ignites.write(Ignite(body));
@@ -344,7 +437,7 @@ fn fly(
             if !living.contains(body) {
                 bursts.write(Burst { at: at.translation + hit.normal * 0.03, sparks: shot.sparks });
             }
-            rifle::flash(&mut commands, at.translation + hit.normal * 0.1, shot.flash);
+            rifle::flash(&mut commands, at.translation + hit.normal * 0.1, shot.flash * it.much);
             break;
         }
         at.rotation = Quat::from_rotation_arc(Vec3::Y, it.vel.normalize_or(Vec3::Y));
@@ -372,12 +465,12 @@ mod tests {
     /// Fires along +X at somebody ten metres off, with a wall between them or not, and says what harm came of it.
     fn harm(wall: bool, shot: &'static Shot) -> f32 {
         let mut app = world(if wall { vec![block(Vec3::new(0.05, 3.0, 4.0), Vec3::new(5.0, 1.5, 0.0))] } else { vec![] });
-        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().add_message::<ToUi>().init_resource::<Portals>().init_resource::<Feel>();
+        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().add_message::<ToUi>().add_message::<Struck>().add_message::<Fumes>().init_resource::<Portals>().init_resource::<Feel>();
         app.add_systems(Update, fly);
         let at = Transform::from_xyz(10.0, 1.0, 0.0);
         app.world_mut().spawn((Health::default(), RigidBody::Kinematic, Collider::capsule(0.3, 1.15), at));
         app.update();
-        app.world_mut().spawn((Flying { shot, vel: Vec3::X * shot.speed.0, left: shot.far, passed: false, meets: default() }, Transform::from_xyz(0.0, 1.0, 0.0)));
+        app.world_mut().spawn((Flying { shot, vel: Vec3::X * shot.speed.0, left: shot.far, much: 1.0, passed: false, meets: default() }, Transform::from_xyz(0.0, 1.0, 0.0)));
         let mut all = 0.0;
         for _ in 0..(3.0 / TICK.as_secs_f32()) as usize {
             app.update();

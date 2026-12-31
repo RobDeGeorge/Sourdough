@@ -16,7 +16,7 @@ use crate::world::tune::{Shift, Tune};
 pub enum ToGame {
     /// A panel opened or closed.
     Panel { open: bool },
-    /// This into the hand, of what one carries: "Sword", "Axe", "Hammer", "Portal_Gun" or "Laser_Rifle". Nothing: empty hands.
+    /// This into the hand, of what one carries: "Sword", "Axe", "Hammer", "Portal_Gun", "Laser_Rifle" or "Spell_Book". Nothing: empty hands.
     InHand { what: Option<String> },
     /// This was carried when the game was left: it is on one again as soon as it is there. Said once, also when it was nothing.
     Carry { what: Vec<String> },

@@ -67,6 +67,7 @@ pub mod portal;
 mod portal_gun;
 mod rifle;
 pub mod shots;
+mod spells;
 pub mod see_through;
 mod indoors;
 mod lab;
@@ -248,7 +249,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin, glow_worms::GlowWormsPlugin));
         app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
         app.add_plugins((cannon::CannonPlugin, dangers::DangersPlugin, milkshakes::MilkshakesPlugin));
-        app.add_plugins(shots::ShotsPlugin);
+        app.add_plugins((shots::ShotsPlugin, spells::SpellsPlugin));
     }
 }
 
