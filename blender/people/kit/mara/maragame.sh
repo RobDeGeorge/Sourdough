@@ -1,10 +1,10 @@
 # bash maragame.sh: Mara's new head with hair and cap, near and far, as islander-mara-b in the worktree w. All inside one mt spare.
-set -e -o pipefail; export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=2; G=/home/kora/mindtide-work/.tmp/jr/gnm; L=/home/kora/mindtide-work/.tmp/jr/light; T=$G/three/mara; O=$T/game; K=$G/w/blender/people/kit; A=$G/w/assets/things/people; J=/home/kora/mindtide-work/jr-review/blender/people/kit; cd $G; mkdir -p $O/clothes $O/cap/clothes $O/cap/hair $O/raw $O/capped $O/light/real/lids $O/light/final/clothes $O/light/final/hair
+set -e -o pipefail; export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=2; G=$HOME/mindtide-work/.tmp/jr/gnm; L=$HOME/mindtide-work/.tmp/jr/light; T=$G/three/mara; O=$T/game; K=$G/w/blender/people/kit; A=$G/w/assets/things/people; J=$HOME/mindtide-work/jr-review/blender/people/kit; cd $G; mkdir -p $O/clothes $O/cap/clothes $O/cap/hair $O/raw $O/capped $O/light/real/lids $O/light/final/clothes $O/light/final/hair
 step(){ echo "== $1 $(date +%T)"; }
 step hair; mkdir -p $T/hair6; KNOT=1.574 python3 $J/tufts3.py $T/suit.npz $T/masks/mara-h-c.png $T/hair6/hair.npz $T/hair6/hair.png tied | tail -1
 step skin; SOFT=8 SCALP=.88 LAYER=layer-game.png python3 layer.py $T/masks/mara-h-c.png $T/skin .035,.020,.012
 step graft; HAIR=hair6 LAYER=layer-game.png python3 graft.py mara $L $T $O
-step lighter; [ -s $O/less-25.npz ] && [ $O/less-25.npz -nt $T/suit.npz ] || { (cd /home/kora/mindtide-work/models/kit; python3 $K/lighter.py mara $O/suit.npz $O/less | tail -3); }
+step lighter; [ -s $O/less-25.npz ] && [ $O/less-25.npz -nt $T/suit.npz ] || { (cd $HOME/mindtide-work/models/kit; python3 $K/lighter.py mara $O/suit.npz $O/less | tail -3); }
 step export; cd $G/w; export WHO=mara CLOTHES=$O/clothes FAR=$L/mend/c/far DYE=.080,.047,.029
 full(){ python3 blender/people/bones/export.py $O/suit.npz islander-mara-b $O/face.npz $O/hair.npz; }
 full | tail -2; for k in 3 9 25; do python3 blender/people/bones/export.py $O/less-$k.npz islander-mara-b$k $O/hair.npz | tail -1; done; full > /dev/null; python3 blender/people/bones/lashes.py $A/islander-mara-b | tail -1
