@@ -562,7 +562,8 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways,
         spot
     });
     let mut grown = Grown::default();
-    let mut heaps: HashMap<Handle<Painted>, Plain> = default();
+    // First which stand where, then the lists in one go at their full size: left to double they stand half empty.
+    let mut heaps: HashMap<Handle<Painted>, Vec<(&Plain, Transform, f32)>> = default();
     for s in &here {
         let Some(kind) = models.get(s.rule).filter(|k| !k.is_empty()) else { continue };
         let which = s.own as usize % kind.len();
@@ -586,16 +587,20 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways,
             continue;
         }
         let Some(shape) = &model.far[(lot.how != How::Clumps) as usize] else { continue };
-        let heap = heaps.entry(model.paint.clone()).or_insert_with(|| Plain { at: vec![], up: vec![], color: vec![], faces: vec![] });
-        let first = heap.at.len() as u32;
         // No two quite the same green.
         let shade = if model.upright { 0.82 + (s.own % 1024) as f32 / 1024.0 * 0.36 } else { 1.0 };
-        heap.at.extend(shape.at.iter().map(|p| place.transform_point(*p)));
-        heap.up.extend(shape.up.iter().map(|n| place.rotation * *n));
-        heap.color.extend(shape.color.iter().map(|c| [c[0] * shade, c[1] * shade, c[2] * shade, c[3]]));
-        heap.faces.extend(shape.faces.iter().map(|f| f + first));
+        heaps.entry(model.paint.clone()).or_default().push((shape, place, shade));
     }
-    for (paint, heap) in heaps {
+    for (paint, all) in heaps {
+        let (points, faces) = all.iter().fold((0, 0), |(p, f), (shape, ..)| (p + shape.at.len(), f + shape.faces.len()));
+        let mut heap = Plain { at: Vec::with_capacity(points), up: Vec::with_capacity(points), color: Vec::with_capacity(points), faces: Vec::with_capacity(faces) };
+        for (shape, place, shade) in all {
+            let first = heap.at.len() as u32;
+            heap.at.extend(shape.at.iter().map(|p| place.transform_point(*p)));
+            heap.up.extend(shape.up.iter().map(|n| place.rotation * *n));
+            heap.color.extend(shape.color.iter().map(|c| [c[0] * shade, c[1] * shade, c[2] * shade, c[3]]));
+            heap.faces.extend(shape.faces.iter().map(|f| f + first));
+        }
         grown.points += heap.at.len();
         let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, heap.at)

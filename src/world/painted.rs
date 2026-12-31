@@ -18,6 +18,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::ripples::RINGS;
 use super::air::Air;
+use super::indoors::TowerPane;
 use super::lights::SHADOW_ONLY;
 use super::needles::solid;
 use super::slates;
@@ -36,6 +37,8 @@ const LAB: f32 = 12.0;
 const EDGED: f32 = 13.0;
 /// One's own clothes: no rim, in painted.wesl.
 const WORN: f32 = 15.0;
+/// Panes before a room that is there: clear from near by (`real_windows`).
+const CLEAR: f32 = 1.0;
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 #[bind_group_data(Variant)]
@@ -645,11 +648,13 @@ fn paint_scene(
     mut painted: ResMut<Assets<Painted>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut lands: ResMut<LandPaint>,
-    area: Res<CurrentArea>,
+    (area, switches): (Res<CurrentArea>, Res<Switches>),
 ) {
+    let clear = switches.on("real_windows");
     let mut done: HashMap<AssetId<StandardMaterial>, Handle<Painted>> = HashMap::default();
     let mut land = None;
     let mut whole = None;
+    let mut glass: Option<Handle<Painted>> = None;
     let mut strokes: HashMap<AssetId<Mesh>, Handle<Mesh>> = HashMap::default();
     for part in children.iter_descendants(ready.entity) {
         let Ok((material, name, mesh)) = parts.get(part) else { continue };
@@ -658,7 +663,11 @@ fn paint_scene(
         }
         let handle = done.entry(material.0.id()).or_insert_with(|| {
             let name = name.map_or("", |n| n.0.as_str());
-            let paint = painted.add(dressed(name, standard.get(&material.0).cloned().unwrap_or_default(), &area));
+            let mut paint = dressed(name, standard.get(&material.0).cloned().unwrap_or_default(), &area);
+            if clear && name.starts_with("Glass_House") {
+                paint.extension.surface.kind.w = CLEAR;
+            }
+            let paint = painted.add(paint);
             if name == "Land" {
                 land = Some(paint.clone());
             }
@@ -668,6 +677,20 @@ fn paint_scene(
             .entity(part)
             .remove::<MeshMaterial3d<StandardMaterial>>()
             .insert(MeshMaterial3d(handle.clone()));
+        // The windows of the tower, with its real inside behind them: `TowerPane` in indoors.rs shows one or the other.
+        if clear
+            && name.is_some_and(|n| n.0 == "Emissive_WindowFar")
+            && let Ok(object) = shapes.get(part)
+            && names.get(object.parent()).is_ok_and(|n| n.as_str().starts_with("Station_Tower_Sashes"))
+        {
+            let glass = glass.get_or_insert_with(|| {
+                let mut paint = dressed("Glass_House", standard.get(&material.0).cloned().unwrap_or_default(), &area);
+                paint.extension.surface.kind.w = CLEAR;
+                painted.add(paint)
+            });
+            commands.entity(part).insert(TowerPane::Painted);
+            commands.spawn((Mesh3d(mesh.0.clone()), MeshMaterial3d(glass.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, TowerPane::Clear, ChildOf(object.parent())));
+        }
         if name.is_some_and(|n| n.0 == "Leaf_Far" || n.0.starts_with("Glass_House")) {
             // Further off than any shadow is drawn; or glass, which has none.
             commands.entity(part).insert(NotShadowCaster);
