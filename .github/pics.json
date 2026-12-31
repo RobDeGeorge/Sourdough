@@ -1,0 +1,166 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "fisher-1m",
+   "beside": "fisher",
+   "pos": [
+    -0.4,
+    1.22,
+    -1.15
+   ],
+   "target": [
+    0,
+    1.13,
+    -0.25
+   ],
+   "film": 4,
+   "a_second": 4
+  },
+  {
+   "name": "fisher-side",
+   "beside": "fisher",
+   "pos": [
+    -1.05,
+    1.2,
+    -0.45
+   ],
+   "target": [
+    0,
+    1.1,
+    -0.25
+   ],
+   "film": 2,
+   "a_second": 4
+  },
+  {
+   "name": "fisher-2m",
+   "beside": "fisher",
+   "pos": [
+    -0.9,
+    1.35,
+    -2.0
+   ],
+   "target": [
+    0,
+    1.1,
+    -0.25
+   ],
+   "film": 3,
+   "a_second": 4
+  },
+  {
+   "name": "fisher-smile",
+   "beside": "fisher",
+   "pos": [
+    -0.3,
+    1.2,
+    -1.1
+   ],
+   "target": [
+    0,
+    1.13,
+    -0.25
+   ],
+   "film": 5,
+   "a_second": 4,
+   "feels": [
+    "smile",
+    1.0
+   ],
+   "asks": [
+    [
+     2.5,
+     {
+      "type": "face",
+      "shows": "smile",
+      "much": 1.0
+     }
+    ]
+   ]
+  },
+  {
+   "name": "fisher-lids",
+   "beside": "fisher",
+   "pos": [
+    -0.2,
+    1.18,
+    -0.9
+   ],
+   "target": [
+    0,
+    1.16,
+    -0.25
+   ],
+   "film": 9,
+   "a_second": 6,
+   "asks": [
+    [
+     2.5,
+     {
+      "type": "face",
+      "shows": "shut",
+      "much": 1.0
+     }
+    ],
+    [
+     4.0,
+     {
+      "type": "face",
+      "shows": "shut",
+      "much": 0.8
+     }
+    ],
+    [
+     5.5,
+     {
+      "type": "face",
+      "shows": "shut",
+      "much": 0.5
+     }
+    ],
+    [
+     7.0,
+     {
+      "type": "face",
+      "shows": "shut",
+      "much": 0.0
+     }
+    ]
+   ]
+  },
+  {
+   "name": "fisher-4m",
+   "beside": "fisher",
+   "pos": [
+    1.0,
+    1.62,
+    -4.0
+   ],
+   "target": [
+    0,
+    1.2,
+    0
+   ],
+   "film": 2,
+   "a_second": 4
+  },
+  {
+   "name": "fisher-12m",
+   "beside": "fisher",
+   "pos": [
+    2.0,
+    1.62,
+    -12.0
+   ],
+   "target": [
+    0,
+    1.2,
+    0
+   ],
+   "film": 2,
+   "a_second": 4
+  }
+ ],
+ "as": "spots"
+}
