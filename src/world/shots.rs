@@ -843,7 +843,7 @@ mod tests {
     /// Fires along +X at somebody ten metres off, with a wall between them or not, and says what harm came of it.
     fn harm(wall: bool, shot: &'static Shot) -> f32 {
         let mut app = world(if wall { vec![block(Vec3::new(0.05, 3.0, 4.0), Vec3::new(5.0, 1.5, 0.0))] } else { vec![] });
-        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().add_message::<ToUi>().add_message::<Struck>().add_message::<Fumes>().add_message::<rifle::Brand>().add_message::<Splash>().add_message::<Dust>().add_message::<Sticks>().add_message::<Chilled>().init_resource::<Portals>().init_resource::<Feel>();
+        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().add_message::<ToUi>().add_message::<Struck>().add_message::<Fumes>().add_message::<rifle::Brand>().add_message::<Splash>().add_message::<Spray>().add_message::<Dust>().add_message::<Sticks>().add_message::<Chilled>().init_resource::<Portals>().init_resource::<Feel>();
         app.add_systems(Update, fly);
         let at = Transform::from_xyz(10.0, 1.0, 0.0);
         app.world_mut().spawn((Health::default(), RigidBody::Kinematic, Collider::capsule(0.3, 1.15), at));
