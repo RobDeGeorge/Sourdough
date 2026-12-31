@@ -1,0 +1,1110 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "page-Person",
+   "open": "Person",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "page-Head",
+   "open": "Head",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "page-Brow",
+   "open": "Brow",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "page-Eyes",
+   "open": "Eyes",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "page-Nose",
+   "open": "Nose",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "page-Cheeks",
+   "open": "Cheeks",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "page-Mouth",
+   "open": "Mouth",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "page-Jaw",
+   "open": "Jaw",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "page-Ears",
+   "open": "Ears",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "page-Uneven",
+   "open": "Uneven",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "page-Skin",
+   "open": "Skin",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "page-Hair",
+   "open": "Hair",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "page-Body",
+   "open": "Body",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "page-Clothes",
+   "open": "Clothes",
+   "page": true,
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "base-mara",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "baseside-mara",
+   "open": "near:side",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "basefar-mara",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-age",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "age": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-softness",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "softness": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-head_long",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "head_long": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-head_wide",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "head_wide": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-head_deep",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "head_deep": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-fullness",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "fullness": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-roundness",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "roundness": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-forehead_high",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "forehead_high": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-forehead_slope",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "forehead_slope": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-temples",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "temples": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-brow_height",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "brow_height": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-brow_ridge",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "brow_ridge": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-brow_tilt",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "brow_tilt": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-eyes_size",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "eyes_size": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-eyes_apart",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "eyes_apart": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-eyes_height",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "eyes_height": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-eyes_tilt",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "eyes_tilt": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-eyes_open",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "eyes_open": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-eye_fold",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "eye_fold": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-eye_corner",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "eye_corner": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-eye_bags",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "eye_bags": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-nose_long",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "nose_long": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-nose_wide",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "nose_wide": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-nose_big",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "nose_big": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-nose_bridge",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "nose_bridge": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-nose_hump",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "nose_hump": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-nose_tip",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "nose_tip": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-nose_tip_wide",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "nose_tip_wide": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-nostrils",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "nostrils": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-cheekbones",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "cheekbones": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-cheeks_full",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "cheeks_full": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-cheeks_hollow",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "cheeks_hollow": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-mouth_wide",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "mouth_wide": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-mouth_height",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "mouth_height": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-lip_upper",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "lip_upper": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-lip_lower",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "lip_lower": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-mouth_corners",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "mouth_corners": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-lip_bow",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "lip_bow": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-mouth_lines",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "mouth_lines": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-jaw_wide",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "jaw_wide": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-jaw_drop",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "jaw_drop": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-chin_long",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "chin_long": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-chin_forward",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "chin_forward": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-chin_cleft",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "chin_cleft": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-double_chin",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "double_chin": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-ears_size",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "ears_size": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-ears_out",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "ears_out": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-ear_lobes",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "ear_lobes": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-ears_pointed",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "ears_pointed": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-uneven_brow",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "uneven_brow": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-uneven_nose",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "uneven_nose": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  },
+  {
+   "name": "s-uneven_mouth",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "uneven_mouth": 1.0
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {}
+   }
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker"
+ }
+}
