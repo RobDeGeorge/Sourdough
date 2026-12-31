@@ -34,6 +34,15 @@ const REACHES: f32 = 70.0;
 const CONE: [f32; 2] = [0.08, 0.25];
 const TIPPED: f32 = 0.055;
 const WARM: Vec3 = Vec3::new(1.0, 0.80, 0.52);
+/// And a wide, soft light on the ground from some three metres on, or one would not see a rock coming: her hull hides what the beam
+/// lights near by. It hangs higher than the lamp, where nobody sees it: from low over the grass the ground gets next to nothing.
+/// The sea does not know of it.
+const FLOOD: f32 = 4.5e5;
+const FLOODS: [f32; 2] = [0.15, 0.62];
+const FLOOD_TIPPED: f32 = 0.20;
+const FLOOD_OVER: f32 = 1.7;
+/// How far to either side of the bow it looks for what would burn white in it, in radians.
+const BESIDE: f32 = 0.30;
 /// What something square in its way gets at most, in lux: a rock close in front would be a white disc.
 const SQUARE: f32 = 4000.0;
 /// The same light on the sea, which has its own shader: how strong as `Ocean::beam` counts, and where it has faded out.
@@ -46,14 +55,14 @@ const FADES: f32 = 62.0;
 pub(super) struct OnTheSea(pub Option<[Vec4; 3]>);
 
 /// How strong it may shine at what is `off` metres ahead and struck so `square`: 1 is a wall, near 0 sand that is only grazed.
-fn dimmed(off: f32, square: f32) -> f32 {
-    LAMP.min(SQUARE / square.clamp(0.05, 1.0) * off.max(2.0).powi(2))
+fn dimmed(most: f32, off: f32, square: f32) -> f32 {
+    most.min(SQUARE / square.clamp(0.05, 1.0) * off.max(2.0).powi(2))
 }
 
 /// Which way it shines: along her bow, but level however she pitches and leans, or its light would swing over the sea.
-fn shines(her: Quat) -> Quat {
+fn shines(her: Quat, tipped: f32) -> Quat {
     let bow = (her * Vec3::NEG_Z).with_y(0.0).normalize_or(Vec3::NEG_Z);
-    Transform::default().looking_to(bow, Vec3::Y).rotation * Quat::from_rotation_x(-TIPPED)
+    Transform::default().looking_to(bow, Vec3::Y).rotation * Quat::from_rotation_x(-tipped)
 }
 
 /// Her model, until it is there; `None` after it came to nothing.
@@ -73,8 +82,9 @@ struct Dressed {
     up: f32,
     shone: f32,
     afar: bool,
-    /// How strong her lamp may shine just now, in candela.
+    /// How strong her lamp may shine just now, in candela, and the wide light.
     lamp: f32,
+    flood: f32,
 }
 
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -82,6 +92,7 @@ enum Part {
     Fan,
     Skids,
     Lamp,
+    Flood,
 }
 
 /// Drawn near by, or from afar.
@@ -177,7 +188,9 @@ fn dress(
             "Skim_Skids" => _ = commands.entity(object).insert(Part::Skids),
             "Skim_Lamp" => {
                 let light = SpotLight { color: Color::linear_rgb(WARM.x, WARM.y, WARM.z), intensity: 0.0, range: REACHES, inner_angle: CONE[0], outer_angle: CONE[1], shadow_maps_enabled: false, ..default() };
-                commands.spawn((Part::Lamp, light, Transform::from_rotation(Quat::from_rotation_x(-TIPPED)), Visibility::Hidden, ChildOf(object)));
+                let flood = SpotLight { range: 30.0, inner_angle: FLOODS[0], outer_angle: FLOODS[1], ..light };
+                commands.spawn((Part::Lamp, light, Transform::default(), Visibility::Hidden, ChildOf(object)));
+                commands.spawn((Part::Flood, flood, Transform::default(), Visibility::Hidden, ChildOf(object)));
             }
             _ => {}
         }
@@ -197,7 +210,7 @@ fn dress(
         }
         todo.extend(node.children.iter().map(|c| (object, c.clone())));
     }
-    commands.entity(her).insert(Dressed { fire, turned: 0.0, up: 0.0, shone: 0.0, afar: false, lamp: LAMP });
+    commands.entity(her).insert(Dressed { fire, turned: 0.0, up: 0.0, shone: 0.0, afar: false, lamp: LAMP, flood: FLOOD });
 }
 
 /// How bright the fire in her nozzle is: `power` 0 to 1, `push` as in [`Nozzle`].
@@ -250,11 +263,11 @@ fn work(
                 if lit <= 0.02 {
                     continue;
                 }
-                let turn = shines(at.rotation());
+                let turn = shines(at.rotation(), TIPPED);
                 to.rotation = at.rotation().inverse() * turn;
                 let (from, way) = (at.transform_point(BULB), Dir3::new(turn * Vec3::NEG_Z).unwrap_or(Dir3::NEG_Z));
                 let filter = SpatialQueryFilter::from_excluded_entities(player.iter().map(|p| **p)).with_mask(LayerMask::DEFAULT);
-                let may = space.cast_ray(from, way, REACHES, true, &filter).map_or(LAMP, |h| dimmed(h.distance, h.normal.dot(*way).abs()));
+                let may = space.cast_ray(from, way, REACHES, true, &filter).map_or(LAMP, |h| dimmed(LAMP, h.distance, h.normal.dot(*way).abs()));
                 // Dims quickly, comes back slowly: rocks passing in front do not make it flicker.
                 let quick = if may < is.lamp { 14.0 } else { 2.0 };
                 is.lamp += (may - is.lamp) * (1.0 - (-quick * dt).exp());
@@ -262,6 +275,25 @@ fn work(
                     light.intensity = 4.0 * std::f32::consts::PI * is.lamp * lit;
                 }
                 sea.0 = Some([from.extend(ON_WATER * lit * is.lamp / LAMP), way.extend(CONE[1].cos()), WARM.extend(FADES)]);
+            }
+            Part::Flood => {
+                shown.set_if_neq(if lit > 0.02 { Visibility::Inherited } else { Visibility::Hidden });
+                if lit <= 0.02 {
+                    continue;
+                }
+                let level = shines(at.rotation(), 0.0);
+                let bulb = at.transform_point(BULB);
+                *to = Transform::from_translation(at.rotation().inverse() * Vec3::Y * FLOOD_OVER).with_rotation(at.rotation().inverse() * shines(at.rotation(), FLOOD_TIPPED));
+                let filter = SpatialQueryFilter::from_excluded_entities(player.iter().map(|p| **p)).with_mask(LayerMask::DEFAULT);
+                let may = [-BESIDE, 0.0, BESIDE].into_iter().fold(FLOOD, |least, aside| {
+                    let way = Dir3::new(level * Quat::from_rotation_y(aside) * Vec3::NEG_Z).unwrap_or(Dir3::NEG_Z);
+                    space.cast_ray(bulb, way, 12.0, true, &filter).map_or(least, |h| least.min(dimmed(FLOOD, h.distance, h.normal.dot(*way).abs())))
+                });
+                let quick = if may < is.flood { 14.0 } else { 2.0 };
+                is.flood += (may - is.flood) * (1.0 - (-quick * dt).exp());
+                if let Some(mut light) = light {
+                    light.intensity = 4.0 * std::f32::consts::PI * is.flood * lit;
+                }
             }
         }
     }
@@ -321,7 +353,7 @@ mod tests {
     #[test]
     fn her_lamp_lies_on_the_sea_ahead_however_she_pitches() {
         for (nose, roll) in [(0.0, 0.0), (0.3, 0.0), (-0.2, 0.4)] {
-            let way = shines(Quat::from_euler(EulerRot::YXZ, 0.7, nose, roll)) * Vec3::NEG_Z;
+            let way = shines(Quat::from_euler(EulerRot::YXZ, 0.7, nose, roll), TIPPED) * Vec3::NEG_Z;
             // From where the bulb is as she hovers, 1.1 m up.
             let lands = way.with_y(0.0).length() / -way.y * 1.1;
             assert!((15.0..30.0).contains(&lands), "{lands} m ahead");
@@ -330,11 +362,28 @@ mod tests {
         }
     }
 
+    /// What level ground gets straight ahead, from the light that hangs over the bow: about what the full moon gives, or more.
+    #[test]
+    fn the_ground_is_lit_from_near_by_on() {
+        let high = 1.1 + FLOOD_OVER;
+        let gets = |ahead: f32, aside: f32| {
+            let to = Vec3::new(aside, -high, -ahead);
+            let off = to.angle_between(Quat::from_rotation_x(-FLOOD_TIPPED) * Vec3::NEG_Z);
+            let cone = ((off.cos() - FLOODS[1].cos()) / (FLOODS[0].cos() - FLOODS[1].cos())).clamp(0.0, 1.0);
+            FLOOD * cone * cone / to.length_squared() * high / to.length()
+        };
+        for ahead in [4.0, 5.0, 6.0, 7.0] {
+            assert!((2200.0..7000.0).contains(&gets(ahead, 0.0)), "{} lux at {ahead} m", gets(ahead, 0.0));
+        }
+        assert!(gets(6.0, 2.0) > 1500.0, "{} lux beside", gets(6.0, 2.0));
+        assert!(gets(1.5, 0.0) < 500.0, "not on her own bow");
+    }
+
     #[test]
     fn a_rock_in_front_does_not_burn_white() {
-        assert!(dimmed(20.0, 0.055) == LAMP);
+        assert!(dimmed(LAMP, 20.0, 0.055) == LAMP);
         for off in [2.0, 6.0, 15.0] {
-            assert!(dimmed(off, 1.0) / (off * off) <= SQUARE + 0.1);
+            assert!(dimmed(LAMP, off, 1.0) / (off * off) <= SQUARE + 0.1);
         }
     }
 

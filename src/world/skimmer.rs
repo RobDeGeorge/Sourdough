@@ -453,6 +453,31 @@ fn ride(
     }
 }
 
+/// The eye behind her stands so much higher, for each metre it is off.
+const ABOVE: f32 = 0.20;
+
+/// What the eye would have to stand before, by what lies in the way straight back, and beside that to the left, to the right and
+/// above: a wall or a slope hides her and more, a trunk goes by. Every trunk used to throw the eye to the handlebar and back.
+fn is_wall(beside: [bool; 3]) -> bool {
+    beside.into_iter().filter(|b| *b).count() >= 2
+}
+
+/// How far back from `from` the eye can stand, `want` at most.
+fn eye_has(space: &SpatialQuery, filter: &SpatialQueryFilter, from: Vec3, back: Vec3, want: f32) -> f32 {
+    let way = back + Vec3::Y * ABOVE;
+    let Ok((dir, long)) = Dir3::new_and_length(way) else { return want };
+    let ball = Collider::sphere(0.3);
+    let Some(hit) = space.cast_shape(&ball, from, Quat::IDENTITY, dir, &ShapeCastConfig::from_max_distance(want * long), filter) else { return want };
+    let side = dir.cross(Vec3::Y).normalize_or(Vec3::X);
+    let beside = [side * 0.9, side * -0.9, Vec3::Y * 0.8].map(|off| space.cast_ray(from + off, dir, want * long, true, filter).is_some());
+    let before = hit.distance / long;
+    if is_wall(beside) {
+        return before;
+    }
+    // Only not inside the trunk itself.
+    (0..5).map(|i| want * (1.0 - 0.13 * i as f32)).find(|far| space.shape_intersections(&ball, from + way * far, Quat::IDENTITY, filter).is_empty()).unwrap_or(before)
+}
+
 /// The view follows her, and comes back to her bow when the mouse rests. V: from behind.
 fn view(
     time: Res<Time>,
@@ -492,16 +517,13 @@ fn view(
     kept.0 += (0.16 * fast * fast - kept.0) * e;
     let mut want = if her.outside { 5.6 + 2.2 * fast } else { 0.0 };
     if her.outside {
-        let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);
-        if let Some(hit) = space.cast_shape(&Collider::sphere(0.3), at.transform_point(EYE), Quat::IDENTITY, camera.back(), &ShapeCastConfig::from_max_distance(want), &filter) {
-            want = hit.distance;
-        }
+        want = eye_has(&space, &SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT), at.transform_point(EYE), *camera.back(), want);
     }
-    kept.1 += (want - kept.1) * (1.0 - (-if want < kept.1 { 14.0 } else { 4.0 } * dt).exp());
+    kept.1 += (want - kept.1) * (1.0 - (-if want < kept.1 { 10.0 } else { 3.0 } * dt).exp());
     let rough = her.shaken + if her.outside { 0.0 } else { 0.05 * fast * fast };
     *outlook = Outlook {
         behind: if kept.1 < 0.02 { 0.0 } else { kept.1 },
-        above: kept.1 * 0.20,
+        above: kept.1 * ABOVE,
         // The horizon tips with her, but less than she does.
         lean: s.roll * if her.outside { 0.15 } else { 0.45 },
         shake: Vec3::new((t * 47.0).sin(), (t * 61.0 + 1.0).sin(), (t * 53.0 + 2.0).sin()) * rough * 0.05,
@@ -532,6 +554,12 @@ mod tests {
         starts(ride);
         starts(view);
         starts(change_view);
+    }
+
+    #[test]
+    fn a_trunk_is_no_wall_for_the_eye() {
+        assert!(!is_wall([false; 3]) && !is_wall([true, false, false]), "it goes by");
+        assert!(is_wall([true, true, true]) && is_wall([true, true, false]), "a wall, a slope");
     }
 
     #[test]
