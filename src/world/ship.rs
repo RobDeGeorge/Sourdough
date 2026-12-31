@@ -104,6 +104,9 @@ pub struct Ship {
     ashore: Option<Vec3>,
     drops: f32,
     pub(super) shaken: f32,
+    /// Caught among trees, and whether they give way to her just now.
+    wedged: timber::Wedged,
+    gives: bool,
     /// Metres of water over her, and seconds that water still runs off her.
     deep: f32,
     wet: f32,
@@ -368,7 +371,7 @@ fn launch(
         .spawn((
             (InArea, Layer::Boats),
             Name::new("Petrel"),
-            Ship { craft, stands: craft, wreck: Wreck::default(), hurts: vec![], home: (place, heading), hood: 0.0, high: 0.0, steep: 0.0, ashore: None, drops: 0.0, shaken: 0.0, deep: 0.0, wet: 0.0 },
+            Ship { craft, stands: craft, wreck: Wreck::default(), hurts: vec![], home: (place, heading), hood: 0.0, high: 0.0, steep: 0.0, ashore: None, drops: 0.0, shaken: 0.0, wedged: default(), gives: false, deep: 0.0, wet: 0.0 },
             Transform::from_translation(place).with_rotation(craft.attitude()),
             Visibility::default(),
             RigidBody::Kinematic,
@@ -760,6 +763,16 @@ fn fly(
             let core = ship.craft.pos + Vec3::Y * 0.7;
             let turn = ship.craft.attitude();
             let mut hard = 0.0f32;
+            // What grows on the land, and the trees that came with the scene.
+            let (round, reach) = (ship.craft.pos, timber::REACH + 1.0);
+            let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).collect();
+            for (tree, at) in &trees {
+                if at.translation().distance(round) < 30.0 {
+                    wood.extend(tree.near(&at.compute_transform(), round, reach));
+                }
+            }
+            let before = (ship.craft.pos.y, ship.craft.vel.y);
+            let mut in_wood = timber::touches(&ship.craft, &wood);
             // What she runs into feels it as well: the hardest of this tick.
             let mut blow: Option<Blow> = None;
             for (place, wide, feeler) in BODY {
@@ -771,6 +784,12 @@ fn fly(
                     let deep = far - feeler - hit.distance;
                     // The keel stands on things; `footing` sees to that.
                     if deep > 0.0 && !(place.y < 0.1 && hit.normal1.y > 0.7) {
+                        if timber::is_wood(hit.point1, &wood) {
+                            in_wood = true;
+                            if ship.gives {
+                                continue;
+                            }
+                        }
                         let knock = ship.craft.bump(hit.normal1, deep * 0.35);
                         let into = -(turn.inverse() * hit.normal1);
                         ship.hurts.push((knock, if place.x == 0.0 { place + into * wide } else { place }));
@@ -781,16 +800,18 @@ fn fly(
                     }
                 }
             }
-            // What grows on the land, and the trees that came with the scene.
-            let (round, reach) = (ship.craft.pos, timber::REACH + 1.0);
-            let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).collect();
-            for (tree, at) in &trees {
-                if at.translation().distance(round) < 30.0 {
-                    wood.extend(tree.near(&at.compute_transform(), round, reach));
-                }
-            }
             let on = ship.craft.vel.normalize_or_zero();
-            let struck = timber::stop(&mut ship.craft, came, &wood);
+            let struck = if ship.gives {
+                timber::slip(&mut ship.craft);
+                0.0
+            } else {
+                timber::stop(&mut ship.craft, came, &wood)
+            };
+            if in_wood && ship.craft.footing == Footing::Air && helm.rise >= 0.0 {
+                timber::keep_height(&mut ship.craft, ship.high, before);
+            }
+            let asks = mine && (helm.ahead.abs() > 0.3 || helm.rise > 0.3);
+            ship.gives = ship.wedged.gives(asks, ship.craft.pos.distance(came) / dt.max(0.001), in_wood, dt);
             if struck > hard.max(TELLS) {
                 blow = Some(Blow { at: ship.craft.pos + on * 2.0, push: on * struck * ship_wreck::WEIGHS, wide: 2.5, by: By::Ship, on: None });
             }
