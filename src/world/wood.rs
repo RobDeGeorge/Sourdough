@@ -116,24 +116,26 @@ fn under_giant(p: Vec2) -> f32 {
 /// A log to sit on, at the edge of the trees, with the open sea before it.
 const BENCH: Thing = thing(LOG, "Fallen_Log", [16.0, 68.0], 45.0, 0.0, 0.03);
 
-const THINGS: [Thing; 44] = [
+const THINGS: [Thing; 45] = [
     GIANT,
     BENCH,
     // And one by the camp fire, which it looks at, with the eastern sea behind: CAMP in blender/land/island.py.
     thing(LOG, "Fallen_Log", [124.1, 221.9], 120.0, 0.0, 0.03),
+    // And one at the edge of the clearing, under the birches, which it looks across: plan 2.
+    thing(LOG, "Fallen_Log", [-64.25, 66.0], 240.0, 0.0, 0.03),
     // The roots towards the path from the clearing, the crown in the thick of the wood.
     thing(PINE, "Fallen_Pine", [-92.0, 40.5], -90.0, 8.0, 0.05),
     thing(STUMPS, "Stump_Snapped", [-101.5, 39.5], 40.0, 0.0, 0.06),
     thing(STUMPS, "Stump_Shell", [-108.0, 17.0], 200.0, 0.0, 0.06),
     thing(STUMPS, "Stump_Sawn", [-90.5, 63.0], 110.0, 0.0, 0.06),
-    thing(STUMPS, "Branch_1", [-96.5, 34.0], 160.0, 2.0, 0.0),
-    thing(STUMPS, "Branch_2", [-101.0, 25.0], 60.0, 1.3, 0.0),
-    thing(STUMPS, "Branch_3", [-90.0, 30.0], 250.0, 0.8, 0.0),
-    thing(STUMPS, "Branch_4", [-110.0, 38.5], 20.0, 0.4, 0.0),
+    thing(STUMPS, "Branch_1", [-96.5, 34.0], 160.0, 2.0, 0.05),
+    thing(STUMPS, "Branch_2", [-101.0, 25.0], 60.0, 1.3, 0.04),
+    thing(STUMPS, "Branch_3", [-90.0, 30.0], 250.0, 0.8, 0.03),
+    thing(STUMPS, "Branch_4", [-110.0, 38.5], 20.0, 0.4, 0.02),
     // Under the redwoods.
-    thing(STUMPS, "Branch_1", [-103.5, -13.0], 75.0, 2.0, 0.0),
-    thing(STUMPS, "Branch_2", [-111.5, -29.5], 200.0, 1.3, 0.0),
-    thing(STUMPS, "Branch_3", [-88.5, -22.0], 320.0, 0.8, 0.0),
+    thing(STUMPS, "Branch_1", [-103.5, -13.0], 75.0, 2.0, 0.05),
+    thing(STUMPS, "Branch_2", [-111.5, -29.5], 200.0, 1.3, 0.04),
+    thing(STUMPS, "Branch_3", [-88.5, -22.0], 320.0, 0.8, 0.03),
     // What high water left on the sand: below the log to sit on, under the giants, and further along.
     thing(DRIFT, "Drift_Trunk", [36.2, 48.4], 231.0, 6.8, 0.06),
     thing(DRIFT, "Drift_Bough", [43.7, 57.1], 188.0, 2.4, 0.02),
