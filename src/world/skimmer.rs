@@ -62,6 +62,8 @@ pub(super) struct Skimmer {
 
 /// So many ticks after she has come to rest she sleeps: until then the handlebar and the glow of her engine have come to rest too.
 const QUIET: u32 = 192;
+/// Parked, her weight presses her skids so deep into the sand.
+const SINKS: f32 = 0.03;
 /// Asleep she still looks every so many ticks whether the ground is where it was, or the sea has come to her.
 const LOOKS: u32 = 32;
 
@@ -344,7 +346,7 @@ fn ride(
         let (was, mut wet) = (her.sledge, 0);
         let under = her.sledge.springs(dt).map(|p| {
             let from = p + Vec3::Y * 1.3;
-            let ground = space.cast_ray(from, Dir3::NEG_Y, 80.0, true, &filter).map_or(p.y - 40.0, |h| from.y - h.distance);
+            let ground = space.cast_ray(from, Dir3::NEG_Y, 80.0, true, &filter).map_or(p.y - 40.0, |h| from.y - h.distance) - SINKS * (1.0 - her.sledge.power);
             // Floating she lies a hand deep.
             let water = sea.surface(p).map_or(f32::MIN, |w| w - 0.15 * (1.0 - her.sledge.power));
             wet += u32::from(water > ground);

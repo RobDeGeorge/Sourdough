@@ -8,6 +8,7 @@ use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
+use super::contact::{Rods, rod};
 use super::day::Now;
 use super::lights::SHADOW_ONLY;
 use super::merge::Alone;
@@ -215,9 +216,12 @@ fn work(
     mut pieces: Query<(&Seen, &mut Visibility), Without<Part>>,
     mut painted: ResMut<Assets<Painted>>,
     (space, player): (SpatialQuery, Option<Single<Entity, With<Player>>>),
-    mut sea: ResMut<OnTheSea>,
+    (mut sea, mut rods): (ResMut<OnTheSea>, ResMut<Rods>),
 ) {
     sea.0 = None;
+    if !rods.0.is_empty() {
+        rods.0.clear();
+    }
     let Some((her, at, mut is)) = hers.iter_mut().next() else { return };
     let Some((nozzle, _)) = nozzles.iter().find(|n| n.1.parent() == her) else { return };
     let (dt, power) = (time.delta_secs(), nozzle.power);
@@ -261,6 +265,11 @@ fn work(
             }
         }
     }
+    // Without a dark line where the skids touch she seems to float, for the sun's shadow is too coarse for them.
+    let near = ((1.0 - far / SHADED) * 3.0).clamp(0.0, 1.0) * (1.0 - drawn);
+    if near > 0.05 {
+        rods.0.extend(RODS.map(|(x, y, round)| rod(at.transform_point(Vec3::new(x, y, -1.20)), at.transform_point(Vec3::new(x, y, 1.33)), round * near)));
+    }
     let flickers = 1.0 + 0.09 * (time.elapsed_secs() * 23.0).sin();
     let glow = fire(power, nozzle.push) * flickers;
     if (glow - is.shone).abs() > 0.01 || glow == 0.0 && is.shone != 0.0 {
@@ -271,6 +280,10 @@ fn work(
     }
 }
 
+/// What darkens the ground under her, from bow to stern: how far aside, how high, how thick. Both skids, and her hull.
+const RODS: [(f32, f32, f32); 3] = [(0.30, 0.08, 0.085), (-0.30, 0.08, 0.085), (0.0, 0.42, 0.20)];
+/// And from how near one sees it.
+const SHADED: f32 = 16.0;
 /// Where the bulb is, in her own space: the model's `Skim_Lamp`.
 const BULB: Vec3 = Vec3::new(0.0, 0.548, -2.455);
 /// Where the node of the skids is, as she stands.
