@@ -713,7 +713,8 @@ fn fly(
             }
             let struck = timber::stop(&mut ship.craft, came, &wood);
             if struck > 1.2 {
-                info!("ship: against wood at {:.1}, {struck:.1} m/s", ship.craft.pos);
+                let own = trees.iter().filter(|(e, _, at)| at.translation().distance(ship.craft.pos) < 14.0 && !grown.as_ref().is_some_and(|g| g.has(*e))).map(|(e, tree, at)| (e, at.translation(), tree.foot(), tree.near(&at.compute_transform(), ship.craft.pos, 4.0).count())).collect::<Vec<_>>();
+                info!("ship: against wood at {:.1}, {struck:.1} m/s; own {own:?}; grown {:?}", ship.craft.pos, grown.as_ref().map(|g| g.about(ship.craft.pos, 5.0)));
             }
             ship.hurts.push((struck, 0.0));
             hard = hard.max(struck);

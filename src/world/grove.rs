@@ -836,6 +836,13 @@ impl Growing {
         self.near(place, reach).filter(|(m, o)| m.gives(o)).flat_map(|(m, o)| m.wood.near_trunk(&o.at, place, reach).map(|b| (o.name, b))).chain(self.own_trunks(place, reach)).collect()
     }
 
+    /// For the journal: what stands there, how thick, and whether it can break.
+    pub(super) fn about(&self, place: Vec3, reach: f32) -> Vec<(Vec3, Option<f32>, bool, usize)> {
+        let grown = self.near(place, reach).map(|(m, o)| (o.at.translation, m.wood.foot().map(|f| f * o.at.scale.x), m.gives(o), m.wood.near_trunk(&o.at, place, reach).count()));
+        let own = self.own.iter().filter(|(n, o)| !self.gave_way.contains(*n) && o.at.translation.distance(place) < 14.0);
+        grown.chain(own.map(|(_, o)| (o.at.translation, o.wood.foot().map(|f| f * o.at.scale.x), o.gives(), o.wood.near_trunk(&o.at, place, reach).count()))).collect()
+    }
+
     pub(super) fn give_way(&mut self, name: IVec2) {
         self.gave_way.insert(name);
     }

@@ -6,12 +6,12 @@
 //! and once it lies it costs nothing. It is solid only when nobody is in its way any more.
 
 use std::f32::consts::PI;
+use std::sync::{Arc, OnceLock};
 
 use avian3d::prelude::*;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::flight::Craft;
 use super::grove::{ALL, Growing};
@@ -234,7 +234,8 @@ struct Tuft {
 }
 
 struct Coming {
-    task: Task<Option<Halves>>,
+    /// Empty until the tree is cut.
+    cut: Arc<OnceLock<Option<Halves>>>,
     what: Rammed,
     paints: Vec<(usize, Handle<Painted>, bool)>,
     needles: bool,
@@ -421,8 +422,20 @@ fn begin(mut hits: MessageReader<Rammed>, mut growing: ResMut<Growing>, meshes: 
         }
         let (size, seed) = (at.scale.x, (hit.tree.x as u32).wrapping_mul(31) ^ hit.tree.y as u32);
         let high = ((hit.at.y - at.translation.y) / size).max(0.35);
-        let task = AsyncComputeTaskPool::get().spawn(async move { snap(&parts, high, 0.15, seed) });
-        yard.coming.push(Coming { task, what: *hit, paints, needles });
+        // On a thread of its own: beside the pictures so much waits while she flies fast, squares and shapes, that the tree
+        // stood for two seconds more after the blow (seen 30 December).
+        let cut = Arc::new(OnceLock::new());
+        let to = cut.clone();
+        let work = move || {
+            let since = std::time::Instant::now();
+            drop(to.set(snap(&parts, high, 0.15, seed)));
+            info!("a tree is cut, in {:.0} ms", since.elapsed().as_secs_f32() * 1000.0);
+        };
+        if std::thread::Builder::new().name("cut".into()).spawn(work).is_err() {
+            growing.stands_again(hit.tree);
+            continue;
+        }
+        yard.coming.push(Coming { cut, what: *hit, paints, needles });
     }
 }
 
@@ -438,12 +451,11 @@ fn put_up(
 ) {
     let Yard { coming, fresh } = &mut *yard;
     let mut done = vec![];
-    coming.retain_mut(|c| match check_ready(&mut c.task) {
-        Some(halves) => {
-            done.push((halves, c.what, std::mem::take(&mut c.paints), c.needles));
-            false
-        }
-        None => true,
+    coming.retain_mut(|c| {
+        // The thread holds it a moment longer than it needs it.
+        let Some(halves) = Arc::get_mut(&mut c.cut).and_then(OnceLock::take) else { return true };
+        done.push((halves, c.what, std::mem::take(&mut c.paints), c.needles));
+        false
     });
     for (halves, hit, paints, needles) in done {
         let Some((stood, ..)) = growing.shapes_of(hit.tree) else { continue };
