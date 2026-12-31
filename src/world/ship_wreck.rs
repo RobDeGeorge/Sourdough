@@ -435,6 +435,13 @@ mod tests {
     use super::*;
     use crate::player::motion::tests::world;
 
+    /// Two of its queries reaching for the same thing would stop the game as it begins.
+    #[test]
+    fn what_wrecks_her_can_begin() {
+        let _ = IntoSystem::into_system(suffer).initialize(&mut World::new());
+        let _ = IntoSystem::into_system(show_once).initialize(&mut World::new());
+    }
+
     /// They come down in a heap, fall asleep, and are cleared away, some first and the rest later; and all that twice, the second
     /// time out of their sleep.
     #[test]

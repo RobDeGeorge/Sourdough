@@ -290,6 +290,10 @@ struct Jet {
     light: Entity,
 }
 
+/// The light of her lamp in the air: turned by the lamp, stretched by itself.
+#[derive(Component)]
+struct Shaft;
+
 /// Sits at the glass and tips up and down.
 #[derive(Component)]
 struct NoseLamp {
@@ -409,7 +413,7 @@ fn fit(
                     ChildOf(pivot),
                 ))
                 .id();
-            let beam = commands.spawn((NotShadowCaster, Mesh3d(cone.clone()), MeshMaterial3d(paint.clone()), Transform::default(), Visibility::Inherited, ChildOf(pivot))).id();
+            let beam = commands.spawn((Shaft, NotShadowCaster, Mesh3d(cone.clone()), MeshMaterial3d(paint.clone()), Transform::default(), Visibility::Inherited, ChildOf(pivot))).id();
             commands.entity(pivot).insert((Switch::new("ship_lamp"), NoseLamp { light, beam, paint, points: Vec2::ZERO, narrow: 0.0, high: 0.0, lands: 14.0, gets: 0.0, shut: 0.0, square: 1.0 }));
         }
     }
@@ -462,8 +466,8 @@ fn shine(
     player: Single<Entity, With<Player>>,
     mut lamps: Query<(&mut NoseLamp, &mut Transform, &GlobalTransform, &mut Visibility)>,
     mut lights: Query<&mut SpotLight>,
-    mut beams: Query<(&mut Visibility, &mut Transform), (Without<NoseLamp>, Without<PlayerCamera>)>,
-    (eye, caves): (Query<&Transform, (With<PlayerCamera>, Without<NoseLamp>)>, Query<(&Hollow, &Transform), (Without<PlayerCamera>, Without<NoseLamp>)>),
+    mut beams: Query<(&mut Visibility, &mut Transform), (With<Shaft>, Without<NoseLamp>)>,
+    (eye, caves): (Query<&Transform, (With<PlayerCamera>, Without<NoseLamp>, Without<Shaft>)>, Query<(&Hollow, &Transform), (Without<PlayerCamera>, Without<NoseLamp>, Without<Shaft>)>),
 ) {
     let Some((craft, gloom, current)) = ships.iter().next().map(|s| (s.craft(), s.gloom(), s.current(time.elapsed_secs()))) else { return };
     let recipe = &area.recipes.ship_lamp;
@@ -644,6 +648,21 @@ fn blow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two of its queries reaching for the same thing stop the game as it begins, and no other test here would notice.
+    fn starts<M>(system: impl IntoSystem<(), (), M>) {
+        let _ = IntoSystem::into_system(system).initialize(&mut World::new());
+    }
+
+    #[test]
+    fn her_lights_can_begin() {
+        starts(by_hand);
+        starts(fit);
+        starts(shine);
+        starts(hang);
+        starts(on_the_sea);
+        starts(blow);
+    }
 
     #[test]
     fn the_searchlight_goes_where_one_looks_and_never_into_her_hull() {
