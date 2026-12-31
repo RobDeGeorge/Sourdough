@@ -176,6 +176,9 @@ fn move_player(
     // With no sea, only a fall out of the world counts as lost.
     let sea = water.level().unwrap_or(NO_SEA);
     motion.limbs = area.recipes.moves.limbs();
+    if !switches.on("rounds_corners") {
+        (motion.limbs.head_rounds, motion.limbs.feet_round) = (0.0, 0.0);
+    }
     let before = *motion;
     // Whoever rows gets out with a jump: `world/boat.rs` takes that one.
     let jump = *mode != MoveMode::Row && std::mem::take(&mut intent.jump);
