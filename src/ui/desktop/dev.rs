@@ -14,6 +14,7 @@ use super::look::Act;
 use super::menu::{Item, Menu, Page, clock, day_words, next_day};
 use crate::dev::{DevList, DevTools, Tool};
 use crate::messages::{Click, ToGame, ToUi, ui_sound};
+use crate::state::Eye;
 use crate::switches::{Switches, assets_folder};
 use crate::world::layers::{Counted, Hidden, Layer};
 use crate::world::weather::Kind;
@@ -143,8 +144,11 @@ fn time(_: &World) -> Vec<Tool> {
 }
 
 fn weather(_: &World) -> Vec<Tool> {
-    let kinds = [("Clear", Some(Kind::Clear)), ("Clouds", Some(Kind::Clouds)), ("Wind", Some(Kind::Wind)), ("Fog", Some(Kind::Fog)), ("Rain", Some(Kind::Rain)), ("As It Comes", None)];
-    kinds.map(|(name, kind)| Tool::button(name, "It takes a little while to change.", move |w| say(w, ToGame::Weather { kind }))).into()
+    let kinds = [("Clear", Some(Kind::Clear)), ("Clouds", Some(Kind::Clouds)), ("Wind", Some(Kind::Wind)), ("Fog", Some(Kind::Fog)), ("Rain", Some(Kind::Rain)), ("Thunderstorm", Some(Kind::Storm)), ("After Rain", Some(Kind::After)), ("As It Comes", None)];
+    let mut lines: Vec<Tool> = kinds.map(|(name, kind)| Tool::button(name, "It takes a little while to change.", move |w| say(w, ToGame::Weather { kind }))).into();
+    let strikes = [("Lightning Near By", "It strikes 300 metres off, whatever the weather. Its thunder comes a second later.", true), ("Lightning Out at Sea", "It strikes a kilometre off. Its thunder takes three seconds.", false)];
+    lines.extend(strikes.map(|(name, what, near)| Tool::button(name, what, move |w| say(w, ToGame::Strike { near }))));
+    lines
 }
 
 /// The first letter large.
@@ -168,6 +172,15 @@ fn places(world: &World) -> Vec<Tool> {
 
 fn moving(_: &World) -> Vec<Tool> {
     vec![
+        Tool::moved(
+            "View",
+            "First person, third person, or from the front to see your face. V does it too; aboard V is the ship's.",
+            |w| w.resource::<Eye>().says().into(),
+            |w, step| {
+                let mut eye = w.resource_mut::<Eye>();
+                *eye = if step < 0 { eye.next().next() } else { eye.next() };
+            },
+        ),
         Tool::moved(
             "Fly",
             "Through the air, and through nothing solid. Caps Lock does it too.",
