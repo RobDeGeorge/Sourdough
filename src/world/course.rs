@@ -189,6 +189,16 @@ fn set_up(
     let paints = yard::paints(MODEL, gltf, &assets, &plain, &mut painted, &area);
     let mut count = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
+        if &*node.name == "Course_Board" {
+            // One frame for each of the two boards, if there is a clock.
+            for place in course_time::frames(Quat::from_rotation_y(TURN)).into_iter().filter(|_| switches.on("course_time")) {
+                for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
+                    let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
+                    commands.spawn((Name::new("Course_Board"), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), place, VisibilityRange::abrupt(0.0, SMALL), ChildOf(whole)));
+                }
+            }
+            continue;
+        }
         let Some(place) = stands(&node.name) else {
             warn!("course: nobody knows where {} stands", node.name);
             continue;
@@ -206,7 +216,7 @@ fn set_up(
         count += 1;
     }
     if switches.on("course_time") {
-        course_time::stand(&mut commands, whole, &mut meshes, &mut plain, &mut images);
+        course_time::stand(&mut commands, whole, &area, &mut meshes, &mut plain, &mut painted, &mut images);
     }
     info!("course: {} solid shapes, {count} pieces of the model", BITS.len());
 }
