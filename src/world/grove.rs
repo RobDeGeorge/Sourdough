@@ -821,6 +821,12 @@ impl Growing {
         self.own.insert(Self::name_of(solid), Own { at, wood, parts, solid, down: false });
     }
 
+    /// The finest leaves and the bark of every kind of tree that can break.
+    pub(super) fn leaves(&self) -> Vec<(Handle<Mesh>, Handle<Painted>)> {
+        let kinds = self.models.iter().flatten().filter(|m| m.wood.foot().is_some());
+        kinds.flat_map(|m| m.levels.iter().take(2).flatten().cloned()).collect()
+    }
+
     /// Whether this tree of the scene can break: then `wood` and `trunks` have it.
     pub(super) fn has(&self, solid: Entity) -> bool {
         self.breaks && self.own.get(&Self::name_of(solid)).is_some_and(|o| o.solid == solid && o.gives())
@@ -879,7 +885,8 @@ impl Growing {
 
     /// What is solid of trees that gave way and are not down yet: the ship is not to be held up by it.
     pub(super) fn solid_of_broken(&self) -> impl Iterator<Item = Entity> + '_ {
-        let any = self.gave_way.len() > self.felled.len();
+        // The cove's own never come among `felled`.
+        let any = self.gave_way.len() > self.felled.len() + self.own.values().filter(|o| o.down).count();
         let own = self.own.iter().filter(|(name, o)| !o.down && self.gave_way.contains(*name)).map(|(_, o)| o.solid);
         self.lots.values().filter(move |_| any).flat_map(|m| &m.ones).filter(|o| self.gave_way.contains(&o.name)).filter_map(|o| o.solid).chain(own)
     }
