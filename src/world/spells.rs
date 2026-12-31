@@ -84,7 +84,7 @@ impl Spell {
     }
 }
 /// Ochre: not to be taken for the fire's.
-const OCHRE: LinearRgba = LinearRgba::rgb(0.80, 0.66, 0.16);
+pub(super) const OCHRE: LinearRgba = LinearRgba::rgb(0.80, 0.66, 0.16);
 pub(super) const WIND: LinearRgba = LinearRgba::rgb(0.42, 0.95, 0.66);
 
 /// 1 inside, 0 outside, soft over a little way; `d` is how far outside.

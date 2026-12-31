@@ -17,7 +17,8 @@ use super::hearing::{GroundMap, happens};
 use super::layers::Layer;
 use super::loose::Loose;
 use super::painted::Painted;
-use super::shots::FALLS;
+use super::shots::{FALLS, Lit, Sort};
+use super::spells::OCHRE;
 use super::tiles::{Firm, Land};
 use super::water::Sea;
 use super::{Blow, By, Dust, Splash, Struck, pseudo_rand};
@@ -360,6 +361,38 @@ fn scatter(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut
     }
 }
 
+/// What breaks out glows for a moment: by night one saw neither spikes nor slab come. It is the lamp there is for a flash (`shots.rs`),
+/// so nothing is added to what is drawn; only the last one glows, and the light runs along with the row.
+#[derive(Component)]
+struct Glows {
+    t: f32,
+    lumens: f32,
+}
+
+/// Seconds until it is dark again.
+const GLOWS: f32 = 0.7;
+
+impl Glows {
+    fn now(&self) -> f32 {
+        self.lumens * (1.0 - self.t / GLOWS).clamp(0.0, 1.0).powi(2)
+    }
+}
+
+fn glow(commands: &mut Commands, before: &Query<Entity, With<Glows>>, at: Vec3, lumens: f32) {
+    before.iter().for_each(|old| commands.entity(old).try_despawn());
+    commands.spawn((InArea, Name::new("Earth_Glow"), Glows { t: 0.0, lumens }, Lit { sort: Sort::Muzzle, colour: OCHRE, lumens }, Transform::from_translation(at), Visibility::default()));
+}
+
+fn fade(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut Glows, &mut Lit)>) {
+    for (one, mut glows, mut lit) in &mut all {
+        glows.t += time.delta_secs();
+        lit.lumens = glows.now();
+        if glows.t >= GLOWS {
+            commands.entity(one).try_despawn();
+        }
+    }
+}
+
 /// A row under way.
 struct Row {
     at: Vec3,
@@ -435,6 +468,7 @@ fn rise(
     mut things: Query<(&ComputedMass, &mut LinearVelocity, &mut AngularVelocity), Without<RigidBodyDisabled>>,
     mut risen: Query<&mut Risen>,
     mut rows: Local<Vec<Row>>,
+    glowing: Query<Entity, With<Glows>>,
     (mut harms, mut blows, mut struck, mut shoved, mut dusts, mut wet, mut ui, mut jars): Tells,
 ) {
     let (me, motion) = *player;
@@ -513,6 +547,7 @@ fn rise(
         }
         dusts.write(Dust { at, push: Vec3::Y * 1.0, wide, puffs: 9 });
         jars.write(Jar { at, much: 0.55 * quake.much, reach: 6.0 });
+        glow(&mut commands, &glowing, at - way * 1.0 + Vec3::Y * 0.5, 60_000.0);
         ui.write(happens(&camera, "earth_wall", before(at, way), 0.5 * quake.much, 18.0));
     }
 
@@ -557,6 +592,8 @@ fn rise(
             dusts.write(Dust { at: at + Vec3::Y * 0.1, push: Vec3::Y * 1.3 + row.way * 0.8, wide: 0.5, puffs: 3 });
             // Seven of them, so each only a little: together they are felt as the ground that breaks open.
             jars.write(Jar { at, much: 0.22 + 0.10 * k, reach: 4.0 });
+            // From the side of whoever casts it, or one saw only its edge.
+            glow(&mut commands, &glowing, at - row.way * 0.55 + Vec3::Y * 0.55, 40_000.0);
             ui.write(happens(&camera, "earth_spike", over(at, size), 0.4 + 0.5 * k, 25.0));
             row.nth += 1;
             if row.nth >= MANY {
@@ -620,7 +657,7 @@ impl Plugin for QuakePlugin {
         app.add_message::<Quake>()
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Rocks>())
             .add_systems(Update, prepare.run_if(resource_exists::<Land>.and_then(not(resource_exists::<Rocks>))))
-            .add_systems(Update, (rise.run_if(resource_exists::<Rocks>), stand, scatter).chain().in_set(crate::state::Playing));
+            .add_systems(Update, (rise.run_if(resource_exists::<Rocks>), stand, scatter, fade).chain().in_set(crate::state::Playing));
     }
 }
 
@@ -630,6 +667,12 @@ mod tests {
 
     fn outward(tris: &[Tri], of: impl Fn(Vec3) -> Vec3) -> usize {
         tris.iter().filter(|t| { let middle = (t[0] + t[1] + t[2]) / 3.0; (t[1] - t[0]).cross(t[2] - t[0]).dot(middle - of(middle)) > 0.0 }).count()
+    }
+
+    #[test]
+    fn the_glow_goes_out_by_itself() {
+        let now = |t: f32| Glows { t, lumens: 40_000.0 }.now();
+        assert!(now(0.0) == 40_000.0 && now(0.35) < 15_000.0 && now(GLOWS) == 0.0 && now(5.0) == 0.0);
     }
 
     #[test]
@@ -731,5 +774,6 @@ mod tests {
         _ = IntoSystem::into_system(rise).initialize(&mut world);
         _ = IntoSystem::into_system(stand).initialize(&mut world);
         _ = IntoSystem::into_system(scatter).initialize(&mut world);
+        _ = IntoSystem::into_system(fade).initialize(&mut world);
     }
 }
