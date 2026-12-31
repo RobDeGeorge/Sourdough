@@ -1,6 +1,6 @@
 //! The robots shoot back (note 128). Peaceful until struck, or until all are told to on the Dev page. Then the right arm comes
 //! up and follows whoever plays, stands still while the muzzle glows, and lets go of a bolt that flies where one stood when the
-//! glow began: a step aside is enough. Nothing here throws dice but for a small scatter. Switch `robots_shoot`.
+//! glow began: a step aside is enough. The first and every second one go past on purpose. Nothing here throws dice but for a small scatter. Switch `robots_shoot`.
 
 use avian3d::prelude::*;
 use bevy::camera::visibility::VisibilityRange;
@@ -37,6 +37,8 @@ const AT_ONCE: usize = 3;
 const BETWEEN: f32 = 0.4;
 /// Radians the bolt goes astray at most.
 const ASTRAY: f32 = 0.026;
+/// Metres by which one goes past that is meant to.
+const BESIDE: f32 = 0.9;
 /// From the hand's joint to the muzzle.
 const MUZZLE: f32 = 0.42;
 /// Metres from which the pistol cannot be made out.
@@ -62,17 +64,34 @@ pub(super) struct Fight {
     raised: f32,
     /// What it points at, in the world.
     at: Vec3,
+    /// Shots since it woke.
+    shots: u32,
 }
 
 impl Default for Fight {
     fn default() -> Self {
-        Self { angry: 0.0, does: Does::Rests(0.0, 0.3), raised: 0.0, at: Vec3::ZERO }
+        Self { angry: 0.0, does: Does::Rests(0.0, 0.3), raised: 0.0, at: Vec3::ZERO, shots: 0 }
     }
 }
 
 impl Fight {
     pub(super) fn struck(&mut self) {
+        if self.angry <= 0.0 {
+            self.shots = 0;
+        }
         self.angry = ANGRY;
+    }
+
+    /// Where the next bolt goes, `side` being -1 or 1. The first after it woke and every second one from then on go past on
+    /// purpose, near enough to be seen and heard.
+    fn next(&mut self, muzzle: Vec3, side: f32, astray: Vec3) -> Vec3 {
+        self.shots += 1;
+        let way = (self.at - muzzle).normalize_or_zero();
+        if self.shots % 2 == 1 {
+            (self.at + way.cross(Vec3::Y).normalize_or(Vec3::X) * side * BESIDE - muzzle).normalize_or_zero()
+        } else {
+            way + astray
+        }
     }
 
     pub(super) fn awake(&self) -> bool {
@@ -280,7 +299,7 @@ fn fight(
         if over || far > REACH {
             robot.fight.angry = 0.0;
         } else if rising.0 {
-            robot.fight.angry = ANGRY;
+            robot.fight.struck();
         }
         if !robot.fight.awake() {
             continue;
@@ -315,7 +334,8 @@ fn fight(
             if shoots && let Ok(hand) = bodies.get(robot.parts[ARM[2]].body) {
                 let muzzle = hand.transform_point(robot.hangs() * MUZZLE);
                 let astray = Vec3::new(robot.rand() - 0.5, robot.rand() - 0.5, robot.rand() - 0.5) * 2.0 * ASTRAY;
-                let way = (robot.fight.at - muzzle).normalize_or(hand.rotation * robot.hangs()) + astray;
+                let side = if robot.rand() < 0.5 { -1.0 } else { 1.0 };
+                let way = robot.fight.next(muzzle, side, astray);
                 if let Ok(way) = Dir3::new(way) {
                     kit.fire(&mut commands, &feel, shots::What::RobotBolt, muzzle, way, filter);
                 }
@@ -393,6 +413,30 @@ mod tests {
         for to in [Vec3::new(0.0, 0.0, -10.0), Vec3::new(5.0, 2.0, -5.0), Vec3::new(-6.0, -1.0, -3.0)] {
             let points = Quat::from_scaled_axis(fight.turn(hangs, to)) * hangs.normalize();
             assert!(points.angle_between(to) < 0.01, "{points} {to}");
+        }
+    }
+
+    #[test]
+    fn the_first_after_waking_and_every_second_go_past() {
+        let muzzle = Vec3::new(0.0, 1.4, 0.0);
+        for at in [Vec3::new(2.0, 1.0, 0.5), Vec3::new(-9.0, 1.2, 4.0), Vec3::new(0.0, 3.0, -30.0)] {
+            let mut fight = Fight { at, ..default() };
+            fight.struck();
+            let mut past = |fight: &mut Fight, side| {
+                let way = fight.next(muzzle, side, Vec3::ZERO).normalize();
+                (at - muzzle).reject_from_normalized(way).length()
+            };
+            for side in [-1.0, 1.0, 1.0] {
+                let far = past(&mut fight, side);
+                assert!((0.6..1.5).contains(&far), "{far} m past, heard and seen but not felt");
+                assert!(past(&mut fight, side) < 0.01);
+            }
+            // Struck again while it is awake, it does not begin anew; calmed down and woken, it does.
+            fight.struck();
+            assert_eq!(fight.shots, 6);
+            fight.angry = 0.0;
+            fight.struck();
+            assert_eq!(fight.shots, 0);
         }
     }
 

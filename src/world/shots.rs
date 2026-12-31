@@ -105,7 +105,7 @@ pub const SHOTS: [Shot; 3] = [Shot {
     speed: (22.0, "robots.bolt"),
     falls: 0.0,
     far: 40.0,
-    harm: (14.0, "robots.harm"),
+    harm: (10.0, "robots.harm"),
     kind: Kind::Shot,
     by: By::Robot,
     // It knocks a bottle down and breaks no barrel.
