@@ -10,6 +10,7 @@ use super::layers::Layer;
 use super::merge::Alone;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::ship::{self, Cabin, FAR_OUT, PILOT};
+use super::ship_lights::Nozzle;
 use super::skim::{Feel, Ride, Sledge};
 use super::water::Sea;
 use super::{Dust, Spray};
@@ -54,6 +55,16 @@ struct Skimmer {
     outside: bool,
     shaken: f32,
     puff: f32,
+}
+
+/// Where her engine blows from, and how wide.
+const MOUTH: Vec3 = Vec3::new(0.0, 0.98, 2.42);
+const MOUTH_WIDE: f32 = 0.20;
+
+/// How hard her engine blows: a glow as she hovers, more with the gas and the faster she goes, most with the burner.
+fn blows(gas: f32, burner: bool, pace: f32) -> f32 {
+    let (gas, fast) = (gas.clamp(0.0, 1.0), (pace / 38.0).clamp(0.0, 1.0));
+    0.45 * fast + gas * (0.20 + 0.20 * fast) + if burner { 0.45 * gas } else { 0.0 }
 }
 
 /// Turns with the way she is steered.
@@ -156,6 +167,7 @@ fn launch(
                 put(&rod, &dark, bar(Vec3::new(0.30 * side, 0.04, 0.9), Vec3::new(0.18 * side, 0.30, 0.9), 0.02));
                 put(&ball, &dark, egg(0.46 * side, 0.36, 0.05, 0.13, 0.03, 0.45));
             }
+            on.spawn((Nozzle { wide: MOUTH_WIDE, ..default() }, Transform::from_translation(MOUTH).with_rotation(Quat::from_rotation_y(std::f32::consts::PI))));
             // The handlebar turns about its post.
             on.spawn((Bar, Transform::from_translation(POST), Visibility::default())).with_children(|bars| {
                 for (paint, from, to, thick) in [
@@ -256,8 +268,8 @@ fn ride(
     space: SpatialQuery,
     sea: Sea,
     player: Single<(Entity, &mut Motion, &mut MoveMode), With<Player>>,
-    mut hers: Query<(&mut Skimmer, &mut Transform)>,
-    mut bars: Query<&mut Transform, (With<Bar>, Without<Skimmer>)>,
+    mut hers: Query<(Entity, &mut Skimmer, &mut Transform)>,
+    (mut bars, mut nozzles): (Query<&mut Transform, (With<Bar>, Without<Skimmer>)>, Query<(&mut Nozzle, &ChildOf)>),
     mut shifts: MessageReader<super::origin::Shifted>,
     (mut dusts, mut sprays, mut ui): (MessageWriter<Dust>, MessageWriter<Spray>, MessageWriter<ToUi>),
 ) {
@@ -266,7 +278,7 @@ fn ride(
     let dt = time.delta_secs();
     let feel = numbers(feel.as_deref());
     let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
-    for (mut her, mut at) in &mut hers {
+    for (hull, mut her, mut at) in &mut hers {
         let her = &mut *her;
         her.sledge.pos -= off;
         her.home.0 -= off;
@@ -345,6 +357,12 @@ fn ride(
             } else {
                 dusts.write(Dust { at: low, push: back * 0.6, wide: 0.6, puffs: 1 });
             }
+        }
+        for (mut nozzle, _) in nozzles.iter_mut().filter(|n| n.1.parent() == hull) {
+            let push = blows(go.gas, go.burn, her.sledge.vel.length());
+            let push = nozzle.push + (push - nozzle.push) * (1.0 - (-6.0 * dt).exp());
+            // From behind one looks over it: never as far as the eye.
+            nozzle.set_if_neq(Nozzle { wide: MOUTH_WIDE, power: her.sledge.power, push, long: 0.25 + 1.15 * push });
         }
         at.translation = her.sledge.pos;
         at.rotation = turn;
@@ -454,6 +472,14 @@ mod tests {
         starts(ride);
         starts(view);
         starts(change_view);
+    }
+
+    #[test]
+    fn her_engine_blows_harder_the_faster_she_goes() {
+        assert_eq!(blows(0.0, false, 0.0), 0.0);
+        let faster: Vec<f32> = [0.0, 8.0, 16.0, 25.0].map(|v| blows(1.0, false, v)).to_vec();
+        assert!(faster.windows(2).all(|w| w[0] < w[1]) && faster[3] < blows(1.0, true, 25.0), "{faster:?}");
+        assert!(blows(-1.0, true, 10.0) < blows(1.0, false, 10.0));
     }
 
     #[test]
