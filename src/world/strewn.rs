@@ -49,6 +49,19 @@ fn gentle() -> f32 {
     0.6
 }
 
+/// Single bushes and stones on the open slopes, a few dozen to a hillside (note 54): from afar such a slope was one smear of paint, with
+/// nothing on it to tell how large it is. Large ones, for a thing is drawn as far off as it is large. Not in the woods that have a floor of
+/// their own, and not low down, where people live and walk.
+pub fn on_the_slopes(rules: &[Rule]) -> Vec<Rule> {
+    // Where the common bushes are kept out, these are too.
+    let Some(bush) = rules.iter().find(|r| r.kind == "bush") else { return vec![] };
+    let rule = |kind: &str| Rule { kind: kind.into(), on: [0.0, 1.0, 0.0], high: [12.0, 90.0], least_steep: 0.10, within: None, ..bush.clone() };
+    vec![
+        Rule { apart: 6.0, share: 0.24, steep: 0.8, size: [0.9, 1.9], groves: 45.0, ..rule("bush") },
+        Rule { apart: 10.0, share: 0.28, steep: 0.9, size: [0.6, 1.9], sunk: 0.28, groves: 60.0, ..rule("boulder") },
+    ]
+}
+
 /// The ground at one spot.
 #[derive(Clone, Copy, Debug)]
 pub struct Spot {
@@ -203,6 +216,20 @@ mod tests {
 
     fn pines() -> Rule {
         Rule { kind: "pine".into(), apart: 4.5, share: 1.0, on: [0.0, 1.0, 0.0], high: [2.0, 60.0], steep: 0.6, least_steep: 0.0, size: [0.75, 1.3], sunk: 0.0, groves: 0.0, within: None, without: vec![] }
+    }
+
+    #[test]
+    fn a_hillside_gets_a_few_dozen_bushes_and_stones_and_the_rest_stays_where_it_was() {
+        let area: crate::area::AreaDef = serde_json::from_str(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/areas/island/area.json")).unwrap()).unwrap();
+        let slope = |_: Vec2| Spot { high: 40.0, up: Vec3::new(0.35, 1.0, 0.0).normalize(), cover: [0.0, 1.0, 0.0] };
+        let before = strewn(&area.strewn, IVec2::new(0, 512), 256, slope);
+        let rules: Vec<Rule> = area.strewn.iter().cloned().chain(on_the_slopes(&area.strewn)).collect();
+        let after = strewn(&rules, IVec2::new(0, 512), 256, slope);
+        assert_eq!(after[..before.len()], before[..]);
+        let new = &after[before.len()..];
+        let count = |kind: &str| new.iter().filter(|s| rules[s.rule].kind == kind).count();
+        // On six and a half hectares.
+        assert!((60..350).contains(&count("bush")) && (20..160).contains(&count("boulder")), "{} bushes, {} stones", count("bush"), count("boulder"));
     }
 
     #[test]

@@ -33,15 +33,15 @@ pub struct Sieve {
     holes: usize,
     /// The same, where it is left out on purpose and there is a floor below.
     cut: usize,
-    /// How many of the walkers began on ground that a place brought along.
-    own: usize,
+    /// On ground that a place brought along: how many walkers began there, and how many places were taken.
+    own: [usize; 2],
 }
 
 pub fn wanted() -> Option<Sieve> {
     let every: f32 = std::env::var("MINDTIDE_SIEVE").ok()?.parse().expect("MINDTIDE_SIEVE is a distance in metres");
     // One that was stopped goes on where it was: the number of its last line of squares.
     let from = std::env::var("MINDTIDE_SIEVE_FROM").map_or(0, |n| n.parse().expect("MINDTIDE_SIEVE_FROM is a number of squares"));
-    Some(Sieve { every, squares: vec![], at: from, ready: 0, waited: 0, count: [0; 4], holes: 0, own: 0, cut: 0 })
+    Some(Sieve { every, squares: vec![], at: from, ready: 0, waited: 0, count: [0; 4], holes: 0, own: [0; 2], cut: 0 })
 }
 
 #[derive(Resource)]
@@ -139,8 +139,7 @@ pub fn sift(mut sieve: ResMut<Sieve>, area: Res<CurrentArea>, firm: Firm, query:
     let Some(&middle) = sieve.squares.get(sieve.at) else {
         let [walked, blocked, fell, late] = sieve.count;
         println!("{} places are left out of the land for the well or a cave, with a floor below", sieve.cut);
-        println!("{} of them began on the ground of a place set into the land", sieve.own);
-        println!("SIEVE {walked} walkers, {fell} fell through; {blocked} places were taken, {late} squares never came, {} holes", sieve.holes);
+        println!("SIEVE {walked} walkers, {fell} fell through; {blocked} places were taken, {late} squares never came, {} holes; on ground that a place brought along {} walkers, {} places taken", sieve.holes, sieve.own[0], sieve.own[1]);
         exit.write(if fell == 0 && late == 0 && sieve.holes == 0 { AppExit::Success } else { AppExit::error() });
         return;
     };
@@ -186,10 +185,11 @@ pub fn sift(mut sieve: ResMut<Sieve>, area: Res<CurrentArea>, firm: Firm, query:
         let mut m = Motion::standing_at(start + Vec3::Y * 0.08);
         if !space.shape_intersections(&shape, m.pos + Vec3::Y * 0.05, Quat::IDENTITY, &filter).is_empty() {
             sieve.count[1] += 1;
+            sieve.own[1] += !firm.tiled(from) as usize;
             continue;
         }
         sieve.count[0] += 1;
-        sieve.own += !firm.tiled(from) as usize;
+        sieve.own[0] += !firm.tiled(from) as usize;
         let turn = dice(p, 0.0) * std::f32::consts::TAU;
         let wish = Vec3::new(turn.cos(), 0.0, turn.sin()) * if dice(p, 1.0) < 0.7 { 8.4 } else { 4.6 };
         let leaps = dice(p, 2.0) < 0.5;
