@@ -665,6 +665,12 @@ impl Firm<'_, '_> {
         land.spot(self.plans.get(&land.plan)?, &self.raws, at.xz() + origin).map(|s| s.high)
     }
 
+    /// How much sand, turf and rock the land has right there, if that part of it is loaded.
+    pub fn cover(&self, at: Vec3) -> Option<[f32; 3]> {
+        let (land, origin) = (self.land.as_ref()?, self.origin.0.as_vec2());
+        land.spot(self.plans.get(&land.plan)?, &self.raws, at.xz() + origin).map(|s| s.cover)
+    }
+
     /// Whether the land is left out there on purpose, for the mouth of a cave or the well.
     pub fn cut(&self, at: Vec3) -> bool {
         let (Some(land), Some(area)) = (&self.land, &self.area) else { return false };
