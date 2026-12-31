@@ -9,7 +9,7 @@ use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
-use bevy::platform::collections::HashMap;
+use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 
 use super::painted::Painted;
@@ -17,8 +17,11 @@ use crate::player::PlayerCamera;
 
 /// Metres along the side of a square.
 const SQUARE: f32 = 4.0;
-/// Beyond this an edge is thinner than a pixel or two.
-const EDGES: f32 = 14.0;
+/// Beyond this an edge is thinner than a pixel or two. The roofs are 15 m long: who stands on one sees every edge of it (note 139).
+const EDGES: f32 = 24.0;
+/// So much thicker are the slabs along the ridge than they were modelled: the tails of the topmost slates lift by up to
+/// 5 cm, and came through them in ragged bits (note 139).
+const RIDGE_UP: f32 = 0.024;
 /// Metres the eye may be under a slope and still get it: who stands below the eaves
 /// sees the ends of the lowest slates.
 const UNDER: f32 = 1.3;
@@ -54,10 +57,11 @@ struct Square {
 }
 
 fn cut(slates: &Mesh) -> Option<Vec<Square>> {
-    let at = slates.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
+    let mut at = slates.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.to_vec();
     let up = slates.attribute(Mesh::ATTRIBUTE_NORMAL)?.as_float3()?;
     let VertexAttributeValues::Float32x2(uv) = slates.attribute(Mesh::ATTRIBUTE_UV_0)? else { return None };
     let corners: Vec<usize> = slates.indices()?.iter().collect();
+    raise_ridge(&mut at, uv, &corners);
     // Which way each slate lies is told by its top, and its edges come after it: a slate's
     // own number is the first of its two UVs.
     let mut squares: HashMap<(i32, i32, bool, bool), (Square, HashMap<usize, u32>)> = default();
@@ -88,6 +92,21 @@ fn cut(slates: &Mesh) -> Option<Vec<Square>> {
     Some(squares.into_values().map(|s| s.0).filter(|s| !s.tops.is_empty()).collect())
 }
 
+/// The upper side of the slabs along the ridge goes up, and with it the upper rim of their edges; what they lie on stays.
+/// Their tops alone have the same second number at every corner: `lay_slates`.
+fn raise_ridge(at: &mut [[f32; 3]], uv: &[[f32; 2]], corners: &[usize]) {
+    let bits = |p: [f32; 3]| p.map(f32::to_bits);
+    let slab = |t: &&[usize]| t.iter().all(|i| (uv[*i][1] - 0.2).abs() < 0.002);
+    let tops: HashSet<[u32; 3]> = corners.chunks_exact(3).filter(slab).flatten().map(|i| bits(at[*i])).collect();
+    // By its number too, or a slate that happens to touch one would be pulled along.
+    let slabs: HashSet<u32> = corners.chunks_exact(3).filter(slab).flatten().map(|i| uv[*i][0].to_bits()).collect();
+    for (p, uv) in at.iter_mut().zip(uv) {
+        if slabs.contains(&uv[0].to_bits()) && tops.contains(&bits(*p)) {
+            p[1] += RIDGE_UP;
+        }
+    }
+}
+
 /// Put the squares in the place of the slates that `part` was.
 pub fn lay(commands: &mut Commands, meshes: &mut Assets<Mesh>, part: Entity, mesh: &Handle<Mesh>, paint: &Handle<Painted>) {
     let Some(squares) = meshes.get(mesh).and_then(cut) else {
@@ -116,6 +135,16 @@ pub fn lay(commands: &mut Commands, meshes: &mut Assets<Mesh>, part: Entity, mes
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slab_of_the_ridge_gets_thicker_and_a_slate_stays() {
+        // A slab's top, its edge down from it, and a slate that touches it.
+        let mut at = vec![[0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 1.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.9, 0.0], [0.0, 1.0, 0.0], [1.0, 0.8, 0.0], [0.0, 0.8, 1.0]];
+        let uv = [[30.1, 0.2], [30.1, 0.2], [30.1, 0.2], [30.1, 1.0], [30.1, 1.0], [30.1, 1.0], [30.7, 0.2], [30.7, 0.05], [30.7, 0.1]];
+        raise_ridge(&mut at, &uv, &(0..9).collect::<Vec<_>>());
+        let high: Vec<bool> = at.iter().map(|p| p[1] > 1.01).collect();
+        assert_eq!(high, [true, true, true, true, true, false, false, false, false]);
+    }
 
     #[test]
     fn a_slate_keeps_its_edges_and_two_slopes_part() {
