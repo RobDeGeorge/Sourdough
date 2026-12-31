@@ -33,6 +33,7 @@ struct Air {
     weather: vec4<f32>,                // how wet the rain has made everything, how hard it rains, how many times as hard as usual it blows, how much fog
     dry: array<vec4<f32>, 12>,         // what lies dry under a roof: middle and half its size; floor, ceiling, which way it is turned
     heaven: vec4<f32>,                 // the richer sky: x 1 if it is on, y what sort of evening it is, 0 clear and golden to 1 rose and violet
+                                       // z how much rose the land takes from the dawn, w the frost on what is low (`low_frost`)
     hall: array<vec4<f32>, 2>,         // the laboratory's hall in the world: its middle, w 1 if it lights what is in it; half its size x and z, cos and sin of its turn
     tent: array<vec4<f32>, 2>,         // the tent's hall, in places of the land: its least corner, w 1 if there is one; its largest
 }
@@ -177,7 +178,9 @@ fn sky_with(dir: vec3<f32>, bands: f32) -> vec3<f32> {
 fn sky_light(n: vec3<f32>) -> vec3<f32> {
     let up = n.y * 0.5 + 0.5;
     // Whatever the moon does not reach still has the whole blue dome over it.
-    let above = mix(air.sky[1].rgb, air.sky[2].rgb, 0.5) * 1.25 + air.sky[2].rgb * 1.5;
+    var above = mix(air.sky[1].rgb, air.sky[2].rgb, 0.5) * 1.25 + air.sky[2].rgb * 1.5;
+    // At dawn half the sky is rose, and the land has some of it. A little brighter too: without its frost the meadow was nearly black at six.
+    if air.heaven.z > 0.0 { above = mix(above, vec3<f32>(1.55, 0.86, 1.10) * dot(above, vec3<f32>(0.2126, 0.7152, 0.0722)), air.heaven.z) * (1.0 + 0.7 * air.heaven.z); }
     var c = mix(air.ground.rgb, above, up);
     // The bright horizon out to sea reaches whatever faces it.
     c += air.sky[0].rgb * 0.55 * pow(clamp(-n.z * air.hour.x * air.sun.w * 0.6 + 0.4, 0.0, 1.0), 2.0) * (1.0 - abs(n.y) * 0.5);

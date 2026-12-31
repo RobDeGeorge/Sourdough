@@ -1689,10 +1689,15 @@ fn hash_step(x: f32) -> f32 {
 }
 
 // Frost lies on what looks up at the sky, in grains when seen from close by.
-// Sunlit sides lose it first.
+// Sunlit sides lose it first. With the switch `low_frost` it is as in `reference/mine/frosty-yard`: all of it on low
+// herbs (`rimed`), white along the rims with green between, and a quarter on the turf and whatever else has some.
 fn frosted(c: vec3<f32>, drawn: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32> {
-    let cold = air.moon_color.w;
-    if cold <= 0.0 { return c; }
+    return rimed(c, drawn, n, thick, select(1.0, 0.25, air.heaven.w > 0.0));
+}
+
+fn rimed(c: vec3<f32>, drawn: vec3<f32>, n: vec3<f32>, thick: f32, share: f32) -> vec3<f32> {
+    let cold = max(air.moon_color.w, air.heaven.w);
+    if cold <= 0.0 || thick <= 0.0 { return c; }
     let p = placed(drawn);
     let near = 1.0 - smoothstep(0.8, 3.5, distance(drawn, view.world_position.xyz));
     let lie = p.xz + p.y * vec2<f32>(0.6, -0.8);
@@ -1700,7 +1705,7 @@ fn frosted(c: vec3<f32>, drawn: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32
     let sun = smoothstep(0.02, 0.12, air.sun.y) * max(dot(n, air.sun.xyz), 0.0);
     let left = clamp(cold * 1.3 - sun * 0.9 - 0.15, 0.0, 1.0);
     let patches = 0.75 + 0.5 * noise2(p.xz * 1.3);
-    return mix(c, vec3<f32>(0.60, 0.68, 0.78), clamp(left * thick * patches * mix(0.62, grains, near), 0.0, 0.85));
+    return mix(c, vec3<f32>(0.60, 0.68, 0.78), clamp(left * thick * patches * mix(0.62, grains, near), 0.0, 0.85) * share);
 }
 
 @fragment
@@ -1811,7 +1816,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     c *= mix(vec3<f32>(0.90, 1.0, 1.12), vec3<f32>(1.16, 1.02, 0.80), max(n.y, 0.0));
                     c *= vec3<f32>(1.05, 1.02, 0.74);
                     if n.y < 0.0 { c = vec3<f32>(0.075, 0.048, 0.030); }
-                    pbr.material.base_color = vec4<f32>(frosted(c, p, in.world_normal, 0.5), 1.0);
+                    pbr.material.base_color = vec4<f32>(frosted(c, p, in.world_normal, select(0.5, 0.0, air.heaven.w > 0.0)), 1.0); // no crown of a tree: it freezes at the ground
                     pbr.material.perceptual_roughness = 0.75;
                     pbr.material.reflectance = vec3<f32>(0.2);
                     // Lit as part of its cloud, whichever side of the leaf this is.
@@ -1971,7 +1976,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     tint = surface.path.rgb;
                 }
             }
-            pbr.material.base_color = vec4<f32>(frosted(c * tint, p, pbr.N, rime), 1.0);
+            pbr.material.base_color = vec4<f32>(rimed(c * tint, p, pbr.N, rime, 1.0), 1.0);
             pbr.material.perceptual_roughness = 0.6;
             pbr.material.reflectance = vec3<f32>(0.3);
             open = vec3<f32>(0.35 + 0.65 * in.color.r);

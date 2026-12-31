@@ -367,6 +367,16 @@ impl Now {
         between(self.hour, 3.6, 8.1, 1.5)
     }
 
+    /// The same on low things alone, as in the photographs: it begins to melt at a quarter past seven, and by eight there is none.
+    fn low_frost(&self) -> f32 {
+        between(self.hour, 3.6, 8.0, 0.75)
+    }
+
+    /// How much of the rose of dawn the land takes; under a closed sky none.
+    fn rose(&self) -> f32 {
+        0.42 * between(self.hour, 4.9, 7.8, 1.1) * (1.0 - self.weather.grey).clamp(0.0, 1.0)
+    }
+
     pub fn dark(&self) -> f32 {
         between(self.hour, 18.6, 6.0, 0.7)
     }
@@ -507,6 +517,11 @@ pub(super) fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &
     air.sky[2].w = further.0;
     air.sky[4].w = f32::from(tussocks.0);
     air.heaven = Vec4::new(f32::from(rich.0), mood(now.day, now.hour, &now.weather), 0.0, 0.0);
+    if rich.1 {
+        (air.heaven.z, air.heaven.w) = (now.rose(), now.low_frost());
+        // Never both.
+        air.moon_color.w = 0.0;
+    }
     // Both in one number: `cellar_says` in air.wesl.
     air.house_up.w = cellar.0 + 16.0 * f32::from(unspared.0);
     air.tent = cellar.1;
@@ -648,6 +663,14 @@ mod tests {
         app.update();
         let came = app.world().resource::<Came>().0.id();
         assert_eq!(app.world().resource::<Assets<Painted>>().get(came).unwrap().extension.air.sun, noon.sun);
+    }
+
+    #[test]
+    fn frost_is_gone_by_eight_and_rose_belongs_to_dawn() {
+        let frost = |h| between(h, 3.6, 8.0, 0.75);
+        assert!(frost(6.0) == 1.0 && frost(7.0) == 1.0 && (0.2..0.8).contains(&frost(7.6)) && frost(8.0) == 0.0 && frost(19.0) == 0.0);
+        let rose = |h| between(h, 4.9, 7.8, 1.1);
+        assert!(rose(6.2) > 0.9 && rose(8.0) == 0.0 && rose(4.0) == 0.0);
     }
 
     #[test]
