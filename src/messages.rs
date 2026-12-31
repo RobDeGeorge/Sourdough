@@ -58,6 +58,8 @@ pub enum ToGame {
     TidyUp,
     /// Everything broken is whole again.
     Mend,
+    /// All robots shoot, or only one that was struck.
+    Robots { fight: bool },
     /// Whatever is so near and can break does: for the walks and for trying it out.
     Break {
         within: f32,

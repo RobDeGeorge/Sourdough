@@ -11,7 +11,7 @@ use crate::area::{CurrentArea, InArea};
 use crate::dev::{DevList, Tool};
 use crate::feel::Feel;
 use crate::health::{Down, Harm, Health, Kind};
-use crate::messages::ToUi;
+use crate::messages::{ToGame, ToUi};
 use crate::player::motion::Motion;
 use crate::player::{MoveMode, Player, PlayerCamera};
 use crate::state::AppState;
@@ -196,8 +196,15 @@ pub(super) fn plugin(app: &mut App) {
             )]
         })
         .add_systems(OnEnter(AppState::Building), kit)
+        .add_systems(Update, asked)
         .add_systems(Update, (arm, fly).run_if(in_state(AppState::Playing)).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Kit>))
         .add_systems(FixedUpdate, fight.after(super::hit).before(super::step).run_if(in_state(AppState::Playing)).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Kit>));
+}
+
+fn asked(mut asks: MessageReader<ToGame>, mut rising: ResMut<Rising>) {
+    if let Some(fight) = asks.read().filter_map(|a| if let ToGame::Robots { fight } = a { Some(*fight) } else { None }).last() {
+        rising.0 = fight;
+    }
 }
 
 fn kit(mut commands: Commands, area: Res<CurrentArea>, mut meshes: ResMut<Assets<Mesh>>, mut looks: ResMut<Assets<StandardMaterial>>, mut painted: ResMut<Assets<Painted>>) {
