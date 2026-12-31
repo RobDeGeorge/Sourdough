@@ -32,7 +32,8 @@ jobs:
       - shell: bash
         run: |
           set -o pipefail
-          time cargo test --locked --features autotest --no-fail-fast 2>&1 | tee out.txt
+          time cargo test --release --locked what_a_person_costs -- --ignored --nocapture 2>&1 | tee out.txt
+          exit 1  # only so that the numbers come home as notes
       # The names of what failed as notes on the run: these can be read without signing in.
       - if: failure()
         shell: bash
@@ -41,6 +42,7 @@ jobs:
           [ -f out.txt ] || exit 0
           say() { python3 -c 'import sys; t=sys.stdin.read()[:3500]; t and print("::error::"+t.replace("%","%25").replace("\r","").replace("\n","%0A"))'; }
           grep -E '^test .*FAILED|^test result' out.txt | say
+          grep -iE 'pose|person|bones|µs|us ' out.txt | tail -40 | say
           grep -A12 -E '^error' out.txt | head -80 | say
           grep -A4 -E "panicked at" out.txt | head -80 | say
           true
