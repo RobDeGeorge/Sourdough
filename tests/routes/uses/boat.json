@@ -1,0 +1,24 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "row round to the beach",
+   "to": [
+    0.45,
+    -13.4
+   ],
+   "from": [
+    -0.6,
+    1.2,
+    -11.0
+   ],
+   "expect": "reach",
+   "row": [
+    [
+     4,
+     -22
+    ]
+   ]
+  }
+ ]
+}
