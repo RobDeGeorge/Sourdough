@@ -19,7 +19,7 @@ use super::bones::{Bare, Hold, drawn};
 use super::contact::Soles;
 use super::faces::{FEELINGS, Face, Shapes, babble};
 use super::cave::Hollow;
-use super::gait::{Gait, LEGS, Moment};
+use super::gait::{Gait, LEGS, Moment, side};
 use super::gloves::{Wears, Wrists};
 use super::lights::{OTHERS, OWN_EYE, SHADOW_ONLY};
 use super::painted::{Painted, dressed};
@@ -32,10 +32,33 @@ use crate::messages::ToGame;
 use crate::player::motion::{HALF_HEIGHT, LOOSE, Motion};
 use crate::player::moves::Moves;
 use super::water::Sea;
+use crate::player::outside::Outside;
 use crate::player::swim::Swim;
 use crate::player::{CameraSystems, MoveMode, Outlook, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::Switches;
+
+/// How far whatever is worn stands out before the middle of the thigh, a third of the way from the knee to the hip: there the hand of
+/// whoever squats rests. As it was made, standing; the mean of both legs.
+fn lap(pieces: &[Piece], made: &Places) -> f32 {
+    let mut front = [0.0f32; 2];
+    for piece in pieces.iter().filter(|p| p.hand.is_none() && !p.head) {
+        let Some(points) = piece.mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) else { continue };
+        for (leg, front) in front.iter_mut().enumerate() {
+            let (hip, knee) = (made[LEGS[leg][1]], made[LEGS[leg][3]]);
+            for p in points {
+                let up = (p[1] - knee.y) / (hip.y - knee.y);
+                let axis = knee.lerp(hip, up);
+                if (0.22..0.40).contains(&up) && (p[0] - axis.x).abs() < 0.03 {
+                    *front = front.max(axis.z - p[2]);
+                }
+            }
+        }
+    }
+    let lap = (front[0] + front[1]) * 0.5;
+    // Nobody's thigh is thinner or thicker than that: then the mesh is not one.
+    if (0.04..0.16).contains(&lap) { lap } else { 0.08 }
+}
 
 /// The ground is looked for from this far above the soles to that far below.
 const OVER: f32 = 0.55;
@@ -95,6 +118,8 @@ pub struct Shown {
     pub whole: bool,
     /// One's own arms are there now.
     pub arms: bool,
+    /// How thick the thigh is where a hand rests, trousers and all.
+    pub lap: f32,
 }
 
 /// Until all of it can be drawn it stands so far under the ground: only what is drawn is made ready to be drawn.
@@ -136,6 +161,22 @@ pub struct Trod {
     pub stroke: f32,
 }
 
+/// Heel or toes of one's own foot have come down, in the picture in which they are drawn there. `hearing.rs` may sound it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Touch {
+    /// Left 0, right 1.
+    pub foot: usize,
+    /// Else the heel.
+    pub toe: bool,
+    /// Under the ankle, on the ground.
+    pub at: Vec3,
+    /// 0 to 1: by the pace, and out of a leap by how fast one fell.
+    pub hard: f32,
+    /// It comes out of a leap: both feet at once, or whoever runs on, the first that touches.
+    pub landed: bool,
+    pub pace: f32,
+}
+
 pub struct BodyPlugin;
 
 impl Plugin for BodyPlugin {
@@ -143,7 +184,7 @@ impl Plugin for BodyPlugin {
         if let Some(shapes) = Shapes::read() {
             app.insert_resource(shapes);
         }
-        app.init_resource::<Own>().init_resource::<Shown>().init_resource::<Trod>().add_systems(
+        app.add_message::<Touch>().init_resource::<Own>().init_resource::<Shown>().init_resource::<Trod>().add_systems(
             Update,
             (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.after(CameraSystems).after(Wears), (eye_sees, is_where_the_hips_are), in_the_dark).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
@@ -175,7 +216,7 @@ fn hang(
             commands.entity(e).insert(Old);
         }
     }
-    *shown = Shown { whole: false, arms: on && shown.arms };
+    *shown = Shown { whole: false, arms: on && shown.arms, lap: shown.lap };
     if !on {
         return;
     }
@@ -185,6 +226,9 @@ fn hang(
     let bind = binds.add(bare.as_ref().map_or_else(|| figure.joints.iter().map(|at| Mat4::from_translation(-*at)).collect::<Vec<_>>(), |b| b.frame.binds()));
     let neck = bare.as_ref().map_or(figure.joints[NECK], |b| b.frame.neck_made());
     let worn = bare.as_ref().map(|b| b.worn(&figure, 0));
+    let made = bare.as_ref().map_or(&figure.joints, |b| &b.frame.places);
+    shown.lap = lap(worn.as_ref().unwrap_or(&figure.pieces), made);
+    debug!("the thigh with trousers is {:.1} cm thick to the front", shown.lap * 100.0);
     let begins: Vec<f32> = std::iter::once(0.0).chain(bare.iter().flat_map(|b| b.far.iter().map(|f| f.0))).collect();
     for piece in worn.as_ref().unwrap_or(&figure.pieces) {
         let paint = dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint.clone(), &area);
@@ -296,9 +340,9 @@ fn shut_in(inside: f32) -> f32 {
 }
 
 /// One's own eye has its own body before it, and an eye that is somewhere else the whole of it.
-fn eye_sees(outlook: Res<Outlook>, camera: Single<(Entity, Option<&RenderLayers>), With<PlayerCamera>>, mut commands: Commands) {
+fn eye_sees(outlook: Res<Outlook>, outside: Res<Outside>, camera: Single<(Entity, Option<&RenderLayers>), With<PlayerCamera>>, mut commands: Commands) {
     let (eye, layers) = *camera;
-    let (sees, not) = if outlook.behind > BEHIND || asked().is_some_and(|a| a[0] > 0.0) { (OTHERS, OWN_EYE) } else { (OWN_EYE, OTHERS) };
+    let (sees, not) = if outlook.behind.max(outside.off) >= BEHIND || asked().is_some_and(|a| a[0] > 0.0) { (OTHERS, OWN_EYE) } else { (OWN_EYE, OTHERS) };
     let now = layers.cloned().unwrap_or_default();
     if !now.intersects(&RenderLayers::layer(sees)) || now.intersects(&RenderLayers::layer(not)) {
         commands.entity(eye).insert(now.with(sees).without(not));
@@ -367,7 +411,7 @@ fn stand(
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
     (mut own, mut shown, wrists, mut trod): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>),
     (sitting, aboard, grips, cabin, ladder, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>),
-    (shapes, mut told, mut soles): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>),
+    (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
     (mut flesh, old): (Query<(&mut Visibility, Option<&Hand>, Has<Old>), With<Flesh>>, Query<(), (With<Flesh>, With<Old>)>),
 ) {
@@ -376,14 +420,15 @@ fn stand(
     let seen = match mode {
         MoveMode::Walk | MoveMode::Sit | MoveMode::Ride => true,
         MoveMode::Row => boat.is_some(),
-        MoveMode::Fly => false,
+        MoveMode::Fly | MoveMode::Barrel => false,
     };
     let there = !flesh.is_empty();
     // One does not work with one glove.
-    let gloved = matches!(wrists.0, [None, Some(_)]);
+    let gloved = matches!(wrists.0, [None, Some(_)]) && !wrists.1[1];
     let hands = [0, 1].map(|side| match mode {
         MoveMode::Row if grips.0[side].is_some() => CLOSED,
         MoveMode::Ride => CLOSED,
+        _ if wrists.1[side] => CLOSED,
         _ if gloved && side == 0 => GLOVED,
         _ => OPEN,
     });
@@ -432,7 +477,7 @@ fn stand(
             let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(PILOT) } else { eye };
             let hands = cabin.hands.map(|h| Some(cabin.frame.transform_point(h + Vec3::new(0.0, 0.03, 0.085))));
             let mut plan = postures::aboard(cabin.frame, mirrored(IN_SHIP), hands, 0.3, eye);
-            plan.handles = cabin.hands.map(|h| Some((cabin.frame.transform_point(h), cabin.frame.rotation * Vec3::Y)));
+            plan.handles = [0, 1].map(|i| Some((cabin.frame.transform_point(cabin.hands[i]), cabin.frame.rotation * cabin.thumbs[i])));
             (4, eye, Some(plan))
         }
         (_, Swim::Yes { .. }) => {
@@ -451,14 +496,19 @@ fn stand(
         }
         _ => (0, eye, None),
     };
+    let edge = moves.edge().filter(|_| plan.is_none() && switches.on("hands_climb"));
     // Whoever swims has a plan too, and nothing in their hands.
     for (side, (held, holds)) in own.held.iter_mut().zip(wrists.0).enumerate() {
         let is = |yes: bool| if yes { 1.0 } else { 0.0 };
         let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
         // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
-        let to = Hold { bound: is(holds.is_some() || plan.is_some() && manner != 5), grip: is(round), flat: is(matches!(manner, 5 | 6)).max(0.6 * is(manner == 1)), ..default() };
+        let to = Hold { bound: is(holds.is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]), flat: is(matches!(manner, 5 | 6) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ..default() };
         held.towards(to, 1.0 - (-10.0 * dt).exp());
     }
+    let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(edge.map(|(at, way)| {
+        // Flat on it, a little apart; the wrist is behind the hand.
+        at + Quat::from_rotation_y((-way.x).atan2(-way.z)) * Vec3::X * side(arm) * 0.22 - way * 0.04 + Vec3::Y * 0.05
+    })));
     let pose = if let Some(mut plan) = plan {
         own.gait = Gait::default();
         trod.counts = false;
@@ -476,10 +526,18 @@ fn stand(
         }
         postures::lay(&plan, eye, look, rest, eyes)
     } else {
-        let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds: wrists.0, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
+        let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
         own.gait.real = switches.on("real_walk");
+        own.gait.lap = shown.lap;
         let pose = own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at));
         trod.counts = own.gait.real;
+        for (foot, parts) in own.gait.touched.iter().enumerate() {
+            for (part, hard) in parts.iter().enumerate() {
+                if let Some(hard) = *hard {
+                    touches.write(Touch { foot, toe: part == 1, at: own.gait.under(foot), hard, landed: own.gait.landed, pace: motion.vel.xz().length() });
+                }
+            }
+        }
         if let Some((foot, at)) = own.gait.trod {
             (trod.steps, trod.foot, trod.at) = (trod.steps.wrapping_add(1), foot, at);
         }
@@ -511,7 +569,7 @@ fn stand(
         }
         for (bone, mut at, old) in &mut bones {
             let Some(mut now) = carried.get(bone.0).copied() else { continue };
-            if (0..2).any(|side| bare.frame.hand(side) == bone.0 && wrists.0[side].is_some()) {
+            if (0..2).any(|side| bare.frame.hand(side) == bone.0 && wrists.0[side].is_some() && !wrists.1[side]) {
                 now.scale = Vec3::splat(0.001);
             }
             now.translation.y -= if shown.whole || old { 0.0 } else { AWAY };
@@ -523,7 +581,7 @@ fn stand(
         // Arms were made hanging: along them is up and down.
         let mut scale = Vec3::new(1.0, pose.long[bone.0], 1.0);
         // A glove that holds something is the hand then.
-        if HANDS.iter().zip(wrists.0).any(|(hand, holds)| *hand == bone.0 && holds.is_some()) {
+        if HANDS.iter().zip(wrists.0).zip(wrists.1).any(|((hand, holds), own)| *hand == bone.0 && holds.is_some() && !own) {
             scale = Vec3::splat(0.001);
         }
         *at = Transform { translation: pose.at[bone.0] - if shown.whole || old { Vec3::ZERO } else { Vec3::Y * AWAY }, rotation: pose.turn[bone.0], scale };
