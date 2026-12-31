@@ -157,7 +157,7 @@ for name, y in (("Poster_Island", MID + 3.1), ("Poster_Skimmer", MID - 2.6)):
     for lo, hi in (((X0, y - w / 2 - .06, z - h / 2 - .06), (X0 + .05, y - w / 2, z + h / 2 + .06)), ((X0, y + w / 2, z - h / 2 - .06), (X0 + .05, y + w / 2 + .06, z + h / 2 + .06)), ((X0, y - w / 2, z + h / 2), (X0 + .05, y + w / 2, z + h / 2 + .06)), ((X0, y - w / 2, z - h / 2 - .06), (X0 + .05, y + w / 2, z - h / 2))): back.box(lo, hi, BRASS)
     q = Part(name); q.quads([(X0 + .02, y + w / 2 * a, z + h / 2 * b) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [(0, 1, 2, 3)], POSTER); o = q.done(.25); posters[name] = o
     uv = o.data.uv_layers.new(name="UVMap")
-    for l in o.data.loops: c = o.data.vertices[l.vertex_index].co; uv.data[l.index].uv = (1 - (c.y - y + w / 2) / w, (c.z - z + h / 2) / h)
+    for l in o.data.loops: c = o.data.vertices[l.vertex_index].co; uv.data[l.index].uv = ((c.y - y + w / 2) / w, (c.z - z + h / 2) / h)
 back.done()
 win = Part("Cinema_Window"); win.quads([(X0 + .03, wy + .42 * a, wz + .30 * b) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [(0, 1, 2, 3)], WINDOW); win.done(99)
 beam = Part("Cinema_Beam"); near = [(X0 + .05, wy + .10 * a, wz + .06 * b) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; far = [(X1 - .16, MID + 3.6 * a, 2.35 + 2.025 * b) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
