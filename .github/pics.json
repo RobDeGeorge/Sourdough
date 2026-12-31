@@ -1,0 +1,72 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "7-smile-1m",
+   "beside": "mara",
+   "pos": [
+    0,
+    1.64,
+    -1.0
+   ],
+   "target": [
+    0,
+    1.5,
+    -0.05
+   ],
+   "hour": 12.5,
+   "feels": [
+    "smile",
+    1.0
+   ],
+   "film": 5.0,
+   "a_second": 6.0
+  },
+  {
+   "name": "8-smile-2m",
+   "beside": "mara",
+   "pos": [
+    0,
+    1.64,
+    -2.0
+   ],
+   "target": [
+    0,
+    1.5,
+    -0.05
+   ],
+   "hour": 12.5,
+   "feels": [
+    "smile",
+    1.0
+   ],
+   "film": 5.0,
+   "a_second": 6.0
+  },
+  {
+   "name": "9-lids",
+   "beside": "mara",
+   "pos": [
+    0,
+    1.64,
+    -0.6
+   ],
+   "target": [
+    0,
+    1.5,
+    -0.05
+   ],
+   "hour": 12.5,
+   "feels": [
+    "rest",
+    1.0
+   ],
+   "film": 8.0,
+   "a_second": 30.0
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "new_heads,lively_eyes"
+ }
+}
