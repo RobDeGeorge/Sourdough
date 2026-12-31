@@ -192,7 +192,7 @@ fn moving(_: &World) -> Vec<Tool> {
         ),
         Tool::button("Ship Back Home", "The ship back where she was built.", |w| say(w, ToGame::ShipHome)),
         Tool::button("Tidy Up", "Every loose thing back where it began.", |w| say(w, ToGame::TidyUp)),
-        Tool::button("Break What Is Near", "Barrels, crates, floats and mugs within 4 m go to pieces, if the switch things_break is on.", |w| say(w, ToGame::Break { within: 4.0 })),
+        Tool::button("Break What Is Near", "Barrels, crates, floats and mugs within 4 m go to pieces, if the switch things_break is on.", |w| say(w, ToGame::Break { within: 4.0, push: None })),
         Tool::button("Fell What Is Near", "Trees within 8 m break and fall away from you, if the switch trees_break is on. Redwoods and old oaks stand.", |w| say(w, ToGame::Fell { within: 8.0 })),
         Tool::button("Mend Everything", "Whatever is broken is whole again, and where it began.", |w| say(w, ToGame::Mend)),
         Tool::button("Build Mode", "Place, move and take away things. M does it too.", |w| {

@@ -28,12 +28,14 @@ mod memory;
 mod measure;
 mod messages;
 mod player;
+mod ready;
 mod recipes;
 #[cfg(test)]
 mod shaders;
 mod state;
 mod switches;
 mod ui;
+mod voice;
 mod world;
 
 use bevy::asset::AssetMetaCheck;
@@ -97,7 +99,7 @@ fn main() -> AppExit {
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        app.add_plugins((cores::CoresPlugin, journal::JournalPlugin, world::rounds::RoundsPlugin));
+        app.add_plugins((cores::CoresPlugin, ready::ReadyPlugin, journal::JournalPlugin, world::rounds::RoundsPlugin));
         if world::offscreen::asked() {
             app.add_plugins(world::offscreen::OffscreenPlugin);
         }
