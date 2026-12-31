@@ -12,7 +12,7 @@ use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, LOOSE, MOVABLE, Motion};
 use crate::player::outside::Outside;
-use crate::player::{MoveMode, PlayerCamera, PlayerIntent};
+use crate::player::{MoveMode, PlayerCamera, PlayerIntent, Stoop};
 use crate::state::AppState;
 use crate::switches::Switches;
 
@@ -199,6 +199,21 @@ pub struct Way {
 const SLIPS: f32 = 0.35;
 /// So far from the eyes one still sets a thing down; further off it is let go, as ever.
 const SETS_DOWN: f32 = 1.50;
+/// And so far along one's gaze one looks for a place: down on the ground is further off, but there one bends.
+const LOOKS: f32 = 2.3;
+/// The arms are long enough for what is as high as this above the soles; for lower things one bends at the knees, but not lower than
+/// one crouches, and not for a hand's breadth.
+const HANDS_AT: f32 = 0.92;
+const BENDS: [f32; 2] = [0.12, 0.70];
+/// Seconds the knees take for a metre, before the hands set out.
+const BENDS_IN: f32 = 0.55;
+
+/// How far the eye goes down for something whose middle is so high above the soles.
+fn bends(high: f32) -> f32 {
+    let far = HANDS_AT - high;
+    if far < BENDS[0] { 0.0 } else { far.min(BENDS[1]) }
+}
+
 /// It is there when it is as near as this; and what is in its way does not hold it up for longer than this.
 const THERE: f32 = 0.025;
 const TRIES: f32 = 0.9;
@@ -481,11 +496,18 @@ pub(super) fn reach_out(
     mut things: Query<(&mut Loose, &Mass, Option<&Grasp>, Has<RigidBodyDisabled>, Forces)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
-    (time, switches, mode): (Res<Time>, Res<Switches>, Single<&MoveMode>),
-    (mut way, mut uses): (ResMut<Way>, ResMut<Uses>),
+    (time, switches, player): (Res<Time>, Res<Switches>, Single<(&MoveMode, &Motion)>),
+    (mut way, mut uses, stoop): (ResMut<Way>, ResMut<Uses>, Option<ResMut<Stoop>>),
 ) {
     let look = camera.forward();
-    let by_hand = switches.on("hands_things") && **mode == MoveMode::Walk;
+    let (mode, motion) = *player;
+    let by_hand = switches.on("hands_things") && *mode == MoveMode::Walk;
+    let deep = |middle: Vec3| if by_hand && motion.ground.is_some() && switches.on("stoops") { bends(middle.y - motion.feet().y) } else { 0.0 };
+    if let Some(mut stoop) = stoop {
+        // Whoever walks on stands up.
+        let low = way.fetch.map(|f| f.1).or(way.put.map(|p| p.0)).filter(|_| intent.travel == Vec3::ZERO);
+        stoop.to = low.map_or(0.0, deep);
+    }
     let set_layer = |commands: &mut Commands, body: Entity, layer: LayerMask, meets: LayerMask| {
         for part in std::iter::once(body).chain(parts.iter_descendants(body)).filter(|p| layers.contains(*p)) {
             commands.entity(part).insert(CollisionLayers::new(layer, meets));
@@ -501,12 +523,16 @@ pub(super) fn reach_out(
         let mut there = false;
         if let Some((to, since)) = &mut way.put {
             *since += time.delta_secs();
-            there = middle.distance(*to) < THERE || *since > TRIES;
+            there = middle.distance(*to) < THERE || *since > TRIES + deep(*to);
         } else if intent.grab && !intent.throw && !lost && by_hand {
             // On to what one looks at, if it is flat, near enough, and free.
             let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities(std::iter::once(body).chain(parts.iter_descendants(body)));
-            way.put = space.cast_ray(camera.translation, look, SETS_DOWN, true, &solid).filter(|h| h.normal.y > 0.7).and_then(|h| {
-                let to = camera.translation + *look * h.distance + Vec3::Y * (thing.half.y + 0.008);
+            way.put = space.cast_ray(camera.translation, look, LOOKS, true, &solid).filter(|h| h.normal.y > 0.7).and_then(|h| {
+                let on = camera.translation + *look * h.distance;
+                let to = on + Vec3::Y * (thing.half.y + 0.008);
+                if (camera.translation - Vec3::Y * deep(to)).distance(on) > SETS_DOWN {
+                    return None;
+                }
                 let room = Collider::cuboid(thing.half.x * 1.8, thing.half.y * 1.8, thing.half.z * 1.8);
                 space.shape_intersections(&room, to + Vec3::Y * 0.02, Quat::IDENTITY, &solid).is_empty().then_some((to, 0.0))
             });
@@ -538,7 +564,12 @@ pub(super) fn reach_out(
         });
         match still {
             Some(wrists) => {
-                uses.follow(For::Thing, wrists);
+                // One has bent far enough: now the hands go.
+                if *since >= 0.0 && *since - time.delta_secs() < 0.0 {
+                    uses.fetch(wrists);
+                } else {
+                    uses.follow(For::Thing, wrists);
+                }
                 if *since >= ARRIVES {
                     found_by_hand = Some(*body);
                 }
@@ -563,8 +594,12 @@ pub(super) fn reach_out(
     });
     if by_hand && intent.grab && way.fetch.is_none() && let Some(body) = found && let Ok((thing, _, grasp, _, forces)) = things.get_mut(body) {
         let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
-        uses.fetch(thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look()));
-        way.fetch = Some((body, at.transform_point(thing.centre), 0.0));
+        let middle = at.transform_point(thing.centre);
+        let first = deep(middle) * BENDS_IN;
+        if first == 0.0 {
+            uses.fetch(thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look()));
+        }
+        way.fetch = Some((body, middle, -first));
     }
     if let Some(body) = found_by_hand.or(found.filter(|_| intent.grab && !by_hand)) {
         hands.0 = Some(body);
@@ -649,6 +684,18 @@ mod tests {
 
     use super::*;
     use crate::player::motion::tests::world;
+
+    /// For what lies on the ground one bends till the arms reach it, for what stands on a table not at all.
+    #[test]
+    fn one_bends_as_far_as_the_arms_need() {
+        assert_eq!([bends(0.86), bends(1.3)], [0.0; 2], "on a table");
+        for cm in (10..=120).step_by(5) {
+            let high = cm as f32 / 100.0;
+            let shoulder = crate::player::EYE_HEIGHT - bends(high) - 0.25;
+            assert!((shoulder - high).max(0.0).hypot(0.45) < 0.75, "out of reach at {high} m");
+            assert!(crate::player::EYE_HEIGHT - bends(high) > 0.90 && bends(high) >= bends(high + 0.05));
+        }
+    }
 
     #[derive(Resource)]
     struct Clock(f32);

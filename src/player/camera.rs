@@ -95,6 +95,13 @@ pub struct Outlook {
     pub wide: f32,
 }
 
+/// How far one bends at the knees for something low, in metres the eye goes down: `loose.rs` says how far, the view follows.
+#[derive(Resource, Default)]
+pub struct Stoop {
+    pub to: f32,
+    pub now: f32,
+}
+
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CameraSystems;
 
@@ -102,7 +109,7 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Outlook>().add_message::<Jar>().add_systems(OnEnter(AppState::Building), spawn_camera).add_systems(
+        app.init_resource::<Outlook>().init_resource::<Stoop>().add_message::<Jar>().add_systems(OnEnter(AppState::Building), spawn_camera).add_systems(
             Update,
             (follow_player.in_set(crate::state::Playing), apply_fov).in_set(CameraSystems),
         );
@@ -193,7 +200,7 @@ pub(super) fn follow_player(
     switches: Res<crate::switches::Switches>,
     player: Single<(&Player, &Motion, &MoveMode, &Moves)>,
     camera: Single<(&mut PlayerCamera, &mut Transform)>,
-    (mut jarrings, feel): (MessageReader<Jar>, Option<Res<crate::feel::Feel>>),
+    (mut jarrings, feel, stoop): (MessageReader<Jar>, Option<Res<crate::feel::Feel>>, Option<ResMut<Stoop>>),
 ) {
     let (player, motion, mode, moves) = *player;
     let (mut camera, mut transform) = camera.into_inner();
@@ -231,7 +238,13 @@ pub(super) fn follow_player(
     let rush = if moves.sliding() { SLIDE_WIDER * (speed / 12.0).min(1.3) } else { 0.0 };
     camera.rush += (rush - camera.rush) * (1.0 - (-if rush > camera.rush { 9.0 } else { 5.0 } * dt).exp());
     camera.down += (down - camera.down) * (1.0 - (-11.0 * dt).exp());
-    eye.y += camera.lag - camera.down - camera.dip.0.min(DIPS_MOST) + camera.stride.sin() * camera.bob;
+    // Whoever crouches already bends no further for it than they are down.
+    let stoop = stoop.map_or(0.0, |mut s| {
+        let to = if walking { s.to } else { 0.0 };
+        s.now += (to - s.now) * (1.0 - (-9.0 * dt).exp());
+        s.now
+    });
+    eye.y += camera.lag - camera.down.max(stoop) - camera.dip.0.min(DIPS_MOST) + camera.stride.sin() * camera.bob;
 
     let tip = if moves.sliding() { SLIDE_TIPS } else { 0.0 };
     // Along a wall one leans away from it.
