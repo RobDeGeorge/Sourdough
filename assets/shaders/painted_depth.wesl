@@ -15,7 +15,7 @@ import bevy_pbr::render::pbr_prepass_functions::calculate_motion_vector;
 @if(VISIBILITY_RANGE_DITHER)
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
 import bevy_render::globals::Globals;
-import super::painted::{surface, placed, push_of, pine};
+import super::painted::{surface, placed, push_of, pine, root_lift};
 import super::air::air;
 @if(BENDS && MOTION_VECTOR_PREPASS)
 import super::painted::spine;
@@ -57,6 +57,13 @@ fn vertex(raw: Vertex) -> VertexOutput {
     @if(!SKINNED)
     let model = mesh_functions::get_world_from_local(raw.instance_index);
     out.world_position = mesh_functions::mesh_position_local_to_world(model, vec4<f32>(v.position, 1.0));
+    var lift = 0.0;
+    @if(!SKINNED) {
+        if surface.kind.x == 9.0 {
+            lift = root_lift(out.world_position.xyz - model[3].xyz, mesh_functions::get_tag(raw.instance_index)).x;
+            out.world_position.y += lift;
+        }
+    }
     let eye = by_eye();
     @if(VERTEX_COLORS) {
         if eye && surface.kind.y > 0.0 {
@@ -75,6 +82,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
         @if(!SKINNED)
         let before = mesh_functions::get_previous_world_from_local(raw.instance_index);
         out.previous_world_position = mesh_functions::mesh_position_local_to_world(before, vec4<f32>(v.position, 1.0));
+        out.previous_world_position.y += lift;
         @if(VERTEX_COLORS) {
             if eye && surface.kind.y > 0.0 {
                 let push = push_of(placed(out.previous_world_position.xyz), v.color.a, clock.time - clock.delta_time);
