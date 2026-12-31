@@ -33,7 +33,7 @@ impl Plugin for InteractionPlugin {
             .add_systems(OnExit(AppState::Playing), |mut near: ResMut<Nearby>| near.0 = None)
             .add_systems(
             Update,
-            (find_nearby, interact).chain().in_set(Noticing).run_if(in_state(AppState::Playing)),
+            (find_nearby, interact).chain().in_set(Noticing).in_set(crate::state::Playing),
         );
     }
 }

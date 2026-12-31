@@ -83,7 +83,7 @@ impl Plugin for ThroughPlugin {
         app.init_resource::<Through>()
             .add_systems(OnExit(AppState::Playing), |mut through: ResMut<Through>| *through = default())
             // Before anything asks, so that it begins to grow in the very picture in which the rifle goes up.
-            .add_systems(PreUpdate, look.run_if(in_state(AppState::Playing)))
+            .add_systems(PreUpdate, look.in_set(crate::state::Playing))
             .add_systems(Update, stretch.run_if(resource_changed::<Through>.or_else(|through: Res<Through>| through.looks())));
     }
 }
