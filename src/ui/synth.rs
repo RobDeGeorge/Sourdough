@@ -261,7 +261,8 @@ fn close_the_loop(d: &mut [f32], n: usize) {
 
 /// What hums in one place, how loud it is close by, and whether the walls let it through as it is: that is so for what is
 /// in the same room as whoever hears it.
-pub const HUMS: [(&str, f32, bool); 5] = [("forge", 0.30, true), ("coals", 0.16, true), ("hull", 0.40, false), ("lab", 0.16, true), ("portal", 0.13, true)];
+pub const HUMS: [(&str, f32, bool); 6] = [("forge", 0.30, true), ("coals", 0.16, true), ("hull", 0.40, false), ("lab", 0.16, true), ("portal", 0.13, true),
+    ("crystal", 0.17, true)];
 
 /// How loud the pan is with one's nose in it: over the fire where the fire has least, from 3000 up.
 const PAN: f32 = 1.8;
@@ -442,7 +443,16 @@ impl<C: BaseAudioContext> Synth<C> {
         };
         // Below this, small speakers only rattle.
         let rumble = it.filter(Highpass, 48.0, 0.7);
-        chain(&[&it.out, &water, &rumble, &limit, &it.ctx.destination()]);
+        // The limiter needs a few thousandths of a second to wake up, and a crack of thunder is through by then. What is over 0.8 is bent
+        // round so that nothing comes to 1, where the sound card would cut it off; all below stays as it is. The curve reaches from -2 to 2.
+        let half = it.ctx.create_gain();
+        half.gain().set_value(0.5);
+        let mut ceiling = it.ctx.create_wave_shaper();
+        ceiling.set_curve((0..=4096).map(|i| {
+            let v = i as f32 / 1024.0 - 2.0;
+            v.signum() * if v.abs() < 0.8 { v.abs() } else { 0.8 + 0.19 * ((v.abs() - 0.8) / 0.19).tanh() }
+        }).collect());
+        chain(&[&it.out, &water, &rumble, &limit, &half, &ceiling, &it.ctx.destination()]);
         it.clear.connect(&rumble);
         it.set_volume(0.7);
         // What comes from outside goes through the walls, when there are any.
@@ -824,6 +834,18 @@ impl<C: BaseAudioContext> Synth<C> {
                 }
                 self.blow(true, 0.9, Bandpass, 480.0, 0.5, 0.22, &to);
             }
+            // The great crystal (note 130): two deep notes a hair apart, so that it turns over slowly, their fifth and octave, a
+            // fifth over the mains of the hall so that they agree; and high above, thin as a rim of glass one strokes, notes
+            // that come and go each by itself. Those are heard only close by: `hum` takes the top off what is further away.
+            "crystal" => {
+                for (f, g) in [(90.0, 0.34), (90.23, 0.24), (134.9, 0.13), (180.1, 0.10), (270.4, 0.05)] {
+                    self.drone(f, g, &to);
+                }
+                for (f, low, high, slow) in [(1080.6, 0.002, 0.020, 2.6), (1621.3, 0.001, 0.013, 3.7), (2432.0, 0.0, 0.007, 3.1)] {
+                    let v = self.drone(f, low, &to);
+                    self.wander(&v, low, high, slow);
+                }
+            }
             // Three low notes that never quite agree, and a thin shimmer that wanders over them.
             "portal" => {
                 for (f, g) in [(92.0, 0.24), (92.7, 0.20), (138.6, 0.16), (277.9, 0.04)] {
@@ -1003,6 +1025,12 @@ impl<C: BaseAudioContext> Synth<C> {
         if !self.nature.as_mut().is_some_and(|n| n.bench_struck(what, 1.0 - f32::from(on), much)) && what != "lantern_wheel" {
             self.play("knock_light", 0.13, [0.0, -1.0, 0.0]);
         }
+    }
+
+    /// Only from the bench, too.
+    pub fn heart(&mut self, loud: f32) {
+        let much = loud * times(&self.told, "heart");
+        self.nature.as_mut().map(|n| n.bench_struck("heart", 0.0, much));
     }
 
     /// The menu, only from the bench. The world is made softer under it, and these are not.
@@ -1372,7 +1400,11 @@ impl<C: BaseAudioContext> Synth<C> {
     /// Something falls into water, so far off.
     pub fn ways(&mut self, ways: Option<crate::messages::Ways>) {
         if let Some(nature) = &mut self.nature {
-            nature.ways(ways);
+            let echo = times(&self.told, "echo").clamp(0.0, 4.0);
+            nature.ways(ways.map(|mut w| {
+                w.room.level = w.room.level.map(|l| l * echo);
+                w
+            }));
         }
     }
 
@@ -1389,6 +1421,25 @@ impl<C: BaseAudioContext> Synth<C> {
             return nature.knock(knock, times(&self.told, knock.old.0));
         }
         self.play(knock.old.0, knock.old.1, knock.old.2);
+    }
+
+    pub fn shard(&mut self, shard: &crate::rings::Shard) {
+        let (times, now) = (times(&self.told, "shards"), self.now);
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.things) {
+            nature.shard(shard, times, now);
+        }
+    }
+
+    /// A loose thing is struck, dragged or rolls.
+    pub fn touch(&mut self, touch: &crate::rings::Touch) {
+        let (times, now) = (times(&self.told, "things"), self.now);
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.things) {
+            return nature.touch(touch, times, now);
+        }
+        if touch.blow > 0.0 {
+            let far = touch.off.iter().map(|v| v * v).sum::<f32>().sqrt().max(0.01);
+            self.play(if touch.size > 0.25 { "knock_heavy" } else { "knock_light" }, touch.blow / (1.0 + far / 7.0), touch.off.map(|v| v / far));
+        }
     }
 
     pub fn happens(&mut self, what: &str, loud: f32, off: Way, old: (f32, Way)) {
@@ -1409,6 +1460,14 @@ impl<C: BaseAudioContext> Synth<C> {
         let times = times(&self.told, "voice");
         if let Some(nature) = &mut self.nature {
             nature.utters(who, says, much, seed, off, times);
+        }
+    }
+
+    /// Lightning struck there, this moment.
+    pub fn thunder(&mut self, seed: u32, top: Way, foot: Way) {
+        let (times, now) = (times(&self.told, "thunder"), self.now);
+        if let Some(nature) = &mut self.nature {
+            nature.thunder(seed, top, foot, times, now);
         }
     }
 
@@ -1866,6 +1925,42 @@ mod tests {
             .collect();
         assert!(left.is_empty(), "{} of {} never end, or never began: {left:?}", left.len(), played.len());
     }
+    /// Note 130: the great crystal hums deep, under the hall's own hum but not lost in it, with glass over it only close by, and nothing
+    /// is heard of it from across the hall.
+    #[test]
+    fn the_crystal_hums_deep_and_glassy_close_by() {
+        const RATE: f32 = 48000.0;
+        // How loud from 2 s on, and of that what is over 900 Hz, in dB.
+        let heard = |what: &'static str, gain: f32| {
+            let mut s = Synth::new(OfflineAudioContext::new(2, (RATE * 12.0) as usize, RATE), 4242);
+            s.set_volume(1.0);
+            for n in 0..240 {
+                s.tick(n as f64 * 0.05);
+                s.hum(what, gain, [0.0, 0.0, -1.0]);
+            }
+            let made = s.ctx.start_rendering_sync();
+            let all = &made.get_channel_data(0)[(RATE * 2.0) as usize..];
+            let (mut top, mut low) = (0.0f32, [0.0f32; 3]);
+            for x in all {
+                let mut x = *x;
+                for l in &mut low {
+                    *l += (x - *l) * (1.0 - (-std::f32::consts::TAU * 900.0 / RATE).exp());
+                    x -= *l;
+                }
+                top += x * x;
+            }
+            let db = |sum: f32| 10.0 * (sum / all.len() as f32 + 1e-14).log10();
+            [db(all.iter().map(|x| x * x).sum()), db(top)]
+        };
+        // As `hum_heard` has it with a reach of 1.2 m, at 1, 3 and 6 m.
+        let [near, off, far] = [0.59, 0.138, 0.010].map(|g| heard("crystal", g));
+        let hall = heard("lab", 1.0);
+        println!("crystal at 1 m {near:.1?}, 3 m {off:.1?}, 6 m {far:.1?}; the hall {hall:.1?} dB, whole and over 900 Hz");
+        assert!(near[0] > hall[0] - 10.0 && near[0] < hall[0] + 6.0, "too loud or lost beside the hall's hum");
+        assert!((15.0..40.0).contains(&(near[0] - near[1])), "deep, with a little glass");
+        assert!(far[0] < near[0] - 25.0, "it stays by its foot");
+    }
+
     /// Note 121: whatever sounds, ours or the engine's, a bed or a blow, goes through the water over one's ears. Whoever joins something
     /// to the graph anew and leads it past the water fails here.
     #[test]
