@@ -1,0 +1,267 @@
+//! What is seen of the Skimmer: `assets/things/skimmer.glb` from `blender/skimmer.py`, hung under her in the place of the stand-in.
+//! How she is put together is in `assets_src/models/skimmer/README.md`. Switch `skimmer_model`.
+//! Her handlebar turns with the `Bar` of `skimmer.rs`, whose post is where the model has it.
+
+use bevy::gltf::{Gltf, GltfMaterial, GltfMesh, GltfNode};
+use bevy::light::NotShadowCaster;
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+
+use super::day::Now;
+use super::lights::SHADOW_ONLY;
+use super::merge::Alone;
+use super::painted::{Kind, Painted, PaintedLight};
+use super::ship_lights::Nozzle;
+use super::skimmer::{Bar, Skimmer, StandIn};
+use crate::area::CurrentArea;
+use crate::player::PlayerCamera;
+use crate::switches::switched_on;
+
+const MODEL: &str = "things/skimmer.glb";
+/// Beyond this she is a plainer copy of herself, and it stays so for this much nearer.
+const PLAINER: f32 = 30.0;
+const SLACK: f32 = 1.5;
+/// Her skids are drawn up so far, into her hull, and are gone from sight there.
+const DRAWN_UP: f32 = 0.27;
+/// How fast the fan turns at full power, radians a second: thirteen blades, faster would seem to stand still at sixty pictures.
+const SPINS: f32 = 11.0;
+/// Her lamp: how strong, how far, how wide, and how far it is tipped down.
+const LAMP: f32 = 3.2e6;
+const REACHES: f32 = 70.0;
+const CONE: [f32; 2] = [0.12, 0.42];
+const TIPPED: f32 = 0.11;
+
+/// Her model, until it is there; `None` after it came to nothing.
+#[derive(Default)]
+enum Waits {
+    #[default]
+    Unasked,
+    For(Handle<Gltf>),
+    Lost,
+}
+
+/// She has her body, and how her parts stand: the fan, the skids, the fire as it was last painted, seen from afar.
+#[derive(Component)]
+struct Dressed {
+    fire: Option<Handle<Painted>>,
+    turned: f32,
+    up: f32,
+    shone: f32,
+    afar: bool,
+}
+
+#[derive(Component, Clone, Copy, PartialEq)]
+enum Part {
+    Fan,
+    Skids,
+    Lamp,
+}
+
+/// Drawn near by, or from afar.
+#[derive(Component)]
+struct Seen {
+    afar: bool,
+}
+
+pub struct SkimmerModelPlugin;
+
+impl Plugin for SkimmerModelPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, (dress.run_if(switched_on("skimmer_model")), work).chain().in_set(crate::state::Playing));
+    }
+}
+
+/// Puts her together once all of her has arrived.
+fn dress(
+    mut commands: Commands,
+    mut waits: Local<Waits>,
+    bare: Query<(Entity, &Children), (With<Skimmer>, Without<Dressed>)>,
+    bars: Query<Entity, With<Bar>>,
+    mut stand_ins: Query<(Entity, &mut Visibility), With<StandIn>>,
+    (assets, area): (Res<AssetServer>, Res<CurrentArea>),
+    (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
+    looks: Res<Assets<StandardMaterial>>,
+    mut painted: ResMut<Assets<Painted>>,
+) {
+    let Some((her, parts)) = bare.iter().next() else { return };
+    let model = match &*waits {
+        Waits::Unasked => {
+            *waits = Waits::For(assets.load(MODEL));
+            return;
+        }
+        Waits::For(model) => model.clone(),
+        Waits::Lost => return,
+    };
+    let root = if assets.is_loaded_with_dependencies(&model) {
+        gltfs.get(&model).and_then(|gltf| Some((gltf, nodes.get(gltf.named_nodes.get("Skimmer")?)?)))
+    } else if assets.load_state(&model).is_failed() {
+        None
+    } else {
+        return;
+    };
+    let Some((gltf, root)) = root else {
+        error!("{MODEL} has no Skimmer in it: she stays a stand-in");
+        *waits = Waits::Lost;
+        for (_, mut shown) in &mut stand_ins {
+            *shown = Visibility::Inherited;
+        }
+        return;
+    };
+    // Another area, another one of her: then all is there already.
+    let paints: HashMap<AssetId<GltfMaterial>, Handle<Painted>> = gltf
+        .named_materials
+        .iter()
+        .filter_map(|(name, handle)| {
+            // The loader keeps what the engine paints with under a name of its own.
+            let index = gltf.materials.iter().position(|m| m == handle)?;
+            let look = assets.get_handle::<StandardMaterial>(format!("{MODEL}#Material{index}/std")).and_then(|h| looks.get(&h)).cloned();
+            let Some(mut base) = look else {
+                warn!("the skimmer's paint {name} is missing");
+                return None;
+            };
+            base.fog_enabled = false;
+            if &**name == "Petrel_Glow" {
+                base.emissive = LinearRgba::BLACK;
+            }
+            let mut light = PaintedLight::new(&area, Kind::Plain);
+            if &**name == "Emissive_Fresnel" {
+                light.lit_at_dusk();
+            }
+            Some((handle.id(), painted.add(Painted { base, extension: light })))
+        })
+        .collect();
+    let fire = gltf.named_materials.get("Petrel_Glow").and_then(|h| paints.get(&h.id())).cloned();
+
+    for (old, _) in &stand_ins {
+        commands.entity(old).despawn();
+    }
+    let bar = parts.iter().find(|p| bars.contains(*p));
+    let mut todo: Vec<(Entity, Handle<GltfNode>)> = root.children.iter().map(|c| (her, c.clone())).collect();
+    while let Some((parent, handle)) = todo.pop() {
+        let Some(node) = nodes.get(&handle) else { continue };
+        let name = node.name.as_str();
+        // The bar's own node is there already, and turns.
+        let object = match bar.filter(|_| name == "Skim_Bar") {
+            Some(bar) => bar,
+            None => commands.spawn((Name::new(node.name.clone()), node.transform, Visibility::default(), ChildOf(parent))).id(),
+        };
+        match name {
+            "Skim_Fan" => _ = commands.entity(object).insert(Part::Fan),
+            "Skim_Skids" => _ = commands.entity(object).insert(Part::Skids),
+            "Skim_Lamp" => {
+                let light = SpotLight { color: Color::linear_rgb(1.0, 0.80, 0.52), intensity: 0.0, range: REACHES, inner_angle: CONE[0], outer_angle: CONE[1], shadow_maps_enabled: false, ..default() };
+                commands.spawn((Part::Lamp, light, Transform::from_rotation(Quat::from_rotation_x(-TIPPED)), Visibility::Hidden, ChildOf(object)));
+            }
+            _ => {}
+        }
+        let afar = name.starts_with("Skim_Plain_");
+        for piece in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
+            let Some(paint) = piece.material.as_ref().and_then(|m| paints.get(&m.id())).or(fire.as_ref().filter(|_| name == "Skim_Shade")) else { continue };
+            let mut one = commands.spawn((Mesh3d(piece.mesh.clone()), MeshMaterial3d(paint.clone()), Alone, Transform::default(), ChildOf(object)));
+            // `Skim_Shade` throws the shadow for all of her.
+            if name == "Skim_Shade" {
+                one.insert(SHADOW_ONLY);
+            } else {
+                one.insert((Seen { afar }, if afar { Visibility::Hidden } else { Visibility::Inherited }, NotShadowCaster));
+            }
+        }
+        todo.extend(node.children.iter().map(|c| (object, c.clone())));
+    }
+    commands.entity(her).insert(Dressed { fire, turned: 0.0, up: 0.0, shone: 0.0, afar: false });
+}
+
+/// How bright the fire in her nozzle is: `power` 0 to 1, `push` as in [`Nozzle`].
+fn fire(power: f32, push: f32) -> f32 {
+    power * power * (0.35 + 1.35 * push.clamp(0.0, 1.3))
+}
+
+/// Her moving parts. All of it rests while she does.
+fn work(
+    time: Res<Time>,
+    now: Option<Res<Now>>,
+    camera: Single<&GlobalTransform, With<PlayerCamera>>,
+    mut hers: Query<(Entity, &GlobalTransform, &mut Dressed)>,
+    nozzles: Query<(&Nozzle, &ChildOf)>,
+    mut parts: Query<(&Part, &mut Transform, &mut Visibility, Option<&mut SpotLight>), Without<Seen>>,
+    mut pieces: Query<(&Seen, &mut Visibility), Without<Part>>,
+    mut painted: ResMut<Assets<Painted>>,
+) {
+    let Some((her, at, mut is)) = hers.iter_mut().next() else { return };
+    let Some((nozzle, _)) = nozzles.iter().find(|n| n.1.parent() == her) else { return };
+    let (dt, power) = (time.delta_secs(), nozzle.power);
+    let far = camera.translation().distance(at.translation());
+    let afar = far >= if is.afar { PLAINER } else { PLAINER + SLACK };
+    if afar != is.afar {
+        is.afar = afar;
+        for (piece, mut shown) in &mut pieces {
+            shown.set_if_neq(if piece.afar == afar { Visibility::Inherited } else { Visibility::Hidden });
+        }
+    }
+    let up = if power > 0.6 { 1.0 } else { 0.0 };
+    is.up += (up - is.up).clamp(-dt * 1.6, dt * 1.6);
+    is.turned = (is.turned + SPINS * power * dt).rem_euclid(std::f32::consts::TAU);
+    let lit = now.map_or(0.0, |n| n.lamps[0]) * power;
+    let drawn = super::gait::smooth(0.0, 1.0, is.up);
+    for (part, mut to, mut shown, light) in &mut parts {
+        match part {
+            Part::Fan => _ = to.map_unchanged(|t| &mut t.rotation).set_if_neq(Quat::from_rotation_z(is.turned)),
+            Part::Skids => {
+                _ = to.map_unchanged(|t| &mut t.translation.y).set_if_neq(HANGS + DRAWN_UP * drawn);
+                shown.set_if_neq(if is.up < 1.0 { Visibility::Inherited } else { Visibility::Hidden });
+            }
+            Part::Lamp => {
+                shown.set_if_neq(if lit > 0.02 { Visibility::Inherited } else { Visibility::Hidden });
+                if let Some(light) = light {
+                    _ = light.map_unchanged(|l| &mut l.intensity).set_if_neq(if lit > 0.02 { LAMP * lit } else { 0.0 });
+                }
+            }
+        }
+    }
+    let flickers = 1.0 + 0.09 * (time.elapsed_secs() * 23.0).sin();
+    let glow = fire(power, nozzle.push) * flickers;
+    if (glow - is.shone).abs() > 0.01 || glow == 0.0 && is.shone != 0.0 {
+        is.shone = glow;
+        if let Some(mut paint) = is.fire.as_ref().and_then(|f| painted.get_mut(f)) {
+            paint.base.emissive = LinearRgba::rgb(0.7 * glow, 2.6 * glow, 6.0 * glow);
+        }
+    }
+}
+
+/// Where the node of the skids is, as she stands.
+const HANGS: f32 = 0.30;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::skimmer::{GRIPS, MOUTH, POST};
+
+    fn node(name: &str) -> (Vec3, serde_json::Value) {
+        let glb = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(MODEL)).unwrap();
+        let long = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let all: serde_json::Value = serde_json::from_slice(&glb[20..20 + long]).unwrap();
+        let one = all["nodes"].as_array().unwrap().iter().find(|n| n["name"] == name).unwrap_or_else(|| panic!("{name} is missing")).clone();
+        let at = |i: usize| one["translation"][i].as_f64().unwrap_or(0.0) as f32;
+        (Vec3::new(at(0), at(1), at(2)), one)
+    }
+
+    /// The sums of `skimmer.rs` and the model speak of the same places.
+    #[test]
+    fn the_model_fits_what_she_is_steered_by() {
+        assert!(node("Skim_Bar").0.distance(POST) < 1e-3);
+        assert!(node("Skim_Jet").0.distance(MOUTH) < 1e-3);
+        for (name, grip) in ["Skim_Grip_L", "Skim_Grip_R"].into_iter().zip(GRIPS) {
+            assert!((node(name).0 + POST).distance(grip) < 1e-3, "{name}");
+        }
+        assert!((node("Skim_Skids").0.y - HANGS).abs() < 1e-3);
+        for name in ["Skim_Hull", "Skim_Plain_Hull", "Skim_Fan", "Skim_Glow", "Skim_Screen", "Skim_Shade"] {
+            assert!(node(name).1["mesh"].is_u64(), "{name} has no shape");
+        }
+        node("Skim_Lamp");
+    }
+
+    #[test]
+    fn her_fire_is_out_with_the_engine_and_brighter_with_the_burner() {
+        assert_eq!(fire(0.0, 1.0), 0.0);
+        assert!(fire(1.0, 0.2) > 0.3 && fire(1.0, 1.2) > 2.0 * fire(1.0, 0.2));
+    }
+}
