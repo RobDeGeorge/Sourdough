@@ -56,7 +56,7 @@ const NOTCHES: f64 = 1.0 / 25.0;
 const RESTED: f64 = 0.35;
 /// As fast as she gets with it, in metres a second.
 const FASTEST: f32 = 61.0;
-pub(super) const GUNS: [(&str, f32, f32); 42] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4), ("tree_crack", 45.0, 1.0), ("tree_falls", 28.0, 3.0), ("tree_lands", 45.0, 3.0), ("hold_sword", 4.0, 0.3), ("hold_axe", 4.0, 0.3), ("hold_hammer", 4.0, 0.3), ("hold_portal", 4.0, 0.3), ("hold_rifle", 4.0, 0.3), ("hold_lantern", 4.0, 0.3), ("hold_crate", 4.0, 0.3), ("hull_struck", 14.0, 0.5), ("wreck_lands", 40.0, 1.5), ("break_chair", 14.0, 0.4), ("slurp", 5.0, 0.2), ("robot_charge", 16.0, 0.3), ("bolt_passes", 6.0, 0.3), ("crack_barrel", 16.0, 0.6), ("crack_crate", 16.0, 0.5), ("crack_bucket", 13.0, 0.35), ("crack_float", 13.0, 0.3), ("crack_bottle", 11.0, 0.2), ("crack_ware", 11.0, 0.2), ("crack_chair", 14.0, 0.4)];
+pub(super) const GUNS: [(&str, f32, f32); 53] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4), ("tree_crack", 45.0, 1.0), ("tree_falls", 28.0, 3.0), ("tree_lands", 45.0, 3.0), ("hold_sword", 4.0, 0.3), ("hold_axe", 4.0, 0.3), ("hold_hammer", 4.0, 0.3), ("hold_portal", 4.0, 0.3), ("hold_rifle", 4.0, 0.3), ("hold_lantern", 4.0, 0.3), ("hold_crate", 4.0, 0.3), ("hull_struck", 14.0, 0.5), ("wreck_lands", 40.0, 1.5), ("break_chair", 14.0, 0.4), ("slurp", 5.0, 0.2), ("robot_charge", 16.0, 0.3), ("bolt_passes", 6.0, 0.3), ("crack_barrel", 16.0, 0.6), ("crack_crate", 16.0, 0.5), ("crack_bucket", 13.0, 0.35), ("crack_float", 13.0, 0.3), ("crack_bottle", 11.0, 0.2), ("crack_ware", 11.0, 0.2), ("crack_chair", 14.0, 0.4), ("earth_spike", 26.0, 0.8), ("earth_wall", 28.0, 1.5), ("earth_sinks", 14.0, 1.2), ("earth_dull", 12.0, 0.5), ("fire_cast", 16.0, 0.3), ("fire_burst", 34.0, 1.5), ("ice_cast", 12.0, 0.3), ("ice_hits", 16.0, 0.3), ("gust_cast", 16.0, 0.8), ("gust_hits", 14.0, 0.8), ("page_turns", 5.0, 0.2)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
 static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: &["heat"], voices: 4, level: 0.7, ship: false, lean: false, costs: 2.6, matters: 3.0 },
@@ -116,6 +116,18 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/crack_bottle.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 2.1, matters: 3.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/crack_ware.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 1.2, matters: 3.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/crack_chair.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 1.5, matters: 5.0 },
+    // The spell book (note 150): each is told how large or how full it is. Seven spikes run away from one, 55 ms apart.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/earth_spike.json"), turns: &["force"], voices: 7, level: 0.40, ship: false, lean: false, costs: 2.9, matters: 5.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/earth_wall.json"), turns: &["force"], voices: 2, level: 0.60, ship: false, lean: false, costs: 3.7, matters: 6.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/earth_sinks.json"), turns: &["force"], voices: 3, level: 0.50, ship: false, lean: false, costs: 2.2, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/earth_dull.json"), turns: &["force"], voices: 2, level: 0.90, ship: false, lean: false, costs: 0.8, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/fire_cast.json"), turns: &["force"], voices: 2, level: 0.80, ship: false, lean: false, costs: 2.6, matters: 5.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/fire_burst.json"), turns: &["force"], voices: 3, level: 0.90, ship: false, lean: false, costs: 3.5, matters: 6.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ice_cast.json"), turns: &["force"], voices: 3, level: 0.50, ship: false, lean: false, costs: 1.6, matters: 5.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ice_hits.json"), turns: &["force"], voices: 3, level: 0.80, ship: false, lean: false, costs: 1.3, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/gust_cast.json"), turns: &["force"], voices: 2, level: 0.80, ship: false, lean: false, costs: 2.7, matters: 5.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/gust_hits.json"), turns: &["force"], voices: 2, level: 0.70, ship: false, lean: false, costs: 1.4, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/page_turns.json"), turns: &["force"], voices: 2, level: 0.60, ship: false, lean: false, costs: 1.0, matters: 3.0 },
     // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 19.7, matters: 6.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 7.1, matters: 6.0 },
@@ -1459,6 +1471,39 @@ pub(super) mod tests {
                 _ => {}
             }
         }
+    }
+
+    /// Note 150: each spell has weight when it leaves the hand and when it strikes, and the row of spikes is one long run and not seven blows.
+    #[test]
+    fn spells_have_weight() {
+        // How loud by the ear in the busiest tenth, how much of it lies under 250 Hz, the peak, and how it is after two seconds and a half.
+        let of = |what: &'static str, times: usize, apart: f32| {
+            let [l, r] = heard(3.6, |t, desk| {
+                for i in 0..times {
+                    if (t - 0.2 - (i as f32 * apart * 100.0).round() / 100.0).abs() < 0.004 {
+                        assert!(desk.happens(what, 0.5 + 0.08 * i as f32, [0.0, -0.5, -2.0 - 0.9 * i as f32], t as f64), "{what}");
+                    }
+                }
+            });
+            let top = l.chunks(RATE / 10).map(by_ear).fold(f32::MIN, f32::max);
+            let k = 1.0 - (-std::f32::consts::TAU * 250.0 / RATE as f32).exp();
+            let (mut a, mut b) = (0.0, 0.0);
+            let low: Vec<f32> = l.iter().map(|v| { a += (v - a) * k; b += (a - b) * k; b }).collect();
+            let peak = l.iter().chain(&r).fold(0f32, |a, v| a.max(v.abs()));
+            (top, level(&low) - level(&l), peak, level(&l[RATE * 33 / 10..]) - level(&l))
+        };
+        let mut all = std::collections::HashMap::new();
+        for (what, times) in [("break_barrel", 1), ("earth_spike", 7), ("earth_wall", 1), ("earth_sinks", 1), ("earth_dull", 1), ("fire_cast", 1), ("fire_burst", 1), ("ice_cast", 3), ("ice_hits", 1), ("gust_cast", 1), ("gust_hits", 1), ("page_turns", 1)] {
+            let (top, low, peak, after) = of(what, times, if what == "ice_cast" { 0.10 } else { 0.055 });
+            println!("{what:12} {top:6.1} dB by ear, under 250 Hz {low:5.1} dB of it, peak {peak:.2}, at the end {after:.0} dB");
+            assert!(peak < 1.0 && after < -20.0, "{what}: peak {peak}, {after} dB at the end");
+            all.insert(what, (top, low));
+        }
+        let barrel = all["break_barrel"].0;
+        for what in ["earth_spike", "earth_wall", "fire_cast", "fire_burst", "gust_cast"] {
+            assert!(all[what].1 > -6.0 && (-10.0..10.0).contains(&(all[what].0 - barrel)), "{what}: {:?}, a barrel {barrel}", all[what]);
+        }
+        assert!(all["fire_burst"].0 > all["fire_cast"].0 && all["earth_wall"].0 > all["earth_sinks"].0 + 4.0 && all["earth_wall"].0 > all["earth_dull"].0 + 4.0);
     }
 
     /// Note 124: the menu as the whole game plays it, volume, hush and limit, over the rain and the surf at the dock.
