@@ -22,6 +22,8 @@ pub enum ToGame {
     Carry { what: Vec<String> },
     /// Which lamps somebody put out or lit on an earlier visit.
     Lamps { set: std::collections::BTreeMap<String, bool> },
+    /// The best time over the course on an earlier visit, in seconds.
+    CourseBest { secs: Option<f32> },
     /// What is nearest first, and only that is painted; or as before. For comparing: painted_depth.wesl.
     DepthFirst { on: bool },
     /// `pos` is where the eye goes. Flying there, unless `walk`.
@@ -310,6 +312,8 @@ pub enum ToUi {
     Door { state: Option<&'static str> },
     /// A lamp one looks at within reach, `lit` or `out`, or none; the great light is `beaming` or `dark`.
     Lamp { state: Option<&'static str> },
+    /// The course was run faster than ever: to be remembered.
+    CourseBest { secs: f32 },
     /// Which lamps the player has put out or lit, by name: to be remembered.
     Lamps { set: std::collections::BTreeMap<String, bool> },
     /// `dark` round whoever has not yet switched on the lamp they wear, or none.
