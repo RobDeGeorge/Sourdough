@@ -8,6 +8,7 @@ mod build;
 mod chart;
 mod console;
 mod dev;
+mod faint;
 mod curtain;
 mod here;
 mod finer;
@@ -18,6 +19,7 @@ mod loud;
 mod look;
 mod menu;
 mod net;
+pub use net::send_run;
 mod notes;
 mod pace;
 #[cfg(feature = "autotest")]
@@ -106,7 +108,7 @@ impl Plugin for DesktopUiPlugin {
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
             .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, (place::PlacePlugin, rate::RatePlugin, waves::WavesPlugin), studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
-            .add_plugins((build::BuildPlugin, dev::DevPlugin, bag::BagPlugin))
+            .add_plugins((build::BuildPlugin, dev::DevPlugin, bag::BagPlugin, faint::FaintPlugin))
             .add_plugins((figure::FigurePlugin, flesh::FleshPlugin, maker::MakerPlugin, whole::WholePlugin))
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
@@ -223,6 +225,8 @@ fn press_keys(
     let mut asked: Vec<Act> = acts.read().copied().collect();
     let escape = keys.just_pressed(KeyCode::Escape);
     let f1 = keys.just_pressed(KeyCode::F1) && menu.dev;
+    // Not with Alt: that is somebody on the way to another window.
+    let bag = keys.just_pressed(KeyCode::KeyI) || keys.just_pressed(KeyCode::Tab) && !keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
     let left = focus.read().filter(|f| !f.focused).count() > 0 && !unattended();
     // A slow picture can bring the Esc that shuts a panel and the next key together: that key
     // counts as pressed after it.
@@ -248,7 +252,7 @@ fn press_keys(
             } else if f1 {
                 menu.turn_to(Page::Dev);
                 *panel = Panel::Paused;
-            } else if keys.just_pressed(KeyCode::KeyI) {
+            } else if bag {
                 asked.push(Act::OpenBag);
             } else if keys.just_pressed(KeyCode::KeyM) {
                 game.write(ToGame::Placing);
@@ -270,7 +274,7 @@ fn press_keys(
         Panel::Paused if escape || f1 && menu.page == Page::Dev => asked.push(Act::Resume),
         Panel::Paused if f1 => menu.turn_to(Page::Dev),
         Panel::Person if escape => *panel = Panel::None,
-        Panel::Bag if escape || keys.just_pressed(KeyCode::KeyI) => *panel = Panel::None,
+        Panel::Bag if escape || bag => *panel = Panel::None,
         Panel::Picture if escape || mouse.just_pressed(MouseButton::Left) => *panel = Panel::Paused,
         _ => {}
     }
@@ -390,14 +394,18 @@ mod tests {
     }
 
     #[test]
-    fn i_opens_the_bag_and_closes_it_as_esc_does() {
-        for shuts in [KeyCode::KeyI, KeyCode::Escape] {
+    fn tab_and_i_open_the_bag_and_close_it_as_esc_does() {
+        for (opens, shuts) in [(KeyCode::Tab, KeyCode::Tab), (KeyCode::KeyI, KeyCode::KeyI), (KeyCode::Tab, KeyCode::Escape)] {
             let mut app = game();
-            tap(&mut app, KeyCode::KeyI);
+            tap(&mut app, opens);
             assert!(matches!(app.world().resource(), Panel::Bag));
             tap(&mut app, shuts);
             assert!(matches!(app.world().resource(), Panel::None));
         }
+        let mut app = game();
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::AltLeft);
+        tap(&mut app, KeyCode::Tab);
+        assert!(matches!(app.world().resource(), Panel::None), "Alt+Tab goes to another window");
         let mut app = game();
         app.insert_resource(Panel::Note);
         tap(&mut app, KeyCode::KeyI);
