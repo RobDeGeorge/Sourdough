@@ -48,8 +48,12 @@ pub struct WavesPlugin;
 
 impl Plugin for WavesPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Last>().add_systems(Update, (take, set_up, show, bars, words).chain().after(super::press_keys));
+        app.init_resource::<Last>().add_systems(Update, (take, (set_up, show, bars, words).chain().run_if(looked_at)).chain().after(super::press_keys));
     }
+}
+
+fn looked_at(last: Res<Last>, mut awake: Local<crate::state::Awake>) -> bool {
+    awake.while_(last.0.is_some() || last.is_changed())
 }
 
 fn take(mut told: MessageReader<ToUi>, mut last: ResMut<Last>) {
