@@ -10,10 +10,11 @@ use std::time::Instant;
 const MB: usize = 1 << 20;
 /// Bytes of one sort of thing, grass or trees, that may wait.
 pub(super) const CEILING: usize = 300 * MB;
-/// What one that is being made is taken to need: a square of thick meadow until the first is done, then the largest so far,
-/// and never less than a usual one, for the first may lie on the beach.
-const FIRST_GUESS: usize = 48 * MB;
+/// What one that is being made is taken to need until `SURE` are done: more than a square of the thickest meadow, which has
+/// 47 MB. Then the largest so far, and never less than a square at the usual thickness, for they may all lie on the beach.
+const FIRST_GUESS: usize = 56 * MB;
 const USUAL: usize = 26 * MB;
+const SURE: usize = 8;
 /// Seconds from one line in the journal to the next.
 const TOLD_EVERY: f32 = 10.0;
 
@@ -22,6 +23,7 @@ const TOLD_EVERY: f32 = 10.0;
 pub(super) struct Waiting {
     pub held: usize,
     pub coming: usize,
+    done: usize,
     largest: usize,
     most: usize,
     told: Option<Instant>,
@@ -30,6 +32,7 @@ pub(super) struct Waiting {
 impl Waiting {
     /// One is done.
     pub fn came(&mut self, bytes: usize) {
+        self.done += 1;
         self.largest = self.largest.max(bytes);
     }
 
@@ -42,7 +45,7 @@ impl Waiting {
     /// Whether another may be begun: there is room for it beside all that waits or is on its way. One alone always may,
     /// however large, or it would wait for ever.
     pub fn room(&self) -> bool {
-        let each = if self.largest == 0 { FIRST_GUESS } else { self.largest.max(USUAL) };
+        let each = self.largest.max(if self.done < SURE { FIRST_GUESS } else { USUAL });
         self.coming == 0 && !self.crowded() || self.held + (self.coming + 1) * each <= CEILING
     }
 
@@ -87,7 +90,7 @@ mod tests {
 
     /// A minute straight on at 220 km/h over squares of 32 m, with sixteen threads and the longest view. A square's long
     /// blades are wanted from 121 m, its turf, nearly all of its bytes, from 96, and none beyond 119: the numbers of `plant` at `Further(2.5)`.
-    fn fly(ends: bool) -> (usize, usize, f32) {
+    fn fly(ends: bool, size: usize) -> (usize, usize, f32) {
         #[derive(Default)]
         struct Field { done_at: Option<f32>, left: usize, long: bool, gone: bool, finished: bool }
         let (mut fields, mut waiting) = (HashMap::<IVec2, Field>::new(), Waiting::default());
@@ -103,7 +106,6 @@ mod tests {
             fields.retain(|s, _| first(s) < 119.0 * 1.3);
             for f in fields.values_mut() {
                 if f.done_at.is_some_and(|t| t <= time) {
-                    let size = 26 * MB;
                     (f.done_at, f.left) = (None, size);
                     waiting.came(size);
                 }
@@ -153,10 +155,12 @@ mod tests {
 
     #[test]
     fn a_minute_of_fast_flight_never_fills_the_memory() {
-        let (most, stood, late) = fly(true);
+        let (thickest, ..) = fly(true, 47 * MB);
+        assert!(thickest <= CEILING, "{} MB of the thickest waited", thickest / MB);
+        let (most, stood, late) = fly(true, 26 * MB);
         assert!(most <= CEILING, "{} MB waited", most / MB);
         assert!(stood > 500, "only {stood} squares ever stood");
-        let (before, _, late_before) = fly(false);
+        let (before, _, late_before) = fly(false, 26 * MB);
         println!("at most {} MB, {stood} squares, blades late by {late:.0} m; without an end {} MB and {late_before:.0} m", most / MB, before / MB);
         assert!(before > 2 * CEILING, "this flight proves nothing: without an end {} MB", before / MB);
     }

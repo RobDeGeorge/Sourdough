@@ -951,6 +951,8 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
     let thick = graphics.map_or(Much::Usual, |g| g.plants());
     if std::mem::replace(&mut whole.thick, thick) != thick {
         meadows.values_mut().for_each(Meadow::anew);
+        // How large they are has to be learnt again.
+        waiting = default();
     }
     let land = &*whole;
     // From high up there is none to see.
