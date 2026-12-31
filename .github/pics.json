@@ -1,0 +1,52 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "row-sand3",
+   "on_foot": true,
+   "pos": [
+    153.5,
+    2.6,
+    60.0
+   ],
+   "target": [
+    154.5,
+    1.4,
+    67
+   ],
+   "hour": 11,
+   "film": 5.5,
+   "a_second": 30,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "seconds": [
+    1.0,
+    1.75,
+    2.5
+   ],
+   "holds": [
+    3.25,
+    3.3
+   ]
+  }
+ ],
+ "as": "spots"
+}
