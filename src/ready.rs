@@ -66,6 +66,11 @@ impl Untried {
 /// Told to the other world: whether the loader is before it.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 
+/// Whether the loader is before the world just now.
+pub fn hidden() -> bool {
+    HIDDEN.load(Relaxed)
+}
+
 /// What a program hangs on.
 #[derive(PartialEq, Eq, Hash)]
 struct Kind<K> {
@@ -111,9 +116,9 @@ impl Plugin for ReadyPlugin {
     fn build(&self, app: &mut App) {
         let shapes = Shapes::default();
         // Where nobody waits before a loader there is nothing to make ready for: a walk, a measurement.
-        app.insert_resource(Unseen(!crate::ui::unattended())).insert_resource(shapes.clone()).init_resource::<Untried>();
+        app.insert_resource(Unseen(crate::ui::loads())).insert_resource(shapes.clone()).init_resource::<Untried>();
         try_all_of::<StandardMaterial>(app);
-        app.add_systems(OnEnter(AppState::Building), |mut unseen: ResMut<Unseen>| unseen.0 = !crate::ui::unattended())
+        app.add_systems(OnEnter(AppState::Building), |mut unseen: ResMut<Unseen>| unseen.0 = crate::ui::loads())
             .add_systems(Last, clear_away.run_if(resource_changed::<Unseen>));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(shapes).add_systems(Render, (tell_shapes.in_set(RenderSystems::Cleanup), name_the_late.in_set(RenderSystems::Cleanup)));
@@ -215,7 +220,7 @@ fn try_out<M: Material>(
 fn name_the_late(cache: Res<PipelineCache>, mut known: Local<Option<usize>>, mut named: Local<usize>) {
     let many = cache.pipelines().count();
     let before = known.replace(many);
-    if HIDDEN.load(Relaxed) || crate::ui::unattended() || before.is_none_or(|before| before >= many) || *named >= NAMED {
+    if HIDDEN.load(Relaxed) || !crate::ui::loads() || before.is_none_or(|before| before >= many) || *named >= NAMED {
         return;
     }
     for made in cache.pipelines().skip(before.unwrap_or(many)) {

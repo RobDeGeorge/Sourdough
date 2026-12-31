@@ -35,7 +35,7 @@ use super::tiles::{Behind, EARLY_HANDS, Kept, Land, MORE_UNSEEN, Plan, Raw, Squa
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::player::PlayerCamera;
-use crate::player::motion::Motion;
+use crate::player::motion::{Motion, TRUNK};
 use crate::feel::Feel;
 use crate::recipes::Recipe;
 use crate::state::AppState;
@@ -1142,7 +1142,7 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
         }
         // What you would step over is not in the way.
         if away < SOLID && one.solid.is_none() && large > 0.3 {
-            one.solid = model.solid.clone().map(|c| commands.spawn(((InArea, Layer::Trees), RigidBody::Static, c, one.at)).id());
+            one.solid = model.solid.clone().map(|c| commands.spawn(((InArea, Layer::Trees), RigidBody::Static, CollisionLayers::new(LayerMask::DEFAULT | TRUNK, LayerMask::ALL), c, one.at)).id());
             // On a slope its own shape follows; until that is worked out, elsewhere, the one for level ground stands there.
             if let Some(solid) = one.solid.filter(|_| roots::leans(one.roots)) {
                 let (low, at, tag) = (model.low.clone(), one.at, one.roots);
