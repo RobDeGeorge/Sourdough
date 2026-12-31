@@ -14,6 +14,7 @@ use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWor
 
 use super::bench::Bench;
 use super::speaks::Voices;
+use super::thunder::Storm;
 use super::synth::{Air, Engine};
 use crate::switches::Switches;
 
@@ -161,6 +162,7 @@ pub struct Nature {
     bench: Option<Bench>,
     /// The islanders' voices, from the first time that one of them says something.
     voices: Option<Voices>,
+    storm: Storm,
     rate: f32,
     seed: u32,
 }
@@ -201,7 +203,7 @@ impl Nature {
         comes(&into, LOUDER, now);
         node.connect(&into);
         into.connect(to);
-        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, rate: ctx.sample_rate(), seed })
+        Ok(Self { control, into, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, storm: Storm::default(), rate: ctx.sample_rate(), seed })
     }
 
     #[cfg(test)]
@@ -258,6 +260,7 @@ impl Nature {
         go_on(&mut self.control, &mut self.fall, Sound::Falls(Falls { flow: 0.55, height: 0.6 }), fall.blocked(0.8 * i), a.fall);
         let brook = somewhere(a.brook_way, 0.15 + 1.1 * a.brook_wide, BROOK * a.brook * times("brook"), 1100.0 + 15000.0 * a.brook.max(0.0).sqrt());
         go_on(&mut self.control, &mut self.brook, Sound::Stream(Stream { flow: 0.4, depth: 0.3 }), brook.blocked(0.8 * i), a.brook);
+        self.storm.over(&mut self.control, now);
         // The sea is a murmur everywhere, and its waves break when the ones that are seen do.
         let gale = if a.gale.is_finite() { a.gale.clamp(0.0, 1.0) } else { 0.0 };
         // On a quiet night they only lap at the sand (note 135): each came down 13 dB over a step, as in a storm.
@@ -275,6 +278,10 @@ impl Nature {
             self.crest = crest;
             self.control.wave(sea, a.wave_due as f64, a.wave * rolls);
         }
+    }
+
+    pub fn thunder(&mut self, seed: u32, top: [f32; 3], foot: [f32; 3], times: f32, now: f64) {
+        self.storm.strikes(&mut self.control, self.rate, seed, top.into(), foot.into(), times, self.indoors, now);
     }
 
     /// Every bird sings from its own tree; one that is no longer named stops.
@@ -1032,7 +1039,7 @@ mod tests {
         let (control, mut mixer) = start(RATE as u32, 1).unwrap();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
         let ctx = OfflineAudioContext::new(2, 128, RATE as f32);
-        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, rate: RATE as f32, seed: 5 };
+        let mut n = Nature { control, into: ctx.create_gain(), wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, storm: Storm::default(), rate: RATE as f32, seed: 5 };
         let mut took = Vec::new();
         let mut out = [0.0f32; 256];
         for block in 0..RATE * 20 / 128 {

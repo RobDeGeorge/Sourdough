@@ -285,6 +285,8 @@ pub enum ToUi {
     /// Something sounded once at a place: a door, a timber, a drop. `loud` is how loud close by, `off` points from the ear to it;
     /// `old` is how loud and from where the sounds of before are asked for it.
     Happens { what: &'static str, loud: f32, off: [f32; 3], old: (f32, [f32; 3]) },
+    /// Lightning, this very moment: `crate::bolt` with that seed, its two ends in metres from the ear. Its thunder comes when it comes.
+    Thunder { seed: u32, top: [f32; 3], foot: [f32; 3] },
     /// One of the islanders (0 Mara, 1 the sailor, 2 the old man) is heard, without words; `off` metres from the ear. The same `seed` moves their mouth.
     Utters { who: usize, says: crate::voice::Says, much: f32, seed: u32, off: [f32; 3] },
     /// Something of the bench's that needs telling more than how hard. What comes into the hand or goes, `hold_sword` and its like: how firmly,

@@ -1394,6 +1394,14 @@ impl<C: BaseAudioContext> Synth<C> {
         }
     }
 
+    /// Lightning struck there, this moment.
+    pub fn thunder(&mut self, seed: u32, top: Way, foot: Way) {
+        let (times, now) = (times(&self.told, "thunder"), self.now);
+        if let Some(nature) = &mut self.nature {
+            nature.thunder(seed, top, foot, times, now);
+        }
+    }
+
     /// Without the bench a tree is only knocked over: `Knock` says that.
     pub fn tree(&mut self, what: &str, turns: [f32; 3], off: Way) {
         let (times, now) = (times(&self.told, what), self.now);

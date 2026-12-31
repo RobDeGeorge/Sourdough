@@ -52,6 +52,7 @@ enum Say {
     Swing(f32, f32),
     Switched(&'static str, bool),
     Click(Click),
+    Thunder(u32, [f32; 3], [f32; 3]),
     Loudness(Loudness),
     Hush(bool),
 }
@@ -112,6 +113,7 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
             ToUi::Songs { birds } => say(Say::Songs(birds)),
             ToUi::Splash { strength, off } => say(Say::Splash(strength, off)),
             ToUi::Utters { who, says, much, seed, off } => say(Say::Utters(who, says, much, seed, off)),
+            ToUi::Thunder { seed, top, foot } => say(Say::Thunder(seed, top, foot)),
             ToUi::Tree { what, turns, off } => say(Say::Tree(what, turns, off)),
             ToUi::Happens { what, loud, off, old } => say(Say::Happens(what, loud, off, old)),
             ToUi::Knock { stone, mass, force, off, old } => say(Say::Knock(Knock { stone, mass, force, off, old })),
@@ -234,6 +236,7 @@ fn keep_playing(told: Receiver<Say>) {
                         Say::Splash(strength, off) => s.splash(strength, off),
                         Say::Knock(knock) => s.knock(knock),
                         Say::Utters(who, says, much, seed, off) => s.utters(who, says, much, seed, off),
+                        Say::Thunder(seed, top, foot) => s.thunder(seed, top, foot),
                         Say::Tree(what, turns, off) => s.tree(what, turns, off),
                         Say::Happens(what, loud, off, old) => s.happens(what, loud, off, old),
                         Say::Ways(ways) => s.ways(ways),
