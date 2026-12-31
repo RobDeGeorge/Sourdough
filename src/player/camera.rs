@@ -23,7 +23,10 @@ pub const EYE_HEIGHT: f32 = 1.62;
 /// The same, crouching.
 const LOW_EYE: f32 = 0.92;
 /// The view leans so far in a slide, in radians.
-const SLIDE_TIPS: f32 = 0.035;
+const SLIDE_TIPS: f32 = 0.07;
+/// So much lower than crouching the eye is in a slide, in metres, and so much wider one sees at 12 m/s, in radians.
+const SLIDE_LOWER: f32 = 0.20;
+const SLIDE_WIDER: f32 = 0.16;
 const WALL_TIPS: f32 = 0.16;
 const DEFAULT_FOV_DEG: f32 = 60.0;
 
@@ -38,6 +41,8 @@ pub struct PlayerCamera {
     down: f32,
     /// How far a slide tips the view, in radians.
     tip: f32,
+    /// How much wider one sees for the speed, in radians.
+    rush: f32,
 }
 
 /// How whatever carries the player changes the view. All zero on foot.
@@ -132,7 +137,7 @@ fn spawn_camera(
 
 /// Movement runs at a fixed rate; draw the body partway between the last two
 /// ticks so motion is smooth at any frame rate.
-fn follow_player(
+pub(super) fn follow_player(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
     intent: Res<PlayerIntent>,
@@ -161,7 +166,9 @@ fn follow_player(
     let sway = if walking && speed > 0.5 && !moves.sliding() { 0.038 } else { 0.0 };
     camera.bob = camera.bob.lerp(sway, (8.0 * dt).min(1.0));
     camera.stride += dt * (3.2 + speed);
-    let down = if motion.low { EYE_HEIGHT - LOW_EYE } else { 0.0 };
+    let down = if moves.sliding() { EYE_HEIGHT - LOW_EYE + SLIDE_LOWER } else if motion.low { EYE_HEIGHT - LOW_EYE } else { 0.0 };
+    let rush = if moves.sliding() { SLIDE_WIDER * (speed / 12.0).min(1.3) } else { 0.0 };
+    camera.rush += (rush - camera.rush) * (1.0 - (-if rush > camera.rush { 9.0 } else { 5.0 } * dt).exp());
     camera.down += (down - camera.down) * (1.0 - (-11.0 * dt).exp());
     eye.y += camera.lag - camera.down + camera.stride.sin() * camera.bob;
 
@@ -184,15 +191,17 @@ fn apply_fov(
     mut requests: MessageReader<ToGame>,
     (intent, outlook): (Res<PlayerIntent>, Res<Outlook>),
     mut wide: Local<Option<f32>>,
-    mut projections: Query<&mut Projection, With<PlayerCamera>>,
+    mut projections: Query<(&mut Projection, &PlayerCamera)>,
 ) {
     for request in requests.read() {
         if let ToGame::Settings { fov_deg: Some(fov), .. } = request {
             *wide = Some(fov.clamp(45.0, 95.0).to_radians());
         }
     }
-    let fov = zoomed(wide.unwrap_or(DEFAULT_FOV_DEG.to_radians()) + outlook.wide, intent.zoom);
-    for mut projection in &mut projections {
+    for (mut projection, camera) in &mut projections {
+        // Next to nothing left of it is nothing, or the picture would be told a new width for seconds.
+        let rush = if camera.rush.abs() < 0.0005 { 0.0 } else { camera.rush };
+        let fov = zoomed(wide.unwrap_or(DEFAULT_FOV_DEG.to_radians()) + outlook.wide + rush, intent.zoom);
         if matches!(&*projection, Projection::Perspective(p) if (p.fov - fov).abs() > 1e-5)
             && let Projection::Perspective(p) = &mut *projection
         {
