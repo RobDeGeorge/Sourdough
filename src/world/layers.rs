@@ -41,7 +41,7 @@ impl Layer {
         (Self::Trees, "Trees", "standing and fallen"),
         (Self::Rocks, "Rocks", "boulders, crags and loose stones"),
         (Self::Ground, "Ground", "the land itself"),
-        (Self::Buildings, "Buildings", "house, lighthouse, smithy, and what is built into them"),
+        (Self::Buildings, "Buildings", "house, lighthouse, smithy, and all in them; you fall through their floors"),
         (Self::People, "People", "all characters, and your own body"),
         (Self::Animals, "Animals", "birds, fish, crabs and the rest"),
         (Self::Boats, "Ship and Boats", ""),
