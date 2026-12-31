@@ -64,6 +64,7 @@
   "milkshakes": { "on": true, "reload": true, "what": "milkshakes that heal: on the kitchen table, in the lab and by the camp fire; take one with G and click to drink" },
   "health": { "on": true, "reload": false, "what": "hard falls hurt: the bar on the card goes down and fills up again in peace; with nothing left one wakes up at the last safe place" },
   "arms_lift": { "on": true, "what": "seen from behind or from the front one holds what one carries: milkshake and lantern in the right hand, crates in both" },
+  "fingers_round": { "on": true, "what": "seen from outside the fingers close round a glass one carries, instead of it lying against the hand" },
   "hangs": { "on": true, "what": "whoever comes down past an edge within reach holds on to it: go on forward or press Space to pull up, sideways to move along it, back or Ctrl to let go" },
   "rounds_trunks": { "on": false, "what": "whoever walks straight at a tree goes round it, if there is room beside it; off, one stands still before it, as at a wall" },
   "rounds_corners": { "on": true, "what": "in the air a head that strikes just beside an edge slips past it" },

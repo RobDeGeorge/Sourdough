@@ -294,6 +294,23 @@ pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) 
     out
 }
 
+/// Closes a hand round something while the rest of the body goes on as it does. `much` is how far it has come to that.
+pub fn rounds(pose: &mut Pose, rest: &Places, arm: usize, (at, thumb): (Vec3, Vec3), fist: Vec3, much: f32) {
+    let [half, upper, _, fore, hand] = ARMS[arm];
+    let (shoulder, was, turned) = (pose.at[upper], pose.at[hand], pose.turn[hand]);
+    let chest = pose.turn[CHEST];
+    let elbow = pose.at[fore] - (shoulder + was) * 0.5;
+    let pole = if elbow.length() > 0.03 { elbow } else { pose.turn[CHEST] * Vec3::new(side(arm) * 0.55, -1.0, 0.45) };
+    let made = Vec3::new(side(arm) * 0.23, -0.97, 0.0).normalize();
+    let mut low = pose.turn[fore];
+    for _ in 0..3 {
+        let turn = aim(Vec3::NEG_Z, made, thumb, low * made);
+        (pose.at[half], pose.at[upper]) = (shoulder, shoulder);
+        low = pose.arm_to(rest, arm, was.lerp(at - turn * (fist * Vec3::new(side(arm), 1.0, 1.0)), much), pole, chest);
+        pose.turn[hand] = turned.slerp(turn, much).normalize();
+    }
+}
+
 /// From one way of being to the next without a jump: only the new one is worked out, and what was between the two at that moment,
 /// in place and in speed, is added and fades. So an arm that swings swings on instead of stopping in a picture of itself.
 /// After D. Bollo, "Inertialization", GDC 2018; with springs instead of a polynomial after D. Holden, "Spring-It-On", 2021.
