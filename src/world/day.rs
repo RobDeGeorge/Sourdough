@@ -500,7 +500,7 @@ pub(super) fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &
     air.sky[4].w = f32::from(tussocks.0);
     // Both in one number: `cellar_says` in air.wesl.
     air.house_up.w = cellar.0 + 16.0 * f32::from(unspared.0);
-    air.hall = cellar.1;
+    air.tent = cellar.1;
     air
 }
 

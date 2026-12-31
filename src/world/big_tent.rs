@@ -440,9 +440,23 @@ mod tests {
         let sloping = |p: Vec2| Some(8.0 + p.y * 0.05);
         let down = depth(Vec2::ZERO, 8.0, 0.0, sloping).unwrap().unwrap();
         assert!(8.0 - down + RIDGE + 0.2 < 8.0 - 0.05 * (BACK - DOOR), "{down}");
-        // As at the camp: flat under the tent, and four metres lower behind it.
-        let camp = |p: Vec2| Some(if p.y > -4.0 { 7.3 } else { 5.0 - 0.15 * (-4.0 - p.y) });
-        assert!(depth(Vec2::ZERO, 7.4, 0.0, camp).unwrap().is_some());
+        // The camp's own land (31 December): every two metres back from the opening, at 6 and 3 m to either side and in the middle.
+        const CAMP: [[f32; 5]; 6] = [
+            [7.33, 7.40, 7.40, 7.41, 7.33],
+            [7.00, 7.40, 7.40, 7.40, 6.86],
+            [6.19, 7.27, 7.34, 7.23, 5.88],
+            [5.43, 6.24, 6.54, 6.23, 4.89],
+            [5.08, 5.15, 5.28, 5.10, 4.44],
+            [4.72, 4.63, 4.57, 4.53, 4.12],
+        ];
+        let camp = |p: Vec2| {
+            let (x, z) = (p.x / 3.0 + 2.0, (DOOR - p.y) / 2.0);
+            let (i, k) = ((x as usize).min(3), (z as usize).min(4));
+            let row = |k: usize| CAMP[k][i] + (CAMP[k][i + 1] - CAMP[k][i]) * (x - i as f32);
+            Some(row(k) + (row(k + 1) - row(k)) * (z - k as f32))
+        };
+        let down = depth(Vec2::ZERO, 7.4, 0.0, camp).unwrap().unwrap();
+        assert!((6.3..6.8).contains(&down), "{down}");
         assert_eq!(depth(Vec2::ZERO, 8.0, 4.0, sloping), Some(None), "the sea would come in");
     }
 

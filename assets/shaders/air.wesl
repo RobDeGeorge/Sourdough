@@ -32,7 +32,7 @@ struct Air {
     origin: vec4<f32>,                 // xz: add to a drawn position for the place patterns go by; zero in the cove. w 1 on a large land, in tiles
     weather: vec4<f32>,                // how wet the rain has made everything, how hard it rains, how many times as hard as usual it blows, how much fog
     dry: array<vec4<f32>, 12>,         // what lies dry under a roof: middle and half its size; floor, ceiling, which way it is turned
-    hall: array<vec4<f32>, 2>,         // the tent's hall, in places of the land: its least corner, w 1 if there is one; its largest
+    tent: array<vec4<f32>, 2>,         // the tent's hall, in places of the land: its least corner, w 1 if there is one; its largest
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -177,9 +177,9 @@ fn from_hatch(drawn: vec3<f32>) -> vec3<f32> {
 
 // The hall in the tent: src/world/big_tent.rs.
 fn in_hall(drawn: vec3<f32>) -> bool {
-    if air.hall[0].w == 0.0 { return false; }
+    if air.tent[0].w == 0.0 { return false; }
     let p = drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z);
-    return all(p > air.hall[0].xyz) && all(p < air.hall[1].xyz);
+    return all(p > air.tent[0].xyz) && all(p < air.tent[1].xyz);
 }
 
 fn in_cellar(drawn: vec3<f32>) -> bool {
