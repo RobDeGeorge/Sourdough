@@ -167,6 +167,10 @@ pub fn stands(name: &str) -> bool {
 #[derive(Component)]
 pub(super) struct Crumbles;
 
+/// It was on fire when it went to pieces: the tide brings another, after so many seconds and when nobody looks.
+#[derive(Component)]
+struct Burnt(f32);
+
 /// Looked at; it does not break.
 #[derive(Component)]
 struct Keeps;
@@ -198,7 +202,7 @@ impl Plugin for BreakingPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Broke>().add_message::<Landed>()
             .add_systems(Update, make_ready.run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
-            .add_systems(Update, (mend, smash, count, vanish, splinters::fall).run_if(in_state(AppState::Playing)))
+            .add_systems(Update, (mend, smash, count, vanish, tide, splinters::fall).run_if(in_state(AppState::Playing)))
             .add_systems(FixedUpdate, (suffer, touched, stay_above).chain().run_if(in_state(AppState::Playing)));
     }
 }
@@ -710,7 +714,10 @@ fn away(world: &mut World, thing: Entity) {
     it.insert((Broken(loose), RigidBodyDisabled, Visibility::Hidden));
     it.remove::<Crumbles>();
     // What is in pieces no longer burns as a whole: else its flames would stand there for ever.
-    let looks = it.take::<Burning>().map_or(vec![], Burning::looks);
+    let looks = it.take::<Burning>().map(Burning::looks);
+    if looks.is_some() {
+        it.insert(Burnt(LIES + 10.0));
+    }
     let parts: Vec<Entity> = it.get::<Children>().map_or(vec![], |c| c.iter().collect());
     for part in parts {
         if let Ok(mut part) = world.get_entity_mut(part)
@@ -720,7 +727,7 @@ fn away(world: &mut World, thing: Entity) {
         }
     }
     // Whole again it will not be black.
-    for (part, look) in looks {
+    for (part, look) in looks.into_iter().flatten() {
         if let Ok(mut part) = world.get_entity_mut(part) {
             part.insert(MeshMaterial3d(look));
         }
@@ -737,7 +744,7 @@ fn back(world: &mut World, thing: Entity) {
     let Ok(mut it) = world.get_entity_mut(thing) else { return };
     let Some(Broken(loose)) = it.take::<Broken>() else { return };
     let home = loose.home;
-    it.remove::<(RigidBodyDisabled, Sleeping)>();
+    it.remove::<(RigidBodyDisabled, Sleeping, Burnt)>();
     it.insert((loose, home, Position(home.translation), Rotation(home.rotation), LinearVelocity::ZERO, AngularVelocity::ZERO, Visibility::Inherited));
     if let Some(mut breaks) = it.get_mut::<Breaks>() {
         (breaks.worn, breaks.was) = (0.0, None);
@@ -746,6 +753,17 @@ fn back(world: &mut World, thing: Entity) {
     for part in parts {
         if let Ok(mut part) = world.get_entity_mut(part) {
             part.remove::<ColliderDisabled>();
+        }
+    }
+}
+
+/// What was only hit stays in pieces until it is mended; wood for the fire there must always be.
+fn tide(mut commands: Commands, time: Res<Time>, camera: Single<&Transform, With<PlayerCamera>>, mut burnt: Query<(Entity, &mut Burnt, &Broken, Has<Once>)>) {
+    for (thing, mut burnt, Broken(loose), chair) in &mut burnt {
+        burnt.0 -= time.delta_secs();
+        if burnt.0 <= 0.0 && unseen(&camera, loose.home.translation) {
+            commands.entity(thing).remove::<Burnt>();
+            commands.queue(move |world: &mut World| if chair { stand(world, thing) } else { back(world, thing) });
         }
     }
 }
@@ -950,6 +968,16 @@ mod tests {
         assert_eq!(black, 4, "all boards are charred");
         assert!(app.world().get::<Burning>(thing).is_none() && app.world().get::<Crumbles>(thing).is_none());
         assert!(app.world().get::<MeshMaterial3d<Painted>>(part).unwrap().0 == WHOLE);
+
+        // The tide brings another, but not before somebody's eyes.
+        app.add_systems(Update, tide);
+        app.world_mut().get_mut::<Burnt>(thing).unwrap().0 = 0.5;
+        run(&mut app, 90);
+        assert!(app.world().get::<Loose>(thing).is_none(), "one looks at the place");
+        app.world_mut().query_filtered::<&mut Transform, With<PlayerCamera>>().single_mut(app.world_mut()).unwrap().rotate_y(std::f32::consts::PI);
+        run(&mut app, 30);
+        assert!(app.world().get::<Loose>(thing).is_some() && app.world().get::<Burnt>(thing).is_none());
+        assert!(app.world().get::<ColliderDisabled>(part).is_none() && app.world().get::<Visibility>(thing) == Some(&Visibility::Inherited));
     }
 
     /// A chair is part of the house until it is hit: lightly it moves, hard it breaks, and mended it stands where it stood.
