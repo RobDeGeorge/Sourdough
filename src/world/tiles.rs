@@ -904,7 +904,7 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
 /// would be through the land before anybody comes near. The ground of a place that is set into the land
 /// came with it, dock and all: there they drop and settle at once, as they do in that place alone.
 /// Held first and let go later, the lantern on the dock fell over, and lay between two planks.
-fn hold(origin: Res<Origin>, area: Res<CurrentArea>, mut commands: Commands, land: Res<Land>, things: Query<(Entity, &Transform, Has<RigidBodyDisabled>), With<Loose>>) {
+fn hold(origin: Res<Origin>, area: Res<CurrentArea>, mut commands: Commands, land: Res<Land>, things: Query<(Entity, &Transform, Has<RigidBodyDisabled>), (With<Loose>, Without<super::layers::Halted>)>) {
     for (thing, at, held) in &things {
         let bare = !on_own_ground(at.translation, area.def.own_ground) && !land.solid.contains_key(&Square::holding(at.translation, SMALLEST, *origin));
         if bare && !held {
