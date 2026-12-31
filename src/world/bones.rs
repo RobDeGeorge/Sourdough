@@ -477,7 +477,7 @@ impl Bare {
 /// Lashes one by one, thin and running out to nothing. The head has them as one closed strip: over a shut eye that was a black bar,
 /// and from the side a black patch in the corner of an open one.
 fn single(rows: &[Lash], usage: bevy::asset::RenderAssetUsages) -> Mesh {
-    let (mesh, from) = apart(&rows.iter().map(|l| l.at).collect::<Vec<_>>(), usage);
+    let (mesh, from) = apart(&rows.iter().map(|l| l.at).collect::<Vec<_>>(), 1.0, usage);
     let much = |(n, t): &(usize, f32)| std::array::from_fn::<f32, 4, _>(|i| rows[*n].much[i] + (rows[n + ROW].much[i] - rows[*n].much[i]) * t);
     mesh.with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(from.iter().map(|(n, _)| rows[*n].bones).collect()))
         .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, from.iter().map(much).collect::<Vec<_>>())
@@ -487,7 +487,8 @@ fn single(rows: &[Lash], usage: bevy::asset::RenderAssetUsages) -> Mesh {
 const ROW: usize = 3;
 
 /// The strip of both eyes, cut into lashes, and what each of their points was made of: a point of the strip, and how far on to the same in the next row.
-pub fn apart(strip: &[Vec3], usage: bevy::asset::RenderAssetUsages) -> (Mesh, Vec<(usize, f32)>) {
+/// `thick`: times as wide as they are.
+pub fn apart(strip: &[Vec3], thick: f32, usage: bevy::asset::RenderAssetUsages) -> (Mesh, Vec<(usize, f32)>) {
     const EACH: usize = 2;
     let eye = strip.len() / 2;
     let (mut at, mut made, mut corners) = (vec![], vec![], vec![]);
@@ -503,7 +504,7 @@ pub fn apart(strip: &[Vec3], usage: bevy::asset::RenderAssetUsages) -> (Mesh, Ve
             for (k, half) in [(0, -0.00011), (0, 0.00011), (1, -0.00007), (1, 0.00007), (2, 0.0)] {
                 // Their ends lean a little this way and that.
                 let lean = along * any(37.719) * 0.0006 * k as f32;
-                at.push((root + (place(k) - root) * long + lean + along * half).to_array());
+                at.push((root + (place(k) - root) * long + lean + along * half * thick).to_array());
                 made.push((from + k, t));
             }
             corners.extend([0, 1, 2, 2, 1, 3, 2, 3, 4].map(|c| first + c));
@@ -733,7 +734,7 @@ pub mod tests {
             .iter()
             .flat_map(|x| (0..10).flat_map(move |row| (0..3).map(move |k| Vec3::new(x + row as f32 * 0.002, 1.6, -0.07 - k as f32 * 0.002))))
             .collect();
-        let (mesh, made) = super::apart(&strip, bevy::asset::RenderAssetUsages::default());
+        let (mesh, made) = super::apart(&strip, 1.0, bevy::asset::RenderAssetUsages::default());
         let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).unwrap();
         assert_eq!((points.len(), made.len()), (2 * 9 * 2 * 5, 2 * 9 * 2 * 5));
         for (lash, from) in points.chunks_exact(5).zip(made.chunks_exact(5)) {

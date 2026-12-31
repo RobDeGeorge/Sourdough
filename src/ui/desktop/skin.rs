@@ -33,10 +33,12 @@ pub struct Own {
     tone: Option<[f32; 3]>,
 }
 
-const OWN: [Own; 4] = [
+const OWN: [Own; 6] = [
     Own { id: "mara", much: [0.55, 0.45, 0.35, 0.30, 0.0, 0.0], eye: [[0.055, 0.088, 0.085], [0.14, 0.135, 0.085]], tone: None },
     Own { id: "mara2", much: [0.0; 6], eye: [[0.055, 0.088, 0.085], [0.14, 0.135, 0.085]], tone: Some([0.40033, 0.21728, 0.15114]) },
     Own { id: "fisher", much: [0.90, 0.25, 0.70, 0.50, 0.0, 0.0], eye: [[0.045, 0.085, 0.125], [0.11, 0.16, 0.19]], tone: None },
+    Own { id: "fisher2", much: [0.0; 6], eye: [[0.045, 0.085, 0.125], [0.11, 0.16, 0.19]], tone: Some([0.369, 0.18981, 0.13506]) },
+    Own { id: "sailor2", much: [0.0; 6], eye: [[0.022, 0.011, 0.007], [0.055, 0.026, 0.013]], tone: Some([0.17799, 0.05971, 0.03671]) },
     Own { id: "sailor", much: [0.20, 0.05, 0.05, 0.10, 0.0, 0.0], eye: [[0.022, 0.011, 0.007], [0.055, 0.026, 0.013]], tone: None },
 ];
 
@@ -79,7 +81,7 @@ impl Wish {
         });
         let own = own(&who.from);
         let eye = who.eyes.map_or(own.eye.map(Vec3::from), |t| [linear(t) * 0.70, linear(t) * 1.75]);
-        Self { head: who.from.clone(), tone: skin_tone(who.skin), hair: linear(who.hair), much, eye, scalp: if super::figure::own_cut(who) { 0.40 } else { 1.0 } }
+        Self { head: who.from.clone(), tone: skin_tone(who.skin), hair: linear(who.hair), much, eye, scalp: if super::figure::own_cut(who) { 0.32 } else { 1.0 } }
     }
 
     /// Whether the light falls as on the other, so that its picture can stay.
@@ -322,7 +324,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     let under = tone * Vec3::new(0.80, 0.65, 0.66);
     let mole = tone * Vec3::new(0.30, 0.20, 0.17);
     // Between the hairs of a brow the skin is seen: gray ones would else be blue on it.
-    let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30), (wish.hair * 0.90).lerp(tone * 0.5, 0.20) * wish.scalp);
+    let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30), (wish.hair * 0.90).lerp(tone * 0.5, if wish.scalp < 1.0 { 0.0 } else { 0.20 }) * wish.scalp);
     // Hair that has just been cut shows its skin between.
     let shadow = (tone * 0.30 + wish.hair * 0.50).lerp(tone * 0.10 + wish.hair * 0.85, smooth(0.6, 1.0, stubble));
     let to = |v: f32| v / 255.0;

@@ -13,7 +13,7 @@ use super::someone::{BEARDS, CUTS, HAIRS, HEADS, SKINS, Someone, Style, TOPS, To
 
 /// The heads made anew, with a skin like life: whose they are, and what their files and their shape in the kit are called.
 /// On a card stands the older name, so that a game without them reads it too. Switch `real_skins`.
-pub const ANEW: [(&str, &str); 1] = [("mara", "mara2")];
+pub const ANEW: [(&str, &str); 3] = [("mara", "mara2"), ("sailor", "sailor2"), ("fisher", "fisher2")];
 /// Whether the switch is on: `real`.
 pub static REAL_SKINS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
