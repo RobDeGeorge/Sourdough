@@ -218,11 +218,13 @@ pub struct Moves {
     early: Option<f32>,
     /// Seconds since one let go of an edge.
     let_go: f32,
+    /// Seconds in the air.
+    aloft: f32,
 }
 
 impl Default for Moves {
     fn default() -> Self {
-        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, off: NEVER, early: None, let_go: NEVER }
+        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, off: NEVER, early: None, let_go: NEVER, aloft: 0.0 }
     }
 }
 
@@ -243,6 +245,12 @@ const AGAIN: f32 = 0.45;
 const STRAIGHT: f32 = 0.8;
 /// Whoever falls faster than this no longer holds on.
 const TEARS: f32 = 10.0;
+/// So long one must have been in the air: over a threshold or down a step nobody reaches for the door frame.
+const REACHES: f32 = 0.25;
+/// So deep an edge must be for the hands; the trim of a door is not.
+const DEEP: f32 = 0.10;
+/// Whoever is further than this from where a move has them was put elsewhere meanwhile: through a portal, or home. The move is over.
+const ELSEWHERE: f32 = 1.5;
 /// So long one hangs before going on forward pulls one up; Space does it at once.
 const GATHERS: f32 = 0.45;
 /// No wall is caught higher than this above the first one of the same leap, or one climbs without end between two.
@@ -351,6 +359,7 @@ impl Moves {
         let secs = dt.as_secs_f32();
         self.rested += secs;
         self.let_go += secs;
+        self.aloft = if m.ground.is_none() { self.aloft + secs } else { 0.0 };
         self.wants = match m.ground.is_none() {
             true if ask.crouch => EARLY,
             true => self.wants,
@@ -363,6 +372,10 @@ impl Moves {
             Doing::Over { from, by, to, done, takes, then, edge } => {
                 let done = (done + secs / takes).min(1.0);
                 let feet = from.lerp(by, done).lerp(by.lerp(to, done), done);
+                if m.feet().distance(feet) > ELSEWHERE {
+                    self.doing = Doing::Nothing;
+                    return false;
+                }
                 m.pos = feet + Vec3::Y * m.half();
                 (m.vel, m.ground) = (then, None);
                 self.doing = if done < 1.0 { Doing::Over { from, by, to, done, takes, then, edge } } else { Doing::Nothing };
@@ -453,7 +466,7 @@ impl Moves {
 
     /// Whoever comes down past an edge within reach and goes towards it holds on.
     fn catches(&mut self, m: &mut Motion, solids: &Both, ask: Ask, r: &MovesRecipe) -> bool {
-        if !ask.hangs || ask.crouch || m.low || m.ground.is_some() || self.wants > 0.0 || self.let_go < AGAIN || !(-TEARS..1.0).contains(&m.vel.y) {
+        if !ask.hangs || ask.crouch || m.low || m.ground.is_some() || self.wants > 0.0 || self.let_go < AGAIN || self.aloft < REACHES || !(-TEARS..1.0).contains(&m.vel.y) {
             return false;
         }
         let Some((edge, into)) = ledge(m.feet(), &solids.tall, ask.way, r) else { return false };
@@ -474,8 +487,12 @@ impl Moves {
     fn hang(&mut self, m: &mut Motion, solids: &Both, ask: Ask, (edge, into, long): (Vec3, Vec3, f32), r: &MovesRecipe, dt: Duration) -> bool {
         let secs = dt.as_secs_f32();
         let ahead = ask.way.dot(into);
-        (m.vel, m.ground) = (Vec3::ZERO, None);
         let lets_go = |moves: &mut Self| (moves.doing, moves.let_go) = (Doing::Nothing, 0.0);
+        if m.feet().distance(hung(edge, into, r)) > ELSEWHERE {
+            lets_go(self);
+            return false;
+        }
+        (m.vel, m.ground) = (Vec3::ZERO, None);
         if ask.jump && ahead < -0.3 {
             lets_go(self);
             m.vel = ask.way.normalize() * r.wall_off + Vec3::Y * r.wall_up;
@@ -631,6 +648,10 @@ fn ledge(feet: Vec3, tall: &Solids, way: Vec3, r: &MovesRecipe) -> Option<(Vec3,
         let hit = ray(feet + way * out + Vec3::Y * highest, Dir3::NEG_Y, highest - LOWEST)?;
         (hit.normal.f32().y > 0.8).then_some((out, highest - hit.distance.f32()))
     })?;
+    let behind = ray(feet + way * (out + DEEP) + Vec3::Y * highest, Dir3::NEG_Y, highest - LOWEST)?;
+    if (highest - behind.distance.f32() - top).abs() > 0.08 {
+        return None;
+    }
     let from = feet + Vec3::Y * (top - 0.10);
     let face = ray(from, Dir3::new(way).ok()?, out + 0.1)?;
     let normal = face.normal.f32();
@@ -845,7 +866,7 @@ mod tests {
     #[test]
     fn from_an_edge_one_lets_go_goes_along_it_and_pushes_off() {
         let far = |after: fn(usize) -> (Vec3, bool, bool)| {
-            let path = steered(&mut world([wall(4.0, 6.0)]), Vec3::new(-0.45, 2.2, 0.0), 4.0, false, false, move |_, s, i| {
+            let path = steered(&mut world([wall(4.0, 6.0)]), Vec3::new(-0.45, 3.4, 0.0), 4.0, false, false, move |_, s, i| {
                 let hung = if let Doing::Hangs { long, .. } = s.doing { (long * 64.0) as usize } else { 0 };
                 if s.let_go < 10.0 || hung > 20 { after(i) } else if hung == 0 { (Vec3::X, false, false) } else { (Vec3::ZERO, false, false) }
             });
@@ -867,6 +888,43 @@ mod tests {
             let path = steered(&mut world([solid]), Vec3::X * -1.6, 3.0, false, false, |m, _, _| (Vec3::X, m.ground.is_some(), false));
             assert!(path.iter().all(|(_, s)| !s.hanging()));
         }
+    }
+
+    #[test]
+    fn nobody_reaches_for_an_edge_from_a_threshold_or_for_the_trim_of_a_door() {
+        // Put down a hand over the floor, before a shelf that the hands would reach.
+        let path = steered(&mut world([wall(2.1, 6.0)]), Vec3::new(-0.6, 0.25, 0.0), 2.0, false, false, |_, _, _| (Vec3::X, false, false));
+        assert!(path.iter().all(|(m, s)| !s.hanging() && m.feet().y < 0.3), "{:?}", path.last());
+        // A board 4 cm thick on a high wall; one jumps at it.
+        let board = block(Vec3::new(0.04, 0.12, 6.0), Vec3::new(-0.02, 2.54, 0.0));
+        let path = steered(&mut world([wall(4.0, 6.0), board]), Vec3::X * -1.2, 2.0, false, false, |m, _, _| (Vec3::X, m.ground.is_some(), false));
+        assert!(path.iter().all(|(_, s)| !s.hanging()));
+    }
+
+    #[test]
+    fn whoever_is_put_elsewhere_while_hanging_stays_there() {
+        let away = Vec3::new(-9.0, 0.05, 2.0);
+        let (hung, m, s) = world([wall(4.0, 6.0)])
+            .world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
+                let both = Both { tall: Solids { query: &query, shape: &tall, filter: &filter }, low: Solids { query: &query, shape: &short, filter: &filter } };
+                let (mut m, mut moves, r) = (Motion::standing_at(Vec3::new(-0.45, 3.4, 0.0)), Moves::default(), MovesRecipe::default());
+                let mut hung = false;
+                for i in 0..160 {
+                    if i == 70 {
+                        (hung, m) = (moves.hanging(), Motion::standing_at(away));
+                    }
+                    let ask = Ask { way: if i < 40 { Vec3::X } else { Vec3::ZERO }, sprint: false, jump: false, crouch: false, air: false, hangs: true };
+                    if !moves.advance(&mut m, &both, ask, &r, TICK) {
+                        motion::advance(&mut m, &both.tall, ask.way * 4.6, false, TICK);
+                    }
+                }
+                (hung, m, moves)
+            })
+            .unwrap();
+        assert!(hung, "never hung");
+        assert!(!s.hanging() && m.feet().distance(away) < 0.2, "{m:?}");
     }
 
     #[test]
