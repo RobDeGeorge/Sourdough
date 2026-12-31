@@ -494,7 +494,7 @@ fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, high: f32, r: &MovesReci
         return None;
     }
     let top_at = |far: f32| (feet + way * far).with_y(feet.y + top + 0.04);
-    let edge = top_at(face) - Vec3::Y * 0.04;
+    let grips = top_at(face) - Vec3::Y * 0.04;
     let by = top_at((face - BODY_RADIUS - 0.03).max(0.0));
 
     let speed = had.dot(way).max(0.0);
@@ -510,10 +510,10 @@ fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, high: f32, r: &MovesReci
         let edge = (1..).map(|i| face + i as f32 * 0.05).take_while(|f| *f < face + r.thin).find(|f| drops(*f)).unwrap_or(face + r.thin);
         let to = top_at(edge + BODY_RADIUS + 0.05);
         let speed = speed.max(4.5);
-        return Some(Doing::Over { from: feet, by, to, done: 0.0, takes: (feet.distance(by) + by.distance(to)) / speed / 1.1, then: way * speed - Vec3::Y * DOWN, edge });
+        return Some(Doing::Over { from: feet, by, to, done: 0.0, takes: (feet.distance(by) + by.distance(to)) / speed / 1.1, then: way * speed - Vec3::Y * DOWN, edge: grips });
     }
     let to = top_at(face + BODY_RADIUS + 0.1);
-    clear(to).then(|| Doing::Over { from: feet, by, to, done: 0.0, takes: r.climb + r.climb_more * top, then: way * speed * r.climb_keeps, edge })
+    clear(to).then(|| Doing::Over { from: feet, by, to, done: 0.0, takes: r.climb + r.climb_more * top, then: way * speed * r.climb_keeps, edge: grips })
 }
 
 #[cfg(test)]

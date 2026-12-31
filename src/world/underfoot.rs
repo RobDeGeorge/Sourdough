@@ -70,7 +70,7 @@ fn raise(
     let on_land = |at: Vec3| {
         let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(!LOOSE);
         let under = space.cast_ray(at + Vec3::Y * 0.3, Dir3::NEG_Y, 0.8, true, &filter);
-        under.and_then(|h| parents.get(h.entity).ok()).and_then(|p| names.get(p.get()).ok()).is_some_and(|n| n.as_str() == "Ground")
+        under.and_then(|h| parents.get(h.entity).ok()).and_then(|p| names.get(p.parent()).ok()).is_some_and(|n| n.as_str() == "Ground")
     };
     let going = body.vel.with_y(0.0);
     for touch in touches.read() {
