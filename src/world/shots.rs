@@ -180,7 +180,7 @@ fn fly(
             for (on, place) in &living {
                 let part = if on == body { 1.0 } else { shot.part(place.translation.distance(at.translation)) };
                 if part > 0.0 {
-                    harms.write(Harm { on, much: much * part, kind: shot.kind });
+                    harms.write(Harm { on, much: much * part, kind: shot.kind, from: Some(at.translation - *way) });
                 }
             }
             if shot.bursts > 0.0 {

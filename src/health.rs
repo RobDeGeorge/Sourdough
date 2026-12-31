@@ -16,6 +16,10 @@ const WELL: f32 = 100.0;
 pub enum Kind {
     Fall,
     Shot,
+    Fire,
+    Blast,
+    /// In something that ran into something.
+    Crash,
     /// Asked for on the Dev page.
     Trial,
 }
@@ -65,6 +69,8 @@ pub struct Harm {
     pub on: Entity,
     pub much: f32,
     pub kind: Kind,
+    /// Where it came from, if that is anywhere.
+    pub from: Option<Vec3>,
 }
 
 /// Somebody has nothing left.
