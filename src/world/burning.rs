@@ -58,7 +58,7 @@ impl Plugin for BurningPlugin {
 }
 
 /// Where each fire is, and how near is in it: a hearth is smaller, and logs lie beside it.
-fn hearts(area: &CurrentArea) -> impl Iterator<Item = (Vec3, f32)> + '_ {
+pub(super) fn hearts(area: &CurrentArea) -> impl Iterator<Item = (Vec3, f32)> + '_ {
     area.layout.lights.iter().filter(|l| l.embers > 0).map(|l| {
         let near = if area.room_at(l.pos.into()).is_some() { 0.30 } else { IN_IT };
         (Vec3::from(l.pos) - Vec3::Y * 0.25, near)
