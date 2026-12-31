@@ -704,7 +704,7 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
         Dye::Skin if coat.is_some() => Vec3::ONE,
         Dye::Skin => linear(who.skin) / Vec3::from(head.tone),
         // Over the painted brow single hairs are only a little darker than what lies between them.
-        Dye::Hair if piece.called == "Brows" => (linear(who.hair) * OWN_LIGHT).lerp(linear(who.skin) * 0.6, 0.68) / HAIR,
+        Dye::Hair if piece.called == "Brows" => (linear(who.hair) * OWN_LIGHT).lerp(linear(who.skin) * 0.65, 0.84) / HAIR,
         Dye::Hair => linear(who.hair) / HAIR * if painted.is_some_and(|p| p.0 == "own-hairs") { OWN_LIGHT } else { 1.0 },
         Dye::Hat(made) => who.hat.dye.map_or(Vec3::ONE, |d| linear(d) / made),
         _ => Vec3::ONE,
