@@ -829,7 +829,8 @@ impl<C: BaseAudioContext> Synth<C> {
             }
             // Mains, the second a hair off so that it beats slowly, and air in the ducts.
             "lab" => {
-                for (f, g) in [(60.0, 0.26), (120.0, 0.20), (120.35, 0.12), (180.2, 0.05), (240.5, 0.03)] {
+                // Measured in the game: louder than a barrel that breaks, and on good speakers a drone. So a third of that.
+                for (f, g) in [(60.0, 0.08), (120.0, 0.07), (120.35, 0.04), (180.2, 0.02), (240.5, 0.012)] {
                     self.drone(f, g, &to);
                 }
                 self.blow(true, 0.9, Bandpass, 480.0, 0.5, 0.22, &to);
