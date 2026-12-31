@@ -470,4 +470,13 @@ mod tests {
             assert_eq!(got, seen);
         }
     }
+
+    #[test]
+    fn no_system_is_in_its_own_way() {
+        let mut world = World::new();
+        _ = IntoSystem::into_system(arm).initialize(&mut world);
+        _ = IntoSystem::into_system(fight).initialize(&mut world);
+        _ = IntoSystem::into_system(fly).initialize(&mut world);
+        _ = IntoSystem::into_system(crate::world::robots::step).initialize(&mut world);
+    }
 }
