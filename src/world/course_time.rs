@@ -207,7 +207,7 @@ fn letter(c: char) -> [u8; 7] {
 const PAPER: [u8; 3] = [22, 36, 33];
 const BRIGHT: [u8; 3] = [238, 255, 248];
 const PALE: [u8; 3] = [186, 214, 208];
-const DIM: [u8; 3] = [128, 172, 164];
+const DIM: [u8; 3] = [156, 204, 194];
 const GOLD: [u8; 3] = [246, 194, 96];
 
 type Line = (String, [u8; 3]);
