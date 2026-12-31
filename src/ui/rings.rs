@@ -228,7 +228,7 @@ impl Rings {
         self.0.retain(|o| {
             let since = now - o.touched;
             if since > STALE {
-                [&o.told.slips, &o.told.rolls].map(|v| put(v, 0.0));
+                [&o.told.slips, &o.told.rolls].into_iter().for_each(|v| put(v, 0.0));
             }
             if since > KEPT {
                 engine.stop(o.sound);
@@ -499,7 +499,7 @@ mod tests {
             slot[3].store(who, Relaxed);
             told.count.fetch_add(1, Release);
         };
-        let mut run = |heap: &mut Heap, seconds: f32| {
+        let run = |heap: &mut Heap, seconds: f32| {
             let mut all = vec![0.0; (seconds * RATE) as usize / 128 * 128];
             let mut other = [0.0; 128];
             all.chunks_mut(128).for_each(|c| heap.render(c, &mut other));

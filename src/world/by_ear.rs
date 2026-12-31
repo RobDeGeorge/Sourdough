@@ -536,7 +536,7 @@ mod tests {
         let mut app = App::new();
         app.add_message::<ToGame>().add_message::<ToUi>().init_resource::<Time<Real>>().insert_resource(Switches::with(&["sound_see"])).init_resource::<Sight>().add_systems(Update, asked);
         let camera = app.world_mut().spawn(PlayerCamera::default()).id();
-        let mut say = |app: &mut App, how: Option<SoundView>, pictures: u32| {
+        let say = |app: &mut App, how: Option<SoundView>, pictures: u32| {
             how.map(|h| app.world_mut().write_message(ToGame::Sound(h)));
             for _ in 0..pictures {
                 app.world_mut().resource_mut::<Time<Real>>().advance_by(std::time::Duration::from_millis(10));
