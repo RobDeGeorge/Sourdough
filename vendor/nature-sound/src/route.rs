@@ -220,18 +220,20 @@ impl Rounds {
         Rounds { lines: ms.map(|m| vec![0.0; (m * 0.001 * sr) as usize | 1]), at: [0; LINES], low: [0.0; LINES], high: [0.0; LINES], share }
     }
 
-    /// Glides to its new share. What is no longer heard is forgotten, or it would come back with the next visit.
+    /// Glides to its new share.
     fn share(&mut self, to: f64, k: f64) -> (f64, f64) {
         let was = self.share;
         self.share += (to - was) * k;
         if (to - self.share).abs() < 1e-3 {
             self.share = to;
         }
-        if self.share == 0.0 && was > 0.0 {
-            self.lines.iter_mut().for_each(|l| l.fill(0.0));
-            (self.low, self.high) = ([0.0; LINES], [0.0; LINES]);
-        }
         (was, self.share)
+    }
+
+    /// What is no longer heard is forgotten, or it would come back with the next visit.
+    fn forget(&mut self) {
+        self.lines.iter_mut().for_each(|l| l.fill(0.0));
+        (self.low, self.high) = ([0.0; LINES], [0.0; LINES]);
     }
 
     fn run(&mut self, sr: f64, decay: [f64; 3], input: &[f64; BLOCK], level: (f64, f64), left: &mut [f32; BLOCK], right: &mut [f32; BLOCK]) {
@@ -335,6 +337,10 @@ impl Hall {
             let (before, now) = rounds.share(share, slow);
             if before.max(now) > 0.0 {
                 rounds.run(self.sr, self.decay, &x, (was * self.on * before.sqrt(), self.level * self.on * now.sqrt()), left, right);
+                // After its last block, which still wrote into it.
+                if now == 0.0 {
+                    rounds.forget();
+                }
             }
         }
     }
