@@ -193,8 +193,8 @@ impl Plugin for InHandPlugin {
             Update,
             (
                 set_up.run_if(resource_exists::<Models>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
-                (hang, take, change, wake).chain().before(super::stones::throw).run_if(in_state(AppState::Playing)),
-                (show.in_set(Shows), wield.in_set(Holds), shake, fly).chain().after(CameraSystems).run_if(in_state(AppState::Playing)),
+                (hang, take, change, wake).chain().before(super::stones::throw).in_set(crate::state::Playing),
+                (show.in_set(Shows), wield.in_set(Holds), shake, fly).chain().after(CameraSystems).in_set(crate::state::Playing),
             ),
         );
     }

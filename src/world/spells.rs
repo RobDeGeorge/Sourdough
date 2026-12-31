@@ -227,7 +227,7 @@ impl Plugin for SpellsPlugin {
             Update,
             (
                 set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<shots::Kit>).and_then(resource_exists::<Air>).and_then(resource_exists::<CurrentArea>)),
-                (wield.in_set(super::in_hand::Holds), turn, chill).chain().after(CameraSystems).after(super::in_hand::Shows).before(shots::Flies).run_if(in_state(AppState::Playing)),
+                (wield.in_set(super::in_hand::Holds), turn, chill).chain().after(CameraSystems).after(super::in_hand::Shows).before(shots::Flies).in_set(crate::state::Playing),
             ),
         );
     }

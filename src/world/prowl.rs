@@ -73,7 +73,7 @@ impl Plugin for ProwlPlugin {
             .init_resource::<OnItsWay>()
             .add_message::<Howl>()
             .add_systems(OnExit(AppState::Playing), |mut hush: ResMut<Hush>, mut coming: ResMut<OnItsWay>| (*hush, *coming) = default())
-            .add_systems(Update, (howls, prowls).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (howls, prowls).in_set(crate::state::Playing));
     }
 }
 

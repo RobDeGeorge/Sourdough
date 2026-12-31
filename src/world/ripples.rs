@@ -356,7 +356,7 @@ pub struct RipplesPlugin;
 impl Plugin for RipplesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Building), fill_pool)
-            .add_systems(Update, (move_along, choose, follow, look_again, disturb, lap, run, publish).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (move_along, choose, follow, look_again, disturb, lap, run, publish).chain().in_set(crate::state::Playing));
     }
 }
 

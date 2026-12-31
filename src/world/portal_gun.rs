@@ -108,8 +108,8 @@ impl Plugin for PortalGunPlugin {
         app.add_systems(PreUpdate, move_along);
         app.add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(Update, set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)))
-            .add_systems(Update, (wield.in_set(super::in_hand::Holds), fly, closes, heard_going).chain().after(CameraSystems).run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, things_go_through.run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (wield.in_set(super::in_hand::Holds), fly, closes, heard_going).chain().after(CameraSystems).in_set(crate::state::Playing))
+            .add_systems(FixedUpdate, things_go_through.in_set(crate::state::Playing));
     }
 }
 

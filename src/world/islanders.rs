@@ -21,7 +21,6 @@ use super::{Blow, By, postures, pseudo_rand};
 use crate::area::CurrentArea;
 use crate::messages::ToGame;
 use crate::player::PlayerCamera;
-use crate::state::AppState;
 
 /// Notices company this near, and has lost interest this far away.
 const NOTICE: f32 = 6.5;
@@ -205,7 +204,7 @@ pub struct IslandersPlugin;
 
 impl Plugin for IslandersPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Folk>().init_resource::<Lacks>().add_message::<Uttered>().add_systems(Update, send_early).add_systems(Update, (come, appear, live).chain().run_if(in_state(AppState::Playing)));
+        app.init_resource::<Folk>().init_resource::<Lacks>().add_message::<Uttered>().add_systems(Update, send_early).add_systems(Update, (come, appear, live).chain().in_set(crate::state::Playing));
     }
 }
 

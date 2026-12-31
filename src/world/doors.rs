@@ -11,7 +11,6 @@ use crate::interaction::{Claimed, Noticing, Somebody, faces_somebody};
 use crate::messages::ToUi;
 use crate::player::motion::{BODY_RADIUS, Motion};
 use crate::player::{MoveMode, PlayerCamera, PlayerIntent};
-use crate::state::AppState;
 
 struct Hung {
     name: &'static str,
@@ -90,8 +89,8 @@ impl Plugin for DoorsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Ajar>()
             .add_observer(hang)
-            .add_systems(Update, open.after(super::seats::Choosing).before(Noticing).run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, swing.after(crate::player::MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, open.after(super::seats::Choosing).before(Noticing).in_set(crate::state::Playing))
+            .add_systems(FixedUpdate, swing.after(crate::player::MoveSystems).in_set(crate::state::Playing));
     }
 }
 

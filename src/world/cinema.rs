@@ -238,7 +238,7 @@ impl Plugin for CinemaPlugin {
                 }
             })
             .add_systems(Update, set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>).and_then(resource_exists::<Land>)))
-            .add_systems(Update, (run, night.run_if(resource_exists::<Now>)).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (run, night.run_if(resource_exists::<Now>)).in_set(crate::state::Playing));
     }
 }
 

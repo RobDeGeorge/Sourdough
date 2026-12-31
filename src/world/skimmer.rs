@@ -20,7 +20,6 @@ use crate::interaction::{Claimed, Noticing};
 use crate::messages::ToUi;
 use crate::player::motion::{HALF_HEIGHT, Motion};
 use crate::player::{CameraSystems, EYE_HEIGHT, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
-use crate::state::AppState;
 use crate::switches::{Switch, Switches, switched_on};
 
 /// The rider's eyes, and the grips of the handlebar, in her own space.
@@ -125,9 +124,9 @@ impl Plugin for SkimmerPlugin {
                 change_view.before(ship::outlook),
                 view.after(ship::outlook).before(CameraSystems),
             )
-                .run_if(in_state(AppState::Playing)),
+                .in_set(crate::state::Playing),
         )
-        .add_systems(FixedUpdate, ride.after(MoveSystems).run_if(in_state(AppState::Playing)).run_if(awake));
+        .add_systems(FixedUpdate, ride.after(MoveSystems).in_set(crate::state::Playing).run_if(awake));
     }
 }
 
