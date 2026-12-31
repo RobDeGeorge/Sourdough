@@ -17,7 +17,7 @@ use super::skin::{HAND, LAYERS, Layers, hand, skin_tone, strands};
 use crate::player::EYE_HEIGHT;
 use crate::switches::Switches;
 use crate::world::bones::WHOSE;
-use crate::world::islanders::Folk;
+use crate::world::islanders::{Folk, Lacks};
 use crate::world::body::{self, BONES, Figure, HEAD, Places};
 
 /// How far ahead of the neck the eyes are: `kit.rs`.
@@ -69,7 +69,7 @@ pub struct WholePlugin;
 
 impl Plugin for WholePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Everybody>().add_systems(Update, (send_for, shape, show).chain());
+        app.init_resource::<Everybody>().add_systems(Update, (send_for, shape, show).chain()).add_systems(Update, tell_islanders);
     }
 }
 
@@ -170,6 +170,10 @@ fn shaped(whole: &mut Whole, assets: &AssetServer, kits: &Assets<KitFile>, meshe
     None
 }
 
+fn tell_islanders(programs: Option<Res<super::curtain::Waiting>>, mut lacks: ResMut<Lacks>) {
+    lacks.0 = programs.is_some_and(|p| !p.over());
+}
+
 /// The body is seen once the card can draw all of it: some pictures after it was hung up nothing is waited for any more. Land that
 /// comes meanwhile keeps the card busy too, so not for ever.
 fn show(time: Res<Time<Real>>, figure: Option<Res<Figure>>, programs: Option<Res<super::curtain::Waiting>>, mut shown: ResMut<body::Shown>, mut since: Local<(u32, f32)>) {
@@ -195,11 +199,12 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
     joints.iter_mut().for_each(|j| *j *= size);
     let mut ties = vec![];
     let mut kept = vec![];
-    for (piece, mesh, paint) in parts {
+    let edges: Vec<Vec<[f32; 3]>> = parts.iter().map(|(piece, mesh, _)| if piece.follows == Follows::Dress { edge(mesh) } else { vec![] }).collect();
+    for (i, (piece, mesh, paint)) in parts.into_iter().enumerate() {
         let head = piece.follows != Follows::Dress;
         let mut bound = (mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX).cloned(), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT).cloned());
         if let (Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (&mut bound.0, &mut bound.1) {
-            soften(&mesh, index, weight);
+            soften(&mesh, &seams(&edges, i), index, weight);
         }
         if !head && (bound.0.is_none() || bound.1.is_none()) {
             return None;
@@ -261,9 +266,31 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
     Some(Made { figure: Figure { head: who.from.clone(), pieces, joints, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size), hand }, pictures })
 }
 
+/// The places at the open edges of a piece: a line between two corners that belongs to one triangle only.
+fn edge(mesh: &Mesh) -> Vec<[f32; 3]> {
+    let Some(points) = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) else { return vec![] };
+    let Some(corners) = mesh.indices().map(|i| i.iter().collect::<Vec<_>>()) else { return vec![] };
+    let place = |i: usize| points[i].map(|v| (v * 20_000.0).round() as i32);
+    let mut lines = std::collections::HashMap::new();
+    for t in corners.chunks_exact(3) {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (p, q) = (place(a), place(b));
+            lines.entry((p.min(q), p.max(q))).or_insert((0, [a, b])).0 += 1;
+        }
+    }
+    lines.values().filter(|(times, _)| *times == 1).flat_map(|(_, ends)| ends.map(|i| points[i])).collect()
+}
+
+/// Where the edge of one piece meets the edge of another, as the leg of the trousers and its cuff do below the knee.
+fn seams(edges: &[Vec<[f32; 3]>], one: usize) -> Vec<[f32; 3]> {
+    let meets = |p: &[f32; 3]| edges.iter().enumerate().any(|(i, other)| i != one && other.iter().any(|q| Vec3::from(*p).distance_squared(Vec3::from(*q)) < 0.0005 * 0.0005));
+    edges[one].iter().filter(|p| meets(p)).copied().collect()
+}
+
 /// Where a sleeve is grown together with the side of a jersey, one corner of a triangle goes with the arm and the next with the
 /// chest: a raised arm would tear it into rags. There the pull is shared out over a hand's width, and it folds.
-fn soften(mesh: &Mesh, index: &mut [[u16; 4]], weight: &mut [[f32; 4]]) {
+/// What lies at a seam keeps its pull: the piece on the other side knows nothing of this, and the seam would open.
+fn soften(mesh: &Mesh, seams: &[[f32; 3]], index: &mut [[u16; 4]], weight: &mut [[f32; 4]]) {
     const JUMPS: f32 = 0.35;
     const ROUND: usize = 7;
     const TIMES: usize = 24;
@@ -304,6 +331,11 @@ fn soften(mesh: &Mesh, index: &mut [[u16; 4]], weight: &mut [[f32; 4]]) {
         let was = soft.clone();
         (0..was.len()).filter(|a| was[*a]).for_each(|a| beside[a].iter().for_each(|b| soft[*b] = true));
     }
+    for held in seams {
+        if let Some(at) = places.get(&held.map(|v| (v * 20_000.0).round() as i32)) {
+            soft[*at] = false;
+        }
+    }
     for _ in 0..TIMES {
         let was = pull.clone();
         for a in (0..was.len()).filter(|a| soft[*a] && !beside[*a].is_empty()) {
@@ -336,12 +368,37 @@ mod tests {
         let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points).with_inserted_indices(bevy::mesh::Indices::U32(corners));
         let mut index: Vec<[u16; 4]> = (0..2 * n).map(|i| [if i < n { 2 } else { 7 }, 0, 0, 0]).collect();
         let mut weight = vec![[1.0, 0.0, 0.0, 0.0]; 2 * n];
-        soften(&mesh, &mut index, &mut weight);
+        soften(&mesh, &[], &mut index, &mut weight);
         let arm = |i: usize| (0..4).filter(|k| index[i][*k] == 7).map(|k| weight[i][k]).sum::<f32>();
         assert!((0..n - 1).all(|i| (arm(2 * i) - arm(2 * i + 2)).abs() < 0.2), "{:?}", (20..40).map(|i| arm(2 * i)).collect::<Vec<_>>());
         assert!(weight.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-4));
         // Far from the seam nothing has changed.
         assert_eq!((arm(0), arm(2 * n - 1)), (0.0, 1.0));
+    }
+
+    /// The leg of the trousers bends at the knee, the cuff begins a little lower and has nothing to share out: note 120, holes below
+    /// the knee of whoever squats.
+    #[test]
+    fn a_seam_between_two_pieces_stays_shut() {
+        let strip = |from: usize, to: usize| {
+            let points: Vec<[f32; 3]> = (from..=to).flat_map(|i| [[i as f32 * 0.01, 0.0, 0.0], [i as f32 * 0.01, 0.01, 0.0]]).collect();
+            let corners: Vec<u32> = (0..(to - from) as u32).flat_map(|i| [2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2]).collect();
+            Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points).with_inserted_indices(bevy::mesh::Indices::U32(corners))
+        };
+        let (leg, cuff) = (strip(0, 30), strip(30, 60));
+        let edges = [edge(&leg), edge(&cuff)];
+        // The knee is 5 cm from the seam.
+        let bent = |seams: &[[f32; 3]]| {
+            let mut index: Vec<[u16; 4]> = (0..62).map(|i| [if i / 2 < 25 { 2 } else { 7 }, 0, 0, 0]).collect();
+            let mut weight = vec![[1.0, 0.0, 0.0, 0.0]; 62];
+            soften(&leg, seams, &mut index, &mut weight);
+            move |i: usize| (0..4).filter(|k| index[i][*k] == 7).map(|k| weight[i][k]).sum::<f32>()
+        };
+        let (open, shut) = (bent(&[]), bent(&seams(&edges, 0)));
+        assert!(open(60) < 0.99, "without it the seam opens: {}", open(60));
+        assert_eq!((shut(60), shut(61)), (1.0, 1.0));
+        assert!((0..30).all(|i| (shut(2 * i) - shut(2 * i + 2)).abs() < 0.2));
+        assert!(!seams(&edges, 1).is_empty() && seams(&edges[..1], 0).is_empty());
     }
 
     /// The weights in the file call bones by number.
@@ -443,7 +500,7 @@ mod tests {
             let mut shape = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default());
             shape.insert_attribute(Mesh::ATTRIBUTE_POSITION, points.iter().map(|p| p.to_array()).collect::<Vec<_>>());
             shape.insert_indices(bevy::mesh::Indices::U32(corners));
-            soften(&shape, &mut index, &mut weight);
+            soften(&shape, &[], &mut index, &mut weight);
             let part = super::super::kit::Part::new(&kit, Follows::Dress, points, vec![Vec3::Y; blank], vec![Vec4::ONE; blank], vec![], vec![]);
             let mut all: Vec<u8> = index.iter().flatten().flat_map(|v| v.to_le_bytes()).chain(weight.iter().flatten().flat_map(|v| v.to_le_bytes())).collect();
             for who in &people {
