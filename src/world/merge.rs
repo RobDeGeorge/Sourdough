@@ -38,11 +38,24 @@ pub struct Share {
 }
 
 impl Share {
-    /// Takes it out: all its corners in one place draw nothing. `many` corners it has.
-    pub fn leave(&self, whole: &mut Mesh, many: usize) {
-        let Some(VertexAttributeValues::Float32x3(places)) = whole.attribute_mut(Mesh::ATTRIBUTE_POSITION) else { return };
-        let Some(one) = places.get(self.from).copied() else { return };
-        places.iter_mut().skip(self.from).take(many).for_each(|p| *p = one);
+    /// Takes it out: all its corners in one place draw nothing. `many` corners it has; hands back where they were, for `join`.
+    pub fn leave(&self, whole: &mut Mesh, many: usize) -> Vec<[f32; 3]> {
+        let Some(VertexAttributeValues::Float32x3(places)) = whole.attribute_mut(Mesh::ATTRIBUTE_POSITION) else { return vec![] };
+        let Some(mine) = places.get_mut(self.from..self.from + many) else { return vec![] };
+        let were = mine.to_vec();
+        if let Some(one) = were.first() {
+            mine.fill(*one);
+        }
+        were
+    }
+
+    /// Puts it back where it was.
+    pub fn join(&self, whole: &mut Mesh, were: &[[f32; 3]]) {
+        if let Some(VertexAttributeValues::Float32x3(places)) = whole.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+            && let Some(mine) = places.get_mut(self.from..self.from + were.len())
+        {
+            mine.copy_from_slice(were);
+        }
     }
 }
 
@@ -157,6 +170,22 @@ pub fn moves(area: &CurrentArea, name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_part_leaves_the_common_mesh_and_joins_it_again() {
+        let one = Mesh::from(Cuboid::from_length(1.0));
+        let mut whole = one.clone();
+        let from = whole.count_vertices();
+        whole.merge(&one.clone().translated_by(Vec3::X * 3.0)).unwrap();
+        let places = |m: &Mesh| m.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
+        let before = places(&whole);
+        let share = Share { whole: default(), from, mesh: default(), paint: default() };
+        let were = share.leave(&mut whole, one.count_vertices());
+        let now = places(&whole);
+        assert!(now[..from] == before[..from] && now[from..].iter().all(|p| *p == now[from]) && were.len() == one.count_vertices());
+        share.join(&mut whole, &were);
+        assert_eq!(places(&whole), before);
+    }
+
     use bevy::camera::visibility::VisibilityRange;
 
     use super::*;
