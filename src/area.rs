@@ -560,6 +560,9 @@ mod tests {
         assert_eq!(arrives("far_shore", true, fits), "far_shore");
         assert_eq!((arrives("workshop", true, fits), arrives("workshop", false, fits)), ("island_cove", "twinmoon_cove"), "it is gone");
         assert_eq!(arrives("island_cove", false, fits), "island_cove", "asked for by its own name");
+        assert!(other_land("island_cove", "twinmoon_cove", true), "a measurement stops");
+        assert!(!other_land("island_cove", "twinmoon_cove", false), "a player still gets in");
+        assert!(!other_land("island_cove", "island_cove", true) && !other_land("twinmoon_cove", "twinmoon_cove", true));
         for (area, island) in [("twinmoon_cove", true), ("island_cove", false)] {
             assert_eq!(arrives(area, island, || Err("no".into())), "twinmoon_cove");
         }
@@ -743,6 +746,13 @@ fn arrives(area: &str, island: bool, fits: impl Fn() -> Result<(), String>) -> &
     ISLAND
 }
 
+/// Whether a run that nobody watches would draw or measure the cove though it asked for the island by name. It said so in one line
+/// of its log, and three times in two days a number was believed that came from there.
+#[cfg(not(target_arch = "wasm32"))]
+fn other_land(asked: &str, got: &str, unattended: bool) -> bool {
+    unattended && asked == ISLAND && got != ISLAND
+}
+
 fn request_area(
     mut commands: Commands,
     assets: Res<AssetServer>,
@@ -753,6 +763,10 @@ fn request_area(
     #[cfg(not(target_arch = "wasm32"))]
     {
         let area = arrives(&to.area, switches.on("island"), || island_fits(&crate::switches::assets_folder().join("areas"))).to_string();
+        if other_land(&to.area, &area, crate::ui::unattended()) {
+            error!("{} was asked for and is not here (scripts/made.py put <folder> <commit>): no pictures or speeds of other land", to.area);
+            std::process::exit(3);
+        }
         to.area = area;
     }
     ui.write(ToUi::Arriving { area: to.area.clone() });
