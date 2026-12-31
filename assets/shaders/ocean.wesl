@@ -211,9 +211,13 @@ fn lamp_going_down(p: vec3<f32>, V: vec3<f32>, depth: f32) -> vec3<f32> {
     let high = ocean.beam.y - p.y;
     if way.y > -0.08 || high < 0.5 || depth < 0.5 { return vec3<f32>(0.0); }
     let far = high / -way.y;
-    let lands = ocean.beam.xz + way.xz * far;
-    let wide = far * sqrt(max(1.0 - ocean.beam_way.w * ocean.beam_way.w, 0.0));
-    if far > ocean.beam_color.w || distance(lands, p.xz) > wide / -way.y + 14.0 { return vec3<f32>(0.0); }
+    // Nothing comes in more than 14 m from here. By the cone itself: a circle round the middle cut the far end off along a line,
+    // for light that comes in slanting reaches much further there (note 147).
+    let off = p - ocean.beam.xyz;
+    let away = max(length(off), 0.5);
+    let more = min(14.0 / away, 1.0);
+    let slack = more * (sqrt(max(1.0 - ocean.beam_way.w * ocean.beam_way.w, 0.0)) + 0.5 * more);
+    if dot(off, way) < (ocean.beam_way.w - slack) * away { return vec3<f32>(0.0); }
     let look = refract(-V, vec3<f32>(0.0, 1.0, 0.0), 0.75);
     let down = refract(way, vec3<f32>(0.0, 1.0, 0.0), 0.75);
     let long = min(depth, 14.0) / max(-look.y, 0.2);
@@ -227,11 +231,15 @@ fn lamp_going_down(p: vec3<f32>, V: vec3<f32>, depth: f32) -> vec3<f32> {
         let along = sunk / max(-down.y, 0.2);
         let came = p.xz + look.xz * on - down.xz * along;
         let to = vec3<f32>(came.x, p.y, came.y) - ocean.beam.xyz;
-        let inside = clamp((dot(normalize(to), way) - ocean.beam_way.w) / max(1.0 - ocean.beam_way.w, 0.0001), 0.0, 1.0);
-        sum += inside * inside * exp(-0.16 * (on + along)) * long * part / 3.0;
+        let to2 = max(dot(to, to), 1.0);
+        let inside = clamp((dot(to, way) * inverseSqrt(to2) - ocean.beam_way.w) / max(1.0 - ocean.beam_way.w, 0.0001), 0.0, 1.0);
+        // Beyond the middle it dims as the patch on top does, and is gone where the lamp's light ends: over the last half of the way, or the far end is a box.
+        let ends = min(far * far / to2, 1.0) * (1.0 - smoothstep(0.45, 1.0, sqrt(to2) / max(ocean.beam_color.w, 1.0)));
+        sum += ends * inside * inside * exp(-0.16 * (on + along)) * long * part / 3.0;
     }
     let strong = min(ocean.beam.w / max(far * far, 60.0), 7.0);
-    return ocean.beam_color.rgb * (ocean.shallow.rgb * 0.9 + vec3<f32>(0.0, 0.03, 0.025)) * sum * strong * 0.16;
+    // As the lamp is lifted to the horizon it goes softly, not all at once.
+    return ocean.beam_color.rgb * (ocean.shallow.rgb * 0.9 + vec3<f32>(0.0, 0.03, 0.025)) * sum * strong * 0.16 * smoothstep(0.08, 0.098, -way.y);
 }
 
 @fragment
