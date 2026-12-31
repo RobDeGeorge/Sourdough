@@ -1,0 +1,27 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "16",
+  "MINDTIDE_ON": "skimmer"
+ },
+ "views": [
+  {
+   "name": "water",
+   "route": "tests/routes/skimmer/water.json"
+  },
+  {
+   "name": "land",
+   "route": "tests/routes/skimmer/land.json"
+  },
+  {
+   "name": "over-the-rim",
+   "route": "tests/routes/skimmer/over-the-rim.json"
+  },
+  {
+   "name": "hop-and-seat",
+   "route": "tests/routes/skimmer/hop-and-seat.json"
+  }
+ ],
+ "as": "routes"
+}
