@@ -1453,6 +1453,10 @@ impl<C: BaseAudioContext> Synth<C> {
         if of_the_guns(what) {
             return self.play(what, old.0, old.1);
         }
+        // Air is no thing that is knocked on: the engine would ring metal for it.
+        if matches!(what, "hiss" | "whoosh") {
+            return self.play(what, old.0, old.1);
+        }
         let takes = if what == "drip" { self.takes.water } else { self.takes.things };
         if let Some(nature) = self.nature.as_mut().filter(|_| takes) {
             return nature.happens(what, loud, off, times(&self.told, what));
