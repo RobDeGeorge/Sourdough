@@ -1,0 +1,209 @@
+{
+  "name": "Axe in the hand",
+  "about": "Cloth, the shaft in the palm, and then its weight.",
+  "tags": [
+    "hands"
+  ],
+  "inputs": [
+    {
+      "name": "firm",
+      "at": 0.7,
+      "about": "how firmly it is taken"
+    },
+    {
+      "name": "up",
+      "at": 1.0,
+      "about": "1 it comes into the hand, 0 it goes"
+    },
+    {
+      "name": "slow",
+      "at": 0.545,
+      "about": "0 three times as quick as usual, 1 two and a half times as slow"
+    }
+  ],
+  "knobs": {
+    "level": -9,
+    "hold": 0.6,
+    "vary_pitch": 0.9,
+    "vary_level": 1.2,
+    "vary_time": 0.1,
+    "room.level": 0,
+    "out.low_cut": 50,
+    "lfo1.rate": 31,
+    "lfo1.shape": "wander",
+    "lfo2.rate": 11,
+    "lfo2.shape": "wander",
+    "1.level": -60,
+    "1.kind": "noise",
+    "1.spread": 0.15,
+    "1.color": 0.55,
+    "1.attack": 0.03333,
+    "1.decay": 0.04,
+    "1.filter": "band",
+    "1.cutoff": 900,
+    "1.cutoff_bend": 0.5,
+    "1.cutoff_time": 0.06667,
+    "1.q": 0.7,
+    "2.level": -60,
+    "2.kind": "struck",
+    "2.material": 0.15,
+    "2.pitch": 265,
+    "2.ring": 0.05,
+    "2.bright": 0.45,
+    "2.delay": 0.01498,
+    "3.level": -60,
+    "3.kind": "struck",
+    "3.material": 0.05,
+    "3.pitch": 164.3,
+    "3.ring": 0.07,
+    "3.bright": 0.25,
+    "3.delay": 0.08989,
+    "4.level": -60,
+    "4.kind": "struck",
+    "4.material": 2.0,
+    "4.pitch": 1150,
+    "4.ring": 0.09,
+    "4.bright": 0.35,
+    "4.delay": 0.09389,
+    "5.level": -13,
+    "5.kind": "noise",
+    "5.spread": 0.15,
+    "5.color": 0.45,
+    "5.attack": 0.00667,
+    "5.decay": 0.02667,
+    "5.filter": "band",
+    "5.cutoff": 700,
+    "5.cutoff_bend": -0.5,
+    "5.cutoff_time": 0.03333,
+    "5.q": 0.7,
+    "6.level": -8,
+    "6.kind": "struck",
+    "6.material": 0.1,
+    "6.pitch": 212.0,
+    "6.ring": 0.05,
+    "6.bright": 0.3,
+    "6.delay": 0.04162
+  },
+  "routes": [
+    {
+      "from": "firm",
+      "to": "level",
+      "by": 0.055
+    },
+    {
+      "from": "up",
+      "to": "1.level",
+      "by": 0.625
+    },
+    {
+      "from": "slow",
+      "to": "1.attack",
+      "by": 0.198
+    },
+    {
+      "from": "slow",
+      "to": "1.decay",
+      "by": 0.2515
+    },
+    {
+      "from": "slow",
+      "to": "1.cutoff_time",
+      "by": 0.2557
+    },
+    {
+      "from": "up",
+      "to": "2.level",
+      "by": 0.75
+    },
+    {
+      "from": "slow",
+      "to": "2.delay",
+      "by": 0.095
+    },
+    {
+      "from": "up",
+      "to": "3.level",
+      "by": 0.7639
+    },
+    {
+      "from": "slow",
+      "to": "3.delay",
+      "by": 0.2328
+    },
+    {
+      "from": "up",
+      "to": "4.level",
+      "by": 0.5417
+    },
+    {
+      "from": "slow",
+      "to": "4.delay",
+      "by": 0.2379
+    },
+    {
+      "from": "up",
+      "to": "5.level",
+      "by": -0.6528
+    },
+    {
+      "from": "slow",
+      "to": "5.attack",
+      "by": 0.198
+    },
+    {
+      "from": "slow",
+      "to": "5.decay",
+      "by": 0.2515
+    },
+    {
+      "from": "slow",
+      "to": "5.cutoff_time",
+      "by": 0.2557
+    },
+    {
+      "from": "up",
+      "to": "6.level",
+      "by": -0.7222
+    },
+    {
+      "from": "slow",
+      "to": "6.delay",
+      "by": 0.1584
+    },
+    {
+      "from": "chance",
+      "to": "2.pitch",
+      "by": 0.03
+    },
+    {
+      "from": "chance",
+      "to": "3.pitch",
+      "by": -0.02
+    },
+    {
+      "from": "chance",
+      "to": "4.pitch",
+      "by": 0.02
+    },
+    {
+      "from": "chance",
+      "to": "6.pitch",
+      "by": 0.03
+    },
+    {
+      "from": "chance",
+      "to": "2.bright",
+      "by": 0.12
+    },
+    {
+      "from": "lfo1",
+      "to": "1.level",
+      "by": 0.08
+    },
+    {
+      "from": "firm",
+      "to": "3.bright",
+      "by": 0.12
+    }
+  ]
+}

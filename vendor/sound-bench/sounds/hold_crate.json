@@ -1,0 +1,172 @@
+{
+  "name": "Crate in the hands",
+  "about": "Fingers along the boards, and it leaves the ground; going, they slip off it.",
+  "tags": [
+    "hands"
+  ],
+  "inputs": [
+    {
+      "name": "firm",
+      "at": 0.7,
+      "about": "how firmly it is taken"
+    },
+    {
+      "name": "up",
+      "at": 1.0,
+      "about": "1 it comes into the hand, 0 it goes"
+    },
+    {
+      "name": "slow",
+      "at": 0.545,
+      "about": "0 three times as quick as usual, 1 two and a half times as slow"
+    }
+  ],
+  "knobs": {
+    "level": -8,
+    "hold": 0.6,
+    "vary_pitch": 0.9,
+    "vary_level": 1.2,
+    "vary_time": 0.1,
+    "room.level": 0,
+    "out.low_cut": 50,
+    "lfo1.rate": 31,
+    "lfo1.shape": "wander",
+    "lfo2.rate": 11,
+    "lfo2.shape": "wander",
+    "1.level": -9,
+    "1.kind": "noise",
+    "1.spread": 0.15,
+    "1.color": 0.5,
+    "1.attack": 0.01333,
+    "1.decay": 0.04333,
+    "1.filter": "band",
+    "1.cutoff": 850,
+    "1.cutoff_bend": -0.4,
+    "1.cutoff_time": 0.05,
+    "1.q": 0.8,
+    "2.level": -60,
+    "2.kind": "struck",
+    "2.material": 0,
+    "2.pitch": 175,
+    "2.ring": 0.06,
+    "2.bright": 0.4,
+    "2.delay": 0.00999,
+    "3.level": -60,
+    "3.kind": "struck",
+    "3.material": 0,
+    "3.pitch": 290,
+    "3.ring": 0.05,
+    "3.bright": 0.6,
+    "3.delay": 0.06326,
+    "3.pan": 0.2,
+    "4.level": -10,
+    "4.kind": "struck",
+    "4.material": 0,
+    "4.pitch": 210,
+    "4.ring": 0.05,
+    "4.bright": 0.35,
+    "4.delay": 0.01665,
+    "5.level": -16,
+    "5.kind": "sparks",
+    "5.pitch": 620,
+    "5.scatter": 8,
+    "5.color": 0.5,
+    "5.rate": 45,
+    "5.spark": 0.012,
+    "5.spread": 0.3,
+    "5.attack": 0.01667,
+    "5.decay": 0.05333
+  },
+  "routes": [
+    {
+      "from": "firm",
+      "to": "level",
+      "by": 0.055
+    },
+    {
+      "from": "slow",
+      "to": "1.attack",
+      "by": 0.198
+    },
+    {
+      "from": "slow",
+      "to": "1.decay",
+      "by": 0.2515
+    },
+    {
+      "from": "slow",
+      "to": "1.cutoff_time",
+      "by": 0.2557
+    },
+    {
+      "from": "up",
+      "to": "2.level",
+      "by": 0.75
+    },
+    {
+      "from": "slow",
+      "to": "2.delay",
+      "by": 0.0776
+    },
+    {
+      "from": "up",
+      "to": "3.level",
+      "by": 0.6944
+    },
+    {
+      "from": "slow",
+      "to": "3.delay",
+      "by": 0.1953
+    },
+    {
+      "from": "up",
+      "to": "4.level",
+      "by": -0.6944
+    },
+    {
+      "from": "slow",
+      "to": "4.delay",
+      "by": 0.1002
+    },
+    {
+      "from": "slow",
+      "to": "5.attack",
+      "by": 0.198
+    },
+    {
+      "from": "slow",
+      "to": "5.decay",
+      "by": 0.2515
+    },
+    {
+      "from": "chance",
+      "to": "2.pitch",
+      "by": 0.03
+    },
+    {
+      "from": "chance",
+      "to": "3.pitch",
+      "by": -0.03
+    },
+    {
+      "from": "chance",
+      "to": "3.delay",
+      "by": 0.05
+    },
+    {
+      "from": "chance",
+      "to": "4.pitch",
+      "by": 0.03
+    },
+    {
+      "from": "lfo1",
+      "to": "1.level",
+      "by": 0.1
+    },
+    {
+      "from": "chance",
+      "to": "1.cutoff",
+      "by": 0.05
+    }
+  ]
+}

@@ -20,7 +20,7 @@ import super::air::air;
 @if(BENDS && MOTION_VECTOR_PREPASS)
 import super::painted::spine;
 @if(VISIBILITY_RANGE_DITHER)
-import super::painted::middle_of;
+import super::painted::{middle_of, whole_body};
 
 // Elsewhere than in the picture itself.
 @group(0) @binding(1) var<uniform> clock: Globals;
@@ -96,7 +96,7 @@ fn vertex(raw: Vertex) -> VertexOutput {
     var whole = true;
     @if(VISIBILITY_RANGE_DITHER) {
         if eye {
-            out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(raw.instance_index, middle_of(raw.instance_index, model));
+            out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(raw.instance_index, middle_of(raw.instance_index, whole_body(raw.instance_index, model)));
             whole = out.visibility_range_dither == 0;
         } else {
             out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(raw.instance_index, mesh_functions::get_world_from_local(raw.instance_index)[3]);
