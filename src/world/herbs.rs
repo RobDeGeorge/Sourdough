@@ -10,11 +10,12 @@
 use std::f32::consts::TAU;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::mesh::{AttributeQuantization, Indices, PrimitiveTopology};
+use bevy::mesh::{AttributeQuantization, Indices, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat};
 use bevy::prelude::*;
+use half::f16;
 use serde::{Deserialize, Serialize};
 
-use super::grass::packed;
+use super::grass::{make_room, packed};
 use super::pseudo_rand;
 use crate::recipes::Recipe;
 
@@ -165,8 +166,9 @@ pub struct Herbs {
     early: bool,
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
-    colors: Vec<[f32; 4]>,
-    uvs: Vec<[f32; 2]>,
+    /// These two as the graphics card gets them: while a square grows there are millions.
+    colors: Vec<[u8; 4]>,
+    uvs: Vec<[f16; 2]>,
     indices: Vec<u32>,
 }
 
@@ -179,13 +181,6 @@ impl Herbs {
         self.indices.is_empty()
     }
 
-    /// All that it is made of, for tests.
-    #[cfg(test)]
-    pub fn numbers(&self) -> impl Iterator<Item = u32> + '_ {
-        let points = self.positions.iter().chain(&self.normals).flatten().chain(self.colors.iter().flatten()).chain(self.uvs.iter().flatten());
-        points.map(|v| v.to_bits()).chain(self.indices.iter().copied())
-    }
-
     /// Lowest and highest.
     pub fn span(&self) -> Vec2 {
         self.positions.iter().fold(Vec2::new(f32::MAX, f32::MIN), |s, p| Vec2::new(s.x.min(p[1]), s.y.max(p[1])))
@@ -195,10 +190,14 @@ impl Herbs {
         if self.early {
             color[2] -= EARLY;
         }
+        make_room(&mut self.positions, 1);
+        make_room(&mut self.normals, 1);
+        make_room(&mut self.colors, 1);
+        make_room(&mut self.uvs, 1);
         self.positions.push(at.to_array());
         self.normals.push([0.0; 3]);
-        self.colors.push(color);
-        self.uvs.push(uv);
+        self.colors.push(color.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
+        self.uvs.push(uv.map(f16::from_f32));
     }
 
     fn face(&mut self, corners: [u32; 3]) {
@@ -213,6 +212,7 @@ impl Herbs {
             let sum = &mut self.normals[i as usize];
             *sum = (Vec3::from(*sum) + n).to_array();
         }
+        make_room(&mut self.indices, 3);
         self.indices.extend(corners);
     }
 
@@ -459,8 +459,8 @@ impl Herbs {
         let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
+            .with_inserted_attribute(MeshVertexAttribute { format: VertexFormat::Unorm8x4, ..Mesh::ATTRIBUTE_COLOR }, VertexAttributeValues::Unorm8x4(self.colors))
+            .with_inserted_attribute(MeshVertexAttribute { format: VertexFormat::Float16x2, ..Mesh::ATTRIBUTE_UV_0 }, VertexAttributeValues::Float16x2(self.uvs))
             .with_inserted_indices(Indices::U32(self.indices));
         packed(mesh, AttributeQuantization::Unorm8)
     }
