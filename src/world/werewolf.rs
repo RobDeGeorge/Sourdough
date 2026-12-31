@@ -459,6 +459,10 @@ impl He {
             // No room to swing round: up on his feet, and round like that.
             self.narrow = 0.7;
         }
+        // Wherever this has brought him, down from a leap too: too narrow for hands and feet, he gets up.
+        if self.leap.is_none() && self.prowl.mood == Mood::Runs && !self.has_room(woods, self.faces, true) && self.has_room(woods, self.faces, false) {
+            (self.prowl.mood, self.narrow) = (Mood::Stalks, 0.7);
+        }
         howl
     }
 
