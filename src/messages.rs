@@ -119,6 +119,10 @@ pub enum ToGame {
         #[serde(default)]
         kind: Option<crate::world::weather::Kind>,
     },
+    /// Lightning, now: near by, or a kilometre out at sea.
+    Strike { near: bool },
+    /// Whether lightning only swells softly, for eyes that cannot bear flashes.
+    Flashes { soft: bool },
     Settings {
         sensitivity: Option<f32>,
         fov_deg: Option<f32>,

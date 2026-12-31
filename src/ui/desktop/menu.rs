@@ -139,6 +139,7 @@ pub enum Item {
     Fps,
     FullScreen,
     Sounds,
+    Flashes,
     /// Which colours: only with the terminal look.
     Theme,
     Level,
@@ -191,6 +192,7 @@ fn items(page: Page) -> Vec<Item> {
             Item::Fps,
             Item::FullScreen,
             Item::Sounds,
+            Item::Flashes,
         ],
         Page::Graphics => std::iter::once(Item::Level).chain((0..CHOICES.len()).filter(|i| CHOICES[*i].ready).map(Item::Graphic)).collect(),
         Page::Keys | Page::Board | Page::Notes | Page::Dev => vec![],
@@ -488,6 +490,10 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
         Item::Fps => kept.fps = !kept.fps,
         Item::FullScreen => kept.full_screen = !kept.full_screen,
         Item::Sounds => kept.menu_sounds = !kept.menu_sounds,
+        Item::Flashes => {
+            kept.flashes = !kept.flashes;
+            game.write(ToGame::Flashes { soft: !kept.flashes });
+        }
         Item::Theme => kept.theme = next_theme(&kept.theme, step >= 0.0).into(),
         Item::Level => kept.graphics.turn(step >= 0.0),
         Item::Graphic(i) => kept.graphics.step(&CHOICES[*i], step >= 0.0),
@@ -881,6 +887,7 @@ fn paint(
             Item::Fps => "Frames a Second".into(),
             Item::FullScreen => "Full Screen (F11)".into(),
             Item::Sounds => "Menu Sounds".into(),
+            Item::Flashes => "Lightning Flashes".into(),
             Item::Theme => "Theme".into(),
             Item::Level => "All of It".into(),
             Item::Graphic(i) => CHOICES[*i].name.into(),
@@ -904,6 +911,7 @@ fn paint(
             Some(Item::Fps) => on(kept.fps),
             Some(Item::FullScreen) => on(kept.full_screen),
             Some(Item::Sounds) => on(kept.menu_sounds),
+            Some(Item::Flashes) => if kept.flashes { "full" } else { "soft" }.into(),
             Some(Item::Theme) => format!("< {} >", kept.theme),
             Some(Item::Level) => format!("< {} >", kept.graphics.level.name()),
             Some(Item::Graphic(i)) => kept.graphics.words(&CHOICES[*i]),
