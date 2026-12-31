@@ -142,6 +142,7 @@ pub mod beasts;
 pub mod anemones;
 pub mod crabs;
 pub mod dolphins;
+mod doze;
 pub mod mermaid;
 pub mod werewolf;
 pub mod jellies;
