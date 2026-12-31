@@ -226,9 +226,9 @@ impl Walk {
         })
     }
 
-    /// What keeps the light from the floor, and how large: heel and toes of each foot, less the higher they are, and softly the
-    /// body above them.
-    pub fn treads(&self, rest: [Vec3; 2]) -> [Vec4; 5] {
+    /// What keeps the light from the floor, and how large: heel and toes of each foot, less the higher they are. Not the body: a
+    /// lump there made its own legs black.
+    pub fn treads(&self, rest: [Vec3; 2]) -> [Vec4; 4] {
         const UP: f32 = 0.055;
         let (here, feet) = (self.stands(), self.feet(rest));
         let foot = |leg: usize, z: f32| {
@@ -236,8 +236,7 @@ impl Walk {
             let high = (at.y - here.translation.y - UP).max(0.0);
             at.extend(0.115 * (1.0 - high / 0.10).clamp(0.0, 1.0))
         };
-        let body = here.transform_point(Vec3::Y * 0.42).extend(0.25);
-        [foot(0, BACK * 0.4), foot(0, -BALL), foot(1, BACK * 0.4), foot(1, -BALL), body]
+        [foot(0, BACK * 0.4), foot(0, -BALL), foot(1, BACK * 0.4), foot(1, -BALL)]
     }
 
     /// It has fallen: it will stand up where it lies, on both feet.
@@ -412,7 +411,7 @@ mod tests {
         let ankles = ankles(&rest());
         there_and_back(|t, w, _| {
             let dark = w.treads(ankles);
-            assert!(dark[..4].iter().any(|d| d.w > 0.08), "at {t}: one of them always stands");
+            assert!(dark.iter().any(|d| d.w > 0.08), "at {t}: one of them always stands");
             if let Some((leg, over, _)) = w.step
                 && (0.62..0.68).contains(&over)
                 && w.large > 0.9
