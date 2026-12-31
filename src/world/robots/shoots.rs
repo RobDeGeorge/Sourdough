@@ -7,7 +7,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::{Belongs, CHEST, Hold, Robot};
-use crate::area::{CurrentArea, InArea};
+use crate::area::CurrentArea;
 use crate::dev::{DevList, Tool};
 use crate::feel::Feel;
 use crate::health::{Down, Health};
@@ -17,7 +17,6 @@ use crate::player::{MoveMode, Player, PlayerCamera};
 use crate::state::AppState;
 use crate::switches::{Switches, switched_on};
 use crate::world::hearing::{happens, of_a_gun};
-use crate::world::layers::Layer;
 use crate::world::painted::Painted;
 use crate::world::shots::{Faces, Lit, Sort};
 use crate::world::{in_hand, rifle, shots};

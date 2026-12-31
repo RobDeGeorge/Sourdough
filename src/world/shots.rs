@@ -432,7 +432,9 @@ mod tests {
         app.update();
         let has = |app: &App| (app.world().get::<PointLight>(lamp).unwrap().intensity, app.world().get::<Transform>(lamp).unwrap().translation.x, *app.world().get::<Visibility>(lamp).unwrap());
         assert_eq!(has(&app), (300.0, 4.0, Visibility::Inherited));
-        glows.map(|g| app.world_mut().get_mut::<Lit>(g).unwrap().lumens = 0.0);
+        for g in glows {
+            app.world_mut().get_mut::<Lit>(g).unwrap().lumens = 0.0;
+        }
         app.update();
         assert_eq!(has(&app).2, Visibility::Hidden);
     }
