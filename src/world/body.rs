@@ -32,6 +32,7 @@ use crate::messages::ToGame;
 use crate::player::motion::{HALF_HEIGHT, LOOSE, Motion};
 use crate::player::moves::Moves;
 use super::water::Sea;
+use crate::player::outside::Outside;
 use crate::player::swim::Swim;
 use crate::player::{CameraSystems, MoveMode, Outlook, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
@@ -136,6 +137,23 @@ pub struct Trod {
     pub stroke: f32,
 }
 
+/// Heel or toes of one's own foot have come down, in the picture in which they are drawn there. `hearing.rs` may sound it.
+#[derive(Message, Clone, Copy, Debug)]
+#[allow(dead_code)] // until it is heard
+pub struct Touch {
+    /// Left 0, right 1.
+    pub foot: usize,
+    /// Else the heel.
+    pub toe: bool,
+    /// Under the ankle, on the ground.
+    pub at: Vec3,
+    /// 0 to 1: by the pace, and out of a leap by how fast one fell.
+    pub hard: f32,
+    /// It comes out of a leap: both feet at once, or whoever runs on, the first that touches.
+    pub landed: bool,
+    pub pace: f32,
+}
+
 pub struct BodyPlugin;
 
 impl Plugin for BodyPlugin {
@@ -143,7 +161,7 @@ impl Plugin for BodyPlugin {
         if let Some(shapes) = Shapes::read() {
             app.insert_resource(shapes);
         }
-        app.init_resource::<Own>().init_resource::<Shown>().init_resource::<Trod>().add_systems(
+        app.add_message::<Touch>().init_resource::<Own>().init_resource::<Shown>().init_resource::<Trod>().add_systems(
             Update,
             (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.after(CameraSystems).after(Wears), (eye_sees, is_where_the_hips_are), in_the_dark).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
@@ -296,9 +314,9 @@ fn shut_in(inside: f32) -> f32 {
 }
 
 /// One's own eye has its own body before it, and an eye that is somewhere else the whole of it.
-fn eye_sees(outlook: Res<Outlook>, camera: Single<(Entity, Option<&RenderLayers>), With<PlayerCamera>>, mut commands: Commands) {
+fn eye_sees(outlook: Res<Outlook>, outside: Res<Outside>, camera: Single<(Entity, Option<&RenderLayers>), With<PlayerCamera>>, mut commands: Commands) {
     let (eye, layers) = *camera;
-    let (sees, not) = if outlook.behind > BEHIND || asked().is_some_and(|a| a[0] > 0.0) { (OTHERS, OWN_EYE) } else { (OWN_EYE, OTHERS) };
+    let (sees, not) = if outlook.behind.max(outside.off) >= BEHIND || asked().is_some_and(|a| a[0] > 0.0) { (OTHERS, OWN_EYE) } else { (OWN_EYE, OTHERS) };
     let now = layers.cloned().unwrap_or_default();
     if !now.intersects(&RenderLayers::layer(sees)) || now.intersects(&RenderLayers::layer(not)) {
         commands.entity(eye).insert(now.with(sees).without(not));
@@ -367,7 +385,7 @@ fn stand(
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
     (mut own, mut shown, wrists, mut trod): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>),
     (sitting, aboard, grips, cabin, ladder, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>),
-    (shapes, mut told, mut soles): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>),
+    (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
     (mut flesh, old): (Query<(&mut Visibility, Option<&Hand>, Has<Old>), With<Flesh>>, Query<(), (With<Flesh>, With<Old>)>),
 ) {
@@ -376,7 +394,7 @@ fn stand(
     let seen = match mode {
         MoveMode::Walk | MoveMode::Sit | MoveMode::Ride => true,
         MoveMode::Row => boat.is_some(),
-        MoveMode::Fly => false,
+        MoveMode::Fly | MoveMode::Barrel => false,
     };
     let there = !flesh.is_empty();
     // One does not work with one glove.
@@ -480,6 +498,13 @@ fn stand(
         own.gait.real = switches.on("real_walk");
         let pose = own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at));
         trod.counts = own.gait.real;
+        for (foot, parts) in own.gait.touched.iter().enumerate() {
+            for (part, hard) in parts.iter().enumerate() {
+                if let Some(hard) = *hard {
+                    touches.write(Touch { foot, toe: part == 1, at: own.gait.under(foot), hard, landed: own.gait.landed, pace: motion.vel.xz().length() });
+                }
+            }
+        }
         if let Some((foot, at)) = own.gait.trod {
             (trod.steps, trod.foot, trod.at) = (trod.steps.wrapping_add(1), foot, at);
         }
