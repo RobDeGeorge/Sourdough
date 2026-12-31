@@ -35,7 +35,7 @@ use crate::player::moves::Moves;
 use super::water::Sea;
 use crate::player::outside::Outside;
 use crate::player::swim::Swim;
-use crate::player::{CameraSystems, MoveMode, Outlook, Player, PlayerCamera, PlayerIntent};
+use crate::player::{CameraSystems, MoveMode, Outlook, Player, Stoop, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::Switches;
 
@@ -421,7 +421,7 @@ fn stand(
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
     (mut own, mut shown, wrists, mut trod, uses): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>),
-    (sitting, aboard, grips, cabin, ladder, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>),
+    (sitting, aboard, grips, cabin, ladder, boats, stoop): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>, Res<Stoop>),
     (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
     (mut flesh, old): (Query<(&mut Visibility, Option<&Hand>, Has<Old>), With<Flesh>>, Query<(), (With<Flesh>, With<Old>)>),
@@ -546,7 +546,7 @@ fn stand(
         }
         postures::lay(&plan, eye, look, rest, eyes)
     } else {
-        let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
+        let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low || stoop.now > 0.25, sliding: moves.sliding(), dt: time.delta_secs() };
         own.gait.real = switches.on("real_walk");
         own.gait.lap = shown.lap;
         let pose = own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at));
