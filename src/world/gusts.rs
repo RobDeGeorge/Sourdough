@@ -2,7 +2,9 @@
 //! flung away, a robot staggers, water sprays, and aimed at the ground close by it throws oneself up.
 
 use avian3d::prelude::*;
+use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::PrimitiveTopology;
 use bevy::ecs::system::SystemParamValidationError;
 use bevy::prelude::*;
 
@@ -34,9 +36,62 @@ pub struct Gust {
     pub much: f32,
 }
 
-/// What the wind is drawn with: long pale streaks.
+/// What the wind is drawn with: long pale streaks and a few leaves for the blow, and the whirl of threads that waits in the hand.
 #[derive(Resource)]
-struct Air(Handle<Mesh>, Handle<StandardMaterial>);
+pub struct Air {
+    sheet: Handle<Mesh>,
+    streaks: Handle<StandardMaterial>,
+    pub whirl: (Handle<Mesh>, Handle<StandardMaterial>),
+    pub leaves: (Handle<Mesh>, Handle<StandardMaterial>),
+}
+
+fn sheets(points: Vec<Vec3>, uvs: Vec<[f32; 2]>) -> Mesh {
+    let normals = points.chunks(3).flat_map(|p| [(p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y); 3]).collect::<Vec<_>>();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+}
+
+/// Four threads that wind upwards about Y and widen, a hand high: bands so thin that they are lines.
+fn whirl() -> Mesh {
+    const STEPS: u32 = 28;
+    let (mut points, mut uvs) = (vec![], vec![]);
+    for thread in 0..4 {
+        let own = pseudo_rand(thread * 31 + 3);
+        let at = |i: u32| {
+            let k = i as f32 / STEPS as f32;
+            let turn = (thread as f32 / 4.0 + k * (1.1 + 0.5 * own)) * std::f32::consts::TAU;
+            let out = 0.010 + (0.040 + 0.014 * own) * k.powf(0.8);
+            (Vec3::new(turn.cos() * out, -0.060 + 0.125 * k, turn.sin() * out), k)
+        };
+        for i in 0..STEPS {
+            let ((a, ka), (b, kb)) = (at(i), at(i + 1));
+            let up = Vec3::Y * 0.0045;
+            // The paint is brightest in its middle and nothing at its rim: across the band and along the thread.
+            for (p, uv) in [(a - up, [ka, 0.0]), (b - up, [kb, 0.0]), (b + up, [kb, 1.0]), (a - up, [ka, 0.0]), (b + up, [kb, 1.0]), (a + up, [ka, 1.0])] {
+                points.push(p);
+                uvs.push(uv);
+            }
+        }
+    }
+    sheets(points, uvs)
+}
+
+/// Five small leaves caught in it, each folded along its middle.
+fn leaves() -> Mesh {
+    let mut points = vec![];
+    for k in 0..5 {
+        let r = |i: u32| pseudo_rand(k * 53 + i + 11);
+        let turn = (k as f32 + 0.6 * r(0)) / 5.0 * std::f32::consts::TAU;
+        let stands = Transform::from_xyz(turn.cos() * (0.030 + 0.028 * r(1)), -0.035 + 0.085 * r(2), turn.sin() * (0.030 + 0.028 * r(1)))
+            .with_rotation(Quat::from_euler(EulerRot::YXZ, r(3) * 6.0, r(4) * 2.0 - 1.0, r(5) * 6.0));
+        let [stalk, tip, left, right] = [Vec3::new(0.0, -0.009, 0.0), Vec3::new(0.0, 0.011, 0.0), Vec3::new(-0.0045, 0.0, 0.002), Vec3::new(0.0045, 0.0, 0.002)].map(|p| stands.transform_point(p));
+        points.extend([stalk, tip, left, stalk, right, tip]);
+    }
+    let uvs = vec![[0.5, 0.5]; points.len()];
+    sheets(points, uvs)
+}
 
 /// A streak of it: from where, which way, seconds since it left, and which one of how many.
 #[derive(Component)]
@@ -93,7 +148,15 @@ impl Plugin for GustsPlugin {
         app.add_systems(OnEnter(AppState::Building), |mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut paints: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>| {
             let streaks = images.add(super::spells::drawn(shots::tongues));
             let paint = StandardMaterial { emissive_texture: Some(streaks), ..glow_paint(&mut images, LinearRgba::rgb(0.75, 1.0, 0.88), 1_800.0) };
-            commands.insert_resource(Air(meshes.add(Rectangle::new(1.0, 1.0)), paints.add(paint)));
+            let threads = glow_paint(&mut images, LinearRgba::rgb(0.62, 1.0, 0.80), 6_000.0);
+            // A little light of their own: in the hand they are never quite dark.
+            let leaf = StandardMaterial { base_color: Color::linear_rgb(0.16, 0.20, 0.05), emissive: LinearRgba::rgb(0.030, 0.042, 0.012), emissive_exposure_weight: 0.0, perceptual_roughness: 0.8, cull_mode: None, double_sided: true, ..default() };
+            commands.insert_resource(Air {
+                sheet: meshes.add(Rectangle::new(1.0, 1.0)),
+                streaks: paints.add(paint),
+                whirl: (meshes.add(whirl()), paints.add(threads)),
+                leaves: (meshes.add(leaves()), paints.add(leaf)),
+            });
         });
     }
 }
@@ -160,13 +223,14 @@ fn blow(
             let (from, turned, size) = streak.now();
             let stands = Transform::from_translation(from).with_rotation(turned);
             // With its place in the world at once: `face` asks for it before the next picture.
-            commands.spawn(((InArea, Layer::Things), Name::new("Gust"), streak, stands, GlobalTransform::from(stands), Visibility::default())).with_child((
-                Faces::Along,
-                Mesh3d(air.0.clone()),
-                MeshMaterial3d(air.1.clone()),
-                Transform::from_scale(size),
-                NotShadowCaster,
-            ));
+            commands.spawn(((InArea, Layer::Things), Name::new("Gust"), streak, stands, GlobalTransform::from(stands), Visibility::default())).with_children(|on| {
+                on.spawn((Faces::Along, Mesh3d(air.sheet.clone()), MeshMaterial3d(air.streaks.clone()), Transform::from_scale(size), NotShadowCaster));
+                // Some carry leaves, flung wide.
+                if nth % 3 == 0 {
+                    let turned = Quat::from_rotation_y(nth as f32) * Quat::from_rotation_x(nth as f32 * 1.7);
+                    on.spawn((Mesh3d(air.leaves.0.clone()), MeshMaterial3d(air.leaves.1.clone()), Transform::from_rotation(turned).with_scale(Vec3::splat(3.0)), NotShadowCaster));
+                }
+            });
         }
         // And what it lifts from where it strikes.
         dusts.write(Dust { at: at + way * (far - 0.2).max(0.5), push: way * fast * 0.35 + Vec3::Y * 0.6, wide: 0.7, puffs: if ahead.is_some() { 4 } else { 1 } });
@@ -200,6 +264,14 @@ mod tests {
         let up = lifts(down, Some(1.7), 1.0);
         assert!((up * up / (2.0 * FALLS) - HIGH).abs() < 0.01, "{up}");
         assert_eq!((lifts(down, None, 1.0), lifts(down, Some(5.0), 1.0), lifts(Vec3::X, Some(1.0), 1.0)), (0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn the_whirl_in_the_hand_is_a_hand_high() {
+        for mesh in [whirl(), leaves()] {
+            let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|v| v.as_float3()).unwrap();
+            assert!(points.len() % 3 == 0 && points.iter().all(|p| Vec3::from(*p).is_finite() && p[0].hypot(p[2]) < 0.075 && p[1].abs() < 0.075));
+        }
     }
 
     #[test]

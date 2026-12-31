@@ -13,7 +13,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-use super::gusts::Gust;
+use super::gusts::{Air, Gust};
 use super::hearing::{happens, heard};
 use super::in_hand::{Carried, Place, pieces};
 use super::lab::Lab;
@@ -193,6 +193,9 @@ struct Gleam(usize);
 struct Splinter(u32);
 #[derive(Component)]
 struct Breath(u32);
+/// Turns about Y, so many radians a second.
+#[derive(Component)]
+struct Whirls(f32);
 
 pub struct SpellsPlugin;
 
@@ -207,7 +210,7 @@ impl Plugin for SpellsPlugin {
         app.add_systems(
             Update,
             (
-                set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<shots::Kit>).and_then(resource_exists::<CurrentArea>)),
+                set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<shots::Kit>).and_then(resource_exists::<Air>).and_then(resource_exists::<CurrentArea>)),
                 (wield, turn, chill).chain().after(CameraSystems).after(super::in_hand::Shows).before(shots::Flies).run_if(in_state(AppState::Playing)),
             ),
         );
@@ -222,7 +225,7 @@ fn set_up(
     mut commands: Commands,
     (coming, assets): (Res<Coming>, Res<AssetServer>),
     lab: Query<&Transform, With<Lab>>,
-    (area, kit): (Res<CurrentArea>, Res<shots::Kit>),
+    (area, kit, air): (Res<CurrentArea>, Res<shots::Kit>, Res<Air>),
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     (mut painted, mut looks, mut images): (ResMut<Assets<Painted>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Image>>),
 ) {
@@ -268,12 +271,17 @@ fn set_up(
         sign.base_color = Color::linear_rgb(colour.red * 0.10, colour.green * 0.10, colour.blue * 0.10);
         commands.spawn((Sign(i), Name::new("Spell_Book_Sign"), Mesh3d(kit.sheet.clone()), MeshMaterial3d(looks.add(sign)), on_page(), Visibility::Hidden, NotShadowCaster, ChildOf(book)));
         let (burns, icy) = (spell.what == Some(What::Fireball), spell.what == Some(What::IceSpike));
-        let gleam = looks.add(glow_paint(&mut images, if burns { LinearRgba::rgb(1.0, 0.62, 0.22) } else { colour }, if burns { 16_000.0 } else if icy { 1_400.0 } else { 9_000.0 }));
+        let gleam = looks.add(glow_paint(&mut images, if burns { LinearRgba::rgb(1.0, 0.62, 0.22) } else { colour }, if burns { 16_000.0 } else if icy { 1_400.0 } else { 700.0 }));
         commands.spawn((Gleam(i), Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam), Transform::from_scale(Vec3::new(0.13, 0.13, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
         // It burns upwards as long as it lies in the hand: the tongues that stream behind a ball in flight, stood on their heads.
         for (seed, size) in [(4, Vec2::new(0.17, -0.30)), (5, Vec2::new(0.12, -0.21))].into_iter().filter(|_| burns) {
             let up = Transform::from_xyz(0.0, size.y * -0.28, 0.0).with_scale(size.extend(1.0));
             commands.spawn((Gleam(i), Faces::Along, Flickers { seed, size }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(kit.tongues.clone()), up, Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
+        }
+        if spell.what.is_none() {
+            for (mesh, paint, round) in [(&air.whirl.0, &air.whirl.1, 5.5), (&air.leaves.0, &air.leaves.1, 3.4)] {
+                commands.spawn((Gleam(i), Whirls(round), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::from_scale(Vec3::splat(1.6)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
+            }
         }
         if icy {
             // Three splinters turn slowly round each other, and their cold sinks from them.
@@ -409,7 +417,11 @@ fn breath(k: u32, t: f32) -> (Vec3, Vec3) {
 }
 
 /// `face` turns the wisps to the eye; here they only move.
-fn chill(time: Res<Time>, mut ice: Query<(&Splinter, &mut Transform, &Visibility), Without<Breath>>, mut cold: Query<(&Breath, &mut Transform, &Visibility), Without<Splinter>>) {
+#[allow(clippy::type_complexity)]
+fn chill(time: Res<Time>, mut ice: Query<(&Splinter, &mut Transform, &Visibility), Without<Breath>>, mut cold: Query<(&Breath, &mut Transform, &Visibility), Without<Splinter>>, mut wind: Query<(&Whirls, &mut Transform, &Visibility), (Without<Splinter>, Without<Breath>)>) {
+    for (one, mut at, _) in wind.iter_mut().filter(|(.., seen)| **seen != Visibility::Hidden) {
+        at.rotate_y(-one.0 * time.delta_secs());
+    }
     let t = time.elapsed_secs_wrapped();
     for (one, mut at, _) in ice.iter_mut().filter(|(.., seen)| **seen != Visibility::Hidden) {
         *at = splinter(one.0, t);
