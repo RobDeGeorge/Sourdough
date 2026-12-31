@@ -1,0 +1,32 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "start-stop-turn",
+   "route": "tests/routes/uses/start-stop-turn.json"
+  },
+  {
+   "name": "steps",
+   "route": "tests/routes/uses/steps.json"
+  },
+  {
+   "name": "stair",
+   "route": "tests/routes/uses/stair.json"
+  },
+  {
+   "name": "slope",
+   "route": "tests/routes/uses/slope.json"
+  },
+  {
+   "name": "ladder",
+   "route": "tests/routes/uses/ladder.json"
+  }
+ ],
+ "as": "routes"
+}
