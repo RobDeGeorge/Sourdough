@@ -1178,6 +1178,20 @@ mod tests {
         (2.0 / TICK.as_secs_f32()) as usize
     }
 
+    /// The slab of the earth spell: jumped at, one gets on to it or over it, and nobody is stuck in it.
+    #[test]
+    fn up_on_to_the_slab_of_the_earth_spell() {
+        use crate::world::quake;
+        for much in [quake::SLAB, 1.6, 2.0] {
+            let size = quake::large(much);
+            let stands = Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
+            let path = run(&mut world([(quake::slab(size), stands)]), Vec3::X * -3.0, 2.0, false, |m, _| (m.pos.x > -1.1 && m.ground.is_some() && m.feet().y < 0.1 && m.pos.x < 0.0, false));
+            let most = path.iter().fold(0.0f32, |most, (m, _)| most.max(m.feet().y));
+            assert!(most > size.y * 0.8, "{much}: {most} of {}, {:?}", size.y, path.last());
+            assert!(path.last().unwrap().0.pos.x > 0.0, "{much}: {:?}", path.last());
+        }
+    }
+
     #[test]
     fn a_crate_that_gives_way_is_not_climbed() {
         let mut app = world([]);
