@@ -19,13 +19,6 @@ pub const LOW_HALF: f32 = 0.55;
 
 const MAX_SLOPE_DEG: f32 = 48.0;
 const STEP_HEIGHT: f32 = 0.42;
-pub(super) const GRAVITY: f32 = 14.5;
-const JUMP_SPEED: f32 = 5.4;
-const TERMINAL_SPEED: f32 = 40.0;
-const GROUND_ACCEL: f32 = 45.0;
-const AIR_ACCEL: f32 = 9.0;
-/// Enough to steer by, too little to spoil a long flight.
-const FLUNG_ACCEL: f32 = 3.0;
 const SKIN: f32 = 0.015;
 /// Loose things up to this high are walked over; higher ones are pushed.
 const WALKED_OVER: f32 = 0.25;
@@ -52,6 +45,37 @@ pub fn low_collider() -> Collider {
     Collider::capsule(BODY_RADIUS, 2.0 * (LOW_HALF - BODY_RADIUS))
 }
 
+/// What a body is like to move: metres, seconds, metres a second. From `assets/recipes/moves.json`; without a file, as here.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Limbs {
+    pub walk: f32,
+    pub run: f32,
+    pub crouched: f32,
+    pub jump: f32,
+    pub gravity: f32,
+    /// This share of it pulls near the top of a leap: while one goes up or down slower than `hangs_under`.
+    pub hangs: f32,
+    pub hangs_under: f32,
+    pub falls_most: f32,
+    /// How quickly speed and way change, on the ground, in the air, and out of a portal.
+    pub grips: f32,
+    pub steers: f32,
+    pub flung: f32,
+}
+
+impl Default for Limbs {
+    fn default() -> Self {
+        Self { walk: 4.6, run: 8.4, crouched: 2.0, jump: 5.4, gravity: 14.5, hangs: 1.0, hangs_under: 1.0, falls_most: 40.0, grips: 45.0, steers: 9.0, flung: 3.0 }
+    }
+}
+
+impl Limbs {
+    /// What pulls at one who goes up at `rise`.
+    fn pull(&self, rise: f32) -> f32 {
+        if rise.abs() < self.hangs_under { self.gravity * self.hangs } else { self.gravity }
+    }
+}
+
 /// The moving state of a walking body. `pos` is the centre of the capsule.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct Motion {
@@ -63,6 +87,7 @@ pub struct Motion {
     pub low: bool,
     /// Thrown out of a portal: until one stands again the air hardly slows one down.
     pub flung: bool,
+    pub limbs: Limbs,
 }
 
 impl Motion {
@@ -73,6 +98,7 @@ impl Motion {
             ground: None,
             low: false,
             flung: false,
+            limbs: Limbs::default(),
         }
     }
 
@@ -251,14 +277,14 @@ pub fn advance(m: &mut Motion, solids: &Solids, wish: Vec3, jump: bool, dt: Dura
     let secs = dt.as_secs_f32();
 
     m.flung &= m.ground.is_none();
-    let accel = if m.ground.is_some() { GROUND_ACCEL } else if m.flung { FLUNG_ACCEL } else { AIR_ACCEL };
+    let accel = if m.ground.is_some() { m.limbs.grips } else if m.flung { m.limbs.flung } else { m.limbs.steers };
     let flat = m.vel.with_y(0.0).move_towards(wish.with_y(0.0), accel * secs);
 
     if let (Some(up), false) = (m.ground, jump) {
         walk(m, solids, flat, up, dt);
     } else {
-        let rise = if m.ground.is_some() { JUMP_SPEED } else { m.vel.y };
-        fly_through_air(m, solids, flat, (rise - GRAVITY * secs).max(-TERMINAL_SPEED), dt);
+        let rise = if m.ground.is_some() { m.limbs.jump } else { m.vel.y };
+        fly_through_air(m, solids, flat, (rise - m.limbs.pull(rise) * secs).max(-m.limbs.falls_most), dt);
     }
 }
 
@@ -343,6 +369,35 @@ pub(crate) mod tests {
     use crate::world::loose::SHOVE;
 
     pub const TICK: Duration = Duration::from_micros(15_625);
+
+    /// How high one jumps, and for how long one is in the air.
+    fn leaps(limbs: Limbs) -> (f32, f32) {
+        let mut app = world([]);
+        app.world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (shape, filter) = (body_collider(), SpatialQueryFilter::default());
+                let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                let mut m = Motion { limbs, ..Motion::standing_at(Vec3::ZERO) };
+                (0..20).for_each(|_| advance(&mut m, &solids, Vec3::ZERO, false, TICK));
+                let (mut high, mut ticks) = (0.0f32, 0);
+                advance(&mut m, &solids, Vec3::ZERO, true, TICK);
+                while m.ground.is_none() && ticks < 300 {
+                    (high, ticks) = (high.max(m.feet().y), ticks + 1);
+                    advance(&mut m, &solids, Vec3::ZERO, false, TICK);
+                }
+                (high, ticks as f32 * TICK.as_secs_f32())
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn the_numbers_of_a_leap_do_what_they_say() {
+        let (high, long) = leaps(Limbs::default());
+        assert!((high - 0.97).abs() < 0.06 && (long - 0.74).abs() < 0.05, "{high} m in {long} s");
+        let (soft, longer) = leaps(Limbs { hangs: 0.5, ..default() });
+        assert!(soft > high && soft < high + 0.08 && longer > long + 0.05, "{soft} m in {longer} s");
+        assert!(leaps(Limbs { jump: 7.0, ..default() }).0 > 1.5);
+    }
 
     /// A world holding a 40 m floor (top at y = 0) and whatever else is given.
     pub fn world(solids: impl IntoIterator<Item = (Collider, Transform)>) -> App {
