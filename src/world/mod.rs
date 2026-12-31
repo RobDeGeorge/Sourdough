@@ -174,6 +174,7 @@ pub mod places;
 pub mod wood;
 mod yard;
 pub mod course;
+mod course_lap;
 mod course_time;
 mod crystal;
 mod hop;
