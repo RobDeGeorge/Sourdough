@@ -119,6 +119,12 @@ struct Hatch;
 #[derive(Component)]
 pub(super) struct Cellar;
 
+/// Whether somebody's middle, seen from the cellar's, is in its rooms: there the ground overhead is where it belongs, and at the
+/// foot of the ladder no rock hides it. Whoever only sank through the ground is higher up: on the land's sheet, or on the roof.
+pub(super) fn rooms(at: Vec3) -> bool {
+    at.cmpge(BOX.0).all() && at.xz().cmple(BOX.1.xz()).all() && at.y < -1.5
+}
+
 #[derive(Resource)]
 struct Coming(Handle<Gltf>, Handle<Gltf>);
 
@@ -759,6 +765,16 @@ mod tests {
         let wide = if kind == 5123 { 2 } else { 4 };
         let order = (0..count).map(|i| (0..wide).map(|k| (bytes[from + i * wide + k] as u32) << (8 * k)).sum()).collect();
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points).with_inserted_indices(Indices::U32(order))
+    }
+
+    #[test]
+    fn who_stands_or_crouches_in_the_cellar_is_in_it_and_who_sank_through_the_ground_is_not() {
+        let middle = |feet: f32, tall: f32| Vec3::new(0.0, feet + tall * 0.5, 0.5);
+        assert!(rooms(middle(FLOOR, 1.8)) && rooms(middle(FLOOR, 1.0)));
+        for sheet in [-0.10, ROOF, -0.87, -1.1] {
+            assert!(!rooms(middle(sheet, 1.8)), "{sheet}");
+        }
+        assert!(!rooms(Vec3::new(9.0, FLOOR + 0.9, 0.0)));
     }
 
     /// Note 111: whoever crouches gets in and always out again, from wherever they are, slowly and fast.

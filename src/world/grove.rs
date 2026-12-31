@@ -287,6 +287,8 @@ pub(super) struct Growing {
     pub(super) breaks: bool,
     gave_way: HashSet<IVec2>,
     felled: Arc<HashSet<IVec2>>,
+    /// The trees that came with the scene, by names no grown one has.
+    own: HashMap<IVec2, Own>,
 }
 
 enum Coming {
@@ -341,7 +343,7 @@ impl Plugin for GrovePlugin {
 
 fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>) {
     if area.def.tiles && !area.def.strewn.is_empty() {
-        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), old: default(), coming: default(), ways: None, breaks: false, gave_way: default(), felled: default() });
+        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), old: default(), coming: default(), ways: None, breaks: false, gave_way: default(), felled: default(), own: default() });
     }
 }
 
@@ -769,7 +771,50 @@ fn stand(
     behind.0 |= late.iter().any(|l| l.square.away(at, *origin) < CLUMPS);
 }
 
+/// A tree of the scene: it has one shape for all distances, and is hidden instead of made anew.
+pub(super) struct Own {
+    pub at: Transform,
+    pub wood: Timber,
+    /// Mesh, paint, and whether that is bark.
+    pub parts: Vec<(Entity, Handle<Mesh>, Handle<Painted>, bool)>,
+    pub solid: Entity,
+    down: bool,
+}
+
+/// A level for all distances.
+pub(super) const ALL: usize = 9;
+
+impl Own {
+    fn gives(&self) -> bool {
+        self.wood.foot().is_some_and(|foot| foot * self.at.scale.x < super::felling::STANDS)
+    }
+}
+
 impl Growing {
+    fn name_of(solid: Entity) -> IVec2 {
+        IVec2::new(i32::MAX, solid.index_u32() as i32)
+    }
+
+    /// A tree of the scene stands there. False if it is new and more has to be said of it.
+    pub(super) fn stands_at(&mut self, solid: Entity, at: Transform) -> bool {
+        self.own.get_mut(&Self::name_of(solid)).filter(|o| o.solid == solid).map(|o| o.at = at).is_some()
+    }
+
+    pub(super) fn knows(&mut self, solid: Entity, at: Transform, wood: Timber, parts: Vec<(Entity, Handle<Mesh>, Handle<Painted>, bool)>) {
+        self.own.insert(Self::name_of(solid), Own { at, wood, parts, solid, down: false });
+    }
+
+    /// Whether this tree of the scene can break: then `wood` and `trunks` have it.
+    pub(super) fn has(&self, solid: Entity) -> bool {
+        self.breaks && self.own.get(&Self::name_of(solid)).is_some_and(|o| o.solid == solid && o.gives())
+    }
+
+    /// The trunks of the scene's trees that can break and have not.
+    fn own_trunks(&self, place: Vec3, reach: f32) -> impl Iterator<Item = (IVec2, Vec4)> + '_ {
+        let ones = self.own.iter().filter(move |(name, o)| self.breaks && !self.gave_way.contains(*name) && o.at.translation.distance(place) < reach + 30.0 && o.gives());
+        ones.flat_map(move |(name, o)| o.wood.near_trunk(&o.at, place, reach).map(|b| (*name, b)))
+    }
+
     fn near(&self, place: Vec3, reach: f32) -> impl Iterator<Item = (&Model, &One)> + '_ {
         let ones = self.lots.values().flat_map(|m| &m.ones);
         ones.map(|o| (&self.models[o.model.0][o.model.1], o))
@@ -783,11 +828,24 @@ impl Growing {
             let (all, trunk) = (!gives).then(|| m.wood.near(&o.at, place, reach)).map_or((None, Some(m.wood.near_trunk(&o.at, place, reach))), |all| (Some(all), None));
             all.into_iter().flatten().chain(trunk.into_iter().flatten())
         })
+        .chain(self.own_trunks(place, reach).map(|t| t.1))
     }
 
     /// The trunks round a place that can break, and whose they are.
-    pub(super) fn trunks(&self, place: Vec3, reach: f32) -> Vec<(IVec2, Vec4)> {
-        self.near(place, reach).filter(|(m, o)| m.gives(o)).flat_map(|(m, o)| m.wood.near_trunk(&o.at, place, reach).map(|b| (o.name, b))).collect()
+    pub(super) fn trunks(&self, place: Vec3, reach: f32) -> Vec<(IVec2, Vec4, f32)> {
+        let grown = self.near(place, reach).filter(|(m, o)| m.gives(o)).flat_map(|(m, o)| {
+            let foot = m.wood.foot().unwrap_or(0.0) * o.at.scale.x;
+            m.wood.near_trunk(&o.at, place, reach).map(move |b| (o.name, b, foot))
+        });
+        let own = self.own_trunks(place, reach).map(|(name, b)| (name, b, self.own.get(&name).and_then(|o| Some(o.wood.foot()? * o.at.scale.x)).unwrap_or(0.0)));
+        grown.chain(own).collect()
+    }
+
+    /// For the journal: what stands there, how thick, and whether it can break.
+    pub(super) fn about(&self, place: Vec3, reach: f32) -> Vec<(Vec3, Option<f32>, bool, usize)> {
+        let grown = self.near(place, reach).map(|(m, o)| (o.at.translation, m.wood.foot().map(|f| f * o.at.scale.x), m.gives(o), m.wood.near_trunk(&o.at, place, reach).count()));
+        let own = self.own.iter().filter(|(n, o)| !self.gave_way.contains(*n) && o.at.translation.distance(place) < 14.0);
+        grown.chain(own.map(|(_, o)| (o.at.translation, o.wood.foot().map(|f| f * o.at.scale.x), o.gives(), o.wood.near_trunk(&o.at, place, reach).count()))).collect()
     }
 
     pub(super) fn give_way(&mut self, name: IVec2) {
@@ -805,11 +863,15 @@ impl Growing {
     /// What is solid of trees that gave way and are not down yet: the ship is not to be held up by it.
     pub(super) fn solid_of_broken(&self) -> impl Iterator<Item = Entity> + '_ {
         let any = self.gave_way.len() > self.felled.len();
-        self.lots.values().filter(move |_| any).flat_map(|m| &m.ones).filter(|o| self.gave_way.contains(&o.name)).filter_map(|o| o.solid)
+        let own = self.own.iter().filter(|(name, o)| !o.down && self.gave_way.contains(*name)).map(|(_, o)| o.solid);
+        self.lots.values().filter(move |_| any).flat_map(|m| &m.ones).filter(|o| self.gave_way.contains(&o.name)).filter_map(|o| o.solid).chain(own)
     }
 
     /// Where it stands, its two finest levels (level, mesh, paint, whether that is bark), and whether it has needles.
     pub(super) fn shapes_of(&self, name: IVec2) -> Option<(Transform, Vec<(usize, Handle<Mesh>, Handle<Painted>, bool)>, bool)> {
+        if let Some(own) = self.own.get(&name) {
+            return Some((own.at, own.parts.iter().map(|(_, mesh, paint, bark)| (ALL, mesh.clone(), paint.clone(), *bark)).collect(), true));
+        }
         let one = self.lots.values().flat_map(|m| &m.ones).find(|o| o.name == name)?;
         let model = &self.models[one.model.0][one.model.1];
         let parts = (0..2).flat_map(|k| model.levels[k].iter().map(move |(mesh, paint)| (k, mesh.clone(), paint.clone(), model.bark.contains(&mesh.id())))).collect();
@@ -819,6 +881,12 @@ impl Growing {
     /// It is gone from its square at once, and from every square that is made from now on; nothing else is made anew.
     pub(super) fn fell(&mut self, name: IVec2, commands: &mut Commands) {
         self.gave_way.insert(name);
+        if let Some(own) = self.own.get_mut(&name) {
+            own.down = true;
+            own.parts.iter().for_each(|p| _ = commands.entity(p.0).insert(Visibility::Hidden));
+            commands.entity(own.solid).insert(ColliderDisabled);
+            return;
+        }
         Arc::make_mut(&mut self.felled).insert(name);
         // What another thread is at may have it still.
         self.coming.retain(|lot, _| !lot.holds(name));
@@ -840,7 +908,14 @@ impl Growing {
                 twice.clear(commands);
             }
         }
-        felled.len()
+        let mut own = 0;
+        for tree in self.own.values_mut().filter(|o| o.down) {
+            tree.down = false;
+            own += 1;
+            tree.parts.iter().for_each(|p| _ = commands.entity(p.0).insert(Visibility::Inherited));
+            commands.entity(tree.solid).remove::<ColliderDisabled>();
+        }
+        felled.len() + own
     }
 }
 
@@ -986,7 +1061,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(AppState::Building);
         app.insert_resource(Reach { ready: true, ..default() });
-        app.insert_resource(Growing { file: default(), models: Arc::new(models), lots: default(), old: default(), coming: default(), ways: None, breaks: false, gave_way: default(), felled: default() });
+        app.insert_resource(Growing { file: default(), models: Arc::new(models), lots: default(), old: default(), coming: default(), ways: None, breaks: false, gave_way: default(), felled: default(), own: default() });
         app.add_systems(Update, try_all);
         let count = |app: &mut App, fades: bool| app.world_mut().query_filtered::<&Fades, With<Trial>>().iter(app.world()).filter(|f| f.0 == fades).count();
         app.update();
@@ -1011,7 +1086,7 @@ mod tests {
         let lot = Lot { square, how: How::Each };
         let beside = Lot { square: Square { wide: 32, x: -1, y: 1 }, how: How::Each };
         let made = Made { drawn: vec![], ones: names.map(one).into() };
-        let mut growing = Growing { file: default(), models: default(), lots: [(lot, made), (beside, Made::default())].into_iter().collect(), old: default(), coming: default(), ways: None, breaks: true, gave_way: default(), felled: default() };
+        let mut growing = Growing { file: default(), models: default(), lots: [(lot, made), (beside, Made::default())].into_iter().collect(), old: default(), coming: default(), ways: None, breaks: true, gave_way: default(), felled: default(), own: default() };
         let mut world = World::new();
         growing.fell(names[0], &mut world.commands());
         assert_eq!(growing.lots[&lot].ones.iter().map(|o| o.name).collect::<Vec<_>>(), [names[1]]);

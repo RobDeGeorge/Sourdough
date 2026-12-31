@@ -703,7 +703,7 @@ fn fly(
     mut ships: Query<(Entity, &mut Ship, &mut Transform)>,
     (mut splashes, mut sprays, mut bubbles, mut dusts, mut ui, mut blows): (MessageWriter<Splash>, MessageWriter<Spray>, MessageWriter<Bubbles>, MessageWriter<Dust>, MessageWriter<ToUi>, MessageWriter<Blow>),
     area: Res<CurrentArea>,
-    (mut grown, trees, mut rammed): (Option<ResMut<Growing>>, Query<(&Timber, &GlobalTransform)>, MessageWriter<felling::Rammed>),
+    (mut grown, trees, mut rammed): (Option<ResMut<Growing>>, Query<(Entity, &Timber, &GlobalTransform)>, MessageWriter<felling::Rammed>),
 ) {
     let (me, body) = *player;
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -772,8 +772,9 @@ fn fly(
             // What grows on the land, and the trees that came with the scene.
             let (round, reach) = (ship.craft.pos, timber::REACH + 1.0);
             let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).collect();
-            for (tree, at) in &trees {
-                if at.translation().distance(round) < 30.0 {
+            for (own, tree, at) in &trees {
+                // Those that can break came with the grown ones.
+                if !grown.as_ref().is_some_and(|g| g.has(own)) && at.translation().distance(round) < 30.0 {
                     wood.extend(tree.near(&at.compute_transform(), round, reach));
                 }
             }
@@ -786,7 +787,8 @@ fn fly(
                 blows.write(blow);
             }
             if struck > 1.2 {
-                info!("ship: against wood at {:.1}, {struck:.1} m/s", ship.craft.pos);
+                let own = trees.iter().filter(|(e, _, at)| at.translation().distance(ship.craft.pos) < 14.0 && !grown.as_ref().is_some_and(|g| g.has(*e))).map(|(e, tree, at)| (e, at.translation(), tree.foot(), tree.near(&at.compute_transform(), ship.craft.pos, 4.0).count())).collect::<Vec<_>>();
+                info!("ship: against wood at {:.1}, {struck:.1} m/s; own {own:?}; grown {:?}", ship.craft.pos, grown.as_ref().map(|g| g.about(ship.craft.pos, 5.0)));
             }
             // At her bow, on neither side.
             ship.hurts.push((struck, Vec3::NEG_Z * 3.0));
