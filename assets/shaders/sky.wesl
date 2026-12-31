@@ -95,6 +95,24 @@ fn dust(dir: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(0.95, 0.90, 0.86) * (heaven.dust.w * thick * grain * (0.011 + 0.030 * towards + 0.030 * near) * past_the_world(p)) * through_air(dir.y);
 }
 
+// As `fbm2`, from numbers that are the very same from either side of a square: with the others the lanes broke off at square corners.
+fn scattered(p: vec2<f32>) -> f32 {
+    let i = vec2<u32>(vec2<i32>(p));
+    var h = (i.x * 0x9E3779B1u) ^ (i.y * 0x85EBCA77u);
+    h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
+    h = (h ^ (h >> 12u)) * 0x297A2D39u;
+    return f32((h ^ (h >> 15u)) >> 8u) / 16777216.0;
+}
+fn even(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(scattered(i), scattered(i + vec2<f32>(1.0, 0.0)), u.x);
+    let b = mix(scattered(i + vec2<f32>(0.0, 1.0)), scattered(i + vec2<f32>(1.0, 1.0)), u.x);
+    return mix(a, b, u.y) * 2.0 - 1.0;
+}
+fn cloudy(p: vec2<f32>) -> f32 { return even(p) * 0.55 + even(p * 2.03 + 17.1) * 0.28 + even(p * 4.1 + 5.7) * 0.17; }
+
 // The glow of the Milky Way behind its stars, which are a mesh of their own (`in_the_band` in sky.rs, the same circle). Soft at the
 // sides, cloudy along it, with a dark lane.
 fn band(dir: vec3<f32>) -> vec3<f32> {
@@ -107,8 +125,8 @@ fn band(dir: vec3<f32>) -> vec3<f32> {
     let heart = pow(0.5 + 0.5 * on.x, 3.0);
     // A ring, so that it has no seam.
     let q = on * (1.0 + off);
-    let clumps = 0.5 + 0.7 * fbm2(q * 5.0 + 3.0);
-    let fine = 0.5 + 0.7 * fbm2(q * 17.0 + 11.0);
+    let clumps = 0.5 + 0.7 * cloudy(q * 5.0 + 3.0);
+    let fine = 0.5 + 0.7 * cloudy(q * 17.0 + 11.0);
     let bent = off + 0.09 * (clumps - 0.5);
     let wide = 0.13 + 0.07 * heart;
     let soft = exp(-bent * bent / (wide * wide)) * smoothstep(0.62, 0.40, abs(off));
