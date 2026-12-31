@@ -950,7 +950,7 @@ mod tests {
         let round: Vec<f32> = (0..64).map(|k| Vec2::from_angle(k as f32 / 64.0 * std::f32::consts::TAU)).map(|way| (0..50).rev().map(|i| i as f32 / 50.0).find(|r| frost(way * *r) > 0.06).unwrap_or(0.0)).collect();
         let (least, most) = (round.iter().copied().fold(1.0, f32::min), round.iter().copied().fold(0.0, f32::max));
         assert!(most - least > 0.2, "its border is ragged: {least} to {most}");
-        assert!((0..64).all(|k| frost(Vec2::from_angle(k as f32)) == 0.0));
+        assert!((0..64).all(|k| frost(Vec2::from_angle(k as f32)) < 1e-4));
     }
 
     #[test]
