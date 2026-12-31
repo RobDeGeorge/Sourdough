@@ -106,6 +106,7 @@ mod seats;
 mod shadow_view;
 pub mod ship;
 mod spent_lights;
+mod ship_arm;
 pub mod ship_lights;
 mod ship_shape;
 mod ship_cries;
