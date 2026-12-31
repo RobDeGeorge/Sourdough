@@ -483,9 +483,20 @@ mod tests {
         Cannon { at: Vec3::Y * (40.0 + HIGH), aims: Vec2::new(yaw, up), does: Does::Waits, kicked: 0.0, carriage: Entity::PLACEHOLDER, barrel: Entity::PLACEHOLDER }
     }
 
+    /// Flat ground as the game lays it: thin sheets 32 m wide, of triangles 2 m wide, out to 512 m. One single block 1600 m wide is no
+    /// ground to test on: so large, the physics is a centimetre out, and 3 of 1000 stood on it and were told that they did not.
+    fn ground() -> Vec<(Collider, Transform)> {
+        const N: usize = 16;
+        let points: Vec<_> = (0..=N).flat_map(|x| (0..=N).map(move |z| Vec3::new(x as f32 * 2.0, 0.0, z as f32 * 2.0))).collect();
+        let at = |x: usize, z: usize| (x * (N + 1) + z) as u32;
+        let faces: Vec<_> = (0..N).flat_map(|x| (0..N).flat_map(move |z| [[at(x, z), at(x, z + 1), at(x + 1, z)], [at(x + 1, z), at(x, z + 1), at(x + 1, z + 1)]])).collect();
+        let sheet = Collider::trimesh(points, faces);
+        (-16..16).flat_map(|x| (-16..16).map(move |z| (x, z))).map(|(x, z)| (sheet.clone(), Transform::from_xyz(x as f32 * 32.0, 0.0, z as f32 * 32.0))).collect()
+    }
+
     /// Where each comes down, from a hill 40 m high, among walls and posts.
     fn shots(all: Vec<(f32, f32, f32)>) -> Vec<Motion> {
-        let mut solid = vec![block(Vec3::new(1600.0, 4.0, 1600.0), Vec3::NEG_Y * 2.0)];
+        let mut solid = ground();
         for i in 0..24 {
             let turn = i as f32 * 2.4;
             let far = 25.0 + 9.0 * i as f32;
@@ -515,9 +526,10 @@ mod tests {
     }
 
     #[test]
-    fn two_hundred_shots_all_come_down_where_one_can_stand() {
-        let all: Vec<_> = (0..200).map(|i| shot(i)).map(|(aims, powder)| (aims.x, aims.y, powder)).collect();
+    fn a_thousand_shots_all_come_down_where_one_can_stand() {
+        let all: Vec<_> = (0..1000).map(|i| shot(i)).map(|(aims, powder)| (aims.x, aims.y, powder)).collect();
         for (m, shot) in shots(all.clone()).iter().zip(&all) {
+            assert!(m.pos.xz().abs().max_element() < 512.0, "{shot:?}: past the edge of the ground");
             assert!(m.ground.is_some(), "{shot:?}: still in the air at {}", m.pos);
         }
     }
