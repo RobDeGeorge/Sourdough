@@ -172,7 +172,7 @@ pub(super) fn follow_player(
     let dt = time.delta_secs();
 
     // `previous` is kept at the height of whoever stands: `mod.rs`.
-    let body = player.previous.lerp(motion.pos + Vec3::Y * (HALF_HEIGHT - motion.half()), fixed.overstep_fraction());
+    let body = player.drawn_body(motion, fixed.overstep_fraction());
     let mut eye = body + Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);
 
     let walking = *mode == MoveMode::Walk && motion.ground.is_some();
@@ -298,6 +298,13 @@ mod depth_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_stands_still_sees_from_one_place_to_the_last_digit() {
+        let at = Vec3::new(17.16, 13.28, 34.1);
+        assert!((0..1000).all(|k| crate::player::between(at, at, k as f32 / 1000.0) == at));
+        assert_eq!(crate::player::between(Vec3::ZERO, Vec3::X, 0.25), Vec3::X * 0.25);
+    }
 
     #[test]
     fn the_eye_dips_after_a_leap_and_comes_back_the_same_at_any_rate() {
