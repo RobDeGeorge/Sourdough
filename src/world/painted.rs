@@ -530,7 +530,7 @@ pub struct PaintedPlugin;
 
 impl Plugin for PaintedPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<Painted>::default())
+        app.add_plugins(crate::ready::PaintPlugin::<Painted>::default())
             .init_resource::<LandPaint>()
             .init_resource::<Unspared>()
             .init_resource::<Tussocks>()
