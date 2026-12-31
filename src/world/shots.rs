@@ -90,7 +90,7 @@ const NEAREST: usize = 5;
 /// So near it has to go by to be heard, in metres.
 const CLOSE: f32 = 3.0;
 
-pub(super) const RED: LinearRgba = LinearRgba::rgb(1.0, 0.10, 0.045);
+const RED: LinearRgba = LinearRgba::rgb(1.0, 0.10, 0.045);
 
 const EMBER: LinearRgba = LinearRgba::rgb(1.0, 0.30, 0.045);
 const FROST: LinearRgba = LinearRgba::rgb(0.22, 0.58, 1.0);
@@ -176,7 +176,7 @@ pub struct Kit {
     /// Middle and glow of each, in the order of `SHOTS`.
     looks: Vec<[Handle<StandardMaterial>; 2]>,
     /// What burning ones have besides: the tongues they draw after them.
-    tongues: Handle<StandardMaterial>,
+    pub tongues: Handle<StandardMaterial>,
     /// A spike of ice, one long and one thick, its point to +Y.
     ice: (Handle<Mesh>, Handle<Painted>),
 }
@@ -465,7 +465,7 @@ fn drawn_fire(heat: fn(Vec2) -> f32, [wide, high]: [u32; 2]) -> Image {
 }
 
 /// Paint for a ball of fire, for a sheet that `Flickers`.
-pub fn fire_paint(images: &mut Assets<Image>, bright: f32) -> StandardMaterial {
+fn fire_paint(images: &mut Assets<Image>, bright: f32) -> StandardMaterial {
     StandardMaterial { emissive_texture: Some(images.add(drawn_fire(ball, [128, 128]))), ..glow_paint(images, LinearRgba::WHITE, bright) }
 }
 
@@ -552,6 +552,8 @@ fn shine(
         if let Some((lit, place)) = near {
             at.translation = place;
             (light.color, light.intensity) = (lit.colour.into(), lit.lumens);
+            // What is bright is large as well: a point would be a hard spot on a floor that shines.
+            light.radius = rifle::wide(lit.lumens);
         }
     }
 }
@@ -678,8 +680,8 @@ fn fly(
                 wet.1.write(Dust { at: at.translation + hit.normal * 0.05, push: hit.normal * 0.5, wide: 0.08, puffs: 2 });
             }
             if shot.trails {
-                fumes.write(Fumes { at: at.translation + hit.normal * 0.15, push: hit.normal * 1.6 + Vec3::Y * 0.8, count: 16, wide: 0.35 * it.much, size: 0.45, fire: true });
-                fumes.write(Fumes { at: at.translation + hit.normal * 0.4, push: hit.normal * 0.8 + Vec3::Y * 1.0, count: 8, wide: 0.4 * it.much, size: 0.5, fire: false });
+                fumes.write(Fumes { at: at.translation + hit.normal * 0.15, push: hit.normal * 2.2 + Vec3::Y * 1.0, count: 20, wide: 0.28 * it.much, size: 0.32, fire: true });
+                fumes.write(Fumes { at: at.translation + hit.normal * 0.4, push: hit.normal * 1.1 + Vec3::Y * 1.3, count: 14, wide: 0.55 * it.much, size: 0.26, fire: false });
             }
             if shot.burns {
                 brands.write(rifle::Brand { at: at.translation, normal: hit.normal, wide: 1.1 * it.much.sqrt(), on: hit.entity });
@@ -687,7 +689,11 @@ fn fly(
             }
             // Nobody is to see sparks fly from their own chest.
             if !living.contains(body) {
-                bursts.write(Burst { at: at.translation + hit.normal * 0.03, sparks: shot.sparks });
+                // With many sparks at once comes the pale smoke of a fireplace, lit from below; a ball of fire has its own.
+                let at_once = if shot.trails { 2 } else { shot.sparks };
+                for _ in 0..shot.sparks / at_once.max(1) {
+                    bursts.write(Burst { at: at.translation + hit.normal * 0.03, sparks: at_once });
+                }
             }
             rifle::flash(&mut commands, at.translation + hit.normal * 0.1, shot.flash * it.much, shot.look.halo.0);
             break;
