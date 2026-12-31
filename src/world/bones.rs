@@ -82,6 +82,20 @@ pub struct Hold {
     pub wrap: f32,
 }
 
+/// How a hand closes round something of some thickness: how far, how much further with the ends of its fingers, and where the
+/// middle of the thing goes through it, from the wrist of the right one as the arm hangs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Closed {
+    pub thick: f32,
+    pub grip: f32,
+    pub wrap: f32,
+    pub at: Vec3,
+}
+
+/// So thick is what `fist` was made round, and so far from their skin the bones of the fingers are.
+const ROD: f32 = 0.015;
+const FLESH: f32 = 0.009;
+
 impl Hold {
     pub fn towards(&mut self, to: Hold, much: f32) {
         self.bound += (to.bound - self.bound) * much;
@@ -164,6 +178,34 @@ const RISES: Vec3 = Vec3::new(0.0, 0.008, 0.0);
 const WIDENS: Vec3 = Vec3::new(0.012, 0.0, 0.035);
 
 impl Frame {
+    /// Tried out on this hand itself: the one in which the joints of the four fingers lie nearest to the skin of the thing and none in it.
+    /// The thing stands upright, its side against the palm.
+    pub fn closes(&self, thick: f32) -> Closed {
+        let still = Pose { at: self.places, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
+        let (mut best, mut least) = (Closed { thick, grip: 1.0, wrap: 0.0, at: self.fist }, f32::MAX);
+        for i in 0..=20 {
+            for j in 0..=6 {
+                let (grip, wrap) = (i as f32 * 0.05, j as f32 * 0.1);
+                let now = self.carry(&still, [Hold { grip, wrap, close: 0.6, ..default() }; 2], None);
+                let wrist = now[self.hand(1)].translation;
+                for y in 0..=6 {
+                    let at = self.fist + Vec3::new(ROD - thick, -0.005 * y as f32, 0.0);
+                    let off: f32 = (3..15)
+                        .filter(|k| k % 3 > 0)
+                        .map(|k| {
+                            let off = (now[self.sides[1].fingers[k]].translation - wrist - at).xy().length() - thick - FLESH;
+                            if off < 0.0 { 9.0 * off * off } else { off * off }
+                        })
+                        .sum();
+                    if off < least {
+                        (best, least) = (Closed { thick, grip, wrap, at }, off);
+                    }
+                }
+            }
+        }
+        best
+    }
+
     /// `like`: whose arms and legs hang the way this one's shall. `said`: the third of `WHOSE`.
     pub fn new(said: &str, like: &Places) -> Option<Self> {
         let said: serde_json::Value = serde_json::from_str(said).ok()?;
@@ -923,6 +965,21 @@ pub mod tests {
             }
         }
         assert!((0..4).all(|k| (closed[0][k] - closed[1][k]).abs() < 0.004), "{closed:?}");
+    }
+
+    /// A milkshake is some four centimetres from its middle to its side, the glass of the hop a little more.
+    #[test]
+    fn a_hand_closes_round_a_glass_and_not_through_it() {
+        let frame = Frame::new(WHOSE[0].2, &like()).unwrap();
+        for thick in [0.02, 0.03, 0.04, 0.05] {
+            let closed = frame.closes(thick);
+            let now = frame.carry(&still(frame.places), [Hold { grip: closed.grip, wrap: closed.wrap, close: 0.6, ..default() }; 2], None);
+            let wrist = now[frame.hand(1)].translation;
+            let off: Vec<f32> = (3..15).filter(|k| k % 3 > 0).map(|k| ((now[frame.sides[1].fingers[k]].translation - wrist - closed.at).xy().length() - thick) * 100.0).collect();
+            println!("{closed:?}: joints off its side by {off:.1?} cm");
+            assert!(off.iter().all(|o| (0.3..3.0).contains(o)), "{thick}: {off:?}");
+        }
+        assert!(frame.closes(0.05).grip < frame.closes(0.02).grip);
     }
 
     #[test]
