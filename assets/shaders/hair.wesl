@@ -27,7 +27,9 @@ fn runs(p: vec3<f32>, uv: vec2<f32>, n: vec3<f32>) -> vec3<f32> {
     let py = dpdy(p);
     let ux = dpdx(uv);
     let uy = dpdy(uv);
-    let way = (py * ux.x - px * uy.x) * sign(ux.x * uy.y - ux.y * uy.x);
+    var way = (py * ux.x - px * uy.x) * sign(ux.x * uy.y - ux.y * uy.x);
+    // A lock is made of flat pieces, and by themselves each would shine as one tile: the way bends with the round normal between them.
+    way -= n * dot(way, n);
     let long = dot(way, way);
     // A lock seen on its very edge has no picture to go by: then down, as hair hangs.
     if long < 1e-20 { return normalize(vec3<f32>(0.0, -1.0, 0.0) + n * 0.01); }
