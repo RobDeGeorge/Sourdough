@@ -1358,7 +1358,11 @@ impl<C: BaseAudioContext> Synth<C> {
     /// Something falls into water, so far off.
     pub fn ways(&mut self, ways: Option<crate::messages::Ways>) {
         if let Some(nature) = &mut self.nature {
-            nature.ways(ways);
+            let echo = times(&self.told, "echo").clamp(0.0, 4.0);
+            nature.ways(ways.map(|mut w| {
+                w.room.level = w.room.level.map(|l| l * echo);
+                w
+            }));
         }
     }
 
