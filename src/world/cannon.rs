@@ -396,26 +396,54 @@ fn shakes(time: Res<Time>, cannons: Query<&Cannon>, player: Single<&MoveMode, Wi
     }
 }
 
-/// Where to look in the flight, up being more than 0: along it and a little below, so that one sees the island come.
+/// Where to look in the flight, up being more than 0: along it, but well below while it still climbs, so that one sees the island come.
 fn ahead(vel: Vec3) -> f32 {
-    (vel.y.atan2(vel.xz().length()) - 0.16).clamp(-0.85, STEEP)
+    (vel.y.atan2(vel.xz().length()) * 0.6 - 0.35).clamp(-0.85, STEEP)
 }
 
-/// Shot out one would look at nothing but sky: the head tips over with the flight. Whoever moves the mouse has the view to themselves
-/// until the next shot.
-fn eyes(time: Res<Time>, feel: Res<Feel>, player: Single<(&Motion, Has<Soft>), With<Player>>, mut intent: ResMut<PlayerIntent>, mut had: Local<Option<Vec2>>, mut own: Local<bool>) {
-    let (motion, soft) = *player;
-    if !soft {
-        (*had, *own) = (None, false);
-        return;
+/// How long the head takes to come up again once one is down, in seconds, and to where.
+const RISES: f32 = 1.5;
+const LEVEL: f32 = -0.08;
+
+/// Whose the view is in a flight.
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+enum Eyes {
+    #[default]
+    Free,
+    /// It goes with the flight, and was left like this.
+    Led(Vec2),
+    /// One is down, for so long.
+    Rising(Vec2, f32),
+    /// The mouse was moved: until the next shot.
+    Own,
+}
+
+/// Shot out one would look at nothing but sky: the head tips over with the flight, and comes up again after it. Whoever moves the mouse
+/// has the view to themselves until the next shot.
+fn eyes(time: Res<Time>, feel: Res<Feel>, player: Single<(&Motion, Has<Soft>, &MoveMode), With<Player>>, mut intent: ResMut<PlayerIntent>, mut eyes: Local<Eyes>) {
+    let (motion, soft, mode) = *player;
+    let (now, dt) = (Vec2::new(intent.yaw, intent.pitch), time.delta_secs());
+    let flies = soft && motion.flung && motion.ground.is_none();
+    *eyes = match *eyes {
+        Eyes::Led(had) | Eyes::Rising(had, _) if had.distance(now) > 1e-4 => Eyes::Own,
+        Eyes::Free if flies => Eyes::Led(now),
+        Eyes::Led(had) if !flies => Eyes::Rising(had, 0.0),
+        Eyes::Rising(_, t) if t > RISES || *mode != MoveMode::Walk => Eyes::Free,
+        Eyes::Own if !soft => Eyes::Free,
+        as_it_was => as_it_was,
+    };
+    let much = feel.get("cannon.eyes", 1.6);
+    let (to, quick) = match *eyes {
+        Eyes::Led(_) => (ahead(motion.vel), much),
+        Eyes::Rising(..) => (LEVEL, much * 2.0),
+        _ => return,
+    };
+    intent.pitch += (to - intent.pitch) * (1.0 - (-quick * dt).exp());
+    match &mut *eyes {
+        Eyes::Led(had) => had.y = intent.pitch,
+        Eyes::Rising(had, t) => (had.y, *t) = (intent.pitch, *t + dt),
+        _ => (),
     }
-    let now = Vec2::new(intent.yaw, intent.pitch);
-    *own |= had.is_some_and(|had| had.distance(now) > 1e-4);
-    if !*own && motion.ground.is_none() && motion.flung {
-        let much = feel.get("cannon.eyes", 1.6);
-        intent.pitch += (ahead(motion.vel) - intent.pitch) * (1.0 - (-much * time.delta_secs()).exp());
-    }
-    *had = Some(Vec2::new(intent.yaw, intent.pitch));
 }
 
 /// Shots for the walks: `ToGame::Shots`.
@@ -589,7 +617,7 @@ mod tests {
         app.insert_resource(Time::<()>::default()).insert_resource(Feel::default()).init_resource::<PlayerIntent>().add_systems(Update, eyes);
         let mut motion = Motion::standing_at(Vec3::Y * 30.0);
         (motion.vel, motion.ground, motion.flung) = (Vec3::new(20.0, -15.0, 0.0), None, true);
-        let me = app.world_mut().spawn((Player::default(), motion, Soft)).id();
+        let me = app.world_mut().spawn((Player::default(), motion, Soft, MoveMode::Walk)).id();
         let set = |app: &mut App, pitch: f32| app.world_mut().resource_mut::<PlayerIntent>().pitch = pitch;
         let flies = |app: &mut App| {
             for _ in 0..120 {
@@ -607,6 +635,11 @@ mod tests {
         flies(&mut app);
         app.world_mut().entity_mut(me).insert(Soft);
         assert!(flies(&mut app) < -0.5);
+        // Down: up comes the head, and then nobody holds it any more.
+        app.world_mut().entity_mut(me).remove::<Soft>();
+        assert!((flies(&mut app) - LEVEL).abs() < 0.05);
+        set(&mut app, 0.3);
+        assert_eq!(flies(&mut app), 0.3);
         assert!(ahead(Vec3::NEG_Y * 30.0) > -0.9 && ahead(Vec3::new(1.0, 40.0, 0.0)) <= STEEP);
     }
 
