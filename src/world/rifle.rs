@@ -231,7 +231,7 @@ impl Kept for Rifle {
 }
 
 /// Where a straight line next goes into an open portal, no further than `far`: how far that is, and the way on.
-fn enters(open: &Portals, from: Vec3, look: Vec3, far: f32) -> Option<(f32, Way)> {
+pub(super) fn enters(open: &Portals, from: Vec3, look: Vec3, far: f32) -> Option<(f32, Way)> {
     let [Some(a), Some(b)] = open.0 else { return None };
     let goes = |p: &Portal| p.crossed(from, from + look * far).map(|k| k * far);
     [Way { from: a, to: b }, Way { from: b, to: a }].into_iter().filter_map(|w| Some((goes(&w.from)?, w))).min_by(|a, b| a.0.total_cmp(&b.0))
@@ -356,6 +356,16 @@ fn wield(
             break;
         }
     }
+}
+
+/// Red light for a moment, where something was shot or hit.
+pub(super) fn flash(commands: &mut Commands, at: Vec3, bright: f32) {
+    commands.spawn((
+        (InArea, Layer::Things),
+        Flash { age: 0.0, bright },
+        PointLight { color: RED.into(), range: 9.0, radius: 0.05, shadow_maps_enabled: false, ..default() },
+        Transform::from_translation(at),
+    ));
 }
 
 /// White-hot in the middle, red round that, and a wide faint glow: the haze it lights on its way.

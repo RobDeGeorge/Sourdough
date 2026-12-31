@@ -133,6 +133,8 @@ pub struct Trod {
     /// Left 0, right 1.
     pub foot: usize,
     pub at: Vec3,
+    /// How far through a stroke a swimmer is, in whole ones: the arms pull from a fifth of it to three quarters.
+    pub stroke: f32,
 }
 
 /// Heel or toes of one's own foot have come down, in the picture in which they are drawn there. `hearing.rs` may sound it.
@@ -457,6 +459,7 @@ fn stand(
             let flat = lies_flat(speed, motion.vel.dot(ahead + Vec3::Y * pitch.sin()));
             own.along += (flat - own.along) * (1.0 - (-2.5 * dt).exp());
             own.stroke += dt * (0.42 + 0.17 * speed);
+            trod.stroke = own.stroke;
             (5, eye, Some(postures::swims(intent.yaw, pitch.clamp(-1.2, 0.9), own.along, own.stroke, eye, &|at| sea.surface(at))))
         }
         (_, Swim::Climbing { to, done, .. }) => {

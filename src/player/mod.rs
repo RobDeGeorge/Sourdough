@@ -3,6 +3,7 @@
 
 mod arrive;
 mod camera;
+mod harm;
 mod input;
 pub mod motion;
 pub mod moves;
@@ -85,6 +86,9 @@ pub struct Player {
     previous: Vec3,
     /// Feet position of the last safe, dry, solid footing.
     safe_feet: Vec3,
+    /// Where one wakes up again: the last place where nothing hurt for a while. And the next one, with how long it has been peaceful.
+    calm: Option<Vec3>,
+    soon: Option<(Vec3, f32)>,
     /// Seconds spent waiting for the ground to come.
     waited: f32,
     /// When they were last put back on top of the land, in seconds.
@@ -101,6 +105,8 @@ impl Player {
     pub fn shift(&mut self, off: Vec3) {
         self.previous -= off;
         self.safe_feet -= off;
+        self.calm.iter_mut().for_each(|at| *at -= off);
+        self.soon.iter_mut().for_each(|(at, _)| *at -= off);
     }
 }
 
@@ -113,7 +119,7 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Camp>()
-            .add_plugins((input::InputPlugin, camera::CameraPlugin, outside::OutsidePlugin))
+            .add_plugins((input::InputPlugin, camera::CameraPlugin, outside::OutsidePlugin, harm::HarmPlugin))
             .add_systems(OnEnter(AppState::Playing), spawn_player)
             .add_systems(
                 Update,
@@ -133,7 +139,7 @@ fn spawn_player(mut commands: Commands, area: Res<CurrentArea>, mut intent: ResM
     commands.spawn((
         InArea,
         Name::new("Player"),
-        Player { previous: motion.pos, safe_feet: feet, waited: 0.0, caught: -10.0 },
+        Player { previous: motion.pos, safe_feet: feet, caught: -10.0, ..default() },
         MoveMode::Walk,
         Swim::No,
         Moves::default(),

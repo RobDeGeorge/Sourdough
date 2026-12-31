@@ -230,8 +230,8 @@ fn lamp_going_down(p: vec3<f32>, V: vec3<f32>, depth: f32) -> vec3<f32> {
         let inside = clamp((dot(normalize(to), way) - ocean.beam_way.w) / max(1.0 - ocean.beam_way.w, 0.0001), 0.0, 1.0);
         sum += inside * inside * exp(-0.16 * (on + along)) * long * part / 3.0;
     }
-    let strong = min(ocean.beam.w / max(far * far, 60.0), 3.0);
-    return ocean.beam_color.rgb * (ocean.shallow.rgb * 0.9 + vec3<f32>(0.0, 0.03, 0.025)) * sum * strong * 0.10;
+    let strong = min(ocean.beam.w / max(far * far, 60.0), 7.0);
+    return ocean.beam_color.rgb * (ocean.shallow.rgb * 0.9 + vec3<f32>(0.0, 0.03, 0.025)) * sum * strong * 0.16;
 }
 
 @fragment
@@ -404,7 +404,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
         let inside = clamp((dot(way, ocean.beam_way.xyz) - ocean.beam_way.w) / max(1.0 - ocean.beam_way.w, 0.0001), 0.0, 1.0);
         let into = inside * inside;
         if into > 0.0 {
-            lamp = ocean.beam_color.rgb * into * min(ocean.beam.w / max(far2, 60.0), 3.0) * (1.0 - smoothstep(0.75, 1.0, sqrt(far2) / max(ocean.beam_color.w, 1.0)));
+            lamp = ocean.beam_color.rgb * into * min(ocean.beam.w / max(far2, 60.0), 7.0) * (1.0 - smoothstep(0.75, 1.0, sqrt(far2) / max(ocean.beam_color.w, 1.0)));
             // Far off the ripples are smaller than a dot of the picture: what they do is evened out.
             let side = vec3<f32>(-lean.x * 1.6 - fine.x, 1.0, -lean.y * 1.6 - fine.y);
             let turned = max(dot(normalize(side), -way), 0.0);
@@ -413,6 +413,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
             let body = ocean.shallow.rgb * 1.3 + 0.03;
             let pale = mix(body, vec3<f32>(dot(body, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.75);
             color += lamp * (pale * (0.10 + 1.7 * turned) + 0.9 * glint * (1.0 - smoothstep(80.0, 260.0, dist)));
+            // Little steep facets throw it straight back, here and there and never long. Each is some dots of the
+            // picture wide however far off it is, or they would flicker; the steps between the sizes are blended.
+            let size = log2(max(dist * 0.012, 0.25));
+            let fineness = exp2(-floor(size));
+            let a = noise2(place * fineness + vec2<f32>(t * 0.9, -t * 0.6)) * noise2(place * fineness * 1.7 - vec2<f32>(t * 0.7, t * 1.1));
+            let b = noise2(place * fineness * 0.5 + vec2<f32>(t * 0.9, -t * 0.6)) * noise2(place * fineness * 0.85 - vec2<f32>(t * 0.7, t * 1.1));
+            let sparks = smoothstep(0.10, 0.32, mix(a, b, fract(size)));
+            color += lamp * sparks * (0.10 + 0.5 * turned);
         }
         color += lamp_going_down(p, V, depth);
     }
