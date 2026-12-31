@@ -16,7 +16,7 @@ use crate::world::tune::{Shift, Tune};
 pub enum ToGame {
     /// A panel opened or closed.
     Panel { open: bool },
-    /// This into the hand, of what one carries: "Sword", "Axe", "Hammer", "Portal_Gun", "Laser_Rifle" or "Hop_Glass". Nothing: empty hands.
+    /// This into the hand, of what one carries: "Sword", "Axe", "Hammer", "Portal_Gun", "Laser_Rifle", "Spell_Book" or "Hop_Glass". Nothing: empty hands.
     InHand { what: Option<String> },
     /// This was carried when the game was left: it is on one again as soon as it is there. Said once, also when it was nothing.
     Carry { what: Vec<String> },
@@ -60,6 +60,9 @@ pub enum ToGame {
     TidyUp,
     /// Everything broken is whole again.
     Mend,
+    /// For the walks: so many shots out of the cannon, one after the other, all ways and with all kinds of powder; whoever
+    /// sits in it goes first, by the fuse. Then it says how they came down.
+    Shots { many: u32 },
     /// All robots shoot, or only one that was struck.
     Robots { fight: bool },
     /// Whatever is so near and can break does: for the walks and for trying it out.
@@ -78,6 +81,8 @@ pub enum ToGame {
     LoadTops,
     /// The ship back where she was built.
     ShipHome,
+    /// The wireframes, as on the Dev page: 0 off, 1 over the picture, 2 alone. For pictures of them.
+    Wires { how: u8 },
     /// Switches turned while playing, over what the file and the server say, until the game ends: `switches.rs`.
     Switch { names: Vec<String>, on: bool },
     /// The sound made visible: `sound_view.rs`.
@@ -123,6 +128,10 @@ pub enum ToGame {
         #[serde(default)]
         kind: Option<crate::world::weather::Kind>,
     },
+    /// Lightning, now: near by, or a kilometre out at sea.
+    Strike { near: bool },
+    /// Whether lightning only swells softly, for eyes that cannot bear flashes.
+    Flashes { soft: bool },
     Settings {
         sensitivity: Option<f32>,
         fov_deg: Option<f32>,
@@ -250,6 +259,10 @@ pub enum ToUi {
     Chart { at: [f32; 2], turn: f32, ship: Option<[f32; 3]> },
     /// How well one is, 1 to 0, and how dark the picture, 0 to 1: whenever it changes.
     Health { left: f32, dark: f32 },
+    /// Something has just hurt whoever plays: how much of all they can have, and from which side, -1 left to 1 right.
+    Hurt { much: f32, side: f32 },
+    /// One's own heart beats, so loud, 0 to 1.
+    Heart { loud: f32 },
     /// Sent about ten times a second.
     Hud {
         mode: &'static str,
@@ -284,6 +297,10 @@ pub enum ToUi {
     Splash { strength: f32, off: [f32; 3] },
     /// Something struck something. `off` points from the ear to it; `old` is how the sounds of before are asked for it.
     Knock { stone: bool, mass: f32, force: f32, off: [f32; 3], old: (&'static str, f32, [f32; 3]) },
+    /// A loose thing is struck, dragged or rolls, in every picture while it does: `world/rubs.rs`.
+    Touch(crate::rings::Touch),
+    /// A piece of something broken lands: `world/broken.rs`.
+    Shard(crate::rings::Shard),
     /// How fast the tip of what one holds goes through the air, against its fastest, in every picture while it moves and once with 0;
     /// `weight`: 0 a sword, 0.5 an axe, 1 a hammer.
     Swing { fast: f32, weight: f32 },
@@ -294,6 +311,8 @@ pub enum ToUi {
     /// Something sounded once at a place: a door, a timber, a drop. `loud` is how loud close by, `off` points from the ear to it;
     /// `old` is how loud and from where the sounds of before are asked for it.
     Happens { what: &'static str, loud: f32, off: [f32; 3], old: (f32, [f32; 3]) },
+    /// Lightning, this very moment: `crate::bolt` with that seed, its two ends in metres from the ear. Its thunder comes when it comes.
+    Thunder { seed: u32, top: [f32; 3], foot: [f32; 3] },
     /// One of the islanders (0 Mara, 1 the sailor, 2 the old man) is heard, without words; `off` metres from the ear. The same `seed` moves their mouth.
     Utters { who: usize, says: crate::voice::Says, much: f32, seed: u32, off: [f32; 3] },
     /// Something of the bench's that needs telling more than how hard. What comes into the hand or goes, `hold_sword` and its like: how firmly,

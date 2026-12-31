@@ -50,7 +50,7 @@ pub(super) enum Place {
     Belt,
 }
 
-/// Whatever one can take along: blades here, guns in `portal_gun.rs`.
+/// Whatever one can take along: blades here, guns in `portal_gun.rs`, the book in `spells.rs`.
 #[derive(Component)]
 pub struct Carried {
     /// As its peg is called in the smithy, and which one it is, for the order in which they are drawn.
@@ -83,7 +83,7 @@ pub(super) struct Glows {
 }
 
 /// So many different ones there are.
-const ALL: usize = 6;
+const ALL: usize = 7;
 
 impl Carried {
     pub(super) fn new(name: &'static str, one: usize, rack: Option<Transform>) -> Self {
@@ -213,7 +213,7 @@ pub(super) fn dark_wood(area: &CurrentArea) -> Painted {
     paint(area, Kind::Wood, [0.085, 0.058, 0.038], 0.85, 0.0)
 }
 
-fn paint(area: &CurrentArea, kind: Kind, [r, g, b]: [f32; 3], rough: f32, metal: f32) -> Painted {
+pub(super) fn paint(area: &CurrentArea, kind: Kind, [r, g, b]: [f32; 3], rough: f32, metal: f32) -> Painted {
     Painted {
         base: StandardMaterial { base_color: Color::linear_rgb(r, g, b), perceptual_roughness: rough, metallic: metal, fog_enabled: false, ..default() },
         extension: PaintedLight::new(area, kind),
@@ -783,9 +783,9 @@ mod tests {
 
     #[test]
     fn one_goes_through_what_one_carries_and_then_has_empty_hands() {
-        assert_eq!(next([true, false, true, false, false, false], None), Some(0));
-        assert_eq!(next([true, false, true, false, false, false], Some(0)), Some(2));
-        assert_eq!(next([true, false, true, false, false, false], Some(2)), None);
+        assert_eq!(next([true, false, true, false, false, false, false], None), Some(0));
+        assert_eq!(next([true, false, true, false, false, false, false], Some(0)), Some(2));
+        assert_eq!(next([true, false, true, false, false, false, false], Some(2)), None);
         assert_eq!(next([false; ALL], None), None);
     }
 
@@ -814,7 +814,7 @@ mod tests {
             .add_systems(Update, (take, change).chain());
         app.world_mut().spawn((Player::default(), MoveMode::Walk));
         app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(0.0, 1.7, 0.0)));
-        for (one, name) in ["Sword", "Axe", "Hammer", "Portal_Gun", "Laser_Rifle"].into_iter().enumerate() {
+        for (one, name) in ["Sword", "Axe", "Hammer", "Portal_Gun", "Laser_Rifle", "Spell_Book"].into_iter().enumerate() {
             let mut thing = Carried::new(name, one, Some(Transform::from_xyz(one as f32 * 3.0, 1.7, -1.0)));
             if carried.contains(&name) {
                 thing.place = Place::Belt;

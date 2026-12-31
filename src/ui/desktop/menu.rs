@@ -11,7 +11,7 @@ use bevy::window::PrimaryWindow;
 use std::collections::BTreeMap;
 
 use super::keep::{Heading, Kept};
-use super::look::{Act, Theme, ink, next_theme, rim, gold, muted, glass, pearl, bold, font, words};
+use super::look::{Act, Theme, ink, next_theme, rim, gold, muted, glass, pearl, bold, font, held, words};
 use super::place::{compass, whereabouts};
 use super::{Panel, sky};
 use crate::graphics::CHOICES;
@@ -78,6 +78,7 @@ pub enum Knob {
     Sensitivity,
     Fov,
     Volume,
+    Sea,
     Hour,
 }
 
@@ -88,6 +89,7 @@ impl Knob {
             Self::Sensitivity => (0.3, 2.5, 0.1),
             Self::Fov => (48.0, 88.0, 2.0),
             Self::Volume => (0.0, 100.0, 5.0),
+            Self::Sea => (0.0, 200.0, 10.0),
             Self::Hour => (0.0, 23.75, 0.25),
         }
     }
@@ -101,7 +103,7 @@ impl Knob {
         match self {
             Self::Sensitivity => format!("{value:.1}x"),
             Self::Fov => format!("{value:.0}°"),
-            Self::Volume => format!("{value:.0}%"),
+            Self::Volume | Self::Sea => format!("{value:.0}%"),
             Self::Hour => clock(value),
         }
     }
@@ -139,6 +141,7 @@ pub enum Item {
     Fps,
     FullScreen,
     Sounds,
+    Flashes,
     /// Which colours: only with the terminal look.
     Theme,
     Level,
@@ -179,6 +182,7 @@ fn items(page: Page) -> Vec<Item> {
             Item::Slide(Knob::Sensitivity, "Mouse Sensitivity"),
             Item::Slide(Knob::Fov, "Field of View"),
             Item::Slide(Knob::Volume, "Sound"),
+            Item::Slide(Knob::Sea, "Sea"),
             Item::Slide(Knob::Hour, "Time of Day"),
             Item::Day,
             Item::Mode,
@@ -190,6 +194,7 @@ fn items(page: Page) -> Vec<Item> {
             Item::Fps,
             Item::FullScreen,
             Item::Sounds,
+            Item::Flashes,
         ],
         Page::Graphics => std::iter::once(Item::Level).chain((0..CHOICES.len()).filter(|i| CHOICES[*i].ready).map(Item::Graphic)).collect(),
         Page::Keys | Page::Board | Page::Notes | Page::Dev => vec![],
@@ -416,7 +421,7 @@ fn setup(mut commands: Commands, mut pictures: ResMut<Assets<Image>>) {
         .spawn((ChildOf(card), BorderColor::from(rim()), Node { height: px(sky::HIGH), overflow: Overflow::clip(), ..line(UiRect::bottom(px(1))) }))
         .id();
     sky::spawn(&mut commands, head, &mut pictures);
-    let tabs = commands.spawn((ChildOf(card), BorderColor::from(rim()), line(UiRect::bottom(px(1))))).id();
+    let tabs = commands.spawn((ChildOf(card), BorderColor::from(rim()), Node { flex_wrap: FlexWrap::Wrap, ..line(UiRect::bottom(px(1))) })).id();
     for (page, name) in PAGES {
         commands.spawn((
             ChildOf(tabs),
@@ -437,8 +442,9 @@ fn setup(mut commands: Commands, mut pictures: ResMut<Assets<Image>>) {
     commands.spawn((
         ChildOf(card),
         BorderColor::from(rim()),
-        Node { justify_content: JustifyContent::SpaceBetween, padding: UiRect::axes(px(20), px(9)), ..line(UiRect::top(px(1))) },
-        children![(Here, words("", 12.0, muted())), words("1-7 pages · arrows move · Esc resumes", 12.0, muted())],
+        // In a narrow window the one goes under the other.
+        Node { justify_content: JustifyContent::SpaceBetween, flex_wrap: FlexWrap::Wrap, column_gap: px(20), row_gap: px(4), padding: UiRect::axes(px(20), px(9)), ..line(UiRect::top(px(1))) },
+        children![(Here, Text::new(""), font(12.0), TextColor(muted()), TextLayout::no_wrap()), (Text::new("1-7 pages · arrows move · Esc resumes"), font(12.0), TextColor(muted()), TextLayout::no_wrap())],
     ));
 }
 
@@ -487,6 +493,10 @@ fn use_item(item: &Item, step: f32, kept: &mut Kept, heading: &mut Heading, now:
         Item::Fps => kept.fps = !kept.fps,
         Item::FullScreen => kept.full_screen = !kept.full_screen,
         Item::Sounds => kept.menu_sounds = !kept.menu_sounds,
+        Item::Flashes => {
+            kept.flashes = !kept.flashes;
+            game.write(ToGame::Flashes { soft: !kept.flashes });
+        }
         Item::Theme => kept.theme = next_theme(&kept.theme, step >= 0.0).into(),
         Item::Level => kept.graphics.turn(step >= 0.0),
         Item::Graphic(i) => kept.graphics.step(&CHOICES[*i], step >= 0.0),
@@ -582,6 +592,7 @@ fn value(knob: Knob, kept: &Kept, heading: &Heading, now: f32) -> f32 {
         Knob::Sensitivity => kept.sensitivity,
         Knob::Fov => kept.fov,
         Knob::Volume => kept.volume,
+        Knob::Sea => kept.sea,
         Knob::Hour => heading.or(kept.hour, now),
     }
 }
@@ -591,6 +602,7 @@ fn slide(knob: Knob, to: f32, kept: &mut Kept, heading: &mut Heading, now: f32, 
         Knob::Sensitivity => kept.sensitivity = to,
         Knob::Fov => kept.fov = to,
         Knob::Volume => kept.volume = to,
+        Knob::Sea => kept.sea = to,
         Knob::Hour => {
             game.write(heading.go_to(to, now));
             return;
@@ -771,7 +783,7 @@ fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut 
             tiles::row(&mut commands, into, i, item);
             continue;
         }
-        let row = commands.spawn((ChildOf(into), Row(i), Node { padding: UiRect::vertical(px(5)), column_gap: px(12), flex_shrink: 0.0, ..default() })).id();
+        let row = commands.spawn((ChildOf(into), Row(i), Node { padding: UiRect::vertical(px(5)), column_gap: px(12), flex_wrap: if matches!(item, Item::Slide(..)) { FlexWrap::Wrap } else { FlexWrap::NoWrap }, flex_shrink: 0.0, ..default() })).id();
         let graphic = menu.page == Page::Graphics;
         let setting = graphic || matches!(menu.page, Page::Settings | Page::Dev);
         commands.spawn((ChildOf(row), Label(i), words("", 14.0, pearl()), wide(if setting { 215.0 } else { 600.0 })));
@@ -779,16 +791,17 @@ fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut 
             commands.spawn((
                 ChildOf(row),
                 Bar(i),
-                words("", 14.0, gold()),
+                // Never torn in two: where there is no room beside its name it goes below.
+                (Text::new(""), font(14.0), TextColor(gold()), TextLayout::no_wrap(), Node { flex_shrink: 0.0, ..default() }),
                 children![(BarRest(i), TextSpan::new(""), font(14.0), TextColor(gold().with_alpha(0.35))), (TextSpan::new("]"), font(14.0), TextColor(gold()))],
             ));
             commands.spawn((ChildOf(row), Node { flex_grow: 1.0, ..default() }));
         }
         if setting {
-            commands.spawn((ChildOf(row), Value(i), words("", 14.0, gold()), if graphic { wide(160.0) } else { default() }));
+            commands.spawn((ChildOf(row), Value(i), held("", 14.0, gold(), Justify::Left, if graphic { wide(160.0) } else { Node { flex_shrink: 1.0, ..default() } })));
         }
         if graphic {
-            commands.spawn((ChildOf(row), Costs(i), words("", 12.0, muted()), Node { flex_shrink: 1.0, ..default() }));
+            commands.spawn((ChildOf(row), Costs(i), held("", 12.0, muted(), Justify::Left, Node { flex_grow: 1.0, flex_basis: px(0), ..default() })));
         }
     }
     if menu.page == Page::Graphics && !menu.terminal {
@@ -878,6 +891,7 @@ fn paint(
             Item::Fps => "Frames a Second".into(),
             Item::FullScreen => "Full Screen (F11)".into(),
             Item::Sounds => "Menu Sounds".into(),
+            Item::Flashes => "Lightning Flashes".into(),
             Item::Theme => "Theme".into(),
             Item::Level => "All of It".into(),
             Item::Graphic(i) => CHOICES[*i].name.into(),
@@ -901,6 +915,7 @@ fn paint(
             Some(Item::Fps) => on(kept.fps),
             Some(Item::FullScreen) => on(kept.full_screen),
             Some(Item::Sounds) => on(kept.menu_sounds),
+            Some(Item::Flashes) => if kept.flashes { "full" } else { "soft" }.into(),
             Some(Item::Theme) => format!("< {} >", kept.theme),
             Some(Item::Level) => format!("< {} >", kept.graphics.level.name()),
             Some(Item::Graphic(i)) => kept.graphics.words(&CHOICES[*i]),
@@ -966,7 +981,7 @@ mod tests {
 
     #[test]
     fn a_bar_is_always_as_long() {
-        for knob in [Knob::Sensitivity, Knob::Fov, Knob::Volume, Knob::Hour] {
+        for knob in [Knob::Sensitivity, Knob::Fov, Knob::Volume, Knob::Sea, Knob::Hour] {
             let (least, most, step) = knob.range();
             for value in [least, least + step, most, most + 9.0] {
                 let (full, rest) = bar(knob, value);
@@ -1025,6 +1040,57 @@ mod tests {
         assert_eq!(items.last(), Some(&Item::Do(Act::Quit, "Leave the Game (F10)")));
         assert!(areas().contains_key("twinmoon_cove") && !areas().contains_key("workshop"));
         assert!(!items.iter().any(|i| matches!(i, Item::Travel { .. })), "there is one place, so nowhere to go");
+    }
+
+    /// Every page in both looks, with every choice there is: what is written stays in its box, whatever the window.
+    #[test]
+    fn no_page_lets_its_words_out() {
+        let mut wrong = vec![];
+        for theme in [Theme::Worn, Theme::Lantern] {
+            for ((wide, high), dots) in [(730, 1386), (1280, 689), (1920, 1080), (2560, 1440)].into_iter().flat_map(|w| [0.8, 1.0, 1.5].map(|d| (w, d))) {
+                let mut app = super::super::look::laid_out((wide, high), dots, Panel::Paused);
+                app.insert_resource(theme)
+                    .insert_resource(Menu { person: true, terminal: theme.terminal(), mode: "Walk", here: "NNW  -1234.5, 123.4, -1234.5".into(), ..default() })
+                    .init_resource::<Kept>()
+                    .init_resource::<Heading>()
+                    .init_resource::<super::super::here::Here>()
+                    .init_resource::<super::super::pace::Pace>()
+                    .init_resource::<super::super::finer::Drawn>()
+                    .init_resource::<tiles::Paces>()
+                    .add_systems(Update, (fill, paint, tiles::fit, tiles::paint, costs_told).chain());
+                match theme.terminal() {
+                    true => _ = app.world_mut().run_system_cached(|mut commands: Commands, mut pictures: ResMut<Assets<Image>>| tiles::setup(&mut commands, &mut pictures)),
+                    false => _ = app.world_mut().run_system_cached(setup),
+                }
+                for page in [Page::Main, Page::Settings, Page::Graphics, Page::Keys] {
+                    app.world_mut().resource_mut::<Menu>().turn_to(page);
+                    // One choice after the other on every line at once.
+                    let steps = if page == Page::Graphics { CHOICES.iter().map(|c| c.steps.len()).max().unwrap() } else { 1 };
+                    for step in 0..steps {
+                        let world = app.world_mut();
+                        for choice in &CHOICES {
+                            world.resource_mut::<Kept>().graphics.put(choice, step.min(choice.steps.len() - 1));
+                        }
+                        let mut menu = world.resource_mut::<Menu>();
+                        menu.row = step.min(menu.items.len().saturating_sub(1));
+                        (0..3).for_each(|_| app.update());
+                        let out = super::super::look::spilled(app.world_mut());
+                        wrong.extend(out.into_iter().map(|o| format!("{theme:?} {page:?} {wide}x{high} at {dots}, step {step}: {o}")));
+                    }
+                }
+            }
+        }
+        wrong.dedup_by_key(|w| w.split('"').nth(1).map(str::to_owned));
+        assert!(wrong.is_empty(), "{} of them: {:#?}", wrong.len(), &wrong[..wrong.len().min(24)]);
+    }
+
+    /// `speed` without all that it asks of the world.
+    fn costs_told(menu: Res<Menu>, mut costs: Query<(&Costs, &mut Text)>) {
+        for (at, mut text) in &mut costs {
+            if let Some(Item::Graphic(i)) = menu.items.get(at.0) {
+                text.set_if_neq(Text(CHOICES[*i].costs.into()));
+            }
+        }
     }
 
     #[test]

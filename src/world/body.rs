@@ -394,7 +394,7 @@ fn stand(
     let seen = match mode {
         MoveMode::Walk | MoveMode::Sit | MoveMode::Ride => true,
         MoveMode::Row => boat.is_some(),
-        MoveMode::Fly => false,
+        MoveMode::Fly | MoveMode::Barrel => false,
     };
     let there = !flesh.is_empty();
     // One does not work with one glove.

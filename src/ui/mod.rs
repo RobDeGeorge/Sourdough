@@ -4,7 +4,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop;
 #[cfg(not(target_arch = "wasm32"))]
-pub use desktop::{from_afar, made_folder, send_run, unattended};
+pub use desktop::{NextStart, from_afar, made_folder, unattended, send_run};
 #[cfg(all(not(target_arch = "wasm32"), not(feature = "autotest")))]
 pub mod sound;
 #[cfg(all(not(target_arch = "wasm32"), any(test, not(feature = "autotest"))))]
@@ -19,6 +19,12 @@ mod below;
 #[cfg(all(not(target_arch = "wasm32"), any(test, not(feature = "autotest"))))]
 #[cfg_attr(feature = "autotest", allow(dead_code))] // there only its tests use it
 mod speaks;
+#[cfg(all(not(target_arch = "wasm32"), any(test, not(feature = "autotest"))))]
+#[cfg_attr(feature = "autotest", allow(dead_code))] // there only its tests use it
+mod thunder;
+#[cfg(all(not(target_arch = "wasm32"), any(test, not(feature = "autotest"))))]
+#[cfg_attr(feature = "autotest", allow(dead_code))] // there only its tests use it
+mod rings;
 #[cfg(all(not(target_arch = "wasm32"), any(test, not(feature = "autotest"))))]
 #[cfg_attr(feature = "autotest", allow(dead_code))] // there only its tests use it
 mod synth;

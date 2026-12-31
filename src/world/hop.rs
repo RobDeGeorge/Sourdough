@@ -168,7 +168,7 @@ fn set_up(
             (InArea, Layer::Things),
             Name::new(NAME),
             Switch::new("hop_glass"),
-            Carried::new(NAME, 5, None),
+            Carried::new(NAME, 6, None),
             Glows { paints: glows, now: 1.0 },
             Glass::default(),
             Transform::default(),
