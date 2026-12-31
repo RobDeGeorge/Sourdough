@@ -1,8 +1,8 @@
 //! The tide. Both moons pull the sea up on their own side of the world and on
 //! the far side too, so it stands high twice a day: when they are overhead,
 //! near eleven at night, and when they are underfoot, near eleven in the
-//! morning. When the moons stand together or opposite they pull as one, and the
-//! tides are big; when they are a quarter of the sky apart the tides are small.
+//! morning. Vesper follows Luma at 15 to 29 degrees, so they pull nearly as one,
+//! and one night's tide is much like the next.
 //!
 //! The land, and where moss lies on it, belongs to the middle level
 //! (`water_level_y`). Whatever asks where the water is now asks `Tide`.
