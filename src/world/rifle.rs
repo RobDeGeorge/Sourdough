@@ -12,7 +12,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::beam::BeamMaterial;
 use super::hearing::{heard, of_a_gun};
-use super::in_hand::{Carried, Glows, Kept, POST, Place, dark_wood, pieces, stand};
+use super::in_hand::{Carried, Glows, Kept, POST, Place, dark_wood, keep, pieces};
 use super::loose::Loose;
 use super::origin::Origin;
 use super::painted::Painted;
@@ -118,10 +118,11 @@ pub struct RiflePlugin;
 
 impl Plugin for RiflePlugin {
     fn build(&self, app: &mut App) {
+        keep::<Rifle>(app);
         app.add_message::<Brand>()
             .add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(Update, (set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), stand::<Rifle>))
-            .add_systems(Update, (wield, brand, fade).chain().after(CameraSystems).after(super::in_hand::Shows).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)))
+            .add_systems(Update, (wield.in_set(super::in_hand::Holds), brand, fade).chain().after(CameraSystems).after(super::in_hand::Shows).run_if(in_state(AppState::Playing)));
     }
 }
 

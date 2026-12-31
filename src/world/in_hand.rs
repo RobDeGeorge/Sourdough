@@ -330,20 +330,43 @@ pub(super) trait Kept: Component {
     type Until: Component;
 }
 
-/// Each to its stand, whichever of the two comes first: all stands are looked through when the thing is new, later only
-/// what has moved.
-#[allow(clippy::type_complexity)]
-pub(super) fn stand<G: Kept>(
+/// All that is called `Stand_...`, noted as it comes: looking for them among all that has a name took longer than the rest.
+#[derive(Resource, Default)]
+struct Stands(Vec<Entity>);
+
+fn note_stand(new: On<Add<Name>>, names: Query<&Name>, mut stands: ResMut<Stands>) {
+    if names.get(new.entity).is_ok_and(|n| n.starts_with("Stand_")) {
+        stands.0.push(new.entity);
+    }
+}
+
+/// Has the thing itself come, or a stand come or moved?
+fn stirs<G: Kept>(new: Query<(), Added<G>>, stands: Res<Stands>, moved: Query<(), Changed<GlobalTransform>>) -> bool {
+    !new.is_empty() || stands.0.iter().any(|s| moved.contains(*s))
+}
+
+/// Brings `G` to its stand.
+pub(super) fn keep<G: Kept>(app: &mut App) {
+    if !app.world().contains_resource::<Stands>() {
+        app.init_resource::<Stands>().add_observer(note_stand);
+    }
+    app.add_systems(Update, stand::<G>.run_if(stirs::<G>));
+}
+
+/// Each to its stand, whichever of the two comes first.
+fn stand<G: Kept>(
     mut commands: Commands,
-    moved: Query<(&Name, &GlobalTransform), (Changed<GlobalTransform>, Without<Carried>)>,
-    all: Query<(&Name, &GlobalTransform), Without<Carried>>,
-    new: Query<(), Added<G>>,
+    mut stands: ResMut<Stands>,
+    all: Query<(&Name, &GlobalTransform)>,
+    names: Query<&Name>,
     mut things: Query<(&mut Carried, &mut Transform), With<G>>,
     until: Query<Entity, With<G::Until>>,
 ) {
-    let its = |(name, _): &(&Name, &GlobalTransform)| name.as_str() == G::STAND;
-    let found = if new.is_empty() { moved.iter().find(its) } else { all.iter().find(its) };
-    let Some((_, at)) = found else { return };
+    // Those of the area before are gone.
+    if stands.0.iter().any(|s| !names.contains(*s)) {
+        stands.0.retain(|s| names.contains(*s));
+    }
+    let Some((_, at)) = all.iter_many(&stands.0).filter(|(name, _)| name.as_str() == G::STAND).last() else { return };
     let place = at.compute_transform();
     for (mut thing, mut now) in &mut things {
         thing.rack = Some(place);
@@ -938,7 +961,8 @@ mod tests {
         for gun_first in [true, false] {
             for frames in 0..3 {
                 let mut app = App::new();
-                app.add_plugins((MinimalPlugins, TransformPlugin)).add_systems(Update, stand::<Gun>);
+                app.add_plugins((MinimalPlugins, TransformPlugin));
+                keep::<Gun>(&mut app);
                 for gun in [gun_first, !gun_first] {
                     if gun {
                         app.world_mut().spawn((Gun, Carried::new("Gun", 3, Some(default())), Transform::default()));
@@ -956,5 +980,36 @@ mod tests {
                 assert_eq!(world.query::<&Pole>().iter(world).count(), 0);
             }
         }
+    }
+
+    /// Between two visits it sleeps; it has to notice the hall moving, and the next area's hall.
+    #[test]
+    fn a_gun_goes_along_with_its_stand_and_to_the_next_one() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin));
+        keep::<Gun>(&mut app);
+        let build = |app: &mut App, x: f32| {
+            let hall = app.world_mut().spawn(Transform::from_xyz(x, 0.0, 0.0)).id();
+            app.world_mut().spawn((Name::new("Stand_Gun"), Transform::default(), ChildOf(hall)));
+            hall
+        };
+        let lies = |app: &mut App| {
+            (0..4).for_each(|_| app.update());
+            let world = app.world_mut();
+            world.query_filtered::<&Transform, With<Gun>>().single(world).unwrap().translation.x
+        };
+        let gun = app.world_mut().spawn((Gun, Carried::new("Gun", 3, Some(default())), Transform::default())).id();
+        let hall = build(&mut app, 5.0);
+        assert_eq!(lies(&mut app), 5.0);
+        app.world_mut().get_mut::<Transform>(hall).unwrap().translation.x = 7.0;
+        assert_eq!(lies(&mut app), 7.0);
+        app.world_mut().despawn(hall);
+        app.world_mut().despawn(gun);
+        app.update();
+        build(&mut app, 9.0);
+        (0..3).for_each(|_| app.update());
+        app.world_mut().spawn((Gun, Carried::new("Gun", 3, Some(default())), Transform::default()));
+        assert_eq!(lies(&mut app), 9.0);
+        assert_eq!(app.world().resource::<Stands>().0.len(), 1, "the old one is forgotten");
     }
 }

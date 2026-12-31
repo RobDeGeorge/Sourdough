@@ -17,7 +17,7 @@ use super::skin::{HAND, LAYERS, Layers, hand, skin_tone, strands};
 use crate::player::EYE_HEIGHT;
 use crate::switches::Switches;
 use crate::world::bones::WHOSE;
-use crate::world::islanders::Folk;
+use crate::world::islanders::{Folk, Lacks};
 use crate::world::body::{self, BONES, Figure, HEAD, Places};
 
 /// How far ahead of the neck the eyes are: `kit.rs`.
@@ -69,7 +69,7 @@ pub struct WholePlugin;
 
 impl Plugin for WholePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Everybody>().add_systems(Update, (send_for, shape, show).chain());
+        app.init_resource::<Everybody>().add_systems(Update, (send_for, shape, show).chain()).add_systems(Update, tell_islanders);
     }
 }
 
@@ -168,6 +168,10 @@ fn shaped(whole: &mut Whole, assets: &AssetServer, kits: &Assets<KitFile>, meshe
     whole.coming = None;
     whole.work = Some(AsyncComputeTaskPool::get().spawn(async move { made(&kit, who, ready, face, raw) }));
     None
+}
+
+fn tell_islanders(programs: Option<Res<super::curtain::Waiting>>, mut lacks: ResMut<Lacks>) {
+    lacks.0 = programs.is_some_and(|p| !p.over());
 }
 
 /// The body is seen once the card can draw all of it: some pictures after it was hung up nothing is waited for any more. Land that
