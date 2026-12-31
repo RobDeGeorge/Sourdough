@@ -109,7 +109,17 @@
   ],
   "film": 14,
   "a_second": 10,
-  "hour": 18
+  "hour": 18,
+  "asks": [
+   [
+    -2.8,
+    {
+     "type": "clock",
+     "hour": 18.0,
+     "day": 1
+    }
+   ]
+  ]
  },
  {
   "name": "5-dolphins-turn",
@@ -137,7 +147,17 @@
   ],
   "film": 3,
   "a_second": 10,
-  "hour": 18
+  "hour": 18,
+  "asks": [
+   [
+    -2.8,
+    {
+     "type": "clock",
+     "hour": 18.0,
+     "day": 1
+    }
+   ]
+  ]
  },
  {
   "name": "6-sailors-boat",
