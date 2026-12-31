@@ -111,6 +111,7 @@ mod kept {
             "world/camp.rs",
             "world/course.rs",
             "world/course_time.rs",
+            "world/gusts.rs",
             "world/hand_lamp.rs",
             "world/mirror.rs",
             "world/offscreen.rs",
