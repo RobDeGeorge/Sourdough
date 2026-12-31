@@ -295,7 +295,7 @@ pub fn window(commands: &mut Commands, into: Entity, title: &str, lit: bool, nod
             line(auto(), 1.0),
         ],
     ));
-    commands.spawn((ChildOf(outer), Node { flex_grow: 1.0, min_height: px(0), flex_direction: FlexDirection::Column, padding: UiRect::new(px(16), px(16), px(14), px(12)), ..default() })).id()
+    commands.spawn((ChildOf(outer), Node { flex_grow: 1.0, min_height: px(0), flex_direction: FlexDirection::Column, padding: UiRect::new(px(16), px(16), px(14), px(12)), overflow: Overflow::clip(), ..default() })).id()
 }
 
 /// How high a window's title is; the line runs through the middle of it.
@@ -348,6 +348,13 @@ pub fn bold(size: f32) -> TextFont {
 
 pub fn words(text: impl Into<String>, size: f32, color: Color) -> impl Bundle {
     (Text::new(text), font(size), TextColor(color), LineHeight::RelativeToFont(1.5))
+}
+
+/// Words that stay in the box they are put in, however long: they go on in the next line, and one that is longer than a line, a
+/// switch's name, is broken. The box grows downward or scrolls. `node` says how wide; never wider than what it lies in.
+pub fn held(text: impl Into<String>, size: f32, color: Color, justify: Justify, node: Node) -> impl Bundle {
+    let layout = TextLayout { justify, linebreak: LineBreak::WordOrCharacter, ..default() };
+    (Text::new(text), font(size), TextColor(color), LineHeight::RelativeToFont(1.2), layout, Node { min_width: px(0), max_width: percent(100), ..node })
 }
 
 /// Letters over the world itself need something dark behind them.
@@ -446,6 +453,74 @@ fn press(
             acts.write(*act);
         }
     }
+}
+
+/// The interface laid out as in the game, with its own letters, in a window so large whose dots count so much; nothing is drawn.
+#[cfg(test)]
+pub fn laid_out(window: (u32, u32), dots: f32, panel: super::Panel) -> App {
+    use bevy::render::{RenderPlugin, settings::{RenderCreation, WgpuSettings}};
+    #[derive(Resource)]
+    struct Letters(#[allow(dead_code)] [Handle<Font>; 2]);
+
+    let mut app = App::new();
+    let nothing_drawn = WgpuSettings { backends: None, ..default() };
+    let window = Window { resolution: bevy::window::WindowResolution::new(window.0, window.1).with_scale_factor_override(dots), ..default() };
+    app.add_plugins(
+        DefaultPlugins
+            .build()
+            .disable::<bevy::winit::WinitPlugin>()
+            .disable::<bevy::log::LogPlugin>()
+            .set(WindowPlugin { primary_window: Some(window), ..default() })
+            .set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(nothing_drawn)), ..default() }),
+    )
+    .insert_resource(Theme::Lantern)
+    .insert_resource(panel)
+    .add_systems(PreStartup, |mut commands: Commands, mut fonts: ResMut<Assets<Font>>| {
+        let files: [&[u8]; 2] = [include_bytes!("../../../assets/fonts/victor_mono/Regular.ttf"), include_bytes!("../../../assets/fonts/victor_mono/Bold.ttf")];
+        commands.insert_resource(Letters(files.map(|f| fonts.add(Font::from_bytes(f.to_vec())))));
+        commands.spawn((Camera2d, bevy::ui::IsDefaultUiCamera));
+    })
+    .add_systems(PreUpdate, super::grow)
+    // Not by `NOW`, which all tests share.
+    .add_systems(Last, |mut faces: Query<&mut TextFont, Added<TextFont>>| faces.iter_mut().for_each(|mut f| f.font = FontSource::List(vec![FontSource::family(SHIPPED), FontSource::Handle(Handle::default())])));
+    app.finish();
+    app.cleanup();
+    (0..5).for_each(|_| app.update());
+    app
+}
+
+/// Every text that reaches out of what it lies in: sideways out of any box around it, or up or down out of its own. For the tests of
+/// all pages.
+#[cfg(test)]
+pub fn spilled(world: &mut World) -> Vec<String> {
+    use bevy::ui::{ComputedNode, UiGlobalTransform};
+    let shape = |world: &World, e: Entity| -> Option<(Vec2, Vec2)> {
+        let (node, at) = (world.get::<ComputedNode>(e)?, world.get::<UiGlobalTransform>(e)?);
+        Some((at.translation - node.size / 2.0, at.translation + node.size / 2.0))
+    };
+    // As far as letters are drawn: a space at the end of a line may stand outside.
+    let drawn = |l: &bevy::text::TextLayoutInfo| l.glyphs.iter().map(|g| g.position + g.atlas_info.rect.size() / 2.0).fold(Vec2::ZERO, Vec2::max);
+    let all: Vec<_> = world.query::<(Entity, &Text, &bevy::text::TextLayoutInfo)>().iter(world).map(|(e, t, l)| (e, t.0.clone(), drawn(l))).collect();
+    let mut out = vec![];
+    for (e, says, size) in all {
+        let Some((low, high)) = shape(world, e).filter(|s| (s.1 - s.0).x > 0.0 && !says.trim().is_empty()) else { continue };
+        assert!(size.x > 0.0, "\"{says}\" has no letters");
+        let end = Vec2::new(low.x + size.x, high.y.max(low.y + size.y));
+        let mut up = e;
+        let mut own = true;
+        while let Some(parent) = world.get::<ChildOf>(up).map(ChildOf::parent) {
+            if let Some((a, b)) = shape(world, parent) {
+                let beside = low.x < a.x - 1.0 || end.x > b.x + 1.0;
+                let over = own && (low.y < a.y - 1.0 || end.y > b.y + 1.0);
+                if beside || over {
+                    out.push(format!("\"{says}\" from {low} to {end}, its box from {a} to {b}"));
+                    break;
+                }
+            }
+            (up, own) = (parent, false);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
