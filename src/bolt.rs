@@ -67,6 +67,19 @@ pub fn bolt(seed: u32, top: Vec3, foot: Vec3) -> Vec<Piece> {
     all
 }
 
+/// What one does not see of it: from where it leaves the cloud it goes on inside that for kilometres, and this is what makes thunder roll
+/// (Arthur Few, "Power spectrum of thunder", 1969, and his later work on how the channel's shape makes the sound). `top` as seen from
+/// whoever hears it: it goes away from them or past them, so that the first of the thunder is still from what they saw.
+pub fn in_cloud(seed: u32, top: Vec3) -> Vec<Piece> {
+    let mut dice = Dice(seed.wrapping_mul(2_246_822_519) | 1);
+    (0..4).for_each(|_| _ = dice.roll());
+    let out = top.with_y(0.0).normalize_or(Vec3::X);
+    let turn = (dice.roll() - 0.5) * 2.4;
+    let way = Vec3::new(out.x * turn.cos() - out.z * turn.sin(), 0.15 * (dice.roll() - 0.5), out.x * turn.sin() + out.z * turn.cos());
+    let end = top + way * (2000.0 + 2500.0 * dice.roll());
+    jagged(&mut dice, top, end, 7).windows(2).map(|p| Piece { from: p[0], to: p[1], strong: 0.6 }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

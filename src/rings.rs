@@ -65,6 +65,16 @@ impl Stuff {
         }
     }
 
+    /// How loud a blow makes it: what rings for long is loud enough with less, and thin glass is heard though it is small.
+    pub fn strong(self) -> f32 {
+        match self {
+            Self::Iron => 0.4,
+            Self::Tin => 0.6,
+            Self::Glass => 1.6,
+            _ => 1.0,
+        }
+    }
+
     /// How rough its skin is, 0 to 1.
     pub fn rough(self) -> f32 {
         match self {

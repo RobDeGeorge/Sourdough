@@ -45,6 +45,8 @@ struct Rung {
     a: f32,
     b: f32,
     gain: f32,
+    /// The same for what goes on and on: else iron, which forgets nothing, would grow without end under it.
+    steady: f32,
     side: f32,
     y: [f32; 2],
 }
@@ -73,7 +75,7 @@ impl Thing {
                 continue;
             }
             let (w, left) = (TAU * tone.hz / rate, 10f32.powf(-3.0 / (tone.dies * rate)));
-            *rung = Rung { a: 2.0 * left * w.cos(), b: left * left, gain: w.sin() * tone.loud, side: if n % 2 == 0 { 0.12 } else { -0.12 }, y: [0.0; 2] };
+            *rung = Rung { a: 2.0 * left * w.cos(), b: left * left, gain: w.sin() * tone.loud, steady: w.sin() * tone.loud * (2.0 * (1.0 - left * left)).sqrt(), side: if n % 2 == 0 { 0.12 } else { -0.12 }, y: [0.0; 2] };
         }
         Self { rate, struck: told.struck.load(Acquire), told, stuff: touch.stuff, rungs, push: (0.0, 1.0, 0.0), rub: [0.0; 2], needle: [0.0; 4], turned: 0.0, left: 0.0, dice: (touch.id as u32).wrapping_mul(747_796_405) | 1 }
     }
@@ -101,7 +103,7 @@ impl Guest for Thing {
             let hard = get(&self.told.blow).min(1.0);
             // A hard blow is a short one: brighter, not only louder. Sand is soft.
             let long = (self.stuff.soft() * (1.6 - 0.9 * hard) * (1.0 + 5.0 * get(&self.told.deaf).min(1.0)) * self.rate).max(2.0);
-            self.push = (long, long, 0.25 * hard + 0.75 * hard * hard);
+            self.push = (long, long, (0.25 * hard + 0.75 * hard * hard) * self.stuff.strong());
         }
         let want = self.wanted();
         let (slips, rolls, deaf) = (get(&self.told.slips), get(&self.told.rolls), get(&self.told.deaf).min(1.0));
@@ -119,7 +121,7 @@ impl Guest for Thing {
                 x += self.push.2 * (1.0 - (TAU * self.push.0 / self.push.1).cos()) / self.push.1;
                 self.push.0 -= 1.0;
             }
-            let mut air = 0.0;
+            let (mut air, mut rubs) = (0.0, 0.0);
             if want[0] + want[1] + self.rub[0] + self.rub[1] > 1e-5 {
                 for (now, to) in self.rub.iter_mut().zip(want) {
                     *now += (to - *now) * glide;
@@ -135,13 +137,13 @@ impl Guest for Thing {
                 // A stave comes down, and the next.
                 let bump = (1.0 - self.turned).powi(6);
                 let rumbles = n[3] / low.sqrt() * (0.35 + 1.3 * bump);
-                x += 0.016 * scrapes * self.rub[0] + 0.022 * rumbles * self.rub[1];
+                rubs = 0.05 * scrapes * self.rub[0] + 0.05 * rumbles * self.rub[1];
                 // Some of it is the ground's own.
-                air = 0.05 * scrapes * self.rub[0] + 0.05 * rumbles * self.rub[1];
+                air = 0.03 * scrapes * self.rub[0] + 0.03 * rumbles * self.rub[1];
             }
             let (mut mid, mut side) = (air, 0.0);
             for g in &mut self.rungs {
-                let y = g.a * g.y[0] - g.b * g.y[1] + g.gain * x;
+                let y = g.a * g.y[0] - g.b * g.y[1] + g.gain * x + g.steady * rubs;
                 g.y = [y, g.y[0]];
                 mid += y;
                 side += y * g.side;
@@ -280,27 +282,30 @@ impl Heap {
         let (size, blow, who) = (get(size), get(blow).min(1.0), who.load(Relaxed));
         let Some(ping) = self.pings.iter_mut().min_by(|a, b| a.left.total_cmp(&b.left)) else { return };
         let long = (stuff.soft() * (1.6 - 0.9 * blow) * self.rate).max(2.0);
-        *ping = Ping { push: (long, long, 0.25 * blow + 0.75 * blow * blow), pan: (who % 201) as f32 / 201.0 - 0.5, left: 1.0, ..Default::default() };
+        *ping = Ping { push: (long, long, (0.25 * blow + 0.75 * blow * blow) * stuff.strong()), pan: (who % 201) as f32 / 201.0 - 0.5, left: 1.0, ..Default::default() };
         for (rung, tone) in ping.rungs.iter_mut().zip(tones(stuff, size, who as u64)) {
             if tone.hz < self.rate * 0.4 {
                 // It lies on the ground a moment later, and that damps it.
                 let (w, left) = (TAU * tone.hz / self.rate, 10f32.powf(-3.0 / (tone.dies * 0.6 * self.rate)));
-                *rung = Rung { a: 2.0 * left * w.cos(), b: left * left, gain: w.sin() * tone.loud, side: 0.0, y: [0.0; 2] };
+                *rung = Rung { a: 2.0 * left * w.cos(), b: left * left, gain: w.sin() * tone.loud, steady: 0.0, side: 0.0, y: [0.0; 2] };
             }
         }
     }
 }
 
-impl Guest for Heap {
-    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+impl Heap {
+    /// 128 samples at most.
+    fn block(&mut self, left: &mut [f32], right: &mut [f32]) {
         let count = self.told.count.load(Acquire);
         let new = count.wrapping_sub(self.count).min(SLOTS as u32);
         for n in 0..new {
             self.lands(count.wrapping_sub(new - n) as usize % SLOTS);
         }
         self.count = count;
+        let mut all = [[0.0f32; 128]; 2];
         for p in self.pings.iter_mut().filter(|p| p.left > 0.0) {
             let mut top = 0f32;
+            let [left, right] = &mut all;
             for (l, r) in left.iter_mut().zip(right.iter_mut()) {
                 let mut x = 0.0;
                 if p.push.0 > 0.0 {
@@ -318,6 +323,19 @@ impl Guest for Heap {
                 *r += sum * (1.0 + p.pan);
             }
             p.left = if top < 1e-5 && p.push.0 <= 0.0 { 0.0 } else { top };
+        }
+        // Many at once grow only slowly louder than a few.
+        let soft = |v: f32| v / (1.0 + (v / 1.5).powi(2)).sqrt();
+        for (out, all) in [left, right].into_iter().zip(all) {
+            out.iter_mut().zip(all).for_each(|(o, v)| *o += soft(v));
+        }
+    }
+}
+
+impl Guest for Heap {
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        for (l, r) in left.chunks_mut(128).zip(right.chunks_mut(128)) {
+            self.block(l, r);
         }
     }
 

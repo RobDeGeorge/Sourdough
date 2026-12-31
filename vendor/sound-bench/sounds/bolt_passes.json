@@ -14,7 +14,7 @@
  ],
  "knobs": {
   "level": 0,
-  "hold": 0.1,
+  "hold": 0.2,
   "vary_pitch": 1.5,
   "vary_level": 1.5,
   "room.level": 0,
@@ -25,7 +25,7 @@
   "1.spread": 0.3,
   "1.attack": 0.045,
   "1.stay": 0.01,
-  "1.decay": 0.16,
+  "1.decay": 0.3,
   "1.filter": "band",
   "1.cutoff": 4200,
   "1.cutoff_bend": -1.7,
@@ -40,7 +40,7 @@
   "2.index": 1.8,
   "2.attack": 0.04,
   "2.stay": 0.01,
-  "2.decay": 0.15,
+  "2.decay": 0.28,
   "3.kind": "tone",
   "3.level": -13,
   "3.pitch": 165,
@@ -49,7 +49,7 @@
   "3.shape": 0.4,
   "3.attack": 0.04,
   "3.stay": 0.02,
-  "3.decay": 0.2
+  "3.decay": 0.34
  },
  "routes": [
   {

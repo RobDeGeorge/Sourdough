@@ -6,7 +6,7 @@ use bevy::math::Vec3;
 use nature_sound::{Control, Guest, Place, SoundId};
 
 use super::nature::loud;
-use crate::bolt::{Piece, SOUND, bolt};
+use crate::bolt::{Piece, SOUND, bolt, in_cloud};
 
 /// Seconds in one step of how loud it is.
 const STEP: f32 = 0.004;
@@ -22,6 +22,13 @@ const GIVE_BACK: f32 = 0.16;
 /// More than this many at once are one noise.
 const MOST: usize = 3;
 const LEVEL: f32 = 2.2;
+
+/// All that is heard of a flash whose ends are so far from the ear.
+fn flash(seed: u32, top: Vec3, foot: Vec3) -> Vec<Piece> {
+    let mut all = bolt(seed, top, foot);
+    all.extend(in_cloud(seed, top));
+    all
+}
 
 /// How loud it is heard when, in three pitches.
 pub struct Roll {
@@ -40,7 +47,10 @@ impl Roll {
         let far = pieces.iter().map(|p| p.from.length().max(p.to.length())).fold(0.0, f32::max).min(FAR[1] * 1.3);
         let whole = 1.0 - ((near - FAR[0]) / (FAR[1] - FAR[0])).clamp(0.0, 1.0);
         let begins = near / SOUND;
-        let count = (((far - near) / SOUND + ROLLS[0] * 3.0) / STEP) as usize + 2;
+        // The further it came, the more hills and layers of air it met on the way: more of it is echo, and that lasts longer.
+        let rolls = ROLLS.map(|r| r * (1.0 + near / 2500.0).min(3.0));
+        let give = GIVE_BACK * (1.0 + near / 1200.0).min(4.0);
+        let count = (((far - near) / SOUND + rolls[0] * 3.0) / STEP) as usize + 2;
         let mut heard = vec![[0.0f32; 3]; count];
         let mut dice = seed | 1;
         let mut roll = move || {
@@ -75,7 +85,7 @@ impl Roll {
                 swell += (to - swell) * STEP / 0.12;
                 std::array::from_fn(|b| {
                     let loud = ((new[b] + back[b] * swell) / STEP).sqrt() * whole;
-                    back[b] = back[b] * (-STEP * 6.0 / ROLLS[b]).exp() + new[b] * GIVE_BACK * STEP * 6.0 / ROLLS[b];
+                    back[b] = back[b] * (-STEP * 6.0 / rolls[b]).exp() + new[b] * give * STEP * 6.0 / rolls[b];
                     // Right beside it ears would hurt: louder than loud it only grows slowly.
                     loud / (1.0 + loud * 0.55)
                 })
@@ -198,7 +208,7 @@ impl Storm {
         if !(top.is_finite() && foot.is_finite() && times.is_finite()) {
             return;
         }
-        let Some(roll) = Roll::of(&bolt(seed, top, foot), seed) else { return };
+        let Some(roll) = Roll::of(&flash(seed, top, foot), seed) else { return };
         if self.0.len() >= MOST {
             engine.stop(self.0.remove(0).0);
         }
@@ -231,7 +241,7 @@ mod tests {
 
     /// A flash whose foot is so far off, from a cloud 900 m up: what is heard of it, and when it began.
     fn heard(off: f32, seed: u32) -> (f32, Vec<f32>) {
-        let roll = Roll::of(&bolt(seed, Vec3::new(off + 80.0, 900.0, 60.0), Vec3::new(off, -2.0, 0.0)), seed).unwrap();
+        let roll = Roll::of(&flash(seed, Vec3::new(off + 80.0, 900.0, 60.0), Vec3::new(off, -2.0, 0.0)), seed).unwrap();
         let (begins, lasts) = (roll.begins, roll.lasts());
         let mut it = Thunder::new(RATE, seed, roll);
         let mut all = vec![0.0; (lasts * RATE) as usize];

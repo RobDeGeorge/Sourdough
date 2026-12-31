@@ -39,6 +39,8 @@ const PULSES: usize = 3;
 struct Strike {
     age: f32,
     top: Vec3,
+    /// Where its light on land and sea comes from.
+    shines: Vec3,
     /// How much of its light comes here.
     near: f32,
     /// When it lights up again, and how strongly.
@@ -50,7 +52,7 @@ impl Strike {
         let r = |n: u32| pseudo_rand(seed.wrapping_mul(31).wrapping_add(n));
         let second = 0.07 + 0.08 * r(1);
         let third = second + 0.09 + 0.14 * r(2);
-        Self { age: 0.0, top, near, pulses: [(0.0, 1.0), (second, 0.35 + 0.5 * r(3)), (third, if r(4) < 0.6 { 0.25 + 0.4 * r(5) } else { 0.0 })] }
+        Self { age: 0.0, top, shines: top, near, pulses: [(0.0, 1.0), (second, 0.35 + 0.5 * r(3)), (third, if r(4) < 0.6 { 0.25 + 0.4 * r(5) } else { 0.0 })] }
     }
 
     /// How bright it is now, 0 to 1. `soft`: one slow swell and no flicker.
@@ -187,7 +189,8 @@ fn strike(
     ui.write(ToUi::Thunder { seed, top: (top - eye).to_array(), foot: (foot - eye).to_array() });
     // Half of it a kilometre off; what stays in the clouds reaches the land through them.
     let near = 1.0 / (1.0 + (far / 1000.0).powi(2)) * if down { 1.0 } else { 0.35 };
-    storm.now = Some(Strike::new(seed, top, near));
+    // All of the bolt shines, not its upper end: so it glitters on the water below it, and shadows are long.
+    storm.now = Some(Strike { shines: if down { top.lerp(foot, 0.65) } else { top }, ..Strike::new(seed, top, near) });
     if down {
         let paint = paints.add(StandardMaterial { unlit: true, alpha_mode: AlphaMode::Add, cull_mode: None, fog_enabled: false, base_color: Color::BLACK, ..default() });
         let shape = meshes.add(ribbons(&bolt(seed, top, foot), eye));
@@ -199,6 +202,7 @@ fn strike(
 fn ribbons(pieces: &[Piece], eye: Vec3) -> Mesh {
     let (mut at, mut tint, mut faces) = (Vec::new(), Vec::new(), Vec::new());
     let top = pieces.first().map_or(0.0, |p| p.from.y);
+    let bottom = pieces.iter().map(|p| p.to.y).fold(top, f32::min);
     for p in pieces {
         let (a, b) = (p.from - eye, p.to - eye);
         let (off, along) = ((a + b).length() * 0.5, b - a);
@@ -211,7 +215,10 @@ fn ribbons(pieces: &[Piece], eye: Vec3) -> Mesh {
             at.push(((end + aside * wide * side) * near).to_array());
             // It comes out of the cloud, not out of a hole in it.
             let in_cloud = ((top - end.y - eye.y) / 140.0).clamp(0.0, 1.0);
-            tint.push([in_cloud * p.strong, in_cloud * p.strong, in_cloud * p.strong, 1.0f32]);
+            // And far off it goes down into the haze over the water.
+            let haze = 0.8 * (off / 1200.0).min(1.0) * (-(end.y + eye.y - bottom).max(0.0) / 35.0).exp();
+            let much = in_cloud * p.strong * (1.0 - haze);
+            tint.push([much, much, much, 1.0f32]);
         }
         faces.extend([start, start + 1, start + 2, start + 2, start + 1, start + 3]);
     }
@@ -228,8 +235,9 @@ fn glare(now: Res<Now>, mut storm: ResMut<Storm>, mut flash: ResMut<Flash>, eye:
     let off: Vec3 = shifts.read().map(|s| s.0).sum();
     if let Some(it) = &mut storm.now {
         it.top -= off;
+        it.shines -= off;
     }
-    let (bright, top, near) = storm.now.as_ref().map_or((0.0, Vec3::ZERO, 0.0), |it| (it.bright(storm.soft), it.top, it.near));
+    let (bright, top, shines, near) = storm.now.as_ref().map_or((0.0, Vec3::ZERO, Vec3::ZERO, 0.0), |it| (it.bright(storm.soft), it.top, it.shines, it.near));
     if bright == 0.0 && !storm.lit {
         return;
     }
@@ -245,7 +253,7 @@ fn glare(now: Res<Now>, mut storm: ResMut<Storm>, mut flash: ResMut<Flash>, eye:
         light.illuminance = sum;
         // By day the sun stays where it is: its shadows are the stronger.
         if much > now.lux {
-            let way = (top - eye.translation).normalize_or(Vec3::Y);
+            let way = (shines - eye.translation).normalize_or(Vec3::Y);
             *at = Transform::from_translation(way.with_y(way.y.max(0.12)).normalize() * 70.0).looking_at(Vec3::ZERO, Vec3::Y);
         }
     }

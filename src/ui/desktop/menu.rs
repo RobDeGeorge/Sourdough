@@ -441,8 +441,9 @@ fn setup(mut commands: Commands, mut pictures: ResMut<Assets<Image>>) {
     commands.spawn((
         ChildOf(card),
         BorderColor::from(rim()),
-        Node { justify_content: JustifyContent::SpaceBetween, padding: UiRect::axes(px(20), px(9)), ..line(UiRect::top(px(1))) },
-        children![(Here, words("", 12.0, muted())), words("1-7 pages · arrows move · Esc resumes", 12.0, muted())],
+        // In a narrow window the one goes under the other.
+        Node { justify_content: JustifyContent::SpaceBetween, flex_wrap: FlexWrap::Wrap, column_gap: px(20), row_gap: px(4), padding: UiRect::axes(px(20), px(9)), ..line(UiRect::top(px(1))) },
+        children![(Here, Text::new(""), font(12.0), TextColor(muted()), TextLayout::no_wrap()), (Text::new("1-7 pages · arrows move · Esc resumes"), font(12.0), TextColor(muted()), TextLayout::no_wrap())],
     ));
 }
 
@@ -781,7 +782,7 @@ fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut 
             tiles::row(&mut commands, into, i, item);
             continue;
         }
-        let row = commands.spawn((ChildOf(into), Row(i), Node { padding: UiRect::vertical(px(5)), column_gap: px(12), flex_shrink: 0.0, ..default() })).id();
+        let row = commands.spawn((ChildOf(into), Row(i), Node { padding: UiRect::vertical(px(5)), column_gap: px(12), flex_wrap: if matches!(item, Item::Slide(..)) { FlexWrap::Wrap } else { FlexWrap::NoWrap }, flex_shrink: 0.0, ..default() })).id();
         let graphic = menu.page == Page::Graphics;
         let setting = graphic || matches!(menu.page, Page::Settings | Page::Dev);
         commands.spawn((ChildOf(row), Label(i), words("", 14.0, pearl()), wide(if setting { 215.0 } else { 600.0 })));
@@ -789,7 +790,8 @@ fn fill(mut commands: Commands, menu: Res<Menu>, mut pane: Single<(Entity, &mut 
             commands.spawn((
                 ChildOf(row),
                 Bar(i),
-                words("", 14.0, gold()),
+                // Never torn in two: where there is no room beside its name it goes below.
+                (Text::new(""), font(14.0), TextColor(gold()), TextLayout::no_wrap(), Node { flex_shrink: 0.0, ..default() }),
                 children![(BarRest(i), TextSpan::new(""), font(14.0), TextColor(gold().with_alpha(0.35))), (TextSpan::new("]"), font(14.0), TextColor(gold()))],
             ));
             commands.spawn((ChildOf(row), Node { flex_grow: 1.0, ..default() }));
