@@ -118,6 +118,7 @@
   "all_programs": { "on": true, "reload": true, "what": "the loader stays until the graphics card has every program for what is in the world, also for what is hidden or far away" },
   "new_bones": { "on": true, "reload": true, "what": "Mara, the sailor and the fisherman on new bones, in clothes that bend with them; oneself stays as today" },
   "new_heads": { "on": true, "reload": true, "what": "the islanders' heads made anew, with painted skin and finer hair, the old man's with a full beard and folds that stand out; needs new_bones" },
+  "bearing": { "on": false, "reload": false, "what": "how the islanders bear themselves: breath one can see, eyes first, then the head, then the chest, all of it softly, and the old man shifts on his seat; needs new_bones" },
   "lively_eyes": { "on": true, "reload": false, "what": "eyes of the islanders as measured on people: they look away now and then, more while talking, and blink more then; needs new_bones" },
   "own_new_bones": { "on": false, "reload": true, "what": "a trial, with new_bones: oneself on the new bones too, still in the clothes of the islander whose head one has" },
   "mirrors": { "on": true, "reload": true, "what": "the looking glasses in the bathroom and the visitor's room show the room and oneself, once one has a body (own_body)" },

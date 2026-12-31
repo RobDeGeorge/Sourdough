@@ -219,7 +219,7 @@ pub fn pulls_out(yaw: f32, edge: Vec3, eye: Vec3, done: f32) -> Plan {
 
 /// The bones of somebody who does as planned.
 pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) -> Pose {
-    let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27] };
+    let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
     let part = |a: usize, b: usize| rest[b] - rest[a];
     let [hips, spine, chest] = plan.lean.map(|by| plan.turn * Quat::from_rotation_x(-by));
     let up = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) + plan.head * (eyes - rest[NECK]);

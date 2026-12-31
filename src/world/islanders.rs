@@ -12,7 +12,8 @@ use bevy::prelude::*;
 use super::body::{Figure, OPEN};
 use super::bones::{Bare, Hold, WHOSE, drawn};
 use super::faces::{FEELINGS, Face, Shapes, babble};
-use super::gait::{Gait, LEGS, Manner, Moment, smooth};
+use super::bearing::Bearing;
+use super::gait::{Gait, LEGS, Manner, Moment, TILTS, smooth};
 use super::lights::{FIRELIT, SHADOW_ONLY};
 use super::moods::{Mood, STARTS, feeling, start, swoop};
 use super::painted::{Painted, dressed};
@@ -147,6 +148,7 @@ struct Alive {
     joints: Vec<Entity>,
     mug: Option<Entity>,
     gait: Gait,
+    bearing: Bearing,
     face: Face,
     /// Where the head looks: left and up.
     look: Vec2,
@@ -284,7 +286,7 @@ fn come(
         });
         let mut face = Face::new(11 + 40 * whose as u32);
         face.whose = whose;
-        commands.entity(one).insert((Mouth::default(), Alive { whose, joints, mug, gait: Gait::of(if islander.who == "fisher" { Manner::OLD } else { Manner::USUAL }), face, look: Vec2::ZERO, watching: false, mood: Mood::default(), minds: (Vec3::ZERO, 0.0), start: Start::default(), says: 0.0, clock: 13.0 * whose as f32, hidden: Some(Hidden::default()), fresh: true, owed: 0.0 }));
+        commands.entity(one).insert((Mouth::default(), Alive { whose, joints, mug, gait: Gait::of(if islander.who == "fisher" { Manner::OLD } else { Manner::USUAL }), bearing: Bearing::of(whose, islander.who == "fisher"), face, look: Vec2::ZERO, watching: false, mood: Mood::default(), minds: (Vec3::ZERO, 0.0), start: Start::default(), says: 0.0, clock: 13.0 * whose as f32, hidden: Some(Hidden::default()), fresh: true, owed: 0.0 }));
     }
 }
 
@@ -439,11 +441,16 @@ fn startled(bare: &Bare, does: Does, gait: &mut Gait, look: Vec2, start: &Start,
         // The body hangs from the eye: that has to be where the hips come to lie on the seat. Breath lifts it by a hair.
         gait.breath = (gait.breath + dt * 0.25).fract();
         let breath = (gait.breath * std::f32::consts::TAU).sin();
-        plan.lean[2] -= 0.008 * breath + 0.09 * start.left();
+        plan.lean[2] -= gait.air_in.map_or(0.008 * breath, |air| TILTS * (air - 0.4)) + 0.09 * start.left();
+        // The weight goes to one half and back: the hips over a little, the back after them and a little ahead; hands and feet stay.
+        let over = if gait.air_in.is_some() { gait.sits(dt.min(0.25)) } else { 0.0 };
+        plan.turn *= Quat::from_rotation_y(-0.05 * over) * Quat::from_rotation_z(-0.045 * over);
+        plan.lean[1] += 0.05 * over.abs();
+        let on = on + Vec3::X * 0.022 * over;
         let first = postures::lay(&plan, Vec3::Y, (look.x, look.y), rest, eyes);
         let hips = (first.at[LEGS[0][1]] + first.at[LEGS[1][1]]) * 0.5;
         let eye = Vec3::Y + on + Vec3::Y * 0.085 - hips;
-        return postures::lay(&plan, eye, (look.x, look.y), rest, eyes);
+        return super::gait::Pose { air: gait.air_in.unwrap_or(0.0), ..postures::lay(&plan, eye, (look.x, look.y), rest, eyes) };
     }
     let moment = Moment { eye: Vec3::Y * eyes.y + start.feet + start.head(), feet: start.feet, yaw: look.x, pitch: look.y, holds: hands, vel: Vec3::ZERO, ground: true, low: false, sliding: false, dt };
     let mut pose = gait.step(&moment, rest, eyes, &|_| (0.0, Vec3::Y));
@@ -475,6 +482,7 @@ fn live(
 ) {
     let dt = time.delta_secs().min(0.05);
     let lively = switches.on("lively_eyes");
+    let bears = switches.on("bearing");
     let dealt: Vec<Blow> = blows.read().copied().collect();
     // A film asks before whoever is meant has all of a body: there it holds until somebody can do it, 20 seconds at most.
     *waits = waits.take().map(|(shows, much, left)| (shows, much, left - dt)).filter(|w| w.2 > 0.0);
@@ -537,7 +545,15 @@ fn live(
         if matches!(islander.does, Does::Stands) {
             way.x = (way.x + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         }
-        one.look += way * (1.0 - (-if minds { 7.0 } else if one.watching { 3.4 } else { 1.8 } * dt).exp());
+        let quick = if minds { 7.0 } else if one.watching { 3.4 } else { 1.8 };
+        if bears {
+            // Such a spring gets as far in the same time when it is about twice as quick.
+            one.bearing.looks(&mut one.look, way, quick * 1.9, dt);
+        } else {
+            one.look += way * (1.0 - (-quick * dt).exp());
+        }
+        let (chest, air) = (one.bearing.chest(one.look.x, dt), one.bearing.breathes(dt));
+        (one.gait.chest, one.gait.air_in) = if bears { (Some(chest), Some(air)) } else { (None, None) };
         // Eyes are there at once, and give back what the head makes good.
         let left = Vec2::new((want.x - one.look.x + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI, want.y - one.look.y);
         one.face.look = left.clamp(Vec2::splat(-EYES * 1.6), Vec2::splat(EYES * 1.6));
@@ -634,6 +650,64 @@ mod tests {
         assert!(pause(at(15.0, 180.0), ahead, true) == Some(0.0));
         // One turns round: the next pose is due in that picture, whatever was owed.
         assert!(pause(at(15.0, 180.0), at(1.0, 180.0), false) == Some(0.0));
+    }
+
+    /// Somebody who bears themselves as `bearing.rs` says, for `seconds`, looking now here, now there: each picture's bones.
+    fn borne(whose: usize, does: Does, seconds: f32, mut each: impl FnMut(&Bare, &crate::world::gait::Pose, &[Transform], f32)) {
+        let like: Places = crate::world::bones::tests::like();
+        let bare = Bare::bones_only(whose, Frame::new(WHOSE[whose].2, &like).unwrap());
+        let (mut gait, mut bearing, mut look, dt) = (Gait::of(if whose == 2 { Manner::OLD } else { Manner::USUAL }), Bearing::of(whose, whose == 2), Vec2::ZERO, 1.0 / 60.0);
+        for i in 0..(seconds / dt) as usize {
+            let clock = i as f32 * dt;
+            let want = idles(does, clock);
+            bearing.looks(&mut look, want - look, 3.4, dt);
+            (gait.chest, gait.air_in) = (Some(bearing.chest(look.x, dt)), Some(bearing.breathes(dt)));
+            let pose = posed(&bare, does, &mut gait, look, dt);
+            let hold = if let Does::Warms(_) = does { CUPPED } else { Hold { bound: 1.0, grip: 0.55, ..default() } };
+            each(&bare, &pose, &bare.frame.carry(&pose, [hold; 2], None), gait.shoulders(look.x));
+        }
+    }
+
+    const ALL: [(usize, Does); 3] = [(0, Does::Warms(ROUND_A_MUG)), (1, Does::Holds([Vec3::new(-0.125, 1.010, -0.165), Vec3::new(0.115, 1.130, -0.165)])), (2, Does::Sits(0.44, [Vec3::new(-0.110, 0.625, -0.235), Vec3::new(0.135, 0.675, -0.215)]))];
+
+    /// Two minutes of bearing: no joint jerks, feet and hands stay where they belong, and one sees that they breathe and shift.
+    #[test]
+    fn they_bear_themselves_without_a_jerk() {
+        for (whose, does) in ALL {
+            let (mut was, mut fastest, mut low, mut high): (Vec<Transform>, _, _, _) = (vec![], 0.0f32, Vec3::INFINITY, Vec3::NEG_INFINITY);
+            borne(whose, does, 120.0, |bare, pose, now, _| {
+                fastest = was.iter().zip(now).map(|(a, b)| a.translation.distance(b.translation)).fold(fastest, f32::max);
+                was = now.to_vec();
+                (low, high) = (low.min(pose.at[LEGS[0][1]]), high.max(pose.at[LEGS[0][1]]));
+                let ankle = bare.frame.places[LEGS[0][4]].y;
+                for leg in LEGS {
+                    // Lifted a little only by somebody who sets a foot anew.
+                    assert!((-0.012..0.09).contains(&(pose.at[leg[4]].y - ankle)), "{whose}: ankle at {}", pose.at[leg[4]].y - ankle);
+                }
+                if let Does::Holds(at) | Does::Sits(_, at) = does {
+                    for arm in 0..2 {
+                        assert!(now[bare.frame.hand(arm)].translation.distance(at[arm]) < 0.02, "{whose}: hand {arm} at {}, not {}", now[bare.frame.hand(arm)].translation, at[arm]);
+                    }
+                }
+                if let Does::Sits(seat, _) = does {
+                    let hips = (pose.at[LEGS[0][1]] + pose.at[LEGS[1][1]]) * 0.5;
+                    assert!((hips.y - seat - 0.085).abs() < 0.03, "hips at {hips}");
+                }
+            });
+            println!("{whose}: fastest joint {:.1} mm a picture, hips go {:.1} mm", fastest * 1000.0, (high - low) * 1000.0);
+            assert!(fastest < 0.06 && (high - low).x > 0.02, "{whose}: {fastest} m in one picture, hips {}", high - low);
+        }
+    }
+
+    /// The mug stays in the hands of somebody who breathes and turns.
+    #[test]
+    fn whoever_breathes_does_not_let_go_of_the_mug() {
+        borne(0, Does::Warms(ROUND_A_MUG), 40.0, |bare, _, now, turned| {
+            for arm in 0..2 {
+                let gaps = gaps(bare, now, arm, mug_at(turned).translation);
+                assert!(gaps[gaps.len() - 1].abs() < 0.015 && gaps.iter().copied().fold(1.0, f32::min) > -0.008, "hand {arm}: {gaps:?}");
+            }
+        });
     }
 
     /// They rested while one looked away, and looked elsewhere meanwhile: the first pose in sight and the next lie close together.

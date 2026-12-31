@@ -1,0 +1,128 @@
+[
+ {
+  "name": "1-mara-alone",
+  "beside": "mara",
+  "pos": [
+   1.5,
+   1.7,
+   -8.8
+  ],
+  "target": [
+   0,
+   1.0,
+   0
+  ],
+  "film": 16,
+  "a_second": 10,
+  "hour": 12.5
+ },
+ {
+  "name": "2-mara-near",
+  "beside": "mara",
+  "pos": [
+   0.9,
+   1.6,
+   -1.9
+  ],
+  "target": [
+   0,
+   1.2,
+   0
+  ],
+  "film": 12,
+  "a_second": 10,
+  "hour": 12.5
+ },
+ {
+  "name": "3-mara-turns",
+  "beside": "mara",
+  "pos": [
+   7.2,
+   1.7,
+   -5.0
+  ],
+  "target": [
+   0,
+   1.3,
+   0
+  ],
+  "film": 8,
+  "a_second": 10,
+  "hour": 12.5,
+  "glide": [
+   [
+    2.0,
+    1.65,
+    -1.6
+   ],
+   [
+    0,
+    1.35,
+    0
+   ]
+  ]
+ },
+ {
+  "name": "4-old-man-alone",
+  "beside": "fisher",
+  "pos": [
+   -4.0,
+   2.0,
+   -8.0
+  ],
+  "target": [
+   0,
+   0.9,
+   0
+  ],
+  "film": 16,
+  "a_second": 10,
+  "hour": 12.5
+ },
+ {
+  "name": "5-old-man-near",
+  "beside": "fisher",
+  "pos": [
+   -1.0,
+   1.4,
+   -1.9
+  ],
+  "target": [
+   0,
+   0.95,
+   -0.1
+  ],
+  "film": 14,
+  "a_second": 10,
+  "hour": 12.5
+ },
+ {
+  "name": "6-old-man-turns",
+  "beside": "fisher",
+  "pos": [
+   -4.5,
+   1.8,
+   -7.6
+  ],
+  "target": [
+   0,
+   1.0,
+   0
+  ],
+  "film": 8,
+  "a_second": 10,
+  "hour": 12.5,
+  "glide": [
+   [
+    -1.1,
+    1.35,
+    -1.7
+   ],
+   [
+    0,
+    1.0,
+    -0.1
+   ]
+  ]
+ }
+]
