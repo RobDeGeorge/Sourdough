@@ -79,6 +79,7 @@ pub(super) fn hearts(area: &CurrentArea) -> impl Iterator<Item = (Vec3, f32)> + 
 
 fn catch(
     mut commands: Commands,
+    time: Res<Time>,
     area: Res<CurrentArea>,
     hands: Res<Hands>,
     ear: Single<&Transform, With<PlayerCamera>>,
@@ -102,16 +103,17 @@ fn catch(
         }).or_else(|| lit.contains(&thing).then_some((middle, IN_IT))) else {
             continue;
         };
+        let fuel = (mass.0 / 3.0).clamp(0.45, 1.3);
+        let life = 12.0 + 14.0 * fuel;
         let mut looks = Vec::new();
         for part in children.iter_descendants(thing) {
             let Ok(look) = parts.get(part) else { continue };
             let Some(mut black) = painted.get(&look.0).cloned() else { continue };
-            black.extension.char_it();
+            black.extension.char_it(time.elapsed_secs_wrapped() + life);
             looks.push((part, look.0.clone()));
             commands.entity(part).insert(MeshMaterial3d(painted.add(black)));
         }
-        let fuel = (mass.0 / 3.0).clamp(0.45, 1.3);
-        commands.entity(thing).insert(Burning { age: 0.0, life: 12.0 + 14.0 * fuel, fuel, looks, gone: false });
+        commands.entity(thing).insert(Burning { age: 0.0, life, fuel, looks, gone: false });
         bursts.write(Burst { at: heart + Vec3::Y * 0.3, sparks: (30.0 * fuel) as u32 });
         let (gain, way) = heard(&ear, heart, 8.0);
         ui.write(ToUi::Sound { what: "flare", gain, way });
