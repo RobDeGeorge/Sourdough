@@ -10,8 +10,10 @@ use super::water::Sea;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, LOOSE, MOVABLE, Motion};
+use crate::player::outside::Outside;
 use crate::player::{PlayerCamera, PlayerIntent};
 use crate::state::AppState;
+use crate::switches::Switches;
 
 /// How hard someone can shove, in newtons, and how far they can reach.
 pub const SHOVE: f32 = 420.0;
@@ -95,6 +97,84 @@ impl Loose {
     }
 }
 
+/// How a thing is held by whoever is seen from outside. Without it: by its middle.
+#[derive(Component, Clone, Copy, Default, Debug)]
+pub struct Grasp {
+    /// How far it has been lifted off its own middle, as a glass is to the mouth, in the thing's own axes.
+    pub at: Vec3,
+    /// By a handle on top, so it hangs from the hand.
+    pub hangs: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Holding {
+    /// The right hand round it.
+    One,
+    /// The right hand over it.
+    Under,
+    /// A hand on each side.
+    Both,
+}
+
+/// How far to each side two hands still reach.
+const SPREAD: f32 = 0.32;
+
+impl Holding {
+    fn of(half: Vec3, hangs: bool) -> Self {
+        if hangs {
+            Self::Under
+        } else if half.x.max(half.z) < 0.11 && half.y < 0.25 {
+            Self::One
+        } else {
+            Self::Both
+        }
+    }
+
+    /// Where the middle of the thing is, seen from the eyes: as near as an arm reaches, and clear of the body.
+    fn place(self, half: Vec3) -> Vec3 {
+        match self {
+            Self::One => Vec3::new(0.19, -0.34, -0.47),
+            Self::Under => Vec3::new(0.25, -0.36 - half.y, -0.50),
+            Self::Both => Vec3::new(0.0, -0.46, -(BODY_RADIUS + 0.10 + half.x.max(half.z))),
+        }
+    }
+
+    /// Where the wrists are, left and right, from that middle.
+    fn wrists(self, half: Vec3) -> [Option<Vec3>; 2] {
+        let wide = half.x.max(half.z);
+        match self {
+            // The palm lies against it, and the wrist is behind that.
+            Self::One => [None, Some(Vec3::new(half.x.min(half.z) + 0.015, -0.01, 0.085))],
+            Self::Under => [None, Some(Vec3::new(0.02, half.y + 0.05, 0.08))],
+            Self::Both => [-1.0, 1.0].map(|side| Some(Vec3::new(side * (wide.min(SPREAD) + 0.03), -0.03, if wide > SPREAD { wide } else { 0.0 } + 0.09))),
+        }
+    }
+}
+
+/// Which way the arms go: as one looks, but nobody carries a thing over their head or between their feet.
+fn before(look: Quat) -> Quat {
+    let (yaw, pitch, _) = look.to_euler(EulerRot::YXZ);
+    Quat::from_euler(EulerRot::YXZ, yaw, pitch.clamp(-0.5, 0.5), 0.0)
+}
+
+/// The way to it round one's own body: whoever turns about quickly has it on the far side, and straight there it would press against
+/// their back and stay. Both flat, from the eyes.
+fn way_round(now: Vec3, to: Vec3) -> Quat {
+    /// So far it goes ahead of where the thing is.
+    const AHEAD: f32 = 1.0;
+    let (Some(now), Some(flat)) = (now.with_y(0.0).try_normalize(), to.with_y(0.0).try_normalize()) else { return Quat::IDENTITY };
+    let off = flat.cross(now).y.atan2(flat.dot(now));
+    Quat::from_rotation_y(off - off.clamp(-AHEAD, AHEAD))
+}
+
+impl Loose {
+    /// Where the wrists are of whoever holds it, seen from outside.
+    pub fn wrists(&self, at: &Transform, grasp: Grasp, look: Quat) -> [Option<Vec3>; 2] {
+        let middle = at.translation + at.rotation * (self.centre + grasp.at);
+        Holding::of(self.half, grasp.hangs).wrists(self.half).map(|w| w.map(|w| middle + before(look) * w))
+    }
+}
+
 /// What is being carried.
 #[derive(Resource, Default)]
 pub struct Hands(pub Option<Entity>);
@@ -146,7 +226,7 @@ pub fn let_go(
     let size = half * 2.0;
     let turn = Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y);
     commands.entity(object).insert((
-        Loose { points, centre: (lo + hi) * 0.5 * size, half, volume, chunk: half.min_element().max(0.03) * 0.8, layer, wet: false, leaned_on: false, home: at, settled: false, age: 0.0, fidgets: Fidgets::default() },
+        Loose { points, centre: (lo + hi) * 0.5 * at.scale, half, volume, chunk: half.min_element().max(0.03) * 0.8, layer, wet: false, leaned_on: false, home: at, settled: false, age: 0.0, fidgets: Fidgets::default() },
         RigidBody::Dynamic,
         Mass(mass),
         AngularInertia::new((turn * mass / 12.0).max(Vec3::splat(1e-4))),
@@ -361,7 +441,7 @@ fn shove(
     }
 }
 
-fn reach_out(
+pub(super) fn reach_out(
     mut commands: Commands,
     intent: Res<PlayerIntent>,
     mut hands: ResMut<Hands>,
@@ -436,14 +516,25 @@ fn carry(
     hands: Res<Hands>,
     intent: Res<PlayerIntent>,
     camera: Single<&Transform, With<PlayerCamera>>,
-    mut things: Query<(&Mass, &Loose, Forces)>,
+    (outside, switches): (Option<Res<Outside>>, Option<Res<Switches>>),
+    mut things: Query<(&Mass, &Loose, Option<&Grasp>, Forces)>,
 ) {
-    let Some(Ok((mass, thing, mut forces))) = hands.0.map(|h| things.get_mut(h)) else { return };
+    let Some(Ok((mass, thing, grasp, mut forces))) = hands.0.map(|h| things.get_mut(h)) else { return };
     let look = intent.look();
     let away = 0.95 + thing.volume.cbrt() * 0.9;
-    let target = camera.translation + look * Vec3::new(0.0, -0.28, -away);
+    // Out of one's own eyes it floats where it does not hide the view; seen from outside it is in the hands.
+    let seen = outside.is_some_and(|o| o.off > 0.0) && switches.is_some_and(|s| s.on("arms_lift"));
+    let middle = forces.position() + forces.rotation() * thing.centre;
+    let target = camera.translation
+        + match seen {
+            true => {
+                let to = before(look) * Holding::of(thing.half, grasp.is_some_and(|g| g.hangs)).place(thing.half);
+                way_round(middle - camera.translation, to) * to
+            }
+            false => look * Vec3::new(0.0, -0.36, -away),
+        };
     let firm = (260.0 / mass.0).clamp(5.0, 14.0);
-    let want = ((target - forces.position() - forces.rotation() * thing.centre) * firm).clamp_length_max(9.0);
+    let want = ((target - middle) * firm).clamp_length_max(9.0);
     let ease = 1.0 - (-18.0 * time.delta_secs()).exp();
     let now = forces.linear_velocity();
     *forces.linear_velocity_mut() = now.lerp(want, ease) + Vec3::Y * G * time.delta_secs();
@@ -687,6 +778,52 @@ mod tests {
         let (mut app, crate_) = shaken(0.25);
         assert_eq!(sleeps_after(&mut app, crate_, 800), None);
         assert!(app.world().get::<Transform>(crate_).unwrap().translation.x > 0.9);
+    }
+
+    #[test]
+    fn it_comes_round_the_body_and_not_through_it() {
+        let to = Vec3::new(0.0, -0.46, -0.62);
+        for begins in [3.0_f32, -3.0, 2.0, -1.4, 0.3] {
+            let mut now = Quat::from_rotation_y(begins) * to;
+            for _ in 0..60 {
+                let next = way_round(now, to) * to;
+                assert!(next.xz().normalize().dot(now.xz().normalize()) > 0.5, "from {begins} it is sent through the body");
+                now = now.lerp(next, 0.2);
+                assert!(now.xz().length() > 0.5, "from {begins}: {} m from the neck", now.xz().length());
+            }
+            assert!(now.distance(to) < 0.02, "from {begins} it ends at {now}");
+        }
+    }
+
+    #[test]
+    fn the_middle_is_the_middle() {
+        // A lantern's origin is its hook: all of it is below that.
+        let mut app = App::new();
+        let (shape, part) = (Collider::cuboid(0.12, 0.28, 0.09), app.world_mut().spawn_empty().id());
+        let lantern = app.world_mut().spawn_empty().id();
+        let box_ = Aabb3 { min: Vec3::new(-0.06, -0.28, -0.045), max: Vec3::new(0.06, 0.0, 0.045) };
+        let_go(&mut app.world_mut().commands(), lantern, Transform::default(), vec![(part, shape, box_)], 190.0);
+        app.world_mut().flush();
+        assert!(app.world().get::<Loose>(lantern).unwrap().middle().distance(Vec3::new(0.0, -0.14, 0.0)) < 1e-4);
+    }
+
+    #[test]
+    fn what_one_holds_is_within_reach_and_clear_of_the_body() {
+        // A glass, a lantern, a crate and a log: half their sizes.
+        let glass = Vec3::new(0.04, 0.075, 0.04);
+        for (half, hangs, how) in [(glass, false, Holding::One), (Vec3::new(0.09, 0.16, 0.09), true, Holding::Under), (Vec3::splat(0.22), false, Holding::Both), (Vec3::new(0.6, 0.12, 0.12), false, Holding::Both)] {
+            assert_eq!(Holding::of(half, hangs), how);
+            let place = how.place(half);
+            assert!(-place.z - half.x.max(half.z) > BODY_RADIUS, "{how:?} is in the body");
+            for (wrist, side) in how.wrists(half).into_iter().zip([-1.0, 1.0]) {
+                let Some(wrist) = wrist else { continue };
+                // The shoulder is 18 cm beside the neck and 25 below the eyes; an arm is 57 cm long as far as the wrist.
+                let far = (place + wrist).distance(Vec3::new(side * 0.18, -0.25, 0.05));
+                assert!((0.2..0.68).contains(&far), "{how:?}: {far} m");
+            }
+        }
+        let up = before(Quat::from_euler(EulerRot::YXZ, 1.0, 1.4, 0.0)) * Vec3::NEG_Z;
+        assert!(up.y < 0.5);
     }
 
     #[test]

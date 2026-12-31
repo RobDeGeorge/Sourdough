@@ -6,7 +6,7 @@ use bevy::prelude::*;
 
 use super::hearing::{happens, heard};
 use super::origin::Origin;
-use super::pseudo_rand;
+use super::{Dust, pseudo_rand};
 use crate::area::{AreaHandles, CurrentArea, Places};
 use crate::messages::ToUi;
 use crate::player::PlayerCamera;
@@ -45,6 +45,8 @@ pub struct Prowl {
     /// How many rounds of his gait he has gone: it only grows, and its rest is the share of the round he is in.
     /// So a foot is heard when it is seen to come down.
     pub rounds: f32,
+    /// In a leap: no foot comes down till he lands.
+    pub aloft: bool,
 }
 
 /// He howls, from here. He need not be there.
@@ -100,7 +102,8 @@ fn feet(mood: Mood) -> &'static [f32] {
     match mood {
         Mood::Stands | Mood::Crouches => &[],
         Mood::Stalks => &[0.0, 0.5],
-        Mood::Runs => &[0.0, 0.35, 0.45, 0.84],
+        // Hind, hind, hand, hand: between the lope's and the gallop's, a hundredth of a second off at most.
+        Mood::Runs => &[0.0, 0.12, 0.49, 0.62],
     }
 }
 
@@ -125,6 +128,7 @@ const WALLS: f32 = 0.35;
 struct Breath {
     rounds: f32,
     mood: Mood,
+    aloft: bool,
     /// Seconds until he breathes, and until he growls.
     breath: f32,
     growl: f32,
@@ -142,14 +146,15 @@ fn prowls(
     (mut hush, mut throat): (ResMut<Hush>, ResMut<Throat>),
     mut he: Local<Breath>,
     mut ui: MessageWriter<ToUi>,
+    mut dusts: MessageWriter<Dust>,
 ) {
     let dt = time.delta_secs();
-    let near = wolves.iter().filter(|_| switches.on("werewolf")).map(|(prowl, at)| (prowl, at.translation(), at.translation().distance(ear.translation))).min_by(|a, b| a.2.total_cmp(&b.2));
+    let near = wolves.iter().filter(|_| switches.on("werewolf")).map(|(prowl, at)| (prowl, at.translation(), at.translation().distance(ear.translation), *at.forward())).min_by(|a, b| a.2.total_cmp(&b.2));
     let quiet = hushed(hush.0, near.map_or(f32::MAX, |n| n.2), dt);
     if hush.0 != quiet {
         hush.0 = quiet;
     }
-    let Some((prowl, at, off)) = near else { return };
+    let Some((prowl, at, off, ahead)) = near else { return };
     let mut roll = || {
         he.dice = he.dice.wrapping_add(1);
         pseudo_rand(he.dice.wrapping_mul(7919))
@@ -165,11 +170,23 @@ fn prowls(
     let bench = super::broken::bench(&switches);
     // In the cellar's cleft.
     let hides = prowl.mood == Mood::Crouches;
-    let steps = if he.mood == prowl.mood { came_down(prowl.mood, he.rounds, prowl.rounds) } else { 0 };
-    (he.rounds, he.mood) = (prowl.rounds, prowl.mood);
+    let steps = if he.mood == prowl.mood && !prowl.aloft { came_down(prowl.mood, he.rounds, prowl.rounds) } else { 0 };
+    let lands = he.aloft && !prowl.aloft;
+    (he.rounds, he.mood, he.aloft) = (prowl.rounds, prowl.mood, prowl.aloft);
     let runs = prowl.mood == Mood::Runs;
-    if steps > 0 && off < 45.0 {
-        say("wolf_step", 0.0, 6.0, if runs { 1.0 } else { 0.7 });
+    // What his feet throw up: a wisp as each comes down, his hands before him and his hind feet under him; more where he lands.
+    if off < 35.0 && (lands || steps > 0 && runs) {
+        let hands = !lands && (0.3..0.95).contains(&prowl.rounds.rem_euclid(1.0));
+        let under = at + ahead * if hands { 0.75 } else { 0.1 } + Vec3::Y * 0.06;
+        let (wide, puffs, up) = if lands { (0.7, 5, 0.5) } else { (0.16, 1, 0.3) };
+        dusts.write(Dust { at: under, push: Vec3::Y * up - ahead * 0.5, wide, puffs });
+    }
+    if (steps > 0 || lands) && off < 45.0 {
+        if lands {
+            say("wolf_lands", 0.0, 9.0, 1.0);
+        } else {
+            say("wolf_step", 0.0, 6.0, if runs { 1.0 } else { 0.7 });
+        }
         // Seldom, and further off than one hears his feet.
         if a < if runs { 0.02 } else { 0.05 } {
             say("branch", 0.0, 12.0, 0.9);
