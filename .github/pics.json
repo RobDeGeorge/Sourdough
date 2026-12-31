@@ -1,0 +1,36 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "note148-noon",
+   "pos": [
+    -91.8,
+    8.2,
+    22.03
+   ],
+   "target": [
+    -100.96,
+    3.566,
+    28.24
+   ],
+   "hour": 12,
+   "weather": "clear"
+  },
+  {
+   "name": "note148",
+   "pos": [
+    -91.8,
+    8.2,
+    22.03
+   ],
+   "target": [
+    -100.96,
+    3.566,
+    28.24
+   ],
+   "hour": 18.9,
+   "weather": "rain"
+  }
+ ],
+ "as": "spots"
+}

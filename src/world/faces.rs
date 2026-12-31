@@ -76,6 +76,8 @@ pub struct Skull {
     pub middle: [Vec3; 20],
     /// How far each upper lid turns until it is shut.
     pub shut: [f32; 2],
+    /// How far the upper lids hang while nothing else moves them: old ones are heavy.
+    pub heavy: f32,
     /// Which bones go with the jaw, and how much of its turn they take.
     pub with_jaw: [f32; 20],
 }
@@ -110,6 +112,8 @@ pub struct Face {
     pub mouths: Option<Vec2>,
     /// What the eyes are to look at, seen from the head: left and up, radians.
     pub look: Vec2,
+    /// Lids held that far shut, 0 to 1: asked for in a film, to look at them.
+    pub held: Option<f32>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -148,6 +152,7 @@ impl Face {
             voice: Vec2::ZERO,
             mouths: None,
             look: Vec2::ZERO,
+            held: None,
         };
         // Not everybody blinks when the world begins.
         face.next_blink = face.between(0.5, 5.0);
@@ -253,8 +258,21 @@ impl Face {
         }
     }
 
+    /// In the middle of a blink, with the lids that far shut.
+    #[cfg(test)]
+    pub fn shut_by(&mut self, much: f32) {
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..24 {
+            self.blink = (low + high) * 0.5 * FALLS;
+            if self.lid() < much { low = self.blink / FALLS } else { high = self.blink / FALLS }
+        }
+    }
+
     /// How far shut the lids are, 0 to 1.
     fn lid(&self) -> f32 {
+        if let Some(much) = self.held {
+            return much;
+        }
         let t = if self.blink < FALLS { self.blink / FALLS } else { 1.0 - ((self.blink - FALLS) / RISES).min(1.0) };
         t * t * (3.0 - 2.0 * t)
     }
@@ -282,9 +300,12 @@ impl Face {
         let (shut, up) = (self.lid(), self.gaze.y);
         for i in 0..2 {
             // Lids go along with the eye, the upper one most of the way; and shut is shut, whatever the face shows.
-            let open = goes[LIDS[i]].1.x + up * if up < 0.0 { 0.70 } else { 0.55 };
+            let open = goes[LIDS[i]].1.x + skull.heavy + up * if up < 0.0 { 0.70 } else { 0.55 };
             // Raised further, one sees its inside from below, and the lashes stand above that like a drawn line.
             goes[LIDS[i]].1.x = (open.min(0.11) + (skull.shut[i] - open.min(0.11)) * shut).max(skull.shut[i]);
+            // Under a shut lid the ball draws back a little, as a real one does: the bulge before the iris never comes through.
+            let t = ((shut - 0.7) / 0.3).clamp(0.0, 1.0);
+            goes[EYES[i]].0.z += 0.001 * t * t * (3.0 - 2.0 * t);
             goes[LOWS[i]].1.x = (goes[LOWS[i]].1.x + (up * if up < 0.0 { 0.28 } else { 0.10 }).clamp(-0.157, 0.052)) * (1.0 - shut);
         }
         let jaw = goes[JAW].1.x;
@@ -311,7 +332,7 @@ mod tests {
         middle[JAW] = Vec3::new(0.0, 1.5655, 0.0);
         let mut with_jaw = [0.0; 20];
         (with_jaw[1], with_jaw[2], with_jaw[14], with_jaw[18], with_jaw[19]) = (0.517, 0.517, 1.0, 1.0, 1.0);
-        Skull { middle, shut: [-0.53, -0.537], with_jaw }
+        Skull { middle, shut: [-0.53, -0.537], heavy: 0.0, with_jaw }
     }
 
     #[test]

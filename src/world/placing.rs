@@ -94,9 +94,9 @@ impl Plugin for PlacingPlugin {
             .add_systems(OnExit(AppState::Playing), |mut placing: ResMut<Placing>, mut all: ResMut<Placed>| {
                 (placing.carry, placing.aimed, placing.turned, all.carried) = (None, None, None, None);
             })
-            .add_systems(PreUpdate, work.after(IntentSystems).run_if(in_state(AppState::Playing)).run_if(|p: Res<Placing>| p.on))
-            .add_systems(Update, switch.run_if(in_state(AppState::Playing)))
-            .add_systems(PostUpdate, (point.run_if(on_message::<ToGame>), show.run_if(|p: Res<Placing>, was: Local<bool>| changed(p.on, was))).after(CameraSystems).before(bevy::transform::TransformSystems::Propagate).run_if(in_state(AppState::Playing)));
+            .add_systems(PreUpdate, work.after(IntentSystems).in_set(crate::state::Playing).run_if(|p: Res<Placing>| p.on))
+            .add_systems(Update, switch.in_set(crate::state::Playing))
+            .add_systems(PostUpdate, (point.run_if(on_message::<ToGame>), show.run_if(|p: Res<Placing>, was: Local<bool>| changed(p.on, was))).after(CameraSystems).before(bevy::transform::TransformSystems::Propagate).in_set(crate::state::Playing));
     }
 }
 
