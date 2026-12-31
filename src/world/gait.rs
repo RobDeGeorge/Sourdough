@@ -1061,7 +1061,7 @@ pub(super) mod tests {
                 let until = 90 + runs_on;
                 for i in 0..until + 40 {
                     let ground = !(60..90).contains(&i);
-                    // The body brakes at 45 m a second in a second: `GROUND_ACCEL` in `motion.rs`.
+                    // The body brakes at 45 m a second in a second: `Limbs::grips` in `motion.rs`.
                     let vel = Vec3::new(0.0, if ground { 0.0 } else { (75.0 - i as f32) * 0.25 }, -(speed - 0.75 * (i - until + 1).max(0) as f32).max(0.0));
                     feet += vel / 60.0;
                     let m = Moment { eye: feet + Vec3::Y * 1.6, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground, low: false, sliding: false, dt: 1.0 / 60.0 };
