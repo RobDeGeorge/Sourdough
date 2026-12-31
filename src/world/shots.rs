@@ -90,7 +90,7 @@ const NEAREST: usize = 5;
 /// So near it has to go by to be heard, in metres.
 const CLOSE: f32 = 3.0;
 
-const RED: LinearRgba = LinearRgba::rgb(1.0, 0.10, 0.045);
+pub(super) const RED: LinearRgba = LinearRgba::rgb(1.0, 0.10, 0.045);
 
 const EMBER: LinearRgba = LinearRgba::rgb(1.0, 0.30, 0.045);
 const FROST: LinearRgba = LinearRgba::rgb(0.22, 0.58, 1.0);
@@ -689,7 +689,7 @@ fn fly(
             if !living.contains(body) {
                 bursts.write(Burst { at: at.translation + hit.normal * 0.03, sparks: shot.sparks });
             }
-            rifle::flash(&mut commands, at.translation + hit.normal * 0.1, shot.flash * it.much);
+            rifle::flash(&mut commands, at.translation + hit.normal * 0.1, shot.flash * it.much, shot.look.halo.0);
             break;
         }
         at.rotation = Quat::from_rotation_arc(Vec3::Y, it.vel.normalize_or(Vec3::Y));

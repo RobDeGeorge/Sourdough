@@ -300,7 +300,7 @@ fn fight(
                 if let Ok(way) = Dir3::new(way) {
                     kit.fire(&mut commands, &feel, shots::What::RobotBolt, muzzle, way, filter);
                 }
-                rifle::flash(&mut commands, muzzle, 60_000.0);
+                rifle::flash(&mut commands, muzzle, 60_000.0, RED);
                 ui.write(of_a_gun(&switches, &camera, "laser", muzzle, 0.5, (0.8, default())));
                 // The arm is thrown up a little.
                 robot.parts[ARM[0]].speed += Vec3::X * 1.6;
