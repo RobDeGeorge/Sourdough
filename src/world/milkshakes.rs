@@ -45,7 +45,7 @@ const SEEN: f32 = 18.0;
 /// The glass: from the inside of its foot to the shake's top when it is full, and all of it.
 const FOOT: f32 = 0.022;
 const FULL: f32 = 0.128;
-const TALL: f32 = 0.165;
+const TALL: f32 = 0.150;
 
 #[derive(Component)]
 struct Shake {

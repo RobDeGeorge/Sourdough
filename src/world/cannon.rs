@@ -100,6 +100,17 @@ impl Cannon {
         self.at + self.way() * (LONG - DEEP) + Vec3::Y * (HALF_HEIGHT - EYE_HEIGHT)
     }
 
+    /// From there to before its mouth, `t` going from 0 to 1: in a bow round the side one comes from, for the straight way may lead through
+    /// the barrel.
+    fn round(&self, from: Vec3, t: f32) -> Vec3 {
+        let (way, to) = (self.way(), Vec3::Y * (HALF_HEIGHT - EYE_HEIGHT));
+        let side = way.cross(Vec3::Y).normalize_or(Vec3::X);
+        let off = (from - self.at).dot(side);
+        let ends = self.mouth() + way * 0.4 + to;
+        let over = ends + way * 0.5 + side * (3.6 - 1.4 * off.abs()).max(1.4) * if off < 0.0 { -1.0 } else { 1.0 };
+        from * (1.0 - t).powi(2) + over * 2.0 * t * (1.0 - t) + ends * t * t
+    }
+
     /// Follows the eyes, as quickly as something so heavy can.
     fn follow(&mut self, look: Vec2, dt: f32) {
         let round = (look.x - self.aims.x + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0;
@@ -324,9 +335,7 @@ fn work(
             }
             Does::Enters(from, t) => {
                 let t = t + dt / CLIMBS;
-                // Up to the mouth first, then in.
-                let mouth = cannon.mouth() + cannon.way() * 0.4 + Vec3::Y * (HALF_HEIGHT - EYE_HEIGHT);
-                motion.pos = if t < 0.55 { from.lerp(mouth, smooth(t / 0.55)) } else { mouth.lerp(cannon.inside(), smooth(((t - 0.55) / 0.45).min(1.0))) };
+                motion.pos = if t < 0.6 { cannon.round(from, smooth(t / 0.6)) } else { cannon.round(from, 1.0).lerp(cannon.inside(), smooth(((t - 0.6) / 0.4).min(1.0))) };
                 cannon.does = if t >= 1.0 { Does::Holds(0.0) } else { Does::Enters(from, t) };
             }
             Does::Holds(_) => {
@@ -609,6 +618,29 @@ mod tests {
         }
         // And the outside looks outwards.
         assert!(points.iter().zip(&normals).filter(|(p, _)| p.xy().length() > 0.5).all(|(p, n)| p.xy().dot(n.xy()) > -1e-3));
+    }
+
+    #[test]
+    fn nobody_climbs_in_through_the_wall() {
+        for up in [LOW, 0.5, STEEP] {
+            let it = cannon(0.4, up);
+            for i in 0..48 {
+                let turn = i as f32 / 48.0 * TAU;
+                for far in [1.9, 2.8] {
+                    let from = it.at - Vec3::Y * (HIGH - HALF_HEIGHT) + Vec3::new(turn.cos(), 0.0, turn.sin()) * far;
+                    if !reaches(from - Vec3::Y * HALF_HEIGHT, it.at, it.mouth()) {
+                        continue;
+                    }
+                    for k in 0..=40 {
+                        let eye = it.round(from, k as f32 / 40.0) + Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT) - it.at;
+                        let along = eye.dot(it.way());
+                        let off = (eye - it.way() * along).length();
+                        // Where one stands at first may be right under the barrel.
+                        assert!(k < 6 || !(-1.0..LONG).contains(&along) || off > 0.68, "raised {up}, from {turn:.2} at {far} m: {along:.2} along and {off:.2} off after {k}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
