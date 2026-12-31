@@ -86,6 +86,8 @@ fn hint(held: &Held) -> &'static str {
         Some("seat") => "*E* Sit down",
         Some("shut") => "*E* Open the door",
         Some("open") => "*E* Shut the door",
+        Some("robots_rest") => "*E* Make the robots fight back",
+        Some("robots_fight") => "*E* Calm the robots down",
         Some("seated") => "*E* Get up",
         Some("low") => "*Ctrl* Stand up",
         Some("swimming") => "*Q* Dive   *Shift* Faster",
@@ -190,7 +192,7 @@ fn hear(
             }
             // Named one by one, so that a new message cannot be forgotten: the files beside
             // this one hear these. `Sound`, `Air` and `Hum` are for `ui/sound.rs`.
-            ToUi::Health { .. } | ToUi::Ready { .. } | ToUi::Tree { .. } | ToUi::Utters { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Chart { .. } | ToUi::Hud { .. } | ToUi::Carries { .. } | ToUi::Sound { .. } | ToUi::Foot { .. } | ToUi::Air { .. } | ToUi::Hum { .. } | ToUi::Songs { .. } | ToUi::Splash { .. } | ToUi::Under { .. } | ToUi::Knock { .. } | ToUi::Swing { .. } | ToUi::Switched { .. } | ToUi::Click(_) | ToUi::Happens { .. } | ToUi::Waves(_) | ToUi::ByEar(_) | ToUi::Ways(_) | ToUi::Clock { .. } | ToUi::Lamps { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } | ToUi::Pointed { .. } | ToUi::Placed { .. } | ToUi::Shaped { .. } | ToUi::UndoPlaced | ToUi::RedoPlaced | ToUi::SavePlaced | ToUi::Placing { .. } => {}
+            ToUi::Health { .. } | ToUi::Ready { .. } | ToUi::Tree { .. } | ToUi::Utters { .. } | ToUi::Failed { .. } | ToUi::Facing { .. } | ToUi::Chart { .. } | ToUi::Hud { .. } | ToUi::Carries { .. } | ToUi::Sound { .. } | ToUi::Foot { .. } | ToUi::Air { .. } | ToUi::Hum { .. } | ToUi::Songs { .. } | ToUi::Splash { .. } | ToUi::Under { .. } | ToUi::Knock { .. } | ToUi::Swing { .. } | ToUi::Switched { .. } | ToUi::Click(_) | ToUi::Happens { .. } | ToUi::Waves(_) | ToUi::ByEar(_) | ToUi::Ways(_) | ToUi::Clock { .. } | ToUi::Lamps { .. } | ToUi::CourseBest { .. } | ToUi::Bookmark { .. } | ToUi::Things { .. } | ToUi::Answer { .. } | ToUi::Pointed { .. } | ToUi::Placed { .. } | ToUi::Shaped { .. } | ToUi::UndoPlaced | ToUi::RedoPlaced | ToUi::SavePlaced | ToUi::Placing { .. } | ToUi::Hurt { .. } | ToUi::Heart { .. } | ToUi::Thunder { .. } | ToUi::Touch(_) | ToUi::Shard(_) => {}
         }
     }
     if hint(&before) != hint(&held) {
@@ -301,6 +303,8 @@ mod tests {
     fn the_dot_grows_only_before_something_to_use() {
         for (held, want) in [
             (Held { door: Some("shut"), ..default() }, true),
+            (Held { door: Some("robots_rest"), ..default() }, true),
+            (Held { door: Some("robots_fight"), ..default() }, true),
             (Held { lamp: Some("lit"), ..default() }, true),
             (Held { seat: Some("seat"), ..default() }, true),
             (Held { hands: Some("within_reach"), ..default() }, true),
