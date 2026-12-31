@@ -417,9 +417,11 @@ impl PaintedLight {
         self.surface.kind.x
     }
 
-    /// Burning: black, with fire in the cracks.
-    pub fn char_it(&mut self) {
+    /// Burning: black, with fire in the cracks, which goes out after `until` on the clock of the shaders. Told once, in a place of
+    /// the footprints; one more than it is, for 0 is what never goes out.
+    pub fn char_it(&mut self, until: f32) {
         self.surface.kind.x = 10.0;
+        self.surface.prints[3].z = until.rem_euclid(3600.0) + 1.0;
     }
 }
 
@@ -531,6 +533,10 @@ pub struct Unspared(pub bool);
 #[derive(Resource, Default, PartialEq)]
 pub struct Tussocks(pub bool);
 
+/// Whether twilight has all its colours: `rich_sky` in assets/switches.json, told like `Tussocks`.
+#[derive(Resource, Default, PartialEq)]
+pub struct RichSky(pub bool, pub bool);
+
 pub struct PaintedPlugin;
 
 impl Plugin for PaintedPlugin {
@@ -539,12 +545,16 @@ impl Plugin for PaintedPlugin {
             .init_resource::<LandPaint>()
             .init_resource::<Unspared>()
             .init_resource::<Tussocks>()
+            .init_resource::<RichSky>()
             .add_systems(PreStartup, |mut images: ResMut<Assets<Image>>| {
                 _ = images.insert(CORNERS.id(), corners());
                 _ = images.insert(NEARBY.id(), nothing_near());
             })
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
-            .add_systems(Update, (light_skin, |switches: Res<Switches>, mut tussocks: ResMut<Tussocks>| _ = tussocks.set_if_neq(Tussocks(switches.on("far_tussocks")))))
+            .add_systems(Update, (light_skin, |switches: Res<Switches>, mut tussocks: ResMut<Tussocks>, mut rich: ResMut<RichSky>| {
+                tussocks.set_if_neq(Tussocks(switches.on("far_tussocks")));
+                rich.set_if_neq(RichSky(switches.on("rich_sky"), switches.on("low_frost")));
+            }))
             .add_observer(paint_scene);
     }
 }

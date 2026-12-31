@@ -32,6 +32,8 @@ const RISES: f32 = 0.4;
 const PULLS_UP: f32 = 1.75;
 /// Seconds. Nearly three metres from the water to the planks of a dock.
 const CLIMB: f32 = 1.7;
+/// Metres a second at which the way up follows what floats: more than a wave lifts it.
+const FOLLOWS: f32 = 2.5;
 /// Seconds for which a press of Space still counts: under a crest, or in a trough, there is nothing to take hold of yet.
 const WAITS: f32 = 1.6;
 
@@ -76,6 +78,14 @@ pub fn advance(m: &mut Motion, swim: &mut Swim, solids: &Solids, intent: &Player
     let secs = dt.as_secs_f32();
     if let Swim::Climbing { from, clear, to, done } = swim {
         *done = (*done + secs / (CLIMB + 0.4 * from.distance(*clear))).min(1.0);
+        // What floats goes up and down meanwhile, and one arrives where its top is then: not in it, and not above it.
+        let top = to.y - HALF_HEIGHT - 0.03;
+        let over = to.with_y(top + 0.6);
+        if let Some(hit) = solids.query.spatial_query.cast_ray(over.real(), Dir3::NEG_Y, 1.2, true, solids.filter)
+            && hit.distance > 0.01
+        {
+            to.y += (over.y - hit.distance.f32() - top).clamp(-FOLLOWS * secs, FOLLOWS * secs);
+        }
         // Off from under the edge, up, then over it.
         let ease = |t: f32| t.clamp(0.0, 1.0).powi(2) * (3.0 - 2.0 * t.clamp(0.0, 1.0));
         let (off, up, over) = (ease(*done / 0.3), ease((*done - 0.12) / 0.58), ease((*done - 0.6) / 0.4));
