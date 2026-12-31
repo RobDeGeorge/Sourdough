@@ -164,7 +164,7 @@ impl Plugin for LayersPlugin {
                 count.run_if(|counted: Res<Counted>| counted.wanted).after(VisibilitySystems::MarkNewlyHiddenEntitiesInvisible),
             ),
         );
-        #[cfg(feature = "autotest")]
+        #[cfg(all(feature = "autotest", debug_assertions))]
         app.add_systems(Last, unsorted);
     }
 }
@@ -323,8 +323,8 @@ fn count(
     counted.seen[Layer::Lights as usize] = lights.iter().filter(|seen| seen.get()).count() as u32;
 }
 
-/// Whatever stands in the world and belongs to no layer, once for each name: a walk says so aloud.
-#[cfg(feature = "autotest")]
+/// Whatever stands in the world and belongs to no layer, once for each name: a walk says so aloud. Not where speed is measured.
+#[cfg(all(feature = "autotest", debug_assertions))]
 fn unsorted(
     fresh: Query<(Entity, Option<&RenderLayers>), Or<(Added<Mesh3d>, Added<Collider>)>>,
     mut wait: Local<Vec<(Entity, u8)>>,
