@@ -637,6 +637,7 @@ mod tests {
 
     /// `MINDTIDE_OUTSIDE=2.6,40,10,0.1`: the view stands so many metres off, so many degrees round to the right of straight
     /// ahead and so many up, and looks at the body; with 0 metres it stays in the eye and looks so many degrees up instead.
+    /// With less than 0 it is the game's own view, untouched.
     /// Every so many seconds a picture goes to `MINDTIDE_SHOTS`. For pictures only; walks go as ever.
     #[allow(clippy::type_complexity)]
     pub fn from_outside(
@@ -654,7 +655,7 @@ mod tests {
         if far > 0.0 {
             let middle = head.translation - Vec3::Y * 0.75;
             **camera = Transform::from_translation(middle + turn * Vec3::NEG_Z * far).looking_at(middle, Vec3::Y);
-        } else {
+        } else if far == 0.0 {
             camera.rotation = turn;
         }
         taken.1 += time.delta_secs();
