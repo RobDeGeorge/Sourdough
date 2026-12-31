@@ -202,8 +202,8 @@ pub struct Piece {
     was: Vec3,
 }
 
-/// A shape, its paint, and where in her space the shape has its own zero.
-pub type Look = (Handle<Mesh>, Handle<Painted>, Vec3);
+/// A shape, its paint, and how the shape lies in her space.
+pub type Look = (Handle<Mesh>, Handle<Painted>, Transform);
 
 /// Make one ready.
 pub fn make(commands: &mut Commands, looks: Vec<Look>, points: Vec<Vec3>) {
@@ -214,8 +214,8 @@ pub fn make(commands: &mut Commands, looks: Vec<Look>, points: Vec<Vec3>) {
         once(commands, mesh.clone(), paint.clone());
     }
     let piece = commands.spawn(((InArea, Layer::Boats), Name::new("Ship_Piece"), Piece { middle, shape, left: 0.0, was: Vec3::ZERO }, Transform::from_xyz(0.0, NOWHERE, 0.0), Visibility::Hidden)).id();
-    for (mesh, paint, off) in looks {
-        commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), Transform::from_translation(off - middle), NotShadowCaster, ChildOf(piece)));
+    for (mesh, paint, lies) in looks {
+        commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), lies.with_translation(lies.translation - middle), NotShadowCaster, ChildOf(piece)));
     }
 }
 

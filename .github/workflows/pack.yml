@@ -1,10 +1,11 @@
 # Builds the program for players from one version (branches pack/<name>-<commit>) and lays it down for a few days, so that
 # the computer that signs need not build. It is not published: there it is checked against the source, packed and signed.
 # Branches film/<name>-<commit>: the same with the autotest feature, for filming and measuring; never for players.
+# Branches gauge/<name>-<commit>: that and the measure feature, which knows the graphics card's own time for every stage.
 name: pack
 on:
   push:
-    branches: ["pack/**", "film/**"]
+    branches: ["pack/**", "film/**", "gauge/**"]
 permissions:
   contents: read
 env:
@@ -33,14 +34,15 @@ jobs:
       - if: startsWith(github.ref_name, 'pack/')
         shell: bash
         run: time bash scripts/elsewhere.sh --release . "${GITHUB_REF_NAME##*-}" "$RUNNER_TEMP/program"
-      - if: startsWith(github.ref_name, 'film/')
+      - if: startsWith(github.ref_name, 'film/') || startsWith(github.ref_name, 'gauge/')
         shell: bash
         run: |
+          with=autotest; case "$GITHUB_REF_NAME" in gauge/*) with=autotest,measure ;; esac
           to="$RUNNER_TEMP/program"; mkdir "$to"; made=$(bash scripts/elsewhere.sh --number . program)
           export RUSTFLAGS="$(bash scripts/elsewhere.sh --flags)"
-          time cargo build --locked --release --features autotest
+          time cargo build --locked --release --features "$with"
           cp target/release/mindtide "$to/mindtide"
-          printf '%s\n' "commit ${GITHUB_REF_NAME##*-}" "program $made" "features autotest, release: NOT for players" "$(rustc --version)" "on $(uname -n), $(date '+%F %T')" >"$to/what.txt"
+          printf '%s\n' "commit ${GITHUB_REF_NAME##*-}" "program $made" "features $with, release: NOT for players" "$(rustc --version)" "on $(uname -n), $(date '+%F %T')" >"$to/what.txt"
           cd "$to"; sha256sum mindtide what.txt >sums.txt; cat what.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
