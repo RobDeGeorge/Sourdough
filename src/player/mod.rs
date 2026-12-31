@@ -202,9 +202,10 @@ fn move_player(
             let (tall, low) = (motion::body_collider(), motion::low_collider());
             let with = |low_now: bool| Solids { query: &query, shape: if low_now { &low } else { &tall }, filter: &filter };
             // Down from flying, or up from a seat: with the feet in the ground, one is stood on it before anything else.
-            let net = switches.on("back_on_top") && firm.tiled(motion.pos);
+            let net = switches.on("back_on_top") && firm.sheets();
             if net && !std::mem::replace(&mut *on_foot, true)
-                && let Under::Sunk(top) | Under::Below(top) = under::under(&query.spatial_query, &filter, &|e| firm.is_land(e), &motion)
+                && !firm.in_cellar(motion.pos)
+                && let Under::Sunk(top) | Under::Below(top) = under::under(&query.spatial_query, &filter, &firm.ground(motion.pos), &motion)
             {
                 info!("stood on the ground: feet at {:.2}, it is {top:.2} high", motion.feet());
                 *motion = motion.put(motion.feet().with_y(top + 0.05));
@@ -258,7 +259,7 @@ fn move_player(
             };
 
             let feet = motion.feet();
-            let at = if net { under::under(&query.spatial_query, &filter, &|e| firm.is_land(e), &motion) } else { Under::No };
+            let at = if net && !firm.in_cellar(motion.pos) { under::under(&query.spatial_query, &filter, &firm.ground(motion.pos), &motion) } else { Under::No };
             if let Under::Sunk(top) | Under::Below(top) = at {
                 // Straight up out of the ground; from below it, back to where one stood, if that is near.
                 // Not there twice in a row: that place may have sunk under the land itself.

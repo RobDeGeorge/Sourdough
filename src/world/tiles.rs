@@ -35,6 +35,7 @@ use super::heather::Taken;
 use super::herbs::HerbRecipe;
 use super::surf::{Surf, Water};
 use super::water::SeaPaint;
+use super::waiting::{Goes, Waiting, bytes, goes};
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::graphics::{Graphics, Much};
@@ -401,6 +402,8 @@ pub struct Land {
     drawn: HashMap<Square, Entity>,
     solid: HashMap<Square, Entity>,
     grass: HashMap<Square, Meadow>,
+    /// What of it has grown and is not on the graphics card yet.
+    waiting: Waiting,
     /// How thick it was grown: the page "graphics".
     thick: Much,
     grass_paint: GrassPaint,
@@ -444,6 +447,10 @@ struct Meadow {
     parts: Vec<Entity>,
     /// What stood here before somebody chose thinner or thicker plants. It goes once the new is there.
     old: Vec<Entity>,
+    /// Bytes in `left`.
+    held: usize,
+    /// There was no room for it to wait; so far off the first of it would be seen.
+    dropped: Option<f32>,
     /// What the heather on it takes; none until that is known.
     taken: Option<Arc<Taken>>,
     done: bool,
@@ -452,6 +459,9 @@ struct Meadow {
 impl Meadow {
     /// All is there that can be seen of it from so far, and from a little nearer.
     fn enough(&self, away: f32, further: Further) -> bool {
+        if let Some(seen) = self.dropped {
+            return away > further.at(seen) + SOONER;
+        }
         self.done || self.left.as_ref().is_some_and(|left| left.last().is_none_or(|((_, _, _, seen, _), _)| away > further.at(seen.end_margin.end) + SOONER))
     }
 }
@@ -467,6 +477,14 @@ impl Meadow {
         let parts = std::mem::take(&mut self.parts);
         self.old.extend(parts);
         (self.coming, self.beds_done, self.grown, self.left, self.done) = (None, 0, Grown::default(), None, false);
+        (self.held, self.dropped) = (0, None);
+    }
+
+    /// Gives what waits here away; it grows anew if somebody comes near. What stands stays.
+    fn drop_waiting(&mut self) -> Option<Vec<(Piece, Option<Aabb>)>> {
+        let left = self.left.take()?;
+        (self.dropped, self.held) = (left.last().map(|((_, _, _, seen, _), _)| seen.end_margin.end), 0);
+        Some(left)
     }
 }
 
@@ -544,6 +562,10 @@ impl Land {
     }
 }
 
+/// The ground that a place set into the land brought along: a thin sheet too, with the land's own running on up to a metre below.
+#[derive(Component)]
+pub struct OwnGround;
+
 /// Whether there is solid ground somewhere, for whoever is about to be put there. It is laid only
 /// round the player, a piece a frame: after a jump it comes a moment later.
 #[derive(SystemParam)]
@@ -555,6 +577,8 @@ pub struct Firm<'w, 's> {
     raws: Res<'w, Assets<Raw>>,
     parents: Query<'w, 's, &'static ChildOf>,
     grounds: Query<'w, 's, (), With<Heights>>,
+    owns: Query<'w, 's, (), With<OwnGround>>,
+    cellars: Query<'w, 's, &'static GlobalTransform, With<super::cellar::Cellar>>,
 }
 
 impl Firm<'_, '_> {
@@ -564,9 +588,21 @@ impl Firm<'_, '_> {
         self.land.is_some() && self.area.as_ref().is_some_and(|area| !on_own_ground(at, area.def.own_ground))
     }
 
-    /// Whether something solid is a piece of that land.
-    pub fn is_land(&self, part: Entity) -> bool {
-        self.parents.get(part).is_ok_and(|p| self.grounds.contains(p.parent()))
+    /// Whether land is laid in thin sheets here at all, so that somebody can come under it.
+    pub fn sheets(&self) -> bool {
+        self.land.is_some()
+    }
+
+    /// Whether somebody is where one belongs under the ground, with the open shaft overhead.
+    pub fn in_cellar(&self, at: Vec3) -> bool {
+        self.cellars.iter().any(|c| super::cellar::rooms(c.affine().inverse().transform_point3(at)))
+    }
+
+    /// Says whether something solid is the ground one walks on about there, and not the sheet that runs on below it: where a place
+    /// brought its own ground only that counts, or whoever fell through it onto the land's would seem to stand (30 December).
+    pub fn ground(&self, at: Vec3) -> impl Fn(Entity) -> bool + '_ {
+        let own = self.area.as_ref().is_some_and(|area| on_own_ground(at, area.def.own_ground));
+        move |part| self.owns.contains(part) || !own && self.parents.get(part).is_ok_and(|p| self.grounds.contains(p.parent()))
     }
 
     /// Always, where land is not in tiles, and on ground that the place set into it brought along.
@@ -663,6 +699,7 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         drawn: default(),
         solid: default(),
         grass: default(),
+        waiting: default(),
         thick: Much::Usual,
         grass_paint: GrassPaint::new(&area, &mut painted, &switches),
         early: switches.on("early_meadows"),
@@ -910,6 +947,7 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
     let lead = whole.lead * if early { 1.5 } else { 1.0 };
     let ahead = at + lead;
     let mut meadows = std::mem::take(&mut whole.grass);
+    let mut waiting = std::mem::take(&mut whole.waiting);
     let thick = graphics.map_or(Much::Usual, |g| g.plants());
     if std::mem::replace(&mut whole.thick, thick) != thick {
         meadows.values_mut().for_each(Meadow::anew);
@@ -920,7 +958,10 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
     let soon = |s: &Square| s.away(ahead, *origin).hypot(land.high(plan, &raws, at, *s));
     let reach = further.at(GRASS);
     meadows.retain(|s, meadow| {
-        let keep = away(s).min(soon(s)) < reach * 1.3;
+        let far = away(s).min(soon(s));
+        // Begun for a place that lies behind by now: nobody waits for it any more.
+        let left_behind = meadow.coming.is_some() && meadow.parts.is_empty() && meadow.old.is_empty() && far > reach && soon(s) > away(s);
+        let keep = far < reach * 1.3 && !left_behind;
         if !keep {
             meadow.parts.drain(..).for_each(|part| commands.entity(part).despawn());
         }
@@ -944,11 +985,28 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
     for meadow in meadows.values_mut() {
         if let Some(pieces) = meadow.coming.as_mut().and_then(check_ready) {
             meadow.coming = None;
+            meadow.held = pieces.iter().map(|((mesh, ..), _)| bytes(mesh)).sum();
+            waiting.came(meadow.held);
             meadow.left = Some(pieces);
             meadow.beds_done = (SMALLEST as usize / BED).pow(2);
         }
     }
     let mut coming = meadows.values().filter(|m| m.coming.is_some()).count();
+    waiting.count(meadows.values().map(|m| m.held).sum(), coming);
+    // Too much of it: what lies furthest behind goes for good, one square a picture, and the rest to the card before its time.
+    let mut crowd: Vec<Square> = vec![];
+    if waiting.crowded() {
+        crowd.extend(meadows.iter().filter(|(s, m)| m.waits() && m.enough(first(s), *further)).map(|(s, _)| *s));
+        crowd.sort_by(|a, b| first(a).total_cmp(&first(b)));
+        if let Some(behind) = crowd.iter().rposition(|s| goes(away(s), soon(s)) == Goes::ForGood)
+            && let Some(meadow) = meadows.get_mut(&crowd.remove(behind))
+        {
+            waiting.held = waiting.held.saturating_sub(meadow.held);
+            let left = meadow.drop_waiting();
+            // Hundreds of lists: not while the picture waits.
+            AsyncComputeTaskPool::get().spawn(async move { drop(left) }).detach();
+        }
+    }
     let mut handed = 0;
     let began = bevy::platform::time::Instant::now();
     // Once this frame has handed over enough, the rest may still begin to grow.
@@ -964,7 +1022,11 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
     let unseen = unseen(&state);
     let (at_once, per_frame) = if unseen { (MEADOWS_AT_ONCE * MORE_UNSEEN, PER_FRAME_UNSEEN) } else { (MEADOWS_AT_ONCE, PER_FRAME) };
     let portion = if unseen { HANDED * MORE_UNSEEN } else if idle { HANDED / 8 } else if early { HANDED } else { super::grove::HANDED };
-    'all: for (least, s) in [long, 0.0].into_iter().flat_map(|least| near.iter().map(move |s| (least, *s))) {
+    let wanted = [long, 0.0].into_iter().flat_map(|least| near.iter().map(move |s| (least, *s, false)));
+    'all: for (least, s, early_out) in wanted.chain(crowd.iter().map(|s| (0.0, *s, true))) {
+        if early_out && (full || !waiting.crowded()) {
+            break;
+        }
         if full && (one_thread || coming >= at_once || meadows.get(&s).is_some_and(|m| m.coming.is_some() || m.left.is_some())) {
             continue;
         }
@@ -981,8 +1043,11 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
             meadow.taken = Some(Arc::new(taken.and(tent.map(|(at, wide)| (at + corner, wide)))));
         }
         let taken = meadow.taken.clone().unwrap_or_default();
+        if meadow.dropped.is_some() {
+            meadow.anew();
+        }
         if !one_thread && meadow.left.is_none() {
-            if meadow.coming.is_none() && coming < at_once && let Some(kept) = land.keep(plan, &raws, s) {
+            if meadow.coming.is_none() && coming < at_once && waiting.room() && let Some(kept) = land.keep(plan, &raws, s) {
                 let (patch, own, floors, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s, land.shaft), Floors::of(&area.def), land.grass_paint.clone(), so_thick(thick, &area.recipes.grass, &area.recipes.herbs));
                 meadow.coming = Some(if unseen { &*EARLY_HANDS } else if early { &*MEADOW_HANDS } else { AsyncComputeTaskPool::get() }.spawn(async move {
                     let mut grown = Grown::default();
@@ -990,11 +1055,12 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
                     in_line(grown.pieces(&paint).map(|piece| { let size = piece.0.get_aabb(); (piece, size) }))
                 }));
                 coming += 1;
+                waiting.coming = coming;
             }
             continue;
         }
-        let near = if idle { 0.0 } else { away(&s).min(soon(&s)).max(least) };
-        while !meadow.enough(near, *further) {
+        let near = if idle || early_out { 0.0 } else { away(&s).min(soon(&s)).max(least) };
+        while !meadow.enough(near, *further) && (!early_out || waiting.crowded()) {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
                 sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, plan, s, land.shaft), Floors::of(&area.def), &so_thick(thick, &area.recipes.grass, &area.recipes.herbs), &land.grass_paint, &taken, &mut meadow.grown);
@@ -1005,6 +1071,9 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
                 match left.pop() {
                     Some(((mesh, paint, at, seen, close), size)) => {
                         handed += mesh.count_vertices();
+                        let size_held = bytes(&mesh).min(meadow.held);
+                        meadow.held -= size_held;
+                        waiting.held = waiting.held.saturating_sub(size_held);
                         // From the numbers of patterns to here.
                         let off = origin.here(s.least()) - frame(s.least());
                         // Only what one would see spring up; what comes in time stands at once, or a flyer is past before it is up.
@@ -1031,7 +1100,9 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
             }
         }
     }
+    waiting.tell("grass");
     whole.grass = meadows;
+    whole.waiting = waiting;
 }
 
 /// A piece of meadow on its way up, and how much of the way it has gone.
