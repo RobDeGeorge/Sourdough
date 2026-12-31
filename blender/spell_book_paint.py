@@ -144,9 +144,19 @@ def wood(w, h):
     bend = (clouds(w, h, 3, (2.5, 1)) - 0.5) * 0.16
     rings = np.sin((y + bend) * 150 + 5 * clouds(w, h, 4, (4, 1))) * 0.5 + 0.5
     fibre = np.asarray(Image.fromarray(rng.random((h, 40)).astype("f4")).resize((w, h), Image.BICUBIC))
-    pores = soft(0.80, 0.97, np.asarray(Image.fromarray(rng.random((h, 200)).astype("f4")).resize((w, h), Image.BICUBIC)))
+    # Pores: single strokes, each of its own length and strength, thin at both ends, and more of them in some rings than in others.
+    pores, many = np.zeros((h, w)), clouds(w, h, 5, (6, 1))
+    for _ in range(1500):
+        x0, y0 = rng.integers(0, w), rng.integers(0, h)
+        if rng.random() > soft(0.40, 0.68, many[y0, x0]):
+            continue
+        long = int(np.clip(rng.lognormal(2.7, 0.7), 5, 90))
+        at = np.arange(x0, min(x0 + long, w))
+        row = np.clip(y0 + np.round((at - x0) * rng.normal(0, 0.012)).astype(int), 0, h - 1)
+        dark = rng.uniform(0.25, 0.9) * np.sin((at - x0 + 0.5) / long * np.pi) ** 0.6
+        pores[row, at] = np.maximum(pores[row, at], dark)
     c = np.array([0.43, 0.265, 0.135]) * (0.62 + 0.26 * rings + 0.24 * fibre)[..., None]
-    c *= (1 - 0.45 * pores)[..., None]
+    c *= (1 - 0.36 * pores)[..., None]
     return c * (0.80 + 0.34 * clouds(w, h, 4))[..., None]
 
 
