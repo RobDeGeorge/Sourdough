@@ -9,10 +9,10 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::asset::{AssetLoader, LoadContext, io::Reader};
 use bevy::prelude::*;
+use half::f16;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::marker::PhantomData;
-use std::sync::OnceLock;
 
 use crate::messages::{ToGame, ToUi};
 use crate::recipes::{RecipeFile, RecipeHandles, Recipes};
@@ -288,9 +288,6 @@ pub struct Layout {
     /// How far each lamp's light gets, every way: blender/lib/reach.py.
     #[serde(default)]
     pub reach: String,
-    /// `Layout::lowest`, once it was asked for.
-    #[serde(skip)]
-    lowest: OnceLock<Vec<f32>>,
 }
 
 /// A plain shape to be solid as, instead of what is drawn.
@@ -309,26 +306,6 @@ impl Shell {
 }
 
 impl Layout {
-    /// How far the light of a lamp gets in each `direction`, in metres; the first lamps are the beacons.
-    pub fn reach_of(&self, lamp: usize) -> Vec<f32> {
-        let bytes = unpack_base64(&self.reach);
-        let its = bytes.chunks_exact(LAMP_SIDE * LAMP_SIDE * 2).nth(lamp).unwrap_or_default();
-        its.chunks_exact(2).map(|two| u16::from_be_bytes([two[0], two[1]]) as f32 / 65535.0 * FARTHEST).collect()
-    }
-
-    /// How far down the light of each beacon gets, in metres below it, before something stands in it or it ends. With what
-    /// `reaches` in painted.wesl allows: on slanted ground a quarter of the way more, and the next direction's light.
-    pub fn lowest(&self) -> &[f32] {
-        self.lowest.get_or_init(|| {
-            let deep = |lamp| {
-                let ways = self.reach_of(lamp).into_iter().enumerate();
-                ways.map(|(k, far)| (far * 1.3 + 0.2).min(BEACON_REACH) * (0.05 - direction(k).y)).fold(0.0, f32::max)
-            };
-            // Without the table nothing is known: then it may get anywhere.
-            (0..self.beacons.len()).map(|lamp| if self.reach.is_empty() { f32::MAX } else { deep(lamp) }).collect()
-        })
-    }
-
     /// The pieces this object is solid as, if that is not what is drawn.
     pub fn shell_of(&self, name: &str) -> Option<&[Shell]> {
         self.shells.get(self.solid_as.get(name)?).map(Vec::as_slice)
@@ -485,42 +462,63 @@ pub struct CurrentArea {
     pub lamp_map: Handle<Image>,
 }
 
-/// How far the great lamp lights things, in metres.
-pub const BEACON_REACH: f32 = 36.0;
-
-/// Metres that a full 16 bits of the lamps' map stand for: `FARTHEST` in reach.py.
-pub const FARTHEST: f32 = 40.0;
-
-/// Which way direction `k` of a lamp's square goes: `directions` in reach.py.
-pub fn direction(k: usize) -> Vec3 {
-    let side = LAMP_SIDE as f32;
-    let a = ((k % LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
-    let b = ((k / LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
-    let down = 1.0 - a.abs() - b.abs();
-    let sign = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
-    let (x, z) = if down < 0.0 { ((1.0 - b.abs()) * sign(a), (1.0 - a.abs()) * sign(b)) } else { (a, b) };
-    Vec3::new(x, -down, z).normalize()
-}
-
 /// Directions to a side of one lamp's square, and squares to a row.
 pub const LAMP_SIDE: usize = 96;
 pub const LAMPS_WIDE: usize = 4;
 pub const LAMPS_TALL: usize = 6;
 
+/// Metres that a full 16 bits of it stand for: `FARTHEST` in reach.py.
+pub const FARTHEST: f32 = 40.0;
+/// Bytes to a direction in the picture: four distances.
+const BY_FOURS: usize = 8;
+
+/// One lamp's square as the shader wants it, from its distances, two bytes each: at every direction, in metres, those of itself, the
+/// next, the one below and the one below the next. `reaches` in painted.wesl asks for these four at once, and so reads once.
+pub fn by_fours(found: &[u8]) -> Vec<u8> {
+    let last = LAMP_SIDE - 1;
+    let far = |x: usize, y: usize| {
+        let at = (y.min(last) * LAMP_SIDE + x.min(last)) * 2;
+        found.get(at..at + 2).map_or(FARTHEST, |two| u16::from_be_bytes([two[0], two[1]]) as f32 / 65535.0 * FARTHEST)
+    };
+    (0..LAMP_SIDE * LAMP_SIDE)
+        .map(|k| (k % LAMP_SIDE, k / LAMP_SIDE))
+        .flat_map(|(x, y)| [far(x, y), far(x + 1, y), far(x, y + 1), far(x + 1, y + 1)])
+        .flat_map(|metres| f16::from_f32(metres).to_le_bytes())
+        .collect()
+}
+
+/// Which bytes of the picture are line `y` of a lamp's square.
+fn line_of(lamp: usize, y: usize) -> std::ops::Range<usize> {
+    let (across, down) = (lamp % LAMPS_WIDE * LAMP_SIDE, lamp / LAMPS_WIDE * LAMP_SIDE);
+    let start = ((down + y) * LAMP_SIDE * LAMPS_WIDE + across) * BY_FOURS;
+    start..start + LAMP_SIDE * BY_FOURS
+}
+
+/// Whether the picture has just this for a lamp already.
+pub fn has_square(dots: &[u8], lamp: usize, square: &[u8]) -> bool {
+    square.chunks_exact(LAMP_SIDE * BY_FOURS).enumerate().all(|(y, row)| dots.get(line_of(lamp, y)) == Some(row))
+}
+
+pub fn lay_square(dots: &mut [u8], lamp: usize, square: &[u8]) {
+    for (y, row) in square.chunks_exact(LAMP_SIDE * BY_FOURS).enumerate() {
+        if let Some(place) = dots.get_mut(line_of(lamp, y)) {
+            place.copy_from_slice(row);
+        }
+    }
+}
+
 fn lamp_map(reach: &str) -> Image {
     let bytes = unpack_base64(reach);
     let side = LAMP_SIDE * LAMPS_WIDE;
     let tall = LAMP_SIDE * LAMPS_TALL;
-    let mut dots = vec![255u8; side * tall * 2];
-    let row = LAMP_SIDE * 2;
-    for (i, line) in bytes.chunks_exact(row).enumerate().take(LAMP_SIDE * LAMPS_WIDE * LAMPS_TALL) {
-        let (lamp, y) = (i / LAMP_SIDE, i % LAMP_SIDE);
-        let at = ((lamp / LAMPS_WIDE * LAMP_SIDE + y) * side + lamp % LAMPS_WIDE * LAMP_SIDE) * 2;
-        dots[at..at + row].copy_from_slice(line);
+    // Where nothing is known, light gets all the way.
+    let mut dots = f16::from_f32(FARTHEST).to_le_bytes().repeat(side * tall * 4);
+    for (lamp, found) in bytes.chunks_exact(LAMP_SIDE * LAMP_SIDE * 2).enumerate().take(LAMPS_WIDE * LAMPS_TALL) {
+        lay_square(&mut dots, lamp, &by_fours(found));
     }
     let size = Extent3d { width: side as u32, height: tall as u32, depth_or_array_layers: 1 };
     // Kept in memory too: `hand_lamp.rs` writes the square of a lamp that moved.
-    Image::new(size, TextureDimension::D2, dots, TextureFormat::Rg8Unorm, RenderAssetUsages::all())
+    Image::new(size, TextureDimension::D2, dots, TextureFormat::Rgba16Float, RenderAssetUsages::all())
 }
 
 fn unpack_base64(text: &str) -> Vec<u8> {
@@ -548,6 +546,28 @@ fn unpack_base64(text: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lamps_distances_lie_by_fours() {
+        // Told by where it is: x + 100 y, of 65535.
+        let found: Vec<u8> = (0..LAMP_SIDE * LAMP_SIDE).flat_map(|k| ((k % LAMP_SIDE + k / LAMP_SIDE * 100) as u16).to_be_bytes()).collect();
+        let square = by_fours(&found);
+        let mut dots = vec![0; LAMP_SIDE * LAMPS_WIDE * LAMP_SIDE * LAMPS_TALL * BY_FOURS];
+        assert!(!has_square(&dots, 6, &square));
+        lay_square(&mut dots, 6, &square);
+        assert!(has_square(&dots, 6, &square) && !has_square(&dots, 5, &square) && !has_square(&dots, 7, &square));
+        let read = |x: usize, y: usize| {
+            // Where the shader looks: lamp 6 is the third of the second row.
+            let at = ((LAMP_SIDE + y) * LAMP_SIDE * LAMPS_WIDE + 2 * LAMP_SIDE + x) * BY_FOURS;
+            [0, 2, 4, 6].map(|i| f16::from_le_bytes([dots[at + i], dots[at + i + 1]]).to_f32())
+        };
+        let want = |x: usize, y: usize| (x + y * 100) as f32 / 65535.0 * FARTHEST;
+        for (x, y, four) in [(3, 5, [(3, 5), (4, 5), (3, 6), (4, 6)]), (95, 95, [(95, 95); 4]), (95, 0, [(95, 0), (95, 0), (95, 1), (95, 1)])] {
+            for (got, (x, y)) in read(x, y).into_iter().zip(four) {
+                assert!((got - want(x, y)).abs() < 0.01, "{got} at {x} {y}, not {}", want(x, y));
+            }
+        }
+    }
 
     #[test]
     fn what_was_left_in_the_cove_is_found_on_the_island() {
