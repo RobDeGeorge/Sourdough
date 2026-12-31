@@ -109,7 +109,7 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
     for event in events {
         match *event {
             ToUi::Sound { what, gain, way } => say(Say::Play(what, gain, way)),
-            ToUi::Foot { what, gain, way, speed, landed, wet } => say(Say::Foot(Foot { what, gain, way, speed, landed, wet })),
+            ToUi::Foot { what, gain, way, speed, landed, wet, part } => say(Say::Foot(Foot { what, gain, way, speed, landed, wet, part })),
             ToUi::Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors, rain, roof, wave_due, wave, gale } => {
                 say(Say::Air(Air { facing, sea, sea_way, sea_wide, fall, fall_way, brook, brook_way, brook_wide, fire, fire_way, pan, wind, grass, crickets, indoors, rain, roof, wave_due, wave, gale }));
             }

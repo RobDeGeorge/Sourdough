@@ -20,7 +20,6 @@ use crate::interaction::{Claimed, Noticing};
 use crate::messages::ToUi;
 use crate::player::motion::{HALF_HEIGHT, Motion};
 use crate::player::{CameraSystems, EYE_HEIGHT, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
-use crate::state::AppState;
 use crate::switches::{Switch, Switches, switched_on};
 
 /// The rider's eyes, and the grips of the handlebar, in her own space.
@@ -56,6 +55,30 @@ struct Skimmer {
     outside: bool,
     shaken: f32,
     puff: f32,
+    /// For how many ticks nothing of her has moved.
+    quiet: u32,
+}
+
+/// So many ticks after she has come to rest she sleeps: until then the handlebar and the glow of her engine have come to rest too.
+const QUIET: u32 = 192;
+/// Asleep she still looks every so many ticks whether the ground is where it was, or the sea has come to her.
+const LOOKS: u32 = 32;
+
+impl Skimmer {
+    /// A tick is over; `was` is how she stood before it.
+    fn rests(&mut self, was: &Sledge, wet: bool) {
+        let s = &self.sledge;
+        let turned = [s.heading - was.heading, s.nose - was.nose, s.roll - was.roll].iter().any(|t| t.abs() > 1e-4);
+        let moves = self.ridden || wet || turned || s.power > 0.0 || s.pressed > 0.0 || s.vel.length() > 0.01 || s.pos.distance(was.pos) > 2e-4;
+        self.quiet = if moves { 0 } else { self.quiet.saturating_add(1) };
+    }
+}
+
+/// She is ridden, or not yet at rest, or the middle of the numbers has moved.
+fn awake(hers: Query<&Skimmer>, mut shifts: MessageReader<super::origin::Shifted>, mut ticks: Local<u32>) -> bool {
+    *ticks = ticks.wrapping_add(1);
+    let shifted = shifts.read().count() > 0;
+    hers.iter().any(|her| shifted || her.ridden || her.quiet < QUIET || ticks.is_multiple_of(LOOKS))
 }
 
 /// Where her engine blows from, and how wide.
@@ -101,9 +124,9 @@ impl Plugin for SkimmerPlugin {
                 change_view.before(ship::outlook),
                 view.after(ship::outlook).before(CameraSystems),
             )
-                .run_if(in_state(AppState::Playing)),
+                .in_set(crate::state::Playing),
         )
-        .add_systems(FixedUpdate, ride.after(MoveSystems).run_if(in_state(AppState::Playing)));
+        .add_systems(FixedUpdate, ride.after(MoveSystems).in_set(crate::state::Playing).run_if(awake));
     }
 }
 
@@ -143,7 +166,7 @@ fn launch(
             (InArea, Layer::Boats),
             Name::new("Skimmer"),
             Switch::new("skimmer"),
-            Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, outside: true, shaken: 0.0, puff: 0.0 },
+            Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, outside: true, shaken: 0.0, puff: 0.0, quiet: 0 },
             Transform::from_translation(place).with_rotation(Quat::from_rotation_y(heading)),
             Visibility::default(),
             RigidBody::Kinematic,
@@ -311,7 +334,7 @@ fn ride(
             // Brakes first, then the engine goes off.
             Ride { gas: if her.ridden && her.sledge.vel.with_y(0.0).length() > 1.0 { -1.0 } else { 0.0 }, on: her.ridden && her.sledge.vel.with_y(0.0).length() > 4.0, ..default() }
         };
-        let mut wet = 0;
+        let (was, mut wet) = (her.sledge, 0);
         let under = her.sledge.springs(dt).map(|p| {
             let from = p + Vec3::Y * 1.3;
             let ground = space.cast_ray(from, Dir3::NEG_Y, 80.0, true, &filter).map_or(p.y - 40.0, |h| from.y - h.distance);
@@ -391,6 +414,7 @@ fn ride(
         }
         at.translation = her.sledge.pos;
         at.rotation = turn;
+        her.rests(&was, wet > 0);
         for mut bar in &mut bars {
             let to = Quat::from_rotation_y(-0.45 * go.turn);
             bar.rotation = bar.rotation.slerp(to, 1.0 - (-10.0 * dt).exp());
@@ -519,6 +543,53 @@ mod tests {
         // White water comes from 4.5 on (`ripples.rs`): none where she only hovers, much under way.
         assert!(wake(Vec3::ZERO, Vec3::X, 1.0).iter().all(|p| p.2.length() < 4.5));
         assert!(wake(Vec3::NEG_Z * 12.0, Vec3::X, 1.0).iter().all(|p| p.2.length() > 4.5));
+    }
+
+    fn her(sledge: Sledge) -> Skimmer {
+        Skimmer { sledge, home: (Vec3::ZERO, 0.0), ridden: false, leaving: false, outside: true, shaken: 0.0, puff: 0.0, quiet: 0 }
+    }
+
+    /// Set down a hand too high, on the level and on a slope: some seconds later she sleeps.
+    #[test]
+    fn left_alone_she_comes_to_rest() {
+        let dt = 1.0 / 64.0;
+        for slope in [0.0, 0.08, 0.25] {
+            let mut her = her(Sledge::resting(Vec3::Y * 0.2, 0.7));
+            for _ in 0..64 * 12 {
+                let was = her.sledge;
+                let under = was.springs(dt).map(|p| p.x * slope);
+                her.sledge.step(&Feel::default(), Ride::default(), under, false, dt);
+                her.rests(&was, false);
+            }
+            assert!(her.quiet >= QUIET, "slope {slope}: {} ticks quiet, {:?}", her.quiet, her.sledge);
+            let was = her.sledge;
+            her.rests(&was, true);
+            assert_eq!(her.quiet, 0, "in the water she bobs");
+        }
+    }
+
+    #[test]
+    fn asleep_she_wakes_when_she_must() {
+        #[derive(Resource, Default)]
+        struct Ran(u32);
+        let mut app = App::new();
+        app.add_message::<super::super::origin::Shifted>().init_resource::<Ran>().add_systems(Update, (|mut ran: ResMut<Ran>| ran.0 += 1).run_if(awake));
+        let ran = |app: &mut App, ticks: u32| {
+            app.world_mut().resource_mut::<Ran>().0 = 0;
+            (0..ticks).for_each(|_| app.update());
+            app.world().resource::<Ran>().0
+        };
+        assert_eq!(ran(&mut app, 100), 0, "there is no Skimmer");
+        let it = app.world_mut().spawn(her(Sledge::resting(Vec3::ZERO, 0.0))).id();
+        assert_eq!(ran(&mut app, 10), 10, "not yet at rest");
+        app.world_mut().get_mut::<Skimmer>(it).unwrap().quiet = QUIET;
+        assert_eq!(ran(&mut app, 2 * LOOKS), 2, "she looks now and then");
+        // Right after a look there is none for a while: what wakes her now is the message, and the rider.
+        while ran(&mut app, 1) == 0 {}
+        app.world_mut().write_message(super::super::origin::Shifted(Vec3::X));
+        assert_eq!(ran(&mut app, 4), 1);
+        app.world_mut().get_mut::<Skimmer>(it).unwrap().ridden = true;
+        assert_eq!(ran(&mut app, 4), 4);
     }
 
     #[test]

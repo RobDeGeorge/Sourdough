@@ -8,9 +8,11 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::in_hand::{Carried, Holds, Place, pieces};
+use super::loose::{Grasp, Hands, Loose};
 use super::painted::Painted;
 use crate::world::layers::Layer;
-use crate::player::PlayerCamera;
+use crate::player::outside::Outside;
+use crate::player::{PlayerCamera, PlayerIntent};
 use crate::area::{CurrentArea, InArea};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -109,11 +111,11 @@ pub struct GlovesPlugin;
 
 impl Plugin for GlovesPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Wrists>().add_systems(OnEnter(AppState::Building), send_for).add_systems(
+        app.init_resource::<super::apart::Apart>().init_resource::<Wrists>().add_systems(OnEnter(AppState::Building), send_for).add_systems(
             Update,
             (
                 set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)),
-                (put_on.run_if(resource_exists::<Pairs>), second, open, show.in_set(Wears), sleeves).chain().after(Holds).run_if(in_state(AppState::Playing)),
+                (super::apart::keep, put_on.run_if(resource_exists::<Pairs>), second, open, (show, lifts).chain().in_set(Wears), sleeves).chain().after(Holds).in_set(crate::state::Playing),
             ),
         );
     }
@@ -261,6 +263,22 @@ fn show(
     if let Some((_, glass)) = things.iter().find(|(t, _)| t.name == super::hop::NAME && t.place == Place::Hand) {
         *wrists = Wrists([wrists.0[0], Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075))], [false, true]);
     }
+}
+
+/// Seen from outside the arms go to what is carried without a glove: a milkshake, the lantern, a crate. Out of one's own eyes nothing
+/// of it is seen, as before.
+fn lifts(
+    (outside, switches, hands): (Res<Outside>, Res<Switches>, Res<Hands>),
+    intent: Res<PlayerIntent>,
+    things: Query<(&Loose, Option<&Grasp>, &Transform)>,
+    mut wrists: ResMut<Wrists>,
+) {
+    if outside.off == 0.0 || !switches.on("arms_lift") || wrists.0 != [None; 2] {
+        return;
+    }
+    let Some((thing, grasp, at)) = hands.0.and_then(|h| things.get(h).ok()) else { return };
+    let to = thing.wrists(at, grasp.copied().unwrap_or_default(), intent.look());
+    *wrists = Wrists(to, to.map(|w| w.is_some()));
 }
 
 /// With arms of one's own the gloves need no sleeves.
