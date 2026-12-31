@@ -55,6 +55,7 @@ use crate::state::PanelOpen;
 use crate::switches::Switches;
 use crate::world::offscreen::Picture;
 pub use build::made_folder;
+pub use keep::NextStart;
 pub use skin::from_afar;
 use here::{Seen, look};
 use curtain::Drawn;
