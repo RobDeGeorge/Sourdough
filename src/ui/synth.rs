@@ -63,6 +63,12 @@ pub struct Engine {
     pub boost: bool,
     /// So much louder the burner is than it came, one for twice.
     pub louder: f32,
+    /// The same for her weight, what one hears below 200 Hz.
+    pub deep: f32,
+    /// How fast she rolls, -1 to 1.
+    pub roll: f32,
+    /// She dives.
+    pub under: bool,
 }
 
 struct Dice(Cell<u32>);
@@ -1369,6 +1375,14 @@ impl<C: BaseAudioContext> Synth<C> {
             return nature.happens(what, loud, off, times(&self.told, what));
         }
         self.play(what, old.0, old.1);
+    }
+
+    /// Without the bench a tree is only knocked over: `Knock` says that.
+    pub fn tree(&mut self, what: &str, turns: [f32; 3], off: Way) {
+        let (times, now) = (times(&self.told, what), self.now);
+        if let Some(nature) = &mut self.nature {
+            nature.bench_tree(what, turns, off, times, now);
+        }
     }
 
     pub fn splash(&mut self, strength: f32, off: Way) {
