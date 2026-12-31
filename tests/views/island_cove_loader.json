@@ -1,0 +1,203 @@
+[
+ {
+  "name": "1-first-1m",
+  "beside": "mara",
+  "pos": [
+   0,
+   1.64,
+   -1.0
+  ],
+  "target": [
+   0,
+   1.5,
+   -0.05
+  ],
+  "hour": 12.5,
+  "feels": [
+   "rest",
+   1.0
+  ],
+  "film": 5.0,
+  "a_second": 6.0
+ },
+ {
+  "name": "2-3m",
+  "beside": "mara",
+  "pos": [
+   0,
+   1.64,
+   -3.0
+  ],
+  "target": [
+   0,
+   1.5,
+   -0.05
+  ],
+  "hour": 12.5,
+  "feels": [
+   "rest",
+   1.0
+  ],
+  "film": 5.0,
+  "a_second": 6.0
+ },
+ {
+  "name": "3-1m",
+  "beside": "mara",
+  "pos": [
+   0,
+   1.64,
+   -1.0
+  ],
+  "target": [
+   0,
+   1.5,
+   -0.05
+  ],
+  "hour": 12.5,
+  "feels": [
+   "rest",
+   1.0
+  ],
+  "film": 5.0,
+  "a_second": 6.0
+ },
+ {
+  "name": "4-8m",
+  "beside": "mara",
+  "pos": [
+   0,
+   1.64,
+   -8.0
+  ],
+  "target": [
+   0,
+   1.5,
+   -0.05
+  ],
+  "hour": 12.5,
+  "feels": [
+   "rest",
+   1.0
+  ],
+  "film": 5.0,
+  "a_second": 6.0
+ },
+ {
+  "name": "5-15m",
+  "beside": "mara",
+  "pos": [
+   0,
+   1.64,
+   -15.0
+  ],
+  "target": [
+   0,
+   1.5,
+   -0.05
+  ],
+  "hour": 12.5,
+  "feels": [
+   "rest",
+   1.0
+  ],
+  "film": 5.0,
+  "a_second": 6.0
+ },
+ {
+  "name": "6-run-40m",
+  "beside": "mara",
+  "pos": [
+   0,
+   1.64,
+   -40.0
+  ],
+  "target": [
+   0,
+   1.5,
+   -0.05
+  ],
+  "hour": 12.5,
+  "feels": [
+   "rest",
+   1.0
+  ],
+  "film": 4.0,
+  "a_second": 15.0,
+  "glide": [
+   [
+    0,
+    1.64,
+    -1.2
+   ],
+   [
+    0,
+    1.5,
+    -0.05
+   ]
+  ]
+ },
+ {
+  "name": "7-smile-1m",
+  "beside": "mara",
+  "pos": [
+   0,
+   1.64,
+   -1.0
+  ],
+  "target": [
+   0,
+   1.5,
+   -0.05
+  ],
+  "hour": 12.5,
+  "feels": [
+   "smile",
+   1.0
+  ],
+  "film": 5.0,
+  "a_second": 6.0
+ },
+ {
+  "name": "8-smile-2m",
+  "beside": "mara",
+  "pos": [
+   0,
+   1.64,
+   -2.0
+  ],
+  "target": [
+   0,
+   1.5,
+   -0.05
+  ],
+  "hour": 12.5,
+  "feels": [
+   "smile",
+   1.0
+  ],
+  "film": 5.0,
+  "a_second": 6.0
+ },
+ {
+  "name": "9-lids",
+  "beside": "mara",
+  "pos": [
+   0,
+   1.64,
+   -0.6
+  ],
+  "target": [
+   0,
+   1.5,
+   -0.05
+  ],
+  "hour": 12.5,
+  "feels": [
+   "rest",
+   1.0
+  ],
+  "film": 8.0,
+  "a_second": 30.0
+ }
+]

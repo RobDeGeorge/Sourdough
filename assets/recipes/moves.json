@@ -1,5 +1,5 @@
 {
-  "_about": "Sliding, vaulting and pulling oneself up, for whoever sprints. Change a number and load the area again. What each one does: MovesRecipe in src/player/moves.rs.",
+  "_about": "How one moves: walking, running, jumping, sliding, vaulting and pulling oneself up. Change a number and load the area again. What each one does: MovesRecipe in src/player/moves.rs.",
   "slide_from": 6,
   "slide_to": 3,
   "slide_push": 2,
@@ -22,5 +22,20 @@
   "wall_fall": 3.6,
   "wall_off": 4.6,
   "wall_up": 5.2,
-  "second": 5
+  "second": 5,
+  "late": 0.12,
+  "early": 0.15,
+  "walk": 4.6,
+  "run": 8.4,
+  "crouched": 2,
+  "jump": 5.4,
+  "gravity": 14.5,
+  "hangs": 1,
+  "hangs_under": 1,
+  "grips": 45,
+  "steers": 9,
+  "hands": 2,
+  "sidles": 0.8,
+  "pulls": 0.6,
+  "head_rounds": 0.16
 }
