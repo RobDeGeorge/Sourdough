@@ -106,6 +106,7 @@ mod kept {
             "ui/desktop/studio.rs",
             "ui/desktop/whole.rs",
             "world/bed.rs",
+            "world/big_tent.rs",
             "world/bones.rs",
             "world/hand_lamp.rs",
             "world/mirror.rs",
