@@ -1,0 +1,60 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "meadow",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    6.4,
+    80
+   ],
+   "hour": 13,
+   "weather": "clear",
+   "film": 5.0,
+   "a_second": 10,
+   "on_foot": true,
+   "goes": [
+    [
+     0.5,
+     [
+      0.0,
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "clearing",
+   "pos": [
+    -59.7,
+    20,
+    67.9
+   ],
+   "target": [
+    -80,
+    13,
+    75
+   ],
+   "hour": 13,
+   "weather": "clear",
+   "film": 5.0,
+   "a_second": 10,
+   "on_foot": true,
+   "goes": [
+    [
+     0.5,
+     [
+      0.0,
+      1.0
+     ]
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}
