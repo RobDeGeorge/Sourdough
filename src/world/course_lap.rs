@@ -143,7 +143,7 @@ fn pieces() -> Vec<Piece> {
         // boards inside that leave room first on the right and then on the left, or one would slide straight through.
         block("Lap_Log_Left", Wood, LOG, [1.0, 5.0], [-0.95, -0.75], [7.2, 9.35]),
         block("Lap_Log_Right", Wood, LOG, [1.0, 5.0], [0.75, 0.95], [7.2, 9.35]),
-        board("Lap_Log_Roof", Wood, LOG, [1.0, 5.0], [-0.95, 0.95], [9.10, 9.70], 0.2),
+        board("Lap_Log_Roof", Wood, LOG, [1.0, 5.0], [-0.95, 0.95], [9.05, 9.65], 0.2),
         block("Lap_Log_Knot_1", Wood, LOG, [1.7, 1.9], [-0.75, -0.02], [7.2, 9.1]),
         block("Lap_Log_Knot_2", Wood, LOG, [3.6, 3.8], [0.02, 0.75], [7.2, 9.4]),
         block("Lap_Bank_Left", Rock, LOG, [2.0, 4.0], [-4.0, -0.95], [6.9, 9.9]),
@@ -163,7 +163,7 @@ fn pieces() -> Vec<Piece> {
         // Ten metres: one jump and the hands do not get there, two jumps do.
         board("Lap_Ramp", Wood, GAP, [0.2, 4.5], [-1.7, 1.7], [11.45, 13.70], 0.2),
         block("Lap_Ramp_Foot", Wood, GAP, [3.7, 4.4], [-1.5, 1.5], [11.0, 13.2]),
-        block("Lap_Landing", Wood, GAP, [14.5, 17.8], [-1.7, 1.7], [11.2, 13.60]),
+        block("Lap_Landing", Wood, GAP, [14.5, 17.0], [-1.9, 1.0], [11.2, 13.60]),
         // As the walls of the first part, the other way round.
         block("Lap_Wall_Left", Rock, WALLS, [1.0, 7.0], [-1.85, -1.35], [11.8, 15.61]),
         block("Lap_Wall_Right", Rock, WALLS, [5.0, 11.5], [1.35, 1.85], [11.8, 15.61]),
@@ -180,7 +180,7 @@ fn pieces() -> Vec<Piece> {
         all.push(Piece { name: "Lap_Boulder", of: Rock, shape: Shape::Ball(r), at: Transform::from_translation(WALLS.up(along, right, LEVEL)) });
     }
     turning(&mut all, Vec3::new(-140.2, 6.45, 72.0), Vec3::new(-141.6, 6.10, 68.2));
-    turning(&mut all, Vec3::new(-144.6, 6.80, 76.2), Vec3::new(-148.2, 6.40, 76.4));
+    turning(&mut all, Vec3::new(-143.4, 6.93, 75.0), Vec3::new(-139.6, 6.82, 74.3));
     turning(&mut all, Vec3::new(-107.4, 14.30, 104.2), Vec3::new(-104.2, 12.75, 100.2));
     turning(&mut all, Vec3::new(-83.6, LEVEL, 80.9), Vec3::new(-86.6, LEVEL, 82.6));
     all
