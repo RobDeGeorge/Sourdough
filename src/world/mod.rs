@@ -102,6 +102,7 @@ mod sky;
 mod slates;
 mod small;
 mod smoke;
+pub mod splinters;
 pub mod soft;
 mod stones;
 mod surf;
