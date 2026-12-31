@@ -105,3 +105,5 @@ panic = "abort"
 # graphics driver finds it in its cache at the next start. Away with it once wesl does that itself.
 [patch.crates-io]
 wesl = { path = "vendor/wesl" }
+# As published, but its tables grow as they are filled: see vendor/offset-allocator/MINDTIDE.md.
+offset-allocator = { path = "vendor/offset-allocator" }
