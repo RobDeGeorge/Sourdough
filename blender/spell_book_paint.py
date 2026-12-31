@@ -131,11 +131,11 @@ def edge(w, h):
 
 
 def leather(w, h):
-    grain = clouds(w, h, 46)
-    pores = soft(0.40, 0.56, grain)
-    worn = soft(0.52, 0.72, clouds(w, h, 5))
-    c = np.array([0.250, 0.098, 0.052]) * (0.55 + 0.60 * pores)[..., None]
-    return c * (1 - 0.40 * worn[..., None]) + np.array([0.42, 0.235, 0.125]) * 0.40 * worn[..., None]
+    grain = clouds(w, h, 110)
+    pores = soft(0.36, 0.60, grain)
+    worn = soft(0.45, 0.75, clouds(w, h, 4))
+    c = np.array([0.240, 0.092, 0.050]) * (0.72 + 0.36 * pores)[..., None]
+    return c * (1 - 0.35 * worn[..., None]) + np.array([0.40, 0.21, 0.11]) * 0.35 * worn[..., None]
 
 
 def wood(w, h):
