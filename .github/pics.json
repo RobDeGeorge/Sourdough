@@ -1,0 +1,24 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_ON": "real_walk,course_lap,moves_body"
+ },
+ "views": [
+  {
+   "name": "stair",
+   "route": "tests/routes/uses/stair.json"
+  },
+  {
+   "name": "ship",
+   "route": "tests/routes/uses/ship.json"
+  },
+  {
+   "name": "cellar",
+   "route": "tests/routes/uses/ladder.json"
+  }
+ ],
+ "as": "routes"
+}
