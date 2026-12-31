@@ -276,6 +276,29 @@ pub enum Event {
     Oar { pull: bool },
 }
 
+/// From here on a guest goes before all that matters less: see [`Guest::matters`].
+pub const FIRST: f32 = 8.0;
+
+/// A sound that is made elsewhere, by a synthesizer of the game's own for instance, and heard in this world: with the same ears,
+/// the same distance and the same echoes as all others. See [`Control::guest`](crate::Control::guest).
+pub trait Guest: Send {
+    /// Adds the next samples, for as long as both slices are. On the audio thread: no waiting, no asking for memory.
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]);
+    /// Nothing is left to be heard, and `render` need not be called until something new begins.
+    fn quiet(&self) -> bool;
+    /// It is too far away to be heard, or too much else is louder: so much time goes by without `render`.
+    fn skipped(&mut self, _samples: usize) {}
+    /// How much work it is just now, in the unit of `Config::max_work`; one of the engine's own sounds counts as 1.
+    fn costs(&self) -> f32 {
+        1.0
+    }
+    /// How much it matters: when there is too much, it stays as if it were so many times as loud. From `FIRST` on it goes before
+    /// everything that matters less, however far off it is.
+    fn matters(&self) -> f32 {
+        1.0
+    }
+}
+
 /// A sound that can be placed in the world.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Sound {
@@ -296,6 +319,8 @@ pub enum Sound {
     Walker(Step),
     /// Silent until told that a foot has landed, with [`Control::step`](crate::Control::step).
     Feet,
+    /// Made elsewhere: begin it with [`Control::guest`](crate::Control::guest).
+    Guest,
 }
 
 impl Sound {
@@ -314,6 +339,7 @@ impl Sound {
             Sound::Gull(_) => "gull",
             Sound::Event(Event::Knock { .. } | Event::Door | Event::Creak { .. } | Event::Rope) => "things",
             Sound::Walker(_) | Sound::Feet | Sound::Laps(_) | Sound::Event(_) => "footsteps",
+            Sound::Guest => "",
         }
     }
     /// Loudness that makes the sounds sit naturally together.
@@ -332,6 +358,7 @@ impl Sound {
             Sound::Laps(_) => 1.6,
             Sound::Event(_) => 1.5,
             Sound::Walker(_) | Sound::Feet => 0.95,
+            Sound::Guest => 1.0,
         }
     }
     /// Keeps every number in range, so a bad value can never reach the sound.
@@ -355,7 +382,7 @@ impl Sound {
             Sound::Event(Event::Creak { size }) => Sound::Event(Event::Creak { size: u(size) }),
             Sound::Event(_) => self,
             Sound::Walker(p) => Sound::Walker(p.tidy()),
-            Sound::Feet => self,
+            Sound::Feet | Sound::Guest => self,
         }
     }
 }
@@ -395,6 +422,7 @@ pub(crate) struct Voice {
     extra: Rng,
     /// Leaves those details out, to compare with the original engine.
     pub plain: bool,
+    guest: Option<Box<dyn Guest>>,
 }
 
 enum Kind {
@@ -412,6 +440,7 @@ enum Kind {
     Laps { wait: f64 },
     Event,
     Feet { side: f64, mood: Drift, wait: f64, was: Option<(usize, usize)> },
+    Guest,
 }
 
 const LONG: Weave = Weave { lo: 3.0, hi: 6.0, x: 2.0, sway: 0.06 };
@@ -438,6 +467,7 @@ impl Voice {
             Sound::Owl(_) => (&["owl"], &[]),
             Sound::Crickets(_) => (&["cricket", "cricket6"], &[]),
             Sound::Gull(_) => (&["gull"], &[]),
+            Sound::Guest => (&[], &[]),
             Sound::Event(Event::Knock { .. } | Event::Door | Event::Creak { .. } | Event::Rope) => (&things::SETS, &[]),
             Sound::Walker(_) | Sound::Feet | Sound::Laps(_) | Sound::Event(_) => (&["shoe", "plank", "creak", "sconc", "stone", "gravel", "snow", "leaves", "sand", "cloth", "gear", "splash", "wade", "mud", "suck", "stomp"], &[]),
         };
@@ -450,6 +480,7 @@ impl Voice {
         let most = match sound {
             Sound::Birds(p) => 80 * (p.count as usize + 1),
             Sound::Crickets(_) => 96,
+            Sound::Guest => 1,
             _ => MAX_PLAYS,
         };
         let mut k = Maker::new(c.clone(), sets, most);
@@ -466,14 +497,32 @@ impl Voice {
             Sound::Gull(_) => Kind::Gull { told: false },
             Sound::Laps(_) => Kind::Laps { wait: 0.1 },
             Sound::Event(_) => Kind::Event,
+            Sound::Guest => Kind::Guest,
             Sound::Walker(_) | Sound::Feet => Kind::Feet { side: 1.0, mood: Drift::new(&mut r, sr, 4.0), wait: 0.1, was: None },
         };
         let flows = layers.iter().map(|&(s, w)| [Flow::new(&mut k, s, w), Flow::new(&mut k, s, w)]).collect();
-        Some(Voice { r, k, extra: Rng::new(seed ^ 0x5eed), plain: false, flows, dt: BLOCK as f64 / sr, kind })
+        Some(Voice { r, k, extra: Rng::new(seed ^ 0x5eed), plain: false, guest: None, flows, dt: BLOCK as f64 / sr, kind })
+    }
+
+    pub fn hosts(&mut self, guest: Box<dyn Guest>) {
+        self.guest = Some(guest);
     }
 
     pub fn quiet(&self) -> bool {
-        self.k.quiet()
+        self.guest.as_ref().map_or_else(|| self.k.quiet(), |g| g.quiet())
+    }
+
+    /// What it costs, and how much it matters.
+    pub fn worth(&self) -> (f32, f32) {
+        let tidy = |v: f32| if v.is_finite() { v.max(0.0) } else { 1.0 };
+        self.guest.as_ref().map_or((1.0, 1.0), |g| (tidy(g.costs()), tidy(g.matters())))
+    }
+
+    /// Nobody hears this block of it.
+    pub fn skipped(&mut self) {
+        if let Some(guest) = &mut self.guest {
+            guest.skipped(BLOCK);
+        }
     }
 
     pub fn silence(&mut self) {
@@ -497,6 +546,9 @@ impl Voice {
 
     /// Adds one block of sound. Nothing above `limit` Hz is needed.
     pub fn render(&mut self, p: &Sound, limit: f64, left: &mut [f32; BLOCK], right: &mut [f32; BLOCK], cue: Cues) {
+        if let Some(guest) = &mut self.guest {
+            return guest.render(left, right);
+        }
         let o = Opts::default();
         match *p {
             Sound::Rain(p) => {
@@ -581,7 +633,7 @@ impl Voice {
             Sound::Gull(p) => self.gull(p, cue),
             Sound::Laps(p) => self.laps(p),
             Sound::Event(_) => {}
-            Sound::Feet => {}
+            Sound::Feet | Sound::Guest => {}
         }
         self.k.render(&mut self.r, limit, left, right);
         if let Sound::Fire(Fire { snaps, .. }) = *p {

@@ -8,7 +8,7 @@ use crate::{
     dsp::{lerp, Drift, Lowpass, Pink, Rng, BLOCK, TAU},
     maker::Carriers,
     space::{Reverb, Space},
-    voices::{Event, CueKind, Sound, Step, Voice},
+    voices::{CueKind, Event, Guest, Sound, Step, Voice, FIRST},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::{collections::VecDeque, fmt, sync::Arc};
@@ -30,14 +30,17 @@ pub struct Place {
     pub size: f32,
     /// How much stands between the source and the listener: 0 nothing, 1 a thick wall.
     pub blocked: f32,
+    /// It goes past whatever the game does to all the rest, such as the water over a diver's ears, and has no echo:
+    /// see [`Mixer::render_apart`].
+    pub aside: bool,
 }
 
 impl Place {
     pub fn at(p: [f32; 3]) -> Self {
-        Place { at: Some(p), volume: 0.8, reach: 25.0, size: 0.5, blocked: 0.0 }
+        Place { at: Some(p), volume: 0.8, reach: 25.0, size: 0.5, blocked: 0.0, aside: false }
     }
     pub fn everywhere() -> Self {
-        Place { at: None, volume: 0.8, reach: 25.0, size: 0.0, blocked: 0.0 }
+        Place { at: None, volume: 0.8, reach: 25.0, size: 0.0, blocked: 0.0, aside: false }
     }
     pub fn volume(self, volume: f32) -> Self {
         Place { volume, ..self }
@@ -51,6 +54,9 @@ impl Place {
     pub fn blocked(self, blocked: f32) -> Self {
         Place { blocked, ..self }
     }
+    pub fn aside(self, aside: bool) -> Self {
+        Place { aside, ..self }
+    }
     fn tidy(self) -> Self {
         let u = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
         let ok = self.at.is_none_or(|p| p.iter().all(|x| x.is_finite()));
@@ -60,6 +66,7 @@ impl Place {
             reach: if self.reach.is_finite() { self.reach.max(0.1) } else { 25.0 },
             size: if self.size.is_finite() { self.size.max(0.0) } else { 0.0 },
             blocked: u(self.blocked),
+            aside: self.aside,
         }
     }
 }
@@ -85,6 +92,9 @@ pub struct Config {
     pub seed: u32,
     /// Sounds worked on at once. The quietest beyond this wait silently for their turn.
     pub max_active: usize,
+    /// So much work at once, counted by `Guest::costs`; the engine's own sounds count as 1 each. What is quiet and matters least waits first,
+    /// and is faded, not cut.
+    pub max_work: f32,
     /// Sounds that can exist at once.
     pub max_sounds: usize,
     pub space: Space,
@@ -104,7 +114,7 @@ pub enum Hearing {
 }
 impl Default for Config {
     fn default() -> Self {
-        Config { sample_rate: 48000, seed: 1, max_active: 24, max_sounds: 256, space: Space::OpenAir, air: 0.35, hearing: Hearing::Headphones }
+        Config { sample_rate: 48000, seed: 1, max_active: 24, max_work: f32::INFINITY, max_sounds: 256, space: Space::OpenAir, air: 0.35, hearing: Hearing::Headphones }
     }
 }
 
@@ -144,6 +154,8 @@ struct Emitter {
     once: bool,
     leaving: bool,
     fresh: bool,
+    /// Silent, and nothing told of that is to come.
+    idle: bool,
     awake: bool,
     now: Aim,
     aim: Aim,
@@ -152,6 +164,8 @@ struct Emitter {
     past: [[f32; EAR]; 2],
     /// The real ways it takes, once the game has said so.
     route: Option<Box<Route>>,
+    /// How much of it goes aside, 0 to 1: it glides over.
+    beside: f64,
 }
 
 /// Longest delay between the ears, in samples (0.8 ms at 192 kHz), with room to read in between them.
@@ -223,7 +237,7 @@ pub struct Control {
 
 /// Makes a connected pair. Takes a moment (about a tenth of a second), so do it while loading.
 pub fn engine(cfg: Config, bank: Bank) -> (Control, Mixer) {
-    let cfg = Config { sample_rate: cfg.sample_rate.clamp(22050, 192_000), max_sounds: cfg.max_sounds.clamp(1, 4096), max_active: cfg.max_active.max(1), air: if cfg.air.is_finite() { cfg.air.clamp(0.0, 1.0) } else { 0.0 }, ..cfg };
+    let cfg = Config { sample_rate: cfg.sample_rate.clamp(22050, 192_000), max_sounds: cfg.max_sounds.clamp(1, 4096), max_active: cfg.max_active.max(1), max_work: if cfg.max_work.is_nan() { f32::INFINITY } else { cfg.max_work.max(0.0) }, air: if cfg.air.is_finite() { cfg.air.clamp(0.0, 1.0) } else { 0.0 }, ..cfg };
     let sr = cfg.sample_rate as f64;
     let (out, inbox) = RingBuffer::new(1024);
     let (report, back) = RingBuffer::new(1024);
@@ -253,6 +267,7 @@ pub fn engine(cfg: Config, bank: Bank) -> (Control, Mixer) {
         ar,
         breath,
         ready: [[0.0; BLOCK]; 2],
+        apart: [[0.0; BLOCK]; 2],
         pos: BLOCK,
     };
     let control = Control {
@@ -285,7 +300,17 @@ impl Control {
         }
     }
 
+    /// Takes in a sound that is made elsewhere. It goes on until it is stopped, and falls silent and begins anew by itself in
+    /// between. Its memory is freed on the game's side.
+    pub fn guest(&mut self, guest: Box<dyn Guest>, place: Place) -> Result<SoundId, PlayError> {
+        self.begin(Sound::Guest, place, false, None, Some(guest))
+    }
+
     fn start(&mut self, sound: Sound, place: Place, once: bool, first: Option<(Step, f64)>) -> Result<SoundId, PlayError> {
+        self.begin(sound, place, once, first, None)
+    }
+
+    fn begin(&mut self, sound: Sound, place: Place, once: bool, first: Option<(Step, f64)>, guest: Option<Box<dyn Guest>>) -> Result<SoundId, PlayError> {
         if self.live.len() >= self.cfg.max_sounds {
             return Err(PlayError::TooMany);
         }
@@ -299,9 +324,12 @@ impl Control {
         if let Sound::Event(e) = sound {
             voice.happen(e);
         }
+        if let Some(guest) = guest {
+            voice.hosts(guest);
+        }
         self.next += 1;
         self.live.push(id);
-        let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), ears: Ears::default(), past: [[0.0; EAR]; 2], route: None };
+        let e = Emitter { id, sound, voice, place: place.tidy(), once, leaving: false, fresh: true, idle: false, awake: false, now: Aim::default(), aim: Aim::default(), tone: Default::default(), ears: Ears::default(), past: [[0.0; EAR]; 2], route: None, beside: 0.0 };
         self.send(Command::Play(Box::new(e)));
         Ok(id)
     }
@@ -525,6 +553,8 @@ pub struct Mixer {
     ar: Rng,
     breath: Drift,
     ready: [[f32; BLOCK]; 2],
+    /// What goes past all that the game does to the rest.
+    apart: [[f32; BLOCK]; 2],
     pos: usize,
 }
 
@@ -803,6 +833,7 @@ impl Mixer {
         let dt = BLOCK as f64 / self.sr;
         let k = 1.0 - (-dt / 0.045).exp(); // changes glide over about a twentieth of a second
         self.ready = [[0.0; BLOCK]; 2];
+        self.apart = [[0.0; BLOCK]; 2];
         self.pos = 0;
         let goal = if self.paused { 0.0 } else { self.master_aim };
         let m0 = self.master;
@@ -812,19 +843,37 @@ impl Mixer {
             return;
         }
 
-        // the loudest sounds get the work; one that is already heard keeps its place a little longer
+        // the loudest sounds get the work, and first of all what matters most; one that is already heard keeps its place a little longer
         self.order.clear();
         for (i, e) in self.emitters.iter_mut().enumerate() {
             e.aim = Aim::new(&e.place, e.sound.trim(), &self.listener, self.cfg.hearing, e.route.as_deref());
-            let idle = e.done(self.sr) && e.sound == Sound::Feet;
-            if e.aim.gain > 1e-5 && !e.leaving && !idle {
-                self.order.push((e.aim.gain * if e.awake { 1.4 } else { 1.0 }, i as u32));
+            // asked once a block: a guest may be told of a blow at any moment, and one between two answers would be lost
+            e.idle = e.done(self.sr) && matches!(e.sound, Sound::Feet | Sound::Guest);
+            if e.aim.gain > 1e-5 && !e.leaving && !e.idle {
+                let matters = e.voice.worth().1;
+                let score = e.aim.gain * matters as f64 * if e.awake { 1.4 } else { 1.0 };
+                self.order.push((score + if matters >= FIRST { 1e9 } else { 0.0 }, i as u32));
             }
         }
         let max = self.cfg.max_active;
         if self.order.len() > max {
             self.order.select_nth_unstable_by(max - 1, |a, b| b.0.total_cmp(&a.0));
             self.order.truncate(max);
+        }
+        if self.cfg.max_work.is_finite() {
+            let emitters = &self.emitters;
+            let work: f32 = self.order.iter().map(|&(_, i)| emitters[i as usize].voice.worth().0).sum();
+            if work > self.cfg.max_work {
+                self.order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+                // The first is always heard, however much it costs; a small one may still fit in where a large one did not.
+                let (mut left, mut first) = (self.cfg.max_work, true);
+                self.order.retain(|&(_, i)| {
+                    let costs = emitters[i as usize].voice.worth().0;
+                    let stays = std::mem::take(&mut first) || costs <= left;
+                    left -= if stays { costs } else { 0.0 };
+                    stays
+                });
+            }
         }
         let mut heard = std::mem::take(&mut self.order);
         for e in &mut self.emitters {
@@ -840,6 +889,9 @@ impl Mixer {
         let now = self.blocks as f64 * dt;
         let (mut send, mut hall) = ([0f32; BLOCK], [0f32; BLOCK]);
         for e in &mut self.emitters {
+            let aside = (e.place.aside || e.route.as_ref().is_some_and(|r| r.paths.aside)) as u8 as f64;
+            let was = if e.fresh || (aside - e.beside).abs() < 1e-3 { aside } else { e.beside };
+            e.beside = was + (aside - was) * k;
             if e.fresh {
                 e.now = e.aim; // a new sound starts where it is, not gliding in from somewhere else
                 if !e.awake {
@@ -847,7 +899,7 @@ impl Mixer {
                 }
                 e.fresh = false;
             }
-            if e.sound == Sound::Feet && e.done(self.sr) {
+            if e.idle {
                 e.now.gain = 0.0;
                 e.fresh = true; // so that the next step starts at full strength
                 continue;
@@ -856,6 +908,7 @@ impl Mixer {
                 if e.sound == Sound::Feet {
                     e.voice.silence(); // steps nobody could hear must not be heard later
                 }
+                e.voice.skipped();
                 e.now = Aim { gain: 0.0, ..e.aim };
                 continue;
             }
@@ -865,7 +918,23 @@ impl Mixer {
                     let _ = report.push(Report::Cue(Cue { id, kind, at: now + delay }));
                 }
             };
-            e.render(self.sr, k, !e.awake, &mut self.ready, &mut send, &mut hall, (&self.listener, self.cfg.hearing, self.hall.room.path), &mut cue);
+            let ears = (&self.listener, self.cfg.hearing, self.hall.room.path);
+            if was == 0.0 && e.beside == 0.0 {
+                e.render(self.sr, k, !e.awake, &mut self.ready, &mut send, &mut hall, ears, &mut cue);
+                continue;
+            }
+            let (mut both, mut echoes) = ([[0f32; BLOCK]; 2], [[0f32; BLOCK]; 2]);
+            let [a, b] = &mut echoes;
+            e.render(self.sr, k, !e.awake, &mut both, a, b, ears, &mut cue);
+            for i in 0..BLOCK {
+                let much = lerp(was, e.beside, i as f64 / BLOCK as f64) as f32;
+                for ear in 0..2 {
+                    self.ready[ear][i] += both[ear][i] * (1.0 - much);
+                    self.apart[ear][i] += both[ear][i] * much;
+                }
+                send[i] += echoes[0][i] * (1.0 - much);
+                hall[i] += echoes[1][i] * (1.0 - much);
+            }
         }
 
         // where we are takes over from where we were
@@ -901,7 +970,7 @@ impl Mixer {
 
         // When it stays too loud, turn everything down together. Brief peaks, such as a log popping, are left
         // to the soft rounding below, because dipping the whole mix for each one would be heard.
-        let power = self.ready.iter().flatten().map(|&x| (x * x) as f64).sum::<f64>() / (2 * BLOCK) as f64 * self.master.max(m0).powi(2);
+        let power = self.ready.iter().flatten().zip(self.apart.iter().flatten()).map(|(&x, &y)| ((x + y) * (x + y)) as f64).sum::<f64>() / (2 * BLOCK) as f64 * self.master.max(m0).powi(2);
         self.power += (power.min(1e6) - self.power) * (1.0 - (-dt / 0.06).exp());
         let l0 = self.limit;
         let want = (LOUD / self.power.sqrt().max(1e-9)).min(1.0);
@@ -909,7 +978,7 @@ impl Mixer {
         if !self.power.is_finite() {
             self.power = 0.0;
         }
-        for ear in &mut self.ready {
+        for ear in self.ready.iter_mut().chain(&mut self.apart) {
             for (i, x) in ear.iter_mut().enumerate() {
                 let u = i as f64 / BLOCK as f64;
                 let y = *x as f64 * lerp(m0, self.master, u) * lerp(l0, self.limit, u);
@@ -945,15 +1014,30 @@ impl Mixer {
     /// Fills a buffer of left, right, left, right... of any length. Call it from the audio callback.
     pub fn render(&mut self, out: &mut [f32]) {
         for f in out.chunks_mut(2) {
-            if self.pos >= BLOCK {
-                self.block();
+            let [l, r, x, y] = self.next();
+            f[0] = l + x;
+            if let Some(right) = f.get_mut(1) {
+                *right = r + y;
             }
-            f[0] = self.ready[0][self.pos];
-            if let Some(r) = f.get_mut(1) {
-                *r = self.ready[1][self.pos];
-            }
-            self.pos += 1;
         }
+    }
+
+    /// The same, but what is to go past the rest, by [`Place::aside`] or [`Paths::beneath`], in a buffer of its own. Both are as long.
+    pub fn render_apart(&mut self, out: &mut [f32], aside: &mut [f32]) {
+        for (f, g) in out.chunks_exact_mut(2).zip(aside.chunks_exact_mut(2)) {
+            let [l, r, x, y] = self.next();
+            f.copy_from_slice(&[l, r]);
+            g.copy_from_slice(&[x, y]);
+        }
+    }
+
+    fn next(&mut self) -> [f32; 4] {
+        if self.pos >= BLOCK {
+            self.block();
+        }
+        let i = self.pos;
+        self.pos += 1;
+        [self.ready[0][i], self.ready[1][i], self.apart[0][i], self.apart[1][i]]
     }
 
     /// Sounds being worked on, and sounds that exist.
