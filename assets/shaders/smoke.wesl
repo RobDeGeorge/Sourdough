@@ -52,6 +52,24 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         }
         return vec4<f32>(color.rgb * max(shade, 0.35) * a, a);
     }
+    if what > 4.5 {
+        // Foam lies on the water: it stays where it is while the line it belongs to moves on, and thins by tearing.
+        let place = in.world_position.xz;
+        let side = in.uv.x * 2.0 - 1.0;
+        let much = color.a * (1.0 - side * side);
+        let clumps = noise(place * 2.3) * 0.38 + noise(place * 6.1 + 4.0) * 0.32 + noise(place * 17.0) * 0.18 + noise(place * 41.0) * 0.12;
+        let hole = 0.74 - 0.52 * much;
+        let a = smoothstep(hole, hole + 0.17, clumps) * min(much * 4.0, 1.0) * 0.88;
+        return vec4<f32>(color.rgb * (0.80 + 0.35 * clumps) * a, a);
+    }
+    if what > 3.5 {
+        // Droplets by the hundred, torn along their way: threads and specks, and no rim to be seen.
+        let w = q * vec2<f32>(3.4, 1.5) + own * 7.3;
+        let shred = noise(w) * 0.45 + noise(w * vec2<f32>(2.9, 1.9) + 11.0) * 0.33 + noise(w * vec2<f32>(7.0, 4.6)) * 0.22;
+        let soft = max(1.0 - r * r, 0.0);
+        let a = smoothstep(0.42, 0.72, shred + 0.20 * soft - 0.10) * soft * color.a;
+        return vec4<f32>(color.rgb * a, a);
+    }
     let dot_shape = smoothstep(1.0, 0.2, r);
     if what < 1.5 { return vec4<f32>(color.rgb * dot_shape * seen, 0.0); }
     if what > 2.5 {
