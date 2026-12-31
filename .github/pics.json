@@ -1,0 +1,725 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "near-day-000",
+   "pos": [
+    126.1,
+    9.0,
+    220.2
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-day-030",
+   "pos": [
+    127.9,
+    9.0,
+    219.72
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-day-060",
+   "pos": [
+    129.22,
+    9.0,
+    218.4
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-day-090",
+   "pos": [
+    129.7,
+    9.0,
+    216.6
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-day-120",
+   "pos": [
+    129.22,
+    9.0,
+    214.8
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-day-150",
+   "pos": [
+    127.9,
+    9.0,
+    213.48
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-day-180",
+   "pos": [
+    126.1,
+    9.0,
+    213.0
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-day-210",
+   "pos": [
+    124.3,
+    9.0,
+    213.48
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-day-240",
+   "pos": [
+    122.98,
+    9.0,
+    214.8
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-day-270",
+   "pos": [
+    122.5,
+    9.0,
+    216.6
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-day-300",
+   "pos": [
+    122.98,
+    9.0,
+    218.4
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-day-330",
+   "pos": [
+    124.3,
+    9.0,
+    219.72
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "far-day-015",
+   "pos": [
+    131.28,
+    10.5,
+    235.92
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "far-day-075",
+   "pos": [
+    145.42,
+    10.5,
+    221.78
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "far-day-135",
+   "pos": [
+    140.24,
+    10.5,
+    202.46
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "far-day-195",
+   "pos": [
+    120.92,
+    10.5,
+    197.28
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "far-day-255",
+   "pos": [
+    106.78,
+    10.5,
+    211.42
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "far-day-315",
+   "pos": [
+    111.96,
+    10.5,
+    230.74
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "door-day-0",
+   "pos": [
+    126.19999999999999,
+    8.5,
+    219.2
+   ],
+   "target": [
+    126.1,
+    8.2,
+    212.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "door-day-1",
+   "pos": [
+    126.19999999999999,
+    8.5,
+    218.6
+   ],
+   "target": [
+    126.1,
+    8.2,
+    212.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "door-day-2",
+   "pos": [
+    126.19999999999999,
+    8.5,
+    218.2
+   ],
+   "target": [
+    126.1,
+    8.2,
+    212.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "door-day-3",
+   "pos": [
+    126.19999999999999,
+    8.5,
+    217.9
+   ],
+   "target": [
+    126.1,
+    8.2,
+    212.6
+   ],
+   "hour": 13,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-night-000",
+   "pos": [
+    126.1,
+    9.0,
+    220.2
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-night-030",
+   "pos": [
+    127.9,
+    9.0,
+    219.72
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-night-060",
+   "pos": [
+    129.22,
+    9.0,
+    218.4
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-night-090",
+   "pos": [
+    129.7,
+    9.0,
+    216.6
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-night-120",
+   "pos": [
+    129.22,
+    9.0,
+    214.8
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-night-150",
+   "pos": [
+    127.9,
+    9.0,
+    213.48
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-night-180",
+   "pos": [
+    126.1,
+    9.0,
+    213.0
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-night-210",
+   "pos": [
+    124.3,
+    9.0,
+    213.48
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-night-240",
+   "pos": [
+    122.98,
+    9.0,
+    214.8
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-night-270",
+   "pos": [
+    122.5,
+    9.0,
+    216.6
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-night-300",
+   "pos": [
+    122.98,
+    9.0,
+    218.4
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "near-night-330",
+   "pos": [
+    124.3,
+    9.0,
+    219.72
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "far-night-015",
+   "pos": [
+    131.28,
+    10.5,
+    235.92
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "far-night-075",
+   "pos": [
+    145.42,
+    10.5,
+    221.78
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "far-night-135",
+   "pos": [
+    140.24,
+    10.5,
+    202.46
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "far-night-195",
+   "pos": [
+    120.92,
+    10.5,
+    197.28
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "far-night-255",
+   "pos": [
+    106.78,
+    10.5,
+    211.42
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "far-night-315",
+   "pos": [
+    111.96,
+    10.5,
+    230.74
+   ],
+   "target": [
+    126.1,
+    8.3,
+    216.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "door-night-0",
+   "pos": [
+    126.19999999999999,
+    8.5,
+    219.2
+   ],
+   "target": [
+    126.1,
+    8.2,
+    212.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "door-night-1",
+   "pos": [
+    126.19999999999999,
+    8.5,
+    218.6
+   ],
+   "target": [
+    126.1,
+    8.2,
+    212.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "door-night-2",
+   "pos": [
+    126.19999999999999,
+    8.5,
+    218.2
+   ],
+   "target": [
+    126.1,
+    8.2,
+    212.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "door-night-3",
+   "pos": [
+    126.19999999999999,
+    8.5,
+    217.9
+   ],
+   "target": [
+    126.1,
+    8.2,
+    212.6
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "weather": "clear"
+  },
+  {
+   "name": "note-153",
+   "pos": [
+    128.56,
+    9.03,
+    219.59
+   ],
+   "target": [
+    120.14,
+    5.14,
+    211.98
+   ],
+   "hour": 12.96,
+   "day": 0,
+   "weather": "clear"
+  }
+ ]
+}
