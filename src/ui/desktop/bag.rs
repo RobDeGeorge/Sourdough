@@ -379,6 +379,9 @@ fn draw(commands: &mut Commands, now: &Seen, pictures: &Pictures) {
         line(commands, false, "Lay down where it belongs, outside", "G");
     } else if now.bag.many() == 0 {
         title(commands, "Nothing yet", "Look at a thing and press G to take it along.");
+    } else {
+        let free = PLACES - now.bag.many();
+        title(commands, "An empty place", &format!("{free} {} free. Look at a thing and press G to take it along.", if free == 1 { "place is" } else { "places are" }));
     }
     commands.spawn((ChildOf(page), words("arrows or mouse   I or Esc closes", 13.0, muted()), Node { margin: UiRect::left(px(8)), ..default() }));
 }

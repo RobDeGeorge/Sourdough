@@ -38,6 +38,8 @@ pub enum ToGame {
         #[serde(default)]
         look: Option<[f32; 3]>,
     },
+    /// What one's own face shows: a feeling, `say` for a while, or `rest`.
+    Face { shows: String, much: f32 },
     ReturnToSpawn,
     /// Go to another area, or back to the start of this one.
     Travel {

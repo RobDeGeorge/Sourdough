@@ -12,9 +12,14 @@ pub mod by_ear;
 pub mod blocks;
 mod boat;
 pub mod body;
+#[allow(dead_code)]
+mod anatomy;
+pub mod bones;
 pub(crate) mod gait;
+mod strides;
 pub(crate) mod postures;
 mod fisherman;
+pub mod islanders;
 pub mod glow_worms;
 mod fishing_boat;
 mod brook;
@@ -34,6 +39,7 @@ mod edges;
 mod fire;
 mod bed;
 mod fire_view;
+mod faces;
 mod lamplit;
 pub mod layers;
 pub mod flight;
@@ -70,6 +76,7 @@ pub mod offscreen;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rounds;
 mod marks;
+mod moods;
 mod merge;
 mod mirror;
 pub mod needles;
@@ -143,6 +150,7 @@ mod yard;
 mod course;
 pub mod worn_lamp;
 
+pub use faces::FEELINGS;
 pub use collision::physics;
 
 use bevy::prelude::*;
@@ -211,7 +219,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(ripples::RipplesPlugin);
         app.add_plugins(sea_life::SeaLifePlugin);
         app.add_plugins((shoal::ShoalPlugin, fishes::FishesPlugin, worn_lamp::WornLampPlugin));
-        app.add_plugins((crabs::CrabsPlugin, beasts::BeastsPlugin, jellies::JelliesPlugin, dolphins::DolphinsPlugin, mermaid::MermaidPlugin, werewolf::WerewolfPlugin, anemones::AnemonesPlugin, body::BodyPlugin));
+        app.add_plugins((crabs::CrabsPlugin, beasts::BeastsPlugin, jellies::JelliesPlugin, dolphins::DolphinsPlugin, mermaid::MermaidPlugin, werewolf::WerewolfPlugin, anemones::AnemonesPlugin, body::BodyPlugin, islanders::IslandersPlugin)).add_plugins(bones::BonesPlugin);
         app.add_plugins(seats::SeatsPlugin);
         app.add_plugins(shadow_view::ShadowViewPlugin);
         app.add_plugins(spent_lights::SpentLightsPlugin);

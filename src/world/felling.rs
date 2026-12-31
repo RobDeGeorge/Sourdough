@@ -277,8 +277,8 @@ fn costs(thick: f32, by: f32) -> (f32, f32) {
 }
 
 /// On her way from `came` to where she is now: trunks that cannot hold her give way, and slow her down. Says how hard each
-/// blow was and on which side. What stays standing is left to `timber::stop`.
-pub(super) fn ram(craft: &mut Craft, came: Vec3, growing: &mut Growing, by: f32, told: &mut MessageWriter<Rammed>) -> Vec<(f32, f32)> {
+/// blow was and where on her. What stays standing is left to `timber::stop`.
+pub(super) fn ram(craft: &mut Craft, came: Vec3, growing: &mut Growing, by: f32, told: &mut MessageWriter<Rammed>) -> Vec<(f32, Vec3)> {
     let mut felt = vec![];
     if !growing.breaks || craft.vel.length() < PUSHES {
         return felt;
@@ -311,8 +311,7 @@ pub(super) fn ram(craft: &mut Craft, came: Vec3, growing: &mut Growing, by: f32,
             growing.give_way(tree);
             let fast = craft.vel.length();
             craft.vel *= (1.0 - lost / fast).max(0.0);
-            let side = (turn.inverse() * (ball.truncate() - pos)).x;
-            felt.push((lost, side));
+            felt.push((lost, turn.inverse() * (ball.truncate() - pos)));
             told.write(Rammed { tree, at: ball.truncate(), way: craft.vel, hard: into });
         }
     }

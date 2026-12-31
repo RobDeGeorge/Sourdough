@@ -12,7 +12,7 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat};
+use bevy::render::render_resource::{AsBindGroup, BlendState, Extent3d, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat};
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
@@ -496,6 +496,13 @@ impl MaterialExtension for PaintedLight {
             && let Some(fragment) = &mut descriptor.fragment
         {
             fragment.shader_defs.push("SKIN".into());
+        }
+        // What hangs on bones and is blended is the soft second copy of hair (bones.rs): only its fringe is worth its paint.
+        if let Some(fragment) = &mut descriptor.fragment
+            && fragment.targets.iter().flatten().any(|t| t.blend == Some(BlendState::ALPHA_BLENDING))
+            && descriptor.vertex.shader_defs.iter().any(|d| *d == "SKINNED".into())
+        {
+            fragment.shader_defs.push("FRINGE".into());
         }
         if key.bind_group_data.tower
             && let Some(fragment) = &mut descriptor.fragment
