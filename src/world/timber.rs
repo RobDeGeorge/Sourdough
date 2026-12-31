@@ -56,7 +56,7 @@ impl Timber {
 
     /// Half the thickness of the trunk where one would lay hands on it, before its size. None until that is worked out.
     pub fn foot(&self) -> Option<f32> {
-        self.1.get()?.iter().filter(|b| (0.2..1.6).contains(&b.y)).map(|b| b.w).max_by(f32::total_cmp)
+        foot(self.1.get()?)
     }
 
     /// The balls near a place, in the world, of a tree that stands so.
@@ -110,6 +110,13 @@ fn trunk(all: &[Vec4]) -> Vec<Vec4> {
         *one = one.max(b.w);
     }
     all.iter().filter(|b| b.w >= most[&step(b)] * 0.6).copied().collect()
+}
+
+/// Slender trunks are drawn with long faces, and none of their middles may lie at that height: then the lowest wood there is says it.
+/// A birch without a foot counted as one that never breaks, and stopped the ship dead (31 December).
+fn foot(trunk: &[Vec4]) -> Option<f32> {
+    let there = trunk.iter().filter(|b| (0.2..1.6).contains(&b.y)).map(|b| b.w).max_by(f32::total_cmp);
+    there.or_else(|| trunk.iter().filter(|b| b.y >= 0.2).min_by(|a, b| a.y.total_cmp(&b.y)).map(|b| b.w))
 }
 
 /// How deep she is in one ball, and which way out.
@@ -190,6 +197,14 @@ mod tests {
 
     fn holds(wood: &[Vec4], p: Vec3) -> bool {
         wood.iter().any(|b| b.truncate().distance(p) < b.w + 0.2)
+    }
+
+    #[test]
+    fn a_trunk_without_wood_at_hand_height_is_as_thick_as_its_lowest() {
+        let ball = |y: f32, w: f32| Vec4::new(0.0, y, 0.0, w);
+        assert_eq!(foot(&[ball(0.5, 0.3), ball(1.0, 0.25), ball(3.0, 0.4)]), Some(0.3));
+        assert_eq!(foot(&[ball(-0.2, 0.5), ball(4.0, 0.06), ball(2.1, 0.08)]), Some(0.08));
+        assert_eq!(foot(&[]), None);
     }
 
     #[test]
