@@ -159,6 +159,10 @@ fn fingers(find: &impl Fn(&str) -> Option<usize>, side: &str) -> Option<[usize; 
     all.try_into().ok()
 }
 
+/// What a full breath does: how far the shoulders come up, in metres, and how much wider and deeper the chest gets.
+const RISES: Vec3 = Vec3::new(0.0, 0.008, 0.0);
+const WIDENS: Vec3 = Vec3::new(0.012, 0.0, 0.035);
+
 impl Frame {
     /// `like`: whose arms and legs hang the way this one's shall. `said`: the third of `WHOSE`.
     pub fn new(said: &str, like: &Places) -> Option<Self> {
@@ -279,7 +283,8 @@ impl Frame {
         for (b, part) in up.into_iter().zip([0.1, 0.35, 0.65, 0.85, 0.93, 1.0]) {
             at[b] += off * part;
         }
-        let from = at[same[CHEST]];
+        // With a breath the shoulders rise; a hand that holds something stays there.
+        let from = at[same[CHEST]] + chest * RISES * pose.air;
         for (i, ((side, arm), does)) in self.sides.iter().zip(ARMS).zip(hands).enumerate() {
             let [half, upper, elbow_half, fore, hand] = arm;
             let (shoulder, elbow, wrist) = (pose.at[upper], pose.at[fore], pose.at[hand]);
@@ -350,7 +355,9 @@ impl Frame {
                 long[same[b]] = pose.long[b];
             }
         }
-        at.into_iter().zip(turn).zip(long).map(|((at, turn), long)| Transform { translation: at, rotation: turn, scale: Vec3::new(1.0, long, 1.0) }).collect()
+        let mut all: Vec<Transform> = at.into_iter().zip(turn).zip(long).map(|((at, turn), long)| Transform { translation: at, rotation: turn, scale: Vec3::new(1.0, long, 1.0) }).collect();
+        all[same[CHEST]].scale += WIDENS * pose.air;
+        all
     }
 
     /// Half way between two bones, from how they were made and not from how they stand.
@@ -707,7 +714,7 @@ pub mod tests {
     }
 
     fn still(at: Places) -> Pose {
-        Pose { at, turn: [Quat::IDENTITY; 27], long: [1.0; 27] }
+        Pose { at, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 }
     }
 
     /// The bones of the face go with the head, and at rest nothing of it is moved from how it was made.
