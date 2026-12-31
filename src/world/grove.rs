@@ -832,8 +832,13 @@ impl Growing {
     }
 
     /// The trunks round a place that can break, and whose they are.
-    pub(super) fn trunks(&self, place: Vec3, reach: f32) -> Vec<(IVec2, Vec4)> {
-        self.near(place, reach).filter(|(m, o)| m.gives(o)).flat_map(|(m, o)| m.wood.near_trunk(&o.at, place, reach).map(|b| (o.name, b))).chain(self.own_trunks(place, reach)).collect()
+    pub(super) fn trunks(&self, place: Vec3, reach: f32) -> Vec<(IVec2, Vec4, f32)> {
+        let grown = self.near(place, reach).filter(|(m, o)| m.gives(o)).flat_map(|(m, o)| {
+            let foot = m.wood.foot().unwrap_or(0.0) * o.at.scale.x;
+            m.wood.near_trunk(&o.at, place, reach).map(move |b| (o.name, b, foot))
+        });
+        let own = self.own_trunks(place, reach).map(|(name, b)| (name, b, self.own.get(&name).and_then(|o| Some(o.wood.foot()? * o.at.scale.x)).unwrap_or(0.0)));
+        grown.chain(own).collect()
     }
 
     /// For the journal: what stands there, how thick, and whether it can break.
