@@ -19,6 +19,8 @@ pub struct Paths {
     pub(crate) direct: Leg,
     pub(crate) echoes: [Leg; ECHOES],
     pub(crate) count: usize,
+    /// Past whatever is done to the rest: `Place::aside`.
+    pub(crate) aside: bool,
 }
 
 impl Paths {
@@ -32,6 +34,15 @@ impl Paths {
             l.keeps = std::array::from_fn(|b| l.keeps[b] * through[b]);
         }
         self
+    }
+
+    /// What sounds in the water a diver's ears are in: at once, near, clear and from no side, and past all that the game does to what
+    /// comes from above.
+    pub fn beneath(self) -> Self {
+        let mut p = self.under_water(true);
+        p.direct.keeps = [1.0, 0.9, 0.6];
+        // Its echoes come so soon that they are one with it.
+        Paths { count: 0, aside: true, ..p }
     }
 }
 
