@@ -651,6 +651,7 @@ fn on_the_sea(
     area: Option<Res<CurrentArea>>,
     switches: Res<Switches>,
     lamps: Query<(&NoseLamp, &GlobalTransform)>,
+    skimmer: Option<Res<super::skimmer_model::OnTheSea>>,
     mut seas: ResMut<Assets<OceanMaterial>>,
 ) {
     let current = ships.iter().next().map_or(1.0, |(s, arm)| s.current(time.elapsed_secs()) * out(arm, &switches));
@@ -666,6 +667,9 @@ fn on_the_sea(
             at.forward().as_vec3().extend(recipe.cone(lamp.narrow).1.cos()),
             Vec3::from(recipe.warm).extend(lamp.gets),
         ];
+    }
+    if let Some(hers) = skimmer.and_then(|s| s.0) {
+        beam = hers;
     }
     let old: Vec<_> = seas.iter().filter(|(_, sea)| sea.beam() != beam).map(|(id, _)| id).collect();
     for id in old {

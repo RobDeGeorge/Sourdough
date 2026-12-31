@@ -1,5 +1,6 @@
 //! The Skimmer: getting on and off, her springs over the ground and the sea, what she runs into, and the view from her.
-//! How she rides is `skim.rs`. What is seen of her is a stand-in of simple shapes, until the owner has said how she rides.
+//! How she rides is `skim.rs`. What is seen of her is `skimmer_model.rs`, or a stand-in of simple
+//! shapes while the switch `skimmer_model` is off.
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -24,14 +25,14 @@ use crate::switches::{Switch, Switches, switched_on};
 
 /// The rider's eyes, and the grips of the handlebar, in her own space.
 const EYE: Vec3 = Vec3::new(0.0, 1.62, 0.25);
-const GRIPS: [Vec3; 2] = [Vec3::new(-0.34, 1.12, -0.42), Vec3::new(0.34, 1.12, -0.42)];
+pub(super) const GRIPS: [Vec3; 2] = [Vec3::new(-0.34, 1.12, -0.42), Vec3::new(0.34, 1.12, -0.42)];
 /// From her middle one can get on, metres. And so far to her left one gets off.
 const REACH: f32 = 1.9;
 const OFF: f32 = 1.9;
 /// How deep the feet of a swimmer hang: let go higher, one drops and goes under.
 const FLOATS: f32 = 1.50;
 /// Where the handlebar turns about its post.
-const POST: Vec3 = Vec3::new(0.0, 0.70, -0.62);
+pub(super) const POST: Vec3 = Vec3::new(0.0, 0.70, -0.62);
 /// On the sand of the cove, bow to the sea: by the scene's own list nothing solid stands within three metres of her middle, nor before her.
 const STANDS: Vec2 = Vec2::new(8.5, -1.5);
 /// Left so far away, and out of sight, she is back where she stands.
@@ -46,7 +47,7 @@ const BODY: [(Vec3, f32); 5] = [
 ];
 
 #[derive(Component)]
-struct Skimmer {
+pub(super) struct Skimmer {
     sledge: Sledge,
     home: (Vec3, f32),
     /// Somebody rides her; and has asked to get off.
@@ -61,6 +62,8 @@ struct Skimmer {
 
 /// So many ticks after she has come to rest she sleeps: until then the handlebar and the glow of her engine have come to rest too.
 const QUIET: u32 = 192;
+/// Parked, her weight presses her skids so deep into the sand.
+const SINKS: f32 = 0.03;
 /// Asleep she still looks every so many ticks whether the ground is where it was, or the sea has come to her.
 const LOOKS: u32 = 32;
 
@@ -82,7 +85,7 @@ fn awake(hers: Query<&Skimmer>, mut shifts: MessageReader<super::origin::Shifted
 }
 
 /// Where her engine blows from, and how wide.
-const MOUTH: Vec3 = Vec3::new(0.0, 0.98, 2.42);
+pub(super) const MOUTH: Vec3 = Vec3::new(0.0, 0.98, 2.42);
 const MOUTH_WIDE: f32 = 0.20;
 
 /// How hard her engine blows: a glow as she hovers, more with the gas and the faster she goes, most with the burner.
@@ -109,7 +112,11 @@ fn wake(vel: Vec3, right: Vec3, power: f32) -> [(Vec3, f32, Vec3); 5] {
 
 /// Turns with the way she is steered.
 #[derive(Component)]
-struct Bar;
+pub(super) struct Bar;
+
+/// One of the simple shapes she is made of until her model is there.
+#[derive(Component)]
+pub(super) struct StandIn;
 
 pub struct SkimmerPlugin;
 
@@ -138,7 +145,9 @@ fn launch(
     player: Single<Entity, With<Player>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut paints: ResMut<Assets<Painted>>,
+    switches: Res<Switches>,
 ) {
+    let shown = if switches.on("skimmer_model") { Visibility::Hidden } else { Visibility::Inherited };
     // Where the ship is, she is too.
     if area.def.ship.is_none() || !already.is_empty() {
         return;
@@ -179,7 +188,7 @@ fn launch(
             }
             let mut put = |mesh: &Handle<Mesh>, paint: &Handle<Painted>, at: Transform| {
                 // `Alone`, or her hull is drawn together with what stands there for good.
-                on.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Alone, at));
+                on.spawn((StandIn, shown, Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Alone, at));
             };
             // Hull: blue below, cream above, a brass nose.
             put(&ball, &ink, egg(0.0, 0.42, -0.1, 0.40, 0.32, 2.35));
@@ -216,7 +225,7 @@ fn launch(
                     (&dark, Vec3::new(-0.42, 0.42, 0.21), Vec3::new(-0.24, 0.41, 0.16), 0.024),
                     (&dark, Vec3::new(0.24, 0.41, 0.16), Vec3::new(0.42, 0.42, 0.21), 0.024),
                 ] {
-                    bars.spawn((Mesh3d(rod.clone()), MeshMaterial3d(paint.clone()), Alone, bar(from, to, thick)));
+                    bars.spawn((StandIn, shown, Mesh3d(rod.clone()), MeshMaterial3d(paint.clone()), Alone, bar(from, to, thick)));
                 }
             });
         })
@@ -337,7 +346,7 @@ fn ride(
         let (was, mut wet) = (her.sledge, 0);
         let under = her.sledge.springs(dt).map(|p| {
             let from = p + Vec3::Y * 1.3;
-            let ground = space.cast_ray(from, Dir3::NEG_Y, 80.0, true, &filter).map_or(p.y - 40.0, |h| from.y - h.distance);
+            let ground = space.cast_ray(from, Dir3::NEG_Y, 80.0, true, &filter).map_or(p.y - 40.0, |h| from.y - h.distance) - SINKS * (1.0 - her.sledge.power);
             // Floating she lies a hand deep.
             let water = sea.surface(p).map_or(f32::MIN, |w| w - 0.15 * (1.0 - her.sledge.power));
             wet += u32::from(water > ground);
@@ -444,6 +453,31 @@ fn ride(
     }
 }
 
+/// The eye behind her stands so much higher, for each metre it is off.
+const ABOVE: f32 = 0.20;
+
+/// What the eye would have to stand before, by what lies in the way straight back, and beside that to the left, to the right and
+/// above: a wall or a slope hides her and more, a trunk goes by. Every trunk used to throw the eye to the handlebar and back.
+fn is_wall(beside: [bool; 3]) -> bool {
+    beside.into_iter().filter(|b| *b).count() >= 2
+}
+
+/// How far back from `from` the eye can stand, `want` at most.
+fn eye_has(space: &SpatialQuery, filter: &SpatialQueryFilter, from: Vec3, back: Vec3, want: f32) -> f32 {
+    let way = back + Vec3::Y * ABOVE;
+    let Ok((dir, long)) = Dir3::new_and_length(way) else { return want };
+    let ball = Collider::sphere(0.3);
+    let Some(hit) = space.cast_shape(&ball, from, Quat::IDENTITY, dir, &ShapeCastConfig::from_max_distance(want * long), filter) else { return want };
+    let side = dir.cross(Vec3::Y).normalize_or(Vec3::X);
+    let beside = [side * 0.9, side * -0.9, Vec3::Y * 0.8].map(|off| space.cast_ray(from + off, dir, want * long, true, filter).is_some());
+    let before = hit.distance / long;
+    if is_wall(beside) {
+        return before;
+    }
+    // Only not inside the trunk itself.
+    (0..5).map(|i| want * (1.0 - 0.13 * i as f32)).find(|far| space.shape_intersections(&ball, from + way * far, Quat::IDENTITY, filter).is_empty()).unwrap_or(before)
+}
+
 /// The view follows her, and comes back to her bow when the mouse rests. V: from behind.
 fn view(
     time: Res<Time>,
@@ -483,16 +517,13 @@ fn view(
     kept.0 += (0.16 * fast * fast - kept.0) * e;
     let mut want = if her.outside { 5.6 + 2.2 * fast } else { 0.0 };
     if her.outside {
-        let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);
-        if let Some(hit) = space.cast_shape(&Collider::sphere(0.3), at.transform_point(EYE), Quat::IDENTITY, camera.back(), &ShapeCastConfig::from_max_distance(want), &filter) {
-            want = hit.distance;
-        }
+        want = eye_has(&space, &SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT), at.transform_point(EYE), *camera.back(), want);
     }
-    kept.1 += (want - kept.1) * (1.0 - (-if want < kept.1 { 14.0 } else { 4.0 } * dt).exp());
+    kept.1 += (want - kept.1) * (1.0 - (-if want < kept.1 { 10.0 } else { 3.0 } * dt).exp());
     let rough = her.shaken + if her.outside { 0.0 } else { 0.05 * fast * fast };
     *outlook = Outlook {
         behind: if kept.1 < 0.02 { 0.0 } else { kept.1 },
-        above: kept.1 * 0.20,
+        above: kept.1 * ABOVE,
         // The horizon tips with her, but less than she does.
         lean: s.roll * if her.outside { 0.15 } else { 0.45 },
         shake: Vec3::new((t * 47.0).sin(), (t * 61.0 + 1.0).sin(), (t * 53.0 + 2.0).sin()) * rough * 0.05,
@@ -523,6 +554,12 @@ mod tests {
         starts(ride);
         starts(view);
         starts(change_view);
+    }
+
+    #[test]
+    fn a_trunk_is_no_wall_for_the_eye() {
+        assert!(!is_wall([false; 3]) && !is_wall([true, false, false]), "it goes by");
+        assert!(is_wall([true, true, true]) && is_wall([true, true, false]), "a wall, a slope");
     }
 
     #[test]
