@@ -22,6 +22,22 @@ pub const WHOSE: [(&str, &str, &str); 3] = [
     ("sailor", "islander-sailor", include_str!("../../assets/things/people/islander-sailor.json")),
     ("fisher", "islander-fisher", include_str!("../../assets/things/people/islander-fisher.json")),
 ];
+/// The heads made anew, switch `new_heads`, by the order of `WHOSE`: file, what is said about it, the picture its strands are cut
+/// from. The body beneath is the same one. Whoever has none yet keeps today's.
+const ANEW: [Option<(&str, &str, &str)>; 3] = [
+    Some(("islander-mara-b", include_str!("../../assets/things/people/islander-mara-b.json"), "tufts-tied-b")),
+    Some(("islander-sailor-b", include_str!("../../assets/things/people/islander-sailor-b.json"), "tufts-curls-b")),
+    None,
+];
+
+/// Whose new face has folds that stand out by themselves, not only in its colours: how far each dot leans, as with the hands.
+const FOLDS: [Option<&str>; 3] = [None, None, None];
+
+/// File, what is said about it, and the picture of its strands: today's or made anew.
+fn whom(whose: usize, anew: bool) -> (&'static str, &'static str, &'static str) {
+    ANEW[whose].filter(|_| anew).unwrap_or((WHOSE[whose].1, WHOSE[whose].2, TUFTS[whose]))
+}
+
 /// Suit, skin with the face, hands, shoes. The plain eyes in the file are only for looking at it elsewhere.
 const PIECES: usize = 4;
 /// Where teeth and tongue are in the file, behind those eyes; and among the pieces once they are read, the last one.
@@ -100,6 +116,8 @@ pub struct Frame {
     face: Option<(Skull, [usize; 20])>,
     /// The lashes, point by point as the page has them: where they are here, and the bones they hang on.
     lashes: Vec<Lash>,
+    /// How wide an eyeball is in this head, in metres, where that was measured: too wide, it comes through a shut lid.
+    ball: Option<f32>,
     /// The middle of each eye in the head. None: it is not one of the page's.
     sees: Option<[Vec3; 2]>,
     /// The fingers of a right hand, each bone turned from the hand: hanging, flat, closed. The left one is its mirror.
@@ -118,6 +136,8 @@ pub struct Bare {
     pub whose: usize,
     /// This one's skin where the page's has the hair painted on.
     unpainted: Handle<Image>,
+    /// The folds of this one's face, if they are more than paint.
+    folds: Option<Handle<Image>>,
     pub frame: Frame,
     pub pieces: Vec<Piece>,
     /// Lighter shapes of the same body, each with how many metres off it begins, near to far.
@@ -199,6 +219,7 @@ impl Frame {
         };
         let (sides, spine_2, neck_2) = ([side(0, "l")?, side(1, "r")?], find("spine_2")?, find("neck_2")?);
         let lifts = said["muscle"].as_f64()? as f32;
+        let ball = said["eye_wide"].as_f64().map(|b| b as f32);
         let sees = point(&said["sees"][0]).zip(point(&said["sees"][1])).map(|(l, r)| [l, r]);
         let face = (|| {
             let of = &said["face"];
@@ -223,7 +244,7 @@ impl Frame {
         };
         let shapes = [shape("hanging")?, shape("flat")?, shape("grip")?];
         let fist = stance[same[ARMS[1][4]]] * point(&said["rod"])?;
-        Some(Self { fist, shapes, lifts, face, lashes, sees, names, made, stance, rest, parents, same, sides, spine_2, neck_2, places, eyes: eyes + up })
+        Some(Self { fist, shapes, lifts, face, lashes, ball, sees, names, made, stance, rest, parents, same, sides, spine_2, neck_2, places, eyes: eyes + up })
     }
 
     /// From the makers' pose to how the body stands: what turns a bone after that is the pose alone.
@@ -376,7 +397,7 @@ impl Frame {
 impl Bare {
     #[cfg(test)]
     pub fn bones_only(whose: usize, frame: Frame) -> Self {
-        Self { whose, unpainted: default(), frame, pieces: vec![], far: vec![] }
+        Self { whose, unpainted: default(), folds: None, frame, pieces: vec![], far: vec![] }
     }
 
     /// What there is to hang up: the new body, and on its head what whoever was chosen has on theirs, the colours of the face, eyes,
@@ -394,6 +415,10 @@ impl Bare {
         if let Some(face) = figure.pieces.iter().find(|p| p.skin && p.head) {
             all[1].paint = face.paint.clone();
             all[1].paint.base_color_texture = Some(self.unpainted.clone());
+            // From 3 m on nobody sees them.
+            if far == 0 && self.folds.is_some() {
+                all[1].paint.normal_map_texture = self.folds.clone();
+            }
         }
         // From 9 m on nobody sees an eye that is not painted.
         if far > 1 {
@@ -409,7 +434,12 @@ impl Bare {
             // Behind the two eyes come the lashes: each goes with the lid it grows on.
             let mut grows = vec![];
             if let Some(VertexAttributeValues::Float32x3(points)) = piece.mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
-                points.iter_mut().for_each(|p| *p = ((Vec3::from(*p) - (l + r) * 0.5) * size + (sees[0] + sees[1]) * 0.5).to_array());
+                // Each ball in its own socket, if the head says how large they are.
+                let (from, to, size) = match self.frame.ball {
+                    Some(wide) if which < 2 => ([l, r][which], sees[which], wide / width(points).max(0.01)),
+                    _ => ((l + r) * 0.5, (sees[0] + sees[1]) * 0.5, size),
+                };
+                points.iter_mut().for_each(|p| *p = ((Vec3::from(*p) - from) * size + to).to_array());
                 if let Some(face) = self.frame.face.as_ref().filter(|_| piece.fine && which == 2) {
                     grows = points.iter().map(|p| face.1[lid_of(Vec3::from(*p), sees)] as u16).collect();
                 }
@@ -426,6 +456,9 @@ impl Bare {
                 piece.mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, lashes.iter().map(|l| l.at).collect::<Vec<_>>());
                 piece.mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(lashes.iter().map(|l| l.bones).collect()));
                 piece.mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, lashes.iter().map(|l| l.much).collect::<Vec<_>>());
+                if self.frame.ball.is_some() {
+                    piece.mesh = single(lashes, piece.mesh.asset_usage);
+                }
             }
             which += usize::from(piece.fine);
             all.push(piece);
@@ -434,10 +467,52 @@ impl Bare {
     }
 }
 
+/// Lashes one by one, thin and running out to nothing. The page has them as one closed strip: over a shut eye that was a black bar.
+fn single(rows: &[Lash], usage: bevy::asset::RenderAssetUsages) -> Mesh {
+    const ROW: usize = 3;
+    const EACH: usize = 2;
+    let eye = rows.len() / 2;
+    let (mut at, mut bones, mut much, mut corners) = (vec![], vec![], vec![], vec![]);
+    for (side, rows) in rows.chunks_exact(eye).enumerate() {
+        for i in 0..(eye / ROW - 1) * EACH {
+            let any = |k: f32| ((i + side * 97) as f32 * k).sin() * 0.5;
+            let t = (i % EACH) as f32 / EACH as f32 + 0.25 + any(12.9898) * 0.3;
+            let from = i / EACH * ROW;
+            let on = |k: usize| (&rows[from + k], &rows[from + ROW + k]);
+            let place = |k: usize| on(k).0.at.lerp(on(k).1.at, t);
+            let along = (on(0).1.at - on(0).0.at).normalize_or(Vec3::X);
+            let (root, long) = (place(0), 0.85 + any(78.233) * 0.3);
+            let first = at.len() as u16;
+            for (k, half) in [(0, -0.00011), (0, 0.00011), (1, -0.00007), (1, 0.00007), (2, 0.0)] {
+                // Their ends lean a little this way and that.
+                let lean = along * any(37.719) * 0.0006 * k as f32;
+                at.push((root + (place(k) - root) * long + lean + along * half).to_array());
+                bones.push(on(k).0.bones);
+                much.push(std::array::from_fn::<f32, 4, _>(|n| on(k).0.much[n] + (on(k).1.much[n] - on(k).0.much[n]) * t));
+            }
+            corners.extend([0, 1, 2, 2, 1, 3, 2, 3, 4].map(|c| first + c));
+        }
+    }
+    let n = at.len();
+    Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, usage)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.5, -0.866]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.050, 0.030, 0.021, 1.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(bones))
+        .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, much)
+        .with_inserted_indices(bevy::mesh::Indices::U16(corners))
+}
+
 /// On which lid a lash grows, by where it is: above the middle of its eye, or below.
 fn lid_of(at: Vec3, sees: [Vec3; 2]) -> usize {
     let eye = usize::from(at.distance_squared(sees[1]) < at.distance_squared(sees[0]));
     if at.y >= sees[eye].y { LIDS[eye] } else { LOWS[eye] }
+}
+
+/// How wide something is, from left to right.
+fn width(points: &[[f32; 3]]) -> f32 {
+    let (low, high) = points.iter().fold((f32::MAX, f32::MIN), |(low, high), p| (low.min(p[0]), high.max(p[0])));
+    high - low
 }
 
 /// The middle of what a piece takes up.
@@ -475,14 +550,22 @@ struct Coming {
 type Shelves<'w> = (Res<'w, AssetServer>, Res<'w, Assets<Mesh>>, Res<'w, Assets<StandardMaterial>>, ResMut<'w, Assets<Image>>);
 
 /// One's own, and those of the three who are to live on the island.
-fn fetch(mut commands: Commands, switches: Res<Switches>, figure: Option<ResMut<Figure>>, bare: Option<Res<Bare>>, mut folk: ResMut<Folk>, mut shelves: Shelves, mut coming: Local<[Coming; 4]>) {
+fn fetch(mut commands: Commands, switches: Res<Switches>, figure: Option<ResMut<Figure>>, bare: Option<Res<Bare>>, mut folk: ResMut<Folk>, mut shelves: Shelves, mut coming: Local<[Coming; 4]>, mut were: Local<Option<bool>>) {
     if !switches.on("new_bones") {
         return;
+    }
+    // Switched while playing: whoever looks different then is fetched again.
+    let anew = switches.on("new_heads");
+    if were.replace(anew).is_some_and(|w| w != anew) {
+        for whose in (0..WHOSE.len()).filter(|w| ANEW[*w].is_some()) {
+            coming[whose] = default();
+            folk.bare[whose] = None;
+        }
     }
     // One's own figure keeps the body of today, unless this trial is on as well.
     if switches.on("own_new_bones") && let Some(mut figure) = figure {
         let whose = WHOSE.iter().position(|w| w.0 == figure.head).unwrap_or(0);
-        if bare.is_none_or(|b| b.whose != whose) && let Some(made) = read(&mut coming[3], whose, &figure.joints, &mut shelves) {
+        if bare.is_none_or(|b| b.whose != whose) && let Some(made) = read(&mut coming[3], whose, false, &figure.joints, &mut shelves) {
             commands.insert_resource(made);
             figure.set_changed();
         }
@@ -490,9 +573,9 @@ fn fetch(mut commands: Commands, switches: Res<Switches>, figure: Option<ResMut<
     for whose in 0..WHOSE.len() {
         // Its files need not wait until the figure is shaped.
         if folk.wanted[whose] && folk.bare[whose].is_none() {
-            begin(&mut coming[whose], whose, &shelves.0);
+            begin(&mut coming[whose], whose, anew, &shelves.0);
         }
-        let made = folk.figures[whose].as_ref().filter(|_| folk.bare[whose].is_none()).and_then(|figure| read(&mut coming[whose], whose, &figure.joints, &mut shelves));
+        let made = folk.figures[whose].as_ref().filter(|_| folk.bare[whose].is_none()).and_then(|figure| read(&mut coming[whose], whose, anew, &figure.joints, &mut shelves));
         if made.is_some() {
             folk.bare[whose] = made;
         }
@@ -500,29 +583,33 @@ fn fetch(mut commands: Commands, switches: Res<Switches>, figure: Option<ResMut<
 }
 
 /// Sends for its files.
-fn begin(coming: &mut Coming, whose: usize, assets: &AssetServer) {
+fn begin(coming: &mut Coming, whose: usize, anew: bool, assets: &AssetServer) {
     if coming.whose == Some(whose) {
         return;
     }
-    let (_, file, said) = WHOSE[whose];
+    let (file, said, tufts) = whom(whose, anew);
     let lighter = lighter(said);
     let mut parts = vec![];
     for (file, all) in std::iter::once((format!("things/people/{file}.glb"), (0..PIECES).chain([MOUTH, STRANDS]).collect::<Vec<_>>())).chain(lighter.iter().map(|n| (format!("things/people/{file}{n}.glb"), (0..FAR_PIECES).collect()))) {
         parts.extend(all.into_iter().map(|i| (assets.load(GltfAssetLabel::Primitive { mesh: 0, primitive: i }.from_asset(file.clone())), assets.load(format!("{file}#Material{i}/std")))));
     }
-    let pictures = [TUFTS[whose].to_string(), file.to_string()].map(|p| assets.load(format!("things/people/skin/{p}.png"))).to_vec();
+    let mut pictures = [tufts, file].map(|p| assets.load(format!("things/people/skin/{p}.png"))).to_vec();
+    if let Some(folds) = FOLDS[whose].filter(|_| anew) {
+        // Numbers, not colours.
+        pictures.push(assets.load_builder().with_settings(|s: &mut bevy::image::ImageLoaderSettings| s.is_srgb = false).load(format!("things/people/skin/{folds}.png")));
+    }
     *coming = Coming { whose: Some(whose), parts, pictures, useless: false };
 }
 
 /// The body of one of `WHOSE`, once all of it is there. `like`: whose arms and legs hang the way this one's shall.
-fn read(coming: &mut Coming, whose: usize, like: &Places, (assets, meshes, paints, images): &mut Shelves) -> Option<Bare> {
+fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, meshes, paints, images): &mut Shelves) -> Option<Bare> {
     if coming.useless && coming.whose == Some(whose) {
         return None;
     }
-    let (_, file, said) = WHOSE[whose];
+    let (file, said, _) = whom(whose, anew);
     let lighter = lighter(said);
     let near = PIECES + 2;
-    begin(coming, whose, assets);
+    begin(coming, whose, anew, assets);
     // One file that is not to be had, and there will never be a body: once is enough to say so.
     let lost = |of: bevy::asset::UntypedAssetId| assets.get_load_state(of).is_some_and(|s| s.is_failed());
     if coming.parts.iter().any(|(mesh, paint)| lost(mesh.id().untyped()) || lost(paint.id().untyped())) || coming.pictures.iter().any(|p| lost(p.id().untyped())) {
@@ -558,7 +645,12 @@ fn read(coming: &mut Coming, whose: usize, like: &Places, (assets, meshes, paint
     info!("new bones, {file}: {} of them instead of {}, {} triangles, eyes at {:.3} m of {EYE_HEIGHT}", frame.names.len(), BONES.len(), pieces.iter().filter_map(|p| p.mesh.indices()).map(|i| i.len() / 3).sum::<usize>(), frame.eyes.y);
     let mut far = vec![];
     for (k, from) in lighter.iter().enumerate().rev() {
-        far.insert(0, (*from as f32, pieces.split_off(near + FAR_PIECES * k)));
+        let mut shape = pieces.split_off(near + FAR_PIECES * k);
+        // As dull as the strands close by: with the usual shine short hair turned gray at 3 m.
+        if anew && let Some(hair) = shape.last_mut() {
+            (hair.paint.reflectance, hair.paint.perceptual_roughness) = if TUFTS[whose] == "tufts-curls" { (0.10, 0.85) } else { (0.25, 0.7) };
+        }
+        far.insert(0, (*from as f32, shape));
     }
     // No open sky inside a mouth: mirrored there, it made the tongue blue.
     pieces[PIECES].paint.reflectance = 0.12;
@@ -569,6 +661,7 @@ fn read(coming: &mut Coming, whose: usize, like: &Places, (assets, meshes, paint
         coming.useless = true;
         return None;
     };
+    let folds = coming.pictures.get(2).and_then(|p| images.get(p)).and_then(crate::ui::from_afar).map(|p| images.add(p));
     let (tufts, unpainted) = (images.add(tufts), images.add(unpainted));
     let paint = &mut pieces[PIECES + 1].paint;
     (paint.base_color_texture, paint.alpha_mode) = (Some(tufts), AlphaMode::Mask(0.6));
@@ -582,7 +675,7 @@ fn read(coming: &mut Coming, whose: usize, like: &Places, (assets, meshes, paint
     let mut soft = pieces[PIECES + 1].clone();
     (soft.paint.alpha_mode, soft.paint.depth_bias) = (AlphaMode::Blend, 1000.0);
     pieces.push(soft);
-    Some(Bare { whose, unpainted, frame, pieces, far })
+    Some(Bare { whose, unpainted, folds, frame, pieces, far })
 }
 
 #[cfg(test)]
@@ -624,7 +717,7 @@ pub mod tests {
     #[test]
     fn all_three_can_stand_up() {
         let names = Frame::new(WHOSE[0].2, &like()).unwrap().names;
-        for (who, file, said) in WHOSE {
+        for (who, file, said) in WHOSE.into_iter().chain((0..3).filter(|w| ANEW[*w].is_some()).map(|w| (WHOSE[w].0, whom(w, true).0, whom(w, true).1))) {
             let frame = Frame::new(said, &like()).unwrap_or_else(|| panic!("{who}"));
             assert_eq!(frame.names, names, "{who}");
             assert!((frame.eyes.y - EYE_HEIGHT).abs() < 0.03, "{who}: eyes at {}", frame.eyes.y);
@@ -642,7 +735,8 @@ pub mod tests {
     #[test]
     fn lashes_stay_at_the_eye() {
         let shapes = crate::world::faces::Shapes::read().unwrap();
-        for (whose, (who, _, said)) in WHOSE.into_iter().enumerate() {
+        for (whose, said) in (0..3).flat_map(|w| [(w, whom(w, false).1), (w, whom(w, true).1)]) {
+            let who = WHOSE[whose].0;
             let frame = Frame::new(said, &like()).unwrap();
             let binds = frame.binds();
             for feels in std::iter::once(None).chain((0..crate::world::faces::FEELINGS.len()).map(Some)) {
@@ -655,6 +749,100 @@ pub mod tests {
                     let off = Vec3::new(102.6, 5.4, 92.4);
                     let at = (0..4).map(|k| (now[l.bones[k] as usize].to_matrix().mul_mat4(&binds[l.bones[k] as usize]).transform_point3(l.at) + off) * l.much[k]).sum::<Vec3>() - off;
                     assert!((at - l.at).length() < 0.05, "{who}, {feels:?}: lash {i} is made at {} and comes to {at}; on {:?} by {:?}", l.at, l.bones.map(|b| &frame.names[b as usize]), l.much);
+                }
+            }
+        }
+    }
+
+    /// The numbers of one part of a file: `what` of the first piece of the mesh or, with `paint`, of the one that wears it.
+    fn read_from(file: &str, mesh: usize, paint: Option<&str>, what: &str) -> Vec<[f32; 4]> {
+        let glb = std::fs::read(format!("assets/things/people/{file}.glb")).unwrap();
+        let long = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let (told, all): (serde_json::Value, _) = (serde_json::from_slice(&glb[20..20 + long]).unwrap(), &glb[28 + long..]);
+        let pieces = told["meshes"][mesh]["primitives"].as_array().unwrap();
+        let piece = pieces.iter().find(|p| paint.is_none_or(|n| told["materials"][p["material"].as_u64().unwrap() as usize]["name"] == n)).unwrap();
+        let of = &told["accessors"][if what == "indices" { &piece[what] } else { &piece["attributes"][what] }.as_u64().unwrap() as usize];
+        let view = &told["bufferViews"][of["bufferView"].as_u64().unwrap() as usize];
+        let wide = match of["type"].as_str().unwrap() { "SCALAR" => 1, "VEC3" => 3, _ => 4 };
+        let kind = of["componentType"].as_u64().unwrap();
+        let each = match kind { 5121 => 1, 5123 => 2, _ => 4 };
+        let begins = (view["byteOffset"].as_u64().unwrap_or(0) + of["byteOffset"].as_u64().unwrap_or(0)) as usize;
+        let step = view["byteStride"].as_u64().map_or(each * wide, |s| s as usize);
+        let number = |at: usize| match kind {
+            5121 => all[at] as f32,
+            5123 => u16::from_le_bytes(all[at..at + 2].try_into().unwrap()) as f32,
+            5125 => u32::from_le_bytes(all[at..at + 4].try_into().unwrap()) as f32,
+            _ => f32::from_le_bytes(all[at..at + 4].try_into().unwrap()),
+        };
+        (0..of["count"].as_u64().unwrap() as usize).map(|i| std::array::from_fn(|k| if k < wide { number(begins + i * step + k * each) } else { 0.0 })).collect()
+    }
+
+    /// How far a line from `from` along `on` runs to a triangle, if it meets it.
+    fn meets(from: Vec3, on: Vec3, [a, b, c]: [Vec3; 3]) -> Option<f32> {
+        let (u, v) = (b - a, c - a);
+        let p = on.cross(v);
+        let whole = u.dot(p);
+        if whole.abs() < 1e-14 {
+            return None;
+        }
+        let t = from - a;
+        let (x, q) = (t.dot(p) / whole, t.cross(u));
+        let (y, far) = (on.dot(q) / whole, v.dot(q) / whole);
+        (x >= -1e-4 && y >= -1e-4 && x + y <= 1.0002 && far > 0.0).then_some(far)
+    }
+
+    /// Lid against eyeball as the game puts them together, whatever size the page has made its heads: the skin lies over the iris and
+    /// its bulge wherever it covers them, half shut, nearly shut and shut, and shut it covers them all.
+    #[test]
+    fn no_iris_comes_through_a_shut_lid() {
+        let shapes = crate::world::faces::Shapes::read().unwrap();
+        for (whose, larger) in (0..3).filter(|w| ANEW[*w].is_some()).flat_map(|w| [(w, 1.0), (w, 1.055)]) {
+            let (file, said, _) = whom(whose, true);
+            let who = WHOSE[whose].0;
+            let page = |mesh: usize| {
+                let points: Vec<[f32; 3]> = read_from(&format!("page/{who}"), mesh, None, "POSITION").iter().map(|p| [p[0] * larger, p[1] * larger, p[2] * larger]).collect();
+                let n = points.len();
+                let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default())
+                    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
+                    .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(vec![[0; 4]; n]))
+                    .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, vec![[1.0, 0.0, 0.0, 0.0]; n]);
+                Piece { hand: None, mesh, paint: default(), skin: false, head: true, fine: true }
+            };
+            let figure = Figure { head: who.into(), pieces: vec![page(1), page(2), page(3)], joints: like(), eyes: Vec3::ZERO, hand: None };
+            let bare = Bare::bones_only(whose, Frame::new(said, &like()).unwrap());
+            let (worn, frame) = (bare.worn(&figure, 0), &bare.frame);
+            assert_eq!(worn.len(), 3, "{who}");
+            assert!(worn[2].mesh.count_vertices() == 2 * 39 * 2 * 5, "{who}: lashes one by one");
+            let skin = |what| read_from(file, 0, Some("Skin"), what);
+            let (points, bones, much, corners) = (skin("POSITION"), skin("JOINTS_0"), skin("WEIGHTS_0"), skin("indices"));
+            let (binds, skull) = (frame.binds(), frame.skull().unwrap());
+            for shut in [0.5, 0.8, 1.0] {
+                let mut face = crate::world::faces::Face::new(1);
+                face.whose = whose;
+                face.shut_by(shut);
+                let now = frame.carry(&still(frame.places), Default::default(), Some(&face.bones(&shapes, skull)));
+                let go = |at: Vec3, on: &[f32; 4], much: &[f32; 4]| (0..4).map(|k| now[on[k] as usize].to_matrix().mul_mat4(&binds[on[k] as usize]).transform_point3(at) * much[k]).sum::<Vec3>();
+                let moved: Vec<Vec3> = (0..points.len()).map(|i| go(Vec3::from_slice(&points[i]), &bones[i], &much[i])).collect();
+                for side in 0..2 {
+                    let mesh = &worn[side].mesh;
+                    let ball = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+                    assert!((width(ball) - frame.ball.unwrap()).abs() < 1e-5, "{who}: the ball is {} wide", width(ball));
+                    let Some(VertexAttributeValues::Uint16x4(on)) = mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX) else { panic!() };
+                    let turns = skull.middle[EYES[side]];
+                    let near: Vec<[Vec3; 3]> = corners.chunks_exact(3).map(|t| [0, 1, 2].map(|k| moved[t[k][0] as usize])).filter(|t| t[0].distance(turns) < 0.030).collect();
+                    let (mut through, mut bare) = (vec![], 0);
+                    for p in ball.iter().map(|p| Vec3::from(*p)).filter(|p| p.z < turns.z && (*p - turns).xy().length() < 0.006) {
+                        let at = go(p, &on[0].map(f32::from), &[1.0, 0.0, 0.0, 0.0]);
+                        let (far, way) = ((at - turns).length(), (at - turns).normalize());
+                        match near.iter().filter_map(|t| meets(turns, way, *t)).filter(|f| *f < 0.024).reduce(f32::max) {
+                            // The rim of a half shut lid is a corner, not a face: there a tenth of a millimetre is nothing.
+                            Some(lid) if lid + 0.00015 < far => through.push((far - lid) * 1000.0),
+                            None => bare += 1,
+                            _ => {}
+                        }
+                    }
+                    assert!(through.is_empty(), "{who}, eye {side}, {shut} shut: {} places come through, by up to {} mm", through.len(), through.iter().copied().fold(0.0, f32::max));
+                    assert!(shut < 1.0 || bare == 0, "{who}, eye {side}: {bare} places are bare though it is shut");
                 }
             }
         }

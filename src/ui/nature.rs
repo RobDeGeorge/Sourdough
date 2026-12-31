@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-use crate::messages::{Click, Perch, WayTo, Ways};
+use crate::messages::{Click, Part, Perch, WayTo, Ways};
 use crate::world::real_space;
 use nature_sound::{Bank, BirdKind, Birds, Config, Control, Crickets, Event, Falls, Fire, Gull, Laps, Listener, Matter, Mixer, Motion, Owl, Place, Rain, RainOn, Sea, Sound, SoundId, Space, Step, Stream, Surface, Wind, engine, packs};
 use web_audio_api::context::BaseAudioContext;
@@ -15,6 +15,8 @@ use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWor
 use super::below::Diver;
 use super::bench::Bench;
 use super::speaks::Voices;
+use super::rings::{Rings, Shards};
+use super::thunder::Storm;
 use super::synth::{Air, Engine};
 use crate::switches::Switches;
 
@@ -74,6 +76,7 @@ pub struct Foot {
     pub speed: f32,
     pub landed: bool,
     pub wet: f32,
+    pub part: Part,
 }
 
 /// Something struck something: `ToUi::Knock`.
@@ -167,6 +170,9 @@ pub struct Nature {
     bench: Option<Bench>,
     /// The islanders' voices, from the first time that one of them says something.
     voices: Option<Voices>,
+    storm: Storm,
+    rings: Rings,
+    shards: Shards,
     /// What one hears of oneself under water, from the first time that one is.
     diver: Option<Diver>,
     rate: f32,
@@ -190,8 +196,8 @@ fn start(rate: u32, seed: u32) -> Result<(Control, Mixer), nature_sound::PackErr
     for pack in [packs::RAIN, packs::WIND, packs::FIRE, packs::SEA, packs::STREAM, packs::FALLS, packs::BIRDS, packs::OWL, packs::CRICKETS, packs::GULL, packs::THINGS, packs::FOOTSTEPS] {
         bank.add(pack)?;
     }
-    // Its own faint air is off: we have the sea and the wind. Forty-nine places are the bench's, in one row in bench.rs, for as long as it is on.
-    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_work: MOST_WORK, max_sounds: 94, air: 0.0, ..Config::default() }, bank))
+    // Its own faint air is off: we have the sea and the wind. Fifty-six places are the bench's, in one row in bench.rs, for as long as it is on; nine are for things that ring and for shards.
+    Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_work: MOST_WORK, max_sounds: 110, air: 0.0, ..Config::default() }, bank))
 }
 
 /// It squares its volumes; we count in loudness.
@@ -213,7 +219,7 @@ impl Nature {
             into.connect(to);
             into
         });
-        Ok(Self { control, into, clear, diver: None, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, rate: ctx.sample_rate(), seed })
+        Ok(Self { control, into, clear, diver: None, wanted, rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, storm: Storm::default(), rings: Rings::default(), shards: Shards::default(), rate: ctx.sample_rate(), seed })
     }
 
     #[cfg(test)]
@@ -270,6 +276,9 @@ impl Nature {
         go_on(&mut self.control, &mut self.fall, Sound::Falls(Falls { flow: 0.55, height: 0.6 }), fall.blocked(0.8 * i), a.fall);
         let brook = somewhere(a.brook_way, 0.15 + 1.1 * a.brook_wide, BROOK * a.brook * times("brook"), 1100.0 + 15000.0 * a.brook.max(0.0).sqrt());
         go_on(&mut self.control, &mut self.brook, Sound::Stream(Stream { flow: 0.4, depth: 0.3 }), brook.blocked(0.8 * i), a.brook);
+        self.storm.over(&mut self.control, now);
+        self.rings.over(&mut self.control, now);
+        self.shards.over(&mut self.control, now);
         // The sea is a murmur everywhere, and its waves break when the ones that are seen do.
         let gale = if a.gale.is_finite() { a.gale.clamp(0.0, 1.0) } else { 0.0 };
         // On a quiet night they only lap at the sand (note 135): each came down 13 dB over a step, as in a storm.
@@ -287,6 +296,23 @@ impl Nature {
             self.crest = crest;
             self.control.wave(sea, a.wave_due as f64, a.wave * rolls);
         }
+    }
+
+    pub fn shard(&mut self, shard: &crate::rings::Shard, times: f32, now: f64) {
+        if let Some(id) = self.shards.lands(&mut self.control, self.rate, shard, times, self.indoors, now) {
+            self.leads_from(id, shard.off);
+        }
+    }
+
+    pub fn touch(&mut self, touch: &crate::rings::Touch, times: f32, now: f64) {
+        if let Some(id) = self.rings.touch(&mut self.control, self.rate, touch, times, self.indoors, now) {
+            self.once.retain(|o| o.0 != id);
+            self.leads_from(id, touch.off);
+        }
+    }
+
+    pub fn thunder(&mut self, seed: u32, top: [f32; 3], foot: [f32; 3], times: f32, now: f64) {
+        self.storm.strikes(&mut self.control, self.rate, seed, top.into(), foot.into(), times, self.indoors, now);
     }
 
     /// Every bird sings from its own tree; one that is no longer named stops.
@@ -496,7 +522,15 @@ impl Nature {
             wet,
             force: if foot.landed { 1.0 } else { (0.40 + foot.speed * 0.025).min(0.7) },
             pace: (88.0 + foot.speed * 12.0).clamp(50.0, 175.0),
-            motion: if slides { Motion::Scuff } else if foot.landed { Motion::Land } else { Motion::Walk },
+            motion: match foot.part {
+                _ if slides => Motion::Scuff,
+                _ if foot.landed => Motion::Land,
+                Part::Whole => Motion::Walk,
+                Part::Heel => Motion::Heel,
+                Part::Toe => Motion::Toe,
+                Part::Ball => Motion::Ball,
+                Part::Settle => Motion::Settle,
+            },
             cloth: 0.25,
             gear: 0.0,
             ..Step::default()
@@ -727,7 +761,7 @@ mod tests {
     }
 
     fn feet(what: &'static str) -> Foot {
-        Foot { what, gain: 0.55, way: [0.1, -1.0, 0.0], speed: 3.2, landed: false, wet: 0.0 }
+        Foot { what, gain: 0.55, way: [0.1, -1.0, 0.0], speed: 3.2, landed: false, wet: 0.0, part: Default::default() }
     }
 
     /// The whole graph with everything at once, in our own node: is it heard, and is it always in time?
@@ -983,7 +1017,7 @@ mod tests {
                 let apart = if speed > 5.0 { 0.33 } else { 0.55 };
                 for n in 0..(1.9 / apart) as usize {
                     let when = 1.05 + n as f64 * apart;
-                    let foot = Foot { what, gain: 0.35 + speed * 0.06, way: [if n % 2 == 0 { 0.15 } else { -0.15 }, -1.0, 0.0], speed, landed: false, wet };
+                    let foot = Foot { what, gain: 0.35 + speed * 0.06, way: [if n % 2 == 0 { 0.15 } else { -0.15 }, -1.0, 0.0], speed, landed: false, wet, part: Default::default() };
                     s.step_at(foot, when);
                 }
                 s.at(0.0);
@@ -1027,7 +1061,7 @@ mod tests {
         s.up_at_once();
         s.air(Air { wave_due: f32::INFINITY, ..Air::default() });
         for n in 0..10 {
-            s.step_at(Foot { what, gain: 0.35 + speed * 0.06, way: [if n % 2 == 0 { 0.15 } else { -0.15 }, -1.0, 0.0], speed, landed: false, wet: 0.0 }, 2.1 + n as f64 * 0.55);
+            s.step_at(Foot { what, gain: 0.35 + speed * 0.06, way: [if n % 2 == 0 { 0.15 } else { -0.15 }, -1.0, 0.0], speed, landed: false, wet: 0.0, part: Default::default() }, 2.1 + n as f64 * 0.55);
         }
         s.at(0.0);
         s.tick(0.0);
@@ -1057,7 +1091,7 @@ mod tests {
         let (control, mut mixer) = start(RATE as u32, 1).unwrap();
         println!("made in {:.0} ms", began.elapsed().as_secs_f64() * 1e3);
         let ctx = OfflineAudioContext::new(2, 128, RATE as f32);
-        let mut n = Nature { control, into: ctx.create_gain(), clear: ctx.create_gain(), diver: None, wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, rate: RATE as f32, seed: 5 };
+        let mut n = Nature { control, into: ctx.create_gain(), clear: ctx.create_gain(), diver: None, wanted: Default::default(), rain: None, roof: None, wind: None, feet: None, fire: None, forge: None, coals: None, fall: None, brook: None, sea: None, crest: f64::NEG_INFINITY, crickets: None, gull: None, hull: None, count: 0, windy: 0.0, ways: None, once: Vec::new(), birds: Vec::new(), still: 100.0, indoors: 0.0, space: Space::OpenAir, bench: None, voices: None, storm: Storm::default(), rings: Rings::default(), shards: Shards::default(), rate: RATE as f32, seed: 5 };
         let mut took = Vec::new();
         let mut out = [0.0f32; 256];
         for block in 0..RATE * 20 / 128 {

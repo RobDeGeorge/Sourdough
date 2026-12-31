@@ -1,0 +1,191 @@
+[
+ {
+  "name": "front-day",
+  "pos": [
+   126.1,
+   9.0,
+   222.4
+  ],
+  "target": [
+   126.1,
+   8.6,
+   217.4
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "close-day",
+  "pos": [
+   126.3,
+   8.7,
+   219.6
+  ],
+  "target": [
+   126.1,
+   8.4,
+   215.4
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "line-before",
+  "pos": [
+   126.05,
+   8.5,
+   218.2
+  ],
+  "target": [
+   126.05,
+   8.3,
+   212
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "line-after",
+  "pos": [
+   126.05,
+   1.9000000000000001,
+   218.05
+  ],
+  "target": [
+   126.05,
+   1.7000000000000002,
+   212
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "hall-out",
+  "pos": [
+   128.6,
+   2.4000000000000004,
+   210.2
+  ],
+  "target": [
+   126.05,
+   1.9000000000000001,
+   218.2
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "hall-back",
+  "pos": [
+   124.5,
+   2.4000000000000004,
+   217.0
+  ],
+  "target": [
+   127.0,
+   1.9000000000000001,
+   209.5
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "behind-day",
+  "pos": [
+   123.1,
+   9.5,
+   207.0
+  ],
+  "target": [
+   126.1,
+   7,
+   217.4
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "close-night",
+  "pos": [
+   126.3,
+   8.7,
+   219.6
+  ],
+  "target": [
+   126.1,
+   8.4,
+   215.4
+  ],
+  "hour": 22.5,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "hall-out-night",
+  "pos": [
+   128.6,
+   2.4000000000000004,
+   210.2
+  ],
+  "target": [
+   126.05,
+   1.9000000000000001,
+   218.2
+  ],
+  "hour": 22.5,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ }
+]
