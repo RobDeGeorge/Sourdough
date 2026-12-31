@@ -131,6 +131,11 @@
       "from": "force",
       "to": "4.rate",
       "by": 0.08
+    },
+    {
+      "from": "force",
+      "to": "level",
+      "by": 0.06
     }
   ]
 }
