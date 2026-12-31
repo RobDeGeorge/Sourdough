@@ -700,7 +700,7 @@ impl Bench {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::nature::Takes;
     use super::super::synth::{Air, Synth};
     use super::*;
@@ -1283,7 +1283,7 @@ mod tests {
     }
 
     /// As the ear weighs it: the A curve, by its four corners.
-    fn by_ear(l: &[f32]) -> f32 {
+    pub fn by_ear(l: &[f32]) -> f32 {
         let part = |hz: f32| 1.0 - (-std::f32::consts::TAU * hz / RATE as f32).exp();
         let (highs, k) = ([20.6, 20.6, 107.7, 737.9].map(part), part(12194.0));
         let (mut low, mut top) = ([0.0f32; 4], [0.0f32; 2]);

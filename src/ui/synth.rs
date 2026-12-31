@@ -1067,7 +1067,7 @@ impl<C: BaseAudioContext> Synth<C> {
     }
 
     pub fn air(&mut self, mut a: Air) {
-        let din = a.rain.max(a.roof).max(a.fall).max(1.4 * a.sea).max(0.6 * a.wind);
+        let din = a.rain.max(a.roof).max(a.fall).max(1.4 * a.sea * super::nature::calmer(if a.gale.is_finite() { a.gale.clamp(0.0, 1.0) } else { 0.0 })).max(0.6 * a.wind);
         self.din = if din.is_finite() { din.clamp(0.0, 1.0) } else { 0.0 };
         self.fading.retain(|(until, _)| *until > self.now);
         if let Some(nature) = &mut self.nature {
