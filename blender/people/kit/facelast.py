@@ -3,7 +3,7 @@ whites   (their color, .30 .288 .278, was set by hand after a look by lamplight)
 whites   the eyeball gets fine enough (each triangle into 16) to carry the shade of the lids, reckoned with rays from the open eye;
 teeth    every crown darkens to its two sides, so single teeth are to be guessed and not one strip;
 collar   dips 14 mm under the chin, or the chin goes into it when the mouth opens wide. The far shapes (far) get only this."""
-import sys,json,struct,numpy as np
+import os,sys,json,struct,numpy as np
 f,js=sys.argv[1:3]; far=len(sys.argv)>3; T={5126:'<f4',5125:'<u4',5123:'<u2',5121:'u1',5122:'<i2',5120:'i1'}; N=dict(SCALAR=1,VEC2=2,VEC3=3,VEC4=4)
 d=open(f,'rb').read(); n=struct.unpack('<I',d[12:16])[0]; g=json.loads(d[20:20+n]); b=bytearray(d[28+n:]); D=json.load(open(js)); assert 'facelast' not in g['asset'], 'done already'; g['asset']['facelast']=1
 def view(i):
@@ -16,7 +16,7 @@ def add(x,like=None,**more):
 by={g['materials'][p['material']]['name']:p for p in g['meshes'][0]['primitives']}
 # collar
 q=by['Suit']['attributes']['POSITION']; P=view(q); S=lambda lo,hi,v:(lambda t:t*t*(3-2*t))(np.clip((v-lo)/(hi-lo),0,1))
-aside=np.abs(np.degrees(np.arctan2(P[:,0],-(P[:,2]+.055)))); dip=.014*(1-S(25,75,aside))*S(1.455,1.515,P[:,1])*(np.abs(P[:,0])<.09)*(P[:,2]<-.03); P[:,1]-=dip.astype('<f4'); g['accessors'][q].update(min=P.min(0).tolist(),max=P.max(0).tolist()); print('collar dips, points',(dip>.001).sum(),'most mm',round(dip.max()*1e3,1)); del P
+aside=np.abs(np.degrees(np.arctan2(P[:,0],-(P[:,2]+.055)))); dip=.014*(1-S(25,75,aside))*S(1.455,1.515,P[:,1])*(np.abs(P[:,0])<.09)*(P[:,2]<-.03)*(os.environ.get('COLLAR')!='0'); P[:,1]-=dip.astype('<f4'); g['accessors'][q].update(min=P.min(0).tolist(),max=P.max(0).tolist()); print('collar dips, points',(dip>.001).sum(),'most mm',round(dip.max()*1e3,1)); del P
 if not far:
     # teeth
     p=by['Mouth']; P=view(p['attributes']['POSITION']).astype(float); F=view(p['indices']).reshape(-1,3).astype(int); q=p['attributes']['COLOR_0']; C=view(q).copy(); one,bk=np.unique(np.c_[P.round(6)],axis=0,return_inverse=True); bk=bk.ravel(); E=np.r_[bk[F[:,[0,1]]],bk[F[:,[1,2]]]]; lab=np.arange(len(one))

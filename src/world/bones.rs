@@ -24,7 +24,11 @@ pub const WHOSE: [(&str, &str, &str); 3] = [
 ];
 /// The heads made anew, switch `new_heads`, by the order of `WHOSE`: file, what is said about it, the picture its strands are cut
 /// from. The body beneath is the same one. Whoever has none yet keeps today's.
-const ANEW: [Option<(&str, &str, &str)>; 3] = [None, Some(("islander-sailor-b", include_str!("../../assets/things/people/islander-sailor-b.json"), "tufts-curls-b")), None];
+const ANEW: [Option<(&str, &str, &str)>; 3] = [
+    Some(("islander-mara-b", include_str!("../../assets/things/people/islander-mara-b.json"), "tufts-tied-b")),
+    Some(("islander-sailor-b", include_str!("../../assets/things/people/islander-sailor-b.json"), "tufts-curls-b")),
+    None,
+];
 
 /// File, what is said about it, and the picture of its strands: today's or made anew.
 fn whom(whose: usize, anew: bool) -> (&'static str, &'static str, &'static str) {
@@ -578,7 +582,7 @@ fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, m
         let mut shape = pieces.split_off(near + FAR_PIECES * k);
         // As dull as the strands close by: with the usual shine short hair turned gray at 3 m.
         if anew && let Some(hair) = shape.last_mut() {
-            (hair.paint.reflectance, hair.paint.perceptual_roughness) = (0.10, 0.85);
+            (hair.paint.reflectance, hair.paint.perceptual_roughness) = if TUFTS[whose] == "tufts-curls" { (0.10, 0.85) } else { (0.25, 0.7) };
         }
         far.insert(0, (*from as f32, shape));
     }

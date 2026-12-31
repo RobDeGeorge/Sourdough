@@ -4,7 +4,7 @@ SKIN.npz: head and body as one skin, and its suit, from blender/people/kit/onesk
 import json, os, struct, sys, numpy as np
 from pathlib import Path
 import figure as f
-WHO = os.environ.get('WHO', 'mara'); DYE = dict(fisher=(.86, .83, .78), mara=(.155, .094, .058), sailor=(.040, .030, .026))[WHO]; NAME = sys.argv[2] if len(sys.argv) > 2 else f'islander-{WHO}'; BASE = NAME.rstrip('0123456789'); FULL = NAME == BASE; assert BASE == f'islander-{WHO}', BASE  # islander-mara3, 9, 25: the light shapes from so many metres on, no json of their own
+WHO = os.environ.get('WHO', 'mara'); DYE = dict(fisher=(.86, .83, .78), mara=(.155, .094, .058), sailor=(.040, .030, .026))[WHO]; DYE = tuple(map(float, os.environ['DYE'].split(','))) if 'DYE' in os.environ else DYE; NAME = sys.argv[2] if len(sys.argv) > 2 else f'islander-{WHO}'; BASE = NAME.rstrip('0123456789'); FULL = NAME == BASE; assert BASE in (f'islander-{WHO}', f'islander-{WHO}-b'), BASE  # islander-mara3, 9, 25: the light shapes from so many metres on, no json of their own
 OUT = Path(__file__).resolve().parents[3] / 'assets/things/people'; pts, B, I = f.pts, f.B, f.I
 # Everybody's eyes are at one height in the game (EYE_HEIGHT, src/player): the body is made to fit.
 SIZE = 1.62 / ((f.cube('l-eye') + f.cube('r-eye')) / 2)[1]
