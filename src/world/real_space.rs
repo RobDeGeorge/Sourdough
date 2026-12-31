@@ -289,10 +289,17 @@ fn follow(
     }
     space.wait = 1.0 / RATE;
     let dives = walls.sunk(ear);
+    // `below.rs` takes away what water takes, from everything: only what sounds in the water itself is to be told here.
+    let below = switches.on("ears_under_water");
     let ways = sources.iter().filter_map(|s| Some(WayTo { id: s.id, off: (Vec3::from(s.at) - ear).to_array(), paths: {
         let paths = Paths::from(space.tracer.heard(s.id)?);
         // What splashes is at the face of the water, and heard above and below.
-        if dives { paths.under_water(walls.sunk(Vec3::from(s.at) - Vec3::Y * 0.3)) } else { paths }
+        let sunk = || walls.sunk(Vec3::from(s.at) - Vec3::Y * 0.3);
+        match (dives, below) {
+            (false, _) => paths,
+            (true, false) => paths.under_water(sunk()),
+            (true, true) => if sunk() { paths.beneath() } else { paths },
+        }
     } })).collect();
     ui.write(ToUi::Ways(Some(Ways { ways, room: space.tracer.room() })));
 }
