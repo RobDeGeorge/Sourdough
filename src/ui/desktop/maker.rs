@@ -491,6 +491,12 @@ fn setup(mut commands: Commands, figure: &Figure) {
     }
 }
 
+/// The face one chooses: as it is drawn now, made anew or not.
+fn head_picture(head: &str) -> String {
+    let who = Person { from: head.into(), ..default() };
+    format!("things/people/page/{}.jpg", who.head())
+}
+
 /// Taken with `scripts/zion people` from three quarters, and cut to the head.
 fn look_picture(look: &Person) -> String {
     format!("things/people/looks/{}.jpg", look.name.to_lowercase().replace(' ', "_"))
@@ -976,8 +982,8 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
                                 ChildOf(into),
                                 Press::Pick(pick, k),
                                 BorderColor::from(rim()),
-                                Node { width: px(100), height: px(100), border: UiRect::all(px(2)), ..default() },
-                                children![(ImageNode::new(assets.load(format!("things/people/page/{}.jpg", head.id))), Node { width: percent(100), height: percent(100), ..default() })],
+                                Node { width: px(136), height: px(136), border: UiRect::all(px(2)), ..default() },
+                                children![(ImageNode::new(assets.load(head_picture(head.id))), Node { width: percent(100), height: percent(100), ..default() })],
                             ));
                         }
                     }
@@ -1043,7 +1049,7 @@ mod tests {
 
     #[test]
     fn there_is_a_picture_of_everybody_to_begin_from() {
-        let all = looks().iter().map(look_picture).chain(HEADS.iter().map(|h| format!("things/people/page/{}.jpg", h.id)));
+        let all = looks().iter().map(look_picture).chain(HEADS.iter().map(|h| h.id).chain(super::folk::ANEW.map(|a| a.1)).map(|h| format!("things/people/page/{h}.jpg")));
         for picture in all {
             let (wide, high) = image::image_dimensions(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(&picture)).unwrap();
             assert!(wide == high && wide >= 200, "{picture}");
