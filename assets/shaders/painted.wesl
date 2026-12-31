@@ -2309,6 +2309,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             shut = 1.0 - smoothstep(0.05, 0.75, in.color.a);
             hot = clamp(hot * 0.5 + (deep * 0.75 + shut * 1.1) * breath * (0.45 + 0.55 * area), 0.0, 1.0);
         }
+        if surface.prints[3].z > 0.0 {
+            // Burnt through at that moment (`char_it` in painted.rs): the embers go out, the deepest last. The clock starts anew each hour.
+            var cools = globals.time + 1.0 - surface.prints[3].z;
+            cools -= 3600.0 * round(cools / 3600.0);
+            hot *= 1.0 - smoothstep(area * 22.0, 14.0 + area * 30.0, cools);
+        }
         let ash = smoothstep(0.1, 0.6, noise2(q * 2.3)) * 0.5;
         pbr.material.base_color = vec4<f32>(mix(vec3<f32>(0.010, 0.008, 0.007), vec3<f32>(0.075, 0.070, 0.068), ash * (1.0 - crack)), 1.0);
         pbr.material.emissive = vec4<f32>(mix(vec3<f32>(1.1, 0.10, 0.008), vec3<f32>(3.4, 0.95, 0.12), hot) * hot * select(420.0, 800.0, sort() == 11.0), 1.0);
@@ -2576,6 +2582,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             left = beside_things(p, pbr.N);
         }
         open *= left;
+        // The laboratory's walls and floor have their light kept: what stands before them takes of that too.
+        kept *= left;
         // Nothing is baked into a body: how much rock is over it, it is told (`shut_in` in painted.rs).
         @if(SKINNED) { open *= 1.0 - surface.prints[3].x; }
         @if(SKIN) { open = hollow(open); }

@@ -1,0 +1,14 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "22.5"
+ },
+ "views": [
+  {
+   "name": "night",
+   "route": "tests/looks/searchlight_147.json"
+  }
+ ],
+ "as": "routes"
+}
