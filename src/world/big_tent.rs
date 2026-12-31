@@ -25,6 +25,8 @@ use bevy::shape::{HalfSpace, ViewFrustum};
 use bevy::transform::TransformSystems;
 
 use super::cellar::Bounce;
+use super::glass::GlassMaterial;
+use super::in_hand::{Carried, Place};
 use super::layers::Layer;
 use super::loose::{Hands, Loose};
 use super::origin::{Origin, Shifted};
@@ -167,6 +169,7 @@ impl Plugin for BigTentPlugin {
                 look.after(CameraSystems).before(TransformSystems::Propagate).before(CameraUpdateSystems),
                 whole_lens.after(CameraUpdateSystems).before(VisibilitySystems::UpdateFrusta).before(SimulationLightSystems::UpdateDirectionalLightCascades),
                 only_what_is_seen.after(VisibilitySystems::UpdateFrusta).before(VisibilitySystems::CheckVisibility),
+                twins.after(look).after(TransformSystems::Propagate).before(VisibilitySystems::CheckVisibility).run_if(in_state(AppState::Playing)),
             ));
     }
 }
@@ -885,6 +888,68 @@ fn comes_along(mut commands: Commands, door: Res<Doorway>, hands: Res<Hands>, ey
     }
 }
 
+/// A second one of a thing in the hand, a part each, on the other side of the line: the sheet hides what reaches over it, and only the eye
+/// behind the sheet sees this one, from the line on. Together they are the whole thing.
+#[derive(Component)]
+struct Twin(Entity);
+
+/// No hand reaches further over the line than this.
+const REACHES: f32 = 3.0;
+
+/// How far off the twins are, and who sees them; none while one is not at the line.
+fn beyond(door: &Doorway, eye: Vec3) -> Option<(Vec3, RenderLayers)> {
+    let (tent, down) = door.0?;
+    let (which, off) = sees(door, eye)?;
+    let line = tent + Vec3::Z * DOOR - if which == Sheet::Out { Vec3::Y * down } else { Vec3::ZERO };
+    (eye.distance(line) < REACHES).then(|| (off, sees_only(which)))
+}
+
+#[allow(clippy::type_complexity)]
+fn twins(
+    mut commands: Commands,
+    door: Res<Doorway>,
+    (hands, carried): (Res<Hands>, Query<(Entity, &Carried)>),
+    eye: Option<Single<&GlobalTransform, (With<PlayerCamera>, Without<Twin>)>>,
+    below: Query<&Children>,
+    parts: Query<(&Mesh3d, Option<&MeshMaterial3d<Painted>>, Option<&MeshMaterial3d<StandardMaterial>>, Option<&MeshMaterial3d<GlassMaterial>>, &GlobalTransform, &InheritedVisibility), Without<Twin>>,
+    mut there: Query<(Entity, &Twin, &mut Transform, &mut GlobalTransform, &mut RenderLayers)>,
+) {
+    let beyond = eye.and_then(|eye| beyond(&door, eye.translation()));
+    if beyond.is_none() && there.is_empty() {
+        return;
+    }
+    let held: Vec<Entity> = if beyond.is_none() { vec![] } else {
+        let held = hands.0.into_iter().chain(carried.iter().filter(|(_, c)| c.place == Place::Hand).map(|(e, _)| e));
+        held.flat_map(|thing| std::iter::once(thing).chain(below.iter_descendants(thing))).filter(|part| parts.get(*part).is_ok_and(|p| p.5.get())).collect()
+    };
+    let (off, layers) = beyond.unwrap_or_default();
+    let mut has = vec![];
+    for (twin, of, mut at, mut place, mut seen) in &mut there {
+        let Some((.., now, _)) = parts.get(of.0).ok().filter(|_| held.contains(&of.0)) else {
+            commands.entity(twin).try_despawn();
+            continue;
+        };
+        *at = Transform::from_matrix(Mat4::from_translation(off) * now.to_matrix());
+        *place = GlobalTransform::from(*at);
+        seen.set_if_neq(layers.clone());
+        has.push(of.0);
+    }
+    for part in held.into_iter().filter(|part| !has.contains(part)) {
+        let Ok((mesh, painted, plain, glass, now, _)) = parts.get(part) else { continue };
+        let at = Transform::from_matrix(Mat4::from_translation(off) * now.to_matrix());
+        let mut twin = commands.spawn(((InArea, Layer::Things), Twin(part), mesh.clone(), NotShadowCaster, layers.clone(), at, GlobalTransform::from(at)));
+        if let Some(paint) = painted {
+            twin.insert(paint.clone());
+        }
+        if let Some(paint) = plain {
+            twin.insert(paint.clone());
+        }
+        if let Some(paint) = glass {
+            twin.insert(paint.clone());
+        }
+    }
+}
+
 /// Whatever is thrown or pushed in goes through as well.
 #[allow(clippy::type_complexity)]
 fn things_go_through(mut commands: Commands, door: Res<Doorway>, hands: Res<Hands>, mut things: Query<(Entity, &mut Position), Or<(With<Loose>, With<Stone>)>>, below: Query<&Children>, seen: Query<Option<&RenderLayers>, Or<(With<Mesh3d>, With<PointLight>)>>) {
@@ -939,6 +1004,44 @@ mod tests {
         let far = tent + Vec3::X * 40.0;
         assert_eq!(door.takes_along(far, far - Vec3::Y * 5.0), Vec3::ZERO);
         assert_eq!(Doorway::default().takes_along(within, outside), Vec3::ZERO);
+    }
+
+    /// A crate in the hand at the line has a twin in the hall, seen by the eye there alone; within, one outside; let go or further off, none.
+    #[test]
+    fn what_reaches_over_the_line_is_seen_on_both_sides() {
+        let tent = Vec3::new(10.0, 8.0, 20.0);
+        let mut app = App::new();
+        app.insert_resource(Doorway(Some((tent, 6.0)))).init_resource::<Hands>().add_systems(Update, twins);
+        let outside = tent + Vec3::new(0.0, 1.0, DOOR + 0.3);
+        let world = app.world_mut();
+        let eye = world.spawn((PlayerCamera::default(), GlobalTransform::from_translation(outside))).id();
+        let thing = world.spawn_empty().id();
+        let held = outside - Vec3::Z * 0.8;
+        world.spawn((Mesh3d::default(), MeshMaterial3d::<Painted>::default(), GlobalTransform::from_translation(held), InheritedVisibility::VISIBLE, ChildOf(thing)));
+        let twins = |app: &mut App| {
+            app.update();
+            let world = app.world_mut();
+            world.query_filtered::<(&GlobalTransform, &RenderLayers, Has<MeshMaterial3d<Painted>>), With<Twin>>().iter(world).map(|t| (t.0.translation(), t.1.clone(), t.2)).collect::<Vec<_>>()
+        };
+        assert!(twins(&mut app).is_empty(), "nothing in the hand");
+        app.world_mut().resource_mut::<Hands>().0 = Some(thing);
+        for _ in 0..3 {
+            let seen = twins(&mut app);
+            assert_eq!(seen.len(), 1);
+            assert!(seen[0].0.distance(held - Vec3::Y * 6.0) < 1e-4 && seen[0].1 == sees_only(Sheet::In) && seen[0].2, "{seen:?}");
+        }
+        assert!(!sees_only(Sheet::In).intersects(&RenderLayers::default()), "one's own eye does not see it");
+        // Within, and looking out: the thing still hangs where it did, and its twin goes to the other side.
+        *app.world_mut().get_mut::<GlobalTransform>(eye).unwrap() = GlobalTransform::from_translation(tent + Vec3::new(0.0, -5.0, DOOR - 0.2));
+        let seen = twins(&mut app);
+        assert!(seen.len() == 1 && seen[0].0.distance(held + Vec3::Y * 6.0) < 1e-4 && seen[0].1 == sees_only(Sheet::Out), "{seen:?}");
+        *app.world_mut().get_mut::<GlobalTransform>(eye).unwrap() = GlobalTransform::from_translation(outside);
+        app.world_mut().resource_mut::<Hands>().0 = None;
+        twins(&mut app);
+        assert!(twins(&mut app).is_empty(), "let go");
+        app.world_mut().resource_mut::<Hands>().0 = Some(thing);
+        *app.world_mut().get_mut::<GlobalTransform>(eye).unwrap() = GlobalTransform::from_translation(outside + Vec3::Z * 5.0);
+        assert!(twins(&mut app).is_empty(), "too far off to reach over it");
     }
 
     #[test]

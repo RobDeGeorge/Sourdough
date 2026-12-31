@@ -13,12 +13,13 @@ use std::f32::consts::TAU;
 use super::hearing::happens;
 use super::in_hand::paint;
 use super::layers::Layer;
-use super::loose::{Aabb3, Hands, Loose, let_go};
+use super::loose::{Aabb3, Grasp, Hands, Loose, let_go};
 use super::painted::{Kind, Painted};
 use crate::area::{CurrentArea, InArea};
 use crate::feel::Feel;
 use crate::health::{Heal, Heals, Health};
 use crate::messages::ToUi;
+use crate::player::outside::Outside;
 use crate::player::{Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::switched_on;
@@ -170,7 +171,7 @@ fn stand(
     let leans = Quat::from_rotation_z(-0.16);
     part(&mut commands, &made.straw.0, &made.straw.1, Transform::from_translation(Vec3::new(0.012, 0.125, 0.012)).with_rotation(leans), glass);
     let_go(&mut commands, thing, place, vec![(glass, solid(), made.glass.1)], 900.0);
-    commands.entity(thing).insert((Shake { place: *next, left: 1.0, drinking: false, done: 0.0, glass, filling, top }, Heals(50.0)));
+    commands.entity(thing).insert((Shake { place: *next, left: 1.0, drinking: false, done: 0.0, glass, filling, top }, Heals(50.0), Grasp::default()));
 }
 
 /// How far the glass is raised and tilted after such a part of the drinking, 0 to 1.
@@ -181,16 +182,16 @@ fn raised(part: f32) -> f32 {
 
 fn drink(
     time: Res<Time>,
-    (feel, hands): (Res<Feel>, Res<Hands>),
+    (feel, hands, outside): (Res<Feel>, Res<Hands>, Option<Res<Outside>>),
     mut intent: ResMut<PlayerIntent>,
     me: Single<(Entity, &Health), With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
-    mut shakes: Query<(Entity, &mut Shake, &Heals, &Transform), Without<PlayerCamera>>,
+    mut shakes: Query<(Entity, &mut Shake, &Heals, &Transform, Option<&mut Grasp>), Without<PlayerCamera>>,
     mut parts: Query<(&mut Transform, &mut Visibility), (Without<PlayerCamera>, Without<Shake>)>,
     (mut heal, mut ui): (MessageWriter<Heal>, MessageWriter<ToUi>),
 ) {
     let (on, health) = *me;
-    for (thing, mut shake, heals, at) in &mut shakes {
+    for (thing, mut shake, heals, at, grasp) in &mut shakes {
         let held = hands.0 == Some(thing);
         if held && !shake.drinking && shake.left > 0.0 && health.left() < 1.0 && std::mem::take(&mut intent.use_hand) {
             shake.drinking = true;
@@ -217,8 +218,17 @@ fn drink(
             // Towards the mouth, seen from the thing, which is held upright and may be turned any way.
             let back = at.rotation.inverse();
             let axis = back * camera.right().as_vec3();
-            let to_me = back * (camera.back().as_vec3() * 0.42 + Vec3::Y * 0.14);
+            let to_me = match outside.as_ref().is_some_and(|o| o.off > 0.0) {
+                // Seen from outside it is in the hand already, and comes to the mouth.
+                true => back * (camera.translation + camera.rotation * Vec3::new(0.0, -0.19, -0.30) - at.translation),
+                false => back * (camera.back().as_vec3() * 0.42 + Vec3::Y * 0.14),
+            };
             *glass = Transform::from_translation(to_me * up).with_rotation(Quat::from_axis_angle(axis.normalize_or(Vec3::X), 1.15 * up));
+            if let Some(mut grasp) = grasp {
+                // The hand goes along, round the middle of the glass.
+                let middle = Vec3::Y * TALL * 0.5;
+                grasp.at = glass.transform_point(middle) - middle;
+            }
         }
         if let Ok((mut filling, mut seen)) = parts.get_mut(shake.filling) {
             filling.scale.y = shake.left.max(0.02);
