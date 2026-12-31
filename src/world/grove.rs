@@ -562,7 +562,8 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways,
         spot
     });
     let mut grown = Grown::default();
-    let mut heaps: HashMap<Handle<Painted>, Plain> = default();
+    // First which stand where, then the lists in one go at their full size: left to double they stand half empty.
+    let mut heaps: HashMap<Handle<Painted>, Vec<(&Plain, Transform, f32)>> = default();
     for s in &here {
         let Some(kind) = models.get(s.rule).filter(|k| !k.is_empty()) else { continue };
         let which = s.own as usize % kind.len();
@@ -586,16 +587,20 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways,
             continue;
         }
         let Some(shape) = &model.far[(lot.how != How::Clumps) as usize] else { continue };
-        let heap = heaps.entry(model.paint.clone()).or_insert_with(|| Plain { at: vec![], up: vec![], color: vec![], faces: vec![] });
-        let first = heap.at.len() as u32;
         // No two quite the same green.
         let shade = if model.upright { 0.82 + (s.own % 1024) as f32 / 1024.0 * 0.36 } else { 1.0 };
-        heap.at.extend(shape.at.iter().map(|p| place.transform_point(*p)));
-        heap.up.extend(shape.up.iter().map(|n| place.rotation * *n));
-        heap.color.extend(shape.color.iter().map(|c| [c[0] * shade, c[1] * shade, c[2] * shade, c[3]]));
-        heap.faces.extend(shape.faces.iter().map(|f| f + first));
+        heaps.entry(model.paint.clone()).or_default().push((shape, place, shade));
     }
-    for (paint, heap) in heaps {
+    for (paint, all) in heaps {
+        let (points, faces) = all.iter().fold((0, 0), |(p, f), (shape, ..)| (p + shape.at.len(), f + shape.faces.len()));
+        let mut heap = Plain { at: Vec::with_capacity(points), up: Vec::with_capacity(points), color: Vec::with_capacity(points), faces: Vec::with_capacity(faces) };
+        for (shape, place, shade) in all {
+            let first = heap.at.len() as u32;
+            heap.at.extend(shape.at.iter().map(|p| place.transform_point(*p)));
+            heap.up.extend(shape.up.iter().map(|n| place.rotation * *n));
+            heap.color.extend(shape.color.iter().map(|c| [c[0] * shade, c[1] * shade, c[2] * shade, c[3]]));
+            heap.faces.extend(shape.faces.iter().map(|f| f + first));
+        }
         grown.points += heap.at.len();
         let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, heap.at)
@@ -816,6 +821,12 @@ impl Growing {
         self.own.insert(Self::name_of(solid), Own { at, wood, parts, solid, down: false });
     }
 
+    /// The finest leaves and the bark of every kind of tree that can break.
+    pub(super) fn leaves(&self) -> Vec<(Handle<Mesh>, Handle<Painted>)> {
+        let kinds = self.models.iter().flatten().filter(|m| m.wood.foot().is_some());
+        kinds.flat_map(|m| m.levels.iter().take(2).flatten().cloned()).collect()
+    }
+
     /// Whether this tree of the scene can break: then `wood` and `trunks` have it.
     pub(super) fn has(&self, solid: Entity) -> bool {
         self.breaks && self.own.get(&Self::name_of(solid)).is_some_and(|o| o.solid == solid && o.gives())
@@ -844,8 +855,13 @@ impl Growing {
     }
 
     /// The trunks round a place that can break, and whose they are.
-    pub(super) fn trunks(&self, place: Vec3, reach: f32) -> Vec<(IVec2, Vec4)> {
-        self.near(place, reach).filter(|(m, o)| m.gives(o)).flat_map(|(m, o)| m.wood.near_trunk(&o.at, place, reach).map(|b| (o.name, b))).chain(self.own_trunks(place, reach)).collect()
+    pub(super) fn trunks(&self, place: Vec3, reach: f32) -> Vec<(IVec2, Vec4, f32)> {
+        let grown = self.near(place, reach).filter(|(m, o)| m.gives(o)).flat_map(|(m, o)| {
+            let foot = m.wood.foot().unwrap_or(0.0) * o.at.scale.x;
+            m.wood.near_trunk(&o.at, place, reach).map(move |b| (o.name, b, foot))
+        });
+        let own = self.own_trunks(place, reach).map(|(name, b)| (name, b, self.own.get(&name).and_then(|o| Some(o.wood.foot()? * o.at.scale.x)).unwrap_or(0.0)));
+        grown.chain(own).collect()
     }
 
     /// For the journal: what stands there, how thick, and whether it can break.
@@ -869,7 +885,8 @@ impl Growing {
 
     /// What is solid of trees that gave way and are not down yet: the ship is not to be held up by it.
     pub(super) fn solid_of_broken(&self) -> impl Iterator<Item = Entity> + '_ {
-        let any = self.gave_way.len() > self.felled.len();
+        // The cove's own never come among `felled`.
+        let any = self.gave_way.len() > self.felled.len() + self.own.values().filter(|o| o.down).count();
         let own = self.own.iter().filter(|(name, o)| !o.down && self.gave_way.contains(*name)).map(|(_, o)| o.solid);
         self.lots.values().filter(move |_| any).flat_map(|m| &m.ones).filter(|o| self.gave_way.contains(&o.name)).filter_map(|o| o.solid).chain(own)
     }

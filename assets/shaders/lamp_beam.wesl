@@ -9,6 +9,7 @@ struct Shine {
     along: vec4<f32>, // which way, w how far
     size: vec4<f32>,  // cosine of how wide, how high the ground is where it lands, what is left along it, within it
     color: vec4<f32>, // w how far until something solid stands in its way
+    thins: vec4<f32>, // x 1 when it is drawn together: then it thins from the lamp on
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> shine: Shine;
@@ -76,10 +77,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let r = max(length(p), 0.05);
         let x = clamp((dot(p, aim) / r - edge) / (1.0 - edge), 0.0, 1.0);
         // Where something solid stops it, it thins out before that: cut off there it hung in the air as a bright box (seen in note 94).
-        let end = (1.0 - smoothstep(0.35, 1.0, r / long)) * (1.0 - cut_short * smoothstep(0.62, 1.0, dot(p, aim) / stop));
+        // Drawn together it thins all the way, as the lighthouse's does: thick to the end, it ended as a round puff.
+        let open = mix(1.0 - smoothstep(0.35, 1.0, r / long), pow(max(1.0 - r / long, 0.0), 1.7), shine.thins.x);
+        let end = open * (1.0 - cut_short * smoothstep(mix(0.62, 0.30, shine.thins.x), 1.0, dot(p, aim) / stop));
         let q = (p + shine.lamp.xyz) * 0.16;
         let mist = 0.8 + 0.2 * sin(q.x * 1.3 + t + sin(q.z * 0.9 - t * 0.7) * 1.5) * cos(q.y * 1.9 + q.z * 0.6 + t);
-        sum += x * x * (0.6 + 0.4 * x) * pow(r, 0.75) * end * mist;
+        sum += x * x * (0.6 + 0.4 * x) * pow(r, mix(0.75, 0.45, shine.thins.x)) * end * mist;
     }
     // Looking along it there is so much of it that it would hide what it lights.
     // From the seat even its rim is only a few degrees off: so by the square, and there it all but goes.
