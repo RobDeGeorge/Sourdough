@@ -121,6 +121,17 @@ pub fn bare(away: f32) {
     }
 }
 
+/// Finer shapes of trees that came when one was past the line for them already: how many metres past, for each.
+static LATE_TREES: Mutex<Vec<f32>> = Mutex::new(Vec::new());
+
+pub fn late(metres: f32) {
+    if let Ok(mut all) = LATE_TREES.lock()
+        && all.len() < 100_000
+    {
+        all.push(metres);
+    }
+}
+
 /// Pictures along the way, kept until the end so that writing them holds nothing up.
 /// MINDTIDE_FILM names the folder, MINDTIDE_FROM the second at which it begins. MINDTIDE_APART: so many
 /// frames from one picture to the next. MINDTIDE_LATE: only while the land is behind.
@@ -279,6 +290,9 @@ fn steer(
         if let Ok(mut b) = BARE.lock() {
             *b = (0, f32::MAX);
         }
+        if let Ok(mut late) = LATE_TREES.lock() {
+            late.clear();
+        }
     }
     let passed: f32 = flight.frames.iter().sum();
     let sent = [&WAYS, &SHAPES, &POINTS].map(|n| n.load(Relaxed));
@@ -323,6 +337,11 @@ fn report(flight: &mut Survey) {
     let stops: Vec<&str> = flight.stops.iter().take(12).map(|s| s.words.as_str()).collect();
     let parts: Vec<String> = LONGEST.lock().map(|all| all.iter().map(|(what, most, sum)| format!("{what} {most:.1} ({:.2} a frame)", sum / frames.len() as f32)).collect()).unwrap_or_default();
     let bare = BARE.lock().map(|b| if b.0 == 0 { "never".to_string() } else { format!("in {} pictures from {:.1} to {:.1} s, the nearest {:.0} m off", b.0, flight.bare.1 / 1000.0, flight.bare.2 / 1000.0, b.1) }).unwrap_or_default();
+    if let Ok(mut late) = LATE_TREES.lock().map(|mut all| std::mem::take(&mut *all)) {
+        late.sort_by(f32::total_cmp);
+        let at = |share: f32| late.get((late.len().saturating_sub(1) as f32 * share) as usize).copied().unwrap_or(0.0);
+        error!("SURVEY finer trees that came past their line: {}, half by {:.1} m or less, 9 in 10 by {:.1}, the worst {:.1}", late.len(), at(0.5), at(0.9), at(1.0));
+    }
     // An error only so that it is heard wherever the game runs.
     error!(
         "SURVEY {}: mean {:.1} ms, half under {:.1}, 99 in 100 under {:.1}, worst {:.1}; {late} of {} frames over 33 ms, {news} of those with something new to draw; land behind {:.0}% of {:.0} s; plots without their trees {bare}; longest ms: {}; slowest: {}",
