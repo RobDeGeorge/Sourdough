@@ -2673,6 +2673,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
         }
         var fill: vec3<f32>;
+        // How much of the sky gets here: less in the laboratory's hall, which is no room of `indoors`.
+        var sky_gets = 1.0;
         if indoors == 6 {
             // Under the ground no sky comes in: only what the rock gives back of the lamp there, and less where it is hollow.
             let from_lamp = from_hatch(p) - CELLAR_LAMP;
@@ -2722,7 +2724,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // of the sky it gets what the door and the glass let in. The walls have theirs kept: `kept`.
             if special() != 12.0 && sort() != 1.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 {
                 let hall = in_hall(p);
-                if hall.x > 0.0 { fill = mix(fill, HALL_LIGHT * (0.95 + 0.30 * pbr.N.y) * left + fill * mix(0.08, 0.45, hall.y * hall.y), hall.x); }
+                if hall.x > 0.0 {
+                    let through_door = mix(0.08, 0.45, hall.y * hall.y);
+                    fill = mix(fill, HALL_LIGHT * (0.95 + 0.30 * pbr.N.y) * left + fill * through_door, hall.x);
+                    sky_gets = mix(1.0, through_door, hall.x);
+                }
             }
         }
         @if(!MULLEIN)
@@ -2777,7 +2783,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             mirror = sky_with(reflect(-pbr.V, pbr.N), select(0.0, 1.0, wet_shine > 0.0 || film > 0.0 || puddle > 0.0));
         }
         @if(!MULLEIN)
-        if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + max(wet_shine, film) * (0.05 + graze * 0.8)), out.color.a); }
+        if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * sky_gets * (graze * 0.10 + max(wet_shine, film) * (0.05 + graze * 0.8)), out.color.a); }
         if puddle > 0.0 {
             // Water: the colour of the sky it lies under, the more so the flatter one looks.
             let gives = 0.02 + 0.98 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 5.0);
