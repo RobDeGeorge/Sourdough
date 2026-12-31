@@ -19,6 +19,8 @@ mod below;
 #[cfg(all(not(target_arch = "wasm32"), any(test, not(feature = "autotest"))))]
 #[cfg_attr(feature = "autotest", allow(dead_code))] // there only its tests use it
 mod speaks;
+#[cfg(all(not(target_arch = "wasm32"), any(test, not(feature = "autotest"))))]
+#[cfg_attr(feature = "autotest", allow(dead_code))] // there only its tests use it
 mod thunder;
 #[cfg(all(not(target_arch = "wasm32"), any(test, not(feature = "autotest"))))]
 #[cfg_attr(feature = "autotest", allow(dead_code))] // there only its tests use it
