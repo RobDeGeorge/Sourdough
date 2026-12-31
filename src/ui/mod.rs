@@ -32,6 +32,7 @@ use std::time::Duration;
 use crate::interaction::Nearby;
 use crate::messages::ToUi;
 use crate::player::motion::Motion;
+use crate::player::outside::{Outside, StepsOut};
 use crate::player::{MoveMode, PlayerCamera};
 use crate::state::AppState;
 use crate::world::in_hand::Carried;
@@ -48,7 +49,7 @@ impl Plugin for UiPlugin {
                 .run_if(in_state(AppState::Playing))
                 .run_if(on_timer(Duration::from_millis(100))),
         )
-        .add_systems(PostUpdate, (report_facing, report_chart).run_if(in_state(AppState::Playing)));
+        .add_systems(PostUpdate, (report_facing, report_chart).before(StepsOut).run_if(in_state(AppState::Playing)));
         #[cfg(target_arch = "wasm32")]
         app.add_plugins(web::WebUiPlugin);
         #[cfg(not(target_arch = "wasm32"))]
@@ -61,8 +62,9 @@ impl Plugin for UiPlugin {
     }
 }
 
-fn report_facing(camera: Single<&Transform, With<PlayerCamera>>, mut told: Local<Option<f32>>, mut ui: MessageWriter<ToUi>) {
-    let ahead = camera.forward();
+/// Which way one looks: the eye may stand elsewhere, and the head is turned to what the dot lies on (`player/outside.rs`).
+fn report_facing(camera: Single<&Transform, With<PlayerCamera>>, outside: Res<Outside>, mut told: Local<Option<f32>>, mut ui: MessageWriter<ToUi>) {
+    let ahead = outside.looks(&camera) * Vec3::NEG_Z;
     let turn = ahead.z.atan2(ahead.x).to_degrees().rem_euclid(360.0);
     if told.is_none_or(|t| (t - turn).abs() > 0.02) {
         *told = Some(turn);
@@ -70,9 +72,9 @@ fn report_facing(camera: Single<&Transform, With<PlayerCamera>>, mut told: Local
     }
 }
 
-fn report_chart(camera: Single<&Transform, With<PlayerCamera>>, ships: Query<&Transform, (With<Ship>, Without<PlayerCamera>)>, mut told: Local<Option<([f32; 2], f32, Option<[f32; 3]>)>>, mut ui: MessageWriter<ToUi>) {
+fn report_chart(camera: Single<&Transform, With<PlayerCamera>>, outside: Res<Outside>, ships: Query<&Transform, (With<Ship>, Without<PlayerCamera>)>, mut told: Local<Option<([f32; 2], f32, Option<[f32; 3]>)>>, mut ui: MessageWriter<ToUi>) {
     let turned = |t: &Transform| t.forward().z.atan2(t.forward().x);
-    let now = ([camera.translation.x, camera.translation.z], turned(&camera), ships.iter().next().map(|s| [s.translation.x, s.translation.z, turned(s)]));
+    let now = ([camera.translation.x, camera.translation.z], turned(&Transform::from_rotation(outside.looks(&camera))), ships.iter().next().map(|s| [s.translation.x, s.translation.z, turned(s)]));
     if *told != Some(now) {
         *told = Some(now);
         ui.write(ToUi::Chart { at: now.0, turn: now.1, ship: now.2 });
