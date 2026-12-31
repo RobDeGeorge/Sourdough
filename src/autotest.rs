@@ -177,6 +177,8 @@ struct Hold {
     look: Option<[f32; 2]>,
     /// Take a picture at the end, and call it this.
     shot: Option<String>,
+    /// All the while so many pictures a second, as jpg: a film, with `MINDTIDE_STEADY=1` at an even pace.
+    film: f32,
     /// What she must then be on: `Air`, `Ground`, `Water`; or `Walk`: out of her.
     on: Option<String>,
     /// How high one's feet must be, within a hand.
@@ -696,8 +698,10 @@ fn give_up(mut watch: Local<Stopwatch>, mut exit: MessageWriter<AppExit>) {
 
 /// Each leg has a limit in the world's time; this is for a world that hangs or crawls.
 fn hurry_up(mut watch: Local<Stopwatch>, run: Res<Run>, mut exit: MessageWriter<AppExit>) {
-    if watch.read() > 900.0 {
-        println!("FAIL  not done after fifteen minutes, at leg {} of {}", run.index + 1, run.legs.len());
+    // Drawn by a processor, a film of thirty seconds takes most of an hour: `MINDTIDE_PATIENCE` in seconds.
+    let patience = std::env::var("MINDTIDE_PATIENCE").ok().and_then(|p| p.parse().ok()).unwrap_or(900.0);
+    if watch.read() > patience {
+        println!("FAIL  not done after {:.0} minutes, at leg {} of {}", patience / 60.0, run.index + 1, run.legs.len());
         exit.write(AppExit::error());
     }
 }
@@ -712,7 +716,7 @@ fn drive(
     sea: crate::world::water::Sea,
     player: Single<(&mut Motion, &mut MoveMode, &mut Swim, &Moves)>,
     things: Query<(&Name, &GlobalTransform)>,
-    (mut lamps, standing): (Query<&mut crate::world::hand_lamp::HandLamp>, Query<&crate::world::lamps::StandingLamp>),
+    (mut lamps, standing, picture): (Query<&mut crate::world::hand_lamp::HandLamp>, Query<&crate::world::lamps::StandingLamp>, Option<Res<crate::world::offscreen::Picture>>),
     mut ships: Query<&mut crate::world::ship::Ship>,
     mut asks: MessageWriter<ToGame>,
     mut told: MessageReader<ToUi>,
@@ -925,6 +929,14 @@ fn drive(
         if let Some([way, up]) = hold.look {
             let (way, up) = (way.to_radians(), up.to_radians());
             intent.look_along(Vec3::new(way.cos() * up.cos(), up.sin(), way.sin() * up.cos()));
+        }
+        let nth = (run.rowing * hold.film) as u32;
+        if hold.film > 0.0
+            && nth != ((run.rowing - time.delta_secs()).max(0.0) * hold.film) as u32
+            && let Some(dir) = &run.shots
+        {
+            let shot = picture.as_ref().map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
+            commands.spawn(shot).observe(save_to_disk(format!("{dir}/{:02}-{:02}-{nth:03}.jpg", run.index, run.passed)));
         }
         if run.rowing < hold.seconds {
             return;
