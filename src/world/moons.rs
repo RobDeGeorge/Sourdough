@@ -18,26 +18,29 @@ pub const FIRST_DUSK: f32 = 19.0;
 /// Degrees a day that the orbits swing round, so eclipses come and go: the
 /// 7th night to the 17th, then 30 nights later. A real world would take years over it.
 const SWING: f32 = -12.0;
+/// Nights in which Vesper swings out from Luma and back.
+const SWAY: f64 = 11.0;
 
 struct Orbit {
     far: f32,
     /// How big the moon is drawn. The sun is drawn 4.8 times as wide as ours,
     /// and so are these.
     body: f32,
-    /// Degrees a day it falls behind a moon that keeps time with the world.
-    lag: f32,
-    /// Degrees up from the east, at the first dusk.
+    /// Degrees up from the east, every dusk.
     start: f32,
+    /// Degrees to either side of `start` that it swings: least on the first night.
+    sways: f32,
     tilt: f32,
     /// Where it climbs through the equator, at the first dusk.
     node: f32,
 }
 
 /// Once round in 12 hours: back at the same place every dusk.
-const LUMA: Orbit = Orbit { far: 4.177, body: 0.108, lag: 0.0, start: 144.0, tilt: 20.0, node: 50.0 };
-/// Further out, so slower: 12.5 hours. Luma laps it every 12 days, and on the
-/// first night goes right in front of it.
-const VESPER: Orbit = Orbit { far: 4.297, body: 0.066, lag: 30.0, start: 138.4, tilt: 21.5, node: 47.0 };
+const LUMA: Orbit = Orbit { far: 4.177, body: 0.108, start: 144.0, sways: 0.0, tilt: 20.0, node: 50.0 };
+/// Comes up out of the sea an hour or so behind Luma and follows it all night, held on the same path as the small moons that
+/// share one at Saturn: now a little nearer, now further off, 16 to 38 degrees as we see it. It used to be slower and fall
+/// behind by 30 degrees a day, and then most nights had one moon (note 152).
+const VESPER: Orbit = Orbit { far: 4.297, body: 0.066, start: 166.0, sways: 7.0, tilt: 21.5, node: 47.0 };
 
 #[derive(Clone, Copy, Debug)]
 pub struct Moon {
@@ -69,7 +72,12 @@ impl Moon {
 
 /// Hours since the first dusk.
 pub fn since(day: i32, hour: f32) -> f32 {
-    day as f32 * 24.0 + hour - FIRST_DUSK
+    exactly(day, hour) as f32
+}
+
+/// The same for whatever is drawn in the sky: many days on, a single float would begin to stutter.
+pub fn exactly(day: i32, hour: f32) -> f64 {
+    day as f64 * 24.0 + hour as f64 - FIRST_DUSK as f64
 }
 
 /// Towards the sun, fifteen degrees an hour.
@@ -79,16 +87,15 @@ pub fn sun(hour: f32) -> Vec3 {
 }
 
 /// How far the stars have turned since the first dusk: the way the sun goes.
-pub fn stars(t: f32) -> Quat {
-    Quat::from_rotation_x(-(t * 15.0).rem_euclid(360.0).to_radians())
+pub fn stars(t: impl Into<f64>) -> Quat {
+    Quat::from_rotation_x(-((t.into() * 15.0).rem_euclid(360.0) as f32).to_radians())
 }
 
-fn moon(t: f32, o: &Orbit) -> Moon {
-    // Many days on, a single float would begin to stutter.
-    let t = t as f64;
+fn moon(t: f64, o: &Orbit) -> Moon {
     let turn = |degrees: f64| (degrees.rem_euclid(360.0) as f32).to_radians();
     let node = o.node as f64 + SWING as f64 * t / 24.0 + 15.0 * t;
-    let from_ground = o.start as f64 - (15.0 - o.lag as f64 / 24.0) * t;
+    let sways = o.sways as f64 * (t / 24.0 / SWAY * std::f64::consts::TAU).cos();
+    let from_ground = o.start as f64 - sways - 15.0 * t;
     let (round, node, tilt) = (turn(from_ground - node), turn(node), o.tilt.to_radians());
     let climbs = Vec3::new(0.0, node.sin(), node.cos());
     let across = Vec3::new(tilt.sin(), tilt.cos() * node.cos(), -tilt.cos() * node.sin());
@@ -102,7 +109,8 @@ fn moon(t: f32, o: &Orbit) -> Moon {
 }
 
 /// Luma and Vesper, so many hours after the first dusk.
-pub fn at(t: f32) -> (Moon, Moon) {
+pub fn at(t: impl Into<f64>) -> (Moon, Moon) {
+    let t = t.into();
     (moon(t, &LUMA), moon(t, &VESPER))
 }
 
@@ -122,10 +130,46 @@ mod tests {
     }
 
     #[test]
-    fn luma_covers_vesper_on_the_first_night() {
-        let (luma, vesper) = at(since(0, 23.3));
-        assert!(luma.way.angle_between(vesper.way) < luma.wide());
-        assert!(luma.at.distance(HERE) < vesper.at.distance(HERE));
+    fn every_night_has_two_moons() {
+        for day in 0..120 {
+            let (mut both, mut last) = (0, 0.0);
+            for i in 0..110 {
+                let hours = i as f32 * 0.1;
+                let (luma, vesper) = at(exactly(day, FIRST_DUSK + hours));
+                if luma.way.y.min(vesper.way.y) < 0.02 {
+                    continue;
+                }
+                both += 1;
+                let apart = luma.way.angle_between(vesper.way).to_degrees();
+                assert!((15.0..40.0).contains(&apart), "night {day}, {hours} hours after dusk: {apart} degrees apart");
+                if luma.lit.max(vesper.lit) < 0.25 {
+                    last = hours;
+                }
+            }
+            assert!(both >= 75, "night {day}: both are up for {} hours", both as f32 * 0.1);
+            // At dusk they stand near the sun, and whoever does is thin.
+            assert!(last < 1.5, "night {day}: both are thin {last} hours after dusk");
+        }
+    }
+
+    /// The sky is told where they are on every picture; so what they do between two must be less than a pixel, on night 2000 too.
+    #[test]
+    fn they_glide() {
+        for day in [0, 9, 2000] {
+            // 240 pictures a second, a day of 48 minutes.
+            let hours = 24.0 / (48.0 * 60.0) / 240.0;
+            let mut hour = 22.0_f32;
+            let mut was = at(exactly(day, hour));
+            for _ in 0..2000 {
+                hour += hours;
+                let is = at(exactly(day, hour));
+                for (a, b) in [(was.0, is.0), (was.1, is.1)] {
+                    let step = (a.way - b.way).length().to_degrees();
+                    assert!(step > 0.0002 && step < 0.002, "night {day}: a step of {step} degrees");
+                }
+                was = is;
+            }
+        }
     }
 
     #[test]
