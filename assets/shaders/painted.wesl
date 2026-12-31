@@ -321,9 +321,14 @@ fn push_of(p: vec3<f32>, free: f32, t: f32) -> f32 {
 // foot. The same as `lift` in src/world/roots.rs; painted_depth.wesl asks too.
 fn root_lift(off: vec3<f32>, tag: u32) -> vec3<f32> {
     if tag == 0u { return vec3<f32>(0.0); }
-    let rises = (vec4<f32>(vec4<u32>(tag, tag >> 8u, tag >> 16u, tag >> 24u) & vec4<u32>(255u)) - 128.0) * 0.015 / 2.5;
+    let rises = (vec4<f32>(vec4<u32>(tag, tag >> 6u, tag >> 12u, tag >> 18u) & vec4<u32>(63u)) - 32.0) * 0.06 / 2.5;
     let slope = vec2<f32>(select(rises.x, -rises.y, off.x < 0.0), select(rises.z, -rises.w, off.z < 0.0));
-    return vec3<f32>(dot(slope, off.xz), slope) * (1.0 - smoothstep(0.4, 3.0, off.y));
+    // Made under the ground, they are brought up: `raised` there.
+    let far = length(off.xz);
+    let up = f32((tag >> 24u) & 15u) / 8.0 * (1.0 - smoothstep(0.0, 1.2, off.y));
+    let out = off.xz / max(far, 0.01);
+    return vec3<f32>(dot(slope, off.xz), slope) * (1.0 - smoothstep(0.4, 3.0, off.y))
+        + up * vec3<f32>(0.15 * smoothstep(0.3, 0.7, far) + 0.2 * far, 0.2 * out);
 }
 
 // Needles and leaves drawn on a card, `uv_x` and `uv_y` being how `uv` runs from pixel to pixel; below 0 there is nothing.

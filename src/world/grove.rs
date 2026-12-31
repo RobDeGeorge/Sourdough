@@ -214,6 +214,9 @@ struct Model {
     /// The corners of its lowest wood, three to a face, for those that stand on a slope; and the ends of its roots.
     low: Arc<Vec<Vec3>>,
     tips: Vec<Vec3>,
+    /// The upper side of its roots, and how much they are raised: `roots::raise`.
+    tops: Vec<Vec3>,
+    raise: f32,
     /// Its thick wood, for the ship.
     wood: Timber,
     /// From where it stands to its furthest point.
@@ -411,7 +414,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 break;
             }
             names.sort();
-            let mut model = Model { levels: default(), far: default(), solid: None, low: default(), tips: vec![], wood: default(), reach: 0.0, paint: default(), upright: true, bark: vec![], needles: false };
+            let mut model = Model { levels: default(), far: default(), solid: None, low: default(), tips: vec![], tops: vec![], raise: 0.0, wood: default(), reach: 0.0, paint: default(), upright: true, bark: vec![], needles: false };
             for name in names {
                 let Some((material, level)) = name[start.len()..].rsplit_once('.').and_then(|(m, l)| Some((m, l.parse::<usize>().ok().filter(|l| *l < 4)?))) else { continue };
                 // All of the file, or none of it.
@@ -446,6 +449,8 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                         model.wood = Timber::of(mesh);
                         let corners: Vec<Vec3> = mesh.triangles().into_iter().flatten().filter(|t| t.vertices.iter().any(|p| p.y < collision::TRUNK_TOP)).flat_map(|t| t.vertices).collect();
                         model.tips = roots::tips(&corners);
+                        model.tops = roots::tops(&corners);
+                        model.raise = roots::raise(&model.tops);
                         model.low = Arc::new(if model.tips.is_empty() { vec![] } else { corners });
                     }
                     model.upright &= material != "Rock";
@@ -559,7 +564,7 @@ fn name_of(least: IVec2, at: Vec3) -> IVec2 {
 }
 
 /// The ground on four sides of it. Past the rim of what is known here it goes on as it lies under the tree.
-fn lies(points: &super::tiles::Points, offset: Vec2, wide: f32, steps: usize, s: &Stands) -> u32 {
+fn lies(points: &super::tiles::Points, offset: Vec2, wide: f32, steps: usize, s: &Stands, raise: f32) -> u32 {
     let up = s.up.y.max(0.2);
     roots::pack([Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y].map(|way| {
         let p = s.at.xz() + offset + way * roots::OUT;
@@ -567,24 +572,32 @@ fn lies(points: &super::tiles::Points, offset: Vec2, wide: f32, steps: usize, s:
             true => points.spot(p, wide, steps).high - s.at.y,
             false => -s.up.xz().dot(way) / up * roots::OUT,
         }
-    }))
+    }), raise)
 }
 
-/// For the list of note 144: whose roots end in the air, as they were made and as they lie now.
+/// For the list of note 144: whose roots end in the air, as they were made and as they lie now, and how many places of their upper
+/// side can be seen; also those of which less than half can.
 #[cfg(feature = "autotest")]
-fn clear_of_the_ground(points: &super::tiles::Points, offset: Vec2, over: Square, steps: usize, least: IVec2, place: &Transform, tips: &[Vec3], tag: u32, kind: &str) {
-    let (mut before, mut after) = (f32::MIN, f32::MIN);
-    for tip in tips {
+fn clear_of_the_ground(points: &super::tiles::Points, offset: Vec2, over: Square, steps: usize, least: IVec2, place: &Transform, model: &Model, tag: u32, kind: &str) {
+    let (mut before, mut after, mut seen) = (f32::MIN, f32::MIN, [0, 0]);
+    for (tip, top) in model.tips.iter().map(|t| (t, false)).chain(model.tops.iter().map(|t| (t, true))) {
         let at = place.transform_point(*tip);
         let p = at.xz() + offset;
         if p.min_element() >= 0.0 && p.max_element() <= over.wide as f32 {
             let clear = at.y - points.spot(p, over.wide as f32, steps).high;
-            before = before.max(clear);
-            after = after.max(clear + roots::lift(at - place.translation, tag));
+            let now = clear + roots::lift(at - place.translation, tag);
+            if top {
+                // Its upper side should be out of the ground, and it is thicker than 15 cm: what is higher hangs in the air.
+                seen = [seen[0] + (now > 0.0) as u32, seen[1] + 1];
+                after = after.max(now - 0.15);
+            } else {
+                before = before.max(clear);
+                after = after.max(now);
+            }
         }
     }
-    if before.max(after) > 0.05 {
-        println!("ROOTS {kind} {:.1} {:.1} before {before:.2} after {after:.2}", least.x as f32 + place.translation.x, least.y as f32 + place.translation.z);
+    if before.max(after) > 0.05 || seen[0] * 2 < seen[1] {
+        println!("ROOTS {kind} {:.1} {:.1} before {before:.2} after {after:.2} seen {} of {}", least.x as f32 + place.translation.x, least.y as f32 + place.translation.z, seen[0], seen[1]);
     }
 }
 
@@ -620,10 +633,10 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways,
         }
         let place = place(&ways.rules[s.rule], model, s);
         if lot.how == How::Each {
-            let tag = if ways.roots && !model.tips.is_empty() { lies(&points, offset, over.wide as f32, ways.plan.patch, s) } else { 0 };
+            let tag = if ways.roots && !model.tips.is_empty() { lies(&points, offset, over.wide as f32, ways.plan.patch, s, model.raise) } else { 0 };
             #[cfg(feature = "autotest")]
             if std::env::var("MINDTIDE_ROOTS").is_ok() && !model.tips.is_empty() {
-                clear_of_the_ground(&points, offset, over, ways.plan.patch, least, &place, &model.tips, tag, &ways.rules[s.rule].kind);
+                clear_of_the_ground(&points, offset, over, ways.plan.patch, least, &place, model, tag, &ways.rules[s.rule].kind);
             }
             grown.ones.push((name, (s.rule, which), place, tag));
             continue;
@@ -1134,7 +1147,7 @@ mod tests {
         let (painted, meshes) = (Assets::<Painted>::default(), Assets::<Mesh>::default());
         let (bark, leaf) = (painted.reserve_handle(), painted.reserve_handle());
         let part = |paint: &Handle<Painted>| (meshes.reserve_handle(), paint.clone());
-        let model = |levels| Model { levels, far: default(), solid: None, low: default(), tips: vec![], wood: default(), reach: 1.0, paint: default(), upright: true, bark: vec![], needles: false };
+        let model = |levels| Model { levels, far: default(), solid: None, low: default(), tips: vec![], tops: vec![], raise: 0.0, wood: default(), reach: 1.0, paint: default(), upright: true, bark: vec![], needles: false };
         let models = vec![vec![model([vec![part(&bark), part(&leaf)], vec![part(&bark)], vec![], vec![]]), model([vec![part(&bark)], vec![], vec![], vec![]])]];
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(AppState::Building);
