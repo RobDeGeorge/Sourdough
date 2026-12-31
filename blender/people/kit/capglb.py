@@ -1,6 +1,6 @@
-"""python3 capglb.py <who> <people folder> <out folder>: the cap in the finished islander-<who>*.glb drawn down onto the skull (capfit.py says how), hair above its rim left out. Everything else in the files stays."""
+"""python3 capglb.py <who> <people folder> <out folder> <folder with real/ and final/>: the cap in the finished islander-<who>*.glb drawn down onto the skull (capfit.py says how), hair above its rim left out. Everything else in the files stays."""
 import sys,io,json,struct,contextlib,numpy as np
-who,src,out=sys.argv[1:4]; sys.argv=['capfit.py',who]
+who,src,out,light=sys.argv[1:5]; sys.argv=['capfit.py',who,light]
 with contextlib.redirect_stdout(io.StringIO()): exec(open('capfit.py').read())
 order=np.argsort(az); AZ,E0,E1,LOW=az[order],e0[order],e1[order],low[order]; per=lambda a,v:np.interp(a,AZ,v); w=who
 def move(Pt,Nn=None):

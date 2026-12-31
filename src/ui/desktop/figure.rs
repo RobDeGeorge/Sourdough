@@ -166,16 +166,25 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     }
     let mut wear = |shape, paint, called, dye, rough| all.push(Piece { file: WARDROBE.into(), shape, paint, called, follows: Follows::Dress, dye, rough: Some(rough) });
     let boots = who.feet.is == "sea_boots";
-    if who.legs.is == "oilskin_trousers" {
-        wear(0, 0, "Bottom_Oilskin", Dye::Legs(OIL), 0.42);
+    // Whatever another piece covers comes without what nobody sees there, or it shows through when one crouches: the
+    // shapes `_Under` (blender/people/legs/layers/mend.py). Everybody wears a top, so trousers always end beneath one.
+    let oilskins = who.legs.is == "oilskin_trousers";
+    if oilskins {
+        wear(18, 0, "Bottom_Oilskin_Under", Dye::Legs(OIL), 0.42);
     } else {
-        wear(1, 1, "Bottom_Work", Dye::Legs(WORK), 0.92);
-        // In high boots they end inside.
-        if !boots {
+        // In high boots they end inside, and tighter, or a bent knee pushes them over the edge.
+        if boots {
+            wear(22, 1, "Bottom_Work_Tucked", Dye::Legs(WORK), 0.92);
+        } else {
+            wear(19, 1, "Bottom_Work_Under", Dye::Legs(WORK), 0.92);
             wear(2, 1, "Bottom_Work_Cuffs", Dye::Legs(WORK), 0.92);
         }
     }
-    if boots { wear(4, 0, "Feet_SeaBoot", Dye::Feet(RUBBER), 0.40) } else { wear(3, 2, "Feet_Laced", Dye::Feet(LEATHER), 0.55) }
+    match (boots, oilskins) {
+        (true, true) => wear(20, 0, "Feet_SeaBoot_Under", Dye::Feet(RUBBER), 0.40),
+        (true, false) => wear(4, 0, "Feet_SeaBoot", Dye::Feet(RUBBER), 0.40),
+        _ => wear(21, 2, "Feet_Laced_Under", Dye::Feet(LEATHER), 0.55),
+    }
     if who.hands.is == "leather_gloves" {
         wear(7, 2, "Glove_Rest_L", Dye::None, 0.80);
         wear(8, 2, "Glove_Rest_R", Dye::None, 0.80);
