@@ -274,7 +274,7 @@ impl Plugin for ShipPlugin {
         app.dev_list("The Ship", tools)
             .init_resource::<Aboard>().init_resource::<Cabin>().init_resource::<ship_wreck::Embers>()
             .add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(PreUpdate, (hands_full, taps).in_set(Tapping).after(IntentSystems).run_if(in_state(AppState::Playing)))
+            .add_systems(PreUpdate, (hands_full, taps).in_set(Tapping).after(IntentSystems).in_set(crate::state::Playing))
             .add_systems(
                 Update,
                 (
@@ -282,9 +282,9 @@ impl Plugin for ShipPlugin {
                     (board.after(super::seats::Choosing).before(Noticing), (outlook, work_parts, cabin, report)).chain().before(CameraSystems),
                     (light_panel, plainer, ship_wreck::show_once),
                 )
-                    .run_if(in_state(AppState::Playing)),
+                    .in_set(crate::state::Playing),
             )
-            .add_systems(FixedUpdate, (fly, blow, (ship_wreck::suffer, ship_wreck::stay_above).chain().run_if(suffers), climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (fly, blow, (ship_wreck::suffer, ship_wreck::stay_above).chain().run_if(suffers), climb).chain().after(MoveSystems).in_set(crate::state::Playing));
     }
 }
 

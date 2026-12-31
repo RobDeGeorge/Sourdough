@@ -114,7 +114,7 @@ impl Plugin for FishermanPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Coming>())
             .add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(Update, (settle.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), live.run_if(in_state(AppState::Playing))));
+            .add_systems(Update, (settle.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), live.in_set(crate::state::Playing)));
     }
 }
 

@@ -281,7 +281,7 @@ impl Plugin for RealSpacePlugin {
             })
             .add_systems(PreUpdate, move_along)
             // When all that sounds in this picture has said so: its ways must be known as it begins.
-            .add_systems(PostUpdate, (super::hearing::also_seen, follow.in_set(Follows)).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(PostUpdate, (super::hearing::also_seen, follow.in_set(Follows)).chain().in_set(crate::state::Playing));
     }
 }
 
