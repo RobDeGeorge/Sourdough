@@ -1,0 +1,8 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {"name": "take the lantern", "from": [-2, 1.2, -12], "to": [-2, -9.9], "expect": "reach", "grab": true, "look": [-2.95, 1.35, -10.55]},
+  {"name": "along the dock with it", "to": [-2, -6.0], "expect": "reach", "look": [-2, 1.9, 2], "linger": 0.8, "film": true},
+  {"name": "looking to the side", "to": [-2, -5.6], "expect": "reach", "look": [4, 2.2, -6], "linger": 0.8}
+ ]
+}
