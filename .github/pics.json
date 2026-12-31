@@ -1,0 +1,160 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "noon-1m",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 12.5,
+   "on_foot": true,
+   "outside": [
+    1.1,
+    20,
+    2
+   ],
+   "film": 1.0,
+   "a_second": 4
+  },
+  {
+   "name": "noon-3m",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 12.5,
+   "on_foot": true,
+   "outside": [
+    3.0,
+    20,
+    2
+   ],
+   "film": 1.0,
+   "a_second": 4
+  },
+  {
+   "name": "evening-1m",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 19.2,
+   "on_foot": true,
+   "outside": [
+    1.1,
+    20,
+    2
+   ],
+   "film": 1.0,
+   "a_second": 4
+  },
+  {
+   "name": "evening-3m",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 19.2,
+   "on_foot": true,
+   "outside": [
+    3.0,
+    20,
+    2
+   ],
+   "film": 1.0,
+   "a_second": 4
+  },
+  {
+   "name": "lamp-1m",
+   "pos": [
+    56.4,
+    6.6,
+    109.6
+   ],
+   "target": [
+    57.9,
+    6.6,
+    111.8
+   ],
+   "hour": 22.5,
+   "on_foot": true,
+   "outside": [
+    1.1,
+    30,
+    2
+   ],
+   "film": 1.0,
+   "a_second": 4
+  },
+  {
+   "name": "lamp-3m",
+   "pos": [
+    56.4,
+    6.6,
+    109.6
+   ],
+   "target": [
+    57.9,
+    6.6,
+    111.8
+   ],
+   "hour": 22.5,
+   "on_foot": true,
+   "outside": [
+    3.0,
+    30,
+    2
+   ],
+   "film": 1.0,
+   "a_second": 4
+  },
+  {
+   "name": "lamp-room-1m",
+   "pos": [
+    14.8,
+    8.42,
+    33.0
+   ],
+   "target": [
+    19.2,
+    8.4,
+    34.8
+   ],
+   "hour": 22.5,
+   "on_foot": true,
+   "outside": [
+    1.1,
+    20,
+    2
+   ],
+   "film": 1.0,
+   "a_second": 4
+  }
+ ],
+ "as": "spots"
+}

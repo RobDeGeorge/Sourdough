@@ -20,9 +20,9 @@ use bevy::render::render_resource::TextureFormat;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::curtain::{QUIET, Waiting};
-use super::folk::Person;
+use super::folk::{Person, before};
 use super::flesh::{InSocket, SkinOf};
-use super::skin::{LAYERS, Layers, Painted, Wish, paint, skin_tone, strands};
+use super::skin::{Layers, Painted, Wish, layers_of, paint, skin_tone, strands};
 use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
 use super::someone::{HEADS, linear};
 use super::studio::Studio;
@@ -156,6 +156,7 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
         head(3, 2, "Lashes", skin(), Dye::None),
     ];
     let hair = || Follows::Hair(who.from.clone());
+    let own = format!("page/{}", before(&who.from));
     for (_, called, file, ..) in PAINTED.iter().filter(|p| p.0 == who.cut || p.0 == who.beard) {
         all.push(Piece { file: format!("{own}-{file}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hair, rough: None });
     }
@@ -229,7 +230,7 @@ enum Slot {
 }
 
 enum Coat {
-    Comes([Handle<Image>; 7]),
+    Comes(Vec<Handle<Image>>),
     Ready(Arc<Layers>),
     /// Then it stays as it is painted in the file of the head.
     Lost,
@@ -311,8 +312,12 @@ pub struct FigurePlugin;
 
 impl Plugin for FigurePlugin {
     fn build(&self, app: &mut App) {
-        app.init_asset::<KitFile>().init_asset_loader::<KitLoader>().init_resource::<Bench>().add_systems(Startup, setup).add_systems(Update, (open_room, fetch, shape, look).chain().in_set(super::studio::Sitting));
+        app.init_asset::<KitFile>().init_asset_loader::<KitLoader>().init_resource::<Bench>().add_systems(Startup, setup).add_systems(Update, (heads, open_room, fetch, shape, look).chain().in_set(super::studio::Sitting));
     }
+}
+
+fn heads(switches: Res<crate::switches::Switches>) {
+    super::folk::real(&switches);
 }
 
 pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
@@ -328,6 +333,7 @@ pub(super) fn nameless(who: &Person) -> Person {
 /// Without the pictures of hairs loose locks and beards would never come, and whoever chose them neither: they get the cut before it, and no beard.
 pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     let mut who = nameless(who);
+    who.from = who.head().into();
     let painted = |id: &str| lost && PAINTED.iter().any(|p| p.0 == id);
     if painted(&who.cut) {
         who.cut = "curls".into();
@@ -437,16 +443,17 @@ pub(super) fn shines(assets: &AssetServer, from: &str) -> Handle<Image> {
 
 /// Reads the pieces that are asked for and ties them to the body.
 fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>>, kits: Res<Assets<KitFile>>, mut images: ResMut<Assets<Image>>, mut bench: ResMut<Bench>) {
-    let Some(who) = figure.sits.as_ref().or(figure.portrait.as_ref()) else { return };
     let bench = &mut *bench;
-    let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| Coat::Comes(LAYERS.map(|l| numbers(&assets, format!("things/people/skin/{}-{l}.png", who.from)))));
+    let Some(who) = figure.sits.as_ref().or(figure.portrait.as_ref()).map(|who| dressed(who, bench.lost_hairs())) else { return };
+    let who = &who;
+    let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| Coat::Comes(layers_of(&who.from).map(|l| numbers(&assets, format!("things/people/skin/{}-{l}.png", who.from))).collect()));
     let shine = bench.shine.entry(who.from.clone()).or_insert_with(|| shines(&assets, &who.from));
     if let Coat::Comes(all) = coat {
         if all.iter().chain([&*shine]).any(|h| assets.load_state(h).is_failed()) {
             warn!("the skin of {} cannot be read: it stays as it was painted", who.from);
             *coat = Coat::Lost;
         } else if all.iter().chain([&*shine]).all(|h| images.contains(h)) {
-            let read = Layers::read(all.each_ref().map(|h| images.get(h).expect("just seen")));
+            let read = Layers::read(&all.iter().filter_map(|h| images.get(h)).collect::<Vec<_>>());
             *coat = read.map_or(Coat::Lost, |l| Coat::Ready(Arc::new(l)));
         }
     }
