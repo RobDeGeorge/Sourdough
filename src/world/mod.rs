@@ -17,6 +17,7 @@ pub mod body;
 mod anatomy;
 pub mod big_tent;
 pub mod bones;
+pub(crate) mod clearance;
 pub(crate) mod gait;
 mod strides;
 pub(crate) mod postures;
