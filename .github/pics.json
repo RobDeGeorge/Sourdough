@@ -1,0 +1,87 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "on_foot": true,
+   "hour": 23.5,
+   "pos": [
+    -125.99,
+    10.1,
+    -2.56
+   ],
+   "target": [
+    -122.44,
+    9.8,
+    -3.8
+   ],
+   "a_second": 30,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "soot-one",
+   "film": 8.0,
+   "holds": [
+    1.0,
+    1.8
+   ]
+  },
+  {
+   "on_foot": true,
+   "hour": 23.5,
+   "pos": [
+    -125.99,
+    10.1,
+    -2.56
+   ],
+   "target": [
+    -122.44,
+    9.8,
+    -3.8
+   ],
+   "a_second": 30,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "soot-two",
+   "film": 6.0,
+   "holds": [
+    1.0,
+    1.8
+   ]
+  },
+  {
+   "on_foot": true,
+   "hour": 11,
+   "pos": [
+    -4,
+    3.6,
+    11
+   ],
+   "target": [
+    -4,
+    2.2,
+    14.5
+   ],
+   "a_second": 30,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "name": "soot-grass",
+   "film": 8.0,
+   "holds": [
+    1.0,
+    1.8
+   ]
+  }
+ ],
+ "as": "spots"
+}
