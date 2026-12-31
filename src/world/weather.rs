@@ -28,6 +28,8 @@ pub enum Kind {
     Rain,
     /// A thunderstorm: `lightning.rs`.
     Storm,
+    /// It has rained just now, and the sun is out: with a low sun there is a rainbow (switch `rich_sky`).
+    After,
 }
 
 /// How much there is of each, 0 to 1.
@@ -56,6 +58,7 @@ impl From<Kind> for Weather {
             Kind::Clouds => Self { grey: 1.0, wind: 0.2, ..none },
             Kind::Rain => Self { fog: 0.22, wind: 0.45, grey: 1.0, rain: 1.0, wet: 1.0, ..none },
             Kind::Storm => Self { fog: 0.12, wind: 0.8, grey: 1.0, rain: 1.0, wet: 1.0, storm: 1.0, ..none },
+            Kind::After => Self { wind: 0.2, grey: 0.25, wet: 0.9, ..none },
         }
     }
 }
@@ -213,12 +216,12 @@ mod tests {
 
     #[test]
     fn no_wind_in_fog_and_never_backwards() {
-        for kind in [Kind::Clear, Kind::Fog, Kind::Wind, Kind::Clouds, Kind::Rain, Kind::Storm] {
+        for kind in [Kind::Clear, Kind::Fog, Kind::Wind, Kind::Clouds, Kind::Rain, Kind::Storm, Kind::After] {
             let w = Weather::from(kind);
             assert!(w.blows() > 0.0 && w.lets_through() > 0.0);
         }
         assert!(Weather::from(Kind::Fog).blows() < 1.0 && Weather::from(Kind::Wind).blows() > 2.0);
-        // All kinds come round.
+        // All kinds come round. `After` is no spell of its own: it is passed through whenever rain or a storm clears up.
         for kind in [Kind::Clear, Kind::Fog, Kind::Wind, Kind::Clouds, Kind::Rain, Kind::Storm] {
             assert!((0..120).any(|n| Weather::spell(n) == kind), "{kind:?} never comes");
         }

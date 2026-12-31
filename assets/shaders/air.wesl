@@ -142,8 +142,9 @@ fn banded(c: vec3<f32>, dir: vec3<f32>, h: f32) -> vec3<f32> {
     hue = mix(hue, vec3<f32>(0.55, 0.92, 2.30), smoothstep(0.40, 0.75, h));
     // Opposite: the shadow climbs as the sun goes under.
     let edge = 0.015 + 0.13 * sunk;
-    var back = mix(vec3<f32>(0.62, 0.95, 1.95), vec3<f32>(1.52, 0.72, 1.18), smoothstep(edge - 0.025, edge + 0.045, h));
-    back = mix(back, vec3<f32>(1.02, 0.86, 1.50), smoothstep(edge + 0.06, edge + 0.16, h));
+    var back = mix(vec3<f32>(0.62, 0.95, 1.95), mix(vec3<f32>(1.52, 0.72, 1.18), vec3<f32>(0.92, 0.82, 1.72), smoothstep(0.10, 0.50, sunk)), smoothstep(edge - 0.025, edge + 0.045, h));
+    // Late the belt is gone: in rose the holes in dark cloud were wine red.
+    back = mix(back, mix(vec3<f32>(1.02, 0.86, 1.50), vec3<f32>(0.74, 0.88, 1.90), smoothstep(0.10, 0.50, sunk)), smoothstep(edge + 0.06, edge + 0.16, h));
     back = mix(back, vec3<f32>(0.55, 0.92, 2.30), smoothstep(0.30, 0.65, h));
     let side = smoothstep(-0.55, 0.60, to);
     let strong = much * mix(0.85, 0.90, side) * (1.0 - 0.45 * smoothstep(0.45, 0.95, h));
