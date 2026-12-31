@@ -1,0 +1,40 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_OUTSIDE": "2.6,40,-8,0.1"
+ },
+ "views": [
+  {
+   "name": "door",
+   "route": "tests/routes/uses/door.json"
+  },
+  {
+   "name": "take-and-put",
+   "route": "tests/routes/uses/take-and-put.json"
+  },
+  {
+   "name": "sit",
+   "route": "tests/routes/uses/sit.json"
+  },
+  {
+   "name": "ship",
+   "route": "tests/routes/uses/ship.json"
+  },
+  {
+   "name": "boat",
+   "route": "tests/routes/uses/boat.json"
+  },
+  {
+   "name": "skimmer",
+   "route": "tests/routes/uses/skimmer.json"
+  },
+  {
+   "name": "ladder",
+   "route": "tests/routes/uses/ladder.json"
+  }
+ ],
+ "as": "routes"
+}
