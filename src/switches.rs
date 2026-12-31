@@ -165,7 +165,7 @@ impl Plugin for SwitchPlugin {
             .register_asset_loader(JsonLoader::<SwitchFile>::default())
             .insert_resource(at_once(Switches { began: asked.clone(), asked, ..default() }))
             .add_systems(Startup, |mut commands: Commands, assets: Res<AssetServer>| commands.insert_resource(Waiting(assets.load("switches.json"))))
-            .add_systems(PreUpdate, (read.run_if(resource_exists::<Waiting>), listen, hide).chain());
+            .add_systems(PreUpdate, (read.run_if(resource_exists::<Waiting>), listen, hide.run_if(turned)).chain());
     }
 }
 
@@ -231,6 +231,12 @@ fn listen(mut messages: MessageReader<ToGame>, mut switches: ResMut<Switches>) {
     }
 }
 
+/// A switch was turned, or a thing with one has come. In most pictures neither.
+#[allow(clippy::type_complexity)]
+fn turned(switches: Res<Switches>, new: Query<(), (With<Switch>, With<Visibility>, Or<(Added<Switch>, Added<Visibility>)>)>) -> bool {
+    switches.is_changed() || !new.is_empty()
+}
+
 fn hide(switches: Res<Switches>, mut things: Query<(&mut Switch, &mut Visibility)>) {
     for (mut switch, mut seen) in &mut things {
         let hidden = !switches.on(switch.name);
@@ -291,7 +297,7 @@ mod tests {
     #[test]
     fn a_thing_is_hidden_and_comes_back() {
         let mut app = App::new();
-        app.insert_resource(some()).add_systems(Update, hide);
+        app.insert_resource(some()).add_systems(Update, hide.run_if(turned));
         let thing = app.world_mut().spawn((Switch::new("a"), Visibility::Inherited)).id();
         for (on, seen) in [(true, Visibility::Inherited), (false, Visibility::Hidden), (true, Visibility::Inherited)] {
             let mut s = app.world_mut().resource_mut::<Switches>();
@@ -300,6 +306,21 @@ mod tests {
             app.update();
             assert_eq!(*app.world().get::<Visibility>(thing).unwrap(), seen);
         }
+    }
+
+    #[test]
+    fn what_comes_while_its_switch_is_off_is_hidden_too() {
+        let mut app = App::new();
+        app.insert_resource(some()).add_systems(Update, hide.run_if(turned));
+        (0..3).for_each(|_| app.update());
+        // Now both at once, and now its visibility only some pictures later.
+        let whole = app.world_mut().spawn((Switch::new("b"), Visibility::Inherited)).id();
+        let late = app.world_mut().spawn(Switch::new("b")).id();
+        (0..3).for_each(|_| app.update());
+        assert_eq!(*app.world().get::<Visibility>(whole).unwrap(), Visibility::Hidden);
+        app.world_mut().entity_mut(late).insert(Visibility::Inherited);
+        app.update();
+        assert_eq!(*app.world().get::<Visibility>(late).unwrap(), Visibility::Hidden);
     }
 
     /// A name written differently here and there would be off for ever, and nobody would know why.

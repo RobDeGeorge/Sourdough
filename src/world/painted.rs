@@ -417,9 +417,11 @@ impl PaintedLight {
         self.surface.kind.x
     }
 
-    /// Burning: black, with fire in the cracks.
-    pub fn char_it(&mut self) {
+    /// Burning: black, with fire in the cracks, which goes out after `until` on the clock of the shaders. Told once, in a place of
+    /// the footprints; one more than it is, for 0 is what never goes out.
+    pub fn char_it(&mut self, until: f32) {
         self.surface.kind.x = 10.0;
+        self.surface.prints[3].z = until.rem_euclid(3600.0) + 1.0;
     }
 }
 

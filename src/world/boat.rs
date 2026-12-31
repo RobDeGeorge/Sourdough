@@ -13,6 +13,7 @@ use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, Speci
 use bevy::shader::ShaderRef;
 use std::f32::consts::{PI, TAU};
 
+use super::doze::{Eyes, rocks};
 use super::loose::{Aabb3, Hands, Loose};
 use super::painted::Painted;
 use super::water::Sea;
@@ -666,12 +667,16 @@ fn ride(
     space: SpatialQuery,
     aboard: Res<Aboard>,
     player: Single<(Entity, &mut Motion, &MoveMode)>,
-    mut boats: Query<(Entity, &mut Boat, &mut Transform)>,
+    mut boats: Query<(Entity, &mut Boat, &mut Transform), Without<PlayerCamera>>,
+    (eyes, mut step): (Eyes, Local<u32>),
 ) {
     let _watch = super::survey::watch("boat");
     let (me, mut player, mode) = player.into_inner();
-    let (t, dt) = (time.elapsed_secs(), time.delta_secs());
-    for (entity, mut boat, mut at) in &mut boats {
+    let (t, tick) = (time.elapsed_secs(), time.delta_secs());
+    *step = step.wrapping_add(1);
+    for (n, (entity, mut boat, mut at)) in boats.iter_mut().enumerate() {
+        let seen = aboard.0 == Some(entity) || eyes.sees_rocking(at.translation, boat.half.z);
+        let Some(dt) = rocks(seen, *step, n, tick) else { continue };
         let boat = &mut *boat;
         // Whoever has just been sent elsewhere is not carried back to the seat,
         // though `climb` may not have noticed yet that they are gone.

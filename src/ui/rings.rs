@@ -19,8 +19,8 @@ const BELL_KEPT: f64 = 6.0;
 /// Seconds without word after which nothing slips or rolls any more, whatever was last said.
 const STALE: f64 = 0.3;
 const LEVEL: f32 = 1.1;
-/// The same for what falls down when something breaks: many at once add up.
-const HEAP_LEVEL: f32 = 0.35;
+/// The same for what falls down when something breaks: many at once add up. It counts in full, so half of it is 6 dB less.
+const HEAP_LEVEL: f32 = 0.7;
 
 /// What the game says and the sound card's thread reads.
 #[derive(Default)]
