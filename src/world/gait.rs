@@ -147,11 +147,20 @@ pub struct Gait {
     bow: f32,
     /// From the middle of the thigh to the top of the trousers on it, where a hand rests: `body.rs` measures it on whoever one is.
     pub lap: f32,
+    /// In the air: how far the knees are drawn up, 0 to 1, and to which side the legs swing, -1 to 1.
+    pub curl: f32,
+    /// How far each leg in the air is drawn up under low hips.
+    drawn: [f32; 2],
+    pub aside: f32,
     /// How far each arm is on its way to what it holds, and to the knee.
     holds: [f32; 2],
     knees: f32,
     was: Option<Vec3>,
     pub breath: f32,
+    /// Told by `bearing.rs`, for whoever is looked at from outside: how full of air they are, and which way the chest looks. It goes
+    /// before what is worked out here.
+    pub air_in: Option<f32>,
+    pub chest: Option<f32>,
     /// Goes as real people do, `strides.rs`; else as was worked out by eye.
     pub real: bool,
     /// 1 while one goes the way one looks, 0 backwards.
@@ -221,7 +230,7 @@ impl Rests {
 
 impl Default for Gait {
     fn default() -> Self {
-        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], lap: 0.08, knees: 0.0, was: None, breath: 0.0, real: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
+        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], lap: 0.08, curl: 0.0, drawn: [0.0; 2], aside: 0.0, knees: 0.0, was: None, breath: 0.0, air_in: None, chest: None, real: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
     }
 }
 
@@ -231,6 +240,8 @@ pub struct Pose {
     pub turn: [Quat; 27],
     /// How much longer a bone is than it was made: only of an arm that cannot quite get there.
     pub long: [f32; 27],
+    /// How full of air the chest is, 0 to 1 and a little over.
+    pub air: f32,
 }
 
 pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -311,13 +322,21 @@ pub fn side(leg: usize) -> f32 {
     if leg == 0 { -1.0 } else { 1.0 }
 }
 
+/// How far the chest tips back with a full breath.
+pub const TILTS: f32 = 0.028;
 /// So much of the way the shoulders go with the head.
 const FOLLOWS: f32 = 0.80;
 
 impl Gait {
+    /// Whoever sits doesn't stay on both halves for long either: -1 on the left one, 1 on the right.
+    pub fn sits(&mut self, dt: f32) -> f32 {
+        self.rests.step(true, dt);
+        self.rests.on
+    }
+
     /// How far round to the left the shoulders are of somebody whose hands are full and who looks to `yaw`.
     pub fn shoulders(&self, yaw: f32) -> f32 {
-        self.yaw + wrap(yaw - self.yaw) * FOLLOWS
+        self.yaw + wrap(self.chest.unwrap_or(yaw) - self.yaw) * FOLLOWS
     }
 
 
@@ -352,7 +371,7 @@ impl Gait {
         let jumped = self.was.is_none_or(|w| w.distance(m.feet) > 1.5);
         self.was = Some(m.feet);
         if jumped {
-            *self = Self { yaw: m.yaw, was: self.was, breath: self.breath, real: self.real, manner: self.manner, lap: self.lap, low: if m.low { 1.0 } else { 0.0 }, ..default() };
+            *self = Self { yaw: m.yaw, was: self.was, breath: self.breath, air_in: self.air_in, chest: self.chest, real: self.real, manner: self.manner, lap: self.lap, curl: self.curl, aside: self.aside, low: if m.low { 1.0 } else { 0.0 }, ..default() };
         }
         self.breath = (self.breath + dt * 0.25).fract();
         self.speed = if jumped { speed } else { towards(self.speed, speed, 14.0, dt) };
@@ -649,14 +668,14 @@ impl Gait {
     }
 
     fn pose(&mut self, m: &Moment, rest: &Places, eyes: Vec3) -> Pose {
-        let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27] };
+        let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: self.air_in.unwrap_or(0.0) };
         let run = smooth(2.5, 8.0, self.easy) * (1.0 - self.low);
         let on_foot = 1.0 - self.air;
         let going = smooth(0.2, 1.6, self.easy) * on_foot * (1.0 - self.slide);
         let swing = (self.phase * TAU).cos() * going;
         // Forward is a turn about -x.
         let lean = |by: f32| Quat::from_rotation_x(-by);
-        let left = wrap(m.yaw - self.yaw);
+        let left = wrap(self.chest.unwrap_or(m.yaw) - self.yaw);
         let bent = self.low * (1.0 - self.slide);
         let tip = 0.03 * going + 0.13 * run + 0.10 * self.air * on_foot.max(0.4);
         let hips = facing(self.yaw + 0.10 * swing) * lean(tip * 0.6 + bent * 0.45 - self.slide * 0.55);
@@ -664,7 +683,7 @@ impl Gait {
         let alone = if self.real { self.rests.eased * (1.0 - self.holds[0].max(self.holds[1])) * (1.0 - smooth(0.1, 0.4, self.bow)) } else { 0.0 };
         let (follows, half) = (FOLLOWS - 0.55 * alone * smooth(1.3, 0.9, left.abs()), 0.40 - 0.28 * alone * smooth(1.3, 0.9, left.abs()));
         let spine = facing(self.yaw + left * half) * lean(tip + bent * 0.62 - self.slide * 0.45);
-        let breath = (self.breath * TAU).sin() * 0.006;
+        let breath = self.air_in.map_or((self.breath * TAU).sin() * 0.006, |air| TILTS * (air - 0.4));
         let chest = facing(self.yaw + left * follows - 0.09 * swing) * lean(tip + bent * 0.55 - self.slide * 0.30 - breath);
         let head = facing(m.yaw) * lean(0.0);
         let part = |a: usize, b: usize| rest[b] - rest[a];
@@ -677,7 +696,7 @@ impl Gait {
         let chest = chest.slerp(stride.chest.quat(self.yaw + left * follows) * lean(bent * 0.55 - breath), much);
         let head = head.slerp(Turned { lean: 0.0, ..stride.head }.quat(m.yaw), much);
         // On one leg: that hip stands out and up, the other hangs, the shoulders tip against it. Less for whoever looks down at oneself.
-        let on = self.rests.on * (1.0 - 0.6 * self.holds[0].max(self.holds[1])) * (1.0 - smooth(0.1, 0.4, self.bow));
+        let on = self.rests.on * (1.0 - if self.air_in.is_some() { 0.25 } else { 0.6 } * self.holds[0].max(self.holds[1])) * (1.0 - smooth(0.1, 0.4, self.bow));
         let rolls = |by: f32| Quat::from_rotation_z(by * on);
         let (hips, spine, chest) = (hips * Quat::from_rotation_y(-0.08 * on) * rolls(0.14), spine * rolls(0.10), chest * rolls(-0.09));
         // A back that is bent for good: most of it at the shoulders. Hips stay where they are, and the head comes lower and ahead.
@@ -710,10 +729,13 @@ impl Gait {
             if self.air > 0.001 && !m.sliding {
                 let tuck = smooth(-6.0, 4.0, m.vel.y);
                 let hip = at + hips * part(HIPS, LEGS[leg][1]);
-                let hangs = hip + facing(self.yaw) * Vec3::new(0.0, -long * (0.93 - 0.20 * tuck - 0.12 * leg as f32), if leg == 0 { 0.16 } else { -0.20 }) - Vec3::Y * high;
+                // Out of a run it is a leap: the legs open wide at its height, and come together for the ground.
+                let leaps = 0.9 * smooth(3.0, 8.0, m.vel.xz().length()) * (1.0 - self.curl);
+                let opens = 0.6 + (0.4 + leaps) * smooth(0.0, 0.6, tuck);
+                let hangs = hip + facing(self.yaw) * Vec3::new(0.34 * self.aside * self.curl, -long * (0.93 - 0.20 * tuck * (1.0 - self.curl) - 0.12 * leg as f32 - 0.36 * self.curl), opens * if leg == 0 { 0.16 } else { -0.20 }) - Vec3::Y * high;
                 if !m.ground {
                     // It goes along with the body, and from where it was to where it hangs.
-                    foot.at = (foot.at + m.vel * m.dt.min(0.05)).lerp(hangs, 1.0 - (-9.0 * m.dt).exp());
+                    foot.at = (foot.at + m.vel * m.dt.min(0.05)).lerp(hangs, 1.0 - (-(9.0 + 9.0 * self.curl) * m.dt).exp());
                     foot.heel = towards(foot.heel, if leg == 0 { 0.65 } else { 0.25 }, 8.0, m.dt);
                 }
             }
@@ -754,6 +776,16 @@ impl Gait {
             let hip = at + hips * part(HIPS, thigh);
             let look = (facing(self.feet[leg].yaw) * Vec3::NEG_Z + hips * Vec3::NEG_Z).normalize_or(Vec3::NEG_Z) + facing(self.yaw) * Vec3::X * side(leg) * (0.10 + 0.35 * bent) + Vec3::Y * bent * 0.4;
             let (upper, lower) = (part(thigh, shin), part(shin, foot));
+            // With the hips low, landing or crouched, the leg in the air is drawn up under one and not dragged behind.
+            let lifted = self.real && m.ground && !m.sliding && !self.feet[leg].carries;
+            self.drawn[leg] = towards(self.drawn[leg], if lifted { 1.0 } else { 0.0 }, 18.0, m.dt);
+            let deep = smooth(1.00, 0.65, (hip.y - self.feet[leg].at.y.min(m.feet.y)) / long) * self.drawn[leg];
+            if deep > 0.0 {
+                let ahead = facing(self.yaw) * Vec3::NEG_Z;
+                let too_far = ((hip - ankles[leg]).dot(ahead) - long * (1.0 - 0.6 * deep)).max(0.0);
+                ankles[leg] += ahead * too_far;
+                ankles[leg].y = ankles[leg].y.min(hip.y - long * 0.35 * deep).max(m.feet.y.min(ankles[leg].y));
+            }
             let (bend, ankle) = knee(hip, ankles[leg], upper.length(), lower.length(), look);
             // How the leg was made bends hardly at all: its knee looks ahead.
             // A knee is a hinge that lies across: said so, a thigh may come up level without turning over.
@@ -1120,6 +1152,68 @@ pub(super) mod tests {
             steps += usize::from(i >= 90 && gait.touched.iter().flatten().any(Option::is_some));
         }
         assert!(landed == 1 && steps > 3, "{landed} landings, {steps} steps after");
+    }
+
+    /// Over a trunk at a sprint, down behind it, and on, or stopped dead so many pictures later: no leg stays stretched out behind.
+    /// As `moves.rs` and `camera.rs` have it: low while one goes over, and the eye still coming up as one lands.
+    #[test]
+    fn no_leg_trails_behind_whoever_lands_from_a_vault() {
+        let (rest, eyes) = made();
+        let whole = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
+        let (mut said, mut table, mut most) = (String::new(), String::new(), 0);
+        for (fps, stops) in [60.0f32, 30.0].into_iter().flat_map(|f| [None, Some(0), Some(1), Some(3), Some(8)].map(|s| (f, s))) {
+            // Where one is in one's stride when it begins makes the difference.
+            for begins in 0..8 {
+                let (mut gait, mut feet, mut vel, mut down, mut dip) = (Gait::real(), Vec3::ZERO, Vec3::NEG_Z * 8.4, 0.0f32, 0.0f32);
+                let dt = 1.0 / fps;
+                let (from, over) = (fps as i32 + begins * (fps / 30.0) as i32, (0.18 * fps) as i32);
+                let (mut landed, mut held, mut worst) = (None, [0; 2], 0);
+                for i in 0..(fps * 2.2) as i32 {
+                    let done = (i - from) as f32 / over as f32;
+                    let low = (0.0..1.0).contains(&done);
+                    if low {
+                        vel = Vec3::new(0.0, -2.5, -8.4);
+                        feet = Vec3::new(0.0, (done + 1.0 / over as f32).min(1.0) * 0.92, feet.z - 7.6 * dt);
+                        gait.curl = (done * PI).sin().max(0.0);
+                    } else {
+                        gait.curl = 0.0;
+                        if feet.y > 0.0 {
+                            vel.y -= 14.5 * dt;
+                        }
+                        if landed.is_some_and(|l| stops.is_some_and(|s| i >= l + s)) {
+                            vel.z = (vel.z + 45.0 * dt).min(0.0);
+                        }
+                        feet += vel * dt;
+                        if feet.y <= 0.0 {
+                            if vel.y < 0.0 && landed.is_none() && i > from {
+                                (landed, dip) = (Some(i), 0.12);
+                            }
+                            (feet.y, vel.y) = (0.0, 0.0);
+                        }
+                    }
+                    down += (if low { 0.70 } else { 0.0 } - down) * (1.0 - (-11.0 * dt).exp());
+                    dip *= (-7.0 * dt).exp();
+                    let ground = !low && feet.y <= 0.0;
+                    let m = Moment { eye: feet + Vec3::Y * (1.62 - down - dip), feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground, low, sliding: false, dt };
+                    let pose = gait.step(&m, &rest, eyes, &level);
+                    let Some(since) = landed.map(|l| i - l).filter(|s| *s < (fps * 0.5) as i32) else { continue };
+                    for leg in 0..2 {
+                        let to = pose.at[LEGS[leg][4]] - pose.at[LEGS[leg][1]];
+                        // Long, and nearer to level than to upright.
+                        let trails = to.length() > whole * 0.88 && to.z > 0.0 && to.y > -0.6 * to.z;
+                        held[leg] = if trails { held[leg] + 1 } else { 0 };
+                        worst = worst.max((held[leg] as f32 * dt * 1000.0) as i32);
+                        if fps == 30.0 && stops == Some(1) && begins % 3 == 0 {
+                            let f = &gait.feet[leg];
+                            said += &format!("b{begins} +{since} leg {leg} v {:.1} hip {:.2} back {:.2} down {:.2} long {:.2} foot y {:.2} from {:.2} phase {:.2} carries {} {}\n", -vel.z, pose.at[LEGS[leg][1]].y, to.z, -to.y, to.length() / whole, f.at.y, f.from.y, gait.phase, f.carries, if trails { "TRAILS" } else { "" });
+                        }
+                    }
+                }
+                most = most.max(worst);
+                table += &format!("{fps} stops {stops:?} begins {begins}: {worst} ms\n");
+            }
+        }
+        assert!(most < 70, "a leg trails for {most} ms\n{table}{said}");
     }
 
     #[test]
