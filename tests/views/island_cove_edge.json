@@ -1,0 +1,72 @@
+[
+ {
+  "name": "edge-along",
+  "hour": 11,
+  "pos": [
+   -15,
+   17,
+   60
+  ],
+  "target": [
+   -75,
+   9,
+   60
+  ]
+ },
+ {
+  "name": "edge-along-high",
+  "hour": 11,
+  "pos": [
+   -5,
+   40,
+   60
+  ],
+  "target": [
+   -60,
+   8,
+   60
+  ]
+ },
+ {
+  "name": "edge-from-cove",
+  "hour": 11,
+  "pos": [
+   -30,
+   14,
+   48
+  ],
+  "target": [
+   -30,
+   8,
+   64
+  ]
+ },
+ {
+  "name": "edge-from-land",
+  "hour": 11,
+  "pos": [
+   -30,
+   14,
+   74
+  ],
+  "target": [
+   -30,
+   8,
+   58
+  ]
+ },
+ {
+  "name": "edge-above",
+  "hour": 11,
+  "pos": [
+   -30,
+   30,
+   59
+  ],
+  "target": [
+   -30,
+   8,
+   60.5
+  ]
+ }
+]
