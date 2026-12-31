@@ -10,6 +10,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::water::Sea;
 use super::Splash;
+use super::body::Trod;
 use super::real_space::{self, Lasting, Sounded};
 use super::brook::Voice;
 use super::camp::{FIRE, PAN_STEAMS};
@@ -364,7 +365,7 @@ fn footsteps(
     names: Query<&Name>,
     mut last: Local<Vec3>,
     mut falling: Local<f32>,
-    mut left: Local<bool>,
+    (mut left, trod, mut heard): (Local<bool>, Option<Res<Trod>>, Local<u32>),
     now: Option<Res<Now>>,
     (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
@@ -386,18 +387,24 @@ fn footsteps(
         None if pace > 6.0 => 1.5,
         None => 1.0,
     };
-    if !landed && gone < if slides { apart } else { STRIDE * apart } {
+    // Somebody whose feet are seen is heard when one of them touches the ground, and there.
+    let trod = trod.as_deref().filter(|t| t.counts && wall.is_none() && !slides);
+    let due = match trod {
+        Some(t) => std::mem::replace(&mut *heard, t.steps) != t.steps,
+        None => gone >= if slides { apart } else { STRIDE * apart },
+    };
+    if !landed && !due {
         return;
     }
     *last = feet;
     if gone > 4.0 {
         return;
     }
-    *left = !*left;
+    *left = trod.map_or(!*left, |t| t.foot == 0);
     let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(!LOOSE);
     let (from, to, far) = match wall.and_then(|out| Dir3::new(-out).ok()) {
         Some(to) => (body.pos, to, 1.2),
-        None => (feet + Vec3::Y * 0.3, Dir3::NEG_Y, 0.8),
+        None => (trod.filter(|_| !landed).map_or(feet, |t| t.at) + Vec3::Y * 0.3, Dir3::NEG_Y, 0.8),
     };
     let under = space.cast_ray(from, to, far, true, &filter);
     let name = under.and_then(|h| parents.get(h.entity).ok()).and_then(|p| names.get(p.get()).ok()).map_or("", |n| n.as_str());
@@ -460,13 +467,13 @@ fn splashes(
 fn knocks(
     ear: Single<&Transform, With<PlayerCamera>>,
     water: Sea,
-    things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>), Without<Sleeping>>,
+    things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>, Option<&super::breaking::Piece>), Without<Sleeping>>,
     mut before: Local<HashMap<Entity, Vec3>>,
     (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     let was = std::mem::take(&mut *before);
-    for (thing, kind, at, vel, mass, wooden) in &things {
-        if *kind != RigidBody::Dynamic {
+    for (thing, kind, at, vel, mass, wooden, piece) in &things {
+        if *kind != RigidBody::Dynamic || piece.is_some_and(|p| p.hushed()) {
             continue;
         }
         before.insert(thing, vel.0);

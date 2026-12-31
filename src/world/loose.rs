@@ -1,6 +1,7 @@
 //! Things that are not fixed down. Tagged `solid = "loose"` in Blender, they
 //! fall, roll, float, and can be pushed, picked up and thrown.
 
+use avian3d::dynamics::solver::FlushContactStatusChangeQueue;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
@@ -186,6 +187,10 @@ pub struct Aabb3 {
 }
 
 impl Aabb3 {
+    pub fn size(&self) -> Vec3 {
+        self.max - self.min
+    }
+
     pub fn of(mesh: &Mesh) -> Self {
         let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|a| a.as_float3()).unwrap_or_default();
         points.iter().fold(Self { min: Vec3::MAX, max: Vec3::MIN }, |b, p| Self {
@@ -241,6 +246,10 @@ fn lay_to_rest(
     let mut still = Vec::new();
     for (thing, mut loose, at) in &mut things {
         let held = hands.0 == Some(thing);
+        if held {
+            // Whoever stands still with it holds it still. Counted, it would go to sleep the moment it is let go, and hang in the air.
+            loose.fidgets.stays = 0.0;
+        }
         if loose.fidgets.on_the_spot(at, time.delta_secs()) && !loose.wet && !loose.leaned_on && !held {
             still.push((thing, at.translation));
         } else if loose.fidgets.stays < 1.0 || held || loose.leaned_on {
@@ -252,11 +261,20 @@ fn lay_to_rest(
         if going.iter().any(|g| g.distance(at) < 1.5) {
             continue;
         }
+        // Avian cuts an island in two before it sleeps, and for that every contact has to be accounted for: of what was taken away in this
+        // same frame some are still waiting. Left in the chain they stop the program (or spoil the chain) at the next tick: 30 December.
+        commands.queue(FlushContactStatusChangeQueue);
         commands.queue(SleepBody(thing));
         if let Ok((_, mut loose, _)) = things.get_mut(thing) {
             loose.fidgets.stays = GOING_NOWHERE - 1.5;
         }
     }
+}
+
+/// Sand and grass hold a thing that has nearly stopped, even a round one. What has nothing under it gains a whole tick's fall from one
+/// tick to the next: held as well, whatever is let go of would sink like a feather.
+fn ground_holds(speed: Vec3, dt: f32) -> bool {
+    speed.length() < 0.35 && speed.y > -0.7 * G * dt
 }
 
 fn float(
@@ -296,8 +314,7 @@ fn float(
             splashes.write(Splash { at: at.translation.with_y(level), strength: (speed.length() * 0.22 * size).clamp(0.2, 2.6) });
         }
         thing.wet = under > 0.02;
-        // Sand and grass hold a thing that has nearly stopped, even a round one.
-        if !std::mem::take(&mut thing.leaned_on) && !thing.wet && speed.length() < 0.35 {
+        if !std::mem::take(&mut thing.leaned_on) && !thing.wet && ground_holds(speed, dt) {
             *forces.linear_velocity_mut() *= 0.3;
             *forces.angular_velocity_mut() *= 0.3;
         }
@@ -485,6 +502,105 @@ mod tests {
         (app, object)
     }
 
+    /// Six crates in a row that touch. One goes, and later another in the very frame in which the first is put to sleep.
+    fn one_goes_as_another_is_laid_to_rest(accounted: bool) {
+        let mut app = world([]);
+        let row: Vec<Entity> = (0..6)
+            .map(|i| app.world_mut().spawn((RigidBody::Dynamic, Collider::cuboid(0.4, 0.4, 0.4), Transform::from_xyz(i as f32 * 0.399, 0.2, 0.0))).id())
+            .collect();
+        (0..10).for_each(|_| app.update());
+        app.world_mut().despawn(row[5]);
+        app.update();
+        app.world_mut().despawn(row[3]);
+        if accounted {
+            FlushContactStatusChangeQueue.apply(app.world_mut());
+        }
+        SleepBody(row[0]).apply(app.world_mut()).unwrap();
+        (0..60).for_each(|_| app.update());
+        assert!(app.world().get_entity(row[4]).is_ok());
+    }
+
+    #[test]
+    fn what_goes_as_another_is_laid_to_rest_leaves_nothing_behind() {
+        one_goes_as_another_is_laid_to_rest(true);
+    }
+
+    /// All asleep together, and then some of them go in one tick: nobody splits anything there.
+    #[test]
+    fn what_goes_from_among_sleepers_when_all_are_laid_to_rest_leaves_nothing_behind() {
+        let mut app = world([]);
+        let row: Vec<Entity> = (0..6)
+            .map(|i| app.world_mut().spawn((RigidBody::Dynamic, Collider::cuboid(0.4, 0.4, 0.4), Transform::from_xyz(i as f32 * 0.399, 0.2, 0.0))).id())
+            .collect();
+        assert!(sleeps_after(&mut app, row[0], 600).is_some(), "the row never slept");
+        [5, 3, 1].into_iter().for_each(|i| _ = app.world_mut().despawn(row[i]));
+        (0..200).for_each(|_| app.update());
+        assert!([0, 2, 4].iter().all(|i| app.world().get_entity(row[*i]).is_ok()));
+    }
+
+    /// Heaps of boards that sleep and go one by one, as after a walk with the hammer (a piece is a loose thing too); with `rests`, one of each heap is laid to rest again and again.
+    fn heaps_go(rests: bool, accounted: bool) {
+        let mut app = world([]);
+        let mut dice = 7u32;
+        let mut roll = move || {
+            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (dice >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let mut boards = vec![];
+        for heap in 0..8 {
+            for n in 0..14 {
+                let at = Vec3::new(heap as f32 * 1.6 - 6.0 + roll() * 0.4, 0.1 + n as f32 * 0.09, roll() * 0.4);
+                let turn = Quat::from_rotation_y(roll() * 6.0);
+                // As pieces are made: the body, and its shape on a child.
+                let (set, half) = (Transform::from_translation(at).with_rotation(turn), Vec3::new(0.35, 0.025, 0.06));
+                let board = app.world_mut().spawn((set, Visibility::default())).id();
+                let part = app.world_mut().spawn((Transform::default(), ChildOf(board))).id();
+                let_go(&mut app.world_mut().commands(), board, set, vec![(part, Collider::cuboid(0.7, 0.05, 0.12), Aabb3 { min: -half, max: half })], 420.0);
+                boards.push(board);
+            }
+        }
+        app.world_mut().flush();
+        let kept: Vec<Entity> = boards.iter().copied().step_by(14).collect();
+        (0..900).for_each(|_| app.update());
+        let sleeping = boards.iter().filter(|b| app.world().get::<Sleeping>(**b).is_some()).count();
+        println!("{sleeping} of {} sleep", boards.len());
+        let mut going: Vec<(usize, Entity)> = boards.iter().filter(|b| !kept.contains(b)).map(|b| ((roll() * 300.0) as usize, *b)).collect();
+        for tick in 0..500 {
+            going.retain(|(when, board)| *when > tick || !app.world_mut().despawn(*board));
+            if rests && tick % 7 == 0 {
+                if accounted {
+                    FlushContactStatusChangeQueue.apply(app.world_mut());
+                }
+                kept.iter().for_each(|k| SleepBody(*k).apply(app.world_mut()).unwrap());
+            }
+            app.update();
+        }
+        assert!(going.is_empty());
+    }
+
+    #[test]
+    fn heaps_go_and_nobody_is_laid_to_rest() {
+        heaps_go(false, false);
+    }
+
+    #[test]
+    fn heaps_go_as_others_are_laid_to_rest() {
+        heaps_go(true, true);
+    }
+
+    #[test]
+    #[should_panic]
+    fn heaps_go_unaccounted_for() {
+        heaps_go(true, false);
+    }
+
+    /// Avian 0.8.0 as it is. Does this fail, a newer one has mended it, and the flush in `lay_to_rest` may go.
+    #[test]
+    #[should_panic]
+    fn without_accounting_for_it_avian_stops() {
+        one_goes_as_another_is_laid_to_rest(false);
+    }
+
     fn sleeps_after(app: &mut App, thing: Entity, ticks: usize) -> Option<usize> {
         (0..ticks).find(|_| {
             app.update();
@@ -506,6 +622,36 @@ mod tests {
         assert!(app.world().get::<Sleeping>(crate_).is_none());
         let again = sleeps_after(&mut app, crate_, 1000).expect("it did not come to rest again");
         assert!(again < first, "{first}, then {again}");
+    }
+
+    /// The lantern that hung in the air where the hand had let go of it (30 December).
+    #[test]
+    fn what_was_held_still_for_long_falls_when_it_is_let_go() {
+        let mut app = world([]);
+        app.init_resource::<Hands>();
+        let (shape, half) = (Collider::cuboid(0.2, 0.4, 0.2), Vec3::new(0.1, 0.2, 0.1));
+        let up = Transform::from_xyz(0.0, 1.5, 0.0);
+        let lantern = app.world_mut().spawn((up, Visibility::default())).id();
+        let part = app.world_mut().spawn((Transform::default(), ChildOf(lantern))).id();
+        let_go(&mut app.world_mut().commands(), lantern, up, vec![(part, shape, Aabb3 { min: -half, max: half })], 190.0);
+        app.world_mut().flush();
+        app.world_mut().resource_mut::<Hands>().0 = Some(lantern);
+        let hold = move |hands: Res<Hands>, mut bodies: Query<(&mut Transform, &mut LinearVelocity), With<Loose>>| {
+            for (mut at, mut v) in bodies.iter_mut().filter(|_| hands.0.is_some()) {
+                (at.translation, v.0) = (up.translation, Vec3::ZERO);
+            }
+        };
+        // As `float` does it, which needs a sea.
+        let ground = |time: Res<Time>, mut bodies: Query<&mut LinearVelocity, (With<Loose>, Without<Sleeping>)>| {
+            bodies.iter_mut().filter(|v| ground_holds(v.0, time.delta_secs())).for_each(|mut v| v.0 *= 0.3);
+        };
+        app.add_systems(FixedUpdate, (hold, lay_to_rest, ground).chain());
+        (0..600).for_each(|_| app.update());
+        let height = |app: &App| app.world().get::<Transform>(lantern).unwrap().translation.y;
+        assert!(height(&app) > 1.3, "it was not held: {}", height(&app));
+        app.world_mut().resource_mut::<Hands>().0 = None;
+        (0..60).for_each(|_| app.update());
+        assert!(height(&app) < 0.4, "it hangs in the air at {}", height(&app));
     }
 
     /// Nobody pushes here by a force of ours: something large that moves by itself runs into it, as the ship does.

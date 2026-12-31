@@ -60,6 +60,8 @@ A person may cost what Mara costs today, about 60,000 triangles close by; aim at
 
 Way B it is. From https://github.com/makehumancommunity/mpfb2, release v2.0.18, the archive of the tag, sha256
 `2909fdf3de140d7ba13b024f3316e8c9862b312d80b39469dfeaba25af30d1c8`. Used from it, and nothing else: `src/mpfb/data/3dobjs`
-(the mesh hm08), `data/targets` (the sliders) and `data/mesh_metadata`. All of it is CC0 (LICENSE.md, part C, and the head of base.obj).
+(the mesh hm08), `data/targets` (the sliders) and `data/mesh_metadata`.
+Since 29 December also `data/rigs/standard/rig.default.json` and `weights.default.json`, the bones and weights (the owner, in chat: "Yes totally the bones"):
+LICENSE.md, part C, names "Rigs, poses and expressions" and "JSON data with mesh information" as CC0, and the weights file says CC0 itself. All of it is CC0 (LICENSE.md, part C, and the head of base.obj).
 No line of the program, which is GPL, is used or copied; `blender/lib/body.py` reads the lists itself. No community assets.
 It lies in `~/mindtide-work/basebody`, outside git. Skin, eyes, lashes, hair and clothes are ours.

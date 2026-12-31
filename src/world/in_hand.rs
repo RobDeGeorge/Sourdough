@@ -22,6 +22,7 @@ use super::water::Sea;
 use super::{Burst, Dust, Splash, Struck, pseudo_rand};
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
+use crate::feel::Feel;
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::{Motion, met_by_blows};
 use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
@@ -378,10 +379,12 @@ fn take(
 ) {
     wanted.adopt(tools.iter().find(|t| t.place == Place::Hand).map(|t| t.one));
     let was = wanted.one;
-    let mut held = was;
+    let (mut held, mut frees) = (was, false);
     for ask in asks.read() {
         if let ToGame::InHand { what } = ask {
             held = what.as_ref().and_then(|what| tools.iter().find(|t| t.name == what.as_str() && t.place != Place::Rack)).map(|t| t.one);
+            // A lantern or a crate in the hands is set down for it, as by the key for that (`reach_out` in loose.rs).
+            frees = held.is_some() && hands.0.is_some();
         }
     }
     if intent.grab && hands.0.is_none() {
@@ -401,7 +404,9 @@ fn take(
             wanted.lay = Some(one).filter(|_| held.is_none());
         }
     }
-    if hands.0.is_some() {
+    if frees {
+        intent.grab = true;
+    } else if hands.0.is_some() {
         // Two hands for a crate.
         held = None;
     } else if intent.next_tool {
@@ -426,15 +431,10 @@ impl Wanted {
     }
 }
 
-/// The sound of a thing that comes up or goes down. None there yet: claude-5.
-fn sound(_name: &str, _up: bool) -> Option<&'static str> {
-    None
-}
-
 /// First what is in the hand goes, then what is wanted comes (the owner's note 94). Without the switch both are done at once.
 fn change(
     time: Res<Time>,
-    switches: Res<Switches>,
+    (switches, feel): (Res<Switches>, Option<Res<Feel>>),
     mode: Single<&MoveMode, With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
     mut tools: Query<(&mut Carried, &mut Transform), Without<PlayerCamera>>,
@@ -446,7 +446,8 @@ fn change(
     let free = matches!(**mode, MoveMode::Walk | MoveMode::Fly);
     let up_again = free && !std::mem::replace(&mut *was_free, free);
     let slowly = free && switches.on("draw_things");
-    let mut dt = if slowly { time.delta_secs() } else { AT_ONCE };
+    let quick = feel.map_or(1.0, |f| f.get("hands.quick", 1.0));
+    let mut dt = if slowly { time.delta_secs() * quick } else { AT_ONCE };
     let hand = tools.iter().find(|(t, _)| t.place == Place::Hand).map(|(t, _)| t.one);
     if wanted.adopt(hand) {
         tools.iter_mut().for_each(|(mut t, _)| t.draw = Draw::default());
@@ -455,7 +456,11 @@ fn change(
         let (rack, back) = (t.rack?, camera.rotation.inverse());
         Some(Off::between(manner(t.name).rest, Pose { at: back * (rack.translation - camera.translation), turn: back * rack.rotation }))
     };
-    let mut heard = |what: Option<&'static str>| _ = what.map(|what| ui.write(ToUi::Sound { what, gain: 0.5, way: camera.forward().to_array() }));
+    let mut heard = |name: &str, up: bool| {
+        if let Some(it) = super::held_cries::tool(&switches, name, up, quick, &camera, time.elapsed().as_millis() as u32).filter(|_| slowly) {
+            ui.write(it);
+        }
+    };
     // What goes, and in the same picture what comes after it.
     if let Some((mut tool, mut at)) = tools.iter_mut().find(|(t, _)| t.place == Place::Hand) {
         let tool = &mut *tool;
@@ -469,7 +474,7 @@ fn change(
         } else if !tool.draw.goes() {
             let lay = wanted.lay == Some(tool.one) && tool.rack.is_some();
             tool.draw.go(&m, Off::between(m.rest, tool.pose), lay);
-            heard(sound(tool.name, false));
+            heard(tool.name, false);
         }
         if tool.draw.ready() {
             return;
@@ -498,7 +503,7 @@ fn change(
     let m = manner(tool.name);
     tool.draw.come(&m, tool.place == Place::Rack && tool.rack.is_some());
     (tool.place, tool.pose, wanted.was) = (Place::Hand, m.rest, Some(one));
-    heard(sound(tool.name, true));
+    heard(tool.name, true);
     if slowly {
         dt = 0.0;
     }
@@ -874,6 +879,24 @@ mod tests {
             run(&mut app, 1.2);
             assert_eq!(hand(&mut app), Some(("Axe", true)), "{quick} pictures between");
         }
+    }
+
+    #[test]
+    fn what_fills_the_hands_is_set_down_for_what_is_asked_for() {
+        let mut app = armoury(&["Hammer"]);
+        // As `reach_out` does it, which needs a world with weight.
+        app.add_systems(Update, (|intent: Res<PlayerIntent>, mut hands: ResMut<Hands>| if intent.grab { hands.0 = None }).after(change));
+        let lantern = app.world_mut().spawn_empty().id();
+        app.world_mut().resource_mut::<Hands>().0 = Some(lantern);
+        // What one does not carry is no reason to let go, and neither are empty hands.
+        for nothing in ["Axe", ""] {
+            ask(&mut app, nothing);
+            run(&mut app, 0.5);
+            assert_eq!((app.world().resource::<Hands>().0, hand(&mut app)), (Some(lantern), None));
+        }
+        ask(&mut app, "Hammer");
+        run(&mut app, 0.8);
+        assert_eq!((app.world().resource::<Hands>().0, hand(&mut app)), (None, Some(("Hammer", true))));
     }
 
     #[test]
