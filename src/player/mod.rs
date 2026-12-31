@@ -3,7 +3,7 @@
 
 mod arrive;
 mod camera;
-mod harm;
+pub mod harm;
 mod input;
 pub mod motion;
 pub mod moves;
@@ -54,6 +54,8 @@ pub enum MoveMode {
     Sit,
     /// In the ship, or on her ladder: `world/ship.rs`.
     Ride,
+    /// In the cannon: `world/cannon.rs`.
+    Barrel,
 }
 
 /// Somewhere past the edge of the area where the player was set down. They can
@@ -72,6 +74,7 @@ impl MoveMode {
             Self::Row => "Row",
             Self::Sit => "Sit",
             Self::Ride => "Ship",
+            Self::Barrel => "Cannon",
         }
     }
 }
@@ -91,7 +94,8 @@ pub struct Player {
     /// Seconds spent waiting for the ground to come.
     waited: f32,
     /// When they were last put back on top of the land, in seconds.
-    caught: f32,
+    /// When one was last lifted out of the ground, by the game's clock.
+    pub caught: f32,
 }
 
 impl Player {
@@ -181,7 +185,7 @@ fn move_player(
     }
 
     match mode {
-        MoveMode::Row | MoveMode::Sit | MoveMode::Ride => {}
+        MoveMode::Row | MoveMode::Sit | MoveMode::Ride | MoveMode::Barrel => {}
         MoveMode::Fly => {
             let speed = if intent.sprint { FLY_FAST_SPEED } else { FLY_SPEED };
             let wish = intent.fly_direction() * speed * intent.pace;
@@ -191,8 +195,11 @@ fn move_player(
             motion.ground = None;
         }
         // Put down where the ground has yet to come: wait for it, or one falls through the land.
-        MoveMode::Walk if !firm.at(motion.pos) => {
-            motion.vel = Vec3::ZERO;
+        // Whoever is flung high over it needs none yet, and keeps their speed where they have to wait.
+        MoveMode::Walk if !firm.at(motion.pos) && !(motion.flung && firm.height(motion.pos).is_some_and(|h| motion.feet().y > h + 8.0)) => {
+            if !motion.flung {
+                motion.vel = Vec3::ZERO;
+            }
             player.waited += time.delta_secs();
             // It never came: back to where one stood last, and if that is here, to the start.
             if player.waited > LONGEST_WAIT {
@@ -407,7 +414,7 @@ fn obey_interface(
     }
     if toggle {
         *mode = match *mode {
-            MoveMode::Walk | MoveMode::Row | MoveMode::Sit | MoveMode::Ride => MoveMode::Fly,
+            MoveMode::Walk | MoveMode::Row | MoveMode::Sit | MoveMode::Ride | MoveMode::Barrel => MoveMode::Fly,
             MoveMode::Fly => MoveMode::Walk,
         };
     }

@@ -106,9 +106,10 @@ pub struct RiflePlugin;
 
 impl Plugin for RiflePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::Building), send_for)
+        app.add_message::<Brand>()
+            .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(Update, (set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), stand::<Rifle>))
-            .add_systems(Update, (wield, fade).chain().after(CameraSystems).after(super::in_hand::Shows).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (wield, brand, fade).chain().after(CameraSystems).after(super::in_hand::Shows).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -325,25 +326,8 @@ fn wield(
                 thing.taken();
                 forces.apply_linear_impulse_at_point(look * 7.0, to);
             } else if let Ok(kind) = kinds.get(body) {
-                if marks.iter().len() >= MARKS && let Some((oldest, _)) = marks.iter().max_by(|a, b| a.1.age.total_cmp(&b.1.age)) {
-                    commands.entity(oldest).try_despawn();
-                }
-                let look = looks.add(StandardMaterial {
-                    base_color: Color::linear_rgba(0.004, 0.003, 0.003, 0.9),
-                    base_color_texture: Some(kit.burnt.clone()),
-                    emissive_texture: Some(kit.burnt.clone()),
-                    emissive_exposure_weight: 1.0,
-                    alpha_mode: AlphaMode::Blend,
-                    perceptual_roughness: 1.0,
-                    depth_bias: 40.0,
-                    ..default()
-                });
-                let flat = Transform::from_translation(to + hit.normal * 0.012).looking_to(-hit.normal, hit.normal.any_orthonormal_vector()).with_scale(Vec3::splat(0.17));
-                let mark = ((InArea, Layer::Things), Mark { age: 0.0, look: look.clone() }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(look), NotShadowCaster);
-                match places.get(hit.entity) {
-                    // On the ship it flies along.
-                    Ok(place) if !kind.is_static() => _ = commands.spawn((mark, GlobalTransform::from(flat).reparented_to(place), ChildOf(hit.entity))),
-                    _ => _ = commands.spawn((mark, flat)),
+                if let Ok(normal) = Dir3::new(hit.normal) {
+                    mark(&mut commands, kit, &mut looks, &marks, (to, normal), 0.17, 0.0, (hit.entity, places.get(hit.entity).ok().filter(|_| !kind.is_static())));
                 }
             }
             break;
@@ -351,12 +335,74 @@ fn wield(
     }
 }
 
-/// Red light for a moment, where something was shot or hit.
-pub(super) fn flash(commands: &mut Commands, at: Vec3, bright: f32) {
+/// Something hot burnt a spot there, so wide in metres; it cools and fades as the rifle's do. `on` is the solid part it is on.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Brand {
+    pub at: Vec3,
+    pub normal: Vec3,
+    pub wide: f32,
+    pub on: Entity,
+}
+
+/// So old a wide one is when it comes: a metre of white-hot ground would be a lamp.
+const DULL: f32 = 4.0;
+
+fn brand(
+    mut commands: Commands,
+    kit: Option<Res<Kit>>,
+    mut brands: MessageReader<Brand>,
+    marks: Query<(Entity, &Mark)>,
+    (bodies, kinds, places): (Query<&ColliderOf>, Query<&RigidBody>, Query<&GlobalTransform>),
+    mut looks: ResMut<Assets<StandardMaterial>>,
+) {
+    let Some(kit) = kit else { return };
+    for spot in brands.read() {
+        // What can be carried or broken takes its mark along nowhere: only what stays, or flies as a whole, gets one.
+        let still = kinds.get(bodies.get(spot.on).map_or(spot.on, |c| c.body)).is_ok_and(|k| !k.is_dynamic());
+        let Ok(normal) = Dir3::new(spot.normal) else { continue };
+        if still {
+            mark(&mut commands, &kit, &mut looks, &marks, (spot.at, normal), spot.wide, DULL, (spot.on, places.get(spot.on).ok().filter(|_| kinds.get(spot.on).is_ok_and(|k| !k.is_static()))));
+        }
+    }
+}
+
+/// A burnt spot; the oldest makes room for it. On something that moves, whose place is given, it goes along.
+#[allow(clippy::too_many_arguments)]
+fn mark(commands: &mut Commands, kit: &Kit, looks: &mut Assets<StandardMaterial>, marks: &Query<(Entity, &Mark)>, (at, normal): (Vec3, Dir3), wide: f32, age: f32, (on, moves): (Entity, Option<&GlobalTransform>)) {
+    if marks.iter().len() >= MARKS && let Some((oldest, _)) = marks.iter().max_by(|a, b| a.1.age.total_cmp(&b.1.age)) {
+        commands.entity(oldest).try_despawn();
+    }
+    let look = looks.add(StandardMaterial {
+        base_color: Color::linear_rgba(0.004, 0.003, 0.003, 0.9),
+        base_color_texture: Some(kit.burnt.clone()),
+        emissive_texture: Some(kit.burnt.clone()),
+        emissive_exposure_weight: 1.0,
+        alpha_mode: AlphaMode::Blend,
+        perceptual_roughness: 1.0,
+        depth_bias: 40.0,
+        ..default()
+    });
+    // A wide one lies higher, or the ground comes through it where it is not flat.
+    let flat = Transform::from_translation(at + normal * (0.012 + 0.02 * wide)).looking_to(-normal, normal.any_orthonormal_vector()).with_scale(Vec3::splat(wide));
+    let mark = ((InArea, Layer::Things), Mark { age, look: look.clone() }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(look), NotShadowCaster);
+    match moves {
+        // On the ship it flies along.
+        Some(place) => _ = commands.spawn((mark, GlobalTransform::from(flat).reparented_to(place), ChildOf(on))),
+        None => _ = commands.spawn((mark, flat)),
+    }
+}
+
+/// How large something is that shines so brightly, in metres.
+pub(super) fn wide(lumens: f32) -> f32 {
+    (lumens / 600_000.0).clamp(0.05, 0.45)
+}
+
+/// Light for a moment, where something was shot or hit, in the colour of what it was.
+pub(super) fn flash(commands: &mut Commands, at: Vec3, bright: f32, colour: LinearRgba) {
     commands.spawn((
         (InArea, Layer::Things),
         Flash { age: 0.0, bright },
-        PointLight { color: RED.into(), range: 9.0, radius: 0.05, shadow_maps_enabled: false, ..default() },
+        PointLight { color: colour.into(), range: 9.0, radius: wide(bright), shadow_maps_enabled: false, ..default() },
         Transform::from_translation(at),
     ));
 }
