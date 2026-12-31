@@ -4,6 +4,8 @@ use crate::engines::Engines;
 use crate::filters::{LADDER, Rich, ladder};
 use crate::knobs::L;
 use crate::patch::{BANDS, Print, bands};
+use crate::sample::{self, Take};
+use crate::stretch::{Ask, Cuts, Tones, Way};
 use crate::tables;
 
 /// Samples worked out at a time; the knobs move once for each.
@@ -59,6 +61,10 @@ pub struct Told<'a> {
     pub held: bool,
     pub loops: bool,
     pub print: &'a Print,
+    pub takes: &'a [Take],
+    pub strike: usize,
+    /// Beats a minute of the song it plays in; 0 if there is none.
+    pub tempo: f32,
 }
 
 pub struct Layer {
@@ -68,8 +74,20 @@ pub struct Layer {
     age: f32,
     waited: f32,
     phases: [f32; VOICES],
+    /// Where each voice's own wandering is, -1 to 1 or so, and where it is drawn to.
+    drifts: [[f32; 2]; VOICES],
     second: f32,
     last: f32,
+    /// Which take, and how far into it.
+    take: usize,
+    place: f64,
+    /// How many seconds of it are over already when it begins.
+    skip: f32,
+    /// Longer or shorter than it is: then `place` is where the time stands, and these know where they read.
+    bends: bool,
+    cuts: Cuts,
+    /// Only where a sound uses them.
+    tones: Option<Box<Tones>>,
     noise: [Noise; 2],
     filters: [Svf; 2],
     pipes: [Line; 2],
@@ -101,8 +119,15 @@ impl Layer {
             age: 0.0,
             waited: 0.0,
             phases: [0.0; VOICES],
+            drifts: [[0.0; 2]; VOICES],
             second: 0.0,
             last: 0.0,
+            take: 0,
+            place: 0.0,
+            skip: 0.0,
+            bends: false,
+            cuts: Cuts::default(),
+            tones: None,
             noise: Default::default(),
             filters: Default::default(),
             pipes: [line(), line()],
@@ -125,14 +150,25 @@ impl Layer {
     }
 
     /// Asks for memory, so not while it plays.
-    pub fn needs(&mut self, k: &[f32], rate: f32) {
+    pub fn needs(&mut self, k: &[f32], rate: f32, stretches: bool) {
         let kind = k[L::kind as usize] as u32;
         if kind == 8 {
             tables::make(k[L::table as usize] as usize);
         }
+        if kind == 9 {
+            sample::make();
+            if stretches && k[L::way as usize] as u32 == 2 && self.tones.is_none() {
+                self.tones = Some(Box::new(Tones::new(rate)));
+            }
+        }
         if kind == 7 && self.engines.is_none() {
             self.engines = Some(Engines::new(rate));
         }
+    }
+
+    /// Just started, but so many seconds of what was recorded are over already.
+    pub fn skip(&mut self, seconds: f32) {
+        self.skip = seconds;
     }
 
     /// Just started, but the sound is to seem as if it had been going: what only dies away is over, and nothing waits.
@@ -145,10 +181,17 @@ impl Layer {
 
     pub fn start(&mut self, k: &[f32], rng: &mut Rng) {
         self.stage = Stage::Waits;
+        self.skip = 0.0;
         (self.env, self.age, self.waited, self.second, self.last, self.robot, self.fresh, self.quiet) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, true, 0);
         // One tone always starts at the same place, so that a thump is the same thump; several begin anywhere.
         for (i, p) in self.phases.iter_mut().enumerate() {
             *p = if i == 0 { 0.0 } else { rng.roll() };
+        }
+        if k[L::drift as usize] > 0.0 {
+            // Never quite in tune to begin with either.
+            for d in &mut self.drifts {
+                *d = [rng.bi() * 0.7; 2];
+            }
         }
         self.filters = Default::default();
         self.strips = [Svf::default(); BANDS];
@@ -206,6 +249,10 @@ impl Layer {
                 return;
             }
             self.stage = Stage::Up;
+            if kind == 9 {
+                (self.take, self.bends) = (sample::choose(told.takes, 12.0 * told.higher.log2(), told.strike), false);
+                self.place = told.takes.get(self.take).map_or(0.0, |t| (t.rate * (g(L::from) + self.skip * pace(t, told.tempo) / g(L::stretch))) as f64);
+            }
         }
         let own_end = kind == 4 || (kind == 6 && !told.loops);
         let slid = |time: f32| 1.0 - (-3.0 * self.age / (time * told.longer)).exp();
@@ -215,6 +262,18 @@ impl Layer {
 
         let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
         let spread = g(L::spread);
+        let drift = g(L::drift);
+        if drift > 0.0 && (kind == 1 || kind == 8) {
+            // A walk that is drawn home, and smoothed, for a circuit warms and cools and does not jump.
+            let (home, soft) = ((-1.6 * block).exp(), 1.0 - (-9.0 * block).exp());
+            let push = 0.9 * (1.0 - home * home).sqrt();
+            for d in self.drifts.iter_mut().take((g(L::voices) as usize).clamp(1, VOICES)) {
+                d[1] = d[1] * home + rng.bi() * push;
+                d[0] += (d[1] - d[0]) * soft;
+            }
+        }
+        // In octaves.
+        let wander = |v: usize, drifts: &[[f32; 2]; VOICES]| if drift > 0.0 { drifts[v][0] * drift / 1200.0 } else { 0.0 };
         match kind {
             1 => {
                 let many = (g(L::voices) as usize).clamp(1, VOICES);
@@ -223,7 +282,7 @@ impl Layer {
                 let mut twice = [[[0.0; BLOCK]; 2]; 2];
                 for v in 0..many {
                     let off = if many == 1 { 0.0 } else { v as f32 / (many - 1) as f32 * 2.0 - 1.0 };
-                    let step = (note * (off * g(L::detune) / 1200.0).exp2() / rate).min(0.45);
+                    let step = (note * (off * g(L::detune) / 1200.0 + wander(v, &self.drifts)).exp2() / rate).min(0.45);
                     let loud = 0.6 / (many as f32).sqrt();
                     let (l, r) = (loud * (1.0 - (off * spread).max(0.0)), loud * (1.0 + (off * spread).min(0.0)));
                     let mut at = self.phases[v];
@@ -335,7 +394,7 @@ impl Layer {
                         let even = if many == 1 { 0.0 } else { v as f32 / (many - 1) as f32 * 2.0 - 1.0 };
                         let off = even * (0.8 + 0.2 * even.abs()) + if many > 2 { 0.09 * sine(v as f32 * 0.381_97) } else { 0.0 };
                         let side = if v % 2 == 0 { -1.0 } else { 1.0 } * if many == 1 { 0.0 } else { 0.35 + 0.65 * even.abs() } * spread;
-                        let step = (note * (off * g(L::detune) / 1200.0).exp2() / rate).min(0.45) * 0.5;
+                        let step = (note * (off * g(L::detune) / 1200.0 + wander(v, &self.drifts)).exp2() / rate).min(0.45) * 0.5;
                         let (l, r) = (loud * (1.0 - side.max(0.0)), loud * (1.0 + side.min(0.0)));
                         let (size, here) = (tables::Table::size(step * 2.0 * haste), place + even * fan * 0.5);
                         let waves = table.between(size, here);
@@ -353,6 +412,38 @@ impl Layer {
                         self.phases[v] = at;
                     }
                     (left, right) = (self.down[0].block(&twice[0]), self.down[1].block(&twice[1]));
+                }
+            }
+            9 => {
+                if let Some(t) = told.takes.get(self.take).filter(|t| !t.over(self.place)) {
+                    let own = if g(L::tracks) > 0.5 { t.note } else { 0.0 };
+                    let step = (t.rate / rate * higher * bent * ((g(L::shift) - own) / 12.0).exp2()) as f64;
+                    // One that has a tempo is as long whatever its note; another is shorter the higher it is, as on a tape.
+                    let fast = if t.bpm.is_some() { (t.rate / rate * pace(t, told.tempo)) as f64 } else { step } / g(L::stretch) as f64;
+                    if !self.bends && t.round.is_none() && (fast / step - 1.0).abs() > 1e-6 {
+                        self.bends = true;
+                        let ask = Ask { rate, step, fast, way: way(g(L::way)) };
+                        self.cuts.start(t, &ask, self.place);
+                        if let Some(tones) = self.tones.as_mut().filter(|_| ask.way == Way::Music) {
+                            tones.start(t, &ask, self.place);
+                        }
+                    }
+                    if self.bends {
+                        let (ask, mut out) = (Ask { rate, step, fast, way: way(g(L::way)) }, [[0.0; BLOCK]; 2]);
+                        match &mut self.tones {
+                            Some(tones) if ask.way == Way::Music => tones.run(t, &ask, self.place, &mut out),
+                            _ => self.cuts.run(t, &ask, self.place, &mut out),
+                        }
+                        [left, right] = out;
+                        self.place += fast * BLOCK as f64;
+                    } else {
+                        for i in 0..BLOCK {
+                            [left[i], right[i]] = t.at(self.place);
+                            self.place = t.onward(self.place, step);
+                        }
+                    }
+                } else {
+                    self.stage = Stage::Over;
                 }
             }
             _ => {
@@ -524,6 +615,15 @@ impl Layer {
         self.heard = self.heard.max(peak);
         self.quiet = if self.stage == Stage::Over && peak < GONE * 4.0 { self.quiet + 1 } else { 0 };
     }
+}
+
+/// How much faster than it was recorded it goes to keep up with a song.
+fn pace(t: &Take, tempo: f32) -> f32 {
+    t.bpm.filter(|_| tempo > 0.0).map_or(1.0, |b| tempo / b)
+}
+
+fn way(knob: f32) -> Way {
+    [Way::Voice, Way::Drums, Way::Music][(knob as usize).min(2)]
 }
 
 /// How narrow a strip of a print is, and what makes noise through it as loud as was measured: tests/bench.test.mjs checks it.
