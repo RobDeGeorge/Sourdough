@@ -44,7 +44,14 @@ jobs:
         with: { persist-credentials: false }
       - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends $NEEDS
       - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
-      - run: time cargo build --locked --release
+      # Kept for pack.yml, so it is built the same way.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target/release
+          key: release-${{ env.RUST }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'vendor/**') }}
+      - run: time bash scripts/elsewhere.sh --release . "$GITHUB_SHA" "$RUNNER_TEMP/program"
       - if: always()
         run: df -h / && du -sh target && ls -la target/release/mindtide
 
