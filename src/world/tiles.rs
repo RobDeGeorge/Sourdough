@@ -585,6 +585,7 @@ pub struct Firm<'w, 's> {
     grounds: Query<'w, 's, (), With<Heights>>,
     owns: Query<'w, 's, (), With<OwnGround>>,
     cellars: Query<'w, 's, &'static GlobalTransform, With<super::cellar::Cellar>>,
+    tent: Option<Res<'w, super::big_tent::Doorway>>,
 }
 
 impl Firm<'_, '_> {
@@ -601,7 +602,12 @@ impl Firm<'_, '_> {
 
     /// Whether somebody is where one belongs under the ground, with the open shaft overhead.
     pub fn in_cellar(&self, at: Vec3) -> bool {
-        self.cellars.iter().any(|c| super::cellar::rooms(c.affine().inverse().transform_point3(at)))
+        self.cellars.iter().any(|c| super::cellar::rooms(c.affine().inverse().transform_point3(at))) || self.tent.as_ref().is_some_and(|t| t.holds(at))
+    }
+
+    /// How far the tent's opening moves whoever is there now, between the tent and its hall.
+    pub fn tent_takes(&self, at: Vec3) -> Vec3 {
+        self.tent.as_ref().map_or(Vec3::ZERO, |t| t.takes(at))
     }
 
     /// Says whether something solid is the ground one walks on about there, and not the sheet that runs on below it: where a place
@@ -1296,7 +1302,8 @@ fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own, ends: [
             let shore = (deep / (up.xz().length() / up.y.max(0.05)).max(0.06)).clamp(-20.0, 40.0);
             wet[j * side + i] = deep > -1.4;
             at.push([i as f32 * step - wide * 0.5, level, wide * 0.5 - j as f32 * step]);
-            let sides = [i == 0, i == steps, j == 0, j == steps];
+            // Rows go the other way than z: the first has the most of it.
+            let sides = [i == 0, i == steps, j == steps, j == 0];
             let last = (0..4).find(|&k| sides[k] && ends[k]);
             let edge = last.or((0..4).find(|&k| sides[k])).map_or(0.0, |k| if k < 2 { 1.0 } else { 0.5 });
             known.push([((deep + 1.0) / 9.0).clamp(0.0, 1.0), (shore / 40.0 + 0.25).clamp(0.0, 1.0), edge, if last.is_some() { 0.0 } else { 1.0 }]);
@@ -1498,6 +1505,75 @@ mod tests {
         assert!(heaths > 0);
     }
 
+    /// On the real island: `MINDTIDE_LAND=<folder of island_cove> cargo test thorns_on_the_slopes -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn thorns_on_the_slopes_are_in_nobodys_way() {
+        use crate::world::{hawthorn, heath, heather, strewn};
+        let folder = std::env::var("MINDTIDE_LAND").expect("MINDTIDE_LAND: the folder of an area with tiles");
+        let read = |name: &str| std::fs::read(format!("{folder}/{name}")).unwrap_or_else(|e| panic!("{folder}/{name}: {e}"));
+        let def: crate::area::AreaDef = serde_json::from_slice(&read("area.json")).unwrap();
+        let plan: Plan = serde_json::from_slice(&read("tiles/tiles.json")).unwrap();
+        let recipe: hawthorn::HawthornRecipe = serde_json::from_str(include_str!("../../assets/recipes/hawthorn.json")).unwrap();
+        let rule = def.heaths.clone().unwrap_or_default();
+        let files = std::cell::RefCell::new(HashMap::<IVec2, Arc<Vec<u8>>>::default());
+        let keep = |s: Square| {
+            let (corner, tile) = (s.corner(), s.corner().div_euclid(IVec2::splat(plan.tile)));
+            let file = files.borrow_mut().entry(tile).or_insert_with(|| Arc::new(read(&format!("tiles/at_{}_{}.land", tile.x, tile.y)))).clone();
+            let from = (corner - tile * plan.tile) * ((plan.points - 1) as i32 / plan.tile);
+            let every = s.wide as usize * (plan.points - 1) / plan.tile as usize / plan.patch;
+            let part = 0..file.len();
+            Some(Kept { file, part, row: plan.points, all: plan.points * plan.points, from: (from.x as usize, from.y as usize), every: every.max(1), low: plan.low, span: plan.high - plan.low })
+        };
+        let mut wrong = vec![];
+        for (n, p) in recipe.slopes.iter().map(|p| Vec2::from_array(*p)).enumerate() {
+            let s = Square::holding(Vec3::new(p.x, 0.0, p.y), SMALLEST, Origin::default());
+            let kept = keep(s).unwrap();
+            let spot = kept.points().spot(p - s.least().as_vec2(), s.wide as f32, plan.patch);
+            let tree = heath::on_slope(n, p, &spot);
+            let steep = spot.up.xz().length() / spot.up.y;
+            println!("THORN {n} at {:.1} {:.2} {:.1}, steep {steep:.2}, turf {:.2}", p.x, tree.at.y, p.y, spot.cover[1]);
+            let mut bad = |why: String| wrong.push(format!("{n} at {p}: {why}"));
+            if spot.cover[1] < 0.8 || steep > 0.65 || spot.high < 8.0 {
+                bad("no open slope".into());
+            }
+            if (0..8).any(|k| plan.kept_free(p + Vec2::from_angle(k as f32 * 0.785) * 2.5)) || plan.kept_free(p) {
+                bad("on a path or a place that is kept free".into());
+            }
+            if plan.streams.iter().any(|w| w.runs(p, 3.0)) {
+                bad("in the water".into());
+            }
+            // Whatever is strewn round it, and the heaths.
+            let around = p.floor().as_ivec2() - 8;
+            let ground = |q: Vec2| {
+                let world = q + around.as_vec2();
+                let s = Square::holding(Vec3::new(world.x, 0.0, world.y), SMALLEST, Origin::default());
+                keep(s).unwrap().points().spot(world - s.least().as_vec2(), s.wide as f32, plan.patch)
+            };
+            for thing in strewn::strewn(&def.strewn, around, 16, ground) {
+                let off = (thing.at.xz() + around.as_vec2()).distance(p);
+                if off < 1.8 {
+                    bad(format!("{off:.1} m from a {}", def.strewn[thing.rule].kind));
+                }
+            }
+            for cell in heath::cells(&rule, around, 16) {
+                let corner = (cell * rule.apart).as_vec2();
+                let found = heath::heath(&rule, cell, hawthorn::KINDS, &heather::REACHES, &def.strewn, heath::ground(&rule, cell, &plan, def.own_ground, keep).unwrap());
+                let Some(h) = found else { continue };
+                for d in h.drifts {
+                    let off = (d.at.xz() + corner).distance(p);
+                    if off < heather::REACHES[d.kind] * d.size + 0.8 {
+                        bad(format!("in the heather at {}", d.at.xz() + corner));
+                    }
+                }
+                if h.tree.is_some_and(|t| (t.at.xz() + corner).distance(p) < 3.0) {
+                    bad("in a thorn that stands there today".into());
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     #[test]
     fn a_path_does_not_come_and_go_far_off() {
         // One point wide, slanting, over grass.
@@ -1633,6 +1709,23 @@ mod tests {
         assert_eq!(s.away(Vec3::new(33.0, 5.0, -65.0), Origin::default()), 0.0);
         assert!(Square { wide: 64, x: 0, y: 1 }.overlaps(s) && !Square { wide: 64, x: 1, y: 1 }.overlaps(s));
         assert!(s.quarters().iter().all(|q| q.overlaps(s)));
+    }
+
+    /// Note 140: which way z runs was wrong once, and on two of the four sides one still saw through.
+    #[test]
+    fn the_sea_knows_at_which_side_the_land_ends() {
+        let raw = file();
+        for (side, out) in [Vec2::NEG_X, Vec2::X, Vec2::NEG_Y, Vec2::Y].into_iter().enumerate() {
+            // `Plan::ends`: least and most x, least and most z.
+            let mesh = water(&points(&raw), STEPS, 32.0, 100.0, Own::default(), [0, 1, 2, 3].map(|k| k == side)).unwrap();
+            let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+            let Some(VertexAttributeValues::Float32x4(known)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else { panic!("no colours") };
+            for (p, c) in at.iter().zip(known) {
+                let there = Vec2::new(p[0], p[2]).dot(out) == 16.0;
+                assert_eq!(c[3] == 0.0, there, "side {side}, {p:?}");
+                assert!(!there || c[2] == if side < 2 { 1.0 } else { 0.5 }, "side {side}, {p:?}: {c:?}");
+            }
+        }
     }
 
     #[test]
