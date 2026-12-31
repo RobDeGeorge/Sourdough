@@ -797,9 +797,14 @@ fn begin_area(
     };
     info!("entering {}", def.name);
     switches.enter();
+    let mut def = def.clone();
+    if def.tiles && switches.on("slope_shrubs") {
+        // After the rest: what a rule places depends on its number.
+        def.strewn.extend(crate::world::strewn::on_the_slopes(&def.strewn));
+    }
     commands.insert_resource(CurrentArea {
         id: to.area.clone(),
-        def: def.clone(),
+        def,
         layout: layout.clone(),
         spawn,
         tune: tuned.tune.clone(),
