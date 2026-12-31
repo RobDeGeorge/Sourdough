@@ -5,6 +5,7 @@
 
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
+use bevy::ecs::system::SystemParam;
 use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -604,9 +605,23 @@ fn mix(
 }
 
 fn mingle(bits: &mut [Bit], movers: &[Mover], dt: f32) {
-    // In order of x: each needs to look only at those beside it, not at the smoke of every fire on the island.
     let mut puffs: Vec<usize> = (0..bits.len()).filter(|i| bits[*i].kind == Kind::Smoke).collect();
     puffs.sort_unstable_by(|a, b| bits[*a].pos.x.total_cmp(&bits[*b].pos.x));
+    let largest = puffs.iter().fold(0.0f32, |most, i| most.max(bits[*i].size));
+    // Where the gap in x is too wide for any two to touch, another fire's smoke begins: each fire by itself.
+    let mut left = puffs.as_mut_slice();
+    while !left.is_empty() {
+        let end = left.windows(2).position(|w| bits[w[1]].pos.x - bits[w[0]].pos.x > largest * 2.2).map_or(left.len(), |k| k + 1);
+        let (fire, others) = std::mem::take(&mut left).split_at_mut(end);
+        mingle_one(bits, fire, movers, dt);
+        left = others;
+    }
+}
+
+/// The puffs of one fire, which may touch each other.
+fn mingle_one(bits: &mut [Bit], puffs: &mut [usize], movers: &[Mover], dt: f32) {
+    // In order of height: smoke stands in columns, and each needs to look only at those beside it.
+    puffs.sort_unstable_by(|a, b| bits[*a].pos.y.total_cmp(&bits[*b].pos.y));
     let was: Vec<Bit> = puffs.iter().map(|i| bits[*i]).collect();
     let largest = was.iter().fold(0.0f32, |most, b| most.max(b.size));
     for (me, i) in puffs.iter().enumerate() {
@@ -614,10 +629,10 @@ fn mingle(bits: &mut [Bit], movers: &[Mover], dt: f32) {
         let (mut crowd, mut push, mut share, mut carried, mut warmer, mut warmth) =
             (0.0f32, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 0.0f32);
         let far = (a.size + largest) * 1.1;
-        let first = was.partition_point(|b| b.pos.x < a.pos.x - far);
+        let first = was.partition_point(|b| b.pos.y < a.pos.y - far);
         for (other, b) in was.iter().enumerate().skip(first) {
             let off = b.pos - a.pos;
-            if off.x > far {
+            if off.y > far {
                 break;
             }
             let reach = (a.size + b.size) * 1.1;
@@ -649,6 +664,9 @@ fn mingle(bits: &mut [Bit], movers: &[Mover], dt: f32) {
             let up = (a.pos.y - m.at.y).clamp(-m.tall, m.tall);
             let off = a.pos - m.at - Vec3::Y * up;
             let reach = m.wide * 2.2 + a.size * 0.6;
+            if off.x.abs() > reach || off.z.abs() > reach {
+                continue;
+            }
             let far = off.length();
             let fast = m.vel.length();
             if far > reach || fast < 0.3 {
@@ -666,8 +684,49 @@ fn mingle(bits: &mut [Bit], movers: &[Mover], dt: f32) {
     }
 }
 
+/// Further from a wall than this a puff does not care how far.
+const OPEN: f32 = 4.0;
+
+/// The solids, for asking which is nearest.
+#[derive(SystemParam)]
+struct Walls<'w, 's> {
+    space: SpatialQuery<'w, 's>,
+    solids: Query<'w, 's, (&'static ColliderAabb, &'static Position, &'static Rotation, &'static Collider, Option<&'static CollisionLayers>)>,
+}
+
+impl Walls<'_, '_> {
+    /// The nearest place on a solid within `OPEN`, and whether `at` lies in that solid. `SpatialQuery::project_point` has no such limit:
+    /// for a puff in the open it went on to the ships, the loose things and the halls under the ground, each time.
+    fn nearest(&self, at: Vec3, filter: &SpatialQueryFilter, beside: &mut Vec<(f32, Entity)>) -> Option<(Vec3, bool)> {
+        beside.clear();
+        self.space.aabb_intersections_with_aabb_callback(ColliderAabb::from_min_max(at - OPEN, at + OPEN), |solid| {
+            if let Ok((room, _, _, _, layers)) = self.solids.get(solid)
+                && filter.test(solid, layers.copied().unwrap_or_default())
+            {
+                beside.push((at.distance_squared(at.clamp(room.min, room.max)), solid));
+            }
+            true
+        });
+        beside.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut best, mut found) = (OPEN * OPEN, None);
+        for (room, solid) in beside.iter() {
+            // It and all after it lie further off than what was found.
+            if *room > best {
+                break;
+            }
+            let Ok((_, place, turn, shape, _)) = self.solids.get(*solid) else { continue };
+            let (point, inside) = shape.project_point(place.0, *turn, at, false);
+            let far = at.distance_squared(point);
+            if far < best {
+                (best, found) = (far, Some((point, inside)));
+            }
+        }
+        found
+    }
+}
+
 /// Smoke goes round walls and under eaves. Each puff looks every sixth frame.
-fn deflect(mut air: ResMut<Airborne>, space: SpatialQuery) {
+fn deflect(mut air: ResMut<Airborne>, walls: Walls, mut beside: Local<Vec<(f32, Entity)>>) {
     let _watch = super::survey::watch("smoke round things");
     air.frame = air.frame.wrapping_add(1);
     let turn = air.frame % 6;
@@ -681,15 +740,16 @@ fn deflect(mut air: ResMut<Airborne>, space: SpatialQuery) {
         if !b.near_walls(room) {
             continue;
         }
-        let Some(near) = space.project_point(b.pos, false, &filter) else { continue };
-        let away = b.pos - near.point;
-        let gap = if near.is_inside { -away.length() } else { away.length() };
         // Not for ever: the ship may come by.
-        (b.looked, b.open) = (b.pos, gap.min(4.0));
+        (b.looked, b.open) = (b.pos, OPEN);
+        let Some((point, inside)) = walls.nearest(b.pos, &filter, &mut beside) else { continue };
+        let away = b.pos - point;
+        let gap = if inside { -away.length() } else { away.length() };
+        b.open = gap;
         if gap >= room {
             continue;
         }
-        let out = if near.is_inside { -away } else { away }.normalize_or(Vec3::Y);
+        let out = if inside { -away } else { away }.normalize_or(Vec3::Y);
         b.pos += out * (room - gap).min(0.22);
         let into = -b.vel.dot(out).min(0.0);
         b.vel += out * into;
@@ -918,6 +978,82 @@ mod tests {
         }
         let pushed = alone.iter().enumerate().filter(|(k, a)| a.vel != here(*k).vel || a.pos != here(*k).pos).count();
         assert!(pushed > 30, "they do move each other: {pushed}");
+    }
+
+    /// The sum as it was before each fire was taken by itself: every pair of the cloud.
+    #[test]
+    fn no_pair_that_touches_is_missed() {
+        let r = |k: usize, n: u32| pseudo_rand(k as u32 * 97 + n);
+        // Three columns, two of them near enough to mingle.
+        let start: Vec<Bit> = (0..240)
+            .map(|k| {
+                let foot = [0.0, 1.4, 9.0][k % 3];
+                let pos = Vec3::new(foot + r(k, 1), r(k, 2) * 9.0, r(k, 3));
+                Bit { pos, heat: 4.0 * r(k, 4), size: 0.1 + 0.5 * r(k, 5), vel: Vec3::Y * r(k, 6), spin: Vec3::new(r(k, 7), 0.0, r(k, 8)), ..Bit::NONE }
+            })
+            .collect();
+        let mut now = start.clone();
+        mingle(&mut now, &[], DT);
+        let mut met = 0;
+        for (k, a) in start.iter().enumerate() {
+            let (mut crowd, mut share) = (0.0f32, Vec3::ZERO);
+            for (_, b) in start.iter().enumerate().filter(|(other, _)| *other != k) {
+                let far = b.pos.distance(a.pos);
+                let reach = (a.size + b.size) * 1.1;
+                if far <= reach {
+                    let near = (1.0 - far / reach).powi(2);
+                    (crowd, share, met) = (crowd + near, share + (b.heat - a.heat) * near * Vec3::X, met + 1);
+                }
+            }
+            let heat = a.heat + share.x / crowd.max(1.0) * (1.0 - (-0.8 * DT).exp());
+            assert!((heat - now[k].heat).abs() < 1e-4, "{k}: {heat} {}", now[k].heat);
+        }
+        assert!(met > 500, "{met}");
+    }
+
+    /// Within `OPEN` it finds what the engine's own search finds, and beyond it nothing.
+    #[test]
+    fn the_short_search_finds_the_same_wall() {
+        use crate::player::motion::tests::world;
+        use bevy::ecs::system::RunSystemOnce;
+        let r = |k: u32, n: u32| pseudo_rand(k * 131 + n) * 2.0 - 1.0;
+        let points: Vec<_> = (0..=8).flat_map(|x| (0..=8).map(move |z| Vec3::new(x as f32 * 5.0 - 20.0, 0.3, z as f32 * 5.0 - 20.0))).collect();
+        let at = |x: u32, z: u32| x * 9 + z;
+        let faces = (0..8).flat_map(|x| (0..8).flat_map(move |z| [[at(x, z), at(x, z + 1), at(x + 1, z)], [at(x + 1, z), at(x, z + 1), at(x + 1, z + 1)]])).collect::<Vec<_>>();
+        let mut solid = vec![(Collider::trimesh(points, faces), Transform::default())];
+        for k in 0..40 {
+            let shape = match k % 3 {
+                0 => Collider::cuboid(1.0 + r(k, 1).abs(), 2.0, 0.4),
+                1 => Collider::sphere(0.3 + r(k, 1).abs()),
+                _ => Collider::convex_hull(&[Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z]).unwrap(),
+            };
+            solid.push((shape, Transform::from_xyz(r(k, 2) * 15.0, 1.0 + r(k, 3) * 5.0, r(k, 4) * 15.0).with_rotation(Quat::from_euler(EulerRot::XYZ, r(k, 5) * 3.0, r(k, 6) * 3.0, 0.0))));
+        }
+        let mut app = world(solid);
+        let (near, open) = app
+            .world_mut()
+            .run_system_once(move |walls: Walls| {
+                let (mut beside, mut near, mut open) = (vec![], 0, 0);
+                let filter = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+                for k in 0..600 {
+                    let at = Vec3::new(r(k, 11) * 16.0, 5.0 + r(k, 12) * 6.0, r(k, 13) * 16.0);
+                    let whole = walls.space.project_point(at, false, &filter).unwrap();
+                    let far = at.distance(whole.point);
+                    match walls.nearest(at, &filter, &mut beside) {
+                        Some((point, inside)) => {
+                            assert!((at.distance(point) - far).abs() < 1e-3 && inside == whole.is_inside, "{at}: {point} {inside}, {whole:?}");
+                            near += 1;
+                        }
+                        None => {
+                            assert!(far > OPEN - 1e-3, "{at}: nothing found, but {whole:?}");
+                            open += 1;
+                        }
+                    }
+                }
+                (near, open)
+            })
+            .unwrap();
+        assert!(near > 100 && open > 30, "{near} near, {open} in the open");
     }
 
     fn cloud(heat: impl Fn(Vec3) -> f32) -> Vec<Bit> {
