@@ -9,7 +9,6 @@ use crate::feel::Feel;
 use crate::health::{Harm, Health, Kind};
 use crate::player::motion::Motion;
 use crate::player::{MoveMode, Player};
-use crate::state::AppState;
 use crate::switches::switched_on;
 
 /// Seconds in a fire that cost nothing, and how often it bites after that.
@@ -28,7 +27,7 @@ pub struct DangersPlugin;
 
 impl Plugin for DangersPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (fire, blows).run_if(in_state(AppState::Playing)).run_if(switched_on("health")));
+        app.add_systems(Update, (fire, blows).in_set(crate::state::Playing).run_if(switched_on("health")));
     }
 }
 
