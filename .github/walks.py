@@ -96,18 +96,24 @@ def sieve(program, lot):
     return judge(f"squares {first} to {end}", code, said, took, good, "FELL|HOLE|SIEVE")
 
 
+AS = {"photos": "MINDTIDE_PHOTOS", "spots": "MINDTIDE_SPOTS", "people": "MINDTIDE_PEOPLE"}
+
+
 def pics(program, part, parts):
-    """{"area": …, "env": {"MINDTIDE_ON": …}, "views": [{"name", "pos", "target", "hour"}, …]}; all of them in one world."""
+    """{"area": …, "env": {"MINDTIDE_ON": …}, "views": [{"name", "pos", "target", "hour"}, …]}; all of them in one world.
+    "as": "spots" films instead, every picture a fixed step of time, however slowly it is drawn; "people" is the character page's figures."""
     asked = json.load(open(".github/pics.json"))
-    mine = asked["views"][part::parts]
+    mine, how = asked["views"][part::parts], asked.get("as", "photos")
     if not mine:
         return True
     os.makedirs("drawn")
     json.dump(mine, open("walked/views.json", "w"))
     env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"} | {k: str(v) for k, v in asked.get("env", {}).items() if k.startswith("MINDTIDE_")}
     home = os.path.abspath("walked/home")
-    env |= {"BEVY_ASSET_ROOT": os.getcwd(), "MINDTIDE_AREA": asked.get("area", "island_cove"), "MINDTIDE_PHOTOS": "walked/views.json", "MINDTIDE_SHOTS": "drawn",
+    env |= {"BEVY_ASSET_ROOT": os.getcwd(), "MINDTIDE_AREA": asked.get("area", "island_cove"), AS[how]: "walked/views.json", "MINDTIDE_SHOTS": "drawn",
             "MINDTIDE_SERVER": "http://127.0.0.1:9", "NO_COLOR": "1", "RUST_LOG": "warn", "XDG_CACHE_HOME": home, "XDG_CONFIG_HOME": home, "XDG_STATE_HOME": home}
+    if how != "photos":
+        env["MINDTIDE_OFFSCREEN"] = "1280x720"
     began, log = time.time(), "walked/pics.log"
     with open(log, "w") as out:
         try:
@@ -115,7 +121,7 @@ def pics(program, part, parts):
         except subprocess.TimeoutExpired:
             code = "stopped after an hour"
     there = {os.path.splitext(f)[0] for _, _, fs in os.walk("drawn") for f in fs if f.endswith((".png", ".jpg"))}
-    missing = [v["name"] for v in mine if v["name"] not in there]
+    missing = [v["name"] for v in mine if not any(t == v["name"] or how != "photos" and t.startswith(v["name"] + "-") for t in there)]
     said = open(log, errors="replace").read()
     return judge(f"pictures {part + 1} of {parts}", code, said + (f"\nFAIL missing: {', '.join(missing)}" if missing else ""), time.time() - began, code == 0 and not missing and WRONG not in said, "FAIL")
 
