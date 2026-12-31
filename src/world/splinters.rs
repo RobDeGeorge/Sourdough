@@ -20,6 +20,8 @@ const LOOKS: f32 = 2.0;
 const LEANS: f32 = 0.45;
 /// It leans anew if its face looks elsewhere by more than this, in radians.
 const ASKEW: f32 = 0.03;
+/// After so many choices it lies down flat: on a slope two that are alike would take turns for ever.
+const CHOICES: u8 = 3;
 
 /// The board that a piece is, whichever way it stood in the thing: x along it, y through it, z across.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,7 +100,8 @@ impl Bed {
 enum Does {
     Flies { knocks: u8 },
     /// `up` is where its face will look once it lies; `tips` how fast it falls over, in radians a second.
-    Settles { up: Vec3, tips: f32 },
+    /// `again`: how often it had to choose anew at the end.
+    Settles { up: Vec3, tips: f32, again: u8 },
     Floats,
     Lies { looks: f32 },
 }
@@ -176,7 +179,8 @@ impl Splinter {
                     if mine.angle_between(face) > ASKEW {
                         let up = aslant(&slab, stands, place, ground, face, &resting(beds()));
                         if up.angle_between(face) + ASKEW < mine.angle_between(face) {
-                            self.does = Does::Settles { up, tips: 0.0 };
+                            // One more choice, if it is needed.
+                            self.does = Does::Settles { up, tips: 0.0, again: CHOICES - 1 };
                         }
                     }
                     return;
@@ -227,14 +231,14 @@ impl Splinter {
                                 if face.y > STAYS && (knocks > 2 || into * self.bounces < 0.6) {
                                     self.speed -= face * self.speed.dot(face);
                                     let there = place + self.glides();
-                                    self.does = Does::Settles { up: aslant(&slab, stands, there, wall, face, &beds()), tips: self.spin.length().min(3.0) };
+                                    self.does = Does::Settles { up: aslant(&slab, stands, there, wall, face, &beds()), tips: self.spin.length().min(3.0), again: 0 };
                                 }
                             }
                         }
                     }
                 }
             }
-            Does::Settles { up, mut tips } => {
+            Does::Settles { up, mut tips, again } => {
                 place += self.speed * dt;
                 self.speed -= self.speed.normalize_or_zero() * (RUBS * G * dt).min(self.speed.length());
                 let Some((ground, face)) = below(place, stands, 0.25).filter(|(_, face)| face.y > STAYS) else {
@@ -254,12 +258,12 @@ impl Splinter {
                 let wants = ground.y + slab.reach(stands, face) / face.y;
                 // It may not sink with its middle, however fast the ground rises.
                 place.y = wants.clamp(place.y - LIFTS * dt, (place.y + LIFTS * dt).max(ground.y + slab.half.y));
-                self.does = Does::Settles { up, tips };
+                self.does = Does::Settles { up, tips, again };
                 if left - now < 1e-3 && self.speed.length() < 0.02 && (place.y - wants).abs() < 1e-3 {
                     // When it chose how to lean the others were still falling. Now only what lies there truly holds it up.
                     let true_up = aslant(&slab, stands, place, ground, face, &resting(beds()));
-                    if true_up.angle_between(up) > ASKEW {
-                        self.does = Does::Settles { up: true_up, tips: 0.0 };
+                    if again <= CHOICES && true_up.angle_between(up) > ASKEW {
+                        self.does = Does::Settles { up: if again < CHOICES { true_up } else { face }, tips: 0.0, again: again + 1 };
                         self.put(at, place, stands);
                         return;
                     }
@@ -460,7 +464,7 @@ mod tests {
         let (first, at) = lies(0.0, 0.0, vec![]);
         assert!((at.translation.y - STAVE.y).abs() < 0.002 && (at.rotation * Vec3::Y).y > 0.9999, "{at:?}");
         let (second, at) = lies(std::f32::consts::FRAC_PI_2, 0.1, vec![first]);
-        let steep = (at.rotation * Vec3::Y).y.acos().to_degrees();
+        let steep = (at.rotation * Vec3::Y).y.min(1.0).acos().to_degrees();
         assert!((1.0..8.0).contains(&steep), "{steep} degrees");
         // Wherever the one lies over the other it is above it.
         for i in -20..=20 {
@@ -499,7 +503,7 @@ mod tests {
             let beds: Vec<Bed> = all.iter().map(|(s, at)| s.bed(at).unwrap()).collect();
             for (i, b) in beds.iter().enumerate() {
                 assert!(b.rests, "{barrel}, {i} still moves");
-                let steep = (b.stands * Vec3::Y).y.abs().acos();
+                let steep = (b.stands * Vec3::Y).y.abs().min(1.0).acos();
                 assert!(steep < 0.46, "{barrel}, {i} stands up, {} degrees", steep.to_degrees());
                 if steep < 2.0 * ASKEW {
                     continue;
@@ -523,7 +527,7 @@ mod tests {
         let under = Bed { at: Vec3::new(0.2, 0.05, 0.0), stands: Quat::IDENTITY, half: Vec3::new(0.05, 0.05, 0.4), rests: true };
         let mut at = Transform::from_xyz(0.0, 0.5, 0.0);
         let mut one = Splinter::new(slab, Vec3::ZERO, Vec3::ZERO, true, Vec3::ZERO);
-        let steep = |at: &Transform| (at.rotation * Vec3::Y).y.acos().to_degrees();
+        let steep = |at: &Transform| (at.rotation * Vec3::Y).y.min(1.0).acos().to_degrees();
         (0..400).for_each(|_| one.moves(&mut at, 1.0 / 60.0, &ray, |_| None, || vec![under]));
         assert!(one.lies() && steep(&at) > 5.0, "{}", steep(&at));
         (0..400).for_each(|_| one.moves(&mut at, 1.0 / 60.0, &ray, |_| None, Vec::new));
@@ -533,9 +537,10 @@ mod tests {
     #[test]
     fn what_lies_does_not_stir_until_the_floor_is_gone() {
         let (all, _) = thrown(5, 0.0, 1.0 / 60.0);
-        for (mut s, was) in all {
+        for (i, &(mut s, was)) in all.iter().enumerate() {
             let mut at = was;
-            (0..400).for_each(|_| s.moves(&mut at, 1.0 / 60.0, hill(0.0), |_| None, Vec::new));
+            let others = || all.iter().enumerate().filter(|(k, _)| *k != i).filter_map(|(_, (s, at))| s.bed(at)).collect();
+            (0..400).for_each(|_| s.moves(&mut at, 1.0 / 60.0, hill(0.0), |_| None, others));
             assert_eq!(at, was);
             (0..400).for_each(|_| s.moves(&mut at, 1.0 / 60.0, |_, _, _| None, |_| None, Vec::new));
             assert!(at.translation.y < was.translation.y - 1.0);
