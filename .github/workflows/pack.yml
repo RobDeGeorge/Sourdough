@@ -1,9 +1,10 @@
 # Builds the program for players from one version (branches pack/<name>-<commit>) and lays it down for a few days, so that
 # the computer that signs need not build. It is not published: there it is checked against the source, packed and signed.
+# Branches film/<name>-<commit>: the same with the autotest feature, for filming and measuring; never for players.
 name: pack
 on:
   push:
-    branches: ["pack/**"]
+    branches: ["pack/**", "film/**"]
 permissions:
   contents: read
 env:
@@ -29,8 +30,18 @@ jobs:
             target/release
           key: release-${{ env.RUST }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'vendor/**') }}
           restore-keys: release-${{ env.RUST }}-
-      - shell: bash
+      - if: startsWith(github.ref_name, 'pack/')
+        shell: bash
         run: time bash scripts/elsewhere.sh --release . "${GITHUB_REF_NAME##*-}" "$RUNNER_TEMP/program"
+      - if: startsWith(github.ref_name, 'film/')
+        shell: bash
+        run: |
+          to="$RUNNER_TEMP/program"; mkdir "$to"; made=$(bash scripts/elsewhere.sh --number . program)
+          export RUSTFLAGS="$(bash scripts/elsewhere.sh --flags)"
+          time cargo build --locked --release --features autotest
+          cp target/release/mindtide "$to/mindtide"
+          printf '%s\n' "commit ${GITHUB_REF_NAME##*-}" "program $made" "features autotest, release: NOT for players" "$(rustc --version)" "on $(uname -n), $(date '+%F %T')" >"$to/what.txt"
+          cd "$to"; sha256sum mindtide what.txt >sums.txt; cat what.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: program
