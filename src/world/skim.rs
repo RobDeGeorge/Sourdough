@@ -141,6 +141,8 @@ impl Sledge {
         self.power = (self.power + if ride.on { dt } else { -dt } / 1.5).clamp(0.0, 1.0);
         let up = self.power * self.power * (3.0 - 2.0 * self.power);
         let borne = self.aloft < 0.12;
+        // Her engine off and all but standing she lies at anchor: she bobs, but neither the tide nor a slope takes her along.
+        let moored = (!ride.on && self.power == 0.0 && borne && self.vel.with_y(0.0).length() < 0.4 && self.nose.abs().max(self.roll.abs()) < 0.5).then_some(self.pos);
 
         // Let go after pressing down: a hop, but only from the ground.
         if ride.press && ride.on {
@@ -215,6 +217,9 @@ impl Sledge {
         self.nose = (self.nose + self.spin.x * dt).clamp(-1.0, 1.0);
         self.roll = (self.roll + self.spin.z * dt).clamp(-1.0, 1.0);
         self.pos += self.vel * dt;
+        if let Some(at) = moored {
+            (self.pos.x, self.pos.z, self.vel.x, self.vel.z) = (at.x, at.z, 0.0, 0.0);
+        }
 
         // Whatever the springs could not catch, her keel does: never into the ground.
         let turned = self.attitude();
@@ -259,6 +264,27 @@ mod tests {
         let mut s = Sledge::resting(Vec3::ZERO, 0.0);
         go(&mut s, IDLE, 4.0, DT, FLAT);
         s
+    }
+
+    /// 31 December: parked half in the water at noon she was out of reach after a minute.
+    #[test]
+    fn parked_she_stays_where_she_is_afloat_and_on_a_slope() {
+        for afloat in [true, false] {
+            let mut s = Sledge::resting(Vec3::ZERO, 0.3);
+            let mut t = 0.0;
+            while t < 300.0 {
+                t += DT;
+                let under = s.springs(DT).map(|p| if afloat { 0.15 * (p.z * 0.6 + t).sin() + 0.05 * p.z } else { 0.2 * p.z });
+                s.step(&Feel::default(), Ride::default(), under, afloat, DT);
+            }
+            assert!(s.pos.with_y(0.0).length() < 0.5, "afloat {afloat}: {:?}", s.pos);
+            // And off she goes again with somebody on her.
+            for _ in 0..(5.0 / DT) as usize {
+                let under = s.springs(DT).map(|p| if afloat { 0.0 } else { 0.2 * p.z });
+                s.step(&Feel::default(), GAS, under, afloat, DT);
+            }
+            assert!(s.pos.with_y(0.0).length() > 10.0, "afloat {afloat}: {:?}", s.pos);
+        }
     }
 
     /// Her second ride, 31 December: against the cliff behind the beach, and 113 metres up into the air.
