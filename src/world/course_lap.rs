@@ -171,8 +171,8 @@ fn pieces() -> Vec<Piece> {
         block("Lap_Ramp_Foot", Wood, GAP, [3.7, 4.4], [-1.3, 1.3], [11.6, 13.6]),
         block("Lap_Landing", Wood, GAP, [14.5, 17.0], [-1.9, 1.0], [11.2, 13.60]),
         // As the walls of the first part, the other way round.
-        block("Lap_Wall_Left", Rock, WALLS, [1.0, 7.0], [-1.85, -1.35], [11.8, 15.61]),
-        block("Lap_Wall_Right", Rock, WALLS, [5.0, 11.5], [1.35, 1.85], [11.8, 15.61]),
+        block("Lap_Wall_Left", Rock, WALLS, [1.0, 7.0], [-1.85, -1.35], [11.8, 16.90]),
+        block("Lap_Wall_Right", Rock, WALLS, [5.0, 11.5], [1.35, 1.85], [11.8, 16.90]),
         block("Lap_Ledge", Wood, WALLS, [13.0, 15.5], [-1.7, 1.7], [11.8, 14.81]),
         // Over, over, up, and two leaps.
         trunk("Lap_Five_1", FIVE, 1.5, [-1.6, 1.6], [LEVEL + 0.72; 2], 0.20),
@@ -257,7 +257,7 @@ pub fn hardest_landing() -> f32 {
     const FALLS: f32 = 14.5;
     let up: f32 = [5.4, crate::player::moves::MovesRecipe::default().second].iter().map(|v| v * v / (2.0 * FALLS)).sum();
     // The boulder on the second step, over the foot of the steps; and the walls, over the clearing.
-    [(14.3, 8.5), (15.61, LEVEL)].iter().map(|(top, foot)| (2.0 * FALLS * (top + up - foot)).sqrt()).fold(0.0, f32::max)
+    [(14.3, 8.5), (16.90, LEVEL)].iter().map(|(top, foot)| (2.0 * FALLS * (top + up - foot)).sqrt()).fold(0.0, f32::max)
 }
 
 #[cfg(test)]
