@@ -49,6 +49,7 @@ struct Surface {
 // --- Trunks of the far woods. Change a number, reload the page: this file is not compiled in.
 const FAR_BARK_PLATES: f32 = 0.75;  // how strongly plates of bark stand out
 const FAR_BARK_SHADE: f32 = 0.58;   // light in the deepest dapples of the crown; 1 is none
+const FAR_REDWOOD: vec3<f32> = vec3<f32>(1.04, 0.96, 0.94); // a redwood's trunk from afar, against the colour it was given
 const FAR_NEEDLES: f32 = 0.75;      // how strongly tufts stand out in their crowns
 const HALL_LIGHT: vec3<f32> = vec3<f32>(0.46, 0.50, 0.52); // the same on what stands in its hall: the middle of all that is kept in those colours
 const LAB_LIGHT: f32 = 3.0;           // the light kept in the laboratory's vertex colours: what Blender's 1 is here (src/world/lab.rs)
@@ -1412,6 +1413,19 @@ fn facet_of(p: vec3<f32>, otherwise: vec3<f32>) -> vec3<f32> {
     return c / size;
 }
 
+// A second and a third number out of one that comes from the corners of a triangle. Such a one is never quite the same twice, and
+// `hash2` makes another number altogether of its last digit: whole slates changed their shade under a still eye (note 139).
+fn to_and_fro(x: f32) -> f32 { return abs(fract(x) * 2.0 - 1.0); }
+
+// Which way a face looks along the ground, for laying a pattern on it: in whole steps, and by its own normal, never by
+// `facet_of`. That one is told by neighbouring pixels and is out by a thousandth or so, and a place is metres from the
+// middle of the world: times each other they threw the grain about by centimetres, another way each time the last digit
+// of anything changed, and the roofs boiled (note 139).
+fn steady_way(n: vec3<f32>, steps: f32) -> vec2<f32> {
+    let turn = round(atan2(n.z, n.x + 0.0001) * steps / 6.2831853) * 6.2831853 / steps;
+    return vec2<f32>(cos(turn), sin(turn));
+}
+
 // Inside the lighthouse: whitewash laid on by hand over rough courses, as in
 // reference/lighthouse-inside/05.jpg. How light and what colour, then how high
 // it stands. The stair is `stair` and the windows TOWER_WINDOWS in blender/.
@@ -1894,7 +1908,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             @if(!VERTEX_UVS_A && VERTEX_COLORS) {
                 // The far woods are one mesh, needles and trunks, and only wood is red
                 // (`woods_mesh` in blender/make_land.py). Plates of bark, and the crown's dapples.
-                if in.color.r > in.color.g * 1.25 {
+                if in.color.r > in.color.g * 2.07 && in.color.r < in.color.g * 3.0 {
+                    // Redwoods, the only wood so red (`far_bark` in blender/tree_kinds/redwood.json): strands that run up the
+                    // trunk, and as red as `redwood` is on the whole.
+                    let strand = noise2(vec2<f32>((p.x + p.z) * 2.2, p.y * 0.22));
+                    pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * FAR_REDWOOD * (1.0 + strand * 0.38), 1.0);
+                } else if in.color.r > in.color.g * 1.25 {
                     let q = vec2<f32>((p.x + p.z) * 7.0, p.y * 2.6);
                     let plate = noise2(q + noise2(q * 0.6) * 0.8);
                     let dapple = smoothstep(-0.25, 0.35, noise2(vec2<f32>(p.x - p.z, p.y * 0.8) * 0.9 + 4.0));
@@ -2223,9 +2242,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let dist = distance(p, view.world_position.xyz);
         let near = 1.0 - smoothstep(9.0, 30.0, dist);
         // Down the slope, and along the eaves.
-        let fall = normalize(up.xz + vec2<f32>(0.0001, 0.0));
-        let steep = sqrt(max(1.0 - up.y * up.y, 0.0));
-        let v = dot(place.xz, fall) * abs(up.y) - p.y * steep;
+        let fall = steady_way(pbr.N, 64.0);
+        let steep = min(round(length(pbr.N.xz) * 32.0) / 32.0, 1.0);
+        let v = dot(place.xz, fall) * sqrt(1.0 - steep * steep) - p.y * steep;
         let u = dot(place.xz, vec2<f32>(-fall.y, fall.x));
         var laid = vec2<f32>(-1.0);
         @if(VERTEX_UVS_A) {
@@ -2236,7 +2255,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let own = laid.x;
             let rim = step(0.7, laid.y);
             let split = noise2(vec2<f32>(u * 9.0 + own * 40.0, v * 55.0)) * 0.6 + noise2(vec2<f32>(u * 60.0, v * 21.0 + own * 9.0)) * 0.4;
-            var c = mix(vec3<f32>(0.096, 0.101, 0.112), vec3<f32>(0.156, 0.141, 0.144), hash2(vec2<f32>(own * 91.0, 3.0))) * (0.68 + 0.66 * fract(own * 7.0));
+            var c = mix(vec3<f32>(0.096, 0.101, 0.112), vec3<f32>(0.156, 0.141, 0.144), to_and_fro(own * 37.0)) * (0.68 + 0.66 * to_and_fro(own * 7.0));
             c *= 1.0 + split * 0.28 * near;
             let blot = smoothstep(0.30, 0.55, noise2(vec2<f32>(u, v) * 13.0) * 0.8 + noise2(vec2<f32>(u, v) * 37.0) * 0.5 + own * 0.25 - 0.22);
             c = mix(c, mix(vec3<f32>(0.255, 0.250, 0.200), vec3<f32>(0.30, 0.20, 0.07), step(0.88, own)), blot * 0.45 * (1.0 - rim));
@@ -2247,7 +2266,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             c *= 1.0 - shade * 0.60;
             c *= 1.0 - rim * 0.25;
             pbr.material.base_color = vec4<f32>(frosted(c, p, up, 0.5 * (1.0 - rim)), 1.0);
-            pbr.material.perceptual_roughness = 0.58 + 0.25 * fract(own * 5.0);
+            pbr.material.perceptual_roughness = 0.58 + 0.25 * to_and_fro(own * 5.0);
             pbr.material.reflectance = vec3<f32>(0.35);
             pbr.N = bumped(pbr.N, p, near * split * 0.0014 * (1.0 - rim));
         } else if up.y > 0.4 {
@@ -2508,9 +2527,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     if sort() == 8.0 || sort() == 15.0 {
         // Follow the line of sight through the pane to a wall that is not there.
-        var pane = facet_of(p, pbr.N);
-        pane = select(pane, -pane, dot(pane, pbr.V) < 0.0);
-        let n = normalize(pane.xz + vec2<f32>(0.0001, 0.0));
+        let n = steady_way(select(pbr.N, -pbr.N, dot(pbr.N, pbr.V) < 0.0), 256.0);
         let right = vec3<f32>(n.y, 0.0, -n.x);
         let ray = -pbr.V;
         let into = max(-dot(ray.xz, n), 0.2);

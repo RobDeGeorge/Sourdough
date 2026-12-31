@@ -96,10 +96,21 @@ pub struct Player {
     pub caught: f32,
 }
 
+/// Who stands still stays where they are, to the last digit. `lerp` weighs both ends and adds them up, and at one and the same place
+/// the sum still jumps with `share`: so the eye trembled by a millionth of a metre, and all fine paint had to bear it (note 139).
+fn between(from: Vec3, to: Vec3, share: f32) -> Vec3 {
+    from + (to - from) * share
+}
+
 impl Player {
     /// Where the soles are drawn between two ticks, `share` of the way: as the view does it.
     pub fn drawn_feet(&self, motion: &Motion, share: f32) -> Vec3 {
-        self.previous.lerp(motion.pos + Vec3::Y * (HALF_HEIGHT - motion.half()), share) - Vec3::Y * HALF_HEIGHT
+        self.drawn_body(motion, share) - Vec3::Y * HALF_HEIGHT
+    }
+
+    /// The middle of the body in between, as if standing up.
+    fn drawn_body(&self, motion: &Motion, share: f32) -> Vec3 {
+        between(self.previous, motion.pos + Vec3::Y * (HALF_HEIGHT - motion.half()), share)
     }
 
     /// Put somewhere else: there at once, not across the land between.
