@@ -465,6 +465,33 @@ fn heel_and_toe_one_by_one_make_a_step() {
     }
 }
 
+/// The same at the paces and with the force of the game, thirty-two steps each: whoever turns the parts on hears no fainter steps.
+#[test]
+fn in_parts_a_step_is_as_loud_at_every_pace() {
+    for surface in [Surface::Grass, Surface::Sand, Surface::Wood, Surface::Gravel, Surface::Pavement] {
+        for (speed, first, gap) in [(1.4f32, [Motion::Heel, Motion::Toe], 0.11f32), (4.2, [Motion::Ball, Motion::Settle], 0.05), (7.5, [Motion::Ball, Motion::Settle], 0.04)] {
+            let step = Step { surface, force: (0.40 + speed * 0.025).min(0.7), pace: (88.0 + speed * 12.0).clamp(50.0, 175.0), cloth: 0.25, gear: 0.0, ..Step::default() };
+            let made = |parts: &[(Motion, f32)]| {
+                let (mut c, mut m) = start(Config { air: 0.0, hearing: Hearing::Speakers, ..Config::default() });
+                let feet = c.play(Sound::Feet, Place::at([0.0, 0.0, -1.0])).unwrap();
+                let mut out = vec![];
+                for _ in 0..32 {
+                    for &(motion, lead) in parts {
+                        c.step_in(feet, Step { motion, ..step }, 0.02 + lead as f64);
+                    }
+                    out.extend(run(&mut c, &mut m, 0.5).iter().step_by(2));
+                }
+                out
+            };
+            let (whole, parts) = (made(&[(Motion::Walk, 0.0)]), made(&[(first[0], 0.0), (first[1], gap)]));
+            let bands = |x: &[f32]| [rms(x.iter().copied()), above(1000.0, x), above(4000.0, x)];
+            let less: Vec<f64> = bands(&parts).iter().zip(bands(&whole)).map(|(p, w)| 20.0 * (p / w).log10()).collect();
+            println!("{surface:?} at {speed} m/s: {:+.1} dB, over 1 kHz {:+.1}, over 4 kHz {:+.1}", less[0], less[1], less[2]);
+            assert!(less[0].abs() < 2.5 && less[1].abs() < 4.5, "{surface:?} at {speed}: {less:?}");
+        }
+    }
+}
+
 /// Level above a frequency, in the left ear of eight steps.
 fn above(hz: f32, x: &[f32]) -> f64 {
     let (mut low, k) = (0.0, 1.0 - (-std::f32::consts::TAU * hz / 48000.0).exp());

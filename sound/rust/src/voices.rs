@@ -458,6 +458,17 @@ const PLUNGE: Weave = Weave { x: 1.2, ..RUNNING };
 /// A wave announces itself this many seconds ahead, so that a picture can show it rolling in.
 const WAVE_LEAD: f64 = 2.2;
 
+/// How much louder than the toes of a walk the ball of the foot is that lands first, measured until a step is as loud either way.
+fn ball(on: Surface) -> f64 {
+    match on {
+        Surface::Pavement => 1.85,
+        Surface::Gravel => 1.4,
+        Surface::Sand => 1.5,
+        Surface::Wood => 1.4,
+        _ => 1.0,
+    }
+}
+
 impl Voice {
     /// None when the sound's pack is not in the bank.
     pub fn new(sound: &Sound, bank: &Bank, c: &Arc<Carriers>, seed: u32) -> Option<Self> {
@@ -1254,13 +1265,14 @@ impl Voice {
                 self.body(&s, h, 1.0);
             }
             Motion::Toe => self.ground(&Sole { p: Step { motion: Motion::Walk, ..p }, ..s }, Part::Toe, h, 0.85),
+            // The ball alone does what heel and toe do together, so on hard and loose ground it has to be more than a toe.
             Motion::Ball => {
-                self.ground(&s, Part::Toe, h, 0.95);
+                self.ground(&s, Part::Toe, h, 0.95 * ball(p.surface));
                 self.body(&s, h, 0.8);
             }
             Motion::Settle => {
                 if !matches!(p.surface, Surface::Mud | Surface::Water) {
-                    self.ground(&s, Part::Heel, h, 0.3);
+                    self.ground(&s, Part::Heel, h, 0.3 * ball(p.surface));
                 }
             }
         }
