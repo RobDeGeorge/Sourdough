@@ -59,12 +59,13 @@ struct Thing {
     held: [f32; 3],
 }
 
-const THINGS: [Thing; 5] = [
+const THINGS: [Thing; 6] = [
     Thing { id: "Sword", says: "Sword", about: "Long and light. Quick to strike and quick to block.", file: "sword", nodes: "Sword", held: [0.0, -0.785, 0.44] },
     Thing { id: "Axe", says: "Axe", about: "Slower than the sword, and it bites deeper.", file: "axe", nodes: "Axe", held: [0.0, -0.785, 0.44] },
     Thing { id: "Hammer", says: "War Hammer", about: "Heavy. What it hits stays hit.", file: "hammer", nodes: "Hammer", held: [0.0, -0.785, 0.44] },
     Thing { id: "Portal_Gun", says: "Portal Gun", about: "Two doors, one blue and one orange. What goes in at one comes out at the other.", file: "portal-gun", nodes: "Portal_", held: [0.24, 0.0, 1.08] },
     Thing { id: "Laser_Rifle", says: "Laser Rifle", about: "Hits far away, and at once. It has a scope.", file: "laser-rifle", nodes: "Laser_Rifle", held: [0.24, 0.0, 1.22] },
+    Thing { id: "Hop_Glass", says: "Hop Glass", about: "Throw it, and where it breaks you stand a moment later.", file: "hop-glass", nodes: "Hop_Glass", held: [0.45, 0.30, 0.44] },
 ];
 
 fn thing(id: &str) -> Option<&'static Thing> {

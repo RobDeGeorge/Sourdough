@@ -56,10 +56,30 @@ impl Plugin for HearingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GroundMap>().add_observer(survey).add_systems(
             Update,
-            (air, hums, footsteps, splashes, knocks).in_set(HearingSystems).run_if(in_state(AppState::Playing)),
+            (air, hums, footsteps, splashes, knocks, super::rubs::rubs).in_set(HearingSystems).run_if(in_state(AppState::Playing)),
         )
         .add_systems(Update, dives.after(crate::player::CameraSystems).run_if(in_state(AppState::Playing)))
+        .add_systems(Update, heart.run_if(in_state(AppState::Playing)))
         .add_systems(OnExit(AppState::Playing), |mut ui: MessageWriter<ToUi>| _ = ui.write(UP));
+    }
+}
+
+/// With less life than this one hears one's heart.
+const FAINT: f32 = 0.3;
+
+/// Seconds to the next beat, and how loud this one is: the less is left, the quicker and the louder. Nothing for the well and the fallen.
+fn beats(left: f32) -> Option<(f32, f32)> {
+    let low = 1.0 - left / FAINT;
+    (left > 0.0 && low > 0.0).then_some((1.1 - 0.4 * low, (0.4 + 0.9 * low).min(1.0)))
+}
+
+fn heart(time: Res<Time>, me: Query<&crate::health::Health, With<Player>>, mut wait: Local<f32>, mut ui: MessageWriter<ToUi>) {
+    *wait = (*wait - time.delta_secs()).max(0.0);
+    if *wait == 0.0
+        && let Some((next, loud)) = me.single().ok().and_then(|h| beats(h.left()))
+    {
+        *wait = next;
+        ui.write(ToUi::Heart { loud });
     }
 }
 
@@ -343,7 +363,8 @@ fn hums(
             if hum.what == "forge" && gain.0 > 0.004 {
                 lasting.say(real_space::FORGE, place);
             }
-            add(hum.what, hum.loud, gain);
+            let loud = if hum.what == "crystal" { hum.loud * super::crystal::breath(time.elapsed_secs_wrapped()) } else { hum.loud };
+            add(hum.what, loud, gain);
         }
         for (robot, _) in robots.iter().filter(|(_, shown)| shown.get()) {
             let (at, fire) = robot.coals();
@@ -517,8 +538,10 @@ fn knocks(
     (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     let was = std::mem::take(&mut *before);
+    let rings = super::rubs::on(&switches);
     for (thing, kind, at, vel, mass, wooden, piece, hers) in &things {
-        if *kind != RigidBody::Dynamic || piece.is_some_and(|p| p.hushed()) {
+        // Loose things ring by themselves: `rubs.rs`.
+        if *kind != RigidBody::Dynamic || piece.is_some_and(|p| p.hushed()) || (wooden && rings) {
             continue;
         }
         before.insert(thing, vel.0);
@@ -549,6 +572,13 @@ fn knocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heart_is_heard_only_when_little_is_left() {
+        assert!(beats(1.0).is_none() && beats(FAINT).is_none() && beats(0.0).is_none());
+        let (a, b) = (beats(0.25).unwrap(), beats(0.05).unwrap());
+        assert!(b.0 < a.0 && b.1 > a.1 && b.0 > 0.6 && b.1 <= 1.0);
+    }
     use crate::world::geometry::scenes;
 
     #[test]
