@@ -11,7 +11,6 @@ use super::hearing::GroundMap;
 use crate::player::Player;
 use crate::player::motion::{LOOSE, Motion};
 use crate::player::moves::Moves;
-use crate::state::AppState;
 use crate::switches::Switches;
 
 /// Slower than this, in metres a second, no foot raises any.
@@ -23,7 +22,7 @@ pub struct UnderfootPlugin;
 
 impl Plugin for UnderfootPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, raise.run_if(in_state(AppState::Playing)));
+        app.add_systems(Update, raise.in_set(crate::state::Playing));
     }
 }
 
