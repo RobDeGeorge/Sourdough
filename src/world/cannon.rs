@@ -131,6 +131,7 @@ impl Plugin for CannonPlugin {
                 (
                     choose.after(seats::Choosing).before(Noticing),
                     shakes.after(ship::outlook).before(CameraSystems),
+                    eyes.before(CameraSystems),
                     landed,
                 )
                     .run_if(playing.clone()),
@@ -394,6 +395,28 @@ fn shakes(time: Res<Time>, cannons: Query<&Cannon>, player: Single<&MoveMode, Wi
     }
 }
 
+/// Where to look in the flight, up being more than 0: along it and a little below, so that one sees the island come.
+fn ahead(vel: Vec3) -> f32 {
+    (vel.y.atan2(vel.xz().length()) - 0.16).clamp(-0.85, STEEP)
+}
+
+/// Shot out one would look at nothing but sky: the head tips over with the flight. Whoever moves the mouse has the view to themselves
+/// until the next shot.
+fn eyes(time: Res<Time>, feel: Res<Feel>, player: Single<(&Motion, Has<Soft>), With<Player>>, mut intent: ResMut<PlayerIntent>, mut had: Local<Option<Vec2>>, mut own: Local<bool>) {
+    let (motion, soft) = *player;
+    if !soft {
+        (*had, *own) = (None, false);
+        return;
+    }
+    let now = Vec2::new(intent.yaw, intent.pitch);
+    *own |= had.is_some_and(|had| had.distance(now) > 1e-4);
+    if !*own && motion.ground.is_none() && motion.flung {
+        let much = feel.get("cannon.eyes", 1.6);
+        intent.pitch += (ahead(motion.vel) - intent.pitch) * (1.0 - (-much * time.delta_secs()).exp());
+    }
+    *had = Some(Vec2::new(intent.yaw, intent.pitch));
+}
+
 /// Shots for the walks: `ToGame::Shots`.
 #[derive(Resource, Default)]
 struct Trials {
@@ -542,6 +565,33 @@ mod tests {
                     .collect::<Vec<_>>()
             })
             .unwrap()
+    }
+
+    #[test]
+    fn the_eyes_go_with_the_flight_until_the_mouse_is_moved() {
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default()).insert_resource(Feel::default()).init_resource::<PlayerIntent>().add_systems(Update, eyes);
+        let mut motion = Motion::standing_at(Vec3::Y * 30.0);
+        (motion.vel, motion.ground, motion.flung) = (Vec3::new(20.0, -15.0, 0.0), None, true);
+        let me = app.world_mut().spawn((Player::default(), motion, Soft)).id();
+        let set = |app: &mut App, pitch: f32| app.world_mut().resource_mut::<PlayerIntent>().pitch = pitch;
+        let flies = |app: &mut App| {
+            for _ in 0..120 {
+                app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(16));
+                app.update();
+            }
+            app.world().resource::<PlayerIntent>().pitch
+        };
+        set(&mut app, 0.8);
+        assert!((flies(&mut app) - ahead(Vec3::new(20.0, -15.0, 0.0))).abs() < 0.1);
+        set(&mut app, 0.5);
+        assert_eq!(flies(&mut app), 0.5, "it is pulled away from whoever looks round");
+        // The next flight.
+        app.world_mut().entity_mut(me).remove::<Soft>();
+        flies(&mut app);
+        app.world_mut().entity_mut(me).insert(Soft);
+        assert!(flies(&mut app) < -0.5);
+        assert!(ahead(Vec3::NEG_Y * 30.0) > -0.9 && ahead(Vec3::new(1.0, 40.0, 0.0)) <= STEEP);
     }
 
     #[test]
