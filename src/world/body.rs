@@ -32,6 +32,7 @@ use crate::messages::ToGame;
 use crate::player::motion::{HALF_HEIGHT, LOOSE, Motion};
 use crate::player::moves::Moves;
 use super::water::Sea;
+use crate::player::outside::Outside;
 use crate::player::swim::Swim;
 use crate::player::{CameraSystems, MoveMode, Outlook, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
@@ -296,9 +297,9 @@ fn shut_in(inside: f32) -> f32 {
 }
 
 /// One's own eye has its own body before it, and an eye that is somewhere else the whole of it.
-fn eye_sees(outlook: Res<Outlook>, camera: Single<(Entity, Option<&RenderLayers>), With<PlayerCamera>>, mut commands: Commands) {
+fn eye_sees(outlook: Res<Outlook>, outside: Res<Outside>, camera: Single<(Entity, Option<&RenderLayers>), With<PlayerCamera>>, mut commands: Commands) {
     let (eye, layers) = *camera;
-    let (sees, not) = if outlook.behind > BEHIND || asked().is_some_and(|a| a[0] > 0.0) { (OTHERS, OWN_EYE) } else { (OWN_EYE, OTHERS) };
+    let (sees, not) = if outlook.behind.max(outside.off) >= BEHIND || asked().is_some_and(|a| a[0] > 0.0) { (OTHERS, OWN_EYE) } else { (OWN_EYE, OTHERS) };
     let now = layers.cloned().unwrap_or_default();
     if !now.intersects(&RenderLayers::layer(sees)) || now.intersects(&RenderLayers::layer(not)) {
         commands.entity(eye).insert(now.with(sees).without(not));

@@ -7,6 +7,7 @@ pub mod harm;
 mod input;
 pub mod motion;
 pub mod moves;
+pub mod outside;
 pub mod swim;
 mod through;
 pub mod under;
@@ -122,7 +123,7 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Camp>()
-            .add_plugins((input::InputPlugin, camera::CameraPlugin, harm::HarmPlugin))
+            .add_plugins((input::InputPlugin, camera::CameraPlugin, harm::HarmPlugin, outside::OutsidePlugin))
             .add_systems(OnEnter(AppState::Playing), spawn_player)
             .add_systems(
                 Update,
