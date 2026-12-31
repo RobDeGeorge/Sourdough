@@ -37,7 +37,7 @@ const FILE: &str = "things/spell-book.glb";
 /// Over the left hand: left of the eye, below it and before it.
 pub(super) const HELD: Vec3 = Vec3::new(-0.26, -0.225, -0.60);
 /// The palm of the right one.
-const PALM: Vec3 = Vec3::new(0.24, -0.20, -0.50);
+pub(super) const PALM: Vec3 = Vec3::new(0.24, -0.20, -0.50);
 /// Seconds to grow to its strongest, for the page to fill again, and to turn it.
 const GROWS: f32 = 1.0;
 const RESTS: f32 = 0.6;
