@@ -65,6 +65,17 @@ pub(super) fn is_a(name: &str, what: &str) -> bool {
     KINDS.iter().any(|(kind, starts)| *kind == what && starts.iter().any(|s| name.starts_with(s)))
 }
 
+/// Whether it is from the cellar (`cellar.rs`): whoever asks for a crate does not want that emptied, so those are brought last.
+fn below(name: &str) -> bool {
+    name.ends_with("_Cellar")
+}
+
+/// The one to bring of these, each with its name and how far off it is: not from the cellar if there is another, nor one that lies
+/// here already; of the rest the nearest.
+fn choose<'a, T>(all: impl Iterator<Item = (&'a str, f32, T)>) -> Option<T> {
+    all.map(|(name, far, thing)| ((below(name), far < HERE), far, thing)).min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).map(|c| c.2)
+}
+
 /// Tell the console what there is here to bring.
 fn take_stock(things: Query<&Name, With<Loose>>, mut ui: MessageWriter<ToUi>) {
     let names = KINDS.iter().map(|(kind, _)| *kind).filter(|kind| things.iter().any(|n| is_a(n, kind))).collect();
@@ -99,12 +110,8 @@ fn bring(
     orders.0.remove(0);
     let eye = camera.translation;
     let far = |t: &Transform| t.translation.distance(eye);
-    let chosen = things
-        .iter()
-        .filter(|(e, name, ..)| is_a(name, &what) && hands.0 != Some(*e))
-        .map(|(e, _, _, t)| (far(t) < HERE, far(t), e))
-        .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-    let Some((_, _, chosen)) = chosen else {
+    let chosen = choose(things.iter().filter(|(e, name, ..)| is_a(name, &what) && hands.0 != Some(*e)).map(|(e, name, _, t)| (name.as_str(), far(t), e)));
+    let Some(chosen) = chosen else {
         ui.write(ToUi::Answer { text: format!("There is no {what} free to bring."), ok: false });
         return;
     };
@@ -191,7 +198,17 @@ fn tidy(
 
 #[cfg(test)]
 mod tests {
-    use super::is_a;
+    use super::{HERE, choose, is_a};
+
+    /// Nearer or not, the cellar's own come last (next45: the tent's walk asked for a crate and got one of those).
+    #[test]
+    fn nobody_empties_the_cellar_by_asking_for_a_crate() {
+        let (near, far) = (HERE + 5.0, HERE + 90.0);
+        assert_eq!(choose([("Prop_crate1_0_Cellar", near, 1), ("Prop_crate2_10", far, 2), ("Prop_crate2_1", far + 1.0, 3)].into_iter()), Some(2));
+        assert_eq!(choose([("Prop_crate1_0_Cellar", near, 1), ("Prop_crate2_10", HERE * 0.5, 2)].into_iter()), Some(2));
+        assert_eq!(choose([("Prop_crate2_1", HERE * 0.5, 1), ("Prop_crate2_10", far, 2)].into_iter()), Some(2));
+        assert_eq!(choose([("Prop_crate1_0_Cellar", near, 1)].into_iter()), Some(1));
+    }
 
     #[test]
     fn things_go_by_plain_names() {
