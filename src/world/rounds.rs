@@ -18,7 +18,6 @@ use super::origin::Origin;
 use super::tiles::brush::{Brush, Kind};
 use crate::player::{IntentSystems, PlayerIntent};
 use crate::messages::{SoundView, ToGame};
-use crate::state::AppState;
 
 const SETTLE: f32 = 1.5;
 const COUNT: f32 = 1.5;
@@ -195,10 +194,10 @@ impl Plugin for RoundsPlugin {
             return;
         };
         app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![], filmed: 0, chase: None })
-            .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths, asks).run_if(in_state(AppState::Playing)))
-            .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
+            .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths, asks).in_set(crate::state::Playing))
+            .add_systems(Last, go_round.in_set(crate::state::Playing));
         #[cfg(feature = "autotest")]
-        app.add_systems(PreUpdate, (blows, takes, body).after(IntentSystems).run_if(in_state(AppState::Playing)));
+        app.add_systems(PreUpdate, (blows, takes, body).after(IntentSystems).in_set(crate::state::Playing));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));
         }

@@ -65,7 +65,7 @@ impl Plugin for BurningPlugin {
             .add_message::<Burst>()
             .add_message::<super::Ignite>()
             .add_systems(OnEnter(AppState::Building), |mut b: ResMut<Blaze>| b.0 = 0.0)
-            .add_systems(Update, (catch, burn).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (catch, burn).chain().in_set(crate::state::Playing));
     }
 }
 

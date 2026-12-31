@@ -115,7 +115,7 @@ impl Plugin for GlovesPlugin {
             Update,
             (
                 set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)),
-                (super::apart::keep, put_on.run_if(resource_exists::<Pairs>), second, open, (show, lifts).chain().in_set(Wears), sleeves).chain().after(Holds).run_if(in_state(AppState::Playing)),
+                (super::apart::keep, put_on.run_if(resource_exists::<Pairs>), second, open, (show, lifts).chain().in_set(Wears), sleeves).chain().after(Holds).in_set(crate::state::Playing),
             ),
         );
     }

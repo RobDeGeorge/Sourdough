@@ -202,8 +202,8 @@ impl Plugin for BreakingPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Broke>().add_message::<Landed>()
             .add_systems(Update, make_ready.run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
-            .add_systems(Update, (mend, smash, count, vanish, tide, splinters::fall).run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, (suffer, touched, stay_above).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (mend, smash, count, vanish, tide, splinters::fall).in_set(crate::state::Playing))
+            .add_systems(FixedUpdate, (suffer, touched, stay_above).chain().in_set(crate::state::Playing));
     }
 }
 

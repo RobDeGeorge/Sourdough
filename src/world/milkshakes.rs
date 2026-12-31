@@ -21,7 +21,6 @@ use crate::health::{Heal, Heals, Health};
 use crate::messages::ToUi;
 use crate::player::outside::Outside;
 use crate::player::{Player, PlayerCamera, PlayerIntent};
-use crate::state::AppState;
 use crate::switches::switched_on;
 
 /// The root that it stands on, where from there, and which kind.
@@ -66,7 +65,7 @@ pub struct MilkshakesPlugin;
 
 impl Plugin for MilkshakesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (stand, drink, clear).run_if(in_state(AppState::Playing)).run_if(resource_exists::<CurrentArea>).run_if(switched_on("milkshakes")));
+        app.add_systems(Update, (stand, drink, clear).in_set(crate::state::Playing).run_if(resource_exists::<CurrentArea>).run_if(switched_on("milkshakes")));
     }
 }
 

@@ -217,8 +217,8 @@ pub(super) fn plugin(app: &mut App) {
         })
         .add_systems(OnEnter(AppState::Building), kit)
         .add_systems(Update, asked)
-        .add_systems(Update, arm.run_if(in_state(AppState::Playing)).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Pistol>))
-        .add_systems(FixedUpdate, fight.after(super::hit).before(super::step).run_if(in_state(AppState::Playing)).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Pistol>));
+        .add_systems(Update, arm.in_set(crate::state::Playing).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Pistol>))
+        .add_systems(FixedUpdate, fight.after(super::hit).before(super::step).in_set(crate::state::Playing).run_if(switched_on("robots_shoot")).run_if(resource_exists::<Pistol>));
 }
 
 fn asked(mut asks: MessageReader<ToGame>, mut rising: ResMut<Rising>) {
