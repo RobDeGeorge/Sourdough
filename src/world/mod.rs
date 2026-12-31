@@ -98,6 +98,7 @@ pub mod painted;
 pub use painted::Unspared;
 mod people;
 mod ripples;
+mod roots;
 mod sea_life;
 pub mod robots;
 mod hooks;
