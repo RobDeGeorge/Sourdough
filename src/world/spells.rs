@@ -116,6 +116,21 @@ pub(super) fn drawn(sign: fn(Vec2) -> f32) -> Image {
     Image::new(Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 }, TextureDimension::D2, dots, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
 }
 
+/// A sign in ink: the picture as `drawn`, but it covers a little more than it shines, so that a dark line runs round it.
+fn inked(sign: fn(Vec2) -> f32) -> Image {
+    let mut image = drawn(sign);
+    let (wide, high) = (image.width() as i32, image.height() as i32);
+    if let Some(dots) = &mut image.data {
+        let lit: Vec<u8> = dots.iter().step_by(4).copied().collect();
+        for (i, dot) in dots.chunks_exact_mut(4).enumerate() {
+            let (x, y) = (i as i32 % wide, i as i32 / wide);
+            let round = (-3..=3).flat_map(|v| (-3..=3).map(move |u| (u, v))).filter(|(u, v)| u * u + v * v <= 10);
+            dot[3] = round.filter(|(u, v)| (0..wide).contains(&(x + u)) && (0..high).contains(&(y + v))).map(|(u, v)| lit[((y + v) * wide + x + u) as usize]).max().unwrap_or(0);
+        }
+    }
+    image
+}
+
 #[derive(Component, Default)]
 struct Book {
     page: usize,
@@ -266,7 +281,7 @@ fn set_up(
         let colour = its(spell);
         let mut sign = glow_paint(&mut images, colour, 1_500.0);
         // Drawn in dark ink, and the ink glows: light alone would be lost on a bright page by day.
-        let ink = images.add(drawn(spell.sign));
+        let ink = images.add(inked(spell.sign));
         (sign.emissive_texture, sign.base_color_texture, sign.alpha_mode) = (Some(ink.clone()), Some(ink), AlphaMode::Blend);
         sign.base_color = Color::linear_rgb(colour.red * 0.10, colour.green * 0.10, colour.blue * 0.10);
         commands.spawn((Sign(i), Name::new("Spell_Book_Sign"), Mesh3d(kit.sheet.clone()), MeshMaterial3d(looks.add(sign)), on_page(), Visibility::Hidden, NotShadowCaster, ChildOf(book)));
@@ -565,6 +580,15 @@ mod tests {
         }
         for [a, b] in [[0, 1], [1, 2], [0, 2]] {
             assert!(all[a].iter().zip(&all[b]).filter(|(a, b)| (**a - **b).abs() > 0.5).count() > 60, "{a} looks like {b}");
+        }
+    }
+
+    #[test]
+    fn a_dark_line_runs_round_each_sign() {
+        for spell in &SPELLS {
+            let dots = inked(spell.sign).data.unwrap();
+            let dark = dots.chunks(4).filter(|d| d[0] < 20 && d[3] > 200).count();
+            assert!(dots.chunks(4).all(|d| d[3] >= d[0]) && (400..8000).contains(&dark), "{dark}");
         }
     }
 
