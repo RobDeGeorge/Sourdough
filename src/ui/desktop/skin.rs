@@ -170,11 +170,17 @@ fn picture(data: Vec<u8>, size: UVec2, each: usize, format: TextureFormat) -> Im
     image
 }
 
+/// The same picture with smaller ones for afar.
+pub fn from_afar(from: &Image) -> Option<Image> {
+    let data = from.data.clone().filter(|d| d.len() == (from.width() * from.height() * 4) as usize)?;
+    Some(picture(data, from.size(), 4, from.texture_descriptor.format))
+}
+
 /// The painted hairs that locks are cut from, with smaller ones for afar. Those have as much hair as the large one:
 /// a mean of fine hairs is thin everywhere, and a head would go bald as one steps back.
 pub fn strands(from: &Image) -> Option<Image> {
     let data = from.data.clone().filter(|d| d.len() == (from.width() * from.height() * 4) as usize)?;
-    let mut image = picture(data, from.size(), 4, TextureFormat::Rgba8Unorm);
+    let mut image = picture(data, from.size(), 4, from.texture_descriptor.format);
     let covered = |all: &[u8]| all.as_chunks::<4>().0.iter().filter(|q| q[3] > 127).count() as f32 / (all.len() / 4) as f32;
     let (many, data) = (image.texture_descriptor.mip_level_count, image.data.as_mut()?);
     let (mut at, mut long) = (0, (from.width() * from.height() * 4) as usize);
@@ -288,6 +294,40 @@ fn relief(from: &Layers, lines: f32) -> Image {
     picture(out, from.fine, 2, TextureFormat::Rg8Unorm)
 }
 
+/// The skin of a hand in layers, one for everybody and both hands (blender/people/kit/handskin.py): blood, folds, nails and
+/// palm in one picture, how high it stands in the other.
+pub const HAND: [&str; 2] = ["things/people/skin/hand-m.png", "things/people/skin/hand-h.png"];
+
+/// A hand of this tone (as `skin_tone` gives it), and its relief.
+pub fn hand(layers: &Image, high: &Image, tone: Vec3) -> Option<[Image; 2]> {
+    let size = layers.size();
+    let all = layers.data.as_ref().filter(|d| d.len() == (size.x * size.y * 4) as usize)?;
+    let each = high.data.as_ref().map(|d| d.len() / (size.x * size.y) as usize).filter(|e| high.size() == size && *e > 0)?;
+    let (level, all, table) = (high.data.as_ref()?, all.as_chunks::<4>().0, table());
+    let light = smooth(0.03, 0.30, tone.dot(Vec3::new(0.21, 0.72, 0.07)));
+    // Palms and nails stay pale however dark the skin is.
+    let palm = tone.lerp(Vec3::new(0.37, 0.195, 0.142), 0.35).lerp(tone * Vec3::new(1.11, 0.96, 0.91), light);
+    let nail = tone.lerp(Vec3::new(0.43, 0.24, 0.21), 0.40);
+    let skin = strips(all.len(), 4, |range, out| for l in &all[range] {
+        let [blood, fold, on_nail, on_palm] = l.map(|v| v as f32 / 255.0);
+        let mut q = tone.lerp(palm, on_palm);
+        q = q.lerp(q * Vec3::new(1.09, 0.61, 0.58), blood * (0.45 + 0.40 * light));
+        q = q.lerp(nail, on_nail) * (Vec3::ONE - Vec3::new(0.75, 0.85, 0.87) * fold);
+        let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
+        out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], 255]);
+    });
+    // A step of the height is 0.004 mm, a dot 0.4 mm.
+    let (wide, tall) = (size.x as usize, size.y as usize);
+    let at = |x: usize, y: usize| level[(y * wide + x) * each] as f32 * 0.01;
+    let relief = strips(all.len(), 2, |range, out| for i in range {
+        let (x, y) = (i % wide, i / wide);
+        let lean = Vec2::new(at(x.saturating_sub(1), y) - at((x + 1).min(wide - 1), y), at(x, (y + 1).min(tall - 1)) - at(x, y.saturating_sub(1))) * 0.5;
+        let lean = lean / (1.0 + lean.length_squared()).sqrt();
+        out.extend([byte(lean.x * 0.5 + 0.5), byte(lean.y * 0.5 + 0.5)]);
+    });
+    Some([picture(skin, size, 4, TextureFormat::Rgba8UnormSrgb), picture(relief, size, 2, TextureFormat::Rg8Unorm)])
+}
+
 fn eye(from: &Layers, wish: &Wish) -> Image {
     let ([outer, inner], table) = (wish.eye, table());
     let mut out = Vec::with_capacity(from.eyes[0].len() * 4 / 3 + 64);
@@ -339,6 +379,27 @@ mod tests {
             (at, long) = (at + long, long / 4);
             assert!((share(&data[at..at + long]) - first).abs() < 0.12);
         }
+    }
+
+    #[test]
+    fn palms_and_nails_stay_pale_on_dark_skin() {
+        let size = Extent3d { width: 8, height: 8, depth_or_array_layers: 1 };
+        let of = |l: [u8; 4], tone: Vec3| {
+            let layers = Image::new_fill(size, TextureDimension::D2, &l, TextureFormat::Rgba8Unorm, RenderAssetUsages::MAIN_WORLD);
+            let high = Image::new_fill(size, TextureDimension::D2, &[128], TextureFormat::R8Unorm, RenderAssetUsages::MAIN_WORLD);
+            let [skin, relief] = hand(&layers, &high, tone).unwrap();
+            assert!(relief.data.unwrap().iter().all(|v| *v == 128));
+            skin.data.unwrap()[..3].iter().map(|v| *v as i32).sum::<i32>()
+        };
+        let (dark, fair) = (Vec3::new(0.10, 0.05, 0.035), Vec3::new(0.40, 0.26, 0.19));
+        assert!(of([0, 0, 0, 255], dark) > of([0; 4], dark) + 60 && of([0, 0, 255, 0], dark) > of([0; 4], dark) + 60);
+        assert!((of([0, 0, 0, 255], fair) - of([0; 4], fair)).abs() < 25 && of([0, 255, 0, 0], fair) < of([0; 4], fair));
+    }
+
+    #[test]
+    fn the_hand_has_both_its_pictures() {
+        let size = |l: &str| image::image_dimensions(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(l)).unwrap();
+        assert_eq!(size(HAND[0]), size(HAND[1]));
     }
 
     #[test]

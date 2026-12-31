@@ -3,7 +3,7 @@ python3 sliders.py <out>: kit.json (names, groups, places) and kit.bin (which po
 A slider goes from -1 to 1 and moves several of the base body's targets together, never so far that something breaks."""
 import sys, json, gzip, pathlib; H = pathlib.Path(__file__).resolve().parent; sys.path.insert(0, str(H / "lib")); sys.dont_write_bytecode = True
 import types, struct; sys.modules.setdefault('bpy', types.ModuleType('bpy'))
-import numpy as np, body
+import numpy as np, body, where
 D = lambda name, a, b=None: (name, a, a if b is None else b)   # a target as in people/*.json; how much at +1, and at -1
 FACE = {
  "Head": dict(head_long=[D("head/head-scale-vert", .5)], head_wide=[D("head/head-scale-horiz", .5)], head_deep=[D("head/head-scale-depth", .45)], fullness=[D("head/head-fat", .75, .6)], roundness=[D("head/head-round", .8, 0), D("head/head-rectangular", 0, -.7)], forehead_high=[D("forehead/forehead-scale-vert", .6)], forehead_slope=[D("forehead/forehead-trans", -.7)], temples=[D("forehead/forehead-temple", .7)]),
@@ -35,8 +35,12 @@ def corners():   # sex, age, where from; and build: weighed in the game as body.
             for r in ("african", "asian", "caucasian"): yield f"{r}-{s}-{g}", f"macrodetails/{r}-{s}-{g}"
             for m in ("min", "average", "max"):
                 for w in ("min", "average", "max"): yield f"{s}-{g}-{m}-{w}", f"macrodetails/universal-{s}-{g}-{m}muscle-{w}weight"
+def markers(b):
+    """Every joint of the makers is the middle of these points: little cubes in the body, moved by all their targets as the skin is."""
+    return {n[6:]: [int(i) for i in b.group(n)] for n in b.faces if n.startswith("joint-")}
 def pack(b):
-    keep = b.group("body"); eyes = [i for s in "lr" for i in b.group(f"helper-{s}-eye")]; keep = np.array(sorted(set(keep) | set(eyes))); info = dict(kit=1, points=len(b.points), unit=1e-5, sliders=[], corners=[]); blob = bytearray()
+    keep = b.group("body"); eyes = [i for s in "lr" for i in b.group(f"helper-{s}-eye")]; marks = markers(b); keep = np.array(sorted(set(keep) | set(eyes) | {i for m in marks.values() for i in m}))   # the makers' joint markers go along, or a tall body kept the joints of the middle one
+    info = dict(kit=1, points=len(b.points), unit=1e-5, sliders=[], corners=[], markers=marks); blob = bytearray()
     def put(d):   # metres, our axes: points as u16, moves as three i16 in hundredths of a millimetre
         d = body.ours(d); q = np.rint(d / 1e-5); on = keep[np.abs(q[keep]).max(1) >= 2]
         big = max(1, int(np.ceil(np.abs(q[on]).max() / 32767))) if len(on) else 1; at = len(blob); blob.extend(on.astype("<u2").tobytes()); blob.extend(np.rint(q[on] / big).astype("<i2").tobytes()); 
@@ -56,7 +60,7 @@ def pack(b):
     for name, parts in stance.MORE.items(): info["corners"].append(dict(name="more-" + name, **put(sum(move(b, t, m) for t, m in parts.items()))))
     for name, t in corners(): info["corners"].append(dict(name=name, **put(b.slider(t))))
     return info, bytes(blob)
-PAGE = pathlib.Path("/home/kora/mindtide-work/jr-review/assets/things/people/page")
+# The clothes as they were cut lay the stance: for the same kit again take wardrobe.glb of 48baa93d, before hems.py and boots.py changed it. Run from ~/mindtide-work/models/kit.
 PEOPLE = ("mara", "fisher", "sailor")
 EYES_AT, FRONT, NECK = 1.604, .0776, (0., -.014, .0535)   # as in lib/head.py, for which every head was made
 def eyes_of(b): return [np.array(b.group(f"helper-{s}-eye")) for s in "lr"]
@@ -98,7 +102,7 @@ def whole(b, info, blob):   # all else the game needs: who the three heads are, 
         who = json.load(open(H / f"people/{n}.json")); P = stood(b, body.person(b, who)[0]); info["heads"].append(dict(id=n, points=lay(P, "<f4"), woman=who["woman"], age=who["age"], muscle=who["muscle"], weight=who["weight"], roots=[who.get("roots", dict(caucasian=1)).get(r, 0) for r in ("african", "asian", "caucasian")]))
     P, seg, turn, out = dressed(b); info["dressed"] = dict(points=lay(out, "<f4"), piece=lay(seg, "<u1"), turns=[[round(float(x), 6) for x in t.ravel()] for t in turn])
     import stance   # what the body has and tubes of cloth have not: how far each point goes to stand, and lie, as on somebody
-    D, _ = stance.lay(b, P, seg, out, [(c, rule) for c, rule in stance.GARMENTS(stance.glb(PAGE / "wardrobe.glb"))], np.array(Q)); info["dressed"]["stance"] = lay(D, "<f4"); near = stance.Near(np.array(Q), len(P)); on = np.array(b.group("body")); joints = []
+    D, _ = stance.lay(b, P, seg, out, [(c, rule) for c, rule in stance.GARMENTS(stance.glb(where.page("wardrobe.glb")))], np.array(Q)); info["dressed"]["stance"] = lay(D, "<f4"); near = stance.Near(np.array(Q), len(P)); on = np.array(b.group("body")); joints = []
     for n, at in stance.JOINTS:
         k = 1 if n.endswith("_r") else -1 if n.endswith("_l") else 0; part = {"thigh": (0, 1, 7), "shin": (1, 2, 7, 8), "foot": (3, 9), "toe": (3, 9), "upper": (0, 4, 10), "fore": (4, 5, 10, 11), "hand": (6, 12)}.get(n.split("_")[0], (0,)); may = on[np.isin(seg[on], part) & ((k == 0) | (out[on, 0] * k > 0))]
         d = np.linalg.norm(out[may] - at, axis=1); ring = may[np.argsort(d)[:90]]; M = np.c_[np.ones(len(ring)), (out[ring] - at) * 10].T; w = M.T @ np.linalg.solve(M @ M.T + np.eye(4) * 1e-9, np.array((1., 0, 0, 0)))   # as even as can be, and together exactly the joint
