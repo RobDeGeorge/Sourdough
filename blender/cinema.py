@@ -202,15 +202,17 @@ ways, us, v = np.linspace(-2.0, 2.0, 41), np.linspace(-3.0, -.30, 28), []       
 for u in us:
     for x in ways:
         l = up(u, x); out = ease(-1.35, -2.1, u); bank = ease(.80, 1.25, abs(x)); edge = ease(1.55, 1.95, abs(x))
-        v.append((x, u, (l + .02) * out * (1 - bank) + (max(l, 0) + .07 - .30 * edge) * bank - .12 * ease(-2.8, -3.0, u) + .03 * noise.noise(Vector((x * 3, u * 3, 5)))))
+        v.append((x, u, (l + .02) * out * (1 - bank) + (l + max(-l, 0) * (1 - out) + .07 - .30 * edge - .15 * out) * bank - .12 * ease(-2.8, -3.0, u) + .03 * noise.noise(Vector((x * 3, u * 3, 5)))))
 k = len(ways); front.quads(v, [(j * k + i, j * k + i + 1, (j + 1) * k + i + 1, (j + 1) * k + i) for j in range(len(us) - 1) for i in range(k - 1)], STONE, True)
 for lo, hi in (((-DOOR_W - .16, FACE - .06, -.05), (-DOOR_W, .06, DOOR_H)), ((DOOR_W, FACE - .06, -.05), (DOOR_W + .16, .06, DOOR_H)), ((-DOOR_W - .16, FACE - .06, DOOR_H), (DOOR_W + .16, .06, DOOR_H + .20)), ((-DOOR_W, FACE - .06, -.10), (DOOR_W, .06, .012))): front.box(lo, hi, TIMBER)
 for lo, hi in (((-1.45, 0, -.1), (-DOOR_W - .1, .07, 3)), ((DOOR_W + .1, 0, -.1), (1.45, .07, 3)), ((-DOOR_W - .1, 0, DOOR_H + .1), (DOOR_W + .1, .07, 3))): front.box(lo, hi, STONE)
 lamps_out = Part("Cinema_Night_Bulb"); lamps_out.cushion((0, FACE - .21, DOOR_H + .36), (.11, .11, .17), LAMP, 0, 2.4, 10); lamps_out.done(9)
 front.box((-.035, FACE - .24, DOOR_H + .46), (.035, .10, DOOR_H + .49), IRON); front.box((-.09, FACE - .30, DOOR_H + .44), (.09, FACE - .12, DOOR_H + .46), IRON)   # it hangs from an iron arm over the door
+for lo, hi in (((-DOOR_W, FACE - .02, 0), (-DOOR_W + .03, FACE + .065, DOOR_H)), ((DOOR_W - .03, FACE - .02, 0), (DOOR_W, FACE + .065, DOOR_H)), ((-DOOR_W, FACE - .02, DOOR_H - .03), (DOOR_W, FACE + .065, DOOR_H))): front.box(lo, hi, TIMBER)   # the leaf shuts against these, so no light comes past it
 front.done(.5)
 door = Part("Cinema_Door"); wide = DOOR_W * 2 - .02                                   # its hinge at its own origin; it opens inwards
 for i in range(6): door.box((.005 + i * wide / 6, -.03 - .004 * (i % 2), .02), (-.004 + (i + 1) * wide / 6, .03, DOOR_H - .01), TIMBER)
+door.box((.006, -.012, .025), (wide - .006, .012, DOOR_H - .015), TIMBER)              # behind the cracks between the boards
 for z in (.35, 1.05, 1.78): door.box((.02, -.047, z), (wide - .10, -.034, z + .07), IRON); door.box((.02, .030, z), (wide - .10, .042, z + .07), IRON)
 door.box((wide - .17, -.075, .98), (wide - .13, -.034, 1.16), IRON); door.box((wide - .17, .03, .98), (wide - .13, .07, 1.16), IRON)
 door.done(9).location = (-DOOR_W + .01, FACE + .12, 0)
