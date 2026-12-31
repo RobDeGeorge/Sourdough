@@ -169,6 +169,14 @@ impl Book {
     }
 }
 
+/// What its pages are drawn with, and the light the sign throws on them now.
+#[derive(Component)]
+struct Paper(Handle<Painted>, LinearRgba);
+
+/// What the pages shine of themselves, and how much of the colour of a full sign falls on them.
+const PAGES: LinearRgba = LinearRgba::rgb(0.10, 0.095, 0.085);
+const CATCHES: f32 = 0.09;
+
 /// The leaf that turns, and the sign of one spell on the page.
 #[derive(Component)]
 struct Leaf;
@@ -221,10 +229,9 @@ fn set_up(
     commands.remove_resource::<Coming>();
     let paints = super::yard::paints(FILE, gltf, &assets, &looks, &mut painted, &area);
     // Its pages shine a little of themselves, ink and all: one reads them in the dark too.
-    if let Some(its) = gltf.named_materials.get("Book_Paper").and_then(|m| paints.get(&m.id()))
-        && let Some(mut paper) = painted.get_mut(its)
-    {
-        paper.base.emissive = LinearRgba::rgb(0.10, 0.095, 0.085);
+    let paper = gltf.named_materials.get("Book_Paper").and_then(|m| paints.get(&m.id())).cloned().unwrap_or_default();
+    if let Some(mut paper) = painted.get_mut(&paper) {
+        paper.base.emissive = PAGES;
         paper.base.emissive_exposure_weight = 0.0;
         paper.base.emissive_texture = paper.base.base_color_texture.clone();
     }
@@ -236,7 +243,7 @@ fn set_up(
     let desk = commands
         .spawn(((InArea, Layer::Things), Name::new("Spell_Book_Stand"), Switch::new("spells"), foot, Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * 0.5, Quat::IDENTITY, Collider::cylinder(0.17, 1.0))])))
         .id();
-    let book = commands.spawn(((InArea, Layer::Things), Name::new("Spell_Book"), Switch::new("spells"), Carried::new("Spell_Book", 5, Some(rack)), Book { turned: 1.0, ..default() }, rack, Visibility::default())).id();
+    let book = commands.spawn(((InArea, Layer::Things), Name::new("Spell_Book"), Switch::new("spells"), Carried::new("Spell_Book", 5, Some(rack)), Book { turned: 1.0, ..default() }, Paper(paper, LinearRgba::BLACK), rack, Visibility::default())).id();
     for (name, shape, paint, at) in pieces(gltf, &paints, &nodes, &shapes) {
         let part = (Name::new("Spell_Book_Part"), Mesh3d(shape), MeshMaterial3d(paint));
         match name.as_str() {
@@ -381,12 +388,21 @@ pub(super) fn turn_of() -> Quat {
 /// The leaf goes over, and only the sign of the open page is seen: full, or filling again.
 #[allow(clippy::type_complexity)]
 fn turn(
-    books: Query<&Book>,
+    mut books: Query<(&Book, &mut Paper)>,
+    mut painted: ResMut<Assets<Painted>>,
     mut leaves: Query<(&mut Transform, &mut Visibility), (With<Leaf>, Without<Sign>)>,
     mut signs: Query<(&Sign, &mut Transform, &mut Visibility), Without<Leaf>>,
     mut gleams: Query<(&Gleam, &mut Visibility), (Without<Sign>, Without<Leaf>)>,
 ) {
-    let Some(book) = books.iter().next() else { return };
+    let Some((book, mut paper)) = books.iter_mut().next() else { return };
+    // As the sign fills the page takes on its light; paint is not touched while nothing changes.
+    let catches = its(&SPELLS[book.page]) * (CATCHES * book.full() * (1.0 + 2.0 * book.grows.unwrap_or(0.0).min(GROWS)));
+    if (catches.to_vec3() - paper.1.to_vec3()).abs().max_element() > 0.004
+        && let Some(mut paint) = painted.get_mut(&paper.0)
+    {
+        paint.base.emissive = PAGES + catches;
+        paper.1 = catches;
+    }
     for (mut at, mut seen) in &mut leaves {
         seen.set_if_neq(if book.turned < 1.0 { Visibility::Inherited } else { Visibility::Hidden });
         let k = book.turned * book.turned * (3.0 - 2.0 * book.turned);
