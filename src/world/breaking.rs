@@ -664,8 +664,9 @@ fn stand(world: &mut World, chair: Entity) {
     }
 }
 
+/// Not other pieces, nor small things: sixty that come into the world inside each other, each pushing each, made pictures of 40 ms.
 fn meets(hoop: bool) -> CollisionLayers {
-    if hoop { CollisionLayers::new(HOOPS, LayerMask::ALL) } else { CollisionLayers::new(LOOSE, LayerMask(!HOOPS.0)) }
+    CollisionLayers::new(if hoop { HOOPS } else { LOOSE }, LayerMask(!(HOOPS.0 | LOOSE.0)))
 }
 
 /// Far off, or behind whoever looks.
@@ -967,6 +968,7 @@ mod tests {
         let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(barrel());
         let half = Vec3::new(0.29, 0.4, 0.29);
         let (mut below, mut all) = (0, 0);
+        let mut took: Vec<f32> = vec![];
         for heap in 0..heaps {
             for i in 0..11 {
                 let chance = |k: u32| pseudo_rand(heap as u32 * 97 + i * 7 + k) - 0.5;
@@ -984,7 +986,13 @@ mod tests {
                 assert!(p.x.abs() > 9.9 || p.z.abs() > 9.9 || p.y > high(p.x, p.z), "a whole barrel went through: {p}");
             }
             app.world_mut().write_message(Blow { at: Vec3::new(0.0, 2.7, 3.0), push: Vec3::new(0.0, -5.0, -60.0), wide: 9.0, by: By::Hammer, on: None });
-            (0..300).for_each(|_| app.update());
+            for tick in 0..300 {
+                let began = std::time::Instant::now();
+                app.update();
+                if tick < 90 {
+                    took.push(began.elapsed().as_secs_f32() * 1000.0);
+                }
+            }
             for at in app.world_mut().query_filtered::<&Transform, With<Piece>>().iter(app.world()) {
                 let p = at.translation;
                 all += 1;
@@ -994,6 +1002,8 @@ mod tests {
             gone.into_iter().for_each(|e| _ = app.world_mut().despawn(e));
             app.update();
         }
+        took.sort_by(f32::total_cmp);
+        println!("a tick in the first second and a half after the blow: mean {:.2} ms, one in a hundred {:.2}, longest {:.2}", took.iter().sum::<f32>() / took.len() as f32, took[took.len() * 99 / 100], took[took.len() - 1]);
         (below, all)
     }
 
@@ -1066,10 +1076,13 @@ mod tests {
     }
 
     #[test]
-    fn a_hoop_does_not_throw_the_staves_apart() {
+    fn pieces_do_not_throw_each_other_apart() {
         let (hoop, stave, ground) = (meets(true), meets(false), CollisionLayers::default());
-        assert!(!hoop.interacts_with(stave) && stave.interacts_with(stave));
-        assert!(hoop.interacts_with(ground) && stave.interacts_with(ground));
+        let heavy = CollisionLayers::new(crate::player::motion::MOVABLE, LayerMask::ALL);
+        assert!(!hoop.interacts_with(stave) && !stave.interacts_with(stave) && !hoop.interacts_with(hoop));
+        for solid in [ground, heavy] {
+            assert!(hoop.interacts_with(solid) && stave.interacts_with(solid));
+        }
     }
 
     #[test]
