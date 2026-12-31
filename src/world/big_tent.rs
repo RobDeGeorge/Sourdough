@@ -229,7 +229,7 @@ pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted:
     let floor = tent - Vec3::Y * down - Vec3::new(land.x, 0.0, land.y);
     bounce.1 = [
         Vec3::new(floor.x - HALF - 0.1, floor.y - 0.3, floor.z + DOOR - BACK - 0.1).extend(1.0),
-        Vec3::new(floor.x + HALF + 0.1, floor.y + RIDGE + 0.1, floor.z + DOOR).extend(0.0),
+        Vec3::new(floor.x + HALF + 0.1, floor.y + RIDGE + 0.1, floor.z + DOOR + 0.1).extend(0.0),
     ];
     let far = DOOR - BACK;
     let mut walls = Cloth::default();
@@ -368,8 +368,10 @@ fn look(
             && images.get(&seen).is_some_and(|now| now.size() != size)
         {
             _ = images.insert(&seen, picture(size));
-            // Or the sheet keeps the picture that is gone.
-            _ = paints.get_mut(&paint.0);
+            // Or the sheet keeps the picture that is gone. Asking for the paint is not enough, it must be written to: the opening stayed black.
+            if let Some(mut paint) = paints.get_mut(&paint.0) {
+                paint.seen = seen;
+            }
         }
         *place = Transform { translation: eye.translation + off, ..*eye };
         // The line itself, as that eye sees it: what is on this side of it is not drawn.

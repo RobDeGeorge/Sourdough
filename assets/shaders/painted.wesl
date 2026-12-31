@@ -2632,7 +2632,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 fill *= mix(gets.x, gets.y, turned * turned);
             }
             // The cloth of the tent's hall hands its lanterns' light on, from everywhere about the same.
-            if in_hall(p) { fill = vec3<f32>(1.0, 0.66, 0.36) * HALL_BACK * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left; }
+            // Less of it up in the roof and at the far end.
+            if in_hall(p) {
+                let at = (p + vec3<f32>(air.origin.x, 0.0, air.origin.z) - air.tent[0].xyz) / max(air.tent[1].xyz - air.tent[0].xyz, vec3<f32>(0.01));
+                let aside = abs(at.x * 2.0 - 1.0);
+                let lit = (1.0 - 0.45 * at.y * at.y) * mix(0.55, 1.0, smoothstep(0.0, 0.8, at.z)) * (1.0 - 0.35 * aside * aside);
+                fill = vec3<f32>(1.0, 0.72, 0.45) * HALL_BACK * 0.55 * lit * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
+            }
             // And what falls in at the open hatch, straight down for the most part.
             let up = -from_hatch(p);
             let d2 = max(dot(up, up), 0.15);
