@@ -1,9 +1,10 @@
 # Walks through the world without drawing it, for unfinished work (branches walks/...), on many machines at once.
+# Branches pics/...: still pictures of the places in .github/pics.json, drawn by the processor. For looks only, never for speed.
 # On main only the island's land is made, and kept for all branches. No secrets, nothing is published.
 name: walks
 on:
   push:
-    branches: [main, "walks/**"]
+    branches: [main, "walks/**", "pics/**"]
 permissions:
   contents: read
 concurrency:
@@ -86,6 +87,7 @@ jobs:
 
   walk:
     needs: [land, program]
+    if: startsWith(github.ref, 'refs/heads/walks/')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -147,12 +149,16 @@ jobs:
         with: { pattern: "sieved-*", path: all, merge-multiple: true }
       - run: python3 -B .github/walks.py sum all 8   # as many parts as `sieve` has
 
-  # A trial: is a processor good enough to draw still pictures, for shapes and menus only? Never for speed. Fails nothing.
-  look:
+  # A processor draws a picture in well under a minute, once the world is loaded (five minutes). So many machines, a few pictures each.
+  pics:
     needs: [land, program]
+    if: startsWith(github.ref, 'refs/heads/pics/')
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    continue-on-error: true
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -164,22 +170,7 @@ jobs:
           fail-on-cache-miss: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: program, path: built }
-      - shell: bash
-        run: |
-          set +e
-          chmod +x built/mindtide; mkdir -p shots home
-          python3 - <<'P'
-          import json
-          views = json.load(open("tests/views/island_cove_camp.json"))
-          json.dump([v for v in views if v["name"] in ("3-front-day", "4-side-day")], open("two.json", "w"))
-          P
-          began=$SECONDS
-          env BEVY_ASSET_ROOT="$PWD" MINDTIDE_AREA=island_cove MINDTIDE_PHOTOS=two.json MINDTIDE_SHOTS=shots MINDTIDE_SERVER=http://127.0.0.1:9 \
-            NO_COLOR=1 RUST_LOG=warn,bevy_render=info XDG_CACHE_HOME="$PWD/home" XDG_CONFIG_HOME="$PWD/home" XDG_STATE_HOME="$PWD/home" \
-            timeout 1080 xvfb-run -a -s '-screen 0 1280x720x24' built/mindtide > look.txt 2>&1
-          code=$?
-          echo "::notice::two pictures: ended with $code after $((SECONDS - began)) s, $(find shots -type f | wc -l) files; $(grep -o -m1 'AdapterInfo.*' look.txt | cut -c1-200)"
-          tail -n 40 look.txt
+      - run: chmod +x built/mindtide && python3 -B .github/walks.py pics built/mindtide ${{ matrix.part }} ${{ strategy.job-total }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: pictures, path: "shots\nlook.txt", retention-days: 5 }
+        with: { name: "drawn-${{ matrix.part }}", path: "drawn\nwalked/*.log", retention-days: 5 }

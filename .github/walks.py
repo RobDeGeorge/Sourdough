@@ -4,6 +4,7 @@
     walks.py list                             what would be walked, a line each
     walks.py walk <program> <part> <parts>    this machine's share
     walks.py sieve <program> <part> <parts>   its share of the squares of the whole island: does anybody fall through? src/sieve.rs
+    walks.py pics <program> <part> <parts>    its share of the pictures in .github/pics.json, drawn by the processor
     walks.py sum <folder> <parts>             what all shares together said: every stretch there, and somebody on land at all
 
 Every route the full check takes: the cove's, and the island's where the game opens on it; one that `needs` a switch waits
@@ -95,6 +96,30 @@ def sieve(program, lot):
     return judge(f"squares {first} to {end}", code, said, took, good, "FELL|HOLE|SIEVE")
 
 
+def pics(program, part, parts):
+    """{"area": …, "env": {"MINDTIDE_ON": …}, "views": [{"name", "pos", "target", "hour"}, …]}; all of them in one world."""
+    asked = json.load(open(".github/pics.json"))
+    mine = asked["views"][part::parts]
+    if not mine:
+        return True
+    os.makedirs("drawn")
+    json.dump(mine, open("walked/views.json", "w"))
+    env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"} | {k: str(v) for k, v in asked.get("env", {}).items() if k.startswith("MINDTIDE_")}
+    home = os.path.abspath("walked/home")
+    env |= {"BEVY_ASSET_ROOT": os.getcwd(), "MINDTIDE_AREA": asked.get("area", "island_cove"), "MINDTIDE_PHOTOS": "walked/views.json", "MINDTIDE_SHOTS": "drawn",
+            "MINDTIDE_SERVER": "http://127.0.0.1:9", "NO_COLOR": "1", "RUST_LOG": "warn", "XDG_CACHE_HOME": home, "XDG_CONFIG_HOME": home, "XDG_STATE_HOME": home}
+    began, log = time.time(), "walked/pics.log"
+    with open(log, "w") as out:
+        try:
+            code = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1280x720x24", program], env=env, stdout=out, stderr=subprocess.STDOUT, timeout=3600).returncode
+        except subprocess.TimeoutExpired:
+            code = "stopped after an hour"
+    there = {os.path.splitext(f)[0] for _, _, fs in os.walk("drawn") for f in fs if f.endswith((".png", ".jpg"))}
+    missing = [v["name"] for v in mine if v["name"] not in there]
+    said = open(log, errors="replace").read()
+    return judge(f"pictures {part + 1} of {parts}", code, said + (f"\nFAIL missing: {', '.join(missing)}" if missing else ""), time.time() - began, code == 0 and not missing and WRONG not in said, "FAIL")
+
+
 def stretches(parts):
     lots = parts * AT_ONCE
     cuts = [SQUARES * k // lots for k in range(lots + 1)]
@@ -121,6 +146,9 @@ def main():
     if sys.argv[1:2] == ["sum"]:
         return add_up(sys.argv[2], int(sys.argv[3]))
     how, program, part, parts = sys.argv[1], os.path.abspath(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+    if how == "pics":
+        os.makedirs("walked")
+        sys.exit(not pics(program, part, parts))
     if how == "sieve":
         if not os.path.exists("src/sieve.rs") or "MINDTIDE_SIEVE_TO" not in open("src/sieve.rs").read():
             return note("warning", "NOT walked: this version cannot go over a part of the island, src/sieve.rs is missing or older")
