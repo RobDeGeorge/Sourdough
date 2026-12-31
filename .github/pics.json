@@ -1,0 +1,158 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "sailor-1-first",
+   "hour": 11,
+   "pos": [
+    0.45,
+    1.55,
+    -1.15
+   ],
+   "target": [
+    0,
+    1.22,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "sailor-2-four",
+   "hour": 11,
+   "pos": [
+    1.8,
+    1.65,
+    -3.6
+   ],
+   "target": [
+    0,
+    1.0,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "sailor-3-six",
+   "hour": 11,
+   "pos": [
+    2.6,
+    1.65,
+    -5.3
+   ],
+   "target": [
+    0,
+    1.0,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "sailor-4-twelve",
+   "hour": 11,
+   "pos": [
+    5.3,
+    1.8,
+    -10.8
+   ],
+   "target": [
+    0,
+    1.0,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "mara-1-first",
+   "hour": 11,
+   "pos": [
+    0.45,
+    1.55,
+    -1.15
+   ],
+   "target": [
+    0,
+    1.22,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "mara-2-four",
+   "hour": 11,
+   "pos": [
+    1.8,
+    1.65,
+    -3.6
+   ],
+   "target": [
+    0,
+    1.0,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "mara-3-six",
+   "hour": 11,
+   "pos": [
+    2.6,
+    1.65,
+    -5.3
+   ],
+   "target": [
+    0,
+    1.0,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "mara-4-twelve",
+   "hour": 11,
+   "pos": [
+    5.3,
+    1.8,
+    -10.8
+   ],
+   "target": [
+    0,
+    1.0,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  }
+ ],
+ "as": "spots"
+}
