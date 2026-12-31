@@ -8,6 +8,7 @@ where one sits are empties `Sit_<row>_<place>`; from there one looks along +x.""
 import math, pathlib, sys
 import bpy
 import numpy as np
+from mathutils import Vector, noise
 
 words = sys.argv[sys.argv.index("--") + 1:]
 OUT, LOOK = pathlib.Path(words[0]).resolve(), "look" in words
@@ -29,9 +30,9 @@ def paint(name, rgb, rough=0.8, metal=0.0, glow=0.0):
         if glow: b.inputs["Emission Color"].default_value = (*rgb, 1); b.inputs["Emission Strength"].default_value = glow
         paints[name] = m
     return paints[name]
-ROCK = paint("Cinema_Rock", (.20, .18, .16), .95); WALL = paint("Cinema_Wall", (.085, .022, .026), .95); CARPET = paint("Cinema_Carpet", (.10, .018, .024), 1)
-VELVET = paint("Cinema_Velvet", (.24, .020, .028), .85); WOOD = paint("Cinema_Wood", (.10, .050, .024), .5); BRASS = paint("Cinema_Brass", (.62, .42, .17), .35, 1)
-DARK = paint("Cinema_Dark", (.012, .012, .014), .7); SCREEN = paint("Cinema_Screen", (.62, .70, .82), .9, 0, 1.6); LAMP = paint("Cinema_Lamp", (1.0, .62, .28), .5, 0, 9.0)
+ROCK = paint("Cinema_Rock", (.36, .31, .26), .95); WALL = paint("Cinema_Wall", (.17, .045, .045), .95); CARPET = paint("Cinema_Carpet", (.17, .030, .036), 1)
+VELVET = paint("Cinema_Velvet", (.34, .028, .036), .85); WOOD = paint("Cinema_Wood", (.11, .048, .022), .65); BRASS = paint("Cinema_Brass", (.62, .42, .17), .35, 1)
+DARK = paint("Cinema_Dark", (.012, .012, .014), .7); SCREEN = paint("Cinema_Screen", (.62, .70, .82), .9, 0, 1.1); COVE = paint("Cinema_Cove", (1.0, .58, .26), .5, 0, 7.0); LAMP = paint("Cinema_Lamp", (1.0, .62, .28), .5, 0, 38.0)
 
 
 class Part:
@@ -71,9 +72,25 @@ class Part:
 shell = Part("Cinema_Shell")
 def slab(lo, hi, mat): shell.box(lo, hi, mat)
 T = .25
-slab((-PASS_W, -.3, -T), (PASS_W, Y0 + .01, 0), CARPET)
-for s in (-1, 1): slab((min(s * PASS_W, s * (PASS_W + T)), 0, -T), (max(s * PASS_W, s * (PASS_W + T)), Y0, PASS_H + T), ROCK)
-slab((-PASS_W, 0, PASS_H), (PASS_W, Y0, PASS_H + T), ROCK)
+slab((-PASS_W - .3, -.3, -T), (PASS_W + .3, Y0 + .01, 0), ROCK); slab((-.62, -.1, 0), (.62, Y0 + .3, .018), CARPET)
+def hewn(p, n):
+    """How far the rock stands back from the smooth vault: beds of stone, one a little before the other, and the blows of a pick."""
+    bed = p.z * 3.1 + .35 * noise.noise(Vector((p.x * .5, p.y * .45, 3)))
+    ledge = noise.noise(Vector((math.floor(bed) * 7.7, p.y * .35, 1.5))) * .10
+    crack = -.05 * math.exp(-((bed - round(bed)) / .07) ** 2)
+    return ledge + crack + .05 * noise.noise(p * 1.6) + .030 * noise.noise(p * 5.0) + .014 * noise.noise(p * 13.0)
+def vault():
+    """Walls and ceiling in one: upright, then round; never nearer than PASS_W to the middle."""
+    line = [(-PASS_W - .10, z) for z in np.linspace(-.05, 1.75, 25)]
+    line += [(-(PASS_W + .10) * math.cos(a), 1.75 + (PASS_H - 1.75 + .12) * math.sin(a)) for a in np.linspace(0, math.pi, 31)[1:-1]]
+    line += [(PASS_W + .10, z) for z in np.linspace(1.75, -.05, 25)]
+    ys = np.linspace(0, Y0 - .01, 84); v = []
+    for y in ys:
+        for x, z in line:
+            out = Vector((x, 0, max(z - 1.75, 0) * 1.6)).normalized(); p = Vector((x, y, z)); fade = min(1, (Y0 - y) / .4)
+            v.append(tuple(p + out * max(hewn(p, out), -.09) * fade))
+    k = len(line); shell.quads(v, [(j * k + i, (j + 1) * k + i, (j + 1) * k + i + 1, j * k + i + 1) for j in range(len(ys) - 1) for i in range(k - 1)], ROCK, True)
+vault()
 steps = [(X0, 0.0)] + ROWS[1:] + [(X1, None)]
 for (a, z), (b, _) in zip(steps, steps[1:]): slab((a, Y0, z - .25), (b, Y1, z), CARPET)
 for x, z in ROWS[1:]: slab((x - .035, Y0, z), (x + .006, Y1, z + .206), BRASS)   # a rail along each step
@@ -83,7 +100,9 @@ slab((PASS_W, Y0 - T, LOW - .3), (X1, Y0, TOP), WALL); slab((X0, Y0 - T, LOW - .
 slab((X0, Y0, TOP), (X1, Y1, TOP + T), DARK)
 for x in np.linspace(1.2, 12.4, 5): slab((x - .11, Y0, TOP - .32), (x + .11, Y1, TOP), WOOD)          # beams
 for y0, y1 in ((Y0, Y0 + .05), (Y1 - .05, Y1)):                                                       # wainscot and rail
-    for a, b in (((PASS_W + .12) if y0 == Y0 else X0, 11.4),): slab((a, y0, LOW), (b, y1, 1.0), WOOD); slab((a, y0 - .0, 1.0), (b, y1 + (.03 if y0 == Y0 else 0), 1.05), BRASS)
+    a, b, s = (PASS_W + .32) if y0 == Y0 else X0, 11.4, 1 if y0 == Y0 else -1; wall = Y0 if s > 0 else Y1
+    slab((a, y0, LOW), (b, y1, 1.0), WOOD); slab((a, min(wall, wall + s * .08), 1.0), (b, max(wall, wall + s * .08), 1.05), BRASS)
+    for x in np.arange(a + .06, b - .5, .92): slab((x, min(wall + s * .05, wall + s * .075), LOW), (x + .10, max(wall + s * .05, wall + s * .075), 1.0), WOOD)
 shell.done()
 
 # ---- curtains ----
@@ -134,13 +153,13 @@ for x, y, z, s in spots:
     bulbs.cushion((x, y + s * .12, z + .10), (.13, .12, .20), LAMP, 0, 2.6, 8)
 for y in (1.6, 4.6):
     for s in (-1, 1): lamps.box((min(s * .9, s * .86), y - .06, 1.75), (max(s * .9, s * .86), y + .06, 1.95), BRASS); bulbs.cushion((s * .82, y, 1.92), (.09, .10, .16), LAMP, 0, 2.6, 8)
+for x in np.linspace(1.2, 12.4, 5)[:4]: bulbs.box((x + .13, Y0 + .6, TOP - .30), (x + .17, Y1 - .6, TOP - .26), COVE)
 lamps.done(); bulbs.done()
 
 tris = {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in scene.objects if o.type == "MESH"}
 print("PART", tris, "ALL", sum(tris.values()), "seats", n)
 bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "cinema.blend")); bpy.ops.export_scene.gltf(filepath=str(OUT / "cinema.glb"), export_format="GLB", export_apply=True)
 if LOOK:
-    from mathutils import Vector
     scene.render.engine = "CYCLES"; scene.cycles.device = "CPU"; scene.cycles.samples = 48; scene.cycles.use_denoising = True; scene.cycles.max_bounces = 5
     scene.render.threads_mode = "FIXED"; scene.render.threads = 4; scene.render.resolution_x, scene.render.resolution_y = 960, 540
     w = bpy.data.worlds.new("w"); scene.world = w; w.use_nodes = True; w.node_tree.nodes["Background"].inputs[0].default_value = (.4, .5, .7, 1)
