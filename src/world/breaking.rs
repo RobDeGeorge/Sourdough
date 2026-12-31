@@ -724,8 +724,8 @@ fn mend(mut commands: Commands, mut asked: MessageReader<ToGame>, broken: Query<
 
 fn smash(mut asked: MessageReader<ToGame>, camera: Single<&Transform, With<PlayerCamera>>, mut blows: MessageWriter<Blow>) {
     for ask in asked.read() {
-        if let ToGame::Break { within } = ask {
-            blows.write(Blow { at: camera.translation, push: camera.forward() * 60.0, wide: *within, by: By::Hammer, on: None });
+        if let ToGame::Break { within, push } = ask {
+            blows.write(Blow { at: camera.translation, push: camera.forward() * push.unwrap_or(60.0), wide: *within, by: By::Hammer, on: None });
         }
     }
 }
