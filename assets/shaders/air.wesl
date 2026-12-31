@@ -208,7 +208,10 @@ fn in_hall(drawn: vec3<f32>) -> vec2<f32> {
     let at = vec2<f32>(off.x * turn.x - off.z * turn.y, off.x * turn.y + off.z * turn.x);
     // Walls stand on three sides; only through the front does one see it end, so there it ends softly.
     if at.x < -air.hall[1].x - 0.1 || abs(at.y) > air.hall[1].y + 0.1 { return vec2<f32>(0.0); }
-    return vec2<f32>(1.0 - smoothstep(-0.9, 0.3, at.x - air.hall[1].x), clamp(at.x / air.hall[1].x * 0.5 + 0.5, 0.0, 1.0));
+    // Its light reaches two steps out of the door, and only as wide as that is.
+    let out = at.x - air.hall[1].x;
+    let beside = select(1.0, 1.0 - smoothstep(1.3, 2.2, abs(at.y)), out > 0.3);
+    return vec2<f32>((1.0 - smoothstep(-0.9, 1.8, out)) * beside, clamp(at.x / air.hall[1].x * 0.5 + 0.5, 0.0, 1.0));
 }
 
 // How far the rain gets there: 0 well under a roof, 1 in the open. It blows in a little way at the edge.
