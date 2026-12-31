@@ -1,6 +1,6 @@
 //! Robots to practise on (note 62): the Stoker, the owner's choice on the dashboard. They stand, look at whoever comes
 //! near, stagger when `Struck`, lose what is hit too often, go down when the furnace in the ribs goes out, and after a
-//! while put themselves together again. They do not hit back. The model is `assets/things/robot.glb`: every part has its
+//! while put themselves together again. Whoever strikes one is shot at: `robots/shoots.rs`. The model is `assets/things/robot.glb`: every part has its
 //! origin in the joint it turns on, and a plainer twin called `_Far`.
 //!
 //! What is fast is moved by `pose`: every part turns a little on its joint like something on a spring. What has come off
@@ -26,6 +26,8 @@ use crate::player::PlayerCamera;
 use crate::player::motion::LOOSE;
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
+
+mod shoots;
 
 const MODEL: &str = "things/robot.glb";
 /// Where three of them stand, by the smithy: in a row across this place, so far apart. The others have bays in the laboratory.
@@ -124,7 +126,8 @@ pub struct RobotsPlugin;
 
 impl Plugin for RobotsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Bays>()
+        app.add_plugins(shoots::plugin)
+            .init_resource::<Bays>()
             .init_resource::<Practice>()
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands, mut bays: ResMut<Bays>| {
                 commands.remove_resource::<Coming>();
@@ -153,9 +156,24 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     }
 }
 
-fn find_bays(mut bays: ResMut<Bays>, new: Query<(Entity, &Name), Added<Name>>) {
-    for (bay, _) in new.iter().filter(|(_, name)| name.strip_prefix("Robot_").is_some_and(|n| n.parse::<u8>().is_ok())) {
+const MIDDLE_BAY: &str = "Robot_3";
+/// Lumens; little, so that one sees what they are and not that there is a lamp.
+const BAYS_SHINE: f32 = 12_000.0;
+
+fn find_bays(mut commands: Commands, mut bays: ResMut<Bays>, new: Query<(Entity, &Name), Added<Name>>) {
+    for (bay, name) in new.iter().filter(|(_, name)| name.strip_prefix("Robot_").is_some_and(|n| n.parse::<u8>().is_ok())) {
         bays.0.push(bay);
+        // The tubes of the bays shine on whoever stands in them: one light for all five, before the middle one.
+        if name.as_str() == MIDDLE_BAY {
+            commands.spawn((
+                Name::new("Robot_Bays_Light"),
+                Switch::new("bay_light"),
+                PointLight { color: Color::linear_rgb(0.55, 0.88, 1.0), intensity: BAYS_SHINE, range: 5.0, radius: 0.0, shadow_maps_enabled: false, ..default() },
+                Transform::from_xyz(0.0, 2.0, -2.2),
+                Visibility::default(),
+                ChildOf(bay),
+            ));
+        }
     }
 }
 
@@ -204,6 +222,7 @@ pub(super) struct Robot {
     own: u32,
     /// Its head is on the way to somewhere else.
     turns: bool,
+    fight: shoots::Fight,
 }
 
 impl Robot {
@@ -394,6 +413,7 @@ fn stand(
             shown: -1.0,
             own: *count,
             turns: false,
+            fight: default(),
         });
     }
     info!("robots: {} stand, the first at {:.1}", spots.len(), spots[0].translation);
@@ -427,6 +447,11 @@ fn lying() -> CollisionLayers {
 }
 
 impl Robot {
+    /// From the right shoulder to the hand as the model has it.
+    fn hangs(&self) -> Vec3 {
+        (self.rest[shoots::ARM[2]] - self.rest[shoots::ARM[0]]).normalize_or(Vec3::NEG_Y)
+    }
+
     fn rand(&mut self) -> f32 {
         self.own = self.own.wrapping_add(7);
         pseudo_rand(self.own.wrapping_mul(131))
@@ -496,6 +521,7 @@ fn hit(
     (mut bursts, mut ui): (MessageWriter<Burst>, MessageWriter<ToUi>),
 ) {
     let mut blows: Vec<Struck> = struck.read().copied().collect();
+    let real = blows.len();
     if let Some(what) = practice.0.take() {
         for (_, robot) in &robots {
             // As if somebody stood before it and hit it from its left.
@@ -510,7 +536,7 @@ fn hit(
             blows.push(Struck { body: robot.parts[part].body, at: robot.stands.transform_point(from), push: robot.stands.rotation * Vec3::new(0.5, 0.0, 0.85).normalize() * hard });
         }
     }
-    for blow in blows {
+    for (nth, blow) in blows.into_iter().enumerate() {
         let Ok(&Belongs { robot, part }) = whose.get(blow.body) else { continue };
         let Ok((_, mut robot)) = robots.get_mut(robot) else { continue };
         let robot = &mut *robot;
@@ -530,6 +556,10 @@ fn hit(
             Hold::Fast => {}
         }
         robot.quiet = 0.0;
+        // Those for pictures and tests make nobody angry.
+        if nth < real {
+            robot.fight.struck();
+        }
         let push = robot.stands.rotation.inverse() * blow.push;
         // It swings on its own joint, and shakes what that hangs on.
         let (mut on, mut much) = (part, 1.0);
@@ -616,7 +646,7 @@ fn step(
     let (t, dt) = (time.elapsed_secs_wrapped(), time.delta_secs());
     for mut robot in &mut robots {
         let robot = &mut *robot;
-        let busy = robot.quiet < LACKS + 8.0;
+        let busy = robot.quiet < LACKS + 8.0 || robot.fight.awake();
         let far = ear.translation.distance(robot.stands.translation);
         if far > ASLEEP && !busy {
             continue;
@@ -648,14 +678,20 @@ fn step(
         let own = robot.own as f32 % 7.0;
         let breath = (t * 0.25 * TAU + own).sin() * robot.fire;
         let (parts, looks) = (&robot.parts, robot.looks);
+        let sways = Vec3::new(breath * 0.012, looks.x * 0.2, (t * 0.11 * TAU + own).sin() * 0.012);
+        // As the chest sees it, which has turned after whoever is there.
+        let shoulder = robot.rest[shoots::ARM[0]] + robot.off;
+        let aims = robot.stands.compute_affine().inverse().transform_point3(robot.fight.aims_at()) - shoulder;
+        let aims = robot.fight.turn(robot.hangs(), Quat::from_scaled_axis(parts[CHEST].bend + sways).inverse() * aims);
         let at = pose(
             &robot.rest,
             |part| {
                 parts[part].bend
                     + match part {
-                        CHEST => Vec3::new(breath * 0.012, looks.x * 0.2, (t * 0.11 * TAU + own).sin() * 0.012),
+                        CHEST => sways,
                         HEAD => Vec3::new(looks.y, looks.x * 0.8, 0.0),
-                        9 | 12 => Vec3::new(breath * 0.02, 0.0, 0.0),
+                        9 => Vec3::new(breath * 0.02, 0.0, 0.0),
+                        12 => Vec3::new(breath * 0.02, 0.0, 0.0) + aims,
                         10 | 13 => Vec3::new(breath * -0.03, 0.0, 0.0),
                         _ => Vec3::ZERO,
                     }
@@ -821,7 +857,7 @@ mod tests {
                 Member { body: app.world_mut().spawn(body).id(), hold: Hold::Fast, hurt: 0.0, bend: Vec3::ZERO, speed: Vec3::ZERO }
             })
             .collect();
-        let whole = Robot { stands: Transform::IDENTITY, parts, joints: vec![], rest, off: Vec3::ZERO, pace: Vec3::ZERO, looks: Vec2::ZERO, quiet: 100.0, fallen: false, ember: None, shine: Entity::PLACEHOLDER, fire: 1.0, flash: 0.0, shown: -1.0, own: 1, turns: false };
+        let whole = Robot { stands: Transform::IDENTITY, parts, joints: vec![], rest, off: Vec3::ZERO, pace: Vec3::ZERO, looks: Vec2::ZERO, quiet: 100.0, fallen: false, ember: None, shine: Entity::PLACEHOLDER, fire: 1.0, flash: 0.0, shown: -1.0, own: 1, turns: false, fight: default() };
         app.world_mut().entity_mut(robot).insert(whole);
         app.update();
         (app, robot)
