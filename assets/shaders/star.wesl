@@ -19,7 +19,7 @@ struct Star {
 // Around 1. Three slow waves that never line up, at each star's own pace.
 fn flicker(t: f32, own: f32) -> f32 {
     // Those that twinkle more do it quicker too.
-    let pace = (0.7 + 0.9 * fract(own * 7.31)) * mix(1.0, 1.9, smoothstep(1.2, 4.0, star.color.w));
+    let pace = (0.7 + 0.9 * fract(own * 7.31)) * mix(1.0, 1.4, smoothstep(1.2, 4.0, star.color.w));
     let p = own * 6.2832;
     return 0.46 * sin(t * 1.27 * pace + p * 3.0) + 0.33 * sin(t * 2.93 * pace + p * 11.0) + 0.21 * sin(t * 6.1 * pace + p * 29.0);
 }

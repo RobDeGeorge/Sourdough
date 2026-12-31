@@ -331,7 +331,7 @@ fn turn_heavens(
         seen.set_if_neq(shown(now.stars > 0.01 && (rich.0 || !which.milky)));
         if let Some(mut m) = materials.get_mut(&look.0) {
             let k = now.stars * now.stars * area.tune.stars;
-            m.star.color = Vec4::new(6.0 * k, 6.3 * k, 7.2 * k, area.tune.twinkle * if rich.0 { 4.5 } else { 1.0 });
+            m.star.color = Vec4::new(6.0 * k, 6.3 * k, 7.2 * k, area.tune.twinkle * if rich.0 { 10.0 } else { 1.0 });
             m.star.clouds.x = now.weather.clouds(area.def.look.clouds);
         }
     }
