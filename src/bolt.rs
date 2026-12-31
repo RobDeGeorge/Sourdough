@@ -54,9 +54,9 @@ pub fn bolt(seed: u32, top: Vec3, foot: Vec3) -> Vec<Piece> {
     let way = jagged(&mut dice, top, foot, 7);
     let mut all: Vec<Piece> = way.windows(2).map(|p| Piece { from: p[0], to: p[1], strong: 1.0 }).collect();
     let (long, down) = (top.distance(foot), (foot - top).normalize_or(Vec3::NEG_Y));
-    for n in 0..5 + (dice.roll() * 4.0) as usize {
-        // Most of them hang from its upper half, and none reaches the ground.
-        let part = 0.08 + 0.62 * (n as f32 + dice.roll()) / 9.0;
+    for n in 0..9 + (dice.roll() * 5.0) as usize {
+        // Most of them hang from its upper half, a few small ones lower down, and none reaches the ground.
+        let part = 0.08 + 0.78 * ((n as f32 + dice.roll()) / 14.0).powf(1.2);
         let from = way[(part * (way.len() - 1) as f32) as usize];
         let out = (down + dice.way().reject_from(down) * 1.1).normalize_or(down);
         let reach = long * (0.10 + 0.20 * dice.roll()) * (1.0 - part);

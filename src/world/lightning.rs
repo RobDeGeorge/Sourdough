@@ -50,8 +50,9 @@ struct Strike {
 impl Strike {
     fn new(seed: u32, top: Vec3, near: f32) -> Self {
         let r = |n: u32| pseudo_rand(seed.wrapping_mul(31).wrapping_add(n));
-        let second = 0.07 + 0.08 * r(1);
-        let third = second + 0.09 + 0.14 * r(2);
+        // As far apart as return strokes really are, 40 to 100 ms.
+        let second = 0.05 + 0.05 * r(1);
+        let third = second + 0.05 + 0.05 * r(2);
         Self { age: 0.0, top, shines: top, near, pulses: [(0.0, 1.0), (second, 0.35 + 0.5 * r(3)), (third, if r(4) < 0.6 { 0.25 + 0.4 * r(5) } else { 0.0 })] }
     }
 
@@ -208,7 +209,9 @@ fn ribbons(pieces: &[Piece], eye: Vec3) -> Mesh {
         let (off, along) = ((a + b).length() * 0.5, b - a);
         let aside = along.cross(a + b).normalize_or_zero();
         // Some two points wide on a usual screen, however far off; a thick arm close by.
-        let wide = (0.25 + off * 0.0013) * (0.4 + 0.6 * p.strong);
+        // Thicker where it comes from the cloud than where it ends.
+        let high = ((p.from.y - bottom) / (top - bottom).max(1.0)).clamp(0.0, 1.0);
+        let wide = (0.25 + off * 0.0013) * (0.4 + 0.6 * p.strong) * (0.7 + 0.7 * high);
         let near = (DRAWN / off.max(1.0)).min(1.0);
         let start = at.len() as u32;
         for (end, side) in [(a, -1.0), (a, 1.0), (b, -1.0), (b, 1.0)] {
@@ -265,7 +268,8 @@ fn bolt_fades(mut commands: Commands, storm: Res<Storm>, bolts: Query<(Entity, &
             commands.entity(bolt).despawn();
             continue;
         };
-        let bright = it.bright(storm.soft) * 9.0;
+        // The channel goes dark long before the clouds do: a few flickers and gone, no gray thread.
+        let bright = (it.bright(storm.soft) - 0.12).max(0.0) * 10.0;
         if let Some(mut paint) = paints.get_mut(&paint.0) {
             paint.base_color = Color::linear_rgb(bright * 0.80, bright * 0.86, bright);
         }
