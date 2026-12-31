@@ -21,6 +21,20 @@
    ]
   },
   {
+   "name": "look at the table first",
+   "to": [
+    15.0,
+    35.0
+   ],
+   "expect": "reach",
+   "look": [
+    15.6,
+    7.65,
+    35.72
+   ],
+   "linger": 0.5
+  },
+  {
    "name": "take a milkshake",
    "from": [
     15.0,
