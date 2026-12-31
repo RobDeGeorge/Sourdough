@@ -71,6 +71,7 @@ mod indoors;
 mod lab;
 mod cellar;
 pub mod lamps;
+mod lightning;
 pub mod lights;
 pub mod loose;
 #[cfg(not(target_arch = "wasm32"))]
@@ -196,6 +197,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(geometry::GeometryPlugin);
         app.add_plugins(glass::GlassPlugin);
         app.add_plugins(glow::GlowPlugin);
+        app.add_plugins(lightning::LightningPlugin);
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins((over_time::OverTimePlugin, afterwards::AfterwardsPlugin));
         app.add_plugins(grass::GrassPlugin);

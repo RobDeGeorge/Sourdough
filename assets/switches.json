@@ -115,5 +115,6 @@
   "things_break": { "on": false, "reload": false, "what": "barrels, crates, buckets, glass floats, mugs and bottles break under a hard blow or a hard fall, into their own boards, hoops and shards; they are gone after two minutes, and Mend Everything on the Dev page makes all whole" },
   "trees_break": { "on": false, "reload": false, "what": "trees that are not too thick break where the ship runs into them, fall away from her and lie there; it costs her speed, by the thickness of the trunk. Redwoods and old oaks stop her, as before. Mend Everything on the Dev page, or a new start, puts them back" },
   "pictures_on_card": { "on": true, "reload": true, "what": "pictures that come with a model are kept on the graphics card only, not in main memory as well: some 770 MB less" },
-  "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" }
+  "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" },
+  "lightning": { "on": true, "reload": false, "what": "in a thunderstorm lightning strikes and thunder follows it; off, it only rains and blows hard. The Dev page can still ask for one" }
 }

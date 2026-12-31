@@ -111,11 +111,11 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/lamp_click.json"), turns: &["off"], voices: 3, level: 0.5, ship: false, lean: false, costs: 1.3, matters: 10.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/relay_click.json"), turns: &["off"], voices: 2, level: 0.6, ship: false, lean: false, costs: 1.3, matters: 10.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/lantern_wheel.json"), turns: &["off"], voices: 2, level: 0.5, ship: false, lean: false, costs: 1.3, matters: 10.0 },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_tick.json"), turns: &[], voices: 3, level: 0.25, ship: false, lean: false, costs: 1.3, matters: 10.0 },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_key.json"), turns: &["back"], voices: 3, level: 0.4, ship: false, lean: false, costs: 1.3, matters: 10.0 },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_slide.json"), turns: &["value"], voices: 3, level: 0.3, ship: false, lean: false, costs: 1.3, matters: 10.0 },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_no.json"), turns: &[], voices: 2, level: 0.35, ship: false, lean: false, costs: 1.3, matters: 10.0 },
-    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_breath.json"), turns: &["shut"], voices: 2, level: 0.3, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_tick.json"), turns: &[], voices: 3, level: 0.5, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_key.json"), turns: &["back"], voices: 3, level: 0.72, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_slide.json"), turns: &["value"], voices: 3, level: 0.6, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_no.json"), turns: &[], voices: 2, level: 0.9, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/ui_breath.json"), turns: &["shut"], voices: 2, level: 0.7, ship: false, lean: false, costs: 1.3, matters: 10.0 },
 ];
 /// How far they carry, in metres: at so many a fifth is left.
 const IRON: f32 = 45.0;
@@ -564,6 +564,10 @@ impl Bench {
             Click::Shut => ("ui_breath", 1.0, 1.0),
         };
         self.strikes(engine, what, turn, times * much);
+        // The breath alone is lost in rain; as it shuts, the game says `Back` as well.
+        if kind == Click::Open {
+            self.strikes(engine, "ui_key", 0.0, times * 0.7);
+        }
     }
 
     pub fn swing(&mut self, engine: &mut Control, fast: f32, weight: f32, times: f32) {
@@ -696,7 +700,7 @@ impl Bench {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::nature::Takes;
     use super::super::synth::{Air, Synth};
     use super::*;
@@ -1279,7 +1283,7 @@ mod tests {
     }
 
     /// As the ear weighs it: the A curve, by its four corners.
-    fn by_ear(l: &[f32]) -> f32 {
+    pub fn by_ear(l: &[f32]) -> f32 {
         let part = |hz: f32| 1.0 - (-std::f32::consts::TAU * hz / RATE as f32).exp();
         let (highs, k) = ([20.6, 20.6, 107.7, 737.9].map(part), part(12194.0));
         let (mut low, mut top) = ([0.0f32; 4], [0.0f32; 2]);
@@ -1388,6 +1392,48 @@ mod tests {
             b.swing(f32::NAN, f32::NAN, f32::NAN);
             b.ship(&Engine { power: 0.5, burn: f32::NAN, speed: f32::NAN, near: f32::NAN, way: [f32::NAN; 3], ..Default::default() }, f32::NAN);
         });
+    }
+
+    /// Note 124: the menu as the whole game plays it, volume, hush and limit, over the rain and the surf at the dock.
+    #[test]
+    fn the_menu_is_heard_over_the_rain() {
+        let render = |rain: f32, sea: f32, kind: Option<Click>| {
+            let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 2, RATE as f32), 11);
+            s.nature(Takes { rain: true, sea: true, wind: true, ..Default::default() });
+            s.benched(true);
+            s.at(0.0);
+            s.air(Air { facing: AHEAD, rain, sea, sea_way: AHEAD, wave_due: f32::INFINITY, ..Default::default() });
+            s.hush(true);
+            s.up_at_once();
+            if let Some(kind) = kind {
+                s.click(kind);
+            }
+            let all = s.ctx.start_rendering_sync();
+            all.get_channel_data(0).to_vec()
+        };
+        // The loudest hundredth of a second of it, all that is over 1200 Hz; and of all that is over 250.
+        let part = |d: &[f32], from: f32| {
+            let k = 1.0 - (-std::f32::consts::TAU * from / RATE as f32).exp();
+            let mut slow = [0.0f32; 2];
+            let high: Vec<f32> = d.iter().map(|v| slow.iter_mut().fold(*v, |x, s| { *s += (x - *s) * k; x - *s })).collect();
+            let mut parts: Vec<f32> = high.chunks(RATE / 100).map(level).collect();
+            parts.sort_by(f32::total_cmp);
+            (parts[parts.len() - 1], parts[parts.len() / 2])
+        };
+        // Not `Shut`: the game says `Back` with it, which is heard.
+        let kinds = [Click::Hover, Click::Choose, Click::Back, Click::Slide(0.5), Click::No, Click::Open];
+        for (place, rain, sea) in [("quiet", 0.0, 0.0), ("surf", 0.0, 0.5), ("rain", 1.0, 0.5)] {
+            let without = render(rain, sea, None);
+            for kind in kinds {
+                // The same rain, drop by drop, with the click in it and without: what is left is the click as it got through the limit.
+                let mut alone = render(rain, sea, Some(kind));
+                let peak = alone.iter().fold(0f32, |a, v| a.max(v.abs()));
+                alone.iter_mut().zip(&without).for_each(|(a, b)| *a -= b);
+                let [bright, all] = [1200.0, 250.0].map(|from| part(&alone, from).0 - part(&without[RATE..], from).1);
+                println!("{place:6} {kind:?}: {bright:.1} dB over the rest where it is bright, {all:.1} in all, peak {peak:.2}");
+                assert!(bright.max(all) > 3.0 && peak < 0.9, "{place}, {kind:?}: {bright} and {all}, peak {peak}");
+            }
+        }
     }
 
     /// It never comes in the way of the others: switched on and off while all goes on.
