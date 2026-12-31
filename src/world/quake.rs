@@ -17,7 +17,8 @@ use super::hearing::{GroundMap, happens};
 use super::layers::Layer;
 use super::loose::Loose;
 use super::painted::Painted;
-use super::shots::FALLS;
+use super::shots::{FALLS, Lit, Sort};
+use super::spells::OCHRE;
 use super::tiles::{Firm, Land};
 use super::water::Sea;
 use super::{Blow, By, Dust, Splash, Struck, pseudo_rand};
@@ -35,7 +36,7 @@ pub const SLAB: f32 = 1.3;
 const MANY: u32 = 7;
 const APART: f32 = 0.78;
 const NEXT: f32 = 0.055;
-const FIRST: f32 = 1.35;
+const FIRST: f32 = 1.85;
 /// Metres round a spike in which it hits.
 const WIDE: f32 = 0.8;
 /// How hard a spike hits what can break, in newton seconds: more than a barrel holds.
@@ -49,6 +50,10 @@ const FAR: f32 = 6.0;
 const SLABS: usize = 3;
 /// How far each goes on below the ground, in parts of its height.
 const ROOT: f32 = 0.6;
+/// And up to which part of its height the ground it broke through clings to it.
+const SOILED: f32 = 0.06;
+/// Corners to a ring.
+const CORNERS: usize = 7;
 
 /// Rise here: from these feet, seen from the eye along `look`, so many times as strong as a click.
 #[derive(Message, Clone, Copy)]
@@ -82,7 +87,8 @@ impl Earth {
 
     /// Sand, turf and rock of a corner that is so high, 0 at the ground and 1 at the top. What is left over is bare earth.
     fn amounts(self, high: f32) -> [f32; 3] {
-        let rock = ((high - 0.04) / 0.22).clamp(0.0, 1.0);
+        // Only a hand's breadth of the ground comes up with it: sand and earth on an upright face are drawn out into planks.
+        let rock = (high / SOILED).clamp(0.0, 1.0);
         match self {
             Self::Sand => [1.0 - rock, 0.0, rock],
             Self::Soil => [0.0, 0.0, rock],
@@ -110,50 +116,52 @@ fn skin(rings: &[Vec<Vec3>]) -> Vec<Tri> {
     all
 }
 
-/// Six corners round a place, none as far out as the next.
-fn ring(high: f32, out: f32, seed: u32) -> Vec<Vec3> {
-    (0..6u32)
+/// Corners round a place, none as far out as the next. In the rings of one seed each corner stays over the one below, or the sides
+/// between them would be twisted; `rough` is how far each still goes its own way, in the `nth` ring another than in the last.
+fn ring(high: f32, out: f32, seed: u32, nth: u32, rough: f32) -> Vec<Vec3> {
+    (0..CORNERS as u32)
         .map(|i| {
             let r = |k: u32| pseudo_rand(seed.wrapping_mul(613).wrapping_add(i * 17 + k));
-            let turn = (i as f32 + 0.55 * (r(0) - 0.5)) / 6.0 * std::f32::consts::TAU;
-            let out = out * (0.78 + 0.44 * r(1));
-            Vec3::new(turn.cos() * out, high + 0.05 * (r(2) - 0.5), turn.sin() * out)
+            let turn = (i as f32 + 0.55 * (r(0) - 0.5)) / CORNERS as f32 * std::f32::consts::TAU;
+            let out = out * (0.80 + 0.40 * r(1)) * (1.0 + rough * (pseudo_rand(seed * 97 + nth * 131 + i * 29 + 7) - 0.5));
+            let up = rough * 0.22 * (pseudo_rand(seed * 89 + nth * 57 + i * 41) - 0.5);
+            Vec3::new(turn.cos() * out, high + up, turn.sin() * out)
         })
         .collect()
 }
 
-/// A spike one metre high, and its root.
+/// A spike one metre high, and its root: broken all over, and not straight.
 fn spike(seed: u32) -> Vec<Tri> {
-    // The corners of a ring stay over those of the one below, or its sides would be twisted: the same seed, and only the size differs.
-    let mut rings: Vec<Vec<Vec3>> = [(-ROOT, 0.30), (0.0, 0.27), (0.34, 0.205), (0.68, 0.115), (1.0, 0.020)].into_iter().map(|(high, out)| ring(high, out, seed)).collect();
-    // And it is not straight.
-    for (k, one) in rings.iter_mut().enumerate() {
-        let off = Vec3::new(pseudo_rand(seed * 7 + k as u32) - 0.5, 0.0, pseudo_rand(seed * 11 + k as u32) - 0.5) * 0.09;
-        one.iter_mut().for_each(|p| *p += off);
-    }
+    const RINGS: [(f32, f32); 9] = [(-ROOT, 0.30), (0.0, 0.285), (SOILED, 0.275), (0.22, 0.25), (0.40, 0.195), (0.58, 0.165), (0.76, 0.10), (0.90, 0.062), (1.0, 0.018)];
+    let rings: Vec<Vec<Vec3>> = (0u32..)
+        .zip(RINGS)
+        .map(|(k, (high, out))| {
+            let above = high > SOILED;
+            let off = Vec3::new(pseudo_rand(seed * 7 + k) - 0.5, 0.0, pseudo_rand(seed * 11 + k) - 0.5) * if above { 0.075 } else { 0.03 };
+            ring(high, out, seed, k, if above { 0.34 } else { 0.0 }).into_iter().map(|p| p + off).collect()
+        })
+        .collect();
     skin(&rings)
 }
 
 const COLUMNS: u32 = 5;
 
-/// The columns of a slab, one wide (x) and one high, each its rings.
+/// The columns of a slab, one wide (x) and one high, each its rings. They lean, stand before and behind each other and break off at
+/// different heights, but never so that one could not stand up there, and they reach into each other: no light comes through.
 fn columns() -> Vec<Vec<Vec<Vec3>>> {
+    const RINGS: [(f32, f32); 9] = [(-ROOT, 1.0), (0.0, 1.0), (SOILED, 0.98), (0.24, 1.0), (0.46, 0.93), (0.68, 0.95), (0.86, 0.90), (0.95, 0.82), (1.0, 0.64)];
     (0..COLUMNS)
         .map(|c| {
             let r = |k: u32| pseudo_rand(c * 71 + k + 900);
             let middle = (c as f32 + 0.5) / COLUMNS as f32 - 0.5;
-            // High in the middle, lower at the ends, and never so uneven that one could not stand on it.
-            let high = 1.0 - 0.45 * middle * middle * 4.0 * 0.4 - 0.10 * r(0);
-            [-ROOT, 0.0, 0.45, 0.8, 1.0]
-                .into_iter()
-                .enumerate()
-                .map(|(k, up)| {
-                    let thin = 1.0 - 0.07 * k as f32;
-                    let mut one = ring(up * if up > 0.0 { high } else { 1.0 }, 1.0, c * 5 + 40);
-                    for p in &mut one {
-                        *p = Vec3::new(middle + p.x * 0.128 * thin.max(0.8), p.y, p.z * 0.135 * thin + 0.03 * (r(1) - 0.5));
-                    }
-                    one
+            let high = 1.0 - 0.20 * (2.0 * middle).powi(2) - 0.16 * r(0);
+            let leans = Vec3::new(0.03 * (r(2) - 0.5), 0.0, 0.16 * (r(3) - 0.5));
+            let stands = Vec3::new(middle, 0.0, 0.13 * (r(1) - 0.5));
+            (0u32..)
+                .zip(RINGS)
+                .map(|(k, (up, thin))| {
+                    let one = ring(if up > 0.0 { up * high } else { up }, 1.0, c * 5 + 40, k, if up > SOILED { 0.26 } else { 0.0 });
+                    one.into_iter().map(|p| Vec3::new(p.x * 0.165 * thin, p.y, p.z * 0.15 * thin) + stands + leans * up.max(0.0)).collect()
                 })
                 .collect()
         })
@@ -174,13 +182,37 @@ pub fn large(much: f32) -> Vec3 {
 }
 
 /// A clod of earth, one across.
-fn clod() -> Vec<Tri> {
-    let rings = [ring(-0.35, 0.28, 5), ring(-0.05, 0.5, 5), ring(0.30, 0.30, 5)];
+fn clod(seed: u32) -> Vec<Tri> {
+    let rings = [ring(-0.35, 0.28, seed, 0, 0.0), ring(-0.05, 0.5, seed, 0, 0.0), ring(0.30, 0.30, seed, 0, 0.0)];
     let mut all = skin(&rings);
     let low = &rings[0];
     let middle = low.iter().sum::<Vec3>() / low.len() as f32;
     all.extend((0..low.len()).map(|i| [middle, low[i], low[(i + 1) % low.len()]]));
     all
+}
+
+/// The ground it has torn open: clods that lie round a spike one metre high.
+fn heap(seed: u32) -> Vec<Tri> {
+    const LUMPS: u32 = 12;
+    (0..LUMPS)
+        .flat_map(|i| {
+            let r = |k: u32| pseudo_rand(seed * 311 + i * 19 + k);
+            let turn = (i as f32 + 0.8 * (r(0) - 0.5)) / LUMPS as f32 * std::f32::consts::TAU;
+            let (out, size) = (0.29 + 0.22 * r(1), 0.13 + 0.22 * r(2).powf(1.5));
+            let at = Vec3::new(turn.cos() * out, 0.01 + 0.04 * r(3), turn.sin() * out);
+            clod(i + seed * 3).into_iter().map(move |t| t.map(|p| p * Vec3::new(size, size * 0.7, size) + at))
+        })
+        .collect()
+}
+
+/// The same along a slab one wide.
+fn long_heap() -> Vec<Tri> {
+    (0..COLUMNS)
+        .flat_map(|c| {
+            let at = Vec3::X * ((c as f32 + 0.5) / COLUMNS as f32 - 0.5);
+            heap(c + 1).into_iter().map(move |t| t.map(|p| p * Vec3::new(0.40, 0.55, 0.52) + at))
+        })
+        .collect()
 }
 
 /// With its cut faces, and the same kinds of numbers to a corner as the land has: so the card draws both alike.
@@ -199,24 +231,28 @@ fn mesh(tris: &[Tri], paint: impl Fn(f32) -> [f32; 3]) -> Mesh {
 
 const SHAPES: u32 = 3;
 
-/// All it is drawn with, made once: for each kind of ground three spikes, a slab and a clod.
+/// All it is drawn with, made once: for each kind of ground three spikes, a slab, what they tear open, and a clod.
 #[derive(Resource)]
 pub struct Rocks {
     spikes: Vec<[Handle<Mesh>; SHAPES as usize]>,
     slabs: Vec<Handle<Mesh>>,
+    heaps: Vec<[Handle<Mesh>; SHAPES as usize]>,
+    long_heaps: Vec<Handle<Mesh>>,
     pub clods: Vec<Handle<Mesh>>,
     pub paint: Handle<Painted>,
 }
 
 fn prepare(mut commands: Commands, land: Res<Land>, mut meshes: ResMut<Assets<Mesh>>) {
     let slab: Vec<Tri> = columns().iter().flat_map(|c| skin(c)).collect();
-    let (mut spikes, mut slabs, mut clods) = (vec![], vec![], vec![]);
+    let (mut spikes, mut slabs, mut heaps, mut long_heaps, mut clods) = (vec![], vec![], vec![], vec![], vec![]);
     for earth in Earth::ALL {
         spikes.push(std::array::from_fn(|k| meshes.add(mesh(&spike(k as u32 + 1), |high| earth.amounts(high)))));
         slabs.push(meshes.add(mesh(&slab, |high| earth.amounts(high))));
-        clods.push(meshes.add(mesh(&clod(), |_| earth.amounts(0.0))));
+        clods.push(meshes.add(mesh(&clod(5), |_| earth.amounts(0.0))));
+        heaps.push(std::array::from_fn(|k| meshes.add(mesh(&heap(k as u32 + 1), |_| earth.amounts(0.0)))));
+        long_heaps.push(meshes.add(mesh(&long_heap(), |_| earth.amounts(0.0))));
     }
-    commands.insert_resource(Rocks { spikes, slabs, clods, paint: land.paint.clone() });
+    commands.insert_resource(Rocks { spikes, slabs, heaps, long_heaps, clods, paint: land.paint.clone() });
 }
 
 /// Rock that has come up: how long ago, how far it still is below its place, and what one bumps into meanwhile.
@@ -325,6 +361,38 @@ fn scatter(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut
     }
 }
 
+/// What breaks out glows for a moment: by night one saw neither spikes nor slab come. It is the lamp there is for a flash (`shots.rs`),
+/// so nothing is added to what is drawn; only the last one glows, and the light runs along with the row.
+#[derive(Component)]
+struct Glows {
+    t: f32,
+    lumens: f32,
+}
+
+/// Seconds until it is dark again.
+const GLOWS: f32 = 0.7;
+
+impl Glows {
+    fn now(&self) -> f32 {
+        self.lumens * (1.0 - self.t / GLOWS).clamp(0.0, 1.0).powi(2)
+    }
+}
+
+fn glow(commands: &mut Commands, before: &Query<Entity, With<Glows>>, at: Vec3, lumens: f32) {
+    before.iter().for_each(|old| commands.entity(old).try_despawn());
+    commands.spawn((InArea, Name::new("Earth_Glow"), Glows { t: 0.0, lumens }, Lit { sort: Sort::Muzzle, colour: OCHRE, lumens }, Transform::from_translation(at), Visibility::default()));
+}
+
+fn fade(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut Glows, &mut Lit)>) {
+    for (one, mut glows, mut lit) in &mut all {
+        glows.t += time.delta_secs();
+        lit.lumens = glows.now();
+        if glows.t >= GLOWS {
+            commands.entity(one).try_despawn();
+        }
+    }
+}
+
 /// A row under way.
 struct Row {
     at: Vec3,
@@ -400,6 +468,7 @@ fn rise(
     mut things: Query<(&ComputedMass, &mut LinearVelocity, &mut AngularVelocity), Without<RigidBodyDisabled>>,
     mut risen: Query<&mut Risen>,
     mut rows: Local<Vec<Row>>,
+    glowing: Query<Entity, With<Glows>>,
     (mut harms, mut blows, mut struck, mut shoved, mut dusts, mut wet, mut ui, mut jars): Tells,
 ) {
     let (me, motion) = *player;
@@ -468,13 +537,17 @@ fn rise(
         slabs.into_iter().take(over).for_each(|mut old| old.t = old.rises + old.stays);
         let solid = commands.spawn(((InArea, Layer::Things), Solid, Name::new("Earth_Slab"), RigidBody::Static, slab(stands.scale), stands.with_scale(Vec3::ONE))).id();
         let times = (0.22, feel.get("spells.earth_wall", 10.0), 1.3);
-        show(&mut commands, &rocks, rocks.slabs[earth as usize].clone(), stands, Vec3::Y, times, Some(solid), true);
+        show(&mut commands, &rocks, rocks.slabs[earth as usize].clone(), stands, Vec3::Y, times, Some(solid), true, 1.0);
+        // The torn ground goes with it, and lies as high for a tall slab as for a low one.
+        let torn = stands.with_translation(at.with_y(at.y.min(low + 0.12))).with_scale(Vec3::new(wide, 1.3, wide));
+        show(&mut commands, &rocks, rocks.long_heaps[earth as usize].clone(), torn, Vec3::Y, times, None, false, 0.3);
         hits(&mut commands, at, wide * 0.5, way, 0.8, &mut default());
         for k in 0..6u32 {
             clods(&mut commands, &rocks, at + side * wide * (k as f32 / 5.0 - 0.5), way, earth, 1, motion.pos.x.to_bits().wrapping_add(k * 31));
         }
         dusts.write(Dust { at, push: Vec3::Y * 1.0, wide, puffs: 9 });
         jars.write(Jar { at, much: 0.55 * quake.much, reach: 6.0 });
+        glow(&mut commands, &glowing, at - way * 1.0 + Vec3::Y * 0.5, 60_000.0);
         ui.write(happens(&camera, "earth_wall", before(at, way), 0.5 * quake.much, 18.0));
     }
 
@@ -511,12 +584,16 @@ fn rise(
             let solid = hull.map(|hull| commands.spawn(((InArea, Layer::Things), Solid, Name::new("Earth_Spike"), RigidBody::Static, hull, stands.with_scale(Vec3::ONE))).id());
             // The first to come is the first to go.
             let times = (0.13, feel.get("spells.earth_stays", 3.0), 0.8);
-            show(&mut commands, &rocks, rocks.spikes[earth as usize][shape].clone(), stands, turn * Vec3::Y, times, solid, false);
+            show(&mut commands, &rocks, rocks.spikes[earth as usize][shape].clone(), stands, turn * Vec3::Y, times, solid, false, 1.0);
+            let torn = Transform::from_translation(at).with_rotation(Quat::from_rotation_y(r(5) * 6.3)).with_scale(Vec3::splat(stands.scale.x));
+            show(&mut commands, &rocks, rocks.heaps[earth as usize][shape].clone(), torn, Vec3::Y, times, None, false, 0.3);
             hits(&mut commands, at, WIDE, row.way, row.much, &mut row.hit);
             clods(&mut commands, &rocks, at, row.way, earth, 3, at.x.to_bits().wrapping_add(row.nth * 57));
             dusts.write(Dust { at: at + Vec3::Y * 0.1, push: Vec3::Y * 1.3 + row.way * 0.8, wide: 0.5, puffs: 3 });
             // Seven of them, so each only a little: together they are felt as the ground that breaks open.
             jars.write(Jar { at, much: 0.22 + 0.10 * k, reach: 4.0 });
+            // From the side of whoever casts it, or one saw only its edge.
+            glow(&mut commands, &glowing, at - row.way * 0.55 + Vec3::Y * 0.55, 40_000.0);
             ui.write(happens(&camera, "earth_spike", over(at, size), 0.4 + 0.5 * k, 25.0));
             row.nth += 1;
             if row.nth >= MANY {
@@ -547,9 +624,10 @@ fn dull(at: Vec3, around: &Around, camera: &Transform, (dusts, wet, ui): (&mut M
     ui.write(happens(camera, "earth_dull", at, 0.6, 18.0));
 }
 
+/// `high`: how much of a metre there is of it before it is made larger or smaller, so that it begins just below the ground.
 #[allow(clippy::too_many_arguments)]
-fn show(commands: &mut Commands, rocks: &Rocks, shape: Handle<Mesh>, stands: Transform, up: Vec3, (rises, stays, sinks): (f32, f32, f32), solid: Option<Entity>, slab: bool) {
-    let deep = stands.scale.y * 1.06;
+fn show(commands: &mut Commands, rocks: &Rocks, shape: Handle<Mesh>, stands: Transform, up: Vec3, (rises, stays, sinks): (f32, f32, f32), solid: Option<Entity>, slab: bool, high: f32) {
+    let deep = stands.scale.y * high * 1.06;
     let low = stands.with_translation(stands.translation - up * deep);
     commands.spawn(((InArea, Layer::Things), Name::new("Earth_Rock"), Risen { t: 0.0, rises, stays, sinks, up, deep, low: deep, solid, slab }, Mesh3d(shape), MeshMaterial3d(rocks.paint.clone()), low));
 }
@@ -579,7 +657,7 @@ impl Plugin for QuakePlugin {
         app.add_message::<Quake>()
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Rocks>())
             .add_systems(Update, prepare.run_if(resource_exists::<Land>.and_then(not(resource_exists::<Rocks>))))
-            .add_systems(Update, (rise.run_if(resource_exists::<Rocks>), stand, scatter).chain().in_set(crate::state::Playing));
+            .add_systems(Update, (rise.run_if(resource_exists::<Rocks>), stand, scatter, fade).chain().in_set(crate::state::Playing));
     }
 }
 
@@ -589,6 +667,12 @@ mod tests {
 
     fn outward(tris: &[Tri], of: impl Fn(Vec3) -> Vec3) -> usize {
         tris.iter().filter(|t| { let middle = (t[0] + t[1] + t[2]) / 3.0; (t[1] - t[0]).cross(t[2] - t[0]).dot(middle - of(middle)) > 0.0 }).count()
+    }
+
+    #[test]
+    fn the_glow_goes_out_by_itself() {
+        let now = |t: f32| Glows { t, lumens: 40_000.0 }.now();
+        assert!(now(0.0) == 40_000.0 && now(0.35) < 15_000.0 && now(GLOWS) == 0.0 && now(5.0) == 0.0);
     }
 
     #[test]
@@ -603,10 +687,11 @@ mod tests {
         }
         for column in columns() {
             let all = skin(&column);
-            let middle = column.iter().flatten().sum::<Vec3>() / (column.len() * 6) as f32;
+            let middle = column.iter().flatten().sum::<Vec3>() / (column.len() * CORNERS) as f32;
             assert!(outward(&all, |p| middle.with_y(p.y - 0.05)) * 100 >= all.len() * 95);
         }
-        assert_eq!(outward(&clod(), |_| Vec3::ZERO), clod().len());
+        assert_eq!(outward(&clod(5), |_| Vec3::ZERO), clod(5).len());
+        assert!(heap(1).len() < 700 && long_heap().iter().flatten().all(|p| p.y < 0.3 && p.x.abs() < 0.8));
     }
 
     /// In the first recording both rose in silence: they sounded from the ground inside them, and rock is tight.
@@ -689,5 +774,6 @@ mod tests {
         _ = IntoSystem::into_system(rise).initialize(&mut world);
         _ = IntoSystem::into_system(stand).initialize(&mut world);
         _ = IntoSystem::into_system(scatter).initialize(&mut world);
+        _ = IntoSystem::into_system(fade).initialize(&mut world);
     }
 }
