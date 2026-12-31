@@ -11,10 +11,10 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU8, AtomicU32, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use avian3d::prelude::PhysicsSystems;
 use bevy::app::MainScheduleOrder;
@@ -47,6 +47,11 @@ const MOST_IN_TEN: u32 = 5;
 /// Bytes of one run, and of all of them.
 const RUN: u64 = 5_000_000;
 const ALL: u64 = 100_000_000;
+
+/// The game's end waits so long for its run to reach the server. What does not arrive goes at the next start.
+const PATIENCE: Duration = Duration::from_millis(2500);
+/// Seconds after the start before older runs are sent: the world comes first.
+const LATER: u64 = 30;
 /// Work on threads beside the picture: named, but never the cause.
 const BESIDE: [&str; 2] = ["one bed", "one piece"];
 
@@ -193,6 +198,9 @@ static ON: AtomicU8 = AtomicU8::new(0);
 /// Megabytes that are the game's own; the writer looks, for the world has no time to.
 static HOLDS: AtomicU32 = AtomicU32::new(0);
 
+/// The last line is in the file.
+static WRITTEN: AtomicBool = AtomicBool::new(false);
+
 struct Marks {
     last: Option<Instant>,
     took: [f32; STAGES.len()],
@@ -301,7 +309,10 @@ impl Drop for Writer {
     fn drop(&mut self) {
         self.to = None;
         if let Some(thread) = self.thread.take() {
-            _ = thread.join();
+            let began = Instant::now();
+            while !thread.is_finished() && (!WRITTEN.load(Relaxed) || began.elapsed() < PATIENCE) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
     }
 }
@@ -367,7 +378,9 @@ impl Plugin for TelemetryPlugin {
         }
         ON.store(1, Relaxed);
         app.init_resource::<Ring>().init_resource::<Sums>().dev_list("What It Costs", costs);
-        if let Some(writer) = begin() {
+        // Nobody's run is sent that nobody played.
+        let sends = switches.on("runs_to_kora") && !crate::ui::unattended();
+        if let Some(writer) = begin(sends) {
             app.insert_resource(writer);
         }
         app.add_systems(Mark(0), world_mark::<0>)
@@ -536,16 +549,50 @@ fn make_room(folder: &Path, all: u64) {
     }
 }
 
-fn begin() -> Option<Writer> {
+/// It has reached the server, or never will: told by its name, so that it goes once.
+fn sent(path: &Path) -> bool {
+    path.to_str().is_some_and(|p| p.ends_with(".sent.jsonl"))
+}
+
+fn send(path: &Path, to: impl Fn(&str, String) -> Result<(), bool>) {
+    let (Some(name), Ok(text)) = (path.file_name().and_then(|n| n.to_str()), std::fs::read_to_string(path)) else { return };
+    if to(name, text) != Err(false) {
+        _ = std::fs::rename(path, path.with_extension("sent.jsonl"));
+    }
+}
+
+/// Runs that broke off, or found nobody at home. One that grew within the last two minutes belongs to a game that is still going.
+fn left_over(folder: &Path, but: &Path) -> Vec<PathBuf> {
+    let quiet = |p: &Path| p.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 120);
+    runs(folder).into_iter().map(|r| r.0).filter(|p| !sent(p) && p != but && quiet(p)).collect()
+}
+
+fn begin(sends: bool) -> Option<Writer> {
     let folder = folder()?;
     std::fs::create_dir_all(&folder).ok()?;
     make_room(&folder, ALL);
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let version = crate::journal::version();
     let short: String = version.chars().filter(char::is_ascii_alphanumeric).take(8).collect();
-    let file = OpenOptions::new().create_new(true).write(true).open(folder.join(format!("{now:010}-{short}.jsonl"))).ok()?;
+    let path = folder.join(format!("{now:010}-{short}.jsonl"));
+    let file = OpenOptions::new().create_new(true).write(true).open(&path).ok()?;
     let (to, lines) = channel();
-    let thread = std::thread::Builder::new().name("Telemetry".into()).spawn(move || write(file, lines)).ok()?;
+    let thread = std::thread::Builder::new().name("Telemetry".into()).spawn({
+        let path = path.clone();
+        move || {
+            write(file, lines);
+            WRITTEN.store(true, Relaxed);
+            if sends {
+                send(&path, crate::ui::send_run);
+            }
+        }
+    }).ok()?;
+    if sends {
+        _ = std::thread::Builder::new().name("Older runs".into()).spawn(move || {
+            std::thread::sleep(Duration::from_secs(LATER));
+            left_over(&folder, &path).iter().for_each(|p| send(p, crate::ui::send_run));
+        });
+    }
     let writer = Writer { to: Some(to), thread: Some(thread) };
     // Whoever compares runs must know which of them nobody played.
     writer.put(Line::Plain { line: json!({ "run": now, "version": version, "test": crate::ui::unattended(), "stages": STAGES, "form": 1 }), safe: true });
@@ -562,6 +609,11 @@ fn write(mut file: File, lines: Receiver<Line>) {
                 if let Some(kb) = own {
                     HOLDS.store(kb / 1024, Relaxed);
                     line["memory"] = json!(kb / 1024);
+                }
+                // What the whole computer has left: a run that breaks off with next to none was ended by the system.
+                let free = std::fs::read_to_string("/proc/meminfo").ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("MemAvailable:")?.split_whitespace().next()?.parse::<u64>().ok()));
+                if let Some(kb) = free {
+                    line["free"] = json!(kb / 1024);
                 }
                 (line, false)
             }
@@ -814,6 +866,34 @@ mod tests {
         for l in &lines {
             assert!(!l.says.as_ref().unwrap()(app.world()).is_empty(), "{}", l.name);
         }
+    }
+
+    #[test]
+    fn a_run_goes_once_and_one_that_finds_nobody_goes_later() {
+        let dir = std::env::temp_dir().join(format!("mindtide-sent-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(600);
+        for (name, when) in [("1700000001-aaaa.jsonl", old), ("1700000002-bbbb.jsonl", old), ("1700000003-cccc.jsonl", old), ("1700000004-dddd.jsonl", SystemTime::now()), ("mine.jsonl", old)] {
+            std::fs::write(dir.join(name), name).unwrap();
+            File::options().write(true).open(dir.join(name)).unwrap().set_modified(when).unwrap();
+        }
+        let mine = dir.join("1700000003-cccc.jsonl");
+        let asked = Mutex::new(vec![]);
+        let to = |answer: Result<(), bool>| {
+            let asked = &asked;
+            move |name: &str, text: String| {
+                assert_eq!(name, text);
+                asked.lock().unwrap().push(name.to_string());
+                answer
+            }
+        };
+        left_over(&dir, &mine).iter().for_each(|p| send(p, to(Err(false))));
+        assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), ["1700000001-aaaa.jsonl", "1700000002-bbbb.jsonl"]);
+        left_over(&dir, &mine).iter().for_each(|p| send(p, to(Ok(()))));
+        assert_eq!(std::mem::take(&mut *asked.lock().unwrap()).len(), 2);
+        assert!(left_over(&dir, &mine).is_empty() && dir.join("1700000001-aaaa.sent.jsonl").exists());
+        assert_eq!(runs(&dir).len(), 4);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
