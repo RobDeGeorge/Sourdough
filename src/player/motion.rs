@@ -78,6 +78,8 @@ pub struct Limbs {
 pub struct Round {
     side: Vec3,
     left: f32,
+    /// It did not go on there: so long one stands still, and tries no other side meanwhile, or it might go to and fro.
+    rests: f32,
 }
 
 impl Default for Limbs {
@@ -191,24 +193,56 @@ impl Solids<'_, '_, '_> {
         trunks.clearance(from, way, max)
     }
 
+    /// One step from here over the ground, as `walk` would take it: where one then is. None if something stands there, or if it goes
+    /// down or up by more than a step.
+    fn strides(&self, from: Vec3, step: Vec3) -> Option<Vec3> {
+        let lift = self.clearance(from, Vec3::Y, STEP_HEIGHT);
+        let over = from + Vec3::Y * lift;
+        if self.clearance(over, step.normalize_or_zero(), step.length()) < step.length() - 0.01 {
+            return None;
+        }
+        let (drop, _) = self.ground_below(over + step, lift + STEP_HEIGHT)?;
+        Some(over + step - Vec3::Y * drop)
+    }
+
     /// Past the trunk one stands against, on the side where that is shorter; the side one already goes to counts for a little.
-    /// Nothing if there is none, or if it is too wide, or has no room beside it: then one stands still, as at a wall.
+    /// Nothing if there is none, if it is too wide, or if there is no room or no ground beside it, there and a step past it:
+    /// nobody is led over an edge who did not turn that way. Then one stands still, as at a wall.
     fn way_round(&self, from: Vec3, way: Vec3, vel: Vec3) -> Option<Round> {
+        const STRIDE: f32 = 0.2;
+        const REST: f32 = 0.5;
         if self.trunk_ahead(from, way, 0.12) >= 0.12 {
             return None;
         }
-        // Above roots and stones, that one steps over anyway.
-        let from = from + Vec3::Y * self.clearance(from, Vec3::Y, STEP_HEIGHT);
+        let holds = |at: Vec3, way: Vec3| {
+            // Something solid there is no edge.
+            let lift = Vec3::Y * self.clearance(at, Vec3::Y, STEP_HEIGHT);
+            self.clearance(at + lift, way, 0.4) < 0.39 || self.strides(at, way * 0.4).is_some()
+        };
         let across = Vec3::new(-way.z, 0.0, way.x);
+        let beside = |start: Vec3, side: Vec3, back: f32| {
+            let (mut at, mut off) = (start, 0.0);
+            while off < WIDEST {
+                at = self.strides(at, side * STRIDE)?;
+                off += STRIDE;
+                if self.trunk_ahead(at, way, PAST + back) >= PAST + back {
+                    return (holds(at, side) && holds(at, way)).then_some(off);
+                }
+            }
+            None
+        };
+        // Out of the corner between two roots it goes back first, by as much as they reach out.
+        let backs: Vec<Vec3> = std::iter::successors(Some(from), |at| self.strides(*at, way * -STRIDE)).take(6).collect();
         [across, -across]
             .into_iter()
             .filter_map(|side| {
-                let room = self.clearance(from, side, WIDEST);
-                let off = (1..=6).map(|i| i as f32 * WIDEST / 6.0).take_while(|off| *off <= room).find(|off| self.clearance(from + side * *off, way, PAST) >= PAST)?;
-                Some((off - if vel.dot(side) > 0.2 { 0.25 } else { 0.0 }, Round { side, left: off + 0.4 }))
+                let (back, off) = backs.iter().enumerate().map(|(k, at)| (k as f32 * STRIDE, *at)).find_map(|(back, at)| Some((back, beside(at, side, back)?)))?;
+                Some((off + back - if vel.dot(side) > 0.2 { 0.25 } else { 0.0 }, Round { side, left: off + 0.4, rests: 0.0 }))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, round)| round)
+            // No way. That is not to be asked again in every tick for as long as somebody pushes.
+            .or(Some(Round { side: across, left: 1.0, rests: REST }))
     }
 
     /// Ground within `reach` below: how far down, and which way is up from it.
@@ -382,13 +416,19 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, wish: Vec3, up: Vec3, dt: D
         let way = wish.normalize_or_zero();
         let moved = |p: Vec3, way: Vec3| (p - start).with_y(0.0).dot(way);
         // Another way now, or nothing in the way any more.
+        if let Some(round) = &mut m.round
+            && round.rests > 0.0
+        {
+            round.rests -= secs;
+            round.left = if round.rests > 0.0 { round.left } else { 0.0 };
+        }
         if m.round.is_some_and(|r| r.left <= 0.0 || r.side.dot(way).abs() > 0.5 || solids.trunk_ahead(start, way, PAST) >= PAST) {
             m.round = None;
         }
         if m.round.is_none() && way != Vec3::ZERO && moved(pos, way) < flat.length().max(0.5) * secs * 0.35 {
             m.round = solids.way_round(start, way, m.vel);
         }
-        if let Some(round) = &mut m.round {
+        if let Some(round) = m.round.as_mut().filter(|r| r.rests <= 0.0) {
             let speed = (m.vel.with_y(0.0).length() + m.limbs.grips * secs).min(wish.length() * 0.9);
             // As much ahead as goes: past a root one may have to come back a little first.
             let step = [45f32, 70.0, 90.0, 115.0, 140.0].into_iter().find_map(|turn| {
@@ -401,7 +441,7 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, wish: Vec3, up: Vec3, dt: D
                 (pos, vel) = step;
                 round.left -= moved(pos, round.side);
             } else {
-                m.round = None;
+                round.rests = 0.5;
             }
         }
     }
@@ -503,7 +543,12 @@ pub(crate) mod tests {
 
     /// From (-2, 0) for three seconds towards +X past what stands there: where one ends, with the switch on or off.
     fn walks_at(solids: Vec<(Collider, Transform)>, trunks: bool, z: f32, on: bool) -> Vec3 {
-        let mut app = world([]);
+        walks_on([], solids, trunks, z, on).0
+    }
+
+    /// The same up on some ground of its own; and how often one changed the side.
+    fn walks_on<const N: usize>(ground: [(Collider, Transform); N], solids: Vec<(Collider, Transform)>, trunks: bool, z: f32, on: bool) -> (Vec3, usize) {
+        let mut app = world(ground);
         for (shape, at) in solids {
             let layers = if trunks { LayerMask::DEFAULT | TRUNK } else { LayerMask::DEFAULT };
             app.world_mut().spawn((RigidBody::Static, shape, at, CollisionLayers::new(layers, LayerMask::ALL)));
@@ -514,8 +559,15 @@ pub(crate) mod tests {
                 let (shape, filter) = (body_collider(), SpatialQueryFilter::default());
                 let solids = Solids { query: &query, shape: &shape, filter: &filter };
                 let mut m = Motion { limbs: Limbs { trunk_rounds: on, ..default() }, ..Motion::standing_at(Vec3::new(-2.0, 0.0, z)) };
-                (0..192).for_each(|_| advance(&mut m, &solids, Vec3::X * 4.6, false, TICK));
-                m.feet()
+                let (mut last, mut turns) = (None, 0);
+                for _ in 0..192 {
+                    advance(&mut m, &solids, Vec3::X * 4.6, false, TICK);
+                    if let Some(side) = m.round.filter(|r| r.rests <= 0.0).map(|r| r.side.z > 0.0) {
+                        turns += usize::from(last.is_some_and(|l| l != side));
+                        last = Some(side);
+                    }
+                }
+                (m.feet(), turns)
             })
             .unwrap()
     }
@@ -536,6 +588,7 @@ pub(crate) mod tests {
             assert!(feet.x > 3.0 && feet.z.abs() < 1.6 && feet.y.abs() < 0.05, "roots, {z}: {feet}");
         }
         assert!(walks_at(rooted(), true, 0.0, false).x < 0.0);
+        assert!(walks_on([], rooted(), true, 0.0, true).1 <= 1, "to and fro in the corner");
         // Neighbours that leave no room on one side, and on neither.
         let one = walks_at(vec![trunk(0.0), trunk(0.8)], true, 0.0, true);
         assert!(one.x > 3.0 && one.z < 0.0, "{one}");
@@ -544,6 +597,37 @@ pub(crate) mod tests {
         assert!(walks_at(vec![trunk(0.0)], false, 0.0, true).x < 0.0);
         let wall = walks_at(vec![(Collider::cuboid(0.4, 3.0, 1.0), Transform::from_xyz(0.0, 1.5, 0.0))], false, 0.0, true);
         assert!(wall.x < 0.0 && wall.z.abs() < 0.05, "{wall}");
+    }
+
+    #[test]
+    fn nobody_is_led_over_an_edge_round_a_trunk() {
+        // Two metres up: a ledge as wide as it says to each side of the trunk.
+        let trunk = || vec![(Collider::cylinder(0.35, 4.0), Transform::from_xyz(0.0, 2.0, 0.0))];
+        let ledge = |left: f32, right: f32| block(Vec3::new(14.0, 1.0, left + right), Vec3::new(0.0, -0.5, (right - left) * 0.5));
+        // What every test has for a floor would hold them: so all of it stands on a table, two metres above that.
+        let up = |(c, t): (Collider, Transform)| (c, t.with_translation(t.translation + Vec3::Y * 2.0));
+        let goes = |left: f32, right: f32| {
+            let mut app = world([up(ledge(left, right))]);
+            for (shape, at) in trunk().into_iter().map(up) {
+                app.world_mut().spawn((RigidBody::Static, shape, at, CollisionLayers::new(LayerMask::DEFAULT | TRUNK, LayerMask::ALL)));
+            }
+            (0..3).for_each(|_| app.update());
+            app.world_mut()
+                .run_system_once(move |query: MoveAndSlide| {
+                    let (shape, filter) = (body_collider(), SpatialQueryFilter::default());
+                    let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                    let mut m = Motion { limbs: Limbs { trunk_rounds: true, ..default() }, ..Motion::standing_at(Vec3::new(-2.0, 2.0, 0.0)) };
+                    (0..100).for_each(|_| advance(&mut m, &solids, Vec3::X * 4.6, false, TICK));
+                    m.feet()
+                })
+                .unwrap()
+        };
+        let one = goes(0.5, 5.0);
+        assert!(one.x > 2.0 && one.z > 0.3 && one.y > 1.9, "a drop on one side: {one}");
+        let other = goes(5.0, 0.5);
+        assert!(other.x > 2.0 && other.z < -0.3 && other.y > 1.9, "{other}");
+        let both = goes(0.5, 0.5);
+        assert!(both.x < 0.0 && both.y > 1.9 && both.z.abs() < 0.1, "a drop on both: {both}");
     }
 
     #[test]
