@@ -383,11 +383,15 @@ hull = Part("Ship_Hull", under=root)
 ys = sorted(set(np.round(np.concatenate([np.linspace(-4.45, -3.9, 5), np.linspace(-3.9, 3.3, 37), np.linspace(3.3, 4.30, 13), [AFT, FORE]]), 3)))
 ups = [math.radians(a) for a in (0, 4, 9, 15, 22, 30, 38, 46, 53, 60, 67, 74, 82, 90)]
 RIM_AT = 9
+DOOR = 3                                                    # so many of the seven strips from the keel out
+BAY = [min(ys, key=lambda y: abs(y - at)) for at in (3.10, 3.88)]
 for s, base in ((1, 0.0), (-1, 0.5)):
     flip = lambda p: Vector((p.x * s, p.y, p.z))
     U = [(y + 4.5) / 9.0 for y in ys]
     low = [[flip(bottom(y, t)) for t in np.linspace(0, 1, 8)] for y in ys]
-    hull.grid(low, lambda i, j: (U[i], base + 0.5 * 0.30 * j / 7), "Petrel_Hull", flip=s < 0)
+    # Under the nose two doors are cut out of her: the searchlight lies behind them.
+    hull.grid(low, lambda i, j: (U[i], base + 0.5 * 0.30 * j / 7), "Petrel_Hull", flip=s < 0,
+              skip=lambda i, j: j < DOOR and BAY[0] - 0.001 <= ys[i] and ys[i + 1] <= BAY[1] + 0.001)
     high = [[flip(side(y, a)) for a in ups] for y in ys]
     hull.grid(high, lambda i, j: (U[i], base + 0.5 * (0.30 + 0.70 * ups[j] / (math.pi / 2))), "Petrel_Hull", flip=s < 0,
               skip=lambda i, j: j >= RIM_AT and AFT - 0.001 <= ys[i] and ys[i + 1] <= FORE + 0.001)
@@ -412,7 +416,8 @@ for y in (ys[0], ys[-1]):
     P = [[mid + (p - mid) * math.cos(t) + Vector((0, -0.10 * math.sin(t), 0)) for p in pts] for t in np.linspace(0, 1.5, 7)]
     hull.grid(P, lambda i, j: (0.004 * i, 0.3 + 0.01 * j), "Petrel_Hull", closed=True, flip=True)
 # Keel: a bar of worn steel to slide up beaches on.
-hull.tube([bottom(y, 0) + Vector((0, 0, -0.012)) for y in np.linspace(-3.9, 4.05, 50)], 0.030, "Petrel_Steel", 6)
+for a, b, many in ((-3.9, BAY[0] - 0.002, 44), (BAY[1] + 0.002, 4.05, 4)):
+    hull.tube([bottom(y, 0) + Vector((0, 0, -0.012)) for y in np.linspace(a, b, many)], 0.030, "Petrel_Steel", 6)
 
 
 # --- inside ------------------------------------------------------------------
@@ -820,14 +825,30 @@ for s in (1, -1):
 # The fin, with its rudder, and a long fillet forward along her back.
 wing(hull, [(0, -3.20, 1.02, 2.30, 0.21), (0, -3.42, 1.30, 1.92, 0.205), (0, -3.62, 1.65, 1.60, 0.190), (0, -3.76, 2.05, 1.36, 0.165), (0, -3.86, 2.62, 1.12, 0.130)],
      TRIM, 18, tip=0.34, root=0.36, flare=0.05, hinge=0.62)
-# Lamp in the nose, a cleat behind it, a hoop to lift her by.
-hull.lathe([(3.90, 0.19), (4.18, 0.175), (4.36, 0.165), (4.385, 0.150), (4.36, 0.135), (4.32, 0.13)], "Petrel_Brass", 28, at=(0, 0, 0.49))
-hull.disc((0, 4.335, 0.49), (0, 1, 0), 0.135, "Emissive_Fresnel", 24)
+# A brass cap on the nose, a cleat behind it, a hoop to lift her by.
+hull.lathe([(4.12, 0.150), (4.20, 0.142), (4.27, 0.118), (4.325, 0.080), (4.352, 0.036), (4.358, 0.0)], "Petrel_Brass", 28, at=(0, 0, 0.49))
 z = lines(3.15)[1]
 hull.tube([(0, 3.02, z + 0.055), (0, 3.28, z + 0.045)], [0.020, 0.016], "Petrel_Iron", 8)
 for dy in (3.10, 3.20):
     hull.tube([(0, dy, z - 0.03), (0, dy, z + 0.05)], 0.017, "Petrel_Iron", 8)
 hull.tube([(0, -0.30 - 0.12 * math.cos(a), 1.43 + 0.11 * math.sin(a)) for a in np.linspace(0, math.pi, 9)], 0.015, "Petrel_Steel", 7)
+# The bay the searchlight folds into: walls up from the edges of the doors, and a roof.
+ROOF = 0.34
+edge = [bottom(y, DOOR / 7) for y in ys if BAY[0] - 0.001 <= y <= BAY[1] + 0.001]
+for s in (1, -1):
+    for a, b in zip(edge, edge[1:]):
+        hull.poly([(a.x * s, a.y, a.z), (b.x * s, b.y, b.z), (b.x * s, b.y, ROOF), (a.x * s, a.y, ROOF)], "Petrel_Lining", 0.8, normal=(-s, 0, 0), along=(0, 1, 0))
+for y, n in ((BAY[0], 1), (BAY[1], -1)):
+    low = [bottom(y, j / 7) for j in range(DOOR + 1)]
+    wide = low[-1].x
+    hull.poly([(wide, y, ROOF), (-wide, y, ROOF)] + [(-q.x, y, q.z) for q in reversed(low)] + [(q.x, y, q.z) for q in low[1:]], "Petrel_Lining", 0.8, normal=(0, n, 0), along=(1, 0, 0))
+hull.poly([(edge[0].x, edge[0].y, ROOF), (-edge[0].x, edge[0].y, ROOF), (-edge[-1].x, edge[-1].y, ROOF), (edge[-1].x, edge[-1].y, ROOF)], "Petrel_Lining", 0.8, normal=(0, 0, -1), along=(0, 1, 0))
+# Two ribs across the roof, and the bracket the arm hangs from.
+for y in (3.36, 3.60):
+    hull.tube([(-bottom(y, DOOR / 7).x, y, ROOF - 0.015), (bottom(y, DOOR / 7).x, y, ROOF - 0.015)], 0.016, "Petrel_Iron", 6)
+SHOULDER = Vector((0, 3.18, 0.21))
+for s in (1, -1):
+    hull.slab(SHOULDER + Vector((s * 0.088, 0, 0.055)), (0.014, 0.10, 0.16), "Petrel_Iron", 0.004)
 hull_o = hull.make()
 
 
@@ -840,7 +861,119 @@ def mark(name, at, under, turn=0.0, scale=1.0):
     e.matrix_parent_inverse = under.matrix_world.inverted()
 
 
-mark("Ship_Lamp_1", (0, 4.337, 0.49), root)
+
+# --- the searchlight on its arm ---------------------------------------------------
+# Folded up as it is built. ship_lights.rs turns the parts by name, each about its own origin: the two halves of the arm and
+# the lamp about x, the ring about z, the doors about y, which runs along their hinges.
+UPPER, FORE_ARM, HANG = 0.56, 0.44, 0.165
+FOLDED = math.radians(-168)         # which way the forearm lies when folded: back, and a little down
+
+doors = []
+for s, tag, base in ((1, "R", 0.0), (-1, "L", 0.5)):
+    rows = [y for y in ys if BAY[0] - 0.001 <= y <= BAY[1] + 0.001]
+    at = [y + (0.004 if y == rows[0] else -0.004 if y == rows[-1] else 0) for y in rows]
+    across = [0.012, 1 / 7, 2 / 7, DOOR / 7 - 0.008]
+    place = lambda y, t: Vector((bottom(y, t).x * s, y, bottom(y, t).z))
+    first, last = place(at[0], across[-1]), place(at[-1], across[-1])
+    long = (last - first).normalized()
+    wide = (Vector((1, 0, 0)) - long * long.x).normalized()
+    turn = Matrix((wide, long, wide.cross(long))).transposed()
+    door = Part(f"Ship_Lamp_Door_{tag}", first, root, turn)
+    here = lambda p: turn.transposed() @ (p - first)
+    skin = [[here(place(y, t)) for t in across] for y in at]
+    back = [[p + Vector((0, 0, 0.014)) for p in row] for row in skin]
+    door.grid(skin, lambda i, j: ((at[i] + 4.5) / 9.0, base + 0.5 * 0.30 * across[j]), "Petrel_Hull", flip=s < 0)
+    door.grid(back, lambda i, j: (i * 0.1, j * 0.1), "Petrel_Cream", flip=s > 0)
+    for line, over, n in (([r_[0] for r_ in skin], [r_[0] for r_ in back], (-s, 0, 0)), ([r_[-1] for r_ in skin], [r_[-1] for r_ in back], (s, 0, 0)),
+                          (skin[0], back[0], (0, -1, 0)), (skin[-1], back[-1], (0, 1, 0))):
+        for a, b, c, d in zip(line, line[1:], over[1:], over):
+            door.poly([a, b, c, d], "Petrel_Brass", normal=n)
+    if s > 0:       # her keel runs on across the door that closes last
+        door.tube([here(bottom(y, 0) + Vector((0, 0, -0.012))) for y in np.linspace(BAY[0] + 0.002, BAY[1] - 0.002, 10)], 0.030, "Petrel_Steel", 6)
+    # A stiffener inside, and the hinge.
+    door.tube([back[1][1] + Vector((0, 0, 0.006)), back[-2][1] + Vector((0, 0, 0.006))], 0.010, "Petrel_Iron", 6)
+    for k in (0.12, 0.5, 0.88):
+        q = here(first.lerp(last, k))
+        door.tube([q + Vector((0, -0.035, 0.010)), q + Vector((0, 0.035, 0.010))], 0.012, "Petrel_Steel", 8)
+    doors.append(door.make())
+
+tilt = lambda a: Matrix.Rotation(a, 3, "X")
+
+
+def pivot(part, at, half, r, mat="Petrel_Brass"):
+    """A drum across the arm with a bolt's head on both ends."""
+    part.lathe([(-half, 0.0), (-half, r * 0.86), (-half + 0.006, r), (half - 0.006, r), (half, r * 0.86), (half, 0.0)], mat, 20, "x", at, flip=True)
+    for s in (1, -1):
+        part.lathe([(0, 0.0), (0, r * 0.42), (0.009, r * 0.38), (0.009, 0.0)] if s > 0 else [(-0.009, 0.0), (-0.009, r * 0.38), (0, r * 0.42), (0, 0.0)], "Petrel_Steel", 6, "x", Vector(at) + Vector((s * half, 0, 0)), smooth=False, flip=True)
+
+
+upper = Part("Ship_Search_Upper", SHOULDER, root)
+pivot(upper, (0, 0, 0), 0.078, 0.036)
+for s in (1, -1):                   # two rails, so that the forearm folds in between
+    upper.tube([(s * 0.056, 0.0, 0), (s * 0.056, UPPER, 0)], [0.021, 0.017], "Petrel_Ink", 12)
+    upper.ring((s * 0.056, 0.07, 0), (0, 1, 0), 0.021, 0.004, "Petrel_Brass", 14)
+    upper.ring((s * 0.056, UPPER - 0.06, 0), (0, 1, 0), 0.018, 0.004, "Petrel_Brass", 14)
+for y in (0.15, 0.27):
+    upper.tube([(-0.056, y, 0.0), (0.056, y, 0.0)], 0.010, "Petrel_Steel", 8)
+upper.tube([(0.0, 0.0, 0.040), (0.0, 0.10, 0.026), (0.020, 0.18, 0.018), (0.034, 0.30, 0.020), (0.036, 0.46, 0.020), (0.036, UPPER, 0.030)], 0.0075, "Petrel_Rubber", 8)
+# The ram that pushes it out: a cylinder and its polished rod.
+upper.tube([(0, 0.04, 0.052), (0, 0.17, 0.034)], 0.016, "Petrel_Iron", 10)
+upper.tube([(0, 0.16, 0.0355), (0, 0.27, 0.012)], 0.0085, "Petrel_Steel", 8)
+upper_o = upper.make()
+bpy.context.view_layer.update()
+
+ELBOW = SHOULDER + Vector((0, UPPER, 0))
+fore = Part("Ship_Search_Fore", ELBOW, upper_o, tilt(FOLDED))
+pivot(fore, (0, 0, 0), 0.080, 0.030)
+fore.tube([(0, 0.0, 0), (0, 0.05, 0), (0, FORE_ARM - 0.03, 0)], [0.027, 0.024, 0.019], "Petrel_Ink", 14)
+fore.ring((0, 0.075, 0), (0, 1, 0), 0.023, 0.005, "Petrel_Brass", 16)
+fore.ring((0, FORE_ARM - 0.055, 0), (0, 1, 0), 0.020, 0.005, "Petrel_Brass", 16)
+fore.tube([(0.030, -0.005, 0.030), (0.032, 0.06, 0.012), (0.027, 0.16, 0.004), (0.025, 0.30, 0.004), (0.022, FORE_ARM - 0.04, 0.010), (0.014, FORE_ARM, 0.012)], 0.007, "Petrel_Rubber", 8)
+for y in (0.12, 0.22, 0.32):
+    fore.ring((0, y, 0), (0, 1, 0), 0.0245, 0.0025, "Petrel_Steel", 14)
+pivot(fore, (0, FORE_ARM, 0), 0.030, 0.026)
+fore_o = fore.make()
+bpy.context.view_layer.update()
+
+WRIST = ELBOW + tilt(FOLDED) @ Vector((0, FORE_ARM, 0))
+R = 0.096                           # the housing
+ring = Part("Ship_Search_Ring", WRIST, fore_o)
+ring.lathe([(-0.046, 0.0), (-0.046, 0.042), (-0.040, 0.050), (-0.030, 0.050), (-0.024, 0.042), (-0.020, 0.028), (0.0, 0.024), (0.004, 0.0)], "Petrel_Brass", 24, "z")
+for k in range(8):                  # its cogs show under the brass
+    a = k * math.tau / 8
+    ring.lathe([(-0.042, 0.0), (-0.042, 0.006), (-0.028, 0.006), (-0.028, 0.0)], "Petrel_Steel", 6, "z", (0.050 * math.cos(a), 0.050 * math.sin(a), 0))
+for s in (1, -1):                   # the fork
+    ring.tube([(s * 0.030, 0, -0.036), (s * 0.080, 0, -0.038), (s * (R + 0.018), 0, -0.058), (s * (R + 0.026), 0, -0.095), (s * (R + 0.026), 0, -HANG)], [0.013, 0.013, 0.013, 0.012, 0.012], "Petrel_Steel", 10, flat=1.5)
+    ring.lathe([(-0.010, 0.0), (-0.010, 0.026), (-0.004, 0.030), (0.004, 0.030), (0.010, 0.026), (0.010, 0.0)], "Petrel_Brass", 18, "x", (s * (R + 0.026), 0, -HANG), flip=True)
+# The cable goes down one side of the fork and in at the trunnion.
+ring.tube(through([(0.014, -0.012, 0.0), (0.050, -0.030, -0.030), (R + 0.030, -0.026, -0.066), (R + 0.044, -0.014, -0.110), (R + 0.044, 0.0, -HANG)], 16), 0.0065, "Petrel_Rubber", 8)
+ring_o = ring.make()
+bpy.context.view_layer.update()
+
+lamp = Part("Ship_Search_Lamp", WRIST + Vector((0, 0, -HANG)), ring_o)
+# A drum of blue enamel with cooling fins behind, a brass bezel, and glass with ribs. It turns about a place near its
+# back, so that tipped steeply down nothing of it comes up into the ring.
+lamp.lathe([(-0.062, 0.0), (-0.060, 0.026), (-0.050, 0.046), (-0.036, 0.060)], "Petrel_Ink", 32)
+for k in range(4):
+    y = -0.034 + 0.015 * k
+    lamp.lathe([(y, 0.056), (y, 0.076 + 0.004 * k), (y + 0.006, 0.076 + 0.004 * k), (y + 0.006, 0.056)], "Petrel_Iron", 28)
+lamp.lathe([(-0.036, 0.058), (0.022, 0.062), (0.026, R - 0.004), (0.034, R), (0.130, R), (0.136, R - 0.002)], "Petrel_Ink", 36)
+lamp.lathe([(0.126, R), (0.130, R + 0.009), (0.162, R + 0.009), (0.170, R + 0.004), (0.168, R - 0.007), (0.152, R - 0.011)], "Petrel_Brass", 36)
+wide = R - 0.011
+ribs = [(0.152, wide)]
+for k in range(6):
+    ribs += [(0.153 + 0.002 * k, wide * (1 - k / 6) * 0.995), (0.160 + 0.002 * k, wide * (1 - (k + 0.7) / 6))]
+lamp.lathe([*ribs, (0.170, 0.0)], "Emissive_Fresnel", 32)
+for k in range(8):                  # screws round the bezel
+    a = (k + 0.5) * math.tau / 8
+    lamp.lathe([(0.166, 0.006), (0.173, 0.005), (0.174, 0.0)], "Petrel_Steel", 6, "y", ((R + 0.001) * math.cos(a), 0, (R + 0.001) * math.sin(a)), smooth=False)
+for s in (1, -1):                   # trunnions, a grip behind
+    lamp.lathe([(-0.040, 0.0), (-0.040, 0.016), (0.018, 0.016), (0.018, 0.0)], "Petrel_Brass", 14, "x", (s * R, 0, 0), flip=True)
+lamp.tube([(-0.040, -0.044, -0.018), (-0.040, -0.082, -0.022), (0.040, -0.082, -0.022), (0.040, -0.044, -0.018)], 0.006, "Petrel_Steel", 8)
+lamp_o = lamp.make()
+bpy.context.view_layer.update()
+search = [upper_o, fore_o, ring_o, lamp_o]
+mark("Ship_Lamp_1", lamp_o.matrix_world @ Vector((0, 0.172, 0)), lamp_o)
 
 # --- the hood -----------------------------------------------------------------
 
@@ -1088,8 +1221,11 @@ panel_o = panel_light()
 
 still = [hull_o, *pods]
 tree = shade._tree(still + [ladder_o, *legs, grips_o])
-own = {o.name: shade._tree([o]) for o in (stick_o, lever_o)}
-for o in [hull_o, *pods, *legs, ladder_o, grips_o, stick_o, lever_o, screen_o, hood_o, *needles]:
+bpy.context.view_layer.update()
+own = {o.name: shade._tree([o]) for o in (stick_o, lever_o, *doors)}
+# The arm is seen when it is out: it shades itself, and nothing else does.
+own |= {o.name: shade._tree(search) for o in search}
+for o in [hull_o, *doors, *search, *pods, *legs, ladder_o, grips_o, stick_o, lever_o, screen_o, hood_o, *needles]:
     me = o.data
     m, turn = o.matrix_world, o.matrix_world.to_3x3()
     layer = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT")

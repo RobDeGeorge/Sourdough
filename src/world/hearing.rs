@@ -21,6 +21,7 @@ use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::motion::{LOOSE, Motion};
 use crate::player::moves::Moves;
+use crate::player::swim::Swim;
 use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
 use crate::switches::Switches;
@@ -56,8 +57,46 @@ impl Plugin for HearingPlugin {
         app.init_resource::<GroundMap>().add_observer(survey).add_systems(
             Update,
             (air, hums, footsteps, splashes, knocks).in_set(HearingSystems).run_if(in_state(AppState::Playing)),
-        );
+        )
+        .add_systems(Update, dives.after(crate::player::CameraSystems).run_if(in_state(AppState::Playing)))
+        .add_systems(OnExit(AppState::Playing), |mut ui: MessageWriter<ToUi>| _ = ui.write(UP));
     }
+}
+
+/// Ears in the air.
+const UP: ToUi = ToUi::Under { deep: 0.0, pull: None, swims: false };
+/// Where in a stroke the arms begin to pull: `swims` in postures.rs.
+const PULLS: f32 = 0.22;
+
+/// Whether one's ears are under water: under the wave that is drawn, not the calm sea. They go in a little deeper than they come out, or a
+/// ripple at the ear would open and shut them.
+fn goes_under(was: bool, deep: f32) -> bool {
+    deep > if was { 0.0 } else { 0.03 }
+}
+
+fn dives(
+    time: Res<Time>,
+    sea: Sea,
+    switches: Res<Switches>,
+    trod: Res<Trod>,
+    ear: Single<&Transform, With<PlayerCamera>>,
+    me: Query<(&Swim, &Motion), With<Player>>,
+    mut ui: MessageWriter<ToUi>,
+    mut was: Local<(bool, f32, f32)>,
+) {
+    let (under, wait, stroke) = &mut *was;
+    let deep = sea.surface(ear.translation).map_or(-1.0, |level| level - ear.translation.y);
+    let now = switches.on("ears_under_water") && goes_under(*under, deep);
+    let begins = (trod.stroke - PULLS).floor() > (std::mem::replace(stroke, trod.stroke) - PULLS).floor();
+    let (swims, speed) = me.single().map_or((false, 0.0), |(swim, body)| (matches!(swim, Swim::Yes { .. }), body.vel.length()));
+    // Lying still one only treads water.
+    let pull = (now && swims && begins && speed > 0.3).then(|| (0.35 + 0.2 * speed).min(1.0));
+    *wait -= time.delta_secs();
+    if now != *under || pull.is_some() || now && *wait <= 0.0 {
+        *wait = 0.1;
+        ui.write(if now { ToUi::Under { deep: deep.max(0.01), pull, swims } } else { UP });
+    }
+    *under = now;
 }
 
 fn survey(
