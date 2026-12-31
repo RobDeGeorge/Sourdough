@@ -14,11 +14,11 @@ import glob, json, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 AT_ONCE = 2       # each world takes up to 4 GB, the machine has 16
-LONGEST = 1500    # seconds; the game itself gives up a walk after 15 minutes
+LONGEST = 1560    # seconds; the game itself gives up a walk after 25 minutes here, for some machines are slower than the clock
 TOLD = re.compile(r"^SIEVE (\d+) walkers, (\d+) fell through; (\d+) places were taken, (\d+) squares never came(?:, (\d+) holes)?(?:; on ground that a place brought along (\d+) walkers, (\d+) places taken)?$", re.M)
 SQUARES = 1024    # the island's, of 32 m; should there be more one day, the last share takes them
 WRONG = "cannot open"  # the game says so when it has not the right island, and opens the small cove instead
-SECONDS = {"new_sounds": 430}  # where the number of legs says nothing about how long it takes
+SECONDS = {"new_sounds": 430, "cannon": 840}  # where the number of legs says nothing about how long it takes
 
 
 def routes():
@@ -58,7 +58,7 @@ def run(program, what, area, **asked):
     home, log = os.path.abspath(f"walked/{what}"), f"walked/{what}.log"
     os.makedirs(home)
     env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
-    env |= {"BEVY_ASSET_ROOT": os.getcwd(), "MINDTIDE_BLIND": "1", "MINDTIDE_AREA": area, "MINDTIDE_SERVER": "http://127.0.0.1:9",
+    env |= {"BEVY_ASSET_ROOT": os.getcwd(), "MINDTIDE_BLIND": "1", "MINDTIDE_PATIENCE": "1500", "MINDTIDE_AREA": area, "MINDTIDE_SERVER": "http://127.0.0.1:9",
             "NO_COLOR": "1", "RUST_LOG": "error,bevy_extract=off", "XDG_CACHE_HOME": home, "XDG_CONFIG_HOME": home, "XDG_STATE_HOME": home, **asked}
     began, longest = time.time(), LONGEST if "MINDTIDE_ROUTE" in asked else 3 * LONGEST
     with open(log, "w") as out:
