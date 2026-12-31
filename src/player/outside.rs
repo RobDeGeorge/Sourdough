@@ -41,11 +41,22 @@ pub struct OutsidePlugin;
 impl Plugin for OutsidePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Outside>()
-            .init_resource::<Eye>()
+            .insert_resource(asked())
             .add_systems(First, step_in)
             .add_systems(Update, (change.before(CameraSystems), aim.after(super::camera::follow_player).in_set(CameraSystems)).run_if(in_state(AppState::Playing)))
             .add_systems(PostUpdate, step_out.run_if(in_state(AppState::Playing)).before(TransformSystems::Propagate));
     }
+}
+
+/// For the pictures of a walk: `MINDTIDE_EYE=behind` or `front`.
+fn asked() -> Eye {
+    #[cfg(feature = "autotest")]
+    match std::env::var("MINDTIDE_EYE").as_deref() {
+        Ok("behind") => return Eye::Behind,
+        Ok("front") => return Eye::Front,
+        _ => {}
+    }
+    Eye::Own
 }
 
 /// V, but not aboard: there it is the ship's.
