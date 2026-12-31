@@ -189,7 +189,7 @@ pub struct BoatPlugin;
 
 impl Plugin for BoatPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<DryMaterial>::default())
+        app.add_plugins(crate::ready::PaintPlugin::<DryMaterial>::default())
             .init_resource::<Aboard>()
             .init_resource::<Grips>()
             .add_systems(OnEnter(AppState::Building), |mut aboard: ResMut<Aboard>| aboard.0 = None)

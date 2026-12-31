@@ -143,7 +143,7 @@ pub struct JelliesPlugin;
 impl Plugin for JelliesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Afloat>()
-            .add_plugins(MaterialPlugin::<JellyMaterial>::default())
+            .add_plugins(crate::ready::PaintPlugin::<JellyMaterial>::default())
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Jellies>())
             .add_systems(OnEnter(AppState::Building), begin)
             .add_systems(Update, (live, light).chain().run_if(resource_exists::<Jellies>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));

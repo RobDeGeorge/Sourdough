@@ -161,6 +161,20 @@ impl Wreck {
         self.stage() < Stage::Burning
     }
 
+    /// How well her lamps are fed, 0 to 1: they blink when she smokes, flicker when she burns, and at the end mostly fail.
+    pub fn current(&self, seconds: f32) -> f32 {
+        let (often, fails, low) = match self.stage() {
+            Stage::Smoking => (9.0, 0.10, 0.35),
+            Stage::Burning => (13.0, 0.38, 0.15),
+            Stage::Lost => (11.0, 0.65, 0.04),
+            _ => return 1.0,
+        };
+        // The same for every lamp of hers in the same moment, and different the next.
+        let beat = (seconds.rem_euclid(600.0) * often) as u32;
+        let chance = super::pseudo_rand(beat.wrapping_mul(31) + 7);
+        if chance < fails { low + (1.0 - low) * 0.4 * chance / fails } else { 1.0 }
+    }
+
     /// Radians her bow stands off where the pilot looks, towards the bad side.
     pub fn pull(&self) -> f32 {
         let much = match self.stage() {
@@ -249,6 +263,23 @@ mod tests {
         let news = wait(&mut w, false, 1.0);
         assert!(news.len() == 1 && news[0].back && news[0].stage == Some(Stage::Whole));
         assert_eq!(w.stage(), Stage::Whole);
+    }
+
+    #[test]
+    fn her_lamps_fail_more_the_worse_she_is() {
+        let dark = |w: &Wreck| (0..6000).filter(|i| w.current(*i as f32 / 60.0) < 0.9).count() as f32 / 6000.0;
+        let mut w = Wreck::default();
+        assert_eq!(dark(&w), 0.0);
+        let mut was = 0.0;
+        w.worse();
+        assert_eq!(dark(&w), 0.0);
+        for _ in 0..3 {
+            w.worse();
+            let now = dark(&w);
+            assert!(now > was + 0.03 && now < 0.8, "{:?}: {now}", w.stage());
+            was = now;
+        }
+        assert!((0..6000).all(|i| (0.0..=1.0).contains(&w.current(i as f32 / 60.0))));
     }
 
     #[test]
