@@ -104,7 +104,14 @@ const CRUMB: f32 = 0.03;
 /// Thinner than this it is a mere face, drawn from one side only.
 const FLAT: f32 = 0.004;
 /// A blow weaker than this share of what a thing holds does it no harm; what is harder adds up.
-const FELT: f32 = 0.4;
+/// Of a barrel's 26 a quick cut with the sword is 9 and a robot's bolt 5: the first counts, the second does not (note 149).
+const FELT: f32 = 0.3;
+/// Thrown by hand at least so fast it breaks more easily, at a blow of this share of how fast it left the hand: nobody can throw a
+/// full barrel at the 7.5 m/s at which it breaks of itself. One that is only let go of falls as before.
+const HURLED: f32 = 3.5;
+const HURLED_BREAKS: f32 = 0.6;
+/// Seconds a throw lasts.
+const FLIES: f32 = 2.5;
 /// What a blast gives a thing the size of a crate, of all it has.
 const CATCHES: f32 = 0.002;
 /// And of the ship running into something beside it. What she touches herself is told by the physics.
@@ -151,6 +158,8 @@ pub(super) struct Breaks {
     /// How fast and where it was in the last tick, and how long since a hand held it.
     was: Option<(Vec3, Vec3)>,
     free: f32,
+    /// How fast it left the hand, while it flies.
+    hurled: f32,
     /// What struck it while it still stood fixed, to be passed on once it is loose.
     owed: Vec3,
 }
@@ -205,6 +214,12 @@ impl Plugin for BreakingPlugin {
             .add_systems(Update, (mend, smash, count, vanish, tide, splinters::fall).in_set(crate::state::Playing))
             .add_systems(FixedUpdate, (suffer, touched, stay_above).chain().in_set(crate::state::Playing));
     }
+}
+
+/// Whether a loose thing of that name can break.
+#[cfg(test)]
+pub(super) fn breaks(name: &str) -> bool {
+    kind_of(name).is_some()
 }
 
 fn kind_of(name: &str) -> Option<&'static Kind> {
@@ -360,7 +375,7 @@ fn make_ready(
         return;
     }
     debug!("{name} breaks into {}", pieces.len());
-    commands.entity(thing).insert(Breaks { kind, pieces, parts: drawn, worn: 0.0, was: None, free: 1.0, owed: Vec3::ZERO });
+    commands.entity(thing).insert(Breaks { kind, pieces, parts: drawn, worn: 0.0, was: None, free: 1.0, hurled: 0.0, owed: Vec3::ZERO });
 }
 
 /// By itself, or in what it is drawn with.
@@ -398,6 +413,11 @@ fn jolt(was: (Vec3, Vec3), now: (Vec3, Vec3), dt: f32, free: f32, falls: f32) ->
     }
     // Swept along by something heavy is as bad as falling, but a push or a kick is not yet that.
     if after > before { if after - before > falls * 2.0 { after - before } else { 0.0 } } else { before - after }
+}
+
+/// At how many metres a second lost at once it breaks: less if it was thrown, and that fast.
+fn hurts(kind: &Kind, hurled: f32) -> f32 {
+    if hurled > 0.0 { kind.falls.min(hurled * HURLED_BREAKS) } else { kind.falls }
 }
 
 type Things<'w, 's> = Query<
@@ -446,7 +466,13 @@ fn suffer(
         }
         let kind = breaks.kind;
         let middle = at.transform_point(loose.middle());
+        if held || breaks.free > FLIES {
+            breaks.hurled = 0.0;
+        } else if breaks.free == 0.0 && speed.length() > HURLED {
+            breaks.hurled = speed.length();
+        }
         breaks.free = if held { 0.0 } else { breaks.free + dt };
+        let falls = hurts(kind, breaks.hurled);
         let now = (speed.0, at.translation);
         let hit = breaks.was.replace(now).map_or(0.0, |was| jolt(was, now, dt, breaks.free, kind.falls));
         let mut push = std::mem::take(&mut breaks.owed);
@@ -463,10 +489,10 @@ fn suffer(
                 push += one;
             }
         }
-        if hit < kind.falls && breaks.worn < kind.holds && !crumbles {
+        if hit < falls && breaks.worn < kind.holds && !crumbles {
             continue;
         }
-        let force = (hit / kind.falls).max(push.length() / kind.holds).clamp(1.0, 3.0) / 3.0;
+        let force = (hit / falls).max(push.length() / kind.holds).clamp(1.0, 3.0) / 3.0;
         while lie + breaks.pieces.len() > MOST
             && let Some((_, old)) = spare.pop()
         {
@@ -901,6 +927,47 @@ mod tests {
         assert!((6..=12).contains(&pieces.len()), "{}", pieces.len());
         // Each is there twice, for the inside.
         assert_eq!(made.iter().map(Mesh::count_vertices).sum::<usize>(), before * 2);
+    }
+
+    /// Note 149. Every barrel and crate in the cove's scene, by name: loose, and of a kind that breaks. (Those in the cellar: `cellar.rs`.)
+    #[test]
+    fn every_barrel_and_crate_of_the_scene_can_break() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/areas/twinmoon_cove/");
+        let raw = std::fs::read(format!("{folder}scene.glb")).unwrap();
+        let long = u32::from_le_bytes(raw[12..16].try_into().unwrap()) as usize;
+        let scene: serde_json::Value = serde_json::from_slice(&raw[20..20 + long]).unwrap();
+        let layout: crate::area::Layout = serde_json::from_str(&std::fs::read_to_string(format!("{folder}layout.json")).unwrap()).unwrap();
+        let names = scene["nodes"].as_array().unwrap().iter().filter(|n| n.get("mesh").is_some()).filter_map(|n| n["name"].as_str());
+        let all: Vec<&str> = names.filter(|n| ["barrel", "crate"].iter().any(|w| n.to_lowercase().contains(w))).collect();
+        assert!(all.len() >= 8, "{all:?}");
+        let whole: Vec<&&str> = all.iter().filter(|n| kind_of(n).is_none() || !matches!(layout.solids.get(**n), Some(crate::area::SolidDef::Loose { .. }))).collect();
+        assert!(whole.is_empty(), "these cannot break: {whole:?}");
+    }
+
+    /// Note 149: with whatever one has in the hand, in so many blows.
+    #[test]
+    fn a_barrel_and_a_crate_break_under_every_weapon() {
+        use super::super::shots::{SHOTS, What};
+        let me = Entity::from_raw_u32(1).unwrap();
+        for kind in [&KINDS[1], &KINDS[2]] {
+            let blows = |push: Vec3, by: By, far: f32, wide: f32| {
+                let on = (by != By::Blast).then_some(me);
+                let one = felt(&Blow { at: Vec3::ZERO, push, wide, by, on }, me, Vec3::X * far, 0.55).length();
+                if one > kind.holds * FELT { (kind.holds / one).ceil() as u32 } else { u32::MAX }
+            };
+            let shot = |what: What| SHOTS.iter().find(|s| s.what == what).unwrap();
+            let (fire, ice, bolt) = (shot(What::Fireball), shot(What::IceSpike), shot(What::RobotBolt));
+            let burst = |far: f32| blows(Vec3::Y * fire.push, By::Blast, far, fire.bursts);
+            assert_eq!(burst(0.5), 1, "{:?}: hit by it", kind.names);
+            assert!(burst(1.5) <= 2, "{:?}: at one's feet, {}", kind.names, burst(1.5));
+            assert!(blows(Vec3::X * ice.push, ice.by, 0.0, 0.1) <= 2, "{:?}: ice", kind.names);
+            assert!(blows(Vec3::X * 13.5, By::Shot, 0.0, 0.15) <= 2, "{:?}: rifle", kind.names);
+            assert!(blows(Vec3::X * 9.0, By::Sword, 0.0, 0.15) <= 3, "{:?}: a quick cut", kind.names);
+            assert!(bolt.push < KINDS[1].holds * FELT, "no robot shoots a barrel to pieces");
+        }
+        // 37 and 14 kg, as fast as `loose.rs` throws them against a wall; and set down from the hand they stay whole.
+        assert!(hurts(&KINDS[1], 4.7) < 3.5 && hurts(&KINDS[2], 7.8) < 5.0);
+        assert!(hurts(&KINDS[1], 0.0) > 4.5 && hurts(&KINDS[2], 0.0) > 4.5);
     }
 
     #[test]
