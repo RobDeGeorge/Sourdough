@@ -22,6 +22,19 @@ pub const WHOSE: [(&str, &str, &str); 3] = [
     ("sailor", "islander-sailor", include_str!("../../assets/things/people/islander-sailor.json")),
     ("fisher", "islander-fisher", include_str!("../../assets/things/people/islander-fisher.json")),
 ];
+/// The heads made anew, switch `new_heads`, by the order of `WHOSE`: file, what is said about it, the picture its strands are cut
+/// from. The body beneath is the same one. Whoever has none yet keeps today's.
+const ANEW: [Option<(&str, &str, &str)>; 3] = [
+    Some(("islander-mara-b", include_str!("../../assets/things/people/islander-mara-b.json"), "tufts-tied-b")),
+    Some(("islander-sailor-b", include_str!("../../assets/things/people/islander-sailor-b.json"), "tufts-curls-b")),
+    None,
+];
+
+/// File, what is said about it, and the picture of its strands: today's or made anew.
+fn whom(whose: usize, anew: bool) -> (&'static str, &'static str, &'static str) {
+    ANEW[whose].filter(|_| anew).unwrap_or((WHOSE[whose].1, WHOSE[whose].2, TUFTS[whose]))
+}
+
 /// Suit, skin with the face, hands, shoes. The plain eyes in the file are only for looking at it elsewhere.
 const PIECES: usize = 4;
 /// Where teeth and tongue are in the file, behind those eyes; and among the pieces once they are read, the last one.
@@ -475,14 +488,22 @@ struct Coming {
 type Shelves<'w> = (Res<'w, AssetServer>, Res<'w, Assets<Mesh>>, Res<'w, Assets<StandardMaterial>>, ResMut<'w, Assets<Image>>);
 
 /// One's own, and those of the three who are to live on the island.
-fn fetch(mut commands: Commands, switches: Res<Switches>, figure: Option<ResMut<Figure>>, bare: Option<Res<Bare>>, mut folk: ResMut<Folk>, mut shelves: Shelves, mut coming: Local<[Coming; 4]>) {
+fn fetch(mut commands: Commands, switches: Res<Switches>, figure: Option<ResMut<Figure>>, bare: Option<Res<Bare>>, mut folk: ResMut<Folk>, mut shelves: Shelves, mut coming: Local<[Coming; 4]>, mut were: Local<Option<bool>>) {
     if !switches.on("new_bones") {
         return;
+    }
+    // Switched while playing: whoever looks different then is fetched again.
+    let anew = switches.on("new_heads");
+    if were.replace(anew).is_some_and(|w| w != anew) {
+        for whose in (0..WHOSE.len()).filter(|w| ANEW[*w].is_some()) {
+            coming[whose] = default();
+            folk.bare[whose] = None;
+        }
     }
     // One's own figure keeps the body of today, unless this trial is on as well.
     if switches.on("own_new_bones") && let Some(mut figure) = figure {
         let whose = WHOSE.iter().position(|w| w.0 == figure.head).unwrap_or(0);
-        if bare.is_none_or(|b| b.whose != whose) && let Some(made) = read(&mut coming[3], whose, &figure.joints, &mut shelves) {
+        if bare.is_none_or(|b| b.whose != whose) && let Some(made) = read(&mut coming[3], whose, false, &figure.joints, &mut shelves) {
             commands.insert_resource(made);
             figure.set_changed();
         }
@@ -490,9 +511,9 @@ fn fetch(mut commands: Commands, switches: Res<Switches>, figure: Option<ResMut<
     for whose in 0..WHOSE.len() {
         // Its files need not wait until the figure is shaped.
         if folk.wanted[whose] && folk.bare[whose].is_none() {
-            begin(&mut coming[whose], whose, &shelves.0);
+            begin(&mut coming[whose], whose, anew, &shelves.0);
         }
-        let made = folk.figures[whose].as_ref().filter(|_| folk.bare[whose].is_none()).and_then(|figure| read(&mut coming[whose], whose, &figure.joints, &mut shelves));
+        let made = folk.figures[whose].as_ref().filter(|_| folk.bare[whose].is_none()).and_then(|figure| read(&mut coming[whose], whose, anew, &figure.joints, &mut shelves));
         if made.is_some() {
             folk.bare[whose] = made;
         }
@@ -500,29 +521,29 @@ fn fetch(mut commands: Commands, switches: Res<Switches>, figure: Option<ResMut<
 }
 
 /// Sends for its files.
-fn begin(coming: &mut Coming, whose: usize, assets: &AssetServer) {
+fn begin(coming: &mut Coming, whose: usize, anew: bool, assets: &AssetServer) {
     if coming.whose == Some(whose) {
         return;
     }
-    let (_, file, said) = WHOSE[whose];
+    let (file, said, tufts) = whom(whose, anew);
     let lighter = lighter(said);
     let mut parts = vec![];
     for (file, all) in std::iter::once((format!("things/people/{file}.glb"), (0..PIECES).chain([MOUTH, STRANDS]).collect::<Vec<_>>())).chain(lighter.iter().map(|n| (format!("things/people/{file}{n}.glb"), (0..FAR_PIECES).collect()))) {
         parts.extend(all.into_iter().map(|i| (assets.load(GltfAssetLabel::Primitive { mesh: 0, primitive: i }.from_asset(file.clone())), assets.load(format!("{file}#Material{i}/std")))));
     }
-    let pictures = [TUFTS[whose].to_string(), file.to_string()].map(|p| assets.load(format!("things/people/skin/{p}.png"))).to_vec();
+    let pictures = [tufts, file].map(|p| assets.load(format!("things/people/skin/{p}.png"))).to_vec();
     *coming = Coming { whose: Some(whose), parts, pictures, useless: false };
 }
 
 /// The body of one of `WHOSE`, once all of it is there. `like`: whose arms and legs hang the way this one's shall.
-fn read(coming: &mut Coming, whose: usize, like: &Places, (assets, meshes, paints, images): &mut Shelves) -> Option<Bare> {
+fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, meshes, paints, images): &mut Shelves) -> Option<Bare> {
     if coming.useless && coming.whose == Some(whose) {
         return None;
     }
-    let (_, file, said) = WHOSE[whose];
+    let (file, said, _) = whom(whose, anew);
     let lighter = lighter(said);
     let near = PIECES + 2;
-    begin(coming, whose, assets);
+    begin(coming, whose, anew, assets);
     // One file that is not to be had, and there will never be a body: once is enough to say so.
     let lost = |of: bevy::asset::UntypedAssetId| assets.get_load_state(of).is_some_and(|s| s.is_failed());
     if coming.parts.iter().any(|(mesh, paint)| lost(mesh.id().untyped()) || lost(paint.id().untyped())) || coming.pictures.iter().any(|p| lost(p.id().untyped())) {
@@ -558,7 +579,12 @@ fn read(coming: &mut Coming, whose: usize, like: &Places, (assets, meshes, paint
     info!("new bones, {file}: {} of them instead of {}, {} triangles, eyes at {:.3} m of {EYE_HEIGHT}", frame.names.len(), BONES.len(), pieces.iter().filter_map(|p| p.mesh.indices()).map(|i| i.len() / 3).sum::<usize>(), frame.eyes.y);
     let mut far = vec![];
     for (k, from) in lighter.iter().enumerate().rev() {
-        far.insert(0, (*from as f32, pieces.split_off(near + FAR_PIECES * k)));
+        let mut shape = pieces.split_off(near + FAR_PIECES * k);
+        // As dull as the strands close by: with the usual shine short hair turned gray at 3 m.
+        if anew && let Some(hair) = shape.last_mut() {
+            (hair.paint.reflectance, hair.paint.perceptual_roughness) = if TUFTS[whose] == "tufts-curls" { (0.10, 0.85) } else { (0.25, 0.7) };
+        }
+        far.insert(0, (*from as f32, shape));
     }
     // No open sky inside a mouth: mirrored there, it made the tongue blue.
     pieces[PIECES].paint.reflectance = 0.12;
@@ -624,7 +650,7 @@ pub mod tests {
     #[test]
     fn all_three_can_stand_up() {
         let names = Frame::new(WHOSE[0].2, &like()).unwrap().names;
-        for (who, file, said) in WHOSE {
+        for (who, file, said) in WHOSE.into_iter().chain((0..3).filter(|w| ANEW[*w].is_some()).map(|w| (WHOSE[w].0, whom(w, true).0, whom(w, true).1))) {
             let frame = Frame::new(said, &like()).unwrap_or_else(|| panic!("{who}"));
             assert_eq!(frame.names, names, "{who}");
             assert!((frame.eyes.y - EYE_HEIGHT).abs() < 0.03, "{who}: eyes at {}", frame.eyes.y);
@@ -642,7 +668,8 @@ pub mod tests {
     #[test]
     fn lashes_stay_at_the_eye() {
         let shapes = crate::world::faces::Shapes::read().unwrap();
-        for (whose, (who, _, said)) in WHOSE.into_iter().enumerate() {
+        for (whose, said) in (0..3).flat_map(|w| [(w, whom(w, false).1), (w, whom(w, true).1)]) {
+            let who = WHOSE[whose].0;
             let frame = Frame::new(said, &like()).unwrap();
             let binds = frame.binds();
             for feels in std::iter::once(None).chain((0..crate::world::faces::FEELINGS.len()).map(Some)) {
