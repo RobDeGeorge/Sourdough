@@ -31,7 +31,8 @@ const DUSK: f32 = moons::FIRST_DUSK;
 const MINUTES: f32 = 48.0;
 /// Light from Vesper when it is full, beside Luma's.
 const VESPER: f32 = 0.4;
-/// The sky moves in small steps: telling every surface costs a little.
+/// Everything hears the hour in small steps: telling every surface costs a little. What goes round in the sky itself
+/// does not wait for them (`wheel_sky` in sky.rs): moon and stars were seen to hop five times a second.
 const STEP: f32 = 0.2;
 
 #[derive(Resource)]
@@ -298,12 +299,12 @@ impl Now {
         let ((a, from), (b, to)) = (keys[next - 1], keys[next]);
         let k = ((hour - a) / (b - a)).clamp(0.0, 1.0);
         let mut sky = from.mix(to, k * k * (3.0 - 2.0 * k));
-        let t = moons::since(day, hour);
+        let (t, exactly) = (moons::since(day, hour), moons::exactly(day, hour));
         weather.drifting(t).touch(&mut sky);
         area.tune.touch(&mut sky);
 
         let sun = moons::sun(hour);
-        let (luma, vesper) = moons::at(t);
+        let (luma, vesper) = moons::at(exactly);
         // At night the brighter moon lights the world. The page can draw one
         // light only, so it dims as they change over, unless they are together.
         let (a, b) = (luma.gives(), vesper.gives() * VESPER);
@@ -342,7 +343,7 @@ impl Now {
         let stars = between(hour, 17.9, 6.6, 2.4) * weather.starry();
         let other = if by_day { luma } else { other };
         let other = other.way.extend(other.gives() * (0.25 + 0.75 * stars) * weather.lets_through());
-        Self { hour, day, t, sky, sun, luma, vesper, other, light, lux: sky.lux * shown, stars, weather, lamps, by_hour: lamps, turned: moons::stars(t), rush: false }
+        Self { hour, day, t, sky, sun, luma, vesper, other, light, lux: sky.lux * shown, stars, weather, lamps, by_hour: lamps, turned: moons::stars(exactly), rush: false }
     }
 
     /// How bright a fire out of doors is, for one that is not among `lamps`.
@@ -496,7 +497,7 @@ pub fn light_from(day: i32, hour: f32) -> Vec3 {
     if BY_DAY.contains(&hour) {
         return moons::sun(hour);
     }
-    let (luma, vesper) = moons::at(moons::since(day, hour));
+    let (luma, vesper) = moons::at(moons::exactly(day, hour));
     if luma.gives() >= vesper.gives() * VESPER { luma.way } else { vesper.way }
 }
 
