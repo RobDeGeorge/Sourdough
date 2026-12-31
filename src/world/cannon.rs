@@ -24,7 +24,6 @@ use crate::player::harm::Soft;
 use crate::player::motion::{HALF_HEIGHT, Motion};
 use crate::player::swim::Swim;
 use crate::player::{CameraSystems, EYE_HEIGHT, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
-use crate::state::AppState;
 use crate::switches::Switches;
 
 /// x and z on the hill, and what it looks towards at first: inland, where one comes down on land with any powder, up to 238 m off.
@@ -131,11 +130,21 @@ fn flies(cannon: &Cannon, powder: f32, most: f32) -> Motion {
     motion
 }
 
+/// So near it one may want to climb in.
+const ABOUT: f32 = 30.0;
+
+/// Whether it is near, does anything, or somebody still flies from it. After that the eyes come up again for a while: `Eyes::Rising`.
+fn matters(time: Res<Time>, cannons: Query<&Cannon>, player: Option<Single<(&Motion, Has<Soft>), With<Player>>>, mut since: Local<f32>) -> bool {
+    let (at, soft) = player.map_or((Vec3::INFINITY, false), |p| (p.0.pos, p.1));
+    let reason = soft || cannons.iter().any(|c| c.does != Does::Waits || c.kicked > 0.0 || c.at.distance_squared(at) < ABOUT * ABOUT);
+    *since = if reason { 0.0 } else { *since + time.delta_secs() };
+    *since < RISES + 1.0
+}
+
 pub struct CannonPlugin;
 
 impl Plugin for CannonPlugin {
     fn build(&self, app: &mut App) {
-        let playing = in_state(AppState::Playing);
         app.add_systems(Update, set_up.run_if(resource_exists::<Land>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(
                 Update,
@@ -145,10 +154,11 @@ impl Plugin for CannonPlugin {
                     eyes.before(CameraSystems),
                     landed,
                 )
-                    .run_if(playing.clone()),
+                    .in_set(crate::state::Playing)
+                    .run_if(matters),
             )
             .init_resource::<Trials>()
-            .add_systems(FixedUpdate, (work, trials).chain().after(MoveSystems).run_if(playing));
+            .add_systems(FixedUpdate, (work, trials).chain().after(MoveSystems).in_set(crate::state::Playing));
     }
 }
 

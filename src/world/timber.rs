@@ -39,7 +39,12 @@ pub struct Timber(Arc<OnceLock<Vec<Vec4>>>, Arc<OnceLock<Vec<Vec4>>>);
 impl Timber {
     pub fn of(bark: &Mesh) -> Self {
         let it = Self::default();
-        let Ok(faces) = bark.triangles() else { return it };
+        let Ok(faces) = bark.triangles() else {
+            // Nothing will come of it: whoever waits for that need not wait for ever.
+            drop(it.1.set(vec![]));
+            drop(it.0.set(vec![]));
+            return it;
+        };
         let (faces, to) = (faces.map(|t| t.vertices).collect::<Vec<_>>(), (it.0.clone(), it.1.clone()));
         AsyncComputeTaskPool::get()
             .spawn(async move {
@@ -54,6 +59,20 @@ impl Timber {
     /// How high its wood goes over where it stands, before its size. None until that is worked out.
     pub fn top(&self) -> Option<f32> {
         self.0.get()?.iter().map(|b| b.y).max_by(f32::total_cmp)
+    }
+
+    /// Whether another thread is done with it. Ask this before the rest: some have no trunk and never say how thick it is.
+    pub(super) fn known(&self) -> bool {
+        self.0.get().is_some()
+    }
+
+    /// One without any wood, all worked out.
+    #[cfg(test)]
+    pub(super) fn bare() -> Self {
+        let it = Self::default();
+        drop(it.1.set(default()));
+        drop(it.0.set(default()));
+        it
     }
 
     /// Half the thickness of the trunk where one would lay hands on it, before its size. None until that is worked out.

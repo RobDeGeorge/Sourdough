@@ -234,6 +234,37 @@ pub fn ui_sound(kind: Click) -> ToUi {
     ToUi::Click(kind)
 }
 
+/// Which part of a step is heard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub enum Part {
+    /// All of it at once: heel, roll and toe.
+    #[default]
+    Whole,
+    /// The heel, and then its toes.
+    Heel,
+    Toe,
+    /// The toes first, as in a run, and then the heel.
+    Ball,
+    Settle,
+}
+
+impl Part {
+    /// What touches now, when `before` is what touched last of this foot in the same step: whether it was the toes.
+    pub fn next(toe: bool, before: Option<bool>) -> Self {
+        match (before, toe) {
+            (Some(false), true) => Self::Toe,
+            (Some(true), false) => Self::Settle,
+            (_, false) => Self::Heel,
+            (_, true) => Self::Ball,
+        }
+    }
+
+    /// Whether the step begins with it.
+    pub fn first(self) -> bool {
+        !matches!(self, Self::Toe | Self::Settle)
+    }
+}
+
 /// Game -> interface.
 #[derive(Message, Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -281,7 +312,7 @@ pub enum ToUi {
     /// `way` points to it from the player's head, in the world.
     Sound { what: &'static str, gain: f32, way: [f32; 3] },
     /// A foot of the player comes down on something, `step_sand`, or scrapes along it, `slide_sand`: `speed` in metres a second, `wet` 0..1.
-    Foot { what: &'static str, gain: f32, way: [f32; 3], speed: f32, landed: bool, wet: f32 },
+    Foot { what: &'static str, gain: f32, way: [f32; 3], speed: f32, landed: bool, wet: f32, part: Part },
     /// What the air is full of here, each 0..1. Sent twenty times a second.
     /// `facing` is the way the player looks; `sea_wide` how far round them the surf is, 0..1,
     /// and `brook_wide` the same of running water. `fall` is water that comes down.
@@ -372,5 +403,18 @@ pub struct MessagesPlugin;
 impl Plugin for MessagesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ToGame>().add_message::<ToUi>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_is_heel_then_toes_or_toes_then_heel() {
+        assert_eq!([Part::next(false, None), Part::next(true, Some(false))], [Part::Heel, Part::Toe]);
+        assert_eq!([Part::next(true, None), Part::next(false, Some(true))], [Part::Ball, Part::Settle]);
+        // The heel twice: a new step whose toes never came.
+        assert!(Part::next(false, Some(false)).first() && Part::next(true, Some(true)).first());
     }
 }
