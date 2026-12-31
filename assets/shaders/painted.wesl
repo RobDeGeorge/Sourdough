@@ -575,6 +575,11 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
                 way.y = sqrt(max(0.0, 1.0 - way.x * way.x - way.z * way.z));
                 if ((*lamp).flags & POINT_LIGHT_FLAGS_SPOT_LIGHT_Y_NEGATIVE) != 0u { way.y = -way.y; }
                 let cone = clamp(dot(-way, towards) * (*lamp).light_custom_data.z + (*lamp).light_custom_data.w, 0.0, 1.0);
+                // The wide light over the Skimmer's bow is known by its size: strong enough for ground that it only grazes, and no spot
+                // gets more than so many lux of it, or trunks close by would burn white. `HELD` in skimmer_model.rs.
+                if size > 0.015 && size < 0.025 {
+                    gives *= min(1.0, 5000.0 / max((*lamp).color_inverse_square_range.x * gives * max(facing, 0.05), 0.0001));
+                }
                 gives *= cone * cone;
                 // The lamp one wears is as strong as what one looks at is far off. What is held beside it, and the bush at one's elbow,
                 // would be burnt white by that (note 112): they get no more than so many lux.
@@ -657,9 +662,17 @@ fn beside_things(p: vec3<f32>, n: vec3<f32>) -> f32 {
     for (var i = 0; i < 12; i++) {
         let lump = textureLoad(nearby, vec2<i32>(i, 0), 0);
         if lump.w <= 0.0 { break; }
-        let to = lump.xyz - p;
+        var to = lump.xyz - p;
+        var wide = lump.w;
+        // A rod: it reaches to the next one, which is no lump of its own. `rod` in contact.rs.
+        if wide > 100.0 {
+            wide -= 100.0;
+            i++;
+            let along = textureLoad(nearby, vec2<i32>(i, 0), 0).xyz - lump.xyz;
+            to += along * clamp(-dot(to, along) / max(dot(along, along), 1e-4), 0.0, 1.0);
+        }
         let far2 = dot(to, to);
-        let r2 = lump.w * lump.w;
+        let r2 = wide * wide;
         if far2 > r2 * 16.0 { continue; }
         // What a ball of that size hides from a surface facing `n`.
         let hides = clamp(dot(n, to) / sqrt(max(far2, 1e-6)) + 0.12, 0.0, 1.0) * r2 / max(far2, r2);
