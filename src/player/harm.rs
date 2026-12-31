@@ -112,7 +112,8 @@ fn remember(time: Res<Time>, water: Sea, player: Single<(&Motion, &MoveMode, &mu
         return;
     }
     let feet = motion.feet();
-    let dry = water.level().is_none_or(|sea| feet.y > sea);
+    // In a pond or a stream nobody wants to wake up either.
+    let dry = water.here(feet).is_none_or(|(_, level)| feet.y > level);
     match &mut player.soon {
         Some((_, waited)) if *waited < PEACE => *waited += time.delta_secs(),
         _ if *mode == MoveMode::Walk && motion.ground.is_some() && dry => {
