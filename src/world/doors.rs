@@ -11,7 +11,6 @@ use crate::interaction::{Claimed, Noticing, Somebody, faces_somebody};
 use crate::messages::ToUi;
 use crate::player::motion::{BODY_RADIUS, Motion};
 use crate::player::{MoveMode, PlayerCamera, PlayerIntent};
-use crate::state::AppState;
 
 struct Hung {
     name: &'static str,
@@ -46,7 +45,7 @@ pub fn is_door(name: &str) -> bool {
 }
 
 #[derive(Component)]
-struct Door {
+pub(super) struct Door {
     shut: Quat,
     opens: f32,
     far: Vec3,
@@ -57,6 +56,16 @@ struct Door {
 }
 
 impl Door {
+    /// One set down by code, shut: how it stands then, how far it opens, in degrees, and its far edge from the hinge.
+    pub(super) fn hung(shut: Quat, opens: f32, far: Vec3) -> Self {
+        Self { shut, opens, far, porch: false, now: 0.0, wanted: false }
+    }
+
+    /// Open, or on its way: one sees through.
+    pub(super) fn ajar(&self) -> bool {
+        self.wanted || self.now > 0.0
+    }
+
     fn turned(&self, now: f32) -> Quat {
         // Slow to start and slow to stop.
         self.shut * Quat::from_rotation_y((self.opens * now * now * (3.0 - 2.0 * now)).to_radians())
@@ -80,8 +89,8 @@ impl Plugin for DoorsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Ajar>()
             .add_observer(hang)
-            .add_systems(Update, open.after(super::seats::Choosing).before(Noticing).run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, swing.after(crate::player::MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, open.after(super::seats::Choosing).before(Noticing).in_set(crate::state::Playing))
+            .add_systems(FixedUpdate, swing.after(crate::player::MoveSystems).in_set(crate::state::Playing));
     }
 }
 
