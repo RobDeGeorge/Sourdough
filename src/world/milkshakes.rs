@@ -106,6 +106,12 @@ fn glass() -> Mesh {
     turned(&[(0.0, 0.0), (0.034, 0.0), (0.035, 0.004), (0.015, 0.012), (0.016, 0.018), (0.027, 0.030), (0.033, 0.090), (0.042, TALL)], 28)
 }
 
+/// Its shape to the physics. One simple body, where the glass is: `let_go` puts it into a compound itself, and there is no compound in another.
+fn solid() -> Collider {
+    let ring = |r: f32, h: f32| (0..12).map(move |i| Vec3::new((i as f32 / 12.0 * TAU).cos() * r, h, (i as f32 / 12.0 * TAU).sin() * r));
+    Collider::convex_hull(&ring(0.035, 0.0).chain(ring(0.042, TALL)).collect::<Vec<_>>()).expect("two rings make a body")
+}
+
 /// What every glass is made of, once.
 struct Made {
     glass: (Handle<Mesh>, Aabb3, Handle<Painted>),
@@ -163,9 +169,7 @@ fn stand(
     part(&mut commands, &made.cherry.0, &made.cherry.1, Transform::from_xyz(0.004, 0.055, 0.0), top);
     let leans = Quat::from_rotation_z(-0.16);
     part(&mut commands, &made.straw.0, &made.straw.1, Transform::from_translation(Vec3::new(0.012, 0.125, 0.012)).with_rotation(leans), glass);
-    let shape = Collider::cylinder(0.038, TALL);
-    let shape = Collider::compound(vec![(Vec3::Y * TALL * 0.5, Quat::IDENTITY, shape)]);
-    let_go(&mut commands, thing, place, vec![(glass, shape, made.glass.1)], 900.0);
+    let_go(&mut commands, thing, place, vec![(glass, solid(), made.glass.1)], 900.0);
     commands.entity(thing).insert((Shake { place: *next, left: 1.0, drinking: false, done: 0.0, glass, filling, top }, Heals(50.0)));
 }
 
@@ -249,6 +253,21 @@ mod tests {
         let glass = Aabb3::of(&glass());
         assert!((glass.size().y - TALL).abs() < 1e-5 && (glass.size().x - 0.084).abs() < 0.002, "{:?}", glass.size());
         assert!(FULL < TALL && raised(0.0) == 0.0 && raised(1.0) == 0.0 && raised(0.5) == 1.0);
+    }
+
+    /// As `stand` does it: the walks ended at once when the shape was a compound already (30 December).
+    #[test]
+    fn a_glass_set_down_stays_standing() {
+        use crate::player::motion::tests::world;
+        let mut app = world([]);
+        let place = Transform::from_xyz(0.0, 0.015, 0.0);
+        let thing = app.world_mut().spawn((place, Visibility::default())).id();
+        let part = app.world_mut().spawn((Transform::default(), ChildOf(thing))).id();
+        let_go(&mut app.world_mut().commands(), thing, place, vec![(part, solid(), Aabb3::of(&glass()))], 900.0);
+        app.world_mut().flush();
+        (0..200).for_each(|_| app.update());
+        let at = app.world().get::<Transform>(thing).unwrap();
+        assert!(at.translation.y.abs() < 0.03 && (at.rotation * Vec3::Y).y > 0.99, "{at:?}");
     }
 
     /// Somebody at a fifth, with a full glass in the hand, clicks.
