@@ -167,6 +167,17 @@ fn address(given: &str) -> String {
     }
 }
 
+/// One run of the game, as `telemetry.rs` wrote it, to the server the launcher named and to nobody else. Whoever calls waits for it.
+/// Err(true): the same again would be refused again; Err(false): later.
+pub fn send_run(name: &str, text: String) -> Result<(), bool> {
+    let door = Door { server: address(&std::env::var("MINDTIDE_SERVER").unwrap_or_default()) };
+    match door.ask("POST", &format!("/api/runs?name={name}"), Some(text), 10) {
+        Ok((200..300, _)) => Ok(()),
+        Ok((400 | 413, _)) => Err(true),
+        _ => Err(false),
+    }
+}
+
 pub fn base64(bytes: &[u8]) -> String {
     const SIGNS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);

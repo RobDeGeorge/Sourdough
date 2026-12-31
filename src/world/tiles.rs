@@ -133,6 +133,12 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// At which sides of a square the land ends: least and most x, least and most of the other.
+    fn ends(&self, s: Square) -> [bool; 4] {
+        let (low, half) = (s.least(), self.size / 2);
+        [low.x == -half, low.x + s.wide == half, low.y == -half, low.y + s.wide == half]
+    }
+
     /// The middle of an open place, by its name.
     pub(super) fn place(&self, name: &str) -> Option<Vec2> {
         self.places.iter().find(|p| p.name == name).map(|p| p.at)
@@ -827,7 +833,7 @@ fn draw(
         if s.wide > SMALLEST * 2 {
             commands.entity(part).insert(NotShadowCaster);
         }
-        if let Some(mut water) = area.def.water_level_y.and_then(|level| water(&points, plan.patch, s.wide as f32, level, own)) {
+        if let Some(mut water) = area.def.water_level_y.and_then(|level| water(&points, plan.patch, s.wide as f32, level, own, plan.ends(s))) {
             surf.teach(&mut water, Water::Beside, frame(s.least()) + s.wide as f32 * 0.5);
             commands.entity(part).with_child((Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), NotShadowCaster, Layer::Water));
         }
@@ -1220,6 +1226,9 @@ fn solid(points: &Points, steps: usize, wide: f32, own: Own) -> Collider {
 #[derive(Component)]
 pub struct Heights;
 
+/// Every so many metres along the end of the land, land's sea and open sea have a point in common: `EVERY` in ocean.wesl.
+const SHARED: i32 = 8;
+
 /// Deep sea on all sides of the land, as far as can be seen from its edge.
 fn open_sea(size: i32, level: f32) -> Mesh {
     const CELL: i32 = 128;
@@ -1240,8 +1249,29 @@ fn open_sea(size: i32, level: f32) -> Mesh {
                 continue;
             }
             let p = |i: i32, j: i32| (j * (many + 1) + i) as u16;
-            let [a, b, c, d] = [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)];
-            faces.extend([a, b, c, a, c, d]);
+            let round = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+            // Where the land begins on the other side of one edge, that one has points in between.
+            let ends = |(i, j): (i32, i32)| (place(i), place(j));
+            let shared = (0..4).find(|&k| {
+                let (a, b) = (ends(round[k]), ends(round[(k + 1) % 4]));
+                (a.0 == b.0 && a.0.abs() == half && a.1.abs().max(b.1.abs()) <= half) || (a.1 == b.1 && a.1.abs() == half && a.0.abs().max(b.0.abs()) <= half)
+            });
+            let corner = |k: usize| p(round[k % 4].0, round[k % 4].1);
+            let Some(k) = shared else {
+                faces.extend([0, 1, 2, 0, 2, 3].map(corner));
+                continue;
+            };
+            // A fan from the corner before that edge.
+            let (from, to) = (ends(round[k]), ends(round[(k + 1) % 4]));
+            let (tip, mut last) = (corner(k + 3), corner(k));
+            for n in 1..CELL / SHARED {
+                let on = |a: i32, b: i32| (a + (b - a) / (CELL / SHARED) * n) as f32;
+                at.push([on(from.0, to.0), level, -on(from.1, to.1)]);
+                let next = (at.len() - 1) as u16;
+                faces.extend([tip, last, next]);
+                last = next;
+            }
+            faces.extend([tip, last, corner(k + 1), tip, corner(k + 1), corner(k + 2)]);
         }
     }
     let all = at.len();
@@ -1253,8 +1283,9 @@ fn open_sea(size: i32, level: f32) -> Mesh {
 }
 
 /// The sea over a patch, where there is any. It knows what `sea_mesh` in
-/// blender/make_land.py tells it: how deep it is, and how far the shore.
-fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own) -> Option<Mesh> {
+/// blender/make_land.py tells it: how deep it is, and how far the shore. And which points lie on an edge: `along_the_edge` in
+/// ocean.wesl. `ends`: at which of its sides the land ends, least and most x, least and most of the other.
+fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own, ends: [bool; 4]) -> Option<Mesh> {
     let side = steps + 1;
     let step = wide / steps as f32;
     let (mut at, mut known, mut wet) = (Vec::with_capacity(side * side), Vec::with_capacity(side * side), vec![false; side * side]);
@@ -1265,7 +1296,10 @@ fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own) -> Opti
             let shore = (deep / (up.xz().length() / up.y.max(0.05)).max(0.06)).clamp(-20.0, 40.0);
             wet[j * side + i] = deep > -1.4;
             at.push([i as f32 * step - wide * 0.5, level, wide * 0.5 - j as f32 * step]);
-            known.push([((deep + 1.0) / 9.0).clamp(0.0, 1.0), (shore / 40.0 + 0.25).clamp(0.0, 1.0), 0.0, 1.0]);
+            let sides = [i == 0, i == steps, j == 0, j == steps];
+            let last = (0..4).find(|&k| sides[k] && ends[k]);
+            let edge = last.or((0..4).find(|&k| sides[k])).map_or(0.0, |k| if k < 2 { 1.0 } else { 0.5 });
+            known.push([((deep + 1.0) / 9.0).clamp(0.0, 1.0), (shore / 40.0 + 0.25).clamp(0.0, 1.0), edge, if last.is_some() { 0.0 } else { 1.0 }]);
         }
     }
     let mut faces: Vec<u16> = vec![];
@@ -1618,5 +1652,14 @@ mod tests {
         let out = at.iter().map(|p| p[0]).fold(0.0, f32::max);
         assert!(out >= 512.0 + VIEW);
         assert_eq!(covered, (2.0 * out).powi(2) - 1024.0 * 1024.0);
+        // Along the end of the land no face goes further than from one shared place to the next (note 140).
+        let on = |p: &Vec3| p.x.abs().max(p.z.abs()) == 512.0;
+        for f in faces.chunks(3) {
+            let f = [0, 1, 2].map(|k| Vec3::from(at[f[k] as usize]));
+            for (a, b) in [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {
+                let side = (a.x == b.x && a.x.abs() == 512.0) || (a.z == b.z && a.z.abs() == 512.0);
+                assert!(!(side && on(&a) && on(&b)) || a.distance(b) == SHARED as f32, "{a} to {b}");
+            }
+        }
     }
 }
