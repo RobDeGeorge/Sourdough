@@ -53,7 +53,7 @@ impl Stuff {
             Self::Paper => (170.0, 0.6, 0.06, 1.0, [1.0, 1.7, 2.3, 3.2, 4.4, 5.3, 6.1, 7.5, 9.0, 11.0]),
             // No bell is quite round, so each of its low tones is two, close together, that beat (Thomas Rossing, "Science of Percussion
             // Instruments", 2000). The third over the first is a little flat, as in one that was cast and never tuned.
-            Self::Bell => (710.0, 1.0, 3.9, 0.75, [1.0, 1.0021, 2.03, 2.38, 2.3852, 3.0, 4.13, 5.41, 6.78, 8.24]),
+            Self::Bell => (710.0, 1.0, 5.5, 0.75, [1.0, 1.0021, 2.03, 2.38, 2.3852, 3.0, 4.13, 5.41, 6.78, 8.24]),
         }
     }
 
