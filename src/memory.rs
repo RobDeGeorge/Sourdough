@@ -108,6 +108,7 @@ mod kept {
             "world/bed.rs",
             "world/big_tent.rs",
             "world/bones.rs",
+            "world/camp.rs",
             "world/hand_lamp.rs",
             "world/mirror.rs",
             "world/offscreen.rs",
