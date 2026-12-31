@@ -1,0 +1,115 @@
+{
+  "name": "Ice goes in",
+  "about": "A crunch, a dull blow, splinters that fall.",
+  "tags": [
+    "spell"
+  ],
+  "inputs": [
+    {
+      "name": "force",
+      "at": 0.6,
+      "about": "how full it was"
+    }
+  ],
+  "knobs": {
+    "level": -5,
+    "hold": 0.9,
+    "vary_pitch": 2.5,
+    "vary_level": 2,
+    "vary_time": 0.2,
+    "room.level": 0,
+    "out.low_cut": 45,
+    "1.kind": "noise",
+    "1.level": 1,
+    "1.color": 0.75,
+    "1.spread": 0.3,
+    "1.attack": 0.0004,
+    "1.decay": 0.06,
+    "1.filter": "band",
+    "1.cutoff": 2700,
+    "1.cutoff_bend": -1.4,
+    "1.cutoff_time": 0.05,
+    "1.q": 0.6,
+    "1.drive": 0.5,
+    "2.kind": "struck",
+    "2.level": 1,
+    "2.material": 0.3,
+    "2.pitch": 128,
+    "2.ring": 0.09,
+    "2.bright": 0.5,
+    "2.drive": 0.35,
+    "3.kind": "struck",
+    "3.level": -3,
+    "3.material": 1.0,
+    "3.pitch": 1180,
+    "3.ring": 0.13,
+    "3.bright": 0.85,
+    "4.kind": "sparks",
+    "4.level": 1,
+    "4.pitch": 950,
+    "4.scatter": 18,
+    "4.color": 0.7,
+    "4.rate": 150,
+    "4.spark": 0.007,
+    "4.spread": 0.5,
+    "4.attack": 0.001,
+    "4.decay": 0.22,
+    "5.kind": "sparks",
+    "5.level": 3,
+    "5.pitch": 3300,
+    "5.scatter": 14,
+    "5.color": 0.3,
+    "5.rate": 30,
+    "5.spark": 0.022,
+    "5.spread": 1,
+    "5.delay": 0.1,
+    "5.attack": 0.03,
+    "5.decay": 1.5,
+    "6.kind": "noise",
+    "6.level": 2,
+    "6.color": 0.12,
+    "6.spread": 0.2,
+    "6.attack": 0.002,
+    "6.decay": 0.24,
+    "6.filter": "low",
+    "6.cutoff": 190,
+    "6.q": 1
+  },
+  "routes": [
+    {
+      "from": "chance",
+      "to": "3.pitch",
+      "by": 0.05
+    },
+    {
+      "from": "chance",
+      "to": "2.pitch",
+      "by": 0.04
+    },
+    {
+      "from": "chance",
+      "to": "5.pitch",
+      "by": 0.03
+    },
+    {
+      "from": "chance",
+      "to": "5.delay",
+      "by": 0.04
+    },
+    {
+      "from": "force",
+      "to": "6.level",
+      "by": 0.07
+    },
+    {
+      "from": "force",
+      "to": "2.level",
+      "by": 0.05
+    },
+    {
+      "from": "force",
+      "to": "4.rate",
+      "by": 0.06
+    }
+  ]
+}
