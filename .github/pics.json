@@ -1,0 +1,32 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "on_foot": true,
+   "hour": 23.5,
+   "a_second": 6,
+   "name": "down-late",
+   "pos": [
+    -127.96,
+    10.1,
+    -4.77
+   ],
+   "target": [
+    -125.45,
+    9.6,
+    -8.01
+   ],
+   "film": 24,
+   "asks": [
+    [
+     3.0,
+     {
+      "type": "robots",
+      "fight": true
+     }
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}
