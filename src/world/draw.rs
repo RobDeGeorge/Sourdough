@@ -75,6 +75,15 @@ pub fn manner(name: &str) -> Manner {
             up: 0.38,
             sinks: 0.035,
         },
+        // Small and light, up from the side.
+        "Hop_Glass" => Manner {
+            rest: gun(super::hop::HELD, 0.0, 0.35),
+            hid: gun(Vec3::new(0.30, -0.66, -0.18), 0.0, -0.6),
+            by: gun(Vec3::new(0.30, -0.30, -0.34), 0.0, 0.0),
+            down: 0.13,
+            up: 0.26,
+            sinks: 0.012,
+        },
         // The butt goes to the shoulder, and the barrel follows.
         "Laser_Rifle" => Manner {
             rest: gun(super::rifle::HIP, 0.03, 0.0),
@@ -84,6 +93,11 @@ pub fn manner(name: &str) -> Manner {
             up: 0.35,
             sinks: 0.028,
         },
+        // It rises open from the left side, and hovers.
+        "Spell_Book" => {
+            let at = |at: Vec3, aside: f32| Pose { at, turn: Quat::from_rotation_y(aside) * super::spells::turn_of() };
+            Manner { rest: at(super::spells::HELD, 0.0), hid: at(Vec3::new(-0.36, -0.95, -0.22), 0.8), by: at(Vec3::new(-0.34, -0.34, -0.40), 0.4), down: 0.18, up: 0.42, sinks: 0.020 }
+        }
         // Out of its sheath on the left hip, with a turn of the wrist.
         _ => Manner {
             rest: held(),
@@ -282,7 +296,7 @@ impl Draw {
 mod tests {
     use super::*;
 
-    const ALL: [(&str, f32); 5] = [("Sword", 0.82), ("Axe", 0.56), ("Hammer", 0.62), ("Portal_Gun", 0.0), ("Laser_Rifle", 0.0)];
+    const ALL: [(&str, f32); 6] = [("Sword", 0.82), ("Axe", 0.56), ("Hammer", 0.62), ("Portal_Gun", 0.0), ("Laser_Rifle", 0.0), ("Spell_Book", 0.0)];
     const DT: f32 = 1.0 / 120.0;
 
     /// Above the lower edge of the widest picture there is, and before the eye.
