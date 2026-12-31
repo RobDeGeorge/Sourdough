@@ -101,11 +101,9 @@ fn vertex(raw: Vertex) -> VertexOutput {
     out.color = v.color;
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = raw.instance_index;
-    var whole = true;
     @if(VISIBILITY_RANGE_DITHER) {
         if eye {
             out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(raw.instance_index, middle_of(raw.instance_index, whole_body(raw.instance_index, model)));
-            whole = out.visibility_range_dither == 0;
         } else {
             out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(raw.instance_index, mesh_functions::get_world_from_local(raw.instance_index)[3]);
         }
@@ -118,7 +116,8 @@ fn vertex(raw: Vertex) -> VertexOutput {
     if eye {
         // A hair further off than it is painted, a tenth of a millimetre to the metre: rounding must not hide a thing behind itself.
         out.position.z *= 0.9999;
-        if !whole || !known() || air.house_up.w >= 16.0 { out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
+        // What fades is thinned below as the paint thins it: `fades_in_depth` in src/world/painted.rs.
+        if !known() || air.house_up.w >= 16.0 { out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0); }
     }
     return out;
 }
