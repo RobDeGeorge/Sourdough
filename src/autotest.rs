@@ -79,6 +79,9 @@ struct Leg {
     /// By the end, the object with this name must have moved half a metre.
     #[serde(default)]
     moves: Option<String>,
+    /// By the end, the object with this name must be out of sight: burnt, or in pieces.
+    #[serde(default)]
+    gone: Option<String>,
     /// On arrival, take the oars, row through these x, z points and step out.
     #[serde(default)]
     row: Vec<[f32; 2]>,
@@ -722,7 +725,7 @@ fn drive(
     area: Res<CurrentArea>,
     sea: crate::world::water::Sea,
     player: Single<(&mut Motion, &mut MoveMode, &mut Swim, &Moves)>,
-    things: Query<(&Name, &GlobalTransform)>,
+    (things, sights): (Query<(&Name, &GlobalTransform)>, Query<(&Name, &Visibility)>),
     (mut lamps, standing, picture): (Query<&mut crate::world::hand_lamp::HandLamp>, Query<&crate::world::lamps::StandingLamp>, Option<Res<crate::world::offscreen::Picture>>),
     mut ships: Query<&mut crate::world::ship::Ship>,
     mut asks: MessageWriter<ToGame>,
@@ -1140,6 +1143,11 @@ fn drive(
                 let far = thing.zip(run.thing_was).map_or(0.0, |(now, was)| now.distance(was));
                 println!("{}  {what} moved {far:.2} m, to {:.3?}", if far > 0.5 { "ok  " } else { "FAIL" }, thing.unwrap_or_default());
                 run.failures += (far <= 0.5) as u32;
+            }
+            if let Some(what) = &leg.gone {
+                let ok = sights.iter().find(|(n, _)| n.as_str() == what).is_some_and(|(_, seen)| *seen == Visibility::Hidden);
+                println!("{}  {what} is {}", if ok { "ok  " } else { "FAIL" }, if ok { "gone" } else { "still there, or was never" });
+                run.failures += !ok as u32;
             }
             if let Some(want) = leg.lamp {
                 let lit = lamps.iter().any(|l| l.lit);
