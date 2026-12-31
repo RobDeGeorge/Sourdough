@@ -40,6 +40,9 @@ pub struct Outside {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StepsOut;
 
+/// Seen more times nearer than this, one is behind the scope; raising it to the eye goes up to 1.5.
+const SCOPE: f32 = 1.6;
+
 impl Outside {
     /// Which way one looks, for compass and map: straight ahead, whatever the dot lies on.
     pub fn looks(&self, camera: &Transform) -> Quat {
@@ -101,7 +104,7 @@ fn aim(mut outside: ResMut<Outside>, eye: Res<Eye>, camera: Single<&mut Transfor
 
 fn step_out(
     time: Res<Time>,
-    eye: Res<Eye>,
+    (eye, intent): (Res<Eye>, Res<PlayerIntent>),
     mut outside: ResMut<Outside>,
     player: Single<(Entity, &MoveMode), With<Player>>,
     camera: Single<&mut Transform, With<PlayerCamera>>,
@@ -109,7 +112,8 @@ fn step_out(
     sea: Sea,
 ) {
     let (body, mode) = *player;
-    if *eye == Eye::Own || matches!(mode, MoveMode::Ride | MoveMode::Fly) {
+    // Through a scope one looks with one's own eye, wherever the other one stands.
+    if *eye == Eye::Own || intent.zoom > SCOPE || matches!(mode, MoveMode::Ride | MoveMode::Fly) {
         (outside.off, outside.at) = (0.0, None);
         return;
     }
