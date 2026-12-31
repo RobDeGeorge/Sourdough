@@ -8,12 +8,12 @@ use bevy::light::{NotShadowCaster, SimulationLightSystems};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
-use super::InArea;
+use super::layers::Layer;
 use super::day::Now;
 use super::lights::{Heaven, turn_heaven, wheel_heaven};
 use super::origin::Shifted;
 use super::pseudo_rand;
-use crate::area::CurrentArea;
+use crate::area::{CurrentArea, InArea};
 use crate::bolt::{Piece, bolt};
 use crate::messages::{ToGame, ToUi};
 use crate::player::PlayerCamera;
@@ -192,7 +192,7 @@ fn strike(
     if down {
         let paint = paints.add(StandardMaterial { unlit: true, alpha_mode: AlphaMode::Add, cull_mode: None, fog_enabled: false, base_color: Color::BLACK, ..default() });
         let shape = meshes.add(ribbons(&bolt(seed, top, foot), eye));
-        commands.spawn((InArea, Bolt, Name::new("Lightning"), Mesh3d(shape), MeshMaterial3d(paint), Transform::from_translation(eye), NotShadowCaster, NoFrustumCulling));
+        commands.spawn(((InArea, Layer::Sky), Bolt, Name::new("Lightning"), Mesh3d(shape), MeshMaterial3d(paint), Transform::from_translation(eye), NotShadowCaster, NoFrustumCulling));
     }
 }
 
