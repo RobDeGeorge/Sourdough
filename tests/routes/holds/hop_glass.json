@@ -1,0 +1,10 @@
+{
+ "area": "island_cove",
+ "needs": "lab",
+ "legs": [
+  {"name": "through the round door", "from": [-134.91, 8.6, 1.2], "to": [-132.04, -0.23], "expect": "reach", "height": 8.4},
+  {"name": "take the hop glass from its stand", "to": [-133.4, -6.1], "expect": "reach", "take": "Hop_Glass"},
+  {"name": "hold it", "to": [-133.6, -5.2], "expect": "reach", "look": [-129.0, 9.6, -7.45], "linger": 1.0},
+  {"name": "hold it under the sky", "from": [56.5, 5.6, 99.0], "to": [57.5, 98.2], "expect": "reach", "look": [65.4, 6.6, 101.6], "linger": 1.0}
+ ]
+}
