@@ -1,0 +1,116 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "bow-evening",
+   "pos": [
+    -30,
+    12,
+    0
+   ],
+   "target": [
+    -20,
+    24,
+    40
+   ],
+   "hour": 17.4,
+   "day": 0,
+   "switches": [
+    [
+     "rich_sky",
+     true
+    ]
+   ],
+   "weather": "after"
+  },
+  {
+   "name": "bow-morning",
+   "pos": [
+    60,
+    14,
+    30
+   ],
+   "target": [
+    60,
+    27,
+    -10
+   ],
+   "hour": 7.6,
+   "day": 0,
+   "switches": [
+    [
+     "rich_sky",
+     true
+    ]
+   ],
+   "weather": "after"
+  },
+  {
+   "name": "ring-noon",
+   "pos": [
+    -30,
+    12,
+    0
+   ],
+   "target": [
+    -46,
+    42,
+    -21
+   ],
+   "hour": 15.0,
+   "day": 20,
+   "switches": [
+    [
+     "rich_sky",
+     true
+    ]
+   ],
+   "weather": "clear"
+  },
+  {
+   "name": "night-up",
+   "pos": [
+    -30,
+    30,
+    -60
+   ],
+   "target": [
+    -35,
+    75,
+    -85
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "switches": [
+    [
+     "rich_sky",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "night-north",
+   "pos": [
+    -30,
+    30,
+    -60
+   ],
+   "target": [
+    20,
+    60,
+    -60
+   ],
+   "hour": 23.5,
+   "day": 0,
+   "switches": [
+    [
+     "rich_sky",
+     true
+    ]
+   ]
+  }
+ ],
+ "env": {
+  "MINDTIDE_ON": "rich_sky"
+ }
+}
