@@ -1,0 +1,109 @@
+{
+ "area": "island_cove",
+ "needs": "big_tent",
+ "legs": [
+  {
+   "name": "a crate beside the tent",
+   "from": [
+    129.6,
+    7.9,
+    220.4
+   ],
+   "to": [
+    129.8,
+    220.4
+   ],
+   "look": [
+    134.0,
+    7.9,
+    220.4
+   ],
+   "expect": "reach",
+   "height": 7.4,
+   "ask": [
+    {
+     "type": "bring",
+     "what": "crate"
+    }
+   ],
+   "linger": 1
+  },
+  {
+   "name": "take the crate",
+   "to": [
+    130.4,
+    220.4
+   ],
+   "look": [
+    134.0,
+    7.6,
+    220.4
+   ],
+   "expect": "reach",
+   "height": 7.4,
+   "grab": true,
+   "linger": 0.5
+  },
+  {
+   "name": "back before the tent",
+   "to": [
+    126.42,
+    219.9
+   ],
+   "look": [
+    126.42,
+    8.6,
+    214.0
+   ],
+   "expect": "reach",
+   "height": 7.4,
+   "linger": 0.8
+  },
+  {
+   "name": "at the opening 218.6",
+   "to": [
+    126.42,
+    218.6
+   ],
+   "look": [
+    126.42,
+    8.3,
+    214.0
+   ],
+   "expect": "reach",
+   "height": 7.4,
+   "linger": 0.8,
+   "crouch": true
+  },
+  {
+   "name": "at the opening 218.45",
+   "to": [
+    126.42,
+    218.45
+   ],
+   "look": [
+    126.42,
+    8.3,
+    214.0
+   ],
+   "expect": "reach",
+   "height": 7.4,
+   "linger": 0.8
+  },
+  {
+   "name": "at the opening 218.3",
+   "to": [
+    126.42,
+    218.3
+   ],
+   "look": [
+    126.42,
+    8.3,
+    214.0
+   ],
+   "expect": "reach",
+   "height": 7.4,
+   "linger": 0.8
+  }
+ ]
+}

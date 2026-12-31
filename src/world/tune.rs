@@ -12,7 +12,6 @@ use super::day::Hour;
 use super::loose::Loose;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToGame;
-use crate::state::AppState;
 
 /// How many times the usual each thing is. `scripts/talk` lists the names too.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -90,7 +89,7 @@ impl Plugin for TunePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Tuned>()
             .add_systems(Update, listen)
-            .add_systems(Update, (touch_the_air, shift_things).after(listen).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (touch_the_air, shift_things).after(listen).in_set(crate::state::Playing));
     }
 }
 
