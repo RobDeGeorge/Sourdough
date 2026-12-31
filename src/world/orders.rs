@@ -60,7 +60,7 @@ const KINDS: [(&str, &[&str]); 9] = [
 ];
 
 /// Is a thing by this name in the scene what the player means by `what`?
-fn is_a(name: &str, what: &str) -> bool {
+pub(super) fn is_a(name: &str, what: &str) -> bool {
     let name = name.to_lowercase();
     KINDS.iter().any(|(kind, starts)| *kind == what && starts.iter().any(|s| name.starts_with(s)))
 }
@@ -71,12 +71,12 @@ fn take_stock(things: Query<&Name, With<Loose>>, mut ui: MessageWriter<ToUi>) {
     ui.write(ToUi::Things { names });
 }
 
-type Free = (Without<Burning>, Without<Cargo>);
+pub(super) type Free = (Without<Burning>, Without<Cargo>);
 
 /// Avian keeps its own account of where a body is, and it may overrule the
 /// `Transform`: change both. Done as a command, since looking for room reads
 /// the positions of everything.
-fn put(commands: &mut Commands, body: Entity, to: Transform, vel: Vec3) {
+pub(super) fn put(commands: &mut Commands, body: Entity, to: Transform, vel: Vec3) {
     commands
         .entity(body)
         .insert((to, Position(to.translation), Rotation(to.rotation), LinearVelocity(vel), AngularVelocity::ZERO, SleepTimer(0.0)))

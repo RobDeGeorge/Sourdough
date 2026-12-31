@@ -142,6 +142,84 @@ pub fn stop(craft: &mut Craft, was: Vec3, wood: &[Vec4]) -> f32 {
     hard
 }
 
+/// Whether any of her is in it.
+pub fn in_it(craft: &Craft, wood: &[Vec4]) -> bool {
+    deepest(craft.pos, craft.attitude(), wood).is_some()
+}
+
+/// Whether this place is on a tree, whatever it is that is solid there.
+pub fn is_wood(at: Vec3, wood: &[Vec4]) -> bool {
+    wood.iter().any(|b| b.truncate().distance(at) < b.w + 0.35)
+}
+
+/// Among trees she must always come free again: a wing through a bough is better than a pilot who is stuck.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Wedged {
+    /// Where she was, and the seconds the pilot has asked for something since without getting away from there. She does not lie still
+    /// against a bough, she springs off it and comes back.
+    from: Vec3,
+    stuck: f32,
+    /// Whether wood was in her way there.
+    hit: bool,
+    /// Seconds that wood still gives way, and for how long it has.
+    slips: f32,
+    gave: f32,
+}
+
+/// So many seconds nothing comes of it, so long after the last touch the wood stays soft, and never longer than that at one go.
+const PATIENCE: f32 = 1.0;
+/// Further than this she has got away.
+const AWAY: f32 = 0.9;
+const CLEAR: f32 = 0.4;
+const LONGEST: f32 = 5.0;
+/// Half through, wood up to this is a bough; what is thicker is a trunk and never gives way.
+const BOUGH: f32 = 0.14;
+/// No faster than this through the wood, in metres a second.
+const SLOWLY: f32 = 4.0;
+/// So near the ground wood takes no height from her.
+const LOW: f32 = 2.5;
+
+impl Wedged {
+    /// Whether the wood gives way in this tick. `asks` is the pilot's thrust, with the power to follow it; `at` where she is.
+    pub fn gives(&mut self, asks: bool, at: Vec3, touches: bool, dt: f32) -> bool {
+        if self.slips > 0.0 {
+            self.gave += dt;
+            self.slips = if self.gave > LONGEST { 0.0 } else if touches { CLEAR } else { self.slips - dt };
+            if self.slips <= 0.0 {
+                *self = default();
+            }
+            return self.slips > 0.0;
+        }
+        if !asks || at.distance(self.from) > AWAY {
+            *self = Self { from: at, ..default() };
+        }
+        self.stuck += dt;
+        self.hit |= touches;
+        if self.stuck > PATIENCE && self.hit {
+            *self = Self { slips: CLEAR, ..default() };
+        }
+        self.slips > 0.0
+    }
+}
+
+/// Slowly through the boughs that give way.
+pub fn slip(craft: &mut Craft) {
+    craft.vel = craft.vel.clamp_length_max(SLOWLY);
+}
+
+/// What gives way is boughs and no trunk: she comes out where it is free, and not through a tree.
+pub fn only_trunks(wood: &mut Vec<Vec4>) {
+    wood.retain(|b| b.w > BOUGH);
+}
+
+/// Pressed between a bough and the ground she landed at every tick and never left: so close to the ground wood pushes her to the side only.
+pub fn keep_height(craft: &mut Craft, high: f32, before: (f32, f32)) {
+    if high < LOW {
+        craft.pos.y = craft.pos.y.max(before.0);
+        craft.vel.y = craft.vel.y.max(before.1);
+    }
+}
+
 fn deepest(pos: Vec3, turn: Quat, wood: &[Vec4]) -> Option<(Vec3, f32)> {
     let mut worst: Option<(Vec3, f32)> = None;
     for (a, b, wide) in HULL {
@@ -166,6 +244,69 @@ mod tests {
     use crate::world::flight::{FASTEST, Footing, Helm, SURGE};
 
     const DT: f32 = 1.0 / 60.0;
+
+    #[test]
+    fn whoever_is_wedged_comes_free_and_nobody_else_flies_through_trees() {
+        let mut w = Wedged::default();
+        // She lies against a trunk, nobody asks anything; or she slides along it.
+        assert!((0..600).all(|_| !w.gives(false, Vec3::ZERO, true, DT)) && (0..600).all(|i| !w.gives(true, Vec3::X * i as f32 * 0.03, true, DT)));
+        // Something else holds her, a rock.
+        assert!((0..600).all(|_| !w.gives(true, Vec3::ZERO, false, DT)));
+        // Springing off and coming back.
+        let mut w = Wedged::default();
+        let waits = (0..600).take_while(|i| !w.gives(true, Vec3::X * 0.2 * (*i as f32 * 0.4).sin(), i % 5 == 0, DT)).count() as f32 * DT;
+        assert!((PATIENCE - 0.1..PATIENCE + 0.1).contains(&waits), "{waits}");
+        // While she is in it, and a moment longer.
+        assert!((0..60).all(|_| w.gives(true, Vec3::ZERO, true, DT)));
+        let after = (0..600).take_while(|_| w.gives(true, Vec3::ZERO, false, DT)).count() as f32 * DT;
+        assert!(after < CLEAR + 0.05, "{after}");
+        assert!(!w.gives(true, Vec3::ZERO, true, DT), "solid again");
+        // Not for ever through a wood.
+        let mut w = Wedged { slips: CLEAR, ..default() };
+        assert!(((0..6000).take_while(|_| w.gives(true, Vec3::ZERO, true, DT)).count() as f32 * DT) < LONGEST + 0.1);
+    }
+
+    /// Full ahead for ten seconds against a trunk, with boughs in the way, as `fly` does it. Where she ends, whether wood ever gave way,
+    /// and how deep she was in the trunk at the worst.
+    fn pushes_against(trunk: f32) -> (Vec3, bool, f32) {
+        let pole = |wide: f32, z: f32| (0..60).map(move |k| Vec4::new(0.0, k as f32 * 0.2, z, wide));
+        // Boughs across, before the trunk.
+        let boughs = (0..60).map(|k| Vec4::new(k as f32 * 0.2 - 6.0, 6.0, -7.0, 0.08));
+        let all: Vec<Vec4> = pole(trunk, -12.0).chain(boughs).collect();
+        let mut craft = Craft::resting(Vec3::new(0.0, 5.0, 0.0), 0.0);
+        craft.footing = Footing::Air;
+        craft.power = 0.6;
+        let (mut wedged, mut gives, mut ever, mut worst) = (Wedged::default(), false, false, 0.0f32);
+        for _ in 0..600 {
+            let came = craft.pos;
+            craft.step(&Helm { manned: true, ahead: 1.0, ..default() }, None, None, DT);
+            craft.pos.y = 5.0;
+            let mut wood = all.clone();
+            let touching = in_it(&craft, &wood);
+            if gives {
+                slip(&mut craft);
+                only_trunks(&mut wood);
+            }
+            stop(&mut craft, came, &wood);
+            gives = wedged.gives(true, craft.pos, touching, DT);
+            ever |= gives;
+            only_trunks(&mut wood);
+            worst = worst.max(deepest(craft.pos, craft.attitude(), &wood).map_or(0.0, |d| d.1));
+        }
+        (craft.pos, ever, worst)
+    }
+
+    #[test]
+    fn boughs_give_way_and_no_trunk_does() {
+        for trunk in [0.2, 1.4] {
+            let (at, gave, worst) = pushes_against(trunk);
+            println!("trunk {trunk}: she comes to {at}, gave {gave}, {worst} m into it");
+            // Through the boughs she came; her bow is 4 m before her middle.
+            assert!(gave && at.z < -4.0, "{trunk}: she still hangs in the boughs at {at}");
+            // Round it she may slide, not through it.
+            assert!(worst < 0.15, "{trunk}: {worst} m into the trunk");
+        }
+    }
 
     /// A trunk 9 m high with a thick bough, and a twig.
     fn tree() -> Vec<[Vec3; 3]> {
