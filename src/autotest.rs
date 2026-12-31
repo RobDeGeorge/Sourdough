@@ -152,6 +152,9 @@ struct Leg {
     /// As this leg begins, "thin", "normal" or "thick" is chosen on the page "graphics", and one walks on meanwhile.
     #[serde(default)]
     plants: Option<String>,
+    /// Walk there backward, with one's back to it.
+    #[serde(default)]
+    backward: bool,
     /// On the way there, a picture every half second.
     #[serde(default)]
     film: bool,
@@ -725,7 +728,7 @@ fn drive(
     mut asks: MessageWriter<ToGame>,
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
-    now: Option<Res<crate::world::day::Now>>,
+    (now, tent): (Option<Res<crate::world::day::Now>>, Res<crate::world::big_tent::Doorway>),
     (mut struck, mut portals, mut graphics, mut switches): (MessageReader<crate::world::Struck>, ResMut<crate::world::see_through::Portals>, ResMut<crate::graphics::Graphics>, ResMut<crate::switches::Switches>),
 ) {
     if !run.begun {
@@ -1214,7 +1217,9 @@ fn drive(
     let line = (Vec3::new(leg.to[0], 0.0, leg.to[1]) - run.start).with_y(0.0).normalize_or_zero();
     run.aside = run.aside.max((motion.pos - run.start).with_y(0.0).cross(line).y.abs());
     // Nothing but a rescue moves the body this far in one frame, unless that took long at a run.
-    let leapt = motion.pos.distance(run.last) > 1.5f32.max(20.0 * time.delta_secs());
+    // Nor does the tent's opening, which lets one down into its hall or lifts one out.
+    let through = tent.holds(motion.pos) != tent.holds(run.last) && tent.0.is_some_and(|(_, down)| ((motion.pos.y - run.last.y).abs() - down).abs() < 0.5);
+    let leapt = !through && motion.pos.distance(run.last) > 1.5f32.max(20.0 * time.delta_secs());
     if leapt {
         println!("      from {:.2} to {:.2} in one frame of {:.0} ms", run.last, motion.pos, time.delta_secs() * 1000.0);
     }
@@ -1258,8 +1263,8 @@ fn drive(
     if !arrived && !run.rescued && run.elapsed < time_limit {
         let from = motion.pos;
         let down = leg.dive.map_or(0.0, |d| (from.y - (sea.here(from).map_or(sea.tide.height, |(_, level)| level) - d)).clamp(-2.0, 2.0));
-        intent.look_towards(from, goal - Vec3::Y * down);
-        intent.travel = Vec3::Z;
+        intent.look_towards(from, if leg.backward { from * 2.0 - goal } else { goal - Vec3::Y * down });
+        intent.travel = if leg.backward { Vec3::NEG_Z } else { Vec3::Z };
         intent.sprint = leg.sprint.is_some();
         if let Some((key, at)) = leg.sprint.as_ref().and_then(|keys| keys.get(run.keyed))
             && Vec2::from(*at).distance(from.xz()) < 0.4

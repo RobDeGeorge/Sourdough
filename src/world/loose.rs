@@ -431,7 +431,7 @@ fn shove(
     }
 }
 
-fn reach_out(
+pub(super) fn reach_out(
     mut commands: Commands,
     intent: Res<PlayerIntent>,
     mut hands: ResMut<Hands>,

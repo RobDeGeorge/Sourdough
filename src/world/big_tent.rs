@@ -26,11 +26,12 @@ use bevy::transform::TransformSystems;
 
 use super::cellar::Bounce;
 use super::layers::Layer;
-use super::loose::Loose;
+use super::loose::{Hands, Loose};
 use super::origin::{Origin, Shifted};
 use super::painted::{Painted, corner, dressed};
 use super::portal::Portal;
 use super::see_through::{cut_by, whole_dots};
+use super::stones::Stone;
 use crate::area::{CurrentArea, InArea};
 use crate::player::{CameraSystems, PlayerCamera};
 use crate::state::AppState;
@@ -81,6 +82,19 @@ impl Doorway {
             return Vec3::Y * down;
         }
         Vec3::ZERO
+    }
+
+    /// How far what somebody carries is moved: it goes where the eye of its carrier is, and not before, though it hangs a metre ahead. Else it
+    /// went down through the line alone, and out of the hand.
+    fn takes_along(&self, eye: Vec3, at: Vec3) -> Vec3 {
+        let Some((tent, down)) = self.0 else { return Vec3::ZERO };
+        let near = |p: Vec3| (p - tent).xz().length() < BACK + 3.0;
+        // Halfway between the two floors. No hand reaches from one to the other.
+        let below = |p: Vec3| p.y < tent.y - down * 0.4;
+        if !near(eye) || !near(at) || below(eye) == below(at) || !(self.holds(eye) || self.holds(at)) {
+            return Vec3::ZERO;
+        }
+        if below(eye) { Vec3::NEG_Y * down } else { Vec3::Y * down }
     }
 
     /// Whether this is in the hall, or in its opening.
@@ -147,6 +161,8 @@ impl Plugin for BigTentPlugin {
             .add_systems(PreUpdate, move_along)
             .add_systems(FixedUpdate, things_go_through.run_if(in_state(AppState::Playing)))
             .add_systems(Update, (set_up.run_if(resource_exists::<CurrentArea>), furnished, stays_seen))
+            // Before it is asked whether it is still within reach.
+            .add_systems(Update, comes_along.before(super::loose::reach_out).run_if(in_state(AppState::Playing)))
             .add_systems(PostUpdate, (
                 look.after(CameraSystems).before(TransformSystems::Propagate).before(CameraUpdateSystems),
                 whole_lens.after(CameraUpdateSystems).before(VisibilitySystems::UpdateFrusta).before(SimulationLightSystems::UpdateDirectionalLightCascades),
@@ -853,15 +869,32 @@ fn ends(tent: Vec3, way: Vec3) -> HalfSpace {
     HalfSpace::new((-way).extend(far))
 }
 
-/// Whatever is thrown or carried in goes through as well.
+/// What is in the hand goes through with the eye.
+fn comes_along(mut commands: Commands, door: Res<Doorway>, hands: Res<Hands>, eye: Single<&Transform, With<PlayerCamera>>, mut things: Query<&mut Position, With<Loose>>, below: Query<&Children>, seen: Query<Option<&RenderLayers>, Or<(With<Mesh3d>, With<PointLight>)>>) {
+    if let Some(thing) = hands.0
+        && let Ok(mut at) = things.get_mut(thing)
+    {
+        let by = door.takes_along(eye.translation, at.f32());
+        if by != Vec3::ZERO {
+            at.0 = (at.f32() + by).real();
+            info!("carried through the tent's opening, {:.2} m", by.y);
+            if by.y < 0.0 {
+                let_in(&mut commands, thing, &below, &seen);
+            }
+        }
+    }
+}
+
+/// Whatever is thrown or pushed in goes through as well.
 #[allow(clippy::type_complexity)]
-fn things_go_through(mut commands: Commands, door: Res<Doorway>, mut things: Query<(Entity, &mut Position), With<Loose>>, below: Query<&Children>, seen: Query<Option<&RenderLayers>, Or<(With<Mesh3d>, With<PointLight>)>>) {
+fn things_go_through(mut commands: Commands, door: Res<Doorway>, hands: Res<Hands>, mut things: Query<(Entity, &mut Position), Or<(With<Loose>, With<Stone>)>>, below: Query<&Children>, seen: Query<Option<&RenderLayers>, Or<(With<Mesh3d>, With<PointLight>)>>) {
     if door.0.is_none() {
         return;
     }
-    for (thing, mut at) in &mut things {
+    for (thing, mut at) in things.iter_mut().filter(|(thing, _)| hands.0 != Some(*thing)) {
         let by = door.takes(at.f32());
         if by != Vec3::ZERO {
+            info!("something went through the tent's opening, {:.2} m", by.y);
             at.0 = (at.f32() + by).real();
             if by.y < 0.0 {
                 let_in(&mut commands, thing, &below, &seen);
@@ -890,6 +923,22 @@ mod tests {
             assert_eq!(door.takes(p), Vec3::ZERO, "beside, behind and above the tent it is only a tent: {p}");
         }
         assert_eq!(Doorway::default().takes(creeps(0.0)), Vec3::ZERO);
+    }
+
+    #[test]
+    fn what_one_carries_goes_through_with_the_eye_and_not_before() {
+        let tent = Vec3::new(10.0, 8.0, 20.0);
+        let door = Doorway(Some((tent, 6.0)));
+        let ahead = |eye: Vec3| eye - Vec3::Z * 1.4 - Vec3::Y * 0.3;
+        let outside = tent + Vec3::new(0.0, 1.0, DOOR + 0.5);
+        assert_eq!(door.takes_along(outside, ahead(outside)), Vec3::ZERO, "it hangs over the line already");
+        let within = tent + Vec3::new(0.0, 1.0 - 6.0, DOOR - 0.1);
+        assert_eq!(door.takes_along(within, ahead(within) + Vec3::Y * 6.0), Vec3::NEG_Y * 6.0);
+        assert_eq!(door.takes_along(within, ahead(within)), Vec3::ZERO);
+        assert_eq!(door.takes_along(outside, ahead(outside) - Vec3::Y * 6.0), Vec3::Y * 6.0, "backward out again");
+        let far = tent + Vec3::X * 40.0;
+        assert_eq!(door.takes_along(far, far - Vec3::Y * 5.0), Vec3::ZERO);
+        assert_eq!(Doorway::default().takes_along(within, outside), Vec3::ZERO);
     }
 
     #[test]
