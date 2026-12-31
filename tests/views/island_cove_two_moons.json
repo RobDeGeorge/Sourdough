@@ -1,0 +1,394 @@
+[
+ {
+  "name": "n0-19",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -90.64,
+   59.97,
+   152.87
+  ],
+  "hour": 19,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 19,
+     "minutes": 0,
+     "day": 0
+    }
+   ]
+  ]
+ },
+ {
+  "name": "n0-20",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -90.24,
+   65.48,
+   155.39
+  ],
+  "hour": 20,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 20,
+     "minutes": 0,
+     "day": 0
+    }
+   ]
+  ]
+ },
+ {
+  "name": "n0-21",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -92.04,
+   70.6,
+   159.14
+  ],
+  "hour": 21,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 21,
+     "minutes": 0,
+     "day": 0
+    }
+   ]
+  ]
+ },
+ {
+  "name": "n0-22",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -95.79,
+   74.25,
+   164.05
+  ],
+  "hour": 22,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 22,
+     "minutes": 0,
+     "day": 0
+    }
+   ]
+  ]
+ },
+ {
+  "name": "n0-23",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -100.45,
+   75.43,
+   169.82
+  ],
+  "hour": 23,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 23,
+     "minutes": 0,
+     "day": 0
+    }
+   ]
+  ]
+ },
+ {
+  "name": "n0-24",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -104.42,
+   73.91,
+   175.88
+  ],
+  "hour": 0,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 0,
+     "minutes": 0,
+     "day": 1
+    }
+   ]
+  ]
+ },
+ {
+  "name": "n0-25",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -106.45,
+   70.35,
+   181.52
+  ],
+  "hour": 1,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 1,
+     "minutes": 0,
+     "day": 1
+    }
+   ]
+  ]
+ },
+ {
+  "name": "n0-26",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -106.13,
+   65.76,
+   186.14
+  ],
+  "hour": 2,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 2,
+     "minutes": 0,
+     "day": 1
+    }
+   ]
+  ]
+ },
+ {
+  "name": "n0-27",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -103.84,
+   60.93,
+   189.3
+  ],
+  "hour": 3,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 3,
+     "minutes": 0,
+     "day": 1
+    }
+   ]
+  ]
+ },
+ {
+  "name": "n0-28",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -100.39,
+   57.6,
+   190.76
+  ],
+  "hour": 4,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 4,
+     "minutes": 0,
+     "day": 1
+    }
+   ]
+  ]
+ },
+ {
+  "name": "n0-29",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -97.74,
+   57.6,
+   190.85
+  ],
+  "hour": 5,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 5,
+     "minutes": 0,
+     "day": 1
+    }
+   ]
+  ]
+ },
+ {
+  "name": "n9-20",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -98.59,
+   65.65,
+   153.62
+  ],
+  "hour": 20,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 20,
+     "minutes": 0,
+     "day": 9
+    }
+   ]
+  ]
+ },
+ {
+  "name": "n9-22h56",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -89.14,
+   73.37,
+   168.94
+  ],
+  "hour": 22.93,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 22.93,
+     "minutes": 0,
+     "day": 9
+    }
+   ]
+  ]
+ },
+ {
+  "name": "n9-26",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -97.11,
+   67.57,
+   186.89
+  ],
+  "hour": 2,
+  "weather": "clear",
+  "asks": [
+   [
+    0.05,
+    {
+     "type": "clock",
+     "hour": 2,
+     "minutes": 0,
+     "day": 10
+    }
+   ]
+  ]
+ },
+ {
+  "name": "film-glides",
+  "pos": [
+   -98.1,
+   55.6,
+   170.9
+  ],
+  "target": [
+   -100.13,
+   75.44,
+   169.4
+  ],
+  "hour": 22.93,
+  "weather": "clear",
+  "film": 4,
+  "a_second": 30,
+  "asks": [
+   [
+    -2.5,
+    {
+     "type": "clock",
+     "hour": 22.93,
+     "minutes": 48,
+     "day": 0
+    }
+   ]
+  ]
+ }
+]
