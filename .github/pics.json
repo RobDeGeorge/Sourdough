@@ -1,0 +1,32 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "door",
+   "route": "tests/routes/uses/door.json"
+  },
+  {
+   "name": "house-door",
+   "route": "tests/routes/uses/house-door.json"
+  },
+  {
+   "name": "crate",
+   "route": "tests/routes/uses/crate.json"
+  },
+  {
+   "name": "sit",
+   "route": "tests/routes/uses/sit.json"
+  },
+  {
+   "name": "ship",
+   "route": "tests/routes/uses/ship.json"
+  }
+ ],
+ "as": "routes"
+}
