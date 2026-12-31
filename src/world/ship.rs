@@ -224,6 +224,8 @@ pub(super) struct Cabin {
     pub frame: Transform,
     /// On the ladder, and not yet over the rim.
     pub climbs: bool,
+    /// Down in the seat, 0 to 1: before that one stands, and the lever and the stick are where the thighs are.
+    pub sits: f32,
     /// The lever and the stick, in her own space: left, right.
     pub hands: [Vec3; 2],
     /// Along each of them, the way the thumb lies: the fist closes round that line.
@@ -236,6 +238,8 @@ fn cabin(aboard: Res<Aboard>, ships: Query<&Transform, With<Ship>>, parts: Query
     // Both stand upright.
     cabin.thumbs = [Vec3::Y; 2];
     cabin.climbs = aboard.at < WHEN[2] + 0.15;
+    let down = ((aboard.at - 2.70) / (WHEN[4] - 0.05 - 2.70)).clamp(0.0, 1.0);
+    cabin.sits = down * down * (3.0 - 2.0 * down);
     for (moving, of, at) in &parts {
         if of.parent() != ship {
             continue;
@@ -1050,6 +1054,13 @@ fn climb(
     let out = if i == 3 { Vec3::ZERO } else { (place(i + 2) - a) * 0.5 };
     let (k2, k3) = (k * k, k * k * k);
     let mut eye = a * (2.0 * k3 - 3.0 * k2 + 1.0) + into * (k3 - 2.0 * k2 + k) + b * (3.0 * k2 - 2.0 * k3) + out * (k3 - k2);
+    if i == 0 && !over {
+        // Upright as far as the ladder, and only then up: whoever rose on the way there walked on air.
+        const WALKS: f32 = 0.5;
+        let k = ((k - WALKS) / (1.0 - WALKS)).max(0.0);
+        let (k2, k3) = (k * k, k * k * k);
+        eye.y = a.y + (b.y - a.y) * (3.0 * k2 - 2.0 * k3) + out.y * (1.0 - WALKS) * (k3 - k2);
+    }
     if aboard.outside && aboard.seated() {
         // Behind her one doesn't go round with the seat when she rolls.
         eye = at.translation + ship.craft.level() * PILOT;
