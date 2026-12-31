@@ -842,7 +842,7 @@ mod tests {
                 Member { body: app.world_mut().spawn(body).id(), hold: Hold::Fast, hurt: 0.0, bend: Vec3::ZERO, speed: Vec3::ZERO }
             })
             .collect();
-        let whole = Robot { stands: Transform::IDENTITY, parts, joints: vec![], rest, off: Vec3::ZERO, pace: Vec3::ZERO, looks: Vec2::ZERO, quiet: 100.0, fallen: false, ember: None, shine: Entity::PLACEHOLDER, fire: 1.0, flash: 0.0, shown: -1.0, own: 1, turns: false };
+        let whole = Robot { stands: Transform::IDENTITY, parts, joints: vec![], rest, off: Vec3::ZERO, pace: Vec3::ZERO, looks: Vec2::ZERO, quiet: 100.0, fallen: false, ember: None, shine: Entity::PLACEHOLDER, fire: 1.0, flash: 0.0, shown: -1.0, own: 1, turns: false, fight: default() };
         app.world_mut().entity_mut(robot).insert(whole);
         app.update();
         (app, robot)
