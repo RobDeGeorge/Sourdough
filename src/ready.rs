@@ -102,7 +102,7 @@ fn try_all_of<M: Material>(app: &mut App)
 where
     M::Data: PartialEq + Eq + Hash + Clone,
 {
-    app.add_systems(PostUpdate, try_out::<M>.run_if(|unseen: Res<Unseen>, switches: Res<Switches>| unseen.0 && switches.on("all_programs")));
+    app.add_systems(PostUpdate, try_out::<M>.run_if(|unseen: Option<Res<Unseen>>, switches: Option<Res<Switches>>| unseen.is_some_and(|u| u.0) && switches.is_some_and(|s| s.on("all_programs"))));
 }
 
 pub struct ReadyPlugin;
