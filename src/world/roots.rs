@@ -64,8 +64,10 @@ pub(super) fn lift(off: Vec3, tag: u32) -> f32 {
 }
 
 /// The pines were made with all of their roots under level ground, deeper the further out, and showed them only where a slope laid
-/// them bare. Each root is a piece of its own, and each is brought up by itself until it lies half in the ground all along, and
-/// its tip a little deeper. None if there is nothing to bring up.
+/// them bare. Each root is a piece of its own, and each is brought up by itself, so far that its upper side leaves the trunk a hand
+/// high, falls all the way, goes under at `UNDER` of its length and ends well below: note 148. Until then they lay half out of the
+/// ground to their tips, and half of them went under beside the trunk and came up again, a loose branch to look at.
+/// None if there is nothing to bring up.
 pub(super) fn dug_out(mesh: &Mesh) -> Option<Mesh> {
     let mut at: Vec<Vec3> = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.iter().map(|p| Vec3::from(*p)).collect();
     let corners: Vec<usize> = mesh.indices()?.iter().collect();
@@ -89,24 +91,35 @@ pub(super) fn dug_out(mesh: &Mesh) -> Option<Mesh> {
     for i in 0..at.len() {
         pieces.entry(root(&mut of, i)).or_default().push(i);
     }
+    let mut edges: HashMap<usize, Vec<(usize, usize)>> = default();
+    for t in corners.chunks_exact(3) {
+        edges.entry(root(&mut of, t[0])).or_default().extend([(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]);
+    }
     let mut dug = false;
-    for piece in pieces.values() {
+    for (name, piece) in &pieces {
         let far = |i: &usize| at[*i].xz().length();
         let (low, high) = piece.iter().fold((f32::MAX, f32::MIN), |(l, h), i| (l.min(at[*i].y), h.max(at[*i].y)));
         let end = piece.iter().map(far).fold(0.0, f32::max);
-        if high > 0.6 || low > -0.2 || end < 1.0 {
+        if high > 0.6 || low > -0.2 || end < 0.9 {
             continue;
         }
-        // Its middle line, every quarter of a metre, a little smoothed.
-        let mut rings = vec![None::<(f32, f32)>; (end / RING) as usize + 1];
-        for i in piece {
-            let (ring, y) = (&mut rings[(far(i) / RING) as usize], at[*i].y);
-            *ring = Some(ring.map_or((y, y), |(l, h)| (l.min(y), h.max(y))));
+        // How high its upper side lies, every so far out: asked along its edges, for its corners are few. Past the foot it only
+        // falls, whatever its bark does.
+        let mut highest = vec![f32::MIN; (end / RING) as usize + 1];
+        for (a, b) in edges.get(name).into_iter().flatten() {
+            for k in 0..=10 {
+                let p = at[*a].lerp(at[*b], k as f32 * 0.1);
+                let ring = ((p.xz().length() / RING) as usize).min(highest.len() - 1);
+                highest[ring] = highest[ring].max(p.y);
+            }
         }
-        let line: Vec<Vec2> = rings.iter().enumerate().filter_map(|(k, r)| r.map(|(l, h)| Vec2::new((k as f32 + 0.5) * RING, (l + h) * 0.5))).collect();
-        let near = |k: isize| line[k.clamp(0, line.len() as isize - 1) as usize].y;
-        let line: Vec<Vec2> = line.iter().enumerate().map(|(k, p)| Vec2::new(p.x, 0.5 * p.y + 0.25 * (near(k as isize - 1) + near(k as isize + 1)))).collect();
-        let ups: Vec<f32> = piece.iter().map(|i| (0.01 - 0.05 * far(i) / end - along(&line, far(i))).max(0.0) * smooth(0.25, 0.8, far(i))).collect();
+        let mut line: Vec<Vec2> = highest.iter().enumerate().filter(|(_, y)| **y > f32::MIN).map(|(k, y)| Vec2::new((k as f32 + 0.5) * RING, *y)).collect();
+        for k in 1..line.len() {
+            if line[k - 1].x >= FOOT {
+                line[k].y = line[k].y.min(line[k - 1].y);
+            }
+        }
+        let ups: Vec<f32> = piece.iter().map(|i| (upper(far(i) / end) - along(&line, far(i))).max(0.0) * smooth(0.1, FOOT, far(i))).collect();
         for (i, up) in piece.iter().zip(ups) {
             at[*i].y += up;
             dug |= up > 0.02;
@@ -115,7 +128,17 @@ pub(super) fn dug_out(mesh: &Mesh) -> Option<Mesh> {
     dug.then(|| mesh.clone().with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at))
 }
 
-const RING: f32 = 0.25;
+const RING: f32 = 0.1;
+/// Within this the trunk's foot is left as it was made.
+const FOOT: f32 = 0.35;
+/// How high a root's upper side is where it leaves the trunk, and at which part of its length it is under the ground.
+const HIGH: f32 = 0.14;
+const UNDER: f32 = 0.6;
+
+/// The upper side of a root over level ground, `t` of its length out: flat at first, then ever steeper, 25 cm under at its tip.
+fn upper(t: f32) -> f32 {
+    HIGH * (1.0 - (t / UNDER).powi(2))
+}
 
 /// How high a line of points runs at `x`; before its first and past its last as high as there.
 fn along(line: &[Vec2], x: f32) -> f32 {
@@ -127,12 +150,12 @@ fn along(line: &[Vec2], x: f32) -> f32 {
     a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)
 }
 
-/// The upper side of its roots, on each of sixteen sides and in rings half a metre wide, as far out as they should be seen.
+/// The upper side of its roots, on each of sixteen sides and in rings a quarter of a metre wide, as far out as they should be seen.
 pub(super) fn tops(at: &[Vec3]) -> Vec<Vec3> {
     let mut tops = [None::<Vec3>; 48];
-    for p in at.iter().filter(|p| p.y < 0.6 && (0.7..2.2).contains(&p.xz().length())) {
+    for p in at.iter().filter(|p| p.y < 0.6 && (0.4..1.15).contains(&p.xz().length())) {
         let side = ((p.z.atan2(p.x) / std::f32::consts::TAU + 0.5) * 16.0) as usize % 16;
-        let top = &mut tops[side * 3 + ((p.xz().length() - 0.7) / 0.5) as usize % 3];
+        let top = &mut tops[side * 3 + ((p.xz().length() - 0.4) / 0.25) as usize % 3];
         if top.is_none_or(|t| t.y < p.y) {
             *top = Some(*p);
         }
@@ -194,9 +217,10 @@ mod tests {
         assert_eq!(tips(&[Vec3::new(1.5, 0.0, 0.1), Vec3::new(2.5, -0.4, 0.1), Vec3::new(2.9, 2.0, 0.1), Vec3::X * 0.4]), [Vec3::new(2.5, -0.4, 0.1)]);
     }
 
-    /// Two roots as the pines have them, one 60 cm under at its tip and one only 35: raised alike, one of them hung in the air.
+    /// Two roots as the pines have them, one 60 cm under at its tip and one only 35: each comes out of the trunk, goes under once
+    /// and stays there.
     #[test]
-    fn each_root_comes_up_by_itself_to_lie_half_in_the_ground() {
+    fn each_root_goes_into_the_ground_and_does_not_come_up_again() {
         let mut at = vec![];
         let mut faces = vec![];
         let mut root = |way: Vec2, falls: f32, high: f32| {
@@ -221,13 +245,19 @@ mod tests {
             .with_inserted_indices(bevy::mesh::Indices::U32(faces));
         let dug = dug_out(&mesh).unwrap();
         let now: Vec<Vec3> = dug.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().iter().map(|p| Vec3::from(*p)).collect();
-        for pair in now[..52].chunks_exact(2).filter(|p| p[0].xz().length() > 0.9) {
-            // Beyond two metres it dives in, and its tip lies some 5 cm under.
-            let shows = if pair[0].xz().length() < 2.0 { 0.0 } else { -0.06 };
-            assert!(pair[0].y > shows && pair[1].y < 0.03, "{} to {} at {}", pair[1].y, pair[0].y, pair[0].xz());
+        for root in now[..52].chunks_exact(26) {
+            let tops: Vec<Vec3> = root.chunks_exact(2).map(|p| p[0]).filter(|p| p.xz().length() > 0.4).collect();
+            assert!(tops[0].y > 0.08, "it is seen beside the trunk: {}", tops[0]);
+            assert!(tops.windows(2).all(|t| t[1].y < t[0].y + 0.005), "it falls all the way: {tops:?}");
+            assert!(tops.iter().filter(|p| p.xz().length() > 1.75).all(|p| p.y < 0.0), "its last third is under: {tops:?}");
+            assert!(tops.last().unwrap().y < -0.15 && tops.last().unwrap().y > -0.4);
         }
         assert_eq!(now[52..], at[52..]);
-        assert!(dug_out(&dug).is_none(), "once is enough");
+        // Raised again, they stay where they are, but for the two centimetres that asking in rings costs beside the trunk.
+        if let Some(again) = dug_out(&dug) {
+            let then = again.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+            assert!(then.iter().zip(&now).all(|(a, b)| Vec3::from(*a).distance(*b) < 0.03), "once is enough");
+        }
         assert_eq!(tops(&now).len(), 6);
     }
 }
