@@ -342,7 +342,7 @@ struct Around<'w, 's> {
     space: SpatialQuery<'w, 's>,
     firm: Firm<'w, 's>,
     map: Res<'w, GroundMap>,
-    sea: Result<Sea<'w, 's>, SystemParamValidationError>,
+    sea: Result<Sea<'w>, SystemParamValidationError>,
     names: Query<'w, 's, &'static Name>,
     parents: Query<'w, 's, &'static ChildOf>,
     owners: Query<'w, 's, &'static ColliderOf>,
