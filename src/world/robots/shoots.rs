@@ -277,7 +277,8 @@ fn fight(
             // To raise the arm there must be room among them; to warn, some time since the last.
             let may = if robot.fight.arm_is_up() { since.0 >= BETWEEN } else { up < AT_ONCE };
             let rest = rests * (0.75 + 0.5 * robot.rand());
-            shoots = robot.fight.go_on(dt, seen, may, warns, rest);
+            // Stiff with cold, all of it takes longer: arm, aim and warning.
+            shoots = robot.fight.go_on(dt * robot.quick(), seen, may, warns, rest);
             match (had, robot.fight.does) {
                 (Does::Rests(..), Does::Lifts(_)) => {
                     up += 1;
