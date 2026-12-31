@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-use crate::messages::{Click, Perch, WayTo, Ways};
+use crate::messages::{Click, Part, Perch, WayTo, Ways};
 use crate::world::real_space;
 use nature_sound::{Bank, BirdKind, Birds, Config, Control, Crickets, Event, Falls, Fire, Gull, Laps, Listener, Matter, Mixer, Motion, Owl, Place, Rain, RainOn, Sea, Sound, SoundId, Space, Step, Stream, Surface, Wind, engine, packs};
 use web_audio_api::context::BaseAudioContext;
@@ -76,6 +76,7 @@ pub struct Foot {
     pub speed: f32,
     pub landed: bool,
     pub wet: f32,
+    pub part: Part,
 }
 
 /// Something struck something: `ToUi::Knock`.
@@ -521,7 +522,15 @@ impl Nature {
             wet,
             force: if foot.landed { 1.0 } else { (0.40 + foot.speed * 0.025).min(0.7) },
             pace: (88.0 + foot.speed * 12.0).clamp(50.0, 175.0),
-            motion: if slides { Motion::Scuff } else if foot.landed { Motion::Land } else { Motion::Walk },
+            motion: match foot.part {
+                _ if slides => Motion::Scuff,
+                _ if foot.landed => Motion::Land,
+                Part::Whole => Motion::Walk,
+                Part::Heel => Motion::Heel,
+                Part::Toe => Motion::Toe,
+                Part::Ball => Motion::Ball,
+                Part::Settle => Motion::Settle,
+            },
             cloth: 0.25,
             gear: 0.0,
             ..Step::default()
@@ -752,7 +761,7 @@ mod tests {
     }
 
     fn feet(what: &'static str) -> Foot {
-        Foot { what, gain: 0.55, way: [0.1, -1.0, 0.0], speed: 3.2, landed: false, wet: 0.0 }
+        Foot { what, gain: 0.55, way: [0.1, -1.0, 0.0], speed: 3.2, landed: false, wet: 0.0, part: Default::default() }
     }
 
     /// The whole graph with everything at once, in our own node: is it heard, and is it always in time?
@@ -1008,7 +1017,7 @@ mod tests {
                 let apart = if speed > 5.0 { 0.33 } else { 0.55 };
                 for n in 0..(1.9 / apart) as usize {
                     let when = 1.05 + n as f64 * apart;
-                    let foot = Foot { what, gain: 0.35 + speed * 0.06, way: [if n % 2 == 0 { 0.15 } else { -0.15 }, -1.0, 0.0], speed, landed: false, wet };
+                    let foot = Foot { what, gain: 0.35 + speed * 0.06, way: [if n % 2 == 0 { 0.15 } else { -0.15 }, -1.0, 0.0], speed, landed: false, wet, part: Default::default() };
                     s.step_at(foot, when);
                 }
                 s.at(0.0);
@@ -1052,7 +1061,7 @@ mod tests {
         s.up_at_once();
         s.air(Air { wave_due: f32::INFINITY, ..Air::default() });
         for n in 0..10 {
-            s.step_at(Foot { what, gain: 0.35 + speed * 0.06, way: [if n % 2 == 0 { 0.15 } else { -0.15 }, -1.0, 0.0], speed, landed: false, wet: 0.0 }, 2.1 + n as f64 * 0.55);
+            s.step_at(Foot { what, gain: 0.35 + speed * 0.06, way: [if n % 2 == 0 { 0.15 } else { -0.15 }, -1.0, 0.0], speed, landed: false, wet: 0.0, part: Default::default() }, 2.1 + n as f64 * 0.55);
         }
         s.at(0.0);
         s.tick(0.0);
