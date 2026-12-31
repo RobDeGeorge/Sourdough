@@ -10,7 +10,7 @@ use super::timber::Timber;
 use super::boat;
 use super::loose::{self, Aabb3};
 use super::collision;
-use super::tiles::{Behind, Underfoot};
+use super::tiles::{Behind, OwnGround, Underfoot};
 use crate::area::{AreaHandles, CurrentArea, InArea, SolidDef};
 use crate::messages::ToUi;
 use crate::state::AppState;
@@ -94,6 +94,9 @@ fn make_solid(
                 continue;
             }
             commands.entity(part).insert((RigidBody::Static, collider));
+            if name == "Ground" {
+                commands.entity(part).insert(OwnGround);
+            }
             solid += 1;
         }
     }
