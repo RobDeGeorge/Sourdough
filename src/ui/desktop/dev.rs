@@ -170,7 +170,7 @@ fn moving(_: &World) -> Vec<Tool> {
     vec![
         Tool::moved(
             "Fly",
-            "Through the air, and through nothing solid. Tab does it too.",
+            "Through the air, and through nothing solid. Caps Lock does it too.",
             |w| on(w.resource::<Here>().mode == "Fly"),
             |w, _| {
                 let fly = w.resource::<Here>().mode != "Fly";
