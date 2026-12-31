@@ -213,7 +213,7 @@ pub(super) fn dark_wood(area: &CurrentArea) -> Painted {
     paint(area, Kind::Wood, [0.085, 0.058, 0.038], 0.85, 0.0)
 }
 
-fn paint(area: &CurrentArea, kind: Kind, [r, g, b]: [f32; 3], rough: f32, metal: f32) -> Painted {
+pub(super) fn paint(area: &CurrentArea, kind: Kind, [r, g, b]: [f32; 3], rough: f32, metal: f32) -> Painted {
     Painted {
         base: StandardMaterial { base_color: Color::linear_rgb(r, g, b), perceptual_roughness: rough, metallic: metal, fog_enabled: false, ..default() },
         extension: PaintedLight::new(area, kind),
