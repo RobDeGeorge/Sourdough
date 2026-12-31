@@ -195,6 +195,8 @@ pub struct Way {
     put: Option<(Vec3, f32)>,
 }
 
+/// What goes faster than this is caught as it comes, at once: the hand would be too late.
+const ROLLS: f32 = 0.4;
 /// Pushed further than this meanwhile, a thing is no longer where the hand goes.
 const SLIPS: f32 = 0.35;
 /// So far from the eyes one still sets a thing down; further off it is let go, as ever.
@@ -499,6 +501,8 @@ pub(super) fn reach_out(
         let lost = forces.position().distance(camera.translation) > REACH + 1.6;
         let middle = forces.position() + forces.rotation() * thing.centre;
         let mut there = false;
+        // Carried off meanwhile, one still has it.
+        way.put = way.put.filter(|(to, _)| to.distance(camera.translation) < SETS_DOWN + 1.5);
         if let Some((to, since)) = &mut way.put {
             *since += time.delta_secs();
             there = middle.distance(*to) < THERE || *since > TRIES;
@@ -563,8 +567,12 @@ pub(super) fn reach_out(
     });
     if by_hand && intent.grab && way.fetch.is_none() && let Some(body) = found && let Ok((thing, _, grasp, _, forces)) = things.get_mut(body) {
         let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
-        uses.fetch(thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look()));
-        way.fetch = Some((body, at.transform_point(thing.centre), 0.0));
+        if forces.linear_velocity().length() > ROLLS {
+            found_by_hand = Some(body);
+        } else {
+            uses.fetch(thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look()));
+            way.fetch = Some((body, at.transform_point(thing.centre), 0.0));
+        }
     }
     if let Some(body) = found_by_hand.or(found.filter(|_| intent.grab && !by_hand)) {
         hands.0 = Some(body);

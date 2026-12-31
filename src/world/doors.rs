@@ -13,6 +13,7 @@ use crate::player::motion::{BODY_RADIUS, Motion};
 use crate::player::{MoveMode, PlayerCamera, PlayerIntent};
 use crate::switches::Switches;
 use super::gloves::Wrists;
+use super::loose::Hands;
 use super::uses::{ARRIVES, For, Uses};
 
 struct Hung {
@@ -48,6 +49,8 @@ const ROOM: f32 = BODY_RADIUS + 0.12;
 /// To a handle out of reach one walks at this share of full speed, and for no longer than this: something is in the way then.
 const STEPS: f32 = 0.45;
 const PATIENCE: f32 = 1.2;
+/// Nobody asks for a door from as far off as this.
+const GONE: f32 = 3.0;
 
 /// Whether the door of the porch stands open, or a little: then one sees up the tower's stair.
 #[derive(Resource, Default)]
@@ -72,6 +75,8 @@ pub(super) struct Door {
     waits: f32,
     /// A hand is on it, on the side this says.
     held: Option<f32>,
+    /// It was a hand that set it going: until it is there one makes way for it, though the hand has let go long since.
+    led: bool,
     /// Somebody has asked for it from too far off, and is on the way to its handle, for so many seconds.
     comes: Option<f32>,
 }
@@ -90,7 +95,7 @@ fn grip(name: &str, far: Vec3) -> [Vec3; 2] {
 impl Door {
     /// One set down by code, shut: how it stands then, how far it opens, in degrees, and its far edge from the hinge.
     pub(super) fn hung(shut: Quat, opens: f32, far: Vec3) -> Self {
-        Self { shut, opens, far, porch: false, now: 0.0, wanted: false, grip: None, waits: 0.0, held: None, comes: None }
+        Self { shut, opens, far, porch: false, now: 0.0, wanted: false, grip: None, waits: 0.0, held: None, led: false, comes: None }
     }
 
     /// Open, or on its way: one sees through.
@@ -175,7 +180,7 @@ fn hang(ready: On<WorldInstanceReady>, mut commands: Commands, children: Query<&
                 at.rotation = shut;
             }
             let now = door.starts_open as u8 as f32;
-            commands.entity(thing).insert(Door { shut, opens: door.opens, far: door.leaf, porch: door.name == PORCH, now, wanted: door.starts_open, grip: Some(grip(door.name, door.leaf)), waits: 0.0, held: None, comes: None });
+            commands.entity(thing).insert(Door { shut, opens: door.opens, far: door.leaf, porch: door.name == PORCH, now, wanted: door.starts_open, grip: Some(grip(door.name, door.leaf)), waits: 0.0, held: None, led: false, comes: None });
         }
     }
 }
@@ -189,12 +194,20 @@ fn come(
     mut doors: Query<(&mut Door, &Transform)>,
 ) {
     for (mut door, at) in &mut doors {
-        if door.held.is_some() && door.waits <= 0.0 && **mode == MoveMode::Walk && intent.travel == Vec3::ZERO && let Some(back) = door.gives_way(at.translation, body.pos) {
+        if door.led && door.now == if door.wanted { 1.0 } else { 0.0 } {
+            door.led = false;
+        }
+        if door.led && door.waits <= 0.0 && **mode == MoveMode::Walk && intent.travel == Vec3::ZERO && let Some(back) = door.gives_way(at.translation, body.pos) {
             let way = Quat::from_rotation_y(-intent.yaw) * back * STEPS;
             intent.travel = Vec3::new(way.x, 0.0, -way.z);
         }
         let Some(since) = door.comes else { continue };
         let to = door.stand(at.translation, door.side(at.translation, body.pos)).map(|to| (to - body.pos).with_y(0.0));
+        // Carried off meanwhile, through a portal or home to bed: that door is no longer one's business.
+        if to.is_some_and(|to| to.length() > GONE) || (body.pos - at.translation).length() > GONE + 2.0 {
+            door.comes = None;
+            continue;
+        }
         let Some(to) = to.filter(|_| **mode == MoveMode::Walk && intent.travel == Vec3::ZERO && since < PATIENCE) else {
             door.comes = Some(f32::MAX);
             continue;
@@ -215,17 +228,21 @@ fn open(
     mut doors: Query<(&mut Door, &Transform)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
-    (switches, wrists, mut uses): (Res<Switches>, Res<Wrists>, ResMut<Uses>),
+    (switches, wrists, mut uses, carried): (Res<Switches>, Res<Wrists>, ResMut<Uses>, Res<Hands>),
 ) {
+    // Out of one's own eyes the wrists of what one carries are not known: then no hand is free.
+    let free = wrists.0.map(|w| w.is_none() && (carried.0.is_none() || wrists.0.iter().any(Option::is_some)));
+    let mut taken = None;
     for (mut door, at) in &mut doors {
         let Some(since) = door.comes else { continue };
         let hinge = at.translation;
         let side = door.side(hinge, eye.translation);
-        let takes = since < PATIENCE && door.handle(hinge, side).is_some_and(|at| uses.take(at, eye.translation, intent.yaw, wrists.0.map(|w| w.is_none())));
+        let takes = since < PATIENCE && door.handle(hinge, side).is_some_and(|at| uses.take(at, eye.translation, intent.yaw, free));
         if takes || since >= PATIENCE {
             door.wanted = !door.wanted;
             door.comes = None;
-            (door.waits, door.held) = if takes { (ARRIVES, Some(side)) } else { (0.0, None) };
+            (door.waits, door.held, door.led) = if takes { (ARRIVES, Some(side), true) } else { (0.0, None, false) };
+            taken = takes.then_some(hinge).or(taken);
             if !takes {
                 ui.write(super::hearing::happens(&eye, "creak", hinge + door.leaf(door.now) * 0.3 + Vec3::Y * HIGH, 0.3, 7.0));
             }
@@ -251,15 +268,16 @@ fn open(
             let side = door.side(hinge, eye.translation);
             let still = door.now == if door.wanted { 1.0 } else { 0.0 };
             // With a hand free, one goes to a handle that is out of reach.
-            let far = switches.on("hands_doors") && still && wrists.0.iter().any(Option::is_none) && door.handle(hinge, side).is_some_and(|at| !uses.near(at, eye.translation, intent.yaw, wrists.0.map(|w| w.is_none())));
+            let far = switches.on("hands_doors") && still && free.contains(&true) && door.handle(hinge, side).is_some_and(|at| !uses.near(at, eye.translation, intent.yaw, free));
             let far = far && door.stand(hinge, side).is_some_and(|to| !door.through(hinge, eye.translation, to));
             if intent.interact && door.comes.is_none() && far {
                 door.comes = Some(0.0);
             } else if intent.interact && door.comes.is_none() {
                 door.wanted = !door.wanted;
                 let takes = switches.on("hands_doors")
-                    && door.handle(hinge, side).is_some_and(|at| uses.take(at, eye.translation, intent.yaw, wrists.0.map(|w| w.is_none())));
-                (door.waits, door.held) = if takes { (ARRIVES, Some(side)) } else { (0.0, None) };
+                    && door.handle(hinge, side).is_some_and(|at| uses.take(at, eye.translation, intent.yaw, free));
+                (door.waits, door.held, door.led) = if takes { (ARRIVES, Some(side), true) } else { (0.0, None, false) };
+                taken = takes.then_some(hinge).or(taken);
                 if !takes {
                     ui.write(super::hearing::happens(&eye, "creak", hinge + door.leaf(door.now) * 0.3 + Vec3::Y * HIGH, 0.3, 7.0));
                 }
@@ -267,6 +285,10 @@ fn open(
             state = Some(if door.wanted { "open" } else { "shut" });
             claimed.0 = true;
         }
+    }
+    // The hand is on this one now, and no longer on another.
+    if let Some(hinge) = taken {
+        doors.iter_mut().filter(|(d, at)| d.held.is_some() && at.translation != hinge).for_each(|(mut d, _)| d.held = None);
     }
     if *told != state {
         *told = state;
@@ -339,7 +361,7 @@ mod tests {
 
     #[test]
     fn a_leaf_swings_from_its_hinge() {
-        let door = Door { shut: Quat::IDENTITY, opens: 90.0, far: Vec3::NEG_Z, porch: true, now: 0.0, wanted: false, grip: None, waits: 0.0, held: None, comes: None };
+        let door = Door { shut: Quat::IDENTITY, opens: 90.0, far: Vec3::NEG_Z, porch: true, now: 0.0, wanted: false, grip: None, waits: 0.0, held: None, led: false, comes: None };
         assert!(door.leaf(0.0).distance(Vec3::NEG_Z) < 1e-4);
         assert!(door.leaf(1.0).distance(Vec3::NEG_X) < 1e-4);
         assert!((off(Vec3::new(0.5, 9.0, -0.5), Vec3::ZERO, door.leaf(0.0)) - 0.5).abs() < 1e-4);
@@ -357,7 +379,7 @@ mod tests {
         ] {
             let hung = DOORS.iter().find(|d| d.name == name).unwrap();
             let shut = Quat::from_xyzw(0.0, turn[0], 0.0, turn[1]) * Quat::from_rotation_y(-hung.opens.to_radians());
-            let door = Door { shut, opens: hung.opens, far: hung.leaf, porch: false, now: 1.0, wanted: true, grip: None, waits: 0.0, held: None, comes: None };
+            let door = Door { shut, opens: hung.opens, far: hung.leaf, porch: false, now: 1.0, wanted: true, grip: None, waits: 0.0, held: None, led: false, comes: None };
             let middle = Vec2::from(hinge) + door.leaf(0.0).xz() * 0.5;
             assert!(middle.distance(Vec2::from(opening)) < 0.06, "{name} shuts at {middle}");
             assert!(door.leaf(1.0).angle_between(door.leaf(0.0)) > 1.5, "{name}");
@@ -392,6 +414,42 @@ mod tests {
                     }
                     assert_eq!(door.now, goal, "{} {side}: it stopped against one", hung.name);
                     assert!(body.distance(stands) < 0.6, "{} {side}: driven back {:.2} m", hung.name, body.distance(stands));
+                }
+            }
+        }
+    }
+
+    /// Whoever takes the handle on the way to where one stands best is inside the swing; the hand lets go, and still they make way.
+    #[test]
+    fn a_door_taken_in_passing_opens_all_the_way() {
+        for hung in &DOORS {
+            for side in [-1.0, 1.0] {
+                for from in 0..40 {
+                    let mut door = Door { grip: Some(grip(hung.name, hung.leaf)), ..Door::hung(Quat::from_rotation_y(0.7), hung.opens, hung.leaf) };
+                    let out = (door.turned(0.0) * door.grip.unwrap()[1] * side).with_y(0.0).normalize();
+                    let mut body = door.leaf(0.0) * (0.2 + 0.25 * (from % 5) as f32) + out * (0.5 + 0.15 * (from / 5) as f32);
+                    let to = door.stand(Vec3::ZERO, side).unwrap();
+                    for _ in 0..72 {
+                        let handle = door.handle(Vec3::ZERO, side).unwrap();
+                        let eye = body + Vec3::Y * 1.62;
+                        let yaw = (-(handle - eye).x).atan2(-(handle - eye).z);
+                        if Uses::default().near(handle, eye, yaw, [true; 2]) {
+                            break;
+                        }
+                        body += ((to - body).with_y(0.0) / 0.25).clamp_length_max(1.0) * 1.5 / 60.0;
+                    }
+                    door.wanted = true;
+                    for _ in 0..200 {
+                        if let Some(back) = door.gives_way(Vec3::ZERO, body) {
+                            body += back * 1.5 / 60.0;
+                        }
+                        let next = (door.now + 1.0 / 60.0 / TAKES).min(1.0);
+                        let (was, will) = (off(body, Vec3::ZERO, door.leaf(door.now)), off(body, Vec3::ZERO, door.leaf(next)));
+                        if will >= ROOM || will >= was {
+                            door.now = next;
+                        }
+                    }
+                    assert_eq!(door.now, 1.0, "{} {side} from {from}: it stopped against one at {body}", hung.name);
                 }
             }
         }
