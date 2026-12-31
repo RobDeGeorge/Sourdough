@@ -44,6 +44,7 @@ mod fire_view;
 mod faces;
 mod lamplit;
 pub mod layers;
+mod wires;
 pub mod flight;
 mod footprints;
 mod geometry;
@@ -212,6 +213,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(lights::LightsPlugin);
         app.add_plugins(lamps::LampsPlugin);
         app.add_plugins(layers::LayersPlugin);
+        app.add_plugins(wires::WiresPlugin);
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
