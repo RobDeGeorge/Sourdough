@@ -32,8 +32,8 @@ textures. No photographs were looked at. After sketch B of the second ship. It g
 
 ## What was looked at
 
-- `blender/skimmer_check.py` looks at the finished file from 120 sides: 120 of 322,923 looks meet the back of a face (0.04 %), all of them
-  at thin edges. Before the mending the mouth of the engine, the nozzle and the seams would have been holes in the game.
+- `blender/skimmer_check.py` looks at the finished file from 120 sides: 120 of 322,923 looks meet the back of a face (0.04 %), scattered
+  over the lift mouths, the blades and the nozzle; no whole piece is the wrong way round. Before the mending the mouth of the engine, the nozzle and the seams would have been holes in the game.
 - The dummy of the clothes (1.72 m) sits with wrists at the grips and feet over the running boards: `pictures/ride.jpg`, `sea.jpg`.
 - `blender/skimmer_look.py` makes the pictures from the finished file. In `sea.jpg` the skids are hidden and the bar is turned by hand.
 
