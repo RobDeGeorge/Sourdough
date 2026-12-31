@@ -1,0 +1,87 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "d-opposite",
+   "pos": [
+    -30,
+    30,
+    -60
+   ],
+   "target": [
+    -28,
+    36,
+    40
+   ],
+   "hour": 19.2,
+   "day": 0
+  },
+  {
+   "name": "e-note125",
+   "pos": [
+    14.2,
+    34.8,
+    55.3
+   ],
+   "target": [
+    24.88,
+    39.15,
+    51.93
+   ],
+   "hour": 19.67,
+   "day": 0
+  },
+  {
+   "name": "night-west",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -10,
+    20,
+    -25
+   ],
+   "hour": 23,
+   "day": 0
+  },
+  {
+   "name": "night-up",
+   "pos": [
+    -30,
+    30,
+    -60
+   ],
+   "target": [
+    -35,
+    75,
+    -75
+   ],
+   "hour": 1.5,
+   "day": 3
+  },
+  {
+   "name": "night-north",
+   "pos": [
+    -30,
+    30,
+    -60
+   ],
+   "target": [
+    10,
+    60,
+    -60
+   ],
+   "hour": 2.5,
+   "day": 3
+  }
+ ],
+ "env": {
+  "MINDTIDE_ON": "rich_sky"
+ }
+}
