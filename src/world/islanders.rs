@@ -383,7 +383,7 @@ fn cup(bare: &Bare, pose: &mut super::gait::Pose, turn: Quat, fingers: Vec3) {
 
 fn live(
     time: Res<Time>,
-    (folk, shapes): (Res<Folk>, Option<Res<Shapes>>),
+    (folk, shapes, switches): (Res<Folk>, Option<Res<Shapes>>, Res<crate::switches::Switches>),
     eye: Single<&GlobalTransform, With<PlayerCamera>>,
     mut people: Query<(Entity, &Islander, &mut Alive, &GlobalTransform, &Mouth)>,
     mut uttered: MessageWriter<Uttered>,
@@ -392,6 +392,7 @@ fn live(
     mut joints: Query<&mut Transform>,
 ) {
     let dt = time.delta_secs().min(0.05);
+    let lively = switches.on("lively_eyes");
     let dealt: Vec<Blow> = blows.read().copied().collect();
     let told = asked.read().filter_map(|ask| if let ToGame::Face { shows, much } = ask { Some((shows.clone(), *much)) } else { None }).last();
     // Whoever one looks at, of those near enough to see it.
@@ -475,6 +476,7 @@ fn live(
         one.says = (one.says - dt).max(0.0);
         one.face.voice = if one.says > 0.0 { babble(one.says) } else { Vec2::ZERO };
         one.face.mouths = mouth.0;
+        one.face.lively = lively;
         one.face.step(dt);
         if let Some(mut mug) = one.mug.and_then(|mug| joints.get_mut(mug).ok()) {
             *mug = mug_at(one.gait.shoulders(one.look.x));
