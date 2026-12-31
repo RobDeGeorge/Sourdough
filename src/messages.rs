@@ -278,7 +278,10 @@ pub enum ToUi {
     /// Something sounded once at a place: a door, a timber, a drop. `loud` is how loud close by, `off` points from the ear to it;
     /// `old` is how loud and from where the sounds of before are asked for it.
     Happens { what: &'static str, loud: f32, off: [f32; 3], old: (f32, [f32; 3]) },
-    /// A tree: `tree_crack`, `tree_falls`, `tree_lands`, `off` metres from the ear. How hard, how large it is, how long it falls (one second to four), each 0..1;
+    /// One of the islanders (0 Mara, 1 the sailor, 2 the old man) is heard, without words; `off` metres from the ear. The same `seed` moves their mouth.
+    Utters { who: usize, says: crate::voice::Says, much: f32, seed: u32, off: [f32; 3] },
+    /// Something of the bench's that needs telling more than how hard. What comes into the hand or goes, `hold_sword` and its like: how firmly,
+    /// whether it comes, how slowly. A tree: `tree_crack`, `tree_falls`, `tree_lands`, `off` metres from the ear. How hard, how large it is, how long it falls (one second to four), each 0..1;
     /// for one that lands the third is 1 if no other is still falling.
     Tree { what: &'static str, turns: [f32; 3], off: [f32; 3] },
     /// All songbirds there are round about, some ten times a second; who is missing has stopped.
