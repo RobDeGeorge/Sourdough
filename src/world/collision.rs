@@ -47,15 +47,35 @@ fn refit(mut parts: Query<&mut Transform, (Changed<ColliderOf>, Without<RigidBod
 
 type Fresh = (With<Collider>, Or<(Added<Collider>, Changed<ChildOf>, Changed<RigidBody>)>);
 
+/// A part that is new, hangs elsewhere now or has moved.
+type PartNews = (With<ColliderTransform>, Or<(Added<ColliderTransform>, Changed<ChildOf>, Changed<Transform>)>);
+/// The same of what other things hang on.
+type HolderNews = (With<Children>, Or<(Changed<ChildOf>, Changed<Transform>)>);
+
+/// `holders` is all that some part hangs on, near or far. Hundreds of bones move in every picture and no solid hangs on them:
+/// to go through what hangs on each was dearer than most of what this spares.
+#[allow(clippy::type_complexity)]
 fn shifted(
     fresh: Query<(), Fresh>,
     parts: Query<(), Part>,
-    moved_parts: Query<(), (Part, Changed<Transform>)>,
+    part_news: Query<(Entity, Ref<Transform>, Has<RigidBody>), PartNews>,
     // A leg of the ship moves, and the solid hangs under it.
-    moved: Query<Entity, (With<Children>, With<ChildOf>, Without<RigidBody>, Changed<Transform>)>,
+    moved: Query<(Entity, Ref<Transform>, Ref<ChildOf>, Has<RigidBody>), HolderNews>,
     children: Query<&Children>,
+    above: Query<&ChildOf>,
+    mut holders: Local<bevy::ecs::entity::EntityHashSet>,
 ) -> bool {
-    !fresh.is_empty() || !moved_parts.is_empty() || moved.iter().any(|thing| children.iter_descendants(thing).any(|c| parts.contains(c)))
+    let mut any = !fresh.is_empty();
+    for (part, at, body) in &part_news {
+        holders.extend(above.iter_ancestors(part));
+        any |= !body && at.is_changed();
+    }
+    for (thing, _, on, _) in &moved {
+        if on.is_changed() && holders.contains(&thing) {
+            holders.extend(above.iter_ancestors(thing));
+        }
+    }
+    any || moved.iter().any(|(thing, at, _, body)| !body && at.is_changed() && holders.contains(&thing) && children.iter_descendants(thing).any(|c| parts.contains(c)))
 }
 
 /// The mesh as it looks, up to `top` above where it stands. Higher than that
@@ -168,6 +188,41 @@ mod tests {
         }
         assert!(sits(&app).distance(Vec3::new(1.0, -0.5, 0.0)) < 1e-4, "{}", sits(&app));
         assert!(app.world().get::<Position>(foot).unwrap().0.y > 4.4);
+    }
+
+    /// Here only whether we ask anew. The physics does not follow the solid there by itself: it marks what a solid hangs on when
+    /// that one is hung up, and not when something between them goes over to another. Nothing in the game
+    /// does that (looked through on 31 December): the fisherman is hung on his boat with his solid, and her hull has marked her.
+    #[test]
+    fn it_asks_anew_for_whatever_a_solid_is_hung_on_later() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), bevy::mesh::MeshPlugin, physics()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 60.0)))
+            .init_resource::<Fits>()
+            .add_systems(FitSolids, |mut n: ResMut<Fits>| n.0 += 1);
+        app.finish();
+        let ship = app.world_mut().spawn((Transform::default(), RigidBody::Kinematic)).id();
+        let [arm, bone] = [1.0, 2.0].map(|x| app.world_mut().spawn((Transform::from_xyz(x, 0.0, 0.0), ChildOf(ship))).id());
+        let hand = app.world_mut().spawn((Transform::default(), ChildOf(bone))).id();
+        app.world_mut().spawn((Transform::default(), Collider::sphere(0.2), ChildOf(hand)));
+        let update = |app: &mut App| (0..4).for_each(|_| app.update());
+        update(&mut app);
+        let so_far = app.world().resource::<Fits>().0;
+        app.world_mut().get_mut::<Transform>(arm).unwrap().translation.x = 3.0;
+        update(&mut app);
+        assert_eq!(app.world().resource::<Fits>().0, so_far, "nothing hangs on the arm yet");
+        // Not the solid itself but what it hangs on goes over to the other, and then that one moves.
+        app.world_mut().entity_mut(hand).insert(ChildOf(arm));
+        update(&mut app);
+        let so_far = app.world().resource::<Fits>().0;
+        app.world_mut().get_mut::<Transform>(arm).unwrap().translation.x = 5.0;
+        update(&mut app);
+        assert!(app.world().resource::<Fits>().0 > so_far);
+        // Nothing hangs on the bone any more.
+        let so_far = app.world().resource::<Fits>().0;
+        app.world_mut().get_mut::<Transform>(bone).unwrap().translation.x = 9.0;
+        update(&mut app);
+        assert_eq!(app.world().resource::<Fits>().0, so_far);
     }
 
     /// A stick laid in the boat turns from a body that falls into one that is carried.

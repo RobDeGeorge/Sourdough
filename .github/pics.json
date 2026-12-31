@@ -1,0 +1,18 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_ON": "trees_go_further"
+ },
+ "views": [
+  {
+   "name": "crowns-walk",
+   "route": "tests/looks/crowns_walk.json"
+  },
+  {
+   "name": "crowns-flight",
+   "route": "tests/looks/crowns_flight.json"
+  }
+ ],
+ "as": "routes"
+}
