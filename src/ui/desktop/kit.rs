@@ -957,14 +957,14 @@ mod tests {
     #[test]
     fn hair_carried_over_lies_as_it_did() {
         let kit = kit();
-        let skin: Vec<usize> = (0..kit.heads[GROWN_ON].points.len()).filter(|i| kit.heads[GROWN_ON].points[*i].y > 1.72).step_by(40).collect();
+        let skin: Vec<usize> = (0..kit.heads[GROWN_ON].points.len()).filter(|i| kit.heads[GROWN_ON].points[*i].y > 1.60 && !kit.beside[*i].is_empty()).step_by(40).collect();
         for head in ["sailor2", "fisher2"] {
             let follows = Follows::Own(head.into());
             let mut hair: Vec<Vec3> = skin.iter().map(|i| kit.heads[GROWN_ON].points[*i]).collect();
             let knots = kit.tie(&hair, &follows);
             kit.carried(&mut hair, &knots, &follows);
             let far = skin.iter().zip(&hair).map(|(i, p)| p.distance(kit.heads[head].points[*i])).fold(0.0, f32::max);
-            assert!(!skin.is_empty() && far < 0.006, "{head}: {far}");
+            assert!(!skin.is_empty() && far < 0.004, "{head}: {far}");
         }
     }
 

@@ -167,7 +167,11 @@ impl Person {
 
     /// How much of `SKIN[which]` shows, 0 to 1.
     pub fn skin_part(&self, which: usize) -> f32 {
-        self.skin_is.get(SKIN[which].0).copied().unwrap_or_else(|| super::skin::as_modelled(self.head(), which))
+        let own = || {
+            let (of, mix) = (super::skin::as_modelled(self.head(), which), self.mix.clamp(0.0, 1.0));
+            if self.with.is_empty() { of } else { of + (super::skin::as_modelled(drawn(&self.with), which) - of) * mix }
+        };
+        self.skin_is.get(SKIN[which].0).copied().unwrap_or_else(own)
     }
 
     /// The nearest the page before this one can show: for a game from before that reads the same settings.
