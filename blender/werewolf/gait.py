@@ -35,7 +35,7 @@ def foot(p,stands,stride,front,lift,skew=.45):
     h=w*w*(3-2*w); z=z0+(z1-z0)*h+T*(w*(1-w)**2)-T*(w*w*(w-1))*-1*1.0
     s=w**(np.log(.5)/np.log(skew)); return z,lift*np.sin(np.pi*s)**1.3,False,w
 def make(r,name,put=None):
-    g=GAITS[name]; S=g['v']/g['f']; I=r.id; base=r.local('four',.45); low=r.world(r.local('crouch_l',0)); four=r.world(base)
+    g=GAITS[name]; S=g['v']/g['f']; I=r.id; base=r.local('four',.45) if 'four' in r.clips else r.local('lope',0); low=r.world(r.local('crouch_l',0)); four=r.world(base)
     ln=lambda b:float(np.linalg.norm(r.rest[I[b]][0]))
     out=[]; miss=[]
     for k in range(FRAMES+1):
