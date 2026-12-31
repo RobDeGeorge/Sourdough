@@ -1,0 +1,98 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "daybeach",
+   "pos": [
+    -2,
+    2.7,
+    -13.5
+   ],
+   "target": [
+    -14,
+    4.5,
+    -60
+   ],
+   "hour": 15.0,
+   "weather": "clear"
+  },
+  {
+   "name": "daytower",
+   "pos": [
+    14.627,
+    30.62,
+    16.769
+   ],
+   "target": [
+    -10,
+    22,
+    -60
+   ],
+   "hour": 15.0,
+   "weather": "clear"
+  },
+  {
+   "name": "sunsetbeach",
+   "pos": [
+    -2,
+    2.7,
+    -13.5
+   ],
+   "target": [
+    -14,
+    4.5,
+    -60
+   ],
+   "hour": 18.4,
+   "weather": "clear"
+  },
+  {
+   "name": "sunsettower",
+   "pos": [
+    14.627,
+    30.62,
+    16.769
+   ],
+   "target": [
+    -10,
+    22,
+    -60
+   ],
+   "hour": 18.4,
+   "weather": "clear"
+  },
+  {
+   "name": "moonbeach",
+   "pos": [
+    -2,
+    2.7,
+    -13.5
+   ],
+   "target": [
+    -14,
+    4.5,
+    -60
+   ],
+   "hour": 22.5,
+   "weather": "clear"
+  },
+  {
+   "name": "moontower",
+   "pos": [
+    14.627,
+    30.62,
+    16.769
+   ],
+   "target": [
+    -10,
+    22,
+    -60
+   ],
+   "hour": 22.5,
+   "weather": "clear"
+  }
+ ],
+ "env": {
+  "MINDTIDE_ON": "rich_sky"
+ }
+}
