@@ -1948,7 +1948,7 @@ mod tests {
             .collect();
         assert!(left.is_empty(), "{} of {} never end, or never began: {left:?}", left.len(), played.len());
     }
-    /// Note 130: the great crystal hums deep, under the hall's own hum but not lost in it, with glass over it only close by, and nothing
+    /// Note 130: the great crystal hums deep, over the hall's own hum close by and under it from 3 m on, with glass over it only close by, and nothing
     /// is heard of it from across the hall.
     #[test]
     fn the_crystal_hums_deep_and_glassy_close_by() {
@@ -1979,7 +1979,10 @@ mod tests {
         let [near, off, far] = [0.59, 0.138, 0.010].map(|g| heard("crystal", g));
         let hall = heard("lab", 1.0);
         println!("crystal at 1 m {near:.1?}, 3 m {off:.1?}, 6 m {far:.1?}; the hall {hall:.1?} dB, whole and over 900 Hz");
-        assert!(near[0] > hall[0] - 10.0 && near[0] < hall[0] + 6.0, "too loud or lost beside the hall's hum");
+        // The hall's mains are 10 dB quieter since 31 December, the crystal is what it was. In the game its deep notes lay 8 dB under them
+        // with one's nose at it, where this said 2: so what is 8 over here is a little over there. It must not carry: at 3 m the hall is louder.
+        assert!(near[0] > hall[0] - 1.0 && near[0] < hall[0] + 9.0, "too loud or lost beside the hall's hum");
+        assert!(off[0] < hall[0] - 2.0, "from 3 m on it lies under the hall");
         assert!((15.0..40.0).contains(&(near[0] - near[1])), "deep, with a little glass");
         assert!(far[0] < near[0] - 25.0, "it stays by its foot");
     }
