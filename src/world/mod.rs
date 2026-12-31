@@ -155,6 +155,7 @@ pub mod placing;
 pub mod through;
 pub mod tiles;
 mod timber;
+mod quake;
 mod rain;
 pub mod tune;
 pub mod weather;
@@ -275,7 +276,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin, glow_worms::GlowWormsPlugin));
         app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, (course::CoursePlugin, course_time::CourseTimePlugin, hop::HopPlugin, crystal::CrystalPlugin), well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cinema::CinemaPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
         app.add_plugins((cannon::CannonPlugin, dangers::DangersPlugin, milkshakes::MilkshakesPlugin));
-        app.add_plugins((shots::ShotsPlugin, spells::SpellsPlugin, gusts::GustsPlugin));
+        app.add_plugins((shots::ShotsPlugin, spells::SpellsPlugin, gusts::GustsPlugin, quake::QuakePlugin));
         app.add_plugins(big_tent::BigTentPlugin);
     }
 }
