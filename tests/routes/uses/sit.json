@@ -1,0 +1,34 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "sit: the log",
+   "from": [
+    5.0,
+    3.0,
+    5.0
+   ],
+   "to": [
+    6.7,
+    6.0
+   ],
+   "expect": "reach",
+   "look": [
+    5.45,
+    3.6,
+    7.25
+   ],
+   "sit": true,
+   "linger": 1.6
+  },
+  {
+   "name": "get up",
+   "to": [
+    6.9,
+    5.2
+   ],
+   "expect": "reach",
+   "linger": 0.8
+  }
+ ]
+}
