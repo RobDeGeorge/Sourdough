@@ -88,6 +88,26 @@ struct Spot {
     /// In the film, on foot, from which second on one goes which way: to the right and ahead, -1 to 1.
     #[serde(default)]
     goes: Vec<(f32, [f32; 2])>,
+    /// In the film, press E at this second.
+    #[serde(default)]
+    enters: Option<f32>,
+    /// In the film, press G at this second: takes the loose thing one looks at.
+    #[serde(default)]
+    grabs: Option<f32>,
+    /// In a film, lose so many of a hundred of one's health at this second. Only in the walking program.
+    #[cfg(feature = "autotest")]
+    #[serde(default)]
+    hurts: Option<(f32, f32)>,
+    /// Seen from "behind" or "front" there, else with one's own eyes. Only in the walking program.
+    #[cfg(feature = "autotest")]
+    #[serde(default)]
+    eye: Option<String>,
+    /// In the film, hold the left button from this second to that one.
+    #[serde(default)]
+    holds: Option<[f32; 2]>,
+    /// In the film, the right button is pressed at these seconds, for a moment.
+    #[serde(default)]
+    seconds: Vec<f32>,
     /// In the film, from here in a straight line to there, looking there at the end.
     #[serde(default)]
     glide: Option<[[f32; 3]; 2]>,
@@ -173,7 +193,7 @@ impl Plugin for RoundsPlugin {
             .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths, asks).run_if(in_state(AppState::Playing)))
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
         #[cfg(feature = "autotest")]
-        app.add_systems(PreUpdate, (blows, takes).after(IntentSystems).run_if(in_state(AppState::Playing)));
+        app.add_systems(PreUpdate, (blows, takes, body).after(IntentSystems).run_if(in_state(AppState::Playing)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));
         }
@@ -243,6 +263,40 @@ fn takes(
     ask.write(ToGame::InHand { what: Some(what.to_string()).filter(|w| !w.is_empty() && w != "Lantern") });
 }
 
+/// Hurt once, G once, and from where one is seen. The view is left alone in lists that never speak of it: `MINDTIDE_EYE` holds there.
+#[cfg(feature = "autotest")]
+fn body(
+    rounds: Res<Rounds>,
+    me: Option<Single<Entity, With<crate::player::Player>>>,
+    mut intent: ResMut<PlayerIntent>,
+    mut eye: ResMut<crate::state::Eye>,
+    mut harm: MessageWriter<crate::health::Harm>,
+    mut done: Local<[Option<usize>; 2]>,
+) {
+    use crate::state::Eye;
+    let Some(spot) = rounds.spots.get(rounds.at).filter(|_| rounds.since.is_some()) else { return };
+    if rounds.spots.iter().any(|s| s.eye.is_some()) {
+        eye.set_if_neq(match spot.eye.as_deref() {
+            Some("behind") => Eye::Behind,
+            Some("front") => Eye::Front,
+            _ => Eye::Own,
+        });
+    }
+    if rounds.filmed == 0 {
+        return;
+    }
+    let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
+    if spot.grabs.is_some_and(|at| second >= at) && done[0].replace(rounds.at) != Some(rounds.at) {
+        intent.grab = true;
+    }
+    if let (Some((at, much)), Some(me)) = (spot.hurts, me)
+        && second >= at
+        && done[1].replace(rounds.at) != Some(rounds.at)
+    {
+        harm.write(crate::health::Harm { on: *me, much, kind: crate::health::Kind::Trial, from: None });
+    }
+}
+
 /// The lamps one has on oneself there.
 fn lamps(rounds: Res<Rounds>, mut worn: ResMut<super::worn_lamp::Worn>, mut hands: ResMut<super::loose::Hands>, lanterns: Query<Entity, With<super::hand_lamp::HandLamp>>, mut held: Local<bool>) {
     let Some(spot) = rounds.spots.get(rounds.at) else { return };
@@ -282,8 +336,18 @@ fn smooths(rounds: Res<Rounds>, mut graphics: ResMut<crate::graphics::Graphics>,
 }
 
 /// What a player would press at this spot.
-fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Local<Option<usize>>) {
+fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Local<Option<usize>>, mut down: Local<bool>) {
     let (Some(spot), Some(since)) = (rounds.spots.get(rounds.at), rounds.since) else { return };
+    let filmed = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
+    if spot.enters.is_some_and(|at| filmed >= at) && *pressed != Some(rounds.at) {
+        *pressed = Some(rounds.at);
+        intent.interact = true;
+    }
+    let using = spot.holds.is_some_and(|[from, to]| (from..to).contains(&filmed));
+    intent.use_hand |= using && !std::mem::replace(&mut *down, using);
+    *down = using;
+    intent.using |= using;
+    intent.second |= spot.seconds.iter().any(|at| (*at..*at + 0.1).contains(&filmed));
     if !spot.goes.is_empty() {
         let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
         if let Some((_, [aside, ahead])) = spot.goes.iter().rev().find(|(from, _)| second >= *from) {
@@ -315,6 +379,10 @@ fn go_round(
 ) {
     let now = Instant::now();
     let took = now.duration_since(std::mem::replace(&mut rounds.last, now)).as_secs_f32() * 1000.0;
+    // With `MINDTIDE_LOADER=1` it looks about first, as for a player.
+    if crate::ready::hidden() {
+        return;
+    }
     let Some(spot) = rounds.spots.get(rounds.at) else {
         // Pictures still on their way would be lost.
         if !coming.is_empty() {
@@ -408,7 +476,13 @@ fn go_round(
         }
         if let Some([pos, target]) = spot.glide {
             let share = (at / long).clamp(0.0, 1.0);
-            let on = |from: [f32; 3], to: [f32; 3]| Vec3::from(from).lerp(to.into(), share).into();
+            // Towards somebody, if it says beside whom.
+            let one = spot.beside.as_ref().and_then(|who| folk.iter().find(|(one, _)| one.who == *who)).map(|(_, at)| *at);
+            let off = origin.here(IVec2::ZERO);
+            let on = |from: [f32; 3], to: [f32; 3]| {
+                let to = Vec3::from(from).lerp(to.into(), share);
+                one.map_or(to, |one| one.transform_point(to) - Vec3::new(off.x, 0.0, off.y)).into()
+            };
             ask.write(ToGame::Teleport { pos: on(spot.pos, pos), target: on(spot.target, target), walk: false });
         }
         if let Some(after) = spot.chase {
@@ -422,6 +496,12 @@ fn go_round(
         if let Some(over) = over {
             let part = 1.0 - (2.0 * (at / long).clamp(0.0, 1.0) - 1.0).abs();
             ask.write(ToGame::Teleport { pos: from.lerp(over.into(), part).into(), target, walk: false });
+        }
+        if at > 0.0
+            && rounds.filmed == 0
+            && let Some((shows, much)) = spot.feels.clone()
+        {
+            ask.write(ToGame::Face { shows, much });
         }
         if at >= rounds.filmed as f32 / rate
             && let Ok(dir) = std::env::var("MINDTIDE_SHOTS")
