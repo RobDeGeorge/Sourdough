@@ -28,7 +28,7 @@
      -12
     ],
     [
-     8,
+     4,
      -5
     ]
    ],
@@ -44,7 +44,7 @@
   {
    "name": "wade against her side, row out, jump overboard",
    "to": [
-    8,
+    4,
     -2.5
    ],
    "expect": "reach",
