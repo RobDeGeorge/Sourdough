@@ -500,6 +500,7 @@ pub(super) fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &
     air.sky[4].w = f32::from(tussocks.0);
     // Both in one number: `cellar_says` in air.wesl.
     air.house_up.w = cellar.0 + 16.0 * f32::from(unspared.0);
+    air.tent = cellar.1;
     air
 }
 
@@ -594,7 +595,7 @@ mod tests {
         for unspared in [false, true] {
             // No cellar; then the hatch by thirds and the lamp by quarters, as `glow` in cellar.rs has them.
             for cellar in std::iter::once(0.0).chain((0..=3).flat_map(|open| (0..=4).map(move |lit| 1.0 + open as f32 + lit as f32 / 4.0 * 0.99))) {
-                let told = air_now(&area, &now, &default(), &default(), &Unspared(unspared), &default(), &Bounce(cellar)).house_up.w;
+                let told = air_now(&area, &now, &default(), &default(), &Unspared(unspared), &default(), &Bounce(cellar, default())).house_up.w;
                 assert_eq!(told >= 16.0, unspared, "cellar {cellar}: painted_depth.wesl would get this wrong");
                 let says = told - if told >= 16.0 { 16.0 } else { 0.0 };
                 assert!((says - cellar).abs() < 1e-4, "cellar {cellar}, unspared {unspared}: `cellar_says` has {says}");
