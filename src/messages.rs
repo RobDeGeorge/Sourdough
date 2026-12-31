@@ -65,6 +65,8 @@ pub enum ToGame {
     /// Trees so near that can break fall, away from whoever asks; and how many are down, and whether they lie still.
     Fell { within: f32 },
     Tops,
+    /// For the walks: loose barrels are dropped on the trunks that lie, and lean on them.
+    LoadTops,
     /// The ship back where she was built.
     ShipHome,
     /// Switches turned while playing, over what the file and the server say, until the game ends: `switches.rs`.
