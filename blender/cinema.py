@@ -32,7 +32,7 @@ def paint(name, rgb, rough=0.8, metal=0.0, glow=0.0):
     return paints[name]
 ROCK = paint("Cinema_Rock", (.36, .31, .26), .95); WALL = paint("Cinema_Wall", (.17, .045, .045), .95); CARPET = paint("Cinema_Carpet", (.17, .030, .036), 1)
 VELVET = paint("Cinema_Velvet", (.34, .028, .036), .85); WOOD = paint("Cinema_Wood", (.11, .048, .022), .65); BRASS = paint("Cinema_Brass", (.62, .42, .17), .35, 1)
-DARK = paint("Cinema_Dark", (.012, .012, .014), .7); SCREEN = paint("Cinema_Screen", (.62, .70, .82), .9, 0, 1.1); POSTER = paint("Cinema_Poster", (.45, .42, .36), .7); WINDOW = paint("Cinema_Window", (1.0, .72, .40), .5, 0, 3.0); BEAM = paint("Cinema_Beam", (.8, .85, 1.0), 1); COVE = paint("Cinema_Cove", (1.0, .58, .26), .5, 0, 7.0); LAMP = paint("Cinema_Lamp", (1.0, .62, .28), .5, 0, 38.0)
+DARK = paint("Cinema_Dark", (.012, .012, .014), .7); SCREEN = paint("Cinema_Screen", (.62, .70, .82), .9, 0, 1.1); STONE = paint("Rock", (.42, .37, .31), .92); TIMBER = paint("PBR_DarkTimber", (.10, .055, .030), .8); IRON = paint("Cinema_Iron", (.05, .05, .055), .6, .8); POSTER = paint("Cinema_Poster", (.45, .42, .36), .7); WINDOW = paint("Cinema_Window", (1.0, .72, .40), .5, 0, 3.0); BEAM = paint("Cinema_Beam", (.8, .85, 1.0), 1); COVE = paint("Cinema_Cove", (1.0, .58, .26), .5, 0, 7.0); LAMP = paint("Cinema_Lamp", (1.0, .62, .28), .5, 0, 38.0)
 
 
 class Part:
@@ -79,7 +79,10 @@ class Part:
 
 # ---- passage and hall ----
 shell = Part("Cinema_Shell")
-def slab(lo, hi, mat): shell.box(lo, hi, mat)
+solid = Part("Cinema_Solid")                 # what one stands on and runs into; never drawn
+def slab(lo, hi, mat):
+    shell.box(lo, hi, mat)
+    if mat != BRASS and min(h - l for l, h in zip(lo, hi)) > .15: solid.box(lo, hi, ROCK)
 T = .25
 slab((-PASS_W - .3, -.3, -T), (PASS_W + .3, Y0 + .01, 0), ROCK); slab((-.62, -.1, 0), (.62, Y0 + .3, .018), CARPET)
 def hewn(p, n):
@@ -100,6 +103,8 @@ def vault():
             v.append(tuple(p + out * max(hewn(p, out), -.09) * fade))
     k = len(line); shell.quads(v, [(j * k + i, (j + 1) * k + i, (j + 1) * k + i + 1, j * k + i + 1) for j in range(len(ys) - 1) for i in range(k - 1)], ROCK, True)
 vault()
+for s in (-1, 1): solid.box((min(s * PASS_W, s * 1.3), -.05, -.1), (max(s * PASS_W, s * 1.3), Y0, 3), ROCK)
+solid.box((-PASS_W, -.05, PASS_H), (PASS_W, Y0, 3), ROCK)
 steps = [(X0, 0.0)] + ROWS[1:] + [(X1, None)]
 for (a, z), (b, _) in zip(steps, steps[1:]): slab((a, Y0, z - .25), (b, Y1, z), CARPET)
 for x, z in ROWS[1:]: slab((x - .035, Y0, z), (x + .006, Y1, z + .206), BRASS)   # a rail along each step
@@ -167,7 +172,44 @@ for row, (x, z) in enumerate(ROWS):
             e = bpy.data.objects.new(f"Sit_{row}_{n % (SEATS * 2)}", None); e.location = (x, y, z + .50); scene.collection.objects.link(e); n += 1
         for k in range(SEATS + 1):
             y = MID + side * (AISLE / 2 + WIDE * k); seats.box((x - .30, y - .032, z), (x + .20, y + .032, z + .60), DARK); seats.cushion((x - .03, y, z + .635), (.50, .085, .06), WOOD, 0, 5, 7)
+for x, z in ROWS:
+    for side in (-1, 1):
+        a, b = sorted((MID + side * AISLE / 2, MID + side * (AISLE / 2 + WIDE * SEATS))); solid.box((x + .62, a, z), (x + 1.24, b, z + .5), ROCK); solid.box((x + .55, a, z + .5), (x + .80, b, z + 1.15), ROCK)
 seats.done()
+
+# ---- outside: the rock round the door, which grows out of the cliff, the way up to it, and the door ----
+import json
+land = json.loads((pathlib.Path(__file__).resolve().parent / "cinema_face.json").read_text()); LU, LV, LH = (np.array(land[k], float) for k in "uvh")
+for _ in range(2): LH[1:-1, 1:-1] = (LH[1:-1, 1:-1] * 2 + LH[:-2, 1:-1] + LH[2:, 1:-1] + LH[1:-1, :-2] + LH[1:-1, 2:]) / 6    # its steps are the file's
+def up(u, v):
+    i, j = np.clip((u - LU[0]) / .25, 0, len(LU) - 1.001), np.clip((v - LV[0]) / .25, 0, len(LV) - 1.001); a, b = int(i), int(j); f, g = i - a, j - b
+    return (LH[a, b] * (1 - g) + LH[a, b + 1] * g) * (1 - f) + (LH[a + 1, b] * (1 - g) + LH[a + 1, b + 1] * g) * f
+def rises(z, v): return next((u for u in np.arange(-2.6, 3, .05) if up(u, v) >= z), 3.0)
+ease = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(min(1, max(0, (x - a) / (b - a))))
+DOOR_W, DOOR_H, FACE = .62, 2.15, -.45
+front = Part("Cinema_Front"); vs = np.linspace(-2.48, 2.48, 81); zs = np.concatenate([np.linspace(-.35, 0, 5)[:-1], np.linspace(0, DOOR_H, 36), np.linspace(DOOR_H, 5.4, 50)[1:]]); v = []
+for z in zs:
+    for x in vs:
+        away = math.hypot(max(abs(x) - DOOR_W, 0), max(z - DOOR_H, 0)); near = away < .001
+        rim = max(ease(2.05, 2.45, abs(x)), ease(4.8, 5.4, z)); bed = z * 3.1 + .35 * noise.noise(Vector((x * .5, 9, 3)))
+        rough = .10 * noise.noise(Vector((x * .45, 2, math.floor(bed) * 7.7))) + .07 * noise.noise(Vector((x * 1.5, 4, z * 1.5))) + .03 * noise.noise(Vector((x * 6, 7, z * 6))) - .05 * math.exp(-((bed - round(bed)) / .07) ** 2)
+        cliff = rises(z, x) - .16 + .50 * rim
+        v.append((x, FACE * (1 - ease(.30, 1.15, away)) + min(cliff, 1.2) * ease(.30, 1.15, away) + (0 if near else rough * ease(0, .3, away)), z))
+k = len(vs); front.quads(v, [(j * k + i, j * k + i + 1, (j + 1) * k + i + 1, (j + 1) * k + i) for j in range(len(zs) - 1) for i in range(k - 1) if not (abs(vs[i] + vs[i + 1]) / 2 < DOOR_W and 0 < (zs[j] + zs[j + 1]) / 2 < DOOR_H)], STONE, True)
+ways, us, v = np.linspace(-2.0, 2.0, 41), np.linspace(-3.0, -.30, 28), []           # the way up: level with the sill, banks to both sides
+for u in us:
+    for x in ways:
+        l = up(u, x); out = ease(-2.45, -2.95, u); bank = ease(.80, 1.25, abs(x)); edge = ease(1.55, 1.95, abs(x))
+        v.append((x, u, (l + .02) * out * (1 - bank) + (max(l, 0) + .07 - .30 * edge) * bank - .12 * ease(-2.8, -3.0, u) + .03 * noise.noise(Vector((x * 3, u * 3, 5)))))
+k = len(ways); front.quads(v, [(j * k + i, j * k + i + 1, (j + 1) * k + i + 1, (j + 1) * k + i) for j in range(len(us) - 1) for i in range(k - 1)], STONE, True)
+for lo, hi in (((-DOOR_W - .16, FACE - .06, -.05), (-DOOR_W, .06, DOOR_H)), ((DOOR_W, FACE - .06, -.05), (DOOR_W + .16, .06, DOOR_H)), ((-DOOR_W - .16, FACE - .06, DOOR_H), (DOOR_W + .16, .06, DOOR_H + .20)), ((-DOOR_W, FACE - .06, -.10), (DOOR_W, .06, .012))): front.box(lo, hi, TIMBER)
+for lo, hi in (((-1.45, 0, -.1), (-DOOR_W - .1, .07, 3)), ((DOOR_W + .1, 0, -.1), (1.45, .07, 3)), ((-DOOR_W - .1, 0, DOOR_H + .1), (DOOR_W + .1, .07, 3))): front.box(lo, hi, STONE)
+front.done(.5)
+door = Part("Cinema_Door"); wide = DOOR_W * 2 - .02                                   # its hinge at its own origin; it opens inwards
+for i in range(6): door.box((.005 + i * wide / 6, -.03 - .004 * (i % 2), .02), (-.004 + (i + 1) * wide / 6, .03, DOOR_H - .01), TIMBER)
+for z in (.35, 1.05, 1.78): door.box((.02, -.047, z), (wide - .10, -.034, z + .07), IRON); door.box((.02, .030, z), (wide - .10, .042, z + .07), IRON)
+door.box((wide - .17, -.075, .98), (wide - .13, -.034, 1.16), IRON); door.box((wide - .17, .03, .98), (wide - .13, .07, 1.16), IRON)
+door.done(9).location = (-DOOR_W + .01, FACE + .12, 0)
 
 # ---- lamps: one over each pair of side curtains, a small one along the steps ----
 lamps, bulbs = Part("Cinema_Lamps"), Part("Cinema_Bulbs")
@@ -180,6 +222,7 @@ for y in (1.6, 4.6):
 for x in np.linspace(1.2, 12.4, 5)[:4]: bulbs.box((x + .13, Y0 + .6, TOP - .30), (x + .17, Y1 - .6, TOP - .26), COVE)
 lamps.done(); bulbs.done()
 
+solid.done(99)
 # ---- the light, once, by rays: how much of it every corner gets from the lamps, the big screen, the left and the right one ----
 # Kept as the root of its share of MOST, in red, green, blue and alpha: src/world/cinema.rs and cinema.wesl have the same numbers.
 MOST = (1.0, 0.4, 0.2, 0.2)
@@ -190,8 +233,12 @@ if "bake" in words:
     glows = {}
     for i, name in ((1, "Screen_Main"), (2, "Screen_Left"), (3, "Screen_Right")):
         m = SCREEN.copy(); m.name = name; b = m.node_tree.nodes["Principled BSDF"]; b.inputs["Emission Color"].default_value = (1, 1, 1, 1); b.inputs["Base Color"].default_value = (.02, .02, .02, 1); scene.objects[name].data.materials[0] = m; glows[i] = m
-    scene.objects["Cinema_Beam"].hide_render = True
-    lit = [o for o in scene.objects if o.type == "MESH" and not o.name.startswith(("Screen", "Cinema_Bulbs", "Cinema_Window", "Cinema_Beam", "Poster"))]
+    scene.objects["Cinema_Beam"].hide_render = scene.objects["Cinema_Solid"].hide_render = True
+    # The ground's paint wants white here, and how much of the sky one sees.
+    for name in ("Cinema_Front", "Cinema_Door"):
+        me = scene.objects[name].data; c = me.color_attributes.new("Light", "FLOAT_COLOR", "POINT"); me.color_attributes.active_color = c
+        for d, q in zip(c.data, me.vertices): y = q.co.y + scene.objects[name].location.y; d.color = (1, 1, 1, .62 - .55 * ease(FACE, .0, y) * (abs(q.co.x) < 1.5 and q.co.z < 3))
+    lit = [o for o in scene.objects if o.type == "MESH" and not o.name.startswith(("Screen", "Cinema_Bulbs", "Cinema_Window", "Cinema_Beam", "Poster", "Cinema_Front", "Cinema_Door", "Cinema_Solid"))]
     bpy.ops.object.select_all(action="DESELECT"); [o.select_set(True) for o in lit]; bpy.context.view_layer.objects.active = lit[0]; bpy.ops.object.join(); room = bpy.context.view_layer.objects.active; room.name = room.data.name = "Cinema_Room"
     w = bpy.data.worlds.new("night"); scene.world = w; w.use_nodes = True; w.node_tree.nodes["Background"].inputs[1].default_value = 0
     scene.render.engine = "CYCLES"; scene.cycles.device = "CPU"; scene.cycles.samples = 24 if "quick" in words else 384; scene.cycles.max_bounces = 6; scene.render.threads_mode = "FIXED"; scene.render.threads = 4
@@ -218,10 +265,11 @@ tris = {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in scene
 print("PART", tris, "ALL", sum(tris.values()), "seats", sum(o.name.startswith("Sit_") for o in scene.objects))
 bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "cinema.blend")); bpy.ops.export_scene.gltf(filepath=str(OUT / "cinema.glb"), export_format="GLB", export_apply=True, **({"export_vertex_color": "ACTIVE", "export_all_vertex_colors": False, "export_active_vertex_color_when_no_material": True} if "bake" in words else {}))
 if LOOK:
+    scene.objects["Cinema_Solid"].hide_render = scene.objects["Cinema_Beam"].hide_render = True
     scene.render.engine = "CYCLES"; scene.cycles.device = "CPU"; scene.cycles.samples = 48; scene.cycles.use_denoising = True; scene.cycles.max_bounces = 5
     scene.render.threads_mode = "FIXED"; scene.render.threads = 4; scene.render.resolution_x, scene.render.resolution_y = 960, 540
     w = bpy.data.worlds.new("w"); scene.world = w; w.use_nodes = True; w.node_tree.nodes["Background"].inputs[0].default_value = (.4, .5, .7, 1)
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); scene.collection.objects.link(cam); scene.camera = cam; cam.data.lens_unit = "FOV"; cam.data.clip_start = .02
-    for name, at, to, fov in (("in", (-.6, 8.2, 1.65), (12, 14.6, 1.4), 80), ("seat", (4.95, MID - .95, .95), (15, MID, 1.9), 75), ("back", (13.2, 10.2, 1.4), (0, 14.5, 1.0), 80), ("passage", (0, .6, 1.65), (0, 9, 1.4), 75)):
+    for name, at, to, fov in (("front", (.9, -6.5, 1.5), (0, 0, 1.6), 60), ("in", (-.6, 8.2, 1.65), (12, 14.6, 1.4), 80), ("seat", (4.95, MID - .95, .95), (15, MID, 1.9), 75), ("back", (13.2, 10.2, 1.4), (0, 14.5, 1.0), 80), ("passage", (0, .6, 1.65), (0, 9, 1.4), 75)):
         cam.location = at; cam.rotation_euler = (Vector(to) - Vector(at)).to_track_quat("-Z", "Y").to_euler(); cam.data.angle = math.radians(fov)
         scene.render.filepath = str(OUT / f"{name}.png"); bpy.ops.render.render(write_still=True)
