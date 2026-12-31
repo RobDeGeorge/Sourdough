@@ -1,0 +1,281 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "fire-barrel",
+   "on_foot": true,
+   "pos": [
+    -4,
+    3.6,
+    11
+   ],
+   "target": [
+    -4,
+    2.4,
+    14.5
+   ],
+   "hour": 11,
+   "film": 4.5,
+   "a_second": 30,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ],
+    [
+     -2.6,
+     {
+      "type": "bring",
+      "what": "barrel"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "holds": [
+    1.0,
+    2.0
+   ]
+  },
+  {
+   "name": "fire-heap",
+   "on_foot": true,
+   "pos": [
+    -4,
+    3.6,
+    11
+   ],
+   "target": [
+    -4,
+    2.4,
+    14.5
+   ],
+   "hour": 11,
+   "film": 4.5,
+   "a_second": 30,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ],
+    [
+     -2.6,
+     {
+      "type": "bring",
+      "what": "barrel"
+     }
+    ],
+    [
+     -2.56,
+     {
+      "type": "bring",
+      "what": "crate"
+     }
+    ],
+    [
+     -2.52,
+     {
+      "type": "bring",
+      "what": "crate"
+     }
+    ],
+    [
+     -2.48,
+     {
+      "type": "bring",
+      "what": "bucket"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "holds": [
+    1.0,
+    2.0
+   ]
+  },
+  {
+   "name": "ice-barrel",
+   "on_foot": true,
+   "pos": [
+    -4,
+    3.6,
+    11
+   ],
+   "target": [
+    -4,
+    2.4,
+    14.5
+   ],
+   "hour": 11,
+   "film": 4.0,
+   "a_second": 30,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ],
+    [
+     -2.6,
+     {
+      "type": "bring",
+      "what": "barrel"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "seconds": [
+    0.1
+   ],
+   "holds": [
+    1.2,
+    2.2
+   ]
+  },
+  {
+   "name": "gust-heap",
+   "on_foot": true,
+   "pos": [
+    -4,
+    3.6,
+    11
+   ],
+   "target": [
+    -4,
+    2.4,
+    14.5
+   ],
+   "hour": 11,
+   "film": 4.0,
+   "a_second": 30,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ],
+    [
+     -2.6,
+     {
+      "type": "bring",
+      "what": "crate"
+     }
+    ],
+    [
+     -2.56,
+     {
+      "type": "bring",
+      "what": "bucket"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "seconds": [
+    0.1,
+    1.0
+   ],
+   "holds": [
+    2.0,
+    2.8
+   ]
+  },
+  {
+   "name": "rifle-crate",
+   "on_foot": true,
+   "pos": [
+    -4,
+    3.6,
+    11
+   ],
+   "target": [
+    -4,
+    2.4,
+    14.5
+   ],
+   "hour": 11,
+   "film": 3.5,
+   "a_second": 30,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ],
+    [
+     -2.6,
+     {
+      "type": "bring",
+      "what": "crate"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Laser_Rifle"
+    ]
+   ],
+   "holds": [
+    1.2,
+    1.3
+   ]
+  }
+ ],
+ "as": "spots"
+}
