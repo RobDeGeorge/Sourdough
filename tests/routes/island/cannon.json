@@ -1,5 +1,5 @@
 {"area": "island_cove", "legs": [
-  {"name": "up to the mouth of the cannon and in", "from": [-56.3, 42, 144.4], "to": [-57.6, 144.74], "expect": "reach", "press": true, "linger": 2},
-  {"name": "by the fuse, with all the powder", "to": [-59.1, 145.14], "expect": "reach", "ask": [{"type": "shots", "many": 1}], "says": "1 of 1 shots came down well", "linger": 25},
-  {"name": "a hundred and twenty shots all round", "from": [-56.3, 42, 144.4], "to": [-57.6, 144.74], "expect": "reach", "ask": [{"type": "shots", "many": 120}], "says": "120 of 120 shots came down well", "linger": 800}
+  {"name": "up to the cannon and in", "from": [-67, 41.6, 151.5], "to": [-64.2, 149.2], "expect": "reach", "press": true, "linger": 2},
+  {"name": "by the fuse, with all the powder", "to": [-60.9, 147.15], "expect": "reach", "ask": [{"type": "shots", "many": 1}], "says": "1 of 1 shots came down well by the fuse", "linger": 25},
+  {"name": "a hundred and twenty shots all round", "from": [-67, 41.6, 151.5], "to": [-64.2, 149.2], "expect": "reach", "ask": [{"type": "shots", "many": 120}], "says": "120 of 120 shots came down well", "linger": 800}
 ]}

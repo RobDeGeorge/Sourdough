@@ -29,7 +29,8 @@ use crate::switches::Switches;
 
 /// x and z on the hill, and what it looks towards at first: inland, where one comes down on land with any powder, up to 238 m off.
 /// Whoever wants the sea or the lighthouse turns it.
-const HERE: Vec2 = Vec2::new(-60.8, 145.6);
+/// The owner pointed at the rim, 2.7 m from here: there the hill falls away, and nobody would reach the mouth.
+const HERE: Vec2 = Vec2::new(-62.6, 147.6);
 const AHEAD: Vec2 = Vec2::new(0.97, -0.26);
 /// The barrel turns about a point so high; it reaches so far ahead of that, and so far back.
 const HIGH: f32 = 1.5;
@@ -48,8 +49,10 @@ const TURNS: f32 = 1.1;
 const CLIMBS: f32 = 0.9;
 const FILLS: f32 = 1.6;
 const FUSE: f32 = 0.8;
-/// From so near one climbs in, in metres from under the mouth.
+/// From so near one climbs in, in metres from under the mouth, or from the middle of it all; and its feet are so far below the barrel.
 const NEAR: f32 = 1.9;
+const ROUND: f32 = 2.8;
+const BELOW: f32 = 3.0;
 /// Metres a second with hardly any powder, and with all of it.
 const SPEEDS: [f32; 2] = [20.0, 62.0];
 
@@ -71,6 +74,8 @@ struct Cannon {
     /// Round, and up.
     aims: Vec2,
     does: Does,
+    /// Where whoever is in it stood, to climb out to.
+    came: Vec3,
     /// 1 when it has just been fired: how far the barrel has run back, and how much the view shakes.
     kicked: f32,
     carriage: Entity,
@@ -226,8 +231,14 @@ fn set_up(
             TransformInterpolation,
         ))
         .id();
-    commands.spawn((own(), Name::new("Cannon"), Transform::from_translation(at), Cannon { at, aims, does: Does::Waits, kicked: 0.0, carriage, barrel }));
+    commands.spawn((own(), Name::new("Cannon"), Transform::from_translation(at), Cannon { at, aims, does: Does::Waits, came: Vec3::ZERO, kicked: 0.0, carriage, barrel }));
     info!("the cannon stands at {foot:.1}");
+}
+
+/// Whether somebody with their feet there can climb in.
+fn reaches(feet: Vec3, at: Vec3, mouth: Vec3) -> bool {
+    let below = at.y - feet.y;
+    (0.0..BELOW).contains(&below) && (feet.xz().distance(mouth.xz()) < NEAR || feet.xz().distance(at.xz()) < ROUND)
 }
 
 /// Climbing in and out, and the powder.
@@ -246,11 +257,12 @@ fn choose(
         match cannon.does {
             Does::Waits if *mode == MoveMode::Walk && motion.ground.is_some() && !claimed.0 => {
                 let mouth = cannon.mouth();
-                if feet.xz().distance(mouth.xz()) < NEAR && (mouth.y - feet.y).abs() < 2.6 {
+                if reaches(feet, cannon.at, mouth) {
                     claimed.0 = true;
                     if std::mem::take(&mut intent.interact) {
                         *mode = MoveMode::Barrel;
                         cannon.does = Does::Enters(motion.pos, 0.0);
+                        cannon.came = motion.pos;
                         // Facing out of it, as one will sit there.
                         intent.yaw = cannon.aims.x;
                         ui.write(happens(&camera, "joint", mouth, 0.5, 9.0));
@@ -260,9 +272,7 @@ fn choose(
             Does::Holds(powder) => {
                 claimed.0 = true;
                 if std::mem::take(&mut intent.interact) || std::mem::take(&mut intent.jump) {
-                    // To where one climbs in, on whatever ground is there: from a little above it.
-                    let down = cannon.way().with_y(0.0).normalize_or(Vec3::NEG_Z) * (LONG + 0.9);
-                    cannon.does = Does::Leaves(cannon.at + down + Vec3::Y * (HALF_HEIGHT - HIGH + 0.5), 0.0);
+                    cannon.does = Does::Leaves(cannon.came + Vec3::Y * 0.05, 0.0);
                 } else if intent.using {
                     cannon.does = Does::Holds((powder + time.delta_secs() / FILLS).min(1.0));
                 } else if powder > 0.0 {
@@ -292,6 +302,7 @@ fn work(
     for mut cannon in &mut cannons {
         let cannon = &mut *cannon;
         cannon.at -= off;
+        cannon.came -= off;
         cannon.kicked *= (-3.0 * dt).exp();
         if cannon.kicked < 0.01 {
             cannon.kicked = 0.0;
@@ -388,6 +399,8 @@ fn shakes(time: Res<Time>, cannons: Query<&Cannon>, player: Single<&MoveMode, Wi
 struct Trials {
     many: u32,
     gone: u32,
+    /// Somebody sat in it for the first, and it went off by the fuse.
+    fuse: bool,
     /// Seconds in the air, and since it came down; and by the game's clock when it began.
     flies: Option<(f32, f32, f32)>,
     far: f32,
@@ -426,7 +439,7 @@ fn trials(
     let (dt, now) = (time.delta_secs(), time.elapsed_secs());
     let Some((t, down, began)) = trials.flies else {
         match (cannon.does, mode) {
-            (Does::Holds(_), _) => cannon.does = Does::Burns(1.0, 0.0),
+            (Does::Holds(_), _) => (cannon.does, trials.fuse) = (Does::Burns(1.0, 0.0), true),
             (Does::Waits, MoveMode::Walk) => {
                 let (aims, powder) = shot(trials.gone);
                 *motion = flies(&Cannon { aims, ..*cannon }, powder, feel.get("cannon.speed", SPEEDS[1]));
@@ -463,7 +476,7 @@ fn trials(
     trials.flies = None;
     if trials.gone >= trials.many {
         let good = trials.gone as usize - trials.bad.len();
-        let text = format!("{good} of {} shots came down well, {} of them in water, the farthest {:.0} m off. {}", trials.gone, trials.swam, trials.far, trials.bad.join("; "));
+        let text = format!("{good} of {} shots came down well{}, {} of them in water, the farthest {:.0} m off. {}", trials.gone, if trials.fuse { " by the fuse" } else { "" }, trials.swam, trials.far, trials.bad.join("; "));
         ui.write(ToUi::Answer { text, ok: trials.bad.is_empty() });
     }
 }
@@ -486,7 +499,7 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     fn cannon(yaw: f32, up: f32) -> Cannon {
-        Cannon { at: Vec3::Y * (40.0 + HIGH), aims: Vec2::new(yaw, up), does: Does::Waits, kicked: 0.0, carriage: Entity::PLACEHOLDER, barrel: Entity::PLACEHOLDER }
+        Cannon { at: Vec3::Y * (40.0 + HIGH), aims: Vec2::new(yaw, up), does: Does::Waits, came: Vec3::ZERO, kicked: 0.0, carriage: Entity::PLACEHOLDER, barrel: Entity::PLACEHOLDER }
     }
 
     /// Flat ground as the game lays it: thin sheets 32 m wide, of triangles 2 m wide, out to 512 m. One single block 1600 m wide is no
@@ -545,6 +558,17 @@ mod tests {
         let far = shots([0.0, 0.5, 1.0].map(|p| (0.37, 0.75, p)).to_vec()).iter().map(|m| m.pos.xz().length()).collect::<Vec<_>>();
         assert!(far[0] < far[1] && far[1] < far[2], "{far:?}");
         assert!(far[2] > 180.0 && far[2] < 420.0, "{far:?}");
+    }
+
+    #[test]
+    fn one_climbs_in_from_all_round_but_not_from_the_foot_of_the_hill() {
+        let one = cannon(1.0, LOW);
+        let (at, mouth) = (one.at, one.mouth());
+        for i in 0..12 {
+            let side = Quat::from_rotation_y(i as f32 * TAU / 12.0) * Vec3::X;
+            assert!(reaches(at + side * 2.2 - Vec3::Y * HIGH, at, mouth) && !reaches(at + side * 5.0 - Vec3::Y * HIGH, at, mouth));
+            assert!(!reaches(at + side * 2.2 - Vec3::Y * 4.0, at, mouth));
+        }
     }
 
     #[test]
