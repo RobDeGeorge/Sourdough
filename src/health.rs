@@ -55,10 +55,18 @@ impl Health {
     }
 
     /// Whoever is at the end stays there until somebody makes them well.
-    fn rest(&mut self, secs: f32, peace: f32, whole: f32) {
+    /// By itself it gets no better than `alone`; whoever has more keeps that.
+    fn rest(&mut self, secs: f32, peace: f32, whole: f32, alone: f32) {
         self.quiet += secs;
-        if self.now > 0.0 && self.quiet >= peace {
-            self.now = (self.now + WELL / whole.max(0.1) * secs).min(WELL);
+        if self.now > 0.0 && self.now < alone && self.quiet >= peace {
+            self.now = (self.now + WELL / whole.max(0.1) * secs).min(alone.min(WELL));
+        }
+    }
+
+    /// Whoever is at the end is past it.
+    fn mends(&mut self, much: f32) {
+        if self.now > 0.0 && much > 0.0 {
+            self.now = (self.now + much).min(WELL);
         }
     }
 }
@@ -73,6 +81,17 @@ pub struct Harm {
     pub from: Option<Vec3>,
 }
 
+/// On a thing: so many of a hundred it heals, all of it. Who may use it and how is its own affair, and it writes `Heal`.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct Heals(pub f32);
+
+/// Something does a body good, by so many of its hundred.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Heal {
+    pub on: Entity,
+    pub much: f32,
+}
+
 /// Somebody has nothing left.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct Down(pub Entity);
@@ -81,16 +100,21 @@ pub struct HealthPlugin;
 
 impl Plugin for HealthPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Harm>().add_message::<Down>().add_systems(Update, live);
+        app.add_message::<Harm>().add_message::<Heal>().add_message::<Down>().add_systems(Update, live);
     }
 }
 
-pub fn live(time: Res<Time>, feel: Res<Feel>, mut harms: MessageReader<Harm>, mut all: Query<&mut Health>, mut down: MessageWriter<Down>) {
-    let (peace, whole) = (feel.get("health.peace", 5.0), feel.get("health.heals", 8.0));
+pub fn live(time: Res<Time>, feel: Res<Feel>, mut harms: MessageReader<Harm>, mut heals: MessageReader<Heal>, mut all: Query<&mut Health>, mut down: MessageWriter<Down>) {
+    let (peace, whole, alone) = (feel.get("health.peace", 5.0), feel.get("health.heals", 8.0), feel.get("health.alone", 33.0));
     for mut one in &mut all {
         // Whoever is well stays unchanged, so that nobody has to look.
         if one.now < WELL {
-            one.rest(time.delta_secs(), peace, whole);
+            one.rest(time.delta_secs(), peace, whole, alone);
+        }
+    }
+    for heal in heals.read() {
+        if let Ok(mut one) = all.get_mut(heal.on) {
+            one.mends(heal.much);
         }
     }
     let hurts = feel.get("health.hurts", 1.0);
@@ -114,13 +138,19 @@ mod tests {
     #[test]
     fn it_heals_after_some_peace_and_not_from_the_end() {
         let mut one = Health::default();
-        assert!(!one.suffer(60.0));
-        (0..49).for_each(|_| one.rest(0.1, 5.0, 8.0));
-        assert_eq!(one.left(), 0.4);
-        (0..100).for_each(|_| one.rest(0.1, 5.0, 8.0));
+        assert!(!one.suffer(90.0));
+        (0..49).for_each(|_| one.rest(0.1, 5.0, 8.0, 33.0));
+        assert_eq!(one.left(), 0.1);
+        (0..100).for_each(|_| one.rest(0.1, 5.0, 8.0, 33.0));
+        assert_eq!(one.left(), 0.33, "by itself only a third");
+        one.mends(50.0);
+        (0..100).for_each(|_| one.rest(0.1, 5.0, 8.0, 33.0));
+        assert_eq!(one.left(), 0.83, "what was drunk stays");
+        one.mends(50.0);
         assert_eq!(one.left(), 1.0);
         assert!(one.suffer(500.0) && !one.suffer(500.0), "the end comes once");
-        (0..900).for_each(|_| one.rest(0.1, 5.0, 8.0));
+        (0..900).for_each(|_| one.rest(0.1, 5.0, 8.0, 33.0));
+        one.mends(50.0);
         assert_eq!(one.left(), 0.0);
     }
 

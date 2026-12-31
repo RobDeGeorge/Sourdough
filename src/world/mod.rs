@@ -151,6 +151,7 @@ mod wind;
 pub mod cave;
 mod cannon;
 mod dangers;
+mod milkshakes;
 pub mod places;
 pub mod wood;
 mod yard;
@@ -246,7 +247,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin, glow_worms::GlowWormsPlugin));
         app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
-        app.add_plugins((cannon::CannonPlugin, dangers::DangersPlugin));
+        app.add_plugins((cannon::CannonPlugin, dangers::DangersPlugin, milkshakes::MilkshakesPlugin));
         app.add_plugins(shots::ShotsPlugin);
     }
 }
