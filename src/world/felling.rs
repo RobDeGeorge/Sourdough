@@ -46,6 +46,8 @@ const AHEAD: f32 = 0.6;
 const HOLDS: f32 = 1.1;
 /// So many tops lie about; then the one furthest off goes.
 const MOST: usize = 14;
+/// And so many stumps stand.
+const STUMPS: usize = 24;
 /// Metres within which any of it is drawn, and within which the finest shape is.
 const SEEN: f32 = 150.0;
 const FINE: f32 = 16.0;
@@ -220,6 +222,9 @@ impl Top {
 #[derive(Component)]
 struct Remains;
 
+#[derive(Component)]
+struct Stump;
+
 /// It will be solid from here to there and so thick, once nobody is in the way.
 #[derive(Component)]
 struct Hardens(Vec3, Vec3, f32);
@@ -244,8 +249,12 @@ struct Coming {
 /// What is being cut, and the paint of fresh wood.
 #[derive(Resource, Default)]
 struct Yard {
+    /// Hit and not begun with: one tree in each picture, for copying its shapes takes a while and a wing may break three at once.
+    waiting: std::collections::VecDeque<Rammed>,
     coming: Vec<Coming>,
     fresh: Option<Handle<Painted>>,
+    /// The leaves have been shown behind the curtain: `sample`.
+    leaves: bool,
 }
 
 /// Shown once behind the curtain, so that the graphics card's program for it is there when the first tree breaks.
@@ -263,7 +272,7 @@ impl Plugin for FellingPlugin {
             .add_systems(Update, sample.run_if(resource_exists::<Growing>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(
                 Update,
-                (scene, asked, begin, put_up, fall, harden, flutter, load, mend)
+                (scene, asked, begin, put_up, fall, harden, clear_away, flutter, load, mend)
                     .chain()
                     .run_if(in_state(AppState::Playing).and_then(resource_exists::<Growing>).and_then(resource_exists::<CurrentArea>)),
             );
@@ -286,7 +295,8 @@ struct Through {
 }
 
 /// On her way from `came` to where she is now: the trunks that cannot hold her. She is slower by each.
-fn through(craft: &mut Craft, came: Vec3, trunks: &[(IVec2, Vec4)], by: f32) -> Vec<Through> {
+/// With each ball of wood comes half the thickness of its trunk at the foot: where boughs meet a ball is far thicker than the trunk.
+fn through(craft: &mut Craft, came: Vec3, trunks: &[(IVec2, Vec4, f32)], by: f32) -> Vec<Through> {
     let turn = craft.attitude();
     let on = craft.vel.normalize_or_zero();
     let to = craft.pos + on * AHEAD;
@@ -295,20 +305,23 @@ fn through(craft: &mut Craft, came: Vec3, trunks: &[(IVec2, Vec4)], by: f32) -> 
     for k in 1..=steps as usize {
         let pos = came.lerp(to, k as f32 / steps);
         // Of each tree, where she goes against it hardest: the first touch may only graze it, and a step on she is full into it.
-        let mut now: Vec<(IVec2, Vec4, f32)> = vec![];
-        for (tree, ball) in trunks.iter().filter(|t| !met.iter().any(|m| m.tree == t.0)) {
+        let mut now: Vec<(IVec2, Vec4, f32, f32)> = vec![];
+        for (tree, ball, foot) in trunks.iter().filter(|t| !met.iter().any(|m| m.tree == t.0)) {
             let Some((out, _)) = timber::touches(pos, turn, *ball) else { continue };
             let into = -craft.vel.dot(out.with_y(out.y * 0.3).normalize_or_zero());
             match now.iter_mut().find(|n| n.0 == *tree) {
                 Some(n) if n.2 >= into => (),
-                Some(n) => *n = (*tree, *ball, into),
-                None => now.push((*tree, *ball, into)),
+                Some(n) => *n = (*tree, *ball, into, *foot),
+                None => now.push((*tree, *ball, into, *foot)),
             }
         }
-        for (tree, ball, into) in now {
-            let (need, lost) = costs(ball.w, by);
+        for (tree, ball, into, foot) in now {
+            let (need, lost) = costs(ball.w.min(foot), by);
             // Not marked as met: the next step may meet it squarely.
             if into < need {
+                if into > 5.0 {
+                    info!("ship: a trunk held at {into:.1} of {need:.1} m/s, ball {ball:.2}, foot {foot:.2}");
+                }
                 continue;
             }
             craft.vel *= (1.0 - lost / craft.vel.length()).max(0.0);
@@ -334,6 +347,24 @@ pub(super) fn ram(craft: &mut Craft, came: Vec3, growing: &mut Growing, by: f32,
             (t.lost, back * (t.at - craft.pos))
         })
         .collect()
+}
+
+/// She was about to be stopped by this ball. Is it the trunk of a tree that cannot hold her at that speed, it gives way after all:
+/// `through` looks ahead before she has met anything else in the same moment, and on 31 December trees that break held her
+/// at 39 m/s. Says what it costs her.
+pub(super) fn yields(growing: &mut Growing, ball: Vec4, struck: f32, way: Vec3, by: f32, told: &mut MessageWriter<Rammed>) -> Option<f32> {
+    if !growing.breaks {
+        return None;
+    }
+    let (tree, _, foot) = growing.trunks(ball.truncate(), 0.5).into_iter().find(|(_, b, _)| b.distance_squared(ball) < 1e-6)?;
+    let (need, lost) = costs(ball.w.min(foot), by);
+    if struck < need {
+        return None;
+    }
+    info!("ship: a tree gives way late, at {struck:.1} of {need:.1} m/s, ball {ball:.2}, foot {foot:.2}, way {way:.1}");
+    growing.give_way(tree);
+    told.write(Rammed { tree, at: ball.truncate(), way: way * (1.0 - lost / way.length().max(0.1)).max(0.0), hard: struck });
+    Some(lost)
 }
 
 /// The pines that came with the cove, beside the ship's berth, break like the grown ones.
@@ -371,12 +402,23 @@ fn sample(
     if !curtain {
         shown.iter().for_each(|e| commands.entity(e).despawn());
     }
+    if curtain && growing.breaks && !yard.leaves {
+        // What flies about stands on its own, and falling tops are never faded: the graphics card has another program for that. Until it
+        // was there only their shape was drawn, and they flew about black for a second and a half (seen on zion, 31 December).
+        for (mesh, paint) in growing.leaves() {
+            yard.leaves = true;
+            let at = Transform::from_xyz(0.0, -300.0, 0.0).with_scale(Vec3::splat(0.01));
+            let part = (Mesh3d(mesh), MeshMaterial3d(paint), at, Visibility::default(), bevy::camera::visibility::NoFrustumCulling);
+            commands.spawn(((InArea, Layer::Trees, Sample, NotShadowCaster), part.clone()));
+            commands.spawn(((InArea, Layer::Trees, Sample), part, VisibilityRange::abrupt(0.0, 9000.0)));
+        }
+    }
     if yard.fresh.is_some() || !growing.breaks {
         return;
     }
     let mut paint = dressed("PBR_DockPlanks", StandardMaterial::default(), &area);
     // Torn open just now: neither silvered nor scrubbed.
-    paint.base.base_color = Color::linear_rgb(0.52, 0.37, 0.20);
+    paint.base.base_color = Color::linear_rgb(0.30, 0.175, 0.075);
     let paint = painted.add(paint);
     yard.fresh = Some(paint.clone());
     // Switched on while one plays, the first break may show a moment late.
@@ -396,7 +438,7 @@ fn asked(mut asked: MessageReader<ToGame>, camera: Single<&Transform, With<Playe
                 let mut near = growing.trunks(eye, *within);
                 near.sort_by(|a, b| (a.1.y - eye.y).abs().total_cmp(&(b.1.y - eye.y).abs()));
                 let mut many = 0;
-                for (tree, ball) in near {
+                for (tree, ball, _) in near {
                     if !growing.breaks || growing.gave_way(tree) {
                         continue;
                     }
@@ -413,7 +455,7 @@ fn asked(mut asked: MessageReader<ToGame>, camera: Single<&Transform, With<Playe
                 ui.write(ToUi::Answer { text, ok: many > 0 });
             }
             ToGame::Tops => {
-                let moving = tops.iter().filter(|t| t.fall.is_some()).count() + yard.coming.len();
+                let moving = tops.iter().filter(|t| t.fall.is_some()).count() + yard.coming.len() + yard.waiting.len();
                 let still = if moving == 0 { "all lie still".to_string() } else { format!("{moving} still fall") };
                 ui.write(ToUi::Answer { text: format!("{} trees are down, {still}.", tops.iter().len()), ok: moving == 0 });
             }
@@ -424,8 +466,13 @@ fn asked(mut asked: MessageReader<ToGame>, camera: Single<&Transform, With<Playe
 
 /// The tree is cut beside the pictures. Until that is done, two or three of them, it stands there as it was.
 fn begin(mut hits: MessageReader<Rammed>, mut growing: ResMut<Growing>, meshes: Res<Assets<Mesh>>, mut yard: ResMut<Yard>) {
-    for hit in hits.read() {
-        let Some((at, levels, needles)) = growing.shapes_of(hit.tree) else { continue };
+    yard.waiting.extend(hits.read().copied());
+    if let Some(hit) = yard.waiting.pop_front() {
+        // Its square is being made anew: it stands, or nobody could touch it any more though it is drawn.
+        let Some((at, levels, needles)) = growing.shapes_of(hit.tree) else {
+            growing.stands_again(hit.tree);
+            return;
+        };
         let (mut parts, mut paints) = (vec![], vec![]);
         for (level, mesh, paint, bark) in levels {
             // Not here any more: it stands as it stood.
@@ -435,7 +482,7 @@ fn begin(mut hits: MessageReader<Rammed>, mut growing: ResMut<Growing>, meshes: 
         }
         if parts.is_empty() {
             growing.stands_again(hit.tree);
-            continue;
+            return;
         }
         let (size, seed) = (at.scale.x, (hit.tree.x as u32).wrapping_mul(31) ^ hit.tree.y as u32);
         let high = ((hit.at.y - at.translation.y) / size).max(0.35);
@@ -455,9 +502,9 @@ fn begin(mut hits: MessageReader<Rammed>, mut growing: ResMut<Growing>, meshes: 
         };
         if std::thread::Builder::new().name("cut".into()).spawn(work).is_err() {
             growing.stands_again(hit.tree);
-            continue;
+            return;
         }
-        yard.coming.push(Coming { cut, what: *hit, paints, needles });
+        yard.coming.push(Coming { cut, what: hit, paints, needles });
     }
 }
 
@@ -467,20 +514,22 @@ fn put_up(
     mut yard: ResMut<Yard>,
     mut meshes: ResMut<Assets<Mesh>>,
     (firm, space, sea, ships): (Firm, SpatialQuery, Sea, Query<Entity, With<Ship>>),
-    camera: Single<&Transform, With<PlayerCamera>>,
-    tops: Query<(Entity, &Top)>,
     mut told: MessageWriter<Felled>,
 ) {
-    let Yard { coming, fresh } = &mut *yard;
+    let Yard { coming, fresh, .. } = &mut *yard;
     let mut done = vec![];
     coming.retain_mut(|c| {
-        // The thread holds it a moment longer than it needs it.
-        let Some(halves) = Arc::get_mut(&mut c.cut).and_then(OnceLock::take) else { return true };
-        done.push((halves, c.what, std::mem::take(&mut c.paints), c.needles));
+        // The thread holds it a moment longer than it needs it; one tree in each picture.
+        let Some(cut) = Arc::get_mut(&mut c.cut).filter(|_| done.is_empty()) else { return true };
+        // The thread is gone. Did it leave nothing, it came to grief, and the tree stands.
+        done.push((cut.take().flatten(), c.what, std::mem::take(&mut c.paints), c.needles));
         false
     });
     for (halves, hit, paints, needles) in done {
-        let Some((stood, ..)) = growing.shapes_of(hit.tree) else { continue };
+        let Some((stood, ..)) = growing.shapes_of(hit.tree) else {
+            growing.stands_again(hit.tree);
+            continue;
+        };
         let Some(halves) = halves.filter(|h| h.tall > 0.8) else {
             growing.stands_again(hit.tree);
             continue;
@@ -535,15 +584,10 @@ fn put_up(
         let place = top.place(top.fall.as_ref().unwrap());
         let foot = stood.translation;
         blow_about(&mut commands, &top, from + Vec3::Y * (tall * 0.35), halves.wide * size, foot.y, level * 4.0, 26, seed);
-        // More of them than anybody needs: the one furthest off goes.
-        if tops.iter().len() >= MOST
-            && let Some((old, _)) = tops.iter().filter(|t| t.1.fall.is_none()).max_by(|a, b| a.1.from.distance(camera.translation).total_cmp(&b.1.from.distance(camera.translation)))
-        {
-            commands.entity(old).despawn();
-        }
         let root = |commands: &mut Commands, name: &'static str, at: Transform| commands.spawn(((InArea, Layer::Trees), Name::new(name), Remains, at, Visibility::default())).id();
         let (stump, crown) = (root(&mut commands, "Stump", stood), root(&mut commands, "Felled_Top", place));
         commands.entity(crown).insert(top);
+        commands.entity(stump).insert(Stump);
         commands.entity(stump).insert(Hardens(foot - Vec3::Y * 0.3, from - Vec3::Y * thick.min(0.2), thick));
         for ((level, paint, _), (low, high)) in paints.into_iter().zip(halves.parts) {
             for (of, mesh) in [(stump, low), (crown, high)] {
@@ -645,6 +689,21 @@ fn from_line(p: Vec3, a: Vec3, b: Vec3) -> f32 {
     (a + along * t).distance(p)
 }
 
+/// More of them than anybody needs: those furthest off go, tops only once they lie. Each has shapes of its own to draw.
+fn clear_away(mut commands: Commands, camera: Single<&Transform, With<PlayerCamera>>, tops: Query<(Entity, &Top, &Transform)>, stumps: Query<(Entity, &Transform), With<Stump>>) {
+    let away = |at: &Transform| at.translation.distance_squared(camera.translation);
+    let lie = tops.iter().filter(|t| t.1.fall.is_none()).map(|(e, _, at)| (away(at), e)).collect();
+    let stand = stumps.iter().map(|(e, at)| (away(at), e)).collect();
+    for e in furthest(lie, tops.iter().len().saturating_sub(MOST)).into_iter().chain(furthest(stand, stumps.iter().len().saturating_sub(STUMPS))) {
+        commands.entity(e).despawn();
+    }
+}
+
+fn furthest<T>(mut all: Vec<(f32, T)>, many: usize) -> Vec<T> {
+    all.sort_by(|a, b| b.0.total_cmp(&a.0));
+    all.into_iter().take(many).map(|a| a.1).collect()
+}
+
 /// Solid only when nobody would be inside it: neither whoever walks nor the ship.
 fn harden(mut commands: Commands, player: Query<&Motion>, ships: Query<&Ship>, soft: Query<(Entity, &Hardens, &Transform)>) {
     for (entity, Hardens(a, b, thick), at) in &soft {
@@ -711,6 +770,7 @@ fn mend(mut commands: Commands, mut asked: MessageReader<ToGame>, mut growing: R
         return;
     }
     yard.coming.clear();
+    yard.waiting.clear();
     remains.iter().for_each(|e| commands.entity(e).despawn());
     let many = growing.grow_again(&mut commands);
     if many > 0 {
@@ -722,6 +782,13 @@ fn mend(mut commands: Commands, mut asked: MessageReader<ToGame>, mut growing: R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_furthest_go_and_never_more_than_there_are() {
+        assert_eq!(furthest(vec![(3.0, 'a'), (9.0, 'b'), (5.0, 'c')], 2), ['b', 'c']);
+        assert_eq!(furthest(vec![(3.0, 'a')], 4), ['a']);
+        assert!(furthest(vec![(3.0, 'a')], 0).is_empty());
+    }
 
     fn pine(break_at: f32, ground: impl Fn(f32) -> f32) -> Fall {
         let (tall, step) = (6.0, 10.0 / (ASKED - 1) as f32);
@@ -791,7 +858,7 @@ mod tests {
     #[test]
     fn she_gets_through_six_pines_and_none_holds_her() {
         use super::super::flight::{FASTEST, Footing, Helm};
-        let pine = |k: i32, x: f32| (0..36).map(move |n| (IVec2::new(k, 0), Vec4::new(x, n as f32 * 0.25, -8.0 * k as f32, 0.33 - n as f32 * 0.006)));
+        let pine = |k: i32, x: f32| (0..36).map(move |n| (IVec2::new(k, 0), Vec4::new(x, n as f32 * 0.25, -8.0 * k as f32, if n == 20 { 1.4 } else { 0.33 - n as f32 * 0.006 }), 0.33));
         for aside in [0.0, 0.4, 0.95, 1.3, 1.9, 2.9, 3.6] {
             let mut trunks: Vec<_> = (0..6).flat_map(|k| pine(k, aside * if k % 2 == 0 { 1.0 } else { -1.0 })).collect();
             let mut c = Craft::resting(Vec3::new(0.0, 3.0, 12.0), 0.0);

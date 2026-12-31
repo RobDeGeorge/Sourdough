@@ -283,6 +283,7 @@ fn float(
     mut things: Query<(&mut Loose, &Transform, &Mass, Forces), Without<Sleeping>>,
     mut splashes: MessageWriter<Splash>,
 ) {
+    let _watch = super::survey::watch("what floats");
     let dt = time.delta_secs();
     for (mut thing, at, mass, mut forces) in &mut things {
         // Running water takes things along, and over the edge.
