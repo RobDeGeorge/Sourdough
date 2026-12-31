@@ -2576,6 +2576,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             left = beside_things(p, pbr.N);
         }
         open *= left;
+        // The laboratory's walls and floor have their light kept: what stands before them takes of that too.
+        kept *= left;
         // Nothing is baked into a body: how much rock is over it, it is told (`shut_in` in painted.rs).
         @if(SKINNED) { open *= 1.0 - surface.prints[3].x; }
         @if(SKIN) { open = hollow(open); }

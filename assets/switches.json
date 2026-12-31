@@ -55,6 +55,7 @@
   "hop_glass": { "on": true, "reload": true, "what": "a glass ball on a third stand in the laboratory: thrown, it sets one down where it breaks" },
   "course_time": { "on": true, "reload": true, "what": "the course is timed from the posts to the bell; the last and the best time stand on two boards there" },
   "course": { "on": true, "reload": true, "what": "the course in the clearing, of plain blocks: things to vault, slide under, climb and jump" },
+  "robots_walk": { "on": false, "reload": false, "what": "a trial: when the robots are woken, the one in the fourth bay of the laboratory walks a step and a half out, and backs in again when it is calm" },
   "robots_shoot": { "on": true, "reload": true, "what": "a robot that is struck lifts its arm, glows for a moment and shoots a bolt one can step aside from; all of them with Robots Fight Back on the Dev page" },
   "spells": { "on": true, "reload": true, "what": "the spell book on its stand in the lab: take it with G, the left button casts and held down it grows, the right one turns to the next spell" },
   "crystal": { "on": true, "reload": true, "what": "the great crystal in the lab: it floats, breathes light and turns in its claws, and lights the hall" },
