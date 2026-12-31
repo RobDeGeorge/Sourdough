@@ -513,7 +513,7 @@ fn rise(
         }
         dusts.write(Dust { at, push: Vec3::Y * 1.0, wide, puffs: 9 });
         jars.write(Jar { at, much: 0.55 * quake.much, reach: 6.0 });
-        ui.write(happens(&camera, "earth_wall", at, 0.5 * quake.much, 18.0));
+        ui.write(happens(&camera, "earth_wall", before(at, way), 0.5 * quake.much, 18.0));
     }
 
     rows.retain_mut(|row| {
@@ -557,7 +557,7 @@ fn rise(
             dusts.write(Dust { at: at + Vec3::Y * 0.1, push: Vec3::Y * 1.3 + row.way * 0.8, wide: 0.5, puffs: 3 });
             // Seven of them, so each only a little: together they are felt as the ground that breaks open.
             jars.write(Jar { at, much: 0.22 + 0.10 * k, reach: 4.0 });
-            ui.write(happens(&camera, "earth_spike", at, 0.4 + 0.5 * k, 25.0));
+            ui.write(happens(&camera, "earth_spike", over(at, size), 0.4 + 0.5 * k, 25.0));
             row.nth += 1;
             if row.nth >= MANY {
                 return false;
@@ -565,6 +565,17 @@ fn rise(
         }
         true
     });
+}
+
+/// Where a spike and a slab are heard from. Rock lets no sound through, and the ground they break is inside them as soon as they stand:
+/// heard from there they are silent. So a spike sounds from over its tip, where those before it are not in the way, and a slab from
+/// the side of whoever raises it.
+fn over(at: Vec3, size: f32) -> Vec3 {
+    at + Vec3::Y * (size + 0.35)
+}
+
+fn before(at: Vec3, way: Vec3) -> Vec3 {
+    at - way * 0.9 + Vec3::Y * 0.9
 }
 
 /// Nothing comes: it is heard, and a little dust or water jumps.
@@ -638,6 +649,31 @@ mod tests {
         }
         assert_eq!(outward(&clod(5), |_| Vec3::ZERO), clod(5).len());
         assert!(heap(1).len() < 700 && long_heap().iter().flatten().all(|p| p.y < 0.3 && p.x.abs() < 0.8));
+    }
+
+    /// In the first recording both rose in silence: they sounded from the ground inside them, and rock is tight.
+    #[test]
+    fn neither_sounds_from_inside_the_rock() {
+        let (at, way, turn) = (Vec3::new(3.0, 1.0, -2.0), Vec3::X, Quat::from_mat3(&Mat3::from_cols(Vec3::Z, Vec3::Y, Vec3::Z.cross(Vec3::Y))));
+        let ear = Vec3::new(0.8, 2.6, -2.0);
+        // Whether anything stands between the ear and that.
+        let hidden = |hull: &Collider, turn: Quat, there: Vec3| {
+            let to = there - ear;
+            hull.cast_ray(at, turn, ear, to.normalize(), to.length(), true).is_some()
+        };
+        for seed in 1..=SHAPES {
+            for size in [0.5, 0.9, 1.4] {
+                let scale = Vec3::new(size.max(0.75), size, size.max(0.75));
+                let hull = Collider::convex_hull(&spike(seed).iter().flatten().map(|p| *p * scale).collect::<Vec<_>>()).unwrap();
+                let lean = Quat::from_scaled_axis(Vec3::Y.cross(way) * 0.46);
+                assert!(hidden(&hull, lean, at + Vec3::Y * 0.02), "the ground under it is hidden, or this test says nothing");
+                assert!(!hidden(&hull, lean, over(at, size)), "spike {seed}, {size} m");
+            }
+        }
+        for much in [SLAB, 2.0] {
+            let hull = slab(large(much));
+            assert!(hidden(&hull, turn, at + Vec3::Y * 0.02) && !hidden(&hull, turn, before(at, way)), "slab {much}");
+        }
     }
 
     /// Without a gap a hand would go through, and flat enough to stand on.
