@@ -94,6 +94,18 @@ impl Sledge {
         Quat::from_rotation_y(self.heading) * Vec3::NEG_Z
     }
 
+    /// Something solid at her side: out of it, and off it a little. Gives back how hard it was.
+    pub fn bump(&mut self, normal: Vec3, deep: f32) -> f32 {
+        let level = normal.with_y(normal.y.max(0.0)).normalize_or(Vec3::Y);
+        self.pos += level * deep;
+        let into = -self.vel.dot(level);
+        if into <= 0.0 {
+            return 0.0;
+        }
+        self.vel += level * into * 1.25;
+        into
+    }
+
     /// One tick. `under` is how high the ground or the sea is under each of `springs(dt)`, whichever is higher; `afloat` whether
     /// it is the sea. Gives back how hard she struck the ground, metres a second.
     pub fn step(&mut self, feel: &Feel, ride: Ride, under: [f32; 4], afloat: bool, dt: f32) -> f32 {
@@ -289,6 +301,15 @@ mod tests {
             go(&mut s, IDLE, 1.2, DT, FLAT);
             assert!(off(&s) < 0.1 && s.roll.abs() < 0.1, "{} {s:?}", off(&s));
         }
+    }
+
+    #[test]
+    fn a_wall_throws_her_back_and_a_scrape_leaves_her_way() {
+        let mut s = riding();
+        s.vel = Vec3::new(5.0, 0.0, -20.0);
+        assert!((s.bump(Vec3::NEG_X, 0.1) - 5.0).abs() < 1e-3 && s.vel.z == -20.0 && s.vel.x < 0.0);
+        assert!((s.bump(Vec3::Z, 0.1) - 20.0).abs() < 1e-3 && s.vel.z > 0.0);
+        assert_eq!(s.bump(Vec3::Z, 0.1), 0.0);
     }
 
     #[test]
