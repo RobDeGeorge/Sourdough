@@ -2,15 +2,19 @@
 //! through the pane and nothing beside it: what is drawn a second time is only what the glass shows. It draws only while
 //! one stands in front of it, near by; from further off the painted pane from Blender is enough. Switch `mirrors`.
 
-use bevy::camera::visibility::RenderLayers;
+use bevy::camera::primitives::Frustum;
+use bevy::camera::visibility::{RenderLayers, VisibilitySystems};
 use bevy::camera::{CameraProjection, CameraUpdateSystems, Exposure, Hdr, RenderTarget, SubCameraView};
+use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::NotShadowCaster;
-use bevy::math::Vec3A;
+use bevy::pbr::ScreenSpaceTransmission;
 use bevy::prelude::*;
+use bevy::render::camera::TemporalJitter;
 use bevy::render::render_resource::{AsBindGroup, TextureFormat};
 use bevy::render::view::NoIndirectDrawing;
 use bevy::shader::ShaderRef;
+use bevy::shape::ViewFrustum;
 use bevy::transform::TransformSystems;
 
 use super::origin::Origin;
@@ -48,32 +52,25 @@ struct Pane {
     end: f32,
 }
 
-impl CameraProjection for Pane {
-    fn get_clip_from_view(&self) -> Mat4 {
-        let (size, sum) = (self.high - self.low, self.high + self.low);
-        Mat4::from_cols(
-            Vec4::new(2.0 * self.far / size.x, 0.0, 0.0, 0.0),
-            Vec4::new(0.0, 2.0 * self.far / size.y, 0.0, 0.0),
-            Vec4::new(sum.x / size.x, sum.y / size.y, 0.0, -1.0),
-            Vec4::new(0.0, 0.0, self.far, 0.0),
-        )
+/// So many steps to a metre at the pane: a piece of a picture is told in whole ones.
+const STEPS: f32 = 200_000.0;
+
+impl Pane {
+    /// An everyday lens that looks straight ahead, wide enough for the whole pane, and the piece of its picture that the pane is. A
+    /// lens of its own kind did the same, but for that the engine makes every program of the card a second time: 57 of them
+    /// when one first came near a mirror, and until they were there things were missing (31 December).
+    fn lens(&self) -> (PerspectiveProjection, SubCameraView) {
+        let half = self.low.abs().max(self.high.abs());
+        let whole = |v: Vec2| (v * STEPS).round().max(Vec2::ONE).as_uvec2();
+        let (full, size) = (whole(half * 2.0), whole(self.high - self.low));
+        let lens = PerspectiveProjection { fov: 2.0 * (half.y / self.far).atan(), aspect_ratio: half.x / half.y, near: self.far, far: self.end, near_clip_plane: Vec4::new(0.0, 0.0, -1.0, -self.far) };
+        (lens, SubCameraView { full_size: full, offset: Vec2::new(self.low.x + half.x, half.y - self.high.y) * STEPS, size })
     }
 
-    fn get_clip_from_view_for_sub(&self, _: &SubCameraView) -> Mat4 {
-        self.get_clip_from_view()
-    }
-
-    fn update(&mut self, _: f32, _: f32) {}
-
-    fn far(&self) -> f32 {
-        self.end
-    }
-
-    fn get_frustum_corners(&self, z_near: f32, z_far: f32) -> [Vec3A; 8] {
-        let at = |z: f32, x: f32, y: f32| (Vec2::new(x, y) * (z.abs() / self.far)).extend(z).to_vec3a();
-        let four = |z: f32| [at(z, self.high.x, self.low.y), at(z, self.high.x, self.high.y), at(z, self.low.x, self.high.y), at(z, self.low.x, self.low.y)];
-        let ([a, b, c, d], [e, f, g, h]) = (four(z_near), four(z_far));
-        [a, b, c, d, e, f, g, h]
+    fn put(&self, lens: &mut Projection, eye: &mut Camera) {
+        let (whole, piece) = self.lens();
+        *lens = Projection::Perspective(whole);
+        eye.sub_camera_view = Some(piece);
     }
 }
 
@@ -121,7 +118,7 @@ impl Plugin for MirrorPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(crate::ready::PaintPlugin::<MirrorMaterial>::default())
             .add_systems(Update, hang.run_if(resource_exists::<CurrentArea>))
-            .add_systems(PostUpdate, look.after(CameraSystems).before(CameraUpdateSystems).before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, (look.after(CameraSystems).before(CameraUpdateSystems).before(TransformSystems::Propagate), narrow.after(VisibilitySystems::UpdateFrusta).before(VisibilitySystems::CheckVisibility)));
     }
 }
 
@@ -144,7 +141,7 @@ fn hang(
     mut commands: Commands,
     (origin, switches, area): (Res<Origin>, Res<Switches>, Res<CurrentArea>),
     there: Query<(), With<Glass>>,
-    player: Option<Single<(&Transform, Option<&Exposure>), With<PlayerCamera>>>,
+    player: Option<Single<(&Transform, Option<&Exposure>, Has<DepthPrepass>, Has<MotionVectorPrepass>, Option<&ScreenSpaceTransmission>), With<PlayerCamera>>>,
     (mut meshes, mut images, mut paints): (ResMut<Assets<Mesh>>, ResMut<Assets<Image>>, ResMut<Assets<MirrorMaterial>>),
 ) {
     let Some(player) = player else { return };
@@ -166,6 +163,16 @@ fn hang(
         crate::player::light_grid(),
         RenderLayers::from_layers(&[0, super::lights::OTHERS]),
     ));
+    // As the portals' eyes are made: `set_up` in see_through.rs says why.
+    if player.2 {
+        eye.insert(DepthPrepass);
+    }
+    if player.3 {
+        eye.insert((MotionVectorPrepass, TemporalJitter::default()));
+    }
+    if let Some(behind) = player.4 {
+        eye.insert(behind.clone());
+    }
     if super::blocks::lists(&switches) {
         eye.insert(NoIndirectDrawing);
     }
@@ -197,7 +204,8 @@ fn look(
     if !warm && one.is_none() {
         // Whatever will be in the glass, above all oneself, once from close by.
         *place = Transform::from_translation(me.translation + me.forward() * 1.3).looking_at(me.translation, Vec3::Y);
-        *pane = Projection::custom(Pane { far: 0.3, low: Vec2::splat(-0.2), high: Vec2::splat(0.2), end: lens.far() });
+        // Not a square: painted_depth.wesl takes that for a lamp.
+        Pane { far: 0.3, low: Vec2::new(-0.2, -0.25), high: Vec2::new(0.2, 0.25), end: lens.far() }.put(&mut pane, &mut draws);
     }
     for (glass, mut at, mut shown, paint) in &mut glasses {
         let mine = one.filter(|(i, _)| *i == glass.0);
@@ -208,7 +216,7 @@ fn look(
         at.set_if_neq(Transform::from_translation(mid).looking_to(-out, Vec3::Y));
         if let Some((stands, through)) = behind(mid, size, out, me.translation, lens.far()) {
             *place = stands;
-            *pane = Projection::custom(through);
+            through.put(&mut pane, &mut draws);
         }
         let there = ((SEEN - far) / FADES).min((eye.0 - WARMS) / FADES).clamp(0.0, 1.0);
         if paints.get(&paint.0).is_some_and(|p| p.pane.z != there)
@@ -219,15 +227,30 @@ fn look(
     }
 }
 
+/// The engine leaves out what the whole lens does not see; here what the pane does not show.
+fn narrow(mut eyes: Query<(&mut Frustum, &GlobalTransform, &Projection, &Camera), With<Eye>>) {
+    for (mut sees, at, lens, eye) in &mut eyes {
+        if let Some(piece) = eye.sub_camera_view.as_ref().filter(|_| eye.is_active) {
+            let clip = lens.get_clip_from_view_for_sub(piece) * at.affine().inverse();
+            *sees = Frustum(ViewFrustum::from_clip_from_world_custom_far(&clip, &at.translation(), &at.back(), lens.far()));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn clip(pane: &Pane) -> Mat4 {
+        let (lens, piece) = pane.lens();
+        lens.get_clip_from_view_for_sub(&piece)
+    }
 
     /// Where on the picture of the eye behind it a place comes to lie: -1 to 1, right and up.
     fn lies(p: Vec3, eye: Vec3) -> Vec2 {
         let (mid, size, _) = PANES[0];
         let (at, pane) = behind(mid, size, OUT, eye, 100.0).unwrap();
-        let c = pane.get_clip_from_view() * (at.rotation.inverse() * (p - at.translation)).extend(1.0);
+        let c = clip(&pane) * (at.rotation.inverse() * (p - at.translation)).extend(1.0);
         c.xy() / c.w
     }
 
@@ -257,7 +280,7 @@ mod tests {
         let (mid, size, _) = PANES[0];
         let (at, pane) = behind(mid, size, OUT, mid + OUT, 100.0).unwrap();
         let deep = |p: Vec3| {
-            let c = pane.get_clip_from_view() * (at.rotation.inverse() * (p - at.translation)).extend(1.0);
+            let c = clip(&pane) * (at.rotation.inverse() * (p - at.translation)).extend(1.0);
             c.z / c.w
         };
         assert!(deep(mid - OUT * 0.05) > 1.0, "the wall");
