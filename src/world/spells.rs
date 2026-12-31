@@ -109,7 +109,8 @@ fn drawn(sign: fn(Vec2) -> f32) -> Image {
     let dots = (0..SIZE * SIZE)
         .flat_map(|i| {
             let much = (sign(Vec2::new(at(i % SIZE), -at(i / SIZE))) * 255.0).round() as u8;
-            [much, much, much, 255]
+            // Ready for what is added to the picture, and as strong for what covers it.
+            [much, much, much, much]
         })
         .collect();
     Image::new(Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 }, TextureDimension::D2, dots, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
@@ -188,6 +189,10 @@ struct Sign(usize);
 struct Palm;
 #[derive(Component)]
 struct Gleam(usize);
+#[derive(Component)]
+struct Splinter(u32);
+#[derive(Component)]
+struct Breath(u32);
 
 pub struct SpellsPlugin;
 
@@ -203,7 +208,7 @@ impl Plugin for SpellsPlugin {
             Update,
             (
                 set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<shots::Kit>).and_then(resource_exists::<CurrentArea>)),
-                (wield, turn).chain().after(CameraSystems).after(super::in_hand::Shows).before(shots::Flies).run_if(in_state(AppState::Playing)),
+                (wield, turn, chill).chain().after(CameraSystems).after(super::in_hand::Shows).before(shots::Flies).run_if(in_state(AppState::Playing)),
             ),
         );
     }
@@ -257,15 +262,26 @@ fn set_up(
     for (i, spell) in SPELLS.iter().enumerate() {
         let colour = its(spell);
         let mut sign = glow_paint(&mut images, colour, 1_500.0);
-        sign.emissive_texture = Some(images.add(drawn(spell.sign)));
+        // Drawn in dark ink, and the ink glows: light alone would be lost on a bright page by day.
+        let ink = images.add(drawn(spell.sign));
+        (sign.emissive_texture, sign.base_color_texture, sign.alpha_mode) = (Some(ink.clone()), Some(ink), AlphaMode::Blend);
+        sign.base_color = Color::linear_rgb(colour.red * 0.10, colour.green * 0.10, colour.blue * 0.10);
         commands.spawn((Sign(i), Name::new("Spell_Book_Sign"), Mesh3d(kit.sheet.clone()), MeshMaterial3d(looks.add(sign)), on_page(), Visibility::Hidden, NotShadowCaster, ChildOf(book)));
-        let burns = spell.what == Some(What::Fireball);
-        let gleam = looks.add(glow_paint(&mut images, if burns { LinearRgba::rgb(1.0, 0.62, 0.22) } else { colour }, if burns { 16_000.0 } else { 9_000.0 }));
+        let (burns, icy) = (spell.what == Some(What::Fireball), spell.what == Some(What::IceSpike));
+        let gleam = looks.add(glow_paint(&mut images, if burns { LinearRgba::rgb(1.0, 0.62, 0.22) } else { colour }, if burns { 16_000.0 } else if icy { 1_400.0 } else { 9_000.0 }));
         commands.spawn((Gleam(i), Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam), Transform::from_scale(Vec3::new(0.13, 0.13, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
         // It burns upwards as long as it lies in the hand: the tongues that stream behind a ball in flight, stood on their heads.
         for (seed, size) in [(4, Vec2::new(0.17, -0.30)), (5, Vec2::new(0.12, -0.21))].into_iter().filter(|_| burns) {
             let up = Transform::from_xyz(0.0, size.y * -0.28, 0.0).with_scale(size.extend(1.0));
             commands.spawn((Gleam(i), Faces::Along, Flickers { seed, size }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(kit.tongues.clone()), up, Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
+        }
+        if icy {
+            // Three splinters turn slowly round each other, and their cold sinks from them.
+            let breath = looks.add(StandardMaterial { emissive_texture: Some(images.add(drawn(shots::tongues))), ..glow_paint(&mut images, colour, 700.0) });
+            for k in 0..3 {
+                commands.spawn((Gleam(i), Splinter(k), Mesh3d(kit.ice.0.clone()), MeshMaterial3d(kit.ice.1.clone()), splinter(k, 0.0), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
+                commands.spawn((Gleam(i), Breath(k), Faces::Along, Mesh3d(kit.sheet.clone()), MeshMaterial3d(breath.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
+            }
         }
     }
 }
@@ -376,6 +392,33 @@ fn wield(
     }
 }
 
+/// Where one of the three splinters of ice in the palm is at this time: none is as long as the next, and each leans outwards.
+fn splinter(k: u32, t: f32) -> Transform {
+    let turn = t * 0.9 + k as f32 / 3.0 * std::f32::consts::TAU;
+    let long = [0.23, 0.17, 0.20][k as usize % 3];
+    Transform::from_xyz(turn.cos() * 0.045, 0.012 * (t * 1.6 + k as f32 * 2.1).sin(), turn.sin() * 0.045)
+        .with_rotation(Quat::from_rotation_y(-turn) * Quat::from_rotation_z(-0.22) * Quat::from_rotation_y(t * 0.7))
+        .with_scale(Vec3::new(0.021, long, 0.021))
+}
+
+/// A wisp of cold: it leaves the ice, sinks and widens, and is gone.
+fn breath(k: u32, t: f32) -> (Vec3, Vec3) {
+    let gone = (t * 0.42 + k as f32 / 3.0).fract();
+    let much = (gone * std::f32::consts::PI).sin();
+    (Vec3::new([-0.03, 0.035, 0.0][k as usize % 3], -0.05 - 0.13 * gone, 0.0), Vec3::new((0.09 + 0.08 * gone) * much, 0.17 * much, 1.0))
+}
+
+/// `face` turns the wisps to the eye; here they only move.
+fn chill(time: Res<Time>, mut ice: Query<(&Splinter, &mut Transform, &Visibility), Without<Breath>>, mut cold: Query<(&Breath, &mut Transform, &Visibility), Without<Splinter>>) {
+    let t = time.elapsed_secs_wrapped();
+    for (one, mut at, _) in ice.iter_mut().filter(|(.., seen)| **seen != Visibility::Hidden) {
+        *at = splinter(one.0, t);
+    }
+    for (one, mut at, _) in cold.iter_mut().filter(|(.., seen)| **seen != Visibility::Hidden) {
+        (at.translation, at.scale) = breath(one.0, t);
+    }
+}
+
 /// How it is held: its pages look up at the eye, and a little to the middle.
 fn rests() -> Pose {
     Pose { at: HELD, turn: turn_of() }
@@ -461,6 +504,15 @@ mod tests {
                     assert!(Vec2::new(x, y).length() > 0.8 || (spell.sign)(Vec2::new(x, y)) == 0.0, "{:?} at {x} {y}", spell.what);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_splinters_keep_clear_of_each_other_and_the_cold_sinks() {
+        for t in (0..200).map(|i| i as f32 * 0.1) {
+            let at = [0, 1, 2].map(|k| splinter(k, t).translation);
+            assert!(at[0].distance(at[1]) > 0.05 && at[1].distance(at[2]) > 0.05 && at[0].distance(at[2]) > 0.05);
+            assert!((0..3).all(|k| breath(k, t).0.y < 0.0 && breath(k, t).1.min_element() >= 0.0));
         }
     }
 
