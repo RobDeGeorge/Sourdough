@@ -151,6 +151,15 @@ fn in_air(color: vec3<f32>, p: vec3<f32>, flags: u32) -> vec3<f32> {
 // What the walls of the cellar give back of its lamp (`Bounce` in src/world/cellar.rs).
 const CELLAR_BACK: f32 = 2.1;
 const HALL_BACK: f32 = 2.1;
+// Its lanterns, from the floor at the middle of its front: `LAMPS` in big_tent.rs, where a test reads these lines.
+const HALL_LAMP_0: vec3<f32> = vec3<f32>(0.0, 2.35, -1.7);
+const HALL_LAMP_1: vec3<f32> = vec3<f32>(2.5, 2.05, -3.0);
+const HALL_LAMP_2: vec3<f32> = vec3<f32>(-2.5, 1.95, -6.0);
+// What one of them gives a surface that looks along `n`: a little of it from aside too, for the cloth hands it on.
+fn hall_lamp(to: vec3<f32>, n: vec3<f32>) -> f32 {
+    let d2 = dot(to, to);
+    return max(0.25 + 0.75 * dot(n, to) * inverseSqrt(d2 + 0.0001), 0.0) / (d2 + 0.5);
+}
 const CELLAR_LAMP: vec3<f32> = vec3<f32>(-1.45, -2.4, 0.96);
 const CELLAR_HATCH: f32 = 1.2;
 // How much of that a body gets, on the side away from the lamp and towards it: its clothes, and its skin, which is far paler than rock.
@@ -2632,12 +2641,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 fill *= mix(gets.x, gets.y, turned * turned);
             }
             // The cloth of the tent's hall hands its lanterns' light on, from everywhere about the same.
-            // Less of it up in the roof and at the far end.
             if in_hall(p) {
-                let at = (p + vec3<f32>(air.origin.x, 0.0, air.origin.z) - air.tent[0].xyz) / max(air.tent[1].xyz - air.tent[0].xyz, vec3<f32>(0.01));
-                let aside = abs(at.x * 2.0 - 1.0);
-                let lit = (1.0 - 0.45 * at.y * at.y) * mix(0.55, 1.0, smoothstep(0.0, 0.8, at.z)) * (1.0 - 0.35 * aside * aside);
-                fill = vec3<f32>(1.0, 0.72, 0.45) * HALL_BACK * 0.55 * lit * (1.0 - 0.25 * pbr.N.y) * min(open.x * 1.4, 1.0) * left;
+                // From the floor at the middle of its front.
+                let q = p + vec3<f32>(air.origin.x, 0.0, air.origin.z) - vec3<f32>(0.5 * (air.tent[0].x + air.tent[1].x), air.tent[0].y + 0.3, air.tent[1].z - 0.1);
+                let lamps = hall_lamp(HALL_LAMP_0 - q, pbr.N) + hall_lamp(HALL_LAMP_1 - q, pbr.N) + hall_lamp(HALL_LAMP_2 - q, pbr.N);
+                fill = vec3<f32>(1.0, 0.68, 0.38) * HALL_BACK * (0.07 * (1.0 - 0.25 * pbr.N.y) + 2.6 * lamps) * min(open.x * 1.4, 1.0) * left;
             }
             // And what falls in at the open hatch, straight down for the most part.
             let up = -from_hatch(p);

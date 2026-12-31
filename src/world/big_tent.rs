@@ -11,12 +11,13 @@ use bevy::camera::visibility::{RenderLayers, VisibilitySystems};
 use bevy::camera::{CameraProjection, CameraUpdateSystems, Exposure, Hdr, RenderTarget, SubCameraView, Viewport};
 use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass};
 use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::{NotShadowCaster, SimulationLightSystems};
 use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey, ScreenSpaceTransmission};
 use bevy::prelude::*;
 use bevy::render::camera::TemporalJitter;
-use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureFormat};
+use bevy::render::render_resource::{AsBindGroup, Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension, TextureFormat};
 use bevy::render::view::NoIndirectDrawing;
 use bevy::shader::ShaderRef;
 use bevy::transform::TransformSystems;
@@ -25,7 +26,7 @@ use super::cellar::Bounce;
 use super::layers::Layer;
 use super::loose::Loose;
 use super::origin::{Origin, Shifted};
-use super::painted::{Painted, dressed};
+use super::painted::{Painted, corner, dressed};
 use super::portal::Portal;
 use super::see_through::{cut_by, piece};
 use crate::area::{CurrentArea, InArea};
@@ -152,40 +153,210 @@ fn move_along(mut door: ResMut<Doorway>, mut shifts: MessageReader<Shifted>) {
     }
 }
 
-/// A flat piece with its corners in a row, seen from the side `out` looks to. Every corner is open to all light: `alpha` 1.
+/// Cloth, wood and rope in one mesh each. `tint` is its colour, and in its last number how open it is to all light: OPEN is wholly.
 #[derive(Default)]
 struct Cloth {
     at: Vec<[f32; 3]>,
     up: Vec<[f32; 3]>,
     uv: Vec<[f32; 2]>,
+    tint: Vec<[f32; 4]>,
     faces: Vec<u32>,
 }
 
+/// From here on painted.wesl counts nothing as hollow (`open.x * 1.4`).
+const OPEN: f32 = 0.72;
+
 impl Cloth {
+    fn point(&mut self, at: Vec3, up: Vec3, uv: Vec2, tint: Vec4) {
+        self.at.push(at.to_array());
+        self.up.push(up.to_array());
+        self.uv.push(uv.to_array());
+        self.tint.push(tint.to_array());
+    }
+
+    /// A flat piece with its corners in a row, seen from the side `out` looks to.
     fn piece(&mut self, corners: &[Vec3], out: Vec3) {
         let first = self.at.len() as u32;
         let turned = (corners[1] - corners[0]).cross(corners[2] - corners[0]).dot(out) < 0.0;
-        let side = if out.x.abs() > 0.7 { Vec3::Z } else { Vec3::X };
-        let along = out.cross(side).normalize_or(Vec3::Z);
         for p in corners {
-            self.at.push(p.to_array());
-            self.up.push(out.normalize_or(Vec3::Y).to_array());
-            self.uv.push([p.dot(side), p.dot(along)]);
+            self.point(*p, out.normalize_or(Vec3::Y), Vec2::ZERO, Vec4::ONE);
         }
         for k in 1..corners.len() as u32 - 1 {
             self.faces.extend(if turned { [first, first + k + 1, first + k] } else { [first, first + k, first + k + 1] });
         }
     }
 
+    /// A piece with folds: `at` says for both ways across it, 0 to 1, where it is and how open. `uv` in metres goes by the place.
+    fn folds(&mut self, many: [usize; 2], out: Vec3, uv: impl Fn(Vec3) -> Vec2, at: impl Fn(f32, f32) -> (Vec3, f32)) {
+        const STEP: f32 = 0.004;
+        let first = self.at.len() as u32;
+        let out = out.normalize_or(Vec3::Y);
+        let slope = |u: f32, v: f32| {
+            let (a, b) = ((u - STEP).max(0.0), (u + STEP).min(1.0));
+            let (c, d) = ((v - STEP).max(0.0), (v + STEP).min(1.0));
+            (at(b, v).0 - at(a, v).0).cross(at(u, d).0 - at(u, c).0)
+        };
+        let turned = slope(0.5, 0.5).dot(out) < 0.0;
+        for k in 0..=many[1] {
+            for i in 0..=many[0] {
+                let (u, v) = (i as f32 / many[0] as f32, k as f32 / many[1] as f32);
+                let (p, open) = at(u, v);
+                let up = slope(u, v).normalize_or(if turned { -out } else { out });
+                self.point(p, if turned { -up } else { up }, uv(p), Vec4::new(1.0, 1.0, 1.0, OPEN * open));
+            }
+        }
+        let row = many[0] as u32 + 1;
+        for k in 0..many[1] as u32 {
+            for i in 0..many[0] as u32 {
+                let a = first + k * row + i;
+                let [b, c, d] = [a + 1, a + row + 1, a + row];
+                self.faces.extend(if turned { [a, c, b, a, d, c] } else { [a, b, c, a, c, d] });
+            }
+        }
+    }
+
+    /// Round wood or rope from one place to another.
+    fn rod(&mut self, from: Vec3, to: Vec3, thick: [f32; 2], tint: Vec3) {
+        const SIDES: u32 = 10;
+        let along = (to - from).normalize_or(Vec3::Y);
+        let (a, b) = along.any_orthonormal_pair();
+        let first = self.at.len() as u32;
+        for i in 0..=SIDES {
+            let (sin, cos) = (i as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
+            let up = a * cos + b * sin;
+            for (p, r) in [(from, thick[0]), (to, thick[1])] {
+                self.point(p + up * r, up, Vec2::ZERO, tint.extend(OPEN));
+            }
+        }
+        for i in 0..SIDES {
+            let k = first + i * 2;
+            // `a`, `b` and `along` are right-handed.
+            self.faces.extend([k, k + 2, k + 3, k, k + 3, k + 1]);
+        }
+    }
+
     fn mesh(self) -> Mesh {
-        let many = self.at.len();
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.at)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.up)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uv)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; many])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.tint)
             .with_inserted_indices(Indices::U32(self.faces))
     }
+}
+
+/// Metres from one pair of poles to the next.
+const BAY: f32 = 3.0;
+/// The flames of the hall's lanterns, from the floor at the middle of its front: `HALL_LAMPS` in painted.wesl are the same.
+const LAMPS: [Vec3; 3] = [Vec3::new(0.0, 2.35, -1.7), Vec3::new(2.5, 2.05, -3.0), Vec3::new(-2.5, 1.95, -6.0)];
+
+/// From the flame up to the ring it hangs by.
+const HANDLE: f32 = 0.17;
+
+fn smooth(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Soft noise, 0 to 1, that comes again after `again` squares.
+fn some(p: Vec2, again: i32) -> f32 {
+    let (cell, t) = (p.floor(), p - p.floor());
+    let t = t * t * (3.0 - 2.0 * t);
+    let one = |x: i32, y: i32| corner((cell.x as i32 + x).rem_euclid(again), (cell.y as i32 + y).rem_euclid(again));
+    let (low, high) = (one(0, 0) + (one(1, 0) - one(0, 0)) * t.x, one(0, 1) + (one(1, 1) - one(0, 1)) * t.x);
+    low + (high - low) * t.y
+}
+
+/// How far hanging cloth stands out into the hall `along` metres from its edge, and how open it is there. `long` is its whole
+/// length: at both ends it is held, and at its upper edge (`up` 1).
+fn hangs(along: f32, long: f32, up: f32, seed: f32) -> (f32, f32) {
+    let held = smooth(0.0, 0.35, along) * smooth(0.0, 0.35, long - along) * (1.0 - up.powi(3));
+    let wave = 0.5 + 0.5 * (std::f32::consts::TAU * along / 0.56 + 1.6 * (along * 1.3 + seed).sin() + 0.5 * up).sin();
+    let belly = some(Vec2::new(along * 0.7 + seed * 3.0, up * 1.5), 64);
+    (held * (0.055 * wave + 0.10 * belly), 1.0 - held * 0.38 * (1.0 - wave))
+}
+
+/// A picture that comes again, `side` dots each way, with all its smaller copies.
+fn woven(side: usize, colour: impl Fn(Vec2) -> Vec3) -> Image {
+    let mut dots = Vec::with_capacity(side * side * 6);
+    for y in 0..side {
+        for x in 0..side {
+            let c = colour((Vec2::new(x as f32, y as f32) + 0.5) / side as f32);
+            dots.extend(Color::linear_rgb(c.x, c.y, c.z).to_srgba().to_u8_array());
+        }
+    }
+    let (mut from, mut wide, mut levels) = (0, side, 1);
+    while wide > 1 {
+        let (half, next) = (wide / 2, dots.len());
+        for y in 0..half {
+            for x in 0..half {
+                for k in 0..4 {
+                    let one = |dx: usize, dy: usize| dots[from + ((y * 2 + dy) * wide + x * 2 + dx) * 4 + k] as u32;
+                    dots.push(((one(0, 0) + one(1, 0) + one(0, 1) + one(1, 1) + 2) / 4) as u8);
+                }
+            }
+        }
+        (from, wide, levels) = (next, half, levels + 1);
+    }
+    let size = Extent3d { width: side as u32, height: side as u32, depth_or_array_layers: 1 };
+    let mut image = Image::new_uninit(size, TextureDimension::D2, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
+    image.texture_descriptor.mip_level_count = levels;
+    image.data = Some(dots);
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        anisotropy_clamp: 8,
+        ..ImageSamplerDescriptor::linear()
+    });
+    image
+}
+
+/// One breadth of canvas, a metre each way, sewn to the next along its left edge: threads, stains, a felled seam with two rows of stitches.
+fn canvas(at: Vec2) -> Vec3 {
+    let threads = 0.5 * some(at * Vec2::new(256.0, 64.0), 256) + 0.5 * some(at * Vec2::new(64.0, 256.0) + 9.0, 256);
+    let stains = 0.6 * some(at * 4.0, 4) + 0.4 * some(at * 11.0 + 5.0, 11);
+    let mut c = Vec3::new(0.40, 0.325, 0.205) * (0.72 + 0.34 * threads) * (0.80 + 0.36 * stains);
+    let off = (at.x - (at.x + 0.5).floor()).abs();
+    c *= 1.0 - 0.34 * smooth(0.020, 0.012, off) - 0.22 * smooth(0.005, 0.0, (off - 0.017).abs());
+    let stitch = smooth(0.0028, 0.0012, (off - 0.010).abs()) * if (at.y * 80.0).fract() < 0.6 { 1.0 } else { 0.0 };
+    c.lerp(Vec3::new(0.50, 0.43, 0.30), 0.7 * stitch)
+}
+
+/// Eight old boards on a metre and a quarter, with their grain and dark joints.
+fn boards(at: Vec2) -> Vec3 {
+    let (board, across) = ((at.x * 8.0).floor(), (at.x * 8.0).fract());
+    let own = corner(board as i32 + 40, 7);
+    let grain = 0.6 * some(Vec2::new(at.x * 128.0, (at.y + own).fract() * 5.0), 128) + 0.4 * some(at * Vec2::new(256.0, 16.0), 256);
+    let worn = some(at * 5.0 + 3.0, 5);
+    let end = 0.5 - ((at.y + own).fract() - 0.5).abs();
+    let joint = smooth(0.0, 0.05, across.min(1.0 - across)) * smooth(0.0, 0.0035, end);
+    Vec3::new(0.150, 0.098, 0.060) * (0.70 + 0.55 * own) * (0.55 + 0.75 * grain) * (0.80 + 0.35 * worn) * (0.16 + 0.84 * joint)
+}
+
+/// A knotted rug: a border in a border, and three lozenges.
+fn rug(at: Vec2) -> Vec3 {
+    let (red, blue, ochre, pale) = (Vec3::new(0.230, 0.035, 0.026), Vec3::new(0.030, 0.045, 0.095), Vec3::new(0.330, 0.170, 0.050), Vec3::new(0.430, 0.350, 0.230));
+    // In knots, as it was made: 96 by 144 of them.
+    let knot = (at * Vec2::new(96.0, 144.0)).floor() + 0.5;
+    let edge = knot.x.min(96.0 - knot.x).min(knot.y.min(144.0 - knot.y));
+    let zigzag = ((knot.x + knot.y) * 0.125).fract() < 0.5;
+    let from = Vec2::new((knot.x - 48.0).abs(), ((knot.y - 24.0).rem_euclid(32.0) - 16.0).abs());
+    let ring = from.x * 0.55 + from.y * 1.2;
+    let c = match edge {
+        e if e < 2.0 => pale,
+        e if e < 4.0 => blue,
+        e if e < 10.0 => if zigzag { ochre } else { red * 0.8 },
+        e if e < 12.0 => blue,
+        e if e < 13.0 => pale,
+        _ if ring < 4.0 => pale,
+        _ if ring < 8.0 => blue,
+        _ if ring < 10.0 => ochre,
+        _ if ring < 15.0 => red * 1.15,
+        _ if ring < 16.5 => blue,
+        _ => red,
+    };
+    let wool = some(at * Vec2::new(192.0, 288.0), 288);
+    c * (0.70 + 0.50 * wool) * (0.72 + 0.45 * some(at * 6.0, 6))
 }
 
 /// The hall's end beside the opening, on one side; both together leave the cloth's triangle free.
@@ -221,9 +392,141 @@ pub(super) fn depth(tent: Vec2, high: f32, sea: f32, ground: impl Fn(Vec2) -> Op
     Some((floor > sea + 0.6).then_some(high - floor))
 }
 
-/// The plain hall, on `inside`, whose place is the tent's, only lower; `tent` stands above it.
+/// Walls and roof. Between the poles the roof sags, and the walls hang in folds.
+fn cloth() -> Cloth {
+    let far = DOOR - BACK;
+    let mut walls = Cloth::default();
+    let slope = Vec2::new(HALF, RIDGE - EAVES).length();
+    for side in [-1.0f32, 1.0] {
+        walls.folds([108, 14], Vec3::NEG_X * side, |p| Vec2::new(DOOR - p.z, p.y), |u, v| {
+            let (out, open) = hangs(u * BACK, BACK, v, side);
+            (Vec3::new(side * (HALF - out), v * EAVES, DOOR - u * BACK), open * (0.70 + 0.30 * smooth(0.0, 0.25, v)) * (0.72 + 0.28 * smooth(1.0, 0.85, v)))
+        });
+        walls.folds([90, 30], Vec3::new(-side * (RIDGE - EAVES), -HALF, 0.0), |p| Vec2::new(DOOR - p.z, p.x.abs() / HALF * slope), |u, v| {
+            let along = u * BACK;
+            let between = (std::f32::consts::PI * along / BAY).sin().abs();
+            let held = (std::f32::consts::PI * v).sin().max(0.0);
+            // Lines of pull run from the poles into the sag.
+            let pull = 0.012 * (along * 9.0 + 3.0 * v).sin() * between * held;
+            let down = 0.17 * between.powf(1.5) * held + 0.05 * held * some(Vec2::new(along * 0.9 + 20.0 * side + 40.0, v * 3.0), 128) * between + pull;
+            (Vec3::new(side * HALF * v, RIDGE - (RIDGE - EAVES) * v - down, DOOR - along), (0.66 + 0.34 * smooth(0.0, 0.14, v)) * (0.72 + 0.28 * smooth(1.0, 0.9, v)) * (0.70 + 0.30 * smooth(0.0, 0.10, between)))
+        });
+    }
+    // Both ends. Before the opening the cloth leaves its triangle free, and hangs still at its rim.
+    for (z, into, wide, side) in [(DOOR, -1.0, WIDE, -1.0f32), (DOOR, -1.0, WIDE, 1.0), (far, 1.0, 0.0, -1.0), (far, 1.0, 0.0, 1.0)] {
+        walls.folds([48, 34], Vec3::Z * into, |p| Vec2::new(p.x, p.y), |u, v| {
+            let y = v * RIDGE;
+            let inner = (wide * (1.0 - y / HIGH)).max(0.0);
+            let outer = HALF * ((RIDGE - y) / (RIDGE - EAVES)).min(1.0);
+            let x = inner + (outer - inner) * u;
+            // In the middle of the far end the two halves meet, so there they must agree: only a rim holds still.
+            let (out, open) = hangs(x - inner, outer - inner, (y / (EAVES + (RIDGE - EAVES) * (1.0 - x / HALF))).min(1.0), 5.0 + side + z);
+            (Vec3::new(side * x, y, z + into * out), open * (0.70 + 0.30 * smooth(0.0, 0.5, y)) * (0.75 + 0.25 * smooth(0.0, 0.3, outer - x)))
+        });
+    }
+    walls
+}
+
+fn floor_of() -> Cloth {
+    let mut ground = Cloth::default();
+    ground.folds([20, 18], Vec3::Y, |p| Vec2::new(p.x, p.z) / 1.25, |u, v| {
+        let (x, z) = ((u * 2.0 - 1.0) * HALF, v * BACK);
+        let wall = (HALF - x.abs()).min(z).min(BACK - z);
+        (Vec3::new(x, 0.0, DOOR - z), 0.55 + 0.45 * smooth(0.0, 0.9, wall))
+    });
+    ground
+}
+
+/// Three rugs: from the front how far, how much aside, how large and how turned, and what the years made of its colours.
+fn rugs() -> Cloth {
+    const THICK: f32 = 0.014;
+    let mut all = Cloth::default();
+    for (x, z, size, turn, tint) in [
+        (0.05, 4.5, Vec2::new(1.75, 2.6), 0.03f32, Vec3::ONE),
+        (-2.9, 6.6, Vec2::new(1.9, 2.9), 0.22, Vec3::new(0.72, 0.90, 1.0)),
+        (2.75, 3.6, Vec2::new(1.6, 2.4), -0.16, Vec3::new(1.05, 0.80, 0.70)),
+    ] {
+        let (sin, cos) = turn.sin_cos();
+        let to = |u: f32, v: f32, y: f32| {
+            let p = Vec2::new((u - 0.5) * size.x + 0.018 * (v * 11.0 + x).sin(), (v - 0.5) * size.y + 0.015 * (u * 9.0 + z).sin());
+            Vec3::new(x + p.x * cos - p.y * sin, y, DOOR - z + p.x * sin + p.y * cos)
+        };
+        let first = all.at.len() as u32;
+        // Its rim bends down to the boards, so it needs no sides.
+        let many = 24u32;
+        for k in 0..=many {
+            for i in 0..=many {
+                let (u, v) = (i as f32 / many as f32, k as f32 / many as f32);
+                let rim = i == 0 || k == 0 || i == many || k == many;
+                let wave = 0.006 * (u * 5.0 + v * 3.0 + z).sin().max(0.0);
+                all.point(to(u, v, if rim { 0.001 } else { THICK + wave }), Vec3::Y, Vec2::new(u, v), tint.extend(OPEN * if rim { 0.6 } else { 1.0 }));
+            }
+        }
+        for k in 0..many {
+            for i in 0..many {
+                let a = first + k * (many + 1) + i;
+                let [b, c, d] = [a + 1, a + many + 2, a + many + 1];
+                two(&mut all.faces, [a, d, c, b]);
+            }
+        }
+    }
+    all
+}
+
+fn two(faces: &mut Vec<u32>, [a, b, c, d]: [u32; 4]) {
+    faces.extend([a, b, c, a, c, d]);
+}
+
+/// The ridge pole, its posts, a pair of rafters every three metres with their uprights, and the ropes that hold it all.
+fn poles() -> Cloth {
+    let (ash, rope) = (Vec3::new(0.185, 0.120, 0.068), Vec3::new(0.300, 0.225, 0.130));
+    let mut all = Cloth::default();
+    let far = DOOR - BACK;
+    let top = RIDGE - 0.07;
+    all.rod(Vec3::new(0.0, top, DOOR - 0.02), Vec3::new(0.0, top, far + 0.02), [0.050, 0.045], ash);
+    for k in 0..=3 {
+        // At both ends they stand a little within the cloth.
+        let z = (DOOR - k as f32 * BAY).clamp(far + 0.09, DOOR - 0.09);
+        let shade = ash * (0.82 + 0.36 * corner(k, 3));
+        for side in [-1.0f32, 1.0] {
+            let eave = Vec3::new(side * (HALF - 0.09), EAVES - 0.075, z);
+            all.rod(Vec3::new(0.0, top + 0.01, z), eave, [0.036, 0.040], shade);
+            all.rod(Vec3::new(eave.x, 0.0, z), eave + Vec3::Y * 0.03, [0.042, 0.036], shade * 0.92);
+            all.rod(eave - Vec3::Y * 0.07, eave + Vec3::Y * 0.02, [0.050, 0.050], rope);
+            // A rope from each upright across to its rafter.
+            let on = Vec3::new(0.0, top, z).lerp(eave, 0.80) - Vec3::Y * 0.03;
+            all.rod(eave - Vec3::Y * 0.62, on, [0.007, 0.007], rope);
+        }
+        let ridge = Vec3::new(0.0, top, z);
+        all.rod(ridge - Vec3::Z * 0.05, ridge + Vec3::Z * 0.05, [0.060, 0.060], rope);
+        if k == 1 || k == 2 {
+            all.rod(Vec3::new(0.0, 0.0, z), ridge, [0.062, 0.050], shade);
+            for y in [top - 0.16, 1.92] {
+                all.rod(Vec3::new(0.0, y, z), Vec3::new(0.0, y + 0.09, z), [0.066, 0.066], rope);
+            }
+            for along in [-1.0, 1.0] {
+                all.rod(Vec3::new(0.0, 1.97, z), Vec3::new(0.0, top, z + along * 0.95), [0.008, 0.008], rope);
+            }
+        }
+    }
+    for lamp in LAMPS {
+        // From its handle up to the wood above it: the ridge pole, or a rafter.
+        let above = top - (RIDGE - EAVES) * lamp.x.abs() / HALF;
+        all.rod(lamp + Vec3::new(0.0, HANDLE, DOOR), Vec3::new(lamp.x, above, lamp.z + DOOR), [0.006, 0.006], rope);
+    }
+    all
+}
+
+/// The lantern that hangs in the hall three times: the camp's own, its flame, and which of its paints is glass.
+pub(super) struct Lantern {
+    pub parts: Vec<(Handle<Mesh>, Handle<Painted>)>,
+    pub glass: Option<Handle<Painted>>,
+    pub flame: Vec3,
+}
+
+/// The hall, on `inside`, whose place is the tent's, only lower; `tent` stands above it.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted: &mut Assets<Painted>, area: &CurrentArea, door: &mut Doorway, bounce: &mut Bounce, origin: &Origin, inside: Entity, tent: Vec3, down: f32) {
+pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: &mut Assets<Image>, painted: &mut Assets<Painted>, lantern: Lantern, area: &CurrentArea, door: &mut Doorway, bounce: &mut Bounce, origin: &Origin, inside: Entity, tent: Vec3, down: f32) {
     door.0 = Some((tent, down));
     let land = origin.here(IVec2::ZERO);
     let floor = tent - Vec3::Y * down - Vec3::new(land.x, 0.0, land.y);
@@ -232,21 +535,25 @@ pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted:
         Vec3::new(floor.x + HALF + 0.1, floor.y + RIDGE + 0.1, floor.z + DOOR + 0.1).extend(0.0),
     ];
     let far = DOOR - BACK;
-    let mut walls = Cloth::default();
-    for side in [-1.0, 1.0] {
-        let p = |x: f32, y: f32, z: f32| Vec3::new(x * side, y, z);
-        walls.piece(&[p(HALF, 0.0, DOOR), p(HALF, EAVES, DOOR), p(HALF, EAVES, far), p(HALF, 0.0, far)], Vec3::NEG_X * side);
-        walls.piece(&[p(HALF, EAVES, DOOR), p(0.0, RIDGE, DOOR), p(0.0, RIDGE, far), p(HALF, EAVES, far)], Vec3::new(-side * (RIDGE - EAVES), -HALF, 0.0));
-        walls.piece(&beside(side), Vec3::NEG_Z);
-    }
-    walls.piece(&[Vec3::new(-HALF, 0.0, far), Vec3::new(HALF, 0.0, far), Vec3::new(HALF, EAVES, far), Vec3::new(0.0, RIDGE, far), Vec3::new(-HALF, EAVES, far)], Vec3::Z);
-    let mut ground = Cloth::default();
-    ground.piece(&[Vec3::new(-HALF, 0.0, DOOR), Vec3::new(HALF, 0.0, DOOR), Vec3::new(HALF, 0.0, far), Vec3::new(-HALF, 0.0, far)], Vec3::Y);
-    let mut paint = |name: &str, color: Color| painted.add(dressed(name, StandardMaterial { base_color: color, perceptual_roughness: 0.95, double_sided: true, cull_mode: None, ..default() }, area));
-    let (canvas, boards) = (paint("Hall_Canvas", Color::srgb(0.62, 0.54, 0.40)), paint("Hall_Floor", Color::srgb(0.30, 0.22, 0.15)));
     commands.entity(inside).insert(Hall);
-    for (mesh, paint) in [(walls, canvas), (ground, boards)] {
+    let mut paint = |name: &str, picture: Option<Image>| {
+        let base = StandardMaterial { base_color_texture: picture.map(|p| images.add(p)), perceptual_roughness: 0.95, double_sided: true, cull_mode: None, ..default() };
+        painted.add(dressed(name, base, area))
+    };
+    let paints = [paint("Hall_Canvas", Some(woven(512, canvas))), paint("Hall_Floor", Some(woven(512, boards))), paint("Hall_Rug", Some(woven(512, rug))), paint("Hall_Poles", None)];
+    for (mesh, paint) in [cloth(), floor_of(), rugs(), poles()].into_iter().zip(paints) {
         commands.spawn((Mesh3d(meshes.add(mesh.mesh())), MeshMaterial3d(paint), Transform::default(), super::lights::FIRELIT.with(0), NotShadowCaster, ChildOf(inside)));
+    }
+    // Its lanterns, as the one by the bed; theirs are always lit. What light they give is in painted.wesl.
+    let glows = lantern.glass.as_ref().and_then(|g| painted.get(g)).cloned().map(|mut glass| {
+        glass.base.emissive = LinearRgba::rgb(1.0, 0.55, 0.18) * 900.0;
+        painted.add(glass)
+    });
+    for lamp in LAMPS {
+        for (shape, paint) in &lantern.parts {
+            let paint = if lantern.glass.as_ref() == Some(paint) { glows.clone().unwrap_or(paint.clone()) } else { paint.clone() };
+            commands.spawn((Mesh3d(shape.clone()), MeshMaterial3d(paint), Transform::from_translation(lamp + Vec3::Z * DOOR - lantern.flame), super::lights::FIRELIT.with(0), NotShadowCaster, ChildOf(inside)));
+        }
     }
     // What holds one: the floor goes on under the opening, where one still stands while one is lifted.
     let slab = |a: Vec3, b: Vec3| (Collider::cuboid((b - a).x, (b - a).y, (b - a).z), Transform::from_translation((a + b) * 0.5));
@@ -256,6 +563,9 @@ pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, painted:
         slab(Vec3::new(HALF, 0.0, far), Vec3::new(HALF + 0.3, EAVES, DOOR)),
         // The flap that hangs shut, as in the tent: `Tent_Shell`.
         slab(Vec3::new(-1.25, 0.0, 1.38), Vec3::new(-0.42, 1.0, 1.43)),
+        // The two posts under the ridge.
+        slab(Vec3::new(-0.06, 0.0, DOOR - BAY - 0.06), Vec3::new(0.06, RIDGE, DOOR - BAY + 0.06)),
+        slab(Vec3::new(-0.06, 0.0, DOOR - 2.0 * BAY - 0.06), Vec3::new(0.06, RIDGE, DOOR - 2.0 * BAY + 0.06)),
     ];
     // The roof is solid along its slopes: flat over the ridge it would stick out of the ground above, unseen, where the land falls.
     let mut hull = |corners: &[Vec3], thick: Vec3| {
@@ -460,6 +770,36 @@ mod tests {
         let down = depth(Vec2::ZERO, 7.4, 0.0, camp).unwrap().unwrap();
         assert!((6.3..6.8).contains(&down), "{down}");
         assert_eq!(depth(Vec2::ZERO, 8.0, 4.0, sloping), Some(None), "the sea would come in");
+    }
+
+    #[test]
+    fn the_cloth_stays_within_the_hall_and_clear_of_the_opening() {
+        for (what, cloth) in [("cloth", cloth()), ("floor", floor_of()), ("rugs", rugs()), ("poles", poles())] {
+            assert!(cloth.at.iter().flatten().chain(cloth.up.iter().flatten()).all(|n| n.is_finite()), "{what}");
+            for (p, up) in cloth.at.iter().zip(&cloth.up) {
+                assert!((Vec3::from(*up).length() - 1.0).abs() < 1e-3, "{what} {p:?}");
+                assert!(p[0].abs() < HALF + 1e-3 && p[1] > -1e-3 && p[1] < RIDGE + 1e-3 && p[2] < DOOR + 1e-3 && p[2] > DOOR - BACK - 1e-3, "{what} {p:?}");
+            }
+            // What is seen is the side its light comes from.
+            for face in cloth.faces.chunks_exact(3) {
+                let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(cloth.at[face[k] as usize]));
+                let across = (b - a).cross(c - a);
+                let up: Vec3 = face.iter().map(|k| Vec3::from(cloth.up[*k as usize])).sum();
+                assert!(across.length() < 1e-5 || across.dot(up) > 0.0, "{what} {a} {b} {c}");
+            }
+        }
+        for p in cloth().at.iter().filter(|p| p[2] > DOOR - 0.3) {
+            assert!(!under_cloth(Vec3::from(*p), -0.01), "in the opening: {p:?}");
+        }
+    }
+
+    #[test]
+    fn the_shader_knows_where_the_lanterns_hang() {
+        let wesl = include_str!("../../assets/shaders/painted.wesl");
+        for (k, at) in LAMPS.iter().enumerate() {
+            let line = format!("const HALL_LAMP_{k}: vec3<f32> = vec3<f32>({:?}, {:?}, {:?});", at.x, at.y, at.z);
+            assert!(wesl.contains(&line), "{line}");
+        }
     }
 
     #[test]

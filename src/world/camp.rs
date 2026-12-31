@@ -145,7 +145,7 @@ fn of_the_tent(name: &str) -> bool {
 }
 
 /// What reaches over the line where the tent ends and its hall begins: `big_tent::DOOR`.
-const ACROSS: [&str; 3] = ["Tent_Groundsheet", "In_Boots_0", "In_Line"];
+const ACROSS: [&str; 2] = ["Tent_Groundsheet", "In_Boots_0"];
 
 fn small(name: &str) -> bool {
     !matches!(name, "Tent_Canvas" | "Tent_Poles")
@@ -158,7 +158,7 @@ fn set_down(
     (land, plans, raws, origin): (Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>, Res<Origin>),
     area: Res<CurrentArea>,
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
-    (mut meshes, looks): (ResMut<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
+    (mut meshes, mut images, looks): (ResMut<Assets<Mesh>>, ResMut<Assets<Image>>, Res<Assets<StandardMaterial>>),
     mut painted: ResMut<Assets<Painted>>,
     (switches, mut door, mut bounce): (Res<Switches>, ResMut<big_tent::Doorway>, ResMut<super::cellar::Bounce>),
 ) {
@@ -194,6 +194,7 @@ fn set_down(
     let (tent, kettle) = (spot(fire + TENT, by_tent, "Tent"), spot(fire, by_fire, "Camp_Kettle"));
     // What is in the tent stands in the hall then, at the same place by its opening.
     let inside = deep.map_or(tent, |deep| spot(fire + TENT, by_tent - deep, "Tent_Inside"));
+    let mut lantern = big_tent::Lantern { parts: Vec::new(), glass: glass.clone(), flame: LAMP };
     light_up(&mut commands, &mut painted, inside, "tent_lantern", LAMP, canvas, glass);
     // The canvas sends much of its light back, from everywhere at once: without that the floor was a black hole.
     commands.spawn((
@@ -226,6 +227,9 @@ fn set_down(
             if small(name) {
                 commands.entity(piece).insert(VisibilityRange::abrupt(0.0, SMALL));
             }
+            if name.starts_with("Tent_Lantern") {
+                lantern.parts.push((part.mesh.clone(), paint.clone()));
+            }
             if name.starts_with("Tent_Lantern") || name == "Tent_Lining" {
                 // Or its own tin would stand in its light; and the cloth throws one shadow, not two.
                 commands.entity(piece).insert(NotShadowCaster);
@@ -236,6 +240,10 @@ fn set_down(
         let Some(model) = model else { continue };
         let paints = yard::paints(file, model, &assets, &looks, &mut painted, &area);
         for node in model.nodes.iter().filter_map(|n| nodes.get(n)) {
+            // The line with the socks hangs from the tent's own poles, and in the hall it hung from nothing.
+            if deep.is_some() && whole == inside && ["In_Line", "In_Sock", "In_Peg"].iter().any(|its| node.name.starts_with(its)) {
+                continue;
+            }
             for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
                 let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
                 // What lies across the line is there twice, once on each side of it.
@@ -249,7 +257,7 @@ fn set_down(
     if let Some(deep) = deep {
         let off = origin.here(IVec2::ZERO);
         let stands = Vec3::new(fire.x + TENT.x + off.x, by_tent, fire.y + TENT.y + off.y);
-        big_tent::build(&mut commands, &mut meshes, &mut painted, &area, &mut door, &mut bounce, &origin, inside, stands, deep);
+        big_tent::build(&mut commands, &mut meshes, &mut images, &mut painted, lantern, &area, &mut door, &mut bounce, &origin, inside, stands, deep);
     }
     info!("camp: tent at {:.1} {:.1}, {by_tent:.2} m up, {count} solid parts", fire.x + TENT.x, fire.y + TENT.y);
 }
