@@ -64,9 +64,10 @@ pub struct Walls<'w, 's> {
 /// The bare walls of a room people live in: plaster and boards on laths, a floor of wood, windows.
 const HOME: Stuff = Stuff { name: "wall", swallows: [0.14, 0.09, 0.06], rough: 0.6, lets: [0.30, 0.12, 0.05], skin: 0 };
 /// The cinema's hall, all of its faces as one, for it stands in the world as one body (`Cinema_Solid`). From the tables, for 250, 1000 and
-/// 4000 Hz: 45 m² of velvet seats 0.66 0.88 0.70, 170 of heavy carpet 0.06 0.37 0.65, 130 of velvet curtain in folds 0.35 0.72 0.65, 200 of
-/// lined wall 0.25 0.55 0.55, the rest hard; the areas are rough. Rather dead, as such halls are: about half a second.
-const HALL: Stuff = Stuff { name: "hall", swallows: [0.20, 0.40, 0.46], rough: 0.7, lets: [0.0; 3], skin: 0 };
+/// 4000 Hz: 45 m² of velvet seats 0.66 0.88 0.70, 170 of heavy carpet 0.06 0.37 0.65, 130 of velvet curtain in folds 0.35 0.72 0.65, and
+/// lined walls and ceiling, thin and hollow behind, which take the bass: 0.40 0.30 0.35. The areas are rough. Rather dead, as such halls
+/// are: about half a second, the bass three quarters.
+const HALL: Stuff = Stuff { name: "hall", swallows: [0.33, 0.40, 0.46], rough: 0.7, lets: [0.0; 3], skin: 0 };
 /// What stands in a room swallows more than a flat piece of it does in the table: sound goes round it, behind it and into its folds
 /// and shelves. Set so that the front room, furnished as it is, comes to the 0.4 to 0.5 s that furnished living rooms are measured at.
 const STANDS: f32 = 1.5;
@@ -448,7 +449,7 @@ mod tests {
     fn the_cinema_is_dead_and_its_passage_is_not() {
         let (hall, bare) = (rings_in([16.4, 6.6, 13.3], HALL), rings_in([16.4, 6.6, 13.3], Stuff::ROCK));
         println!("cinema {hall:?}\nif it were rock {bare:?}");
-        assert!((0.35..0.70).contains(&hall.decay[1]) && hall.decay[0] < 1.3 && hall.decay[2] < 0.70, "{hall:?}");
+        assert!((0.35..0.70).contains(&hall.decay[1]) && (0.55..0.90).contains(&hall.decay[0]) && hall.decay[2] < 0.70, "{hall:?}");
         assert!(bare.decay[1] > 2.0, "{bare:?}");
     }
 
