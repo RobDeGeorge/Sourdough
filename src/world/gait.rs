@@ -41,6 +41,8 @@ const UNDER_EYES: f32 = 0.085;
 const OFF: f32 = 0.17;
 const TWIST: f32 = 0.70;
 const STEP_TAKES: f32 = 0.30;
+/// A foot that was in the air when one stopped is home sooner: slower, a leg would stick out behind somebody who stands.
+const SWING_TAKES: f32 = 0.22;
 /// Tipped by less than this, in radians, a foot has both heel and toes on the ground.
 const FLAT: f32 = 0.05;
 /// Whoever falls faster than this, metres a second, lands; slower it is a step. As in `hearing.rs`.
@@ -95,6 +97,8 @@ struct Foot {
     braces: Vec3,
     /// How far the heel was from where it should have been when something changed; it fades out.
     heel_off: f32,
+    /// It was in the air when one stopped: it comes home at once, without a soft beginning, for it was under way already.
+    swings: bool,
     /// It is set anew while one stands: how far that has come.
     step: Option<f32>,
     carries: bool,
@@ -542,10 +546,11 @@ impl Gait {
                 // In the air when one stopped: it goes on to the ground from there, whoever's turn it is.
                 if next == Some(leg) || !foot.carries {
                     if foot.step.is_none() {
+                        foot.swings = !foot.carries;
                         (foot.from, foot.from_yaw, foot.step, foot.carries) = (foot.at, foot.yaw, Some(0.0), false);
                     }
-                    let t = (foot.step.unwrap_or(0.0) + dt / STEP_TAKES).min(1.0);
-                    let s = smooth(0.0, 1.0, t);
+                    let t = (foot.step.unwrap_or(0.0) + dt / if foot.swings { SWING_TAKES } else { STEP_TAKES }).min(1.0);
+                    let s = if foot.swings { 1.0 - (1.0 - t) * (1.0 - t) } else { smooth(0.0, 1.0, t) };
                     foot.at = foot.from.lerp(to, s) + Vec3::Y * 0.055 * (PI * t).sin();
                     foot.up = foot.up.lerp(up, s).normalize_or(Vec3::Y);
                     foot.yaw = foot.from_yaw + wrap(yaw - foot.from_yaw) * s;
@@ -564,7 +569,8 @@ impl Gait {
                     // Feet first, one before the other.
                     let (at, up) = grounded(m.feet + facing(self.yaw) * Vec3::new(side(leg) * 0.11, 0.0, -0.62 + 0.20 * leg as f32));
                     let k = 1.0 - (-14.0 * dt).exp();
-                    foot.at = foot.at.lerp(at, k);
+                    // It goes along with the body; else at 8 m a second it would lie 60 cm behind its place, under one instead of ahead.
+                    foot.at = (foot.at + m.vel * dt).lerp(at, k);
                     foot.up = foot.up.lerp(up, k).normalize_or(Vec3::Y);
                     foot.heel = towards(foot.heel, -0.45, 12.0, dt);
                 }
@@ -938,6 +944,62 @@ pub(super) mod tests {
                 assert!(!heel_first || one.iter().skip(2).collect::<Vec<_>>().windows(2).all(|w| w[0].1 != w[1].1 && w[0].0 < w[1].0), "{one:?}");
             }
         }
+    }
+
+    #[test]
+    fn sliding_the_feet_lie_ahead_and_nobody_stops_with_a_leg_out_behind() {
+        let (rest, eyes) = made();
+        // Whether one slides before one stops, and the pace.
+        for (slides, speed) in [(true, 8.0), (true, 4.0), (false, 8.0), (false, 4.6)] {
+            for until in 60..75 {
+                let mut gait = Gait::real();
+                let mut feet = Vec3::ZERO;
+                for i in 0..until + 30 {
+                    let (goes, sliding) = (i < until, slides && (30..until).contains(&i));
+                    let vel = if goes { Vec3::NEG_Z * speed } else { Vec3::ZERO };
+                    feet += vel / 60.0;
+                    let m = Moment { eye: feet + Vec3::Y * if sliding { 0.85 } else { 1.6 }, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground: true, low: sliding, sliding, dt: 1.0 / 60.0 };
+                    let pose = gait.step(&m, &rest, eyes, &level);
+                    // Above nought the ankle is behind the hips.
+                    let behind = [LEGS[0][4], LEGS[1][4]].map(|a| pose.at[a].z - pose.at[HIPS].z);
+                    if sliding && i > 50 {
+                        assert!(behind.iter().all(|b| *b < -0.2), "sliding at {speed} the ankles are {behind:?} behind");
+                    }
+                    // A foot on the ground may still wait for its turn; one in the air may not stick out.
+                    let out = [0, 1].map(|leg| if pose.at[LEGS[leg][4]].y > 0.22 { behind[leg] } else { 0.0 });
+                    if i >= until + 7 {
+                        assert!(out.iter().all(|b| *b < 0.35), "{} pictures after stopping from {speed}, slid {slides}, stopped at {until}: {out:?}", i - until);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn who_stops_after_a_leap_has_both_legs_down_soon() {
+        let (rest, eyes) = made();
+        let mut worst = 0;
+        for speed in [4.6, 8.0] {
+            for runs_on in 0..20 {
+                let mut gait = Gait::real();
+                let mut feet = Vec3::ZERO;
+                let until = 90 + runs_on;
+                for i in 0..until + 40 {
+                    let ground = !(60..90).contains(&i);
+                    // The body brakes at 45 m a second in a second: `GROUND_ACCEL` in `motion.rs`.
+                    let vel = Vec3::new(0.0, if ground { 0.0 } else { (75.0 - i as f32) * 0.25 }, -(speed - 0.75 * (i - until + 1).max(0) as f32).max(0.0));
+                    feet += vel / 60.0;
+                    let m = Moment { eye: feet + Vec3::Y * 1.6, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground, low: false, sliding: false, dt: 1.0 / 60.0 };
+                    let pose = gait.step(&m, &rest, eyes, &|_| (0.0, Vec3::Y));
+                    let out = [0, 1].iter().any(|leg| pose.at[LEGS[*leg][4]].y > 0.22 && pose.at[LEGS[*leg][4]].z - pose.at[HIPS].z > 0.35);
+                    if i >= until && out {
+                        worst = worst.max(i - until);
+                    }
+                }
+            }
+        }
+        // From 8 m a second one stands after 11.
+        assert!(worst < 12, "a leg sticks out behind for {worst} pictures after stopping");
     }
 
     #[test]
