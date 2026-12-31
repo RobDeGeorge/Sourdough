@@ -454,6 +454,8 @@ fn view(
     cabin.frame = Transform::from_translation(at.transform_point(EYE - PILOT)).with_rotation(at.rotation);
     let steered = bars.iter().next().map_or(Quat::IDENTITY, |b| b.rotation);
     cabin.hands = GRIPS.map(|g| POST + steered * (g - POST) - EYE + PILOT);
+    // The bar lies crosswise: knuckles forward, the thumbs towards each other.
+    cabin.thumbs = [Vec3::X, Vec3::NEG_X].map(|way| steered * way);
 }
 
 #[cfg(test)]

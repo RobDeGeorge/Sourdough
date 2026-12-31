@@ -226,11 +226,15 @@ pub(super) struct Cabin {
     pub climbs: bool,
     /// The lever and the stick, in her own space: left, right.
     pub hands: [Vec3; 2],
+    /// Along each of them, the way the thumb lies: the fist closes round that line.
+    pub thumbs: [Vec3; 2],
 }
 
 fn cabin(aboard: Res<Aboard>, ships: Query<&Transform, With<Ship>>, parts: Query<(&Moving, &ChildOf, &Transform), Without<Ship>>, mut cabin: ResMut<Cabin>) {
     let Some((ship, frame)) = aboard.ship.and_then(|s| Some((s, ships.get(s).ok()?))) else { return };
     cabin.frame = *frame;
+    // Both stand upright.
+    cabin.thumbs = [Vec3::Y; 2];
     cabin.climbs = aboard.at < WHEN[2] + 0.15;
     for (moving, of, at) in &parts {
         if of.parent() != ship {

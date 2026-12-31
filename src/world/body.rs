@@ -450,7 +450,7 @@ fn stand(
             let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(PILOT) } else { eye };
             let hands = cabin.hands.map(|h| Some(cabin.frame.transform_point(h + Vec3::new(0.0, 0.03, 0.085))));
             let mut plan = postures::aboard(cabin.frame, mirrored(IN_SHIP), hands, 0.3, eye);
-            plan.handles = cabin.hands.map(|h| Some((cabin.frame.transform_point(h), cabin.frame.rotation * Vec3::Y)));
+            plan.handles = [0, 1].map(|i| Some((cabin.frame.transform_point(cabin.hands[i]), cabin.frame.rotation * cabin.thumbs[i])));
             (4, eye, Some(plan))
         }
         (_, Swim::Yes { .. }) => {
