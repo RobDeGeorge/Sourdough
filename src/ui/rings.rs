@@ -13,8 +13,9 @@ use crate::rings::{Shard, Stuff, TONES, Touch, tones};
 
 /// So many things at once; for one more, the one that was touched longest ago falls silent.
 const MOST: usize = 6;
-/// Seconds after the last touch until one is let go.
+/// Seconds after the last touch until one is let go; and a bell, which still rings then.
 const KEPT: f64 = 3.0;
+const BELL_KEPT: f64 = 6.0;
 /// Seconds without word after which nothing slips or rolls any more, whatever was last said.
 const STALE: f64 = 0.3;
 const LEVEL: f32 = 1.1;
@@ -183,6 +184,7 @@ struct One {
     sound: SoundId,
     told: Arc<Told>,
     touched: f64,
+    kept: f64,
 }
 
 #[derive(Default)]
@@ -194,7 +196,7 @@ impl Rings {
         if !(t.off.iter().all(|v| v.is_finite()) && t.size.is_finite() && times.is_finite()) {
             return None;
         }
-        let place = Place::at(t.off).reach(9.0 + 16.0 * t.size.clamp(0.0, 1.0).sqrt()).size(0.1 + t.size.clamp(0.0, 1.0)).volume(loud(LEVEL * times.max(0.0))).blocked(0.7 * indoors);
+        let place = Place::at(t.off).reach(if t.stuff == Stuff::Bell { 70.0 } else { 9.0 + 16.0 * t.size.clamp(0.0, 1.0).sqrt() }).size(0.1 + t.size.clamp(0.0, 1.0)).volume(loud(LEVEL * times.max(0.0))).blocked(0.7 * indoors);
         let at = match self.0.iter().position(|o| o.id == t.id) {
             Some(at) => at,
             // Nothing to be heard yet, so nothing is begun.
@@ -206,7 +208,7 @@ impl Rings {
                 }
                 let told = Arc::new(Told::default());
                 let sound = engine.guest(Box::new(Thing::new(rate, t, told.clone())), place).ok()?;
-                self.0.push(One { id: t.id, sound, told, touched: now });
+                self.0.push(One { id: t.id, sound, told, touched: now, kept: if t.stuff == Stuff::Bell { BELL_KEPT } else { KEPT } });
                 self.0.len() - 1
             }
         };
@@ -232,10 +234,10 @@ impl Rings {
             if since > STALE {
                 [&o.told.slips, &o.told.rolls].into_iter().for_each(|v| put(v, 0.0));
             }
-            if since > KEPT {
+            if since > o.kept {
                 engine.stop(o.sound);
             }
-            since <= KEPT
+            since <= o.kept
         });
     }
 }
@@ -446,6 +448,21 @@ mod tests {
     fn height(d: &[f32]) -> f32 {
         let (sum, steps) = (d.iter().map(|v| v * v).sum::<f32>(), d.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>());
         (steps / sum.max(1e-20)).sqrt() * RATE / TAU
+    }
+
+    #[test]
+    fn a_bell_rings_out_and_beats() {
+        let of = |blow: f32| heard(Touch::bell(7, [0.0, 0.0, -2.0], blow), 5.0);
+        let (hard, soft) = (of(1.0), of(0.35));
+        let at = |d: &[f32], from: f32| level(&d[(from * RATE) as usize..((from + 0.1) * RATE) as usize]);
+        println!("bell: {:?} dB at 0, 0.5, 1, 2, 3, 4 s; softly {:.1}; about {:.0} Hz, after a second {:.0}; peak {:.2}", [0.0, 0.5, 1.0, 2.0, 3.0, 4.0].map(|t| at(&hard, t).round()), at(&soft, 0.0), height(&hard[..4800]), height(&hard[48_000..52_800]), hard.iter().fold(0f32, |a, v| a.max(v.abs())));
+        assert!(at(&hard, 0.0) > at(&soft, 0.0) + 6.0, "harder is louder");
+        assert!(at(&hard, 1.0) > at(&hard, 0.0) - 32.0 && at(&hard, 4.0) < at(&hard, 0.0) - 50.0, "two or three seconds");
+        assert!(height(&hard[..4800]) > 1.4 * height(&hard[48_000..52_800]), "bright at first");
+        // Its lowest pair swells and sinks.
+        let slow: Vec<f32> = hard[24_000..144_000].chunks(2400).map(level).collect();
+        let steady = |n: usize| slow[n] - (slow[n - 1] + slow[n + 1]) / 2.0;
+        assert!((1..slow.len() - 1).any(|n| steady(n) > 0.05) && (1..slow.len() - 1).any(|n| steady(n) < -0.05), "{slow:?}");
     }
 
     #[test]
