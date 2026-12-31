@@ -15,7 +15,7 @@ use bevy::prelude::*;
 pub use super::gait::{BONES, HEAD, Places};
 use super::gait::{HANDS, HIPS, NECK};
 use super::boat::{Aboard, Boat, Grips};
-use super::bones::{Bare, Hold, drawn};
+use super::bones::{Bare, Closed, Hold, drawn};
 use super::contact::Soles;
 use super::faces::{FEELINGS, Face, Shapes, babble};
 use super::cave::Hollow;
@@ -134,6 +134,8 @@ struct Own {
     along: f32,
     /// What each hand does: bound to what it holds or lies on, closed, flat.
     held: [Hold; 2],
+    /// How a hand closes round the thing it held last.
+    closed: Option<Closed>,
     face: Option<Face>,
     /// For so many seconds more the mouth moves as if one spoke: there are no voices yet.
     says: f32,
@@ -512,12 +514,19 @@ fn stand(
         _ => (0, eye, None),
     };
     let edge = moves.edge().filter(|_| plan.is_none() && switches.on("hands_climb"));
+    // How the fingers go round it is tried out once for each thing.
+    let rounds = wrists.2.map(|round| {
+        let (round, bare) = round.zip(bare.as_ref())?;
+        let closed = own.closed.filter(|c| (c.thick - round.thick).abs() < 0.001).unwrap_or_else(|| bare.frame.closes(round.thick));
+        own.closed = Some(closed);
+        Some((round, closed))
+    });
     // Whoever swims has a plan too, and nothing in their hands.
     for (side, (held, holds)) in own.held.iter_mut().zip(wrists.0).enumerate() {
         let is = |yes: bool| if yes { 1.0 } else { 0.0 };
         let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
         // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
-        let to = Hold { bound: is(holds.is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]), flat: is(matches!(manner, 5 | 6) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ..default() };
+        let to = Hold { bound: is(holds.is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: rounds[side].map_or(is(round || wrists.1[side]), |(_, c)| c.grip), wrap: rounds[side].map_or(0.0, |(_, c)| c.wrap), close: 0.6 * is(rounds[side].is_some()), flat: is(matches!(manner, 5 | 6) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ..default() };
         held.towards(to, 1.0 - (-10.0 * dt).exp());
     }
     let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(edge.map(|(at, way)| {
@@ -558,6 +567,14 @@ fn stand(
         }
         pose
     };
+    let mut pose = pose;
+    if manner == 0 {
+        for (arm, round) in rounds.iter().enumerate() {
+            if let Some((round, closed)) = round {
+                postures::rounds(&mut pose, rest, arm, (round.at, round.thumb), closed.at, own.held[arm].bound);
+            }
+        }
+    }
     let pose = own.blend.step(manner, pose, eye, dt);
     if let Some(bare) = &bare {
         let own = &mut *own;

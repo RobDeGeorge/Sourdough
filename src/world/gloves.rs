@@ -8,7 +8,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::in_hand::{Carried, Holds, Place, pieces};
-use super::loose::{Grasp, Hands, Loose};
+use super::loose::{Round, Grasp, Hands, Loose};
 use super::painted::Painted;
 use crate::world::layers::Layer;
 use crate::player::outside::Outside;
@@ -66,7 +66,7 @@ struct Cuff {
 /// Where the wrists of the hands are that hold something now, left and right, in the world; and whether it is one's own hand that
 /// closes round it, for there is no glove made for the thing.
 #[derive(Resource, Default)]
-pub(super) struct Wrists(pub [Option<Vec3>; 2], pub [bool; 2]);
+pub(super) struct Wrists(pub [Option<Vec3>; 2], pub [bool; 2], pub [Option<Round>; 2]);
 
 /// The end of a glove that its sleeve comes out of.
 fn cuff(glove: &Mesh, sleeve: &Mesh) -> Option<Vec3> {
@@ -261,7 +261,7 @@ fn show(
     }
     // No hand has been made for the glass yet: one's own is there, below it and behind it.
     if let Some((_, glass)) = things.iter().find(|(t, _)| t.name == super::hop::NAME && t.place == Place::Hand) {
-        *wrists = Wrists([wrists.0[0], Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075))], [false, true]);
+        *wrists = Wrists([wrists.0[0], Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075))], [false, true], [None; 2]);
     }
 }
 
@@ -278,7 +278,8 @@ fn lifts(
     }
     let Some((thing, grasp, at)) = hands.0.and_then(|h| things.get(h).ok()) else { return };
     let to = thing.wrists(at, grasp.copied().unwrap_or_default(), intent.look());
-    *wrists = Wrists(to, to.map(|w| w.is_some()));
+    let round = if switches.on("fingers_round") { thing.round(at, grasp.copied().unwrap_or_default(), intent.look()) } else { None };
+    *wrists = Wrists(to, to.map(|w| w.is_some()), [None, round]);
 }
 
 /// With arms of one's own the gloves need no sleeves.
