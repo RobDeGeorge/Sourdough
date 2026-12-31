@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use super::layers::Layer;
 use super::day::Now;
-use super::lights::{Heaven, turn_heaven, wheel_heaven};
+use super::lights::{Heaven, Heavens};
 use super::origin::Shifted;
 use super::pseudo_rand;
 use super::sky::Flash;
@@ -92,7 +92,7 @@ pub struct LightningPlugin;
 impl Plugin for LightningPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Storm>()
-            .add_systems(Update, (asks, strike, glare.after(turn_heaven).after(wheel_heaven)).chain().run_if(in_state(AppState::Playing)).run_if(resource_exists::<Now>).run_if(resource_exists::<CurrentArea>))
+            .add_systems(Update, (asks, strike, glare.after(Heavens)).chain().run_if(in_state(AppState::Playing)).run_if(resource_exists::<Now>).run_if(resource_exists::<CurrentArea>))
             .add_systems(PostUpdate, bolt_fades.before(SimulationLightSystems::UpdateDirectionalLightCascades))
             .add_systems(OnExit(AppState::Playing), |mut storm: ResMut<Storm>, mut flash: ResMut<Flash>| (storm.now, storm.lit, flash.strength) = (None, false, 0.0));
     }
