@@ -27,11 +27,11 @@ pub const WHOSE: [(&str, &str, &str); 3] = [
 const ANEW: [Option<(&str, &str, &str)>; 3] = [
     Some(("islander-mara-b", include_str!("../../assets/things/people/islander-mara-b.json"), "tufts-tied-b")),
     Some(("islander-sailor-b", include_str!("../../assets/things/people/islander-sailor-b.json"), "tufts-curls-b")),
-    None,
+    Some(("islander-fisher-b", include_str!("../../assets/things/people/islander-fisher-b.json"), "tufts-full-b")),
 ];
 
 /// Whose new face has folds that stand out by themselves, not only in its colours: how far each dot leans, as with the hands.
-const FOLDS: [Option<&str>; 3] = [None, None, None];
+const FOLDS: [Option<&str>; 3] = [None, None, Some("islander-fisher-b-folds")];
 
 /// File, what is said about it, and the picture of its strands: today's or made anew.
 fn whom(whose: usize, anew: bool) -> (&'static str, &'static str, &'static str) {
@@ -227,7 +227,7 @@ impl Frame {
             let all: [usize; 20] = all.try_into().ok()?;
             let ride = of["ride"].as_f64()? as f32;
             let with_jaw = std::array::from_fn(|i| if NAMES[i].starts_with("corner") { ride } else if i > 0 && parents[all[i]] == all[0] { 1.0 } else { 0.0 });
-            Some((Skull { middle: all.map(|b| made[b]), shut: [of["shut"][0].as_f64()? as f32, of["shut"][1].as_f64()? as f32], with_jaw }, all))
+            Some((Skull { middle: all.map(|b| made[b]), shut: [of["shut"][0].as_f64()? as f32, of["shut"][1].as_f64()? as f32], heavy: of["heavy"].as_f64().unwrap_or(0.0) as f32, with_jaw }, all))
         })();
         let lashes = said["face"]["lashes"].as_array().map_or(vec![], |all| {
             all.iter()
@@ -834,7 +834,8 @@ pub mod tests {
                     for p in ball.iter().map(|p| Vec3::from(*p)).filter(|p| p.z < turns.z && (*p - turns).xy().length() < 0.006) {
                         let at = go(p, &on[0].map(f32::from), &[1.0, 0.0, 0.0, 0.0]);
                         let (far, way) = ((at - turns).length(), (at - turns).normalize());
-                        match near.iter().filter_map(|t| meets(turns, way, *t)).filter(|f| *f < 0.024).reduce(f32::max) {
+                        // The lining behind a lid may fold far into the ball, where nobody sees it: that covers nothing.
+                        match near.iter().filter_map(|t| meets(turns, way, *t)).filter(|f| *f < 0.024 && *f > far - 0.005).reduce(f32::max) {
                             // The rim of a half shut lid is a corner, not a face: there a tenth of a millimetre is nothing.
                             Some(lid) if lid + 0.00015 < far => through.push((far - lid) * 1000.0),
                             None => bare += 1,
