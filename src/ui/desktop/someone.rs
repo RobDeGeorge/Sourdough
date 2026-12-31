@@ -51,8 +51,6 @@ const fn style(id: &'static str, says: &'static str) -> Style {
 
 pub const CUTS: [Style; 7] = [style("shaved", "Shaved"), style("crop", "Crop"), style("swept", "Swept"), style("curls", "Curls"), style("tied", "Tied"), style("long", "Long"), style("cap", "Cap")];
 pub const BEARDS: [Style; 4] = [style("none", "None"), style("stubble", "Stubble"), style("short", "Short"), style("full", "Full")];
-/// What the new page offers: the full one waits until it no longer looks stuck on, and is drawn as a short one there.
-pub const BEARDS_NOW: &[Style] = BEARDS.split_at(3).0;
 pub const TOPS: [Style; 4] = [style("gansey", "Sweater"), style("oilskin", "Raincoat"), style("shirt", "Shirt"), style("waistcoat", "Vest")];
 
 /// A head as it was modelled (blender/people), with the colours it was painted in: linear.
