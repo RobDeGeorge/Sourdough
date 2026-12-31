@@ -46,7 +46,7 @@ pub fn is_door(name: &str) -> bool {
 }
 
 #[derive(Component)]
-struct Door {
+pub(super) struct Door {
     shut: Quat,
     opens: f32,
     far: Vec3,
@@ -57,6 +57,16 @@ struct Door {
 }
 
 impl Door {
+    /// One set down by code, shut: how it stands then, how far it opens, in degrees, and its far edge from the hinge.
+    pub(super) fn hung(shut: Quat, opens: f32, far: Vec3) -> Self {
+        Self { shut, opens, far, porch: false, now: 0.0, wanted: false }
+    }
+
+    /// Open, or on its way: one sees through.
+    pub(super) fn ajar(&self) -> bool {
+        self.wanted || self.now > 0.0
+    }
+
     fn turned(&self, now: f32) -> Quat {
         // Slow to start and slow to stop.
         self.shut * Quat::from_rotation_y((self.opens * now * now * (3.0 - 2.0 * now)).to_radians())
