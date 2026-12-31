@@ -8,7 +8,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::in_hand::{Carried, Holds, Place, pieces};
-use super::loose::{Grasp, Hands, Loose};
+use super::loose::{Grasp, Hands, Loose, Round};
 use super::painted::Painted;
 use crate::world::layers::Layer;
 use crate::player::outside::Outside;
@@ -66,7 +66,7 @@ struct Cuff {
 /// Where the wrists of the hands are that hold something now, left and right, in the world; and whether it is one's own hand that
 /// closes round it, for there is no glove made for the thing.
 #[derive(Resource, Default)]
-pub(super) struct Wrists(pub [Option<Vec3>; 2], pub [bool; 2]);
+pub(super) struct Wrists(pub [Option<Vec3>; 2], pub [bool; 2], pub [Option<Round>; 2]);
 
 /// The end of a glove that its sleeve comes out of.
 fn cuff(glove: &Mesh, sleeve: &Mesh) -> Option<Vec3> {
@@ -224,7 +224,7 @@ fn beside(eye: &Transform, grip: &Transform, away: f32) -> Transform {
 }
 
 fn show(
-    time: Res<Time>,
+    (time, switches): (Res<Time>, Res<Switches>),
     camera: Single<&Transform, (With<PlayerCamera>, Without<Glove>)>,
     things: Query<(&Carried, &Transform), Without<Glove>>,
     mut hands: Query<(&ChildOf, &mut Glove, &mut Transform, &mut Visibility)>,
@@ -261,7 +261,9 @@ fn show(
     }
     // No hand has been made for the glass yet: one's own is there, below it and behind it.
     if let Some((_, glass)) = things.iter().find(|(t, _)| t.name == super::hop::NAME && t.place == Place::Hand) {
-        *wrists = Wrists([wrists.0[0], Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075))], [false, true]);
+        // It is a ball in a ring of brass: the hand closes round its middle.
+        let round = switches.on("fingers_round").then(|| Round { at: glass.translation, thumb: camera.rotation * Vec3::Y, thick: 0.040 });
+        *wrists = Wrists([wrists.0[0], Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075))], [false, true], [None, round]);
     }
 }
 
@@ -273,12 +275,13 @@ fn lifts(
     things: Query<(&Loose, Option<&Grasp>, &Transform)>,
     mut wrists: ResMut<Wrists>,
 ) {
-    if outside.off == 0.0 || !switches.on("arms_lift") || wrists.0 != [None; 2] {
+    if outside.off == 0.0 && !super::body::posed() || !switches.on("arms_lift") || wrists.0 != [None; 2] {
         return;
     }
     let Some((thing, grasp, at)) = hands.0.and_then(|h| things.get(h).ok()) else { return };
     let to = thing.wrists(at, grasp.copied().unwrap_or_default(), intent.look());
-    *wrists = Wrists(to, to.map(|w| w.is_some()));
+    let round = if switches.on("fingers_round") { thing.round(at, grasp.copied().unwrap_or_default(), intent.look()) } else { None };
+    *wrists = Wrists(to, to.map(|w| w.is_some()), [None, round]);
 }
 
 /// With arms of one's own the gloves need no sleeves.

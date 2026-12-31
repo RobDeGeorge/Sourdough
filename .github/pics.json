@@ -1,0 +1,17 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "12",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_OUTSIDE": "1.3,50,-5,0.1",
+  "MINDTIDE_OFF": "fingers_round"
+ },
+ "views": [
+  {
+   "name": "shake",
+   "route": "tests/routes/holds/shake.json"
+  }
+ ],
+ "as": "routes"
+}
