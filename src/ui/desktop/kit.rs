@@ -12,7 +12,7 @@ use bevy::asset::{AssetLoader, LoadContext, io::Reader};
 use bevy::prelude::*;
 use serde::Deserialize;
 
-use super::folk::{Person, before};
+use super::folk::{GROWN_ON, Person, before};
 
 /// Sliders that the base body has no list for: they weigh its ages, sexes and builds anew.
 #[cfg(test)]
@@ -67,6 +67,15 @@ struct Macros {
     muscle: f32,
     weight: f32,
     roots: [f32; 3],
+}
+
+/// The head whose shape a piece was made on.
+fn made_on<'a>(piece: &Follows, head: &'a str) -> &'a str {
+    match piece {
+        Follows::Hair(_) => before(head),
+        Follows::Own(_) => GROWN_ON,
+        _ => head,
+    }
 }
 
 impl Macros {
@@ -495,9 +504,10 @@ impl Kit {
     /// Ties every point to the skin nearest to it.
     /// Hair, hats and beards made for a head go over to the one that took its place: by as much as the two lie apart beneath them.
     fn carried(&self, points: &mut [Vec3], knots: &[Knot], to: &Follows) {
-        let Follows::Hair(head) = to else { return };
-        let (Some(was), Some(is)) = (self.heads.get(before(head)), self.heads.get(head)) else { return };
-        if before(head) == head {
+        let (Follows::Hair(head) | Follows::Own(head)) = to else { return };
+        let made = made_on(to, head);
+        let (Some(was), Some(is)) = (self.heads.get(made), self.heads.get(head)) else { return };
+        if made == head {
             return;
         }
         let mut by: Vec<Vec3> = is.points.iter().zip(&was.points).map(|(is, was)| *is - *was).collect();
@@ -510,7 +520,7 @@ impl Kit {
             Follows::Dress => (&self.dressed, &|_| true),
             Follows::Skin(head) | Follows::Hair(head) | Follows::Own(head) | Follows::Eye(head, _) => {
                 // Hair was made on the older head: it is tied to that one, and then `carried`.
-                let of = if matches!(to, Follows::Hair(_)) { before(head) } else { head };
+                let of = made_on(to, head);
                 let Some(head) = self.heads.get(of) else { return vec![] };
                 let ears = matches!(to, Follows::Hair(_) | Follows::Own(_));
                 (&head.points, if ears { &|q| !q.iter().any(|i| self.ears[*i as usize]) } else { &|_| true })
@@ -555,7 +565,7 @@ pub enum Follows {
     Skin(String),
     /// Hair, beard and cap: the skull and the cheeks, but not the ears.
     Hair(String),
-    /// Hair, beard and brows made on this very head: tied to it, each to the skin it grows from.
+    /// Hair, beard and brows made on `folk::GROWN_ON` and carried over to this head: tied, each to the skin it grows from.
     Own(String),
     /// Which of the two eyes in the file.
     Eye(String, usize),
@@ -923,6 +933,21 @@ mod tests {
             let follows = Follows::Skin(head.id.into());
             let knots = kit.tie(points, &follows);
             goes.moved(points, &knots, &follows).iter().zip(points).for_each(|(a, b)| assert!(a.distance(larger(*b) + neck) < 1e-5));
+        }
+    }
+
+    /// Hair is made on one head and worn by all: as far off the skin there as here.
+    #[test]
+    fn hair_carried_over_lies_as_it_did() {
+        let kit = kit();
+        let skin: Vec<usize> = (0..kit.heads[GROWN_ON].points.len()).filter(|i| kit.heads[GROWN_ON].points[*i].y > 1.72).step_by(40).collect();
+        for head in ["sailor2", "fisher2"] {
+            let follows = Follows::Own(head.into());
+            let mut hair: Vec<Vec3> = skin.iter().map(|i| kit.heads[GROWN_ON].points[*i]).collect();
+            let knots = kit.tie(&hair, &follows);
+            kit.carried(&mut hair, &knots, &follows);
+            let far = skin.iter().zip(&hair).map(|(i, p)| p.distance(kit.heads[head].points[*i])).fold(0.0, f32::max);
+            assert!(!skin.is_empty() && far < 0.006, "{head}: {far}");
         }
     }
 

@@ -20,7 +20,7 @@ use bevy::render::render_resource::TextureFormat;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::curtain::{QUIET, Waiting};
-use super::folk::{Person, before};
+use super::folk::{GROWN_ON, Person, anew, before};
 use super::flesh::{Grows, InSocket, SkinOf};
 use super::skin::{Layers, Painted, Wish, layers_of, paint, skin_tone, strands};
 use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
@@ -129,27 +129,24 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
     ("back", "Hair_Back", "lying-back", "streaks", 1.7),
 ];
 
-/// The same for the heads made anew, made on them: brows, that everybody has, a short cut and a short beard. What is not here they take from `PAINTED`.
+/// The same for the heads made anew, made on `GROWN_ON`: brows, that everybody has, a short cut and a short beard. What is not here they take from `PAINTED`.
 const OWN_HAIR: [(&str, &str, &str, &str, f32); 3] = [
     ("brows", "Brows", "own-brows", "own-hairs", 0.8),
     ("crop", "Hair", "own-crop", "own-hairs", 1.0),
     ("short", "Beard", "own-beard", "own-hairs", 1.0),
 ];
 
-/// Who of them has such hair yet. The others keep the older cuts, and a brow that is painted alone.
-const HAIR_OF_ITS_OWN: [&str; 1] = ["mara2"];
-
 /// Their locks are painted half as light as the dye, dark at the root: so much lighter are they drawn, or the hair would not be the colour chosen.
 const OWN_LIGHT: f32 = 1.55;
 
 /// Whether the hair on somebody's head was made on it: the scalp beneath is then as dark as its roots.
 pub(super) fn own_cut(who: &Person) -> bool {
-    HAIR_OF_ITS_OWN.iter().any(|h| *h == who.from) && OWN_HAIR.iter().any(|p| p.0 == who.cut)
+    anew(&who.from) && OWN_HAIR.iter().any(|p| p.0 == who.cut)
 }
 
 /// The painted hairs somebody has on their head, and whether they were made on it.
 fn grows(who: &Person) -> impl Iterator<Item = (&'static (&'static str, &'static str, &'static str, &'static str, f32), bool)> {
-    let new = HAIR_OF_ITS_OWN.iter().any(|h| *h == who.from);
+    let new = anew(&who.from);
     let has = |id: &str| id == who.cut || id == who.beard;
     let own = OWN_HAIR.iter().filter(move |p| new && (p.0 == "brows" || has(p.0))).map(|p| (p, true));
     own.chain(PAINTED.iter().filter(move |p| has(p.0) && !(new && OWN_HAIR.iter().any(|o| o.0 == p.0))).map(|p| (p, false))).collect::<Vec<_>>().into_iter()
@@ -184,7 +181,7 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     let hair = || Follows::Hair(who.from.clone());
     let own = format!("page/{}", before(&who.from));
     for ((_, called, file, ..), own_hair) in grows(who) {
-        let (file, follows) = if own_hair { (format!("page/{}-{file}", who.from), Follows::Own(who.from.clone())) } else { (format!("{own}-{file}"), hair()) };
+        let (file, follows) = if own_hair { (format!("page/{GROWN_ON}-{file}"), Follows::Own(who.from.clone())) } else { (format!("{own}-{file}"), hair()) };
         all.push(Piece { file, shape: 0, paint: 0, called, follows, dye: Dye::Hair, rough: None });
     }
     for (id, called) in GROWN.iter().filter(|(id, _)| *id == who.cut) {

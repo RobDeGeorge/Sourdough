@@ -22,6 +22,13 @@ pub fn real(switches: &crate::switches::Switches) {
     REAL_SKINS.store(switches.on("real_skins"), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The head our short hair, beard and brows were made on (`blender/people/kit`). All others made anew wear them too, carried over.
+pub const GROWN_ON: &str = "mara2";
+
+pub fn anew(head: &str) -> bool {
+    ANEW.iter().any(|(_, new)| *new == head)
+}
+
 /// The older head a new one takes the place of: hair and hats were made for that one.
 pub fn before(head: &str) -> &str {
     ANEW.iter().find(|(_, new)| *new == head).map_or(head, |(id, _)| id)
