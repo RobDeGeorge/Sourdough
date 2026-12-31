@@ -130,10 +130,12 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
 ];
 
 /// The same for the heads made anew, made on `GROWN_ON`: brows, that everybody has, a short cut and a short beard. What is not here they take from `PAINTED`.
-const OWN_HAIR: [(&str, &str, &str, &str, f32); 3] = [
+const OWN_HAIR: [(&str, &str, &str, &str, f32); 5] = [
     ("brows", "Brows", "own-brows", "own-hairs", 0.8),
     ("crop", "Hair", "own-crop", "own-hairs", 1.0),
+    ("bob", "Hair", "own-bob", "own-hairs", 1.0),
     ("short", "Beard", "own-beard", "own-hairs", 1.0),
+    ("full", "Beard", "own-full", "own-hairs", 1.0),
 ];
 
 /// Their locks are painted half as light as the dye, dark at the root: so much lighter are they drawn, or the hair would not be the colour chosen.
@@ -359,13 +361,17 @@ pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     let mut who = nameless(who);
     who.from = who.head().into();
     who.with = super::folk::drawn(&who.with).into();
+    // Made for the new heads only.
+    if who.cut == "bob" && !anew(&who.from) {
+        who.cut = "pony".into();
+    }
     let painted = |id: &str| lost && PAINTED.iter().any(|p| p.0 == id);
     if painted(&who.cut) {
         who.cut = "curls".into();
     }
     // There is no room under a hat: hair is seen as it is painted on the skin, and a ponytail hangs lower.
     if HATTED.iter().any(|h| h.0 == who.hat.is) {
-        who.cut = if who.cut.starts_with("pony") { "ponylow" } else { "shaved" }.into();
+        who.cut = if who.cut.starts_with("pony") || who.cut == "bob" { "ponylow" } else { "shaved" }.into();
     }
     if painted(&who.beard) {
         who.beard = "none".into();
@@ -877,7 +883,7 @@ mod tests {
 
     #[test]
     fn a_head_made_anew_wears_its_own_hair_and_the_older_hats() {
-        for (cut, beard, hat, many) in [("crop", "short", "no_hat", 3), ("pony", "none", "no_hat", 2), ("shaved", "none", "felt_hat", 2)] {
+        for (cut, beard, hat, many) in [("crop", "short", "no_hat", 3), ("bob", "full", "no_hat", 3), ("pony", "none", "no_hat", 2), ("shaved", "none", "felt_hat", 2)] {
             let who = Person { from: "mara2".into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
             let all = pieces(&who);
             assert_eq!(all.iter().filter(|p| matches!(p.follows, Follows::Own(_) | Follows::Hair(_))).count(), many, "{cut} {beard} {hat}");

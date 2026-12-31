@@ -80,11 +80,11 @@ const fn style(id: &'static str, says: &'static str) -> Style {
 }
 
 /// The cuts of this page: those of the page before it, and some that only this one has.
-pub const HAIR: [Style; 8] = [CUTS[0], CUTS[1], style("back", "Combed back"), CUTS[2], CUTS[3], style("loose", "Loose curls"), style("pony", "Ponytail"), CUTS[6]];
+pub const HAIR: [Style; 9] = [CUTS[0], CUTS[1], style("bob", "Chin length"), style("back", "Combed back"), CUTS[2], CUTS[3], style("loose", "Loose curls"), style("pony", "Ponytail"), CUTS[6]];
 
-/// Long hair, bob and bun are not good enough yet (they lie on the branch work/jr-hair-parked): whoever has one wears a ponytail.
+/// Long hair and bun are not good enough yet (they lie on the branch work/jr-hair-parked): whoever has one wears a ponytail.
 fn offered(cut: &str) -> &str {
-    if matches!(cut, "long" | "bob" | "tied") { "pony" } else { cut }
+    if matches!(cut, "long" | "tied") { "pony" } else { cut }
 }
 pub const LEGS: [Style; 2] = [style("work_trousers", "Work pants"), style("oilskin_trousers", "Rain pants")];
 pub const FEET: [Style; 2] = [style("sea_boots", "Rubber boots"), style("laced_boots", "Laced boots")];
@@ -180,7 +180,7 @@ impl Person {
             let far = |t: &Tone| (0..3).map(|k| (t[k] as i32 - to[k] as i32).pow(2)).sum::<i32>();
             (0..tones.len()).min_by_key(|i| far(&tones[*i])).unwrap_or(0)
         };
-        Someone { made: true, name: self.name.clone(), head: self.from.clone(), skin: near(&SKINS, self.skin), hair: near(&HAIRS, self.hair), cut: match self.cut.as_str() { "loose" => "curls", "back" => "swept", "pony" => "tied", cut => cut }.into(), beard: self.beard.clone(), top: self.top.is.clone() }.within()
+        Someone { made: true, name: self.name.clone(), head: self.from.clone(), skin: near(&SKINS, self.skin), hair: near(&HAIRS, self.hair), cut: match self.cut.as_str() { "loose" => "curls", "back" => "swept", "pony" => "tied", "bob" => "long", cut => cut }.into(), beard: self.beard.clone(), top: self.top.is.clone() }.within()
     }
 
     pub fn read(said: &Value) -> Self {
@@ -283,9 +283,9 @@ impl Person {
         let sum = who.skin.iter().map(|c| *c as u32).sum::<u32>();
         // The last three are white, grey and red: nobody young has the first two.
         who.hair = if old { MANES[of(throw(), 2) + 10] } else { MANES[of(throw(), if sum > 480 || throw() > 0.95 { 10 } else { 3 })] };
-        let cuts: &[&str] = if man(one) { &["crop", "crop", "crop", "back", "curls", "loose", "shaved", "cap"] } else { &["pony", "pony", "pony", "back", "loose", "curls", "crop", "cap"] };
+        let cuts: &[&str] = if man(one) { &["crop", "crop", "crop", "back", "curls", "loose", "shaved", "cap"] } else { &["pony", "pony", "bob", "bob", "back", "loose", "curls", "crop", "cap"] };
         who.cut = cuts[of(throw(), cuts.len())].into();
-        who.beard = if man(one) { ["none", "stubble", "stubble", "short"][of(throw(), 4)] } else { "none" }.into();
+        who.beard = if man(one) { ["none", "stubble", "stubble", "short", "full"][of(throw(), 5)] } else { "none" }.into();
         // Red hair and freckles, dark skin and dark eyes go together more often than not.
         who.eyes = Some(EYES[of(throw(), if sum < 400 { 3 } else { EYES.len() })]);
         let two = |t: f32| (t * 50.0).round() / 50.0;
@@ -429,7 +429,7 @@ mod tests {
 
     #[test]
     fn hair_that_waits_is_worn_as_a_ponytail() {
-        for cut in ["long", "bob", "tied"] {
+        for cut in ["long", "tied"] {
             assert_eq!(Person::read(&json!({ "face": { "from": "sailor" }, "hair": { "cut": cut } })).cut, "pony");
         }
         assert_eq!(Person::default().cut, "pony");
