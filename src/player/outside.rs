@@ -67,6 +67,13 @@ impl Outside {
     pub fn looks(&self, camera: &Transform) -> Quat {
         if self.off > 0.0 { self.look } else { camera.rotation }
     }
+
+    /// For a film from somewhere else altogether: where the head is. The eye is put back there before the next picture is thought
+    /// about, or nobody would be near the door they stand at.
+    #[cfg(feature = "autotest")]
+    pub fn lends(&mut self, camera: &Transform) -> Transform {
+        *self.head.get_or_insert(*camera)
+    }
 }
 
 pub struct OutsidePlugin;
