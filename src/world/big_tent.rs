@@ -161,8 +161,8 @@ impl Plugin for BigTentPlugin {
             .add_systems(PreUpdate, move_along)
             .add_systems(FixedUpdate, things_go_through.run_if(in_state(AppState::Playing)))
             .add_systems(Update, (set_up.run_if(resource_exists::<CurrentArea>), furnished, stays_seen))
-            // Before it is asked whether it is still within reach.
-            .add_systems(Update, comes_along.before(super::loose::reach_out).run_if(in_state(AppState::Playing)))
+            // As soon as the eye has gone through, and before it is asked whether the thing is still within reach: else it is let go.
+            .add_systems(Update, comes_along.after(CameraSystems).before(super::loose::reach_out).run_if(in_state(AppState::Playing)))
             .add_systems(PostUpdate, (
                 look.after(CameraSystems).before(TransformSystems::Propagate).before(CameraUpdateSystems),
                 whole_lens.after(CameraUpdateSystems).before(VisibilitySystems::UpdateFrusta).before(SimulationLightSystems::UpdateDirectionalLightCascades),
