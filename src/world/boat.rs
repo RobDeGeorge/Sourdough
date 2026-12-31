@@ -230,6 +230,9 @@ pub fn moor(commands: &mut Commands, object: Entity, at: Transform, bounds: Aabb
 /// of the surf in.
 const LID: f32 = 0.44;
 
+/// More than this over the still water is worth a line in the log.
+const HIGH: f32 = 0.9;
+
 /// How high the ground under bow, middle and stern holds her over still water, and how far it tips her bow up. Below 0 it
 /// does not touch her, and an end without ground is borne by the water: taken for a hole, it had her stand on her nose.
 fn lies(fore: f32, middle: f32, aft: f32, half: f32) -> (f32, f32) {
@@ -248,11 +251,16 @@ struct Keel {
 
 impl Keel {
     /// How far the ground under a place along her would lift the keel there, over still water at `rest`, and what ground that is.
-    /// Looked for from just above the keel, so a dock overhead is not a floor.
+    /// Looked for from just above the keel as she lies, so a dock overhead is not a floor. Only if that is under the ground already,
+    /// for one end of her is up a beach, from higher: the beams of a dock were in reach from there, and she climbed up on it.
     fn bed(&self, space: &SpatialQuery, filter: &SpatialQueryFilter, place: Vec3, way: Quat, rest: f32, along: f32) -> (f32, Option<Entity>) {
-        let above = 0.25 + self.aground.max(0.0);
-        let from = (place + way * Vec3::Z * along).with_y(rest + above + along.abs() * 0.3);
-        space.cast_ray(from, Dir3::NEG_Y, 4.0, true, filter).map_or((-3.0, None), |h| (from.y - h.distance - rest + self.draught, Some(h.entity)))
+        let above = self.aground.max(0.0);
+        let found = |over: f32, deep: f32| {
+            let from = (place + way * Vec3::Z * along).with_y(rest + above + over);
+            space.cast_ray(from, Dir3::NEG_Y, deep, true, filter).map(|h| (from.y - h.distance - rest + self.draught, Some(h.entity)))
+        };
+        // What stands higher than this beside her stops her: `row` feels for it.
+        found(0.08 + (-along * self.lie).max(0.0), 30.0).or_else(|| found(0.25 + along.abs() * 0.3, 4.0)).unwrap_or((-3.0, None))
     }
 
     /// A step of settling on whatever ground there is under her, and by what she is held up.
@@ -697,7 +705,7 @@ fn ride(
     aboard: Res<Aboard>,
     player: Single<(Entity, &mut Motion, &MoveMode)>,
     mut boats: Query<(Entity, &mut Boat, &mut Transform), Without<PlayerCamera>>,
-    (eyes, mut step): (Eyes, Local<u32>),
+    (eyes, mut step, names): (Eyes, Local<u32>, Query<&Name>),
 ) {
     let _watch = super::survey::watch("boat");
     let (me, mut player, mode) = player.into_inner();
@@ -707,6 +715,7 @@ fn ride(
         let seen = aboard.0 == Some(entity) || eyes.sees_rocking(at.translation, boat.half.z);
         let Some(dt) = rocks(seen, *step, n, tick) else { continue };
         let boat = &mut *boat;
+        let was = at.translation.y;
         // Whoever has just been sent elsewhere is not carried back to the seat,
         // though `climb` may not have noticed yet that they are gone.
         let mine = aboard.0 == Some(entity) && *mode == MoveMode::Row;
@@ -754,7 +763,13 @@ fn ride(
         // Nor is whoever stands in her: she took their feet for a sandbank and climbed up on them, higher and higher.
         let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
         let mut keel = Keel { half: z, draught: boat.draught, aground: boat.aground, lie: boat.lie };
-        keel.settle(&space, &filter, boat.place, way, rest, dt);
+        let under = keel.settle(&space, &filter, boat.place, way, rest, dt);
+        // Seen once a metre and more up in the air, and nobody knew by what (#421): then it says so.
+        let still = boat.place.y + sea.tide.height;
+        if was <= still + HIGH && at.translation.y > still + HIGH {
+            let what = under.map(|e| e.and_then(|e| names.get(e).ok()).map_or("nothing", |n| n.as_str()));
+            warn!("the boat is {:.2} m over the water at {:.1}: ground {:.2} by {what:?}, waves {:.2}, tide {:.2}, tipped {:.2} {:.2}", at.translation.y - still, boat.place, keel.aground, boat.lean.x, sea.tide.height, boat.lean.y, boat.lean.z);
+        }
         (boat.aground, boat.lie) = (keel.aground, keel.lie);
         at.rotation = way * Quat::from_euler(EulerRot::YXZ, (t * 0.19).sin() * 0.03 * slack, boat.lean.y * (1.0 - boat.lie.abs().min(0.1) * 9.0) + boat.lie, boat.lean.z + 0.10 * rested);
         if mine {
@@ -882,7 +897,7 @@ mod tests {
             };
             vec![shell(0.6, 0.88), shell(0.97, 1.05), shell(1.05, 1.21)]
         };
-        for tide in [-0.4, -0.2, 0.0, 0.1, 0.2, 0.3, 0.33] {
+        for tide in [-0.4, -0.2, 0.0, 0.1, 0.2, 0.3, 0.4, 0.5] {
             for z in [-1.8, -1.0, 0.0, 1.5, 6.0] {
                 let up = lifted(dock(), Vec3::new(0.0, 0.0, z), tide);
                 assert!(up <= 0.0, "tide {tide}, her middle {z} m under the dock: lifted {up} m");
