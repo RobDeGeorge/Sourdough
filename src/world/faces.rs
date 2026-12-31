@@ -253,6 +253,16 @@ impl Face {
         }
     }
 
+    /// In the middle of a blink, with the lids that far shut.
+    #[cfg(test)]
+    pub fn shut_by(&mut self, much: f32) {
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..24 {
+            self.blink = (low + high) * 0.5 * FALLS;
+            if self.lid() < much { low = self.blink / FALLS } else { high = self.blink / FALLS }
+        }
+    }
+
     /// How far shut the lids are, 0 to 1.
     fn lid(&self) -> f32 {
         let t = if self.blink < FALLS { self.blink / FALLS } else { 1.0 - ((self.blink - FALLS) / RISES).min(1.0) };
@@ -285,6 +295,9 @@ impl Face {
             let open = goes[LIDS[i]].1.x + up * if up < 0.0 { 0.70 } else { 0.55 };
             // Raised further, one sees its inside from below, and the lashes stand above that like a drawn line.
             goes[LIDS[i]].1.x = (open.min(0.11) + (skull.shut[i] - open.min(0.11)) * shut).max(skull.shut[i]);
+            // Under a shut lid the ball draws back a little, as a real one does: the bulge before the iris never comes through.
+            let t = ((shut - 0.7) / 0.3).clamp(0.0, 1.0);
+            goes[EYES[i]].0.z += 0.001 * t * t * (3.0 - 2.0 * t);
             goes[LOWS[i]].1.x = (goes[LOWS[i]].1.x + (up * if up < 0.0 { 0.28 } else { 0.10 }).clamp(-0.157, 0.052)) * (1.0 - shut);
         }
         let jaw = goes[JAW].1.x;

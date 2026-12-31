@@ -379,6 +379,10 @@ fn go_round(
 ) {
     let now = Instant::now();
     let took = now.duration_since(std::mem::replace(&mut rounds.last, now)).as_secs_f32() * 1000.0;
+    // With `MINDTIDE_LOADER=1` it looks about first, as for a player.
+    if crate::ready::hidden() {
+        return;
+    }
     let Some(spot) = rounds.spots.get(rounds.at) else {
         // Pictures still on their way would be lost.
         if !coming.is_empty() {
@@ -472,8 +476,20 @@ fn go_round(
         }
         if let Some([pos, target]) = spot.glide {
             let share = (at / long).clamp(0.0, 1.0);
-            let on = |from: [f32; 3], to: [f32; 3]| Vec3::from(from).lerp(to.into(), share).into();
+            // Towards somebody, if it says beside whom.
+            let one = spot.beside.as_ref().and_then(|who| folk.iter().find(|(one, _)| one.who == *who)).map(|(_, at)| *at);
+            let off = origin.here(IVec2::ZERO);
+            let on = |from: [f32; 3], to: [f32; 3]| {
+                let to = Vec3::from(from).lerp(to.into(), share);
+                one.map_or(to, |one| one.transform_point(to) - Vec3::new(off.x, 0.0, off.y)).into()
+            };
             ask.write(ToGame::Teleport { pos: on(spot.pos, pos), target: on(spot.target, target), walk: false });
+        }
+        if at > 0.0
+            && rounds.filmed == 0
+            && let Some((shows, much)) = spot.feels.clone()
+        {
+            ask.write(ToGame::Face { shows, much });
         }
         if let Some(after) = spot.chase {
             let (from, him) = rounds.chase.unwrap_or((spot.pos.into(), spot.target.into()));
