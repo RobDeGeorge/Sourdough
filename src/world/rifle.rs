@@ -18,6 +18,7 @@ use super::origin::Origin;
 use super::painted::Painted;
 use super::portal::{Portal, Way};
 use super::see_through::Portals;
+use super::shots::ragged;
 use super::swing::{Heft, Pose, SWORD, Sway};
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
@@ -95,6 +96,8 @@ struct Flash {
 #[derive(Component)]
 struct Mark {
     age: f32,
+    /// Metres: 0 for the rifle's small ones.
+    wide: f32,
     look: Handle<StandardMaterial>,
 }
 
@@ -103,6 +106,8 @@ struct Kit {
     rod: Handle<Mesh>,
     sheet: Handle<Mesh>,
     burnt: Handle<Image>,
+    /// What a fire leaves, and what still glows in it.
+    soot: [Handle<Image>; 2],
 }
 
 /// The dark round of the scope, over the whole picture.
@@ -138,6 +143,19 @@ fn round(size: u32, of: impl Fn(Vec2) -> (u8, f32)) -> Image {
         }
     }
     Image::new(Extent3d { width: size, height: size, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD)
+}
+
+/// Soot by a place from -1 to 1: torn like smoke, and never so thick that nothing is seen of what is under it.
+fn soot(p: Vec2) -> f32 {
+    let far = p.length() + 0.55 * (ragged(p * 2.1 + 31.0) - 0.5) + 0.30 * (ragged(p * 6.0 + 4.0) - 0.5);
+    let grain = 0.72 + 0.56 * (ragged(p * 11.0 + 13.0) - 0.25);
+    0.84 * (smooth(0.0, 1.0, (0.78 - far) / 0.62) * grain).min(1.0) * ((1.0 - p.length()) / 0.12).clamp(0.0, 1.0)
+}
+
+/// What still glows in it: a few pieces near the middle.
+fn embers(p: Vec2) -> f32 {
+    let far = p.length() + 0.6 * (ragged(p * 2.8 + 50.0) - 0.5);
+    ((0.52 - far) / 0.40).clamp(0.0, 1.0) * ((ragged(p * 12.0 + 70.0) - 0.42) / 0.22).clamp(0.0, 1.0)
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -212,7 +230,8 @@ fn set_up(
         let ragged = 0.07 * (turn * 5.0).sin() + 0.05 * (turn * 11.0 + 1.0).sin();
         (255, 1.0 - smooth(0.25, 0.92, p.length() + ragged))
     }));
-    commands.insert_resource(Kit { rod: meshes.add(Cylinder::new(1.0, 1.0)), sheet: meshes.add(Rectangle::new(1.0, 1.0)), burnt });
+    let soot = [images.add(round(128, |p| (255, soot(p)))), images.add(round(128, |p| ((embers(p) * 255.0) as u8, 1.0)))];
+    commands.insert_resource(Kit { rod: meshes.add(Cylinder::new(1.0, 1.0)), sheet: meshes.add(Rectangle::new(1.0, 1.0)), burnt, soot });
     // As high as the picture and as wide as high, with black on both sides.
     let black = || (Node { flex_grow: 1.0, height: percent(100), ..default() }, BackgroundColor(Color::BLACK));
     let scope = images.add(round(1024, glass));
@@ -334,7 +353,7 @@ fn wield(
                 forces.apply_linear_impulse_at_point(look * 7.0, to);
             } else if let Ok(kind) = kinds.get(body) {
                 if let Ok(normal) = Dir3::new(hit.normal) {
-                    mark(&mut commands, kit, &mut looks, &marks, (to, normal), 0.17, 0.0, (hit.entity, places.get(hit.entity).ok().filter(|_| !kind.is_static())));
+                    mark(&mut commands, kit, &mut looks, &marks, &places, (to, normal), 0.17, 0.0, (hit.entity, places.get(hit.entity).ok().filter(|_| !kind.is_static())));
                 }
             }
             break;
@@ -353,6 +372,8 @@ pub struct Brand {
 
 /// So old a wide one is when it comes: a metre of white-hot ground would be a lamp.
 const DULL: f32 = 4.0;
+/// Wider than this it is what a fire leaves.
+const LARGE: f32 = 0.5;
 
 fn brand(
     mut commands: Commands,
@@ -368,21 +389,27 @@ fn brand(
         let still = kinds.get(bodies.get(spot.on).map_or(spot.on, |c| c.body)).is_ok_and(|k| !k.is_dynamic());
         let Ok(normal) = Dir3::new(spot.normal) else { continue };
         if still {
-            mark(&mut commands, &kit, &mut looks, &marks, (spot.at, normal), spot.wide, DULL, (spot.on, places.get(spot.on).ok().filter(|_| kinds.get(spot.on).is_ok_and(|k| !k.is_static()))));
+            mark(&mut commands, &kit, &mut looks, &marks, &places, (spot.at, normal), spot.wide, DULL, (spot.on, places.get(spot.on).ok().filter(|_| kinds.get(spot.on).is_ok_and(|k| !k.is_static()))));
         }
     }
 }
 
 /// A burnt spot; the oldest makes room for it. On something that moves, whose place is given, it goes along.
 #[allow(clippy::too_many_arguments)]
-fn mark(commands: &mut Commands, kit: &Kit, looks: &mut Assets<StandardMaterial>, marks: &Query<(Entity, &Mark)>, (at, normal): (Vec3, Dir3), wide: f32, age: f32, (on, moves): (Entity, Option<&GlobalTransform>)) {
+fn mark(commands: &mut Commands, kit: &Kit, looks: &mut Assets<StandardMaterial>, marks: &Query<(Entity, &Mark)>, places: &Query<&GlobalTransform>, (at, normal): (Vec3, Dir3), wide: f32, age: f32, (on, moves): (Entity, Option<&GlobalTransform>)) {
     if marks.iter().len() >= MARKS && let Some((oldest, _)) = marks.iter().max_by(|a, b| a.1.age.total_cmp(&b.1.age)) {
         commands.entity(oldest).try_despawn();
     }
+    let fire = wide > LARGE;
+    // Where it has burnt already it burns anew: one over the other they would be a black hole.
+    for (old, _) in marks.iter().filter(|(e, m)| fire && m.wide > LARGE && places.get(*e).is_ok_and(|p| p.translation().distance(at) < 0.35 * wide)) {
+        commands.entity(old).try_despawn();
+    }
+    let [dark, hot] = if fire { &kit.soot } else { &[kit.burnt.clone(), kit.burnt.clone()] };
     let look = looks.add(StandardMaterial {
         base_color: Color::linear_rgba(0.004, 0.003, 0.003, 0.9),
-        base_color_texture: Some(kit.burnt.clone()),
-        emissive_texture: Some(kit.burnt.clone()),
+        base_color_texture: Some(dark.clone()),
+        emissive_texture: Some(hot.clone()),
         emissive_exposure_weight: 1.0,
         alpha_mode: AlphaMode::Blend,
         perceptual_roughness: 1.0,
@@ -391,7 +418,10 @@ fn mark(commands: &mut Commands, kit: &Kit, looks: &mut Assets<StandardMaterial>
     });
     // A wide one lies higher, or the ground comes through it where it is not flat.
     let flat = Transform::from_translation(at + normal * (0.012 + 0.02 * wide)).looking_to(-normal, normal.any_orthonormal_vector()).with_scale(Vec3::splat(wide));
-    let mark = ((InArea, Layer::Things), Mark { age, look: look.clone() }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(look), NotShadowCaster);
+    // Each lies another way round.
+    let turn = if fire { (at.x * 7.3 + at.y * 3.1 + at.z * 5.7).rem_euclid(1.0) * std::f32::consts::TAU } else { 0.0 };
+    let flat = flat * Transform::from_rotation(Quat::from_rotation_z(turn));
+    let mark = ((InArea, Layer::Things), Mark { age, wide: if fire { wide } else { 0.0 }, look: look.clone() }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(look), NotShadowCaster);
     match moves {
         // On the ship it flies along.
         Some(place) => _ = commands.spawn((mark, GlobalTransform::from(flat).reparented_to(place), ChildOf(on))),
@@ -508,6 +538,20 @@ mod tests {
         let (hot, warm, cold) = (cools(0.0), cools(3.5), cools(GLOWS));
         assert!(hot.green / hot.red > 2.0 * warm.green / warm.red);
         assert!(hot.red > 5.0 * warm.red && warm.red > 0.0 && cold.red == 0.0);
+    }
+
+    #[test]
+    fn what_a_fire_leaves_is_torn_and_hides_not_all() {
+        let all: Vec<Vec2> = (0..1600).map(|i| Vec2::new((i % 40) as f32 + 0.5, (i / 40) as f32 + 0.5) / 20.0 - 1.0).collect();
+        assert!(all.iter().all(|p| soot(*p) <= 0.85), "something of what is under it is always seen");
+        let middle: Vec<f32> = all.iter().filter(|p| p.length() < 0.3).map(|p| soot(*p)).collect();
+        assert!(middle.iter().sum::<f32>() / middle.len() as f32 > 0.5, "but it is dark");
+        let round: Vec<f32> = (0..64).map(|k| Vec2::from_angle(k as f32 / 64.0 * std::f32::consts::TAU)).map(|way| (0..50).rev().map(|i| i as f32 / 50.0).find(|r| soot(way * *r) > 0.12).unwrap_or(0.0)).collect();
+        let (least, most) = (round.iter().copied().fold(1.0, f32::min), round.iter().copied().fold(0.0, f32::max));
+        assert!(most - least > 0.25, "its border is torn: {least} to {most}");
+        assert!((0..64).all(|k| soot(Vec2::from_angle(k as f32)) < 1e-4));
+        let glows = all.iter().filter(|p| embers(**p) > 0.3).count() as f32 / all.len() as f32;
+        assert!((0.01..0.15).contains(&glows), "{glows} of it glows");
     }
 
     #[test]
