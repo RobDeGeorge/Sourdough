@@ -49,6 +49,40 @@ fn every_shader_can_be_read() {
     assert!(faults.is_empty(), "{}", faults.join("\n\n"));
 }
 
+/// What these files take from each other and is not there: `import super::air::{sky_at, ...}`. The test above stops at the first
+/// thing that is missing, and if that is one of the engine's it says nothing of ours; which comes first is chance.
+fn not_there(files: &[(String, String)]) -> Vec<String> {
+    let mut missing = vec![];
+    for (name, text) in files {
+        for (from, what) in text.split("import super::").skip(1).filter_map(|rest| rest.split(';').next()?.split_once("::")) {
+            let Some((_, theirs)) = files.iter().find(|(file, _)| file.strip_suffix(".wesl") == Some(from.trim())) else {
+                missing.push(format!("{name}: no file {from}"));
+                continue;
+            };
+            for one in what.trim_matches(['{', '}', ' ', '\n']).split(',').filter_map(|w| w.split_whitespace().next()) {
+                let named = |line: &str| {
+                    let words: Vec<&str> = line.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| !w.is_empty()).collect();
+                    words.iter().position(|w| ["fn", "const", "struct", "var", "alias", "override"].contains(w)).is_some_and(|i| words[i + 1..].iter().take(4).any(|w| *w == one))
+                };
+                if !theirs.lines().filter(|l| !l.starts_with([' ', '/'])).any(named) {
+                    missing.push(format!("{name}: {from} has no {one}"));
+                }
+            }
+        }
+    }
+    missing
+}
+
+#[test]
+fn what_a_shader_takes_from_another_is_there() {
+    let mut files = ours();
+    assert!(files.iter().filter(|(_, text)| text.contains("import super::")).count() > 5);
+    assert_eq!(not_there(&files), Vec::<String>::new());
+    let air = files.iter_mut().find(|(name, _)| name == "air.wesl").unwrap();
+    air.1 = air.1.replace("fn in_hall(", "fn in_the_hall(");
+    assert!(not_there(&files).contains(&"ice.wesl: air has no in_hall".to_string()));
+}
+
 /// Or the test above would say nothing, whatever happened to a shader.
 #[test]
 fn a_lost_brace_is_found_in_every_shader() {
