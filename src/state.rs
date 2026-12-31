@@ -59,7 +59,7 @@ pub struct Hop {
 
 impl Default for Hop {
     fn default() -> Self {
-        Self { keeps: 1.0, returns: false }
+        Self { keeps: 1.0, returns: true }
     }
 }
 
