@@ -8,6 +8,7 @@ use bevy::gltf::{Gltf, GltfMesh, GltfNode};
 use bevy::prelude::*;
 
 use super::course_time;
+use super::course_lap;
 use super::origin::Origin;
 use super::painted::Painted;
 use super::yard;
@@ -145,7 +146,7 @@ pub fn hardest_landing() -> f32 {
         let far = [from.from, from.to].iter().map(|p| p.xz().distance(to.xz())).fold(f32::MAX, f32::min);
         if far < RUN * time + 2.0 { (2.0 * FALLS * down).sqrt() } else { 0.0 }
     };
-    feet.flat_map(|to| BITS.iter().map(move |from| lands(from, to))).fold(0.0, f32::max)
+    feet.flat_map(|to| BITS.iter().map(move |from| lands(from, to))).fold(course_lap::hardest_landing(), f32::max)
 }
 
 pub struct CoursePlugin;
@@ -182,8 +183,19 @@ fn set_up(
     commands.remove_resource::<Model>();
     let off = origin.here(IVec2::ZERO);
     let whole = commands.spawn(((InArea, Layer::Things), Name::new("Course"), Switch::new("course"), Transform::from_xyz(off.x, 0.0, off.y), Visibility::default())).id();
+    // The bell of the lap hangs beside the start and not at the foot of the slope.
+    let lap = switches.on("course_lap");
+    let home = |name: &str| (lap && matches!(name, "Course_Bell_Post" | "Course_Bell")).then(|| {
+        let turn = Quat::from_rotation_arc(Vec3::X, course_lap::HOME.way());
+        let off = if name == "Course_Bell" { BELL } else { Vec3::ZERO };
+        Transform::from_translation(course_lap::BELL + turn * off).with_rotation(turn)
+    });
+    let track = course_time::Track::new(lap);
     for bit in &BITS {
-        let (solid, place) = bit.made();
+        let (solid, mut place) = bit.made();
+        if let Some(foot) = home(bit.name) {
+            place.translation += foot.translation - bit.from;
+        }
         commands.spawn((Name::new(bit.name), place, RigidBody::Static, solid, ChildOf(whole)));
     }
     let paints = yard::paints(MODEL, gltf, &assets, &plain, &mut painted, &area);
@@ -191,7 +203,7 @@ fn set_up(
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
         if &*node.name == "Course_Board" {
             // One frame for each of the two boards, if there is a clock.
-            for place in course_time::frames(Quat::from_rotation_y(TURN)).into_iter().filter(|_| switches.on("course_time")) {
+            for place in course_time::frames(&track).into_iter().filter(|_| switches.on("course_time")) {
                 for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
                     let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
                     commands.spawn((Name::new("Course_Board"), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), place, VisibilityRange::abrupt(0.0, SMALL), ChildOf(whole)));
@@ -199,7 +211,7 @@ fn set_up(
             }
             continue;
         }
-        let Some(place) = stands(&node.name) else {
+        let Some(place) = home(&node.name).or_else(|| stands(&node.name)) else {
             warn!("course: nobody knows where {} stands", node.name);
             continue;
         };
@@ -216,9 +228,10 @@ fn set_up(
         count += 1;
     }
     if switches.on("course_time") {
-        course_time::stand(&mut commands, whole, &area, &mut meshes, &mut plain, &mut painted, &mut images);
+        course_time::stand(&mut commands, track, whole, &area, &mut meshes, &mut plain, &mut painted, &mut images);
     }
-    info!("course: {} solid shapes, {count} pieces of the model", BITS.len());
+    let more = if lap { course_lap::stand(&mut commands, whole, &area, &mut meshes, &mut painted) } else { 0 };
+    info!("course: {} solid shapes, {count} pieces of the model, {more} of the lap", BITS.len());
 }
 
 #[cfg(test)]

@@ -38,11 +38,20 @@ pub struct Soles(pub Vec<Vec4>);
 #[derive(Resource, Default)]
 pub struct Treads(pub Vec<Vec4>);
 
+/// Rods that lie on the ground or just above it, as the Skimmer's skids do: `skimmer_model.rs`.
+#[derive(Resource, Default)]
+pub struct Rods(pub Vec<[Vec4; 2]>);
+
+/// A rod from here to there, so thick. It takes two places; the shader knows it by the hundred on top (`beside_things`).
+pub fn rod(from: Vec3, to: Vec3, round: f32) -> [Vec4; 2] {
+    [from.extend(100.0 + round), to.extend(round)]
+}
+
 pub struct ContactPlugin;
 
 impl Plugin for ContactPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Lumps>().init_resource::<Soles>().init_resource::<Treads>().add_plugins(ExtractResourcePlugin::<Lumps>::default()).add_systems(Update, touch.in_set(crate::state::Playing));
+        app.init_resource::<Lumps>().init_resource::<Soles>().init_resource::<Treads>().init_resource::<Rods>().add_plugins(ExtractResourcePlugin::<Lumps>::default()).add_systems(Update, touch.in_set(crate::state::Playing));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, write.in_set(RenderSystems::PrepareResources).run_if(resource_exists::<Lumps>));
         }
@@ -52,7 +61,7 @@ impl Plugin for ContactPlugin {
 fn touch(
     eye: Single<&Transform, With<PlayerCamera>>,
     things: Query<(&Transform, &Loose), (With<RigidBody>, Without<Boat>)>,
-    (crabs, soles, treads): (Res<Whereabouts>, Res<Soles>, Res<Treads>),
+    (crabs, soles, treads, rods): (Res<Whereabouts>, Res<Soles>, Res<Treads>, Res<Rods>),
     mut lumps: ResMut<Lumps>,
 ) {
     let mut found: Vec<(f32, Vec4)> = things
@@ -75,7 +84,8 @@ fn touch(
     });
     // A robot's feet first: where much lies about, nothing would be left for them. And nothing without a size, for there the
     // shader stops looking.
-    let all = treads.0.iter().copied().chain(found.into_iter().map(|f| f.1)).chain(soles.0.iter().copied()).chain(near).filter(|l| l.w > 0.0);
+    // Rods come first of all, or one might lose its other end.
+    let all = rods.0.iter().flatten().copied().chain(treads.0.iter().copied()).chain(found.into_iter().map(|f| f.1)).chain(soles.0.iter().copied()).chain(near).filter(|l| l.w > 0.0);
     let mut now = [Vec4::ZERO; NEAR];
     for (slot, lump) in now.iter_mut().zip(all) {
         *slot = lump;

@@ -12,7 +12,6 @@ use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::marker::PhantomData;
-use std::sync::OnceLock;
 
 use crate::messages::{ToGame, ToUi};
 use crate::recipes::{RecipeFile, RecipeHandles, Recipes};
@@ -27,7 +26,7 @@ const ISLAND: &str = "island_cove";
 pub const FIRST_SPAWN: &str = "start";
 /// Shaders that others import. Nothing is drawn before these are here: a shader
 /// that cannot find its import complains, and what it paints comes late.
-const SHARED_SHADERS: [&str; 6] = ["shaders/air.wesl", "shaders/bed.wesl", "shaders/cloud.wesl", "shaders/metal.wesl", "shaders/sea_life.wesl", "shaders/skin.wesl"];
+const SHARED_SHADERS: [&str; 7] = ["shaders/air.wesl", "shaders/bed.wesl", "shaders/cloud.wesl", "shaders/hair.wesl", "shaders/metal.wesl", "shaders/sea_life.wesl", "shaders/skin.wesl"];
 
 /// `area.json`: what the place is called and how it feels.
 #[derive(Asset, TypePath, Debug, Clone, Deserialize)]
@@ -288,9 +287,6 @@ pub struct Layout {
     /// How far each lamp's light gets, every way: blender/lib/reach.py.
     #[serde(default)]
     pub reach: String,
-    /// `Layout::lowest`, once it was asked for.
-    #[serde(skip)]
-    lowest: OnceLock<Vec<f32>>,
 }
 
 /// A plain shape to be solid as, instead of what is drawn.
@@ -309,26 +305,6 @@ impl Shell {
 }
 
 impl Layout {
-    /// How far the light of a lamp gets in each `direction`, in metres; the first lamps are the beacons.
-    pub fn reach_of(&self, lamp: usize) -> Vec<f32> {
-        let bytes = unpack_base64(&self.reach);
-        let its = bytes.chunks_exact(LAMP_SIDE * LAMP_SIDE * 2).nth(lamp).unwrap_or_default();
-        its.chunks_exact(2).map(|two| u16::from_be_bytes([two[0], two[1]]) as f32 / 65535.0 * FARTHEST).collect()
-    }
-
-    /// How far down the light of each beacon gets, in metres below it, before something stands in it or it ends. With what
-    /// `reaches` in painted.wesl allows: on slanted ground a quarter of the way more, and the next direction's light.
-    pub fn lowest(&self) -> &[f32] {
-        self.lowest.get_or_init(|| {
-            let deep = |lamp| {
-                let ways = self.reach_of(lamp).into_iter().enumerate();
-                ways.map(|(k, far)| (far * 1.3 + 0.2).min(BEACON_REACH) * (0.05 - direction(k).y)).fold(0.0, f32::max)
-            };
-            // Without the table nothing is known: then it may get anywhere.
-            (0..self.beacons.len()).map(|lamp| if self.reach.is_empty() { f32::MAX } else { deep(lamp) }).collect()
-        })
-    }
-
     /// The pieces this object is solid as, if that is not what is drawn.
     pub fn shell_of(&self, name: &str) -> Option<&[Shell]> {
         self.shells.get(self.solid_as.get(name)?).map(Vec::as_slice)
@@ -485,23 +461,6 @@ pub struct CurrentArea {
     pub lamp_map: Handle<Image>,
 }
 
-/// How far the great lamp lights things, in metres.
-pub const BEACON_REACH: f32 = 36.0;
-
-/// Metres that a full 16 bits of the lamps' map stand for: `FARTHEST` in reach.py.
-pub const FARTHEST: f32 = 40.0;
-
-/// Which way direction `k` of a lamp's square goes: `directions` in reach.py.
-pub fn direction(k: usize) -> Vec3 {
-    let side = LAMP_SIDE as f32;
-    let a = ((k % LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
-    let b = ((k / LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
-    let down = 1.0 - a.abs() - b.abs();
-    let sign = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
-    let (x, z) = if down < 0.0 { ((1.0 - b.abs()) * sign(a), (1.0 - a.abs()) * sign(b)) } else { (a, b) };
-    Vec3::new(x, -down, z).normalize()
-}
-
 /// Directions to a side of one lamp's square, and squares to a row.
 pub const LAMP_SIDE: usize = 96;
 pub const LAMPS_WIDE: usize = 4;
@@ -601,6 +560,9 @@ mod tests {
         assert_eq!(arrives("far_shore", true, fits), "far_shore");
         assert_eq!((arrives("workshop", true, fits), arrives("workshop", false, fits)), ("island_cove", "twinmoon_cove"), "it is gone");
         assert_eq!(arrives("island_cove", false, fits), "island_cove", "asked for by its own name");
+        assert!(other_land("island_cove", "twinmoon_cove", true), "a measurement stops");
+        assert!(!other_land("island_cove", "twinmoon_cove", false), "a player still gets in");
+        assert!(!other_land("island_cove", "island_cove", true) && !other_land("twinmoon_cove", "twinmoon_cove", true));
         for (area, island) in [("twinmoon_cove", true), ("island_cove", false)] {
             assert_eq!(arrives(area, island, || Err("no".into())), "twinmoon_cove");
         }
@@ -784,6 +746,13 @@ fn arrives(area: &str, island: bool, fits: impl Fn() -> Result<(), String>) -> &
     ISLAND
 }
 
+/// Whether a run that nobody watches would draw or measure the cove though it asked for the island by name. It said so in one line
+/// of its log, and three times in two days a number was believed that came from there.
+#[cfg(not(target_arch = "wasm32"))]
+fn other_land(asked: &str, got: &str, unattended: bool) -> bool {
+    unattended && asked == ISLAND && got != ISLAND
+}
+
 fn request_area(
     mut commands: Commands,
     assets: Res<AssetServer>,
@@ -794,6 +763,10 @@ fn request_area(
     #[cfg(not(target_arch = "wasm32"))]
     {
         let area = arrives(&to.area, switches.on("island"), || island_fits(&crate::switches::assets_folder().join("areas"))).to_string();
+        if other_land(&to.area, &area, crate::ui::unattended()) {
+            error!("{} was asked for and is not here (scripts/made.py put <folder> <commit>): no pictures or speeds of other land", to.area);
+            std::process::exit(3);
+        }
         to.area = area;
     }
     ui.write(ToUi::Arriving { area: to.area.clone() });
