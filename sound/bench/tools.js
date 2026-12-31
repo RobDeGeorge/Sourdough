@@ -7,12 +7,15 @@ import { fileName, piled } from './web/bench.js';
 import { KINDS as LUCK, invent } from './web/random.js';
 import { tempoOf } from './web/tempo.js';
 import { drawing } from './png.js';
+import { heard } from './songs.js';
 import { core } from './store.js';
 
 export const INSTRUCTIONS = `The sound bench of the Sourdough game engine: a synthesizer that you and the owner turn the knobs of together. The owner has the same bench open in a browser and sees and hears every change; what they turn, you see with look_at_bench.
 
 How a sound is built: up to 6 layers, mixed. Each layer has a source (N.kind: tone, noise, fm, struck, sparks, print, wave, plaits, sample; wave glides through a table (N.table, N.place) and warps it (N.warp, N.warp_by) with up to 16 voices (N.voices, N.detune, N.fan, N.spread): route something to N.place, and use the ladder filter with some N.heat; tone and wave wander out of tune by themselves with N.drift, and glide slides from note to note, as old synthesizers do; plaits has 24 engines of its own, chosen with N.engine and shaped with N.harmonics, N.timbre and N.morph), a note with a bend, a shape in time (attack, stay, decay, sustain, release), a filter that can slide, and grit (drive, ring mod, pipe). The whole then goes through eq, crush, swirl, phaser, chorus, echo, depth, room, bands (a compressor on three bands) and out. Up to 8 other whole sounds can lie on top of it, each with its own layers and effects: stack_sounds; on a sound that goes on they can come again and again by chance, from all round, which is how an ambience is made. Knobs are called "3.cutoff" or "room.size"; list_knobs explains them.
 Routes let something move a knob by itself: lfo1-3 (draw_wobble gives them any shape), env1 and env2 (attack, decay, sustain, release), sweep (once per play), chance (different at each play), touch (how hard it is played, 0 to 1: open a filter with it), or an input. Inputs are what the game turns while it plays (power, charge, speed), 0 to 1. "by" is a share of the knob's whole turn.
+
+Songs are notes for saved sounds: list_songs, read_song, save_song, listen_to_song. A step is a sixteenth, 16 to a bar; a note is [step, semitones from the sound's own note, loudness 0 to 1, steps it lasts, {knobs}]. A track with "ducks": {"long": 0.15} makes those with "under" 0 to 1 give way. For the game a song can have moods: "moods": [{"name": "danger", "at": 0, "rise": 2}], and a track "moods": {"danger": [0.3, 0.6]} is silent under 0.3 and all there from 0.6; [0.6, 0.3] leaves instead. All tracks run on in time, so whatever comes in is on the beat. "round": true runs the end into the beginning. Check each mood with listen_to_song.
 
 Whole recordings (a voice, a loop, a song) go into songs: add_recording makes one follow a song's tempo at its own pitch. N.stretch makes any recorded take longer or shorter, for ambiences up to ten times.
 
@@ -47,6 +50,8 @@ export function tools({ bench, store, tell, pages, near = false }) {
   };
   const report = (o, title) => { const a = hear(o), m = measure(a); return [text({ ...(title && { done: title }), sound: bench.sound.name, heard: brief(m) }), image(m)]; };
   const stay = () => { if (bench.state().changed && bench.file == null && Object.keys(bench.sound.knobs).length) return ' What was on the bench before was not saved: undo brings it back.'; return bench.state().changed ? ` "${bench.sound.name}" had changes that were not saved: undo brings them back.` : ''; };
+
+  const song = file => { const s = store.songs().find(s => s.file === file); if (!s) throw new Error(`there is no song "${file}"`); return s.song; };
 
   return {
     look_at_bench: [obj({}), 'What is on the bench now: the whole sound, whether it is saved, and what was changed lately and by whom.', () => {
@@ -115,6 +120,19 @@ export function tools({ bench, store, tell, pages, near = false }) {
       const a = store.recordingFile(near ? path : store.inReferences(path)), g = tempoOf(a), file = store.addRecording(a, { name: name || path.split(/[\\/]/).pop().replace(/\.[^.]*$/, ''), bpm: bpm ?? g.bpm, first: first ?? (bpm == null || Math.abs(bpm - g.bpm) < 0.1 ? g.first : 0), way });
       tell({ type: 'sounds' });
       return [text({ file, seconds: +(a.left.length / a.rate).toFixed(2), guessed: g, used: { bpm: bpm ?? g.bpm } })];
+    }],
+    list_songs: [obj({}), 'All songs, with what each is, its moods and its sounds.', () => [text(store.songs().map(({ file, song: s }) => ({ file, name: s.name, about: s.about, bpm: s.bpm, bars: s.bars, ...(s.moods && { moods: s.moods.map(m => m.name) }), sounds: s.tracks.map(t => t.sound) })))], true],
+    read_song: [obj({ file: str('From list_songs') }, ['file']), 'A whole song, notes and all.', ({ file }) => [text(JSON.stringify(song(file)))], true],
+    save_song: [obj({ song: { type: 'object', description: 'name, about, bpm, bars, tracks: [{sound, level (dB), under, ducks, moods, notes}], and if need be push, ride [[bar, how loud]], polish [lows, highs] in dB, round, moods' }, file: str('File name, small letters and _; made from the name if not said'), over: yes('Yes to write over another song of that name') }, ['song']), 'Writes a song to sound/bench/songs. The owner sees it in the list at once and can open it in Score.', ({ song: s, file, over }) => {
+      file = file || fileName(s.name ?? '');
+      if (!Array.isArray(s.tracks) || !s.tracks.every(t => Array.isArray(t?.notes))) throw new Error('a song has tracks, and each of them notes');
+      if (store.hasSong(file) && !over) throw new Error(`there is a song "${file}" already: choose another name, or say over`);
+      const at = store.writeSong(file, s); tell({ type: 'songs' }); return [text(`Saved: ${at}`)];
+    }],
+    listen_to_song: [obj({ file: str('From list_songs'), story: { type: 'array', description: 'How moods are turned while it plays: [[bar, {"danger": 0.8}], ...]; bars count from 0', items: { type: 'array' } }, from: num('First bar, from 0'), to: num('Up to this bar'), wav: yes('Writes a WAV file too') }, ['file']), 'Works a song out and measures it, four bars at a time: loudness, lows, highs, and the peak of every track, loudest first. A track that is missing there is not heard.', ({ file, story, from = 0, to, wav }) => {
+      const s = song(file), first = Math.max(0, Math.min(s.bars - 1, Math.floor(from)));
+      const { parts, ...a } = heard(core, s, Object.fromEntries(s.tracks.map(t => [t.sound, store.read(t.sound)])), { story: story ?? [], from: first, to: Math.max(first + 1, Math.floor(to ?? s.bars)), keep: !!wav });
+      return [text({ song: s.name, parts, ...(wav && { written: store.writeWav(file, a) }) })];
     }],
     which_knobs_matter: [obj({}), 'The knobs that do something in this sound as it is, and where they stand.', () => [text(Object.fromEntries(worth(core, bench.sound).map(id => [id, core.value(bench.sound, id)])))], true],
   };

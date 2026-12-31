@@ -12,7 +12,7 @@ const typed = t => t?.matches?.('input:not([type=range]),textarea,select');
 
 export class Score {
   on = false; playing = false; at = 0; cur = 0; view = 'roll'; snap = 1; span = 2; top = 19; last = 2; round = true; click = false; armed = false;
-  mute = new Set(); solo = new Set(); picked = new Set(); past = []; future = []; held = new Map(); turn = 0; #dirty = true; #sent = null;
+  feel = {}; mute = new Set(); solo = new Set(); picked = new Set(); past = []; future = []; held = new Map(); turn = 0; #dirty = true; #sent = null;
   /** `sel`: which bars are chosen, and on which tracks. */
   sel = { t0: 0, t1: 1, b0: 0, b1: 2 };
 
@@ -49,6 +49,37 @@ export class Score {
     for (const o of t.notes) if (o[4]?.hold == null) o[4] = { ...o[4], hold: +this.core.value(this.soundOf(t), 'hold').toFixed(4) };
     n[4] = { ...n[4], hold: +clamp(long * this.step, 0.01, 10).toFixed(4) };
   }
+  /** Where a mood stands while you listen: only here, not in the file. */
+  feels(m) { return this.feel[m.name] ?? m.at ?? 0; }
+  /** Moods: what the game turns while the song plays. */
+  addMood() {
+    const all = this.song.moods ?? []; if (all.length >= 4) return this.toast('Four moods are as many as a song has.');
+    const name = ['danger', 'speed', 'night', 'joy'].find(n => !all.some(m => m.name === n)) ?? `mood ${all.length + 1}`;
+    this.edit(() => { this.song.moods = [...all, { name, at: 0 }]; }); this.panel();
+    this.toast(`Now choose a track and say below when it comes in with “${name}”. The slider above plays it.`);
+  }
+  #moods() {
+    const { el, song } = this, all = song.moods ?? [], b = (label, title, f) => { const x = el('button', { title }, label); x.addEventListener('click', f); return x; };
+    this.moods_.hidden = !all.length;
+    const round = b('Seamless', 'For the game: the end of the song runs into its beginning, without a fade', () => { this.edit(() => { if (song.round) delete song.round; else song.round = true; }); this.panel(); }); round.setAttribute('aria-pressed', !!song.round);
+    this.moods_.replaceChildren(el('b', {}, 'Moods'), ...all.map(m => {
+      const name = el('input', { type: 'text', value: m.name, maxLength: 24, ariaLabel: 'Name of the mood', title: 'What the game calls it' }), r = el('input', { type: 'range', min: 0, max: 1, step: 0.01, value: this.feels(m), ariaLabel: m.name }), o = el('output', {}, `${Math.round(this.feels(m) * 100)}%`);
+      name.addEventListener('change', () => { const to = name.value.trim(); if (!to || all.some(x => x !== m && x.name === to)) { name.value = m.name; return; } this.edit(() => { for (const t of song.tracks) if (t.moods?.[m.name]) { t.moods[to] = t.moods[m.name]; delete t.moods[m.name]; } this.feel[to] = this.feels(m); m.name = to; }); this.panel(); });
+      r.addEventListener('input', () => { this.feel[m.name] = +r.value; o.textContent = `${Math.round(r.value * 100)}%`; this.send(); });
+      return el('span', { className: 'mood' }, name, r, o, b('Start here', 'The song begins with this mood where it is now', () => { this.edit(() => { m.at = this.feels(m); }); this.toast(`It starts with ${m.name} at ${Math.round(m.at * 100)}%.`); }),
+        b('×', 'Takes this mood away', () => { this.edit(() => { song.moods = all.filter(x => x !== m); if (!song.moods.length) delete song.moods; for (const t of song.tracks) if (t.moods) { delete t.moods[m.name]; if (!Object.keys(t.moods).length) delete t.moods; } }); this.panel(); }));
+    }), round);
+  }
+  /** For the chosen track: what it does as a mood grows. */
+  #follows(t) {
+    return (this.song.moods ?? []).map(m => {
+      const now = t.moods?.[m.name], ways = [['', `${m.name}: always there`], ['0,0.35', `${m.name}: comes in early`], ['0.3,0.65', `${m.name}: comes in halfway`], ['0.65,1', `${m.name}: comes in late`], ['0.35,0', `${m.name}: leaves early`], ['0.65,0.3', `${m.name}: leaves halfway`], ['1,0.65', `${m.name}: leaves late`]];
+      if (now && !ways.some(w => w[0] === now.join())) ways.push([now.join(), `${m.name}: ${now[0] < now[1] ? 'in' : 'out'}, ${now.map(v => Math.round(v * 100)).join(' to ')}%`]);
+      const s = this.el('select', { title: `What this track does as ${m.name} grows` }, ...ways.map(([v, l]) => this.el('option', { value: v }, l))); s.value = now?.join() ?? '';
+      s.addEventListener('change', () => this.edit(() => { const { [m.name]: _, ...rest } = t.moods ?? {}; if (s.value) rest[m.name] = s.value.split(',').map(Number); if (Object.keys(rest).length) t.moods = rest; else delete t.moods; }));
+      return s;
+    });
+  }
   colour(i) { return INK[i % INK.length]; }
   silent(i) { return this.mute.has(i) || (this.solo.size > 0 && !this.solo.has(i)); }
 
@@ -69,7 +100,7 @@ export class Score {
   redo() { this.#back(this.future, this.past); }
   get unsaved() { return JSON.stringify(neatSong(this.song)) !== this.saved; }
   open(file, song) {
-    this.stop();
+    this.stop(); this.feel = {};
     this.edit(() => { this.file = file; this.song = copy(song); this.song.tracks.forEach(t => { t.notes ??= []; t.level ??= 0; t.under ??= 0; }); this.saved = JSON.stringify(neatSong(this.song)); this.cur = 0; });
     this.mute.clear(); this.solo.clear(); this.picked.clear(); this.at = 0; this.sel = { t0: 0, t1: 1, b0: 0, b1: Math.min(4, song.bars) }; this.round = false; this.panel(); this.sound_();
   }
@@ -84,7 +115,7 @@ export class Score {
     const last = n => n.split('_').pop(), names = gone.map(t => its.tracks.find(o => last(o.sound) === last(t.sound) && has.has(o.sound))?.sound);
     if (names.some(Boolean)) { this.edit(() => gone.forEach((t, i) => { if (names[i]) t.sound = names[i]; })); this.panel(); }
   }
-  renew() { this.stop(); this.edit(() => this.fresh()); this.mute.clear(); this.solo.clear(); this.at = 0; this.sel = { t0: 0, t1: 1, b0: 0, b1: 2 }; this.round = true; this.view = 'steps'; this.panel(); this.sound_(); }
+  renew() { this.stop(); this.feel = {}; this.edit(() => this.fresh()); this.mute.clear(); this.solo.clear(); this.at = 0; this.sel = { t0: 0, t1: 1, b0: 0, b1: 2 }; this.round = true; this.view = 'steps'; this.panel(); this.sound_(); }
   async save(over = false, file = this.file) {
     const wrong = this.fault(); if (wrong) return this.toast(`Not saved: ${wrong}`);
     try { const r = await this.desk.do({ act: 'song', song: neatSong(this.song), file, over: over || !!this.file && file === this.file }); this.file = r.file; this.saved = JSON.stringify(neatSong(this.song)); this.keep(); this.told(); this.toast('Saved. The game can play it as it is.'); }
@@ -132,7 +163,7 @@ export class Score {
     if (used.some(s => s.far)) { this.near().then(() => this.send(), e => this.toast(`Not here: ${e.message}`)); return; }
     const next = used.filter(s => this.#sent?.get(s.file) !== s.sound), sounds = next.length ? Object.fromEntries(next.map(s => [s.file, s.sound])) : undefined;
     this.#sent ??= new Map(); next.forEach(s => this.#sent.set(s.file, s.sound));
-    this.worker.postMessage({ song: neatSong(this.song), ...(sounds && { sounds }), round: this.bars(), click: this.click, quiet: this.song.tracks.map((_, i) => i).filter(i => this.silent(i)) });
+    this.worker.postMessage({ song: neatSong(this.song), ...(sounds && { sounds }), round: this.bars(), click: this.click, quiet: this.song.tracks.map((_, i) => i).filter(i => this.silent(i)), moods: Object.fromEntries((this.song.moods ?? []).map(m => [m.name, this.feels(m)])) });
   }
   async play() {
     const wrong = this.fault(); if (wrong) return this.toast(wrong);
@@ -311,6 +342,7 @@ export class Score {
     const bar = el('div', { className: 'transport' }, this.clock,
       flip('● Rec', 'Writes down what you play on the keys while the song runs, on the chosen track', 'rec', () => { this.armed = !this.armed; this.told(); if (this.armed && !this.playing) this.play(); }), flip('Loop bars', 'Goes round and round in the chosen bars; off, it plays the whole song (L)', 'loop', () => this.setRound(!this.round)), flip('Click', 'A click on every beat', 'tick', () => { this.click = !this.click; this.send(); this.told(); }),
       b('+ Recording', 'A voice, a loop or a song from this computer, on a track of its own; it follows the BPM. Or drop the file here', () => this.file_.click()), flip('● Mic', 'Records your voice while the song plays, from the chosen bar on', 'mic', () => this.sing()),
+      b('+ Mood', 'Something the game turns while the song plays, such as danger: tracks come and go by it', () => this.addMood()),
       number('BPM', 'bpm_', 20, 400, v => this.edit(() => { const by = this.song.bpm / v; this.song.bpm = v; for (const t of this.song.tracks) for (const n of t.notes) if (n[4]?.hold != null) n[4].hold = +clamp(n[4].hold * by, 0.01, 10).toFixed(4); })), number('Bars', 'len_', 1, 400, v => this.edit(() => { this.song.bars = Math.round(v); this.sel.b1 = clamp(this.sel.b1, 1, this.song.bars); this.sel.b0 = clamp(this.sel.b0, 0, this.sel.b1 - 1); })), number('Lows', 'lows', -12, 12, v => polish(0, v)), number('Highs', 'highs', -12, 12, v => polish(1, v)), this.bars__,
       this.wav_ = b('WAV', 'The whole song as a sound file', () => this.wav()));
     this.file_ = el('input', { type: 'file', accept: 'audio/*,.wav,.mp3,.ogg,.flac,.m4a', hidden: true }); this.file_.addEventListener('change', () => { this.bring(this.file_.files[0]); this.file_.value = ''; });
@@ -320,7 +352,8 @@ export class Score {
     this.tabs = el('div', { className: 'views' }, ...[['steps', 'Steps'], ['roll', 'Piano roll']].map(([v, l]) => { const x = b(l, v === 'steps' ? 'A grid for beats: click a box to play the sound there' : 'Every pitch and length: for melodies and chords', () => { this.view = v; this.panel(); this.redraw(); }); x.dataset.v = v; return x; }));
     this.about = el('div', { className: 'about' });
     this.paper = el('canvas', { className: 'paper', tabindex: 0 }); this.paper.setAttribute('aria-label', 'Notes: click to write one, right-click to take it away'); this.line = el('div', { className: 'playhead' });
-    this.box.replaceChildren(bar, this.list, el('div', { className: 'under' }, this.tabs, this.about), this.sheet = el('div', { className: 'sheet' }, this.paper, this.line), el('p', { className: 'tips' }));
+    this.moods_ = el('div', { className: 'moods', hidden: true });
+    this.box.replaceChildren(bar, this.moods_, this.list, el('div', { className: 'under' }, this.tabs, this.about), this.sheet = el('div', { className: 'sheet' }, this.paper, this.line), el('p', { className: 'tips' }));
     this.#mapHand(); this.#paperHand();
     new ResizeObserver(() => this.redraw()).observe(this.box);
     this.panel();
@@ -331,6 +364,7 @@ export class Score {
     const { el, song } = this, t = this.track, b = (label, title, f, on) => { const x = el('button', { title }, label); if (on != null) x.setAttribute('aria-pressed', on); x.addEventListener('click', e => { e.stopPropagation(); f(); }); return x; };
     const flip = (set, i) => { set.has(i) ? set.delete(i) : set.add(i); this.send(); this.panel(); this.redraw(); };
     this.names.replaceChildren(...song.tracks.map((x, i) => { const r = el('div', { className: `tr${i === this.cur ? ' sel' : ''}${this.silent(i) ? ' off' : ''}` }, el('i'), el('button', { className: 'nm', title: x.sound }, this.soundOf(x)?.name ?? x.sound), b('M', 'Mute: only while you listen', () => flip(this.mute, i), this.mute.has(i)), b('S', 'Solo: only while you listen', () => flip(this.solo, i), this.solo.has(i))); r.style.setProperty('--ink', this.colour(i)); r.addEventListener('click', () => { this.choose(i); this.hear(0); }); return r; }), el('div', { className: 'tr add' }, 'Click a sound at the left to add it'));
+    this.#moods();
     for (const x of this.tabs.children) x.setAttribute('aria-selected', x.dataset.v === this.view);
     const slide = (label, min, max, step, value, say, set) => { const o = el('output', {}, say(value)), r = el('input', { type: 'range', min, max, step, value, ariaLabel: label }); let before; r.addEventListener('pointerdown', () => { before = this.snapshot(); }); r.addEventListener('input', () => { before ??= this.snapshot(); set(+r.value); o.textContent = say(+r.value); this.send(); }); r.addEventListener('change', () => { this.changed(before); before = null; }); return el('label', {}, label, o, r); };
     if (!t) this.about.replaceChildren(el('p', {}, 'Click a sound at the left: it becomes a track.'));
@@ -345,7 +379,7 @@ export class Score {
         own.push(el('span', { className: 'num', title: 'How fast the recording itself is' }, 'Its BPM ', bpm), way);
       }
       const zoom = el('select', { title: 'How many bars you see' }, ...[1, 2, 4, 8].map(v => el('option', { value: v }, `${v} bar${v > 1 ? 's' : ''}`))); zoom.value = this.span; zoom.addEventListener('change', () => { this.span = +zoom.value; this.redraw(); });
-      this.about.replaceChildren(swap, slide('Level', -36, 18, 0.5, t.level, v => `${v > 0 ? '+' : ''}${v} dB`, v => { t.level = v; }), slide('Gives way', 0, 1, 0.01, t.under, v => `${Math.round(v * 100)}%`, v => { t.under = v; }), b('Pumps', 'The others make room when this one strikes: for a kick. How much is their “Gives way”', () => { this.edit(() => { if (t.ducks) delete t.ducks; else t.ducks = { long: 0.13 }; }); this.panel(); }, !!t.ducks), ...own, el('span', { className: 'gap' }), snap, zoom,
+      this.about.replaceChildren(swap, slide('Level', -36, 18, 0.5, t.level, v => `${v > 0 ? '+' : ''}${v} dB`, v => { t.level = v; }), slide('Gives way', 0, 1, 0.01, t.under, v => `${Math.round(v * 100)}%`, v => { t.under = v; }), b('Pumps', 'The others make room when this one strikes: for a kick. How much is their “Gives way”', () => { this.edit(() => { if (t.ducks) delete t.ducks; else t.ducks = { long: 0.13 }; }); this.panel(); }, !!t.ducks), ...this.#follows(t), ...own, el('span', { className: 'gap' }), snap, zoom,
         b('Up', 'This track further up', () => this.shift(-1)), b('Down', 'This track further down', () => this.shift(1)), b('Remove', 'Takes this track away', () => { this.edit(() => { song.tracks.splice(this.cur, 1); this.cur = clamp(this.cur, 0, Math.max(0, song.tracks.length - 1)); }); this.mute.clear(); this.solo.clear(); this.panel(); this.sound_(); }));
     }
     this.box.querySelector('.tips').textContent = this.view === 'steps' ? 'Click a box to put the sound there, again to take it away. Drag up or down on one for louder or softer. Repeat and Fill carry your bars on.' : 'Click to write a note, drag to move it, drag its right end to make it longer, right-click to take it away. Drag with Shift to choose several. The bars at the foot are loudness.';
@@ -554,6 +588,6 @@ export class Score {
       done(); const n = parts.reduce((s, p) => s + p.left.length, 0), left = new Float32Array(n), right = new Float32Array(n); let i = 0; for (const p of parts) { left.set(p.left, i); right.set(p.right, i); i += p.left.length; }
       this.give(`${this.file ?? 'song'}.wav`, new Blob([toWav({ rate: 48000, left, right })], { type: 'audio/wav' }));
     };
-    this.near().then(() => w.postMessage({ bytes: this.out.bytes, song: neatSong(this.song), sounds: Object.fromEntries(this.#used().map(s => [s.file, s.sound])), rate: 48000 }), e => { done(); this.toast(`Not made: ${e.message}`); });
+    this.near().then(() => w.postMessage({ bytes: this.out.bytes, song: { ...neatSong(this.song), ...(this.song.moods && { moods: this.song.moods.map(m => ({ ...m, at: this.feels(m) })) }) }, sounds: Object.fromEntries(this.#used().map(s => [s.file, s.sound])), rate: 48000 }), e => { done(); this.toast(`Not made: ${e.message}`); });
   }
 }

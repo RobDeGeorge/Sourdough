@@ -1,5 +1,6 @@
 import { KINDS as LUCK, invent } from '../web/random.js';
-import { Band, perform } from '../web/song.js';
+import { Band, faults, neatSong, perform } from '../web/song.js';
+import { heard } from '../songs.js';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -169,6 +170,22 @@ test('a song goes round, is changed while it plays, and is kept', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-')), st = new Store(dir); made.push(dir); st.write('hum', hum); st.write('tick', tick); st.writeSong('two', { ...long, tracks: [{ ...long.tracks[0], notes: [[16, 0, 1, 1, { hold: 0.1 }], [0, 0, 1, 1, {}]] }, long.tracks[1]] });
   const [{ file, song: kept }] = st.songs(); assert.equal(file, 'two'); assert.deepEqual(kept.tracks[0].notes, [[0, 0, 1], [16, 0, 1, 1, { hold: 0.1 }]]);
   assert.throws(() => st.writeSong('bad', { ...song, bpm: 1 }), /bpm/); assert.throws(() => st.writeSong('../x', song), /no name/); fs.rmSync(dir, { recursive: true });
+});
+test('moods let tracks come and go, in time and without a jump', () => {
+  const hum = hz => ({ name: 'hum', knobs: { loops: 'yes', '1.kind': 'tone', '1.pitch': hz, '1.sustain': 1, '1.release': 0.02 } }), sounds = { low: hum(200), high: hum(900) }, note = [[0, 0, 0.5, 128]];
+  const song = { name: 'm', bpm: 120, bars: 8, round: true, moods: [{ name: 'danger', at: 0, rise: 1 }], tracks: [{ sound: 'low', moods: { danger: [1, 0.5] }, notes: note }, { sound: 'high', moods: { danger: [0.5, 1] }, notes: note }] };
+  const top = p => p.left.reduce((m, v) => Math.max(m, Math.abs(v)), 0), band = new Band(core); band.load(song, sounds); band.seek(0);
+  let p = band.render(24000); assert.ok(p.peaks[0] > 0.05 && p.peaks[1] === 0);
+  assert.equal(band.mood('joy', 1), false); assert.ok(band.mood('danger', 1)); p = band.render(24000); assert.ok(p.peaks[1] < 0.01, 'not yet'); band.render(28800);
+  p = band.render(24000); assert.ok(p.peaks[0] < 1e-6 && p.peaks[1] > 0.05); assert.ok(top(p) > 0.05);
+  // Kept while the song is changed, and from the start where it was not begun.
+  band.load({ ...song, bpm: 121 }, sounds); p = band.render(4800); assert.ok(p.peaks[1] > 0.05); band.close();
+  // A kick that is not heard makes nobody give way.
+  const pump = at => { const b = new Band(core); b.load({ ...song, moods: [{ name: 'danger', at }], tracks: [{ sound: 'high', level: -60, ducks: { long: 0.5, by: 1 }, moods: { danger: [0, 1] }, notes: [[4, 0, 1, 1]] }, { sound: 'low', under: 1, notes: note }] }, sounds); b.seek(0); b.render(24960); const v = b.render(960).peaks[1]; b.close(); return v; };
+  assert.ok(pump(1) < 0.2 * pump(0));
+  assert.deepEqual(neatSong(song).tracks[0].moods, { danger: [1, 0.5] }); assert.equal(neatSong(song).round, true);
+  for (const [bad, what] of [[{ moods: [{ name: 'a' }, { name: 'a' }] }, /name of its own/], [{ moods: [] }, /follows the mood/], [{ moods: [{ name: 'danger', at: 2 }] }, /moods/]]) assert.match(faults({ ...song, ...bad }, sounds), what);
+  const h = heard(core, song, sounds, { story: [[4, { danger: 1 }]] }).parts; assert.equal(h.length, 2); assert.match(h[0].tracks, /^low [^,]*$/); assert.match(h[1].tracks, /high/);
 });
 test('the polish lifts the lows and the highs of a whole song, and nothing else', () => {
   const at = (hz, polish) => { const all = [...perform(core, { name: 'p', bpm: 120, bars: 2, push: 0.2, polish, tracks: [{ sound: 'x', notes: [[0, 0, 0.3]] }] }, { x: tone({ '1.pitch': hz, '1.sustain': 1, hold: 2 }) })]; let e = 0; for (const p of all) for (const v of p.left) e += v * v; return 10 * Math.log10(e); };

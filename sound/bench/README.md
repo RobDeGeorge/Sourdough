@@ -67,6 +67,11 @@ A take that says its `bpm` follows the tempo of the song it plays in, and keeps 
 now and then a little is left out or said twice where it fits; `music` is taken apart into its tones. What strikes passes at its own speed in all three. `N.from` is where in it a note begins,
 `N.stretch` makes any take longer or shorter. At its own tempo it is played as it is, bit for bit. A sound holds ten minutes of recording at most, a stereo one counted twice.
 
+A song can have up to four `moods`, `{name, at, rise}`: what the game turns while it plays, 0 to 1, `rise` seconds from one end to the other. A track says which it follows, as
+`"moods": {"danger": [0.3, 0.6]}`: silent under 0.3, all there from 0.6; `[0.6, 0.3]` leaves as the mood comes, and one that follows two is only there if both let it. All tracks run on in time,
+so what comes in is on the beat. Short notes of a track that is away are not worked out. `"round": true` runs the end into the beginning, without a fade, for music that goes on and on.
+In Score, *+ Mood* makes one, its slider plays it, and each track has its choice below. An agent has `list_songs`, `read_song`, `save_song` and `listen_to_song`, which measures a song with its moods turned.
+
 A song's `polish` is `[lows, highs]` in dB for the whole of it: under 150 Hz, over 3 kHz.
 
 `plaits` is the 24 engines of Mutable Instruments Plaits, borrowed: see [THIRD-PARTY.md](THIRD-PARTY.md).
@@ -106,6 +111,9 @@ Worked out once whole (`ahead` with a little more than its length, `fill` until 
 - **Stays live:** `level(to, seconds)` on the copying half. Before the first sample, `level(0.0, 0.0)` and then `level(1.0, 3.0)` brings it in softly.
 - **Comes late:** `input` on the band (`ahead.band()`), by as much as lies ahead, so 4 s with 4 s; with less ahead sooner. None of the three songs has a sound with inputs.
 - **Is lost** when it is worked out whole: inputs, and the small differences from one time to the next. Random hats are then the same each time round.
+- **Moods:** `band.mood("danger", 0.7)`, or `ahead.band().mood(..)`; `song.moods()` names them. It glides there by itself, and comes late by what lies ahead: half a second to one is plenty for a thread that
+  is seldom kept waiting. *What follows you* (cave: `danger`), *Above the weather* (ship: `speed`, `under`), *Lanterns on the pier* (harbour: `night`, `company`) and *Weather coming* (sea: `storm`) are made for it
+  and go round without a seam. They take 8 to 15 % of a core on average and 50 to 62 MB.
 - `again(true)` before `ahead` plays it round and round; another song is another band.
 
 ### Memory

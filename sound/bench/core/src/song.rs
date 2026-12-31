@@ -5,6 +5,7 @@ use crate::patch::Patch;
 use crate::player::Player;
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Song {
@@ -18,6 +19,12 @@ pub struct Song {
     ride: Option<Vec<[f64; 2]>>,
     /// The lows and the highs of the whole, dB.
     polish: Option<[f64; 2]>,
+    /// Made to go round: played again and again, its end runs into its beginning.
+    #[serde(default)]
+    round: bool,
+    /// What the game turns while it plays: tracks come and go by it.
+    #[serde(default)]
+    moods: Vec<Mood>,
     tracks: Vec<Track>,
 }
 
@@ -30,8 +37,21 @@ struct Track {
     #[serde(default)]
     under: f64,
     ducks: Option<Ducks>,
+    /// By the name of a mood: where in it this track is silent, and where it is all there. The first may be the higher: then it goes as the mood comes.
+    #[serde(default)]
+    moods: BTreeMap<String, [f64; 2]>,
     /// `[step, semitones, loudness, steps it lasts, knobs]`, the last two if need be. A step is a sixteenth.
     notes: Vec<Vec<Value>>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Mood {
+    name: String,
+    /// Where it stands at first, 0 to 1.
+    #[serde(default)]
+    at: f64,
+    /// Seconds from 0 to 1; 2 if not said.
+    rise: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -59,7 +79,13 @@ impl Song {
         if it.ride.as_ref().is_some_and(|r| r.is_empty() || r.windows(2).any(|p| p[0][0] >= p[1][0])) {
             return Err("the ride needs points from left to right".into());
         }
+        if it.moods.len() > 4 || it.moods.iter().enumerate().any(|(i, m)| m.name.is_empty() || it.moods[..i].iter().any(|o| o.name == m.name) || !(0.0..=1.0).contains(&m.at) || m.rise.is_some_and(|r| !(0.05..=60.0).contains(&r))) {
+            return Err("at most 4 moods, each with a name of its own, at 0 to 1, rise 0.05 to 60".into());
+        }
         for t in &it.tracks {
+            if let Some((name, _)) = t.moods.iter().find(|(name, p)| !it.moods.iter().any(|m| m.name == **name) || p[0] == p[1] || p.iter().any(|v| !(0.0..=1.0).contains(v))) {
+                return Err(format!("\"{}\" follows the mood \"{name}\": it has to be one of the song's, with two different places from 0 to 1", t.sound));
+            }
             let within = |i: usize, n: &[Value], least: f64, most: f64| n.get(i).is_none_or(|v| v.as_f64().is_some_and(|v| (least..=most).contains(&v)));
             let fine = |n: &Vec<Value>| {
                 (3..=5).contains(&n.len()) && within(0, n, 0.0, 6400.0) && within(1, n, -96.0, 96.0) && within(2, n, 0.0, 2.0)
@@ -82,12 +108,31 @@ impl Song {
     pub fn sounds(&self) -> impl Iterator<Item = &str> {
         self.tracks.iter().map(|t| t.sound.as_str())
     }
+
+    /// What can be turned while it plays: `Band::mood`.
+    pub fn moods(&self) -> impl Iterator<Item = &str> {
+        self.moods.iter().map(|m| m.name.as_str())
+    }
 }
 
 enum Does {
     Stops,
     Turns(usize, f32),
-    Starts(f32, f32),
+    /// How high, how loud, and whether it is over within a second.
+    Starts(f32, f32, bool),
+}
+
+/// A mood as it plays: its name, where it is, where it is going, and how far it gets in a block.
+struct Feels {
+    name: String,
+    now: f32,
+    to: f32,
+    by: f32,
+}
+
+/// How much there is of what follows these moods.
+fn there(follows: &[(usize, f32, f32)], moods: &[Feels], at: fn(&Feels) -> f32) -> f32 {
+    follows.iter().map(|(i, from, to)| (((at(&moods[*i]) - from) / (to - from)).clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2).sin()).product()
 }
 
 struct Part {
@@ -96,6 +141,12 @@ struct Part {
     next: usize,
     gain: f32,
     under: f32,
+    /// The moods it follows: which, where it is silent, where it is all there. And how much of it there is now.
+    follows: Vec<(usize, f32, f32)>,
+    there: f32,
+    /// Whether a note is being held, of a sound that goes on.
+    held: bool,
+    loops: bool,
     /// The knobs that notes turn, and where the sound itself has them.
     own: Vec<(usize, f32)>,
 }
@@ -115,8 +166,10 @@ struct Part {
 pub struct Band {
     rate: f64,
     parts: Vec<Part>,
-    /// What the others make room for: when, how much, how long.
-    hits: Vec<[f64; 3]>,
+    /// What the others make room for: when, how much, how long, and whose it is.
+    hits: Vec<([f64; 3], usize)>,
+    moods: Vec<Feels>,
+    round: bool,
     first: usize,
     ride: Vec<[f64; 2]>,
     push: f64,
@@ -148,12 +201,15 @@ impl Band {
     pub fn new(rate: f32, song: &Song, mut find_sound: impl FnMut(&str) -> Option<Patch>) -> Result<Self, String> {
         let step = 60.0 / song.bpm / 4.0;
         let hz = rate as f64;
+        let moods: Vec<Feels> = song.moods.iter().map(|m| Feels { name: m.name.clone(), now: m.at as f32, to: m.at as f32, by: (BLOCK as f64 / hz / m.rise.unwrap_or(2.0)) as f32 }).collect();
         let mut parts = Vec::with_capacity(song.tracks.len());
         let mut hits = Vec::new();
-        for t in &song.tracks {
+        for (nth, t) in song.tracks.iter().enumerate() {
             let patch = find_sound(&t.sound).ok_or_else(|| format!("there is no sound \"{}\"", t.sound))?;
             let loops = patch.knobs[W::loops as usize] > 0.5;
             let mut todo = Vec::new();
+            // Knobs that notes turn stay turned, so the last hold counts.
+            let mut hold = patch.knobs[W::hold as usize] as f64;
             for n in &t.notes {
                 let g = |i: usize| n.get(i).and_then(Value::as_f64);
                 let (at, semitones, loud) = (g(0).unwrap_or(0.0), g(1).unwrap_or(0.0) as f32, g(2).unwrap_or(0.0) as f32);
@@ -164,12 +220,13 @@ impl Band {
                         todo.push((at * step, Does::Turns(knob, v as f32)));
                     }
                 }
-                todo.push((at * step, Does::Starts(semitones, loud)));
+                hold = n.get(4).and_then(|k| k.get("hold")).and_then(Value::as_f64).unwrap_or(hold);
+                todo.push((at * step, Does::Starts(semitones, loud, !loops && hold <= 1.0)));
                 if loops {
                     todo.push(((at + g(3).unwrap_or(1.0)) * step, Does::Stops));
                 }
                 if let Some(d) = t.ducks.as_ref().filter(|d| g(2).unwrap_or(0.0) >= d.from.unwrap_or(0.0)) {
-                    hits.push([at * step, d.by.or(g(2)).unwrap_or(0.0), d.long]);
+                    hits.push(([at * step, d.by.or(g(2)).unwrap_or(0.0), d.long], nth));
                 }
             }
             // At the same moment the old note stops before the new one starts.
@@ -180,14 +237,17 @@ impl Band {
             let mut player = Player::new(rate, 11);
             player.load(&patch);
             player.tempo(song.bpm as f32);
-            parts.push(Part { player, todo, next: 0, gain: 10f64.powf(t.level / 20.0) as f32, under: t.under as f32, own });
+            let follows: Vec<_> = t.moods.iter().filter_map(|(name, p)| Some((song.moods.iter().position(|m| m.name == *name)?, p[0] as f32, p[1] as f32))).collect();
+            parts.push(Part { player, todo, next: 0, gain: 10f64.powf(t.level / 20.0) as f32, under: t.under as f32, there: there(&follows, &moods, |m| m.now), follows, held: false, loops, own });
         }
-        hits.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        hits.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
         let bar = step * 16.0 * hz;
         Ok(Self {
             rate: hz,
             parts,
             hits,
+            moods,
+            round: song.round,
             first: 0,
             ride: song.ride.clone().unwrap_or_else(|| vec![[0.0, 1.0]]),
             push: song.push.unwrap_or(1.0),
@@ -228,6 +288,20 @@ impl Band {
         self.parts.iter_mut().fold(false, |any, p| p.player.input(name, value) | any)
     }
 
+    /// Turns a mood of the song, 0 to 1: it glides there as fast as the song says, and tracks come and go by it, always in time. Before the
+    /// first sample it is there at once. False if the song has no such mood.
+    pub fn mood(&mut self, name: &str, value: f32) -> bool {
+        let Some(m) = self.moods.iter_mut().find(|m| m.name == name) else { return false };
+        if value.is_finite() {
+            m.to = value.clamp(0.0, 1.0);
+            if !self.begun {
+                m.now = m.to;
+                self.parts.iter_mut().for_each(|p| p.there = there(&p.follows, &self.moods, |m| m.now));
+            }
+        }
+        true
+    }
+
     pub(crate) fn rate(&self) -> f64 {
         self.rate
     }
@@ -248,11 +322,23 @@ impl Band {
     pub fn rewind(&mut self) {
         for p in &mut self.parts {
             p.player.cut();
-            p.next = 0;
+            (p.next, p.held) = (0, false);
             p.own.iter().for_each(|(knob, value)| p.player.turn(*knob, *value));
         }
         (self.at, self.first, self.env, self.used) = (0, 0, 0.0, BLOCK);
         self.low = [[0.0; 2]; 2];
+    }
+
+    /// From its end to its beginning without a seam: what rings, rings on.
+    fn goes_round(&mut self) {
+        for p in &mut self.parts {
+            if p.held {
+                p.player.stop();
+            }
+            (p.next, p.held) = (0, false);
+            p.own.iter().for_each(|(knob, value)| p.player.turn(*knob, *value));
+        }
+        (self.at, self.first) = (0, 0);
     }
 
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
@@ -284,17 +370,22 @@ impl Band {
             if !self.again {
                 return;
             }
-            self.rewind();
+            if self.round { self.goes_round() } else { self.rewind() }
+        }
+        for m in &mut self.moods {
+            m.now += (m.to - m.now).clamp(-m.by, m.by);
         }
         let mut duck = [0.0f32; BLOCK];
-        while self.first < self.hits.len() && (self.hits[self.first][0] + DUCK) * self.rate < self.at as f64 {
+        while self.first < self.hits.len() && (self.hits[self.first].0[0] + DUCK) * self.rate < self.at as f64 {
             self.first += 1;
         }
-        for [when, much, long] in &self.hits[self.first..] {
+        for ([when, much, long], whose) in &self.hits[self.first..] {
             let begins = (when * self.rate).round();
             if begins >= (self.at + BLOCK) as f64 {
                 break;
             }
+            // What is not heard moves nothing aside.
+            let much = much * self.parts[*whose].there as f64;
             for (i, d) in duck.iter_mut().enumerate() {
                 let since = ((self.at + i) as f64 - begins) / self.rate;
                 if (0.0..DUCK).contains(&since) {
@@ -303,11 +394,22 @@ impl Band {
             }
         }
         for p in &mut self.parts {
+            let (was, now) = (p.there, there(&p.follows, &self.moods, |m| m.now));
+            p.there = now;
+            // Not heard, and not about to be: its short notes are not worked out at all. A long one is, or it would be missing when the mood comes.
+            let away = was == 0.0 && now == 0.0 && there(&p.follows, &self.moods, |m| m.to) == 0.0;
             while let Some((_, does)) = p.todo.get(p.next).filter(|t| t.0 * self.rate < (self.at + BLOCK / 2) as f64) {
                 match *does {
-                    Does::Stops => p.player.stop(),
+                    Does::Stops => {
+                        p.player.stop();
+                        p.held = false;
+                    }
                     Does::Turns(knob, value) => p.player.turn(knob, value),
-                    Does::Starts(semitones, loud) => p.player.start(semitones, loud),
+                    Does::Starts(_, _, true) if away => {}
+                    Does::Starts(semitones, loud, _) => {
+                        p.player.start(semitones, loud);
+                        p.held = p.loops;
+                    }
                 }
                 p.next += 1;
             }
@@ -317,7 +419,7 @@ impl Band {
             let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);
             p.player.render(&mut l, &mut r);
             for i in 0..BLOCK {
-                let g = p.gain * (1.0 - p.under * duck[i]);
+                let g = p.gain * (1.0 - p.under * duck[i]) * (was + (now - was) * i as f32 / BLOCK as f32);
                 self.out[0][i] += l[i] * g;
                 self.out[1][i] += r[i] * g;
             }
@@ -343,7 +445,7 @@ impl Band {
             let [l, r] = [0, 1].map(|s| self.out[s][i] as f64 * ride);
             let now = l.abs().max(r.abs());
             self.env += (now - self.env) * if now > self.env { 0.004 } else { 0.00012 };
-            let ends = (self.all.saturating_sub(at) as f64 / (self.rate * FADE)).min(1.0);
+            let ends = if self.round && self.again { 1.0 } else { (self.all.saturating_sub(at) as f64 / (self.rate * FADE)).min(1.0) };
             let g = self.push * if self.env > 0.35 { (self.env / 0.35).powf(-0.4) } else { 1.0 } * ends;
             let level = (from + (next - from) * i as f32 / BLOCK as f32) as f64;
             for (s, x) in [l, r].into_iter().enumerate() {
