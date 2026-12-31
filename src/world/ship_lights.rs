@@ -70,14 +70,17 @@ pub struct ShipLampRecipe {
     pub haze_within: f32,
     /// How bright the sea gets where it lands.
     pub on_water: f32,
-    /// The same lamp drawn narrow, when somebody at the controls searches with it: about 12 m across a hundred metres off.
-    /// Its cone, how long it is in the air, how strongly, and what is left of that looking along it.
+    /// The same lamp drawn narrow, when somebody at the controls searches with it: about 23 m across a hundred metres off,
+    /// with a soft rim. Its cone; how wide what hangs in the air is, only the core of it; how long that is, how strongly, and what is left of that looking along it.
     pub search_cone: [f32; 2],
+    pub search_shaft: f32,
     pub search_beam: f32,
     pub search_haze: f32,
     pub search_along: f32,
     /// So many times as bright where it lands, but not on what is close by.
     pub search_lands: f32,
+    /// And on the sea.
+    pub search_on_water: f32,
     pub warm: [f32; 3],
     /// Warmer in the air, for there it is laid over a blue night.
     pub haze_color: [f32; 3],
@@ -98,11 +101,13 @@ impl Default for ShipLampRecipe {
             haze_along: 0.03,
             haze_within: 0.3,
             on_water: 2.5,
-            search_cone: [0.040, 0.085],
-            search_beam: 190.0,
-            search_haze: 7.0,
+            search_cone: [0.03, 0.20],
+            search_shaft: 0.055,
+            search_beam: 480.0,
+            search_haze: 9.0,
             search_along: 0.22,
             search_lands: 2.2,
+            search_on_water: 2.4,
             warm: [1.0, 0.80, 0.52],
             haze_color: [1.0, 0.69, 0.40],
         }
@@ -116,7 +121,7 @@ impl Recipe for ShipLampRecipe {
         let mut all = vec![
             (&mut self.ahead, 10.0, 400.0), (&mut self.far, 14.0, 400.0), (&mut self.reach, 30.0, 600.0), (&mut self.beam, 5.0, 300.0),
             (&mut self.haze, 0.0, 20.0), (&mut self.haze_along, 0.0, 1.0), (&mut self.haze_within, 0.0, 1.0), (&mut self.on_water, 0.0, 10.0), (&mut self.on_ground, 0.0, 6000.0),
-            (&mut self.search_beam, 5.0, 300.0), (&mut self.search_haze, 0.0, 40.0), (&mut self.search_along, 0.0, 1.0), (&mut self.search_lands, 0.0, 6.0),
+            (&mut self.search_shaft, 0.02, 0.8), (&mut self.search_beam, 5.0, 900.0), (&mut self.search_haze, 0.0, 40.0), (&mut self.search_along, 0.0, 1.0), (&mut self.search_lands, 0.0, 6.0), (&mut self.search_on_water, 0.0, 10.0),
         ];
         all.extend(self.lands.iter_mut().map(|v| (v, 0.0, 60_000.0)));
         all.extend(self.tip.iter_mut().map(|v| (v, 0.02, 1.2)));
@@ -170,10 +175,15 @@ impl ShipLampRecipe {
         (self.cone[0].lerp(self.search_cone[0], narrow).min(none - 0.01), none)
     }
 
+    /// How wide its light in the air is: searching, less than what it lights.
+    fn shaft(&self, narrow: f32) -> f32 {
+        self.cone[1].lerp(self.search_shaft, narrow)
+    }
+
     /// What its light in the air is stretched by, sideways and lengthways: it is made for the wide one.
     fn drawn(&self, narrow: f32) -> Vec3 {
         let long = self.beam.lerp(self.search_beam, narrow) / self.beam;
-        let wide = self.cone(narrow).1.tan() / self.cone(0.0).1.tan() * long;
+        let wide = self.shaft(narrow).tan() / self.shaft(0.0).tan() * long;
         Vec3::new(wide, wide, long)
     }
 
@@ -251,6 +261,8 @@ struct Shine {
     size: Vec4,
     /// Its colour, and how far until something solid stands in its way.
     color: Vec4,
+    /// How far it is drawn together: then it thins from the lamp on, all the way.
+    thins: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone, Default)]
@@ -562,15 +574,16 @@ fn hang(time: Res<Time>, now: Option<Res<Now>>, by_hand: Res<ByHand>, ships: Que
         let along = at.forward().as_vec3();
         // The cone comes to a point a little behind the glass, further the longer it is drawn.
         let long = recipe.drawn(lamp.narrow).z;
-        let behind = GLASS * long / recipe.cone(0.0).1.tan();
+        let behind = GLASS * long / recipe.shaft(0.0).tan();
         let point = at.translation() - along * behind;
         paint.shine = Shine {
             // By day the air shows next to nothing of it.
             lamp: point.extend(recipe.haze.lerp(recipe.search_haze, lamp.narrow) * (1.0 - lamp.shut) * (lit - 0.3) / 0.7 * (0.12 + 0.88 * hour.clamp(0.0, 1.0))),
             along: along.extend(recipe.beam * long),
-            size: Vec4::new(recipe.cone(lamp.narrow).1.cos(), at.translation().y - lamp.high - 1.0, recipe.haze_along.lerp(recipe.search_along, lamp.narrow), recipe.haze_within),
+            size: Vec4::new(recipe.shaft(lamp.narrow).cos(), at.translation().y - lamp.high - 1.0, recipe.haze_along.lerp(recipe.search_along, lamp.narrow), recipe.haze_within),
             // It ends where the lamp lands, a little into it, so that no gap shows before a slope.
             color: Vec4::new(red, green, blue, behind + lamp.lands * 1.06 + 0.5),
+            thins: Vec4::new(lamp.narrow, 0.0, 0.0, 0.0),
         };
     }
 }
@@ -592,7 +605,7 @@ fn on_the_sea(
     {
         let recipe = &area.recipes.ship_lamp;
         beam = [
-            at.translation().extend(lamp.lands * lamp.lands * lit * recipe.on_water),
+            at.translation().extend(lamp.lands * lamp.lands * lit * recipe.on_water * 1f32.lerp(recipe.search_on_water, lamp.narrow)),
             at.forward().as_vec3().extend(recipe.cone(lamp.narrow).1.cos()),
             Vec3::from(recipe.warm).extend(lamp.gets),
         ];
@@ -697,18 +710,18 @@ mod tests {
     #[test]
     fn searching_it_is_narrow_and_its_light_in_the_air_fits_it() {
         let r = crate::recipes::from_file::<ShipLampRecipe>();
-        // Half as bright about here: some 12 m across, a hundred metres off.
+        // Half as bright about here: some 23 m across, a hundred metres off.
         let (full, none) = r.cone(1.0);
         let across = 200.0 * ((full + none) / 2.0).tan();
-        assert!((10.0..15.0).contains(&across), "{across}");
+        assert!((19.0..27.0).contains(&across), "{across}");
         assert!((r.drawn(0.0) - Vec3::ONE).length() < 1e-5);
         for narrow in [0.0, 0.4, 1.0] {
             // The rim of the drawn cone, seen from the point the shader counts from, lies on the cone that it works out.
-            let (by, wide) = (r.drawn(narrow), r.cone(0.0).1.tan());
+            let (by, wide) = (r.drawn(narrow), r.shaft(0.0).tan());
             let behind = GLASS * by.z / wide;
             for on in [0.0, r.beam * 0.5, r.beam] {
                 let slope = (GLASS + on * wide) * by.x / (behind + on * by.z);
-                assert!((slope - r.cone(narrow).1.tan()).abs() < 1e-4, "{narrow} {on}: {slope}");
+                assert!((slope - r.shaft(narrow).tan()).abs() < 1e-4, "{narrow} {on}: {slope}");
             }
         }
         assert!(r.brighter(1.0, 10.0) == 1.0 && r.brighter(1.0, 100.0) == r.search_lands && r.brighter(0.0, 100.0) == 1.0);
