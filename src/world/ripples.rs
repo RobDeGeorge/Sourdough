@@ -995,13 +995,13 @@ mod tests {
         let mut pool = still();
         pool.corner = IVec2::new(2500, -300);
         pool.last_player = Vec3::new(412.8, 0.0, -35.2);
-        let away = pool.place().xy() - pool.last_player.xz();
+        let away = pool.place(true).xy() - pool.last_player.xz();
         world.insert_resource(pool);
         world.write_message(Shifted(off));
         world.run_system_cached(move_along).unwrap();
         let pool = world.resource::<Pool>();
         assert_eq!(pool.last_player, Vec3::new(412.8, 0.0, -35.2) - off);
-        assert!((pool.place().xy() - pool.last_player.xz() - away).length() < 0.001);
+        assert!((pool.place(true).xy() - pool.last_player.xz() - away).length() < 0.001);
     }
 
     #[test]
