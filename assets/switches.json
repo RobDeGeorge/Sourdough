@@ -13,6 +13,7 @@
   "early_meadows": { "on": true, "reload": true, "what": "grass grows on threads of its own and further ahead, the long blades first, so that whoever flies low does not see bare ground; off: as before" },
   "fishing_boat": { "on": true, "reload": true, "what": "the old fisherman's boat at anchor in the east bay" },
   "fisherman": { "on": true, "reload": true, "what": "the old fisherman who sits on his boat and mends a net" },
+  "lab_light": { "on": true, "reload": false, "what": "what stands in the laboratory, robots, weapons and people, is lit by its own light, day and night, and not by the sky outside" },
   "lab": { "on": true, "reload": true, "what": "the laboratory under the hill beside the redwoods: hall, white room, round door, ivy, and the meadow on its roof" },
   "sailor": { "on": true, "reload": true, "what": "the young sailor who coils a rope by the boat on the lagoon's sand" },
   "pan": { "on": true, "reload": true, "what": "the pan with the steak at the edge of the camp fire, and the kettle beside it on a stone; off: the kettle hangs over the fire again" },

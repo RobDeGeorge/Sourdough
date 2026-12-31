@@ -76,6 +76,8 @@ pub struct Air {
     pub dry: [Vec4; super::rain::SHELTERS * 2],
     /// The richer sky: x 1 if it is on, y what sort of evening it is, 0 clear and golden to 1 rose and violet.
     pub heaven: Vec4,
+    /// The hall of the laboratory, whose light falls on what stands in it: `lab::hall`.
+    pub hall: [Vec4; 2],
 }
 
 /// How bright an unsteady flame is at a moment, around 1. `unsteady` in
@@ -254,6 +256,7 @@ impl Air {
             dry: super::rain::dry(),
             // `air_now` in day.rs.
             heaven: Vec4::ZERO,
+            hall: super::lab::hall(area.def.tiles),
         };
         air.map_reach();
         air.note_burning();
