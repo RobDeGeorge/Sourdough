@@ -160,8 +160,8 @@ fn before(look: Quat) -> Quat {
 /// The way to it round one's own body: whoever turns about quickly has it on the far side, and straight there it would press against
 /// their back and stay. Both flat, from the eyes.
 fn way_round(now: Vec3, to: Vec3) -> Quat {
-    /// So far it goes ahead of where the thing is.
-    const AHEAD: f32 = 1.0;
+    /// Radians it goes ahead of where the thing is. Further, and it cuts the corner through one's shoulder.
+    const AHEAD: f32 = 0.5;
     let (Some(now), Some(flat)) = (now.with_y(0.0).try_normalize(), to.with_y(0.0).try_normalize()) else { return Quat::IDENTITY };
     let off = flat.cross(now).y.atan2(flat.dot(now));
     Quat::from_rotation_y(off - off.clamp(-AHEAD, AHEAD))
@@ -789,7 +789,7 @@ mod tests {
                 let next = way_round(now, to) * to;
                 assert!(next.xz().normalize().dot(now.xz().normalize()) > 0.5, "from {begins} it is sent through the body");
                 now = now.lerp(next, 0.2);
-                assert!(now.xz().length() > 0.5, "from {begins}: {} m from the neck", now.xz().length());
+                assert!(now.xz().length() > 0.52, "from {begins}: {} m from the neck", now.xz().length());
             }
             assert!(now.distance(to) < 0.02, "from {begins} it ends at {now}");
         }
