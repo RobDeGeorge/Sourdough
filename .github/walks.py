@@ -115,6 +115,8 @@ def pics(program, part, parts):
     home = os.path.abspath("walked/home")
     env |= {"BEVY_ASSET_ROOT": os.getcwd(), "MINDTIDE_AREA": asked.get("area", "island_cove"), AS[how]: mine[0]["route"] if how == "routes" else "walked/views.json", "MINDTIDE_SHOTS": "drawn",
             "MINDTIDE_SERVER": "http://127.0.0.1:9", "NO_COLOR": "1", "RUST_LOG": "warn", "XDG_CACHE_HOME": home, "XDG_CONFIG_HOME": home, "XDG_STATE_HOME": home}
+    if how == "routes":  # a route may have an hour or a switch of its own
+        env |= {k: str(v) for k, v in mine[0].get("env", {}).items() if k.startswith("MINDTIDE_")}
     if how != "photos":
         env["MINDTIDE_OFFSCREEN"] = "1280x720"
     began, log = time.time(), "walked/pics.log"
@@ -127,6 +129,10 @@ def pics(program, part, parts):
         for d, _, fs in list(os.walk("drawn")):
             for f in fs:
                 os.rename(os.path.join(d, f), os.path.join("drawn", f"{mine[0]['name']}-{f}"))
+    if how == "people":  # the game counts them: 000-name.png
+        for d, _, fs in list(os.walk("drawn")):
+            for f in fs:
+                os.rename(os.path.join(d, f), os.path.join(d, re.sub(r"^\d{3}-", "", f)))
     there = {os.path.splitext(f)[0] for _, _, fs in os.walk("drawn") for f in fs if f.endswith((".png", ".jpg"))}
     missing = [v["name"] for v in mine if not any(t == v["name"] or how != "photos" and t.startswith(v["name"] + "-") for t in there)]
     said = open(log, errors="replace").read()
