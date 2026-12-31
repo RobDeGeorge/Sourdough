@@ -131,7 +131,7 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
 
 /// The same for the heads made anew, made on them: brows, that everybody has, a short cut and a short beard. What is not here they take from `PAINTED`.
 const OWN_HAIR: [(&str, &str, &str, &str, f32); 3] = [
-    ("brows", "Brows", "own-brows", "own-hairs", 1.0),
+    ("brows", "Brows", "own-brows", "own-hairs", 0.8),
     ("crop", "Hair", "own-crop", "own-hairs", 1.0),
     ("short", "Beard", "own-beard", "own-hairs", 1.0),
 ];
@@ -699,6 +699,8 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
     let times = match piece.dye {
         Dye::Skin if coat.is_some() => Vec3::ONE,
         Dye::Skin => linear(who.skin) / Vec3::from(head.tone),
+        // Over the painted brow single hairs are only a little darker than what lies between them.
+        Dye::Hair if piece.called == "Brows" => (linear(who.hair) * OWN_LIGHT).lerp(linear(who.skin) * 0.6, 0.35) / HAIR,
         Dye::Hair => linear(who.hair) / HAIR * if painted.is_some_and(|p| p.0 == "own-hairs") { OWN_LIGHT } else { 1.0 },
         Dye::Hat(made) => who.hat.dye.map_or(Vec3::ONE, |d| linear(d) / made),
         _ => Vec3::ONE,
