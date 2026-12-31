@@ -139,6 +139,7 @@ pub mod strewn;
 #[allow(dead_code)] // dolphins, jellyfish and the mermaid are not joined to the game yet
 mod animals;
 pub mod beasts;
+mod bearing;
 pub mod anemones;
 pub mod crabs;
 pub mod dolphins;
