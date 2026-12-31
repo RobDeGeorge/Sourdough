@@ -8,7 +8,7 @@ use crate::{
     dsp::{lerp, Drift, Lowpass, Pink, Rng, BLOCK, TAU},
     maker::Carriers,
     space::{Reverb, Space},
-    voices::{CueKind, Event, Guest, Sound, Step, Voice},
+    voices::{CueKind, Event, Guest, Sound, Step, Voice, FIRST},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::{collections::VecDeque, fmt, sync::Arc};
@@ -85,6 +85,9 @@ pub struct Config {
     pub seed: u32,
     /// Sounds worked on at once. The quietest beyond this wait silently for their turn.
     pub max_active: usize,
+    /// So much work at once, counted by `Guest::costs`; the engine's own sounds count as 1 each. What is quiet and matters least waits first,
+    /// and is faded, not cut.
+    pub max_work: f32,
     /// Sounds that can exist at once.
     pub max_sounds: usize,
     pub space: Space,
@@ -104,7 +107,7 @@ pub enum Hearing {
 }
 impl Default for Config {
     fn default() -> Self {
-        Config { sample_rate: 48000, seed: 1, max_active: 24, max_sounds: 256, space: Space::OpenAir, air: 0.35, hearing: Hearing::Headphones }
+        Config { sample_rate: 48000, seed: 1, max_active: 24, max_work: f32::INFINITY, max_sounds: 256, space: Space::OpenAir, air: 0.35, hearing: Hearing::Headphones }
     }
 }
 
@@ -225,7 +228,7 @@ pub struct Control {
 
 /// Makes a connected pair. Takes a moment (about a tenth of a second), so do it while loading.
 pub fn engine(cfg: Config, bank: Bank) -> (Control, Mixer) {
-    let cfg = Config { sample_rate: cfg.sample_rate.clamp(22050, 192_000), max_sounds: cfg.max_sounds.clamp(1, 4096), max_active: cfg.max_active.max(1), air: if cfg.air.is_finite() { cfg.air.clamp(0.0, 1.0) } else { 0.0 }, ..cfg };
+    let cfg = Config { sample_rate: cfg.sample_rate.clamp(22050, 192_000), max_sounds: cfg.max_sounds.clamp(1, 4096), max_active: cfg.max_active.max(1), max_work: if cfg.max_work.is_nan() { f32::INFINITY } else { cfg.max_work.max(0.0) }, air: if cfg.air.is_finite() { cfg.air.clamp(0.0, 1.0) } else { 0.0 }, ..cfg };
     let sr = cfg.sample_rate as f64;
     let (out, inbox) = RingBuffer::new(1024);
     let (report, back) = RingBuffer::new(1024);
@@ -827,20 +830,37 @@ impl Mixer {
             return;
         }
 
-        // the loudest sounds get the work; one that is already heard keeps its place a little longer
+        // the loudest sounds get the work, and first of all what matters most; one that is already heard keeps its place a little longer
         self.order.clear();
         for (i, e) in self.emitters.iter_mut().enumerate() {
             e.aim = Aim::new(&e.place, e.sound.trim(), &self.listener, self.cfg.hearing, e.route.as_deref());
             // asked once a block: a guest may be told of a blow at any moment, and one between two answers would be lost
             e.idle = e.done(self.sr) && matches!(e.sound, Sound::Feet | Sound::Guest);
             if e.aim.gain > 1e-5 && !e.leaving && !e.idle {
-                self.order.push((e.aim.gain * if e.awake { 1.4 } else { 1.0 }, i as u32));
+                let matters = e.voice.worth().1;
+                let score = e.aim.gain * matters as f64 * if e.awake { 1.4 } else { 1.0 };
+                self.order.push((score + if matters >= FIRST { 1e9 } else { 0.0 }, i as u32));
             }
         }
         let max = self.cfg.max_active;
         if self.order.len() > max {
             self.order.select_nth_unstable_by(max - 1, |a, b| b.0.total_cmp(&a.0));
             self.order.truncate(max);
+        }
+        if self.cfg.max_work.is_finite() {
+            let emitters = &self.emitters;
+            let work: f32 = self.order.iter().map(|&(_, i)| emitters[i as usize].voice.worth().0).sum();
+            if work > self.cfg.max_work {
+                self.order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+                // The first is always heard, however much it costs; a small one may still fit in where a large one did not.
+                let (mut left, mut first) = (self.cfg.max_work, true);
+                self.order.retain(|&(_, i)| {
+                    let costs = emitters[i as usize].voice.worth().0;
+                    let stays = std::mem::take(&mut first) || costs <= left;
+                    left -= if stays { costs } else { 0.0 };
+                    stays
+                });
+            }
         }
         let mut heard = std::mem::take(&mut self.order);
         for e in &mut self.emitters {

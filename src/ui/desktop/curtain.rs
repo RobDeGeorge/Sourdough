@@ -14,16 +14,21 @@ use super::keep::Kept;
 use super::{Panel, Tell, unattended};
 use crate::switches::Switches;
 use crate::world::body::Shown;
+use crate::world::islanders::Folk;
 use crate::area::{AreaHandles, Places};
 use crate::messages::ToUi;
 use crate::player::{CameraSystems, PlayerCamera};
-use crate::ready::Unseen;
+use crate::ready::{Unseen, Untried};
 use crate::state::NotYet;
 
 /// Pictures in a row with nothing left to wait for: the card is told of a view some pictures late.
 pub(super) const QUIET: u32 = 12;
 /// Rather a thing that comes late than a loader for ever.
 const LONGEST: f32 = 150.0;
+/// Things that are not there to be tried out for so many seconds hold nobody up any longer.
+const STUCK: f32 = 2.0;
+/// So long do bodies hold up a world that is ready otherwise.
+const FOR_BODIES: f32 = 10.0;
 
 /// How many programs are still being made, and how many there are in all.
 #[derive(Resource, Clone, Default)]
@@ -55,6 +60,10 @@ pub struct Curtain {
     down: bool,
     since: f32,
     quiet: u32,
+    /// How many things have not been tried out yet, and when that last changed.
+    untried: (usize, f32),
+    /// Since when nothing but somebody's body can be missing.
+    ready: Option<f32>,
 }
 
 impl Curtain {
@@ -140,7 +149,7 @@ fn look_about(
     mut panel: ResMut<Panel>,
     mut camera: Query<&mut Transform, With<PlayerCamera>>,
     mut tell: MessageWriter<Tell>,
-    (switches, body, mut unseen): (Res<Switches>, Res<Shown>, ResMut<Unseen>),
+    (switches, body, folk, mut unseen, untried): (Res<Switches>, Res<Shown>, Res<Folk>, ResMut<Unseen>, Res<Untried>),
 ) {
     let now = time.elapsed_secs();
     for event in events.read() {
@@ -173,7 +182,13 @@ fn look_about(
         return;
     }
     // From here on it is where the player stands.
-    curtain.quiet = if waiting.0.load(Relaxed) == 0 { curtain.quiet + 1 } else { 0 };
+    let more = untried.all();
+    if curtain.untried.0 != more {
+        curtain.untried = (more, now);
+    }
+    // What has not come within a while may never come: a shape that is empty, a picture that is missing.
+    let tried = more == 0 || now - curtain.untried.1 > STUCK;
+    curtain.quiet = if waiting.0.load(Relaxed) == 0 && tried { curtain.quiet + 1 } else { 0 };
     let left = waiting.0.load(Relaxed);
     // Both: ten of the hundred take nearly all the time, so how many are left may stand still, and the seconds never do.
     let seconds = (now - curtain.since) as u32;
@@ -187,8 +202,14 @@ fn look_about(
         curtain.quiet = 0;
         return;
     }
-    // Nobody arrives without their body, unless it does not come.
-    let whole = body.whole || !switches.on("own_body") || curtain.quiet > QUIET + 300;
+    // Nobody arrives without their body, nor before the islanders are themselves, unless they do not come.
+    let own = body.whole || !switches.on("own_body");
+    if curtain.quiet >= QUIET && curtain.ready.is_none() {
+        curtain.ready = Some(now);
+        info!("start: the world is ready after {now:.1} s; one's own body {}, the islanders {}", if own { "too" } else { "not yet" }, if folk.waits { "not yet" } else { "too" });
+    }
+    let enough = curtain.ready.is_some_and(|ready| now - ready > FOR_BODIES);
+    let whole = own && !folk.waits || enough;
     if curtain.quiet >= QUIET && whole || late {
         if late {
             let names = waiting.2.1.lock().map(|n| n.join(", ")).unwrap_or_default();
@@ -196,6 +217,9 @@ fn look_about(
             tell.write(Tell(format!("Not everything can be drawn yet and comes by itself: {names}")));
         } else {
             info!("start: all can be drawn after {now:.1} s, {} programs", waiting.1.load(Relaxed));
+        }
+        if !own || folk.waits {
+            warn!("begun without {} after {now:.1} s: the figures of old stay until it comes", if own { "an islander's new body" } else { "one's own body" });
         }
         waiting.2.0.store(false, Relaxed);
         curtain.down = false;

@@ -66,6 +66,12 @@ struct Spot {
     /// In the film, walk up to the werewolf after so many seconds, wherever he is, and look at him from the first.
     #[serde(default)]
     chase: Option<f32>,
+    /// `pos` and `target` as seen from this islander, "mara", "sailor" or "fisher": feet at 0, ahead is -z. The old man's boat swings at her anchor.
+    #[serde(default)]
+    beside: Option<String>,
+    /// And what they are to show in the picture, as the console's `face` has it: a feeling and how much; "rest" for none.
+    #[serde(default)]
+    feels: Option<(String, f32)>,
     /// On foot there, looking the same way: then one has a body, and is measured with it.
     #[serde(default)]
     on_foot: bool,
@@ -271,7 +277,7 @@ fn go_round(
     picture: Option<Res<Picture>>,
     mut exit: MessageWriter<AppExit>,
     (mut brush, origin, mut ships, mut wolf, mut open): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>, ResMut<super::werewolf::Called>, ResMut<super::see_through::Portals>),
-    (wolves, coming): (super::werewolf::Whereabouts, Query<(), With<Screenshot>>),
+    (wolves, coming, folk): (super::werewolf::Whereabouts, Query<(), With<Screenshot>>, Query<(&super::islanders::Islander, &GlobalTransform)>),
     (mut clock, mut played): (ResMut<TimeUpdateStrategy>, Local<f32>),
     mut whole: Local<(u32, f32)>,
 ) {
@@ -329,6 +335,13 @@ fn go_round(
         *whole = (WHOLE, whole.1);
     }
     let gone = now.saturating_duration_since(since).as_secs_f32();
+    if let Some(who) = &spot.beside
+        && let Some((_, at)) = folk.iter().find(|(one, _)| one.who == who)
+    {
+        let off = origin.here(IVec2::ZERO);
+        let on = |p: [f32; 3]| (at.transform_point(p.into()) - Vec3::new(off.x, 0.0, off.y)).into();
+        ask.write(ToGame::Teleport { pos: on(spot.pos), target: on(spot.target), walk: false });
+    }
     if let Some((x, z, wide, kind)) = spot.brush {
         let off = origin.here(IVec2::ZERO);
         let [settle, hold, rest] = BRUSH;
@@ -395,6 +408,11 @@ fn go_round(
         return;
     }
     if rounds.developing == 0 {
+        if rounds.frames.is_empty()
+            && let Some((shows, much)) = rounds.spots[rounds.at].feels.clone()
+        {
+            ask.write(ToGame::Face { shows, much });
+        }
         if rounds.frames.is_empty() && rounds.spots[rounds.at].clap {
             ask.write(ToGame::Sound(SoundView::Clap));
         }

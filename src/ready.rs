@@ -14,6 +14,7 @@ use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
+use bevy::asset::{LoadState, VisitAssetDependencies};
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers, VisibilityRange};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::morph::MeshMorphWeights;
@@ -28,6 +29,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 
 use crate::area::InArea;
 use crate::state::AppState;
+use crate::switches::Switches;
 
 /// Nobody sees the world yet, or not for the moment: the loader is before it.
 #[derive(Resource)]
@@ -50,6 +52,16 @@ struct Shapes(Arc<Mutex<HashMap<AssetId<Mesh>, Shape>>>);
 /// The layout, and what the engine says of the shape besides: triangles or lines, bent or not.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Shape(MeshVertexBufferLayoutRef, u64);
+
+/// How many things wait to be tried out, by paint: for their shape or for the pictures on their paint.
+#[derive(Resource, Default)]
+pub struct Untried(HashMap<&'static str, usize>);
+
+impl Untried {
+    pub fn all(&self) -> usize {
+        self.0.values().sum()
+    }
+}
 
 /// Told to the other world: whether the loader is before it.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
@@ -90,7 +102,7 @@ fn try_all_of<M: Material>(app: &mut App)
 where
     M::Data: PartialEq + Eq + Hash + Clone,
 {
-    app.add_systems(PostUpdate, try_out::<M>.run_if(|unseen: Option<Res<Unseen>>| unseen.is_some_and(|u| u.0)));
+    app.add_systems(PostUpdate, try_out::<M>.run_if(|unseen: Res<Unseen>, switches: Res<Switches>| unseen.0 && switches.on("all_programs")));
 }
 
 pub struct ReadyPlugin;
@@ -99,7 +111,7 @@ impl Plugin for ReadyPlugin {
     fn build(&self, app: &mut App) {
         let shapes = Shapes::default();
         // Where nobody waits before a loader there is nothing to make ready for: a walk, a measurement.
-        app.insert_resource(Unseen(!crate::ui::unattended())).insert_resource(shapes.clone());
+        app.insert_resource(Unseen(!crate::ui::unattended())).insert_resource(shapes.clone()).init_resource::<Untried>();
         try_all_of::<StandardMaterial>(app);
         app.add_systems(OnEnter(AppState::Building), |mut unseen: ResMut<Unseen>| unseen.0 = !crate::ui::unattended())
             .add_systems(Last, clear_away.run_if(resource_changed::<Unseen>));
@@ -109,9 +121,12 @@ impl Plugin for ReadyPlugin {
     }
 }
 
-fn clear_away(mut commands: Commands, unseen: Res<Unseen>, trials: Query<Entity, With<Trial>>, shapes: Res<Shapes>) {
+fn clear_away(mut commands: Commands, unseen: Res<Unseen>, mut untried: ResMut<Untried>, trials: Query<Entity, With<Trial>>, shapes: Res<Shapes>) {
     HIDDEN.store(unseen.0, Relaxed);
     if !unseen.0 {
+        for (paint, many) in untried.0.drain().filter(|(_, many)| *many > 0) {
+            info!("start: {many} things never came to be tried out: {paint}");
+        }
         trials.iter().for_each(|trial| commands.entity(trial).despawn());
         if let Ok(mut shapes) = shapes.0.lock() {
             if !trials.is_empty() {
@@ -138,7 +153,8 @@ fn try_out<M: Material>(
     mut commands: Commands,
     shapes: Res<Shapes>,
     paints: Res<Assets<M>>,
-    new: Query<Entity, (Added<MeshMaterial3d<M>>, Without<Trial>)>,
+    (server, mut untried): (Res<AssetServer>, ResMut<Untried>),
+    new: Query<Entity, (Or<(Changed<MeshMaterial3d<M>>, Changed<Mesh3d>)>, With<MeshMaterial3d<M>>, Without<Trial>)>,
     all: Query<(&MeshMaterial3d<M>, &Mesh3d, Option<&VisibilityRange>, Has<NotShadowCaster>, Option<&SkinnedMesh>, Option<&MeshMorphWeights>, Option<&RenderLayers>)>,
     mut waits: Local<Vec<Entity>>,
     mut had: Local<HashSet<Kind<M::Data>>>,
@@ -154,6 +170,12 @@ fn try_out<M: Material>(
         // Gone again before anybody saw it.
         let Ok((wears, mesh, range, no_shadow, skin, bent, layers)) = all.get(*entity) else { return false };
         let (Some(paint), Some(shape)) = (paints.get(&wears.0), shapes.get(&mesh.0.id())) else { return true };
+        // Without its pictures a paint is not ready for the card, and nothing asks for a program.
+        let mut whole = true;
+        paint.visit_dependencies(&mut |on| whole &= !matches!(server.get_load_state(on), Some(LoadState::NotLoaded | LoadState::Loading)));
+        if !whole {
+            return true;
+        }
         // What has a line where it gives way to another shape may be drawn hard, and may fade.
         for fades in [false, true].into_iter().filter(|fades| !fades || range.is_some()) {
             let kind = Kind {
@@ -186,6 +208,7 @@ fn try_out<M: Material>(
         }
         false
     });
+    untried.0.insert(std::any::type_name::<M>(), waits.len());
 }
 
 /// What was asked for only once one saw the world: it came late, and something was missing until then.
