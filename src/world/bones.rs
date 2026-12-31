@@ -1,0 +1,789 @@
+//! A trial, switch `new_bones`, off: one bare figure in a close suit on the bones that come with the makers' body, collar
+//! bones, blades and a back in three parts among them (`docs/skeleton.md`). `gait.rs` and `postures.rs` still say how one
+//! moves, in 27 bones; here that is carried over to the new ones by the rules in `anatomy.rs`.
+//! The figure: `blender/people/bones/export.py`.
+
+use bevy::camera::visibility::VisibilityRange;
+use bevy::gltf::GltfAssetLabel;
+use bevy::mesh::VertexAttributeValues;
+use bevy::prelude::*;
+
+use super::anatomy::{self, Arm, Reach};
+use super::body::{Figure, Piece};
+use super::faces::{EYES, LIDS, LOWS, NAMES, Skull};
+use super::gait::{ARMS, BONES, CHEST, HEAD, HIPS, LEGS, NECK, Places, Pose, smooth};
+use super::islanders::Folk;
+use crate::player::EYE_HEIGHT;
+use crate::switches::Switches;
+
+/// Whose bodies there are, by the name of the head on the page: what their files are called, and what is said about them.
+pub const WHOSE: [(&str, &str, &str); 3] = [
+    ("mara", "islander-mara", include_str!("../../assets/things/people/islander-mara.json")),
+    ("sailor", "islander-sailor", include_str!("../../assets/things/people/islander-sailor.json")),
+    ("fisher", "islander-fisher", include_str!("../../assets/things/people/islander-fisher.json")),
+];
+/// Suit, skin with the face, hands, shoes. The plain eyes in the file are only for looking at it elsewhere.
+const PIECES: usize = 4;
+/// Where teeth and tongue are in the file, behind those eyes; and among the pieces once they are read, the last one.
+const MOUTH: usize = 6;
+/// Behind it hair, brows and beard in strands cut out of one picture. From further off, and for the sun, there
+/// is a closed shape instead.
+const STRANDS: usize = 7;
+/// By the order of `WHOSE`: the picture their strands are cut from, tied hair or curls.
+const TUFTS: [&str; 3] = ["tufts-tied", "tufts-curls", "tufts-tied"];
+/// The lighter shapes bring their hair with them.
+const FAR_PIECES: usize = PIECES + 1;
+
+/// The new bone in the place of each of `BONES`.
+const SAME: [&str; 27] = [
+    "hips", "spine_1", "chest", "neck_1", "head", "shoulder_half_l", "shoulder_half_r", "upper_l", "elbow_half_l", "fore_l", "hand_l", "upper_r", "elbow_half_r", "fore_r", "hand_r", "hip_half_l",
+    "hip_half_r", "thigh_l", "knee_half_l", "shin_l", "foot_l", "toe_l", "thigh_r", "knee_half_r", "shin_r", "foot_r", "toe_r",
+];
+
+/// The bones between, and those that only the new body has: left, then right.
+struct Side {
+    collar: usize,
+    blade: usize,
+    muscle: usize,
+    twist: usize,
+    arm: Arm,
+    /// Three to a finger, the thumb first.
+    fingers: [usize; 15],
+    /// The collar bone and the blade as an arm that hangs leaves them.
+    hangs: [Quat; 2],
+}
+
+/// What a hand does. `bound`: how much it stays at its place, wherever the shoulder goes; `grip` and `flat`: how far it is closed
+/// round something or spread; what is left of the two hangs loose.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Hold {
+    pub bound: f32,
+    pub grip: f32,
+    pub flat: f32,
+    /// How far the four fingers lie side by side instead of being spread like a fan: 0 as they were made, 1 all the way the middle one goes.
+    pub close: f32,
+    /// How much further than the knuckles the middle and the end of the four fingers are closed: round something wider than a handle.
+    pub wrap: f32,
+}
+
+impl Hold {
+    pub fn towards(&mut self, to: Hold, much: f32) {
+        self.bound += (to.bound - self.bound) * much;
+        self.grip += (to.grip - self.grip) * much;
+        self.flat += (to.flat - self.flat) * much;
+        self.close += (to.close - self.close) * much;
+        self.wrap += (to.wrap - self.wrap) * much;
+    }
+}
+
+struct Lash {
+    at: Vec3,
+    bones: [u16; 4],
+    much: [f32; 4],
+}
+
+pub struct Frame {
+    pub names: Vec<String>,
+    /// Where the joints are in the makers' own pose, and how each bone turns from there until the body stands.
+    made: Vec<Vec3>,
+    stance: Vec<Quat>,
+    /// Where they are then.
+    rest: Vec<Vec3>,
+    parents: Vec<usize>,
+    same: [usize; 27],
+    sides: [Side; 2],
+    spine_2: usize,
+    neck_2: usize,
+    /// How far the bone in the shoulder muscle rises with a lifted arm. It holds less than half of any point.
+    lifts: f32,
+    /// The bones of the face, and which of ours they are. None: a file without them.
+    face: Option<(Skull, [usize; 20])>,
+    /// The lashes, point by point as the page has them: where they are here, and the bones they hang on.
+    lashes: Vec<Lash>,
+    /// The middle of each eye in the head. None: it is not one of the page's.
+    sees: Option<[Vec3; 2]>,
+    /// The fingers of a right hand, each bone turned from the hand: hanging, flat, closed. The left one is its mirror.
+    shapes: [[Quat; 15]; 3],
+    /// Where a handle goes through the closed right hand, from its wrist as the arm hangs.
+    pub fist: Vec3,
+    /// What `gait.rs` has to know of it.
+    pub places: Places,
+    pub eyes: Vec3,
+}
+
+/// The figure as it can be hung up.
+#[derive(Resource)]
+pub struct Bare {
+    /// Which of `WHOSE`, and so of `faces::HEADS`.
+    pub whose: usize,
+    /// This one's skin where the page's has the hair painted on.
+    unpainted: Handle<Image>,
+    pub frame: Frame,
+    pub pieces: Vec<Piece>,
+    /// Lighter shapes of the same body, each with how many metres off it begins, near to far.
+    pub far: Vec<(f32, Vec<Piece>)>,
+}
+
+/// Over this part of its distance one shape gives way to the next, dot by dot.
+const FADES: f32 = 0.15;
+
+/// From where to where a shape is drawn: `begin` says where each one begins, the full one at 0. The last goes on for ever.
+pub fn drawn(begin: &[f32], which: usize) -> VisibilityRange {
+    let fade = |at: f32| at..at * (1.0 + FADES);
+    VisibilityRange { start_margin: fade(begin[which]), end_margin: begin.get(which + 1).map_or(1.0e4..1.0e4, |at| fade(*at)), use_aabb: false }
+}
+
+/// Where the bones of one hand's fingers are.
+fn fingers(find: &impl Fn(&str) -> Option<usize>, side: &str) -> Option<[usize; 15]> {
+    let all: Vec<usize> = (0..15).filter_map(|k| find(&format!("f{}_{}_{side}", k / 3 + 1, k % 3 + 1))).collect();
+    all.try_into().ok()
+}
+
+impl Frame {
+    /// `like`: whose arms and legs hang the way this one's shall. `said`: the third of `WHOSE`.
+    pub fn new(said: &str, like: &Places) -> Option<Self> {
+        let said: serde_json::Value = serde_json::from_str(said).ok()?;
+        let point = |v: &serde_json::Value| Some(Vec3::new(v[0].as_f64()? as f32, v[1].as_f64()? as f32, v[2].as_f64()? as f32));
+        let names: Vec<String> = said["bones"].as_array()?.iter().filter_map(|n| n.as_str().map(String::from)).collect();
+        let parents: Vec<usize> = said["parents"].as_array()?.iter().filter_map(|n| n.as_u64().map(|n| n as usize)).collect();
+        let eyes = point(&said["eyes"])?;
+        let made: Vec<Vec3> = said["made"].as_array()?.iter().filter_map(point).collect();
+        if made.len() != names.len() || parents.len() != names.len() {
+            return None;
+        }
+        let find = |name: &str| names.iter().position(|n| n == name);
+        let mut same = [0; 27];
+        for (to, name) in same.iter_mut().zip(SAME) {
+            *to = find(name)?;
+        }
+        let mut stance = vec![Quat::IDENTITY; names.len()];
+        let way = |from: usize, to: usize| (made[same[to]] - made[same[from]]).normalize_or(Vec3::NEG_Y);
+        let shall = |from: usize, to: usize| (like[to] - like[from]).normalize_or(Vec3::NEG_Y);
+        let mut hangs = [[Quat::IDENTITY; 2]; 2];
+        for (i, side) in ["l", "r"].into_iter().enumerate() {
+            let sign = if i == 0 { -1.0 } else { 1.0 };
+            let [_, upper, _, fore, hand] = ARMS[i];
+            let (was, now) = (anatomy::girdle(way(upper, fore), sign), anatomy::girdle(shall(upper, fore), sign));
+            hangs[i] = [now.0, now.1];
+            stance[find(&format!("collar_{side}"))?] = now.0 * was.0.inverse();
+            stance[find(&format!("blade_{side}"))?] = now.1 * was.1.inverse();
+            let arm = Quat::from_rotation_arc(way(upper, fore), shall(upper, fore));
+            let low = Quat::from_rotation_arc(arm * way(fore, hand), shall(fore, hand)) * arm;
+            stance[same[upper]] = arm;
+            for bone in [same[fore], same[hand], find(&format!("fore_twist_{side}"))?] {
+                stance[bone] = low;
+            }
+            for finger in fingers(&find, side)? {
+                stance[finger] = low;
+            }
+            let [_, thigh, _, shin, foot, _] = LEGS[i];
+            stance[same[thigh]] = Quat::from_rotation_arc(way(thigh, shin), shall(thigh, shin));
+            stance[same[shin]] = Quat::from_rotation_arc(way(shin, foot), shall(shin, foot));
+        }
+        let mut rest = made.clone();
+        for b in 1..rest.len() {
+            rest[b] = rest[parents[b]] + stance[parents[b]] * (made[b] - made[parents[b]]);
+        }
+        // The soles stay on the ground when the legs hang straighter, and the eyes come to be where everybody's are.
+        let foot = same[LEGS[0][4]];
+        let up = Vec3::Y * (made[foot].y - rest[foot].y);
+        rest.iter_mut().for_each(|p| *p += up);
+        let places: Places = same.map(|b| rest[b]);
+        let from = rest[find("chest")?];
+        let side = |i: usize, name: &str| -> Option<Side> {
+            let [_, upper, _, fore, hand] = ARMS[i];
+            let collar = find(&format!("collar_{name}"))?;
+            let at = |b: usize| rest[b] - from;
+            let arm = Arm { collar: at(collar), shoulder: at(same[upper]), elbow: at(same[fore]), wrist: at(same[hand]), side: if i == 0 { -1.0 } else { 1.0 } };
+            Some(Side { collar, blade: find(&format!("blade_{name}"))?, muscle: find(&format!("muscle_{name}"))?, twist: find(&format!("fore_twist_{name}"))?, fingers: fingers(&find, name)?, arm, hangs: hangs[i] })
+        };
+        let (sides, spine_2, neck_2) = ([side(0, "l")?, side(1, "r")?], find("spine_2")?, find("neck_2")?);
+        let lifts = said["muscle"].as_f64()? as f32;
+        let sees = point(&said["sees"][0]).zip(point(&said["sees"][1])).map(|(l, r)| [l, r]);
+        let face = (|| {
+            let of = &said["face"];
+            let all: Vec<usize> = NAMES.iter().map(|n| find(n)).collect::<Option<_>>()?;
+            let all: [usize; 20] = all.try_into().ok()?;
+            let ride = of["ride"].as_f64()? as f32;
+            let with_jaw = std::array::from_fn(|i| if NAMES[i].starts_with("corner") { ride } else if i > 0 && parents[all[i]] == all[0] { 1.0 } else { 0.0 });
+            Some((Skull { middle: all.map(|b| made[b]), shut: [of["shut"][0].as_f64()? as f32, of["shut"][1].as_f64()? as f32], with_jaw }, all))
+        })();
+        let lashes = said["face"]["lashes"].as_array().map_or(vec![], |all| {
+            all.iter()
+                .filter_map(|l| {
+                    let n = |i: usize| l[i].as_f64().map(|v| v as f32);
+                    let bone = |i: usize| find(l[i].as_str()?).map(|b| b as u16);
+                    Some(Lash { at: point(l)?, bones: [same[HEAD] as u16, bone(6)?, bone(7)?, 0], much: (Vec4::new(0.0, n(4)?, n(5)?, 0.0) + Vec4::X * (1.0 - n(4)? - n(5)?)).to_array() })
+                })
+                .collect()
+        });
+        let shape = |name: &str| -> Option<[Quat; 15]> {
+            let all: Vec<Quat> = said["hands"][name].as_array()?.iter().filter_map(|q| Some(Quat::from_array([0, 1, 2, 3].map(|i| q[i].as_f64().unwrap_or(0.0) as f32)).normalize())).collect();
+            all.try_into().ok()
+        };
+        let shapes = [shape("hanging")?, shape("flat")?, shape("grip")?];
+        let fist = stance[same[ARMS[1][4]]] * point(&said["rod"])?;
+        Some(Self { fist, shapes, lifts, face, lashes, sees, names, made, stance, rest, parents, same, sides, spine_2, neck_2, places, eyes: eyes + up })
+    }
+
+    /// From the makers' pose to how the body stands: what turns a bone after that is the pose alone.
+    pub fn binds(&self) -> Vec<Mat4> {
+        self.made.iter().zip(&self.stance).map(|(at, turn)| Mat4::from_quat(*turn) * Mat4::from_translation(-*at)).collect()
+    }
+
+    /// The new body in the pose the old one would have. `hands`: left and right. One on a
+    /// rung stays there however the shoulder rises; one in the air goes up with it, or the arm would bend.
+    ///
+    /// `face`: what `Face::bones` says; without it the face is at rest.
+    pub fn carry(&self, pose: &Pose, hands: [Hold; 2], face: Option<&[(Vec3, Quat); 20]>) -> Vec<Transform> {
+        let same = &self.same;
+        let mut at = self.rest.clone();
+        let mut turn = vec![Quat::IDENTITY; at.len()];
+        let mut long = vec![1.0; at.len()];
+        for (old, new) in same.iter().enumerate() {
+            (at[*new], turn[*new]) = (pose.at[old], pose.turn[old]);
+        }
+        let chest = pose.turn[CHEST];
+        let [low, middle, _] = anatomy::back(pose.turn[HIPS], chest);
+        (turn[same[1]], turn[self.spine_2]) = (low, middle);
+        turn[self.neck_2] = pose.turn[NECK].slerp(pose.turn[HEAD], 0.5);
+        // Up the back from the hips; a round back ends a little elsewhere than a stiff one, and the head has to be where the
+        // eye is: what is missing is shared out on the way.
+        let up = [same[1], self.spine_2, same[CHEST], same[NECK], self.neck_2, same[HEAD]];
+        for b in up {
+            let on = self.parents[b];
+            at[b] = at[on] + turn[on] * (self.rest[b] - self.rest[on]);
+        }
+        let off = pose.at[HEAD] - at[same[HEAD]];
+        for (b, part) in up.into_iter().zip([0.1, 0.35, 0.65, 0.85, 0.93, 1.0]) {
+            at[b] += off * part;
+        }
+        let from = at[same[CHEST]];
+        for (i, ((side, arm), does)) in self.sides.iter().zip(ARMS).zip(hands).enumerate() {
+            let [half, upper, elbow_half, fore, hand] = arm;
+            let (shoulder, elbow, wrist) = (pose.at[upper], pose.at[fore], pose.at[hand]);
+            // The elbow looks where it looked; of a straight arm, where its back is.
+            let pole = (elbow - (shoulder + wrist) * 0.5) + pose.turn[upper] * Vec3::Z * 0.02;
+            let seen = chest.inverse();
+            let risen = side.arm.collar + anatomy::girdle(seen * (elbow - shoulder), side.arm.side).0 * (side.arm.shoulder - side.arm.collar);
+            let goal = (risen + seen * (wrist - shoulder)).lerp(seen * (wrist - from), does.bound);
+            let Reach { collar, blade, shoulder: s, elbow: e, wrist: w } = side.arm.reach(goal, seen * pole);
+            (at[same[upper]], at[same[fore]], at[same[hand]]) = (from + chest * s, from + chest * e, from + chest * w);
+            at[side.collar] = from + chest * side.arm.collar;
+            (turn[side.collar], turn[side.blade]) = (chest * collar * side.hangs[0].inverse(), chest * blade * side.hangs[1].inverse());
+            at[side.blade] = at[side.collar] + turn[side.collar] * (self.rest[side.blade] - self.rest[side.collar]);
+            // Between neck and shoulder a muscle swells when the arm goes up; without it there is a hollow.
+            let up = smooth(1.05, 2.88, Vec3::NEG_Y.angle_between(e - s));
+            let still = from + chest * (self.made[side.blade] - self.made[same[CHEST]]);
+            at[side.muscle] = still.lerp(at[side.blade], 0.5) + chest * Vec3::new(side.arm.side * 0.2, 1.0, 0.15) * self.lifts * up;
+            turn[side.muscle] = self.between(&turn, same[CHEST], side.blade);
+            let bring = |from: Vec3, to: Vec3, turn: Quat| Quat::from_rotation_arc(from.normalize_or(Vec3::NEG_Y), to.normalize_or(Vec3::NEG_Y)) * turn;
+            turn[same[upper]] = bring(elbow - shoulder, chest * (e - s), pose.turn[upper]);
+            turn[same[fore]] = bring(wrist - elbow, chest * (w - e), pose.turn[fore]);
+            turn[side.twist] = anatomy::half_twist(turn[same[fore]], turn[same[hand]], (self.rest[same[hand]] - self.rest[same[fore]]).normalize_or(Vec3::NEG_Y));
+            at[side.twist] = at[same[fore]].lerp(at[same[hand]], 0.5);
+            (at[same[half]], at[same[elbow_half]]) = (at[same[upper]], at[same[fore]]);
+            turn[same[half]] = self.between(&turn, side.blade, same[upper]);
+            turn[same[elbow_half]] = self.between(&turn, same[upper], same[fore]);
+            let palm = turn[same[hand]] * self.stance[same[hand]];
+            for (k, b) in side.fingers.into_iter().enumerate() {
+                let [hangs, flat, grip] = self.shapes.map(|s| s[k]);
+                let q = hangs.slerp(flat, does.flat).slerp(grip, (does.grip + if k > 2 { does.wrap * [0.0, 0.6, 1.0][k % 3] } else { 0.0 }).min(1.0));
+                let q = if i == 0 { Quat::from_xyzw(q.x, -q.y, -q.z, q.w) } else { q };
+                // The shape is told in the makers' pose, the turn from how the hand hangs.
+                turn[b] = palm * q * self.stance[b].inverse();
+            }
+            if does.close > 0.0 {
+                let of = |finger: usize| side.fingers[finger * 3];
+                // Which way a finger leaves the hand, and what stands upright on the back of the hand.
+                let goes = |finger: usize, turn: &[Quat]| turn[of(finger)] * (self.rest[side.fingers[finger * 3 + 1]] - self.rest[of(finger)]);
+                let knuckles = self.rest[of(4)] - self.rest[of(1)];
+                let middle = goes(2, &turn);
+                let up = (turn[same[hand]] * knuckles).cross(middle).normalize_or(Vec3::Y);
+                let level = |v: Vec3| (v - up * v.dot(up)).normalize_or(Vec3::X);
+                for finger in [1, 3, 4] {
+                    let (from, to) = (level(goes(finger, &turn)), level(middle));
+                    let round = Quat::from_axis_angle(up, from.cross(to).dot(up).atan2(from.dot(to)) * does.close);
+                    for b in &side.fingers[finger * 3..finger * 3 + 3] {
+                        turn[*b] = round * turn[*b];
+                    }
+                }
+            }
+            for b in side.fingers {
+                let on = self.parents[b];
+                at[b] = at[on] + turn[on] * (self.rest[b] - self.rest[on]);
+            }
+        }
+        if let Some((skull, all)) = &self.face {
+            let head = same[HEAD];
+            for (i, b) in all.iter().enumerate() {
+                let (to, by) = face.map_or((skull.middle[i], Quat::IDENTITY), |f| f[i]);
+                (at[*b], turn[*b]) = (at[head] + turn[head] * (to - self.made[head]), turn[head] * by);
+            }
+        }
+        for leg in LEGS {
+            let [half, thigh, knee_half, shin, ..] = leg;
+            turn[same[half]] = self.between(&turn, same[HIPS], same[thigh]);
+            turn[same[knee_half]] = self.between(&turn, same[thigh], same[shin]);
+            for b in leg {
+                long[same[b]] = pose.long[b];
+            }
+        }
+        at.into_iter().zip(turn).zip(long).map(|((at, turn), long)| Transform { translation: at, rotation: turn, scale: Vec3::new(1.0, long, 1.0) }).collect()
+    }
+
+    /// Half way between two bones, from how they were made and not from how they stand.
+    fn between(&self, turn: &[Quat], near: usize, far: usize) -> Quat {
+        (turn[near] * self.stance[near]).slerp(turn[far] * self.stance[far], 0.5)
+    }
+
+    /// How a hand has to be turned for its fingers to point there and its thumb to be on that side.
+    pub fn hand_to(&self, side: usize, fingers: Vec3, thumb: Vec3) -> Quat {
+        let at = |finger: usize| self.rest[self.names.iter().position(|n| *n == format!("f{finger}_1_{}", ["l", "r"][side])).unwrap_or(0)];
+        let turned = |ahead: Vec3, up: Vec3| {
+            let ahead = ahead.normalize_or(Vec3::NEG_Z);
+            let across = ahead.cross(up).normalize_or(Vec3::X);
+            Quat::from_mat3(&Mat3::from_cols(across, across.cross(ahead), -ahead))
+        };
+        turned(fingers, thumb) * turned(at(3) - self.rest[self.hand(side)], at(2) - at(5)).inverse()
+    }
+
+    /// Where a hand is among the bones: left 0, right 1.
+    pub fn hand(&self, side: usize) -> usize {
+        self.same[ARMS[side][4]]
+    }
+
+    /// Where the shoes press on the ground: under each heel and under each ball of the foot, and how large that is.
+    pub fn soles(&self, now: &[Transform]) -> [Vec4; 4] {
+        std::array::from_fn(|i| {
+            let [.., foot, toe] = LEGS[i / 2];
+            let (b, ahead) = if i % 2 == 0 { (self.same[foot], 0.035) } else { (self.same[toe], 0.0) };
+            // A finger's breadth over the sole, whatever the foot does.
+            let at = now[b].translation + now[b].rotation * Vec3::new(0.0, 0.03 - self.rest[b].y, ahead);
+            at.extend(0.045)
+        })
+    }
+
+    pub fn skull(&self) -> Option<&Skull> {
+        self.face.as_ref().map(|f| &f.0)
+    }
+
+    pub fn neck_made(&self) -> Vec3 {
+        self.made[self.same[NECK]]
+    }
+}
+
+impl Bare {
+    #[cfg(test)]
+    pub fn bones_only(whose: usize, frame: Frame) -> Self {
+        Self { whose, unpainted: default(), frame, pieces: vec![], far: vec![] }
+    }
+
+    /// What there is to hang up: the new body, and on its head what whoever was chosen has on theirs, the colours of the face, eyes,
+    /// lashes and hair. The head is the page's own, so all of it fits once it is as large and in the same place.
+    ///
+    /// `far`: 0 for all of it, else one of the lighter shapes.
+    pub fn worn(&self, figure: &Figure, far: usize) -> Vec<Piece> {
+        let mut all = if far == 0 { self.pieces.clone() } else { self.far[far - 1].1.clone() };
+        // The hands in the tone of whoever was chosen, with their folds and nails; `skin.rs` mixes it.
+        if let Some([skin, relief]) = &figure.hand {
+            let paint = &mut all[2].paint;
+            (paint.base_color, paint.base_color_texture, paint.normal_map_texture) = (Color::WHITE, Some(skin.clone()), Some(relief.clone()));
+        }
+        let Some(sees) = self.frame.sees else { return all };
+        if let Some(face) = figure.pieces.iter().find(|p| p.skin && p.head) {
+            all[1].paint = face.paint.clone();
+            all[1].paint.base_color_texture = Some(self.unpainted.clone());
+        }
+        // From 9 m on nobody sees an eye that is not painted.
+        if far > 1 {
+            return all;
+        }
+        // The game makes heads a little larger than the page: what is on this one is measured by the eyes.
+        let mut eyes = figure.pieces.iter().filter(|p| p.head && !p.skin && p.fine).filter_map(|p| middle(&p.mesh));
+        let (Some(l), Some(r)) = (eyes.next(), eyes.next()) else { return all };
+        let size = sees[0].distance(sees[1]) / l.distance(r).max(0.01);
+        let mut which = 0;
+        for piece in figure.pieces.iter().filter(|p| p.head && !p.skin && p.fine) {
+            let mut piece = piece.clone();
+            // Behind the two eyes come the lashes: each goes with the lid it grows on.
+            let mut grows = vec![];
+            if let Some(VertexAttributeValues::Float32x3(points)) = piece.mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
+                points.iter_mut().for_each(|p| *p = ((Vec3::from(*p) - (l + r) * 0.5) * size + (sees[0] + sees[1]) * 0.5).to_array());
+                if let Some(face) = self.frame.face.as_ref().filter(|_| piece.fine && which == 2) {
+                    grows = points.iter().map(|p| face.1[lid_of(Vec3::from(*p), sees)] as u16).collect();
+                }
+            }
+            if let Some(VertexAttributeValues::Uint16x4(index)) = piece.mesh.attribute_mut(Mesh::ATTRIBUTE_JOINT_INDEX) {
+                // The first two that are fine are the eyes, left and right: they turn by themselves.
+                let own = self.frame.face.as_ref().filter(|_| piece.fine && which < 2).map(|f| f.1[EYES[which]]);
+                let on = own.unwrap_or(self.frame.same[HEAD]) as u16;
+                index.iter_mut().enumerate().for_each(|(n, i)| *i = [grows.get(n).copied().unwrap_or(on), 0, 0, 0]);
+            }
+            // Whoever's lashes were set by hand has them just before the lid, and they go with all that moves its edge.
+            if piece.fine && which == 2 && piece.mesh.count_vertices() == self.frame.lashes.len() {
+                let lashes = &self.frame.lashes;
+                piece.mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, lashes.iter().map(|l| l.at).collect::<Vec<_>>());
+                piece.mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(lashes.iter().map(|l| l.bones).collect()));
+                piece.mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, lashes.iter().map(|l| l.much).collect::<Vec<_>>());
+            }
+            which += usize::from(piece.fine);
+            all.push(piece);
+        }
+        all
+    }
+}
+
+/// On which lid a lash grows, by where it is: above the middle of its eye, or below.
+fn lid_of(at: Vec3, sees: [Vec3; 2]) -> usize {
+    let eye = usize::from(at.distance_squared(sees[1]) < at.distance_squared(sees[0]));
+    if at.y >= sees[eye].y { LIDS[eye] } else { LOWS[eye] }
+}
+
+/// The middle of what a piece takes up.
+fn middle(mesh: &Mesh) -> Option<Vec3> {
+    let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
+    let (low, high) = points.iter().fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(Vec3::from(*p)), high.max(Vec3::from(*p))));
+    (!points.is_empty()).then_some((low + high) * 0.5)
+}
+
+pub struct BonesPlugin;
+
+impl Plugin for BonesPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, fetch);
+    }
+}
+
+type Parts = Vec<(Handle<Mesh>, Handle<StandardMaterial>)>;
+
+/// How many metres off the lighter shapes begin that there are files for: `far` in islander-mara.json.
+fn lighter(said: &str) -> Vec<u32> {
+    let said: serde_json::Value = serde_json::from_str(said).unwrap_or_default();
+    said["far"].as_array().map_or(vec![], |all| all.iter().filter_map(|n| n.as_u64().map(|n| n as u32)).collect())
+}
+
+/// What is on its way: whose, and the parts.
+#[derive(Default)]
+struct Coming {
+    whose: Option<usize>,
+    parts: Parts,
+    pictures: Vec<Handle<Image>>,
+    useless: bool,
+}
+
+type Shelves<'w> = (Res<'w, AssetServer>, Res<'w, Assets<Mesh>>, Res<'w, Assets<StandardMaterial>>, ResMut<'w, Assets<Image>>);
+
+/// One's own, and those of the three who are to live on the island.
+fn fetch(mut commands: Commands, switches: Res<Switches>, figure: Option<ResMut<Figure>>, bare: Option<Res<Bare>>, mut folk: ResMut<Folk>, mut shelves: Shelves, mut coming: Local<[Coming; 4]>) {
+    if !switches.on("new_bones") {
+        return;
+    }
+    // One's own figure keeps the body of today, unless this trial is on as well.
+    if switches.on("own_new_bones") && let Some(mut figure) = figure {
+        let whose = WHOSE.iter().position(|w| w.0 == figure.head).unwrap_or(0);
+        if bare.is_none_or(|b| b.whose != whose) && let Some(made) = read(&mut coming[3], whose, &figure.joints, &mut shelves) {
+            commands.insert_resource(made);
+            figure.set_changed();
+        }
+    }
+    for whose in 0..WHOSE.len() {
+        // Its files need not wait until the figure is shaped.
+        if folk.wanted[whose] && folk.bare[whose].is_none() {
+            begin(&mut coming[whose], whose, &shelves.0);
+        }
+        let made = folk.figures[whose].as_ref().filter(|_| folk.bare[whose].is_none()).and_then(|figure| read(&mut coming[whose], whose, &figure.joints, &mut shelves));
+        if made.is_some() {
+            folk.bare[whose] = made;
+        }
+    }
+}
+
+/// Sends for its files.
+fn begin(coming: &mut Coming, whose: usize, assets: &AssetServer) {
+    if coming.whose == Some(whose) {
+        return;
+    }
+    let (_, file, said) = WHOSE[whose];
+    let lighter = lighter(said);
+    let mut parts = vec![];
+    for (file, all) in std::iter::once((format!("things/people/{file}.glb"), (0..PIECES).chain([MOUTH, STRANDS]).collect::<Vec<_>>())).chain(lighter.iter().map(|n| (format!("things/people/{file}{n}.glb"), (0..FAR_PIECES).collect()))) {
+        parts.extend(all.into_iter().map(|i| (assets.load(GltfAssetLabel::Primitive { mesh: 0, primitive: i }.from_asset(file.clone())), assets.load(format!("{file}#Material{i}/std")))));
+    }
+    let pictures = [TUFTS[whose].to_string(), file.to_string()].map(|p| assets.load(format!("things/people/skin/{p}.png"))).to_vec();
+    *coming = Coming { whose: Some(whose), parts, pictures, useless: false };
+}
+
+/// The body of one of `WHOSE`, once all of it is there. `like`: whose arms and legs hang the way this one's shall.
+fn read(coming: &mut Coming, whose: usize, like: &Places, (assets, meshes, paints, images): &mut Shelves) -> Option<Bare> {
+    if coming.useless && coming.whose == Some(whose) {
+        return None;
+    }
+    let (_, file, said) = WHOSE[whose];
+    let lighter = lighter(said);
+    let near = PIECES + 2;
+    begin(coming, whose, assets);
+    // One file that is not to be had, and there will never be a body: once is enough to say so.
+    let lost = |of: bevy::asset::UntypedAssetId| assets.get_load_state(of).is_some_and(|s| s.is_failed());
+    if coming.parts.iter().any(|(mesh, paint)| lost(mesh.id().untyped()) || lost(paint.id().untyped())) || coming.pictures.iter().any(|p| lost(p.id().untyped())) {
+        warn!("something of {file} could not be read: today's body stays");
+        coming.useless = true;
+        return None;
+    }
+    // Asked first: a body is large, and is copied only once all of it is there.
+    if !coming.parts.iter().all(|(mesh, paint)| meshes.contains(mesh) && paints.contains(paint)) || coming.pictures.iter().any(|p| !assets.is_loaded(p)) {
+        return None;
+    }
+    let mut pieces: Vec<Piece> = coming
+        .parts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (mesh, paint))| {
+            let fine = (PIECES..near).contains(&i);
+            let skin = matches!(if i < near { i } else { (i - near) % FAR_PIECES }, 1 | 2) && !fine;
+            Some(Piece { mesh: meshes.get(mesh)?.clone(), paint: paints.get(paint)?.clone(), skin, head: fine, fine, hand: None })
+        })
+        .collect();
+    // The engine throws the weights away if the file has no skeleton, and a piece without them stops the game.
+    if pieces.iter().any(|p| p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT).is_none()) {
+        warn!("the new bones hold nothing: {file}.glb came without its weights");
+        coming.useless = true;
+        return None;
+    }
+    let Some(frame) = Frame::new(said, like) else {
+        warn!("the new bones cannot be read");
+        coming.useless = true;
+        return None;
+    };
+    info!("new bones, {file}: {} of them instead of {}, {} triangles, eyes at {:.3} m of {EYE_HEIGHT}", frame.names.len(), BONES.len(), pieces.iter().filter_map(|p| p.mesh.indices()).map(|i| i.len() / 3).sum::<usize>(), frame.eyes.y);
+    let mut far = vec![];
+    for (k, from) in lighter.iter().enumerate().rev() {
+        far.insert(0, (*from as f32, pieces.split_off(near + FAR_PIECES * k)));
+    }
+    // No open sky inside a mouth: mirrored there, it made the tongue blue.
+    pieces[PIECES].paint.reflectance = 0.12;
+    // Without smaller pictures for afar hair glitters like salt.
+    let pair = (images.get(&coming.pictures[0]).and_then(crate::ui::from_afar), images.get(&coming.pictures[1]).and_then(crate::ui::from_afar));
+    let (Some(tufts), Some(unpainted)) = pair else {
+        warn!("the pictures of hair and skin for {file} are not what they should be");
+        coming.useless = true;
+        return None;
+    };
+    let (tufts, unpainted) = (images.add(tufts), images.add(unpainted));
+    let paint = &mut pieces[PIECES + 1].paint;
+    (paint.base_color_texture, paint.alpha_mode) = (Some(tufts), AlphaMode::Mask(0.6));
+    (paint.double_sided, paint.cull_mode, paint.reflectance) = (true, None, 0.25);
+    if TUFTS[whose] == "tufts-curls" {
+        // Curls look every way at once: in the sun each that faces it was a white dot on black hair.
+        (paint.reflectance, paint.perceptual_roughness) = (0.10, 0.85);
+    }
+    // Once more over it, soft: what is finer than a point on the screen is seen through. Cut hard, a beard was blots.
+    // The sea is seen through as well: the push has it drawn before the hair.
+    let mut soft = pieces[PIECES + 1].clone();
+    (soft.paint.alpha_mode, soft.paint.depth_bias) = (AlphaMode::Blend, 1000.0);
+    pieces.push(soft);
+    Some(Bare { whose, unpainted, frame, pieces, far })
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    /// Today's body, as `whole.rs` has it for the middle one.
+    pub fn like() -> Places {
+        let mut at = [Vec3::ZERO; 27];
+        let bare: serde_json::Value = serde_json::from_str(WHOSE[0].2).unwrap();
+        let names: Vec<&str> = bare["bones"].as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect();
+        for (i, name) in SAME.iter().enumerate() {
+            let v = &bare["made"][names.iter().position(|n| n == name).unwrap()];
+            at[i] = Vec3::new(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32, v[2].as_f64().unwrap() as f32);
+        }
+        for (arm, sign) in ARMS.into_iter().zip([-1.0, 1.0]) {
+            let [half, upper, elbow_half, fore, hand] = arm;
+            at[half] = at[upper];
+            at[fore] = at[upper] + Vec3::new(sign * 0.03, -0.27, 0.01);
+            at[elbow_half] = at[fore];
+            at[hand] = at[fore] + Vec3::new(sign * 0.02, -0.23, -0.03);
+        }
+        at
+    }
+
+    fn still(at: Places) -> Pose {
+        Pose { at, turn: [Quat::IDENTITY; 27], long: [1.0; 27] }
+    }
+
+    /// The bones of the face go with the head, and at rest nothing of it is moved from how it was made.
+    #[test]
+    fn lashes_grow_on_their_own_lid() {
+        let sees = [Vec3::new(-0.03, 1.62, -0.08), Vec3::new(0.03, 1.62, -0.08)];
+        let at = |x: f32, y: f32| lid_of(Vec3::new(x, y, -0.09), sees);
+        assert_eq!([at(-0.04, 1.625), at(0.02, 1.626), at(-0.02, 1.614), at(0.04, 1.613)], [LIDS[0], LIDS[1], LOWS[0], LOWS[1]]);
+    }
+
+    /// Whoever it is, the bones are the same ones in the same order, the eyes are where everybody's are, and everything is there.
+    #[test]
+    fn all_three_can_stand_up() {
+        let names = Frame::new(WHOSE[0].2, &like()).unwrap().names;
+        for (who, file, said) in WHOSE {
+            let frame = Frame::new(said, &like()).unwrap_or_else(|| panic!("{who}"));
+            assert_eq!(frame.names, names, "{who}");
+            assert!((frame.eyes.y - EYE_HEIGHT).abs() < 0.03, "{who}: eyes at {}", frame.eyes.y);
+            assert!(frame.lashes.len() == 240 && frame.lashes.iter().all(|l| (l.much.iter().sum::<f32>() - 1.0).abs() < 0.02 && l.at.distance(frame.sees.unwrap()[usize::from(l.at.x > 0.0)]) < 0.035), "{who}: lashes");
+            assert!(frame.face.is_some() && frame.sees.is_some() && lighter(said) == [3, 9, 25], "{who}");
+            assert!((0.05..0.12).contains(&frame.places[LEGS[0][4]].y), "{who}: ankle at {}", frame.places[LEGS[0][4]].y);
+            for n in ["", "3", "9", "25"] {
+                assert!(std::path::Path::new(&format!("assets/things/people/{file}{n}.glb")).exists(), "{file}{n}");
+            }
+        }
+        assert_eq!(WHOSE.map(|w| w.0), crate::world::faces::HEADS);
+    }
+
+    /// As the card does it, and 140 m from the middle of the world: there a thousandth too much weight is a hand's breadth. A face pulled as hard as it goes moves no lash by more than a centimetre and a half, nor away from its neighbour.
+    #[test]
+    fn lashes_stay_at_the_eye() {
+        let shapes = crate::world::faces::Shapes::read().unwrap();
+        for (whose, (who, _, said)) in WHOSE.into_iter().enumerate() {
+            let frame = Frame::new(said, &like()).unwrap();
+            let binds = frame.binds();
+            for feels in std::iter::once(None).chain((0..crate::world::faces::FEELINGS.len()).map(Some)) {
+                let mut face = crate::world::faces::Face::new(1);
+                face.whose = whose;
+                face.feel(feels, 1.0);
+                (0..120).for_each(|_| face.step(1.0 / 60.0));
+                let now = frame.carry(&still(frame.places), Default::default(), Some(&face.bones(&shapes, frame.skull().unwrap())));
+                for (i, l) in frame.lashes.iter().enumerate() {
+                    let off = Vec3::new(102.6, 5.4, 92.4);
+                    let at = (0..4).map(|k| (now[l.bones[k] as usize].to_matrix().mul_mat4(&binds[l.bones[k] as usize]).transform_point3(l.at) + off) * l.much[k]).sum::<Vec3>() - off;
+                    assert!((at - l.at).length() < 0.05, "{who}, {feels:?}: lash {i} is made at {} and comes to {at}; on {:?} by {:?}", l.at, l.bones.map(|b| &frame.names[b as usize]), l.much);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_face_goes_with_the_head() {
+        let frame = Frame::new(WHOSE[0].2, &like()).unwrap();
+        let (skull, all) = frame.face.as_ref().expect("its json has a face");
+        assert!(skull.shut.iter().all(|s| (-0.7..-0.3).contains(s)));
+        // The eyes turn about the middle of the ball. Only its front is drawn, so the middle of that lies half a centimetre ahead.
+        for (side, eye) in EYES.into_iter().enumerate() {
+            let off = skull.middle[eye] - frame.sees.unwrap()[side];
+            assert!(off.xy().length() < 0.001 && (0.004..0.007).contains(&off.z), "{off}");
+        }
+        let mut pose = still(frame.places);
+        pose.turn[HEAD] = Quat::from_rotation_y(0.7);
+        let shapes = crate::world::faces::Shapes::read().unwrap();
+        let mut face = crate::world::faces::Face::new(1);
+        for told in [false, true] {
+            face.voice = Vec2::new(1.0, 0.5);
+            (0..20).for_each(|_| face.step(0.016));
+            let bones = face.bones(&shapes, skull);
+            let now = frame.carry(&pose, [Hold::default(); 2], told.then_some(&bones));
+            let head = now[frame.same[HEAD]];
+            for (i, b) in all.iter().enumerate() {
+                let rests = head.translation + head.rotation * (skull.middle[i] - frame.made[frame.same[HEAD]]);
+                let off = now[*b].translation.distance(rests);
+                assert!(if told { off < 0.03 } else { off < 1e-5 && now[*b].rotation.angle_between(head.rotation) < 1e-3 }, "{} {off}", NAMES[i]);
+            }
+        }
+    }
+
+    #[test]
+    fn whoever_stands_stands_as_they_were_made_to() {
+        let frame = Frame::new(WHOSE[0].2, &like()).unwrap();
+        for (i, t) in frame.carry(&still(frame.places), [Hold::default(); 2], None).iter().enumerate().filter(|(i, _)| !frame.sides.iter().any(|s| s.fingers.contains(i))) {
+            assert!(t.translation.distance(frame.rest[i]) < 0.012, "{} is {} off", frame.names[i], t.translation.distance(frame.rest[i]));
+            assert!(t.scale == Vec3::ONE);
+        }
+    }
+
+    #[test]
+    fn one_shape_gives_way_to_the_next_and_none_is_missing() {
+        let begin = [0.0, 3.0, 9.0, 25.0];
+        for far in 0..400 {
+            let at = far as f32 * 0.25;
+            let seen: Vec<usize> = (0..4).filter(|i| drawn(&begin, *i).is_visible_at_all(at)).collect();
+            assert!(!seen.is_empty() && seen.len() < 3, "{seen:?} at {at}");
+        }
+        assert!((0..3).all(|i| drawn(&begin, i).end_margin == drawn(&begin, i + 1).start_margin));
+    }
+
+    #[test]
+    fn a_fist_closes_towards_the_palm_and_both_hands_alike() {
+        let frame = Frame::new(WHOSE[0].2, &like()).unwrap();
+        let tips = |grip: f32| {
+            let now = frame.carry(&still(frame.places), [Hold { grip, flat: 1.0 - grip, ..default() }; 2], None);
+            [0, 1].map(|i| [5, 8, 11, 14].map(|k| now[frame.sides[i].fingers[k]].translation.distance(now[frame.hand(i)].translation)))
+        };
+        let (open, closed) = (tips(0.0), tips(1.0));
+        for i in 0..2 {
+            for k in 0..4 {
+                assert!(closed[i][k] < open[i][k] - 0.005, "hand {i} finger {k}: {} to {}", open[i][k], closed[i][k]);
+            }
+        }
+        assert!((0..4).all(|k| (closed[0][k] - closed[1][k]).abs() < 0.004), "{closed:?}");
+    }
+
+    #[test]
+    fn fingers_that_close_up_lie_side_by_side_and_do_not_cross() {
+        let frame = Frame::new(WHOSE[0].2, &like()).unwrap();
+        // From the tip of each finger to the next: index, middle, ring, little.
+        let tips = |close: f32| {
+            let now = frame.carry(&still(frame.places), [Hold { flat: 0.7, grip: 0.14, close, ..default() }; 2], None);
+            [0, 1].map(|i| [5, 8, 11].map(|k| now[frame.sides[i].fingers[k]].translation.distance(now[frame.sides[i].fingers[k + 3]].translation)))
+        };
+        let (fan, closed) = (tips(0.0), tips(1.0));
+        println!("fan {fan:?}, closed {closed:?}");
+        for i in 0..2 {
+            assert!(closed[i].iter().sum::<f32>() < fan[i].iter().sum::<f32>() - 0.01, "hand {i}: {:?} to {:?}", fan[i], closed[i]);
+            assert!(closed[i].iter().all(|d| *d > 0.013), "a finger is as thick as that: {:?}", closed[i]);
+        }
+    }
+
+    #[test]
+    fn half_a_bone_is_between_its_neighbours_and_nothing_flips() {
+        let frame = Frame::new(WHOSE[0].2, &like()).unwrap();
+        let mut was: Option<Vec<Transform>> = None;
+        for step in 0..=170 {
+            // Both arms from hanging to straight up, by way of ahead.
+            let mut pose = still(frame.places);
+            let turn = Quat::from_rotation_x((step as f32).to_radians());
+            for arm in ARMS {
+                for b in arm {
+                    pose.at[b] = frame.places[arm[1]] + turn * (frame.places[b] - frame.places[arm[1]]);
+                    pose.turn[b] = turn;
+                }
+            }
+            let now = frame.carry(&pose, [Hold::default(), Hold { bound: 1.0, ..default() }], None);
+            for (i, t) in now.iter().enumerate() {
+                assert!(t.translation.is_finite() && t.rotation.is_normalized(), "{}", frame.names[i]);
+                if let Some(was) = &was {
+                    assert!(was[i].rotation.angle_between(t.rotation) < 0.12, "{} jumps at {step}: {}", frame.names[i], was[i].rotation.angle_between(t.rotation));
+                    assert!(was[i].translation.distance(t.translation) < 0.03, "{} leaps at {step}", frame.names[i]);
+                }
+            }
+            // The right hand holds on, the left one is free: its arm is no more bent than it was.
+            assert!(now[frame.hand(1)].translation.distance(pose.at[ARMS[1][4]]) < 0.03, "the hand is lost at {step}: {}", now[frame.hand(1)].translation.distance(pose.at[ARMS[1][4]]));
+            let bent = |at: &dyn Fn(usize) -> Vec3| (at(ARMS[0][3]) - at(ARMS[0][1])).angle_between(at(ARMS[0][4]) - at(ARMS[0][3])).to_degrees();
+            let (is, was_bent) = (bent(&|b| now[frame.same[b]].translation), bent(&|b| pose.at[b]));
+            assert!((is - was_bent).abs() < 4.0, "the free arm bends {is} instead of {was_bent} at {step}");
+            was = Some(now);
+        }
+        // The shoulders have come up with them.
+        let up = was.unwrap();
+        for i in [frame.same[ARMS[0][1]], frame.same[ARMS[1][1]]] {
+            assert!(up[i].translation.y > frame.rest[i].y + 0.02, "{}", up[i].translation.y - frame.rest[i].y);
+        }
+    }
+
+    #[test]
+    fn the_head_stays_where_the_eye_is_when_one_bows() {
+        let frame = Frame::new(WHOSE[0].2, &like()).unwrap();
+        let mut pose = still(frame.places);
+        let bows = Quat::from_rotation_x(-1.2);
+        pose.turn[CHEST] = bows;
+        pose.at[HEAD] = pose.at[CHEST] + bows * (frame.places[HEAD] - frame.places[CHEST]);
+        pose.turn[HEAD] = bows;
+        assert!(frame.carry(&pose, [Hold::default(); 2], None)[frame.same[HEAD]].translation.distance(pose.at[HEAD]) < 1e-4);
+    }
+}

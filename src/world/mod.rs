@@ -12,13 +12,25 @@ pub mod by_ear;
 pub mod blocks;
 mod boat;
 pub mod body;
+#[allow(dead_code)]
+mod anatomy;
+pub mod bones;
 pub(crate) mod gait;
+mod strides;
 pub(crate) mod postures;
 mod fisherman;
+pub mod islanders;
 pub mod glow_worms;
 mod fishing_boat;
 mod brook;
 pub mod bracken;
+pub mod breaking;
+mod broken;
+mod tree_cries;
+mod utters;
+mod held_cries;
+pub mod felling;
+mod snap;
 mod burning;
 mod camp;
 mod collision;
@@ -29,6 +41,7 @@ mod edges;
 mod fire;
 mod bed;
 mod fire_view;
+mod faces;
 mod lamplit;
 pub mod layers;
 pub mod flight;
@@ -65,6 +78,7 @@ pub mod offscreen;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rounds;
 mod marks;
+mod moods;
 mod merge;
 mod mirror;
 pub mod needles;
@@ -138,6 +152,7 @@ mod yard;
 mod course;
 pub mod worn_lamp;
 
+pub use faces::FEELINGS;
 pub use collision::physics;
 
 use bevy::prelude::*;
@@ -164,6 +179,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(boat::BoatPlugin);
         app.add_plugins((brook::BrookPlugin, banks::BanksPlugin, reed::ReedPlugin));
         app.add_plugins((bracken::BrackenPlugin, hawthorn::HawthornPlugin, heath::HeathPlugin, heather::HeatherPlugin));
+        app.add_plugins(breaking::BreakingPlugin);
+        app.add_plugins(felling::FellingPlugin);
         app.add_plugins(burning::BurningPlugin);
         app.add_plugins(contact::ContactPlugin);
         app.add_plugins(day::DayPlugin);
@@ -193,7 +210,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
-        app.add_plugins((see_through::SeeThroughPlugin, mirror::MirrorPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin, ship_cries::ShipCriesPlugin));
+        app.add_plugins((see_through::SeeThroughPlugin, mirror::MirrorPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin, ship_cries::ShipCriesPlugin, broken::BrokenPlugin, tree_cries::TreeCriesPlugin, utters::UttersPlugin, held_cries::HeldCriesPlugin));
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(blocks::BlocksPlugin);
         app.add_plugins(order::OrderPlugin);
@@ -204,7 +221,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(ripples::RipplesPlugin);
         app.add_plugins(sea_life::SeaLifePlugin);
         app.add_plugins((shoal::ShoalPlugin, fishes::FishesPlugin, worn_lamp::WornLampPlugin));
-        app.add_plugins((crabs::CrabsPlugin, beasts::BeastsPlugin, jellies::JelliesPlugin, dolphins::DolphinsPlugin, mermaid::MermaidPlugin, werewolf::WerewolfPlugin, anemones::AnemonesPlugin, body::BodyPlugin));
+        app.add_plugins((crabs::CrabsPlugin, beasts::BeastsPlugin, jellies::JelliesPlugin, dolphins::DolphinsPlugin, mermaid::MermaidPlugin, werewolf::WerewolfPlugin, anemones::AnemonesPlugin, body::BodyPlugin, islanders::IslandersPlugin)).add_plugins(bones::BonesPlugin);
         app.add_plugins(seats::SeatsPlugin);
         app.add_plugins(shadow_view::ShadowViewPlugin);
         app.add_plugins(spent_lights::SpentLightsPlugin);
