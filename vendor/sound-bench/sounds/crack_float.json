@@ -1,0 +1,99 @@
+{
+ "name": "Glass float cracks",
+ "about": "Only the blow itself: what falls is heard where it lands (world/broken.rs).",
+ "tags": [
+  "breaking"
+ ],
+ "inputs": [
+  {
+   "name": "force",
+   "at": 0.6,
+   "about": "how hard the blow was for it"
+  }
+ ],
+ "knobs": {
+  "level": -10,
+  "hold": 0.5,
+  "vary_pitch": 2.5,
+  "vary_level": 2,
+  "vary_time": 0.3,
+  "1.kind": "noise",
+  "1.level": -3,
+  "1.color": 1.0,
+  "1.spread": 0.6,
+  "1.attack": 0.0004,
+  "1.decay": 0.045,
+  "1.filter": "high",
+  "1.cutoff": 2300,
+  "1.q": 0.7,
+  "2.kind": "struck",
+  "2.level": -2,
+  "2.material": 1.0,
+  "2.pitch": 820,
+  "2.ring": 0.16,
+  "2.bright": 0.9,
+  "3.kind": "struck",
+  "3.level": -6,
+  "3.material": 0.8,
+  "3.pitch": 1402.2,
+  "3.ring": 0.12,
+  "3.bright": 1.0,
+  "3.delay": 0.02,
+  "3.pan": -0.4,
+  "4.kind": "sparks",
+  "4.level": -1,
+  "4.pitch": 2132.0,
+  "4.scatter": 17,
+  "4.color": 0.12,
+  "4.rate": 150,
+  "4.spark": 0.045,
+  "4.spread": 0.9,
+  "4.attack": 0.001,
+  "4.decay": 0.3,
+  "6.kind": "tone",
+  "6.level": -4.0,
+  "6.shape": 0.1,
+  "6.pitch": 220.0,
+  "6.bend": 5,
+  "6.bend_time": 0.03,
+  "6.attack": 0.0008,
+  "6.decay": 0.1
+ },
+ "routes": [
+  {
+   "from": "chance",
+   "to": "2.bright",
+   "by": -0.1
+  },
+  {
+   "from": "chance",
+   "to": "4.pitch",
+   "by": 0.04
+  },
+  {
+   "from": "chance",
+   "to": "3.delay",
+   "by": 0.08
+  },
+  {
+   "from": "force",
+   "to": "1.level",
+   "by": 0.07
+  },
+  {
+   "from": "force",
+   "to": "4.level",
+   "by": 0.06
+  },
+  {
+   "from": "force",
+   "to": "4.rate",
+   "by": 0.09
+  },
+  {
+   "from": "force",
+   "to": "level",
+   "by": 0.1154
+  }
+ ]
+}
