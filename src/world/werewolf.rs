@@ -77,7 +77,22 @@ trait Woods {
     fn ground(&self, at: Vec2) -> Option<f32>;
     /// Whether nothing solid lies between two points, trunks apart.
     fn open(&self, from: Vec3, to: Vec3) -> bool;
+    /// The highest he could stand on there, rocks and all, but nothing above `from`.
+    fn top(&self, at: Vec2, _from: f32) -> Option<f32> {
+        self.ground(at)
+    }
+    /// Whether there is room for all of him, with his feet there: on hands and feet along where he looks, bow up by `tips`, or upright.
+    fn fits(&self, _feet: Vec3, _faces: f32, _tips: f32, _low: bool) -> bool {
+        true
+    }
 }
+
+/// His body for what is solid. Running: from haunch to snout, how high, how thick. Upright: how thick, from the knee to the ears.
+const RUNNING: ([f32; 2], f32, f32) = ([-0.60, 0.75], 0.80, 0.30);
+const UPRIGHT: (f32, [f32; 2]) = (0.32, [0.55, 1.85]);
+/// Rocks he steps on as he goes, and those he leaps up.
+const STEPS: f32 = 0.45;
+const LEAPS: f32 = 1.5;
 
 /// Who he watches.
 #[derive(Clone, Copy)]
@@ -146,6 +161,16 @@ struct He {
     unseen: f32,
     howls: f32,
     dice: u32,
+    /// On which side he last went round something: he does not dither before a rock.
+    side: f32,
+    /// Leaping: from where, to where, how far through it, and how many seconds it takes.
+    leap: Option<(Vec3, Vec3, f32, f32)>,
+    /// Seconds he stays upright yet, for want of room to turn on hands and feet.
+    narrow: f32,
+    /// Where he was, and how long ago.
+    mark: (Vec2, f32),
+    /// In a corner he feels his way along the wall: since where, and how far he has turned to it in all.
+    hugs: Option<(Vec2, f32)>,
 }
 
 fn ahead(faces: f32) -> Vec2 {
@@ -154,6 +179,21 @@ fn ahead(faces: f32) -> Vec2 {
 
 fn facing(way: Vec2) -> f32 {
     (-way.x).atan2(-way.y)
+}
+
+/// A leap from one place to a higher one: well up before the edge.
+fn arc(from: Vec3, to: Vec3, t: f32) -> Vec3 {
+    let up = if to.y > from.y { 1.0 - (1.0 - t) * (1.0 - t) } else { t * t };
+    from.lerp(to, t).with_y(from.y + (to.y - from.y) * up + 1.4 * t * (1.0 - t))
+}
+
+/// How far the ground tips him there, head up.
+fn tips(woods: &impl Woods, feet: Vec3, faces: f32) -> f32 {
+    let way = ahead(faces) * 0.7;
+    match (woods.top(feet.xz() + way, feet.y + STEPS), woods.top(feet.xz() - way, feet.y + STEPS)) {
+        (Some(a), Some(b)) => ((a - b).clamp(-1.0, 1.0) / 1.4).atan(),
+        _ => 0.0,
+    }
 }
 
 /// Whether a trunk stands across the way between two points.
@@ -177,7 +217,7 @@ fn sees(woods: &impl Woods, trunks: &[Trunk], from: Vec3, to: Vec3) -> bool {
 
 impl He {
     fn new(wait: f32) -> Self {
-        Self { does: Does::Away(wait), at: Vec3::ZERO, faces: 0.0, prowl: Prowl::default(), speed: 0.0, here: 0.0, seen: 0.0, stared: 0.0, blind: 0.0, stuck: 0.0, off: 0.0, unseen: 0.0, howls: 150.0, dice: 5 }
+        Self { does: Does::Away(wait), at: Vec3::ZERO, faces: 0.0, prowl: Prowl::default(), speed: 0.0, here: 0.0, seen: 0.0, stared: 0.0, blind: 0.0, stuck: 0.0, off: 0.0, unseen: 0.0, howls: 150.0, dice: 5, side: 1.0, leap: None, narrow: 0.0, mark: (Vec2::ZERO, 0.0), hugs: None }
     }
 
     fn there(&self) -> bool {
@@ -228,7 +268,9 @@ impl He {
             let at = trunk.at + way.perp() * side * (trunk.wide + 0.8) - way * 0.7;
             let Some(foot) = woods.ground(at) else { continue };
             let level = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].iter().all(|d| woods.ground(at + *d).is_some_and(|g| (g - foot).abs() < 0.7));
-            if !level || trunks.iter().any(|t| t.at.distance(at) < t.wide + 0.35) {
+            // Not in a rock, nor under one.
+            let bare = woods.top(at, foot + 6.0).is_some_and(|top| top - foot < 0.3) && woods.fits(Vec3::new(at.x, foot, at.y), 0.0, 0.0, false);
+            if !level || !bare || trunks.iter().any(|t| t.at.distance(at) < t.wide + 0.35) {
                 continue;
             }
             // At the edge, so few trunks before him; not too far, and seldom the same.
@@ -275,6 +317,7 @@ impl He {
             return howl;
         }
         self.here += dt;
+        self.freed(woods);
         let (to, far) = ((prey.eye - self.at).xz(), self.at.distance(prey.eye));
         let shows = self.shows(woods, trunks, prey);
         let looked = shows && (self.at + Vec3::Y - prey.eye).normalize_or(Vec3::Y).dot(prey.looks) > 0.86;
@@ -337,26 +380,61 @@ impl He {
             }
         }
         let was = self.at;
-        if let Some(way) = want
+        let mut upright = false;
+        self.narrow -= dt;
+        // Running and yet not getting anywhere, he is in a corner: along the wall and out of it.
+        self.mark.1 += dt;
+        if want.is_none() || speed < 2.0 || self.mark.0.distance(self.at.xz()) > 1.6 {
+            self.mark = (self.at.xz(), 0.0);
+        } else if self.mark.1 > 1.1 {
+            if self.hugs.is_some() {
+                self.side = -self.side;
+            }
+            (self.mark.1, self.hugs) = (0.0, Some((self.at.xz(), 0.0)));
+        }
+        // Past it, or once round it, he goes his own way again.
+        if let (Some((since, turned)), Some(way)) = (self.hugs, want)
+            && ((self.at.xz() - since).dot(way) > 0.8 || turned > 4.5)
+        {
+            self.hugs = None;
+        }
+        if let Some((from, to, t, long)) = self.leap {
+            // In the air nothing turns him.
+            let t = (t + dt / long).min(1.0);
+            self.at = arc(from, to, t);
+            self.leap = (t < 1.0).then_some((from, to, t, long));
+            want = Some((to - from).xz().normalize_or(ahead(self.faces)));
+            look = ahead(self.faces);
+            speed = speed.max(RUNS);
+        } else if let Some(way) = want
             && let Some(way) = self.round(woods, trunks, way)
         {
+            // Too narrow to run in: up on his feet, and slower.
+            upright = speed > 2.0 && (self.narrow > 0.0 || !self.has_room(woods, self.faces, true));
+            if upright {
+                speed = 2.0;
+            }
             look = way;
             self.speed += (speed - self.speed).clamp(-9.0 * dt, 7.0 * dt);
             // He goes where he faces, so his feet do not slide sideways.
             let aside = ahead(self.faces).dot(way).max(0.0);
             let next = self.at.xz() + ahead(self.faces).lerp(way, 0.5).normalize_or(way) * self.speed * aside * dt;
-            if let Some(high) = woods.ground(next) {
-                self.at = Vec3::new(next.x, high, next.y);
-            }
+            self.goes(woods, next - self.at.xz(), way, dt);
         } else {
             self.speed = 0.0;
         }
         let went = self.at.xz().distance(was.xz());
         self.stuck = if want.is_some() && went < 0.1 * dt { self.stuck + dt } else { 0.0 };
-        let mood = match (want.is_some(), speed > 2.0) {
+        let mood = match (want.is_some(), speed > 2.0 && !upright) {
             (false, _) => Mood::Stands,
             (_, false) => Mood::Stalks,
             _ => Mood::Runs,
+        };
+        // Under a ledge there is no room to stand up: he stays on hands and feet. And he gets down only where there is room for that.
+        let mood = match mood {
+            Mood::Stands | Mood::Stalks if self.prowl.mood == Mood::Runs && !self.has_room(woods, self.faces, false) && self.has_room(woods, self.faces, true) => Mood::Runs,
+            Mood::Runs if self.prowl.mood != Mood::Runs && self.leap.is_none() && !self.has_room(woods, self.faces, true) => Mood::Stalks,
+            mood => mood,
         };
         if mood != self.prowl.mood {
             self.prowl.mood = mood;
@@ -370,8 +448,73 @@ impl He {
             Mood::Stalks => 1.8,
             Mood::Runs | Mood::Crouches => 4.5,
         };
-        self.faces += by.clamp(-turn * dt, turn * dt);
+        if let Some((_, turned)) = &mut self.hugs {
+            *turned -= by.clamp(-turn * dt, turn * dt) * self.side;
+        }
+        let turned = self.faces + by.clamp(-turn * dt, turn * dt);
+        // Running he is long: he does not swing his haunches into a rock.
+        if mood != Mood::Runs || self.has_room(woods, turned, true) || !self.has_room(woods, self.faces, true) {
+            self.faces = turned;
+        } else if by.abs() > 0.15 && self.has_room(woods, turned, false) {
+            // No room to swing round: up on his feet, and round like that.
+            self.narrow = 0.7;
+        }
         howl
+    }
+
+    fn has_room(&self, woods: &impl Woods, faces: f32, low: bool) -> bool {
+        woods.fits(self.at, faces, tips(woods, self.at, faces), low)
+    }
+
+    /// Wherever he has got to, he is not in anything: out of it by the shortest way.
+    fn freed(&mut self, woods: &impl Woods) {
+        if self.leap.is_some() || self.has_room(woods, self.faces, self.prowl.mood == Mood::Runs) {
+            return;
+        }
+        let free = (1..=16).flat_map(|r| (0..12).map(move |a| Vec2::from_angle(a as f32 * std::f32::consts::TAU / 12.0) * r as f32 * 0.25)).find_map(|off| {
+            let to = self.at.xz() + off;
+            let high = woods.top(to, self.at.y + LEAPS)?;
+            let to = Vec3::new(to.x, high, to.y);
+            woods.fits(to, self.faces, 0.0, false).then_some(to)
+        });
+        if let Some(free) = free {
+            self.at = free;
+        }
+    }
+
+    /// One step, along whatever stands in his way, or up onto it.
+    fn goes(&mut self, woods: &impl Woods, by: Vec2, way: Vec2, dt: f32) {
+        let low = self.prowl.mood == Mood::Runs && self.has_room(woods, self.faces, true);
+        let s = self.side;
+        for a in [0.0, 0.35 * s, -0.35 * s, 0.7 * s, -0.7 * s, 1.1 * s, -1.1 * s] {
+            let to = self.at.xz() + Vec2::from_angle(a).rotate(by) * a.cos();
+            let Some(high) = woods.top(to, self.at.y + STEPS) else { continue };
+            let to = Vec3::new(to.x, high, to.y);
+            if woods.fits(to, self.faces, tips(woods, to, self.faces), low) {
+                // Over an edge he rises and falls quickly, but does not jump from one height to the other.
+                let rise = (high - self.at.y).clamp(-8.0 * dt - by.length() * 2.0, 6.0 * dt + by.length() * 2.0);
+                self.at = to.with_y(self.at.y + rise);
+                return;
+            }
+            // Not before he looks that way.
+            if a == 0.0 && ahead(self.faces).dot(way) > 0.8 && let Some(leap) = self.leaps(woods, way) {
+                self.leap = Some(leap);
+                return;
+            }
+        }
+    }
+
+    /// Up onto a rock before him or down from one, if there is room for him all the way and on it.
+    fn leaps(&self, woods: &impl Woods, way: Vec2) -> Option<(Vec3, Vec3, f32, f32)> {
+        [1.4, 1.9, 2.4].into_iter().find_map(|far| {
+            let to = self.at.xz() + way * far;
+            let high = woods.top(to, self.at.y + LEAPS)?;
+            let to = Vec3::new(to.x, high, to.y);
+            let faces = facing(way);
+            ((high - self.at.y).abs() > STEPS && high > self.at.y - 2.0 * LEAPS && woods.fits(to, faces, tips(woods, to, faces), false)
+                && [0.25, 0.5, 0.75].iter().all(|t| woods.fits(arc(self.at, to, *t), faces, 0.0, false)))
+            .then_some((self.at, to, 0.0, far / 5.5))
+        })
     }
 
     /// By day he lies in the cellar, back to the wall. `prey` is seen from `middle`, `there` is whether somebody is down there with him.
@@ -430,19 +573,38 @@ impl He {
         self.faces += by.clamp(-turn * dt, turn * dt);
     }
 
-    /// The way he means, or the next one that is free.
-    fn round(&self, woods: &impl Woods, trunks: &[Trunk], way: Vec2) -> Option<Vec2> {
-        let from = self.at.xz();
-        [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6].into_iter().map(|a| Vec2::from_angle(a).rotate(way)).find(|way| {
-            let next = from + way * 1.8;
+    /// The way he means, or the next one that is free, for all of him.
+    fn round(&mut self, woods: &impl Woods, trunks: &[Trunk], want: Vec2) -> Option<Vec2> {
+        let (from, s) = (self.at.xz(), self.side);
+        let free = |way: &Vec2| {
+            let way = *way;
             let clear = trunks.iter().all(|t| {
-                let on = (t.at - from).dot(*way).clamp(0.0, 1.8);
+                let on = (t.at - from).dot(way).clamp(0.0, 1.8);
                 // Already beside it, he may well go on, only not into it.
-                (from + way * on).distance(t.at) > t.wide + 0.3 || (t.at - from).dot(*way) < 0.0
+                (from + way * on).distance(t.at) > t.wide + 0.3 || (t.at - from).dot(way) < 0.0
             });
-            let up = |p: Vec2| woods.ground(p).map(|g| g - self.at.y);
-            clear && up(next).is_some_and(|by| by.abs() < 2.0) && up(from + way * 0.6).is_some() && woods.open(self.at + Vec3::Y * 0.9, Vec3::new(next.x, self.at.y + 0.9 + up(next).unwrap_or(0.0).max(0.0), next.y))
-        })
+            let dry = woods.ground(from + way * 1.8).is_some_and(|g| (g - self.at.y).abs() < 2.0);
+            let (mut high, faces) = (self.at.y, facing(way));
+            let mut room = || {
+                [0.5, 1.0, 1.5, 1.9].iter().all(|on| {
+                    let to = from + way * *on;
+                    let Some(top) = woods.top(to, high + STEPS) else { return false };
+                    high = top;
+                    woods.fits(Vec3::new(to.x, top, to.y), faces, 0.0, false)
+                })
+            };
+            clear && dry && (room() || self.leaps(woods, way).is_some())
+        };
+        if self.hugs.is_some() {
+            // As close along the wall as he can, from where it is round to where he came from.
+            let on = ahead(self.faces);
+            return [1.2, 0.8, 0.4, 0.0, -0.4, -0.8, -1.2, -1.6, -2.1, -2.6, -3.1].into_iter().map(|a| Vec2::from_angle(-a * s).rotate(on)).find(free);
+        }
+        let a = [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.1, -2.1].into_iter().map(|a| a * s).find(|a| free(&Vec2::from_angle(*a).rotate(want)))?;
+        if a != 0.0 {
+            self.side = a.signum();
+        }
+        Some(Vec2::from_angle(a).rotate(want))
     }
 }
 
@@ -636,6 +798,28 @@ impl Woods for Around<'_, '_, '_> {
     fn open(&self, from: Vec3, to: Vec3) -> bool {
         let Ok((way, far)) = Dir3::new_and_length(to - from) else { return true };
         self.space.cast_ray(from, way, far, true, self.solid).is_none()
+    }
+
+    fn top(&self, at: Vec2, from: f32) -> Option<f32> {
+        let land = self.ground(at)?;
+        if from <= land {
+            return Some(land);
+        }
+        let rock = self.space.cast_ray(Vec3::new(at.x, from, at.y), Dir3::NEG_Y, from - land, true, self.solid).map(|h| from - h.distance);
+        Some(rock.map_or(land, |r| r.max(land)))
+    }
+
+    fn fits(&self, feet: Vec3, faces: f32, tips: f32, low: bool) -> bool {
+        let (shape, at, turn) = if low {
+            let ([aft, fore], high, thick) = RUNNING;
+            let turn = Quat::from_rotation_y(faces) * Quat::from_rotation_x(tips);
+            let middle = feet + Vec3::Y * high + turn * Vec3::NEG_Z * (aft + fore) * 0.5;
+            (Collider::capsule(thick, fore - aft), middle, turn * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+        } else {
+            let (thick, [knee, ears]) = UPRIGHT;
+            (Collider::capsule(thick, ears - knee - 2.0 * thick), feet + Vec3::Y * (knee + ears) * 0.5, Quat::IDENTITY)
+        };
+        self.space.shape_intersections(&shape, at, turn, self.solid).is_empty()
     }
 }
 
@@ -832,11 +1016,7 @@ fn live(
     }
     commands.entity(me).insert(he.prowl);
     // On hands and feet he lies as the ground does; upright he stands straight.
-    let way = ahead(he.faces) * 0.7;
-    let lean = match (woods.ground(he.at.xz() + way), woods.ground(he.at.xz() - way)) {
-        (Some(a), Some(b)) => ((a - b) / 1.4).atan() * wolf.share[2],
-        _ => 0.0,
-    };
+    let lean = tips(&woods, he.at, he.faces) * wolf.share[2];
     *at = Transform::from_translation(he.at).with_rotation(Quat::from_rotation_y(he.faces) * Quat::from_rotation_x(lean));
 }
 
@@ -1229,6 +1409,80 @@ mod tests {
             was = he.there().then_some(he.at);
         }
         assert!(went > 8.0 && runs, "went {went}");
+    }
+
+    /// Level land with rocks on it: each its middle, half its size, and how high it hangs over the ground.
+    struct Rocks(Vec<(Vec2, Vec2, [f32; 2])>);
+
+    impl Rocks {
+        /// Whether a ball reaches into one of them.
+        fn hits(&self, p: Vec3, thick: f32) -> bool {
+            self.0.iter().any(|(at, half, [low, high])| {
+                let off = Vec3::new(((p.x - at.x).abs() - half.x).max(0.0), (low - p.y).max(p.y - high).max(0.0), ((p.z - at.y).abs() - half.y).max(0.0));
+                off.length() < thick
+            })
+        }
+    }
+
+    impl Woods for Rocks {
+        fn ground(&self, _: Vec2) -> Option<f32> {
+            Some(0.0)
+        }
+        fn open(&self, from: Vec3, to: Vec3) -> bool {
+            (0..=40).all(|i| !self.hits(from.lerp(to, i as f32 / 40.0), 0.01))
+        }
+        fn top(&self, at: Vec2, from: f32) -> Option<f32> {
+            let on = |(m, half, _): &&(Vec2, Vec2, [f32; 2])| (at - *m).abs().cmple(*half).all();
+            Some(self.0.iter().filter(on).map(|r| r.2[1]).filter(|top| *top <= from).fold(0.0, f32::max))
+        }
+        fn fits(&self, feet: Vec3, faces: f32, tips: f32, low: bool) -> bool {
+            let turn = Quat::from_rotation_y(faces) * Quat::from_rotation_x(tips);
+            (0..=8).map(|i| i as f32 / 8.0).all(|t| {
+                if low {
+                    let ([aft, fore], high, thick) = RUNNING;
+                    !self.hits(feet + Vec3::Y * high + turn * Vec3::NEG_Z * aft.lerp(fore, t), thick)
+                } else {
+                    let (thick, [knee, ears]) = UPRIGHT;
+                    !self.hits(feet + Vec3::Y * (knee + thick).lerp(ears - thick, t), thick)
+                }
+            })
+        }
+    }
+
+    /// Note 129: he stood with his body in the ledge.
+    #[test]
+    fn he_is_never_in_a_rock_wherever_he_starts_and_gets_away_from_it() {
+        // A ledge that hangs over, boulders, a wall with a corner in it, a step he can leap on.
+        let rocks = Rocks(vec![
+            (Vec2::new(0.0, 0.0), Vec2::new(4.0, 2.0), [1.1, 2.6]),
+            (Vec2::new(7.0, 1.0), Vec2::new(1.2, 1.4), [-1.0, 2.4]),
+            (Vec2::new(4.0, 7.0), Vec2::new(1.0, 1.0), [-1.0, 3.0]),
+            (Vec2::new(-6.0, 5.0), Vec2::new(0.4, 5.0), [-1.0, 4.0]),
+            (Vec2::new(-3.0, 9.6), Vec2::new(3.0, 0.4), [-1.0, 4.0]),
+            (Vec2::new(12.0, -2.0), Vec2::new(3.0, 3.0), [-1.0, 1.1]),
+        ]);
+        let (mut away, mut leapt, mut starts) = (0, 0, 0);
+        for i in 0..240u32 {
+            let start = Vec2::new(-9.0 + 26.0 * pseudo_rand(i * 3), -7.0 + 20.0 * pseudo_rand(i * 3 + 1));
+            let from = Vec2::from_angle(pseudo_rand(i * 3 + 2) * std::f32::consts::TAU);
+            let mut he = He::new(0.0);
+            (he.at, he.does, he.faces) = (Vec3::new(start.x, 0.0, start.y), Does::Leaves(true), pseudo_rand(i + 5000) * 6.0);
+            let eye = he.at + Vec3::new(from.x, 0.0, from.y) * 9.0 + Vec3::Y * 1.7;
+            let mut was = None::<Vec3>;
+            starts += 1;
+            for tick in 0..60 * 9 {
+                he.step(&rocks, &[], &Prey { eye, looks: (he.at - eye).normalize_or(Vec3::X), moon: Vec2::X }, true, DT);
+                assert!(he.leap.is_some() || he.has_room(&rocks, he.faces, he.prowl.mood == Mood::Runs), "start {i}, tick {tick}: {:?} in a rock at {}", he.prowl.mood, he.at);
+                // The first tick may take him out of the rock he was put into.
+                assert!(tick < 2 || was.is_none_or(|w| w.distance(he.at) < 0.35), "start {i}, tick {tick}: jumped from {was:?} to {}", he.at);
+                leapt += u32::from(he.leap.is_some_and(|l| l.2 == 0.0));
+                was = Some(he.at);
+            }
+            away += u32::from(he.at.distance(eye) > 25.0);
+            if he.at.distance(eye) <= 25.0 { println!("STUCK {i} from {start} eye {:.1} {:.1} at {:.1} {:?} speed {:.1} side {}", eye.x, eye.z, he.at, he.prowl.mood, he.speed, he.side); }
+        }
+        assert!(away * 100 >= starts * 95, "only {away} of {starts} got away");
+        assert!(leapt > 0, "never leapt");
     }
 
     #[test]
