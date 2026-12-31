@@ -209,17 +209,19 @@ fn open(
     things: Query<(&Carried, &Transform), Without<Open>>,
     gloves: Query<(&ChildOf, &Transform), (With<Glove>, Without<Open>)>,
     mut pieces: Query<(&ChildOf, &Open, &mut Transform)>,
+    casting: Res<super::spells::Casting>,
 ) {
     for (of, open, mut at) in &mut pieces {
         let Ok((thing, hands)) = gloves.get(of.parent()) else { continue };
         let Some((thing, tool)) = things.get(thing.parent()).ok().filter(|(t, _)| t.place == Place::Hand) else { continue };
-        *at = beside(&camera, &(*tool * *hands), thing.draw.lets_go()) * open.0;
+        *at = beside(&camera, &(*tool * *hands), thing.draw.lets_go(), casting.0) * open.0;
     }
 }
 
 /// Where the open hand is, as `grip` sees it, so that it stays where it is for the eye whatever the book does.
-fn beside(eye: &Transform, grip: &Transform, away: f32) -> Transform {
-    let there = Transform::from_translation(super::spells::PALM + Vec3::new(0.10, -0.45, 0.05) * away);
+/// `casts`: what it does for a spell.
+fn beside(eye: &Transform, grip: &Transform, away: f32, casts: Transform) -> Transform {
+    let there = Transform::from_translation(super::spells::PALM + Vec3::new(0.10, -0.45, 0.05) * away) * casts;
     Transform::from_matrix(grip.to_matrix().inverse() * (*eye * there).to_matrix())
 }
 
@@ -310,7 +312,7 @@ mod tests {
         let eye = Transform::from_xyz(3.0, 9.0, -120.0).with_rotation(Quat::from_euler(EulerRot::YXZ, 1.1, -0.4, 0.0));
         for sway in [0.0, 0.3] {
             let book = eye * Transform::from_xyz(-0.26, -0.22 + sway, -0.6).with_rotation(Quat::from_rotation_z(sway));
-            let hand = book * beside(&eye, &book, 0.0);
+            let hand = book * beside(&eye, &book, 0.0, Transform::IDENTITY);
             let seen = eye.to_matrix().inverse().transform_point3(hand.translation);
             assert!(seen.distance(super::super::spells::PALM) < 1e-3, "{seen}");
             assert!(hand.rotation.angle_between(eye.rotation) < 1e-2);

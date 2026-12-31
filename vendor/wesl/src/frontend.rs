@@ -215,12 +215,56 @@ impl Compiler<()> {
     }
 }
 
+// Mindtide: how long all of it took so far, and the checks alone, in nanoseconds; and how many programs.
+static SPENT: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
+/// Mindtide: seconds spent in [`compile`] since the start, those of them in validation, and how often it ran.
+pub fn spent() -> (f64, f64, u64) {
+    let [all, checks, many] = [0, 1, 2].map(|i: usize| SPENT[i].load(std::sync::atomic::Ordering::Relaxed));
+    (all as f64 * 1e-9, checks as f64 * 1e-9, many)
+}
+
+/// Mindtide: adds the time from its making to its end.
+struct Counts(usize, std::time::Instant);
+
+impl Counts {
+    fn new(which: usize) -> Self {
+        Self(which, std::time::Instant::now())
+    }
+}
+
+impl Drop for Counts {
+    fn drop(&mut self) {
+        SPENT[self.0].fetch_add(self.1.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+static WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Mindtide: keep the check in a release build too. To be said before the first shader is compiled.
+pub fn keep_the_check() {
+    WANTED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Mindtide: naga checks the finished text again. Ours says it better and finds a name that is there twice, so it stays where one
+/// develops and tests, and is left out of what is played. `MINDTIDE_SHADER_CHECK=1` or `0` says it for one run.
+fn checks() -> bool {
+    static CHECKS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| match std::env::var("MINDTIDE_SHADER_CHECK").as_deref() {
+        Ok("0") => false,
+        Ok(_) => true,
+        Err(_) => cfg!(debug_assertions) || WANTED.load(std::sync::atomic::Ordering::Relaxed),
+    });
+    *CHECKS
+}
+
 /// Standalone version of [`Compiler::compile_module`].
 pub fn compile(
     main_path: &ModulePath,
     options: &CompileOptions,
     resolver: &impl Resolver,
 ) -> Result<CompileResult, Error> {
+    let _counts = Counts::new(0);
+    SPENT[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mangler = Box::<dyn Mangler>::from(options.mangler);
 
     if options.sourcemap {
@@ -645,7 +689,8 @@ impl CompilerDriver for CompilationPass<'_> {
 
         pass::retarget_idents(&mut module);
 
-        if self.options.validate {
+        if self.options.validate && checks() {
+            let _counts = Counts::new(1);
             pass::validate_wesl(&module)?;
         }
 
@@ -672,7 +717,8 @@ impl CompilerDriver for CompilationPass<'_> {
             pass::lower(&mut module)?;
         }
 
-        if self.options.validate {
+        if self.options.validate && checks() {
+            let _counts = Counts::new(1);
             pass::validate_wgsl(&module)?;
         }
 
