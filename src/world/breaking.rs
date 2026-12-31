@@ -92,6 +92,11 @@ const MOST_OF_ONE: usize = 34;
 /// `splinters.rs`: they fall by themselves and then lie.
 const BODIES_OF_ONE: usize = 2;
 const BODIES: usize = 8;
+/// What stands upright all round opens like a flower: the spin that takes its head outward. `long` is which way it is long.
+pub(super) fn opens(long: Vec3, out: Vec3) -> Vec3 {
+    Vec3::Y.cross(out.with_y(0.0)) * 3.0 * long.y * long.y
+}
+
 /// Nails and splinters shorter than this are nobody's loss.
 const CRUMB: f32 = 0.03;
 /// Thinner than this it is a mere face, drawn from one side only.
@@ -467,7 +472,7 @@ fn suffer(
             let place = at.transform_point(piece.middle);
             let out = (place - middle).normalize_or(Vec3::Y);
             let go = speed.0 + share * (0.5 + chance(0)) + out * (0.5 + 1.3 * chance(1)) * (0.6 + force) + Vec3::Y * 0.7 * chance(2);
-            let turns = spin.0 + (Vec3::new(chance(3), chance(4), chance(5)) - 0.5) * 7.0;
+            let turns = spin.0 + (Vec3::new(chance(3), chance(4), chance(5)) - 0.5) * 7.0 + opens(at.rotation * piece.slab.turn * Vec3::X, out);
             let set = Transform { translation: place, rotation: at.rotation, scale: Vec3::ONE };
             let part = commands.spawn((Mesh3d(piece.mesh.clone()), Transform::default())).id();
             if let Some(Ok((paint, glass, layers))) = breaks.parts.get(piece.part).map(|p| looks.get(*p)) {
