@@ -1,0 +1,14 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_PATIENCE": "3300"
+ },
+ "views": [
+  {
+   "name": "ridge",
+   "route": "tests/looks/roof_ridge.json"
+  }
+ ],
+ "as": "routes"
+}
