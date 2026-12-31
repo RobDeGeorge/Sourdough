@@ -1134,7 +1134,7 @@ mod tests {
         struct Ran(u32);
         let mut app = App::new();
         app.insert_resource(Doorway(Some((Vec3::ZERO, 30.0)))).init_resource::<Ran>().add_systems(Update, (|mut ran: ResMut<Ran>| ran.0 += 1).run_if(near));
-        let eye = app.world_mut().spawn((PlayerCamera, Transform::from_xyz(300.0, 0.0, 0.0))).id();
+        let eye = app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(300.0, 0.0, 0.0))).id();
         let hall = app.world_mut().spawn((Hall, Visibility::Inherited)).id();
         let ran = |app: &mut App, pictures: u32| {
             app.world_mut().resource_mut::<Ran>().0 = 0;
