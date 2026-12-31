@@ -48,6 +48,8 @@ enum Kind {
     Spark,
     Drop,
     Mist,
+    /// Fine droplets, torn along their way.
+    Veil,
     Fly,
     /// Under water.
     Bubble,
@@ -153,7 +155,7 @@ impl Plugin for SmokePlugin {
         app.init_resource::<Airborne>()
             .add_plugins(crate::ready::PaintPlugin::<SmokeMaterial>::default())
             .add_systems(OnEnter(AppState::Building), clear_air)
-            .add_systems(Update, (tint.run_if(resource_exists::<Now>), take_up, splash, fizz, billow, dust, shower, drift, mix, deflect, flit, draw).chain());
+            .add_systems(Update, (tint.run_if(resource_exists::<Now>), take_up, splash, veil, fizz, billow, dust, shower, drift, mix, deflect, flit, super::wash::pass.run_if(resource_exists::<CurrentArea>), draw).chain());
     }
 }
 
@@ -171,7 +173,9 @@ fn clear_air(
     mut materials: ResMut<Assets<SmokeMaterial>>,
     area: Res<CurrentArea>,
     switches: Res<crate::switches::Switches>,
+    mut wash: ResMut<super::wash::Wash>,
 ) {
+    wash.clear();
     air.bits.clear();
     air.fires = area
         .layout
@@ -206,7 +210,7 @@ fn clear_air(
         }
     }
     air.floor = area.def.water_level_y.unwrap_or(-1000.0);
-    air.mesh = meshes.add(sheet(&[], Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::ZERO, &[]));
+    air.mesh = meshes.add(sheet(&[], Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::ZERO, &[], &[]));
     commands.spawn((
         (InArea, Layer::Fire),
         NotShadowCaster,
@@ -309,6 +313,26 @@ fn splash(mut splashes: MessageReader<Splash>, mut sprays: MessageReader<Spray>,
 }
 
 /// A white puff of drops too fine to see singly.
+/// The low fan under something fast: many small shreds, and drops that are only just seen.
+fn veil(mut veils: MessageReader<super::wash::Veil>, mut air: ResMut<Airborne>) {
+    for v in veils.read() {
+        for i in 0..v.count {
+            air.count = air.count.wrapping_add(1);
+            let seed = air.count.wrapping_mul(97);
+            let r = |i: u32| pseudo_rand(seed.wrapping_add(i));
+            let fast = v.push.length();
+            let loose = Vec3::new(r(0) - 0.5, (r(1) - 0.4) * 0.6, r(2) - 0.5) * fast * 0.35;
+            let (pos, vel) = (v.at + v.along * r(3), v.push * (0.6 + 0.7 * r(4)) + loose);
+            let bit = if i % 2 == 0 {
+                Bit { kind: Kind::Veil, life: 0.24 + 0.24 * r(5), size: 0.055 + 0.075 * r(6), ..Bit::NONE }
+            } else {
+                Bit { kind: Kind::Drop, life: 0.45, size: 0.0025 + 0.0035 * r(6), ..Bit::NONE }
+            };
+            air.bits.push(Bit { pos, vel, seed, ..bit });
+        }
+    }
+}
+
 fn mist(seed: u32, pos: Vec3, vel: Vec3, size: f32) -> Bit {
     Bit { kind: Kind::Mist, pos, vel, heat: 0.0, age: 0.0, life: 0.55 + 0.45 * pseudo_rand(seed ^ 91), size, seed, ..Bit::NONE }
 }
@@ -494,6 +518,7 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
             Kind::Spark => (3.4 * b.heat - 0.9, 1.5, 0.55),
             Kind::Drop | Kind::Fly => (-9.8, 0.25, 0.0),
             Kind::Mist => (-5.0, 2.2, 0.0),
+            Kind::Veil => (-6.0, 1.4, 0.0),
             // Large ones climb faster: 0.4 to 1 m/s.
             Kind::Bubble => (1.4 + (b.size * 40.0).min(2.0), 3.2, 0.0),
         };
@@ -514,6 +539,9 @@ fn drift(time: Res<Time>, blaze: Res<Blaze>, tide: Option<Res<Tide>>, area: Opti
         }
         if b.kind == Kind::Steam {
             b.size += 0.06 * dt;
+        }
+        if b.kind == Kind::Veil {
+            b.size += 0.22 * dt;
         }
         if b.kind == Kind::Mist {
             b.size += 0.45 * dt;
@@ -721,6 +749,7 @@ fn draw(
     mut air: ResMut<Airborne>,
     mut meshes: ResMut<Assets<Mesh>>,
     camera: Query<&Transform, With<PlayerCamera>>,
+    wash: Res<super::wash::Wash>,
 ) {
     let Ok(camera) = camera.single() else { return };
     let eye = camera.translation;
@@ -736,7 +765,7 @@ fn draw(
     // Far puffs first, so near ones lie over them.
     air.bits.sort_by(|a, b| (b.pos - eye).dot(ahead).total_cmp(&(a.pos - eye).dot(ahead)));
     let fires: Vec<Vec3> = air.fires.iter().map(|f| f.at).collect();
-    let built = sheet(&air.bits, eye, camera.right().as_vec3(), camera.up().as_vec3(), air.sky, &fires);
+    let built = sheet(&air.bits, eye, camera.right().as_vec3(), camera.up().as_vec3(), air.sky, &fires, &wash.ribs().collect::<Vec<_>>());
     if let Some(mut mesh) = meshes.get_mut(&air.mesh) {
         *mesh = built;
     }
@@ -744,13 +773,27 @@ fn draw(
 }
 
 /// A card for every bit. UV: the corner, plus twice a number of its own in U
-/// to vary the puff, and in V what it is: 0 smoke, 2 spark, 4 drop, 6 firefly.
+/// to vary the puff, and in V what it is: 0 smoke, 2 spark, 4 drop, 6 firefly,
+/// 8 a veil of droplets, 10 foam on the sea.
 /// The second UV: how high the fresh water under it stands.
-fn sheet(bits: &[Bit], eye: Vec3, right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3]) -> Mesh {
+fn sheet(bits: &[Bit], eye: Vec3, right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec3], foam: &[Vec<super::wash::Rib>]) -> Mesh {
     let n = bits.len().max(1);
     let (mut at, mut uvs, mut colors, mut indices) =
         (Vec::with_capacity(n * 4), Vec::with_capacity(n * 4), Vec::with_capacity(n * 4), Vec::with_capacity(n * 6));
     let mut over = Vec::with_capacity(n * 4);
+    // What lies on the water first, under all that flies.
+    for line in foam {
+        let first = at.len() as u32;
+        for rib in line {
+            for (side, edge) in rib.edges.into_iter().enumerate() {
+                at.push(edge.to_array());
+                uvs.push([side as f32, 10.5]);
+                colors.push((sky * 3.0 + Vec3::splat(0.03)).extend(rib.white).to_array());
+                over.push([NOWHERE, 0.0]);
+            }
+        }
+        indices.extend((0..line.len() as u32 - 1).flat_map(|i| [0, 1, 2, 1, 3, 2].map(|k| first + 2 * i + k)));
+    }
     for b in bits.iter().filter(|b| b.age >= 0.0) {
         let young = b.age / b.life;
         let (color, x, y, what) = match b.kind {
@@ -788,6 +831,12 @@ fn sheet(bits: &[Bit], eye: Vec3, right: Vec3, up: Vec3, sky: Vec3, fires: &[Vec
             Kind::Mist => {
                 let shown = (young * 7.0).min(1.0) * (1.0 - young).powi(2);
                 ((sky * 3.0 + Vec3::splat(0.05)).extend(0.42 * shown), right * b.size, up * b.size, 0.0)
+            }
+            Kind::Veil => {
+                let shown = (young * 9.0).min(1.0) * (1.0 - young).powf(1.3);
+                let way = b.vel.normalize_or(up) * b.size * 2.6;
+                let across = way.cross(right.cross(up)).normalize_or(right) * b.size;
+                ((sky * 3.1 + Vec3::splat(0.04)).extend(0.60 * shown), across, way, 8.0)
             }
             Kind::Flame => {
                 let shown = (young * 10.0).min(1.0) * (1.0 - young).powf(1.3);
