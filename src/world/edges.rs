@@ -27,6 +27,8 @@ use super::pseudo_rand;
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, FIRST_SPAWN, InArea};
 use crate::state::AppState;
+use crate::switches::Switches;
+use crate::world::origin::Origin;
 
 /// Pieces to a side of a triangle that has a border in it. They are half a
 /// metre, so this makes twelve centimetres.
@@ -82,18 +84,23 @@ impl Plugin for EdgesPlugin {
 
 fn shape(
     mut commands: Commands,
-    parts: Query<(Entity, &ChildOf, &Mesh3d, &MeshMaterial3d<Painted>, &Transform), (Added<MeshMaterial3d<Painted>>, Without<Shaped>, Without<Square>)>,
+    parts: Query<(Entity, &ChildOf, &Mesh3d, &MeshMaterial3d<Painted>, &Transform, &GlobalTransform), (Added<MeshMaterial3d<Painted>>, Without<Shaped>, Without<Square>)>,
     names: Query<&Name>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut painted: ResMut<Assets<Painted>>,
-    area: Res<CurrentArea>,
+    (area, switches, origin): (Res<CurrentArea>, Res<Switches>, Res<Origin>),
 ) {
     let ground = parts.iter().find(|(_, of, ..)| names.get(of.get()).is_ok_and(|n| n.as_str() == "Ground"));
-    let Some((part, node, mesh, paint, place)) = ground else { return };
+    let Some((part, node, mesh, paint, place, stands)) = ground else { return };
     let began = bevy::platform::time::Instant::now();
-    let Some(land) = meshes.get(&mesh.0).and_then(Land::read) else {
+    let cut = meshes.get(&mesh.0).and_then(|m| super::cellar::opened(m, stands, &area, &switches, &origin));
+    if cut.is_some() {
+        info!("edges: the land came before the cellar, so the shaft is opened here");
+    }
+    let whole = cut.map_or_else(|| mesh.0.clone(), |m| meshes.add(m));
+    let Some(land) = meshes.get(&whole).and_then(Land::read) else {
         warn!("the ground has no paint to find edges in");
-        commands.entity(part).insert(Shaped { lips: default(), faces_from: usize::MAX, whole: mesh.0.clone() });
+        commands.entity(part).insert(Shaped { lips: default(), faces_from: usize::MAX, whole });
         return;
     };
     let before = land.points.len();
@@ -123,7 +130,7 @@ fn shape(
     // The ground as it came throws the shadows, unseen: about a millisecond less.
     // The gulls find the ground by this copy, so its mesh must stay readable.
     let low = Transform { translation: place.translation - Vec3::Y * LOWER, ..*place };
-    commands.spawn((Square, ChildOf(node.parent()), Mesh3d(mesh.0.clone()), paint.clone(), low, SHADOW_ONLY));
+    commands.spawn((Square, ChildOf(node.parent()), Mesh3d(whole), paint.clone(), low, SHADOW_ONLY));
     let whole = meshes.add(shaped.mesh());
     commands.entity(part).remove::<Mesh3d>().insert(Shaped { lips, faces_from, whole });
 
