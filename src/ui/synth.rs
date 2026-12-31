@@ -209,6 +209,8 @@ pub struct Synth<C: BaseAudioContext> {
     embers: Option<Rc<GainNode>>,
     /// How much rock is round the listener, 0 to 1: it answers every sound.
     hollow: f32,
+    /// How much noise there is from rain, water and wind, 0 to 1.
+    din: f32,
     /// When a foot last fell.
     step: f64,
     /// The same thing never sounds the same twice. While a sound is being put
@@ -416,6 +418,7 @@ impl<C: BaseAudioContext> Synth<C> {
             silent: HashMap::new(),
             embers: None,
             hollow: 0.0,
+            din: 0.0,
             step: -100.0,
             pitch: 1.0,
             long: 1.0,
@@ -990,7 +993,8 @@ impl<C: BaseAudioContext> Synth<C> {
 
     /// The menu, only from the bench. The world is made softer under it, and these are not.
     pub fn click(&mut self, kind: Click) {
-        let much = times(&self.told, "menu") * if self.hushed { 1.0 / HUSHED } else { 1.0 };
+        // In rain and surf one speaks up: at one and the same loudness they were drowned there or hard in a quiet place (note 124).
+        let much = times(&self.told, "menu") * if self.hushed { 1.0 / HUSHED } else { 1.0 } * (1.0 + 1.6 * self.din);
         let now = self.now;
         if let Some(nature) = &mut self.nature {
             nature.bench_click(kind, much, now);
@@ -1063,6 +1067,8 @@ impl<C: BaseAudioContext> Synth<C> {
     }
 
     pub fn air(&mut self, mut a: Air) {
+        let din = a.rain.max(a.roof).max(a.fall).max(1.4 * a.sea).max(0.6 * a.wind);
+        self.din = if din.is_finite() { din.clamp(0.0, 1.0) } else { 0.0 };
         self.fading.retain(|(until, _)| *until > self.now);
         if let Some(nature) = &mut self.nature {
             let its = self.takes;
