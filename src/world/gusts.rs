@@ -2,12 +2,15 @@
 //! flung away, a robot staggers, water sprays, and aimed at the ground close by it throws oneself up.
 
 use avian3d::prelude::*;
+use bevy::light::NotShadowCaster;
 use bevy::ecs::system::SystemParamValidationError;
 use bevy::prelude::*;
 
-use super::shots::FALLS;
+use super::layers::Layer;
+use super::shots::{self, FALLS, Faces, glow_paint};
 use super::water::Sea;
-use super::{Dust, Splash, Struck};
+use super::{Dust, Splash, Struck, pseudo_rand};
+use crate::area::InArea;
 use crate::feel::Feel;
 use crate::player::Player;
 use crate::player::motion::{Motion, met_by_blows};
@@ -31,11 +34,67 @@ pub struct Gust {
     pub much: f32,
 }
 
+/// What the wind is drawn with: long pale streaks.
+#[derive(Resource)]
+struct Air(Handle<Mesh>, Handle<StandardMaterial>);
+
+/// A streak of it: from where, which way, seconds since it left, and which one of how many.
+#[derive(Component)]
+struct Streak {
+    from: Vec3,
+    way: Dir3,
+    t: f32,
+    nth: u32,
+    much: f32,
+}
+
+/// How many there are to a gust, how long each is under way, and how far it gets.
+const STREAKS: u32 = 7;
+const LASTS: f32 = 0.42;
+
+impl Streak {
+    /// They wind about the way the gust goes and spread with it; thin at both ends of their time.
+    fn now(&self) -> (Vec3, Quat, Vec3) {
+        let r = |k: u32| pseudo_rand(self.nth * 131 + k);
+        let k = ((self.t - 0.05 * r(0)) / LASTS).clamp(0.0, 1.0);
+        let turn = (self.nth as f32 / STREAKS as f32 + k * 0.45) * std::f32::consts::TAU;
+        let far = 0.3 + (REACH * 0.85 * (1.0 - (1.0 - k).powi(2))) * (0.75 + 0.25 * r(1));
+        let out = (0.05 + 0.13 * far) * (0.5 + 0.7 * r(2));
+        let side = self.way.any_orthonormal_vector();
+        let at = self.from + *self.way * far + (side * turn.cos() + self.way.cross(side) * turn.sin()) * out;
+        let thin = (k * std::f32::consts::PI).sin();
+        (at, Quat::from_rotation_arc(Vec3::Y, *self.way), Vec3::new((0.05 + 0.02 * far) * thin, 0.7 + 0.9 * thin, 1.0) * self.much.sqrt())
+    }
+}
+
+/// `face` turns each sheet to the eye, about the way its parent points.
+fn stream(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut Streak, &mut Transform, &Children), Without<Faces>>, mut sheets: Query<&mut Transform, With<Faces>>) {
+    for (one, mut streak, mut at, sheet) in &mut all {
+        streak.t += time.delta_secs();
+        if streak.t > LASTS + 0.05 {
+            commands.entity(one).despawn();
+            continue;
+        }
+        let size;
+        (at.translation, at.rotation, size) = streak.now();
+        for each in sheet {
+            if let Ok(mut each) = sheets.get_mut(*each) {
+                each.scale = size;
+            }
+        }
+    }
+}
+
 pub struct GustsPlugin;
 
 impl Plugin for GustsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Gust>().add_systems(Update, blow.run_if(in_state(AppState::Playing)));
+        app.add_message::<Gust>().add_systems(Update, (blow, stream).chain().run_if(in_state(AppState::Playing)));
+        app.add_systems(OnEnter(AppState::Building), |mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut paints: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>| {
+            let streaks = images.add(super::spells::drawn(shots::tongues));
+            let paint = StandardMaterial { emissive_texture: Some(streaks), ..glow_paint(&mut images, LinearRgba::rgb(0.75, 1.0, 0.88), 1_800.0) };
+            commands.insert_resource(Air(meshes.add(Rectangle::new(1.0, 1.0)), paints.add(paint)));
+        });
     }
 }
 
@@ -54,7 +113,7 @@ fn lifts(way: Vec3, ground: Option<f32>, much: f32) -> f32 {
 fn blow(
     mut commands: Commands,
     mut gusts: MessageReader<Gust>,
-    feel: Res<Feel>,
+    (feel, air): (Res<Feel>, Option<Res<Air>>),
     (space, sea): (SpatialQuery, Result<Sea, SystemParamValidationError>),
     bodies: Query<&ColliderOf>,
     player: Single<(Entity, &mut Motion), With<Player>>,
@@ -96,9 +155,21 @@ fn blow(
             motion.ground = None;
         }
         let far = ahead.map_or(REACH, |h| h.distance);
-        for k in [0.12, 0.35, 0.6] {
-            dusts.write(Dust { at: at + way * (far * k + 0.4), push: way * fast * 0.8, wide: 0.25 + far * k * 0.45, puffs: 5 });
+        for (nth, air) in (0..STREAKS).filter_map(|n| Some((n, air.as_ref()?))) {
+            let streak = Streak { from: at, way: gust.way, t: 0.0, nth, much: gust.much };
+            let (from, turned, size) = streak.now();
+            let stands = Transform::from_translation(from).with_rotation(turned);
+            // With its place in the world at once: `face` asks for it before the next picture.
+            commands.spawn(((InArea, Layer::Things), Name::new("Gust"), streak, stands, GlobalTransform::from(stands), Visibility::default())).with_child((
+                Faces::Along,
+                Mesh3d(air.0.clone()),
+                MeshMaterial3d(air.1.clone()),
+                Transform::from_scale(size),
+                NotShadowCaster,
+            ));
         }
+        // And what it lifts from where it strikes.
+        dusts.write(Dust { at: at + way * (far - 0.2).max(0.5), push: way * fast * 0.35 + Vec3::Y * 0.6, wide: 0.7, puffs: if ahead.is_some() { 4 } else { 1 } });
         // Where it meets water before anything else.
         if way.y < -0.1
             && let Some(top) = sea.as_ref().ok().and_then(|sea| sea.surface(at + way * REACH))
@@ -132,7 +203,17 @@ mod tests {
     }
 
     #[test]
+    fn its_streaks_run_ahead_and_end_thin() {
+        let at = |nth: u32, t: f32| Streak { from: Vec3::ZERO, way: Dir3::X, t, nth, much: 1.0 }.now();
+        for nth in 0..STREAKS {
+            assert!(at(nth, 0.1).0.x < at(nth, 0.3).0.x && at(nth, 0.3).0.x < REACH);
+            assert!(at(nth, 0.2).2.x > 0.04 && at(nth, LASTS + 0.05).2.x < 1e-3);
+        }
+    }
+
+    #[test]
     fn it_is_not_in_its_own_way() {
+        _ = IntoSystem::into_system(stream).initialize(&mut World::new());
         _ = IntoSystem::into_system(blow).initialize(&mut World::new());
     }
 }

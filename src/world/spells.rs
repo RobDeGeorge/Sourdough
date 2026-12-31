@@ -60,7 +60,7 @@ const SPELLS: [Spell; 3] = [
     Spell { what: Some(What::IceSpike), many: 3, apart: 0.10, sign: shards },
     Spell { what: None, many: 1, apart: 0.0, sign: spiral },
 ];
-const WIND: LinearRgba = LinearRgba::rgb(0.42, 0.95, 0.66);
+pub(super) const WIND: LinearRgba = LinearRgba::rgb(0.42, 0.95, 0.66);
 
 /// 1 inside, 0 outside, soft over a little way; `d` is how far outside.
 fn within(d: f32) -> f32 {
@@ -103,7 +103,7 @@ fn ring(p: Vec2) -> f32 {
     within((p.length() - 0.90).abs() - 0.03)
 }
 
-fn drawn(sign: fn(Vec2) -> f32) -> Image {
+pub(super) fn drawn(sign: fn(Vec2) -> f32) -> Image {
     const SIZE: u32 = 128;
     let at = |i: u32| (i as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0;
     let dots = (0..SIZE * SIZE)
