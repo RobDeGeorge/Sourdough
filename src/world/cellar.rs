@@ -341,7 +341,8 @@ fn ring(inner: f32, outer: f32) -> Mesh {
 /// The same, looking down.
 fn ceiling(ring: Mesh) -> Mesh {
     let all = ring.count_vertices();
-    let mut ring = ring.with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, -1.0, 0.0]; all]);
+    // As open as the rock it closes, or none of the lamp's light that wanders about down there would reach it.
+    let mut ring = ring.with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, -1.0, 0.0]; all]).with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; all]);
     if let Some(Indices::U32(tris)) = ring.indices_mut() {
         tris.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
     }
