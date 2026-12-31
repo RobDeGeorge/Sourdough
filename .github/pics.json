@@ -1,0 +1,56 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "moonbeach",
+   "pos": [
+    -2,
+    2.7,
+    -13.5
+   ],
+   "target": [
+    -8.0,
+    5.2,
+    -62.5
+   ],
+   "day": 17,
+   "hour": 2.25,
+   "weather": "clear"
+  },
+  {
+   "name": "moonbeach_other_night",
+   "pos": [
+    -2,
+    2.7,
+    -13.5
+   ],
+   "target": [
+    -9.0,
+    5.2,
+    -62.5
+   ],
+   "day": 29,
+   "hour": 2.38,
+   "weather": "clear"
+  },
+  {
+   "name": "moontower",
+   "pos": [
+    14.627,
+    30.62,
+    16.769
+   ],
+   "target": [
+    8.6,
+    29.0,
+    -32.2
+   ],
+   "day": 17,
+   "hour": 2.25,
+   "weather": "clear"
+  }
+ ],
+ "env": {
+  "MINDTIDE_ON": "rich_sky"
+ }
+}
