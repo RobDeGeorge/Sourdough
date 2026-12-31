@@ -81,9 +81,10 @@ fn choose(was: &[Sits], ear: Vec3, night: bool, trees: impl Iterator<Item = (Vec
 }
 
 /// How much keeps one of them silent: 0 nothing, 1 everything.
-fn hushed(away: f32, rain: f32, calm: f32) -> f32 {
+fn hushed(away: f32, rain: f32, storm: f32, calm: f32) -> f32 {
     let close = 1.0 - ((away - 5.0) / 5.0).clamp(0.0, 1.0);
-    (close * 0.9).max(rain * 0.95).max(1.0 - calm).clamp(0.0, 1.0)
+    // They feel a thunderstorm come: it is still before the first drop, long before the first strike.
+    (close * 0.9).max(rain * 0.95).max(storm / 0.2).max(1.0 - calm).clamp(0.0, 1.0)
 }
 
 /// How much they sing: most at sunrise, less by noon, and once more towards the evening.
@@ -138,12 +139,12 @@ fn sing(
         return;
     }
     wood.told = !wood.sits.is_empty();
-    let rain = now.as_ref().map_or(0.0, |n| n.weather.rain);
+    let (rain, storm) = now.as_ref().map_or((0.0, 0.0), |n| (n.weather.rain, n.weather.storm));
     let much = now.as_ref().map_or(0.6, |n| eager(n.hour));
     let mut birds = [None; PERCHES];
     for (to, s) in birds.iter_mut().zip(&wood.sits) {
         let way = s.at - ear;
-        *to = Some(Perch { key: s.key, kind: s.kind, off: way.to_array(), eager: much, hush: hushed(way.length(), rain, calm.0) });
+        *to = Some(Perch { key: s.key, kind: s.kind, off: way.to_array(), eager: much, hush: hushed(way.length(), rain, storm, calm.0) });
     }
     for s in &wood.sits {
         lasting.say(super::real_space::BIRDS + s.key as u64, s.at);
@@ -206,7 +207,14 @@ mod tests {
 
     #[test]
     fn they_hold_their_breath() {
-        assert!(hushed(2.0, 0.0, 1.0) > 0.8 && hushed(20.0, 0.0, 1.0) == 0.0 && hushed(20.0, 1.0, 1.0) > 0.9 && hushed(20.0, 0.0, 0.0) == 1.0);
+        assert!(hushed(2.0, 0.0, 0.0, 1.0) > 0.8 && hushed(20.0, 0.0, 0.0, 1.0) == 0.0 && hushed(20.0, 1.0, 0.0, 1.0) > 0.9 && hushed(20.0, 0.0, 0.0, 0.0) == 1.0);
+        // A thunderstorm comes up out of a blue sky: silent before it rains, and before lightning strikes (at 0.6).
+        use super::super::weather::{Kind, Weather};
+        let mut now = Weather::from(Kind::Clear);
+        while hushed(20.0, now.rain, now.storm, 1.0) < 1.0 {
+            now = now.towards(Kind::Storm.into(), 0.01);
+        }
+        assert!(now.rain == 0.0 && now.storm < 0.3, "{now:?}");
         assert!(eager(6.5) > 0.9 && eager(12.5) < 0.4 && eager(18.0) > 0.5);
     }
 }
