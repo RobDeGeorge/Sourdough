@@ -8,7 +8,6 @@ use bevy::world_serialization::WorldInstanceReady;
 use super::wind::wind_at;
 use crate::area::CurrentArea;
 use crate::player::PlayerCamera;
-use crate::state::AppState;
 
 /// A flame or a light that belongs to the lamp at this place.
 #[derive(Component)]
@@ -31,7 +30,7 @@ pub struct HangingPlugin;
 
 impl Plugin for HangingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(hang_up).add_systems(Update, swing.run_if(in_state(AppState::Playing)));
+        app.add_observer(hang_up).add_systems(Update, swing.in_set(crate::state::Playing));
     }
 }
 

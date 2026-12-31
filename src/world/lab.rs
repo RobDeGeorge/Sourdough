@@ -42,7 +42,7 @@ impl Plugin for LabPlugin {
             })
             .add_systems(Update, set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(Update, |switches: Res<Switches>| LIGHTS.store(switches.on("lab") && switches.on("lab_light"), Ordering::Relaxed))
-            .add_systems(Update, spare_the_roof.run_if(in_state(AppState::Playing)));
+            .add_systems(Update, spare_the_roof.in_set(crate::state::Playing));
     }
 }
 

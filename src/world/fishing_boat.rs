@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use std::f32::consts::TAU;
 
 use super::camp;
+use super::doze::{Eyes, rocks};
 use super::lamps::StandingLamp;
 use super::lights::FIRELIT;
 use super::origin::Origin;
@@ -57,8 +58,8 @@ impl Plugin for FishingBoatPlugin {
             .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(Update, moor.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(Update, windows)
-            .add_systems(Update, sounds.run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, ride.after(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, sounds.in_set(crate::state::Playing))
+            .add_systems(FixedUpdate, ride.after(MoveSystems).in_set(crate::state::Playing));
     }
 }
 
@@ -214,10 +215,14 @@ fn kept(held: &mut bool, feet: Vec3, m: &Motion) -> Vec3 {
 }
 
 /// She follows the water under her, and whoever stands on her goes along.
-fn ride(time: Res<Time>, sea: Sea, origin: Res<Origin>, player: Single<(&mut Motion, &MoveMode)>, mut boats: Query<(&mut Moored, &mut Transform)>) {
+fn ride(time: Res<Time>, sea: Sea, origin: Res<Origin>, player: Single<(&mut Motion, &MoveMode)>, mut boats: Query<(&mut Moored, &mut Transform), Without<PlayerCamera>>, (eyes, mut step): (Eyes, Local<u32>)) {
     let (mut player, mode) = player.into_inner();
-    let (t, dt) = (time.elapsed_secs_wrapped(), time.delta_secs());
+    let (t, tick) = (time.elapsed_secs_wrapped(), time.delta_secs());
+    *step = step.wrapping_add(1);
     for (mut boat, mut at) in &mut boats {
+        let seen = boat.held || !boat.afloat || eyes.sees_rocking(at.translation, HALF.y);
+        // Not in the same step as the rowing boats.
+        let Some(dt) = rocks(seen, *step, 4, tick) else { continue };
         let (heading, middle) = lies(t);
         let middle = middle + origin.here(IVec2::ZERO);
         let place = Vec3::new(middle.x, 0.0, middle.y);
