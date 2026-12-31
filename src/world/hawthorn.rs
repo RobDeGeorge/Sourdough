@@ -42,6 +42,8 @@ const MOST: usize = 40;
 pub struct HawthornRecipe {
     /// Where they stand: x and z of each.
     pub places: Vec<[f32; 2]>,
+    /// On the open slopes of the island, by twos and threes: `heath.rs` sets them down. Metres in the world.
+    pub slopes: Vec<[f32; 2]>,
     pub tall: [f32; 2],
     /// Width of the crown, against a tree one and a half metres high.
     pub wide: [f32; 2],
@@ -89,6 +91,7 @@ impl Default for HawthornRecipe {
     fn default() -> Self {
         Self {
             places: vec![],
+            slopes: vec![],
             tall: [2.5, 1.1],
             wide: [1.35, 0.35],
             swept: 0.42,
@@ -133,7 +136,7 @@ impl Recipe for HawthornRecipe {
             (&mut self.leaf, 0.01, 0.15),
             (&mut self.tuft, 0.0, 8.0),
         ];
-        all.extend(self.places.iter_mut().flatten().map(|v| (v, -5000.0, 5000.0)));
+        all.extend(self.places.iter_mut().chain(&mut self.slopes).flatten().map(|v| (v, -5000.0, 5000.0)));
         let [low, more] = &mut self.tall;
         all.extend([(low, 1.5, 7.0), (more, 0.0, 4.0)]);
         let [low, more] = &mut self.wide;
@@ -794,6 +797,8 @@ mod tests {
         let mut file = crate::recipes::from_file::<HawthornRecipe>();
         assert_eq!(file.places.len(), 6);
         file.places.clear();
+        assert!((30..=40).contains(&file.slopes.len()));
+        file.slopes.clear();
         assert_eq!(file, HawthornRecipe::default());
     }
 

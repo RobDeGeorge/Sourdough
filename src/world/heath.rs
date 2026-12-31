@@ -211,6 +211,15 @@ struct Part {
 }
 
 impl Part {
+    /// The same, but the farthest shape goes on as far as `end`.
+    fn put_as_far_as(&self, commands: &mut Commands, at: Transform, last: f32, end: f32) -> Entity {
+        let part = self.put(commands, at);
+        if self.seen[1] >= last && !self.shadow {
+            commands.entity(part).insert(VisibilityRange::abrupt(self.seen[0], end.max(last)));
+        }
+        part
+    }
+
     fn put(&self, commands: &mut Commands, at: Transform) -> Entity {
         let mut part = commands.spawn(((InArea, Layer::Plants), Mesh3d(self.mesh.clone()), MeshMaterial3d(self.paint.clone()), at, VisibilityRange::abrupt(self.seen[0], self.seen[1])));
         if let Some(size) = self.size {
@@ -233,6 +242,27 @@ pub struct Heaths {
     /// By cell, once the ground there had come.
     known: HashMap<IVec2, Option<Arc<Heath>>>,
     up: HashMap<IVec2, Vec<Entity>>,
+    /// The thorns on the open slopes, and what is there of each once its ground had come. They are in nobody's way: heaths, grass
+    /// and all that is strewn never hear of them, so everything else stands as it would without.
+    slopes: Vec<(Vec2, Vec<Entity>)>,
+}
+
+/// How far off a thorn on an open slope is seen: there is nothing else on it to tell how large the hill is.
+const SLOPES: f32 = 300.0;
+
+/// How one of them stands. `at` is in the world, and so is the answer.
+pub(super) fn on_slope(n: usize, at: Vec2, spot: &Spot) -> Stand {
+    let own = number(n as i32, 0, 0x7403_4E51);
+    let luck = |k: i32| share(number(own as i32, k, 0x7403_4E51));
+    // As deep as the ground falls away under the lower side of the bole.
+    let falls = spot.up.xz().length() / spot.up.y.max(0.1) * 0.15;
+    Stand {
+        kind: n % hawthorn::KINDS,
+        at: Vec3::new(at.x, spot.high - falls, at.y),
+        // The same wind as for the others.
+        turn: Quat::from_rotation_y((luck(1) - 0.5) * 0.8 - std::f32::consts::FRAC_PI_2),
+        size: 0.85 + 0.35 * luck(2),
+    }
 }
 
 /// What one has to have to find out what stands somewhere.
@@ -291,6 +321,12 @@ fn bushes(rule: &HeathRule, shapes: &[Vec<(Vec2, f32)>], least: IVec2, wide: i32
     Some(all)
 }
 
+/// Whether a place in the world is on a square or so far beside it.
+fn within(s: Square, at: Vec2, beside: f32) -> bool {
+    let p = at - s.least().as_vec2();
+    p.min_element() >= -beside && p.max_element() <= s.wide as f32 + beside
+}
+
 impl Heaths {
     /// What stands in a cell; the outer none is for not knowing yet.
     fn look(&mut self, sower: &Sower, cell: IVec2) -> Option<Option<Arc<Heath>>> {
@@ -307,7 +343,8 @@ impl Heaths {
     /// All that stands on these squares.
     pub(super) fn on(&self, squares: &[Square]) -> impl Iterator<Item = Entity> {
         let cells: std::collections::HashSet<IVec2> = squares.iter().flat_map(|s| cells(&self.rule, s.least(), s.wide)).collect();
-        cells.into_iter().filter_map(|cell| self.up.get(&cell)).flatten().copied()
+        let slopes: Vec<Entity> = self.slopes.iter().filter(|(at, _)| squares.iter().any(|s| within(*s, *at, 0.0))).flat_map(|(_, up)| up.iter().copied()).collect();
+        cells.into_iter().filter_map(|cell| self.up.get(&cell)).flatten().copied().chain(slopes)
     }
 
     pub(super) fn forget(&mut self, squares: &[Square], commands: &mut Commands) {
@@ -315,6 +352,11 @@ impl Heaths {
         for cell in squares.iter().flat_map(|s| cells(&self.rule, s.least() - round, s.wide + 2 * round)).collect::<Vec<_>>() {
             self.known.remove(&cell);
             self.up.remove(&cell).into_iter().flatten().for_each(|e| commands.entity(e).despawn());
+        }
+        for (at, up) in &mut self.slopes {
+            if squares.iter().any(|s| within(*s, *at, 1.0)) {
+                up.drain(..).for_each(|e| commands.entity(e).despawn());
+            }
         }
     }
 
@@ -352,7 +394,7 @@ fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>
     let Some(rule) = area.def.heaths.clone().filter(|_| area.def.tiles) else { return };
     let began = Instant::now();
     let mut part = |mesh: Mesh, paint: &Handle<Painted>, seen: [f32; 2], shadow: bool| Part { size: mesh.get_aabb(), mesh: meshes.add(mesh), paint: paint.clone(), seen, shadow };
-    let mut all = Heaths { rule, trees: vec![], drifts: vec![], bushes: vec![], known: default(), up: default() };
+    let mut all = Heaths { rule, trees: vec![], drifts: vec![], bushes: vec![], known: default(), up: default(), slopes: vec![] };
     if switches.on("hawthorn") {
         let recipe = &area.recipes.hawthorn;
         let [leaf, bark] = hawthorn::paints(&area, &mut painted);
@@ -369,6 +411,10 @@ fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>
                 parts.push(drawn);
             }
             all.trees.push((parts, model.solid));
+        }
+        // The places are the island's.
+        if switches.on("slope_thorns") && area.id == "island_cove" {
+            all.slopes = recipe.slopes.iter().map(|p| (Vec2::from_array(*p), vec![])).collect();
         }
     }
     if switches.on("heather") {
@@ -446,6 +492,19 @@ fn stand(origin: Res<Origin>, mut commands: Commands, mut heaths: ResMut<Heaths>
             }
         }
         heaths.up.insert(cell, parts);
+    }
+    let here = origin.here(IVec2::ZERO);
+    let last = area.recipes.hawthorn.seen[2];
+    for (n, (p, up)) in heaths.slopes.iter_mut().enumerate().filter(|(_, (_, up))| up.is_empty()) {
+        if (*p + here).distance(at.xz()) > SLOPES * 1.1 {
+            continue;
+        }
+        let Some(spot) = land.spot(plan, &raws, *p) else { continue };
+        let tree = on_slope(n, *p, &spot);
+        let Some((shapes, solid)) = heaths.trees.get(tree.kind) else { continue };
+        let at = Transform { translation: tree.at + Vec3::new(here.x, 0.0, here.y), rotation: tree.turn, scale: Vec3::splat(tree.size) };
+        up.extend(shapes.iter().map(|part| part.put_as_far_as(&mut commands, at, last, SLOPES)));
+        up.extend(solid.clone().map(|solid| commands.spawn(((InArea, Layer::Plants), RigidBody::Static, solid, at)).id()));
     }
 }
 

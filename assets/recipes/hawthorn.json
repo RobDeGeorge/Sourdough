@@ -1,6 +1,12 @@
 {
   "_about": "Hawthorn, small and pressed over by the sea wind, after reference/hawthorn. Behind the switch `hawthorn`. Change a number, reload the page; what each one does: HawthornRecipe in src/world/hawthorn.rs. scripts/look/hawthorn.py draws it without the game, beside the photograph. Lengths in metres; colours linear, 0 to 1; threes are close by, some way off, far.",
   "places": [[-40.0, -10.0], [-26.0, 3.5], [-32.5, 22.0], [-46.5, 7.5], [-12.5, 9.5], [30.5, 48.5]],
+  "slopes": [
+    [-32.5, 102.5], [-29.1, 100.4], [-29.5, 141.5], [-26.7, 139.1], [-28.1, 135.5], [-137.5, 120.5], [-140.0, 118.4], [-8.5, 162.5], [-4.6, 163.5],
+    [-7.3, 167.8], [-56.5, 111.5], [-60.7, 110.4], [-56.4, 115.0], [-83.5, 108.5], [-85.6, 111.9], [-81.8, 104.2], [-29.5, 174.5], [-32.8, 173.4],
+    [-28.5, 171.2], [-149.5, 135.5], [-146.8, 130.9], [-131.5, 96.5], [-128.6, 94.2], [18.5, 162.5], [14.5, 158.6], [-5.5, 117.5], [-11.6, 115.9],
+    [-77.5, 189.5], [-72.5, 187.2], [-76.3, 195.9], [-146.5, 39.5], [-152.6, 41.7], [-149.5, 40.7], [-101.5, 96.5], [-105.1, 101.1], [-101.8, 101.9]
+  ],
   "tall": [2.5, 1.1],
   "wide": [1.35, 0.35],
   "swept": 0.42,
