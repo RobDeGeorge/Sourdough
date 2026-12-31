@@ -62,6 +62,8 @@
   "health": { "on": true, "reload": false, "what": "hard falls hurt: the bar on the card goes down and fills up again in peace; with nothing left one wakes up at the last safe place" },
   "arms_lift": { "on": true, "what": "seen from behind or from the front one holds what one carries: milkshake and lantern in the right hand, crates in both" },
   "hangs": { "on": true, "what": "whoever comes down past an edge within reach holds on to it: go on forward or press Space to pull up, sideways to move along it, back or Ctrl to let go" },
+  "rounds_trunks": { "on": false, "what": "whoever walks straight at a tree goes round it, if there is room beside it; off, one stands still before it, as at a wall" },
+  "rounds_corners": { "on": true, "what": "in the air a head that strikes just beside an edge slips past it" },
   "moves": { "on": true, "what": "sliding, vaulting and pulling oneself up while sprinting; their numbers are in recipes/moves.json" },
   "draw_things": { "on": true, "reload": false, "what": "what one holds goes down and out before the next comes up, each in its own way; off: at once" },
   "trees_go_further": { "on": false, "reload": false, "what": "trees take part in Details Seen From, change softly from one shape to the next, and are ready where one flies to; on every level of the graphics" },
