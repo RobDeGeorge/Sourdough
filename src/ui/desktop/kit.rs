@@ -810,12 +810,26 @@ fn shared_out(by: &mut [Vec4], pits: &[Pit], welded: &[u32]) {
     }
 }
 
+/// What lies inside nose and mouth, painted dark, goes where the skin before it goes: else an old nose shows its lining at the wings.
+fn behind(points: &[Vec3], colors: &[Vec4], knots: &mut [Knot]) {
+    let face = |i: &usize| points[*i].z < -0.05 && points[*i].x.abs() < 0.05;
+    let outside: Vec<usize> = (0..colors.len()).filter(|i| colors[*i].y > 0.95 && face(i)).collect();
+    for i in (0..colors.len()).filter(|i| colors[*i].y < 0.5) {
+        if let Some(k) = outside.iter().min_by(|a, b| points[**a].distance_squared(points[i]).total_cmp(&points[**b].distance_squared(points[i]))) {
+            knots[i] = knots[*k];
+        }
+    }
+}
+
 impl Part {
     pub fn new(kit: &Kit, follows: Follows, points: Vec<Vec3>, normals: Vec<Vec3>, colors: Vec<Vec4>, dye: Vec<Vec2>, tris: Vec<[u32; 3]>) -> Self {
         let mut first = HashMap::new();
         let welded: Vec<u32> = points.iter().enumerate().map(|(i, p)| *first.entry((*p * 1e5).round().as_ivec3()).or_insert(i as u32)).collect();
         let mut points = points;
-        let knots = if matches!(follows, Follows::Eye(..)) { vec![] } else { kit.tie(&points, &follows) };
+        let mut knots = if matches!(follows, Follows::Eye(..)) { vec![] } else { kit.tie(&points, &follows) };
+        if matches!(&follows, Follows::Skin(head) if anew(head)) {
+            behind(&points, &colors, &mut knots);
+        }
         kit.carried(&mut points, &knots, &follows);
         let pits = if follows == Follows::Dress { pits(&points, &tris, &welded) } else { vec![] };
         Self { points, normals, colors, dye, tris, welded, follows, knots, pits }
