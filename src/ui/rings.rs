@@ -18,6 +18,8 @@ const KEPT: f64 = 3.0;
 /// Seconds without word after which nothing slips or rolls any more, whatever was last said.
 const STALE: f64 = 0.3;
 const LEVEL: f32 = 1.1;
+/// The same for what falls down when something breaks: many at once add up.
+const HEAP_LEVEL: f32 = 0.35;
 
 /// What the game says and the sound card's thread reads.
 #[derive(Default)]
@@ -382,7 +384,7 @@ impl Shards {
                     let oldest = (0..self.0.len()).min_by(|a, b| self.0[*a].last.total_cmp(&self.0[*b].last))?;
                     engine.stop(self.0.swap_remove(oldest).sound);
                 }
-                let place = Place::at(s.off).reach(14.0).size(1.0).volume(loud(LEVEL * times.max(0.0))).blocked(0.7 * indoors);
+                let place = Place::at(s.off).reach(14.0).size(1.0).volume(loud(HEAP_LEVEL * times.max(0.0))).blocked(0.7 * indoors);
                 let told = Arc::new(Landings::default());
                 let sound = engine.guest(Box::new(Heap::new(rate, told.clone())), place).ok()?;
                 self.0.push(Pieces { sound, told, off: s.off, last: now });
