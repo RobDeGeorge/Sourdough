@@ -291,13 +291,23 @@ pub(super) fn stand(commands: &mut Commands, whole: Entity, area: &CurrentArea, 
     commands.insert_resource(Board { picture, look, says });
 }
 
+/// From further off nobody reads the board.
+const READ: f32 = 60.0;
+
+/// Whether somebody runs, is near the start or the bell, or the bell still swings.
+fn matters(origin: Res<Origin>, times: Res<Times>, player: Option<Single<&Motion, With<Player>>>, bells: Query<&Swings>, mut awake: Local<crate::state::Awake>) -> bool {
+    let off = origin.here(IVec2::ZERO);
+    let near = player.is_some_and(|body| [BELL, START[0]].iter().any(|at| (body.pos.xz() - off).distance(*at) < READ));
+    awake.while_(near || times.lap.is_some() || bells.iter().any(|bell| bell.age <= 7.0))
+}
+
 pub struct CourseTimePlugin;
 
 impl Plugin for CourseTimePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Times>()
             .add_systems(Update, remember)
-            .add_systems(Update, (run, write, swing).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Board>)))
+            .add_systems(Update, (run, write, swing).chain().in_set(crate::state::Playing).run_if(resource_exists::<Board>.and_then(matters)))
             .add_systems(OnExit(AppState::Playing), |mut commands: Commands, mut times: ResMut<Times>| {
                 (times.lap, times.was) = (None, None);
                 commands.remove_resource::<Board>();

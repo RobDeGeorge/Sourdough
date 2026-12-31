@@ -99,7 +99,7 @@ impl Plugin for HandLampPlugin {
                     (soak_and_catch, feel_around, cast, follow).chain().before(Flickers),
                     tell_the_air.after(Flickers),
                 )
-                    .run_if(in_state(AppState::Playing)),
+                    .in_set(crate::state::Playing),
             );
     }
 }

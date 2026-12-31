@@ -185,11 +185,11 @@ impl Plugin for LoosePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Hands>()
             .add_systems(OnEnter(AppState::Building), |mut hands: ResMut<Hands>| hands.0 = None)
-            .add_systems(Update, reach_out.after(super::stones::throw).run_if(in_state(AppState::Playing)))
+            .add_systems(Update, reach_out.after(super::stones::throw).in_set(crate::state::Playing))
             // What calms a thing that has nearly stopped is in `float`. While a large land was still coming it stood
             // without that for seconds: the lantern on the dock rocked until it fell between two planks.
             .add_systems(FixedUpdate, (settle, wake_with_the_tide, lay_to_rest.before(float), float).before(shove).run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
-            .add_systems(FixedUpdate, (shove, carry, bring_back).run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (shove, carry, bring_back).in_set(crate::state::Playing));
     }
 }
 

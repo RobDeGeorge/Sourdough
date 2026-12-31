@@ -130,11 +130,11 @@ impl Plugin for PlayerPlugin {
             .add_systems(
                 Update,
                 obey_interface
-                    .run_if(in_state(AppState::Playing))
+                    .in_set(crate::state::Playing)
                     .before(camera::CameraSystems),
             )
-            .add_systems(Update, hints.run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, move_player.in_set(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, hints.in_set(crate::state::Playing))
+            .add_systems(FixedUpdate, move_player.in_set(MoveSystems).in_set(crate::state::Playing));
     }
 }
 

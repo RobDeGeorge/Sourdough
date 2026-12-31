@@ -595,7 +595,7 @@ pub struct AutotestPlugin;
 impl Plugin for AutotestPlugin {
     fn build(&self, app: &mut App) {
         if std::env::var("MINDTIDE_RESTLESS").is_ok() {
-            app.add_systems(FixedPostUpdate, restless.run_if(in_state(AppState::Playing)));
+            app.add_systems(FixedPostUpdate, restless.in_set(crate::state::Playing));
         }
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unbuilt.in_set(RenderSystems::Cleanup));
@@ -607,8 +607,8 @@ impl Plugin for AutotestPlugin {
             app.insert_resource(Photos { views, frame: 0 }).add_systems(
                 Update,
                 (
-                    take_photos.run_if(in_state(AppState::Playing)),
-                    hold_under.before(crate::player::CameraSystems).run_if(in_state(AppState::Playing)),
+                    take_photos.in_set(crate::state::Playing),
+                    hold_under.before(crate::player::CameraSystems).in_set(crate::state::Playing),
                     give_up.run_if(not(in_state(AppState::Playing))),
                 ),
             );
@@ -616,12 +616,12 @@ impl Plugin for AutotestPlugin {
         }
         if let Some(crawl) = crate::sieve::crawls() {
             app.insert_resource(TimeUpdateStrategy::ManualDuration(TICK)).insert_resource(crawl);
-            app.add_systems(Update, (crate::sieve::crawl.run_if(in_state(AppState::Playing)), give_up.run_if(not(in_state(AppState::Playing)))));
+            app.add_systems(Update, (crate::sieve::crawl.in_set(crate::state::Playing), give_up.run_if(not(in_state(AppState::Playing)))));
             return;
         }
         if let Some(sieve) = crate::sieve::wanted() {
             app.insert_resource(TimeUpdateStrategy::ManualDuration(TICK)).insert_resource(sieve);
-            app.add_systems(Update, (crate::sieve::sift.run_if(in_state(AppState::Playing)), give_up.run_if(not(in_state(AppState::Playing)))));
+            app.add_systems(Update, (crate::sieve::sift.in_set(crate::state::Playing), give_up.run_if(not(in_state(AppState::Playing)))));
             return;
         }
         let Ok(path) = std::env::var("MINDTIDE_ROUTE") else { return };
@@ -664,11 +664,11 @@ impl Plugin for AutotestPlugin {
         })
         .add_systems(
             PreUpdate,
-            drive.after(IntentSystems).before(crate::world::ship::Tapping).run_if(in_state(AppState::Playing)),
+            drive.after(IntentSystems).before(crate::world::ship::Tapping).in_set(crate::state::Playing),
         )
         .init_resource::<Watched>()
         .add_systems(Update, (give_up.run_if(not(in_state(AppState::Playing))), hurry_up))
-        .add_systems(PostUpdate, watch.before(TransformSystems::Propagate).run_if(in_state(AppState::Playing)));
+        .add_systems(PostUpdate, watch.before(TransformSystems::Propagate).in_set(crate::state::Playing));
     }
 }
 

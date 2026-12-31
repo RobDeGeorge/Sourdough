@@ -40,7 +40,6 @@ use crate::messages::ToUi;
 use crate::player::motion::Motion;
 use crate::player::outside::{Outside, StepsOut};
 use crate::player::{MoveMode, PlayerCamera};
-use crate::state::AppState;
 use crate::world::in_hand::Carried;
 use crate::world::loose::Hands;
 use crate::world::ship::Ship;
@@ -52,10 +51,10 @@ impl Plugin for UiPlugin {
         app.add_systems(
             Update,
             report_hud
-                .run_if(in_state(AppState::Playing))
+                .in_set(crate::state::Playing)
                 .run_if(on_timer(Duration::from_millis(100))),
         )
-        .add_systems(PostUpdate, (report_facing, report_chart).before(StepsOut).run_if(in_state(AppState::Playing)));
+        .add_systems(PostUpdate, (report_facing, report_chart).before(StepsOut).in_set(crate::state::Playing));
         #[cfg(target_arch = "wasm32")]
         app.add_plugins(web::WebUiPlugin);
         #[cfg(not(target_arch = "wasm32"))]

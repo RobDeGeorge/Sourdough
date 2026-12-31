@@ -7,7 +7,6 @@ use super::hearing::HearingSystems;
 use super::islanders::{Mouth, Uttered};
 use crate::messages::ToUi;
 use crate::player::PlayerCamera;
-use crate::state::AppState;
 use crate::switches::Switches;
 use crate::voice::{Says, Score};
 
@@ -15,7 +14,7 @@ pub struct UttersPlugin;
 
 impl Plugin for UttersPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Speaking>().add_systems(Update, utter.in_set(HearingSystems).run_if(in_state(AppState::Playing)));
+        app.init_resource::<Speaking>().add_systems(Update, utter.in_set(HearingSystems).in_set(crate::state::Playing));
     }
 }
 

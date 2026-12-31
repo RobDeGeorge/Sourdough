@@ -194,8 +194,8 @@ impl Plugin for BoatPlugin {
             .init_resource::<Grips>()
             .add_systems(OnEnter(AppState::Building), |mut aboard: ResMut<Aboard>| aboard.0 = None)
             .add_systems(OnEnter(AppState::Playing), (ship_oars, keep_dry).chain())
-            .add_systems(Update, (climb, work_oars).run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, (row, ride, carry_cargo).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (climb, work_oars).in_set(crate::state::Playing))
+            .add_systems(FixedUpdate, (row, ride, carry_cargo).chain().after(MoveSystems).in_set(crate::state::Playing));
     }
 }
 

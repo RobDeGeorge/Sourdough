@@ -147,6 +147,13 @@ struct Hall;
 #[derive(Component)]
 struct InHall;
 
+/// Whether one is so near that something is seen in the opening, or within: the hall lies straight under the tent. It is asked
+/// after the eye has moved, so whoever is put before the tent sees into it at once.
+fn near(door: Res<Doorway>, eye: Option<Single<&Transform, With<PlayerCamera>>>, mut awake: Local<crate::state::Awake>) -> bool {
+    let off = door.0.zip(eye).map(|((tent, _), eye)| eye.translation.xz().distance(tent.xz()));
+    awake.while_(off.is_some_and(|off| off < SEEN + 20.0))
+}
+
 pub struct BigTentPlugin;
 
 impl Plugin for BigTentPlugin {
@@ -159,15 +166,15 @@ impl Plugin for BigTentPlugin {
             })
             // Before the body takes its next step.
             .add_systems(PreUpdate, move_along)
-            .add_systems(FixedUpdate, things_go_through.run_if(in_state(AppState::Playing)))
+            .add_systems(FixedUpdate, things_go_through.in_set(crate::state::Playing))
             .add_systems(Update, (set_up.run_if(resource_exists::<CurrentArea>), furnished, stays_seen))
             // As soon as the eye has gone through, and before it is asked whether the thing is still within reach: else it is let go.
-            .add_systems(Update, comes_along.after(CameraSystems).before(super::loose::reach_out).run_if(in_state(AppState::Playing)))
+            .add_systems(Update, comes_along.after(CameraSystems).before(super::loose::reach_out).in_set(crate::state::Playing))
             .add_systems(PostUpdate, (
                 look.after(CameraSystems).before(TransformSystems::Propagate).before(CameraUpdateSystems),
                 whole_lens.after(CameraUpdateSystems).before(VisibilitySystems::UpdateFrusta).before(SimulationLightSystems::UpdateDirectionalLightCascades),
                 only_what_is_seen.after(VisibilitySystems::UpdateFrusta).before(VisibilitySystems::CheckVisibility),
-            ));
+            ).run_if(near));
     }
 }
 

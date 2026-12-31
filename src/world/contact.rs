@@ -20,7 +20,6 @@ use super::crabs::Whereabouts;
 use super::loose::Loose;
 use super::painted::{NEAR, NEARBY};
 use crate::player::PlayerCamera;
-use crate::state::AppState;
 
 const REACH: f32 = 16.0;
 /// The same for crabs.
@@ -43,7 +42,7 @@ pub struct ContactPlugin;
 
 impl Plugin for ContactPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Lumps>().init_resource::<Soles>().init_resource::<Treads>().add_plugins(ExtractResourcePlugin::<Lumps>::default()).add_systems(Update, touch.run_if(in_state(AppState::Playing)));
+        app.init_resource::<Lumps>().init_resource::<Soles>().init_resource::<Treads>().add_plugins(ExtractResourcePlugin::<Lumps>::default()).add_systems(Update, touch.in_set(crate::state::Playing));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, write.in_set(RenderSystems::PrepareResources).run_if(resource_exists::<Lumps>));
         }

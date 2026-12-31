@@ -121,7 +121,7 @@ impl Plugin for RiflePlugin {
         app.add_message::<Brand>()
             .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(Update, (set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), stand::<Rifle>))
-            .add_systems(Update, (wield.in_set(super::in_hand::Holds), brand, fade).chain().after(CameraSystems).after(super::in_hand::Shows).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (wield.in_set(super::in_hand::Holds), brand, fade).chain().after(CameraSystems).after(super::in_hand::Shows).in_set(crate::state::Playing));
     }
 }
 

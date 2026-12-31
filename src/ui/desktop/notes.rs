@@ -234,7 +234,7 @@ impl Plugin for NotesPlugin {
         if !unattended() {
             learn_ahead();
             app.add_systems(Last, last_words.in_set(bevy::app::OnAppExitSystems).run_if(on_message::<AppExit>));
-            app.add_systems(Update, (note_box, send, hear, acts, ask, page, in_short, stakes, by_the_way).chain().after(super::press_keys));
+            app.add_systems(Update, (note_box, send, hear, acts, ask, (page, in_short).chain().in_set(super::Pages), stakes, by_the_way).chain().after(super::press_keys));
         }
     }
 }

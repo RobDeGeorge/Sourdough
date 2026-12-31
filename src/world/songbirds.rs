@@ -13,7 +13,6 @@ use super::prowl::Hush;
 use super::timber::Timber;
 use crate::messages::{PERCHES, Perch, ToUi};
 use crate::player::PlayerCamera;
-use crate::state::AppState;
 use crate::switches::Switches;
 
 /// One bird to so many trees, where there are few.
@@ -48,7 +47,7 @@ pub struct SongbirdsPlugin;
 
 impl Plugin for SongbirdsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, sing.run_if(in_state(AppState::Playing)));
+        app.add_systems(Update, sing.in_set(crate::state::Playing));
     }
 }
 

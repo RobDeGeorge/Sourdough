@@ -51,7 +51,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindo
 
 use crate::messages::{ToGame, ToUi};
 use crate::player::PlayerCamera;
-use crate::state::PanelOpen;
+use crate::state::{Awake, PanelOpen};
 use crate::switches::Switches;
 use crate::world::offscreen::Picture;
 pub use build::made_folder;
@@ -107,6 +107,23 @@ pub enum Panel {
     Failed(String),
 }
 
+/// What only the open pages need: the menu, the bag, the character page, both terminals. All of it sleeps while one plays.
+/// Whoever hears messages or a key of the player's stays out: see `Awake`.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+struct Pages;
+
+/// Anything but playing; or the look or the menu's page has changed, for then the pages are made anew while nobody sees it.
+fn a_page(panel: Res<Panel>, theme: Option<Res<look::Theme>>, menu: Option<Res<Menu>>, mut had: Local<Option<(Page, bool, bool)>>, mut awake: Local<Awake>) -> bool {
+    let now = menu.map(|menu| (menu.page, menu.person, menu.dev));
+    let turned = std::mem::replace(&mut *had, now) != now;
+    awake.while_(!matches!(*panel, Panel::None) || turned || theme.is_some_and(|theme| theme.is_changed()))
+}
+
+/// The keys of this picture have been heard before, so a page is there in the picture that opens it.
+fn pages_sleep(app: &mut App) {
+    app.configure_sets(Update, Pages.after(open_soon).run_if(a_page)).configure_sets(PostUpdate, Pages.run_if(a_page));
+}
+
 pub struct DesktopUiPlugin;
 
 impl Plugin for DesktopUiPlugin {
@@ -121,6 +138,7 @@ impl Plugin for DesktopUiPlugin {
             // By itself and first of all, so that no panel can stand in the way of leaving.
             .add_systems(PreUpdate, (way_out.after(InputSystems), grow))
             .add_systems(Update, (hear_game, press_keys, open_soon, show, hold_mouse, window_size).chain());
+        pages_sleep(app);
         #[cfg(feature = "autotest")]
         app.add_plugins((album::AlbumPlugin, maker::hand::HandPlugin));
         #[cfg(not(feature = "autotest"))]
@@ -389,6 +407,48 @@ mod tests {
     fn letters_grow_only_on_large_screens() {
         let sizes = [(1280.0, 720.0), (1920.0, 1080.0), (2560.0, 1440.0), (3840.0, 2160.0), (1080.0, 1920.0), (3440.0, 1440.0), (0.0, 0.0)];
         assert_eq!(sizes.map(|(wide, high)| grown(wide, high)), [1.0, 1.0, 16.0 / 12.0, 2.0, 1.0, 16.0 / 12.0, 1.0]);
+    }
+
+    /// Shut, they sleep; in the picture that opens one they are awake, and after it closes until they have cleared away.
+    #[test]
+    fn pages_sleep_and_wake_in_the_same_picture() {
+        #[derive(Resource, Default)]
+        struct Ran(u32, u32);
+        let mut app = game();
+        pages_sleep(&mut app);
+        app.init_resource::<Ran>()
+            .init_resource::<Seen>()
+            .init_resource::<look::Theme>()
+            .add_systems(Update, open_soon.after(press_keys))
+            .add_systems(Update, (|mut ran: ResMut<Ran>| ran.0 += 1).in_set(Pages))
+            .add_systems(PostUpdate, (|mut ran: ResMut<Ran>| ran.1 += 1).in_set(Pages));
+        let ran = |app: &mut App, key: Option<KeyCode>| {
+            *app.world_mut().resource_mut::<Ran>() = Ran::default();
+            match key {
+                Some(key) => tap(app, key),
+                None => app.update(),
+            }
+            let ran = app.world().resource::<Ran>();
+            (ran.0, ran.1)
+        };
+        for _ in 0..6 {
+            ran(&mut app, None);
+        }
+        assert_eq!(ran(&mut app, None), (0, 0));
+        for opens in [KeyCode::Escape, KeyCode::Tab] {
+            assert_eq!(ran(&mut app, Some(opens)), (1, 1), "it opens in this picture");
+            for _ in 0..6 {
+                assert_eq!(ran(&mut app, None), (1, 1));
+            }
+            assert_eq!(ran(&mut app, Some(KeyCode::Escape)), (1, 1), "it closes in this one");
+            assert_eq!(ran(&mut app, None), (1, 1));
+            for _ in 0..4 {
+                ran(&mut app, None);
+            }
+            assert_eq!(ran(&mut app, None), (0, 0));
+        }
+        *app.world_mut().resource_mut::<look::Theme>() = look::Theme::default();
+        assert_eq!(ran(&mut app, None), (1, 1), "another look dresses the pages while nobody sees them");
     }
 
     #[test]

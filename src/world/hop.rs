@@ -102,6 +102,27 @@ struct Kit {
     round: Handle<Mesh>,
 }
 
+/// From further off nobody sees the light turn in it.
+const SEEN: f32 = 60.0;
+
+/// Whether one is in the hand, thrown, about to be there again, or stands where it can be seen.
+#[allow(clippy::type_complexity)]
+fn matters(
+    glass: Query<(&Carried, &Glass, &GlobalTransform)>,
+    away: Query<(), Or<(With<Flies>, With<Arrives>, With<Pop>)>>,
+    eye: Option<Single<&Transform, With<PlayerCamera>>>,
+    mut awake: Local<crate::state::Awake>,
+) -> bool {
+    let near = |at: &GlobalTransform| eye.as_ref().is_none_or(|eye| eye.translation.distance_squared(at.translation()) < SEEN * SEEN);
+    let does = |(carried, glass, at): (&Carried, &Glass, &GlobalTransform)| match carried.place {
+        _ if glass.home.is_none() || glass.anew.is_some() || glass.pulled.is_some() => true,
+        Place::Hand => true,
+        Place::Belt => false,
+        Place::Rack => near(at),
+    };
+    awake.while_(!away.is_empty() || glass.iter().any(does))
+}
+
 pub struct HopPlugin;
 
 impl Plugin for HopPlugin {
@@ -116,7 +137,8 @@ impl Plugin for HopPlugin {
                     .chain()
                     .after(CameraSystems)
                     .after(super::in_hand::Shows)
-                    .run_if(in_state(AppState::Playing).and_then(resource_exists::<Kit>)),
+                    .in_set(crate::state::Playing)
+                    .run_if(resource_exists::<Kit>.and_then(matters)),
             );
     }
 }

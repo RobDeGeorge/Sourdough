@@ -138,15 +138,18 @@ impl Plugin for RobotsPlugin {
             .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(
                 Update,
-                (find_bays, stand.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), lift.after(super::tiles::brush::paint), glow).chain(),
+                (find_bays.run_if(|bays: Res<Bays>| bays.0.len() < BAYS), stand.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), lift.after(super::tiles::brush::paint), glow).chain(),
             )
-            .add_systems(FixedUpdate, (hit, shoved, mend, walk::walk, step).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (hit, shoved, mend, walk::walk, step).chain().in_set(crate::state::Playing));
     }
 }
 
 /// The model, and whether those on the green stand already.
 #[derive(Resource)]
 struct Coming(Handle<Gltf>, bool);
+
+/// So many the laboratory has. Once all are found nobody looks for more.
+const BAYS: usize = 5;
 
 /// Empties called `Robot_1` and so on, which the laboratory keeps for them, as long as they are empty: -z is where a robot looks.
 #[derive(Resource, Default)]
