@@ -182,7 +182,11 @@ fn prowls(
         dusts.write(Dust { at: under, push: Vec3::Y * up - ahead * 0.5, wide, puffs });
     }
     if (steps > 0 || lands) && off < 45.0 {
-        say("wolf_step", 0.0, 6.0, if lands { 1.3 } else if runs { 1.0 } else { 0.7 });
+        if lands {
+            say("wolf_lands", 0.0, 9.0, 1.0);
+        } else {
+            say("wolf_step", 0.0, 6.0, if runs { 1.0 } else { 0.7 });
+        }
         // Seldom, and further off than one hears his feet.
         if a < if runs { 0.02 } else { 0.05 } {
             say("branch", 0.0, 12.0, 0.9);
