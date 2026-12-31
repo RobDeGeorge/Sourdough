@@ -1,0 +1,66 @@
+{
+ "name": "Bolt passes",
+ "about": "A bolt of light goes by close to one's head: a hiss that falls as it is past, and a hum under it.",
+ "tags": [
+  "weapon",
+  "robot"
+ ],
+ "inputs": [
+  {
+   "name": "near",
+   "at": 0.6,
+   "about": "how close it was: 1 by a hand's breadth"
+  }
+ ],
+ "knobs": {
+  "level": 0,
+  "hold": 0.1,
+  "vary_pitch": 1.5,
+  "vary_level": 1.5,
+  "room.level": 0,
+  "out.low_cut": 80,
+  "1.kind": "noise",
+  "1.level": -7,
+  "1.color": 0.9,
+  "1.spread": 0.3,
+  "1.attack": 0.045,
+  "1.stay": 0.01,
+  "1.decay": 0.16,
+  "1.filter": "band",
+  "1.cutoff": 4200,
+  "1.cutoff_bend": -1.7,
+  "1.cutoff_time": 0.12,
+  "1.q": 1.8,
+  "2.kind": "fm",
+  "2.level": -11,
+  "2.pitch": 880,
+  "2.bend": -13,
+  "2.bend_time": 0.11,
+  "2.ratio": 1.5,
+  "2.index": 1.8,
+  "2.attack": 0.04,
+  "2.stay": 0.01,
+  "2.decay": 0.15,
+  "3.kind": "tone",
+  "3.level": -13,
+  "3.pitch": 165,
+  "3.bend": -7,
+  "3.bend_time": 0.12,
+  "3.shape": 0.4,
+  "3.attack": 0.04,
+  "3.stay": 0.02,
+  "3.decay": 0.2
+ },
+ "routes": [
+  {
+   "to": "1.level",
+   "by": 0.12,
+   "from": "near"
+  },
+  {
+   "to": "1.cutoff",
+   "by": 0.05,
+   "from": "near"
+  }
+ ]
+}

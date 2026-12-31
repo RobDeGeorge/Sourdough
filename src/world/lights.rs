@@ -41,11 +41,11 @@ impl Flicker {
 
 /// The sun, or by night the moon.
 #[derive(Component)]
-struct Heaven;
+pub(super) struct Heaven;
 
 /// The great lamp, and how bright it is when lit.
 #[derive(Component)]
-struct GreatLamp(f32);
+pub(super) struct GreatLamp(f32);
 
 /// How strong its beam is in the air when it burns.
 const BEAM: f32 = 0.42;
@@ -291,7 +291,7 @@ fn moon_shadows(far: f32, to: f32) -> CascadeShadowConfig {
     CascadeShadowConfigBuilder { num_cascades: 2, first_cascade_far_bound: far, maximum_distance: to, ..near }.build()
 }
 
-fn turn_heaven(
+pub(super) fn turn_heaven(
     now: Res<Now>,
     mut heaven: Query<&mut DirectionalLight, With<Heaven>>,
     mut great: Query<(&mut SpotLight, &GreatLamp)>,
@@ -322,7 +322,7 @@ fn turn_heaven(
 
 /// The sun and moons go round without a stop. In steps, however small, the edge
 /// of every shadow would be seen to hop.
-fn wheel_heaven(clock: Res<super::day::Clock>, mut heaven: Query<&mut Transform, With<Heaven>>) {
+pub(super) fn wheel_heaven(clock: Res<super::day::Clock>, mut heaven: Query<&mut Transform, With<Heaven>>) {
     let way = super::day::light_from(clock.day, clock.hour);
     // Never flat along the ground, where shadows would run for ever.
     let from = way.with_y(way.y.max(0.045)).normalize();
