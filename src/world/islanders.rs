@@ -383,17 +383,24 @@ fn cup(bare: &Bare, pose: &mut super::gait::Pose, turn: Quat, fingers: Vec3) {
 
 fn live(
     time: Res<Time>,
-    (folk, shapes): (Res<Folk>, Option<Res<Shapes>>),
+    (folk, shapes, switches): (Res<Folk>, Option<Res<Shapes>>, Res<crate::switches::Switches>),
     eye: Single<&GlobalTransform, With<PlayerCamera>>,
     mut people: Query<(Entity, &Islander, &mut Alive, &GlobalTransform, &Mouth)>,
     mut uttered: MessageWriter<Uttered>,
     mut asked: MessageReader<ToGame>,
     (mut blows, ships): (MessageReader<Blow>, Query<&Ship>),
     mut joints: Query<&mut Transform>,
+    mut waits: Local<Option<(String, f32, f32)>>,
 ) {
     let dt = time.delta_secs().min(0.05);
+    let lively = switches.on("lively_eyes");
     let dealt: Vec<Blow> = blows.read().copied().collect();
-    let told = asked.read().filter_map(|ask| if let ToGame::Face { shows, much } = ask { Some((shows.clone(), *much)) } else { None }).last();
+    // A film asks before whoever is meant has all of a body: there it holds until somebody can do it, 20 seconds at most.
+    *waits = waits.take().map(|(shows, much, left)| (shows, much, left - dt)).filter(|w| w.2 > 0.0);
+    if let Some((shows, much)) = asked.read().filter_map(|ask| if let ToGame::Face { shows, much } = ask { Some((shows.clone(), *much)) } else { None }).last() {
+        *waits = Some((shows, much, if super::rounds::asked() { 20.0 } else { 0.0 }));
+    }
+    let told = waits.as_ref().map(|(shows, much, _)| (shows.clone(), *much));
     // Whoever one looks at, of those near enough to see it.
     let spoken_to = told.as_ref().and_then(|_| {
         let ahead = |at: &GlobalTransform| (at.translation() + Vec3::Y * 1.4 - eye.translation()).normalize_or_zero().dot(*eye.forward());
@@ -458,7 +465,9 @@ fn live(
             *much = (*much * SMILES[one.whose]).min(1.0);
         }
         if let Some((shows, much)) = told.as_ref().filter(|_| spoken_to == Some(entity)) {
+            *waits = None;
             one.says = if shows == "say" { 6.0 } else { 0.0 };
+            one.face.held = (shows == "shut").then_some(*much);
             if shows != "say" {
                 felt = Some(one.mood.told(feeling(shows), *much));
             }
@@ -475,6 +484,7 @@ fn live(
         one.says = (one.says - dt).max(0.0);
         one.face.voice = if one.says > 0.0 { babble(one.says) } else { Vec2::ZERO };
         one.face.mouths = mouth.0;
+        one.face.lively = lively;
         one.face.step(dt);
         if let Some(mut mug) = one.mug.and_then(|mug| joints.get_mut(mug).ok()) {
             *mug = mug_at(one.gait.shoulders(one.look.x));

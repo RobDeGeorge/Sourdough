@@ -10,6 +10,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
+use super::beam::BeamMaterial;
 use super::hearing::{heard, of_a_gun};
 use super::in_hand::{Carried, Glows, Kept, POST, Place, dark_wood, pieces, stand};
 use super::loose::Loose;
@@ -17,6 +18,7 @@ use super::origin::Origin;
 use super::painted::Painted;
 use super::portal::{Portal, Way};
 use super::see_through::Portals;
+use super::shots::ragged;
 use super::swing::{Heft, Pose, SWORD, Sway};
 use super::tiles::{Land, Plan, Raw};
 use super::water::Sea;
@@ -75,8 +77,14 @@ struct Beam {
     age: f32,
     /// Half as wide as when it is fresh.
     wide: f32,
-    look: Handle<StandardMaterial>,
+    look: Look,
     bright: f32,
+}
+
+/// The core has an edge, the light round it has none.
+enum Look {
+    Core(Handle<StandardMaterial>),
+    Soft(Handle<BeamMaterial>),
 }
 
 #[derive(Component)]
@@ -88,6 +96,8 @@ struct Flash {
 #[derive(Component)]
 struct Mark {
     age: f32,
+    /// Metres: 0 for the rifle's small ones.
+    wide: f32,
     look: Handle<StandardMaterial>,
 }
 
@@ -96,6 +106,8 @@ struct Kit {
     rod: Handle<Mesh>,
     sheet: Handle<Mesh>,
     burnt: Handle<Image>,
+    /// What a fire leaves, and what still glows in it.
+    soot: [Handle<Image>; 2],
 }
 
 /// The dark round of the scope, over the whole picture.
@@ -106,9 +118,10 @@ pub struct RiflePlugin;
 
 impl Plugin for RiflePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::Building), send_for)
+        app.add_message::<Brand>()
+            .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(Update, (set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), stand::<Rifle>))
-            .add_systems(Update, (wield, fade).chain().after(CameraSystems).after(super::in_hand::Shows).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (wield.in_set(super::in_hand::Holds), brand, fade).chain().after(CameraSystems).after(super::in_hand::Shows).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -130,6 +143,19 @@ fn round(size: u32, of: impl Fn(Vec2) -> (u8, f32)) -> Image {
         }
     }
     Image::new(Extent3d { width: size, height: size, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD)
+}
+
+/// Soot by a place from -1 to 1: torn like smoke, and never so thick that nothing is seen of what is under it.
+fn soot(p: Vec2) -> f32 {
+    let far = p.length() + 0.55 * (ragged(p * 2.1 + 31.0) - 0.5) + 0.30 * (ragged(p * 6.0 + 4.0) - 0.5);
+    let grain = 0.72 + 0.56 * (ragged(p * 11.0 + 13.0) - 0.25);
+    0.84 * (smooth(0.0, 1.0, (0.78 - far) / 0.62) * grain).min(1.0) * ((1.0 - p.length()) / 0.12).clamp(0.0, 1.0)
+}
+
+/// What still glows in it: a few pieces near the middle.
+fn embers(p: Vec2) -> f32 {
+    let far = p.length() + 0.6 * (ragged(p * 2.8 + 50.0) - 0.5);
+    ((0.52 - far) / 0.40).clamp(0.0, 1.0) * ((ragged(p * 12.0 + 70.0) - 0.42) / 0.22).clamp(0.0, 1.0)
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -204,7 +230,8 @@ fn set_up(
         let ragged = 0.07 * (turn * 5.0).sin() + 0.05 * (turn * 11.0 + 1.0).sin();
         (255, 1.0 - smooth(0.25, 0.92, p.length() + ragged))
     }));
-    commands.insert_resource(Kit { rod: meshes.add(Cylinder::new(1.0, 1.0)), sheet: meshes.add(Rectangle::new(1.0, 1.0)), burnt });
+    let soot = [images.add(round(128, |p| (255, soot(p)))), images.add(round(128, |p| ((embers(p) * 255.0) as u8, 1.0)))];
+    commands.insert_resource(Kit { rod: meshes.add(Cylinder::new(1.0, 1.0)), sheet: meshes.add(Rectangle::new(1.0, 1.0)), burnt, soot });
     // As high as the picture and as wide as high, with black on both sides.
     let black = || (Node { flex_grow: 1.0, height: percent(100), ..default() }, BackgroundColor(Color::BLACK));
     let scope = images.add(round(1024, glass));
@@ -241,7 +268,7 @@ fn wield(
     mut things: Query<(&mut Loose, Forces), Without<Rifle>>,
     mut round: Query<&mut Visibility, With<Round>>,
     marks: Query<(Entity, &Mark)>,
-    mut looks: ResMut<Assets<StandardMaterial>>,
+    (mut looks, mut softs): (ResMut<Assets<StandardMaterial>>, ResMut<Assets<BeamMaterial>>),
     (mut struck, mut blows, mut splashes, mut bursts, mut dusts, mut ignites, mut ui): (MessageWriter<Struck>, MessageWriter<super::Blow>, MessageWriter<Splash>, MessageWriter<Burst>, MessageWriter<Dust>, MessageWriter<Ignite>, MessageWriter<ToUi>),
 ) {
     let (me, motion, mode) = *player;
@@ -298,7 +325,7 @@ fn wield(
             let far = hit.map_or(left, |h| h.distance);
             let goes_on = enters(&open, from, look, far + 0.3);
             let to = from + look * goes_on.map_or(far, |(d, _)| d);
-            draw(&mut commands, &mut looks, kit, starts, to);
+            draw(&mut commands, &mut looks, &mut softs, kit, starts, to);
             if let Some(top) = sea.surface(to) && to.y < top && from.y > top {
                 let p = from.lerp(to, (from.y - top) / (from.y - to.y));
                 splashes.write(Splash { at: p, strength: 0.30 });
@@ -325,25 +352,8 @@ fn wield(
                 thing.taken();
                 forces.apply_linear_impulse_at_point(look * 7.0, to);
             } else if let Ok(kind) = kinds.get(body) {
-                if marks.iter().len() >= MARKS && let Some((oldest, _)) = marks.iter().max_by(|a, b| a.1.age.total_cmp(&b.1.age)) {
-                    commands.entity(oldest).try_despawn();
-                }
-                let look = looks.add(StandardMaterial {
-                    base_color: Color::linear_rgba(0.004, 0.003, 0.003, 0.9),
-                    base_color_texture: Some(kit.burnt.clone()),
-                    emissive_texture: Some(kit.burnt.clone()),
-                    emissive_exposure_weight: 1.0,
-                    alpha_mode: AlphaMode::Blend,
-                    perceptual_roughness: 1.0,
-                    depth_bias: 40.0,
-                    ..default()
-                });
-                let flat = Transform::from_translation(to + hit.normal * 0.012).looking_to(-hit.normal, hit.normal.any_orthonormal_vector()).with_scale(Vec3::splat(0.17));
-                let mark = ((InArea, Layer::Things), Mark { age: 0.0, look: look.clone() }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(look), NotShadowCaster);
-                match places.get(hit.entity) {
-                    // On the ship it flies along.
-                    Ok(place) if !kind.is_static() => _ = commands.spawn((mark, GlobalTransform::from(flat).reparented_to(place), ChildOf(hit.entity))),
-                    _ => _ = commands.spawn((mark, flat)),
+                if let Ok(normal) = Dir3::new(hit.normal) {
+                    mark(&mut commands, kit, &mut looks, &marks, &places, (to, normal), 0.17, 0.0, (hit.entity, places.get(hit.entity).ok().filter(|_| !kind.is_static())));
                 }
             }
             break;
@@ -351,27 +361,107 @@ fn wield(
     }
 }
 
-/// Red light for a moment, where something was shot or hit.
-pub(super) fn flash(commands: &mut Commands, at: Vec3, bright: f32) {
+/// Something hot burnt a spot there, so wide in metres; it cools and fades as the rifle's do. `on` is the solid part it is on.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Brand {
+    pub at: Vec3,
+    pub normal: Vec3,
+    pub wide: f32,
+    pub on: Entity,
+}
+
+/// So old a wide one is when it comes: a metre of white-hot ground would be a lamp.
+const DULL: f32 = 4.0;
+/// Wider than this it is what a fire leaves.
+const LARGE: f32 = 0.5;
+
+fn brand(
+    mut commands: Commands,
+    kit: Option<Res<Kit>>,
+    mut brands: MessageReader<Brand>,
+    marks: Query<(Entity, &Mark)>,
+    (bodies, kinds, places): (Query<&ColliderOf>, Query<&RigidBody>, Query<&GlobalTransform>),
+    mut looks: ResMut<Assets<StandardMaterial>>,
+) {
+    let Some(kit) = kit else { return };
+    for spot in brands.read() {
+        // What can be carried or broken takes its mark along nowhere: only what stays, or flies as a whole, gets one.
+        let still = kinds.get(bodies.get(spot.on).map_or(spot.on, |c| c.body)).is_ok_and(|k| !k.is_dynamic());
+        let Ok(normal) = Dir3::new(spot.normal) else { continue };
+        if still {
+            mark(&mut commands, &kit, &mut looks, &marks, &places, (spot.at, normal), spot.wide, DULL, (spot.on, places.get(spot.on).ok().filter(|_| kinds.get(spot.on).is_ok_and(|k| !k.is_static()))));
+        }
+    }
+}
+
+/// A burnt spot; the oldest makes room for it. On something that moves, whose place is given, it goes along.
+#[allow(clippy::too_many_arguments)]
+fn mark(commands: &mut Commands, kit: &Kit, looks: &mut Assets<StandardMaterial>, marks: &Query<(Entity, &Mark)>, places: &Query<&GlobalTransform>, (at, normal): (Vec3, Dir3), wide: f32, age: f32, (on, moves): (Entity, Option<&GlobalTransform>)) {
+    if marks.iter().len() >= MARKS && let Some((oldest, _)) = marks.iter().max_by(|a, b| a.1.age.total_cmp(&b.1.age)) {
+        commands.entity(oldest).try_despawn();
+    }
+    let fire = wide > LARGE;
+    // Where it has burnt already it burns anew: one over the other they would be a black hole.
+    for (old, _) in marks.iter().filter(|(e, m)| fire && m.wide > LARGE && places.get(*e).is_ok_and(|p| p.translation().distance(at) < 0.35 * wide)) {
+        commands.entity(old).try_despawn();
+    }
+    let [dark, hot] = if fire { &kit.soot } else { &[kit.burnt.clone(), kit.burnt.clone()] };
+    let look = looks.add(StandardMaterial {
+        base_color: Color::linear_rgba(0.004, 0.003, 0.003, 0.9),
+        base_color_texture: Some(dark.clone()),
+        emissive_texture: Some(hot.clone()),
+        emissive_exposure_weight: 1.0,
+        alpha_mode: AlphaMode::Blend,
+        perceptual_roughness: 1.0,
+        depth_bias: 40.0,
+        ..default()
+    });
+    // A wide one lies higher, or the ground comes through it where it is not flat.
+    let flat = Transform::from_translation(at + normal * (0.012 + 0.02 * wide)).looking_to(-normal, normal.any_orthonormal_vector()).with_scale(Vec3::splat(wide));
+    // Each lies another way round.
+    let turn = if fire { (at.x * 7.3 + at.y * 3.1 + at.z * 5.7).rem_euclid(1.0) * std::f32::consts::TAU } else { 0.0 };
+    let flat = flat * Transform::from_rotation(Quat::from_rotation_z(turn));
+    let mark = ((InArea, Layer::Things), Mark { age, wide: if fire { wide } else { 0.0 }, look: look.clone() }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(look), NotShadowCaster);
+    match moves {
+        // On the ship it flies along.
+        Some(place) => _ = commands.spawn((mark, GlobalTransform::from(flat).reparented_to(place), ChildOf(on))),
+        None => _ = commands.spawn((mark, flat)),
+    }
+}
+
+/// How large something is that shines so brightly, in metres.
+pub(super) fn wide(lumens: f32) -> f32 {
+    (lumens / 600_000.0).clamp(0.05, 0.45)
+}
+
+/// Light for a moment, where something was shot or hit, in the colour of what it was.
+pub(super) fn flash(commands: &mut Commands, at: Vec3, bright: f32, colour: LinearRgba) {
     commands.spawn((
         (InArea, Layer::Things),
         Flash { age: 0.0, bright },
-        PointLight { color: RED.into(), range: 9.0, radius: 0.05, shadow_maps_enabled: false, ..default() },
+        PointLight { color: colour.into(), range: 9.0, radius: wide(bright), shadow_maps_enabled: false, ..default() },
         Transform::from_translation(at),
     ));
 }
 
 /// White-hot in the middle, red round that, and a wide faint glow: the haze it lights on its way.
-fn draw(commands: &mut Commands, looks: &mut Assets<StandardMaterial>, kit: &Kit, from: Vec3, to: Vec3) {
+fn draw(commands: &mut Commands, looks: &mut Assets<StandardMaterial>, softs: &mut Assets<BeamMaterial>, kit: &Kit, from: Vec3, to: Vec3) {
     let Ok((way, long)) = Dir3::new_and_length(to - from) else { return };
     let turn = Quat::from_rotation_arc(Vec3::Y, *way);
-    for (wide, colour, bright) in [(0.006, LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0), (0.020, RED, 5_000.0), (0.085, RED, 260.0)] {
-        let look = looks.add(StandardMaterial { base_color: Color::BLACK, emissive: colour * bright, emissive_exposure_weight: 1.0, alpha_mode: AlphaMode::Add, fog_enabled: false, ..default() });
-        commands.spawn((
+    for (wide, colour, bright, soft) in [(0.006, LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0, 0.0), (0.026, RED, 6_000.0, 3.0), (0.110, RED, 340.0, 4.0)] {
+        let look = match soft > 0.0 {
+            true => Look::Soft(softs.add(BeamMaterial::ray(colour.with_alpha(bright), way, soft))),
+            false => Look::Core(looks.add(StandardMaterial { base_color: Color::BLACK, emissive: colour * bright, emissive_exposure_weight: 1.0, alpha_mode: AlphaMode::Add, fog_enabled: false, ..default() })),
+        };
+        let mut rod = commands.spawn_empty();
+        match &look {
+            Look::Core(look) => rod.insert(MeshMaterial3d(look.clone())),
+            Look::Soft(look) => rod.insert(MeshMaterial3d(look.clone())),
+        };
+        rod.insert((
             (InArea, Layer::Things),
-            Beam { age: 0.0, wide, look: look.clone(), bright },
+            Beam { age: 0.0, wide, look, bright },
             Mesh3d(kit.rod.clone()),
-            MeshMaterial3d(look),
             Transform { translation: from + *way * long / 2.0, rotation: turn, scale: Vec3::new(wide, long, wide) },
             NotShadowCaster,
         ));
@@ -387,7 +477,7 @@ fn cools(age: f32) -> LinearRgba {
 fn fade(
     mut commands: Commands,
     time: Res<Time>,
-    mut looks: ResMut<Assets<StandardMaterial>>,
+    (mut looks, mut softs): (ResMut<Assets<StandardMaterial>>, ResMut<Assets<BeamMaterial>>),
     mut beams: Query<(Entity, &mut Beam, &mut Transform)>,
     mut flashes: Query<(Entity, &mut Flash, &mut PointLight)>,
     mut marks: Query<(Entity, &mut Mark)>,
@@ -402,10 +492,19 @@ fn fade(
         }
         at.scale = Vec3::new(beam.wide * (0.4 + 0.6 * left), at.scale.y, beam.wide * (0.4 + 0.6 * left));
         let bright = beam.bright * left * left;
-        if let Some(mut look) = looks.get_mut(&beam.look) {
-            let was = look.emissive;
-            let most = was.red.max(1e-6);
-            look.emissive = LinearRgba::rgb(was.red / most, was.green / most, was.blue / most) * bright;
+        match &beam.look {
+            Look::Core(core) => {
+                if let Some(mut look) = looks.get_mut(core) {
+                    let was = look.emissive;
+                    let most = was.red.max(1e-6);
+                    look.emissive = LinearRgba::rgb(was.red / most, was.green / most, was.blue / most) * bright;
+                }
+            }
+            Look::Soft(soft) => {
+                if let Some(mut look) = softs.get_mut(soft) {
+                    look.set_strength(bright);
+                }
+            }
         }
     }
     for (one, mut flash, mut light) in &mut flashes {
@@ -439,6 +538,20 @@ mod tests {
         let (hot, warm, cold) = (cools(0.0), cools(3.5), cools(GLOWS));
         assert!(hot.green / hot.red > 2.0 * warm.green / warm.red);
         assert!(hot.red > 5.0 * warm.red && warm.red > 0.0 && cold.red == 0.0);
+    }
+
+    #[test]
+    fn what_a_fire_leaves_is_torn_and_hides_not_all() {
+        let all: Vec<Vec2> = (0..1600).map(|i| Vec2::new((i % 40) as f32 + 0.5, (i / 40) as f32 + 0.5) / 20.0 - 1.0).collect();
+        assert!(all.iter().all(|p| soot(*p) <= 0.85), "something of what is under it is always seen");
+        let middle: Vec<f32> = all.iter().filter(|p| p.length() < 0.3).map(|p| soot(*p)).collect();
+        assert!(middle.iter().sum::<f32>() / middle.len() as f32 > 0.5, "but it is dark");
+        let round: Vec<f32> = (0..64).map(|k| Vec2::from_angle(k as f32 / 64.0 * std::f32::consts::TAU)).map(|way| (0..50).rev().map(|i| i as f32 / 50.0).find(|r| soot(way * *r) > 0.12).unwrap_or(0.0)).collect();
+        let (least, most) = (round.iter().copied().fold(1.0, f32::min), round.iter().copied().fold(0.0, f32::max));
+        assert!(most - least > 0.25, "its border is torn: {least} to {most}");
+        assert!((0..64).all(|k| soot(Vec2::from_angle(k as f32)) < 1e-4));
+        let glows = all.iter().filter(|p| embers(**p) > 0.3).count() as f32 / all.len() as f32;
+        assert!((0.01..0.15).contains(&glows), "{glows} of it glows");
     }
 
     #[test]

@@ -39,9 +39,13 @@ impl Flicker {
     }
 }
 
+/// Those that say how bright the sun or moon is and where: whoever changes that for a moment comes after them.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct Heavens;
+
 /// The sun, or by night the moon.
 #[derive(Component)]
-struct Heaven;
+pub(super) struct Heaven;
 
 /// The great lamp, and how bright it is when lit.
 #[derive(Component)]
@@ -83,7 +87,7 @@ impl Plugin for LightsPlugin {
         .add_systems(PostUpdate, shade_far_off)
         .add_systems(OnEnter(AppState::Playing), gather_round)
         .add_systems(Update, folk_by_the_fire.run_if(in_state(AppState::Playing).and_then(|on: Res<Switches>| on.on("fire_folk"))))
-        .add_systems(Update, (flicker.in_set(Flickers), turn_beacon, ease_moon, wheel_heaven, turn_heaven.run_if(resource_exists::<Now>)))
+        .add_systems(Update, (flicker.in_set(Flickers), turn_beacon, ease_moon, wheel_heaven.in_set(Heavens), turn_heaven.in_set(Heavens).run_if(resource_exists::<Now>)))
         .add_systems(
             PostUpdate,
             steady_shadows
