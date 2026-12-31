@@ -4,6 +4,7 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
+use super::breaking::{Breaks, Crumbles};
 use super::hearing::heard;
 use super::loose::{Hands, Loose};
 use super::painted::Painted;
@@ -12,6 +13,7 @@ use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::PlayerCamera;
 use crate::state::AppState;
+use crate::switches::Switches;
 
 /// Names of loose things made of wood.
 const WOOD: [&str; 5] = ["stick_", "Prop_crate", "Prop_bucket", "Prop_stool", "driftwood"];
@@ -36,6 +38,16 @@ impl Burning {
         (1.0 - self.age / self.life).max(0.0)
     }
 
+    #[cfg(test)]
+    pub fn nearly_out(looks: Vec<(Entity, Handle<Painted>)>) -> Self {
+        Self { age: 19.0, life: 20.0, fuel: 0.5, looks, gone: false }
+    }
+
+    /// The paint it had before, for whoever puts it out by breaking it.
+    pub fn looks(self) -> Vec<(Entity, Handle<Painted>)> {
+        self.looks
+    }
+
     /// As it was before the fire. Where it goes is for the caller to say.
     pub fn undo(&mut self, commands: &mut Commands, thing: Entity) {
         for (part, look) in self.looks.drain(..) {
@@ -58,7 +70,7 @@ impl Plugin for BurningPlugin {
 }
 
 /// Where each fire is, and how near is in it: a hearth is smaller, and logs lie beside it.
-fn hearts(area: &CurrentArea) -> impl Iterator<Item = (Vec3, f32)> + '_ {
+pub(super) fn hearts(area: &CurrentArea) -> impl Iterator<Item = (Vec3, f32)> + '_ {
     area.layout.lights.iter().filter(|l| l.embers > 0).map(|l| {
         let near = if area.room_at(l.pos.into()).is_some() { 0.30 } else { IN_IT };
         (Vec3::from(l.pos) - Vec3::Y * 0.25, near)
@@ -106,18 +118,19 @@ fn catch(
     }
 }
 
-fn burn(
+pub(super) fn burn(
     mut commands: Commands,
     time: Res<Time>,
     mut blaze: ResMut<Blaze>,
     mut hands: ResMut<Hands>,
     eye: Single<&Transform, (With<PlayerCamera>, Without<Burning>)>,
-    mut things: Query<(Entity, &mut Burning, &mut Transform, &Loose, &mut Visibility, &mut LinearVelocity, &mut AngularVelocity)>,
+    mut things: Query<(Entity, &mut Burning, &mut Transform, &Loose, &mut Visibility, &mut LinearVelocity, &mut AngularVelocity, Has<Breaks>)>,
+    switches: Res<Switches>,
     mut bursts: MessageWriter<Burst>,
 ) {
     let dt = time.delta_secs();
     let mut want = 0.0f32;
-    for (thing, mut it, mut at, loose, mut seen, mut vel, mut spin) in &mut things {
+    for (thing, mut it, mut at, loose, mut seen, mut vel, mut spin, breaks) in &mut things {
         it.age += dt;
         if it.gone {
             let home = loose.home.translation;
@@ -132,6 +145,11 @@ fn burn(
         // Up fast, down slowly.
         let k = it.age / it.life;
         want = want.max(it.fuel * (it.age * 1.6).min(1.0) * (1.0 - k * k));
+        // Burnt through, it falls apart into its own boards, black as they are by then.
+        if k >= 1.0 && breaks && switches.on("things_break") {
+            commands.entity(thing).insert(Crumbles);
+            continue;
+        }
         if k >= 1.0 {
             it.gone = true;
             *seen = Visibility::Hidden;
