@@ -13,12 +13,14 @@ use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 
 use super::collision;
+use super::day::Now;
 use super::doors::Door;
 use super::layers::Layer;
 use super::merge::Alone;
 use super::origin::Origin;
 use super::painted::Painted;
 use super::seats::Seat;
+use super::tiles::Land;
 use super::yard;
 use crate::area::{CurrentArea, InArea};
 use crate::player::{MoveMode, PlayerCamera};
@@ -33,20 +35,22 @@ const STAYS: f32 = 9.0;
 const COMES: f32 = 1.6;
 /// Seconds in the room until the lamps go down by themselves.
 const WAITS: f32 = 6.0;
+/// The lamp over the door by night: how much light, and how far it goes.
+const NIGHT: (f32, f32) = (9_000.0, 8.0);
 /// How strong lamps and screens light the room, and what is left of the lamps while something runs.
-const LAMPS: Vec3 = Vec3::new(1.9, 1.25, 0.78);
-const LEFT: f32 = 0.07;
-const SCREENS: f32 = 14.0;
+const LAMPS: Vec3 = Vec3::new(2.3, 1.55, 1.0);
+const LEFT: f32 = 0.10;
+const SCREENS: f32 = 15.0;
 /// How bright a screen itself is.
 const BRIGHT: f32 = 1.25;
 
 /// The middle of the door's sill, on its floor, and which way one goes in, in the world's x and z.
-/// The face of the rock rises there from 2.2 to 4.6 m within a metre, 3 m wide.
-const DOOR: Vec3 = Vec3::new(-175.2, 1.2, -13.3);
+/// The land rises there from 1.6 to 5 m within a metre and a half; as high as this, nothing of it is left standing before the door.
+const DOOR: Vec3 = Vec3::new(-175.2, 1.65, -13.3);
 const IN: Vec2 = Vec2::new(std::f32::consts::FRAC_1_SQRT_2, -std::f32::consts::FRAC_1_SQRT_2);
 /// The land is left out so far before the sill and behind it, and so far to each side. The frame of rock covers the edge,
 /// which goes in steps as wide as the ground's.
-const CUT: [f32; 3] = [0.6, 2.2, 1.3];
+const CUT: [f32; 3] = [1.4, 1.0, 1.3];
 
 /// Whether the land is left out here for the door.
 pub(super) fn mouth(at: Vec2) -> bool {
@@ -120,6 +124,8 @@ fn sort(name: &str) -> Option<Part> {
         "Poster_Island" | "Poster_Skimmer" => Part::Poster,
         "Cinema_Window" => Part::Window,
         "Cinema_Bulbs" => Part::Bulbs,
+        "Cinema_Step_Lights" => Part::Steps,
+        "Cinema_Night_Bulb" => Part::Night,
         "Cinema_Beam" => Part::Beam,
         _ => return None,
     })
@@ -132,6 +138,10 @@ enum Part {
     Poster,
     Window,
     Bulbs,
+    /// Small ones under the edges of the steps, that never go down.
+    Steps,
+    /// Over the door outside.
+    Night,
     Beam,
 }
 
@@ -141,7 +151,7 @@ impl Part {
             Part::Wall => WALL,
             Part::Screen(_) => SCREEN,
             Part::Poster => POSTER,
-            Part::Window | Part::Bulbs => GLOWS,
+            Part::Window | Part::Bulbs | Part::Steps | Part::Night => GLOWS,
             Part::Beam => BEAM,
         }
     }
@@ -227,8 +237,8 @@ impl Plugin for CinemaPlugin {
                     commands.insert_resource(Coming(assets.load(MODEL)));
                 }
             })
-            .add_systems(Update, set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)))
-            .add_systems(Update, run.run_if(in_state(AppState::Playing)));
+            .add_systems(Update, set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>).and_then(resource_exists::<Land>)))
+            .add_systems(Update, (run, night.run_if(resource_exists::<Now>)).run_if(in_state(AppState::Playing)));
     }
 }
 
@@ -246,7 +256,7 @@ fn set_down(
     mut commands: Commands,
     coming: Res<Coming>,
     assets: Res<AssetServer>,
-    (area, origin): (Res<CurrentArea>, Res<Origin>),
+    (area, origin, land): (Res<CurrentArea>, Res<Origin>, Res<Land>),
     (gltfs, nodes, shapes, looks): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>, Res<Assets<StandardMaterial>>),
     (mut meshes, mut painted, mut own): (ResMut<Assets<Mesh>>, ResMut<Assets<Painted>>, ResMut<Assets<Paint>>),
 ) {
@@ -285,6 +295,9 @@ fn set_down(
             }
             let Some(sort) = sort(name) else {
                 let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
+                // The rock round the door is the cliff's own, so it wears what the land wears; its corners say what a piece of land says.
+                let rock = gltf.named_materials.iter().any(|(kind, its)| &**kind == "Rock" && part.material.as_ref() == Some(its));
+                let paint = if rock { &land.paint } else { paint };
                 let mut piece = commands.spawn((Name::new(name.to_owned()), Alone, Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), VisibilityRange::abrupt(0.0, 140.0), ChildOf(leaf.unwrap_or(whole))));
                 if leaf.is_none() {
                     piece.insert(node.transform);
@@ -305,11 +318,41 @@ fn set_down(
             let color = if sort.number() == GLOWS { Vec3::new(1.0, 0.66, 0.34) } else { color };
             let told = Told { paint: color.extend(look.map_or(0.8, |l| l.perceptual_roughness)), lamps: LAMPS.extend(0.0), big: Vec4::ZERO, left: Vec4::ZERO, right: Vec4::ZERO, what: Vec4::new(sort.number(), 0.0, 0.0, 0.0) };
             let now = (sort == Part::Poster).then(|| assets.load(format!("cinema/{}.jpg", name.to_lowercase())));
-            commands.spawn((Name::new(name.to_owned()), sort, NotShadowCaster, Mesh3d(part.mesh.clone()), MeshMaterial3d(own.add(Paint { told, now, next: None })), node.transform, ChildOf(room)));
+            commands.spawn((Name::new(name.to_owned()), sort, NotShadowCaster, Mesh3d(part.mesh.clone()), MeshMaterial3d(own.add(Paint { told, now, next: None })), node.transform, ChildOf(if sort == Part::Night { whole } else { room })));
+            if sort == Part::Night {
+                // Just before the bulb, or the arm it hangs from would be in its way.
+                let at = shape_middle(meshes.get(&part.mesh)) + Vec3::new(0.0, -0.05, 0.12);
+                commands.spawn((Name::new("Cinema_Night_Light"), NightLight, PointLight { color: Color::linear_rgb(1.0, 0.62, 0.28), intensity: 0.0, range: NIGHT.1, radius: 0.06, shadow_maps_enabled: false, ..default() }, Transform::from_translation(node.transform * at), ChildOf(whole)));
+            }
             parts += 1;
         }
     }
     info!("cinema: {parts} parts behind the door, {seats} seats");
+}
+
+fn shape_middle(mesh: Option<&Mesh>) -> Vec3 {
+    let Some(VertexAttributeValues::Float32x3(at)) = mesh.and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)) else { return Vec3::ZERO };
+    at.iter().map(|p| Vec3::from(*p)).sum::<Vec3>() / at.len().max(1) as f32
+}
+
+#[derive(Component)]
+struct NightLight;
+
+/// The lamp over the door burns when the fires out of doors do.
+fn night(now: Res<Now>, mut lights: Query<&mut PointLight, With<NightLight>>, bulbs: Query<(&Part, &MeshMaterial3d<Paint>)>, mut paints: ResMut<Assets<Paint>>) {
+    let lit = now.camp_fire().clamp(0.0, 1.0);
+    for mut light in &mut lights {
+        if (light.intensity - NIGHT.0 * lit).abs() > 20.0 || (lit == 0.0 && light.intensity > 0.0) {
+            light.intensity = NIGHT.0 * lit;
+        }
+    }
+    for (_, handle) in bulbs.iter().filter(|(part, _)| **part == Part::Night) {
+        // By day it is only a pale glass.
+        let bright = 0.25 + 3.2 * lit;
+        if paints.get(handle).is_some_and(|p| (p.told.what.z - bright).abs() > 0.01) && let Some(mut paint) = paints.get_mut(handle) {
+            paint.told.what.z = bright;
+        }
+    }
 }
 
 #[allow(clippy::type_complexity)]
@@ -349,13 +392,14 @@ fn run(
     show.pass(time.delta_secs(), hall, **mode == MoveMode::Sit);
     let lamps = LAMPS * (1.0 - (1.0 - LEFT) * show.down);
     let light = |screen: usize| (show.color(screen) * SCREENS * show.down).extend(0.0);
-    for (part, handle) in &parts {
+    for (part, handle) in parts.iter().filter(|(part, _)| **part != Part::Night) {
         let Some(was) = paints.get(handle) else { continue };
         let mut told = Told { lamps: lamps.extend(0.0), big: light(0), left: light(1), right: light(2), ..was.told };
         told.what.z = match part {
             Part::Screen(_) => BRIGHT * show.down,
             Part::Window => 0.5 + 1.8 * show.down,
             Part::Bulbs => 3.0 * lamps.x / LAMPS.x,
+            Part::Steps => 0.8,
             Part::Beam => 0.0022 * show.down,
             _ => 1.0,
         };
@@ -426,7 +470,7 @@ mod tests {
     #[test]
     fn the_mouth_lies_along_the_way_in_and_not_square_to_the_map() {
         let at = |along: f32, aside: f32| mouth(DOOR.xz() + IN * along + IN.perp() * aside);
-        assert!(at(0.0, 0.0) && at(2.0, 1.2) && at(2.0, -1.2) && at(-0.5, 0.0));
-        assert!(!at(2.4, 0.0) && !at(-0.8, 0.0) && !at(1.0, 1.4) && !at(1.0, -1.4));
+        assert!(at(0.0, 0.0) && at(0.9, 1.2) && at(0.9, -1.2) && at(-1.2, 0.0));
+        assert!(!at(1.1, 0.0) && !at(-1.5, 0.0) && !at(0.5, 1.4) && !at(0.5, -1.4));
     }
 }

@@ -38,6 +38,12 @@ fn noise(p: vec3<f32>) -> f32 {
     return mix(low, high, u.z);
 }
 
+// The room has no pictures on it: its first picture place says how much of the lights at the steps gets there.
+fn in_steps(uv: vec2<f32>) -> f32 {
+    @if(VERTEX_UVS_A) { return clamp(uv.x, 0.0, 1.0); }
+    return 0.0;
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var uv = vec2<f32>(0.5);
@@ -58,11 +64,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     var got = vec4<f32>(0.0);
     @if(VERTEX_COLORS) { got = in.color * in.color * MOST; }
+    // What is far from the light gets more of it than by rights, as for an eye that has grown used to the dark.
+    got = got * vec4<f32>(3.4, 4.0, 4.0, 4.0) / (1.0 + got * vec4<f32>(6.0, 14.0, 20.0, 20.0));
     let light = told.lamps.rgb * got.r + told.big.rgb * got.g + told.left.rgb * got.b + told.right.rgb * got.a;
     if what > 1.5 { return vec4<f32>(textureSample(now_shown, now_sampler, uv).rgb * light, 1.0); }
     // Cloth, carpet and wood are not one flat color.
     let p = in.world_position.xyz;
     let close = 1.0 - smoothstep(0.0, 0.02, length(fwidth(p)));
     let grain = 1.0 + (noise(p * 5.0) - 0.5) * 0.18 + (noise(p * vec3<f32>(110.0, 70.0, 110.0)) - 0.5) * 0.35 * close * told.paint.w;
-    return vec4<f32>(told.paint.rgb * light * grain, 1.0);
+    // The small lights under the steps never go down.
+    let steps = vec3<f32>(1.0, 0.52, 0.20) * (0.55 * in_steps(uv));
+    return vec4<f32>(told.paint.rgb * (light + steps) * grain, 1.0);
 }
