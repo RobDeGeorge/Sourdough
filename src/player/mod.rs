@@ -130,11 +130,11 @@ impl Plugin for PlayerPlugin {
             .add_systems(
                 Update,
                 obey_interface
-                    .run_if(in_state(AppState::Playing))
+                    .in_set(crate::state::Playing)
                     .before(camera::CameraSystems),
             )
-            .add_systems(Update, hints.run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, move_player.in_set(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, hints.in_set(crate::state::Playing))
+            .add_systems(FixedUpdate, move_player.in_set(MoveSystems).in_set(crate::state::Playing));
     }
 }
 
@@ -176,6 +176,10 @@ fn move_player(
     // With no sea, only a fall out of the world counts as lost.
     let sea = water.level().unwrap_or(NO_SEA);
     motion.limbs = area.recipes.moves.limbs();
+    if !switches.on("rounds_corners") {
+        motion.limbs.head_rounds = 0.0;
+    }
+    motion.limbs.trunk_rounds = switches.on("rounds_trunks");
     let before = *motion;
     // Whoever rows gets out with a jump: `world/boat.rs` takes that one.
     let jump = *mode != MoveMode::Row && std::mem::take(&mut intent.jump);
