@@ -136,6 +136,18 @@ pub fn lay(commands: &mut Commands, meshes: &mut Assets<Mesh>, part: Entity, mes
 mod tests {
     use super::*;
 
+    /// The grain of the roofs boiled under a still eye (note 139): it was laid by a direction told from neighbouring pixels.
+    #[test]
+    fn roofs_and_rooms_lay_their_pattern_by_a_steady_way() {
+        let paint = include_str!("../../assets/shaders/painted.wesl");
+        for (from, to) in [("if sort() == 14.0 {", "var laid = "), ("if sort() == 8.0 || sort() == 15.0 {", "// Shelves of books")] {
+            let part = paint.split(from).skip(1).find_map(|rest| rest.split_once(to)).expect(from).0;
+            let laid: Vec<&str> = part.lines().filter(|l| ["let fall =", "let steep =", "let v = dot", "let n ="].iter().any(|k| l.contains(k))).collect();
+            assert!(laid.iter().any(|l| l.contains("steady_way(")), "{from}");
+            assert!(laid.iter().all(|l| !l.contains("facet") && !l.contains("up.")), "{laid:?}");
+        }
+    }
+
     #[test]
     fn a_slab_of_the_ridge_gets_thicker_and_a_slate_stays() {
         // A slab's top, its edge down from it, and a slate that touches it.
