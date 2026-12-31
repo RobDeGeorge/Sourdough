@@ -111,13 +111,6 @@ fn placed(drawn: vec3<f32>) -> vec3<f32> { return drawn + vec3<f32>(air.origin.x
 @if(SMALL)
 fn placed(drawn: vec3<f32>) -> vec3<f32> { return drawn; }
 
-fn reach_at(lamp: i32, at: vec2<f32>) -> f32 {
-    let inside = clamp(at, vec2<f32>(0.0), vec2<f32>(LAMP_SIDE - 1.0));
-    let dot2 = vec2<i32>(inside) + vec2<i32>(lamp % 4, lamp / 4) * i32(LAMP_SIDE);
-    let two = textureLoad(lamp_map, dot2, 0).rg;
-    return (two.x * 65280.0 + two.y * 255.0) * (40.0 / 65535.0);
-}
-
 // How much of a lamp gets to something `far` away along `way`, 0 to 1.
 fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
     let w = way / (abs(way.x) + abs(way.y) + abs(way.z));
@@ -125,18 +118,18 @@ fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
     if w.y > 0.0 {
         q = (1.0 - abs(w.zx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), w.xz >= vec2<f32>(0.0));
     }
-    let at = (q * 0.5 + 0.5) * LAMP_SIDE - 0.5;
+    let at = clamp((q * 0.5 + 0.5) * LAMP_SIDE - 0.5, vec2<f32>(0.0), vec2<f32>(LAMP_SIDE - 1.0));
     let base = floor(at);
     let f = at - base;
     // One direction covers a patch, and a patch of slanted ground is deep.
     let slack = 0.025 + far * 0.026 / max(facing, 0.12);
-    let need = far - slack;
     let soft = 0.02 + far * 0.02;
-    let a = smoothstep(-soft, soft, reach_at(lamp, base) - need);
-    let b = smoothstep(-soft, soft, reach_at(lamp, base + vec2<f32>(1.0, 0.0)) - need);
-    let c = smoothstep(-soft, soft, reach_at(lamp, base + vec2<f32>(0.0, 1.0)) - need);
-    let d = smoothstep(-soft, soft, reach_at(lamp, base + vec2<f32>(1.0, 1.0)) - need);
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    // The four directions round it lie together: `by_fours` in src/area.rs.
+    let four = textureLoad(lamp_map, vec2<i32>(base) + vec2<i32>(lamp % 4, lamp / 4) * i32(LAMP_SIDE), 0);
+    let t = clamp((four - (far - slack)) / (2.0 * soft) + 0.5, vec4<f32>(0.0), vec4<f32>(1.0));
+    let lit = t * t * (3.0 - 2.0 * t);
+    let two = mix(lit.xy, lit.zw, f.y);
+    return mix(two.x, two.y, f.x);
 }
 
 // What is solid gets the light of lamps in the mist afterwards, all at once: glow.wesl. Not where every point is drawn
