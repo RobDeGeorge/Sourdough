@@ -474,7 +474,10 @@ mod tests {
             }
             let next = blend.step(2, swims.clone(), eye, dt).at[hand].y;
             let speed = (next - at) / dt;
-            assert!((-8.0..1.3).contains(&speed) && (next - at).abs() < 0.12, "at {dt} it goes on with {speed}");
+            // Its speed changes only by what the spring pulls it to its new place in half a picture, and brakes it: nothing breaks off.
+            let y = 2.0 * std::f32::consts::LN_2 / HALF;
+            let pull = (y * y * (at - swims.at[hand].y).abs() + 2.0 * y) * dt / 2.0;
+            assert!((speed - 1.0).abs() < pull && (next - at).abs() < 0.12, "at {dt} it goes on with {speed}, {} from its place, may change by {pull}", at - swims.at[hand].y);
             let mut last = next;
             for _ in 0..(1.3 / dt) as usize {
                 let now = blend.step(2, swims.clone(), eye, dt);
