@@ -61,11 +61,14 @@ pub struct Limbs {
     pub grips: f32,
     pub steers: f32,
     pub flung: f32,
+    /// In the air: a head that strikes something no further than this beside its edge slips past it. 0: it does not.
+    /// Feet need nothing of the kind: the body is round below, and gets on to a top 1.18 m high with a jump of 0.97.
+    pub head_rounds: f32,
 }
 
 impl Default for Limbs {
     fn default() -> Self {
-        Self { walk: 4.6, run: 8.4, crouched: 2.0, jump: 5.4, gravity: 14.5, hangs: 1.0, hangs_under: 1.0, falls_most: 40.0, grips: 45.0, steers: 9.0, flung: 3.0 }
+        Self { walk: 4.6, run: 8.4, crouched: 2.0, jump: 5.4, gravity: 14.5, hangs: 1.0, hangs_under: 1.0, falls_most: 40.0, grips: 45.0, steers: 9.0, flung: 3.0, head_rounds: 0.0 }
     }
 }
 
@@ -343,8 +346,26 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
     }
 }
 
+/// Which way there is room to go on up, for a head that has struck something: no further than so far.
+fn beside_an_edge(from: Vec3, solids: &Solids, flat: Vec3, far: f32) -> Option<Vec3> {
+    let ahead = flat.try_normalize().unwrap_or(Vec3::X);
+    let right = ahead.cross(Vec3::Y);
+    [ahead, right, -right, -ahead].into_iter().find(|way| solids.clearance(from, *way, far) > far - 0.01 && solids.clearance(from + way * far, Vec3::Y, 0.35) > 0.34)
+}
+
 fn fly_through_air(m: &mut Motion, solids: &Solids, flat: Vec3, rise: f32, dt: Duration) {
-    let (pos, vel) = solids.slide(m.pos, flat.with_y(rise), dt, false);
+    let secs = dt.as_secs_f32();
+    let (mut pos, mut vel) = solids.slide(m.pos, flat.with_y(rise), dt, false);
+    if rise > 0.5
+        && m.limbs.head_rounds > 0.0
+        // Gliding round an edge costs speed as well as striking it, so before any is lost.
+        && (vel.y < 0.97 * rise || pos.y - m.pos.y < 0.9 * rise * secs)
+        && let Some(aside) = beside_an_edge(m.pos, solids, flat, m.limbs.head_rounds)
+    {
+        // A little each tick, still going up as fast as before.
+        (pos, _) = solids.slide(m.pos + aside * solids.clearance(m.pos, aside, 0.06), flat.with_y(rise), dt, false);
+        vel = flat.with_y(rise);
+    }
     m.pos = pos;
     // Sliding along a steep face must not turn forward speed into height.
     m.vel = vel.with_y(vel.y.min(rise));
@@ -388,6 +409,34 @@ pub(crate) mod tests {
                 (high, ticks as f32 * TICK.as_secs_f32())
             })
             .unwrap()
+    }
+
+    /// Off the ground at (-1.2, 0) towards +X at a run, past what stands there; every tick.
+    fn leaps_at(solid: (Collider, Transform), from: Vec3, way: Vec3, limbs: Limbs) -> Vec<Motion> {
+        let mut app = world([solid]);
+        app.world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (shape, filter) = (body_collider(), SpatialQueryFilter::default());
+                let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                let mut m = Motion { limbs, ..Motion::standing_at(from) };
+                (0..10).for_each(|_| advance(&mut m, &solids, Vec3::ZERO, false, TICK));
+                m.vel = way;
+                (0..90).map(|i| { advance(&mut m, &solids, way, i == 0, TICK); m }).collect::<Vec<_>>()
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_head_just_beside_an_edge_slips_past_it_and_one_well_under_does_not() {
+        let round = Limbs { head_rounds: 0.16, ..default() };
+        // A board overhead that ends at z = 0; the body is 0.3 thick to each side.
+        let board = || block(Vec3::new(6.0, 0.2, 2.0), Vec3::new(0.0, 2.2, 1.0));
+        let high = |z: f32, limbs: Limbs| leaps_at(board(), Vec3::Z * z, Vec3::ZERO, limbs).iter().fold(0.0f32, |h, m| h.max(m.feet().y));
+        assert!(high(-0.18, round) > 0.85, "{}", high(-0.18, round));
+        assert!(high(-0.18, default()) < 0.75);
+        assert!(high(0.3, round) < 0.45, "{}", high(0.3, round));
+        // Never sideways by more than it needs.
+        assert!(leaps_at(board(), Vec3::Z * -0.18, Vec3::ZERO, round).iter().all(|m| m.pos.z > -0.40));
     }
 
     #[test]
