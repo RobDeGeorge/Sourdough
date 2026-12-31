@@ -75,7 +75,7 @@ impl Plugin for IndoorsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (find_furniture.before(super::merge::merge).run_if(resource_changed::<State<AppState>>), show_furniture).run_if(in_state(AppState::Playing)),
+            (find_furniture.before(super::merge::merge).run_if(resource_changed::<State<AppState>>), show_furniture).in_set(crate::state::Playing),
         );
     }
 }
