@@ -1,0 +1,10 @@
+"""python3 smooth.py <in.glb> <out.glb> [times] [r0,r1]: the wrinkles of the cloth right in the armpit are smoothed out, or a raised arm draws them out into spikes. Hidden by the arm when it hangs."""
+import sys; a=sys.argv; sys.argv=['x',a[1]]; src=open('pit.py').read(); i=src.index("TIMES="); exec(src[:i].replace("sys.argv[4] if len(sys.argv)>4 else","")); n=int(a[3]) if len(a)>3 else 30; r0,r1=[float(v) for v in (a[4] if len(a)>4 else '.05,.12').split(',')]
+for t in('Top_Shirt','Top_Gansey','Top_Oilskin'):
+    x=M[t]; P=x['POSITION'].astype(float); one,bk=np.unique(P.round(5),axis=0,return_inverse=True); bk=bk.ravel(); z=zone(one,r0,r1)[:,None]; T=bk[x['F']]; E=np.unique(np.sort(np.r_[T[:,[0,1]],T[:,[1,2]],T[:,[2,0]]],1),axis=0); E=E[E[:,0]!=E[:,1]]; deg=np.maximum(np.bincount(E.ravel(),minlength=len(one)),1)[:,None]; q=one.copy()
+    for _ in range(n): s=np.zeros_like(q); np.add.at(s,E[:,0],q[E[:,1]]); np.add.at(s,E[:,1],q[E[:,0]]); q=q+(s/deg-q)*.5*z
+    def nor(v): g=np.cross(v[T[:,1]]-v[T[:,0]],v[T[:,2]]-v[T[:,0]]); m=np.zeros_like(v); [np.add.at(m,T[:,k],g) for k in range(3)]; return m/np.maximum(np.linalg.norm(m,axis=1),1e-12)[:,None]
+    N=x['NORMAL'].astype(float); N/=np.maximum(np.linalg.norm(N,axis=1),1e-9)[:,None]; m=nor(q)[bk]; k=np.minimum(z[bk]*1.5,1); sgn=np.sign((nor(one)[bk]*N).sum()); N2=N*(1-k)+sgn*m*k; N2/=np.maximum(np.linalg.norm(N2,axis=1),1e-9)[:,None]
+    at=G['meshes'][num[t]]['primitives'][0]['attributes']; q_=G['accessors'][at['NORMAL']]; sc={5126:1,5122:32767,5120:127}[q_['componentType']]; assert sc==1, 'normals rounded'
+    write(t,'POSITION',q[bk]); write(t,'NORMAL',N2); print(t,'moved',(np.linalg.norm(q-one,axis=1)>.001).sum(),'most mm',(np.linalg.norm(q-one,axis=1).max()*1e3).round(1))
+js=json.dumps(G,separators=(',',':')).encode(); js+=b' '*(-len(js)%4); body.extend(b'\0'*(-len(body)%4)); open(a[2],'wb').write(struct.pack('<4sII',b'glTF',2,28+len(js)+len(body))+struct.pack('<I4s',len(js),b'JSON')+js+struct.pack('<I4s',len(body),b'BIN\0')+bytes(body))
