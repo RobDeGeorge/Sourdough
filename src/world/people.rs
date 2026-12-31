@@ -89,6 +89,10 @@ fn meet(
                 commands.entity(plain).insert((Transform::IDENTITY, ChildOf(whole)));
             }
         }
+        if *who == *"Mara" {
+            // With the switch `new_bones` she lives, where this one stands.
+            commands.spawn((Name::new("Mara_Alive"), crate::area::InArea, *home, Visibility::default(), super::islanders::Islander { who: "mara", does: super::islanders::Does::Warms(super::islanders::ROUND_A_MUG), instead: vec![*body, *head, *lids] }));
+        }
         commands.entity(*body).insert((Somebody, Person {
             head: *head,
             lids: *lids,

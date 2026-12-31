@@ -48,7 +48,7 @@ const fn command(name: &'static str, takes: &'static str, does: &'static str) ->
     Command { name, takes, does, also: &[], more: "" }
 }
 
-const COMMANDS: [Command; 29] = [
+const COMMANDS: [Command; 31] = [
     command("help", "[command]", "list the commands, or explain one"),
     Command { more: "names: midnight, night, dawn, sunrise, morning, day, noon, midday, afternoon, evening, sunset, dusk", ..command("time", "[noon | 7:30 | 9pm | +2]", "see or set the time of day") },
     command("day", "[minutes | stop]", "how many real minutes a day lasts"),
@@ -57,6 +57,8 @@ const COMMANDS: [Command; 29] = [
     command("fly", "", "fly: Space up, Q down"),
     command("walk", "", "come back to the ground"),
     command("speed", "[0.1 to 10]", "how fast you go: 1 is usual"),
+    command("credits", "", "whose work is in here besides ours"),
+    command("face", "<smile | anger | surprise | fear | sadness | say | rest> [0 to 1]", "what your face shows, and the face of the islander you look at; say moves the mouth"),
     Command {
         also: &["go", "goto", "teleport"],
         more: "to a named place, to x z on the ground, or to x y z\n  x runs north, z runs east, y is height\n  ~ is where you are, ~5 is five metres on: tp ~ ~-10\n  end with a direction to face it: tp dock west\n  mark names the spot you are on",
@@ -330,6 +332,17 @@ impl Desk<'_> {
                 self.game.push(ToGame::Pace { times: *self.pace });
                 Ok(said)
             }
+            "credits" => Ok(include_str!("../../../assets/credits.txt").trim().to_string()),
+            "face" => {
+                let shows = first.filter(|w| crate::world::FEELINGS.contains(w) || matches!(*w, "say" | "rest")).ok_or("Say one of these: smile, anger, surprise, fear, sadness, say, rest.")?;
+                let much = words.get(1).map_or(Ok(1.0), |w| w.parse::<f32>().map_err(|_| "How much is a number from 0 to 1.".to_string()))?.clamp(0.0, 1.0);
+                self.game.push(ToGame::Face { shows: shows.to_string(), much });
+                Ok(match shows {
+                    "say" => "Your mouth moves as if you spoke.".into(),
+                    "rest" => "Your face is at rest.".into(),
+                    _ => format!("Your face shows {shows}. A mirror tells."),
+                })
+            }
             "tp" => known().and_then(|()| self.go(&words)),
             "pos" => match first {
                 Some("on") => {
@@ -582,6 +595,7 @@ impl Desk<'_> {
             "night" => some(&["1", "7", "10"]),
             "weather" => some(&["rain", "fog", "clouds", "wind", "clear", "auto"]),
             "speed" => some(&["1", "2", "5"]),
+            "face" => some(&["smile", "anger", "surprise", "fear", "sadness", "say", "rest"]),
             "pos" | "fps" | "depth" | "cores" => some(&["on", "off"]),
             "sound" => ["see", "clap", "beat", "ear", "room", "off"].iter().map(|w| w.to_string()).chain(["new", "old"].iter().flat_map(|how| std::iter::once(how.to_string()).chain(SOUNDS.iter().map(move |(names, _)| format!("{how} {}", names[0]))))).collect(),
             "tp" => self.marks_here().chain(self.here.places.keys()).cloned().collect(),

@@ -544,6 +544,10 @@ impl Land {
     }
 }
 
+/// The ground that a place set into the land brought along: a thin sheet too, with the land's own running on up to a metre below.
+#[derive(Component)]
+pub struct OwnGround;
+
 /// Whether there is solid ground somewhere, for whoever is about to be put there. It is laid only
 /// round the player, a piece a frame: after a jump it comes a moment later.
 #[derive(SystemParam)]
@@ -555,6 +559,8 @@ pub struct Firm<'w, 's> {
     raws: Res<'w, Assets<Raw>>,
     parents: Query<'w, 's, &'static ChildOf>,
     grounds: Query<'w, 's, (), With<Heights>>,
+    owns: Query<'w, 's, (), With<OwnGround>>,
+    cellars: Query<'w, 's, &'static GlobalTransform, With<super::cellar::Cellar>>,
 }
 
 impl Firm<'_, '_> {
@@ -564,9 +570,21 @@ impl Firm<'_, '_> {
         self.land.is_some() && self.area.as_ref().is_some_and(|area| !on_own_ground(at, area.def.own_ground))
     }
 
-    /// Whether something solid is a piece of that land.
-    pub fn is_land(&self, part: Entity) -> bool {
-        self.parents.get(part).is_ok_and(|p| self.grounds.contains(p.parent()))
+    /// Whether land is laid in thin sheets here at all, so that somebody can come under it.
+    pub fn sheets(&self) -> bool {
+        self.land.is_some()
+    }
+
+    /// Whether somebody is where one belongs under the ground, with the open shaft overhead.
+    pub fn in_cellar(&self, at: Vec3) -> bool {
+        self.cellars.iter().any(|c| super::cellar::rooms(c.affine().inverse().transform_point3(at)))
+    }
+
+    /// Says whether something solid is the ground one walks on about there, and not the sheet that runs on below it: where a place
+    /// brought its own ground only that counts, or whoever fell through it onto the land's would seem to stand (30 December).
+    pub fn ground(&self, at: Vec3) -> impl Fn(Entity) -> bool + '_ {
+        let own = self.area.as_ref().is_some_and(|area| on_own_ground(at, area.def.own_ground));
+        move |part| self.owns.contains(part) || !own && self.parents.get(part).is_ok_and(|p| self.grounds.contains(p.parent()))
     }
 
     /// Always, where land is not in tiles, and on ground that the place set into it brought along.
@@ -584,6 +602,17 @@ impl Firm<'_, '_> {
     pub fn drawn(&self, at: Vec3) -> Option<f32> {
         let (land, origin) = (self.land.as_ref()?, self.origin.0.as_vec2());
         land.spot(self.plans.get(&land.plan)?, &self.raws, at.xz() + origin).map(|s| s.high)
+    }
+
+    /// Whether the land is left out there on purpose, for the mouth of a cave or the well.
+    pub fn cut(&self, at: Vec3) -> bool {
+        let (Some(land), Some(area)) = (&self.land, &self.area) else { return false };
+        let Some(plan) = self.plans.get(&land.plan) else { return false };
+        let s = Square::holding(at, SMALLEST, *self.origin);
+        let own = Own::seen_from(area, plan, s, land.shaft);
+        let p = at.xz() + self.origin.0.as_vec2() - own.from;
+        // A piece of the ground is left out by where its middle is: so a place at the rim counts by its neighbours.
+        [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().any(|by| own.open(p.x + by.x * 0.5, p.y + by.y * 0.5, HOLE_STEP))
     }
 
     /// How high the land is about there, if that part of it is loaded.
