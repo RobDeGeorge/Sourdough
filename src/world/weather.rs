@@ -26,6 +26,10 @@ pub enum Kind {
     #[serde(alias = "grey")]
     Clouds,
     Rain,
+    /// A thunderstorm: `lightning.rs`.
+    Storm,
+    /// It has rained just now, and the sun is out: with a low sun there is a rainbow (switch `rich_sky`).
+    After,
 }
 
 /// How much there is of each, 0 to 1.
@@ -39,6 +43,8 @@ pub struct Weather {
     pub wet: f32,
     /// How far the usual clouds have gone: 1 is a blue sky.
     pub blue: f32,
+    /// How much of a thunderstorm it is.
+    pub storm: f32,
 }
 
 impl From<Kind> for Weather {
@@ -50,7 +56,9 @@ impl From<Kind> for Weather {
             // Wind brings cloud with it.
             Kind::Wind => Self { wind: 1.0, grey: 0.35, ..none },
             Kind::Clouds => Self { grey: 1.0, wind: 0.2, ..none },
-            Kind::Rain => Self { fog: 0.22, wind: 0.45, grey: 1.0, rain: 1.0, wet: 1.0, blue: 0.0 },
+            Kind::Rain => Self { fog: 0.22, wind: 0.45, grey: 1.0, rain: 1.0, wet: 1.0, ..none },
+            Kind::Storm => Self { fog: 0.12, wind: 0.8, grey: 1.0, rain: 1.0, wet: 1.0, storm: 1.0, ..none },
+            Kind::After => Self { wind: 0.2, grey: 0.25, wet: 1.0, ..none },
         }
     }
 }
@@ -87,24 +95,25 @@ impl Weather {
             x if x < 0.64 => Kind::Fog,
             x if x < 0.78 => Kind::Wind,
             x if x < 0.86 => Kind::Clouds,
-            _ => Kind::Rain,
+            x if x < 0.955 => Kind::Rain,
+            _ => Kind::Storm,
         }
     }
 
     /// With the switch `rain` off it only clouds over.
     pub fn without_rain(self) -> Self {
-        Self { rain: 0.0, wet: 0.0, ..self }
+        Self { rain: 0.0, wet: 0.0, storm: 0.0, ..self }
     }
 
     /// The most that any one thing differs.
     pub fn gap(&self, to: &Self) -> f32 {
         let far = |a: f32, b: f32| (a - b).abs();
-        far(self.fog, to.fog).max(far(self.wind, to.wind)).max(far(self.grey, to.grey)).max(far(self.rain, to.rain)).max(far(self.wet, to.wet)).max(far(self.blue, to.blue))
+        far(self.fog, to.fog).max(far(self.wind, to.wind)).max(far(self.grey, to.grey)).max(far(self.rain, to.rain)).max(far(self.wet, to.wet)).max(far(self.blue, to.blue)).max(far(self.storm, to.storm))
     }
 
     pub fn mix(self, to: Self, k: f32) -> Self {
         let f = |a: f32, b: f32| a + (b - a) * k;
-        Self { fog: f(self.fog, to.fog), wind: f(self.wind, to.wind), grey: f(self.grey, to.grey), rain: f(self.rain, to.rain), wet: f(self.wet, to.wet), blue: f(self.blue, to.blue) }
+        Self { fog: f(self.fog, to.fog), wind: f(self.wind, to.wind), grey: f(self.grey, to.grey), rain: f(self.rain, to.rain), wet: f(self.wet, to.wet), blue: f(self.blue, to.blue), storm: f(self.storm, to.storm) }
     }
 
     /// The nearest it can come to `to` when it may change by no more than `most`.
@@ -119,6 +128,7 @@ impl Weather {
             rain: self.rain + (to.rain - self.rain).clamp(-most * 2.3, most * 2.3),
             wet: self.wet + (to.wet - self.wet).clamp(-dries, most),
             blue: f(self.blue, to.blue),
+            storm: f(self.storm, to.storm),
         }
         .under_cloud()
     }
@@ -206,14 +216,14 @@ mod tests {
 
     #[test]
     fn no_wind_in_fog_and_never_backwards() {
-        for kind in [Kind::Clear, Kind::Fog, Kind::Wind, Kind::Clouds, Kind::Rain] {
+        for kind in [Kind::Clear, Kind::Fog, Kind::Wind, Kind::Clouds, Kind::Rain, Kind::Storm, Kind::After] {
             let w = Weather::from(kind);
             assert!(w.blows() > 0.0 && w.lets_through() > 0.0);
         }
         assert!(Weather::from(Kind::Fog).blows() < 1.0 && Weather::from(Kind::Wind).blows() > 2.0);
-        // All kinds come round.
-        for kind in [Kind::Clear, Kind::Fog, Kind::Wind, Kind::Clouds, Kind::Rain] {
-            assert!((0..40).any(|n| Weather::spell(n) == kind), "{kind:?} never comes");
+        // All kinds come round. `After` is no spell of its own: it is passed through whenever rain or a storm clears up.
+        for kind in [Kind::Clear, Kind::Fog, Kind::Wind, Kind::Clouds, Kind::Rain, Kind::Storm] {
+            assert!((0..120).any(|n| Weather::spell(n) == kind), "{kind:?} never comes");
         }
     }
 
