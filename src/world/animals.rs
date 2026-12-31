@@ -3647,7 +3647,7 @@ mod tests {
         };
         let mut found = 0;
         for (tide, home) in [0.0, 0.3, 0.5, 0.7, 1.0].into_iter().flat_map(|t| [(0.0, -3.0), (6.0, 4.0), (-9.0, -12.0), (14.0, -8.0), (-20.0, 6.0)].map(|(x, z)| (t, Vec3::new(x, 0.55, z)))) {
-            let world = Counted(BayWorld::at_tide(tide), default());
+            let world = Counted(BayWorld::at_tide(tide), Default::default());
             let (mut whole, mut parts) = (Seal::new(home, 7), Seal::new(home, 7));
             whole.refresh_rock(&world, home);
             let (mut most, mut steps) = (0, 1);
