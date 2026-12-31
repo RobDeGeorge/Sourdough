@@ -16,6 +16,9 @@ use super::painted::Painted;
 
 /// How much of the way to the line lies on either side of it.
 const WIDTH: f32 = 0.10;
+/// The same for trees, `Fades`. In its stretch a tree is drawn twice, and the card paints whole squares of four dots where only one is
+/// kept: in a wood at 0.10 that was 1.1 of 12.7 ms while walking (kora, 31 December). At 60 m this is still 5 m of way.
+pub(super) const TREES: f32 = 0.04;
 /// Details are seen from so many times as far as on a slow machine, which draws them at 1: "Details
 /// Seen From" on the page "graphics" (`graphics.rs`), or by itself where there is room (`finer.rs`). `MINDTIDE_FAR=2.5` for pictures.
 #[derive(Resource, Clone, Copy, PartialEq, PartialOrd, Debug)]
@@ -148,7 +151,7 @@ fn soften(
         let mut how = *steps;
         if let Some(Fades(now)) = fades {
             how.always = now;
-            how.width *= now as u8 as f32;
+            how.width = if now { how.width.min(TREES) } else { 0.0 };
         }
         if range.use_aabb {
             if unbounded {
@@ -213,6 +216,8 @@ mod tests {
         now(&mut app, false);
         assert_eq!(now(&mut app, false), (0, true));
         assert_eq!(now(&mut app, true), (1, false));
+        let stretch = app.world().get::<VisibilityRange>(tree).unwrap().end_margin.clone();
+        assert!((stretch.start - 42.0 * (1.0 - TREES)).abs() < 1e-3 && (stretch.end - 42.0 * (1.0 + TREES)).abs() < 1e-3, "{stretch:?}");
         assert_eq!(now(&mut app, true), (0, false));
         assert_eq!(now(&mut app, false), (1, true));
         assert!(*app.world().get::<VisibilityRange>(tree).unwrap() == VisibilityRange::abrupt(16.0, 42.0), "its lines are where they were");
