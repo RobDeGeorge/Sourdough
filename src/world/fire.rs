@@ -47,7 +47,7 @@ pub struct FirePlugin;
 
 impl Plugin for FirePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<FireMaterial>::default())
+        app.add_plugins(crate::ready::PaintPlugin::<FireMaterial>::default())
             .add_systems(OnEnter(AppState::Building), (light_fires, light_wicks))
             .add_systems(Update, (leap, kindle, set_alight, cling, give_wick, tend, trim.run_if(resource_exists::<Now>)))
             .add_systems(PostUpdate, face_viewer.before(TransformSystems::Propagate));

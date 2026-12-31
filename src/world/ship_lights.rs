@@ -277,7 +277,7 @@ pub struct ShipLightsPlugin;
 
 impl Plugin for ShipLightsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((MaterialPlugin::<JetMaterial>::default(), MaterialPlugin::<ShineMaterial>::default()))
+        app.add_plugins((crate::ready::PaintPlugin::<JetMaterial>::default(), crate::ready::PaintPlugin::<ShineMaterial>::default()))
             .init_resource::<ByHand>()
             .add_systems(OnEnter(AppState::Loading), |mut by_hand: ResMut<ByHand>| by_hand.0 = None)
             .add_systems(Update, (fit, by_hand.before(shine).run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp")), shine.run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp"))).run_if(in_state(AppState::Playing)))
