@@ -226,11 +226,15 @@ pub(super) struct Cabin {
     pub climbs: bool,
     /// The lever and the stick, in her own space: left, right.
     pub hands: [Vec3; 2],
+    /// Along each of them, the way the thumb lies: the fist closes round that line.
+    pub thumbs: [Vec3; 2],
 }
 
 fn cabin(aboard: Res<Aboard>, ships: Query<&Transform, With<Ship>>, parts: Query<(&Moving, &ChildOf, &Transform), Without<Ship>>, mut cabin: ResMut<Cabin>) {
     let Some((ship, frame)) = aboard.ship.and_then(|s| Some((s, ships.get(s).ok()?))) else { return };
     cabin.frame = *frame;
+    // Both stand upright.
+    cabin.thumbs = [Vec3::Y; 2];
     cabin.climbs = aboard.at < WHEN[2] + 0.15;
     for (moving, of, at) in &parts {
         if of.parent() != ship {
@@ -788,13 +792,14 @@ fn fly(
             ship.hurts.extend(through);
             // What grows on the land, and the trees that came with the scene.
             let (round, reach) = (ship.craft.pos, timber::REACH + 1.0);
-            let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).collect();
+            let mut others: Vec<Vec4> = vec![];
             for (own, tree, at) in &trees {
                 // Those that can break came with the grown ones.
                 if !grown.as_ref().is_some_and(|g| g.has(own)) && at.translation().distance(round) < 30.0 {
-                    wood.extend(tree.near(&at.compute_transform(), round, reach));
+                    others.extend(tree.near(&at.compute_transform(), round, reach));
                 }
             }
+            let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).chain(others.iter().copied()).collect();
             let before = (ship.craft.pos.y, ship.craft.vel.y);
             let mut in_wood = timber::in_it(&ship.craft, &wood);
             // What she runs into feels it as well: the hardest of this tick. A trunk that gives way is broken already.
@@ -826,7 +831,25 @@ fn fly(
                 timber::slip(&mut ship.craft);
                 timber::only_trunks(&mut wood);
             }
-            let struck = timber::stop(&mut ship.craft, came, &wood);
+            let mut struck = 0.0;
+            // Each time round one tree fewer.
+            for _ in 0..6 {
+                let free = ship.craft;
+                let (hit, against) = timber::stopped_by(&mut ship.craft, came, &wood);
+                struck = hit;
+                let Some(ball) = against else { break };
+                let Some(lost) = grown.as_mut().and_then(|g| felling::yields(g, ball, hit, free.vel, by, &mut rammed)) else { break };
+                ship.craft = free;
+                let fast = ship.craft.vel.length().max(0.1);
+                ship.craft.vel *= (1.0 - lost / fast).max(0.0);
+                let at = ship.craft.attitude().inverse() * (ball.truncate() - ship.craft.pos);
+                ship.hurts.push((lost, at));
+                struck = 0.0;
+                wood = grown.iter().flat_map(|g| g.wood(round, reach)).chain(others.iter().copied()).collect();
+                if ship.gives {
+                    timber::only_trunks(&mut wood);
+                }
+            }
             if in_wood && ship.craft.footing == Footing::Air && helm.rise >= 0.0 {
                 timber::keep_height(&mut ship.craft, ship.high, before);
             }
