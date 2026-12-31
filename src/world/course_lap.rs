@@ -143,13 +143,13 @@ fn pieces() -> Vec<Piece> {
     let mut all = vec![
         // Four metres to crawl; the land rises by 0.6 m meanwhile. Banks on both sides, or one would run past; and two
         // boards inside that leave room first on the right and then on the left, or one would slide straight through.
-        block("Lap_Log_Left", Wood, LOG, [1.0, 5.0], [-0.95, -0.75], [7.2, 9.35]),
-        block("Lap_Log_Right", Wood, LOG, [1.0, 5.0], [0.75, 0.95], [7.2, 9.35]),
-        board("Lap_Log_Roof", Wood, LOG, [1.0, 5.0], [-0.95, 0.95], [9.05, 9.65], 0.2),
-        block("Lap_Log_Knot_1", Wood, LOG, [1.7, 1.9], [-0.75, -0.02], [7.2, 9.1]),
-        block("Lap_Log_Knot_2", Wood, LOG, [3.6, 3.8], [0.02, 0.75], [7.2, 9.4]),
-        block("Lap_Bank_Left", Rock, LOG, [2.0, 4.0], [-4.0, -0.95], [6.9, 9.9]),
-        block("Lap_Bank_Right", Rock, LOG, [2.0, 4.0], [0.95, 4.0], [6.9, 9.9]),
+        block("Lap_Log_Left", Wood, LOG, [1.0, 5.0], [-1.30, -1.10], [7.2, 9.35]),
+        block("Lap_Log_Right", Wood, LOG, [1.0, 5.0], [1.10, 1.30], [7.2, 9.35]),
+        board("Lap_Log_Roof", Wood, LOG, [1.0, 5.0], [-1.30, 1.30], [9.05, 9.65], 0.2),
+        block("Lap_Log_Knot_1", Wood, LOG, [1.7, 1.9], [-1.10, -0.02], [7.2, 9.1]),
+        block("Lap_Log_Knot_2", Wood, LOG, [3.6, 3.8], [0.02, 1.10], [7.2, 9.4]),
+        block("Lap_Bank_Left", Rock, LOG, [2.0, 4.0], [-4.0, -1.30], [6.9, 9.9]),
+        block("Lap_Bank_Right", Rock, LOG, [2.0, 4.0], [1.30, 4.0], [6.9, 9.9]),
         // Up to the first with a jump; from there one hangs from the second, and only to the right of its boulder one gets up.
         block("Lap_Step_1", Rock, STEPS, [2.0, 4.0], [-2.6, 0.5], [8.2, 10.5]),
         block("Lap_Step_2", Rock, STEPS, [4.0, 8.7], [-2.6, 4.4], [8.2, 13.0]),
@@ -216,7 +216,7 @@ pub fn gates() -> Vec<Gate> {
     const ANY: f32 = 1000.0;
     vec![
         // In the trunk and not on it.
-        LOG.gate(3.0, [-0.75, 0.75], [0.0, 8.7]),
+        LOG.gate(3.0, [-1.10, 1.10], [0.0, 8.7]),
         STEPS.gate(7.0, [-2.6, 4.4], [12.8, ANY]),
         BEAM.gate(9.0, [-0.6, 0.6], [12.4, ANY]),
         BRANCH.gate(6.0, [-2.2, 2.2], [0.0, 13.3]),
