@@ -9,14 +9,13 @@ use super::loose::Hands;
 use super::{orders::is_a, pseudo_rand};
 use crate::messages::ToUi;
 use crate::player::PlayerCamera;
-use crate::state::AppState;
 use crate::switches::Switches;
 
 pub struct HeldCriesPlugin;
 
 impl Plugin for HeldCriesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, carries.in_set(HearingSystems).run_if(in_state(AppState::Playing)));
+        app.add_systems(Update, carries.in_set(HearingSystems).in_set(crate::state::Playing));
     }
 }
 

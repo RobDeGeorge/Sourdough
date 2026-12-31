@@ -373,11 +373,11 @@ impl Plugin for ShipLightsPlugin {
         app.add_plugins((crate::ready::PaintPlugin::<JetMaterial>::default(), crate::ready::PaintPlugin::<ShineMaterial>::default()))
             .init_resource::<ByHand>()
             .add_systems(OnEnter(AppState::Loading), |mut by_hand: ResMut<ByHand>| by_hand.0 = None)
-            .add_systems(Update, (swing.before(shine).run_if(resource_exists::<Now>), lay.after(shine).after(swing)).run_if(in_state(AppState::Playing)))
-            .add_systems(Update, fit_nozzles.run_if(in_state(AppState::Playing)))
-            .add_systems(Update, (fit, by_hand.before(swing).before(shine).run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp")), shine.run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp"))).run_if(in_state(AppState::Playing)))
+            .add_systems(Update, (swing.before(shine).run_if(resource_exists::<Now>), lay.after(shine).after(swing)).in_set(crate::state::Playing))
+            .add_systems(Update, fit_nozzles.in_set(crate::state::Playing))
+            .add_systems(Update, (fit, by_hand.before(swing).before(shine).run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp")), shine.run_if(resource_exists::<Now>).run_if(switched_on("ship_lamp"))).in_set(crate::state::Playing))
             // Where the pods have just been turned to, or the jets would trail behind.
-            .add_systems(PostUpdate, (blow.run_if(switched_on("ship_jets")), hang.run_if(switched_on("ship_lamp")), on_the_sea).after(TransformSystems::Propagate).run_if(in_state(AppState::Playing)));
+            .add_systems(PostUpdate, (blow.run_if(switched_on("ship_jets")), hang.run_if(switched_on("ship_lamp")), on_the_sea).after(TransformSystems::Propagate).in_set(crate::state::Playing));
     }
 }
 

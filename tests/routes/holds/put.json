@@ -1,0 +1,12 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {"name": "take a milkshake", "from": [15.0, 6.85, 34.4], "to": [15.0, 35.0], "expect": "reach", "grab": true, "look": [15.6, 7.65, 35.72]},
+  {"name": "put it back on the table", "to": [15.0, 35.0], "expect": "reach", "look": [15.75, 7.6, 35.75], "grab": true},
+  {"name": "it stands on the table", "to": [14.9, 34.9], "expect": "reach", "look": [15.7, 7.6, 35.7], "linger": 1.5},
+  {"name": "take the lantern", "from": [-2, 1.2, -12], "to": [-2, -9.9], "expect": "reach", "grab": true, "look": [-2.95, 1.35, -10.55]},
+  {"name": "to the boat with it", "to": [-0.6, -11.0], "expect": "reach"},
+  {"name": "into the boat with it", "into_boat": true, "to": [0.45, -13.4], "expect": "reach", "row": [[4, -22], [14, -24]], "lamp": true},
+  {"name": "throw the float", "from": [2.9, 1.8, 1.0], "to": [3.7, 0.7], "expect": "reach", "moves": "Prop_amber_4", "look": [5.0, 2.6, -8.0], "grab": true, "throw": true}
+ ]
+}

@@ -10,7 +10,6 @@ use crate::interaction::{Claimed, Noticing, Somebody, faces_somebody};
 use crate::messages::ToUi;
 use crate::player::motion::{HALF_HEIGHT, Motion};
 use crate::player::{EYE_HEIGHT, MoveMode, MoveSystems, PlayerCamera, PlayerIntent};
-use crate::state::AppState;
 
 /// Eyes above the seat.
 const SEATED: f32 = 0.74;
@@ -66,8 +65,8 @@ pub struct SeatsPlugin;
 impl Plugin for SeatsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Sitting>()
-            .add_systems(Update, choose.in_set(Choosing).before(Noticing).run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, settle.after(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, choose.in_set(Choosing).before(Noticing).in_set(crate::state::Playing))
+            .add_systems(FixedUpdate, settle.after(MoveSystems).in_set(crate::state::Playing));
     }
 }
 

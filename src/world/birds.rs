@@ -229,7 +229,7 @@ impl Plugin for BirdsPlugin {
         app.init_resource::<Flock>()
             .add_systems(OnEnter(AppState::Building), hatch)
             .add_systems(OnExit(AppState::Building), survey)
-            .add_systems(Update, (live, draw).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (live, draw).chain().in_set(crate::state::Playing));
     }
 }
 

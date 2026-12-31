@@ -237,8 +237,8 @@ impl Plugin for ThingsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Placed>()
             .add_systems(OnEnter(AppState::Building), begin)
-            .add_systems(Update, (listen, (go_along.after(super::tiles::brush::paint), sort_out, arrive, settle, harden).chain().run_if(in_state(AppState::Playing))).chain())
-            .add_systems(Update, burn.run_if(in_state(AppState::Playing)).run_if(resource_exists::<Now>).run_if(any_with_component::<Flame>));
+            .add_systems(Update, (listen, (go_along.after(super::tiles::brush::paint), sort_out, arrive, settle, harden).chain().in_set(crate::state::Playing)).chain())
+            .add_systems(Update, burn.in_set(crate::state::Playing).run_if(resource_exists::<Now>).run_if(any_with_component::<Flame>));
     }
 }
 
