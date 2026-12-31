@@ -416,7 +416,7 @@ fn draw(commands: &mut Commands, now: &Seen, tells: &Tells, pictures: &Pictures)
         commands.spawn((ChildOf(row), Text::new(says), face(), TextColor(if press { ink() } else { pearl() })));
         commands.spawn((ChildOf(row), Text::new(key), face(), TextColor(if press { ink() } else { muted() })));
     }
-    commands.spawn((ChildOf(page), words("arrows or mouse   I or Esc closes", 13.0, muted()), Node { margin: UiRect::left(px(8)), flex_shrink: 0.0, ..default() }));
+    commands.spawn((ChildOf(page), words("arrows or mouse   Tab or Esc closes", 13.0, muted()), Node { margin: UiRect::left(px(8)), flex_shrink: 0.0, ..default() }));
 }
 
 /// The room with the chosen thing in it: there while the page shows one, and gone with it.
