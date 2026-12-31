@@ -531,6 +531,10 @@ pub struct Unspared(pub bool);
 #[derive(Resource, Default, PartialEq)]
 pub struct Tussocks(pub bool);
 
+/// Whether twilight has all its colours: `rich_sky` in assets/switches.json, told like `Tussocks`.
+#[derive(Resource, Default, PartialEq)]
+pub struct RichSky(pub bool);
+
 pub struct PaintedPlugin;
 
 impl Plugin for PaintedPlugin {
@@ -539,12 +543,16 @@ impl Plugin for PaintedPlugin {
             .init_resource::<LandPaint>()
             .init_resource::<Unspared>()
             .init_resource::<Tussocks>()
+            .init_resource::<RichSky>()
             .add_systems(PreStartup, |mut images: ResMut<Assets<Image>>| {
                 _ = images.insert(CORNERS.id(), corners());
                 _ = images.insert(NEARBY.id(), nothing_near());
             })
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
-            .add_systems(Update, (light_skin, |switches: Res<Switches>, mut tussocks: ResMut<Tussocks>| _ = tussocks.set_if_neq(Tussocks(switches.on("far_tussocks")))))
+            .add_systems(Update, (light_skin, |switches: Res<Switches>, mut tussocks: ResMut<Tussocks>, mut rich: ResMut<RichSky>| {
+                tussocks.set_if_neq(Tussocks(switches.on("far_tussocks")));
+                rich.set_if_neq(RichSky(switches.on("rich_sky")));
+            }))
             .add_observer(paint_scene);
     }
 }
