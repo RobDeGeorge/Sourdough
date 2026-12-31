@@ -12,6 +12,8 @@ struct Sky {
     dust: vec4<f32>,   // square to its path; w how bright
     eye: vec4<f32>,    // x how bright moons look at this hour, y how much fog
     flash: vec4<f32>,  // lightning: where, as things are drawn; w how strong, 0 for none
+    band: vec4<f32>,   // the pole of the Milky Way's circle; w how bright its glow
+    heart: vec4<f32>,  // where on it the middle is
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> heaven: Sky;
@@ -91,6 +93,29 @@ fn dust(dir: vec3<f32>) -> vec3<f32> {
     let grain = clamp(0.62 + 0.75 * clumps + 0.45 * fine, 0.0, 1.6);
     let thick = 0.55 * exp(-bent * bent / 0.008) + 0.45 * exp(-bent * bent / 0.045);
     return vec3<f32>(0.95, 0.90, 0.86) * (heaven.dust.w * thick * grain * (0.011 + 0.030 * towards + 0.030 * near) * past_the_world(p)) * through_air(dir.y);
+}
+
+// The glow of the Milky Way behind its stars, which are a mesh of their own (`in_the_band` in sky.rs, the same circle). Soft at the
+// sides, cloudy along it, with a dark lane.
+fn band(dir: vec3<f32>) -> vec3<f32> {
+    let much = heaven.band.w * richer();
+    let off = dot(dir, heaven.band.xyz);
+    if much <= 0.0 || abs(off) > 0.62 { return vec3<f32>(0.0); }
+    let side = cross(heaven.heart.xyz, heaven.band.xyz);
+    let round = vec2<f32>(dot(dir, heaven.heart.xyz), dot(dir, side));
+    let on = round / max(length(round), 0.1);
+    let heart = pow(0.5 + 0.5 * on.x, 3.0);
+    // A ring, so that it has no seam.
+    let q = on * (1.0 + off);
+    let clumps = 0.5 + 0.7 * fbm2(q * 5.0 + 3.0);
+    let fine = 0.5 + 0.7 * fbm2(q * 17.0 + 11.0);
+    let bent = off + 0.09 * (clumps - 0.5);
+    let wide = 0.13 + 0.07 * heart;
+    let soft = exp(-bent * bent / (wide * wide)) * smoothstep(0.62, 0.40, abs(off));
+    let lane = (off - 0.02 - 0.10 * (fine - 0.5)) / 0.035;
+    let dark = 1.0 - (0.35 + 0.35 * heart) * exp(-lane * lane);
+    let hue = mix(vec3<f32>(0.70, 0.84, 1.20), vec3<f32>(1.12, 0.92, 0.80), heart * exp(-off * off / 0.012));
+    return hue * (much * soft * dark * max(0.45 + 0.75 * clumps + 0.30 * fine, 0.0) * (0.022 + 0.036 * heart)) * through_air(dir.y);
 }
 
 // A broken sheet of cloud overhead, running down to the horizon. Colour in
@@ -182,7 +207,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         c += hot * air.hour.w * (smoothstep(0.0235, 0.0205, gap) * mix(26.0, 7.0, low) + 0.9 * exp(-gap * 16.0) + 0.16 * exp(-gap * 3.2));
     }
     if dir.y > -0.02 {
-        c += dust(dir);
+        c += dust(dir) + band(dir);
         // Luma is nearer, so it goes in front.
         let vesper = moon(dir, heaven.vesper, vesper_map, vesper_relief, pixel);
         let luma = moon(dir, heaven.luma, luma_map, luma_relief, pixel);

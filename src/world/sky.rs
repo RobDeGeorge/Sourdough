@@ -49,6 +49,9 @@ struct Sky {
     eye: Vec4,
     /// Lightning: `Flash`.
     flash: Vec4,
+    /// The Milky Way: the pole of its circle and how bright its glow is; then its heart.
+    band: Vec4,
+    heart: Vec4,
 }
 
 /// One flash of lightning in the clouds. `at` is a place as things are drawn, `strength` 0 to 1; at 0 it costs nothing. Whoever makes the
@@ -96,6 +99,8 @@ impl SkyMaterial {
         self.sky.dust = now.luma.square.extend(now.stars * now.stars);
         self.sky.eye.x = (0.4 + 2.2 * now.stars) * now.weather.moon_seen();
         self.sky.eye.y = now.weather.fog;
+        self.sky.band = (now.turned * band_leans() * Vec3::Y).extend(now.stars * now.stars);
+        self.sky.heart = (now.turned * band_leans() * Vec3::X).extend(0.0);
         self.sky.clouds.x = now.weather.clouds(self.sky.clouds.w);
     }
 }
@@ -177,6 +182,8 @@ fn setup_sky(
             dust: Vec4::Y.with_w(0.0),
             eye: Vec4::ONE,
             flash: Vec4::ZERO,
+            band: Vec4::Y.with_w(0.0),
+            heart: Vec4::X.with_w(0.0),
         },
         luma: asset_server.load("textures/luma_albedo.png"),
         luma_relief: relief("luma"),
@@ -240,21 +247,27 @@ fn scattered(i: u32) -> OneStar {
     (Vec3::new(theta.cos() * flat, up, theta.sin() * flat), 0.16 + 0.42 * pseudo_rand(i * 97 + 13).powi(5), (pseudo_rand(i * 31 + 7) * 2.0 - 1.0).powi(3))
 }
 
-/// Along a great circle that is leant over, in clumps, wider and warmer towards its middle, with a dark lane down it.
+/// How the band of the Milky Way leans among the stars: its middle at +x, its pole at +y.
+fn band_leans() -> Quat {
+    Quat::from_rotation_x(0.62) * Quat::from_rotation_z(1.05)
+}
+
+/// Along a great circle that is leant over, thick in its middle line and thinner outwards without an end, warmer and wider towards
+/// its heart, with a dark lane down it. Few are bright and very many hardly there: `band` in sky.wesl is the glow of the rest.
 fn in_the_band(i: u32) -> OneStar {
     let r = |k: u32| pseudo_rand(i * 67 + k * 7919 + 101);
-    let along = (r(1) + 0.045 * ((r(1) * 41.0).sin() + (r(1) * 97.0).sin())) * std::f32::consts::TAU;
+    let along = (r(1) + 0.02 * ((r(1) * 41.0).sin() + (r(1) * 97.0).sin())) * std::f32::consts::TAU;
     let heart = (0.5 + 0.5 * along.cos()).powi(3);
-    // The sum of three is near enough to a bell.
-    let bell = (r(2) + r(3) + r(4)) * 2.0 / 3.0 - 1.0;
-    let mut off = bell * (0.13 + 0.12 * heart);
+    // A true bell: the sum of a few numbers has an edge, and it showed.
+    let off = (-2.0 * r(2).max(1e-4).ln()).sqrt() * (r(3) * std::f32::consts::TAU).cos() * (0.10 + 0.07 * heart);
     let lane = 0.02 + 0.015 * (along * 5.0).sin();
-    if (off - lane).abs() < 0.018 * (0.4 + heart) {
-        off += 0.05 * bell.signum();
-    }
-    let turn = Quat::from_rotation_x(0.62) * Quat::from_rotation_z(1.05);
-    let at = turn * Vec3::new(along.cos() * off.cos(), off.sin(), along.sin() * off.cos());
-    (at, 0.085 + 0.10 * r(5).powi(4), (heart * 0.9 - 0.35 + 0.5 * (r(6) - 0.5)).clamp(-1.0, 1.0))
+    let dark = 1.0 - 0.6 * (-((off - lane) / 0.022).powi(2)).exp();
+    let at = band_leans() * Vec3::new(along.cos() * off.cos(), off.sin(), along.sin() * off.cos());
+    // Ten times as many of each fainter kind.
+    let wide = 0.042 * (r(4) + 0.012).powf(-0.40);
+    // The eye sees colour in the bright ones only.
+    let hue = (r(6) * 2.0 - 1.0) * ((wide - 0.06) / 0.10).clamp(0.0, 1.0);
+    (at, wide * dark, (heart * 0.35 - 0.12 + hue).clamp(-1.0, 1.0))
 }
 
 /// One mesh: a thousand separate stars would cost more than the whole cove.
