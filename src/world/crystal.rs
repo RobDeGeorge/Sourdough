@@ -93,6 +93,12 @@ impl Floats {
     }
 }
 
+/// How brightly it glows at a time, and how loudly it hums: `gem_breath` in air.wesl, the same sum.
+pub(super) fn breath(t: f32) -> f32 {
+    let s = 0.5 + 0.5 * (t * 0.62).sin();
+    0.42 + 0.58 * s * s * (3.0 - 2.0 * s)
+}
+
 pub struct CrystalPlugin;
 
 impl Plugin for CrystalPlugin {
@@ -133,6 +139,7 @@ fn set_up(
     // The foot one steps on; and what nobody walks through, though the stone hangs in the air.
     let solid = Collider::compound(vec![(Vec3::Y * 0.06, Quat::IDENTITY, Collider::cylinder(0.655, 0.12)), (Vec3::Y * 1.10, Quat::IDENTITY, Collider::cylinder(0.57, 2.20))]);
     let whole = commands.spawn(((InArea, Layer::Things), Name::new("Crystal"), Switch::new("crystal"), *lab * Transform::from_translation(STANDS), Visibility::default(), RigidBody::Static, solid)).id();
+    commands.entity(whole).insert(super::hearing::Hum { what: "crystal", at: Vec3::Y * 1.35, reach: 1.2, loud: 1.0 });
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
         let Some(shape) = node.mesh.as_ref().and_then(|m| shapes.get(m)) else { continue };
         let how = How::of(&node.name);
