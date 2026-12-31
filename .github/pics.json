@@ -1,0 +1,13 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1"
+ },
+ "views": [
+  {
+   "name": "dusk",
+   "route": "tests/looks/searchlight_147.json"
+  }
+ ],
+ "as": "routes"
+}

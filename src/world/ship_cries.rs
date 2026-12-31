@@ -52,7 +52,7 @@ impl Plugin for ShipCriesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Alarm>()
             .add_systems(OnEnter(AppState::Loading), |mut alarm: ResMut<Alarm>| *alarm = Alarm::default())
-            .add_systems(Update, cry.in_set(HearingSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, cry.in_set(HearingSystems).in_set(crate::state::Playing));
     }
 }
 

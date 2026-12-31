@@ -121,7 +121,7 @@ impl Plugin for BagPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Page>()
             .add_systems(Startup, setup)
-            .add_systems(Update, (hear, numbers, open, keys, mouse, lay_out, furnish, turn).chain().after(super::press_keys));
+            .add_systems(Update, (hear, numbers, (open, keys, mouse, lay_out, furnish, turn).chain().in_set(super::Pages)).chain().after(super::press_keys));
     }
 }
 

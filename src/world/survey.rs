@@ -17,7 +17,6 @@ use super::tiles::{Behind, CEILING};
 use crate::area::CurrentArea;
 use crate::player::motion::Motion;
 use crate::player::{IntentSystems, MoveMode, PlayerIntent};
-use crate::state::AppState;
 
 /// Round the middle, as a share of half the land: along the coast, back over the hills.
 const ROUND: [Vec2; 6] = [Vec2::new(0.8, -0.1), Vec2::new(0.8, 0.7), Vec2::new(0.0, 0.8), Vec2::new(-0.8, 0.7), Vec2::new(-0.8, -0.1), Vec2::new(0.0, 0.0)];
@@ -100,11 +99,11 @@ impl Plugin for SurveyPlugin {
         #[cfg(target_arch = "wasm32")]
         let feet = vec![];
         app.insert_resource(Survey { speed, long: asked("long").unwrap_or(LONG), high: asked("high").unwrap_or(90.0).clamp(2.0, CEILING), leg: 0, waited: 0.0, frames: vec![], behind: 0.0, bare: (0, 0.0, 0.0), ground: 0.0, stops: vec![], over: false, feet, since: 0.0, stuck: 0 })
-            .add_systems(PreUpdate, steer.after(IntentSystems).run_if(in_state(AppState::Playing)))
+            .add_systems(PreUpdate, steer.after(IntentSystems).in_set(crate::state::Playing))
             .add_systems(Last, count_new);
         #[cfg(not(target_arch = "wasm32"))]
         if std::env::var("MINDTIDE_FILM").is_ok() {
-            app.init_resource::<Film>().add_systems(Last, film.run_if(in_state(AppState::Playing)));
+            app.init_resource::<Film>().add_systems(Last, film.in_set(crate::state::Playing));
         }
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_ways.in_set(RenderSystems::Cleanup));

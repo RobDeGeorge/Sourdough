@@ -56,6 +56,10 @@ pub struct Figure {
 }
 
 impl Figure {
+    pub fn wanted(&self) -> bool {
+        self.sits.is_some() || self.portrait.is_some()
+    }
+
     pub fn portrait(&mut self, who: &Person) {
         self.portrait = Some(who.clone());
     }
@@ -307,7 +311,7 @@ pub struct FigurePlugin;
 
 impl Plugin for FigurePlugin {
     fn build(&self, app: &mut App) {
-        app.init_asset::<KitFile>().init_asset_loader::<KitLoader>().init_resource::<Bench>().add_systems(Startup, setup).add_systems(Update, (open_room, fetch, shape, look).chain());
+        app.init_asset::<KitFile>().init_asset_loader::<KitLoader>().init_resource::<Bench>().add_systems(Startup, setup).add_systems(Update, (open_room, fetch, shape, look).chain().in_set(super::studio::Sitting));
     }
 }
 

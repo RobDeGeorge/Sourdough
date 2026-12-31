@@ -1,0 +1,12 @@
+{
+ "area": "island_cove",
+ "needs": "big_tent",
+ "legs": [
+  {"name": "a crate before the tent", "from": [126.45, 7.9, 220.8], "to": [126.42, 219.6], "expect": "reach", "height": 7.4, "ask": [{"type": "bring", "what": "crate"}], "linger": 1},
+  {"name": "take the crate", "to": [126.62, 220.9], "expect": "reach", "height": 7.4, "look": [126.62, 8.6, 224.0], "grab": true, "crouch": true},
+  {"name": "turn round with it", "to": [126.42, 219.6], "expect": "reach", "height": 7.4, "look": [126.4, 8.0, 214.0], "linger": 0.8},
+  {"name": "carry it in", "to": [126.35, 216.2], "expect": "reach", "height": 0.88, "moves": "Prop_crate2_10", "look": [126.6, 2.0, 211.0], "linger": 0.5},
+  {"name": "upright in the hall with it", "to": [126.7, 213.4], "expect": "reach", "height": 0.88, "look": [126.6, 2.2, 208.0], "crouch": true, "linger": 0.8},
+  {"name": "put it down in the hall", "to": [126.7, 213.2], "expect": "reach", "height": 0.88, "look": [126.6, 1.4, 210.0], "grab": true, "linger": 1}
+ ]
+}
