@@ -1,6 +1,6 @@
-"""python3 capfit.py <who>: the knitted cap drawn down onto the skull. Seen from the middle of the head every point keeps its way round and its row; the rim comes down, and all of it lies CLOSER to the skin (ears left out). -> clothes/<who>-Hat_Beanie.npz, hair/give- and far-<who>.npz"""
+"""python3 capfit.py <who> <folder with real/ and final/>: the knitted cap drawn down onto the skull. Seen from the middle of the head every point keeps its way round and its row; the rim comes down, and all of it lies CLOSER to the skin (ears left out). -> clothes/<who>-Hat_Beanie.npz, hair/give- and far-<who>.npz"""
 import sys,numpy as np
-w=sys.argv[1]; L='/home/kora/mindtide-work/.tmp/jr/light/'; s=np.load(L+f'real/lids/suit-{w}.npz'); c=dict(np.load(L+f'final/clothes/{w}-Hat_Beanie.npz')); X=c['P'].astype(float); F=c['F']
+w=sys.argv[1]; L=sys.argv[2].rstrip('/')+'/'; s=np.load(L+f'real/lids/suit-{w}.npz'); c=dict(np.load(L+f'final/clothes/{w}-Hat_Beanie.npz')); X=c['P'].astype(float); F=c['F']
 S=lambda a,b,v:(lambda t:t*t*(3-2*t))(np.clip((v-a)/(b-a),0,1)); FRONT,SIDE,BACK=1.6315,1.6185,1.5880; CLOSER=.0078 if w=='fisher' else .0055
 P=s['P']; P=P[(P[:,1]>1.57)&~((np.abs(P[:,0])>.0772)&(P[:,1]<1.628))&~((P[:,2]<-.02)&(P[:,1]<1.612))]; top=P[P[:,1]>1.65]; mid=np.array((0,1.61,(top[:,2].min()+top[:,2].max())/2)); Q=P-mid; far=np.linalg.norm(Q,axis=1); U=Q/far[:,None]
 def skull(D,a=.988): return np.concatenate([(lambda k:(k*far[None]).sum(1)/np.maximum(k.sum(1),1e-9))(np.clip(d@U.T-a,0,None)**2) for d in np.array_split(D,40)])
