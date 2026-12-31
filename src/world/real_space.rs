@@ -51,12 +51,73 @@ pub struct Walls<'w, 's> {
     ground: Res<'w, GroundMap>,
     portals: Res<'w, Portals>,
     area: Res<'w, CurrentArea>,
+    furnished: Res<'w, Furnished>,
     sea: Sea<'w>,
 }
 
-/// The walls of a room people live in, with all that stands before them: curtains, beds, shelves, a rug. The rays meet only the
-/// bare walls, and a room of bare walls rings like an empty one.
-const HOME: Stuff = Stuff { name: "wall", swallows: [0.15, 0.22, 0.28], rough: 0.6, lets: [0.30, 0.12, 0.05], skin: 0 };
+/// The bare walls of a room people live in: plaster and boards on laths, a floor of wood, windows.
+const HOME: Stuff = Stuff { name: "wall", swallows: [0.14, 0.09, 0.06], rough: 0.6, lets: [0.30, 0.12, 0.05], skin: 0 };
+/// What stands in a room swallows more than a flat piece of it does in the table: sound goes round it, behind it and into its folds
+/// and shelves. Set so that the front room, furnished as it is, comes to the 0.4 to 0.5 s that furnished living rooms are measured at.
+const STANDS: f32 = 1.5;
+
+/// The walls of each room with all that stands in it: a room with nothing in it rings, one full of beds and books does not (note 141).
+#[derive(Resource, Default)]
+pub struct Furnished(Vec<Stuff>);
+
+/// How much of the sound a square metre of what stands there swallows, for the three pitches; from the tables, rounded.
+fn swallows(paint: &str, name: &str) -> [f32; 3] {
+    let has = |words: &[&str]| words.iter().any(|w| name.to_lowercase().contains(w));
+    if stuff(paint, "") == Stuff::CLOTH {
+        // Beds, armchairs, rugs, blankets, coats: thicker than a curtain.
+        [0.45, 0.75, 0.75]
+    } else if has(&["book", "library"]) {
+        [0.25, 0.35, 0.35]
+    } else if ["Stone", "Glaze", "Iron", "Brass", "Tin", "Glass", "Mirror", "Slate", "Soot"].iter().any(|w| paint.contains(w)) {
+        [0.02, 0.03, 0.04]
+    } else {
+        // Thin boards, hollow behind.
+        [0.15, 0.10, 0.08]
+    }
+}
+
+/// A room of so many square metres of bare wall, with things in it that swallow as much as so many square metres of open window.
+fn furnished(walls: f32, things: [f32; 3]) -> Stuff {
+    let swallows = std::array::from_fn(|b| (HOME.swallows[b] + STANDS * things[b] / walls.max(1.0)).min(0.9));
+    Stuff { swallows, ..HOME }
+}
+
+/// Once, as the area begins, before `merge` puts all of one paint together.
+pub fn furnish(
+    area: Res<CurrentArea>,
+    things: Query<(&ChildOf, &Mesh3d, &GlobalTransform, Option<&GltfMaterialName>)>,
+    names: Query<&Name>,
+    meshes: Res<Assets<Mesh>>,
+    mut furnished_as: ResMut<Furnished>,
+) {
+    furnished_as.0.clear();
+    let Some(house) = &area.def.house else { return };
+    let mut sums = vec![[0.0f32; 3]; house.rooms.len()];
+    for (object, mesh, at, paint) in &things {
+        let name = names.get(object.parent()).map_or("", |n| n.as_str());
+        // The house itself is the bare walls.
+        if !name.starts_with("House_") || ["_Room", "House_Wa", "House_Roof", "House_Boards", "House_Slates", "House_Sashes", "House_Panes", "_Trim", "House_Beams", "House_Door"].iter().any(|w| name.contains(w)) {
+            continue;
+        }
+        let Some(mesh) = meshes.get(&mesh.0).filter(|m| m.asset_usage.contains(bevy::asset::RenderAssetUsages::MAIN_WORLD)) else { continue };
+        let Ok(triangles) = mesh.triangles() else { continue };
+        let much = swallows(paint.map_or("", |p| p.0.as_str()), name);
+        for t in triangles {
+            let [a, b, c] = t.vertices.map(|v| at.transform_point(v));
+            if let Some(sum) = house.room_at((a + b + c) / 3.0).and_then(|room| sums.get_mut(room)) {
+                let size = (b - a).cross(c - a).length() * 0.5;
+                sum.iter_mut().zip(much).for_each(|(s, m)| *s += size * m);
+            }
+        }
+    }
+    furnished_as.0 = sums.iter().enumerate().map(|(room, things)| furnished(house.walls_of(room), *things)).collect();
+    info!("rooms swallow, low middle high: {:?}", furnished_as.0.iter().map(|s| s.swallows).collect::<Vec<_>>());
+}
 
 /// All of the ship is one skin.
 pub(super) const SHIP: u32 = 1;
@@ -105,7 +166,7 @@ impl Walls<'_, '_> {
         let known = stuff(paint, own);
         let known = if known == Stuff::ROCK { stuff("", over) } else { known };
         // A wall is met on its face: a hand's breadth into the room says which room it is. The tower is bare stone.
-        let lived_in = |at: Vec3| self.area.room_at(at).is_some_and(|room| room != super::indoors::TOWER);
+        let lived_in = |at: Vec3| self.area.room_at(at).filter(|room| *room != super::indoors::TOWER);
         // One hears a little through the house's walls and roof, which throw back as much as they did; the tower's are a metre of stone.
         let house = ["House_Walls", "House_Roof", "Slates_House"].iter().any(|n| own.starts_with(n) || over.starts_with(n));
         let known = if house { Stuff { lets: HOME.lets, ..known } } else { known };
@@ -113,7 +174,10 @@ impl Walls<'_, '_> {
         if own.starts_with("Ship_") || over.starts_with("Ship_") {
             return Stuff { skin: SHIP, ..known };
         }
-        if known != Stuff::GLASS && lived_in(at + before * 0.1) { HOME } else { known }
+        match lived_in(at + before * 0.1).filter(|_| known != Stuff::GLASS) {
+            Some(room) => self.furnished.0.get(room).copied().unwrap_or(HOME),
+            None => known,
+        }
     }
 }
 
@@ -207,6 +271,8 @@ impl Plugin for RealSpacePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Space { tracer: Tracer::new(17), once: Vec::new(), next: ONCES, wait: 0.0, was: false, dear: 0.007, cost: (0.0, 0, 0) })
             .init_resource::<Lasting>()
+            .init_resource::<Furnished>()
+            .add_systems(Update, furnish.before(super::merge::merge).run_if(in_state(AppState::Playing).and(resource_changed::<State<AppState>>)))
             .add_message::<Sounded>()
             .add_systems(OnEnter(AppState::Building), |mut space: ResMut<Space>, mut lasting: ResMut<Lasting>| {
                 space.tracer.forget();
@@ -300,6 +366,42 @@ fn follow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Note 141: a box as large as the front room, with the ear in it.
+    fn rings(walls: Stuff) -> nature_sound::rays::Room {
+        let size = [7.2f32, 2.6, 8.8];
+        let world = move |from: [f32; 3], way: [f32; 3], _: f32| {
+            let (mut far, mut normal) = (f32::MAX, [0.0; 3]);
+            for i in 0..3 {
+                let to = if way[i] > 0.0 { size[i] - from[i] } else { -from[i] } / way[i];
+                if way[i].abs() > 1e-6 && to < far {
+                    (far, normal) = (to, [0.0; 3]);
+                    normal[i] = -way[i].signum();
+                }
+            }
+            Some(Hit { distance: far.max(0.0), normal, material: walls, onward: None })
+        };
+        let mut tracer = Tracer::new(3);
+        (0..600).for_each(|_| tracer.listen(&world, [3.0, 1.6, 4.0], &[], 110, 1.0 / 60.0));
+        tracer.room()
+    }
+
+    /// What stands in the front room, in square metres: 20.7 of cloth, 14 of books, 100 of boards, 50 of stone, glaze and iron.
+    #[test]
+    fn a_furnished_room_is_soon_silent_and_an_empty_one_rings() {
+        let house = crate::area::HouseDef { middle: [0.0; 2], turn: 0.0, size: [13.4, 9.0], floor: 6.8, ceiling: 9.4, rooms: vec![[0.05, 7.26, 0.1, 8.9]], chimney: None, tower: None };
+        let walls = house.walls_of(0);
+        assert!((walls - 210.0).abs() < 5.0, "{walls}");
+        let mut things = [0.0; 3];
+        for (area, paint, name) in [(20.7, "Indoor_Cloth", "House_mara_chair"), (14.0, "Indoor_Paint", "House_bookcase"), (100.0, "Indoor_Paint", "House_table"), (50.0, "Indoor_Stone", "House_hearth")] {
+            things.iter_mut().zip(swallows(paint, name)).for_each(|(t, s)| *t += area * s);
+        }
+        let (full, empty) = (rings(furnished(walls, things)), rings(furnished(walls, [0.0; 3])));
+        println!("furnished {full:?}\nempty {empty:?}\nbefore {:?}", rings(Stuff { swallows: [0.15, 0.22, 0.28], ..HOME }));
+        assert!((0.32..0.52).contains(&full.decay[1]) && full.decay[2] < 0.52 && full.decay[0] < 0.6, "{full:?}");
+        assert!(empty.decay[1] > 0.9, "{empty:?}");
+        assert!(full.level[1] < 0.7 * empty.level[1]);
+    }
 
     #[test]
     fn what_a_wall_is_made_of() {
