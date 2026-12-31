@@ -10,7 +10,6 @@ use crate::area::CurrentArea;
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::ToUi;
 use crate::player::{MoveMode, PlayerCamera, PlayerIntent};
-use crate::state::AppState;
 use crate::switches::{Switch, switched_on};
 use crate::world::hearing::happens;
 use crate::world::in_hand;
@@ -38,7 +37,7 @@ struct Lever {
 struct Eye([Handle<StandardMaterial>; 3]);
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(Update, (put_up, pull.after(crate::world::seats::Choosing).before(Noticing), swing).chain().run_if(in_state(AppState::Playing)).run_if(switched_on("robots_shoot")));
+    app.add_systems(Update, (put_up, pull.after(crate::world::seats::Choosing).before(Noticing), swing).chain().in_set(crate::state::Playing).run_if(switched_on("robots_shoot")));
 }
 
 /// A band of slants: how long and high, and how far from the middle; and how high the lamp is.
