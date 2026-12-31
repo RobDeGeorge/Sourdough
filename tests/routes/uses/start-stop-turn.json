@@ -1,0 +1,67 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "walk and stop",
+   "from": [
+    -1.5,
+    1.6,
+    1.5
+   ],
+   "to": [
+    4.0,
+    6.5
+   ],
+   "expect": "reach",
+   "linger": 1.5
+  },
+  {
+   "name": "run and stop",
+   "to": [
+    -1.5,
+    1.5
+   ],
+   "expect": "reach",
+   "sprint": [],
+   "linger": 1.5
+  },
+  {
+   "name": "turn on the spot",
+   "to": [
+    -1.4,
+    1.7
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "look": [
+      0,
+      0
+     ],
+     "seconds": 1.5
+    },
+    {
+     "look": [
+      60,
+      0
+     ],
+     "seconds": 1.5
+    },
+    {
+     "look": [
+      150,
+      0
+     ],
+     "seconds": 1.5
+    },
+    {
+     "look": [
+      330,
+      0
+     ],
+     "seconds": 2.0
+    }
+   ]
+  }
+ ]
+}
