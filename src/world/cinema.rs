@@ -62,6 +62,11 @@ pub(super) fn mouth(at: Vec2) -> bool {
 const PASSAGE: (Vec3, Vec3) = (Vec3::new(-1.0, -0.5, -7.4), Vec3::new(1.0, 2.7, 0.35));
 const HALL: (Vec3, Vec3) = (Vec3::new(-1.2, -1.0, -20.2), Vec3::new(15.2, 5.6, -6.9));
 
+/// Whether that, in the model's own metres, is in the hall and not in the passage, which is bare rock.
+pub(super) fn in_hall(at: Vec3) -> bool {
+    within(HALL, at) && at.z < PASSAGE.0.z
+}
+
 fn within(room: (Vec3, Vec3), at: Vec3) -> bool {
     at.cmpge(room.0).all() && at.cmple(room.1).all()
 }

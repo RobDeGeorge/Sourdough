@@ -52,6 +52,7 @@ pub struct Walls<'w, 's> {
     paints: Query<'w, 's, &'static GltfMaterialName>,
     names: Query<'w, 's, &'static Name>,
     parents: Query<'w, 's, &'static ChildOf>,
+    places: Query<'w, 's, &'static GlobalTransform>,
     me: Query<'w, 's, Entity, With<Player>>,
     ground: Res<'w, GroundMap>,
     portals: Res<'w, Portals>,
@@ -62,6 +63,10 @@ pub struct Walls<'w, 's> {
 
 /// The bare walls of a room people live in: plaster and boards on laths, a floor of wood, windows.
 const HOME: Stuff = Stuff { name: "wall", swallows: [0.14, 0.09, 0.06], rough: 0.6, lets: [0.30, 0.12, 0.05], skin: 0 };
+/// The cinema's hall, all of its faces as one, for it stands in the world as one body (`Cinema_Solid`). From the tables, for 250, 1000 and
+/// 4000 Hz: 45 m² of velvet seats 0.66 0.88 0.70, 170 of heavy carpet 0.06 0.37 0.65, 130 of velvet curtain in folds 0.35 0.72 0.65, 200 of
+/// lined wall 0.25 0.55 0.55, the rest hard; the areas are rough. Rather dead, as such halls are: about half a second.
+const HALL: Stuff = Stuff { name: "hall", swallows: [0.20, 0.40, 0.46], rough: 0.7, lets: [0.0; 3], skin: 0 };
 /// What stands in a room swallows more than a flat piece of it does in the table: sound goes round it, behind it and into its folds
 /// and shelves. Set so that the front room, furnished as it is, comes to the 0.4 to 0.5 s that furnished living rooms are measured at.
 const STANDS: f32 = 1.5;
@@ -155,6 +160,8 @@ fn stuff(paint: &str, name: &str) -> Stuff {
 #[derive(Clone, Copy, Debug)]
 struct Made {
     ground: bool,
+    /// The cinema, passage and hall in one, and what it hangs from.
+    cinema: Option<Entity>,
     of: Stuff,
 }
 
@@ -166,7 +173,7 @@ fn made(paint: &str, own: &str, over: &str) -> Made {
     let known = if house { Stuff { lets: HOME.lets, ..known } } else { known };
     // She is solid in a dozen full bodies that reach into one another: one skin all the same.
     let ship = own.starts_with("Ship_") || over.starts_with("Ship_");
-    Made { ground: own == "Ground" || over == "Ground" || paint == "Land", of: if ship { Stuff { skin: SHIP, ..known } } else { known } }
+    Made { cinema: None, ground: own == "Ground" || over == "Ground" || paint == "Land", of: if ship { Stuff { skin: SHIP, ..known } } else { known } }
 }
 
 impl Walls<'_, '_> {
@@ -174,7 +181,8 @@ impl Walls<'_, '_> {
         let paint = self.paints.get(thing).map_or("", |p| p.0.as_str());
         let own = self.names.get(thing).map_or("", |n| n.as_str());
         let over = self.parents.get(thing).ok().and_then(|p| self.names.get(p.parent()).ok()).map_or("", |n| n.as_str());
-        made(paint, own, over)
+        let cinema = (own == "Cinema_Solid").then(|| self.parents.get(thing).ok().map(|p| p.parent())).flatten();
+        Made { cinema, ..made(paint, own, over) }
     }
 
     fn made_of(&self, thing: Made, at: Vec3, before: Vec3) -> Stuff {
@@ -189,6 +197,10 @@ impl Walls<'_, '_> {
             } else {
                 Stuff::EARTH
             };
+        }
+        if let Some(place) = thing.cinema.and_then(|whole| self.places.get(whole).ok()) {
+            let at = place.affine().inverse().transform_point3(at + before * 0.1);
+            return if super::cinema::in_hall(at) { HALL } else { Stuff::ROCK };
         }
         if thing.of.skin == SHIP || thing.of == Stuff::GLASS {
             return thing.of;
@@ -429,7 +441,18 @@ mod tests {
 
     /// Note 141: a box as large as the front room, with the ear in it.
     fn rings(walls: Stuff) -> nature_sound::rays::Room {
-        let size = [7.2f32, 2.6, 8.8];
+        rings_in([7.2, 2.6, 8.8], walls)
+    }
+
+    #[test]
+    fn the_cinema_is_dead_and_its_passage_is_not() {
+        let (hall, bare) = (rings_in([16.4, 6.6, 13.3], HALL), rings_in([16.4, 6.6, 13.3], Stuff::ROCK));
+        println!("cinema {hall:?}\nif it were rock {bare:?}");
+        assert!((0.35..0.70).contains(&hall.decay[1]) && hall.decay[0] < 1.3 && hall.decay[2] < 0.70, "{hall:?}");
+        assert!(bare.decay[1] > 2.0, "{bare:?}");
+    }
+
+    fn rings_in(size: [f32; 3], walls: Stuff) -> nature_sound::rays::Room {
         let world = move |from: [f32; 3], way: [f32; 3], _: f32| {
             let (mut far, mut normal) = (f32::MAX, [0.0; 3]);
             for i in 0..3 {
