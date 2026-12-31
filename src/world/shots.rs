@@ -548,7 +548,7 @@ fn rough(p: Vec2) -> f32 {
 }
 
 /// The same, coarse and fine together.
-fn ragged(p: Vec2) -> f32 {
+pub(super) fn ragged(p: Vec2) -> f32 {
     rough(p) * 0.55 + rough(p * 2.1 + 17.0) * 0.30 + rough(p * 4.3 + 5.0) * 0.15
 }
 
