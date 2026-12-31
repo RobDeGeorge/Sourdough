@@ -14,6 +14,7 @@ use super::layers::Layer;
 use super::origin::{Origin, Shifted};
 use super::painted::{Kind, Painted};
 use super::tiles::{Firm, Land, Plan, Raw};
+use super::water::Sea;
 use super::{Burst, Dust, rifle, seats, ship};
 use crate::area::{CurrentArea, InArea};
 use crate::feel::Feel;
@@ -26,9 +27,10 @@ use crate::player::{CameraSystems, EYE_HEIGHT, MoveMode, MoveSystems, Outlook, P
 use crate::state::AppState;
 use crate::switches::Switches;
 
-/// x and z on the hill, and what it looks towards at first: the lighthouse and the sea.
+/// x and z on the hill, and what it looks towards at first: inland, where one comes down on land with any powder, up to 238 m off.
+/// Whoever wants the sea or the lighthouse turns it.
 const HERE: Vec2 = Vec2::new(-60.8, 145.6);
-const AHEAD: Vec2 = Vec2::new(8.55, -8.0);
+const AHEAD: Vec2 = Vec2::new(0.97, -0.26);
 /// The barrel turns about a point so high; it reaches so far ahead of that, and so far back.
 const HIGH: f32 = 1.5;
 const LONG: f32 = 2.3;
@@ -400,10 +402,10 @@ fn shot(i: u32) -> (Vec2, f32) {
 
 fn trials(
     mut commands: Commands,
-    (time, feel, firm): (Res<Time>, Res<Feel>, Firm),
+    (time, feel, firm, water): (Res<Time>, Res<Feel>, Firm, Sea),
     mut asked: MessageReader<ToGame>,
     mut trials: ResMut<Trials>,
-    player: Single<(Entity, &Player, &mut Motion, &MoveMode, &Swim)>,
+    player: Single<(Entity, &Player, &mut Motion, &MoveMode, &mut Swim)>,
     mut cannons: Query<&mut Cannon>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -420,7 +422,7 @@ fn trials(
         ui.write(ToUi::Answer { text: "There is no cannon here.".into(), ok: false });
         return;
     };
-    let (me, player, mut motion, mode, swim) = player.into_inner();
+    let (me, player, mut motion, mode, mut swim) = player.into_inner();
     let (dt, now) = (time.delta_secs(), time.elapsed_secs());
     let Some((t, down, began)) = trials.flies else {
         match (cannon.does, mode) {
@@ -428,6 +430,8 @@ fn trials(
             (Does::Waits, MoveMode::Walk) => {
                 let (aims, powder) = shot(trials.gone);
                 *motion = flies(&Cannon { aims, ..*cannon }, powder, feel.get("cannon.speed", SPEEDS[1]));
+                // Whoever still swam from the shot before would sink through the air like a feather, and never fly.
+                *swim = Swim::No;
                 commands.entity(me).insert(Soft);
             }
             _ => return,
@@ -446,13 +450,15 @@ fn trials(
     let feet = motion.feet();
     // The land's own data say where its top is, unless a place there brought its own ground.
     let under = firm.tiled(feet) && !firm.in_cellar(feet) && !firm.cut(feet) && firm.drawn(feet).is_some_and(|top| feet.y < top - 0.7);
-    let wrong = if down < 0.5 { Some("never came down") } else if player.caught > began { Some("went through the ground and was lifted out") } else if under { Some("is under the ground") } else { None };
+    let swims = *swim != Swim::No;
+    let wet = water.surface(motion.pos).is_some_and(|top| feet.y < top - 0.3);
+    let wrong = if down < 0.5 { Some("never came down") } else if player.caught > began { Some("went through the ground and was lifted out") } else if under { Some("is under the ground") } else if swims && !wet { Some("swims where no water is") } else { None };
     if let Some(wrong) = wrong {
         let text = format!("shot {} ({:.0} degrees round, {:.0} up, powder {powder:.1}) {wrong}, at {feet:.1}", trials.gone, aims.x.to_degrees() % 360.0, aims.y.to_degrees());
         warn!("{text}");
         trials.bad.push(text);
     }
-    trials.swam += (*swim != Swim::No) as u32;
+    trials.swam += swims as u32;
     trials.far = trials.far.max(feet.xz().distance(cannon.at.xz()));
     trials.flies = None;
     if trials.gone >= trials.many {
