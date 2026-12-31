@@ -38,6 +38,11 @@ const SIDE: usize = 32;
 const RAYS: usize = 110;
 const FAR: f32 = 160.0;
 const AIR: f32 = 340.0;
+/// A wave of thunder comes from outside the world: it has no map of what it cannot reach, and no wall holds it up.
+const THUNDER: u32 = u32::MAX;
+/// How far past one it goes on, in metres: over the whole island. And so many of them at once.
+const SWEEPS: f32 = 420.0;
+const ROLLS: usize = 3;
 /// Shown so many times slower than it is, if nobody says otherwise: at its own speed it is everywhere at once.
 pub const SLOW: f32 = 10.0;
 
@@ -220,7 +225,7 @@ impl Sight {
     fn sounds(&mut self, at: Vec3, loud: f32, time: f32, echo: f32) {
         if self.waves.len() >= WAVES {
             // The one that has the least left to show goes.
-            let least = |w: &(Wave, u32)| w.0.how.x * (-(time - w.0.at.w).max(0.0)).exp();
+            let least = |w: &(Wave, u32)| if w.1 == THUNDER { f32::MAX } else { w.0.how.x * (-(time - w.0.at.w).max(0.0)).exp() };
             let Some(i) = (0..self.waves.len()).min_by(|a, b| least(&self.waves[*a]).total_cmp(&least(&self.waves[*b]))) else { return };
             self.waves.remove(i);
         }
@@ -229,6 +234,28 @@ impl Sight {
             self.maps[map].waits.push((loud, time));
         }
         self.waves.push_back((Wave { at: at.extend(time), how: Vec4::new(loud, reach(loud), map as f32, echo) }, map as u32));
+    }
+
+    /// One great wave over the whole island (note 133). It is shown slower than sound is, as they all are, and set out so long ago that it
+    /// passes one's eyes just when the thunder is heard.
+    fn thunders(&mut self, at: Vec3, far: f32, time: f32) {
+        while self.waves.iter().filter(|w| w.1 == THUNDER).count() >= ROLLS {
+            let oldest = self.waves.iter().position(|w| w.1 == THUNDER);
+            oldest.map(|i| self.waves.remove(i));
+        }
+        if self.waves.len() >= WAVES {
+            self.waves.pop_front();
+        }
+        let out = time + far / AIR - far * self.slow / AIR;
+        let loud = (1.25 / (1.0 + far / 2500.0)).max(0.35);
+        // It hardly grows weaker on its way across.
+        self.waves.push_back((Wave { at: at.extend(out), how: Vec4::new(loud, 3.0 * (far + SWEEPS), -1.0, 0.0) }, THUNDER));
+    }
+
+    /// Whether there is still something to see of it.
+    fn goes_on(&self, (wave, map): &(Wave, u32), time: f32) -> bool {
+        let far = if *map == THUNDER { wave.how.y / 3.0 } else { wave.how.y };
+        time - wave.at.w < far * self.slow / AIR + if wave.how.x > 0.55 { 6.0 } else { 3.2 }
     }
 
     /// The walls that answer loudest, no two on the same side: where, after how many metres, how much of it.
@@ -264,10 +291,11 @@ fn go_on(
     (rain, brooks): (Query<&Rain>, Query<(&super::brook::Voice, &Transform), Without<PlayerCamera>>),
     mut sight: ResMut<Sight>,
     mut heard: ResMut<Heard>,
-    mut sounds: MessageReader<Sounded>,
+    (mut sounds, mut said): (MessageReader<Sounded>, MessageReader<ToUi>),
 ) {
     if !sight.on && sight.shown == 0.0 {
         sounds.clear();
+        said.clear();
         return;
     }
     let began = std::time::Instant::now();
@@ -284,6 +312,14 @@ fn go_on(
             _ => (0.3, 0.12 + 0.6 * s.loud),
         };
         sight.sounds(s.at + Vec3::Y * up, loud, t, 0.0);
+    }
+    for s in said.read() {
+        if let ToUi::Thunder { top, foot, .. } = s {
+            // The nearest of it is heard first.
+            let (top, way) = (Vec3::from(*top), Vec3::from(*foot) - Vec3::from(*top));
+            let near = top + way * (-top.dot(way) / way.length_squared().max(1.0)).clamp(0.0, 1.0);
+            sight.thunders(eye.translation + near, near.length(), t);
+        }
     }
     // The fire crackles.
     sight.fire -= time.delta_secs();
@@ -339,7 +375,8 @@ fn go_on(
     for (at, loud, when) in new {
         sight.sounds(at, loud, when, 1.0);
     }
-    sight.waves.retain(|(w, _)| t - w.at.w < w.how.y / speed + if w.how.x > 0.55 { 6.0 } else { 3.2 });
+    let waves = std::mem::take(&mut sight.waves);
+    sight.waves = waves.into_iter().filter(|w| sight.goes_on(w, t)).collect();
 
     let told = &mut heard.told;
     told.eye = eye.translation.extend(t);
@@ -499,7 +536,7 @@ mod tests {
         let mut app = App::new();
         app.add_message::<ToGame>().add_message::<ToUi>().init_resource::<Time<Real>>().insert_resource(Switches::with(&["sound_see"])).init_resource::<Sight>().add_systems(Update, asked);
         let camera = app.world_mut().spawn(PlayerCamera::default()).id();
-        let mut say = |app: &mut App, how: Option<SoundView>, pictures: u32| {
+        let say = |app: &mut App, how: Option<SoundView>, pictures: u32| {
             how.map(|h| app.world_mut().write_message(ToGame::Sound(h)));
             for _ in 0..pictures {
                 app.world_mut().resource_mut::<Time<Real>>().advance_by(std::time::Duration::from_millis(10));
@@ -527,6 +564,26 @@ mod tests {
         assert!(Sight::echoes(&map).is_empty());
         map.met.extend((0..SIDE * SIDE).filter(|c| way_of(*c).x.abs() > 0.9).map(|c| (c, 0.9, Vec3::X * -way_of(c).x.signum())));
         assert_eq!(Sight::echoes(&map).len(), 2);
+    }
+
+    #[test]
+    fn thunder_passes_when_it_is_heard_and_nothing_drives_it_out() {
+        let mut sight = Sight { on: true, slow: 10.0, ..default() };
+        sight.thunders(Vec3::new(0.0, 0.0, -1000.0), 1000.0, 50.0);
+        let wave = sight.waves[0];
+        assert_eq!(wave.0.how.z, -1.0, "no map");
+        // Where it is when the thunder is heard, and that it is still there when it has crossed the island.
+        let (heard, speed) = (50.0 + 1000.0 / AIR, AIR / sight.slow);
+        assert!(((heard - wave.0.at.w) * speed - 1000.0).abs() < 1.0);
+        assert!(sight.goes_on(&wave, heard + SWEEPS / speed) && !sight.goes_on(&wave, heard + SWEEPS / speed + 7.0));
+        for i in 0..100 {
+            sight.sounds(Vec3::X * i as f32, 0.5, 51.0, 0.0);
+        }
+        assert!(sight.waves.iter().any(|w| w.1 == THUNDER) && sight.waves.len() <= WAVES);
+        for _ in 0..9 {
+            sight.thunders(Vec3::ZERO, 300.0, 52.0);
+        }
+        assert_eq!(sight.waves.iter().filter(|w| w.1 == THUNDER).count(), ROLLS);
     }
 
     #[test]
