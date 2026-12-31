@@ -308,18 +308,28 @@ mod tests {
         assert!(right(&air) && air.lamps[free].w == 0.0);
     }
 
-    /// The great lamp is left out below a height; nothing below that may be lit by it.
+    /// The great lamp is left out below a height; no way its light goes may end below that.
     #[test]
     fn the_great_lamp_lights_nothing_down_there() {
-        let read = |name: &str| std::fs::read_to_string(format!("{}/assets/areas/island_cove/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
-        let layout: crate::area::Layout = serde_json::from_str(&read("layout.json")).unwrap();
         let mut area = cove();
-        area.layout = layout;
-        let high = high_up(&area);
-        let (bits, height) = (high.z, f32::from_bits(high.w));
-        println!("lamps {bits:b} light nothing below {height:.1} m");
-        assert_eq!(bits, 1, "one lighthouse");
-        assert!((7.5..25.0).contains(&height), "the ground at the camp fire is at 3 to 6 m, and {height} m is where its light ends");
+        let sure = |area: &CurrentArea| {
+            let high = high_up(area);
+            let (bits, height) = (high.z, f32::from_bits(high.w));
+            assert_eq!(bits, 1, "one lighthouse");
+            let (top, table) = (area.layout.beacons[0].pos[1], area.layout.reach_of(0));
+            let ends = table.iter().enumerate().map(|(k, far)| top + crate::area::direction(k).y * far.min(crate::area::BEACON_REACH));
+            let lowest = ends.fold(f32::MAX, f32::min);
+            println!("the great lamp's light ends at {lowest:.1} m, it is asked for from {height:.1} m up");
+            assert!(height < lowest, "{height} {lowest}");
+            height
+        };
+        sure(&area);
+        // The island is made land and not in git.
+        let file = format!("{}/assets/areas/island_cove/layout.json", env!("CARGO_MANIFEST_DIR"));
+        let Ok(island) = std::fs::read_to_string(file) else { return println!("the island is not here: left out") };
+        area.layout = serde_json::from_str(&island).unwrap();
+        let height = sure(&area);
+        assert!(height > 7.5, "the ground at the camp fire is at 3 to 6 m, and its light is asked for from {height} m up");
     }
 
     /// Whatever a lamp or a window can light must be in the squares, or its light would end along a straight line.

@@ -309,22 +309,23 @@ impl Shell {
 }
 
 impl Layout {
-    /// How far down the light of each lamp gets, in metres below it, before something stands in it or it ends as a beacon's does;
-    /// the first are the beacons.
-    /// With what `reaches` in painted.wesl allows: on slanted ground a quarter of the way more, and the next direction's light.
+    /// How far the light of a lamp gets in each `direction`, in metres; the first lamps are the beacons.
+    pub fn reach_of(&self, lamp: usize) -> Vec<f32> {
+        let bytes = unpack_base64(&self.reach);
+        let its = bytes.chunks_exact(LAMP_SIDE * LAMP_SIDE * 2).nth(lamp).unwrap_or_default();
+        its.chunks_exact(2).map(|two| u16::from_be_bytes([two[0], two[1]]) as f32 / 65535.0 * FARTHEST).collect()
+    }
+
+    /// How far down the light of each beacon gets, in metres below it, before something stands in it or it ends. With what
+    /// `reaches` in painted.wesl allows: on slanted ground a quarter of the way more, and the next direction's light.
     pub fn lowest(&self) -> &[f32] {
         self.lowest.get_or_init(|| {
-            let bytes = unpack_base64(&self.reach);
-            let each = bytes.chunks_exact(LAMP_SIDE * LAMP_SIDE * 2);
-            each.map(|lamp| {
-                let ways = lamp.chunks_exact(2).enumerate();
-                let deep = ways.map(|(k, two)| {
-                    let far = u16::from_be_bytes([two[0], two[1]]) as f32 / 65535.0 * FARTHEST * 1.3 + 0.2;
-                    far.min(BEACON_REACH) * (0.05 - direction(k).y)
-                });
-                deep.fold(0.0, f32::max)
-            })
-            .collect()
+            let deep = |lamp| {
+                let ways = self.reach_of(lamp).into_iter().enumerate();
+                ways.map(|(k, far)| (far * 1.3 + 0.2).min(BEACON_REACH) * (0.05 - direction(k).y)).fold(0.0, f32::max)
+            };
+            // Without the table nothing is known: then it may get anywhere.
+            (0..self.beacons.len()).map(|lamp| if self.reach.is_empty() { f32::MAX } else { deep(lamp) }).collect()
         })
     }
 
