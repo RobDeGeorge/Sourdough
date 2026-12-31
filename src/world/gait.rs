@@ -50,6 +50,14 @@ const LEAPT: f32 = 2.5;
 /// How far head and chest turn before the feet follow.
 const NECK_TURNS: f32 = 0.80;
 
+/// How far the heel is up for whoever goes backwards, as in `Foot::heel`: the toes come down first, and the heel leaves last.
+/// `t` is how much of the time on the ground is over, or of that in the air.
+fn backing(on_ground: bool, t: f32) -> f32 {
+    const LANDS: f32 = 0.32;
+    const LEAVES: f32 = -0.20;
+    if on_ground { LANDS * (1.0 - smooth(0.0, 0.30, t)) + LEAVES * smooth(0.70, 1.0, t) } else { LEAVES * (1.0 - smooth(0.0, 0.35, t)) + LANDS * smooth(0.50, 1.0, t) }
+}
+
 /// Where an ankle comes to, ahead and up, when its foot is tipped by so much: heel up about the ball, toes up about the heel.
 fn tipped(heel: f32, rest: &Places) -> (f32, f32) {
     let (ankle, toe) = (rest[LEGS[0][4]], rest[LEGS[0][5]]);
@@ -455,7 +463,8 @@ impl Gait {
                     }
                     let through = round / share;
                     let lands = -0.30 * (1.0 - smooth(0.0, 0.22, through)) * smooth(4.6, 2.0, self.speed);
-                    foot.heel = lands + smooth(0.52, 1.0, through) * (0.45 + 0.05 * self.speed).min(0.85) * (1.0 - 0.6 * self.low);
+                    let plain = lands + smooth(0.52, 1.0, through) * (0.45 + 0.05 * self.speed).min(0.85) * (1.0 - 0.6 * self.low);
+                    foot.heel = plain + (backing(true, through) - plain) * (1.0 - self.ahead);
                     if real {
                         let heel = strides::foot(round, share, pace).0 * (1.0 - 0.6 * self.low);
                         if sets_off {
@@ -483,6 +492,7 @@ impl Gait {
                     // The toes hang behind, and come up before it is set down.
                     let off = (0.45 + 0.05 * self.speed).min(0.85) * (1.0 - 0.6 * self.low);
                     let plain = off * (1.0 - smooth(0.25, 0.75, t)) - 0.30 * smooth(0.65, 1.0, t) * smooth(4.6, 2.0, self.speed);
+                    let plain = plain + (backing(false, t) - plain) * (1.0 - self.ahead);
                     let heel = if real { heel * (1.0 - 0.6 * self.low) } else { plain };
                     if lifted {
                         // From one way of going to the other the heel has another height: what is between them fades.
@@ -990,6 +1000,22 @@ pub(super) mod tests {
                 }
                 assert!(!heel_first || one.iter().skip(2).collect::<Vec<_>>().windows(2).all(|w| w[0].1 != w[1].1 && w[0].0 < w[1].0), "{one:?}");
             }
+        }
+    }
+
+    #[test]
+    fn whoever_goes_backwards_comes_down_on_the_toes() {
+        let (mut came, mut n) = ([vec![], vec![]], 0);
+        goes_so(true, -1.6, false, &level, &mut |gait, _, _| {
+            n += 1;
+            for leg in 0..2 {
+                came[leg].extend((0..2).filter(|part| gait.touched[leg][*part].is_some()).map(|part| (n, part)));
+            }
+        });
+        for one in &came {
+            // Heel and toe by turns, and from toe to heel it is a moment, from heel to the next toe a whole step.
+            let toes: Vec<_> = one.windows(2).filter(|w| w[0].1 == 1).map(|w| (w[1].1, w[1].0 - w[0].0)).collect();
+            assert!(toes.len() > 4 && toes.iter().all(|(part, later)| *part == 0 && *later < 15), "{one:?}");
         }
     }
 
