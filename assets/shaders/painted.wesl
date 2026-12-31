@@ -49,6 +49,7 @@ struct Surface {
 // --- Trunks of the far woods. Change a number, reload the page: this file is not compiled in.
 const FAR_BARK_PLATES: f32 = 0.75;  // how strongly plates of bark stand out
 const FAR_BARK_SHADE: f32 = 0.58;   // light in the deepest dapples of the crown; 1 is none
+const FAR_REDWOOD: vec3<f32> = vec3<f32>(1.04, 0.96, 0.94); // a redwood's trunk from afar, against the colour it was given
 const FAR_NEEDLES: f32 = 0.75;      // how strongly tufts stand out in their crowns
 const HALL_LIGHT: vec3<f32> = vec3<f32>(0.46, 0.50, 0.52); // the same on what stands in its hall: the middle of all that is kept in those colours
 const LAB_LIGHT: f32 = 3.0;           // the light kept in the laboratory's vertex colours: what Blender's 1 is here (src/world/lab.rs)
@@ -1894,7 +1895,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             @if(!VERTEX_UVS_A && VERTEX_COLORS) {
                 // The far woods are one mesh, needles and trunks, and only wood is red
                 // (`woods_mesh` in blender/make_land.py). Plates of bark, and the crown's dapples.
-                if in.color.r > in.color.g * 1.25 {
+                if in.color.r > in.color.g * 2.07 && in.color.r < in.color.g * 3.0 {
+                    // Redwoods, the only wood so red (`far_bark` in blender/tree_kinds/redwood.json): strands that run up the
+                    // trunk, and as red as `redwood` is on the whole.
+                    let strand = noise2(vec2<f32>((p.x + p.z) * 2.2, p.y * 0.22));
+                    pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * FAR_REDWOOD * (1.0 + strand * 0.38), 1.0);
+                } else if in.color.r > in.color.g * 1.25 {
                     let q = vec2<f32>((p.x + p.z) * 7.0, p.y * 2.6);
                     let plate = noise2(q + noise2(q * 0.6) * 0.8);
                     let dapple = smoothstep(-0.25, 0.35, noise2(vec2<f32>(p.x - p.z, p.y * 0.8) * 0.9 + 4.0));
