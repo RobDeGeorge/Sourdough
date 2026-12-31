@@ -8,6 +8,7 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
+use super::super::contact::Treads;
 use super::super::hearing::happens;
 use super::{Belongs, CHEST, HIPS, Hold, LEGS, MANY, Robot};
 use crate::messages::ToUi;
@@ -33,6 +34,8 @@ const LOW: f32 = 0.035;
 const PLATE: (f32, f32) = (0.50, 0.010);
 /// Nearer than this to anything it does not go.
 pub(super) const ROOM: f32 = 0.55;
+/// From so near its feet darken the floor under them; in the bay the iron does.
+const TREADS: f32 = 12.0;
 /// Under the ankle, in the model: how high it is, and how far before and behind it the foot turns over its edge.
 const ANKLE: f32 = 0.105;
 const BALL: f32 = 0.15;
@@ -217,6 +220,16 @@ impl Walk {
         })
     }
 
+    /// Where its feet keep the light from the floor, heel and toes of each, and how large: less, the higher they are.
+    pub fn treads(&self, rest: [Vec3; 2]) -> [Vec4; 4] {
+        let (here, feet) = (self.stands(), self.feet(rest));
+        [(0, BACK * 0.4), (0, -BALL), (1, BACK * 0.4), (1, -BALL)].map(|(leg, z)| {
+            let at = here * feet[leg].transform_point(Vec3::new(0.0, 0.02 - ANKLE, z));
+            let high = (at.y - here.translation.y - 0.02).max(0.0);
+            at.extend(0.085 * (1.0 - high / 0.10).clamp(0.0, 1.0))
+        })
+    }
+
     /// It has fallen: it will stand up where it lies, on both feet.
     pub fn falls(&mut self) {
         *self = Self { ahead: self.ahead, goal: self.ahead, feet: [self.ahead; 2], ..Self::new(self.home) };
@@ -224,7 +237,8 @@ impl Walk {
 }
 
 /// Who walks, and where to.
-pub(super) fn walk(time: Res<Time>, switches: Res<Switches>, space: SpatialQuery, ear: Single<&Transform, (With<PlayerCamera>, Without<Belongs>)>, mut robots: Query<&mut Robot>, mut ui: MessageWriter<ToUi>) {
+pub(super) fn walk(time: Res<Time>, switches: Res<Switches>, space: SpatialQuery, ear: Single<&Transform, (With<PlayerCamera>, Without<Belongs>)>, mut robots: Query<&mut Robot>, mut treads: ResMut<Treads>, mut ui: MessageWriter<ToUi>) {
+    treads.0.clear();
     for mut robot in &mut robots {
         if robot.walk.is_none() {
             continue;
@@ -233,6 +247,9 @@ pub(super) fn walk(time: Res<Time>, switches: Res<Switches>, space: SpatialQuery
         let quick = robot.quick();
         let whole = !robot.fallen && robot.fire > 0.5 && [HIPS, CHEST].iter().chain(LEGS.iter().flatten()).all(|p| robot.parts[*p].hold == Hold::Fast);
         let Some(walk) = &mut robot.walk else { continue };
+        if whole && walk.ahead > 0.02 && ear.translation.distance(robot.stands.translation) < TREADS {
+            treads.0.extend(walk.treads(ankles(&robot.rest)));
+        }
         if !whole {
             if robot.fallen && walk.moving() {
                 walk.falls();
@@ -361,6 +378,21 @@ mod tests {
             {
                 let side = if leg == 1 { -1.0 } else { 1.0 };
                 assert!(w.hips().x * side > 0.02, "at {t}: {}", w.hips().x);
+            }
+        });
+    }
+
+    #[test]
+    fn a_foot_darkens_the_floor_only_where_it_touches() {
+        let ankles = ankles(&rest());
+        there_and_back(|t, w, _| {
+            let dark = w.treads(ankles);
+            assert!(dark.iter().any(|d| d.w > 0.08), "at {t}: one of them always stands");
+            if let Some((leg, over, _)) = w.step
+                && (0.62..0.68).contains(&over)
+                && w.large > 0.9
+            {
+                assert!(dark[leg * 2].w < 0.05, "at {t}: {dark:?}");
             }
         });
     }
