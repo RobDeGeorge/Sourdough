@@ -292,12 +292,12 @@ pub(super) fn stand(commands: &mut Commands, whole: Entity, area: &CurrentArea, 
 }
 
 /// From further off nobody reads the board.
-const READ: f32 = 60.0;
+const ABOUT: f32 = 60.0;
 
 /// Whether somebody runs, is near the start or the bell, or the bell still swings.
 fn matters(origin: Res<Origin>, times: Res<Times>, player: Option<Single<&Motion, With<Player>>>, bells: Query<&Swings>, mut awake: Local<crate::state::Awake>) -> bool {
     let off = origin.here(IVec2::ZERO);
-    let near = player.is_some_and(|body| [BELL, START[0]].iter().any(|at| (body.pos.xz() - off).distance(*at) < READ));
+    let near = player.is_some_and(|body| [BELL, START[0]].iter().any(|at| (body.pos.xz() - off).distance(*at) < ABOUT));
     awake.while_(near || times.lap.is_some() || bells.iter().any(|bell| bell.age <= 7.0))
 }
 
