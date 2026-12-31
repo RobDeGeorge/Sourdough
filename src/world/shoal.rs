@@ -295,7 +295,7 @@ pub struct ShoalPlugin;
 impl Plugin for ShoalPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Heart>()
-            .add_plugins(MaterialPlugin::<FishMaterial>::default())
+            .add_plugins(crate::ready::PaintPlugin::<FishMaterial>::default())
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Shoals>())
             .add_systems(OnEnter(AppState::Building), begin)
             .add_systems(Update, (live, light).chain().run_if(resource_exists::<Shoals>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
@@ -392,6 +392,7 @@ fn live(
     mut heart: ResMut<Heart>,
     mut fish: Query<(&OfShoal, &mut Transform, &mut MeshTag, &mut Mesh3d, &mut Visibility), Without<PlayerCamera>>,
 ) {
+    let _watch = super::survey::watch("fishes");
     let (Some(level), Some(middle)) = (sea.level(), area.def.water_level_y) else { return };
     let shoals = &mut *shoals;
     let moved: Vec3 = shifts.read().map(|s| s.0).sum();

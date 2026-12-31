@@ -35,6 +35,7 @@ use super::heather::Taken;
 use super::herbs::HerbRecipe;
 use super::surf::{Surf, Water};
 use super::water::SeaPaint;
+use super::waiting::{Goes, Waiting, bytes, goes};
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::graphics::{Graphics, Much};
@@ -132,6 +133,12 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// At which sides of a square the land ends: least and most x, least and most of the other.
+    fn ends(&self, s: Square) -> [bool; 4] {
+        let (low, half) = (s.least(), self.size / 2);
+        [low.x == -half, low.x + s.wide == half, low.y == -half, low.y + s.wide == half]
+    }
+
     /// The middle of an open place, by its name.
     pub(super) fn place(&self, name: &str) -> Option<Vec2> {
         self.places.iter().find(|p| p.name == name).map(|p| p.at)
@@ -401,6 +408,8 @@ pub struct Land {
     drawn: HashMap<Square, Entity>,
     solid: HashMap<Square, Entity>,
     grass: HashMap<Square, Meadow>,
+    /// What of it has grown and is not on the graphics card yet.
+    waiting: Waiting,
     /// How thick it was grown: the page "graphics".
     thick: Much,
     grass_paint: GrassPaint,
@@ -444,6 +453,10 @@ struct Meadow {
     parts: Vec<Entity>,
     /// What stood here before somebody chose thinner or thicker plants. It goes once the new is there.
     old: Vec<Entity>,
+    /// Bytes in `left`.
+    held: usize,
+    /// There was no room for it to wait; so far off the first of it would be seen.
+    dropped: Option<f32>,
     /// What the heather on it takes; none until that is known.
     taken: Option<Arc<Taken>>,
     done: bool,
@@ -452,6 +465,9 @@ struct Meadow {
 impl Meadow {
     /// All is there that can be seen of it from so far, and from a little nearer.
     fn enough(&self, away: f32, further: Further) -> bool {
+        if let Some(seen) = self.dropped {
+            return away > further.at(seen) + SOONER;
+        }
         self.done || self.left.as_ref().is_some_and(|left| left.last().is_none_or(|((_, _, _, seen, _), _)| away > further.at(seen.end_margin.end) + SOONER))
     }
 }
@@ -467,6 +483,14 @@ impl Meadow {
         let parts = std::mem::take(&mut self.parts);
         self.old.extend(parts);
         (self.coming, self.beds_done, self.grown, self.left, self.done) = (None, 0, Grown::default(), None, false);
+        (self.held, self.dropped) = (0, None);
+    }
+
+    /// Gives what waits here away; it grows anew if somebody comes near. What stands stays.
+    fn drop_waiting(&mut self) -> Option<Vec<(Piece, Option<Aabb>)>> {
+        let left = self.left.take()?;
+        (self.dropped, self.held) = (left.last().map(|((_, _, _, seen, _), _)| seen.end_margin.end), 0);
+        Some(left)
     }
 }
 
@@ -681,6 +705,7 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         drawn: default(),
         solid: default(),
         grass: default(),
+        waiting: default(),
         thick: Much::Usual,
         grass_paint: GrassPaint::new(&area, &mut painted, &switches),
         early: switches.on("early_meadows"),
@@ -808,7 +833,7 @@ fn draw(
         if s.wide > SMALLEST * 2 {
             commands.entity(part).insert(NotShadowCaster);
         }
-        if let Some(mut water) = area.def.water_level_y.and_then(|level| water(&points, plan.patch, s.wide as f32, level, own)) {
+        if let Some(mut water) = area.def.water_level_y.and_then(|level| water(&points, plan.patch, s.wide as f32, level, own, plan.ends(s))) {
             surf.teach(&mut water, Water::Beside, frame(s.least()) + s.wide as f32 * 0.5);
             commands.entity(part).with_child((Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), NotShadowCaster, Layer::Water));
         }
@@ -885,7 +910,7 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
 /// would be through the land before anybody comes near. The ground of a place that is set into the land
 /// came with it, dock and all: there they drop and settle at once, as they do in that place alone.
 /// Held first and let go later, the lantern on the dock fell over, and lay between two planks.
-fn hold(origin: Res<Origin>, area: Res<CurrentArea>, mut commands: Commands, land: Res<Land>, things: Query<(Entity, &Transform, Has<RigidBodyDisabled>), With<Loose>>) {
+fn hold(origin: Res<Origin>, area: Res<CurrentArea>, mut commands: Commands, land: Res<Land>, things: Query<(Entity, &Transform, Has<RigidBodyDisabled>), (With<Loose>, Without<super::layers::Halted>)>) {
     for (thing, at, held) in &things {
         let bare = !on_own_ground(at.translation, area.def.own_ground) && !land.solid.contains_key(&Square::holding(at.translation, SMALLEST, *origin));
         if bare && !held {
@@ -928,9 +953,12 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
     let lead = whole.lead * if early { 1.5 } else { 1.0 };
     let ahead = at + lead;
     let mut meadows = std::mem::take(&mut whole.grass);
+    let mut waiting = std::mem::take(&mut whole.waiting);
     let thick = graphics.map_or(Much::Usual, |g| g.plants());
     if std::mem::replace(&mut whole.thick, thick) != thick {
         meadows.values_mut().for_each(Meadow::anew);
+        // How large they are has to be learnt again.
+        waiting = default();
     }
     let land = &*whole;
     // From high up there is none to see.
@@ -938,7 +966,10 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
     let soon = |s: &Square| s.away(ahead, *origin).hypot(land.high(plan, &raws, at, *s));
     let reach = further.at(GRASS);
     meadows.retain(|s, meadow| {
-        let keep = away(s).min(soon(s)) < reach * 1.3;
+        let far = away(s).min(soon(s));
+        // Begun for a place that lies behind by now: nobody waits for it any more.
+        let left_behind = meadow.coming.is_some() && meadow.parts.is_empty() && meadow.old.is_empty() && far > reach && soon(s) > away(s);
+        let keep = far < reach * 1.3 && !left_behind;
         if !keep {
             meadow.parts.drain(..).for_each(|part| commands.entity(part).despawn());
         }
@@ -962,11 +993,30 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
     for meadow in meadows.values_mut() {
         if let Some(pieces) = meadow.coming.as_mut().and_then(check_ready) {
             meadow.coming = None;
+            meadow.held = pieces.iter().map(|((mesh, ..), _)| bytes(mesh)).sum();
+            waiting.came(meadow.held);
             meadow.left = Some(pieces);
             meadow.beds_done = (SMALLEST as usize / BED).pow(2);
         }
     }
     let mut coming = meadows.values().filter(|m| m.coming.is_some()).count();
+    waiting.count(meadows.values().map(|m| m.held).sum(), coming);
+    // Too much of it: what lies furthest behind goes for good, one square a picture, and the rest to the card before its time.
+    let mut crowd: Vec<Square> = vec![];
+    if waiting.crowded() {
+        // All that is not handed over anyway: also what lies a little too far off, or whose ground is not drawn finely enough.
+        let called: HashSet<Square> = near.iter().copied().collect();
+        crowd.extend(meadows.iter().filter(|(s, m)| m.waits() && !called.contains(*s)).map(|(s, _)| *s));
+        crowd.sort_by(|a, b| first(a).total_cmp(&first(b)));
+        if let Some(behind) = crowd.iter().rposition(|s| goes(away(s), soon(s)) == Goes::ForGood)
+            && let Some(meadow) = meadows.get_mut(&crowd.remove(behind))
+        {
+            waiting.held = waiting.held.saturating_sub(meadow.held);
+            let left = meadow.drop_waiting();
+            // Hundreds of lists: not while the picture waits.
+            AsyncComputeTaskPool::get().spawn(async move { drop(left) }).detach();
+        }
+    }
     let mut handed = 0;
     let began = bevy::platform::time::Instant::now();
     // Once this frame has handed over enough, the rest may still begin to grow.
@@ -982,7 +1032,11 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
     let unseen = unseen(&state);
     let (at_once, per_frame) = if unseen { (MEADOWS_AT_ONCE * MORE_UNSEEN, PER_FRAME_UNSEEN) } else { (MEADOWS_AT_ONCE, PER_FRAME) };
     let portion = if unseen { HANDED * MORE_UNSEEN } else if idle { HANDED / 8 } else if early { HANDED } else { super::grove::HANDED };
-    'all: for (least, s) in [long, 0.0].into_iter().flat_map(|least| near.iter().map(move |s| (least, *s))) {
+    let wanted = [long, 0.0].into_iter().flat_map(|least| near.iter().map(move |s| (least, *s, false)));
+    'all: for (least, s, early_out) in wanted.chain(crowd.iter().map(|s| (0.0, *s, true))) {
+        if early_out && (full || !waiting.crowded()) {
+            break;
+        }
         if full && (one_thread || coming >= at_once || meadows.get(&s).is_some_and(|m| m.coming.is_some() || m.left.is_some())) {
             continue;
         }
@@ -999,8 +1053,11 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
             meadow.taken = Some(Arc::new(taken.and(tent.map(|(at, wide)| (at + corner, wide)))));
         }
         let taken = meadow.taken.clone().unwrap_or_default();
+        if meadow.dropped.is_some() {
+            meadow.anew();
+        }
         if !one_thread && meadow.left.is_none() {
-            if meadow.coming.is_none() && coming < at_once && let Some(kept) = land.keep(plan, &raws, s) {
+            if meadow.coming.is_none() && coming < at_once && waiting.room() && let Some(kept) = land.keep(plan, &raws, s) {
                 let (patch, own, floors, paint, recipes) = (plan.patch, Own::seen_from(&area, plan, s, land.shaft), Floors::of(&area.def), land.grass_paint.clone(), so_thick(thick, &area.recipes.grass, &area.recipes.herbs));
                 meadow.coming = Some(if unseen { &*EARLY_HANDS } else if early { &*MEADOW_HANDS } else { AsyncComputeTaskPool::get() }.spawn(async move {
                     let mut grown = Grown::default();
@@ -1008,11 +1065,12 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
                     in_line(grown.pieces(&paint).map(|piece| { let size = piece.0.get_aabb(); (piece, size) }))
                 }));
                 coming += 1;
+                waiting.coming = coming;
             }
             continue;
         }
-        let near = if idle { 0.0 } else { away(&s).min(soon(&s)).max(least) };
-        while !meadow.enough(near, *further) {
+        let near = if idle || early_out { 0.0 } else { away(&s).min(soon(&s)).max(least) };
+        while !meadow.enough(near, *further) && (!early_out || waiting.crowded()) {
             if meadow.beds_done < across * across {
                 let _watch = super::survey::watch("one bed");
                 sprout(&points, plan.patch, s, meadow.beds_done, Own::seen_from(&area, plan, s, land.shaft), Floors::of(&area.def), &so_thick(thick, &area.recipes.grass, &area.recipes.herbs), &land.grass_paint, &taken, &mut meadow.grown);
@@ -1023,6 +1081,9 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
                 match left.pop() {
                     Some(((mesh, paint, at, seen, close), size)) => {
                         handed += mesh.count_vertices();
+                        let size_held = bytes(&mesh).min(meadow.held);
+                        meadow.held -= size_held;
+                        waiting.held = waiting.held.saturating_sub(size_held);
                         // From the numbers of patterns to here.
                         let off = origin.here(s.least()) - frame(s.least());
                         // Only what one would see spring up; what comes in time stands at once, or a flyer is past before it is up.
@@ -1049,7 +1110,9 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
             }
         }
     }
+    waiting.tell("grass");
     whole.grass = meadows;
+    whole.waiting = waiting;
 }
 
 /// A piece of meadow on its way up, and how much of the way it has gone.
@@ -1163,6 +1226,9 @@ fn solid(points: &Points, steps: usize, wide: f32, own: Own) -> Collider {
 #[derive(Component)]
 pub struct Heights;
 
+/// Every so many metres along the end of the land, land's sea and open sea have a point in common: `EVERY` in ocean.wesl.
+const SHARED: i32 = 8;
+
 /// Deep sea on all sides of the land, as far as can be seen from its edge.
 fn open_sea(size: i32, level: f32) -> Mesh {
     const CELL: i32 = 128;
@@ -1183,8 +1249,29 @@ fn open_sea(size: i32, level: f32) -> Mesh {
                 continue;
             }
             let p = |i: i32, j: i32| (j * (many + 1) + i) as u16;
-            let [a, b, c, d] = [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)];
-            faces.extend([a, b, c, a, c, d]);
+            let round = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+            // Where the land begins on the other side of one edge, that one has points in between.
+            let ends = |(i, j): (i32, i32)| (place(i), place(j));
+            let shared = (0..4).find(|&k| {
+                let (a, b) = (ends(round[k]), ends(round[(k + 1) % 4]));
+                (a.0 == b.0 && a.0.abs() == half && a.1.abs().max(b.1.abs()) <= half) || (a.1 == b.1 && a.1.abs() == half && a.0.abs().max(b.0.abs()) <= half)
+            });
+            let corner = |k: usize| p(round[k % 4].0, round[k % 4].1);
+            let Some(k) = shared else {
+                faces.extend([0, 1, 2, 0, 2, 3].map(corner));
+                continue;
+            };
+            // A fan from the corner before that edge.
+            let (from, to) = (ends(round[k]), ends(round[(k + 1) % 4]));
+            let (tip, mut last) = (corner(k + 3), corner(k));
+            for n in 1..CELL / SHARED {
+                let on = |a: i32, b: i32| (a + (b - a) / (CELL / SHARED) * n) as f32;
+                at.push([on(from.0, to.0), level, -on(from.1, to.1)]);
+                let next = (at.len() - 1) as u16;
+                faces.extend([tip, last, next]);
+                last = next;
+            }
+            faces.extend([tip, last, corner(k + 1), tip, corner(k + 1), corner(k + 2)]);
         }
     }
     let all = at.len();
@@ -1196,8 +1283,9 @@ fn open_sea(size: i32, level: f32) -> Mesh {
 }
 
 /// The sea over a patch, where there is any. It knows what `sea_mesh` in
-/// blender/make_land.py tells it: how deep it is, and how far the shore.
-fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own) -> Option<Mesh> {
+/// blender/make_land.py tells it: how deep it is, and how far the shore. And which points lie on an edge: `along_the_edge` in
+/// ocean.wesl. `ends`: at which of its sides the land ends, least and most x, least and most of the other.
+fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own, ends: [bool; 4]) -> Option<Mesh> {
     let side = steps + 1;
     let step = wide / steps as f32;
     let (mut at, mut known, mut wet) = (Vec::with_capacity(side * side), Vec::with_capacity(side * side), vec![false; side * side]);
@@ -1208,7 +1296,10 @@ fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own) -> Opti
             let shore = (deep / (up.xz().length() / up.y.max(0.05)).max(0.06)).clamp(-20.0, 40.0);
             wet[j * side + i] = deep > -1.4;
             at.push([i as f32 * step - wide * 0.5, level, wide * 0.5 - j as f32 * step]);
-            known.push([((deep + 1.0) / 9.0).clamp(0.0, 1.0), (shore / 40.0 + 0.25).clamp(0.0, 1.0), 0.0, 1.0]);
+            let sides = [i == 0, i == steps, j == 0, j == steps];
+            let last = (0..4).find(|&k| sides[k] && ends[k]);
+            let edge = last.or((0..4).find(|&k| sides[k])).map_or(0.0, |k| if k < 2 { 1.0 } else { 0.5 });
+            known.push([((deep + 1.0) / 9.0).clamp(0.0, 1.0), (shore / 40.0 + 0.25).clamp(0.0, 1.0), edge, if last.is_some() { 0.0 } else { 1.0 }]);
         }
     }
     let mut faces: Vec<u16> = vec![];
@@ -1561,5 +1652,14 @@ mod tests {
         let out = at.iter().map(|p| p[0]).fold(0.0, f32::max);
         assert!(out >= 512.0 + VIEW);
         assert_eq!(covered, (2.0 * out).powi(2) - 1024.0 * 1024.0);
+        // Along the end of the land no face goes further than from one shared place to the next (note 140).
+        let on = |p: &Vec3| p.x.abs().max(p.z.abs()) == 512.0;
+        for f in faces.chunks(3) {
+            let f = [0, 1, 2].map(|k| Vec3::from(at[f[k] as usize]));
+            for (a, b) in [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {
+                let side = (a.x == b.x && a.x.abs() == 512.0) || (a.z == b.z && a.z.abs() == 512.0);
+                assert!(!(side && on(&a) && on(&b)) || a.distance(b) == SHARED as f32, "{a} to {b}");
+            }
+        }
     }
 }

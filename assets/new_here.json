@@ -16,6 +16,10 @@
   ]
  },
  {
+  "name": "Her Searchlight",
+  "what": "At the controls her lamp follows where you look: up, down, to the sides and into the water. F turns it on and off. Best after dark. She also comes free by herself when she is stuck among trees."
+ },
+ {
   "name": "The Islanders",
   "what": "Mara, the sailor and the fisherman are new. They look at you, some smile, and they can get angry or scared. Mara is on the porch.",
   "place": [
@@ -49,7 +53,7 @@
  },
  {
   "name": "Your Bag",
-  "what": "I opens it. Look at a thing and press G to take it along; 1 to 9 bring it into your hand."
+  "what": "Tab opens it. Look at a thing and press G to take it along; 1 to 9 bring it into your hand."
  },
  {
   "name": "Back on Top",

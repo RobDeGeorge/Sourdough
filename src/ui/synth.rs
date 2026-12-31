@@ -9,13 +9,16 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use crate::messages::Perch;
 
 use super::bench::of_the_guns;
 use crate::messages::Click;
+use super::below::{Deep, Water};
 use super::nature::{FADES, Foot, GONE, HOLDS, Knock, Nature, Takes};
 use web_audio_api::context::BaseAudioContext;
 use web_audio_api::node::{AudioBufferSourceNode, AudioNode, AudioScheduledSourceNode, BiquadFilterNode, BiquadFilterType, DistanceModelType, GainNode, OscillatorNode, OscillatorType, PannerNode, PanningModelType};
+use web_audio_api::worklet::{AudioWorkletNode, AudioWorkletNodeOptions};
 use web_audio_api::{AudioBuffer, AudioParam};
 use BiquadFilterType::{Bandpass, Highpass, Highshelf, Lowpass, Peaking};
 
@@ -174,6 +177,9 @@ pub struct Synth<C: BaseAudioContext> {
     pink: AudioBuffer,
     shiver: AudioBuffer,
     out: GainNode,
+    /// What goes past the water over one's ears: `below.rs`.
+    clear: GainNode,
+    deep: Arc<Deep>,
     walls: BiquadFilterNode,
     beds: HashMap<&'static str, Bed>,
     surf: Option<Surf>,
@@ -209,6 +215,8 @@ pub struct Synth<C: BaseAudioContext> {
     embers: Option<Rc<GainNode>>,
     /// How much rock is round the listener, 0 to 1: it answers every sound.
     hollow: f32,
+    /// How much noise there is from rain, water and wind, 0 to 1.
+    din: f32,
     /// When a foot last fell.
     step: f64,
     /// The same thing never sounds the same twice. While a sound is being put
@@ -380,6 +388,11 @@ impl<C: BaseAudioContext> Synth<C> {
         let out = ctx.create_gain();
         out.gain().set_value(0.0);
         let walls = ctx.create_biquad_filter();
+        let clear = ctx.create_gain();
+        clear.gain().set_value(0.0);
+        let deep = Arc::new(Deep::default());
+        let options = AudioWorkletNodeOptions { number_of_inputs: 1, number_of_outputs: 1, output_channel_count: vec![2], parameter_data: Default::default(), processor_options: deep.clone(), audio_node_options: Default::default() };
+        let water = AudioWorkletNode::new::<Water>(&ctx, options);
         let limit = ctx.create_dynamics_compressor();
         limit.threshold().set_value(-14.0);
         limit.ratio().set_value(5.0);
@@ -392,6 +405,8 @@ impl<C: BaseAudioContext> Synth<C> {
             pink: buffer(pink),
             shiver: buffer(shiver),
             out,
+            clear,
+            deep,
             walls,
             beds: HashMap::new(),
             surf: None,
@@ -416,6 +431,7 @@ impl<C: BaseAudioContext> Synth<C> {
             silent: HashMap::new(),
             embers: None,
             hollow: 0.0,
+            din: 0.0,
             step: -100.0,
             pitch: 1.0,
             long: 1.0,
@@ -426,7 +442,8 @@ impl<C: BaseAudioContext> Synth<C> {
         };
         // Below this, small speakers only rattle.
         let rumble = it.filter(Highpass, 48.0, 0.7);
-        chain(&[&it.out, &rumble, &limit, &it.ctx.destination()]);
+        chain(&[&it.out, &water, &rumble, &limit, &it.ctx.destination()]);
+        it.clear.connect(&rumble);
         it.set_volume(0.7);
         // What comes from outside goes through the walls, when there are any.
         it.walls.set_type(Lowpass);
@@ -958,7 +975,7 @@ impl<C: BaseAudioContext> Synth<C> {
             }
             if wanted {
                 let seed = self.seed();
-                self.nature = Nature::new(&self.ctx, &self.out, seed, self.now).inspect_err(|e| bevy::log::error!("the sound engine: {e}; ours goes on")).ok();
+                self.nature = Nature::new(&self.ctx, [&self.out, &self.clear], seed, self.now).inspect_err(|e| bevy::log::error!("the sound engine: {e}; ours goes on")).ok();
             }
         }
         if let Some(nature) = &mut self.nature {
@@ -990,7 +1007,8 @@ impl<C: BaseAudioContext> Synth<C> {
 
     /// The menu, only from the bench. The world is made softer under it, and these are not.
     pub fn click(&mut self, kind: Click) {
-        let much = times(&self.told, "menu") * if self.hushed { 1.0 / HUSHED } else { 1.0 };
+        // In rain and surf one speaks up: at one and the same loudness they were drowned there or hard in a quiet place (note 124).
+        let much = times(&self.told, "menu") * if self.hushed { 1.0 / HUSHED } else { 1.0 } * (1.0 + 1.6 * self.din);
         let now = self.now;
         if let Some(nature) = &mut self.nature {
             nature.bench_click(kind, much, now);
@@ -1063,6 +1081,8 @@ impl<C: BaseAudioContext> Synth<C> {
     }
 
     pub fn air(&mut self, mut a: Air) {
+        let din = a.rain.max(a.roof).max(a.fall).max(1.4 * a.sea * super::nature::calmer(if a.gale.is_finite() { a.gale.clamp(0.0, 1.0) } else { 0.0 })).max(0.6 * a.wind);
+        self.din = if din.is_finite() { din.clamp(0.0, 1.0) } else { 0.0 };
         self.fading.retain(|(until, _)| *until > self.now);
         if let Some(nature) = &mut self.nature {
             let its = self.takes;
@@ -1356,6 +1376,14 @@ impl<C: BaseAudioContext> Synth<C> {
         }
     }
 
+    /// The ears go under water, or come up again.
+    pub fn under(&mut self, deep: f32, pull: Option<f32>, swims: bool) {
+        self.deep.set(deep);
+        if let Some(nature) = &mut self.nature {
+            nature.under(deep, pull, swims, times(&self.told, "under_water"));
+        }
+    }
+
     pub fn knock(&mut self, knock: Knock) {
         if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.things) {
             return nature.knock(knock, times(&self.told, knock.old.0));
@@ -1375,6 +1403,13 @@ impl<C: BaseAudioContext> Synth<C> {
             return nature.happens(what, loud, off, times(&self.told, what));
         }
         self.play(what, old.0, old.1);
+    }
+
+    pub fn utters(&mut self, who: usize, says: crate::voice::Says, much: f32, seed: u32, off: Way) {
+        let times = times(&self.told, "voice");
+        if let Some(nature) = &mut self.nature {
+            nature.utters(who, says, much, seed, off, times);
+        }
     }
 
     /// Without the bench a tree is only knocked over: `Knock` says that.
@@ -1743,7 +1778,9 @@ impl<C: BaseAudioContext> Synth<C> {
     #[cfg(test)]
     pub fn up_at_once(&mut self) {
         let full = self.volume * self.volume;
-        self.out.gain().cancel_scheduled_values(0.0).set_value_at_time(full, 0.0);
+        for out in [&self.out, &self.clear] {
+            out.gain().cancel_scheduled_values(0.0).set_value_at_time(full, 0.0);
+        }
         if let Some(n) = &self.nature {
             n.up_at_once();
         }
@@ -1752,7 +1789,9 @@ impl<C: BaseAudioContext> Synth<C> {
     pub fn set_volume(&mut self, volume: f32) {
         self.volume = volume;
         let hushed = if self.hushed { HUSHED } else { 1.0 };
-        self.out.gain().set_target_at_time(volume * volume * hushed, self.now, 0.25);
+        for out in [&self.out, &self.clear] {
+            out.gain().set_target_at_time(volume * volume * hushed, self.now, 0.25);
+        }
     }
 
     /// Quieter while a menu is open.
@@ -1775,10 +1814,9 @@ pub const SOUNDS: [&str; 48] = [
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
     use web_audio_api::context::OfflineAudioContext;
-    use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletNode, AudioWorkletNodeOptions, AudioWorkletProcessor};
+    use web_audio_api::worklet::{AudioParamValues, AudioWorkletGlobalScope, AudioWorkletProcessor};
 
     /// Writes down when it was last worked out. It goes when nothing before it is left.
     struct Last(Arc<AtomicU64>);
@@ -1828,6 +1866,70 @@ mod tests {
             .collect();
         assert!(left.is_empty(), "{} of {} never end, or never began: {left:?}", left.len(), played.len());
     }
+    /// Note 121: whatever sounds, ours or the engine's, a bed or a blow, goes through the water over one's ears. Whoever joins something
+    /// to the graph anew and leads it past the water fails here.
+    #[test]
+    fn nothing_from_above_gets_past_the_water() {
+        use super::super::bench::GUNS;
+        const RATE: f32 = 48000.0;
+        let ahead = [0.0, 0.0, -1.0];
+        let all = Takes { rain: true, roof: true, wind: true, fire: true, steps: true, fall: true, brook: true, sea: true, crickets: true, gull: true, songs: true, water: true, things: true };
+        let storm = Air { facing: ahead, sea: 0.5, sea_way: [1.0, 0.0, 0.0], fall: 0.4, fall_way: ahead, brook: 0.4, brook_way: ahead, wind: 0.8, grass: 0.8, crickets: 0.6, rain: 0.8, roof: 0.5, fire: 0.8, fire_way: ahead, pan: 0.5, wave_due: f32::INFINITY, ..Default::default() };
+        let still = Air { facing: ahead, wave_due: f32::INFINITY, ..Default::default() };
+        let foot = Foot { what: "step_stone", gain: 0.9, way: [0.1, -1.0, 0.0], speed: 5.0, landed: true, wet: 0.0 };
+        type Act<'a> = (String, Takes, bool, Box<dyn Fn(&mut Synth<OfflineAudioContext>) + 'a>);
+        let mut kinds: Vec<Act> = vec![
+            ("our beds".into(), Takes::default(), false, Box::new(|s| s.air(storm))),
+            ("the engine's beds".into(), all, false, Box::new(|s| s.air(storm))),
+            ("steps, knocks, splashes".into(), all, false, Box::new(|s| {
+                s.step(foot);
+                s.knock(Knock { stone: true, mass: 4.0, force: 1.0, off: ahead, old: ("knock_stone", 1.0, ahead) });
+                s.splash(2.0, ahead);
+                s.happens("door_shut", 1.0, ahead, (1.0, ahead));
+                s.play("gull", 1.0, ahead);
+            })),
+            ("a blade".into(), all, true, Box::new(|s| s.swing(0.9, 0.0))),
+            ("the lamp in one's hand".into(), all, true, Box::new(|s| s.switched("lamp_click", true))),
+            ("the ship".into(), all, true, Box::new(|s| s.engine(Engine { power: 0.9, speed: 30.0, near: 1.0, way: ahead, ..Default::default() }))),
+        ];
+        for (what, ..) in HUMS {
+            kinds.push((format!("hum {what}"), Takes::default(), false, Box::new(move |s| s.hum(what, 1.0, ahead))));
+        }
+        kinds.push(("all of `play`".into(), Takes::default(), false, Box::new(|s| {
+            for (i, what) in SOUNDS.into_iter().enumerate() {
+                s.at(i as f64 * 0.03);
+                s.play(what, 1.0, ahead);
+            }
+        })));
+        for part in GUNS.chunks(8) {
+            kinds.push((format!("{} and seven more", part[0].0), all, true, Box::new(|s| part.iter().for_each(|g| s.happens(g.0, 1.0, ahead, (1.0, ahead))))));
+        }
+        for (name, takes, bench, act) in kinds {
+            let [above, below] = [0.0, 1.0].map(|deep| {
+                let mut s = Synth::new(OfflineAudioContext::new(2, (RATE * 2.0) as usize, RATE), 4242);
+                s.nature(takes);
+                s.benched(bench);
+                s.at(0.0);
+                s.air(still);
+                s.up_at_once();
+                s.deep.set(deep);
+                act(&mut s);
+                s.tick(0.0);
+                let all = s.ctx.start_rendering_sync();
+                // Above 1000 Hz, by three plain poles, each taking what is slower.
+                let k = 1.0 - (-std::f32::consts::TAU * 1000.0 / RATE).exp();
+                let mut slow = [0.0f32; 4];
+                let d = &all.get_channel_data(0)[RATE as usize / 5..];
+                let sum: f32 = d.iter().map(|v| slow.iter_mut().fold(*v, |x, s| { *s += (x - *s) * k; x - *s })).map(|v| v * v).sum();
+                10.0 * (sum / d.len() as f32).max(1e-14).log10()
+            });
+            println!("{name:28} above {above:6.1} below {below:6.1}: {:.1} dB less", above - below);
+            // The faintest are lost in what is always there; then they need not lose as much.
+            assert!(above > -95.0, "{name} is not to be heard at all: {above}");
+            assert!(above - below > 25.0 || below < -94.0, "{name}: {above} above the water and {below} under it");
+        }
+    }
+
     /// Whoever walks from place to place all evening must not take all their sounds along.
     #[test]
     fn a_place_one_has_left_is_let_go() {

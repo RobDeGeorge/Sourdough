@@ -21,6 +21,7 @@ use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::motion::{LOOSE, Motion};
 use crate::player::moves::Moves;
+use crate::player::swim::Swim;
 use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
 use crate::switches::Switches;
@@ -56,8 +57,46 @@ impl Plugin for HearingPlugin {
         app.init_resource::<GroundMap>().add_observer(survey).add_systems(
             Update,
             (air, hums, footsteps, splashes, knocks).in_set(HearingSystems).run_if(in_state(AppState::Playing)),
-        );
+        )
+        .add_systems(Update, dives.after(crate::player::CameraSystems).run_if(in_state(AppState::Playing)))
+        .add_systems(OnExit(AppState::Playing), |mut ui: MessageWriter<ToUi>| _ = ui.write(UP));
     }
+}
+
+/// Ears in the air.
+const UP: ToUi = ToUi::Under { deep: 0.0, pull: None, swims: false };
+/// Where in a stroke the arms begin to pull: `swims` in postures.rs.
+const PULLS: f32 = 0.22;
+
+/// Whether one's ears are under water: under the wave that is drawn, not the calm sea. They go in a little deeper than they come out, or a
+/// ripple at the ear would open and shut them.
+fn goes_under(was: bool, deep: f32) -> bool {
+    deep > if was { 0.0 } else { 0.03 }
+}
+
+fn dives(
+    time: Res<Time>,
+    sea: Sea,
+    switches: Res<Switches>,
+    trod: Res<Trod>,
+    ear: Single<&Transform, With<PlayerCamera>>,
+    me: Query<(&Swim, &Motion), With<Player>>,
+    mut ui: MessageWriter<ToUi>,
+    mut was: Local<(bool, f32, f32)>,
+) {
+    let (under, wait, stroke) = &mut *was;
+    let deep = sea.surface(ear.translation).map_or(-1.0, |level| level - ear.translation.y);
+    let now = switches.on("ears_under_water") && goes_under(*under, deep);
+    let begins = (trod.stroke - PULLS).floor() > (std::mem::replace(stroke, trod.stroke) - PULLS).floor();
+    let (swims, speed) = me.single().map_or((false, 0.0), |(swim, body)| (matches!(swim, Swim::Yes { .. }), body.vel.length()));
+    // Lying still one only treads water.
+    let pull = (now && swims && begins && speed > 0.3).then(|| (0.35 + 0.2 * speed).min(1.0));
+    *wait -= time.delta_secs();
+    if now != *under || pull.is_some() || now && *wait <= 0.0 {
+        *wait = 0.1;
+        ui.write(if now { ToUi::Under { deep: deep.max(0.01), pull, swims } } else { UP });
+    }
+    *under = now;
 }
 
 fn survey(
@@ -463,16 +502,22 @@ fn splashes(
     }
 }
 
+/// How big a piece of the ship is, by its kilograms: 0 a door, 1 a wing.
+fn big(mass: f32) -> f32 {
+    ((mass / 60.0).max(1.0).ln() / 12f32.ln()).min(1.0)
+}
+
 /// Things that stop suddenly have hit something.
 fn knocks(
     ear: Single<&Transform, With<PlayerCamera>>,
     water: Sea,
-    things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>, Option<&super::breaking::Piece>), Without<Sleeping>>,
+    things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>, Option<&super::breaking::Piece>, Has<super::ship_wreck::Piece>), Without<Sleeping>>,
+    switches: Res<Switches>,
     mut before: Local<HashMap<Entity, Vec3>>,
     (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     let was = std::mem::take(&mut *before);
-    for (thing, kind, at, vel, mass, wooden, piece) in &things {
+    for (thing, kind, at, vel, mass, wooden, piece, hers) in &things {
         if *kind != RigidBody::Dynamic || piece.is_some_and(|p| p.hushed()) {
             continue;
         }
@@ -481,6 +526,13 @@ fn knocks(
         // A throw also changes the speed, but upwards in size, not down.
         let jolt = (*old - vel.0).length();
         if jolt < 1.3 || vel.length() > old.length() || water.here(at.translation).is_some_and(|(_, level)| at.translation.y < level) {
+            continue;
+        }
+        // A piece of the ship is sheet and ribs, and no stone.
+        if hers && super::broken::bench(&switches) {
+            let force = (jolt * 0.09).min(1.0);
+            seen.write(Sounded { what: "knock", at: at.translation, loud: force });
+            ui.write(ToUi::Tree { what: "wreck_lands", turns: [force, big(mass.value()), 0.0], off: (at.translation - ear.translation).to_array() });
             continue;
         }
         let (gain, way) = heard(&ear, at.translation, 7.0);
@@ -507,6 +559,12 @@ mod tests {
         app.world_mut().resource_mut::<GroundMap>().amounts.insert(IVec2::ONE, Vec4::ONE);
         scenes::come(&mut app, false);
         assert_eq!(app.world().resource::<GroundMap>().amounts.len(), 1);
+    }
+
+    /// Sheet metal is not told as stone; anything else is, as before.
+    #[test]
+    fn a_piece_of_the_ship_does_not_sound_like_a_stone() {
+        assert!(big(20.0) == 0.0 && big(5000.0) == 1.0 && big(200.0) > 0.3 && big(200.0) < 0.7);
     }
 
     #[test]

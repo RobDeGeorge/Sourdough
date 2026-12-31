@@ -83,6 +83,29 @@ fn seen_from(dist: f32) -> f32 {
     return 1.0 - 0.85 * smoothstep(120.0, 400.0, dist) * air.origin.w;
 }
 
+// How far swell and waves lift the open water. `late` as at `p`: out here it is a sum, `afar` in surf.rs.
+fn bent(p: vec2<f32>) -> f32 {
+    return p.y / 8.854 + 0.55 * sin(p.x * 0.11 + p.y * 0.07 + 1.0) + 0.35 * sin(p.x * 0.23 - p.y * 0.05);
+}
+fn lifted(q: vec2<f32>, p: vec2<f32>, deep: f32, late: f32, open: f32) -> f32 {
+    return swell(q, globals.time) * 0.08 * (1.0 + 2.0 * gale()) * smoothstep(0.0, 4.0, deep) + wave(q, deep, late + bent(q) - bent(p), open, globals.time).lift;
+}
+
+// Two pieces of sea with more and with fewer points stood apart along their edge, and one saw through (note 140). So along every
+// edge the water goes straight from one place to the next, 8 m on, the same places for both. Near by both are equally fine
+// (`SPLIT` in tiles.rs) and nothing is changed, but at the end of the land the open sea begins, coarse at any distance.
+// Blue in the mesh: 1 the edge runs along z, 0.5 along x; alpha 0: the land ends there.
+const EVERY: f32 = 8.0;
+fn along_the_edge(p: vec2<f32>, edge: vec2<f32>, dist: f32, deep: f32, late: f32, open: f32, here: f32) -> f32 {
+    let even = select(smoothstep(60.0, 90.0, dist), 1.0, edge.y < 0.5);
+    if edge.x < 0.25 || even <= 0.0 { return here; }
+    let way = select(vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), edge.x > 0.75);
+    let on = dot(p, way) / EVERY;
+    let a = p + way * (floor(on) - on) * EVERY;
+    let straight = mix(lifted(a, p, deep, late, open), lifted(a + way * EVERY, p, deep, late, open), fract(on));
+    return mix(here, straight, even);
+}
+
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
     let v = decompress_vertex(raw, raw.instance_index);
@@ -95,8 +118,11 @@ fn vertex(raw: Vertex) -> VertexOutput {
     // Swell dies away in the shallows. The mesh knows the depth at the middle
     // of the tide, up to a metre above it.
     let deep = v.color.r * 9.0 - 1.0 + ocean.foam.w;
-    let w = wave(p, deep, v.uv.x, v.uv.y * seen_from(distance(out.world_position.xyz, view.world_position.xyz)), globals.time);
-    out.world_position.y += swell(p, globals.time) * 0.08 * (1.0 + 2.0 * gale()) * smoothstep(0.0, 4.0, deep) - 0.01 + w.lift + swash(p, deep, w) + ocean.foam.w;
+    let dist = distance(out.world_position.xyz, view.world_position.xyz);
+    let open = v.uv.y * seen_from(dist);
+    let w = wave(p, deep, v.uv.x, open, globals.time);
+    let here = swell(p, globals.time) * 0.08 * (1.0 + 2.0 * gale()) * smoothstep(0.0, 4.0, deep) + w.lift;
+    out.world_position.y += along_the_edge(p, v.color.ba, dist, deep, v.uv.x, open, here) - 0.01 + swash(p, deep, w) + ocean.foam.w;
     out.position = position_world_to_clip(out.world_position.xyz);
     out.uv = v.uv;
     out.uv_b = v.uv_b;
@@ -177,6 +203,35 @@ fn flakes_together(half_way: vec3<f32>, dist: f32, up: f32, place: vec2<f32>, t:
         + noise2(place * vec2<f32>(0.020, 0.021) + vec2<f32>(t * 0.006, t * 0.014)) * 0.65 * smoothstep(5.0, 11.0, covers);
     let bands = mix(1.0, 0.30 + 1.6 * smoothstep(-0.25, 0.65, swell), 1.0 - smoothstep(22.0, 45.0, covers));
     return 2.8 * 0.0034 / (0.0034 + uneven) * exp(-dot(steep, steep) / (2.0 * (uneven + 0.0045))) * bands;
+}
+
+/// The ship's lamp shining down into the water: a shaft of green, slanting on from the patch on top and lost some way down.
+fn lamp_going_down(p: vec3<f32>, V: vec3<f32>, depth: f32) -> vec3<f32> {
+    let way = ocean.beam_way.xyz;
+    let high = ocean.beam.y - p.y;
+    if way.y > -0.08 || high < 0.5 || depth < 0.5 { return vec3<f32>(0.0); }
+    let far = high / -way.y;
+    let lands = ocean.beam.xz + way.xz * far;
+    let wide = far * sqrt(max(1.0 - ocean.beam_way.w * ocean.beam_way.w, 0.0));
+    if far > ocean.beam_color.w || distance(lands, p.xz) > wide / -way.y + 14.0 { return vec3<f32>(0.0); }
+    let look = refract(-V, vec3<f32>(0.0, 1.0, 0.0), 0.75);
+    let down = refract(way, vec3<f32>(0.0, 1.0, 0.0), 0.75);
+    let long = min(depth, 14.0) / max(-look.y, 0.2);
+    var sum = 0.0;
+    for (var i = 0; i < 6; i++) {
+        // Closer together near the top, where it is bright.
+        let part = (f32(i) + 0.5) / 6.0;
+        let on = long * part * part;
+        let sunk = -look.y * on;
+        // Where the light that is here came in.
+        let along = sunk / max(-down.y, 0.2);
+        let came = p.xz + look.xz * on - down.xz * along;
+        let to = vec3<f32>(came.x, p.y, came.y) - ocean.beam.xyz;
+        let inside = clamp((dot(normalize(to), way) - ocean.beam_way.w) / max(1.0 - ocean.beam_way.w, 0.0001), 0.0, 1.0);
+        sum += inside * inside * exp(-0.16 * (on + along)) * long * part / 3.0;
+    }
+    let strong = min(ocean.beam.w / max(far * far, 60.0), 7.0);
+    return ocean.beam_color.rgb * (ocean.shallow.rgb * 0.9 + vec3<f32>(0.0, 0.03, 0.025)) * sum * strong * 0.16;
 }
 
 @fragment
@@ -349,7 +404,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
         let inside = clamp((dot(way, ocean.beam_way.xyz) - ocean.beam_way.w) / max(1.0 - ocean.beam_way.w, 0.0001), 0.0, 1.0);
         let into = inside * inside;
         if into > 0.0 {
-            lamp = ocean.beam_color.rgb * into * min(ocean.beam.w / max(far2, 60.0), 3.0) * (1.0 - smoothstep(0.75, 1.0, sqrt(far2) / max(ocean.beam_color.w, 1.0)));
+            lamp = ocean.beam_color.rgb * into * min(ocean.beam.w / max(far2, 60.0), 7.0) * (1.0 - smoothstep(0.75, 1.0, sqrt(far2) / max(ocean.beam_color.w, 1.0)));
             // Far off the ripples are smaller than a dot of the picture: what they do is evened out.
             let side = vec3<f32>(-lean.x * 1.6 - fine.x, 1.0, -lean.y * 1.6 - fine.y);
             let turned = max(dot(normalize(side), -way), 0.0);
@@ -358,7 +413,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
             let body = ocean.shallow.rgb * 1.3 + 0.03;
             let pale = mix(body, vec3<f32>(dot(body, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.75);
             color += lamp * (pale * (0.10 + 1.7 * turned) + 0.9 * glint * (1.0 - smoothstep(80.0, 260.0, dist)));
+            // Little steep facets throw it straight back, here and there and never long. Each is some dots of the
+            // picture wide however far off it is, or they would flicker; the steps between the sizes are blended.
+            let size = log2(max(dist * 0.012, 0.25));
+            let fineness = exp2(-floor(size));
+            let a = noise2(place * fineness + vec2<f32>(t * 0.9, -t * 0.6)) * noise2(place * fineness * 1.7 - vec2<f32>(t * 0.7, t * 1.1));
+            let b = noise2(place * fineness * 0.5 + vec2<f32>(t * 0.9, -t * 0.6)) * noise2(place * fineness * 0.85 - vec2<f32>(t * 0.7, t * 1.1));
+            let sparks = smoothstep(0.10, 0.32, mix(a, b, fract(size)));
+            color += lamp * sparks * (0.10 + 0.5 * turned);
         }
+        color += lamp_going_down(p, V, depth);
     }
 
     // Foam: thin lines that run in, tear into lace and are gone, then the

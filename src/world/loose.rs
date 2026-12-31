@@ -271,12 +271,19 @@ fn lay_to_rest(
     }
 }
 
+/// Sand and grass hold a thing that has nearly stopped, even a round one. What has nothing under it gains a whole tick's fall from one
+/// tick to the next: held as well, whatever is let go of would sink like a feather.
+fn ground_holds(speed: Vec3, dt: f32) -> bool {
+    speed.length() < 0.35 && speed.y > -0.7 * G * dt
+}
+
 fn float(
     time: Res<Time>,
     sea: Sea,
     mut things: Query<(&mut Loose, &Transform, &Mass, Forces), Without<Sleeping>>,
     mut splashes: MessageWriter<Splash>,
 ) {
+    let _watch = super::survey::watch("what floats");
     let dt = time.delta_secs();
     for (mut thing, at, mass, mut forces) in &mut things {
         // Running water takes things along, and over the edge.
@@ -308,8 +315,7 @@ fn float(
             splashes.write(Splash { at: at.translation.with_y(level), strength: (speed.length() * 0.22 * size).clamp(0.2, 2.6) });
         }
         thing.wet = under > 0.02;
-        // Sand and grass hold a thing that has nearly stopped, even a round one.
-        if !std::mem::take(&mut thing.leaned_on) && !thing.wet && speed.length() < 0.35 {
+        if !std::mem::take(&mut thing.leaned_on) && !thing.wet && ground_holds(speed, dt) {
             *forces.linear_velocity_mut() *= 0.3;
             *forces.angular_velocity_mut() *= 0.3;
         }
@@ -636,12 +642,16 @@ mod tests {
                 (at.translation, v.0) = (up.translation, Vec3::ZERO);
             }
         };
-        app.add_systems(FixedUpdate, (hold, lay_to_rest).chain());
+        // As `float` does it, which needs a sea.
+        let ground = |time: Res<Time>, mut bodies: Query<&mut LinearVelocity, (With<Loose>, Without<Sleeping>)>| {
+            bodies.iter_mut().filter(|v| ground_holds(v.0, time.delta_secs())).for_each(|mut v| v.0 *= 0.3);
+        };
+        app.add_systems(FixedUpdate, (hold, lay_to_rest, ground).chain());
         (0..600).for_each(|_| app.update());
         let height = |app: &App| app.world().get::<Transform>(lantern).unwrap().translation.y;
         assert!(height(&app) > 1.3, "it was not held: {}", height(&app));
         app.world_mut().resource_mut::<Hands>().0 = None;
-        (0..120).for_each(|_| app.update());
+        (0..60).for_each(|_| app.update());
         assert!(height(&app) < 0.4, "it hangs in the air at {}", height(&app));
     }
 

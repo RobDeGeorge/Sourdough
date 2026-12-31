@@ -51,6 +51,8 @@ const HIGH: (Vec2, Vec2) = (Vec2::new(-2.1, -1.2), Vec2::new(4.7, 8.2));
 const HOLE: f32 = 0.405;
 const WIDER: f32 = 0.56;
 const LAND: f32 = 1.2;
+/// Just under the collar round the lid, whose lowest is at -0.084, and under the lid.
+const UNDER: f32 = -0.095;
 
 /// Where the stone comes to lie, off the hole.
 const ASIDE: Vec3 = Vec3::new(0.86, 0.112, 0.34);
@@ -192,7 +194,7 @@ impl Plugin for CellarPlugin {
             .add_systems(
                 Update,
                 (
-                    set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)),
+                    set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>).and_then(its_turn)),
                     tend.after(super::seats::Choosing).before(Noticing).run_if(in_state(AppState::Playing)),
                     climb.after(MoveSystems).after(IntentSystems).before(CameraSystems).run_if(in_state(AppState::Playing)),
                     (slide, show, show_floor.after(show), glow.after(show), drips).run_if(in_state(AppState::Playing)),
@@ -201,8 +203,39 @@ impl Plugin for CellarPlugin {
     }
 }
 
+/// `MINDTIDE_LATE_CELLAR=1`, only in a build for tests: the cellar waits until the land is in squares, the order of note 115.
+fn its_turn(_land: Query<(), With<super::edges::Shaped>>) -> bool {
+    #[cfg(feature = "autotest")]
+    if std::env::var("MINDTIDE_LATE_CELLAR").is_ok() {
+        return !_land.is_empty();
+    }
+    true
+}
+
+/// Whether there is a cellar here.
+fn dug(area: &CurrentArea, switches: &Switches) -> bool {
+    area.id == "island_cove" && switches.on("cellar") && area.def.house.as_ref().is_some_and(|h| h.tower.is_some())
+}
+
+/// Whether this triangle of the land, seen from the middle of the tower's floor, lies over the shaft.
+fn over_shaft(t: [Vec3; 3]) -> bool {
+    nearest(t) < LAND && t.iter().any(|p| p.y.abs() < 0.6)
+}
+
+/// The land with the shaft open, if there is a cellar and it was still shut. `edges.rs` asks before it cuts the land into
+/// squares: these go to the card at once, and whichever of the two came first, the hole has to be in them (note 115).
+pub fn opened(land: &Mesh, from: &GlobalTransform, area: &CurrentArea, switches: &Switches, origin: &Origin) -> Option<Mesh> {
+    if !dug(area, switches) {
+        return None;
+    }
+    let tower = area.def.house.as_ref()?.tower.as_ref()?;
+    let (from, off) = (from.affine(), origin.here(IVec2::ZERO));
+    let middle = Vec3::new(tower.middle[0] + off.x, tower.floor, tower.middle[1] + off.y);
+    holed(land, |t| over_shaft(t.map(|p| from.transform_point3(p) - middle)))
+}
+
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
-    if area.id == "island_cove" && switches.on("cellar") && area.def.house.as_ref().is_some_and(|h| h.tower.is_some()) {
+    if dug(&area, &switches) {
         commands.insert_resource(Coming(assets.load(MODEL), assets.load(LANTERN)));
     }
 }
@@ -305,6 +338,17 @@ fn ring(inner: f32, outer: f32) -> Mesh {
         .with_inserted_indices(Indices::U32(tris))
 }
 
+/// The same, looking down.
+fn ceiling(ring: Mesh) -> Mesh {
+    let all = ring.count_vertices();
+    // As open as the rock it closes, or none of the lamp's light that wanders about down there would reach it.
+    let mut ring = ring.with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, -1.0, 0.0]; all]).with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; all]);
+    if let Some(Indices::U32(tris)) = ring.indices_mut() {
+        tris.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
+    }
+    ring
+}
+
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn set_down(
     mut commands: Commands,
@@ -351,6 +395,9 @@ fn set_down(
         let from = at.affine();
         let gone = |t: [Vec3; 3]| {
             let t = t.map(|p| from.transform_point3(p) - middle);
+            if reach == LAND {
+                return over_shaft(t);
+            }
             // The flag itself lies whole in its hole; its neighbours come up to the edge of it.
             let near = if reach == HOLE { t.iter().all(|p| p.xz().length() < HOLE + 0.004) } else { nearest(t) < reach };
             near && t.iter().any(|p| p.y.abs() < 0.6)
@@ -369,6 +416,11 @@ fn set_down(
     }
     let whole = commands.spawn(((InArea, Layer::Buildings), Cellar, Name::new("Cellar"), super::rain::Shelter(BOX.0, BOX.1.with_y(LOW)), Switch::new("cellar"), Transform::from_translation(middle), Visibility::default())).id();
     if let Some(slate) = slate {
+        // The lid does not close to a hair, and with the cellar hidden there would be sky in the crack.
+        let dark = ring(0.0, 0.52);
+        let all = dark.count_vertices();
+        let dark = dark.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.03f32, 0.028, 0.025, 0.0]; all]);
+        commands.spawn((Name::new("Cellar_Shut"), Mesh3d(meshes.add(dark)), MeshMaterial3d(slate.clone()), Transform::from_xyz(0.0, UNDER, 0.0), NotShadowCaster, (InFloor, Shut), ChildOf(whole)));
         commands.spawn((Name::new("Cellar_Slates"), Mesh3d(meshes.add(ring(0.47, 1.97))), MeshMaterial3d(slate), Transform::from_xyz(0.0, -0.035, 0.0), NotShadowCaster, InFloor, ChildOf(whole)));
     }
     let deep = commands.spawn((Deep, Name::new("Cellar_Deep"), Transform::default(), Visibility::Hidden, ChildOf(whole))).id();
@@ -386,6 +438,8 @@ fn set_down(
                 // It alone stands in the lamp's light, for all of the rock.
                 if let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) {
                     let shade = meshes.get(&part.mesh).map(behind).unwrap_or_else(|| Mesh::from(Cuboid::default()));
+                    // The collar round the lid has no light on its under side, a black ring from below: there the rock closes in under it.
+                    commands.spawn((Name::new("Cellar_Lip"), Mesh3d(meshes.add(ceiling(ring(HOLE, 0.60)))), MeshMaterial3d(paint.clone()), Transform::from_xyz(0.0, UNDER, 0.0), NotShadowCaster, ChildOf(deep)));
                     commands.spawn((Name::new("Cellar_Shade"), Mesh3d(meshes.add(shade)), MeshMaterial3d(paint.clone()), node.transform, LAMPLIT, ChildOf(deep)));
                 }
                 continue;
@@ -637,11 +691,15 @@ fn slide(time: Res<Time>, mut way: ResMut<Way>, ear: Single<&Transform, (With<Pl
 #[derive(Component)]
 struct InFloor;
 
-fn show_floor(area: Res<CurrentArea>, den: Res<Den>, ajar: Res<super::doors::Ajar>, eye: Single<&Transform, With<PlayerCamera>>, mut pieces: Query<&mut Visibility, With<InFloor>>) {
+/// The dark under the lid, as long as nobody looks into the cellar.
+#[derive(Component)]
+struct Shut;
+
+fn show_floor(area: Res<CurrentArea>, den: Res<Den>, ajar: Res<super::doors::Ajar>, eye: Single<&Transform, With<PlayerCamera>>, mut pieces: Query<(&mut Visibility, Has<Shut>), With<InFloor>>, switches: Res<Switches>) {
     let Some(tower) = area.def.house.as_ref().and_then(|h| h.tower.as_ref()) else { return };
-    let seen = den.looked_into || tower.shows(super::indoors::Within::Well, eye.translation, ajar.0);
-    for mut piece in &mut pieces {
-        piece.set_if_neq(if seen { Visibility::Inherited } else { Visibility::Hidden });
+    let seen = den.looked_into || tower.shows(super::indoors::Within::Well, eye.translation, ajar.0) || switches.on("real_windows") && tower.through_window(eye.translation);
+    for (mut piece, shut) in &mut pieces {
+        piece.set_if_neq(if seen && !(shut && den.looked_into) { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
@@ -871,6 +929,49 @@ mod tests {
         assert!(left.len() > 100 && left.chunks_exact(3).all(|t| nearest([t[0], t[1], t[2]].map(|i| points[i].into())) >= 0.5));
         // One large triangle right over it counts, though all its corners are far.
         assert_eq!(nearest([Vec3::new(-9.0, 0.0, -9.0), Vec3::new(9.0, 0.0, -9.0), Vec3::new(0.0, 0.0, 9.0)]), 0.0);
+    }
+
+    /// Note 115: when the land was cut into squares before the cellar had loaded, the hole never came into them, and whoever
+    /// stood below looked up at gravel. Here the cellar never comes at all.
+    #[test]
+    fn the_shaft_is_open_in_every_square_of_the_land() {
+        use super::super::edges::EdgesPlugin;
+        use super::super::painted::{Kind, PaintedLight};
+        // The cove's own files: the island's are made from them, and are not in git.
+        fn read<T: serde::de::DeserializeOwned>(name: &str) -> T {
+            let path = format!("{}/assets/areas/twinmoon_cove/{name}", env!("CARGO_MANIFEST_DIR"));
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        }
+        let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
+        let spawn = *layout.spawns.values().next().unwrap();
+        let area = CurrentArea { id: "island_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() };
+        let (at, floor) = area.def.house.as_ref().and_then(|h| h.tower.as_ref()).map(|t| (t.middle, t.floor)).unwrap();
+        let middle = Vec3::new(at[0], floor, at[1]);
+        let land = Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(60.0)).mesh().subdivisions(239)).translated_by(Vec3::Y * (floor - 0.1));
+        let land = land.clone().with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32, 1.0, 0.0, 1.0]; land.count_vertices()]);
+        let over = |m: &Mesh| {
+            let points = m.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+            let all: Vec<usize> = m.indices().unwrap().iter().collect();
+            all.chunks_exact(3).filter(|t| nearest([t[0], t[1], t[2]].map(|i| Vec3::from(points[i]) - middle)) < WIDER).count()
+        };
+        assert!(over(&land) > 0);
+        for (switches, open) in [(Switches::with(&["cellar"]), true), (Switches::default(), false)] {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::state::app::StatesPlugin)).init_asset::<Mesh>().init_asset::<Painted>();
+            app.insert_state(AppState::Building).init_resource::<Origin>().insert_resource(switches).add_plugins(EdgesPlugin);
+            let paint = Painted { base: default(), extension: PaintedLight::new(&area, Kind::Land) };
+            let paint = app.world_mut().resource_mut::<Assets<Painted>>().add(paint);
+            let came = app.world_mut().resource_mut::<Assets<Mesh>>().add(land.clone());
+            app.insert_resource(CurrentArea { id: area.id.clone(), def: read("area.json"), layout: read("layout.json"), spawn, tune: default(), recipes: default(), lamp_map: default() });
+            let ground = app.world_mut().spawn(Name::new("Ground")).id();
+            app.world_mut().spawn((Mesh3d(came), MeshMaterial3d(paint), Transform::default(), ChildOf(ground)));
+            app.update();
+            let world = app.world_mut();
+            let drawn: Vec<_> = world.query::<&Mesh3d>().iter(world).map(|m| m.0.clone()).collect();
+            assert!(drawn.len() > 4, "{} squares", drawn.len());
+            let shut: usize = drawn.iter().map(|m| over(world.resource::<Assets<Mesh>>().get(m).unwrap())).sum();
+            assert_eq!(shut == 0, open, "{shut} triangles over the shaft");
+        }
     }
 
     #[test]

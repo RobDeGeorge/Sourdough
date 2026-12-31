@@ -82,7 +82,7 @@ pub struct GlassPlugin;
 
 impl Plugin for GlassPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<GlassMaterial>::default())
+        app.add_plugins(crate::ready::PaintPlugin::<GlassMaterial>::default())
             .add_systems(Update, (blow, tint).chain().run_if(resource_exists::<CurrentArea>));
     }
 }
