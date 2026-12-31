@@ -74,6 +74,8 @@ pub enum ToGame {
     LoadTops,
     /// The ship back where she was built.
     ShipHome,
+    /// The wireframes, as on the Dev page: 0 off, 1 over the picture, 2 alone. For pictures of them.
+    Wires { how: u8 },
     /// Switches turned while playing, over what the file and the server say, until the game ends: `switches.rs`.
     Switch { names: Vec<String>, on: bool },
     /// The sound made visible: `sound_view.rs`.
