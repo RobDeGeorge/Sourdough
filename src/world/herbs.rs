@@ -179,13 +179,6 @@ impl Herbs {
         self.indices.is_empty()
     }
 
-    /// All that it is made of, for tests.
-    #[cfg(test)]
-    pub fn numbers(&self) -> impl Iterator<Item = u32> + '_ {
-        let points = self.positions.iter().chain(&self.normals).flatten().chain(self.colors.iter().flatten()).chain(self.uvs.iter().flatten());
-        points.map(|v| v.to_bits()).chain(self.indices.iter().copied())
-    }
-
     /// Lowest and highest.
     pub fn span(&self) -> Vec2 {
         self.positions.iter().fold(Vec2::new(f32::MAX, f32::MIN), |s, p| Vec2::new(s.x.min(p[1]), s.y.max(p[1])))

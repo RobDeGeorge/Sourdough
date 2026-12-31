@@ -895,21 +895,21 @@ mod tests {
         grown
     }
 
-    /// Every number of every point that grows on it, in one.
+    /// Every number of every point that grows on it, in one, as the graphics card gets them.
     fn fingerprint(recipe: &GrassRecipe, herbs: &HerbRecipe) -> u64 {
         let (mesh, shaped) = meadow();
         let Grown { patches, beds: plots, .. } = grown(&mesh, &shaped, recipe, herbs);
         let mut all = 0xcbf2_9ce4_8422_2325u64;
-        let mut take = |bits: u32| all = (all ^ bits as u64).wrapping_mul(0x0100_0000_01b3);
+        let mut take = |mesh: Mesh| {
+            let points = mesh.create_packed_vertex_buffer_data();
+            points.iter().chain(mesh.get_index_buffer_bytes().unwrap()).for_each(|b| all = (all ^ *b as u64).wrapping_mul(0x0100_0000_01b3));
+        };
         let mut patches: Vec<_> = patches.into_iter().collect();
         patches.sort_by_key(|p| p.0);
-        for (_, p) in &patches {
-            p.positions.iter().chain(&p.normals).flatten().chain(p.colors.iter().flatten()).for_each(|v| take(v.to_bits()));
-            p.indices.iter().for_each(|i| take(*i));
-        }
+        patches.into_iter().for_each(|(_, p)| take(p.mesh()));
         let mut plots: Vec<_> = plots.into_iter().map(|((x, z, sort), bed)| ((x, z, match sort { Sort::Broad(n) => n, Sort::Small => 3, Sort::Early => 4 }), bed)).collect();
         plots.sort_by_key(|p| p.0);
-        plots.iter().for_each(|(_, bed)| bed.numbers().for_each(&mut take));
+        plots.into_iter().filter(|(_, bed)| !bed.is_empty()).for_each(|(_, bed)| take(bed.mesh(0.0)));
         all
     }
 
