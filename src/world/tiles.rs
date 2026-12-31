@@ -45,6 +45,8 @@ use crate::switches::Switches;
 
 /// A patch is cut in four when the eye is nearer than this many times its width.
 const SPLIT: f32 = 1.5;
+/// Under so many metres of sea nothing of the ground is seen from above: the water lets less than a hundredth through.
+const UNSEEN_BELOW: f32 = 6.0;
 /// Metres to a side of the smallest patch.
 pub const SMALLEST: i32 = 32;
 /// Solid ground reaches at least this far round the player.
@@ -585,6 +587,7 @@ pub struct Firm<'w, 's> {
     grounds: Query<'w, 's, (), With<Heights>>,
     owns: Query<'w, 's, (), With<OwnGround>>,
     cellars: Query<'w, 's, &'static GlobalTransform, With<super::cellar::Cellar>>,
+    tent: Option<Res<'w, super::big_tent::Doorway>>,
 }
 
 impl Firm<'_, '_> {
@@ -601,7 +604,12 @@ impl Firm<'_, '_> {
 
     /// Whether somebody is where one belongs under the ground, with the open shaft overhead.
     pub fn in_cellar(&self, at: Vec3) -> bool {
-        self.cellars.iter().any(|c| super::cellar::rooms(c.affine().inverse().transform_point3(at)))
+        self.cellars.iter().any(|c| super::cellar::rooms(c.affine().inverse().transform_point3(at))) || self.tent.as_ref().is_some_and(|t| t.holds(at))
+    }
+
+    /// How far the tent's opening moves whoever is there now, between the tent and its hall.
+    pub fn tent_takes(&self, at: Vec3) -> Vec3 {
+        self.tent.as_ref().map_or(Vec3::ZERO, |t| t.takes(at))
     }
 
     /// Says whether something solid is the ground one walks on about there, and not the sheet that runs on below it: where a place
@@ -826,14 +834,26 @@ fn draw(
         let part = commands
             .spawn(((InArea, Layer::Ground), Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
             .id();
-        if let Some(mut mesh) = ground(&points, plan.patch, s.wide as f32, own) {
+        // How deep the sea is at least over the whole patch.
+        let sunk = area.def.water_level_y.map_or(f32::MIN, |level| level - (0..=plan.patch).flat_map(|j| (0..=plan.patch).map(move |i| (i, j))).map(|(i, j)| points.height(i, j)).fold(f32::MIN, f32::max));
+        if switches.on("no_deep_bed") && sunk > UNSEEN_BELOW {
+        } else if let Some(mut mesh) = ground(&points, plan.patch, s.wide as f32, own) {
             shade(&mut mesh, shadow(&points, plan, &area, s, &switches), plan.patch);
             commands.entity(part).insert((Mesh3d(meshes.add(mesh)), MeshMaterial3d(land.paint.clone())));
         }
         if s.wide > SMALLEST * 2 {
             commands.entity(part).insert(NotShadowCaster);
         }
-        if let Some(mut water) = area.def.water_level_y.and_then(|level| water(&points, plan.patch, s.wide as f32, level, own, plan.ends(s))) {
+        if let Some(mut water) = area.def.water_level_y.and_then(|level| {
+            // Where the edges of the patches have their points: along these they stay straight, `EVERY` in ocean.wesl.
+            let steps = (s.wide / SHARED) as usize;
+            if switches.on("coarse_far_sea") && s.wide >= 4 * SMALLEST && sunk > UNSEEN_BELOW && steps < plan.patch {
+                let fewer = Points { every: points.every * (plan.patch / steps), ..points };
+                water(&fewer, steps, s.wide as f32, level, own, plan.ends(s))
+            } else {
+                water(&points, plan.patch, s.wide as f32, level, own, plan.ends(s))
+            }
+        }) {
             surf.teach(&mut water, Water::Beside, frame(s.least()) + s.wide as f32 * 0.5);
             commands.entity(part).with_child((Mesh3d(meshes.add(water)), MeshMaterial3d(sea.0.clone()), NotShadowCaster, Layer::Water));
         }
@@ -1296,7 +1316,8 @@ fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own, ends: [
             let shore = (deep / (up.xz().length() / up.y.max(0.05)).max(0.06)).clamp(-20.0, 40.0);
             wet[j * side + i] = deep > -1.4;
             at.push([i as f32 * step - wide * 0.5, level, wide * 0.5 - j as f32 * step]);
-            let sides = [i == 0, i == steps, j == 0, j == steps];
+            // Rows go the other way than z: the first has the most of it.
+            let sides = [i == 0, i == steps, j == steps, j == 0];
             let last = (0..4).find(|&k| sides[k] && ends[k]);
             let edge = last.or((0..4).find(|&k| sides[k])).map_or(0.0, |k| if k < 2 { 1.0 } else { 0.5 });
             known.push([((deep + 1.0) / 9.0).clamp(0.0, 1.0), (shore / 40.0 + 0.25).clamp(0.0, 1.0), edge, if last.is_some() { 0.0 } else { 1.0 }]);
@@ -1633,6 +1654,23 @@ mod tests {
         assert_eq!(s.away(Vec3::new(33.0, 5.0, -65.0), Origin::default()), 0.0);
         assert!(Square { wide: 64, x: 0, y: 1 }.overlaps(s) && !Square { wide: 64, x: 1, y: 1 }.overlaps(s));
         assert!(s.quarters().iter().all(|q| q.overlaps(s)));
+    }
+
+    /// Note 140: which way z runs was wrong once, and on two of the four sides one still saw through.
+    #[test]
+    fn the_sea_knows_at_which_side_the_land_ends() {
+        let raw = file();
+        for (side, out) in [Vec2::NEG_X, Vec2::X, Vec2::NEG_Y, Vec2::Y].into_iter().enumerate() {
+            // `Plan::ends`: least and most x, least and most z.
+            let mesh = water(&points(&raw), STEPS, 32.0, 100.0, Own::default(), [0, 1, 2, 3].map(|k| k == side)).unwrap();
+            let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+            let Some(VertexAttributeValues::Float32x4(known)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else { panic!("no colours") };
+            for (p, c) in at.iter().zip(known) {
+                let there = Vec2::new(p[0], p[2]).dot(out) == 16.0;
+                assert_eq!(c[3] == 0.0, there, "side {side}, {p:?}");
+                assert!(!there || c[2] == if side < 2 { 1.0 } else { 0.5 }, "side {side}, {p:?}: {c:?}");
+            }
+        }
     }
 
     #[test]
