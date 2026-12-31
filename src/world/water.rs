@@ -247,7 +247,7 @@ impl Plugin for WaterPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Surf>().add_plugins(crate::ready::PaintPlugin::<OceanMaterial>::default()).add_observer(pour_sea).add_systems(Update, (stir, rise, choose))
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<SeaPaint>())
-            .add_systems(Update, wet_eye.after(CameraSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, wet_eye.after(CameraSystems).in_set(crate::state::Playing));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, (|cache: Res<PipelineCache>| UNMADE.store(cache.waiting_pipelines().count(), Relaxed)).in_set(RenderSystems::Cleanup));
         }

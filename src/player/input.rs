@@ -6,7 +6,7 @@ use bevy::input::mouse::MouseMotion;
 use bevy::prelude::*;
 
 use crate::messages::{ToGame, ToUi};
-use crate::state::{AppState, PanelOpen};
+use crate::state::PanelOpen;
 
 const BASE_SENSITIVITY: f32 = 0.0024;
 const KEY_LOOK_SPEED: f32 = 1.65;
@@ -125,7 +125,7 @@ impl Plugin for InputPlugin {
             .add_systems(Update, apply_settings)
             .add_systems(
                 Update,
-                bookmark.run_if(in_state(AppState::Playing)),
+                bookmark.in_set(crate::state::Playing),
             );
     }
 }
