@@ -698,8 +698,10 @@ fn give_up(mut watch: Local<Stopwatch>, mut exit: MessageWriter<AppExit>) {
 
 /// Each leg has a limit in the world's time; this is for a world that hangs or crawls.
 fn hurry_up(mut watch: Local<Stopwatch>, run: Res<Run>, mut exit: MessageWriter<AppExit>) {
-    if watch.read() > 900.0 {
-        println!("FAIL  not done after fifteen minutes, at leg {} of {}", run.index + 1, run.legs.len());
+    // Drawn by a processor, a film of thirty seconds takes most of an hour: `MINDTIDE_PATIENCE` in seconds.
+    let patience = std::env::var("MINDTIDE_PATIENCE").ok().and_then(|p| p.parse().ok()).unwrap_or(900.0);
+    if watch.read() > patience {
+        println!("FAIL  not done after {:.0} minutes, at leg {} of {}", patience / 60.0, run.index + 1, run.legs.len());
         exit.write(AppExit::error());
     }
 }
@@ -714,7 +716,7 @@ fn drive(
     sea: crate::world::water::Sea,
     player: Single<(&mut Motion, &mut MoveMode, &mut Swim, &Moves)>,
     things: Query<(&Name, &GlobalTransform)>,
-    (mut lamps, standing): (Query<&mut crate::world::hand_lamp::HandLamp>, Query<&crate::world::lamps::StandingLamp>),
+    (mut lamps, standing, picture): (Query<&mut crate::world::hand_lamp::HandLamp>, Query<&crate::world::lamps::StandingLamp>, Option<Res<crate::world::offscreen::Picture>>),
     mut ships: Query<&mut crate::world::ship::Ship>,
     mut asks: MessageWriter<ToGame>,
     mut told: MessageReader<ToUi>,
