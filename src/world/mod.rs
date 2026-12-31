@@ -142,6 +142,7 @@ mod timber;
 mod rain;
 pub mod tune;
 pub mod weather;
+mod waiting;
 pub mod water;
 mod well;
 mod wind;

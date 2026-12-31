@@ -29,6 +29,7 @@ use super::painted::{Kind, Painted, PaintedLight, dressed};
 use super::timber::Timber;
 use super::strewn::{Rule, Stands, strewn};
 use super::through::Through;
+use super::waiting::Waiting;
 use super::tiles::{Behind, EARLY_HANDS, Kept, Land, MORE_UNSEEN, Plan, Raw, Square, eye};
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea, SolidDef};
@@ -280,6 +281,8 @@ pub(super) struct Growing {
     old: HashMap<Lot, Made>,
     /// What another thread is at.
     coming: HashMap<Lot, Coming>,
+    /// What of them is grown and does not stand yet.
+    waiting: Waiting,
     /// What it needs to know, the same for every lot. None until the plan has come.
     ways: Option<Arc<Ways>>,
     /// Whether trees break (`trees_break`); those that gave way to the ship, and those of them that are down already: they
@@ -308,6 +311,8 @@ struct Grown {
     ones: Vec<(IVec2, (usize, usize), Transform)>,
     heaps: Vec<(Handle<Painted>, Mesh, Option<Aabb>)>,
     points: usize,
+    /// Of the heaps, as they wait.
+    bytes: usize,
     /// Seconds of work.
     took: f32,
     /// When it was done.
@@ -343,7 +348,7 @@ impl Plugin for GrovePlugin {
 
 fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>) {
     if area.def.tiles && !area.def.strewn.is_empty() {
-        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), old: default(), coming: default(), ways: None, breaks: false, gave_way: default(), felled: default(), own: default() });
+        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), old: default(), coming: default(), waiting: default(), ways: None, breaks: false, gave_way: default(), felled: default(), own: default() });
     }
 }
 
@@ -598,6 +603,7 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways,
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, heap.color)
             .with_inserted_indices(Indices::U32(heap.faces));
         let size = mesh.get_aabb();
+        grown.bytes += super::waiting::bytes(&mesh);
         grown.heaps.push((paint, mesh, size));
     }
     (grown.took, grown.done) = (began.elapsed().as_secs_f32(), Some(Instant::now()));
@@ -674,6 +680,10 @@ fn stand(
     let unseen = super::tiles::unseen(&state);
     let (at_once, most) = if unseen { (AT_ONCE * MORE_UNSEEN, HANDED * MORE_UNSEEN) } else { (AT_ONCE, HANDED) };
     let mut handed = 0;
+    // All of these are wanted, and go to the card one after the other: it is enough to begin no more than there is room for.
+    let held = growing.coming.values().map(|c| if let Coming::Ready(grown) = c { grown.bytes } else { 0 }).sum();
+    growing.waiting.count(held, growing.coming.values().filter(|c| matches!(c, Coming::Growing(_))).count());
+    growing.waiting.tell("trees");
     let mut late: Vec<Lot> = vec![];
     for lot in &wanted {
         if growing.lots.contains_key(lot) {
@@ -688,7 +698,7 @@ fn stand(
                 }
                 grown
             }
-            None if if one_thread { began.elapsed().as_secs_f32() > PER_FRAME } else { growing.coming.len() >= at_once } => None,
+            None if if one_thread { began.elapsed().as_secs_f32() > PER_FRAME } else { growing.coming.len() >= at_once || !growing.waiting.room() } => None,
             None => {
                 // Far off the ground is only known roughly, by larger squares.
                 let from = [lot.square.wide, FAR, FAR * 2].into_iter().find_map(|wide| {
@@ -702,6 +712,7 @@ fn stand(
                     let (lot, models, ways, felled) = (*lot, growing.models.clone(), ways.clone(), growing.felled.clone());
                     let task = if unseen { &*EARLY_HANDS } else { &*HANDS }.spawn(async move { grow(lot, over, &kept, &models, &ways, &felled) });
                     growing.coming.insert(lot, Coming::Growing(task));
+                    growing.waiting.coming += 1;
                     None
                 })
             }
@@ -710,6 +721,7 @@ fn stand(
             late.push(*lot);
             continue;
         };
+        growing.waiting.came(grown.bytes);
         if !one_thread && handed > 0 && handed + grown.points > most {
             growing.coming.insert(*lot, Coming::Ready(grown));
             late.push(*lot);
@@ -1056,7 +1068,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(AppState::Building);
         app.insert_resource(Reach { ready: true, ..default() });
-        app.insert_resource(Growing { file: default(), models: Arc::new(models), lots: default(), old: default(), coming: default(), ways: None, breaks: false, gave_way: default(), felled: default(), own: default() });
+        app.insert_resource(Growing { file: default(), models: Arc::new(models), lots: default(), old: default(), coming: default(), waiting: default(), ways: None, breaks: false, gave_way: default(), felled: default(), own: default() });
         app.add_systems(Update, try_all);
         let count = |app: &mut App, fades: bool| app.world_mut().query_filtered::<&Fades, With<Trial>>().iter(app.world()).filter(|f| f.0 == fades).count();
         app.update();
@@ -1081,7 +1093,7 @@ mod tests {
         let lot = Lot { square, how: How::Each };
         let beside = Lot { square: Square { wide: 32, x: -1, y: 1 }, how: How::Each };
         let made = Made { drawn: vec![], ones: names.map(one).into() };
-        let mut growing = Growing { file: default(), models: default(), lots: [(lot, made), (beside, Made::default())].into_iter().collect(), old: default(), coming: default(), ways: None, breaks: true, gave_way: default(), felled: default(), own: default() };
+        let mut growing = Growing { file: default(), models: default(), lots: [(lot, made), (beside, Made::default())].into_iter().collect(), old: default(), coming: default(), waiting: default(), ways: None, breaks: true, gave_way: default(), felled: default(), own: default() };
         let mut world = World::new();
         growing.fell(names[0], &mut world.commands());
         assert_eq!(growing.lots[&lot].ones.iter().map(|o| o.name).collect::<Vec<_>>(), [names[1]]);
