@@ -56,6 +56,20 @@ impl Timber {
         self.0.get()?.iter().map(|b| b.y).max_by(f32::total_cmp)
     }
 
+    /// Whether another thread is done with it. Ask this before the rest: some have no trunk and never say how thick it is.
+    pub(super) fn known(&self) -> bool {
+        self.0.get().is_some()
+    }
+
+    /// One without any wood, all worked out.
+    #[cfg(test)]
+    pub(super) fn bare() -> Self {
+        let it = Self::default();
+        drop(it.1.set(default()));
+        drop(it.0.set(default()));
+        it
+    }
+
     /// Half the thickness of the trunk where one would lay hands on it, before its size. None until that is worked out.
     pub fn foot(&self) -> Option<f32> {
         foot(self.1.get()?)
