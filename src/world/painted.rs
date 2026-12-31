@@ -9,10 +9,10 @@ use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::gltf::GltfMaterialName;
 use bevy::mesh::MeshVertexBufferLayoutRef;
-use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline, MeshPipelineKey};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, BlendState, Extent3d, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat};
+use bevy::render::render_resource::{AsBindGroup, BlendState, Extent3d, Face, FragmentState, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat};
 use bevy::shader::ShaderRef;
 use bevy::world_serialization::WorldInstanceReady;
 
@@ -448,6 +448,7 @@ impl MaterialExtension for PaintedLight {
         _: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        fades_in_depth(key.mesh_key, descriptor);
         if key.bind_group_data.wet && let Some(fragment) = &mut descriptor.fragment {
             fragment.shader_defs.push("WET".into());
         }
@@ -752,9 +753,35 @@ fn paint_scene(
     }
 }
 
+/// What fades has holes, and the engine gives the first pass, which draws depth alone, no fragment shader to cut them. Such things
+/// were left out of it, so whatever lay behind them was painted for nothing: of the wood at (-92, 22) an eighth more, 0.5 ms on
+/// kora (31 December). Shadows are never asked to fade, and keep theirs.
+fn fades_in_depth(mesh: MeshPipelineKey, descriptor: &mut RenderPipelineDescriptor) {
+    if descriptor.fragment.is_none() && mesh.contains(MeshPipelineKey::VISIBILITY_RANGE_DITHER) {
+        let vertex = &descriptor.vertex;
+        descriptor.fragment = Some(FragmentState { shader: vertex.shader.clone(), shader_defs: vertex.shader_defs.clone(), ..default() });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_fades_gets_its_holes_in_the_first_pass_too() {
+        let mut whole = RenderPipelineDescriptor::default();
+        whole.vertex.shader_defs.push("VISIBILITY_RANGE_DITHER".into());
+        let mut fades = whole.clone();
+        fades_in_depth(MeshPipelineKey::DEPTH_PREPASS, &mut whole);
+        assert!(whole.fragment.is_none());
+        fades_in_depth(MeshPipelineKey::DEPTH_PREPASS | MeshPipelineKey::VISIBILITY_RANGE_DITHER, &mut fades);
+        let holes = fades.fragment.unwrap();
+        assert!(holes.targets.is_empty() && holes.shader_defs == fades.vertex.shader_defs);
+        // The paint itself has one, and keeps it.
+        let mut paint = RenderPipelineDescriptor { fragment: Some(FragmentState { targets: vec![None], ..default() }), ..default() };
+        fades_in_depth(MeshPipelineKey::VISIBILITY_RANGE_DITHER, &mut paint);
+        assert_eq!(paint.fragment.unwrap().targets.len(), 1);
+    }
 
     #[test]
     fn no_footprint_lies_outside_its_six() {
