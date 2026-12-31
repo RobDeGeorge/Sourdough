@@ -134,6 +134,21 @@ pub struct Trod {
     pub at: Vec3,
 }
 
+/// Heel or toes of one's own foot have come down, in the picture in which they are drawn there. `hearing.rs` may sound it.
+#[derive(Message, Clone, Copy, Debug)]
+#[allow(dead_code)] // until it is heard
+pub struct Touch {
+    /// Left 0, right 1.
+    pub foot: usize,
+    /// Else the heel.
+    pub toe: bool,
+    /// Under the ankle, on the ground.
+    pub at: Vec3,
+    /// 0 to 1: by the pace, and out of a leap by how fast one fell.
+    pub hard: f32,
+    pub pace: f32,
+}
+
 pub struct BodyPlugin;
 
 impl Plugin for BodyPlugin {
@@ -141,7 +156,7 @@ impl Plugin for BodyPlugin {
         if let Some(shapes) = Shapes::read() {
             app.insert_resource(shapes);
         }
-        app.init_resource::<Own>().init_resource::<Shown>().init_resource::<Trod>().add_systems(
+        app.add_message::<Touch>().init_resource::<Own>().init_resource::<Shown>().init_resource::<Trod>().add_systems(
             Update,
             (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.after(CameraSystems).after(Wears), (eye_sees, is_where_the_hips_are), in_the_dark).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
@@ -365,7 +380,7 @@ fn stand(
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
     (mut own, mut shown, wrists, mut trod): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>),
     (sitting, aboard, grips, cabin, ladder, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>),
-    (shapes, mut told, mut soles): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>),
+    (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
     (mut flesh, old): (Query<(&mut Visibility, Option<&Hand>, Has<Old>), With<Flesh>>, Query<(), (With<Flesh>, With<Old>)>),
 ) {
@@ -477,6 +492,13 @@ fn stand(
         own.gait.real = switches.on("real_walk");
         let pose = own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at));
         trod.counts = own.gait.real;
+        for (foot, parts) in own.gait.touched.iter().enumerate() {
+            for (part, hard) in parts.iter().enumerate() {
+                if let Some(hard) = *hard {
+                    touches.write(Touch { foot, toe: part == 1, at: own.gait.under(foot), hard, pace: motion.vel.xz().length() });
+                }
+            }
+        }
         if let Some((foot, at)) = own.gait.trod {
             (trod.steps, trod.foot, trod.at) = (trod.steps.wrapping_add(1), foot, at);
         }
