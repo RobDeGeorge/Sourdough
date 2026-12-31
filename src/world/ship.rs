@@ -271,7 +271,7 @@ impl Plugin for ShipPlugin {
                 )
                     .run_if(in_state(AppState::Playing)),
             )
-            .add_systems(FixedUpdate, (fly, blow, ship_wreck::suffer.run_if(suffers), climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(FixedUpdate, (fly, blow, (ship_wreck::suffer, ship_wreck::stay_above).chain().run_if(suffers), climb).chain().after(MoveSystems).run_if(in_state(AppState::Playing)));
     }
 }
 

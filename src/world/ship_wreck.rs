@@ -197,6 +197,8 @@ pub struct Piece {
     middle: Vec3,
     shape: Collider,
     left: f32,
+    /// Where it was a tick ago.
+    was: Vec3,
 }
 
 /// A shape, its paint, and where in her space the shape has its own zero.
@@ -210,7 +212,7 @@ pub fn make(commands: &mut Commands, looks: Vec<Look>, points: Vec<Vec3>) {
     for (mesh, paint, _) in &looks {
         once(commands, mesh.clone(), paint.clone());
     }
-    let piece = commands.spawn(((InArea, Layer::Boats), Name::new("Ship_Piece"), Piece { middle, shape, left: 0.0 }, Transform::from_xyz(0.0, NOWHERE, 0.0), Visibility::Hidden)).id();
+    let piece = commands.spawn(((InArea, Layer::Boats), Name::new("Ship_Piece"), Piece { middle, shape, left: 0.0, was: Vec3::ZERO }, Transform::from_xyz(0.0, NOWHERE, 0.0), Visibility::Hidden)).id();
     for (mesh, paint, off) in looks {
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), Transform::from_translation(off - middle), NotShadowCaster, ChildOf(piece)));
     }
@@ -333,17 +335,9 @@ pub fn suffer(
                 let out = turn * piece.middle.normalize_or(Vec3::Y);
                 let mut way = ship.craft.vel * 0.45 + out * (5.0 + 5.0 * (r(0) + 0.5)) + Vec3::Y * (5.0 + 6.0 * (r(1) + 0.5));
                 way -= clear * (way.dot(clear).max(0.0) * 1.4 + 2.5);
-                // From the last time it may lie asleep somewhere.
-                commands.entity(entity).remove::<Sleeping>().insert((
-                    RigidBody::Dynamic,
-                    piece.shape.clone(),
-                    CollisionLayers::new(LOOSE, LayerMask::DEFAULT),
-                    ColliderDensity(120.0),
-                    (LinearDamping(0.25), AngularDamping(1.2), Friction::new(0.7)),
-                    LinearVelocity(way),
-                    AngularVelocity(Vec3::new(r(2), r(3), r(4)) * 9.0),
-                    TransformInterpolation,
-                ));
+                // Out of the middle of her: on her back, or with a wing in the sand, some of her was under the ground already.
+                piece.was = place + Vec3::Y;
+                fling(&mut commands, entity, &piece.shape, way, Vec3::new(r(2), r(3), r(4)) * 9.0);
             }
             for (_, mass, mut thing) in &mut things {
                 let off = thing.position() - place;
@@ -421,6 +415,45 @@ pub fn suffer(
     }
 }
 
+/// Off it goes, whether it hung ready or lies asleep somewhere from the last time.
+fn fling(commands: &mut Commands, piece: Entity, shape: &Collider, way: Vec3, spin: Vec3) {
+    commands.entity(piece).remove::<Sleeping>().insert((
+        RigidBody::Dynamic,
+        shape.clone(),
+        CollisionLayers::new(LOOSE, LayerMask::DEFAULT),
+        ColliderDensity(120.0),
+        (LinearDamping(0.25), AngularDamping(1.2), Friction::new(0.7)),
+        LinearVelocity(way),
+        AngularVelocity(spin),
+        TransformInterpolation,
+    ));
+}
+
+/// Ground is a shell, and a piece torn off at full speed goes further in a tick than it is thick: whatever passes with its middle
+/// through something fixed is put back on the side it came from, and goes no further that way.
+pub fn stay_above(
+    space: SpatialQuery,
+    fixed: Query<&RigidBody>,
+    owners: Query<&ColliderOf>,
+    mut pieces: Query<(&mut Piece, &mut Transform, &mut LinearVelocity), Without<Sleeping>>,
+) {
+    let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
+    let still = |e: Entity| fixed.get(owners.get(e).map_or(e, |o| o.body)).is_ok_and(|b| b.is_static());
+    for (mut piece, mut at, mut speed) in &mut pieces {
+        if piece.left <= 0.0 {
+            continue;
+        }
+        let was = std::mem::replace(&mut piece.was, at.translation);
+        let Ok((way, far)) = Dir3::new_and_length(at.translation - was) else { continue };
+        // The first it meets, so the uppermost where two lie under one another.
+        let Some(hit) = space.cast_ray_predicate(was, way, far, true, &solid, &still).filter(|h| h.distance > 0.0) else { continue };
+        let up = if hit.normal.dot(*way) > 0.0 { -hit.normal } else { hit.normal };
+        at.translation = was + *way * hit.distance + up * 0.08;
+        piece.was = at.translation;
+        speed.0 -= up * speed.0.dot(up).min(0.0);
+    }
+}
+
 /// It lies about no longer. Body and shape stay on it, touching nothing: taken off one that sleeps among others, the physics
 /// loses count of who touches whom and stops the game.
 fn set_aside(commands: &mut Commands, piece: Entity) {
@@ -440,6 +473,43 @@ mod tests {
     fn what_wrecks_her_can_begin() {
         let _ = IntoSystem::into_system(suffer).initialize(&mut World::new());
         let _ = IntoSystem::into_system(show_once).initialize(&mut World::new());
+        let _ = IntoSystem::into_system(stay_above).initialize(&mut World::new());
+    }
+
+    /// How many of eight thin pieces end up under the ground, from a crash at full dash, 220 km/h, steeply down. The ground is a
+    /// shell, and a metre under it lies another, as near the cove.
+    fn lost_in_the_ground(kept: bool) -> usize {
+        let sheet = |y: f32| {
+            let c = |x: f32, z: f32| Vec3::new(x * 150.0, y, z * 150.0);
+            (Collider::trimesh(vec![c(-1.0, -1.0), c(-1.0, 1.0), c(1.0, 1.0), c(1.0, -1.0)], vec![[0, 1, 2], [0, 2, 3]]), Transform::default())
+        };
+        let mut app = world([sheet(4.0), sheet(3.0)]);
+        app.add_systems(FixedUpdate, stay_above.run_if(move || kept));
+        let vel = Vec3::new(0.7, -0.7, 0.1).normalize() * 220.0 / 3.6;
+        let pieces: Vec<Entity> = (0..8)
+            .map(|i| {
+                let i = i as f32;
+                // From a hand under the ground to a metre and a half above it.
+                let from = Vec3::new((i % 3.0) * 1.6 - 1.6, 3.8 + i * 0.22, (i * 0.37).sin() * 3.0);
+                let shape = Collider::cuboid(1.9, 0.22, 1.3);
+                let piece = Piece { middle: Vec3::ZERO, shape: shape.clone(), left: LIES, was: Vec3::new(0.0, 5.0, 0.0) };
+                let id = app.world_mut().spawn((piece, Transform::from_translation(from))).id();
+                fling(&mut app.world_mut().commands(), id, &shape, vel * 0.45 + Vec3::Y * 2.0, Vec3::new(i - 4.0, 2.0, 4.0 - i));
+                id
+            })
+            .collect();
+        app.world_mut().flush();
+        (0..64 * 12).for_each(|_| app.update());
+        let ends: Vec<f32> = pieces.iter().map(|p| app.world().get::<Transform>(*p).unwrap().translation.y).collect();
+        println!("kept {kept}: {ends:?}");
+        assert!(ends.iter().all(|y| *y < 6.0), "none hangs in the air: {ends:?}");
+        ends.iter().filter(|y| **y < 4.0).count()
+    }
+
+    #[test]
+    fn none_goes_through_the_ground_at_full_dash() {
+        assert!(lost_in_the_ground(false) > 0, "then it tries nothing");
+        assert_eq!(lost_in_the_ground(true), 0);
     }
 
     /// They come down in a heap, fall asleep, and are cleared away, some first and the rest later; and all that twice, the second
