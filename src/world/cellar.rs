@@ -913,8 +913,9 @@ mod tests {
     fn the_shaft_is_open_in_every_square_of_the_land() {
         use super::super::edges::EdgesPlugin;
         use super::super::painted::{Kind, PaintedLight};
+        // The cove's own files: the island's are made from them, and are not in git.
         fn read<T: serde::de::DeserializeOwned>(name: &str) -> T {
-            let path = format!("{}/assets/areas/island_cove/{name}", env!("CARGO_MANIFEST_DIR"));
+            let path = format!("{}/assets/areas/twinmoon_cove/{name}", env!("CARGO_MANIFEST_DIR"));
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
         }
         let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
