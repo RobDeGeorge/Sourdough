@@ -75,9 +75,11 @@
   "swords": { "on": true, "reload": true, "what": "the two samurai swords over the fireplace; off, the old brass reflector hangs there" },
   "ship_jets": { "on": true, "what": "the blue jets behind the ship's engines" },
   "ship_dash": { "on": true, "what": "the ship goes 220 km/h in a hurry, and left or right pressed twice is a barrel roll" },
+  "skimmer": { "on": false, "reload": true, "what": "the Skimmer stands on the beach beside the ship: a sledge that rides a metre over ground and sea; a plain stand-in to try how she rides" },
   "ship_dives": { "on": true, "what": "the ship dives: bow down into the sea at any speed, or down from where she floats; the wind turns her back at 400 m from the middle of the island instead of 235" },
   "ship_breaks": { "on": true, "what": "the ship takes harm from hard knocks: she smokes, burns, and at last blows up; half a minute later she stands at home again" },
   "ship_search": { "on": true, "what": "at the controls the lamp in the ship's nose follows where you look: a searchlight; F turns it on and off as ever" },
+  "ship_arm": { "on": true, "what": "the ship's searchlight sits on an arm that swings out from under her nose; without it the light shines from the nose itself" },
   "ship_lamp": { "on": true, "what": "the lamp in the ship's nose at night: its beam, and its light on the ground" },
   "big_fish": { "on": true, "reload": true, "what": "mackerel off the dock, pollack below the headland, wrasse among the rocks, flounders on the sand" },
   "shoal": { "on": true, "reload": true, "what": "the shoal of small silver fish over the weed off the dock" },
@@ -114,5 +116,7 @@
   "cellar": { "on": true, "reload": true, "what": "the cellar under the lighthouse: the round stone in the floor with a ring in it, E lifts it; a ladder, a lamp, and by day the werewolf" },
   "things_break": { "on": false, "reload": false, "what": "barrels, crates, buckets, glass floats, mugs and bottles break under a hard blow or a hard fall, into their own boards, hoops and shards; they are gone after two minutes, and Mend Everything on the Dev page makes all whole" },
   "trees_break": { "on": false, "reload": false, "what": "trees that are not too thick break where the ship runs into them, fall away from her and lie there; it costs her speed, by the thickness of the trunk. Redwoods and old oaks stop her, as before. Mend Everything on the Dev page, or a new start, puts them back" },
+  "pictures_on_card": { "on": true, "reload": true, "what": "pictures that come with a model are kept on the graphics card only, not in main memory as well: some 770 MB less" },
+  "card_in_portions": { "on": true, "reload": false, "what": "behind the loader pictures and shapes go to the graphics card a portion at a time, not all at once: less memory while the game starts" },
   "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" }
 }
