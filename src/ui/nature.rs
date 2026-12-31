@@ -260,8 +260,9 @@ impl Nature {
         go_on(&mut self.control, &mut self.brook, Sound::Stream(Stream { flow: 0.4, depth: 0.3 }), brook.blocked(0.8 * i), a.brook);
         // The sea is a murmur everywhere, and its waves break when the ones that are seen do.
         let gale = if a.gale.is_finite() { a.gale.clamp(0.0, 1.0) } else { 0.0 };
-        let rolls = 0.5 + 0.11 * gale;
-        let sea = somewhere(a.sea_way, 0.25 + 1.1 * a.sea_wide, its(takes.sea, SEA * (0.064 + a.sea) * times("sea")), 700.0 + 13000.0 * a.sea);
+        // On a quiet night they only lap at the sand (note 135): each came down 13 dB over a step, as in a storm.
+        let rolls = 0.04 + 0.57 * gale;
+        let sea = somewhere(a.sea_way, 0.25 + 1.1 * a.sea_wide, its(takes.sea, SEA * (0.064 + a.sea * calmer(gale)) * times("sea")), 700.0 + 13000.0 * a.sea);
         go_on(&mut self.control, &mut self.sea, Sound::Sea(Sea { size: rolls, period: 0.0, foam: 0.6 }), sea.blocked(0.7 * i), its(takes.sea, 1.0));
         // The next wave is told of again and again as it comes nearer: it is passed on once, when it is close enough to know
         // it well. Whoever walks round a headland hears other waves; never two at once.
@@ -581,6 +582,11 @@ impl Nature {
             bench.ship(&mut self.control, e, times);
         }
     }
+}
+
+/// How much of the surf is left when it blows so hard, 0 to 1.
+pub(super) fn calmer(gale: f32) -> f32 {
+    0.26 + 0.74 * gale
 }
 
 /// How loud each is, set beside ours (`side_by_side` below).
@@ -959,6 +965,62 @@ mod tests {
                 s.tick(0.0);
                 write(&format!("step-{name}-{whose}"), s);
             }
+        }
+    }
+
+    /// As loud as the ear has it, an eighth of a second at a time: what is usual, and the loudest.
+    fn heard(s: Synth<OfflineAudioContext>) -> (f32, f32) {
+        let mut ctx = s.ctx;
+        let all = ctx.start_rendering_sync();
+        let both: Vec<f32> = all.get_channel_data(0).iter().zip(all.get_channel_data(1)).map(|(l, r)| ((l * l + r * r) / 2.0).sqrt().copysign(l + r)).collect();
+        let mut parts: Vec<f32> = both[RATE * 2..].chunks(RATE / 8).map(super::super::bench::tests::by_ear).collect();
+        parts.sort_by(f32::total_cmp);
+        (parts[parts.len() / 2], parts[parts.len() - 1])
+    }
+
+    /// The sea so near, with waves as big as they break there by themselves on a quiet night, or without.
+    fn sea_at(near: f32, waves: bool, gale: f32) -> (f32, f32) {
+        let long = 34.0;
+        let mut s = Synth::new(OfflineAudioContext::new(2, (RATE as f64 * long) as usize, RATE as f32), 11);
+        s.nature(ALL);
+        s.at(0.0);
+        s.up_at_once();
+        s.air(Air { sea: near, sea_way: [0.0, -0.2, -1.0], sea_wide: 0.6, wave_due: f32::INFINITY, gale, ..Air::default() });
+        s.tick(0.0);
+        if waves && let Some(n) = &mut s.nature && let Some(sea) = n.sea {
+            for (i, size) in [0.9f32, 0.75, 1.0, 0.8].into_iter().enumerate() {
+                n.control.wave(sea, 3.4 + i as f64 * 7.5, size * (0.04 + 0.57 * gale));
+            }
+        }
+        heard(s)
+    }
+
+    fn walked(what: &'static str, speed: f32) -> (f32, f32) {
+        let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 8, RATE as f32), 11);
+        s.nature(ALL);
+        s.at(0.0);
+        s.up_at_once();
+        s.air(Air { wave_due: f32::INFINITY, ..Air::default() });
+        for n in 0..10 {
+            s.step_at(Foot { what, gain: 0.35 + speed * 0.06, way: [if n % 2 == 0 { 0.15 } else { -0.15 }, -1.0, 0.0], speed, landed: false, wet: 0.0 }, 2.1 + n as f64 * 0.55);
+        }
+        s.at(0.0);
+        s.tick(0.0);
+        heard(s)
+    }
+
+    /// Note 135: a quiet sea lies under one's own steps on the sand; a wave that breaks at one's feet is about as loud as one.
+    #[test]
+    fn a_quiet_sea_lies_under_a_step() {
+        for near in [0.0, 0.1, 0.3, 0.6, 0.97] {
+            let ((flat, _), (with, top), (_, gale)) = (sea_at(near, false, 0.0), sea_at(near, true, 0.0), sea_at(near, true, 1.0));
+            println!("sea {near:4}: without waves {flat:.1}, with them {with:.1}, a wave breaks {top:.1}, in a gale {gale:.1}");
+        }
+        let (step, (usual, breaks), (_, storm)) = (walked("step_sand", 1.6).1, sea_at(0.97, true, 0.0), sea_at(0.97, true, 1.0));
+        assert!(usual < step - 6.0 && breaks < step + 4.0, "a step {step}, the sea {usual}, a wave {breaks}");
+        assert!(storm > breaks + 9.0, "in a storm {storm}, on a quiet night {breaks}");
+        for (what, speed) in [("step_sand", 1.6), ("step_sand", 4.0), ("step_grass", 1.6), ("step_wood", 1.6)] {
+            println!("{what} {speed}: {:.1}", walked(what, speed).1);
         }
     }
 
