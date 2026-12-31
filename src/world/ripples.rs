@@ -106,15 +106,33 @@ pub struct Pool {
     rings: Vec<Ring>,
     /// Anything moving at all? A still pool costs nothing.
     pub stirring: bool,
+    /// Whether the square itself moves. Rings alone leave it at rest: a dolphin far off makes some every few seconds, and
+    /// for each of them 25,600 cells were reckoned and handed over for as long as it lived.
+    waves: bool,
+    /// The picture for the shaders holds nothing but still water.
+    flat: bool,
     /// Moved since the shader was last told.
     changed: bool,
 }
 
 impl Pool {
-    /// Corner and width in metres, for the shader.
-    pub fn place(&self) -> Vec4 {
+    /// Still water with one ring in it.
+    #[cfg(test)]
+    pub fn with_ring(at: Vec2) -> Self {
+        let mut pool = tests::still();
+        pool.ring(at, 1.0);
+        pool
+    }
+
+    /// Corner and width in metres, for the shader, and whether there is anything to be seen in it.
+    pub fn place(&self, seen: bool) -> Vec4 {
         let c = self.corner.as_vec2() * CELL;
-        Vec4::new(c.x, c.y, N as f32 * CELL, if self.stirring { 1.0 } else { 0.0 })
+        Vec4::new(c.x, c.y, N as f32 * CELL, if seen { 1.0 } else { 0.0 })
+    }
+
+    /// Whether the square round the player moves: that is always near enough to be seen.
+    pub fn moves(&self) -> bool {
+        self.waves
     }
 
     /// From now on it is another water: that lies still, and nobody has looked at it yet.
@@ -130,7 +148,7 @@ impl Pool {
         }
         self.fresh = true;
         // For one more step, so that every shader hears of it.
-        self.stirring = true;
+        (self.stirring, self.waves) = (true, true);
     }
 
     /// Whether something at this height is at the surface of this water, and not of another above or below it.
@@ -138,11 +156,15 @@ impl Pool {
         (y - self.level).abs() < 1.5
     }
 
-    /// For the shaders: middle, g t^2 / 4, and how high in metres. After the last one all are zero.
-    pub fn rings(&self) -> [Vec4; RINGS] {
+    /// For the shaders: middle, g t^2 / 4, and how high in metres. After the last one all are zero. Only those that
+    /// `sees` says yes to, for a middle and how far it goes round it.
+    pub fn rings(&self, sees: impl Fn(Vec3, f32) -> bool) -> [Vec4; RINGS] {
         let mut out = [Vec4::ZERO; RINGS];
         // Never quite at rest while it lives, for the first zero ends the list.
-        for (to, ring) in out.iter_mut().zip(&self.rings) {
+        // Past the last, longest wave: x = 0.06 in `ring_wave`, at 11 to the metre.
+        let round = |r: &Ring| (9.81 * 0.25 * r.age * r.age / (0.06 * 11.0)).sqrt() + 0.5;
+        let seen = self.rings.iter().filter(|r| sees(Vec3::new(r.at.x, self.level, r.at.y), round(r)));
+        for (to, ring) in out.iter_mut().zip(seen) {
             let left = 1.0 - ring.age / RING_LASTS;
             *to = ring.at.extend(9.81 * 0.25 * ring.age * ring.age).extend((0.012 * ring.hard * left * left).max(1e-6));
         }
@@ -165,6 +187,11 @@ impl Pool {
     fn carry(&mut self, dt: f32, flow: impl Fn(Vec3) -> Vec3) {
         let level = self.level;
         self.rings.iter_mut().for_each(|r| r.at += flow(Vec3::new(r.at.x, level, r.at.y)).xz() * dt);
+    }
+
+    /// Whether the shaders' picture would be another one now. Still water that has only moved along with the player is the same.
+    fn has_news(&mut self) -> bool {
+        !std::mem::replace(&mut self.flat, !self.waves) || self.waves
     }
 
     /// Time passes for them; from high up, faster, as for the rest of the pool.
@@ -242,7 +269,7 @@ impl Pool {
                 let near = 1.0 - off.length() / reach;
                 if near > 0.0 && !self.solid[y * N + x] {
                     self.speed[y * N + x] += amount(off / reach) * near * near * (3.0 - 2.0 * near);
-                    self.stirring = true;
+                    (self.stirring, self.waves) = (true, true);
                 }
             }
         }
@@ -261,7 +288,7 @@ impl Pool {
                 if near > 0.0 && !self.solid[y * N + x] {
                     let foam = &mut self.foam[y * N + x];
                     *foam = (*foam + amount * near).min(1.2);
-                    self.stirring = true;
+                    (self.stirring, self.waves) = (true, true);
                 }
             }
         }
@@ -270,6 +297,15 @@ impl Pool {
     /// Waves on the coast hardly ever stop, so this runs all the time there:
     /// whole rows at once, to spare the checks on every single cell.
     fn step(&mut self) {
+        if self.waves {
+            self.wave();
+        }
+        if !self.waves && self.rings.is_empty() {
+            self.stirring = false;
+        }
+    }
+
+    fn wave(&mut self) {
         let k = (SPEED / CELL).powi(2) * STEP;
         let row = |y: usize| y * N..(y + 1) * N;
         for y in 1..N - 1 {
@@ -306,8 +342,8 @@ impl Pool {
             }
         }
         self.changed = true;
-        if most < 0.00015 && self.rings.is_empty() {
-            self.stirring = false;
+        if most < 0.00015 {
+            self.waves = false;
             self.height.fill(0.0);
             self.speed.fill(0.0);
             self.foam.fill(0.0);
@@ -356,6 +392,8 @@ fn fill_pool(mut commands: Commands, area: Res<CurrentArea>, mut images: ResMut<
         slopes: images.add(slopes),
         rings: vec![],
         stirring: false,
+        waves: false,
+        flat: false,
         changed: false,
     });
 }
@@ -705,6 +743,9 @@ fn publish(pool: Option<ResMut<Pool>>, mut images: ResMut<Assets<Image>>) {
         return;
     }
     pool.changed = false;
+    if !pool.has_news() {
+        return;
+    }
     let Some(mut image) = images.get_mut(&pool.slopes) else { return };
     let Some(data) = image.data.as_mut() else { return };
     for y in 1..N - 1 {
@@ -728,7 +769,7 @@ fn publish(pool: Option<ResMut<Pool>>, mut images: ResMut<Assets<Image>>) {
 mod tests {
     use super::*;
 
-    fn still() -> Pool {
+    pub(super) fn still() -> Pool {
         Pool {
             height: vec![0.0; N * N],
             speed: vec![0.0; N * N],
@@ -748,6 +789,8 @@ mod tests {
             slopes: Handle::default(),
             rings: vec![],
             stirring: false,
+            waves: false,
+            flat: false,
             changed: false,
         }
     }
@@ -758,18 +801,42 @@ mod tests {
     }
 
     #[test]
+    fn rings_alone_leave_the_square_at_rest_and_a_push_wakes_it() {
+        let mut pool = still();
+        assert!(pool.has_news() && !pool.has_news(), "still water is handed over once");
+        pool.ring(Vec2::new(300.0, 0.0), 1.0);
+        for _ in 0..30 {
+            pool.spread(STEP);
+            pool.step();
+        }
+        assert!(pool.stirring && !pool.waves && !pool.changed && pool.rings(|_, _| true)[0].w > 0.0);
+        assert!(pool.rings(|at, _| at.x < 200.0) == [Vec4::ZERO; RINGS]);
+        pool.push(Vec2::splat(N as f32 * 0.5 * CELL), 0.4, |_| -2.0);
+        pool.step();
+        assert!(pool.waves && pool.changed && pool.has_news() && pool.has_news());
+        for _ in 0..3000 {
+            pool.spread(STEP);
+            pool.step();
+        }
+        // Once more, or the last of it would stay in the picture.
+        assert!(!pool.waves && !pool.stirring && pool.has_news() && !pool.has_news());
+        pool.become_water(Body::Still(0), 3.0);
+        assert!(pool.waves && pool.has_news());
+    }
+
+    #[test]
     fn rings_live_a_while_the_newest_are_kept_and_then_the_water_is_still() {
         let mut pool = still();
         for n in 0..RINGS + 3 {
             pool.ring(Vec2::new(n as f32, 0.0), 1.0);
             pool.spread(0.1);
         }
-        let told = pool.rings();
+        let told = pool.rings(|_, _| true);
         assert!(told.iter().all(|r| r.w > 0.0) && told[0].x == 3.0 && told[0].z > told[RINGS - 1].z);
         pool.step();
         assert!(pool.stirring);
         pool.spread(RING_LASTS);
-        assert!(pool.rings() == [Vec4::ZERO; RINGS]);
+        assert!(pool.rings(|_, _| true) == [Vec4::ZERO; RINGS]);
         pool.step();
         assert!(!pool.stirring);
     }

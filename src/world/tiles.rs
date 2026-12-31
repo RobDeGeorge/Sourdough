@@ -427,6 +427,29 @@ pub struct Land {
     /// Squares whose ground was changed by hand the last time, and how often that was: what stands there stands anew.
     pub(super) touched: Vec<Square>,
     pub(super) touches: u32,
+    /// How often squares came to `drawn` or went.
+    draws: u32,
+    /// All the grass that was wanted stood when `plant` last looked, and nothing waited: from here.
+    rest: Option<Rest>,
+}
+
+/// What decides which grass there should be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Rest {
+    at: Vec3,
+    ahead: Vec3,
+    further: Further,
+    thick: Much,
+    origin: Origin,
+    touches: u32,
+    draws: u32,
+}
+
+impl Rest {
+    /// Whether it can stay as it is: grass is handed over `SOONER` than it can be seen.
+    fn holds(&self, now: &Rest) -> bool {
+        self.at.distance(now.at) < 1.0 && self.ahead.distance(now.ahead) < 1.0 && Rest { at: now.at, ahead: now.ahead, ..*self } == *now
+    }
 }
 
 /// Whether there is ground to put the player on yet. Always, where land is not in tiles.
@@ -509,6 +532,11 @@ impl Land {
     pub(super) fn spot(&self, plan: &Plan, raws: &Assets<Raw>, world: Vec2) -> Option<Spot> {
         let s = Square::holding(Vec3::new(world.x, 0.0, world.y), SMALLEST, Origin::default());
         Some(self.points(plan, raws, s)?.spot(world - s.least().as_vec2(), s.wide as f32, plan.patch))
+    }
+
+    /// How many files with ground are here or on their way.
+    pub(super) fn tiles_known(&self) -> usize {
+        self.tiles.len()
     }
 
     fn tile_file(&self, tile: IVec2) -> String {
@@ -724,6 +752,8 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         was: None,
         touched: vec![],
         touches: 0,
+        draws: 0,
+        rest: None,
     });
 }
 
@@ -857,6 +887,7 @@ fn draw(
     if !changed && old.is_empty() {
         return;
     }
+    land.draws = land.draws.wrapping_add(1);
     let mut kept = vec![];
     for s in old {
         if land.wanted.iter().any(|w| w.overlaps(s) && !land.drawn.contains_key(w)) {
@@ -953,17 +984,22 @@ pub(super) fn fall_behind(origin: Res<Origin>, land: Res<Land>, area: Res<Curren
 }
 
 /// Grass, nearest first, a few milliseconds of it each frame.
-fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<Res<State<AppState>>>, Option<Res<Graphics>>), mut commands: Commands, mut whole: ResMut<Land>, mut heaths: Option<ResMut<Heaths>>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>) {
+fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<Res<State<AppState>>>, Option<Res<Graphics>>), mut commands: Commands, mut whole: ResMut<Land>, mut heaths: Option<ResMut<Heaths>>, area: Res<CurrentArea>, player: Query<&Motion>, plans: Res<Assets<Plan>>, raws: Res<Assets<Raw>>, mut meshes: ResMut<Assets<Mesh>>, mut came: MessageReader<AssetEvent<Raw>>) {
     let _watch = super::survey::watch("plant");
+    let came = came.read().count() > 0;
     let Some(plan) = plans.get(&whole.plan) else { return };
     let at = eye(&area, &player);
     // Grass takes longer than land, so it looks further ahead.
     let early = whole.early;
     let lead = whole.lead * if early { 1.5 } else { 1.0 };
     let ahead = at + lead;
+    let thick = graphics.map_or(Much::Usual, |g| g.plants());
+    let now = Rest { at, ahead, further: *further, thick, origin: *origin, touches: whole.touches, draws: whole.draws };
+    if !came && whole.rest.is_some_and(|rest| rest.holds(&now)) {
+        return;
+    }
     let mut meadows = std::mem::take(&mut whole.grass);
     let mut waiting = std::mem::take(&mut whole.waiting);
-    let thick = graphics.map_or(Much::Usual, |g| g.plants());
     if std::mem::replace(&mut whole.thick, thick) != thick {
         meadows.values_mut().for_each(Meadow::anew);
         // How large they are has to be learnt again.
@@ -1120,6 +1156,7 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
         }
     }
     waiting.tell("grass");
+    whole.rest = (idle && meadows.values().all(|m| m.coming.is_none() && m.old.is_empty() && !m.waits())).then_some(now);
     whole.grass = meadows;
     whole.waiting = waiting;
 }
@@ -1506,6 +1543,23 @@ mod tests {
         let coves = turf as f32 / 36.0 * (rule.apart as f32 / 120.0).powi(2);
         println!("HEATHS {heaths}, with {trees} trees and {drifts} drifts on turf for {coves:.1} coves; the slowest cell took {slowest:.1} ms");
         assert!(heaths > 0);
+    }
+
+    #[test]
+    fn the_grass_wakes_for_whatever_changes_it() {
+        let rest = Rest { at: Vec3::Y * 9.0, ahead: Vec3::Y * 9.0, further: Further(1.0), thick: Much::Usual, origin: Origin(IVec2::ZERO), touches: 0, draws: 5 };
+        let near = Vec3::new(0.4, 0.3, 0.4);
+        assert!(rest.holds(&rest) && rest.holds(&Rest { at: rest.at + near, ahead: rest.ahead + near, ..rest }));
+        for other in [
+            Rest { at: rest.at + Vec3::X * 1.1, ..rest },
+            Rest { ahead: rest.ahead + Vec3::X * 1.1, ..rest },
+            Rest { further: Further(2.0), ..rest },
+            Rest { origin: Origin(IVec2::new(0, 1)), ..rest },
+            Rest { touches: 1, ..rest },
+            Rest { draws: 6, ..rest },
+        ] {
+            assert!(!rest.holds(&other), "{other:?}");
+        }
     }
 
     #[test]
