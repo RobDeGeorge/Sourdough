@@ -100,7 +100,11 @@ impl Fight {
         self.angry > 0.0 || self.raised > 0.0
     }
 
-    fn arm_is_up(&self) -> bool {
+    pub(super) fn angry(&self) -> bool {
+        self.angry > 0.0
+    }
+
+    pub(super) fn arm_is_up(&self) -> bool {
         !matches!(self.does, Does::Rests(..))
     }
 
@@ -319,7 +323,8 @@ fn fight(
             let filter = SpatialQueryFilter::from_excluded_entities(robot.parts.iter().map(|p| p.body));
             let shoulder = robot.stands.transform_point(robot.rest[ARM[0]]);
             let ahead = robot.stands.rotation.inverse() * (motion.pos - shoulder);
-            let seen = (there && ahead.z < -0.3 * ahead.length() && sees(&space, shoulder, motion.pos, me, &filter)).then_some(motion.pos);
+            let walks = robot.walk.as_ref().is_some_and(super::walk::Walk::moving);
+            let seen = (there && !walks && ahead.z < -0.3 * ahead.length() && sees(&space, shoulder, motion.pos, me, &filter)).then_some(motion.pos);
             // To raise the arm there must be room among them; to warn, some time since the last.
             let may = if robot.fight.arm_is_up() { since.0 >= BETWEEN } else { up < AT_ONCE };
             let rest = rests * (0.75 + 0.5 * robot.rand());
