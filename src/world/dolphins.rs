@@ -10,6 +10,7 @@ use avian3d::prelude::{LayerMask, SpatialQuery, SpatialQueryFilter};
 use super::animals::{Event, Pod, Pose, Seen, World as Around};
 use super::beasts::{Heights, Here};
 use super::day::Clock;
+use super::doze::{Doze, Eyes, Since, steps};
 use super::origin::{Origin, Shifted};
 use super::painted::{Kind, Painted, PaintedLight};
 use super::surf::Surf;
@@ -28,6 +29,8 @@ const SEEN: f32 = 420.0;
 const CLOSE: f32 = 35.0;
 /// While nobody can see one of them they live on in steps this long, not at every picture.
 const UNSEEN: f32 = 0.045;
+/// Hidden closer than this they may still be heard to breathe.
+const HIDES: f32 = 150.0;
 
 #[derive(Resource)]
 struct Dolphins {
@@ -63,8 +66,14 @@ impl Plugin for DolphinsPlugin {
         app.init_resource::<PodAt>()
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Dolphins>())
             .add_systems(OnEnter(AppState::Building), begin)
-            .add_systems(Update, live.run_if(resource_exists::<Dolphins>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
+            .add_systems(Update, live.run_if(resource_exists::<Dolphins>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing)).and_then(awake)));
     }
+}
+
+/// They doze while they are hidden far out, and while nobody can see any of them.
+fn awake(dolphins: Res<Dolphins>, known: Res<PodAt>, eyes: Eyes, mut doze: Doze) -> bool {
+    let near = known.now || dolphins.pod.pose().iter().any(|p| if p.visible { eyes.may_see(p.at, 3.0, SEEN) } else { eyes.far(p.at) < HIDES });
+    doze.over(near, 0.13)
 }
 
 fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, origin: Res<Origin>, assets: Res<AssetServer>, mut paints: ResMut<Assets<Painted>>) {
@@ -111,7 +120,7 @@ fn live(
     origin: Res<Origin>,
     area: Res<CurrentArea>,
     space: SpatialQuery,
-    (time, clock): (Res<Time>, Res<Clock>),
+    (time, clock, mut slept): (Res<Time>, Res<Clock>, Local<Since>),
     (eye, body): (Single<&Transform, With<PlayerCamera>>, Query<Entity, With<Player>>),
     mut shifts: MessageReader<Shifted>,
     (mut splashes, mut ui): (MessageWriter<crate::world::Splash>, MessageWriter<ToUi>),
@@ -125,8 +134,8 @@ fn live(
     let dolphins = &mut *dolphins;
     let moved: Vec3 = shifts.read().map(|s| s.0).sum();
     dolphins.pod.shift(moved);
-    let (who, dt) = (eye.translation, time.delta_secs().min(0.05));
-    let speed = dolphins.before.map_or(Vec3::ZERO, |b| (who + moved - b) / dt.max(1e-3));
+    let (who, since) = (eye.translation, slept.last(&time));
+    let speed = dolphins.before.map_or(Vec3::ZERO, |b| (who + moved - b) / since.max(1e-3));
     let speed = if speed.length() > 30.0 { Vec3::ZERO } else { speed };
     dolphins.before = Some(who);
     let level = sea.level().unwrap_or(middle);
@@ -139,7 +148,7 @@ fn live(
     if !called && now[0].at.distance(who) > SEEN + 150.0 {
         return;
     }
-    dolphins.owed = (dolphins.owed + dt).min(0.05);
+    dolphins.owed = dolphins.owed + since;
     if !called && dolphins.owed < UNSEEN && !now.iter().any(|p| p.visible && p.at.distance(who) < SEEN) {
         return;
     }
@@ -149,8 +158,8 @@ fn live(
     let here = Here { solid: &solid, sea: &sea, middle, surf: &surf, land, off: origin.patterns(), space: &space, heights: &dolphins.heights };
     let deep = here.bed(who.xz() + here.off).is_some_and(|bed| level - bed > 0.9);
     let seen = Seen { player: who, speed, swimming: deep && who.y < level + 0.6, hour: clock.hour, day: clock.day.max(0) as u32, ..default() };
-    let (steps, dt) = if called { (36, 1.0 / 30.0) } else { (usize::from(dt > 0.0), dt) };
-    for _ in 0..steps {
+    let (many, dt) = if called { (36, 1.0 / 30.0) } else { steps(dt) };
+    for _ in 0..many {
         for event in dolphins.pod.step(&here, &seen, dt) {
             match event {
                 Event::Splash { at, strength } => _ = splashes.write(crate::world::Splash { at, strength }),
