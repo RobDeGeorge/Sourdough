@@ -13,6 +13,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
+use super::gusts::Gust;
 use super::hearing::{happens, heard};
 use super::in_hand::{Carried, Place, pieces};
 use super::lab::Lab;
@@ -45,7 +46,8 @@ const TURNS: f32 = 0.50;
 const AIMS: f32 = 60.0;
 
 struct Spell {
-    what: What,
+    /// What flies; nothing for the gust (`gusts.rs`).
+    what: Option<What>,
     /// How many leave the hand, one after the other, and seconds between them.
     many: u32,
     apart: f32,
@@ -53,7 +55,12 @@ struct Spell {
     sign: fn(Vec2) -> f32,
 }
 
-const SPELLS: [Spell; 2] = [Spell { what: What::Fireball, many: 1, apart: 0.0, sign: flame }, Spell { what: What::IceSpike, many: 3, apart: 0.10, sign: shards }];
+const SPELLS: [Spell; 3] = [
+    Spell { what: Some(What::Fireball), many: 1, apart: 0.0, sign: flame },
+    Spell { what: Some(What::IceSpike), many: 3, apart: 0.10, sign: shards },
+    Spell { what: None, many: 1, apart: 0.0, sign: spiral },
+];
+const WIND: LinearRgba = LinearRgba::rgb(0.42, 0.95, 0.66);
 
 /// 1 inside, 0 outside, soft over a little way; `d` is how far outside.
 fn within(d: f32) -> f32 {
@@ -79,6 +86,17 @@ fn shards(p: Vec2) -> f32 {
         within((q.x.abs() / 0.13 + q.y.abs() / high - 1.0) * 0.12)
     };
     shard(-0.32, 0.45).max(shard(0.0, 0.68)).max(shard(0.32, 0.45)).max(ring(p))
+}
+
+/// Two arms of wind that run out from the middle, in a ring.
+fn spiral(p: Vec2) -> f32 {
+    use std::f32::consts::PI;
+    let out = p.length();
+    // Across an arm, from its middle, 0 to half the way to the next.
+    let turn = (p.y.atan2(p.x) - out * 7.0).rem_euclid(PI);
+    let across = turn.min(PI - turn) * out / (1.0 + (7.0 * out).powi(2)).sqrt();
+    let thick = 0.075 * (1.0 - out / 0.80);
+    within((across - thick).max(out - 0.74)).max(ring(p))
 }
 
 fn ring(p: Vec2) -> f32 {
@@ -234,7 +252,7 @@ fn set_up(
         let mut sign = glow_paint(&mut images, colour, 1_500.0);
         sign.emissive_texture = Some(images.add(drawn(spell.sign)));
         commands.spawn((Sign(i), Name::new("Spell_Book_Sign"), Mesh3d(kit.sheet.clone()), MeshMaterial3d(looks.add(sign)), on_page(), Visibility::Hidden, NotShadowCaster, ChildOf(book)));
-        let burns = spell.what == What::Fireball;
+        let burns = spell.what == Some(What::Fireball);
         let gleam = looks.add(glow_paint(&mut images, if burns { LinearRgba::rgb(1.0, 0.62, 0.22) } else { colour }, if burns { 16_000.0 } else { 9_000.0 }));
         commands.spawn((Gleam(i), Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam), Transform::from_scale(Vec3::new(0.13, 0.13, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
         // It burns upwards as long as it lies in the hand: the tongues that stream behind a ball in flight, stood on their heads.
@@ -247,7 +265,7 @@ fn set_up(
 
 /// The colour of a spell is that of what it lets fly.
 fn its(spell: &Spell) -> LinearRgba {
-    SHOTS.iter().find(|s| s.what == spell.what).map_or(LinearRgba::WHITE, |s| s.look.halo.0)
+    SHOTS.iter().find(|s| Some(s.what) == spell.what).map_or(WIND, |s| s.look.halo.0)
 }
 
 /// How far each half lies back from the spine, and where the leaf turns.
@@ -278,7 +296,7 @@ fn wield(
     space: SpatialQuery,
     mut books: Query<(&mut Carried, &mut Book, &mut Transform), Without<PlayerCamera>>,
     mut palm: Query<(&mut Transform, &mut Visibility, &mut Lit), (With<Palm>, Without<Book>, Without<PlayerCamera>)>,
-    mut ui: MessageWriter<ToUi>,
+    (mut ui, mut gusts): (MessageWriter<ToUi>, MessageWriter<Gust>),
 ) {
     let (me, motion, mode) = *player;
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -331,16 +349,20 @@ fn wield(
         let filter = met_by_blows(me);
         let look = camera.forward();
         let far = space.cast_ray(camera.translation, look, AIMS, true, &filter).map_or(AIMS, |h| h.distance);
-        let Some(shot) = SHOTS.iter().find(|s| s.what == spell.what) else { continue };
+        let Some(shot) = SHOTS.iter().find(|s| Some(s.what) == spell.what) else {
+            gusts.write(Gust { at: from, way: Dir3::new(camera.translation + look * far.min(8.0) - from).unwrap_or(look), much });
+            ui.write(happens(&camera, "whoosh", from, 1.0, 12.0));
+            continue;
+        };
         // Those after the first go a little to one side and the other.
         let nth = spell.many - left;
         let aside = camera.right() * [0.0, 0.022, -0.022][nth as usize % 3];
         let to = way(from, camera.translation + look * far, feel.get(shot.speed.1, shot.speed.0), FALLS * shot.falls);
         if let Ok(way) = Dir3::new(to.normalize_or_zero() + aside) {
-            kit.throw(&mut commands, &feel, spell.what, from, way, filter, much);
+            kit.throw(&mut commands, &feel, shot.what, from, way, filter, much);
         }
         let (gain, side) = heard(&camera, from, 22.0);
-        match spell.what {
+        match shot.what {
             What::Fireball => _ = ui.write(ToUi::Sound { what: "flare", gain, way: side }),
             _ => _ = ui.write(happens(&camera, "hiss", from, 0.5, 9.0)),
         }
@@ -415,7 +437,8 @@ mod tests {
 
     #[test]
     fn nothing_is_drawn_beside_a_sign() {
-        for spell in &SPELLS {
+        // The arms of the wind do run out to the ring.
+        for spell in SPELLS.iter().filter(|s| s.what.is_some()) {
             for k in 0..400 {
                 let y = k as f32 / 200.0 - 1.0;
                 for x in [-0.6, 0.6] {
@@ -433,7 +456,7 @@ mod tests {
         assert_eq!((book.page, book.full()), (1, 1.0));
         book.asked(false, false, false, DT);
         assert_eq!(book.asked(false, false, true, DT), Does::Turns);
-        assert_eq!((book.page, book.asked(true, false, true, DT)), (0, Does::Nothing), "nothing is cast from a page that turns");
+        assert_eq!((book.page, book.asked(true, false, true, DT)), (2, Does::Nothing), "nothing is cast from a page that turns");
     }
 
     #[test]
@@ -460,7 +483,9 @@ mod tests {
             let part = one.iter().sum::<f32>() / 1024.0;
             assert!((0.12..0.6).contains(&part), "{part}");
         }
-        assert!(all[0].iter().zip(&all[1]).filter(|(a, b)| (**a - **b).abs() > 0.5).count() > 60);
+        for [a, b] in [[0, 1], [1, 2], [0, 2]] {
+            assert!(all[a].iter().zip(&all[b]).filter(|(a, b)| (**a - **b).abs() > 0.5).count() > 60, "{a} looks like {b}");
+        }
     }
 
     #[test]
