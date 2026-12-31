@@ -144,8 +144,9 @@ fn of_the_tent(name: &str) -> bool {
     matches!(name, "Tent_Canvas" | "Tent_Lining" | "Tent_Poles" | "Tent_Ropes" | "Tent_Pegs" | "Tent_Shell")
 }
 
-/// What reaches over the line where the tent ends and its hall begins: `big_tent::DOOR`.
-const ACROSS: [&str; 2] = ["Tent_Groundsheet", "In_Boots_0"];
+/// What reaches over the line where the tent ends and its hall begins: `big_tent::DOOR`. The groundsheet does too, but lies in the hall
+/// alone: its last hand's breadth, in the light of the sky, was a pale blue strip before the lantern light.
+const ACROSS: [&str; 1] = ["In_Boots_0"];
 
 fn small(name: &str) -> bool {
     !matches!(name, "Tent_Canvas" | "Tent_Poles")
