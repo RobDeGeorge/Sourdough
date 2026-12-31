@@ -18,7 +18,8 @@
   photo and walk with --build <commit>  no compiling: the program that was built there for everybody (the bus), with the shaders,
                                         textures, land, views and routes as they lie here, committed or not. Rust of your own is not in it
   photo, film and walk with --program <folder>  no compiling either: the walking program that GitHub built, .tmp/from-github/film-<commit>,
-                                        with the files of that very commit; only views, spots and routes are taken as they lie here
+                                        with the files it was built with: that commit on top of public main. Only views, spots and routes
+                                        are taken as they lie here
   photo and walk without it, from 28 December 00:30: refused where they would compile, for first looks happen on the bus.
         --alone "why" does it all the same (a crash, a hang, the engine); the why is written down for `scripts/desk builds`
   photo and walk --drawn draw as Automatic ends up on zion: shapes 2.5 times as far, shadows to 240 m. --plain draws kora's level,
@@ -103,18 +104,21 @@ def left_out():
     return sorted(names), total.hexdigest()[:8] if names else ""
 
 
+REPO = ""  # another repository on kora that has the commit to be sent, only read; else the one we stand in
+
+
 def send(commit, src, like=""):
     """The commit, whole, in the folder where it is built. By content: what did not change keeps its time, and cargo leaves it alone.
     `like`: a folder beside it that has most of it already; what is the same there is linked, not sent."""
     os.makedirs(os.path.join(afar.WORK, ".tmp"), exist_ok=True)
     room = tempfile.mkdtemp(prefix="zion-", dir=os.path.join(afar.WORK, ".tmp"))
     try:
-        pack = subprocess.Popen(["git", "archive", commit, *THINGS], stdout=subprocess.PIPE)
+        pack = subprocess.Popen(["git", *(["-C", REPO] if REPO else []), "archive", commit, *THINGS], stdout=subprocess.PIPE)
         subprocess.run(["tar", "-x", "-C", room], stdin=pack.stdout, check=True)
         if pack.wait():
             afar.stop("git archive failed")
         # Land that is made by a recipe and too big for git goes along, if this commit names any.
-        made = subprocess.run([sys.executable, os.path.join(afar.SCRIPTS, "made.py"), "put", room, commit], env={**os.environ, "GIT_DIR": git("rev-parse", "--absolute-git-dir")})
+        made = subprocess.run([sys.executable, os.path.join(afar.SCRIPTS, "made.py"), "put", room, commit], env={**os.environ, "GIT_DIR": git(*(["-C", REPO] if REPO else []), "rev-parse", "--absolute-git-dir")})
         if made.returncode:
             afar.stop("the made land of this commit cannot be sent")
         shutil.rmtree(os.path.join(room, "target"), ignore_errors=True)
@@ -225,10 +229,10 @@ def board(full, commit, lies):
     afar.ssh(HOST, f"test -x {program}/mindtide || {{ mkdir -p {program} && ln -f out/{full[:9]}/mindtide {program}/mindtide; }} 2>/dev/null || rmdir {program} 2>/dev/null")
     if not there(f"test -x {program}/mindtide"):
         afar.stop(f"the walking program of {full[:9]} is not on {HOST}: is the bus built, with `scripts/zion build`? A --release one takes no pictures")
-    if subprocess.run(["git", "merge-base", "--is-ancestor", full, commit]).returncode:
+    if full != commit and subprocess.run(["git", "merge-base", "--is-ancestor", full, commit]).returncode:
         # Its shaders and models belong to it: with older ones it stops, or draws nothing.
         afar.stop(f"{full[:9]} is not in this folder's history: git merge {full[:9]} first, then its program finds the files it knows")
-    changed = [f for f in git("diff", "--name-only", full, commit, "--", "src", "vendor", "Cargo.toml", "Cargo.lock").splitlines()]
+    changed = [] if full == commit else git("diff", "--name-only", full, commit, "--", "src", "vendor", "Cargo.toml", "Cargo.lock").splitlines()
     if changed:
         print(f"NOTE  not in this program, as it was built from {full[:9]}: {', '.join(changed[:6])}{' and more' if len(changed) > 6 else ''}", flush=True)
     if not there(f"test -d at/{at}"):
@@ -247,12 +251,12 @@ def board(full, commit, lies):
 
 
 FROM_GITHUB = os.path.join(afar.WORK, ".tmp", "from-github")
+SNAPSHOTS = os.path.join(afar.WORK, "sourdough")  # where claude-9 joins a commit with public main before it goes to GitHub; only read here
 
 
 def from_github(folder):
-    """The walking program GitHub built, if it is whole and made from the very sources of the commit in its folder's name.
-    Gives that commit and the program's own sum. The commit in its what.txt may be another: GitHub builds a snapshot, main and the commit in
-    one. The number of the sources tells whether that made a difference."""
+    """The walking program GitHub built, if it is whole and made from the very sources of its snapshot. Gives the commit in the folder's
+    name, that snapshot, which is public main and the commit in one and has the files that belong to the program, and the program's own sum."""
     folder = os.path.realpath(folder)
     named = re.fullmatch(r"film-([0-9a-f]{8,40})", os.path.basename(folder))
     if not named or os.path.dirname(folder) != os.path.realpath(FROM_GITHUB):
@@ -273,18 +277,19 @@ def from_github(folder):
         afar.stop(f"{folder}: {exc}")
     if "autotest" not in re.split(r"[ ,:]+", told.get("features", "")):
         afar.stop(f"{folder}: features {told.get('features')}: only a program with autotest walks and takes pictures")
-    with tempfile.TemporaryDirectory(prefix="zion-number-", dir=os.path.join(afar.WORK, ".tmp")) as room:
-        pack = subprocess.Popen(["git", "archive", full, "src", "vendor", "Cargo.toml", "Cargo.lock", "assets/areas/index.json"], stdout=subprocess.PIPE)
-        subprocess.run(["tar", "-x", "-C", room], stdin=pack.stdout, check=True)
-        if pack.wait():
-            afar.stop("git archive failed")
-        number = subprocess.run([os.path.join(afar.SCRIPTS, "elsewhere.sh"), "--number", room, "program"], text=True, capture_output=True, check=True).stdout.strip()
-    if number != told.get("program"):
-        afar.stop(f"{folder}: not used. It says it was built from sources {told.get('program', '-')[:9]}, and those of {full[:9]} are {number[:9]}: "
-                  "GitHub had other files in src, vendor or Cargo.* than this commit, so nobody can say what it would show")
-    if not full.startswith(told.get("commit", "-")):
-        print(f"NOTE  its what.txt says commit {told.get('commit')}, a snapshot; the sources are those of {full[:9]}", flush=True)
-    return full, sums["mindtide"]
+    snapshots = subprocess.run(["git", "-C", SNAPSHOTS, "for-each-ref", "--format=%(objectname)", f"refs/remotes/origin/film/*-{named[1]}"], text=True, capture_output=True).stdout.split()
+    if not snapshots:
+        afar.stop(f"{folder}: its snapshot is not in {SNAPSHOTS}, so nobody knows which files belong to it: ask claude-9")
+    for snapshot in snapshots:
+        with tempfile.TemporaryDirectory(prefix="zion-number-", dir=os.path.join(afar.WORK, ".tmp")) as room:
+            pack = subprocess.Popen(["git", "-C", SNAPSHOTS, "archive", snapshot, "src", "vendor", "Cargo.toml", "Cargo.lock", "assets/areas/index.json"], stdout=subprocess.PIPE)
+            subprocess.run(["tar", "-x", "-C", room], stdin=pack.stdout, check=True)
+            if pack.wait():
+                afar.stop("git archive failed")
+            number = subprocess.run([os.path.join(afar.SCRIPTS, "elsewhere.sh"), "--number", room, "program"], text=True, capture_output=True, check=True).stdout.strip()
+        if number == told.get("program"):
+            return full, snapshot, sums["mindtide"]
+    afar.stop(f"{folder}: not used. It says it was built from sources {told.get('program', '-')[:9]}, and those of its snapshot {snapshot[:9]} are {number[:9]}")
 
 
 def carry(folder, number, program):
@@ -734,7 +739,9 @@ def main():
         afar.stop("commit your work first, they get the last commit; or --as-is, for a trial")
     number = ""
     if brought:
-        commit, number = from_github(brought)
+        global REPO
+        commit, snapshot, number = from_github(brought)
+        REPO = SNAPSHOTS
     else:
         commit = as_it_lies() if bus or "--as-is" in flags else git("rev-parse", "HEAD")
     if what == "photo" and not os.path.isfile(f"tests/views/{'_'.join(words)}.json"):
@@ -742,7 +749,7 @@ def main():
     if what == "people" and (len(words) != 1 or not words[0].endswith(".json") or not os.path.isfile(words[0])):
         afar.stop("scripts/zion people <list.json>")
     # Nothing of what git leaves out here goes with a program of somebody else's commit.
-    lies = (f"prog/gh-{number[:9]}", commit[:9], []) if brought else laid(what, commit, "--release" in flags)
+    lies = (f"prog/gh-{number[:9]}", snapshot[:9], []) if brought else laid(what, commit, "--release" in flags)
     if bus:
         bus, program = ride(bus)
         lies = (program, *lies[1:])
@@ -753,9 +760,9 @@ def main():
     program, at, _ = lies
     lock = choose(what, lies, only, "--beside" in flags, bus, bool(brought))
     if brought:
-        use("ride", commit[:9], program, at)  # before it is sent, so that nobody clears it away
+        use("ride", snapshot[:9], program, at)  # before it is sent, so that nobody clears it away
         carry(brought, number, program)
-        board(commit, commit, lies)
+        board(snapshot, snapshot, lies)
     elif bus:
         board(bus, commit, lies)
     else:
