@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::marker::PhantomData;
+use std::sync::OnceLock;
 
 use crate::messages::{ToGame, ToUi};
 use crate::recipes::{RecipeFile, RecipeHandles, Recipes};
@@ -287,6 +288,9 @@ pub struct Layout {
     /// How far each lamp's light gets, every way: blender/lib/reach.py.
     #[serde(default)]
     pub reach: String,
+    /// `Layout::lowest`, once it was asked for.
+    #[serde(skip)]
+    lowest: OnceLock<Vec<f32>>,
 }
 
 /// A plain shape to be solid as, instead of what is drawn.
@@ -305,6 +309,25 @@ impl Shell {
 }
 
 impl Layout {
+    /// How far down the light of each lamp gets, in metres below it, before something stands in it or it ends as a beacon's does;
+    /// the first are the beacons.
+    /// With what `reaches` in painted.wesl allows: on slanted ground a quarter of the way more, and the next direction's light.
+    pub fn lowest(&self) -> &[f32] {
+        self.lowest.get_or_init(|| {
+            let bytes = unpack_base64(&self.reach);
+            let each = bytes.chunks_exact(LAMP_SIDE * LAMP_SIDE * 2);
+            each.map(|lamp| {
+                let ways = lamp.chunks_exact(2).enumerate();
+                let deep = ways.map(|(k, two)| {
+                    let far = u16::from_be_bytes([two[0], two[1]]) as f32 / 65535.0 * FARTHEST * 1.3 + 0.2;
+                    far.min(BEACON_REACH) * (0.05 - direction(k).y)
+                });
+                deep.fold(0.0, f32::max)
+            })
+            .collect()
+        })
+    }
+
     /// The pieces this object is solid as, if that is not what is drawn.
     pub fn shell_of(&self, name: &str) -> Option<&[Shell]> {
         self.shells.get(self.solid_as.get(name)?).map(Vec::as_slice)
@@ -459,6 +482,23 @@ pub struct CurrentArea {
     pub recipes: Recipes,
     /// `Layout::reach` as a picture, for the shaders.
     pub lamp_map: Handle<Image>,
+}
+
+/// How far the great lamp lights things, in metres.
+pub const BEACON_REACH: f32 = 36.0;
+
+/// Metres that a full 16 bits of the lamps' map stand for: `FARTHEST` in reach.py.
+pub const FARTHEST: f32 = 40.0;
+
+/// Which way direction `k` of a lamp's square goes: `directions` in reach.py.
+pub fn direction(k: usize) -> Vec3 {
+    let side = LAMP_SIDE as f32;
+    let a = ((k % LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
+    let b = ((k / LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
+    let down = 1.0 - a.abs() - b.abs();
+    let sign = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+    let (x, z) = if down < 0.0 { ((1.0 - b.abs()) * sign(a), (1.0 - a.abs()) * sign(b)) } else { (a, b) };
+    Vec3::new(x, -down, z).normalize()
 }
 
 /// Directions to a side of one lamp's square, and squares to a row.

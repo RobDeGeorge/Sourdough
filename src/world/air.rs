@@ -189,7 +189,7 @@ impl Air {
         let mut lamp_lights = [Vec4::ZERO; MAX_LAMPS];
         let first = area.layout.beacons.len();
         for (light, lit) in lamp_lights.iter_mut().zip(now.lamps).take(first) {
-            *light = (Vec3::new(1.0, 0.64, 0.20) * lit * 165_000.0 / LUMENS_ALL_ROUND).extend(36.0);
+            *light = (Vec3::new(1.0, 0.64, 0.20) * lit * 165_000.0 / LUMENS_ALL_ROUND).extend(crate::area::BEACON_REACH);
         }
         for (i, l) in area.layout.lights.iter().enumerate().take(MAX_LAMPS - first) {
             if !l.fixed {
@@ -249,7 +249,7 @@ impl Air {
             room_light: room_light(area, now),
             lamp_rooms,
             reached: Vec4::ZERO,
-            reached_all: UVec4::ZERO,
+            reached_all: high_up(area),
             reached_by: [UVec4::ZERO; SQUARES * SQUARES / 4],
             lamp_lit: std::array::from_fn(|r| Vec4::from_array(std::array::from_fn(|k| now.lamps[r * 4 + k]))),
             tower: area.def.house.as_ref().map(|h| h.tower_for_shader()).unwrap_or_default(),
@@ -265,6 +265,14 @@ impl Air {
         air.note_burning();
         air
     }
+}
+
+/// Lamps so high up that their light gets nowhere below a certain height, a bit for each, and that height: the great lamp of the
+/// lighthouse. Nobody on the ground need ask for it. As `Air::reached_all` wants it, with nothing put down and nothing burning yet.
+fn high_up(area: &CurrentArea) -> UVec4 {
+    let highs = area.layout.beacons.iter().zip(area.layout.lowest()).take(MAX_LAMPS);
+    let (bits, height) = highs.enumerate().fold((0, f32::MAX), |(bits, height), (i, (b, deep))| (bits | 1 << i, height.min(b.pos[1] - deep)));
+    UVec4::new(0, 0, bits, if bits == 0 { 0f32 } else { height }.to_bits())
 }
 
 #[cfg(test)]
@@ -298,6 +306,20 @@ mod tests {
         assert!(right(&air) && air.lamps[free].w == 0.8, "it burns on");
         air.set_down(free, Vec4::ZERO, Vec4::ZERO);
         assert!(right(&air) && air.lamps[free].w == 0.0);
+    }
+
+    /// The great lamp is left out below a height; nothing below that may be lit by it.
+    #[test]
+    fn the_great_lamp_lights_nothing_down_there() {
+        let read = |name: &str| std::fs::read_to_string(format!("{}/assets/areas/island_cove/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let layout: crate::area::Layout = serde_json::from_str(&read("layout.json")).unwrap();
+        let mut area = cove();
+        area.layout = layout;
+        let high = high_up(&area);
+        let (bits, height) = (high.z, f32::from_bits(high.w));
+        println!("lamps {bits:b} light nothing below {height:.1} m");
+        assert_eq!(bits, 1, "one lighthouse");
+        assert!((7.5..25.0).contains(&height), "the ground at the camp fire is at 3 to 6 m, and {height} m is where its light ends");
     }
 
     /// Whatever a lamp or a window can light must be in the squares, or its light would end along a straight line.

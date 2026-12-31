@@ -17,7 +17,7 @@ import bevy_pbr::render::pbr_types::PbrInput;
 import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow, fetch_spot_shadow};
 import bevy_pbr::render::pbr_lighting::F_AB;
 import super::skin::{DARK, Flesh, hollow, skin_by, skin_by_lamp, skin_by_sun, skin_here};
-import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, gem_light, gem_mirror, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
+import super::air::{air, sway, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, gem_light, gem_mirror, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 
@@ -191,6 +191,8 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
     var sum = vec3<f32>(0.0);
     // None that is out, as by day, and none that cannot reach this place.
     var left = reaching(p) & 0xFFFFFFu;
+    // Nor the great lamp of the lighthouse down here: `high_up` in src/world/air.rs.
+    if p.y < bitcast<f32>(air.reached_all.w) { left &= ~air.reached_all.z; }
     while left != 0u {
         let i = i32(firstTrailingBit(left));
         left &= left - 1u;
@@ -200,13 +202,16 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         var at = air.lamps[i].xyz;
         let straight = at - p;
         if dot(straight, straight) > reach * reach { continue; }
+        // Turned away from it, however it swings.
+        @if(!SKIN) { if dot(straight, n) < -0.30 { continue; } }
         let hung = at;
         if how == 1.0 {
             // It swings on its hook, and its pool of light with it. The shadows were worked
             // out for where it hangs at rest: asked from elsewhere, a wall close by shades itself in stripes.
             let t = globals.time;
             let own = f32(i) * 2.1;
-            at += vec3<f32>(sin(t * 1.9 + own) + 0.5 * sin(t * 3.1 + own * 1.7), 0.0, sin(t * 2.3 + own * 1.3)) * 0.035;
+            let s = sway((t * vec3<f32>(1.9, 3.1, 2.3) + own * vec3<f32>(1.0, 1.7, 1.3)) * 0.15915494);
+            at += vec3<f32>(s.x + 0.5 * s.y, 0.0, s.z) * 0.035;
         } else if how == 2.0 {
             // Near the fire its shadows dance, so src/world/lights.rs has it.
             // Unless the lantern in the hand has the moving shadows just now.
@@ -243,14 +248,15 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
             if far > 0.0 { continue; }
         }
         if facing <= 0.0 { continue; }
-        let edge = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
+        let part = d2 / (reach * reach);
+        let edge = max(1.0 - part * part, 0.0);
         let gives = lamp.rgb * (unsteady(i) * edge * edge * facing / d2);
         if max(gives.r, gives.g) * view.exposure < 0.0004 { continue; }
         let h = normalize(l + v);
         let nh = max(dot(n, h), 0.0);
         let a2 = rough * rough * rough * rough;
         let k = nh * nh * (a2 - 1.0) + 1.0;
-        let gloss = a2 / (3.14159 * k * k) / (4.0 * max(pow(dot(l, h), 2.0), 0.1) * (rough + 0.5));
+        let gloss = a2 / (3.14159 * k * k) / (4.0 * max(dot(l, h) * dot(l, h), 0.1) * (rough + 0.5));
         sum += gives * (body / 3.14159 + shine * gloss) * reaches(i, way, deep, turned);
     }
     return sum * view.exposure;
