@@ -36,5 +36,6 @@
   "steers": 9,
   "hands": 2,
   "sidles": 0.8,
-  "pulls": 0.6
+  "pulls": 0.6,
+  "head_rounds": 0.16
 }
