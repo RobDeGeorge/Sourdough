@@ -1,5 +1,5 @@
-//! Sounds made on the sound bench, played live. Nothing is a recording: a sound is a small file of numbers
-//! (`sound/bench/sounds/*.json`), and this turns it into samples.
+//! Sounds made on the sound bench, played live. A sound is a small file of numbers
+//! (`sound/bench/sounds/*.json`), and this turns it into samples. Only a layer of the kind `sample` plays recorded takes, which lie in that file.
 //!
 //! ```no_run
 //! use sound_bench::{Patch, Player};
@@ -32,7 +32,9 @@ mod layer;
 mod patch;
 mod player;
 mod pool;
+mod sample;
 mod song;
+mod stretch;
 mod tables;
 
 pub use knobs::{COUNT, INPUTS, Knob, LAYERS, SOURCES, find, knob, schema};
@@ -40,4 +42,5 @@ pub use patch::{Input, Patch, Print, Route, STACK, Stacked};
 pub use player::{MOVERS, Player};
 pub use pool::{Key, Pool};
 pub use ahead::{Ahead, Copied};
+pub use sample::Take;
 pub use song::{Band, Song};
