@@ -16,6 +16,7 @@ import bevy_pbr::render::clustered_forward;
 import bevy_pbr::render::pbr_types::PbrInput;
 import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow, fetch_spot_shadow};
 import bevy_pbr::render::pbr_lighting::F_AB;
+@if(HAIR) import super::hair::{Strand, hair_by, runs};
 import super::skin::{DARK, Flesh, hollow, skin_by, skin_by_lamp, skin_by_sun, skin_here};
 import super::air::{air, sway, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, gem_light, gem_mirror, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
@@ -181,6 +182,10 @@ const CELLAR_SKIN: vec2<f32> = vec2<f32>(0.08, 0.46);
 const CELLAR_EDGE: f32 = 0.26;
 
 // The skin of this pixel, for sun and lamps alike, and which way it faces without its pores (skin.wesl).
+// Set in `fragment`: a strand of hair, how open it lies, and which way it runs.
+@if(HAIR) var<private> strand_here: Strand;
+@if(HAIR) var<private> hair_open: f32 = 1.0;
+@if(HAIR) var<private> hair_runs: vec3<f32> = vec3<f32>(0.0, -1.0, 0.0);
 @if(SKIN) var<private> flesh: Flesh;
 @if(SKIN) var<private> flesh_faces: vec3<f32>;
 // What its paint calls metal is how strong the shine is.
@@ -204,7 +209,7 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         let straight = at - p;
         if dot(straight, straight) > reach * reach { continue; }
         // Turned away from it, however it swings.
-        @if(!SKIN) { if dot(straight, n) < -0.30 { continue; } }
+        @if(!SKIN && !HAIR) { if dot(straight, n) < -0.30 { continue; } }
         let hung = at;
         if how == 1.0 {
             // It swings on its hook, and its pool of light with it. The shadows were worked
@@ -247,6 +252,13 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
                 sum += skin_by_lamp(lamp.rgb * (unsteady(i) * ends * ends / d2), facing, body, n, l, v) * reaches(i, way, deep, max(turned, 0.2));
             }
             if far > 0.0 { continue; }
+        }
+        @if(HAIR) {
+            if surface.prints[3].y > 0.5 {
+                let ends = max(1.0 - d2 * d2 / (reach * reach * reach * reach), 0.0);
+                sum += hair_by(lamp.rgb * (unsteady(i) * ends * ends / d2), reaches(i, way, deep, max(turned, 0.4)), hair_open, strand_here, l, v);
+                if far > 0.0 { continue; }
+            }
         }
         if facing <= 0.0 { continue; }
         let part = d2 / (reach * reach);
@@ -540,6 +552,17 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
             if lights.n_directional_lights > 0u { sum = skin_by_sun(it.world_position, it.frag_coord.xy, view_z, fades, flesh, body, it.N, flesh_faces, it.V); }
         }
     }
+    @if(HAIR) {
+        plain = false;
+        if lights.n_directional_lights > 0u {
+            var shadow = 1.0;
+            if fades < 1.0 && (it.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u && ((*light).flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+                // Asked a finger's breadth nearer to the light: the outermost locks do not lie in their own shade.
+                shadow = mix(fetch_directional_shadow(0u, vec4<f32>(it.world_position.xyz + l * 0.012, 1.0), it.world_normal, view_z, it.frag_coord.xy), 1.0, fades);
+            }
+            sum = hair_by((*light).color.rgb, shadow, hair_open, strand_here, l, it.V);
+        }
+    }
     if plain && nl > 0.0 && lights.n_directional_lights > 0u {
         var shadow = 1.0;
         if fades < 1.0 && (it.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u && ((*light).flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
@@ -595,6 +618,12 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
             @if(SKIN) {
                 if !plain {
                     sum += skin_by((*lamp).color_inverse_square_range.rgb * gives, vec3<f32>(1.0), flesh, body, it.N, flesh_faces, towards, it.V);
+                    continue;
+                }
+            }
+            @if(HAIR) {
+                if !plain {
+                    sum += hair_by((*lamp).color_inverse_square_range.rgb * gives, 1.0, hair_open, strand_here, towards, it.V);
                     continue;
                 }
             }
@@ -1741,6 +1770,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         return plain;
     }
     var pbr = pbr_input_from_standard_material(in, is_front);
+    @if(HAIR && VERTEX_UVS_A) { hair_runs = runs(in.world_position.xyz, in.uv, pbr.N); }
     @if(FRINGE) {
         // Hair, the second time and soft. What is thick lies there already from the first time (`Mask(0.6)` in bones.rs), and of nothing nothing is seen.
         if pbr.material.base_color.a < 0.04 || pbr.material.base_color.a >= 0.6 { discard; }
@@ -2673,12 +2703,24 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             flesh = skin_here(p, flesh_faces, flesh_shines);
         }
         @if(SKIN || (!SKINNED && !MULLEIN)) { out.color = sunlit(pbr, fades); }
+        @if(HAIR) {
+            // Each hair's brightness in the picture is its own: so is its lean. What the vertices say of the roots is shade.
+            let pale = dot(pbr.material.base_color.rgb, vec3<f32>(0.3333));
+            strand_here = Strand(hair_runs, clamp(pbr.material.base_color.rgb, vec3<f32>(0.004), vec3<f32>(0.92)), clamp(pbr.material.perceptual_roughness * 0.55, 0.22, 0.48), (fract(pale * 37.0) - 0.5) * 0.10);
+            hair_open = clamp(open.x, 0.0, 1.0);
+            // Its picture (blender/people/kit/tufts3.py) has two rows of tufts, each with its roots on top: down there the others stand close.
+            @if(VERTEX_UVS_A) { hair_open *= mix(0.45, 1.0, smoothstep(0.0, 0.55, fract(in.uv.y * 2.0))); }
+        }
         @if(!SKIN && (SKINNED || MULLEIN)) {
             out.color = vec4<f32>(0.0);
+            var by_strands = false;
+            @if(HAIR) { by_strands = surface.prints[3].y > 0.5; if by_strands { out.color = sunlit(pbr, fades); } }
+            if !by_strands {
             if fades < 1.0 { out.color = apply_pbr_lighting(pbr); }
             if fades > 0.0 {
                 pbr.flags &= ~MESH_FLAGS_SHADOW_RECEIVER_BIT;
                 out.color = mix(apply_pbr_lighting(pbr), out.color, 1.0 - fades);
+            }
             }
         }
         // So far that is the sun or moon alone, its shadows taken out, for no light
@@ -2813,7 +2855,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         // A thin bright outline where a surface turns away towards the sky.
         // Not on one's own clothes: looked down on they turn away nearly everywhere, and in the fold of an armpit altogether.
-        let graze = select(pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0), 0.0, sort() == 0.0 && special() == 15.0);
+        let graze = select(pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0), 0.0, sort() == 0.0 && (special() == 15.0 || special() == 16.0 && surface.prints[3].y > 0.5));
         // Under one part in five hundred of the sky's light nobody sees it.
         var mirror = vec3<f32>(0.0);
         if graze > 0.02 || wet_shine > 0.0 || film > 0.0 || puddle > 0.0 {
