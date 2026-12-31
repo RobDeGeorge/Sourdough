@@ -127,8 +127,9 @@ impl Door {
     /// Which way one steps back from the leaf as it comes: straight from the hinge, till it passes.
     fn gives_way(&self, hinge: Vec3, body: Vec3) -> Option<Vec3> {
         let goal = if self.wanted { 1.0 } else { 0.0 };
-        let next = self.now + (goal - self.now).clamp(-0.3, 0.3);
-        let (was, will) = (off(body, hinge, self.leaf(self.now)), off(body, hinge, self.leaf(next)));
+        let was = off(body, hinge, self.leaf(self.now));
+        // All the way there, or it is past one before one has looked.
+        let will = (1..=6).map(|n| off(body, hinge, self.leaf(self.now + (goal - self.now).clamp(-0.05 * n as f32, 0.05 * n as f32)))).fold(f32::MAX, f32::min);
         (will < ROOM + 0.03 && will < was).then(|| (body - hinge).with_y(0.0).normalize_or_zero())
     }
 
