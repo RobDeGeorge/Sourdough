@@ -1,0 +1,377 @@
+[
+{
+"name": "01-start-and-bell",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-60.6,
+14.99,
+59.35
+],
+"target": [
+-67,
+13.21,
+66
+]
+},
+{
+"name": "01b-start",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-60.6,
+14.99,
+59.35
+],
+"target": [
+-70,
+13.21,
+61.2
+]
+},
+{
+"name": "02-foot-of-the-slope",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-113.8,
+9.38,
+69.2
+],
+"target": [
+-122,
+8.34,
+71.3
+]
+},
+{
+"name": "03-between-the-pines",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-122,
+8.96,
+71.3
+],
+"target": [
+-134.5,
+7.42,
+70.5
+]
+},
+{
+"name": "04-turn-to-the-trunk",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-134.5,
+8.04,
+70.5
+],
+"target": [
+-141.2,
+7.78,
+73.8
+]
+},
+{
+"name": "04b-round-the-turn",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-141.0,
+8.15,
+72.5
+],
+"target": [
+-143.77,
+8.54,
+81.76
+]
+},
+{
+"name": "05-hollow-trunk",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-145.84,
+8.77,
+80.36
+],
+"target": [
+-142.95,
+8.72,
+82.32
+]
+},
+{
+"name": "06-rock-steps",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-139.97,
+9.94,
+85.07
+],
+"target": [
+-133.52,
+11,
+89.86
+]
+},
+{
+"name": "06b-hanging",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-134.56,
+12.12,
+88.93
+],
+"target": [
+-135.27,
+13,
+92.58
+]
+},
+{
+"name": "07-beam",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-132.94,
+14.62,
+92.52
+],
+"target": [
+-121.47,
+12.7,
+94.42
+]
+},
+{
+"name": "08-up-the-bank",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-117.5,
+14.32,
+94.94
+],
+"target": [
+-107.2,
+14.44,
+101.6
+]
+},
+{
+"name": "09-slide-under-the-branch",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-105.35,
+15.08,
+102.17
+],
+"target": [
+-101.01,
+13.25,
+98.32
+]
+},
+{
+"name": "09b-out-of-the-slide",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-100.26,
+13.88,
+97.65
+],
+"target": [
+-95.5,
+13.18,
+95.0
+]
+},
+{
+"name": "10-gap",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-96.9,
+13.42,
+95.0
+],
+"target": [
+-83.0,
+13.6,
+95.0
+]
+},
+{
+"name": "10b-on-the-ramp",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-93.5,
+15.12,
+95.0
+],
+"target": [
+-82.5,
+13.6,
+95.0
+]
+},
+{
+"name": "11-two-walls",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-80.9,
+15.22,
+94.4
+],
+"target": [
+-73.19,
+13.71,
+89.45
+]
+},
+{
+"name": "11b-between-the-walls",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-78.48,
+13.83,
+90.93
+],
+"target": [
+-66.44,
+14.19,
+87.56
+]
+},
+{
+"name": "12-five-in-a-row",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-63.56,
+16.43,
+86.76
+],
+"target": [
+-69.5,
+12.91,
+83.0
+]
+},
+{
+"name": "12b-five-from-the-ground",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-66.0,
+13.83,
+83.0
+],
+"target": [
+-75.5,
+13.21,
+83.0
+]
+},
+{
+"name": "13-last-wall",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-84.0,
+13.83,
+83.0
+],
+"target": [
+-81.38,
+13.71,
+79.18
+]
+},
+{
+"name": "14-from-the-wall-to-the-bell",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-81.38,
+16.43,
+79.18
+],
+"target": [
+-66,
+13.71,
+70.5
+]
+},
+{
+"name": "15-last-stretch",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-75.89,
+13.83,
+76.08
+],
+"target": [
+-66,
+13.71,
+70.5
+]
+},
+{
+"name": "20-from-above-whole",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-100,
+95,
+79
+],
+"target": [
+-101,
+8,
+80
+]
+},
+{
+"name": "21-from-above-clearing-side",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-55,
+48,
+110
+],
+"target": [
+-95,
+11,
+82
+]
+},
+{
+"name": "22-from-above-wood-side",
+"hour": 12,
+"weather": "clear",
+"pos": [
+-150,
+42,
+58
+],
+"target": [
+-125,
+9,
+85
+]
+}
+]
