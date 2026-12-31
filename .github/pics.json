@@ -1,0 +1,294 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "sailor-front",
+   "beside": "sailor",
+   "pos": [
+    0.15,
+    1.8,
+    -0.55
+   ],
+   "target": [
+    0,
+    1.76,
+    -0.03
+   ],
+   "hour": 12.5,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "sailor-side",
+   "beside": "sailor",
+   "pos": [
+    0.55,
+    1.8,
+    -0.05
+   ],
+   "target": [
+    0,
+    1.76,
+    -0.03
+   ],
+   "hour": 12.5,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "sailor-back",
+   "beside": "sailor",
+   "pos": [
+    -0.25,
+    1.86,
+    0.5
+   ],
+   "target": [
+    0,
+    1.76,
+    -0.03
+   ],
+   "hour": 12.5,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "sailor-low-a",
+   "beside": "sailor",
+   "pos": [
+    0.42,
+    1.78,
+    0.38
+   ],
+   "target": [
+    0,
+    1.76,
+    -0.03
+   ],
+   "hour": 18.2,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "sailor-low-b",
+   "beside": "sailor",
+   "pos": [
+    -0.42,
+    1.78,
+    -0.42
+   ],
+   "target": [
+    0,
+    1.76,
+    -0.03
+   ],
+   "hour": 18.2,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "fisher-front",
+   "beside": "fisher",
+   "pos": [
+    0.15,
+    1.74,
+    -0.55
+   ],
+   "target": [
+    0,
+    1.7,
+    -0.03
+   ],
+   "hour": 12.5,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "fisher-side",
+   "beside": "fisher",
+   "pos": [
+    0.55,
+    1.74,
+    -0.05
+   ],
+   "target": [
+    0,
+    1.7,
+    -0.03
+   ],
+   "hour": 12.5,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "fisher-back",
+   "beside": "fisher",
+   "pos": [
+    -0.25,
+    1.8,
+    0.5
+   ],
+   "target": [
+    0,
+    1.7,
+    -0.03
+   ],
+   "hour": 12.5,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "fisher-low-a",
+   "beside": "fisher",
+   "pos": [
+    0.42,
+    1.72,
+    0.38
+   ],
+   "target": [
+    0,
+    1.7,
+    -0.03
+   ],
+   "hour": 18.2,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "fisher-low-b",
+   "beside": "fisher",
+   "pos": [
+    -0.42,
+    1.72,
+    -0.42
+   ],
+   "target": [
+    0,
+    1.7,
+    -0.03
+   ],
+   "hour": 18.2,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "mara-front",
+   "beside": "mara",
+   "pos": [
+    0.15,
+    1.6400000000000001,
+    -0.55
+   ],
+   "target": [
+    0,
+    1.6,
+    -0.03
+   ],
+   "hour": 12.5,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "mara-side",
+   "beside": "mara",
+   "pos": [
+    0.55,
+    1.6400000000000001,
+    -0.05
+   ],
+   "target": [
+    0,
+    1.6,
+    -0.03
+   ],
+   "hour": 12.5,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "mara-back",
+   "beside": "mara",
+   "pos": [
+    -0.25,
+    1.7000000000000002,
+    0.5
+   ],
+   "target": [
+    0,
+    1.6,
+    -0.03
+   ],
+   "hour": 12.5,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "mara-low-a",
+   "beside": "mara",
+   "pos": [
+    0.42,
+    1.62,
+    0.38
+   ],
+   "target": [
+    0,
+    1.6,
+    -0.03
+   ],
+   "hour": 18.2,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "mara-low-b",
+   "beside": "mara",
+   "pos": [
+    -0.42,
+    1.62,
+    -0.42
+   ],
+   "target": [
+    0,
+    1.6,
+    -0.03
+   ],
+   "hour": 18.2,
+   "feels": [
+    "rest",
+    1.0
+   ]
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "new_hair"
+ }
+}
