@@ -1,0 +1,52 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "towards the crowns by the path",
+   "from": [
+    -123.7,
+    11.3,
+    8.8
+   ],
+   "to": [
+    -123.3,
+    9.7
+   ],
+   "expect": "reach",
+   "look": [
+    -104.9,
+    14.0,
+    51.3
+   ],
+   "fly": [
+    {
+     "seconds": 8.0,
+     "look": [
+      66,
+      6
+     ],
+     "ready": true,
+     "on": "Walk"
+    },
+    {
+     "seconds": 11.0,
+     "ahead": 1,
+     "look": [
+      66,
+      6
+     ],
+     "film": 15.0,
+     "on": "Walk"
+    },
+    {
+     "seconds": 1.5,
+     "look": [
+      66,
+      6
+     ],
+     "film": 15.0
+    }
+   ]
+  }
+ ]
+}
