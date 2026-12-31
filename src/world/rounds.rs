@@ -66,16 +66,16 @@ struct Spot {
     /// In the film, walk up to the werewolf after so many seconds, wherever he is, and look at him from the first.
     #[serde(default)]
     chase: Option<f32>,
-    /// What is asked of the game there, and at which second: of the film where one is taken (before it begins, below 0: 3 seconds at
-    /// most), else since arriving; counted is from 1.5 to 3.
-    #[serde(default)]
-    asks: Vec<(f32, ToGame)>,
     /// `pos` and `target` as seen from this islander, "mara", "sailor" or "fisher": feet at 0, ahead is -z. The old man's boat swings at her anchor.
     #[serde(default)]
     beside: Option<String>,
     /// And what they are to show in the picture, as the console's `face` has it: a feeling and how much; "rest" for none.
     #[serde(default)]
     feels: Option<(String, f32)>,
+    /// What is asked of the game there, and at which second: of the film where one is taken (before it begins, below 0: 3 seconds at
+    /// most), else since arriving; counted is from 1.5 to 3.
+    #[serde(default)]
+    asks: Vec<(f32, ToGame)>,
     /// On foot there, looking the same way: then one has a body, and is measured with it.
     #[serde(default)]
     on_foot: bool,

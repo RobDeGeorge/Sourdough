@@ -27,6 +27,8 @@ pub mod bracken;
 pub mod breaking;
 mod broken;
 mod tree_cries;
+mod utters;
+mod held_cries;
 pub mod felling;
 mod snap;
 mod burning;
@@ -141,6 +143,7 @@ mod timber;
 mod rain;
 pub mod tune;
 pub mod weather;
+mod waiting;
 pub mod water;
 mod well;
 mod wind;
@@ -209,7 +212,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
-        app.add_plugins((see_through::SeeThroughPlugin, mirror::MirrorPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin, ship_cries::ShipCriesPlugin, broken::BrokenPlugin, tree_cries::TreeCriesPlugin));
+        app.add_plugins((see_through::SeeThroughPlugin, mirror::MirrorPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin, ship_cries::ShipCriesPlugin, broken::BrokenPlugin, tree_cries::TreeCriesPlugin, utters::UttersPlugin, held_cries::HeldCriesPlugin));
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(blocks::BlocksPlugin);
         app.add_plugins(order::OrderPlugin);
