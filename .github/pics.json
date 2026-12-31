@@ -1,0 +1,15 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "22",
+  "MINDTIDE_ON": "skimmer_model"
+ },
+ "views": [
+  {
+   "name": "land",
+   "route": "tests/routes/skimmer/land.json"
+  }
+ ],
+ "as": "routes"
+}

@@ -120,6 +120,7 @@ mod ship_arm;
 pub mod ship_lights;
 mod skim;
 mod skimmer;
+mod skimmer_model;
 mod ship_shape;
 mod ship_cries;
 mod ship_wreck;
@@ -139,6 +140,7 @@ pub mod strewn;
 #[allow(dead_code)] // dolphins, jellyfish and the mermaid are not joined to the game yet
 mod animals;
 pub mod beasts;
+mod bearing;
 pub mod anemones;
 pub mod crabs;
 pub mod dolphins;
@@ -155,6 +157,7 @@ pub mod placing;
 pub mod through;
 pub mod tiles;
 mod timber;
+pub mod quake;
 mod rain;
 pub mod tune;
 pub mod weather;
@@ -258,7 +261,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(spent_lights::SpentLightsPlugin);
         app.add_plugins(ship::ShipPlugin);
         app.add_plugins(ship_lights::ShipLightsPlugin);
-        app.add_plugins(skimmer::SkimmerPlugin);
+        app.add_plugins((skimmer::SkimmerPlugin, skimmer_model::SkimmerModelPlugin));
         app.add_plugins(sky::SkyPlugin);
         app.add_plugins(slates::SlatesPlugin);
         app.add_plugins(smoke::SmokePlugin);
@@ -275,7 +278,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin, glow_worms::GlowWormsPlugin));
         app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, (course::CoursePlugin, course_time::CourseTimePlugin, hop::HopPlugin, crystal::CrystalPlugin), well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cinema::CinemaPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
         app.add_plugins((cannon::CannonPlugin, dangers::DangersPlugin, milkshakes::MilkshakesPlugin));
-        app.add_plugins((shots::ShotsPlugin, spells::SpellsPlugin, gusts::GustsPlugin));
+        app.add_plugins((shots::ShotsPlugin, spells::SpellsPlugin, gusts::GustsPlugin, quake::QuakePlugin));
         app.add_plugins(big_tent::BigTentPlugin);
     }
 }
