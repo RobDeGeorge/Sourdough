@@ -37,7 +37,7 @@ export class Out {
   load(sound) { this.sound = sound; this.say?.('load', sound); }
   turn(at, v) { this.say?.('turn', at, v); }
   input(i, v) { this.told.set(i, v); this.say?.('input', i, v); }
-  async start(semitones = 0) { await this.wake(); this.say('start', semitones, 1); this.began = this.ctx.currentTime; }
+  async start(semitones = 0, loud = 1) { await this.wake(); this.say('start', semitones, loud); this.began = this.ctx.currentTime; }
   async repeat(every, semitones = 0) { await this.wake(); this.say('repeat', every, semitones); }
   stop() { this.say?.('stop'); }
   /** A song, worked out beside the page and played as it comes. `told` hears { at, of } now and then, and { over } or { wrong } at the end. */

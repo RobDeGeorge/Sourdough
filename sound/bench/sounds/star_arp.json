@@ -1,0 +1,28 @@
+{
+  "name": "Star arp",
+  "about": "Short bright notes with a long echo",
+  "tags": ["instrument"],
+  "knobs": {
+    "hold": 0.06,
+    "echo.mix": 0.3,
+    "echo.time": 0.45,
+    "echo.feedback": 0.4,
+    "depth.mix": 0.25,
+    "depth.size": 0.5,
+    "room.size": 0.7,
+    "room.decay": 1.8,
+    "out.low_cut": 220,
+    "1.kind": "wave",
+    "1.room": 0.25,
+    "1.pitch": 523.3,
+    "1.voices": 5,
+    "1.detune": 12,
+    "1.spread": 0.9,
+    "1.decay": 0.3,
+    "1.filter": "ladder",
+    "1.cutoff": 3600,
+    "1.cutoff_bend": -1.8,
+    "1.cutoff_time": 0.15,
+    "1.q": 1.4
+  }
+}

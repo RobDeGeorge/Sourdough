@@ -8,7 +8,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { Bench, fileName } from './web/bench.js';
 import { render } from './web/engine.js';
-import { toWav } from './web/wav.js';
+import { fromWav, toWav } from './web/wav.js';
 import { match } from './web/match.js';
 import { HERE, Store, core, dress } from './store.js';
 import { answer, tools } from './tools.js';
@@ -66,6 +66,8 @@ export function serve({ port = PORT, listen = '127.0.0.1', data = HERE } = {}) {
           return;
         }
         if (at === '/sounds.json') return send(200, store.all());
+        if (at === '/api/sounds') return send(200, store.light());
+        if (at.startsWith('/api/sound/')) return send(200, store.read(decodeURIComponent(at.slice(11))));
         if (at === '/songs.json') return send(200, store.songs());
         if (at === '/api/references') return send(200, store.referenceNames());
         if (at.startsWith('/api/reference/')) return send(200, toWav(store.reference(at.slice(15))), 'audio/wav');
@@ -80,6 +82,13 @@ export function serve({ port = PORT, listen = '127.0.0.1', data = HERE } = {}) {
         tell({ type: 'references' });
         return send(200, { name });
       }
+      if (at === '/api/recording') {
+        const q = url.searchParams, n = k => q.get(k) == null ? undefined : +q.get(k), way = q.get('way') ?? undefined, file = q.get('file');
+        if (file) store.changeRecording(file, { bpm: n('bpm'), first: n('first'), way });
+        const made = file ?? store.addRecording(fromWav(await body(req, 1 << 28)), { name: q.get('name') || 'Recording', bpm: n('bpm'), first: n('first'), way });
+        tell({ type: 'sounds' });
+        return send(200, { file: made });
+      }
       if (at !== '/api/do') return send(404, { error: 'not here' });
       const o = JSON.parse(await body(req)), who = 'You';
       by = String(o.page ?? '');
@@ -91,6 +100,12 @@ export function serve({ port = PORT, listen = '127.0.0.1', data = HERE } = {}) {
           if (store.has(file) && file !== bench.file && !o.over) return send(409, { error: `There is a sound “${file}” already.`, exists: file });
           store.write(file, bench.sound); bench.kept(file, who);
           tell({ type: 'sounds' });
+        } else if (o.act === 'song') {
+          const file = fileName(o.file || o.song.name);
+          if (store.hasSong(file) && !o.over) return send(409, { error: `There is a song “${file}” already.`, exists: file });
+          store.writeSong(file, o.song);
+          tell({ type: 'songs' });
+          return send(200, { file });
         } else if (o.act === 'tune') {
           const before = JSON.stringify(bench.sound);
           const r = await match(core, bench.sound, store.reference(o.reference), { seconds: Math.min(60, o.seconds ?? 20), told: p => { tell({ type: 'tuning', ...p }); return !req.destroyed || !res.destroyed; } });

@@ -10,49 +10,39 @@
 </head>
 <body>
 <header>
-  <h1>Sound bench</h1>
-  <p id="link">Opening…</p>
+  <div class="brand"><h1>Sound bench</h1><p id="link">Opening…</p></div>
+  <div class="mode"><button id="to-sound" aria-pressed="true" title="Make one sound">Sound</button><button id="to-score" aria-pressed="false" title="Write a song with your sounds">Score</button></div>
+  <input id="name" aria-label="Name of the sound" maxlength="60" spellcheck="false">
+  <span id="saved"></span>
+  <div class="row">
+    <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Shift+Z">Redo</button>
+    <button id="save" title="Ctrl+S">Save</button><button id="file">File…</button>
+  </div>
+  <button id="midi" popovertarget="midibox"><i></i><span>MIDI</span></button>
   <label class="vol">Volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.8"></label>
 </header>
 <main>
   <nav aria-label="Sounds">
     <div class="find"><input id="find" type="search" placeholder="Find a sound" aria-label="Find a sound"><button id="new">New</button></div>
     <div class="find luck"><button id="random" title="Invents a new sound by chance (X). Undo brings back what was here">Random</button><select id="luck" aria-label="What kind of sound to invent"></select></div>
-    <div id="songs"></div>
-    <div id="sounds"></div>
+    <div class="shelf"><div id="songs"></div>
+    <div id="sounds"></div></div>
   </nav>
   <div class="desk">
-    <section class="stage" aria-label="The sound">
-      <div class="title">
-        <input id="name" aria-label="Name of the sound" maxlength="60" spellcheck="false">
-        <span id="saved"></span>
-        <div class="row">
-          <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Shift+Z">Redo</button>
-          <button id="save" title="Ctrl+S">Save</button><button id="file">File…</button>
-        </div>
-      </div>
-      <div class="screen">
-        <canvas id="picture" role="img" aria-label="Picture of the sound: time to the right, low notes at the foot"></canvas>
-        <canvas id="scope" aria-hidden="true"></canvas>
-        <div id="facts"></div>
-      </div>
-      <div class="play">
-        <div class="go"><button id="play"><b>Play</b><small>space</small></button><button id="repeat" aria-pressed="false" title="Plays it again and again (R)">Repeat</button><label id="often">every <output></output><input type="range" min="0" max="1" step="0.005" value="0.55" aria-label="Time between repeats"></label></div>
-        <div id="inputs"></div>
-        <div class="takes"><span>Takes</span><div id="takes" class="row"></div><label class="shake">Shake <input id="much" type="range" min="0.03" max="0.6" step="0.01" value="0.18" aria-label="How much"></label><button id="shake" title="Turns everything in use a little, by chance">Shake it</button></div>
-      </div>
-      <div id="keys" aria-label="Play it higher or lower"></div>
-      <p class="hint">Keys 1 to 0, − and = play the numbered notes; hold Shift for an octave lower. R repeats, space plays, X invents a new sound.</p>
-    </section>
+    <div class="screen" aria-label="The sound">
+      <canvas id="picture" role="img" aria-label="Picture of the sound: time to the right, low notes at the foot"></canvas>
+      <canvas id="scope" aria-hidden="true"></canvas>
+      <div id="facts"></div>
+    </div>
     <div id="tabs" role="tablist" aria-label="Parts of the sound"></div>
-    <section data-tab="layers" aria-label="Mixer"><h2>Mixer</h2><div id="mixer"></div></section>
+    <div id="work">
+    <section data-tab="layers" aria-label="Mixer"><div id="mixer"></div></section>
     <section data-tab="layers" aria-label="Layer"><div class="head"><h2 id="which">Layer 1</h2><div id="kinds" class="row"></div></div><div id="layer" class="racks"></div></section>
     <section data-tab="palette" aria-label="Palette"><div class="head"><h2>Palette</h2><p>12 wavetables, and the 24 engines of Mutable Instruments Plaits. <span id="goes"></span></p><button id="alone" title="Mutes the other layers while you listen">Hear it alone</button></div>
       <div id="engines"></div></section>
-    <div id="movebar" role="toolbar" aria-label="What can move a knob"></div>
     <section data-tab="top" aria-label="Sounds on top"><div class="head"><h2>Sounds on top</h2><p>Lay other whole sounds over this one. They play together and are saved with it. For an ambience, let some <b>come again</b>: drips, creaks, far thunder, each time a little different. <span id="notloop"></span></p></div>
       <div id="stack"></div><div class="row"><select id="ontop" aria-label="Which sound to lay on top"></select><span id="full" class="soft"></span></div></section>
-    <section data-tab="movement" aria-label="What moves by itself"><div class="head"><h2>Movement</h2><p>Drag a chip from the bar at the foot of the page onto any knob. Or click a chip to light it: then turning a knob sets how far it is moved.</p></div><div id="movers" class="racks"></div>
+    <section data-tab="movement" aria-label="What moves by itself"><div class="head"><h2>Movement</h2><p>Drag a chip from the bar below onto any knob. Or click a chip to light it: then turning a knob sets how far it is moved.</p></div><div id="movers" class="racks"></div>
       <div class="two"><div><h3>What moves what</h3><div id="routes"></div><button id="route">Add a route</button></div>
       <div><h3>What the game can turn</h3><div id="game"></div><button id="addinput">Add an input</button></div></div></section>
     <section data-tab="effects" aria-label="Effects"><h2>The whole sound</h2><div id="whole" class="racks"></div></section>
@@ -62,8 +52,25 @@
         <div id="refs" class="row"></div></div>
       <div id="against"><p>Pick one, and here stands how near the sound is, and what to turn.</p></div></div></section>
     <section data-tab="lately" aria-label="What was changed"><h2>Lately</h2><ol id="log"></ol></section>
+    </div>
+    <div id="movebar" role="toolbar" aria-label="What can move a knob"></div>
   </div>
+  <div id="score" aria-label="The song"></div>
 </main>
+<section class="dock" aria-label="Play">
+  <div class="go"><button id="play"><b>Play</b><small>space</small></button>
+    <div class="again"><button id="repeat" aria-pressed="false" title="Plays it again and again (R)">Repeat</button><label id="often">every <output></output><input type="range" min="0" max="1" step="0.005" value="0.55" aria-label="Time between repeats"></label></div></div>
+  <div id="inputs" aria-label="What the game turns"></div>
+  <div id="keys" title="Keys 1 to 0, − and = play the numbered notes; hold Shift for an octave lower" aria-label="Play it higher or lower"></div>
+  <div class="takes"><div class="line"><span>Takes</span><div id="takes" class="row"></div></div>
+    <div class="line"><button id="shake" title="Turns everything in use a little, by chance">Shake it</button><input id="much" type="range" min="0.03" max="0.6" step="0.01" value="0.18" aria-label="How much to shake it"></div>
+    <button id="glitter" aria-pressed="true" title="Sparks that rise off the keys with the sound">Sparks</button></div>
+</section>
+<canvas id="sparks" aria-hidden="true"></canvas>
+<div id="midibox" popover><h2>MIDI keyboard</h2><p id="midisays"></p>
+  <button id="midiopen">Connect</button>
+  <div id="midimap"></div>
+  <button id="learn" aria-pressed="false">Map a knob</button></div>
 <dialog id="filebox"><h2>Sound file</h2><p>This text is the whole sound. Copy it to keep or send it, or paste another in and use it.</p><textarea id="text" rows="16" spellcheck="false" aria-label="Sound file"></textarea><p id="wrong" role="alert"></p>
   <div class="row"><button id="copy">Copy</button><button id="use">Use this text</button><button id="wav">Save as WAV</button><button id="shut">Close</button></div></dialog>
 <div id="toast" role="status"></div>

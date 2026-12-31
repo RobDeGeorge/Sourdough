@@ -1,0 +1,25 @@
+{
+  "name": "Round bass",
+  "about": "A soft bass that stays out of the way",
+  "tags": ["instrument"],
+  "knobs": {
+    "hold": 0.25,
+    "vary_level": 1,
+    "1.kind": "tone",
+    "1.pitch": 65.41,
+    "1.shape": 1.5,
+    "1.decay": 1.6,
+    "1.sustain": 0.45,
+    "1.release": 0.12,
+    "1.filter": "ladder",
+    "1.cutoff": 650,
+    "1.cutoff_bend": -1,
+    "2.kind": "tone",
+    "2.level": -9,
+    "2.pitch": 65.41,
+    "2.shape": 0,
+    "2.decay": 1.6,
+    "2.sustain": 0.5,
+    "2.release": 0.12
+  }
+}

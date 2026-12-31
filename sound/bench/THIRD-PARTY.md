@@ -35,3 +35,12 @@ Original code (c) 2016 Emilie Gillet, MIT licence: <https://github.com/pichenett
 
 ## Outfit
 The page's letters, under the OFL: `web/outfit-OFL.txt`.
+
+## Recordings in `sounds/real_*.json`
+All CC0 1.0 (public domain), by the licence file in each library. Every take names its library; `samples/make.mjs` has the commits.
+- [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums), Versilian Studios and Karoryfer Samples: kick, snare, side stick, hats, tom
+- [Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums), Karoryfer Samples: 24 inch kick
+- [Shinyguitar](https://github.com/sfzinstruments/karoryfer.shinyguitar), Karoryfer Samples: electric guitar
+- [Swagbass](https://github.com/sfzinstruments/karoryfer.swagbass), Karoryfer Samples: bass guitar
+- [Body Percussion](https://github.com/sfzinstruments/body_percussion): finger snap
+- [VCSL](https://github.com/sgossner/VCSL), Versilian Studios: claps, upright piano, vibraphone

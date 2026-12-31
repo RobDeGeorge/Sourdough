@@ -1,3 +1,5 @@
 /core/target/
 /references/
 /exports/
+# Recordings for songs: whose they are, nobody here knows
+/sounds/rec_*.json

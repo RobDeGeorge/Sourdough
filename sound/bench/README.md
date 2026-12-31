@@ -18,25 +18,56 @@ claude mcp add sound-bench -- node sound/bench/mcp.js
 `mcp.js` joins the bench that is open, or opens one for as long as the agent is there. Whoever opened it decides the folder where sounds are
 saved: its own `sounds/`. With several working folders, start `server.js` in the one that counts.
 
+## A MIDI keyboard
+The MIDI button at the top connects one (Chrome, Brave, Edge, Firefox; the browser asks once, and only on this computer or over https). Middle C plays the sound as it was made, harder is louder, the
+sustain pedal holds. A sound that ends by itself plays up to six keys at once, one that goes on plays the last. The mod wheel turns the first thing the game turns (`power`), 7 the volume. *Map a knob*:
+click a knob or slider on the page, then turn one on the keyboard. A layer's knob goes along with the layer that is chosen. The map stays in the browser (`web/midi.js`).
+
+## Sounding like an old keyboard
+Three things make a synthesizer sound like a costly one, and none is on unless a sound asks for it. *Drift* (tone and wave layers) lets each voice wander out of tune by itself. *Glide* slides from the note before, if that
+still sounds. *Touch* is how hard it is played: route it to a cutoff and a hard stroke opens the filter, from a MIDI keyboard too. `mono_lead`, `mono_bass`, `eighties_pad` and `crystal_keys` show how.
+
+## Writing a song
+*Score*, at the top, is where songs are written (`web/score.js`). Above are the bars: tracks downwards, bars to the right. Drag over some to choose them; *Repeat* (Ctrl+D) lays them down once more, *Fill*
+to the end of the song. Below are the notes: *Steps* is a grid for beats, *Piano roll* has every pitch and length (click writes, drag moves, the right end stretches, right-click wipes, Shift-drag chooses).
+A click on a sound at the left adds a track. *Rec* writes down what is played on the keys or a MIDI keyboard. Space plays, L goes round in the chosen bars. *Pumps* lets a kick push the others down, each by its
+*Gives way*. *Save* writes `songs/<name>.json`, the file the game plays. It is worked out beside the page, a quarter of a second ahead (`score-worker.js`, `tape.js`), so a change is heard that much later.
+
+*+ Recording*, or a file dropped on the score, makes a track of a whole recording: `web/tempo.js` guesses how fast it goes and where its first beat is, and asks. *Mic* writes down what is sung while the
+song plays, from the chosen bar on. Both follow the song's BPM from then on, and their bars are copied, moved and cleared like any others. They lie in `sounds/rec_*.json`, which git leaves out.
+Agents have `add_recording` for it.
+
 ## What a sound is
-A small file in `sounds/`: only the knobs that were turned. Six layers (tone, noise, fm, struck, sparks, print, plaits, wave), each with a note that bends,
+A small file in `sounds/`: only the knobs that were turned. Six layers (tone, noise, fm, struck, sparks, print, plaits, wave, sample), each with a note that bends,
 a shape in time, a filter and grit; then equalizer, crush, swirl, phaser, chorus, echo, depth, room, bands and out. *Wobbles* can be drawn by hand (`curves`), go round or run once. *Routes* let a wobble, an envelope, chance or the game turn a knob.
 *Inputs* are what the game turns while it plays: `power` of a thruster, `charge` of a rifle.
 
 Up to eight other whole sounds can lie *on top* (`stack`), each with its own layers and effects, level, pitch and delay. They are copied into the
 file, so the game needs only the one. An input moves whatever has an input of that name. What goes on by itself ends with the sound it lies on.
 On a sound that goes on, one can come again (`every` so many seconds, `loose` for chance in when and how loud, `roam` for how far to either side): that is how
-an ambience is made, a bed with things that happen in it.
+an ambience is made, a bed with things that happen in it. With `when` it does not play at the start, but each time the input of that name is switched on (goes over a half, and
+under a quarter before the next time): the boost of `aether_drive`. One that goes on by itself lasts as long as the input is on.
 
 ## By chance
 *Random* (or X) invents a sound of the kind chosen beside it: `web/random.js` puts each kind together from parts that suit it. Undo brings back what was there.
 
 ## Songs
 A file in `songs/` is notes for sounds in `sounds/`, no recording: `bpm`, `bars`, and `tracks`, each a `sound`, its `level` in dB and its `notes` as
-`[step, semitones, loudness, steps it lasts, knobs]`, sixteen steps to a bar. The page lists them and plays them with the sounds as they are saved. `web/song.js` is all there is to it.
+`[step, semitones, loudness, steps it lasts, knobs]`, sixteen steps to a bar. The page lists them, plays them with the sounds as they are saved, and is where they are written. `web/song.js` is all there is to it.
 
 `wave` glides through one of twelve tables of single waves, warps it, and plays up to 16 voices of it. The tables are worked out from formulas in
 `core/src/tables.rs` when a sound is loaded. The filters `ladder`, `comb`, `vowel` and `phaser` are in `core/src/filters.rs`. All of it is our own code.
+
+`sample` plays recorded takes: `"samples": {"1": [{"rate", "note", "stereo", "round", "from", "licence", "data"}]}`, 16 bits as base64. The take nearest to the note is
+played, several of one note by turns, so that no two hits are the same. `from` and `licence` have to say whose it is and by what right it is here; a test refuses anything in git that is
+not free. `sounds/real_*.json` (drums, guitar, bass, piano, vibraphone) come from CC0 libraries: `node samples/make.mjs <folder>` makes them again, [THIRD-PARTY.md](THIRD-PARTY.md) names them.
+Other sounds hold no recording.
+
+A take that says its `bpm` follows the tempo of the song it plays in, and keeps its pitch (`core/src/stretch.rs`). `N.way` says what it is: `voice` and `drums` stay as they were recorded, and
+now and then a little is left out or said twice where it fits; `music` is taken apart into its tones. What strikes passes at its own speed in all three. `N.from` is where in it a note begins,
+`N.stretch` makes any take longer or shorter. At its own tempo it is played as it is, bit for bit. A sound holds ten minutes of recording at most, a stereo one counted twice.
+
+A song's `polish` is `[lows, highs]` in dB for the whole of it: under 150 Hz, over 3 kHz.
 
 `plaits` is the 24 engines of Mutable Instruments Plaits, borrowed: see [THIRD-PARTY.md](THIRD-PARTY.md).
 
@@ -90,6 +121,7 @@ All inputs go from 0 to 1 and glide by themselves (`ease`), so ten times a secon
 | | `thruster` | `burn` | `Engine.burn` |
 | | `ion_drive`, `dragon_heart` | `strain`, `rage` | `Engine.burn` |
 | | `aether_drive` | `wonder` | `Engine.speed / 38`, at most 1, as `synth.rs` does for the rush of air |
+| | `aether_drive` | `boost` | 1 while the burner is asked for (`hurry`, with something asked of her, off the ground), else 0; the push of `star_boost` comes by itself, at its loudest 0.4 s later |
 | | `crystal_engine` | `crack` | `Ship.shaken` (not in `ToUi::Engine` yet); else leave it at 0 |
 | | any | ears | `Engine.near` and `way`; `matters` 10 when `inside`. The dulling under the hood is a filter of the game's: keep it behind this |
 | Laser rifle | `laser_rifle` | nothing | A shot is always whole: `start(0, 1)`. The game has no charge |

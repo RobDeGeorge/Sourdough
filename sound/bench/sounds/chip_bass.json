@@ -1,0 +1,14 @@
+{
+  "name": "Chip bass",
+  "about": "The triangle of an old console",
+  "tags": ["instrument"],
+  "knobs": {
+    "hold": 0.12,
+    "crush.bits": 5,
+    "1.kind": "tone",
+    "1.pitch": 130.8,
+    "1.shape": 1,
+    "1.sustain": 1,
+    "1.release": 0.03
+  }
+}

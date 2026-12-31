@@ -22,6 +22,8 @@ const RATE: f32 = 48000.0;
 fn shipped() -> Vec<(String, Patch)> {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../sounds");
     let all: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "json"))
+        // What only lies on this computer: pieces of records, own recordings.
+        .filter(|p| !p.file_stem().is_some_and(|n| ["private_", "rec_"].iter().any(|own| n.to_string_lossy().starts_with(own))))
         .map(|p| (p.file_stem().unwrap().to_string_lossy().into_owned(), Patch::read(&std::fs::read_to_string(&p).unwrap()).unwrap_or_else(|e| panic!("{p:?}: {e}")))).collect();
     assert!(!all.is_empty());
     all
@@ -233,6 +235,35 @@ fn no_setting_breaks_it() {
     assert_eq!(LAYERS, 6);
 }
 
+/// Longer, shorter, higher, and turned while it plays: a recording asks for no memory, stays sane, and lasts as long as it should.
+#[test]
+fn a_recording_follows_without_asking_for_memory() {
+    // 16 bits in base64: a saw of 64 samples, a second and a half of it.
+    let bytes: Vec<u8> = (0..72000i32).flat_map(|i| (((i % 64) * 600 - 19200) as i16).to_le_bytes()).collect();
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let data: String = bytes.chunks_exact(3).flat_map(|b| { let n = (b[0] as usize) << 16 | (b[1] as usize) << 8 | b[2] as usize; [18, 12, 6, 0].map(|s| LETTERS[n >> s & 63] as char) }).collect();
+    for way in ["voice", "drums", "music"] {
+        for (bpm, seconds) in [(75.0, 2.0), (100.0, 1.5), (150.0, 1.0)] {
+            let mut p = Player::new(RATE, 1);
+            p.load(&Patch::read(&format!(r#"{{"name":"x","knobs":{{"loops":"yes","1.kind":"sample","1.sustain":1,"1.level":0,"1.way":"{way}"}},"samples":{{"1":[{{"rate":48000,"bpm":100,"from":"t","licence":"t","data":"{data}"}}]}}}}"#)).unwrap());
+            let before = ASKED.get();
+            p.tempo(bpm);
+            p.start(0.0, 1.0);
+            assert!(hears(&mut p, seconds - 0.1) > 0.3, "{way} at {bpm} is not heard");
+            assert!(p.sounds());
+            hears(&mut p, 0.2);
+            assert!(hears(&mut p, 0.1) < 0.01, "{way} at {bpm} is too long");
+            p.start(7.0, 1.0);
+            p.skip(0.5);
+            for by in [0.1, 0.5, 1.0, 3.0, 10.0] {
+                p.set("1.stretch", by);
+                assert!(hears(&mut p, 0.1) < 1.5);
+            }
+            assert_eq!(ASKED.get(), before, "{way} at {bpm} asked for memory");
+        }
+    }
+}
+
 #[test]
 fn mistakes_are_said() {
     for (text, says) in [
@@ -244,6 +275,7 @@ fn mistakes_are_said() {
         (r#"{"name":"x","curves":{"lfo1":[[0,0],[0.5,2]]}}"#, "2 to 32 points"),
         (r#"{"name":"x","stack":[{"delay":-1,"sound":{"name":"y"}}]}"#, "not between"),
         (r#"{"name":"x","stack":[{"sound":{"name":"y","stack":[{"sound":{"name":"z"}}]}}]}"#, "nothing can lie on it"),
+        (r#"{"name":"x","samples":{"1":[{"rate":48000,"bpm":5,"from":"t","licence":"t","data":"AAAAAAAA"}]}}"#, "beats a minute"),
         (r#"{"name":"x","prints":{"1":{"hop":0.01,"rows":["zz"]}}}"#, "letters long"),
     ] {
         let e = Patch::read(text).unwrap_err();
@@ -481,7 +513,7 @@ fn band(text: &str) -> Band {
 /// Every shipped song plays to its end, asks for no memory while it does, and never goes over 1.
 #[test]
 fn songs_play_to_their_end() {
-    for f in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../songs")).unwrap().map(|f| f.unwrap().path()) {
+    for f in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../songs")).unwrap().map(|f| f.unwrap().path()).filter(|f| !f.file_stem().is_some_and(|n| n.to_string_lossy().starts_with("private_"))) {
         let mut band = band(&std::fs::read_to_string(&f).unwrap());
         let (mut l, mut r) = ([0.0; 480], [0.0; 480]);
         let (before, mut top, mut blocks) = (ASKED.get(), 0f32, 0);
@@ -698,4 +730,44 @@ fn a_song_from_another_thread() {
     assert_eq!(l, [0.0; 500]);
     drop(song);
     assert!(!ahead.fill());
+}
+
+/// The boost comes each time it is switched on, once, and not with the start; what goes on lasts as long as it is on.
+#[test]
+fn what_waits_for_an_input() {
+    let make = |on_top: &str| format!(r#"{{"name":"e","inputs":[{{"name":"boost","at":0}}],"knobs":{{"loops":"yes","1.kind":"tone","1.sustain":1,"1.level":-60}},"stack":[{{"when":"boost","sound":{{"name":"b","knobs":{on_top}}}}}]}}"#);
+    let once = make(r#"{"1.kind":"tone","1.pitch":440,"1.decay":0.1,"1.level":-6}"#);
+    let mut p = Player::new(RATE, 1);
+    p.load(&Patch::read(&once).unwrap());
+    p.start(0.0, 1.0);
+    assert!(hears(&mut p, 0.5) < 0.01, "not with the start");
+    for _ in 0..2 {
+        p.input("boost", 1.0);
+        assert!(hears(&mut p, 0.3) > 0.1);
+        hears(&mut p, 1.0);
+        // Still on, and trembling about the half.
+        for v in [0.45, 0.55, 0.4, 1.0] {
+            p.input("boost", v);
+            assert!(hears(&mut p, 0.2) < 0.01, "once");
+        }
+        p.input("boost", 0.0);
+        assert!(hears(&mut p, 0.2) < 0.01);
+    }
+    p.input("boost", 1.0);
+    p.join(0.0, 1.0);
+    assert!(hears(&mut p, 0.5) < 0.01, "on already");
+
+    let mut p = Player::new(RATE, 1);
+    p.load(&Patch::read(&make(r#"{"loops":"yes","1.kind":"tone","1.pitch":440,"1.sustain":1,"1.release":0.1,"1.level":-6}"#)).unwrap());
+    p.start(0.0, 1.0);
+    assert!(hears(&mut p, 0.5) < 0.01);
+    p.input("boost", 1.0);
+    hears(&mut p, 2.0);
+    assert!(hears(&mut p, 0.2) > 0.1);
+    p.input("boost", 0.0);
+    hears(&mut p, 1.0);
+    assert!(hears(&mut p, 0.2) < 0.01);
+
+    assert!(Patch::read(&once.replace(r#""when":"boost""#, r#""when":"bost""#)).unwrap_err().contains("bost"));
+    assert!(Patch::read(&once.replace(r#""when":"boost""#, r#""when":"boost","every":2"#)).unwrap_err().contains("not both"));
 }

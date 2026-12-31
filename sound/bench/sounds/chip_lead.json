@@ -1,0 +1,19 @@
+{
+  "name": "Chip lead",
+  "about": "The thin square of an old console",
+  "tags": ["instrument"],
+  "knobs": {
+    "hold": 0.12,
+    "echo.mix": 0.16,
+    "echo.time": 0.214,
+    "echo.feedback": 0.3,
+    "out.low_cut": 150,
+    "1.kind": "tone",
+    "1.pitch": 523.3,
+    "1.shape": 3,
+    "1.width": 0.25,
+    "1.decay": 0.15,
+    "1.sustain": 0.6,
+    "1.release": 0.04
+  }
+}

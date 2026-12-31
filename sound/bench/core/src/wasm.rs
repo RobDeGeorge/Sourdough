@@ -54,8 +54,11 @@ pub unsafe extern "C" fn close(d: *mut Desk) {
 /// `d` comes from `open`, or is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn load(d: *mut Desk) -> usize {
-    let text = TEXT.with_borrow(|t| String::from_utf8_lossy(t).into_owned());
-    match Patch::read(&text) {
+    // Taken away from there: a long recording need not lie here twice.
+    let text = String::from_utf8(TEXT.take()).unwrap_or_default();
+    let read = Patch::read(&text);
+    drop(text);
+    match read {
         Ok(patch) => {
             if let Some(d) = unsafe { d.as_mut() } {
                 d.player.load(&patch);
@@ -103,6 +106,8 @@ desk! {
     turn(at: usize, value: f32) = |d: &mut Desk| d.player.turn(at, value);
     input(at: usize, value: f32) = |d: &mut Desk| d.player.input_at(at, value);
     start(semitones: f32, loud: f32) = |d: &mut Desk| d.player.start(semitones, loud);
+    skip(seconds: f32) = |d: &mut Desk| d.player.skip(seconds);
+    tempo(bpm: f32) = |d: &mut Desk| d.player.tempo(bpm);
     stop() = |d: &mut Desk| d.player.stop();
     cut() = |d: &mut Desk| d.player.cut();
     heard(layer: usize) -> f32 = |d: &mut Desk| d.player.heard(layer);

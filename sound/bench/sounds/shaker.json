@@ -1,0 +1,17 @@
+{
+  "name": "Shaker",
+  "about": "Light sixteenths",
+  "tags": ["instrument"],
+  "knobs": {
+    "hold": 0.02,
+    "vary_level": 2,
+    "out.low_cut": 1900,
+    "1.kind": "noise",
+    "1.spread": 0.6,
+    "1.color": 1,
+    "1.attack": 0.012,
+    "1.decay": 0.07,
+    "1.filter": "band",
+    "1.cutoff": 7500
+  }
+}

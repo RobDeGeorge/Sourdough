@@ -1,0 +1,26 @@
+{
+  "name": "Dusty hat",
+  "about": "Two worn cymbals; how long they ring is the decay of layer 1",
+  "tags": ["instrument"],
+  "knobs": {
+    "hold": 0.02,
+    "vary_pitch": 0.2,
+    "vary_level": 1.5,
+    "crush.rate": 24000,
+    "depth.mix": 0.25,
+    "depth.size": 0.25,
+    "out.low_cut": 1500,
+    "1.kind": "noise",
+    "1.spread": 0.25,
+    "1.color": 0.9,
+    "1.decay": 0.05,
+    "1.filter": "band",
+    "1.cutoff": 7200,
+    "1.q": 0.7,
+    "2.kind": "struck",
+    "2.level": -13,
+    "2.pitch": 3150,
+    "2.ring": 0.06,
+    "2.bright": 0.7
+  }
+}

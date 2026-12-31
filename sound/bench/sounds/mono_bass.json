@@ -1,0 +1,43 @@
+{
+  "name": "Fat mono bass",
+  "about": "Two saws and a sine under them, in a hot ladder that snaps shut",
+  "tags": ["instrument"],
+  "knobs": {
+    "level": -0.5,
+    "hold": 0.35,
+    "env1.attack": 0.002,
+    "env1.decay": 0.32,
+    "env1.sustain": 0.12,
+    "env1.release": 0.12,
+    "depth.weight": 0.2,
+    "out.drive": 0.15,
+    "glide": 0.06,
+    "1.kind": "tone",
+    "1.pitch": 65.41,
+    "1.shape": 2.15,
+    "1.voices": 2,
+    "1.detune": 6,
+    "1.spread": 0.12,
+    "1.attack": 0.003,
+    "1.decay": 0.7,
+    "1.sustain": 0.85,
+    "1.release": 0.07,
+    "1.filter": "ladder",
+    "1.cutoff": 130,
+    "1.q": 2,
+    "1.heat": 0.5,
+    "1.drift": 5,
+    "2.kind": "tone",
+    "2.level": -9,
+    "2.pitch": 65.41,
+    "2.shape": 0.1,
+    "2.attack": 0.004,
+    "2.sustain": 0.95,
+    "2.release": 0.07,
+    "2.drift": 2
+  },
+  "routes": [
+    { "from": "env1", "to": "1.cutoff", "by": 0.26 },
+    { "from": "touch", "to": "1.cutoff", "by": 0.13 }
+  ]
+}

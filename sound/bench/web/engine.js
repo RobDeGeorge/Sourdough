@@ -8,6 +8,10 @@ export class Desk {
   turn(knob, value) { this.x.turn(this.at, knob, value); }
   input(i, value) { this.x.input(this.at, i, value); }
   start(semitones = 0, loud = 1) { this.x.start(this.at, semitones, loud); }
+  /** The song it plays in: a recording that has a tempo follows. */
+  tempo(bpm) { this.x.tempo(this.at, bpm); }
+  /** Right after `start`: so many seconds of the recording are over already. */
+  skip(seconds) { this.x.skip(this.at, seconds); }
   stop() { this.again = null; this.x.stop(this.at); }
   cut() { this.again = null; this.x.cut(this.at); }
   /** Plays it again and again, so many seconds apart. What goes on by itself is let go in between. */

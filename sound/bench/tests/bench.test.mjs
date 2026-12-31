@@ -1,22 +1,26 @@
 import { KINDS as LUCK, invent } from '../web/random.js';
-import { perform } from '../web/song.js';
+import { Band, perform } from '../web/song.js';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { Bench, piled } from '../web/bench.js';
-import { render } from '../web/engine.js';
+import { Desk, render } from '../web/engine.js';
 import { match } from '../web/match.js';
 import { compare, level, measure, printOf } from '../web/measure.js';
+import { recorded, recordingOf, takeOf, waveOf } from '../web/sample.js';
+import { tempoOf } from '../web/tempo.js';
 import { fromWav, toWav } from '../web/wav.js';
 import { HERE, Store, core, dress } from '../store.js';
 import { serve } from '../server.js';
 
 const tone = (o = {}) => ({ name: 'x', knobs: { '1.kind': 'tone', '1.shape': 0, '1.pitch': 440, ...o } });
-const bench = () => { const data = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-')); fs.cpSync(path.join(HERE, 'sounds'), path.join(data, 'sounds'), { recursive: true }); return data; };
+const made = []; process.on('exit', () => made.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
+/** A folder of its own, without what only lies on this computer, and gone afterwards. */
+const bench = () => { const data = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-')); made.push(data); fs.cpSync(path.join(HERE, 'sounds'), path.join(data, 'sounds'), { recursive: true, filter: f => !/^(private|rec)_/.test(path.basename(f)) }); return data; };
 
 test('what is measured is what was made', () => {
   const m = measure(render(core, tone({ '1.sustain': 1, hold: 1 })));
@@ -28,6 +32,70 @@ test('a print sounds as loud and as bright as what it was measured from', () => 
   const again = render(core, { name: 'p', knobs: { '1.kind': 'print', '1.level': 0 }, prints: { 1: printOf(src, core.list.bands) } });
   assert.ok(Math.abs(measure(again).loud_db - measure(level(src)).loud_db) < 2.5);
   assert.ok(compare(again, src).score > 80);
+});
+test('recorded takes: at their own note as they were, each in its turn, and nobody\'s without a word about whose they are', () => {
+  const src = render(core, tone({ '1.sustain': 1, hold: 0.4 })), take = (o = {}) => takeOf(src, { from: 'test', licence: 'own', ...o });
+  const sound = (samples, knobs = {}) => ({ name: 's', knobs: { '1.kind': 'sample', '1.level': 0, '1.attack': 0.0003, '1.decay': 15, ...knobs }, samples: { 1: samples } });
+  assert.ok(Math.abs(measure(render(core, sound([take()]))).pitch.hz - 440) < 2);
+  assert.ok(Math.abs(measure(render(core, sound([take()]), { semitones: 12 })).pitch.hz - 880) < 4);
+  // Recorded a fifth up: asked for that note it stays as it is, and is the one that is taken there.
+  assert.ok(Math.abs(measure(render(core, sound([take({ note: 7 })]), { semitones: 7 })).pitch.hz - 440) < 2);
+  const loud = (t, by) => ({ ...t, data: takeOf(src, { from: 'x', licence: 'own', gain: by }).data }), d = new Desk(core, 48000), peak = () => { d.start(); let m = 0; for (let i = 0; i < 60; i++) for (const v of d.render(512)[0]) m = Math.max(m, Math.abs(v)); return m; };
+  d.load(sound([loud(take(), 0.2), loud(take(), 1)], { hold: 0.4 }));
+  const [a, b, c] = [peak(), peak(), peak()]; assert.ok(Math.max(a, b) > Math.min(a, b) * 3 && Math.abs(a - c) < 0.02, [a, b, c].join()); d.close();
+  // Round and round while it is held.
+  assert.ok(render(core, sound([take({ round: [0.1, 0.3] })], { loops: 'yes' }), { held: 2 }).left.length > 2 * 48000);
+  assert.throws(() => core.check(sound([{ ...take(), licence: ' ' }])), /licence/); assert.throws(() => core.check(sound([{ ...take(), data: '!!' }])), /cannot be read/);
+  const st = new Store(bench()), at = st.write('taken', sound([take()])); assert.deepEqual(st.read('taken').samples[1][0], take()); assert.ok(fs.readFileSync(at, 'utf8').includes('"licence": "own"'));
+});
+// A tone all through, and a stroke on every beat at 100 BPM.
+const beats = (seconds = 12, rate = 48000) => { const left = new Float32Array(seconds * rate); for (let i = 0; i < left.length; i++) { const s = i / rate % 0.6; left[i] = 0.12 * Math.sin(2 * Math.PI * 330 * i / rate) + 0.8 * Math.exp(-s * 160) * Math.sin(2 * Math.PI * 1900 * s); } return { rate, left }; };
+const rec = (o = {}) => recordingOf(beats(), { name: 'Beats', bpm: 100, way: 'drums', ...o });
+const whole = (song, sounds, from = 0) => { const b = new Band(core); b.load(song, sounds); b.seek(from); const { left } = b.render(32 * Math.floor((b.all - b.pos) / 32)); b.close(); return left; };
+/** How far, in seconds, the strokes in it lie from where they should. */
+const late = (x, beat, from = 0) => { let worst = 0; for (let t = beat; t < x.length / 48000 - 3; t += beat) { const a = Math.round((t - 0.08) * 48000), part = x.subarray(a, a + 7680); let top = 0; for (const v of part) top = Math.max(top, Math.abs(v)); worst = Math.max(worst, Math.abs(part.findIndex(v => Math.abs(v) > top * 0.5) / 48000 - 0.08)); } return worst; };
+/** The loudest note within a fourth or so of this one. */
+const nearest = (x, hz) => { let best = [0, 0]; for (let f = hz * 0.8; f < hz * 1.2; f += 0.5) { let a = 0, b = 0; for (let i = 0; i < x.length; i += 4) { const p = 2 * Math.PI * f * i / 48000; a += x[i] * Math.cos(p); b += x[i] * Math.sin(p); } const m = Math.hypot(a, b); if (m > best[1]) best = [f, m]; } return best[0]; };
+test('a recording follows the tempo of its song: on the beat, at its own pitch, and from anywhere', () => {
+  for (const way of ['voice', 'drums', 'music']) for (const bpm of [80, 100, 116, 140]) {
+    const song = { name: 's', bpm, bars: 4, tracks: [{ sound: 'r', notes: [[0, 0, 1, 64, { '1.from': 0 }]] }] }, sounds = { r: rec({ way }) }, x = whole(song, sounds);
+    assert.ok(late(x, 60 / bpm) < 0.006, `${way} at ${bpm}: ${late(x, 60 / bpm)} s off`);
+    // Between two strokes only the tone is left.
+    const y = x.slice(48000 * 1, 48000 * 3); assert.ok(Math.abs(nearest(y, 330) - 330) < 2, `${way} at ${bpm} is out of tune`);
+    assert.ok(late(whole(song, sounds, 20), 60 / bpm) < 0.006, `${way} at ${bpm}, begun in the middle`);
+  }
+  // Two pieces of it are heard as the whole is, and a piece from further on begins where it says.
+  const song = notes => ({ name: 's', bpm: 116, bars: 4, tracks: [{ sound: 'r', notes }] }), cut = whole(song([[0, 0, 1, 16, { '1.from': 0 }], [16, 0, 1, 48, { '1.from': 2.4 }]]), { r: rec() });
+  assert.ok(late(cut, 60 / 116) < 0.006);
+  // Another note is higher, and no shorter.
+  const up = whole({ ...song([[0, 12, 1, 64]]) }, { r: rec({ way: 'voice' }) }), y = up.slice(48000, 144000); assert.ok(late(up, 60 / 116) < 0.008); assert.ok(Math.abs(nearest(y, 660) - 660) < 4);
+  assert.throws(() => rec({ bpm: 4 }), /beats a minute/);
+});
+test('a recording at the tempo of its song is played as it is', () => {
+  for (const way of ['voice', 'music']) {
+    const r = rec({ way }), d = new Desk(core, 48000), at = bpm => { d.cut(); d.tempo(bpm); d.start(); const out = []; for (let i = 0; i < 100; i++) out.push(...d.render(512)[0]); return out; };
+    d.load(r); const plain = at(0), same = at(100); assert.deepEqual(same, plain); d.close();
+  }
+});
+test('how fast a recording goes is heard, and it is kept outside git', async () => {
+  const g = tempoOf(beats(20)); assert.equal(g.bpm, 100); assert.ok(Math.min(g.first % 0.6, 0.6 - g.first % 0.6) < 0.02, String(g.first)); assert.equal(tempoOf({ rate: 48000, left: new Float32Array(48000) }).sure, 0);
+  const { server, port, store } = await serve({ port: 0, data: bench() }), at = `http://127.0.0.1:${port}/api/`, post = async (q, body) => (await fetch(`${at}recording?${q}`, { method: 'POST', body })).json();
+  const { file } = await post('name=My%20voice&bpm=100&first=0.6&way=voice', toWav(beats())); assert.equal(file, 'rec_my_voice'); assert.equal((await post('name=My%20voice&bpm=100', toWav(beats()))).file, 'rec_my_voice_2');
+  const near = async () => (await (await fetch(at + 'sounds')).json()).find(s => s.file === file); let it = await near();
+  assert.ok(it.far && it.wave.length > 90 && it.sound.samples[1][0].data === ''); assert.deepEqual(recorded(it.sound), { bpm: 100, from: 0.6, way: 'voice' });
+  await post(`file=${file}&bpm=50&way=music`); it = await near(); assert.deepEqual(recorded(it.sound), { bpm: 50, from: 0.6, way: 'music' }); assert.match(it.sound.about, /50 BPM/);
+  assert.match((await post('file=real_kick&bpm=50')).error, /no recording/); assert.ok(waveOf(store.read(file)).includes('9')); server.close();
+  if (fs.existsSync(path.join(HERE, '.gitignore'))) assert.match(fs.readFileSync(path.join(HERE, '.gitignore'), 'utf8'), /rec_\*/);
+});
+test('a page gets recordings only when it asks for them', async () => {
+  const { server, port } = await serve({ port: 0, data: bench() }), at = `http://127.0.0.1:${port}/api/`, get = async p => (await fetch(at + p)).json();
+  const all = await get('sounds'), real = all.find(s => s.file === 'real_kick'), whole = await get('sound/real_kick');
+  assert.ok(real.far && real.sound.samples[1].every(t => t.data === '' && t.licence)); assert.ok(whole.samples[1].every(t => t.data.length > 1000)); assert.ok(!all.find(s => s.file === 'thruster').far);
+  assert.equal((await fetch(at + 'sound/..%2Fpackage')).status, 400); server.close();
+});
+test('what is in the repository may be there', () => {
+  const files = execFileSync('git', ['ls-files', 'sounds'], { cwd: HERE, encoding: 'utf8' }).trim().split('\n').filter(Boolean), free = /^(CC0|CC-BY-|MIT|own recording)/;
+  for (const f of files) { const s = JSON.parse(fs.readFileSync(path.join(HERE, f), 'utf8')); for (const x of [s, ...(s.stack ?? []).map(o => o.sound)]) for (const t of Object.values(x.samples ?? {}).flat()) assert.match(t.licence, free, `${f}: ${t.from}`); }
 });
 test('it finds its way to a reference', async () => {
   const goal = render(core, tone({ '1.pitch': 900, '1.bend': -30, '1.bend_time': 0.3, '1.decay': 0.9, '1.shape': 2 }));
@@ -67,6 +135,45 @@ test('what comes again is kept, and heard again and again', () => {
   b.stack(piled('confirm', s.read('confirm'), { every: 1.5, loose: 0.5, roam: 1 }), 'You');
   const [o] = JSON.parse(dress(b.sound)).stack; assert.deepEqual([o.every, o.loose, o.roam], [1.5, 0.5, 1]);
   const w = loud(); assert.ok(w.filter((v, i) => v > 0.02 && !(w[i - 1] > 0.02)).length >= 3);
+  // What waits for an input: the input is made, its name goes along, and without it all is silent.
+  b.stack(piled('confirm', s.read('confirm'), { when: 'boost' }), 'You'); assert.ok(b.sound.inputs.some(i => i.name === 'boost')); assert.equal(JSON.parse(dress(b.sound)).stack[0].when, 'boost');
+  b.inputs(b.sound.inputs.map(i => i.name === 'boost' ? { ...i, name: 'dash' } : i), 'You'); assert.equal(b.sound.stack[0].when, 'dash');
+  b.inputs(b.sound.inputs.filter(i => i.name !== 'dash'), 'You'); assert.equal(b.sound.stack[0].when, undefined); assert.equal(b.sound.stack[0].off, true);
+});
+test('old circuits: notes slide, voices wander, and a hard stroke is brighter', () => {
+  // Hertz, counted over a stretch.
+  const hz = x => { let n = 0, first = 0, last = 0; for (let i = 1; i < x.length; i++) if (x[i - 1] < 0 && x[i] >= 0) { if (!n++) first = i; last = i; } return (n - 1) / (last - first) * 48000; };
+  const sine = { name: 's', knobs: { loops: 'yes', '1.kind': 'tone', '1.shape': 0, '1.pitch': 400, '1.sustain': 1 } }, desk = new Desk(core, 48000, 3);
+  const take = n => { const x = new Float32Array(n); for (let i = 0; i < n; i += 480) x.set(desk.render(480)[0], i); return x; };
+  const second = glide => { desk.load({ ...sine, knobs: { ...sine.knobs, glide } }); desk.start(0, 1); take(4800); desk.start(12, 1); take(960); const soon = hz(take(960)); take(24000); const then = hz(take(4800)); desk.cut(); return [soon, then]; };
+  const [a, b] = second(0), [c, d] = second(0.3);
+  assert.ok(Math.abs(b - 800) < 5 && Math.abs(d - 800) < 5); assert.ok(a > 700 && c < 700 && c > 400, `${a} ${c}`);
+  const spots = drift => { desk.load({ ...sine, knobs: { ...sine.knobs, '1.drift': drift } }); desk.start(0, 1); take(4800); const at = []; for (let i = 0; i < 12; i++) { at.push(hz(take(9600))); } desk.cut(); return Math.max(...at) - Math.min(...at); };
+  assert.ok(spots(0) < 0.2); assert.ok(spots(30) > 1 && spots(30) < 30);
+  const saw = { name: 't', knobs: { hold: 0.5, '1.kind': 'tone', '1.pitch': 110, '1.sustain': 1, '1.filter': 'low', '1.cutoff': 300 }, routes: [{ from: 'touch', to: '1.cutoff', by: 0.4 }] };
+  const bright = loud => { desk.load(saw); desk.start(0, loud); take(4800); const x = take(4800); let up = 0, all = 0; for (let i = 1; i < x.length; i++) { up += (x[i] - x[i - 1]) ** 2; all += x[i] ** 2; } desk.cut(); return up / all; };
+  assert.ok(bright(1) > 2 * bright(0.2)); desk.close();
+});
+test('a song goes round, is changed while it plays, and is kept', () => {
+  const hum = { name: 'hum', knobs: { loops: 'yes', '1.kind': 'tone', '1.sustain': 1, '1.release': 0.02 } }, tick = { name: 'tick', knobs: { '1.kind': 'tone', '1.pitch': 900, '1.decay': 0.03 } }, sounds = { hum, tick };
+  const loud = p => p.left.reduce((m, v) => Math.max(m, Math.abs(v)), 0), song = { name: 'Two', bpm: 120, bars: 4, tracks: [{ sound: 'tick', notes: [[0, 0, 1], [16, 0, 1, 1, { hold: 0.1 }]] }, { sound: 'hum', notes: [] }] }, band = new Band(core);
+  band.load(song, sounds); band.round(0, 4); band.seek(0);
+  // Half a second a round: a tick at the beginning of each, silence between.
+  for (let i = 0; i < 4; i++) { assert.ok(loud(band.render(4800)) > 0.1); band.render(9600); assert.ok(loud(band.render(9600)) < 0.01); }
+  assert.ok(band.pos <= 24000);
+  // A long note, begun from its middle; and gone while it sounds, it does not hum on.
+  const long = { ...song, tracks: [song.tracks[0], { sound: 'hum', notes: [[8, 0, 1, 40]] }] };
+  band.round(null); band.load(long, sounds); band.seek(20); band.render(9600); assert.ok(loud(band.render(4800)) > 0.1);
+  band.load(song, sounds); band.render(9600); assert.ok(loud(band.render(4800)) < 0.001);
+  band.load(long, sounds); band.seek(20); band.quiet = new Set([1]); band.render(9600); assert.ok(loud(band.render(4800)) < 0.001); band.close();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-')), st = new Store(dir); made.push(dir); st.write('hum', hum); st.write('tick', tick); st.writeSong('two', { ...long, tracks: [{ ...long.tracks[0], notes: [[16, 0, 1, 1, { hold: 0.1 }], [0, 0, 1, 1, {}]] }, long.tracks[1]] });
+  const [{ file, song: kept }] = st.songs(); assert.equal(file, 'two'); assert.deepEqual(kept.tracks[0].notes, [[0, 0, 1], [16, 0, 1, 1, { hold: 0.1 }]]);
+  assert.throws(() => st.writeSong('bad', { ...song, bpm: 1 }), /bpm/); assert.throws(() => st.writeSong('../x', song), /no name/); fs.rmSync(dir, { recursive: true });
+});
+test('the polish lifts the lows and the highs of a whole song, and nothing else', () => {
+  const at = (hz, polish) => { const all = [...perform(core, { name: 'p', bpm: 120, bars: 2, push: 0.2, polish, tracks: [{ sound: 'x', notes: [[0, 0, 0.3]] }] }, { x: tone({ '1.pitch': hz, '1.sustain': 1, hold: 2 }) })]; let e = 0; for (const p of all) for (const v of p.left) e += v * v; return 10 * Math.log10(e); };
+  for (const [hz, low, high] of [[45, 6, 0], [10000, 0, 6]]) { assert.ok(Math.abs(at(hz, [low, high]) - at(hz) - 5.4) < 1, String(hz)); assert.ok(Math.abs(at(hz, [high, low]) - at(hz)) < 0.7, String(hz)); }
+  assert.ok(Math.abs(at(700, [6, 6]) - at(700)) < 1.5); assert.throws(() => at(700, [40, 0]), /polish/);
 });
 test('songs play from the sounds that are here', () => {
   const st = new Store(), all = st.songs(); assert.ok(all.length);

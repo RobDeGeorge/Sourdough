@@ -75,14 +75,16 @@ impl Knob {
 }
 
 const TUNED: &[&str] = &["tone", "fm", "struck", "sparks", "plaits", "wave"];
-const ENV: &[&str] = &["tone", "noise", "fm", "sparks", "print", "plaits", "wave"];
+const ENV: &[&str] = &["tone", "noise", "fm", "sparks", "print", "plaits", "wave", "sample"];
+const BENT: &[&str] = &["tone", "fm", "struck", "sparks", "plaits", "wave", "sample"];
+const PS: &[&str] = &["print", "sample"];
+const R: &[&str] = &["sample"];
 const T: &[&str] = &["tone"];
 const O: &[&str] = &["tone", "wave"];
 const V: &[&str] = &["wave"];
 const F: &[&str] = &["fm"];
 const S: &[&str] = &["struck"];
 const G: &[&str] = &["sparks"];
-const P: &[&str] = &["print"];
 const M: &[&str] = &["plaits"];
 
 macro_rules! table {
@@ -162,18 +164,19 @@ table! { WHOLE, WHOLES, W:
     lfo1_once = k("lfo1", "lfo1.once", "Goes", "", [0.0, 1.0, 0.0], Choice, "Round and round, or once a play and then it stays where it ended").pick(&["round", "once"]);
     lfo2_once = k("lfo2", "lfo2.once", "Goes", "", [0.0, 1.0, 0.0], Choice, "Round and round, or once a play and then it stays where it ended").pick(&["round", "once"]);
     lfo3_once = k("lfo3", "lfo3.once", "Goes", "", [0.0, 1.0, 0.0], Choice, "Round and round, or once a play and then it stays where it ended").pick(&["round", "once"]);
+    glide = k("play", "glide", "Glide", "s", [0.0, 2.0, 0.0], Square, "How long a note takes to slide there from the one before, if that still sounds: old lead synths");
 }
 
 table! {
     /// The knobs of one layer; there are `LAYERS` of these after the whole sound's. In a file they are called `1.pitch` to `6.pitch`.
     LAYER, LAYER_COUNT, L:
-    kind = k("source", "kind", "Source", "", [0.0, 1.0, 0.0], Choice, "What makes the sound: tone (saws and pulses), noise, fm (metallic, alien), struck (things that ring), sparks (crackle, debris), print (noise shaped by a measured recording), plaits (24 engines of a well-known synthesizer), wave (glides through a table of waves and warps them)").pick(&["off", "tone", "noise", "fm", "struck", "sparks", "print", "plaits", "wave"]);
+    kind = k("source", "kind", "Source", "", [0.0, 1.0, 0.0], Choice, "What makes the sound: tone (saws and pulses), noise, fm (metallic, alien), struck (things that ring), sparks (crackle, debris), print (noise shaped by a measured recording), plaits (24 engines of a well-known synthesizer), wave (glides through a table of waves and warps them), sample (plays recorded takes that lie in the sound: the one nearest to the note, several of one note by turns)").pick(&["off", "tone", "noise", "fm", "struck", "sparks", "print", "plaits", "wave", "sample"]);
     level = k("mix", "level", "Level", "dB", [-60.0, 12.0, -6.0], Line, "How loud this layer is; -60 is silent");
     pan = k("mix", "pan", "Pan", "", [-1.0, 1.0, 0.0], Line, "Left to right");
     room = k("mix", "room", "To room", "", [0.0, 1.0, 0.0], Line, "How much of it goes to the room");
     pitch = k("pitch", "pitch", "Pitch", "Hz", [16.0, 12000.0, 220.0], Log, "Where its note begins").only(TUNED);
-    bend = k("pitch", "bend", "Bend", "st", [-72.0, 72.0, 0.0], Line, "By how many semitones the note slides away after the start: -36 is a laser, +19 a charge").only(TUNED);
-    bend_time = k("pitch", "bend_time", "Bend time", "s", [0.003, 8.0, 0.15], Log, "How long the slide takes").only(TUNED);
+    bend = k("pitch", "bend", "Bend", "st", [-72.0, 72.0, 0.0], Line, "By how many semitones the note slides away after the start: -36 is a laser, +19 a charge").only(BENT);
+    bend_time = k("pitch", "bend_time", "Bend time", "s", [0.003, 8.0, 0.15], Log, "How long the slide takes").only(BENT);
     tracks = k("pitch", "tracks", "Tracks", "", [0.0, 1.0, 1.0], Choice, "Whether this layer moves when the sound is played higher or lower").pick(&["no", "yes"]);
     shape = k("source", "shape", "Shape", "", [0.0, 3.0, 2.0], Line, "0 sine, 1 triangle, 2 saw, 3 pulse, and all between").only(T);
     width = k("source", "width", "Pulse width", "", [0.03, 0.97, 0.5], Line, "Thin and nasal to hollow; only near shape 3").only(T);
@@ -192,8 +195,10 @@ table! {
     rate = k("source", "rate", "How many", "/s", [0.5, 2000.0, 40.0], Log, "Sparks a second").only(G);
     spark = k("source", "spark", "Length", "s", [0.000_5, 0.5, 0.008], Log, "How long each one rings").only(G);
     scatter = k("source", "scatter", "Scatter", "st", [0.0, 48.0, 14.0], Line, "How far their notes lie apart").only(G);
-    stretch = k("source", "stretch", "Stretch", "x", [0.1, 10.0, 1.0], Log, "Longer or shorter than what was measured").only(P);
-    shift = k("source", "shift", "Shift", "st", [-36.0, 36.0, 0.0], Line, "Higher or lower than what was measured").only(P);
+    stretch = k("source", "stretch", "Stretch", "x", [0.1, 10.0, 1.0], Log, "Longer or shorter than what was measured or recorded, and no lower or higher for it").only(PS);
+    shift = k("source", "shift", "Shift", "st", [-36.0, 36.0, 0.0], Line, "Higher or lower than what was measured or recorded").only(PS);
+    from = k("source", "from", "Begins at", "s", [0.0, 600.0, 0.0], Square, "How far into the recording it begins").only(R);
+    way = k("source", "way", "Is a", "", [0.0, 1.0, 0.0], Choice, "What the recording is, for when it is made longer or shorter, as to follow the tempo of a song: a voice or single notes, drums, or music with chords").pick(&["voice", "drums", "music"]).only(R);
     delay = k("shape", "delay", "Delay", "s", [0.0, 3.0, 0.0], Square, "Begins so much later");
     attack = k("shape", "attack", "Attack", "s", [0.000_3, 8.0, 0.002], Log, "How long it takes to come up").only(ENV);
     stay = k("shape", "stay", "Stay", "s", [0.0, 4.0, 0.0], Square, "How long it stays all the way up").only(ENV);
@@ -220,6 +225,7 @@ table! {
     warp_by = k("source", "warp_by", "Warp by", "", [0.0, 1.0, 0.3], Line, "How hard").only(V);
     fan = k("source", "fan", "Fan", "", [0.0, 1.0, 0.15], Line, "The voices stand at different places in the table: thicker").only(V);
     heat = k("filter", "heat", "Heat", "", [0.0, 1.0, 0.0], Line, "Pushes the sound into the filter: warm, then burning");
+    drift = k("source", "drift", "Drift", "ct", [0.0, 50.0, 0.0], Square, "How far each voice wanders out of tune by itself, slowly and never the same: old circuits. 3 is well kept, 15 is worn").only(O);
 }
 
 pub const COUNT: usize = WHOLES + LAYERS * LAYER_COUNT;
@@ -245,7 +251,7 @@ pub fn find(id: &str) -> Option<usize> {
 }
 
 /// What can move a knob by itself, after the inputs. An input goes by its own name.
-pub const SOURCES: [&str; 7] = ["lfo1", "lfo2", "lfo3", "sweep", "chance", "env1", "env2"];
+pub const SOURCES: [&str; 8] = ["lfo1", "lfo2", "lfo3", "sweep", "chance", "env1", "env2", "touch"];
 
 /// The whole list as JSON, for whoever is not Rust.
 pub fn schema() -> String {

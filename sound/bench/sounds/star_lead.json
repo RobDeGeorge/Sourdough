@@ -1,0 +1,41 @@
+{
+  "name": "Star lead",
+  "about": "Wide singing lead",
+  "tags": ["instrument"],
+  "knobs": {
+    "hold": 0.4,
+    "lfo1.rate": 5.5,
+    "echo.mix": 0.28,
+    "echo.time": 0.45,
+    "echo.feedback": 0.38,
+    "depth.mix": 0.25,
+    "depth.size": 0.5,
+    "room.size": 0.8,
+    "room.decay": 2.2,
+    "out.low_cut": 180,
+    "1.kind": "tone",
+    "1.room": 0.25,
+    "1.pitch": 523.3,
+    "1.voices": 4,
+    "1.detune": 11,
+    "1.spread": 0.7,
+    "1.attack": 0.015,
+    "1.sustain": 0.85,
+    "1.filter": "ladder",
+    "1.cutoff": 3400,
+    "2.kind": "tone",
+    "2.level": -14,
+    "2.room": 0.2,
+    "2.pitch": 261.6,
+    "2.shape": 3,
+    "2.width": 0.4,
+    "2.attack": 0.015,
+    "2.sustain": 0.8,
+    "2.release": 0.12,
+    "2.filter": "low",
+    "2.cutoff": 1800
+  },
+  "routes": [
+    { "from": "lfo1", "to": "1.pitch", "by": 0.001 }
+  ]
+}

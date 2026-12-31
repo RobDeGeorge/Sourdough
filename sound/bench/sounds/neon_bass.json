@@ -1,0 +1,26 @@
+{
+  "name": "Neon bass",
+  "about": "Driving eighths under a night road",
+  "tags": ["instrument"],
+  "knobs": {
+    "hold": 0.12,
+    "1.kind": "tone",
+    "1.pitch": 65.41,
+    "1.voices": 3,
+    "1.detune": 9,
+    "1.decay": 0.3,
+    "1.sustain": 0.8,
+    "1.release": 0.05,
+    "1.filter": "ladder",
+    "1.cutoff": 1100,
+    "1.cutoff_bend": -1.2,
+    "1.cutoff_time": 0.15,
+    "1.q": 1.6,
+    "2.kind": "tone",
+    "2.level": -8,
+    "2.pitch": 65.41,
+    "2.shape": 0,
+    "2.sustain": 0.9,
+    "2.release": 0.05
+  }
+}

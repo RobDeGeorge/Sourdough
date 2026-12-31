@@ -1,0 +1,23 @@
+{
+  "name": "Acid bass",
+  "about": "Squelches; turn its cutoff while it plays",
+  "tags": ["instrument"],
+  "knobs": {
+    "hold": 0.09,
+    "echo.mix": 0.12,
+    "echo.time": 0.341,
+    "echo.feedback": 0.3,
+    "out.drive": 0.25,
+    "1.kind": "tone",
+    "1.pitch": 65.41,
+    "1.decay": 0.35,
+    "1.sustain": 0.5,
+    "1.release": 0.05,
+    "1.filter": "ladder",
+    "1.cutoff": 900,
+    "1.cutoff_bend": -1.8,
+    "1.cutoff_time": 0.14,
+    "1.q": 9,
+    "1.heat": 0.35
+  }
+}

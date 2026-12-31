@@ -3,7 +3,7 @@
 import { render } from './engine.js';
 import { apart, picture, level, portrait, score } from './measure.js';
 
-const NEVER = new Set(['pan', 'spread', 'room', 'level', 'delay']);
+const NEVER = new Set(['pan', 'spread', 'room', 'level', 'delay', 'drift']);
 
 /** The knobs worth turning in this sound, if nobody says which. */
 export function worth(core, sound) {
