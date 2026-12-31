@@ -133,12 +133,12 @@ impl Plugin for RobotsPlugin {
             .init_resource::<Practice>()
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands, mut bays: ResMut<Bays>| {
                 commands.remove_resource::<Coming>();
-                bays.0.clear();
+                *bays = default();
             })
             .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(
                 Update,
-                (find_bays.run_if(|bays: Res<Bays>| bays.0.len() < BAYS), stand.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), lift.after(super::tiles::brush::paint), glow).chain(),
+                (find_bays.run_if(|bays: Res<Bays>| bays.1 < BAYS), stand.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), lift.after(super::tiles::brush::paint), glow).chain(),
             )
             .add_systems(FixedUpdate, (hit, shoved, mend, walk::walk, step).chain().in_set(crate::state::Playing));
     }
@@ -151,9 +151,10 @@ struct Coming(Handle<Gltf>, bool);
 /// So many the laboratory has. Once all are found nobody looks for more.
 const BAYS: usize = 5;
 
-/// Empties called `Robot_1` and so on, which the laboratory keeps for them, as long as they are empty: -z is where a robot looks.
+/// Empties called `Robot_1` and so on, which the laboratory keeps for them, as long as they are empty, and how many were
+/// found since the area was loaded: -z is where a robot looks.
 #[derive(Resource, Default)]
-struct Bays(Vec<(Entity, bool)>);
+struct Bays(Vec<(Entity, bool)>, usize);
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
     if area.def.tiles && switches.on("robots") {
@@ -164,6 +165,7 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
 fn find_bays(mut bays: ResMut<Bays>, new: Query<(Entity, &Name), Added<Name>>) {
     for (bay, name) in new.iter().filter(|(_, name)| name.strip_prefix("Robot_").is_some_and(|n| n.parse::<u8>().is_ok())) {
         bays.0.push((bay, name.as_str() == walk::WHO));
+        bays.1 += 1;
     }
 }
 
