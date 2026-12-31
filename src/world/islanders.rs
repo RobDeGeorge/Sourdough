@@ -673,7 +673,8 @@ mod tests {
                 let bare = Bare::bones_only(whose, Frame::new(&file, &like).unwrap());
                 println!("{whose}, the {head} head");
                 for lively in [false, true] {
-                    let mut face = Face { lively, ..Face::new(3) };
+                    let mut face = Face::new(3);
+                    face.lively = lively;
                     clock(&format!("{whose} minds of the face, lively {lively}"), Box::new(move || face.step(std::hint::black_box(1.0 / 60.0))));
                 }
                 let face = Face::new(3);
