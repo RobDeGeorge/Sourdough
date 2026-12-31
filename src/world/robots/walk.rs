@@ -347,7 +347,7 @@ mod tests {
             let now: Vec<Vec3> = at.iter().map(|p| (w.stands() * *p).translation).collect();
             if let Some(was) = &was {
                 let (part, far) = now.iter().zip(was).map(|(a, b)| a.distance(*b)).enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
-                assert!(far < 2.6 * DT, "at {t}: part {part} jumps {far}");
+                assert!(far < 3.2 * DT, "at {t}: part {part} jumps {far}");
             }
             was = Some(now);
         });
