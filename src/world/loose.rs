@@ -157,6 +157,15 @@ impl Holding {
     }
 }
 
+/// What a hand is closed round: the middle of the thing there, which way along it the thumb lies, and how thick it is, in metres
+/// from its middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Round {
+    pub at: Vec3,
+    pub thumb: Vec3,
+    pub thick: f32,
+}
+
 /// Which way the arms go: as one looks, but nobody carries a thing over their head or between their feet.
 fn before(look: Quat) -> Quat {
     let (yaw, pitch, _) = look.to_euler(EulerRot::YXZ);
@@ -178,6 +187,13 @@ impl Loose {
     pub fn wrists(&self, at: &Transform, grasp: Grasp, look: Quat) -> [Option<Vec3>; 2] {
         let middle = at.translation + at.rotation * (self.centre + grasp.at);
         Holding::of(self.half, grasp.hangs).wrists(self.half).map(|w| w.map(|w| middle + before(look) * w))
+    }
+
+    /// The same for a thing that one hand goes round, a milkshake: the fingers close about its middle, the thumb up.
+    pub fn round(&self, at: &Transform, grasp: Grasp, look: Quat) -> Option<Round> {
+        let slim = self.half.x.min(self.half.z);
+        (matches!(Holding::of(self.half, grasp.hangs), Holding::One) && slim < 0.06)
+            .then(|| Round { at: at.translation + at.rotation * (self.centre + grasp.at), thumb: before(look) * Vec3::Y, thick: slim })
     }
 }
 
