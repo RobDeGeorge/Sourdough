@@ -17,6 +17,7 @@ use bevy::render::render_resource::{CachedPipelineState, PipelineCache};
 use bevy::render::settings::WgpuSettings;
 use bevy::render::{Render, RenderApp, RenderPlugin, RenderSystems};
 use bevy::time::TimeUpdateStrategy;
+use bevy::transform::TransformSystems;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::ExitCondition;
 use serde::Deserialize;
@@ -26,7 +27,7 @@ use crate::messages::{ToGame, ToUi};
 use crate::player::motion::Motion;
 use crate::player::moves::Moves;
 use crate::player::swim::Swim;
-use crate::player::{IntentSystems, MoveMode, PlayerIntent};
+use crate::player::{IntentSystems, MoveMode, PlayerCamera, PlayerIntent};
 use crate::state::{AppState, PanelOpen};
 
 #[derive(Deserialize)]
@@ -168,6 +169,10 @@ struct Hold {
     /// Press E, or V, as it begins.
     board: bool,
     view: bool,
+    /// Press F as it begins.
+    light: bool,
+    /// The picture is taken from here, in the ship's own space, looking at the arm of her lamp.
+    watch: Option<[f32; 3]>,
     /// Look this way, in degrees: 0 north, 90 east, and up.
     look: Option<[f32; 2]>,
     /// Take a picture at the end, and call it this.
@@ -649,7 +654,19 @@ impl Plugin for AutotestPlugin {
             PreUpdate,
             drive.after(IntentSystems).before(crate::world::ship::Tapping).run_if(in_state(AppState::Playing)),
         )
-        .add_systems(Update, (give_up.run_if(not(in_state(AppState::Playing))), hurry_up));
+        .init_resource::<Watched>()
+        .add_systems(Update, (give_up.run_if(not(in_state(AppState::Playing))), hurry_up))
+        .add_systems(PostUpdate, watch.before(TransformSystems::Propagate).run_if(in_state(AppState::Playing)));
+    }
+}
+
+/// Where a flight is watched from: `Hold::watch`.
+#[derive(Resource, Default)]
+struct Watched(Option<Vec3>);
+
+fn watch(from: Res<Watched>, ships: Query<&Transform, (With<crate::world::ship::Ship>, Without<PlayerCamera>)>, mut eye: Single<&mut Transform, With<PlayerCamera>>) {
+    if let (Some(from), Some(ship)) = (from.0, ships.iter().next()) {
+        **eye = Transform::from_translation(ship.transform_point(from)).looking_at(ship.transform_point(Vec3::new(0.0, -0.15, -3.55)), Vec3::Y);
     }
 }
 
@@ -893,6 +910,8 @@ fn drive(
         intent.sprint = hold.hurry;
         intent.interact = first && hold.board;
         intent.change_view = first && hold.view;
+        intent.light = first && hold.light;
+        commands.insert_resource(Watched(hold.watch.map(Vec3::from)));
         if first
             && let Some(harm) = &hold.harm
             && let Ok(mut ship) = ships.single_mut()

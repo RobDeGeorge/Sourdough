@@ -153,6 +153,7 @@ fn live(
     whole: Single<(&mut Transform, &mut Visibility), (With<Mermaid>, Without<PlayerCamera>, Without<Shape>)>,
     mut shapes: Query<(&Shape, &mut Visibility), Without<Mermaid>>,
 ) {
+    let _watch = super::survey::watch("mermaid");
     let Some(middle) = area.def.water_level_y else { return };
     let her = &mut *her;
     let moved: Vec3 = shifts.read().map(|s| s.0).sum();

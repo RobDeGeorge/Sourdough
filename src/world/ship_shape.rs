@@ -103,6 +103,39 @@ mod tests {
         }
     }
 
+    /// The pilot hears what happens beside her, muffled, and not nothing: her bodies reach into one another, and are one skin.
+    #[test]
+    fn one_hears_out_of_her() {
+        use nature_sound::rays::{Hit, Material, Source, Tracer};
+        let mut app = world(all().into_iter().map(|c| (c, Transform::default())));
+        let lost = app
+            .world_mut()
+            .run_system_once(move |space: SpatialQuery| {
+                let round = |from: [f32; 3], way: [f32; 3], far: f32| {
+                    let hit = space.cast_ray(Vec3::from(from), Dir3::new(Vec3::from(way)).ok()?, far, false, &default())?;
+                    Some(Hit { distance: hit.distance, normal: (-Vec3::from(way)).to_array(), material: Material { skin: super::super::real_space::SHIP, ..Material::METAL }, onward: None })
+                };
+                let open = |_: [f32; 3], _: [f32; 3], _: f32| None;
+                let eye = super::super::ship::PILOT.to_array();
+                (0..12)
+                    .map(|n| {
+                        let turn = n as f32 / 12.0 * std::f32::consts::TAU;
+                        let at = [turn.sin() * 5.0, -0.6, turn.cos() * 5.0 - 0.8];
+                        let heard = |world: &dyn Fn([f32; 3], [f32; 3], f32) -> Option<Hit>| {
+                            let (mut t, world) = (Tracer::new(3), |a: [f32; 3], b: [f32; 3], c: f32| world(a, b, c));
+                            (0..60).for_each(|_| t.listen(&world, eye, &[Source { id: 1, at }], 60, 1.0 / 60.0));
+                            t.heard(1).map_or([0.0; 3], |h| h.direct.gain)
+                        };
+                        let (shut, free) = (heard(&round), heard(&open));
+                        [0, 1, 2].map(|b| 20.0 * (shut[b].max(1e-6) / free[b]).log10())
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap();
+        println!("{lost:.0?}");
+        assert!(lost.iter().all(|l| (-24.0..-6.0).contains(&l[0]) && l[2] < l[0] - 8.0), "{lost:.0?}");
+    }
+
     /// From all round, on foot and in the air, standing level and on a slope: nobody gets into her.
     #[test]
     fn nobody_walks_into_her() {

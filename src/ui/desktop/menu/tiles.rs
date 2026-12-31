@@ -9,7 +9,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use super::super::Panel;
 use super::super::here::Here as Place;
 use super::super::keep::{Heading, Kept};
-use super::super::look::{Theme, bold, font, gold, muted, palette, pearl, rim, window, words};
+use super::super::look::{Theme, bold, font, gold, held, muted, palette, pearl, rim, window, words};
 use super::super::pace::Pace;
 use super::*;
 use super::Label;
@@ -27,6 +27,10 @@ const BLOCKS: usize = 20;
 /// So many half seconds the page "graphics" looks back, and so many lines its drawing is high.
 const BACK: usize = 40;
 const HIGH: usize = 5;
+
+/// How high the words are that say what the chosen line is: always the same, or all beside the list moves as one goes down it
+/// (note 116). Eight lines hold the longest there is, a switch's.
+const WHAT: f32 = 8.0 * 17.0;
 
 /// The window with the page's own lines, and the column it stands in.
 #[derive(Component)]
@@ -158,13 +162,13 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     commands.spawn((ChildOf(speed), Fact::Speed, words("", 14.0, pearl()), Node { margin: UiRect::top(px(8)), ..default() }));
 
     let about = side(commands, right, "about", &[Page::Graphics], Node { width: px(400), ..default() });
-    commands.spawn((ChildOf(about), Fact::About, words("", 14.0, gold())));
-    commands.spawn((ChildOf(about), Fact::Costs, words("", 14.0, pearl()), Node { min_height: px(42), ..default() }));
+    commands.spawn((ChildOf(about), Fact::About, words("", 14.0, gold()), TextLayout::no_wrap(), Node { height: px(21), ..default() }));
+    commands.spawn((ChildOf(about), Fact::Costs, words("", 14.0, pearl()), Node { height: px(42), ..default() }));
     commands.spawn((ChildOf(about), words("All but \"finer\" changes at once", 13.0, muted()), Node { margin: UiRect::top(px(6)), ..default() }));
 
     let tool = side(commands, right, "what it is", &[Page::Dev], Node { width: px(400), ..default() });
-    commands.spawn((ChildOf(tool), Fact::Tool, words("", 14.0, gold())));
-    commands.spawn((ChildOf(tool), Fact::What, words("", 14.0, pearl()), Node { min_height: px(84), ..default() }));
+    commands.spawn((ChildOf(tool), Fact::Tool, held("", 14.0, gold(), Justify::Left, Node { height: px(36), ..default() })));
+    commands.spawn((ChildOf(tool), Fact::What, held("", 14.0, pearl(), Justify::Left, Node { height: px(WHAT), ..default() })));
 }
 
 /// Keys and what they do, on one line.
@@ -223,28 +227,28 @@ pub(super) fn row(commands: &mut Commands, into: Entity, i: usize, item: &Item) 
             Row(i),
             BackgroundColor(Color::NONE),
             BorderColor::from(Color::NONE),
-            Node { height: px(LINE), padding: UiRect::horizontal(px(10)), border: UiRect::left(px(2)), align_items: AlignItems::Center, column_gap: px(14), flex_shrink: 0.0, ..default() },
+            Node { min_height: px(LINE), padding: UiRect::axes(px(10), px(5)), border: UiRect::left(px(2)), align_items: AlignItems::Center, column_gap: px(14), flex_shrink: 0.0, ..default() },
         ))
         .id();
-    let wide = |width: f32| Node { width: px(width), flex_shrink: 0.0, ..default() };
     let does = matches!(item, Item::Do(..) | Item::Travel { .. });
-    commands.spawn((ChildOf(row), Label(i), Text::new(""), font(15.0), TextColor(pearl()), TextLayout::no_wrap(), wide(match item {
+    let wide = match item {
         Item::Tool { bar: Some(_), .. } => 170.0,
         Item::Part { .. } | Item::Tool { .. } => 300.0,
         _ if does => 270.0,
         _ => 196.0,
-    })));
+    };
+    commands.spawn((ChildOf(row), Label(i), held("", 15.0, pearl(), Justify::Left, Node { width: px(wide), flex_shrink: 0.0, ..default() })));
     if has_bar(item) {
-        let bar = commands.spawn((ChildOf(row), Bar(i), Node { height: px(LINE), align_items: AlignItems::Center, column_gap: px(2), flex_shrink: 0.0, ..default() })).id();
+        let bar = commands.spawn((ChildOf(row), Bar(i), Node { height: px(LINE - 10.0), align_items: AlignItems::Center, column_gap: px(2), flex_shrink: 0.0, ..default() })).id();
         for at in 0..BLOCKS {
             commands.spawn((ChildOf(bar), Block { row: i, at }, BackgroundColor(rim()), Node { width: px(8), height: px(15), ..default() }));
         }
     }
-    commands.spawn((ChildOf(row), Node { flex_grow: 1.0, ..default() }));
     if let Item::Do(_, name) = item {
+        commands.spawn((ChildOf(row), Node { flex_grow: 1.0, ..default() }));
         commands.spawn((ChildOf(row), Text::new(name_and_key(name).1), font(13.0), TextColor(muted())));
     } else if !does {
-        commands.spawn((ChildOf(row), Value(i), Text::new(""), font(15.0), TextColor(gold()), TextLayout::no_wrap()));
+        commands.spawn((ChildOf(row), Value(i), held("", 15.0, gold(), Justify::Right, Node { flex_grow: 1.0, flex_basis: px(0), ..default() })));
     }
 }
 
@@ -291,7 +295,7 @@ pub fn fit(
     let long = menu.items.is_empty();
     let wide = match menu.page {
         Page::Main => 420.0,
-        Page::Dev => 520.0,
+        Page::Dev => 580.0,
         _ if long => 1040.0,
         _ => 610.0,
     };
@@ -453,6 +457,70 @@ mod tests {
         assert_eq!(name_and_key("Game Console (T)"), ("Game Console", "T"));
         assert_eq!(name_and_key("Resume"), ("Resume", ""));
         assert_eq!((label("Full Screen (F11)", true), label("Resume", false)), ("❯ Full Screen".into(), "  Resume".into()));
+    }
+
+    /// Note 116 again: beside the list of the Dev page stands what a line is, and nothing there moves, however much there is to say.
+    #[test]
+    fn what_stands_beside_the_list_stays_as_it_is() {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::ui::{ComputedNode, UiGlobalTransform};
+
+        let file: serde_json::Map<String, serde_json::Value> = serde_json::from_str(include_str!("../../../../assets/switches.json")).unwrap();
+        let mut says: Vec<String> = file.values().filter_map(|s| s["what"].as_str()).map(str::to_owned).collect();
+        assert!(says.len() > 20);
+        says.extend(["".into(), "Enter or a click opens it.".into()]);
+        for ((wide, high), dots) in [(730, 1386), (1280, 689), (1920, 1080), (2560, 1440)].into_iter().flat_map(|w| [0.8, 1.0, 1.5].map(|d| (w, d))) {
+            let mut app = super::super::super::look::laid_out((wide, high), dots, Panel::Paused);
+            app
+                .world_mut()
+                .run_system_once(|mut commands: Commands, mut pictures: ResMut<Assets<Image>>| setup(&mut commands, &mut pictures))
+                .unwrap();
+            let world = app.world_mut();
+            for (side, mut node) in world.query::<(&Side, &mut Node)>().iter_mut(world) {
+                node.display = if side.0.contains(&Page::Dev) { Display::Flex } else { Display::None };
+            }
+            // The lines: every switch by its name, and what else is long, with a number, a word or a bar beside it.
+            let pane = world.query_filtered::<Entity, With<Pane>>().single(world).unwrap();
+            let outer = world.query_filtered::<&ChildOf, With<Main>>().single(world).unwrap().parent();
+            (world.get_mut::<Node>(outer).unwrap().width, world.get_mut::<Node>(outer).unwrap().height) = (px(580), px(500));
+            let names = file.keys().map(String::as_str).chain(["Fly to where the ship was left the last time", "A_name_without_any_place_to_break_it_that_is_far_too_long_for_a_line"]);
+            let items: Vec<(Item, &str)> = names
+                .flat_map(|n| [(None, "on, with a new start"), (Some(0.5), "-1234.5678 m/s"), (Some(1.0), "a_value_as_long_as_no_value_should_ever_be")].map(|(bar, says)| (Item::Tool { at: 0, name: n.into(), what: String::new(), says: Some(says.into()), bar }, says)))
+                .chain([(Item::Part { at: 0, name: "New in This Version".into(), open: true, search: String::new() }, "with \"something somebody typed for a long while\"")])
+                .collect();
+            world.run_system_once_with(|items: In<Vec<Item>>, mut commands: Commands, pane: Single<Entity, With<Pane>>| items.iter().enumerate().for_each(|(i, item)| row(&mut commands, *pane, i, item)), items.iter().map(|i| i.0.clone()).collect::<Vec<_>>()).unwrap();
+            assert!(world.get::<Children>(pane).is_some());
+            for (at, mut text) in world.query::<(&Label, &mut Text)>().iter_mut(world) {
+                text.0 = match &items[at.0].0 {
+                    Item::Tool { name, .. } | Item::Part { name, .. } => label(name, true),
+                    _ => unreachable!(),
+                };
+            }
+            for (at, mut text) in world.query::<(&Value, &mut Text)>().iter_mut(world) {
+                text.0 = items[at.0].1.into();
+            }
+            (0..3).for_each(|_| app.update());
+            let mut first: Option<Vec<(Vec2, Vec2)>> = None;
+            for what in &says {
+                let world = app.world_mut();
+                for (fact, mut text) in world.query::<(&Fact, &mut Text)>().iter_mut(world) {
+                    match fact {
+                        Fact::What => text.0.clone_from(what),
+                        Fact::Tool => text.0 = what.chars().take(60).collect(),
+                        _ => {}
+                    }
+                }
+                (0..2).for_each(|_| app.update());
+                let world = app.world_mut();
+                let now: Vec<_> = world.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<Side>>().iter(world).map(|(n, at)| (n.size, at.translation)).collect();
+                let was = first.get_or_insert_with(|| now.clone());
+                assert!(was.iter().zip(&now).all(|(a, b)| (a.0 - b.0).abs().max_element() < 0.01 && (a.1 - b.1).abs().max_element() < 0.01), "{wide}x{high}: {was:?} and {now:?} at: {what}");
+                let (_, room, words) = world.query::<(&Fact, &ComputedNode, &bevy::text::TextLayoutInfo)>().iter(world).find(|(f, ..)| matches!(f, Fact::What)).unwrap();
+                assert!(words.size.y <= room.size.y + 0.5, "{wide}x{high}: words {} high in {}: {what}", words.size.y, room.size.y);
+                let out = super::super::super::look::spilled(world);
+                assert!(out.is_empty(), "{wide}x{high} at {dots}: {out:#?}");
+            }
+        }
     }
 
     #[test]

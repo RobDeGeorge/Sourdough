@@ -56,7 +56,10 @@ pub struct Walls<'w, 's> {
 
 /// The walls of a room people live in, with all that stands before them: curtains, beds, shelves, a rug. The rays meet only the
 /// bare walls, and a room of bare walls rings like an empty one.
-const HOME: Stuff = Stuff { name: "wall", swallows: [0.15, 0.22, 0.28], rough: 0.6 };
+const HOME: Stuff = Stuff { name: "wall", swallows: [0.15, 0.22, 0.28], rough: 0.6, lets: [0.30, 0.12, 0.05], skin: 0 };
+
+/// All of the ship is one skin.
+pub(super) const SHIP: u32 = 1;
 
 /// What a thing is made of, by the name of its paint, else by its own.
 fn stuff(paint: &str, name: &str) -> Stuff {
@@ -103,6 +106,13 @@ impl Walls<'_, '_> {
         let known = if known == Stuff::ROCK { stuff("", over) } else { known };
         // A wall is met on its face: a hand's breadth into the room says which room it is. The tower is bare stone.
         let lived_in = |at: Vec3| self.area.room_at(at).is_some_and(|room| room != super::indoors::TOWER);
+        // One hears a little through the house's walls and roof, which throw back as much as they did; the tower's are a metre of stone.
+        let house = ["House_Walls", "House_Roof", "Slates_House"].iter().any(|n| own.starts_with(n) || over.starts_with(n));
+        let known = if house { Stuff { lets: HOME.lets, ..known } } else { known };
+        // She is solid in a dozen full bodies that reach into one another: one skin all the same.
+        if own.starts_with("Ship_") || over.starts_with("Ship_") {
+            return Stuff { skin: SHIP, ..known };
+        }
         if known != Stuff::GLASS && lived_in(at + before * 0.1) { HOME } else { known }
     }
 }
@@ -279,10 +289,17 @@ fn follow(
     }
     space.wait = 1.0 / RATE;
     let dives = walls.sunk(ear);
+    // `below.rs` takes away what water takes, from everything: only what sounds in the water itself is to be told here.
+    let below = switches.on("ears_under_water");
     let ways = sources.iter().filter_map(|s| Some(WayTo { id: s.id, off: (Vec3::from(s.at) - ear).to_array(), paths: {
         let paths = Paths::from(space.tracer.heard(s.id)?);
         // What splashes is at the face of the water, and heard above and below.
-        if dives { paths.under_water(walls.sunk(Vec3::from(s.at) - Vec3::Y * 0.3)) } else { paths }
+        let sunk = || walls.sunk(Vec3::from(s.at) - Vec3::Y * 0.3);
+        match (dives, below) {
+            (false, _) => paths,
+            (true, false) => paths.under_water(sunk()),
+            (true, true) => if sunk() { paths.beneath() } else { paths },
+        }
     } })).collect();
     ui.write(ToUi::Ways(Some(Ways { ways, room: space.tracer.room() })));
 }

@@ -16,6 +16,7 @@ use super::merge::Share;
 use super::painted::Painted;
 use super::seats::Shifted;
 use super::ship::Ship;
+use super::splinters::{self, Slab, Splinter};
 use super::{Blow, By, pseudo_rand};
 use crate::area::InArea;
 use crate::interaction::Somebody;
@@ -54,6 +55,8 @@ struct Kind {
 const CHAIRS: [&str; 5] = ["House_desk_chair", "House_friend_chair", "House_kitchen_chair", "House_mara_window_chair", "House_visitor_chair"];
 /// Kilograms in a cubic metre of the box round a chair: it is mostly air.
 const AIRY: f32 = 45.0;
+/// How much of what turns a chair is left to it: the air and the floor take the rest away quickly, see `AngularDamping` in `loose.rs`.
+const TIPS: f32 = 1.0;
 /// This share of what it holds moves a chair from its place.
 const BUDGES: f32 = 0.2;
 
@@ -85,6 +88,15 @@ const MOST: usize = 60;
 const AT_LEAST: usize = 8;
 /// And so many of one thing: the largest.
 const MOST_OF_ONE: usize = 34;
+/// So many of one thing, the largest, are bodies like any loose thing, to be kicked and picked up; and so many in all. The rest are
+/// `splinters.rs`: they fall by themselves and then lie.
+const BODIES_OF_ONE: usize = 2;
+const BODIES: usize = 8;
+/// What stands upright all round opens like a flower: the spin that takes its head outward. `long` is which way it is long.
+pub(super) fn opens(long: Vec3, out: Vec3) -> Vec3 {
+    Vec3::Y.cross(out.with_y(0.0)) * 3.0 * long.y * long.y
+}
+
 /// Nails and splinters shorter than this are nobody's loss.
 const CRUMB: f32 = 0.03;
 /// Thinner than this it is a mere face, drawn from one side only.
@@ -122,6 +134,7 @@ struct Ready {
     bounds: Aabb3,
     /// Its middle, in the space of the thing.
     middle: Vec3,
+    slab: Slab,
     hoop: bool,
 }
 
@@ -179,7 +192,7 @@ impl Plugin for BreakingPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Broke>()
             .add_systems(Update, make_ready.run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
-            .add_systems(Update, (mend, smash, count, vanish).run_if(in_state(AppState::Playing)))
+            .add_systems(Update, (mend, smash, count, vanish, splinters::fall).run_if(in_state(AppState::Playing)))
             .add_systems(FixedUpdate, (suffer, touched, stay_above).chain().run_if(in_state(AppState::Playing)));
     }
 }
@@ -287,10 +300,11 @@ fn pieces_of(mesh: &Mesh, part: usize, kind: &Kind, paint: &str, meshes: &mut Ve
             let thick = if flat || brittle { face * 0.004 } else { Vec3::ZERO };
             let points: Vec<Vec3> = of.iter().flat_map(|p| [*p - middle + thick, *p - middle - thick]).collect();
             let shape = Collider::convex_hull(&points)?;
+            let slab = Slab::round(&of.iter().map(|p| *p - middle).collect::<Vec<_>>());
             let bounds = points.iter().fold(Aabb3 { min: Vec3::MAX, max: Vec3::MIN }, |b, p| Aabb3 { min: b.min.min(*p), max: b.max.max(*p) });
             meshes.push(only(mesh, &lot, middle, flat || shell)?);
             let hoop = !brittle && !["Planks", "Timber", "Paint", "Cloth", "Log"].iter().any(|s| paint.contains(s));
-            Some((meshes.len() - 1, Ready { part, mesh: default(), shape, bounds, middle, hoop }))
+            Some((meshes.len() - 1, Ready { part, mesh: default(), shape, bounds, middle, slab, hoop }))
         })
         .collect()
 }
@@ -392,12 +406,13 @@ fn suffer(
     mut blows: MessageReader<Blow>,
     mut things: Things,
     looks: Look,
-    lying: Query<(Entity, &Piece, &Transform)>,
+    lying: Query<(Entity, &Piece, &Transform, Has<Splinter>)>,
     asleep: Query<(Entity, &Transform), (With<Loose>, With<Sleeping>)>,
     camera: Single<&Transform, With<PlayerCamera>>,
     (mut broke, mut ui): (MessageWriter<Broke>, MessageWriter<ToUi>),
     (ships, touching, owners): (Query<(Entity, &Ship)>, Collisions, Query<&ColliderOf>),
 ) {
+    let _watch = super::survey::watch("breaking");
     if !switches.on("things_break") {
         blows.clear();
         return;
@@ -405,9 +420,10 @@ fn suffer(
     let dt = time.delta_secs();
     let dealt: Vec<Blow> = blows.read().copied().collect();
     let mut lie = lying.iter().len();
+    let mut bodies = lying.iter().filter(|p| !p.3).count();
     let mut spare: Vec<(f32, Entity)> = vec![];
     if !dealt.is_empty() || lie > 0 {
-        spare = lying.iter().filter(|(e, _, at)| hands.0 != Some(*e) && unseen(&camera, at.translation)).map(|(e, p, _)| (p.left, e)).collect();
+        spare = lying.iter().filter(|(e, _, at, _)| hands.0 != Some(*e) && unseen(&camera, at.translation)).map(|(e, p, ..)| (p.left, e)).collect();
         // The oldest last, for they are taken from there.
         spare.sort_by(|a, b| b.0.total_cmp(&a.0));
     }
@@ -451,12 +467,13 @@ fn suffer(
         lie += many;
         // Its own way, and a little apart: a hard blow does not make it explode.
         let share = (push / mass.0.max(1.0) * 0.6).clamp_length_max(7.0);
+        let mut solid = 0;
         for (i, piece) in breaks.pieces.iter().take(many).enumerate() {
             let chance = |k: u32| pseudo_rand(thing.index_u32().wrapping_mul(31).wrapping_add(i as u32 * 5 + k));
             let place = at.transform_point(piece.middle);
             let out = (place - middle).normalize_or(Vec3::Y);
             let go = speed.0 + share * (0.5 + chance(0)) + out * (0.5 + 1.3 * chance(1)) * (0.6 + force) + Vec3::Y * 0.7 * chance(2);
-            let turns = spin.0 + (Vec3::new(chance(3), chance(4), chance(5)) - 0.5) * 7.0;
+            let turns = spin.0 + (Vec3::new(chance(3), chance(4), chance(5)) - 0.5) * 7.0 + opens(at.rotation * piece.slab.turn * Vec3::X, out);
             let set = Transform { translation: place, rotation: at.rotation, scale: Vec3::ONE };
             let part = commands.spawn((Mesh3d(piece.mesh.clone()), Transform::default())).id();
             if let Some(Ok((paint, glass, layers))) = breaks.parts.get(piece.part).map(|p| looks.get(*p)) {
@@ -474,6 +491,11 @@ fn suffer(
                 .spawn(((InArea, Layer::Things), Name::new("Broken_Piece"), Piece { left: LIES + 10.0 * chance(6), age: 0.0, was: middle }, set, Visibility::default()))
                 .add_child(part)
                 .id();
+            if piece.hoop || kind.stuff != Stuff::Wood || solid == BODIES_OF_ONE || bodies >= BODIES {
+                commands.entity(body).insert(Splinter::new(piece.slab, go, turns, kind.stuff == Stuff::Wood && !piece.hoop, middle - place));
+                continue;
+            }
+            (solid, bodies) = (solid + 1, bodies + 1);
             let weighs = match (kind.stuff, piece.hoop) {
                 (Stuff::Wood, true) => 300.0,
                 (Stuff::Wood, false) => 420.0,
@@ -552,13 +574,16 @@ fn touched(
     for (chair, breaks, at) in &standing {
         let bounds = around(&breaks.pieces);
         let middle = at.transform_point((bounds.min + bounds.max) * 0.5);
-        let (mut worn, mut push) = (0.0, Vec3::ZERO);
+        let (mut worn, mut push, mut turn) = (0.0, Vec3::ZERO, Vec3::ZERO);
         for blow in &dealt {
             // Fixed, each of its parts is a body of its own.
             let me = blow.on.filter(|on| breaks.parts.contains(on)).unwrap_or(chair);
             let one = felt(blow, me, middle, bounds.size().length() * 0.5);
             if one.length() > breaks.kind.holds * BUDGES {
                 push += one;
+                // Where it is hit counts: at the top it goes over, at the seat it slides.
+                let there = at.compute_affine().inverse().transform_point3(blow.at).clamp(bounds.min, bounds.max);
+                turn += (at.transform_point(there) - middle).cross(one);
                 worn += if one.length() > breaks.kind.holds * FELT { one.length() } else { 0.0 };
             }
         }
@@ -566,7 +591,7 @@ fn touched(
         if push == Vec3::ZERO || people.iter().any(|p| p.translation().xz().distance(middle.xz()) < 0.6) {
             continue;
         }
-        commands.queue(move |world: &mut World| loosen(world, chair, push, worn));
+        commands.queue(move |world: &mut World| loosen(world, chair, push, turn, worn));
     }
 }
 
@@ -580,7 +605,7 @@ fn around<'a>(pieces: impl IntoIterator<Item = &'a Ready>) -> Aabb3 {
 struct Once(Transform, Vec<(Entity, Collider, Option<(Share, Vec<[f32; 3]>)>)>);
 
 /// Out of the common mesh, and a loose thing until it is mended.
-fn loosen(world: &mut World, chair: Entity, push: Vec3, worn: f32) {
+fn loosen(world: &mut World, chair: Entity, push: Vec3, turn: Vec3, worn: f32) {
     let Ok(mut it) = world.get_entity_mut(chair) else { return };
     let (Some(at), Some(mut breaks)) = (it.get::<Transform>().copied(), it.take::<Breaks>()) else { return };
     it.remove::<Stands>();
@@ -621,7 +646,10 @@ fn loosen(world: &mut World, chair: Entity, push: Vec3, worn: f32) {
     }
     let mass = it.get::<Mass>().map_or(6.0, |m| m.0);
     let go = (push / mass).clamp_length_max(4.0);
-    it.insert((breaks, Once(at, once), Shifted(at.translation), LinearVelocity(go), AngularVelocity(Vec3::Y.cross(go) * 0.8)));
+    // Its legs stand on the floor and hold it back below: so it turns about them, and not about its middle, which takes three times as much.
+    let size = around(&breaks.pieces).size();
+    let spin = (turn * 12.0 / (mass * size.length_squared().max(0.1)) * TIPS).clamp_length_max(6.0);
+    it.insert((breaks, Once(at, once), Shifted(at.translation), LinearVelocity(go), AngularVelocity(spin)));
 }
 
 /// Part of the house again, where it stood, as if nothing had happened.
@@ -658,8 +686,9 @@ fn stand(world: &mut World, chair: Entity) {
     }
 }
 
+/// Not other pieces, nor small things: they come into the world inside each other.
 fn meets(hoop: bool) -> CollisionLayers {
-    if hoop { CollisionLayers::new(HOOPS, LayerMask::ALL) } else { CollisionLayers::new(LOOSE, LayerMask(!HOOPS.0)) }
+    CollisionLayers::new(if hoop { HOOPS } else { LOOSE }, LayerMask(!(HOOPS.0 | LOOSE.0)))
 }
 
 /// Far off, or behind whoever looks.
@@ -751,7 +780,7 @@ fn stays(all: impl Iterator<Item = (f32, bool, bool)>) -> String {
 fn count(
     mut asked: MessageReader<ToGame>,
     space: SpatialQuery,
-    lying: Query<(&Transform, &LinearVelocity, Has<Sleeping>), With<Piece>>,
+    lying: Query<(&Transform, Option<&LinearVelocity>, Has<Sleeping>, Option<&Splinter>), With<Piece>>,
     (camera, due): (Single<&Transform, With<PlayerCamera>>, Query<(Entity, &Piece, &Transform)>),
     hands: Res<Hands>,
     (names, parents): (Query<&Name>, Query<&ChildOf>),
@@ -763,12 +792,15 @@ fn count(
     }
     let solid = SpatialQueryFilter::from_mask(LayerMask::DEFAULT);
     let ground = |e: Entity| names.get(e).is_ok_and(|n| n.as_str() == "Ground") || parents.get(e).is_ok_and(|p| names.get(p.parent()).is_ok_and(|n| n.as_str() == "Ground"));
-    let (all, moving) = (lying.iter().len(), lying.iter().filter(|(.., still)| !still).count());
+    let moving: Vec<(f32, Vec3)> = lying
+        .iter()
+        .filter(|(_, _, asleep, light)| !light.map_or(*asleep, |l| l.lies()))
+        .map(|(at, speed, _, light)| (light.map_or(speed.map_or(0.0, |s| s.length()), |l| l.speed()), at.translation))
+        .collect();
     // They bed into the sand a little.
     let through = lying.iter().filter(|(at, ..)| space.cast_ray_predicate(at.translation + Vec3::Y * 60.0, Dir3::NEG_Y, 60.0 - 0.05, true, &solid, &ground).is_some()).count();
-    let still = if moving == 0 { "all lie still".to_string() } else { lying.iter().filter(|(.., still)| !still).max_by(|a, b| a.1.length().total_cmp(&b.1.length())).map_or(String::new(), |(at, speed, _)| {
-        format!("{moving} still move, the fastest {:.3} m/s at {:.2}", speed.length(), at.translation)
-    }) };
+    let still = moving.iter().max_by(|a, b| a.0.total_cmp(&b.0)).map_or("all lie still".to_string(), |(speed, at)| format!("{} still move, the fastest {speed:.3} m/s at {at:.2}", moving.len()));
+    let (all, moving) = (lying.iter().len(), moving.len());
     let lowest = lying.iter().map(|(at, ..)| at.translation).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or_default();
     let held = if through == 0 { "none fell through".to_string() } else { format!("{through} fell through") };
     let text = if all == 0 { format!("No pieces of {} broken things.", broken.iter().len()) } else { format!("{all} pieces of {} broken things, {still}, {held}, the lowest at {lowest:.2}. {}", broken.iter().len(), stays(due.iter().map(|(piece, lies, at)| (lies.left, unseen(&camera, at.translation), hands.0 == Some(piece))))) };
@@ -950,7 +982,7 @@ mod tests {
     }
 
     /// Heaps of eleven barrels on ground that is a shell, with more ground a metre below, all broken at once: how many pieces end below the shell, of how many.
-    fn sunk(heaps: usize, kept: bool) -> (usize, usize) {
+    fn sunk(heaps: usize) -> (usize, usize) {
         let high = |x: f32, z: f32| 1.0 + 0.12 * (x * 0.9).sin() + 0.10 * (z * 1.3).cos() + 0.1 * z;
         const SIDE: u32 = 40;
         let at = |i: u32, k: u32| (i as f32 * 0.5 - 10.0, k as f32 * 0.5 - 10.0);
@@ -964,11 +996,13 @@ mod tests {
             .add_message::<ToGame>()
             .add_message::<ToUi>()
             .add_systems(Update, make_ready)
-            .add_systems(FixedUpdate, (suffer, stay_above.run_if(move || kept)).chain());
+            .add_systems(Update, splinters::fall)
+            .add_systems(FixedUpdate, (suffer, stay_above).chain());
         app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(0.0, 3.0, 4.0)));
         let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(barrel());
         let half = Vec3::new(0.29, 0.4, 0.29);
         let (mut below, mut all) = (0, 0);
+        let mut took: Vec<f32> = vec![];
         for heap in 0..heaps {
             for i in 0..11 {
                 let chance = |k: u32| pseudo_rand(heap as u32 * 97 + i * 7 + k) - 0.5;
@@ -986,7 +1020,13 @@ mod tests {
                 assert!(p.x.abs() > 9.9 || p.z.abs() > 9.9 || p.y > high(p.x, p.z), "a whole barrel went through: {p}");
             }
             app.world_mut().write_message(Blow { at: Vec3::new(0.0, 2.7, 3.0), push: Vec3::new(0.0, -5.0, -60.0), wide: 9.0, by: By::Hammer, on: None });
-            (0..300).for_each(|_| app.update());
+            for tick in 0..300 {
+                let began = std::time::Instant::now();
+                app.update();
+                if tick < 90 {
+                    took.push(began.elapsed().as_secs_f32() * 1000.0);
+                }
+            }
             for at in app.world_mut().query_filtered::<&Transform, With<Piece>>().iter(app.world()) {
                 let p = at.translation;
                 all += 1;
@@ -996,21 +1036,60 @@ mod tests {
             gone.into_iter().for_each(|e| _ = app.world_mut().despawn(e));
             app.update();
         }
+        took.sort_by(f32::total_cmp);
+        println!("a tick in the first second and a half after the blow: mean {:.2} ms, one in a hundred {:.2}, longest {:.2}", took.iter().sum::<f32>() / took.len() as f32, took[took.len() * 99 / 100], took[took.len() - 1]);
         (below, all)
     }
 
     #[test]
     fn thirty_heaps_and_nothing_goes_through_the_ground() {
-        let (below, all) = sunk(30, true);
+        let (below, all) = sunk(30);
         println!("kept above: {below} of {all}");
         assert!(all > 1500 && below == 0, "{below} of {all}");
     }
 
+    /// Two boards for a seat, four legs, a high back.
+    fn chair() -> Mesh {
+        let mut all = block(Vec3::new(0.42, 0.03, 0.21), Vec3::new(0.0, 0.44, -0.105));
+        all.merge(&block(Vec3::new(0.42, 0.03, 0.20), Vec3::new(0.0, 0.44, 0.105))).unwrap();
+        for (x, z) in [(-0.19, -0.19), (-0.19, 0.19), (0.19, -0.19), (0.19, 0.19)] {
+            all.merge(&block(Vec3::new(0.035, 0.42, 0.035), Vec3::new(x, 0.21, z))).unwrap();
+        }
+        for z in [-0.19, 0.19] {
+            all.merge(&block(Vec3::new(0.035, 0.45, 0.035), Vec3::new(-0.19, 0.69, z))).unwrap();
+        }
+        all.merge(&block(Vec3::new(0.02, 0.12, 0.33), Vec3::new(-0.19, 0.85, 0.0))).unwrap();
+        all
+    }
+
+    /// Hit from behind so high up and so hard, of the 18 it holds: where its own up points two seconds later.
+    fn hit_at(high: f32, hard: f32) -> Vec3 {
+        let mut app = crate::player::motion::tests::world([]);
+        app.init_resource::<Hands>()
+            .insert_resource(Switches::with(&["things_break"]))
+            .add_message::<Blow>()
+            .add_message::<Broke>()
+            .add_message::<ToGame>()
+            .add_message::<ToUi>()
+            .add_systems(Update, make_ready)
+            .add_systems(FixedUpdate, (suffer, touched, stay_above).chain());
+        app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(0.0, 1.6, 5.0)));
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(chair());
+        let thing = app.world_mut().spawn((Name::new("House_kitchen_chair"), Stands, Transform::from_xyz(0.0, 0.01, 0.0), Visibility::default())).id();
+        let part = app.world_mut().spawn((Mesh3d(mesh), RigidBody::Static, Collider::convex_hull_from_mesh(&chair()).unwrap(), Transform::default(), ChildOf(thing))).id();
+        (0..30).for_each(|_| app.update());
+        app.world_mut().write_message(Blow { at: Vec3::new(-0.3, high, 0.0), push: Vec3::X * hard, wide: 0.15, by: By::Hammer, on: Some(part) });
+        (0..130).for_each(|_| app.update());
+        assert!(app.world().get::<Loose>(thing).is_some(), "it broke, or never came loose");
+        *app.world().get::<Transform>(thing).unwrap().up()
+    }
+
     #[test]
-    fn without_being_kept_above_some_go_through() {
-        let (below, all) = sunk(30, false);
-        println!("left alone: {below} of {all}");
-        assert!(below > 0, "{below} of {all}: is it still needed?");
+    fn a_chair_hit_at_the_top_goes_over_and_a_nudge_at_the_seat_moves_it() {
+        // Hard at the seat it trips over its own legs, as a real one does.
+        let all = [(0.85, 12.0), (0.85, 7.0), (0.44, 7.0), (0.44, 5.0)].map(|(high, hard)| hit_at(high, hard));
+        println!("up after 12 and 7 at the top, 7 and 5 at the seat: {all:.2?}");
+        assert!(all[0].y < 0.4 && all[3].y > 0.95, "{all:?}");
     }
 
     #[test]
@@ -1024,10 +1103,13 @@ mod tests {
     }
 
     #[test]
-    fn a_hoop_does_not_throw_the_staves_apart() {
+    fn pieces_do_not_throw_each_other_apart() {
         let (hoop, stave, ground) = (meets(true), meets(false), CollisionLayers::default());
-        assert!(!hoop.interacts_with(stave) && stave.interacts_with(stave));
-        assert!(hoop.interacts_with(ground) && stave.interacts_with(ground));
+        let heavy = CollisionLayers::new(crate::player::motion::MOVABLE, LayerMask::ALL);
+        assert!(!hoop.interacts_with(stave) && !stave.interacts_with(stave) && !hoop.interacts_with(hoop));
+        for solid in [ground, heavy] {
+            assert!(hoop.interacts_with(solid) && stave.interacts_with(solid));
+        }
     }
 
     #[test]

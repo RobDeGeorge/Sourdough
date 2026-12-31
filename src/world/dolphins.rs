@@ -120,6 +120,7 @@ fn live(
     mut whole: Query<(&Dolphin, &Children, &mut Transform, &mut Visibility), (Without<PlayerCamera>, Without<Shape>)>,
     mut shapes: Query<(&Shape, &mut Visibility), Without<Dolphin>>,
 ) {
+    let _watch = super::survey::watch("dolphins");
     let Some(middle) = area.def.water_level_y else { return };
     let dolphins = &mut *dolphins;
     let moved: Vec3 = shifts.read().map(|s| s.0).sum();
