@@ -13,6 +13,7 @@ use bevy::prelude::*;
 
 use super::indoors::{Furnishing, Within};
 use super::layers::{Layer, layer_of};
+use super::loose::Loose;
 use super::painted::Painted;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::state::AppState;
@@ -86,6 +87,7 @@ pub fn merge(
         (Without<Within>, Without<Alone>),
     >,
     names: Query<&Name>,
+    loose: Query<(), With<Loose>>,
     (says, parents): (Query<(Option<&Layer>, Option<&Name>)>, Query<&ChildOf>),
     painted: Res<Assets<Painted>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -93,7 +95,9 @@ pub fn merge(
     let mut groups: HashMap<Group, (Mesh, Handle<Painted>, Vec<(Entity, Option<(usize, Handle<Mesh>)>)>)> = default();
     for (part, object, mesh, paint, at, layers, unshaded, indoors) in &shown {
         let Ok(name) = names.get(object.parent()).map(|n| n.as_str()) else { continue };
-        if moves(&area, name) {
+        // Not all that is loose is in the scene's own list: the cellar's barrels were not, and stood there as a picture of themselves
+        // that nothing could break (note 149).
+        if moves(&area, name) || loose.contains(object.parent()) {
             continue;
         }
         // What only the graphics card has (the ground's squares) cannot be asked.
@@ -191,6 +195,31 @@ mod tests {
     use super::*;
     use crate::world::geometry::scenes;
     use crate::world::painted::PaintedLight;
+
+    /// Note 149: whatever is loose keeps its own picture, whether or not the scene's list knows its name.
+    #[test]
+    fn what_is_loose_is_not_drawn_with_what_is_fixed() {
+        use avian3d::prelude::Collider;
+        let mut app = scenes::app();
+        app.init_asset::<Painted>();
+        let extension = PaintedLight::mullein(app.world().resource::<CurrentArea>());
+        let paint = app.world_mut().resource_mut::<Assets<Painted>>().add(Painted { base: default(), extension });
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(Cuboid::from_length(0.2));
+        let parts = [("Timber", 1.0), ("Timber", 2.0), ("Porch_Barrel_Cellar", 3.0), ("Prop_crate1_0_Cellar", 4.0)].map(|(name, x)| {
+            let at = Transform::from_xyz(x, 0.0, 1.0);
+            let object = app.world_mut().spawn((Name::new(name), at)).id();
+            let part = app.world_mut().spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), GlobalTransform::from(at), ChildOf(object))).id();
+            if name.ends_with("_Cellar") {
+                let bounds = crate::world::loose::Aabb3 { min: Vec3::splat(-0.1), max: Vec3::splat(0.1) };
+                crate::world::loose::let_go(&mut app.world_mut().commands(), object, at, vec![(part, Collider::cuboid(0.2, 0.2, 0.2), bounds)], 200.0);
+            }
+            part
+        });
+        app.world_mut().flush();
+        app.world_mut().run_system_cached(merge).unwrap();
+        app.world_mut().flush();
+        assert_eq!(parts.map(|e| app.world().entity(e).contains::<Mesh3d>()), [false, false, true, true]);
+    }
 
     #[test]
     fn what_has_a_range_is_drawn_with_the_others_and_only_what_says_so_stays_alone() {
