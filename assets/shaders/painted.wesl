@@ -2708,6 +2708,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let pale = dot(pbr.material.base_color.rgb, vec3<f32>(0.3333));
             strand_here = Strand(hair_runs, clamp(pbr.material.base_color.rgb, vec3<f32>(0.004), vec3<f32>(0.92)), clamp(pbr.material.perceptual_roughness * 0.55, 0.22, 0.48), (fract(pale * 37.0) - 0.5) * 0.10);
             hair_open = clamp(open.x, 0.0, 1.0);
+            // Its picture (blender/people/kit/tufts3.py) has two rows of tufts, each with its roots on top: down there the others stand close.
+            @if(VERTEX_UVS_A) { hair_open *= mix(0.45, 1.0, smoothstep(0.0, 0.55, fract(in.uv.y * 2.0))); }
         }
         @if(!SKIN && (SKINNED || MULLEIN)) {
             out.color = vec4<f32>(0.0);
