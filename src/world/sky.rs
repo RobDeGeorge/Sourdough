@@ -273,7 +273,8 @@ fn band_leans() -> Quat {
 /// its heart, with a dark lane down it. Few are bright and very many hardly there: `band` in sky.wesl is the glow of the rest.
 fn in_the_band(i: u32) -> OneStar {
     let r = |k: u32| pseudo_rand(i * 67 + k * 7919 + 101);
-    let along = (r(1) + 0.02 * ((r(1) * 41.0).sin() + (r(1) * 97.0).sin())) * std::f32::consts::TAU;
+    // Thicker here and thinner there, but never folded back: where it was, the stars lay in thin rows across the band.
+    let along = (r(1) + 0.010 * (r(1) * 41.0).sin() + 0.0015 * (r(1) * 97.0).sin()) * std::f32::consts::TAU;
     let heart = (0.5 + 0.5 * along.cos()).powi(3);
     // A true bell: the sum of a few numbers has an edge, and it showed.
     let off = (-2.0 * r(2).max(1e-4).ln()).sqrt() * (r(3) * std::f32::consts::TAU).cos() * (0.10 + 0.07 * heart) * if i < FAINT { 1.0 } else { 0.7 };
