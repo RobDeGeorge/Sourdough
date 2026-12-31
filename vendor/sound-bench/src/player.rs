@@ -4,6 +4,8 @@ use crate::effects::{Effects, ceiling};
 use crate::knobs::{COUNT, INPUTS, LAYER_COUNT, LAYERS, L, SOURCES, W, find, knob, of};
 use crate::layer::{BLOCK, Block, Layer, Told};
 use crate::patch::{BANDS, DRAWN, FRAMES, Patch, Print, ROUTES, Route};
+use crate::sample::Take;
+use std::sync::Arc;
 
 const LFOS: usize = 3;
 /// Seconds after which nothing of a start is left; not more, or a sample is too little to add to it.
@@ -19,8 +21,12 @@ struct Voice {
     /// Seconds since it began.
     age: f32,
     higher: f32,
+    /// How many octaves off the note it slides in from.
+    slide: f32,
     longer: f32,
     loud: f32,
+    /// How hard it was struck, 0 to 1.
+    touch: f32,
     chance: f32,
     turns: [f32; LFOS],
     /// Where a random wobble comes from and goes to.
@@ -88,6 +94,11 @@ pub struct Player {
     inputs: [f32; INPUTS],
     routes: [Route; ROUTES],
     prints: [Print; LAYERS],
+    samples: [Arc<Vec<Take>>; LAYERS],
+    /// How often it was struck: whose turn it is among several takes.
+    strikes: usize,
+    /// Beats a minute of the song it plays in; 0 if there is none.
+    tempo: f32,
     effects: Effects,
     out: [Block; 2],
     at: usize,
@@ -114,8 +125,10 @@ impl Player {
             held: false,
             age: 0.0,
             higher: 1.0,
+            slide: 0.0,
             longer: 1.0,
             loud: 1.0,
+            touch: 1.0,
             chance: 0.0,
             turns: [0.0; LFOS],
             between: [[0.0; 2]; LFOS],
@@ -141,6 +154,9 @@ impl Player {
             inputs: [0.0; INPUTS],
             routes: [Route::default(); ROUTES],
             prints: Default::default(),
+            samples: Default::default(),
+            strikes: 0,
+            tempo: 0.0,
             effects: Effects::new(rate),
             out: [[0.0; BLOCK]; 2],
             at: BLOCK,
@@ -176,9 +192,10 @@ impl Player {
             mine.levels.clone_from(&new.levels);
             mine.hop = new.hop;
         }
+        self.samples.clone_from(&patch.samples);
         for v in &mut self.voices {
             for (n, layer) in v.layers.iter_mut().enumerate() {
-                layer.needs(&patch.knobs[of(n, L::kind)..][..LAYER_COUNT], self.rate);
+                layer.needs(&patch.knobs[of(n, L::kind)..][..LAYER_COUNT], self.rate, patch.stretches(n));
             }
         }
         let going = self.now[W::loops as usize] > 0.5 && self.voices.iter().any(|v| v.on && v.held);
@@ -190,6 +207,7 @@ impl Player {
                 None => Over { name: s.sound.name.clone(), player: Self::with_voices(self.rate, self.rng.bits(), 3), on: false, level: 0.0, now: 0.0, pitch: 0.0, delay: 0.0, every: 0.0, loose: 0.0, roam: 0.0, side: [0.0; 2], waits: None, lasts: None, when: None, ready: false },
             };
             o.player.load(&s.sound);
+            o.player.tempo(self.tempo);
             let came = s.on && (!o.on || s.when != o.when || (s.every > 0.0) != (o.every > 0.0));
             // Asked to come more often: not only after the long wait it had begun.
             if s.every > 0.0 && s.every < o.every && let Some((left, ..)) = &mut o.waits {
@@ -227,6 +245,21 @@ impl Player {
     /// The inputs, then `SOURCES`, then how far round each wobble is.
     pub fn movers(&self) -> &[f32; MOVERS] {
         &self.movers
+    }
+
+    /// Beats a minute of the song it plays in: a recording that has a tempo of its own follows it. 0 is none.
+    pub fn tempo(&mut self, bpm: f32) {
+        if bpm == 0.0 || (20.0..=400.0).contains(&bpm) {
+            self.tempo = bpm;
+            self.over.iter_mut().for_each(|o| o.player.tempo(bpm));
+        }
+    }
+
+    /// After `start`, and before anything of it was rendered: so many seconds of what it plays are over already. Only recordings heed it.
+    pub fn skip(&mut self, seconds: f32) {
+        if let Some(v) = self.voices.iter_mut().filter(|v| v.on && v.age == 0.0 && seconds >= 0.0).last() {
+            v.layers.iter_mut().for_each(|l| l.skip(seconds));
+        }
     }
 
     /// Whether it was started, goes on by itself, and has not been stopped.
@@ -284,6 +317,8 @@ impl Player {
         if self.voices.iter().all(|v| !v.on) {
             (self.now, self.inputs) = (self.want, self.told);
         }
+        let glide = self.now[W::glide as usize];
+        let before = if glide > 0.0 { self.voices.iter().filter(|v| v.on).min_by(|a, b| a.age.total_cmp(&b.age)).map(|v| v.note(glide)) } else { None };
         if self.now[W::loops as usize] > 0.5 {
             // An engine has one voice: starting it again lets the last one go.
             self.stop();
@@ -293,6 +328,7 @@ impl Player {
             oldest.map_or(0, |(i, _)| i)
         });
         self.stir.0 = true;
+        self.strikes = self.strikes.wrapping_add(1);
         self.struck = (semitones, loud);
         self.going = self.goes_on();
         let rng = &mut self.rng;
@@ -318,6 +354,8 @@ impl Player {
         (v.envs, v.been, v.last) = ([0.0; ENVS], [false; ENVS], [0.0; 2]);
         (v.on, v.held, v.age) = (true, true, 0.0);
         v.higher = ((semitones + rng.bi() * g(W::vary_pitch)) / 12.0).exp2();
+        v.slide = before.map_or(0.0, |b| (b / v.higher).log2());
+        v.touch = loud.clamp(0.0, 1.0);
         v.loud = loud.clamp(0.0, 2.0) * 10f32.powf(-rng.roll() * g(W::vary_level) / 20.0);
         v.longer = 1.0 + rng.bi() * g(W::vary_time);
         v.chance = rng.bi();
@@ -549,7 +587,7 @@ impl Player {
             if *now != *want {
                 // A twist of the hand, without a step in it.
                 let next = *now + (*want - *now) * 0.12;
-                *now = if knob(i).steps() || (next - *want).abs() < 1e-4 * want.abs().max(1e-3) { *want } else { next };
+                *now = if knob(i).steps() || knob(i).id == "from" || (next - *want).abs() < 1e-4 * want.abs().max(1e-3) { *want } else { next };
             }
         }
         let ease = 1.0 - (-3.0 * long / self.now[W::ease as usize]).exp();
@@ -572,8 +610,9 @@ impl Player {
                 v.held = false;
             }
             let (mut dry, mut wet) = ([[0.0; BLOCK]; 2], [[0.0; BLOCK]; 2]);
+            let higher = v.note(v.k[W::glide as usize]);
             for (n, layer) in v.layers.iter_mut().enumerate() {
-                let told = Told { rate: self.rate, higher: v.higher, longer: v.longer, held: v.held, loops, print: &self.prints[n] };
+                let told = Told { rate: self.rate, higher, longer: v.longer, held: v.held, loops, print: &self.prints[n], takes: &self.samples[n], strike: self.strikes, tempo: self.tempo };
                 layer.run(&v.k[of(n, L::kind)..][..LAYER_COUNT], &told, &mut self.rng, &mut dry, &mut wet);
             }
             for s in 0..2 {
@@ -615,6 +654,11 @@ impl Player {
 }
 
 impl Voice {
+    /// How many times higher it sounds at this moment, on its way from the note before.
+    fn note(&self, glide: f32) -> f32 {
+        if self.slide == 0.0 || glide <= 0.0 { self.higher } else { self.higher * (self.slide * (-3.0 * self.age / glide).exp()).exp2() }
+    }
+
     /// Where every knob stands for this voice at this moment.
     fn moves(&mut self, base: &[f32; COUNT], inputs: &[f32; INPUTS], routes: &[Route; ROUTES], curves: &[[f32; DRAWN + 1]; LFOS], rng: &mut Rng, long: f32) {
         self.k = *base;
@@ -655,6 +699,7 @@ impl Voice {
             (-3.0 * (self.age - rise) / fall).exp()
         };
         from[INPUTS + 4] = self.chance;
+        from[INPUTS + 7] = self.touch;
         for n in 0..ENVS {
             let g = |i: usize| base[W::env1_attack as usize + 4 * n + i];
             let (attack, decay, sustain, release) = (g(0), g(1), g(2), g(3));
