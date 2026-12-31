@@ -70,6 +70,11 @@ pub struct Uses {
 }
 
 impl Uses {
+    /// Whether a free hand gets there from here.
+    pub fn near(&self, thing: Vec3, eye: Vec3, yaw: f32, free: [bool; 2]) -> bool {
+        (0..2).any(|arm| free[arm] && shoulder(eye, yaw, arm).distance(thing) < REACHES)
+    }
+
     /// Take hold of this handle, if an arm is long enough and a hand is free. Says whether one does: then the door should wait for it.
     pub fn take(&mut self, thing: Vec3, eye: Vec3, yaw: f32, free: [bool; 2]) -> bool {
         // The hand on the side where it is; what is straight ahead is for the right one.
