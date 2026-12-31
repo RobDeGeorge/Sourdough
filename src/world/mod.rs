@@ -151,7 +151,7 @@ pub mod cave;
 pub mod places;
 pub mod wood;
 mod yard;
-mod course;
+pub mod course;
 pub mod worn_lamp;
 
 pub use faces::FEELINGS;
