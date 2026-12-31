@@ -22,6 +22,8 @@ pub struct Kept {
     pub fov: f32,
     /// 0 to 100.
     pub volume: f32,
+    /// The sea beside all other sounds, in percent.
+    pub sea: f32,
     pub dot: bool,
     /// The row of keys at the bottom of the screen. Off, unless asked for (note 71).
     pub hints: bool,
@@ -67,7 +69,7 @@ pub struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, fps: true, menu_sounds: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, bag: default(), lamps: BTreeMap::new(), someone: Someone::default(), folk: Folk::default() }
+        Self { sensitivity: 1.0, fov: 60.0, volume: 70.0, sea: 100.0, dot: true, hints: false, chart: true, chart_notes: false, compass: true, fps: true, menu_sounds: true, full_screen: false, graphics: Graphics::default(), finer: true, further: 0.0, theme: super::look::THEMES[0].1.into(), hour: 19.0, day: 0, minutes: 48.0, running: 48.0, heard: 0, bag: default(), lamps: BTreeMap::new(), someone: Someone::default(), folk: Folk::default() }
     }
 }
 
@@ -112,6 +114,7 @@ impl Kept {
         self.sensitivity = self.sensitivity.clamp(0.3, 2.5);
         self.fov = self.fov.clamp(48.0, 88.0);
         self.volume = self.volume.clamp(0.0, 100.0);
+        self.sea = self.sea.clamp(0.0, 200.0);
         self.graphics = self.graphics.within();
         (self.finer, self.further) = (self.graphics.sharp != 1.0, self.graphics.far);
         self.hour = self.hour.rem_euclid(24.0);
