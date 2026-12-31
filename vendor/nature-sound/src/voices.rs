@@ -49,6 +49,15 @@ pub enum Motion {
     Jump,
     /// Coming down on both feet.
     Land,
+    /// The parts of a [`Motion::Walk`] one by one, for whoever knows when each part of a drawn foot touches the ground.
+    /// The heel lands and takes the weight: a new step begins.
+    Heel,
+    /// The ball of the foot comes down after its heel.
+    Toe,
+    /// The ball of the foot lands first and takes the weight, as in a run or on tiptoe: a new step begins.
+    Ball,
+    /// The heel settles after the ball.
+    Settle,
 }
 
 /// All values run 0..1.
@@ -448,6 +457,17 @@ const RUNNING: Weave = Weave { lo: 3.0, hi: 6.0, x: 0.5, ..WEAVE };
 const PLUNGE: Weave = Weave { x: 1.2, ..RUNNING };
 /// A wave announces itself this many seconds ahead, so that a picture can show it rolling in.
 const WAVE_LEAD: f64 = 2.2;
+
+/// How much louder than the toes of a walk the ball of the foot is that lands first, measured until a step is as loud either way.
+fn ball(on: Surface) -> f64 {
+    match on {
+        Surface::Pavement => 1.85,
+        Surface::Gravel => 1.4,
+        Surface::Sand => 1.5,
+        Surface::Wood => 1.4,
+        _ => 1.0,
+    }
+}
 
 impl Voice {
     /// None when the sound's pack is not in the bank.
@@ -1170,7 +1190,11 @@ impl Voice {
     /// Every step that is not plain walking on one of the first six grounds.
     fn other_foot(&mut self, p: Step, h: f64) -> f64 {
         let Kind::Feet { side, .. } = &mut self.kind else { return 0.0 };
-        *side = -*side;
+        // the second part is the same foot's
+        let again = matches!(p.motion, Motion::Toe | Motion::Settle);
+        if !again {
+            *side = -*side;
+        }
         let side = *side;
         let r = &mut self.extra;
         let (pace, w) = (p.pace as f64, p.weight as f64);
@@ -1235,6 +1259,25 @@ impl Voice {
                 }
                 self.body(&s, h, 2.2);
             }
+            // As loud as within a plain step.
+            Motion::Heel => {
+                self.ground(&Sole { p: Step { motion: Motion::Walk, ..p }, ..s }, Part::Heel, h, 1.0);
+                self.body(&s, h, 1.0);
+            }
+            Motion::Toe => self.ground(&Sole { p: Step { motion: Motion::Walk, ..p }, ..s }, Part::Toe, h, 0.85),
+            // The ball alone does what heel and toe do together, so on hard and loose ground it has to be more than a toe.
+            Motion::Ball => {
+                self.ground(&s, Part::Toe, h, 0.95 * ball(p.surface));
+                self.body(&s, h, 0.8);
+            }
+            Motion::Settle => {
+                if !matches!(p.surface, Surface::Mud | Surface::Water) {
+                    self.ground(&s, Part::Heel, h, 0.3 * ball(p.surface));
+                }
+            }
+        }
+        if again {
+            return side;
         }
         self.wetness(&s, h, toe);
         let r = &mut self.extra;
