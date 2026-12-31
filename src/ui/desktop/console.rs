@@ -309,6 +309,7 @@ impl Desk<'_> {
                     Some("wind" | "windy") => (Some(Kind::Wind), "The wind gets up."),
                     Some("fog" | "mist") => (Some(Kind::Fog), "Fog comes in off the sea."),
                     Some("rain") => (Some(Kind::Rain), "It clouds over, and starts to rain."),
+                    Some("after" | "rainbow") => (Some(Kind::After), "All is wet, and the sun comes through."),
                     Some("auto") => (None, "The weather goes its own way."),
                     _ => return Err("Say weather clear, clouds, wind, fog, rain, or auto.".into()),
                 };

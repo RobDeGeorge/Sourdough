@@ -13,7 +13,7 @@ struct Sky {
     eye: vec4<f32>,    // x how bright moons look at this hour, y how much fog
     flash: vec4<f32>,  // lightning: where, as things are drawn; w how strong, 0 for none
     band: vec4<f32>,   // the pole of the Milky Way's circle; w how bright its glow
-    heart: vec4<f32>,  // where on it the middle is
+    heart: vec4<f32>,  // where on it the middle is; w how much of a ring the sun has today
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> heaven: Sky;
@@ -114,8 +114,38 @@ fn band(dir: vec3<f32>) -> vec3<f32> {
     let soft = exp(-bent * bent / (wide * wide)) * smoothstep(0.62, 0.40, abs(off));
     let lane = (off - 0.02 - 0.10 * (fine - 0.5)) / 0.035;
     let dark = 1.0 - (0.35 + 0.35 * heart) * exp(-lane * lane);
-    let hue = mix(vec3<f32>(0.70, 0.84, 1.20), vec3<f32>(1.12, 0.92, 0.80), heart * exp(-off * off / 0.012));
+    // Old yellow stars in its middle, young blue ones at its rim.
+    let hue = mix(vec3<f32>(0.58, 0.80, 1.34), vec3<f32>(1.26, 0.91, 0.66), (0.25 + 0.75 * heart) * exp(-off * off / 0.012));
     return hue * (much * soft * dark * max(0.45 + 0.75 * clumps + 0.30 * fine, 0.0) * (0.022 + 0.036 * heart)) * through_air(dir.y);
+}
+
+// The colours of a rainbow, from violet at 0 to red at 1.
+fn spectrum(t: f32) -> vec3<f32> {
+    let d = (vec3<f32>(t) - vec3<f32>(0.80, 0.50, 0.20)) / vec3<f32>(0.20, 0.20, 0.22);
+    return exp(-d * d) + vec3<f32>(0.25, 0.0, 0.0) * exp(-pow((t - 0.02) / 0.12, 2.0));
+}
+
+// A low sun behind one and the air still wet: a bow opposite the sun, a fainter one outside it the other way round, brighter
+// within, darker between the two. And the ring that ice high up makes round the sun. As shares of the light that is there.
+fn bow_and_ring(dir: vec3<f32>) -> vec3<f32> {
+    var c = vec3<f32>(0.0);
+    let sun = air.sun.xyz;
+    let near = dot(dir, sun);
+    let up = smoothstep(0.03, 0.12, sun.y) * smoothstep(0.03, 0.12, richer());
+    let bow = up * smoothstep(0.30, 0.75, air.weather.x) * (1.0 - smoothstep(0.10, 0.45, air.weather.y)) * (1.0 - smoothstep(0.1, 0.5, air.weather.w));
+    if bow > 0.0 && near < -0.55 {
+        let off = degrees(acos(clamp(-near, -1.0, 1.0)));
+        c += spectrum((off - 40.0) / 2.6) * 0.55 + spectrum((53.8 - off) / 3.8) * 0.16;
+        c += 0.10 * (1.0 - smoothstep(38.0, 41.5, off)) - 0.07 * smoothstep(42.4, 43.6, off) * (1.0 - smoothstep(49.0, 51.0, off));
+        c *= bow;
+    }
+    let ring = up * heaven.heart.w * (1.0 - smoothstep(0.02, 0.20, air.weather.y)) * (1.0 - smoothstep(0.1, 0.4, air.weather.w));
+    if ring > 0.0 && near > 0.84 && near < 0.95 {
+        let off = degrees(acos(clamp(near, -1.0, 1.0)));
+        let edge = vec3<f32>(off) - vec3<f32>(21.4, 21.8, 22.2);
+        c += ring * 0.24 * smoothstep(vec3<f32>(-0.4), vec3<f32>(0.5), edge) * exp(-max(edge, vec3<f32>(0.0)) / 2.0) * (1.0 - smoothstep(29.0, 32.0, off));
+    }
+    return c;
 }
 
 // A broken sheet of cloud overhead, running down to the horizon. Colour in
@@ -217,6 +247,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let cloud = clouds(dir);
         c = mix(c, cloud.rgb, cloud.a);
     }
+    if dir.y > -0.02 { c += bow_and_ring(dir) * dot(c, vec3<f32>(0.3333)); }
     // Fog lies over the lot, thinnest overhead, and thins out high up as in `through_air`.
     if heaven.eye.y > 0.0 {
         let lies = heaven.eye.y * exp(-max(eye.y - 60.0, 0.0) / 160.0);

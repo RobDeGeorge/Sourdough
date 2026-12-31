@@ -100,7 +100,7 @@ impl SkyMaterial {
         self.sky.eye.x = (0.4 + 2.2 * now.stars) * now.weather.moon_seen();
         self.sky.eye.y = now.weather.fog;
         self.sky.band = (now.turned * band_leans() * Vec3::Y).extend(now.stars * now.stars);
-        self.sky.heart = (now.turned * band_leans() * Vec3::X).extend(0.0);
+        self.sky.heart = (now.turned * band_leans() * Vec3::X).extend(ring_round_the_sun(now.day));
         self.sky.clouds.x = now.weather.clouds(self.sky.clouds.w);
     }
 }
@@ -244,7 +244,17 @@ fn scattered(i: u32) -> OneStar {
     let theta = pseudo_rand(i * 53 + 19) * std::f32::consts::TAU;
     let up = pseudo_rand(i * 71 + 5) * 2.0 - 1.0;
     let flat = (1.0 - up * up).sqrt();
-    (Vec3::new(theta.cos() * flat, up, theta.sin() * flat), 0.16 + 0.42 * pseudo_rand(i * 97 + 13).powi(5), (pseudo_rand(i * 31 + 7) * 2.0 - 1.0).powi(3))
+    let bright = pseudo_rand(i * 97 + 13).powi(5);
+    // Most are white; the brightest show their colour, as Betelgeuse and Rigel do.
+    let hue = pseudo_rand(i * 31 + 7) * 2.0 - 1.0;
+    let hue = hue.signum() * hue.abs().powf(3.0 - 2.4 * (bright * 2.5).min(1.0));
+    (Vec3::new(theta.cos() * flat, up, theta.sin() * flat), 0.16 + 0.42 * bright, hue)
+}
+
+/// On one day in four there is ice high up, and a ring round the sun: how much of one.
+fn ring_round_the_sun(day: i32) -> f32 {
+    let luck = pseudo_rand(day.unsigned_abs() * 37 + 3);
+    ((luck - 0.75) * 6.0).clamp(0.0, 1.0)
 }
 
 /// How the band of the Milky Way leans among the stars: its middle at +x, its pole at +y.
@@ -277,7 +287,7 @@ fn star_mesh(many: u32, star: impl Fn(u32) -> OneStar) -> Mesh {
     let (mut points, mut corners, mut own, mut tints, mut faces) = (vec![], vec![], vec![], vec![], vec![]);
     for i in 0..many {
         let (at, size, warm) = star(i);
-        let tint = [1.0 + 0.22 * warm, 1.0 - 0.06 * warm.abs(), 1.0 - 0.34 * warm.max(0.0) - 0.10 * warm.min(0.0), 1.0];
+        let tint = [1.0 + 0.30 * warm, 1.0 - 0.10 * warm.abs(), 1.0 - 0.50 * warm.max(0.0) - 0.16 * warm.min(0.0), 1.0];
         let first = points.len() as u32;
         for corner in [[-1.0f32, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]] {
             points.push((at * 305.0).to_array());
@@ -314,7 +324,7 @@ fn turn_heavens(
         seen.set_if_neq(shown(now.stars > 0.01 && (rich.0 || !which.milky)));
         if let Some(mut m) = materials.get_mut(&look.0) {
             let k = now.stars * now.stars * area.tune.stars;
-            m.star.color = Vec4::new(6.0 * k, 6.3 * k, 7.2 * k, area.tune.twinkle * if rich.0 { 1.7 } else { 1.0 });
+            m.star.color = Vec4::new(6.0 * k, 6.3 * k, 7.2 * k, area.tune.twinkle * if rich.0 { 4.5 } else { 1.0 });
             m.star.clouds.x = now.weather.clouds(area.def.look.clouds);
         }
     }
