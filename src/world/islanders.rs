@@ -541,7 +541,8 @@ fn live(
         // Eyes are there at once, and give back what the head makes good.
         let left = Vec2::new((want.x - one.look.x + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI, want.y - one.look.y);
         one.face.look = left.clamp(Vec2::splat(-EYES * 1.6), Vec2::splat(EYES * 1.6));
-        let mut felt = one.mood.step(there.distance(Vec3::Y * high), one.watching, one.watching && !was, dt);
+        // By the whole time gone: after one slow picture somebody walking seemed to come running.
+        let mut felt = one.mood.step(there.distance(Vec3::Y * high), one.watching, one.watching && !was, time.delta_secs());
         if let Some(Some((what, much))) = &mut felt
             && Some(*what) == feeling("smile")
         {
