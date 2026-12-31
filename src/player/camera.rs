@@ -77,7 +77,7 @@ impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Outlook>().add_systems(OnEnter(AppState::Building), spawn_camera).add_systems(
             Update,
-            (follow_player.run_if(in_state(AppState::Playing)), apply_fov).in_set(CameraSystems),
+            (follow_player.in_set(crate::state::Playing), apply_fov).in_set(CameraSystems),
         );
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(Update, depth_first);

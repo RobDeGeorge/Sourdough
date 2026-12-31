@@ -10,14 +10,13 @@ use super::hearing::{HearingSystems, happens};
 use crate::messages::ToUi;
 use crate::rings::{self, Shard};
 use crate::player::PlayerCamera;
-use crate::state::AppState;
 use crate::switches::Switches;
 
 pub struct BrokenPlugin;
 
 impl Plugin for BrokenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (crash, shards).in_set(HearingSystems).run_if(in_state(AppState::Playing)));
+        app.add_systems(Update, (crash, shards).in_set(HearingSystems).in_set(crate::state::Playing));
     }
 }
 

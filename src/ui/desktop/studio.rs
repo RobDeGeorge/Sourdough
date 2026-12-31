@@ -83,11 +83,19 @@ struct Sitter;
 #[derive(Component)]
 struct Undyed(Handle<StandardMaterial>, Vec3);
 
+/// Both rooms in which somebody is drawn, this one and that of `figure.rs`: they sleep while nobody is in them.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Sitting;
+
+fn somebody_sits(studio: Option<Res<Studio>>, figure: Option<Res<super::figure::Figure>>, mut awake: Local<crate::state::Awake>) -> bool {
+    awake.while_(studio.is_some_and(|s| s.sits.is_some() || s.portrait.is_some()) || figure.is_some_and(|f| f.wanted()))
+}
+
 pub struct StudioPlugin;
 
 impl Plugin for StudioPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup).add_systems(Update, (sit, dye, turn).chain());
+        app.add_systems(Startup, setup).add_systems(Update, (sit, dye, turn).chain().in_set(Sitting)).configure_sets(Update, Sitting.after(super::Pages).run_if(somebody_sits));
     }
 }
 

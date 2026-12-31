@@ -1,0 +1,72 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "2-mara-near",
+   "beside": "mara",
+   "pos": [
+    0.9,
+    1.6,
+    -1.9
+   ],
+   "target": [
+    0,
+    1.2,
+    0
+   ],
+   "film": 12,
+   "a_second": 10,
+   "hour": 12.5
+  },
+  {
+   "name": "5-old-man-near",
+   "beside": "fisher",
+   "pos": [
+    -1.0,
+    1.4,
+    -1.9
+   ],
+   "target": [
+    0,
+    0.95,
+    -0.1
+   ],
+   "film": 14,
+   "a_second": 10,
+   "hour": 12.5
+  },
+  {
+   "name": "6-old-man-turns",
+   "beside": "fisher",
+   "pos": [
+    -4.5,
+    1.8,
+    -7.6
+   ],
+   "target": [
+    0,
+    1.0,
+    0
+   ],
+   "film": 8,
+   "a_second": 10,
+   "hour": 12.5,
+   "glide": [
+    [
+     -1.1,
+     1.35,
+     -1.7
+    ],
+    [
+     0,
+     1.0,
+     -0.1
+    ]
+   ]
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "bearing"
+ }
+}
