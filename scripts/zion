@@ -732,11 +732,11 @@ def main():
             short = os.path.basename(route)[:-5]
             print("== " + route, flush=True)
             if "--drawn" in flags:
-                well = drawn(program, at, {"MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": "error"} | seen_as("--plain" in flags), f"target/zion/{short}", 600)
+                well = drawn(program, at, {"MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": os.environ.get("RUST_LOG", "error")} | seen_as("--plain" in flags), f"target/zion/{short}", 600)
                 if well:
                     album("walk", short, f"target/zion/{short}", bus or commit)
             else:
-                well = game(program, at, {"MINDTIDE_BLIND": "1", "MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": "error,bevy_extract=off"}, 900) == 0
+                well = game(program, at, {"MINDTIDE_BLIND": "1", "MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": os.environ.get("RUST_LOG", "error,bevy_extract=off,mindtide=info")}, 900) == 0
             if not well:
                 failed.append(short)
         print("every walk passed" if not failed else "FAIL  " + ", ".join(failed))

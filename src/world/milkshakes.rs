@@ -27,8 +27,8 @@ use crate::switches::switched_on;
 const PLACES: [(&str, Vec3, usize); 5] = [
     // On the kitchen table.
     ("Area", Vec3::new(15.60, 7.575, 35.72), 0),
-    ("Area", Vec3::new(15.78, 7.575, 36.06), 1),
-    ("Area", Vec3::new(15.45, 7.575, 36.02), 2),
+    ("Area", Vec3::new(16.02, 7.575, 35.86), 1),
+    ("Area", Vec3::new(16.12, 7.575, 36.08), 2),
     // At the end of the bench in the lab.
     ("Lab", Vec3::new(4.35, 0.94, 7.40), 1),
     // On the ground by the camp fire, beside the mug.
