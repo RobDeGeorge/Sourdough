@@ -31,9 +31,9 @@ pub(super) struct SkinOf(pub Handle<StandardMaterial>);
 #[derive(Component)]
 pub(super) struct InSocket;
 
-/// Hair among them, cut from a picture of strands: `hair.wesl`.
+/// Hair among them, cut from a picture of strands: `hair.wesl`. Says whether the roots are at the top of that picture.
 #[derive(Component)]
-pub(super) struct Grows;
+pub(super) struct Grows(pub bool);
 
 pub(super) struct FleshPlugin;
 
@@ -46,7 +46,7 @@ impl Plugin for FleshPlugin {
 fn wear(
     mut commands: Commands,
     switches: Res<Switches>,
-    skins: Query<(Entity, &SkinOf, Option<&MeshMaterial3d<Flesh>>, (Has<InSocket>, Has<Grows>))>,
+    skins: Query<(Entity, &SkinOf, Option<&MeshMaterial3d<Flesh>>, (Has<InSocket>, Option<&Grows>))>,
     paints: Res<Assets<StandardMaterial>>,
     mut changed: MessageReader<AssetEvent<StandardMaterial>>,
     mut flesh: ResMut<Assets<Flesh>>,
@@ -63,7 +63,7 @@ fn wear(
         let Some(mut base) = paints.get(&of.0).cloned() else { continue };
         // The blue of that picture is how strong skin shines; the shader takes it from where metal would be.
         base.metallic = if base.metallic_roughness_texture.is_some() { 1.0 } else { 0.0 };
-        let made = Flesh { base, extension: Lit { says: Vec4::new(f32::from(if hair { on.1 } else { on.0 }), f32::from(eye), f32::from(hair), 0.0) } };
+        let made = Flesh { base, extension: Lit { says: Vec4::new(f32::from(if hair.is_some() { on.1 } else { on.0 }), f32::from(eye), hair.map_or(0.0, |h| if h.0 { 2.0 } else { 1.0 }), 0.0) } };
         match has {
             Some(own) => _ = flesh.insert(own.id(), made),
             None => _ = commands.entity(piece).insert(MeshMaterial3d(flesh.add(made))),

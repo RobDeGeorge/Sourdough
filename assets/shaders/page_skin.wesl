@@ -11,13 +11,13 @@ import bevy_pbr::render::mesh_functions::get_world_from_local;
 import super::hair::{Strand, hair_by, runs};
 import super::skin::{eye_by, into_socket, red_edge, skin_by, skin_here};
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> says: vec4<f32>; // x: 1 with the new light, 0 with the engine's; y: 1 for an eyeball; z: 1 for hair
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> says: vec4<f32>; // x: 1 with the new light, 0 with the engine's; y: 1 for an eyeball; z: for hair 1, or 2 if its picture has the roots at the top
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var it = pbr_input_from_standard_material(in, is_front);
     var along = vec3<f32>(0.0, -1.0, 0.0);
-    @if(VERTEX_UVS_A) { along = -runs(in.world_position.xyz, in.uv, it.N); } // these pictures have the roots at the bottom
+    @if(VERTEX_UVS_A) { along = runs(in.world_position.xyz, in.uv, it.N) * select(-1.0, 1.0, says.z > 1.5); }
     let hair = says.z > 0.5;
     let made = it.material.metallic;
     it.material.metallic = 0.0;

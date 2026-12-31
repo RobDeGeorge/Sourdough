@@ -719,7 +719,7 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
             match piece.dye {
                 Dye::Skin => commands.entity(entity).insert(SkinOf(paint.clone())),
                 Dye::Eye => commands.entity(entity).insert((SkinOf(paint.clone()), InSocket)),
-                Dye::Hair if painted_hairs(&piece.file).is_some() => commands.entity(entity).insert((SkinOf(paint.clone()), Grows)),
+                Dye::Hair if let Some((name, _)) = painted_hairs(&piece.file) => commands.entity(entity).insert((SkinOf(paint.clone()), Grows(name.starts_with("own")))),
                 _ => commands.entity(entity).insert(MeshMaterial3d(paint.clone())),
             };
             bench.worn.insert(key, Worn { entity, shape, paint });
