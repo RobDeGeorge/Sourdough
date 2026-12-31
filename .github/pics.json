@@ -1,0 +1,132 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "on_foot": true,
+   "a_second": 15,
+   "name": "ice",
+   "pos": [
+    -130.35,
+    10.1,
+    -6.5
+   ],
+   "target": [
+    -126.02,
+    9.6,
+    -9.01
+   ],
+   "hour": 23.5,
+   "film": 11.0,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "seconds": [
+    1.0
+   ],
+   "holds": [
+    2.0,
+    2.1
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 30,
+   "name": "fire",
+   "pos": [
+    -130.35,
+    10.1,
+    -6.5
+   ],
+   "target": [
+    -126.02,
+    9.6,
+    -9.01
+   ],
+   "hour": 23.5,
+   "film": 4.5,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "holds": [
+    1.4,
+    2.4
+   ],
+   "seconds": [
+    0.2
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 30,
+   "name": "barrel",
+   "pos": [
+    -4,
+    3.6,
+    9
+   ],
+   "target": [
+    -4,
+    2.4,
+    14.5
+   ],
+   "hour": 20.5,
+   "film": 3.5,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "holds": [
+    1.5,
+    1.6
+   ],
+   "asks": [
+    [
+     -2.8,
+     {
+      "type": "bring",
+      "what": "barrel"
+     }
+    ]
+   ],
+   "seconds": [
+    0.3
+   ]
+  },
+  {
+   "on_foot": true,
+   "a_second": 15,
+   "name": "wall",
+   "pos": [
+    -4,
+    3.6,
+    9
+   ],
+   "target": [
+    -4,
+    1.6,
+    13.0
+   ],
+   "hour": 14,
+   "film": 11.0,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "holds": [
+    1.5,
+    1.6
+   ]
+  }
+ ],
+ "as": "spots"
+}
