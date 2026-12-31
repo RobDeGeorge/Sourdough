@@ -72,7 +72,7 @@ mod kept {
 
     /// Whoever has the pictures in hand must be known here, for the dots of one that came with a model are gone. Those in the list
     /// besides the werewolf make their own, only ask how large one is, or read files of their own (`things/people/skin/*.png`,
-    /// `page/*.png`).
+    /// `page/*.png`, `cinema/*.jpg`).
     #[test]
     fn whoever_has_the_pictures_in_hand_is_known() {
         fn look(dir: &std::path::Path, found: &mut Vec<String>) {
@@ -106,15 +106,24 @@ mod kept {
             "ui/desktop/studio.rs",
             "ui/desktop/whole.rs",
             "world/bed.rs",
+            "world/big_tent.rs",
             "world/bones.rs",
+            "world/camp.rs",
+            "world/cinema.rs",
+            "world/course.rs",
+            "world/course_time.rs",
+            "world/gusts.rs",
             "world/hand_lamp.rs",
             "world/mirror.rs",
             "world/offscreen.rs",
             "world/painted.rs",
             "world/rifle.rs",
             "world/ripples.rs",
+            "world/robots/shoots.rs",
             "world/see_through.rs",
+            "world/shots.rs",
             "world/small.rs",
+            "world/spells.rs",
             "world/tiles/brush.rs",
             "world/tiles/lifted.rs",
             "world/werewolf.rs",
