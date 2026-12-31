@@ -1,0 +1,33 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "16",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_ON": "skimmer"
+ },
+ "views": [
+  {
+   "name": "glow-day",
+   "route": "tests/routes/skimmer/glow.json",
+   "env": {
+    "MINDTIDE_HOUR": "14"
+   }
+  },
+  {
+   "name": "glow-night",
+   "route": "tests/routes/skimmer/glow.json",
+   "env": {
+    "MINDTIDE_HOUR": "22.5"
+   }
+  },
+  {
+   "name": "jets",
+   "route": "tests/routes/cove_jets.json",
+   "env": {
+    "MINDTIDE_HOUR": "22.5"
+   }
+  }
+ ],
+ "as": "routes"
+}
