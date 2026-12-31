@@ -15,6 +15,7 @@ use bevy::render::view::ViewTarget;
 use bevy::render::RenderApp;
 
 use crate::dev::{DevList, Tool};
+use crate::messages::ToGame;
 
 /// Not kept: the next start shows the world as it is.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default, ExtractResource)]
@@ -72,7 +73,7 @@ impl Plugin for WiresPlugin {
             return;
         }
         app.add_plugins((WireframePlugin::default(), ExtractResourcePlugin::<Wires>::default()))
-            .add_systems(Update, (take_off.run_if(resource_changed::<Wires>), put_on.run_if(|w: Res<Wires>| *w != Wires::Off)));
+            .add_systems(Update, (asked.before(take_off), take_off.run_if(resource_changed::<Wires>), put_on.run_if(|w: Res<Wires>| *w != Wires::Off)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Core3d, blank.after(Core3dSystems::MainPass).before(wireframe_3d));
         }
@@ -91,6 +92,14 @@ impl Plugin for WiresPlugin {
 }
 
 type Bare = (With<Mesh3d>, Without<Wireframe>, Without<NoWireframe>);
+
+fn asked(mut asks: MessageReader<ToGame>, mut wires: ResMut<Wires>) {
+    for ask in asks.read() {
+        if let ToGame::Wires { how } = ask {
+            *wires = [Wires::Off, Wires::Over, Wires::Alone][(*how).min(2) as usize];
+        }
+    }
+}
 
 /// Whatever has none yet, and whatever comes into the world meanwhile.
 fn put_on(mut commands: Commands, paints: Option<Res<Paints>>, bare: Query<(Entity, Option<&VisibilityRange>), Bare>) {
