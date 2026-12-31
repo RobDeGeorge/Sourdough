@@ -233,8 +233,8 @@ fn lamp_going_down(p: vec3<f32>, V: vec3<f32>, depth: f32) -> vec3<f32> {
         let to = vec3<f32>(came.x, p.y, came.y) - ocean.beam.xyz;
         let to2 = max(dot(to, to), 1.0);
         let inside = clamp((dot(to, way) * inverseSqrt(to2) - ocean.beam_way.w) / max(1.0 - ocean.beam_way.w, 0.0001), 0.0, 1.0);
-        // Beyond the middle it dims as the patch on top does, and is gone where the lamp's light ends.
-        let ends = min(far * far / to2, 1.0) * (1.0 - smoothstep(0.75, 1.0, sqrt(to2) / max(ocean.beam_color.w, 1.0)));
+        // Beyond the middle it dims as the patch on top does, and is gone where the lamp's light ends: over the last half of the way, or the far end is a box.
+        let ends = min(far * far / to2, 1.0) * (1.0 - smoothstep(0.45, 1.0, sqrt(to2) / max(ocean.beam_color.w, 1.0)));
         sum += ends * inside * inside * exp(-0.16 * (on + along)) * long * part / 3.0;
     }
     let strong = min(ocean.beam.w / max(far * far, 60.0), 7.0);
