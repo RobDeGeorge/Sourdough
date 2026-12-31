@@ -1,6 +1,6 @@
 """Hair and beard as many narrow tufts: each a thin strip with a picture of ten to thirty single hairs, cut out hard, rooted where <who>-c.png
 says that hair (second number) or beard (third) grows. Thinner toward every edge, because fewer take root there. A budget per head: 12,000 triangles.
-python3 tufts.py <suit-<who>.npz> <who>-c.png <out.npz> <out.png> [short | tied: back into a knot, with a tail | curls: close curls and a short beard]     looked at beside reference/beard/03.jpg; lengths are by eye from there"""
+python3 tufts.py <suit-<who>.npz> <who>-c.png <out.npz> <out.png> [short | full: short hair with a full, hanging beard | tied: back into a knot, with a tail | curls: close curls and a short beard]     looked at beside reference/beard/03.jpg; lengths are by eye from there"""
 import os, sys, pathlib, numpy as np; from PIL import Image, ImageFilter
 import joints
 N_ = 1024; rng = np.random.default_rng(5)
@@ -27,7 +27,7 @@ def picture(curly=False):
                 # The last is for brows: single hairs side by side, hardly bent, thin at the end.
                 for i in range(9):
                     m = 1000; t = np.linspace(0, 1, m); long = (.96 - .30 * rng.random()) * (n // 2 - 30); late = rng.uniform(0, .12) * (n // 2); x = x0 + (i - 4) * w * .098 + rng.normal(0, w * .012) + w * rng.normal(0, .07) * t ** 2; y = y0 + late + t * (long - late); half = 2.6 * (1 - .75 * t ** 2.5); shade = np.clip(rng.normal(.84, .08), .6, 1.)
-                    for o in range(-3, 4): ok = np.abs(o) <= half; xi = np.round(x + o).astype(int)[ok]; yi = y.astype(int)[ok]; al[yi, xi] = 1; col[yi, xi] = shade
+                    for o in range(-3, 4): ok = np.abs(o) <= half; xi = np.round(x + o).astype(int)[ok].clip(0, n - 1); yi = y.astype(int)[ok]; al[yi, xi] = 1; col[yi, xi] = shade
                 continue
             for i in range(7 if few else many + rng.integers(-3, 4)):
                 a = rng.uniform(-1, 1); long = high * (1 - .42 * abs(a) ** 1.5 - rng.uniform(0, .22)) * (n // 2 - 14); m = int(long); t = np.linspace(0, 1, m)
@@ -67,11 +67,11 @@ def main(suit, marks, out, png, style="short"):
             a, b, c = np.floor(x / .008).astype(int); near_ = [j for u in (-1, 0, 1) for v in (-1, 0, 1) for w in (-1, 0, 1) for j in tree.get((a + u, b + v, c + w), ())]
             if near_: uv = cu[1][near_[np.argmin(((cu[0][near_] - x) ** 2).sum(1))]]; out[i] = soft[int(np.clip(uv[1] % 1 * H, 0, H - 1)), int(np.clip(uv[0] % 1 * W, 0, W - 1))]
         return out
-    def grow(p, n, way, long, wide, parts, height, row, dark, lies=1., few=None, early=1., only=None):
+    def grow(p, n, way, long, wide, parts, height, row, dark, lies=1., few=None, early=1., only=None, hang=False):
         """Lay strips from their roots along way(x, n, t), at height(t) over the skin. early > 1: shorter steps at the root, or a long straight one cuts through the round of the skull."""
         m = len(p); x = p - n * .0008; line = [x]; ns = [n]; clear = np.ones(m, bool); on = near[surface(p)[2]]; roll = rng.normal(0, .30, m)
         for s in range(1, parts + 1):
-            t = (s / parts) ** early; step = t - ((s - 1) / parts) ** early; w = way(x, n, t); w = unit(w - n * (w * n).sum(1, keepdims=True)); y = x + w * (long * step)[:, None]; n2, over, at = surface(y); clear &= ~ear[at]; want = height(t); y = y + n2 * ((want - over) * lies)[:, None]; line.append(y); x, n = y, n2; ns.append(n2)
+            t = (s / parts) ** early; step = t - ((s - 1) / parts) ** early; w = way(x, n, t); into = (w * n).sum(1, keepdims=True); w = unit(w - n * (np.minimum(into, 0) if hang else into)); y = x + w * (long * step)[:, None]; n2, over, at = surface(y); clear &= ~ear[at]; want = height(t); push = want - over; y = y + n2 * ((np.maximum(push, 0) if hang else push) * lies)[:, None]; line.append(y); x, n = y, n2; ns.append(n2)
         L = np.stack(line, 1); O = np.stack(ns, 1); G = unit(np.gradient(L, axis=1)); S = unit(np.cross(G, O)); S = S * np.cos(roll)[:, None, None] + unit(np.cross(S, G)) * np.sin(roll)[:, None, None]; tt = np.linspace(0, 1, parts + 1) ** early; taper = (.75 + .25 * smooth(0, .3, tt)) * (1 - .35 * tt ** 2)
         cell = rng.integers(0, 8 if row == 0 else 5, m)
         if few is not None: cell = np.where(few, rng.integers(5, 7, m), cell)
@@ -82,7 +82,20 @@ def main(suit, marks, out, png, style="short"):
         return int(clear.sum())
     count = {}
     lipped = lambda p, n: ((np.abs(p[:, 0]) < .030) & (p[:, 1] > 1.545) & (p[:, 2] < -.07)) * 1.   # the upper lip
-    if M[..., 2].max() > .3 and style != "tied":
+    if style == "full":
+        lipped = lambda p, n: ((np.abs(p[:, 0]) < .032) & (p[:, 1] > 1.534) & (p[:, 2] < -.068)) * 1.
+        # a full beard, after reference/beard/03.jpg but a few centimeters longer: long fine locks that lie on the cheek, leave the skin at the edge of the jaw and hang
+        def shape(p): lip = (np.abs(p[:, 0]) < .032) & (p[:, 1] > 1.534) & (p[:, 2] < -.068); return lip, smooth(.040, .012, np.abs(p[:, 0])) * smooth(1.535, 1.515, p[:, 1]), smooth(1.528, 1.565, p[:, 1]) * smooth(.030, .045, np.abs(p[:, 0]))
+        def fall(p, chin, wild): s_ = np.sign(p[:, 0]); mess = unit(rng.normal(0, 1, (len(p), 3))) * wild; clump = np.sin(p[:, 0] * 210 + 2 * np.sin(p[:, 2] * 90)) * .12; return lambda x, nn, t: np.c_[-s_ * .16 * t + clump, -np.ones(len(p)), -.10 - .30 * chin * (1 - 1.5 * t)] + mess * (.5 + .7 * t)
+        many = 0
+        for number, gap, wide, row, wild, few in ((1500, .0021, (.0050, .0082), 0, .20, None), (420, .0030, (.0060, .0090), 1, .42, 1)):
+            p, n, q = roots(2, number, gap, lambda p, n: 1. - lipped(p, n)); lip, chin, cheek = shape(p); m = len(p); below = smooth(-.35, -.75, n[:, 1]); long = (.013 + .013 * q + .034 * chin * (1 - .30 * below)) * (1 - .64 * cheek) * (1 - .05 * below) * rng.uniform(.70, 1.25, m) * (1.15 if few else 1.); stand = (.0025 + .0045 * q + .0035 * chin * (1 - below)) * rng.uniform(.5, 1.5, m) * (1 - .6 * cheek)
+            many += grow(p, n, fall(p, chin, wild), long, rng.uniform(*wide, m) * (1 - .55 * cheek), 3, lambda t: stand * np.sin(min(t * 1.6, 1.) * np.pi / 2), row, rng.uniform(.62, 1.06, m), few=None if few is None else np.ones(m, bool), hang=True) * 6
+        # the mustache: from under the nose to both sides and over the lip's edge
+        p, n, q = roots(2, 330, .0013, lipped); m = len(p); mess = unit(rng.normal(0, 1, (m, 3))) * .16; thick = rng.uniform(.0028, .0058, m)
+        def aside(x, nn, t): s_ = np.sign(p[:, 0]); return np.c_[s_ * (.22 + 26 * np.abs(p[:, 0])).clip(0, 1.05), -(.62 + .5 * t) * np.ones(m), .10 * np.ones(m)] + mess
+        count["mustache"] = grow(p, n, aside, rng.uniform(.013, .021, m), rng.uniform(.0040, .0062, m), 3, lambda t: thick * np.sin(min(t * 1.5, 1.) * np.pi / 2), 0, rng.uniform(.80, 1.04, m), hang=True) * 6; count["beard"] = many
+    elif M[..., 2].max() > .3 and style != "tied":
         # the beard: down and a little outward, forward at the chin; the mustache to both sides
         close = style == "curls"; A = roots(2, 2350 if close else 1500, .0014 if close else .0025, lambda p, n: 1. - lipped(p, n)); B = roots(2, 420 if close else 290, .0009 if close else .0015, lipped); p, n, q = (np.concatenate(z) for z in zip(A, B)); m = len(p); lip = (np.abs(p[:, 0]) < .030) & (p[:, 1] > 1.545) & (p[:, 2] < -.07); chin = smooth(.035, .010, np.abs(p[:, 0])) * smooth(1.535, 1.515, p[:, 1])
         mess = unit(rng.normal(0, 1, (m, 3))) * .38; cheek = smooth(1.535, 1.565, p[:, 1]) * smooth(.030, .045, np.abs(p[:, 0]))   # up there single hairs, close to the skin
@@ -118,10 +131,15 @@ def main(suit, marks, out, png, style="short"):
         i = np.arange(17 * 7).reshape(17, 7); q4 = np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:], i[:-1, 1:]], -1).reshape(-1, 4); hung.append(np.full(17 * 7, near[surface(knot[None])[2]][0])); strips.append((ring.reshape(-1, 3), nn.reshape(-1, 3), np.stack([.0625 + .012 * np.cos(O), .06 + .03 * np.sin(A)], -1).reshape(-1, 2), np.full(17 * 7, .62), np.concatenate([q4[:, [0, 1, 2]], q4[:, [0, 2, 3]]])))   # the knot is wound with her own hair
     else:
         # the head: back from the forehead, down at the sides and behind
-        p, n, q = roots(1, 600, .0074); hem = smooth(.95, .55, q) * smooth(1.63, 1.66, p[:, 1]); m = len(p); mess = unit(rng.normal(0, 1, (m, 3))) * .20; lock = np.sin(p[:, 0] * 160 + 3 * np.sin(p[:, 1] * 60)) * .22
+        p, n, q = roots(1, *((1330, .0044) if style == "full" else (600, .0074))); hem = smooth(.95, .55, q) * smooth(1.63, 1.66, p[:, 1]); m = len(p); mess = unit(rng.normal(0, 1, (m, 3))) * .20; lock = np.sin(p[:, 0] * 160 + 3 * np.sin(p[:, 1] * 60)) * .22
         def back(x, nn, t): side = smooth(.35, .85, np.abs(nn[:, 0])); hind = smooth(.0, .5, nn[:, 2]); return np.c_[np.sign(x[:, 0]) * .12 + lock * smooth(1.69, 1.63, x[:, 1]), .10 - .55 * side - 1.0 * hind, 1. - .55 * side - .4 * hind] + mess
         front = smooth(.0, -.06, p[:, 2]) * smooth(1.63, 1.67, p[:, 1]); low = smooth(1.60, 1.55, p[:, 1]); long = (.048 + .022 * front - .024 * low) * rng.uniform(.8, 1.2, m) * (1 - .35 * hem); high = (.0045 + .0065 * front + .002 * rng.random(m)) * (1 - .5 * low) * rng.uniform(.5, 1.4, m)
-        count["head"] = grow(p, n, back, long, rng.uniform(.0120, .0185, m) * (1 - .35 * hem), 4, lambda t: high * np.sin(min(t * 1.25, 1.) * np.pi * .62) + .0012, 0, rng.uniform(.80, 1.02, m)) * 8
+        count["head"] = grow(p, n, back, long, rng.uniform(.0120, .0185, m) * (1 - .35 * hem) * (.38 if style == "full" else 1.), 3 if style == "full" else 4, lambda t: high * np.sin(min(t * 1.25, 1.) * np.pi * .62) + .0012, 0, rng.uniform(.66 if style == "full" else .80, 1.04 if style == "full" else 1.02, m)) * 8
+    if style == "full":
+        # at the crown the locks part to the sides and the back: short flat ones lie across the gap
+        crown = lambda p, n: smooth(1.655, 1.675, p[:, 1]) * smooth(.015, .035, p[:, 2]) * smooth(.085, .06, np.abs(p[:, 0]))
+        p, n, q = roots(1, 260, .0036, crown); m = len(p); mess = unit(rng.normal(0, 1, (m, 3))) * .22; flat = rng.uniform(.0014, .0034, m)
+        count["crown"] = grow(p, n, lambda x, nn, t: np.c_[x[:, 0] * 4, -.8 * np.ones(m), .8 * np.ones(m)] + mess, rng.uniform(.026, .038, m), rng.uniform(.0050, .0078, m), 3, lambda t: flat * np.sin(min(t * 1.3, 1.) * np.pi * .6) + .0008, 0, rng.uniform(.66, 1.0, m)) * 6
     if style == "curls":
         # along the forehead and the temples tiny ones, denser than the cap and flat on the skin, fewer the further out
         def out_(p, n):
@@ -133,8 +151,8 @@ def main(suit, marks, out, png, style="short"):
     p, n, q = roots(1, dict(tied=620, curls=1).get(style, 330), .0030, lambda p, n: np.maximum(smooth(.90, .55, near_edge(p)) * smooth(1.60, 1.64, p[:, 1]) * (p[:, 2] < .03), temple(p))); m = len(p); mess = unit(rng.normal(0, 1, (m, 3))) * .35
     count["fine"] = grow(p, n, lambda x, nn, t: np.c_[np.sign(x[:, 0]) * .15, .10 - .5 * smooth(.35, .85, np.abs(nn[:, 0])), 1. - .5 * smooth(.35, .85, np.abs(nn[:, 0]))] + mess, rng.uniform(.012, .024, m) * (1. if style != "tied" else rng.uniform(.6, 1.7, m)), rng.uniform(.006, .010, m), 2, lambda t: rng.uniform(.8, 1.2) * .0040 * t * np.ones(m), 1, rng.uniform(.85, 1.02, m), few=np.ones(m, bool)) * 4
     # brows: outward and a little up, then down at their ends
-    p, n, q = roots(0, dict(short=190, curls=150).get(style, 260), .0019 if style != "tied" else .00135, lambda p, n: (p[:, 2] < -.05) * (.40 + .60 * smooth(.012, .028, np.abs(p[:, 0])))); m = len(p); mess = unit(rng.normal(0, 1, (m, 3))) * (.22 if style == "short" else .12); inner = smooth(.026, .013, np.abs(p[:, 0]))   # by the nose they stand up
-    count["brows"] = grow(p, n, lambda x, nn, t: np.c_[np.sign(x[:, 0]) * (1 - .55 * inner), .40 + .7 * inner - 16 * (np.abs(x[:, 0]) - .018).clip(0), np.zeros(len(x))] + mess, rng.uniform(.0065, .0100, m) * (1.25 if style == "short" else 1.), rng.uniform(.0036, .0050, m) * (1. if style != "tied" else .34 + .16 * smooth(.2, .8, q)), 2, lambda t: (.0008 if style != "short" else .0020) * t + .0002, 1, rng.uniform(.8, 1., m) * (1. if style != "tied" else .85), only=7) * 4
+    p, n, q = roots(0, dict(short=190, full=330, curls=150).get(style, 260), .0019 if style not in ("tied", "full") else .0015 if style == "full" else .00135, lambda p, n: (p[:, 2] < -.05) * (.40 + .60 * smooth(.012, .028, np.abs(p[:, 0])))); m = len(p); mess = unit(rng.normal(0, 1, (m, 3))) * (.22 if style in ("short", "full") else .12); inner = smooth(.026, .013, np.abs(p[:, 0]))   # by the nose they stand up
+    count["brows"] = grow(p, n, lambda x, nn, t: np.c_[np.sign(x[:, 0]) * (1 - .55 * inner), .40 + .7 * inner - 16 * (np.abs(x[:, 0]) - .018).clip(0), np.zeros(len(x))] + mess, rng.uniform(.0065, .0100, m) * (1.60 if style == "full" else 1.25 if style == "short" else 1.), rng.uniform(.0036, .0050, m) * (.80 if style == "full" else 1. if style != "tied" else .34 + .16 * smooth(.2, .8, q)), 2, lambda t: (.0008 if style not in ("short", "full") else .0034 if style == "full" else .0020) * t + .0002, 1, rng.uniform(.8, 1., m) * (1. if style != "tied" else .85), only=7) * 4
     V, NN, UV, C, T, at = [], [], [], [], [], 0
     for v, nn, uv, c, t in strips: V.append(v); NN.append(nn); UV.append(uv); C.append(c); T.append(t + at); at += len(v)
     # what throws the shadow: the skin under all of it, lifted to the middle of the hair, in few large triangles
