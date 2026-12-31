@@ -130,6 +130,8 @@ pub struct Wedged {
 const PATIENCE: f32 = 0.7;
 const CLEAR: f32 = 0.4;
 const LONGEST: f32 = 5.0;
+/// Half through, wood up to this is a bough; what is thicker is a trunk and never gives way.
+const BOUGH: f32 = 0.14;
 /// No faster than this through the wood, in metres a second.
 const SLOWLY: f32 = 4.0;
 /// So near the ground wood takes no height from her.
@@ -154,9 +156,14 @@ impl Wedged {
     }
 }
 
-/// Slowly through the wood that gives way.
+/// Slowly through the boughs that give way.
 pub fn slip(craft: &mut Craft) {
     craft.vel = craft.vel.clamp_length_max(SLOWLY);
+}
+
+/// What gives way is boughs and no trunk: she comes out where it is free, and not through a tree.
+pub fn only_trunks(wood: &mut Vec<Vec4>) {
+    wood.retain(|b| b.w > BOUGH);
 }
 
 /// Pressed between a bough and the ground she landed at every tick and never left: so close to the ground wood pushes her to the side only.
@@ -209,6 +216,44 @@ mod tests {
         // Not for ever through a wood.
         let mut w = Wedged { slips: CLEAR, ..default() };
         assert!(((0..6000).take_while(|_| w.gives(true, 2.0, true, DT)).count() as f32 * DT) < LONGEST + 0.1);
+    }
+
+    /// Full ahead for ten seconds against a trunk, with boughs in the way, as `fly` does it. How far she comes, and whether wood ever gave way.
+    fn pushes_against(trunk: f32) -> (f32, bool) {
+        let pole = |wide: f32, z: f32| (0..60).map(move |k| Vec4::new(0.0, k as f32 * 0.2, z, wide));
+        // Boughs across, before the trunk.
+        let boughs = (0..60).map(|k| Vec4::new(k as f32 * 0.2 - 6.0, 6.0, -7.0, 0.08));
+        let all: Vec<Vec4> = pole(trunk, -12.0).chain(boughs).collect();
+        let mut craft = Craft::resting(Vec3::new(0.0, 5.0, 0.0), 0.0);
+        craft.footing = Footing::Air;
+        craft.power = 0.6;
+        let (mut wedged, mut gives, mut ever) = (Wedged::default(), false, false);
+        for _ in 0..600 {
+            let came = craft.pos;
+            craft.step(&Helm { manned: true, ahead: 1.0, ..default() }, None, None, DT);
+            craft.pos.y = 5.0;
+            let mut wood = all.clone();
+            let touching = touches(&craft, &wood);
+            if gives {
+                slip(&mut craft);
+                only_trunks(&mut wood);
+            }
+            stop(&mut craft, came, &wood);
+            gives = wedged.gives(true, craft.pos.distance(came) / DT, touching, DT);
+            ever |= gives;
+        }
+        (craft.pos.z, ever)
+    }
+
+    #[test]
+    fn boughs_give_way_and_no_trunk_does() {
+        for trunk in [0.2, 1.4] {
+            let (z, gave) = pushes_against(trunk);
+            println!("trunk {trunk}: she comes to {z}, gave {gave}");
+            // Through the boughs she came; her bow is 4 m before her middle.
+            assert!(gave && z < -4.0, "{trunk}: she still hangs in the boughs at {z}");
+            assert!(z > -12.0 + trunk, "{trunk}: through the trunk, to {z}");
+        }
     }
 
     /// A trunk 9 m high with a thick bough, and a twig.

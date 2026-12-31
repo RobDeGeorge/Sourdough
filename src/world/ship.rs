@@ -786,9 +786,6 @@ fn fly(
                     if deep > 0.0 && !(place.y < 0.1 && hit.normal1.y > 0.7) {
                         if timber::is_wood(hit.point1, &wood) {
                             in_wood = true;
-                            if ship.gives {
-                                continue;
-                            }
                         }
                         let knock = ship.craft.bump(hit.normal1, deep * 0.35);
                         let into = -(turn.inverse() * hit.normal1);
@@ -801,12 +798,11 @@ fn fly(
                 }
             }
             let on = ship.craft.vel.normalize_or_zero();
-            let struck = if ship.gives {
+            if ship.gives {
                 timber::slip(&mut ship.craft);
-                0.0
-            } else {
-                timber::stop(&mut ship.craft, came, &wood)
-            };
+                timber::only_trunks(&mut wood);
+            }
+            let struck = timber::stop(&mut ship.craft, came, &wood);
             if in_wood && ship.craft.footing == Footing::Air && helm.rise >= 0.0 {
                 timber::keep_height(&mut ship.craft, ship.high, before);
             }
