@@ -16,12 +16,14 @@ use crate::world::tune::{Shift, Tune};
 pub enum ToGame {
     /// A panel opened or closed.
     Panel { open: bool },
-    /// This into the hand, of what one carries: "Sword", "Axe", "Hammer", "Portal_Gun" or "Laser_Rifle". Nothing: empty hands.
+    /// This into the hand, of what one carries: "Sword", "Axe", "Hammer", "Portal_Gun", "Laser_Rifle", "Spell_Book" or "Hop_Glass". Nothing: empty hands.
     InHand { what: Option<String> },
     /// This was carried when the game was left: it is on one again as soon as it is there. Said once, also when it was nothing.
     Carry { what: Vec<String> },
     /// Which lamps somebody put out or lit on an earlier visit.
     Lamps { set: std::collections::BTreeMap<String, bool> },
+    /// The best time over the course on an earlier visit, in seconds.
+    CourseBest { secs: Option<f32> },
     /// What is nearest first, and only that is painted; or as before. For comparing: painted_depth.wesl.
     DepthFirst { on: bool },
     /// `pos` is where the eye goes. Flying there, unless `walk`.
@@ -58,6 +60,9 @@ pub enum ToGame {
     TidyUp,
     /// Everything broken is whole again.
     Mend,
+    /// For the walks: so many shots out of the cannon, one after the other, all ways and with all kinds of powder; whoever
+    /// sits in it goes first, by the fuse. Then it says how they came down.
+    Shots { many: u32 },
     /// All robots shoot, or only one that was struck.
     Robots { fight: bool },
     /// Whatever is so near and can break does: for the walks and for trying it out.
@@ -76,6 +81,8 @@ pub enum ToGame {
     LoadTops,
     /// The ship back where she was built.
     ShipHome,
+    /// The wireframes, as on the Dev page: 0 off, 1 over the picture, 2 alone. For pictures of them.
+    Wires { how: u8 },
     /// Switches turned while playing, over what the file and the server say, until the game ends: `switches.rs`.
     Switch { names: Vec<String>, on: bool },
     /// The sound made visible: `sound_view.rs`.
@@ -121,6 +128,10 @@ pub enum ToGame {
         #[serde(default)]
         kind: Option<crate::world::weather::Kind>,
     },
+    /// Lightning, now: near by, or a kilometre out at sea.
+    Strike { near: bool },
+    /// Whether lightning only swells softly, for eyes that cannot bear flashes.
+    Flashes { soft: bool },
     Settings {
         sensitivity: Option<f32>,
         fov_deg: Option<f32>,
@@ -223,6 +234,37 @@ pub fn ui_sound(kind: Click) -> ToUi {
     ToUi::Click(kind)
 }
 
+/// Which part of a step is heard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub enum Part {
+    /// All of it at once: heel, roll and toe.
+    #[default]
+    Whole,
+    /// The heel, and then its toes.
+    Heel,
+    Toe,
+    /// The toes first, as in a run, and then the heel.
+    Ball,
+    Settle,
+}
+
+impl Part {
+    /// What touches now, when `before` is what touched last of this foot in the same step: whether it was the toes.
+    pub fn next(toe: bool, before: Option<bool>) -> Self {
+        match (before, toe) {
+            (Some(false), true) => Self::Toe,
+            (Some(true), false) => Self::Settle,
+            (_, false) => Self::Heel,
+            (_, true) => Self::Ball,
+        }
+    }
+
+    /// Whether the step begins with it.
+    pub fn first(self) -> bool {
+        !matches!(self, Self::Toe | Self::Settle)
+    }
+}
+
 /// Game -> interface.
 #[derive(Message, Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -248,6 +290,10 @@ pub enum ToUi {
     Chart { at: [f32; 2], turn: f32, ship: Option<[f32; 3]> },
     /// How well one is, 1 to 0, and how dark the picture, 0 to 1: whenever it changes.
     Health { left: f32, dark: f32 },
+    /// Something has just hurt whoever plays: how much of all they can have, and from which side, -1 left to 1 right.
+    Hurt { much: f32, side: f32 },
+    /// One's own heart beats, so loud, 0 to 1.
+    Heart { loud: f32 },
     /// Sent about ten times a second.
     Hud {
         mode: &'static str,
@@ -266,14 +312,14 @@ pub enum ToUi {
     /// `way` points to it from the player's head, in the world.
     Sound { what: &'static str, gain: f32, way: [f32; 3] },
     /// A foot of the player comes down on something, `step_sand`, or scrapes along it, `slide_sand`: `speed` in metres a second, `wet` 0..1.
-    Foot { what: &'static str, gain: f32, way: [f32; 3], speed: f32, landed: bool, wet: f32 },
+    Foot { what: &'static str, gain: f32, way: [f32; 3], speed: f32, landed: bool, wet: f32, part: Part },
     /// What the air is full of here, each 0..1. Sent twenty times a second.
     /// `facing` is the way the player looks; `sea_wide` how far round them the surf is, 0..1,
     /// and `brook_wide` the same of running water. `fall` is water that comes down.
     /// The next `wave` has its crest at the nearest shore in `wave_due` seconds; 1 is an ordinary one. `gale`: how rough the sea is.
     Air { facing: [f32; 3], sea: f32, sea_way: [f32; 3], sea_wide: f32, fall: f32, fall_way: [f32; 3], brook: f32, brook_way: [f32; 3], brook_wide: f32, fire: f32, fire_way: [f32; 3], pan: f32, wind: f32, grass: f32, crickets: f32, indoors: f32, rain: f32, roof: f32, wave_due: f32, wave: f32, gale: f32 },
     /// A lasting sound of one place, twenty times a second while it is to be heard, and once with `gain` 0 when it is not
-    /// any more: `forge`, `hull`, `lab`, `portal`, `coals`. `hollow` is no sound: it says how much rock answers all others.
+    /// any more: `forge`, `hull`, `lab`, `portal`, `coals`, `crystal`. `hollow` is no sound: it says how much rock answers all others.
     Hum { what: &'static str, gain: f32, way: [f32; 3] },
     /// The ears are `deep` metres under the water that is drawn, waves and all; above it 0. Said as they go in and come out, and ten times
     /// a second while they are in. `pull`: one's arms just began to pull so hard; `swims`: one swims there and sits in no ship.
@@ -282,6 +328,10 @@ pub enum ToUi {
     Splash { strength: f32, off: [f32; 3] },
     /// Something struck something. `off` points from the ear to it; `old` is how the sounds of before are asked for it.
     Knock { stone: bool, mass: f32, force: f32, off: [f32; 3], old: (&'static str, f32, [f32; 3]) },
+    /// A loose thing is struck, dragged or rolls, in every picture while it does: `world/rubs.rs`.
+    Touch(crate::rings::Touch),
+    /// A piece of something broken lands: `world/broken.rs`.
+    Shard(crate::rings::Shard),
     /// How fast the tip of what one holds goes through the air, against its fastest, in every picture while it moves and once with 0;
     /// `weight`: 0 a sword, 0.5 an axe, 1 a hammer.
     Swing { fast: f32, weight: f32 },
@@ -292,6 +342,8 @@ pub enum ToUi {
     /// Something sounded once at a place: a door, a timber, a drop. `loud` is how loud close by, `off` points from the ear to it;
     /// `old` is how loud and from where the sounds of before are asked for it.
     Happens { what: &'static str, loud: f32, off: [f32; 3], old: (f32, [f32; 3]) },
+    /// Lightning, this very moment: `crate::bolt` with that seed, its two ends in metres from the ear. Its thunder comes when it comes.
+    Thunder { seed: u32, top: [f32; 3], foot: [f32; 3] },
     /// One of the islanders (0 Mara, 1 the sailor, 2 the old man) is heard, without words; `off` metres from the ear. The same `seed` moves their mouth.
     Utters { who: usize, says: crate::voice::Says, much: f32, seed: u32, off: [f32; 3] },
     /// Something of the bench's that needs telling more than how hard. What comes into the hand or goes, `hold_sword` and its like: how firmly,
@@ -313,10 +365,12 @@ pub enum ToUi {
     Engine { power: f32, burn: f32, speed: f32, high: f32, near: f32, way: [f32; 3], aboard: bool, inside: bool, boost: bool, louder: f32, deep: f32, throttle: f32, roll: f32, under: bool },
     /// A `seat` within reach, `seated`, or none.
     Seat { state: Option<&'static str> },
-    /// A door within reach that is `shut` or `open`, or none.
+    /// A door within reach that is `shut` or `open`, the lever of the robots (`robots_rest`, `robots_fight`), or none.
     Door { state: Option<&'static str> },
     /// A lamp one looks at within reach, `lit` or `out`, or none; the great light is `beaming` or `dark`.
     Lamp { state: Option<&'static str> },
+    /// The course was run faster than ever: to be remembered.
+    CourseBest { secs: f32 },
     /// Which lamps the player has put out or lit, by name: to be remembered.
     Lamps { set: std::collections::BTreeMap<String, bool> },
     /// `dark` round whoever has not yet switched on the lamp they wear, or none.
@@ -349,5 +403,18 @@ pub struct MessagesPlugin;
 impl Plugin for MessagesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ToGame>().add_message::<ToUi>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_is_heel_then_toes_or_toes_then_heel() {
+        assert_eq!([Part::next(false, None), Part::next(true, Some(false))], [Part::Heel, Part::Toe]);
+        assert_eq!([Part::next(true, None), Part::next(false, Some(true))], [Part::Ball, Part::Settle]);
+        // The heel twice: a new step whose toes never came.
+        assert!(Part::next(false, Some(false)).first() && Part::next(true, Some(true)).first());
     }
 }
