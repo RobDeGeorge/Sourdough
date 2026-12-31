@@ -35,11 +35,15 @@ struct Lumps([Vec4; NEAR]);
 #[derive(Resource, Default)]
 pub struct Soles(pub Vec<Vec4>);
 
+/// The same for the iron feet of a robot that is out of its bay: `robots/walk.rs`.
+#[derive(Resource, Default)]
+pub struct Treads(pub Vec<Vec4>);
+
 pub struct ContactPlugin;
 
 impl Plugin for ContactPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Lumps>().init_resource::<Soles>().add_plugins(ExtractResourcePlugin::<Lumps>::default()).add_systems(Update, touch.run_if(in_state(AppState::Playing)));
+        app.init_resource::<Lumps>().init_resource::<Soles>().init_resource::<Treads>().add_plugins(ExtractResourcePlugin::<Lumps>::default()).add_systems(Update, touch.run_if(in_state(AppState::Playing)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, write.in_set(RenderSystems::PrepareResources).run_if(resource_exists::<Lumps>));
         }
@@ -49,7 +53,7 @@ impl Plugin for ContactPlugin {
 fn touch(
     eye: Single<&Transform, With<PlayerCamera>>,
     things: Query<(&Transform, &Loose), (With<RigidBody>, Without<Boat>)>,
-    (crabs, soles): (Res<Whereabouts>, Res<Soles>),
+    (crabs, soles, treads): (Res<Whereabouts>, Res<Soles>, Res<Treads>),
     mut lumps: ResMut<Lumps>,
 ) {
     let mut found: Vec<(f32, Vec4)> = things
@@ -71,7 +75,7 @@ fn touch(
         (crab.truncate() + Vec3::Y * 0.022 * crab.w).extend(0.034 * crab.w * much)
     });
     let mut now = [Vec4::ZERO; NEAR];
-    for (slot, lump) in now.iter_mut().zip(found.into_iter().map(|f| f.1).chain(soles.0.iter().copied()).chain(near)) {
+    for (slot, lump) in now.iter_mut().zip(found.into_iter().map(|f| f.1).chain(soles.0.iter().copied()).chain(treads.0.iter().copied()).chain(near)) {
         *slot = lump;
     }
     // Half a centimetre is not to be seen.

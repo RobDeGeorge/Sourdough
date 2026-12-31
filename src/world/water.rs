@@ -37,6 +37,7 @@ struct Ocean {
     shallow: Vec4,
     /// The colour, then how high the tide stands.
     foam: Vec4,
+    /// Towards the moon that is not lighting the world, and how bright it is; below 0 it is lightning, for as long as that lasts.
     other: Vec4,
     /// The ship's lamp: where, and how strong; which way, and how wide; its colour.
     beam: Vec4,
@@ -95,6 +96,11 @@ impl OceanMaterial {
     /// The moon that is not lighting the world makes a road too.
     pub fn set_other(&mut self, moon: Vec4) {
         self.ocean.other = moon;
+    }
+
+    /// Lightning that way, 0 to 1. It has the other moon's place for that moment: `set_other` gives it back.
+    pub fn set_flash(&mut self, way: Vec3, bright: f32) {
+        self.ocean.other = way.extend(-bright);
     }
 
     /// The ship's lamp on the water; all zero when it is out.
