@@ -117,6 +117,7 @@ mod kept {
             "world/see_through.rs",
             "world/shots.rs",
             "world/small.rs",
+            "world/spells.rs",
             "world/tiles/brush.rs",
             "world/tiles/lifted.rs",
             "world/werewolf.rs",
