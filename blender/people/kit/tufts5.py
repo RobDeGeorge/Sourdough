@@ -76,7 +76,7 @@ def main(suit, marks, out, png, style="short"):
         """Lay strips from their roots along way(x, n, t), at height(t) over the skin. early > 1: shorter steps at the root, or a long straight one cuts through the round of the skull."""
         # from further off: COARSE times fewer locks, wider for it and with fewer bends, from the same roots and ways
         few_ = float(os.environ.get("COARSE", 1)); some = np.ones(len(p), bool)
-        if few_ > 1: some = np.random.default_rng(len(p)).random(len(p)) < 1 / few_; wide = wide * few_ ** .80; parts = max(1 if parts == 1 else 2, round(parts * (.6 if few_ < 3 else .4)))
+        if few_ > 1: some = np.random.default_rng(len(p)).random(len(p)) < 1 / few_; wide = wide * few_ ** .80; parts = max(1 if parts == 1 else 2, round(parts * ((.8 if style == "long" else .6) if few_ < 3 else .4)))
         m = len(p); x = p - n * .0008; line = [x]; ns = [n]; clear = some.copy(); bent = np.zeros(m); on = near[surface(p)[2]]; roll = rng.normal(0, .30, m)
         for s in range(1, parts + 1):
             t = (s / parts) ** early; step = t - ((s - 1) / parts) ** early; w = way(x, n, t); into = (w * n).sum(1, keepdims=True); w = unit(w - n * (np.minimum(into, 0) if hang else into)); y = x + w * (long * step)[:, None]; n2, over, at = surface(y); clear &= ears | ~ear[at]; want = height(t); push = want - over; clear &= (not ears) | (push < .0055) | (y[:, 1] > 1.655) | free; y = y + n2 * ((np.maximum(push, 0) if hang else push) * lies)[:, None]; clear &= (not ears) | (np.abs(y[:, 0]) < (.108 if free else .099)); line.append(y); x, n = y, n2; ns.append(n2)
@@ -88,7 +88,10 @@ def main(suit, marks, out, png, style="short"):
         uv = np.zeros((m, parts + 1, 2, 2)); uv[..., 0] = u[:, None]; uv[..., 1] = ((row + .008 + .984 * tt) / 2)[None, :, None]; nn = unit((unit(O * (1., .15, 1.) + (0, .22, 0)) if hang == 2 else O) + .35 * unit(L - head))[:, :, None].repeat(2, 2); c = np.broadcast_to((dark[:, None] * (root + (1 - root) * smooth(0, .75, tt)))[:, :, None], V.shape[:3])
         base = np.arange(m * (parts + 1) * 2).reshape(m, parts + 1, 2); q = np.stack([base[:, :-1, 0], base[:, :-1, 1], base[:, 1:, 1], base[:, 1:, 0]], -1)[clear].reshape(-1, 4); hung.append(np.repeat(on, (parts + 1) * 2)); strips.append((V.reshape(-1, 3), nn.reshape(-1, 3), uv.reshape(-1, 2), c.reshape(-1)[:, None] * np.array(tint), np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]]), G[:, :, None].repeat(2, 2).reshape(-1, 3)))
         return int(clear.sum())
-    count = {}
+    class Count(dict):
+        """How many triangles each piece has. A name goes to all that was laid since the last one, or ONLY= would keep half a beard."""
+        def __setitem__(self, name, many): super().__setitem__(name, many); laid.extend([name] * (len(strips) - len(laid)))
+    laid = []; count = Count()
     lipped = lambda p, n: ((np.abs(p[:, 0]) < .030) & (p[:, 1] > 1.545) & (p[:, 2] < -.07)) * 1.   # the upper lip
     if style == "full":
         lipped = lambda p, n: ((np.abs(p[:, 0]) < .032) & (p[:, 1] > 1.534) & (p[:, 2] < -.068)) * 1.
@@ -229,7 +232,7 @@ def main(suit, marks, out, png, style="short"):
         p, n, q = roots(0, dict(short=190, full=620, curls=150).get(style, 260), (.0008 if style == "full" else .0019) if style != "tied" else .00135, lambda p, n: (p[:, 2] < -.05) * (.40 + .60 * smooth(.012, .028, np.abs(p[:, 0])))); m = len(p); mess = unit(rng.normal(0, 1, (m, 3))) * (.22 if style in ("short", "full") else .12); inner = smooth(.026, .013, np.abs(p[:, 0]))   # by the nose they stand up
         count["brows"] = grow(p, n, lambda x, nn, t: np.c_[np.sign(x[:, 0]) * (1 - .55 * inner), .40 + .7 * inner - 16 * (np.abs(x[:, 0]) - .018).clip(0), np.zeros(len(x))] + mess, rng.uniform(.0065, .0100, m) * (1.25 if style in ("short", "full") else 1.), rng.uniform(.0036, .0050, m) * (.80 if style == "full" else 1. if style != "tied" else .34 + .16 * smooth(.2, .8, q)), 2, lambda t: (.0008 if style not in ("short", "full") else .0020) * t + .0002, 1, rng.uniform(.8, 1., m) * (.55 if style == "full" else 1. if style != "tied" else .85), only=7) * 4
     if os.environ.get("ONLY"):   # the pieces of the count, in the order they were laid
-        want = [i for i, name in enumerate(k for k, many in count.items() if many) if name in os.environ["ONLY"].split(",")]; print("pieces", list(count), "kept", want); strips, hung = [strips[i] for i in want], [hung[i] for i in want]
+        want = [i for i, name in enumerate(laid) if name in os.environ["ONLY"].split(",")]; print("pieces", list(count), "kept", want); strips, hung = [strips[i] for i in want], [hung[i] for i in want]
     V, NN, UV, C, T, W_, at = [], [], [], [], [], [], 0
     for v, nn, uv, c, t, *way_ in strips: W_.append(way_[0] if way_ else np.tile((0., -1., 0.), (len(v), 1))); V.append(v); NN.append(nn); UV.append(uv); C.append(c); T.append(t + at); at += len(v)
     # what throws the shadow: the skin under all of it, lifted to the middle of the hair, in few large triangles
