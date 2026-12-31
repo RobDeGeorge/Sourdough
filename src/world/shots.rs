@@ -84,7 +84,7 @@ const DEEP: f32 = 0.28;
 /// Seconds in which it melts away at the end.
 const MELTS: f32 = 2.5;
 /// So wide is the frost round it, in metres.
-const FROST: f32 = 0.24;
+const FROSTED: f32 = 0.24;
 
 /// So many bodies round a burst feel it as a blow.
 const NEAREST: usize = 5;
@@ -444,7 +444,7 @@ fn stick(mut commands: Commands, kit: Option<Res<Kit>>, mut new: MessageReader<S
         let spike = spike.id();
         // Flat on what was struck, a hair above it.
         let lies = it.at.transform_point(Vec3::Y * enters(1.0)) + it.out * 0.006;
-        let lies = Transform::from_translation(lies).with_rotation(Quat::from_rotation_arc(Vec3::Z, it.out.normalize_or(Vec3::Y))).with_scale(Vec3::splat(FROST));
+        let lies = Transform::from_translation(lies).with_rotation(Quat::from_rotation_arc(Vec3::Z, it.out.normalize_or(Vec3::Y))).with_scale(Vec3::splat(FROSTED));
         let lies = if still { lies } else { GlobalTransform::from(lies).reparented_to(place) };
         let mut frost = commands.spawn(((InArea, Layer::Things), Name::new("Ice_Frost"), Frost(it.stays + 1.0), Mesh3d(kit.sheet.clone()), MeshMaterial3d(kit.frost.clone()), NotShadowCaster, lies));
         if !still {
@@ -486,7 +486,7 @@ fn thaw(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut Fr
         if left.0 <= 0.0 {
             commands.entity(one).try_despawn();
         } else if left.0 < MELTS {
-            at.scale = Vec3::splat(FROST * (left.0 / MELTS).sqrt());
+            at.scale = Vec3::splat(FROSTED * (left.0 / MELTS).sqrt());
         }
     }
 }
