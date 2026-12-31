@@ -93,6 +93,13 @@ where
     M::Data: PartialEq + Eq + Hash + Clone,
 {
     fn build(&self, app: &mut App) {
+        if trial::left_out(std::any::type_name::<M>()) {
+            // Its paints can still be mixed, but nothing wears them, and the engine never hears of the kind.
+            app.init_asset::<M>().add_observer(|on: On<Add<MeshMaterial3d<M>>>, mut commands: Commands| {
+                commands.entity(on.entity).try_remove::<(Mesh3d, MeshMaterial3d<M>)>();
+            });
+            return;
+        }
         app.add_plugins(MaterialPlugin::<M>::default());
         try_all_of::<M>(app);
     }
@@ -105,6 +112,52 @@ where
     app.add_systems(PostUpdate, try_out::<M>.run_if(|unseen: Option<Res<Unseen>>, switches: Option<Res<Switches>>| unseen.is_some_and(|u| u.0) && switches.is_some_and(|switches| switches.on("all_programs"))));
 }
 
+/// TRIAL ONLY, never for a draft: what one kind of paint costs, by the same program started in four ways.
+/// `MINDTIDE_KINDS`: nothing, all as it is; "A" without the three newest; "B" without all that are rare; "C" all, and twelve
+/// more that nothing wears. C draws the same picture, so what it costs more is the price of twelve kinds and of nothing else.
+mod trial {
+    use bevy::prelude::*;
+    use bevy::render::render_resource::AsBindGroup;
+
+    const NEWEST: [&str; 3] = ["StoneMaterial", "DoorMaterial", "Ice"];
+    const RARE: [&str; 10] =
+        ["BeamMaterial", "JellyMaterial", "MirrorMaterial", "PortalMaterial", "JetMaterial", "ShineMaterial", "FishMaterial", "RainMaterial", "DryMaterial", "Flesh"];
+
+    fn way() -> String {
+        std::env::var("MINDTIDE_KINDS").unwrap_or_default()
+    }
+
+    pub fn left_out(name: &str) -> bool {
+        let name = name.rsplit("::").next().unwrap_or(name);
+        let out = match way().as_str() {
+            "A" => NEWEST.contains(&name),
+            "B" => NEWEST.contains(&name) || RARE.contains(&name),
+            _ => false,
+        };
+        info!("kinds: {name} {}", if out { "LEFT OUT" } else { "in" });
+        out
+    }
+
+    macro_rules! empty {
+        ($($name:ident)*) => {
+            $(
+                #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+                struct $name {
+                    #[uniform(0)]
+                    nothing: Vec4,
+                }
+                impl Material for $name {}
+            )*
+            pub fn more(app: &mut App) {
+                if way() == "C" {
+                    $(app.add_plugins(super::PaintPlugin::<$name>::default());)*
+                }
+            }
+        };
+    }
+    empty!(Empty1 Empty2 Empty3 Empty4 Empty5 Empty6 Empty7 Empty8 Empty9 Empty10 Empty11 Empty12);
+}
+
 pub struct ReadyPlugin;
 
 impl Plugin for ReadyPlugin {
@@ -113,6 +166,7 @@ impl Plugin for ReadyPlugin {
         // Where nobody waits before a loader there is nothing to make ready for: a walk, a measurement.
         app.insert_resource(Unseen(!crate::ui::unattended())).insert_resource(shapes.clone()).init_resource::<Untried>();
         try_all_of::<StandardMaterial>(app);
+        trial::more(app);
         app.add_systems(OnEnter(AppState::Building), |mut unseen: ResMut<Unseen>| unseen.0 = !crate::ui::unattended())
             .add_systems(Last, clear_away.run_if(resource_changed::<Unseen>));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
