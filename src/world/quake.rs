@@ -160,6 +160,19 @@ fn columns() -> Vec<Vec<Vec<Vec3>>> {
         .collect()
 }
 
+/// What one bumps into of a slab so wide and so high.
+pub fn slab(size: Vec3) -> Collider {
+    let hulls = columns().iter().filter_map(|c| Collider::convex_hull(&c.iter().flatten().map(|p| *p * size).collect::<Vec<_>>())).map(|c| (Vec3::ZERO, Quat::IDENTITY, c)).collect::<Vec<_>>();
+    Collider::compound(hulls)
+}
+
+/// How large it is, for so strong a spell: as deep as it is wide counts, for its depth is a part of that.
+pub fn large(much: f32) -> Vec3 {
+    let grown = much - 1.0;
+    let wide = 1.7 + 1.1 * grown;
+    Vec3::new(wide, 1.15 + 0.40 * grown, wide)
+}
+
 /// A clod of earth, one across.
 fn clod() -> Vec<Tri> {
     let rings = [ring(-0.35, 0.28, 5), ring(-0.05, 0.5, 5), ring(0.30, 0.30, 5)];
@@ -437,8 +450,7 @@ fn rise(
         }
         let far = around.space.cast_ray(quake.eye, quake.look, 9.0, true, &SpatialQueryFilter::from_excluded_entities([me])).map_or(NEAR + 1.0, |h| (h.distance * look.with_y(0.0).length()).clamp(NEAR, FAR));
         let there = quake.feet + way * far + Vec3::Y * 1.6;
-        let grown = quake.much - 1.0;
-        let (wide, high) = (1.7 + 1.1 * grown, 1.15 + 0.40 * grown);
+        let Vec3 { x: wide, y: high, .. } = large(quake.much);
         let (at, earth) = match around.ground(there, 4.0) {
             Ok(found) if !around.walled(quake.feet + Vec3::Y * 0.9, found.0 + Vec3::Y * 0.9) => found,
             Ok((at, _)) | Err(at) => {
@@ -450,12 +462,11 @@ fn rise(
         // On a slope it stands as low as its lower end.
         let low = [-0.4, 0.4].into_iter().filter_map(|k| around.ground(at + side * wide * k + Vec3::Y * 0.9, 1.8).ok()).map(|g| g.0.y).fold(at.y, f32::min);
         let stands = Transform::from_translation(at.with_y(low)).with_rotation(Quat::from_mat3(&Mat3::from_cols(side, Vec3::Y, side.cross(Vec3::Y)))).with_scale(Vec3::new(wide, high + (at.y - low) * 0.5, wide));
-        let shapes = columns().iter().filter_map(|c| Collider::convex_hull(&c.iter().flatten().map(|p| *p * stands.scale).collect::<Vec<_>>())).map(|c| (Vec3::ZERO, Quat::IDENTITY, c)).collect::<Vec<_>>();
         let mut slabs: Vec<Mut<Risen>> = risen.iter_mut().filter(|r| r.slab && !r.sinks_now()).collect();
         slabs.sort_by(|a, b| b.t.total_cmp(&a.t));
         let over = (slabs.len() + 1).saturating_sub(SLABS);
         slabs.into_iter().take(over).for_each(|mut old| old.t = old.rises + old.stays);
-        let solid = commands.spawn(((InArea, Layer::Things), Solid, Name::new("Earth_Slab"), RigidBody::Static, Collider::compound(shapes), stands.with_scale(Vec3::ONE))).id();
+        let solid = commands.spawn(((InArea, Layer::Things), Solid, Name::new("Earth_Slab"), RigidBody::Static, slab(stands.scale), stands.with_scale(Vec3::ONE))).id();
         let times = (0.22, feel.get("spells.earth_wall", 10.0), 1.3);
         show(&mut commands, &rocks, rocks.slabs[earth as usize].clone(), stands, Vec3::Y, times, Some(solid), true);
         hits(&mut commands, at, wide * 0.5, way, 0.8, &mut default());

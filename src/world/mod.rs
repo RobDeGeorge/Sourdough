@@ -155,7 +155,7 @@ pub mod placing;
 pub mod through;
 pub mod tiles;
 mod timber;
-mod quake;
+pub mod quake;
 mod rain;
 pub mod tune;
 pub mod weather;
