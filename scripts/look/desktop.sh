@@ -125,7 +125,7 @@ if [ "${1:-}" = more ]; then
   key b 5; sleep 1.5; xdotool mousemove 411 268; sleep 0.3; shot 34-over-picture; xdotool click 1; shot 35-picture 2
   key Escape; shot 36-back-on-notes 1; xdotool mousemove 324 268; sleep 0.3; xdotool click 1; shot 37-went-there 1.5
   key c; shot 38-bookmark 1; tail -n 3 "$OUT/server.log"
-  key Tab; xdotool keydown space; sleep 1; xdotool keyup space; shot 39-flying; key Tab
+  key Caps_Lock; xdotool keydown space; sleep 1; xdotool keyup space; shot 39-flying; key Caps_Lock
   xdotool windowfocus "$(xdotool search --maxdepth 0 '' | head -1)"; shot 40-focus-lost 1; xdotool windowfocus "$W"; key Escape
   key F10; wait $GAME_IS; echo "F10: $?"; kill $SERVED
   # A new version, from a server that knows nothing else.
