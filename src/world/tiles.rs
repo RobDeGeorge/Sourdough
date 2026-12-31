@@ -996,7 +996,9 @@ fn plant((origin, further, state, graphics): (Res<Origin>, Res<Further>, Option<
     // Too much of it: what lies furthest behind goes for good, one square a picture, and the rest to the card before its time.
     let mut crowd: Vec<Square> = vec![];
     if waiting.crowded() {
-        crowd.extend(meadows.iter().filter(|(s, m)| m.waits() && m.enough(first(s), *further)).map(|(s, _)| *s));
+        // All that is not handed over anyway: also what lies a little too far off, or whose ground is not drawn finely enough.
+        let called: HashSet<Square> = near.iter().copied().collect();
+        crowd.extend(meadows.iter().filter(|(s, m)| m.waits() && !called.contains(*s)).map(|(s, _)| *s));
         crowd.sort_by(|a, b| first(a).total_cmp(&first(b)));
         if let Some(behind) = crowd.iter().rposition(|s| goes(away(s), soon(s)) == Goes::ForGood)
             && let Some(meadow) = meadows.get_mut(&crowd.remove(behind))

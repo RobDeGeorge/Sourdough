@@ -10,8 +10,10 @@ use std::time::Instant;
 const MB: usize = 1 << 20;
 /// Bytes of one sort of thing, grass or trees, that may wait.
 pub(super) const CEILING: usize = 300 * MB;
-/// What one that is being made is taken to need, until there was a larger one.
-const FIRST_GUESS: usize = 24 * MB;
+/// What one that is being made is taken to need: a square of thick meadow until the first is done, then the largest so far,
+/// and never less than a usual one, for the first may lie on the beach.
+const FIRST_GUESS: usize = 48 * MB;
+const USUAL: usize = 26 * MB;
 /// Seconds from one line in the journal to the next.
 const TOLD_EVERY: f32 = 10.0;
 
@@ -37,9 +39,11 @@ impl Waiting {
         self.most = self.most.max(held);
     }
 
-    /// Whether another may be begun: there is room for it beside all that waits or is on its way. One alone always may.
+    /// Whether another may be begun: there is room for it beside all that waits or is on its way. One alone always may,
+    /// however large, or it would wait for ever.
     pub fn room(&self) -> bool {
-        self.held == 0 && self.coming == 0 || self.held + (self.coming + 1) * self.largest.max(FIRST_GUESS) <= CEILING
+        let each = if self.largest == 0 { FIRST_GUESS } else { self.largest.max(USUAL) };
+        self.coming == 0 && !self.crowded() || self.held + (self.coming + 1) * each <= CEILING
     }
 
     /// Whether some of it has to go.
@@ -82,7 +86,7 @@ mod tests {
     use std::collections::HashMap;
 
     /// A minute straight on at 220 km/h over squares of 32 m, with sixteen threads and the longest view. A square's long
-    /// blades are wanted from 169 m, its turf, nearly all of its bytes, from 106: the numbers of `plant` at `Further(2.5)`.
+    /// blades are wanted from 121 m, its turf, nearly all of its bytes, from 96, and none beyond 119: the numbers of `plant` at `Further(2.5)`.
     fn fly(ends: bool) -> (usize, usize, f32) {
         #[derive(Default)]
         struct Field { done_at: Option<f32>, left: usize, long: bool, gone: bool, finished: bool }
@@ -96,7 +100,7 @@ mod tests {
             let ahead = at + Vec2::new(64.0, 0.0);
             let far = |s: &IVec2, from: Vec2| (from - (s.as_vec2() + 0.5) * 32.0).length();
             let first = |s: &IVec2| far(s, at).min(far(s, ahead));
-            fields.retain(|s, _| first(s) < 201.0);
+            fields.retain(|s, _| first(s) < 119.0 * 1.3);
             for f in fields.values_mut() {
                 if f.done_at.is_some_and(|t| t <= time) {
                     let size = 26 * MB;
@@ -105,14 +109,14 @@ mod tests {
                 }
             }
             let here = (at / 32.0).floor().as_ivec2();
-            let mut near: Vec<IVec2> = (-9..=9).flat_map(|x| (-9..=9).map(move |y| here + IVec2::new(x, y))).filter(|s| first(s) < 155.0).collect();
+            let mut near: Vec<IVec2> = (-7..=7).flat_map(|x| (-7..=7).map(move |y| here + IVec2::new(x, y))).filter(|s| first(s) < 119.0).collect();
             near.sort_by(|a, b| first(a).total_cmp(&first(b)));
             let coming = fields.values().filter(|f| f.done_at.is_some()).count();
             waiting.count(fields.values().map(|f| f.left).sum(), coming);
             most = most.max(waiting.held);
             let mut portion = 160_000 * 28;
             if ends && waiting.crowded() {
-                let turned = fields.iter().filter(|(s, f)| f.left > 0 && first(s) > 106.0 && goes(far(s, at), far(s, ahead)) == Goes::ForGood).max_by(|a, b| first(a.0).total_cmp(&first(b.0))).map(|(s, _)| *s);
+                let turned = fields.iter().filter(|(s, f)| f.left > 0 && first(s) > 96.0 && goes(far(s, at), far(s, ahead)) == Goes::ForGood).max_by(|a, b| first(a.0).total_cmp(&first(b.0))).map(|(s, _)| *s);
                 if let Some(f) = turned.and_then(|s| fields.get_mut(&s)) {
                     waiting.held -= std::mem::take(&mut f.left);
                     f.gone = true;
@@ -120,7 +124,7 @@ mod tests {
             }
             for s in &near {
                 let f = fields.entry(*s).or_default();
-                if f.gone && first(s) < 106.0 {
+                if f.gone && first(s) < 96.0 {
                     *f = Field::default();
                 }
                 if f.done_at.is_none() && f.left == 0 && !f.finished && !f.gone && waiting.coming < 6 * threads && (!ends || waiting.room()) {
@@ -130,7 +134,7 @@ mod tests {
                     waiting.coming += 1;
                 }
                 f.long |= f.left > 0;
-                if f.left > 0 && (first(s) < 106.0 || ends && waiting.crowded()) {
+                if f.left > 0 && (first(s) < 96.0 || ends && waiting.crowded()) {
                     let part = f.left.min(portion);
                     portion -= part;
                     waiting.held -= part;
@@ -140,7 +144,7 @@ mod tests {
                     }
                 }
                 if time > 5.0 && !f.long && !f.gone {
-                    late = late.max(155.0 - first(s));
+                    late = late.max(119.0 - first(s));
                 }
             }
         }
