@@ -108,6 +108,7 @@
   "sound_bench": { "on": true, "reload": false, "what": "sounds made on the owner's sound bench: the anvil, the smith's bellows and coals, the air round sword, axe and hammer, and the ship's engines with their push; off, as before" },
   "islanders_voices": { "on": false, "reload": false, "what": "Mara, the sailor and the old man greet, start, grumble and breathe hard, without words, and their mouths move with it; off, silent. Waits for the owner's word" },
   "sound_guns": { "on": true, "reload": false, "what": "portal gun, open portals and laser rifle sound of the ship's family, made on the owner's sound bench; needs sound_bench; off, as before" },
+  "ears_under_water": { "on": true, "reload": false, "what": "with the ears under water all that sounds above is dull and quiet, and one hears oneself: a low rumble, strokes, bubbles, a gulp going in and water running from the ears" },
   "real_space": { "on": true, "reload": false, "what": "sound in the real place: echoes off the walls that are there, dull round corners, far things late, a tail as long as the room makes it" },
   "sound_see": { "on": true, "reload": false, "what": "the console can show how sound spreads: sound see, sound clap, sound room; costs nothing until asked for" },
   "crisp": { "on": false, "reload": false, "what": "when the world is drawn with fewer points than the window has (graphics, sharpness 75% or 85%), its edges are sharpened again" },
