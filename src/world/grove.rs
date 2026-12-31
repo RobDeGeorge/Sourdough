@@ -446,6 +446,9 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 let dug = (material == "Bark" && level < 2 && switches.on("roots_follow")).then(|| meshes.get(&handle).and_then(roots::dug_out)).flatten();
                 digging += since.elapsed();
                 let handle = dug.map_or(handle, |dug| meshes.add(dug));
+                if level >= 2 && meshes.get(&handle).is_some_and(bark_among_leaves) && let Some(mut far) = meshes.get_mut(&handle) {
+                    far.remove_attribute(Mesh::ATTRIBUTE_UV_0);
+                }
                 let Some(mesh) = meshes.get(&handle) else { return };
                 let paint = paints
                     .entry(material.to_string())
@@ -501,6 +504,13 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
     }
     info!("the roots of all shapes raised in {:.0} ms", digging.as_secs_f32() * 1000.0);
     growing.models = Arc::new(all);
+}
+
+/// From afar a trunk is in the mesh of the leaves, and in some kinds it still says where on the bark each point is: metres
+/// around and up. The paint of leaves takes that for the petals of a flower, and the redwoods stood there nearly black (31
+/// December). Without it they are painted as in a heap, which never had it.
+fn bark_among_leaves(mesh: &Mesh) -> bool {
+    matches!(mesh.attribute(Mesh::ATTRIBUTE_UV_0), Some(VertexAttributeValues::Float32x2(uv)) if uv.iter().any(|uv| uv[0] < 18.0 && uv[1] > 1.9))
 }
 
 impl Plain {
@@ -1202,6 +1212,16 @@ mod tests {
     use super::*;
 
     /// The programs for both ways to draw a tree are asked for while nobody sees it, once for each paint and shape.
+    #[test]
+    fn a_trunk_among_leaves_is_told_from_leaves() {
+        let with = |uv: Vec<[f32; 2]>| Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default()).with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+        // A redwood's trunk goes up to 45 m; needles on cards lie beyond 18; a birch says nothing at all.
+        assert!(bark_among_leaves(&with(vec![[0.0, -1.3], [4.0, 45.0]])));
+        assert!(!bark_among_leaves(&with(vec![[20.0, 0.5], [120.0, 2.5]])));
+        assert!(!bark_among_leaves(&with(vec![[0.0, 0.0]; 3])));
+        assert!(!bark_among_leaves(&Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())));
+    }
+
     #[test]
     fn all_paints_are_tried_behind_the_curtain_and_gone_when_it_opens() {
         let (painted, meshes) = (Assets::<Painted>::default(), Assets::<Mesh>::default());
