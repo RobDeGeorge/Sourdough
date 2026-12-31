@@ -59,6 +59,8 @@ enum Pick {
     Look,
     Build,
     Head,
+    /// Another face, mixed into it.
+    With,
     Skin,
     Eyes,
     Cut,
@@ -75,6 +77,8 @@ enum Slide {
     /// `folk::SKIN`, by its place there.
     Skin(usize),
     Worn(Wears),
+    /// How much of `Pick::With`.
+    Mix,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -120,7 +124,7 @@ fn rows(group: usize) -> Vec<Row> {
     let clothes = FACE.len() + 4;
     match group {
         0 => vec![Row::Pick("People", Pick::Who), Row::Pick("Start from", Pick::Look), Row::Slide("Man / woman", Slide::Kit("figure", true)), Row::Slide("Age", Slide::Kit("age", false)), Row::Pick("Body", Pick::Build), Row::Slide("Height", Slide::Kit("height", true)), Row::Pick("Skin", Pick::Skin), Row::Pick("Hair", Pick::Cut)],
-        1 => [Row::Pick("Face", Pick::Head)].into_iter().chain(FACE[0].sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, false)))).collect(),
+        1 => [Row::Pick("Face", Pick::Head), Row::Pick("Mixed with", Pick::With), Row::Slide("How much", Slide::Mix)].into_iter().chain(FACE[0].sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, false)))).collect(),
         i if i <= FACE.len() => FACE[i - 1].sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, false))).collect(),
         i if i == clothes => [("Top", Wears::Top), ("Pants", Wears::Legs), ("Boots", Wears::Feet)].iter().flat_map(|(says, w)| [Row::Pick(says, Pick::Is(*w)), Row::Pick("  Color", Pick::Dye(*w)), Row::Slide("  Wear", Slide::Worn(*w))]).chain([Row::Pick("Hands", Pick::Is(Wears::Hands))]).collect(),
         i if i == clothes - 1 => [Row::Pick("Type", Pick::Build)].into_iter().chain(BODY.sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, true)))).collect(),
@@ -171,7 +175,7 @@ impl Pick {
             Pick::Who => Offer::People,
             Pick::Look => Offer::Looks,
             Pick::Build => Offer::Builds,
-            Pick::Head => Offer::Heads,
+            Pick::Head | Pick::With => Offer::Heads,
             Pick::Skin => Offer::Tones(&TONES),
             Pick::Eyes => Offer::Tones(&EYES),
             Pick::Hair => Offer::Tones(&MANES),
@@ -207,6 +211,8 @@ impl Pick {
             Pick::Look => looks().iter().position(|l| Person { name: who.name.clone(), ..l.clone() } == *who),
             Pick::Build => BUILDS.iter().position(|(_, to)| BUILT.iter().zip(to).all(|(name, v)| who.body.get(*name).copied().unwrap_or(0.0) == *v)),
             Pick::Head => HEADS.iter().position(|h| h.id == who.from),
+            // One's own face: nobody is mixed in.
+            Pick::With => HEADS.iter().position(|h| h.id == if who.mix > 0.0 && !who.with.is_empty() { &who.with } else { &who.from }),
             Pick::Eyes => EYES.iter().position(|t| Some(*t) == who.eyes),
             Pick::Skin => TONES.iter().position(|t| *t == who.skin),
             Pick::Hair => MANES.iter().position(|t| *t == who.hair),
@@ -237,7 +243,17 @@ impl Pick {
                 *who = Person { name, ..looks()[i].clone() };
             }
             Pick::Build => BUILT.iter().zip(BUILDS[i].1).for_each(|(name, v)| Slide::Kit(name, true).put(who, v)),
-            Pick::Head => who.from = HEADS[i].id.into(),
+            Pick::Head => {
+                who.from = HEADS[i].id.into();
+                if who.with == who.from {
+                    (who.with, who.mix) = (String::new(), 0.0);
+                }
+            }
+            Pick::With if HEADS[i].id == who.from => (who.with, who.mix) = (String::new(), 0.0),
+            Pick::With => {
+                who.with = HEADS[i].id.into();
+                who.mix = if who.mix > 0.0 { who.mix } else { 0.5 };
+            }
             Pick::Skin => who.skin = TONES[i],
             Pick::Eyes => who.eyes = Some(EYES[i]),
             Pick::Hair => who.hair = MANES[i],
@@ -260,7 +276,7 @@ impl Pick {
 
 impl Slide {
     fn from_nothing(self) -> bool {
-        matches!(self, Slide::Skin(_) | Slide::Worn(_))
+        matches!(self, Slide::Skin(_) | Slide::Worn(_) | Slide::Mix)
     }
 
     fn now(self, who: &Person) -> f32 {
@@ -268,6 +284,7 @@ impl Slide {
             Slide::Kit(name, body) => if body { &who.body } else { &who.face }.get(name).copied().unwrap_or(0.0),
             Slide::Skin(k) => who.skin_part(k) * 2.0 - 1.0,
             Slide::Worn(w) => garment(who, w).worn * 2.0 - 1.0,
+            Slide::Mix => who.mix * 2.0 - 1.0,
         }
     }
 
@@ -285,13 +302,20 @@ impl Slide {
             }
             Slide::Skin(k) => _ = who.skin_is.insert(SKIN[k].0.into(), ((to + 1.0) * 50.0).round() / 100.0),
             Slide::Worn(w) => garment_mut(who, w).worn = (to + 1.0) / 2.0,
+            // With nobody chosen it takes the next face.
+            Slide::Mix => {
+                who.mix = ((to + 1.0) * 50.0).round() / 100.0;
+                if who.with.is_empty() && who.mix > 0.0 {
+                    who.with = HEADS.iter().find(|h| h.id != who.from).map_or(String::new(), |h| h.id.into());
+                }
+            }
         }
     }
 
     fn says(self, who: &Person) -> String {
         let v = (self.now(who) * 100.0).round() as i32;
         match self {
-            Slide::Worn(_) | Slide::Skin(_) => format!("{}%", (v + 100) / 2),
+            Slide::Worn(_) | Slide::Skin(_) | Slide::Mix => format!("{}%", (v + 100) / 2),
             Slide::Kit("height", _) => {
                 // As one is measured here: in feet.
                 let inches = (172.0 * (1.0 + 0.11 * v as f32 / 100.0) / 2.54).round() as i32;
@@ -359,6 +383,7 @@ impl Draft {
                 // Nobody becomes half a man and half a woman by it.
                 Row::Slide(_, Slide::Kit("figure", _)) => {}
                 Row::Slide(_, Slide::Skin(k)) => _ = who.skin_is.remove(SKIN[k].0),
+                Row::Slide(_, Slide::Mix) => (who.with, who.mix) = (String::new(), 0.0),
                 Row::Slide(_, slide) => slide.put(who, 0.0),
                 Row::Pick(_, Pick::Eyes) => who.eyes = None,
                 Row::Pick(_, Pick::Skin) => who.skin = fresh.skin,
@@ -367,7 +392,7 @@ impl Draft {
                 Row::Pick(_, Pick::Beard) => who.beard.clone_from(&fresh.beard),
                 Row::Pick(_, Pick::Is(w)) => garment_mut(who, w).is.clone_from(&garment(&fresh, w).is),
                 Row::Pick(_, Pick::Dye(w)) => garment_mut(who, w).dye = None,
-                Row::Pick(_, Pick::Who | Pick::Look | Pick::Head) => {}
+                Row::Pick(_, Pick::Who | Pick::Look | Pick::Head | Pick::With) => {}
                 Row::Pick(_, Pick::Build) => BUILT.iter().for_each(|name| Slide::Kit(name, true).put(who, 0.0)),
             }
         }
@@ -476,9 +501,9 @@ fn setup(mut commands: Commands, figure: &Figure) {
         .id();
     commands.spawn((ChildOf(field), NameLine, line(false, 16.0))).insert(EditableText { visible_lines: Some(1.0), max_characters: Some(LETTERS), ..default() });
     let middle = commands.spawn((ChildOf(right), Node { flex_grow: 1.0, min_height: px(0), column_gap: px(18), ..default() })).id();
-    let groups = commands.spawn((ChildOf(middle), Node { width: px(98), flex_shrink: 0.0, flex_direction: FlexDirection::Column, row_gap: px(4), ..default() })).id();
+    let groups = commands.spawn((ChildOf(middle), Node { width: px(108), flex_shrink: 0.0, flex_direction: FlexDirection::Column, row_gap: px(4), ..default() })).id();
     for i in 0..GROUPS {
-        button(&mut commands, groups, Press::Group(i), group_name(i), false, 30.0);
+        button(&mut commands, groups, Press::Group(i), group_name(i), false, 28.0);
     }
     commands.spawn((ChildOf(middle), Pane, Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, ..default() }));
     commands.spawn((ChildOf(right), words("Arrows: choose and change   Tab: next group   Ctrl+Z: undo   Esc: leave as it was", 12.0, muted()), Node { margin: UiRect::vertical(px(8)), ..default() }));
@@ -489,6 +514,12 @@ fn setup(mut commands: Commands, figure: &Figure) {
         }
         button(&mut commands, feet, Press::Do(what), says, what == Do::Done, 34.0);
     }
+}
+
+/// The face one chooses: as it is drawn now, made anew or not.
+fn head_picture(head: &str) -> String {
+    let who = Person { from: head.into(), ..default() };
+    format!("things/people/page/{}.jpg", who.head())
 }
 
 /// Taken with `scripts/zion people` from three quarters, and cut to the head.
@@ -971,13 +1002,14 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
                     }
                     Offer::Builds => BUILDS.iter().enumerate().for_each(|(k, b)| button(&mut commands, into, Press::Pick(pick, k), b.0, false, 28.0)),
                     Offer::Heads => {
+                        let size = if pick == Pick::Head { 136 } else { 60 };
                         for (k, head) in HEADS.iter().enumerate() {
                             commands.spawn((
                                 ChildOf(into),
                                 Press::Pick(pick, k),
                                 BorderColor::from(rim()),
-                                Node { width: px(100), height: px(100), border: UiRect::all(px(2)), ..default() },
-                                children![(ImageNode::new(assets.load(format!("things/people/page/{}.jpg", head.id))), Node { width: percent(100), height: percent(100), ..default() })],
+                                Node { width: px(size), height: px(size), border: UiRect::all(px(2)), ..default() },
+                                children![(ImageNode::new(assets.load(head_picture(head.id))), Node { width: percent(100), height: percent(100), ..default() })],
                             ));
                         }
                     }
@@ -1043,7 +1075,7 @@ mod tests {
 
     #[test]
     fn there_is_a_picture_of_everybody_to_begin_from() {
-        let all = looks().iter().map(look_picture).chain(HEADS.iter().map(|h| format!("things/people/page/{}.jpg", h.id)));
+        let all = looks().iter().map(look_picture).chain(HEADS.iter().map(|h| h.id).chain(crate::ui::desktop::folk::ANEW.map(|a| a.1)).map(|h| format!("things/people/page/{h}.jpg")));
         for picture in all {
             let (wide, high) = image::image_dimensions(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(&picture)).unwrap();
             assert!(wide == high && wide >= 200, "{picture}");
