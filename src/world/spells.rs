@@ -434,7 +434,7 @@ fn wield(
                 if book.page == EARTH && !switches.on("earth_spell") {
                     book.page = 0;
                 }
-                ui.write(happens(&camera, "joint", at.translation, 0.25, 5.0));
+                ui.write(happens(&camera, "page_turns", at.translation, 0.6, 5.0));
             }
             Does::Casts(much) => book.leaves = Some((spell.many, much, 0.0)),
             Does::Nothing => {}
@@ -454,7 +454,7 @@ fn wield(
         let far = space.cast_ray(camera.translation, look, AIMS, true, &filter).map_or(AIMS, |h| h.distance);
         let Some(shot) = SHOTS.iter().find(|s| Some(s.what) == spell.what()) else {
             gusts.write(Gust { at: from, way: Dir3::new(camera.translation + look * far.min(8.0) - from).unwrap_or(look), much });
-            ui.write(happens(&camera, "whoosh", from, 1.0, 12.0));
+            ui.write(happens(&camera, "gust_cast", from, 0.5 * much, 12.0));
             continue;
         };
         // Those after the first go a little to one side and the other.
@@ -464,11 +464,7 @@ fn wield(
         if let Ok(way) = Dir3::new(to.normalize_or_zero() + aside) {
             kit.throw(&mut commands, &feel, shot.what, from, way, filter, much);
         }
-        let (gain, side) = heard(&camera, from, 22.0);
-        match shot.what {
-            What::Fireball => _ = ui.write(ToUi::Sound { what: "flare", gain, way: side }),
-            _ => _ = ui.write(happens(&camera, "hiss", from, 0.5, 9.0)),
-        }
+        ui.write(happens(&camera, if shot.what == What::Fireball { "fire_cast" } else { "ice_cast" }, from, 0.5 * much, 14.0));
     }
 }
 
