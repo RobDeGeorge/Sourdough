@@ -47,6 +47,8 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "system_clipboard",
     "file_watcher",
 ] }
+# Comes with bevy already, our own copy: it says how long the programs' texts took to put together (vendor/wesl/MINDTIDE.md).
+wesl = "0.6.0"
 # Pictures that go with a note, as JPEG.
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # Smoothing over time (src/world/over_time.rs), and only AMD's: MIT, assets/licenses/bevy_framegen.txt. Nothing else of it may be
