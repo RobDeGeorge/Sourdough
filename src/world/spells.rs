@@ -34,8 +34,9 @@ const STANDS: Vec3 = Vec3::new(1.2, 0.0, -2.6);
 const HIGH: f32 = 1.10;
 const LEANS: f32 = 0.85;
 const FILE: &str = "things/spell-book.glb";
-/// Over the left hand: left of the eye, below it and before it.
-pub(super) const HELD: Vec3 = Vec3::new(-0.26, -0.225, -0.60);
+/// Over the left hand: left of the eye, below it and before it, so that the thumb on its lower edge is seen beside the figure
+/// with one's health.
+pub(super) const HELD: Vec3 = Vec3::new(-0.215, -0.175, -0.60);
 /// The palm of the right one.
 pub(super) const PALM: Vec3 = Vec3::new(0.24, -0.20, -0.50);
 /// Seconds to grow to its strongest, for the page to fill again, and to turn it.
@@ -277,6 +278,7 @@ fn set_up(
     }
 
     let palm = commands.spawn(((InArea, Layer::Things), Palm, Name::new("Spell_Book_Palm"), Lit { sort: Sort::Hand, colour: LinearRgba::BLACK, lumens: 0.0 }, Transform::default(), Visibility::Hidden)).id();
+    let burning = looks.add(shots::hand_fire(&mut images));
     for (i, spell) in SPELLS.iter().enumerate() {
         let colour = its(spell);
         let mut sign = glow_paint(&mut images, colour, 1_500.0);
@@ -286,12 +288,12 @@ fn set_up(
         sign.base_color = Color::linear_rgb(colour.red * 0.10, colour.green * 0.10, colour.blue * 0.10);
         commands.spawn((Sign(i), Name::new("Spell_Book_Sign"), Mesh3d(kit.sheet.clone()), MeshMaterial3d(looks.add(sign)), on_page(), Visibility::Hidden, NotShadowCaster, ChildOf(book)));
         let (burns, icy) = (spell.what == Some(What::Fireball), spell.what == Some(What::IceSpike));
-        let gleam = looks.add(glow_paint(&mut images, if burns { LinearRgba::rgb(1.0, 0.62, 0.22) } else { colour }, if burns { 16_000.0 } else if icy { 1_400.0 } else { 700.0 }));
+        let gleam = looks.add(glow_paint(&mut images, if burns { LinearRgba::rgb(1.0, 0.62, 0.22) } else { colour }, if burns { 3_500.0 } else if icy { 1_400.0 } else { 700.0 }));
         commands.spawn((Gleam(i), Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam), Transform::from_scale(Vec3::new(0.13, 0.13, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
         // It burns upwards as long as it lies in the hand: the tongues that stream behind a ball in flight, stood on their heads.
         for (seed, size) in [(4, Vec2::new(0.17, -0.30)), (5, Vec2::new(0.12, -0.21))].into_iter().filter(|_| burns) {
             let up = Transform::from_xyz(0.0, size.y * -0.28, 0.0).with_scale(size.extend(1.0));
-            commands.spawn((Gleam(i), Faces::Along, Flickers { seed, size }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(kit.tongues.clone()), up, Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
+            commands.spawn((Gleam(i), Faces::Along, Flickers { seed, size }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(burning.clone()), up, Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
         }
         if spell.what.is_none() {
             for (mesh, paint, round) in [(&air.whirl.0, &air.whirl.1, 5.5), (&air.leaves.0, &air.leaves.1, 3.4)] {
@@ -375,7 +377,7 @@ fn wield(
         for (mut palm, _, mut lit) in &mut palm {
             palm.translation = from;
             // Faint while it waits, and it swells with what it is to become.
-            palm.scale = Vec3::splat((0.45 + 1.1 * grown + 0.04 * (t * 9.0).sin()) * book.full().max(0.15));
+            palm.scale = Vec3::splat((0.45 + if spell.what == Some(What::Fireball) { 0.60 } else { 1.1 } * grown + 0.04 * (t * 9.0).sin()) * book.full().max(0.15));
             (lit.colour, lit.lumens) = (its(spell), (3_000.0 + 40_000.0 * grown * grown) * book.full());
         }
         if !ready {

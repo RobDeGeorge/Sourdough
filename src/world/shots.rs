@@ -571,6 +571,16 @@ fn drawn_fire(heat: fn(Vec2) -> f32, [wide, high]: [u32; 2]) -> Image {
     Image::new(size, TextureDimension::D2, dots, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
 }
 
+/// The tongues again as they stand in the hand, close to the eye: darker streaks run up in them, and they are never all white.
+fn streaked(p: Vec2) -> f32 {
+    let runs = rough(Vec2::new(p.x * 5.5 + 9.0, p.y * 1.3 + 2.0)) * 0.6 + rough(Vec2::new(p.x * 12.0 + 4.0, p.y * 2.8 + 6.0)) * 0.4;
+    tongues(p).powf(1.25) * (0.42 + 0.85 * runs).min(1.0)
+}
+
+pub fn hand_fire(images: &mut Assets<Image>) -> StandardMaterial {
+    StandardMaterial { emissive_texture: Some(images.add(drawn_fire(streaked, [128, 320]))), ..glow_paint(images, LinearRgba::WHITE, 6_000.0) }
+}
+
 /// Paint for a ball of fire, for a sheet that `Flickers`.
 fn fire_paint(images: &mut Assets<Image>, bright: f32) -> StandardMaterial {
     StandardMaterial { emissive_texture: Some(images.add(drawn_fire(ball, [128, 128]))), ..glow_paint(images, LinearRgba::WHITE, bright) }
@@ -915,6 +925,14 @@ mod tests {
         for (p, n) in cut.points.chunks(3).zip(cut.normals.chunks(3)) {
             assert!(((p[0] + p[1] + p[2]) / 3.0 + Vec3::Y * 0.1).dot(n[0]) > 0.0, "{p:?} {}", n[0]);
         }
+    }
+
+    #[test]
+    fn the_flame_in_the_hand_has_light_and_dark_in_it() {
+        let inside: Vec<f32> = (0..400).map(|i| Vec2::new((i % 20) as f32 / 20.0 - 0.5, (i / 20) as f32 / 16.0 - 0.4)).filter(|p| tongues(*p) > 0.5).map(streaked).collect();
+        let mean = inside.iter().sum::<f32>() / inside.len() as f32;
+        let apart = (inside.iter().map(|h| (h - mean).powi(2)).sum::<f32>() / inside.len() as f32).sqrt();
+        assert!(inside.len() > 40 && (0.3..0.8).contains(&mean) && apart > 0.08, "{} {mean} {apart}", inside.len());
     }
 
     #[test]
