@@ -75,6 +75,15 @@ pub fn manner(name: &str) -> Manner {
             up: 0.38,
             sinks: 0.035,
         },
+        // Small and light, up from the side.
+        "Hop_Glass" => Manner {
+            rest: gun(super::hop::HELD, 0.0, 0.35),
+            hid: gun(Vec3::new(0.30, -0.66, -0.18), 0.0, -0.6),
+            by: gun(Vec3::new(0.30, -0.30, -0.34), 0.0, 0.0),
+            down: 0.13,
+            up: 0.26,
+            sinks: 0.012,
+        },
         // The butt goes to the shoulder, and the barrel follows.
         "Laser_Rifle" => Manner {
             rest: gun(super::rifle::HIP, 0.03, 0.0),

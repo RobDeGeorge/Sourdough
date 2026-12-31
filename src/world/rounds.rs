@@ -91,6 +91,17 @@ struct Spot {
     /// In the film, press E at this second.
     #[serde(default)]
     enters: Option<f32>,
+    /// In the film, press G at this second: takes the loose thing one looks at.
+    #[serde(default)]
+    grabs: Option<f32>,
+    /// In a film, lose so many of a hundred of one's health at this second. Only in the walking program.
+    #[cfg(feature = "autotest")]
+    #[serde(default)]
+    hurts: Option<(f32, f32)>,
+    /// Seen from "behind" or "front" there, else with one's own eyes. Only in the walking program.
+    #[cfg(feature = "autotest")]
+    #[serde(default)]
+    eye: Option<String>,
     /// In the film, hold the left button from this second to that one.
     #[serde(default)]
     holds: Option<[f32; 2]>,
@@ -182,7 +193,7 @@ impl Plugin for RoundsPlugin {
             .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths, asks).run_if(in_state(AppState::Playing)))
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
         #[cfg(feature = "autotest")]
-        app.add_systems(PreUpdate, (blows, takes).after(IntentSystems).run_if(in_state(AppState::Playing)));
+        app.add_systems(PreUpdate, (blows, takes, body).after(IntentSystems).run_if(in_state(AppState::Playing)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));
         }
@@ -250,6 +261,40 @@ fn takes(
         hands.0 = lantern;
     }
     ask.write(ToGame::InHand { what: Some(what.to_string()).filter(|w| !w.is_empty() && w != "Lantern") });
+}
+
+/// Hurt once, G once, and from where one is seen. The view is left alone in lists that never speak of it: `MINDTIDE_EYE` holds there.
+#[cfg(feature = "autotest")]
+fn body(
+    rounds: Res<Rounds>,
+    me: Option<Single<Entity, With<crate::player::Player>>>,
+    mut intent: ResMut<PlayerIntent>,
+    mut eye: ResMut<crate::state::Eye>,
+    mut harm: MessageWriter<crate::health::Harm>,
+    mut done: Local<[Option<usize>; 2]>,
+) {
+    use crate::state::Eye;
+    let Some(spot) = rounds.spots.get(rounds.at).filter(|_| rounds.since.is_some()) else { return };
+    if rounds.spots.iter().any(|s| s.eye.is_some()) {
+        eye.set_if_neq(match spot.eye.as_deref() {
+            Some("behind") => Eye::Behind,
+            Some("front") => Eye::Front,
+            _ => Eye::Own,
+        });
+    }
+    if rounds.filmed == 0 {
+        return;
+    }
+    let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
+    if spot.grabs.is_some_and(|at| second >= at) && done[0].replace(rounds.at) != Some(rounds.at) {
+        intent.grab = true;
+    }
+    if let (Some((at, much)), Some(me)) = (spot.hurts, me)
+        && second >= at
+        && done[1].replace(rounds.at) != Some(rounds.at)
+    {
+        harm.write(crate::health::Harm { on: *me, much, kind: crate::health::Kind::Trial, from: None });
+    }
 }
 
 /// The lamps one has on oneself there.
