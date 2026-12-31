@@ -391,8 +391,12 @@ impl Kit {
         self.joints.iter().map(|j| (j.name.as_str(), goes.dress(j.at, ring(&goes.body, j), ring(&goes.arm, j).x))).collect()
     }
 
-    /// How much a point of the body lies under the front of a shirt, 0 to 1.
+    /// How much a point of the body lies under the front of a shirt, 0 to 1. Nearly half of those there are loose: no surface has
+    /// them, no cloth is tied to them and they do not move with anybody.
     fn chest(&self, i: usize) -> f32 {
+        if self.beside[i].is_empty() {
+            return 0.0;
+        }
         let p = self.dressed[i];
         smooth(1.02, 1.12, p.y) * smooth(1.45, 1.38, p.y) * smooth(0.05, 0.0, p.z) * smooth(0.6, 0.2, self.arm[i].x)
     }

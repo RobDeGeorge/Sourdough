@@ -4,7 +4,7 @@ from PIL import Image
 S=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
 P,F=cloth('Top_Shirt'); at,of=tie(P)
 def front(p,arm): return S(1.02,1.12,p[:,1])*S(1.45,1.38,p[:,1])*S(.05,.0,p[:,2])*S(.6,.2,arm)
-m=front(dressed,arm); use=np.flatnonzero(m>.02); print('points of the body',len(use))
+m=front(dressed,arm); use=np.flatnonzero((m>.02)&(deg>0)); print('points of the body',len(use))
 import sys
 el=np.linalg.norm(dressed[E_[:,0]]-dressed[E_[:,1]],axis=1); area=(np.bincount(E_[:,0],el,N)/np.maximum(deg,1))**2
 u=use; X=dressed[u]; D2=((X[:,None]-X[None])**2).sum(2); K=np.exp(-D2/(2*.032**2))*area[u][None]; K/=K.sum(1,keepdims=True)
