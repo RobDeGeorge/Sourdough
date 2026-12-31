@@ -52,6 +52,8 @@ fn hint(held: &Held) -> &'static str {
     if let Some(ship) = held.ship.filter(|&s| s != "beside" || !by_hand) {
         return match ship {
             "ladder" => "*E* Climb aboard",
+            "skim_near" => "*E* Ride the Skimmer",
+            "skim_rides" => "*W S* Gas, brake   *A D* Steer   *Shift* Burner   *Space* Hold and let go: hop   *V* View   *E* Get off",
             "beside" => "The ladder is on her left side, by the hood",
             "parked" => "*Space* Take off   *E* Climb out   *F* Light   *V* View",
             "hemmed" => "*Space* Take off   *F* Light   No room to climb out here",
@@ -203,7 +205,7 @@ const DOT: [f32; 2] = [4.0, 9.0];
 /// one can always do, and that would keep the dot wide all the while.
 fn of_use(held: &Held) -> bool {
     let line = hint(held);
-    (line.contains("*E*") || line.contains("Pick up")) && !line.contains("Get up") && !line.contains("Climb out")
+    (line.contains("*E*") || line.contains("Pick up")) && !line.contains("Get up") && !line.contains("Climb out") && !line.contains("Get off")
 }
 
 fn show(
@@ -303,6 +305,8 @@ mod tests {
             (Held { seat: Some("seat"), ..default() }, true),
             (Held { hands: Some("within_reach"), ..default() }, true),
             (Held { ship: Some("ladder"), ..default() }, true),
+            (Held { ship: Some("skim_near"), ..default() }, true),
+            (Held { ship: Some("skim_rides"), ..default() }, false),
             (Held { seat: Some("seated"), ..default() }, false),
             (Held { ship: Some("parked"), ..default() }, false),
             (Held { ship: Some("flying"), ..default() }, false),
@@ -316,7 +320,7 @@ mod tests {
     /// Whatever the game can say has to mean something here, or be left out on purpose.
     #[test]
     fn stars_come_in_pairs() {
-        for ship in ["ladder", "beside", "parked", "hemmed", "adrift", "under", "flying", "steep", "edge"] {
+        for ship in ["ladder", "skim_near", "skim_rides", "beside", "parked", "hemmed", "adrift", "under", "flying", "steep", "edge"] {
             let line = hint(&Held { ship: Some(ship), ..default() });
             assert!(!line.is_empty() && line.matches('*').count() % 2 == 0, "{ship}");
         }
