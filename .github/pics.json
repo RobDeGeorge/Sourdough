@@ -1,0 +1,178 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "on_foot": true,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "a_second": 15,
+   "name": "fire-hands-day",
+   "film": 5.0,
+   "holds": [
+    1.5,
+    4.2
+   ],
+   "pos": [
+    -4,
+    3.6,
+    9
+   ],
+   "target": [
+    -4,
+    2.4,
+    14.5
+   ],
+   "hour": 14
+  },
+  {
+   "on_foot": true,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "a_second": 15,
+   "name": "fire-hands-lab",
+   "film": 5.0,
+   "holds": [
+    1.5,
+    4.2
+   ],
+   "pos": [
+    -130.35,
+    10.1,
+    -6.5
+   ],
+   "target": [
+    -126.02,
+    9.6,
+    -9.01
+   ],
+   "hour": 23.5
+  },
+  {
+   "on_foot": true,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "a_second": 15,
+   "name": "ice-hands-day",
+   "film": 5.0,
+   "seconds": [
+    0.1
+   ],
+   "holds": [
+    2.0,
+    4.4
+   ],
+   "pos": [
+    -4,
+    3.6,
+    9
+   ],
+   "target": [
+    -4,
+    2.4,
+    14.5
+   ],
+   "hour": 14
+  },
+  {
+   "on_foot": true,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "a_second": 15,
+   "name": "ice-hands-lab",
+   "film": 5.0,
+   "seconds": [
+    0.1
+   ],
+   "holds": [
+    2.0,
+    4.4
+   ],
+   "pos": [
+    -130.35,
+    10.1,
+    -6.5
+   ],
+   "target": [
+    -126.02,
+    9.6,
+    -9.01
+   ],
+   "hour": 23.5
+  },
+  {
+   "on_foot": true,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "a_second": 15,
+   "name": "gust-hands-day",
+   "film": 5.0,
+   "seconds": [
+    0.1,
+    1.0
+   ],
+   "holds": [
+    2.4,
+    4.6
+   ],
+   "pos": [
+    -4,
+    3.6,
+    9
+   ],
+   "target": [
+    -4,
+    2.4,
+    14.5
+   ],
+   "hour": 14
+  },
+  {
+   "on_foot": true,
+   "takes": [
+    [
+     0.0,
+     "Spell_Book"
+    ]
+   ],
+   "a_second": 15,
+   "name": "down-hands-day",
+   "film": 3.5,
+   "holds": [
+    1.2,
+    2.8
+   ],
+   "pos": [
+    -4,
+    3.6,
+    9
+   ],
+   "target": [
+    -3.9,
+    1.7,
+    10.2
+   ],
+   "hour": 14
+  }
+ ],
+ "as": "spots"
+}
