@@ -683,8 +683,8 @@ fn wield(
             let what = match names.get(part).map(|n| n.as_str()) {
                 Ok("Solid_Anvil") => "anvil",
                 Ok("Solid_Bellows") if benched => "bellows",
-                // Thin sheet: its own sound goes here once there is one (claude-5).
-                Ok(part) if part.starts_with("Ship_") => "clang",
+                // Thin sheet over ribs.
+                Ok(part) if part.starts_with("Ship_") && super::broken::bench(&switches) => "hull_struck",
                 _ => "clang",
             };
             let loud = if benched && what != "clang" { (0.6 * hard).min(1.0) } else { 0.6 };

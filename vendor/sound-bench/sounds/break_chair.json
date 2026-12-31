@@ -1,0 +1,136 @@
+{
+  "name": "Chair breaks",
+  "about": "Rungs snap one after another, and clatter.",
+  "tags": [
+    "breaking"
+  ],
+  "inputs": [
+    {
+      "name": "force",
+      "at": 0.6,
+      "about": "how hard the blow was for it"
+    }
+  ],
+  "knobs": {
+    "level": 1,
+    "hold": 1.0,
+    "vary_pitch": 2.2,
+    "vary_level": 2,
+    "vary_time": 0.25,
+    "out.low_cut": 90,
+    "1.kind": "noise",
+    "1.level": -4,
+    "1.color": 0.8,
+    "1.attack": 0.0004,
+    "1.decay": 0.035,
+    "1.filter": "band",
+    "1.cutoff": 2700,
+    "1.cutoff_bend": -0.8,
+    "1.cutoff_time": 0.03,
+    "1.q": 0.6,
+    "1.drive": 0.4,
+    "2.kind": "struck",
+    "2.level": 1,
+    "2.material": 0,
+    "2.pitch": 310,
+    "2.ring": 0.085,
+    "2.bright": 0.95,
+    "2.drive": 0.3,
+    "3.kind": "struck",
+    "3.level": -3,
+    "3.material": 0,
+    "3.pitch": 505,
+    "3.ring": 0.07,
+    "3.bright": 0.95,
+    "3.delay": 0.045,
+    "3.pan": 0.3,
+    "4.kind": "sparks",
+    "4.level": -2,
+    "4.pitch": 1650,
+    "4.scatter": 16,
+    "4.color": 0.7,
+    "4.rate": 130,
+    "4.spark": 0.005,
+    "4.spread": 0.6,
+    "4.attack": 0.001,
+    "4.decay": 0.2,
+    "5.kind": "struck",
+    "5.level": -5,
+    "5.material": 0.05,
+    "5.pitch": 690,
+    "5.ring": 0.06,
+    "5.bright": 0.7,
+    "5.delay": 0.19,
+    "5.pan": -0.35,
+    "6.kind": "struck",
+    "6.level": -7,
+    "6.material": 0.05,
+    "6.pitch": 430,
+    "6.ring": 0.07,
+    "6.bright": 0.6,
+    "6.delay": 0.36,
+    "6.pan": 0.2
+  },
+  "routes": [
+    {
+      "from": "chance",
+      "to": "2.pitch",
+      "by": 0.04
+    },
+    {
+      "from": "chance",
+      "to": "3.pitch",
+      "by": -0.04
+    },
+    {
+      "from": "chance",
+      "to": "4.pitch",
+      "by": 0.04
+    },
+    {
+      "from": "chance",
+      "to": "5.pitch",
+      "by": 0.05
+    },
+    {
+      "from": "chance",
+      "to": "6.pitch",
+      "by": -0.04
+    },
+    {
+      "from": "chance",
+      "to": "3.delay",
+      "by": 0.05
+    },
+    {
+      "from": "chance",
+      "to": "5.delay",
+      "by": -0.05
+    },
+    {
+      "from": "chance",
+      "to": "6.delay",
+      "by": 0.06
+    },
+    {
+      "from": "force",
+      "to": "1.level",
+      "by": 0.06
+    },
+    {
+      "from": "force",
+      "to": "2.level",
+      "by": 0.05
+    },
+    {
+      "from": "force",
+      "to": "4.level",
+      "by": 0.09
+    },
+    {
+      "from": "force",
+      "to": "4.rate",
+      "by": 0.08
+    }
+  ]
+}
