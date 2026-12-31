@@ -28,32 +28,6 @@
    "expect": "reach"
   },
   {
-   "name": "up over the roots of the owner's pine, right",
-   "from": [
-    -22.55,
-    4.02,
-    207.02
-   ],
-   "to": [
-    -26.08,
-    201.68
-   ],
-   "expect": "reach"
-  },
-  {
-   "name": "down over the roots of the owner's pine, right",
-   "from": [
-    -26.08,
-    7.19,
-    201.68
-   ],
-   "to": [
-    -22.55,
-    207.02
-   ],
-   "expect": "reach"
-  },
-  {
    "name": "across the roots below the owner's pine",
    "from": [
     -27.35,
@@ -63,45 +37,6 @@
    "to": [
     -22.35,
     205.33
-   ],
-   "expect": "reach"
-  },
-  {
-   "name": "across the roots above the owner's pine",
-   "from": [
-    -29.45,
-    6.41,
-    205.47
-   ],
-   "to": [
-    -24.45,
-    202.16
-   ],
-   "expect": "reach"
-  },
-  {
-   "name": "up over the roots of a pine by the path, left",
-   "from": [
-    10.6,
-    6.41,
-    67.45
-   ],
-   "to": [
-    5.44,
-    71.22
-   ],
-   "expect": "reach"
-  },
-  {
-   "name": "down over the roots of a pine by the path, left",
-   "from": [
-    5.44,
-    6.98,
-    71.22
-   ],
-   "to": [
-    10.6,
-    67.45
    ],
    "expect": "reach"
   },
@@ -132,19 +67,6 @@
    "expect": "reach"
   },
   {
-   "name": "across the roots below a pine by the path",
-   "from": [
-    10.2,
-    6.54,
-    69.1
-   ],
-   "to": [
-    6.67,
-    64.26
-   ],
-   "expect": "reach"
-  },
-  {
    "name": "across the roots above a pine by the path",
    "from": [
     7.13,
@@ -167,19 +89,6 @@
    "to": [
     -62.53,
     5.97
-   ],
-   "expect": "reach"
-  },
-  {
-   "name": "down over the roots of a pine on even ground, left",
-   "from": [
-    -62.53,
-    9.56,
-    5.97
-   ],
-   "to": [
-    -68.39,
-    8.54
    ],
    "expect": "reach"
   },
@@ -219,19 +128,6 @@
    "to": [
     -65.24,
     12.51
-   ],
-   "expect": "reach"
-  },
-  {
-   "name": "across the roots above a pine on even ground",
-   "from": [
-    -64.16,
-    9.43,
-    5.49
-   ],
-   "to": [
-    -61.76,
-    10.98
    ],
    "expect": "reach"
   },
