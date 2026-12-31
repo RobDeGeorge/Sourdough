@@ -389,7 +389,7 @@ fn go_round(
     picture: Option<Res<Picture>>,
     mut exit: MessageWriter<AppExit>,
     (mut brush, origin, mut ships, mut wolf, mut open): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>, ResMut<super::werewolf::Called>, ResMut<super::see_through::Portals>),
-    (wolves, coming, folk): (super::werewolf::Whereabouts, Query<(), With<Screenshot>>, Query<(&super::islanders::Islander, &GlobalTransform)>),
+    (wolves, coming, folk, awaited): (super::werewolf::Whereabouts, Query<(), With<Screenshot>>, Query<(&super::islanders::Islander, &GlobalTransform)>, Res<super::islanders::Folk>),
     (mut clock, mut played): (ResMut<TimeUpdateStrategy>, Local<f32>),
     mut whole: Local<(u32, f32)>,
 ) {
@@ -437,9 +437,9 @@ fn go_round(
         rounds.since = Some(now + std::time::Duration::from_secs_f32(if rounds.at == 0 { 3.0 } else { 0.0 }));
         return;
     };
-    // The time to settle begins when all there is to see here can be drawn.
+    // The time to settle begins when all there is to see here can be drawn, and the islanders are themselves.
     if whole.0 < WHOLE {
-        whole.0 = if UNMADE.load(Relaxed) == 0 { whole.0 + 1 } else { 0 };
+        whole.0 = if UNMADE.load(Relaxed) == 0 && !awaited.waits { whole.0 + 1 } else { 0 };
         whole.1 += took / 1000.0;
         if whole.0 < WHOLE && whole.1 < LONGEST {
             rounds.since = Some(since.max(now));
