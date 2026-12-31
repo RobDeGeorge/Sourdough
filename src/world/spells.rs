@@ -3,19 +3,21 @@
 //! spell, whose sign glows on the page and in the palm; the left one casts it, and held down for a moment it grows. What flies is a line
 //! of `SHOTS` (`shots.rs`); here is the book, which spells are in it, and how they leave the hand.
 //!
-//! Built of plain pieces until its model is there.
+//! The book, the leaf that turns and the desk are `assets/things/spell-book.glb`, from blender/spell_book.py: `HIGH`, `LEANS`,
+//! `OPENS` and `LEAF` are the same there.
 
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
+use bevy::gltf::{Gltf, GltfMesh, GltfNode};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::hearing::{happens, heard};
-use super::in_hand::{Carried, Place, dark_wood, paint};
+use super::in_hand::{Carried, Place, pieces};
 use super::lab::Lab;
 use super::layers::Layer;
-use super::painted::{Kind, Painted};
+use super::painted::Painted;
 use super::shots::{self, FALLS, Faces, Flickers, Lit, SHOTS, Sort, What, fire_paint, glow_paint};
 use super::swing::{Heft, Pose, SWORD, Sway};
 use crate::area::{CurrentArea, InArea};
@@ -29,6 +31,8 @@ use crate::switches::{Switch, Switches};
 /// Its stand in the hall, in line with those of the guns, and how high the book lies on it. As the laboratory counts.
 const STANDS: Vec3 = Vec3::new(1.2, 0.0, -2.6);
 const HIGH: f32 = 1.10;
+const LEANS: f32 = 0.85;
+const FILE: &str = "things/spell-book.glb";
 /// Over the left hand: left of the eye, below it and before it.
 pub(super) const HELD: Vec3 = Vec3::new(-0.26, -0.225, -0.60);
 /// The palm of the right one.
@@ -36,7 +40,7 @@ const PALM: Vec3 = Vec3::new(0.24, -0.20, -0.50);
 /// Seconds to grow to its strongest, for the page to fill again, and to turn it.
 const GROWS: f32 = 1.0;
 const RESTS: f32 = 0.6;
-const TURNS: f32 = 0.38;
+const TURNS: f32 = 0.50;
 /// Metres to which one aims.
 const AIMS: f32 = 60.0;
 
@@ -163,62 +167,66 @@ pub struct SpellsPlugin;
 
 impl Plugin for SpellsPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Coming>());
+        app.add_systems(OnEnter(AppState::Building), |mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, switches: Res<Switches>| {
+            if area.def.tiles && switches.on("spells") {
+                commands.insert_resource(Coming(assets.load(FILE)));
+            }
+        });
         app.add_systems(
             Update,
             (
-                set_up.run_if(resource_exists::<shots::Kit>.and_then(resource_exists::<CurrentArea>)),
+                set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<shots::Kit>).and_then(resource_exists::<CurrentArea>)),
                 (wield, turn).chain().after(CameraSystems).after(super::in_hand::Shows).before(shots::Flies).run_if(in_state(AppState::Playing)),
             ),
         );
     }
 }
 
-/// On its stand as soon as the laboratory is there.
+#[derive(Resource)]
+struct Coming(Handle<Gltf>);
+
+/// On its desk as soon as the laboratory and its own file are there.
 fn set_up(
     mut commands: Commands,
-    there: Query<(), With<Book>>,
+    (coming, assets): (Res<Coming>, Res<AssetServer>),
     lab: Query<&Transform, With<Lab>>,
-    (area, switches, kit): (Res<CurrentArea>, Res<Switches>, Res<shots::Kit>),
-    (mut meshes, mut painted, mut looks, mut images): (ResMut<Assets<Mesh>>, ResMut<Assets<Painted>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Image>>),
+    (area, kit): (Res<CurrentArea>, Res<shots::Kit>),
+    (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
+    (mut painted, mut looks, mut images): (ResMut<Assets<Painted>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Image>>),
 ) {
     let Ok(lab) = lab.single() else { return };
-    if !there.is_empty() || !switches.on("spells") {
+    if !assets.is_loaded_with_dependencies(&coming.0) {
         return;
     }
-    // One looks at it from the hall, and it leans back a little.
-    let lies = Transform::from_translation(Vec3::Y * HIGH).with_rotation(Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2) * Quat::from_rotation_x(-0.85));
-    let foot = *lab * Transform::from_translation(STANDS);
-
-    let mut look = |kind, colour, rough, metal| painted.add(paint(&area, kind, colour, rough, metal));
-    let leather = look(Kind::Plain, [0.065, 0.022, 0.018], 0.62, 0.0);
-    // Its pages shine a little of themselves: one reads them in the dark too, and in the laboratory no lamp reaches them.
-    let mut pages = paint(&area, Kind::Plain, [0.56, 0.45, 0.28], 0.95, 0.0);
-    (pages.base.emissive, pages.base.emissive_exposure_weight) = (LinearRgba::rgb(0.075, 0.054, 0.030), 0.0);
-    let brass = look(Kind::Plain, [0.62, 0.40, 0.13], 0.38, 1.0);
-    let paper = painted.add(pages);
-    let wood = painted.add(dark_wood(&area));
-
-    let stand = commands
-        .spawn(((InArea, Layer::Things), Name::new("Spell_Book_Stand"), Switch::new("spells"), foot, Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * 0.5, Quat::IDENTITY, Collider::cylinder(0.17, 1.0))])))
-        .id();
-    let rest = Transform::from_translation(lies.translation + lies.rotation * Vec3::new(0.0, 0.0, -0.034)).with_rotation(lies.rotation);
-    for (shape, at) in [
-        (Mesh::from(Cylinder::new(0.20, 0.05)), Transform::from_xyz(0.0, 0.025, 0.0)),
-        (Cylinder::new(0.05, 1.02).into(), Transform::from_xyz(0.0, 0.53, 0.0)),
-        (Cuboid::new(0.42, 0.30, 0.024).into(), rest),
-    ] {
-        commands.spawn((Name::new("Spell_Book_Part"), Mesh3d(meshes.add(shape)), MeshMaterial3d(wood.clone()), at, ChildOf(stand)));
+    let Some(gltf) = gltfs.get(&coming.0) else { return };
+    commands.remove_resource::<Coming>();
+    let paints = super::yard::paints(FILE, gltf, &assets, &looks, &mut painted, &area);
+    // Its pages shine a little of themselves, ink and all: one reads them in the dark too.
+    if let Some(its) = gltf.named_materials.get("Book_Paper").and_then(|m| paints.get(&m.id()))
+        && let Some(mut paper) = painted.get_mut(its)
+    {
+        paper.base.emissive = LinearRgba::rgb(0.10, 0.095, 0.085);
+        paper.base.emissive_exposure_weight = 0.0;
+        paper.base.emissive_texture = paper.base.base_color_texture.clone();
     }
 
+    // One looks at it from the hall, and it leans back a little.
+    let lies = Transform::from_translation(Vec3::Y * HIGH).with_rotation(Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2) * Quat::from_rotation_x(-LEANS));
+    let foot = *lab * Transform::from_translation(STANDS);
     let rack = foot * lies;
+    let desk = commands
+        .spawn(((InArea, Layer::Things), Name::new("Spell_Book_Stand"), Switch::new("spells"), foot, Visibility::default(), RigidBody::Static, Collider::compound(vec![(Vec3::Y * 0.5, Quat::IDENTITY, Collider::cylinder(0.17, 1.0))])))
+        .id();
     let book = commands.spawn(((InArea, Layer::Things), Name::new("Spell_Book"), Switch::new("spells"), Carried::new("Spell_Book", 5, Some(rack)), Book { turned: 1.0, ..default() }, rack, Visibility::default())).id();
-    let mut part = |shape: Mesh, look: &Handle<Painted>, at: Transform| commands.spawn((Name::new("Spell_Book_Part"), Mesh3d(meshes.add(shape)), MeshMaterial3d(look.clone()), at, NotShadowCaster, ChildOf(book))).id();
-    let [covers, pages, corners] = bound();
-    part(covers, &leather, Transform::IDENTITY);
-    part(pages, &paper, Transform::IDENTITY);
-    part(corners, &brass, Transform::IDENTITY);
-    let leaf = part(Mesh::from(Cuboid::new(0.158, 0.226, 0.0015)).translated_by(Vec3::X * 0.081), &paper, Transform::from_xyz(0.0, 0.0, LEAF));
-    commands.entity(leaf).insert((Leaf, Visibility::Hidden));
+    for (name, shape, paint, at) in pieces(gltf, &paints, &nodes, &shapes) {
+        let part = (Name::new("Spell_Book_Part"), Mesh3d(shape), MeshMaterial3d(paint));
+        match name.as_str() {
+            "Spell_Book_Stand" => _ = commands.spawn((part, at, ChildOf(desk))),
+            "Spell_Book_Leaf" => _ = commands.spawn((part, at.with_translation(Vec3::Z * LEAF), NotShadowCaster, Leaf, Visibility::Hidden, ChildOf(book))),
+            _ => _ = commands.spawn((part, at, NotShadowCaster, ChildOf(book))),
+        }
+    }
 
     let palm = commands.spawn(((InArea, Layer::Things), Palm, Name::new("Spell_Book_Palm"), Lit { sort: Sort::Hand, colour: LinearRgba::BLACK, lumens: 0.0 }, Transform::default(), Visibility::Hidden)).id();
     for (i, spell) in SPELLS.iter().enumerate() {
@@ -250,25 +258,6 @@ fn half(side: f32) -> Transform {
 
 fn on_page() -> Transform {
     half(1.0) * Transform::from_xyz(0.086, 0.0, LEAF + 0.003).with_scale(Vec3::new(0.125, 0.125, 1.0))
-}
-
-/// Open, with its pages towards +Z and up being +Y: the covers and the spine, the pages, the corners.
-fn bound() -> [Mesh; 3] {
-    let all = |pieces: Vec<Mesh>| {
-        pieces
-            .into_iter()
-            .reduce(|mut a, b| {
-                a.merge(&b).expect("cuboids have the same lines");
-                a
-            })
-            .expect("there is one")
-    };
-    let of = |shape: Cuboid, at: Vec3, side: f32| Mesh::from(shape).translated_by(at).transformed_by(half(side));
-    let covers = [-1.0, 1.0].map(|side| of(Cuboid::new(0.178, 0.252, 0.008), Vec3::new(side * 0.089, 0.0, -0.014), side));
-    let spine = Mesh::from(Cuboid::new(0.036, 0.252, 0.012)).translated_by(Vec3::Z * -0.018);
-    let pages = [-1.0, 1.0].map(|side| of(Cuboid::new(0.164, 0.232, 0.024), Vec3::new(side * 0.083, 0.0, 0.002), side));
-    let corners = [-1.0, 1.0].into_iter().flat_map(|side| [-1.0, 1.0].map(|up| of(Cuboid::new(0.034, 0.034, 0.011), Vec3::new(side * 0.163, up * 0.111, -0.0145), side)));
-    [all(covers.into_iter().chain([spine]).collect()), all(pages.into()), all(corners.collect())]
 }
 
 /// Which way it has to leave to get there, falling as it does.
@@ -378,8 +367,10 @@ fn turn(
         seen.set_if_neq(if book.turned < 1.0 { Visibility::Inherited } else { Visibility::Hidden });
         let k = book.turned * book.turned * (3.0 - 2.0 * book.turned);
         let to = Quat::from_rotation_y(-OPENS - k * (std::f32::consts::PI - 2.0 * OPENS));
+        // The air bends it while it goes over: its bow is in the mesh, and is drawn flat or full.
+        let bends = (k * std::f32::consts::PI).sin().max(0.04);
         if at.rotation != to {
-            at.rotation = to;
+            (at.rotation, at.scale.z) = (to, bends);
         }
     }
     let full = book.full();

@@ -106,7 +106,7 @@ def page(w, h, right):
         for y in (-0.095, -0.104):
             written(d, x0 + 0.02 * m, x1 - 0.02 * m, at(0, y)[1], 0.0040 * m, k)
     ink = np.asarray(ink.filter(ImageFilter.GaussianBlur(k * 0.35)).resize((w, h), Image.LANCZOS)) / 255
-    ink = ink * (0.45 + 0.75 * clouds(w, h, 7))  # where the pen was dry
+    ink = np.clip(ink * 1.9, 0, 1) * (0.62 + 0.55 * clouds(w, h, 7))  # where the pen was dry
     x, y = np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5)
     rim = np.minimum(np.minimum(y, h - y), (w - x) if right else x)
     fold = x if right else w - x
@@ -119,7 +119,7 @@ def page(w, h, right):
     stain = soft(0.60, 0.72, clouds(w, h, 3)) * 0.22
     paper *= 1 - stain[..., None] * np.array([0.7, 1.0, 1.4])
     paper *= (0.45 + 0.55 * soft(0, 46, fold))[..., None]  # into the fold
-    a = np.clip(ink, 0, 1)[..., None] * 0.80
+    a = np.clip(ink, 0, 1)[..., None]
     return paper * (1 - a) + np.array([0.125, 0.062, 0.030]) * a
 
 
@@ -144,7 +144,7 @@ def wood(w, h):
     bend = (clouds(w, h, 3, (2.5, 1)) - 0.5) * 0.16
     rings = np.sin((y + bend) * 150 + 5 * clouds(w, h, 4, (4, 1))) * 0.5 + 0.5
     fibre = np.asarray(Image.fromarray(rng.random((h, 40)).astype("f4")).resize((w, h), Image.BICUBIC))
-    pores = soft(0.74, 0.92, np.asarray(Image.fromarray(rng.random((h, 90)).astype("f4")).resize((w, h), Image.BICUBIC)))
+    pores = soft(0.80, 0.97, np.asarray(Image.fromarray(rng.random((h, 200)).astype("f4")).resize((w, h), Image.BICUBIC)))
     c = np.array([0.43, 0.265, 0.135]) * (0.62 + 0.26 * rings + 0.24 * fibre)[..., None]
     c *= (1 - 0.45 * pores)[..., None]
     return c * (0.80 + 0.34 * clouds(w, h, 4))[..., None]
