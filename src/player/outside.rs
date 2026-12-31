@@ -36,6 +36,17 @@ pub struct Outside {
     at: Option<Vec3>,
 }
 
+/// The eye leaves the head. Whoever wants to know where the head is comes before it.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct StepsOut;
+
+impl Outside {
+    /// Which way one looks, for compass and map: straight ahead, whatever the dot lies on.
+    pub fn looks(&self, camera: &Transform) -> Quat {
+        if self.off > 0.0 { self.look } else { camera.rotation }
+    }
+}
+
 pub struct OutsidePlugin;
 
 impl Plugin for OutsidePlugin {
@@ -44,7 +55,7 @@ impl Plugin for OutsidePlugin {
             .insert_resource(asked())
             .add_systems(First, step_in)
             .add_systems(Update, (change.before(CameraSystems), aim.after(super::camera::follow_player).in_set(CameraSystems)).run_if(in_state(AppState::Playing)))
-            .add_systems(PostUpdate, step_out.run_if(in_state(AppState::Playing)).before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, step_out.in_set(StepsOut).run_if(in_state(AppState::Playing)).before(TransformSystems::Propagate));
     }
 }
 
