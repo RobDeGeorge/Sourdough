@@ -15,7 +15,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::gusts::{Air, Gust};
 use super::quake::{Quake, Rocks};
-use super::hearing::{happens, heard};
+use super::hearing::happens;
 use super::in_hand::{Carried, Place, pieces};
 use super::lab::Lab;
 use super::layers::Layer;
