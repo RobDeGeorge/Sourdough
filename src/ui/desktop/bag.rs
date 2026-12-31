@@ -31,6 +31,12 @@ const GAP: f32 = 9.0;
 const WIDE: usize = 4;
 /// The large picture, in points; it has twice as many dots each way.
 const PICTURE: Vec2 = Vec2::new(430.0, 292.0);
+/// The page is as high whatever is chosen (note 116), and so is the part with the words: four lines, twice as much
+/// as the longest needs.
+const HIGH: f32 = NEEDS.y - 20.0;
+const TITLE: f32 = 32.0;
+const ABOUT: f32 = 92.0;
+const WORN_HIGH: f32 = 44.0;
 /// Radians it turns in a second.
 const TURNS: f32 = 0.55;
 /// After the last place: what one wears.
@@ -89,6 +95,18 @@ struct Whole;
 enum Press {
     Place(usize),
     Hand,
+}
+/// What never moves and never grows.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+enum Stays {
+    Page,
+    Left,
+    Right,
+    Picture,
+    Title,
+    About,
+    /// The first line under the words.
+    Does,
 }
 /// The room and all in it.
 #[derive(Component)]
@@ -287,19 +305,47 @@ fn lay_out(mut commands: Commands, page: Res<Page>, kept: Res<Kept>, theme: Res<
         return;
     }
     whole.iter().for_each(|e| commands.entity(e).despawn());
-    draw(&mut commands, &now, &pictures);
+    draw(&mut commands, &now, &tells(&now), &pictures);
     *shown = Some(now);
 }
 
-fn draw(commands: &mut Commands, now: &Seen, pictures: &Pictures) {
+/// What is said of the chosen place, and what can be done there: how it is said, the key, and whether a click does it.
+struct Tells {
+    title: String,
+    about: String,
+    does: Vec<(&'static str, &'static str, bool)>,
+}
+
+fn tells(now: &Seen) -> Tells {
+    if now.at == WORN {
+        return Tells { title: "What you wear".into(), about: "Hat, clothes and boots belong to your figure and are changed there.".into(), does: vec![("To your figure", "Enter", true)] };
+    }
+    if let Some(what) = chosen(&now.bag, now.at) {
+        let known = thing(what);
+        let take = if now.hand.as_deref() == Some(what) { "Put away" } else { "Take in hand" };
+        return Tells {
+            title: known.map_or_else(|| what.replace('_', " "), |t| t.says.into()),
+            about: known.map_or("", |t| t.about).into(),
+            does: vec![(take, "Enter", true), ("Set on a number", "1 to 9", false), ("Lay down where it belongs, outside", "G", false)],
+        };
+    }
+    let free = PLACES - now.bag.many();
+    if free == PLACES {
+        return Tells { title: "Nothing yet".into(), about: "Look at a thing and press G to take it along.".into(), does: vec![] };
+    }
+    Tells { title: "An empty place".into(), about: format!("{free} {} free. Look at a thing and press G to take it along.", if free == 1 { "place is" } else { "places are" }), does: vec![] }
+}
+
+fn draw(commands: &mut Commands, now: &Seen, tells: &Tells, pictures: &Pictures) {
     let whole = commands
         .spawn((Whole, GlobalZIndex(43), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }))
         .id();
-    let page = window(commands, whole, &format!("bag  {} of {PLACES}", now.bag.many()), true, Node { width: px(NEEDS.x - 20.0), ..default() });
-    let halves = commands.spawn((ChildOf(page), Node { column_gap: px(26), padding: UiRect::axes(px(8), px(8)), ..default() })).id();
+    let page = window(commands, whole, &format!("bag  {} of {PLACES}", now.bag.many()), true, Node { width: px(NEEDS.x - 20.0), height: px(HIGH), ..default() });
+    commands.entity(page).insert(Stays::Page);
+    let halves = commands.spawn((ChildOf(page), Node { column_gap: px(26), padding: UiRect::axes(px(8), px(8)), flex_grow: 1.0, flex_basis: px(0), min_height: px(0), ..default() })).id();
     // ---- the things
     let grid_wide = WIDE as f32 * CELL + (WIDE - 1) as f32 * GAP;
-    let left = commands.spawn((ChildOf(halves), Node { width: px(grid_wide), flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..default() })).id();
+    let left = commands.spawn((ChildOf(halves), Stays::Left, Node { width: px(grid_wide), flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..default() })).id();
     let grid = commands.spawn((ChildOf(left), Node { flex_wrap: FlexWrap::Wrap, column_gap: px(GAP), row_gap: px(GAP), ..default() })).id();
     for (i, stack) in now.bag.places.iter().enumerate() {
         let on = i == now.at;
@@ -339,51 +385,38 @@ fn draw(commands: &mut Commands, now: &Seen, pictures: &Pictures) {
             ChildOf(left),
             Press::Place(WORN),
             BorderColor::from(if on { gold() } else { rim() }),
-            Node { margin: UiRect::top(px(14)), padding: UiRect::axes(px(12), px(8)), border: UiRect::all(px(if on { 2.0 } else { 1.0 })), column_gap: px(12), ..default() },
+            Node { height: px(WORN_HIGH), margin: UiRect::top(px(14)), padding: UiRect::horizontal(px(12)), border: UiRect::all(px(if on { 2.0 } else { 1.0 })), align_items: AlignItems::Center, column_gap: px(12), flex_shrink: 0.0, overflow: Overflow::clip(), ..default() },
         ))
         .id();
     commands.spawn((ChildOf(worn), (Text::new("worn"), bold(15.0), TextColor(gold()))));
     for (what, is) in ["hat", "top", "feet"].into_iter().zip(now.worn) {
-        commands.spawn((ChildOf(worn), words(what, 14.0, muted())));
-        commands.spawn((ChildOf(worn), words(is, 14.0, pearl())));
+        commands.spawn((ChildOf(worn), words(what, 14.0, muted()), TextLayout::no_wrap()));
+        commands.spawn((ChildOf(worn), words(is, 14.0, pearl()), TextLayout::no_wrap()));
     }
     // ---- the chosen one
-    let right = commands.spawn((ChildOf(halves), Node { width: px(PICTURE.x), flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..default() })).id();
-    let frame = commands.spawn((ChildOf(right), BorderColor::from(rim()), Node { width: px(PICTURE.x), height: px(PICTURE.y), border: UiRect::all(px(1)), margin: UiRect::bottom(px(12)), flex_shrink: 0.0, ..default() })).id();
-    let line = |commands: &mut Commands, press: bool, says: &str, key: &str| {
+    let right = commands.spawn((ChildOf(halves), Stays::Right, Node { width: px(PICTURE.x), flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..default() })).id();
+    let frame = commands.spawn((ChildOf(right), Stays::Picture, BorderColor::from(rim()), Node { width: px(PICTURE.x), height: px(PICTURE.y), border: UiRect::all(px(1)), margin: UiRect::bottom(px(12)), flex_shrink: 0.0, ..default() })).id();
+    if chosen(&now.bag, now.at).and_then(thing).is_some() {
+        commands.spawn((ChildOf(frame), ImageNode::new(pictures.large.clone()), Node { width: percent(100), height: percent(100), ..default() }));
+    }
+    let cut = |high: f32| Node { width: percent(100), height: px(high), flex_shrink: 0.0, overflow: Overflow::clip(), ..default() };
+    commands.spawn((ChildOf(right), Stays::Title, cut(TITLE), children![(Text::new(&tells.title), bold(24.0), TextColor(gold()), TextLayout::no_wrap())]));
+    commands.spawn((ChildOf(right), Stays::About, Node { margin: UiRect::vertical(px(4)), ..cut(ABOUT) }, children![words(&tells.about, 15.0, pearl())]));
+    for (i, &(says, key, press)) in tells.does.iter().enumerate() {
         let row = commands
-            .spawn((ChildOf(right), BackgroundColor(if press { gold() } else { Color::NONE }), Node { padding: UiRect::axes(px(8), px(4)), margin: UiRect::top(px(6)), justify_content: JustifyContent::SpaceBetween, ..default() }))
+            .spawn((ChildOf(right), BackgroundColor(if press { gold() } else { Color::NONE }), Node { padding: UiRect::axes(px(8), px(4)), margin: UiRect::top(px(6)), justify_content: JustifyContent::SpaceBetween, flex_shrink: 0.0, ..default() }))
             .id();
         if press {
             commands.entity(row).insert(Press::Hand);
         }
+        if i == 0 {
+            commands.entity(row).insert(Stays::Does);
+        }
         let face = || if press { bold(15.0) } else { font(15.0) };
         commands.spawn((ChildOf(row), Text::new(says), face(), TextColor(if press { ink() } else { pearl() })));
         commands.spawn((ChildOf(row), Text::new(key), face(), TextColor(if press { ink() } else { muted() })));
-    };
-    let title = |commands: &mut Commands, says: &str, about: &str| {
-        commands.spawn((ChildOf(right), Text::new(says), bold(24.0), TextColor(gold())));
-        commands.spawn((ChildOf(right), words(about, 15.0, pearl()), Node { margin: UiRect::vertical(px(8)), ..default() }));
-    };
-    if on {
-        title(commands, "What you wear", "Hat, clothes and boots belong to your figure and are changed there.");
-        line(commands, true, "To your figure", "Enter");
-    } else if let Some(what) = chosen(&now.bag, now.at) {
-        let known = thing(what);
-        if known.is_some() {
-            commands.spawn((ChildOf(frame), ImageNode::new(pictures.large.clone()), Node { width: percent(100), height: percent(100), ..default() }));
-        }
-        title(commands, known.map_or(&*what.replace('_', " "), |t| t.says), known.map_or("", |t| t.about));
-        line(commands, true, if now.hand.as_deref() == Some(what) { "Put away" } else { "Take in hand" }, "Enter");
-        line(commands, false, "Set on a number", "1 to 9");
-        line(commands, false, "Lay down where it belongs, outside", "G");
-    } else if now.bag.many() == 0 {
-        title(commands, "Nothing yet", "Look at a thing and press G to take it along.");
-    } else {
-        let free = PLACES - now.bag.many();
-        title(commands, "An empty place", &format!("{free} {} free. Look at a thing and press G to take it along.", if free == 1 { "place is" } else { "places are" }));
     }
-    commands.spawn((ChildOf(page), words("arrows or mouse   I or Esc closes", 13.0, muted()), Node { margin: UiRect::left(px(8)), ..default() }));
+    commands.spawn((ChildOf(page), words("arrows or mouse   I or Esc closes", 13.0, muted()), Node { margin: UiRect::left(px(8)), flex_shrink: 0.0, ..default() }));
 }
 
 /// The room with the chosen thing in it: there while the page shows one, and gone with it.
@@ -542,6 +575,70 @@ mod tests {
         app.world_mut().write_message(ToUi::Carries { what: vec!["Axe".into()], hand: None });
         app.update();
         assert_eq!(app.world().resource::<Kept>().bag.names(), ["Axe"]);
+    }
+
+    /// Note 116: one after the other, every place in every bag, on the owner's narrow window and on a large one, with letters of every
+    /// size. The page, its halves, the picture, the words and the places stand where they stood, and the words have room.
+    #[test]
+    fn the_page_stays_as_it_is_whatever_is_chosen() {
+
+        #[derive(Resource)]
+        struct Shown(Seen, bool);
+
+        let bags = [vec![], vec!["Sword"], THINGS.iter().map(|t| t.id).chain(["Something_From_A_Later_Game_With_A_Very_Long_Name"]).collect()];
+        for (wide, high) in [(730, 1386), (1280, 689), (2560, 1440)] {
+            for dots in [0.8, 1.0, 1.5] {
+                let mut app = super::super::look::laid_out((wide, high), dots, Panel::Bag);
+                app
+                .insert_resource(Shown(Seen { bag: Bag::default(), at: 0, hand: None, worn: ["None"; 3], theme: Theme::default() }, false))
+                .insert_resource(Pictures { large: default(), small: std::array::from_fn(|_| default()) })
+                .add_systems(Update, |mut commands: Commands, shown: Res<Shown>, pictures: Res<Pictures>, whole: Query<Entity, With<Whole>>| {
+                    if !shown.is_changed() {
+                        return;
+                    }
+                    whole.iter().for_each(|e| commands.entity(e).despawn());
+                    let mut told = tells(&shown.0);
+                    if shown.1 {
+                        told.about = format!("{} {}", told.about, told.about);
+                    }
+                    draw(&mut commands, &shown.0, &told, &pictures);
+                });
+                let mut first: Option<Vec<(String, Vec2, Vec2)>> = None;
+                for things in &bags {
+                    let mut bag = Bag::default();
+                    bag.follow(&things.iter().map(|t| t.to_string()).collect::<Vec<_>>());
+                    for (at, twice, held) in (0..=WORN).flat_map(|at| [(at, false, false), (at, true, true)]) {
+                        let worn = if held { [HATS.iter().max_by_key(|h| h.says.len()).unwrap().says, TOPS.iter().max_by_key(|h| h.says.len()).unwrap().says, FEET.iter().max_by_key(|h| h.says.len()).unwrap().says] } else { ["None"; 3] };
+                        *app.world_mut().resource_mut::<Shown>() = Shown(Seen { bag: bag.clone(), at, hand: chosen(&bag, at).filter(|_| held).map(str::to_owned), worn, theme: Theme::default() }, twice);
+                        (0..3).for_each(|_| app.update());
+                        let case = format!("{wide}x{high} at {dots}, {} things, place {at}, twice as long: {twice}", things.len());
+                        let world = app.world_mut();
+                        let mut now: Vec<_> = world.query::<(&Stays, &ComputedNode, &UiGlobalTransform)>().iter(world).filter(|(s, ..)| **s != Stays::Does).map(|(s, n, p)| (format!("{s:?}"), n.size, p.translation)).collect();
+                        now.extend(world.query::<(&Press, &ComputedNode, &UiGlobalTransform)>().iter(world).filter(|(p, ..)| **p != Press::Hand).map(|(s, n, p)| (format!("{s:?}"), n.size, p.translation)));
+                        now.sort_by(|a, b| a.0.cmp(&b.0));
+                        assert_eq!(now.len(), 6 + PLACES + 1, "{case}");
+                        // All of it in the window, and the words in their part of it.
+                        let (_, size, place) = now.iter().find(|n| n.0 == "Page").unwrap();
+                        let (low, high_) = (*place - *size / 2.0, *place + *size / 2.0);
+                        assert!(size.min_element() > 100.0 && low.min_element() >= 0.0 && high_.x <= wide as f32 && high_.y <= high as f32, "{case}: from {low} to {high_}");
+                        let (words, room): (Vec<_>, Vec<_>) = world.query::<(&Stays, &ComputedNode, &Children)>().iter(world).filter(|(s, ..)| **s == Stays::About).map(|(_, n, c)| (c[0], n.size)).unzip();
+                        let text = world.get::<ComputedNode>(words[0]).unwrap().size;
+                        assert!(text.y <= room[0].y + 0.5 && text.x <= room[0].x + 0.5, "{case}: words of {text} in {}", room[0]);
+                        // The lowest line of the right half is above the foot of the page.
+                        if let Some(first_line) = world.query::<(&Stays, &ComputedNode, &UiGlobalTransform)>().iter(world).find(|(s, ..)| **s == Stays::Does).map(|(_, n, p)| (n.size, p.translation)) {
+                            assert!(first_line.1.y + first_line.0.y * 3.6 < high_.y, "{case}: the lines at {} run out of the page at {high_}", first_line.1);
+                        }
+                        // The one name that is far too long is cut off, all else has room.
+                        let out: Vec<_> = super::super::look::spilled(world).into_iter().filter(|s| !s.contains("Later")).collect();
+                        assert!(out.is_empty(), "{case}: {out:#?}");
+                        let was = first.get_or_insert_with(|| now.clone());
+                        for (a, b) in was.iter().zip(&now) {
+                            assert!(a.0 == b.0 && (a.1 - b.1).abs().max_element() < 0.01 && (a.2 - b.2).abs().max_element() < 0.01, "{case}: {} was {} at {}, is {} at {}", a.0, a.1, a.2, b.1, b.2);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Two parameters that want the same thing stop the game only when it starts: so it is asked here.
