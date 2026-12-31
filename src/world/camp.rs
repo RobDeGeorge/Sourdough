@@ -69,11 +69,11 @@ pub(super) fn kept_bare(area: &CurrentArea) -> impl Iterator<Item = (Vec2, f32)>
 }
 
 #[derive(Resource)]
-struct Coming(Handle<Gltf>, Option<Handle<Gltf>>, Option<Handle<Gltf>>);
+struct Coming(Handle<Gltf>, Option<Handle<Gltf>>, Option<Handle<Gltf>>, Option<Handle<Gltf>>);
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
     if area.def.tiles && switches.on("camp") && area.layout.lights.iter().any(|l| l.name == FIRE) {
-        commands.insert_resource(Coming(assets.load(MODEL), switches.on("pan").then(|| assets.load(PAN)), switches.on("tent_in").then(|| assets.load(WITHIN))));
+        commands.insert_resource(Coming(assets.load(MODEL), switches.on("pan").then(|| assets.load(PAN)), switches.on("tent_in").then(|| assets.load(WITHIN)), switches.on("big_tent").then(|| assets.load(big_tent::THINGS))));
     }
 }
 
@@ -162,7 +162,7 @@ fn set_down(
     mut painted: ResMut<Assets<Painted>>,
     (switches, mut door, mut bounce): (Res<Switches>, ResMut<big_tent::Doorway>, ResMut<super::cellar::Bounce>),
 ) {
-    if !assets.is_loaded_with_dependencies(&coming.0) || [&coming.1, &coming.2].into_iter().flatten().any(|more| !assets.is_loaded_with_dependencies(more)) {
+    if !assets.is_loaded_with_dependencies(&coming.0) || [&coming.1, &coming.2, &coming.3].into_iter().flatten().any(|more| !assets.is_loaded_with_dependencies(more)) {
         return;
     }
     let (Some(gltf), Some(plan), Some(fire)) = (gltfs.get(&coming.0), plans.get(&land.plan), area.layout.lights.iter().find(|l| l.name == FIRE)) else { return };
@@ -182,6 +182,7 @@ fn set_down(
     };
     let pan = coming.1.as_ref().and_then(|pan| gltfs.get(pan));
     let within = coming.2.as_ref().and_then(|within| gltfs.get(within));
+    let furniture = coming.3.as_ref().and_then(|its| gltfs.get(its));
     let anew: Vec<&str> = within.into_iter().flat_map(|g| &g.nodes).filter_map(|n| nodes.get(n)).map(|n| n.name.as_str()).collect();
     commands.remove_resource::<Coming>();
     let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
@@ -257,7 +258,20 @@ fn set_down(
     if let Some(deep) = deep {
         let off = origin.here(IVec2::ZERO);
         let stands = Vec3::new(fire.x + TENT.x + off.x, by_tent, fire.y + TENT.y + off.y);
-        big_tent::build(&mut commands, &mut meshes, &mut images, &mut painted, lantern, &area, &mut door, &mut bounce, &origin, inside, stands, deep);
+        let mut things = Vec::new();
+        if let Some(model) = furniture {
+            let paints = yard::paints(big_tent::THINGS, model, &assets, &looks, &mut painted, &area);
+            if let Some(mut embers) = model.named_materials.get("Hall_Embers").and_then(|m| paints.get(&m.id())).and_then(|p| painted.get_mut(p)) {
+                embers.base.emissive = LinearRgba::rgb(1.0, 0.30, 0.05) * 700.0;
+                embers.base.emissive_exposure_weight = 1.0;
+                embers.extension.surface.by_itself();
+            }
+            // Made in the hall's own metres, each where it stands.
+            for part in model.nodes.iter().filter_map(|n| nodes.get(n)).filter_map(|n| shapes.get(n.mesh.as_ref()?)).flat_map(|m| &m.primitives) {
+                things.extend(part.material.as_ref().and_then(|m| paints.get(&m.id())).map(|paint| (part.mesh.clone(), paint.clone())));
+            }
+        }
+        big_tent::build(&mut commands, &mut meshes, &mut images, &mut painted, lantern, &area, &mut door, &mut bounce, &origin, things, inside, stands, deep);
     }
     info!("camp: tent at {:.1} {:.1}, {by_tent:.2} m up, {count} solid parts", fire.x + TENT.x, fire.y + TENT.y);
 }

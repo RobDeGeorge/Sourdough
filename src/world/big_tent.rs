@@ -250,6 +250,33 @@ const BAY: f32 = 3.0;
 /// The flames of the hall's lanterns, from the floor at the middle of its front: `HALL_LAMPS` in painted.wesl are the same.
 const LAMPS: [Vec3; 3] = [Vec3::new(0.0, 2.35, -1.7), Vec3::new(2.5, 2.05, -3.0), Vec3::new(-2.5, 1.95, -6.0)];
 
+/// What stands in the hall: blender/tent_hall.py makes it, and where it stands is said there too.
+pub(super) const THINGS: &str = "things/tent_hall.glb";
+
+/// What of it one bumps into, by its name in the file: its middle (aside, and back from the front), half its size, and how high.
+/// The floor and the rugs are dark under it. Cushions, fleece, basket and what lies on a table are only seen.
+const FURNITURE: [(&str, Vec2, Vec2, f32); 10] = [
+    ("Hall_House_mara_bed", Vec2::new(-3.75, 7.72), Vec2::new(0.72, 1.03), 0.52),
+    ("Hall_House_mara_bed_head", Vec2::new(-3.75, 8.70), Vec2::new(0.72, 0.06), 1.12),
+    ("Hall_House_mara_trunk", Vec2::new(-3.75, 6.35), Vec2::new(0.50, 0.25), 0.43),
+    ("Hall_House_side_table", Vec2::new(-2.72, 8.48), Vec2::new(0.25, 0.25), 0.56),
+    ("Hall_House_mara_chair", Vec2::new(1.75, 7.55), Vec2::new(0.46, 0.46), 0.95),
+    ("Hall_House_bookcase", Vec2::new(4.60, 5.20), Vec2::new(0.17, 0.57), 1.70),
+    ("Hall_House_woodbox", Vec2::new(4.42, 7.35), Vec2::new(0.23, 0.57), 0.42),
+    ("Hall_Stove", Vec2::new(3.35, 7.42), Vec2::new(0.30, 0.30), 0.85),
+    ("Hall_Table", Vec2::new(2.75, 3.60), Vec2::new(0.64, 0.44), 0.38),
+    ("Hall_Stand", Vec2::new(-4.05, 1.75), Vec2::new(0.28, 0.28), 1.75),
+];
+
+/// How much light comes down to the floor there, `at` aside and back from the front: less beneath and close to what stands on it.
+fn under(at: Vec2) -> f32 {
+    FURNITURE.iter().map(|(_, middle, half, _)| {
+        let off = (at - *middle).abs() - *half;
+        let far = off.max(Vec2::ZERO).length() + off.max_element().min(0.0);
+        0.38 + 0.62 * smooth(-0.12, 0.30, far)
+    }).fold(1.0, f32::min)
+}
+
 /// From the flame up to the ring it hangs by.
 const HANDLE: f32 = 0.17;
 
@@ -433,10 +460,10 @@ fn cloth() -> Cloth {
 
 fn floor_of() -> Cloth {
     let mut ground = Cloth::default();
-    ground.folds([20, 18], Vec3::Y, |p| Vec2::new(p.x, p.z) / 1.25, |u, v| {
+    ground.folds([80, 72], Vec3::Y, |p| Vec2::new(p.x, p.z) / 1.25, |u, v| {
         let (x, z) = ((u * 2.0 - 1.0) * HALF, v * BACK);
         let wall = (HALF - x.abs()).min(z).min(BACK - z);
-        (Vec3::new(x, 0.0, DOOR - z), 0.55 + 0.45 * smooth(0.0, 0.9, wall))
+        (Vec3::new(x, 0.0, DOOR - z), (0.55 + 0.45 * smooth(0.0, 0.9, wall)) * under(Vec2::new(x, z)))
     });
     ground
 }
@@ -463,7 +490,8 @@ fn rugs() -> Cloth {
                 let (u, v) = (i as f32 / many as f32, k as f32 / many as f32);
                 let rim = i == 0 || k == 0 || i == many || k == many;
                 let wave = 0.006 * (u * 5.0 + v * 3.0 + z).sin().max(0.0);
-                all.point(to(u, v, if rim { 0.001 } else { THICK + wave }), Vec3::Y, Vec2::new(u, v), tint.extend(OPEN * if rim { 0.6 } else { 1.0 }));
+                let p = to(u, v, if rim { 0.001 } else { THICK + wave });
+                all.point(p, Vec3::Y, Vec2::new(u, v), tint.extend(OPEN * if rim { 0.6 } else { 1.0 } * under(Vec2::new(p.x, DOOR - p.z))));
             }
         }
         for k in 0..many {
@@ -530,7 +558,7 @@ pub(super) struct Lantern {
 
 /// The hall, on `inside`, whose place is the tent's, only lower; `tent` stands above it.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: &mut Assets<Image>, painted: &mut Assets<Painted>, lantern: Lantern, area: &CurrentArea, door: &mut Doorway, bounce: &mut Bounce, origin: &Origin, inside: Entity, tent: Vec3, down: f32) {
+pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: &mut Assets<Image>, painted: &mut Assets<Painted>, lantern: Lantern, area: &CurrentArea, door: &mut Doorway, bounce: &mut Bounce, origin: &Origin, things: Vec<(Handle<Mesh>, Handle<Painted>)>, inside: Entity, tent: Vec3, down: f32) {
     door.0 = Some((tent, down));
     let land = origin.here(IVec2::ZERO);
     let floor = tent - Vec3::Y * down - Vec3::new(land.x, 0.0, land.y);
@@ -547,6 +575,9 @@ pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: 
     let paints = [paint("Hall_Canvas", Some(woven(512, canvas))), paint("Hall_Floor", Some(woven(512, boards))), paint("Hall_Rug", Some(woven(512, rug))), paint("Hall_Poles", None)];
     for (mesh, paint) in [cloth(), floor_of(), rugs(), poles()].into_iter().zip(paints) {
         commands.spawn((Mesh3d(meshes.add(mesh.mesh())), MeshMaterial3d(paint), Transform::default(), super::lights::FIRELIT.with(0), NotShadowCaster, ChildOf(inside)));
+    }
+    for (shape, paint) in things {
+        commands.spawn((Mesh3d(shape), MeshMaterial3d(paint), Transform::default(), super::lights::FIRELIT.with(0), NotShadowCaster, ChildOf(inside)));
     }
     // Its lanterns, as the one by the bed; theirs are always lit. What light they give is in painted.wesl.
     let glows = lantern.glass.as_ref().and_then(|g| painted.get(g)).cloned().map(|mut glass| {
@@ -571,6 +602,7 @@ pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: 
         slab(Vec3::new(-0.06, 0.0, DOOR - BAY - 0.06), Vec3::new(0.06, RIDGE, DOOR - BAY + 0.06)),
         slab(Vec3::new(-0.06, 0.0, DOOR - 2.0 * BAY - 0.06), Vec3::new(0.06, RIDGE, DOOR - 2.0 * BAY + 0.06)),
     ];
+    solid.extend(FURNITURE.iter().map(|(_, at, half, high)| slab(Vec3::new(at.x - half.x, 0.0, DOOR - at.y - half.y), Vec3::new(at.x + half.x, *high, DOOR - at.y + half.y))));
     // The roof is solid along its slopes: flat over the ridge it would stick out of the ground above, unseen, where the land falls.
     let mut hull = |corners: &[Vec3], thick: Vec3| {
         let corners: Vec<_> = corners.iter().flat_map(|p| [*p, *p + thick]).map(|p| p.real()).collect();
@@ -803,6 +835,33 @@ mod tests {
         for p in cloth().at.iter().filter(|p| p[2] > DOOR - 0.3) {
             assert!(!under_cloth(Vec3::from(*p), -0.01), "in the opening: {p:?}");
         }
+    }
+
+    #[test]
+    fn what_stands_in_the_hall_is_solid_where_it_is_seen_and_leaves_the_middle_free() {
+        let file = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(THINGS)).unwrap();
+        let long = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+        let says: serde_json::Value = serde_json::from_slice(&file[20..20 + long]).unwrap();
+        // The corners of a thing, up to the height at which it is solid.
+        let bounds = |name: &str| {
+            let node = says["nodes"].as_array().unwrap().iter().find(|n| n["name"] == name).unwrap_or_else(|| panic!("{name}"));
+            let mesh = &says["meshes"][node["mesh"].as_u64().unwrap() as usize];
+            mesh["primitives"].as_array().unwrap().iter().fold((Vec3::MAX, Vec3::MIN), |(low, high), p| {
+                let a = &says["accessors"][p["attributes"]["POSITION"].as_u64().unwrap() as usize];
+                let of = |k: &str| Vec3::from([0, 1, 2].map(|i| a[k][i].as_f64().unwrap() as f32));
+                (low.min(of("min")), high.max(of("max")))
+            })
+        };
+        for (name, at, half, high) in FURNITURE {
+            let (low, top) = bounds(name);
+            let off = (Vec2::new((low.x + top.x) * 0.5, DOOR - (low.z + top.z) * 0.5) - at).abs();
+            assert!(off.max_element() < 0.12, "{name} stands elsewhere: {off}");
+            assert!(top.y > high - 0.12 && low.y > -0.02, "{name}: {low} {top}");
+            assert!(((top.x - low.x) * 0.5 - half.x).abs() < 0.16 && ((top.z - low.z) * 0.5 - half.y).abs() < 0.16, "{name}: {low} {top}");
+            assert!(at.x.abs() + half.x < HALF - 0.1 && at.y + half.y < BACK - 0.1, "{name} is in the cloth");
+            assert!(at.x.abs() - half.x > 0.9, "{name} is in the way");
+        }
+        assert!(under(FURNITURE[0].1) < 0.4 && under(Vec2::new(0.0, 4.5)) == 1.0);
     }
 
     #[test]
