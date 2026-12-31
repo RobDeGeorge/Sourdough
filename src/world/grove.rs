@@ -1134,7 +1134,7 @@ mod tests {
         let (painted, meshes) = (Assets::<Painted>::default(), Assets::<Mesh>::default());
         let (bark, leaf) = (painted.reserve_handle(), painted.reserve_handle());
         let part = |paint: &Handle<Painted>| (meshes.reserve_handle(), paint.clone());
-        let model = |levels| Model { levels, far: default(), solid: None, wood: default(), reach: 1.0, paint: default(), upright: true, bark: vec![], needles: false };
+        let model = |levels| Model { levels, far: default(), solid: None, low: default(), tips: vec![], wood: default(), reach: 1.0, paint: default(), upright: true, bark: vec![], needles: false };
         let models = vec![vec![model([vec![part(&bark), part(&leaf)], vec![part(&bark)], vec![], vec![]]), model([vec![part(&bark)], vec![], vec![], vec![]])]];
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(AppState::Building);

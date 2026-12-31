@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 use avian3d::prelude::*;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 
 use super::flight::Craft;
