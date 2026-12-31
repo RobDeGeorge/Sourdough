@@ -55,8 +55,9 @@ def builder(release):
 
 
 def memory(release):
-    """So many GB must be free before a build begins: a whole one takes about 9, and the owner's machine keeps some."""
-    return (12 if release else 8) if HOST == "zion" else 6
+    """So many GB must be free before a build begins: what it takes at its height, and the 5 below which the guard ends it.
+    Measured on kora, 30 December: 5.9 for a whole one, 4.2 for one with the unit tests."""
+    return (11 if release else 10) if HOST == "zion" else 6
 
 
 COMPILES = os.path.join(os.environ.get("MINDTIDE_DASHBOARD", "/home/kora/mindtide-board/dashboard"), "compiles.log")
@@ -537,8 +538,9 @@ def cargo(words, only):
         sent = f"target/zion/program.{os.getpid()}"
         if built:  # not every build makes a program (--tests): the last agent's must not pass for this one's
             afar.ssh(HOST, f"rm -f target/{folder}/mindtide")
-        count({"b": "build", "build": "build", "t": "tests", "test": "tests"}.get(words[0]))
         code = afar.run(HOST, first + "cargo " + shlex.join(words), low=5, need=memory(folder == "release"), cores="build")
+        if code not in (afar.BUSY, 78):  # what never began, or was ended for want of room, is no build
+            count({"b": "build", "build": "build", "t": "tests", "test": "tests"}.get(words[0]))
         built = built and code == 0 and there(f"test -x target/{folder}/mindtide")
         if built:
             afar.sync(HOST, [f"target/{folder}/mindtide"], sent, back=True)

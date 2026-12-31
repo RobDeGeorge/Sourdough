@@ -212,15 +212,22 @@ def blender_on_rhea():
     return taken(".rhea-blender.lock") or taken(".rhea-pictures.lock")
 
 
+def besides(host, what):
+    """What else is taken together with a place. On rhea the whole machine: a build beside a game brought its processor to 97 C, both were
+    held by turns, and a walk had 4 pictures a second (29 December). On zion the one compiling: a build looks at the memory as it
+    begins and needs most of it minutes later, so two of them each saw enough, and there was not (30 December)."""
+    return "job" if host == "rhea" else "compile" if host == "zion" and what in ("build", "release") else None
+
+
 def full(host, what, many=1):
-    return all(taken(f".{host}-{what}-{n}.lock") for n in range(many))
+    return all(taken(f".{host}-{what}-{n}.lock") for n in range(many)) or besides(host, what) == "compile" and taken(f".{host}-compile-0.lock")
 
 
 @contextlib.contextmanager
 def place(host, what, many=1):
-    """A place for `what`, and on rhea the whole machine as well: a build beside a game brought its processor to 97 C, both were
-    held by turns, and a walk had 4 pictures a second (29 December). So there one or the other, never both."""
-    with one_of(host, what, many) as n, one_of(host, "job") if host == "rhea" else contextlib.nullcontext():
+    """A place for `what`, with what goes besides."""
+    more = besides(host, what)
+    with one_of(host, what, many) as n, one_of(host, more) if more else contextlib.nullcontext():
         yield n
 
 
