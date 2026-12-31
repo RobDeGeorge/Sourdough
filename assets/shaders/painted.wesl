@@ -17,7 +17,7 @@ import bevy_pbr::render::pbr_types::PbrInput;
 import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow, fetch_spot_shadow};
 import bevy_pbr::render::pbr_lighting::F_AB;
 import super::skin::{DARK, Flesh, hollow, skin_by, skin_by_lamp, skin_by_sun, skin_here};
-import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings};
+import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, gem_light, gem_mirror, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 
@@ -50,6 +50,7 @@ struct Surface {
 const FAR_BARK_PLATES: f32 = 0.75;  // how strongly plates of bark stand out
 const FAR_BARK_SHADE: f32 = 0.58;   // light in the deepest dapples of the crown; 1 is none
 const FAR_NEEDLES: f32 = 0.75;      // how strongly tufts stand out in their crowns
+const HALL_LIGHT: vec3<f32> = vec3<f32>(0.46, 0.50, 0.52); // the same on what stands in its hall: the middle of all that is kept in those colours
 const LAB_LIGHT: f32 = 3.0;           // the light kept in the laboratory's vertex colours: what Blender's 1 is here (src/world/lab.rs)
 const FAR_BARK_GREY: vec3<f32> = vec3<f32>(1.10, 1.28, 1.42);  // what turns the brown grey in places
 @if(SEA_BED) @group(constants::MATERIAL_BIND_GROUP) @binding(103) var ripples: texture_2d<f32>;
@@ -150,6 +151,26 @@ fn in_air(color: vec3<f32>, p: vec3<f32>, flags: u32) -> vec3<f32> {
 
 // What the walls of the cellar give back of its lamp (`Bounce` in src/world/cellar.rs).
 const CELLAR_BACK: f32 = 2.1;
+const HALL_BACK: f32 = 2.1;
+// Its lanterns, from the floor at the middle of its front: `LAMPS` in big_tent.rs, where a test reads these lines.
+const HALL_LAMP_0: vec3<f32> = vec3<f32>(0.0, 2.35, -1.7);
+const HALL_LAMP_1: vec3<f32> = vec3<f32>(2.5, 2.05, -3.0);
+const HALL_LAMP_2: vec3<f32> = vec3<f32>(-2.5, 1.95, -6.0);
+const HALL_LAMP_3: vec3<f32> = vec3<f32>(0.0, 2.3, -7.6);
+// What one of them gives a surface that looks along `n`: a little of it from aside too, for the cloth hands it on.
+fn hall_lamp(to: vec3<f32>, n: vec3<f32>) -> f32 {
+    let d2 = dot(to, to);
+    return max(0.25 + 0.75 * dot(n, to) * inverseSqrt(d2 + 0.0001), 0.0) / (d2 + 0.5);
+}
+// The slits in its stove's door, and the way they look: blender/tent_hall.py. Its light goes into the hall before it, hardly behind.
+const HALL_STOVE: vec3<f32> = vec3<f32>(2.98, 0.47, -7.25);
+const HALL_STOVE_LOOKS: vec3<f32> = vec3<f32>(-0.876, 0.0, 0.482);
+fn hall_stove(to: vec3<f32>, n: vec3<f32>) -> f32 {
+    let d2 = dot(to, to);
+    let way = to * inverseSqrt(d2 + 0.0001);
+    let ahead = 0.10 + 0.90 * smoothstep(-0.25, 0.65, -dot(way, HALL_STOVE_LOOKS));
+    return ahead * max(0.18 + 0.82 * dot(n, way), 0.0) / (d2 + 0.30);
+}
 const CELLAR_LAMP: vec3<f32> = vec3<f32>(-1.45, -2.4, 0.96);
 const CELLAR_HATCH: f32 = 1.2;
 // How much of that a body gets, on the side away from the lamp and towards it: its clothes, and its skin, which is far paler than rock.
@@ -317,6 +338,20 @@ fn push_of(p: vec3<f32>, free: f32, t: f32) -> f32 {
     return surface.kind.y * min(air.weather.z, 2.4) * free * (gust * 0.9 + flutter);
 }
 
+// Roots follow the land: how far the bark goes up here, and how steeply the ground rises towards x and z. `off` is from the tree's
+// foot. The same as `lift` in src/world/roots.rs; painted_depth.wesl asks too.
+fn root_lift(off: vec3<f32>, tag: u32) -> vec3<f32> {
+    // Its two highest bits are never a root's: a number that has them says something else.
+    if tag == 0u || (tag >> 30u) != 0u { return vec3<f32>(0.0); }
+    let slope = (vec2<f32>(vec2<u32>(tag, tag >> 6u) & vec2<u32>(63u)) - 32.0) * 0.03;
+    // A bowl, a saddle, and a saddle turned by an eighth.
+    let bend = (vec3<f32>(vec3<u32>(tag >> 12u, tag >> 18u, tag >> 24u) & vec3<u32>(63u)) - 32.0) * 0.006;
+    let p = off.xz;
+    let up = dot(slope, p) + bend.x * dot(p, p) + bend.y * (p.x * p.x - p.y * p.y) + bend.z * 2.0 * p.x * p.y;
+    let rises = slope + 2.0 * vec2<f32>((bend.x + bend.y) * p.x + bend.z * p.y, (bend.x - bend.y) * p.y + bend.z * p.x);
+    return vec3<f32>(up, rises) * (1.0 - smoothstep(0.4, 3.0, off.y));
+}
+
 // Needles and leaves drawn on a card, `uv_x` and `uv_y` being how `uv` runs from pixel to pixel; below 0 there is nothing.
 fn pine(uv: vec2<f32>, uv_x: vec2<f32>, uv_y: vec2<f32>) -> vec2<f32> {
     let own = floor((uv.x - 18.0) / 4.0);
@@ -347,6 +382,13 @@ fn vertex(raw: Vertex) -> VertexOutput {
     @if(!SKINNED)
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, raw.instance_index);
     out.world_position = mesh_functions::mesh_position_local_to_world(model, vec4<f32>(v.position, 1.0));
+    @if(!SKINNED) {
+        if surface.kind.x == 9.0 {
+            let lift = root_lift(out.world_position.xyz - model[3].xyz, mesh_functions::get_tag(raw.instance_index));
+            out.world_position.y += lift.x;
+            out.world_normal = normalize(out.world_normal - vec3<f32>(lift.y, 0.0, lift.z) * out.world_normal.y);
+        }
+    }
     @if(LIFTED)
     out.world_position.y += lift_at(placed(out.world_position.xyz).xz);
     @if(VERTEX_COLORS)
@@ -1647,10 +1689,15 @@ fn hash_step(x: f32) -> f32 {
 }
 
 // Frost lies on what looks up at the sky, in grains when seen from close by.
-// Sunlit sides lose it first.
+// Sunlit sides lose it first. With the switch `low_frost` it is as in `reference/mine/frosty-yard`: all of it on low
+// herbs (`rimed`), white along the rims with green between, and a quarter on the turf and whatever else has some.
 fn frosted(c: vec3<f32>, drawn: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32> {
-    let cold = air.moon_color.w;
-    if cold <= 0.0 { return c; }
+    return rimed(c, drawn, n, thick, select(1.0, 0.25, air.heaven.w > 0.0));
+}
+
+fn rimed(c: vec3<f32>, drawn: vec3<f32>, n: vec3<f32>, thick: f32, share: f32) -> vec3<f32> {
+    let cold = max(air.moon_color.w, air.heaven.w);
+    if cold <= 0.0 || thick <= 0.0 { return c; }
     let p = placed(drawn);
     let near = 1.0 - smoothstep(0.8, 3.5, distance(drawn, view.world_position.xyz));
     let lie = p.xz + p.y * vec2<f32>(0.6, -0.8);
@@ -1658,7 +1705,7 @@ fn frosted(c: vec3<f32>, drawn: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32
     let sun = smoothstep(0.02, 0.12, air.sun.y) * max(dot(n, air.sun.xyz), 0.0);
     let left = clamp(cold * 1.3 - sun * 0.9 - 0.15, 0.0, 1.0);
     let patches = 0.75 + 0.5 * noise2(p.xz * 1.3);
-    return mix(c, vec3<f32>(0.60, 0.68, 0.78), clamp(left * thick * patches * mix(0.62, grains, near), 0.0, 0.85));
+    return mix(c, vec3<f32>(0.60, 0.68, 0.78), clamp(left * thick * patches * mix(0.62, grains, near), 0.0, 0.85) * share);
 }
 
 @fragment
@@ -1769,7 +1816,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     c *= mix(vec3<f32>(0.90, 1.0, 1.12), vec3<f32>(1.16, 1.02, 0.80), max(n.y, 0.0));
                     c *= vec3<f32>(1.05, 1.02, 0.74);
                     if n.y < 0.0 { c = vec3<f32>(0.075, 0.048, 0.030); }
-                    pbr.material.base_color = vec4<f32>(frosted(c, p, in.world_normal, 0.5), 1.0);
+                    pbr.material.base_color = vec4<f32>(frosted(c, p, in.world_normal, select(0.5, 0.0, air.heaven.w > 0.0)), 1.0); // no crown of a tree: it freezes at the ground
                     pbr.material.perceptual_roughness = 0.75;
                     pbr.material.reflectance = vec3<f32>(0.2);
                     // Lit as part of its cloud, whichever side of the leaf this is.
@@ -1929,7 +1976,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     tint = surface.path.rgb;
                 }
             }
-            pbr.material.base_color = vec4<f32>(frosted(c * tint, p, pbr.N, rime), 1.0);
+            pbr.material.base_color = vec4<f32>(rimed(c * tint, p, pbr.N, rime, 1.0), 1.0);
             pbr.material.perceptual_roughness = 0.6;
             pbr.material.reflectance = vec3<f32>(0.3);
             open = vec3<f32>(0.35 + 0.65 * in.color.r);
@@ -1962,7 +2009,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // as a root, a quarter of it. The paint came multiplied with that.
             let root = max(in.color.rgb, vec3<f32>(0.02));
             pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb / root, 1.0);
-            kept = pbr.material.base_color.rgb * root * root * 4.0 * LAB_LIGHT;
+            kept = pbr.material.base_color.rgb * (root * root * 4.0 * LAB_LIGHT + gem_light(in.world_position.xyz, pbr.N));
         }
     }
 
@@ -2535,7 +2582,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.diffuse_occlusion = open;
         // Indoors the sky is only what the windows show of it.
         var indoors = -1;
-        if sort() != 1.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 { indoors = select(room_of(p), 6, in_cellar(p)); }
+        if sort() != 1.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 { indoors = select(room_of(p), 6, in_cellar(p) || in_tent(p)); }
         if indoors >= 0 && indoors < 6 && sort() == 7.0 {
             // Boards under a roof keep their colour: scrubbed and waxed, not silvered.
             let deep = dot(pbr.material.base_color.rgb, vec3<f32>(0.33));
@@ -2641,6 +2688,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
         }
         var fill: vec3<f32>;
+        // How much of the sky gets here: less in the laboratory's hall, which is no room of `indoors`.
+        var sky_gets = 1.0;
         if indoors == 6 {
             // Under the ground no sky comes in: only what the rock gives back of the lamp there, and less where it is hollow.
             let from_lamp = from_hatch(p) - CELLAR_LAMP;
@@ -2654,6 +2703,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 var gets = CELLAR_CLOTHES;
                 @if(SKIN) { gets = CELLAR_SKIN; }
                 fill *= mix(gets.x, gets.y, turned * turned);
+            }
+            // The cloth of the tent's hall hands its lanterns' light on, from everywhere about the same.
+            if in_tent(p) {
+                // From the floor at the middle of its front.
+                let q = p + vec3<f32>(air.origin.x, 0.0, air.origin.z) - vec3<f32>(0.5 * (air.tent[0].x + air.tent[1].x), air.tent[0].y + 0.3, air.tent[1].z - 0.1);
+                let lamps = hall_lamp(HALL_LAMP_0 - q, pbr.N) + hall_lamp(HALL_LAMP_1 - q, pbr.N) + hall_lamp(HALL_LAMP_2 - q, pbr.N) + 0.7 * hall_lamp(HALL_LAMP_3 - q, pbr.N);
+                fill = vec3<f32>(1.0, 0.68, 0.38) * HALL_BACK * (0.07 * (1.0 - 0.25 * pbr.N.y) + 2.6 * lamps) * min(open.x * 1.4, 1.0) * left;
+                fill += vec3<f32>(1.0, 0.40, 0.12) * (HALL_BACK * 1.5 * (1.0 + 0.07 * sin(globals.time * 3.1) + 0.06 * sin(globals.time * 7.3 + 1.0) + 0.04 * sin(globals.time * 13.7)) * hall_stove(HALL_STOVE - q, pbr.N)) * min(open.x * 1.4, 1.0) * left;
             }
             // And what falls in at the open hatch, straight down for the most part.
             let up = -from_hatch(p);
@@ -2678,6 +2735,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let within = surface.roof.zw - abs(place.xz - surface.roof.xy);
                 let under = smoothstep(-0.3, 1.0, min(within.x, within.y));
                 fill = mix(fill, dot(fill, vec3<f32>(0.2126, 0.7152, 0.0722)) * vec3<f32>(0.98, 1.0, 1.03), under * 0.85);
+            }
+            // What stands in the laboratory is lit as its walls are, day and night, a little more from above, where the tubes are;
+            // of the sky it gets what the door and the glass let in. The walls have theirs kept: `kept`.
+            if special() != 12.0 && sort() != 1.0 && sort() != 2.0 && sort() != 3.0 && sort() != 13.0 {
+                let hall = in_hall(p);
+                if hall.x > 0.0 {
+                    let through_door = mix(0.08, 0.45, hall.y * hall.y);
+                    fill = mix(fill, HALL_LIGHT * (0.95 + 0.30 * pbr.N.y) * left + fill * through_door + gem_light(p, pbr.N), hall.x);
+                    sky_gets = mix(1.0, through_door, hall.x);
+                    if pbr.material.metallic > 0.5 { kept += pbr.material.base_color.rgb * gem_mirror(p, reflect(-pbr.V, pbr.N)) * hall.x; }
+                }
             }
         }
         @if(!MULLEIN)
@@ -2728,9 +2796,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let graze = select(pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0), 0.0, sort() == 0.0 && special() == 15.0);
         // Under one part in five hundred of the sky's light nobody sees it.
         var mirror = vec3<f32>(0.0);
-        if graze > 0.02 || wet_shine > 0.0 || film > 0.0 || puddle > 0.0 { mirror = sky_at(reflect(-pbr.V, pbr.N)); }
+        if graze > 0.02 || wet_shine > 0.0 || film > 0.0 || puddle > 0.0 {
+            mirror = sky_with(reflect(-pbr.V, pbr.N), select(0.0, 1.0, wet_shine > 0.0 || film > 0.0 || puddle > 0.0));
+        }
         @if(!MULLEIN)
-        if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * (graze * 0.10 + max(wet_shine, film) * (0.05 + graze * 0.8)), out.color.a); }
+        if indoors < 0 { out.color = vec4<f32>(out.color.rgb + mirror * open * sky_gets * (graze * 0.10 + max(wet_shine, film) * (0.05 + graze * 0.8)), out.color.a); }
         if puddle > 0.0 {
             // Water: the colour of the sky it lies under, the more so the flatter one looks.
             let gives = 0.02 + 0.98 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 5.0);
