@@ -1,0 +1,154 @@
+[
+ {
+  "name": "mara-front",
+  "beside": "mara",
+  "pos": [
+   0,
+   1.62,
+   -0.75
+  ],
+  "target": [
+   0,
+   1.58,
+   -0.05
+  ],
+  "hour": 12.5,
+  "feels": [
+   "rest",
+   1.0
+  ]
+ },
+ {
+  "name": "mara-three-quarter",
+  "beside": "mara",
+  "pos": [
+   0.55,
+   1.62,
+   -0.6
+  ],
+  "target": [
+   0,
+   1.58,
+   -0.03
+  ],
+  "hour": 12.5,
+  "feels": [
+   "rest",
+   1.0
+  ]
+ },
+ {
+  "name": "mara-side",
+  "beside": "mara",
+  "pos": [
+   0.8,
+   1.62,
+   -0.03
+  ],
+  "target": [
+   0,
+   1.58,
+   -0.03
+  ],
+  "hour": 12.5,
+  "feels": [
+   "rest",
+   1.0
+  ]
+ },
+ {
+  "name": "mara-back",
+  "beside": "mara",
+  "pos": [
+   -0.45,
+   1.66,
+   0.75
+  ],
+  "target": [
+   0,
+   1.56,
+   0
+  ],
+  "hour": 12.5,
+  "feels": [
+   "rest",
+   1.0
+  ]
+ },
+ {
+  "name": "mara-3m",
+  "beside": "mara",
+  "pos": [
+   0.4,
+   1.64,
+   -3.0
+  ],
+  "target": [
+   0,
+   1.35,
+   -0.05
+  ],
+  "hour": 12.5,
+  "feels": [
+   "rest",
+   1.0
+  ]
+ },
+ {
+  "name": "mara-3m-step",
+  "beside": "mara",
+  "pos": [
+   0.4,
+   1.64,
+   -3.3
+  ],
+  "target": [
+   0,
+   1.35,
+   -0.05
+  ],
+  "hour": 12.5,
+  "feels": [
+   "rest",
+   1.0
+  ]
+ },
+ {
+  "name": "mara-lamp",
+  "beside": "mara",
+  "pos": [
+   0,
+   1.62,
+   -0.75
+  ],
+  "target": [
+   0,
+   1.58,
+   -0.05
+  ],
+  "hour": 23.0,
+  "feels": [
+   "rest",
+   1.0
+  ]
+ },
+ {
+  "name": "mara-smile",
+  "beside": "mara",
+  "pos": [
+   0,
+   1.62,
+   -0.75
+  ],
+  "target": [
+   0,
+   1.58,
+   -0.05
+  ],
+  "hour": 12.5,
+  "feels": [
+   "smile",
+   1.0
+  ]
+ }
+]
