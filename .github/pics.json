@@ -1,0 +1,95 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "warm",
+   "on_foot": true,
+   "hour": 23.5,
+   "a_second": 30,
+   "pos": [
+    -125.94,
+    10.1,
+    -4.67
+   ],
+   "target": [
+    -126.14,
+    9.2,
+    -7.61
+   ],
+   "film": 6.0,
+   "asks": [
+    [
+     -2.5,
+     {
+      "type": "robots",
+      "fight": false
+     }
+    ],
+    [
+     -2.4,
+     {
+      "type": "switch",
+      "names": [
+       "robots_walk"
+      ],
+      "on": true
+     }
+    ]
+   ]
+  },
+  {
+   "name": "walk-side",
+   "on_foot": true,
+   "hour": 23.5,
+   "a_second": 30,
+   "pos": [
+    -125.94,
+    10.1,
+    -4.67
+   ],
+   "target": [
+    -126.14,
+    9.2,
+    -7.61
+   ],
+   "film": 13.0,
+   "asks": [
+    [
+     -2.5,
+     {
+      "type": "robots",
+      "fight": false
+     }
+    ],
+    [
+     -2.4,
+     {
+      "type": "switch",
+      "names": [
+       "robots_walk"
+      ],
+      "on": true
+     }
+    ],
+    [
+     3.0,
+     {
+      "type": "robots",
+      "fight": true
+     }
+    ],
+    [
+     8.5,
+     {
+      "type": "robots",
+      "fight": false
+     }
+    ]
+   ]
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "robots_walk"
+ }
+}

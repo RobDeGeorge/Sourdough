@@ -88,6 +88,30 @@ struct Spot {
     /// In the film, on foot, from which second on one goes which way: to the right and ahead, -1 to 1.
     #[serde(default)]
     goes: Vec<(f32, [f32; 2])>,
+    /// In the film, press E at this second.
+    #[serde(default)]
+    enters: Option<f32>,
+    /// In the film, press G at this second: takes the loose thing one looks at.
+    #[serde(default)]
+    grabs: Option<f32>,
+    /// In a film, lose so many of a hundred of one's health at this second. Only in the walking program.
+    #[cfg(feature = "autotest")]
+    #[serde(default)]
+    hurts: Option<(f32, f32)>,
+    /// Seen from "behind" or "front" there, else with one's own eyes. Only in the walking program.
+    #[cfg(feature = "autotest")]
+    #[serde(default)]
+    eye: Option<String>,
+    /// In the film, hold the left button from this second to that one.
+    #[serde(default)]
+    holds: Option<[f32; 2]>,
+    /// While it is measured, by the clock on the wall: turns so many pages of the spell book, then again and again, every so many
+    /// seconds, holds the left button for so long.
+    #[serde(default)]
+    casts: Option<(u32, f32, f32)>,
+    /// In the film, the right button is pressed at these seconds, for a moment.
+    #[serde(default)]
+    seconds: Vec<f32>,
     /// In the film, from here in a straight line to there, looking there at the end.
     #[serde(default)]
     glide: Option<[[f32; 3]; 2]>,
@@ -173,7 +197,7 @@ impl Plugin for RoundsPlugin {
             .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths, asks).run_if(in_state(AppState::Playing)))
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
         #[cfg(feature = "autotest")]
-        app.add_systems(PreUpdate, (blows, takes).after(IntentSystems).run_if(in_state(AppState::Playing)));
+        app.add_systems(PreUpdate, (blows, takes, body).after(IntentSystems).run_if(in_state(AppState::Playing)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));
         }
@@ -243,6 +267,40 @@ fn takes(
     ask.write(ToGame::InHand { what: Some(what.to_string()).filter(|w| !w.is_empty() && w != "Lantern") });
 }
 
+/// Hurt once, G once, and from where one is seen. The view is left alone in lists that never speak of it: `MINDTIDE_EYE` holds there.
+#[cfg(feature = "autotest")]
+fn body(
+    rounds: Res<Rounds>,
+    me: Option<Single<Entity, With<crate::player::Player>>>,
+    mut intent: ResMut<PlayerIntent>,
+    mut eye: ResMut<crate::state::Eye>,
+    mut harm: MessageWriter<crate::health::Harm>,
+    mut done: Local<[Option<usize>; 2]>,
+) {
+    use crate::state::Eye;
+    let Some(spot) = rounds.spots.get(rounds.at).filter(|_| rounds.since.is_some()) else { return };
+    if rounds.spots.iter().any(|s| s.eye.is_some()) {
+        eye.set_if_neq(match spot.eye.as_deref() {
+            Some("behind") => Eye::Behind,
+            Some("front") => Eye::Front,
+            _ => Eye::Own,
+        });
+    }
+    if rounds.filmed == 0 {
+        return;
+    }
+    let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
+    if spot.grabs.is_some_and(|at| second >= at) && done[0].replace(rounds.at) != Some(rounds.at) {
+        intent.grab = true;
+    }
+    if let (Some((at, much)), Some(me)) = (spot.hurts, me)
+        && second >= at
+        && done[1].replace(rounds.at) != Some(rounds.at)
+    {
+        harm.write(crate::health::Harm { on: *me, much, kind: crate::health::Kind::Trial, from: None });
+    }
+}
+
 /// The lamps one has on oneself there.
 fn lamps(rounds: Res<Rounds>, mut worn: ResMut<super::worn_lamp::Worn>, mut hands: ResMut<super::loose::Hands>, lanterns: Query<Entity, With<super::hand_lamp::HandLamp>>, mut held: Local<bool>) {
     let Some(spot) = rounds.spots.get(rounds.at) else { return };
@@ -281,9 +339,31 @@ fn smooths(rounds: Res<Rounds>, mut graphics: ResMut<crate::graphics::Graphics>,
     }
 }
 
+/// Whether the left and the right button are down so many seconds after one came, for `casts`.
+fn casting((pages, every, long): (u32, f32, f32), gone: f32) -> (bool, bool) {
+    const TURNS: f32 = 0.8;
+    let turned = pages as f32 * TURNS + 1.0;
+    if gone < turned {
+        let turn = (gone - 0.5) / TURNS;
+        return (false, turn >= 0.0 && turn < pages as f32 && turn.fract() * TURNS < 0.1);
+    }
+    ((gone - turned) % every.max(0.1) < long, false)
+}
+
 /// What a player would press at this spot.
-fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Local<Option<usize>>) {
+fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Local<Option<usize>>, mut down: Local<bool>) {
     let (Some(spot), Some(since)) = (rounds.spots.get(rounds.at), rounds.since) else { return };
+    let filmed = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
+    if spot.enters.is_some_and(|at| filmed >= at) && *pressed != Some(rounds.at) {
+        *pressed = Some(rounds.at);
+        intent.interact = true;
+    }
+    let (casts, turns) = spot.casts.map_or((false, false), |c| casting(c, Instant::now().saturating_duration_since(since).as_secs_f32()));
+    let using = casts || spot.holds.is_some_and(|[from, to]| (from..to).contains(&filmed));
+    intent.use_hand |= using && !std::mem::replace(&mut *down, using);
+    *down = using;
+    intent.using |= using;
+    intent.second |= turns || spot.seconds.iter().any(|at| (*at..*at + 0.1).contains(&filmed));
     if !spot.goes.is_empty() {
         let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
         if let Some((_, [aside, ahead])) = spot.goes.iter().rev().find(|(from, _)| second >= *from) {
@@ -486,4 +566,22 @@ fn go_round(
     rounds.at += 1;
     rounds.since = None;
     *whole = (0, 0.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_turns_the_pages_and_then_casts_again_and_again() {
+        let presses = |which: fn((bool, bool)) -> bool, pages: u32, to: f32| {
+            let down: Vec<bool> = (0..(to * 60.0) as usize).map(|i| which(casting((pages, 1.5, 0.8), i as f32 / 60.0))).collect();
+            down.windows(2).filter(|w| !w[0] && w[1]).count()
+        };
+        for pages in 0..3 {
+            assert_eq!(presses(|b| b.1, pages, 12.0), pages as usize, "pages");
+            assert_eq!(presses(|b| b.0, pages, 1.0 + pages as f32 * 0.8 + 4.4), 3, "casts");
+        }
+        assert!((0..60).all(|i| casting((0, 1.5, 0.8), i as f32 / 61.0) == (false, false)), "none before it has settled");
+    }
 }
