@@ -1,0 +1,345 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "fisher-noon-1m",
+   "beside": "fisher",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    0.35,
+    1.24,
+    -0.95
+   ],
+   "target": [
+    0,
+    1.18,
+    -0.03
+   ]
+  },
+  {
+   "name": "fisher-side",
+   "beside": "fisher",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    0.95,
+    1.24,
+    -0.1
+   ],
+   "target": [
+    0,
+    1.18,
+    -0.03
+   ]
+  },
+  {
+   "name": "fisher-noon-3m",
+   "beside": "fisher",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    1.1,
+    1.34,
+    -3.1
+   ],
+   "target": [
+    0,
+    1.18,
+    -0.03
+   ]
+  },
+  {
+   "name": "fisher-noon-5m",
+   "beside": "fisher",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    1.7,
+    1.44,
+    -4.7
+   ],
+   "target": [
+    0,
+    1.18,
+    -0.03
+   ]
+  },
+  {
+   "name": "fisher-evening-1m",
+   "beside": "fisher",
+   "hour": 19.2,
+   "weather": "clear",
+   "pos": [
+    0.35,
+    1.24,
+    -0.95
+   ],
+   "target": [
+    0,
+    1.18,
+    -0.03
+   ]
+  },
+  {
+   "name": "fisher-lamp-1m",
+   "beside": "fisher",
+   "hour": 23,
+   "weather": "clear",
+   "pos": [
+    0.35,
+    1.24,
+    -0.95
+   ],
+   "target": [
+    0,
+    1.18,
+    -0.03
+   ]
+  },
+  {
+   "name": "fisher-lamp-3m",
+   "beside": "fisher",
+   "hour": 23,
+   "weather": "clear",
+   "pos": [
+    1.0,
+    1.34,
+    -2.8
+   ],
+   "target": [
+    0,
+    1.18,
+    -0.03
+   ]
+  },
+  {
+   "name": "mara-noon-1m",
+   "beside": "mara",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    0.35,
+    1.62,
+    -0.95
+   ],
+   "target": [
+    0,
+    1.56,
+    -0.03
+   ]
+  },
+  {
+   "name": "mara-side",
+   "beside": "mara",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    0.95,
+    1.62,
+    -0.1
+   ],
+   "target": [
+    0,
+    1.56,
+    -0.03
+   ]
+  },
+  {
+   "name": "mara-noon-3m",
+   "beside": "mara",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    1.1,
+    1.7200000000000002,
+    -3.1
+   ],
+   "target": [
+    0,
+    1.56,
+    -0.03
+   ]
+  },
+  {
+   "name": "mara-noon-5m",
+   "beside": "mara",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    1.7,
+    1.82,
+    -4.7
+   ],
+   "target": [
+    0,
+    1.56,
+    -0.03
+   ]
+  },
+  {
+   "name": "mara-evening-1m",
+   "beside": "mara",
+   "hour": 19.2,
+   "weather": "clear",
+   "pos": [
+    0.35,
+    1.62,
+    -0.95
+   ],
+   "target": [
+    0,
+    1.56,
+    -0.03
+   ]
+  },
+  {
+   "name": "mara-lamp-1m",
+   "beside": "mara",
+   "hour": 23,
+   "weather": "clear",
+   "pos": [
+    0.35,
+    1.62,
+    -0.95
+   ],
+   "target": [
+    0,
+    1.56,
+    -0.03
+   ]
+  },
+  {
+   "name": "mara-lamp-3m",
+   "beside": "mara",
+   "hour": 23,
+   "weather": "clear",
+   "pos": [
+    1.0,
+    1.7200000000000002,
+    -2.8
+   ],
+   "target": [
+    0,
+    1.56,
+    -0.03
+   ]
+  },
+  {
+   "name": "sailor-noon-1m",
+   "beside": "sailor",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    0.35,
+    1.6800000000000002,
+    -0.95
+   ],
+   "target": [
+    0,
+    1.62,
+    -0.03
+   ]
+  },
+  {
+   "name": "sailor-side",
+   "beside": "sailor",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    0.95,
+    1.6800000000000002,
+    -0.1
+   ],
+   "target": [
+    0,
+    1.62,
+    -0.03
+   ]
+  },
+  {
+   "name": "sailor-noon-3m",
+   "beside": "sailor",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    1.1,
+    1.7800000000000002,
+    -3.1
+   ],
+   "target": [
+    0,
+    1.62,
+    -0.03
+   ]
+  },
+  {
+   "name": "sailor-noon-5m",
+   "beside": "sailor",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    1.7,
+    1.8800000000000001,
+    -4.7
+   ],
+   "target": [
+    0,
+    1.62,
+    -0.03
+   ]
+  },
+  {
+   "name": "sailor-evening-1m",
+   "beside": "sailor",
+   "hour": 19.2,
+   "weather": "clear",
+   "pos": [
+    0.35,
+    1.6800000000000002,
+    -0.95
+   ],
+   "target": [
+    0,
+    1.62,
+    -0.03
+   ]
+  },
+  {
+   "name": "sailor-lamp-1m",
+   "beside": "sailor",
+   "hour": 23,
+   "weather": "clear",
+   "pos": [
+    0.35,
+    1.6800000000000002,
+    -0.95
+   ],
+   "target": [
+    0,
+    1.62,
+    -0.03
+   ]
+  },
+  {
+   "name": "sailor-lamp-3m",
+   "beside": "sailor",
+   "hour": 23,
+   "weather": "clear",
+   "pos": [
+    1.0,
+    1.7800000000000002,
+    -2.8
+   ],
+   "target": [
+    0,
+    1.62,
+    -0.03
+   ]
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "real_skins"
+ }
+}

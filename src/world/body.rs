@@ -22,7 +22,7 @@ use super::cave::Hollow;
 use super::gait::{Gait, LEGS, Moment, side};
 use super::gloves::{Wears, Wrists};
 use super::lights::{OTHERS, OWN_EYE, SHADOW_ONLY};
-use super::painted::{Painted, dressed};
+use super::painted::{Painted, dressed, made_of};
 use super::postures::{self, Blend, Ladder};
 use super::seats::Sitting;
 use super::ship::{Cabin, PILOT};
@@ -85,6 +85,13 @@ pub struct Piece {
     /// Eyes and lashes: the sun does not see them either, only who looks one in the face.
     pub fine: bool,
     pub hand: Option<Hand>,
+}
+
+impl Piece {
+    /// Of a lighter shape: the closed hair that is there for its shadow only, for strands are drawn in its place.
+    pub fn only_shade(&self) -> bool {
+        self.head && !self.fine
+    }
 }
 
 /// Who one is, from head to foot, as they were shaped. Put there by the interface, whenever somebody else is chosen.
@@ -231,7 +238,7 @@ fn hang(
     debug!("the thigh with trousers is {:.1} cm thick to the front", shown.lap * 100.0);
     let begins: Vec<f32> = std::iter::once(0.0).chain(bare.iter().flat_map(|b| b.far.iter().map(|f| f.0))).collect();
     for piece in worn.as_ref().unwrap_or(&figure.pieces) {
-        let paint = dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint.clone(), &area);
+        let paint = dressed(made_of(piece.skin, &piece.paint), piece.paint.clone(), &area);
         let mut worn = paint.clone();
         if !piece.skin && !piece.head {
             // Where cloth folds in an armpit one sees its inside: lit as if it looked up to the sky, that was a pale face.
@@ -282,11 +289,13 @@ fn hang(
     let Some(bare) = bare else { return };
     for far in 1..begins.len() {
         for piece in bare.worn(&figure, far) {
-            let mesh = meshes.add(piece.mesh);
-            let paint = painted.add(dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint, &area));
+            let mesh = meshes.add(piece.mesh.clone());
+            let paint = painted.add(dressed(made_of(piece.skin, &piece.paint), piece.paint.clone(), &area));
             let body = || (InArea, Flesh, Name::new("Body_Lighter"), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() }, NoAutoAabb, room(), NoFrustumCulling, Transform::default(), Visibility::Hidden);
-            commands.spawn((body(), RenderLayers::layer(OTHERS), NotShadowCaster, drawn(&begins, far)));
-            if far == 1 {
+            if !piece.only_shade() {
+                commands.spawn((body(), RenderLayers::layer(OTHERS), NotShadowCaster, drawn(&begins, far)));
+            }
+            if far == 1 && !piece.fine {
                 commands.spawn((body(), SHADOW_ONLY));
             }
         }
@@ -645,7 +654,8 @@ mod tests {
         let Some([far, round, up, every]) = asked() else { return };
         let turn = Quat::from_rotation_y(intent.yaw - round.to_radians()) * Quat::from_rotation_x(up.to_radians());
         if far > 0.0 {
-            let middle = camera.translation - Vec3::Y * 0.75;
+            // From near by it is the face one wants to see, else all of them.
+            let middle = camera.translation - Vec3::Y * if far < 1.6 { 0.06 } else { 0.75 };
             **camera = Transform::from_translation(middle + turn * Vec3::NEG_Z * far).looking_at(middle, Vec3::Y);
         } else {
             camera.rotation = turn;
