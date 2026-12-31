@@ -462,12 +462,17 @@ mod tests {
     }
 
     #[test]
-    fn its_pages_are_within_its_covers() {
-        let size = |mesh: &Mesh| mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).unwrap().iter().fold(Vec2::ZERO, |m, p| m.max(Vec2::new(p[0].abs(), p[1].abs())));
-        let [covers, pages, corners] = bound().map(|m| size(&m));
-        assert!(pages.cmplt(covers).all() && corners.cmpge(covers).all(), "{covers} {pages} {corners}");
-        // Its pages look at the eye.
+    fn its_pages_look_at_the_eye() {
         assert!((turn_of() * Vec3::Z).dot(-HELD.normalize()) > 0.85);
+    }
+
+    #[test]
+    fn its_file_has_the_parts_that_are_looked_for() {
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/things/spell-book.glb")).unwrap();
+        let names = String::from_utf8_lossy(&file[..file.len().min(8192)]).into_owned();
+        for part in ["\"Spell_Book\"", "\"Spell_Book_Leaf\"", "\"Spell_Book_Stand\"", "\"Book_Paper\""] {
+            assert!(names.contains(part), "{part} is not in {FILE}");
+        }
     }
 
     #[test]
