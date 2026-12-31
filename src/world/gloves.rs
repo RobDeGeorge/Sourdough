@@ -225,6 +225,10 @@ fn show(
             wrists.0[cuff.right as usize] = Some(tool.transform_point(hands.transform_point(at.transform_point(cuff.ends))));
         }
     }
+    // No hand has been made for the glass yet: one's own is there, below it and behind it.
+    if let Some((_, glass)) = things.iter().find(|(t, _)| t.name == super::hop::NAME && t.place == Place::Hand) {
+        wrists.0[1] = Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075));
+    }
 }
 
 /// With arms of one's own the gloves need no sleeves.
