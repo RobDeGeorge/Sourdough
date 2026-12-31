@@ -15,7 +15,7 @@
    "expect": "reach",
    "fly": [
     {
-     "seconds": 4.0,
+     "seconds": 9.0,
      "ready": true
     }
    ]

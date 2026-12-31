@@ -198,7 +198,7 @@ pub struct Way {
 /// Pushed further than this meanwhile, a thing is no longer where the hand goes.
 const SLIPS: f32 = 0.35;
 /// So far from the eyes one still sets a thing down; further off it is let go, as ever.
-const SETS_DOWN: f32 = 1.25;
+const SETS_DOWN: f32 = 1.50;
 /// It is there when it is as near as this; and what is in its way does not hold it up for longer than this.
 const THERE: f32 = 0.025;
 const TRIES: f32 = 0.9;
