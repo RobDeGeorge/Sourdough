@@ -420,13 +420,7 @@ fn climb(
         } else {
             None
         };
-        let out = if std::mem::take(&mut intent.jump) && boat.seated >= 1.0 {
-            ashore.or_else(|| overboard(&space, me, boat, level, camera.forward().as_vec3()))
-        } else if intent.interact {
-            ashore
-        } else {
-            behind
-        };
+        let out = steps_out(intent, boat.seated >= 1.0, ashore, behind, || overboard(&space, me, boat, level, camera.forward().as_vec3()));
         if let Some(there) = out {
             *feet = Feet { meant: 0.0, left: aboard.0 };
             aboard.0 = None;
@@ -485,6 +479,19 @@ fn climb(
     if *told != now {
         *told = now;
         ui.write(ToUi::Boat { state: now });
+    }
+}
+
+/// Where somebody in her gets out now, if they do. The key that takes them out is used up with that: whoever stepped out beside
+/// the Skimmer was on her with the same press, if she happened to look at the keys after the boat did (#421).
+fn steps_out(intent: &mut PlayerIntent, seated: bool, ashore: Option<Vec3>, behind: Option<Vec3>, overboard: impl FnOnce() -> Option<Vec3>) -> Option<Vec3> {
+    if std::mem::take(&mut intent.jump) && seated {
+        ashore.or_else(overboard)
+    } else if intent.interact {
+        intent.interact = ashore.is_none();
+        ashore
+    } else {
+        behind
     }
 }
 
@@ -868,6 +875,19 @@ mod tests {
         // Afloat, nothing holds her up, also in the trough of a wave.
         assert!(lies(-3.0, -3.0, -3.0, 1.9).0 < -0.4);
         assert!((lies(0.001, -3.0, -3.0, 1.9).0 - lies(-0.001, -3.0, -3.0, 1.9).0).abs() < 0.01, "no jerk when she touches");
+    }
+
+    #[test]
+    fn one_press_gets_one_out_and_nothing_more() {
+        let there = Some(Vec3::X);
+        let mut intent = PlayerIntent { interact: true, ..default() };
+        assert_eq!(steps_out(&mut intent, true, there, None, || None), there);
+        assert!(!intent.interact, "whatever stands beside her must not take the same press");
+        let mut intent = PlayerIntent { interact: true, ..default() };
+        assert_eq!(steps_out(&mut intent, true, None, None, || there), None, "no shore: only a jump goes over the side");
+        assert!(intent.interact);
+        intent.jump = true;
+        assert_eq!(steps_out(&mut intent, true, None, None, || there), there);
     }
 
     /// She lies still at a place for eight seconds, the water at `rest` over a floor 2.5 m down: how far the ground holds her up at most.
