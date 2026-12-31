@@ -7,6 +7,7 @@ use bevy::camera::visibility::VisibilityRange;
 use bevy::gltf::{Gltf, GltfMesh, GltfNode};
 use bevy::prelude::*;
 
+use super::course_time;
 use super::origin::Origin;
 use super::painted::Painted;
 use super::yard;
@@ -169,9 +170,10 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
 fn set_up(
     mut commands: Commands,
     model: Res<Model>,
-    (assets, area, origin): (Res<AssetServer>, Res<CurrentArea>, Res<Origin>),
-    (gltfs, nodes, shapes, looks): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>, Res<Assets<StandardMaterial>>),
+    (assets, area, origin, switches): (Res<AssetServer>, Res<CurrentArea>, Res<Origin>, Res<Switches>),
+    (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     mut painted: ResMut<Assets<Painted>>,
+    (mut meshes, mut plain, mut images): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Image>>),
 ) {
     if !assets.is_loaded_with_dependencies(&model.0) {
         return;
@@ -184,9 +186,19 @@ fn set_up(
         let (solid, place) = bit.made();
         commands.spawn((Name::new(bit.name), place, RigidBody::Static, solid, ChildOf(whole)));
     }
-    let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
+    let paints = yard::paints(MODEL, gltf, &assets, &plain, &mut painted, &area);
     let mut count = 0;
     for node in gltf.nodes.iter().filter_map(|n| nodes.get(n)) {
+        if &*node.name == "Course_Board" {
+            // One frame for each of the two boards, if there is a clock.
+            for place in course_time::frames(Quat::from_rotation_y(TURN)).into_iter().filter(|_| switches.on("course_time")) {
+                for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
+                    let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
+                    commands.spawn((Name::new("Course_Board"), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), place, VisibilityRange::abrupt(0.0, SMALL), ChildOf(whole)));
+                }
+            }
+            continue;
+        }
         let Some(place) = stands(&node.name) else {
             warn!("course: nobody knows where {} stands", node.name);
             continue;
@@ -194,11 +206,17 @@ fn set_up(
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
             let piece = commands.spawn((Name::new(node.name.clone()), Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), place, ChildOf(whole))).id();
+            if node.name == "Course_Bell" {
+                commands.entity(piece).insert(course_time::Swings::new(place.rotation));
+            }
             if !big(&node.name) {
                 commands.entity(piece).insert(VisibilityRange::abrupt(0.0, SMALL));
             }
         }
         count += 1;
+    }
+    if switches.on("course_time") {
+        course_time::stand(&mut commands, whole, &area, &mut meshes, &mut plain, &mut painted, &mut images);
     }
     info!("course: {} solid shapes, {count} pieces of the model", BITS.len());
 }
