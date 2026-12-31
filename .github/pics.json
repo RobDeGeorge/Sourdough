@@ -1,0 +1,86 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "drink-own",
+   "pos": [
+    15.0,
+    8.35,
+    35.0
+   ],
+   "target": [
+    15.6,
+    7.65,
+    35.72
+   ],
+   "hour": 15,
+   "film": 6.0,
+   "a_second": 30,
+   "on_foot": true,
+   "hurts": [
+    0.5,
+    55.0
+   ],
+   "grabs": 1.5,
+   "holds": [
+    2.6,
+    2.7
+   ]
+  },
+  {
+   "name": "drink-front",
+   "pos": [
+    124.95,
+    9.1,
+    220.45
+   ],
+   "target": [
+    125.95,
+    7.58,
+    220.9
+   ],
+   "hour": 14,
+   "film": 6.0,
+   "a_second": 30,
+   "on_foot": true,
+   "hurts": [
+    0.5,
+    55.0
+   ],
+   "grabs": 1.5,
+   "holds": [
+    2.6,
+    2.7
+   ],
+   "eye": "front"
+  },
+  {
+   "name": "drink-behind",
+   "pos": [
+    -134.95,
+    10.0,
+    -6.2
+   ],
+   "target": [
+    -135.97,
+    9.48,
+    -6.73
+   ],
+   "hour": 15,
+   "film": 6.0,
+   "a_second": 30,
+   "on_foot": true,
+   "hurts": [
+    0.5,
+    55.0
+   ],
+   "grabs": 1.5,
+   "holds": [
+    2.6,
+    2.7
+   ],
+   "eye": "behind"
+  }
+ ],
+ "as": "spots"
+}
