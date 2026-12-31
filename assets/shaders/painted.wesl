@@ -2506,7 +2506,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 let glass = dust + mirrors;
                 let on_glass = (sky_at(reflect(ray, normalize(pbr.N + vec3<f32>(old)))) * mirrors + sky_light(pbr.N) * 0.35 * dust) / glass;
                 solid = mix(glass, 1.0, painted_in);
-                shown = mix(on_glass * glass, shown, painted_in) / solid;
+                // In the lighthouse the lamp on the stair lights the dust on the glass, more towards the top: so a window
+                // does not lose its glow when one comes near, and from within nothing is different.
+                var glow = vec3<f32>(0.0);
+                if special() == 2.0 { glow = vec3<f32>(1.0, 0.52, 0.17) * air.hour.z * breath * (0.13 + 0.10 * smoothstep(-0.7, 0.7, sin(p.y * 2.24)) + 0.10 * streaks); }
+                shown = mix(on_glass * glass + glow, shown, painted_in) / solid;
             } else {
                 solid = mix(0.10, 1.0, smoothstep(5.5, 16.0, dist_pane));
             }
