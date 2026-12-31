@@ -68,9 +68,10 @@ static LIGHTS: AtomicBool = AtomicBool::new(false);
 
 /// For `Air`: the middle of the hall in the world, then 1 if it lights what is in it; half its size, and cos and sin of its turn.
 pub(super) fn hall(tiles: bool) -> [Vec4; 2] {
-    if !tiles || !LIGHTS.load(Ordering::Relaxed) {
-        return [Vec4::ZERO; 2];
-    }
+    if tiles && LIGHTS.load(Ordering::Relaxed) { measured() } else { [Vec4::ZERO; 2] }
+}
+
+fn measured() -> [Vec4; 2] {
     let (middle, half) = (whole() * ((INSIDE.0 + INSIDE.1) * 0.5), (INSIDE.1 - INSIDE.0) * 0.5);
     let (sin, cos) = TURN.to_radians().sin_cos();
     [middle.extend(1.0), Vec4::new(half.x, half.z, cos, sin)]
@@ -193,8 +194,7 @@ mod tests {
     /// `in_hall` in air.wesl turns a place back into the hall like this.
     #[test]
     fn what_the_shader_is_told_of_the_hall_fits_it() {
-        LIGHTS.store(true, Ordering::Relaxed);
-        let [middle, size] = hall(true);
+        let [middle, size] = measured();
         assert_eq!(hall(false)[0].w, 0.0);
         let at = |there: Vec3| {
             let off = whole() * there - middle.truncate();
@@ -204,8 +204,6 @@ mod tests {
         assert!(robot.x.abs() < size.x && robot.z.abs() < size.y && robot.y.abs() < 1.7, "{robot}");
         assert!((robot.x + 5.3).abs() < 0.01 && (robot.z - 6.7).abs() < 0.01, "{robot}");
         assert!((door.x - size.x - 1.0).abs() < 0.01 && roof.y > 1.7, "{door} {roof}");
-        // Nobody else who asks for the air in a test wants it lit.
-        LIGHTS.store(false, Ordering::Relaxed);
     }
 
     #[test]
