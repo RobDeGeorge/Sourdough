@@ -10,7 +10,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::water::Sea;
 use super::Splash;
-use super::body::Trod;
+use super::body::{Touch, Trod};
 use super::real_space::{self, Lasting, Sounded};
 use super::brook::Voice;
 use super::camp::{FIRE, PAN_STEAMS};
@@ -18,7 +18,7 @@ use super::day::Now;
 use super::geometry::AreaRoot;
 use super::wind::wind_at;
 use crate::area::CurrentArea;
-use crate::messages::ToUi;
+use crate::messages::{Part, ToUi};
 use crate::player::motion::{LOOSE, Motion};
 use crate::player::moves::Moves;
 use crate::player::swim::Swim;
@@ -56,10 +56,30 @@ impl Plugin for HearingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GroundMap>().add_observer(survey).add_systems(
             Update,
-            (air, hums, footsteps, splashes, knocks).in_set(HearingSystems).run_if(in_state(AppState::Playing)),
+            (air, hums, footsteps, splashes, knocks, super::rubs::rubs).in_set(HearingSystems).run_if(in_state(AppState::Playing)),
         )
         .add_systems(Update, dives.after(crate::player::CameraSystems).run_if(in_state(AppState::Playing)))
+        .add_systems(Update, heart.run_if(in_state(AppState::Playing)))
         .add_systems(OnExit(AppState::Playing), |mut ui: MessageWriter<ToUi>| _ = ui.write(UP));
+    }
+}
+
+/// With less life than this one hears one's heart.
+const FAINT: f32 = 0.3;
+
+/// Seconds to the next beat, and how loud this one is: the less is left, the quicker and the louder. Nothing for the well and the fallen.
+fn beats(left: f32) -> Option<(f32, f32)> {
+    let low = 1.0 - left / FAINT;
+    (left > 0.0 && low > 0.0).then_some((1.1 - 0.4 * low, (0.4 + 0.9 * low).min(1.0)))
+}
+
+fn heart(time: Res<Time>, me: Query<&crate::health::Health, With<Player>>, mut wait: Local<f32>, mut ui: MessageWriter<ToUi>) {
+    *wait = (*wait - time.delta_secs()).max(0.0);
+    if *wait == 0.0
+        && let Some((next, loud)) = me.single().ok().and_then(|h| beats(h.left()))
+    {
+        *wait = next;
+        ui.write(ToUi::Heart { loud });
     }
 }
 
@@ -343,7 +363,8 @@ fn hums(
             if hum.what == "forge" && gain.0 > 0.004 {
                 lasting.say(real_space::FORGE, place);
             }
-            add(hum.what, hum.loud, gain);
+            let loud = if hum.what == "crystal" { hum.loud * super::crystal::breath(time.elapsed_secs_wrapped()) } else { hum.loud };
+            add(hum.what, loud, gain);
         }
         for (robot, _) in robots.iter().filter(|(_, shown)| shown.get()) {
             let (at, fire) = robot.coals();
@@ -394,6 +415,10 @@ fn pan_heard(far: f32) -> f32 {
 /// Seconds from one piece of a slide's scrape to the next; each lasts longer than that (`slide_sand` in synth.rs).
 const SCRAPES: f32 = 0.14;
 
+/// Seconds within which toes and heel belong to one step; and after a fall, in which the feet that then touch were heard already.
+const ONE_STEP: f32 = 0.6;
+const JUST_LANDED: f32 = 0.25;
+
 fn footsteps(
     map: Res<GroundMap>,
     water: Sea,
@@ -407,7 +432,13 @@ fn footsteps(
     (mut left, trod, mut heard): (Local<bool>, Option<Res<Trod>>, Local<u32>),
     now: Option<Res<Now>>,
     (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
+    (mut touches, switches, time, mut soles, mut fell): (MessageReader<Touch>, Res<Switches>, Res<Time>, Local<[Option<(bool, f32)>; 2]>, Local<f32>),
 ) {
+    // Heel and toes, as they are drawn.
+    let mut down = [[false; 2]; 2];
+    touches.read().for_each(|t| down[t.foot.min(1)][t.toe as usize] = true);
+    let by_parts = switches.on("heel_and_toe");
+    let now_is = time.elapsed_secs();
     let Ok((me, body, moves)) = player.single() else { return };
     let feet = body.feet();
     let wall = moves.and_then(Moves::wall);
@@ -428,7 +459,35 @@ fn footsteps(
     };
     // Somebody whose feet are seen is heard when one of them touches the ground, and there.
     let trod = trod.as_deref().filter(|t| t.counts && wall.is_none() && !slides);
+    let mut part = Part::Whole;
+    let mut toed = None;
+    if landed {
+        *fell = now_is;
+    }
+    if by_parts && trod.is_some() {
+        for (foot, down) in down.into_iter().enumerate() {
+            // What a step began long ago is no longer the same step.
+            let before = soles[foot].filter(|b| now_is - b.1 < ONE_STEP).map(|b| b.0);
+            match down {
+                [false, false] => {}
+                [true, true] => {
+                    (part, toed) = (Part::Whole, Some(foot));
+                    soles[foot] = None;
+                }
+                [_, toe] => {
+                    (part, toed) = (Part::next(toe, before), Some(foot));
+                    soles[foot] = part.first().then_some((toe, now_is));
+                }
+            }
+        }
+        // Both feet out of a leap are one sound, and that was made when one came down.
+        toed = toed.filter(|_| landed || now_is - *fell > JUST_LANDED);
+    }
     let due = match trod {
+        Some(t) if by_parts => {
+            *heard = t.steps;
+            toed.is_some()
+        }
         Some(t) => std::mem::replace(&mut *heard, t.steps) != t.steps,
         None => gone >= if slides { apart } else { STRIDE * apart },
     };
@@ -439,7 +498,8 @@ fn footsteps(
     if gone > 4.0 {
         return;
     }
-    *left = trod.map_or(!*left, |t| t.foot == 0);
+    *left = trod.map_or(!*left, |t| toed.unwrap_or(t.foot) == 0);
+    let part = if landed { Part::Whole } else { part };
     let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(!LOOSE);
     let (from, to, far) = match wall.and_then(|out| Dir3::new(-out).ok()) {
         Some(to) => (body.pos, to, 1.2),
@@ -487,8 +547,10 @@ fn footsteps(
     // Under a roof the ground stays dry, whatever the weather was.
     let wet = now.map_or(0.0, |n| n.weather.wet);
     let wet = if wet > 0.0 && roof_over(&space, ear.translation).is_some() { 0.0 } else { wet };
-    seen.write(Sounded { what: "step", at: feet + Vec3::Y * 0.05, loud: gain * 0.5 });
-    ui.write(ToUi::Foot { what, gain, way: (side - Vec3::Y).to_array(), speed: pace, landed: landed && !slides, wet });
+    if part.first() {
+        seen.write(Sounded { what: "step", at: feet + Vec3::Y * 0.05, loud: gain * 0.5 });
+    }
+    ui.write(ToUi::Foot { what, gain, way: (side - Vec3::Y).to_array(), speed: pace, landed: landed && !slides, wet, part });
 }
 
 fn splashes(
@@ -517,8 +579,10 @@ fn knocks(
     (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     let was = std::mem::take(&mut *before);
+    let rings = super::rubs::on(&switches);
     for (thing, kind, at, vel, mass, wooden, piece, hers) in &things {
-        if *kind != RigidBody::Dynamic || piece.is_some_and(|p| p.hushed()) {
+        // Loose things ring by themselves: `rubs.rs`.
+        if *kind != RigidBody::Dynamic || piece.is_some_and(|p| p.hushed()) || (wooden && rings) {
             continue;
         }
         before.insert(thing, vel.0);
@@ -549,6 +613,13 @@ fn knocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heart_is_heard_only_when_little_is_left() {
+        assert!(beats(1.0).is_none() && beats(FAINT).is_none() && beats(0.0).is_none());
+        let (a, b) = (beats(0.25).unwrap(), beats(0.05).unwrap());
+        assert!(b.0 < a.0 && b.1 > a.1 && b.0 > 0.6 && b.1 <= 1.0);
+    }
     use crate::world::geometry::scenes;
 
     #[test]
