@@ -352,10 +352,10 @@ impl Plugin for MenuPlugin {
         app.init_resource::<Menu>()
             .init_resource::<tiles::Paces>()
             .add_systems(Startup, setup)
-            .add_systems(Update, ((rebuild, tiles::fit, tiles::paint).chain().after(paint), tiles::remember, tiles::blur.after(super::press_keys)))
-            .add_systems(Update, (hear, sky::name, keys.before(super::press_keys), (fill, paint).chain().in_set(Fills).after(super::press_keys), speed, allowed.before(super::press_keys)))
-            .add_systems(PostUpdate, follow.after(UiSystems::PostLayout).before(show_bars))
-            .add_systems(PostUpdate, (mouse, wheel, show_bars, heard).chain().after(UiSystems::PostLayout));
+            .add_systems(Update, ((rebuild, tiles::fit, tiles::paint).chain().in_set(super::Pages).after(paint), tiles::remember, tiles::blur.in_set(super::Pages)))
+            .add_systems(Update, (hear, sky::name, keys.before(super::press_keys), (fill, paint).chain().in_set(Fills).in_set(super::Pages), speed.in_set(super::Pages), allowed.before(super::press_keys)))
+            .add_systems(PostUpdate, follow.in_set(super::Pages).after(UiSystems::PostLayout).before(show_bars))
+            .add_systems(PostUpdate, (mouse.in_set(super::Pages), wheel, (show_bars, heard).chain().in_set(super::Pages)).chain().after(UiSystems::PostLayout));
     }
 }
 

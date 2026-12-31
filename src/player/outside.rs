@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use super::camera::{CameraSystems, PlayerCamera};
 use super::motion::LOOSE;
 use super::{MoveMode, Player, PlayerIntent};
-use crate::state::{AppState, Eye};
+use crate::state::Eye;
 use crate::world::water::Sea;
 
 /// Metres to the right of the head, up and back: from behind, over the shoulder.
@@ -76,8 +76,8 @@ impl Plugin for OutsidePlugin {
         app.init_resource::<Outside>()
             .insert_resource(asked())
             .add_systems(First, step_in)
-            .add_systems(Update, (change.before(CameraSystems), aim.after(super::camera::follow_player).in_set(CameraSystems)).run_if(in_state(AppState::Playing)))
-            .add_systems(PostUpdate, step_out.in_set(StepsOut).run_if(in_state(AppState::Playing)).before(TransformSystems::Propagate));
+            .add_systems(Update, (change.before(CameraSystems), aim.after(super::camera::follow_player).in_set(CameraSystems)).in_set(crate::state::Playing))
+            .add_systems(PostUpdate, step_out.in_set(StepsOut).in_set(crate::state::Playing).before(TransformSystems::Propagate));
     }
 }
 

@@ -195,9 +195,9 @@ impl Plugin for CellarPlugin {
                 Update,
                 (
                     set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>).and_then(its_turn)),
-                    tend.after(super::seats::Choosing).before(Noticing).run_if(in_state(AppState::Playing)),
-                    climb.after(MoveSystems).after(IntentSystems).before(CameraSystems).run_if(in_state(AppState::Playing)),
-                    (slide, show, show_floor.after(show), glow.after(show), drips).run_if(in_state(AppState::Playing)),
+                    tend.after(super::seats::Choosing).before(Noticing).in_set(crate::state::Playing),
+                    climb.after(MoveSystems).after(IntentSystems).before(CameraSystems).in_set(crate::state::Playing),
+                    (slide, show, show_floor.after(show), glow.after(show), drips).in_set(crate::state::Playing),
                 ),
             );
     }
