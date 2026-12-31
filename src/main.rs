@@ -11,6 +11,7 @@ mod bag;
 mod cores;
 mod dev;
 mod feel;
+mod health;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 mod autotest;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
@@ -88,6 +89,7 @@ fn main() -> AppExit {
             messages::MessagesPlugin,
             switches::SwitchPlugin,
             feel::FeelPlugin,
+            health::HealthPlugin,
             area::AreaPlugin,
             world::WorldPlugin,
             player::PlayerPlugin,
