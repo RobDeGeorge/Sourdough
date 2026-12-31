@@ -317,6 +317,19 @@ fn push_of(p: vec3<f32>, free: f32, t: f32) -> f32 {
     return surface.kind.y * min(air.weather.z, 2.4) * free * (gust * 0.9 + flutter);
 }
 
+// Roots follow the land: how far the bark goes up here, and how steeply the ground rises towards x and z. `off` is from the tree's
+// foot. The same as `lift` in src/world/roots.rs; painted_depth.wesl asks too.
+fn root_lift(off: vec3<f32>, tag: u32) -> vec3<f32> {
+    if tag == 0u { return vec3<f32>(0.0); }
+    let slope = (vec2<f32>(vec2<u32>(tag, tag >> 6u) & vec2<u32>(63u)) - 32.0) * 0.03;
+    // A bowl, a saddle, and a saddle turned by an eighth.
+    let bend = (vec3<f32>(vec3<u32>(tag >> 12u, tag >> 18u, tag >> 24u) & vec3<u32>(63u)) - 32.0) * 0.006;
+    let p = off.xz;
+    let up = dot(slope, p) + bend.x * dot(p, p) + bend.y * (p.x * p.x - p.y * p.y) + bend.z * 2.0 * p.x * p.y;
+    let rises = slope + 2.0 * vec2<f32>((bend.x + bend.y) * p.x + bend.z * p.y, (bend.x - bend.y) * p.y + bend.z * p.x);
+    return vec3<f32>(up, rises) * (1.0 - smoothstep(0.4, 3.0, off.y));
+}
+
 // Needles and leaves drawn on a card, `uv_x` and `uv_y` being how `uv` runs from pixel to pixel; below 0 there is nothing.
 fn pine(uv: vec2<f32>, uv_x: vec2<f32>, uv_y: vec2<f32>) -> vec2<f32> {
     let own = floor((uv.x - 18.0) / 4.0);
@@ -347,6 +360,13 @@ fn vertex(raw: Vertex) -> VertexOutput {
     @if(!SKINNED)
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, raw.instance_index);
     out.world_position = mesh_functions::mesh_position_local_to_world(model, vec4<f32>(v.position, 1.0));
+    @if(!SKINNED) {
+        if surface.kind.x == 9.0 {
+            let lift = root_lift(out.world_position.xyz - model[3].xyz, mesh_functions::get_tag(raw.instance_index));
+            out.world_position.y += lift.x;
+            out.world_normal = normalize(out.world_normal - vec3<f32>(lift.y, 0.0, lift.z) * out.world_normal.y);
+        }
+    }
     @if(LIFTED)
     out.world_position.y += lift_at(placed(out.world_position.xyz).xz);
     @if(VERTEX_COLORS)
