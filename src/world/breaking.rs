@@ -60,7 +60,7 @@ const TIPS: f32 = 1.0;
 /// This share of what it holds moves a chair from its place.
 const BUDGES: f32 = 0.2;
 
-const KINDS: [Kind; 9] = [
+const KINDS: [Kind; 10] = [
     // Fixed until something hits them: `Stands`. The two stuffed ones hold.
     Kind { names: &CHAIRS, stuff: Stuff::Wood, holds: 18.0, falls: 6.5, shards: 0, sound: "break_chair", holds_in: &[] },
     Kind { names: &["Dock_Barrel", "Porch_Barrel"], stuff: Stuff::Wood, holds: 26.0, falls: 7.5, shards: 0, sound: "break_barrel", holds_in: &[] },
@@ -76,6 +76,7 @@ const KINDS: [Kind; 9] = [
         sound: "break_float",
         holds_in: &[],
     },
+    Kind { names: &["Milkshake"], stuff: Stuff::Glass, holds: 3.0, falls: 3.4, shards: 9, sound: "break_bottle", holds_in: &[] },
     Kind { names: &["Kerosene_Bottle"], stuff: Stuff::Glass, holds: 3.0, falls: 3.4, shards: 8, sound: "break_bottle", holds_in: &[] },
     Kind { names: &["House_mug", "House_teapot"], stuff: Stuff::Ware, holds: 3.0, falls: 3.4, shards: 6, sound: "break_ware", holds_in: &[] },
     Kind { names: &["House_jar", "Kerosene_Jug"], stuff: Stuff::Ware, holds: 5.0, falls: 3.4, shards: 9, sound: "break_ware", holds_in: &[] },
