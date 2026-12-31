@@ -2,7 +2,7 @@
 use nature_sound::rays::*;
 use nature_sound::*;
 
-const BARE: Config = Config { sample_rate: 48000, seed: 1, max_active: 32, max_sounds: 256, space: Space::OpenAir, air: 0.0, hearing: Hearing::Headphones };
+const BARE: Config = Config { sample_rate: 48000, seed: 1, max_active: 32, max_work: f32::INFINITY, max_sounds: 256, space: Space::OpenAir, air: 0.0, hearing: Hearing::Headphones };
 
 fn start() -> (Control, Mixer) {
     let mut b = Bank::new();

@@ -39,7 +39,7 @@ fn listen(world: &impl World, ear: [f32; 3], at: [f32; 3], times: usize) -> Trac
     }
     t
 }
-const HARD: Material = Material { name: "hard", swallows: [0.1, 0.2, 0.4], rough: 0.5 };
+const HARD: Material = Material { name: "hard", swallows: [0.1, 0.2, 0.4], rough: 0.5, lets: [0.0; 3] };
 
 #[test]
 fn a_wall_answers_on_time_and_from_its_side() {
@@ -227,4 +227,41 @@ fn a_new_sound_behind_a_wall_is_right_at_once() {
         .collect();
     off.sort_by(f32::total_cmp);
     assert!(off[20] > -4.0 && off[4] > -9.0, "beside the best way: {off:?}");
+}
+
+/// Shut in on all sides, as in a cockpit or a house with its door closed.
+#[test]
+fn thin_walls_let_a_muffled_sound_through_and_rock_none() {
+    let (ear, at) = ([0.0, 0.0, 0.0], [4.0, 0.3, 0.2]);
+    let shut_in = |m: Material| {
+        let world = Boxes(vec![([-1.0; 3], [1.0; 3], m)]);
+        listen(&world, ear, at, 60).heard(1).map_or([0.0; 3], |h| h.direct.gain)
+    };
+    let db = |g: f32| 20.0 * g.max(1e-9).log10();
+    let open = {
+        let world = Boxes(vec![]);
+        listen(&world, ear, at, 60).heard(1).unwrap().direct.gain
+    };
+    for m in [Material::GLASS, Material::METAL, Material::WOOD] {
+        let lost = [0, 1, 2].map(|b| db(open[b]) - db(shut_in(m)[b]));
+        assert!(lost[0] > 6.0 && lost[0] < 14.0 && lost[1] > lost[0] + 3.0 && lost[2] > lost[1] + 5.0 && lost[2] < 32.0, "{}: {lost:?}", m.name);
+    }
+    assert!(shut_in(Material::ROCK)[0] < 1e-4 && shut_in(Material::EARTH)[0] < 1e-4);
+}
+
+/// Two boards on the way are twice the loss; and what lies open is heard as before.
+#[test]
+fn an_open_way_is_still_better_than_a_wall() {
+    let at = [4.0, 0.0, 0.0];
+    let gain = |walls: &[f32]| {
+        let world = Boxes(walls.iter().map(|x| ([*x, -40.0, -40.0], [x + 0.001, 40.0, 40.0], Material::WOOD)).collect());
+        listen(&world, [0.0; 3], at, 60).heard(1).unwrap().direct.gain[1]
+    };
+    let (none, one, two) = (gain(&[]), gain(&[1.5]), gain(&[1.5, 2.5]));
+    assert!((one / none - 0.15).abs() < 0.02 && (two / none - 0.0225).abs() < 0.01, "{none} {one} {two}");
+    // A small screen: round its edge it is louder than through it.
+    let world = Boxes(vec![([1.9, -0.3, -0.3], [1.901, 0.3, 0.3], Material::METAL), ([-20.0; 3], [20.0; 3], Material::ROCK)]);
+    let mut t = listen(&world, [0.0; 3], at, 60);
+    t.listen(&world, [0.0; 3], &[Source { id: 1, at }], 200, 1.0 / 60.0);
+    assert!(t.heard(1).unwrap().bent);
 }

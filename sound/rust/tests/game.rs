@@ -38,7 +38,7 @@ fn bright(x: &[f32]) -> f64 {
 const FIRE: Sound = Sound::Fire(Fire { size: 0.5, crackle: 0.6, snaps: 1.0 });
 
 /// Without the background air, so that only the sounds are measured.
-const BARE: Config = Config { sample_rate: 48000, seed: 1, max_active: 32, max_sounds: 256, space: Space::OpenAir, air: 0.0, hearing: Hearing::Headphones };
+const BARE: Config = Config { sample_rate: 48000, seed: 1, max_active: 32, max_work: f32::INFINITY, max_sounds: 256, space: Space::OpenAir, air: 0.0, hearing: Hearing::Headphones };
 
 fn fire_at(p: Place) -> Vec<f32> {
     let (mut c, mut m) = start(BARE);
