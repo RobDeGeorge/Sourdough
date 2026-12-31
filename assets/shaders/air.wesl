@@ -34,6 +34,7 @@ struct Air {
     dry: array<vec4<f32>, 12>,         // what lies dry under a roof: middle and half its size; floor, ceiling, which way it is turned
     heaven: vec4<f32>,                 // the richer sky: x 1 if it is on, y what sort of evening it is, 0 clear and golden to 1 rose and violet
     hall: array<vec4<f32>, 2>,         // the laboratory's hall in the world: its middle, w 1 if it lights what is in it; half its size x and z, cos and sin of its turn
+    tent: array<vec4<f32>, 2>,         // the tent's hall, in places of the land: its least corner, w 1 if there is one; its largest
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -221,6 +222,13 @@ fn cellar_says() -> f32 { return air.house_up.w - select(0.0, 16.0, air.house_up
 
 fn from_hatch(drawn: vec3<f32>) -> vec3<f32> {
     return drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z) - vec3<f32>(air.tower[0].x, air.tower[1].x + 0.1, air.tower[0].y);
+}
+
+// The hall in the tent: src/world/big_tent.rs.
+fn in_hall(drawn: vec3<f32>) -> bool {
+    if air.tent[0].w == 0.0 { return false; }
+    let p = drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z);
+    return all(p > air.tent[0].xyz) && all(p < air.tent[1].xyz);
 }
 
 fn in_cellar(drawn: vec3<f32>) -> bool {

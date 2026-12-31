@@ -299,6 +299,13 @@ fn move_player(
             }
         }
     }
+    // Into the tent's hall or out of it. Both ends of the step move, so that the eye glides on.
+    let by = firm.tent_takes(motion.pos);
+    if by != Vec3::ZERO {
+        motion.pos += by;
+        player.previous += by;
+        info!("through the tent's opening, {:.2} m", by.y);
+    }
     if *was_low != motion.low {
         *was_low = motion.low;
         // Not by `&mut Collider`: `query` reads everybody's, and Bevy refuses both in one system.

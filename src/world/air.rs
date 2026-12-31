@@ -78,6 +78,8 @@ pub struct Air {
     pub heaven: Vec4,
     /// The hall of the laboratory, whose light falls on what stands in it: `lab::hall`.
     pub hall: [Vec4; 2],
+    /// The tent's hall, in places of the land: its least corner, w 1 if there is one; its largest.
+    pub tent: [Vec4; 2],
 }
 
 /// How bright an unsteady flame is at a moment, around 1. `unsteady` in
@@ -257,6 +259,7 @@ impl Air {
             // `air_now` in day.rs.
             heaven: Vec4::ZERO,
             hall: super::lab::hall(area.def.tiles),
+            tent: default(),
         };
         air.map_reach();
         air.note_burning();

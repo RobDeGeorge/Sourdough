@@ -15,6 +15,7 @@ mod boat;
 pub mod body;
 #[allow(dead_code)]
 mod anatomy;
+pub mod big_tent;
 pub mod bones;
 pub(crate) mod gait;
 mod strides;
@@ -260,6 +261,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
         app.add_plugins((cannon::CannonPlugin, dangers::DangersPlugin, milkshakes::MilkshakesPlugin));
         app.add_plugins((shots::ShotsPlugin, spells::SpellsPlugin));
+        app.add_plugins(big_tent::BigTentPlugin);
     }
 }
 
