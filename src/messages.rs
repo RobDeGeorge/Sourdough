@@ -254,6 +254,8 @@ pub enum ToUi {
     Chart { at: [f32; 2], turn: f32, ship: Option<[f32; 3]> },
     /// How well one is, 1 to 0, and how dark the picture, 0 to 1: whenever it changes.
     Health { left: f32, dark: f32 },
+    /// One's own heart beats, so loud, 0 to 1.
+    Heart { loud: f32 },
     /// Sent about ten times a second.
     Hud {
         mode: &'static str,

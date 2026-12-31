@@ -1005,6 +1005,12 @@ impl<C: BaseAudioContext> Synth<C> {
         }
     }
 
+    /// Only from the bench, too.
+    pub fn heart(&mut self, loud: f32) {
+        let much = loud * times(&self.told, "heart");
+        self.nature.as_mut().map(|n| n.bench_struck("heart", 0.0, much));
+    }
+
     /// The menu, only from the bench. The world is made softer under it, and these are not.
     pub fn click(&mut self, kind: Click) {
         // In rain and surf one speaks up: at one and the same loudness they were drowned there or hard in a quiet place (note 124).

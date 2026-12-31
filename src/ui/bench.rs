@@ -49,7 +49,7 @@ const UNDER: usize = GROUND + 1;
 const DIVING: f32 = 14.0;
 const CATCHES: f64 = 0.9;
 /// Switches (note 112) and the menu (note 113): by the ear, at no place in the world. They follow what is heard of her under water.
-const SMALL: [&str; 8] = ["lamp_click", "relay_click", "lantern_wheel", "ui_tick", "ui_key", "ui_slide", "ui_no", "ui_breath"];
+const SMALL: [&str; 9] = ["lamp_click", "relay_click", "lantern_wheel", "ui_tick", "ui_key", "ui_slide", "ui_no", "ui_breath", "heart"];
 /// The least time from one tick of the menu to the next, and from one notch of a slider; so long after the last it is at its full strength.
 const TICKS: f64 = 1.0 / 12.0;
 const NOTCHES: f64 = 1.0 / 25.0;
@@ -120,6 +120,8 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/ui_slide.json"), turns: &["value"], voices: 3, level: 0.6, ship: false, lean: false, costs: 1.3, matters: 10.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/ui_no.json"), turns: &[], voices: 2, level: 0.9, ship: false, lean: false, costs: 1.3, matters: 10.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/ui_breath.json"), turns: &["shut"], voices: 2, level: 0.7, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    // One's own, when little life is left.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/heart.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false, costs: 1.0, matters: 9.0 },
 ];
 /// How far they carry, in metres: at so many a fifth is left.
 const IRON: f32 = 45.0;
@@ -537,9 +539,10 @@ impl Bench {
     pub fn strikes(&mut self, engine: &mut Control, what: &str, turn: f32, times: f32) -> bool {
         let Some(n) = SMALL.iter().position(|s| *s == what).map(|i| UNDER + 1 + i) else { return false };
         if times.is_finite() && times > 0.0 {
+            // Not every one has something to turn.
             self.told[n].turns[0].set(if turn.is_finite() { turn.clamp(0.0, 1.0) } else { 0.0 });
             // The menu is nowhere in the world, so no water is over it.
-            engine.place(self.ids[n], Place::everywhere().aside(what.starts_with("ui_")).volume(loud(ALL[n].level * times)));
+            engine.place(self.ids[n], Place::everywhere().aside(what.starts_with("ui_") || what == "heart").volume(loud(ALL[n].level * times)));
             // It has to be there before it sounds.
             engine.update();
             self.told[n].struck.fetch_add(1, Release);
@@ -1123,6 +1126,18 @@ pub(super) mod tests {
             assert!(level(on) > -65.0 && level(off) > -65.0 && level(&l[RATE * 3 / 2..RATE * 2]) < -80.0, "{what}");
             assert!(on.iter().zip(off).any(|(a, b)| (a - b).abs() > 1e-3), "{what} is the same on and off");
         }
+    }
+
+    #[test]
+    fn a_heart_beats_twice_and_low() {
+        let [l, _] = heard(2.0, |t, b| if t == 0.1 { assert!(b.bench.strikes(&mut b.engine, "heart", 0.0, 1.0)) });
+        let part = |from: f32, to: f32| level(&l[(from * RATE as f32) as usize..(to * RATE as f32) as usize]);
+        let (one, between, two) = (part(0.10, 0.20), part(0.31, 0.36), part(0.38, 0.48));
+        let crossings = l[RATE / 10..RATE / 5].windows(2).filter(|w| w[0] * w[1] < 0.0).count();
+        println!("heart {one:.1}, between {between:.1}, {two:.1} dB, some {} Hz", crossings * 5);
+        assert!(one > between + 6.0 && two > between + 6.0 && one > two, "two thumps");
+        assert!(crossings * 5 < 160, "dull: {} Hz", crossings * 5);
+        assert!((-45.0..-14.0).contains(&one) && part(1.5, 2.0) < -75.0);
     }
 
     /// Fifty lines in half a second are few ticks; and what is no number is no trouble.
