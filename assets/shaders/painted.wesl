@@ -2429,7 +2429,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
     let dist_pane = distance(p, view.world_position.xyz);
-    if sort() == 15.0 && dist_pane < 5.5 {
+    if sort() == 15.0 && special() == 0.0 && dist_pane < 5.5 {
         // Close by, a pane is only the sky it mirrors.
         let graze = pow(1.0 - abs(dot(pbr.N, pbr.V)), 4.0);
         var clear: FragmentOutput;
@@ -2478,19 +2478,40 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var c = vec3<f32>(0.36, 0.23, 0.12) * (0.85 + 0.15 * sin(u * 34.0));
         c = mix(c, spine, filled * step(up, tall) * step(0.10, up));
         c = mix(c, vec3<f32>(0.16, 0.085, 0.04), step(up, 0.10));
+        // The lighthouse has a bare white stair, and no shelves: the nearer, the more the painted room is like that, so that
+        // nobody sees the one give way to the other (`real_windows`).
+        var bare = 0.0;
+        if special() == 2.0 { bare = 1.0 - smoothstep(18.0, 55.0, dist_pane); }
+        c = mix(c, vec3<f32>(0.40, 0.33, 0.29), bare * 0.92);
         // One lamp somewhere in the room, breathing as flames do.
         let lamp = vec2<f32>(floor(u / 2.6) * 2.6 + 1.3, floor((v + 0.4) / 2.6) * 2.6 + 1.25);
         let d = length(vec2<f32>(u, v) - lamp);
         let breath = 1.0 + 0.05 * sin(globals.time * 7.1) * sin(globals.time * 2.3);
-        let lit = c * (vec3<f32>(1.0, 0.64, 0.30) * (4.2 / (0.55 + d * d * 1.3)) * breath * air.hour.z + sky_light(vec3<f32>(0.0, 0.3, 0.0)) * 0.35);
-        let bulb = vec3<f32>(2.6, 1.7, 0.7) * exp(-d * d * 26.0) * air.hour.z;
+        let lit = c * (vec3<f32>(1.0, 0.64, 0.30) * mix(4.2 / (0.55 + d * d * 1.3), 1.1, bare) * breath * air.hour.z + sky_light(vec3<f32>(0.0, 0.3, 0.0)) * mix(0.35, 1.1, bare));
+        let bulb = vec3<f32>(2.6, 1.7, 0.7) * exp(-d * d * 26.0) * air.hour.z * (1.0 - bare);
         // Old panes ripple, and hold a little of the evening sky.
         let old = noise2(vec2<f32>(dot(place, right) * 7.0, p.y * 5.0)) * 0.05;
         let sky = sky_at(reflect(ray, normalize(pbr.N + vec3<f32>(old)))) * (0.05 + 0.6 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0));
         var room: FragmentOutput;
         var solid = 1.0;
-        if sort() == 15.0 { solid = mix(0.10, 1.0, smoothstep(5.5, 16.0, dist_pane)); }
-        room.color = vec4<f32>(in_air(lit + bulb + sky, p, pbr.material.flags), solid * over_the_sea(p, view.world_position.xyz));
+        var shown = lit + bulb + sky;
+        if sort() == 15.0 {
+            if special() > 0.0 {
+                // `real_windows`: glass before the room that is really there. It mirrors a little of the sky, and in the corners
+                // and in streaks salt and dust have stayed on it. From far off the painted room is there instead, by degrees.
+                let painted_in = smoothstep(14.0, 24.0, dist_pane);
+                let streaks = fbm2(vec2<f32>(dot(place, right) * 9.0, p.y * 1.7)) * 0.5 + 0.5;
+                let dust = 0.03 + 0.13 * smoothstep(0.45, 0.85, streaks);
+                let mirrors = 0.04 + 0.55 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0);
+                let glass = dust + mirrors;
+                let on_glass = (sky_at(reflect(ray, normalize(pbr.N + vec3<f32>(old)))) * mirrors + sky_light(pbr.N) * 0.35 * dust) / glass;
+                solid = mix(glass, 1.0, painted_in);
+                shown = mix(on_glass * glass, shown, painted_in) / solid;
+            } else {
+                solid = mix(0.10, 1.0, smoothstep(5.5, 16.0, dist_pane));
+            }
+        }
+        room.color = vec4<f32>(in_air(shown, p, pbr.material.flags), solid * over_the_sea(p, view.world_position.xyz));
         room.color = main_pass_post_lighting_processing(pbr, room.color);
         return room;
     }
