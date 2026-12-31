@@ -684,6 +684,8 @@ struct Wolf {
     look: f32,
     /// Pictures he has been drawn in under the ground, so that nothing waits for him when he comes.
     warm: u32,
+    /// For a film: he has been told to run.
+    runs: bool,
     /// Seconds until he may lie in the cellar again.
     rest: f32,
     /// How much of each `Mood` there is in him.
@@ -725,7 +727,7 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
     if area.id != "island_cove" || !switches.on("werewolf") {
         return;
     }
-    commands.insert_resource(Wolf { file: assets.load(FILE), he: He::new(FIRST), trunks: vec![], look: 0.0, warm: 0, rest: 0.0, share: [1.0, 0.0, 0.0, 0.0], time: 0.0, combed: false, low: false });
+    commands.insert_resource(Wolf { file: assets.load(FILE), he: He::new(FIRST), trunks: vec![], look: 0.0, warm: 0, rest: 0.0, share: [1.0, 0.0, 0.0, 0.0], time: 0.0, combed: false, low: false, runs: false });
 }
 
 /// Seconds until he may come for the first time. Pictures and walks of others are not disturbed; one that wants him says so.
@@ -930,7 +932,9 @@ fn live(
     let level = sea.level().or(area.def.water_level_y).unwrap_or(-1000.0);
     let woods = Around { land: land.as_deref().and_then(|l| Some((l, plans.as_deref()?.get(&l.plan)?, raws.as_deref()?))), off: origin.patterns(), level, space: &space, solid: &solid };
     if let Some(call) = called.0.as_ref().filter(|c| c.flees) {
-        if called.is_changed() {
+        // Not before he is built and can be drawn: called earlier, he would be gone before anybody saw him.
+        if !wolf.runs && wolf.warm >= 30 {
+            wolf.runs = true;
             wolf.he.at = Vec3::from(call.at);
             wolf.he.at.y = woods.ground(wolf.he.at.xz()).unwrap_or(call.at[1]);
             wolf.he.faces = call.faces.to_radians();
@@ -938,6 +942,7 @@ fn live(
             wolf.he.does = Does::Leaves(true);
         }
     } else if let Some(call) = &called.0 {
+        wolf.runs = false;
         let place = Vec3::from(call.at);
         let below = den.at.is_some_and(|middle| super::cellar::holds(place + Vec3::Y * 0.5 - middle));
         wolf.low = below;
@@ -946,6 +951,7 @@ fn live(
         shown.set_if_neq(Visibility::Inherited);
         return;
     }
+    wolf.runs &= called.0.is_some();
     wolf.low = false;
     // Under the ground before anybody's eyes: what draws him is built then, and not when he first shows himself.
     if wolf.warm < 30 {
