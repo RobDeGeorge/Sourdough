@@ -1,7 +1,7 @@
 // The sky dome. Used by src/world/sky.rs.
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
-import super::air::{air, eye_under, open_water, through_sea, sky_at, lamp_glow, window_shafts, fbm2, noise2};
+import super::air::{air, eye_under, open_water, through_sea, sky_at, lamp_glow, window_shafts, fbm2, noise2, twilight, richer, evening};
 import super::cloud::{on_the_sheet, sharp_at, thickness, gaps, hides, filled, bellies};
 
 // Matches `Sky` in src/world/sky.rs. Lengths are in world radii.
@@ -11,6 +11,7 @@ struct Sky {
     vesper: vec4<f32>,
     dust: vec4<f32>,   // square to its path; w how bright
     eye: vec4<f32>,    // x how bright moons look at this hour, y how much fog
+    flash: vec4<f32>,  // lightning: where, as things are drawn; w how strong, 0 for none
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> heaven: Sky;
@@ -118,6 +119,20 @@ fn clouds(dir: vec3<f32>) -> vec4<f32> {
     flame = mix(flame, vec3<f32>(0.78, 0.23, 0.26), smoothstep(0.30, 0.58, away));
     flame = mix(flame, vec3<f32>(0.24, 0.13, 0.27), smoothstep(0.55, 1.0, away));
 
+    let rich = twilight() * richer();
+    if rich > 0.0 {
+        // From gold by the sun through coral and pink to violet, over the whole sky and not only beside it. How thick it
+        // is shifts the hue as well: thin cloud glows rose where the thick beside it is still orange.
+        let far = clamp(away + (0.5 - edge) * 0.22 + (evening() - 0.5) * 0.25, 0.0, 1.0);
+        var glow = mix(vec3<f32>(2.05, 1.05, 0.16), vec3<f32>(1.90, 0.52, 0.12), smoothstep(0.05, 0.24, far));
+        glow = mix(glow, vec3<f32>(1.35, 0.32, 0.27), smoothstep(0.22, 0.45, far));
+        glow = mix(glow, vec3<f32>(0.82, 0.26, 0.46), smoothstep(0.42, 0.68, far));
+        glow = mix(glow, vec3<f32>(0.42, 0.22, 0.56), smoothstep(0.66, 1.0, far));
+        // The glow leaves the clouds overhead last, and the ones by the sun later still.
+        let left = smoothstep(-0.52, -0.08, sun.y - 0.12 * (1.0 - near));
+        flame = mix(flame, glow * mix(0.10, 0.95, left), rich);
+    }
+
     // By day white above blue-grey; by night whatever the moon gives.
     let low = air.sky[1].rgb;
     let mid = air.sky[2].rgb;
@@ -126,12 +141,23 @@ fn clouds(dir: vec3<f32>) -> vec4<f32> {
     let day = (low * 0.55 + air.sky[0].rgb * 0.75) * mix(0.42, 1.0, smoothstep(0.08, 0.30, air.sky[0].b + air.sky[0].r));
     let plain = day * mix(0.75, 1.25, edge) + air.moon_color.rgb * moonlit * 0.05;
     let grey = mix(low, mid, 0.55) * mix(vec3<f32>(0.92, 0.90, 0.98), vec3<f32>(0.96, 0.99, 1.0), smoothstep(1.25, 1.55, heaven.clouds.x));
-    let bright = mix(plain, flame, burning * 0.9);
+    let bright = mix(plain, flame, max(burning * 0.9, rich * 0.88));
     // Thick cloud keeps the light out: its middle is blue-grey.
-    let lit = mix(1.0, 0.10, deep) * mix(0.55, 1.15, edge);
-    var colour = mix(grey, bright, clamp(lit, 0.0, 1.0));
+    let lit = mix(1.0, mix(0.10, 0.30, rich), deep) * mix(0.55, 1.15, edge);
+    // Its unlit middle is blue against the glow, not grey.
+    let shaded = mix(grey, dot(grey, vec3<f32>(0.33)) * vec3<f32>(0.80, 0.78, 1.65), rich * 0.75);
+    var colour = mix(shaded, bright, clamp(lit, 0.0, 1.0));
     let closed = smoothstep(1.25, 1.55, heaven.clouds.x);
     if closed > 0.0 { colour = mix(colour, mix(colour, grey, 0.5) * mix(1.30, 0.66, bellies(p)), closed); }
+    if heaven.flash.w > 0.0 {
+        // Lightning inside it: hot round the strike, and a faint light through the whole mass. Thin cloud lets it out, a thick middle holds
+        // it back, so the shapes stand out dark against it.
+        let to = heaven.flash.xyz - view.world_position.xyz;
+        let far = max(length(to), 1.0);
+        let off = acos(clamp(dot(dir, to / far), -1.0, 1.0)) * far;
+        let lets = mix(1.25, 0.30, deep) * mix(0.55, 1.35, edge);
+        colour += vec3<f32>(0.78, 0.86, 1.10) * heaven.flash.w * lets * (3.2 * exp(-off / 130.0) + 0.70 * exp(-off / 620.0));
+    }
     // Far off it melts into the haze.
     let melt = smoothstep(0.0, 0.10, dir.y);
     return vec4<f32>(mix(sky_at(dir), colour, melt), body);

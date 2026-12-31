@@ -90,7 +90,7 @@ impl Plugin for JournalPlugin {
 }
 
 /// The commit, from the file that `scripts/desktop.sh` puts beside the program.
-fn version() -> String {
+pub fn version() -> String {
     let beside = std::env::current_exe().ok().and_then(|p| std::fs::read_to_string(p.with_file_name("VERSION")).ok());
     beside.map_or_else(|| "unknown".into(), |v| v.trim().to_string())
 }
