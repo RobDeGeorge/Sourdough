@@ -6,15 +6,20 @@
 //! To join: a name in `What`, a line in `SHOTS`. Its speed and harm can be numbers of `assets/feel.json`, by the names given there.
 
 use avian3d::prelude::*;
+use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
+use super::hearing::happens;
 use super::layers::Layer;
 use super::see_through::Portals;
 use super::{Blow, Burst, By, Ignite, rifle};
 use crate::area::InArea;
 use crate::feel::Feel;
 use crate::health::{Harm, Health, Kind};
+use crate::messages::ToUi;
+use crate::player::PlayerCamera;
 use crate::state::AppState;
 
 /// What pulls down whoever walks, too: `player/motion.rs`.
@@ -26,7 +31,7 @@ pub enum What {
 }
 
 pub struct Look {
-    /// The bright middle and the glow round it: colour, brightness, and how thick, in metres.
+    /// The bright middle and the glow round it, which fades to nothing outwards: colour, brightness, and how thick, in metres.
     pub core: (LinearRgba, f32, f32),
     pub halo: (LinearRgba, f32, f32),
     /// From end to end; as thick as long is a ball.
@@ -55,13 +60,18 @@ pub struct Shot {
     pub burns: bool,
     pub sparks: u32,
     pub flash: f32,
+    /// What one hears when it goes by close to the ear.
+    pub passes: Option<&'static str>,
 }
+
+/// So near it has to go by to be heard, in metres.
+const CLOSE: f32 = 3.0;
 
 const RED: LinearRgba = LinearRgba::rgb(1.0, 0.10, 0.045);
 
 pub const SHOTS: [Shot; 1] = [Shot {
     what: What::RobotBolt,
-    look: Look { core: (LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0, 0.014), halo: (RED, 3_000.0, 0.045), long: 0.7, light: 30_000.0 },
+    look: Look { core: (LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0, 0.009), halo: (RED, 6_000.0, 0.11), long: 1.1, light: 30_000.0 },
     speed: (22.0, "robots.bolt"),
     falls: 0.0,
     far: 40.0,
@@ -74,6 +84,7 @@ pub const SHOTS: [Shot; 1] = [Shot {
     burns: false,
     sparks: 10,
     flash: 90_000.0,
+    passes: Some("bolt_passes"),
 }];
 
 impl What {
@@ -93,15 +104,45 @@ impl Shot {
 #[derive(Resource)]
 pub struct Kit {
     rod: Handle<Mesh>,
+    /// One metre square, and what is drawn on it is brightest in the middle and nothing at the rim.
+    pub sheet: Handle<Mesh>,
     /// Middle and glow of each, in the order of `SHOTS`.
     looks: Vec<[Handle<StandardMaterial>; 2]>,
 }
+
+/// A sheet that always turns its face to the eye: all round, or about the way its parent points (its Y).
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub enum Faces {
+    Round,
+    Along,
+}
+
+/// It lights up what is round it, with so many lumens; but only the nearest of its sort does. Each with a light of its own cost
+/// up to half a millisecond in a fight with five robots (31 December).
+#[derive(Component)]
+pub struct Lit {
+    pub sort: Sort,
+    pub colour: LinearRgba,
+    pub lumens: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sort {
+    Muzzle,
+    Flying,
+}
+
+/// The one light there is for a sort.
+#[derive(Component)]
+struct Lamp(Sort);
 
 #[derive(Component)]
 struct Flying {
     shot: &'static Shot,
     vel: Vec3,
     left: f32,
+    /// It has been heard going by.
+    passed: bool,
     /// Everything but whoever shot it.
     meets: SpatialQueryFilter,
 }
@@ -116,15 +157,19 @@ impl Kit {
             .spawn((
                 (InArea, Layer::Things),
                 Name::new(format!("Shot_{what:?}")),
-                Flying { shot, vel: *way * feel.get(shot.speed.1, shot.speed.0), left: shot.far, meets },
+                Flying { shot, vel: *way * feel.get(shot.speed.1, shot.speed.0), left: shot.far, passed: false, meets },
                 Transform::from_translation(from).with_rotation(Quat::from_rotation_arc(Vec3::Y, *way)),
                 Visibility::default(),
-                PointLight { color: look.halo.0.into(), intensity: look.light, range: 6.0, radius: 0.05, shadow_maps_enabled: false, ..default() },
+                Lit { sort: Sort::Flying, colour: look.halo.0, lumens: look.light },
             ))
             .with_children(|on| {
-                for ((_, _, wide), paint) in [look.core, look.halo].iter().zip(paints) {
-                    // The capsule is three high: its middle, and half a ball at each end.
-                    on.spawn((Mesh3d(self.rod.clone()), MeshMaterial3d(paint.clone()), Transform::from_scale(Vec3::new(*wide, look.long / 3.0, *wide)), NotShadowCaster));
+                let (thin, wide) = (look.core.2, look.halo.2);
+                // The capsule is three high: its middle, and half a ball at each end.
+                on.spawn((Mesh3d(self.rod.clone()), MeshMaterial3d(paints[0].clone()), Transform::from_scale(Vec3::new(thin, look.long / 3.0, thin)), NotShadowCaster));
+                // One glow along it, and a round one for whoever it comes at.
+                for (faces, high) in [(Faces::Along, look.long * 1.3), (Faces::Round, wide * 2.0)] {
+                    let across = if faces == Faces::Round { wide * 2.0 } else { wide };
+                    on.spawn((faces, Mesh3d(self.sheet.clone()), MeshMaterial3d(paints[1].clone()), Transform::from_scale(Vec3::new(across, high, 1.0)), NotShadowCaster));
                 }
             });
     }
@@ -134,16 +179,110 @@ pub struct ShotsPlugin;
 
 impl Plugin for ShotsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::Building), kit).add_systems(Update, fly.run_if(in_state(AppState::Playing)));
+        app.add_systems(OnEnter(AppState::Building), kit).add_systems(Update, (fly, (face, shine)).chain().run_if(in_state(AppState::Playing)));
     }
 }
 
-fn kit(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut paints: ResMut<Assets<StandardMaterial>>) {
+/// Nothing at the rim, and no step on the way there.
+fn soft(from_middle: f32) -> f32 {
+    let t = (1.0 - from_middle).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t) * t
+}
+
+/// White in the middle, black at the rim, for what is added to the picture.
+fn soft_dot() -> Image {
+    const SIZE: u32 = 64;
+    let at = |i: u32| (i as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0;
+    let dots = (0..SIZE * SIZE)
+        .flat_map(|i| {
+            let much = (soft(at(i % SIZE).hypot(at(i / SIZE))) * 255.0).round() as u8;
+            [much, much, much, 255]
+        })
+        .collect();
+    let size = Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 };
+    Image::new(size, TextureDimension::D2, dots, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD)
+}
+
+/// Paint for a sheet that glows and has no rim.
+pub fn glow_paint(images: &mut Assets<Image>, colour: LinearRgba, bright: f32) -> StandardMaterial {
+    StandardMaterial {
+        base_color: Color::BLACK,
+        emissive: colour * bright,
+        emissive_texture: Some(images.add(soft_dot())),
+        emissive_exposure_weight: 1.0,
+        // A sheet that shone in the light would show that it is one.
+        reflectance: 0.0,
+        alpha_mode: AlphaMode::Add,
+        cull_mode: None,
+        fog_enabled: false,
+        ..default()
+    }
+}
+
+fn kit(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut paints: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let mut paint = |(colour, bright, _): (LinearRgba, f32, f32)| {
         paints.add(StandardMaterial { base_color: Color::BLACK, emissive: colour * bright, emissive_exposure_weight: 1.0, alpha_mode: AlphaMode::Add, fog_enabled: false, ..default() })
     };
-    let looks = SHOTS.iter().map(|s| [paint(s.look.core), paint(s.look.halo)]).collect();
-    commands.insert_resource(Kit { rod: meshes.add(Capsule3d::new(1.0, 1.0)), looks });
+    let cores: Vec<_> = SHOTS.iter().map(|s| paint(s.look.core)).collect();
+    let looks = cores.into_iter().zip(&SHOTS).map(|(core, s)| [core, paints.add(glow_paint(&mut images, s.look.halo.0, s.look.halo.1))]).collect();
+    commands.insert_resource(Kit { rod: meshes.add(Capsule3d::new(1.0, 1.0)), sheet: meshes.add(Rectangle::new(1.0, 1.0)), looks });
+    for sort in [Sort::Muzzle, Sort::Flying] {
+        commands.spawn((InArea, Name::new(format!("Lamp_{sort:?}")), Lamp(sort), Transform::default(), Visibility::Hidden, PointLight { intensity: 0.0, range: 7.0, radius: 0.05, shadow_maps_enabled: false, ..default() }));
+    }
+}
+
+/// How such a sheet has to stand in the world, with `along` the way its parent points.
+fn turned(faces: Faces, eye: &Transform, at: Vec3, along: Vec3) -> Quat {
+    let to_eye = (eye.translation - at).reject_from(along);
+    match faces {
+        // Looked at from straight ahead there is no better side than another.
+        Faces::Along if to_eye.length() > 1e-3 => {
+            let z = to_eye.normalize();
+            Quat::from_mat3(&Mat3::from_cols(along.cross(z), along, z))
+        }
+        _ => eye.rotation,
+    }
+}
+
+fn face(
+    eye: Single<&Transform, (With<PlayerCamera>, Without<Faces>)>,
+    parents: Query<(&GlobalTransform, &Transform, Has<Flying>), Without<Faces>>,
+    mut sheets: Query<(&Faces, &ChildOf, &mut Transform)>,
+) {
+    for (faces, of, mut at) in &mut sheets {
+        let Ok((there, now, flies)) = parents.get(of.parent()) else { continue };
+        // One that has only just been shot has no place in the world yet but this.
+        let (place, stands) = if flies { (now.translation, now.rotation) } else { (there.translation(), there.rotation()) };
+        at.rotation = stands.inverse() * turned(*faces, &eye, place, stands * Vec3::Y);
+    }
+}
+
+/// The nearest of each sort lights up what is round it.
+fn shine(
+    eye: Single<&Transform, (With<PlayerCamera>, Without<Lamp>)>,
+    all: Query<(&Lit, &GlobalTransform, &Transform, Has<Flying>), Without<Lamp>>,
+    mut lamps: Query<(&Lamp, &mut Transform, &mut Visibility, &mut PointLight)>,
+) {
+    for (lamp, mut at, mut seen, mut light) in &mut lamps {
+        let near = all
+            .iter()
+            .filter(|(lit, ..)| lit.sort == lamp.0 && lit.lumens > 0.0)
+            .map(|(lit, there, now, flies)| (lit, if flies { now.translation } else { there.translation() }))
+            .min_by(|a, b| a.1.distance_squared(eye.translation).total_cmp(&b.1.distance_squared(eye.translation)));
+        seen.set_if_neq(if near.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        if let Some((lit, place)) = near {
+            at.translation = place;
+            (light.color, light.intensity) = (lit.colour.into(), lit.lumens);
+        }
+    }
+}
+
+/// Where on the piece from here to there it is nearest to the ear, if it is past it at the end of that, and not further off than `CLOSE`.
+fn goes_by(from: Vec3, to: Vec3, ear: Vec3) -> Option<Vec3> {
+    let way = to - from;
+    let t = (ear - from).dot(way) / way.length_squared().max(1e-9);
+    let nearest = from + way * t.max(0.0);
+    (t < 1.0 && nearest.distance(ear) < CLOSE).then_some(nearest)
 }
 
 fn fly(
@@ -152,8 +291,9 @@ fn fly(
     space: SpatialQuery,
     bodies: Query<&ColliderOf>,
     living: Query<(Entity, &Transform), (With<Health>, Without<Flying>)>,
+    eye: Option<Single<&Transform, (With<PlayerCamera>, Without<Flying>)>>,
     mut flying: Query<(Entity, &mut Flying, &mut Transform)>,
-    (mut harms, mut blows, mut bursts, mut ignites): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Burst>, MessageWriter<Ignite>),
+    (mut harms, mut blows, mut bursts, mut ignites, mut ui): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Burst>, MessageWriter<Ignite>, MessageWriter<ToUi>),
 ) {
     let dt = time.delta_secs();
     for (one, mut it, mut at) in &mut flying {
@@ -172,7 +312,16 @@ fn fly(
                 goes = (goes - d).max(0.0);
                 continue;
             }
+            let was = at.translation;
             at.translation += *way * far;
+            // Not when it ends at one's own chest.
+            if hit.is_none_or(|h| !living.contains(bodies.get(h.entity).map_or(h.entity, |c| c.body)))
+                && let (false, Some(what), Some(eye)) = (it.passed, shot.passes, &eye)
+                && let Some(near) = goes_by(was, at.translation, eye.translation)
+            {
+                it.passed = true;
+                ui.write(happens(eye, what, near, 1.0 - near.distance(eye.translation) / CLOSE, 6.0));
+            }
             let Some(hit) = hit else { break };
             it.left = 0.0;
             let body = bodies.get(hit.entity).map_or(hit.entity, |c| c.body);
@@ -223,12 +372,12 @@ mod tests {
     /// Fires along +X at somebody ten metres off, with a wall between them or not, and says what harm came of it.
     fn harm(wall: bool, shot: &'static Shot) -> f32 {
         let mut app = world(if wall { vec![block(Vec3::new(0.05, 3.0, 4.0), Vec3::new(5.0, 1.5, 0.0))] } else { vec![] });
-        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().init_resource::<Portals>().init_resource::<Feel>();
+        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().add_message::<ToUi>().init_resource::<Portals>().init_resource::<Feel>();
         app.add_systems(Update, fly);
         let at = Transform::from_xyz(10.0, 1.0, 0.0);
         app.world_mut().spawn((Health::default(), RigidBody::Kinematic, Collider::capsule(0.3, 1.15), at));
         app.update();
-        app.world_mut().spawn((Flying { shot, vel: Vec3::X * shot.speed.0, left: shot.far, meets: default() }, Transform::from_xyz(0.0, 1.0, 0.0)));
+        app.world_mut().spawn((Flying { shot, vel: Vec3::X * shot.speed.0, left: shot.far, passed: false, meets: default() }, Transform::from_xyz(0.0, 1.0, 0.0)));
         let mut all = 0.0;
         for _ in 0..(3.0 / TICK.as_secs_f32()) as usize {
             app.update();
@@ -242,6 +391,52 @@ mod tests {
     fn it_hits_once_and_not_through_a_wall() {
         assert_eq!(harm(false, &SHOTS[0]), 14.0);
         assert_eq!(harm(true, &SHOTS[0]), 0.0);
+    }
+
+    #[test]
+    fn it_is_heard_once_it_is_past_and_only_close_by() {
+        let ear = Vec3::new(10.0, 1.6, 1.0);
+        assert_eq!(goes_by(Vec3::Y, Vec3::new(9.0, 1.0, 0.0), ear), None, "still coming");
+        assert!(goes_by(Vec3::new(9.8, 1.0, 0.0), Vec3::new(10.2, 1.0, 0.0), ear).is_some_and(|at| at.distance(Vec3::new(10.0, 1.0, 0.0)) < 1e-3));
+        assert_eq!(goes_by(Vec3::new(9.8, 1.0, -4.0), Vec3::new(10.2, 1.0, -4.0), ear), None, "too far off");
+    }
+
+    #[test]
+    fn a_sheet_shows_the_eye_its_face() {
+        let eye = Transform::from_xyz(3.0, 2.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y);
+        for along in [Vec3::X, Vec3::new(1.0, 2.0, -0.5).normalize()] {
+            let turn = turned(Faces::Along, &eye, Vec3::ZERO, along);
+            assert!((turn * Vec3::Y).distance(along) < 1e-3 && turn.is_normalized());
+            assert!((turn * Vec3::Z).dot(eye.translation) > 0.0 && (turn * Vec3::X).dot(eye.translation).abs() < 1e-3);
+        }
+        assert_eq!(turned(Faces::Round, &eye, Vec3::ZERO, Vec3::X), eye.rotation);
+        assert!(turned(Faces::Along, &eye, Vec3::ZERO, eye.translation.normalize()).is_finite());
+    }
+
+    #[test]
+    fn a_glow_has_no_rim() {
+        assert_eq!((soft(0.0), soft(1.0), soft(1.4)), (1.0, 0.0, 0.0));
+        assert!((1..20).all(|i| soft(i as f32 / 20.0) < soft((i - 1) as f32 / 20.0)) && soft(0.95) < 0.01);
+    }
+
+    #[test]
+    fn only_the_nearest_lights_up_the_room() {
+        let mut app = App::new();
+        app.add_systems(Update, shine);
+        app.world_mut().spawn((PlayerCamera::default(), Transform::default()));
+        let lamp = app.world_mut().spawn((Lamp(Sort::Muzzle), Transform::default(), Visibility::Hidden, PointLight::default())).id();
+        let glows = [(9.0, 500.0), (4.0, 300.0), (1.0, 0.0)].map(|(x, lumens)| {
+            let at = Transform::from_xyz(x, 0.0, 0.0);
+            app.world_mut().spawn((Lit { sort: Sort::Muzzle, colour: RED, lumens }, at, GlobalTransform::from(at))).id()
+        });
+        app.update();
+        let has = |app: &App| (app.world().get::<PointLight>(lamp).unwrap().intensity, app.world().get::<Transform>(lamp).unwrap().translation.x, *app.world().get::<Visibility>(lamp).unwrap());
+        assert_eq!(has(&app), (300.0, 4.0, Visibility::Inherited));
+        for g in glows {
+            app.world_mut().get_mut::<Lit>(g).unwrap().lumens = 0.0;
+        }
+        app.update();
+        assert_eq!(has(&app).2, Visibility::Hidden);
     }
 
     #[test]

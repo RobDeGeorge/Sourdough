@@ -194,6 +194,7 @@ fn drink(
         let held = hands.0 == Some(thing);
         if held && !shake.drinking && shake.left > 0.0 && health.left() < 1.0 && std::mem::take(&mut intent.use_hand) {
             shake.drinking = true;
+            ui.write(happens(&camera, "slurp", at.translation, 1.0, 5.0));
         }
         if !shake.drinking {
             continue;
