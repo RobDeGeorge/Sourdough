@@ -1377,6 +1377,13 @@ impl<C: BaseAudioContext> Synth<C> {
         self.play(what, old.0, old.1);
     }
 
+    pub fn utters(&mut self, who: usize, says: crate::voice::Says, much: f32, seed: u32, off: Way) {
+        let times = times(&self.told, "voice");
+        if let Some(nature) = &mut self.nature {
+            nature.utters(who, says, much, seed, off, times);
+        }
+    }
+
     /// Without the bench a tree is only knocked over: `Knock` says that.
     pub fn tree(&mut self, what: &str, turns: [f32; 3], off: Way) {
         let (times, now) = (times(&self.told, what), self.now);
