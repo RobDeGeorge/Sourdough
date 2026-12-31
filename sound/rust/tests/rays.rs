@@ -39,7 +39,7 @@ fn listen(world: &impl World, ear: [f32; 3], at: [f32; 3], times: usize) -> Trac
     }
     t
 }
-const HARD: Material = Material { name: "hard", swallows: [0.1, 0.2, 0.4], rough: 0.5, lets: [0.0; 3] };
+const HARD: Material = Material { name: "hard", swallows: [0.1, 0.2, 0.4], rough: 0.5, lets: [0.0; 3], skin: 0 };
 
 #[test]
 fn a_wall_answers_on_time_and_from_its_side() {
@@ -290,6 +290,13 @@ fn walls_are_counted_and_not_their_faces() {
     // The ear in something that is full: only its far side is between. From outside through all of it, both.
     assert!(near(left(&[(-1.0, 3.0, wood)], 0.0), wood.lets[1]));
     assert!(near(left(&[(2.0, 3.0, wood)], 0.0), wood.lets[1].powi(2)));
+    // A ship of four full bodies, whichever way they lie, is one skin; a board behind it is one more.
+    let hull = Material { skin: 7, ..Material::METAL };
+    let ship = [(-1.0, 3.0, hull), (0.5, 3.0, hull), (3.0, 2.0, hull), (4.5, 2.0, hull)];
+    assert!(near(left(&ship, 0.0), hull.lets[1]));
+    let mut all = ship.to_vec();
+    all.push((9.0, 0.04, wood));
+    assert!(near(left(&all, 0.0), hull.lets[1] * wood.lets[1]));
     // Three full bodies that reach into one another are one skin from inside.
     assert!(near(left(&[(-1.0, 3.0, wood), (-0.5, 2.7, wood), (-0.2, 2.5, wood)], 0.0), wood.lets[1]));
 }

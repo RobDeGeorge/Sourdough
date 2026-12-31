@@ -42,20 +42,22 @@ pub struct Material {
     pub rough: f32,
     /// How much of the loudness (not the energy) gets through one face of it: thin things let the low notes through, rock nothing.
     pub lets: [f32; 3],
+    /// Many faces with the same number are one skin, however many full bodies it is made of: a ship. 0 is a thing by itself.
+    pub skin: u32,
 }
 
 /// Starting points from published tables, rounded. Those for outdoors are thin; the last word is by ear.
 impl Material {
-    pub const ROCK: Self = Self { name: "rock", swallows: [0.02, 0.03, 0.05], rough: 0.5, lets: [0.00, 0.00, 0.00] };
-    pub const WOOD: Self = Self { name: "wood", swallows: [0.20, 0.10, 0.08], rough: 0.2, lets: [0.35, 0.15, 0.05] };
-    pub const EARTH: Self = Self { name: "earth", swallows: [0.25, 0.45, 0.60], rough: 0.6, lets: [0.00, 0.00, 0.00] };
-    pub const GRASS: Self = Self { name: "grass", swallows: [0.20, 0.55, 0.75], rough: 0.8, lets: [0.00, 0.00, 0.00] };
-    pub const SAND: Self = Self { name: "sand", swallows: [0.20, 0.40, 0.55], rough: 0.4, lets: [0.00, 0.00, 0.00] };
-    pub const WATER: Self = Self { name: "water", swallows: [0.01, 0.01, 0.02], rough: 0.15, lets: [0.00, 0.00, 0.00] };
-    pub const GLASS: Self = Self { name: "glass", swallows: [0.20, 0.08, 0.03], rough: 0.05, lets: [0.35, 0.18, 0.08] };
-    pub const METAL: Self = Self { name: "metal", swallows: [0.05, 0.04, 0.03], rough: 0.1, lets: [0.28, 0.12, 0.05] };
-    pub const CLOTH: Self = Self { name: "cloth", swallows: [0.10, 0.45, 0.65], rough: 0.6, lets: [0.80, 0.60, 0.35] };
-    pub const LEAVES: Self = Self { name: "leaves", swallows: [0.10, 0.35, 0.65], rough: 1.0, lets: [0.95, 0.80, 0.55] };
+    pub const ROCK: Self = Self { name: "rock", swallows: [0.02, 0.03, 0.05], rough: 0.5, lets: [0.00, 0.00, 0.00], skin: 0 };
+    pub const WOOD: Self = Self { name: "wood", swallows: [0.20, 0.10, 0.08], rough: 0.2, lets: [0.35, 0.15, 0.05], skin: 0 };
+    pub const EARTH: Self = Self { name: "earth", swallows: [0.25, 0.45, 0.60], rough: 0.6, lets: [0.00, 0.00, 0.00], skin: 0 };
+    pub const GRASS: Self = Self { name: "grass", swallows: [0.20, 0.55, 0.75], rough: 0.8, lets: [0.00, 0.00, 0.00], skin: 0 };
+    pub const SAND: Self = Self { name: "sand", swallows: [0.20, 0.40, 0.55], rough: 0.4, lets: [0.00, 0.00, 0.00], skin: 0 };
+    pub const WATER: Self = Self { name: "water", swallows: [0.01, 0.01, 0.02], rough: 0.15, lets: [0.00, 0.00, 0.00], skin: 0 };
+    pub const GLASS: Self = Self { name: "glass", swallows: [0.20, 0.08, 0.03], rough: 0.05, lets: [0.35, 0.18, 0.08], skin: 0 };
+    pub const METAL: Self = Self { name: "metal", swallows: [0.05, 0.04, 0.03], rough: 0.1, lets: [0.28, 0.12, 0.05], skin: 0 };
+    pub const CLOTH: Self = Self { name: "cloth", swallows: [0.10, 0.45, 0.65], rough: 0.6, lets: [0.80, 0.60, 0.35], skin: 0 };
+    pub const LEAVES: Self = Self { name: "leaves", swallows: [0.10, 0.35, 0.65], rough: 1.0, lets: [0.95, 0.80, 0.55], skin: 0 };
 }
 
 /// What a ray met.
@@ -600,13 +602,14 @@ impl Tracer {
     /// Straight through what stands between, if it is thin: a canopy, boards, sheet. How much of each pitch is left of it.
     fn through(&mut self, world: &impl World, a: V, b: V) -> Option<[f32; 3]> {
         /// Rays at most.
-        const FACES: usize = 10;
+        const FACES: usize = 16;
         /// What lies so close behind a face belongs to the same wall: the other side of a board, plaster and what it is on, a hull
         /// made of bodies that reach into one another. The best of it counts, once.
         const THICK: f32 = 0.4;
         let (whole, way) = (len(sub(b, a)), unit(sub(b, a)));
         // `done` is what the walls before this one left; this one began at `wall`.
         let (mut on, mut done, mut this, mut wall) = (0.0, [1.0f32; 3], [1.0f32; 3], f32::NEG_INFINITY);
+        let mut skin = 0;
         for _ in 0..FACES {
             self.asked += 1;
             let hit = world.ray(add(a, way, on), way, whole - on);
@@ -618,6 +621,13 @@ impl Tracer {
             // What it stands against, or in, is not between.
             if on >= whole - 0.05 {
                 return Some(std::array::from_fn(|i| done[i] * this[i]));
+            }
+            if hit.material.skin != 0 && hit.material.skin == skin {
+                on += 0.02;
+                continue;
+            }
+            if hit.material.skin != 0 {
+                skin = hit.material.skin;
             }
             let lets = hit.material.lets;
             if on - wall <= THICK {
