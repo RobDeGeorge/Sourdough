@@ -30,6 +30,11 @@ pub const LOOSE: LayerMask = LayerMask(1 << 1);
 
 /// Things that stand in the way but give when pushed.
 pub const MOVABLE: LayerMask = LayerMask(1 << 2);
+/// Trees that stand: what one goes round and does not stop at. They are solid like everything else besides.
+pub const TRUNK: LayerMask = LayerMask(1 << 10);
+/// So far to the side at most, and with so much room ahead there, one goes round a trunk.
+const WIDEST: f32 = 1.2;
+const PAST: f32 = 0.9;
 
 /// All that a blow, a shot or a bolt meets: whatever somebody walks against, and what lies about as well. Everybody who
 /// strikes or shoots asks here. They once named the layers they knew, and went through the ship and the boats.
@@ -64,11 +69,20 @@ pub struct Limbs {
     /// In the air: a head that strikes something no further than this beside its edge slips past it. 0: it does not.
     /// Feet need nothing of the kind: the body is round below, and gets on to a top 1.18 m high with a jump of 0.97.
     pub head_rounds: f32,
+    /// Whoever walks straight at a trunk goes round it, if there is room beside it (switch `rounds_trunks`).
+    pub trunk_rounds: bool,
+}
+
+/// On the way round a trunk: to which side, and how far that way at most.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Round {
+    side: Vec3,
+    left: f32,
 }
 
 impl Default for Limbs {
     fn default() -> Self {
-        Self { walk: 4.6, run: 8.4, crouched: 2.0, jump: 5.4, gravity: 14.5, hangs: 1.0, hangs_under: 1.0, falls_most: 40.0, grips: 45.0, steers: 9.0, flung: 3.0, head_rounds: 0.0 }
+        Self { walk: 4.6, run: 8.4, crouched: 2.0, jump: 5.4, gravity: 14.5, hangs: 1.0, hangs_under: 1.0, falls_most: 40.0, grips: 45.0, steers: 9.0, flung: 3.0, head_rounds: 0.0, trunk_rounds: false }
     }
 }
 
@@ -90,6 +104,7 @@ pub struct Motion {
     pub low: bool,
     /// Thrown out of a portal: until one stands again the air hardly slows one down.
     pub flung: bool,
+    pub round: Option<Round>,
     pub limbs: Limbs,
 }
 
@@ -101,6 +116,7 @@ impl Motion {
             ground: None,
             low: false,
             flung: false,
+            round: None,
             limbs: Limbs::default(),
         }
     }
@@ -166,6 +182,33 @@ impl Solids<'_, '_, '_> {
         self.query
             .cast_move(self.shape, from.real(), Quat::IDENTITY, dir * max, SKIN, self.filter)
             .map_or(max, |hit| hit.distance.min(max))
+    }
+
+    /// How far it is to a trunk that way, or to anything that belongs to one; `max` if there is none.
+    fn trunk_ahead(&self, from: Vec3, way: Vec3, max: f32) -> f32 {
+        let only = self.filter.clone().with_mask(TRUNK);
+        let trunks = Solids { filter: &only, ..*self };
+        trunks.clearance(from, way, max)
+    }
+
+    /// Past the trunk one stands against, on the side where that is shorter; the side one already goes to counts for a little.
+    /// Nothing if there is none, or if it is too wide, or has no room beside it: then one stands still, as at a wall.
+    fn way_round(&self, from: Vec3, way: Vec3, vel: Vec3) -> Option<Round> {
+        if self.trunk_ahead(from, way, 0.12) >= 0.12 {
+            return None;
+        }
+        // Above roots and stones, that one steps over anyway.
+        let from = from + Vec3::Y * self.clearance(from, Vec3::Y, STEP_HEIGHT);
+        let across = Vec3::new(-way.z, 0.0, way.x);
+        [across, -across]
+            .into_iter()
+            .filter_map(|side| {
+                let room = self.clearance(from, side, WIDEST);
+                let off = (1..=6).map(|i| i as f32 * WIDEST / 6.0).take_while(|off| *off <= room).find(|off| self.clearance(from + side * *off, way, PAST) >= PAST)?;
+                Some((off - if vel.dot(side) > 0.2 { 0.25 } else { 0.0 }, Round { side, left: off + 0.4 }))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, round)| round)
     }
 
     /// Ground within `reach` below: how far down, and which way is up from it.
@@ -284,14 +327,14 @@ pub fn advance(m: &mut Motion, solids: &Solids, wish: Vec3, jump: bool, dt: Dura
     let flat = m.vel.with_y(0.0).move_towards(wish.with_y(0.0), accel * secs);
 
     if let (Some(up), false) = (m.ground, jump) {
-        walk(m, solids, flat, up, dt);
+        walk(m, solids, flat, wish.with_y(0.0), up, dt);
     } else {
         let rise = if m.ground.is_some() { m.limbs.jump } else { m.vel.y };
         fly_through_air(m, solids, flat, (rise - m.limbs.pull(rise) * secs).max(-m.limbs.falls_most), dt);
     }
 }
 
-fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
+fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, wish: Vec3, up: Vec3, dt: Duration) {
     let secs = dt.as_secs_f32();
     let start = m.pos;
 
@@ -307,27 +350,59 @@ fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, up: Vec3, dt: Duration) {
     if on_it {
         things.clear();
     }
-    // Follow the slope, so walking downhill does not become a series of hops.
-    let along = flat.with_y(-(up.x * flat.x + up.z * flat.z) / up.y);
-    let (mut pos, mut vel) = solids.slide_past(&things, start, along, dt, true);
+    let half = m.half();
+    let go = |flat: Vec3| {
+        // Follow the slope, so walking downhill does not become a series of hops.
+        let along = flat.with_y(-(up.x * flat.x + up.z * flat.z) / up.y);
+        let (mut pos, mut vel) = solids.slide_past(&things, start, along, dt, true);
 
-    // Blocked? See whether stepping up gets further.
-    let wanted = flat.length() * secs;
-    let progress = |p: Vec3| (p - start).with_y(0.0).dot(flat.normalize_or_zero());
-    if wanted > 1e-4 && progress(pos) < wanted * 0.9 {
-        let lift = solids.clearance(start, Vec3::Y, STEP_HEIGHT);
-        let (over, over_vel) = solids.slide_past(&things, start + Vec3::Y * lift, flat, dt, true);
-        if progress(over) > progress(pos) + wanted * 0.05
-            && let Some((drop, _)) = firm.ground_below(over, lift + GROUND_REACH)
-            // Or it gets up a stool in two halves, and from there on to the bench (28 December, in the laboratory).
-            && firm.rests_at(over, lift + GROUND_REACH).is_none_or(|top| top < start.y - m.half() + STEP_HEIGHT + 0.05)
-            // A step is ground that lies higher there. Beside a barrel it does not.
-            && (on_it || things.is_empty() || over.y - drop > start.y + 0.01)
-            // Well past where the soles would come to rest: a slanted face is met later than a flat one.
-            && !solids.gives_way(over, drop + 0.1)
-        {
-            pos = over - Vec3::Y * drop;
-            vel = over_vel;
+        // Blocked? See whether stepping up gets further.
+        let wanted = flat.length() * secs;
+        let progress = |p: Vec3| (p - start).with_y(0.0).dot(flat.normalize_or_zero());
+        if wanted > 1e-4 && progress(pos) < wanted * 0.9 {
+            let lift = solids.clearance(start, Vec3::Y, STEP_HEIGHT);
+            let (over, over_vel) = solids.slide_past(&things, start + Vec3::Y * lift, flat, dt, true);
+            if progress(over) > progress(pos) + wanted * 0.05
+                && let Some((drop, _)) = firm.ground_below(over, lift + GROUND_REACH)
+                // Or it gets up a stool in two halves, and from there on to the bench (28 December, in the laboratory).
+                && firm.rests_at(over, lift + GROUND_REACH).is_none_or(|top| top < start.y - half + STEP_HEIGHT + 0.05)
+                // A step is ground that lies higher there. Beside a barrel it does not.
+                && (on_it || things.is_empty() || over.y - drop > start.y + 0.01)
+                // Well past where the soles would come to rest: a slanted face is met later than a flat one.
+                && !solids.gives_way(over, drop + 0.1)
+            {
+                pos = over - Vec3::Y * drop;
+                vel = over_vel;
+            }
+        }
+        (pos, vel)
+    };
+    let (mut pos, mut vel) = go(flat);
+    if m.limbs.trunk_rounds {
+        let way = wish.normalize_or_zero();
+        let moved = |p: Vec3, way: Vec3| (p - start).with_y(0.0).dot(way);
+        // Another way now, or nothing in the way any more.
+        if m.round.is_some_and(|r| r.left <= 0.0 || r.side.dot(way).abs() > 0.5 || solids.trunk_ahead(start, way, PAST) >= PAST) {
+            m.round = None;
+        }
+        if m.round.is_none() && way != Vec3::ZERO && moved(pos, way) < flat.length().max(0.5) * secs * 0.35 {
+            m.round = solids.way_round(start, way, m.vel);
+        }
+        if let Some(round) = &mut m.round {
+            let speed = (m.vel.with_y(0.0).length() + m.limbs.grips * secs).min(wish.length() * 0.9);
+            // As much ahead as goes: past a root one may have to come back a little first.
+            let step = [45f32, 70.0, 90.0, 115.0, 140.0].into_iter().find_map(|turn| {
+                let (sin, cos) = turn.to_radians().sin_cos();
+                let to = way * cos + round.side * sin;
+                let (p, v) = go(to * speed);
+                (moved(p, to) > speed * secs * 0.6 && moved(p, round.side) > speed * secs * 0.4).then_some((p, v))
+            });
+            if let Some(step) = step {
+                (pos, vel) = step;
+                round.left -= moved(pos, round.side);
+            } else {
+                m.round = None;
+            }
         }
     }
 
@@ -424,6 +499,51 @@ pub(crate) mod tests {
                 (0..90).map(|i| { advance(&mut m, &solids, way, i == 0, TICK); m }).collect::<Vec<_>>()
             })
             .unwrap()
+    }
+
+    /// From (-2, 0) for three seconds towards +X past what stands there: where one ends, with the switch on or off.
+    fn walks_at(solids: Vec<(Collider, Transform)>, trunks: bool, z: f32, on: bool) -> Vec3 {
+        let mut app = world([]);
+        for (shape, at) in solids {
+            let layers = if trunks { LayerMask::DEFAULT | TRUNK } else { LayerMask::DEFAULT };
+            app.world_mut().spawn((RigidBody::Static, shape, at, CollisionLayers::new(layers, LayerMask::ALL)));
+        }
+        (0..3).for_each(|_| app.update());
+        app.world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (shape, filter) = (body_collider(), SpatialQueryFilter::default());
+                let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                let mut m = Motion { limbs: Limbs { trunk_rounds: on, ..default() }, ..Motion::standing_at(Vec3::new(-2.0, 0.0, z)) };
+                (0..192).for_each(|_| advance(&mut m, &solids, Vec3::X * 4.6, false, TICK));
+                m.feet()
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn whoever_walks_at_a_trunk_goes_round_it_and_stops_at_a_wall_or_a_barrel() {
+        let trunk = |z: f32| (Collider::cylinder(0.35, 4.0), Transform::from_xyz(0.0, 2.0, z));
+        // Two steep roots towards whoever comes, and the corner between them.
+        let root = |turn: f32| {
+            let way = Quat::from_rotation_y(turn);
+            (Collider::cuboid(0.9, 1.4, 0.16), Transform::from_translation(way * Vec3::new(-0.55, 0.7, 0.0)).with_rotation(way))
+        };
+        let rooted = || vec![trunk(0.0), root(0.6), root(-0.6)];
+        assert!(walks_at(vec![trunk(0.0)], true, 0.0, false).x < 0.0, "straight at its middle one stood still");
+        for z in [0.0, 0.05, -0.2] {
+            assert!(walks_at(vec![trunk(0.0)], true, z, true).x > 3.0, "{z}");
+            let feet = walks_at(rooted(), true, z, true);
+            assert!(feet.x > 3.0 && feet.z.abs() < 1.6 && feet.y.abs() < 0.05, "roots, {z}: {feet}");
+        }
+        assert!(walks_at(rooted(), true, 0.0, false).x < 0.0);
+        // Neighbours that leave no room on one side, and on neither.
+        let one = walks_at(vec![trunk(0.0), trunk(0.8)], true, 0.0, true);
+        assert!(one.x > 3.0 && one.z < 0.0, "{one}");
+        assert!(walks_at((-3..=3).map(|k| trunk(k as f32 * 0.8)).collect(), true, 0.0, true).x < 0.0);
+        // The same shape, but no tree; and a wall.
+        assert!(walks_at(vec![trunk(0.0)], false, 0.0, true).x < 0.0);
+        let wall = walks_at(vec![(Collider::cuboid(0.4, 3.0, 1.0), Transform::from_xyz(0.0, 1.5, 0.0))], false, 0.0, true);
+        assert!(wall.x < 0.0 && wall.z.abs() < 0.05, "{wall}");
     }
 
     #[test]

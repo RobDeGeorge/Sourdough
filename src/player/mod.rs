@@ -179,6 +179,7 @@ fn move_player(
     if !switches.on("rounds_corners") {
         motion.limbs.head_rounds = 0.0;
     }
+    motion.limbs.trunk_rounds = switches.on("rounds_trunks");
     let before = *motion;
     // Whoever rows gets out with a jump: `world/boat.rs` takes that one.
     let jump = *mode != MoveMode::Row && std::mem::take(&mut intent.jump);
