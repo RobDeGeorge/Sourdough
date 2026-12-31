@@ -1090,10 +1090,15 @@ fn climb(
     }
 }
 
-/// Whether the eye must come closer, by what lies in the way straight back, and beside that to the left, to the right and above:
-/// a wall or a slope hides her and all else, a trunk or a mast goes by.
-fn is_wall(beside: [bool; 3]) -> bool {
-    beside.into_iter().filter(|b| *b).count() >= 2
+/// What a feeler beside the straight way back met: how far off, and whether it is the same thing that stands in that way.
+type Beside = Option<(f32, bool)>;
+
+/// Whether what stands `off` in the way of the eye is a wall, by what the feelers to its left, to its right and above it met: it
+/// is itself as wide as that, or closed on both sides. A trunk or a mast goes by, whatever else stands about.
+fn is_wall(off: f32, left: Beside, right: Beside, above: Beside) -> bool {
+    let same = [left, right, above].into_iter().flatten().filter(|(_, same)| *same).count();
+    let level = |b: Beside| b.is_some_and(|(far, _)| (far - off).abs() < 0.8);
+    same >= 2 || (level(left) && level(right))
 }
 
 /// How far back from `from` the eye behind a ship can stand, `want` at most. Every trunk that went by behind her used to throw it to
@@ -1102,14 +1107,22 @@ pub(super) fn eye_has(space: &SpatialQuery, filter: &SpatialQueryFilter, from: V
     const BALL: f32 = 0.35;
     let Ok(way) = Dir3::new(back) else { return want };
     let ball = Collider::sphere(BALL);
-    let Some(hit) = space.cast_shape(&ball, from, Quat::IDENTITY, way, &ShapeCastConfig::from_max_distance(want), filter) else { return want };
     let side = way.cross(Vec3::Y).normalize_or(Vec3::X) * wide[0];
-    if is_wall([side, -side, Vec3::Y * wide[1]].map(|off| space.cast_ray(from + off, way, want, true, filter).is_some())) {
-        return hit.distance;
+    // One thing after another: behind a trunk there may be a cliff.
+    let mut others = filter.clone();
+    let mut nearest = want;
+    for _ in 0..6 {
+        let Some(hit) = space.cast_shape(&ball, from, Quat::IDENTITY, way, &ShapeCastConfig::from_max_distance(want), &others) else { break };
+        let [left, right, above] = [-side, side, Vec3::Y * wide[1]].map(|off| space.cast_ray(from + off, way, want, true, filter).map(|h| (h.distance, h.entity == hit.entity)));
+        if is_wall(hit.distance, left, right, above) {
+            return hit.distance;
+        }
+        nearest = nearest.min(hit.distance);
+        others.excluded_entities.insert(hit.entity);
     }
-    // Only not inside the trunk itself: rather a little nearer.
+    // Only not inside a trunk: rather a little nearer.
     let free = |far: f32| space.shape_intersections(&ball, from + way * far, Quat::IDENTITY, filter).is_empty();
-    (0..6).map(|i| want - i as f32 * 0.8).find(|far| *far > hit.distance && free(*far)).unwrap_or(hit.distance)
+    (0..6).map(|i| want - i as f32 * 0.8).find(|far| *far >= nearest && free(*far)).unwrap_or(nearest)
 }
 
 /// From the seat, or from behind her: V changes.
@@ -1344,10 +1357,14 @@ mod tests {
         assert_eq!(far(vec![]), 10.0);
         assert_eq!(far(vec![trunk(4.0)]), 10.0, "a trunk half way");
         assert_eq!(far(vec![trunk(2.0), block(Vec3::new(0.7, 12.0, 0.7), Vec3::new(1.4, 5.0, 6.0))]), 10.0, "two, one of them aside: the other side is free");
+        let wood = (0..9).map(|i| block(Vec3::new(0.7, 12.0, 0.7), Vec3::new((i % 3) as f32 * 1.4 - 1.2, 5.0, 1.5 + i as f32 * 0.9))).collect();
+        assert!(far(wood) > 7.0, "a dense wood");
         let near = far(vec![trunk(10.0)]);
         assert!((8.0..9.4).contains(&near), "not inside the trunk: {near}");
         let wall = far(vec![block(Vec3::new(12.0, 12.0, 1.0), Vec3::new(0.0, 5.0, 5.0))]);
         assert!((3.9..4.3).contains(&wall), "before the wall: {wall}");
+        let behind = far(vec![trunk(2.0), block(Vec3::new(12.0, 12.0, 1.0), Vec3::new(0.0, 5.0, 7.0))]);
+        assert!((5.9..6.3).contains(&behind), "a wall behind a trunk: {behind}");
         let corner = far(vec![block(Vec3::new(6.0, 12.0, 1.0), Vec3::new(2.9, 5.0, 5.0))]);
         assert!(corner < 4.3, "a wall that ends beside her is one: {corner}");
     }
