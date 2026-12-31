@@ -85,6 +85,9 @@ struct Spot {
     /// Go on ahead all the while: walk, swim, row.
     #[serde(default)]
     ahead: bool,
+    /// In the film, on foot, from which second on one goes which way: to the right and ahead, -1 to 1.
+    #[serde(default)]
+    goes: Vec<(f32, [f32; 2])>,
     /// In the film, from here in a straight line to there, looking there at the end.
     #[serde(default)]
     glide: Option<[[f32; 3]; 2]>,
@@ -281,6 +284,13 @@ fn smooths(rounds: Res<Rounds>, mut graphics: ResMut<crate::graphics::Graphics>,
 /// What a player would press at this spot.
 fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Local<Option<usize>>) {
     let (Some(spot), Some(since)) = (rounds.spots.get(rounds.at), rounds.since) else { return };
+    if !spot.goes.is_empty() {
+        let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
+        if let Some((_, [aside, ahead])) = spot.goes.iter().rev().find(|(from, _)| second >= *from) {
+            intent.travel = Vec3::new(*aside, 0.0, *ahead);
+        }
+        return;
+    }
     if !spot.press && !spot.ahead || Instant::now().saturating_duration_since(since).as_secs_f32() < 0.4 {
         return;
     }
