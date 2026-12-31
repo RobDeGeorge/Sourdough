@@ -265,3 +265,48 @@ fn an_open_way_is_still_better_than_a_wall() {
     t.listen(&world, [0.0; 3], &[Source { id: 1, at }], 200, 1.0 / 60.0);
     assert!(t.heard(1).unwrap().bent);
 }
+
+/// How much of the middle notes is left, straight through walls at those places: (where, how thick, of what).
+fn left(walls: &[(f32, f32, Material)], ear: f32) -> f32 {
+    let world = Boxes(walls.iter().map(|(x, thick, m)| ([*x, -40.0, -40.0], [x + thick, 40.0, 40.0], *m)).collect());
+    let at = [12.0, 0.0, 0.0];
+    let gain = |w: &Boxes| listen(w, [ear, 0.0, 0.0], at, 60).heard(1).map_or(0.0, |h| h.direct.gain[1]);
+    gain(&world) / gain(&Boxes(vec![]))
+}
+
+#[test]
+fn walls_are_counted_and_not_their_faces() {
+    let (cloth, wood, rock) = (Material::CLOTH, Material::WOOD, Material::ROCK);
+    let near = |a: f32, b: f32| (a / b - 1.0).abs() < 0.03;
+    // A board has two sides and is one wall.
+    assert!(near(left(&[(2.0, 0.04, wood)], 0.0), wood.lets[1]));
+    // Five curtains, each by itself.
+    let five: Vec<_> = (1..6).map(|x| (x as f32 * 2.0, 0.01, cloth)).collect();
+    assert!(near(left(&five, 0.0), cloth.lets[1].powi(5)), "{}", left(&five, 0.0));
+    // Rock behind wood, close or not, and wood behind rock.
+    for walls in [[(2.0, 0.05, wood), (2.1, 0.5, rock)], [(2.0, 0.05, wood), (6.0, 0.5, rock)], [(2.0, 0.5, rock), (6.0, 0.05, wood)]] {
+        assert!(left(&walls, 0.0) < 1e-4);
+    }
+    // The ear in something that is full: only its far side is between. From outside through all of it, both.
+    assert!(near(left(&[(-1.0, 3.0, wood)], 0.0), wood.lets[1]));
+    assert!(near(left(&[(2.0, 3.0, wood)], 0.0), wood.lets[1].powi(2)));
+    // Three full bodies that reach into one another are one skin from inside.
+    assert!(near(left(&[(-1.0, 3.0, wood), (-0.5, 2.7, wood), (-0.2, 2.5, wood)], 0.0), wood.lets[1]));
+}
+
+/// Where the way round and the way through are about alike, it does not go to and fro between them.
+#[test]
+fn it_stays_with_one_way_while_both_are_alike() {
+    let world = Boxes(vec![([2.0, -40.0, -40.0], [2.001, 40.0, 1.6], Material::WOOD), ([-60.0; 3], [60.0; 3], Material::ROCK)]);
+    let mut t = Tracer::new(5);
+    let (mut was, mut turns) = (false, 0);
+    for n in 0..600 {
+        // Along the wall towards its edge and past it, at a walk.
+        let ear = [0.0, 0.0, -6.0 + n as f32 / 60.0 * 0.9];
+        t.listen(&world, ear, &[Source { id: 1, at: [4.0, 0.0, -1.0] }], 200, 1.0 / 60.0);
+        let now = t.heard(1).unwrap().bent;
+        turns += (n > 60 && now != was) as usize;
+        was = now;
+    }
+    assert!(turns <= 3, "{turns} times from one to the other");
+}

@@ -262,6 +262,8 @@ struct Followed {
     mirrors: Vec<(V, V)>,
     /// Where it bends round the corner.
     corner: Option<V>,
+    /// It was heard through a wall the last time.
+    walled: bool,
     known: bool,
     met: bool,
 }
@@ -377,7 +379,7 @@ impl Tracer {
         for s in sources {
             match self.follow.iter_mut().find(|f| f.id == s.id) {
                 Some(f) => f.met = true,
-                None => self.follow.push(Followed { id: s.id, heard: Heard::default(), mirrors: Vec::with_capacity(ECHOES + 1), corner: None, known: false, met: true }),
+                None => self.follow.push(Followed { id: s.id, heard: Heard::default(), mirrors: Vec::with_capacity(ECHOES + 1), corner: None, walled: false, known: false, met: true }),
             }
         }
         self.follow.retain(|f| f.met);
@@ -597,22 +599,34 @@ impl Tracer {
 
     /// Straight through what stands between, if it is thin: a canopy, boards, sheet. How much of each pitch is left of it.
     fn through(&mut self, world: &impl World, a: V, b: V) -> Option<[f32; 3]> {
-        const FACES: usize = 5;
+        /// Rays at most.
+        const FACES: usize = 10;
+        /// What lies so close behind a face belongs to the same wall: the other side of a board, plaster and what it is on, a hull
+        /// made of bodies that reach into one another. The best of it counts, once.
+        const THICK: f32 = 0.4;
         let (whole, way) = (len(sub(b, a)), unit(sub(b, a)));
-        let (mut on, mut left) = (0.0, [1.0f32; 3]);
+        // `done` is what the walls before this one left; this one began at `wall`.
+        let (mut on, mut done, mut this, mut wall) = (0.0, [1.0f32; 3], [1.0f32; 3], f32::NEG_INFINITY);
         for _ in 0..FACES {
             self.asked += 1;
-            let Some(hit) = world.ray(add(a, way, on), way, whole - on) else { return Some(left) };
+            let hit = world.ray(add(a, way, on), way, whole - on);
+            let Some(hit) = hit else { return Some(std::array::from_fn(|i| done[i] * this[i])) };
             if hit.onward.is_some() || !hit.distance.is_finite() {
                 return None;
             }
             on += hit.distance.max(0.0);
             // What it stands against, or in, is not between.
             if on >= whole - 0.05 {
-                return Some(left);
+                return Some(std::array::from_fn(|i| done[i] * this[i]));
             }
-            left = std::array::from_fn(|i| left[i] * hit.material.lets[i]);
-            if left[0] < 0.003 {
+            let lets = hit.material.lets;
+            if on - wall <= THICK {
+                this = std::array::from_fn(|i| this[i].min(lets[i]));
+            } else {
+                done = std::array::from_fn(|i| done[i] * this[i]);
+                (this, wall) = (lets, on);
+            }
+            if done[0] * this[0] < 0.003 {
                 return None;
             }
             on += 0.02;
@@ -674,15 +688,19 @@ impl Tracer {
         }
 
         // What is shut in, or shut out, is heard through the wall, if that is thin; and often better so than by a long way round.
+        let mut walled = false;
         let thin = if bent || now.is_none() { self.through(world, ear, s.at) } else { None };
         if let Some(left) = thin {
             let gain = plain(far);
             let one = Arrival { delay: far / AIR, from: unit(straight), gain: std::array::from_fn(|b| left[b] * gain[b]), over: s.at };
-            if now.map_or(true, |n| n.gain[1] < one.gain[1]) {
+            // Whichever it was stays until the other is clearly louder: two that are alike would take turns with every step.
+            let edge = if self.follow[i].walled { 0.8 } else { 1.25 };
+            if now.map_or(true, |n| n.gain[1] * edge < one.gain[1]) {
                 now = Some(one);
-                bent = false;
+                (bent, walled) = (false, true);
             }
         }
+        self.follow[i].walled = walled;
 
         // the echoes that are known, and two new tries
         let mut mirrors = std::mem::take(&mut self.follow[i].mirrors);
@@ -706,7 +724,7 @@ impl Tracer {
         }
         // It is the sound itself where nothing louder arrives, else one more echo.
         if let Some(t) = through.filter(|t| now.is_none_or(|n| n.gain[1] < t.gain[1])) {
-            through = now.filter(|_| bent);
+            through = now.filter(|_| bent || walled);
             now = Some(t);
             bent = true;
         }
