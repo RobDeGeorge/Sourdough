@@ -635,7 +635,7 @@ mod tests {
         }
     }
 
-    /// `MINDTIDE_OUTSIDE=2.6,40,-5,0.1`: the view stands so many metres off, so many degrees round to the right of straight
+    /// `MINDTIDE_OUTSIDE=2.6,40,10,0.1`: the view stands so many metres off, so many degrees round to the right of straight
     /// ahead and so many up, and looks at the body; with 0 metres it stays in the eye and looks so many degrees up instead.
     /// Every so many seconds a picture goes to `MINDTIDE_SHOTS`. For pictures only; walks go as ever.
     #[allow(clippy::type_complexity)]
