@@ -9,6 +9,7 @@ use super::doors::Ajar;
 use crate::area::{CurrentArea, HouseDef, TowerDef};
 use crate::player::PlayerCamera;
 use crate::state::AppState;
+use crate::switches::Switches;
 
 /// Matches `rooms` in assets/shaders/air.wesl.
 pub const MAX_ROOMS: usize = 6;
@@ -53,6 +54,20 @@ const TOWER_WITHIN: f32 = 16.0;
 /// How near the middle of the house it is drawn from. Its far corner is 8 m
 /// off, and at 16 m a window shows no more than its light.
 const SEEN_WITHIN: f32 = 24.0;
+/// With real glass in the windows (`real_windows`), which is clear up to 24 m: painted.wesl.
+const CLEAR_WITHIN: f32 = 32.0;
+
+/// The windows of the tower: which way each looks, in degrees as `faces`, and how high its middle is. TOWER_WINDOWS in blender/station.py.
+const TOWER_WINDOWS: [[f32; 2]; 7] = [[238.5, 10.2], [328.5, 13.0], [58.5, 15.8], [148.5, 18.6], [238.5, 21.4], [328.5, 24.2], [148.5, 27.0]];
+/// Nearer than this a window of the tower shows what is behind it, further off a painted room.
+const WINDOW_WITHIN: f32 = 24.5;
+
+/// The panes of the tower twice over: painted ones, that hide what is behind them, and clear ones. One of the two is there.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+pub(super) enum TowerPane {
+    Painted,
+    Clear,
+}
 
 pub struct IndoorsPlugin;
 
@@ -105,14 +120,22 @@ fn show_furniture(
     ajar: Res<Ajar>,
     mut was: Local<Option<bool>>,
     fresh: Query<(), Added<Furnishing>>,
+    mut panes: Query<(&mut Visibility, &TowerPane), (Without<Within>, Without<Furnishing>)>,
+    switches: Res<Switches>,
 ) {
     let (Some(house), Ok(eye)) = (&area.def.house, eye.single()) else { return };
+    let clear = switches.on("real_windows");
     if let Some(tower) = &house.tower {
         for (mut seen, within) in &mut tower_things {
-            seen.set_if_neq(if tower.shows(*within, eye.translation, ajar.0) { Visibility::Inherited } else { Visibility::Hidden });
+            let glazed = clear && matches!(within, Within::Stair | Within::Well) && tower.through_window(eye.translation);
+            seen.set_if_neq(if glazed || tower.shows(*within, eye.translation, ajar.0) { Visibility::Inherited } else { Visibility::Hidden });
+        }
+        let pane = if clear { tower.pane(eye.translation) } else { TowerPane::Painted };
+        for (mut seen, which) in &mut panes {
+            seen.set_if_neq(if *which == pane { Visibility::Inherited } else { Visibility::Hidden });
         }
     }
-    let near = Vec2::from(house.middle).distance(eye.translation.xz()) < SEEN_WITHIN;
+    let near = Vec2::from(house.middle).distance(eye.translation.xz()) < if clear { CLEAR_WITHIN } else { SEEN_WITHIN };
     if was.replace(near) == Some(near) && fresh.is_empty() {
         return;
     }
@@ -136,6 +159,21 @@ impl TowerDef {
             // From below, past the edge of the gallery, one sees over it.
             Within::Lens => inside || self.ceiling - eye.y < 1.35 * (far - 3.35).max(0.0),
         }
+    }
+
+    /// Whether an eye outside is near one of the windows and before it, so that it sees in.
+    pub(super) fn through_window(&self, eye: Vec3) -> bool {
+        TOWER_WINDOWS.iter().any(|[turn, high]| {
+            let (sin, cos) = turn.to_radians().sin_cos();
+            let out = Vec3::new(cos, 0.0, -sin);
+            let to = eye - (Vec3::new(self.middle[0], *high, self.middle[1]) + out * 3.0);
+            to.dot(out) > 0.0 && to.length() < WINDOW_WITHIN
+        })
+    }
+
+    /// From within, the panes stay as they are, and from far off, where nothing can be made out through them.
+    fn pane(&self, eye: Vec3) -> TowerPane {
+        if !self.holds(eye) && self.through_window(eye) { TowerPane::Clear } else { TowerPane::Painted }
     }
 
     /// `in_tower` in air.wesl asks the same.
@@ -282,6 +320,20 @@ mod tests {
         assert_eq!(sees(0.0, 8.2, 0.0, false), [true; 4]);
         assert_eq!(sees(3.0, 30.6, 0.0, false), [true; 4]);
         assert_eq!(sees(-8.0, 29.5, 0.0, false), [false, false, false, true]);
+    }
+
+    #[test]
+    fn one_sees_through_the_windows_of_the_tower_from_near_and_only_from_outside() {
+        let tower = TowerDef { middle: [17.07, 15.88], floor: 6.55, ceiling: 29.0, radius: 1.95, faces: 148.5, front: [4.02, 6.5, 1.95, 11.0], way: [0.41, 2.1] };
+        // Where the owner flew when they saw books behind the glass: note 134.
+        assert_eq!(tower.pane(Vec3::new(20.72, 24.76, 19.18)), TowerPane::Clear);
+        assert_eq!(tower.pane(Vec3::new(17.07, 15.0, 15.88)), TowerPane::Painted, "on the stair");
+        assert_eq!(tower.pane(Vec3::new(80.0, 20.0, 15.88)), TowerPane::Painted, "far off");
+        // Straight before each of them, 10 m off.
+        for [turn, high] in TOWER_WINDOWS {
+            let (sin, cos) = turn.to_radians().sin_cos();
+            assert_eq!(tower.pane(Vec3::new(17.07 + cos * 13.0, high, 15.88 - sin * 13.0)), TowerPane::Clear, "{turn} {high}");
+        }
     }
 
     #[test]
