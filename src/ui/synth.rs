@@ -1830,7 +1830,7 @@ impl<C: BaseAudioContext> Synth<C> {
                 }
                 for i in 0..13 {
                     let f = r!(500.0, 1500.0);
-                    burst!(puff(Bandpass, f, f * 0.6, 1.8, r!(0.012, 0.030), r!(0.15, 0.55) * (1.0 - i as f32 / 17.0)).delay(0.30 + i as f32 * 0.036 + r!(0.0, 0.05)));
+                    burst!(puff(Bandpass, f, f * 0.6, 1.8, r!(0.012, 0.030), r!(0.5, 1.8) * (1.0 - i as f32 / 17.0)).delay(0.30 + i as f32 * 0.036 + r!(0.0, 0.05)));
                 }
             }
             // Dead wood as thick as a thumb: it cracks, gives, and the fibres go after it.
