@@ -27,6 +27,12 @@ const SLIDE_TIPS: f32 = 0.07;
 /// So much lower than crouching the eye is in a slide, in metres, and so much wider one sees at 12 m/s, in radians.
 const SLIDE_LOWER: f32 = 0.20;
 const SLIDE_WIDER: f32 = 0.16;
+/// After a leap the eye goes down by so much for each metre a second one fell faster than a step, and never further than that.
+const DIPS: f32 = 0.016;
+const DIPS_MOST: f32 = 0.14;
+const STEP_FALLS: f32 = 2.5;
+/// How quickly the knees give and stretch: deepest after 1 / this, in seconds.
+const KNEES: f32 = 13.0;
 const WALL_TIPS: f32 = 0.16;
 const DEFAULT_FOV_DEG: f32 = 60.0;
 
@@ -43,6 +49,9 @@ pub struct PlayerCamera {
     tip: f32,
     /// How much wider one sees for the speed, in radians.
     rush: f32,
+    /// How far the knees give after a leap, and how fast; and how fast one falls.
+    dip: (f32, f32),
+    falls: f32,
 }
 
 /// How whatever carries the player changes the view. All zero on foot.
@@ -135,6 +144,18 @@ fn spawn_camera(
     }
 }
 
+/// How fast the eye must start down for the fall one lands from.
+fn lands(fell: f32) -> f32 {
+    ((fell - STEP_FALLS) * DIPS).clamp(0.0, DIPS_MOST) * KNEES * std::f32::consts::E
+}
+
+/// A spring that goes home without swinging over, right for any length of a picture.
+fn settles((x, v): (f32, f32), dt: f32) -> (f32, f32) {
+    let j = v + x * KNEES;
+    let e = (-KNEES * dt).exp();
+    (e * (x + j * dt), e * (v - j * KNEES * dt))
+}
+
 /// Movement runs at a fixed rate; draw the body partway between the last two
 /// ticks so motion is smooth at any frame rate.
 fn follow_player(
@@ -142,6 +163,7 @@ fn follow_player(
     fixed: Res<Time<Fixed>>,
     intent: Res<PlayerIntent>,
     outlook: Res<Outlook>,
+    switches: Res<crate::switches::Switches>,
     player: Single<(&Player, &Motion, &MoveMode, &Moves)>,
     camera: Single<(&mut PlayerCamera, &mut Transform)>,
 ) {
@@ -163,6 +185,17 @@ fn follow_player(
     }
     camera.lag *= (-14.0 * dt).exp();
 
+    // A leap ends in the knees, and the eye goes with them: the body hangs under it.
+    if motion.ground.is_none() && *mode == MoveMode::Walk && moves.edge().is_none() {
+        camera.falls = -motion.vel.y;
+    } else {
+        let fell = std::mem::take(&mut camera.falls);
+        if walking && !moves.sliding() && switches.on("landing_dips") {
+            camera.dip.1 += lands(fell);
+        }
+    }
+    camera.dip = settles(camera.dip, dt);
+
     let sway = if walking && speed > 0.5 && !moves.sliding() { 0.038 } else { 0.0 };
     camera.bob = camera.bob.lerp(sway, (8.0 * dt).min(1.0));
     camera.stride += dt * (3.2 + speed);
@@ -170,7 +203,7 @@ fn follow_player(
     let rush = if moves.sliding() { SLIDE_WIDER * (speed / 12.0).min(1.3) } else { 0.0 };
     camera.rush += (rush - camera.rush) * (1.0 - (-if rush > camera.rush { 9.0 } else { 5.0 } * dt).exp());
     camera.down += (down - camera.down) * (1.0 - (-11.0 * dt).exp());
-    eye.y += camera.lag - camera.down + camera.stride.sin() * camera.bob;
+    eye.y += camera.lag - camera.down - camera.dip.0.min(DIPS_MOST) + camera.stride.sin() * camera.bob;
 
     let tip = if moves.sliding() { SLIDE_TIPS } else { 0.0 };
     // Along a wall one leans away from it.
@@ -258,6 +291,27 @@ mod depth_tests {
             app.update();
             app.update();
             assert_eq!((has(&app, wide), has(&app, square), app.world().resource::<Unspared>().0), (true, false, !on));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_eye_dips_after_a_leap_and_comes_back_the_same_at_any_rate() {
+        for (fell, wanted) in [(2.0, 0.0), (5.4, 0.046), (9.0, 0.104), (30.0, DIPS_MOST)] {
+            for rate in [30.0, 60.0, 144.0] {
+                let (mut dip, mut most) = ((0.0, lands(fell)), 0.0f32);
+                for _ in 0..rate as usize {
+                    dip = settles(dip, 1.0 / rate);
+                    most = most.max(dip.0);
+                    assert!(dip.0 > -1e-4, "it swings over");
+                }
+                assert!((most - wanted).abs() < 0.006, "{most} for {wanted} at {rate}");
+                assert!(dip.0 < 1e-3);
+            }
         }
     }
 }

@@ -133,7 +133,7 @@ enum Doing {
     Nothing,
     Sliding,
     /// Up along the first of these and along the second, given for the soles; then on at that velocity.
-    Over { from: Vec3, by: Vec3, to: Vec3, done: f32, takes: f32, then: Vec3 },
+    Over { from: Vec3, by: Vec3, to: Vec3, done: f32, takes: f32, then: Vec3, edge: Vec3 },
     /// Along a wall that looks this way, for so many seconds more.
     Along { out: Vec3, left: f32 },
 }
@@ -208,6 +208,14 @@ impl Moves {
         if let Doing::Along { out, .. } = self.doing { Some(out) } else { None }
     }
 
+    /// The edge one goes up over, as long as hands would lie on it, and which way one goes there.
+    pub fn edge(&self) -> Option<(Vec3, Vec3)> {
+        match self.doing {
+            Doing::Over { by, to, done, edge, .. } if done < 0.6 => Some((edge, (to - by).with_y(0.0).normalize_or_zero())),
+            _ => None,
+        }
+    }
+
     /// Low by one's own wish.
     pub fn bent(&self) -> bool {
         self.bent
@@ -274,12 +282,12 @@ impl Moves {
         self.had = if now.length() >= had.length() { now } else { had };
         self.bent &= m.low;
         match self.doing {
-            Doing::Over { from, by, to, done, takes, then } => {
+            Doing::Over { from, by, to, done, takes, then, edge } => {
                 let done = (done + secs / takes).min(1.0);
                 let feet = from.lerp(by, done).lerp(by.lerp(to, done), done);
                 m.pos = feet + Vec3::Y * m.half();
                 (m.vel, m.ground) = (then, None);
-                self.doing = if done < 1.0 { Doing::Over { from, by, to, done, takes, then } } else { Doing::Nothing };
+                self.doing = if done < 1.0 { Doing::Over { from, by, to, done, takes, then, edge } } else { Doing::Nothing };
                 return true;
             }
             Doing::Sliding => return self.slide(m, solids, ask, r, dt),
@@ -486,6 +494,7 @@ fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, high: f32, r: &MovesReci
         return None;
     }
     let top_at = |far: f32| (feet + way * far).with_y(feet.y + top + 0.04);
+    let edge = top_at(face) - Vec3::Y * 0.04;
     let by = top_at((face - BODY_RADIUS - 0.03).max(0.0));
 
     let speed = had.dot(way).max(0.0);
@@ -501,10 +510,10 @@ fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, high: f32, r: &MovesReci
         let edge = (1..).map(|i| face + i as f32 * 0.05).take_while(|f| *f < face + r.thin).find(|f| drops(*f)).unwrap_or(face + r.thin);
         let to = top_at(edge + BODY_RADIUS + 0.05);
         let speed = speed.max(4.5);
-        return Some(Doing::Over { from: feet, by, to, done: 0.0, takes: (feet.distance(by) + by.distance(to)) / speed / 1.1, then: way * speed - Vec3::Y * DOWN });
+        return Some(Doing::Over { from: feet, by, to, done: 0.0, takes: (feet.distance(by) + by.distance(to)) / speed / 1.1, then: way * speed - Vec3::Y * DOWN, edge });
     }
     let to = top_at(face + BODY_RADIUS + 0.1);
-    clear(to).then(|| Doing::Over { from: feet, by, to, done: 0.0, takes: r.climb + r.climb_more * top, then: way * speed * r.climb_keeps })
+    clear(to).then(|| Doing::Over { from: feet, by, to, done: 0.0, takes: r.climb + r.climb_more * top, then: way * speed * r.climb_keeps, edge })
 }
 
 #[cfg(test)]

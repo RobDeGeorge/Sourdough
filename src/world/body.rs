@@ -465,14 +465,19 @@ fn stand(
         }
         _ => (0, eye, None),
     };
+    let edge = moves.edge().filter(|_| plan.is_none() && switches.on("hands_climb"));
     // Whoever swims has a plan too, and nothing in their hands.
     for (side, (held, holds)) in own.held.iter_mut().zip(wrists.0).enumerate() {
         let is = |yes: bool| if yes { 1.0 } else { 0.0 };
         let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
         // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
-        let to = Hold { bound: is(holds.is_some() || plan.is_some() && manner != 5), grip: is(round), flat: is(matches!(manner, 5 | 6)).max(0.6 * is(manner == 1)), ..default() };
+        let to = Hold { bound: is(holds.is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round), flat: is(matches!(manner, 5 | 6) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ..default() };
         held.towards(to, 1.0 - (-10.0 * dt).exp());
     }
+    let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(edge.map(|(at, way)| {
+        // Flat on it, a little apart; the wrist is behind the hand.
+        at + Quat::from_rotation_y((-way.x).atan2(-way.z)) * Vec3::X * side(arm) * 0.22 - way * 0.04 + Vec3::Y * 0.05
+    })));
     let pose = if let Some(mut plan) = plan {
         own.gait = Gait::default();
         trod.counts = false;
@@ -490,7 +495,7 @@ fn stand(
         }
         postures::lay(&plan, eye, look, rest, eyes)
     } else {
-        let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds: wrists.0, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
+        let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
         own.gait.real = switches.on("real_walk");
         let pose = own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at));
         trod.counts = own.gait.real;

@@ -115,6 +115,7 @@ mod sky;
 mod slates;
 mod small;
 mod smoke;
+mod underfoot;
 pub mod splinters;
 pub mod soft;
 mod stones;
@@ -232,6 +233,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(sky::SkyPlugin);
         app.add_plugins(slates::SlatesPlugin);
         app.add_plugins(smoke::SmokePlugin);
+        app.add_plugins(underfoot::UnderfootPlugin);
         app.add_plugins(soft::SoftPlugin);
         app.add_plugins(stones::StonesPlugin);
         app.add_plugins(survey::SurveyPlugin);
