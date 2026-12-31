@@ -39,7 +39,12 @@ pub struct Timber(Arc<OnceLock<Vec<Vec4>>>, Arc<OnceLock<Vec<Vec4>>>);
 impl Timber {
     pub fn of(bark: &Mesh) -> Self {
         let it = Self::default();
-        let Ok(faces) = bark.triangles() else { return it };
+        let Ok(faces) = bark.triangles() else {
+            // Nothing will come of it: whoever waits for that need not wait for ever.
+            drop(it.1.set(vec![]));
+            drop(it.0.set(vec![]));
+            return it;
+        };
         let (faces, to) = (faces.map(|t| t.vertices).collect::<Vec<_>>(), (it.0.clone(), it.1.clone()));
         AsyncComputeTaskPool::get()
             .spawn(async move {

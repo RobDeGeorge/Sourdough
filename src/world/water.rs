@@ -19,9 +19,10 @@ use bevy::world_serialization::WorldInstanceReady;
 use super::air::Air;
 use super::brook::{Body, BrookMaterial, Ponds};
 use super::geometry::AreaRoot;
-use super::origin::Origin;
+use super::origin::{Origin, Shifted};
 use super::painted::{LandPaint, Painted};
 use super::ripples::{Pool, RINGS};
+use super::see_through::Portals;
 use super::surf::{Surf, Water};
 use super::tide::Tide;
 use crate::world::layers::Layer;
@@ -304,13 +305,18 @@ fn stir(
     mut was: Local<bool>,
     // Portals and mirrors have eyes of their own.
     eyes: Query<(&Camera, &GlobalTransform, &Projection), With<Camera3d>>,
+    portals: Option<Res<Portals>>,
+    mut shifts: MessageReader<Shifted>,
 ) {
+    // The rings have moved along with the world, and the eyes are told where they are only after this: for this picture nobody
+    // knows who sees what. And the eye behind a portal is opened after this too.
+    let all = shifts.read().count() > 0 || portals.is_some_and(|p| p.0.iter().all(Option::is_some));
     let Some(pool) = pool else { return };
     if !pool.stirring && !*was {
         return;
     }
     let rings = pool.rings(|place, round| {
-        eyes.iter().filter(|(camera, ..)| camera.is_active).any(|(_, at, how)| match how {
+        all || eyes.iter().filter(|(camera, ..)| camera.is_active).any(|(_, at, how)| match how {
             Projection::Perspective(p) => makes_out(at.translation(), *at.forward(), (p.fov * 0.5).tan(), p.aspect_ratio, place, round),
             _ => true,
         })
@@ -536,6 +542,32 @@ mod tests {
         app.update();
         assert_eq!((step(&app), below(&mut app)), (Much::Less, 0));
     }
+    /// While a ring is behind one's back nothing is written, but no ring may be gone for a picture when the world is shifted.
+    #[test]
+    fn rings_stay_in_the_picture_in_which_the_world_shifts() {
+        let mut app = scenes::app();
+        app.init_asset::<OceanMaterial>().init_asset::<BrookMaterial>().init_asset::<Painted>().add_message::<Shifted>().add_systems(Update, stir);
+        let sea = OceanMaterial::for_tests(app.world().resource::<CurrentArea>());
+        let sea = app.world_mut().resource_mut::<Assets<OceanMaterial>>().add(sea);
+        let eye = |x: f32| GlobalTransform::from(Transform::from_xyz(x, 2.0, 0.0));
+        let eyes = app.world_mut().spawn((Camera3d::default(), Projection::default(), eye(0.0))).id();
+        app.insert_resource(Pool::with_ring(Vec2::new(0.0, -50.0)));
+        let shown = |app: &mut App| {
+            app.update();
+            let sea = app.world().resource::<Assets<OceanMaterial>>().get(&sea).unwrap();
+            (sea.pool.w, sea.rings[0].w > 0.0)
+        };
+        assert_eq!(shown(&mut app), (1.0, true));
+        // As it is for one picture: the ring has moved, the eye not yet.
+        app.world_mut().entity_mut(eyes).insert(eye(512.0));
+        app.world_mut().write_message(Shifted(Vec3::X * 512.0));
+        assert_eq!(shown(&mut app), (1.0, true));
+        // And if it stayed so far off, it would be gone with the next.
+        assert_eq!(shown(&mut app), (0.0, false));
+        app.world_mut().entity_mut(eyes).insert(eye(0.0));
+        assert_eq!(shown(&mut app), (1.0, true));
+    }
+
     use crate::world::geometry::scenes;
     use crate::world::surf::Calm;
 

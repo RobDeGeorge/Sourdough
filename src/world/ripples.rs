@@ -116,6 +116,14 @@ pub struct Pool {
 }
 
 impl Pool {
+    /// Still water with one ring in it.
+    #[cfg(test)]
+    pub fn with_ring(at: Vec2) -> Self {
+        let mut pool = tests::still();
+        pool.ring(at, 1.0);
+        pool
+    }
+
     /// Corner and width in metres, for the shader, and whether there is anything to be seen in it.
     pub fn place(&self, seen: bool) -> Vec4 {
         let c = self.corner.as_vec2() * CELL;
@@ -761,7 +769,7 @@ fn publish(pool: Option<ResMut<Pool>>, mut images: ResMut<Assets<Image>>) {
 mod tests {
     use super::*;
 
-    fn still() -> Pool {
+    pub(super) fn still() -> Pool {
         Pool {
             height: vec![0.0; N * N],
             speed: vec![0.0; N * N],
