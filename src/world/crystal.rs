@@ -113,7 +113,7 @@ impl Plugin for CrystalPlugin {
                     commands.insert_resource(Coming(assets.load(FILE)));
                 }
             })
-            .add_systems(Update, (set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)), hour.run_if(resource_exists::<CurrentArea>), floats.run_if(in_state(AppState::Playing))));
+            .add_systems(Update, (set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)), hour.run_if(resource_exists::<CurrentArea>), floats.in_set(crate::state::Playing)));
     }
 }
 

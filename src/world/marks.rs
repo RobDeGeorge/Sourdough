@@ -16,7 +16,6 @@ use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::{Mark, ToGame};
 use crate::player::{Player, PlayerCamera};
-use crate::state::AppState;
 
 /// Ahead of where the writer stood, so nobody lands on it who goes back there.
 const AHEAD: f32 = 1.0;
@@ -44,7 +43,7 @@ pub struct MarksPlugin;
 
 impl Plugin for MarksPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Wanted>().add_systems(Update, (listen, (plant, flutter).chain().run_if(in_state(AppState::Playing))).chain());
+        app.init_resource::<Wanted>().add_systems(Update, (listen, (plant, flutter).chain().in_set(crate::state::Playing)).chain());
     }
 }
 

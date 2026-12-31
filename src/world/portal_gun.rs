@@ -11,7 +11,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::hearing::{heard, of_a_gun};
-use super::in_hand::{Carried, Glows, Kept, POST, Place, dark_wood, pieces, stand};
+use super::in_hand::{Carried, Glows, Kept, POST, Place, dark_wood, keep, pieces};
 use super::loose::Loose;
 use super::origin::Origin;
 use super::painted::Painted;
@@ -104,11 +104,12 @@ pub struct PortalGunPlugin;
 
 impl Plugin for PortalGunPlugin {
     fn build(&self, app: &mut App) {
+        keep::<Gun>(app);
         app.add_systems(PreUpdate, move_along);
         app.add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(Update, (set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)), stand::<Gun>))
-            .add_systems(Update, (wield, fly, closes, heard_going).chain().after(CameraSystems).run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, things_go_through.run_if(in_state(AppState::Playing)));
+            .add_systems(Update, set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)))
+            .add_systems(Update, (wield.in_set(super::in_hand::Holds), fly, closes, heard_going).chain().after(CameraSystems).in_set(crate::state::Playing))
+            .add_systems(FixedUpdate, things_go_through.in_set(crate::state::Playing));
     }
 }
 

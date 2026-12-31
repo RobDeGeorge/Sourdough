@@ -118,7 +118,7 @@ impl Plugin for ByEarPlugin {
                 ui.write(ToUi::ByEar(false));
             })
             .add_systems(PreUpdate, move_along)
-            .add_systems(Update, (asked.before(super::sound_view::Asked), go_on).chain().after(super::hearing::HearingSystems).run_if(in_state(AppState::Playing)));
+            .add_systems(Update, (asked.before(super::sound_view::Asked), go_on).chain().after(super::hearing::HearingSystems).in_set(crate::state::Playing));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render
                 .init_resource::<Buffers>()
