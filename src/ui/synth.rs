@@ -1814,6 +1814,25 @@ impl<C: BaseAudioContext> Synth<C> {
                     burst!(puff(Bandpass, f, f * 0.8, 3.5, 0.010, r!(0.6, 1.3)).delay(0.035 + i as f32 * 0.013 + r!(0.0, 0.006)));
                 }
             }
+            // Out of a leap: one hand, the other, then the hind feet nearly at once with all his weight; it drives the breath out of
+            // him, the claws tear the turf, and what they threw up comes down again bit by bit.
+            "wolf_lands" => {
+                for (d, w) in [(0.0, 0.55), (r!(0.030, 0.048), 0.5), (r!(0.105, 0.125), 1.0), (r!(0.135, 0.160), 0.9)] {
+                    let f = r!(44.0, 56.0) + 14.0 * (1.0 - w);
+                    self.ring(to, f, f * 0.62, 0.17 + 0.10 * w, 0.42 * w, d);
+                    burst!(puff(Lowpass, r!(420.0, 560.0), 120.0, 0.7, 0.10 + 0.08 * w, 0.95 * w).attack(0.006).delay(d));
+                    burst!(puff(Bandpass, r!(1500.0, 2200.0), 900.0, 0.6, 0.09, 0.40 * w).attack(0.02).delay(d + 0.01));
+                }
+                burst!(puff(Bandpass, 560.0, 270.0, 1.2, 0.26, 0.55).attack(0.03).delay(0.15));
+                for i in 0..6 {
+                    let f = r!(1500.0, 2400.0);
+                    burst!(puff(Bandpass, f, f * 0.7, 3.0, 0.014, r!(0.7, 1.4)).delay(0.11 + i as f32 * 0.016 + r!(0.0, 0.008)));
+                }
+                for i in 0..13 {
+                    let f = r!(500.0, 1500.0);
+                    burst!(puff(Bandpass, f, f * 0.6, 1.8, r!(0.012, 0.030), r!(0.15, 0.55) * (1.0 - i as f32 / 17.0)).delay(0.30 + i as f32 * 0.036 + r!(0.0, 0.05)));
+                }
+            }
             // Dead wood as thick as a thumb: it cracks, gives, and the fibres go after it.
             "branch" => {
                 let (mut t, f) = (0.0, r!(620.0, 880.0));
@@ -1861,8 +1880,8 @@ impl<C: BaseAudioContext> Synth<C> {
 }
 
 /// Everything `play` knows.
-pub const SOUNDS: [&str; 48] = [
-    "howl", "howl_back", "growl", "wolf_breath", "wolf_step", "branch",
+pub const SOUNDS: [&str; 49] = [
+    "howl", "howl_back", "growl", "wolf_breath", "wolf_step", "wolf_lands", "branch",
     "anvil", "timber", "rig", "joint",
     "whoosh", "straw", "creak", "door_shut", "blow", "snort",
     "slide_sand", "slide_grass", "slide_dirt", "slide_stone", "slide_wood",
@@ -2023,6 +2042,27 @@ mod tests {
             assert!(above > -95.0, "{name} is not to be heard at all: {above}");
             assert!(above - below > 25.0 || below < -94.0, "{name}: {above} above the water and {below} under it");
         }
+    }
+
+    /// The werewolf out of a leap: far heavier than a step of his, deeper, and it is not over at once.
+    #[test]
+    fn the_werewolf_lands_heavily() {
+        const RATE: f32 = 48000.0;
+        let heard = |what: &'static str| {
+            let mut s = Synth::new(OfflineAudioContext::new(2, (RATE * 2.0) as usize, RATE), 4242);
+            s.set_volume(1.0);
+            s.at(0.6);
+            s.play(what, 1.0, [0.0, 0.0, -1.0]);
+            let made = s.ctx.start_rendering_sync();
+            let x = &made.get_channel_data(0)[(RATE * 0.6) as usize..];
+            let db = |a: f32, b: f32| 10.0 * (x[(a * RATE) as usize..(b * RATE) as usize].iter().map(|v| v * v).sum::<f32>() / ((b - a) * RATE) + 1e-14).log10();
+            ([db(0.0, 0.1), db(0.1, 0.3), db(0.3, 0.8), db(1.2, 1.4)], x.iter().fold(0f32, |a, v| a.max(v.abs())))
+        };
+        let ((step, top), (lands, most)) = (heard("wolf_step"), heard("wolf_lands"));
+        println!("a step {step:.1?} dB peak {top:.2}; out of a leap {lands:.1?} dB peak {most:.2}: 0 to 0.1 s, to 0.3, to 0.8, after 1.2");
+        assert!(lands[1] > step[0] + 3.0, "the hind feet carry his weight");
+        assert!(lands[2] > lands[1] - 32.0 && lands[2] < lands[1] - 6.0, "earth patters after it");
+        assert!(lands[3] < lands[1] - 45.0 && most < 1.0);
     }
 
     /// Whoever walks from place to place all evening must not take all their sounds along.
