@@ -32,6 +32,10 @@ struct Air {
     origin: vec4<f32>,                 // xz: add to a drawn position for the place patterns go by; zero in the cove. w 1 on a large land, in tiles
     weather: vec4<f32>,                // how wet the rain has made everything, how hard it rains, how many times as hard as usual it blows, how much fog
     dry: array<vec4<f32>, 12>,         // what lies dry under a roof: middle and half its size; floor, ceiling, which way it is turned
+    heaven: vec4<f32>,                 // the richer sky: x 1 if it is on, y what sort of evening it is, 0 clear and golden to 1 rose and violet
+                                       // z how much rose the land takes from the dawn, w the frost on what is low (`low_frost`)
+    hall: array<vec4<f32>, 2>,         // the laboratory's hall in the world: its middle, w 1 if it lights what is in it; half its size x and z, cos and sin of its turn
+    tent: array<vec4<f32>, 2>,         // the tent's hall, in places of the land: its least corner, w 1 if there is one; its largest
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
@@ -107,8 +111,54 @@ fn sunward(z: f32) -> f32 {
     return clamp(-z * air.hour.x * 0.5 + 0.5, 0.0, 1.0);
 }
 
+// How much of twilight there is: nothing by day and at night, most from just before the sun is down until it is well under.
+fn twilight() -> f32 {
+    let up = air.sun.y;
+    return smoothstep(-0.50, -0.24, up) * (1.0 - smoothstep(0.06, 0.30, up));
+}
+
+// Nothing for the plain sky, else 1; and what sort of evening it is, 0 clear and golden to 1 rose and violet.
+// TRIAL: fixed until the program sends them.
+fn richer() -> f32 { return air.heaven.x; }
+fn evening() -> f32 { return air.heaven.y; }
+
+// The bands of a twilight sky, laid over what the hour has: only the hue is theirs, the light stays what it was, so the
+// sea, the fog and the land go along. `h` 0 at the horizon to 1 overhead. Towards the sun orange, gold, a breath of
+// green and turquoise, then the purple light; opposite the shadow of the world, blue-grey, under a belt of rose.
+fn banded(c: vec3<f32>, dir: vec3<f32>, h: f32) -> vec3<f32> {
+    let much = twilight() * richer();
+    if much <= 0.0 { return c; }
+    let light = dot(c, vec3<f32>(0.30, 0.55, 0.15));
+    let sun = air.sun.xyz;
+    let flat = dir.xz / max(length(dir.xz), 0.05);
+    let to = dot(flat, sun.xz / max(length(sun.xz), 0.05)) * min(length(dir.xz) * 3.0, 1.0);
+    let sunk = clamp(-sun.y / 0.36, 0.0, 1.0);
+    let mood = evening();
+    // Towards the sun. Every hue has about the same light. In the morning, with mist about, the lowest band is paler: the mist takes
+    // its colour, and all the land lay in orange.
+    let pale = select(0.0, 0.55, air.hour.x < 0.0);
+    var hue = mix(vec3<f32>(2.30, 0.62, 0.13), vec3<f32>(1.95, 0.80, 0.16), smoothstep(0.0, 0.05, h));
+    hue = mix(hue, vec3<f32>(1.42, 0.84, 0.78), pale);
+    hue = mix(hue, mix(vec3<f32>(1.45, 0.98, 0.52), vec3<f32>(1.75, 0.76, 0.66), mood), smoothstep(0.05, 0.13, h));
+    hue = mix(hue, mix(vec3<f32>(0.40, 1.26, 1.22), vec3<f32>(1.05, 0.92, 1.22), mood), smoothstep(0.12, 0.22, h));
+    hue = mix(hue, mix(vec3<f32>(0.80, 0.94, 1.75), vec3<f32>(1.22, 0.70, 1.80), max(mood, sunk * 0.7)), smoothstep(0.22, 0.36, h));
+    hue = mix(hue, vec3<f32>(0.55, 0.92, 2.30), smoothstep(0.40, 0.75, h));
+    // Opposite: the shadow climbs as the sun goes under.
+    let edge = 0.015 + 0.13 * sunk;
+    var back = mix(vec3<f32>(0.62, 0.95, 1.95), mix(vec3<f32>(1.52, 0.72, 1.18), vec3<f32>(0.92, 0.82, 1.72), smoothstep(0.10, 0.50, sunk)), smoothstep(edge - 0.025, edge + 0.045, h));
+    // Late the belt is gone: in rose the holes in dark cloud were wine red.
+    back = mix(back, mix(vec3<f32>(1.02, 0.86, 1.50), vec3<f32>(0.74, 0.88, 1.90), smoothstep(0.10, 0.50, sunk)), smoothstep(edge + 0.06, edge + 0.16, h));
+    back = mix(back, vec3<f32>(0.55, 0.92, 2.30), smoothstep(0.30, 0.65, h));
+    let side = smoothstep(-0.55, 0.60, to);
+    let strong = much * mix(0.85, 0.90, side) * (1.0 - 0.45 * smoothstep(0.45, 0.95, h));
+    return mix(c, mix(back, hue, side) * light * mix(1.12, 1.10, side), strong);
+}
+
 // The clear sky in a direction.
-fn sky_at(dir: vec3<f32>) -> vec3<f32> {
+fn sky_at(dir: vec3<f32>) -> vec3<f32> { return sky_with(dir, 1.0); }
+
+// The same with so much of the evening's bands: they are dear, and where little of the sky is seen in a thing nobody can tell.
+fn sky_with(dir: vec3<f32>, bands: f32) -> vec3<f32> {
     let h = clamp(asin(clamp(dir.y, -1.0, 1.0)) / 1.5708, 0.0, 1.0);
     var c = mix(air.sky[0].rgb, air.sky[1].rgb, smoothstep(0.0, 0.13, h));
     c = mix(c, air.sky[2].rgb, smoothstep(0.08, 0.42, h));
@@ -117,6 +167,7 @@ fn sky_at(dir: vec3<f32>) -> vec3<f32> {
     // Away from the sunset the horizon cools to violet.
     c = mix(c * vec3<f32>(0.42, 0.50, 0.78), c, mix(1.0, smoothstep(0.1, 0.9, west), air.sun.w));
     c += air.sky[4].rgb * pow(west, 5.0) * pow(1.0 - h, 7.0);
+    if bands > 0.0 { c = mix(c, banded(c, dir, h), bands); }
     // The moon lights the air around it.
     let near_moon = max(dot(dir, air.moon.xyz), 0.0);
     c += air.moon_color.rgb * (pow(near_moon, 24.0) * 0.045 + pow(near_moon, 220.0) * 0.10);
@@ -127,7 +178,9 @@ fn sky_at(dir: vec3<f32>) -> vec3<f32> {
 fn sky_light(n: vec3<f32>) -> vec3<f32> {
     let up = n.y * 0.5 + 0.5;
     // Whatever the moon does not reach still has the whole blue dome over it.
-    let above = mix(air.sky[1].rgb, air.sky[2].rgb, 0.5) * 1.25 + air.sky[2].rgb * 1.5;
+    var above = mix(air.sky[1].rgb, air.sky[2].rgb, 0.5) * 1.25 + air.sky[2].rgb * 1.5;
+    // At dawn half the sky is rose, and the land has some of it. As bright as before, only warmer.
+    if air.heaven.z > 0.0 { above = mix(above, vec3<f32>(1.55, 0.86, 1.10) * dot(above, vec3<f32>(0.2126, 0.7152, 0.0722)), air.heaven.z); }
     var c = mix(air.ground.rgb, above, up);
     // The bright horizon out to sea reaches whatever faces it.
     c += air.sky[0].rgb * 0.55 * pow(clamp(-n.z * air.hour.x * air.sun.w * 0.6 + 0.4, 0.0, 1.0), 2.0) * (1.0 - abs(n.y) * 0.5);
@@ -174,6 +227,13 @@ fn from_hatch(drawn: vec3<f32>) -> vec3<f32> {
     return drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z) - vec3<f32>(air.tower[0].x, air.tower[1].x + 0.1, air.tower[0].y);
 }
 
+// The hall in the tent: src/world/big_tent.rs.
+fn in_tent(drawn: vec3<f32>) -> bool {
+    if air.tent[0].w == 0.0 { return false; }
+    let p = drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z);
+    return all(p > air.tent[0].xyz) && all(p < air.tent[1].xyz);
+}
+
 fn in_cellar(drawn: vec3<f32>) -> bool {
     if cellar_says() == 0.0 { return false; }
     let p = from_hatch(drawn);
@@ -195,6 +255,74 @@ fn room_of(drawn: vec3<f32>) -> i32 {
         if at.x > r.x && at.x < r.y && at.y > r.z && at.y < r.w { return i; }
     }
     return -1;
+}
+
+// The crystal in the laboratory (src/world/crystal.rs): how it breathes, its colours from blue-green to violet, and the light it
+// throws on what stands round it, by a sum alone. It is there if `hall[0].w` is 2. GEM is seen from the middle of the hall.
+const GEM: vec3<f32> = vec3<f32>(-1.95, 0.32, 4.4);
+fn gem_breath() -> f32 {
+    let s = 0.5 + 0.5 * sin(globals.time * 0.62);
+    return 0.42 + 0.58 * s * s * (3.0 - 2.0 * s);
+}
+fn gem_colour(shift: f32) -> vec3<f32> {
+    let s = clamp(shift, 0.0, 1.0);
+    return mix(vec3<f32>(0.10, 0.78, 0.92), mix(vec3<f32>(0.16, 0.42, 1.0), vec3<f32>(0.52, 0.26, 1.0), smoothstep(0.55, 1.0, s)), smoothstep(0.0, 0.6, s));
+}
+fn gem_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    if air.hall[0].w < 1.5 { return vec3<f32>(0.0); }
+    let turn = air.hall[1].zw;
+    let at = air.hall[0].xyz - vec3<f32>(air.origin.x, 0.0, air.origin.z) + vec3<f32>(turn.x * GEM.x + turn.y * GEM.z, GEM.y, turn.x * GEM.z - turn.y * GEM.x);
+    let to = at - p;
+    let d2 = dot(to, to);
+    if d2 > 81.0 { return vec3<f32>(0.0); }
+    let ends = 1.0 - d2 * d2 / 6561.0;
+    let round = atan2(to.z, to.x);
+    // What stands on the floor by it stands in the way of a little of it: its four claws.
+    let claws = 1.0 - 0.30 * smoothstep(0.45, 1.0, sin((round + 0.5236) * 4.0)) * smoothstep(-0.6, -1.1, p.y - at.y) * exp(-d2 * 0.12);
+    // Its faces throw flecks that wander as it turns.
+    let s = round + globals.time * 0.10;
+    let flecks = 1.0 + 0.32 * sin(s * 7.0 + p.y * 3.1) * sin(s * 11.0 - sqrt(d2) * 1.7);
+    let falls = max(dot(n, to) / sqrt(d2 + 0.0001), 0.0) / (d2 + 0.5);
+    return gem_colour(0.5 + 0.5 * sin(round * 2.0)) * falls * ends * ends * claws * flecks * gem_breath() * 1.5;
+}
+
+// What the hall shows a mirror: a dark floor, gray walls, and tubes along the ceiling.
+fn hall_at(dir: vec3<f32>) -> vec3<f32> {
+    let up = dir.y;
+    var c = mix(vec3<f32>(0.055, 0.060, 0.066), vec3<f32>(0.20, 0.215, 0.22), smoothstep(-0.25, 0.30, up));
+    if up > 0.05 {
+        let at = dir.xz / up;
+        let tubes = 1.0 - smoothstep(0.05, 0.20, abs(fract(at.x * 0.55 + at.y * 0.31) - 0.5));
+        c += vec3<f32>(1.5, 1.75, 1.85) * tubes * smoothstep(0.10, 0.45, up);
+    }
+    return c;
+}
+
+// What the brass of the crystal's holder mirrors: the hall, and the stone over it. Nothing two steps from there.
+fn gem_mirror(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
+    if air.hall[0].w < 1.5 { return vec3<f32>(0.0); }
+    let turn = air.hall[1].zw;
+    let to = air.hall[0].xyz - vec3<f32>(air.origin.x, 0.0, air.origin.z) + vec3<f32>(turn.x * GEM.x + turn.y * GEM.z, GEM.y, turn.x * GEM.z - turn.y * GEM.x) - p;
+    let d2 = dot(to, to);
+    if d2 > 3.2 { return vec3<f32>(0.0); }
+    let stone = smoothstep(0.70, 0.97, dot(dir, to) * inverseSqrt(d2 + 0.0001));
+    return hall_at(dir) + gem_colour(0.5 + 0.5 * sin(atan2(to.z, to.x) * 2.0)) * stone * gem_breath() * 1.2;
+}
+
+// How far within the laboratory's hall a place is, 0 outside to 1 a step inside its door; y: how near the front
+// with its glass, 0 at the back wall to 1. Its height is that of the ceiling both ways, or its roof would be in it.
+fn in_hall(drawn: vec3<f32>) -> vec2<f32> {
+    if air.hall[0].w == 0.0 { return vec2<f32>(0.0); }
+    let off = drawn + vec3<f32>(air.origin.x, 0.0, air.origin.z) - air.hall[0].xyz;
+    if dot(off.xz, off.xz) > 130.0 || abs(off.y) > 1.7 { return vec2<f32>(0.0); }
+    let turn = air.hall[1].zw;
+    let at = vec2<f32>(off.x * turn.x - off.z * turn.y, off.x * turn.y + off.z * turn.x);
+    // Walls stand on three sides; only through the front does one see it end, so there it ends softly.
+    if at.x < -air.hall[1].x - 0.1 || abs(at.y) > air.hall[1].y + 0.1 { return vec2<f32>(0.0); }
+    // Its light reaches two steps out of the door, and only as wide as that is.
+    let out = at.x - air.hall[1].x;
+    let beside = select(1.0, 1.0 - smoothstep(1.3, 2.2, abs(at.y)), out > 0.3);
+    return vec2<f32>((1.0 - smoothstep(-0.9, 1.8, out)) * beside, clamp(at.x / air.hall[1].x * 0.5 + 0.5, 0.0, 1.0));
 }
 
 // How far the rain gets there: 0 well under a roof, 1 in the open. It blows in a little way at the edge.
@@ -505,6 +633,6 @@ fn haze_between(at: vec3<f32>, eye: vec3<f32>) -> vec4<f32> {
     @if(LESS) { veil = max(veil - 0.015, 0.0) / 0.985; }
     // Close by there is no haze to be seen, and the sky behind it is dear.
     if veil < 0.002 { return vec4<f32>(0.0); }
-    let sky = sky_at(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)));
+    let sky = sky_with(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) + 0.03, dir.z)), smoothstep(0.06, 0.20, veil));
     return vec4<f32>(sky, veil);
 }

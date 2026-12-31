@@ -1,0 +1,291 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "smithy-6",
+   "pos": [
+    53.82,
+    6.43,
+    100.36
+   ],
+   "target": [
+    65.46,
+    4.17,
+    102.21
+   ],
+   "hour": 6,
+   "day": 0,
+   "weather": "clear",
+   "switches": [
+    [
+     "low_frost",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "smithy-6-before",
+   "pos": [
+    53.82,
+    6.43,
+    100.36
+   ],
+   "target": [
+    65.46,
+    4.17,
+    102.21
+   ],
+   "hour": 6,
+   "day": 0,
+   "weather": "clear",
+   "switches": [
+    [
+     "low_frost",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "smithy-7",
+   "pos": [
+    53.82,
+    6.43,
+    100.36
+   ],
+   "target": [
+    65.46,
+    4.17,
+    102.21
+   ],
+   "hour": 7,
+   "day": 0,
+   "weather": "clear",
+   "switches": [
+    [
+     "low_frost",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "smithy-7-before",
+   "pos": [
+    53.82,
+    6.43,
+    100.36
+   ],
+   "target": [
+    65.46,
+    4.17,
+    102.21
+   ],
+   "hour": 7,
+   "day": 0,
+   "weather": "clear",
+   "switches": [
+    [
+     "low_frost",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "smithy-8",
+   "pos": [
+    53.82,
+    6.43,
+    100.36
+   ],
+   "target": [
+    65.46,
+    4.17,
+    102.21
+   ],
+   "hour": 8,
+   "day": 0,
+   "weather": "clear",
+   "switches": [
+    [
+     "low_frost",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "woods-6",
+   "pos": [
+    64.48,
+    6.43,
+    90.06
+   ],
+   "target": [
+    58.29,
+    3.94,
+    100.03
+   ],
+   "hour": 6,
+   "day": 0,
+   "weather": "clear",
+   "switches": [
+    [
+     "low_frost",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "woods-6-before",
+   "pos": [
+    64.48,
+    6.43,
+    90.06
+   ],
+   "target": [
+    58.29,
+    3.94,
+    100.03
+   ],
+   "hour": 6,
+   "day": 0,
+   "weather": "clear",
+   "switches": [
+    [
+     "low_frost",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "woods-7",
+   "pos": [
+    64.48,
+    6.43,
+    90.06
+   ],
+   "target": [
+    58.29,
+    3.94,
+    100.03
+   ],
+   "hour": 7,
+   "day": 0,
+   "weather": "clear",
+   "switches": [
+    [
+     "low_frost",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "woods-7-before",
+   "pos": [
+    64.48,
+    6.43,
+    90.06
+   ],
+   "target": [
+    58.29,
+    3.94,
+    100.03
+   ],
+   "hour": 7,
+   "day": 0,
+   "weather": "clear",
+   "switches": [
+    [
+     "low_frost",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "woods-8",
+   "pos": [
+    64.48,
+    6.43,
+    90.06
+   ],
+   "target": [
+    58.29,
+    3.94,
+    100.03
+   ],
+   "hour": 8,
+   "day": 0,
+   "weather": "clear",
+   "switches": [
+    [
+     "low_frost",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "leaves-6",
+   "pos": [
+    57.5,
+    5.65,
+    103.2
+   ],
+   "target": [
+    58.7,
+    4.9,
+    104.3
+   ],
+   "hour": 6,
+   "day": 0,
+   "weather": "clear",
+   "switches": [
+    [
+     "low_frost",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "leaves-7",
+   "pos": [
+    57.5,
+    5.65,
+    103.2
+   ],
+   "target": [
+    58.7,
+    4.9,
+    104.3
+   ],
+   "hour": 7,
+   "day": 0,
+   "weather": "clear",
+   "switches": [
+    [
+     "low_frost",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "leaves-8",
+   "pos": [
+    57.5,
+    5.65,
+    103.2
+   ],
+   "target": [
+    58.7,
+    4.9,
+    104.3
+   ],
+   "hour": 8,
+   "day": 0,
+   "weather": "clear",
+   "switches": [
+    [
+     "low_frost",
+     true
+    ]
+   ]
+  }
+ ]
+}
