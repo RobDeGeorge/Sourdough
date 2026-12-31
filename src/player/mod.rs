@@ -94,7 +94,8 @@ pub struct Player {
     /// Seconds spent waiting for the ground to come.
     waited: f32,
     /// When they were last put back on top of the land, in seconds.
-    caught: f32,
+    /// When one was last lifted out of the ground, by the game's clock.
+    pub caught: f32,
 }
 
 impl Player {

@@ -58,6 +58,9 @@ pub enum ToGame {
     TidyUp,
     /// Everything broken is whole again.
     Mend,
+    /// For the walks: so many shots out of the cannon, one after the other, all ways and with all kinds of powder; whoever
+    /// sits in it goes first, by the fuse. Then it says how they came down.
+    Shots { many: u32 },
     /// All robots shoot, or only one that was struck.
     Robots { fight: bool },
     /// Whatever is so near and can break does: for the walks and for trying it out.

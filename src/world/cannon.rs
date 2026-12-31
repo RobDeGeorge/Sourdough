@@ -13,12 +13,12 @@ use super::in_hand::{dark_wood, paint};
 use super::layers::Layer;
 use super::origin::{Origin, Shifted};
 use super::painted::{Kind, Painted};
-use super::tiles::{Land, Plan, Raw};
+use super::tiles::{Firm, Land, Plan, Raw};
 use super::{Burst, Dust, rifle, seats, ship};
 use crate::area::{CurrentArea, InArea};
 use crate::feel::Feel;
 use crate::interaction::{Claimed, Noticing};
-use crate::messages::ToUi;
+use crate::messages::{ToGame, ToUi};
 use crate::player::harm::Soft;
 use crate::player::motion::{HALF_HEIGHT, Motion};
 use crate::player::swim::Swim;
@@ -62,7 +62,7 @@ enum Does {
     Leaves(Vec3, f32),
 }
 
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 struct Cannon {
     /// The point the barrel turns about.
     at: Vec3,
@@ -128,7 +128,8 @@ impl Plugin for CannonPlugin {
                 )
                     .run_if(playing.clone()),
             )
-            .add_systems(FixedUpdate, work.after(MoveSystems).run_if(playing));
+            .init_resource::<Trials>()
+            .add_systems(FixedUpdate, (work, trials).chain().after(MoveSystems).run_if(playing));
     }
 }
 
@@ -380,6 +381,87 @@ fn shakes(time: Res<Time>, cannons: Query<&Cannon>, player: Single<&MoveMode, Wi
     }
 }
 
+/// Shots for the walks: `ToGame::Shots`.
+#[derive(Resource, Default)]
+struct Trials {
+    many: u32,
+    gone: u32,
+    /// Seconds in the air, and since it came down; and by the game's clock when it began.
+    flies: Option<(f32, f32, f32)>,
+    far: f32,
+    swam: u32,
+    bad: Vec<String>,
+}
+
+/// Whichever way, how steep, and how much powder.
+fn shot(i: u32) -> (Vec2, f32) {
+    (Vec2::new(i as f32 * 2.399, LOW + (STEEP - LOW) * (i % 7) as f32 / 6.0), (i % 11) as f32 / 10.0)
+}
+
+fn trials(
+    mut commands: Commands,
+    (time, feel, firm): (Res<Time>, Res<Feel>, Firm),
+    mut asked: MessageReader<ToGame>,
+    mut trials: ResMut<Trials>,
+    player: Single<(Entity, &Player, &mut Motion, &MoveMode, &Swim)>,
+    mut cannons: Query<&mut Cannon>,
+    mut ui: MessageWriter<ToUi>,
+) {
+    for ask in asked.read() {
+        if let ToGame::Shots { many } = ask {
+            *trials = Trials { many: *many, ..default() };
+        }
+    }
+    if trials.gone >= trials.many && trials.flies.is_none() {
+        return;
+    }
+    let Some(mut cannon) = cannons.iter_mut().next() else {
+        trials.many = 0;
+        ui.write(ToUi::Answer { text: "There is no cannon here.".into(), ok: false });
+        return;
+    };
+    let (me, player, mut motion, mode, swim) = player.into_inner();
+    let (dt, now) = (time.delta_secs(), time.elapsed_secs());
+    let Some((t, down, began)) = trials.flies else {
+        match (cannon.does, mode) {
+            (Does::Holds(_), _) => cannon.does = Does::Burns(1.0, 0.0),
+            (Does::Waits, MoveMode::Walk) => {
+                let (aims, powder) = shot(trials.gone);
+                *motion = flies(&Cannon { aims, ..*cannon }, powder, feel.get("cannon.speed", SPEEDS[1]));
+                commands.entity(me).insert(Soft);
+            }
+            _ => return,
+        }
+        trials.gone += 1;
+        trials.flies = Some((0.0, 0.0, now));
+        return;
+    };
+    let rests = *mode == MoveMode::Walk && t > 0.5 && (motion.ground.is_some() || *swim != Swim::No);
+    let down = if rests { down + dt } else { 0.0 };
+    trials.flies = Some((t + dt, down, began));
+    if down < 0.5 && t < 40.0 {
+        return;
+    }
+    let (aims, powder) = shot(trials.gone - 1);
+    let feet = motion.feet();
+    // The land's own data say where its top is, unless a place there brought its own ground.
+    let under = firm.tiled(feet) && !firm.in_cellar(feet) && !firm.cut(feet) && firm.drawn(feet).is_some_and(|top| feet.y < top - 0.7);
+    let wrong = if down < 0.5 { Some("never came down") } else if player.caught > began { Some("went through the ground and was lifted out") } else if under { Some("is under the ground") } else { None };
+    if let Some(wrong) = wrong {
+        let text = format!("shot {} ({:.0} degrees round, {:.0} up, powder {powder:.1}) {wrong}, at {feet:.1}", trials.gone, aims.x.to_degrees() % 360.0, aims.y.to_degrees());
+        warn!("{text}");
+        trials.bad.push(text);
+    }
+    trials.swam += (*swim != Swim::No) as u32;
+    trials.far = trials.far.max(feet.xz().distance(cannon.at.xz()));
+    trials.flies = None;
+    if trials.gone >= trials.many {
+        let good = trials.gone as usize - trials.bad.len();
+        let text = format!("{good} of {} shots came down well, {} of them in water, the farthest {:.0} m off. {}", trials.gone, trials.swam, trials.far, trials.bad.join("; "));
+        ui.write(ToUi::Answer { text, ok: trials.bad.is_empty() });
+    }
+}
+
 /// The flight is over a moment after one stands or swims.
 fn landed(mut commands: Commands, time: Res<Time>, player: Single<(Entity, &Motion, &Swim, &MoveMode), (With<Player>, With<Soft>)>, mut since: Local<f32>) {
     let (me, motion, swim, mode) = *player;
@@ -434,7 +516,7 @@ mod tests {
 
     #[test]
     fn two_hundred_shots_all_come_down_where_one_can_stand() {
-        let all: Vec<_> = (0..200).map(|i| (i as f32 * 2.399, LOW + (STEEP - LOW) * (i % 7) as f32 / 6.0, (i % 11) as f32 / 10.0)).collect();
+        let all: Vec<_> = (0..200).map(|i| shot(i)).map(|(aims, powder)| (aims.x, aims.y, powder)).collect();
         for (m, shot) in shots(all.clone()).iter().zip(&all) {
             assert!(m.ground.is_some(), "{shot:?}: still in the air at {}", m.pos);
         }
@@ -464,5 +546,6 @@ mod tests {
         _ = IntoSystem::into_system(work).initialize(&mut world);
         _ = IntoSystem::into_system(shakes).initialize(&mut world);
         _ = IntoSystem::into_system(landed).initialize(&mut world);
+        _ = IntoSystem::into_system(trials).initialize(&mut world);
     }
 }
