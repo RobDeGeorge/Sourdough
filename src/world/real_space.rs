@@ -56,7 +56,7 @@ pub struct Walls<'w, 's> {
 
 /// The walls of a room people live in, with all that stands before them: curtains, beds, shelves, a rug. The rays meet only the
 /// bare walls, and a room of bare walls rings like an empty one.
-const HOME: Stuff = Stuff { name: "wall", swallows: [0.15, 0.22, 0.28], rough: 0.6 };
+const HOME: Stuff = Stuff { name: "wall", swallows: [0.15, 0.22, 0.28], rough: 0.6, lets: [0.30, 0.12, 0.05] };
 
 /// What a thing is made of, by the name of its paint, else by its own.
 fn stuff(paint: &str, name: &str) -> Stuff {

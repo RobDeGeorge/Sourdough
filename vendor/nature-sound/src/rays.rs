@@ -40,20 +40,22 @@ pub struct Material {
     pub swallows: [f32; 3],
     /// How much of the rest goes off in all directions and not as from a mirror, 0..1.
     pub rough: f32,
+    /// How much of the loudness (not the energy) gets through one face of it: thin things let the low notes through, rock nothing.
+    pub lets: [f32; 3],
 }
 
 /// Starting points from published tables, rounded. Those for outdoors are thin; the last word is by ear.
 impl Material {
-    pub const ROCK: Self = Self { name: "rock", swallows: [0.02, 0.03, 0.05], rough: 0.5 };
-    pub const WOOD: Self = Self { name: "wood", swallows: [0.20, 0.10, 0.08], rough: 0.2 };
-    pub const EARTH: Self = Self { name: "earth", swallows: [0.25, 0.45, 0.60], rough: 0.6 };
-    pub const GRASS: Self = Self { name: "grass", swallows: [0.20, 0.55, 0.75], rough: 0.8 };
-    pub const SAND: Self = Self { name: "sand", swallows: [0.20, 0.40, 0.55], rough: 0.4 };
-    pub const WATER: Self = Self { name: "water", swallows: [0.01, 0.01, 0.02], rough: 0.15 };
-    pub const GLASS: Self = Self { name: "glass", swallows: [0.20, 0.08, 0.03], rough: 0.05 };
-    pub const METAL: Self = Self { name: "metal", swallows: [0.05, 0.04, 0.03], rough: 0.1 };
-    pub const CLOTH: Self = Self { name: "cloth", swallows: [0.10, 0.45, 0.65], rough: 0.6 };
-    pub const LEAVES: Self = Self { name: "leaves", swallows: [0.10, 0.35, 0.65], rough: 1.0 };
+    pub const ROCK: Self = Self { name: "rock", swallows: [0.02, 0.03, 0.05], rough: 0.5, lets: [0.00, 0.00, 0.00] };
+    pub const WOOD: Self = Self { name: "wood", swallows: [0.20, 0.10, 0.08], rough: 0.2, lets: [0.35, 0.15, 0.05] };
+    pub const EARTH: Self = Self { name: "earth", swallows: [0.25, 0.45, 0.60], rough: 0.6, lets: [0.00, 0.00, 0.00] };
+    pub const GRASS: Self = Self { name: "grass", swallows: [0.20, 0.55, 0.75], rough: 0.8, lets: [0.00, 0.00, 0.00] };
+    pub const SAND: Self = Self { name: "sand", swallows: [0.20, 0.40, 0.55], rough: 0.4, lets: [0.00, 0.00, 0.00] };
+    pub const WATER: Self = Self { name: "water", swallows: [0.01, 0.01, 0.02], rough: 0.15, lets: [0.00, 0.00, 0.00] };
+    pub const GLASS: Self = Self { name: "glass", swallows: [0.20, 0.08, 0.03], rough: 0.05, lets: [0.35, 0.18, 0.08] };
+    pub const METAL: Self = Self { name: "metal", swallows: [0.05, 0.04, 0.03], rough: 0.1, lets: [0.28, 0.12, 0.05] };
+    pub const CLOTH: Self = Self { name: "cloth", swallows: [0.10, 0.45, 0.65], rough: 0.6, lets: [0.80, 0.60, 0.35] };
+    pub const LEAVES: Self = Self { name: "leaves", swallows: [0.10, 0.35, 0.65], rough: 1.0, lets: [0.95, 0.80, 0.55] };
 }
 
 /// What a ray met.
@@ -593,6 +595,31 @@ impl Tracer {
         None
     }
 
+    /// Straight through what stands between, if it is thin: a canopy, boards, sheet. How much of each pitch is left of it.
+    fn through(&mut self, world: &impl World, a: V, b: V) -> Option<[f32; 3]> {
+        const FACES: usize = 5;
+        let (whole, way) = (len(sub(b, a)), unit(sub(b, a)));
+        let (mut on, mut left) = (0.0, [1.0f32; 3]);
+        for _ in 0..FACES {
+            self.asked += 1;
+            let Some(hit) = world.ray(add(a, way, on), way, whole - on) else { return Some(left) };
+            if hit.onward.is_some() || !hit.distance.is_finite() {
+                return None;
+            }
+            on += hit.distance.max(0.0);
+            // What it stands against, or in, is not between.
+            if on >= whole - 0.05 {
+                return Some(left);
+            }
+            left = std::array::from_fn(|i| left[i] * hit.material.lets[i]);
+            if left[0] < 0.003 {
+                return None;
+            }
+            on += 0.02;
+        }
+        None
+    }
+
     fn source(&mut self, world: &impl World, s: Source, dt: f32) {
         let Some(i) = self.follow.iter().position(|f| f.id == s.id) else { return };
         let ear = self.ear;
@@ -643,6 +670,17 @@ impl Tracer {
                 let (lost, open) = (bend(whole - far), plain(whole));
                 bent = true;
                 now = Some(Arrival { delay: whole / AIR, from: unit(sub(p, ear)), gain: std::array::from_fn(|b| lost[b] * open[b]), over: p });
+            }
+        }
+
+        // What is shut in, or shut out, is heard through the wall, if that is thin; and often better so than by a long way round.
+        let thin = if bent || now.is_none() { self.through(world, ear, s.at) } else { None };
+        if let Some(left) = thin {
+            let gain = plain(far);
+            let one = Arrival { delay: far / AIR, from: unit(straight), gain: std::array::from_fn(|b| left[b] * gain[b]), over: s.at };
+            if now.map_or(true, |n| n.gain[1] < one.gain[1]) {
+                now = Some(one);
+                bent = false;
             }
         }
 
