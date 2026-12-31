@@ -3,11 +3,12 @@
 //! glow began: a step aside is enough. Nothing here throws dice but for a small scatter. Switch `robots_shoot`.
 
 use avian3d::prelude::*;
+use bevy::camera::visibility::VisibilityRange;
+use bevy::gltf::{Gltf, GltfMesh};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::{Belongs, CHEST, Hold, Robot};
-use crate::area::CurrentArea;
 use crate::dev::{DevList, Tool};
 use crate::feel::Feel;
 use crate::health::{Down, Health};
@@ -19,7 +20,7 @@ use crate::switches::{Switches, switched_on};
 use crate::world::hearing::{happens, of_a_gun};
 use crate::world::painted::Painted;
 use crate::world::shots::{Faces, Lit, Sort};
-use crate::world::{in_hand, rifle, shots};
+use crate::world::{rifle, shots};
 
 /// The right arm: shoulder, elbow, hand.
 pub(super) const ARM: [usize; 3] = [12, 13, 14];
@@ -38,6 +39,8 @@ const BETWEEN: f32 = 0.4;
 const ASTRAY: f32 = 0.026;
 /// From the hand's joint to the muzzle.
 const MUZZLE: f32 = 0.42;
+/// Metres from which the pistol cannot be made out.
+const FAR: f32 = 45.0;
 const RED: LinearRgba = LinearRgba::rgb(1.0, 0.10, 0.045);
 
 /// How one shot goes on, each with the seconds it has lasted.
@@ -150,12 +153,18 @@ pub struct Rising(pub bool);
 #[derive(Resource, Default)]
 struct Since(f32);
 
+/// The robots' own iron, from their file (`stand`): the pistol's file has no paint.
+#[derive(Resource)]
+pub(super) struct Iron(pub Handle<Painted>);
+
+/// Made with the robots' toolkit, `models/robot-pistol/pistol.py`: +y runs to the muzzle, +z is its upper side.
+const PISTOL: &str = "things/robot-pistol.glb";
+
 #[derive(Resource)]
 struct Pistol {
-    block: Handle<Mesh>,
+    file: Handle<Gltf>,
     halo: Handle<StandardMaterial>,
     core: Handle<StandardMaterial>,
-    dark: Handle<Painted>,
 }
 
 /// What its pistol glows with.
@@ -193,23 +202,33 @@ fn asked(mut asks: MessageReader<ToGame>, mut rising: ResMut<Rising>) {
     }
 }
 
-fn kit(mut commands: Commands, area: Res<CurrentArea>, mut meshes: ResMut<Assets<Mesh>>, mut looks: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut painted: ResMut<Assets<Painted>>) {
+fn kit(mut commands: Commands, assets: Res<AssetServer>, mut looks: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     commands.insert_resource(Pistol {
-        block: meshes.add(Cuboid::new(0.055, 0.34, 0.075)),
+        file: assets.load(PISTOL),
         halo: looks.add(shots::glow_paint(&mut images, RED, 6_000.0)),
         core: looks.add(shots::glow_paint(&mut images, LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0)),
-        dark: painted.add(in_hand::dark_wood(&area)),
     });
 }
 
-/// A plain block for now, along the arm, and at its end what glows: it turns its face to the eye, so that it is seen from every side,
+/// How it lies in the claw: its muzzle along the arm, its sight to the front, which is above once the arm points.
+fn lies(along: Vec3) -> Quat {
+    let up = Vec3::NEG_Z.reject_from_normalized(along).normalize_or(Vec3::Y);
+    Quat::from_mat3(&Mat3::from_cols(along.cross(up), along, up))
+}
+
+/// The pistol along the arm, and at its end what glows: it turns its face to the eye, so that it is seen from every side,
 /// and the nearest one lights up the dark.
-fn arm(mut commands: Commands, kit: Res<Pistol>, shots: Res<shots::Kit>, new: Query<(Entity, &Robot), Without<Armed>>) {
+fn arm(mut commands: Commands, kit: Res<Pistol>, iron: Option<Res<Iron>>, shots: Res<shots::Kit>, (gltfs, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfMesh>>), new: Query<(Entity, &Robot), Without<Armed>>) {
+    let (Some(iron), Some(file)) = (iron, gltfs.get(&kit.file)) else { return };
+    let mesh = |name: &str| file.named_meshes.get(name).and_then(|m| shapes.get(m)).and_then(|m| m.primitives.first()).map(|p| p.mesh.clone());
     for (robot, its) in &new {
         let along = its.hangs();
-        let turn = Quat::from_rotation_arc(Vec3::Y, along);
         let hand = its.parts[ARM[2]].body;
-        commands.spawn((Name::new("Robot_Pistol"), Mesh3d(kit.block.clone()), MeshMaterial3d(kit.dark.clone()), Transform::from_translation(along * (MUZZLE - 0.19)).with_rotation(turn), ChildOf(hand)));
+        for (name, seen) in [("Pistol", VisibilityRange::abrupt(0.0, super::PLAIN)), ("Pistol_Far", VisibilityRange::abrupt(super::PLAIN, FAR))] {
+            if let Some(mesh) = mesh(name) {
+                commands.spawn((Name::new("Robot_Pistol"), Mesh3d(mesh), MeshMaterial3d(iron.0.clone()), Transform::from_rotation(lies(along)), seen, ChildOf(hand)));
+            }
+        }
         let glow = commands
             .spawn((
                 Glow,
@@ -375,6 +394,16 @@ mod tests {
             let points = Quat::from_scaled_axis(fight.turn(hangs, to)) * hangs.normalize();
             assert!(points.angle_between(to) < 0.01, "{points} {to}");
         }
+    }
+
+    #[test]
+    fn the_pistol_points_along_the_arm_with_its_sight_above() {
+        let along = Vec3::new(0.01, -0.73, -0.145).normalize();
+        let lies = lies(along);
+        assert!((lies * Vec3::Y).distance(along) < 1e-4);
+        // The arm comes up to the front: what hung down points ahead.
+        let raised = Quat::from_rotation_arc(along, Vec3::NEG_Z);
+        assert!((raised * lies * Vec3::Z).y > 0.95, "{}", raised * lies * Vec3::Z);
     }
 
     #[test]

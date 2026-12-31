@@ -334,7 +334,7 @@ pub enum ToUi {
     Engine { power: f32, burn: f32, speed: f32, high: f32, near: f32, way: [f32; 3], aboard: bool, inside: bool, boost: bool, louder: f32, deep: f32, throttle: f32, roll: f32, under: bool },
     /// A `seat` within reach, `seated`, or none.
     Seat { state: Option<&'static str> },
-    /// A door within reach that is `shut` or `open`, or none.
+    /// A door within reach that is `shut` or `open`, the lever of the robots (`robots_rest`, `robots_fight`), or none.
     Door { state: Option<&'static str> },
     /// A lamp one looks at within reach, `lit` or `out`, or none; the great light is `beaming` or `dark`.
     Lamp { state: Option<&'static str> },
