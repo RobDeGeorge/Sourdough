@@ -23,7 +23,7 @@
         --alone "why" does it all the same (a crash, a hang, the engine); the why is written down for `scripts/desk builds`
   photo and walk --drawn draw as Automatic ends up on zion: shapes 2.5 times as far, shadows to 240 m. --plain draws kora's level,
         and MINDTIDE_FAR or MINDTIDE_LEVEL, if set, decides. MINDTIDE_ON=a,b and MINDTIDE_OFF=c turn switches for one run
-  A walk that is not drawn says only what goes wrong; with RUST_LOG=warn,mindtide=info it says more.
+  A walk says only what goes wrong; with RUST_LOG=warn,mindtide=info it says more.
   build --bus                           this one is the bus: the refusal above names it
   ... --on zion|rhea                    only there. Pictures to be compared belong on one machine
   ... --as-is                           with what is not committed yet. A trial: it counts for no check
@@ -280,8 +280,8 @@ def from_github(folder):
             afar.stop("git archive failed")
         number = subprocess.run([os.path.join(afar.SCRIPTS, "elsewhere.sh"), "--number", room, "program"], text=True, capture_output=True, check=True).stdout.strip()
     if number != told.get("program"):
-        lacks = subprocess.run(["git", "merge-base", "--is-ancestor", "main", full]).returncode
-        afar.stop(f"{folder} was not built from the sources of {full[:9]} alone, so its files would not fit it" + (". That commit lacks what main has, and GitHub adds it: git merge main, and have that one built" if lacks else ""))
+        afar.stop(f"{folder}: not used. It says it was built from sources {told.get('program', '-')[:9]}, and those of {full[:9]} are {number[:9]}: "
+                  "GitHub had other files in src, vendor or Cargo.* than this commit, so nobody can say what it would show")
     if not full.startswith(told.get("commit", "-")):
         print(f"NOTE  its what.txt says commit {told.get('commit')}, a snapshot; the sources are those of {full[:9]}", flush=True)
     return full, sums["mindtide"]
@@ -378,7 +378,7 @@ def game(program, at, settings, limit, screen=False, say=print):
     """One run in a folder of its own, with a journal and settings of its own. Gives its end."""
     room = f"$HOME/runs/{os.getpid()}"
     # Switches, the hour, how shapes change (src/world/soft.rs), an open menu and what the picture may cost, as whoever calls has set them.
-    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_OUTSIDE", "MINDTIDE_STEPS", "MINDTIDE_OPEN", "MINDTIDE_FINER", "MINDTIDE_FAR", "MINDTIDE_LEVEL", "MINDTIDE_SHADOWS", "MINDTIDE_SMOOTHING", "MINDTIDE_UPSCALE", "MINDTIDE_CRISP", "MINDTIDE_ON", "MINDTIDE_OFF", "MINDTIDE_WEREWOLF", "MINDTIDE_REDRESS") if k in os.environ} | settings
+    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_OUTSIDE", "MINDTIDE_STEPS", "MINDTIDE_OPEN", "MINDTIDE_FINER", "MINDTIDE_FAR", "MINDTIDE_LEVEL", "MINDTIDE_SHADOWS", "MINDTIDE_SMOOTHING", "MINDTIDE_UPSCALE", "MINDTIDE_CRISP", "MINDTIDE_ON", "MINDTIDE_OFF", "MINDTIDE_WEREWOLF", "MINDTIDE_REDRESS", "MINDTIDE_ROOTS") if k in os.environ} | settings
     words = " ".join(f"{k}={shlex.quote(v)}" for k, v in settings.items())
     with afar.place(HOST, "game", afar.SIDE_BY_SIDE) as place:
         # Two hidden screens begun at the same moment must not take the same number.
@@ -794,7 +794,7 @@ def main():
         sys.exit(0 if well else 1)
     if what == "film":
         here = f"target/zion/film-{words[1]}"
-        well = drawn(program, at, {"MINDTIDE_AREA": "island_cove", "MINDTIDE_SPOTS": bring(words[0]), "MINDTIDE_OFFSCREEN": "1920x1080", "RUST_LOG": "warn,mindtide=info"} | seen_as("--plain" in flags), here, 900)
+        well = drawn(program, at, {"MINDTIDE_AREA": "island_cove", "MINDTIDE_SPOTS": bring(words[0]), "MINDTIDE_OFFSCREEN": "1920x1080", "RUST_LOG": os.environ.get("RUST_LOG", "warn,mindtide=info")} | seen_as("--plain" in flags), here, 900)
         print(f"{len([f for f in os.listdir(here) if f.endswith('.jpg')])} pictures of film: {os.path.abspath(here)}")
         sys.exit(0 if well else 1)
     if what == "people":
@@ -815,7 +815,7 @@ def main():
             short = os.path.basename(route)[:-5]
             print("== " + route, flush=True)
             if "--drawn" in flags:
-                well = drawn(program, at, {"MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": "error"} | seen_as("--plain" in flags), f"target/zion/{short}", 600)
+                well = drawn(program, at, {"MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": os.environ.get("RUST_LOG", "error")} | seen_as("--plain" in flags), f"target/zion/{short}", 600)
                 if well:
                     album("walk", short, f"target/zion/{short}", bus or commit)
             else:
