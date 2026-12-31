@@ -65,6 +65,9 @@ fn tipped(heel: f32, rest: &Places) -> (f32, f32) {
     (ball * (1.0 - heel.cos()) + ankle.y * heel.sin(), ball * heel.sin() - ankle.y * (1.0 - heel.cos()))
 }
 
+/// From the middle of the wrist to the palm, where a hand lies flat on something.
+const PALM: f32 = 0.022;
+
 /// The world as one stands in it, this picture.
 #[derive(Clone, Copy, Debug)]
 pub struct Moment {
@@ -142,11 +145,17 @@ pub struct Gait {
     low: f32,
     slide: f32,
     bow: f32,
+    /// From the middle of the thigh to the top of the trousers on it, where a hand rests: `body.rs` measures it on whoever one is.
+    pub lap: f32,
     /// How far each arm is on its way to what it holds, and to the knee.
     holds: [f32; 2],
     knees: f32,
     was: Option<Vec3>,
     pub breath: f32,
+    /// Told by `bearing.rs`, for whoever is looked at from outside: how full of air they are, and which way the chest looks. It goes
+    /// before what is worked out here.
+    pub air_in: Option<f32>,
+    pub chest: Option<f32>,
     /// Goes as real people do, `strides.rs`; else as was worked out by eye.
     pub real: bool,
     /// 1 while one goes the way one looks, 0 backwards.
@@ -216,7 +225,7 @@ impl Rests {
 
 impl Default for Gait {
     fn default() -> Self {
-        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], knees: 0.0, was: None, breath: 0.0, real: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
+        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], lap: 0.08, knees: 0.0, was: None, breath: 0.0, air_in: None, chest: None, real: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
     }
 }
 
@@ -226,6 +235,8 @@ pub struct Pose {
     pub turn: [Quat; 27],
     /// How much longer a bone is than it was made: only of an arm that cannot quite get there.
     pub long: [f32; 27],
+    /// How full of air the chest is, 0 to 1 and a little over.
+    pub air: f32,
 }
 
 pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -306,13 +317,21 @@ pub fn side(leg: usize) -> f32 {
     if leg == 0 { -1.0 } else { 1.0 }
 }
 
+/// How far the chest tips back with a full breath.
+pub const TILTS: f32 = 0.028;
 /// So much of the way the shoulders go with the head.
 const FOLLOWS: f32 = 0.80;
 
 impl Gait {
+    /// Whoever sits doesn't stay on both halves for long either: -1 on the left one, 1 on the right.
+    pub fn sits(&mut self, dt: f32) -> f32 {
+        self.rests.step(true, dt);
+        self.rests.on
+    }
+
     /// How far round to the left the shoulders are of somebody whose hands are full and who looks to `yaw`.
     pub fn shoulders(&self, yaw: f32) -> f32 {
-        self.yaw + wrap(yaw - self.yaw) * FOLLOWS
+        self.yaw + wrap(self.chest.unwrap_or(yaw) - self.yaw) * FOLLOWS
     }
 
 
@@ -347,7 +366,7 @@ impl Gait {
         let jumped = self.was.is_none_or(|w| w.distance(m.feet) > 1.5);
         self.was = Some(m.feet);
         if jumped {
-            *self = Self { yaw: m.yaw, was: self.was, breath: self.breath, real: self.real, manner: self.manner, low: if m.low { 1.0 } else { 0.0 }, ..default() };
+            *self = Self { yaw: m.yaw, was: self.was, breath: self.breath, air_in: self.air_in, chest: self.chest, real: self.real, manner: self.manner, lap: self.lap, low: if m.low { 1.0 } else { 0.0 }, ..default() };
         }
         self.breath = (self.breath + dt * 0.25).fract();
         self.speed = if jumped { speed } else { towards(self.speed, speed, 14.0, dt) };
@@ -644,14 +663,14 @@ impl Gait {
     }
 
     fn pose(&mut self, m: &Moment, rest: &Places, eyes: Vec3) -> Pose {
-        let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27] };
+        let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: self.air_in.unwrap_or(0.0) };
         let run = smooth(2.5, 8.0, self.easy) * (1.0 - self.low);
         let on_foot = 1.0 - self.air;
         let going = smooth(0.2, 1.6, self.easy) * on_foot * (1.0 - self.slide);
         let swing = (self.phase * TAU).cos() * going;
         // Forward is a turn about -x.
         let lean = |by: f32| Quat::from_rotation_x(-by);
-        let left = wrap(m.yaw - self.yaw);
+        let left = wrap(self.chest.unwrap_or(m.yaw) - self.yaw);
         let bent = self.low * (1.0 - self.slide);
         let tip = 0.03 * going + 0.13 * run + 0.10 * self.air * on_foot.max(0.4);
         let hips = facing(self.yaw + 0.10 * swing) * lean(tip * 0.6 + bent * 0.45 - self.slide * 0.55);
@@ -659,7 +678,7 @@ impl Gait {
         let alone = if self.real { self.rests.eased * (1.0 - self.holds[0].max(self.holds[1])) * (1.0 - smooth(0.1, 0.4, self.bow)) } else { 0.0 };
         let (follows, half) = (FOLLOWS - 0.55 * alone * smooth(1.3, 0.9, left.abs()), 0.40 - 0.28 * alone * smooth(1.3, 0.9, left.abs()));
         let spine = facing(self.yaw + left * half) * lean(tip + bent * 0.62 - self.slide * 0.45);
-        let breath = (self.breath * TAU).sin() * 0.006;
+        let breath = self.air_in.map_or((self.breath * TAU).sin() * 0.006, |air| TILTS * (air - 0.4));
         let chest = facing(self.yaw + left * follows - 0.09 * swing) * lean(tip + bent * 0.55 - self.slide * 0.30 - breath);
         let head = facing(m.yaw) * lean(0.0);
         let part = |a: usize, b: usize| rest[b] - rest[a];
@@ -672,7 +691,7 @@ impl Gait {
         let chest = chest.slerp(stride.chest.quat(self.yaw + left * follows) * lean(bent * 0.55 - breath), much);
         let head = head.slerp(Turned { lean: 0.0, ..stride.head }.quat(m.yaw), much);
         // On one leg: that hip stands out and up, the other hangs, the shoulders tip against it. Less for whoever looks down at oneself.
-        let on = self.rests.on * (1.0 - 0.6 * self.holds[0].max(self.holds[1])) * (1.0 - smooth(0.1, 0.4, self.bow));
+        let on = self.rests.on * (1.0 - if self.air_in.is_some() { 0.25 } else { 0.6 } * self.holds[0].max(self.holds[1])) * (1.0 - smooth(0.1, 0.4, self.bow));
         let rolls = |by: f32| Quat::from_rotation_z(by * on);
         let (hips, spine, chest) = (hips * Quat::from_rotation_y(-0.08 * on) * rolls(0.14), spine * rolls(0.10), chest * rolls(-0.09));
         // A back that is bent for good: most of it at the shoulders. Hips stay where they are, and the head comes lower and ahead.
@@ -829,7 +848,7 @@ impl Gait {
                 // The hand lies on the thigh just behind the knee.
                 let [_, thigh, _, shin, _, _] = LEGS[arm];
                 let up = (Vec3::Y + chest * Vec3::NEG_Z * 0.2).normalize();
-                (self.knees * bent, out.at[shin].lerp(out.at[thigh], 0.30) + up * 0.085)
+                (self.knees * bent, out.at[shin].lerp(out.at[thigh], 0.30) + up * (self.lap + PALM))
             } else {
                 continue;
             };
@@ -837,7 +856,10 @@ impl Gait {
                 continue;
             }
             let wrist = free.lerp(wrist, much);
-            let low = out.arm_to(rest, arm, wrist, chest * Vec3::new(s * 0.55, -1.0, 0.45), chest);
+            // Squatting or sliding with something in the hand the thighs are where an elbow would hang: it goes out to the side.
+            let aside = if m.holds[arm].is_some() { self.low.max(self.slide) } else { 0.0 };
+            let pole = Vec3::new(s * 0.55, -1.0, 0.45).lerp(Vec3::new(s * 1.2, -0.05, 0.25), aside);
+            let low = out.arm_to(rest, arm, wrist, chest * pole, chest);
             out.turn[hand] = out.turn[hand].slerp(low, much);
         }
     }

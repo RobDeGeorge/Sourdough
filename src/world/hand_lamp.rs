@@ -99,7 +99,7 @@ impl Plugin for HandLampPlugin {
                     (soak_and_catch, feel_around, cast, follow).chain().before(Flickers),
                     tell_the_air.after(Flickers),
                 )
-                    .run_if(in_state(AppState::Playing)),
+                    .in_set(crate::state::Playing),
             );
     }
 }
@@ -125,6 +125,7 @@ fn take_up(
             continue;
         };
         let place = Vec3::from(light.pos);
+        commands.entity(thing).insert(super::loose::Grasp { hangs: true, ..default() });
         for (e, _) in lights.iter().filter(|(_, of)| of.0.distance(place) < 0.01) {
             commands.entity(e).insert((RidesOn(thing), RenderLayers::layer(LAMPLIT))).remove::<OfLamp>();
         }

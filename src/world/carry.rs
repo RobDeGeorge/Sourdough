@@ -5,13 +5,12 @@ use bevy::prelude::*;
 
 use super::in_hand::{Carried, Place};
 use crate::messages::{ToGame, ToUi};
-use crate::state::AppState;
 
 pub struct CarryPlugin;
 
 impl Plugin for CarryPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Carries>().add_systems(Update, carry.run_if(in_state(AppState::Playing)));
+        app.init_resource::<Carries>().add_systems(Update, carry.in_set(crate::state::Playing));
     }
 }
 

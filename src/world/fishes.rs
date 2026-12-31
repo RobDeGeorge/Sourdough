@@ -17,6 +17,7 @@ use bevy::prelude::*;
 
 use super::air::Air;
 use super::day::Now;
+use super::doze::{Doze, Eyes, Since, steps};
 use super::origin::{Origin, Shifted};
 use super::pseudo_rand;
 use super::shoal::{Around, FishMaterial, Heart, SHOALS, Water};
@@ -452,7 +453,7 @@ impl Plugin for FishesPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Fishes>())
             .add_systems(OnEnter(AppState::Building), begin)
-            .add_systems(Update, (live, light).chain().run_if(resource_exists::<Fishes>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
+            .add_systems(Update, (live, light).chain().run_if(resource_exists::<Fishes>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing)).and_then(awake)));
     }
 }
 
@@ -475,6 +476,20 @@ struct Fishes {
 /// Which fish of which group.
 #[derive(Component)]
 struct OfGroup(usize, usize);
+
+/// They doze while nobody can see any of them. A place that is still to be found counts as if they were there.
+fn awake(fishes: Res<Fishes>, sea: Sea, origin: Res<Origin>, eyes: Eyes, mut doze: Doze) -> bool {
+    let level = sea.level().unwrap_or(0.0);
+    let near = fishes.groups.iter().zip(&GROUPS).zip(fishes.settled).any(|((group, Lives(kind, rough, _)), settled)| {
+        let home = match group {
+            Some(group) => group.home,
+            None if settled => return false,
+            None => rough - origin.patterns(),
+        };
+        eyes.may_see(home.extend(level - 2.0).xzy(), kind.roam + 5.0, SEEN + 10.0)
+    });
+    doze.over(near, 0.12)
+}
 
 fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>, mut paints: ResMut<Assets<FishMaterial>>) {
     if area.id != "island_cove" || area.def.water_level_y.is_none() || !switches.on("big_fish") {
@@ -502,7 +517,7 @@ fn live(
     origin: Res<Origin>,
     area: Res<CurrentArea>,
     space: SpatialQuery,
-    time: Res<Time>,
+    (time, mut slept): (Res<Time>, Local<Since>),
     eye: Single<&Transform, With<PlayerCamera>>,
     mut shifts: MessageReader<Shifted>,
     mut heart: ResMut<Heart>,
@@ -533,19 +548,20 @@ fn live(
         fishes.groups[n] = group;
         return;
     }
-    let dt = time.delta_secs().min(0.05);
+    let since = slept.last(&time);
+    let (many, dt) = steps(since);
     // Who has just been put here from elsewhere did not swim here.
-    let fast = fishes.before.map_or(0.0, |b| (who + moved - b).length() / dt.max(1e-3));
+    let fast = fishes.before.map_or(0.0, |b| (who + moved - b).length() / since.max(1e-3));
     let fast = if fast > 12.0 { 0.0 } else { fast };
     fishes.before = Some(who);
     // Wading counts too: legs are in the water, a metre and a half below the eyes.
     let threat = (who.y < level + 1.5 && water.at(who.xz()).is_some()).then(|| (who.with_y(who.y.min(level - 0.35)), fast));
     for (n, group) in fishes.groups.iter_mut().enumerate() {
         let Some(group) = group else { continue };
-        if dt > 0.0 && group.home.distance(who.xz()) < SEEN + group.kind.roam {
+        if group.home.distance(who.xz()) < SEEN + group.kind.roam {
             // Whoever stands on the sand treads on a flounder with their feet.
             let threat = threat.map(|(at, fast)| if group.kind.ways == Ways::Sand { (at.with_y(at.y.min(who.y - 1.0)), fast) } else { (at, fast) });
-            group.swim(&water, threat, dt);
+            (0..many).for_each(|_| group.swim(&water, threat, dt));
         }
         if let Some(heart) = heart.0.get_mut(SHOALS + n) {
             *heart = group.fish.iter().map(|f| f.at).sum::<Vec3>() / group.fish.len() as f32;
