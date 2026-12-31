@@ -53,7 +53,7 @@ const COMMANDS: [Command; 31] = [
     Command { more: "names: midnight, night, dawn, sunrise, morning, day, noon, midday, afternoon, evening, sunset, dusk", ..command("time", "[noon | 7:30 | 9pm | +2]", "see or set the time of day") },
     command("day", "[minutes | stop]", "how many real minutes a day lasts"),
     command("night", "[1 to 9999]", "which night it is, or go to it"),
-    command("weather", "[clear | clouds | wind | fog | rain | auto]", "the weather; auto lets it come and go by itself"),
+    command("weather", "[clear | clouds | wind | fog | rain | storm | after | auto]", "the weather; after is just after rain; auto lets it come and go by itself"),
     command("fly", "", "fly: Space up, Q down"),
     command("walk", "", "come back to the ground"),
     command("speed", "[0.1 to 10]", "how fast you go: 1 is usual"),
@@ -309,8 +309,10 @@ impl Desk<'_> {
                     Some("wind" | "windy") => (Some(Kind::Wind), "The wind gets up."),
                     Some("fog" | "mist") => (Some(Kind::Fog), "Fog comes in off the sea."),
                     Some("rain") => (Some(Kind::Rain), "It clouds over, and starts to rain."),
+                    Some("storm" | "thunder" | "thunderstorm") => (Some(Kind::Storm), "A thunderstorm comes up."),
+                    Some("after" | "rainbow") => (Some(Kind::After), "All is wet, and the sun comes through."),
                     Some("auto") => (None, "The weather goes its own way."),
-                    _ => return Err("Say weather clear, clouds, wind, fog, rain, or auto.".into()),
+                    _ => return Err("Say weather clear, clouds, wind, fog, rain, storm, after, or auto.".into()),
                 };
                 self.game.push(ToGame::Weather { kind });
                 Ok(said.into())
@@ -593,7 +595,7 @@ impl Desk<'_> {
             "time" => HOURS.iter().map(|(n, _)| n.to_string()).chain(["stop".into(), "go".into()]).collect(),
             "day" => some(&["stop", "12", "48", "180", "real"]),
             "night" => some(&["1", "7", "10"]),
-            "weather" => some(&["rain", "fog", "clouds", "wind", "clear", "auto"]),
+            "weather" => some(&["rain", "storm", "after", "fog", "clouds", "wind", "clear", "auto"]),
             "speed" => some(&["1", "2", "5"]),
             "face" => some(&["smile", "anger", "surprise", "fear", "sadness", "say", "rest"]),
             "pos" | "fps" | "depth" | "cores" => some(&["on", "off"]),
