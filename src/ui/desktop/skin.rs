@@ -398,8 +398,8 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         q *= Vec3::ONE - Vec3::new(0.24, 0.32, 0.32) * (c[3] * lines);
         q = q.lerp(shadow, c[2] * stubble * 0.95);
         // Shaved: the skin with a haze of short hairs, that ends nowhere sharply.
-        let haze = tone.lerp(wish.hair * 0.45 + tone * 0.15, 0.50);
-        q = q.lerp(if wish.shaved { haze } else { root }, if wish.shaved { smooth(0.0, 1.0, c[1]) * 0.80 } else if covered { smooth(0.25, 0.80, c[1]) } else { c[1] * 0.92 });
+        let haze = q * 0.55 + wish.hair * 0.25;
+        q = q.lerp(if wish.shaved { haze } else { root }, if wish.shaved { c[1] * c[1] * 0.75 } else if covered { smooth(0.25, 0.80, c[1]) } else { c[1] * 0.92 });
         q = q.lerp(brow, c[0]);
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);

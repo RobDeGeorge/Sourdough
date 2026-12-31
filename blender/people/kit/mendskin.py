@@ -36,4 +36,6 @@ Image.fromarray(skin2.clip(0, 255).round().astype(np.uint8)).save(D + 'skin.png'
 # The shine that was carried over has spots on the ears, strong and small: as round them.
 s = np.asarray(Image.open(D + 's.png').convert('RGB')).astype(np.float32); sh, sw = s.shape[:2]; a = np.abs((np.arange(sw) + .5) / sw - .5)[None]; b = ((np.arange(sh) + .5) / sh)[:, None]; e = (a > .22) & (a < .40) & (b > .28) & (b < .60)
 mids = np.median(s[e], 0); spot = e & (s[..., 2] > mids[2] + 25); s[spot] = mids; Image.fromarray(s.astype(np.uint8)).save(D + 's.png')
+# Everybody made anew wears the hair of the first of them: the scalp is dark wherever that lies.
+c = np.asarray(Image.open(D + 'c.png').convert('RGBA')).copy(); c[..., 1] = np.maximum(c[..., 1], np.asarray(Image.open('assets/things/people/skin/mara2-c.png').convert('RGBA'))[..., 1]); Image.fromarray(c).save(D + 'c.png')
 print(new, 'bare', round(float((bare > .5).mean()), 3), 'lines', round(float((where > .5).mean()), 3), 'spots of shine', int(spot.sum()))
