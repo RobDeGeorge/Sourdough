@@ -6,23 +6,25 @@
 //! and once it lies it costs nothing. It is solid only when nobody is in its way any more.
 
 use std::f32::consts::PI;
+use std::sync::{Arc, OnceLock};
 
 use avian3d::prelude::*;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::flight::Craft;
-use super::grove::Growing;
+use super::grove::{ALL, Growing};
 use super::layers::Layer;
 use super::lights::SHADOW_ONLY;
+use super::loose::Loose;
+use super::orders::{Free, is_a, put};
 use super::origin::Shifted;
 use super::painted::{Painted, dressed};
 use super::ship::Ship;
 use super::snap::{Halves, Whole, snap};
 use super::tiles::{Firm, unseen};
-use super::timber;
+use super::timber::{self, Timber};
 use super::water::Sea;
 use super::{Dust, pseudo_rand};
 use crate::area::{CurrentArea, InArea};
@@ -35,7 +37,7 @@ use crate::switches::Switches;
 /// Half a trunk's thickness at its foot, metres: from here on it stands whatever hits it. The redwoods and the old oaks.
 pub(super) const STANDS: f32 = 0.55;
 /// Metres a second the ship loses to a trunk, times the square of half its thickness: `trees.break_costs`.
-pub const COSTS: f32 = 70.0;
+pub const COSTS: f32 = 40.0;
 /// Slower than this she only leans on it.
 const PUSHES: f32 = 2.0;
 /// How far ahead of her a trunk must have given way, or she would run into what is solid of it.
@@ -232,7 +234,8 @@ struct Tuft {
 }
 
 struct Coming {
-    task: Task<Option<Halves>>,
+    /// Empty until the tree is cut.
+    cut: Arc<OnceLock<Option<Halves>>>,
     what: Rammed,
     paints: Vec<(usize, Handle<Painted>, bool)>,
     needles: bool,
@@ -260,7 +263,7 @@ impl Plugin for FellingPlugin {
             .add_systems(Update, sample.run_if(resource_exists::<Growing>.and_then(resource_exists::<CurrentArea>)))
             .add_systems(
                 Update,
-                (asked, begin, put_up, fall, harden, flutter, mend)
+                (scene, asked, begin, put_up, fall, harden, flutter, load, mend)
                     .chain()
                     .run_if(in_state(AppState::Playing).and_then(resource_exists::<Growing>).and_then(resource_exists::<CurrentArea>)),
             );
@@ -273,46 +276,84 @@ fn costs(thick: f32, by: f32) -> (f32, f32) {
     (PUSHES + lost * 1.2, lost)
 }
 
-/// On her way from `came` to where she is now: trunks that cannot hold her give way, and slow her down. Says how hard each
-/// blow was and where on her. What stays standing is left to `timber::stop`.
-pub(super) fn ram(craft: &mut Craft, came: Vec3, growing: &mut Growing, by: f32, told: &mut MessageWriter<Rammed>) -> Vec<(f32, Vec3)> {
-    let mut felt = vec![];
-    if !growing.breaks || craft.vel.length() < PUSHES {
-        return felt;
-    }
+/// A trunk she goes through: whose, where, how fast she went against it, what it costs her, and how she goes on.
+struct Through {
+    tree: IVec2,
+    at: Vec3,
+    into: f32,
+    lost: f32,
+    way: Vec3,
+}
+
+/// On her way from `came` to where she is now: the trunks that cannot hold her. She is slower by each.
+fn through(craft: &mut Craft, came: Vec3, trunks: &[(IVec2, Vec4)], by: f32) -> Vec<Through> {
     let turn = craft.attitude();
     let on = craft.vel.normalize_or_zero();
     let to = craft.pos + on * AHEAD;
     let steps = (to.distance(came) / 0.25).ceil().clamp(1.0, 16.0);
-    let trunks = growing.trunks((came + to) * 0.5, timber::REACH + 1.0);
-    let mut met: Vec<IVec2> = vec![];
+    let mut met: Vec<Through> = vec![];
     for k in 1..=steps as usize {
         let pos = came.lerp(to, k as f32 / steps);
-        // The deepest in of each tree.
-        let mut now: Vec<(IVec2, Vec4, Vec3, f32)> = vec![];
-        for (tree, ball) in trunks.iter().filter(|t| !met.contains(&t.0)) {
-            let Some((out, deep)) = timber::touches(pos, turn, *ball) else { continue };
+        // Of each tree, where she goes against it hardest: the first touch may only graze it, and a step on she is full into it.
+        let mut now: Vec<(IVec2, Vec4, f32)> = vec![];
+        for (tree, ball) in trunks.iter().filter(|t| !met.iter().any(|m| m.tree == t.0)) {
+            let Some((out, _)) = timber::touches(pos, turn, *ball) else { continue };
+            let into = -craft.vel.dot(out.with_y(out.y * 0.3).normalize_or_zero());
             match now.iter_mut().find(|n| n.0 == *tree) {
-                Some(n) if n.3 >= deep => (),
-                Some(n) => *n = (*tree, *ball, out, deep),
-                None => now.push((*tree, *ball, out, deep)),
+                Some(n) if n.2 >= into => (),
+                Some(n) => *n = (*tree, *ball, into),
+                None => now.push((*tree, *ball, into)),
             }
         }
-        for (tree, ball, out, _) in now {
-            met.push(tree);
-            let into = -craft.vel.dot(out.with_y(out.y * 0.3).normalize_or_zero());
+        for (tree, ball, into) in now {
             let (need, lost) = costs(ball.w, by);
+            // Not marked as met: the next step may meet it squarely.
             if into < need {
                 continue;
             }
-            growing.give_way(tree);
-            let fast = craft.vel.length();
-            craft.vel *= (1.0 - lost / fast).max(0.0);
-            felt.push((lost, turn.inverse() * (ball.truncate() - pos)));
-            told.write(Rammed { tree, at: ball.truncate(), way: craft.vel, hard: into });
+            craft.vel *= (1.0 - lost / craft.vel.length()).max(0.0);
+            met.push(Through { tree, at: ball.truncate(), into, lost, way: craft.vel });
         }
     }
-    felt
+    met
+}
+
+/// Trunks that cannot hold her give way, and slow her down. Says how hard each blow was and where on her. What stays standing
+/// is left to `timber::stop`.
+pub(super) fn ram(craft: &mut Craft, came: Vec3, growing: &mut Growing, by: f32, told: &mut MessageWriter<Rammed>) -> Vec<(f32, Vec3)> {
+    if !growing.breaks || craft.vel.length() < PUSHES {
+        return vec![];
+    }
+    let trunks = growing.trunks((came + craft.pos) * 0.5, timber::REACH + AHEAD + 1.0);
+    let back = craft.attitude().inverse();
+    let met = through(craft, came, &trunks, by);
+    met.into_iter()
+        .map(|t| {
+            growing.give_way(t.tree);
+            told.write(Rammed { tree: t.tree, at: t.at, way: t.way, hard: t.into });
+            (t.lost, back * (t.at - craft.pos))
+        })
+        .collect()
+}
+
+/// The pines that came with the cove, beside the ship's berth, break like the grown ones.
+#[allow(clippy::type_complexity)]
+fn scene(mut growing: ResMut<Growing>, trees: Query<(Entity, &Timber, &ChildOf, &GlobalTransform)>, names: Query<&Name>, children: Query<&Children>, shapes: Query<(&Mesh3d, &MeshMaterial3d<Painted>)>) {
+    if !growing.breaks {
+        return;
+    }
+    for (solid, wood, on, at) in &trees {
+        let at = at.compute_transform();
+        if wood.foot().is_none() || growing.stands_at(solid, at) || !names.get(on.parent()).is_ok_and(|n| n.starts_with("pine_")) {
+            continue;
+        }
+        let parts = children.get(on.parent()).into_iter().flatten().filter_map(|e| shapes.get(*e).ok().map(|(mesh, paint)| (*e, mesh.0.clone(), paint.0.clone(), *e == solid)));
+        let parts: Vec<_> = parts.collect();
+        // Its leaves may not have their paint yet.
+        if parts.len() > 1 {
+            growing.knows(solid, at, wood.clone(), parts);
+        }
+    }
 }
 
 fn sample(
@@ -398,8 +439,25 @@ fn begin(mut hits: MessageReader<Rammed>, mut growing: ResMut<Growing>, meshes: 
         }
         let (size, seed) = (at.scale.x, (hit.tree.x as u32).wrapping_mul(31) ^ hit.tree.y as u32);
         let high = ((hit.at.y - at.translation.y) / size).max(0.35);
-        let task = AsyncComputeTaskPool::get().spawn(async move { snap(&parts, high, 0.15, seed) });
-        yard.coming.push(Coming { task, what: *hit, paints, needles });
+        // On a thread of its own: beside the pictures so much waits while she flies fast, squares and shapes, that the tree
+        // stood for two seconds more after the blow (seen 30 December).
+        let cut = Arc::new(OnceLock::new());
+        let to = cut.clone();
+        let work = move || {
+            let since = std::time::Instant::now();
+            // Under load it comes late: with this a walk shows that the ship does not mind.
+            #[cfg(feature = "autotest")]
+            if let Some(late) = std::env::var("MINDTIDE_LATE_CUT").ok().and_then(|s| s.parse().ok()) {
+                std::thread::sleep(std::time::Duration::from_secs_f32(late));
+            }
+            drop(to.set(snap(&parts, high, 0.15, seed)));
+            info!("a tree is cut, in {:.0} ms", since.elapsed().as_secs_f32() * 1000.0);
+        };
+        if std::thread::Builder::new().name("cut".into()).spawn(work).is_err() {
+            growing.stands_again(hit.tree);
+            continue;
+        }
+        yard.coming.push(Coming { cut, what: *hit, paints, needles });
     }
 }
 
@@ -415,12 +473,11 @@ fn put_up(
 ) {
     let Yard { coming, fresh } = &mut *yard;
     let mut done = vec![];
-    coming.retain_mut(|c| match check_ready(&mut c.task) {
-        Some(halves) => {
-            done.push((halves, c.what, std::mem::take(&mut c.paints), c.needles));
-            false
-        }
-        None => true,
+    coming.retain_mut(|c| {
+        // The thread holds it a moment longer than it needs it.
+        let Some(halves) = Arc::get_mut(&mut c.cut).and_then(OnceLock::take) else { return true };
+        done.push((halves, c.what, std::mem::take(&mut c.paints), c.needles));
+        false
     });
     for (halves, hit, paints, needles) in done {
         let Some((stood, ..)) = growing.shapes_of(hit.tree) else { continue };
@@ -491,11 +548,15 @@ fn put_up(
         for ((level, paint, _), (low, high)) in paints.into_iter().zip(halves.parts) {
             for (of, mesh) in [(stump, low), (crown, high)] {
                 let Some(mesh) = mesh.map(|m| meshes.add(m)) else { continue };
-                let seen = if level == 0 { VisibilityRange::abrupt(0.0, FINE) } else { VisibilityRange::abrupt(FINE, SEEN) };
+                let seen = match level {
+                    0 => VisibilityRange::abrupt(0.0, FINE),
+                    ALL => VisibilityRange::abrupt(0.0, SEEN),
+                    _ => VisibilityRange::abrupt(FINE, SEEN),
+                };
                 let mut part = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), seen, ChildOf(of)));
                 if level == 0 {
                     part.insert(NotShadowCaster);
-                } else {
+                } else if level != ALL {
                     // Close by the plainer shape throws the shadow, as with all trees.
                     commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint.clone()), Transform::default(), VisibilityRange::abrupt(0.0, FINE), SHADOW_ONLY, ChildOf(of)));
                 }
@@ -623,6 +684,28 @@ fn flutter(mut commands: Commands, time: Res<Time>, mut tufts: Query<(Entity, &m
     }
 }
 
+/// What leans on a trunk when it is cleared away must not come to harm by that: a walk puts barrels there first.
+#[allow(clippy::type_complexity)]
+fn load(mut commands: Commands, mut asked: MessageReader<ToGame>, tops: Query<&Top>, mut things: Query<(Entity, &Name, &mut Loose, &Transform), Free>, mut ui: MessageWriter<ToUi>) {
+    if !asked.read().any(|a| matches!(a, ToGame::LoadTops)) {
+        return;
+    }
+    let mut used = vec![];
+    for (a, b) in tops.iter().filter_map(|t| t.lies).take(4) {
+        let on = a.lerp(b, 0.4);
+        let near = things.iter().filter(|(e, name, ..)| is_a(name, "barrel") && !used.contains(e)).map(|(e, _, _, t)| (t.translation.distance(on), e)).min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, barrel)) = near else { break };
+        let Ok((_, _, mut thing, now)) = things.get_mut(barrel) else { continue };
+        thing.taken();
+        used.push(barrel);
+        let aside = Vec3::Y.cross(b - a).normalize_or(Vec3::X) * 0.25;
+        // Falling already, or it dozes off in the air.
+        let (spot, turn) = (on + aside + Vec3::Y * (thing.half().y + 0.6), thing.home.rotation);
+        put(&mut commands, barrel, Transform { translation: spot - turn * thing.middle(), rotation: turn, scale: now.scale }, Vec3::NEG_Y);
+    }
+    ui.write(ToUi::Answer { text: format!("{} barrels lean on trunks.", used.len()), ok: !used.is_empty() });
+}
+
 fn mend(mut commands: Commands, mut asked: MessageReader<ToGame>, mut growing: ResMut<Growing>, mut yard: ResMut<Yard>, remains: Query<Entity, With<Remains>>, mut ui: MessageWriter<ToUi>) {
     if !asked.read().any(|a| matches!(a, ToGame::Mend)) {
         return;
@@ -703,10 +786,39 @@ mod tests {
         assert!((falls(it).1 - said).abs() < 0.15);
     }
 
+    /// Six pines in a row, each a little to the side of the last. She must get through at the speed one flies there, with
+    /// trunks that only graze her at first, and none may stop her dead: 30 December she ended among them.
+    #[test]
+    fn she_gets_through_six_pines_and_none_holds_her() {
+        use super::super::flight::{FASTEST, Footing, Helm};
+        let pine = |k: i32, x: f32| (0..36).map(move |n| (IVec2::new(k, 0), Vec4::new(x, n as f32 * 0.25, -8.0 * k as f32, 0.33 - n as f32 * 0.006)));
+        for aside in [0.0, 0.4, 0.95, 1.3, 1.9, 2.9, 3.6] {
+            let mut trunks: Vec<_> = (0..6).flat_map(|k| pine(k, aside * if k % 2 == 0 { 1.0 } else { -1.0 })).collect();
+            let mut c = Craft::resting(Vec3::new(0.0, 3.0, 12.0), 0.0);
+            c.footing = Footing::Air;
+            c.vel = c.fore() * FASTEST;
+            let helm = Helm { manned: true, ahead: 1.0, ..default() };
+            let (mut broke, mut held) = (0, 0.0f32);
+            for _ in 0..300 {
+                let was = c.pos;
+                c.step(&helm, None, None, 1.0 / 60.0);
+                for t in through(&mut c, was, &trunks, COSTS) {
+                    trunks.retain(|b| b.0 != t.tree);
+                    broke += 1;
+                }
+                let wood: Vec<Vec4> = trunks.iter().map(|t| t.1).collect();
+                held = held.max(timber::stop(&mut c, was, &wood));
+            }
+            assert!(c.pos.z < -45.0, "{aside} m aside she ends at {}, {broke} broke, held with {held}", c.pos);
+            assert!(held < 8.0, "{aside} m aside a trunk that should break held her with {held} m/s");
+            assert!(aside > 3.0 || broke == 6, "{aside} m aside only {broke} broke");
+        }
+    }
+
     #[test]
     fn a_birch_costs_her_little_a_pine_more_and_a_redwood_stands() {
         let [birch, pine, alder] = [0.09, 0.25, 0.37].map(|r| costs(r, COSTS));
-        assert!(birch.1 < 1.0 && (3.0..6.0).contains(&pine.1) && (8.0..12.0).contains(&alder.1));
+        assert!(birch.1 < 1.0 && (2.0..4.0).contains(&pine.1) && (4.5..7.0).contains(&alder.1));
         // She always has something left of her speed, and leaning on a trunk does not fell it.
         assert!([birch, pine, alder].iter().all(|c| c.0 > c.1 + 1.0));
         assert!(costs(STANDS, COSTS).1 < super::super::flight::FASTEST);

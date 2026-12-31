@@ -16,6 +16,10 @@
   ]
  },
  {
+  "name": "Her Searchlight",
+  "what": "At the controls her lamp follows where you look: up, down, to the sides and into the water. F turns it on and off. Best after dark. She also comes free by herself when she is stuck among trees."
+ },
+ {
   "name": "The Islanders",
   "what": "Mara, the sailor and the fisherman are new. They look at you, some smile, and they can get angry or scared. Mara is on the porch.",
   "place": [
@@ -30,6 +34,10 @@
     11.55
    ]
   ]
+ },
+ {
+  "name": "Things Break",
+  "what": "Barrels, crates, buckets, glass floats, mugs, bottles and chairs go to pieces under a hard blow or a hard fall. Moving on this page has Mend Everything."
  },
  {
   "name": "In Your Hands",
