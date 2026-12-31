@@ -192,7 +192,7 @@ impl Plugin for CellarPlugin {
             .add_systems(
                 Update,
                 (
-                    set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>)),
+                    set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>).and_then(its_turn)),
                     tend.after(super::seats::Choosing).before(Noticing).run_if(in_state(AppState::Playing)),
                     climb.after(MoveSystems).after(IntentSystems).before(CameraSystems).run_if(in_state(AppState::Playing)),
                     (slide, show, show_floor.after(show), glow.after(show), drips).run_if(in_state(AppState::Playing)),
@@ -201,8 +201,39 @@ impl Plugin for CellarPlugin {
     }
 }
 
+/// `MINDTIDE_LATE_CELLAR=1`, only in a build for tests: the cellar waits until the land is in squares, the order of note 115.
+fn its_turn(_land: Query<(), With<super::edges::Shaped>>) -> bool {
+    #[cfg(feature = "autotest")]
+    if std::env::var("MINDTIDE_LATE_CELLAR").is_ok() {
+        return !_land.is_empty();
+    }
+    true
+}
+
+/// Whether there is a cellar here.
+fn dug(area: &CurrentArea, switches: &Switches) -> bool {
+    area.id == "island_cove" && switches.on("cellar") && area.def.house.as_ref().is_some_and(|h| h.tower.is_some())
+}
+
+/// Whether this triangle of the land, seen from the middle of the tower's floor, lies over the shaft.
+fn over_shaft(t: [Vec3; 3]) -> bool {
+    nearest(t) < LAND && t.iter().any(|p| p.y.abs() < 0.6)
+}
+
+/// The land with the shaft open, if there is a cellar and it was still shut. `edges.rs` asks before it cuts the land into
+/// squares: these go to the card at once, and whichever of the two came first, the hole has to be in them (note 115).
+pub fn opened(land: &Mesh, from: &GlobalTransform, area: &CurrentArea, switches: &Switches, origin: &Origin) -> Option<Mesh> {
+    if !dug(area, switches) {
+        return None;
+    }
+    let tower = area.def.house.as_ref()?.tower.as_ref()?;
+    let (from, off) = (from.affine(), origin.here(IVec2::ZERO));
+    let middle = Vec3::new(tower.middle[0] + off.x, tower.floor, tower.middle[1] + off.y);
+    holed(land, |t| over_shaft(t.map(|p| from.transform_point3(p) - middle)))
+}
+
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
-    if area.id == "island_cove" && switches.on("cellar") && area.def.house.as_ref().is_some_and(|h| h.tower.is_some()) {
+    if dug(&area, &switches) {
         commands.insert_resource(Coming(assets.load(MODEL), assets.load(LANTERN)));
     }
 }
@@ -351,6 +382,9 @@ fn set_down(
         let from = at.affine();
         let gone = |t: [Vec3; 3]| {
             let t = t.map(|p| from.transform_point3(p) - middle);
+            if reach == LAND {
+                return over_shaft(t);
+            }
             // The flag itself lies whole in its hole; its neighbours come up to the edge of it.
             let near = if reach == HOLE { t.iter().all(|p| p.xz().length() < HOLE + 0.004) } else { nearest(t) < reach };
             near && t.iter().any(|p| p.y.abs() < 0.6)
@@ -871,6 +905,48 @@ mod tests {
         assert!(left.len() > 100 && left.chunks_exact(3).all(|t| nearest([t[0], t[1], t[2]].map(|i| points[i].into())) >= 0.5));
         // One large triangle right over it counts, though all its corners are far.
         assert_eq!(nearest([Vec3::new(-9.0, 0.0, -9.0), Vec3::new(9.0, 0.0, -9.0), Vec3::new(0.0, 0.0, 9.0)]), 0.0);
+    }
+
+    /// Note 115: when the land was cut into squares before the cellar had loaded, the hole never came into them, and whoever
+    /// stood below looked up at gravel. Here the cellar never comes at all.
+    #[test]
+    fn the_shaft_is_open_in_every_square_of_the_land() {
+        use super::super::edges::EdgesPlugin;
+        use super::super::painted::{Kind, PaintedLight};
+        fn read<T: serde::de::DeserializeOwned>(name: &str) -> T {
+            let path = format!("{}/assets/areas/island_cove/{name}", env!("CARGO_MANIFEST_DIR"));
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        }
+        let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
+        let spawn = *layout.spawns.values().next().unwrap();
+        let area = CurrentArea { id: "island_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() };
+        let (at, floor) = area.def.house.as_ref().and_then(|h| h.tower.as_ref()).map(|t| (t.middle, t.floor)).unwrap();
+        let middle = Vec3::new(at[0], floor, at[1]);
+        let land = Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(60.0)).mesh().subdivisions(239)).translated_by(Vec3::Y * (floor - 0.1));
+        let land = land.clone().with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32, 1.0, 0.0, 1.0]; land.count_vertices()]);
+        let over = |m: &Mesh| {
+            let points = m.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+            let all: Vec<usize> = m.indices().unwrap().iter().collect();
+            all.chunks_exact(3).filter(|t| nearest([t[0], t[1], t[2]].map(|i| Vec3::from(points[i]) - middle)) < WIDER).count()
+        };
+        assert!(over(&land) > 0);
+        for (switches, open) in [(Switches::with(&["cellar"]), true), (Switches::default(), false)] {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::state::app::StatesPlugin)).init_asset::<Mesh>().init_asset::<Painted>();
+            app.insert_state(AppState::Building).init_resource::<Origin>().insert_resource(switches).add_plugins(EdgesPlugin);
+            let paint = Painted { base: default(), extension: PaintedLight::new(&area, Kind::Land) };
+            let paint = app.world_mut().resource_mut::<Assets<Painted>>().add(paint);
+            let came = app.world_mut().resource_mut::<Assets<Mesh>>().add(land.clone());
+            app.insert_resource(CurrentArea { id: area.id.clone(), def: read("area.json"), layout: read("layout.json"), spawn, tune: default(), recipes: default(), lamp_map: default() });
+            let ground = app.world_mut().spawn(Name::new("Ground")).id();
+            app.world_mut().spawn((Mesh3d(came), MeshMaterial3d(paint), Transform::default(), ChildOf(ground)));
+            app.update();
+            let world = app.world_mut();
+            let drawn: Vec<_> = world.query::<&Mesh3d>().iter(world).map(|m| m.0.clone()).collect();
+            assert!(drawn.len() > 4, "{} squares", drawn.len());
+            let shut: usize = drawn.iter().map(|m| over(world.resource::<Assets<Mesh>>().get(m).unwrap())).sum();
+            assert_eq!(shut == 0, open, "{shut} triangles over the shaft");
+        }
     }
 
     #[test]
