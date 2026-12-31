@@ -272,7 +272,7 @@ impl Plugin for RealSpacePlugin {
         app.insert_resource(Space { tracer: Tracer::new(17), once: Vec::new(), next: ONCES, wait: 0.0, was: false, dear: 0.007, cost: (0.0, 0, 0) })
             .init_resource::<Lasting>()
             .init_resource::<Furnished>()
-            .add_systems(Update, furnish.before(super::merge::merge).run_if(in_state(AppState::Playing).and(resource_changed::<State<AppState>>)))
+            .add_systems(Update, furnish.before(super::merge::merge).run_if(in_state(AppState::Playing).and_then(resource_changed::<State<AppState>>)))
             .add_message::<Sounded>()
             .add_systems(OnEnter(AppState::Building), |mut space: ResMut<Space>, mut lasting: ResMut<Lasting>| {
                 space.tracer.forget();
