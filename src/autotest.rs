@@ -1060,6 +1060,9 @@ fn drive(
         if let Some(ok) = done {
             let feet = motion.feet();
             println!("{}  rowed {} of {} points in {:.1} s and stood at {feet:.2?}", if ok { "ok  " } else { "FAIL" }, run.passed, leg.row.len(), run.rowing);
+            if !ok {
+                println!("      by then: {:?}", *mode);
+            }
             run.failures += !ok as u32;
             (run.settling, run.rowing, run.passed) = (None, 0.0, 0);
             run.index += 1;
