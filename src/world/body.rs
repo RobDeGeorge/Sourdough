@@ -190,7 +190,10 @@ impl Plugin for BodyPlugin {
             (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.after(CameraSystems).after(Wears), (eye_sees, is_where_the_hips_are), in_the_dark).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
         #[cfg(feature = "autotest")]
-        app.add_systems(Update, (tests::from_outside, tests::redress.run_if(resource_exists::<Figure>)).after(stand).in_set(crate::state::Playing));
+        app.add_systems(Update, tests::redress.run_if(resource_exists::<Figure>).after(stand).in_set(crate::state::Playing)).add_systems(
+            PostUpdate,
+            tests::from_outside.after(crate::player::outside::StepsOut).before(TransformSystems::Propagate).in_set(crate::state::Playing),
+        );
     }
 }
 
@@ -643,11 +646,13 @@ mod tests {
         mut taken: Local<(u32, f32)>,
         intent: Res<PlayerIntent>,
         mut camera: Single<&mut Transform, With<PlayerCamera>>,
+        mut outside: ResMut<Outside>,
     ) {
         let Some([far, round, up, every]) = asked() else { return };
+        let head = outside.lends(&camera);
         let turn = Quat::from_rotation_y(intent.yaw - round.to_radians()) * Quat::from_rotation_x(up.to_radians());
         if far > 0.0 {
-            let middle = camera.translation - Vec3::Y * 0.75;
+            let middle = head.translation - Vec3::Y * 0.75;
             **camera = Transform::from_translation(middle + turn * Vec3::NEG_Z * far).looking_at(middle, Vec3::Y);
         } else {
             camera.rotation = turn;

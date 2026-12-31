@@ -2,6 +2,25 @@
  "area": "island_cove",
  "legs": [
   {
+   "name": "wait until all can be drawn",
+   "from": [
+    17.07,
+    6.6,
+    17.0
+   ],
+   "to": [
+    17.07,
+    17.0
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 4.0,
+     "ready": true
+    }
+   ]
+  },
+  {
    "name": "cellar",
    "from": [
     17.07,
@@ -55,6 +74,12 @@
      "on": "Walk",
      "feet": 2.9
     }
+   ],
+   "outside": [
+    1.1,
+    160,
+    -8,
+    0.0667
    ]
   }
  ]

@@ -2,6 +2,25 @@
  "area": "island_cove",
  "legs": [
   {
+   "name": "wait until all can be drawn",
+   "from": [
+    -1.5,
+    1.6,
+    1.5
+   ],
+   "to": [
+    -1.5,
+    1.5
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 4.0,
+     "ready": true
+    }
+   ]
+  },
+  {
    "name": "walk and stop",
    "from": [
     -1.5,
@@ -13,7 +32,13 @@
     6.5
    ],
    "expect": "reach",
-   "linger": 1.5
+   "linger": 1.5,
+   "outside": [
+    2.8,
+    90,
+    -6,
+    0.0667
+   ]
   },
   {
    "name": "run and stop",
@@ -23,7 +48,13 @@
    ],
    "expect": "reach",
    "sprint": [],
-   "linger": 1.5
+   "linger": 1.5,
+   "outside": [
+    2.8,
+    90,
+    -6,
+    0.0667
+   ]
   },
   {
    "name": "turn on the spot",
@@ -306,6 +337,12 @@
      ],
      "seconds": 1.4
     }
+   ],
+   "outside": [
+    2.8,
+    90,
+    -6,
+    0.0667
    ]
   }
  ]

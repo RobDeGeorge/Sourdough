@@ -2,6 +2,25 @@
  "area": "island_cove",
  "legs": [
   {
+   "name": "wait until all can be drawn",
+   "from": [
+    -5.18,
+    2.6,
+    -0.4
+   ],
+   "to": [
+    -5.18,
+    -0.4
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 4.0,
+     "ready": true
+    }
+   ]
+  },
+  {
    "name": "up the ladder, sit in the ship, look from behind, and down again",
    "from": [
     -5.18,
@@ -44,6 +63,12 @@
      "view": true,
      "on": "Ground"
     }
+   ],
+   "outside": [
+    3.0,
+    140,
+    -6,
+    0.0667
    ]
   }
  ]

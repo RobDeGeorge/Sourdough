@@ -2,6 +2,25 @@
  "area": "island_cove",
  "legs": [
   {
+   "name": "wait until all can be drawn",
+   "from": [
+    5.6,
+    1.6,
+    1.4
+   ],
+   "to": [
+    5.6,
+    1.4
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 4.0,
+     "ready": true
+    }
+   ]
+  },
+  {
    "name": "hop-and-seat",
    "from": [
     5.6,
@@ -36,6 +55,12 @@
     {
      "seconds": 2.0
     }
+   ],
+   "outside": [
+    3.0,
+    60,
+    -10,
+    0.0667
    ]
   }
  ]

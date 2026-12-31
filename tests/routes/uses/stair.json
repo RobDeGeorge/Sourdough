@@ -2,6 +2,25 @@
  "area": "island_cove",
  "legs": [
   {
+   "name": "wait until all can be drawn",
+   "from": [
+    15.652,
+    6.6,
+    15.579
+   ],
+   "to": [
+    15.652,
+    15.579
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 4.0,
+     "ready": true
+    }
+   ]
+  },
+  {
    "name": "up the stair to the lantern",
    "through": [
     [
@@ -52,7 +71,13 @@
     6.6,
     15.579
    ],
-   "linger": 0.5
+   "linger": 0.5,
+   "outside": [
+    1.6,
+    150,
+    -10,
+    0.0667
+   ]
   }
  ]
 }
