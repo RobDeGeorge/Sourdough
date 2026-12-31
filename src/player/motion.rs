@@ -558,8 +558,8 @@ pub(crate) mod tests {
         walks_on([], solids, trunks, z, on).0
     }
 
-    /// The same up on some ground of its own; and how often one changed the side.
-    fn walks_on<const N: usize>(ground: [(Collider, Transform); N], solids: Vec<(Collider, Transform)>, trunks: bool, z: f32, on: bool) -> (Vec3, usize) {
+    /// The same up on some ground of its own; how often one changed the side, and how often one began to rest: no way found, or none that went on.
+    fn walks_on<const N: usize>(ground: [(Collider, Transform); N], solids: Vec<(Collider, Transform)>, trunks: bool, z: f32, on: bool) -> (Vec3, usize, usize) {
         let mut app = world(ground);
         for (shape, at) in solids {
             let layers = if trunks { LayerMask::DEFAULT | TRUNK } else { LayerMask::DEFAULT };
@@ -571,15 +571,18 @@ pub(crate) mod tests {
                 let (shape, filter) = (body_collider(), SpatialQueryFilter::default());
                 let solids = Solids { query: &query, shape: &shape, filter: &filter };
                 let mut m = Motion { limbs: Limbs { trunk_rounds: on, ..default() }, ..Motion::standing_at(Vec3::new(-2.0, 0.0, z)) };
-                let (mut last, mut turns) = (None, 0);
+                let (mut last, mut turns, mut rests, mut rested) = (None, 0, 0, 0.0);
                 for _ in 0..192 {
                     advance(&mut m, &solids, Vec3::X * 4.6, false, TICK);
+                    let rest = m.round.map_or(0.0, |r| r.rests);
+                    rests += usize::from(rest > rested);
+                    rested = rest;
                     if let Some(side) = m.round.filter(|r| r.rests <= 0.0).map(|r| r.side.z > 0.0) {
                         turns += usize::from(last.is_some_and(|l| l != side));
                         last = Some(side);
                     }
                 }
-                (m.feet(), turns)
+                (m.feet(), turns, rests)
             })
             .unwrap()
     }
@@ -604,7 +607,10 @@ pub(crate) mod tests {
         // Neighbours that leave no room on one side, and on neither.
         let one = walks_at(vec![trunk(0.0), trunk(0.8)], true, 0.0, true);
         assert!(one.x > 3.0 && one.z < 0.0, "{one}");
-        assert!(walks_at((-3..=3).map(|k| trunk(k as f32 * 0.8)).collect(), true, 0.0, true).x < 0.0);
+        let (shut, _, searches) = walks_on([], (-3..=3).map(|k| trunk(k as f32 * 0.8)).collect(), true, 0.0, true);
+        assert!(shut.x < 0.0);
+        // Three seconds of pushing where there is no way: that search is the dearest, so twice a second and no more.
+        assert!((1..=6).contains(&searches), "looked for a way {searches} times");
         // The same shape, but no tree; and a wall.
         assert!(walks_at(vec![trunk(0.0)], false, 0.0, true).x < 0.0);
         let wall = walks_at(vec![(Collider::cuboid(0.4, 3.0, 1.0), Transform::from_xyz(0.0, 1.5, 0.0))], false, 0.0, true);
