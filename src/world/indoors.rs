@@ -217,6 +217,12 @@ impl HouseDef {
         Vec2::new(off.x * cos + off.y * sin, off.y * cos - off.x * sin) + Vec2::from(self.size) * 0.5
     }
 
+    /// Floor, ceiling and walls of that room, in square metres.
+    pub fn walls_of(&self, room: usize) -> f32 {
+        let [x0, x1, y0, y1] = self.rooms.get(room).copied().unwrap_or_default();
+        2.0 * ((x1 - x0) * (y1 - y0) + (x1 - x0 + y1 - y0) * (self.ceiling - self.floor))
+    }
+
     pub fn room_at(&self, p: Vec3) -> Option<usize> {
         if self.tower.as_ref().is_some_and(|t| t.holds(p)) {
             return Some(TOWER);
