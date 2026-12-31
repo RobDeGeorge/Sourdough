@@ -288,37 +288,74 @@ pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) 
     out
 }
 
-/// From one way of being to the next without a jump: for a moment it is something of both.
+/// From one way of being to the next without a jump: only the new one is worked out, and what was between the two at that moment,
+/// in place and in speed, is added and fades. So an arm that swings swings on instead of stopping in a picture of itself.
+/// After D. Bollo, "Inertialization", GDC 2018; with springs instead of a polynomial after D. Holden, "Spring-It-On", 2021.
 #[derive(Default)]
 pub struct Blend {
     manner: u8,
     gone: f32,
-    /// As it was when the manner changed, and as it is, from the eye.
-    from: Option<Pose>,
+    /// As it was in the last two pictures, from the eye, and the time between them.
     last: Option<Pose>,
+    before: Option<(Pose, f32)>,
+    /// What is still between them, and how fast that changes: place, turn (its axis times its angle) and length of every bone.
+    off: Option<Box<[Left; 27]>>,
 }
 
-const BLENDS: f32 = 0.45;
+#[derive(Clone, Copy, Debug, Default)]
+struct Left {
+    at: (Vec3, Vec3),
+    turn: (Vec3, Vec3),
+    long: f32,
+}
+
+/// Half of it is gone after so many seconds, and after the second of these nothing is left to be seen.
+const HALF: f32 = 0.09;
+const FADES: f32 = 1.2;
+/// Faster than this nothing goes on by itself, metres and radians a second: a picture that came late would else throw an arm.
+const QUICKEST: f32 = 3.0;
+
+/// A critically damped spring towards nothing, right for any length of a picture.
+fn fades((x, v): (Vec3, Vec3), dt: f32) -> (Vec3, Vec3) {
+    let y = 2.0 * std::f32::consts::LN_2 / HALF;
+    let j = v + x * y;
+    let e = (-y * dt).exp();
+    (e * (x + j * dt), e * (v - j * y * dt))
+}
+
+/// The turn that is left, the short way round.
+fn between(from: Quat, to: Quat) -> Vec3 {
+    let q = from * to.inverse();
+    (if q.w < 0.0 { -q } else { q }).to_scaled_axis()
+}
 
 impl Blend {
     pub fn step(&mut self, manner: u8, mut pose: Pose, eye: Vec3, dt: f32) -> Pose {
         pose.at.iter_mut().for_each(|p| *p -= eye);
         if self.manner != manner {
-            (self.manner, self.gone, self.from) = (manner, 0.0, self.last.take());
+            (self.manner, self.gone) = (manner, 0.0);
+            self.off = self.last.as_ref().map(|last| {
+                Box::new(std::array::from_fn(|i| {
+                    let speed = |now: Vec3, then: Vec3, took: f32| ((now - then) / took).clamp_length_max(QUICKEST);
+                    let (goes, spins) = self.before.as_ref().filter(|(_, took)| *took > 1e-4).map_or((Vec3::ZERO, Vec3::ZERO), |(b, took)| (speed(last.at[i], b.at[i], *took), speed(between(last.turn[i], b.turn[i]), Vec3::ZERO, *took)));
+                    Left { at: (last.at[i] - pose.at[i], goes), turn: (between(last.turn[i], pose.turn[i]), spins), long: last.long[i] - pose.long[i] }
+                }))
+            });
         }
-        self.gone += dt / BLENDS;
-        if self.gone >= 1.0 {
-            self.from = None;
+        self.gone += dt;
+        if self.gone > FADES {
+            self.off = None;
         }
-        if let Some(from) = &self.from {
-            let k = smooth(0.0, 1.0, self.gone);
-            for i in 0..27 {
-                pose.at[i] = from.at[i].lerp(pose.at[i], k);
-                pose.turn[i] = from.turn[i].slerp(pose.turn[i], k).normalize();
-                pose.long[i] = from.long[i].lerp(pose.long[i], k);
+        if let Some(off) = &mut self.off {
+            for (i, left) in off.iter_mut().enumerate() {
+                (left.at, left.turn) = (fades(left.at, dt), fades(left.turn, dt));
+                left.long = fades((Vec3::X * left.long, Vec3::ZERO), dt).0.x;
+                pose.at[i] += left.at.0;
+                pose.turn[i] = (Quat::from_scaled_axis(left.turn.0) * pose.turn[i]).normalize();
+                pose.long[i] += left.long;
             }
         }
-        self.last = Some(pose.clone());
+        self.before = self.last.replace(pose.clone()).map(|p| (p, dt));
         pose.at.iter_mut().for_each(|p| *p += eye);
         pose
     }
@@ -417,6 +454,35 @@ mod tests {
         assert!((0..27).all(|i| first.at[i].distance(a.at[i]) < 0.05));
         let end = (0..60).map(|_| blend.step(2, b.clone(), Vec3::Y * 1.2, 0.016)).last().unwrap();
         assert!((0..27).all(|i| end.at[i].distance(b.at[i]) < 1e-4));
+    }
+
+    #[test]
+    fn what_moves_when_the_manner_changes_moves_on() {
+        let (rest, eyes) = made();
+        let eye = Vec3::Y * 1.2;
+        let sits = lay(&sits(Vec3::Y * 0.45, Vec3::X, 1.0, 0.09, &|_| Some(0.0)), eye, (0.0, 0.0), &rest, eyes);
+        let swims = lay(&swims(0.0, 0.0, 1.0, 0.0, eye, &|_| None), eye, (0.0, 0.0), &rest, eyes);
+        for dt in [1.0 / 30.0, 1.0 / 144.0] {
+            let mut blend = Blend::default();
+            let hand = ARMS[0][4];
+            // A hand that goes up at 1 m a second.
+            let mut at = 0.0;
+            for i in 0..10 {
+                let mut pose = sits.clone();
+                pose.at[hand].y += i as f32 * dt;
+                at = blend.step(1, pose, eye, dt).at[hand].y;
+            }
+            let next = blend.step(2, swims.clone(), eye, dt).at[hand].y;
+            let speed = (next - at) / dt;
+            assert!((-8.0..1.3).contains(&speed) && (next - at).abs() < 0.12, "at {dt} it goes on with {speed}");
+            let mut last = next;
+            for _ in 0..(1.3 / dt) as usize {
+                let now = blend.step(2, swims.clone(), eye, dt);
+                assert!(now.turn.iter().all(|q| q.is_normalized()) && (now.at[hand].y - last).abs() < 7.0 * dt, "a jerk");
+                last = now.at[hand].y;
+            }
+            assert!((last - swims.at[hand].y).abs() < 1e-4);
+        }
     }
 
     #[test]
