@@ -21,6 +21,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let hair = says.z > 0.5;
     let made = it.material.metallic;
     it.material.metallic = 0.0;
+    // A hair's edge is one pixel wide, however near one is: else its soft rim in the picture is drawn in the four steps of the samples.
+    let rim = max(fwidth(it.material.base_color.a), 0.02);
+    if hair && says.x > 0.5 { it.material.base_color.a = clamp((it.material.base_color.a - 0.45) / rim + 0.5, 0.0, 1.0); }
     if hair { it.material.base_color = alpha_discard(it.material.flags, it.material.alpha_cutoff, it.material.base_color); }
     var out: FragmentOutput;
     let smooth_n = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
