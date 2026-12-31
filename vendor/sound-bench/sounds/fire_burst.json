@@ -1,0 +1,120 @@
+{
+  "name": "A fireball bursts",
+  "about": "A crack, a push, rolling flame and embers.",
+  "tags": [
+    "spell"
+  ],
+  "inputs": [
+    {
+      "name": "force",
+      "at": 0.6,
+      "about": "how full it was"
+    }
+  ],
+  "knobs": {
+    "level": -4,
+    "hold": 1.8,
+    "vary_pitch": 1.5,
+    "vary_level": 1,
+    "vary_time": 0.15,
+    "room.level": 0,
+    "out.low_cut": 28,
+    "lfo1.rate": 17,
+    "lfo1.shape": "wander",
+    "1.kind": "noise",
+    "1.level": 8,
+    "1.color": 0.6,
+    "1.spread": 0.8,
+    "1.attack": 0.0006,
+    "1.decay": 0.26,
+    "1.filter": "band",
+    "1.cutoff": 1900,
+    "1.cutoff_bend": -2.6,
+    "1.cutoff_time": 0.16,
+    "1.q": 0.55,
+    "1.drive": 0.7,
+    "2.kind": "tone",
+    "2.level": -1,
+    "2.shape": 0.6,
+    "2.pitch": 112,
+    "2.bend": -14,
+    "2.bend_time": 0.24,
+    "2.attack": 0.002,
+    "2.decay": 0.75,
+    "2.drive": 0.5,
+    "3.kind": "noise",
+    "3.level": 1,
+    "3.color": 0.2,
+    "3.spread": 0.8,
+    "3.delay": 0.015,
+    "3.attack": 0.012,
+    "3.decay": 1.5,
+    "3.filter": "low",
+    "3.cutoff": 430,
+    "3.cutoff_bend": -1.5,
+    "3.cutoff_time": 0.9,
+    "3.q": 0.8,
+    "3.drive": 0.5,
+    "4.kind": "noise",
+    "4.level": 3,
+    "4.color": 0.45,
+    "4.spread": 1,
+    "4.delay": 0.06,
+    "4.attack": 0.08,
+    "4.decay": 1.7,
+    "4.filter": "band",
+    "4.cutoff": 760,
+    "4.cutoff_bend": -1,
+    "4.cutoff_time": 1.1,
+    "4.q": 0.6,
+    "4.drive": 0.4,
+    "5.kind": "sparks",
+    "5.level": 3,
+    "5.pitch": 1500,
+    "5.scatter": 22,
+    "5.color": 0.85,
+    "5.rate": 42,
+    "5.spark": 0.007,
+    "5.spread": 1,
+    "5.delay": 0.12,
+    "5.attack": 0.05,
+    "5.decay": 1.7
+  },
+  "routes": [
+    {
+      "from": "lfo1",
+      "to": "4.level",
+      "by": 0.16
+    },
+    {
+      "from": "lfo1",
+      "to": "3.level",
+      "by": 0.05
+    },
+    {
+      "from": "chance",
+      "to": "1.cutoff",
+      "by": 0.04
+    },
+    {
+      "from": "force",
+      "to": "2.level",
+      "by": 0.07
+    },
+    {
+      "from": "force",
+      "to": "3.level",
+      "by": 0.07
+    },
+    {
+      "from": "force",
+      "to": "2.pitch",
+      "by": -0.05
+    },
+    {
+      "from": "force",
+      "to": "3.decay",
+      "by": 0.05
+    }
+  ]
+}

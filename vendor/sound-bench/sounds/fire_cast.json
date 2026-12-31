@@ -1,0 +1,108 @@
+{
+  "name": "Fire leaves the hand",
+  "about": "The air catches with a push, and the flame flutters away.",
+  "tags": [
+    "spell"
+  ],
+  "inputs": [
+    {
+      "name": "force",
+      "at": 0.6,
+      "about": "how full it was"
+    }
+  ],
+  "knobs": {
+    "level": -2,
+    "hold": 0.9,
+    "vary_pitch": 1.5,
+    "vary_level": 1.5,
+    "vary_time": 0.12,
+    "room.level": 0,
+    "out.low_cut": 32,
+    "lfo1.rate": 21,
+    "lfo1.shape": "wander",
+    "1.kind": "noise",
+    "1.level": 2,
+    "1.color": 0.25,
+    "1.spread": 0.5,
+    "1.attack": 0.018,
+    "1.decay": 0.42,
+    "1.filter": "low",
+    "1.cutoff": 260,
+    "1.cutoff_bend": 1.7,
+    "1.cutoff_time": 0.09,
+    "1.q": 0.8,
+    "1.drive": 0.4,
+    "2.kind": "tone",
+    "2.level": -1,
+    "2.shape": 0.6,
+    "2.pitch": 112,
+    "2.bend": -12,
+    "2.bend_time": 0.2,
+    "2.attack": 0.006,
+    "2.decay": 0.34,
+    "2.drive": 0.3,
+    "3.kind": "noise",
+    "3.level": -3,
+    "3.color": 0.45,
+    "3.spread": 0.8,
+    "3.delay": 0.03,
+    "3.attack": 0.05,
+    "3.stay": 0.05,
+    "3.decay": 0.9,
+    "3.filter": "band",
+    "3.cutoff": 620,
+    "3.cutoff_bend": -0.7,
+    "3.cutoff_time": 0.7,
+    "3.q": 0.6,
+    "3.drive": 0.3,
+    "4.kind": "sparks",
+    "4.level": -9,
+    "4.pitch": 1900,
+    "4.scatter": 18,
+    "4.color": 0.9,
+    "4.rate": 34,
+    "4.spark": 0.005,
+    "4.spread": 0.8,
+    "4.delay": 0.04,
+    "4.attack": 0.02,
+    "4.decay": 0.8
+  },
+  "routes": [
+    {
+      "from": "lfo1",
+      "to": "3.level",
+      "by": 0.16
+    },
+    {
+      "from": "lfo1",
+      "to": "3.cutoff",
+      "by": 0.05
+    },
+    {
+      "from": "chance",
+      "to": "1.cutoff",
+      "by": 0.03
+    },
+    {
+      "from": "force",
+      "to": "2.level",
+      "by": 0.08
+    },
+    {
+      "from": "force",
+      "to": "1.level",
+      "by": 0.05
+    },
+    {
+      "from": "force",
+      "to": "2.pitch",
+      "by": -0.05
+    },
+    {
+      "from": "force",
+      "to": "3.decay",
+      "by": 0.06
+    }
+  ]
+}

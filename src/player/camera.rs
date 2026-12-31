@@ -52,6 +52,33 @@ pub struct PlayerCamera {
     /// How far the knees give after a leap, and how fast; and how fast one falls.
     dip: (f32, f32),
     falls: f32,
+    /// How much something close by shakes the view now, and for how long there has been any.
+    jarred: (f32, f32),
+}
+
+/// Something heavy happens there: whoever is near feels it in the view, for a moment. 1 is a slab of rock at one's feet.
+#[derive(Message, Clone, Copy)]
+pub struct Jar {
+    pub at: Vec3,
+    pub much: f32,
+    /// Metres off at which half of it is left.
+    pub reach: f32,
+}
+
+impl Jar {
+    fn felt(&self, eye: Vec3) -> f32 {
+        self.much / (1.0 + (self.at.distance(eye) / self.reach).powi(2))
+    }
+}
+
+/// Of a shake of 1: metres the eye is moved, and radians the horizon tips. Never where one looks: that would spoil the aim.
+const JAR: (f32, f32) = (0.014, 0.007);
+/// Several at once are no more than this.
+const JAR_MOST: f32 = 1.5;
+
+/// Where the eye is thrown, so long after the first: to all sides, and quicker than one can follow.
+fn jars(t: f32) -> Vec3 {
+    Vec3::new((t * 71.0).sin() * 0.7, (t * 93.0 + 1.0).sin(), (t * 57.0 + 2.0).sin() * 0.5)
 }
 
 /// How whatever carries the player changes the view. All zero on foot.
@@ -75,7 +102,7 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Outlook>().add_systems(OnEnter(AppState::Building), spawn_camera).add_systems(
+        app.init_resource::<Outlook>().add_message::<Jar>().add_systems(OnEnter(AppState::Building), spawn_camera).add_systems(
             Update,
             (follow_player.in_set(crate::state::Playing), apply_fov).in_set(CameraSystems),
         );
@@ -166,6 +193,7 @@ pub(super) fn follow_player(
     switches: Res<crate::switches::Switches>,
     player: Single<(&Player, &Motion, &MoveMode, &Moves)>,
     camera: Single<(&mut PlayerCamera, &mut Transform)>,
+    (mut jarrings, feel): (MessageReader<Jar>, Option<Res<crate::feel::Feel>>),
 ) {
     let (player, motion, mode, moves) = *player;
     let (mut camera, mut transform) = camera.into_inner();
@@ -210,9 +238,14 @@ pub(super) fn follow_player(
     let tip = tip - moves.wall().map_or(0.0, |out| out.dot(Quat::from_rotation_y(intent.yaw) * Vec3::X) * WALL_TIPS);
     camera.tip += (tip - camera.tip) * (1.0 - (-9.0 * dt).exp());
 
+    // It dies away as a blow does: most of it is over in a fifth of a second.
+    let more: f32 = jarrings.read().map(|j| j.felt(transform.translation)).sum();
+    let left = (camera.jarred.0 * (-9.0 * dt).exp() + more).min(JAR_MOST);
+    camera.jarred = if left < 0.01 { (0.0, 0.0) } else { (left, camera.jarred.1 + dt) };
+    let jar = jars(camera.jarred.1) * left * feel.map_or(1.0, |f| f.get("view.shake", 1.0));
     let look = intent.look();
-    transform.rotation = look * Quat::from_rotation_z(outlook.lean + camera.tip);
-    transform.translation = eye + look * (Vec3::Z * outlook.behind + outlook.shake) + Vec3::Y * outlook.above;
+    transform.rotation = look * Quat::from_rotation_z(outlook.lean + camera.tip + jar.x * JAR.1);
+    transform.translation = eye + look * (Vec3::Z * outlook.behind + outlook.shake + jar * JAR.0) + Vec3::Y * outlook.above;
 }
 
 /// How wide one sees with everything so many times nearer.
