@@ -1030,9 +1030,10 @@ fn drive(
                     commands.spawn(Screenshot::primary_window()).observe(save_to_disk(file));
                 }
                 // Once she took her rower for a sandbank, and rose under them.
-                let flies = leg.by_foot && boat.translation().y > 0.6;
+                let high = boat.translation().y - sea.level().unwrap_or(0.0);
+                let flies = leg.by_foot && high > 0.8;
                 if flies {
-                    println!("      the boat is {:.1} m up in the air", boat.translation().y);
+                    println!("      the boat is {high:.1} m over the water");
                 }
                 if way.length() < 2.0 {
                     println!("      rowed to {:.1?} in {:.1} s", boat.translation(), run.rowing);
@@ -1060,6 +1061,9 @@ fn drive(
         if let Some(ok) = done {
             let feet = motion.feet();
             println!("{}  rowed {} of {} points in {:.1} s and stood at {feet:.2?}", if ok { "ok  " } else { "FAIL" }, run.passed, leg.row.len(), run.rowing);
+            if !ok {
+                println!("      by then: {:?}", *mode);
+            }
             run.failures += !ok as u32;
             (run.settling, run.rowing, run.passed) = (None, 0.0, 0);
             run.index += 1;
