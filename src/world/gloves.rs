@@ -61,9 +61,10 @@ struct Cuff {
     right: bool,
 }
 
-/// Where the wrists of the hands are that hold something now, left and right, in the world.
+/// Where the wrists of the hands are that hold something now, left and right, in the world; and whether it is one's own hand that
+/// closes round it, for there is no glove made for the thing.
 #[derive(Resource, Default)]
-pub(super) struct Wrists(pub [Option<Vec3>; 2]);
+pub(super) struct Wrists(pub [Option<Vec3>; 2], pub [bool; 2]);
 
 /// The end of a glove that its sleeve comes out of.
 fn cuff(glove: &Mesh, sleeve: &Mesh) -> Option<Vec3> {
@@ -248,7 +249,7 @@ fn show(
             at.rotation = Quat::from_rotation_y(glove.turned);
         }
     }
-    wrists.0 = [None; 2];
+    *wrists = Wrists::default();
     for (of, cuff, at) in &cuffs {
         let Ok((thing, _, hands, seen)) = hands.get(of.parent()) else { continue };
         let Ok((_, tool)) = things.get(thing.parent()) else { continue };
@@ -258,7 +259,7 @@ fn show(
     }
     // No hand has been made for the glass yet: one's own is there, below it and behind it.
     if let Some((_, glass)) = things.iter().find(|(t, _)| t.name == super::hop::NAME && t.place == Place::Hand) {
-        wrists.0[1] = Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075));
+        *wrists = Wrists([wrists.0[0], Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075))], [false, true]);
     }
 }
 
