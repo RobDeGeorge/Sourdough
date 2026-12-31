@@ -71,7 +71,7 @@ fn speed(deep: f32) -> f32 {
     (9.8 * deep.clamp(0.06, DEEP)).sqrt()
 }
 
-/// Crests are never ruled with a ruler.
+/// Crests are never ruled with a ruler. `bent` in ocean.wesl is the same sum, with the way in added.
 fn bent(p: Vec2) -> f32 {
     0.55 * (p.x * 0.11 + p.y * 0.07 + 1.0).sin() + 0.35 * (p.x * 0.23 - p.y * 0.05).sin()
 }
