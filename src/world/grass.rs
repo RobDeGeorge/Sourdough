@@ -667,7 +667,21 @@ pub(super) fn packed_but_uv(mesh: Mesh, colors: AttributeQuantization) -> Mesh {
         // buffer to itself, and that is dear every picture (`tables.rs`).
         compress_attributes: MeshAttributeCompressionFlags::COMPRESS_NORMAL,
     };
-    mesh.compressed_mesh(&small).unwrap_or_else(|(mesh, _)| mesh)
+    let mut mesh = mesh.compressed_mesh(&small).unwrap_or_else(|(mesh, _)| mesh);
+    // Lists that grew by doubling are up to half empty, and may wait for long.
+    for (_, values) in mesh.attributes_mut() {
+        match values {
+            VertexAttributeValues::Float32x3(all) => all.shrink_to_fit(),
+            VertexAttributeValues::Float32x2(all) => all.shrink_to_fit(),
+            _ => {}
+        }
+    }
+    match mesh.indices_mut() {
+        Some(Indices::U16(all)) => all.shrink_to_fit(),
+        Some(Indices::U32(all)) => all.shrink_to_fit(),
+        None => {}
+    }
+    mesh
 }
 
 /// Nothing falls where nothing grew.
