@@ -3,6 +3,7 @@
 
 mod arrive;
 mod camera;
+pub mod harm;
 mod input;
 pub mod motion;
 pub mod moves;
@@ -53,6 +54,8 @@ pub enum MoveMode {
     Sit,
     /// In the ship, or on her ladder: `world/ship.rs`.
     Ride,
+    /// In the cannon: `world/cannon.rs`.
+    Barrel,
 }
 
 /// Somewhere past the edge of the area where the player was set down. They can
@@ -71,6 +74,7 @@ impl MoveMode {
             Self::Row => "Row",
             Self::Sit => "Sit",
             Self::Ride => "Ship",
+            Self::Barrel => "Cannon",
         }
     }
 }
@@ -84,10 +88,14 @@ pub struct Player {
     previous: Vec3,
     /// Feet position of the last safe, dry, solid footing.
     safe_feet: Vec3,
+    /// Where one wakes up again: the last place where nothing hurt for a while. And the next one, with how long it has been peaceful.
+    calm: Option<Vec3>,
+    soon: Option<(Vec3, f32)>,
     /// Seconds spent waiting for the ground to come.
     waited: f32,
     /// When they were last put back on top of the land, in seconds.
-    caught: f32,
+    /// When one was last lifted out of the ground, by the game's clock.
+    pub caught: f32,
 }
 
 impl Player {
@@ -100,6 +108,8 @@ impl Player {
     pub fn shift(&mut self, off: Vec3) {
         self.previous -= off;
         self.safe_feet -= off;
+        self.calm.iter_mut().for_each(|at| *at -= off);
+        self.soon.iter_mut().for_each(|(at, _)| *at -= off);
     }
 }
 
@@ -112,7 +122,7 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Camp>()
-            .add_plugins((input::InputPlugin, camera::CameraPlugin))
+            .add_plugins((input::InputPlugin, camera::CameraPlugin, harm::HarmPlugin))
             .add_systems(OnEnter(AppState::Playing), spawn_player)
             .add_systems(
                 Update,
@@ -132,7 +142,7 @@ fn spawn_player(mut commands: Commands, area: Res<CurrentArea>, mut intent: ResM
     commands.spawn((
         InArea,
         Name::new("Player"),
-        Player { previous: motion.pos, safe_feet: feet, waited: 0.0, caught: -10.0 },
+        Player { previous: motion.pos, safe_feet: feet, caught: -10.0, ..default() },
         MoveMode::Walk,
         Swim::No,
         Moves::default(),
@@ -175,7 +185,7 @@ fn move_player(
     }
 
     match mode {
-        MoveMode::Row | MoveMode::Sit | MoveMode::Ride => {}
+        MoveMode::Row | MoveMode::Sit | MoveMode::Ride | MoveMode::Barrel => {}
         MoveMode::Fly => {
             let speed = if intent.sprint { FLY_FAST_SPEED } else { FLY_SPEED };
             let wish = intent.fly_direction() * speed * intent.pace;
@@ -185,8 +195,11 @@ fn move_player(
             motion.ground = None;
         }
         // Put down where the ground has yet to come: wait for it, or one falls through the land.
-        MoveMode::Walk if !firm.at(motion.pos) => {
-            motion.vel = Vec3::ZERO;
+        // Whoever is flung high over it needs none yet, and keeps their speed where they have to wait.
+        MoveMode::Walk if !firm.at(motion.pos) && !(motion.flung && firm.height(motion.pos).is_some_and(|h| motion.feet().y > h + 8.0)) => {
+            if !motion.flung {
+                motion.vel = Vec3::ZERO;
+            }
             player.waited += time.delta_secs();
             // It never came: back to where one stood last, and if that is here, to the start.
             if player.waited > LONGEST_WAIT {
@@ -401,7 +414,7 @@ fn obey_interface(
     }
     if toggle {
         *mode = match *mode {
-            MoveMode::Walk | MoveMode::Row | MoveMode::Sit | MoveMode::Ride => MoveMode::Fly,
+            MoveMode::Walk | MoveMode::Row | MoveMode::Sit | MoveMode::Ride | MoveMode::Barrel => MoveMode::Fly,
             MoveMode::Fly => MoveMode::Walk,
         };
     }
