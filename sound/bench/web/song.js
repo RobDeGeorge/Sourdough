@@ -58,7 +58,9 @@ export class Band {
         todo.push({ at: at * step, till: (at + long) * step, order: 1, short: !loops && (hold = knobs.hold ?? hold) <= 1, skip: () => { for (const [k, v] of Object.entries(knobs)) desk.turn(core.by[k].at, v); }, go: (late = 0) => { for (const [k, v] of Object.entries(knobs)) desk.turn(core.by[k].at, v); desk.start(semitones, loud); if (late) desk.skip(late); it.held = loops; } });
         if (loops) todo.push({ at: (at + long) * step, order: 0, go: () => { desk.stop(); it.held = false; } });
       }
-      todo.sort((a, b) => a.at - b.at || a.order - b.order);
+      // A note that ends where the next begins stops before it, even if the sum of its steps came out a hair later: or it would silence the next.
+      const key = d => d.order ? d.at : d.at - 1e-6;
+      todo.sort((a, b) => key(a) - key(b) || a.order - b.order);
       const follows = Object.entries(t.moods ?? {}).map(([name, p]) => [this.moods.findIndex(m => m.name === name), ...p]);
       return Object.assign(it, { follows, there: this.#there(follows), todo, own, loops, gain, under: t.under ?? 0, next: this.#next(todo), peak: 0 });
     });

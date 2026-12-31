@@ -230,7 +230,9 @@ impl Band {
                 }
             }
             // At the same moment the old note stops before the new one starts.
-            todo.sort_by(|a, b| a.0.total_cmp(&b.0).then((!matches!(a.1, Does::Stops)).cmp(&!matches!(b.1, Does::Stops))));
+            // Even if the sum of its steps came out a hair later, or it would silence the new one.
+            let key = |a: &(f64, Does)| if matches!(a.1, Does::Stops) { a.0 - 1e-6 } else { a.0 };
+            todo.sort_by(|a, b| key(a).total_cmp(&key(b)).then((!matches!(a.1, Does::Stops)).cmp(&!matches!(b.1, Does::Stops))));
             let mut own: Vec<(usize, f32)> = todo.iter().filter_map(|(_, d)| if let Does::Turns(knob, _) = d { Some((*knob, patch.knobs[*knob])) } else { None }).collect();
             own.sort_by_key(|o| o.0);
             own.dedup_by_key(|o| o.0);

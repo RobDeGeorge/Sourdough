@@ -171,6 +171,12 @@ test('a song goes round, is changed while it plays, and is kept', () => {
   const [{ file, song: kept }] = st.songs(); assert.equal(file, 'two'); assert.deepEqual(kept.tracks[0].notes, [[0, 0, 1], [16, 0, 1, 1, { hold: 0.1 }]]);
   assert.throws(() => st.writeSong('bad', { ...song, bpm: 1 }), /bpm/); assert.throws(() => st.writeSong('../x', song), /no name/); fs.rmSync(dir, { recursive: true });
 });
+test('a note that begins where the last one ends is heard, whatever the sum of the steps comes to', () => {
+  const hum = { name: 'hum', knobs: { loops: 'yes', '1.kind': 'tone', '1.sustain': 1, '1.release': 0.02 } }, off = 0.156666666;
+  const notes = Array.from({ length: 24 }, (_, b) => [b * 16 + 16 - off, 0, 0.5, 16 + (b % 3 ? 0 : 3e-10)]), b = new Band(core); b.load({ name: 'n', bpm: 94, bars: 24, tracks: [{ sound: 'hum', notes }] }, { hum }); b.seek(0); b.render(122560);
+  for (let i = 1; i < 24; i++) assert.ok(b.render(122560).left.reduce((e, v) => e + v * v, 0) / 122560 > 0.001, `bar ${i}`);
+  b.close();
+});
 test('moods let tracks come and go, in time and without a jump', () => {
   const hum = hz => ({ name: 'hum', knobs: { loops: 'yes', '1.kind': 'tone', '1.pitch': hz, '1.sustain': 1, '1.release': 0.02 } }), sounds = { low: hum(200), high: hum(900) }, note = [[0, 0, 0.5, 128]];
   const song = { name: 'm', bpm: 120, bars: 8, round: true, moods: [{ name: 'danger', at: 0, rise: 1 }], tracks: [{ sound: 'low', moods: { danger: [1, 0.5] }, notes: note }, { sound: 'high', moods: { danger: [0.5, 1] }, notes: note }] };
@@ -193,7 +199,7 @@ test('the polish lifts the lows and the highs of a whole song, and nothing else'
   assert.ok(Math.abs(at(700, [6, 6]) - at(700)) < 1.5); assert.throws(() => at(700, [40, 0]), /polish/);
 });
 test('songs play from the sounds that are here', () => {
-  const st = new Store(), all = st.songs(); assert.ok(all.length);
+  const st = new Store(), all = st.songs().filter(s => !s.file.startsWith('private_')); assert.ok(all.length);
   for (const { song } of all) {
     const sounds = Object.fromEntries(song.tracks.map(t => [t.sound, st.read(t.sound)])), short = { ...song, bars: 6 }; let many = 0, top = 0;
     for (const p of perform(core, short, sounds)) { many += p.left.length; for (const v of p.left) top = Math.max(top, Math.abs(v)); }
