@@ -17,7 +17,7 @@ import bevy_pbr::render::pbr_types::PbrInput;
 import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow, fetch_spot_shadow};
 import bevy_pbr::render::pbr_lighting::F_AB;
 import super::skin::{DARK, Flesh, hollow, skin_by, skin_by_lamp, skin_by_sun, skin_here};
-import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, gem_light, gem_mirror, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
+import super::air::{air, sway, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, gem_light, gem_mirror, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 
@@ -49,6 +49,7 @@ struct Surface {
 // --- Trunks of the far woods. Change a number, reload the page: this file is not compiled in.
 const FAR_BARK_PLATES: f32 = 0.75;  // how strongly plates of bark stand out
 const FAR_BARK_SHADE: f32 = 0.58;   // light in the deepest dapples of the crown; 1 is none
+const FAR_REDWOOD: vec3<f32> = vec3<f32>(1.04, 0.96, 0.94); // a redwood's trunk from afar, against the colour it was given
 const FAR_NEEDLES: f32 = 0.75;      // how strongly tufts stand out in their crowns
 const HALL_LIGHT: vec3<f32> = vec3<f32>(0.46, 0.50, 0.52); // the same on what stands in its hall: the middle of all that is kept in those colours
 const LAB_LIGHT: f32 = 3.0;           // the light kept in the laboratory's vertex colours: what Blender's 1 is here (src/world/lab.rs)
@@ -191,6 +192,8 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
     var sum = vec3<f32>(0.0);
     // None that is out, as by day, and none that cannot reach this place.
     var left = reaching(p) & 0xFFFFFFu;
+    // Nor the great lamp of the lighthouse down here: `high_up` in src/world/air.rs.
+    if p.y < bitcast<f32>(air.reached_all.w) { left &= ~air.reached_all.z; }
     while left != 0u {
         let i = i32(firstTrailingBit(left));
         left &= left - 1u;
@@ -200,13 +203,16 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         var at = air.lamps[i].xyz;
         let straight = at - p;
         if dot(straight, straight) > reach * reach { continue; }
+        // Turned away from it, however it swings.
+        @if(!SKIN) { if dot(straight, n) < -0.30 { continue; } }
         let hung = at;
         if how == 1.0 {
             // It swings on its hook, and its pool of light with it. The shadows were worked
             // out for where it hangs at rest: asked from elsewhere, a wall close by shades itself in stripes.
             let t = globals.time;
             let own = f32(i) * 2.1;
-            at += vec3<f32>(sin(t * 1.9 + own) + 0.5 * sin(t * 3.1 + own * 1.7), 0.0, sin(t * 2.3 + own * 1.3)) * 0.035;
+            let s = sway((t * vec3<f32>(1.9, 3.1, 2.3) + own * vec3<f32>(1.0, 1.7, 1.3)) * 0.15915494);
+            at += vec3<f32>(s.x + 0.5 * s.y, 0.0, s.z) * 0.035;
         } else if how == 2.0 {
             // Near the fire its shadows dance, so src/world/lights.rs has it.
             // Unless the lantern in the hand has the moving shadows just now.
@@ -243,14 +249,15 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
             if far > 0.0 { continue; }
         }
         if facing <= 0.0 { continue; }
-        let edge = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
+        let part = d2 / (reach * reach);
+        let edge = max(1.0 - part * part, 0.0);
         let gives = lamp.rgb * (unsteady(i) * edge * edge * facing / d2);
         if max(gives.r, gives.g) * view.exposure < 0.0004 { continue; }
         let h = normalize(l + v);
         let nh = max(dot(n, h), 0.0);
         let a2 = rough * rough * rough * rough;
         let k = nh * nh * (a2 - 1.0) + 1.0;
-        let gloss = a2 / (3.14159 * k * k) / (4.0 * max(pow(dot(l, h), 2.0), 0.1) * (rough + 0.5));
+        let gloss = a2 / (3.14159 * k * k) / (4.0 * max(dot(l, h) * dot(l, h), 0.1) * (rough + 0.5));
         sum += gives * (body / 3.14159 + shine * gloss) * reaches(i, way, deep, turned);
     }
     return sum * view.exposure;
@@ -568,6 +575,11 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
                 way.y = sqrt(max(0.0, 1.0 - way.x * way.x - way.z * way.z));
                 if ((*lamp).flags & POINT_LIGHT_FLAGS_SPOT_LIGHT_Y_NEGATIVE) != 0u { way.y = -way.y; }
                 let cone = clamp(dot(-way, towards) * (*lamp).light_custom_data.z + (*lamp).light_custom_data.w, 0.0, 1.0);
+                // The wide light over the Skimmer's bow is known by its size: strong enough for ground that it only grazes, and no spot
+                // gets more than so many lux of it, or trunks close by would burn white. `HELD` in skimmer_model.rs.
+                if size > 0.015 && size < 0.025 {
+                    gives *= min(1.0, 5000.0 / max((*lamp).color_inverse_square_range.x * gives * max(facing, 0.05), 0.0001));
+                }
                 gives *= cone * cone;
                 // The lamp one wears is as strong as what one looks at is far off. What is held beside it, and the bush at one's elbow,
                 // would be burnt white by that (note 112): they get no more than so many lux.
@@ -650,9 +662,17 @@ fn beside_things(p: vec3<f32>, n: vec3<f32>) -> f32 {
     for (var i = 0; i < 12; i++) {
         let lump = textureLoad(nearby, vec2<i32>(i, 0), 0);
         if lump.w <= 0.0 { break; }
-        let to = lump.xyz - p;
+        var to = lump.xyz - p;
+        var wide = lump.w;
+        // A rod: it reaches to the next one, which is no lump of its own. `rod` in contact.rs.
+        if wide > 100.0 {
+            wide -= 100.0;
+            i++;
+            let along = textureLoad(nearby, vec2<i32>(i, 0), 0).xyz - lump.xyz;
+            to += along * clamp(-dot(to, along) / max(dot(along, along), 1e-4), 0.0, 1.0);
+        }
         let far2 = dot(to, to);
-        let r2 = lump.w * lump.w;
+        let r2 = wide * wide;
         if far2 > r2 * 16.0 { continue; }
         // What a ball of that size hides from a surface facing `n`.
         let hides = clamp(dot(n, to) / sqrt(max(far2, 1e-6)) + 0.12, 0.0, 1.0) * r2 / max(far2, r2);
@@ -1894,7 +1914,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             @if(!VERTEX_UVS_A && VERTEX_COLORS) {
                 // The far woods are one mesh, needles and trunks, and only wood is red
                 // (`woods_mesh` in blender/make_land.py). Plates of bark, and the crown's dapples.
-                if in.color.r > in.color.g * 1.25 {
+                if in.color.r > in.color.g * 2.07 && in.color.r < in.color.g * 3.0 {
+                    // Redwoods, the only wood so red (`far_bark` in blender/tree_kinds/redwood.json): strands that run up the
+                    // trunk, and as red as `redwood` is on the whole.
+                    let strand = noise2(vec2<f32>((p.x + p.z) * 2.2, p.y * 0.22));
+                    pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * FAR_REDWOOD * (1.0 + strand * 0.38), 1.0);
+                } else if in.color.r > in.color.g * 1.25 {
                     let q = vec2<f32>((p.x + p.z) * 7.0, p.y * 2.6);
                     let plate = noise2(q + noise2(q * 0.6) * 0.8);
                     let dapple = smoothstep(-0.25, 0.35, noise2(vec2<f32>(p.x - p.z, p.y * 0.8) * 0.9 + 4.0));
