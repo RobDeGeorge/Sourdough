@@ -3,13 +3,14 @@ Reads the head on the islanders' body (graft.py: suit.npz, face.npz) and the pag
   page/<who>2.glb       skin, two eyes, lashes, as the older heads have them; under the collar it is their neck
   kit.folk              one more head: the base body's points as this head's, worked out from what each point was made of
   skin/<who>2-*.png     its pictures: skin, stubble, height (Jr), a b c d r (Jr, carried over), s (carried over here), eyes as before
+With --like <head> it is somebody the page never had: <who>.glb and so on, with eyes, lashes, collar and shine from that head.
 Hair, hats and beards need no files: the game moves the older head's by how far the base points lie apart (kit.rs)."""
 import json, os, re, shutil, struct, subprocess, sys, numpy as np
 from pathlib import Path
-who, G, S = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]) / sys.argv[1]; new = who + '2'; A = Path('assets/things/people'); T = G / 'three' / who
+who, G, S = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]) / sys.argv[1]; like = sys.argv[sys.argv.index('--like') + 1] if '--like' in sys.argv else who; new = who + '2' if like == who else who; A = Path('assets/things/people'); T = G / 'three' / who
 step = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 KIND = {5121: 'u1', 5123: '<u2', 5125: '<u4', 5126: '<f4'}; WIDE = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}
-raw = (A / f'page/{who}.glb').read_bytes(); k = struct.unpack('<I', raw[12:16])[0]; g = json.loads(raw[20:20 + k]); raw = raw[28 + k:]
+raw = (A / f'page/{like}.glb').read_bytes(); k = struct.unpack('<I', raw[12:16])[0]; g = json.loads(raw[20:20 + k]); raw = raw[28 + k:]
 def get(i):
     c = g['accessors'][i]; v = g['bufferViews'][c['bufferView']]; w = WIDE[c['type']]; t = np.dtype(KIND[c['componentType']])
     return np.ndarray((c['count'], w), t, raw, v.get('byteOffset', 0) + c.get('byteOffset', 0), (v.get('byteStride', w * t.itemsize), t.itemsize)).copy()
@@ -52,7 +53,7 @@ s = json.dumps(j, separators=(',', ':')).encode(); s += b' ' * (-len(s) % 4); (A
 # The base body as this head: from the old one, moved until what is made of it lies where the new skin is.
 b = (A / 'kit.folk').read_bytes(); k = struct.unpack('<I', b[:4])[0]; info, b = json.loads(b[4:4 + k]), b[4 + k:]; many = info['points']; info['heads'] = [h for h in info['heads'] if h['id'] != new]
 if 'grown' in info: b = b[:info['grown']]; info['heads'] = [h for h in info['heads'] if h['points'] < info['grown']]
-own = next(h for h in info['heads'] if h['id'] == who); H = np.frombuffer(b, '<f4', many * 3, own['points']).reshape(-1, 3).astype(float); H = np.c_[H[:, 0], H[:, 2], -H[:, 1]]; B = H.copy()
+own = next(h for h in info['heads'] if h['id'] == like); H = np.frombuffer(b, '<f4', many * 3, own['points']).reshape(-1, 3).astype(float); H = np.c_[H[:, 0], H[:, 2], -H[:, 1]]; B = H.copy()
 of, share = z['of'], z['by'].copy(); up = P[:, 1] > 1.40; of, share, goal = of[up], share[up], P[up]
 for turn in range(60):
     off = goal - (B[of] * share[:, :, None]).sum(1); add_, much = np.zeros_like(B), np.zeros(many); np.add.at(add_, of, off[:, None] * share[:, :, None]); np.add.at(much, of, share); hit = much > 1e-6; B[hit] += add_[hit] / much[hit][:, None]
@@ -77,10 +78,10 @@ def even(file, lips, broad=22.0, much=0.62):
     red = p[..., 0] / p[..., 1].clip(0.01); most = np.median(red) * 1.22; p[..., 0] *= np.where(red > most, (most + (red - most) * 0.25) / red, 1) * keep + (1 - keep)   # ears glowed
     p = p.clip(0, 1); p = np.where(p <= 0.0031308, p * 12.92, 1.055 * p ** (1 / 2.4) - 0.055); Image.fromarray((p * 255 + 0.5).astype(np.uint8)).save(file)
 even(A / f'skin/{new}-skin.png', A / f'skin/{new}-a.png')
-for l in 'ei': shutil.copy(A / f'skin/{who}-{l}.png', A / f'skin/{new}-{l}.png')
+for l in 'ei': shutil.copy(A / f'skin/{like}-{l}.png', A / f'skin/{new}-{l}.png')
 if '--shape' in sys.argv: sys.exit()   # the pictures are there already
-code = (G / 'carry.py').read_text(); plainest = np.median(np.asarray(Image.open(A / f'skin/{who}-s.png').convert('RGBA')).reshape(-1, 4), 0).tolist()
+code = (G / 'carry.py').read_text(); plainest = np.median(np.asarray(Image.open(A / f'skin/{like}-s.png').convert('RGBA')).reshape(-1, 4), 0).tolist()
 code = code.replace("for l in 'abcdr':", "for l in 's':").replace('r=[128]*4)', f'r=[128]*4,s={plainest})'); assert "for l in 's'" in code and 's=[' in code
 tmp = Path(os.environ.get('WORK', '.')); (tmp / 'shine').mkdir(exist_ok=True); (tmp / 'carry_s.py').write_text(code)
-subprocess.run([sys.executable, str(tmp / 'carry_s.py'), str(A / f'page/{who}.glb'), str(A / 'skin'), who, str(T / 'skin/where.npz'), str(T / 'face.json'), str(tmp / 'shine')], check=True)
-Image.open(tmp / f'shine/{who}-s.png').convert('RGB').save(A / f'skin/{new}-s.png')
+subprocess.run([sys.executable, str(tmp / 'carry_s.py'), str(A / f'page/{like}.glb'), str(A / 'skin'), like, str(T / 'skin/where.npz'), str(T / 'face.json'), str(tmp / 'shine')], check=True)
+Image.open(tmp / f'shine/{like}-s.png').convert('RGB').save(A / f'skin/{new}-s.png')
