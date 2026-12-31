@@ -1,5 +1,6 @@
 //! Everything in an area that is not the player.
 
+mod rubs;
 mod air;
 mod airspace;
 mod beam;
@@ -44,6 +45,7 @@ mod fire_view;
 mod faces;
 mod lamplit;
 pub mod layers;
+mod wires;
 pub mod flight;
 mod footprints;
 mod geometry;
@@ -71,6 +73,7 @@ mod indoors;
 mod lab;
 mod cellar;
 pub mod lamps;
+mod lightning;
 pub mod lights;
 pub mod loose;
 #[cfg(not(target_arch = "wasm32"))]
@@ -106,7 +109,10 @@ mod seats;
 mod shadow_view;
 pub mod ship;
 mod spent_lights;
+mod ship_arm;
 pub mod ship_lights;
+mod skim;
+mod skimmer;
 mod ship_shape;
 mod ship_cries;
 mod ship_wreck;
@@ -151,7 +157,7 @@ pub mod cave;
 pub mod places;
 pub mod wood;
 mod yard;
-mod course;
+pub mod course;
 pub mod worn_lamp;
 
 pub use faces::FEELINGS;
@@ -196,6 +202,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(geometry::GeometryPlugin);
         app.add_plugins(glass::GlassPlugin);
         app.add_plugins(glow::GlowPlugin);
+        app.add_plugins(lightning::LightningPlugin);
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins((over_time::OverTimePlugin, afterwards::AfterwardsPlugin));
         app.add_plugins(grass::GrassPlugin);
@@ -209,6 +216,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(lights::LightsPlugin);
         app.add_plugins(lamps::LampsPlugin);
         app.add_plugins(layers::LayersPlugin);
+        app.add_plugins(wires::WiresPlugin);
         app.add_plugins(loose::LoosePlugin);
         app.add_plugins(marks::MarksPlugin);
         app.add_plugins(merge::MergePlugin);
@@ -229,6 +237,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(spent_lights::SpentLightsPlugin);
         app.add_plugins(ship::ShipPlugin);
         app.add_plugins(ship_lights::ShipLightsPlugin);
+        app.add_plugins(skimmer::SkimmerPlugin);
         app.add_plugins(sky::SkyPlugin);
         app.add_plugins(slates::SlatesPlugin);
         app.add_plugins(smoke::SmokePlugin);

@@ -21,6 +21,7 @@ use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::motion::{LOOSE, Motion};
 use crate::player::moves::Moves;
+use crate::player::swim::Swim;
 use crate::player::{Player, PlayerCamera};
 use crate::state::AppState;
 use crate::switches::Switches;
@@ -55,9 +56,67 @@ impl Plugin for HearingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GroundMap>().add_observer(survey).add_systems(
             Update,
-            (air, hums, footsteps, splashes, knocks).in_set(HearingSystems).run_if(in_state(AppState::Playing)),
-        );
+            (air, hums, footsteps, splashes, knocks, super::rubs::rubs).in_set(HearingSystems).run_if(in_state(AppState::Playing)),
+        )
+        .add_systems(Update, dives.after(crate::player::CameraSystems).run_if(in_state(AppState::Playing)))
+        .add_systems(Update, heart.run_if(in_state(AppState::Playing)))
+        .add_systems(OnExit(AppState::Playing), |mut ui: MessageWriter<ToUi>| _ = ui.write(UP));
     }
+}
+
+/// With less life than this one hears one's heart.
+const FAINT: f32 = 0.3;
+
+/// Seconds to the next beat, and how loud this one is: the less is left, the quicker and the louder. Nothing for the well and the fallen.
+fn beats(left: f32) -> Option<(f32, f32)> {
+    let low = 1.0 - left / FAINT;
+    (left > 0.0 && low > 0.0).then_some((1.1 - 0.4 * low, (0.4 + 0.9 * low).min(1.0)))
+}
+
+fn heart(time: Res<Time>, me: Query<&crate::health::Health, With<Player>>, mut wait: Local<f32>, mut ui: MessageWriter<ToUi>) {
+    *wait = (*wait - time.delta_secs()).max(0.0);
+    if *wait == 0.0
+        && let Some((next, loud)) = me.single().ok().and_then(|h| beats(h.left()))
+    {
+        *wait = next;
+        ui.write(ToUi::Heart { loud });
+    }
+}
+
+/// Ears in the air.
+const UP: ToUi = ToUi::Under { deep: 0.0, pull: None, swims: false };
+/// Where in a stroke the arms begin to pull: `swims` in postures.rs.
+const PULLS: f32 = 0.22;
+
+/// Whether one's ears are under water: under the wave that is drawn, not the calm sea. They go in a little deeper than they come out, or a
+/// ripple at the ear would open and shut them.
+fn goes_under(was: bool, deep: f32) -> bool {
+    deep > if was { 0.0 } else { 0.03 }
+}
+
+fn dives(
+    time: Res<Time>,
+    sea: Sea,
+    switches: Res<Switches>,
+    trod: Res<Trod>,
+    ear: Single<&Transform, With<PlayerCamera>>,
+    me: Query<(&Swim, &Motion), With<Player>>,
+    mut ui: MessageWriter<ToUi>,
+    mut was: Local<(bool, f32, f32)>,
+) {
+    let (under, wait, stroke) = &mut *was;
+    let deep = sea.surface(ear.translation).map_or(-1.0, |level| level - ear.translation.y);
+    let now = switches.on("ears_under_water") && goes_under(*under, deep);
+    let begins = (trod.stroke - PULLS).floor() > (std::mem::replace(stroke, trod.stroke) - PULLS).floor();
+    let (swims, speed) = me.single().map_or((false, 0.0), |(swim, body)| (matches!(swim, Swim::Yes { .. }), body.vel.length()));
+    // Lying still one only treads water.
+    let pull = (now && swims && begins && speed > 0.3).then(|| (0.35 + 0.2 * speed).min(1.0));
+    *wait -= time.delta_secs();
+    if now != *under || pull.is_some() || now && *wait <= 0.0 {
+        *wait = 0.1;
+        ui.write(if now { ToUi::Under { deep: deep.max(0.01), pull, swims } } else { UP });
+    }
+    *under = now;
 }
 
 fn survey(
@@ -478,8 +537,10 @@ fn knocks(
     (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     let was = std::mem::take(&mut *before);
+    let rings = super::rubs::on(&switches);
     for (thing, kind, at, vel, mass, wooden, piece, hers) in &things {
-        if *kind != RigidBody::Dynamic || piece.is_some_and(|p| p.hushed()) {
+        // Loose things ring by themselves: `rubs.rs`.
+        if *kind != RigidBody::Dynamic || piece.is_some_and(|p| p.hushed()) || (wooden && rings) {
             continue;
         }
         before.insert(thing, vel.0);
@@ -510,6 +571,13 @@ fn knocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heart_is_heard_only_when_little_is_left() {
+        assert!(beats(1.0).is_none() && beats(FAINT).is_none() && beats(0.0).is_none());
+        let (a, b) = (beats(0.25).unwrap(), beats(0.05).unwrap());
+        assert!(b.0 < a.0 && b.1 > a.1 && b.0 > 0.6 && b.1 <= 1.0);
+    }
     use crate::world::geometry::scenes;
 
     #[test]
