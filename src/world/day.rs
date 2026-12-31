@@ -367,9 +367,9 @@ impl Now {
         between(self.hour, 3.6, 8.1, 1.5)
     }
 
-    /// The same on low things alone, as in the photographs: it goes with the sun, and by eight there is none.
+    /// The same on low things alone, as in the photographs: it begins to melt at a quarter past seven, and by eight there is none.
     fn low_frost(&self) -> f32 {
-        between(self.hour, 3.6, 8.0, 1.6)
+        between(self.hour, 3.6, 8.0, 0.75)
     }
 
     /// How much of the rose of dawn the land takes; under a closed sky none.
@@ -667,8 +667,8 @@ mod tests {
 
     #[test]
     fn frost_is_gone_by_eight_and_rose_belongs_to_dawn() {
-        let frost = |h| between(h, 3.6, 8.0, 1.6);
-        assert!(frost(6.0) > 0.9 && (0.3..0.9).contains(&frost(7.0)) && frost(8.0) == 0.0 && frost(19.0) == 0.0);
+        let frost = |h| between(h, 3.6, 8.0, 0.75);
+        assert!(frost(6.0) == 1.0 && frost(7.0) == 1.0 && (0.2..0.8).contains(&frost(7.6)) && frost(8.0) == 0.0 && frost(19.0) == 0.0);
         let rose = |h| between(h, 4.9, 7.8, 1.1);
         assert!(rose(6.2) > 0.9 && rose(8.0) == 0.0 && rose(4.0) == 0.0);
     }

@@ -1687,27 +1687,16 @@ fn hash_step(x: f32) -> f32 {
     return mix(a, b, smoothstep(0.82, 1.0, fract(x)));
 }
 
-// The frost of `reference/mine/frosty-yard`, switch `low_frost`: the rims of low leaves are white with grains, the green shows between, and
-// over the rest lies no more than a breath. `thick` is highest at a rim. Where the sun falls it goes first.
-fn rimed(c: vec3<f32>, drawn: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32> {
-    let sun = smoothstep(0.02, 0.10, air.sun.y) * max(dot(n, air.sun.xyz), 0.0);
-    let left = clamp(air.heaven.w * 1.1 - sun * 1.8, 0.0, 1.0);
-    let much = left * (0.62 * smoothstep(0.50, 1.15, thick) + 0.11 * min(thick * 2.0, 1.0));
-    if much <= 0.002 { return c; }
-    let p = placed(drawn);
-    let near = 1.0 - smoothstep(0.8, 4.0, distance(drawn, view.world_position.xyz));
-    let lie = p.xz + p.y * vec2<f32>(0.6, -0.8);
-    let grains = 0.30 + 0.90 * smoothstep(-0.05, 0.24, noise2(lie * 620.0) + noise2(lie * 270.0) * 0.6 + noise2(lie * 45.0) * 0.5 + thick * 0.12 - 0.1);
-    let patches = 0.65 + 0.7 * noise2(p.xz * 1.3);
-    return mix(c, vec3<f32>(0.60, 0.65, 0.71), clamp(much * patches * mix(0.55, grains, near), 0.0, 0.75));
+// Frost lies on what looks up at the sky, in grains when seen from close by.
+// Sunlit sides lose it first. With the switch `low_frost` it is as in `reference/mine/frosty-yard`: all of it on low
+// herbs (`rimed`), white along the rims with green between, and a quarter on the turf and whatever else has some.
+fn frosted(c: vec3<f32>, drawn: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32> {
+    return rimed(c, drawn, n, thick, select(1.0, 0.25, air.heaven.w > 0.0));
 }
 
-// Frost lies on what looks up at the sky, in grains when seen from close by.
-// Sunlit sides lose it first.
-fn frosted(c: vec3<f32>, drawn: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32> {
-    if air.heaven.w > 0.0 { return rimed(c, drawn, n, thick); }
-    let cold = air.moon_color.w;
-    if cold <= 0.0 { return c; }
+fn rimed(c: vec3<f32>, drawn: vec3<f32>, n: vec3<f32>, thick: f32, share: f32) -> vec3<f32> {
+    let cold = max(air.moon_color.w, air.heaven.w);
+    if cold <= 0.0 || thick <= 0.0 { return c; }
     let p = placed(drawn);
     let near = 1.0 - smoothstep(0.8, 3.5, distance(drawn, view.world_position.xyz));
     let lie = p.xz + p.y * vec2<f32>(0.6, -0.8);
@@ -1715,7 +1704,7 @@ fn frosted(c: vec3<f32>, drawn: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32
     let sun = smoothstep(0.02, 0.12, air.sun.y) * max(dot(n, air.sun.xyz), 0.0);
     let left = clamp(cold * 1.3 - sun * 0.9 - 0.15, 0.0, 1.0);
     let patches = 0.75 + 0.5 * noise2(p.xz * 1.3);
-    return mix(c, vec3<f32>(0.60, 0.68, 0.78), clamp(left * thick * patches * mix(0.62, grains, near), 0.0, 0.85));
+    return mix(c, vec3<f32>(0.60, 0.68, 0.78), clamp(left * thick * patches * mix(0.62, grains, near), 0.0, 0.85) * share);
 }
 
 @fragment
@@ -1986,7 +1975,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     tint = surface.path.rgb;
                 }
             }
-            pbr.material.base_color = vec4<f32>(frosted(c * tint, p, pbr.N, rime), 1.0);
+            pbr.material.base_color = vec4<f32>(rimed(c * tint, p, pbr.N, rime, 1.0), 1.0);
             pbr.material.perceptual_roughness = 0.6;
             pbr.material.reflectance = vec3<f32>(0.3);
             open = vec3<f32>(0.35 + 0.65 * in.color.r);
