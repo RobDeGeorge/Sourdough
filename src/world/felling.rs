@@ -808,7 +808,7 @@ mod tests {
         world.insert_resource(Growing::nothing(false));
         let scene_of = world.spawn(Name::new("pine_1")).id();
         let tree = world.spawn((Timber::default(), GlobalTransform::default(), ChildOf(scene_of))).id();
-        let mut unsure = |world: &mut World| {
+        let unsure = |world: &mut World| {
             world.run_system_cached(scene).unwrap();
             world.resource::<Growing>().unsure
         };

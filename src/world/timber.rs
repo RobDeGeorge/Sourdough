@@ -65,7 +65,8 @@ impl Timber {
     #[cfg(test)]
     pub(super) fn bare() -> Self {
         let it = Self::default();
-        (drop(it.1.set(default())), drop(it.0.set(default())));
+        drop(it.1.set(default()));
+        drop(it.0.set(default()));
         it
     }
 
