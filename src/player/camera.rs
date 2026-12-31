@@ -158,7 +158,7 @@ fn settles((x, v): (f32, f32), dt: f32) -> (f32, f32) {
 
 /// Movement runs at a fixed rate; draw the body partway between the last two
 /// ticks so motion is smooth at any frame rate.
-fn follow_player(
+pub(super) fn follow_player(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
     intent: Res<PlayerIntent>,
