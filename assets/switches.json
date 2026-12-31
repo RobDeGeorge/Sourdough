@@ -126,6 +126,7 @@
   "trees_break": { "on": false, "reload": false, "what": "trees that are not too thick break where the ship runs into them, fall away from her and lie there; it costs her speed, by the thickness of the trunk. Redwoods and old oaks stop her, as before. Mend Everything on the Dev page, or a new start, puts them back" },
   "pictures_on_card": { "on": true, "reload": true, "what": "pictures that come with a model are kept on the graphics card only, not in main memory as well: some 770 MB less" },
   "shards_land": { "on": true, "reload": false, "what": "of a broken barrel, chair or bottle each board, hoop and shard is heard when and where it lands, by how large it is; off, the breaking has a made-up clatter in it. Needs sound_bench and sound_guns" },
+  "heel_and_toe": { "on": true, "reload": false, "what": "one's own steps are heard in parts, heel and toes each in the picture in which they are drawn on the ground; off, each step is one sound. Needs real_walk" },
   "things_ring": { "on": true, "reload": false, "what": "barrels, bottles, cans and the like ring by what they are made of and how large they are when they fall, and are heard as one drags or rolls them; off, they only knock" },
   "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" },
   "lightning": { "on": true, "reload": false, "what": "in a thunderstorm lightning strikes and thunder follows it; off, it only rains and blows hard. The Dev page can still ask for one" }
