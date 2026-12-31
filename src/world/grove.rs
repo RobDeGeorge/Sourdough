@@ -538,7 +538,7 @@ fn level(away: f32, ends: [f32; 2], was: Option<usize>) -> usize {
 }
 
 /// Which shapes must stand there, a bit for each, for one who comes as near as `near` and gets as far off as `far`. They fade
-/// over a tenth of the way to the line on either side; what stands goes later than it came.
+/// over a short stretch on either side of the line (`TREES` in soft.rs); what stands goes later than it came.
 fn shapes(near: f32, far: f32, ends: [f32; 2], was: u8) -> u8 {
     let room = |k: usize| if was & (1 << k) != 0 { 0.25 } else { 0.15 };
     let until = |k: usize, end: f32| near < end * (1.0 + room(k));
@@ -549,8 +549,9 @@ fn shapes(near: f32, far: f32, ends: [f32; 2], was: u8) -> u8 {
 /// Which shapes have a line close by, a bit for each: they fade, and no others, for what can fade costs more all of the time.
 /// `moves` is how far one gets until it is looked at again.
 fn fading(away: f32, moves: f32, ends: [f32; 2]) -> u8 {
-    let close = |end: f32| (away - end).abs() < end * 0.12 + 0.5 + moves;
-    close(ends[0]) as u8 * 0b011 | close(ends[1]) as u8 * 0b110
+    let close = |end: f32| (away - end).abs() < end * (super::soft::TREES + 0.01) + 0.5 + moves;
+    // At the further line, 38 m off and more, a change is hard: most of the trees that stand near a line of theirs stand near that one.
+    close(ends[0]) as u8 * 0b011
 }
 
 /// How far off something of this size can still be made out.
@@ -1301,9 +1302,9 @@ mod tests {
                 // Wherever two shapes are drawn, both fade; and there it is a thing of its own.
                 for away in (0..2000).map(|i| i as f32 * 0.1) {
                     let now = fading(away, 0.0, ends);
-                    for k in 0..2 {
-                        assert!((away - ends[k]).abs() > ends[k] * 0.1 || now >> k & 0b11 == 0b11, "{large} m large, {away} m off");
-                    }
+                    assert!((away - ends[0]).abs() > ends[0] * crate::world::soft::TREES || now == 0b11, "{large} m large, {away} m off");
+                    // Its middle shape must not begin to go where the far one does not come.
+                    assert!((away - ends[1]).abs() > ends[1] * crate::world::soft::TREES || now == 0, "{large} m large, {away} m off");
                 }
                 assert!(ends[1] * 1.1 < reach.each());
             }
