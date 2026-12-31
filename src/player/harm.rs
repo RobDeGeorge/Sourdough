@@ -210,4 +210,16 @@ mod tests {
     fn it_is_black_when_one_is_put_elsewhere() {
         assert_eq!((dark(0.0), dark(DARKENS), dark(DARKENS + DARK), dark(DARKENS + DARK + CLEARS)), (0.0, 1.0, 1.0, 0.0));
     }
+
+    /// Two parameters that want the same thing stop the game only when it starts: so it is asked here.
+    #[test]
+    fn no_system_is_in_its_own_way() {
+        let mut world = World::new();
+        _ = IntoSystem::into_system(falling).initialize(&mut world);
+        _ = IntoSystem::into_system(landed).initialize(&mut world);
+        _ = IntoSystem::into_system(spare).initialize(&mut world);
+        _ = IntoSystem::into_system(remember).initialize(&mut world);
+        _ = IntoSystem::into_system(wake).initialize(&mut world);
+        _ = IntoSystem::into_system(tell).initialize(&mut world);
+    }
 }
