@@ -1,6 +1,7 @@
 //! Things that are not fixed down. Tagged `solid = "loose"` in Blender, they
 //! fall, roll, float, and can be pushed, picked up and thrown.
 
+use avian3d::dynamics::solver::FlushContactStatusChangeQueue;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
@@ -252,6 +253,9 @@ fn lay_to_rest(
         if going.iter().any(|g| g.distance(at) < 1.5) {
             continue;
         }
+        // Avian cuts an island in two before it sleeps, and for that every contact has to be accounted for: of what was taken away in this
+        // same frame some are still waiting. Left in the chain they stop the program (or spoil the chain) at the next tick: 30 December.
+        commands.queue(FlushContactStatusChangeQueue);
         commands.queue(SleepBody(thing));
         if let Ok((_, mut loose, _)) = things.get_mut(thing) {
             loose.fidgets.stays = GOING_NOWHERE - 1.5;
@@ -483,6 +487,105 @@ mod tests {
                 .chain(),
         );
         (app, object)
+    }
+
+    /// Six crates in a row that touch. One goes, and later another in the very frame in which the first is put to sleep.
+    fn one_goes_as_another_is_laid_to_rest(accounted: bool) {
+        let mut app = world([]);
+        let row: Vec<Entity> = (0..6)
+            .map(|i| app.world_mut().spawn((RigidBody::Dynamic, Collider::cuboid(0.4, 0.4, 0.4), Transform::from_xyz(i as f32 * 0.399, 0.2, 0.0))).id())
+            .collect();
+        (0..10).for_each(|_| app.update());
+        app.world_mut().despawn(row[5]);
+        app.update();
+        app.world_mut().despawn(row[3]);
+        if accounted {
+            FlushContactStatusChangeQueue.apply(app.world_mut());
+        }
+        SleepBody(row[0]).apply(app.world_mut()).unwrap();
+        (0..60).for_each(|_| app.update());
+        assert!(app.world().get_entity(row[4]).is_ok());
+    }
+
+    #[test]
+    fn what_goes_as_another_is_laid_to_rest_leaves_nothing_behind() {
+        one_goes_as_another_is_laid_to_rest(true);
+    }
+
+    /// All asleep together, and then some of them go in one tick: nobody splits anything there.
+    #[test]
+    fn what_goes_from_among_sleepers_when_all_are_laid_to_rest_leaves_nothing_behind() {
+        let mut app = world([]);
+        let row: Vec<Entity> = (0..6)
+            .map(|i| app.world_mut().spawn((RigidBody::Dynamic, Collider::cuboid(0.4, 0.4, 0.4), Transform::from_xyz(i as f32 * 0.399, 0.2, 0.0))).id())
+            .collect();
+        assert!(sleeps_after(&mut app, row[0], 600).is_some(), "the row never slept");
+        [5, 3, 1].into_iter().for_each(|i| _ = app.world_mut().despawn(row[i]));
+        (0..200).for_each(|_| app.update());
+        assert!([0, 2, 4].iter().all(|i| app.world().get_entity(row[*i]).is_ok()));
+    }
+
+    /// Heaps of boards that sleep and go one by one, as after a walk with the hammer (a piece is a loose thing too); with `rests`, one of each heap is laid to rest again and again.
+    fn heaps_go(rests: bool, accounted: bool) {
+        let mut app = world([]);
+        let mut dice = 7u32;
+        let mut roll = move || {
+            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (dice >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let mut boards = vec![];
+        for heap in 0..8 {
+            for n in 0..14 {
+                let at = Vec3::new(heap as f32 * 1.6 - 6.0 + roll() * 0.4, 0.1 + n as f32 * 0.09, roll() * 0.4);
+                let turn = Quat::from_rotation_y(roll() * 6.0);
+                // As pieces are made: the body, and its shape on a child.
+                let (set, half) = (Transform::from_translation(at).with_rotation(turn), Vec3::new(0.35, 0.025, 0.06));
+                let board = app.world_mut().spawn((set, Visibility::default())).id();
+                let part = app.world_mut().spawn((Transform::default(), ChildOf(board))).id();
+                let_go(&mut app.world_mut().commands(), board, set, vec![(part, Collider::cuboid(0.7, 0.05, 0.12), Aabb3 { min: -half, max: half })], 420.0);
+                boards.push(board);
+            }
+        }
+        app.world_mut().flush();
+        let kept: Vec<Entity> = boards.iter().copied().step_by(14).collect();
+        (0..900).for_each(|_| app.update());
+        let sleeping = boards.iter().filter(|b| app.world().get::<Sleeping>(**b).is_some()).count();
+        println!("{sleeping} of {} sleep", boards.len());
+        let mut going: Vec<(usize, Entity)> = boards.iter().filter(|b| !kept.contains(b)).map(|b| ((roll() * 300.0) as usize, *b)).collect();
+        for tick in 0..500 {
+            going.retain(|(when, board)| *when > tick || !app.world_mut().despawn(*board));
+            if rests && tick % 7 == 0 {
+                if accounted {
+                    FlushContactStatusChangeQueue.apply(app.world_mut());
+                }
+                kept.iter().for_each(|k| SleepBody(*k).apply(app.world_mut()).unwrap());
+            }
+            app.update();
+        }
+        assert!(going.is_empty());
+    }
+
+    #[test]
+    fn heaps_go_and_nobody_is_laid_to_rest() {
+        heaps_go(false, false);
+    }
+
+    #[test]
+    fn heaps_go_as_others_are_laid_to_rest() {
+        heaps_go(true, true);
+    }
+
+    #[test]
+    #[should_panic]
+    fn heaps_go_unaccounted_for() {
+        heaps_go(true, false);
+    }
+
+    /// Avian 0.8.0 as it is. Does this fail, a newer one has mended it, and the flush in `lay_to_rest` may go.
+    #[test]
+    #[should_panic]
+    fn without_accounting_for_it_avian_stops() {
+        one_goes_as_another_is_laid_to_rest(false);
     }
 
     fn sleeps_after(app: &mut App, thing: Entity, ticks: usize) -> Option<usize> {
