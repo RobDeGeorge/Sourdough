@@ -1,0 +1,71 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    15.0,
+    6.85,
+    34.4
+   ],
+   "to": [
+    15.0,
+    34.4
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 4.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "take a milkshake",
+   "from": [
+    15.0,
+    6.85,
+    34.4
+   ],
+   "to": [
+    15.0,
+    35.0
+   ],
+   "expect": "reach",
+   "grab": true,
+   "look": [
+    15.6,
+    7.65,
+    35.72
+   ],
+   "linger": 0.8,
+   "outside": [
+    1.9,
+    145,
+    -10,
+    0.0667
+   ]
+  },
+  {
+   "name": "put it back on the table",
+   "to": [
+    15.0,
+    35.0
+   ],
+   "expect": "reach",
+   "look": [
+    15.75,
+    7.6,
+    35.75
+   ],
+   "grab": true,
+   "linger": 1.0,
+   "outside": [
+    1.9,
+    145,
+    -10,
+    0.0667
+   ]
+  }
+ ]
+}
