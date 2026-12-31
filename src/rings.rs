@@ -17,10 +17,12 @@ pub enum Stuff {
     Tin,
     /// Books.
     Paper,
+    /// A small bell of bronze. No thing is called that by itself: whoever hangs one says so, with `Touch::bell`.
+    Bell,
 }
 
 impl Stuff {
-    pub const ALL: [Self; 7] = [Self::Cask, Self::Wood, Self::Glass, Self::Ware, Self::Iron, Self::Tin, Self::Paper];
+    pub const ALL: [Self; 8] = [Self::Cask, Self::Wood, Self::Glass, Self::Ware, Self::Iron, Self::Tin, Self::Paper, Self::Bell];
 
     /// By what it is called in the scene.
     pub fn of(name: &str) -> Self {
@@ -49,6 +51,9 @@ impl Stuff {
             Self::Iron => (1150.0, 0.9, 2.2, 0.6, [1.0, 1.51, 2.41, 2.76, 3.63, 4.9, 5.4, 6.7, 7.9, 8.93]),
             Self::Tin => (430.0, 0.8, 0.45, 0.4, [1.0, 1.34, 1.86, 2.31, 2.97, 3.72, 4.51, 5.8, 7.3, 9.1]),
             Self::Paper => (170.0, 0.6, 0.06, 1.0, [1.0, 1.7, 2.3, 3.2, 4.4, 5.3, 6.1, 7.5, 9.0, 11.0]),
+            // No bell is quite round, so each of its low tones is two, close together, that beat (Thomas Rossing, "Science of Percussion
+            // Instruments", 2000). The third over the first is a little flat, as in one that was cast and never tuned.
+            Self::Bell => (710.0, 1.0, 3.9, 0.75, [1.0, 1.0021, 2.03, 2.38, 2.3852, 3.0, 4.13, 5.41, 6.78, 8.24]),
         }
     }
 
@@ -58,6 +63,8 @@ impl Stuff {
             Self::Cask => 0.0022,
             Self::Wood => 0.0014,
             Self::Glass => 0.00025,
+            // Its clapper is iron.
+            Self::Bell => 0.0002,
             Self::Ware => 0.0004,
             Self::Iron => 0.0003,
             Self::Tin => 0.0005,
@@ -68,7 +75,7 @@ impl Stuff {
     /// How loud a blow makes it: what rings for long is loud enough with less, and thin glass is heard though it is small.
     pub fn strong(self) -> f32 {
         match self {
-            Self::Iron => 0.4,
+            Self::Iron | Self::Bell => 0.4,
             Self::Tin => 0.6,
             Self::Glass => 1.6,
             _ => 1.0,
@@ -78,7 +85,7 @@ impl Stuff {
     /// How rough its skin is, 0 to 1.
     pub fn rough(self) -> f32 {
         match self {
-            Self::Glass => 0.25,
+            Self::Glass | Self::Bell => 0.25,
             Self::Ware | Self::Iron => 0.45,
             Self::Tin => 0.5,
             Self::Paper => 0.6,
@@ -92,7 +99,7 @@ impl Stuff {
             Self::Cask => 9.0,
             Self::Wood => 4.0,
             Self::Glass | Self::Ware => 2.0,
-            Self::Iron | Self::Tin => 3.0,
+            Self::Iron | Self::Tin | Self::Bell => 3.0,
             Self::Paper => 1.0,
         }
     }
@@ -121,11 +128,13 @@ pub fn tones(stuff: Stuff, size: f32, who: u64) -> [Tone; TONES] {
         dice ^= dice << 5;
         (dice >> 8) as f32 / 8_388_608.0 - 1.0
     };
-    let whole = 1.0 + 0.05 * stray();
+    // A bell's tones stand where they were cast, else its pairs would no longer beat.
+    let strays = if stuff == Stuff::Bell { 0.0 } else { 0.025 };
+    let whole = 1.0 + 2.0 * strays * stray();
     // Large things ring longer.
     let long = dies * (size / 0.1).clamp(0.2, 6.0).powf(0.35);
     std::array::from_fn(|n| Tone {
-        hz: first * whole * over[n] * (1.0 + 0.025 * stray()),
+        hz: first * whole * over[n] * (1.0 + strays * stray()),
         dies: long / over[n].powf(sooner),
         loud: (0.75 + 0.25 * stray()) / (1.0 + n as f32 * 0.22),
     })
@@ -151,6 +160,13 @@ pub struct Touch {
     pub press: f32,
     /// What lies under it swallows: 0 boards and rock, 1 dry sand.
     pub deaf: f32,
+}
+
+impl Touch {
+    /// A small bell of bronze is struck, `blow` 0 to 1. Say it again with 0 while it rings and it stays where it hangs as one runs on.
+    pub fn bell(id: u64, off: [f32; 3], blow: f32) -> Self {
+        Self { id, stuff: Stuff::Bell, size: 0.06, off, blow, slips: 0.0, rolls: 0.0, turns: 0.0, press: 1.0, deaf: 0.0 }
+    }
 }
 
 /// A piece of something broken knocks against something, once.
