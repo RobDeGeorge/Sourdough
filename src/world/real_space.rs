@@ -56,7 +56,10 @@ pub struct Walls<'w, 's> {
 
 /// The walls of a room people live in, with all that stands before them: curtains, beds, shelves, a rug. The rays meet only the
 /// bare walls, and a room of bare walls rings like an empty one.
-const HOME: Stuff = Stuff { name: "wall", swallows: [0.15, 0.22, 0.28], rough: 0.6, lets: [0.30, 0.12, 0.05] };
+const HOME: Stuff = Stuff { name: "wall", swallows: [0.15, 0.22, 0.28], rough: 0.6, lets: [0.30, 0.12, 0.05], skin: 0 };
+
+/// All of the ship is one skin.
+pub(super) const SHIP: u32 = 1;
 
 /// What a thing is made of, by the name of its paint, else by its own.
 fn stuff(paint: &str, name: &str) -> Stuff {
@@ -99,10 +102,18 @@ impl Walls<'_, '_> {
                 Stuff::EARTH
             };
         }
+        // The house has walls one hears a little through, plastered outside and lined inside; the tower's are a metre of stone.
+        if ["House_Walls", "House_Roof", "Slates_House"].iter().any(|n| own.starts_with(n) || over.starts_with(n)) {
+            return HOME;
+        }
         let known = stuff(paint, own);
         let known = if known == Stuff::ROCK { stuff("", over) } else { known };
         // A wall is met on its face: a hand's breadth into the room says which room it is. The tower is bare stone.
         let lived_in = |at: Vec3| self.area.room_at(at).is_some_and(|room| room != super::indoors::TOWER);
+        // She is solid in a dozen full bodies that reach into one another: one skin all the same.
+        if own.starts_with("Ship_") || over.starts_with("Ship_") {
+            return Stuff { skin: SHIP, ..known };
+        }
         if known != Stuff::GLASS && lived_in(at + before * 0.1) { HOME } else { known }
     }
 }
