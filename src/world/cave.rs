@@ -49,7 +49,7 @@ impl Plugin for CavePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Coming>())
             .add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(Update, drip.run_if(in_state(AppState::Playing)))
+            .add_systems(Update, drip.in_set(crate::state::Playing))
             .add_systems(Update, set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)));
     }
 }
