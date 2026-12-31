@@ -7,7 +7,6 @@ use super::painted::{LandPaint, Painted};
 use crate::player::Player;
 use crate::player::motion::Motion;
 use super::body::Trod;
-use crate::state::AppState;
 
 const STRIDE: f32 = 0.74;
 
@@ -22,7 +21,7 @@ pub struct FootprintsPlugin;
 impl Plugin for FootprintsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Steps>()
-            .add_systems(Update, tread.run_if(in_state(AppState::Playing)));
+            .add_systems(Update, tread.in_set(crate::state::Playing));
     }
 }
 

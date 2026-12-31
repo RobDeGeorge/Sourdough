@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use super::animals::{Animal, Event, Kind as Beast, Pose, Seen, World as _};
 use super::beasts::{Heights, Here};
 use super::day::Clock;
+use super::doze::{Doze, Eyes, Since, steps};
 use super::origin::{Origin, Shifted};
 use super::painted::Painted;
 use super::surf::Surf;
@@ -30,6 +31,8 @@ const HOME: Vec2 = Vec2::new(-222.0, -72.0);
 /// Says which evenings are hers.
 const SEED: u64 = 6;
 const SEEN: f32 = 300.0;
+/// Hidden, she only drifts about under water; closer than this she does it at every picture.
+const HIDES: f32 = 150.0;
 /// Closer than this she is drawn with every hair.
 const CLOSE: f32 = 13.0;
 /// From her hips, where the model has its middle, up to her throat.
@@ -73,8 +76,15 @@ impl Plugin for MermaidPlugin {
         app.init_resource::<MermaidAt>()
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Her>())
             .add_systems(OnEnter(AppState::Building), send_for)
-            .add_systems(Update, (draw, live).chain().run_if(resource_exists::<Her>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
+            .add_systems(Update, (draw, live).chain().run_if(resource_exists::<Her>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing)).and_then(awake)));
     }
+}
+
+/// She dozes while she is hidden far out, and while nobody can see her.
+fn awake(her: Res<Her>, known: Res<MermaidAt>, eyes: Eyes, mut doze: Doze) -> bool {
+    let pose = her.moves.pose();
+    let near = known.now || if pose.visible { eyes.may_see(pose.at, 3.0, SEEN) } else { eyes.far(pose.at) < HIDES };
+    doze.over(near, 0.11)
 }
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, origin: Res<Origin>, assets: Res<AssetServer>) {
@@ -144,7 +154,7 @@ fn live(
     origin: Res<Origin>,
     area: Res<CurrentArea>,
     space: SpatialQuery,
-    (time, clock): (Res<Time>, Res<Clock>),
+    (time, clock, mut slept): (Res<Time>, Res<Clock>, Local<Since>),
     (eye, body): (Single<&Transform, With<PlayerCamera>>, Query<Entity, With<Player>>),
     mut shifts: MessageReader<Shifted>,
     mut splashes: MessageWriter<crate::world::Splash>,
@@ -158,8 +168,10 @@ fn live(
     let her = &mut *her;
     let moved: Vec3 = shifts.read().map(|s| s.0).sum();
     her.moves.shift(moved);
-    let (who, dt) = (eye.translation, time.delta_secs().min(0.05));
-    let speed = her.before.map_or(Vec3::ZERO, |b| (who + moved - b) / dt.max(1e-3));
+    let since = slept.last(&time);
+    let (many, piece) = steps(since);
+    let (who, dt) = (eye.translation, many as f32 * piece);
+    let speed = her.before.map_or(Vec3::ZERO, |b| (who + moved - b) / since.max(1e-3));
     let speed = if speed.length() > 30.0 { Vec3::ZERO } else { speed };
     her.before = Some(who);
     let (mut at, mut shown) = whole.into_inner();
@@ -193,8 +205,8 @@ fn live(
         info!("mermaid called: evening {:?}, visible {}, under {}, at {:.1}, home {:.1}, eye {:.1}, water {:?}, bed {:?}, parts {}", her.evening, p.visible, p.under, p.at, home, who, here.water(p.at.x, p.at.z), here.bed(p.at.xz() + here.off), her.paints.len());
     }
     let seen = Seen { day: her.evening.unwrap_or(seen.day), ..seen };
-    if dt > 0.0 {
-        for event in her.moves.step(&here, &seen, dt) {
+    for _ in 0..many {
+        for event in her.moves.step(&here, &seen, piece) {
             if let Event::Splash { at, strength } = event {
                 // Slipping under, not falling in: a few soft ones side by side. A hard one throws a jet straight up.
                 for (i, [x, z]) in [[0.0, 0.0], [0.24, 0.13], [-0.19, 0.22], [0.07, -0.27], [-0.26, -0.10]].into_iter().enumerate() {

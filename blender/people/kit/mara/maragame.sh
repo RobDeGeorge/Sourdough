@@ -16,4 +16,4 @@ f,js=sys.argv[1:]; d=open(f,'rb').read(); n=struct.unpack('<I',d[12:16])[0]; g=j
 j=json.dumps(g,separators=(',',':')).encode(); j+=b' '*(-len(j)%4); r=d[20+n:]; open(f,'wb').write(struct.pack('<III',0x46546C67,2,20+len(j)+len(r))+struct.pack('<II',len(j),0x4E4F534A)+j+r)
 s=open(js).read(); D=json.loads(s); print('lids shut, as made',D['face']['shut']); D['face']['shut']=[round(q*1.10,4) for q in D['face']['shut']]; open(js,'w').write(json.dumps(D,separators=(',',':')))
 P
-step files; for k in "" 3 9 25; do cp $O/capped/islander-mara$k.glb $A/islander-mara-b$k.glb; done; cp $O/skin.png $A/skin/islander-mara-b.png; cp $T/hair6/hair.png $A/skin/tufts-tied-b.png; ls -la $A/islander-mara-b* $A/skin/*-b.png | cut -c24-; echo READY
+step files; for k in "" 3 9 25; do cp $O/capped/islander-mara$k.glb $A/islander-mara-b$k.glb; done; cp $O/skin.png $A/skin/islander-mara-b.png; cp $T/hair6/hair.png $A/skin/tufts-tied-b.png; ls -la $A/islander-mara-b* $A/skin/*-b.png | cut -c24-; python3 $K/shellcut.py $A/islander-mara-b write; echo READY
