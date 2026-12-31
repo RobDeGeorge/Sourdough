@@ -368,9 +368,16 @@ fn without_collar(mesh: &Mesh, neck: Vec3) -> Mesh {
     mesh
 }
 
+/// The same as `MINDTIDE_OUTSIDE` for one spot of a list: `rounds.rs`.
+#[cfg(feature = "autotest")]
+pub static OUTSIDE: std::sync::Mutex<Option<[f32; 4]>> = std::sync::Mutex::new(None);
+
 /// For pictures only: `MINDTIDE_OUTSIDE`, see `from_outside`.
 #[cfg(feature = "autotest")]
 fn asked() -> Option<[f32; 4]> {
+    if let Some(outside) = OUTSIDE.lock().ok().and_then(|o| *o) {
+        return Some(outside);
+    }
     static ASKED: std::sync::OnceLock<Option<[f32; 4]>> = std::sync::OnceLock::new();
     *ASKED.get_or_init(|| std::env::var("MINDTIDE_OUTSIDE").ok()?.split(',').filter_map(|n| n.parse().ok()).collect::<Vec<f32>>().try_into().ok())
 }

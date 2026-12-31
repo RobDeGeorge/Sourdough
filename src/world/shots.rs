@@ -783,6 +783,12 @@ fn fly(
                 break;
             };
             it.left = 0.0;
+            if let Some(eye) = &eye {
+                let what = if shot.bursts > 0.0 { Some(("fire_burst", 34.0)) } else if shot.sticks > 0.0 { Some(("ice_hits", 16.0)) } else { None };
+                if let Some((what, reach)) = what {
+                    ui.write(happens(eye, what, at.translation, 0.5 * it.much, reach));
+                }
+            }
             let body = bodies.get(hit.entity).map_or(hit.entity, |c| c.body);
             let (wide, much) = (shot.bursts * it.much.sqrt(), feel.get(shot.harm.1, shot.harm.0) * it.much);
             for (on, place) in &living {

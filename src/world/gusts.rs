@@ -14,7 +14,8 @@ use super::water::Sea;
 use super::{Dust, Splash, Spray, Struck, pseudo_rand};
 use crate::area::InArea;
 use crate::feel::Feel;
-use crate::player::Player;
+use crate::messages::ToUi;
+use crate::player::{Player, PlayerCamera};
 use crate::player::motion::{Motion, met_by_blows};
 use crate::state::AppState;
 
@@ -190,6 +191,7 @@ fn blow(
     player: Single<(Entity, &mut Motion), With<Player>>,
     mut things: Query<(Entity, &RigidBody, &GlobalTransform, &ComputedMass, &mut LinearVelocity, &mut AngularVelocity), Without<RigidBodyDisabled>>,
     (mut struck, mut shoved, mut dusts, mut wet, mut sprays): (MessageWriter<Struck>, MessageWriter<Shoved>, MessageWriter<Dust>, MessageWriter<Splash>, MessageWriter<Spray>),
+    (ear, mut ui): (Option<Single<&Transform, With<PlayerCamera>>>, MessageWriter<ToUi>),
 ) {
     let (me, mut motion) = player.into_inner();
     let filter = met_by_blows(me);
@@ -220,6 +222,9 @@ fn blow(
             commands.entity(one).remove::<Sleeping>();
         }
         let ahead = space.cast_ray(at, gust.way, REACH, true, &filter);
+        if let (Some(hit), Some(ear)) = (&ahead, &ear) {
+            ui.write(super::hearing::happens(ear, "gust_hits", at + way * hit.distance, 0.5 * gust.much * part(way * hit.distance, way), 14.0));
+        }
         if let Some(hit) = &ahead {
             struck.write(Struck { body: whose(hit), at: at + way * hit.distance, push: way * 1.1 * part(way * hit.distance, way) * gust.much });
         }
