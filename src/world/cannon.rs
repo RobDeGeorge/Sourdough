@@ -158,7 +158,8 @@ fn barrel() -> Mesh {
                 (side * r - Vec3::Z * a, side * out.x - Vec3::Z * out.y, [turn, a])
             };
             let [a, b, c, d] = [corner(i, r0, a0), corner(i + 1, r0, a0), corner(i + 1, r1, a1), corner(i, r1, a1)];
-            for (p, n, uv) in [a, b, c, a, c, d] {
+            // Counter-clockwise from where its normal points, or one looks through the wall onto the far one.
+            for (p, n, uv) in [a, c, b, a, d, c] {
                 points.push(p);
                 normals.push(n);
                 uvs.push(uv);
@@ -565,6 +566,21 @@ mod tests {
                     .collect::<Vec<_>>()
             })
             .unwrap()
+    }
+
+    #[test]
+    fn every_face_of_the_barrel_looks_where_its_normal_points() {
+        // Kept for the renderer only, so its points can be read only before that.
+        let mesh = barrel();
+        let of = |what: bevy::mesh::MeshVertexAttribute| mesh.attribute(what).and_then(|v| v.as_float3()).unwrap().iter().map(|p| Vec3::from(*p)).collect::<Vec<_>>();
+        let (points, normals) = (of(Mesh::ATTRIBUTE_POSITION), of(Mesh::ATTRIBUTE_NORMAL));
+        for (p, n) in points.chunks(3).zip(normals.chunks(3)) {
+            let face = (p[1] - p[0]).cross(p[2] - p[0]);
+            // At the tip of the knob, and at the end of the bore, one half of each is nothing.
+            assert!(face.length() < 1e-7 || face.normalize().dot(n[0]) > 0.7, "{p:?} looks to {face:?}, its normal to {:?}", n[0]);
+        }
+        // And the outside looks outwards.
+        assert!(points.iter().zip(&normals).filter(|(p, _)| p.xy().length() > 0.5).all(|(p, n)| p.xy().dot(n.xy()) > -1e-3));
     }
 
     #[test]
