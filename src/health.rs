@@ -15,6 +15,7 @@ const WELL: f32 = 100.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Fall,
+    Shot,
     /// Asked for on the Dev page.
     Trial,
 }

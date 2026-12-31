@@ -45,6 +45,7 @@
   "crabs": { "on": true, "reload": true, "what": "the shore crabs at the tide line" },
   "dolphins": { "on": true, "reload": true, "what": "four dolphins off the cove on most evenings" },
   "course": { "on": true, "reload": true, "what": "the course in the clearing, of plain blocks: things to vault, slide under, climb and jump" },
+  "robots_shoot": { "on": true, "reload": true, "what": "a robot that is struck lifts its arm, glows for a moment and shoots a bolt one can step aside from; all of them with Robots Fight Back on the Dev page" },
   "health": { "on": true, "reload": false, "what": "hard falls hurt: the bar on the card goes down and fills up again in peace; with nothing left one wakes up at the last safe place" },
   "moves": { "on": true, "what": "sliding, vaulting and pulling oneself up while sprinting; their numbers are in recipes/moves.json" },
   "draw_things": { "on": true, "reload": false, "what": "what one holds goes down and out before the next comes up, each in its own way; off: at once" },
