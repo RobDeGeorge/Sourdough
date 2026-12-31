@@ -404,6 +404,8 @@ fn enters(long: f32) -> f32 {
 fn leans(way: Vec3, out: Vec3, at: Vec3) -> Vec3 {
     let own = |k: u32| pseudo_rand((at.x * 1000.0) as i32 as u32 ^ ((at.z * 1000.0) as i32 as u32).wrapping_mul(31_337) ^ k.wrapping_mul(7919)) - 0.5;
     let aside = Vec3::new(own(1), own(2), own(3)).reject_from_normalized(way).normalize_or(way.any_orthonormal_vector());
+    // Never against the other turn: the two would cancel out, and it would lie along its flight after all.
+    let aside = if aside.dot(out) > 0.0 { -aside } else { aside };
     (way - out * 0.35 + aside * 0.32).normalize_or(way)
 }
 
@@ -964,12 +966,12 @@ mod tests {
 
     #[test]
     fn a_spike_lies_so_that_who_threw_it_sees_its_length() {
-        for i in 0..60 {
-            let way = Vec3::new(0.3, -0.6 - i as f32 * 0.02, 1.0).normalize();
+        for i in 0..2000 {
+            let way = Vec3::new(0.3, -0.6 - (i % 60) as f32 * 0.02, 1.0).normalize();
             for out in [Vec3::Y, -way, Vec3::NEG_Z] {
                 let into = leans(way, out, Vec3::new(i as f32 * 0.37, 1.0, 4.0 - i as f32 * 0.11));
                 let turned = into.angle_between(way).to_degrees();
-                assert!((8.0..45.0).contains(&turned), "{turned}");
+                assert!((12.0..45.0).contains(&turned), "{turned}");
                 assert!(into.dot(out) < -0.2, "it goes in, not along");
             }
         }
