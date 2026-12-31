@@ -200,7 +200,7 @@ fn look(
             }
             // Only the piece that the opening covers: the picture round it was drawn for nothing, and cost as much as the world itself.
             let clip = lens.get_clip_from_view() * eye.to_matrix().inverse();
-            let Some((corner, wide)) = piece(&clip, &at, want) else {
+            let Some((corner, wide)) = piece(&clip, corners(&at), want) else {
                 draws.is_active = false;
                 continue;
             };
@@ -210,13 +210,17 @@ fn look(
     }
 }
 
+fn corners(opening: &Transform) -> [Vec3; 4] {
+    [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].map(|(x, y)| opening.transform_point(Vec3::new(x * HALF.x, y * HALF.y, 0.0) * 1.02))
+}
+
 /// The piece of a picture this large that an opening covers: its upper left corner and how large it is, in dots. All of it
 /// if part of the opening is beside or behind the eye; nothing if it is outside.
-fn piece(clip_from_world: &Mat4, opening: &Transform, picture: UVec2) -> Option<(UVec2, UVec2)> {
+pub(super) fn piece(clip_from_world: &Mat4, corners: [Vec3; 4], picture: UVec2) -> Option<(UVec2, UVec2)> {
     let full = picture.as_vec2();
     let (mut least, mut most) = (Vec2::MAX, Vec2::MIN);
-    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-        let at = *clip_from_world * opening.transform_point(Vec3::new(x * HALF.x, y * HALF.y, 0.0) * 1.02).extend(1.0);
+    for corner in corners {
+        let at = *clip_from_world * corner.extend(1.0);
         if at.w < 0.05 {
             return Some((UVec2::ZERO, picture));
         }
@@ -275,6 +279,12 @@ fn wholly(under: f32) -> f32 {
 
 /// The wall of the portal one looks out of, as the eye behind it sees it: what is nearer is not drawn.
 fn cut(to: &Portal, eye: &Transform) -> Vec4 {
+    // Before its own sheet as well, or that is all one sees.
+    cut_by(to, eye, OFF + 0.03)
+}
+
+/// The same, so many metres before that wall.
+pub(super) fn cut_by(to: &Portal, eye: &Transform, before: f32) -> Vec4 {
     let back = eye.rotation.inverse();
     // Towards what is to be seen.
     let mut n = back * to.out();
@@ -282,8 +292,7 @@ fn cut(to: &Portal, eye: &Transform) -> Vec4 {
     if n.xy().length_squared() < 1e-6 {
         n = (n + Vec3::X * 1e-3).normalize();
     }
-    // Before its own sheet as well, or that is all one sees.
-    let p = back * (to.at + to.out() * (OFF + 0.03) - eye.translation);
+    let p = back * (to.at + to.out() * before - eye.translation);
     n.extend(-n.dot(p))
 }
 
@@ -368,7 +377,7 @@ mod pieces {
         let lens = PerspectiveProjection { fov: 1.0, aspect_ratio: 16.0 / 9.0, ..default() };
         let (picture, eye) = (UVec2::new(1440, 810), Transform::from_xyz(0.0, 1.6, 0.0));
         let clip = lens.get_clip_from_view() * eye.to_matrix().inverse();
-        let ahead = |x: f32, z: f32| piece(&clip, &Transform::from_xyz(x, 1.6, z), picture);
+        let ahead = |x: f32, z: f32| piece(&clip, corners(&Transform::from_xyz(x, 1.6, z)), picture);
         let (corner, wide) = ahead(0.0, -4.0).unwrap();
         // Right in the middle, and as high as the lens says.
         assert!(((corner * 2 + wide).as_ivec2() - picture.as_ivec2()).abs().max_element() <= 2, "{corner} {wide}");
