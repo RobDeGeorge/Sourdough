@@ -1005,6 +1005,12 @@ impl<C: BaseAudioContext> Synth<C> {
         }
     }
 
+    /// Only from the bench, too.
+    pub fn heart(&mut self, loud: f32) {
+        let much = loud * times(&self.told, "heart");
+        self.nature.as_mut().map(|n| n.bench_struck("heart", 0.0, much));
+    }
+
     /// The menu, only from the bench. The world is made softer under it, and these are not.
     pub fn click(&mut self, kind: Click) {
         // In rain and surf one speaks up: at one and the same loudness they were drowned there or hard in a quiet place (note 124).
@@ -1372,7 +1378,11 @@ impl<C: BaseAudioContext> Synth<C> {
     /// Something falls into water, so far off.
     pub fn ways(&mut self, ways: Option<crate::messages::Ways>) {
         if let Some(nature) = &mut self.nature {
-            nature.ways(ways);
+            let echo = times(&self.told, "echo").clamp(0.0, 4.0);
+            nature.ways(ways.map(|mut w| {
+                w.room.level = w.room.level.map(|l| l * echo);
+                w
+            }));
         }
     }
 
@@ -1389,6 +1399,25 @@ impl<C: BaseAudioContext> Synth<C> {
             return nature.knock(knock, times(&self.told, knock.old.0));
         }
         self.play(knock.old.0, knock.old.1, knock.old.2);
+    }
+
+    pub fn shard(&mut self, shard: &crate::rings::Shard) {
+        let (times, now) = (times(&self.told, "shards"), self.now);
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.things) {
+            nature.shard(shard, times, now);
+        }
+    }
+
+    /// A loose thing is struck, dragged or rolls.
+    pub fn touch(&mut self, touch: &crate::rings::Touch) {
+        let (times, now) = (times(&self.told, "things"), self.now);
+        if let Some(nature) = self.nature.as_mut().filter(|_| self.takes.things) {
+            return nature.touch(touch, times, now);
+        }
+        if touch.blow > 0.0 {
+            let far = touch.off.iter().map(|v| v * v).sum::<f32>().sqrt().max(0.01);
+            self.play(if touch.size > 0.25 { "knock_heavy" } else { "knock_light" }, touch.blow / (1.0 + far / 7.0), touch.off.map(|v| v / far));
+        }
     }
 
     pub fn happens(&mut self, what: &str, loud: f32, off: Way, old: (f32, Way)) {
@@ -1409,6 +1438,14 @@ impl<C: BaseAudioContext> Synth<C> {
         let times = times(&self.told, "voice");
         if let Some(nature) = &mut self.nature {
             nature.utters(who, says, much, seed, off, times);
+        }
+    }
+
+    /// Lightning struck there, this moment.
+    pub fn thunder(&mut self, seed: u32, top: Way, foot: Way) {
+        let (times, now) = (times(&self.told, "thunder"), self.now);
+        if let Some(nature) = &mut self.nature {
+            nature.thunder(seed, top, foot, times, now);
         }
     }
 
