@@ -7,6 +7,7 @@
 
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
+use bevy::ecs::system::SystemParamValidationError;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -14,7 +15,8 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use super::hearing::happens;
 use super::layers::Layer;
 use super::see_through::Portals;
-use super::{Blow, Burst, By, Fumes, Ignite, Struck, rifle};
+use super::water::Sea;
+use super::{Blow, Burst, By, Dust, Fumes, Ignite, Splash, Struck, rifle};
 use crate::area::InArea;
 use crate::feel::Feel;
 use crate::health::{Harm, Health, Kind};
@@ -353,12 +355,12 @@ fn goes_by(from: Vec3, to: Vec3, ear: Vec3) -> Option<Vec3> {
 fn fly(
     mut commands: Commands,
     (time, feel, open): (Res<Time>, Res<Feel>, Res<Portals>),
-    space: SpatialQuery,
+    (space, sea): (SpatialQuery, Result<Sea, SystemParamValidationError>),
     (bodies, places): (Query<&ColliderOf>, Query<&GlobalTransform, Without<Flying>>),
     living: Query<(Entity, &Transform), (With<Health>, Without<Flying>)>,
     eye: Option<Single<&Transform, (With<PlayerCamera>, Without<Flying>)>>,
     mut flying: Query<(Entity, &mut Flying, &mut Transform)>,
-    (mut harms, mut blows, mut struck, mut bursts, mut fumes, mut ignites, mut ui): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Struck>, MessageWriter<Burst>, MessageWriter<Fumes>, MessageWriter<Ignite>, MessageWriter<ToUi>),
+    (mut harms, mut blows, mut struck, mut bursts, mut fumes, mut ignites, mut brands, mut wet, mut ui): (MessageWriter<Harm>, MessageWriter<Blow>, MessageWriter<Struck>, MessageWriter<Burst>, MessageWriter<Fumes>, MessageWriter<Ignite>, MessageWriter<rifle::Brand>, (MessageWriter<Splash>, MessageWriter<Dust>), MessageWriter<ToUi>),
 ) {
     let dt = time.delta_secs();
     for (one, mut it, mut at) in &mut flying {
@@ -391,7 +393,22 @@ fn fly(
                 it.passed = true;
                 ui.write(happens(eye, what, near, 1.0 - near.distance(eye.translation) / CLOSE, 6.0));
             }
-            let Some(hit) = hit else { break };
+            let Some(hit) = hit else {
+                // Fire goes out in water, with a hiss and a cloud of steam.
+                if shot.burns
+                    && let Some(top) = sea.as_ref().ok().and_then(|sea| sea.surface(at.translation))
+                    && at.translation.y < top
+                {
+                    let there = at.translation.with_y(top);
+                    it.left = 0.0;
+                    wet.0.write(Splash { at: there, strength: 0.5 * it.much });
+                    wet.1.write(Dust { at: there + Vec3::Y * 0.1, push: Vec3::Y * 1.6, wide: 0.35, puffs: 10 });
+                    if let Some(eye) = &eye {
+                        ui.write(happens(eye, "hiss", there, 1.0, 20.0));
+                    }
+                }
+                break;
+            };
             it.left = 0.0;
             let body = bodies.get(hit.entity).map_or(hit.entity, |c| c.body);
             let (wide, much) = (shot.bursts * it.much.sqrt(), feel.get(shot.harm.1, shot.harm.0) * it.much);
@@ -431,6 +448,7 @@ fn fly(
                 fumes.write(Fumes { at: at.translation + hit.normal * 0.4, push: hit.normal * 0.8 + Vec3::Y * 1.0, count: 8, wide: 0.4 * it.much, size: 0.5, fire: false });
             }
             if shot.burns {
+                brands.write(rifle::Brand { at: at.translation, normal: hit.normal, wide: 1.1 * it.much.sqrt(), on: hit.entity });
                 ignites.write(Ignite(body));
             }
             // Nobody is to see sparks fly from their own chest.
@@ -465,7 +483,7 @@ mod tests {
     /// Fires along +X at somebody ten metres off, with a wall between them or not, and says what harm came of it.
     fn harm(wall: bool, shot: &'static Shot) -> f32 {
         let mut app = world(if wall { vec![block(Vec3::new(0.05, 3.0, 4.0), Vec3::new(5.0, 1.5, 0.0))] } else { vec![] });
-        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().add_message::<ToUi>().add_message::<Struck>().add_message::<Fumes>().init_resource::<Portals>().init_resource::<Feel>();
+        app.add_message::<Harm>().add_message::<Blow>().add_message::<Burst>().add_message::<Ignite>().add_message::<ToUi>().add_message::<Struck>().add_message::<Fumes>().add_message::<rifle::Brand>().add_message::<Splash>().add_message::<Dust>().init_resource::<Portals>().init_resource::<Feel>();
         app.add_systems(Update, fly);
         let at = Transform::from_xyz(10.0, 1.0, 0.0);
         app.world_mut().spawn((Health::default(), RigidBody::Kinematic, Collider::capsule(0.3, 1.15), at));
