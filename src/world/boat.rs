@@ -230,12 +230,49 @@ pub fn moor(commands: &mut Commands, object: Entity, at: Transform, bounds: Aabb
 /// of the surf in.
 const LID: f32 = 0.44;
 
+/// More than this over the still water is worth a line in the log.
+const HIGH: f32 = 0.9;
+
 /// How high the ground under bow, middle and stern holds her over still water, and how far it tips her bow up. Below 0 it
 /// does not touch her, and an end without ground is borne by the water: taken for a hole, it had her stand on her nose.
 fn lies(fore: f32, middle: f32, aft: f32, half: f32) -> (f32, f32) {
     let (bow, stern) = (fore.max(0.0), aft.max(0.0));
     let ends = if bow.max(stern) > 0.0 { (bow + stern) * 0.5 } else { fore.max(aft) };
     (middle.max(ends).max(-0.5), ((bow - stern) / (1.4 * half)).clamp(-0.35, 0.35))
+}
+
+/// What the ground does to her from below.
+struct Keel {
+    half: f32,
+    draught: f32,
+    aground: f32,
+    lie: f32,
+}
+
+impl Keel {
+    /// How far the ground under a place along her would lift the keel there, over still water at `rest`, and what ground that is.
+    /// Looked for from just above the keel as she lies, so a dock overhead is not a floor. Only if that is under the ground already,
+    /// for one end of her is up a beach, from higher: the beams of a dock were in reach from there, and she climbed up on it.
+    fn bed(&self, space: &SpatialQuery, filter: &SpatialQueryFilter, place: Vec3, way: Quat, rest: f32, along: f32) -> (f32, Option<Entity>) {
+        let above = self.aground.max(0.0);
+        let found = |over: f32, deep: f32| {
+            let from = (place + way * Vec3::Z * along).with_y(rest + above + over);
+            space.cast_ray(from, Dir3::NEG_Y, deep, true, filter).map(|h| (from.y - h.distance - rest + self.draught, Some(h.entity)))
+        };
+        // What stands higher than this beside her stops her: `row` feels for it.
+        found(0.08 + (-along * self.lie).max(0.0), 30.0).or_else(|| found(0.25 + along.abs() * 0.3, 4.0)).unwrap_or((-3.0, None))
+    }
+
+    /// A step of settling on whatever ground there is under her, and by what she is held up.
+    fn settle(&mut self, space: &SpatialQuery, filter: &SpatialQueryFilter, place: Vec3, way: Quat, rest: f32, dt: f32) -> [Option<Entity>; 3] {
+        let [(fore, a), (middle, b), (aft, c)] = [-0.7, 0.0, 0.7].map(|part| self.bed(space, filter, place, way, rest, self.half * part));
+        let (held, slope) = lies(fore, middle, aft, self.half);
+        // Resting on the slope, she lies along it.
+        let rests = (self.aground / 0.10).clamp(0.0, 1.0);
+        self.lie += (slope * rests - self.lie) * (1.0 - (-2.0 * dt).exp());
+        self.aground += (held - self.aground).clamp(-0.6 * dt, 0.6 * dt);
+        [a, b, c]
+    }
 }
 
 /// How much higher she must ride for no crest to come over her lid, `level` being the water at a place in her.
@@ -383,13 +420,7 @@ fn climb(
         } else {
             None
         };
-        let out = if std::mem::take(&mut intent.jump) && boat.seated >= 1.0 {
-            ashore.or_else(|| overboard(&space, me, boat, level, camera.forward().as_vec3()))
-        } else if intent.interact {
-            ashore
-        } else {
-            behind
-        };
+        let out = steps_out(intent, boat.seated >= 1.0, ashore, behind, || overboard(&space, me, boat, level, camera.forward().as_vec3()));
         if let Some(there) = out {
             *feet = Feet { meant: 0.0, left: aboard.0 };
             aboard.0 = None;
@@ -448,6 +479,19 @@ fn climb(
     if *told != now {
         *told = now;
         ui.write(ToUi::Boat { state: now });
+    }
+}
+
+/// Where somebody in her gets out now, if they do. The key that takes them out is used up with that: whoever stepped out beside
+/// the Skimmer was on her with the same press, if she happened to look at the keys after the boat did (#421).
+fn steps_out(intent: &mut PlayerIntent, seated: bool, ashore: Option<Vec3>, behind: Option<Vec3>, overboard: impl FnOnce() -> Option<Vec3>) -> Option<Vec3> {
+    if std::mem::take(&mut intent.jump) && seated {
+        ashore.or_else(overboard)
+    } else if intent.interact {
+        intent.interact = ashore.is_none();
+        ashore
+    } else {
+        behind
     }
 }
 
@@ -668,7 +712,7 @@ fn ride(
     aboard: Res<Aboard>,
     player: Single<(Entity, &mut Motion, &MoveMode)>,
     mut boats: Query<(Entity, &mut Boat, &mut Transform), Without<PlayerCamera>>,
-    (eyes, mut step): (Eyes, Local<u32>),
+    (eyes, mut step, names): (Eyes, Local<u32>, Query<&Name>),
 ) {
     let _watch = super::survey::watch("boat");
     let (me, mut player, mode) = player.into_inner();
@@ -678,6 +722,7 @@ fn ride(
         let seen = aboard.0 == Some(entity) || eyes.sees_rocking(at.translation, boat.half.z);
         let Some(dt) = rocks(seen, *step, n, tick) else { continue };
         let boat = &mut *boat;
+        let was = at.translation.y;
         // Whoever has just been sent elsewhere is not carried back to the seat,
         // though `climb` may not have noticed yet that they are gone.
         let mine = aboard.0 == Some(entity) && *mode == MoveMode::Row;
@@ -722,21 +767,17 @@ fn ride(
         let rested = (boat.aground / 0.10).clamp(0.0, 1.0);
         at.translation = boat.place + sway + Vec3::Y * (boat.lean.x.max(boat.aground) + sea.tide.height);
         // When the tide goes out from under her she settles on the bottom.
-        // Looked for from just above the keel, so a dock overhead is not a floor.
-        let above = 0.25 + boat.aground.max(0.0);
         // Nor is whoever stands in her: she took their feet for a sandbank and climbed up on them, higher and higher.
         let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
-        // How far the ground under a place would lift the keel there.
-        let bed = |along: f32| {
-            let from = (boat.place + way * Vec3::Z * along).with_y(rest + above + along.abs() * 0.3);
-            space.cast_ray(from, Dir3::NEG_Y, 4.0, true, &filter).map_or(-3.0, |h| from.y - h.distance - rest + boat.draught)
-        };
-        let (fore, aft) = (bed(-z * 0.7), bed(z * 0.7));
-        let (held, slope) = lies(fore, bed(0.0), aft, z);
-        // Resting on the slope, she lies along it.
-        let rests = (boat.aground / 0.10).clamp(0.0, 1.0);
-        boat.lie += (slope * rests - boat.lie) * (1.0 - (-2.0 * dt).exp());
-        boat.aground += (held - boat.aground).clamp(-0.6 * dt, 0.6 * dt);
+        let mut keel = Keel { half: z, draught: boat.draught, aground: boat.aground, lie: boat.lie };
+        let under = keel.settle(&space, &filter, boat.place, way, rest, dt);
+        // Seen once a metre and more up in the air, and nobody knew by what (#421): then it says so.
+        let still = boat.place.y + sea.tide.height;
+        if was <= still + HIGH && at.translation.y > still + HIGH {
+            let what = under.map(|e| e.and_then(|e| names.get(e).ok()).map_or("nothing", |n| n.as_str()));
+            warn!("the boat is {:.2} m over the water at {:.1}: ground {:.2} by {what:?}, waves {:.2}, tide {:.2}, tipped {:.2} {:.2}", at.translation.y - still, boat.place, keel.aground, boat.lean.x, sea.tide.height, boat.lean.y, boat.lean.z);
+        }
+        (boat.aground, boat.lie) = (keel.aground, keel.lie);
         at.rotation = way * Quat::from_euler(EulerRot::YXZ, (t * 0.19).sin() * 0.03 * slack, boat.lean.y * (1.0 - boat.lie.abs().min(0.1) * 9.0) + boat.lie, boat.lean.z + 0.10 * rested);
         if mine {
             boat.seated = (boat.seated + dt / SITS).min(1.0);
@@ -834,6 +875,69 @@ mod tests {
         // Afloat, nothing holds her up, also in the trough of a wave.
         assert!(lies(-3.0, -3.0, -3.0, 1.9).0 < -0.4);
         assert!((lies(0.001, -3.0, -3.0, 1.9).0 - lies(-0.001, -3.0, -3.0, 1.9).0).abs() < 0.01, "no jerk when she touches");
+    }
+
+    #[test]
+    fn one_press_gets_one_out_and_nothing_more() {
+        let there = Some(Vec3::X);
+        let mut intent = PlayerIntent { interact: true, ..default() };
+        assert_eq!(steps_out(&mut intent, true, there, None, || None), there);
+        assert!(!intent.interact, "whatever stands beside her must not take the same press");
+        let mut intent = PlayerIntent { interact: true, ..default() };
+        assert_eq!(steps_out(&mut intent, true, None, None, || there), None, "no shore: only a jump goes over the side");
+        assert!(intent.interact);
+        intent.jump = true;
+        assert_eq!(steps_out(&mut intent, true, None, None, || there), there);
+    }
+
+    /// She lies still at a place for eight seconds, the water at `rest` over a floor 2.5 m down: how far the ground holds her up at most.
+    fn lifted(solids: Vec<(Collider, Transform)>, place: Vec3, rest: f32) -> f32 {
+        use bevy::ecs::system::RunSystemOnce;
+        let solids: Vec<_> = solids.into_iter().map(|(c, at)| (c, at.with_translation(at.translation + Vec3::Y * 2.5))).collect();
+        let mut app = crate::player::motion::tests::world(solids);
+        app.world_mut()
+            .run_system_once(move |space: SpatialQuery| {
+                let mut keel = Keel { half: 1.9, draught: 0.16, aground: 0.0, lie: 0.0 };
+                (0..480).fold(0.0f32, |most, _| {
+                    keel.settle(&space, &SpatialQueryFilter::default(), place, Quat::IDENTITY, rest + 2.5, 1.0 / 60.0);
+                    most.max(keel.aground)
+                })
+            })
+            .unwrap()
+    }
+
+    /// The edge of the cove's dock: a beam from 0.6 m over the middle level, planks up to 1.05, a post that ends at 1.21. With the tide
+    /// in, an end of her under it took the beam for a sandbank, and she climbed through the planks on to the dock.
+    #[test]
+    fn a_dock_overhead_is_no_sandbank() {
+        let dock = || {
+            let shell = |low: f32, high: f32| {
+                let mesh = Mesh::from(Cuboid::new(3.0, high - low, 12.0));
+                (Collider::trimesh_from_mesh(&mesh).unwrap(), Transform::from_xyz(0.0, (low + high) * 0.5, 6.0))
+            };
+            vec![shell(0.6, 0.88), shell(0.97, 1.05), shell(1.05, 1.21)]
+        };
+        for tide in [-0.4, -0.2, 0.0, 0.1, 0.2, 0.3, 0.4, 0.5] {
+            for z in [-1.8, -1.0, 0.0, 1.5, 6.0] {
+                let up = lifted(dock(), Vec3::new(0.0, 0.0, z), tide);
+                assert!(up <= 0.0, "tide {tide}, her middle {z} m under the dock: lifted {up} m");
+            }
+        }
+    }
+
+    #[test]
+    fn a_beach_holds_her_up_all_the_same() {
+        let slab = |top: f32, tip: f32| {
+            let turn = Quat::from_rotation_x(tip);
+            vec![(Collider::cuboid(12.0, 1.0, 12.0), Transform::from_translation(Vec3::Y * top - turn * Vec3::Y * 0.5).with_rotation(turn))]
+        };
+        let flat = lifted(slab(0.1, 0.0), Vec3::ZERO, 0.0);
+        assert!((flat - 0.26).abs() < 0.01, "flat sand a hand over the water: {flat}");
+        // One end up the slope, the other in the water: the tide went out from under her.
+        for tip in [0.25, -0.25] {
+            let up = lifted(slab(-0.05, tip), Vec3::ZERO, 0.0);
+            assert!((0.12..0.35).contains(&up), "on a slope of {tip}: {up}");
+        }
     }
 
     #[test]
