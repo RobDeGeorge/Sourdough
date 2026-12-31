@@ -14,6 +14,7 @@ use super::look::Act;
 use super::menu::{Item, Menu, Page, clock, day_words, next_day};
 use crate::dev::{DevList, DevTools, Tool};
 use crate::messages::{Click, ToGame, ToUi, ui_sound};
+use crate::state::Eye;
 use crate::switches::{Switches, assets_folder};
 use crate::world::layers::{Counted, Hidden, Layer};
 use crate::world::weather::Kind;
@@ -169,8 +170,17 @@ fn places(world: &World) -> Vec<Tool> {
 fn moving(_: &World) -> Vec<Tool> {
     vec![
         Tool::moved(
+            "View",
+            "First person, third person, or from the front to see your face. V does it too; aboard V is the ship's.",
+            |w| w.resource::<Eye>().says().into(),
+            |w, step| {
+                let mut eye = w.resource_mut::<Eye>();
+                *eye = if step < 0 { eye.next().next() } else { eye.next() };
+            },
+        ),
+        Tool::moved(
             "Fly",
-            "Through the air, and through nothing solid. Tab does it too.",
+            "Through the air, and through nothing solid. Caps Lock does it too.",
             |w| on(w.resource::<Here>().mode == "Fly"),
             |w, _| {
                 let fly = w.resource::<Here>().mode != "Fly";
