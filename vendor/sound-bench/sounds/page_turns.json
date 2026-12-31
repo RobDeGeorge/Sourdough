@@ -1,0 +1,82 @@
+{
+  "name": "A leaf goes over",
+  "about": "Heavy paper lifts, bends and falls.",
+  "tags": [
+    "spell"
+  ],
+  "inputs": [
+    {
+      "name": "force",
+      "at": 0.6,
+      "about": "how large it is"
+    }
+  ],
+  "knobs": {
+    "level": -6,
+    "hold": 0.7,
+    "vary_pitch": 2,
+    "vary_level": 2,
+    "vary_time": 0.12,
+    "room.level": 0,
+    "out.low_cut": 90,
+    "lfo1.rate": 31,
+    "lfo1.shape": "wander",
+    "1.kind": "noise",
+    "1.level": 2,
+    "1.color": 0.6,
+    "1.spread": 0.4,
+    "1.attack": 0.09,
+    "1.stay": 0.03,
+    "1.decay": 0.42,
+    "1.filter": "band",
+    "1.cutoff": 1300,
+    "1.cutoff_bend": 0.8,
+    "1.cutoff_time": 0.22,
+    "1.q": 0.8,
+    "2.kind": "sparks",
+    "2.level": -4,
+    "2.pitch": 2300,
+    "2.scatter": 14,
+    "2.color": 0.9,
+    "2.rate": 75,
+    "2.spark": 0.005,
+    "2.spread": 0.5,
+    "2.attack": 0.05,
+    "2.stay": 0.1,
+    "2.decay": 0.5,
+    "3.kind": "noise",
+    "3.level": 2,
+    "3.color": 0.3,
+    "3.spread": 0.2,
+    "3.delay": 0.4,
+    "3.attack": 0.004,
+    "3.decay": 0.16,
+    "3.filter": "low",
+    "3.cutoff": 520,
+    "3.q": 0.7,
+    "4.kind": "struck",
+    "4.level": -9,
+    "4.material": 0.05,
+    "4.pitch": 190,
+    "4.ring": 0.05,
+    "4.bright": 0.2,
+    "4.delay": 0.405
+  },
+  "routes": [
+    {
+      "from": "lfo1",
+      "to": "1.level",
+      "by": 0.12
+    },
+    {
+      "from": "chance",
+      "to": "1.cutoff",
+      "by": 0.05
+    },
+    {
+      "from": "chance",
+      "to": "2.pitch",
+      "by": 0.04
+    }
+  ]
+}
