@@ -157,7 +157,8 @@ fn wake(
         *swim = Swim::No;
         moves.stop();
         (player.previous, player.soon) = (motion.pos, None);
-        *health = Health { spared: true, ..default() };
+        *health = Health::default();
+        health.spared = true;
     }
 }
 
