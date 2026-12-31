@@ -121,7 +121,7 @@ fn band(dir: vec3<f32>) -> vec3<f32> {
 
 // The colours of a rainbow, from violet at 0 to red at 1.
 fn spectrum(t: f32) -> vec3<f32> {
-    let d = (vec3<f32>(t) - vec3<f32>(0.80, 0.50, 0.20)) / vec3<f32>(0.20, 0.20, 0.22);
+    let d = (vec3<f32>(t) - vec3<f32>(0.76, 0.50, 0.20)) / vec3<f32>(0.25, 0.17, 0.20);
     return exp(-d * d) + vec3<f32>(0.25, 0.0, 0.0) * exp(-pow((t - 0.02) / 0.12, 2.0));
 }
 
@@ -135,7 +135,7 @@ fn bow_and_ring(dir: vec3<f32>) -> vec3<f32> {
     let bow = up * step(1.0, heaven.heart.w) * smoothstep(0.30, 0.75, air.weather.x) * (1.0 - smoothstep(0.10, 0.45, air.weather.y)) * (1.0 - smoothstep(0.1, 0.5, air.weather.w));
     if bow > 0.0 && near < -0.55 {
         let off = degrees(acos(clamp(-near, -1.0, 1.0)));
-        c += spectrum((off - 40.0) / 2.6) * 0.55 + spectrum((53.8 - off) / 3.8) * 0.16;
+        c += spectrum((off - 40.0) / 2.6) * vec3<f32>(0.40, 0.32, 0.30) + spectrum((53.8 - off) / 3.8) * 0.09;
         c += 0.10 * (1.0 - smoothstep(38.0, 41.5, off)) - 0.07 * smoothstep(42.4, 43.6, off) * (1.0 - smoothstep(49.0, 51.0, off));
         c *= bow;
     }
