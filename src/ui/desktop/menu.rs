@@ -1050,7 +1050,7 @@ mod tests {
                     .insert_resource(Menu { person: true, terminal: theme.terminal(), mode: "Walk", here: "NNW  -1234.5, 123.4, -1234.5".into(), ..default() })
                     .init_resource::<Kept>()
                     .init_resource::<Heading>()
-                    .init_resource::<super::super::place::Place>()
+                    .init_resource::<super::super::here::Here>()
                     .init_resource::<super::super::pace::Pace>()
                     .init_resource::<super::super::finer::Drawn>()
                     .init_resource::<tiles::Paces>()
