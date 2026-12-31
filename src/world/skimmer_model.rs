@@ -202,7 +202,7 @@ fn work(
     is.turned = (is.turned + SPINS * power * dt).rem_euclid(std::f32::consts::TAU);
     let lit = now.map_or(0.0, |n| n.lamps[0]) * power;
     let drawn = super::gait::smooth(0.0, 1.0, is.up);
-    for (part, mut to, mut shown, light) in &mut parts {
+    for (part, to, mut shown, light) in &mut parts {
         match part {
             Part::Fan => _ = to.map_unchanged(|t| &mut t.rotation).set_if_neq(Quat::from_rotation_z(is.turned)),
             Part::Skids => {
@@ -257,6 +257,14 @@ mod tests {
             assert!(node(name).1["mesh"].is_u64(), "{name} has no shape");
         }
         node("Skim_Lamp");
+    }
+
+    /// Bevy finds two queries that want the same thing only when the system is first made ready, in the game.
+    #[test]
+    fn what_the_systems_ask_for_does_not_clash() {
+        let mut world = World::new();
+        IntoSystem::into_system(dress).initialize(&mut world);
+        IntoSystem::into_system(work).initialize(&mut world);
     }
 
     #[test]
