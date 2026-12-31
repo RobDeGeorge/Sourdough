@@ -1,0 +1,52 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "wood-a",
+   "pos": [
+    -91.8,
+    8.2,
+    22
+   ],
+   "target": [
+    -101,
+    7.5,
+    14
+   ],
+   "hour": 12,
+   "weather": "clear",
+   "film": 4.0,
+   "a_second": 2
+  },
+  {
+   "name": "wood-b",
+   "pos": [
+    -91.8,
+    8.2,
+    22
+   ],
+   "target": [
+    -101,
+    7.5,
+    14
+   ],
+   "hour": 12,
+   "weather": "clear",
+   "film": 4.0,
+   "a_second": 2,
+   "glide": [
+    [
+     -95,
+     8.0,
+     19
+    ],
+    [
+     -104,
+     7.5,
+     11
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}
