@@ -841,7 +841,7 @@ impl<C: BaseAudioContext> Synth<C> {
                 for (f, g) in [(90.0, 0.34), (90.23, 0.24), (134.9, 0.13), (180.1, 0.10), (270.4, 0.05)] {
                     self.drone(f, g, &to);
                 }
-                for (f, low, high, slow) in [(1080.6, 0.002, 0.020, 2.6), (1621.3, 0.001, 0.013, 3.7), (2432.0, 0.0, 0.007, 3.1)] {
+                for (f, low, high, slow) in [(1080.6, 0.020, 0.080, 2.6), (1621.3, 0.012, 0.050, 3.7), (2432.0, 0.004, 0.028, 3.1)] {
                     let v = self.drone(f, low, &to);
                     self.wander(&v, low, high, slow);
                 }
