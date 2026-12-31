@@ -22,7 +22,7 @@
     }
   ],
   "knobs": {
-    "level": -9,
+    "level": -4.6,
     "hold": 0.6,
     "vary_pitch": 0.9,
     "vary_level": 1.2,
@@ -69,7 +69,7 @@
     "4.bend_time": 0.08667,
     "4.attack": 0.07333,
     "4.decay": 0.11667,
-    "5.level": -10.6,
+    "5.level": -2.6,
     "5.kind": "tone",
     "5.shape": 0.6000000000000001,
     "5.pitch": 184,
@@ -157,7 +157,7 @@
     {
       "from": "up",
       "to": "5.level",
-      "by": -0.6861
+      "by": -0.7972
     },
     {
       "from": "slow",

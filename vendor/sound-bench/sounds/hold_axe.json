@@ -22,7 +22,7 @@
     }
   ],
   "knobs": {
-    "level": -9,
+    "level": 0.1,
     "hold": 0.6,
     "vary_pitch": 0.9,
     "vary_level": 1.2,
@@ -48,15 +48,15 @@
     "2.kind": "struck",
     "2.material": 0.15,
     "2.pitch": 265,
-    "2.ring": 0.05,
-    "2.bright": 0.45,
+    "2.ring": 0.055,
+    "2.bright": 0.72,
     "2.delay": 0.01498,
     "3.level": -60,
     "3.kind": "struck",
     "3.material": 0.05,
     "3.pitch": 164.3,
     "3.ring": 0.07,
-    "3.bright": 0.25,
+    "3.bright": 0.5,
     "3.delay": 0.08989,
     "4.level": -60,
     "4.kind": "struck",
@@ -65,7 +65,7 @@
     "4.ring": 0.09,
     "4.bright": 0.35,
     "4.delay": 0.09389,
-    "5.level": -13,
+    "5.level": -9.9,
     "5.kind": "noise",
     "5.spread": 0.15,
     "5.color": 0.45,
@@ -76,12 +76,12 @@
     "5.cutoff_bend": -0.5,
     "5.cutoff_time": 0.03333,
     "5.q": 0.7,
-    "6.level": -8,
+    "6.level": -4.9,
     "6.kind": "struck",
     "6.material": 0.1,
     "6.pitch": 212.0,
-    "6.ring": 0.05,
-    "6.bright": 0.3,
+    "6.ring": 0.055,
+    "6.bright": 0.65,
     "6.delay": 0.04162
   },
   "routes": [
@@ -143,7 +143,7 @@
     {
       "from": "up",
       "to": "5.level",
-      "by": -0.6528
+      "by": -0.6958
     },
     {
       "from": "slow",
@@ -163,7 +163,7 @@
     {
       "from": "up",
       "to": "6.level",
-      "by": -0.7222
+      "by": -0.7653
     },
     {
       "from": "slow",

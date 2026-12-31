@@ -772,9 +772,14 @@ mod tests {
     fn the_guns_are_heard_from_their_side_and_end() {
         for (what, _, size) in GUNS {
             // Close to something as big as the ship the sound is all around, and has no side.
-            let off = (1.5 * size).max(1.5);
+            // What one holds is heard where the hand is, and here it comes into it.
+            let held = what.starts_with("hold");
+            let off = if held { 0.45 } else { (1.5 * size).max(1.5) };
             let [l, r] = heard(7.0, |t, b| {
                 if t == 0.5 {
+                    if held {
+                        b.bench.tells(what, [1.0, 0.545]);
+                    }
                     assert!(b.happens(what, 0.7, [off, 0.0, -0.5], t as f64));
                 }
             });
@@ -962,6 +967,12 @@ mod tests {
             let peak = l.iter().fold(0f32, |a, v| a.max(v.abs()));
             println!("{what}: up {:.2} and {:.2} s, away {:.2}, slowly up {:.2}; {:.1} dB, peak {peak:.2}", long(of(0)), long(of(1)), long(of(2)), long(of(3)), level(&of(0)[..RATE / 2]));
             assert!(long(of(0)) < 0.55 && long(of(2)) < 0.35 && (0.01..0.7).contains(&peak), "{what}");
+            // Going away is heard over calm air as well, which is at -53.
+            for n in 0..4 {
+                let loud = by_ear(&of(n)[..RATE / 2]);
+                println!("  by ear {loud:.1}");
+                assert!((-51.0..-28.0).contains(&loud), "{what}, {n}: {loud}");
+            }
             let (a, b) = (of(0), of(1));
             let (ab, aa, bb) = a.iter().zip(b).fold((0.0, 0.0, 0.0), |(ab, aa, bb), (a, b)| (ab + a * b, aa + a * a, bb + b * b));
             assert!((ab / (aa * bb as f32).sqrt()).abs() < 0.95, "{what} is the same twice");
