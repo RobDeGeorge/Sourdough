@@ -12,6 +12,11 @@
   "haze_along": 0.03,
   "haze_within": 0.3,
   "on_water": 2.5,
+  "search_cone": [0.040, 0.085],
+  "search_beam": 190,
+  "search_haze": 7.0,
+  "search_along": 0.22,
+  "search_lands": 2.2,
   "warm": [1.0, 0.80, 0.52],
   "haze_color": [1.0, 0.69, 0.40]
 }

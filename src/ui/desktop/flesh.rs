@@ -35,7 +35,7 @@ pub(super) struct FleshPlugin;
 
 impl Plugin for FleshPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<Flesh>::default()).add_systems(PostUpdate, wear);
+        app.add_plugins(crate::ready::PaintPlugin::<Flesh>::default()).add_systems(PostUpdate, wear);
     }
 }
 
