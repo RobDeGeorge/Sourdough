@@ -147,6 +147,20 @@ struct Hall;
 #[derive(Component)]
 struct InHall;
 
+/// Whether one is so near that something is seen in the opening, or within: the hall lies straight under the tent. It is asked
+/// after the eye has moved, so whoever is put before the tent sees into it at once. What is new there and still shows has to be
+/// hidden first, however far off one is.
+#[allow(clippy::type_complexity)]
+fn near(
+    door: Res<Doorway>,
+    eye: Option<Single<&Transform, With<PlayerCamera>>>,
+    shows: Query<&Visibility, Or<(With<Sheet>, With<Hall>)>>,
+    mut awake: Local<crate::state::Awake>,
+) -> bool {
+    let off = door.0.zip(eye).map(|((tent, _), eye)| eye.translation.xz().distance(tent.xz()));
+    awake.while_(off.is_some_and(|off| off < SEEN + 20.0) || shows.iter().any(|seen| *seen != Visibility::Hidden))
+}
+
 pub struct BigTentPlugin;
 
 impl Plugin for BigTentPlugin {
@@ -159,15 +173,15 @@ impl Plugin for BigTentPlugin {
             })
             // Before the body takes its next step.
             .add_systems(PreUpdate, move_along)
-            .add_systems(FixedUpdate, things_go_through.run_if(in_state(AppState::Playing)))
+            .add_systems(FixedUpdate, things_go_through.in_set(crate::state::Playing))
             .add_systems(Update, (set_up.run_if(resource_exists::<CurrentArea>), furnished, stays_seen))
             // As soon as the eye has gone through, and before it is asked whether the thing is still within reach: else it is let go.
-            .add_systems(Update, comes_along.after(CameraSystems).before(super::loose::reach_out).run_if(in_state(AppState::Playing)))
+            .add_systems(Update, comes_along.after(CameraSystems).before(super::loose::reach_out).in_set(crate::state::Playing))
             .add_systems(PostUpdate, (
                 look.after(CameraSystems).before(TransformSystems::Propagate).before(CameraUpdateSystems),
                 whole_lens.after(CameraUpdateSystems).before(VisibilitySystems::UpdateFrusta).before(SimulationLightSystems::UpdateDirectionalLightCascades),
                 only_what_is_seen.after(VisibilitySystems::UpdateFrusta).before(VisibilitySystems::CheckVisibility),
-            ));
+            ).run_if(near));
     }
 }
 
@@ -1111,5 +1125,29 @@ mod tests {
                 assert!((b - a).cross(c - b).z * side < 1e-4, "{side} {k}");
             }
         }
+    }
+
+    /// Far off it sleeps, but not before what was just made is hidden; it is awake in the picture in which one stands before it.
+    #[test]
+    fn it_sleeps_until_one_comes_near() {
+        #[derive(Resource, Default)]
+        struct Ran(u32);
+        let mut app = App::new();
+        app.insert_resource(Doorway(Some((Vec3::ZERO, 30.0)))).init_resource::<Ran>().add_systems(Update, (|mut ran: ResMut<Ran>| ran.0 += 1).run_if(near));
+        let eye = app.world_mut().spawn((PlayerCamera::default(), Transform::from_xyz(300.0, 0.0, 0.0))).id();
+        let hall = app.world_mut().spawn((Hall, Visibility::Inherited)).id();
+        let ran = |app: &mut App, pictures: u32| {
+            app.world_mut().resource_mut::<Ran>().0 = 0;
+            (0..pictures).for_each(|_| app.update());
+            app.world().resource::<Ran>().0
+        };
+        assert_eq!(ran(&mut app, 20), 20);
+        app.world_mut().entity_mut(hall).insert(Visibility::Hidden);
+        ran(&mut app, 5);
+        assert_eq!(ran(&mut app, 20), 0);
+        app.world_mut().entity_mut(eye).insert(Transform::from_xyz(0.0, 0.0, 30.0));
+        assert_eq!(ran(&mut app, 1), 1);
+        app.world_mut().entity_mut(eye).insert(Transform::from_xyz(0.0, -30.0, 0.0));
+        assert_eq!(ran(&mut app, 20), 20, "within, the hall lies far under the tent");
     }
 }
