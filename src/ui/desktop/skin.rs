@@ -225,7 +225,7 @@ pub fn strands(from: &Image) -> Option<Image> {
         let (x, y) = (part % PARTS.0 * w, part / PARTS.0 * h);
         (y..y + h).flat_map(move |y| (x..x + w).map(move |x| (y * wide + x) * 4 + 3)).collect::<Vec<usize>>()
     };
-    let covered = |all: &[u8], at: &[usize], by: f32| at.iter().filter(|i| all[**i] as f32 * by > 127.0).count() as f32 / at.len().max(1) as f32;
+    let covered = |all: &[u8], at: &[usize], by: f32| at.iter().filter(|i| all[**i] as f32 * by >= 128.0).count() as f32 / at.len().max(1) as f32;
     let (mut wide, mut high) = (from.width() as usize, from.height() as usize);
     let whole: Vec<f32> = (0..PARTS.0 * PARTS.1).map(|p| covered(data, &within(p, wide, high), 1.0)).collect();
     let mut times = vec![1.0_f32; whole.len()];
