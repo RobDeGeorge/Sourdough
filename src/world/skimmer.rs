@@ -1,0 +1,459 @@
+//! The Skimmer: getting on and off, her springs over the ground and the sea, what she runs into, and the view from her.
+//! How she rides is `skim.rs`. What is seen of her is a stand-in of simple shapes, until the owner has said how she rides.
+
+use avian3d::prelude::*;
+use bevy::prelude::*;
+
+use super::boat::BOAT;
+use super::flight::between;
+use super::layers::Layer;
+use super::merge::Alone;
+use super::painted::{Kind, Painted, PaintedLight};
+use super::ship::{self, Cabin, FAR_OUT, PILOT};
+use super::skim::{Feel, Ride, Sledge};
+use super::water::Sea;
+use super::{Dust, Spray};
+use crate::area::{CurrentArea, InArea};
+use crate::interaction::{Claimed, Noticing};
+use crate::messages::ToUi;
+use crate::player::motion::{HALF_HEIGHT, Motion};
+use crate::player::{CameraSystems, EYE_HEIGHT, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
+use crate::state::AppState;
+use crate::switches::{Switch, Switches, switched_on};
+
+/// The rider's eyes, and the grips of the handlebar, in her own space.
+const EYE: Vec3 = Vec3::new(0.0, 1.62, 0.25);
+const GRIPS: [Vec3; 2] = [Vec3::new(-0.34, 1.12, -0.42), Vec3::new(0.34, 1.12, -0.42)];
+/// From her middle one can get on, metres. And so far to her left one gets off.
+const REACH: f32 = 2.6;
+const OFF: f32 = 1.9;
+/// How deep the feet of a swimmer hang: let go higher, one drops and goes under.
+const FLOATS: f32 = 1.50;
+/// Where the handlebar turns about its post.
+const POST: Vec3 = Vec3::new(0.0, 0.70, -0.62);
+/// On the sand of the cove, bow to the sea: by the scene's own list nothing solid stands within three metres of her middle, nor before her.
+const STANDS: Vec2 = Vec2::new(8.5, -1.5);
+/// Left so far away, and out of sight, she is back where she stands.
+const LEFT: f32 = 150.0;
+/// Her body for what she runs into: where, how thick.
+const BODY: [(Vec3, f32); 5] = [
+    (Vec3::new(0.0, 0.45, -2.0), 0.28),
+    (Vec3::new(0.0, 0.8, 1.7), 0.42),
+    (Vec3::new(1.25, 0.25, 0.15), 0.28),
+    (Vec3::new(-1.25, 0.25, 0.15), 0.28),
+    (Vec3::new(0.0, 1.35, 0.25), 0.30),
+];
+
+#[derive(Component)]
+struct Skimmer {
+    sledge: Sledge,
+    home: (Vec3, f32),
+    /// Somebody rides her; and has asked to get off.
+    ridden: bool,
+    leaving: bool,
+    outside: bool,
+    shaken: f32,
+    puff: f32,
+}
+
+/// Turns with the way she is steered.
+#[derive(Component)]
+struct Bar;
+
+pub struct SkimmerPlugin;
+
+impl Plugin for SkimmerPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                launch.run_if(switched_on("skimmer")),
+                board.after(super::seats::Choosing).before(Noticing),
+                // Before the ship's own view takes V.
+                change_view.before(ship::outlook),
+                view.after(ship::outlook).before(CameraSystems),
+            )
+                .run_if(in_state(AppState::Playing)),
+        )
+        .add_systems(FixedUpdate, ride.after(MoveSystems).run_if(in_state(AppState::Playing)));
+    }
+}
+
+fn launch(
+    mut commands: Commands,
+    already: Query<(), With<Skimmer>>,
+    area: Res<CurrentArea>,
+    space: SpatialQuery,
+    player: Single<Entity, With<Player>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut paints: ResMut<Assets<Painted>>,
+) {
+    // Where the ship is, she is too.
+    if area.def.ship.is_none() || !already.is_empty() {
+        return;
+    }
+    let (from, heading) = (Vec3::new(STANDS.x, 60.0, STANDS.y), 0.0);
+    let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);
+    let Some(hit) = space.cast_ray(from, Dir3::NEG_Y, 100.0, true, &filter) else { return };
+    let place = from - Vec3::Y * hit.distance;
+
+    let mut paint = |red: f32, green: f32, blue: f32, rough: f32, metal: f32| {
+        let base = StandardMaterial { base_color: Color::srgb(red, green, blue), perceptual_roughness: rough, metallic: metal, fog_enabled: false, ..default() };
+        paints.add(Painted { base, extension: PaintedLight::new(&area, Kind::Plain) })
+    };
+    let (cream, ink) = (paint(0.80, 0.77, 0.69, 0.5, 0.0), paint(0.10, 0.17, 0.28, 0.45, 0.0));
+    let (brass, dark) = (paint(0.72, 0.52, 0.24, 0.35, 1.0), paint(0.05, 0.05, 0.06, 0.7, 0.0));
+    let ball = meshes.add(Sphere::new(1.0).mesh().ico(4).expect("not too many"));
+    let rod = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(24));
+    let ring = meshes.add(Torus { minor_radius: 0.045, major_radius: 0.40 });
+    let lying = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    let egg = |x: f32, y: f32, z: f32, wide: f32, high: f32, long: f32| Transform::from_xyz(x, y, z).with_scale(Vec3::new(wide, high, long));
+    let bar = |from: Vec3, to: Vec3, thick: f32| Transform::from_translation((from + to) * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::Y, (to - from).normalize())).with_scale(Vec3::new(thick, from.distance(to), thick));
+
+    let her = commands
+        .spawn((
+            (InArea, Layer::Boats),
+            Name::new("Skimmer"),
+            Switch::new("skimmer"),
+            Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, outside: true, shaken: 0.0, puff: 0.0 },
+            Transform::from_translation(place).with_rotation(Quat::from_rotation_y(heading)),
+            Visibility::default(),
+            RigidBody::Kinematic,
+            CustomPositionIntegration,
+            TransformInterpolation,
+        ))
+        .with_children(|on| {
+            for (at, size) in [(Vec3::new(0.0, 0.5, -0.1), [0.75, 0.75, 4.4]), (Vec3::new(1.25, 0.25, 0.15), [0.36, 0.32, 2.1]), (Vec3::new(-1.25, 0.25, 0.15), [0.36, 0.32, 2.1]), (Vec3::new(0.0, 0.95, 1.7), [0.8, 0.8, 1.2])] {
+                on.spawn((Collider::cuboid(size[0], size[1], size[2]), CollisionLayers::new(BOAT, LayerMask::ALL), Transform::from_translation(at)));
+            }
+            let mut put = |mesh: &Handle<Mesh>, paint: &Handle<Painted>, at: Transform| {
+                // `Alone`, or her hull is drawn together with what stands there for good.
+                on.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Alone, at));
+            };
+            // Hull: blue below, cream above, a brass nose.
+            put(&ball, &ink, egg(0.0, 0.42, -0.1, 0.40, 0.32, 2.35));
+            put(&ball, &cream, egg(0.0, 0.56, -0.1, 0.36, 0.27, 2.25));
+            put(&ball, &brass, egg(0.0, 0.47, -2.32, 0.11, 0.11, 0.17));
+            put(&ball, &ink, egg(0.0, 0.86, 0.45, 0.20, 0.14, 0.78));
+            // The engine behind, with its fin.
+            put(&rod, &cream, Transform::from_xyz(0.0, 0.98, 1.85).with_rotation(lying).with_scale(Vec3::new(0.36, 1.0, 0.36)));
+            put(&rod, &dark, Transform::from_xyz(0.0, 0.98, 1.80).with_rotation(lying).with_scale(Vec3::new(0.30, 1.22, 0.30)));
+            put(&ring, &ink, Transform::from_xyz(0.0, 0.98, 1.34).with_rotation(lying).with_scale(Vec3::new(1.0, 3.4, 1.0)));
+            put(&ring, &brass, Transform::from_xyz(0.0, 0.98, 2.34).with_rotation(lying).with_scale(Vec3::new(0.84, 1.0, 0.84)));
+            put(&ball, &ink, Transform::from_xyz(0.0, 1.52, 1.95).with_rotation(Quat::from_rotation_x(-0.5)).with_scale(Vec3::new(0.035, 0.38, 0.20)));
+            for side in [1.0, -1.0] {
+                put(&ball, &cream, egg(1.25 * side, 0.26, 0.15, 0.18, 0.13, 1.10));
+                put(&ball, &ink, egg(1.25 * side, 0.21, 0.15, 0.17, 0.12, 1.06));
+                put(&ball, &brass, egg(1.25 * side, 0.25, -0.93, 0.05, 0.05, 0.10));
+                for z in [-0.35, 0.75] {
+                    put(&rod, &cream, bar(Vec3::new(0.24 * side, 0.62, z), Vec3::new(0.80 * side, 0.60, z), 0.055));
+                    put(&rod, &cream, bar(Vec3::new(0.78 * side, 0.61, z), Vec3::new(1.22 * side, 0.32, z), 0.050));
+                    put(&ball, &cream, egg(0.79 * side, 0.605, z, 0.058, 0.058, 0.058));
+                }
+                // Skid and running board.
+                put(&rod, &dark, bar(Vec3::new(0.30 * side, 0.04, -1.2), Vec3::new(0.30 * side, 0.04, 1.3), 0.03));
+                put(&rod, &dark, bar(Vec3::new(0.30 * side, 0.04, -0.8), Vec3::new(0.18 * side, 0.30, -0.8), 0.02));
+                put(&rod, &dark, bar(Vec3::new(0.30 * side, 0.04, 0.9), Vec3::new(0.18 * side, 0.30, 0.9), 0.02));
+                put(&ball, &dark, egg(0.46 * side, 0.36, 0.05, 0.13, 0.03, 0.45));
+            }
+            // The handlebar turns about its post.
+            on.spawn((Bar, Transform::from_translation(POST), Visibility::default())).with_children(|bars| {
+                for (paint, from, to, thick) in [
+                    (&brass, Vec3::ZERO, Vec3::new(0.0, 0.40, 0.16), 0.022),
+                    (&brass, Vec3::new(-0.24, 0.41, 0.16), Vec3::new(0.24, 0.41, 0.16), 0.018),
+                    (&dark, Vec3::new(-0.42, 0.42, 0.21), Vec3::new(-0.24, 0.41, 0.16), 0.024),
+                    (&dark, Vec3::new(0.24, 0.41, 0.16), Vec3::new(0.42, 0.42, 0.21), 0.024),
+                ] {
+                    bars.spawn((Mesh3d(rod.clone()), MeshMaterial3d(paint.clone()), Alone, bar(from, to, thick)));
+                }
+            });
+        })
+        .id();
+    info!("the skimmer {her} stands at {place:.1?}");
+}
+
+fn change_view(mut intent: ResMut<PlayerIntent>, mut hers: Query<&mut Skimmer>) {
+    for mut her in &mut hers {
+        if her.ridden && std::mem::take(&mut intent.change_view) {
+            her.outside ^= true;
+        }
+    }
+}
+
+/// E beside her, and E on her.
+fn board(
+    intent: Res<PlayerIntent>,
+    mut claimed: ResMut<Claimed>,
+    switches: Res<Switches>,
+    player: Single<(&mut Motion, &mut MoveMode)>,
+    mut hands: ResMut<super::loose::Hands>,
+    mut hers: Query<(&mut Skimmer, &Transform)>,
+    mut ui: MessageWriter<ToUi>,
+    mut told: Local<Option<&'static str>>,
+) {
+    let (mut motion, mut mode) = player.into_inner();
+    let mut now = None;
+    for (mut her, at) in &mut hers {
+        if her.ridden {
+            // Flown off by oneself, or fetched away.
+            if *mode != MoveMode::Ride || !switches.on("skimmer") {
+                (her.ridden, her.leaving) = (false, false);
+                if *mode == MoveMode::Ride {
+                    *mode = MoveMode::Walk;
+                }
+                continue;
+            }
+            now = Some("skim_rides");
+            her.leaving |= intent.interact;
+            // Gas again, and one stays.
+            her.leaving &= intent.travel.z <= 0.0;
+        } else if *mode == MoveMode::Walk && switches.on("skimmer") && motion.feet().distance(at.translation) < REACH {
+            now = Some("skim_near");
+            if intent.interact && !claimed.0 {
+                (her.ridden, her.leaving) = (true, false);
+                hands.0 = None;
+                *mode = MoveMode::Ride;
+                motion.vel = Vec3::ZERO;
+                motion.ground = None;
+                ui.write(ToUi::Sound { what: "rung", gain: 0.6, way: [0.0, -1.0, 0.0] });
+            }
+        }
+    }
+    claimed.0 |= now.is_some();
+    if *told != now {
+        *told = now;
+        ui.write(ToUi::Ship { state: now });
+    }
+}
+
+fn numbers(feel: Option<&crate::feel::Feel>) -> Feel {
+    let usual = Feel::default();
+    let Some(f) = feel else { return usual };
+    Feel {
+        high: f.get("skimmer.high", usual.high),
+        stiff: f.get("skimmer.stiff", usual.stiff),
+        soft: f.get("skimmer.soft", usual.soft),
+        fast: f.get("skimmer.fast", usual.fast),
+        burn: f.get("skimmer.burn", usual.burn),
+        eager: f.get("skimmer.eager", usual.eager),
+        turns: f.get("skimmer.turns", usual.turns),
+        grip: [f.get("skimmer.grip", usual.grip[0]), f.get("skimmer.catches", usual.grip[1])],
+        lean: f.get("skimmer.lean", usual.lean),
+        hop: f.get("skimmer.hop", usual.hop),
+    }
+}
+
+fn ride(
+    time: Res<Time>,
+    feel: Option<Res<crate::feel::Feel>>,
+    intent: Res<PlayerIntent>,
+    space: SpatialQuery,
+    sea: Sea,
+    player: Single<(Entity, &mut Motion, &mut MoveMode), With<Player>>,
+    mut hers: Query<(&mut Skimmer, &mut Transform)>,
+    mut bars: Query<&mut Transform, (With<Bar>, Without<Skimmer>)>,
+    mut shifts: MessageReader<super::origin::Shifted>,
+    (mut dusts, mut sprays, mut ui): (MessageWriter<Dust>, MessageWriter<Spray>, MessageWriter<ToUi>),
+) {
+    let (me, mut motion, mut mode) = player.into_inner();
+    let off: Vec3 = shifts.read().map(|s| s.0).sum();
+    let dt = time.delta_secs();
+    let feel = numbers(feel.as_deref());
+    let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
+    for (mut her, mut at) in &mut hers {
+        let her = &mut *her;
+        her.sledge.pos -= off;
+        her.home.0 -= off;
+        let far = |p: Vec3| p.distance(motion.pos) > LEFT;
+        if !her.ridden && far(her.sledge.pos) && her.home.0.distance(her.sledge.pos) > 20.0 {
+            her.sledge = Sledge::resting(her.home.0, her.home.1);
+        }
+        let mine = her.ridden && !her.leaving;
+        let go = if mine {
+            Ride { gas: intent.travel.z, turn: intent.travel.x, burn: intent.sprint, press: intent.travel.y > 0.5, on: true }
+        } else {
+            // Brakes first, then the engine goes off.
+            Ride { gas: if her.ridden && her.sledge.vel.with_y(0.0).length() > 1.0 { -1.0 } else { 0.0 }, on: her.ridden && her.sledge.vel.with_y(0.0).length() > 4.0, ..default() }
+        };
+        let mut wet = 0;
+        let under = her.sledge.springs(dt).map(|p| {
+            let from = p + Vec3::Y * 1.3;
+            let ground = space.cast_ray(from, Dir3::NEG_Y, 80.0, true, &filter).map_or(p.y - 40.0, |h| from.y - h.distance);
+            // Floating she lies a hand deep.
+            let water = sea.surface(p).map_or(f32::MIN, |w| w - 0.15 * (1.0 - her.sledge.power));
+            wet += u32::from(water > ground);
+            ground.max(water)
+        });
+        let afloat = wet >= 2;
+        let landed = her.sledge.step(&feel, go, under, afloat, dt);
+
+        // What she runs into.
+        let mut hard = 0f32;
+        let turn = her.sledge.attitude();
+        let core = her.sledge.pos + turn * Vec3::Y * 0.8;
+        for (place, wide) in BODY {
+            let to = her.sledge.pos + turn * place - core;
+            let far = to.length() + wide;
+            let Ok(way) = Dir3::new(to) else { continue };
+            let how = ShapeCastConfig { max_distance: far - 0.15, ignore_origin_penetration: true, ..default() };
+            if let Some(hit) = space.cast_shape(&Collider::sphere(0.15), core, Quat::IDENTITY, way, &how, &filter) {
+                let deep = far - 0.15 - hit.distance;
+                // Ground she can ride over is the springs' affair.
+                if deep > 0.0 && hit.normal1.y < 0.65 {
+                    hard = hard.max(her.sledge.bump(hit.normal1, deep * 0.35));
+                }
+            }
+        }
+        // As far as the ship may go, and no further.
+        let out = her.sledge.pos.with_y(0.0);
+        if out.length() > FAR_OUT {
+            let way = out.normalize();
+            let leaves = her.sledge.vel.dot(way).max(0.0);
+            her.sledge.vel -= way * (leaves * 3.0 * dt).min(leaves);
+            her.sledge.vel -= way * (out.length() - FAR_OUT).min(20.0) * dt;
+        }
+        her.shaken = (her.shaken * (-6.0 * dt).exp()).max((landed * 0.10 + hard * 0.10).min(1.0));
+        if hard.max(landed * 0.6) > 2.0 {
+            let loud = (hard.max(landed * 0.6) * 0.07).min(1.0);
+            ui.write(ToUi::Happens { what: "clang", loud, off: (her.sledge.pos - motion.pos).to_array(), old: (loud, [0.0, -1.0, 0.0]) });
+        }
+
+        // What her springs and her haste stir up.
+        her.puff -= dt;
+        let pace = her.sledge.vel.with_y(0.0).length();
+        if her.puff <= 0.0 && her.sledge.power > 0.5 && her.sledge.aloft < 0.1 && pace > 5.0 {
+            her.puff = 0.07;
+            let behind = her.sledge.pos + turn * Vec3::new(0.0, 0.0, 1.6);
+            let low = behind.with_y(under[1] + 0.05);
+            let back = -her.sledge.vel * 0.15 + Vec3::Y * (0.6 + pace * 0.06);
+            if afloat {
+                sprays.write(Spray { at: low, push: back, drops: 4 + (pace * 0.3) as u32, wide: 0.7, mist: 0.7 });
+                // And from under the bows of her floats, outwards, where the rider sees it.
+                if pace > 8.0 {
+                    for side in [-1.0, 1.0] {
+                        let bow = her.sledge.pos + turn * Vec3::new(1.35 * side, 0.0, -0.9);
+                        let out = turn * Vec3::X * side * (0.8 + pace * 0.05) + Vec3::Y * (0.5 + pace * 0.04) + her.sledge.vel * 0.5;
+                        sprays.write(Spray { at: bow.with_y(under[0] + 0.05), push: out, drops: 2 + (pace * 0.12) as u32, wide: 0.25, mist: 0.35 });
+                    }
+                }
+            } else {
+                dusts.write(Dust { at: low, push: back * 0.6, wide: 0.6, puffs: 1 });
+            }
+        }
+        at.translation = her.sledge.pos;
+        at.rotation = turn;
+        for mut bar in &mut bars {
+            let to = Quat::from_rotation_y(-0.45 * go.turn);
+            bar.rotation = bar.rotation.slerp(to, 1.0 - (-10.0 * dt).exp());
+        }
+
+        if her.ridden {
+            motion.pos = at.transform_point(EYE) - Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);
+            motion.vel = Vec3::ZERO;
+            if her.leaving && her.sledge.power < 0.05 && her.sledge.vel.length() < 1.0 {
+                // On her left, else on her right: where there is room.
+                let filter = SpatialQueryFilter::from_excluded_entities([me]);
+                let feet = [-OFF, OFF].into_iter().find_map(|x| {
+                    let from = at.transform_point(Vec3::new(x, 0.0, 0.2)) + Vec3::Y * 1.6;
+                    let ground = space.cast_ray(from, Dir3::NEG_Y, 6.0, true, &filter).map_or(f32::MIN, |h| from.y - h.distance);
+                    // In deep water one swims.
+                    let feet = from.with_y(ground.max(sea.surface(from).map_or(f32::MIN, |w| w - FLOATS)));
+                    let body = Collider::capsule(0.26, 1.10);
+                    (feet.y > f32::MIN && space.shape_intersections(&body, feet + Vec3::Y * (HALF_HEIGHT + 0.12), Quat::IDENTITY, &filter).is_empty()).then_some(feet)
+                });
+                if let Some(feet) = feet {
+                    (her.ridden, her.leaving) = (false, false);
+                    *mode = MoveMode::Walk;
+                    *motion = Motion::standing_at(feet + Vec3::Y * 0.03);
+                }
+            }
+        }
+    }
+}
+
+/// The view follows her, and comes back to her bow when the mouse rests. V: from behind.
+fn view(
+    time: Res<Time>,
+    mut intent: ResMut<PlayerIntent>,
+    mut outlook: ResMut<Outlook>,
+    mut cabin: ResMut<Cabin>,
+    camera: Single<&Transform, (With<PlayerCamera>, Without<Skimmer>)>,
+    space: SpatialQuery,
+    player: Single<Entity, With<Player>>,
+    hers: Query<(&Skimmer, &Transform)>,
+    bars: Query<&Transform, (With<Bar>, Without<Skimmer>, Without<PlayerCamera>)>,
+    mut was: Local<Option<(f32, f32, f32)>>,
+    mut rests: Local<f32>,
+    mut kept: Local<(f32, f32)>,
+) {
+    let Some((her, at)) = hers.iter().find(|h| h.0.ridden) else {
+        (*was, *kept) = (None, (0.0, 0.0));
+        return;
+    };
+    let (dt, t) = (time.delta_secs(), time.elapsed_secs());
+    let s = &her.sledge;
+    // With her as she turns; and whoever has not touched the mouse for a while looks ahead.
+    let (heading, yaw, pitch) = was.unwrap_or((s.heading, intent.yaw, intent.pitch));
+    let moved = between(yaw, intent.yaw).abs() + (intent.pitch - pitch).abs() > 1e-4;
+    *rests = if moved { 0.0 } else { *rests + dt };
+    intent.yaw += between(heading, s.heading);
+    if *rests > 0.8 || was.is_none() {
+        let e = 1.0 - (-2.2 * dt).exp();
+        intent.yaw += between(intent.yaw, s.heading) * e;
+        intent.pitch += (-0.10 - intent.pitch) * e;
+    }
+    *was = Some((s.heading, intent.yaw, intent.pitch));
+
+    let pace = s.vel.length();
+    let fast = (pace / 38.0).clamp(0.0, 1.0);
+    let e = 1.0 - (-5.0 * dt).exp();
+    kept.0 += (0.16 * fast * fast - kept.0) * e;
+    let mut want = if her.outside { 5.6 + 2.2 * fast } else { 0.0 };
+    if her.outside {
+        let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);
+        if let Some(hit) = space.cast_shape(&Collider::sphere(0.3), at.transform_point(EYE), Quat::IDENTITY, camera.back(), &ShapeCastConfig::from_max_distance(want), &filter) {
+            want = hit.distance;
+        }
+    }
+    kept.1 += (want - kept.1) * (1.0 - (-if want < kept.1 { 14.0 } else { 4.0 } * dt).exp());
+    let rough = her.shaken + if her.outside { 0.0 } else { 0.05 * fast * fast };
+    *outlook = Outlook {
+        behind: if kept.1 < 0.02 { 0.0 } else { kept.1 },
+        above: kept.1 * 0.20,
+        // The horizon tips with her, but less than she does.
+        lean: s.roll * if her.outside { 0.15 } else { 0.45 },
+        shake: Vec3::new((t * 47.0).sin(), (t * 61.0 + 1.0).sin(), (t * 53.0 + 2.0).sin()) * rough * 0.05,
+        wide: kept.0,
+    };
+    // The body sits as in the ship, with the hands at the grips.
+    cabin.climbs = false;
+    cabin.frame = Transform::from_translation(at.transform_point(EYE - PILOT)).with_rotation(at.rotation);
+    let steered = bars.iter().next().map_or(Quat::IDENTITY, |b| b.rotation);
+    cabin.hands = GRIPS.map(|g| POST + steered * (g - POST) - EYE + PILOT);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::skim::SPRINGS;
+    use super::*;
+
+    /// Bevy looks at what a system asks for only when it first runs: twice the same thing stops the game there.
+    #[test]
+    fn what_the_systems_ask_for_does_not_clash() {
+        fn starts<M>(system: impl IntoSystem<(), (), M>) {
+            IntoSystem::into_system(system).initialize(&mut World::new());
+        }
+        starts(launch);
+        starts(board);
+        starts(ride);
+        starts(view);
+        starts(change_view);
+    }
+
+    #[test]
+    fn her_springs_lie_under_her_body() {
+        for s in SPRINGS {
+            assert!(BODY.iter().any(|(b, _)| (b.xz() - s.xz()).length() < 0.6), "{s}");
+        }
+    }
+}

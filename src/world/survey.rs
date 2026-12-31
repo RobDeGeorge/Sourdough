@@ -196,6 +196,8 @@ pub fn watch(what: &'static str) -> Watch {
 impl Drop for Watch {
     fn drop(&mut self) {
         let took = self.1.elapsed().as_secs_f32() * 1000.0;
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::telemetry::took(self.0, took);
         if let Ok(mut now) = THIS.lock() {
             match now.iter_mut().find(|n| n.0 == self.0) {
                 Some(n) => n.1 += took,
