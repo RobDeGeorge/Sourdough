@@ -103,6 +103,7 @@
   "place_sounds": { "on": true, "reload": false, "what": "what the new places sound like: forge, fishing boat, laboratory, portals, robots, and the answer of the rock in the cave" },
   "weather": { "on": true, "reload": false, "what": "weather that comes and goes by itself, or from the console (weather rain): clouds, wind, sea fog, rain" },
   "far_tussocks": { "on": true, "reload": false, "what": "slopes of grass seen from afar have tussocks with dark hollows between; off, soft patches of colour as before" },
+  "real_windows": { "on": true, "reload": true, "what": "through the windows of lighthouse and house one sees from near by the rooms that are really there, behind glass with a little dust; off, painted shelves in the lighthouse, as before" },
   "depth_first": { "on": true, "reload": true, "what": "what is nearest is found first and only that is painted; looks the same, meant to be faster, in the woods above all" },
   "nature_things": { "on": true, "reload": false, "what": "knocks, doors, creaks, iron and rope from the owner's own sound engine; off, they sound as before" },
   "sound_bench": { "on": true, "reload": false, "what": "sounds made on the owner's sound bench: the anvil, the smith's bellows and coals, the air round sword, axe and hammer, and the ship's engines with their push; off, as before" },
