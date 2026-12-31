@@ -1413,6 +1413,15 @@ fn facet_of(p: vec3<f32>, otherwise: vec3<f32>) -> vec3<f32> {
     return c / size;
 }
 
+// Which way a face looks along the ground, for laying a pattern on it: in whole steps, and by its own normal, never by
+// `facet_of`. That one is told by neighbouring pixels and is out by a thousandth or so, and a place is metres from the
+// middle of the world: times each other they threw the grain about by centimetres, another way each time the last digit
+// of anything changed, and the roofs boiled (note 139).
+fn steady_way(n: vec3<f32>, steps: f32) -> vec2<f32> {
+    let turn = round(atan2(n.z, n.x + 0.0001) * steps / 6.2831853) * 6.2831853 / steps;
+    return vec2<f32>(cos(turn), sin(turn));
+}
+
 // Inside the lighthouse: whitewash laid on by hand over rough courses, as in
 // reference/lighthouse-inside/05.jpg. How light and what colour, then how high
 // it stands. The stair is `stair` and the windows TOWER_WINDOWS in blender/.
@@ -2229,9 +2238,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let dist = distance(p, view.world_position.xyz);
         let near = 1.0 - smoothstep(9.0, 30.0, dist);
         // Down the slope, and along the eaves.
-        let fall = normalize(up.xz + vec2<f32>(0.0001, 0.0));
-        let steep = sqrt(max(1.0 - up.y * up.y, 0.0));
-        let v = dot(place.xz, fall) * abs(up.y) - p.y * steep;
+        let fall = steady_way(pbr.N, 64.0);
+        let steep = min(round(length(pbr.N.xz) * 32.0) / 32.0, 1.0);
+        let v = dot(place.xz, fall) * sqrt(1.0 - steep * steep) - p.y * steep;
         let u = dot(place.xz, vec2<f32>(-fall.y, fall.x));
         var laid = vec2<f32>(-1.0);
         @if(VERTEX_UVS_A) {
@@ -2514,9 +2523,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     if sort() == 8.0 || sort() == 15.0 {
         // Follow the line of sight through the pane to a wall that is not there.
-        var pane = facet_of(p, pbr.N);
-        pane = select(pane, -pane, dot(pane, pbr.V) < 0.0);
-        let n = normalize(pane.xz + vec2<f32>(0.0001, 0.0));
+        let n = steady_way(select(pbr.N, -pbr.N, dot(pbr.N, pbr.V) < 0.0), 256.0);
         let right = vec3<f32>(n.y, 0.0, -n.x);
         let ray = -pbr.V;
         let into = max(-dot(ray.xz, n), 0.2);
