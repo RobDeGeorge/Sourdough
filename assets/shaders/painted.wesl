@@ -317,6 +317,20 @@ fn push_of(p: vec3<f32>, free: f32, t: f32) -> f32 {
     return surface.kind.y * min(air.weather.z, 2.4) * free * (gust * 0.9 + flutter);
 }
 
+// Roots follow the land: how far the bark goes up here, and how steeply the ground rises towards x and z. `off` is from the tree's
+// foot. The same as `lift` in src/world/roots.rs; painted_depth.wesl asks too.
+fn root_lift(off: vec3<f32>, tag: u32) -> vec3<f32> {
+    if tag == 0u { return vec3<f32>(0.0); }
+    let rises = (vec4<f32>(vec4<u32>(tag, tag >> 6u, tag >> 12u, tag >> 18u) & vec4<u32>(63u)) - 32.0) * 0.06 / 2.5;
+    let slope = vec2<f32>(select(rises.x, -rises.y, off.x < 0.0), select(rises.z, -rises.w, off.z < 0.0));
+    // Made under the ground, they are brought up: `raised` there.
+    let far = length(off.xz);
+    let up = f32((tag >> 24u) & 15u) / 8.0 * (1.0 - smoothstep(0.0, 1.2, off.y));
+    let out = off.xz / max(far, 0.01);
+    return vec3<f32>(dot(slope, off.xz), slope) * (1.0 - smoothstep(0.4, 3.0, off.y))
+        + up * vec3<f32>(0.15 * smoothstep(0.3, 0.7, far) + 0.2 * far, 0.2 * out);
+}
+
 // Needles and leaves drawn on a card, `uv_x` and `uv_y` being how `uv` runs from pixel to pixel; below 0 there is nothing.
 fn pine(uv: vec2<f32>, uv_x: vec2<f32>, uv_y: vec2<f32>) -> vec2<f32> {
     let own = floor((uv.x - 18.0) / 4.0);
@@ -347,6 +361,13 @@ fn vertex(raw: Vertex) -> VertexOutput {
     @if(!SKINNED)
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, raw.instance_index);
     out.world_position = mesh_functions::mesh_position_local_to_world(model, vec4<f32>(v.position, 1.0));
+    @if(!SKINNED) {
+        if surface.kind.x == 9.0 {
+            let lift = root_lift(out.world_position.xyz - model[3].xyz, mesh_functions::get_tag(raw.instance_index));
+            out.world_position.y += lift.x;
+            out.world_normal = normalize(out.world_normal - vec3<f32>(lift.y, 0.0, lift.z) * out.world_normal.y);
+        }
+    }
     @if(LIFTED)
     out.world_position.y += lift_at(placed(out.world_position.xyz).xz);
     @if(VERTEX_COLORS)
