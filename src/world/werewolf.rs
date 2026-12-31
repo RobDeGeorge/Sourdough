@@ -34,9 +34,10 @@ use crate::switches::Switches;
 const FILE: &str = "things/werewolf.glb";
 /// The last three are one: down on hands and feet, his weight on the left, on the right, and thrown forward with the snarl. Each is one
 /// breath long and beats with the one that is heard; `crouch.py` beside the model wrote them.
-const GAITS: [&str; 6] = ["stand", "stalk", "four", "crouch_l", "crouch_r", "crouch_out"];
+/// `lope` and `gallop` are his run at five and at nine metres a second: `blender/werewolf/gait.py` wrote them, feet first.
+const GAITS: [&str; 7] = ["stand", "stalk", "lope", "gallop", "crouch_l", "crouch_r", "crouch_out"];
 /// Metres to a round of each gait, as its feet go in the model.
-const STRIDE: [f32; 3] = [f32::MAX, 0.78, 2.88];
+const STRIDE: [f32; 2] = [f32::MAX, 0.78];
 
 /// Nearer than this and he is off.
 const NEAR: f32 = 18.0;
@@ -171,10 +172,23 @@ struct He {
     mark: (Vec2, f32),
     /// In a corner he feels his way along the wall: since where, and how far he has turned to it in all.
     hugs: Option<(Vec2, f32)>,
+    /// Running through a curve he leans into it, radians, left for more.
+    banks: f32,
 }
 
 fn ahead(faces: f32) -> Vec2 {
     Vec2::new(-faces.sin(), -faces.cos())
+}
+
+/// Metres to a round of his run. Heglund & Taylor 1988, mouse to horse: a galloping animal of a hundred kilograms takes little more
+/// than two strides a second at any pace, and gets faster by longer ones.
+fn stride(speed: f32) -> f32 {
+    2.36 + (4.0 - 2.36) * gallops(speed)
+}
+
+/// How much of his run is the gallop, the rest being the lope.
+fn gallops(speed: f32) -> f32 {
+    ((speed - RUNS) / (FLEES - RUNS)).clamp(0.0, 1.0)
 }
 
 fn facing(way: Vec2) -> f32 {
@@ -217,7 +231,7 @@ fn sees(woods: &impl Woods, trunks: &[Trunk], from: Vec3, to: Vec3) -> bool {
 
 impl He {
     fn new(wait: f32) -> Self {
-        Self { does: Does::Away(wait), at: Vec3::ZERO, faces: 0.0, prowl: Prowl::default(), speed: 0.0, here: 0.0, seen: 0.0, stared: 0.0, blind: 0.0, stuck: 0.0, off: 0.0, unseen: 0.0, howls: 150.0, dice: 5, side: 1.0, leap: None, narrow: 0.0, mark: (Vec2::ZERO, 0.0), hugs: None }
+        Self { does: Does::Away(wait), at: Vec3::ZERO, faces: 0.0, prowl: Prowl::default(), speed: 0.0, here: 0.0, seen: 0.0, stared: 0.0, blind: 0.0, stuck: 0.0, off: 0.0, unseen: 0.0, howls: 150.0, dice: 5, side: 1.0, leap: None, narrow: 0.0, mark: (Vec2::ZERO, 0.0), hugs: None, banks: 0.0 }
     }
 
     fn there(&self) -> bool {
@@ -439,7 +453,7 @@ impl He {
         if mood != self.prowl.mood {
             self.prowl.mood = mood;
         }
-        self.prowl.rounds += went / STRIDE[mood as usize];
+        self.prowl.rounds += went / if mood == Mood::Runs { stride(self.speed) } else { STRIDE[(mood as usize).min(1)] };
         // He turns as he goes; watching, only when they have gone well round him.
         let by = (facing(look) - self.faces + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         let turn = match mood {
@@ -452,6 +466,8 @@ impl He {
             *turned -= by.clamp(-turn * dt, turn * dt) * self.side;
         }
         let turned = self.faces + by.clamp(-turn * dt, turn * dt);
+        let into = if mood == Mood::Runs && self.leap.is_none() { (by.clamp(-turn * dt, turn * dt) / dt * self.speed * 0.012).clamp(-0.2, 0.2) } else { 0.0 };
+        self.banks += (into - self.banks) * (1.0 - (-7.0 * dt).exp());
         // Running he is long: he does not swing his haunches into a rock.
         if mood != Mood::Runs || self.has_room(woods, turned, true) || !self.has_room(woods, self.faces, true) {
             self.faces = turned;
@@ -565,7 +581,7 @@ impl He {
                 let went = self.speed * dt;
                 let on = self.at.xz() + way * went;
                 self.at = Vec3::new(on.x, middle.y + goal.y, on.y);
-                self.prowl.rounds += went / STRIDE[Mood::Runs as usize];
+                self.prowl.rounds += went / stride(self.speed);
                 (look, turn) = (way, 7.0);
             }
             Lair::Hides => {
@@ -689,7 +705,7 @@ struct Head;
 
 /// On the thing that plays his gaits: which of them is which, and how long.
 #[derive(Component)]
-struct Gaits([(AnimationNodeIndex, f32); 6]);
+struct Gaits([(AnimationNodeIndex, f32); 7]);
 
 pub struct WerewolfPlugin;
 
@@ -1021,7 +1037,7 @@ fn live(
     commands.entity(me).insert(he.prowl);
     // On hands and feet he lies as the ground does; upright he stands straight.
     let lean = tips(&woods, he.at, he.faces) * wolf.share[2];
-    *at = Transform::from_translation(he.at).with_rotation(Quat::from_rotation_y(he.faces) * Quat::from_rotation_x(lean));
+    *at = Transform::from_translation(he.at).with_rotation(Quat::from_rotation_y(he.faces) * Quat::from_rotation_x(lean) * Quat::from_rotation_z(he.banks));
 }
 
 /// His gaits run by the way he goes, one fading into the other. For a picture he is held in the moment asked for.
@@ -1048,8 +1064,10 @@ fn pose(
             let clip = gltf.named_animations.get(name)?;
             Some((graph.add_clip(clip.clone(), 1.0, root), clips.get(clip)?.duration()))
         });
-        let [Some(a), Some(b), Some(c), Some(d), Some(e), Some(f)] = all else { return };
-        let all = [a, b, c, d, e, f];
+        if all.iter().any(Option::is_none) {
+            return;
+        }
+        let all = all.map(Option::unwrap_or_default);
         for (node, _) in all {
             plays.play(node).set_weight(0.0).pause();
         }
@@ -1069,20 +1087,23 @@ fn pose(
         return;
     }
     let breath = (throat.breath / BREATH).min(0.9999);
-    let mut rounds = [wolf.time / 4.0, wolf.he.prowl.rounds, wolf.he.prowl.rounds, breath, breath, breath];
-    let mut much = [0.0; 6];
+    let on = wolf.he.prowl.rounds;
+    let mut rounds = [wolf.time / 4.0, on, on, on, breath, breath, breath];
+    let mut much = [0.0; 7];
     if let Some(call) = called.0.as_ref().filter(|c| !c.flees) {
         let which = GAITS.iter().position(|g| *g == call.gait).unwrap_or(0);
-        rounds = [call.share.clamp(0.0, 0.9999); 6];
+        rounds = [call.share.clamp(0.0, 0.9999); 7];
         much[which] = 1.0;
-        wolf.share = [0, 1, 2, 3].map(|i| f32::from(i == which.min(3)));
+        let mood = [0, 1, 2, 2, 3, 3, 3][which];
+        wolf.share = [0, 1, 2, 3].map(|i| f32::from(i == mood));
     } else {
         let (now, by) = (wolf.he.prowl.mood as usize, time.delta_secs() / 0.35);
         for (i, share) in wolf.share.iter_mut().enumerate() {
             *share = (*share + if i == now { by } else { -by }).clamp(0.0, 1.0);
         }
         let ([a, b, c, low], out, side) = (wolf.share, thrown(throat.snarl), leaning(wolf.time));
-        much = [a, b, c, low * (1.0 - out) * (1.0 - side), low * (1.0 - out) * side, low * out];
+        let fast = gallops(wolf.he.speed);
+        much = [a, b, c * (1.0 - fast), c * fast, low * (1.0 - out) * (1.0 - side), low * (1.0 - out) * side, low * out];
     }
     for ((node, long), (share, round)) in gaits.0.iter().zip(much.iter().zip(rounds)) {
         if let Some(plays) = plays.animation_mut(*node) {
@@ -1345,6 +1366,40 @@ mod tests {
         assert!(thrown(0.0) == 0.0 && thrown(0.2) == 1.0 && thrown(1.4) == 0.0 && thrown(99.0) == 0.0);
         let (least, most) = (0..6000).map(|i| leaning(i as f32 * 0.1)).fold((1.0_f32, 0.0_f32), |(l, m), x| (l.min(x), m.max(x)));
         assert!(least < 0.02 && most > 0.98);
+    }
+
+    /// Note 129. The feet of his run stand still on the ground while they bear him: gait.py says when each does.
+    #[test]
+    fn running_his_feet_do_not_slide_and_all_four_leave_the_ground() {
+        let model = Model::read();
+        let node = |name: &str| model.told["nodes"].as_array().unwrap().iter().position(|n| n["name"] == name).unwrap();
+        let feet = ["Toes_L", "Toes_R", "Fingers_R", "Fingers_L"];
+        for (gait, long, from, stays) in [("lope", 2.36, [0.0, 0.14, 0.45, 0.60], [0.37, 0.37, 0.31, 0.30]), ("gallop", 4.0, [0.0, 0.105, 0.52, 0.645], [0.235, 0.235, 0.18, 0.18])] {
+            let (mut worst, mut free) = (0f32, 0);
+            for i in 0..72 {
+                let share = (i as f32 + 0.5) / 72.0;
+                let stands = model.stands(&[(gait, 1.0)], share);
+                let next = model.stands(&[(gait, 1.0)], share + 0.4 / 72.0);
+                let mut bears = false;
+                for (k, foot) in feet.iter().enumerate() {
+                    let through = (share - from[k]).rem_euclid(1.0);
+                    let ground = if k < 2 { 0.044 } else { 0.09 };
+                    if through > 0.02 && through < stays[k] - 0.02 {
+                        bears = true;
+                        let (a, b) = (stands[node(foot)].translation, next[node(foot)].translation);
+                        assert!((a.y - ground).abs() < 0.045, "{gait} {foot} at {share}: {} high", a.y);
+                        // He goes to -z: what stands still slips back under him.
+                        worst = worst.max(((b.z - a.z) / (0.4 / 72.0 * long) - 1.0).abs());
+                    } else if through > stays[k] + 0.02 && through < 0.98 {
+                        assert!(stands[node(foot)].translation.y > ground - 0.01, "{gait} {foot} at {share} is in the ground");
+                    }
+                }
+                free += u32::from(!bears);
+            }
+            assert!(worst < 0.35, "{gait}: a foot slides by {worst} of his pace");
+            assert!(free > 3, "{gait}: never off the ground");
+        }
+        assert!((9.0 / stride(9.0) - 2.25).abs() < 0.05 && (5.0 / stride(5.0) - 2.12).abs() < 0.05);
     }
 
     #[test]
