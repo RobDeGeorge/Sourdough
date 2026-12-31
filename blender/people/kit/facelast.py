@@ -1,4 +1,5 @@
 """python3 facelast.py <islander.glb> <islander.json> [far]: changes the file, once. After eyeball.py. Three things seen in the game:
+whites   (their color, .30 .288 .278, was set by hand after a look by lamplight)
 whites   the eyeball gets fine enough (each triangle into 16) to carry the shade of the lids, reckoned with rays from the open eye;
 teeth    every crown darkens to its two sides, so single teeth are to be guessed and not one strip;
 collar   dips 14 mm under the chin, or the chin goes into it when the mouth opens wide. The far shapes (far) get only this."""

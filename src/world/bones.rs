@@ -575,7 +575,12 @@ fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, m
     info!("new bones, {file}: {} of them instead of {}, {} triangles, eyes at {:.3} m of {EYE_HEIGHT}", frame.names.len(), BONES.len(), pieces.iter().filter_map(|p| p.mesh.indices()).map(|i| i.len() / 3).sum::<usize>(), frame.eyes.y);
     let mut far = vec![];
     for (k, from) in lighter.iter().enumerate().rev() {
-        far.insert(0, (*from as f32, pieces.split_off(near + FAR_PIECES * k)));
+        let mut shape = pieces.split_off(near + FAR_PIECES * k);
+        // As dull as the strands close by: with the usual shine short hair turned gray at 3 m.
+        if anew && let Some(hair) = shape.last_mut() {
+            (hair.paint.reflectance, hair.paint.perceptual_roughness) = (0.10, 0.85);
+        }
+        far.insert(0, (*from as f32, shape));
     }
     // No open sky inside a mouth: mirrored there, it made the tongue blue.
     pieces[PIECES].paint.reflectance = 0.12;
