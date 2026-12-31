@@ -63,6 +63,7 @@ pub mod real_space;
 pub mod sound_view;
 mod hearing;
 pub mod herbs;
+mod apart;
 mod gloves;
 mod draw;
 mod carry;

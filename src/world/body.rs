@@ -382,7 +382,7 @@ fn stand(
     (space, sea): (SpatialQuery, Sea),
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
-    (mut own, mut shown, wrists, mut trod): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>),
+    (mut own, mut shown, wrists, mut trod, mut apart): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, ResMut<super::apart::Apart>),
     (sitting, aboard, grips, cabin, ladder, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>),
     (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
@@ -516,6 +516,7 @@ fn stand(
         pose
     };
     let pose = own.blend.step(manner, pose, eye, dt);
+    apart.saw(&pose, eye);
     if let Some(bare) = &bare {
         let own = &mut *own;
         let face = bare.frame.skull().zip(shapes.as_ref()).map(|(skull, shapes)| {
