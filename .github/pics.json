@@ -1,0 +1,120 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "1-one-metre",
+   "hour": 11,
+   "pos": [
+    0.45,
+    1.55,
+    -1.15
+   ],
+   "target": [
+    0,
+    1.22,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "2-three-metres",
+   "hour": 11,
+   "pos": [
+    1.3,
+    1.6,
+    -2.7
+   ],
+   "target": [
+    0,
+    1.05,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "3-side",
+   "hour": 11,
+   "pos": [
+    2.1,
+    1.5,
+    -0.5
+   ],
+   "target": [
+    0,
+    1.1,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "4-back",
+   "hour": 11,
+   "pos": [
+    0.7,
+    1.6,
+    1.9
+   ],
+   "target": [
+    0,
+    1.12,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "5-six-metres",
+   "hour": 15,
+   "pos": [
+    2.6,
+    1.65,
+    -5.3
+   ],
+   "target": [
+    0,
+    1.0,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "6-dusk",
+   "hour": 19.0,
+   "pos": [
+    0.8,
+    1.6,
+    -1.9
+   ],
+   "target": [
+    0,
+    1.15,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  }
+ ],
+ "as": "spots"
+}
