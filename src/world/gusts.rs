@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use super::layers::Layer;
 use super::shots::{self, FALLS, Faces, glow_paint};
 use super::water::Sea;
-use super::{Dust, Splash, Struck, pseudo_rand};
+use super::{Dust, Splash, Spray, Struck, pseudo_rand};
 use crate::area::InArea;
 use crate::feel::Feel;
 use crate::player::Player;
@@ -34,6 +34,13 @@ pub struct Gust {
     pub at: Vec3,
     pub way: Dir3,
     pub much: f32,
+}
+
+/// The wind pushes what stands on its own feet and is not flung: a robot's part, so hard, 0 to 2.
+#[derive(Message, Clone, Copy)]
+pub struct Shoved {
+    pub body: Entity,
+    pub push: Vec3,
 }
 
 /// What the wind is drawn with: long pale streaks and a few leaves for the blow, and the whirl of threads that waits in the hand.
@@ -67,9 +74,10 @@ fn whirl() -> Mesh {
         };
         for i in 0..STEPS {
             let ((a, ka), (b, kb)) = (at(i), at(i + 1));
-            let up = Vec3::Y * 0.0045;
+            // They come to a point at both ends.
+            let [low, up] = [ka, kb].map(|k| Vec3::Y * 0.0048 * (4.0 * k * (1.0 - k)).max(0.0).powf(0.7));
             // The paint is brightest in its middle and nothing at its rim: across the band and along the thread.
-            for (p, uv) in [(a - up, [ka, 0.0]), (b - up, [kb, 0.0]), (b + up, [kb, 1.0]), (a - up, [ka, 0.0]), (b + up, [kb, 1.0]), (a + up, [ka, 1.0])] {
+            for (p, uv) in [(a - low, [ka, 0.0]), (b - up, [kb, 0.0]), (b + up, [kb, 1.0]), (a - low, [ka, 0.0]), (b + up, [kb, 1.0]), (a + low, [ka, 1.0])] {
                 points.push(p);
                 uvs.push(uv);
             }
@@ -144,7 +152,7 @@ pub struct GustsPlugin;
 
 impl Plugin for GustsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Gust>().add_systems(Update, (blow, stream).chain().run_if(in_state(AppState::Playing)));
+        app.add_message::<Gust>().add_message::<Shoved>().add_systems(Update, (blow, stream).chain().run_if(in_state(AppState::Playing)));
         app.add_systems(OnEnter(AppState::Building), |mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut paints: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>| {
             let streaks = images.add(super::spells::drawn(shots::tongues));
             let paint = StandardMaterial { emissive_texture: Some(streaks), ..glow_paint(&mut images, LinearRgba::rgb(0.75, 1.0, 0.88), 1_800.0) };
@@ -181,7 +189,7 @@ fn blow(
     bodies: Query<&ColliderOf>,
     player: Single<(Entity, &mut Motion), With<Player>>,
     mut things: Query<(Entity, &RigidBody, &GlobalTransform, &ComputedMass, &mut LinearVelocity, &mut AngularVelocity), Without<RigidBodyDisabled>>,
-    (mut struck, mut dusts, mut wet): (MessageWriter<Struck>, MessageWriter<Dust>, MessageWriter<Splash>),
+    (mut struck, mut shoved, mut dusts, mut wet, mut sprays): (MessageWriter<Struck>, MessageWriter<Shoved>, MessageWriter<Dust>, MessageWriter<Splash>, MessageWriter<Spray>),
 ) {
     let (me, mut motion) = player.into_inner();
     let filter = met_by_blows(me);
@@ -192,7 +200,7 @@ fn blow(
         for (one, kind, place, mass, mut speed, mut spin) in &mut things {
             let off = place.translation() - at;
             let much = part(off, way);
-            if !kind.is_dynamic() || much <= 0.0 {
+            if kind.is_static() || much <= 0.0 {
                 continue;
             }
             // Not round a corner.
@@ -200,6 +208,10 @@ fn blow(
             if let Ok(there) = Dir3::new(off)
                 && space.cast_ray(at, there, far, true, &filter).is_some_and(|h| whose(&h) != one && h.distance < far - 0.6)
             {
+                continue;
+            }
+            if kind.is_kinematic() {
+                shoved.write(Shoved { body: one, push: way * much * gust.much });
                 continue;
             }
             let goes = fast * much * (LIGHT / mass.value().max(0.1)).min(1.0);
@@ -233,7 +245,7 @@ fn blow(
             });
         }
         // And what it lifts from where it strikes.
-        dusts.write(Dust { at: at + way * (far - 0.2).max(0.5), push: way * fast * 0.35 + Vec3::Y * 0.6, wide: 0.7, puffs: if ahead.is_some() { 4 } else { 1 } });
+        dusts.write(Dust { at: at + way * (far - 0.2).max(0.5), push: way * fast * 0.35 + Vec3::Y * 0.6, wide: 0.9, puffs: if ahead.is_some() { 2 } else { 0 } });
         // Where it meets water before anything else.
         if way.y < -0.1
             && let Some(top) = sea.as_ref().ok().and_then(|sea| sea.surface(at + way * REACH))
@@ -241,7 +253,7 @@ fn blow(
         {
             let there = at + way * ((at.y - top) / -way.y);
             wet.write(Splash { at: there, strength: 0.8 * gust.much });
-            dusts.write(Dust { at: there + Vec3::Y * 0.1, push: way.with_y(0.0) * 3.0 + Vec3::Y * 2.5, wide: 0.8, puffs: 10 });
+            sprays.write(Spray { at: there + Vec3::Y * 0.05, push: way.with_y(0.0) * 3.0 + Vec3::Y * 2.2, drops: 44, wide: 0.9, mist: 0.12 });
         }
     }
 }
