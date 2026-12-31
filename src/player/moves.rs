@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-use super::motion::{self, BODY_RADIUS, GRAVITY, LOW_HALF, MOVABLE, Motion, Solids, walkable};
+use super::motion::{self, BODY_RADIUS, HALF_HEIGHT, LOW_HALF, Limbs, MOVABLE, Motion, Solids, walkable};
 use crate::recipes::Recipe;
 
 /// `assets/recipes/moves.json`. Metres, seconds, metres a second.
@@ -56,10 +56,40 @@ pub struct MovesRecipe {
     pub wall_up: f32,
     /// The second jump, in the air: up at this speed.
     pub second: f32,
+    /// Space counts so many seconds after an edge, and so many before landing (switch `forgiving_jumps`).
+    pub late: f32,
+    pub early: f32,
+    /// Hanging from an edge (switch `hangs`): how high above the soles the hands lie, how fast one gets along it sideways, and seconds to
+    /// pull oneself up.
+    pub hands: f32,
+    pub sidles: f32,
+    pub pulls: f32,
+    /// Walking, running and crouching.
+    pub walk: f32,
+    pub run: f32,
+    pub crouched: f32,
+    /// Off the ground at this speed, and what pulls one down again, in metres a second each second.
+    pub jump: f32,
+    pub gravity: f32,
+    /// This share of it near the top of a leap, while one goes up or down slower than `hangs_under`: 1 is no different, 0.5 floats.
+    pub hangs: f32,
+    pub hangs_under: f32,
+    /// How quickly speed and way change on the ground and in the air, in metres a second each second.
+    pub grips: f32,
+    pub steers: f32,
+    /// In the air: how far beside an edge the head still slips past it, in metres (switch `rounds_corners`).
+    pub head_rounds: f32,
+}
+
+impl MovesRecipe {
+    pub fn limbs(&self) -> Limbs {
+        Limbs { walk: self.walk, run: self.run, crouched: self.crouched, jump: self.jump, gravity: self.gravity, hangs: self.hangs, hangs_under: self.hangs_under, grips: self.grips, steers: self.steers, head_rounds: self.head_rounds, ..Limbs::default() }
+    }
 }
 
 impl Default for MovesRecipe {
     fn default() -> Self {
+        let limbs = Limbs::default();
         Self {
             slide_from: 6.0,
             slide_to: 3.0,
@@ -84,6 +114,21 @@ impl Default for MovesRecipe {
             wall_off: 4.6,
             wall_up: 5.2,
             second: 5.0,
+            late: 0.12,
+            early: 0.15,
+            hands: 2.0,
+            sidles: 0.8,
+            pulls: 0.6,
+            walk: limbs.walk,
+            run: limbs.run,
+            crouched: limbs.crouched,
+            jump: limbs.jump,
+            gravity: limbs.gravity,
+            hangs: limbs.hangs,
+            hangs_under: limbs.hangs_under,
+            grips: limbs.grips,
+            steers: limbs.steers,
+            head_rounds: 0.16,
         }
     }
 }
@@ -116,6 +161,21 @@ impl Recipe for MovesRecipe {
             (&mut self.wall_off, 0.0, 12.0),
             (&mut self.wall_up, 0.0, 10.0),
             (&mut self.second, 0.0, 10.0),
+            (&mut self.late, 0.0, 0.4),
+            (&mut self.early, 0.0, 0.4),
+            (&mut self.hands, 1.8, 2.3),
+            (&mut self.sidles, 0.0, 3.0),
+            (&mut self.pulls, 0.2, 2.0),
+            (&mut self.walk, 1.0, 10.0),
+            (&mut self.run, 2.0, 20.0),
+            (&mut self.crouched, 0.5, 6.0),
+            (&mut self.jump, 2.0, 14.0),
+            (&mut self.gravity, 3.0, 40.0),
+            (&mut self.hangs, 0.2, 1.0),
+            (&mut self.hangs_under, 0.0, 4.0),
+            (&mut self.grips, 8.0, 120.0),
+            (&mut self.steers, 0.0, 60.0),
+            (&mut self.head_rounds, 0.0, 0.3),
         ]
     }
 }
@@ -126,9 +186,11 @@ enum Doing {
     Nothing,
     Sliding,
     /// Up along the first of these and along the second, given for the soles; then on at that velocity.
-    Over { from: Vec3, by: Vec3, to: Vec3, done: f32, takes: f32, then: Vec3 },
+    Over { from: Vec3, by: Vec3, to: Vec3, done: f32, takes: f32, then: Vec3, edge: Vec3 },
     /// Along a wall that looks this way, for so many seconds more.
     Along { out: Vec3, left: f32 },
+    /// By the hands from this edge, whose wall is that way, for so many seconds already.
+    Hangs { edge: Vec3, into: Vec3, long: f32 },
 }
 
 #[derive(Component, Clone, Copy, Debug)]
@@ -146,14 +208,24 @@ pub struct Moves {
     last_wall: Option<Vec3>,
     caught: Option<f32>,
     leapt: bool,
+    /// Seconds since the feet went off an edge; `NEVER` after a jump.
+    off: f32,
+    /// A Space that waits for the ground: for how many seconds more.
+    early: Option<f32>,
+    /// Seconds since one let go of an edge.
+    let_go: f32,
+    /// Seconds in the air.
+    aloft: f32,
 }
 
 impl Default for Moves {
     fn default() -> Self {
-        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false }
+        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, off: NEVER, early: None, let_go: NEVER, aloft: 0.0 }
     }
 }
 
+/// Seconds after which no edge counts any more.
+const NEVER: f32 = 60.0;
 /// A Ctrl pressed in the air counts until landing, and for so long after it.
 const EARLY: f32 = 0.9;
 /// What a wall takes of the speed is forgotten so quickly, in metres a second each second.
@@ -163,6 +235,20 @@ const DOWN: f32 = 2.5;
 /// So far from the body a wall is still caught, and still held.
 const CATCHES: f32 = 0.30;
 const HOLDS: f32 = 0.50;
+/// Not the same edge again at once, after one has let go of it.
+const AGAIN: f32 = 0.45;
+/// How straight a sprinter must come at a wall to hold on to its edge: within 37 degrees.
+const STRAIGHT: f32 = 0.8;
+/// Whoever falls faster than this no longer holds on.
+const TEARS: f32 = 10.0;
+/// So long one must have been in the air: over a threshold or down a step nobody reaches for the door frame.
+const REACHES: f32 = 0.25;
+/// So deep an edge must be for the hands; the trim of a door is not.
+const DEEP: f32 = 0.10;
+/// Whoever is further than this from where a move has them was put elsewhere meanwhile: through a portal, or home. The move is over.
+const ELSEWHERE: f32 = 1.5;
+/// So long one hangs before going on forward pulls one up; Space does it at once.
+const GATHERS: f32 = 0.45;
 /// No wall is caught higher than this above the first one of the same leap, or one climbs without end between two.
 /// The run along the first and the jump off it lift one 1.6 m: with less, the next is caught only on the way down.
 const HIGHER: f32 = 1.8;
@@ -177,6 +263,8 @@ pub struct Ask {
     pub crouch: bool,
     /// Whether walls and air carry one: the switch `wall_run`.
     pub air: bool,
+    /// Whether one holds on to edges: the switch `hangs`.
+    pub hangs: bool,
 }
 
 /// The solid world for a body that stands, and for one that is low.
@@ -195,6 +283,20 @@ impl Moves {
         if let Doing::Along { out, .. } = self.doing { Some(out) } else { None }
     }
 
+    /// The edge one goes up over, as long as hands would lie on it, and which way one goes there.
+    pub fn edge(&self) -> Option<(Vec3, Vec3)> {
+        match self.doing {
+            Doing::Over { by, to, done, edge, .. } if done < 0.6 => Some((edge, (to - by).with_y(0.0).normalize_or_zero())),
+            Doing::Hangs { edge, into, .. } => Some((edge, into)),
+            _ => None,
+        }
+    }
+
+    /// Whether one hangs by the hands.
+    pub fn hanging(&self) -> bool {
+        matches!(self.doing, Doing::Hangs { .. })
+    }
+
     /// Low by one's own wish.
     pub fn bent(&self) -> bool {
         self.bent
@@ -205,12 +307,55 @@ impl Moves {
         self.doing = Doing::Nothing;
         self.wants = 0.0;
         (self.last_wall, self.caught, self.leapt) = (None, None, false);
+        (self.off, self.early) = (NEVER, None);
+    }
+
+    /// Whether Space counts in this tick. A moment after an edge it is still a jump from the ground, and a moment before
+    /// landing it waits for the ground instead of being the weaker jump in the air. Should the ground not come after all, for
+    /// there is an edge or a wall, it counts in the air at once: no press is ever lost.
+    pub fn press(&mut self, m: &mut Motion, solids: &Both, pressed: bool, surface: Option<f32>, r: &MovesRecipe, dt: Duration) -> bool {
+        let secs = dt.as_secs_f32();
+        if m.ground.is_some() {
+            let jump = pressed || self.early.is_some();
+            (self.off, self.early) = (if jump { NEVER } else { 0.0 }, None);
+            return jump;
+        }
+        self.off += secs;
+        let free = match self.doing {
+            Doing::Nothing => !m.low,
+            Doing::Sliding => true,
+            _ => false,
+        };
+        if !free {
+            return self.early.take().is_some() || pressed;
+        }
+        if pressed && self.off <= r.late && m.vel.y < 1.0 {
+            (m.ground, m.vel.y) = (Some(Vec3::Y), 0.0);
+            (self.off, self.early) = (NEVER, None);
+            return true;
+        }
+        let left = match self.early {
+            Some(left) => left - secs,
+            None if pressed && r.early > 0.0 => r.early,
+            None => return pressed,
+        };
+        // Where the feet are to come down it must not be deep: there one swims.
+        let falls = left.max(0.0);
+        let reach = -m.vel.y * falls + 0.5 * m.limbs.gravity * falls * falls + 0.1;
+        let body = if m.low { &solids.low } else { &solids.tall };
+        let lands = left > -0.1
+            && m.vel.y <= 0.0
+            && body.ground_below(m.pos, reach).is_some_and(|(drop, _)| surface.is_none_or(|s| s - (m.feet().y - drop) < 0.6));
+        self.early = lands.then_some(left);
+        !lands
     }
 
     /// One tick. False when nothing of this is going on, and the body walks.
     pub fn advance(&mut self, m: &mut Motion, solids: &Both, ask: Ask, r: &MovesRecipe, dt: Duration) -> bool {
         let secs = dt.as_secs_f32();
         self.rested += secs;
+        self.let_go += secs;
+        self.aloft = if m.ground.is_none() { self.aloft + secs } else { 0.0 };
         self.wants = match m.ground.is_none() {
             true if ask.crouch => EARLY,
             true => self.wants,
@@ -220,16 +365,21 @@ impl Moves {
         self.had = if now.length() >= had.length() { now } else { had };
         self.bent &= m.low;
         match self.doing {
-            Doing::Over { from, by, to, done, takes, then } => {
+            Doing::Over { from, by, to, done, takes, then, edge } => {
                 let done = (done + secs / takes).min(1.0);
                 let feet = from.lerp(by, done).lerp(by.lerp(to, done), done);
+                if m.feet().distance(feet) > ELSEWHERE {
+                    self.doing = Doing::Nothing;
+                    return false;
+                }
                 m.pos = feet + Vec3::Y * m.half();
                 (m.vel, m.ground) = (then, None);
-                self.doing = if done < 1.0 { Doing::Over { from, by, to, done, takes, then } } else { Doing::Nothing };
+                self.doing = if done < 1.0 { Doing::Over { from, by, to, done, takes, then, edge } } else { Doing::Nothing };
                 return true;
             }
             Doing::Sliding => return self.slide(m, solids, ask, r, dt),
             Doing::Along { out, left } => return self.along(m, solids, ask, (out, left), r, dt),
+            Doing::Hangs { edge, into, long } => return self.hang(m, solids, ask, (edge, into, long), r, dt),
             Doing::Nothing => {}
         }
         if self.bent && m.rise(&solids.low) {
@@ -253,6 +403,9 @@ impl Moves {
             // Too slow for it on landing: no slide out of the blue once one runs again.
             self.wants = 0.0;
         }
+        if !ask.sprint && self.catches(m, solids, ask, r) {
+            return true;
+        }
         if m.low || !ask.sprint {
             // Whoever fell off an edge crouching stands up for it, if there is room.
             if m.ground.is_none() && ask.jump && ask.air && !self.leapt && m.rise(&solids.low) {
@@ -271,7 +424,7 @@ impl Moves {
             return self.advance(m, solids, Ask { jump: false, crouch: false, ..ask }, r, dt);
         }
         if !ask.air || m.ground.is_some() || self.wants > 0.0 {
-            return false;
+            return self.catches(m, solids, ask, r);
         }
         // Not the same wall twice in one leap, or one would climb it hop by hop; and the second jump does not come back.
         let feet = m.feet().y;
@@ -287,6 +440,10 @@ impl Moves {
             self.caught.get_or_insert(feet);
             return self.along(m, solids, Ask { jump: false, ..ask }, (out, r.wall_time), r, dt);
         }
+        // A wall one meets at a slant is run along; only whoever comes straight at it holds on to its edge.
+        if self.catches(m, solids, ask, r) {
+            return true;
+        }
         if ask.jump && !self.leapt {
             self.leap(m, ask, r);
         }
@@ -301,6 +458,77 @@ impl Moves {
         let least = if ask.sprint { r.wall_from } else { 0.0 };
         let way = if ask.way.length() > 0.3 { ask.way.normalize() * flat.length().max(least) } else { flat };
         m.vel = way.with_y(r.second);
+    }
+
+    /// Whoever comes down past an edge within reach and goes towards it holds on.
+    fn catches(&mut self, m: &mut Motion, solids: &Both, ask: Ask, r: &MovesRecipe) -> bool {
+        if !ask.hangs || ask.crouch || m.low || m.ground.is_some() || self.wants > 0.0 || self.let_go < AGAIN || self.aloft < REACHES || !(-TEARS..1.0).contains(&m.vel.y) {
+            return false;
+        }
+        let Some((edge, into)) = ledge(m.feet(), &solids.tall, ask.way, r) else { return false };
+        if ask.sprint && ask.way.normalize_or_zero().dot(into) < STRAIGHT {
+            return false;
+        }
+        // With the feet on the ground nobody hangs, and there must be room for the body.
+        let feet = hung(edge, into, r);
+        if !fits(&solids.tall, feet, HALF_HEIGHT) || solids.tall.clearance(feet + Vec3::Y * HALF_HEIGHT, Vec3::NEG_Y, 0.2) < 0.1 {
+            return false;
+        }
+        (self.doing, self.early) = (Doing::Hangs { edge, into, long: 0.0 }, None);
+        (self.last_wall, self.caught, self.leapt) = (None, None, false);
+        m.vel = Vec3::ZERO;
+        true
+    }
+
+    fn hang(&mut self, m: &mut Motion, solids: &Both, ask: Ask, (edge, into, long): (Vec3, Vec3, f32), r: &MovesRecipe, dt: Duration) -> bool {
+        let secs = dt.as_secs_f32();
+        let ahead = ask.way.dot(into);
+        let lets_go = |moves: &mut Self| (moves.doing, moves.let_go) = (Doing::Nothing, 0.0);
+        if m.feet().distance(hung(edge, into, r)) > ELSEWHERE {
+            lets_go(self);
+            return false;
+        }
+        (m.vel, m.ground) = (Vec3::ZERO, None);
+        if ask.jump && ahead < -0.3 {
+            lets_go(self);
+            m.vel = ask.way.normalize() * r.wall_off + Vec3::Y * r.wall_up;
+            return false;
+        }
+        if ask.crouch || ahead < -0.5 && long > 0.25 {
+            lets_go(self);
+            return false;
+        }
+        // The body swings in under the hands, and does not jump there.
+        let to = hung(edge, into, r) + Vec3::Y * HALF_HEIGHT;
+        m.pos = m.pos.move_towards(to, (2.5 + 10.0 * m.pos.distance(to)) * secs);
+        let there = m.pos.distance(to) < 0.05;
+        if there && (ask.jump || ahead > 0.6 && long > GATHERS) {
+            let up = |far: f32| (edge + into * far).with_y(edge.y + 0.04);
+            let (from, by, to) = (m.feet(), up(-BODY_RADIUS - 0.04), up(BODY_RADIUS + 0.1));
+            let clear = (0..=8).all(|i| fits(&solids.low, by.lerp(to, i as f32 / 8.0), LOW_HALF)) && fits(&solids.low, from.lerp(by, 0.5), LOW_HALF);
+            if clear {
+                m.crouch();
+                (self.doing, self.bent) = (Doing::Over { from, by, to, done: 0.0, takes: r.pulls, then: into * 1.5, edge }, true);
+                return true;
+            }
+        }
+        // Hand over hand along it, as far as it goes and there is room.
+        let along = Vec3::Y.cross(into);
+        let step = along * ask.way.dot(along) * r.sidles * secs;
+        let (mut edge, mut into) = (edge, into);
+        if there && step.length() > 1e-4 {
+            let feet = m.feet() + step;
+            // As far as the hand reaches there must be an edge, not only under the middle.
+            let reach = step.normalize() * 0.24;
+            if let Some(next) = ledge(feet, &solids.tall, into, r).filter(|(at, _)| (at.y - edge.y).abs() < 0.12)
+                && ledge(feet + reach, &solids.tall, into, r).is_some()
+                && fits(&solids.tall, hung(next.0, next.1, r), HALF_HEIGHT)
+            {
+                (edge, into) = next;
+            }
+        }
+        self.doing = Doing::Hangs { edge, into, long: long + secs };
+        true
     }
 
     /// Along a wall. It carries for a while, less and less; a jump goes off it.
@@ -343,7 +571,7 @@ impl Moves {
             return true;
         }
         if let Some(up) = m.ground {
-            flat += up.with_y(0.0) * up.y * GRAVITY * secs;
+            flat += up.with_y(0.0) * up.y * m.limbs.gravity * secs;
             let speed = flat.length();
             // Whoever is faster already is not held back, only not driven further.
             flat = flat.normalize_or_zero() * (speed - r.slide_drag * secs).clamp(0.0, r.slide_most.max(m.vel.with_y(0.0).length()));
@@ -389,6 +617,44 @@ fn beside(m: &Motion, tall: &Solids, way: Vec3, far: f32) -> Option<Vec3> {
     })
 }
 
+/// Where the soles are of whoever hangs from there.
+fn hung(edge: Vec3, into: Vec3, r: &MovesRecipe) -> Vec3 {
+    edge - into * (BODY_RADIUS + 0.04) - Vec3::Y * r.hands
+}
+
+/// Whether a body half so high has room with its soles there.
+fn fits(solids: &Solids, feet: Vec3, half: f32) -> bool {
+    solids.query.spatial_query.shape_intersections(solids.shape, (feet + Vec3::Y * (half + 0.02)).real(), Quat::IDENTITY, solids.filter).is_empty()
+}
+
+/// An edge that way which the hands reach from there: a place on it, and which way its wall is. The wall is upright, the top nearly
+/// level, and neither gives when pushed.
+fn ledge(feet: Vec3, tall: &Solids, way: Vec3, r: &MovesRecipe) -> Option<(Vec3, Vec3)> {
+    const LOWEST: f32 = 1.15;
+    let way = way.with_y(0.0);
+    if way.length() < 0.3 {
+        return None;
+    }
+    let way = way.normalize();
+    let mut firm = tall.filter.clone();
+    firm.mask = LayerMask(firm.mask.0 & !MOVABLE.0);
+    let ray = |from: Vec3, dir: Dir3, far: f32| tall.query.spatial_query.cast_ray(from.real(), dir, far.real(), true, &firm).filter(|h| h.distance > 0.01);
+    let highest = r.hands + 0.12;
+    let (out, top) = (0..=8).map(|i| BODY_RADIUS + 0.05 + i as f32 * 0.05).find_map(|out| {
+        let hit = ray(feet + way * out + Vec3::Y * highest, Dir3::NEG_Y, highest - LOWEST)?;
+        (hit.normal.f32().y > 0.8).then_some((out, highest - hit.distance.f32()))
+    })?;
+    let behind = ray(feet + way * (out + DEEP) + Vec3::Y * highest, Dir3::NEG_Y, highest - LOWEST)?;
+    if (highest - behind.distance.f32() - top).abs() > 0.08 {
+        return None;
+    }
+    let from = feet + Vec3::Y * (top - 0.10);
+    let face = ray(from, Dir3::new(way).ok()?, out + 0.1)?;
+    let normal = face.normal.f32();
+    let into = -normal.with_y(0.0).normalize_or_zero();
+    (normal.y.abs() < 0.35 && into.dot(way) > 0.6).then(|| ((from + way * face.distance.f32()).with_y(feet.y + top), into))
+}
+
 /// In the air a sprinter keeps what a slide has given; only the way can be changed.
 pub fn carried(m: &Motion, ask: Ask, wish: Vec3) -> Vec3 {
     let (flat, level) = (m.vel.with_y(0.0), wish.with_y(0.0));
@@ -432,6 +698,7 @@ fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, high: f32, r: &MovesReci
         return None;
     }
     let top_at = |far: f32| (feet + way * far).with_y(feet.y + top + 0.04);
+    let grips = top_at(face) - Vec3::Y * 0.04;
     let by = top_at((face - BODY_RADIUS - 0.03).max(0.0));
 
     let speed = had.dot(way).max(0.0);
@@ -447,10 +714,10 @@ fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, high: f32, r: &MovesReci
         let edge = (1..).map(|i| face + i as f32 * 0.05).take_while(|f| *f < face + r.thin).find(|f| drops(*f)).unwrap_or(face + r.thin);
         let to = top_at(edge + BODY_RADIUS + 0.05);
         let speed = speed.max(4.5);
-        return Some(Doing::Over { from: feet, by, to, done: 0.0, takes: (feet.distance(by) + by.distance(to)) / speed / 1.1, then: way * speed - Vec3::Y * DOWN });
+        return Some(Doing::Over { from: feet, by, to, done: 0.0, takes: (feet.distance(by) + by.distance(to)) / speed / 1.1, then: way * speed - Vec3::Y * DOWN, edge: grips });
     }
     let to = top_at(face + BODY_RADIUS + 0.1);
-    clear(to).then(|| Doing::Over { from: feet, by, to, done: 0.0, takes: r.climb + r.climb_more * top, then: way * speed * r.climb_keeps })
+    clear(to).then(|| Doing::Over { from: feet, by, to, done: 0.0, takes: r.climb + r.climb_more * top, then: way * speed * r.climb_keeps, edge: grips })
 }
 
 #[cfg(test)]
@@ -476,6 +743,11 @@ mod tests {
 
     /// The same, for whoever looks where they go: which way, jump and crouch.
     fn steered(app: &mut App, feet: Vec3, seconds: f32, sprint: bool, air: bool, keys: impl Fn(&Motion, &Moves, usize) -> (Vec3, bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
+        timed(app, feet, seconds, (sprint, air, false), keys)
+    }
+
+    /// The same, and whether Space is forgiven a moment.
+    fn timed(app: &mut App, feet: Vec3, seconds: f32, (sprint, air, kind): (bool, bool, bool), keys: impl Fn(&Motion, &Moves, usize) -> (Vec3, bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
         app.world_mut()
             .run_system_once(move |query: MoveAndSlide| {
                 let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
@@ -486,7 +758,8 @@ mod tests {
                 (0..(seconds / TICK.as_secs_f32()) as usize)
                     .map(|i| {
                         let (way, jump, crouch) = keys(&m, &moves, i);
-                        let ask = Ask { way, sprint, jump, crouch, air };
+                        let jump = if kind { moves.press(&mut m, &both, jump, None, &r, TICK) } else { jump };
+                        let ask = Ask { way, sprint, jump, crouch, air, hangs: true };
                         if !moves.advance(&mut m, &both, ask, &r, TICK) {
                             let wish = carried(&m, ask, way * if m.low { 2.0 } else if sprint { RUN } else { 4.6 });
                             let solids = if m.low { &both.low } else { &both.tall };
@@ -576,6 +849,81 @@ mod tests {
     }
 
     #[test]
+    fn whoever_walks_against_an_edge_out_of_reach_of_the_feet_hangs_from_it_and_gets_up() {
+        let path = steered(&mut world([wall(2.6, 6.0)]), Vec3::X * -1.6, 3.5, false, false, |m, _, _| (if m.pos.x < 1.0 { Vec3::X } else { Vec3::ZERO }, m.pos.x > -0.8 && m.ground.is_some() && m.feet().y < 0.1, false));
+        let hangs: Vec<_> = path.iter().filter(|(_, s)| s.hanging()).collect();
+        assert!(hangs.len() > 20, "{} ticks, {:?}", hangs.len(), path.last());
+        assert!(hangs.iter().skip(20).all(|(m, _)| (m.feet().y - 0.6).abs() < 0.03 && (m.pos.x + BODY_RADIUS + 0.04).abs() < 0.03), "{:?}", hangs.last());
+        assert!(path.windows(2).all(|p| p[0].0.feet().distance(p[1].0.feet()) < 0.2), "it jumped");
+        let end = path.last().unwrap().0;
+        assert!(end.ground.is_some() && !end.low && (end.feet().y - 2.6).abs() < 0.05, "{end:?}");
+    }
+
+    #[test]
+    fn from_an_edge_one_lets_go_goes_along_it_and_pushes_off() {
+        let far = |after: fn(usize) -> (Vec3, bool, bool)| {
+            let path = steered(&mut world([wall(4.0, 6.0)]), Vec3::new(-0.45, 3.4, 0.0), 4.0, false, false, move |_, s, i| {
+                let hung = if let Doing::Hangs { long, .. } = s.doing { (long * 64.0) as usize } else { 0 };
+                if s.let_go < 10.0 || hung > 20 { after(i) } else if hung == 0 { (Vec3::X, false, false) } else { (Vec3::ZERO, false, false) }
+            });
+            assert!(path.iter().any(|(_, s)| s.hanging()), "never hung: {:?}", path.last());
+            path
+        };
+        let lets = far(|_| (Vec3::ZERO, false, true));
+        assert!(lets.last().unwrap().0.feet().y < 0.05);
+        // The wall ends 3 m to the side: there it is over.
+        let aside = far(|_| (Vec3::Z, false, false)).last().copied().unwrap();
+        assert!(aside.1.hanging() && (1.5..2.9).contains(&aside.0.pos.z), "{:?}", aside.0);
+        let off = far(|_| (Vec3::NEG_X, true, false));
+        assert!(off.iter().any(|(m, _)| m.pos.x < -2.0 && m.feet().y > 1.0), "{:?}", off.last());
+    }
+
+    #[test]
+    fn nobody_hangs_from_a_slope_or_with_the_feet_on_the_ground() {
+        for solid in [wall(1.8, 6.0), ramp(35.0)] {
+            let path = steered(&mut world([solid]), Vec3::X * -1.6, 3.0, false, false, |m, _, _| (Vec3::X, m.ground.is_some(), false));
+            assert!(path.iter().all(|(_, s)| !s.hanging()));
+        }
+    }
+
+    #[test]
+    fn nobody_reaches_for_an_edge_from_a_threshold_or_for_the_trim_of_a_door() {
+        // Put down a hand over the floor, before a shelf that the hands would reach.
+        let path = steered(&mut world([wall(2.1, 6.0)]), Vec3::new(-0.6, 0.25, 0.0), 2.0, false, false, |_, _, _| (Vec3::X, false, false));
+        assert!(path.iter().all(|(m, s)| !s.hanging() && m.feet().y < 0.3), "{:?}", path.last());
+        // A board 4 cm thick on a high wall; one jumps at it.
+        let board = block(Vec3::new(0.04, 0.12, 6.0), Vec3::new(-0.02, 2.54, 0.0));
+        let path = steered(&mut world([wall(4.0, 6.0), board]), Vec3::X * -1.2, 2.0, false, false, |m, _, _| (Vec3::X, m.ground.is_some(), false));
+        assert!(path.iter().all(|(_, s)| !s.hanging()));
+    }
+
+    #[test]
+    fn whoever_is_put_elsewhere_while_hanging_stays_there() {
+        let away = Vec3::new(-9.0, 0.05, 2.0);
+        let (hung, m, s) = world([wall(4.0, 6.0)])
+            .world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
+                let both = Both { tall: Solids { query: &query, shape: &tall, filter: &filter }, low: Solids { query: &query, shape: &short, filter: &filter } };
+                let (mut m, mut moves, r) = (Motion::standing_at(Vec3::new(-0.45, 3.4, 0.0)), Moves::default(), MovesRecipe::default());
+                let mut hung = false;
+                for i in 0..160 {
+                    if i == 70 {
+                        (hung, m) = (moves.hanging(), Motion::standing_at(away));
+                    }
+                    let ask = Ask { way: if i < 40 { Vec3::X } else { Vec3::ZERO }, sprint: false, jump: false, crouch: false, air: false, hangs: true };
+                    if !moves.advance(&mut m, &both, ask, &r, TICK) {
+                        motion::advance(&mut m, &both.tall, ask.way * 4.6, false, TICK);
+                    }
+                }
+                (hung, m, moves)
+            })
+            .unwrap();
+        assert!(hung, "never hung");
+        assert!(!s.hanging() && m.feet().distance(away) < 0.2, "{m:?}");
+    }
+
+    #[test]
     fn over_one_trunk_and_under_the_next() {
         let low = block(Vec3::new(0.36, 0.36, 6.0), Vec3::new(4.0, 1.43, 0.0));
         let path = run(&mut world([wall(0.92, 0.44), low]), Vec3::X * -4.0, 1.6, true, |m, _| (m.pos.x > -1.4 && m.pos.x < 0.0 && m.ground.is_some(), m.ground.is_none() && m.pos.x > 1.2 && m.pos.x < 1.4));
@@ -610,7 +958,7 @@ mod tests {
                 (0..10).for_each(|_| motion::advance(&mut m, &both.tall, Vec3::ZERO, false, TICK));
                 m.vel = Vec3::X * RUN;
                 let step = |i: usize| {
-                    let ask = Ask { way: Vec3::X, sprint: i < off, jump: false, crouch: i == ctrl, air: true };
+                    let ask = Ask { way: Vec3::X, sprint: i < off, jump: false, crouch: i == ctrl, air: true, hangs: true };
                     if !moves.advance(&mut m, &both, ask, &r, TICK) {
                         let shape = if m.low { &both.low } else { &both.tall };
                         motion::advance(&mut m, shape, Vec3::X * if ask.sprint { RUN } else { 4.6 }, false, TICK);
@@ -774,6 +1122,47 @@ mod tests {
         let path = steered(&mut world([]), Vec3::X * -12.0, 4.0, false, true, |_, _, i| (Vec3::ZERO, [5, 27, 150, 172].contains(&i), false));
         let most = |path: &[(Motion, Moves)]| path.iter().fold(0.0f32, |most, (m, _)| most.max(m.feet().y));
         assert!(path[149].0.ground.is_some() && (most(&path[..149]) - most(&path[150..])).abs() < 0.05);
+    }
+
+    fn high(top: f32, from: f32, to: f32) -> (Collider, Transform) {
+        block(Vec3::new(to - from, top, 6.0), Vec3::new((from + to) / 2.0, top / 2.0, 0.0))
+    }
+
+    #[test]
+    fn a_moment_after_the_edge_it_is_still_a_jump_from_the_ground() {
+        let most = |kind: bool, wait: usize| {
+            let path = timed(&mut world([high(3.0, -8.0, 0.0)]), Vec3::new(-2.0, 3.0, 0.0), 1.5, (false, false, kind), move |_, s, _| {
+                (Vec3::X, (s.off / TICK.as_secs_f32()).round() as usize == wait, false)
+            });
+            assert!(path.iter().any(|(m, _)| m.pos.x > 0.5), "it never got to the edge");
+            path.iter().fold(0.0f32, |most, (m, _)| most.max(m.feet().y))
+        };
+        // 0.09 s after it, and 0.19 s, which is too late.
+        assert!(most(true, 6) > 3.7, "{}", most(true, 6));
+        assert!(most(true, 12) < 3.1 && most(false, 6) < 3.1);
+    }
+
+    #[test]
+    fn a_moment_before_landing_it_waits_for_the_ground() {
+        let go = |kind: bool, second: usize| timed(&mut world([]), Vec3::X * -12.0, 2.0, (false, true, kind), move |_, _, i| (Vec3::X, i == 5 || i == second, false));
+        let lands = go(true, 999).iter().skip(8).position(|(m, _)| m.ground.is_some()).unwrap() + 8;
+        let path = go(true, lands - 7);
+        assert!(path[lands - 7..lands].iter().all(|(m, _)| m.vel.y < 0.0), "it jumped in the air");
+        let most = |path: &[(Motion, Moves)]| path.iter().fold(0.0f32, |most, (m, _)| most.max(m.feet().y));
+        assert!((most(&path[..lands]) - most(&path[lands..])).abs() < 0.05, "{} {}", most(&path[..lands]), most(&path[lands..]));
+        // And the one in the air is still to be had after it.
+        assert!(!path[lands + 10].1.leapt);
+    }
+
+    /// Whenever it is pressed, in the leap, over an edge, just before a lower ground: up one goes, and soon.
+    #[test]
+    fn no_press_is_lost() {
+        for sprint in [false, true] {
+            for second in 8..90 {
+                let path = timed(&mut world([high(2.0, -30.0, 0.0), high(0.6, 0.0, 4.0)]), Vec3::new(-4.0, 2.0, 0.0), 2.0, (sprint, true, true), move |_, _, i| (Vec3::X, i == 5 || i == second, false));
+                assert!(path[second..second + 14].iter().any(|(m, _)| m.vel.y > 4.0), "sprint {sprint}, tick {second}: {:?}", path[second]);
+            }
+        }
     }
 
     #[test]

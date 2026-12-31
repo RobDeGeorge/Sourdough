@@ -829,7 +829,7 @@ pub fn paint(
         }
         for (s, part) in land.solid.iter().filter(|(s, _)| reach(s)) {
             if let (Some(points), Ok(inner)) = (land.points(plan, &a.raws, *s), a.children.get(*part)) {
-                a.commands.entity(inner[0]).insert(solid(&points, plan.patch, s.wide as f32, Own::seen_from(&a.area, plan, *s, land.shaft)));
+                a.commands.entity(inner[0]).insert(solid(&points, plan.patch, s.wide as f32, Own::seen_from(&a.area, plan, *s, land.opens)));
             }
         }
         a.moved.write(moved);
@@ -934,7 +934,7 @@ fn finish(layers: &mut Layers) -> Option<(String, Value)> {
 #[allow(clippy::too_many_arguments)]
 fn redraw(meshes: &mut Assets<Mesh>, drawn: &Query<&Mesh3d>, land: &Land, plan: &Plan, raws: &Assets<Raw>, area: &CurrentArea, s: Square, left: Option<Vec<f32>>) {
     let (Some(points), Some(mesh)) = (land.points(plan, raws, s), land.drawn.get(&s).and_then(|e| drawn.get(*e).ok())) else { return };
-    if let Some(mut new) = ground(&points, plan.patch, s.wide as f32, Own::seen_from(area, plan, s, land.shaft)) {
+    if let Some(mut new) = ground(&points, plan.patch, s.wide as f32, Own::seen_from(area, plan, s, land.opens)) {
         shade(&mut new, left, plan.patch);
         _ = meshes.insert(mesh.id(), new);
     }
