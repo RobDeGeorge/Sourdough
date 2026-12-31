@@ -653,7 +653,8 @@ mod tests {
         let head = outside.lends(&camera);
         let turn = Quat::from_rotation_y(intent.yaw - round.to_radians()) * Quat::from_rotation_x(up.to_radians());
         if far > 0.0 {
-            let middle = head.translation - Vec3::Y * 0.75;
+            // From near by it is the face one wants to see, else all of them.
+            let middle = head.translation - Vec3::Y * if far < 1.6 { 0.06 } else { 0.75 };
             **camera = Transform::from_translation(middle + turn * Vec3::NEG_Z * far).looking_at(middle, Vec3::Y);
         } else if far == 0.0 {
             camera.rotation = turn;

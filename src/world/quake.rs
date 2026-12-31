@@ -12,6 +12,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 
+use super::day::Now;
 use super::gusts::Shoved;
 use super::hearing::{GroundMap, happens};
 use super::layers::Layer;
@@ -370,7 +371,7 @@ struct Glows {
 }
 
 /// Seconds until it is dark again.
-const GLOWS: f32 = 0.7;
+const GLOWS: f32 = 1.1;
 
 impl Glows {
     fn now(&self) -> f32 {
@@ -378,9 +379,22 @@ impl Glows {
     }
 }
 
-fn glow(commands: &mut Commands, before: &Query<Entity, With<Glows>>, at: Vec3, lumens: f32) {
-    before.iter().for_each(|old| commands.entity(old).try_despawn());
-    commands.spawn((InArea, Name::new("Earth_Glow"), Glows { t: 0.0, lumens }, Lit { sort: Sort::Muzzle, colour: OCHRE, lumens }, Transform::from_translation(at), Visibility::default()));
+/// The one that glows now, and how dark it is.
+#[derive(SystemParam)]
+struct Glowing<'w, 's> {
+    before: Query<'w, 's, Entity, With<Glows>>,
+    now: Res<'w, Now>,
+}
+
+/// By day a breath of it, by night so much that one sees what has risen. It moves on with the row: were each new, the lamp (`shots.rs`)
+/// would always be a picture behind, with one that is gone.
+fn glow(commands: &mut Commands, glowing: &Glowing, at: Vec3, much: f32) {
+    let lumens = much * (0.5 + 2.5 * glowing.now.dark());
+    let shines = (Glows { t: 0.0, lumens }, Lit { sort: Sort::Muzzle, colour: OCHRE, lumens }, Transform::from_translation(at));
+    match glowing.before.iter().next() {
+        Some(old) => _ = commands.entity(old).try_insert(shines),
+        None => _ = commands.spawn((InArea, Name::new("Earth_Glow"), shines, Visibility::default())),
+    }
 }
 
 fn fade(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut Glows, &mut Lit)>) {
@@ -468,7 +482,7 @@ fn rise(
     mut things: Query<(&ComputedMass, &mut LinearVelocity, &mut AngularVelocity), Without<RigidBodyDisabled>>,
     mut risen: Query<&mut Risen>,
     mut rows: Local<Vec<Row>>,
-    glowing: Query<Entity, With<Glows>>,
+    glowing: Glowing,
     (mut harms, mut blows, mut struck, mut shoved, mut dusts, mut wet, mut ui, mut jars): Tells,
 ) {
     let (me, motion) = *player;
@@ -547,7 +561,7 @@ fn rise(
         }
         dusts.write(Dust { at, push: Vec3::Y * 1.0, wide, puffs: 9 });
         jars.write(Jar { at, much: 0.55 * quake.much, reach: 6.0 });
-        glow(&mut commands, &glowing, at - way * 1.0 + Vec3::Y * 0.5, 60_000.0);
+        glow(&mut commands, &glowing, at - way * 1.6 + Vec3::Y * 1.3, 50_000.0);
         ui.write(happens(&camera, "earth_wall", before(at, way), 0.5 * quake.much, 18.0));
     }
 
@@ -592,8 +606,8 @@ fn rise(
             dusts.write(Dust { at: at + Vec3::Y * 0.1, push: Vec3::Y * 1.3 + row.way * 0.8, wide: 0.5, puffs: 3 });
             // Seven of them, so each only a little: together they are felt as the ground that breaks open.
             jars.write(Jar { at, much: 0.22 + 0.10 * k, reach: 4.0 });
-            // From the side of whoever casts it, or one saw only its edge.
-            glow(&mut commands, &glowing, at - row.way * 0.55 + Vec3::Y * 0.55, 40_000.0);
+            // From above and beside the row, on the side of whoever casts it: behind those before it, it lit only their backs.
+            glow(&mut commands, &glowing, at - row.way * 0.9 + row.way.cross(Vec3::Y) * 1.1 + Vec3::Y * 1.5, 40_000.0);
             ui.write(happens(&camera, "earth_spike", over(at, size), 0.4 + 0.5 * k, 25.0));
             row.nth += 1;
             if row.nth >= MANY {
@@ -672,7 +686,7 @@ mod tests {
     #[test]
     fn the_glow_goes_out_by_itself() {
         let now = |t: f32| Glows { t, lumens: 40_000.0 }.now();
-        assert!(now(0.0) == 40_000.0 && now(0.35) < 15_000.0 && now(GLOWS) == 0.0 && now(5.0) == 0.0);
+        assert!(now(0.0) == 40_000.0 && now(0.55) < 15_000.0 && now(GLOWS) == 0.0 && now(5.0) == 0.0);
     }
 
     #[test]
