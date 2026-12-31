@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 use avian3d::prelude::*;
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 
 use super::flight::Craft;
@@ -534,6 +535,7 @@ fn put_up(
             growing.stands_again(hit.tree);
             continue;
         };
+        let roots = growing.roots_of(hit.tree);
         growing.fell(hit.tree, &mut commands);
         let size = stood.scale.x;
         let from = stood.transform_point(halves.middle);
@@ -598,6 +600,9 @@ fn put_up(
                     _ => VisibilityRange::abrupt(FINE, SEEN),
                 };
                 let mut part = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::default(), seen, ChildOf(of)));
+                if of == stump {
+                    part.insert(MeshTag::new(roots));
+                }
                 if level == 0 {
                     part.insert(NotShadowCaster);
                 } else if level != ALL {
