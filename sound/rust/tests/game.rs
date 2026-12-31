@@ -430,6 +430,68 @@ fn movements_differ_the_way_they_do_in_life() {
     }
 }
 
+/// Eight steps told part by part, `gap` seconds between the first and the second.
+fn in_parts(surface: Surface, parts: [Motion; 2], gap: f64) -> Vec<f32> {
+    let (mut c, mut m) = start(Config { air: 0.0, hearing: Hearing::Speakers, ..Config::default() });
+    let feet = c.play(Sound::Feet, Place::at([0.0, 0.0, -1.0])).unwrap();
+    let mut out = vec![];
+    for _ in 0..8 {
+        for (motion, lead) in parts.into_iter().zip([0.02, 0.02 + gap]) {
+            c.step_in(feet, Step { surface, motion, cloth: 0.0, gear: 0.0, ..Step::default() }, lead);
+        }
+        out.extend(run(&mut c, &mut m, 0.5).iter().step_by(2));
+    }
+    out
+}
+
+#[test]
+fn heel_and_toe_one_by_one_make_a_step() {
+    for surface in GROUNDS {
+        let whole = rms(steps(Step { surface, ..Step::default() }).into_iter());
+        let walked = rms(in_parts(surface, [Motion::Heel, Motion::Toe], 0.125).into_iter());
+        let ran = rms(in_parts(surface, [Motion::Ball, Motion::Settle], 0.05).into_iter());
+        let db = |v: f64| 20.0 * (v / whole).log10();
+        println!("{surface:?}: heel and toe {:+.1} dB beside a whole step, ball and heel {:+.1}", db(walked), db(ran));
+        assert!(db(walked).abs() < 4.0 && db(ran).abs() < 6.0, "{surface:?}: {} {}", db(walked), db(ran));
+        if matches!(surface, Surface::Mud | Surface::Water) {
+            continue; // there the foot goes in and out as one
+        }
+        // Drawn slowly, one hears two.
+        let slow = in_parts(surface, [Motion::Heel, Motion::Toe], 0.35);
+        let one = |from: f32, to: f32| rms(slow.chunks_exact(slow.len() / 8).flat_map(|s| s[(from * 48000.0) as usize..(to * 48000.0) as usize].iter().copied()));
+        let (heel, between, toe) = (one(0.0, 0.10), one(0.25, 0.30), one(0.34, 0.44));
+        println!("    heel {heel:.4}, between {between:.4}, toe {toe:.4}");
+        assert!(toe > 1.5 * between && heel > between, "{surface:?}: {heel} {between} {toe}");
+    }
+}
+
+/// The same at the paces and with the force of the game, thirty-two steps each: whoever turns the parts on hears no fainter steps.
+#[test]
+fn in_parts_a_step_is_as_loud_at_every_pace() {
+    for surface in [Surface::Grass, Surface::Sand, Surface::Wood, Surface::Gravel, Surface::Pavement] {
+        for (speed, first, gap) in [(1.4f32, [Motion::Heel, Motion::Toe], 0.11f32), (4.2, [Motion::Ball, Motion::Settle], 0.05), (7.5, [Motion::Ball, Motion::Settle], 0.04)] {
+            let step = Step { surface, force: (0.40 + speed * 0.025).min(0.7), pace: (88.0 + speed * 12.0).clamp(50.0, 175.0), cloth: 0.25, gear: 0.0, ..Step::default() };
+            let made = |parts: &[(Motion, f32)]| {
+                let (mut c, mut m) = start(Config { air: 0.0, hearing: Hearing::Speakers, ..Config::default() });
+                let feet = c.play(Sound::Feet, Place::at([0.0, 0.0, -1.0])).unwrap();
+                let mut out = vec![];
+                for _ in 0..32 {
+                    for &(motion, lead) in parts {
+                        c.step_in(feet, Step { motion, ..step }, 0.02 + lead as f64);
+                    }
+                    out.extend(run(&mut c, &mut m, 0.5).iter().step_by(2));
+                }
+                out
+            };
+            let (whole, parts) = (made(&[(Motion::Walk, 0.0)]), made(&[(first[0], 0.0), (first[1], gap)]));
+            let bands = |x: &[f32]| [rms(x.iter().copied()), above(1000.0, x), above(4000.0, x)];
+            let less: Vec<f64> = bands(&parts).iter().zip(bands(&whole)).map(|(p, w)| 20.0 * (p / w).log10()).collect();
+            println!("{surface:?} at {speed} m/s: {:+.1} dB, over 1 kHz {:+.1}, over 4 kHz {:+.1}", less[0], less[1], less[2]);
+            assert!(less[0].abs() < 2.5 && less[1].abs() < 4.5, "{surface:?} at {speed}: {less:?}");
+        }
+    }
+}
+
 /// Level above a frequency, in the left ear of eight steps.
 fn above(hz: f32, x: &[f32]) -> f64 {
     let (mut low, k) = (0.0, 1.0 - (-std::f32::consts::TAU * hz / 48000.0).exp());
