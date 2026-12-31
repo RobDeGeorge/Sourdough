@@ -373,13 +373,13 @@ pub struct TelemetryPlugin;
 impl Plugin for TelemetryPlugin {
     fn build(&self, app: &mut App) {
         let switches = app.world().resource::<Switches>();
-        if !switches.on("telemetry") {
+        // Nobody's run is sent that nobody played.
+        let (wanted, sends) = (switches.on("telemetry"), switches.on("runs_to_kora") && !crate::ui::unattended());
+        if !wanted {
             return;
         }
         ON.store(1, Relaxed);
         app.init_resource::<Ring>().init_resource::<Sums>().dev_list("What It Costs", costs);
-        // Nobody's run is sent that nobody played.
-        let sends = switches.on("runs_to_kora") && !crate::ui::unattended();
         if let Some(writer) = begin(sends) {
             app.insert_resource(writer);
         }
