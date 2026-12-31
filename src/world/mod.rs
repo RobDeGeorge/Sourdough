@@ -107,6 +107,7 @@ mod shadow_view;
 pub mod ship;
 mod spent_lights;
 pub mod ship_lights;
+mod skim;
 mod ship_shape;
 mod ship_cries;
 mod ship_wreck;
