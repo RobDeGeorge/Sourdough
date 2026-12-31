@@ -16,12 +16,18 @@ pub struct BeamMaterial {
 struct Glow {
     color: LinearRgba,
     shape: Vec4,
+    axis: Vec4,
 }
 
 impl BeamMaterial {
     /// For a [`beam_mesh`]. Alpha is the strength at the lamp.
     pub fn beam(color: LinearRgba) -> Self {
-        Self { glow: Glow { color, shape: Vec4::new(2.2, 1.0, 0.0, 0.0) } }
+        Self { glow: Glow { color, shape: Vec4::new(2.2, 1.0, 0.0, 0.0), axis: Vec4::ZERO } }
+    }
+
+    /// For a round rod along `way`, as bright from end to end: soft towards its outline from wherever one looks.
+    pub fn ray(color: LinearRgba, way: Dir3, soft: f32) -> Self {
+        Self { glow: Glow { color, shape: Vec4::new(soft, 0.0, 1.0, 0.0), axis: way.extend(1.0) } }
     }
 
     pub fn strength(&self) -> f32 {
