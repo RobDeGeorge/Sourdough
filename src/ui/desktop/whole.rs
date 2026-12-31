@@ -399,6 +399,63 @@ mod tests {
         }
     }
 
+    /// Every piece of the wardrobe as it lies on people of many shapes, for `blender/people/legs/layers/come.py`, which counts what comes
+    /// through what in twelve postures: `CLOTHES=folder cargo test the_clothes_as_worn -- --ignored`.
+    #[test]
+    #[ignore]
+    fn the_clothes_as_worn() {
+        use super::super::folk::{BODY, looks};
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let out = std::path::PathBuf::from(std::env::var("CLOTHES").expect("CLOTHES says where to"));
+        let kit = Kit::read(&std::fs::read(root.join("assets/things/people/kit.folk")).unwrap()).unwrap();
+        let glb = std::fs::read(root.join("assets/things/people/page/wardrobe.glb")).unwrap();
+        let long = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let said: serde_json::Value = serde_json::from_slice(&glb[20..20 + long]).unwrap();
+        let bin = &glb[28 + long..];
+        // Bytes of one attribute, corner by corner.
+        let read = |acc: &serde_json::Value, wide: usize| -> Vec<Vec<u8>> {
+            let acc = &said["accessors"][acc.as_u64().unwrap() as usize];
+            let view = &said["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+            let [at, more, step, n] = [&view["byteOffset"], &acc["byteOffset"], &view["byteStride"], &acc["count"]].map(|v| v.as_u64().map(|v| v as usize));
+            let from = at.unwrap_or(0) + more.unwrap_or(0);
+            (0..n.unwrap()).map(|i| bin[from + i * step.unwrap_or(wide)..][..wide].to_vec()).collect()
+        };
+        let floats = |b: &Vec<u8>| -> Vec<f32> { b.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect() };
+        let mut people: Vec<Person> = looks().to_vec();
+        for (name, _) in BODY.sliders.iter().map(|s| (s.0, 0)) {
+            for much in [-1.0, 1.0] {
+                people.push(Person { name: format!("{name} {much}"), body: [(name.to_string(), much)].into(), ..default() });
+            }
+        }
+        for (m, mesh) in said["meshes"].as_array().unwrap().iter().enumerate() {
+            let prim = &mesh["primitives"][0];
+            let points: Vec<Vec3> = read(&prim["attributes"]["POSITION"], 12).iter().map(|b| Vec3::from_slice(&floats(b))).collect();
+            let blank = points.len();
+            let small = said["accessors"][prim["attributes"]["JOINTS_0"].as_u64().unwrap() as usize]["componentType"] == 5121;
+            let mut index: Vec<[u16; 4]> = if small {
+                read(&prim["attributes"]["JOINTS_0"], 4).iter().map(|b| std::array::from_fn(|k| b[k].into())).collect()
+            } else {
+                read(&prim["attributes"]["JOINTS_0"], 8).iter().map(|b| std::array::from_fn(|k| u16::from_le_bytes([b[2 * k], b[2 * k + 1]]))).collect()
+            };
+            let mut weight: Vec<[f32; 4]> = read(&prim["attributes"]["WEIGHTS_0"], 16).iter().map(|b| floats(b).try_into().unwrap()).collect();
+            let wide = if said["accessors"][prim["indices"].as_u64().unwrap() as usize]["componentType"] == 5125 { 4 } else { 2 };
+            let corners: Vec<u32> = read(&prim["indices"], wide).iter().map(|b| b.iter().rev().fold(0, |sum, byte| sum << 8 | u32::from(*byte))).collect();
+            let mut shape = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default());
+            shape.insert_attribute(Mesh::ATTRIBUTE_POSITION, points.iter().map(|p| p.to_array()).collect::<Vec<_>>());
+            shape.insert_indices(bevy::mesh::Indices::U32(corners));
+            soften(&shape, &mut index, &mut weight);
+            let part = super::super::kit::Part::new(&kit, Follows::Dress, points, vec![Vec3::Y; blank], vec![Vec4::ONE; blank], vec![], vec![]);
+            let mut all: Vec<u8> = index.iter().flatten().flat_map(|v| v.to_le_bytes()).chain(weight.iter().flatten().flat_map(|v| v.to_le_bytes())).collect();
+            for who in &people {
+                let goes = kit.goes(who).unwrap();
+                all.extend(part.shaped(&goes).0.iter().flat_map(|p| Vec3::from(*p).to_array()).flat_map(|v| v.to_le_bytes()));
+            }
+            std::fs::write(out.join(format!("{m}.bin")), all).unwrap();
+        }
+        let said: Vec<_> = people.iter().map(|who| serde_json::json!({"name": who.name, "joints": kit.joints(&kit.goes(who).unwrap()).iter().map(|(n, at)| (n.to_string(), at.to_array().to_vec())).collect::<std::collections::BTreeMap<_, _>>()})).collect();
+        std::fs::write(out.join("people.json"), serde_json::to_string(&said).unwrap()).unwrap();
+    }
+
     #[test]
     fn everybody_has_all_their_bones_and_eyes_at_the_view() {
         let kit = Kit::read(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/kit.folk")).unwrap()).unwrap();
