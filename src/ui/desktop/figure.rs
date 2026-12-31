@@ -32,6 +32,8 @@ const LAYER: RenderLayers = RenderLayers::layer(14);
 /// Dots of the picture on the page.
 pub const LARGE: UVec2 = UVec2::new(1000, 1400);
 const FOV: f32 = 24.0;
+/// How high the picture is at the head when one looks at the face, in metres: head and hair, and hardly any collar.
+const CLOSE: f32 = 0.35;
 /// The dark behind them by lamp light, `INSIDE` in card.wesl, and an overcast day.
 const DARK: Color = Color::linear_rgb(0.0085, 0.0068, 0.0105);
 const DAY: Color = Color::linear_rgb(0.17, 0.20, 0.235);
@@ -801,9 +803,9 @@ fn look(time: Res<Time<Real>>, figure: Res<Figure>, mut bench: ResMut<Bench>, mu
     bench.near = Some(near);
     // All of them with some air around, or the face and the collar; how high the picture is grows evenly between.
     let whole = bench.high + 0.26;
-    let high = whole * (0.44_f32 / whole).powf(near);
-    let share = (whole - high) / (whole - 0.44);
-    let mid = Vec3::Y * (bench.high * 0.5 - 0.01).lerp(bench.eyes - 0.035, share);
+    let high = whole * (CLOSE / whole).powf(near);
+    let share = (whole - high) / (whole - CLOSE);
+    let mid = Vec3::Y * (bench.high * 0.5 - 0.01).lerp(bench.eyes - 0.008, share);
     let far = high * 0.5 / (FOV.to_radians() * 0.5).tan() + 0.09 * share;
     at.set_if_neq(Transform::from_translation(ROOM + mid - Vec3::Z * far + Vec3::Y * 0.03 * (1.0 - share)).looking_at(ROOM + mid, Vec3::Y));
     let ground = if figure.day { DAY } else { DARK };

@@ -50,7 +50,7 @@ struct Slider {
     group: String,
     body: bool,
     /// On a head made anew: `FURTHER`.
-    further: f32,
+    further: [f32; 2],
     more: Move,
     less: Move,
 }
@@ -246,7 +246,7 @@ impl Kit {
         let mut kit = Self {
             arm: Arc::new(vec![]),
             base: points(info.base)?,
-            sliders: info.sliders.iter().map(|s| Some((s.name.clone(), Slider { group: s.group.clone(), body: s.group == "Body", further: FURTHER.iter().find(|f| f.0 == s.name).map_or(1.0, |f| f.1), more: end(&s.more)?, less: end(&s.less)? }))).collect::<Option<_>>()?,
+            sliders: info.sliders.iter().map(|s| Some((s.name.clone(), Slider { group: s.group.clone(), body: s.group == "Body", further: FURTHER.iter().find(|f| f.0 == s.name).map_or([1.0; 2], |f| [f.1, f.2]), more: end(&s.more)?, less: end(&s.less)? }))).collect::<Option<_>>()?,
             corners: info.corners.iter().map(|c| Some((c.name.clone(), moves(&c.at)?))).collect::<Option<_>>()?,
             heads: info.heads.iter().map(|h| Some((h.id.clone(), Head { points: points(h.points)?, own: Macros { woman: h.woman, age: h.age, muscle: h.muscle, weight: h.weight, roots: h.roots } }))).collect::<Option<_>>()?,
             eyes: [group("eye_l")?, group("eye_r")?],
@@ -310,7 +310,7 @@ impl Kit {
         for (slider, v) in known() {
             let most = if matches!(slider.group.as_str(), "Nose" | "Mouth" | "Jaw") { CLOSE } else { TOGETHER };
             let v = v / (much[slider.group.as_str()].sqrt() / most).max(1.0);
-            let v = if further { v * slider.further } else { v };
+            let v = if further { v * slider.further[usize::from(v > 0.0)] } else { v };
             let end = if v > 0.0 { &slider.more } else { &slider.less };
             end.at.iter().zip(&end.by).for_each(|(i, by)| into[*i as usize] += *by * v.abs());
         }
