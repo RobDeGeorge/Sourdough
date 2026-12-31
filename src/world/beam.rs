@@ -47,7 +47,7 @@ pub struct BeamPlugin;
 
 impl Plugin for BeamPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<BeamMaterial>::default());
+        app.add_plugins(crate::ready::PaintPlugin::<BeamMaterial>::default());
     }
 }
 
