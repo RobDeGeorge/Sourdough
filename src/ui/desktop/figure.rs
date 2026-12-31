@@ -136,17 +136,20 @@ const OWN_HAIR: [(&str, &str, &str, &str, f32); 3] = [
     ("short", "Beard", "own-beard", "own-hairs", 1.0),
 ];
 
+/// Who of them has such hair yet. The others keep the older cuts, and a brow that is painted alone.
+const HAIR_OF_ITS_OWN: [&str; 1] = ["mara2"];
+
 /// Their locks are painted half as light as the dye, dark at the root: so much lighter are they drawn, or the hair would not be the colour chosen.
 const OWN_LIGHT: f32 = 1.55;
 
 /// Whether the hair on somebody's head was made on it: the scalp beneath is then as dark as its roots.
 pub(super) fn own_cut(who: &Person) -> bool {
-    before(&who.from) != who.from && OWN_HAIR.iter().any(|p| p.0 == who.cut)
+    HAIR_OF_ITS_OWN.iter().any(|h| *h == who.from) && OWN_HAIR.iter().any(|p| p.0 == who.cut)
 }
 
 /// The painted hairs somebody has on their head, and whether they were made on it.
 fn grows(who: &Person) -> impl Iterator<Item = (&'static (&'static str, &'static str, &'static str, &'static str, f32), bool)> {
-    let new = before(&who.from) != who.from;
+    let new = HAIR_OF_ITS_OWN.iter().any(|h| *h == who.from);
     let has = |id: &str| id == who.cut || id == who.beard;
     let own = OWN_HAIR.iter().filter(move |p| new && (p.0 == "brows" || has(p.0))).map(|p| (p, true));
     own.chain(PAINTED.iter().filter(move |p| has(p.0) && !(new && OWN_HAIR.iter().any(|o| o.0 == p.0))).map(|p| (p, false))).collect::<Vec<_>>().into_iter()
@@ -719,12 +722,12 @@ pub(super) fn hairs_of(who: &Person) -> Vec<&'static str> {
     all
 }
 
-/// The strip of lashes as single ones, as in the world.
+/// The strip of lashes as single ones, as in the world, but thicker: thinner than a dot of the picture they are only dark specks.
 fn one_by_one(strip: &mut Mesh) {
     let Some(points) = strip.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) else { return };
     let points: Vec<Vec3> = points.iter().map(|p| Vec3::from(*p)).collect();
     if points.len() % 6 == 0 {
-        *strip = crate::world::bones::apart(&points, strip.asset_usage).0;
+        *strip = crate::world::bones::apart(&points, 1.9, strip.asset_usage).0;
     }
 }
 
@@ -866,7 +869,7 @@ mod tests {
     #[test]
     fn whoever_is_dressed_already_stays_so() {
         for (cut, beard, hat) in HAIR.iter().flat_map(|c| BEARDS.iter().flat_map(move |b| HATS.iter().map(move |h| (c.id, b.id, h.id)))) {
-            for (from, lost) in [("mara", false), ("mara", true), ("mara2", false), ("fisher", false)] {
+            for (from, lost) in [("mara", false), ("mara", true), ("mara2", false), ("fisher", false), ("fisher2", false)] {
                 let once = dressed(&Person { from: from.into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() }, lost);
                 assert_eq!(dressed(&once, lost), once, "{from} {cut} {beard} {hat}");
             }
