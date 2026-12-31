@@ -74,6 +74,8 @@ pub struct Air {
     pub weather: Vec4,
     /// What lies dry under a roof that is no room: `rain::Shelter`, two for each.
     pub dry: [Vec4; super::rain::SHELTERS * 2],
+    /// The hall of the laboratory, whose light falls on what stands in it: `lab::hall`.
+    pub hall: [Vec4; 2],
 }
 
 /// How bright an unsteady flame is at a moment, around 1. `unsteady` in
@@ -250,6 +252,7 @@ impl Air {
             origin: Vec4::new(0.0, now.weather.grey, 0.0, area.def.tiles as u8 as f32),
             weather: Vec4::new(now.weather.wet, now.weather.rain, now.weather.blows(), now.weather.fog),
             dry: super::rain::dry(),
+            hall: super::lab::hall(area.def.tiles),
         };
         air.map_reach();
         air.note_burning();
