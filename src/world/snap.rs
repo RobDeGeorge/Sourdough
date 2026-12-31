@@ -219,14 +219,16 @@ impl Wood {
             self.face(*b, d, c, out);
             self.face(c, d, middle, out);
         }
-        for i in 0..6 {
+        // Many thin ones of all lengths. They begin between the middle and the bark and hardly below the break: a trunk that leans
+        // had them come out at its side.
+        for i in 0..16 {
             let luck = |k: u32| pseudo_rand(seed.wrapping_add(i * 9 + k));
-            let to = Vec2::from_angle(luck(0) * TAU) * luck(1).sqrt() * thick * 0.8;
-            let foot = middle + Vec3::new(to.x, -up * amp * 0.5, to.y);
-            let tip = foot + Vec3::new((luck(2) - 0.5) * thick * 0.4, up * amp * (1.2 + 1.6 * luck(3)), (luck(4) - 0.5) * thick * 0.4);
-            let wide = thick * (0.10 + 0.14 * luck(5));
+            let Some((edge, _)) = ring.get((luck(0) * ring.len() as f32) as usize) else { continue };
+            let foot = middle.lerp(*edge, 0.15 + 0.6 * luck(1)) - Vec3::Y * up * amp * 0.45;
+            let tip = foot + Vec3::new((luck(2) - 0.5) * thick * 0.5, up * amp * (0.7 + 1.5 * luck(3) * luck(3)), (luck(4) - 0.5) * thick * 0.5);
+            let wide = thick * (0.05 + 0.07 * luck(5));
             let round: [Vec3; 3] = std::array::from_fn(|k| {
-                let way = Vec2::from_angle(luck(6) * TAU + k as f32 * TAU / 3.0) * wide * if k == 0 { 1.8 } else { 1.0 };
+                let way = Vec2::from_angle(luck(6) * TAU + k as f32 * TAU / 3.0) * wide * if k == 0 { 2.0 } else { 1.0 };
                 foot + Vec3::new(way.x, 0.0, way.y)
             });
             for k in 0..3 {
