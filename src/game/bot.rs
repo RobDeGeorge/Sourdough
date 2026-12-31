@@ -2,7 +2,7 @@
 //! without drawing and as fast as it goes. It does not walk but is set down where it wants to be: that everything can
 //! be reached on foot is for whoever plays. It goes through the same finds, lamp, wolf, pages and ends as a player.
 //! `MINDTIDE_BOT=idle` brings no oil and has to lose. `MINDTIDE_BOT=sights` only takes pictures: a day, then the third
-//! night with the wolf and a ship from near by, a page and an ending. `MINDTIDE_SHOTS` is a folder for pictures.
+//! night with the wolf and a ship from near by, a page and an ending; `ship` only the ship. `MINDTIDE_SHOTS` is a folder for pictures.
 
 use bevy::camera::primitives::{Aabb, MeshAabb};
 use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling, VisibilitySystems, calculate_bounds};
@@ -44,7 +44,7 @@ impl Plugin for BotPlugin {
             open: 0,
             since: std::time::Instant::now(),
             idle: how == "idle",
-            sights: how == "sights",
+            sights: how == "sights" || how == "ship",
             wait: 0.0,
             dark: 0.0,
             all: 0.0,
@@ -52,7 +52,8 @@ impl Plugin for BotPlugin {
             hunts: 0,
             hunted: false,
             swings: false,
-            shots: vec![],
+            // For the ship alone the wolf counts as seen.
+            shots: if how == "ship" { vec!["wolf".into()] } else { vec![] },
         }).add_systems(Update, (sights, play).chain().run_if(in_state(AppState::Playing))).add_systems(PreUpdate, swing.after(IntentSystems));
     }
 }
@@ -93,7 +94,7 @@ impl Bot {
 }
 
 /// Fast to the third night, slowly through it, and to the end once all has been seen.
-fn sights(bot: Res<Bot>, mut game: ResMut<Game>, mut ask: MessageWriter<ToGame>) {
+fn sights(bot: Res<Bot>, ships: Query<(), With<super::Vessel>>, mut game: ResMut<Game>, mut ask: MessageWriter<ToGame>) {
     if !bot.sights || bot.ready < 40 || matches!(game.run.phase, Phase::Title | Phase::Over(_)) {
         return;
     }
@@ -102,7 +103,7 @@ fn sights(bot: Res<Bot>, mut game: ResMut<Game>, mut ask: MessageWriter<ToGame>)
         (game.run.night, game.run.saved, game.run.phase) = (2, 3, Phase::Night);
         game.run.into = super::rules::NIGHT - 0.1;
     }
-    let haste = if game.run.phase == Phase::Night { 2.0 } else { 16.0 };
+    let haste = if game.run.phase != Phase::Night || bot.has("wolf") && ships.is_empty() { 16.0 } else { 2.0 };
     if game.haste != haste {
         game.haste = haste;
         if game.runs {
@@ -180,7 +181,7 @@ fn play(
         (Some(_), _) => "page".to_string(),
         (_, Phase::Night) if sights => match (wolf, ships.iter().next()) {
             (Some(wolf), _) if wolf.distance(eye.translation) < 9.0 && faced(wolf) => "wolf".into(),
-            (_, Some(ship)) if bot.has("wolf") && faced(ship.translation) => "ship".into(),
+            (_, Some(ship)) if bot.has("wolf") && eye.translation.distance(DOCK) < 6.0 && faced(ship.translation) => "ship".into(),
             _ => "night".into(),
         },
         (_, Phase::Night) if hunt.near => format!("wolf-{}", run.night),

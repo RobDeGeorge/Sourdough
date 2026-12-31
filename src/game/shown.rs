@@ -20,7 +20,7 @@ impl Plugin for ShownPlugin {
 const SIGNS: usize = 10;
 const WIDE: f32 = 190.0;
 /// How far the panel reaches from the right and from the top.
-const PANEL: Vec2 = Vec2::new(400.0, 295.0);
+const PANEL: Vec2 = Vec2::new(230.0, 222.0);
 
 #[derive(Component)]
 struct Over;
@@ -234,7 +234,7 @@ fn signs(
         let spot = camera.world_to_viewport(view, *at).ok().filter(|_| to.z < 0.0);
         let spot = spot.unwrap_or(Vec2::new(if to.x < 0.0 { 0.0 } else { size.x }, size.y * 0.6));
         // Between the panel at the top right, the map, and the news at the bottom.
-        let mut spot = spot.clamp(Vec2::new(30.0, 60.0), size - Vec2::new(130.0, 110.0)) / scale.0;
+        let mut spot = spot.clamp(Vec2::new(30.0, 60.0), size - Vec2::new(130.0, 195.0)) / scale.0;
         if spot.x > size.x / scale.0 - PANEL.x - 60.0 {
             spot.y = spot.y.max(PANEL.y);
         }
