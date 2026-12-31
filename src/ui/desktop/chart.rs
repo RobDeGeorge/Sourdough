@@ -35,8 +35,8 @@ const MOST: usize = 40;
 const SHOWN: [&str; 12] = ["dock", "porch", "workshop", "clearing", "headland", "strand", "eastfield", "seaview", "pond", "cave", "camp", "giants"];
 /// How far up the agents' words stand, with the card under them and without.
 const TALK: [f32; 2] = [64.0, 124.0];
-/// So many seconds a breath lasts, and so many it takes to catch it again. Nobody drowns here: it is only shown.
-const BREATH: [f32; 2] = [45.0, 4.0];
+/// Seconds for which what was lost still shows.
+const STAYS: f32 = 0.5;
 
 #[derive(ShaderType, Debug, Clone, PartialEq)]
 struct Drawn {
@@ -65,8 +65,10 @@ impl Look {
 
 #[derive(ShaderType, Debug, Clone, PartialEq)]
 struct CardDrawn {
-    /// How wide and high its room is; 1 with the bar; how much breath is left, 0 for nothing to show.
+    /// How wide and high its room is; 1 with the bar; how well one is, 0 to 1.
     size: Vec4,
+    /// x: how well one was a moment ago.
+    was: Vec4,
     look: Look,
 }
 
@@ -109,7 +111,9 @@ struct Known {
     ship: Option<[f32; 3]>,
     notes: Vec<Vec2>,
     hand: Option<String>,
-    under: bool,
+    /// How well one is, 0 to 1, and in the picture before.
+    left: f32,
+    had: f32,
 }
 
 #[derive(Component)]
@@ -128,10 +132,10 @@ pub struct ChartPlugin;
 
 impl Plugin for ChartPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Known>()
+        app.insert_resource(Known { left: 1.0, had: 1.0, ..default() })
             .add_plugins((UiMaterialPlugin::<Chart>::default(), UiMaterialPlugin::<CardPaint>::default()))
             .add_systems(Startup, setup)
-            .add_systems(Update, (dress, hear, show, breathe, portray).chain())
+            .add_systems(Update, (dress, hear, show, fare, portray).chain())
             .add_systems(PostUpdate, turn.after(crate::ui::report_chart).before(bevy::ui::UiSystems::Layout));
     }
 }
@@ -165,7 +169,7 @@ fn dress(mut commands: Commands, theme: Res<Theme>, assets: Res<AssetServer>, mu
 
 fn card(commands: &mut Commands, assets: &AssetServer, cards: &mut Assets<CardPaint>, terminal: bool) {
     let room = if terminal { TILE } else { CARD };
-    let shape = cards.add(CardPaint { drawn: CardDrawn { size: room.extend(0.0).extend(0.0), look: Look::now(terminal) }, someone: assets.load("maps/nobody.png") });
+    let shape = cards.add(CardPaint { drawn: CardDrawn { size: room.extend(0.0).extend(1.0), was: Vec4::X, look: Look::now(terminal) }, someone: assets.load("maps/nobody.png") });
     let card = commands
         .spawn((
             Card,
@@ -183,7 +187,7 @@ fn card(commands: &mut Commands, assets: &AssetServer, cards: &mut Assets<CardPa
     commands.spawn((ChildOf(card), Name, Text::new(""), bold(15.0), TextColor(gold()), at(ROWS.x, ROWS.y + 40.0)));
     commands.spawn((ChildOf(card), Text::new("holds"), font(14.0), TextColor(muted()), at(ROWS.x, ROWS.y + 20.0)));
     commands.spawn((ChildOf(card), InHand, Text::new(""), font(14.0), TextColor(pearl()), TextLayout::no_wrap(), at(ROWS.x + 60.0, ROWS.y + 20.0)));
-    commands.spawn((ChildOf(card), Text::new("breath"), font(14.0), TextColor(muted()), at(ROWS.x, ROWS.y)));
+    commands.spawn((ChildOf(card), Text::new("health"), font(14.0), TextColor(muted()), at(ROWS.x, ROWS.y)));
 }
 
 /// Along the square's edge, a little in, that way from its middle.
@@ -219,7 +223,7 @@ fn hear(mut events: MessageReader<ToUi>, mut asked: MessageReader<ToGame>, mut k
                     chart.island = assets.load(format!("maps/{area}.jpg"));
                 }
             }
-            ToUi::Body { state } => known.under = *state == Some("under"),
+            ToUi::Health { left, .. } => known.left = *left,
             ToUi::Hud { hand, .. } => known.hand = hand.as_deref().map(called),
             _ => {}
         }
@@ -293,16 +297,20 @@ fn portray(switches: Option<Res<Switches>>, studio: Res<Studio>, assets: Res<Ass
     }
 }
 
-/// The bar is there for what it says: what one carries, else one's name, and a line of breath under water.
-fn breathe(time: Res<Time>, known: Res<Known>, kept: Res<Kept>, switches: Option<Res<Switches>>, theme: Res<Theme>, mut left: Local<Option<f32>>, card: Single<&MaterialNode<CardPaint>, With<Card>>, mut paints: ResMut<Assets<CardPaint>>) {
-    let now = (left.unwrap_or(1.0) + time.delta_secs() * if known.under { -1.0 / BREATH[0] } else { 1.0 / BREATH[1] }).clamp(0.0, 1.0);
-    *left = Some(now);
+/// The bar is there for what it says: what one carries, else one's name, and a line of how well one is when something hurt.
+fn fare(time: Res<Time>, mut known: ResMut<Known>, kept: Res<Kept>, switches: Option<Res<Switches>>, theme: Res<Theme>, mut was: Local<[f32; 2]>, card: Single<&MaterialNode<CardPaint>, With<Card>>, mut paints: ResMut<Assets<CardPaint>>) {
+    // What was lost stays pale for a moment, then runs after the rest.
+    let now = known.left;
+    let [had, since] = &mut *was;
+    *since = if now < known.had { 0.0 } else { *since + time.delta_secs() };
+    *had = if *since < STAYS { *had } else { *had - time.delta_secs() }.max(now);
     let terminal = theme.terminal();
-    let short = known.under || now < 1.0;
-    // Nought means that there is nothing to show; in small steps, for every one is sent to the card anew.
-    let breath = if short || terminal { (now * 160.0).round().max(1.0) / 160.0 } else { 0.0 };
-    let size = if terminal { TILE } else { CARD }.extend(f32::from(u8::from(terminal || short || known.hand.is_some() || mine(&kept, switches.as_deref()).is_some()))).extend(breath);
-    let drawn = CardDrawn { size, look: Look::now(terminal) };
+    let short = *had < 1.0;
+    // In small steps, for every one is sent to the card anew.
+    let step = |part: f32| (part * 160.0).ceil() / 160.0;
+    let size = if terminal { TILE } else { CARD }.extend(f32::from(u8::from(terminal || short || known.hand.is_some() || mine(&kept, switches.as_deref()).is_some()))).extend(step(now));
+    let drawn = CardDrawn { size, was: Vec4::X * step(*had), look: Look::now(terminal) };
+    known.had = now;
     if paints.get(&card.0).is_some_and(|p| p.drawn != drawn)
         && let Some(mut paint) = paints.get_mut(&card.0)
     {
@@ -402,7 +410,7 @@ mod tests {
         _ = IntoSystem::into_system(hear).initialize(&mut world);
         _ = IntoSystem::into_system(dress).initialize(&mut world);
         _ = IntoSystem::into_system(show).initialize(&mut world);
-        _ = IntoSystem::into_system(breathe).initialize(&mut world);
+        _ = IntoSystem::into_system(fare).initialize(&mut world);
         _ = IntoSystem::into_system(portray).initialize(&mut world);
         _ = IntoSystem::into_system(turn).initialize(&mut world);
     }
