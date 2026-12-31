@@ -20,7 +20,7 @@ use bevy::prelude::*;
 use super::hearing::heard;
 use super::lamps::StandingLamp;
 use super::lights::FIRELIT;
-use super::loose::Hands;
+use super::loose::{Aabb3, Grasp, Hands, let_go};
 use super::origin::Origin;
 use super::painted::Painted;
 use super::postures::Ladder;
@@ -116,6 +116,9 @@ const BARRELS: [(&str, Vec3, f32, bool); 6] = [
 /// All that is down there, drawn only from within or with the hatch open.
 #[derive(Component)]
 struct Deep;
+/// A part of a loose thing that began down there: hidden like the rest, for as long as the thing is there.
+#[derive(Component)]
+struct FromBelow;
 #[derive(Component)]
 struct Hatch;
 #[derive(Component)]
@@ -197,7 +200,7 @@ impl Plugin for CellarPlugin {
                     set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>).and_then(its_turn)),
                     tend.after(super::seats::Choosing).before(Noticing).in_set(crate::state::Playing),
                     climb.after(MoveSystems).after(IntentSystems).before(CameraSystems).in_set(crate::state::Playing),
-                    (slide, show, show_floor.after(show), glow.after(show), drips).in_set(crate::state::Playing),
+                    (slide, show, show_floor.after(show), show_things.after(show), glow.after(show), drips).in_set(crate::state::Playing),
                 ),
             );
     }
@@ -349,6 +352,26 @@ fn ceiling(ring: Mesh) -> Mesh {
     ring
 }
 
+/// Kilograms to a cubic metre, as those they are copies of have it in the cove's layout.json.
+const BARREL_WEIGHS: f32 = 210.0;
+const CRATE_WEIGHS: f32 = 190.0;
+const LANTERN_WEIGHS: f32 = 190.0;
+
+fn around(points: &[Vec3]) -> Aabb3 {
+    points.iter().fold(Aabb3 { min: Vec3::MAX, max: Vec3::MIN }, |b, p| Aabb3 { min: b.min.min(*p), max: b.max.max(*p) })
+}
+
+/// Another barrel or crate like the one of that name, and as loose: it breaks, burns and is carried like that one (note 149: they were
+/// part of the rock). `breaking.rs` goes by how its name begins, and by the names of its paints what is wood and what a hoop.
+fn another(commands: &mut Commands, name: &str, at: Transform, its: Vec<(Handle<Mesh>, Handle<Painted>, GltfMaterialName)>, points: &[Vec3]) -> Option<Entity> {
+    let shape = Collider::convex_hull(points)?;
+    let thing = commands.spawn(((InArea, Layer::Things), Name::new(format!("{name}_Cellar")), at, Visibility::default())).id();
+    let parts: Vec<Entity> = its.into_iter().map(|(mesh, paint, kind)| commands.spawn((FromBelow, kind, Mesh3d(mesh), MeshMaterial3d(paint), LAMPLIT.with(0), Transform::default(), ChildOf(thing))).id()).collect();
+    let weighs = if name.contains("arrel") { BARREL_WEIGHS } else { CRATE_WEIGHS };
+    let_go(commands, thing, at, vec![(*parts.first()?, shape, around(points))], weighs);
+    Some(thing)
+}
+
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn set_down(
     mut commands: Commands,
@@ -474,10 +497,10 @@ fn set_down(
             warn!("cellar: there is no {name} to have another of");
             continue;
         };
-        let its: Vec<_> = own.iter().filter_map(|c| parts.get(c).ok()).map(|(_, _, _, mesh, paint, _)| (mesh.0.clone(), paint.0.clone())).collect();
+        let its: Vec<_> = own.iter().filter_map(|c| parts.get(c).ok()).map(|(_, _, kind, mesh, paint, _)| (mesh.0.clone(), paint.0.clone(), kind.clone())).collect();
         // They stand on what is lowest of them.
         let (mut low, mut high, mut wide) = (f32::MAX, f32::MIN, 0.0f32);
-        for p in its.iter().filter_map(|(m, _)| meshes.get(m)?.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()).flatten() {
+        for p in its.iter().filter_map(|(m, ..)| meshes.get(m)?.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()).flatten() {
             (low, high, wide) = (low.min(p[1]), high.max(p[1]), wide.max(p[0].hypot(p[2])));
         }
         if low > high {
@@ -485,30 +508,37 @@ fn set_down(
         }
         let turn = Quat::from_rotation_y(turn) * if lies { Quat::from_rotation_x(std::f32::consts::FRAC_PI_2) } else { Quat::IDENTITY };
         let up = if lies { wide } else { -low };
-        let at = Transform::from_translation(place + Vec3::Y * (FLOOR + up - 0.01) - if lies { turn * Vec3::Y * (low + high) * 0.5 } else { Vec3::ZERO }).with_rotation(turn);
+        let at = Transform::from_translation(middle + place + Vec3::Y * (FLOOR + up - 0.01) - if lies { turn * Vec3::Y * (low + high) * 0.5 } else { Vec3::ZERO }).with_rotation(turn);
         if i == 0 {
             top = FLOOR + SUNK - low + high - 0.01;
         }
-        let thing = commands.spawn((Name::new(format!("Cellar_{name}")), at, Visibility::default(), ChildOf(deep))).id();
-        for (mesh, paint) in its {
-            commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), LAMPLIT.with(0), ChildOf(thing)));
-        }
-        let shape = if name.contains("arrel") { Collider::cylinder(wide * 0.97, high - low) } else { Collider::cuboid(wide * 1.5, high - low, wide * 1.3) };
-        commands.spawn((RigidBody::Static, shape, Transform::from_translation(at.translation + turn * Vec3::Y * (low + high) * 0.5).with_rotation(turn), ChildOf(whole)));
+        let points: Vec<Vec3> = its.iter().filter_map(|(m, ..)| meshes.get(m)?.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()).flatten().map(|p| Vec3::from(*p)).collect();
+        another(&mut commands, name, at, its, &points);
     }
-    // ---- the lamp on the first of them
+    // ---- the lamp on the first of them: it falls when that breaks, and its light with it
     let glass = yard::paints(LANTERN, lantern, &assets, &looks, &mut painted, &area);
-    let lamp = commands.spawn((Name::new("Cellar_Lantern"), Transform::from_translation(BARRELS[0].1.with_y(top + 0.277)).with_rotation(Quat::from_rotation_y(0.7)), Visibility::default(), ChildOf(deep))).id();
+    let stands = Transform::from_translation(middle + BARRELS[0].1.with_y(top + 0.277)).with_rotation(Quat::from_rotation_y(0.7));
+    let lamp = commands.spawn(((InArea, Layer::Things), Name::new("Cellar_Lantern"), stands, Visibility::default(), Grasp { hangs: true, ..default() })).id();
+    let mut points = vec![];
     for node in lantern.nodes.iter().filter_map(|n| nodes.get(n)).filter(|n| !n.name.ends_with("_Far")) {
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
+            points.extend(meshes.get(&part.mesh).and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()).into_iter().flatten().map(|p| node.transform.transform_point(Vec3::from(*p))));
             if let Some(paint) = part.material.as_ref().and_then(|m| glass.get(&m.id())) {
-                commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, NotShadowCaster, ChildOf(lamp)));
+                commands.spawn((FromBelow, Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, NotShadowCaster, ChildOf(lamp)));
             }
         }
     }
+    if let Some(shape) = Collider::convex_hull(&points) {
+        let body = commands.spawn((Name::new("Cellar_Lantern_Shape"), Transform::default(), ChildOf(lamp))).id();
+        let_go(&mut commands, lamp, stands, vec![(body, shape, around(&points))], LANTERN_WEIGHS);
+        // Oil in the tank: it stands up.
+        commands.entity(lamp).insert(CenterOfMass(Vec3::Y * -0.225));
+    } else {
+        warn!("cellar: its lantern has no shape and hangs where it is");
+    }
     let pane = lantern.named_materials.get("Lantern_Glass").and_then(|m| glass.get(&m.id())).cloned();
     let light = camp::light_as(&mut commands, &mut painted, lamp, LAMP, Vec3::new(0.0, -0.18, 0.0), [None, pane], (camp::LUMENS * 5.0, 9.0));
-    commands.entity(light).insert(LAMPLIT.union(&FIRELIT));
+    commands.entity(light).insert((FromBelow, LAMPLIT.union(&FIRELIT)));
     // The cleft is open: 0.8 m wide and 1.3 high at its narrowest, so whoever crouches gets in after him (note 111).
     den.at = Some(middle);
     info!("cellar: the floor sees {sky:.2} of the sky");
@@ -741,11 +771,20 @@ fn show((way, portals): (Res<Way>, Res<super::see_through::Portals>), mut den: R
     }
 }
 
+/// What has been carried out of the cellar is seen like anything else.
+fn show_things(den: Res<Den>, things: Query<&Transform, Without<FromBelow>>, mut parts: Query<(&mut Visibility, &ChildOf), With<FromBelow>>) {
+    for (mut part, of) in &mut parts {
+        let below = den.at.is_some_and(|middle| things.get(of.parent()).is_ok_and(|at| holds(at.translation - middle)));
+        part.set_if_neq(if below && !den.looked_into { Visibility::Hidden } else { Visibility::Inherited });
+    }
+}
+
 /// The rock gives back what the lamp there has.
-fn glow(den: Res<Den>, way: Res<Way>, switches: Res<Switches>, lamps: Query<&StandingLamp>, mut bounce: ResMut<Bounce>) {
+fn glow(den: Res<Den>, way: Res<Way>, switches: Res<Switches>, lamps: Query<(&StandingLamp, &GlobalTransform)>, mut bounce: ResMut<Bounce>) {
     // Nobody asks about a cellar that nobody sees.
     let there = den.looked_into && switches.on("cellar");
-    let lit = lamps.iter().find(|l| l.name() == LAMP).map_or(0.0, |l| l.lit);
+    // Carried off, it lights other walls.
+    let lit = lamps.iter().find(|(l, at)| l.name() == LAMP && den.at.is_some_and(|middle| holds(at.translation() - middle))).map_or(0.0, |(l, _)| l.lit);
     // In steps: all paints are told of each.
     let hall = bounce.1;
     bounce.set_if_neq(Bounce(if there { 1.0 + (way.open * 3.0).round() + (lit * 4.0).round() / 4.0 * 0.99 } else { 0.0 }, hall));
@@ -906,6 +945,23 @@ mod tests {
         // Open ground beside the tower, in the hollows there.
         assert!(!holds(Vec3::new(-3.8, -0.8, 9.0)) && !holds(Vec3::new(5.0, -0.8, 4.0)));
         assert!(holds(DOWN[4].1) && !holds(UP[4].1) && !holds(Vec3::new(0.0, 0.2, 0.0)));
+    }
+
+    /// Note 149: they looked like those on the dock and were part of the rock.
+    #[test]
+    fn its_barrels_and_crates_are_loose_and_can_break() {
+        let mut app = crate::player::motion::tests::world([]);
+        let points = [Vec3::new(-0.3, -0.4, -0.3), Vec3::new(0.3, 0.4, 0.3), Vec3::new(0.3, -0.4, 0.3), Vec3::new(-0.3, 0.4, 0.3), Vec3::new(-0.3, 0.4, -0.3)];
+        for (name, place, ..) in BARRELS {
+            assert!(super::super::breaking::breaks(&format!("{name}_Cellar")), "{name}");
+            let its = vec![(default(), default(), GltfMaterialName("PBR_DockPlanks".into()))];
+            let thing = another(&mut app.world_mut().commands(), name, Transform::from_translation(place), its, &points).unwrap();
+            app.world_mut().flush();
+            assert!(app.world().get::<super::super::loose::Loose>(thing).is_some(), "{name}");
+            assert!(matches!(app.world().get::<RigidBody>(thing), Some(RigidBody::Dynamic)), "{name}");
+            let part = app.world().get::<Children>(thing).unwrap()[0];
+            assert!(app.world().get::<Collider>(part).is_some() && app.world().get::<Mesh3d>(part).is_some(), "{name}");
+        }
     }
 
     #[test]
