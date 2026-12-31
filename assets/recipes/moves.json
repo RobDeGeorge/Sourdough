@@ -22,5 +22,7 @@
   "wall_fall": 3.6,
   "wall_off": 4.6,
   "wall_up": 5.2,
-  "second": 5
+  "second": 5,
+  "late": 0.12,
+  "early": 0.15
 }
