@@ -44,7 +44,7 @@ impl Plugin for DevPlugin {
             .dev_list("Places", places)
             .dev_list("Moving", moving)
             .dev_list("Switches", switches)
-            .add_systems(Update, (look_for, act, list).chain().after(super::press_keys).before(super::menu::Fills))
+            .add_systems(Update, (look_for, act, list.in_set(super::Pages)).chain().after(super::press_keys).before(super::menu::Fills))
             .add_systems(PostUpdate, hide_hud.after(VisibilitySystems::VisibilityPropagate).before(VisibilitySystems::CheckVisibility));
     }
 }

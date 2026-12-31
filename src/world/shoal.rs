@@ -18,6 +18,7 @@ use bevy::shader::ShaderRef;
 
 use super::air::Air;
 use super::day::Now;
+use super::doze::{Doze, Eyes, Since, steps};
 use super::origin::{Origin, Shifted};
 use super::pseudo_rand;
 use super::surf::Surf;
@@ -298,7 +299,7 @@ impl Plugin for ShoalPlugin {
             .add_plugins(crate::ready::PaintPlugin::<FishMaterial>::default())
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Shoals>())
             .add_systems(OnEnter(AppState::Building), begin)
-            .add_systems(Update, (live, light).chain().run_if(resource_exists::<Shoals>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
+            .add_systems(Update, (live, light).chain().run_if(resource_exists::<Shoals>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing)).and_then(awake)));
     }
 }
 
@@ -317,6 +318,20 @@ struct Shoals {
 /// Which fish of which shoal.
 #[derive(Component)]
 struct OfShoal(usize, usize);
+
+/// They doze while nobody can see any of them. A place that is still to be found counts as if they were there.
+fn awake(shoals: Res<Shoals>, sea: Sea, origin: Res<Origin>, eyes: Eyes, mut doze: Doze) -> bool {
+    let level = sea.level().unwrap_or(0.0);
+    let near = shoals.schools.iter().zip(HOMES).zip(shoals.settled).any(|((school, rough), settled)| {
+        let home = match school {
+            Some(school) => school.home,
+            None if settled => return false,
+            None => rough - origin.patterns(),
+        };
+        eyes.may_see(home.extend(level - 1.0).xzy(), ROAM + 4.0, SEEN)
+    });
+    doze.over(near, 0.1)
+}
 
 fn begin(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>, mut paints: ResMut<Assets<FishMaterial>>) {
     let here = matches!(area.id.as_str(), "twinmoon_cove" | "island_cove");
@@ -386,7 +401,7 @@ fn live(
     origin: Res<Origin>,
     area: Res<CurrentArea>,
     space: SpatialQuery,
-    time: Res<Time>,
+    (time, mut slept): (Res<Time>, Local<Since>),
     eye: Single<&Transform, With<PlayerCamera>>,
     mut shifts: MessageReader<Shifted>,
     mut heart: ResMut<Heart>,
@@ -416,16 +431,17 @@ fn live(
         return;
     }
     let who = eye.translation;
-    let dt = time.delta_secs().min(0.05);
+    let since = slept.last(&time);
+    let (many, dt) = steps(since);
     // Who has just been put here from elsewhere did not swim here.
-    let fast = shoals.before.map_or(0.0, |b| (who + moved - b).length() / dt.max(1e-3));
+    let fast = shoals.before.map_or(0.0, |b| (who + moved - b).length() / since.max(1e-3));
     let fast = if fast > 12.0 { 0.0 } else { fast };
     shoals.before = Some(who);
     // Wading counts too: legs are in the water, a metre and a half below the eyes.
     let threat = (who.y < level + 1.5 && water.at(who.xz()).is_some()).then(|| (who.with_y(who.y.min(level - 0.35)), fast));
     for school in shoals.schools.iter_mut().flatten() {
-        if dt > 0.0 && school.home.distance(who.xz()) < SEEN + ROAM {
-            school.swim(&water, threat, dt);
+        if school.home.distance(who.xz()) < SEEN + ROAM {
+            (0..many).for_each(|_| school.swim(&water, threat, dt));
         }
     }
     for (heart, school) in heart.0.iter_mut().zip(&shoals.schools) {

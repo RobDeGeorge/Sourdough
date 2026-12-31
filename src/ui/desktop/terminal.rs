@@ -152,8 +152,8 @@ impl Plugin for TerminalPlugin {
         app.insert_resource(terminals)
             .insert_resource(Bench { pace: 1.0, marks, areas: areas() })
             .add_systems(Startup, setup)
-            .add_systems(Update, (hear, work, show, hints).chain().after(super::press_keys))
-            .add_systems(PostUpdate, scroll.after(UiSystems::PostLayout).before(super::menu::wheel));
+            .add_systems(Update, (hear, work, (show, hints).chain().in_set(super::Pages)).chain().after(super::press_keys))
+            .add_systems(PostUpdate, scroll.in_set(super::Pages).after(UiSystems::PostLayout).before(super::menu::wheel));
     }
 }
 
