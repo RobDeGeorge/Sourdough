@@ -31,13 +31,17 @@ pub struct Sieve {
     count: [usize; 4],
     /// Places where land is drawn above the sea and nothing solid is there.
     holes: usize,
+    /// The same, where it is left out on purpose and there is a floor below.
+    cut: usize,
+    /// How many of the walkers began on ground that a place brought along.
+    own: usize,
 }
 
 pub fn wanted() -> Option<Sieve> {
     let every: f32 = std::env::var("MINDTIDE_SIEVE").ok()?.parse().expect("MINDTIDE_SIEVE is a distance in metres");
     // One that was stopped goes on where it was: the number of its last line of squares.
     let from = std::env::var("MINDTIDE_SIEVE_FROM").map_or(0, |n| n.parse().expect("MINDTIDE_SIEVE_FROM is a number of squares"));
-    Some(Sieve { every, squares: vec![], at: from, ready: 0, waited: 0, count: [0; 4], holes: 0 })
+    Some(Sieve { every, squares: vec![], at: from, ready: 0, waited: 0, count: [0; 4], holes: 0, own: 0, cut: 0 })
 }
 
 #[derive(Resource)]
@@ -105,6 +109,17 @@ fn dice(p: Vec2, k: f32) -> f32 {
     ((p.x * 12.9898 + p.y * 78.233 + k * 37.719).sin() * 43758.547).rem_euclid(1.0)
 }
 
+/// Lets one run for a second, and says when they came under the ground, how, and where their feet were a tick before.
+fn falls<L: Fn(Entity) -> bool>(m: &mut Motion, solids: &Solids, looks: &SpatialQueryFilter, land: &impl Fn(&Motion) -> L, wish: Vec3, leaps: bool) -> Option<(usize, Under, Vec3)> {
+    (0..TICKS).find_map(|tick| {
+        let before = m.feet();
+        let jump = leaps && m.ground.is_some() && tick % 20 == 10;
+        motion::advance(m, solids, wish, jump, TICK);
+        let now = under(&solids.query.spatial_query, looks, &land(m), m);
+        (now != Under::No).then_some((tick, now, before))
+    })
+}
+
 pub fn sift(mut sieve: ResMut<Sieve>, area: Res<CurrentArea>, firm: Firm, query: MoveAndSlide, player: Single<(Entity, &mut Motion, &mut MoveMode), With<Player>>, mut exit: MessageWriter<AppExit>) {
     let sieve = &mut *sieve;
     let (me, mut body, mut mode) = player.into_inner();
@@ -123,6 +138,8 @@ pub fn sift(mut sieve: ResMut<Sieve>, area: Res<CurrentArea>, firm: Firm, query:
     }
     let Some(&middle) = sieve.squares.get(sieve.at) else {
         let [walked, blocked, fell, late] = sieve.count;
+        println!("{} places are left out of the land for the well or a cave, with a floor below", sieve.cut);
+        println!("{} of them began on the ground of a place set into the land", sieve.own);
         println!("SIEVE {walked} walkers, {fell} fell through; {blocked} places were taken, {late} squares never came, {} holes", sieve.holes);
         exit.write(if fell == 0 && late == 0 && sieve.holes == 0 { AppExit::Success } else { AppExit::error() });
         return;
@@ -140,15 +157,21 @@ pub fn sift(mut sieve: ResMut<Sieve>, area: Res<CurrentArea>, firm: Firm, query:
     let sea = area.def.water_level_y.unwrap_or(-1000.0);
     let (shape, filter) = (motion::body_collider(), SpatialQueryFilter::from_excluded_entities([me]).with_mask(!LOOSE));
     let solids = Solids { query: &query, shape: &shape, filter: &filter };
-    let land = |e: Entity| firm.is_land(e);
     let space = &query.spatial_query;
     let many = (WIDE / sieve.every) as i32;
     for k in 0..many * many {
         let p = middle - WIDE * 0.5 + (Vec2::new((k % many) as f32, (k / many) as f32) + 0.5) * sieve.every;
         let from = Vec3::new(p.x, 400.0, p.y);
+        let land = firm.ground(from);
         let Some(hit) = space.cast_ray_predicate(from, Dir3::NEG_Y, 800.0, true, &filter, &land) else {
             // Sea, or a hole: only the land's own data can say.
             if let Some(high) = firm.drawn(from).filter(|high| *high > sea) {
+                // The well's shaft and the mouth of the cave are cut out of the land, and have a floor of their own.
+                let floor = space.cast_ray(from.with_y(high + 0.3).into(), Dir3::NEG_Y, 40.0, true, &filter);
+                if firm.cut(from) && floor.is_some() {
+                    sieve.cut += 1;
+                    continue;
+                }
                 sieve.holes += 1;
                 if sieve.holes <= 20 {
                     println!("HOLE at {:.2}: the land is drawn there, and nothing is solid", from.with_y(high));
@@ -166,23 +189,52 @@ pub fn sift(mut sieve: ResMut<Sieve>, area: Res<CurrentArea>, firm: Firm, query:
             continue;
         }
         sieve.count[0] += 1;
+        sieve.own += !firm.tiled(from) as usize;
         let turn = dice(p, 0.0) * std::f32::consts::TAU;
         let wish = Vec3::new(turn.cos(), 0.0, turn.sin()) * if dice(p, 1.0) < 0.7 { 8.4 } else { 4.6 };
         let leaps = dice(p, 2.0) < 0.5;
-        for tick in 0..TICKS {
-            let before = m;
-            let jump = leaps && m.ground.is_some() && tick % 20 == 10;
-            motion::advance(&mut m, &solids, wish, jump, TICK);
-            let now = under(space, &filter, &land, &m);
-            if now != Under::No {
-                sieve.count[2] += 1;
-                println!("FELL from {start:.2} by {wish:.1}, tick {tick}: {now:?}, feet {:.2}, before {:.2}", m.feet(), before.feet());
-                break;
-            }
+        if let Some((tick, now, before)) = falls(&mut m, &solids, &filter, &|m| firm.ground(m.pos), wish, leaps) {
+            sieve.count[2] += 1;
+            println!("FELL from {start:.2} by {wish:.1}, tick {tick}: {now:?}, feet {:.2}, before {before:.2}", m.feet());
         }
     }
     (sieve.at, sieve.ready, sieve.waited) = (sieve.at + 1, 0, 0);
     if sieve.at % 64 == 0 {
         println!("{} squares, {:?}, {} holes", sieve.at, sieve.count, sieve.holes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player::motion::tests::world;
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// The cove: its own ground, and the land's sheet 0.8 m below. Somebody for whom the upper one isn't solid falls onto the
+    /// lower, stands there, and has to be called fallen; until 30 December the search did not say so.
+    #[test]
+    fn whoever_goes_through_the_upper_of_two_grounds_has_fallen() {
+        let sheet = |high: f32| (Collider::trimesh_from_mesh(&Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(30.0)))).unwrap(), Transform::from_xyz(0.0, high, 0.0));
+        let mut app = world([sheet(6.0), sheet(5.2)]);
+        app.world_mut()
+            .run_system_once(|query: MoveAndSlide, all: Query<(Entity, &Transform), With<Collider>>| {
+                let upper = all.iter().find(|(_, t)| t.translation.y == 6.0).unwrap().0;
+                let lower = all.iter().find(|(_, t)| t.translation.y == 5.2).unwrap().0;
+                let (shape, looks) = (motion::body_collider(), SpatialQueryFilter::default());
+                let ghost = SpatialQueryFilter::from_excluded_entities([upper]);
+                let run = |through: bool, counts: Entity| {
+                    let solids = Solids { query: &query, shape: &shape, filter: if through { &ghost } else { &looks } };
+                    let mut m = Motion::standing_at(Vec3::new(0.0, 6.08, 0.0));
+                    let fell = falls(&mut m, &solids, &looks, &|_| move |e| e == counts, Vec3::X * 4.6, false);
+                    (fell, m.feet().y)
+                };
+                let (fell, high) = run(true, upper);
+                assert!(fell.is_some(), "through the upper ground, feet at {high}, and nobody noticed");
+                let (fell, high) = run(false, upper);
+                assert!(fell.is_none() && (high - 6.0).abs() < 0.1, "stands on it: {fell:?} {high}");
+                let (fell, high) = run(true, lower);
+                assert!(fell.is_none() && (high - 5.2).abs() < 0.1, "as it was asked until now, this shows nothing: {fell:?} {high}");
+            })
+            .unwrap();
     }
 }

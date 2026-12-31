@@ -32,14 +32,20 @@ pub const REACH: f32 = 5.0;
 /// The thick wood of one tree as it was drawn: balls, middle and radius. Worked out beside the
 /// pictures; until then it is empty.
 #[derive(Component, Clone, Default)]
-pub struct Timber(Arc<OnceLock<Vec<Vec4>>>);
+pub struct Timber(Arc<OnceLock<Vec<Vec4>>>, Arc<OnceLock<Vec<Vec4>>>);
 
 impl Timber {
     pub fn of(bark: &Mesh) -> Self {
         let it = Self::default();
         let Ok(faces) = bark.triangles() else { return it };
-        let (faces, to) = (faces.map(|t| t.vertices).collect::<Vec<_>>(), it.0.clone());
-        AsyncComputeTaskPool::get().spawn(async move { drop(to.set(balls(&faces))) }).detach();
+        let (faces, to) = (faces.map(|t| t.vertices).collect::<Vec<_>>(), (it.0.clone(), it.1.clone()));
+        AsyncComputeTaskPool::get()
+            .spawn(async move {
+                let all = balls(&faces);
+                drop(to.1.set(trunk(&all)));
+                drop(to.0.set(all));
+            })
+            .detach();
         it
     }
 
@@ -48,10 +54,24 @@ impl Timber {
         self.0.get()?.iter().map(|b| b.y).max_by(f32::total_cmp)
     }
 
+    /// Half the thickness of the trunk where one would lay hands on it, before its size. None until that is worked out.
+    pub fn foot(&self) -> Option<f32> {
+        self.1.get()?.iter().filter(|b| (0.2..1.6).contains(&b.y)).map(|b| b.w).max_by(f32::total_cmp)
+    }
+
     /// The balls near a place, in the world, of a tree that stands so.
     pub fn near(&self, tree: &Transform, place: Vec3, reach: f32) -> impl Iterator<Item = Vec4> + '_ {
+        Self::those(&self.0, tree, place, reach)
+    }
+
+    /// The same of its trunk alone, or of its trunks: no boughs.
+    pub fn near_trunk(&self, tree: &Transform, place: Vec3, reach: f32) -> impl Iterator<Item = Vec4> + '_ {
+        Self::those(&self.1, tree, place, reach)
+    }
+
+    fn those<'a>(balls: &'a OnceLock<Vec<Vec4>>, tree: &Transform, place: Vec3, reach: f32) -> impl Iterator<Item = Vec4> + 'a {
         let (tree, size) = (*tree, tree.scale.max_element());
-        self.0.get().into_iter().flatten().filter_map(move |b| {
+        balls.get().into_iter().flatten().filter_map(move |b| {
             let (at, wide) = (tree.transform_point(b.truncate()), b.w * size);
             (wide > THIN && at.distance_squared(place) < (reach + wide).powi(2)).then(|| at.extend(wide))
         })
@@ -81,6 +101,22 @@ fn balls(faces: &[[Vec3; 3]]) -> Vec<Vec4> {
     cells.into_values().map(|(sum, many)| sum / many).collect()
 }
 
+/// Of the balls at each height, the thickest and what comes close to it: several trunks may stand on one foot.
+fn trunk(all: &[Vec4]) -> Vec<Vec4> {
+    let step = |b: &Vec4| (b.y * 2.0).floor() as i32;
+    let mut most: HashMap<i32, f32> = default();
+    for b in all {
+        let one = most.entry(step(b)).or_default();
+        *one = one.max(b.w);
+    }
+    all.iter().filter(|b| b.w >= most[&step(b)] * 0.6).copied().collect()
+}
+
+/// How deep she is in one ball, and which way out.
+pub fn touches(pos: Vec3, turn: Quat, ball: Vec4) -> Option<(Vec3, f32)> {
+    deepest(pos, turn, &[ball])
+}
+
 /// Moves her out of the wood she has flown into on the way from `was`, and says how hard it was.
 /// Looked at in small steps, or at full speed a wing would be beyond a trunk before it is noticed.
 pub fn stop(craft: &mut Craft, was: Vec3, wood: &[Vec4]) -> f32 {
@@ -107,7 +143,7 @@ pub fn stop(craft: &mut Craft, was: Vec3, wood: &[Vec4]) -> f32 {
 }
 
 /// Whether any of her is in it.
-pub fn touches(craft: &Craft, wood: &[Vec4]) -> bool {
+pub fn in_it(craft: &Craft, wood: &[Vec4]) -> bool {
     deepest(craft.pos, craft.attitude(), wood).is_some()
 }
 
@@ -119,15 +155,21 @@ pub fn is_wood(at: Vec3, wood: &[Vec4]) -> bool {
 /// Among trees she must always come free again: a wing through a bough is better than a pilot who is stuck.
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Wedged {
-    /// Seconds the pilot has asked for something and nothing came of it.
+    /// Where she was, and the seconds the pilot has asked for something since without getting away from there. She does not lie still
+    /// against a bough, she springs off it and comes back.
+    from: Vec3,
     stuck: f32,
+    /// Whether wood was in her way there.
+    hit: bool,
     /// Seconds that wood still gives way, and for how long it has.
     slips: f32,
     gave: f32,
 }
 
-/// So long nothing comes of it, so long after the last touch the wood stays soft, and never longer than that at one go.
-const PATIENCE: f32 = 0.7;
+/// So many seconds nothing comes of it, so long after the last touch the wood stays soft, and never longer than that at one go.
+const PATIENCE: f32 = 1.0;
+/// Further than this she has got away.
+const AWAY: f32 = 0.9;
 const CLEAR: f32 = 0.4;
 const LONGEST: f32 = 5.0;
 /// Half through, wood up to this is a bough; what is thicker is a trunk and never gives way.
@@ -138,8 +180,8 @@ const SLOWLY: f32 = 4.0;
 const LOW: f32 = 2.5;
 
 impl Wedged {
-    /// Whether the wood gives way in this tick. `asks` is the pilot's thrust, with the power to follow it; `moved` how fast she really went.
-    pub fn gives(&mut self, asks: bool, moved: f32, touches: bool, dt: f32) -> bool {
+    /// Whether the wood gives way in this tick. `asks` is the pilot's thrust, with the power to follow it; `at` where she is.
+    pub fn gives(&mut self, asks: bool, at: Vec3, touches: bool, dt: f32) -> bool {
         if self.slips > 0.0 {
             self.gave += dt;
             self.slips = if self.gave > LONGEST { 0.0 } else if touches { CLEAR } else { self.slips - dt };
@@ -148,8 +190,12 @@ impl Wedged {
             }
             return self.slips > 0.0;
         }
-        self.stuck = if asks && moved < 0.5 && touches { self.stuck + dt } else { (self.stuck - 2.0 * dt).max(0.0) };
-        if self.stuck > PATIENCE {
+        if !asks || at.distance(self.from) > AWAY {
+            *self = Self { from: at, ..default() };
+        }
+        self.stuck += dt;
+        self.hit |= touches;
+        if self.stuck > PATIENCE && self.hit {
             *self = Self { slips: CLEAR, ..default() };
         }
         self.slips > 0.0
@@ -203,23 +249,26 @@ mod tests {
     fn whoever_is_wedged_comes_free_and_nobody_else_flies_through_trees() {
         let mut w = Wedged::default();
         // She lies against a trunk, nobody asks anything; or she slides along it.
-        assert!((0..600).all(|_| !w.gives(false, 0.0, true, DT)) && (0..600).all(|_| !w.gives(true, 3.0, true, DT)));
+        assert!((0..600).all(|_| !w.gives(false, Vec3::ZERO, true, DT)) && (0..600).all(|i| !w.gives(true, Vec3::X * i as f32 * 0.03, true, DT)));
         // Something else holds her, a rock.
-        assert!((0..600).all(|_| !w.gives(true, 0.0, false, DT)));
-        let waits = (0..600).take_while(|_| !w.gives(true, 0.0, true, DT)).count() as f32 * DT;
+        assert!((0..600).all(|_| !w.gives(true, Vec3::ZERO, false, DT)));
+        // Springing off and coming back.
+        let mut w = Wedged::default();
+        let waits = (0..600).take_while(|i| !w.gives(true, Vec3::X * 0.2 * (*i as f32 * 0.4).sin(), i % 5 == 0, DT)).count() as f32 * DT;
         assert!((PATIENCE - 0.1..PATIENCE + 0.1).contains(&waits), "{waits}");
         // While she is in it, and a moment longer.
-        assert!((0..60).all(|_| w.gives(true, 2.0, true, DT)));
-        let after = (0..600).take_while(|_| w.gives(true, 2.0, false, DT)).count() as f32 * DT;
+        assert!((0..60).all(|_| w.gives(true, Vec3::ZERO, true, DT)));
+        let after = (0..600).take_while(|_| w.gives(true, Vec3::ZERO, false, DT)).count() as f32 * DT;
         assert!(after < CLEAR + 0.05, "{after}");
-        assert!(!w.gives(true, 2.0, true, DT), "solid again");
+        assert!(!w.gives(true, Vec3::ZERO, true, DT), "solid again");
         // Not for ever through a wood.
         let mut w = Wedged { slips: CLEAR, ..default() };
-        assert!(((0..6000).take_while(|_| w.gives(true, 2.0, true, DT)).count() as f32 * DT) < LONGEST + 0.1);
+        assert!(((0..6000).take_while(|_| w.gives(true, Vec3::ZERO, true, DT)).count() as f32 * DT) < LONGEST + 0.1);
     }
 
-    /// Full ahead for ten seconds against a trunk, with boughs in the way, as `fly` does it. How far she comes, and whether wood ever gave way.
-    fn pushes_against(trunk: f32) -> (f32, bool) {
+    /// Full ahead for ten seconds against a trunk, with boughs in the way, as `fly` does it. Where she ends, whether wood ever gave way,
+    /// and how deep she was in the trunk at the worst.
+    fn pushes_against(trunk: f32) -> (Vec3, bool, f32) {
         let pole = |wide: f32, z: f32| (0..60).map(move |k| Vec4::new(0.0, k as f32 * 0.2, z, wide));
         // Boughs across, before the trunk.
         let boughs = (0..60).map(|k| Vec4::new(k as f32 * 0.2 - 6.0, 6.0, -7.0, 0.08));
@@ -227,32 +276,35 @@ mod tests {
         let mut craft = Craft::resting(Vec3::new(0.0, 5.0, 0.0), 0.0);
         craft.footing = Footing::Air;
         craft.power = 0.6;
-        let (mut wedged, mut gives, mut ever) = (Wedged::default(), false, false);
+        let (mut wedged, mut gives, mut ever, mut worst) = (Wedged::default(), false, false, 0.0f32);
         for _ in 0..600 {
             let came = craft.pos;
             craft.step(&Helm { manned: true, ahead: 1.0, ..default() }, None, None, DT);
             craft.pos.y = 5.0;
             let mut wood = all.clone();
-            let touching = touches(&craft, &wood);
+            let touching = in_it(&craft, &wood);
             if gives {
                 slip(&mut craft);
                 only_trunks(&mut wood);
             }
             stop(&mut craft, came, &wood);
-            gives = wedged.gives(true, craft.pos.distance(came) / DT, touching, DT);
+            gives = wedged.gives(true, craft.pos, touching, DT);
             ever |= gives;
+            only_trunks(&mut wood);
+            worst = worst.max(deepest(craft.pos, craft.attitude(), &wood).map_or(0.0, |d| d.1));
         }
-        (craft.pos.z, ever)
+        (craft.pos, ever, worst)
     }
 
     #[test]
     fn boughs_give_way_and_no_trunk_does() {
         for trunk in [0.2, 1.4] {
-            let (z, gave) = pushes_against(trunk);
-            println!("trunk {trunk}: she comes to {z}, gave {gave}");
+            let (at, gave, worst) = pushes_against(trunk);
+            println!("trunk {trunk}: she comes to {at}, gave {gave}, {worst} m into it");
             // Through the boughs she came; her bow is 4 m before her middle.
-            assert!(gave && z < -4.0, "{trunk}: she still hangs in the boughs at {z}");
-            assert!(z > -12.0 + trunk, "{trunk}: through the trunk, to {z}");
+            assert!(gave && at.z < -4.0, "{trunk}: she still hangs in the boughs at {at}");
+            // Round it she may slide, not through it.
+            assert!(worst < 0.15, "{trunk}: {worst} m into the trunk");
         }
     }
 

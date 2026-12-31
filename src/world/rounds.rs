@@ -66,6 +66,16 @@ struct Spot {
     /// In the film, walk up to the werewolf after so many seconds, wherever he is, and look at him from the first.
     #[serde(default)]
     chase: Option<f32>,
+    /// `pos` and `target` as seen from this islander, "mara", "sailor" or "fisher": feet at 0, ahead is -z. The old man's boat swings at her anchor.
+    #[serde(default)]
+    beside: Option<String>,
+    /// And what they are to show in the picture, as the console's `face` has it: a feeling and how much; "rest" for none.
+    #[serde(default)]
+    feels: Option<(String, f32)>,
+    /// What is asked of the game there, and at which second: of the film where one is taken (before it begins, below 0: 3 seconds at
+    /// most), else since arriving; counted is from 1.5 to 3.
+    #[serde(default)]
+    asks: Vec<(f32, ToGame)>,
     /// On foot there, looking the same way: then one has a body, and is measured with it.
     #[serde(default)]
     on_foot: bool,
@@ -157,13 +167,31 @@ impl Plugin for RoundsPlugin {
             return;
         };
         app.insert_resource(Rounds { spots, at: 0, since: None, last: Instant::now(), frames: vec![], developing: 0, means: vec![], filmed: 0, chase: None })
-            .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths).run_if(in_state(AppState::Playing)))
+            .add_systems(PreUpdate, (keys.after(IntentSystems), lamps, smooths, asks).run_if(in_state(AppState::Playing)))
             .add_systems(Last, go_round.run_if(in_state(AppState::Playing)));
         #[cfg(feature = "autotest")]
         app.add_systems(PreUpdate, (blows, takes).after(IntentSystems).run_if(in_state(AppState::Playing)));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_unmade.in_set(RenderSystems::Cleanup));
         }
+    }
+}
+
+/// Each in its turn, and once.
+fn asks(rounds: Res<Rounds>, mut ask: MessageWriter<ToGame>, mut done: Local<(usize, usize)>) {
+    let (Some(spot), Some(since)) = (rounds.spots.get(rounds.at), rounds.since) else { return };
+    if done.0 != rounds.at {
+        *done = (rounds.at, 0);
+    }
+    let gone = Instant::now().saturating_duration_since(since).as_secs_f32();
+    let second = match spot.film > 0.0 {
+        true if rounds.filmed > 0 => rounds.filmed as f32 / spot.a_second.unwrap_or(12.0),
+        true => (gone - SETTLE * 2.0).min(0.0),
+        false => gone,
+    };
+    while let Some((_, what)) = spot.asks.get(done.1).filter(|(when, _)| second >= *when) {
+        ask.write(what.clone());
+        done.1 += 1;
     }
 }
 
@@ -195,12 +223,20 @@ fn takes(
     let Some(spot) = rounds.spots.get(rounds.at).filter(|s| !s.takes.is_empty() && rounds.since.is_some()) else { return };
     let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
     let Some(step) = spot.takes.iter().rposition(|(from, _)| second >= *from) else { return };
+    let lantern = lanterns.iter().next().filter(|_| spot.takes[step].1 == "Lantern");
     if last.replace((rounds.at, step)) == Some((rounds.at, step)) {
+        // It stands further off than one reaches, and is lost until it has come.
+        if hands.0.is_none() && lantern.is_some() {
+            hands.0 = lantern;
+        }
         return;
     }
     carried.iter_mut().for_each(|mut one| one.carry());
     let what = spot.takes[step].1.as_str();
-    hands.0 = lanterns.iter().next().filter(|_| what == "Lantern");
+    // Only a lantern is put there: to be set down for the next thing is what the film shows.
+    if lantern.is_some() {
+        hands.0 = lantern;
+    }
     ask.write(ToGame::InHand { what: Some(what.to_string()).filter(|w| !w.is_empty() && w != "Lantern") });
 }
 
@@ -263,7 +299,7 @@ fn go_round(
     picture: Option<Res<Picture>>,
     mut exit: MessageWriter<AppExit>,
     (mut brush, origin, mut ships, mut wolf, mut open): (ResMut<Brush>, Res<Origin>, Query<&mut super::ship::Ship>, ResMut<super::werewolf::Called>, ResMut<super::see_through::Portals>),
-    (wolves, coming): (super::werewolf::Whereabouts, Query<(), With<Screenshot>>),
+    (wolves, coming, folk): (super::werewolf::Whereabouts, Query<(), With<Screenshot>>, Query<(&super::islanders::Islander, &GlobalTransform)>),
     (mut clock, mut played): (ResMut<TimeUpdateStrategy>, Local<f32>),
     mut whole: Local<(u32, f32)>,
 ) {
@@ -321,6 +357,13 @@ fn go_round(
         *whole = (WHOLE, whole.1);
     }
     let gone = now.saturating_duration_since(since).as_secs_f32();
+    if let Some(who) = &spot.beside
+        && let Some((_, at)) = folk.iter().find(|(one, _)| one.who == who)
+    {
+        let off = origin.here(IVec2::ZERO);
+        let on = |p: [f32; 3]| (at.transform_point(p.into()) - Vec3::new(off.x, 0.0, off.y)).into();
+        ask.write(ToGame::Teleport { pos: on(spot.pos), target: on(spot.target), walk: false });
+    }
     if let Some((x, z, wide, kind)) = spot.brush {
         let off = origin.here(IVec2::ZERO);
         let [settle, hold, rest] = BRUSH;
@@ -387,6 +430,11 @@ fn go_round(
         return;
     }
     if rounds.developing == 0 {
+        if rounds.frames.is_empty()
+            && let Some((shows, much)) = rounds.spots[rounds.at].feels.clone()
+        {
+            ask.write(ToGame::Face { shows, much });
+        }
         if rounds.frames.is_empty() && rounds.spots[rounds.at].clap {
             ask.write(ToGame::Sound(SoundView::Clap));
         }

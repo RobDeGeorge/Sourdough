@@ -123,7 +123,7 @@ pub struct SkyPlugin;
 
 impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((MaterialPlugin::<SkyMaterial>::default(), MaterialPlugin::<StarMaterial>::default()))
+        app.add_plugins((crate::ready::PaintPlugin::<SkyMaterial>::default(), crate::ready::PaintPlugin::<StarMaterial>::default()))
             .add_systems(OnEnter(AppState::Building), setup_sky)
             .add_systems(PostUpdate, follow_camera.before(TransformSystems::Propagate))
             .add_systems(Update, turn_heavens.run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)));

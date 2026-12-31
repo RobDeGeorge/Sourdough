@@ -187,6 +187,10 @@ pub struct Aabb3 {
 }
 
 impl Aabb3 {
+    pub fn size(&self) -> Vec3 {
+        self.max - self.min
+    }
+
     pub fn of(mesh: &Mesh) -> Self {
         let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|a| a.as_float3()).unwrap_or_default();
         points.iter().fold(Self { min: Vec3::MAX, max: Vec3::MIN }, |b, p| Self {
@@ -242,6 +246,10 @@ fn lay_to_rest(
     let mut still = Vec::new();
     for (thing, mut loose, at) in &mut things {
         let held = hands.0 == Some(thing);
+        if held {
+            // Whoever stands still with it holds it still. Counted, it would go to sleep the moment it is let go, and hang in the air.
+            loose.fidgets.stays = 0.0;
+        }
         if loose.fidgets.on_the_spot(at, time.delta_secs()) && !loose.wet && !loose.leaned_on && !held {
             still.push((thing, at.translation));
         } else if loose.fidgets.stays < 1.0 || held || loose.leaned_on {
@@ -261,6 +269,12 @@ fn lay_to_rest(
             loose.fidgets.stays = GOING_NOWHERE - 1.5;
         }
     }
+}
+
+/// Sand and grass hold a thing that has nearly stopped, even a round one. What has nothing under it gains a whole tick's fall from one
+/// tick to the next: held as well, whatever is let go of would sink like a feather.
+fn ground_holds(speed: Vec3, dt: f32) -> bool {
+    speed.length() < 0.35 && speed.y > -0.7 * G * dt
 }
 
 fn float(
@@ -300,8 +314,7 @@ fn float(
             splashes.write(Splash { at: at.translation.with_y(level), strength: (speed.length() * 0.22 * size).clamp(0.2, 2.6) });
         }
         thing.wet = under > 0.02;
-        // Sand and grass hold a thing that has nearly stopped, even a round one.
-        if !std::mem::take(&mut thing.leaned_on) && !thing.wet && speed.length() < 0.35 {
+        if !std::mem::take(&mut thing.leaned_on) && !thing.wet && ground_holds(speed, dt) {
             *forces.linear_velocity_mut() *= 0.3;
             *forces.angular_velocity_mut() *= 0.3;
         }
@@ -609,6 +622,36 @@ mod tests {
         assert!(app.world().get::<Sleeping>(crate_).is_none());
         let again = sleeps_after(&mut app, crate_, 1000).expect("it did not come to rest again");
         assert!(again < first, "{first}, then {again}");
+    }
+
+    /// The lantern that hung in the air where the hand had let go of it (30 December).
+    #[test]
+    fn what_was_held_still_for_long_falls_when_it_is_let_go() {
+        let mut app = world([]);
+        app.init_resource::<Hands>();
+        let (shape, half) = (Collider::cuboid(0.2, 0.4, 0.2), Vec3::new(0.1, 0.2, 0.1));
+        let up = Transform::from_xyz(0.0, 1.5, 0.0);
+        let lantern = app.world_mut().spawn((up, Visibility::default())).id();
+        let part = app.world_mut().spawn((Transform::default(), ChildOf(lantern))).id();
+        let_go(&mut app.world_mut().commands(), lantern, up, vec![(part, shape, Aabb3 { min: -half, max: half })], 190.0);
+        app.world_mut().flush();
+        app.world_mut().resource_mut::<Hands>().0 = Some(lantern);
+        let hold = move |hands: Res<Hands>, mut bodies: Query<(&mut Transform, &mut LinearVelocity), With<Loose>>| {
+            for (mut at, mut v) in bodies.iter_mut().filter(|_| hands.0.is_some()) {
+                (at.translation, v.0) = (up.translation, Vec3::ZERO);
+            }
+        };
+        // As `float` does it, which needs a sea.
+        let ground = |time: Res<Time>, mut bodies: Query<&mut LinearVelocity, (With<Loose>, Without<Sleeping>)>| {
+            bodies.iter_mut().filter(|v| ground_holds(v.0, time.delta_secs())).for_each(|mut v| v.0 *= 0.3);
+        };
+        app.add_systems(FixedUpdate, (hold, lay_to_rest, ground).chain());
+        (0..600).for_each(|_| app.update());
+        let height = |app: &App| app.world().get::<Transform>(lantern).unwrap().translation.y;
+        assert!(height(&app) > 1.3, "it was not held: {}", height(&app));
+        app.world_mut().resource_mut::<Hands>().0 = None;
+        (0..60).for_each(|_| app.update());
+        assert!(height(&app) < 0.4, "it hangs in the air at {}", height(&app));
     }
 
     /// Nobody pushes here by a force of ours: something large that moves by itself runs into it, as the ship does.

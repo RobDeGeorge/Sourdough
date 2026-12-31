@@ -2,6 +2,7 @@
 //! gets up; so does walking off. Sitting is only ever looking. Code can set down
 //! a [`Seat`] of its own, as on the flat rock by the pool.
 
+use avian3d::prelude::RigidBodyDisabled;
 use bevy::prelude::*;
 
 use crate::area::CurrentArea;
@@ -46,6 +47,16 @@ pub struct Seat {
     pub reach: f32,
 }
 
+/// A chair that came loose, and where it stood: one sits there only while it stands there.
+#[derive(Component)]
+pub struct Shifted(pub Vec3);
+
+type Chairs<'w, 's> = Query<'w, 's, (&'static Shifted, &'static Transform, Has<RigidBodyDisabled>)>;
+
+fn gone(chairs: &Chairs, seat: Vec3) -> bool {
+    chairs.iter().any(|(was, at, broken)| was.0.xz().distance(seat.xz()) < 0.6 && (broken || at.translation.distance(was.0) > 0.2 || at.up().y < 0.9))
+}
+
 /// When seats say whether they want the E key.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Choosing;
@@ -70,13 +81,14 @@ fn choose(
     camera: Single<&Transform, With<PlayerCamera>>,
     people: Query<&GlobalTransform, With<Somebody>>,
     set_down: Query<(&GlobalTransform, &Seat)>,
+    chairs: Chairs,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
 ) {
     let (motion, mut mode) = player.into_inner();
     let now = match *mode {
         MoveMode::Sit => {
-            if sitting.down > 0.9 && (intent.interact || intent.jump || intent.travel.length() > 0.3) {
+            if sitting.down > 0.9 && (intent.interact || intent.jump || intent.travel.length() > 0.3 || gone(&chairs, sitting.on())) {
                 sitting.leaving = true;
             }
             if let Some(want) = sitting.face {
@@ -98,6 +110,7 @@ fn choose(
                 .layout
                 .seats
                 .iter()
+                .filter(|s| !gone(&chairs, Vec3::from(s.pos)))
                 .map(|s| (Vec3::from(s.pos), Vec3::from(s.facing), s.wide, REACH))
                 .chain(set_down.iter().map(|(at, seat)| (at.translation(), at.forward().with_y(0.0).normalize_or(Vec3::NEG_Z), seat.wide, seat.reach)))
                 .map(|(middle, out, wide, reach)| {

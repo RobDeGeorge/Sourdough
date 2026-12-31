@@ -10,6 +10,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::water::Sea;
 use super::Splash;
+use super::body::Trod;
 use super::real_space::{self, Lasting, Sounded};
 use super::brook::Voice;
 use super::camp::{FIRE, PAN_STEAMS};
@@ -364,7 +365,7 @@ fn footsteps(
     names: Query<&Name>,
     mut last: Local<Vec3>,
     mut falling: Local<f32>,
-    mut left: Local<bool>,
+    (mut left, trod, mut heard): (Local<bool>, Option<Res<Trod>>, Local<u32>),
     now: Option<Res<Now>>,
     (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
@@ -386,18 +387,24 @@ fn footsteps(
         None if pace > 6.0 => 1.5,
         None => 1.0,
     };
-    if !landed && gone < if slides { apart } else { STRIDE * apart } {
+    // Somebody whose feet are seen is heard when one of them touches the ground, and there.
+    let trod = trod.as_deref().filter(|t| t.counts && wall.is_none() && !slides);
+    let due = match trod {
+        Some(t) => std::mem::replace(&mut *heard, t.steps) != t.steps,
+        None => gone >= if slides { apart } else { STRIDE * apart },
+    };
+    if !landed && !due {
         return;
     }
     *last = feet;
     if gone > 4.0 {
         return;
     }
-    *left = !*left;
+    *left = trod.map_or(!*left, |t| t.foot == 0);
     let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(!LOOSE);
     let (from, to, far) = match wall.and_then(|out| Dir3::new(-out).ok()) {
         Some(to) => (body.pos, to, 1.2),
-        None => (feet + Vec3::Y * 0.3, Dir3::NEG_Y, 0.8),
+        None => (trod.filter(|_| !landed).map_or(feet, |t| t.at) + Vec3::Y * 0.3, Dir3::NEG_Y, 0.8),
     };
     let under = space.cast_ray(from, to, far, true, &filter);
     let name = under.and_then(|h| parents.get(h.entity).ok()).and_then(|p| names.get(p.get()).ok()).map_or("", |n| n.as_str());
@@ -456,17 +463,23 @@ fn splashes(
     }
 }
 
+/// How big a piece of the ship is, by its kilograms: 0 a door, 1 a wing.
+fn big(mass: f32) -> f32 {
+    ((mass / 60.0).max(1.0).ln() / 12f32.ln()).min(1.0)
+}
+
 /// Things that stop suddenly have hit something.
 fn knocks(
     ear: Single<&Transform, With<PlayerCamera>>,
     water: Sea,
-    things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>), Without<Sleeping>>,
+    things: Query<(Entity, &RigidBody, &Transform, &LinearVelocity, &ComputedMass, Has<super::loose::Loose>, Option<&super::breaking::Piece>, Has<super::ship_wreck::Piece>), Without<Sleeping>>,
+    switches: Res<Switches>,
     mut before: Local<HashMap<Entity, Vec3>>,
     (mut ui, mut seen): (MessageWriter<ToUi>, MessageWriter<Sounded>),
 ) {
     let was = std::mem::take(&mut *before);
-    for (thing, kind, at, vel, mass, wooden) in &things {
-        if *kind != RigidBody::Dynamic {
+    for (thing, kind, at, vel, mass, wooden, piece, hers) in &things {
+        if *kind != RigidBody::Dynamic || piece.is_some_and(|p| p.hushed()) {
             continue;
         }
         before.insert(thing, vel.0);
@@ -474,6 +487,13 @@ fn knocks(
         // A throw also changes the speed, but upwards in size, not down.
         let jolt = (*old - vel.0).length();
         if jolt < 1.3 || vel.length() > old.length() || water.here(at.translation).is_some_and(|(_, level)| at.translation.y < level) {
+            continue;
+        }
+        // A piece of the ship is sheet and ribs, and no stone.
+        if hers && super::broken::bench(&switches) {
+            let force = (jolt * 0.09).min(1.0);
+            seen.write(Sounded { what: "knock", at: at.translation, loud: force });
+            ui.write(ToUi::Tree { what: "wreck_lands", turns: [force, big(mass.value()), 0.0], off: (at.translation - ear.translation).to_array() });
             continue;
         }
         let (gain, way) = heard(&ear, at.translation, 7.0);
@@ -500,6 +520,12 @@ mod tests {
         app.world_mut().resource_mut::<GroundMap>().amounts.insert(IVec2::ONE, Vec4::ONE);
         scenes::come(&mut app, false);
         assert_eq!(app.world().resource::<GroundMap>().amounts.len(), 1);
+    }
+
+    /// Sheet metal is not told as stone; anything else is, as before.
+    #[test]
+    fn a_piece_of_the_ship_does_not_sound_like_a_stone() {
+        assert!(big(20.0) == 0.0 && big(5000.0) == 1.0 && big(200.0) > 0.3 && big(200.0) < 0.7);
     }
 
     #[test]

@@ -16,8 +16,28 @@
   ]
  },
  {
+  "name": "The Islanders",
+  "what": "Mara, the sailor and the fisherman are new. They look at you, some smile, and they can get angry or scared. Mara is on the porch.",
+  "place": [
+   [
+    10.2,
+    8.17,
+    10.2
+   ],
+   [
+    11.3,
+    8.0,
+    11.55
+   ]
+  ]
+ },
+ {
+  "name": "Things Break",
+  "what": "Barrels, crates, buckets, glass floats, mugs, bottles and chairs go to pieces under a hard blow or a hard fall. Moving on this page has Mend Everything."
+ },
+ {
   "name": "In Your Hands",
-  "what": "What you hold goes down before the next comes up, each in its own way. Change quickly, and it breaks off cleanly. The sword hangs here.",
+  "what": "What you hold goes down before the next comes up, each in its own way, and quicker than before. A lantern or a crate is set down first. The sword hangs here.",
   "place": [
    [
     58.2,

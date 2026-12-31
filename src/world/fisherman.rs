@@ -12,6 +12,7 @@ use bevy::gltf::{Gltf, GltfMesh, GltfNode};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
+use super::islanders::{Does, Islander};
 use super::lights::FIRELIT;
 use super::painted::Painted;
 use super::origin::Origin;
@@ -23,6 +24,9 @@ use crate::player::PlayerCamera;
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
+/// He sits so high, and his hands are so at the net.
+pub(super) const OLD_MAN: Does = Does::Sits(0.44, [Vec3::new(-0.110, 0.625, -0.235), Vec3::new(0.135, 0.675, -0.215)]);
+
 /// One of them, and where.
 struct Who {
     /// In assets/switches.json; written out as a call, for that is how the test there finds the names in use.
@@ -31,6 +35,9 @@ struct Who {
     file: &'static str,
     /// What the nodes in the file are called, before the underscore, and what is held in the hands.
     named: &'static str,
+    /// Whose head it is on the character page, and what they do there on the new bones.
+    head: &'static str,
+    does: Does,
     holds: &'static str,
     /// On the boat's deck, or on the land, x and z; and which way they face.
     at: Stands,
@@ -53,6 +60,8 @@ const PEOPLE: [Who; 2] = [
         on_now: |switches| switches.on("fisherman") && switches.on("fishing_boat"),
         file: "things/fisherman.glb",
         named: "Fisher",
+        head: "fisher",
+        does: OLD_MAN,
         holds: "Net",
         at: Stands::Aboard(Vec3::new(0.27, 0.795, 1.95)),
         turn: PI,
@@ -65,6 +74,8 @@ const PEOPLE: [Who; 2] = [
         on_now: |switches| switches.on("sailor"),
         file: "things/sailor.glb",
         named: "Sailor",
+        head: "sailor",
+        does: Does::Holds([Vec3::new(-0.125, 1.010, -0.165), Vec3::new(0.115, 1.130, -0.165)]),
         holds: "Rope",
         at: Stands::Ashore(Vec2::new(176.0, 100.9)),
         turn: PI - 0.36,
@@ -141,7 +152,7 @@ fn settle(
     boat: Query<Entity, With<HisBoat>>,
     (land, plans, raws, origin): (Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>, Res<Origin>),
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
-    looks: Res<Assets<StandardMaterial>>,
+    (looks, switches): (Res<Assets<StandardMaterial>>, Res<Switches>),
     mut painted: ResMut<Assets<Painted>>,
 ) {
     coming.0.retain(|(i, file)| {
@@ -179,7 +190,9 @@ fn settle(
         let mut group = |name: &str, at: Vec3| commands.spawn((Name::new(format!("{}_{name}", who.named)), Transform::from_translation(at), Visibility::default(), ChildOf(one))).id();
         let (body, head, lids) = (group("Body", Vec3::ZERO), group("Neck", neck), group("Eyelids", neck));
         commands.entity(lids).insert(Visibility::Hidden);
-        for (part, on) in [("Keeper", body), (who.holds, one), ("Head", head), ("Lids", lids)] {
+        // On the new bones he has other legs, and a net that lies on them (blender/people/bones/drape.py).
+        let holds = if who.holds == "Net" && switches.on("new_bones") { "NetReal" } else { who.holds };
+        for (part, on) in [("Keeper", body), (holds, one), ("Head", head), ("Lids", lids)] {
             for (far, seen) in [("", VisibilityRange::abrupt(0.0, PLAIN)), ("_Far", VisibilityRange::abrupt(PLAIN, GONE))] {
                 let Some(node) = named(part, far) else { continue };
                 for piece in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
@@ -193,6 +206,8 @@ fn settle(
             }
         }
         let seed = 5 + *i as u32 * 40;
+        // With the switch `new_bones` somebody lives there instead, with the same rope or net.
+        commands.spawn((Name::new(format!("{}_Alive", who.named)), Transform::IDENTITY, Visibility::default(), ChildOf(one), Islander { who: who.head, does: who.does, instead: vec![body, head, lids] }));
         commands.entity(one).insert(Busy { bent: who.bent, body, head, lids, neck, look: Vec2::ZERO, watching: false, next_blink: 2.0, seed });
         info!("{} is there", who.named);
         false
