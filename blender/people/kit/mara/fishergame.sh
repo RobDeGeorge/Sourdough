@@ -1,7 +1,7 @@
 # bash fishergame.sh [prepare]: The old man's new head with hair and cap, near and far, as islander-fisher-b in the worktree w. All inside one mt spare.
 set -e -o pipefail; export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=2; G=$HOME/mindtide-work/.tmp/jr/gnm; L=$HOME/mindtide-work/.tmp/jr/light; T=$G/three/fisher; O=$T/game; K=$G/w/blender/people/kit; A=$G/w/assets/things/people; J=$HOME/mindtide-work/jr-review/blender/people/kit; cd $G; mkdir -p $O/clothes $O/cap/clothes $O/cap/hair $O/raw $O/capped $O/light/real/lids $O/light/final/clothes $O/light/final/hair
 step(){ echo "== $1 $(date +%T)"; }
-step hair; mkdir -p $T/hair-game; python3 $J/tufts3.py $T/suit.npz $T/masks/fisher-f-c.png $T/hair-game/hair.npz $T/hair-game/hair.png full | tail -1
+step hair; mkdir -p $T/hair-game; python3 $K/tufts3.py $T/suit.npz $T/masks/fisher-f-c.png $T/hair-game/hair.npz $T/hair-game/hair.png full | tail -1
 step skin; SOFT=8 SCALP=.62 BEARD=.60 LAYER=layer-game.png python3 layer.py $T/masks/fisher-f-c.png $T/skin .42,.40,.37
 step graft; HAIR=hair-game LAYER=layer-game.png python3 graft.py fisher $L $T $O
 step lighter; [ -s $O/less-25.npz ] && [ $O/less-25.npz -nt $T/suit.npz ] || { (cd $HOME/mindtide-work/models/kit; python3 $K/lighter.py fisher $O/suit.npz $O/less | tail -3); }
