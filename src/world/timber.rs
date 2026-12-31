@@ -132,14 +132,20 @@ fn foot(trunk: &[Vec4]) -> Option<f32> {
 
 /// How deep she is in one ball, and which way out.
 pub fn touches(pos: Vec3, turn: Quat, ball: Vec4) -> Option<(Vec3, f32)> {
-    deepest(pos, turn, &[ball])
+    deepest(pos, turn, &[ball]).map(|(out, deep, _)| (out, deep))
 }
 
 /// Moves her out of the wood she has flown into on the way from `was`, and says how hard it was.
 /// Looked at in small steps, or at full speed a wing would be beyond a trunk before it is noticed.
 pub fn stop(craft: &mut Craft, was: Vec3, wood: &[Vec4]) -> f32 {
+    stopped_by(craft, was, wood).0
+}
+
+/// The same, and which ball it was that she went against hardest.
+pub fn stopped_by(craft: &mut Craft, was: Vec3, wood: &[Vec4]) -> (f32, Option<Vec4>) {
+    let mut against = None;
     if wood.is_empty() {
-        return 0.0;
+        return (0.0, against);
     }
     let (goal, turn) = (craft.pos, craft.attitude());
     let steps = (goal.distance(was) / 0.3).ceil().clamp(1.0, 12.0);
@@ -149,19 +155,22 @@ pub fn stop(craft: &mut Craft, was: Vec3, wood: &[Vec4]) -> f32 {
         let mut hit = false;
         for _ in 0..4 {
             // The deepest first; when it is out, others may be too.
-            let Some((out, deep)) = deepest(craft.pos, turn, wood) else { break };
-            hard = hard.max(craft.bump(out, deep + 0.002));
+            let Some((out, deep, ball)) = deepest(craft.pos, turn, wood) else { break };
+            let into = craft.bump(out, deep + 0.002);
+            if into > hard {
+                (hard, against) = (into, Some(ball));
+            }
             hit = true;
         }
         if hit {
             break;
         }
     }
-    hard
+    (hard, against)
 }
 
-fn deepest(pos: Vec3, turn: Quat, wood: &[Vec4]) -> Option<(Vec3, f32)> {
-    let mut worst: Option<(Vec3, f32)> = None;
+fn deepest(pos: Vec3, turn: Quat, wood: &[Vec4]) -> Option<(Vec3, f32, Vec4)> {
+    let mut worst: Option<(Vec3, f32, Vec4)> = None;
     for (a, b, wide) in HULL {
         let (a, b) = (pos + turn * a, pos + turn * b);
         for ball in wood {
@@ -171,7 +180,7 @@ fn deepest(pos: Vec3, turn: Quat, wood: &[Vec4]) -> Option<(Vec3, f32)> {
             let deep = wide + ball.w - away.length();
             if deep > worst.map_or(0.0, |w| w.1) {
                 // Right in the middle there is no way out but up.
-                worst = Some((away.try_normalize().unwrap_or(Vec3::Y), deep));
+                worst = Some((away.try_normalize().unwrap_or(Vec3::Y), deep, *ball));
             }
         }
     }

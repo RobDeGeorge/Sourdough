@@ -771,15 +771,31 @@ fn fly(
             }
             // What grows on the land, and the trees that came with the scene.
             let (round, reach) = (ship.craft.pos, timber::REACH + 1.0);
-            let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).collect();
+            let mut others: Vec<Vec4> = vec![];
             for (own, tree, at) in &trees {
                 // Those that can break came with the grown ones.
                 if !grown.as_ref().is_some_and(|g| g.has(own)) && at.translation().distance(round) < 30.0 {
-                    wood.extend(tree.near(&at.compute_transform(), round, reach));
+                    others.extend(tree.near(&at.compute_transform(), round, reach));
                 }
             }
+            let mut wood: Vec<Vec4> = grown.iter().flat_map(|g| g.wood(round, reach)).chain(others.iter().copied()).collect();
             let on = ship.craft.vel.normalize_or_zero();
-            let struck = timber::stop(&mut ship.craft, came, &wood);
+            let mut struck = 0.0;
+            // Each time round one tree fewer.
+            for _ in 0..6 {
+                let before = ship.craft;
+                let (hard, against) = timber::stopped_by(&mut ship.craft, came, &wood);
+                struck = hard;
+                let Some(ball) = against else { break };
+                let Some(lost) = grown.as_mut().and_then(|g| felling::yields(g, ball, hard, before.vel, by, &mut rammed)) else { break };
+                ship.craft = before;
+                let fast = ship.craft.vel.length().max(0.1);
+                ship.craft.vel *= (1.0 - lost / fast).max(0.0);
+                let at = ship.craft.attitude().inverse() * (ball.truncate() - ship.craft.pos);
+                ship.hurts.push((lost, at));
+                struck = 0.0;
+                wood = grown.iter().flat_map(|g| g.wood(round, reach)).chain(others.iter().copied()).collect();
+            }
             if struck > hard.max(TELLS) {
                 blow = Some(Blow { at: ship.craft.pos + on * 2.0, push: on * struck * ship_wreck::WEIGHS, wide: 2.5, by: By::Ship, on: None });
             }

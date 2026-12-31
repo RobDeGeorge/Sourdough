@@ -340,6 +340,24 @@ pub(super) fn ram(craft: &mut Craft, came: Vec3, growing: &mut Growing, by: f32,
         .collect()
 }
 
+/// She was about to be stopped by this ball. Is it the trunk of a tree that cannot hold her at that speed, it gives way after all:
+/// `through` looks ahead before she has met anything else in the same moment, and on 31 December trees that break held her
+/// at 39 m/s. Says what it costs her.
+pub(super) fn yields(growing: &mut Growing, ball: Vec4, struck: f32, way: Vec3, by: f32, told: &mut MessageWriter<Rammed>) -> Option<f32> {
+    if !growing.breaks {
+        return None;
+    }
+    let (tree, _, foot) = growing.trunks(ball.truncate(), 0.5).into_iter().find(|(_, b, _)| b.distance_squared(ball) < 1e-6)?;
+    let (need, lost) = costs(ball.w.min(foot), by);
+    if struck < need {
+        return None;
+    }
+    info!("ship: a tree gives way late, at {struck:.1} of {need:.1} m/s, ball {ball:.2}, foot {foot:.2}, way {way:.1}");
+    growing.give_way(tree);
+    told.write(Rammed { tree, at: ball.truncate(), way: way * (1.0 - lost / way.length().max(0.1)).max(0.0), hard: struck });
+    Some(lost)
+}
+
 /// The pines that came with the cove, beside the ship's berth, break like the grown ones.
 #[allow(clippy::type_complexity)]
 fn scene(mut growing: ResMut<Growing>, trees: Query<(Entity, &Timber, &ChildOf, &GlobalTransform)>, names: Query<&Name>, children: Query<&Children>, shapes: Query<(&Mesh3d, &MeshMaterial3d<Painted>)>) {
