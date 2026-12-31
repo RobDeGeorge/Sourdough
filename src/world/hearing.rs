@@ -363,7 +363,8 @@ fn hums(
             if hum.what == "forge" && gain.0 > 0.004 {
                 lasting.say(real_space::FORGE, place);
             }
-            add(hum.what, hum.loud, gain);
+            let loud = if hum.what == "crystal" { hum.loud * super::crystal::breath(time.elapsed_secs_wrapped()) } else { hum.loud };
+            add(hum.what, loud, gain);
         }
         for (robot, _) in robots.iter().filter(|(_, shown)| shown.get()) {
             let (at, fire) = robot.coals();
