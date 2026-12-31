@@ -100,6 +100,17 @@ impl Cannon {
         self.at + self.way() * (LONG - DEEP) + Vec3::Y * (HALF_HEIGHT - EYE_HEIGHT)
     }
 
+    /// From there to before its mouth, `t` going from 0 to 1: in a bow round the side one comes from, for the straight way may lead through
+    /// the barrel.
+    fn round(&self, from: Vec3, t: f32) -> Vec3 {
+        let (way, to) = (self.way(), Vec3::Y * (HALF_HEIGHT - EYE_HEIGHT));
+        let side = way.cross(Vec3::Y).normalize_or(Vec3::X);
+        let off = (from - self.at).dot(side);
+        let ends = self.mouth() + way * 0.4 + to;
+        let over = ends + way * 0.5 + side * (3.6 - 1.4 * off.abs()).max(1.4) * if off < 0.0 { -1.0 } else { 1.0 };
+        from * (1.0 - t).powi(2) + over * 2.0 * t * (1.0 - t) + ends * t * t
+    }
+
     /// Follows the eyes, as quickly as something so heavy can.
     fn follow(&mut self, look: Vec2, dt: f32) {
         let round = (look.x - self.aims.x + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0;
@@ -131,6 +142,7 @@ impl Plugin for CannonPlugin {
                 (
                     choose.after(seats::Choosing).before(Noticing),
                     shakes.after(ship::outlook).before(CameraSystems),
+                    eyes.before(CameraSystems),
                     landed,
                 )
                     .run_if(playing.clone()),
@@ -157,7 +169,8 @@ fn barrel() -> Mesh {
                 (side * r - Vec3::Z * a, side * out.x - Vec3::Z * out.y, [turn, a])
             };
             let [a, b, c, d] = [corner(i, r0, a0), corner(i + 1, r0, a0), corner(i + 1, r1, a1), corner(i, r1, a1)];
-            for (p, n, uv) in [a, b, c, a, c, d] {
+            // Counter-clockwise from where its normal points, or one looks through the wall onto the far one.
+            for (p, n, uv) in [a, c, b, a, d, c] {
                 points.push(p);
                 normals.push(n);
                 uvs.push(uv);
@@ -322,9 +335,7 @@ fn work(
             }
             Does::Enters(from, t) => {
                 let t = t + dt / CLIMBS;
-                // Up to the mouth first, then in.
-                let mouth = cannon.mouth() + cannon.way() * 0.4 + Vec3::Y * (HALF_HEIGHT - EYE_HEIGHT);
-                motion.pos = if t < 0.55 { from.lerp(mouth, smooth(t / 0.55)) } else { mouth.lerp(cannon.inside(), smooth(((t - 0.55) / 0.45).min(1.0))) };
+                motion.pos = if t < 0.6 { cannon.round(from, smooth(t / 0.6)) } else { cannon.round(from, 1.0).lerp(cannon.inside(), smooth(((t - 0.6) / 0.4).min(1.0))) };
                 cannon.does = if t >= 1.0 { Does::Holds(0.0) } else { Does::Enters(from, t) };
             }
             Does::Holds(_) => {
@@ -391,6 +402,56 @@ fn shakes(time: Res<Time>, cannons: Query<&Cannon>, player: Single<&MoveMode, Wi
     view.shake += Vec3::new((t * 47.0).sin(), (t * 61.0 + 1.0).sin(), (t * 53.0 + 2.0).sin()) * much * 0.06;
     if !soft.is_empty() {
         view.wide += 0.30 * cannon.kicked;
+    }
+}
+
+/// Where to look in the flight, up being more than 0: along it, but well below while it still climbs, so that one sees the island come.
+fn ahead(vel: Vec3) -> f32 {
+    (vel.y.atan2(vel.xz().length()) * 0.6 - 0.35).clamp(-0.85, STEEP)
+}
+
+/// How long the head takes to come up again once one is down, in seconds, and to where.
+const RISES: f32 = 1.5;
+const LEVEL: f32 = -0.08;
+
+/// Whose the view is in a flight.
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+enum Eyes {
+    #[default]
+    Free,
+    /// It goes with the flight, and was left like this.
+    Led(Vec2),
+    /// One is down, for so long.
+    Rising(Vec2, f32),
+    /// The mouse was moved: until the next shot.
+    Own,
+}
+
+/// Shot out one would look at nothing but sky: the head tips over with the flight, and comes up again after it. Whoever moves the mouse
+/// has the view to themselves until the next shot.
+fn eyes(time: Res<Time>, feel: Res<Feel>, player: Single<(&Motion, Has<Soft>, &MoveMode), With<Player>>, mut intent: ResMut<PlayerIntent>, mut eyes: Local<Eyes>) {
+    let (motion, soft, mode) = *player;
+    let (now, dt) = (Vec2::new(intent.yaw, intent.pitch), time.delta_secs());
+    let flies = soft && motion.flung && motion.ground.is_none();
+    *eyes = match *eyes {
+        Eyes::Led(had) | Eyes::Rising(had, _) if had.distance(now) > 1e-4 => Eyes::Own,
+        Eyes::Free if flies => Eyes::Led(now),
+        Eyes::Led(had) if !flies => Eyes::Rising(had, 0.0),
+        Eyes::Rising(_, t) if t > RISES || *mode != MoveMode::Walk => Eyes::Free,
+        Eyes::Own if !soft => Eyes::Free,
+        as_it_was => as_it_was,
+    };
+    let much = feel.get("cannon.eyes", 1.6);
+    let (to, quick) = match *eyes {
+        Eyes::Led(_) => (ahead(motion.vel), much),
+        Eyes::Rising(..) => (LEVEL, much * 2.0),
+        _ => return,
+    };
+    intent.pitch += (to - intent.pitch) * (1.0 - (-quick * dt).exp());
+    match &mut *eyes {
+        Eyes::Led(had) => had.y = intent.pitch,
+        Eyes::Rising(had, t) => (had.y, *t) = (intent.pitch, *t + dt),
+        _ => (),
     }
 }
 
@@ -542,6 +603,76 @@ mod tests {
                     .collect::<Vec<_>>()
             })
             .unwrap()
+    }
+
+    #[test]
+    fn every_face_of_the_barrel_looks_where_its_normal_points() {
+        // Kept for the renderer only, so its points can be read only before that.
+        let mesh = barrel();
+        let of = |what: bevy::mesh::MeshVertexAttribute| mesh.attribute(what).and_then(|v| v.as_float3()).unwrap().iter().map(|p| Vec3::from(*p)).collect::<Vec<_>>();
+        let (points, normals) = (of(Mesh::ATTRIBUTE_POSITION), of(Mesh::ATTRIBUTE_NORMAL));
+        for (p, n) in points.chunks(3).zip(normals.chunks(3)) {
+            let face = (p[1] - p[0]).cross(p[2] - p[0]);
+            // At the tip of the knob, and at the end of the bore, one half of each is nothing.
+            assert!(face.length() < 1e-7 || face.normalize().dot(n[0]) > 0.7, "{p:?} looks to {face:?}, its normal to {:?}", n[0]);
+        }
+        // And the outside looks outwards.
+        assert!(points.iter().zip(&normals).filter(|(p, _)| p.xy().length() > 0.5).all(|(p, n)| p.xy().dot(n.xy()) > -1e-3));
+    }
+
+    #[test]
+    fn nobody_climbs_in_through_the_wall() {
+        for up in [LOW, 0.5, STEEP] {
+            let it = cannon(0.4, up);
+            for i in 0..48 {
+                let turn = i as f32 / 48.0 * TAU;
+                for far in [1.9, 2.8] {
+                    let from = it.at - Vec3::Y * (HIGH - HALF_HEIGHT) + Vec3::new(turn.cos(), 0.0, turn.sin()) * far;
+                    if !reaches(from - Vec3::Y * HALF_HEIGHT, it.at, it.mouth()) {
+                        continue;
+                    }
+                    for k in 0..=40 {
+                        let eye = it.round(from, k as f32 / 40.0) + Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT) - it.at;
+                        let along = eye.dot(it.way());
+                        let off = (eye - it.way() * along).length();
+                        // Where one stands at first may be right under the barrel.
+                        assert!(k < 6 || !(-1.0..LONG).contains(&along) || off > 0.68, "raised {up}, from {turn:.2} at {far} m: {along:.2} along and {off:.2} off after {k}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_eyes_go_with_the_flight_until_the_mouse_is_moved() {
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default()).insert_resource(Feel::default()).init_resource::<PlayerIntent>().add_systems(Update, eyes);
+        let mut motion = Motion::standing_at(Vec3::Y * 30.0);
+        (motion.vel, motion.ground, motion.flung) = (Vec3::new(20.0, -15.0, 0.0), None, true);
+        let me = app.world_mut().spawn((Player::default(), motion, Soft, MoveMode::Walk)).id();
+        let set = |app: &mut App, pitch: f32| app.world_mut().resource_mut::<PlayerIntent>().pitch = pitch;
+        let flies = |app: &mut App| {
+            for _ in 0..120 {
+                app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(16));
+                app.update();
+            }
+            app.world().resource::<PlayerIntent>().pitch
+        };
+        set(&mut app, 0.8);
+        assert!((flies(&mut app) - ahead(Vec3::new(20.0, -15.0, 0.0))).abs() < 0.1);
+        set(&mut app, 0.5);
+        assert_eq!(flies(&mut app), 0.5, "it is pulled away from whoever looks round");
+        // The next flight.
+        app.world_mut().entity_mut(me).remove::<Soft>();
+        flies(&mut app);
+        app.world_mut().entity_mut(me).insert(Soft);
+        assert!(flies(&mut app) < -0.5);
+        // Down: up comes the head, and then nobody holds it any more.
+        app.world_mut().entity_mut(me).remove::<Soft>();
+        assert!((flies(&mut app) - LEVEL).abs() < 0.05);
+        set(&mut app, 0.3);
+        assert_eq!(flies(&mut app), 0.3);
+        assert!(ahead(Vec3::NEG_Y * 30.0) > -0.9 && ahead(Vec3::new(1.0, 40.0, 0.0)) <= STEEP);
     }
 
     #[test]
