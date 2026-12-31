@@ -254,6 +254,7 @@
    ],
    "expect": "reach",
    "height": 7.4,
+   "crouch": true,
    "ask": [
     {
      "type": "bring",
@@ -265,12 +266,28 @@
   {
    "name": "take the crate",
    "to": [
+    126.62,
+    220.9
+   ],
+   "expect": "reach",
+   "height": 7.4,
+   "look": [
+    126.62,
+    8.6,
+    224.0
+   ],
+   "moves": "Prop_crate2_10",
+   "grab": true,
+   "crouch": true
+  },
+  {
+   "name": "turn round with it",
+   "to": [
     126.42,
     219.6
    ],
    "expect": "reach",
-   "height": 7.4,
-   "take": "Prop_crate2_10"
+   "height": 7.4
   },
   {
    "name": "carry it in",
@@ -303,20 +320,18 @@
    "moves": "Prop_crate2_10"
   },
   {
-   "name": "throw it into the hall",
+   "name": "let it go in the hall",
    "to": [
     126.35,
-    216.2
+    215.6
    ],
    "expect": "reach",
    "height": 0.88,
    "look": [
-    126.4,
-    1.5,
-    210.0
+    126.6,
+    1.6,
+    211.0
    ],
-   "moves": "Prop_crate2_10",
-   "throw": true,
    "grab": true
   },
   {
