@@ -283,6 +283,29 @@ fn gem_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return gem_colour(0.5 + 0.5 * sin(round * 2.0)) * falls * ends * ends * claws * flecks * gem_breath() * 1.5;
 }
 
+// What the hall shows a mirror: a dark floor, gray walls, and tubes along the ceiling.
+fn hall_at(dir: vec3<f32>) -> vec3<f32> {
+    let up = dir.y;
+    var c = mix(vec3<f32>(0.055, 0.060, 0.066), vec3<f32>(0.20, 0.215, 0.22), smoothstep(-0.25, 0.30, up));
+    if up > 0.05 {
+        let at = dir.xz / up;
+        let tubes = 1.0 - smoothstep(0.05, 0.20, abs(fract(at.x * 0.55 + at.y * 0.31) - 0.5));
+        c += vec3<f32>(1.5, 1.75, 1.85) * tubes * smoothstep(0.10, 0.45, up);
+    }
+    return c;
+}
+
+// What the brass of the crystal's holder mirrors: the hall, and the stone over it. Nothing two steps from there.
+fn gem_mirror(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
+    if air.hall[0].w < 1.5 { return vec3<f32>(0.0); }
+    let turn = air.hall[1].zw;
+    let to = air.hall[0].xyz - vec3<f32>(air.origin.x, 0.0, air.origin.z) + vec3<f32>(turn.x * GEM.x + turn.y * GEM.z, GEM.y, turn.x * GEM.z - turn.y * GEM.x) - p;
+    let d2 = dot(to, to);
+    if d2 > 3.2 { return vec3<f32>(0.0); }
+    let stone = smoothstep(0.70, 0.97, dot(dir, to) * inverseSqrt(d2 + 0.0001));
+    return hall_at(dir) + gem_colour(0.5 + 0.5 * sin(atan2(to.z, to.x) * 2.0)) * stone * gem_breath() * 1.2;
+}
+
 // How far within the laboratory's hall a place is, 0 outside to 1 a step inside its door; y: how near the front
 // with its glass, 0 at the back wall to 1. Its height is that of the ceiling both ways, or its roof would be in it.
 fn in_hall(drawn: vec3<f32>) -> vec2<f32> {
