@@ -123,6 +123,30 @@ fn big(name: &str) -> bool {
     name.starts_with("Course_Wall") || name.starts_with("Course_Deck") || name == "Course_Rock"
 }
 
+/// The fastest anybody can land here: off the top of any piece with a jump and a second one, down to the foot of any other that
+/// can be reached meanwhile at a run. Metres a second, for `player/harm.rs`: the course must hurt nobody, however it is built.
+#[cfg(test)]
+pub fn hardest_landing() -> f32 {
+    const FALLS: f32 = 14.5;
+    const RUN: f32 = 8.4;
+    let jumps = [5.4, crate::player::moves::MovesRecipe::default().second];
+    let top = |b: &Bit| match b.shape {
+        Shape::Trunk(r) | Shape::Round(r) => b.from.y.max(b.to.y) + r,
+        Shape::Post(high, _) => b.from.y + high,
+        Shape::Block { to, .. } => to,
+    };
+    // A trunk's own height is not the ground's; its posts say that.
+    let feet = BITS.iter().filter(|b| !matches!(b.shape, Shape::Trunk(_))).flat_map(|b| [b.from, b.to]);
+    let more: f32 = jumps.iter().map(|v| v * v / (2.0 * FALLS)).sum();
+    let lands = |from: &Bit, to: Vec3| {
+        let down = (top(from) + more - to.y).max(0.0);
+        let time = jumps.iter().sum::<f32>() / FALLS + (2.0 * down / FALLS).sqrt();
+        let far = [from.from, from.to].iter().map(|p| p.xz().distance(to.xz())).fold(f32::MAX, f32::min);
+        if far < RUN * time + 2.0 { (2.0 * FALLS * down).sqrt() } else { 0.0 }
+    };
+    feet.flat_map(|to| BITS.iter().map(move |from| lands(from, to))).fold(0.0, f32::max)
+}
+
 pub struct CoursePlugin;
 
 impl Plugin for CoursePlugin {
