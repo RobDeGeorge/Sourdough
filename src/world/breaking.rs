@@ -696,11 +696,27 @@ fn smash(mut asked: MessageReader<ToGame>, camera: Single<&Transform, With<Playe
     }
 }
 
+/// Why those that are left are still there: seconds left, whether unseen, whether held.
+fn stays(all: impl Iterator<Item = (f32, bool, bool)>) -> String {
+    let (mut early, mut last, mut seen, mut held, mut stuck) = (0, 0.0f32, 0, 0, 0);
+    for (left, unseen, in_hand) in all {
+        match (left > 0.0, in_hand, unseen) {
+            (true, ..) => (early, last) = (early + 1, last.max(left)),
+            (_, true, _) => held += 1,
+            (.., false) => seen += 1,
+            _ => stuck += 1,
+        }
+    }
+    format!("Not yet due {early}, the last in {last:.0} s; due but looked at {seen}, held {held}, for no reason {stuck}.")
+}
+
 /// For the walks: a piece with nothing solid under it is through the ground.
 fn count(
     mut asked: MessageReader<ToGame>,
     space: SpatialQuery,
     lying: Query<(&Transform, &LinearVelocity, Has<Sleeping>), With<Piece>>,
+    (camera, due): (Single<&Transform, With<PlayerCamera>>, Query<(Entity, &Piece, &Transform)>),
+    hands: Res<Hands>,
     broken: Query<(), With<Broken>>,
     mut ui: MessageWriter<ToUi>,
 ) {
@@ -716,7 +732,7 @@ fn count(
     }) };
     let lowest = lying.iter().map(|(at, ..)| at.translation).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or_default();
     let held = if through == 0 { "none fell through".to_string() } else { format!("{through} fell through") };
-    let text = if all == 0 { format!("No pieces of {} broken things.", broken.iter().len()) } else { format!("{all} pieces of {} broken things, {still}, {held}, the lowest at {lowest:.2}.", broken.iter().len()) };
+    let text = if all == 0 { format!("No pieces of {} broken things.", broken.iter().len()) } else { format!("{all} pieces of {} broken things, {still}, {held}, the lowest at {lowest:.2}. {}", broken.iter().len(), stays(due.iter().map(|(piece, lies, at)| (lies.left, unseen(&camera, at.translation), hands.0 == Some(piece))))) };
     ui.write(ToUi::Answer { text, ok: moving + through == 0 });
 }
 
@@ -872,6 +888,16 @@ mod tests {
         hit(&mut app, 25.0);
         run(&mut app, 10);
         assert_eq!(app.world_mut().query::<&Piece>().iter(app.world()).count(), 4);
+    }
+
+    #[test]
+    fn it_is_said_why_a_piece_is_still_there() {
+        let all = [(12.4, true, false), (3.0, false, false), (-5.0, false, false), (-5.0, true, true), (-0.1, true, false)];
+        assert_eq!(stays(all.into_iter()), "Not yet due 2, the last in 12 s; due but looked at 1, held 1, for no reason 1.");
+        // Whoever looks at the sky sees nothing of what lies about, wherever they stand among it.
+        let eye = Transform::from_xyz(-4.0, 3.6, 12.0).looking_at(Vec3::new(-4.0, 30.0, 8.0), Vec3::Y);
+        assert!([Vec3::new(-2.62, 1.14, 9.76), Vec3::new(-4.0, 2.0, 5.0), Vec3::new(-4.0, 2.0, 16.0)].iter().all(|p| unseen(&eye, *p)));
+        assert!(!unseen(&Transform::from_xyz(-4.0, 3.6, 12.0).looking_at(Vec3::new(-4.0, 2.5, 0.0), Vec3::Y), Vec3::new(-2.62, 1.14, 9.76)));
     }
 
     #[test]
