@@ -61,7 +61,8 @@ def render(p,names,yaw,pitch,roll,size):
     img=1-np.exp(-img*1.9);rgba=np.dstack([np.clip(img,0,1)**(1/2.2),mask]);return Image.fromarray((rgba*255).astype('u1'),'RGBA').resize((size,size),Image.LANCZOS)
 # file, the nodes that belong to it, and how it is turned: yaw, pitch, roll
 THINGS={'Sword':('sword.glb',['Sword'],25,0,-45),'Axe':('axe.glb',['Axe'],25,0,-45),'Hammer':('hammer.glb',['Hammer'],25,0,-45),
-    'Portal_Gun':('portal-gun.glb',['Portal_Gun','Portal_Moon_A','Portal_Moon_B'],62,14,0),'Laser_Rifle':('laser-rifle.glb',['Laser_Rifle'],82,8,-38)}
+    'Portal_Gun':('portal-gun.glb',['Portal_Gun','Portal_Moon_A','Portal_Moon_B'],62,14,0),'Laser_Rifle':('laser-rifle.glb',['Laser_Rifle'],82,8,-38),
+    'Hop_Glass':('hop-glass.glb',['Hop_Glass','Hop_Glass_Swirl'],25,28,18)}
 if __name__=='__main__':
     for name,(file,nodes,*turned) in THINGS.items():
         if len(sys.argv)<2 or name in sys.argv[1:]: render(file,nodes,*turned,256).save(O+name+'.png',optimize=True); print(name)
