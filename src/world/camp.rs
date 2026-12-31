@@ -9,6 +9,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::air::unsteady;
+use super::big_tent;
 use super::collision;
 use super::lamps::StandingLamp;
 use super::lights::FIRELIT;
@@ -68,11 +69,11 @@ pub(super) fn kept_bare(area: &CurrentArea) -> impl Iterator<Item = (Vec2, f32)>
 }
 
 #[derive(Resource)]
-struct Coming(Handle<Gltf>, Option<Handle<Gltf>>, Option<Handle<Gltf>>);
+struct Coming(Handle<Gltf>, Option<Handle<Gltf>>, Option<Handle<Gltf>>, Option<Handle<Gltf>>);
 
 fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switches>, assets: Res<AssetServer>) {
     if area.def.tiles && switches.on("camp") && area.layout.lights.iter().any(|l| l.name == FIRE) {
-        commands.insert_resource(Coming(assets.load(MODEL), switches.on("pan").then(|| assets.load(PAN)), switches.on("tent_in").then(|| assets.load(WITHIN))));
+        commands.insert_resource(Coming(assets.load(MODEL), switches.on("pan").then(|| assets.load(PAN)), switches.on("tent_in").then(|| assets.load(WITHIN)), switches.on("big_tent").then(|| assets.load(big_tent::THINGS))));
     }
 }
 
@@ -138,6 +139,14 @@ fn body(name: &str) -> Body {
     }
 }
 
+/// The tent itself; all else of camp.glb but the kettle lies in it.
+fn of_the_tent(name: &str) -> bool {
+    matches!(name, "Tent_Canvas" | "Tent_Lining" | "Tent_Poles" | "Tent_Ropes" | "Tent_Pegs" | "Tent_Shell")
+}
+
+/// What reaches over the line where the tent ends and its hall begins: `big_tent::DOOR`.
+const ACROSS: [&str; 2] = ["Tent_Groundsheet", "In_Boots_0"];
+
 fn small(name: &str) -> bool {
     !matches!(name, "Tent_Canvas" | "Tent_Poles")
 }
@@ -149,10 +158,11 @@ fn set_down(
     (land, plans, raws, origin): (Res<Land>, Res<Assets<Plan>>, Res<Assets<Raw>>, Res<Origin>),
     area: Res<CurrentArea>,
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
-    (meshes, looks): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
+    (mut meshes, mut images, looks): (ResMut<Assets<Mesh>>, ResMut<Assets<Image>>, Res<Assets<StandardMaterial>>),
     mut painted: ResMut<Assets<Painted>>,
+    (switches, mut door, mut bounce): (Res<Switches>, ResMut<big_tent::Doorway>, ResMut<super::cellar::Bounce>),
 ) {
-    if !assets.is_loaded_with_dependencies(&coming.0) || [&coming.1, &coming.2].into_iter().flatten().any(|more| !assets.is_loaded_with_dependencies(more)) {
+    if !assets.is_loaded_with_dependencies(&coming.0) || [&coming.1, &coming.2, &coming.3].into_iter().flatten().any(|more| !assets.is_loaded_with_dependencies(more)) {
         return;
     }
     let (Some(gltf), Some(plan), Some(fire)) = (gltfs.get(&coming.0), plans.get(&land.plan), area.layout.lights.iter().find(|l| l.name == FIRE)) else { return };
@@ -160,8 +170,19 @@ fn set_down(
     let high = |at: Vec2| land.spot(plan, &raws, at).map(|s| s.high);
     // The land comes in pieces; not before the ground under both is there.
     let (Some(by_fire), Some(by_tent)) = (high(fire), high(fire + TENT)) else { return };
+    // How far below it its hall lies, if it has one: the land over that has to be there too.
+    let deep = if switches.on("big_tent") {
+        let Some(deep) = big_tent::depth(fire + TENT, by_tent, area.def.water_level_y.unwrap_or(f32::MIN), high) else { return };
+        if deep.is_none() {
+            warn!("no room under the camp for the tent's hall");
+        }
+        deep
+    } else {
+        None
+    };
     let pan = coming.1.as_ref().and_then(|pan| gltfs.get(pan));
     let within = coming.2.as_ref().and_then(|within| gltfs.get(within));
+    let furniture = coming.3.as_ref().and_then(|its| gltfs.get(its));
     let anew: Vec<&str> = within.into_iter().flat_map(|g| &g.nodes).filter_map(|n| nodes.get(n)).map(|n| n.name.as_str()).collect();
     commands.remove_resource::<Coming>();
     let paints = yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area);
@@ -172,7 +193,10 @@ fn set_down(
         commands.spawn(((InArea, Layer::Things), Name::new(name.to_owned()), Switch::new("camp"), Transform::from_xyz(at.x + off.x, high, at.y + off.y), Visibility::default())).id()
     };
     let (tent, kettle) = (spot(fire + TENT, by_tent, "Tent"), spot(fire, by_fire, "Camp_Kettle"));
-    light_up(&mut commands, &mut painted, tent, "tent_lantern", LAMP, canvas, glass);
+    // What is in the tent stands in the hall then, at the same place by its opening.
+    let inside = deep.map_or(tent, |deep| spot(fire + TENT, by_tent - deep, "Tent_Inside"));
+    let mut lantern = big_tent::Lantern { parts: Vec::new(), glass: glass.clone(), flame: LAMP };
+    light_up(&mut commands, &mut painted, inside, "tent_lantern", LAMP, canvas, glass);
     // The canvas sends much of its light back, from everywhere at once: without that the floor was a black hole.
     commands.spawn((
         FromTheCanvas,
@@ -189,7 +213,7 @@ fn set_down(
         if pan.is_some() && name == "Kettle_Irons" || anew.contains(&name) {
             continue;
         }
-        let whole = if name.starts_with("Kettle") { kettle } else { tent };
+        let whole = if name.starts_with("Kettle") { kettle } else if of_the_tent(name) { tent } else { inside };
         let place = if pan.is_some() && name == "Kettle" { Transform::from_translation(KETTLE_DOWN) * node.transform } else { node.transform };
         for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
             if let Body::Shell(solid) = body(name) {
@@ -204,21 +228,50 @@ fn set_down(
             if small(name) {
                 commands.entity(piece).insert(VisibilityRange::abrupt(0.0, SMALL));
             }
+            if name.starts_with("Tent_Lantern") {
+                lantern.parts.push((part.mesh.clone(), paint.clone()));
+            }
             if name.starts_with("Tent_Lantern") || name == "Tent_Lining" {
                 // Or its own tin would stand in its light; and the cloth throws one shadow, not two.
                 commands.entity(piece).insert(NotShadowCaster);
             }
         }
     }
-    for (file, model, whole) in [(PAN, pan, kettle), (WITHIN, within, tent)] {
+    for (file, model, whole) in [(PAN, pan, kettle), (WITHIN, within, inside)] {
         let Some(model) = model else { continue };
         let paints = yard::paints(file, model, &assets, &looks, &mut painted, &area);
         for node in model.nodes.iter().filter_map(|n| nodes.get(n)) {
+            // The line with the socks hangs from the tent's own poles, and in the hall it hung from nothing.
+            if deep.is_some() && whole == inside && ["In_Line", "In_Sock", "In_Peg"].iter().any(|its| node.name.starts_with(its)) {
+                continue;
+            }
             for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
                 let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
-                commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, FIRELIT.with(0), VisibilityRange::abrupt(0.0, SMALL), ChildOf(whole)));
+                // What lies across the line is there twice, once on each side of it.
+                let both = deep.is_some() && whole == inside && ACROSS.contains(&node.name.as_str());
+                for whole in [Some(whole), both.then_some(tent)].into_iter().flatten() {
+                    commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, FIRELIT.with(0), VisibilityRange::abrupt(0.0, SMALL), ChildOf(whole)));
+                }
             }
         }
+    }
+    if let Some(deep) = deep {
+        let off = origin.here(IVec2::ZERO);
+        let stands = Vec3::new(fire.x + TENT.x + off.x, by_tent, fire.y + TENT.y + off.y);
+        let mut things = Vec::new();
+        if let Some(model) = furniture {
+            let paints = yard::paints(big_tent::THINGS, model, &assets, &looks, &mut painted, &area);
+            if let Some(mut embers) = model.named_materials.get("Hall_Embers").and_then(|m| paints.get(&m.id())).and_then(|p| painted.get_mut(p)) {
+                embers.base.emissive = LinearRgba::rgb(1.0, 0.30, 0.05) * 700.0;
+                embers.base.emissive_exposure_weight = 1.0;
+                embers.extension.surface.by_itself();
+            }
+            // Made in the hall's own metres, each where it stands.
+            for part in model.nodes.iter().filter_map(|n| nodes.get(n)).filter_map(|n| shapes.get(n.mesh.as_ref()?)).flat_map(|m| &m.primitives) {
+                things.extend(part.material.as_ref().and_then(|m| paints.get(&m.id())).map(|paint| (part.mesh.clone(), paint.clone())));
+            }
+        }
+        big_tent::build(&mut commands, &mut meshes, &mut images, &mut painted, lantern, &area, &mut door, &mut bounce, &origin, things, inside, stands, deep);
     }
     info!("camp: tent at {:.1} {:.1}, {by_tent:.2} m up, {count} solid parts", fire.x + TENT.x, fire.y + TENT.y);
 }

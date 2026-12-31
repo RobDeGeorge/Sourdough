@@ -1,0 +1,111 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "on_foot": true,
+   "hour": 23.5,
+   "a_second": 30,
+   "name": "shots-front",
+   "pos": [
+    -128.71,
+    10.1,
+    -7.46
+   ],
+   "target": [
+    -126.02,
+    9.6,
+    -9.01
+   ],
+   "film": 8.5,
+   "asks": [
+    [
+     -0.5,
+     {
+      "type": "robots",
+      "fight": true
+     }
+    ]
+   ]
+  },
+  {
+   "on_foot": true,
+   "hour": 23.5,
+   "a_second": 30,
+   "name": "shots-side",
+   "pos": [
+    -124.86,
+    10.1,
+    -5.7
+   ],
+   "target": [
+    -126.37,
+    9.6,
+    -8.81
+   ],
+   "film": 8.5,
+   "asks": [
+    [
+     -0.5,
+     {
+      "type": "robots",
+      "fight": true
+     }
+    ]
+   ]
+  },
+  {
+   "name": "lever-far",
+   "on_foot": true,
+   "hour": 23.5,
+   "a_second": 15,
+   "pos": [
+    -128.06,
+    10.1,
+    -4.14
+   ],
+   "target": [
+    -123.5,
+    9.65,
+    -5.8
+   ],
+   "film": 1.5,
+   "asks": [
+    [
+     -2.9,
+     {
+      "type": "robots",
+      "fight": false
+     }
+    ]
+   ]
+  },
+  {
+   "name": "lever-near",
+   "on_foot": true,
+   "hour": 23.5,
+   "a_second": 30,
+   "pos": [
+    -124.93,
+    10.1,
+    -5.42
+   ],
+   "target": [
+    -123.5,
+    9.68,
+    -5.8
+   ],
+   "film": 5.0,
+   "asks": [
+    [
+     -2.9,
+     {
+      "type": "robots",
+      "fight": false
+     }
+    ]
+   ],
+   "enters": 1.5
+  }
+ ],
+ "as": "spots"
+}

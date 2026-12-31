@@ -511,7 +511,9 @@ pub fn spilled(world: &mut World) -> Vec<String> {
         while let Some(parent) = world.get::<ChildOf>(up).map(ChildOf::parent) {
             if let Some((a, b)) = shape(world, parent) {
                 let beside = low.x < a.x - 1.0 || end.x > b.x + 1.0;
-                let over = own && (low.y < a.y - 1.0 || end.y > b.y + 1.0);
+                // What scrolls may be longer than its box.
+                let scrolls = world.get::<Node>(parent).is_some_and(|n| n.overflow.y == OverflowAxis::Scroll);
+                let over = own && !scrolls && (low.y < a.y - 1.0 || end.y > b.y + 1.0);
                 if beside || over {
                     out.push(format!("\"{says}\" from {low} to {end}, its box from {a} to {b}"));
                     break;

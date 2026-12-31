@@ -1,0 +1,149 @@
+[
+ {
+  "name": "home-front",
+  "pos": [
+   126.55,
+   2.48,
+   218.08
+  ],
+  "target": [
+   125.95,
+   1.68,
+   211.58
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "home-bed",
+  "pos": [
+   125.15,
+   2.48,
+   213.98
+  ],
+  "target": [
+   122.45,
+   1.28,
+   210.58
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "home-stove",
+  "pos": [
+   127.25,
+   2.48,
+   213.58
+  ],
+  "target": [
+   129.75,
+   1.68,
+   210.98
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "home-table",
+  "pos": [
+   127.15,
+   2.43,
+   216.88
+  ],
+  "target": [
+   128.95,
+   1.13,
+   214.78
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "home-coat",
+  "pos": [
+   124.05,
+   2.43,
+   215.18
+  ],
+  "target": [
+   121.95,
+   1.88,
+   216.98
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "home-back",
+  "pos": [
+   125.05,
+   2.48,
+   210.28
+  ],
+  "target": [
+   127.25,
+   1.68,
+   217.58
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "home-books",
+  "pos": [
+   128.65,
+   2.38,
+   212.98
+  ],
+  "target": [
+   130.65,
+   1.78,
+   213.48
+  ],
+  "hour": 13,
+  "day": 0,
+  "switches": [
+   [
+    "big_tent",
+    true
+   ]
+  ]
+ }
+]
