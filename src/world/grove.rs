@@ -35,7 +35,7 @@ use super::tiles::{Behind, EARLY_HANDS, Kept, Land, MORE_UNSEEN, Plan, Raw, Squa
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::player::PlayerCamera;
-use crate::player::motion::Motion;
+use crate::player::motion::{Motion, TRUNK};
 use crate::feel::Feel;
 use crate::recipes::Recipe;
 use crate::state::AppState;
@@ -303,6 +303,28 @@ pub(super) struct Growing {
     felled: Arc<HashSet<IVec2>>,
     /// The trees that came with the scene, by names no grown one has.
     own: HashMap<IVec2, Own>,
+    /// All that was wanted stood when `stand` last looked, and nothing else: from here. None while anything is on its way.
+    rest: Option<Rest>,
+    /// `felling::scene` has yet to look at every tree of the scene, or found one that was not whole.
+    pub(super) unsure: bool,
+}
+
+/// What decides which lots there should be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Rest {
+    at: Vec3,
+    soon: Vec3,
+    each: f32,
+    origin: Origin,
+    touches: u32,
+    tiles: usize,
+}
+
+impl Rest {
+    /// Whether it can stay as it is. A square of 32 m may come a metre later than it could: shapes stand ready long before.
+    fn holds(&self, now: &Rest) -> bool {
+        self.at.distance(now.at) < 1.0 && self.soon.distance(now.soon) < 1.0 && Rest { at: now.at, soon: now.soon, ..*self } == *now
+    }
 }
 
 enum Coming {
@@ -361,7 +383,7 @@ impl Plugin for GrovePlugin {
 
 fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>) {
     if area.def.tiles && !area.def.strewn.is_empty() {
-        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), old: default(), coming: default(), waiting: default(), ways: None, bending: vec![], breaks: false, gave_way: default(), felled: default(), own: default() });
+        commands.insert_resource(Growing { file: assets.load(format!("areas/{}/tiles/growing.glb", area.id)), models: default(), lots: default(), old: default(), coming: default(), waiting: default(), ways: None, bending: vec![], breaks: false, gave_way: default(), felled: default(), own: default(), rest: None, unsure: true });
     }
 }
 
@@ -721,17 +743,24 @@ fn stand(
     mut behind: ResMut<Behind>,
     mut tally: Local<Tally>,
     mut touched: Local<(u32, Option<Instant>)>,
+    mut came: MessageReader<AssetEvent<Raw>>,
 ) {
     let _watch = super::survey::watch("stand");
+    // Ground that has come, was changed or is gone.
+    let came = came.read().count() > 0;
     let Some(plan) = plans.get(&land.plan) else { return };
     let growing = &mut *growing;
     if growing.models.is_empty() {
         behind.0 = true;
         return;
     }
-    let ways = growing.ways.get_or_insert_with(|| Arc::new(Ways { rules: area.def.strewn.clone(), plan: plan.clone(), own_ground: area.def.own_ground, roots: switches.on("roots_follow") })).clone();
     let at = eye(&area, &player);
-    let wanted = lots(&land, plan, &raws, [at, at + (way.soon - way.at)], reach.each(), *origin, &through);
+    let now = Rest { at, soon: at + (way.soon - way.at), each: reach.each(), origin: *origin, touches: land.touches, tiles: land.tiles_known() };
+    if !came && !through.looks() && growing.rest.is_some_and(|rest| rest.holds(&now)) {
+        return;
+    }
+    let ways = growing.ways.get_or_insert_with(|| Arc::new(Ways { rules: area.def.strewn.clone(), plan: plan.clone(), own_ground: area.def.own_ground, roots: switches.on("roots_follow") })).clone();
+    let wanted = lots(&land, plan, &raws, [at, now.soon], now.each, *origin, &through);
     if touched.0 != land.touches {
         *touched = (land.touches, (land.touches > 0).then(Instant::now));
         let under = |lot: &Lot| land.touched.iter().any(|s| s.overlaps(lot.square));
@@ -852,6 +881,8 @@ fn stand(
         info!("ground brush: trees stood {:.2} s after", since.elapsed().as_secs_f32());
     }
     behind.0 |= late.iter().any(|l| l.square.away(at, *origin) < CLUMPS);
+    // What a scope asks for goes when it is put away.
+    growing.rest = (late.is_empty() && growing.coming.is_empty() && growing.old.is_empty() && !through.looks()).then_some(now);
 }
 
 /// A tree of the scene: it has one shape for all distances, and is hidden instead of made anew.
@@ -874,6 +905,11 @@ impl Own {
 }
 
 impl Growing {
+    #[cfg(test)]
+    pub(super) fn nothing(breaks: bool) -> Self {
+        Self { file: default(), models: default(), lots: default(), old: default(), coming: default(), waiting: default(), ways: None, bending: vec![], breaks, gave_way: default(), felled: default(), own: default(), rest: None, unsure: true }
+    }
+
     fn name_of(solid: Entity) -> IVec2 {
         IVec2::new(i32::MAX, solid.index_u32() as i32)
     }
@@ -983,6 +1019,7 @@ impl Growing {
             return;
         }
         Arc::make_mut(&mut self.felled).insert(name);
+        self.rest = None;
         // What another thread is at may have it still.
         self.coming.retain(|lot, _| !lot.holds(name));
         for made in self.lots.values_mut().chain(self.old.values_mut()) {
@@ -996,6 +1033,7 @@ impl Growing {
     pub(super) fn grow_again(&mut self, commands: &mut Commands) -> usize {
         let felled = std::mem::take(&mut self.felled);
         self.gave_way.clear();
+        self.rest = None;
         let had = |lot: &Lot| felled.iter().any(|name| lot.holds(*name));
         self.coming.retain(|lot, _| !had(lot));
         for (lot, made) in self.lots.extract_if(|lot, _| had(lot)) {
@@ -1142,7 +1180,7 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
         }
         // What you would step over is not in the way.
         if away < SOLID && one.solid.is_none() && large > 0.3 {
-            one.solid = model.solid.clone().map(|c| commands.spawn(((InArea, Layer::Trees), RigidBody::Static, c, one.at)).id());
+            one.solid = model.solid.clone().map(|c| commands.spawn(((InArea, Layer::Trees), RigidBody::Static, CollisionLayers::new(LayerMask::DEFAULT | TRUNK, LayerMask::ALL), c, one.at)).id());
             // On a slope its own shape follows; until that is worked out, elsewhere, the one for level ground stands there.
             if let Some(solid) = one.solid.filter(|_| roots::leans(one.roots)) {
                 let (low, at, tag) = (model.low.clone(), one.at, one.roots);
@@ -1174,7 +1212,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(AppState::Building);
         app.insert_resource(Reach { ready: true, ..default() });
-        app.insert_resource(Growing { file: default(), models: Arc::new(models), lots: default(), old: default(), coming: default(), waiting: default(), ways: None, bending: vec![], breaks: false, gave_way: default(), felled: default(), own: default() });
+        app.insert_resource(Growing { file: default(), models: Arc::new(models), lots: default(), old: default(), coming: default(), waiting: default(), ways: None, bending: vec![], breaks: false, gave_way: default(), felled: default(), own: default(), rest: None, unsure: true });
         app.add_systems(Update, try_all);
         let count = |app: &mut App, fades: bool| app.world_mut().query_filtered::<&Fades, With<Trial>>().iter(app.world()).filter(|f| f.0 == fades).count();
         app.update();
@@ -1184,6 +1222,26 @@ mod tests {
         app.update();
         app.update();
         assert_eq!((count(&mut app, false), count(&mut app, true)), (0, 0));
+    }
+
+    /// Whoever stands still asks for no lots, and nothing that would change them is slept through.
+    #[test]
+    fn the_grove_wakes_for_whatever_changes_it() {
+        let rest = Rest { at: Vec3::new(3.0, 9.0, 4.0), soon: Vec3::new(3.0, 9.0, 4.0), each: 64.0, origin: Origin(IVec2::ZERO), touches: 2, tiles: 7 };
+        let near = Vec3::new(0.4, 0.3, 0.4);
+        assert!(rest.holds(&rest) && rest.holds(&Rest { at: rest.at + near, soon: rest.soon + near, ..rest }));
+        for other in [
+            Rest { at: rest.at + Vec3::X * 1.1, ..rest },
+            Rest { at: rest.at + Vec3::Y * 1.1, ..rest },
+            // Standing still and off again at once.
+            Rest { soon: rest.soon + Vec3::Z * 1.1, ..rest },
+            Rest { each: 80.0, ..rest },
+            Rest { origin: Origin(IVec2::new(1, 0)), ..rest },
+            Rest { touches: 3, ..rest },
+            Rest { tiles: 8, ..rest },
+        ] {
+            assert!(!rest.holds(&other), "{other:?}");
+        }
     }
 
     /// A felled tree is gone from its square and from no other, and stands again when all is mended.
@@ -1199,12 +1257,17 @@ mod tests {
         let lot = Lot { square, how: How::Each };
         let beside = Lot { square: Square { wide: 32, x: -1, y: 1 }, how: How::Each };
         let made = Made { drawn: vec![], ones: names.map(one).into() };
-        let mut growing = Growing { file: default(), models: default(), lots: [(lot, made), (beside, Made::default())].into_iter().collect(), old: default(), coming: default(), waiting: default(), ways: None, bending: vec![], breaks: true, gave_way: default(), felled: default(), own: default() };
+        let mut growing = Growing { file: default(), models: default(), lots: [(lot, made), (beside, Made::default())].into_iter().collect(), old: default(), coming: default(), waiting: default(), ways: None, bending: vec![], breaks: true, gave_way: default(), felled: default(), own: default(), rest: None, unsure: true };
         let mut world = World::new();
+        let rest = Some(Rest { at: Vec3::ZERO, soon: Vec3::ZERO, each: 64.0, origin: default(), touches: 0, tiles: 4 });
+        growing.rest = rest;
         growing.fell(names[0], &mut world.commands());
+        assert!(growing.rest.is_none());
+        growing.rest = rest;
         assert_eq!(growing.lots[&lot].ones.iter().map(|o| o.name).collect::<Vec<_>>(), [names[1]]);
         assert!(growing.felled.contains(&names[0]) && growing.gave_way(names[0]) && growing.lots.len() == 2);
         assert_eq!(growing.grow_again(&mut world.commands()), 1);
+        assert!(growing.rest.is_none(), "nobody would grow them");
         // The square waits among the old ones until it is grown anew; the one beside it is left alone.
         assert!(growing.lots.contains_key(&beside) && !growing.lots.contains_key(&lot) && growing.old.contains_key(&lot) && growing.felled.is_empty());
     }
