@@ -6,6 +6,7 @@ use bevy::prelude::*;
 
 use super::boat::BOAT;
 use super::flight::between;
+use super::layers::Layer;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::ship::{self, Cabin, FAR_OUT, PILOT};
 use super::skim::{Feel, Ride, Sledge};
@@ -102,7 +103,7 @@ fn launch(
 
     let her = commands
         .spawn((
-            InArea,
+            (InArea, Layer::Boats),
             Name::new("Skimmer"),
             Switch::new("skimmer"),
             Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, outside: false, shaken: 0.0, puff: 0.0 },
