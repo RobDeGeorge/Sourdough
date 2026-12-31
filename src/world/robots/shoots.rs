@@ -1,13 +1,14 @@
 //! The robots shoot back (note 128). Peaceful until struck, or until all are told to on the Dev page. Then the right arm comes
 //! up and follows whoever plays, stands still while the muzzle glows, and lets go of a bolt that flies where one stood when the
-//! glow began: a step aside is enough. Nothing here throws dice but for a small scatter. Switch `robots_shoot`.
+//! glow began: a step aside is enough. The first and every second one go past on purpose. Nothing here throws dice but for a small scatter. Switch `robots_shoot`.
 
 use avian3d::prelude::*;
+use bevy::camera::visibility::VisibilityRange;
+use bevy::gltf::{Gltf, GltfMesh};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::{Belongs, CHEST, Hold, Robot};
-use crate::area::CurrentArea;
 use crate::dev::{DevList, Tool};
 use crate::feel::Feel;
 use crate::health::{Down, Health};
@@ -19,7 +20,7 @@ use crate::switches::{Switches, switched_on};
 use crate::world::hearing::{happens, of_a_gun};
 use crate::world::painted::Painted;
 use crate::world::shots::{Faces, Lit, Sort};
-use crate::world::{in_hand, rifle, shots};
+use crate::world::{rifle, shots};
 
 /// The right arm: shoulder, elbow, hand.
 pub(super) const ARM: [usize; 3] = [12, 13, 14];
@@ -34,10 +35,16 @@ const REACH: f32 = 40.0;
 /// So many at most have the arm up, and so many seconds lie between two shots.
 const AT_ONCE: usize = 3;
 const BETWEEN: f32 = 0.4;
+/// Seconds after all were told to, before the first of them stirs.
+pub(super) const WARNED: f32 = 2.0;
 /// Radians the bolt goes astray at most.
 const ASTRAY: f32 = 0.026;
+/// Metres by which one goes past that is meant to.
+const BESIDE: f32 = 0.9;
 /// From the hand's joint to the muzzle.
 const MUZZLE: f32 = 0.42;
+/// Metres from which the pistol cannot be made out.
+const FAR: f32 = 45.0;
 const RED: LinearRgba = LinearRgba::rgb(1.0, 0.10, 0.045);
 
 /// How one shot goes on, each with the seconds it has lasted.
@@ -59,17 +66,34 @@ pub(super) struct Fight {
     raised: f32,
     /// What it points at, in the world.
     at: Vec3,
+    /// Shots since it woke.
+    shots: u32,
 }
 
 impl Default for Fight {
     fn default() -> Self {
-        Self { angry: 0.0, does: Does::Rests(0.0, 0.3), raised: 0.0, at: Vec3::ZERO }
+        Self { angry: 0.0, does: Does::Rests(0.0, 0.3), raised: 0.0, at: Vec3::ZERO, shots: 0 }
     }
 }
 
 impl Fight {
     pub(super) fn struck(&mut self) {
+        if self.angry <= 0.0 {
+            self.shots = 0;
+        }
         self.angry = ANGRY;
+    }
+
+    /// Where the next bolt goes, `side` being -1 or 1. The first after it woke and every second one from then on go past on
+    /// purpose, near enough to be seen and heard.
+    fn next(&mut self, muzzle: Vec3, side: f32, astray: Vec3) -> Vec3 {
+        self.shots += 1;
+        let way = (self.at - muzzle).normalize_or_zero();
+        if self.shots % 2 == 1 {
+            (self.at + way.cross(Vec3::Y).normalize_or(Vec3::X) * side * BESIDE - muzzle).normalize_or_zero()
+        } else {
+            way + astray
+        }
     }
 
     pub(super) fn awake(&self) -> bool {
@@ -150,12 +174,18 @@ pub struct Rising(pub bool);
 #[derive(Resource, Default)]
 struct Since(f32);
 
+/// The robots' own iron, from their file (`stand`): the pistol's file has no paint.
+#[derive(Resource)]
+pub(super) struct Iron(pub Handle<Painted>);
+
+/// Made with the robots' toolkit, `models/robot-pistol/pistol.py`: +y runs to the muzzle, +z is its upper side.
+const PISTOL: &str = "things/robot-pistol.glb";
+
 #[derive(Resource)]
 struct Pistol {
-    block: Handle<Mesh>,
+    file: Handle<Gltf>,
     halo: Handle<StandardMaterial>,
     core: Handle<StandardMaterial>,
-    dark: Handle<Painted>,
 }
 
 /// What its pistol glows with.
@@ -193,23 +223,33 @@ fn asked(mut asks: MessageReader<ToGame>, mut rising: ResMut<Rising>) {
     }
 }
 
-fn kit(mut commands: Commands, area: Res<CurrentArea>, mut meshes: ResMut<Assets<Mesh>>, mut looks: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut painted: ResMut<Assets<Painted>>) {
+fn kit(mut commands: Commands, assets: Res<AssetServer>, mut looks: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     commands.insert_resource(Pistol {
-        block: meshes.add(Cuboid::new(0.055, 0.34, 0.075)),
+        file: assets.load(PISTOL),
         halo: looks.add(shots::glow_paint(&mut images, RED, 6_000.0)),
         core: looks.add(shots::glow_paint(&mut images, LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0)),
-        dark: painted.add(in_hand::dark_wood(&area)),
     });
 }
 
-/// A plain block for now, along the arm, and at its end what glows: it turns its face to the eye, so that it is seen from every side,
+/// How it lies in the claw: its muzzle along the arm, its sight to the front, which is above once the arm points.
+fn lies(along: Vec3) -> Quat {
+    let up = Vec3::NEG_Z.reject_from_normalized(along).normalize_or(Vec3::Y);
+    Quat::from_mat3(&Mat3::from_cols(along.cross(up), along, up))
+}
+
+/// The pistol along the arm, and at its end what glows: it turns its face to the eye, so that it is seen from every side,
 /// and the nearest one lights up the dark.
-fn arm(mut commands: Commands, kit: Res<Pistol>, shots: Res<shots::Kit>, new: Query<(Entity, &Robot), Without<Armed>>) {
+fn arm(mut commands: Commands, kit: Res<Pistol>, iron: Option<Res<Iron>>, shots: Res<shots::Kit>, (gltfs, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfMesh>>), new: Query<(Entity, &Robot), Without<Armed>>) {
+    let (Some(iron), Some(file)) = (iron, gltfs.get(&kit.file)) else { return };
+    let mesh = |name: &str| file.named_meshes.get(name).and_then(|m| shapes.get(m)).and_then(|m| m.primitives.first()).map(|p| p.mesh.clone());
     for (robot, its) in &new {
         let along = its.hangs();
-        let turn = Quat::from_rotation_arc(Vec3::Y, along);
         let hand = its.parts[ARM[2]].body;
-        commands.spawn((Name::new("Robot_Pistol"), Mesh3d(kit.block.clone()), MeshMaterial3d(kit.dark.clone()), Transform::from_translation(along * (MUZZLE - 0.19)).with_rotation(turn), ChildOf(hand)));
+        for (name, seen) in [("Pistol", VisibilityRange::abrupt(0.0, super::PLAIN)), ("Pistol_Far", VisibilityRange::abrupt(super::PLAIN, FAR))] {
+            if let Some(mesh) = mesh(name) {
+                commands.spawn((Name::new("Robot_Pistol"), Mesh3d(mesh), MeshMaterial3d(iron.0.clone()), Transform::from_rotation(lies(along)), seen, ChildOf(hand)));
+            }
+        }
         let glow = commands
             .spawn((
                 Glow,
@@ -237,7 +277,7 @@ fn sees(space: &SpatialQuery, from: Vec3, to: Vec3, whom: Entity, filter: &Spati
 fn fight(
     mut commands: Commands,
     (time, feel, kit, rising, switches): (Res<Time>, Res<Feel>, Res<shots::Kit>, Res<Rising>, Res<Switches>),
-    mut since: ResMut<Since>,
+    (mut since, mut risen): (ResMut<Since>, Local<f32>),
     mut downs: MessageReader<Down>,
     space: SpatialQuery,
     player: Single<(Entity, &Motion, &MoveMode, Option<&Health>), With<Player>>,
@@ -250,6 +290,9 @@ fn fight(
     let (me, motion, mode, health) = *player;
     let dt = time.delta_secs();
     since.0 += dt;
+    // Told to be peaceful again, they are so at once.
+    let calmed = !rising.0 && *risen > 0.0;
+    *risen = if rising.0 { *risen + dt } else { 0.0 };
     // Whoever has just gone down has peace, wherever they wake up.
     let over = downs.read().count() > 0;
     let there = *mode != MoveMode::Fly && health.is_none_or(|h| !h.spared);
@@ -258,10 +301,10 @@ fn fight(
     for (mut robot, armed) in &mut robots {
         let robot = &mut *robot;
         let far = robot.stands.translation.distance(motion.pos);
-        if over || far > REACH {
+        if over || calmed || far > REACH {
             robot.fight.angry = 0.0;
-        } else if rising.0 {
-            robot.fight.angry = ANGRY;
+        } else if *risen > WARNED {
+            robot.fight.struck();
         }
         if !robot.fight.awake() {
             continue;
@@ -296,7 +339,8 @@ fn fight(
             if shoots && let Ok(hand) = bodies.get(robot.parts[ARM[2]].body) {
                 let muzzle = hand.transform_point(robot.hangs() * MUZZLE);
                 let astray = Vec3::new(robot.rand() - 0.5, robot.rand() - 0.5, robot.rand() - 0.5) * 2.0 * ASTRAY;
-                let way = (robot.fight.at - muzzle).normalize_or(hand.rotation * robot.hangs()) + astray;
+                let side = if robot.rand() < 0.5 { -1.0 } else { 1.0 };
+                let way = robot.fight.next(muzzle, side, astray);
                 if let Ok(way) = Dir3::new(way) {
                     kit.fire(&mut commands, &feel, shots::What::RobotBolt, muzzle, way, filter);
                 }
@@ -375,6 +419,40 @@ mod tests {
             let points = Quat::from_scaled_axis(fight.turn(hangs, to)) * hangs.normalize();
             assert!(points.angle_between(to) < 0.01, "{points} {to}");
         }
+    }
+
+    #[test]
+    fn the_first_after_waking_and_every_second_go_past() {
+        let muzzle = Vec3::new(0.0, 1.4, 0.0);
+        for at in [Vec3::new(2.0, 1.0, 0.5), Vec3::new(-9.0, 1.2, 4.0), Vec3::new(0.0, 3.0, -30.0)] {
+            let mut fight = Fight { at, ..default() };
+            fight.struck();
+            let mut past = |fight: &mut Fight, side| {
+                let way = fight.next(muzzle, side, Vec3::ZERO).normalize();
+                (at - muzzle).reject_from_normalized(way).length()
+            };
+            for side in [-1.0, 1.0, 1.0] {
+                let far = past(&mut fight, side);
+                assert!((0.6..1.5).contains(&far), "{far} m past, heard and seen but not felt");
+                assert!(past(&mut fight, side) < 0.01);
+            }
+            // Struck again while it is awake, it does not begin anew; calmed down and woken, it does.
+            fight.struck();
+            assert_eq!(fight.shots, 6);
+            fight.angry = 0.0;
+            fight.struck();
+            assert_eq!(fight.shots, 0);
+        }
+    }
+
+    #[test]
+    fn the_pistol_points_along_the_arm_with_its_sight_above() {
+        let along = Vec3::new(0.01, -0.73, -0.145).normalize();
+        let lies = lies(along);
+        assert!((lies * Vec3::Y).distance(along) < 1e-4);
+        // The arm comes up to the front: what hung down points ahead.
+        let raised = Quat::from_rotation_arc(along, Vec3::NEG_Z);
+        assert!((raised * lies * Vec3::Z).y > 0.95, "{}", raised * lies * Vec3::Z);
     }
 
     #[test]

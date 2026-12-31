@@ -28,6 +28,7 @@ use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
 mod shoots;
+mod wall;
 
 const MODEL: &str = "things/robot.glb";
 /// Where three of them stand, by the smithy: in a row across this place, so far apart. The others have bays in the laboratory.
@@ -126,7 +127,7 @@ pub struct RobotsPlugin;
 
 impl Plugin for RobotsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(shoots::plugin)
+        app.add_plugins((shoots::plugin, wall::plugin))
             .init_resource::<Bays>()
             .init_resource::<Practice>()
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands, mut bays: ResMut<Bays>| {
@@ -313,6 +314,9 @@ fn stand(
     }
     let paints = paints.insert(yard::paints(MODEL, gltf, &assets, &looks, &mut painted, &area));
     let coals = gltf.named_materials.get("Robot_Ember").map(|m| m.id());
+    if let Some(iron) = gltf.named_materials.get("Robot_Iron").and_then(|m| paints.get(&m.id())) {
+        commands.insert_resource(shoots::Iron(iron.clone()));
+    }
 
     let mut models: Vec<(Vec<(Handle<Mesh>, AssetId<bevy::gltf::GltfMaterial>, bool)>, Option<Collider>)> = (0..MANY).map(|_| (vec![], None)).collect();
     let mut rest = [Vec3::ZERO; MANY];

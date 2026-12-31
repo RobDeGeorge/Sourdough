@@ -105,7 +105,7 @@ pub const SHOTS: [Shot; 3] = [Shot {
     speed: (22.0, "robots.bolt"),
     falls: 0.0,
     far: 40.0,
-    harm: (14.0, "robots.harm"),
+    harm: (10.0, "robots.harm"),
     kind: Kind::Shot,
     by: By::Robot,
     // It knocks a bottle down and breaks no barrel.
@@ -397,6 +397,14 @@ fn crystal() -> Cut {
 /// Where a spike so long goes into what it struck, from its middle.
 fn enters(long: f32) -> f32 {
     long * (0.5 - DEEP)
+}
+
+/// Which way a spike lies once it sticks: a little steeper than it flew and each a little another way. Exactly along its flight,
+/// whoever threw it would see nothing of it but its blunt end.
+fn leans(way: Vec3, out: Vec3, at: Vec3) -> Vec3 {
+    let own = |k: u32| pseudo_rand((at.x * 1000.0) as i32 as u32 ^ ((at.z * 1000.0) as i32 as u32).wrapping_mul(31_337) ^ k.wrapping_mul(7919)) - 0.5;
+    let aside = Vec3::new(own(1), own(2), own(3)).reject_from_normalized(way).normalize_or(way.any_orthonormal_vector());
+    (way - out * 0.35 + aside * 0.32).normalize_or(way)
 }
 
 /// Where it goes in, a breath of frost lies on what it struck: thin everywhere, torn at its border and full of holes, so that grass
@@ -794,7 +802,8 @@ fn fly(
             // Not in anybody alive: it would stand before their own eyes.
             if shot.sticks > 0.0 && !living.contains(body) {
                 let size = spike(&shot.look) * it.much.sqrt();
-                let lies = Transform::from_translation(at.translation + *way * -enters(size.y)).with_rotation(Quat::from_rotation_arc(Vec3::Y, *way)).with_scale(size);
+                let into = leans(*way, hit.normal, at.translation);
+                let lies = Transform::from_translation(at.translation - into * enters(size.y)).with_rotation(Quat::from_rotation_arc(Vec3::Y, into)).with_scale(size);
                 wet.2.write(Sticks { on: hit.entity, at: lies, out: hit.normal, stays: shot.sticks });
                 wet.3.write(Chilled { body, seconds: COLD * it.much });
                 wet.4.write(Spray { at: at.translation + hit.normal * 0.05, push: hit.normal * 1.6 + Vec3::Y * 0.6, drops: 7, wide: 0.05, mist: 0.0 });
@@ -951,6 +960,19 @@ mod tests {
         let (least, most) = (round.iter().copied().fold(1.0, f32::min), round.iter().copied().fold(0.0, f32::max));
         assert!(most - least > 0.2, "its border is ragged: {least} to {most}");
         assert!((0..64).all(|k| frost(Vec2::from_angle(k as f32)) < 1e-4));
+    }
+
+    #[test]
+    fn a_spike_lies_so_that_who_threw_it_sees_its_length() {
+        for i in 0..60 {
+            let way = Vec3::new(0.3, -0.6 - i as f32 * 0.02, 1.0).normalize();
+            for out in [Vec3::Y, -way, Vec3::NEG_Z] {
+                let into = leans(way, out, Vec3::new(i as f32 * 0.37, 1.0, 4.0 - i as f32 * 0.11));
+                let turned = into.angle_between(way).to_degrees();
+                assert!((8.0..45.0).contains(&turned), "{turned}");
+                assert!(into.dot(out) < -0.2, "it goes in, not along");
+            }
+        }
     }
 
     #[test]
