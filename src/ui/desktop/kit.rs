@@ -12,7 +12,7 @@ use bevy::asset::{AssetLoader, LoadContext, io::Reader};
 use bevy::prelude::*;
 use serde::Deserialize;
 
-use super::folk::Person;
+use super::folk::{Person, before};
 
 /// Sliders that the base body has no list for: they weigh its ages, sexes and builds anew.
 #[cfg(test)]
@@ -474,11 +474,25 @@ impl Kit {
     }
 
     /// Ties every point to the skin nearest to it.
+    /// Hair, hats and beards made for a head go over to the one that took its place: by as much as the two lie apart beneath them.
+    fn carried(&self, points: &mut [Vec3], knots: &[Knot], to: &Follows) {
+        let Follows::Hair(head) = to else { return };
+        let (Some(was), Some(is)) = (self.heads.get(before(head)), self.heads.get(head)) else { return };
+        if before(head) == head {
+            return;
+        }
+        let mut by: Vec<Vec3> = is.points.iter().zip(&was.points).map(|(is, was)| *is - *was).collect();
+        self.calm(&mut by, 4);
+        points.iter_mut().zip(knots).for_each(|(p, k)| *p += (0..3).map(|i| by[k.at[i] as usize] * k.of[i]).sum::<Vec3>());
+    }
+
     pub fn tie(&self, points: &[Vec3], to: &Follows) -> Vec<Knot> {
         let (skin, wants): (&[Vec3], &dyn Fn(&[u16; 4]) -> bool) = match to {
             Follows::Dress => (&self.dressed, &|_| true),
             Follows::Skin(head) | Follows::Hair(head) | Follows::Eye(head, _) => {
-                let Some(head) = self.heads.get(head) else { return vec![] };
+                // Hair was made on the older head: it is tied to that one, and then `carried`.
+                let of = if matches!(to, Follows::Hair(_)) { before(head) } else { head };
+                let Some(head) = self.heads.get(of) else { return vec![] };
                 let ears = matches!(to, Follows::Hair(_));
                 (&head.points, if ears { &|q| !q.iter().any(|i| self.ears[*i as usize]) } else { &|_| true })
             }
@@ -766,7 +780,9 @@ impl Part {
     pub fn new(kit: &Kit, follows: Follows, points: Vec<Vec3>, normals: Vec<Vec3>, colors: Vec<Vec4>, dye: Vec<Vec2>, tris: Vec<[u32; 3]>) -> Self {
         let mut first = HashMap::new();
         let welded: Vec<u32> = points.iter().enumerate().map(|(i, p)| *first.entry((*p * 1e5).round().as_ivec3()).or_insert(i as u32)).collect();
+        let mut points = points;
         let knots = if matches!(follows, Follows::Eye(..)) { vec![] } else { kit.tie(&points, &follows) };
+        kit.carried(&mut points, &knots, &follows);
         let pits = if follows == Follows::Dress { pits(&points, &tris, &welded) } else { vec![] };
         Self { points, normals, colors, dye, tris, welded, follows, knots, pits }
     }
