@@ -450,7 +450,8 @@ pub fn stay_above(
         let up = if hit.normal.dot(*way) > 0.0 { -hit.normal } else { hit.normal };
         at.translation = was + *way * hit.distance + up * 0.08;
         piece.was = at.translation;
-        speed.0 -= up * speed.0.dot(up).min(0.0);
+        let into = speed.0.dot(up).min(0.0);
+        speed.0 -= up * into;
     }
 }
 
