@@ -1,0 +1,54 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "crate-burns-out",
+   "on_foot": true,
+   "pos": [
+    -4,
+    3.6,
+    11
+   ],
+   "target": [
+    -3.9,
+    2.35,
+    13.3
+   ],
+   "hour": 11,
+   "film": 34.0,
+   "a_second": 10,
+   "asks": [
+    [
+     -3.0,
+     {
+      "type": "mend"
+     }
+    ],
+    [
+     -2.9,
+     {
+      "type": "tidy_up"
+     }
+    ],
+    [
+     -2.6,
+     {
+      "type": "bring",
+      "what": "crate"
+     }
+    ]
+   ],
+   "takes": [
+    [
+     0.0,
+     "Laser_Rifle"
+    ]
+   ],
+   "holds": [
+    1.2,
+    1.3
+   ]
+  }
+ ],
+ "as": "spots"
+}
