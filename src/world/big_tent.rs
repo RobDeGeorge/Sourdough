@@ -256,7 +256,7 @@ impl Cloth {
 /// Metres from one pair of poles to the next.
 const BAY: f32 = 3.0;
 /// The flames of the hall's lanterns, from the floor at the middle of its front: `HALL_LAMPS` in painted.wesl are the same.
-const LAMPS: [Vec3; 3] = [Vec3::new(0.0, 2.35, -1.7), Vec3::new(2.5, 2.05, -3.0), Vec3::new(-2.5, 1.95, -6.0)];
+const LAMPS: [Vec3; 4] = [Vec3::new(0.0, 2.35, -1.7), Vec3::new(2.5, 2.05, -3.0), Vec3::new(-2.5, 1.95, -6.0), Vec3::new(0.0, 2.3, -7.6)];
 
 /// What stands in the hall: blender/tent_hall.py makes it, and where it stands is said there too.
 pub(super) const THINGS: &str = "things/tent_hall.glb";
@@ -281,7 +281,7 @@ fn under(at: Vec2) -> f32 {
     FURNITURE.iter().map(|(_, middle, half, _)| {
         let off = (at - *middle).abs() - *half;
         let far = off.max(Vec2::ZERO).length() + off.max_element().min(0.0);
-        0.38 + 0.62 * smooth(-0.12, 0.30, far)
+        0.20 + 0.80 * smooth(-0.06, 0.32, far)
     }).fold(1.0, f32::min)
 }
 
@@ -557,7 +557,7 @@ fn poles() -> Cloth {
     all
 }
 
-/// The lantern that hangs in the hall three times: the camp's own, its flame, and which of its paints is glass.
+/// The lantern that hangs in the hall four times: the camp's own, its flame, and which of its paints is glass.
 pub(super) struct Lantern {
     pub parts: Vec<(Handle<Mesh>, Handle<Painted>)>,
     pub glass: Option<Handle<Painted>>,
@@ -926,7 +926,7 @@ mod tests {
             assert!(at.x.abs() + half.x < HALF - 0.1 && at.y + half.y < BACK - 0.1, "{name} is in the cloth");
             assert!(at.x.abs() - half.x > 0.9, "{name} is in the way");
         }
-        assert!(under(FURNITURE[0].1) < 0.4 && under(Vec2::new(0.0, 4.5)) == 1.0);
+        assert!(under(FURNITURE[0].1) < 0.25 && under(Vec2::new(0.0, 4.5)) == 1.0);
     }
 
     #[test]
