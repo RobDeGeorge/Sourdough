@@ -121,7 +121,7 @@ impl Sledge {
         let reach = CLIMBS + (-self.vel.y * dt * 1.5).max(0.0);
         let throws = (self.vel.with_y(0.0).length() * 0.7 + 1.5).min(THROWS);
         let points = self.springs(dt);
-        let under: [f32; 4] = std::array::from_fn(|k| if under[k] > points[k].y + reach { was[k].min(points[k].y) } else { under[k].min(was[k] + throws * dt) });
+        let under: [f32; 4] = std::array::from_fn(|k| if under[k] > points[k].y + reach { was[k].min(points[k].y) } else { under[k] });
         self.under = Some(under);
         let many = (dt / STEP).ceil().max(1.0);
         let small = dt / many;
@@ -129,7 +129,8 @@ impl Sledge {
         for i in 0..many as usize {
             let along = (i as f32 + 1.0) / many;
             let floor = std::array::from_fn(|k| was[k].lerp(under[k], along));
-            let rises = std::array::from_fn(|k| (under[k] - was[k]) / dt);
+            // The ground itself is where it is, and she never in it; only the speed it gives her has a limit.
+            let rises = std::array::from_fn(|k| ((under[k] - was[k]) / dt).min(throws));
             struck = struck.max(self.small(feel, ride, floor, rises, afloat, small));
         }
         struck
