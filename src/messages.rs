@@ -58,6 +58,9 @@ pub enum ToGame {
     TidyUp,
     /// Everything broken is whole again.
     Mend,
+    /// For the walks: so many shots out of the cannon, one after the other, all ways and with all kinds of powder; whoever
+    /// sits in it goes first, by the fuse. Then it says how they came down.
+    Shots { many: u32 },
     /// All robots shoot, or only one that was struck.
     Robots { fight: bool },
     /// Whatever is so near and can break does: for the walks and for trying it out.
@@ -248,6 +251,8 @@ pub enum ToUi {
     Chart { at: [f32; 2], turn: f32, ship: Option<[f32; 3]> },
     /// How well one is, 1 to 0, and how dark the picture, 0 to 1: whenever it changes.
     Health { left: f32, dark: f32 },
+    /// Something has just hurt whoever plays: how much of all they can have, and from which side, -1 left to 1 right.
+    Hurt { much: f32, side: f32 },
     /// Sent about ten times a second.
     Hud {
         mode: &'static str,
