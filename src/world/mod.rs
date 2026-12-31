@@ -66,6 +66,7 @@ pub mod in_hand;
 pub mod portal;
 mod portal_gun;
 mod rifle;
+pub mod shots;
 pub mod see_through;
 mod indoors;
 mod lab;
@@ -148,10 +149,13 @@ pub mod water;
 mod well;
 mod wind;
 pub mod cave;
+mod cannon;
+mod dangers;
+mod milkshakes;
 pub mod places;
 pub mod wood;
 mod yard;
-mod course;
+pub mod course;
 pub mod worn_lamp;
 
 pub use faces::FEELINGS;
@@ -243,6 +247,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin, glow_worms::GlowWormsPlugin));
         app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, course::CoursePlugin, well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
+        app.add_plugins((cannon::CannonPlugin, dangers::DangersPlugin, milkshakes::MilkshakesPlugin));
+        app.add_plugins(shots::ShotsPlugin);
     }
 }
 
