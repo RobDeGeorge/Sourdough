@@ -783,9 +783,9 @@ mod tests {
 
     #[test]
     fn one_goes_through_what_one_carries_and_then_has_empty_hands() {
-        assert_eq!(next([true, false, true, false, false], None), Some(0));
-        assert_eq!(next([true, false, true, false, false], Some(0)), Some(2));
-        assert_eq!(next([true, false, true, false, false], Some(2)), None);
+        assert_eq!(next([true, false, true, false, false, false], None), Some(0));
+        assert_eq!(next([true, false, true, false, false, false], Some(0)), Some(2));
+        assert_eq!(next([true, false, true, false, false, false], Some(2)), None);
         assert_eq!(next([false; ALL], None), None);
     }
 
