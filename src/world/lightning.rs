@@ -188,7 +188,7 @@ fn strike(
         (Vec3::new(there.x, cloud + 60.0, there.y), Vec3::new(there.x + along.x, cloud + 160.0 * r(7), there.y + along.y))
     };
     // For the sound of a film, which is made afterwards.
-    debug!("lightning {seed} from {:?} to {:?}", (top - eye).to_array(), (foot - eye).to_array());
+    info!("lightning {seed} from {:?} to {:?}", (top - eye).to_array(), (foot - eye).to_array());
     ui.write(ToUi::Thunder { seed, top: (top - eye).to_array(), foot: (foot - eye).to_array() });
     // Half of it a kilometre off; what stays in the clouds reaches the land through them.
     let near = 1.0 / (1.0 + (far / 1000.0).powi(2)) * if down { 1.0 } else { 0.35 };

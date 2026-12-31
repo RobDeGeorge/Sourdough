@@ -1748,6 +1748,42 @@ pub(super) mod tests {
         }
     }
 
+    /// The sound to a film of lightning, which has none of its own. `LIGHTNING=file cargo test lightning_for_a_film -- --ignored`: the file
+    /// holds what the log said of every strike, `[[seed, [top], [foot]], ..]`. Each thunder alone from its flash on, and the storm without it.
+    #[test]
+    #[ignore]
+    fn lightning_for_a_film() {
+        let Ok(file) = std::env::var("LIGHTNING") else { return };
+        let strikes: Vec<(u32, [f32; 3], [f32; 3])> = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        std::fs::create_dir_all("target/ears").unwrap();
+        for n in 0..=strikes.len() {
+            let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 24, RATE as f32), 11);
+            s.nature(Takes { sea: true, wind: true, rain: true, ..Default::default() });
+            s.at(0.0);
+            let quiet = Air { facing: AHEAD, wave_due: f32::INFINITY, ..Default::default() };
+            match n.checked_sub(1).map(|n| strikes[n]) {
+                Some((seed, top, foot)) => {
+                    s.air(quiet);
+                    s.up_at_once();
+                    s.thunder(seed, top, foot);
+                }
+                None => {
+                    s.air(Air { rain: 1.0, sea: 0.5, sea_way: [-1.0, 0.0, 0.0], wind: 0.8, ..quiet });
+                    s.up_at_once();
+                }
+            }
+            let all = s.ctx.start_rendering_sync();
+            let (l, r) = (all.get_channel_data(0), all.get_channel_data(1));
+            println!("LIGHTNING {n}: loudest tenth {:.1} dB, highest {:.2}", l.chunks(RATE / 10).map(level).fold(f32::MIN, f32::max), l.iter().chain(r).fold(0f32, |a, x| a.max(x.abs())));
+            let bytes: Vec<u8> = l.iter().zip(r).flat_map(|(l, r)| [*l, *r]).flat_map(|v| ((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect();
+            let mut file = Vec::new();
+            for part in [&b"RIFF"[..], &(36 + bytes.len() as u32).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &2u16.to_le_bytes(), &(RATE as u32).to_le_bytes(), &(RATE as u32 * 4).to_le_bytes(), &4u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &(bytes.len() as u32).to_le_bytes(), &bytes] {
+                file.extend_from_slice(part);
+            }
+            std::fs::write(format!("target/ears/lightning-{n}.wav"), file).unwrap();
+        }
+    }
+
     /// `cargo test --release what_it_costs -- --ignored --nocapture`: of the 2.67 ms there are for a block of 128.
     #[test]
     #[ignore]
