@@ -410,7 +410,7 @@ mod tests {
         _ = IntoSystem::into_system(hear).initialize(&mut world);
         _ = IntoSystem::into_system(dress).initialize(&mut world);
         _ = IntoSystem::into_system(show).initialize(&mut world);
-        _ = IntoSystem::into_system(breathe).initialize(&mut world);
+        _ = IntoSystem::into_system(fare).initialize(&mut world);
         _ = IntoSystem::into_system(portray).initialize(&mut world);
         _ = IntoSystem::into_system(turn).initialize(&mut world);
     }
