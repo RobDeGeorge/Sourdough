@@ -482,10 +482,18 @@ fn stand(
         (MoveMode::Ride, _) if cabin.climbs => (3, eye, Some(postures::climbs(cabin.frame, &LADDER, eye, high))),
         (MoveMode::Ride, _) => {
             let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(PILOT) } else { eye };
-            let hands = cabin.hands.map(|h| Some(cabin.frame.transform_point(h + Vec3::new(0.0, 0.03, 0.085))));
+            // Over the rim one keeps the hands before one, and reaches for lever and stick on the way down.
+            let hands = [0, 1].map(|i| {
+                let free = eye + cabin.frame.rotation * Vec3::new(side(i) * 0.34, -0.56, -0.32);
+                Some(free.lerp(cabin.frame.transform_point(cabin.hands[i] + Vec3::new(0.0, 0.03, 0.085)), cabin.sits))
+            });
             let mut plan = postures::aboard(cabin.frame, mirrored(IN_SHIP), hands, 0.3, eye);
-            plan.handles = [0, 1].map(|i| Some((cabin.frame.transform_point(cabin.hands[i]), cabin.frame.rotation * cabin.thumbs[i])));
-            (4, eye, Some(plan))
+            if cabin.sits < 1.0 {
+                (8, eye, Some(plan))
+            } else {
+                plan.handles = [0, 1].map(|i| Some((cabin.frame.transform_point(cabin.hands[i]), cabin.frame.rotation * cabin.thumbs[i])));
+                (4, eye, Some(plan))
+            }
         }
         (_, Swim::Yes { .. }) => {
             let ahead = Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z;
