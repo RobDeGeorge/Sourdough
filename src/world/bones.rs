@@ -113,7 +113,7 @@ pub struct Frame {
     face: Option<(Skull, [usize; 20])>,
     /// The lashes, point by point as the page has them: where they are here, and the bones they hang on.
     lashes: Vec<Lash>,
-    /// How much larger the page's eyeballs are in this head, where that was measured: too large, they come through a shut lid.
+    /// How wide an eyeball is in this head, in metres, where that was measured: too wide, it comes through a shut lid.
     ball: Option<f32>,
     /// The middle of each eye in the head. None: it is not one of the page's.
     sees: Option<[Vec3; 2]>,
@@ -214,7 +214,7 @@ impl Frame {
         };
         let (sides, spine_2, neck_2) = ([side(0, "l")?, side(1, "r")?], find("spine_2")?, find("neck_2")?);
         let lifts = said["muscle"].as_f64()? as f32;
-        let ball = said["ball"].as_f64().map(|b| b as f32);
+        let ball = said["eye_wide"].as_f64().map(|b| b as f32);
         let sees = point(&said["sees"][0]).zip(point(&said["sees"][1])).map(|(l, r)| [l, r]);
         let face = (|| {
             let of = &said["face"];
@@ -427,7 +427,7 @@ impl Bare {
             if let Some(VertexAttributeValues::Float32x3(points)) = piece.mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
                 // Each ball in its own socket, if the head says how large they are.
                 let (from, to, size) = match self.frame.ball {
-                    Some(ball) if which < 2 => ([l, r][which], sees[which], ball),
+                    Some(wide) if which < 2 => ([l, r][which], sees[which], wide / width(points).max(0.01)),
                     _ => ((l + r) * 0.5, (sees[0] + sees[1]) * 0.5, size),
                 };
                 points.iter_mut().for_each(|p| *p = ((Vec3::from(*p) - from) * size + to).to_array());
@@ -447,6 +447,9 @@ impl Bare {
                 piece.mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, lashes.iter().map(|l| l.at).collect::<Vec<_>>());
                 piece.mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(lashes.iter().map(|l| l.bones).collect()));
                 piece.mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, lashes.iter().map(|l| l.much).collect::<Vec<_>>());
+                if self.frame.ball.is_some() {
+                    piece.mesh = single(lashes, piece.mesh.asset_usage);
+                }
             }
             which += usize::from(piece.fine);
             all.push(piece);
@@ -455,10 +458,52 @@ impl Bare {
     }
 }
 
+/// Lashes one by one, thin and running out to nothing. The page has them as one closed strip: over a shut eye that was a black bar.
+fn single(rows: &[Lash], usage: bevy::asset::RenderAssetUsages) -> Mesh {
+    const ROW: usize = 3;
+    const EACH: usize = 2;
+    let eye = rows.len() / 2;
+    let (mut at, mut bones, mut much, mut corners) = (vec![], vec![], vec![], vec![]);
+    for (side, rows) in rows.chunks_exact(eye).enumerate() {
+        for i in 0..(eye / ROW - 1) * EACH {
+            let any = |k: f32| ((i + side * 97) as f32 * k).sin() * 0.5;
+            let t = (i % EACH) as f32 / EACH as f32 + 0.25 + any(12.9898) * 0.3;
+            let from = i / EACH * ROW;
+            let on = |k: usize| (&rows[from + k], &rows[from + ROW + k]);
+            let place = |k: usize| on(k).0.at.lerp(on(k).1.at, t);
+            let along = (on(0).1.at - on(0).0.at).normalize_or(Vec3::X);
+            let (root, long) = (place(0), 0.85 + any(78.233) * 0.3);
+            let first = at.len() as u16;
+            for (k, half) in [(0, -0.00011), (0, 0.00011), (1, -0.00007), (1, 0.00007), (2, 0.0)] {
+                // Their ends lean a little this way and that.
+                let lean = along * any(37.719) * 0.0006 * k as f32;
+                at.push((root + (place(k) - root) * long + lean + along * half).to_array());
+                bones.push(on(k).0.bones);
+                much.push(std::array::from_fn::<f32, 4, _>(|n| on(k).0.much[n] + (on(k).1.much[n] - on(k).0.much[n]) * t));
+            }
+            corners.extend([0, 1, 2, 2, 1, 3, 2, 3, 4].map(|c| first + c));
+        }
+    }
+    let n = at.len();
+    Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, usage)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.5, -0.866]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.050, 0.030, 0.021, 1.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(bones))
+        .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, much)
+        .with_inserted_indices(bevy::mesh::Indices::U16(corners))
+}
+
 /// On which lid a lash grows, by where it is: above the middle of its eye, or below.
 fn lid_of(at: Vec3, sees: [Vec3; 2]) -> usize {
     let eye = usize::from(at.distance_squared(sees[1]) < at.distance_squared(sees[0]));
     if at.y >= sees[eye].y { LIDS[eye] } else { LOWS[eye] }
+}
+
+/// How wide something is, from left to right.
+fn width(points: &[[f32; 3]]) -> f32 {
+    let (low, high) = points.iter().fold((f32::MAX, f32::MIN), |(low, high), p| (low.min(p[0]), high.max(p[0])));
+    high - low
 }
 
 /// The middle of what a piece takes up.
@@ -690,6 +735,100 @@ pub mod tests {
                     let off = Vec3::new(102.6, 5.4, 92.4);
                     let at = (0..4).map(|k| (now[l.bones[k] as usize].to_matrix().mul_mat4(&binds[l.bones[k] as usize]).transform_point3(l.at) + off) * l.much[k]).sum::<Vec3>() - off;
                     assert!((at - l.at).length() < 0.05, "{who}, {feels:?}: lash {i} is made at {} and comes to {at}; on {:?} by {:?}", l.at, l.bones.map(|b| &frame.names[b as usize]), l.much);
+                }
+            }
+        }
+    }
+
+    /// The numbers of one part of a file: `what` of the first piece of the mesh or, with `paint`, of the one that wears it.
+    fn read_from(file: &str, mesh: usize, paint: Option<&str>, what: &str) -> Vec<[f32; 4]> {
+        let glb = std::fs::read(format!("assets/things/people/{file}.glb")).unwrap();
+        let long = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let (told, all): (serde_json::Value, _) = (serde_json::from_slice(&glb[20..20 + long]).unwrap(), &glb[28 + long..]);
+        let pieces = told["meshes"][mesh]["primitives"].as_array().unwrap();
+        let piece = pieces.iter().find(|p| paint.is_none_or(|n| told["materials"][p["material"].as_u64().unwrap() as usize]["name"] == n)).unwrap();
+        let of = &told["accessors"][if what == "indices" { &piece[what] } else { &piece["attributes"][what] }.as_u64().unwrap() as usize];
+        let view = &told["bufferViews"][of["bufferView"].as_u64().unwrap() as usize];
+        let wide = match of["type"].as_str().unwrap() { "SCALAR" => 1, "VEC3" => 3, _ => 4 };
+        let kind = of["componentType"].as_u64().unwrap();
+        let each = match kind { 5121 => 1, 5123 => 2, _ => 4 };
+        let begins = (view["byteOffset"].as_u64().unwrap_or(0) + of["byteOffset"].as_u64().unwrap_or(0)) as usize;
+        let step = view["byteStride"].as_u64().map_or(each * wide, |s| s as usize);
+        let number = |at: usize| match kind {
+            5121 => all[at] as f32,
+            5123 => u16::from_le_bytes(all[at..at + 2].try_into().unwrap()) as f32,
+            5125 => u32::from_le_bytes(all[at..at + 4].try_into().unwrap()) as f32,
+            _ => f32::from_le_bytes(all[at..at + 4].try_into().unwrap()),
+        };
+        (0..of["count"].as_u64().unwrap() as usize).map(|i| std::array::from_fn(|k| if k < wide { number(begins + i * step + k * each) } else { 0.0 })).collect()
+    }
+
+    /// How far a line from `from` along `on` runs to a triangle, if it meets it.
+    fn meets(from: Vec3, on: Vec3, [a, b, c]: [Vec3; 3]) -> Option<f32> {
+        let (u, v) = (b - a, c - a);
+        let p = on.cross(v);
+        let whole = u.dot(p);
+        if whole.abs() < 1e-14 {
+            return None;
+        }
+        let t = from - a;
+        let (x, q) = (t.dot(p) / whole, t.cross(u));
+        let (y, far) = (on.dot(q) / whole, v.dot(q) / whole);
+        (x >= -1e-4 && y >= -1e-4 && x + y <= 1.0002 && far > 0.0).then_some(far)
+    }
+
+    /// Lid against eyeball as the game puts them together, whatever size the page has made its heads: the skin lies over the iris and
+    /// its bulge wherever it covers them, half shut, nearly shut and shut, and shut it covers them all.
+    #[test]
+    fn no_iris_comes_through_a_shut_lid() {
+        let shapes = crate::world::faces::Shapes::read().unwrap();
+        for (whose, larger) in (0..3).filter(|w| ANEW[*w].is_some()).flat_map(|w| [(w, 1.0), (w, 1.055)]) {
+            let (file, said, _) = whom(whose, true);
+            let who = WHOSE[whose].0;
+            let page = |mesh: usize| {
+                let points: Vec<[f32; 3]> = read_from(&format!("page/{who}"), mesh, None, "POSITION").iter().map(|p| [p[0] * larger, p[1] * larger, p[2] * larger]).collect();
+                let n = points.len();
+                let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default())
+                    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
+                    .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(vec![[0; 4]; n]))
+                    .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, vec![[1.0, 0.0, 0.0, 0.0]; n]);
+                Piece { hand: None, mesh, paint: default(), skin: false, head: true, fine: true }
+            };
+            let figure = Figure { head: who.into(), pieces: vec![page(1), page(2), page(3)], joints: like(), eyes: Vec3::ZERO, hand: None };
+            let bare = Bare::bones_only(whose, Frame::new(said, &like()).unwrap());
+            let (worn, frame) = (bare.worn(&figure, 0), &bare.frame);
+            assert_eq!(worn.len(), 3, "{who}");
+            assert!(worn[2].mesh.count_vertices() == 2 * 39 * 2 * 5, "{who}: lashes one by one");
+            let skin = |what| read_from(file, 0, Some("Skin"), what);
+            let (points, bones, much, corners) = (skin("POSITION"), skin("JOINTS_0"), skin("WEIGHTS_0"), skin("indices"));
+            let (binds, skull) = (frame.binds(), frame.skull().unwrap());
+            for shut in [0.5, 0.8, 1.0] {
+                let mut face = crate::world::faces::Face::new(1);
+                face.whose = whose;
+                face.shut_by(shut);
+                let now = frame.carry(&still(frame.places), Default::default(), Some(&face.bones(&shapes, skull)));
+                let go = |at: Vec3, on: &[f32; 4], much: &[f32; 4]| (0..4).map(|k| now[on[k] as usize].to_matrix().mul_mat4(&binds[on[k] as usize]).transform_point3(at) * much[k]).sum::<Vec3>();
+                let moved: Vec<Vec3> = (0..points.len()).map(|i| go(Vec3::from_slice(&points[i]), &bones[i], &much[i])).collect();
+                for side in 0..2 {
+                    let mesh = &worn[side].mesh;
+                    let ball = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+                    assert!((width(ball) - frame.ball.unwrap()).abs() < 1e-5, "{who}: the ball is {} wide", width(ball));
+                    let Some(VertexAttributeValues::Uint16x4(on)) = mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX) else { panic!() };
+                    let turns = skull.middle[EYES[side]];
+                    let near: Vec<[Vec3; 3]> = corners.chunks_exact(3).map(|t| [0, 1, 2].map(|k| moved[t[k][0] as usize])).filter(|t| t[0].distance(turns) < 0.030).collect();
+                    let (mut through, mut bare) = (vec![], 0);
+                    for p in ball.iter().map(|p| Vec3::from(*p)).filter(|p| p.z < turns.z && (*p - turns).xy().length() < 0.006) {
+                        let at = go(p, &on[0].map(f32::from), &[1.0, 0.0, 0.0, 0.0]);
+                        let (far, way) = ((at - turns).length(), (at - turns).normalize());
+                        match near.iter().filter_map(|t| meets(turns, way, *t)).filter(|f| *f < 0.024).reduce(f32::max) {
+                            // The rim of a half shut lid is a corner, not a face: there a tenth of a millimetre is nothing.
+                            Some(lid) if lid + 0.00015 < far => through.push((far - lid) * 1000.0),
+                            None => bare += 1,
+                            _ => {}
+                        }
+                    }
+                    assert!(through.is_empty(), "{who}, eye {side}, {shut} shut: {} places come through, by up to {} mm", through.len(), through.iter().copied().fold(0.0, f32::max));
+                    assert!(shut < 1.0 || bare == 0, "{who}, eye {side}: {bare} places are bare though it is shut");
                 }
             }
         }
