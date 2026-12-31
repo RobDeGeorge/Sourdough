@@ -1,0 +1,117 @@
+{
+  "name": "A gust leaves the hand",
+  "about": "A deep breath thrown out, wide, with leaves in it.",
+  "tags": [
+    "spell"
+  ],
+  "inputs": [
+    {
+      "name": "force",
+      "at": 0.6,
+      "about": "how full it was"
+    }
+  ],
+  "knobs": {
+    "level": -7,
+    "hold": 1.5,
+    "vary_pitch": 1.5,
+    "vary_level": 1,
+    "vary_time": 0.12,
+    "room.level": 0,
+    "out.low_cut": 30,
+    "lfo1.rate": 9,
+    "lfo1.shape": "wander",
+    "1.kind": "noise",
+    "1.level": 2,
+    "1.color": 0.3,
+    "1.spread": 0.9,
+    "1.attack": 0.045,
+    "1.stay": 0.06,
+    "1.decay": 0.75,
+    "1.filter": "band",
+    "1.cutoff": 280,
+    "1.cutoff_bend": 1.5,
+    "1.cutoff_time": 0.18,
+    "1.q": 0.7,
+    "1.drive": 0.3,
+    "2.kind": "noise",
+    "2.level": 1,
+    "2.color": 0.12,
+    "2.spread": 0.5,
+    "2.attack": 0.018,
+    "2.stay": 0.04,
+    "2.decay": 0.6,
+    "2.filter": "low",
+    "2.cutoff": 170,
+    "2.q": 1.0,
+    "2.drive": 0.4,
+    "3.kind": "tone",
+    "3.level": -4,
+    "3.shape": 0.4,
+    "3.pitch": 84,
+    "3.bend": -9,
+    "3.bend_time": 0.3,
+    "3.attack": 0.012,
+    "3.decay": 0.4,
+    "4.kind": "noise",
+    "4.level": 2,
+    "4.color": 0.7,
+    "4.spread": 1,
+    "4.delay": 0.06,
+    "4.attack": 0.14,
+    "4.decay": 1.9,
+    "4.filter": "band",
+    "4.cutoff": 1500,
+    "4.cutoff_bend": -1.1,
+    "4.cutoff_time": 0.9,
+    "4.q": 1.6,
+    "5.kind": "sparks",
+    "5.level": -1,
+    "5.pitch": 2800,
+    "5.scatter": 12,
+    "5.color": 0.95,
+    "5.rate": 60,
+    "5.spark": 0.008,
+    "5.spread": 1,
+    "5.delay": 0.12,
+    "5.attack": 0.15,
+    "5.decay": 1.6
+  },
+  "routes": [
+    {
+      "from": "lfo1",
+      "to": "1.level",
+      "by": 0.07
+    },
+    {
+      "from": "lfo1",
+      "to": "4.cutoff",
+      "by": 0.05
+    },
+    {
+      "from": "chance",
+      "to": "1.cutoff",
+      "by": 0.03
+    },
+    {
+      "from": "force",
+      "to": "2.level",
+      "by": 0.07
+    },
+    {
+      "from": "force",
+      "to": "1.level",
+      "by": 0.05
+    },
+    {
+      "from": "force",
+      "to": "3.level",
+      "by": 0.07
+    },
+    {
+      "from": "force",
+      "to": "1.decay",
+      "by": 0.05
+    }
+  ]
+}
