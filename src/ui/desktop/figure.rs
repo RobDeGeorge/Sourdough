@@ -131,9 +131,9 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
 
 /// The same for the heads made anew, made on them: brows, that everybody has, a short cut and a short beard. What is not here they take from `PAINTED`.
 const OWN_HAIR: [(&str, &str, &str, &str, f32); 3] = [
-    ("brows", "Brows", "own-brows", "own-hairs", 1.15),
-    ("crop", "Hair", "own-crop", "own-hairs", 1.4),
-    ("short", "Beard", "own-beard", "own-hairs", 1.4),
+    ("brows", "Brows", "own-brows", "own-hairs", 1.0),
+    ("crop", "Hair", "own-crop", "own-hairs", 1.0),
+    ("short", "Beard", "own-beard", "own-hairs", 1.0),
 ];
 
 /// Their locks are painted half as light as the dye, dark at the root: so much lighter are they drawn, or the hair would not be the colour chosen.
