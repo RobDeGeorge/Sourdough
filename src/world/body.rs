@@ -19,7 +19,7 @@ use super::bones::{Bare, Hold, drawn};
 use super::contact::Soles;
 use super::faces::{FEELINGS, Face, Shapes, babble};
 use super::cave::Hollow;
-use super::gait::{Gait, LEGS, Moment};
+use super::gait::{Gait, LEGS, Moment, side};
 use super::gloves::{Wears, Wrists};
 use super::lights::{OTHERS, OWN_EYE, SHADOW_ONLY};
 use super::painted::{Painted, dressed};
