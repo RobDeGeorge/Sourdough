@@ -49,14 +49,14 @@ const UNDER: usize = GROUND + 1;
 const DIVING: f32 = 14.0;
 const CATCHES: f64 = 0.9;
 /// Switches (note 112) and the menu (note 113): by the ear, at no place in the world. They follow what is heard of her under water.
-const SMALL: [&str; 8] = ["lamp_click", "relay_click", "lantern_wheel", "ui_tick", "ui_key", "ui_slide", "ui_no", "ui_breath"];
+const SMALL: [&str; 9] = ["lamp_click", "relay_click", "lantern_wheel", "ui_tick", "ui_key", "ui_slide", "ui_no", "ui_breath", "heart"];
 /// The least time from one tick of the menu to the next, and from one notch of a slider; so long after the last it is at its full strength.
 const TICKS: f64 = 1.0 / 12.0;
 const NOTCHES: f64 = 1.0 / 25.0;
 const RESTED: f64 = 0.35;
 /// As fast as she gets with it, in metres a second.
 const FASTEST: f32 = 61.0;
-pub(super) const GUNS: [(&str, f32, f32); 32] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4), ("tree_crack", 45.0, 1.0), ("tree_falls", 28.0, 3.0), ("tree_lands", 45.0, 3.0), ("hold_sword", 4.0, 0.3), ("hold_axe", 4.0, 0.3), ("hold_hammer", 4.0, 0.3), ("hold_portal", 4.0, 0.3), ("hold_rifle", 4.0, 0.3), ("hold_lantern", 4.0, 0.3), ("hold_crate", 4.0, 0.3), ("hull_struck", 14.0, 0.5), ("wreck_lands", 40.0, 1.5), ("break_chair", 14.0, 0.4)];
+pub(super) const GUNS: [(&str, f32, f32); 42] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4), ("tree_crack", 45.0, 1.0), ("tree_falls", 28.0, 3.0), ("tree_lands", 45.0, 3.0), ("hold_sword", 4.0, 0.3), ("hold_axe", 4.0, 0.3), ("hold_hammer", 4.0, 0.3), ("hold_portal", 4.0, 0.3), ("hold_rifle", 4.0, 0.3), ("hold_lantern", 4.0, 0.3), ("hold_crate", 4.0, 0.3), ("hull_struck", 14.0, 0.5), ("wreck_lands", 40.0, 1.5), ("break_chair", 14.0, 0.4), ("slurp", 5.0, 0.2), ("robot_charge", 16.0, 0.3), ("bolt_passes", 6.0, 0.3), ("crack_barrel", 16.0, 0.6), ("crack_crate", 16.0, 0.5), ("crack_bucket", 13.0, 0.35), ("crack_float", 13.0, 0.3), ("crack_bottle", 11.0, 0.2), ("crack_ware", 11.0, 0.2), ("crack_chair", 14.0, 0.4)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
 static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: &["heat"], voices: 4, level: 0.7, ship: false, lean: false, costs: 2.6, matters: 3.0 },
@@ -104,6 +104,18 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/hull_struck.json"), turns: &["force"], voices: 2, level: 0.5, ship: false, lean: false, costs: 1.5, matters: 4.5 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/wreck_lands.json"), turns: &["force", "size"], voices: 3, level: 0.8, ship: false, lean: false, costs: 2.0, matters: 5.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/break_chair.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 1.5, matters: 5.0 },
+    // A drink through a straw, told whether it is to the bottom (note 143). A robot's pistol fills, 0.4 s; and its bolt goes by, told how close.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/slurp.json"), turns: &["empty"], voices: 2, level: 0.45, ship: false, lean: false, costs: 1.5, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/robot_charge.json"), turns: &[], voices: 3, level: 0.5, ship: false, lean: false, costs: 2.2, matters: 6.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/bolt_passes.json"), turns: &["near"], voices: 3, level: 0.6, ship: false, lean: false, costs: 1.6, matters: 6.0 },
+    // The breaking without what falls down: `shards_land`.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/crack_barrel.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 3.7, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/crack_crate.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 2.3, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/crack_bucket.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 3.7, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/crack_float.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 2.2, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/crack_bottle.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 2.1, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/crack_ware.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 1.2, matters: 3.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/crack_chair.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 1.5, matters: 5.0 },
     // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 19.7, matters: 6.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 7.1, matters: 6.0 },
@@ -116,6 +128,8 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/ui_slide.json"), turns: &["value"], voices: 3, level: 0.6, ship: false, lean: false, costs: 1.3, matters: 10.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/ui_no.json"), turns: &[], voices: 2, level: 0.9, ship: false, lean: false, costs: 1.3, matters: 10.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/ui_breath.json"), turns: &["shut"], voices: 2, level: 0.7, ship: false, lean: false, costs: 1.3, matters: 10.0 },
+    // One's own, when little life is left.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/heart.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false, costs: 1.0, matters: 9.0 },
 ];
 /// How far they carry, in metres: at so many a fifth is left.
 const IRON: f32 = 45.0;
@@ -533,9 +547,10 @@ impl Bench {
     pub fn strikes(&mut self, engine: &mut Control, what: &str, turn: f32, times: f32) -> bool {
         let Some(n) = SMALL.iter().position(|s| *s == what).map(|i| UNDER + 1 + i) else { return false };
         if times.is_finite() && times > 0.0 {
+            // Not every one has something to turn.
             self.told[n].turns[0].set(if turn.is_finite() { turn.clamp(0.0, 1.0) } else { 0.0 });
             // The menu is nowhere in the world, so no water is over it.
-            engine.place(self.ids[n], Place::everywhere().aside(what.starts_with("ui_")).volume(loud(ALL[n].level * times)));
+            engine.place(self.ids[n], Place::everywhere().aside(what.starts_with("ui_") || what == "heart").volume(loud(ALL[n].level * times)));
             // It has to be there before it sounds.
             engine.update();
             self.told[n].struck.fetch_add(1, Release);
@@ -1121,6 +1136,18 @@ pub(super) mod tests {
         }
     }
 
+    #[test]
+    fn a_heart_beats_twice_and_low() {
+        let [l, _] = heard(2.0, |t, b| if t == 0.1 { assert!(b.bench.strikes(&mut b.engine, "heart", 0.0, 1.0)) });
+        let part = |from: f32, to: f32| level(&l[(from * RATE as f32) as usize..(to * RATE as f32) as usize]);
+        let (one, between, two) = (part(0.10, 0.20), part(0.31, 0.36), part(0.38, 0.48));
+        let crossings = l[RATE / 10..RATE / 5].windows(2).filter(|w| w[0] * w[1] < 0.0).count();
+        println!("heart {one:.1}, between {between:.1}, {two:.1} dB, some {} Hz", crossings * 5);
+        assert!(one > between + 6.0 && two > between + 6.0 && one > two, "two thumps");
+        assert!(crossings * 5 < 160, "dull: {} Hz", crossings * 5);
+        assert!((-45.0..-14.0).contains(&one) && part(1.5, 2.0) < -75.0);
+    }
+
     /// Fifty lines in half a second are few ticks; and what is no number is no trouble.
     #[test]
     fn a_sweep_over_the_menu_does_not_rattle() {
@@ -1405,6 +1432,33 @@ pub(super) mod tests {
             b.swing(f32::NAN, f32::NAN, f32::NAN);
             b.ship(&Engine { power: 0.5, burn: f32::NAN, speed: f32::NAN, near: f32::NAN, way: [f32::NAN; 3], ..Default::default() }, f32::NAN);
         });
+    }
+
+    #[test]
+    fn a_drink_a_charge_and_a_bolt_that_passes() {
+        for (what, least, most) in [("slurp", 0.9, 1.7), ("robot_charge", 0.3, 0.6), ("bolt_passes", 0.12, 0.5)] {
+            let [l, r] = heard(2.5, |t, desk| {
+                if (t - 0.2).abs() < 0.004 {
+                    assert!(desk.happens(what, 1.0, [0.0, 0.0, -1.0], t as f64));
+                }
+            });
+            let parts: Vec<f32> = l.chunks(RATE / 100).zip(r.chunks(RATE / 100)).map(|(l, r)| level(l).max(level(r))).collect();
+            let top = parts.iter().copied().fold(f32::MIN, f32::max);
+            let loud: Vec<usize> = (0..parts.len()).filter(|n| parts[*n] > top - 20.0).collect();
+            let long = (loud[loud.len() - 1] - loud[0]) as f32 / 100.0;
+            // How often it goes through nought says how high it is.
+            let high = |n: usize| l[n * RATE / 100..(n + 6) * RATE / 100].windows(2).filter(|w| w[0] * w[1] < 0.0).count() as f32 / 0.12;
+            let (first, last) = (high(loud[0]), high(loud[loud.len() - 1].saturating_sub(6)));
+            let peak = l.iter().chain(&r).fold(0f32, |a, v| a.max(v.abs()));
+            println!("{what}: {long:.2} s, loudest {top:.1} dB, peak {peak:.2}, about {first:.0} Hz at first, {last:.0} at last");
+            assert!((least..=most).contains(&long), "{what} lasts {long} s");
+            assert!((-45.0..-10.0).contains(&top) && peak < 0.95, "{what}: {top} dB, peak {peak}");
+            match what {
+                "robot_charge" => assert!(last > first * 1.3, "it climbs: {first} to {last}"),
+                "bolt_passes" => assert!(last < first, "it falls as it is past: {first} to {last}"),
+                _ => {}
+            }
+        }
     }
 
     /// Note 124: the menu as the whole game plays it, volume, hush and limit, over the rain and the surf at the dock.
@@ -1699,6 +1753,42 @@ pub(super) mod tests {
                 file.extend_from_slice(part);
             }
             std::fs::write(format!("target/ears/{name}.wav"), file).unwrap();
+        }
+    }
+
+    /// The sound to a film of lightning, which has none of its own. `LIGHTNING=file cargo test lightning_for_a_film -- --ignored`: the file
+    /// holds what the log said of every strike, `[[seed, [top], [foot]], ..]`. Each thunder alone from its flash on, and the storm without it.
+    #[test]
+    #[ignore]
+    fn lightning_for_a_film() {
+        let Ok(file) = std::env::var("LIGHTNING") else { return };
+        let strikes: Vec<(u32, [f32; 3], [f32; 3])> = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        std::fs::create_dir_all("target/ears").unwrap();
+        for n in 0..=strikes.len() {
+            let mut s = Synth::new(OfflineAudioContext::new(2, RATE * 24, RATE as f32), 11);
+            s.nature(Takes { sea: true, wind: true, rain: true, ..Default::default() });
+            s.at(0.0);
+            let quiet = Air { facing: AHEAD, wave_due: f32::INFINITY, ..Default::default() };
+            match n.checked_sub(1).map(|n| strikes[n]) {
+                Some((seed, top, foot)) => {
+                    s.air(quiet);
+                    s.up_at_once();
+                    s.thunder(seed, top, foot);
+                }
+                None => {
+                    s.air(Air { rain: 1.0, sea: 0.5, sea_way: [-1.0, 0.0, 0.0], wind: 0.8, ..quiet });
+                    s.up_at_once();
+                }
+            }
+            let all = s.ctx.start_rendering_sync();
+            let (l, r) = (all.get_channel_data(0), all.get_channel_data(1));
+            println!("LIGHTNING {n}: loudest tenth {:.1} dB, highest {:.2}", l.chunks(RATE / 10).map(level).fold(f32::MIN, f32::max), l.iter().chain(r).fold(0f32, |a, x| a.max(x.abs())));
+            let bytes: Vec<u8> = l.iter().zip(r).flat_map(|(l, r)| [*l, *r]).flat_map(|v| ((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect();
+            let mut file = Vec::new();
+            for part in [&b"RIFF"[..], &(36 + bytes.len() as u32).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &2u16.to_le_bytes(), &(RATE as u32).to_le_bytes(), &(RATE as u32 * 4).to_le_bytes(), &4u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &(bytes.len() as u32).to_le_bytes(), &bytes] {
+                file.extend_from_slice(part);
+            }
+            std::fs::write(format!("target/ears/lightning-{n}.wav"), file).unwrap();
         }
     }
 
