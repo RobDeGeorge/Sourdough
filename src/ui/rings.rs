@@ -103,7 +103,7 @@ impl Guest for Thing {
             let hard = get(&self.told.blow).min(1.0);
             // A hard blow is a short one: brighter, not only louder. Sand is soft.
             let long = (self.stuff.soft() * (1.6 - 0.9 * hard) * (1.0 + 5.0 * get(&self.told.deaf).min(1.0)) * self.rate).max(2.0);
-            self.push = (long, long, (0.25 * hard + 0.75 * hard * hard) * self.stuff.strong());
+            self.push = (long, long, 0.5 * (0.25 * hard + 0.75 * hard * hard) * self.stuff.strong());
         }
         let want = self.wanted();
         let (slips, rolls, deaf) = (get(&self.told.slips), get(&self.told.rolls), get(&self.told.deaf).min(1.0));
@@ -137,7 +137,7 @@ impl Guest for Thing {
                 // A stave comes down, and the next.
                 let bump = (1.0 - self.turned).powi(6);
                 let rumbles = n[3] / low.sqrt() * (0.35 + 1.3 * bump);
-                rubs = 0.05 * scrapes * self.rub[0] + 0.05 * rumbles * self.rub[1];
+                rubs = 0.05 * scrapes * self.rub[0] + 0.035 * rumbles * self.rub[1];
                 // Some of it is the ground's own.
                 air = 0.03 * scrapes * self.rub[0] + 0.03 * rumbles * self.rub[1];
             }

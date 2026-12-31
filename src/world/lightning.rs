@@ -96,6 +96,7 @@ impl Plugin for LightningPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Storm>()
             .add_systems(Update, (asks, strike, glare.after(Heavens)).chain().run_if(in_state(AppState::Playing)).run_if(resource_exists::<Now>).run_if(resource_exists::<CurrentArea>))
+            .add_systems(PostUpdate, on_the_sea.run_if(resource_exists::<Now>))
             .add_systems(PostUpdate, bolt_fades.before(SimulationLightSystems::UpdateDirectionalLightCascades))
             .add_systems(OnExit(AppState::Playing), |mut storm: ResMut<Storm>, mut flash: ResMut<Flash>| (storm.now, storm.lit, flash.strength) = (None, false, 0.0));
     }
@@ -258,6 +259,22 @@ fn glare(now: Res<Now>, mut storm: ResMut<Storm>, mut flash: ResMut<Flash>, eye:
         if much > now.lux {
             let way = (shines - eye.translation).normalize_or(Vec3::Y);
             *at = Transform::from_translation(way.with_y(way.y.max(0.12)).normalize() * 70.0).looking_at(Vec3::ZERO, Vec3::Y);
+        }
+    }
+}
+
+/// The sea mirrors the bright clouds, and glitters under the bolt.
+fn on_the_sea(now: Res<Now>, storm: Res<Storm>, eye: Query<&Transform, With<PlayerCamera>>, mut seas: ResMut<Assets<super::water::OceanMaterial>>, mut was: Local<bool>) {
+    let it = storm.now.as_ref().map(|it| (it.shines, it.bright(storm.soft))).filter(|it| it.1 > 0.0);
+    if it.is_none() && !*was {
+        return;
+    }
+    *was = it.is_some();
+    let Ok(eye) = eye.single() else { return };
+    for (_, sea) in seas.iter_mut() {
+        match it {
+            Some((shines, bright)) => sea.set_flash((shines - eye.translation).normalize_or(Vec3::Y), bright),
+            None => sea.set_other(now.other),
         }
     }
 }
