@@ -55,7 +55,8 @@ impl Bearing {
     /// Which way the chest looks of somebody whose head looks to `yaw`.
     pub fn chest(&mut self, yaw: f32, dt: f32) -> f32 {
         let mut chest = self.chest.unwrap_or(yaw);
-        follow(&mut chest, &mut self.chest_turns, wrap(yaw - chest), CHEST, dt);
+        let rest = wrap(yaw - chest);
+        follow(&mut chest, &mut self.chest_turns, rest, CHEST, dt);
         chest = yaw - wrap(yaw - chest).clamp(-BEHIND, BEHIND);
         self.chest = Some(chest);
         chest
@@ -89,7 +90,8 @@ mod tests {
             let (want, mut fastest, mut begun, mut half) = (Vec2::new(1.2, -0.3), 0.0f32, 0.0, [None, None]);
             for i in 0..(4.0 * rate) as usize {
                 let was = look.x;
-                b.looks(&mut look, want - look, 6.5, dt);
+                let rest = want - look;
+                b.looks(&mut look, rest, 6.5, dt);
                 let chest = b.chest(look.x, dt);
                 let speed = (look.x - was) / dt;
                 if i == 0 {
@@ -114,7 +116,10 @@ mod tests {
     #[test]
     fn a_small_glance_is_for_the_eyes_alone() {
         let (mut b, mut look) = (Bearing::of(1, false), Vec2::ZERO);
-        (0..120).for_each(|_| b.looks(&mut look, Vec2::new(0.08, -0.05) - look, 6.5, 1.0 / 60.0));
+        (0..120).for_each(|_| {
+            let rest = Vec2::new(0.08, -0.05) - look;
+            b.looks(&mut look, rest, 6.5, 1.0 / 60.0);
+        });
         assert_eq!(look, Vec2::ZERO);
     }
 

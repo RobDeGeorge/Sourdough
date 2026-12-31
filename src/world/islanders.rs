@@ -660,7 +660,8 @@ mod tests {
         for i in 0..(seconds / dt) as usize {
             let clock = i as f32 * dt;
             let want = idles(does, clock);
-            bearing.looks(&mut look, want - look, 3.4, dt);
+            let rest = want - look;
+            bearing.looks(&mut look, rest, 3.4, dt);
             (gait.chest, gait.air_in) = (Some(bearing.chest(look.x, dt)), Some(bearing.breathes(dt)));
             let pose = posed(&bare, does, &mut gait, look, dt);
             let hold = if let Does::Warms(_) = does { CUPPED } else { Hold { bound: 1.0, grip: 0.55, ..default() } };
