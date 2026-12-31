@@ -179,6 +179,35 @@ fn flakes_together(half_way: vec3<f32>, dist: f32, up: f32, place: vec2<f32>, t:
     return 2.8 * 0.0034 / (0.0034 + uneven) * exp(-dot(steep, steep) / (2.0 * (uneven + 0.0045))) * bands;
 }
 
+/// The ship's lamp shining down into the water: a shaft of green, slanting on from the patch on top and lost some way down.
+fn lamp_going_down(p: vec3<f32>, V: vec3<f32>, depth: f32) -> vec3<f32> {
+    let way = ocean.beam_way.xyz;
+    let high = ocean.beam.y - p.y;
+    if way.y > -0.08 || high < 0.5 || depth < 0.5 { return vec3<f32>(0.0); }
+    let far = high / -way.y;
+    let lands = ocean.beam.xz + way.xz * far;
+    let wide = far * sqrt(max(1.0 - ocean.beam_way.w * ocean.beam_way.w, 0.0));
+    if far > ocean.beam_color.w || distance(lands, p.xz) > wide / -way.y + 14.0 { return vec3<f32>(0.0); }
+    let look = refract(-V, vec3<f32>(0.0, 1.0, 0.0), 0.75);
+    let down = refract(way, vec3<f32>(0.0, 1.0, 0.0), 0.75);
+    let long = min(depth, 14.0) / max(-look.y, 0.2);
+    var sum = 0.0;
+    for (var i = 0; i < 6; i++) {
+        // Closer together near the top, where it is bright.
+        let part = (f32(i) + 0.5) / 6.0;
+        let on = long * part * part;
+        let sunk = -look.y * on;
+        // Where the light that is here came in.
+        let along = sunk / max(-down.y, 0.2);
+        let came = p.xz + look.xz * on - down.xz * along;
+        let to = vec3<f32>(came.x, p.y, came.y) - ocean.beam.xyz;
+        let inside = clamp((dot(normalize(to), way) - ocean.beam_way.w) / max(1.0 - ocean.beam_way.w, 0.0001), 0.0, 1.0);
+        sum += inside * inside * exp(-0.16 * (on + along)) * long * part / 3.0;
+    }
+    let strong = min(ocean.beam.w / max(far * far, 60.0), 3.0);
+    return ocean.beam_color.rgb * (ocean.shallow.rgb * 0.9 + vec3<f32>(0.0, 0.03, 0.025)) * sum * strong * 0.10;
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0) vec4<f32> {
     // Both sides are drawn, for the eye under water; from above the backs of the waves are not wanted.
@@ -359,6 +388,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) above: bool) -> @location(0
             let pale = mix(body, vec3<f32>(dot(body, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.75);
             color += lamp * (pale * (0.10 + 1.7 * turned) + 0.9 * glint * (1.0 - smoothstep(80.0, 260.0, dist)));
         }
+        color += lamp_going_down(p, V, depth);
     }
 
     // Foam: thin lines that run in, tear into lace and are gone, then the

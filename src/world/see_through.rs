@@ -78,7 +78,7 @@ pub struct SeeThroughPlugin;
 
 impl Plugin for SeeThroughPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<PortalMaterial>::default())
+        app.add_plugins(crate::ready::PaintPlugin::<PortalMaterial>::default())
             .init_resource::<Portals>()
             .add_systems(OnEnter(AppState::Building), |mut open: ResMut<Portals>| *open = default())
             // Before the body takes its next step: `through.rs` asks where they are.
