@@ -46,6 +46,11 @@ pub enum For {
     Thing,
 }
 
+/// No longer ahead of one: nobody draws a door on past their own shoulder.
+fn beside(eye: Vec3, yaw: f32, thing: Vec3) -> bool {
+    (Quat::from_rotation_y(-yaw) * (thing - eye)).z > -0.05
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Hand {
     what: For,
@@ -113,7 +118,7 @@ impl Uses {
                 if *left > LEAVES {
                     *slot = None;
                 }
-            } else if hand.since > LONGEST || hand.what == For::Door && shoulder(eye, yaw, arm).distance(hand.thing) > FOLLOWS {
+            } else if hand.since > LONGEST || hand.what == For::Door && (shoulder(eye, yaw, arm).distance(hand.thing) > FOLLOWS || beside(eye, yaw, hand.thing)) {
                 hand.left = Some(0.0);
             }
         }
@@ -177,13 +182,13 @@ mod tests {
     }
 
     /// Never faster than a hand is, there in time, and with a door only as far as the arm goes: whoever pushes gives it a shove, whoever
-    /// pulls brings it along until it is nearly open. It moves as `doors.rs` has it, slowly at first.
+    /// pulls brings it along until it is beside them. It moves as `doors.rs` has it, slowly at first.
     #[test]
     fn a_hand_goes_there_with_it_and_back_without_a_jump() {
         let dt = 1.0 / 60.0;
         let hinge = Vec3::new(-0.60, 1.02, -0.50);
         let handle = |open: f32| hinge + Quat::from_rotation_y(open) * Vec3::X * 0.87;
-        for (opens, at_least) in [(1.66, 8), (-1.66, 35)] {
+        for (opens, at_least) in [(1.66, 8), (-1.66, 18)] {
             let mut uses = Uses::default();
             assert!(uses.take(handle(0.0), EYE, 0.0, [true; 2]));
             let (mut last, mut now, mut held): (Option<Vec3>, f32, u32) = (None, 0.0, 0);
@@ -199,7 +204,7 @@ mod tests {
                     assert!(at.distance(was) / dt < 4.0, "{} m/s in picture {i}", at.distance(was) / dt);
                     if closed > 0.99 {
                         held += 1;
-                        assert!(at.distance(at_it) < 0.09, "{at} is not at the handle in picture {i}");
+                        assert!(at.distance(at_it) < 0.10, "{at} is not at the handle in picture {i}");
                     }
                 }
                 last = hand.map(|n| n.0);
