@@ -1,0 +1,80 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "hop-and-seat",
+   "from": [
+    5.6,
+    1.6,
+    1.4
+   ],
+   "to": [
+    6.7,
+    -0.7
+   ],
+   "expect": "reach",
+   "look": [
+    8.5,
+    1.4,
+    -1.5
+   ],
+   "fly": [
+    {
+     "seconds": 0.3
+    },
+    {
+     "seconds": 0.3,
+     "board": true
+    },
+    {
+     "seconds": 10.0
+    },
+    {
+     "seconds": 2.4,
+     "turn": 1,
+     "film": 15.0
+    },
+    {
+     "seconds": 6.0,
+     "ahead": 1
+    },
+    {
+     "seconds": 0.6,
+     "ahead": 1,
+     "rise": 1,
+     "film": 15.0
+    },
+    {
+     "seconds": 2.0,
+     "ahead": 1,
+     "film": 15.0
+    },
+    {
+     "seconds": 0.3,
+     "ahead": 1,
+     "view": true,
+     "film": 15.0
+    },
+    {
+     "seconds": 2.0,
+     "ahead": 1,
+     "film": 15.0
+    },
+    {
+     "seconds": 2.5,
+     "ahead": -1,
+     "film": 15.0
+    },
+    {
+     "seconds": 0.3,
+     "board": true,
+     "film": 15.0
+    },
+    {
+     "seconds": 1.5,
+     "film": 15.0
+    }
+   ]
+  }
+ ]
+}

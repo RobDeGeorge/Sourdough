@@ -58,7 +58,7 @@ if len(sys.argv) > 1:
     SIZE = 1.62 / (((f.cube('l-eye') + f.cube('r-eye')) / 2)[1] + LIFT[1])
     if worn: parts[0], parts[3] = ('Suit', np.vstack([parts[0][1], *cloth]), (1, 1, 1), .92), ('Shoes', np.vstack([parts[3][1], *boots]), (1, 1, 1), .5)
     # Its place in the picture of the head. That ends at the neck: chest and collarbones go to and fro over plain skin there.
-    low, high = .84, .95; v = d['U'][:, 1]; v = np.where(v > high, high - np.abs((v - high + (high - low)) % (2 * (high - low)) - (high - low)), v)
+    low, high = float(os.environ.get("CHEST_LOW", ".84")), .95; v = d['U'][:, 1]; v = np.where(v > high, high - np.abs((v - high + (high - low)) % (2 * (high - low)) - (high - low)), v)
     places = np.r_[places, np.c_[d['U'][:, 0], v], np.c_[d['suit_P'][:, 0] + d['suit_P'][:, 2], d['suit_P'][:, 1]] * SIZE, two[:, 1:] / 16384]; places = np.r_[places, np.zeros((len(pts) - len(places), 2))]
     head = [round(float(x), 5) for x in shift]
     if FULL and len(sys.argv) > 3:
@@ -136,6 +136,6 @@ j = json.dumps(said, separators=(',', ':')).encode(); j += b' ' * (-len(j) % 4);
 (OUT / f'{NAME}.glb').write_bytes(struct.pack('<III', 0x46546C67, 2, 28 + len(j) + len(blob)) + struct.pack('<II', len(j), 0x4E4F534A) + j + struct.pack('<II', len(blob), 0x004E4942) + blob)
 def quat(R):
     a = R - R.T; w = np.sqrt(max(0, 1 + np.trace(R))) / 2; return [round(float(x), 5) for x in (a[2, 1] / 4 / w, a[0, 2] / 4 / w, a[1, 0] / 4 / w, w)]
-said = json.load(open(Path(__file__).with_name('hands-mara.json'))); rod = np.array(said['rods']['grip']['middle']) - np.array(head) - f.cube('r-hand') if head else np.array([.036, -.062, -.012]) / SIZE; said = said['poses']; rod = rod if WHO == 'mara' else np.array(json.load(open(OUT / 'bare.json'))['rod']) / SIZE; hands = {n: [quat(R) for R in f.shaped(said[n])] for n in ('hanging', 'flat', 'grip')}
+said = json.load(open(Path(__file__).with_name('hands-mara.json'))); rod = np.array(said['rods']['grip']['middle']) - np.array(head) - f.cube('r-hand') if head else np.array([.036, -.062, -.012]) / SIZE; said = said['poses']; rod = rod if WHO == 'mara' else np.array(json.load(open(OUT / 'islander-mara.json'))['rod']) / SIZE; hands = {n: [quat(R) for R in f.shaped(said[n])] for n in ('hanging', 'flat', 'grip')}
 if FULL: (OUT / f'{BASE}.json').write_text(json.dumps(dict(far=[n for n in (3, 9, 25) if (OUT / f'{BASE}{n}.glb').exists()], hands=hands, rod=[round(float(x), 5) for x in rod * SIZE], size=round(float(SIZE), 5), lift=round(float(LIFT[1]), 6), sees=sees, head=head, face=face, muscle=round(float(f.LIFT / f.HELD * SIZE), 5), bones=B, parents=[B.index(UP[b]) if b in UP else 0 for b in B], made=[[round(float(x), 5) for x in (J[b] + LIFT) * SIZE] for b in B], eyes=[round(float(x), 5) for x in ((f.cube('l-eye') + f.cube('r-eye')) / 2 + LIFT) * SIZE])))
 print('size', round(float(SIZE), 4), len(B), 'bones; sum of triangles', sum(len(p[1]) for p in parts))
