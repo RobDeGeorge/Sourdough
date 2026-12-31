@@ -27,6 +27,10 @@ const PEACE: f32 = 3.0;
 /// So deep water takes the whole of a fall, in metres.
 const SOFT: f32 = 1.0;
 
+/// On whoever plays, for as long as no landing shall hurt: out of the cannon.
+#[derive(Component)]
+pub struct Soft;
+
 /// Not hurt by anything, by the Dev page.
 #[derive(Resource, Default)]
 struct Safe(bool);
@@ -73,7 +77,7 @@ fn falling(mut was: ResMut<Falling>, player: Single<(&Motion, &MoveMode), With<P
     was.0 = if *mode == MoveMode::Walk && motion.ground.is_none() { -motion.vel.y } else { 0.0 };
 }
 
-fn landed(was: Res<Falling>, feel: Res<Feel>, water: Sea, player: Single<(Entity, &Motion, &Swim), With<Player>>, mut harms: MessageWriter<Harm>) {
+fn landed(was: Res<Falling>, feel: Res<Feel>, water: Sea, player: Single<(Entity, &Motion, &Swim), (With<Player>, Without<Soft>)>, mut harms: MessageWriter<Harm>) {
     let (on, motion, swim) = *player;
     if motion.ground.is_none() || was.0 < 5.0 || *swim != Swim::No {
         return;
