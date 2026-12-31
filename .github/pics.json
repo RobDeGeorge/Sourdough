@@ -1,0 +1,364 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "day0-golden",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -4,
+    8,
+    -25
+   ],
+   "hour": 18.5,
+   "day": 0
+  },
+  {
+   "name": "day0-sunset",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -4,
+    8,
+    -25
+   ],
+   "hour": 19.1,
+   "day": 0
+  },
+  {
+   "name": "day0-after",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -4,
+    8,
+    -25
+   ],
+   "hour": 19.7,
+   "day": 0
+  },
+  {
+   "name": "day1-golden",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -4,
+    8,
+    -25
+   ],
+   "hour": 18.5,
+   "day": 1
+  },
+  {
+   "name": "day1-sunset",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -4,
+    8,
+    -25
+   ],
+   "hour": 19.1,
+   "day": 1
+  },
+  {
+   "name": "day1-after",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -4,
+    8,
+    -25
+   ],
+   "hour": 19.7,
+   "day": 1
+  },
+  {
+   "name": "day2-golden",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -4,
+    8,
+    -25
+   ],
+   "hour": 18.5,
+   "day": 2
+  },
+  {
+   "name": "day2-sunset",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -4,
+    8,
+    -25
+   ],
+   "hour": 19.1,
+   "day": 2
+  },
+  {
+   "name": "day2-after",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -4,
+    8,
+    -25
+   ],
+   "hour": 19.7,
+   "day": 2
+  },
+  {
+   "name": "day3-golden",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -4,
+    8,
+    -25
+   ],
+   "hour": 18.5,
+   "day": 3
+  },
+  {
+   "name": "day3-sunset",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -4,
+    8,
+    -25
+   ],
+   "hour": 19.1,
+   "day": 3
+  },
+  {
+   "name": "day3-after",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -4,
+    8,
+    -25
+   ],
+   "hour": 19.7,
+   "day": 3
+  },
+  {
+   "name": "d-opposite",
+   "pos": [
+    -30,
+    30,
+    -60
+   ],
+   "target": [
+    -28,
+    36,
+    40
+   ],
+   "hour": 19.2,
+   "day": 0
+  },
+  {
+   "name": "e-note125",
+   "pos": [
+    14.2,
+    34.8,
+    55.3
+   ],
+   "target": [
+    24.88,
+    39.15,
+    51.93
+   ],
+   "hour": 19.67,
+   "day": 0
+  },
+  {
+   "name": "f-dawn",
+   "pos": [
+    -30,
+    30,
+    -60
+   ],
+   "target": [
+    -28,
+    36,
+    40
+   ],
+   "hour": 6.2,
+   "day": 0
+  },
+  {
+   "name": "dawn-sea-of-light",
+   "pos": [
+    -30,
+    30,
+    -60
+   ],
+   "target": [
+    -28,
+    38,
+    40
+   ],
+   "hour": 6.7,
+   "day": 2
+  },
+  {
+   "name": "noon",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -4,
+    9,
+    -25
+   ],
+   "hour": 13,
+   "day": 0
+  },
+  {
+   "name": "night-west",
+   "pos": [
+    0,
+    3,
+    -6
+   ],
+   "stand": [
+    0,
+    -6
+   ],
+   "target": [
+    -10,
+    20,
+    -25
+   ],
+   "hour": 23,
+   "day": 0
+  },
+  {
+   "name": "night-up",
+   "pos": [
+    -30,
+    30,
+    -60
+   ],
+   "target": [
+    -35,
+    75,
+    -75
+   ],
+   "hour": 1.5,
+   "day": 3
+  },
+  {
+   "name": "night-north",
+   "pos": [
+    -30,
+    30,
+    -60
+   ],
+   "target": [
+    10,
+    60,
+    -60
+   ],
+   "hour": 2.5,
+   "day": 3
+  }
+ ],
+ "env": {
+  "MINDTIDE_ON": "rich_sky"
+ }
+}
