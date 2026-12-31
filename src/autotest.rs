@@ -1127,6 +1127,11 @@ fn drive(
         if *frames == 25 && leg.douse {
             lamps.iter_mut().for_each(|mut l| l.lit = false);
         }
+        // The step to the seat takes its time.
+        if *frames == 20 && leg.sit && *mode != MoveMode::Sit && run.lingered < 1.5 {
+            run.lingered += time.delta_secs();
+            return;
+        }
         if *frames == 20 && run.lingered < leg.linger {
             run.lingered += time.delta_secs();
             let now = std::time::Instant::now();

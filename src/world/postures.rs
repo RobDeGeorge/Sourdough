@@ -55,14 +55,30 @@ impl Plan {
     }
 }
 
+/// Sitting down and getting up are one way there and back, `down` from 0 standing to 1 seated. Getting up the trunk leans ahead first,
+/// and the hips leave the seat when a third of the time is gone; sitting down they are there before the trunk is upright again. By
+/// Schenkman's order of things; the lean of 38 degrees is from Table 2 of PMC5948784, the second and a half from PMC4122698.
+fn hips_down(down: f32) -> f32 {
+    smooth(0.0, 0.70, down)
+}
+
+fn leans(down: f32) -> f32 {
+    smooth(0.0, 0.35, 1.0 - down) * smooth(0.0, 0.60, down)
+}
+
+/// Where the eyes go on that way, from where they are standing to where they are seated: over the hips, as the trunk leans.
+pub fn eyes_go(stood: Vec3, seated: Vec3, out: Vec3, down: f32) -> Vec3 {
+    let a = 0.45 * leans(down);
+    stood.lerp(seated, hips_down(down)) + (out * a.sin() - Vec3::Y * (1.0 - a.cos())) * 0.655
+}
+
 /// On a bench, a log, a rock. `seat` is the middle of it, `down` how far one has come: 0 standing, 1 seated.
 /// `ground` says how high it is where a foot would go, if there is any within reach.
 pub fn sits(seat: Vec3, out: Vec3, down: f32, high: f32, ground: &dyn Fn(Vec3) -> Option<f32>) -> Plan {
     let yaw = (-out.x).atan2(-out.z);
     let mut plan = Plan::new(facing(yaw));
-    // Whoever sits down or gets up bends over first.
-    let over = (down * PI).sin();
-    plan.lean = [0.10 * over - 0.10 * down, 0.45 * over - 0.02 * down, 0.45 * over + 0.05 * down];
+    let (over, down) = (leans(down), hips_down(down));
+    plan.lean = [0.10 * over - 0.10 * down, 0.28 * over - 0.02 * down, 0.28 * over + 0.05 * down];
     plan.back = 0.05 * down;
     let hip = seat + Vec3::Y * ON_SEAT;
     for leg in 0..2 {
@@ -566,6 +582,30 @@ mod tests {
         for arm in ARMS {
             assert!(pose.long[arm[3]] < 1.25, "an arm is {} times as long", pose.long[arm[3]]);
         }
+    }
+
+    /// Getting up the hips stay on the seat till the trunk has leant ahead, nothing jumps, and at the end one stands over one's feet.
+    #[test]
+    fn one_leans_ahead_before_the_hips_leave_the_seat() {
+        let (rest, eyes) = made();
+        let seat = Vec3::Y * 0.45;
+        let (stood, seated) = (Vec3::new(0.40, 1.62, 0.0), seat + Vec3::Y * 0.74);
+        let pose = |down: f32| lay(&sits(seat, Vec3::X, down, 0.09, &|_| Some(0.0)), eyes_go(stood, seated, Vec3::X, down), (-PI * 0.5, 0.0), &rest, eyes);
+        let on = pose(1.0).at[HIPS];
+        let mut last = pose(1.0);
+        for i in 0..=90 {
+            let down = 1.0 - i as f32 / 90.0;
+            let now = pose(down);
+            whole(&now, &rest);
+            assert!((0..27).all(|b| last.at[b].distance(now.at[b]) < 0.05), "a limb jumps at {down}");
+            if down > 0.72 {
+                assert!(now.at[HIPS].distance(on) < 0.10, "at {down} the hips are {} from the seat", now.at[HIPS] - on);
+            }
+            last = now;
+        }
+        let ahead = pose(0.68);
+        assert!(ahead.at[CHEST].x - ahead.at[HIPS].x > pose(1.0).at[CHEST].x - on.x + 0.08, "no lean");
+        assert!(last.at[HIPS].x > on.x + 0.25, "at the end one stands before the seat: {}", last.at[HIPS]);
     }
 
     #[test]

@@ -120,6 +120,7 @@
   "well": { "on": true, "reload": true, "what": "the old well with the blue glowing water on the islet in the lagoon" },
   "rifle": { "on": true, "reload": true, "what": "the laser rifle: a beam with the left button, the scope with the right" },
   "own_body": { "on": true, "reload": true, "what": "one's own body, as made on the character page: look down and there are chest, legs and feet, and all of it throws a shadow" },
+  "sits_slowly": { "on": true, "what": "whoever sits down steps before the seat first and takes a second and a half, as people do; without it, half of that and no step" },
   "real_walk": { "on": true, "reload": true, "what": "one goes as three real people were measured to: a walk below 2 metres a second, a jog at 4.6, hips and shoulders against each other" },
   "all_programs": { "on": true, "reload": true, "what": "the loader stays until the graphics card has every program for what is in the world, also for what is hidden or far away" },
   "new_bones": { "on": true, "reload": true, "what": "Mara, the sailor and the fisherman on new bones, in clothes that bend with them; oneself stays as today" },
