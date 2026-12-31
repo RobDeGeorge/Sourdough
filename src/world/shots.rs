@@ -500,8 +500,9 @@ mod tests {
 
     #[test]
     fn it_hits_once_and_not_through_a_wall() {
-        assert_eq!(harm(false, &SHOTS[0]), 14.0);
-        assert_eq!(harm(true, &SHOTS[0]), 0.0);
+        for shot in &SHOTS {
+            assert_eq!((harm(false, shot), harm(true, shot)), (shot.harm.0, 0.0), "{:?}", shot.what);
+        }
     }
 
     #[test]
@@ -552,13 +553,8 @@ mod tests {
 
     #[test]
     fn a_burst_hurts_less_further_off() {
-        let fire = Shot { bursts: 4.0, look: Look { core: SHOTS[0].look.core, halo: SHOTS[0].look.halo, long: 0.3, light: 0.0 }, ..SHOTS_0 };
-        assert_eq!((fire.part(0.0), fire.part(2.0), fire.part(5.0)), (1.0, 0.5, 0.0));
-        assert_eq!(SHOTS[0].part(0.1), 0.0);
+        let fire = What::Fireball.shot();
+        assert_eq!((fire.part(0.0), fire.part(fire.bursts / 2.0), fire.part(fire.bursts + 1.0)), (1.0, 0.5, 0.0));
+        assert_eq!(What::RobotBolt.shot().part(0.1), 0.0);
     }
-
-    const SHOTS_0: Shot = {
-        let [one] = SHOTS;
-        one
-    };
 }
