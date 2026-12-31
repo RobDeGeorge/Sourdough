@@ -1,6 +1,6 @@
 //! The sky: gradient dome, the twin moons, the dust along their path, and stars.
 
-use bevy::asset::RenderAssetUsages;
+use bevy::asset::{AssetEventSystems, RenderAssetUsages};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::image::ImageLoaderSettings;
@@ -93,15 +93,22 @@ pub struct SkyMaterial {
 
 impl SkyMaterial {
     pub fn turn_to(&mut self, now: &Now) {
-        let place = |m: &Moon| m.at.extend(m.body);
-        self.sky.luma = place(&now.luma);
-        self.sky.vesper = place(&now.vesper);
-        self.sky.dust = now.luma.square.extend(now.stars * now.stars);
+        self.sky.dust.w = now.stars * now.stars;
+        self.sky.band.w = now.stars * now.stars;
+        self.wheel(&now.luma, &now.vesper, now.turned);
         self.sky.eye.x = (0.4 + 2.2 * now.stars) * now.weather.moon_seen();
         self.sky.eye.y = now.weather.fog;
-        self.sky.band = (now.turned * band_leans() * Vec3::Y).extend(now.stars * now.stars);
-        self.sky.heart = (now.turned * band_leans() * Vec3::X).extend(0.5 * ring_round_the_sun(now.day) + if rainbow(now.day, &now.weather) { 1.0 } else { 0.0 });
+        self.sky.heart.w = 0.5 * ring_round_the_sun(now.day) + if rainbow(now.day, &now.weather) { 1.0 } else { 0.0 };
         self.sky.clouds.x = now.weather.clouds(self.sky.clouds.w);
+    }
+
+    /// Only what goes round: the moons, the dust along their path, the Milky Way.
+    fn wheel(&mut self, luma: &Moon, vesper: &Moon, turned: Quat) {
+        self.sky.luma = luma.at.extend(luma.body);
+        self.sky.vesper = vesper.at.extend(vesper.body);
+        self.sky.dust = luma.square.extend(self.sky.dust.w);
+        self.sky.band = (turned * band_leans() * Vec3::Y).extend(self.sky.band.w);
+        self.sky.heart = (turned * band_leans() * Vec3::X).extend(self.sky.heart.w);
     }
 }
 
@@ -158,6 +165,7 @@ impl Plugin for SkyPlugin {
             .add_systems(OnEnter(AppState::Building), setup_sky)
             .add_systems(PostUpdate, strike)
             .add_systems(PostUpdate, follow_camera.before(TransformSystems::Propagate))
+            .add_systems(PostUpdate, wheel_sky.before(TransformSystems::Propagate).before(AssetEventSystems).run_if(resource_exists::<Now>))
             .add_systems(Update, turn_heavens.run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)));
     }
 }
@@ -314,21 +322,52 @@ fn star_mesh(many: u32, star: impl Fn(u32) -> OneStar) -> Mesh {
         .with_inserted_indices(Indices::U32(faces))
 }
 
-/// The stars go round once a day, the way the sun does.
+/// How far a moon goes, in world radii, before the sky hears of it: a thirtieth of a pixel. At 240 pictures a second it is told
+/// on every second.
+const HEARS: f32 = 6e-5;
+
+/// Sun, moons and stars go round without a stop, on every picture; `Now` comes in steps of a fifth of a second, and then they hop.
+/// After whoever painted the sky from `Now` in this picture.
+fn wheel_sky(
+    clock: Res<super::day::Clock>,
+    domes: Query<&MeshMaterial3d<SkyMaterial>>,
+    mut skies: ResMut<Assets<SkyMaterial>>,
+    mut stars: Query<&mut Transform, With<Stars>>,
+) {
+    let t = moons::exactly(clock.day, clock.hour);
+    let ((luma, vesper), turned) = (moons::at(t), moons::stars(t));
+    for mut at in &mut stars {
+        if at.rotation != turned {
+            at.rotation = turned;
+        }
+    }
+    for dome in &domes {
+        // Asking for it in order to change it already sends it to the card.
+        if skies.get(&dome.0).is_some_and(|s| s.sky.luma.truncate().distance(luma.at) > HEARS)
+            && let Some(mut sky) = skies.get_mut(&dome.0)
+        {
+            sky.wheel(&luma, &vesper, turned);
+            let (sun, light) = (moons::sun(clock.hour), super::day::light_from(clock.day, clock.hour));
+            sky.air.sun = sun.extend(sky.air.sun.w);
+            sky.air.moon = light.extend(sky.air.moon.w);
+        }
+    }
+}
+
+/// How bright the stars are; `wheel_sky` turns them.
 fn turn_heavens(
     now: Res<Now>,
     area: Res<CurrentArea>,
     rich: Res<super::painted::RichSky>,
     fresh: Query<(), Added<Stars>>,
-    mut stars: Query<(&mut Transform, &mut Visibility, &MeshMaterial3d<StarMaterial>, &Stars)>,
+    mut stars: Query<(&mut Visibility, &MeshMaterial3d<StarMaterial>, &Stars)>,
     mut materials: ResMut<Assets<StarMaterial>>,
 ) {
     if !now.is_changed() && !rich.is_changed() && fresh.is_empty() {
         return;
     }
     let shown = |yes| if yes { Visibility::Inherited } else { Visibility::Hidden };
-    for (mut at, mut seen, look, which) in &mut stars {
-        at.rotation = now.turned;
+    for (mut seen, look, which) in &mut stars {
         seen.set_if_neq(shown(now.stars > 0.01 && (rich.0 || !which.milky)));
         if let Some(mut m) = materials.get_mut(&look.0) {
             let k = now.stars * now.stars * area.tune.stars;
@@ -343,7 +382,7 @@ const WIDER: f32 = 5.0;
 
 fn follow_camera(
     area: Option<Res<CurrentArea>>,
-    now: Option<Res<Now>>,
+    clock: Res<super::day::Clock>,
     camera: Query<&Transform, (With<PlayerCamera>, Without<SkyFollower>, Without<HidesStars>)>,
     mut sky: Query<&mut Transform, With<SkyFollower>>,
     mut hiders: Query<(&mut Transform, &HidesStars), Without<SkyFollower>>,
@@ -351,13 +390,12 @@ fn follow_camera(
     if let Ok(camera) = camera.single() {
         let large = area.is_some_and(|a| a.def.tiles);
         let wider = if large { WIDER } else { 1.0 };
-        if let Some(now) = now {
-            for (mut at, which) in &mut hiders {
-                let moon = if which.vesper { &now.vesper } else { &now.luma };
-                at.translation = camera.translation + moon.way * 240.0 * wider;
-                // A hair small, so its corners never show.
-                at.scale = Vec3::splat(240.0 * wider * moon.wide().sin() * 0.985);
-            }
+        let (luma, vesper) = moons::at(moons::exactly(clock.day, clock.hour));
+        for (mut at, which) in &mut hiders {
+            let moon = if which.vesper { &vesper } else { &luma };
+            at.translation = camera.translation + moon.way * 240.0 * wider;
+            // A hair small, so its corners never show.
+            at.scale = Vec3::splat(240.0 * wider * moon.wide().sin() * 0.985);
         }
         for mut transform in &mut sky {
             transform.translation.x = camera.translation.x;
