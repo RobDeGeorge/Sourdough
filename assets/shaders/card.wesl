@@ -1,11 +1,12 @@
 // The card in the lower left corner: a shield of worn metal with a figure in it, and beside it, out of one piece
-// with it, a bar that is there when it has something to say. Along the bar's foot how much breath is left.
+// with it, a bar that is there when it has something to say. Along the bar's foot how well one is.
 // In points from the lower left corner, up and right.
 import bevy_ui_render::ui_vertex_output::UiVertexOutput;
 import super::metal::{metal, rivet};
 
 struct Card {
-    size: vec4<f32>,   // how wide and high the room is; 1 with the bar; what is left of the breath, 0 for nothing to show
+    size: vec4<f32>,   // how wide and high the room is; 1 with the bar; how well one is, 0 to 1
+    was: vec4<f32>,    // x: how well one was a moment ago
     lit: vec4<f32>,    // the look's own color; 1 as a window of a terminal, 0 in worn metal
     line: vec4<f32>,
     ground: vec4<f32>,
@@ -17,7 +18,9 @@ struct Card {
 
 const GOLD: vec3<f32> = vec3<f32>(1.0, 0.479, 0.107);
 const INSIDE: vec3<f32> = vec3<f32>(0.0085, 0.0068, 0.0105);
-const WATER: vec3<f32> = vec3<f32>(0.156, 0.434, 0.516);
+const LIFE: vec3<f32> = vec3<f32>(0.62, 0.075, 0.045);
+// What was just lost.
+const LOST: vec3<f32> = vec3<f32>(0.80, 0.52, 0.42);
 
 // The shield, round the clock from its lower left corner; then how thick the gold is from each corner to the next.
 const N: i32 = 5;
@@ -54,7 +57,7 @@ fn in_bar(p: vec2<f32>) -> f32 {
     return deep;
 }
 
-// The same outline as a window of a terminal: thin lines, dark glass, and the breath as blocks.
+// The same outline as a window of a terminal: thin lines, dark glass, and how well one is as blocks.
 const TILE: array<vec2<f32>, 5> = array<vec2<f32>, 5>(vec2<f32>(1.5, 1.5), vec2<f32>(1.5, 106.5), vec2<f32>(77.0, 106.5), vec2<f32>(107.0, 56.0), vec2<f32>(72.0, 1.5));
 const ROWS: array<vec2<f32>, 4> = array<vec2<f32>, 4>(vec2<f32>(60.0, 1.5), vec2<f32>(60.0, 73.0), vec2<f32>(328.0, 73.0), vec2<f32>(304.0, 1.5));
 const BLOCKS: f32 = 14.0;
@@ -78,8 +81,9 @@ fn tile(p: vec2<f32>, soft: f32) -> vec4<f32> {
     // Each block is seven wide, with two between it and the next.
     let along = (p.x - 176.0) / 9.0;
     if along >= 0.0 && along < BLOCKS && fract(along) < 0.78 && p.y > 9.0 && p.y < 21.0 {
-        let full = floor(along) < round(card.size.w * BLOCKS);
-        color = over(color, select(card.line.rgb, card.lit.rgb, full), 1.0);
+        let full = floor(along) < ceil(card.size.w * BLOCKS - 0.01);
+        let lost = floor(along) < ceil(card.was.x * BLOCKS - 0.01);
+        color = over(color, select(select(card.line.rgb, mix(card.line.rgb, card.lit.rgb, 0.4), lost), card.lit.rgb, full), 1.0);
     }
     color = over(color, card.ground.rgb, smoothstep(-soft, soft, shield));
     let q = (p - vec2<f32>(46.0, 54.0)) / 108.0;
@@ -143,10 +147,13 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
         let r = rivet(p, at, 1.6, soft);
         color = over(color, r.rgb / max(r.w, 0.001), r.w);
     }
-    if bar && card.size.w > 0.0 {
+    if bar && card.was.x < 1.0 {
         let a = vec2<f32>(58.0, 4.2);
         let b = vec2<f32>(214.0, 4.2);
-        color = over(color, WATER, smoothstep(soft, -soft, to_line(p, a, mix(a, b, card.size.w)) - 1.3));
+        color = over(color, LOST, smoothstep(soft, -soft, to_line(p, a, mix(a, b, card.was.x)) - 1.3));
+        if card.size.w > 0.0 {
+            color = over(color, LIFE, smoothstep(soft, -soft, to_line(p, a, mix(a, b, card.size.w)) - 1.3));
+        }
     }
     return color;
 }

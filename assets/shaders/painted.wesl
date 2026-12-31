@@ -2429,7 +2429,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
     let dist_pane = distance(p, view.world_position.xyz);
-    if sort() == 15.0 && dist_pane < 5.5 {
+    if sort() == 15.0 && special() != 1.0 && dist_pane < 5.5 {
         // Close by, a pane is only the sky it mirrors.
         let graze = pow(1.0 - abs(dot(pbr.N, pbr.V)), 4.0);
         var clear: FragmentOutput;
@@ -2489,8 +2489,24 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let sky = sky_at(reflect(ray, normalize(pbr.N + vec3<f32>(old)))) * (0.05 + 0.6 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0));
         var room: FragmentOutput;
         var solid = 1.0;
-        if sort() == 15.0 { solid = mix(0.10, 1.0, smoothstep(5.5, 16.0, dist_pane)); }
-        room.color = vec4<f32>(in_air(lit + bulb + sky, p, pbr.material.flags), solid * over_the_sea(p, view.world_position.xyz));
+        var shown = lit + bulb + sky;
+        if sort() == 15.0 {
+            if special() == 1.0 {
+                // `real_windows`: glass before the room that is really there. It mirrors a little of the sky, and in the corners
+                // and in streaks salt and dust have stayed on it. From far off the painted room is there instead, by degrees.
+                let painted_in = smoothstep(14.0, 24.0, dist_pane);
+                let streaks = fbm2(vec2<f32>(dot(place, right) * 9.0, p.y * 1.7)) * 0.5 + 0.5;
+                let dust = 0.03 + 0.13 * smoothstep(0.45, 0.85, streaks);
+                let mirrors = 0.04 + 0.55 * pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0);
+                let glass = dust + mirrors;
+                let on_glass = (sky_at(reflect(ray, normalize(pbr.N + vec3<f32>(old)))) * mirrors + sky_light(pbr.N) * 0.35 * dust) / glass;
+                solid = mix(glass, 1.0, painted_in);
+                shown = mix(on_glass * glass, shown, painted_in) / solid;
+            } else {
+                solid = mix(0.10, 1.0, smoothstep(5.5, 16.0, dist_pane));
+            }
+        }
+        room.color = vec4<f32>(in_air(shown, p, pbr.material.flags), solid * over_the_sea(p, view.world_position.xyz));
         room.color = main_pass_post_lighting_processing(pbr, room.color);
         return room;
     }
