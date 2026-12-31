@@ -401,6 +401,8 @@ impl Gait {
             self.ahead = if jumped { ahead } else { towards(self.ahead, ahead, 8.0, dt) };
         }
         let real = self.real && self.ahead > 0.5;
+        // Only for whoever really goes backwards: sideways, where `ahead` is a half, the heel comes down first as before.
+        let backwards = smooth(0.2, 0.0, self.ahead);
         let leg_long = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
 
         self.trod = None;
@@ -464,7 +466,7 @@ impl Gait {
                     let through = round / share;
                     let lands = -0.30 * (1.0 - smooth(0.0, 0.22, through)) * smooth(4.6, 2.0, self.speed);
                     let plain = lands + smooth(0.52, 1.0, through) * (0.45 + 0.05 * self.speed).min(0.85) * (1.0 - 0.6 * self.low);
-                    foot.heel = plain + (backing(true, through) - plain) * (1.0 - self.ahead);
+                    foot.heel = plain + (backing(true, through) - plain) * backwards;
                     if real {
                         let heel = strides::foot(round, share, pace).0 * (1.0 - 0.6 * self.low);
                         if sets_off {
@@ -492,7 +494,7 @@ impl Gait {
                     // The toes hang behind, and come up before it is set down.
                     let off = (0.45 + 0.05 * self.speed).min(0.85) * (1.0 - 0.6 * self.low);
                     let plain = off * (1.0 - smooth(0.25, 0.75, t)) - 0.30 * smooth(0.65, 1.0, t) * smooth(4.6, 2.0, self.speed);
-                    let plain = plain + (backing(false, t) - plain) * (1.0 - self.ahead);
+                    let plain = plain + (backing(false, t) - plain) * backwards;
                     let heel = if real { heel * (1.0 - 0.6 * self.low) } else { plain };
                     if lifted {
                         // From one way of going to the other the heel has another height: what is between them fades.
