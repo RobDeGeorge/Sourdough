@@ -56,7 +56,7 @@ const NOTCHES: f64 = 1.0 / 25.0;
 const RESTED: f64 = 0.35;
 /// As fast as she gets with it, in metres a second.
 const FASTEST: f32 = 61.0;
-pub(super) const GUNS: [(&str, f32, f32); 32] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4), ("tree_crack", 45.0, 1.0), ("tree_falls", 28.0, 3.0), ("tree_lands", 45.0, 3.0), ("hold_sword", 4.0, 0.3), ("hold_axe", 4.0, 0.3), ("hold_hammer", 4.0, 0.3), ("hold_portal", 4.0, 0.3), ("hold_rifle", 4.0, 0.3), ("hold_lantern", 4.0, 0.3), ("hold_crate", 4.0, 0.3), ("hull_struck", 14.0, 0.5), ("wreck_lands", 40.0, 1.5), ("break_chair", 14.0, 0.4)];
+pub(super) const GUNS: [(&str, f32, f32); 35] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4), ("tree_crack", 45.0, 1.0), ("tree_falls", 28.0, 3.0), ("tree_lands", 45.0, 3.0), ("hold_sword", 4.0, 0.3), ("hold_axe", 4.0, 0.3), ("hold_hammer", 4.0, 0.3), ("hold_portal", 4.0, 0.3), ("hold_rifle", 4.0, 0.3), ("hold_lantern", 4.0, 0.3), ("hold_crate", 4.0, 0.3), ("hull_struck", 14.0, 0.5), ("wreck_lands", 40.0, 1.5), ("break_chair", 14.0, 0.4), ("slurp", 5.0, 0.2), ("robot_charge", 16.0, 0.3), ("bolt_passes", 6.0, 0.3)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
 static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: &["heat"], voices: 4, level: 0.7, ship: false, lean: false, costs: 2.6, matters: 3.0 },
@@ -104,6 +104,10 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/hull_struck.json"), turns: &["force"], voices: 2, level: 0.5, ship: false, lean: false, costs: 1.5, matters: 4.5 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/wreck_lands.json"), turns: &["force", "size"], voices: 3, level: 0.8, ship: false, lean: false, costs: 2.0, matters: 5.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/break_chair.json"), turns: &["force"], voices: 3, level: 0.7, ship: false, lean: false, costs: 1.5, matters: 5.0 },
+    // A drink through a straw, told whether it is to the bottom (note 143). A robot's pistol fills, 0.4 s; and its bolt goes by, told how close.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/slurp.json"), turns: &["empty"], voices: 2, level: 0.45, ship: false, lean: false, costs: 1.5, matters: 4.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/robot_charge.json"), turns: &[], voices: 3, level: 0.5, ship: false, lean: false, costs: 2.2, matters: 6.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/bolt_passes.json"), turns: &["near"], voices: 3, level: 0.6, ship: false, lean: false, costs: 1.6, matters: 6.0 },
     // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 19.7, matters: 6.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 7.1, matters: 6.0 },
@@ -1405,6 +1409,33 @@ pub(super) mod tests {
             b.swing(f32::NAN, f32::NAN, f32::NAN);
             b.ship(&Engine { power: 0.5, burn: f32::NAN, speed: f32::NAN, near: f32::NAN, way: [f32::NAN; 3], ..Default::default() }, f32::NAN);
         });
+    }
+
+    #[test]
+    fn a_drink_a_charge_and_a_bolt_that_passes() {
+        for (what, least, most) in [("slurp", 0.9, 1.7), ("robot_charge", 0.3, 0.6), ("bolt_passes", 0.12, 0.5)] {
+            let [l, r] = heard(2.5, |t, desk| {
+                if (t - 0.2).abs() < 0.004 {
+                    assert!(desk.happens(what, 1.0, [0.0, 0.0, -1.0], t as f64));
+                }
+            });
+            let parts: Vec<f32> = l.chunks(RATE / 100).zip(r.chunks(RATE / 100)).map(|(l, r)| level(l).max(level(r))).collect();
+            let top = parts.iter().copied().fold(f32::MIN, f32::max);
+            let loud: Vec<usize> = (0..parts.len()).filter(|n| parts[*n] > top - 20.0).collect();
+            let long = (loud[loud.len() - 1] - loud[0]) as f32 / 100.0;
+            // How often it goes through nought says how high it is.
+            let high = |n: usize| l[n * RATE / 100..(n + 6) * RATE / 100].windows(2).filter(|w| w[0] * w[1] < 0.0).count() as f32 / 0.12;
+            let (first, last) = (high(loud[0]), high(loud[loud.len() - 1].saturating_sub(6)));
+            let peak = l.iter().chain(&r).fold(0f32, |a, v| a.max(v.abs()));
+            println!("{what}: {long:.2} s, loudest {top:.1} dB, peak {peak:.2}, about {first:.0} Hz at first, {last:.0} at last");
+            assert!((least..=most).contains(&long), "{what} lasts {long} s");
+            assert!((-45.0..-10.0).contains(&top) && peak < 0.95, "{what}: {top} dB, peak {peak}");
+            match what {
+                "robot_charge" => assert!(last > first * 1.3, "it climbs: {first} to {last}"),
+                "bolt_passes" => assert!(last < first, "it falls as it is past: {first} to {last}"),
+                _ => {}
+            }
+        }
     }
 
     /// Note 124: the menu as the whole game plays it, volume, hush and limit, over the rain and the surf at the dock.
