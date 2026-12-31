@@ -1,0 +1,15 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "12",
+  "MINDTIDE_PATIENCE": "3300"
+ },
+ "views": [
+  {
+   "name": "towards",
+   "route": "tests/looks/crowns_towards.json"
+  }
+ ],
+ "as": "routes"
+}
