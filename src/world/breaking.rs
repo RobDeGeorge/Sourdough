@@ -16,7 +16,7 @@ use super::merge::Share;
 use super::painted::Painted;
 use super::seats::Shifted;
 use super::ship::Ship;
-use super::splinters::{self, Slab, Splinter};
+use super::splinters::{self, Landed, Slab, Splinter};
 use super::{Blow, By, pseudo_rand};
 use crate::area::InArea;
 use crate::interaction::Somebody;
@@ -190,7 +190,7 @@ pub struct BreakingPlugin;
 
 impl Plugin for BreakingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Broke>()
+        app.add_message::<Broke>().add_message::<Landed>()
             .add_systems(Update, make_ready.run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
             .add_systems(Update, (mend, smash, count, vanish, splinters::fall).run_if(in_state(AppState::Playing)))
             .add_systems(FixedUpdate, (suffer, touched, stay_above).chain().run_if(in_state(AppState::Playing)));
@@ -491,7 +491,7 @@ fn suffer(
                 .add_child(part)
                 .id();
             if piece.hoop || kind.stuff != Stuff::Wood || solid == BODIES_OF_ONE || bodies >= BODIES {
-                commands.entity(body).insert(Splinter::new(piece.slab, go, turns, kind.stuff == Stuff::Wood && !piece.hoop, middle - place));
+                commands.entity(body).insert(Splinter::new(piece.slab, go, turns, (kind.stuff, piece.hoop), middle - place));
                 continue;
             }
             (solid, bodies) = (solid + 1, bodies + 1);
@@ -887,7 +887,7 @@ mod tests {
         app.init_resource::<Hands>()
             .insert_resource(Switches::with(&["things_break"]))
             .add_message::<Blow>()
-            .add_message::<Broke>()
+            .add_message::<Broke>().add_message::<Landed>()
             .add_message::<ToGame>()
             .add_message::<ToUi>()
             .add_systems(Update, (make_ready, mend, vanish))
@@ -928,7 +928,7 @@ mod tests {
         app.init_resource::<Hands>()
             .insert_resource(Switches::with(&["things_break"]))
             .add_message::<Blow>()
-            .add_message::<Broke>()
+            .add_message::<Broke>().add_message::<Landed>()
             .add_message::<ToGame>()
             .add_message::<ToUi>()
             .add_systems(Update, (make_ready, mend, vanish))
@@ -991,7 +991,7 @@ mod tests {
         app.init_resource::<Hands>()
             .insert_resource(Switches::with(&["things_break"]))
             .add_message::<Blow>()
-            .add_message::<Broke>()
+            .add_message::<Broke>().add_message::<Landed>()
             .add_message::<ToGame>()
             .add_message::<ToUi>()
             .add_systems(Update, make_ready)
@@ -1067,7 +1067,7 @@ mod tests {
         app.init_resource::<Hands>()
             .insert_resource(Switches::with(&["things_break"]))
             .add_message::<Blow>()
-            .add_message::<Broke>()
+            .add_message::<Broke>().add_message::<Landed>()
             .add_message::<ToGame>()
             .add_message::<ToUi>()
             .add_systems(Update, make_ready)
