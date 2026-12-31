@@ -8,7 +8,7 @@ mkdir -p hw/hwmon0; echo k10temp > hw/hwmon0/name; export SENSORS=$R/hw; cpu(){ 
 chmod +x bin/*; ok=0; bad=0
 t(){ if eval "$2"; then ok=$((ok+1)); else bad=$((bad+1)); echo "WRONG: $1"; cat out | tail -4; fi; }
 mem(){ echo "MemAvailable: $(($1 * 1048576)) kB" > mem; }; export MEMINFO=$R/mem
-fresh(){ rm -f hang game ticks out home/.hold; mem 20; cpu 50; echo 50.2 > heat; echo 50 > disk; touch home/.free; :> ticks; }
+fresh(){ rm -f hang game ticks out home/.hold home/.memory-ran-low; mem 20; cpu 50; echo 50.2 > heat; echo 50 > disk; touch home/.free; :> ticks; }
 go(){ (while [ ! -e $R/deaf ]; do touch $R/home/.free 2>/dev/null; sleep 5; done) & T=$!; HOME=$R/home PATH=$R/bin:$PATH "${E[@]}" bash $G ${HOT:-85} 8 - bash -c "${JOB:-for i in \$(seq 600); do echo x >> $R/ticks; sleep .2; done}" > out 2>&1 & P=$!; }
 stands(){ local a=$(wc -l < ticks); sleep 1.6; [ "$(wc -l < ticks)" = "$a" ]; }
 runs(){ ! stands; }
@@ -29,6 +29,10 @@ fresh; echo 5 > disk; go; sleep 1.5; end; t "never starts without room" "[ $code
 fresh; mem 4; go; sleep 1.5; end; t "never starts without memory" "[ $code = 78 ] && [ ! -s ticks ]"
 fresh; go; sleep 2; mem 4; sleep 2.5; t "4 GB are enough to go on" runs; mem 2; sleep 5; end; t "low memory ends it" "[ $code = 78 ]"; t "nothing left 3" "! pgrep -f 'room/ticks'"
 fresh; E=(env LOW=5); go; sleep 2; mem 4; sleep 5; end; t "a build gives up its memory sooner" "[ $code = 78 ]"
+fresh; E=(env KIND=build NEED=12); mem 11; go; sleep 1.5; end; t "a whole build needs 12 GB to begin" "[ $code = 78 ] && [ ! -s ticks ]"; mem 12; go; sleep 2; t "with 12 it does" runs; end
+fresh; E=(env KIND=build LOW=5); go; sleep 2; mem 4; sleep 5; end; mem 20; :> ticks; go; sleep 1.5; end; t "no new build after the memory ran low" "[ $code = 78 ] && [ ! -s ticks ] && grep -q 'ran the memory low' out"
+E=(env KIND=game); go; sleep 2; t "a game may" runs; end; touch -d '-31 minutes' home/.memory-ran-low; E=(env KIND=build); go; sleep 2; t "after half an hour a build again" runs; end
+fresh; E=(env KIND=game); go; sleep 2; mem 2; sleep 5; end; mem 20; E=(env KIND=build); go; sleep 2; t "what a game used up holds no build back" runs; end; E=(env)
 fresh; E=(env HEARD=.free-7); touch -d '-50 seconds' home/.free-7; go; sleep 2.5; t "its own word from kora counts, not another's" stands; touch home/.free-7; sleep 2.5; t "heard itself" runs; end; E=(env)
 fresh; E=(env LIMIT=5); go; sleep 2; touch game; sleep 8; t "the limit stands still too" "kill -0 $P"; rm game; sleep 9; t "limit ends it" "! kill -0 $P 2>/dev/null"; end; t "code of the limit" "[ $code = 124 ]"; E=(env)
 fresh; JOB="sleep 77.7 & echo done"; go; sleep 3; end; t "nothing lives on after a normal end" "[ $code = 0 ] && ! pgrep -f 'sleep 77.7'"

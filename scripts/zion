@@ -52,6 +52,13 @@ def builder(release):
     src = "src-release" if release else "src"
     return "release" if release else "build", src, (f"export PATH=$HOME/rust/bin:$PATH CARGO_TARGET_DIR=$HOME/target BEVY_ASSET_ROOT=$HOME/{src}; "
                                                     f"{'renice -n 19 $$ >/dev/null; ' if release else ''}cd ~/{src} && ")
+
+
+def memory(release):
+    """So many GB must be free before a build begins: a whole one takes about 9, and the owner's machine keeps some."""
+    return (12 if release else 8) if HOST == "zion" else 6
+
+
 COMPILES = os.path.join(os.environ.get("MINDTIDE_DASHBOARD", "/home/kora/mindtide-board/dashboard"), "compiles.log")
 AUTOMATIC = "2.5"  # times as far: what Automatic (src/ui/desktop/finer.rs) reaches on zion; with it comes the second shadow map (lights.rs)
 HOST = "zion"  # or rhea, see `choose`
@@ -283,7 +290,7 @@ def build(what, commit, lies, release=False, beside=False):
                     afar.sync(HOST, [os.path.join(afar.SCRIPTS, "elsewhere.sh")], ".guard/")
                     afar.ssh(HOST, f"rm -rf out/{name} out/{name}.part")
                     count("build", "tests")
-                    code = afar.run(HOST, first + f"bash ~/.guard/elsewhere.sh {'--release ' if release else ''}. {commit} ~/out/{name}", beside=beside, low=5, cores="build")  # short of memory, the build goes before the games
+                    code = afar.run(HOST, first + f"bash ~/.guard/elsewhere.sh {'--release ' if release else ''}. {commit} ~/out/{name}", beside=beside, low=5, need=memory(release), cores="build")  # short of memory, the build goes before the games
                     made = True
                     if code:
                         afar.stop(f"{HOST} could not build {name}" if code != afar.BUSY else "not now", code)
@@ -531,7 +538,7 @@ def cargo(words, only):
         if built:  # not every build makes a program (--tests): the last agent's must not pass for this one's
             afar.ssh(HOST, f"rm -f target/{folder}/mindtide")
         count({"b": "build", "build": "build", "t": "tests", "test": "tests"}.get(words[0]))
-        code = afar.run(HOST, first + "cargo " + shlex.join(words), low=5, cores="build")
+        code = afar.run(HOST, first + "cargo " + shlex.join(words), low=5, need=memory(folder == "release"), cores="build")
         built = built and code == 0 and there(f"test -x target/{folder}/mindtide")
         if built:
             afar.sync(HOST, [f"target/{folder}/mindtide"], sent, back=True)
