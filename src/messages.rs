@@ -59,7 +59,12 @@ pub enum ToGame {
     /// Everything broken is whole again.
     Mend,
     /// Whatever is so near and can break does: for the walks and for trying it out.
-    Break { within: f32 },
+    Break {
+        within: f32,
+        /// How hard, in newton seconds; if nothing is said, hard enough for anything.
+        #[serde(default)]
+        push: Option<f32>,
+    },
     /// How many pieces lie about, whether they lie still, and whether any fell through the ground.
     Pieces,
     /// Trees so near that can break fall, away from whoever asks; and how many are down, and whether they lie still.
