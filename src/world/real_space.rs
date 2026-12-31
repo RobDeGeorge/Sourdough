@@ -102,14 +102,13 @@ impl Walls<'_, '_> {
                 Stuff::EARTH
             };
         }
-        // The house has walls one hears a little through, plastered outside and lined inside; the tower's are a metre of stone.
-        if ["House_Walls", "House_Roof", "Slates_House"].iter().any(|n| own.starts_with(n) || over.starts_with(n)) {
-            return HOME;
-        }
         let known = stuff(paint, own);
         let known = if known == Stuff::ROCK { stuff("", over) } else { known };
         // A wall is met on its face: a hand's breadth into the room says which room it is. The tower is bare stone.
         let lived_in = |at: Vec3| self.area.room_at(at).is_some_and(|room| room != super::indoors::TOWER);
+        // One hears a little through the house's walls and roof, which throw back as much as they did; the tower's are a metre of stone.
+        let house = ["House_Walls", "House_Roof", "Slates_House"].iter().any(|n| own.starts_with(n) || over.starts_with(n));
+        let known = if house { Stuff { lets: HOME.lets, ..known } } else { known };
         // She is solid in a dozen full bodies that reach into one another: one skin all the same.
         if own.starts_with("Ship_") || over.starts_with("Ship_") {
             return Stuff { skin: SHIP, ..known };
