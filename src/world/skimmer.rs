@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use super::boat::BOAT;
 use super::flight::between;
 use super::layers::Layer;
+use super::merge::Alone;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::ship::{self, Cabin, FAR_OUT, PILOT};
 use super::skim::{Feel, Ride, Sledge};
@@ -16,7 +17,7 @@ use crate::area::{CurrentArea, InArea};
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::ToUi;
 use crate::player::motion::{HALF_HEIGHT, Motion};
-use crate::player::{CameraSystems, EYE_HEIGHT, IntentSystems, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
+use crate::player::{CameraSystems, EYE_HEIGHT, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches, switched_on};
 
@@ -26,6 +27,14 @@ const GRIPS: [Vec3; 2] = [Vec3::new(-0.34, 1.12, -0.42), Vec3::new(0.34, 1.12, -
 /// From her middle one can get on, metres. And so far to her left one gets off.
 const REACH: f32 = 2.6;
 const OFF: f32 = 1.9;
+/// How deep the feet of a swimmer hang: let go higher, one drops and goes under.
+const FLOATS: f32 = 1.50;
+/// Where the handlebar turns about its post.
+const POST: Vec3 = Vec3::new(0.0, 0.70, -0.62);
+/// On the sand of the cove, bow to the sea: by the scene's own list nothing solid stands within three metres of her middle, nor before her.
+const STANDS: Vec2 = Vec2::new(8.5, -1.5);
+/// Left so far away, and out of sight, she is back where she stands.
+const LEFT: f32 = 150.0;
 /// Her body for what she runs into: where, how thick.
 const BODY: [(Vec3, f32); 5] = [
     (Vec3::new(0.0, 0.45, -2.0), 0.28),
@@ -60,12 +69,12 @@ impl Plugin for SkimmerPlugin {
             (
                 launch.run_if(switched_on("skimmer")),
                 board.after(super::seats::Choosing).before(Noticing),
+                // Before the ship's own view takes V.
+                change_view.before(ship::outlook),
                 view.after(ship::outlook).before(CameraSystems),
             )
                 .run_if(in_state(AppState::Playing)),
         )
-        // V is taken by the ship's own view otherwise.
-        .add_systems(PreUpdate, change_view.after(IntentSystems).run_if(in_state(AppState::Playing)))
         .add_systems(FixedUpdate, ride.after(MoveSystems).run_if(in_state(AppState::Playing)));
     }
 }
@@ -79,11 +88,11 @@ fn launch(
     mut meshes: ResMut<Assets<Mesh>>,
     mut paints: ResMut<Assets<Painted>>,
 ) {
-    let Some(def) = area.def.ship.as_ref().filter(|_| already.is_empty()) else { return };
-    // Beside the ship, off her right wing, and pointing the same way.
-    let bow = def.facing.to_radians();
-    let heading = (-bow.cos()).atan2(-bow.sin());
-    let from = Vec3::new(def.at[0], 60.0, def.at[1]) + Quat::from_rotation_y(heading) * Vec3::X * 8.0;
+    // Where the ship is, she is too.
+    if area.def.ship.is_none() || !already.is_empty() {
+        return;
+    }
+    let (from, heading) = (Vec3::new(STANDS.x, 60.0, STANDS.y), 0.0);
     let filter = SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT);
     let Some(hit) = space.cast_ray(from, Dir3::NEG_Y, 100.0, true, &filter) else { return };
     let place = from - Vec3::Y * hit.distance;
@@ -106,7 +115,7 @@ fn launch(
             (InArea, Layer::Boats),
             Name::new("Skimmer"),
             Switch::new("skimmer"),
-            Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, outside: false, shaken: 0.0, puff: 0.0 },
+            Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, outside: true, shaken: 0.0, puff: 0.0 },
             Transform::from_translation(place).with_rotation(Quat::from_rotation_y(heading)),
             Visibility::default(),
             RigidBody::Kinematic,
@@ -118,7 +127,8 @@ fn launch(
                 on.spawn((Collider::cuboid(size[0], size[1], size[2]), CollisionLayers::new(BOAT, LayerMask::ALL), Transform::from_translation(at)));
             }
             let mut put = |mesh: &Handle<Mesh>, paint: &Handle<Painted>, at: Transform| {
-                on.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), at));
+                // `Alone`, or her hull is drawn together with what stands there for good.
+                on.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Alone, at));
             };
             // Hull: blue below, cream above, a brass nose.
             put(&ball, &ink, egg(0.0, 0.42, -0.1, 0.40, 0.32, 2.35));
@@ -147,14 +157,14 @@ fn launch(
                 put(&ball, &dark, egg(0.46 * side, 0.36, 0.05, 0.13, 0.03, 0.45));
             }
             // The handlebar turns about its post.
-            on.spawn((Bar, Transform::from_xyz(0.0, 0.70, -0.62), Visibility::default())).with_children(|bars| {
+            on.spawn((Bar, Transform::from_translation(POST), Visibility::default())).with_children(|bars| {
                 for (paint, from, to, thick) in [
                     (&brass, Vec3::ZERO, Vec3::new(0.0, 0.40, 0.16), 0.022),
                     (&brass, Vec3::new(-0.24, 0.41, 0.16), Vec3::new(0.24, 0.41, 0.16), 0.018),
                     (&dark, Vec3::new(-0.42, 0.42, 0.21), Vec3::new(-0.24, 0.41, 0.16), 0.024),
                     (&dark, Vec3::new(0.24, 0.41, 0.16), Vec3::new(0.42, 0.42, 0.21), 0.024),
                 ] {
-                    bars.spawn((Mesh3d(rod.clone()), MeshMaterial3d(paint.clone()), bar(from, to, thick)));
+                    bars.spawn((Mesh3d(rod.clone()), MeshMaterial3d(paint.clone()), Alone, bar(from, to, thick)));
                 }
             });
         })
@@ -254,6 +264,10 @@ fn ride(
         let her = &mut *her;
         her.sledge.pos -= off;
         her.home.0 -= off;
+        let far = |p: Vec3| p.distance(motion.pos) > LEFT;
+        if !her.ridden && far(her.sledge.pos) && her.home.0.distance(her.sledge.pos) > 20.0 {
+            her.sledge = Sledge::resting(her.home.0, her.home.1);
+        }
         let mine = her.ridden && !her.leaving;
         let go = if mine {
             Ride { gas: intent.travel.z, turn: intent.travel.x, burn: intent.sprint, press: intent.travel.y > 0.5, on: true }
@@ -314,6 +328,14 @@ fn ride(
             let back = -her.sledge.vel * 0.15 + Vec3::Y * (0.6 + pace * 0.06);
             if afloat {
                 sprays.write(Spray { at: low, push: back, drops: 4 + (pace * 0.3) as u32, wide: 0.7, mist: 0.7 });
+                // And from under the bows of her floats, outwards, where the rider sees it.
+                if pace > 8.0 {
+                    for side in [-1.0, 1.0] {
+                        let bow = her.sledge.pos + turn * Vec3::new(1.35 * side, 0.0, -0.9);
+                        let out = turn * Vec3::X * side * (0.8 + pace * 0.05) + Vec3::Y * (0.5 + pace * 0.04) + her.sledge.vel * 0.5;
+                        sprays.write(Spray { at: bow.with_y(under[0] + 0.05), push: out, drops: 2 + (pace * 0.12) as u32, wide: 0.25, mist: 0.35 });
+                    }
+                }
             } else {
                 dusts.write(Dust { at: low, push: back * 0.6, wide: 0.6, puffs: 1 });
             }
@@ -335,7 +357,7 @@ fn ride(
                     let from = at.transform_point(Vec3::new(x, 0.0, 0.2)) + Vec3::Y * 1.6;
                     let ground = space.cast_ray(from, Dir3::NEG_Y, 6.0, true, &filter).map_or(f32::MIN, |h| from.y - h.distance);
                     // In deep water one swims.
-                    let feet = from.with_y(ground.max(sea.surface(from).map_or(f32::MIN, |w| w - 1.25)));
+                    let feet = from.with_y(ground.max(sea.surface(from).map_or(f32::MIN, |w| w - FLOATS)));
                     let body = Collider::capsule(0.26, 1.10);
                     (feet.y > f32::MIN && space.shape_intersections(&body, feet + Vec3::Y * (HALF_HEIGHT + 0.12), Quat::IDENTITY, &filter).is_empty()).then_some(feet)
                 });
@@ -359,6 +381,7 @@ fn view(
     space: SpatialQuery,
     player: Single<Entity, With<Player>>,
     hers: Query<(&Skimmer, &Transform)>,
+    bars: Query<&Transform, (With<Bar>, Without<Skimmer>, Without<PlayerCamera>)>,
     mut was: Local<Option<(f32, f32, f32)>>,
     mut rests: Local<f32>,
     mut kept: Local<(f32, f32)>,
@@ -405,7 +428,8 @@ fn view(
     // The body sits as in the ship, with the hands at the grips.
     cabin.climbs = false;
     cabin.frame = Transform::from_translation(at.transform_point(EYE - PILOT)).with_rotation(at.rotation);
-    cabin.hands = GRIPS.map(|g| g - EYE + PILOT);
+    let steered = bars.iter().next().map_or(Quat::IDENTITY, |b| b.rotation);
+    cabin.hands = GRIPS.map(|g| POST + steered * (g - POST) - EYE + PILOT);
 }
 
 #[cfg(test)]
