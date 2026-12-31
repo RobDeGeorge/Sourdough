@@ -217,17 +217,31 @@ pub fn from_afar(from: &Image) -> Option<Image> {
 pub fn strands(from: &Image) -> Option<Image> {
     let data = from.data.clone().filter(|d| d.len() == (from.width() * from.height() * 4) as usize)?;
     let mut image = picture(data, from.size(), 4, from.texture_descriptor.format);
-    let covered = |all: &[u8]| all.as_chunks::<4>().0.iter().filter(|q| q[3] > 127).count() as f32 / (all.len() / 4) as f32;
     let (many, data) = (image.texture_descriptor.mip_level_count, image.data.as_mut()?);
-    let (mut at, mut long) = (0, (from.width() * from.height() * 4) as usize);
-    let whole = covered(&data[..long]);
+    // Each part of the picture by itself: the hairs of a brow are painted finer than those of a head, and would be gone first.
+    const PARTS: (usize, usize) = (8, 2);
+    let within = |part: usize, wide: usize, high: usize| {
+        let (w, h) = (wide / PARTS.0, high / PARTS.1);
+        let (x, y) = (part % PARTS.0 * w, part / PARTS.0 * h);
+        (y..y + h).flat_map(move |y| (x..x + w).map(move |x| (y * wide + x) * 4 + 3)).collect::<Vec<usize>>()
+    };
+    let covered = |all: &[u8], at: &[usize], by: f32| at.iter().filter(|i| all[**i] as f32 * by > 127.0).count() as f32 / at.len().max(1) as f32;
+    let (mut wide, mut high) = (from.width() as usize, from.height() as usize);
+    let whole: Vec<f32> = (0..PARTS.0 * PARTS.1).map(|p| covered(data, &within(p, wide, high), 1.0)).collect();
+    let mut times = vec![1.0_f32; whole.len()];
+    let mut start = 0;
     for _ in 1..many {
-        (at, long) = (at + long, long / 4);
-        let part = &mut data[at..at + long];
-        let was = part.to_vec();
-        let more = |by: f32| was.iter().enumerate().map(|(i, v)| if i % 4 == 3 { (*v as f32 * by).min(255.0) as u8 } else { *v }).collect::<Vec<u8>>();
-        let by = (0..40).map(|i| 1.0 + i as f32 * 0.1).find(|by| covered(&more(*by)) >= whole).unwrap_or(5.0);
-        part.copy_from_slice(&more(by));
+        start += wide * high * 4;
+        (wide, high) = (wide / 2, high / 2);
+        let level = &mut data[start..start + wide * high * 4];
+        for (part, (whole, by)) in whole.iter().zip(&mut times).enumerate() {
+            let at = within(part, wide, high);
+            // Too few dots left to count: as much as the size before.
+            if at.len() >= 32 {
+                *by = (0..80).map(|i| 1.0 + i as f32 * 0.1).find(|by| covered(level, &at, *by) >= *whole).unwrap_or(9.0);
+            }
+            at.iter().for_each(|i| level[*i] = (level[*i] as f32 * *by).min(255.0) as u8);
+        }
     }
     Some(image)
 }
@@ -347,7 +361,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         q = q.lerp(shadow, c[2] * stubble * 0.95);
         q = q.lerp(root, c[1] * 0.92);
         // Where hairs stand in the brow it is a little less: they are fine, and from two steps away only this is seen.
-        q = q.lerp(brow, c[0] * if real.is_some() { 0.55 } else { 1.0 });
+        q = q.lerp(brow, c[0] * if real.is_some() { 0.75 } else { 1.0 });
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);
         let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
@@ -505,6 +519,27 @@ mod tests {
         for _ in 1..5 {
             (at, long) = (at + long, long / 4);
             assert!((share(&data[at..at + long]) - first).abs() < 0.12);
+        }
+    }
+
+    #[test]
+    fn brows_are_not_gone_from_afar() {
+        let file = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/things/people/page/own-hairs.png")).unwrap().to_rgba8();
+        let (wide, high) = (file.width() as usize, file.height() as usize);
+        let size = Extent3d { width: file.width(), height: file.height(), depth_or_array_layers: 1 };
+        let made = strands(&Image::new(size, TextureDimension::D2, file.into_raw(), TextureFormat::Rgba8Unorm, RenderAssetUsages::MAIN_WORLD)).unwrap();
+        let data = made.data.unwrap();
+        // They are painted in the last eighth of the lower half.
+        let share = |start: usize, w: usize, h: usize| {
+            let dots = (h / 2..h).flat_map(|y| (w * 7 / 8..w).map(move |x| start + (y * w + x) * 4 + 3));
+            dots.filter(|i| data[*i] > 127).count() as f32 / (w / 8 * (h / 2)) as f32
+        };
+        let first = share(0, wide, high);
+        assert!(first > 0.05);
+        let mut start = 0;
+        for level in 1..6 {
+            start += (wide >> (level - 1)) * (high >> (level - 1)) * 4;
+            assert!(share(start, wide >> level, high >> level) > first * 0.9);
         }
     }
 
