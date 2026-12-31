@@ -579,6 +579,7 @@ pub struct Firm<'w, 's> {
     grounds: Query<'w, 's, (), With<Heights>>,
     owns: Query<'w, 's, (), With<OwnGround>>,
     cellars: Query<'w, 's, &'static GlobalTransform, With<super::cellar::Cellar>>,
+    tent: Option<Res<'w, super::big_tent::Doorway>>,
 }
 
 impl Firm<'_, '_> {
@@ -595,7 +596,12 @@ impl Firm<'_, '_> {
 
     /// Whether somebody is where one belongs under the ground, with the open shaft overhead.
     pub fn in_cellar(&self, at: Vec3) -> bool {
-        self.cellars.iter().any(|c| super::cellar::rooms(c.affine().inverse().transform_point3(at)))
+        self.cellars.iter().any(|c| super::cellar::rooms(c.affine().inverse().transform_point3(at))) || self.tent.as_ref().is_some_and(|t| t.holds(at))
+    }
+
+    /// How far the tent's opening moves whoever is there now, between the tent and its hall.
+    pub fn tent_takes(&self, at: Vec3) -> Vec3 {
+        self.tent.as_ref().map_or(Vec3::ZERO, |t| t.takes(at))
     }
 
     /// Says whether something solid is the ground one walks on about there, and not the sheet that runs on below it: where a place
