@@ -32,7 +32,7 @@ def paint(name, rgb, rough=0.8, metal=0.0, glow=0.0):
     return paints[name]
 ROCK = paint("Cinema_Rock", (.36, .31, .26), .95); WALL = paint("Cinema_Wall", (.17, .045, .045), .95); CARPET = paint("Cinema_Carpet", (.17, .030, .036), 1)
 VELVET = paint("Cinema_Velvet", (.34, .028, .036), .85); WOOD = paint("Cinema_Wood", (.11, .048, .022), .65); BRASS = paint("Cinema_Brass", (.62, .42, .17), .35, 1)
-DARK = paint("Cinema_Dark", (.012, .012, .014), .7); SCREEN = paint("Cinema_Screen", (.62, .70, .82), .9, 0, 1.1); COVE = paint("Cinema_Cove", (1.0, .58, .26), .5, 0, 7.0); LAMP = paint("Cinema_Lamp", (1.0, .62, .28), .5, 0, 38.0)
+DARK = paint("Cinema_Dark", (.012, .012, .014), .7); SCREEN = paint("Cinema_Screen", (.62, .70, .82), .9, 0, 1.1); POSTER = paint("Cinema_Poster", (.45, .42, .36), .7); WINDOW = paint("Cinema_Window", (1.0, .72, .40), .5, 0, 3.0); BEAM = paint("Cinema_Beam", (.8, .85, 1.0), 1); COVE = paint("Cinema_Cove", (1.0, .58, .26), .5, 0, 7.0); LAMP = paint("Cinema_Lamp", (1.0, .62, .28), .5, 0, 38.0)
 
 
 class Part:
@@ -62,8 +62,17 @@ class Part:
                 q = i / n; ph = q * folds * 2 * math.pi + .5 * math.sin(q * 9.1); d = deep * (.55 + .45 * (1 - t)) * (math.sin(ph) + .25 * math.sin(2 * ph + 1.3 + t))
                 v.append((x0 + (x1 - x0) * q + side[0] * d, y0 + (y1 - y0) * q + side[1] * d, low + (high - low) * t))
         s.quads(v, [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(k - 1) for i in range(n)], mat, True)
-    def done(s):
-        me = bpy.data.meshes.new(s.name); me.from_pydata(s.v, [], s.f); [me.materials.append(m) for m in s.paints]
+    def fine(s, most):
+        """Cuts what is flat into squares no longer than this: the light is kept in the corners."""
+        v, f, m, soft = [tuple(p) for p in s.v], [], [], []
+        for q, mat, so in zip(s.f, s.m, s.soft):
+            a, b, c, d = (np.array(s.v[i]) for i in q); n = max(1, math.ceil(max(np.linalg.norm(b - a), np.linalg.norm(c - d)) / most)); k = max(1, math.ceil(max(np.linalg.norm(d - a), np.linalg.norm(c - b)) / most))
+            if so or n * k == 1: f.append(q); m.append(mat); soft.append(so); continue
+            at = len(v); v += [tuple((a * (1 - i / n) + b * i / n) * (1 - j / k) + (d * (1 - i / n) + c * i / n) * j / k) for j in range(k + 1) for i in range(n + 1)]
+            f += [(at + j * (n + 1) + i, at + j * (n + 1) + i + 1, at + (j + 1) * (n + 1) + i + 1, at + (j + 1) * (n + 1) + i) for j in range(k) for i in range(n)]; m += [mat] * (n * k); soft += [False] * (n * k)
+        s.v, s.f, s.m, s.soft = v, f, m, soft
+    def done(s, most=.45):
+        s.fine(most); me = bpy.data.meshes.new(s.name); me.from_pydata(s.v, [], s.f); [me.materials.append(m) for m in s.paints]
         me.polygons.foreach_set("material_index", s.m); me.polygons.foreach_set("use_smooth", s.soft); me.update()
         o = bpy.data.objects.new(s.name, me); scene.collection.objects.link(o); return o
 
@@ -100,7 +109,7 @@ slab((PASS_W, Y0 - T, LOW - .3), (X1, Y0, TOP), WALL); slab((X0, Y0 - T, LOW - .
 slab((X0, Y0, TOP), (X1, Y1, TOP + T), DARK)
 for x in np.linspace(1.2, 12.4, 5): slab((x - .11, Y0, TOP - .32), (x + .11, Y1, TOP), WOOD)          # beams
 for y0, y1 in ((Y0, Y0 + .05), (Y1 - .05, Y1)):                                                       # wainscot and rail
-    a, b, s = (PASS_W + .32) if y0 == Y0 else X0, 11.4, 1 if y0 == Y0 else -1; wall = Y0 if s > 0 else Y1
+    a, b, s = (PASS_W + .32) if y0 == Y0 else X0, 10.3, 1 if y0 == Y0 else -1; wall = Y0 if s > 0 else Y1
     slab((a, y0, LOW), (b, y1, 1.0), WOOD); slab((a, min(wall, wall + s * .08), 1.0), (b, max(wall, wall + s * .08), 1.05), BRASS)
     for x in np.arange(a + .06, b - .5, .92): slab((x, min(wall + s * .05, wall + s * .075), LOW), (x + .10, max(wall + s * .05, wall + s * .075), 1.0), WOOD)
 shell.done()
@@ -111,7 +120,7 @@ c.cloth(((-PASS_W - .15, Y0 + .16), (-.28, Y0 + .16)), .02, PASS_H + .22, VELVET
 for a, b in ((MID - 4.45, MID - 3.72), (MID + 3.72, MID + 4.45)): c.cloth(((X1 - .32, a), (X1 - .32, b)), LOW, 4.95, VELVET, 5, .07, (-1, 0))
 c.cloth(((X1 - .42, MID - 4.5), (X1 - .42, MID + 4.5)), 4.45, 5.05, VELVET, 34, .05, (-1, 0))
 for y, s in ((Y0 + .12, 1), (Y1 - .12, -1)):
-    for x in (2.55, 5.25, 7.95, 10.65): c.cloth(((x - .45, y), (x + .45, y)), 1.05, TOP - .32, VELVET, 5, .045, (0, s))
+    for x in (2.55, 5.25, 7.95): c.cloth(((x - .45, y), (x + .45, y)), 1.05, TOP - .32, VELVET, 5, .045, (0, s))
 c.done()
 
 # ---- screens ----
@@ -119,7 +128,7 @@ def screen(name, at, wide, high, face):
     """Middle, size, and which way it looks in the plan; a dark frame round it."""
     f = np.array([math.cos(face), math.sin(face), 0]); r = np.array([-f[1], f[0], 0]); up = np.array([0, 0, 1.]); at = np.array(at)  # r: to the right of who looks at it
     p = Part(name); q = [at - r * wide / 2 - up * high / 2, at + r * wide / 2 - up * high / 2, at + r * wide / 2 + up * high / 2, at - r * wide / 2 + up * high / 2]
-    p.quads(q, [(0, 1, 2, 3)], SCREEN); o = p.done(); uv = o.data.uv_layers.new(name="UVMap")
+    p.quads(q, [(0, 1, 2, 3)], SCREEN); o = p.done(99); uv = o.data.uv_layers.new(name="UVMap")
     for l, t in zip(uv.data, ((0, 0), (1, 0), (1, 1), (0, 1))): l.uv = t
     n = o.data.polygons[0].normal
     if n.dot(f.tolist()) < 0: raise SystemExit(f"{name} looks at the wall")
@@ -129,7 +138,22 @@ def screen(name, at, wide, high, face):
         e.quads(v, [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], DARK)
     e.done()
 screen("Screen_Main", (X1 - .14, MID, 2.35), 7.2, 4.05, math.pi)
-for name, y, a in (("Screen_Left", Y1 - 1.42, math.radians(180 + 42)), ("Screen_Right", Y0 + 1.42, math.radians(180 - 42))): screen(name, (X1 - 1.45, y, 1.95), 3.1, 1.74, a)
+for name, y, a in (("Screen_Left", MID + 5.25, math.radians(180 + 60)), ("Screen_Right", MID - 5.25, math.radians(180 - 60))): screen(name, (X1 - 2.5, y, 2.0), 4.4, 2.475, a)
+
+# ---- the back wall: the window of the projector, its beam, two posters ----
+back = Part("Cinema_Back"); wy, wz = MID, 3.55
+for lo, hi in (((X0, wy - .52, wz - .30), (X0 + .07, wy - .42, wz + .30)), ((X0, wy + .42, wz - .30), (X0 + .07, wy + .52, wz + .30)), ((X0, wy - .52, wz + .30), (X0 + .07, wy + .52, wz + .40)), ((X0, wy - .52, wz - .40), (X0 + .10, wy + .52, wz - .30))): back.box(lo, hi, WOOD)
+posters = {}
+for name, y in (("Poster_Island", MID + 3.1), ("Poster_Skimmer", MID - 2.6)):
+    w, h, z = .95, 1.40, 1.62
+    for lo, hi in (((X0, y - w / 2 - .06, z - h / 2 - .06), (X0 + .05, y - w / 2, z + h / 2 + .06)), ((X0, y + w / 2, z - h / 2 - .06), (X0 + .05, y + w / 2 + .06, z + h / 2 + .06)), ((X0, y - w / 2, z + h / 2), (X0 + .05, y + w / 2, z + h / 2 + .06)), ((X0, y - w / 2, z - h / 2 - .06), (X0 + .05, y + w / 2, z - h / 2))): back.box(lo, hi, BRASS)
+    q = Part(name); q.quads([(X0 + .02, y + w / 2 * a, z + h / 2 * b) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [(0, 1, 2, 3)], POSTER); o = q.done(.25); posters[name] = o
+    uv = o.data.uv_layers.new(name="UVMap")
+    for l in o.data.loops: c = o.data.vertices[l.vertex_index].co; uv.data[l.index].uv = (1 - (c.y - y + w / 2) / w, (c.z - z + h / 2) / h)
+back.done()
+win = Part("Cinema_Window"); win.quads([(X0 + .03, wy + .42 * a, wz + .30 * b) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [(0, 1, 2, 3)], WINDOW); win.done(99)
+beam = Part("Cinema_Beam"); near = [(X0 + .05, wy + .10 * a, wz + .06 * b) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; far = [(X1 - .16, MID + 3.6 * a, 2.35 + 2.025 * b) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+beam.quads(near + far, [(i, (i + 1) % 4, (i + 1) % 4 + 4, i + 4) for i in range(4)], BEAM); beam.done(99)
 
 # ---- seats ----
 seats, n = Part("Cinema_Seats"), 0
@@ -156,9 +180,43 @@ for y in (1.6, 4.6):
 for x in np.linspace(1.2, 12.4, 5)[:4]: bulbs.box((x + .13, Y0 + .6, TOP - .30), (x + .17, Y1 - .6, TOP - .26), COVE)
 lamps.done(); bulbs.done()
 
+# ---- the light, once, by rays: how much of it every corner gets from the lamps, the big screen, the left and the right one ----
+# Kept as the root of its share of MOST, in red, green, blue and alpha: src/world/cinema.rs and cinema.wesl have the same numbers.
+MOST = (1.0, 0.4, 0.2, 0.2)
+def shine(which):
+    for m, strong in ((LAMP, 38.0), (COVE, 7.0), (WINDOW, 3.0)): m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = strong if which == 0 else 0
+    for i, name in ((1, "Screen_Main"), (2, "Screen_Left"), (3, "Screen_Right")): glows[i].node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 1.0 if which == i else 0
+if "bake" in words:
+    glows = {}
+    for i, name in ((1, "Screen_Main"), (2, "Screen_Left"), (3, "Screen_Right")):
+        m = SCREEN.copy(); m.name = name; b = m.node_tree.nodes["Principled BSDF"]; b.inputs["Emission Color"].default_value = (1, 1, 1, 1); b.inputs["Base Color"].default_value = (.02, .02, .02, 1); scene.objects[name].data.materials[0] = m; glows[i] = m
+    scene.objects["Cinema_Beam"].hide_render = True
+    lit = [o for o in scene.objects if o.type == "MESH" and not o.name.startswith(("Screen", "Cinema_Bulbs", "Cinema_Window", "Cinema_Beam", "Poster"))]
+    bpy.ops.object.select_all(action="DESELECT"); [o.select_set(True) for o in lit]; bpy.context.view_layer.objects.active = lit[0]; bpy.ops.object.join(); room = bpy.context.view_layer.objects.active; room.name = room.data.name = "Cinema_Room"
+    w = bpy.data.worlds.new("night"); scene.world = w; w.use_nodes = True; w.node_tree.nodes["Background"].inputs[1].default_value = 0
+    scene.render.engine = "CYCLES"; scene.cycles.device = "CPU"; scene.cycles.samples = 24 if "quick" in words else 384; scene.cycles.max_bounces = 6; scene.render.threads_mode = "FIXED"; scene.render.threads = 4
+    scene.render.bake.target = "VERTEX_COLORS"
+    for o in (room, *posters.values()):
+        me = o.data; light = me.color_attributes.new("Light", "FLOAT_COLOR", "CORNER"); me.color_attributes.active_color = light
+        bpy.ops.object.select_all(action="DESELECT"); o.select_set(True); bpy.context.view_layer.objects.active = o; n = len(me.loops); keep = np.zeros((n, 4), np.float32)
+        for k in range(4):
+            shine(k); bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, target="VERTEX_COLORS")
+            c = np.empty(n * 4, np.float32); me.color_attributes["Light"].data.foreach_get("color", c); keep[:, k] = c.reshape(-1, 4)[:, :3] @ (.2126, .7152, .0722)
+        # Corners that lie together and look the same way share what they got: one ray more or less should not show.
+        at, nr = np.empty(len(me.vertices) * 3), np.empty(n * 3); me.vertices.foreach_get("co", at); me.corner_normals.foreach_get("vector", nr); vi = np.empty(n, int); me.loops.foreach_get("vertex_index", vi)
+        key = np.hstack([np.round(at.reshape(-1, 3)[vi] * 200), np.round(nr.reshape(-1, 3) * 4)]).astype(int); _, inv = np.unique(key, axis=0, return_inverse=True); inv = inv.ravel(); many = np.bincount(inv)
+        for k in range(4): keep[:, k] = (np.bincount(inv, keep[:, k]) / many)[inv]
+        print("LIGHT", o.name, "middle", np.median(keep, 0).round(4), "nearly most", np.percentile(keep, 99, axis=0).round(3), flush=True)
+        me.color_attributes["Light"].data.foreach_set("color", np.sqrt(np.clip(keep / MOST, 0, 1)).astype(np.float32).ravel())
+        if o is room:   # what no light ever reaches is the outside of the walls
+            import bmesh
+            dark = np.zeros(len(me.polygons)); start = np.empty(len(me.polygons), int); me.polygons.foreach_get("loop_start", start); dark = np.maximum.reduceat(keep.max(1), start) < 2e-5
+            b = bmesh.new(); b.from_mesh(me); b.faces.ensure_lookup_table(); bmesh.ops.delete(b, geom=[b.faces[i] for i in np.flatnonzero(dark)], context="FACES"); b.to_mesh(me); b.free(); print("OUTSIDE", int(dark.sum()), "faces left out")
+    shine(0)
+
 tris = {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in scene.objects if o.type == "MESH"}
-print("PART", tris, "ALL", sum(tris.values()), "seats", n)
-bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "cinema.blend")); bpy.ops.export_scene.gltf(filepath=str(OUT / "cinema.glb"), export_format="GLB", export_apply=True)
+print("PART", tris, "ALL", sum(tris.values()), "seats", sum(o.name.startswith("Sit_") for o in scene.objects))
+bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "cinema.blend")); bpy.ops.export_scene.gltf(filepath=str(OUT / "cinema.glb"), export_format="GLB", export_apply=True, **({"export_vertex_color": "ACTIVE", "export_all_vertex_colors": False, "export_active_vertex_color_when_no_material": True} if "bake" in words else {}))
 if LOOK:
     scene.render.engine = "CYCLES"; scene.cycles.device = "CPU"; scene.cycles.samples = 48; scene.cycles.use_denoising = True; scene.cycles.max_bounces = 5
     scene.render.threads_mode = "FIXED"; scene.render.threads = 4; scene.render.resolution_x, scene.render.resolution_y = 960, 540
