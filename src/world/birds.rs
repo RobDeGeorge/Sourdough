@@ -542,6 +542,7 @@ fn live(
 }
 
 fn draw(flock: Res<Flock>, mut meshes: ResMut<Assets<Mesh>>) {
+    let _watch = super::survey::watch("birds");
     if flock.gulls.is_empty() {
         return;
     }

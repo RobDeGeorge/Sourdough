@@ -7,10 +7,12 @@
 mod again;
 mod area;
 mod bag;
+mod bolt;
 #[cfg(not(target_arch = "wasm32"))]
 mod cores;
 mod dev;
 mod feel;
+mod health;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
 mod autotest;
 #[cfg(all(feature = "autotest", not(target_arch = "wasm32")))]
@@ -34,6 +36,8 @@ mod recipes;
 mod shaders;
 mod state;
 mod switches;
+#[cfg(not(target_arch = "wasm32"))]
+mod telemetry;
 mod ui;
 mod voice;
 mod world;
@@ -88,6 +92,7 @@ fn main() -> AppExit {
             messages::MessagesPlugin,
             switches::SwitchPlugin,
             feel::FeelPlugin,
+            health::HealthPlugin,
             area::AreaPlugin,
             world::WorldPlugin,
             player::PlayerPlugin,
@@ -99,7 +104,7 @@ fn main() -> AppExit {
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        app.add_plugins((memory::MemoryPlugin, cores::CoresPlugin, ready::ReadyPlugin, journal::JournalPlugin, world::rounds::RoundsPlugin));
+        app.add_plugins((memory::MemoryPlugin, cores::CoresPlugin, ready::ReadyPlugin, journal::JournalPlugin, telemetry::TelemetryPlugin, world::rounds::RoundsPlugin));
         if world::offscreen::asked() {
             app.add_plugins(world::offscreen::OffscreenPlugin);
         }
