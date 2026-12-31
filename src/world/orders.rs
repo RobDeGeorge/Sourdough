@@ -22,8 +22,8 @@ impl Plugin for OrdersPlugin {
         app.init_resource::<Orders>()
             .add_systems(OnEnter(AppState::Building), |mut orders: ResMut<Orders>| orders.0.clear())
             .add_systems(OnEnter(AppState::Playing), take_stock)
-            .add_systems(Update, listen.run_if(in_state(AppState::Playing)))
-            .add_systems(FixedUpdate, (bring, tidy).chain().run_if(in_state(AppState::Playing)));
+            .add_systems(Update, listen.in_set(crate::state::Playing))
+            .add_systems(FixedUpdate, (bring, tidy).chain().in_set(crate::state::Playing));
     }
 }
 
