@@ -19,7 +19,6 @@ use bevy::window::{Monitor, OnMonitor, PrimaryWindow};
 
 use super::keep::Kept;
 use crate::player::PlayerCamera;
-use crate::state::AppState;
 use crate::world::offscreen::Picture;
 use crate::world::soft::Further;
 
@@ -214,7 +213,7 @@ impl Plugin for FinerPlugin {
             _ => Finer::default(),
         };
         if !finer.settled || finer.unseen {
-            app.add_systems(Update, (switched, notice.run_if(in_state(AppState::Playing)), go_further.run_if(|| std::env::var_os("MINDTIDE_FAR").is_none())).chain().before(fit));
+            app.add_systems(Update, (switched, notice.in_set(crate::state::Playing), go_further.run_if(|| std::env::var_os("MINDTIDE_FAR").is_none())).chain().before(fit));
         }
         app.insert_resource(Screen(PICTURES)).init_resource::<Drawn>().insert_resource(finer).add_systems(Update, (crisp, fit, fit_offscreen.run_if(resource_exists::<Picture>))).add_systems(PostUpdate, look_again.before(CameraUpdateSystems));
     }

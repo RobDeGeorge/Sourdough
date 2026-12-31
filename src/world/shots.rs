@@ -510,12 +510,27 @@ fn thaw(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut Fr
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Flies;
 
+/// Whether anything flies, sticks or glows: also in the hand, at a robot's muzzle and in a gust, whose sheets `face` turns to the eye.
+#[allow(clippy::type_complexity)]
+fn anything(
+    there: Query<(), Or<(With<Flying>, With<Stuck>, With<Frost>)>>,
+    mut sticks: MessageReader<Sticks>,
+    lit: Query<&Lit>,
+    sheets: Query<&ChildOf, With<Faces>>,
+    seen: Query<&Visibility>,
+    mut awake: Local<crate::state::Awake>,
+) -> bool {
+    let comes = sticks.read().count() > 0;
+    let shows = || sheets.iter().any(|of| seen.get(of.parent()).is_ok_and(|seen| *seen != Visibility::Hidden));
+    awake.while_(comes || !there.is_empty() || lit.iter().any(|lit| lit.lumens > 0.0) || shows())
+}
+
 pub struct ShotsPlugin;
 
 impl Plugin for ShotsPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Sticks>().add_message::<Chilled>();
-        app.add_systems(OnEnter(AppState::Building), kit).add_systems(Update, (fly.in_set(Flies), (face, shine, (stick, melt, thaw).chain())).chain().run_if(in_state(AppState::Playing)));
+        app.add_systems(OnEnter(AppState::Building), kit).add_systems(Update, (fly.in_set(Flies), (face, shine, (stick, melt, thaw).chain())).chain().in_set(crate::state::Playing).run_if(anything));
     }
 }
 
