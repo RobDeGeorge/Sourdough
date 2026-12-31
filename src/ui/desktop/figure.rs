@@ -24,7 +24,7 @@ use super::folk::{GROWN_ON, Person, anew, before};
 use super::flesh::{Grows, InSocket, SkinOf};
 use super::skin::{Layers, Painted, Wish, layers_of, paint, skin_tone, strands};
 use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
-use super::someone::{HEADS, linear};
+use super::someone::{HEADS, linear, Tone};
 use super::studio::Studio;
 
 const ROOM: Vec3 = Vec3::new(0.0, -620.0, 0.0);
@@ -142,6 +142,11 @@ const OWN_HAIR: [(&str, &str, &str, &str, f32); 5] = [
 
 /// Their locks are painted half as light as the dye, dark at the root: so much lighter are they drawn, or the hair would not be the colour chosen.
 const OWN_LIGHT: f32 = 1.55;
+
+/// How much skin is seen between the hairs of a brow: less with black hair, or it would look gray.
+fn thin(hair: Tone) -> f32 {
+    0.55 + 0.29 * ((linear(hair).element_sum() / 3.0 - 0.013) / 0.022).clamp(0.0, 1.0)
+}
 
 /// Whether the hair on somebody's head was made on it: the scalp beneath is then as dark as its roots.
 pub(super) fn own_cut(who: &Person) -> bool {
@@ -709,7 +714,7 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
         Dye::Skin if coat.is_some() => Vec3::ONE,
         Dye::Skin => linear(who.skin) / Vec3::from(head.tone),
         // Over the painted brow single hairs are only a little darker than what lies between them.
-        Dye::Hair if piece.called == "Brows" => (linear(who.hair) * OWN_LIGHT).lerp(linear(who.skin) * 0.65, 0.84) / HAIR,
+        Dye::Hair if piece.called == "Brows" => (linear(who.hair) * OWN_LIGHT).lerp(linear(who.skin) * 0.65, thin(who.hair)) / HAIR,
         Dye::Hair => linear(who.hair) / HAIR * if painted.is_some_and(|p| p.0 == "own-hairs") { OWN_LIGHT } else { 1.0 },
         Dye::Hat(made) => who.hat.dye.map_or(Vec3::ONE, |d| linear(d) / made),
         _ => Vec3::ONE,

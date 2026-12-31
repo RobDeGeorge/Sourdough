@@ -806,7 +806,7 @@ def main():
         sys.exit(0 if well else 1)
     if what == "people":
         here = f"target/zion/people-{os.path.basename(words[0])[:-5]}"
-        settings = {"MINDTIDE_AREA": "twinmoon_cove", "MINDTIDE_PEOPLE": bring(words[0]), "MINDTIDE_ON": ",".join(filter(None, ["person_maker", os.environ.get("MINDTIDE_ON")])), "MINDTIDE_OFFSCREEN": "1280x720", "RUST_LOG": "warn,mindtide::ui::desktop::album=info"}
+        settings = {"MINDTIDE_AREA": "twinmoon_cove", "MINDTIDE_PEOPLE": bring(words[0]), "MINDTIDE_ON": ",".join(filter(None, ["person_maker", os.environ.get("MINDTIDE_ON")])), "MINDTIDE_OFFSCREEN": os.environ.get("MINDTIDE_OFFSCREEN", "1280x720"), "RUST_LOG": "warn,mindtide::ui::desktop::album=info"}
         well = drawn(program, at, settings, here, 900)
         shots = sorted(os.path.join(here, f) for f in os.listdir(here) if f.endswith(".png"))
         if not shots:
