@@ -11,6 +11,9 @@ const G: f32 = 9.81;
 pub const SPRINGS: [Vec3; 4] = [Vec3::new(0.0, 0.0, -1.9), Vec3::new(0.0, 0.0, 1.6), Vec3::new(1.1, 0.0, 0.15), Vec3::new(-1.1, 0.0, 0.15)];
 /// How hard she is to tip over her bow, and over her side: metres squared, for every kilogram.
 const HEAVY: Vec2 = Vec2::new(1.2, 0.4);
+/// So far above a spring she still takes it for ground, metres; and the ground throws her up no faster than this, metres a second.
+const CLIMBS: f32 = 0.5;
+const THROWS: f32 = 12.0;
 /// No step of the sum is longer.
 const STEP: f32 = 1.0 / 240.0;
 
@@ -112,7 +115,14 @@ impl Sledge {
         if dt <= 0.0 {
             return 0.0;
         }
-        let was = self.under.replace(under).unwrap_or(under);
+        // A cliff is no ground that rises: what stands so far above a spring is a wall, and her body's affair. And over an edge
+        // she is thrown up as by a ramp at her pace, not as fast as the ground's height changes there.
+        let was = self.under.unwrap_or(under);
+        let reach = CLIMBS + (-self.vel.y * dt * 1.5).max(0.0);
+        let throws = (self.vel.with_y(0.0).length() * 0.7 + 1.5).min(THROWS);
+        let points = self.springs(dt);
+        let under: [f32; 4] = std::array::from_fn(|k| if under[k] > points[k].y + reach { was[k].min(points[k].y) } else { under[k].min(was[k] + throws * dt) });
+        self.under = Some(under);
         let many = (dt / STEP).ceil().max(1.0);
         let small = dt / many;
         let mut struck = 0f32;
@@ -248,6 +258,58 @@ mod tests {
         let mut s = Sledge::resting(Vec3::ZERO, 0.0);
         go(&mut s, IDLE, 4.0, DT, FLAT);
         s
+    }
+
+    /// Her second ride, 31 December: against the cliff behind the beach, and 113 metres up into the air.
+    #[test]
+    fn a_cliff_stops_her_and_does_not_throw_her_into_the_sky() {
+        for (burn, high, turn) in [(false, 8.0, 0.0), (true, 8.0, 0.0), (true, 1.9, 0.0), (true, 30.0, 0.3), (false, 3.0, -0.4)] {
+            let mut s = riding();
+            let (wall, mut top) = (-60.0, 0f32);
+            for _ in 0..64 * 9 {
+                let under = s.springs(DT).map(|p| {
+                    // As the ray sees it, from 1.3 m above the spring down: from within the rock it finds itself at once.
+                    if p.z > wall { 0.0 } else if p.y + 1.3 > high { high } else { p.y + 1.3 }
+                });
+                s.step(&Feel::default(), Ride { gas: 1.0, burn, turn, ..IDLE }, under, false, DT);
+                // Her nose, as `ride` in skimmer.rs feels with it.
+                let nose = s.pos + s.attitude() * Vec3::new(0.0, 0.45, -2.3);
+                if nose.z < wall && nose.y < high {
+                    s.bump(Vec3::Z, (wall - nose.z) * 0.35);
+                }
+                top = top.max(s.pos.y);
+            }
+            assert!(top < high.min(3.0) + 5.0, "{high} m high, burner {burn}: up to {top}");
+        }
+    }
+
+    /// Boulders, a beach that gets steep, a rim she shoots over: at every pace and from every side she stays near the ground.
+    #[test]
+    fn whatever_the_ground_does_it_throws_her_no_higher_than_a_few_metres() {
+        let boulder = |x: f32, z: f32, high: f32| (high * (1.0 - (Vec2::new(x, z + 60.0).length() / 3.0).powi(4))).max(0.0);
+        let grounds: [(&str, Box<dyn Fn(Vec3) -> f32>); 4] = [
+            ("boulder", Box::new(move |p| boulder(p.x, p.z, 1.6))),
+            ("boulders", Box::new(move |p| (0..5).map(|i| boulder(p.x + i as f32 * 4.0 - 8.0, p.z + i as f32 * 9.0, 0.6 + 0.4 * i as f32)).fold(0.0, f32::max))),
+            ("steep beach", Box::new(|p| ((-40.0 - p.z) * 0.7).clamp(0.0, 9.0))),
+            ("steps", Box::new(|p| ((-40.0 - p.z) / 4.0).ceil().clamp(0.0, 6.0) * 0.45)),
+        ];
+        for (name, ground) in &grounds {
+            for burn in [false, true] {
+                for aim in [-0.5, -0.2, 0.0, 0.1, 0.3] {
+                    let mut s = riding();
+                    s.heading = aim;
+                    s.pos.x = 55.0 * f32::tan(aim);
+                    let mut top = 0f32;
+                    for _ in 0..64 * 9 {
+                        let under = s.springs(DT).map(|p| ground(p).min(p.y + 1.3));
+                        s.step(&Feel::default(), Ride { gas: 1.0, burn, ..IDLE }, under, false, DT);
+                        top = top.max(s.pos.y - ground(s.pos));
+                        assert!(s.pos.is_finite());
+                    }
+                    assert!(top < 9.5, "{name}, burner {burn}, from {aim}: {top} m above the ground");
+                }
+            }
+        }
     }
 
     #[test]
