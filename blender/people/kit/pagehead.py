@@ -65,6 +65,18 @@ info['heads'].append({**own, 'id': new, 'points': len(b)}); b += np.c_[B[:, 0], 
 for l in 'abdr': shutil.copy(S / f'{who}-{l}.png', A / f'skin/{new}-{l}.png')
 shutil.copy(next(p for p in (S / f'{who}-h-c.png', S / f'{who}-f-c.png', S / f'{who}-c.png') if p.exists()), A / f'skin/{new}-c.png')
 for l in ('skin', 'stubble', 'height'): shutil.copy(S / f'{who}-{l}.png', A / f'skin/{new}-{l}.png')
+# Nose and ears are darker and redder in it than the cheeks, as a camera's light left them: by lamp that looks like a stain. Broad differences
+# are taken back by more than half, in the picture going round; pores and freckles are finer than that, and the lips keep their colour.
+def even(file, lips, broad=22.0, much=0.62):
+    p = np.asarray(Image.open(file).convert('RGB')).astype(np.float32) / 255; p = np.where(p <= 0.04045, p / 12.92, ((p + 0.055) / 1.055) ** 2.4)
+    h, w = p.shape[:2]; up = np.r_[0:h, h - 1:-1:-1]; fall = np.exp(-2 * (np.pi * broad) ** 2 * (np.fft.fftfreq(2 * h)[:, None] ** 2 + np.fft.rfftfreq(w) ** 2))
+    blur = lambda x: np.fft.irfft2(np.fft.rfft2(x[up]) * fall, s=(2 * h, w))[:h]
+    m = np.asarray(Image.open(lips).convert('RGBA').getchannel('A').resize((w, h), Image.BILINEAR)).astype(np.float32) / 255; keep = 1 - blur(np.clip(m * 3, 0, 1)).clip(0, 1); part = blur(keep).clip(0.05, 1)
+    for i in range(3):
+        wide = blur(p[..., i] * keep) / part; p[..., i] *= (np.median(p[..., i]) / wide.clip(0.01)) ** (much * keep)
+    red = p[..., 0] / p[..., 1].clip(0.01); most = np.median(red) * 1.22; p[..., 0] *= np.where(red > most, (most + (red - most) * 0.25) / red, 1) * keep + (1 - keep)   # ears glowed
+    p = p.clip(0, 1); p = np.where(p <= 0.0031308, p * 12.92, 1.055 * p ** (1 / 2.4) - 0.055); Image.fromarray((p * 255 + 0.5).astype(np.uint8)).save(file)
+even(A / f'skin/{new}-skin.png', A / f'skin/{new}-a.png')
 for l in 'ei': shutil.copy(A / f'skin/{who}-{l}.png', A / f'skin/{new}-{l}.png')
 if '--shape' in sys.argv: sys.exit()   # the pictures are there already
 code = (G / 'carry.py').read_text(); plainest = np.median(np.asarray(Image.open(A / f'skin/{who}-s.png').convert('RGBA')).reshape(-1, 4), 0).tolist()

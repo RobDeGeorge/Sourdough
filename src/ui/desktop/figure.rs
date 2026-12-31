@@ -131,7 +131,7 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
 
 /// The same for the heads made anew, made on them: brows, that everybody has, a short cut and a short beard. What is not here they take from `PAINTED`.
 const OWN_HAIR: [(&str, &str, &str, &str, f32); 3] = [
-    ("brows", "Brows", "own-brows", "own-hairs", 1.4),
+    ("brows", "Brows", "own-brows", "own-hairs", 2.6),
     ("crop", "Hair", "own-crop", "own-hairs", 1.4),
     ("short", "Beard", "own-beard", "own-hairs", 1.4),
 ];
@@ -356,7 +356,7 @@ pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     }
     // There is no room under a hat: hair is seen as it is painted on the skin, and a ponytail hangs lower.
     if HATTED.iter().any(|h| h.0 == who.hat.is) {
-        who.cut = if who.cut == "pony" { "ponylow" } else { "shaved" }.into();
+        who.cut = if who.cut.starts_with("pony") { "ponylow" } else { "shaved" }.into();
     }
     if painted(&who.beard) {
         who.beard = "none".into();
@@ -486,6 +486,7 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
             }
         }
     }
+    // Asked again, for a picture of hairs may just have been lost. Whoever is dressed already stays as they are.
     let who = &dressed(who, bench.lost_hairs());
     let kit = bench.kit.as_ref().and_then(|k| kits.get(k)).map(|k| k.0.clone());
     for piece in pieces(who) {
@@ -835,6 +836,17 @@ mod tests {
                 let (said, _) = glb(&piece.file);
                 assert_eq!(said["meshes"][piece.shape]["primitives"][0]["material"], piece.paint, "{piece:?}");
                 assert!(piece.called.is_empty() || said["nodes"].as_array().unwrap().iter().any(|n| n["name"] == piece.called && n["mesh"] == piece.shape), "{piece:?}");
+            }
+        }
+    }
+
+    /// Files are fetched for one who is dressed already: were they other ones than are put on, the page would wait for ever.
+    #[test]
+    fn whoever_is_dressed_already_stays_so() {
+        for (cut, beard, hat) in HAIR.iter().flat_map(|c| BEARDS.iter().flat_map(move |b| HATS.iter().map(move |h| (c.id, b.id, h.id)))) {
+            for (from, lost) in [("mara", false), ("mara", true), ("mara2", false), ("fisher", false)] {
+                let once = dressed(&Person { from: from.into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() }, lost);
+                assert_eq!(dressed(&once, lost), once, "{from} {cut} {beard} {hat}");
             }
         }
     }

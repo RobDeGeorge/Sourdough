@@ -40,6 +40,8 @@ const FILE: &str = "things/spell-book.glb";
 pub(super) const HELD: Vec3 = Vec3::new(-0.215, -0.175, -0.60);
 /// The palm of the right one.
 pub(super) const PALM: Vec3 = Vec3::new(0.24, -0.20, -0.50);
+/// How far below `PALM` the foot of the waiting ice is, in the hollow of the hand.
+const ICE_FOOT: f32 = 0.07;
 /// How the open hand stands away from `PALM` just now, as the eye sees it; the hand itself is in `gloves.rs`.
 #[derive(Resource, Clone, Copy, Default)]
 pub(super) struct Casting(pub Transform);
@@ -440,7 +442,9 @@ fn wield(
         book.hand = (was.0.lerp(to.0, k), was.1.lerp(to.1, k));
         let (aside, turned) = (book.hand.0 * much + shiver, book.hand.1 * much);
         casting.0 = Transform::from_translation(aside).with_rotation(Quat::from_scaled_axis(turned));
-        let from = camera.transform_point(PALM + aside);
+        // Ice hangs down from this point as far as the palm: while it is small the point is lower, so that its foot stays in the hand.
+        let sinks = if spell.what() == Some(What::IceSpike) { ICE_FOOT * (1.0 - book.full().max(0.15)) } else { 0.0 };
+        let from = camera.transform_point(PALM + aside - Vec3::Y * sinks);
         for (mut palm, _, mut lit) in &mut palm {
             palm.translation = from;
             // Faint while it waits, and it swells with what it is to become.
