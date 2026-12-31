@@ -1,0 +1,19 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "book-desk-day",
+   "pos": [
+    -126.6,
+    10.1,
+    -0.6
+   ],
+   "target": [
+    -128.24,
+    9.5,
+    0.35
+   ],
+   "hour": 15
+  }
+ ]
+}
