@@ -6,9 +6,10 @@ use bevy::prelude::*;
 
 use super::ship::Ship;
 
-/// Seconds from folded to out, and for the lamp to come up to its full light after that.
-const SWINGS_OUT: f32 = 0.6;
-const WARMS: f32 = 0.12;
+/// Seconds from folded to out, from where on the lamp burns, and how many seconds it takes to come up.
+const SWINGS_OUT: f32 = 1.0;
+const LIGHTS: f32 = 0.67;
+const WARMS: f32 = 0.25;
 /// Out: how far the two halves of the arm lean down from level, in radians, and how far the doors stand open.
 const UPPER: f32 = -0.960;
 const FORE: f32 = -0.209;
@@ -32,6 +33,12 @@ fn soft(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// The same with some weight in it: a little too far, and back.
+fn heavy(t: f32) -> f32 {
+    const OVER: f32 = 0.035;
+    if t < 0.75 { (1.0 + OVER) * soft(t / 0.75) } else { 1.0 + OVER * (1.0 - soft((t - 0.75) / 0.25)) }
+}
+
 impl Rig {
     pub fn read(at: impl Fn(&str) -> Option<Transform>) -> Option<Self> {
         let [a, b, c, d] = PARTS.map(&at);
@@ -44,8 +51,8 @@ impl Rig {
     fn pose(&self, out: f32, points: Vec2) -> [Transform; 4] {
         let points = points * soft((out - 0.55) / 0.45);
         let folded = self.parts[1].rotation.to_scaled_axis().x;
-        let upper = UPPER * soft((out - 0.2) / 0.8);
-        let fore = folded.lerp(FORE, soft((out - 0.15) / 0.85));
+        let upper = UPPER * heavy((out - 0.2) / 0.8);
+        let fore = folded + (FORE - folded) * heavy((out - 0.15) / 0.85);
         let turned = [
             Quat::from_rotation_x(upper),
             Quat::from_rotation_x(fore - upper),
@@ -102,7 +109,7 @@ impl Arm {
         // Time standing still is a picture being taken.
         let (by, warmer) = if dt <= 0.0 { (1.0, 1.0) } else { (dt / SWINGS_OUT, dt / WARMS) };
         self.out = (self.out + if lit { by } else { -by }).clamp(0.0, 1.0);
-        self.warm = if lit && self.out >= 1.0 { (self.warm + warmer).min(1.0) } else { (self.warm - warmer).max(0.0) };
+        self.warm = if lit && self.out >= LIGHTS { (self.warm + warmer).min(1.0) } else { (self.warm - warmer).max(0.0) };
     }
 
     /// What is left of the light while it is not all the way out, 0 to 1.
@@ -183,13 +190,13 @@ mod tests {
         let mut arm = Arm { rig, parts: [Entity::PLACEHOLDER; 4], doors: [Entity::PLACEHOLDER; 2], out: 0.0, warm: 0.0 };
         let (dt, points) = (1.0 / 60.0, Vec2::new(0.8, -0.5));
         let mut was = arm.glass(points);
-        for i in 0..120 {
-            arm.step(i < 60, dt);
+        for i in 0..150 {
+            arm.step(i < 75, dt);
             let is = arm.glass(points);
-            assert!(is.distance(was) < 0.09, "{i}: {}", is.distance(was));
-            assert!(arm.burns() == 0.0 || arm.out > 0.7, "it burns in the bay");
+            assert!(is.distance(was) < 0.07, "{i}: {}", is.distance(was));
+            assert!(arm.burns() == 0.0 || arm.out > 0.4, "it burns in the bay");
             was = is;
-            if i == 50 {
+            if i == 62 {
                 assert!(arm.out == 1.0 && arm.burns() == 1.0);
             }
         }
