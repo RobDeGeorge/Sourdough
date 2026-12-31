@@ -1,7 +1,10 @@
 //! A sound as it lies in a file, and how it is read. A mistake in a file is said, never guessed round.
 use crate::knobs::{COUNT, INPUTS, L, LAYERS, SOURCES, find, knob, of};
+use crate::sample::{LONGEST, TAKES, Take, decode};
+use crate::stretch::strikes;
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub const ROUTES: usize = 32;
 /// Steps in a drawn wobble, and how many points it is drawn with at most.
@@ -76,6 +79,8 @@ pub struct Patch {
     pub knobs: [f32; COUNT],
     pub routes: Vec<Route>,
     pub prints: [Print; LAYERS],
+    /// What the layers of the kind `sample` play. Shared by all who play this sound.
+    pub samples: [Arc<Vec<Take>>; LAYERS],
     /// The wobbles as they were drawn, -1 to 1.
     pub curves: [[f32; DRAWN + 1]; 3],
     pub stack: Vec<Stacked>,
@@ -104,6 +109,26 @@ struct RawPrint {
     rows: Vec<String>,
     #[serde(default, rename = "from")]
     _from: String,
+}
+
+/// `data` is 16-bit sound in base64. Whose it is, and by what right it is here, has to be said.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTake {
+    rate: f32,
+    #[serde(default)]
+    note: f32,
+    #[serde(default)]
+    stereo: bool,
+    /// In seconds.
+    #[serde(default)]
+    round: Option<[f32; 2]>,
+    /// Beats a minute of what is on it.
+    #[serde(default)]
+    bpm: Option<f32>,
+    from: String,
+    licence: String,
+    data: String,
 }
 
 #[derive(Deserialize)]
@@ -148,6 +173,8 @@ struct Raw {
     #[serde(default)]
     prints: BTreeMap<String, RawPrint>,
     #[serde(default)]
+    samples: BTreeMap<String, Vec<RawTake>>,
+    #[serde(default)]
     curves: BTreeMap<String, Vec<[f32; 2]>>,
     #[serde(default)]
     stack: Vec<RawStacked>,
@@ -169,7 +196,7 @@ fn curve(points: &[[f32; 2]], smooth: bool) -> [f32; DRAWN + 1] {
 
 impl Default for Patch {
     fn default() -> Self {
-        Self { name: "New sound".into(), inputs: Vec::new(), knobs: std::array::from_fn(|i| knob(i).def), routes: Vec::new(), prints: Default::default(), curves: std::array::from_fn(|_| curve(&[[0.0, -1.0], [0.5, 1.0], [1.0, -1.0]], false)), stack: Vec::new() }
+        Self { name: "New sound".into(), inputs: Vec::new(), knobs: std::array::from_fn(|i| knob(i).def), routes: Vec::new(), prints: Default::default(), samples: Default::default(), curves: std::array::from_fn(|_| curve(&[[0.0, -1.0], [0.5, 1.0], [1.0, -1.0]], false)), stack: Vec::new() }
     }
 }
 
@@ -192,6 +219,12 @@ impl Patch {
     pub fn outside(mut self) -> Self {
         self.stack.clear();
         self.lean(3)
+    }
+
+    /// Whether this layer may play its takes longer or shorter than they are.
+    pub(crate) fn stretches(&self, layer: usize) -> bool {
+        let knob = of(layer, L::stretch);
+        self.knobs[knob] != 1.0 || self.routes.iter().any(|r| r.to == knob) || self.samples[layer].iter().any(|t| t.bpm.is_some())
     }
 
     fn made(raw: Raw, whole: bool) -> Result<Self, String> {
@@ -251,6 +284,43 @@ impl Patch {
                 }
             }
             it.prints[layer] = Print { hop: p.hop, levels };
+        }
+        let mut long = 0.0;
+        for (n, takes) in &raw.samples {
+            let layer = n.parse::<usize>().ok().filter(|n| (1..=LAYERS).contains(n)).ok_or_else(|| format!("takes for layer \"{n}\""))? - 1;
+            if takes.is_empty() || takes.len() > TAKES {
+                return Err(format!("layer {n} has {} takes; 1 to {TAKES} go in", takes.len()));
+            }
+            let mut read = Vec::with_capacity(takes.len());
+            for t in takes {
+                if t.from.trim().is_empty() || t.licence.trim().is_empty() {
+                    return Err(format!("a take of layer {n} does not say where it is from and under which licence"));
+                }
+                if !(8000.0..=96_000.0).contains(&t.rate) || !(-96.0..=96.0).contains(&t.note) {
+                    return Err(format!("the take \"{}\" has the rate {} (8000 to 96000) and the note {} (-96 to 96)", t.from, t.rate, t.note));
+                }
+                let data = decode(&t.data).filter(|d| !d.is_empty() && (!t.stereo || d.len() % 2 == 0)).ok_or_else(|| format!("the take \"{}\" cannot be read", t.from))?;
+                long += data.len() as f32 / t.rate;
+                if t.bpm.is_some_and(|b| !(20.0..=400.0).contains(&b)) {
+                    return Err(format!("the take \"{}\" has {} beats a minute, not 20 to 400", t.from, t.bpm.unwrap_or(0.0)));
+                }
+                let mut take = Take { rate: t.rate, note: t.note, wide: t.stereo, data, round: None, bpm: t.bpm, strikes: Vec::new() };
+                if t.round.is_none() && (t.bpm.is_some() || it.stretches(layer)) {
+                    take.strikes = strikes(&take);
+                }
+                if let Some([from, to]) = t.round {
+                    let end = take.frames() as f32 / t.rate;
+                    if !(from >= 0.0 && to >= from + 0.01 && to <= end + 0.001) {
+                        return Err(format!("the take \"{}\" goes round from {from} to {to} s, and is {end} s long", t.from));
+                    }
+                    take.round = Some(((from * t.rate) as f64, ((to * t.rate) as f64).min(take.frames() as f64)));
+                }
+                read.push(take);
+            }
+            it.samples[layer] = Arc::new(read);
+        }
+        if long > LONGEST {
+            return Err(format!("its takes are {long:.0} s long together; at most {LONGEST} s go in"));
         }
         for (id, points) in &raw.curves {
             let n = ["lfo1", "lfo2", "lfo3"].iter().position(|l| l == id).ok_or_else(|| format!("there is a curve for \"{id}\", which cannot be drawn"))?;

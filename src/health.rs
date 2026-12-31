@@ -1,0 +1,126 @@
+//! Health: how well a body is, and what does it harm. Belongs to the kit: it knows nothing of the island, nor of who plays.
+//!
+//! To join: put `Health` on a body, and write `Harm` when something hurts it. Whoever minds that somebody is at the end reads
+//! `Down` and decides what it means: here one wakes up again (`player/harm.rs`), another game may be lost by it.
+//! The numbers are in `assets/feel.json`, under `health.`.
+
+use bevy::prelude::*;
+
+use crate::feel::Feel;
+
+/// All one can have.
+const WELL: f32 = 100.0;
+
+/// What did it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Fall,
+    /// Asked for on the Dev page.
+    Trial,
+}
+
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Health {
+    now: f32,
+    /// Seconds since the last harm.
+    quiet: f32,
+    /// Nothing harms it just now.
+    pub spared: bool,
+}
+
+impl Default for Health {
+    fn default() -> Self {
+        Self { now: WELL, quiet: 0.0, spared: false }
+    }
+}
+
+impl Health {
+    /// 1 is well, 0 the end.
+    pub fn left(&self) -> f32 {
+        self.now / WELL
+    }
+
+    /// Whether this was the last it could bear.
+    fn suffer(&mut self, much: f32) -> bool {
+        if self.spared || self.now <= 0.0 || !(much > 0.0) {
+            return false;
+        }
+        (self.now, self.quiet) = ((self.now - much).max(0.0), 0.0);
+        self.now == 0.0
+    }
+
+    /// Whoever is at the end stays there until somebody makes them well.
+    fn rest(&mut self, secs: f32, peace: f32, whole: f32) {
+        self.quiet += secs;
+        if self.now > 0.0 && self.quiet >= peace {
+            self.now = (self.now + WELL / whole.max(0.1) * secs).min(WELL);
+        }
+    }
+}
+
+/// Something hurts a body, by so many of its hundred.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Harm {
+    pub on: Entity,
+    pub much: f32,
+    pub kind: Kind,
+}
+
+/// Somebody has nothing left.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Down(pub Entity);
+
+pub struct HealthPlugin;
+
+impl Plugin for HealthPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<Harm>().add_message::<Down>().add_systems(Update, live);
+    }
+}
+
+pub fn live(time: Res<Time>, feel: Res<Feel>, mut harms: MessageReader<Harm>, mut all: Query<&mut Health>, mut down: MessageWriter<Down>) {
+    let (peace, whole) = (feel.get("health.peace", 5.0), feel.get("health.heals", 8.0));
+    for mut one in &mut all {
+        // Whoever is well stays unchanged, so that nobody has to look.
+        if one.now < WELL {
+            one.rest(time.delta_secs(), peace, whole);
+        }
+    }
+    let hurts = feel.get("health.hurts", 1.0);
+    for harm in harms.read() {
+        if let Ok(mut one) = all.get_mut(harm.on) {
+            let had = one.now;
+            if one.suffer(harm.much * hurts) {
+                down.write(Down(harm.on));
+            }
+            if one.now < had {
+                info!("harm by {:?}: {had:.0} to {:.0}", harm.kind, one.now);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_heals_after_some_peace_and_not_from_the_end() {
+        let mut one = Health::default();
+        assert!(!one.suffer(60.0));
+        (0..49).for_each(|_| one.rest(0.1, 5.0, 8.0));
+        assert_eq!(one.left(), 0.4);
+        (0..100).for_each(|_| one.rest(0.1, 5.0, 8.0));
+        assert_eq!(one.left(), 1.0);
+        assert!(one.suffer(500.0) && !one.suffer(500.0), "the end comes once");
+        (0..900).for_each(|_| one.rest(0.1, 5.0, 8.0));
+        assert_eq!(one.left(), 0.0);
+    }
+
+    #[test]
+    fn whoever_is_spared_loses_nothing() {
+        let mut one = Health { spared: true, ..default() };
+        assert!(!one.suffer(500.0) && !one.suffer(f32::NAN));
+        assert_eq!(one.left(), 1.0);
+    }
+}
