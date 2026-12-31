@@ -1,0 +1,176 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "trunk-entrance",
+   "pos": [
+    -145.76,
+    8.75,
+    80.05
+   ],
+   "target": [
+    -142.12,
+    8.7,
+    82.88
+   ],
+   "hour": 12,
+   "weather": "clear",
+   "film": 5,
+   "a_second": 1
+  },
+  {
+   "name": "trunk-entrance-aside",
+   "pos": [
+    -145.07,
+    8.63,
+    77.98
+   ],
+   "target": [
+    -142.95,
+    8.52,
+    82.32
+   ],
+   "hour": 12,
+   "weather": "clear",
+   "film": 5,
+   "a_second": 1
+  },
+  {
+   "name": "trunk-inside-first",
+   "pos": [
+    -143.78,
+    8.49,
+    82.12
+   ],
+   "target": [
+    -140.57,
+    8.92,
+    84.17
+   ],
+   "hour": 12,
+   "weather": "clear",
+   "film": 5,
+   "a_second": 1
+  },
+  {
+   "name": "trunk-inside-second",
+   "pos": [
+    -142.28,
+    8.8,
+    82.41
+   ],
+   "target": [
+    -139.41,
+    8.97,
+    84.24
+   ],
+   "hour": 12,
+   "weather": "clear",
+   "film": 5,
+   "a_second": 1
+  },
+  {
+   "name": "trunk-from-the-exit",
+   "pos": [
+    -138.84,
+    10.02,
+    86.07
+   ],
+   "target": [
+    -142.12,
+    8.7,
+    82.88
+   ],
+   "hour": 12,
+   "weather": "clear",
+   "film": 5,
+   "a_second": 1
+  },
+  {
+   "name": "walls-run-up",
+   "pos": [
+    -81.0,
+    13.87,
+    91.95
+   ],
+   "target": [
+    -72.36,
+    14.41,
+    88.7
+   ],
+   "hour": 12,
+   "weather": "clear",
+   "film": 5,
+   "a_second": 1
+  },
+  {
+   "name": "walls-between",
+   "pos": [
+    -73.73,
+    14.41,
+    88.98
+   ],
+   "target": [
+    -67.14,
+    14.38,
+    88.8
+   ],
+   "hour": 12,
+   "weather": "clear",
+   "film": 5,
+   "a_second": 1
+  },
+  {
+   "name": "walls-side-left",
+   "pos": [
+    -76.09,
+    13.91,
+    80.92
+   ],
+   "target": [
+    -72.03,
+    14.21,
+    89.13
+   ],
+   "hour": 12,
+   "weather": "clear",
+   "film": 5,
+   "a_second": 1
+  },
+  {
+   "name": "walls-side-right",
+   "pos": [
+    -69.53,
+    14.93,
+    98.81
+   ],
+   "target": [
+    -71.26,
+    14.21,
+    88.91
+   ],
+   "hour": 12,
+   "weather": "clear",
+   "film": 5,
+   "a_second": 1
+  },
+  {
+   "name": "walls-far",
+   "pos": [
+    -88.75,
+    14.68,
+    96.92
+   ],
+   "target": [
+    -72.22,
+    14.21,
+    89.18
+   ],
+   "hour": 12,
+   "weather": "clear",
+   "film": 5,
+   "a_second": 1
+  }
+ ],
+ "as": "spots"
+}
