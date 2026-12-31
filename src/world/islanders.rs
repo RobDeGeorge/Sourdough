@@ -671,7 +671,7 @@ mod tests {
         for (whose, does) in [(0, Does::Warms(ROUND_A_MUG)), (1, Does::Stands), (2, Does::Sits(0.44, [Vec3::new(-0.110, 0.625, -0.235), Vec3::new(0.135, 0.675, -0.215)]))] {
             for file in [WHOSE[whose].2.to_string(), crate::world::bones::tests::anew(whose)] {
                 let bare = Bare::bones_only(whose, Frame::new(&file, &like).unwrap());
-                println!("{whose}, {}", if bare.frame.face.is_some() { "the new head" } else { "the old head" });
+                println!("{whose}, {}", if bare.frame.skull().is_some() { "the new head" } else { "the old head" });
                 for lively in [false, true] {
                     let mut face = Face { lively, ..Face::new(3) };
                     clock(&format!("{whose} minds of the face, lively {lively}"), Box::new(move || face.step(std::hint::black_box(1.0 / 60.0))));
