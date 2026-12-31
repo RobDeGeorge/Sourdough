@@ -1,0 +1,1997 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "near-lamp",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "near-day",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "half-lamp",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "half-day",
+   "open": "near:day:turn35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "side",
+   "open": "near:side",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "back",
+   "open": "near:back",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "far-lamp",
+   "open": "far",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "far-day",
+   "open": "far:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "hair-shaved",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "hair-crop",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "hair-back",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "back",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "hair-swept",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "swept",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "hair-curls",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "curls",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "hair-loose",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "loose",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "hair-cap",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "cap",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "hat-beanie",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "beanie"
+     }
+    ]
+   }
+  },
+  {
+   "name": "hat-flat_cap",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "flat_cap"
+     }
+    ]
+   }
+  },
+  {
+   "name": "hat-felt_hat",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "felt_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "hat-straw_hat",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "straw_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "hat-souwester",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "souwester"
+     }
+    ]
+   }
+  },
+  {
+   "name": "top-oilskin",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "oilskin"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "top-shirt",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "top-waistcoat",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "skin-redness",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "redness": 1.0
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "skin-freckles",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "freckles": 1.0
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "skin-wrinkles",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "wrinkles": 1.0
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "skin-tired",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tired": 1.0
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "skin-stubble",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "stubble": 1.0
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "skin-moles",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "moles": 1.0
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "beard-short",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "short"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tone0",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      247,
+      224,
+      206
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tone0-day",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      247,
+      224,
+      206
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tone1",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      232,
+      192,
+      162
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tone1-day",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      232,
+      192,
+      162
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tone2",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      179,
+      122,
+      86
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tone2-day",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      179,
+      122,
+      86
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tone3",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      98,
+      62,
+      46
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tone3-day",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      98,
+      62,
+      46
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tone4",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      62,
+      40,
+      30
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tone4-day",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      62,
+      40,
+      30
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "age-1",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "age": -1
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "round-1",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "roundness": -1,
+     "fullness": -1
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "mouth-1",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "mouth_wide": -1,
+     "lip_upper": -1,
+     "lip_lower": -1
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "eyes-1",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "eyes_size": -1,
+     "eyes_open": -1
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nose-1",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "nose_big": -1,
+     "nose_long": -1
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "jaw-1",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "jaw_wide": -1,
+     "chin_long": -1
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "age1",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "age": 1
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "round1",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "roundness": 1,
+     "fullness": 1
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "mouth1",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "mouth_wide": 1,
+     "lip_upper": 1,
+     "lip_lower": 1
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "eyes1",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "eyes_size": 1,
+     "eyes_open": 1
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nose1",
+   "open": "near",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "nose_big": 1,
+     "nose_long": 1
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "jaw1",
+   "open": "near:turn-35",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "jaw_wide": 1,
+     "chin_long": 1
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "page-skin",
+   "open": "Skin",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": true
+  },
+  {
+   "name": "page-person",
+   "open": "Person",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": true
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "real_skins,person_maker"
+ }
+}
