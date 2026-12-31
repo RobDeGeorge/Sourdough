@@ -16,7 +16,7 @@ use super::merge::Share;
 use super::painted::Painted;
 use super::seats::Shifted;
 use super::ship::Ship;
-use super::splinters::{self, Slab, Splinter};
+use super::splinters::{self, Landed, Slab, Splinter};
 use super::{Blow, By, pseudo_rand};
 use crate::area::InArea;
 use crate::interaction::Somebody;
@@ -60,7 +60,7 @@ const TIPS: f32 = 1.0;
 /// This share of what it holds moves a chair from its place.
 const BUDGES: f32 = 0.2;
 
-const KINDS: [Kind; 9] = [
+const KINDS: [Kind; 10] = [
     // Fixed until something hits them: `Stands`. The two stuffed ones hold.
     Kind { names: &CHAIRS, stuff: Stuff::Wood, holds: 18.0, falls: 6.5, shards: 0, sound: "break_chair", holds_in: &[] },
     Kind { names: &["Dock_Barrel", "Porch_Barrel"], stuff: Stuff::Wood, holds: 26.0, falls: 7.5, shards: 0, sound: "break_barrel", holds_in: &[] },
@@ -76,6 +76,7 @@ const KINDS: [Kind; 9] = [
         sound: "break_float",
         holds_in: &[],
     },
+    Kind { names: &["Milkshake"], stuff: Stuff::Glass, holds: 3.0, falls: 3.4, shards: 9, sound: "break_bottle", holds_in: &[] },
     Kind { names: &["Kerosene_Bottle"], stuff: Stuff::Glass, holds: 3.0, falls: 3.4, shards: 8, sound: "break_bottle", holds_in: &[] },
     Kind { names: &["House_mug", "House_teapot"], stuff: Stuff::Ware, holds: 3.0, falls: 3.4, shards: 6, sound: "break_ware", holds_in: &[] },
     Kind { names: &["House_jar", "Kerosene_Jug"], stuff: Stuff::Ware, holds: 5.0, falls: 3.4, shards: 9, sound: "break_ware", holds_in: &[] },
@@ -190,7 +191,7 @@ pub struct BreakingPlugin;
 
 impl Plugin for BreakingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Broke>()
+        app.add_message::<Broke>().add_message::<Landed>()
             .add_systems(Update, make_ready.run_if(in_state(AppState::Building).or_else(in_state(AppState::Playing))))
             .add_systems(Update, (mend, smash, count, vanish, splinters::fall).run_if(in_state(AppState::Playing)))
             .add_systems(FixedUpdate, (suffer, touched, stay_above).chain().run_if(in_state(AppState::Playing)));
@@ -492,7 +493,7 @@ fn suffer(
                 .add_child(part)
                 .id();
             if piece.hoop || kind.stuff != Stuff::Wood || solid == BODIES_OF_ONE || bodies >= BODIES {
-                commands.entity(body).insert(Splinter::new(piece.slab, go, turns, kind.stuff == Stuff::Wood && !piece.hoop, middle - place));
+                commands.entity(body).insert(Splinter::new(piece.slab, go, turns, (kind.stuff, piece.hoop), middle - place));
                 continue;
             }
             (solid, bodies) = (solid + 1, bodies + 1);
@@ -888,7 +889,7 @@ mod tests {
         app.init_resource::<Hands>()
             .insert_resource(Switches::with(&["things_break"]))
             .add_message::<Blow>()
-            .add_message::<Broke>()
+            .add_message::<Broke>().add_message::<Landed>()
             .add_message::<ToGame>()
             .add_message::<ToUi>()
             .add_systems(Update, (make_ready, mend, vanish))
@@ -929,7 +930,7 @@ mod tests {
         app.init_resource::<Hands>()
             .insert_resource(Switches::with(&["things_break"]))
             .add_message::<Blow>()
-            .add_message::<Broke>()
+            .add_message::<Broke>().add_message::<Landed>()
             .add_message::<ToGame>()
             .add_message::<ToUi>()
             .add_systems(Update, (make_ready, mend, vanish))
@@ -992,7 +993,7 @@ mod tests {
         app.init_resource::<Hands>()
             .insert_resource(Switches::with(&["things_break"]))
             .add_message::<Blow>()
-            .add_message::<Broke>()
+            .add_message::<Broke>().add_message::<Landed>()
             .add_message::<ToGame>()
             .add_message::<ToUi>()
             .add_systems(Update, make_ready)
@@ -1068,7 +1069,7 @@ mod tests {
         app.init_resource::<Hands>()
             .insert_resource(Switches::with(&["things_break"]))
             .add_message::<Blow>()
-            .add_message::<Broke>()
+            .add_message::<Broke>().add_message::<Landed>()
             .add_message::<ToGame>()
             .add_message::<ToUi>()
             .add_systems(Update, make_ready)
