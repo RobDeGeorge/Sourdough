@@ -24,7 +24,7 @@ use super::loose::{Hands, Loose};
 use super::painted::Painted;
 use super::sky::SkyMaterial;
 use super::water::{OceanMaterial, Sea};
-use crate::area::{CurrentArea, FARTHEST, LAMP_SIDE, LAMPS_WIDE, direction};
+use crate::area::{CurrentArea, FARTHEST, LAMP_SIDE, by_fours, has_square, lay_square};
 use crate::messages::ToUi;
 use crate::player::{Player, PlayerCamera};
 use crate::state::{AppState, Ease};
@@ -238,6 +238,17 @@ const SAME_PLACE: f32 = 0.05;
 /// Beyond this from the eye nobody can tell.
 const WORTH_IT: f32 = 60.0;
 
+/// Which way direction `k` of a lamp's square goes: `directions` in reach.py.
+fn direction(k: usize) -> Vec3 {
+    let side = LAMP_SIDE as f32;
+    let a = ((k % LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
+    let b = ((k / LAMP_SIDE) as f32 + 0.5) / side * 2.0 - 1.0;
+    let down = 1.0 - a.abs() - b.abs();
+    let sign = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+    let (x, z) = if down < 0.0 { ((1.0 - b.abs()) * sign(a), (1.0 - a.abs()) * sign(b)) } else { (a, b) };
+    Vec3::new(x, -down, z).normalize()
+}
+
 fn feel_around(
     time: Res<Time>,
     hands: Res<Hands>,
@@ -289,25 +300,13 @@ fn feel_around(
             continue;
         }
         me.knows = Some(wick);
-        let (across, down) = (slot % LAMPS_WIDE * LAMP_SIDE, slot / LAMPS_WIDE * LAMP_SIDE);
-        let line = |y: usize| {
-            let start = ((down + y) * LAMP_SIDE * LAMPS_WIDE + across) * 2;
-            start..start + LAMP_SIDE * 2
-        };
-        let rows = || found.chunks_exact(LAMP_SIDE * 2).enumerate();
-        let same = images
-            .get(&area.lamp_map)
-            .and_then(|map| map.data.as_ref())
-            .is_some_and(|dots| rows().all(|(y, row)| dots.get(line(y)) == Some(row)));
+        let square = by_fours(&found);
+        let same = images.get(&area.lamp_map).and_then(|map| map.data.as_ref()).is_some_and(|dots| has_square(dots, slot, &square));
         if !same
             && let Some(mut map) = images.get_mut(&area.lamp_map)
             && let Some(dots) = map.data.as_mut()
         {
-            for (y, row) in rows() {
-                if let Some(place) = dots.get_mut(line(y)) {
-                    place.copy_from_slice(row);
-                }
-            }
+            lay_square(dots, slot, &square);
         }
     }
 }

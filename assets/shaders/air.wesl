@@ -26,7 +26,7 @@ struct Air {
     lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors
     reached: vec4<f32>,                // the ground in squares: the corner, then squares to a metre
     reached_by: array<vec4<u32>, 64>,  // which lamps light each square; from bit 24 on, which windows
-    reached_all: vec4<u32>,            // x: lamps put down by somebody, asked for everywhere; y: the lamps that burn, a bit for each; z: those that light nothing below the height in w
+    reached_all: vec4<u32>,            // x: lamps put down by somebody, asked for everywhere; y: the lamps that burn, a bit for each
     lamp_lit: array<vec4<f32>, 6>,     // how far each is lit, for its glass
     tower: array<vec4<f32>, 3>,        // its middle x and z, cos and sin of the way its door looks; floor, ceiling, radius, top of the way in; the room in front: from, to, half its width, top
     origin: vec4<f32>,                 // xz: add to a drawn position for the place patterns go by; zero in the cove. w 1 on a large land, in tiles
@@ -187,17 +187,11 @@ fn sky_light(n: vec3<f32>) -> vec3<f32> {
     return c * air.ground.w;
 }
 
-// Three sines, of whole turns, by parabolas: within 6 %. For flames and what hangs in the wind.
-fn sway(turns: vec3<f32>) -> vec3<f32> {
-    let v = fract(turns + 0.5) - 0.5;
-    return v * (8.0 - 16.0 * abs(v));
-}
-
 // The same sum as `unsteady` in src/world/air.rs.
 fn unsteady(i: i32) -> f32 {
     let own = f32(i) * 1.73;
     let t = globals.time;
-    let wave = dot(sway((t * vec3<f32>(3.1, 7.3, 13.7) + own * vec3<f32>(1.0, 1.9, 2.7)) * 0.15915494), vec3<f32>(0.055, 0.05, 0.03));
+    let wave = sin(t * 3.1 + own) * 0.055 + sin(t * 7.3 + own * 1.9) * 0.05 + sin(t * 13.7 + own * 2.7) * 0.03;
     return 1.0 + wave * (air.lamp_colors[i].w - 1.0);
 }
 
@@ -445,8 +439,6 @@ fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         // Where the light crossed the glass, -1..1 each way.
         let cross_at = lamp + to * (ROOM_DEEP / ahead) - w.xyz;
         let at = vec2<f32>(dot(cross_at, vec3<f32>(face.z, 0.0, -face.x)) / w.w, cross_at.y / face.y);
-        let towards = dot(n, -to);
-        if towards <= 0.0 || any(abs(at) > 1.0 + 0.05 / vec2<f32>(w.w, face.y)) { continue; }
         // A flame has some size, so edges soften with distance.
         let blur = clamp(0.05 * (ahead - ROOM_DEEP) / ahead, 0.004, 0.05) * vec2<f32>(1.0 / w.w, 1.0 / face.y);
         var lit = smoothstep(1.0 + blur.x, 1.0 - blur.x, abs(at.x)) * smoothstep(1.0 + blur.y, 1.0 - blur.y, abs(at.y));
@@ -460,7 +452,7 @@ fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         }
         let d2 = dot(to, to);
         if lit <= 0.0 { continue; }
-        sum += lit * screened(lamp, p) * face.w * towards / (d2 * sqrt(d2));
+        sum += lit * screened(lamp, p) * face.w * max(dot(n, -to), 0.0) / (d2 * sqrt(d2));
     }
     return WINDOW_TINT * sum;
 }
