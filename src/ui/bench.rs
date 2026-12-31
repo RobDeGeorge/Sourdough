@@ -1802,7 +1802,6 @@ pub(super) mod tests {
             s.set_volume(1.0);
             s.air(Air { facing: AHEAD, wave_due: 1.0, rain: 1.0, sea: 1.0, sea_way: [-1.0, 0.0, 0.0], wind: 1.0, ..Default::default() });
             s.up_at_once();
-            s.out.gain().cancel_scheduled_values(0.0).set_value_at_time(1.0, 0.0);
             s.thunder(seed, [far * 0.3, 850.0, -far], [0.0, -4.0, -far]);
             let all = s.ctx.start_rendering_sync();
             let both = [all.get_channel_data(0), all.get_channel_data(1)];
