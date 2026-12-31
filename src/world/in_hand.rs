@@ -366,7 +366,7 @@ fn stand<G: Kept>(
     if stands.0.iter().any(|s| !names.contains(*s)) {
         stands.0.retain(|s| names.contains(*s));
     }
-    let Some((_, at)) = all.iter_many(&stands.0).filter(|(name, _)| name.as_str() == G::STAND).last() else { return };
+    let Some((_, at)) = all.iter_many(&stands.0).flatten().filter(|(name, _)| name.as_str() == G::STAND).last() else { return };
     let place = at.compute_transform();
     for (mut thing, mut now) in &mut things {
         thing.rack = Some(place);
