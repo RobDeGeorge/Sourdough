@@ -83,7 +83,7 @@ pub(super) struct Glows {
 }
 
 /// So many different ones there are.
-const ALL: usize = 5;
+const ALL: usize = 6;
 
 impl Carried {
     pub(super) fn new(name: &'static str, one: usize, rack: Option<Transform>) -> Self {

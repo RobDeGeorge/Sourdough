@@ -14,7 +14,7 @@ use super::look::Act;
 use super::menu::{Item, Menu, Page, clock, day_words, next_day};
 use crate::dev::{DevList, DevTools, Tool};
 use crate::messages::{Click, ToGame, ToUi, ui_sound};
-use crate::state::Eye;
+use crate::state::{Eye, Hop};
 use crate::switches::{Switches, assets_folder};
 use crate::world::layers::{Counted, Hidden, Layer};
 use crate::world::weather::Kind;
@@ -198,6 +198,24 @@ fn moving(_: &World) -> Vec<Tool> {
                 let times = TIMES[(at + if step < 0 { -1 } else { 1 }).rem_euclid(TIMES.len() as i32) as usize];
                 dev.pace = Some(times);
                 say(w, ToGame::Pace { times });
+            },
+        ),
+        Tool::moved(
+            "Hop Glass Keeps Speed",
+            "How much of your running speed you still have where the glass sets you down.",
+            |w| format!("{:.0} %", w.resource::<Hop>().keeps * 100.0),
+            |w, step| {
+                let mut hop = w.resource_mut::<Hop>();
+                hop.keeps = (hop.keeps + if step < 0 { -0.25 } else { 0.25 }).clamp(0.0, 1.5);
+            },
+        ),
+        Tool::moved(
+            "Hop Glass Comes Back",
+            "To your hand after every throw, or a new one waits on its stand.",
+            |w| on(w.resource::<Hop>().returns),
+            |w, _| {
+                let mut hop = w.resource_mut::<Hop>();
+                hop.returns = !hop.returns;
             },
         ),
         Tool::button("Ship Back Home", "The ship back where she was built.", |w| say(w, ToGame::ShipHome)),

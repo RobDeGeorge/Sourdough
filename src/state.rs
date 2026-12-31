@@ -48,6 +48,21 @@ impl Plugin for StatePlugin {
     }
 }
 
+/// How the hop glass feels: `world/hop.rs`.
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct Hop {
+    /// This share of one's speed one keeps on arriving.
+    pub keeps: f32,
+    /// It comes back to the hand by itself, instead of a new one on its stand.
+    pub returns: bool,
+}
+
+impl Default for Hop {
+    fn default() -> Self {
+        Self { keeps: 1.0, returns: false }
+    }
+}
+
 /// Whose eyes one sees with on foot: one's own, or somebody's behind one or before one. `player/outside.rs`.
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Eye {

@@ -101,6 +101,11 @@ impl Player {
         self.previous.lerp(motion.pos + Vec3::Y * (HALF_HEIGHT - motion.half()), share) - Vec3::Y * HALF_HEIGHT
     }
 
+    /// Put somewhere else: there at once, not across the land between.
+    pub fn arrives(&mut self, motion: &Motion) {
+        self.previous = motion.pos + Vec3::Y * (HALF_HEIGHT - motion.half());
+    }
+
     /// The middle of the numbers has moved: `world/origin.rs`.
     pub fn shift(&mut self, off: Vec3) {
         self.previous -= off;

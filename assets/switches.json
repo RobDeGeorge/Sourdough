@@ -49,6 +49,7 @@
   "dust_underfoot": { "on": true, "what": "dry sand and earth puff up under running feet, where one lands and along a slide" },
   "landing_dips": { "on": true, "what": "after a leap the knees give and the view goes down a little with them, more after a deep fall" },
   "hands_climb": { "on": true, "what": "whoever climbs or vaults puts both hands on the edge" },
+  "hop_glass": { "on": true, "reload": true, "what": "a glass ball on a third stand in the laboratory: thrown, it sets one down where it breaks" },
   "course_time": { "on": true, "reload": true, "what": "the course is timed from the posts to the bell; the last and the best time stand on two boards there" },
   "course": { "on": true, "reload": true, "what": "the course in the clearing, of plain blocks: things to vault, slide under, climb and jump" },
   "robots_shoot": { "on": true, "reload": true, "what": "a robot that is struck lifts its arm, glows for a moment and shoots a bolt one can step aside from; all of them with Robots Fight Back on the Dev page" },
