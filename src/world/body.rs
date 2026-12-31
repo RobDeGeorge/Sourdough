@@ -146,6 +146,8 @@ pub struct Touch {
     pub at: Vec3,
     /// 0 to 1: by the pace, and out of a leap by how fast one fell.
     pub hard: f32,
+    /// It comes out of a leap: both feet at once, or whoever runs on, the first that touches.
+    pub landed: bool,
     pub pace: f32,
 }
 
@@ -495,7 +497,7 @@ fn stand(
         for (foot, parts) in own.gait.touched.iter().enumerate() {
             for (part, hard) in parts.iter().enumerate() {
                 if let Some(hard) = *hard {
-                    touches.write(Touch { foot, toe: part == 1, at: own.gait.under(foot), hard, pace: motion.vel.xz().length() });
+                    touches.write(Touch { foot, toe: part == 1, at: own.gait.under(foot), hard, landed: own.gait.landed, pace: motion.vel.xz().length() });
                 }
             }
         }
