@@ -21,7 +21,7 @@ use super::air::Air;
 use super::cellar::Bounce;
 use super::day::{Now, air_now};
 use super::origin::Origin;
-use super::painted::{Tussocks, Unspared};
+use super::painted::{RichSky, Tussocks, Unspared};
 use super::soft::Further;
 use crate::area::CurrentArea;
 
@@ -46,11 +46,11 @@ impl Plugin for GlowPlugin {
     }
 }
 
-fn tell(mut commands: Commands, area: Res<CurrentArea>, now: Res<Now>, (origin, further, unspared, tussocks, cellar): (Res<Origin>, Res<Further>, Res<Unspared>, Res<Tussocks>, Res<Bounce>), glow: Option<ResMut<Glow>>, mut whose: Local<String>) {
+fn tell(mut commands: Commands, area: Res<CurrentArea>, now: Res<Now>, (origin, further, unspared, (tussocks, rich), cellar): (Res<Origin>, Res<Further>, Res<Unspared>, (Res<Tussocks>, Res<RichSky>), Res<Bounce>), glow: Option<ResMut<Glow>>, mut whose: Local<String>) {
     if !now.is_changed() && !area.is_changed() && !origin.is_changed() && !cellar.is_changed() && glow.is_some() {
         return;
     }
-    let air = air_now(&area, &now, &origin, &further, &unspared, &tussocks, &cellar);
+    let air = air_now(&area, &now, &origin, &further, &unspared, (&tussocks, &rich), &cellar);
     match glow {
         // Lamps that somebody carries or has put down stay as they were told, as long as the place is the same one:
         // `tell_the_air` in hand_lamp.rs speaks up only when one moves.
