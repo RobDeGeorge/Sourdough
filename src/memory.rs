@@ -70,10 +70,11 @@ mod kept {
         assert!(!let_go("things/werewolf.glb") && !let_go("things/people/skin/mara-a.png"));
     }
 
-    /// Whoever reads the dots of a picture must be known here, or finds them gone if it came with a model. Those in the list
-    /// besides the werewolf read files of their own (`things/people/skin/*.png`, `page/*.png`) or pictures the game made itself.
+    /// Whoever has the pictures in hand must be known here, for the dots of one that came with a model are gone. Those in the list
+    /// besides the werewolf make their own, only ask how large one is, or read files of their own (`things/people/skin/*.png`,
+    /// `page/*.png`).
     #[test]
-    fn whoever_reads_a_pictures_dots_is_known() {
+    fn whoever_has_the_pictures_in_hand_is_known() {
         fn look(dir: &std::path::Path, found: &mut Vec<String>) {
             for entry in std::fs::read_dir(dir).unwrap().flatten() {
                 let path = entry.path();
@@ -81,10 +82,8 @@ mod kept {
                     look(&path, found);
                 } else if path.extension().is_some_and(|e| e == "rs") {
                     let text = std::fs::read_to_string(&path).unwrap();
-                    let text = text.split("#[cfg(test)]").next().unwrap();
-                    let reads = ["get(", "get_mut(", "get_mut_untracked(", "ids()", "iter()", "iter_mut()"];
-                    let asks = ["images", "pictures", "image", "textures"].iter().any(|n| reads.iter().any(|r| text.contains(&format!("{n}.{r}"))));
-                    if text.contains("Assets<Image>") && asks {
+                    // The whole file: tests stand in the middle of some, with the game going on behind them.
+                    if text.contains("Assets<Image>") {
                         found.push(path.strip_prefix(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap().to_string_lossy().into_owned());
                     }
                 }
@@ -94,16 +93,32 @@ mod kept {
         look(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
         found.sort();
         let known = [
+            "area.rs",
             "memory.rs",
-            "ui/desktop/figure.rs", // skin/*.png, page/*.png
-            "ui/desktop/mod.rs",    // only how large it is
-            "ui/desktop/whole.rs",  // skin/*.png, page/*.png
-            "world/bones.rs",       // skin/*.png
-            "world/hand_lamp.rs",   // its own map
-            "world/ripples.rs",     // its own waves
-            "world/see_through.rs", // only how large it is
-            "world/werewolf.rs",    // in READ_AGAIN
+            "ui/desktop/bag.rs",
+            "ui/desktop/figure.rs",
+            "ui/desktop/finer.rs",
+            "ui/desktop/menu.rs",
+            "ui/desktop/menu/tiles.rs",
+            "ui/desktop/mod.rs",
+            "ui/desktop/notes.rs",
+            "ui/desktop/sky.rs",
+            "ui/desktop/studio.rs",
+            "ui/desktop/whole.rs",
+            "world/bed.rs",
+            "world/bones.rs",
+            "world/hand_lamp.rs",
+            "world/mirror.rs",
+            "world/offscreen.rs",
+            "world/painted.rs",
+            "world/rifle.rs",
+            "world/ripples.rs",
+            "world/see_through.rs",
+            "world/small.rs",
+            "world/tiles/brush.rs",
+            "world/tiles/lifted.rs",
+            "world/werewolf.rs",
         ];
-        assert_eq!(found, known, "somebody new asks for pictures: if they come with a model and their dots are read, READ_AGAIN needs that model");
+        assert_eq!(found, known, "somebody new has the pictures: if they read the dots of one that comes with a model, READ_AGAIN needs that model");
     }
 }
