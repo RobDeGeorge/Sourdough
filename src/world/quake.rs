@@ -620,7 +620,7 @@ mod tests {
             hull.cast_ray(at, turn, ear, to.normalize(), to.length(), true).is_some()
         };
         for seed in 1..=SHAPES {
-            for size in [0.5, 0.9, 1.4] {
+            for size in [0.5_f32, 0.9, 1.4] {
                 let scale = Vec3::new(size.max(0.75), size, size.max(0.75));
                 let hull = Collider::convex_hull(&spike(seed).iter().flatten().map(|p| *p * scale).collect::<Vec<_>>()).unwrap();
                 let lean = Quat::from_scaled_axis(Vec3::Y.cross(way) * 0.46);
