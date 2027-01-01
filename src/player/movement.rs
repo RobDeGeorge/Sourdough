@@ -129,6 +129,9 @@ pub struct Movement {
     /// As the file has it; known as soon as there is a world.
     #[serde(skip)]
     usual: Option<MovesRecipe>,
+    /// The same by name: the page asks for them all the time.
+    #[serde(skip)]
+    built: Set,
     /// When something was last moved, in seconds.
     #[serde(skip)]
     last: Option<f32>,
@@ -156,7 +159,8 @@ impl Movement {
     }
 
     pub fn as_built(&self, name: &str) -> f32 {
-        numbers(&self.usual()).get(name).copied().unwrap_or(0.0)
+        static BUILT: LazyLock<Set> = LazyLock::new(|| numbers(&MovesRecipe::default()));
+        self.built.get(name).or_else(|| BUILT.get(name)).copied().unwrap_or(0.0)
     }
 
     /// Moved by somebody at the page. A while after the last time it is a new try: what was until then is kept to compare with.
@@ -201,6 +205,7 @@ impl Movement {
     /// Asked for from outside. True if that changed anything here.
     pub fn told(&mut self, outside: &Set) -> bool {
         let old = std::mem::replace(&mut self.outside, outside.clone());
+        let in_step = self.told == self.moved;
         let fresh: Vec<(String, Option<f32>)> = outside
             .iter()
             .filter(|(name, to)| old.get(*name) != Some(to))
@@ -217,6 +222,10 @@ impl Movement {
         }
         if self.moved == was {
             return false;
+        }
+        // Whoever asked for it there need not be told of it.
+        if in_step {
+            self.told = self.moved.clone();
         }
         (self.before, self.last) = (was, None);
         true
@@ -270,6 +279,7 @@ fn apply(mut area: ResMut<CurrentArea>, mut movement: ResMut<Movement>, switches
     let fresh = area.is_added();
     if fresh {
         movement.usual = Some(area.recipes.moves.clone());
+        movement.built = numbers(&area.recipes.moves);
     } else if !movement.is_changed() && !switches.is_changed() {
         return;
     }
@@ -355,6 +365,17 @@ mod tests {
         // Taken back there, but what the player has set since stays.
         m.told(&Set::new());
         assert_eq!(m.get("slide_drag"), 4.0);
+    }
+
+    #[test]
+    fn what_was_asked_from_outside_is_not_told_back() {
+        let mut m = Movement::default();
+        m.told(&set(&[("slide_drag", 5.0)]));
+        assert_eq!(m.told, m.moved);
+        // But what the player has done is, whatever else is asked for meanwhile.
+        m.put("jump", 6.0, 0.0);
+        m.told(&set(&[("slide_drag", 4.0)]));
+        assert_ne!(m.told, m.moved);
     }
 
     #[test]

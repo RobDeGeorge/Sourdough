@@ -122,7 +122,7 @@ fn lines(world: &World) -> Vec<Tool> {
     }
     let (all, ready) = (sets(), sets());
     let mut lines = vec![
-        Tool::moved("Which Set", "← and → go through the ready sets. What you have set yourself is not lost: As Before brings it back.", move |w| called(w.resource::<Movement>(), &all), move |w, step| {
+        Tool::moved("Which Set", "← and → go through the ready sets. What you have set yourself is not lost: As Before brings it back.\n\nHigh and far runs slower than ours, but jumps twice as high.", move |w| called(w.resource::<Movement>(), &all), move |w, step| {
             let mut m = w.resource_mut::<Movement>();
             let at = ready.iter().position(|(_, set)| alike(&m, set)).map_or(0, |at| (at as i32 + if step < 0 { -1 } else { 1 }).rem_euclid(ready.len() as i32) as usize);
             m.take(&ready[at].1);
@@ -243,8 +243,10 @@ fn outside(mut heard: MessageReader<Heard>, mut movement: ResMut<Movement>) {
     }
 }
 
+/// Within the limits from the start: what is set is, and the two are compared, here and after the next start.
 fn asked(settings: &Value) -> Set {
-    settings["moves"].as_object().into_iter().flatten().filter_map(|(name, v)| Some((name.clone(), v.as_f64()? as f32))).filter(|(name, _)| LIMITS.contains_key(name)).collect()
+    let all = settings["moves"].as_object().into_iter().flatten();
+    all.filter_map(|(name, v)| Some((name.clone(), (v.as_f64()? as f32, LIMITS.get(name)?)))).map(|(name, (v, (least, most)))| (name, v.clamp(*least, *most))).collect()
 }
 
 /// To whoever builds the world, once nobody has moved anything for a while: not every step of a hand on a bar.
@@ -355,5 +357,21 @@ mod tests {
     fn what_is_asked_from_outside_is_read() {
         let asked = asked(&serde_json::json!({ "moves": { "slide_drag": 5, "nonsense": 1, "jump": "high" }, "numbers": {} }));
         assert_eq!(asked, Set::from([("slide_drag".into(), 5.0)]));
+    }
+
+    #[test]
+    fn a_number_beyond_its_limits_can_be_taken_back() {
+        let from = |v: f32| asked(&serde_json::json!({ "moves": { "jump": v } }));
+        let mut m = Movement::default();
+        assert!(m.told(&from(99.0)));
+        assert_eq!(m.get("jump"), LIMITS["jump"].1);
+        // The player moves it, and the game is started again: the same asked for once more changes nothing.
+        m.put("jump", 6.0, 0.0);
+        let mut again = serde_json::from_str::<Movement>(&serde_json::to_string(&m).unwrap()).unwrap().sane();
+        assert!(!again.told(&from(99.0)) && again.get("jump") == 6.0);
+        let mut m = Movement::default();
+        m.told(&from(99.0));
+        m.told(&Set::new());
+        assert!(m.moved.is_empty());
     }
 }
