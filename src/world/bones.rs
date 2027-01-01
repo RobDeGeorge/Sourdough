@@ -3,6 +3,8 @@
 //! moves, in 27 bones; here that is carried over to the new ones by the rules in `anatomy.rs`.
 //! The figure: `blender/people/bones/export.py`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use bevy::camera::visibility::VisibilityRange;
 use bevy::gltf::GltfAssetLabel;
 use bevy::mesh::VertexAttributeValues;
@@ -462,6 +464,9 @@ impl Bare {
                 let on = own.unwrap_or(self.frame.same[HEAD]) as u16;
                 index.iter_mut().enumerate().for_each(|(n, i)| *i = [grows.get(n).copied().unwrap_or(on), 0, 0, 0]);
             }
+            if which < 2 {
+                in_its_shade(&mut piece.mesh, self.frame.lashes.iter().map(|l| l.at));
+            }
             // Whoever's lashes were set by hand has them just before the lid, and they go with all that moves its edge.
             if piece.fine && which == 2 && !self.frame.lashes.is_empty() && (self.frame.lashes.len()..2 * UPPER).contains(&piece.mesh.count_vertices()) {
                 let upper = self.frame.lashes.len();
@@ -476,6 +481,7 @@ impl Bare {
                 piece.mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, lashes.iter().map(|l| l.much).collect::<Vec<_>>());
                 if self.frame.ball.is_some() {
                     piece.mesh = single(&lashes, upper, piece.mesh.asset_usage);
+                    soften(&mut piece.paint);
                 }
             }
             which += usize::from(piece.fine);
@@ -485,10 +491,33 @@ impl Bare {
     }
 }
 
+/// Whether brow and lids shade the eyes. The switch `lid_shade` says so, at the start.
+pub static LID_SHADE: AtomicBool = AtomicBool::new(true);
+
+/// Gives an eyeball the shade of its own lid. `lashes`: the strip of both eyes' upper ones, as every head has it.
+pub fn in_its_shade(ball: &mut Mesh, lashes: impl Iterator<Item = Vec3>) {
+    let Some(at) = middle(ball).filter(|_| LID_SHADE.load(Ordering::Relaxed)) else { return };
+    let edge: Vec<Vec3> = lashes.take(UPPER).step_by(ROW).filter(|l| l.x * at.x > 0.0).collect();
+    if let Some(shade) = ball.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).map(|all| all.iter().map(|p| under_lid(Vec3::from(*p), &edge)).collect::<Vec<_>>()) {
+        ball.insert_attribute(Mesh::ATTRIBUTE_COLOR, shade);
+    }
+}
+
+/// What is left of the light on an eyeball at `at`, in red, green and blue. `edge`: where the lashes of the upper lid stand. Brow and lid keep
+/// the sky off: most right beneath the lid, nothing 7 mm further down. What gets in has touched skin, and so is a little red.
+fn under_lid(at: Vec3, edge: &[Vec3]) -> [f32; 4] {
+    let Some(lid) = edge.iter().min_by(|a, b| (a.x - at.x).abs().total_cmp(&(b.x - at.x).abs())) else { return [1.0; 4] };
+    // Beside the corners there is only lid.
+    let down = (lid.y - at.y) - (lid.x - at.x).abs();
+    let open = (down / 0.007).clamp(0.0, 1.0);
+    let light = 0.30 + 0.70 * open * open * (3.0 - 2.0 * open);
+    [light, light.powf(1.10), light.powf(1.16), 1.0]
+}
+
 /// Lashes one by one, thin and running out to nothing. The head has them as one closed strip: over a shut eye that was a black bar,
 /// and from the side a black patch in the corner of an open one. `upper`: how many of the rows' points are of the upper lid.
 fn single(rows: &[Lash], upper: usize, usage: bevy::asset::RenderAssetUsages) -> Mesh {
-    let (mesh, from) = apart(&rows.iter().map(|l| l.at).collect::<Vec<_>>(), upper, 1.0, usage);
+    let (mesh, from) = apart(&rows.iter().map(|l| l.at).collect::<Vec<_>>(), upper, thick(), usage);
     let much = |(n, t): &(usize, f32)| std::array::from_fn::<f32, 4, _>(|i| rows[*n].much[i] + (rows[n + ROW].much[i] - rows[*n].much[i]) * t);
     mesh.with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(from.iter().map(|(n, _)| rows[*n].bones).collect()))
         .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, from.iter().map(much).collect::<Vec<_>>())
@@ -498,14 +527,28 @@ fn single(rows: &[Lash], upper: usize, usage: bevy::asset::RenderAssetUsages) ->
 const ROW: usize = 3;
 /// How many points the strip of the upper lashes of both eyes has in every head. Whatever follows is that of the lower ones (lidskin.py).
 pub const UPPER: usize = 240;
+/// Whether the shader keeps lashes a dot wide. The switch `soft_lashes` says so, at the start.
+pub static SOFT_LASHES: AtomicBool = AtomicBool::new(true);
+/// How wide a lash is in the world: nothing, for the shader makes it as wide as it has to be; or as wide as it is.
+pub fn thick() -> f32 {
+    if SOFT_LASHES.load(Ordering::Relaxed) { 0.0 } else { 1.0 }
+}
+/// What lashes are painted with in the world: soft ones are seen through.
+pub fn soften(paint: &mut StandardMaterial) {
+    if SOFT_LASHES.load(Ordering::Relaxed) {
+        paint.alpha_mode = AlphaMode::Blend;
+    }
+}
+
 /// Points of one lash: two at each of its steps and one at its end.
 const LASH: usize = 9;
 
 /// The strips of both eyes as single lashes, and what each of their points was made of: the point of the strip it stands on, and how far on to
 /// the next row. The strip only says where they stand and which way is out; a lash itself goes out, bends up (on the lower lid down) and leans
-/// to its neighbour, as in life: 8 to 10 mm above, half of that below, longest past the middle. `thick`: times as wide as they are.
+/// to its neighbour, as in life: 8 to 10 mm above, half of that below, longest past the middle. `thick`: times as wide as they are;
+/// with 0 both edges lie in its middle, and the tangent says which way it runs, half how wide it is, in millimetres, and which edge this is.
 pub fn apart(strip: &[Vec3], upper: usize, thick: f32, usage: bevy::asset::RenderAssetUsages) -> (Mesh, Vec<(usize, f32)>) {
-    let (mut at, mut made, mut corners) = (vec![], vec![], vec![]);
+    let (mut at, mut made, mut corners, mut runs) = (vec![], vec![], vec![], vec![]);
     for (begins, ends, low, each) in [(0, upper, false, 3), (upper, strip.len(), true, 2)] {
         let eye = (ends - begins) / 2;
         for side in 0..2 {
@@ -532,16 +575,20 @@ pub fn apart(strip: &[Vec3], upper: usize, thick: f32, usage: bevy::asset::Rende
                 // They lean away from the nose more and more, and a few together to one another.
                 let fan = Vec3::X * out * (share - 0.30) * 0.75 + along * (((i / 4) as f32 * 2.4).sin() * 0.10 + any(37.719) * 0.12);
                 let first = at.len() as u16;
-                let mut now = root;
+                let (mut now, mut way) = (root, ahead);
                 for step in 0..=4 {
                     let u = step as f32 / 4.0;
+                    let wide = 1.0 - u * 0.75;
                     if step < 4 {
-                        let half = along * 0.00010 * thick * (1.0 - u * 0.75);
+                        let half = along * 0.00010 * thick * wide;
                         at.extend([(now - half).to_array(), (now + half).to_array()]);
                         let up: f32 = first_up + (last_up - first_up) * (u + 0.125);
-                        now += (ahead * up.cos() + Vec3::Y * up.sin() + fan * (0.4 + u)).normalize_or(ahead) * long / 4.0;
+                        way = (ahead * up.cos() + Vec3::Y * up.sin() + fan * (0.4 + u)).normalize_or(ahead);
+                        now += way * long / 4.0;
+                        runs.extend([-1.0, 1.0].map(|side| (way * 0.10 * wide).extend(side).to_array()));
                     } else {
                         at.push(now.to_array());
+                        runs.push((way * 0.10 * wide).extend(1.0).to_array());
                     }
                 }
                 made.extend([(from, t); LASH]);
@@ -555,7 +602,7 @@ pub fn apart(strip: &[Vec3], upper: usize, thick: f32, usage: bevy::asset::Rende
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.5, -0.866]; n])
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.040, 0.025, 0.018, 1.0]; n])
         .with_inserted_indices(bevy::mesh::Indices::U16(corners));
-    (mesh, made)
+    (if thick > 0.0 { mesh } else { mesh.with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, runs) }, made)
 }
 
 /// On which lid a lash grows, by where it is: above the middle of its eye, or below.
@@ -799,6 +846,41 @@ pub mod tests {
         for lash in mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).unwrap().chunks_exact(9) {
             assert!(lash[8][1] < lash[0][1] && Vec3::from(lash[0]).distance(Vec3::from(lash[8])) < 0.006, "lower ones go down, and are short");
         }
+    }
+
+    /// Soft ones are as many, and say for the shader which way they run and how thick they are: a tenth of a millimetre to either side.
+    #[test]
+    fn soft_lashes_say_how_wide_they_are() {
+        let strip: Vec<Vec3> = (0..20).flat_map(|row| (0..3).map(move |k| Vec3::new(0.02 + row as f32 * 0.002, 1.6, -0.07 - k as f32 * 0.002))).collect();
+        let (mesh, _) = super::apart(&strip, 60, 0.0, bevy::asset::RenderAssetUsages::default());
+        let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).unwrap();
+        let Some(VertexAttributeValues::Float32x4(runs)) = mesh.attribute(Mesh::ATTRIBUTE_TANGENT) else { panic!("no tangents") };
+        assert_eq!(points.len(), runs.len());
+        for (lash, runs) in points.chunks_exact(9).zip(runs.chunks_exact(9)) {
+            for step in 0..4 {
+                let (one, other) = (Vec4::from(runs[2 * step]), Vec4::from(runs[2 * step + 1]));
+                assert!(lash[2 * step] == lash[2 * step + 1] && one.w == -1.0 && other.w == 1.0 && one.truncate() == other.truncate());
+                let goes = Vec3::from(lash[2 * step + 2]) - Vec3::from(lash[2 * step]);
+                assert!(goes.normalize().dot(one.truncate().normalize()) > 0.99 && (0.02..0.101).contains(&one.truncate().length()), "{goes} {one}");
+            }
+        }
+    }
+
+    /// Right beneath the upper lid an eye is dark, by the lower one it is not, and from one to the other nothing jumps.
+    #[test]
+    fn an_eye_lies_in_the_shade_of_its_lid() {
+        for whose in 0..3 {
+            let frame = Frame::new(whom(whose, true).1, &like()).unwrap();
+            let sees = frame.sees.unwrap();
+            for (side, eye) in sees.iter().enumerate() {
+                let edge: Vec<Vec3> = frame.lashes.iter().step_by(ROW).map(|l| l.at).filter(|at| (at.x > 0.0) == (side == 1)).collect();
+                assert_eq!(edge.len(), UPPER / ROW / 2);
+                let lid = edge.iter().min_by(|a, b| (a.x - eye.x).abs().total_cmp(&(b.x - eye.x).abs())).unwrap().y;
+                let down: Vec<f32> = (0..=40).map(|mm| under_lid(Vec3::new(eye.x, lid - mm as f32 * 0.00025, eye.z), &edge)[0]).collect();
+                assert!(down[0] < 0.40 && down[40] > 0.95 && down.windows(2).all(|w| w[1] >= w[0] && w[1] - w[0] < 0.06), "{}: {down:?}", WHOSE[whose].0);
+            }
+        }
+        assert_eq!(under_lid(Vec3::ZERO, &[]), [1.0; 4]);
     }
 
     #[test]

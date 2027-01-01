@@ -139,10 +139,19 @@ fn shape(
     }
 }
 
-/// One's own lashes one by one, as on the page. Those of the islanders `bones.rs` cuts, for each hangs on its lid.
+/// One's own lashes one by one, as on the page, and the shade of the lids on one's eyes. For the islanders `bones.rs` does both, for each lash hangs on its lid.
 fn lashes(figure: &mut Figure) {
+    let mut fine = figure.pieces.iter_mut().filter(|p| p.head && !p.skin && p.fine);
+    if let (Some(l), Some(r), Some(strip)) = (fine.next(), fine.next(), fine.next())
+        && let Some(edge) = strip.mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3())
+    {
+        for ball in [l, r] {
+            crate::world::bones::in_its_shade(&mut ball.mesh, edge.iter().map(|p| Vec3::from(*p)));
+        }
+    }
     let Some(piece) = figure.pieces.iter_mut().filter(|p| p.head && !p.skin && p.fine).nth(2) else { return };
-    one_by_one(&mut piece.mesh, 1.0);
+    one_by_one(&mut piece.mesh, crate::world::bones::thick());
+    crate::world::bones::soften(&mut piece.paint);
     let n = piece.mesh.count_vertices();
     piece.mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(vec![[HEAD as u16, 0, 0, 0]; n]));
     piece.mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, vec![[1.0, 0.0, 0.0, 0.0]; n]);
