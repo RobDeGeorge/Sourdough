@@ -1,0 +1,169 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "sailor-noon-1m",
+   "beside": "sailor",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    0.35,
+    1.68,
+    -0.95
+   ],
+   "target": [
+    0,
+    1.62,
+    -0.03
+   ]
+  },
+  {
+   "name": "sailor-side",
+   "beside": "sailor",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    0.95,
+    1.68,
+    -0.1
+   ],
+   "target": [
+    0,
+    1.62,
+    -0.03
+   ]
+  },
+  {
+   "name": "sailor-above",
+   "beside": "sailor",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    0.5,
+    2.0,
+    -0.8
+   ],
+   "target": [
+    0,
+    1.66,
+    -0.03
+   ]
+  },
+  {
+   "name": "mara-noon-1m",
+   "beside": "mara",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    0.35,
+    1.62,
+    -0.95
+   ],
+   "target": [
+    0,
+    1.56,
+    -0.03
+   ]
+  },
+  {
+   "name": "mara-lamp-1m",
+   "beside": "mara",
+   "hour": 23,
+   "weather": "clear",
+   "pos": [
+    0.35,
+    1.62,
+    -0.95
+   ],
+   "target": [
+    0,
+    1.56,
+    -0.03
+   ]
+  },
+  {
+   "name": "fisher-front",
+   "beside": "fisher",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    -0.35,
+    1.24,
+    -0.85
+   ],
+   "target": [
+    0,
+    1.16,
+    -0.03
+   ]
+  },
+  {
+   "name": "fisher-left",
+   "beside": "fisher",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    -0.9,
+    1.24,
+    -0.25
+   ],
+   "target": [
+    0,
+    1.16,
+    -0.03
+   ]
+  },
+  {
+   "name": "fisher-right",
+   "beside": "fisher",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    0.55,
+    1.24,
+    -0.35
+   ],
+   "target": [
+    0,
+    1.16,
+    -0.03
+   ]
+  },
+  {
+   "name": "fisher-eve",
+   "beside": "fisher",
+   "hour": 19.2,
+   "weather": "clear",
+   "pos": [
+    -0.35,
+    1.24,
+    -0.85
+   ],
+   "target": [
+    0,
+    1.16,
+    -0.03
+   ]
+  },
+  {
+   "name": "fisher-close",
+   "beside": "fisher",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    -0.2,
+    1.2,
+    -0.6
+   ],
+   "target": [
+    0,
+    1.16,
+    -0.03
+   ]
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "real_skins"
+ }
+}
