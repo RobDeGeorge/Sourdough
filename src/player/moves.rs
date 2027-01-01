@@ -1943,7 +1943,6 @@ mod tests {
         assert!((-6.0..-2.5).contains(&path[i + 1].0.vel.y), "{:?}", path[i + 1].0);
     }
 
-<<<<<<< HEAD
     /// At a run and with a jump at a cable 2.9 m up, that falls by so much on 24 m.
     fn zips(falls: f32, seconds: f32, slant: f32, keys: impl Fn(&Motion, usize) -> (bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
         world([])
@@ -1996,7 +1995,8 @@ mod tests {
         // Who crosses under it with a jump is not held, and who runs under it neither.
         assert_eq!(held(&zips(0.0, 1.5, 1.3, |_, i| (i == at(0.25), false))), 0);
         assert_eq!(held(&zips(0.0, 1.5, 0.0, |_, _| (false, false))), 0);
-=======
+    }
+
     /// On foot into a portal and out of a ceiling: what one falls with there is not the old ground's business.
     #[test]
     fn whoever_is_put_elsewhere_falling_goes_on_falling() {
@@ -2036,6 +2036,5 @@ mod tests {
             let ask = Ask { way: Vec3::X, sprint: true, jump: false, crouch: false, air: true, hangs: true, climb: None, cable: None, keys: Vec2::Y, flow };
             assert!((carried(&mut m, &Moves::default(), ask, Vec3::X * 2.0, &MovesRecipe::default(), TICK).x - 9.5).abs() < 1e-3);
         }
->>>>>>> work/claude-6-flow
     }
 }
