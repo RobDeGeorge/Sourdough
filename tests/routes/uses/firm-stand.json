@@ -1,0 +1,70 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -2.0,
+    1.2,
+    -12.0
+   ],
+   "to": [
+    -2.0,
+    -12.0
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "a barrel before one's feet on the dock",
+   "to": [
+    -2.0,
+    -11.8
+   ],
+   "expect": "reach",
+   "look": [
+    -2.0,
+    1.6,
+    -6.0
+   ],
+   "ask": [
+    {
+     "type": "bring",
+     "what": "barrel"
+    }
+   ],
+   "linger": 2.5,
+   "outside": [
+    3.4,
+    90,
+    12,
+    0.0667
+   ]
+  },
+  {
+   "name": "push it along",
+   "to": [
+    -2.0,
+    -8.3
+   ],
+   "expect": "reach",
+   "look": [
+    -2.0,
+    1.6,
+    -4.0
+   ],
+   "linger": 2.0,
+   "outside": [
+    3.4,
+    90,
+    12,
+    0.0667
+   ]
+  }
+ ]
+}
