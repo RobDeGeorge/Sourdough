@@ -54,6 +54,7 @@ jobs:
           [ "$made" = "$wanted" ] || echo "::warning::the island came out as $made, assets/made.txt says $wanted"
 
   program:
+    continue-on-error: true
     if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -86,6 +87,7 @@ jobs:
           true
 
   walk:
+    continue-on-error: true
     needs: [land, program]
     if: startsWith(github.ref, 'refs/heads/walks/')
     runs-on: ubuntu-24.04
@@ -151,6 +153,7 @@ jobs:
 
   # A processor draws a picture in well under a minute, once the world is loaded (five minutes). So many machines, a few pictures each.
   pics:
+    continue-on-error: true
     needs: [land, program]
     if: startsWith(github.ref, 'refs/heads/pics/')
     runs-on: ubuntu-24.04

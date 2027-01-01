@@ -139,8 +139,16 @@ fn shape(
     }
 }
 
-/// One's own lashes one by one, as on the page. Those of the islanders `bones.rs` cuts, for each hangs on its lid.
+/// One's own lashes one by one, as on the page, and the shade of the lids on one's eyes. For the islanders `bones.rs` does both, for each lash hangs on its lid.
 fn lashes(figure: &mut Figure) {
+    let mut fine = figure.pieces.iter_mut().filter(|p| p.head && !p.skin && p.fine);
+    if let (Some(l), Some(r), Some(strip)) = (fine.next(), fine.next(), fine.next())
+        && let Some(edge) = strip.mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3())
+    {
+        for ball in [l, r] {
+            crate::world::bones::in_its_shade(&mut ball.mesh, edge.iter().map(|p| Vec3::from(*p)));
+        }
+    }
     let Some(piece) = figure.pieces.iter_mut().filter(|p| p.head && !p.skin && p.fine).nth(2) else { return };
     one_by_one(&mut piece.mesh, 1.0);
     let n = piece.mesh.count_vertices();
@@ -281,7 +289,7 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
         pictures.extend(new.relief.map(|r| (relief.clone(), r)));
         coat = Some(&face.coat);
     }
-    let (called, pieces): (Vec<&str>, Vec<body::Piece>) = shaped
+    let (called, mut pieces): (Vec<&str>, Vec<body::Piece>) = shaped
         .pieces
         .into_iter()
         .zip(kept)
@@ -338,6 +346,14 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             Some((piece.called, body::Piece { hand, mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine }))
         })
         .unzip();
+    // Nose, chin, hat and collar keep the sky off a face. Hair does not: what lies under it is darkened by its picture.
+    if let Some(i) = called.iter().position(|c| *c == "Head") {
+        let (before, rest) = pieces.split_at_mut(i);
+        let (face, after) = rest.split_at_mut(1);
+        let in_the_way = |c: &str| c.starts_with("Hat_") || c.starts_with("Top_");
+        let others = before.iter().zip(&called).chain(after.iter().zip(&called[i + 1..])).filter(|(_, c)| in_the_way(c)).map(|(p, _)| &p.mesh);
+        crate::world::hollows::shade(&mut face[0].mesh, others, crate::world::hollows::SIDES);
+    }
     // For the arms the foot of a shirt's collar is still chest, though the neck pulls it: else the chest ends lower and is thin where
     // hardly a point is left, and an arm sinks in there. And the shirt is as thick as before it gave way to the waistcoat's edge.
     // Cloth that was cut open for its picture is measured as if it were whole.

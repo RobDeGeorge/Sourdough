@@ -18,6 +18,7 @@ if [[ "${1:-}" =~ ^(weather|nature|arrive)$ ]]; then mkdir -p "$OUT/config/mindt
 play() { MESA_SHADER_CACHE_DIR=$OUT/cache __GL_SHADER_DISK_CACHE_PATH=$OUT/cache XDG_CACHE_HOME=$OUT/cache XDG_CONFIG_HOME=$OUT/config MINDTIDE_SERVER=http://127.0.0.1:$PORT XDG_STATE_HOME=$OUT/state BEVY_ASSET_ROOT=${ASSETS_AT:-$PWD} RUST_LOG=${RUST_LOG:-warn,mindtide=info} "${GAME:-target/debug/mindtide}" $GAME_ARGS >>"$OUT/game.log" 2>&1 & GAME_IS=$!; }
 scripts/look/little_wm.py > "$OUT/wm.log" 2>&1 & MANAGER=$!
 trap 'kill $GAME_IS $SERVED $MANAGER 2>/dev/null' EXIT
+sleep 0.5; scripts/look/wide.sh || exit 1
 shot() { sleep "${2:-0.6}"; import -window root "$OUT/$1.png"; }
 key() { for k in "$@"; do xdotool key --clearmodifiers "$k"; sleep 0.25; done; }
 say() { xdotool type --delay 40 -- "$1"; sleep 0.3; }
