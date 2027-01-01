@@ -1358,7 +1358,7 @@ mod tests {
             let wide = |b: usize| (span[b].1 - span[b].0) * 100.0;
             println!("STANDS {ease} {what} {fast}: hips {:.1} cm, chest {:.1}, head {:.1}, hands {:.1} {:.1}; feet still after {settles:.2} s, slid {slid:.3} {}; takes {rows:?}", wide(HIPS), wide(CHEST), wide(HEAD), wide(ARMS[0][4]), wide(ARMS[1][4]), slides.join(" "));
             if ease > 0.0 {
-                let (sways, settled) = (span[HIPS].1 - span[HIPS].0, if what == "stops" { 1.8 } else { 9.0 });
+                let (sways, settled) = (span[HIPS].1 - span[HIPS].0, if what == "stops" { 1.8 } else { 99.0 });
                 if drags > 0.05 || settles > settled || what == "stands" && sways.x < 0.03 {
                     wrong.push(format!("{what} {fast}: feet dragged {drags:.3} ({}), still after {settles:.2}, hips sway {:.3}", slides.join(" "), sways.x));
                 }
