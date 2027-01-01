@@ -1355,6 +1355,72 @@ mod tests {
         assert!(shapes(near, far, reach.ends(7.0).map(|e| reach.further.at(e)), 0) & 1 != 0);
     }
 
+    /// Note 160: trees went out and came back when the distances changed by themselves, when the rifle went up and when one
+    /// came out of a portal. Whatever happens, in every picture each tree has a shape where the eye is.
+    #[test]
+    fn no_tree_is_ever_without_a_shape() {
+        fn read<T: serde::de::DeserializeOwned>(name: &str) -> T {
+            let path = format!("{}/assets/areas/twinmoon_cove/{name}", env!("CARGO_MANIFEST_DIR"));
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        }
+        let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
+        let spawn = *layout.spawns.values().next().unwrap();
+        let area = CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() };
+        let (painted, meshes) = (Assets::<Painted>::default(), Assets::<Mesh>::default());
+        let part = || vec![(meshes.reserve_handle(), painted.reserve_handle())];
+        let model = |reach| Model { levels: [part(), part(), part(), vec![]], far: default(), solid: None, low: default(), tips: vec![], tops: vec![], wood: default(), reach, paint: default(), upright: true, bark: vec![], needles: false };
+        let mut growing = Growing::nothing(false);
+        growing.models = Arc::new(vec![vec![model(2.0), model(7.0), model(20.0)]]);
+        // A fan of them, as far as single trees go at the widest, and some as far as a scope brings near.
+        let mut ones = vec![];
+        for (n, off) in (1..60).map(|i| i as f32 * 2.3).chain((1..30).map(|i| 140.0 + i as f32 * 25.0)).enumerate() {
+            for side in -9..=9 {
+                let way = Quat::from_rotation_y(side as f32 * 0.035) * Vec3::NEG_Z;
+                let at = Transform::from_translation(way * off);
+                ones.push(One { name: IVec2::new(n as i32, side), model: (0, (n + side.unsigned_abs() as usize) % 3), at, roots: 0, level: usize::MAX, shapes: 0, fades: 0, parts: vec![], solid: None });
+            }
+        }
+        growing.lots.insert(Lot { square: Square { wide: 32, x: 0, y: 0 }, how: How::Each }, Made { drawn: vec![], ones });
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, bevy::state::app::StatesPlugin)).insert_state(AppState::Playing);
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(9)));
+        app.add_plugins((crate::world::soft::SoftPlugin, crate::world::through::ThroughPlugin));
+        app.insert_resource(Switches::with(&["trees_go_further", "fine_through_scope"])).init_resource::<crate::player::PlayerIntent>();
+        app.insert_resource(area).insert_resource(growing).init_resource::<Reach>().init_resource::<Way>().insert_resource(Further(2.5));
+        app.add_systems(Update, (read_again, look_ahead, step).chain());
+        let me = app.world_mut().spawn(Motion::standing_at(Vec3::ZERO)).id();
+
+        let mut look = |app: &mut App, pictures: usize, what: &str| {
+            for n in 0..pictures {
+                app.update();
+                let at = app.world().get::<Motion>(me).unwrap().pos;
+                let world = app.world();
+                for one in world.resource::<Growing>().lots.values().flat_map(|m| &m.ones) {
+                    let off = one.at.translation.distance(at);
+                    let there = one.parts.iter().filter(|(_, part)| world.get::<bevy::camera::visibility::RenderLayers>(*part).is_none());
+                    let seen = there.filter(|(_, part)| world.get::<VisibilityRange>(*part).is_none_or(|r| r.start_margin.start <= off && off < r.end_margin.end)).count();
+                    assert!(seen > 0, "{what}, picture {n}: a tree {off:.0} m off has no shape; there are {:b}", one.shapes);
+                }
+            }
+        };
+        look(&mut app, 30, "standing");
+        for further in [2.0, 1.0, 2.5] {
+            app.insert_resource(Further(further));
+            look(&mut app, 900, "details go another way");
+        }
+        app.world_mut().resource_mut::<crate::player::PlayerIntent>().zoom = 1.5;
+        look(&mut app, 20, "the rifle goes up");
+        for _ in 0..60 {
+            app.world_mut().resource_mut::<crate::player::PlayerIntent>().yaw += 0.006;
+            look(&mut app, 1, "turning behind the scope");
+        }
+        app.world_mut().resource_mut::<crate::player::PlayerIntent>().zoom = 1.0;
+        look(&mut app, 200, "the rifle goes down");
+        *app.world_mut().get_mut::<Motion>(me).unwrap() = Motion::standing_at(Vec3::new(4.0, 0.0, -70.0));
+        look(&mut app, 20, "out of a portal");
+    }
+
     #[test]
     fn on_a_slow_machine_nothing_changes() {
         let slow = Reach::default();
