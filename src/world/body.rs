@@ -15,7 +15,7 @@ use bevy::prelude::*;
 pub use super::gait::{BONES, HEAD, Places};
 use super::gait::{HANDS, HIPS, NECK};
 use super::boat::{Aboard, Boat, Grips};
-use super::bones::{Bare, Hold, drawn};
+use super::bones::{Bare, Hold, Widths, drawn};
 use super::contact::Soles;
 use super::clearance::{Bulk, Kept};
 use super::faces::{FEELINGS, Face, Shapes, babble};
@@ -275,11 +275,13 @@ fn hang(
                 continue;
             }
             let mesh = if own { without_collar(&piece.mesh, neck) } else { piece.mesh.clone() };
+            let hung = meshes.add(mesh);
+            let widths = Widths::of(&piece.mesh, &hung, &mut meshes).filter(|_| !own);
             let mut flesh = commands.spawn((
                 (InArea, Layer::People),
                 Flesh,
                 Name::new("Body_Piece"),
-                Mesh3d(meshes.add(mesh)),
+                Mesh3d(hung),
                 MeshMaterial3d(if own { worn.clone() } else { paint.clone() }),
                 SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() },
                 // Its box is where it was made, not where it is.
@@ -289,6 +291,9 @@ fn hang(
             ));
             if let Some(hand) = piece.hand {
                 flesh.insert(hand);
+            }
+            if let Some(widths) = widths {
+                flesh.insert(widths);
             }
             if own {
                 flesh.insert((RenderLayers::layer(OWN_EYE), NotShadowCaster));
@@ -316,7 +321,10 @@ fn hang(
             let paint = painted.add(dressed(made_of(piece.skin, &piece.paint), piece.paint.clone(), &area));
             let body = || (InArea, Flesh, Name::new("Body_Lighter"), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() }, NoAutoAabb, room(), NoFrustumCulling, Transform::default(), Visibility::Hidden);
             if !piece.only_shade() {
-                commands.spawn((body(), RenderLayers::layer(OTHERS), NotShadowCaster, drawn(&begins, far)));
+                let mut flesh = commands.spawn((body(), RenderLayers::layer(OTHERS), NotShadowCaster, drawn(&begins, far)));
+                if let Some(widths) = Widths::of(&piece.mesh, &mesh, &mut meshes) {
+                    flesh.insert(widths);
+                }
             }
             if far == 1 && !piece.fine {
                 commands.spawn((body(), SHADOW_ONLY));
