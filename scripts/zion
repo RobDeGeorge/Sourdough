@@ -17,10 +17,14 @@
                                         blender/bake_tiles.py does it; the whole is put together here at the end
   photo and walk with --build <commit>  no compiling: the program that was built there for everybody (the bus), with the shaders,
                                         textures, land, views and routes as they lie here, committed or not. Rust of your own is not in it
+  photo, film and walk with --program <folder>  no compiling either: the walking program that GitHub built, .tmp/from-github/film-<commit>,
+                                        with the files it was built with: that commit on top of public main. Only views, spots and routes
+                                        are taken as they lie here
   photo and walk without it, from 28 December 00:30: refused where they would compile, for first looks happen on the bus.
         --alone "why" does it all the same (a crash, a hang, the engine); the why is written down for `scripts/desk builds`
   photo and walk --drawn draw as Automatic ends up on zion: shapes 2.5 times as far, shadows to 240 m. --plain draws kora's level,
         and MINDTIDE_FAR or MINDTIDE_LEVEL, if set, decides. MINDTIDE_ON=a,b and MINDTIDE_OFF=c turn switches for one run
+  A walk says only what goes wrong; with RUST_LOG=warn,mindtide=info it says more.
   build --bus                           this one is the bus: the refusal above names it
   ... --on zion|rhea                    only there. Pictures to be compared belong on one machine
   ... --as-is                           with what is not committed yet. A trial: it counts for no check
@@ -100,18 +104,21 @@ def left_out():
     return sorted(names), total.hexdigest()[:8] if names else ""
 
 
+REPO = ""  # another repository on kora that has the commit to be sent, only read; else the one we stand in
+
+
 def send(commit, src, like=""):
     """The commit, whole, in the folder where it is built. By content: what did not change keeps its time, and cargo leaves it alone.
     `like`: a folder beside it that has most of it already; what is the same there is linked, not sent."""
     os.makedirs(os.path.join(afar.WORK, ".tmp"), exist_ok=True)
     room = tempfile.mkdtemp(prefix="zion-", dir=os.path.join(afar.WORK, ".tmp"))
     try:
-        pack = subprocess.Popen(["git", "archive", commit, *THINGS], stdout=subprocess.PIPE)
+        pack = subprocess.Popen(["git", *(["-C", REPO] if REPO else []), "archive", commit, *THINGS], stdout=subprocess.PIPE)
         subprocess.run(["tar", "-x", "-C", room], stdin=pack.stdout, check=True)
         if pack.wait():
             afar.stop("git archive failed")
         # Land that is made by a recipe and too big for git goes along, if this commit names any.
-        made = subprocess.run([sys.executable, os.path.join(afar.SCRIPTS, "made.py"), "put", room, commit], env={**os.environ, "GIT_DIR": git("rev-parse", "--absolute-git-dir")})
+        made = subprocess.run([sys.executable, os.path.join(afar.SCRIPTS, "made.py"), "put", room, commit], env={**os.environ, "GIT_DIR": git(*(["-C", REPO] if REPO else []), "rev-parse", "--absolute-git-dir")})
         if made.returncode:
             afar.stop("the made land of this commit cannot be sent")
         shutil.rmtree(os.path.join(room, "target"), ignore_errors=True)
@@ -222,10 +229,10 @@ def board(full, commit, lies):
     afar.ssh(HOST, f"test -x {program}/mindtide || {{ mkdir -p {program} && ln -f out/{full[:9]}/mindtide {program}/mindtide; }} 2>/dev/null || rmdir {program} 2>/dev/null")
     if not there(f"test -x {program}/mindtide"):
         afar.stop(f"the walking program of {full[:9]} is not on {HOST}: is the bus built, with `scripts/zion build`? A --release one takes no pictures")
-    if subprocess.run(["git", "merge-base", "--is-ancestor", full, commit]).returncode:
+    if full != commit and subprocess.run(["git", "merge-base", "--is-ancestor", full, commit]).returncode:
         # Its shaders and models belong to it: with older ones it stops, or draws nothing.
         afar.stop(f"{full[:9]} is not in this folder's history: git merge {full[:9]} first, then its program finds the files it knows")
-    changed = [f for f in git("diff", "--name-only", full, commit, "--", "src", "vendor", "Cargo.toml", "Cargo.lock").splitlines()]
+    changed = [] if full == commit else git("diff", "--name-only", full, commit, "--", "src", "vendor", "Cargo.toml", "Cargo.lock").splitlines()
     if changed:
         print(f"NOTE  not in this program, as it was built from {full[:9]}: {', '.join(changed[:6])}{' and more' if len(changed) > 6 else ''}", flush=True)
     if not there(f"test -d at/{at}"):
@@ -241,6 +248,59 @@ def board(full, commit, lies):
         afar.ssh(HOST, f"touch at/{part} && mv -T at/{part} at/{at} || rm -rf at/{part}")
     if not there(f"test -d at/{at}"):
         afar.stop(f"the files could not be laid out on {HOST}")
+
+
+FROM_GITHUB = os.path.join(afar.WORK, ".tmp", "from-github")
+SNAPSHOTS = os.path.join(afar.WORK, "sourdough")  # where claude-9 joins a commit with public main before it goes to GitHub; only read here
+
+
+def from_github(folder):
+    """The walking program GitHub built, if it is whole and made from the very sources of its snapshot. Gives the commit in the folder's
+    name, that snapshot, which is public main and the commit in one and has the files that belong to the program, and the program's own sum."""
+    folder = os.path.realpath(folder)
+    named = re.fullmatch(r"film-([0-9a-f]{8,40})", os.path.basename(folder))
+    if not named or os.path.dirname(folder) != os.path.realpath(FROM_GITHUB):
+        afar.stop(f"--program takes a folder {FROM_GITHUB}/film-<commit>")
+    full = subprocess.run(["git", "rev-parse", "--verify", "-q", named[1] + "^{commit}"], text=True, capture_output=True).stdout.strip()
+    if not full:
+        afar.stop(f"there is no commit {named[1]}")
+    try:
+        with open(folder + "/sums.txt") as f:
+            sums = {name.lstrip("*"): number for number, name in (line.split() for line in f if line.strip())}
+        for name in ("mindtide", "what.txt"):
+            with open(f"{folder}/{name}", "rb") as f:
+                if hashlib.file_digest(f, "sha256").hexdigest() != sums.get(name):
+                    afar.stop(f"{folder}/{name} is not what sums.txt says: it did not arrive whole")
+        with open(folder + "/what.txt") as f:
+            told = dict(line.strip().partition(" ")[::2] for line in f if line.strip())
+    except (OSError, ValueError) as exc:
+        afar.stop(f"{folder}: {exc}")
+    if "autotest" not in re.split(r"[ ,:]+", told.get("features", "")):
+        afar.stop(f"{folder}: features {told.get('features')}: only a program with autotest walks and takes pictures")
+    snapshots = subprocess.run(["git", "-C", SNAPSHOTS, "for-each-ref", "--format=%(objectname)", f"refs/remotes/origin/film/*-{named[1]}"], text=True, capture_output=True).stdout.split()
+    if not snapshots:
+        afar.stop(f"{folder}: its snapshot is not in {SNAPSHOTS}, so nobody knows which files belong to it: ask claude-9")
+    for snapshot in snapshots:
+        with tempfile.TemporaryDirectory(prefix="zion-number-", dir=os.path.join(afar.WORK, ".tmp")) as room:
+            pack = subprocess.Popen(["git", "-C", SNAPSHOTS, "archive", snapshot, "src", "vendor", "Cargo.toml", "Cargo.lock", "assets/areas/index.json"], stdout=subprocess.PIPE)
+            subprocess.run(["tar", "-x", "-C", room], stdin=pack.stdout, check=True)
+            if pack.wait():
+                afar.stop("git archive failed")
+            number = subprocess.run([os.path.join(afar.SCRIPTS, "elsewhere.sh"), "--number", room, "program"], text=True, capture_output=True, check=True).stdout.strip()
+        if number == told.get("program"):
+            return full, snapshot, sums["mindtide"]
+    afar.stop(f"{folder}: not used. It says it was built from sources {told.get('program', '-')[:9]}, and those of its snapshot {snapshot[:9]} are {number[:9]}")
+
+
+def carry(folder, number, program):
+    """That program goes there, if it is not there yet, and counts only when it has arrived whole."""
+    if there(f"test -x {program}/mindtide"):
+        return
+    part = f"{program}.{os.getpid()}.part"
+    afar.sync(HOST, [os.path.join(os.path.realpath(folder), "mindtide")], part + "/")
+    if not there(f"echo '{number}  {part}/mindtide' | sha256sum --quiet -c - && chmod 755 {part}/mindtide && {{ mv -T {part} {program} 2>/dev/null || rm -rf {part}; }}"):
+        afar.ssh(HOST, f"rm -rf {part}")
+        afar.stop(f"the program did not arrive whole on {HOST}", afar.BUSY)
 
 
 def build(what, commit, lies, release=False, beside=False):
@@ -323,7 +383,7 @@ def game(program, at, settings, limit, screen=False, say=print):
     """One run in a folder of its own, with a journal and settings of its own. Gives its end."""
     room = f"$HOME/runs/{os.getpid()}"
     # Switches, the hour, how shapes change (src/world/soft.rs), an open menu and what the picture may cost, as whoever calls has set them.
-    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_OUTSIDE", "MINDTIDE_EYE", "MINDTIDE_STEPS", "MINDTIDE_OPEN", "MINDTIDE_FINER", "MINDTIDE_FAR", "MINDTIDE_LEVEL", "MINDTIDE_SHADOWS", "MINDTIDE_SMOOTHING", "MINDTIDE_UPSCALE", "MINDTIDE_CRISP", "MINDTIDE_ON", "MINDTIDE_OFF", "MINDTIDE_WEREWOLF", "MINDTIDE_REDRESS") if k in os.environ} | settings
+    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_OUTSIDE", "MINDTIDE_EYE", "MINDTIDE_STEPS", "MINDTIDE_OPEN", "MINDTIDE_FINER", "MINDTIDE_FAR", "MINDTIDE_LEVEL", "MINDTIDE_SHADOWS", "MINDTIDE_SMOOTHING", "MINDTIDE_UPSCALE", "MINDTIDE_CRISP", "MINDTIDE_ON", "MINDTIDE_OFF", "MINDTIDE_WEREWOLF", "MINDTIDE_REDRESS", "MINDTIDE_ROOTS") if k in os.environ} | settings
     words = " ".join(f"{k}={shlex.quote(v)}" for k, v in settings.items())
     with afar.place(HOST, "game", afar.SIDE_BY_SIDE) as place:
         # Two hidden screens begun at the same moment must not take the same number.
@@ -391,9 +451,10 @@ def usual(what, release=False):
     return hosts if time.time() >= ZION_FROM else ["rhea"]
 
 
-def choose(what, lies, only, beside=False, full=""):
+def choose(what, lies, only, beside=False, full="", brought=False):
     """The first of these machines that is free and has a place left; if none has, the one where a place falls free first.
     Gives its lock. `full`: the commit whose finished program is wanted; then only a machine that has it.
+    `brought`: we have the program ourselves, so nothing is built and any will do.
     On rhea Blender comes first: nothing new of ours begins there while it works, and it never waits for us.
     But not until PICTURES_FIRST: then it begins nothing new, and whoever has only rhea waits for what it is at."""
     global HOST
@@ -425,13 +486,13 @@ def choose(what, lies, only, beside=False, full=""):
         if not why[HOST] and what != "cargo" and HOST == "rhea" and afar.blender_on_rhea():
             why[HOST], blender = "Blender works on rhea", True
         if not why[HOST]:
-            free[HOST] = bool(full) or what != "cargo" and there(f"test -x {lies[0]}/mindtide && test -d at/{lies[1]}")
+            free[HOST] = brought or bool(full) or what != "cargo" and there(f"test -x {lies[0]}/mindtide && test -d at/{lies[1]}")
             if not taken(HOST, free[HOST]):
                 break
     if not free:
         if blender and pictures_first:
             print(f"{why.get('zion') or 'zion is not asked'}: so rhea", flush=True)
-            return choose(what, lies, ["rhea"], beside, full)
+            return choose(what, lies, ["rhea"], beside, full, brought)
         afar.stop("\n".join(why.values()), 1 if full and all("no program" in w for w in why.values()) else afar.BUSY)
     told = False
     while not (open_now := [h for h in free if not taken(h, free[h])]):
@@ -661,28 +722,48 @@ def main():
         at = words.index("--build")
         bus = words[at + 1]
         del words[at:at + 2]
+    brought = ""
+    if "--program" in words[:-1] and what in ("photo", "film", "walk"):
+        at = words.index("--program")
+        brought = words[at + 1]
+        del words[at:at + 2]
+        if bus:
+            afar.stop("--build or --program, not both")
     flags = [w for w in words if w.startswith("--")]
     words = [w for w in words if not w.startswith("--")]
     if set(flags) - {"build": {"--release", "--beside", "--bus"}, "walk": {"--drawn", "--plain"}, "photo": {"--plain"}, "people": set(), "film": {"--plain"}}.get(what, set()) - {"--as-is"} or (what == "photo") != (len(words) in (1, 2) and what == "photo"):
         afar.stop(__doc__.strip())
-    if "--as-is" not in flags and not bus and git("status", "--porcelain", "--", *THINGS, ":!tests/views", ":!tests/routes"):
+    if brought and "--as-is" in flags:
+        afar.stop("--program takes the files of its own commit, not what lies here")
+    if "--as-is" not in flags and not bus and not brought and git("status", "--porcelain", "--", *THINGS, ":!tests/views", ":!tests/routes"):
         afar.stop("commit your work first, they get the last commit; or --as-is, for a trial")
-    commit = as_it_lies() if bus or "--as-is" in flags else git("rev-parse", "HEAD")
+    number = ""
+    if brought:
+        global REPO
+        commit, snapshot, number = from_github(brought)
+        REPO = SNAPSHOTS
+    else:
+        commit = as_it_lies() if bus or "--as-is" in flags else git("rev-parse", "HEAD")
     if what == "photo" and not os.path.isfile(f"tests/views/{'_'.join(words)}.json"):
         afar.stop(f"there is no tests/views/{'_'.join(words)}.json")
     if what == "people" and (len(words) != 1 or not words[0].endswith(".json") or not os.path.isfile(words[0])):
         afar.stop("scripts/zion people <list.json>")
-    lies = laid(what, commit, "--release" in flags)
+    # Nothing of what git leaves out here goes with a program of somebody else's commit.
+    lies = (f"prog/gh-{number[:9]}", snapshot[:9], []) if brought else laid(what, commit, "--release" in flags)
     if bus:
         bus, program = ride(bus)
         lies = (program, *lies[1:])
-    elif what in ("photo", "people", "film", "walk"):
+    elif not brought and what in ("photo", "people", "film", "walk"):
         first_look(lies, only, why)
     if what == "film" and (len(words) != 2 or not os.path.isfile(words[0])):
         afar.stop("scripts/zion film <spots.json> <name>")
     program, at, _ = lies
-    lock = choose(what, lies, only, "--beside" in flags, bus)
-    if bus:
+    lock = choose(what, lies, only, "--beside" in flags, bus, bool(brought))
+    if brought:
+        use("ride", snapshot[:9], program, at)  # before it is sent, so that nobody clears it away
+        carry(brought, number, program)
+        board(snapshot, snapshot, lies)
+    elif bus:
         board(bus, commit, lies)
     else:
         build(what, commit, lies, "--release" in flags, "--beside" in flags)
@@ -720,7 +801,7 @@ def main():
         sys.exit(0 if well else 1)
     if what == "film":
         here = f"target/zion/film-{words[1]}"
-        well = drawn(program, at, {"MINDTIDE_AREA": "island_cove", "MINDTIDE_SPOTS": bring(words[0]), "MINDTIDE_OFFSCREEN": "1920x1080", "RUST_LOG": "warn,mindtide=info"} | seen_as("--plain" in flags), here, 900)
+        well = drawn(program, at, {"MINDTIDE_AREA": "island_cove", "MINDTIDE_SPOTS": bring(words[0]), "MINDTIDE_OFFSCREEN": "1920x1080", "RUST_LOG": os.environ.get("RUST_LOG", "warn,mindtide=info")} | seen_as("--plain" in flags), here, 900)
         print(f"{len([f for f in os.listdir(here) if f.endswith('.jpg')])} pictures of film: {os.path.abspath(here)}")
         sys.exit(0 if well else 1)
     if what == "people":
@@ -741,11 +822,11 @@ def main():
             short = os.path.basename(route)[:-5]
             print("== " + route, flush=True)
             if "--drawn" in flags:
-                well = drawn(program, at, {"MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": "error"} | seen_as("--plain" in flags), f"target/zion/{short}", 600)
+                well = drawn(program, at, {"MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": os.environ.get("RUST_LOG", "error")} | seen_as("--plain" in flags), f"target/zion/{short}", 600)
                 if well:
                     album("walk", short, f"target/zion/{short}", bus or commit)
             else:
-                well = game(program, at, {"MINDTIDE_BLIND": "1", "MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": "error,bevy_extract=off"}, 900) == 0
+                well = game(program, at, {"MINDTIDE_BLIND": "1", "MINDTIDE_AREA": area_of(route), "MINDTIDE_ROUTE": bring(route), "RUST_LOG": os.environ.get("RUST_LOG", "error,bevy_extract=off")}, 900) == 0
             if not well:
                 failed.append(short)
         print("every walk passed" if not failed else "FAIL  " + ", ".join(failed))
