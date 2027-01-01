@@ -36,7 +36,7 @@ pub const LETTERS: usize = 16;
 pub type Tone = [u8; 3];
 
 pub const SKINS: [Tone; 6] = [[241, 211, 189], [221, 176, 146], [198, 143, 104], [160, 107, 72], [118, 76, 57], [78, 48, 36]];
-pub const HAIRS: [Tone; 7] = [[34, 29, 26], [74, 50, 34], [96, 75, 59], [152, 101, 56], [201, 165, 106], [196, 192, 186], [125, 47, 31]];
+pub const HAIRS: [Tone; 7] = [[34, 29, 26], [74, 50, 34], [96, 75, 59], [152, 101, 56], [201, 165, 106], [196, 192, 186], [138, 76, 44]];
 
 /// Something one wears or lets grow: how it is kept, and how the page calls it.
 #[derive(Clone, Copy)]
@@ -66,12 +66,18 @@ pub struct Head {
 }
 
 /// Whom one can begin from. The first `OLDER` are in the game of before too, with files of hair and hats of their own.
-pub const HEADS: [Head; 5] = [
+pub const HEADS: [Head; 11] = [
     Head { id: "mara", tone: [0.5, 0.298, 0.205], skin: 1, hair: 2, cut: "long", beard: "none", top: "gansey" },
     Head { id: "fisher", tone: [0.47, 0.255, 0.17], skin: 1, hair: 5, cut: "swept", beard: "full", top: "oilskin" },
     Head { id: "sailor", tone: [0.155, 0.074, 0.043], skin: 4, hair: 0, cut: "curls", beard: "short", top: "waistcoat" },
     Head { id: "june", tone: [0.26941, 0.09299, 0.04676], skin: 3, hair: 0, cut: "tied", beard: "none", top: "shirt" },
     Head { id: "edda", tone: [0.38448, 0.20358, 0.12733], skin: 1, hair: 5, cut: "swept", beard: "none", top: "gansey" },
+    Head { id: "ruth", tone: [0.06093, 0.03431, 0.02821], skin: 5, hair: 0, cut: "curls", beard: "none", top: "oilskin" },
+    Head { id: "bram", tone: [0.41047, 0.24095, 0.17729], skin: 0, hair: 6, cut: "crop", beard: "short", top: "gansey" },
+    Head { id: "silas", tone: [0.12194, 0.05416, 0.03917], skin: 4, hair: 5, cut: "crop", beard: "stubble", top: "waistcoat" },
+    Head { id: "ines", tone: [0.44679, 0.26114, 0.19926], skin: 0, hair: 1, cut: "long", beard: "none", top: "shirt" },
+    Head { id: "finn", tone: [0.35973, 0.17978, 0.11354], skin: 1, hair: 3, cut: "swept", beard: "none", top: "shirt" },
+    Head { id: "otis", tone: [0.36879, 0.18649, 0.11931], skin: 1, hair: 2, cut: "shaved", beard: "short", top: "oilskin" },
 ];
 pub const OLDER: usize = 3;
 
