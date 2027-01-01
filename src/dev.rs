@@ -15,6 +15,8 @@ pub struct Tool {
     pub name: String,
     /// In plain words, beside the list.
     pub what: String,
+    /// What else there is to say beside the list, as it is just then.
+    pub more: Option<Says>,
     /// How it stands now; nothing for what is only done.
     pub says: Option<Says>,
     /// 0 for Enter or a click, 1 and -1 for right and left (the right button of the mouse is right).
@@ -26,12 +28,17 @@ pub struct Tool {
 impl Tool {
     /// Something that is done.
     pub fn button(name: impl Into<String>, what: impl Into<String>, does: impl Fn(&mut World) + Send + Sync + 'static) -> Self {
-        Self { name: name.into(), what: what.into(), says: None, does: Arc::new(move |world, _| does(world)), bar: None }
+        Self { name: name.into(), what: what.into(), more: None, says: None, does: Arc::new(move |world, _| does(world)), bar: None }
     }
 
     /// Something that stands somehow, and can be moved.
     pub fn moved(name: impl Into<String>, what: impl Into<String>, says: impl Fn(&World) -> String + Send + Sync + 'static, does: impl Fn(&mut World, i32) + Send + Sync + 'static) -> Self {
-        Self { name: name.into(), what: what.into(), says: Some(Arc::new(says)), does: Arc::new(does), bar: None }
+        Self { name: name.into(), what: what.into(), more: None, says: Some(Arc::new(says)), does: Arc::new(does), bar: None }
+    }
+
+    /// With something to say beside the list that changes.
+    pub fn with_more(self, more: impl Fn(&World) -> String + Send + Sync + 'static) -> Self {
+        Self { more: Some(Arc::new(more)), ..self }
     }
 
     /// With a bar one can take hold of.
