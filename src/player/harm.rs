@@ -89,7 +89,7 @@ fn landed(was: Res<Falling>, feel: Res<Feel>, water: Sea, player: Single<(Entity
 }
 
 /// Whoever flies free or builds cannot be hurt, nor whoever is just waking up.
-fn spare(mut said: MessageReader<ToUi>, mut builds: Local<bool>, safe: Res<Safe>, faint: Res<Faint>, player: Single<(&MoveMode, &mut Health), With<Player>>) {
+fn spare(mut said: MessageReader<ToUi>, mut builds: Local<bool>, (safe, faint, panel, switches): (Res<Safe>, Res<Faint>, Res<PanelOpen>, Res<Switches>), player: Single<(&MoveMode, &mut Health), With<Player>>) {
     let (mode, mut health) = player.into_inner();
     for event in said.read() {
         if let ToUi::Placing { now } = event {
@@ -99,6 +99,11 @@ fn spare(mut said: MessageReader<ToUi>, mut builds: Local<bool>, safe: Res<Safe>
     let spared = safe.0 || *builds || *mode == MoveMode::Fly || faint.0.is_some();
     if health.spared != spared {
         health.spared = spared;
+    }
+    // The world goes on behind a page, and nobody there can step aside (task 435).
+    let away = panel.0 && switches.on("safe_at_pages");
+    if health.away != away {
+        health.away = away;
     }
 }
 
@@ -157,8 +162,9 @@ fn wake(
         *swim = Swim::No;
         moves.stop();
         (player.previous, player.soon) = (motion.pos, None);
+        let away = health.away;
         *health = Health::default();
-        health.spared = true;
+        (health.spared, health.away) = (true, away);
     }
 }
 
