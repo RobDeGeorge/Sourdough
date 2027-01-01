@@ -166,6 +166,8 @@ pub struct Gait {
     pub chest: Option<f32>,
     /// Goes as real people do, `strides.rs`; else as was worked out by eye.
     pub real: bool,
+    /// Faster than a sprint the steps stay as long as in one and only get quicker (switch `long_steps` off).
+    pub short: bool,
     /// 1 while one goes the way one looks, 0 backwards.
     ahead: f32,
     /// How much further back than in standing the hips are, because one leans.
@@ -236,7 +238,7 @@ impl Rests {
 
 impl Default for Gait {
     fn default() -> Self {
-        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], lap: 0.08, curl: 0.0, drawn: [0.0; 2], aside: 0.0, knees: 0.0, was: None, breath: 0.0, air_in: None, chest: None, real: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, quiet: 0.0, looked: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
+        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], lap: 0.08, curl: 0.0, drawn: [0.0; 2], aside: 0.0, knees: 0.0, was: None, breath: 0.0, air_in: None, chest: None, real: false, short: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, quiet: 0.0, looked: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
     }
 }
 
@@ -377,7 +379,7 @@ impl Gait {
         let jumped = self.was.is_none_or(|w| w.distance(m.feet) > 1.5);
         self.was = Some(m.feet);
         if jumped {
-            *self = Self { yaw: m.yaw, was: self.was, breath: self.breath, air_in: self.air_in, chest: self.chest, real: self.real, manner: self.manner, lap: self.lap, curl: self.curl, aside: self.aside, low: if m.low { 1.0 } else { 0.0 }, ..default() };
+            *self = Self { yaw: m.yaw, was: self.was, breath: self.breath, air_in: self.air_in, chest: self.chest, real: self.real, short: self.short, manner: self.manner, lap: self.lap, curl: self.curl, aside: self.aside, low: if m.low { 1.0 } else { 0.0 }, ..default() };
         }
         self.breath = (self.breath + dt * 0.25).fract();
         self.speed = if jumped { speed } else { towards(self.speed, speed, 14.0, dt) };
@@ -441,7 +443,8 @@ impl Gait {
 
         self.trod = None;
         // Their legs go as other people's do at these paces.
-        let (pace, easy_pace) = (strides::like(self.speed, self.manner.steps), strides::like(self.easy, self.manner.steps));
+        let most = if self.short { strides::SPRINT } else { f32::MAX };
+        let (pace, easy_pace) = (strides::like(self.speed, self.manner.steps).min(most), strides::like(self.easy, self.manner.steps).min(most));
         // Setting off begins with a foot that lifts: one that is in the air already, or the one behind, or the one that bears less.
         let sets_off = self.real && walks && !self.went && !jumped;
         if self.real && self.went && still && !m.low {
@@ -1201,6 +1204,36 @@ pub(super) mod tests {
         assert!(hard[1] > hard[0] + 0.3);
     }
 
+    /// Out of slides and off walls one goes faster than anybody runs: then the steps get longer, and don't whirr.
+    /// Her legs are shorter than those of the people measured, so she takes more steps: 5.7 a second at 13, and it was over 7.
+    #[test]
+    fn whoever_goes_faster_than_a_sprint_takes_longer_steps() {
+        let (rest, _) = made();
+        let whole = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
+        let mut said = String::new();
+        for speed in [8.4f32, 9.4, 10.6, 13.0] {
+            let (mut steps, mut pictures, mut long, mut slid, mut was) = (0, 0, 0.0f32, 0.0f32, [None::<Vec3>; 2]);
+            goes_so(true, speed, false, &level, &mut |gait, pose, _| {
+                pictures += 1;
+                for (leg, bones) in LEGS.iter().enumerate() {
+                    long = long.max(pose.at[bones[1]].distance(pose.at[bones[4]]) / whole);
+                    let foot = &gait.feet[leg];
+                    if foot.carries {
+                        match was[leg] {
+                            Some(at) => slid = slid.max(at.distance(foot.at)),
+                            None => steps += 1,
+                        }
+                    }
+                    was[leg] = foot.carries.then_some(foot.at);
+                }
+            });
+            let often = steps as f32 * 60.0 / pictures as f32;
+            said += &format!("{speed} m/s: {often:.2} steps a second, leg {long:.3}, slid {slid:.3}\n");
+            assert!((3.9..5.9).contains(&often) && long < 1.03 && slid < 1e-3, "{said}");
+        }
+        println!("{said}");
+    }
+
     #[test]
     fn who_runs_on_out_of_a_leap_lands_once() {
         let (rest, eyes) = made();
@@ -1729,7 +1762,7 @@ pub(super) mod tests {
         // Which way one goes, against the way one looks.
         let ways: [(&str, Way); 5] = [("ahead", |_| 0.0), ("sideways", |_| PI * 0.5), ("sideways, view wobbles", |t| PI * 0.5 + 0.12 * (t * 9.0).sin()), ("slanting ahead", |_| PI * 0.25), ("back", |_| PI)];
         for (what, way) in ways {
-            for speed in [1.4f32, 4.6] {
+            for speed in [1.4f32, 4.6, 8.4, 10.6, 13.0] {
                 for fps in [60.0f32, 25.0, 12.0] {
                     for (land, ground) in [("level", level as fn(Vec3) -> (f32, Vec3)), ("down stairs", stairs)] {
                         if land != "level" && (what != "ahead" || speed > 2.0) { continue; }

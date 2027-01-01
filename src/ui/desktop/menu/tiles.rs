@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::super::Panel;
+use super::super::curtain::Curtain;
 use super::super::here::Here as Place;
 use super::super::keep::{Heading, Kept};
 use super::super::look::{Theme, bold, font, gold, held, muted, palette, pearl, rim, window, words};
@@ -15,6 +16,7 @@ use super::*;
 use super::Label;
 use crate::graphics::What;
 use crate::player::PlayerCamera;
+use crate::switches::Switches;
 
 /// Until the bus has been read, or when nobody answers.
 pub const NO_NEWS: &str = "No news";
@@ -433,13 +435,14 @@ pub fn remember(pace: Res<Pace>, time: Res<Time<Real>>, mut paces: ResMut<Paces>
     }
 }
 
-/// The world lies blurred behind the windows.
-pub fn blur(mut commands: Commands, panel: Res<Panel>, menu: Res<Menu>, theme: Res<Theme>, eye: Option<Single<(Entity, Has<DepthOfField>), With<PlayerCamera>>>) {
+/// The world lies blurred behind the windows. Behind the loader too, or its two programs are only asked for at the first Escape.
+pub fn blur(mut commands: Commands, panel: Res<Panel>, menu: Res<Menu>, theme: Res<Theme>, (curtain, switches): (Res<Curtain>, Res<Switches>), eye: Option<Single<(Entity, Has<DepthOfField>), With<PlayerCamera>>>) {
     let Some(eye) = eye else { return };
     let (eye, blurred) = *eye;
     // On the page "dev" one wants to see what one changes.
     let clear = matches!(*panel, Panel::Paused) && menu.page == Page::Dev;
-    let wanted = theme.terminal() && !clear && matches!(*panel, Panel::Paused | Panel::Picture | Panel::Person);
+    let wanted = theme.terminal() && !clear && matches!(*panel, Panel::Paused | Panel::Picture | Panel::Person)
+        || theme.terminal() && curtain.still_makes() && switches.on("all_programs");
     if wanted && !blurred {
         // Sharp only a hand's breadth before the eye, where nothing is: everything else as soft as is allowed.
         commands.entity(eye).insert(DepthOfField { mode: DepthOfFieldMode::Gaussian, focal_distance: 0.1, aperture_f_stops: 0.02, max_circle_of_confusion_diameter: 30.0, ..default() });
