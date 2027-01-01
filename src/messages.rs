@@ -162,6 +162,20 @@ pub enum SoundView {
     Room { at: [f32; 3] },
 }
 
+/// How the Skimmer sounds, each 0 to 1: how fast her fan turns (silent at 0), how hard it pulls, how far she leans, how deep she is pressed
+/// on her springs, how fast the air goes by, and how much water she throws up. `off` points from the ear to her engine, in metres.
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub struct Skims {
+    pub spin: f32,
+    pub push: f32,
+    pub lean: f32,
+    pub press: f32,
+    pub fast: f32,
+    pub spray: f32,
+    pub off: [f32; 3],
+    pub aboard: bool,
+}
+
 /// From `world/real_space.rs` to `ui/nature.rs`.
 #[derive(Clone, Debug)]
 pub struct Ways {
@@ -365,6 +379,8 @@ pub enum ToUi {
     /// (the long flame) and `near` are 0..1; `way` points to her from the player's head. `boost`: the long flame is asked for; that is told at once.
     /// `throttle`, -1..1: what the pilot asks ahead. `roll`, -1..1: how fast she rolls, left to right. `under`: she dives.
     Engine { power: f32, burn: f32, speed: f32, high: f32, near: f32, way: [f32; 3], aboard: bool, inside: bool, boost: bool, louder: f32, deep: f32, throttle: f32, roll: f32, under: bool },
+    /// The Skimmer, twenty times a second while her fan turns, and once when it stands.
+    Skims(Skims),
     /// A `seat` within reach, `seated`, or none.
     Seat { state: Option<&'static str> },
     /// A door within reach that is `shut` or `open`, the lever of the robots (`robots_rest`, `robots_fight`), or none.

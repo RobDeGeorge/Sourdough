@@ -12,7 +12,7 @@ use web_audio_api::context::{AudioContext, AudioContextLatencyCategory, AudioCon
 
 use super::nature::{Foot, Knock, Takes};
 use super::synth::{Air, Engine, Synth};
-use crate::messages::{Click, PERCHES, Perch, ToUi, Ways};
+use crate::messages::{Click, PERCHES, Perch, Skims, ToUi, Ways};
 use crate::switches::Switches;
 
 /// How loud everything is. Whoever draws the settings writes here.
@@ -48,6 +48,7 @@ enum Say {
     Utters(usize, crate::voice::Says, f32, u32, [f32; 3]),
     Ways(Option<Ways>),
     Engine(Engine),
+    Skims(Skims),
     Play(&'static str, f32, [f32; 3]),
     Foot(Foot),
     Nature(Takes),
@@ -128,6 +129,7 @@ fn pass_on(player: Res<Player>, mut events: MessageReader<ToUi>, loudness: Res<L
             ToUi::Switched { what, on } => say(Say::Switched(what, on)),
             ToUi::Click(kind) if loudness.menu => say(Say::Click(kind)),
             ToUi::Swing { fast, weight } => say(Say::Swing(fast, weight)),
+            ToUi::Skims(skims) => say(Say::Skims(skims)),
             ToUi::Engine { power, burn, speed, near, way, aboard, inside, boost, louder, deep, roll, under, .. } => say(Say::Engine(Engine { power, burn, speed, near, way, aboard, inside, boost, louder, deep, roll, under })),
             _ => {}
         }
@@ -252,6 +254,7 @@ fn keep_playing(told: Receiver<Say>) {
                         Say::Happens(what, loud, off, old) => s.happens(what, loud, off, old),
                         Say::Ways(ways) => s.ways(ways),
                         Say::Engine(e) => s.engine(e),
+                        Say::Skims(skims) => s.skims(&skims),
                         Say::Play(what, gain, way) => s.play(what, gain, way),
                         Say::Loudness(l) => {
                             s.told = l.tuned;

@@ -635,6 +635,93 @@ mod tests {
         }
     }
 
+    /// Note 154: whoever one is, on the Skimmer both hands are at the grips however far the bar is turned, the elbows hang below the
+    /// shoulders, and no arm is much longer than it is.
+    #[test]
+    fn everybody_reaches_the_bar() {
+        use crate::world::{gait::ARMS, postures::IN_FIST, skimmer::rider};
+        let kit = Kit::read(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/kit.folk")).unwrap()).unwrap();
+        let mut people: Vec<Person> = super::super::folk::looks().to_vec();
+        for (name, much) in super::super::folk::BODY.sliders.iter().flat_map(|s| [(s.0, -1.0), (s.0, 1.0)]) {
+            people.push(Person { name: format!("{name} {much}"), body: [(name.to_string(), much)].into(), ..default() });
+        }
+        let mut wrong = vec![];
+        for who in people {
+            let name = who.name.clone();
+            let face = Face { layers: None, hand: None, coat: default(), shine: default(), hairs: vec![], cloths: vec![] };
+            let figure = made(&kit, who, vec![], face, vec![], true).unwrap().figure;
+            for whole in [true, false] {
+                for share in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+                    let (pose, grips) = rider(share, whole, &figure.joints, figure.eyes);
+                    for (arm, side) in [-1.0, 1.0].into_iter().enumerate() {
+                        let [_, upper, _, fore, hand] = ARMS[arm];
+                        let fist = pose.at[hand] + pose.turn[hand] * (IN_FIST * Vec3::new(side, 1.0, 1.0));
+                        let (off, below, long) = (fist.distance(grips[arm]), pose.at[upper].y - pose.at[fore].y, pose.long[upper]);
+                        if off > if whole { 0.015 } else { 0.05 } || below < 0.05 || whole && long > 1.33 {
+                            wrong.push(format!("{name}, {whole}, bar {share}, arm {arm}: {off:.3} m off, elbow {below:.2} m below, {long:.2} times as long"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// Note 162: whoever sits, on a bench, at the oars, at a bar, and looks as far round and down as they can, sees no piece of their
+    /// own collar, and no neck is wrung. Seen as wide as most do and as wide as the settings go.
+    #[test]
+    fn nobody_looks_into_their_own_collar() {
+        use crate::player::neck::Neck;
+        use crate::world::gait::{CHEST, HEAD, NECK, wrap};
+        use crate::world::postures::{aboard, lay, sits};
+        let kit = Kit::read(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/kit.folk")).unwrap()).unwrap();
+        let (head, chest) = (75f32.to_radians(), 35f32.to_radians());
+        let most = head + chest;
+        let mut wrong = vec![];
+        for dice in 0..12 {
+            let face = Face { layers: None, hand: None, coat: default(), shine: default(), hairs: vec![], cloths: vec![] };
+            let figure = made(&kit, Person::anybody(dice), vec![], face, vec![], true).unwrap().figure;
+            let (rest, eyes) = (&figure.joints, figure.eyes);
+            let sat = Vec3::new(3.0, 1.25, -2.0);
+            for (place, seat) in [("bench", 0.0f32), ("bench", 2.5), ("oars", -1.0), ("bar", 3.0)] {
+                let turn = Quat::from_rotation_y(seat);
+                let feet = [-1.0, 1.0].map(|s| Vec3::new(s * 0.13, -1.1, -0.5));
+                let hands = [-1.0, 1.0].map(|s| Some(sat + turn * Vec3::new(s * 0.3, -0.5, -0.5)));
+                for n in -11..=11 {
+                    let aside = n as f32 * 10f32.to_radians();
+                    let yaw = seat + aside;
+                    let mut neck = Neck { own: true, seat: Some(seat), eyes: eyes - rest[NECK], ..default() };
+                    let swung = neck.swings(yaw, most);
+                    let eye = sat + swung;
+                    let mut plan = match place {
+                        "bench" => sits(sat - Vec3::Y * 0.75, turn * Vec3::NEG_Z, 1.0, 0.1, &|_| Some(0.0)),
+                        _ => aboard(Transform::from_translation(sat).with_rotation(turn), feet, hands, if place == "oars" { 1.0 } else { 0.3 }, eye),
+                    };
+                    plan.shift -= swung;
+                    plan.glance = aside / most * if place == "bench" { chest } else { chest * 0.43 };
+                    let pose = lay(&plan, eye, (yaw, -0.5), rest, eyes);
+                    let way = |part: usize| { let a = pose.turn[part] * Vec3::NEG_Z; (-a.x).atan2(-a.z) };
+                    let twist = wrap(way(HEAD) - way(CHEST)).abs();
+                    (neck.chest, neck.lid) = (way(CHEST), pose.at[NECK] - eye);
+                    for half in [30f32, 35.0, 47.0].map(f32::to_radians) {
+                        let lowest = neck.lowest(yaw, half);
+                        let look = Quat::from_euler(EulerRot::YXZ, yaw, lowest, 0.0);
+                        let seen = |p: Vec3| {
+                            let p = look.inverse() * (p - eye);
+                            -p.z > 0.0 && p.y.abs() < -p.z * half.tan() && p.x.abs() < -p.z * half.tan() * 16.0 / 9.0
+                        };
+                        let collar = (0..16).map(|k| Quat::from_rotation_y(k as f32 * 0.3927) * Vec3::X * 0.075).filter(|p| seen(pose.at[NECK] + pose.turn[CHEST] * *p)).count();
+                        let round = wrap(yaw - neck.chest).abs() > 1.0;
+                        if seen(pose.at[NECK]) || round && collar > 0 || twist > 76f32.to_radians() || lowest - half > -1.05 {
+                            wrong.push(format!("{dice} {place} {:.0} aside, {:.0} wide: down to {:.0}, {collar} of the collar, neck {:.0}, lid {:.2}", aside.to_degrees(), half.to_degrees() * 2.0, lowest.to_degrees(), twist.to_degrees(), neck.lid));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.iter().step_by(wrong.len() / 40 + 1).cloned().collect::<Vec<_>>().join("\n"));
+    }
+
     /// Every piece of the wardrobe as it lies on people of many shapes, for `blender/people/legs/layers/come.py`, which counts what comes
     /// through what in twelve postures: `CLOTHES=folder cargo test the_clothes_as_worn -- --ignored`.
     #[test]
