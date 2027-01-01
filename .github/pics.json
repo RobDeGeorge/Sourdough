@@ -1,0 +1,103 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "hop-own",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.2,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 3,
+   "film": 4.0,
+   "a_second": 4,
+   "takes": [
+    [
+     0,
+     "Hop_Glass"
+    ]
+   ],
+   "holds": [
+    1.5,
+    2.6
+   ]
+  },
+  {
+   "name": "hop-front",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.2,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 3,
+   "film": 4.0,
+   "a_second": 4,
+   "takes": [
+    [
+     0,
+     "Hop_Glass"
+    ]
+   ],
+   "holds": [
+    1.5,
+    2.6
+   ],
+   "outside": [
+    1.3,
+    35,
+    5
+   ]
+  },
+  {
+   "name": "hop-side",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.2,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 3,
+   "film": 4.0,
+   "a_second": 4,
+   "takes": [
+    [
+     0,
+     "Hop_Glass"
+    ]
+   ],
+   "holds": [
+    1.5,
+    2.6
+   ],
+   "outside": [
+    1.6,
+    100,
+    5
+   ]
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "real_skins"
+ }
+}
