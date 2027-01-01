@@ -192,6 +192,7 @@ fn on_people(c: vec3<f32>) -> vec3<f32> {
 // What its paint calls metal is how strong the shine is.
 @if(SKIN) var<private> flesh_shines: f32;
 @if(SKIN) var<private> flesh_bare: f32;
+@if(SKIN) var<private> flesh_sky: f32 = 1.0;
 
 // Every lamp that stays put, with the shadows of whatever stays put round it.
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
@@ -1802,7 +1803,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         flesh_shines = pbr.material.metallic;
         pbr.material.metallic = 0.0;
         // Where its picture lets through there is hair over it (`skin` in skin.rs): no sun gets there, or the scalp shines gray between the locks.
-        flesh_bare = clamp(pbr.material.base_color.a, 0.0, 1.0);
+        var bare = pbr.material.base_color.a;
+        // The fourth number of a face's colours is how much of the sky gets there (src/world/hollows.rs), and is in that product by now.
+        @if(VERTEX_COLORS) {
+            flesh_sky = clamp(in.color.a, 0.05, 1.0);
+            bare /= flesh_sky;
+        }
+        flesh_bare = clamp(bare, 0.0, 1.0);
         pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(0.55, 1.0, flesh_bare), 1.0);
     }
     pbr.material.base_color = alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
@@ -2652,7 +2659,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         kept *= left;
         // Nothing is baked into a body: how much rock is over it, it is told (`shut_in` in painted.rs).
         @if(SKINNED) { open *= 1.0 - surface.prints[3].x; }
-        @if(SKIN) { open = hollow(open); }
+        @if(SKIN) { open = hollow(open * flesh_sky); }
         pbr.diffuse_occlusion = open;
         // Indoors the sky is only what the windows show of it.
         var indoors = -1;
