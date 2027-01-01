@@ -1,0 +1,49 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    164.6,
+    1.6,
+    130.1
+   ],
+   "to": [
+    164.6,
+    130.1
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "up the steps into the gap",
+   "to": [
+    162.72,
+    132.91
+   ],
+   "expect": "reach",
+   "height": 1.47
+  },
+  {
+   "name": "onto the first step inside",
+   "to": [
+    162.08,
+    133.88
+   ],
+   "expect": "reach",
+   "height": 1.22,
+   "linger": 20.0,
+   "outside": [
+    5.0,
+    140,
+    68,
+    0.25
+   ]
+  }
+ ]
+}
