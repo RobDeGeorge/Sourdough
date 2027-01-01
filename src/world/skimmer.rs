@@ -19,7 +19,7 @@ use super::{Dust, Stir};
 use crate::area::{CurrentArea, InArea};
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::ToUi;
-use crate::player::motion::{HALF_HEIGHT, Motion};
+use crate::player::motion::{HALF_HEIGHT, MOVABLE, Motion};
 use crate::player::{CameraSystems, EYE_HEIGHT, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
 use crate::switches::{Switch, Switches, switched_on};
 
@@ -52,6 +52,8 @@ const GETS: [f32; 2] = [2.0, 1.6];
 const FROM: Vec3 = Vec3::new(1.85, 0.0, 0.20);
 const NEAR: f32 = 0.45;
 const PATIENCE: f32 = 2.5;
+/// Carried further off than this meanwhile, one has nothing to do with her any more.
+const GONE: f32 = 6.0;
 /// The ankles on her boards, and on a float on the way there.
 const BOARDS: Vec3 = Vec3::new(0.17, 0.54, -0.27);
 const FLOAT: Vec3 = Vec3::new(1.25, 0.62, 0.10);
@@ -296,7 +298,6 @@ fn from_hull(at: &Transform, place: Vec3) -> f32 {
     on.distance(Vec3::new(0.0, 0.0, on.z.clamp(-1.8, 2.0)))
 }
 
-/// E beside her, and E on her.
 /// Where one gets on, on the side one stands on.
 fn beside(at: &Transform, feet: Vec3) -> Vec3 {
     let side = if at.compute_affine().inverse().transform_point3(feet).x < 0.0 { -1.0 } else { 1.0 };
@@ -307,17 +308,24 @@ fn beside(at: &Transform, feet: Vec3) -> Vec3 {
 fn come(time: Res<Time>, mut intent: ResMut<PlayerIntent>, player: Single<(&Motion, &MoveMode)>, mut hers: Query<(&mut Skimmer, &Transform)>) {
     for (mut her, at) in &mut hers {
         let Some(since) = her.comes else { continue };
-        if *player.1 != MoveMode::Walk || intent.travel != Vec3::ZERO || since > PATIENCE + 0.5 {
+        let to = beside(at, player.0.feet()) - player.0.feet();
+        if *player.1 != MoveMode::Walk || to.length() > GONE || since > PATIENCE + 0.5 {
             her.comes = None;
             continue;
         }
+        if intent.travel != Vec3::ZERO {
+            // Whoever was still walking as they asked gets on from where they are; whoever sets out now has thought better of it.
+            her.comes = (since == 0.0).then_some(PATIENCE + 0.1);
+            continue;
+        }
         her.comes = Some(since + time.delta_secs());
-        let to = (beside(at, player.0.feet()) - player.0.feet()).with_y(0.0);
+        let to = to.with_y(0.0);
         let way = Quat::from_rotation_y(-intent.yaw) * (to / 0.25).clamp_length_max(1.0) * 0.5;
         intent.travel = Vec3::new(way.x, 0.0, -way.z);
     }
 }
 
+/// E beside her, and E on her.
 fn board(
     intent: Res<PlayerIntent>,
     mut claimed: ResMut<Claimed>,
@@ -327,6 +335,7 @@ fn board(
     mut hers: Query<(&mut Skimmer, &Transform)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
+    space: SpatialQuery,
 ) {
     let (mut motion, mut mode) = player.into_inner();
     let mut now = None;
@@ -344,12 +353,16 @@ fn board(
             her.leaving |= intent.interact && her.on >= 1.0;
             // Gas again, and one stays.
             her.leaving &= intent.travel.z <= 0.0 || her.down;
-        } else if *mode == MoveMode::Walk && switches.on("skimmer") && from_hull(at, motion.feet()) < REACH {
+        } else if *mode == MoveMode::Walk && switches.on("skimmer") && (her.comes.is_some() || from_hull(at, motion.feet()) < REACH) {
             now = Some("skim_near");
             let asks = intent.interact && !claimed.0;
             let slowly = switches.on("skimmer_mounts");
-            let far = beside(at, motion.feet()).with_y(0.0).distance(motion.feet().with_y(0.0));
-            if asks && slowly && far > NEAR && her.comes.is_none() {
+            let to = beside(at, motion.feet());
+            let far = to.with_y(0.0).distance(motion.feet().with_y(0.0));
+            // Who swims, or would have to step off a dock, gets on from where they are.
+            let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT);
+            let walks = || motion.ground.is_some() && space.cast_ray(to.with_y(motion.feet().y + 0.6), Dir3::NEG_Y, 1.2, true, &solid).is_some();
+            if asks && slowly && far > NEAR && her.comes.is_none() && walks() {
                 her.comes = Some(0.0);
             } else if asks && her.comes.is_none() || her.comes.is_some_and(|since| far < NEAR * 0.5 || since > PATIENCE) {
                 (her.ridden, her.leaving, her.down, her.comes) = (true, false, false, None);
@@ -515,7 +528,7 @@ fn ride(
                 (her.ridden, her.leaving, her.down) = (false, false, false);
                 *mode = MoveMode::Walk;
                 *motion = Motion::standing_at(her.feet + Vec3::Y * 0.03);
-            } else if her.leaving && !her.down && her.sledge.power < 0.05 && her.sledge.vel.length() < 1.0 {
+            } else if her.leaving && !her.down && her.sledge.power < 0.05 && her.sledge.vel.length() < 1.0 && her.sledge.vel.with_y(0.0).length() < 0.4 {
                 // On her left, else on her right: where there is room.
                 let filter = SpatialQueryFilter::from_excluded_entities([me]);
                 let feet = [-OFF, OFF].into_iter().find_map(|x| {
