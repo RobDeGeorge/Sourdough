@@ -26,6 +26,7 @@ use super::lights::{OTHERS, OWN_EYE, SHADOW_ONLY};
 use super::painted::{Painted, dressed, made_of};
 use super::postures::{self, Blend, Ladder};
 use super::seats::Sitting;
+use super::takes::Lives;
 use super::uses::Uses;
 use super::ship::Cabin;
 use crate::world::layers::Layer;
@@ -37,7 +38,7 @@ use super::water::Sea;
 use crate::player::outside::Outside;
 use crate::player::swim::Swim;
 use crate::player::{CameraSystems, MoveMode, Outlook, Player, Stoop, PlayerCamera, PlayerIntent};
-use crate::state::AppState;
+use crate::state::{AppState, Eye};
 use crate::switches::Switches;
 
 /// How far whatever is worn stands out before the middle of the thigh, a third of the way from the knee to the hip: there the hand of
@@ -136,8 +137,13 @@ pub struct Shown {
 /// Until all of it can be drawn it stands so far under the ground: only what is drawn is made ready to be drawn.
 const AWAY: f32 = 60.0;
 
+/// The manner, for `Blend`, of who lives by the takes.
+const LIVES: u8 = 16;
+
 #[derive(Resource, Default)]
 struct Own {
+    /// Set up when it is first wanted.
+    lives: Option<Lives>,
     gait: Gait,
     /// How far the arms are kept off the body.
     kept: Kept,
@@ -453,11 +459,11 @@ fn ground(space: &SpatialQuery, not: &SpatialQueryFilter, soles: f32, at: Vec3) 
 fn stand(
     (time, fixed): (Res<Time>, Res<Time<Fixed>>),
     (figure, bare, switches): (Res<Figure>, Option<Res<Bare>>, Res<Switches>),
-    (intent, outlook): (Res<PlayerIntent>, Res<Outlook>),
+    (intent, outlook, seen_by): (Res<PlayerIntent>, Res<Outlook>, Res<Eye>),
     (space, sea): (SpatialQuery, Sea),
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
-    (mut own, mut shown, wrists, mut trod, uses): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>),
+    (mut own, mut shown, wrists, mut trod, uses, mut head): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>, ResMut<super::loose::Head>),
     (sitting, aboard, grips, cabin, ladder, boats, stoop): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>, Res<Stoop>),
     (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
@@ -688,9 +694,14 @@ fn stand(
         })
     }));
     let mut fixed = holds.map(|h| h.is_some());
+    // Seen from outside one lives by what a real person did; in one's own eyes, and bent low, as before.
+    let from_outside = *seen_by != Eye::Own || asked().is_some_and(|a| a[0] > 0.0);
+    let mut manner = manner;
     let mut pose = if let Some(mut plan) = plan {
         own.gait = Gait::default();
+        own.lives.iter_mut().for_each(Lives::rests);
         trod.counts = false;
+        head.goes_to(eye.y, time.delta_secs());
         match &bare {
             Some(bare) => plan.fist = bare.frame.fist,
             // Today's body swims as it did.
@@ -710,6 +721,7 @@ fn stand(
         own.gait.real = switches.on("real_walk");
         own.gait.lap = shown.lap;
         own.gait.short = !switches.on("long_steps");
+        own.gait.runs_on = switches.on("lands_running");
         // The second jump: knees up, and down again before one lands. Over a thing one puts a hand on, the legs swing past it, now on this side, now on that.
         let bump = |t: f32, up: f32, holds: f32, down: f32| smoothly(t / up) * (1.0 - smoothly((t - holds) / (down - holds)));
         let over = moves.over().filter(|_| body_moves);
@@ -727,6 +739,7 @@ fn stand(
             None => (moves.second().filter(|_| body_moves).map_or(0.0, |t| bump(t, 0.14, 0.30, 0.65)), 0.0),
         };
         let pose = own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at));
+        head.goes_to(eye.y - if motion.ground.is_some() { own.gait.sunk() } else { 0.0 }, time.delta_secs());
         trod.counts = own.gait.real;
         for (foot, parts) in own.gait.touched.iter().enumerate() {
             for (part, hard) in parts.iter().enumerate() {
@@ -738,7 +751,16 @@ fn stand(
         if let Some((foot, at)) = own.gait.trod {
             (trod.steps, trod.foot, trod.at) = (trod.steps.wrapping_add(1), foot, at);
         }
-        pose
+        if switches.on("lives_by_takes") && (from_outside || switches.on("lives_in_own_eyes")) && !moment.low && !moment.sliding && own.gait.curl < 0.01 {
+            manner = LIVES;
+            if own.lives.as_ref().is_none_or(|l| !l.fits(rest)) {
+                own.lives = Some(Lives::new(rest));
+            }
+            own.lives.as_mut().map_or(pose, |l| l.step(&moment, rest, (!from_outside).then_some(pose.at[NECK]), &|at| ground(&space, &not, feet.y, at)))
+        } else {
+            own.lives.iter_mut().for_each(Lives::rests);
+            pose
+        }
     };
     if bare.is_none() && switches.on("arms_clear") {
         figure.bulk.keep_off_softly(&mut pose, fixed, &mut own.kept, dt);
