@@ -744,12 +744,12 @@ pub(super) fn hairs_of(who: &Person) -> Vec<&'static str> {
     all
 }
 
-/// The strip of lashes as single ones, as in the world, but thicker: thinner than a dot of the picture they are only dark specks.
-fn one_by_one(strip: &mut Mesh) {
+/// The strip of lashes as single ones. On the page `thick`er than in the world: thinner than a dot of the picture they are only dark specks.
+pub(super) fn one_by_one(strip: &mut Mesh, thick: f32) {
     let Some(points) = strip.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) else { return };
     let points: Vec<Vec3> = points.iter().map(|p| Vec3::from(*p)).collect();
     if points.len() % 6 == 0 {
-        *strip = crate::world::bones::apart(&points, points.len().min(crate::world::bones::UPPER), 1.3, strip.asset_usage).0;
+        *strip = crate::world::bones::apart(&points, points.len().min(crate::world::bones::UPPER), thick, strip.asset_usage).0;
     }
 }
 
@@ -769,7 +769,7 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
     });
     for (piece, mut mesh) in done.pieces {
         if piece.called == "Lashes" && let Some(mesh) = &mut mesh {
-            one_by_one(mesh);
+            one_by_one(mesh, 1.3);
         }
         let key = key(&piece);
         let Some(Slot::Ready(_, made)) = bench.slots.get(&key) else { continue };

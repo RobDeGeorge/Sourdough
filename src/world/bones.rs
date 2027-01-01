@@ -463,7 +463,7 @@ impl Bare {
                 index.iter_mut().enumerate().for_each(|(n, i)| *i = [grows.get(n).copied().unwrap_or(on), 0, 0, 0]);
             }
             // Whoever's lashes were set by hand has them just before the lid, and they go with all that moves its edge.
-            if piece.fine && which == 2 && !self.frame.lashes.is_empty() && piece.mesh.count_vertices() >= self.frame.lashes.len() {
+            if piece.fine && which == 2 && !self.frame.lashes.is_empty() && (self.frame.lashes.len()..2 * UPPER).contains(&piece.mesh.count_vertices()) {
                 let upper = self.frame.lashes.len();
                 let mut lashes = self.frame.lashes.clone();
                 // The lower ones stand where the head has them, on the lower lid.

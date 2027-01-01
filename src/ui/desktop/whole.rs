@@ -8,7 +8,7 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
-use super::figure::{Dye, Piece, colour, dressed, hairs_of, more_hands, nameless, numbers, painted_hairs, pieces, shines, tied, work_out};
+use super::figure::{Dye, Piece, colour, dressed, hairs_of, more_hands, nameless, numbers, one_by_one, painted_hairs, pieces, shines, tied, work_out};
 use super::folk::Person;
 use super::keep::Kept;
 use super::kit::{Follows, Kit, KitFile};
@@ -116,12 +116,24 @@ fn shape(
     mut images: ResMut<Assets<Image>>,
 ) {
     for (i, whole) in all.bypass_change_detection().0.iter_mut().enumerate() {
-        let Some(figure) = shaped(whole, &assets, &kits, &meshes, &paints, &mut images) else { continue };
+        let Some(mut figure) = shaped(whole, &assets, &kits, &meshes, &paints, &mut images) else { continue };
         match i.checked_sub(1) {
-            None => commands.insert_resource(figure),
+            None => {
+                lashes(&mut figure);
+                commands.insert_resource(figure);
+            }
             Some(i) => folk.figures[i] = Some(figure),
         }
     }
+}
+
+/// One's own lashes one by one, as on the page. Those of the islanders `bones.rs` cuts, for each hangs on its lid.
+fn lashes(figure: &mut Figure) {
+    let Some(piece) = figure.pieces.iter_mut().filter(|p| p.head && !p.skin && p.fine).nth(2) else { return };
+    one_by_one(&mut piece.mesh, 1.0);
+    let n = piece.mesh.count_vertices();
+    piece.mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(vec![[HEAD as u16, 0, 0, 0]; n]));
+    piece.mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, vec![[1.0, 0.0, 0.0, 0.0]; n]);
 }
 
 /// Takes one of them a step further; the figure, once it is made. `images` as it is handed in, or all pictures would count as changed all the time.
