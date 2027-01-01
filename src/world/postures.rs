@@ -24,6 +24,8 @@ pub struct Plan {
     /// from outside, where the head need not stay with the view.
     pub sways: [Quat; 3],
     pub shift: Vec3,
+    /// How far chest and shoulders are turned to look aside, to the left, in radians; the back does half of it.
+    pub glance: f32,
     /// How the head stands on it; the eye is where the view is all the same.
     pub head: Quat,
     /// So far behind the eyes the chest is held.
@@ -55,12 +57,12 @@ impl Plan {
     pub(super) fn new(turn: Quat) -> Self {
         let out = |arm: usize| turn * Vec3::new(side(arm) * 0.55, -1.0, 0.45);
         let ahead = |leg: usize| turn * Vec3::new(side(leg) * 0.12, 0.45, -1.0);
-        Self { turn, lean: [0.0; 3], sways: [Quat::IDENTITY; 3], shift: Vec3::ZERO, head: turn, back: 0.0, sinks: 0.0, ankles: [Vec3::ZERO; 2], kicks: None, soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2], handles: [None; 2], fist: IN_FIST }
+        Self { turn, lean: [0.0; 3], sways: [Quat::IDENTITY; 3], shift: Vec3::ZERO, glance: 0.0, head: turn, back: 0.0, sinks: 0.0, ankles: [Vec3::ZERO; 2], kicks: None, soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2], handles: [None; 2], fist: IN_FIST }
     }
 
     /// Hips, spine and chest, as they stand.
     fn trunk(&self) -> [Quat; 3] {
-        std::array::from_fn(|i| self.turn * self.sways[i] * Quat::from_rotation_x(-self.lean[i]))
+        std::array::from_fn(|i| self.turn * Quat::from_rotation_y(self.glance * 0.5 * i as f32) * self.sways[i] * Quat::from_rotation_x(-self.lean[i]))
     }
 
     /// Where the hips are under that eye.
@@ -626,7 +628,7 @@ pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) 
     (out.at[CHEST], out.turn[CHEST]) = (out.at[SPINE] + spine * part(SPINE, CHEST), chest);
     // A neck turns only so far from the chest.
     let ahead = plan.turn * Vec3::NEG_Z;
-    let own = (-ahead.x).atan2(-ahead.z);
+    let own = (-ahead.x).atan2(-ahead.z) + plan.glance;
     let head = facing(own + wrap(look.0 - own).clamp(-1.3, 1.3)) * Quat::from_rotation_x((look.1 * 0.8).clamp(-1.0, 0.7));
     (out.at[NECK], out.turn[NECK]) = (out.at[CHEST] + chest * part(CHEST, NECK), chest.slerp(head, 0.5));
     (out.at[HEAD], out.turn[HEAD]) = (out.at[NECK] + plan.head * part(NECK, HEAD), head);
