@@ -75,7 +75,7 @@ struct Macros {
 fn made_on<'a>(piece: &Follows, head: &'a str) -> &'a str {
     match piece {
         Follows::Hair(_) => before(head),
-        Follows::Own(_) | Follows::Hat(_) => GROWN_ON,
+        Follows::Own(_) | Follows::Tucked(_) | Follows::Hat(_) => GROWN_ON,
         _ => head,
     }
 }
@@ -512,7 +512,7 @@ impl Kit {
     /// Ties every point to the skin nearest to it.
     /// Hair, hats and beards made for a head go over to the one that took its place: by as much as the two lie apart beneath them.
     fn carried(&self, points: &mut [Vec3], knots: &[Knot], to: &Follows) {
-        let (Follows::Hair(head) | Follows::Own(head) | Follows::Hat(head)) = to else { return };
+        let (Follows::Hair(head) | Follows::Own(head) | Follows::Tucked(head) | Follows::Hat(head)) = to else { return };
         let made = made_on(to, head);
         let (Some(was), Some(is)) = (self.heads.get(made), self.heads.get(head)) else { return };
         if made == head {
@@ -526,11 +526,11 @@ impl Kit {
     pub fn tie(&self, points: &[Vec3], to: &Follows) -> Vec<Knot> {
         let (skin, wants): (&[Vec3], &dyn Fn(&[u16; 4]) -> bool) = match to {
             Follows::Dress => (&self.dressed, &|_| true),
-            Follows::Skin(head) | Follows::Hair(head) | Follows::Own(head) | Follows::Hat(head) | Follows::Eye(head, _) => {
+            Follows::Skin(head) | Follows::Hair(head) | Follows::Own(head) | Follows::Tucked(head) | Follows::Hat(head) | Follows::Eye(head, _) => {
                 // Hair was made on the older head: it is tied to that one, and then `carried`.
                 let of = made_on(to, head);
                 let Some(head) = self.heads.get(of) else { return vec![] };
-                let ears = matches!(to, Follows::Hair(_) | Follows::Own(_) | Follows::Hat(_));
+                let ears = matches!(to, Follows::Hair(_) | Follows::Own(_) | Follows::Tucked(_) | Follows::Hat(_));
                 (&head.points, if ears { &|q| !q.iter().any(|i| self.ears[*i as usize]) } else { &|_| true })
             }
         };
@@ -543,10 +543,37 @@ impl Kit {
             Follows::Hat(_) => p.y.max(1.628),
             _ if hangs(p) => p.y.max(1.565),
             // A tail goes with the back of the head it hangs from: by the neck its end was bent on whoever holds theirs otherwise.
-            Follows::Own(_) if p.z > 0.095 => p.y + (1.598 - p.y).max(0.0) * ((p.z - 0.095) / 0.017).min(1.0),
+            Follows::Own(_) | Follows::Tucked(_) => {
+                let y = if p.z > 0.095 { p.y + (1.598 - p.y).max(0.0) * ((p.z - 0.095) / 0.017).min(1.0) } else { p.y };
+                // Under a hat it goes with the hat: by the temples and the nape, where others are broader, it came out over the edge.
+                let under = if matches!(to, Follows::Tucked(_)) { ((p.y - 1.546) / 0.024).clamp(0.0, 1.0) } else { 0.0 };
+                y + (1.628 - y).max(0.0) * under
+            }
             _ => p.y,
         };
-        points.iter().map(|p| net.nearest(skin, &tris, p.with_y(low(*p)))).collect()
+        let some = |points: &[Vec3]| {
+            let mut knots: Vec<Knot> = Vec::with_capacity(points.len());
+            for (i, p) in points.iter().enumerate() {
+                // The two edges of a single strand lie on each other: one is asked for, the other goes along.
+                let knot = match knots.last() {
+                    Some(k) if i % 2 == 1 && p.distance_squared(points[i - 1]) < 1e-9 => *k,
+                    _ => net.nearest(skin, &tris, p.with_y(low(*p))),
+                };
+                knots.push(knot);
+            }
+            knots
+        };
+        // A ponytail has 870 000 points and took four seconds: so much is shared out. An even number each, or pairs are parted. What is worn
+        // in the world has 41 000 at most: that one hand does, for somebody plays meanwhile.
+        const MANY: usize = 100_000;
+        if points.len() < MANY {
+            return some(points);
+        }
+        let hands = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(2, 6);
+        std::thread::scope(|all| {
+            let parts: Vec<_> = points.chunks(points.len().div_ceil(hands).next_multiple_of(2)).map(|part| all.spawn(move || some(part))).collect();
+            parts.into_iter().flat_map(|part| part.join().expect("hair should be tied")).collect()
+        })
     }
 }
 
@@ -582,6 +609,8 @@ pub enum Follows {
     Hair(String),
     /// Hair and beard made on `folk::GROWN_ON` and carried over to this head: tied, each to the skin it grows from.
     Own(String),
+    /// The same under a hat: from the edge of the hat upwards it goes with that.
+    Tucked(String),
     /// A hat made on `folk::GROWN_ON`: it goes with the skull alone, or the ears and the neck below pull folds into it.
     Hat(String),
     /// Which of the two eyes in the file.
@@ -670,7 +699,7 @@ impl Goes {
                 let eye = if self.eyes[0].was.distance_squared(mid) < self.eyes[1].was.distance_squared(mid) { &self.eyes[0] } else { &self.eyes[1] };
                 points.iter().map(|p| larger(eye.is + (*p - eye.was) * eye.size) + self.neck()).collect()
             }
-            Follows::Skin(_) | Follows::Hair(_) | Follows::Own(_) | Follows::Hat(_) => points.iter().zip(knots).map(|(p, k)| larger(*p + by(&self.face, k)) + self.neck()).collect(),
+            Follows::Skin(_) | Follows::Hair(_) | Follows::Own(_) | Follows::Tucked(_) | Follows::Hat(_) => points.iter().zip(knots).map(|(p, k)| larger(*p + by(&self.face, k)) + self.neck()).collect(),
             Follows::Dress => points
                 .iter()
                 .zip(knots)
@@ -869,7 +898,7 @@ impl Part {
             self.points.iter().zip(&by).map(|(p, by)| goes.dress(*p, by.truncate(), by.w)).collect()
         };
         // A lock of hair keeps the light it was given; skin and cloth turn as they are bent.
-        if matches!(self.follows, Follows::Hair(_) | Follows::Own(_) | Follows::Hat(_) | Follows::Eye(..)) {
+        if matches!(self.follows, Follows::Hair(_) | Follows::Own(_) | Follows::Tucked(_) | Follows::Hat(_) | Follows::Eye(..)) {
             return (points, self.normals.clone());
         }
         let (was, is) = (self.facing(&self.points), self.facing(&points));
@@ -979,6 +1008,23 @@ mod tests {
             kit.carried(&mut hair, &knots, &follows);
             let far = skin.iter().zip(&hair).map(|(i, p)| p.distance(kit.heads[head].points[*i])).fold(0.0, f32::max);
             assert!(!skin.is_empty() && far < 0.004, "{head}: {far}");
+        }
+    }
+
+    /// Shared out among several, each point is tied as it is alone.
+    #[test]
+    fn many_hands_tie_as_one_does() {
+        let kit = kit();
+        let to = Follows::Own("mara2".into());
+        let many: Vec<Vec3> = (0..60_000).flat_map(|i| {
+            let (a, b) = (i as f32 * 0.37, (i % 250) as f32 / 250.0);
+            [Vec3::new(a.sin() * 0.09, 1.50 + 0.22 * b, a.cos() * 0.11); 2]
+        }).collect();
+        let knots = kit.tie(&many, &to);
+        assert_eq!(knots.len(), many.len());
+        for i in (0..many.len()).step_by(997) {
+            let alone = kit.tie(&many[i..=i], &to)[0];
+            assert!(knots[i].at == alone.at && knots[i].of.distance(alone.of) < 1e-6, "{i}: {:?} {alone:?}", knots[i]);
         }
     }
 
