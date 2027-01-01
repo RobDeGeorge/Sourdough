@@ -454,7 +454,12 @@ impl Moves {
         self.leapt.then_some(self.leapt_for)
     }
 
-    /// Low by one's own wish.
+    /// Whether a slide, a wall, an edge, a ladder or a cable has the body.
+    pub fn busy(&self) -> bool {
+        self.doing != Doing::Nothing
+    }
+
+    /// Low out of a slide, and only until there is room to stand up.
     pub fn bent(&self) -> bool {
         self.bent
     }
@@ -1646,6 +1651,13 @@ mod tests {
                 (0..ctrl + 5).map(step).collect::<Vec<_>>()
             })
             .unwrap()
+    }
+
+    #[test]
+    fn whoever_runs_slides_in_the_very_tick_of_ctrl() {
+        let mut app = world([block(Vec3::new(200.0, 1.0, 20.0), Vec3::new(0.0, -0.5, 0.0))]);
+        let went = run(&mut app, Vec3::new(-50.0, 0.0, 0.0), 1.0, true, |_, i| (false, i == 40));
+        assert!(!went[39].1.sliding() && went[40].1.sliding() && went[40].1.busy());
     }
 
     #[test]

@@ -13,7 +13,7 @@ use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 
 pub use super::gait::{BONES, HEAD, Places};
-use super::gait::{CHEST, HANDS, HIPS, NECK};
+use super::gait::{CHEST, HANDS, HIPS, NECK, wrap};
 use super::holds::Trunk;
 use super::boat::{Aboard, Boat, Grips};
 use super::bones::{Bare, Hold, drawn};
@@ -25,7 +25,7 @@ use super::gait::{Gait, LEGS, Moment, Pose, side};
 use super::gloves::{Wears, Wrists};
 use super::lights::{OTHERS, OWN_EYE, SHADOW_ONLY};
 use super::painted::{Painted, dressed, made_of};
-use super::postures::{self, Blend, Ladder};
+use super::postures::{self, Blend, Palm, Ladder};
 use super::seats::Sitting;
 use super::takes::Lives;
 use super::uses::Uses;
@@ -38,6 +38,7 @@ use crate::player::moves::Moves;
 use super::water::Sea;
 use crate::player::outside::Outside;
 use crate::player::swim::Swim;
+use crate::player::neck::{Neck, turns};
 use crate::player::{CameraSystems, MoveMode, Outlook, Player, Stoop, PlayerCamera, PlayerIntent};
 use crate::state::{AppState, Eye};
 use crate::switches::Switches;
@@ -75,6 +76,8 @@ pub struct Hand(pub usize, pub u8);
 pub const OPEN: u8 = 1;
 /// Closed round an oar, a rung, the ship's stick.
 pub const CLOSED: u8 = 2;
+/// Round a ball in its palm.
+pub const BALL: u8 = 8;
 /// The other one wears a glove and holds something.
 pub const GLOVED: u8 = 4;
 
@@ -111,6 +114,8 @@ pub struct Figure {
     pub eyes: Vec3,
     /// The skin of a bare hand in this one's tone, and its relief: for the hands of `bones.rs`, whose places it was painted for.
     pub hand: Option<[Handle<Image>; 2]>,
+    /// Its own right hand as it is closed round a ball; none in gloves.
+    pub palm: Option<Palm>,
 }
 
 #[derive(Component)]
@@ -163,6 +168,8 @@ struct Own {
     /// How far through a stride on a wall, and through one on hands and knees.
     wall: f32,
     crawl: f32,
+    /// How far one looks aside from a seat, seen from outside too: nobody's head springs round from one shoulder to the other.
+    aside: f32,
     /// Seconds since there was last a roof close over somebody who crouches.
     roofed: Option<f32>,
     /// The edge one hangs from, how far along it one has gone to the right, and how fast one goes.
@@ -457,6 +464,9 @@ fn shed(mut commands: Commands, shown: Res<Shown>, old: Query<Entity, With<Old>>
     }
 }
 
+/// So much of it the shoulders turn while the hands are at oars, stick or bar.
+const AT_WORK: f32 = 0.43;
+
 /// Where the ground is that a foot can stand on: within a step of the soles, else as high as the soles are.
 fn ground(space: &SpatialQuery, not: &SpatialQueryFilter, soles: f32, at: Vec3) -> (f32, Vec3) {
     let from = at.with_y(soles + OVER);
@@ -474,7 +484,7 @@ fn stand(
     (space, sea): (SpatialQuery, Sea),
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
-    (mut own, mut shown, wrists, mut trod, uses, mut head): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>, ResMut<super::loose::Head>),
+    (mut own, mut shown, wrists, mut trod, uses, mut head, mut neck, feel): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>, ResMut<super::loose::Head>, ResMut<Neck>, Option<Res<crate::feel::Feel>>),
     (sitting, aboard, grips, cabin, ladder, boats, stoop, mut on): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>, Res<Stoop>, ResMut<super::holster::OnBody>),
     (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
@@ -490,8 +500,18 @@ fn stand(
     let there = !flesh.is_empty();
     on.packed = !seen || !there || *mode == MoveMode::Ride && cabin.sits > 0.0;
     // A ball lies in the palm: where the wrist is for that, the hand itself says.
-    let ball = wrists.2.filter(|_| wrists.1[1]).zip(bare.as_ref()).map(|(ball, bare)| (ball.translation, ball.rotation * Vec3::NEG_Z, ball.rotation * Vec3::Y, &bare.frame));
-    let wrists = Wrists([wrists.0[0], ball.map_or(wrists.0[1], |(at, fingers, thumb, frame)| Some(frame.under_ball(1, at, fingers, thumb)))], wrists.1, wrists.2);
+    // Last: whether it is the shape `BALL`, for a hand without fingers of its own.
+    let ball: Option<(Vec3, Quat, bool)> = wrists.2.filter(|_| wrists.1[1]).and_then(|ball| {
+        let (fingers, thumb) = (ball.rotation * Vec3::NEG_Z, ball.rotation * Vec3::Y);
+        Some(match &bare {
+            Some(bare) => (bare.frame.under_ball(1, ball.translation, fingers, thumb), bare.frame.hand_to(1, fingers, thumb), false),
+            None => {
+                let (wrist, turn) = figure.palm?.round(ball.translation, fingers, thumb);
+                (wrist, turn, true)
+            }
+        })
+    });
+    let wrists = Wrists([wrists.0[0], ball.map_or(wrists.0[1], |b| Some(b.0))], wrists.1, wrists.2);
     // A hand that has just let go of something sinks to one's side, and is not there at once.
     let mut wrists = wrists;
     let level = Quat::from_rotation_y(intent.yaw);
@@ -511,6 +531,7 @@ fn stand(
         MoveMode::Row if grips.0[side].is_some() => CLOSED,
         MoveMode::Ride => CLOSED,
         MoveMode::Walk if (moves.climbing().is_some() || moves.gliding().is_some()) && switches.on("moves_body") && wrists.0[side].is_none() => CLOSED,
+        _ if side == 1 && ball.is_some_and(|b| b.2) => BALL,
         _ if wrists.1[side] || used[side].is_some_and(|u| u.1 > 0.5) => CLOSED,
         _ if gloved && side == 0 => GLOVED,
         _ => OPEN,
@@ -525,6 +546,8 @@ fn stand(
     }
     if !seen {
         *own = Own::default();
+        neck.own = false;
+        neck.seat = None;
         // Nobody's shoes stay on the ground, and nobody's steps are waited for.
         soles.0.clear();
         trod.counts = false;
@@ -536,9 +559,10 @@ fn stand(
     let feet = player.drawn_feet(motion, fixed.overstep_fraction());
     let pitch = asked().filter(|a| a[0] == 0.0).map_or(intent.pitch, |a| a[2].to_radians());
     let (rest, eyes) = bare.as_ref().map_or((&figure.joints, figure.eyes), |b| (&b.frame.places, b.frame.eyes));
-    let look = (intent.yaw, pitch);
+    let mut look = (intent.yaw, pitch);
     let high = rest[LEGS[0][4]].y;
     let eye = camera.translation;
+    let from_outside = *seen_by != Eye::Own || asked().is_some_and(|a| a[0] > 0.0);
     let mirrored = |p: Vec3| [Vec3::new(-p.x, p.y, p.z), p];
     // Under a low roof one goes on hands and knees, and for a moment after it: a gap between two beams is no reason to get up.
     let body_moves = switches.on("moves_body");
@@ -563,6 +587,7 @@ fn stand(
         _ => None,
     };
     own.blend.quick = moves.quick();
+    let mut seat_turn = None;
     let (manner, eye, plan) = match (mode, swim) {
         (MoveMode::Sit, _) => {
             let (on, out) = (sitting.on(), sitting.out);
@@ -595,6 +620,9 @@ fn stand(
                 Some(free.lerp(cabin.frame.transform_point(cabin.hands[i] + Vec3::new(0.0, 0.03, 0.085)), cabin.sits))
             });
             let mut plan = postures::aboard(cabin.frame, cabin.feet.unwrap_or(mirrored(IN_SHIP)), hands, 0.3, eye);
+            if let Some(steer) = cabin.bar {
+                plan = plan.at_the_bar(steer, cabin.sits, from_outside, eye, rest, eyes);
+            }
             if cabin.sits < 1.0 {
                 if cabin.turned.is_some() {
                     let fresh = postures::Plan::new(turn);
@@ -722,7 +750,6 @@ fn stand(
     }));
     let mut fixed = holds.map(|h| h.is_some());
     // Seen from outside one lives by what a real person did; in one's own eyes, and bent low, as before.
-    let from_outside = *seen_by != Eye::Own || asked().is_some_and(|a| a[0] > 0.0);
     let mut manner = manner;
     let mut pose = if let Some(mut plan) = plan {
         own.gait = Gait::default();
@@ -734,6 +761,33 @@ fn stand(
             // Today's body swims as it did.
             None => plan.kicks = None,
         }
+        // Whoever sits looks aside with the head, and brings the shoulders along as far as what they hold allows.
+        if outlook.behind == 0.0 {
+            plan.shift -= neck.swung;
+        }
+        let ahead = plan.turn * Vec3::NEG_Z;
+        let sits = match mode {
+            MoveMode::Sit => Some(sitting.down),
+            MoveMode::Row => Some(1.0),
+            MoveMode::Ride if ladder.0.is_none() && !cabin.slides && !cabin.climbs => Some(cabin.sits),
+            _ => None,
+        }
+        .filter(|_| switches.on("head_limits"));
+        if let Some(much) = sits {
+            // Nose down there is no left and right of it: then as it was.
+            let seat = if ahead.xz().length() > 0.35 { (-ahead.x).atan2(-ahead.z) } else { neck.seat.unwrap_or(intent.yaw) };
+            let (turns, back) = turns(feel.as_deref());
+            let most = turns + back;
+            let to = wrap(intent.yaw - seat).clamp(-most, most);
+            own.aside += (to - own.aside) * (1.0 - (-12.0 * dt).exp());
+            let holds = [0, 1].iter().any(|i| plan.handles[*i].is_some() || plan.hands[*i].is_some());
+            plan.glance = own.aside / most.max(0.1) * if holds { back * AT_WORK } else { back } * much;
+            look.0 = seat + own.aside;
+            neck.seat = (much >= 1.0).then_some(seat);
+            seat_turn = Some(plan.turn);
+        } else {
+            (own.aside, neck.seat) = (0.0, None);
+        }
         // What one holds one goes on holding.
         for (hand, holds) in plan.hands.iter_mut().zip(wrists.0) {
             *hand = holds.or(*hand);
@@ -744,6 +798,7 @@ fn stand(
         fixed = std::array::from_fn(|arm| plan.hands[arm].is_some() || plan.handles[arm].is_some());
         postures::lay(&plan, eye, look, rest, eyes)
     } else {
+        (own.aside, neck.seat) = (0.0, None);
         let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low || stoop.now > 0.25, sliding: moves.sliding(), dt: time.delta_secs() };
         own.gait.real = switches.on("real_walk");
         own.gait.lap = shown.lap;
@@ -810,8 +865,15 @@ fn stand(
         figure.bulk.keep_right_off(&mut pose);
     }
     let mut pose = own.blend.step(manner, pose, rest, eye, dt);
-    if let Some((_, fingers, thumb, frame)) = ball {
-        pose.turn[HANDS[1]] = frame.hand_to(1, fingers, thumb);
+    // Where one's own collar is, for the gaze that is not to fall into it: `player/neck.rs`.
+    neck.own = !from_outside && outlook.behind == 0.0;
+    neck.eyes = eyes - rest[NECK];
+    let (chest, lid) = (pose.turn[CHEST] * Vec3::NEG_Z, pose.at[NECK] - eye);
+    neck.chest = if chest.xz().length() > 0.35 { (-chest.x).atan2(-chest.z) } else { intent.yaw };
+    // A ship that banks takes one's body and not one's view along.
+    neck.lid = neck.seat.zip(seat_turn).map_or(lid, |(seat, turn)| Quat::from_rotation_y(seat) * (turn.inverse() * lid));
+    if let Some((_, turn, _)) = ball {
+        pose.turn[HANDS[1]] = turn;
     }
     if bare.is_none() {
         on.tell(Trunk::of(&pose, rest, eyes), &pose, &camera);

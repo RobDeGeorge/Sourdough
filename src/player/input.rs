@@ -10,7 +10,7 @@ use crate::state::PanelOpen;
 
 const BASE_SENSITIVITY: f32 = 0.0024;
 const KEY_LOOK_SPEED: f32 = 1.65;
-const MAX_PITCH: f32 = 1.38;
+pub(super) const MAX_PITCH: f32 = 1.38;
 /// No hand moves a mouse this many pixels at once: the system put the pointer somewhere.
 const JUMP: f32 = 300.0;
 
@@ -21,7 +21,10 @@ pub struct PlayerIntent {
     pub pitch: f32,
     /// x = right, y = up, z = forward; each -1..1.
     pub travel: Vec3,
+    /// Shift is held.
     pub sprint: bool,
+    /// On foot: it was tapped, and one runs on (`runs.rs`).
+    pub runs: bool,
     /// Held until the next movement tick uses it, so a quick tap is never lost.
     pub jump: bool,
     /// Down, or up again. Held until the next movement tick, like `jump`.
@@ -64,6 +67,7 @@ impl Default for PlayerIntent {
             pitch: 0.0,
             travel: Vec3::ZERO,
             sprint: false,
+            runs: false,
             jump: false,
             crouch: false,
             toggle_mode: false,
@@ -100,6 +104,11 @@ impl PlayerIntent {
         self.pitch = dir.y.clamp(-0.98, 0.98).asin();
     }
 
+    /// Running, whether Shift is held or was tapped. Only on foot; whoever flies, swims or steers holds it.
+    pub fn hurries(&self) -> bool {
+        self.sprint || self.runs
+    }
+
     pub fn walk_direction(&self) -> Vec3 {
         let flat = Vec3::new(self.travel.x, 0.0, -self.travel.z);
         Quat::from_rotation_y(self.yaw) * flat.clamp_length_max(1.0)
@@ -121,7 +130,9 @@ pub struct InputPlugin;
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerIntent>()
-            .add_systems(PreUpdate, read_input.in_set(IntentSystems).after(InputSystems))
+            .init_resource::<super::neck::Neck>()
+            .init_resource::<super::neck::Before>()
+            .add_systems(PreUpdate, (super::neck::note, read_input, super::neck::hold, super::runs::keeps_running).chain().in_set(IntentSystems).after(InputSystems))
             .add_systems(Update, apply_settings)
             .add_systems(
                 Update,

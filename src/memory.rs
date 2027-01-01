@@ -97,6 +97,7 @@ mod kept {
             "memory.rs",
             "ui/desktop/bag.rs",
             "ui/desktop/cloths.rs",
+            "ui/desktop/crew.rs",
             "ui/desktop/figure.rs",
             "ui/desktop/finer.rs",
             "ui/desktop/menu.rs",

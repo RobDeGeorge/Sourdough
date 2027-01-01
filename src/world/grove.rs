@@ -24,7 +24,7 @@ use bevy::tasks::{Task, TaskPool, futures::check_ready};
 use super::collision;
 use super::lights::{FarShade, SHADOW_ONLY};
 use super::origin::Origin;
-use super::soft::{Fades, Further};
+use super::soft::{Fades, Further, TREES};
 use super::roots;
 use super::painted::{Kind, Painted, PaintedLight, dressed};
 use super::timber::Timber;
@@ -107,6 +107,8 @@ impl Recipe for TreesRecipe {
 struct Reach {
     recipe: TreesRecipe,
     further: Further,
+    /// Where `further` is on its way to: lines move like somebody walking, not by 15 m from one picture to the next (`LINES_MOVE`).
+    goal: Further,
     /// `trees_go_further`: on every machine shapes stand there before they are seen, and change softly.
     ready: bool,
 }
@@ -118,16 +120,40 @@ impl Reach {
         let (large, r) = (large.min(TALL), &self.recipe);
         // Past `each` a tall tree's line would lie where trees stand in heaps, and 32 m of wood would change at once.
         let most = if self.ready { r.each } else { f32::MAX };
-        let fine = (r.fine + large * r.fine_large).min(most);
-        [fine, (r.middle + large * r.middle_large).min(most).max(fine)]
+        // In steps, or every tree has a stretch of its own: the engine keeps each there ever was, and has room for 65,535.
+        let step = |at: f32| (at * 2.0).round() / 2.0;
+        let fine = step((r.fine + large * r.fine_large).min(most));
+        [fine, step((r.middle + large * r.middle_large).min(most)).max(fine)]
     }
 
     fn each(&self) -> f32 {
-        let each = self.further.at(self.recipe.each);
+        // While lines move, by the larger of the two and in few steps, or all squares would be asked for anew with every picture.
+        let each = Further((self.further.0.max(self.goal.0) * 2.0).ceil() / 2.0).at(self.recipe.each);
         // The stretch in which the last line fades, and a little to be ready in.
         if self.ready { each * 1.1 + 6.0 } else { each }
     }
 }
+
+/// Lines move in steps of so much, three quarters of a metre at the most: as far as one goes until a tree is looked at again.
+const LINE_STEP: f32 = 0.025;
+
+/// By which lines a tree is drawn: by those it has, as long as it lies on the same side of them as of those there are now, from the
+/// nearest to the furthest one will be from it. So only the few trees a line is just passing change with it, and not all of them
+/// with every picture: that was 7 of 18 ms (kora, full HD, 1 January).
+fn its_lines(has: Option<Further>, now: Further, ends: [f32; 2], near: f32, far: f32) -> Further {
+    let now = Further((now.0 / LINE_STEP).round() * LINE_STEP);
+    let Some(has) = has else { return now };
+    let apart = |end: f32| {
+        let (a, b) = (has.at(end), now.at(end));
+        let (least, most) = (a.min(b), a.max(b));
+        // The stretch in which it changes, and what line and eye go until it is looked at again.
+        far < least * (1.0 - TREES) - 3.0 || near > most * (1.0 + TREES) + 3.0
+    };
+    if ends.into_iter().all(apart) { has } else { now }
+}
+
+/// So much `Further` changes in a second: a line at 60 m then moves 6 m a second, and trees change softly as it passes them.
+const LINES_MOVE: f32 = 0.2;
 
 /// Where the eye is, and where it will be soon.
 #[derive(Resource, Clone, Copy, Debug, Default)]
@@ -164,6 +190,8 @@ impl Way {
 
 /// Faster than anything flies: one was put somewhere else.
 const JUMPED: f32 = 150.0;
+/// Further in one picture than one goes by oneself in the eight until a tree is looked at again.
+const LEAP: f32 = 4.0;
 /// Where nobody sees what is only tried, and near enough to be drawn.
 const DEEP: f32 = -300.0;
 
@@ -175,7 +203,7 @@ fn look_ahead(time: Res<Time>, reach: Res<Reach>, area: Option<Res<CurrentArea>>
 }
 
 /// Once a second whether the file says something else now, and what "Details Seen From" says.
-fn read_again(time: Res<Time<Real>>, further: Res<Further>, (switches, feel): (Res<Switches>, Option<Res<Feel>>), mut reach: ResMut<Reach>, mut last: Local<(f32, Option<std::time::SystemTime>, TreesRecipe)>) {
+fn read_again(time: Res<Time<Real>>, further: Res<Further>, (switches, feel, state): (Res<Switches>, Option<Res<Feel>>, Option<Res<State<AppState>>>), mut reach: ResMut<Reach>, mut last: Local<(f32, Option<std::time::SystemTime>, TreesRecipe)>) {
     #[cfg(not(target_arch = "wasm32"))]
     if last.1.is_none() || time.elapsed_secs() - last.0 > 1.0 {
         last.0 = time.elapsed_secs();
@@ -194,7 +222,11 @@ fn read_again(time: Res<Time<Real>>, further: Res<Further>, (switches, feel): (R
             }
         }
     }
-    let further = if switches.on("trees_go_further") { *further } else { default() };
+    let ready = switches.on("trees_go_further");
+    let goal = if ready { *further } else { default() };
+    // At once as long as nobody sees it.
+    let most = if super::tiles::unseen(&state) || !reach.ready { f32::MAX } else { LINES_MOVE * time.delta_secs().min(0.1) };
+    let further = Further(reach.further.0 + (goal.0 - reach.further.0).clamp(-most, most));
     let mut recipe = last.2;
     if let Some(feel) = feel {
         // Moved on the Dev page, a number counts over the one in the file.
@@ -202,7 +234,7 @@ fn read_again(time: Res<Time<Real>>, further: Res<Further>, (switches, feel): (R
             *number = feel.over(name, *number);
         }
     }
-    reach.set_if_neq(Reach { recipe, further, ready: switches.on("trees_go_further") });
+    reach.set_if_neq(Reach { recipe, further, goal, ready });
 }
 
 /// One shape, at each of its levels: mesh, and what it is painted with.
@@ -214,7 +246,7 @@ struct Model {
     /// The corners of its lowest wood, three to a face, for those that stand on a slope; and the ends of its roots.
     low: Arc<Vec<Vec3>>,
     tips: Vec<Vec3>,
-    /// The upper side of its roots, for the list of note 144.
+    /// The upper side of its roots, for the list of note 144; with `roots_under` all low bark further out than one should see any.
     #[cfg_attr(not(feature = "autotest"), allow(dead_code))]
     tops: Vec<Vec3>,
     /// Its thick wood, for the ship.
@@ -263,6 +295,8 @@ struct One {
     shapes: u8,
     /// Which of them are at a line now, and fade.
     fades: u8,
+    /// Where its lines lie: `Further`, and how many times nearer through a scope.
+    lines: (Further, f32),
     parts: Vec<(u8, Entity)>,
     solid: Option<Entity>,
 }
@@ -338,6 +372,9 @@ struct Ways {
     own_ground: Option<f32>,
     /// The switch `roots_follow`.
     roots: bool,
+    /// The switch `roots_under`.
+    #[cfg_attr(not(feature = "autotest"), allow(dead_code))]
+    under: bool,
 }
 
 /// What stands on one lot, counted from its corner, before anything of it is in the world.
@@ -412,7 +449,7 @@ fn try_all(mut commands: Commands, growing: Res<Growing>, reach: Res<Reach>, sta
             continue;
         }
         for fades in [false, true] {
-            let mut trial = commands.spawn(((InArea, Trial, NoFrustumCulling), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::from_xyz(0.0, DEEP, 0.0), Visibility::default(), VisibilityRange::abrupt(0.0, 4000.0), Fades(fades)));
+            let mut trial = commands.spawn(((InArea, Trial, NoFrustumCulling), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::from_xyz(0.0, DEEP, 0.0), Visibility::default(), VisibilityRange::abrupt(0.0, 4000.0), Fades { now: fades, ..default() }));
             if level == 0 {
                 trial.insert(NotShadowCaster);
             }
@@ -428,6 +465,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
     let mut paints: HashMap<String, Handle<Painted>> = default();
     let mut all = vec![];
     let mut digging = std::time::Duration::ZERO;
+    let under = switches.on("roots_under");
     for rule in &area.def.strewn {
         let mut kind = vec![];
         for number in 1.. {
@@ -438,12 +476,20 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
             }
             names.sort();
             let mut model = Model { levels: default(), far: default(), solid: None, low: default(), tips: vec![], tops: vec![], wood: default(), reach: 0.0, paint: default(), upright: true, bark: vec![], needles: false };
+            // Its nearest bark comes first, and says where the foot is for all its shapes.
+            let mut foot = None;
             for name in names {
                 let Some((material, level)) = name[start.len()..].rsplit_once('.').and_then(|(m, l)| Some((m, l.parse::<usize>().ok().filter(|l| *l < 4)?))) else { continue };
                 // All of the file, or none of it.
                 let Some(handle) = shapes.get(&file.named_meshes[name]).and_then(|m| m.primitives.first()).map(|p| p.mesh.clone()) else { return };
                 let since = std::time::Instant::now();
-                let dug = (material == "Bark" && level < 2 && switches.on("roots_follow")).then(|| meshes.get(&handle).and_then(roots::dug_out)).flatten();
+                if under && material == "Bark" && level == 0 {
+                    foot = meshes.get(&handle).and_then(roots::foot);
+                }
+                let dug = match foot {
+                    Some(foot) => meshes.get(&handle).and_then(|mesh| roots::sunk(mesh, foot)),
+                    None => (!under && material == "Bark" && level < 2 && switches.on("roots_follow")).then(|| meshes.get(&handle).and_then(roots::dug_out)).flatten(),
+                };
                 digging += since.elapsed();
                 let handle = dug.map_or(handle, |dug| meshes.add(dug));
                 if level >= 2 && meshes.get(&handle).is_some_and(bark_among_leaves) && let Some(mut far) = meshes.get_mut(&handle) {
@@ -479,7 +525,12 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                         model.wood = Timber::of(mesh);
                         let corners: Vec<Vec3> = mesh.triangles().into_iter().flatten().filter(|t| t.vertices.iter().any(|p| p.y < collision::TRUNK_TOP)).flat_map(|t| t.vertices).collect();
                         model.tips = roots::tips(&corners);
-                        model.tops = roots::tops(&corners);
+                        model.tops = if under {
+                            let far = roots::limit(&corners);
+                            roots::along_edges(&corners).filter(|p| p.y < 0.25 && p.xz().length() > far).collect()
+                        } else {
+                            roots::tops(&corners)
+                        };
                         model.low = Arc::new(if model.tips.is_empty() { vec![] } else { corners });
                     }
                     model.upright &= material != "Rock";
@@ -502,7 +553,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
         }
         all.push(kind);
     }
-    info!("the roots of all shapes raised in {:.0} ms", digging.as_secs_f32() * 1000.0);
+    info!("the roots of all shapes laid in {:.0} ms", digging.as_secs_f32() * 1000.0);
     growing.models = Arc::new(all);
 }
 
@@ -613,9 +664,9 @@ fn lies(points: &super::tiles::Points, offset: Vec2, wide: f32, steps: usize, s:
 }
 
 /// For the list of note 144: whose roots end in the air, as they were made and as they lie now, and how many places of their upper
-/// side can be seen; also those of which less than half can.
+/// side can be seen; also those of which less than half can. With `under` (note 167) none of those places should be seen at all.
 #[cfg(feature = "autotest")]
-fn clear_of_the_ground(points: &super::tiles::Points, offset: Vec2, over: Square, steps: usize, least: IVec2, place: &Transform, model: &Model, tag: u32, kind: &str) {
+fn clear_of_the_ground(points: &super::tiles::Points, offset: Vec2, over: Square, steps: usize, least: IVec2, place: &Transform, model: &Model, tag: u32, kind: &str, under: bool) {
     let (mut before, mut after, mut seen) = (f32::MIN, f32::MIN, [0, 0]);
     for (tip, top) in model.tips.iter().map(|t| (t, false)).chain(model.tops.iter().map(|t| (t, true))) {
         let at = place.transform_point(*tip);
@@ -626,14 +677,15 @@ fn clear_of_the_ground(points: &super::tiles::Points, offset: Vec2, over: Square
             if top {
                 // Its upper side should be out of the ground, and it is thicker than 15 cm: what is higher hangs in the air.
                 seen = [seen[0] + (now > 0.0) as u32, seen[1] + 1];
-                after = after.max(now - 0.15);
+                after = after.max(if under { now } else { now - 0.15 });
             } else {
                 before = before.max(clear);
                 after = after.max(now);
             }
         }
     }
-    if before.max(after) > 0.05 || seen[0] * 2 < seen[1] {
+    // Of these every tree is named, for it has to be all of them.
+    if under || before.max(after) > 0.05 || seen[0] * 2 < seen[1] {
         println!("ROOTS {kind} {:.1} {:.1} before {before:.2} after {after:.2} seen {} of {}", least.x as f32 + place.translation.x, least.y as f32 + place.translation.z, seen[0], seen[1]);
     }
 }
@@ -674,7 +726,7 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways,
             let tag = if ways.roots && !model.tips.is_empty() { lies(&points, offset, over.wide as f32, ways.plan.patch, s) } else { 0 };
             #[cfg(feature = "autotest")]
             if std::env::var("MINDTIDE_ROOTS").is_ok() && !model.tips.is_empty() {
-                clear_of_the_ground(&points, offset, over, ways.plan.patch, least, &place, model, tag, &ways.rules[s.rule].kind);
+                clear_of_the_ground(&points, offset, over, ways.plan.patch, least, &place, model, tag, &ways.rules[s.rule].kind, ways.under);
             }
             grown.ones.push((name, (s.rule, which), place, tag));
             continue;
@@ -769,7 +821,7 @@ fn stand(
     if !came && !through.looks() && growing.rest.is_some_and(|rest| rest.holds(&now)) {
         return;
     }
-    let ways = growing.ways.get_or_insert_with(|| Arc::new(Ways { rules: area.def.strewn.clone(), plan: plan.clone(), own_ground: area.def.own_ground, roots: switches.on("roots_follow") })).clone();
+    let ways = growing.ways.get_or_insert_with(|| Arc::new(Ways { rules: area.def.strewn.clone(), plan: plan.clone(), own_ground: area.def.own_ground, roots: switches.on("roots_follow"), under: switches.on("roots_under") })).clone();
     let wanted = lots(&land, plan, &raws, [at, now.soon], now.each, *origin, &through);
     if touched.0 != land.touches {
         *touched = (land.touches, (land.touches > 0).then(Instant::now));
@@ -844,7 +896,7 @@ fn stand(
         tally.waited = tally.waited.max(grown.done.map_or(0.0, |d| d.elapsed().as_secs_f32()));
         let corner = origin.here(lot.square.least());
         let corner = Vec3::new(corner.x, 0.0, corner.y);
-        let ones = grown.ones.into_iter().map(|(name, model, place, roots)| One { name, model, at: place.with_translation(place.translation + corner), roots, level: usize::MAX, shapes: 0, fades: 0, parts: vec![], solid: None });
+        let ones = grown.ones.into_iter().map(|(name, model, place, roots)| One { name, model, at: place.with_translation(place.translation + corner), roots, level: usize::MAX, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None });
         let mut made = Made { drawn: vec![], ones: ones.collect() };
         for (paint, mesh, size) in grown.heaps {
             let part = commands.spawn(((InArea, Layer::Trees), Name::new("Grove"), FarShade, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(corner), Visibility::default())).id();
@@ -1077,7 +1129,7 @@ impl Model {
 }
 
 /// The near ones: how finely each is drawn, and whether it is solid.
-fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, (reach, way, state): (Res<Reach>, Res<Way>, Option<Res<State<AppState>>>), mut turn: Local<usize>, mut made_for: Local<Option<(bool, TreesRecipe)>>) {
+fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, (reach, way, state): (Res<Reach>, Res<Way>, Option<Res<State<AppState>>>), mut turn: Local<usize>, (mut made_for, mut stood): (Local<Option<(bool, TreesRecipe)>>, Local<Vec3>)) {
     let _watch = super::survey::watch("step");
     let at = eye(&area, &player);
     // Before anybody sees it all of them fade: so the shader for that is there when the first tree needs it.
@@ -1094,6 +1146,9 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
         None => true,
     });
     *turn = turn.wrapping_add(1);
+    // One looks through a scope or came out of a portal: none can wait for its turn.
+    let at_once = through.is_changed() || stood.distance(way.at) > LEAP;
+    *stood = way.at;
     // Details going further by themselves moves the lines and no more: what stands there stays.
     let anew = made_for.replace((reach.ready, reach.recipe)) != Some((reach.ready, reach.recipe));
     for (k, one) in lots.values_mut().flat_map(|m| &mut m.ones).enumerate() {
@@ -1102,7 +1157,7 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
             one.parts.drain(..).for_each(|p| commands.entity(p.1).despawn());
             (one.level, one.shapes, one.fades) = (usize::MAX, 0, 0);
         }
-        if one.level != usize::MAX && !(k + *turn).is_multiple_of(8) && !through.is_changed() {
+        if one.level != usize::MAX && !(k + *turn).is_multiple_of(8) && !at_once {
             continue;
         }
         let model = &models[one.model.0][one.model.1];
@@ -1116,13 +1171,16 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
         let late = |new: u8, lines: [f32; 2]| (0..2).filter(|k| new & (1 << k) != 0 && seen_from < lines[*k]).for_each(|k| super::survey::late(lines[k] - seen_from));
         if reach.ready {
             let (near, far) = way.off(one.at.translation);
-            let real = ends.map(|end| reach.further.at(end));
-            let mut now = shapes(near, far, real, one.shapes);
-            if held {
-                // What the engine takes for nearer is not always quite the same: so both ways.
-                now |= shapes(through.seems(near, true), through.seems(far, true), real, one.shapes);
-            }
+            let (near, far) = (through.seems(near, held), through.seems(far, held));
+            // Newly made, it has none yet.
+            let further = its_lines((one.level != usize::MAX).then_some(one.lines.0), reach.further, ends, near, far);
+            let real = ends.map(|end| further.at(end));
+            let now = shapes(near, far, real, one.shapes);
             let made = now != one.shapes;
+            let lines = (further, 1.0 / through.seems(1.0, held));
+            let moved = lines != one.lines;
+            one.lines = lines;
+            let fade = |now: bool| Fades { now, further: lines.0, nearer: lines.1 };
             if made {
                 late(now & !one.shapes, real);
                 one.parts.retain(|(k, part)| {
@@ -1137,7 +1195,7 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
                     // `soft.rs` makes a stretch of each line, and moves it as far out as details go.
                     let seen = VisibilityRange::abrupt(lines[k], lines[k + 1]);
                     for (mesh, paint) in &model.levels[k] {
-                        let mut part = commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), MeshTag::new(one.roots), one.at, Visibility::default(), seen.clone(), Fades(false)));
+                        let mut part = commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), MeshTag::new(one.roots), one.at, Visibility::default(), seen.clone(), fade(false)));
                         match k {
                             0 => _ = part.insert(NotShadowCaster),
                             1 => (),
@@ -1147,18 +1205,19 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
                     }
                     if k == 0 {
                         for (mesh, paint) in &model.levels[1] {
-                            one.parts.push((0, commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), MeshTag::new(one.roots), one.at, seen.clone(), Fades(false), SHADOW_ONLY)).id()));
+                            one.parts.push((0, commands.spawn(((InArea, Layer::Trees), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), MeshTag::new(one.roots), one.at, seen.clone(), fade(false), SHADOW_ONLY)).id()));
                         }
                     }
                 }
                 one.shapes = now;
             }
             // It is looked at every eighth picture.
-            let fades = fading(seen_from, way.vel.length() * 0.1, real);
+            let slides = if reach.further != reach.goal { LINES_MOVE * 3.0 } else { 0.0 };
+            let fades = fading(seen_from, way.vel.length() * 0.1 + slides, real);
             let fades = if held || unseen { 0b111 } else { fades };
-            if made || fades != one.fades {
-                for (k, part) in one.parts.iter().filter(|(k, _)| made || (fades ^ one.fades) & (1 << k) != 0) {
-                    commands.entity(*part).insert(Fades(fades & (1 << k) != 0));
+            if made || moved || fades != one.fades {
+                for (k, part) in one.parts.iter().filter(|(k, _)| made || moved || (fades ^ one.fades) & (1 << k) != 0) {
+                    commands.entity(*part).insert(fade(fades & (1 << k) != 0));
                 }
                 one.fades = fades;
             }
@@ -1234,7 +1293,7 @@ mod tests {
         app.insert_resource(Reach { ready: true, ..default() });
         app.insert_resource(Growing { file: default(), models: Arc::new(models), lots: default(), old: default(), coming: default(), waiting: default(), ways: None, bending: vec![], breaks: false, gave_way: default(), felled: default(), own: default(), rest: None, unsure: true });
         app.add_systems(Update, try_all);
-        let count = |app: &mut App, fades: bool| app.world_mut().query_filtered::<&Fades, With<Trial>>().iter(app.world()).filter(|f| f.0 == fades).count();
+        let count = |app: &mut App, fades: bool| app.world_mut().query_filtered::<&Fades, With<Trial>>().iter(app.world()).filter(|f| f.now == fades).count();
         app.update();
         app.update();
         assert_eq!((count(&mut app, false), count(&mut app, true)), (3, 3));
@@ -1273,7 +1332,7 @@ mod tests {
         // The same place, seen from the larger square round it.
         let large = square.under(FAR).least();
         assert_eq!(name_of(large, Vec3::new(3.25, 5.0, 7.5) + (least - large).as_vec2().extend(0.0).xzy()), names[0]);
-        let one = |name| One { name, model: (0, 0), at: Transform::default(), roots: 0, level: 0, shapes: 0, fades: 0, parts: vec![], solid: None };
+        let one = |name| One { name, model: (0, 0), at: Transform::default(), roots: 0, level: 0, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None };
         let lot = Lot { square, how: How::Each };
         let beside = Lot { square: Square { wide: 32, x: -1, y: 1 }, how: How::Each };
         let made = Made { drawn: vec![], ones: names.map(one).into() };
@@ -1353,6 +1412,82 @@ mod tests {
         let (near, far) = way.off(Vec3::new(110.0, 0.0, 5.0));
         assert!(near < 21.0 && far > 109.0);
         assert!(shapes(near, far, reach.ends(7.0).map(|e| reach.further.at(e)), 0) & 1 != 0);
+    }
+
+    /// Note 160: trees went out and came back when the distances changed by themselves, when the rifle went up and when one
+    /// came out of a portal. Whatever happens, in every picture each tree has a shape where the eye is.
+    #[test]
+    fn no_tree_is_ever_without_a_shape() {
+        fn read<T: serde::de::DeserializeOwned>(name: &str) -> T {
+            let path = format!("{}/assets/areas/twinmoon_cove/{name}", env!("CARGO_MANIFEST_DIR"));
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        }
+        let (def, layout): (_, crate::area::Layout) = (read("area.json"), read("layout.json"));
+        let spawn = *layout.spawns.values().next().unwrap();
+        let area = CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() };
+        let (painted, meshes) = (Assets::<Painted>::default(), Assets::<Mesh>::default());
+        let part = || vec![(meshes.reserve_handle(), painted.reserve_handle())];
+        let model = |reach| Model { levels: [part(), part(), part(), vec![]], far: default(), solid: None, low: default(), tips: vec![], tops: vec![], wood: default(), reach, paint: default(), upright: true, bark: vec![], needles: false };
+        let mut growing = Growing::nothing(false);
+        growing.models = Arc::new(vec![vec![model(2.0), model(7.0), model(20.0)]]);
+        // A fan of them, as far as single trees go at the widest, and some as far as a scope brings near.
+        let mut ones = vec![];
+        for (n, off) in (1..60).map(|i| i as f32 * 2.3).chain((1..30).map(|i| 140.0 + i as f32 * 25.0)).enumerate() {
+            for side in -9..=9 {
+                let way = Quat::from_rotation_y(side as f32 * 0.035) * Vec3::NEG_Z;
+                let at = Transform::from_translation(way * off);
+                ones.push(One { name: IVec2::new(n as i32, side), model: (0, (n + side.unsigned_abs() as usize) % 3), at, roots: 0, level: usize::MAX, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None });
+            }
+        }
+        growing.lots.insert(Lot { square: Square { wide: 32, x: 0, y: 0 }, how: How::Each }, Made { drawn: vec![], ones });
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, bevy::state::app::StatesPlugin)).insert_state(AppState::Playing);
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(9)));
+        app.add_plugins((crate::world::soft::SoftPlugin, crate::world::through::ThroughPlugin));
+        app.insert_resource(Switches::with(&["trees_go_further", "fine_through_scope"])).init_resource::<crate::player::PlayerIntent>();
+        app.insert_resource(area).insert_resource(growing).init_resource::<Reach>().init_resource::<Way>().insert_resource(Further(2.5));
+        app.add_systems(Update, (read_again, look_ahead, step).chain());
+        let me = app.world_mut().spawn(Motion::standing_at(Vec3::ZERO)).id();
+
+        // How many trees at most changed their lines in one picture.
+        let most = std::cell::Cell::new(0);
+        let lines = |app: &App| app.world().resource::<Growing>().lots.values().flat_map(|m| &m.ones).map(|o| o.lines.0).collect::<Vec<_>>();
+        let look = |app: &mut App, pictures: usize, what: &str| {
+            for n in 0..pictures {
+                let had = lines(app);
+                app.update();
+                most.set(most.get().max(had.iter().zip(lines(app)).filter(|(a, b)| **a != *b).count()));
+                let at = app.world().get::<Motion>(me).unwrap().pos;
+                let world = app.world();
+                for one in world.resource::<Growing>().lots.values().flat_map(|m| &m.ones) {
+                    let off = one.at.translation.distance(at);
+                    let there = one.parts.iter().filter(|(_, part)| world.get::<bevy::camera::visibility::RenderLayers>(*part).is_none());
+                    let seen = there.filter(|(_, part)| world.get::<VisibilityRange>(*part).is_none_or(|r| r.start_margin.start <= off && off < r.end_margin.end)).count();
+                    assert!(seen > 0, "{what}, picture {n}: a tree {off:.0} m off has no shape; there are {:b}", one.shapes);
+                }
+            }
+        };
+        look(&mut app, 30, "standing");
+        for further in [2.0, 1.0, 2.5] {
+            most.set(0);
+            app.insert_resource(Further(further));
+            look(&mut app, 900, "details go another way");
+            // Only those a line is just passing, of 1691.
+            assert!((1..80).contains(&most.get()), "{} trees changed in one picture", most.get());
+        }
+        // However often, and wherever the lines were: few stretches, for the engine keeps each for good.
+        assert!(lines(&app).iter().all(|l| ((l.0 / LINE_STEP).round() * LINE_STEP - l.0).abs() < 1e-4));
+        app.world_mut().resource_mut::<crate::player::PlayerIntent>().zoom = 1.5;
+        look(&mut app, 20, "the rifle goes up");
+        for _ in 0..60 {
+            app.world_mut().resource_mut::<crate::player::PlayerIntent>().yaw += 0.006;
+            look(&mut app, 1, "turning behind the scope");
+        }
+        app.world_mut().resource_mut::<crate::player::PlayerIntent>().zoom = 1.0;
+        look(&mut app, 200, "the rifle goes down");
+        *app.world_mut().get_mut::<Motion>(me).unwrap() = Motion::standing_at(Vec3::new(4.0, 0.0, -70.0));
+        look(&mut app, 20, "out of a portal");
     }
 
     #[test]
