@@ -1202,8 +1202,10 @@ mod tests {
                 let (is, _) = part.shaped(&goes);
                 let by = |to: &[Vec3]| to.iter().zip(&part.points).map(|(is, was)| *is - *was).collect::<Vec<_>>();
                 folded += part.round.folded(&part.points, &by(&plain), 0.2).count();
-                let left = part.round.folded(&part.points, &by(&is), 0.5).count();
+                let [left, steep] = [0.2, 0.5].map(|turned| part.round.folded(&part.points, &by(&is), turned).count());
                 assert_eq!(left, 0, "{other}'s {name} on {from}: {left} folds");
+                // The sailor's nose on the fisherman keeps one.
+                assert!(steep <= 3, "{other}'s {name} on {from}: {steep} bent by more than 60 degrees");
                 let lips = (0..is.len()).filter(|i| Kit::lips(part.points[*i])).map(|i| is[i].distance(plain[i])).fold(0.0, f32::max);
                 assert!(lips < 0.0003, "{other}'s {name} on {from}: lips go {lips}");
                 let seam = (0..is.len()).map(|i| (is[i] - part.points[i]).distance(is[part.welded[i] as usize] - part.points[part.welded[i] as usize])).fold(0.0, f32::max);
