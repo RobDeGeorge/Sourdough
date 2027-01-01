@@ -875,6 +875,11 @@ impl Gait {
 }
 
 impl Gait {
+    /// How far the hips have given, and the head with them, because a foot stands lower than the leg is long.
+    pub fn sunk(&self) -> f32 {
+        self.sinks
+    }
+
     /// Arms that have something to do: the wrist goes there, and the elbow hangs where it can.
     fn reach(&self, m: &Moment, rest: &Places, out: &mut Pose, chest: Quat, bent: f32) {
         for arm in 0..2 {

@@ -189,6 +189,23 @@ impl Loose {
     }
 }
 
+/// How high the eyes of one's own body are as it is drawn, and how fast they go up. Down steps the camera comes after the feet and the body
+/// gives at the knees: what is in the hands goes with the body, or it would be in front of the face.
+#[derive(Resource, Default)]
+pub struct Head {
+    high: Option<f32>,
+    goes: f32,
+}
+
+impl Head {
+    pub fn goes_to(&mut self, high: f32, dt: f32) {
+        /// Further in one picture one has been put somewhere else.
+        const LEAPS: f32 = 1.0;
+        self.goes = self.high.filter(|was| dt > 1e-4 && (high - was).abs() < LEAPS).map_or(0.0, |was| ((high - was) / dt).clamp(-7.0, 7.0));
+        self.high = Some(high);
+    }
+}
+
 /// What is being carried.
 #[derive(Resource, Default)]
 pub struct Hands(pub Option<Entity>);
@@ -276,6 +293,7 @@ pub struct LoosePlugin;
 impl Plugin for LoosePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Hands>()
+            .init_resource::<Head>()
             .init_resource::<Way>()
             .init_resource::<Uses>()
             .add_systems(OnEnter(AppState::Building), |mut hands: ResMut<Hands>, mut way: ResMut<Way>| (hands.0, *way) = (None, Way::default()))
@@ -680,7 +698,7 @@ fn carry(
     intent: Res<PlayerIntent>,
     camera: Single<&Transform, With<PlayerCamera>>,
     player: Option<Single<(&MoveMode, &Motion)>>,
-    (outside, switches, way): (Option<Res<Outside>>, Option<Res<Switches>>, Option<Res<Way>>),
+    (outside, switches, way, head): (Option<Res<Outside>>, Option<Res<Switches>>, Option<Res<Way>>, Res<Head>),
     mut things: Query<(&Mass, &Loose, Option<&Grasp>, Forces)>,
     mut went: Local<Option<Vec3>>,
 ) {
@@ -692,10 +710,11 @@ fn carry(
     let on = |what: &str| switches.as_ref().is_some_and(|s| s.on(what));
     let seen = outside.is_some_and(|o| o.off > 0.0) && on("arms_lift");
     let middle = forces.position() + forces.rotation() * thing.centre;
-    // In the hands it goes along with whoever carries it, also down a drop. Only drawn after them it trailed by a hand's breadth at a walk
+    // In the hands it goes along with whoever carries it, also down a drop: along as they walk, up and down as their head is drawn, and
+    // not from the camera, which stands where it stood a picture ago. Only drawn after them it trailed by a hand's breadth at a walk
     // and by two at a run: one ran into it, and it tipped and rode up to the face.
     let along = player.filter(|p| seen && on("carries_low") && *p.0 == MoveMode::Walk).map(|p| p.1);
-    let eyes = along.map_or(camera.translation, |m| carried_from(camera.translation, m));
+    let eyes = along.map_or(camera.translation, |m| Vec3::new(m.pos.x, head.high.unwrap_or(camera.translation.y), m.pos.z));
     let target = eyes
         + match seen {
             true => {
@@ -706,7 +725,7 @@ fn carry(
         };
     let firm = (260.0 / mass.0).clamp(5.0, 14.0);
     let put = way.and_then(|w| w.put);
-    let goes = along.filter(|_| put.is_none()).map(|m| m.vel);
+    let goes = along.filter(|_| put.is_none()).map(|m| m.vel.with_y(head.goes));
     let want = match put {
         Some((to, _)) => ((to - middle) * firm).clamp_length_max(GENTLY),
         None => ((target - middle) * firm).clamp_length_max(9.0) + goes.unwrap_or_default(),
@@ -727,13 +746,6 @@ fn carry(
 
 /// More than this in one step, in metres a second, is no step and no landing, but a portal.
 const JOLTS: f32 = 12.0;
-
-/// The eyes as they are now: the camera stands where it was drawn last, and behind by that much one would run into what one carries.
-/// Falling it stands too high, and then the height is that of whoever stands upright at most.
-fn carried_from(camera: Vec3, motion: &Motion) -> Vec3 {
-    let most = motion.feet().y + crate::player::EYE_HEIGHT;
-    Vec3::new(motion.pos.x, if motion.ground.is_none() { camera.y.min(most) } else { camera.y }, motion.pos.z)
-}
 
 /// The turn that puts it upright again, the shortest way, in radians about its axis: the more it has tipped over the more, also past a
 /// right angle, where it would else come back ever more slowly.
@@ -1134,7 +1146,7 @@ mod tests {
         let mut app = world([]);
         let mut outside = Outside::default();
         outside.off = 2.0;
-        app.init_resource::<Hands>().init_resource::<PlayerIntent>().insert_resource(outside).insert_resource(Switches::with(&["carries_low", "arms_lift"]));
+        app.init_resource::<Hands>().init_resource::<Head>().init_resource::<PlayerIntent>().insert_resource(outside).insert_resource(Switches::with(&["carries_low", "arms_lift"]));
         let half = Vec3::new(0.3, 0.1, 0.2);
         let thing = app.world_mut().spawn((Transform::default(), Visibility::default())).id();
         let part = app.world_mut().spawn((Transform::default(), ChildOf(thing))).id();
@@ -1183,7 +1195,8 @@ mod tests {
         assert!(app.world().get::<CollisionLayers>(me).unwrap().interacts_with(held), "switched off it is as it was");
     }
 
-    /// At a run, stopping, and down a drop it stays where the hands are, and the camera is a picture behind.
+    /// At a run, stopping, down a drop and down steps it stays where the hands are. The feet are on the next step at once, and the camera
+    /// comes after them: what counts is the head as it is drawn.
     #[test]
     fn what_one_carries_goes_along() {
         let (mut app, thing, me) = carried();
@@ -1194,29 +1207,32 @@ mod tests {
         let eye = Vec3::Y * (crate::player::EYE_HEIGHT - HALF_HEIGHT);
         put(&mut app, thing, start + eye + place);
         app.add_systems(FixedUpdate, (carry, past_oneself));
-        let (mut worst, mut pos) = (0.0_f32, start);
-        for tick in 0..150 {
+        let (mut pos, mut lag) = (start, 0.0_f32);
+        for tick in 0..210 {
             let vel = match tick {
-                0..30 => Vec3::ZERO,
                 30..70 => Vec3::NEG_Z * 5.5,
-                70..90 => Vec3::ZERO,
-                90..120 => Vec3::new(0.0, (tick - 90) as f32 * -0.33, -3.0),
+                90..120 => Vec3::new(0.0, (tick - 90) as f32 * -0.2, -3.0),
+                150..180 => Vec3::NEG_Z * 5.5,
                 _ => Vec3::ZERO,
             };
-            let behind = pos;
             pos += vel / 60.0;
+            if [155, 160, 165].contains(&tick) {
+                (pos.y, lag) = (pos.y - 0.25, lag + 0.25);
+            }
+            lag *= (-14.0_f32 / 60.0).exp();
+            let camera = pos + eye + Vec3::Y * lag;
+            let head = camera - Vec3::Y * lag.min(0.24);
             let mut motion = app.world_mut().get_mut::<Motion>(me).unwrap();
             (motion.pos, motion.vel, motion.ground) = (pos, vel, (!(90..120).contains(&tick)).then_some(Vec3::Y));
             app.world_mut().get_mut::<Transform>(me).unwrap().translation = pos;
-            app.world_mut().query_filtered::<&mut Transform, With<PlayerCamera>>().single_mut(app.world_mut()).unwrap().translation = behind + eye;
+            app.world_mut().query_filtered::<&mut Transform, With<PlayerCamera>>().single_mut(app.world_mut()).unwrap().translation = camera;
+            app.world_mut().resource_mut::<Head>().goes_to(head.y, 1.0 / 60.0);
             app.update();
-            let off = app.world().get::<Position>(thing).unwrap().0 - (pos + eye + place);
-            worst = worst.max(off.length());
-            assert!(off.length() < 0.15, "in step {tick} it is {off} from the hands");
+            let off = app.world().get::<Position>(thing).unwrap().0 - (head + place);
+            assert!(off.with_y(0.0).length() < 0.12 && off.y.abs() < 0.16, "in step {tick} it is {off} from the hands");
             let turn = app.world().get::<Rotation>(thing).unwrap().0;
             assert!(righted(turn).length() < 0.2, "in step {tick} it has tipped by {}", righted(turn).length());
         }
-        println!("at most {worst} m from the hands");
     }
 
     /// Let go beside oneself, inside one's own solid body, it falls and is not flung.
