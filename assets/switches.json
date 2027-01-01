@@ -1,4 +1,7 @@
 {
+  "kept_texts": { "on": true, "reload": true, "what": "the finished texts of the graphics card's programs stay in ~/.cache/mindtide/shaders, so that the next start is shorter; off: they are put together anew at every start; read when the game starts" },
+  "open_sea": { "on": true, "what": "sea animals remember for two to four seconds where nothing solid lies under them; off: they ask the physics anew each time, which costs up to 3 ms in one picture" },
+  "dry_land": { "on": true, "what": "where the land stands well above the water its own numbers say so, and the rings on the water need not feel for it; off: a ray for each of some hundred cells at each step, about 1 ms of a walk" },
   "telemetry": { "on": true, "reload": true, "what": "what every picture cost and why one came late, in ~/.local/state/mindtide/runs; read when the game starts" },
   "runs_to_kora": { "on": false, "reload": true, "what": "the files of telemetry go to our own server at home when the game is left, and what is left over at the next start; numbers and places only, and nowhere else" },
   "dev_page": {"on": true, "what": "the page dev in the menu, and F1: layers, time, weather, places, switches"},
