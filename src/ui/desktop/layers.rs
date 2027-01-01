@@ -40,6 +40,7 @@ const FADES: f32 = 0.05;
 const LIES: f32 = 0.005;
 const SINKS: [f32; 2] = [0.002, 0.018];
 const WAIST: [f32; 2] = [0.001, 0.008];
+const VEST: [f32; 2] = [0.0, 0.005];
 const BOX: f32 = 0.03;
 /// What is covered is left out from so far behind the hem on, measured along the cloth.
 const GONE: f32 = 0.045;
@@ -166,9 +167,10 @@ fn from_cover(layer: &Layer, one: &[usize], covered: &[bool]) -> (Vec<f32>, Vec<
 }
 
 /// Has everything that is covered go with what covers it, and what one sees beside a hem go with that hem, less and less. Hands
-/// back how much deeper each point of a covered piece should lie: where it was made touching what is over it, or outside of it.
-pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<f32>> {
-    let mut deeper: HashMap<&'static str, Vec<f32>> = HashMap::new();
+/// back how much deeper each point of a covered piece should lie: where it was made touching what is over it, or outside of it. And
+/// how much of that the arms heed: a shirt that gives way at the edge of its waistcoat makes nobody thinner for them.
+pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<[f32; 2]>> {
+    let mut deeper: HashMap<&'static str, Vec<[f32; 2]>> = HashMap::new();
     for (inner, outer) in UNDER {
         let Some(at) = all.iter().position(|l| l.name == inner) else { continue };
         let (index, weight) = {
@@ -182,17 +184,24 @@ pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<f32>> {
             let covered: Vec<bool> = one.iter().map(|i| hits[*i].is_some()).collect();
             let hidden = from_hem(layer, &one, &covered, SINKS[1]);
             let (seen, beside) = from_cover(layer, &one, &covered);
-            let deep = deeper.entry(inner).or_insert_with(|| vec![0.0; one.len()]);
+            let deep = deeper.entry(inner).or_insert_with(|| vec![[0.0; 2]; one.len()]);
             let (mut index, mut weight) = (layer.index.clone(), layer.weight.clone());
-            // Trousers were made wider than the hem that hangs over them, and stood out through it even on whoever only stands: they
-            // give way further, and nearer to the hem.
-            let (sinks, most_deep) = if inner.starts_with("Bottom") && outer == TOPS { (WAIST, 0.020) } else { (SINKS, 0.012) };
+            // Trousers were made wider than the hem that hangs over them, and stood out through it even on whoever only stands; a shirt
+            // stood out at the edges of its waistcoat. They give way further, and nearer to the edge.
+            let (sinks, most_deep) = match inner {
+                "Top_Shirt_Under" => (VEST, 0.020),
+                _ if inner.starts_with("Bottom") && outer == TOPS => (WAIST, 0.020),
+                _ => (SINKS, 0.012),
+            };
             for i in 0..one.len() {
                 // Whose pull it takes, and how much of it.
-                let (from, t) = if covered[i] { (one[i], 1.0) } else { (beside[i], 1.0 - smooth(0.0, if collar(layer, i) { 0.01 } else { FADES }, seen[i])) };
+                let (from, t) = if covered[i] { (one[i], 1.0) } else { (beside[i], 1.0 - smooth(0.0, if collar(layer, i) { 0.004 } else { FADES }, seen[i])) };
                 let Some((hit, gap)) = hits.get(from).copied().flatten().filter(|_| t > 0.0) else { continue };
                 if covered[i] {
-                    deep[i] = deep[i].max((LIES - gap).clamp(0.0, most_deep) * smooth(sinks[0], sinks[1], hidden[i]));
+                    let by = |sinks: [f32; 2], most: f32| (LIES - gap).clamp(0.0, most) * smooth(sinks[0], sinks[1], hidden[i]);
+                    let gives = by(sinks, most_deep);
+                    let heeded = if inner == "Top_Shirt_Under" { by(SINKS, 0.012) } else { gives };
+                    deep[i] = [deep[i][0].max(gives), deep[i][1].max(heeded)];
                 }
                 let mut pull = over.pull(hit).map(|w| w * t);
                 for k in 0..4 {
@@ -276,7 +285,7 @@ mod tests {
         assert_eq!((pull(14, 2), pull(20, 7)), (1.0, 1.0), "it goes with the jersey");
         assert!((0..70).all(|i| all[0].index[i] == was[i] && all[0].weight[i][0] == 1.0), "what one sees is as it was");
         // It lies 6 mm under the jersey already.
-        assert!(deeper["Bottom_Work_Under"].iter().all(|d| *d == 0.0));
+        assert!(deeper["Bottom_Work_Under"].iter().all(|d| *d == [0.0; 2]));
         assert!(all[0].weight.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-4));
     }
 
@@ -285,8 +294,18 @@ mod tests {
         // Trousers 8 mm outside of the jersey that ends at 0.
         let mut all = [strip("Bottom_Work_Under", -20, 30, 0.0, |_| 2), strip("Top_Gansey", 0, 30, -0.008, |_| 2)];
         let deeper = follow(&mut all);
-        let deep = |x: i32| deeper["Bottom_Work_Under"][((x + 20) * 5 + 2) as usize];
+        let deep = |x: i32| deeper["Bottom_Work_Under"][((x + 20) * 5 + 2) as usize][0];
         assert!((2..30).all(|x| (deep(x) - 0.013).abs() < 1e-4), "{:?}", (0..8).map(deep).collect::<Vec<_>>());
         assert!((-20..-1).all(|x| deep(x) == 0.0), "what one sees is as it was");
+    }
+
+    #[test]
+    fn a_shirt_gives_way_to_its_waistcoat_and_the_arms_do_not_heed_it() {
+        // A shirt 12 mm outside of the waistcoat that ends at 0.
+        let mut all = [strip("Top_Shirt_Under", -20, 30, 0.0, |_| 2), strip("Top_Waistcoat", 0, 30, -0.012, |_| 2)];
+        let deeper = follow(&mut all);
+        let [gives, heeded] = [0, 1].map(|k| (2..30).map(|x: i32| deeper["Top_Shirt_Under"][((x + 20) * 5 + 2) as usize][k]).collect::<Vec<_>>());
+        assert!(gives.iter().all(|d| (d - 0.017).abs() < 1e-4), "{gives:?}");
+        assert!(heeded.iter().all(|d| *d <= 0.0121) && heeded[5] > 0.011, "{heeded:?}");
     }
 }
