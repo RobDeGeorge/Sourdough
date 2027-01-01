@@ -17,8 +17,9 @@ impl Page for Movement {
     const GROUP: &'static str = "moves";
     const SWITCH: &'static str = "movement_page";
 
-    fn sane(self) -> Self {
-        Self { tries: self.tries.sane(), ..self }
+    fn sane(mut self) -> Self {
+        self.tries = self.tries.sane();
+        self
     }
 
     fn as_it_came(&self) -> bool {

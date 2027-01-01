@@ -95,7 +95,7 @@ fn tool<P: Page>(line: &'static Line, says: Says<P>, more: Says<P>) -> Tool {
 }
 
 /// Every part with its headline, which puts the whole part back, and its lines.
-pub(super) fn parts<P: Page, I: Iterator<Item = &'static Line>>(names: &'static [&'static str], all: fn() -> I, says: Says<P>, more: Says<P>) -> Vec<Tool> {
+pub(super) fn parts<P: Page, I: Iterator<Item = &'static Line> + 'static>(names: &'static [&'static str], all: fn() -> I, says: Says<P>, more: Says<P>) -> Vec<Tool> {
     let mut lines = Vec::new();
     for (part, name) in names.iter().enumerate() {
         let of = move || all().filter(move |l| l.part == part);

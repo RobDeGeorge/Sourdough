@@ -222,7 +222,8 @@ mod tests {
             }
             m.put(l.name, 1e9, 0.0);
             assert_eq!(m.get(l.name), most);
-            m.put(l.name, m.as_built(l.name), 0.0);
+            let usual = m.as_built(l.name);
+            m.put(l.name, usual, 0.0);
         }
         assert!(m.moved.is_empty() && m.now() == MovesRecipe::default());
         m.put("no such thing", 1.0, 0.0);
