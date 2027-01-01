@@ -1,2 +1,3 @@
 How people walk and run is averaged from recordings of real people by the Open Motion Project, ACCAD, The Ohio State University (accad.osu.edu), CC BY 3.0, creativecommons.org/licenses/by/3.0. Changed: 71 strides of three people, averaged into one table.
+How the body moves, seen from outside, is played from recordings of one person by the same Open Motion Project, CC BY 3.0. Changed: 60 takes put on our bones, cut, mirrored, stretched and joined.
 The sailor's new head began as a shape of GNM Head 4.0 by Google (huggingface.co/google/gnm-v4), Apache License 2.0, apache.org/licenses/LICENSE-2.0. Changed: shaped anew, fitted to our bones, with skin, eyes and hair of our own.

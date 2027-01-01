@@ -2166,7 +2166,7 @@ LOOSE = {
     "stool": (1, "Prop_stool_house", 3.92, 4.97, 0, 8, 420), "kettle": (1, "House_kettle", .80, 2.50, .861, -60, 900),
     "log_a": (2, "stick_house_a", .95, 5.60, .032, 85, 520), "log_b": (2, "stick_house_b", 1.11, 5.60, .032, 95, 520), "mug_mara": (2, "House_mug_mara", 2.44, 8.28, .562, 30, 1400),
     "mug_friend": (2, "House_mug_visitor", 4.45, 2.35, .762, 0, 1400), "teapot": (2, "House_teapot", 4.18, 2.62, .762, -25, 1300), "bucket": (2, "Prop_bucket_house", 1.24, .62, 0, 0, 260),
-    "book_loose": (3, "House_book_settle", 3.86, 5.62, .50, 20, 600), "mara_book": (3, "House_book_mara", 9.92, 5.40, .50, 15, 600),
+    "book_loose": (3, "House_book_settle", 3.86, 5.62, .505, 20, 600), "mara_book": (3, "House_book_mara", 9.92, 5.40, .50, 15, 600),
     "visitor_flask": (3, "House_flask", 11.52, 3.02, .55, 80, 1500), "visitor_jar": (3, "House_jar", 9.82, 3.67, .562, 0, 1700),
 }
 # Where one can sit: the piece, then x, y, height in its frame, and how wide.
@@ -2182,6 +2182,26 @@ LAMPS = [
     ("house_bath", 9.40, 3.58, 1.50, (1.0, .70, .32), 26, .2),
 ]
 SHARES = {}  # a lamp stands on a piece that comes in a later pass
+
+
+# A shell round back and ends would fill the seat between them, and whatever lies there was pushed out of it.
+AS_DRAWN = ("House_settle_back",)
+# Solid as high as the cushion on it, in the piece's own frame.
+PADDED = {"House_settle": .50}
+
+
+def padded(o, high):
+    """A plain box round a piece, up to `high`: what it is solid as. The file keeps it for that alone."""
+    name = "Plain_" + o.name.removeprefix("House_").capitalize()
+    if name in bpy.data.meshes:
+        bpy.data.meshes.remove(bpy.data.meshes[name])
+    at = [[f(c[i] for c in o.bound_box) for f in (min, max)] for i in range(3)]
+    at[2][1] = high
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([(at[0][i], at[1][j], at[2][k]) for i in (0, 1) for j in (0, 1) for k in (0, 1)], [],
+                   [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)])
+    me.use_fake_user = True
+    return name
 
 
 def spot(x, y, z, turn):
@@ -2234,7 +2254,9 @@ def main():
         for which, q in {"": k, **parts}.items():
             if q.faces:
                 label = "House_" + name.strip("_") + ("_" + which if which else "")
-                made.append(put(label, q.build(label), at, world, solid=solid or "none"))
+                made.append(put(label, q.build(label), at, world, solid="mesh" if label in AS_DRAWN else solid or "none"))
+                if label in PADDED:
+                    made[-1]["solid_as"] = padded(made[-1], PADDED[label])
                 total += q.count()
         count[name] = total
     for name, (when, label, x, y, z, turn, density) in LOOSE.items():
