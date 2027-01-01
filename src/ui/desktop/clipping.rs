@@ -496,6 +496,44 @@ fn nothing_new_comes_through_the_clothes() {
     assert!(worse.is_empty(), "more comes through the clothes than before:\n{}\n\n{table}\nJSON {}", worse.iter().take(40).cloned().collect::<Vec<_>>().join("; "), serde_json::to_string(&now).unwrap());
 }
 
+/// A neck that lies 6 mm inside every collar stays in it, however one bends: with a stiff neck the collar stood open behind.
+#[test]
+fn the_neck_stays_in_the_collar() {
+    use crate::world::gait::NECK;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let kit = Kit::read(&std::fs::read(root.join("assets/things/people/kit.folk")).unwrap()).unwrap();
+    let wardrobe = wardrobe();
+    let mut said = vec![];
+    for who in people() {
+        for top in ["gansey", "oilskin", "shirt", "waistcoat"] {
+            let mut who = who.clone();
+            (who.top.is, who.legs.is, who.feet.is) = (top.into(), "work_trousers".into(), "laced_boots".into());
+            let (cloth, rest, eyes, _, lap) = dressed(&kit, &wardrobe, &who);
+            for outer in cloth.iter().filter(|c| c.name.starts_with("Top")) {
+                // The outside of the collar: what hangs on the neck and looks away from it.
+                let of: Vec<usize> = (0..outer.points.len())
+                    .filter(|i| (0..4).any(|k| outer.index[*i][k] == NECK as u16 && outer.weight[*i][k] > 0.3))
+                    .filter(|i| outer.normals[*i].dot((outer.points[*i] - rest[NECK]).with_y(0.0).normalize()) > 0.7)
+                    .collect();
+                let points: Vec<Vec3> = of.iter().map(|i| outer.points[*i] - outer.normals[*i] * 0.006).collect();
+                let (index, weight): (Vec<_>, Vec<_>) = points.iter().map(|p| super::neck(*p, &rest)).unzip();
+                let skin = Cloth { name: "neck", normals: of.iter().map(|i| outer.normals[*i]).collect(), index, weight, points, tris: vec![], area: vec![0.0; of.len()] };
+                for (way, poses) in ways(&rest, eyes, lap) {
+                    for (pose, _) in poses {
+                        let ((over, ways_out), (under, _)) = (outer.bent(&pose, &rest), skin.bent(&pose, &rest));
+                        let least = of.iter().zip(&under).map(|(i, p)| ((over[*i] - *p).dot(ways_out[*i]) * 1000.0, outer.points[*i])).min_by(|a, b| a.0.total_cmp(&b.0));
+                        if let Some((least, at)) = least && least < 0.5 {
+                            said.push((least, format!("{} {} {way}: {least:.1} mm at {at:.2}", who.name, outer.name)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    said.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(said.is_empty(), "{} times the neck comes out of the collar: {:?}", said.len(), said.iter().take(12).map(|s| &s.1).collect::<Vec<_>>());
+}
+
 /// The counting itself: a ball in a bigger one, pushed out of it on one side.
 #[test]
 fn a_ball_that_leaves_another_is_seen() {

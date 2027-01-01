@@ -21,6 +21,7 @@ use crate::world::bones::WHOSE;
 use crate::world::clearance::Bulk;
 use crate::world::islanders::{Folk, Lacks};
 use crate::world::body::{self, BONES, Figure, HEAD, Places};
+use crate::world::gait::{CHEST, NECK, smooth};
 
 /// How far ahead of the neck the eyes are: `kit.rs`.
 const FRONT: f32 = 0.0776;
@@ -278,11 +279,16 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
                     *p = (Vec3::from(*p) - Vec3::from(n) * *by).to_array();
                 }
             }
+            let places: Vec<Vec3> = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.iter().map(|p| Vec3::from(*p) * size).collect();
             let (index, weight) = if head {
-                let n = mesh.count_vertices();
-                (VertexAttributeValues::Uint16x4(vec![[HEAD as u16, 0, 0, 0]; n]), VertexAttributeValues::Float32x4(vec![[1.0, 0.0, 0.0, 0.0]; n]))
+                let (index, weight) = if piece.called == "Head" { places.iter().map(|p| neck(*p, &joints)).unzip() } else { places.iter().map(|_| ([HEAD as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])).unzip() };
+                (VertexAttributeValues::Uint16x4(index), VertexAttributeValues::Float32x4(weight))
             } else {
-                (bound.0?, bound.1?)
+                let mut bound = (bound.0?, bound.1?);
+                if let (VertexAttributeValues::Uint16x4(index), VertexAttributeValues::Float32x4(weight)) = (&mut bound.0, &mut bound.1) {
+                    places.iter().zip(index).zip(weight).for_each(|((p, i), w)| collar(*p, &joints, i, w));
+                }
+                bound
             };
             mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, index);
             mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, weight);
@@ -317,6 +323,35 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
     let open = |arm: usize| pieces.iter().find(|p| p.hand.is_some_and(|h| h.0 == arm && h.1 & body::OPEN != 0)).and_then(|p| p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()).unwrap_or(&[]);
     let bulk = Bulk::of(worn, [open(0), open(1)], &joints);
     Some(Made { figure: Figure { head: super::folk::before(&who.from).into(), pieces, joints, bulk, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size), hand }, pictures })
+}
+
+/// How much of the neck's skin at this place goes with the neck at all and not with the chest, and how much of that with the head.
+/// Chest, neck and head all turn about the lower end of the neck. What lies ahead of the throat is the jaw, and goes with the head.
+fn bends(p: Vec3, joints: &Places) -> (f32, f32) {
+    let long = joints[HEAD].y - joints[NECK].y;
+    let up = (p.y - joints[NECK].y) / long + ((joints[HEAD].z - p.z) / long - 0.7).max(0.0);
+    (smooth(0.09, 0.55, up), smooth(0.60, 1.05, up))
+}
+
+/// What the skin of head and neck hangs on: were it stiff down to the shoulders, it would come out of the collar behind as soon as somebody bends.
+fn neck(p: Vec3, joints: &Places) -> ([u16; 4], [f32; 4]) {
+    let (off, head) = bends(p, joints);
+    ([HEAD as u16, NECK as u16, CHEST as u16, 0], [off * head, off * (1.0 - head), 1.0 - off, 0.0])
+}
+
+/// What of a collar hangs on the neck goes with the head by as much as the skin in it.
+fn collar(p: Vec3, joints: &Places, index: &mut [u16; 4], weight: &mut [f32; 4]) {
+    let Some(at) = (0..4).find(|k| index[*k] == NECK as u16 && weight[*k] > 0.0) else { return };
+    let to = weight[at] * bends(p, joints).1;
+    if to <= 0.0 {
+        return;
+    }
+    let into = (0..4).find(|k| index[*k] == HEAD as u16 && weight[*k] > 0.0).or_else(|| (0..4).filter(|k| *k != at).min_by(|a, b| weight[*a].total_cmp(&weight[*b]))).unwrap();
+    weight[at] -= to;
+    weight[into] = to + if index[into] == HEAD as u16 { weight[into] } else { 0.0 };
+    index[into] = HEAD as u16;
+    let sum: f32 = weight.iter().sum();
+    weight.iter_mut().for_each(|w| *w /= sum);
 }
 
 /// The places at the open edges of a piece: a line between two corners that belongs to one triangle only.
