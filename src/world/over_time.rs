@@ -147,12 +147,14 @@ fn choose(
 }
 
 /// The pictures before are worth nothing once the eye is somewhere else at a stroke.
-fn forget(mut cameras: Query<(&Transform, Option<&mut Upscaling>, Option<&mut TemporalAntiAliasing>), With<PlayerCamera>>, mut shifts: MessageReader<Shifted>, mut last: Local<Option<(Vec3, Quat)>>) {
+fn forget(mut cameras: Query<(&Transform, &Camera, Option<&mut Upscaling>, Option<&mut TemporalAntiAliasing>), With<PlayerCamera>>, mut shifts: MessageReader<Shifted>, mut last: Local<Option<(Vec3, Quat)>>, mut saw: Local<bool>) {
     let moved = shifts.read().count() > 0;
-    for (at, amd, own) in &mut cameras {
+    for (at, camera, amd, own) in &mut cameras {
+        // Its eye was shut: grass and clouds have moved on.
+        let woke = camera.is_active && !std::mem::replace(&mut *saw, camera.is_active);
         let here = (at.translation, at.rotation);
         let cut = last.replace(here).is_some_and(|(p, r)| p.distance(here.0) > 8.0 || r.angle_between(here.1) > 1.0);
-        if cut || moved {
+        if cut || moved || woke {
             if let Some(mut amd) = amd {
                 amd.reset = true;
             }
