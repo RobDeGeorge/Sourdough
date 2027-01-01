@@ -32,6 +32,7 @@ pub enum Page {
 impl Page {
     /// By the name on its tab.
     pub fn named(name: &str) -> Option<Self> {
+        let name = name.split(':').next().unwrap_or_default();
         PAGES.iter().find(|p| p.1 == name).map(|p| p.0)
     }
 }
