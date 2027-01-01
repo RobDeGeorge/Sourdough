@@ -24,7 +24,7 @@ use super::loose::{Hands, Loose};
 use super::painted::Painted;
 use super::sky::SkyMaterial;
 use super::water::{OceanMaterial, Sea};
-use crate::area::{CurrentArea, LAMP_SIDE, LAMPS_WIDE};
+use crate::area::{CurrentArea, FARTHEST, LAMP_SIDE, by_fours, has_square, lay_square};
 use crate::messages::ToUi;
 use crate::player::{Player, PlayerCamera};
 use crate::state::{AppState, Ease};
@@ -231,8 +231,6 @@ fn follow(
 
 /// Directions tried in a frame: a whole look round takes 48 frames.
 const FEELS: usize = 192;
-/// Metres that a full 16 bits of the map stand for: `FARTHEST` in reach.py.
-const FARTHEST: f32 = 40.0;
 /// Seconds between looks round while it stands still, in case things moved.
 const LOOKS_EVERY: f32 = 8.0;
 /// It still knows its surroundings this far from where it last looked.
@@ -302,25 +300,13 @@ fn feel_around(
             continue;
         }
         me.knows = Some(wick);
-        let (across, down) = (slot % LAMPS_WIDE * LAMP_SIDE, slot / LAMPS_WIDE * LAMP_SIDE);
-        let line = |y: usize| {
-            let start = ((down + y) * LAMP_SIDE * LAMPS_WIDE + across) * 2;
-            start..start + LAMP_SIDE * 2
-        };
-        let rows = || found.chunks_exact(LAMP_SIDE * 2).enumerate();
-        let same = images
-            .get(&area.lamp_map)
-            .and_then(|map| map.data.as_ref())
-            .is_some_and(|dots| rows().all(|(y, row)| dots.get(line(y)) == Some(row)));
+        let square = by_fours(&found);
+        let same = images.get(&area.lamp_map).and_then(|map| map.data.as_ref()).is_some_and(|dots| has_square(dots, slot, &square));
         if !same
             && let Some(mut map) = images.get_mut(&area.lamp_map)
             && let Some(dots) = map.data.as_mut()
         {
-            for (y, row) in rows() {
-                if let Some(place) = dots.get_mut(line(y)) {
-                    place.copy_from_slice(row);
-                }
-            }
+            lay_square(dots, slot, &square);
         }
     }
 }
