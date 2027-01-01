@@ -498,11 +498,13 @@ fn nothing_new_comes_through_the_clothes() {
         .iter()
         .filter(|(k, v)| known.get(*k).is_none_or(|was| v[0] > was[0] * 1.05 + GIVES[0] || v[0] > GIVES[0] && v[1] > was[1] * 1.05 + GIVES[1]))
         .map(|(k, v)| {
-            let on = worst.iter().find(|((what, way), _)| *k == format!("{what} | {way}")).map_or(default(), |(_, f)| format!("{}, {} points, deepest at the {} {:.2}", f.whose, f.points, f.at, f.spot));
-            format!("{k}: {:.1} cm2 and {:.1} mm, was {:?}; on {on}", v[0], v[1], known.get(k))
+            let on = worst.iter().find(|((what, way), _)| *k == format!("{what} | {way}")).map_or(default(), |(_, f)| format!("{} {} {:.2}", f.whose, f.at, f.spot.y));
+            // Short, for all of them have to fit on one line: GitHub shows only the beginning.
+            let short = ["Bottom_", "Top_", "_Under", "through "].iter().fold(k.clone(), |k, cut| k.replace(cut, ""));
+            format!("{short} {:.1}/{:.1} was {:?} {on}", v[0], v[1], known.get(k).copied().unwrap_or_default())
         })
         .collect();
-    assert!(worse.is_empty(), "more comes through the clothes than before:\n{}\n\n{table}\nJSON {}", worse.iter().take(40).cloned().collect::<Vec<_>>().join("; "), serde_json::to_string(&now).unwrap());
+    assert!(worse.is_empty(), "more comes through the clothes than before, {} rows: {}\n\n{table}\nJSON {}", worse.len(), worse.iter().take(40).cloned().collect::<Vec<_>>().join("; "), serde_json::to_string(&now).unwrap());
 }
 
 /// A neck that lies 6 mm inside every collar stays in it, however one bends: with a stiff neck the collar stood open behind.
