@@ -647,9 +647,6 @@
   "House_settle": {
    "shape": "hull"
   },
-  "House_settle_back": {
-   "shape": "hull"
-  },
   "House_mara_chair": {
    "shape": "hull"
   },
@@ -13554,6 +13551,34 @@
      [95, 86, 88]
     ]
    }
+  ],
+  "Plain_Settle": [
+   {
+    "points": [
+     [-0.7609, 0.019, 0.2681],
+     [-0.7609, 0.5, 0.2681],
+     [-0.7609, 0.019, -0.2725],
+     [-0.7609, 0.5, -0.2725],
+     [0.7611, 0.019, 0.2681],
+     [0.7611, 0.5, 0.2681],
+     [0.7611, 0.019, -0.2725],
+     [0.7611, 0.5, -0.2725]
+    ],
+    "faces": [
+     [0, 1, 3],
+     [0, 3, 2],
+     [4, 6, 7],
+     [4, 7, 5],
+     [0, 4, 5],
+     [0, 5, 1],
+     [2, 3, 7],
+     [2, 7, 6],
+     [0, 2, 6],
+     [0, 6, 4],
+     [1, 5, 7],
+     [1, 7, 3]
+    ]
+   }
   ]
  },
  "solid_as": {
@@ -13565,7 +13590,8 @@
   "Prop_crate2_1": "Plain_Crate_2",
   "Prop_crate3_2": "Plain_Crate_3",
   "Prop_crate1_7": "Plain_Crate_1",
-  "Prop_crate2_10": "Plain_Crate_2"
+  "Prop_crate2_10": "Plain_Crate_2",
+  "House_settle": "Plain_Settle"
  },
  "hangs": [
   "Dock_Lantern_1",
