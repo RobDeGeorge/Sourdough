@@ -176,9 +176,10 @@ const CELLAR_EDGE: f32 = 0.26;
 
 /// Firelight as an eye sees it on a face. A flame gives more than twice as much red as green, skin gives back twice as much again, and so
 /// a face by the hearth came out crimson beside a wall that was plain warm. An eye gets used to a fire; what is no redder than a lantern stays.
+/// It goes to amber of the same brightness, as the walls are, and not to gray: gray light on skin is red again.
 @if(SKIN || HAIR)
 fn on_people(c: vec3<f32>) -> vec3<f32> {
-    return mix(c, vec3<f32>(dot(c, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.38 * smoothstep(1.65, 2.2, c.r / max(c.g, 0.0001)));
+    return mix(c, vec3<f32>(1.16, 1.02, 0.54) * dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.92 * smoothstep(1.65, 2.2, c.r / max(c.g, 0.0001)));
 }
 
 // The skin of this pixel, for sun and lamps alike, and which way it faces without its pores (skin.wesl).
@@ -2808,10 +2809,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         } else if indoors >= 0 {
             // `open` is how much of a window this sees; the rest is what the
             // walls hand on, a little more of it upwards from the floor.
-            let light = air.room_light[indoors];
+            var light = air.room_light[indoors];
+            @if(SKIN || HAIR) { light = vec4<f32>(on_people(light.rgb), light.a); }
             fill = sky_light(vec3<f32>(0.0, 0.2, 0.0)) * open + light.rgb * (0.92 - 0.14 * pbr.N.y) * mix(select(0.55, 0.78, indoors == 5), 1.0, min(open.x * 3.0, 1.0)) * left;
             // A face has the lit walls of the room all round it, and is not one of them.
-            @if(SKIN || HAIR) { fill += on_people(light.rgb) * 0.45 * left; }
+            @if(SKIN || HAIR) { fill += light.rgb * 0.45 * left; }
             open = vec3<f32>(1.0);
         } else {
             fill = sky_light(pbr.N) + window_light(p, pbr.N);
