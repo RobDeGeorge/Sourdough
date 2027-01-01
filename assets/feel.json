@@ -52,6 +52,9 @@
   "skimmer.grip": {"now": 1.7, "least": 0.3, "most": 8, "step": 0.1, "what": "How soon a slide ends with gas on: less slides further."},
   "skimmer.catches": {"now": 3.6, "least": 0.5, "most": 12, "step": 0.1, "what": "The same off the gas."},
   "skimmer.lean": {"now": 0.6, "least": 0, "most": 1, "step": 0.05, "what": "How far she leans into a fast curve."},
+  "neck.head": {"now": 75, "least": 45, "most": 110, "step": 5, "what": "How far the head turns aside in a seat, degrees."},
+  "neck.chest": {"now": 35, "least": 0, "most": 70, "step": 5, "what": "How far chest and shoulders turn along with it, degrees."},
+  "neck.stiff": {"now": 25, "least": 5, "most": 60, "step": 5, "what": "Over how many degrees before the end the view gets stiffer."},
   "skimmer.hop": {"now": 1.5, "least": 0.3, "most": 5, "step": 0.1, "what": "How high she hops, metres."},
   "sound.sea": {"now": 1, "least": 0, "most": 3, "step": 0.05, "what": "How loud the sea is, murmur and breaking waves alike."},
   "sound.echo in rooms": {"now": 1, "least": 0, "most": 2, "step": 0.05, "what": "How loud rooms, caves and halls ring after a sound. 0 is none at all."}
