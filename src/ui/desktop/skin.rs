@@ -14,6 +14,14 @@ use super::someone::linear;
 
 /// The files of a head: `assets/things/people/skin/<head>-<this>.png`.
 pub const LAYERS: [&str; 7] = ["a", "b", "c", "d", "r", "e", "i"];
+/// What a head made anew has besides: its skin as in life, without light and without stubble; its stubble, to be laid over that; and how
+/// high pores and lines stand (blender/people/kit/pagehead.py).
+const REAL: [&str; 3] = ["skin", "stubble", "height"];
+
+/// The files of this head.
+pub fn layers_of(head: &str) -> impl Iterator<Item = &'static str> {
+    LAYERS.into_iter().chain(REAL.into_iter().filter(|_| own(head).tone.is_some()))
+}
 
 /// What a head was modelled with, 0 to 1: `people/*.json`.
 pub struct Own {
@@ -21,12 +29,15 @@ pub struct Own {
     /// As `SKIN` in `folk.rs`: redness, freckles, wrinkles, tired, stubble, moles.
     much: [f32; 6],
     eye: [[f32; 3]; 2],
+    /// The mean of its skin as in life, linear, if it has one: what it shows of `much` by itself is 0 then.
+    tone: Option<[f32; 3]>,
 }
 
-const OWN: [Own; 3] = [
-    Own { id: "mara", much: [0.55, 0.45, 0.35, 0.30, 0.0, 0.0], eye: [[0.055, 0.088, 0.085], [0.14, 0.135, 0.085]] },
-    Own { id: "fisher", much: [0.90, 0.25, 0.70, 0.50, 0.0, 0.0], eye: [[0.045, 0.085, 0.125], [0.11, 0.16, 0.19]] },
-    Own { id: "sailor", much: [0.20, 0.05, 0.05, 0.10, 0.0, 0.0], eye: [[0.022, 0.011, 0.007], [0.055, 0.026, 0.013]] },
+const OWN: [Own; 4] = [
+    Own { id: "mara", much: [0.55, 0.45, 0.35, 0.30, 0.0, 0.0], eye: [[0.055, 0.088, 0.085], [0.14, 0.135, 0.085]], tone: None },
+    Own { id: "mara2", much: [0.0; 6], eye: [[0.055, 0.088, 0.085], [0.14, 0.135, 0.085]], tone: Some([0.40033, 0.21728, 0.15114]) },
+    Own { id: "fisher", much: [0.90, 0.25, 0.70, 0.50, 0.0, 0.0], eye: [[0.045, 0.085, 0.125], [0.11, 0.16, 0.19]], tone: None },
+    Own { id: "sailor", much: [0.20, 0.05, 0.05, 0.10, 0.0, 0.0], eye: [[0.022, 0.011, 0.007], [0.055, 0.026, 0.013]], tone: None },
 ];
 
 fn own(head: &str) -> &'static Own {
@@ -47,6 +58,8 @@ pub struct Wish {
     /// Whether hair grows on the head at all, or it is shaved: then only a shadow is left.
     much: [f32; 6],
     eye: [Vec3; 2],
+    /// How light the scalp is under the hair, against hair that lies on it.
+    scalp: f32,
 }
 
 impl Wish {
@@ -66,7 +79,7 @@ impl Wish {
         });
         let own = own(&who.from);
         let eye = who.eyes.map_or(own.eye.map(Vec3::from), |t| [linear(t) * 0.70, linear(t) * 1.75]);
-        Self { head: who.from.clone(), tone: skin_tone(who.skin), hair: linear(who.hair), much, eye }
+        Self { head: who.from.clone(), tone: skin_tone(who.skin), hair: linear(who.hair), much, eye, scalp: if super::figure::own_cut(who) { 0.32 } else { 1.0 } }
     }
 
     /// Whether the light falls as on the other, so that its picture can stay.
@@ -117,16 +130,39 @@ pub struct Layers {
     skin: [Vec<u8>; 4],
     relief: Vec<u8>,
     eyes: [Vec<u8>; 2],
+    real: Option<Real>,
+}
+
+/// Skin as in life: its colours and its stubble four bytes to a dot, its height one.
+struct Real {
+    size: UVec2,
+    skin: Vec<u8>,
+    stubble: Vec<u8>,
+    height: Vec<u8>,
 }
 
 impl Layers {
-    pub fn read(mut images: [&Image; 7]) -> Option<Self> {
+    pub fn read(images: &[&Image]) -> Option<Self> {
         let bytes = |i: &Image| i.data.clone().filter(|d| d.len() == (i.width() * i.height() * 4) as usize);
-        let [a, b, c, d, r, e, i] = &mut images;
+        let [a, b, c, d, r, e, i, real @ ..] = images else { return None };
         if [&b, &c, &d].iter().any(|x| x.size() != a.size()) || e.size() != i.size() {
             return None;
         }
-        Some(Self { size: a.size(), fine: r.size(), eye: e.size(), skin: [bytes(a)?, bytes(b)?, bytes(c)?, bytes(d)?], relief: bytes(r)?, eyes: [bytes(e)?, bytes(i)?] })
+        let real = match real {
+            [skin, stubble, height] => {
+                let one = |i: &Image| {
+                    let (data, dots) = (i.data.as_ref()?, (i.width() * i.height()) as usize);
+                    let each = data.len() / dots.max(1);
+                    (each > 0 && data.len() == dots * each).then(|| data.iter().step_by(each).copied().collect::<Vec<u8>>())
+                };
+                if skin.size() != stubble.size() || skin.size() != height.size() || skin.width() < 2 {
+                    return None;
+                }
+                Some(Real { size: skin.size(), skin: bytes(skin)?, stubble: bytes(stubble)?, height: one(height)? })
+            }
+            _ => None,
+        };
+        Some(Self { real, size: a.size(), fine: r.size(), eye: e.size(), skin: [bytes(a)?, bytes(b)?, bytes(c)?, bytes(d)?], relief: bytes(r)?, eyes: [bytes(e)?, bytes(i)?] })
     }
 }
 
@@ -181,17 +217,31 @@ pub fn from_afar(from: &Image) -> Option<Image> {
 pub fn strands(from: &Image) -> Option<Image> {
     let data = from.data.clone().filter(|d| d.len() == (from.width() * from.height() * 4) as usize)?;
     let mut image = picture(data, from.size(), 4, from.texture_descriptor.format);
-    let covered = |all: &[u8]| all.as_chunks::<4>().0.iter().filter(|q| q[3] > 127).count() as f32 / (all.len() / 4) as f32;
     let (many, data) = (image.texture_descriptor.mip_level_count, image.data.as_mut()?);
-    let (mut at, mut long) = (0, (from.width() * from.height() * 4) as usize);
-    let whole = covered(&data[..long]);
+    // Each part of the picture by itself: the hairs of a brow are painted finer than those of a head, and would be gone first.
+    const PARTS: (usize, usize) = (8, 2);
+    let within = |part: usize, wide: usize, high: usize| {
+        let (w, h) = (wide / PARTS.0, high / PARTS.1);
+        let (x, y) = (part % PARTS.0 * w, part / PARTS.0 * h);
+        (y..y + h).flat_map(move |y| (x..x + w).map(move |x| (y * wide + x) * 4 + 3)).collect::<Vec<usize>>()
+    };
+    let covered = |all: &[u8], at: &[usize], by: f32| at.iter().filter(|i| all[**i] as f32 * by >= 128.0).count() as f32 / at.len().max(1) as f32;
+    let (mut wide, mut high) = (from.width() as usize, from.height() as usize);
+    let whole: Vec<f32> = (0..PARTS.0 * PARTS.1).map(|p| covered(data, &within(p, wide, high), 1.0)).collect();
+    let mut times = vec![1.0_f32; whole.len()];
+    let mut start = 0;
     for _ in 1..many {
-        (at, long) = (at + long, long / 4);
-        let part = &mut data[at..at + long];
-        let was = part.to_vec();
-        let more = |by: f32| was.iter().enumerate().map(|(i, v)| if i % 4 == 3 { (*v as f32 * by).min(255.0) as u8 } else { *v }).collect::<Vec<u8>>();
-        let by = (0..40).map(|i| 1.0 + i as f32 * 0.1).find(|by| covered(&more(*by)) >= whole).unwrap_or(5.0);
-        part.copy_from_slice(&more(by));
+        start += wide * high * 4;
+        (wide, high) = (wide / 2, high / 2);
+        let level = &mut data[start..start + wide * high * 4];
+        for (part, (whole, by)) in whole.iter().zip(&mut times).enumerate() {
+            let at = within(part, wide, high);
+            // Too few dots left to count: as much as the size before.
+            if at.len() >= 32 {
+                *by = (0..80).map(|i| 1.0 + i as f32 * 0.1).find(|by| covered(level, &at, *by) >= *whole).unwrap_or(9.0);
+            }
+            at.iter().for_each(|i| level[*i] = (level[*i] as f32 * *by).min(255.0) as u8);
+        }
     }
     Some(image)
 }
@@ -230,9 +280,40 @@ fn moles(much: f32) -> Vec<(Vec2, f32)> {
     all
 }
 
+/// How steep the pores of a skin as in life are, for a step of its height from black to white between two dots.
+const PORES: f32 = 0.15;
+
+/// A place of a large picture in a smaller one of the same skin, between four of its dots.
+struct Between {
+    at: [usize; 4],
+    of: [f32; 4],
+}
+
+impl Between {
+    fn new(i: usize, large: UVec2, small: UVec2) -> Self {
+        let (x, y) = (i as u32 % large.x, i as u32 / large.x);
+        let place = |v: u32, large: u32, small: u32| (v as f32 + 0.5) * small as f32 / large as f32 - 0.5;
+        let (u, v) = (place(x, large.x, small.x), place(y, large.y, small.y).clamp(0.0, small.y as f32 - 1.0));
+        let (left, top) = (u.floor(), v.floor());
+        let (fx, fy) = (u - left, v - top);
+        // Once round the head, and not over the crown.
+        let left = (left as i32).rem_euclid(small.x as i32) as usize;
+        let right = (left + 1) % small.x as usize;
+        let (upper, lower) = (top as usize * small.x as usize, (top as usize + 1).min(small.y as usize - 1) * small.x as usize);
+        Self { at: [upper + left, upper + right, lower + left, lower + right], of: [(1.0 - fx) * (1.0 - fy), fx * (1.0 - fy), (1.0 - fx) * fy, fx * fy] }
+    }
+
+    /// From 0 to 1.
+    fn of(&self, from: &[[u8; 4]]) -> [f32; 4] {
+        std::array::from_fn(|k| (0..4).map(|j| from[self.at[j]][k] as f32 * self.of[j]).sum::<f32>() / 255.0)
+    }
+}
+
 fn skin(from: &Layers, wish: &Wish) -> Image {
     let [red, freckles, lines, tired, stubble, _] = wish.much;
     let (tone, table) = (wish.tone, table());
+    let real = from.real.as_ref().zip(own(&wish.head).tone.map(Vec3::from));
+    let size = real.map_or(from.size, |(r, _)| r.size);
     // The darker a skin, the less of the blood under it is seen, and the nearer its lips are to it.
     let light = smooth(0.02, 0.40, tone.dot(Vec3::new(0.21, 0.72, 0.07)));
     let lips = tone * Vec3::new(1.13, 0.81, 1.00).lerp(Vec3::new(0.78, 0.44, 0.52), light);
@@ -242,14 +323,38 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     let mole = tone * Vec3::new(0.30, 0.20, 0.17);
     // Between the hairs of a brow the skin is seen: gray ones would else be blue on it.
     let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30), (wish.hair * 0.90).lerp(tone * 0.5, 0.20));
+    // Under hair in locks of its own nothing of the skin is left, or it shines red between them; and light makes skin redder yet.
+    let covered = wish.scalp < 1.0;
+    let root = if covered { wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.45) * 0.90 * wish.scalp } else { root };
     // Hair that has just been cut shows its skin between.
     let shadow = (tone * 0.30 + wish.hair * 0.50).lerp(tone * 0.10 + wish.hair * 0.85, smooth(0.6, 1.0, stubble));
     let to = |v: f32| v / 255.0;
     let [a, b, c, d] = &from.skin;
     let [a, b, c, d] = [a, b, c, d].map(|l| l.as_chunks::<4>().0);
-    let mut out = strips(a.len(), 4, |range, out| for i in range {
-        let [a, b, c, d] = [a[i], b[i], c[i], d[i]].map(|q| q.map(|v| to(v as f32)));
-        let mut q = tone * Vec3::new(a[0], a[1], a[2]) * 2.0;
+    // A skin as in life is itself divided by its mean, times the tone one wants. Far from its own tone it is drawn more weakly,
+    // or the red blotches of pale skin are dirt on dark.
+    let life = real.map(|(real, own)| {
+        let light = |t: Vec3| t.dot(Vec3::new(0.21, 0.72, 0.07)).max(0.004);
+        let far = (light(tone) / light(own)).ln().abs();
+        (real, own.recip(), 1.0 - 0.30 * smooth(0.5, 1.8, far))
+    });
+    let linear: Vec<f32> = (0..256).map(|v| Color::srgb_u8(v as u8, 0, 0).to_linear().red).collect();
+    let mut out = strips((size.x * size.y) as usize, 4, |range, out| for i in range {
+        let [mut a, b, c, d] = match real {
+            None => [a[i], b[i], c[i], d[i]].map(|q| q.map(|v| to(v as f32))),
+            Some(_) => { let at = Between::new(i, size, from.size); [a, b, c, d].map(|l| at.of(l)) }
+        };
+        let mut q = match life {
+            None => tone * Vec3::new(a[0], a[1], a[2]) * 2.0,
+            Some((real, by, strong)) => {
+                let k = i * 4;
+                let own = Vec3::new(linear[real.skin[k] as usize], linear[real.skin[k + 1] as usize], linear[real.skin[k + 2] as usize]) * by;
+                let hairs = Vec3::new(to(real.stubble[k] as f32), to(real.stubble[k + 1] as f32), to(real.stubble[k + 2] as f32));
+                // Its lips have their color already.
+                a[3] *= 0.25;
+                tone * own.max(Vec3::splat(0.01)).powf(strong) * Vec3::ONE.lerp(hairs, stubble)
+            }
+        };
         q = q.lerp(flush, b[0] * red * 0.5);
         q = q.lerp(vein, b[1] * 0.5 * lines * red);
         q = q.lerp(under, b[2] * 0.7 * tired);
@@ -257,21 +362,23 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         q = q.lerp(lips * (d[3] * 2.0), a[3]);
         q *= Vec3::ONE - Vec3::new(0.24, 0.32, 0.32) * (c[3] * lines);
         q = q.lerp(shadow, c[2] * stubble * 0.95);
-        q = q.lerp(root, c[1] * 0.92);
+        q = q.lerp(root, if covered { smooth(0.25, 0.80, c[1]) } else { c[1] * 0.92 });
         q = q.lerp(brow, c[0]);
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);
         let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
         out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], 255]);
     });
-    let size = from.size.as_vec2();
+    let (whole, size) = (size, size.as_vec2());
+    // How the head is laid out: a radian round it, and a metre up.
+    let laid = if real.is_some() { Vec2::new(0.155, 3.3) } else { Vec2::new(0.2075, 3.4) };
     for (at, wide) in moles(wish.much[5]) {
-        let (mid, reach) = (at * size, Vec2::new(size.x * 0.2075 / 0.085, size.y * 3.4) * wide);
+        let (mid, reach) = (at * size, Vec2::new(size.x * laid.x / 0.085, size.y * laid.y) * wide);
         let (low, high) = ((mid - reach * 1.6).max(Vec2::ZERO).as_uvec2(), (mid + reach * 1.6).min(size - 1.0).as_uvec2());
         for y in low.y..=high.y {
             for x in low.x..=high.x {
                 let far = ((Vec2::new(x as f32, y as f32) + 0.5 - mid) / reach).length();
-                let (i, much) = (((y * from.size.x + x) * 4) as usize, 0.85 * smooth(1.45, 0.55, far));
+                let (i, much) = (((y * whole.x + x) * 4) as usize, 0.85 * smooth(1.45, 0.55, far));
                 for k in 0..3 {
                     let to = byte(Color::linear_rgb(mole[k], 0.0, 0.0).to_srgba().red) as f32;
                     out[i + k] = (out[i + k] as f32 + (to - out[i + k] as f32) * much) as u8;
@@ -279,13 +386,29 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
             }
         }
     }
-    picture(out, from.size, 4, TextureFormat::Rgba8UnormSrgb)
+    picture(out, whole, 4, TextureFormat::Rgba8UnormSrgb)
 }
 
 /// Two numbers to a dot: how far it leans to the side and up. The engine works out the third.
 fn relief(from: &Layers, lines: f32) -> Image {
     let slope = |v: u8| v as f32 * (2.0 / 255.0) - 1.0;
     let all = from.relief.as_chunks::<4>().0;
+    if let Some(real) = &from.real {
+        // Pores and lines from how high the skin stands there; years deepen them. The folds of age are the same for everybody.
+        let (size, deep) = (real.size, PORES * (0.75 + 0.65 * lines));
+        let (wide, high) = (size.x as usize, size.y as usize);
+        let out = strips(wide * high, 2, |range, out| for i in range {
+            let (x, y) = (i % wide, i / wide);
+            let at = |x: usize, y: usize| real.height[y * wide + x] as f32 / 255.0;
+            // Up in the picture is up on the skin: as the slopes of the older heads are written.
+            let own = Vec2::new(at((x + 1) % wide, y) - at((x + wide - 1) % wide, y), at(x, y.saturating_sub(1)) - at(x, (y + 1).min(high - 1)));
+            let r = Between::new(i, size, from.fine).of(all).map(|v| v * 2.0 - 1.0);
+            let lean = Vec2::new(-own.x, -own.y) * deep + Vec2::new(r[2], r[3]) * lines;
+            let lean = lean / (1.0 + lean.length_squared()).sqrt();
+            out.extend([byte(lean.x * 0.5 + 0.5), byte(lean.y * 0.5 + 0.5)]);
+        });
+        return picture(out, size, 2, TextureFormat::Rg8Unorm);
+    }
     let out = strips(all.len(), 2, |range, out| for r in &all[range] {
         let lean = Vec2::new(slope(r[0]) + slope(r[2]) * lines, slope(r[1]) + slope(r[3]) * lines);
         let lean = lean / (1.0 + lean.length_squared()).sqrt();
@@ -352,11 +475,31 @@ mod tests {
 
     #[test]
     fn every_head_has_its_pictures_and_numbers() {
-        for head in &HEADS {
-            assert_eq!(own(head.id).id, head.id);
-            let size = |l: &str| image::image_dimensions(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/things/people/skin/{}-{l}.png", head.id))).unwrap();
+        for head in HEADS.iter().map(|h| h.id).chain(super::super::folk::ANEW.map(|a| a.1)) {
+            assert_eq!(own(head).id, head);
+            let size = |l: &str| image::image_dimensions(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/things/people/skin/{head}-{l}.png"))).unwrap();
+            assert!(layers_of(head).skip(LAYERS.len()).all(|l| size(l) == size("skin")));
             assert!(["b", "c", "d"].iter().all(|l| size(l) == size("a")));
             assert_eq!(size("e"), size("i"));
+        }
+    }
+
+    #[test]
+    fn a_skin_as_in_life_takes_the_tone_one_chose() {
+        let own = Vec3::from(own("mara2").tone.unwrap());
+        let mean = own.to_array().map(|v| Color::linear_rgb(v, 0.0, 0.0).to_srgba().red * 255.0).map(|v| v.round() as u8);
+        let flat = |q: [u8; 4], dots: usize| q.repeat(dots);
+        let real = Real { size: UVec2::new(16, 8), skin: flat([mean[0], mean[1], mean[2], 255], 128), stubble: flat([255; 4], 128), height: vec![128; 128] };
+        let plain = |q| flat(q, 32);
+        let from = Layers { size: UVec2::new(8, 4), fine: UVec2::new(8, 4), eye: UVec2::ONE, skin: [plain([127, 127, 127, 0]), plain([0; 4]), plain([0; 4]), plain([0; 4])], relief: plain([128; 4]), eyes: [vec![0; 4], vec![0; 4]], real: Some(real) };
+        for tone in [Vec3::new(0.45, 0.28, 0.21), Vec3::new(0.07, 0.035, 0.022)] {
+            let wish = Wish { head: "mara2".into(), tone, hair: Vec3::ZERO, much: [0.0; 6], eye: [Vec3::ZERO; 2], scalp: 1.0 };
+            let made = skin(&from, &wish);
+            let is = made.data.unwrap();
+            for k in 0..3 {
+                assert!((Color::srgb_u8(is[k], 0, 0).to_linear().red - tone[k]).abs() < 0.012, "{tone:?} {:?}", &is[..3]);
+            }
+            assert!(relief(&from, 0.5).data.unwrap().iter().all(|v| (127..=129).contains(v)));
         }
     }
 
@@ -378,6 +521,27 @@ mod tests {
         for _ in 1..5 {
             (at, long) = (at + long, long / 4);
             assert!((share(&data[at..at + long]) - first).abs() < 0.12);
+        }
+    }
+
+    #[test]
+    fn brows_are_not_gone_from_afar() {
+        let file = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/things/people/page/own-hairs.png")).unwrap().to_rgba8();
+        let (wide, high) = (file.width() as usize, file.height() as usize);
+        let size = Extent3d { width: file.width(), height: file.height(), depth_or_array_layers: 1 };
+        let made = strands(&Image::new(size, TextureDimension::D2, file.into_raw(), TextureFormat::Rgba8Unorm, RenderAssetUsages::MAIN_WORLD)).unwrap();
+        let data = made.data.unwrap();
+        // They are painted in the last eighth of the lower half.
+        let share = |start: usize, w: usize, h: usize| {
+            let dots = (h / 2..h).flat_map(|y| (w * 7 / 8..w).map(move |x| start + (y * w + x) * 4 + 3));
+            dots.filter(|i| data[*i] > 127).count() as f32 / (w / 8 * (h / 2)) as f32
+        };
+        let first = share(0, wide, high);
+        assert!(first > 0.05);
+        let mut start = 0;
+        for level in 1..6 {
+            start += (wide >> (level - 1)) * (high >> (level - 1)) * 4;
+            assert!(share(start, wide >> level, high >> level) > first * 0.9);
         }
     }
 
