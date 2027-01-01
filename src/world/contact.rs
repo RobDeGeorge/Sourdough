@@ -82,10 +82,10 @@ fn touch(
         let much = ((FEET - crab.truncate().distance(eye.translation)) * 1.5).min(1.0);
         (crab.truncate() + Vec3::Y * 0.022 * crab.w).extend(0.034 * crab.w * much)
     });
-    // A robot's feet first: where much lies about, nothing would be left for them. And nothing without a size, for there the
+    // Feet first, a robot's and one's own: where much lies about, nothing would be left for them. And nothing without a size, for there the
     // shader stops looking.
     // Rods come first of all, or one might lose its other end.
-    let all = rods.0.iter().flatten().copied().chain(treads.0.iter().copied()).chain(found.into_iter().map(|f| f.1)).chain(soles.0.iter().copied()).chain(near).filter(|l| l.w > 0.0);
+    let all = rods.0.iter().flatten().copied().chain(treads.0.iter().copied()).chain(soles.0.iter().copied()).chain(found.into_iter().map(|f| f.1)).chain(near).filter(|l| l.w > 0.0);
     let mut now = [Vec4::ZERO; NEAR];
     for (slot, lump) in now.iter_mut().zip(all) {
         *slot = lump;

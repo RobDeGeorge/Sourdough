@@ -1,0 +1,75 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -5.18,
+    2.6,
+    -0.4
+   ],
+   "to": [
+    -5.18,
+    -0.4
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "up the ladder, sit in the ship, look from behind, and down again",
+   "from": [
+    -5.18,
+    2.6,
+    -0.4
+   ],
+   "to": [
+    -6.72,
+    1.44
+   ],
+   "expect": "reach",
+   "look": [
+    -9.5,
+    2.0,
+    2.5
+   ],
+   "fly": [
+    {
+     "seconds": 0.3,
+     "shot": "at-the-ladder",
+     "on": "Walk"
+    },
+    {
+     "seconds": 1.6,
+     "board": true,
+     "shot": "climbing"
+    },
+    {
+     "seconds": 2.4,
+     "on": "Ground",
+     "shot": "seated"
+    },
+    {
+     "seconds": 2.5,
+     "view": true,
+     "on": "Ground"
+    },
+    {
+     "seconds": 2.0,
+     "view": true,
+     "on": "Ground"
+    }
+   ],
+   "outside": [
+    2.4,
+    90,
+    15,
+    0.0667
+   ]
+  }
+ ]
+}
