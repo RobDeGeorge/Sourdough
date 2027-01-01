@@ -40,7 +40,7 @@ enum Body {
 }
 
 #[derive(Default)]
-struct Runs {
+pub(super) struct Runs {
     on: bool,
     /// For how long Shift has been down.
     down: Option<f32>,
