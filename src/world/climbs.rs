@@ -66,21 +66,45 @@ pub fn ladder(on: &Climb) -> Mesh {
     together(rails.into_iter().chain(rungs))
 }
 
-/// Three strands laid round one another, a knot at the lower end.
+/// Three strands laid round one another, in one smooth skin: one has it right before one's eyes. A knot at the lower end.
 pub fn rope(on: &Climb) -> Mesh {
     const LAY: f32 = 0.14;
     const R: f32 = 0.011;
+    /// From the middle of the rope to the middle of a strand.
+    const OFF: f32 = R * 1.1;
+    const ROUND: usize = 24;
+    const RINGS: f32 = 8.0;
     let high = on.top.y - on.foot.y;
-    let steps = (high / LAY * 4.0) as usize;
-    let strands = (0..3).flat_map(|k| (0..steps).map(move |i| (k, i))).map(|(k, i)| {
-        let at = |i: usize| {
-            let y = high * i as f32 / steps as f32;
-            let a = std::f32::consts::TAU * (y / LAY + k as f32 / 3.0);
-            on.foot + Vec3::new(a.cos() * R * 1.1, y, a.sin() * R * 1.1)
-        };
-        stick(at(i), at(i + 1), R, 5)
-    });
-    together(strands.chain([Sphere::new(0.045).mesh().uv(10, 8).transformed_by(Transform::from_translation(on.foot))]))
+    let rings = (high / LAY * RINGS) as usize;
+    let third = std::f32::consts::TAU / 3.0;
+    let at = |angle: f32, y: f32| {
+        // Off the middle of the strand one sees there.
+        let off = (angle + third * 0.5).rem_euclid(third) - third * 0.5;
+        let r = OFF * off.cos() + (R * R - (OFF * off.sin()).powi(2)).max(0.0).sqrt();
+        let a = angle + y / LAY * std::f32::consts::TAU;
+        Vec3::new(a.cos() * r, y, a.sin() * r)
+    };
+    let (mut places, mut normals, mut uvs, mut faces) = (vec![], vec![], vec![], vec![]);
+    for ring in 0..=rings {
+        for i in 0..=ROUND {
+            let (angle, y) = (std::f32::consts::TAU * i as f32 / ROUND as f32, high * ring as f32 / rings as f32);
+            let round = at(angle + 0.02, y) - at(angle - 0.02, y);
+            let up = at(angle, y + 0.0005) - at(angle, y - 0.0005);
+            places.push((on.foot + at(angle, y)).to_array());
+            normals.push(up.cross(round).normalize_or(Vec3::X).to_array());
+            uvs.push([i as f32 / ROUND as f32, y / LAY]);
+            if ring < rings && i < ROUND {
+                let (here, over) = ((ring * (ROUND + 1) + i) as u32, ((ring + 1) * (ROUND + 1) + i) as u32);
+                faces.extend([here, over, here + 1, here + 1, over, over + 1]);
+            }
+        }
+    }
+    let skin = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, places)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+        .with_inserted_indices(bevy::mesh::Indices::U32(faces));
+    together([skin, Sphere::new(0.045).mesh().uv(10, 8).transformed_by(Transform::from_translation(on.foot))].into_iter())
 }
 
 fn both() -> [Climb; 2] {
@@ -145,5 +169,12 @@ mod tests {
         // Nobody who climbs the one is in the way of the other.
         assert!(up.top.with_y(0.0).distance(hangs.top.with_y(0.0)) > 1.5);
         assert!(ladder(&up).count_vertices() < 2500 && rope(&hangs).count_vertices() < 12000);
+        // Its skin looks outwards everywhere, and is as thick as a hand can hold.
+        let mesh = rope(&hangs);
+        let (Some(places), Some(normals)) = (mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()), mesh.attribute(Mesh::ATTRIBUTE_NORMAL).and_then(|n| n.as_float3())) else { panic!() };
+        for (p, n) in places.iter().zip(normals).filter(|(p, _)| p[1] > hangs.foot.y + 0.1) {
+            let out = (Vec3::from(*p) - hangs.foot).with_y(0.0);
+            assert!((0.009..0.024).contains(&out.length()) && Vec3::from(*n).dot(out) > 0.0, "{p:?} {n:?}");
+        }
     }
 }
