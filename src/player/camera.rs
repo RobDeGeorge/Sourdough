@@ -3,6 +3,8 @@
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::Hdr;
 #[cfg(not(target_arch = "wasm32"))]
+use bevy::camera::CameraProjection;
+#[cfg(not(target_arch = "wasm32"))]
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::cluster::{ClusterConfig, ClusterZConfig};
@@ -95,6 +97,30 @@ pub struct Outlook {
     pub wide: f32,
 }
 
+/// How far one bends at the knees for something low, in metres the eye goes down: `loose.rs` says how far, the view follows.
+#[derive(Resource, Default)]
+pub struct Stoop {
+    pub to: f32,
+    pub now: f32,
+    /// Metres a second, down.
+    speed: f32,
+}
+
+impl Stoop {
+    /// Half a second down to the ground, gently off and gently there, and a little sooner up again.
+    fn goes(&mut self, to: f32, dt: f32) -> f32 {
+        let firm = if to > self.now { 7.5 } else { 9.5 };
+        // In small steps, or a long frame would throw it past.
+        let steps = (dt / 0.01).ceil().clamp(1.0, 20.0);
+        for _ in 0..steps as u32 {
+            let dt = (dt / steps).min(0.01);
+            self.speed += (firm * firm * (to - self.now) - 2.0 * firm * self.speed) * dt;
+            self.now += self.speed * dt;
+        }
+        self.now
+    }
+}
+
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CameraSystems;
 
@@ -102,12 +128,12 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Outlook>().add_message::<Jar>().add_systems(OnEnter(AppState::Building), spawn_camera).add_systems(
+        app.init_resource::<Outlook>().init_resource::<Stoop>().add_message::<Jar>().add_systems(OnEnter(AppState::Building), spawn_camera).add_systems(
             Update,
             (follow_player.in_set(crate::state::Playing), apply_fov).in_set(CameraSystems),
         );
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_systems(Update, depth_first);
+        depth_goes_first(app);
     }
 }
 
@@ -193,7 +219,7 @@ pub(super) fn follow_player(
     switches: Res<crate::switches::Switches>,
     player: Single<(&Player, &Motion, &MoveMode, &Moves)>,
     camera: Single<(&mut PlayerCamera, &mut Transform)>,
-    (mut jarrings, feel): (MessageReader<Jar>, Option<Res<crate::feel::Feel>>),
+    (mut jarrings, feel, stoop): (MessageReader<Jar>, Option<Res<crate::feel::Feel>>, Option<ResMut<Stoop>>),
 ) {
     let (player, motion, mode, moves) = *player;
     let (mut camera, mut transform) = camera.into_inner();
@@ -214,7 +240,7 @@ pub(super) fn follow_player(
     camera.lag *= (-14.0 * dt).exp();
 
     // A leap ends in the knees, and the eye goes with them: the body hangs under it.
-    if motion.ground.is_none() && *mode == MoveMode::Walk && moves.edge().is_none() {
+    if motion.ground.is_none() && *mode == MoveMode::Walk && moves.edge().is_none() && moves.climbing().is_none() {
         camera.falls = -motion.vel.y;
     } else {
         let fell = std::mem::take(&mut camera.falls);
@@ -231,7 +257,12 @@ pub(super) fn follow_player(
     let rush = if moves.sliding() { SLIDE_WIDER * (speed / 12.0).min(1.3) } else { 0.0 };
     camera.rush += (rush - camera.rush) * (1.0 - (-if rush > camera.rush { 9.0 } else { 5.0 } * dt).exp());
     camera.down += (down - camera.down) * (1.0 - (-11.0 * dt).exp());
-    eye.y += camera.lag - camera.down - camera.dip.0.min(DIPS_MOST) + camera.stride.sin() * camera.bob;
+    // Whoever crouches already bends no further for it than they are down.
+    let stoop = stoop.map_or(0.0, |mut s| {
+        let to = if walking { s.to } else { 0.0 };
+        s.goes(to, dt)
+    });
+    eye.y += camera.lag - camera.down.max(stoop) - camera.dip.0.min(DIPS_MOST) + camera.stride.sin() * camera.bob;
 
     let tip = if moves.sliding() { SLIDE_TIPS } else { 0.0 };
     // Along a wall one leans away from it.
@@ -276,6 +307,17 @@ fn apply_fov(
     }
 }
 
+/// A window as wide as high is seen as if it were wider by so much: less than two dots in a thousand.
+#[cfg(not(target_arch = "wasm32"))]
+const UNSQUARE: f32 = 0.002;
+
+/// As soon as the camera knows the shape of its picture, and before anything is drawn with it. Asked any
+/// earlier, its very first picture goes without, and that one picture had 28 programs made that nothing uses (#312).
+#[cfg(not(target_arch = "wasm32"))]
+fn depth_goes_first(app: &mut App) {
+    app.add_systems(PostUpdate, depth_first.after(bevy::camera::CameraUpdateSystems));
+}
+
 /// What is nearest first, then the paint, and only for that: the switch `depth_first`, until somebody says otherwise in the console.
 #[cfg(not(target_arch = "wasm32"))]
 fn depth_first(
@@ -284,21 +326,25 @@ fn depth_first(
     switches: Res<crate::switches::Switches>,
     mut said: Local<Option<bool>>,
     mut unspared: ResMut<Unspared>,
-    cameras: Query<(Entity, &Projection, Has<DepthPrepass>), With<PlayerCamera>>,
+    mut cameras: Query<(Entity, &mut Camera, &Projection, Has<DepthPrepass>), With<PlayerCamera>>,
 ) {
     for request in requests.read() {
         if let ToGame::DepthFirst { on } = request {
             *said = Some(*on);
         }
     }
-    for (camera, projection, has) in &cameras {
-        // painted_depth.wesl tells the eye from a lamp by this: a lamp's picture is square.
-        let square = matches!(projection, Projection::Perspective(p) if (p.aspect_ratio - 1.0).abs() < 1e-3);
+    for (id, mut camera, projection, has) in &mut cameras {
         let on = said.unwrap_or(switches.on("depth_first"));
-        if on && !square && !has {
-            commands.entity(camera).insert(DepthPrepass);
-        } else if square && has {
-            commands.entity(camera).remove::<DepthPrepass>();
+        if on && !has {
+            commands.entity(id).insert(DepthPrepass);
+        }
+        // painted_depth.wesl tells the eye from a lamp by this: a lamp's picture is square. The eye's never quite is, or in a window
+        // as wide as high everything was black until the programs for that were made, some ten seconds.
+        if let Projection::Perspective(lens) = projection
+            && (lens.aspect_ratio - 1.0).abs() < UNSQUARE
+        {
+            let lens = PerspectiveProjection { aspect_ratio: 1.0 + UNSQUARE, ..lens.clone() };
+            camera.bypass_change_detection().computed.clip_from_view = lens.get_clip_from_view();
         }
         // Switched off it stays, and nothing is drawn in it: without it the card would have to make all its programs
         // anew, and ground and sky were black for 18 seconds (claude-5, 29 December).
@@ -311,19 +357,39 @@ mod depth_tests {
     use super::*;
 
     #[test]
-    fn depth_goes_by_the_switch_until_it_is_said_and_never_in_a_square() {
+    fn not_even_the_first_picture_goes_without_its_depth() {
+        use bevy::camera::CameraUpdateSystems;
+        use bevy::render::{camera::camera_system, texture::ManualTextureViews};
+        use bevy::window::{PrimaryWindow, WindowCreated, WindowResized, WindowResolution, WindowScaleFactorChanged};
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Image>().init_resource::<ManualTextureViews>();
+        app.add_message::<WindowCreated>().add_message::<WindowResized>().add_message::<WindowScaleFactorChanged>();
+        app.add_message::<ToGame>().init_resource::<Unspared>().insert_resource(crate::switches::Switches::with(&["depth_first"]));
+        app.add_systems(PostUpdate, camera_system.in_set(CameraUpdateSystems));
+        depth_goes_first(&mut app);
+        app.world_mut().spawn((Window { resolution: WindowResolution::new(1280, 720), ..Default::default() }, PrimaryWindow));
+        let camera = app.world_mut().spawn((PlayerCamera::default(), Camera3d::default(), Projection::Perspective(PerspectiveProjection::default()))).id();
+        app.update();
+        assert!(app.world().get::<DepthPrepass>(camera).is_some());
+    }
+
+    #[test]
+    fn depth_goes_by_the_switch_until_it_is_said_and_no_eye_is_quite_square() {
         let mut app = App::new();
         app.add_message::<ToGame>().init_resource::<Unspared>().insert_resource(crate::switches::Switches::with(&["depth_first"])).add_systems(Update, depth_first);
-        let eye = |aspect_ratio| (PlayerCamera::default(), Projection::Perspective(PerspectiveProjection { aspect_ratio, ..default() }));
+        let eye = |aspect_ratio| (PlayerCamera::default(), Camera::default(), Projection::Perspective(PerspectiveProjection { aspect_ratio, ..default() }));
         let (wide, square) = (app.world_mut().spawn(eye(16.0 / 9.0)).id(), app.world_mut().spawn(eye(1.0)).id());
         let has = |app: &App, camera| app.world().get::<DepthPrepass>(camera).is_some();
         app.update();
-        assert!(has(&app, wide) && !has(&app, square));
+        assert!(has(&app, wide) && has(&app, square));
+        // By this painted_depth.wesl knows a lamp.
+        let clip = app.world().get::<Camera>(square).unwrap().computed.clip_from_view;
+        assert!(clip.x_axis.x != clip.y_axis.y && (clip.x_axis.x / clip.y_axis.y - 1.0).abs() < 0.003, "{clip}");
         for on in [false, true] {
             app.world_mut().write_message(ToGame::DepthFirst { on });
             app.update();
             app.update();
-            assert_eq!((has(&app, wide), has(&app, square), app.world().resource::<Unspared>().0), (true, false, !on));
+            assert_eq!((has(&app, wide), has(&app, square), app.world().resource::<Unspared>().0), (true, true, !on));
         }
     }
 }
@@ -331,6 +397,19 @@ mod depth_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Down to a crate takes as long as it takes people, at every frame rate, and never goes past.
+    #[test]
+    fn one_bends_in_half_a_second() {
+        for fps in [30.0, 60.0, 240.0] {
+            let mut stoop = Stoop::default();
+            let way: Vec<f32> = (0..(1.2 * fps) as usize).map(|_| stoop.goes(0.70, 1.0 / fps)).collect();
+            let after = |t: f32| way[(t * fps) as usize - 1];
+            assert!(after(0.10) < 0.18 && after(0.25) < 0.45, "too fast at {fps}: {} {}", after(0.10), after(0.25));
+            assert!(after(0.60) > 0.60 && after(1.1) > 0.69, "too slow at {fps}: {} {}", after(0.60), after(1.1));
+            assert!(way.iter().all(|d| *d < 0.705));
+        }
+    }
 
     #[test]
     fn who_stands_still_sees_from_one_place_to_the_last_digit() {
