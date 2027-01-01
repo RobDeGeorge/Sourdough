@@ -93,6 +93,8 @@
   "layers_follow": { "on": true, "what": "cloth that lies under other cloth bends with it, and is not drawn where nobody can see it, so that nothing comes through; seen after a restart, or when one is made anew on the character page" },
   "arms_clear": { "on": true, "what": "arms and hands stay outside one's own body, however heavy one is; hands lie on the thighs when one sits" },
   "moves_body": { "on": true, "what": "one's own body does what the moves are: feet on the wall one runs along, hands and knees under a low roof, hand over hand along an edge, arms out on a beam, legs drawn up in a vault and the second jump" },
+  "head_limits": { "on": true, "reload": false, "what": "with one's own eyes, sitting, rowing or riding, one looks aside as far as a neck and a back turn, and never into one's own collar; off, the head goes all round" },
+  "cinema_crew": { "on": true, "reload": false, "what": "the cinema shows what those who build the world say and do, from the server the game came from; without one, or off, its pictures. A blow at the projector changes between the two" },
   "run_stays": { "on": true, "reload": false, "what": "a tap on Shift and one runs on without holding it, through slides and jumps, until the walking keys are let go or Shift is tapped again; off, one holds it" },
   "movement_page": { "on": true, "what": "the page Movement in the dev menu: every number of how one moves, to change while playing; off, one moves as built" },
   "moves": { "on": true, "what": "sliding, vaulting and pulling oneself up while sprinting; their numbers are in recipes/moves.json" },
@@ -144,6 +146,7 @@
   "skimmer_model": { "on": true, "reload": true, "what": "the Skimmer as she was built, instead of the plain stand-in: her fan spins, her skids are drawn up, her lamp shines at night" },
   "ship_steps": { "on": true, "what": "into the ship and out of her one steps over the rim, one leg after the other; off, both legs glide through it, at the same new pace" },
   "skimmer_mounts": { "on": true, "what": "one gets onto the Skimmer over her float, leg over the seat, in two seconds, and off the same way; off, one is in the seat at once" },
+  "skimmer_sound": { "on": true, "what": "the Skimmer is heard: her fan, the wind past the rider, the spray, her hop and how she touches down" },
   "skimmer_spray": { "on": true, "what": "fine spray and two lines of foam behind the Skimmer when she runs over the sea" },
   "ship_dives": { "on": true, "what": "the ship dives: bow down into the sea at any speed, or down from where she floats; the wind turns her back at 400 m from the middle of the island instead of 235" },
   "ship_breaks": { "on": true, "what": "the ship takes harm from hard knocks: she smokes, burns, and at last blows up; half a minute later she stands at home again" },
@@ -201,5 +204,6 @@
   "things_ring": { "on": true, "reload": false, "what": "barrels, bottles, cans and the like ring by what they are made of and how large they are when they fall, and are heard as one drags or rolls them; off, they only knock" },
   "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" },
   "lightning": { "on": true, "reload": false, "what": "in a thunderstorm lightning strikes and thunder follows it; off, it only rains and blows hard. The Dev page can still ask for one" },
-  "roots_follow": { "on": true, "reload": true, "what": "the roots of trees follow the ground they stand on, and so does what one walks into; off, every tree is made for level ground, and on a slope its roots stand out into the air" }
+  "roots_follow": { "on": true, "reload": true, "what": "the roots of trees follow the ground they stand on, and so does what one walks into; off, every tree is made for level ground, and on a slope its roots stand out into the air" },
+  "roots_under": { "on": false, "reload": true, "what": "the foot of a pine widens softly into the ground and no root is seen further out; off, its roots lie on the ground round it" }
 }
