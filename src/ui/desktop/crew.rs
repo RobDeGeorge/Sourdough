@@ -35,6 +35,10 @@ const PICTURE: [f32; 3] = [90.0, 600.0, 12.0];
 const LINE: f32 = 0.10;
 /// So many pictures long a camera draws what has changed: the letters come a picture later than the boxes.
 const DRAWS: u8 = 4;
+/// And the first time so many: the card may still be making ready what draws letters.
+const FIRST: u8 = 90;
+/// Whoever has not answered after so many seconds will not.
+const LOST: f32 = 120.0;
 /// Nobody reads further back.
 const KEEPS: usize = 60;
 const OTHERS: usize = 6;
@@ -116,6 +120,7 @@ struct Crew {
     /// A question is on its way.
     asking: bool,
     in_vain: u32,
+    asked: f32,
     /// Seconds: until the next question, until who there is is asked for, until the next picture, until the next line.
     next: f32,
     who: f32,
@@ -129,7 +134,7 @@ struct Crew {
 impl Default for Crew {
     fn default() -> Self {
         let (send, back) = channel();
-        Self { send, back: Mutex::new(back), all: vec![], last: 0, asking: false, in_vain: 0, next: 0.0, who: 0.0, picture: PICTURE[0], line: 0.0, on: None, drawn: None }
+        Self { send, back: Mutex::new(back), all: vec![], last: 0, asking: false, in_vain: 0, asked: 0.0, next: 0.0, who: 0.0, picture: PICTURE[0], line: 0.0, on: None, drawn: None }
     }
 }
 
@@ -166,14 +171,21 @@ fn made_up() -> Option<String> {
 
 fn ask(time: Res<Time<Real>>, billing: Res<Billing>, net: Option<Res<Net>>, mut crew: ResMut<Crew>) {
     let dt = time.delta_secs().min(0.5);
-    if !billing.asked || crew.asking {
+    if crew.asking {
+        crew.asked += dt;
+        if crew.asked > LOST {
+            (crew.asking, crew.in_vain) = (false, crew.in_vain + 1);
+        }
+        return;
+    }
+    if !billing.asked {
         return;
     }
     (crew.next, crew.who, crew.picture) = (crew.next - dt, crew.who - dt, crew.picture - dt);
     if crew.next > 0.0 {
         return;
     }
-    (crew.asking, crew.next) = (true, if crew.in_vain >= PATIENCE { ASKS_IN_VAIN } else { ASKS });
+    (crew.asking, crew.asked, crew.next) = (true, 0.0, if crew.in_vain >= PATIENCE { ASKS_IN_VAIN } else { ASKS });
     let send = crew.send.clone();
     if let Some(said) = made_up() {
         let said: Value = serde_json::from_str(&said).unwrap_or_default();
@@ -391,18 +403,20 @@ impl Crew {
 /// What stands on one screen. Two that are the same look the same.
 #[derive(Clone, PartialEq, Default)]
 struct Page {
+    /// How much larger the menus are drawn than they are: on the screens here nothing is.
+    scale: f32,
     panes: Vec<(String, String, Vec<Line>)>,
     picture: Option<(Handle<Image>, String)>,
 }
 
-fn page(crew: &Crew, screen: usize) -> Page {
+fn page(crew: &Crew, screen: usize, scale: f32) -> Page {
     let print = if screen == 0 { LARGE } else { SMALL };
     let pane = |one: &Somebody| {
         let upto = one.shown.min(one.lines.len());
         (one.is.name.clone(), one.is.doing.clone(), one.lines[upto.saturating_sub(print.lines)..upto].to_vec())
     };
     let picture = crew.on.as_ref().filter(|_| screen == 0).map(|on| (on.0.clone(), on.2.clone()));
-    Page { panes: crew.on_screen(screen).into_iter().map(pane).collect(), picture }
+    Page { scale, panes: crew.on_screen(screen).into_iter().map(pane).collect(), picture }
 }
 
 fn draw(
@@ -411,6 +425,7 @@ fn draw(
     mut crew: ResMut<Crew>,
     mut billing: ResMut<Billing>,
     mut images: ResMut<Assets<Image>>,
+    scale: Option<Res<UiScale>>,
     mut cameras: Query<&mut Camera>,
     mut pages: Local<[Option<Page>; 3]>,
 ) {
@@ -447,14 +462,18 @@ fn draw(
     if crew.drawn.is_none() {
         crew.drawn = Some(set_up(&mut commands, &mut images));
     }
-    let now = [0, 1, 2].map(|screen| page(crew, screen));
+    if scale.as_ref().is_some_and(|s| s.is_changed()) {
+        crew.touched();
+    }
+    let scale = scale.map_or(1.0, |s| s.0.max(0.01));
+    let now = [0, 1, 2].map(|screen| page(crew, screen, scale));
     let Some(drawn) = &mut crew.drawn else { return };
     for (screen, now) in now.into_iter().enumerate() {
         // Marked, but the same: nothing is drawn.
         if std::mem::take(&mut drawn.marked[screen]) && pages[screen].as_ref() != Some(&now) {
             fill(&mut commands, drawn.roots[screen], &now, if screen == 0 { LARGE } else { SMALL });
             drawn.lit[screen] = crew.on.as_ref().filter(|_| screen == 0).map_or_else(|| glow(&now, screen), |on| on.1);
-            drawn.left[screen] = DRAWS;
+            drawn.left[screen] = if pages[screen].is_none() { FIRST } else { DRAWS.max(drawn.left[screen]) };
             pages[screen] = Some(now);
         }
         if let Ok(mut camera) = cameras.get_mut(drawn.cameras[screen]) {
@@ -465,7 +484,7 @@ fn draw(
             drawn.left[screen] = drawn.left[screen].saturating_sub(1);
         }
     }
-    drawn.ready |= drawn.left == [0; 3] && pages.iter().all(Option::is_some);
+    drawn.ready |= pages.iter().all(Option::is_some) && drawn.left.iter().all(|left| *left <= FIRST - DRAWS);
     if drawn.ready {
         let on = [0, 1, 2].map(|i| (drawn.images[i].clone(), drawn.lit[i]));
         if billing.on.as_ref() != Some(&on) {
@@ -495,40 +514,43 @@ fn set_up(commands: &mut Commands, images: &mut Assets<Image>) -> Drawn {
     Drawn { images: pictures, cameras, roots, left: [0; 3], marked: [true; 3], lit: [Vec3::ZERO; 3], ready: false }
 }
 
-fn letters(text: String, look: TextFont, color: Color, high: f32) -> impl Bundle {
+fn letters(text: String, (size, fat): (f32, bool), color: Color, high: f32, scale: f32) -> impl Bundle {
+    let look = if fat { bold(size / scale) } else { font(size / scale) };
     let layout = TextLayout { linebreak: LineBreak::NoWrap, ..default() };
-    (Text::new(text), look, TextColor(color), LineHeight::Px(high * 1.33), layout, Node { height: px(high * 1.33), flex_shrink: 0.0, ..default() })
+    (Text::new(text), look, TextColor(color), LineHeight::RelativeToFont(1.33 * high / size), layout, Node { height: px(high * 1.33 / scale), flex_shrink: 0.0, ..default() })
 }
 
 fn fill(commands: &mut Commands, root: Entity, page: &Page, print: Print) {
     commands.entity(root).despawn_related::<Children>();
+    let scale = page.scale;
+    let px = |v: f32| Val::Px(v / scale);
     if let Some((picture, words)) = &page.picture {
         commands.entity(root).with_children(|root| {
             root.spawn(Node { width: percent(100), height: percent(100), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() })
                 .with_child((ImageNode::new(picture.clone()), Node { max_width: percent(100), max_height: percent(100), ..default() }));
-            root.spawn((Node { position_type: PositionType::Absolute, left: px(0), bottom: px(0), padding: UiRect::axes(px(24), px(10)), ..default() }, BackgroundColor(ink().with_alpha(0.85))))
-                .with_child(letters(short(words, 80), font(26.0), pearl(), 26.0));
+            root.spawn((Node { position_type: PositionType::Absolute, left: px(0.0), bottom: px(0.0), padding: UiRect::axes(px(24.0), px(10.0)), ..default() }, BackgroundColor(ink().with_alpha(0.85))))
+                .with_child(letters(short(words, 80), (26.0, false), pearl(), 26.0, scale));
         });
         return;
     }
     let high = print.high;
     commands.entity(root).with_children(|root| {
         for (name, doing, lines) in &page.panes {
-            let pane = Node { flex_grow: 1.0, flex_basis: px(0), min_height: px(0), flex_direction: FlexDirection::Column, border: UiRect::all(px(2)), padding: UiRect::axes(px(20), px(6)), overflow: Overflow::clip(), ..default() };
+            let pane = Node { flex_grow: 1.0, flex_basis: px(0.0), min_height: px(0.0), flex_direction: FlexDirection::Column, border: UiRect::all(px(2.0)), padding: UiRect::axes(px(20.0), px(6.0)), overflow: Overflow::clip(), ..default() };
             root.spawn((pane, BorderColor::all(rim()))).with_children(|pane| {
                 pane.spawn(Node { column_gap: px(high * 0.6), flex_shrink: 0.0, ..default() }).with_children(|head| {
-                    head.spawn(letters(short(name, 20), bold(high), gold(), high));
-                    head.spawn(letters(short(doing, (print.wide * 5 / 4).saturating_sub(name.chars().count().min(20) * 5 / 4 + 4)), font(high * 0.8), muted(), high));
+                    head.spawn(letters(short(name, 20), (high, true), gold(), high, scale));
+                    head.spawn(letters(short(doing, (print.wide * 5 / 4).saturating_sub(name.chars().count().min(20) * 5 / 4 + 4)), (high * 0.8, false), muted(), high, scale));
                 });
                 // The newest at the bottom.
-                pane.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, justify_content: JustifyContent::FlexEnd, min_height: px(0), overflow: Overflow::clip(), ..default() }).with_children(|all| {
+                pane.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, justify_content: JustifyContent::FlexEnd, min_height: px(0.0), overflow: Overflow::clip(), ..default() }).with_children(|all| {
                     for line in lines {
                         let color = match line.kind {
                             Kind::Says => pearl(),
                             Kind::Tells => rim(),
                             Kind::Does => muted(),
                         };
-                        all.spawn(letters(line.text.clone(), font(high), color, high));
+                        all.spawn(letters(line.text.clone(), (high, false), color, high, scale));
                     }
                 });
             });
@@ -623,11 +645,19 @@ mod tests {
         tell(&mut app, Some(agents(&there())), json!({ "items": [item(1, "lead", "says", "hello")] }));
         app.update();
         assert_eq!(drawing(&mut app), 3);
-        (0..8).for_each(|_| app.update());
+        (0..FIRST + 4).for_each(|_| app.update());
         assert!(app.world().resource::<Billing>().on.is_some() && drawing(&mut app) == 0);
         tell(&mut app, None, json!({ "items": [] }));
         app.update();
         assert_eq!(drawing(&mut app), 0, "nothing new, nothing drawn");
+        // The menus twice as large, as on a screen of 2160 lines: drawn anew, and as large on the screen here as before.
+        app.update();
+        let sizes = |app: &mut App| app.world_mut().query::<&TextFont>().iter(app.world()).map(|f| if let FontSize::Px(v) = f.font_size { v } else { 0.0 }).fold(0.0, f32::max);
+        let was = sizes(&mut app);
+        app.insert_resource(UiScale(2.0));
+        app.update();
+        assert_eq!(drawing(&mut app), 3);
+        assert!(was > 0.0 && (sizes(&mut app) * 2.0 - was).abs() < 1e-3, "{was}");
         app.world_mut().resource_mut::<Billing>().asked = false;
         (0..3).for_each(|_| app.update());
         assert!(app.world().resource::<Billing>().on.is_none());

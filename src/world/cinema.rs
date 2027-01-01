@@ -375,11 +375,14 @@ fn night(now: Res<Now>, mut lights: Query<&mut PointLight, With<NightLight>>, bu
 /// So near the window of the projector a blow counts, metres.
 const STRUCK: f32 = 0.9;
 
-/// A blow or a shot at the projector's window, and the other kind of show runs.
-fn strike(mut blows: MessageReader<super::Blow>, windows: Query<(&Part, &GlobalTransform, &Mesh3d)>, meshes: Res<Assets<Mesh>>, switches: Res<Switches>, mut show: ResMut<Show>) {
-    for blow in blows.read() {
+/// The player's own blow or shot at the projector's window, and the other kind of show runs.
+fn strike(mut blows: MessageReader<super::Blow>, windows: Query<(&Part, &GlobalTransform, &Mesh3d)>, meshes: Res<Assets<Mesh>>, switches: Res<Switches>, mut show: ResMut<Show>, time: Res<Time>, mut rests: Local<f32>) {
+    *rests = (*rests - time.delta_secs()).max(0.0);
+    for blow in blows.read().filter(|b| matches!(b.by, super::By::Sword | super::By::Hammer | super::By::Shot | super::By::Thrown)) {
         let near = || windows.iter().filter(|(part, ..)| **part == Part::Window).any(|(_, at, mesh)| at.transform_point(shape_middle(meshes.get(mesh))).distance(blow.at) < STRUCK);
-        if switches.on("cinema_crew") && near() {
+        if *rests == 0.0 && switches.on("cinema_crew") && near() {
+            // One swing may strike more than once.
+            *rests = 0.5;
             show.pictures_only = !show.pictures_only;
             info!("cinema: the projector was struck, {}", if show.pictures_only { "the pictures run" } else { "who builds it runs" });
         }
