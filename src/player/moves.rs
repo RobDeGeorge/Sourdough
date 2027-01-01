@@ -1230,6 +1230,58 @@ mod tests {
         block(Vec3::new(long, high, 6.0), Vec3::new(long / 2.0, high / 2.0, 0.0))
     }
 
+    /// A slide from a full run, how far and how long; a jump on the spot, how high and how long.
+    fn measured(r: MovesRecipe) -> [f32; 4] {
+        let mut app = world([block(Vec3::new(200.0, 1.0, 20.0), Vec3::new(0.0, -0.5, 0.0))]);
+        app.world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
+                let both = Both { tall: Solids { query: &query, shape: &tall, filter: &filter }, low: Solids { query: &query, shape: &short, filter: &filter } };
+                let stands = || {
+                    let mut m = Motion::standing_at(Vec3::new(-50.0, 0.0, 0.0));
+                    m.limbs = r.limbs();
+                    (0..10).for_each(|_| motion::advance(&mut m, &both.tall, Vec3::ZERO, false, TICK));
+                    (m, Moves::default())
+                };
+                let (mut m, mut moves) = stands();
+                let (from, mut ticks) = (m.pos.x, 0);
+                m.vel = Vec3::X * r.run;
+                let ask = Ask { way: Vec3::X, sprint: true, jump: false, crouch: false, air: true, hangs: true, climb: None, cable: None, keys: Vec2::ZERO, flow: FLOWS };
+                while moves.advance(&mut m, &both, Ask { crouch: ticks == 0, ..ask }, &r, TICK) && moves.sliding() && ticks < 2000 {
+                    ticks += 1;
+                }
+                let far = m.pos.x - from;
+                let (mut up, _) = stands();
+                let (low, mut high, mut long) = (up.pos.y, 0.0_f32, 0);
+                while long == 0 || (up.ground.is_none() && long < 2000) {
+                    motion::advance(&mut up, &both.tall, Vec3::ZERO, long == 0, TICK);
+                    (high, long) = (high.max(up.pos.y - low), long + 1);
+                }
+                [far, ticks as f32 * TICK.as_secs_f32(), high, long as f32 * TICK.as_secs_f32()]
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn what_is_moved_on_the_page_reaches_the_body_as_the_page_says() {
+        use super::super::movement::{Movement, leap, slide};
+        let mut page = Movement::default();
+        let usual = measured(page.now());
+        for (name, to) in [("slide_drag", 8.0), ("slide_push", 0.0), ("jump", 7.6), ("gravity", 20.0)] {
+            let before = measured(page.now());
+            page.put(name, to, 0.0);
+            assert_ne!(before, measured(page.now()), "{name}");
+        }
+        let moved = measured(page.now());
+        assert!(moved[0] < 0.6 * usual[0], "{usual:?} {moved:?}");
+        for (r, was) in [(MovesRecipe::default(), usual), (page.now(), moved)] {
+            let ((far, slides), (high, flies)) = (slide(&r), leap(&r));
+            for (says, is, off) in [(far, was[0], 0.1), (slides, was[1], 0.1), (high, was[2], 0.1), (flies, was[3], 0.1)] {
+                assert!((says - is).abs() < off * is, "the page says {says}, it is {is}: {was:?}");
+            }
+        }
+    }
+
     #[test]
     fn a_slide_keeps_its_speed_for_a_while_and_then_one_runs_on() {
         let path = run(&mut world([]), Vec3::X * -15.0, 3.0, true, |_, i| (false, i == 0));
