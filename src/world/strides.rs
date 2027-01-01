@@ -40,6 +40,8 @@ const LEAVES: [f32; 4] = [0.63, 0.62, 0.37, 0.35];
 /// practice (Murphy et al. 2021, J Clin Transl Res, PMC8580521: 10.59 m/s, 2.25 m, 0.090 s on the ground). 13 is faster than anybody runs:
 /// AN ESTIMATE. The parts at both are chosen so that the body goes no further over a foot, 0.85 m, than at 8.4, and no leg gets too long.
 const STEPS: [(f32, f32, f32); 8] = [(0.35, 0.42, 0.68), (1.22, 0.71, 0.61), (1.59, 0.83, 0.58), (3.65, 1.34, 0.31), (4.73, 1.57, 0.28), (8.4, 2.02, 0.21), (10.6, 2.25, 0.19), (13.0, 2.55, 0.168)];
+/// Up to here the steps were before anybody could go faster, in metres a second.
+pub const SPRINT: f32 = 8.4;
 /// How far behind the hips the middle of the way lies that a bearing foot goes under them, by pace, in metres.
 const BEHIND: [f32; 4] = [0.05, 0.08, 0.10, 0.11];
 /// Between these speeds a walk becomes a run: people change over at about 2 metres a second.
