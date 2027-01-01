@@ -186,6 +186,21 @@ impl Loose {
 #[derive(Resource, Default)]
 pub struct Hands(pub Option<Entity>);
 
+/// Whoever needs their hands for something else lets go of what they carry. It is as solid again as it was, for boats too.
+pub fn lets_go(commands: &mut Commands, hands: &mut Hands) {
+    let Some(body) = hands.0.take() else { return };
+    commands.queue(move |world: &mut World| {
+        let Some(layer) = world.get::<Loose>(body).map(|l| l.layer) else { return };
+        let mut parts = vec![body];
+        while let Some(part) = parts.pop() {
+            parts.extend(world.get::<Children>(part).into_iter().flatten().copied());
+            if let Some(mut layers) = world.get_mut::<CollisionLayers>(part) {
+                *layers = CollisionLayers::new(layer, LayerMask::ALL);
+            }
+        }
+    });
+}
+
 /// What the hands are on their way to, or what they are setting down: switch `hands_things`.
 #[derive(Resource, Default)]
 pub struct Way {
@@ -727,6 +742,21 @@ mod tests {
 
     #[derive(Resource)]
     struct Clock(f32);
+
+    /// Let go because one climbs or boards, a crate is as solid as it was: nobody walks through it, and it does not fall through boats.
+    #[test]
+    fn what_is_let_go_is_solid_again() {
+        let (mut app, thing) = shaken(0.0);
+        let layer = app.world().get::<Loose>(thing).unwrap().layer;
+        let held = CollisionLayers::new(LOOSE, LayerMask(!super::super::boat::BOAT.0));
+        let parts: Vec<Entity> = app.world_mut().query_filtered::<(Entity, &CollisionLayers), Without<Loose>>().iter(app.world()).filter(|(_, l)| l.memberships == layer).map(|(e, _)| e).collect();
+        assert!(!parts.is_empty());
+        parts.iter().for_each(|p| *app.world_mut().get_mut::<CollisionLayers>(*p).unwrap() = held);
+        app.insert_resource(Hands(Some(thing)));
+        app.world_mut().run_system_once(|mut commands: Commands, mut hands: ResMut<Hands>| lets_go(&mut commands, &mut hands)).unwrap();
+        assert!(app.world().resource::<Hands>().0.is_none());
+        assert!(parts.iter().all(|p| *app.world().get::<CollisionLayers>(*p).unwrap() == CollisionLayers::new(layer, LayerMask::ALL)));
+    }
 
     /// With a body round one's eyes, as in the game: on the table, before a barrel, and nowhere if it is too far.
     #[test]
