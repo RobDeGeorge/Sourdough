@@ -1,0 +1,28 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "over-side",
+   "route": "tests/routes/uses/over-side.json"
+  },
+  {
+   "name": "wall-side",
+   "route": "tests/routes/uses/wall-side.json"
+  },
+  {
+   "name": "slide-side",
+   "route": "tests/routes/uses/slide-side.json"
+  },
+  {
+   "name": "crouch-side",
+   "route": "tests/routes/uses/crouch-side.json"
+  }
+ ],
+ "as": "routes"
+}
