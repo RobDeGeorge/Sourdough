@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use super::painted::{Painted, dressed};
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
-use crate::player::climb::Climb;
+use crate::player::climb::{Cable, Climb};
 use crate::player::motion::Motion;
 use crate::player::moves::Moves;
 
@@ -124,6 +124,39 @@ fn frame() -> [(Vec3, Vec3, f32); 3] {
     ]
 }
 
+/// The cable over the five trunks of the lap (switch `zip_lines`): from above the ledge behind the last two walls down to beyond the
+/// turning. Who takes it passes the same gates as on foot.
+pub const ZIP: Cable = Cable([Vec3::new(-62.6, 17.55, 85.9), Vec3::new(-88.5, 14.95, 80.7)]);
+
+/// A gate at each end that holds it, wide enough to run through: two posts and a beam on them. One goes on under the lower one.
+fn holders() -> [(Vec3, Vec3, f32); 6] {
+    const HALF: f32 = 1.35;
+    const FLOOR: f32 = 12.21;
+    let across = ZIP.along().cross(Vec3::Y).normalize();
+    let [[a, b, c], [d, e, f]] = ZIP.0.map(|end| {
+        let foot = |s: f32| (end + across * HALF * s).with_y(FLOOR - 0.6);
+        let head = |s: f32| end + across * HALF * s + Vec3::Y * 0.22;
+        let beam = across * (HALF + 0.22);
+        [(foot(-1.0), head(-1.0), 0.11), (foot(1.0), head(1.0), 0.11), (end - beam, end + beam, 0.09)]
+    });
+    [a, b, c, d, e, f]
+}
+
+/// As `stand`, for the cable.
+pub fn stretch(commands: &mut Commands, whole: Entity, area: &CurrentArea, meshes: &mut Assets<Mesh>, painted: &mut Assets<Painted>) {
+    let mut paint = |name: &str, r: f32, g: f32, b: f32, rough: f32, metallic: f32| {
+        painted.add(dressed(name, StandardMaterial { base_color: Color::linear_rgb(r, g, b), perceptual_roughness: rough, metallic, ..default() }, area))
+    };
+    let (wood, wire) = (paint("Climb_Wood", 0.20, 0.115, 0.06, 0.9, 0.0), paint("Zip_Wire", 0.10, 0.10, 0.105, 0.45, 0.8));
+    let far = || VisibilityRange::abrupt(0.0, 160.0);
+    commands.spawn((Name::new("Zip_Wire"), ZIP, Mesh3d(meshes.add(stick(ZIP.0[0], ZIP.0[1], 0.012, 8))), MeshMaterial3d(wire), Transform::default(), far(), ChildOf(whole)));
+    for (from, to, r) in holders() {
+        let line = to - from;
+        let place = Transform::from_translation((from + to) * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::Y, line.normalize()));
+        commands.spawn((Name::new("Zip_Frame"), Mesh3d(meshes.add(Cylinder::new(r, line.length()))), MeshMaterial3d(wood.clone()), place, RigidBody::Static, Collider::cylinder(r, line.length()), far(), ChildOf(whole)));
+    }
+}
+
 /// `whole` is the course; its own space is the world's without the way the world has been shifted.
 pub fn stand(commands: &mut Commands, whole: Entity, area: &CurrentArea, meshes: &mut Assets<Mesh>, painted: &mut Assets<Painted>) {
     let mut paint = |name: &str, r: f32, g: f32, b: f32| {
@@ -175,6 +208,22 @@ mod tests {
         for (p, n) in places.iter().zip(normals).filter(|(p, _)| p[1] > hangs.foot.y + 0.1) {
             let out = (Vec3::from(*p) - hangs.foot).with_y(0.0);
             assert!((0.009..0.024).contains(&out.length()) && Vec3::from(*n).dot(out) > 0.0, "{p:?} {n:?}");
+        }
+    }
+
+    /// From the ledge it takes a jump to reach the cable, one clears everything below, and passes under the beam at its end.
+    #[test]
+    fn the_cable_leads_from_the_ledge_over_the_trunks() {
+        let hands = MovesRecipe::default().hands;
+        let feet = |x: f32| ZIP.at((x - ZIP.0[0].x) / ZIP.along().x).y - hands;
+        assert!(feet(-65.0) > 14.81 + 0.4 && feet(-65.0) < 14.81 + 0.9, "{}", feet(-65.0));
+        // The block in the middle of the trunks, and the last trunk.
+        assert!(feet(-77.3) > 13.31 + 0.3 && feet(-82.9) > 12.78 + 0.2);
+        // Not far to fall at the end, and a whole body fits under the beam.
+        assert!((0.3..1.0).contains(&(feet(-88.0) - 12.21)) && ZIP.0[1].y - 0.09 - 12.21 > 2.0);
+        // Where the gates of the lap are, it is between their sides.
+        for (x, z) in [(-72.5, 83.0f32), (-76.4, 83.0)] {
+            assert!((ZIP.at((x - ZIP.0[0].x) / ZIP.along().x).z - z).abs() < 1.3);
         }
     }
 }

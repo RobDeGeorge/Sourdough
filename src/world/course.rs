@@ -233,6 +233,9 @@ fn set_up(
     if switches.on("course_climbs") {
         super::climbs::stand(&mut commands, whole, &area, &mut meshes, &mut painted);
     }
+    if lap && switches.on("zip_lines") {
+        super::climbs::stretch(&mut commands, whole, &area, &mut meshes, &mut painted);
+    }
     let more = if lap { course_lap::stand(&mut commands, whole, &area, &mut meshes, &mut painted) } else { 0 };
     info!("course: {} solid shapes, {count} pieces of the model, {more} of the lap", BITS.len());
 }
