@@ -44,17 +44,21 @@ impl Neck {
     }
 
     /// How far down one can look without the collar in the picture, which shows `half` to below its middle. Straight ahead its middle
-    /// stays out, aside all of it.
+    /// stays out, aside all of it. Without a seat the chest comes along, only later, so that counts as ahead; and who looks back over the
+    /// shoulder, from a ladder or an edge, turns all of themselves and sees where they would come down.
     pub fn lowest(&self, yaw: f32, half: f32) -> f32 {
         let (down, ahead) = (-self.lid.y, self.lid.dot(Quat::from_rotation_y(yaw) * Vec3::NEG_Z));
         // Lying, hanging: it is not below.
         if down < 0.05 {
             return -MAX_PITCH;
         }
-        let aside = ((wrap(yaw - self.chest).abs() - 0.35) / 0.65).clamp(0.0, 1.0);
+        let off = wrap(yaw - self.chest).abs();
+        let aside = ((off - if self.seat.is_some() { 0.35 } else { 0.70 }) / 0.65).clamp(0.0, 1.0);
         let (middle, rim) = (down.atan2(ahead) - 0.05, down.atan2(ahead + RIM));
         let angle = middle + (rim - middle) * aside * aside * (3.0 - 2.0 * aside);
-        -(angle - half).clamp(ALWAYS, MAX_PITCH)
+        let held = (angle - half).clamp(ALWAYS, MAX_PITCH);
+        let back = if self.seat.is_some() { 0.0 } else { ((off - 1.5) / 0.6).clamp(0.0, 1.0) };
+        -(held + (MAX_PITCH - held) * back * back * (3.0 - 2.0 * back))
     }
 }
 
@@ -174,6 +178,26 @@ mod tests {
             look = to;
         }
         assert!((look.x - MOST.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn from_a_ladder_one_sees_where_one_would_come_down() {
+        let free = Neck { seat: None, ..sat(0.0) };
+        for side in [-1.0, 1.0] {
+            for off in [130f32, 150.0, 180.0] {
+                let lowest = free.lowest(side * off.to_radians(), 0.52);
+                assert!((lowest + MAX_PITCH).abs() < 1e-3, "{off}: {lowest}");
+            }
+            // Standing, the chest is half a turn of the head behind.
+            let (ahead, late) = (free.lowest(0.0, 0.52), free.lowest(side * 34f32.to_radians(), 0.52));
+            assert!((ahead - late).abs() < 0.10, "{ahead} {late}");
+            // Just over the shoulder the collar stays out, and nothing jumps on the way there.
+            assert!(free.lowest(side * 1.45, 0.52) > -0.75, "{}", free.lowest(side * 1.45, 0.52));
+            for n in 0..180 {
+                let at = |n: i32| free.lowest(side * (n as f32).to_radians(), 0.52);
+                assert!((at(n + 1) - at(n)).abs() < 0.06, "{n}");
+            }
+        }
     }
 
     #[test]
