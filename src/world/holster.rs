@@ -17,6 +17,8 @@ pub struct OnBody {
     near: Option<Trunk>,
     /// How much further out each thing lies on the clothes of whoever one is now.
     fits: Vec<(&'static str, f32)>,
+    /// Seated in the ship, whose seat has a back, or nobody is to be seen it could hang on: then it is not seen either.
+    pub packed: bool,
 }
 
 /// What a thing is kept in on the body: seen as long as one carries that thing, also while it is in the hand.
@@ -44,7 +46,7 @@ impl OnBody {
 
     /// It hangs there for all to see.
     pub fn shows(&self, name: &str) -> bool {
-        self.drawn.is_some() && holds::of(name).is_some_and(|it| !it.pouch)
+        self.drawn.is_some() && !self.packed && holds::of(name).is_some_and(|it| !it.pouch)
     }
 }
 
@@ -70,7 +72,7 @@ fn hang(
     mut things: Query<(&Carried, &mut Transform), Without<PlayerCamera>>,
     mut pouches: Query<(&Pouch, &mut Transform, &mut Visibility), (Without<Carried>, Without<PlayerCamera>)>,
 ) {
-    let trunk = on.drawn.filter(|_| switches.on("things_on_body"));
+    let trunk = on.drawn.filter(|_| switches.on("things_on_body") && !on.packed);
     for (pouch, mut at, mut seen) in &mut pouches {
         let worn = trunk.zip(holds::of(pouch.0)).filter(|_| things.iter().any(|(t, _)| t.name == pouch.0 && t.place != Place::Rack));
         seen.set_if_neq(if worn.is_some() { Visibility::Inherited } else { Visibility::Hidden });
