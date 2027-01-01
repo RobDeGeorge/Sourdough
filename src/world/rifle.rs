@@ -51,6 +51,11 @@ const RESTS: f32 = 0.85;
 const HARD: f32 = 1.5;
 /// Seconds that a beam is seen, and that a mark glows and stays.
 const LASTS: f32 = 0.38;
+/// Beside whoever shot it goes out sooner: from then on its near end runs along it, so many metres a second.
+const LETS_GO: f32 = 0.09;
+const RUNS: f32 = 90.0;
+/// Nobody gets so far in a moment: whoever does went through a portal, and the beam stays behind.
+const LEAPS: f32 = 3.0;
 const GLOWS: f32 = 7.0;
 const STAYS: f32 = 60.0;
 const MARKS: usize = 24;
@@ -66,6 +71,8 @@ struct Rifle {
     /// 0 at the hip, 1 behind the scope.
     raised: f32,
     sway: Sway,
+    /// Where its muzzle is and which way it looks, while it is in the hand.
+    tip: Option<(Vec3, Vec3)>,
 }
 
 #[derive(Component)]
@@ -79,6 +86,8 @@ struct Beam {
     wide: f32,
     look: Look,
     bright: f32,
+    /// This piece came out of the rifle and hangs on its muzzle: `hangs`.
+    of_gun: bool,
 }
 
 /// The core has an edge, the light round it has none.
@@ -213,7 +222,7 @@ fn set_up(
             Switch::new("rifle"),
             Carried::new("Laser_Rifle", 4, Some(rack)),
             Glows { paints: glows, now: 1.0 },
-            Rifle { rests: 0.0, kicked: 0.0, raised: 0.0, sway: default() },
+            Rifle { rests: 0.0, kicked: 0.0, raised: 0.0, sway: default(), tip: None },
             rack,
             Visibility::default(),
         ))
@@ -280,6 +289,7 @@ fn wield(
     }
     for (mut carried, mut gun, mut at, mut seen) in &mut guns {
         gun.rests -= dt;
+        let was = gun.tip.take();
         gun.kicked *= (-7.0 * dt).exp();
         let held = carried.place == Place::Hand && matches!(mode, MoveMode::Walk | MoveMode::Fly);
         let ready = carried.draw.ready();
@@ -310,23 +320,25 @@ fn wield(
         pose.turn *= Quat::from_rotation_x(0.07 * kick);
         let pose = carried.draw.put_on(pose);
         *at = Transform { translation: camera.transform_point(pose.at), rotation: camera.rotation * pose.turn, scale: Vec3::ONE };
+        let muzzle = if through { camera.transform_point(Vec3::new(0.0, -0.06, -0.3)) } else { at.transform_point(MUZZLE) };
+        gun.tip = Some((muzzle, *camera.forward())).filter(|_| was.is_none_or(|(was, _)| was.distance(muzzle) < LEAPS));
 
         let Some(kit) = kit.as_ref().filter(|_| ready && intent.use_hand && gun.rests <= 0.0) else { continue };
         (gun.rests, gun.kicked) = (RESTS, 1.0);
-        let muzzle = if through { camera.transform_point(Vec3::new(0.0, -0.06, -0.3)) } else { at.transform_point(MUZZLE) };
+        gun.tip = Some((muzzle, *camera.forward()));
         ui.write(of_a_gun(&switches, &camera, "laser", muzzle, 0.7, (0.7, default())));
         commands.spawn(((InArea, Layer::Things), Flash { age: 0.0, bright: 90_000.0 }, PointLight { color: RED.into(), range: 9.0, radius: 0.05, shadow_maps_enabled: false, ..default() }, Transform::from_translation(muzzle)));
 
         let (mut from, mut look, mut starts, mut left) = (camera.translation, *camera.forward(), muzzle, FAR);
         // In at one portal and out at the other, but not for ever between two that face each other.
-        for _ in 0..5 {
+        for piece in 0..5 {
             let filter = met_by_blows(me);
             let Ok(way) = Dir3::new(look) else { break };
             let hit = space.cast_ray(from, way, left, false, &filter);
             let far = hit.map_or(left, |h| h.distance);
             let goes_on = enters(&open, from, look, far + 0.3);
             let to = from + look * goes_on.map_or(far, |(d, _)| d);
-            draw(&mut commands, &mut looks, &mut softs, kit, starts, to);
+            draw(&mut commands, &mut looks, &mut softs, kit, starts, to, piece == 0);
             if let Some(top) = sea.surface(to) && to.y < top && from.y > top {
                 let p = from.lerp(to, (from.y - top) / (from.y - to.y));
                 splashes.write(Splash { at: p, strength: 0.30 });
@@ -446,7 +458,7 @@ pub(super) fn flash(commands: &mut Commands, at: Vec3, bright: f32, colour: Line
 }
 
 /// White-hot in the middle, red round that, and a wide faint glow: the haze it lights on its way.
-fn draw(commands: &mut Commands, looks: &mut Assets<StandardMaterial>, softs: &mut Assets<BeamMaterial>, kit: &Kit, from: Vec3, to: Vec3) {
+fn draw(commands: &mut Commands, looks: &mut Assets<StandardMaterial>, softs: &mut Assets<BeamMaterial>, kit: &Kit, from: Vec3, to: Vec3, of_gun: bool) {
     let Ok((way, long)) = Dir3::new_and_length(to - from) else { return };
     let turn = Quat::from_rotation_arc(Vec3::Y, *way);
     for (wide, colour, bright, soft) in [(0.006, LinearRgba::rgb(1.0, 0.72, 0.60), 30_000.0, 0.0), (0.026, RED, 6_000.0, 3.0), (0.110, RED, 340.0, 4.0)] {
@@ -461,12 +473,22 @@ fn draw(commands: &mut Commands, looks: &mut Assets<StandardMaterial>, softs: &m
         };
         rod.insert((
             (InArea, Layer::Things),
-            Beam { age: 0.0, wide, look, bright },
+            Beam { age: 0.0, wide, look, bright, of_gun },
             Mesh3d(kit.rod.clone()),
             Transform { translation: from + *way * long / 2.0, rotation: turn, scale: Vec3::new(wide, long, wide) },
             NotShadowCaster,
         ));
     }
+}
+
+/// A beam that came out of a muzzle and glows for so long already: where its near end is now, and how much of it is seen.
+/// It hangs on the muzzle wherever that goes, and ends where it struck; whoever ran on used to have it in the back (the owner's
+/// note 158). Turned aside it fades, and turned away, or with its end passed, there is none.
+fn hangs((tip, looks): (Vec3, Vec3), to: Vec3, age: f32) -> Option<(Vec3, f32)> {
+    let (way, long) = Dir3::new_and_length(to - tip).ok()?;
+    let seen = smooth(0.55, 0.90, way.dot(looks));
+    let gone = (age - LETS_GO).max(0.0) * RUNS;
+    (seen > 0.0 && gone < long).then(|| (tip + *way * gone, seen))
 }
 
 /// How bright a mark still glows after so many seconds, and in which colour: yellow, then red, then only black.
@@ -480,6 +502,7 @@ fn fade(
     time: Res<Time>,
     (mut looks, mut softs): (ResMut<Assets<StandardMaterial>>, ResMut<Assets<BeamMaterial>>),
     mut beams: Query<(Entity, &mut Beam, &mut Transform)>,
+    guns: Query<&Rifle>,
     mut flashes: Query<(Entity, &mut Flash, &mut PointLight)>,
     mut marks: Query<(Entity, &mut Mark)>,
 ) {
@@ -491,8 +514,22 @@ fn fade(
             commands.entity(one).despawn();
             continue;
         }
+        let mut seen = 1.0;
+        if beam.of_gun {
+            let to = at.translation + at.rotation * Vec3::Y * at.scale.y / 2.0;
+            let Some((near, much)) = guns.iter().find_map(|gun| gun.tip).and_then(|tip| hangs(tip, to, beam.age)) else {
+                commands.entity(one).despawn();
+                continue;
+            };
+            let Ok((way, long)) = Dir3::new_and_length(to - near) else { continue };
+            (at.translation, at.rotation, at.scale.y) = (near.midpoint(to), Quat::from_rotation_arc(Vec3::Y, *way), long);
+            seen = much;
+            if let Look::Soft(soft) = &beam.look && let Some(mut look) = softs.get_mut(soft) {
+                look.set_way(way);
+            }
+        }
         at.scale = Vec3::new(beam.wide * (0.4 + 0.6 * left), at.scale.y, beam.wide * (0.4 + 0.6 * left));
-        let bright = beam.bright * left * left;
+        let bright = beam.bright * left * left * seen;
         match &beam.look {
             Look::Core(core) => {
                 if let Some(mut look) = looks.get_mut(core) {
@@ -539,6 +576,36 @@ mod tests {
         let (hot, warm, cold) = (cools(0.0), cools(3.5), cools(GLOWS));
         assert!(hot.green / hot.red > 2.0 * warm.green / warm.red);
         assert!(hot.red > 5.0 * warm.red && warm.red > 0.0 && cold.red == 0.0);
+    }
+
+    /// The owner's note 158: running, sliding, jumping, past the very place it struck, and turning round.
+    #[test]
+    fn nobody_runs_through_ones_own_beam() {
+        const TICK: f32 = 1.0 / 60.0;
+        for (pace, up, turns) in [(8.0, 0.0, 0.0), (14.0, -3.0, 0.0), (8.0, 4.0, 0.0), (8.0, 0.0, 9.0), (0.0, 0.0, 14.0), (-8.0, 0.0, 0.0)] {
+            for far in [0.4, 1.5, 6.0, 300.0] {
+                // The eye looks a little aside of where the muzzle is, as in the hand.
+                let (start, to) = (Vec3::new(0.18, 1.5, -0.9), Vec3::new(0.0, 1.6, -0.9 - far));
+                let mut ticks = 0;
+                for n in 0..(LASTS / TICK) as u32 {
+                    let t = n as f32 * TICK;
+                    let looks = Quat::from_rotation_y(turns * t) * Vec3::NEG_Z;
+                    let tip = start + Vec3::new(0.0, up * t, -pace * t);
+                    let Some((near, seen)) = hangs((tip, looks), to, t) else { continue };
+                    ticks += 1;
+                    assert!((0.0..=1.0).contains(&seen) && seen > 0.0);
+                    for k in 0..=20 {
+                        let p = near.lerp(to, k as f32 / 20.0);
+                        assert!((p - tip).dot(looks) > -1e-4, "{p} lies behind the muzzle at {tip}, {far} m, {pace} m/s, after {t} s");
+                    }
+                    // Beside whoever shot, it is over by then.
+                    assert!(t <= 0.15 || near.distance(tip) > 4.0, "{t}");
+                }
+                assert!(ticks > 0, "fired, it is there at once");
+                assert!(far < 100.0 || turns > 0.0 || ticks > 20, "a long one is seen to its end: {ticks}");
+            }
+        }
+        assert!(hangs((Vec3::ZERO, Vec3::NEG_Z), Vec3::Z, 0.0).is_none(), "passed");
     }
 
     #[test]
