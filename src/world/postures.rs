@@ -452,15 +452,19 @@ pub fn pulls_out(yaw: f32, edge: Vec3, eye: Vec3, done: f32) -> Plan {
     plan
 }
 
-/// The bones of somebody who does as planned.
+/// So far below the cable it hangs.
+pub const BAR: f32 = 0.12;
+/// So far before the eyes it is.
+pub fn bar_ahead(fast: f32) -> f32 {
+    0.10 + 0.012 * fast.abs().min(14.0)
+}
+
 /// Where the wooden bar is that one holds under a cable from `a` to `b`, `fast` along it (less than 0: towards `a`): its middle, its own z
 /// against the way one goes and its x along the bar. It hangs `BAR` below the cable, and the faster one goes the further it is before one.
-pub const BAR: f32 = 0.12;
 pub fn bar(a: Vec3, b: Vec3, fast: f32, eye: Vec3) -> Transform {
     let along = (b - a).normalize_or(Vec3::X);
     let way = if fast < 0.0 { -along } else { along };
-    let ahead = 0.10 + 0.012 * fast.abs().min(14.0);
-    let on = (along.dot(eye - a) + ahead * fast.signum()).clamp(0.0, a.distance(b));
+    let on = (along.dot(eye - a) + bar_ahead(fast) * fast.signum()).clamp(0.0, a.distance(b));
     Transform::from_translation(a + along * on - Vec3::Y * BAR).with_rotation(facing((-way.x).atan2(-way.z)))
 }
 
@@ -484,6 +488,7 @@ pub fn glides(bar: Transform, fast: f32, along: f32, eye: Vec3) -> Plan {
     plan
 }
 
+/// The bones of somebody who does as planned.
 pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) -> Pose {
     let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
     let part = |a: usize, b: usize| rest[b] - rest[a];

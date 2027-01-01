@@ -6,11 +6,13 @@ use bevy::camera::visibility::VisibilityRange;
 use bevy::prelude::*;
 
 use super::painted::{Painted, dressed};
+use super::postures;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::climb::{Cable, Climb};
 use crate::player::motion::Motion;
 use crate::player::moves::Moves;
+use crate::player::{CameraSystems, PlayerCamera};
 
 /// Between the rails of a ladder, from rung to rung, and from hand to hand on a rope.
 const WIDE: f32 = 0.44;
@@ -32,7 +34,7 @@ pub struct ClimbsPlugin;
 
 impl Plugin for ClimbsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, sounds.in_set(crate::state::Playing));
+        app.add_systems(Update, (sounds, whirrs, handle.after(CameraSystems)).in_set(crate::state::Playing));
     }
 }
 
@@ -150,6 +152,8 @@ pub fn stretch(commands: &mut Commands, whole: Entity, area: &CurrentArea, meshe
     let (wood, wire) = (paint("Climb_Wood", 0.20, 0.115, 0.06, 0.9, 0.0), paint("Zip_Wire", 0.10, 0.10, 0.105, 0.45, 0.8));
     let far = || VisibilityRange::abrupt(0.0, 160.0);
     commands.spawn((Name::new("Zip_Wire"), ZIP, Mesh3d(meshes.add(stick(ZIP.0[0], ZIP.0[1], 0.012, 8))), MeshMaterial3d(wire), Transform::default(), far(), ChildOf(whole)));
+    let handle = (Name::new("Zip_Handle"), Grip::default(), Mesh3d(meshes.add(bar())), MeshMaterial3d(wood.clone()), Transform::from_translation(ZIP.0[0]), VisibilityRange::abrupt(0.0, 60.0));
+    commands.spawn((handle, ChildOf(whole)));
     for (from, to, r) in holders() {
         let line = to - from;
         let place = Transform::from_translation((from + to) * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::Y, line.normalize()));
@@ -173,6 +177,67 @@ pub fn stand(commands: &mut Commands, whole: Entity, area: &CurrentArea, meshes:
         let mesh = meshes.add(Cylinder::new(r, line.length()));
         commands.spawn((Name::new("Climb_Frame"), Mesh3d(mesh), MeshMaterial3d(wood.clone()), place, RigidBody::Static, Collider::cylinder(r, line.length()), far(), ChildOf(whole)));
     }
+}
+
+/// The wooden bar one holds on to under the cable: how far along it hangs now. With nobody on it, it runs back to the upper end.
+#[derive(Component, Default)]
+struct Grip(f32);
+
+/// Where the handle waits, before the end, and how fast it runs back there and into the hands, in metres a second.
+const WAITS: f32 = 1.2;
+const BACK: f32 = 7.0;
+const COMES: f32 = 60.0;
+
+/// The bar along x, `BAR` below the wire, and a loop from it over the wheel that runs on it.
+fn bar() -> Mesh {
+    let over = Vec3::Y * postures::BAR;
+    together([
+        stick(Vec3::X * -0.18, Vec3::X * 0.18, 0.015, 12),
+        stick(Vec3::X * -0.06, over - Vec3::X * 0.012, 0.007, 8),
+        stick(Vec3::X * 0.06, over + Vec3::X * 0.012, 0.007, 8),
+        stick(over - Vec3::X * 0.014, over + Vec3::X * 0.014, 0.028, 14),
+    ])
+}
+
+/// The handle goes where the hands are, as `postures::bar` says for both.
+fn handle(time: Res<Time>, me: Single<&Moves>, camera: Single<&Transform, (With<PlayerCamera>, Without<Grip>)>, mut all: Query<(&mut Grip, &mut Transform, &ChildOf)>, wholes: Query<&GlobalTransform>) {
+    let held = me.gliding();
+    for (mut handle, mut place, whole) in &mut all {
+        let shifted = wholes.get(whole.parent()).map_or(Vec3::ZERO, |w| w.translation());
+        let ([a, b], along) = (ZIP.0, ZIP.along());
+        let high = if a.y > b.y { WAITS } else { ZIP.long() - WAITS };
+        let (to, fast, quick) = held.map_or((high, 0.0, BACK), |(on, fast)| ((postures::bar(on.0[0], on.0[1], fast, camera.translation).translation - shifted - a).dot(along), fast, COMES));
+        let far = handle.0 + (to - handle.0).clamp(-quick * time.delta_secs(), quick * time.delta_secs());
+        let new = if let Some((on, _)) = held && (far - to).abs() < 1e-3 {
+            let bar = postures::bar(on.0[0], on.0[1], fast, camera.translation);
+            bar.with_translation(bar.translation - shifted)
+        } else {
+            postures::bar(a, b, 0.0, a + along * (far - postures::bar_ahead(0.0)))
+        };
+        handle.0 = far;
+        place.set_if_neq(new);
+    }
+}
+
+/// The wheel on the wire, in pieces that overlap; and the catch as the hands get hold of it.
+fn whirrs(time: Res<Time>, me: Single<&Moves>, mut ui: MessageWriter<ToUi>, mut due: Local<Option<f32>>) {
+    /// Seconds from one piece to the next, shorter than `wire` in synth.rs lasts.
+    const PIECE: f32 = 0.18;
+    let Some((_, fast)) = me.gliding() else {
+        *due = None;
+        return;
+    };
+    let way = [0.0, 1.0, 0.0];
+    if due.is_none() {
+        ui.write(ToUi::Sound { what: "rung", gain: 0.5, way });
+    }
+    let left = due.unwrap_or(0.0) - time.delta_secs();
+    *due = Some(if left <= 0.0 {
+        ui.write(ToUi::Sound { what: "wire", gain: (fast.abs() / 13.0).clamp(0.15, 1.0), way });
+        PIECE
+    } else {
+        left
+    });
 }
 
 /// A rung under each step, and the hands on a rope.
