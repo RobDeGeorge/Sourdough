@@ -330,6 +330,12 @@ impl Moves {
         matches!(self.doing, Doing::Hangs { .. })
     }
 
+    #[cfg(test)]
+    pub fn on_a_ladder() -> Self {
+        let on = Climb { foot: Vec3::ZERO, top: Vec3::Y * 3.0, into: Vec3::X, rung: 0.28 };
+        Self { doing: Doing::Climbs { on, out: Vec3::NEG_X, waits: false }, ..default() }
+    }
+
     /// The ladder or rope one is on, and on which side of it.
     pub fn climbing(&self) -> Option<(Climb, Vec3)> {
         if let Doing::Climbs { on, out, .. } = self.doing { Some((on, out)) } else { None }
