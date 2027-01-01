@@ -1,0 +1,24 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "crate-neck",
+   "route": "tests/routes/uses/crate-neck.json"
+  },
+  {
+   "name": "sit-neck",
+   "route": "tests/routes/uses/sit-neck.json"
+  },
+  {
+   "name": "sit-side",
+   "route": "tests/routes/uses/sit-side.json"
+  }
+ ],
+ "as": "routes"
+}
