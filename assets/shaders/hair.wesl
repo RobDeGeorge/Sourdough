@@ -19,6 +19,7 @@ struct Strand {
     tint: vec3<f32>,  // the hair's own colour
     rough: f32,       // how wide the bands are: about 0.25 for sleek hair, 0.45 for dull
     out: vec3<f32>,   // away from the head: what comes from behind it has the head in its way
+    sleek: f32,       // 0 for a picture of a lock, 1 for a single strand: how many of its hairs shine
     own: f32,         // 0 to 1, from hair to hair: how it leans and how it shines, or all would shine in one ruled line
 }
 
@@ -81,9 +82,9 @@ fn hair_by(gives: vec3<f32>, lit: f32, deep: f32, s: Strand, l: vec3<f32>, v: ve
     let turned = dot(round_l, round_v) * inverseSqrt(dot(round_l, round_l) * dot(round_v, round_v) + 0.0001);
     let half_turned = sqrt(clamp(0.5 + 0.5 * turned, 0.0, 1.0));
     let wide = s.rough * s.rough + 0.02;
-    let x = sl + sv + (s.own - 0.5) * 0.24;
+    let x = sl + sv + (s.own - 0.5) * mix(0.24, 0.14, s.sleek);
     // On the outside. A picture of a lock is smoother than a lock: all its hairs shone at once, and brown came out gray. So a few do, and most hardly.
-    let shines = 0.10 + 0.55 * s.own * s.own * s.own;
+    let shines = mix(0.10 + 0.55 * s.own * s.own * s.own, 0.14 + 0.62 * s.own * s.own, s.sleek);
     var sum = vec3<f32>(shines * bell(wide, x + 2.0 * LEANS) * 0.25 * half_turned * mirrored(sqrt(clamp(0.5 + 0.5 * dot(v, l), 0.0, 1.0))));
     // Right through, once coloured.
     let bends = 1.0 / (1.19 / half_way + 0.36 * half_way);
