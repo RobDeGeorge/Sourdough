@@ -1,0 +1,196 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "s0-warm",
+   "hour": 11,
+   "pos": [
+    0.5,
+    1.5,
+    -1.4
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "s1-warm",
+   "hour": 11,
+   "pos": [
+    0.5,
+    1.5,
+    -1.4
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "s2-warm",
+   "hour": 11,
+   "pos": [
+    0.5,
+    1.5,
+    -1.4
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "s3-five",
+   "hour": 11,
+   "pos": [
+    2.2,
+    1.65,
+    -4.5
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "s4-five",
+   "hour": 11,
+   "pos": [
+    2.2,
+    1.65,
+    -4.5
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "m0-warm",
+   "hour": 11,
+   "pos": [
+    0.5,
+    1.5,
+    -1.4
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "m1-warm",
+   "hour": 11,
+   "pos": [
+    0.5,
+    1.5,
+    -1.4
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "m2-warm",
+   "hour": 11,
+   "pos": [
+    0.5,
+    1.5,
+    -1.4
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "m3-five",
+   "hour": 11,
+   "pos": [
+    2.2,
+    1.65,
+    -4.5
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "m4-five",
+   "hour": 11,
+   "pos": [
+    2.2,
+    1.65,
+    -4.5
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  }
+ ],
+ "as": "spots"
+}
