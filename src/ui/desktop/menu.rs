@@ -77,6 +77,7 @@ const KEYS: [(&str, &str); 32] = [
 pub enum Knob {
     Sensitivity,
     Fov,
+    Sways,
     Volume,
     Sea,
     Hour,
@@ -88,6 +89,7 @@ impl Knob {
         match self {
             Self::Sensitivity => (0.3, 2.5, 0.1),
             Self::Fov => (48.0, 88.0, 2.0),
+            Self::Sways => (0.0, 100.0, 10.0),
             Self::Volume => (0.0, 100.0, 5.0),
             Self::Sea => (0.0, 200.0, 10.0),
             Self::Hour => (0.0, 23.75, 0.25),
@@ -103,7 +105,7 @@ impl Knob {
         match self {
             Self::Sensitivity => format!("{value:.1}x"),
             Self::Fov => format!("{value:.0}°"),
-            Self::Volume | Self::Sea => format!("{value:.0}%"),
+            Self::Sways | Self::Volume | Self::Sea => format!("{value:.0}%"),
             Self::Hour => clock(value),
         }
     }
@@ -181,6 +183,7 @@ fn items(page: Page) -> Vec<Item> {
         Page::Settings => vec![
             Item::Slide(Knob::Sensitivity, "Mouse Sensitivity"),
             Item::Slide(Knob::Fov, "Field of View"),
+            Item::Slide(Knob::Sways, "Camera Movement"),
             Item::Slide(Knob::Volume, "Sound"),
             Item::Slide(Knob::Sea, "Sea"),
             Item::Slide(Knob::Hour, "Time of Day"),
@@ -591,6 +594,7 @@ fn value(knob: Knob, kept: &Kept, heading: &Heading, now: f32) -> f32 {
     match knob {
         Knob::Sensitivity => kept.sensitivity,
         Knob::Fov => kept.fov,
+        Knob::Sways => kept.sways,
         Knob::Volume => kept.volume,
         Knob::Sea => kept.sea,
         Knob::Hour => heading.or(kept.hour, now),
@@ -601,6 +605,7 @@ fn slide(knob: Knob, to: f32, kept: &mut Kept, heading: &mut Heading, now: f32, 
     match knob {
         Knob::Sensitivity => kept.sensitivity = to,
         Knob::Fov => kept.fov = to,
+        Knob::Sways => kept.sways = to,
         Knob::Volume => kept.volume = to,
         Knob::Sea => kept.sea = to,
         Knob::Hour => {
@@ -981,7 +986,7 @@ mod tests {
 
     #[test]
     fn a_bar_is_always_as_long() {
-        for knob in [Knob::Sensitivity, Knob::Fov, Knob::Volume, Knob::Sea, Knob::Hour] {
+        for knob in [Knob::Sensitivity, Knob::Fov, Knob::Sways, Knob::Volume, Knob::Sea, Knob::Hour] {
             let (least, most, step) = knob.range();
             for value in [least, least + step, most, most + 9.0] {
                 let (full, rest) = bar(knob, value);
