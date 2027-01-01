@@ -15,7 +15,7 @@ use super::body::{Figure, Piece};
 use super::faces::{EYES, LIDS, LOWS, NAMES, Skull};
 use super::gait::{ARMS, BONES, CHEST, HEAD, HIPS, LEGS, NECK, Places, Pose, smooth};
 use super::islanders::Folk;
-use crate::player::{EYE_HEIGHT, PlayerCamera};
+use crate::player::EYE_HEIGHT;
 use crate::switches::Switches;
 
 /// Whose bodies there are, by the name of the head on the page: what their files are called, and what is said about them.
@@ -490,76 +490,8 @@ impl Bare {
     }
 }
 
-/// Whether brow and lids shade the eyes, and lashes are wider from afar. The switch `lid_shade` says so, at the start.
+/// Whether brow and lids shade the eyes. The switch `lid_shade` says so, at the start.
 pub static LID_SHADE: AtomicBool = AtomicBool::new(true);
-
-/// From how many metres off lashes are so many times as wide as they are. A dot of the picture is 1.7 mm at 1.3 m and 5 mm at 4 m: a
-/// lash of 0.2 mm is a few black specks at the one and nowhere at the other. Twice as wide they cover what they cover in life; four times as wide they close into the dark line that an eye is known by from afar. Never by the shape of the
-/// body: a fast machine draws the near one 2.5 times as far (soft.rs), and 7 m off its lashes were still those of a face close by.
-const WIDER: [(f32, f32); 3] = [(0.0, 1.0), (0.7, 2.0), (2.5, 4.0)];
-/// So much nearer than it came one must be before a width goes again, or it would flicker on the border.
-const BACK: f32 = 0.9;
-/// The colour of lashes, and how they are known among the pieces of a head.
-const DARK_BROWN: [f32; 4] = [0.040, 0.025, 0.018, 1.0];
-
-/// Somebody's lashes, in each of the widths of `WIDER`, and which of them they wear.
-#[derive(Component)]
-pub struct Widths {
-    all: [Handle<Mesh>; WIDER.len()],
-    now: usize,
-}
-
-impl Widths {
-    /// For a piece that is single lashes; none for every other.
-    pub fn of(mesh: &Mesh, as_it_is: &Handle<Mesh>, meshes: &mut Assets<Mesh>) -> Option<Self> {
-        if !LID_SHADE.load(Ordering::Relaxed) || !are_lashes(mesh) {
-            return None;
-        }
-        let all = WIDER.map(|(_, wide)| if wide == 1.0 { as_it_is.clone() } else { meshes.add(widened(mesh, wide)) });
-        Some(Self { all, now: 0 })
-    }
-}
-
-fn are_lashes(mesh: &Mesh) -> bool {
-    let n = mesh.count_vertices();
-    n > 0 && n % LASH == 0 && matches!(mesh.attribute(Mesh::ATTRIBUTE_COLOR), Some(VertexAttributeValues::Float32x4(all)) if all.iter().all(|c| *c == DARK_BROWN))
-}
-
-/// The same lashes, each so many times as wide, about its own middle.
-fn widened(lashes: &Mesh, wide: f32) -> Mesh {
-    let mut mesh = lashes.clone();
-    if let Some(VertexAttributeValues::Float32x3(points)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
-        for lash in points.chunks_exact_mut(LASH) {
-            for [a, b] in lash.as_chunks_mut::<2>().0 {
-                let (p, q) = (Vec3::from(*a), Vec3::from(*b));
-                let (middle, half) = ((p + q) * 0.5, (q - p) * 0.5 * wide);
-                (*a, *b) = ((middle - half).to_array(), (middle + half).to_array());
-            }
-        }
-    }
-    mesh
-}
-
-/// Which of `WIDER` is right `far` off, if it is `now` until then.
-fn width_at(far: f32, now: usize) -> usize {
-    (0..WIDER.len()).rev().find(|i| far >= WIDER[*i].0 * if *i <= now { BACK } else { 1.0 }).unwrap_or(0)
-}
-
-/// As far off as they look: through a glass that brings them nearer they are nearer.
-fn widen(eye: Single<(&GlobalTransform, &Projection), With<PlayerCamera>>, mut lashes: Query<(&GlobalTransform, &mut Widths, &mut Mesh3d)>) {
-    let (eye, lens) = *eye;
-    let nearer = if let Projection::Perspective(lens) = lens { (lens.fov * 0.5).tan() / 30.0_f32.to_radians().tan() } else { 1.0 };
-    for (at, mut widths, mut mesh) in &mut lashes {
-        // What they hang on is at the hips, or at the feet.
-        let to = eye.translation() - at.translation();
-        let far = Vec3::new(to.x, (to.y.abs() - 1.0).max(0.0), to.z).length() * nearer;
-        let now = width_at(far, widths.now);
-        if now != widths.now {
-            widths.now = now;
-            mesh.0 = widths.all[now].clone();
-        }
-    }
-}
 
 /// Gives an eyeball the shade of its own lid. `lashes`: the strip of both eyes' upper ones, as every head has it.
 pub fn in_its_shade(ball: &mut Mesh, lashes: impl Iterator<Item = Vec3>) {
@@ -649,7 +581,7 @@ pub fn apart(strip: &[Vec3], upper: usize, thick: f32, usage: bevy::asset::Rende
     let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, usage)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.5, -0.866]; n])
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![DARK_BROWN; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.040, 0.025, 0.018, 1.0]; n])
         .with_inserted_indices(bevy::mesh::Indices::U16(corners));
     (mesh, made)
 }
@@ -677,7 +609,7 @@ pub struct BonesPlugin;
 
 impl Plugin for BonesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (fetch, widen.run_if(any_with_component::<Widths>)));
+        app.add_systems(Update, fetch);
     }
 }
 
@@ -912,23 +844,6 @@ pub mod tests {
             }
         }
         assert_eq!(under_lid(Vec3::ZERO, &[]), [1.0; 4]);
-    }
-
-    /// By how far off one truly is, and never to and fro on a border.
-    #[test]
-    fn lashes_are_wider_from_afar() {
-        assert_eq!([0.3, 0.6, 0.8, 2.4, 2.6, 40.0].map(|far| width_at(far, 0)), [0, 0, 1, 1, 2, 2]);
-        assert_eq!([2.4, 2.2, 0.65, 0.6].map(|far| width_at(far, 2)), [2, 1, 1, 0]);
-        let strip: Vec<Vec3> = (0..20).flat_map(|row| (0..3).map(move |k| Vec3::new(if row < 10 { -0.04 } else { 0.02 } + (row % 10) as f32 * 0.002, 1.6, -0.07 - k as f32 * 0.002))).collect();
-        let (one, _) = super::apart(&strip, 60, 1.0, bevy::asset::RenderAssetUsages::default());
-        let (as_made, _) = super::apart(&strip, 60, 4.0, bevy::asset::RenderAssetUsages::default());
-        let points = |m: &Mesh| m.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).unwrap().to_vec();
-        let wide = widened(&one, 4.0);
-        assert!(are_lashes(&one) && are_lashes(&wide) && !are_lashes(&Mesh::from(Sphere::new(0.1))));
-        assert!(points(&wide).iter().zip(&points(&as_made)).all(|(a, b)| Vec3::from(*a).distance(Vec3::from(*b)) < 1e-5));
-        // So wide, one reaches the next: 0.26 mm on, at its root.
-        let root = |lash: usize, k: usize| Vec3::from(points(&wide)[lash * LASH + k]);
-        assert!((0..20).all(|l| root(l, 0).distance(root(l, 1)) > 0.0007));
     }
 
     #[test]
