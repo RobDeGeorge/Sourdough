@@ -359,15 +359,15 @@ pub struct Bench {
     strands: HashMap<&'static str, (Handle<Image>, Locks)>,
     /// Where the skin of a head shines and where not.
     shine: HashMap<String, Handle<Image>>,
-    /// The heads looked at last, the newest at the end: only their skins are kept, each is some thirty megabytes.
+    /// The heads looked at last, the newest at the end: once the page is shut only their skins are kept, each is some thirty megabytes.
     lately: Vec<String>,
     /// The styles of single strands that were read: they are the same on every head.
     styles: HashMap<String, Handle<StrandsFile>>,
     /// Hair that is on the card, and on whom it lies there as it should: the newest at the end.
     hung: Vec<(Key, Person, Heaps)>,
     hanging: Option<Hanging>,
-    /// How many of `ahead` have been fetched.
-    ahead: usize,
+    /// How many of `ahead` have been fetched, and for which head and cut.
+    ahead: (String, String, usize),
     /// What skin and eyes look like now: the skin, its relief, the eyes.
     coat: Option<(Wish, [Handle<Image>; 3])>,
     /// The last ones, that one among them: who takes a hat off again waits for no paint.
@@ -485,6 +485,12 @@ fn open_room(
         rooms.iter().for_each(|e| commands.entity(e).despawn());
         // What was read and painted stays from the page to the portrait, and a while after: whoever opens the page again waits for nothing.
         *bench = std::mem::take(&mut *bench).without_room(wanted, time.elapsed_secs());
+        if wanted != Some(true) {
+            let Bench { lately, layers, shine, .. } = &mut *bench;
+            layers.retain(|head, _| lately.contains(head));
+            shine.retain(|head, _| lately.contains(head));
+            bench.ahead = default();
+        }
         let Some(large) = wanted else { return };
         bench.kit.get_or_insert_with(|| assets.load("things/people/kit.folk"));
         commands.spawn((
@@ -571,7 +577,7 @@ fn lately(heads: &mut Vec<String>, now: &str) {
     heads.drain(..heads.len().saturating_sub(3));
 }
 
-/// What somebody else would wear whom one click makes of this one: read while nobody waits for it. Not other heads, each is some thirty megabytes.
+/// What somebody else would wear whom one click makes of this one: read while nobody waits for it. The other heads come last: they are the most.
 fn ahead(who: &Person, n: usize) -> Option<Person> {
     let mut who = who.clone();
     let mut n = n;
@@ -584,29 +590,24 @@ fn ahead(who: &Person, n: usize) -> Option<Person> {
         there
     };
     let found = of(&CUTS, &mut who.cut) || of(&BEARDS, &mut who.beard) || of(&HATS, &mut who.hat.is) || of(&TOPS, &mut who.top.is) || of(&LEGS, &mut who.legs.is) || of(&FEET, &mut who.feet.is) || of(&HANDS, &mut who.hands.is);
+    if let Some(head) = HEADS.get(n).filter(|_| !found) {
+        who.from = head.id.into();
+        return Some(who);
+    }
     found.then_some(who)
 }
 
-/// Reads the pieces that are asked for and ties them to the body.
-fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, (meshes, styles): (Res<Assets<Mesh>>, Res<Assets<StrandsFile>>), (kits, mut paints): (Res<Assets<KitFile>>, ResMut<Assets<StandardMaterial>>), mut images: ResMut<Assets<Image>>, mut bench: ResMut<Bench>) {
-    let bench = &mut *bench;
-    let Some(who) = figure.sits.as_ref().or(figure.portrait.as_ref()).map(|who| dressed(who, bench.lost_hairs())) else { return };
-    let who = &who;
-    if bench.lately.last() != Some(&who.from) {
-        lately(&mut bench.lately, &who.from);
-        let Bench { lately, layers, shine, .. } = &mut *bench;
-        layers.retain(|head, _| lately.contains(head));
-        shine.retain(|head, _| lately.contains(head));
-    }
-    let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| Coat::Comes(layers_of(&who.from).map(|l| numbers(&assets, format!("things/people/skin/{}-{l}.png", who.from))).collect(), vec![]));
-    let shine = bench.shine.entry(who.from.clone()).or_insert_with(|| shines(&assets, &who.from));
+/// Reads the skin of a head, a step further with every picture. Whether it is there, or will never be.
+fn skin_of(bench: &mut Bench, head: &str, assets: &AssetServer, images: &Assets<Image>) -> bool {
+    let coat = bench.layers.entry(head.to_owned()).or_insert_with(|| Coat::Comes(layers_of(head).map(|l| numbers(assets, format!("things/people/skin/{head}-{l}.png"))).collect(), vec![]));
+    let shine = bench.shine.entry(head.to_owned()).or_insert_with(|| shines(assets, head));
     if let Coat::Read(task) = coat {
         if let Some(read) = check_ready(task) {
             *coat = read.map_or(Coat::Lost, |l| Coat::Ready(Arc::new(l)));
         }
     } else if let Coat::Comes(all, taken) = coat {
         if all.iter().chain([&*shine]).any(|h| assets.load_state(h).is_failed()) {
-            warn!("the skin of {} cannot be read: it stays as it was painted", who.from);
+            warn!("the skin of {} cannot be read: it stays as it was painted", head);
             *coat = Coat::Lost;
         } else if all.iter().chain([&*shine]).all(|h| images.contains(h)) {
             let mut much = 0;
@@ -620,6 +621,18 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, (meshes, styles): (Res<A
             }
         }
     }
+    matches!(coat, Coat::Ready(_) | Coat::Lost)
+}
+
+/// Reads the pieces that are asked for and ties them to the body.
+fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, (meshes, styles): (Res<Assets<Mesh>>, Res<Assets<StrandsFile>>), (kits, mut paints): (Res<Assets<KitFile>>, ResMut<Assets<StandardMaterial>>), mut images: ResMut<Assets<Image>>, mut bench: ResMut<Bench>) {
+    let bench = &mut *bench;
+    let Some(who) = figure.sits.as_ref().or(figure.portrait.as_ref()).map(|who| dressed(who, bench.lost_hairs())) else { return };
+    let who = &who;
+    if bench.lately.last() != Some(&who.from) {
+        lately(&mut bench.lately, &who.from);
+    }
+    skin_of(bench, &who.from, &assets, &images);
     for name in ["strands", "streaks", "own-hairs", "own-curls", "own-locks", "own-strands"] {
         let busy = bench.strands.values().any(|(_, card)| matches!(card, Locks::Made(_)));
         let (file, card) = bench.strands.entry(name).or_insert_with(|| (numbers(&assets, format!("things/people/page/{name}.png")), Locks::Come));
@@ -648,10 +661,14 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, (meshes, styles): (Res<A
     let mut all = pieces(who);
     // Once they stand there and nothing is being made, what the next click may want: one after the other.
     let idle = bench.large == Some(true) && bench.seen && bench.work.is_none() && bench.hanging.is_none() && all.iter().all(|p| matches!(bench.slots.get(&key(p)), Some(Slot::Ready(..) | Slot::Lost)));
-    if idle && let Some(other) = ahead(who, bench.ahead) {
-        all = pieces(&dressed(&other, bench.lost_hairs()));
-        if all.iter().all(|p| matches!(bench.slots.get(&key(p)), Some(Slot::Ready(..) | Slot::Lost))) {
-            bench.ahead += 1;
+    if (&bench.ahead.0, &bench.ahead.1) != (&who.from, &who.cut) {
+        bench.ahead = (who.from.clone(), who.cut.clone(), 0);
+    }
+    if idle && let Some(other) = ahead(who, bench.ahead.2) {
+        let other = dressed(&other, bench.lost_hairs());
+        all = pieces(&other);
+        if skin_of(bench, &other.from, &assets, &images) && all.iter().all(|p| matches!(bench.slots.get(&key(p)), Some(Slot::Ready(..) | Slot::Lost))) {
+            bench.ahead.2 += 1;
         }
     }
     for piece in all {
@@ -1220,7 +1237,7 @@ mod tests {
     fn what_the_next_click_wants_is_read_ahead() {
         let who = Person { from: "mara2".into(), ..default() };
         let all: Vec<_> = (0..).map_while(|n| ahead(&who, n)).collect();
-        assert_eq!(all.len(), CUTS.len() + BEARDS.len() + HATS.len() + TOPS.len() + LEGS.len() + FEET.len() + HANDS.len());
+        assert_eq!(all.len(), CUTS.len() + BEARDS.len() + HATS.len() + TOPS.len() + LEGS.len() + FEET.len() + HANDS.len() + HEADS.len());
         assert!(all.iter().any(|w| w.cut == "curls") && all.iter().any(|w| w.beard == "full") && all.iter().any(|w| w.hat.is == "straw_hat") && all.iter().any(|w| w.hands.is == "leather_gloves"));
     }
 
