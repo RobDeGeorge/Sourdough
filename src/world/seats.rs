@@ -39,6 +39,8 @@ pub(super) struct Sitting {
     leaving: bool,
     /// As people do, or in the quick old way: by the switch as it was when one sat down.
     pub slowly: bool,
+    /// The keys one walked up with are let go: from now on walking means getting up.
+    rests: bool,
     /// On the way to a seat: its middle, which way it looks, and for how long already.
     comes: Option<(Vec3, Vec3, f32)>,
     /// Looking round to face out, until the player looks for themself.
@@ -54,6 +56,7 @@ impl Sitting {
             down: 0.0,
             leaving: false,
             slowly,
+            rests: false,
             comes: None,
             face: Some(Vec2::new((-out.x).atan2(-out.z), -0.05)),
         }
@@ -103,18 +106,25 @@ fn step_to(spot: Vec3, out: Vec3, feet: Vec3) -> Vec3 {
     (spot + out * BEFORE - feet).with_y(0.0)
 }
 
+/// Whoever was still walking as they asked may hold that key: they are led all the same. Another key, or the same one anew, and they
+/// have thought better of it.
+pub(super) fn thinks_better(held: &mut Vec3, travel: Vec3, since: f32) -> bool {
+    if since == 0.0 {
+        *held = travel;
+    }
+    if travel == Vec3::ZERO {
+        *held = Vec3::ZERO;
+    }
+    travel.distance(*held) > 0.3
+}
+
 /// Whoever wants to sit down goes to stand before the seat first. Their own keys come first.
-fn come(time: Res<Time>, mut intent: ResMut<PlayerIntent>, mut sitting: ResMut<Sitting>, player: Single<(&Motion, &MoveMode)>) {
+fn come(time: Res<Time>, mut intent: ResMut<PlayerIntent>, mut sitting: ResMut<Sitting>, player: Single<(&Motion, &MoveMode)>, mut held: Local<Vec3>) {
     let Some((spot, out, since)) = sitting.comes else { return };
     let to = step_to(spot, out, player.0.feet());
     let gone = to.length() > GONE || (spot.y - player.0.feet().y).abs() > GONE;
-    if *player.1 != MoveMode::Walk || gone || since > PATIENCE + 0.3 {
+    if *player.1 != MoveMode::Walk || gone || since > PATIENCE + 0.3 || thinks_better(&mut held, intent.travel, since) {
         sitting.comes = None;
-        return;
-    }
-    if intent.travel != Vec3::ZERO {
-        // Whoever was still walking as they asked sits down from where they are; whoever sets out now has thought better of it.
-        sitting.comes = (since == 0.0).then_some((spot, out, PATIENCE + 0.1));
         return;
     }
     sitting.comes = Some((spot, out, since + time.delta_secs()));
@@ -143,7 +153,8 @@ fn choose(
     let (me, motion, mut mode) = player.into_inner();
     let now = match *mode {
         MoveMode::Sit => {
-            if sitting.down > 0.9 && (intent.interact || intent.jump || intent.travel.length() > 0.3 || gone(&chairs, sitting.on())) {
+            sitting.rests |= intent.travel == Vec3::ZERO;
+            if sitting.down > 0.9 && (intent.interact || intent.jump || sitting.rests && intent.travel.length() > 0.3 || gone(&chairs, sitting.on())) {
                 sitting.leaving = true;
             }
             if let Some(want) = sitting.face {
@@ -224,5 +235,23 @@ fn settle(time: Res<Time>, intent: Res<PlayerIntent>, mut sitting: ResMut<Sittin
     motion.vel = Vec3::ZERO;
     if sitting.leaving && sitting.down <= 0.0 {
         *mode = MoveMode::Walk;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_still_held_is_no_second_thought() {
+        let (mut held, on) = (Vec3::ZERO, Vec3::Z);
+        assert!(!thinks_better(&mut held, on, 0.0));
+        assert!(!thinks_better(&mut held, on, 0.1));
+        assert!(!thinks_better(&mut held, Vec3::ZERO, 0.2));
+        assert!(thinks_better(&mut held, on, 0.3), "pressed anew");
+        assert!(!thinks_better(&mut held, on, 0.0));
+        assert!(thinks_better(&mut held, -on, 0.1), "back again");
+        assert!(!thinks_better(&mut held, Vec3::ZERO, 0.0));
+        assert!(thinks_better(&mut held, on, 0.1), "set out");
     }
 }
