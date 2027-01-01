@@ -379,6 +379,7 @@ pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     let mut who = nameless(who);
     who.from = who.head().into();
     who.with = super::folk::drawn(&who.with).into();
+    who.parts.values_mut().for_each(|head| *head = super::folk::drawn(head).into());
     // Made for the new heads only.
     if who.cut == "bob" && !anew(&who.from) {
         who.cut = "pony".into();
@@ -611,7 +612,7 @@ fn same_shape(of: &Piece, a: &Person, b: &Person) -> bool {
             // The shirt under a waistcoat is the shirt that a moment ago was dyed.
             _ => a.top == b.top,
         },
-        _ => body && a.from == b.from && a.with == b.with && a.mix == b.mix && a.face == b.face,
+        _ => body && a.from == b.from && a.with == b.with && a.mix == b.mix && a.parts == b.parts && a.face == b.face,
     }
 }
 

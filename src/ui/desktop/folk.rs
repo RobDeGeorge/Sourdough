@@ -59,6 +59,8 @@ pub struct Person {
     /// Another head that is mixed in, by its shape, and how much of it: 0 none, 1 all. Empty: nobody.
     pub with: String,
     pub mix: f32,
+    /// Parts of the face that are another head's, by their shape: `PARTS` and `Head::id`.
+    pub parts: BTreeMap<String, String>,
     /// Sliders that are not in the middle, -1 to 1, by their names in the kit.
     pub face: BTreeMap<String, f32>,
     pub body: BTreeMap<String, f32>,
@@ -121,6 +123,8 @@ pub const FACE: [Group; 5] = [
     Group { name: "Nose, mouth", sliders: &[("nose_long", "Nose length"), ("nose_wide", "Nose width"), ("nose_big", "Nose size"), ("nose_hump", "Nose hump"), ("nose_tip", "Nose tip"), ("mouth_wide", "Mouth width"), ("mouth_height", "Mouth height"), ("lip_upper", "Upper lip"), ("lip_lower", "Lower lip"), ("mouth_corners", "Mouth corners")] },
     Group { name: "Cheeks, jaw", sliders: &[("cheekbones", "Cheekbones"), ("cheeks_full", "Full cheeks"), ("jaw_wide", "Jaw width"), ("chin_long", "Chin length"), ("chin_forward", "Chin forward")] },
 ];
+/// What one can have from another head: the name in a file, and how the page calls it. Where each one is: `kit.rs`.
+pub const PARTS: [(&str, &str); 5] = [("eyes", "Eyes"), ("nose", "Nose"), ("mouth", "Mouth"), ("ears", "Ears"), ("jaw", "Jaw")];
 /// What moves too little to be seen from two metres is not on the page. Who has it already keeps it, and chance still uses it.
 pub const HIDDEN: [&str; 17] = ["cheeks_hollow", "chin_cleft", "double_chin", "ear_lobes", "eye_bags", "eye_corner", "eye_fold", "jaw_drop", "lip_bow", "mouth_lines", "nose_bridge", "nose_tip_wide", "nostrils", "temples", "uneven_brow", "uneven_mouth", "uneven_nose"];
 /// How much further a slider goes on the heads made anew than it was made, to its lower and its upper end: measured in pictures, each at its end is to be seen from two metres.
@@ -155,6 +159,7 @@ impl Person {
             from: who.head,
             with: String::new(),
             mix: 0.0,
+            parts: BTreeMap::new(),
             face: BTreeMap::new(),
             body: BTreeMap::new(),
             skin: SKINS[who.skin],
@@ -208,6 +213,8 @@ impl Person {
         if let (Some(other), Some(much)) = (other, said["face"]["mix"].as_f64()) {
             (who.with, who.mix) = (other, (much as f32).clamp(0.0, 1.0));
         }
+        let whose = |part: &str| word(&said["face"]["parts"][part]).filter(|id| *id != who.from && HEADS.iter().any(|h| h.id == id));
+        who.parts = PARTS.iter().filter_map(|(part, _)| Some(((*part).to_owned(), whose(part)?))).collect();
         let sliders = |v: &Value| -> BTreeMap<String, f32> {
             let all = v.as_object().into_iter().flatten();
             all.filter_map(|(name, v)| Some((name.clone(), (v.as_f64()? as f32).clamp(-1.0, 1.0)))).filter(|(_, v)| *v != 0.0).take(200).collect()
@@ -242,6 +249,9 @@ impl Person {
         if !self.with.is_empty() {
             face.insert("with".into(), json!(self.with));
             face.insert("mix".into(), json!((self.mix as f64 * 100.0).round() / 100.0));
+        }
+        if !self.parts.is_empty() {
+            face.insert("parts".into(), json!(self.parts));
         }
         let wears: Vec<Value> = [&self.top, &self.legs, &self.feet, &self.hands, &self.hat]
             .iter()
@@ -443,6 +453,15 @@ mod tests {
             let who = Person::read(&json!({ "face": { "from": "mara", "with": with, "mix": mix } }));
             assert_eq!((who.with.as_str(), who.mix, who.face.len()), ("", 0.0, 0));
         }
+    }
+
+    #[test]
+    fn parts_of_other_faces_are_kept_and_wrong_ones_are_not() {
+        let said = json!({ "face": { "from": "mara", "parts": { "nose": "fisher", "jaw": "mara", "ears": "nobody", "tail": "sailor" } } });
+        let who = Person::read(&said);
+        assert_eq!(who.parts, [("nose".to_owned(), "fisher".to_owned())].into());
+        assert!(who.face.is_empty());
+        assert_eq!(Person::read(&who.write()), who);
     }
 
     #[test]
