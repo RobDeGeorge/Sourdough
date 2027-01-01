@@ -17,15 +17,17 @@ use super::gait::{HANDS, HIPS, NECK};
 use super::boat::{Aboard, Boat, Grips};
 use super::bones::{Bare, Hold, drawn};
 use super::contact::Soles;
+use super::clearance::{Bulk, Kept};
 use super::faces::{FEELINGS, Face, Shapes, babble};
 use super::cave::Hollow;
 use super::gait::{Gait, LEGS, Moment, side};
 use super::gloves::{Wears, Wrists};
 use super::lights::{OTHERS, OWN_EYE, SHADOW_ONLY};
-use super::painted::{Painted, dressed};
+use super::painted::{Painted, dressed, made_of};
 use super::postures::{self, Blend, Ladder};
 use super::seats::Sitting;
-use super::ship::{Cabin, PILOT};
+use super::uses::Uses;
+use super::ship::Cabin;
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToGame;
@@ -34,13 +36,13 @@ use crate::player::moves::Moves;
 use super::water::Sea;
 use crate::player::outside::Outside;
 use crate::player::swim::Swim;
-use crate::player::{CameraSystems, MoveMode, Outlook, Player, PlayerCamera, PlayerIntent};
+use crate::player::{CameraSystems, MoveMode, Outlook, Player, Stoop, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::Switches;
 
 /// How far whatever is worn stands out before the middle of the thigh, a third of the way from the knee to the hip: there the hand of
 /// whoever squats rests. As it was made, standing; the mean of both legs.
-fn lap(pieces: &[Piece], made: &Places) -> f32 {
+pub fn lap(pieces: &[Piece], made: &Places) -> f32 {
     let mut front = [0.0f32; 2];
     for piece in pieces.iter().filter(|p| p.hand.is_none() && !p.head) {
         let Some(points) = piece.mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) else { continue };
@@ -87,6 +89,13 @@ pub struct Piece {
     pub hand: Option<Hand>,
 }
 
+impl Piece {
+    /// Of a lighter shape: the closed hair that is there for its shadow only, for strands are drawn in its place.
+    pub fn only_shade(&self) -> bool {
+        self.head && !self.fine
+    }
+}
+
 /// Who one is, from head to foot, as they were shaped. Put there by the interface, whenever somebody else is chosen.
 #[derive(Resource)]
 pub struct Figure {
@@ -95,6 +104,8 @@ pub struct Figure {
     pub pieces: Vec<Piece>,
     /// Where the bones begin while nothing is bent.
     pub joints: Places,
+    /// How thick they are, dressed: the arms keep off that.
+    pub bulk: Bulk,
     pub eyes: Vec3,
     /// The skin of a bare hand in this one's tone, and its relief: for the hands of `bones.rs`, whose places it was painted for.
     pub hand: Option<[Handle<Image>; 2]>,
@@ -128,10 +139,24 @@ const AWAY: f32 = 60.0;
 #[derive(Resource, Default)]
 struct Own {
     gait: Gait,
+    /// How far the arms are kept off the body.
+    kept: Kept,
     blend: Blend,
     /// The water: how far through a stroke, how flat one lies.
     stroke: f32,
     along: f32,
+    /// How far through a stride on a wall, and through one on hands and knees.
+    wall: f32,
+    crawl: f32,
+    /// Seconds since there was last a roof close over somebody who crouches.
+    roofed: Option<f32>,
+    /// The edge one hangs from, how far along it one has gone to the right, and how fast one goes.
+    hangs: Option<(Vec3, f32, f32)>,
+    /// How far the arms are out, on something narrow; and which way the legs go in the next vault.
+    balance: f32,
+    vaults_left: bool,
+    /// Not over anything now: the next vault is a new one.
+    vaulted: bool,
     /// What each hand does: bound to what it holds or lies on, closed, flat.
     held: [Hold; 2],
     face: Option<Face>,
@@ -189,7 +214,10 @@ impl Plugin for BodyPlugin {
             (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.after(CameraSystems).after(Wears), (eye_sees, is_where_the_hips_are), in_the_dark).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
         #[cfg(feature = "autotest")]
-        app.add_systems(Update, (tests::from_outside, tests::redress.run_if(resource_exists::<Figure>)).after(stand).in_set(crate::state::Playing));
+        app.add_systems(Update, tests::redress.run_if(resource_exists::<Figure>).after(stand).in_set(crate::state::Playing)).add_systems(
+            PostUpdate,
+            tests::from_outside.after(crate::player::outside::StepsOut).before(TransformSystems::Propagate).in_set(crate::state::Playing),
+        );
     }
 }
 
@@ -231,7 +259,7 @@ fn hang(
     debug!("the thigh with trousers is {:.1} cm thick to the front", shown.lap * 100.0);
     let begins: Vec<f32> = std::iter::once(0.0).chain(bare.iter().flat_map(|b| b.far.iter().map(|f| f.0))).collect();
     for piece in worn.as_ref().unwrap_or(&figure.pieces) {
-        let paint = dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint.clone(), &area);
+        let paint = dressed(made_of(piece.skin, &piece.paint), piece.paint.clone(), &area);
         let mut worn = paint.clone();
         if !piece.skin && !piece.head {
             // Where cloth folds in an armpit one sees its inside: lit as if it looked up to the sky, that was a pale face.
@@ -282,11 +310,13 @@ fn hang(
     let Some(bare) = bare else { return };
     for far in 1..begins.len() {
         for piece in bare.worn(&figure, far) {
-            let mesh = meshes.add(piece.mesh);
-            let paint = painted.add(dressed(if piece.skin { "PaintSkin" } else { "PaintCloth" }, piece.paint, &area));
+            let mesh = meshes.add(piece.mesh.clone());
+            let paint = painted.add(dressed(made_of(piece.skin, &piece.paint), piece.paint.clone(), &area));
             let body = || (InArea, Flesh, Name::new("Body_Lighter"), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() }, NoAutoAabb, room(), NoFrustumCulling, Transform::default(), Visibility::Hidden);
-            commands.spawn((body(), RenderLayers::layer(OTHERS), NotShadowCaster, drawn(&begins, far)));
-            if far == 1 {
+            if !piece.only_shade() {
+                commands.spawn((body(), RenderLayers::layer(OTHERS), NotShadowCaster, drawn(&begins, far)));
+            }
+            if far == 1 && !piece.fine {
                 commands.spawn((body(), SHADOW_ONLY));
             }
         }
@@ -339,10 +369,14 @@ fn shut_in(inside: f32) -> f32 {
     (inside * 16.0).round() / 16.0 * (1.0 - LEFT_IN_THERE)
 }
 
+fn from_outside(outlook: &Outlook, outside: &Outside) -> bool {
+    outlook.behind.max(outside.off) >= BEHIND || asked().is_some_and(|a| a[0] > 0.0)
+}
+
 /// One's own eye has its own body before it, and an eye that is somewhere else the whole of it.
 fn eye_sees(outlook: Res<Outlook>, outside: Res<Outside>, camera: Single<(Entity, Option<&RenderLayers>), With<PlayerCamera>>, mut commands: Commands) {
     let (eye, layers) = *camera;
-    let (sees, not) = if outlook.behind.max(outside.off) >= BEHIND || asked().is_some_and(|a| a[0] > 0.0) { (OTHERS, OWN_EYE) } else { (OWN_EYE, OTHERS) };
+    let (sees, not) = if from_outside(&outlook, &outside) { (OTHERS, OWN_EYE) } else { (OWN_EYE, OTHERS) };
     let now = layers.cloned().unwrap_or_default();
     if !now.intersects(&RenderLayers::layer(sees)) || now.intersects(&RenderLayers::layer(not)) {
         commands.entity(eye).insert(now.with(sees).without(not));
@@ -372,6 +406,10 @@ fn without_collar(mesh: &Mesh, neck: Vec3) -> Mesh {
 #[cfg(feature = "autotest")]
 pub static OUTSIDE: std::sync::Mutex<Option<[f32; 4]>> = std::sync::Mutex::new(None);
 
+/// Or where it stands still, and where it looks.
+#[cfg(feature = "autotest")]
+pub static FIXED: std::sync::Mutex<Option<[Vec3; 2]>> = std::sync::Mutex::new(None);
+
 /// For pictures only: `MINDTIDE_OUTSIDE`, see `from_outside`.
 #[cfg(feature = "autotest")]
 fn asked() -> Option<[f32; 4]> {
@@ -385,6 +423,11 @@ fn asked() -> Option<[f32; 4]> {
 #[cfg(not(feature = "autotest"))]
 fn asked() -> Option<[f32; 4]> {
     None
+}
+
+fn smoothly(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// How flat one lies in the water at such a speed, of which so much goes the way one looks.
@@ -412,12 +455,12 @@ fn ground(space: &SpatialQuery, not: &SpatialQueryFilter, soles: f32, at: Vec3) 
 fn stand(
     (time, fixed): (Res<Time>, Res<Time<Fixed>>),
     (figure, bare, switches): (Res<Figure>, Option<Res<Bare>>, Res<Switches>),
-    (intent, outlook): (Res<PlayerIntent>, Res<Outlook>),
+    (intent, outlook, outside): (Res<PlayerIntent>, Res<Outlook>, Res<Outside>),
     (space, sea): (SpatialQuery, Sea),
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
-    (mut own, mut shown, wrists, mut trod): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>),
-    (sitting, aboard, grips, cabin, ladder, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>),
+    (mut own, mut shown, wrists, mut trod, uses): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>),
+    (sitting, aboard, grips, cabin, ladder, boats, stoop): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>, Res<Stoop>),
     (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
     (mut flesh, old): (Query<(&mut Visibility, Option<&Hand>, Has<Old>), With<Flesh>>, Query<(), (With<Flesh>, With<Old>)>),
@@ -432,10 +475,11 @@ fn stand(
     let there = !flesh.is_empty();
     // One does not work with one glove.
     let gloved = matches!(wrists.0, [None, Some(_)]) && !wrists.1[1];
+    let used = if *mode == MoveMode::Walk { uses.wrists(camera.translation, intent.yaw) } else { [None; 2] };
     let hands = [0, 1].map(|side| match mode {
         MoveMode::Row if grips.0[side].is_some() => CLOSED,
         MoveMode::Ride => CLOSED,
-        _ if wrists.1[side] => CLOSED,
+        _ if wrists.1[side] || used[side].is_some_and(|u| u.1 > 0.5) => CLOSED,
         _ if gloved && side == 0 => GLOVED,
         _ => OPEN,
     });
@@ -464,11 +508,25 @@ fn stand(
     let high = rest[LEGS[0][4]].y;
     let eye = camera.translation;
     let mirrored = |p: Vec3| [Vec3::new(-p.x, p.y, p.z), p];
+    // Under a low roof one goes on hands and knees, and for a moment after it: a gap between two beams is no reason to get up.
+    let body_moves = switches.on("moves_body");
+    let low = body_moves && *mode == MoveMode::Walk && motion.low && motion.ground.is_some() && !moves.sliding() && moves.over().is_none();
+    let roof = low && space.cast_ray(eye, Dir3::Y, 0.42, true, &not).is_some();
+    own.roofed = if roof { Some(0.0) } else { own.roofed.map(|t| t + dt).filter(|t| low && *t < 0.35) };
+    // On something narrow, a trunk or the top of a wall, with nothing on either side: the arms go out.
+    let narrow = body_moves && *mode == MoveMode::Walk && motion.ground.is_some() && !motion.low && [-1.0, 1.0].iter().all(|s| {
+        let beside = feet + Quat::from_rotation_y(intent.yaw) * Vec3::X * (s * 0.48) + Vec3::Y * 0.6;
+        space.cast_ray(beside, Dir3::NEG_Y, 1.1, true, &not).is_none()
+    });
+    own.balance = (own.balance + if narrow { dt * 3.5 } else { -dt * 2.5 }).clamp(0.0, 1.0);
+    // Where a foot stands on the way to a ladder.
+    let sand = |at: Vec3| ground(&space, &not, feet.y, at).0;
     let (manner, eye, plan) = match (mode, swim) {
         (MoveMode::Sit, _) => {
             let (on, out) = (sitting.on(), sitting.out);
             let floor = |at: Vec3| space.cast_ray(at - Vec3::Y * 0.02, Dir3::NEG_Y, 0.72, true, &not).filter(|h| h.normal.y > 0.4 && h.distance > 0.0).map(|h| at.y - 0.02 - h.distance);
-            (1, eye, Some(postures::sits(on, out, sitting.down, high, &floor)))
+            let plan = postures::sits(on, out, sitting.down, high, &floor);
+            (1, eye, Some(if sitting.slowly { plan } else { postures::quickly(plan, sitting.down) }))
         }
         (MoveMode::Row, _) => {
             let frame = boat.copied().unwrap_or_default();
@@ -478,16 +536,21 @@ fn stand(
             plan.handles = grips.0.map(|g| g.map(|(at, thumb)| (frame.transform_point(at), frame.rotation * thumb)));
             (2, eye, Some(plan))
         }
-        (MoveMode::Ride, _) if let Some((frame, ladder)) = &ladder.0 => (7, eye, Some(postures::climbs(*frame, ladder, eye, high))),
-        (MoveMode::Ride, _) if cabin.climbs => (3, eye, Some(postures::climbs(cabin.frame, &LADDER, eye, high))),
+        (MoveMode::Ride, _) if let Some((frame, ladder, stood)) = &ladder.0 => (7, eye, Some(postures::climbs(*frame, ladder, eye, high, *stood, &sand))),
+        (MoveMode::Ride, _) if cabin.climbs => {
+            // Straight down from the eye: `sand` says the soles where there is nothing within a step of them, and high up that is nobody's floor.
+            let under = space.cast_ray(eye - Vec3::Y * 0.3, Dir3::NEG_Y, 2.5, true, &not).filter(|h| h.distance > 0.0);
+            let stood = under.map_or(0.0, |h| postures::stood(eye.y, eye.y - 0.3 - h.distance));
+            (3, eye, Some(postures::climbs(cabin.frame, &LADDER, eye, high, stood, &sand)))
+        }
         (MoveMode::Ride, _) => {
-            let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(PILOT) } else { eye };
+            let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(cabin.head) } else { eye };
             // Over the rim one keeps the hands before one, and reaches for lever and stick on the way down.
             let hands = [0, 1].map(|i| {
                 let free = eye + cabin.frame.rotation * Vec3::new(side(i) * 0.34, -0.56, -0.32);
                 Some(free.lerp(cabin.frame.transform_point(cabin.hands[i] + Vec3::new(0.0, 0.03, 0.085)), cabin.sits))
             });
-            let mut plan = postures::aboard(cabin.frame, mirrored(IN_SHIP), hands, 0.3, eye);
+            let mut plan = postures::aboard(cabin.frame, cabin.feet.unwrap_or(mirrored(IN_SHIP)), hands, 0.3, eye);
             if cabin.sits < 1.0 {
                 (8, eye, Some(plan))
             } else {
@@ -509,22 +572,58 @@ fn stand(
             let edge = (*to - ahead * 0.28).with_y(to.y - HALF_HEIGHT);
             (6, eye, Some(postures::pulls_out(intent.yaw, edge, eye, *done)))
         }
+        _ if let Some(out) = moves.wall().filter(|_| body_moves) => {
+            let flat = motion.vel.with_y(0.0);
+            let way = (flat - out * flat.dot(out)).try_normalize().unwrap_or(Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z);
+            own.wall += dt * flat.length() / postures::ON_WALL;
+            let gap = Dir3::new(-out).ok().and_then(|to| space.cast_ray(eye - Vec3::Y * 0.6, to, 0.9, true, &not)).map_or(0.36, |h| h.distance.clamp(0.28, 0.60));
+            (9, eye, Some(postures::runs_along(way, out, gap, own.wall, eye, high)))
+        }
+        _ if let Some((edge, into)) = moves.edge().filter(|_| moves.hanging() && body_moves) => {
+            let right = Quat::from_rotation_y((-into.x).atan2(-into.z)) * Vec3::X;
+            let (was, along, fast) = own.hangs.unwrap_or((edge, 0.0, 0.0));
+            let step = (edge - was).dot(right).clamp(-0.3, 0.3);
+            let fast = fast + (step / dt.max(1e-3) - fast) * (1.0 - (-8.0 * dt).exp());
+            own.hangs = Some((edge, along + step, fast));
+            // Feet find a wall, or hang.
+            let wall = Dir3::new(into).is_ok_and(|to| space.cast_ray(eye - Vec3::Y * 1.2, to, 0.7, true, &not).is_some());
+            let eye = eye + Vec3::Y * 0.10;
+            (11, eye, Some(postures::hangs(edge, into, along + step, (fast.abs() / 0.4).min(1.0), fast, wall, eye, high)))
+        }
+        _ if own.roofed.is_some() => {
+            own.crawl += dt * motion.vel.xz().dot((Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z).xz()) / postures::CRAWLS;
+            let floor = ground(&space, &not, feet.y, eye.with_y(feet.y)).0;
+            (10, eye, Some(postures::crawls(intent.yaw, own.crawl, eye, floor, high, rest, eyes)))
+        }
         _ => (0, eye, None),
     };
+    if !moves.hanging() {
+        own.hangs = None;
+    }
     let edge = moves.edge().filter(|_| plan.is_none() && switches.on("hands_climb"));
     // Whoever swims has a plan too, and nothing in their hands.
     for (side, (held, holds)) in own.held.iter_mut().zip(wrists.0).enumerate() {
         let is = |yes: bool| if yes { 1.0 } else { 0.0 };
         let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
         // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
-        let to = Hold { bound: is(holds.is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]), flat: is(matches!(manner, 5 | 6) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ..default() };
+        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 11) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ..default() };
         held.towards(to, 1.0 - (-10.0 * dt).exp());
     }
-    let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(edge.map(|(at, way)| {
+    let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(used[arm].map(|u| u.0)).or(edge.map(|(at, way)| {
         // Flat on it, a little apart; the wrist is behind the hand.
         at + Quat::from_rotation_y((-way.x).atan2(-way.z)) * Vec3::X * side(arm) * 0.22 - way * 0.04 + Vec3::Y * 0.05
-    })));
-    let pose = if let Some(mut plan) = plan {
+    })).or_else(|| {
+        // Arms out, one up as the other goes down.
+        let s = side(arm);
+        let out = own.balance * own.balance * (3.0 - 2.0 * own.balance);
+        (out > 0.0).then(|| {
+            let sways = 0.07 * (time.elapsed_secs_wrapped() * 2.1).sin() + 0.04 * (time.elapsed_secs_wrapped() * 3.4).sin();
+            let turn = Quat::from_rotation_y(intent.yaw);
+            eye + turn * Vec3::new(s * (0.32 + 0.34 * out), -0.80 + (0.42 + s * sways) * out, -0.02 - 0.06 * out)
+        })
+    }));
+    let mut fixed = holds.map(|h| h.is_some());
+    let mut pose = if let Some(mut plan) = plan {
         own.gait = Gait::default();
         trod.counts = false;
         match &bare {
@@ -539,11 +638,28 @@ fn stand(
         for (handle, holds) in plan.handles.iter_mut().zip(wrists.0) {
             *handle = handle.filter(|_| holds.is_none());
         }
+        fixed = std::array::from_fn(|arm| plan.hands[arm].is_some() || plan.handles[arm].is_some());
         postures::lay(&plan, eye, look, rest, eyes)
     } else {
-        let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
+        let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low || stoop.now > 0.25, sliding: moves.sliding(), dt: time.delta_secs() };
         own.gait.real = switches.on("real_walk");
         own.gait.lap = shown.lap;
+        // The second jump: knees up, and down again before one lands. Over a thing one puts a hand on, the legs swing past it, now on this side, now on that.
+        let bump = |t: f32, up: f32, holds: f32, down: f32| smoothly(t / up) * (1.0 - smoothly((t - holds) / (down - holds)));
+        let over = moves.over().filter(|_| body_moves);
+        if let Some((_, true)) = over && own.vaulted {
+            own.vaulted = false;
+            own.vaults_left = !own.vaults_left;
+        }
+        own.vaulted |= over.is_none();
+        (own.gait.curl, own.gait.aside) = match over {
+            Some((done, past)) => (bump(done, 0.3, 0.75, 1.0) * if past { 1.0 } else { 0.7 }, match (past, own.vaults_left) {
+                (false, _) => 0.0,
+                (true, true) => -1.0,
+                (true, false) => 1.0,
+            }),
+            None => (moves.second().filter(|_| body_moves).map_or(0.0, |t| bump(t, 0.14, 0.30, 0.65)), 0.0),
+        };
         let pose = own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at));
         trod.counts = own.gait.real;
         for (foot, parts) in own.gait.touched.iter().enumerate() {
@@ -558,6 +674,9 @@ fn stand(
         }
         pose
     };
+    if bare.is_none() && switches.on("arms_clear") {
+        figure.bulk.keep_off_softly(&mut pose, fixed, &mut own.kept, dt);
+    }
     let pose = own.blend.step(manner, pose, eye, dt);
     if let Some(bare) = &bare {
         let own = &mut *own;
@@ -578,8 +697,9 @@ fn stand(
         });
         let carried = bare.frame.carry(&pose, own.held, face.as_ref());
         soles.0.clear();
-        // One's own shoes are only seen when one looks down.
-        if shown.whole && trod.counts && intent.pitch < -0.5 {
+        // One's own shoes are only seen when one looks down, or from outside: without the shade under them one seems to float there.
+        let others_see = from_outside(&outlook, &outside);
+        if shown.whole && (trod.counts && (intent.pitch < -0.5 || others_see) || others_see && *mode == MoveMode::Sit) {
             soles.0.extend(bare.frame.soles(&carried));
         }
         for (bone, mut at, old) in &mut bones {
@@ -630,8 +750,9 @@ mod tests {
         }
     }
 
-    /// `MINDTIDE_OUTSIDE=2.6,40,-5,0.1`: the view stands so many metres off, so many degrees round to the right of straight
+    /// `MINDTIDE_OUTSIDE=2.6,40,10,0.1`: the view stands so many metres off, so many degrees round to the right of straight
     /// ahead and so many up, and looks at the body; with 0 metres it stays in the eye and looks so many degrees up instead.
+    /// With less than 0 it is the game's own view, untouched.
     /// Every so many seconds a picture goes to `MINDTIDE_SHOTS`. For pictures only; walks go as ever.
     #[allow(clippy::type_complexity)]
     pub fn from_outside(
@@ -641,13 +762,18 @@ mod tests {
         mut taken: Local<(u32, f32)>,
         intent: Res<PlayerIntent>,
         mut camera: Single<&mut Transform, With<PlayerCamera>>,
+        mut outside: ResMut<Outside>,
     ) {
         let Some([far, round, up, every]) = asked() else { return };
+        let head = outside.lends(&camera);
         let turn = Quat::from_rotation_y(intent.yaw - round.to_radians()) * Quat::from_rotation_x(up.to_radians());
-        if far > 0.0 {
-            let middle = camera.translation - Vec3::Y * 0.75;
+        if let Some([from, to]) = FIXED.lock().ok().and_then(|f| *f) {
+            **camera = Transform::from_translation(from).looking_at(to, Vec3::Y);
+        } else if far > 0.0 {
+            // From near by it is the face one wants to see, else all of them.
+            let middle = head.translation - Vec3::Y * if far < 1.6 { 0.06 } else { 0.75 };
             **camera = Transform::from_translation(middle + turn * Vec3::NEG_Z * far).looking_at(middle, Vec3::Y);
-        } else {
+        } else if far == 0.0 {
             camera.rotation = turn;
         }
         taken.1 += time.delta_secs();
