@@ -35,7 +35,8 @@ def beanie():
 def flatcap():   # low, drawn forward over a short narrow peak
     low = rim(.040, .010, -.018); us = np.r_[np.linspace(0, .9, 24), .96, 1.]; full = lambda u: np.sin(np.clip(u, 0, 1) * np.pi) ** .7
     body = dome(low, us, lambda u: ROOM + full(u) * (.0035 + .005 * abs(side) * sm(.1, .5, u)) + .034 * np.clip(ahead, 0, 1) ** 1.6 * sm(.0, .10, u) * sm(.62, .10, u) + .0009 * wob(th, u, 2))
-    e = dome(low, [.01], lambda u: ROOM + .001)[0]; out = .050 * sm(.60, .86, ahead); return [body, brim(e, out, lambda k: -.020 * k ** 1.4 * sm(.60, .9, ahead) - .010 * k * side ** 2 * sm(.6, .8, ahead), 10, .0035)]
+    e = dome(low, [.01], lambda u: ROOM + .001)[0]; peak = sm(.60, .86, ahead); out = .050 * peak - .005 * (1 - peak);   # beside the peak it is a hem turned inwards, or its edge glints below the cap
+    return [body, brim(e, out, lambda k: -.020 * k ** 1.4 * sm(.60, .9, ahead) - .010 * k * side ** 2 * sm(.6, .8, ahead), 10, .0035)]
 def crowned(tall, wide, front, back, straw):
     low = rim(.036, .012, -.006); e0 = dome(low, [0], lambda u: ROOM)[0]; c = np.array((0, mid[2])); rows = []; pinch = 0 * th if straw else sum(np.exp(-((((th - a) + np.pi) % (2 * np.pi) - np.pi) / .27) ** 2) for a in (.62, -.62))
     for h in np.linspace(0, 1, 14):
