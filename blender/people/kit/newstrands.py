@@ -31,10 +31,11 @@ old.update(strands(fine)); far_ = strands(coarse)
 if "Strands4" in named: named["Strands4"].update(far_)
 else: g["materials"].append(dict(g["materials"][old["material"]], name="Strands4")); prims.append(dict(far_, material=len(g["materials"]) - 1))
 # what nobody asks for any more goes out of the file
-asked = sorted({i for p in prims for i in [*p["attributes"].values(), p["indices"]]} | {s["inverseBindMatrices"] for s in g.get("skins", []) if "inverseBindMatrices" in s}); views = sorted({g["accessors"][i]["bufferView"] for i in asked}); clean, place = bytearray(), {}
+asked = sorted({i for p in prims for i in [*p["attributes"].values(), p["indices"]]} | {s["inverseBindMatrices"] for s in g.get("skins", []) if "inverseBindMatrices" in s}); views = sorted({g["accessors"][i]["bufferView"] for i in asked} | {i["bufferView"] for i in g.get("images", []) if "bufferView" in i}); clean, place = bytearray(), {}
 for v in views:
     b = g["bufferViews"][v]; clean.extend(b"\0" * (-len(clean) % 4)); place[v] = len(clean); o = b.get("byteOffset", 0); clean.extend(blob[o:o + b["byteLength"]]); b["byteOffset"] = place[v]
 new_v = {v: i for i, v in enumerate(views)}; new_a = {a: i for i, a in enumerate(asked)}; g["accessors"] = [dict(g["accessors"][a], bufferView=new_v[g["accessors"][a]["bufferView"]]) for a in asked]; g["bufferViews"] = [g["bufferViews"][v] for v in views]
+for i in (i for i in g.get("images", []) if "bufferView" in i): i["bufferView"] = new_v[i["bufferView"]]   # pictures of cloth lie in the file too
 for p in prims: p["attributes"] = {n: new_a[i] for n, i in p["attributes"].items()}; p["indices"] = new_a[p["indices"]]
 for s in (s for s in g.get("skins", []) if "inverseBindMatrices" in s): s["inverseBindMatrices"] = new_a[s["inverseBindMatrices"]]
 clean.extend(b"\0" * (-len(clean) % 4)); g["buffers"] = [dict(byteLength=len(clean))]; J = json.dumps(g, separators=(",", ":")).encode(); J += b" " * (-len(J) % 4)
