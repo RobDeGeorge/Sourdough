@@ -67,6 +67,7 @@
   "cannon": { "on": true, "reload": true, "what": "the cannon on the hill by the cairn: climb in at the mouth, aim by looking, hold the left button for more powder and let go" },
   "milkshakes": { "on": true, "reload": true, "what": "milkshakes that heal: on the kitchen table, in the lab and by the camp fire; take one with G and click to drink" },
   "health": { "on": true, "reload": false, "what": "hard falls hurt: the bar on the card goes down and fills up again in peace; with nothing left one wakes up at the last safe place" },
+  "safe_at_pages": { "on": true, "reload": false, "what": "while a menu, a page or the console is open nothing hurts, and no robot takes aim" },
   "hands_doors": { "on": true, "what": "whoever opens or shuts a door takes it by its handle; it moves when the hand is there, and the hand goes with it as far as the arm reaches" },
   "hands_things": { "on": true, "what": "G: the hand goes to the thing first and only then it comes along; G again sets it down on what one looks at, if that is near enough; off, it flies into the hand and is dropped" },
   "stoops": { "on": true, "what": "for a crate on the ground one bends at the knees, to take it and to set it down; off, one stays upright and lets it fall" },
