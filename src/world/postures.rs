@@ -24,6 +24,8 @@ pub struct Plan {
     pub head: Quat,
     /// So far behind the eyes the chest is held.
     pub back: f32,
+    /// How much the hips come down for feet that would not reach the ground otherwise, 0 to 1.
+    pub sinks: f32,
     pub ankles: [Vec3; 2],
     /// In the water: the ankles from the hips, in parts of the leg, so that long and short legs kick alike. It goes before the above.
     pub kicks: Option<[Vec3; 2]>,
@@ -46,11 +48,45 @@ pub struct Plan {
 pub(crate) const IN_FIST: Vec3 = Vec3::new(-0.036, -0.062, -0.012);
 
 impl Plan {
-    fn new(turn: Quat) -> Self {
+    pub(super) fn new(turn: Quat) -> Self {
         let out = |arm: usize| turn * Vec3::new(side(arm) * 0.55, -1.0, 0.45);
         let ahead = |leg: usize| turn * Vec3::new(side(leg) * 0.12, 0.45, -1.0);
-        Self { turn, lean: [0.0; 3], head: turn, back: 0.0, ankles: [Vec3::ZERO; 2], kicks: None, soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2], handles: [None; 2], fist: IN_FIST }
+        Self { turn, lean: [0.0; 3], head: turn, back: 0.0, sinks: 0.0, ankles: [Vec3::ZERO; 2], kicks: None, soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2], handles: [None; 2], fist: IN_FIST }
     }
+}
+
+/// Sitting down and getting up are one way there and back, `down` from 0 standing to 1 seated. Getting up the trunk leans ahead first,
+/// and the hips leave the seat when a third of the time is gone; sitting down they are there before the trunk is upright again. The
+/// lean of 38 degrees is from Table 2 of PMC5948784, the second and a half from PMC4122698.
+fn hips_down(down: f32) -> f32 {
+    smooth(0.0, 0.70, down)
+}
+
+fn leans(down: f32) -> f32 {
+    smooth(0.0, 0.35, 1.0 - down) * smooth(0.0, 0.60, down)
+}
+
+/// How far hips, spine and chest lean ahead on that way, each from upright; and how they would without the leaning over.
+fn trunk(down: f32) -> [[f32; 3]; 2] {
+    let (over, down) = (leans(down), hips_down(down));
+    let held = [-0.10 * down, -0.02 * down, 0.05 * down];
+    [[held[0] + 0.30 * over, held[1] + 0.55 * over, held[2] + 0.66 * over], held]
+}
+
+/// From the hips up to the neck: somebody of usual height, as in the tests.
+const TRUNK: [f32; 3] = [0.10, 0.15, 0.23];
+
+/// Where the eyes go on that way, from where they are standing to where they are seated: over the hips, as the trunk leans.
+pub fn eyes_go(stood: Vec3, seated: Vec3, out: Vec3, down: f32) -> Vec3 {
+    let top = |lean: [f32; 3]| (0..3).map(|i| (out * lean[i].sin() + Vec3::Y * lean[i].cos()) * TRUNK[i]).sum::<Vec3>();
+    let [leant, held] = trunk(down);
+    stood.lerp(seated, hips_down(down)) + top(leant) - top(held)
+}
+
+/// As one sat down before there was the switch `sits_slowly`.
+pub fn quickly(plan: Plan, down: f32) -> Plan {
+    let over = (down * PI).sin();
+    Plan { lean: [0.10 * over - 0.10 * down, 0.45 * over - 0.02 * down, 0.45 * over + 0.05 * down], back: 0.05 * down, ..plan }
 }
 
 /// On a bench, a log, a rock. `seat` is the middle of it, `down` how far one has come: 0 standing, 1 seated.
@@ -58,9 +94,8 @@ impl Plan {
 pub fn sits(seat: Vec3, out: Vec3, down: f32, high: f32, ground: &dyn Fn(Vec3) -> Option<f32>) -> Plan {
     let yaw = (-out.x).atan2(-out.z);
     let mut plan = Plan::new(facing(yaw));
-    // Whoever sits down or gets up bends over first.
-    let over = (down * PI).sin();
-    plan.lean = [0.10 * over - 0.10 * down, 0.45 * over - 0.02 * down, 0.45 * over + 0.05 * down];
+    plan.lean = trunk(down)[0];
+    let down = hips_down(down);
     plan.back = 0.05 * down;
     let hip = seat + Vec3::Y * ON_SEAT;
     for leg in 0..2 {
@@ -118,7 +153,19 @@ impl Ladder {
     }
 }
 
-pub fn climbs(frame: Transform, ladder: &Ladder, eye: Vec3, high: f32) -> Plan {
+/// Half a step on the way to a ladder, in metres.
+const PACE: f32 = 0.17;
+/// And so far behind the eyes are the hips of whoever walks there, over which the steps go.
+const UNDER_HIPS: f32 = 0.13;
+
+/// How much somebody with their eyes there still stands on a floor of that height, and does not yet climb: 1 to 0.
+pub fn stood(eye: f32, floor: f32) -> f32 {
+    1.0 - smooth(0.06, 0.30, (eye - crate::player::EYE_HEIGHT - floor).abs())
+}
+
+/// Up or down a ladder, and the few steps to it, over a `ground` that is so high at a place in the world. `stood` says how much one
+/// still stands on it: feet that went to the rungs of a ladder beside one went through the floor.
+pub fn climbs(frame: Transform, ladder: &Ladder, eye: Vec3, high: f32, stood: f32, ground: &dyn Fn(Vec3) -> f32) -> Plan {
     let turn = frame.rotation * Quat::from_rotation_y(-PI * 0.5);
     let mut plan = Plan::new(turn);
     let own = frame.compute_affine().inverse().transform_point3(eye);
@@ -126,19 +173,35 @@ pub fn climbs(frame: Transform, ladder: &Ladder, eye: Vec3, high: f32) -> Plan {
     plan.lean = [0.02, 0.08, 0.10];
     // Whoever is still on the way to it walks there: feet that reached for the rungs from afar left one sitting in the air.
     let off = (ladder.at(own.y - 1.42) - own).xz().length();
-    let there = 1.0 - smooth(0.65, 1.0, off);
+    let near = 1.0 - smooth(0.65, 1.0, off);
+    let there = near * (1.0 - stood);
+    plan.sinks = 1.0 - there;
     for limb in 0..2 {
         // The left hand goes with the right foot.
         let foot = ladder.at(ladder.hold(own.y - 1.42, limb));
-        let step = (off / 0.7 + limb as f32) * PI;
-        let walks = Vec3::new(own.x + 0.18 * step.cos(), ladder.foot.y - 0.02 + high + 0.07 * step.sin().max(0.0), own.z + side(limb) * 0.10);
-        plan.ankles[limb] = frame.transform_point(walks.lerp(foot + Vec3::new(-0.09, high, side(limb) * 0.10), there));
+        // No longer a step than the legs reach without the hips going down.
+        let step = off / PACE + limb as f32 * PI;
+        // So long a step that the foot on the ground stays where it is while the body goes on.
+        let walks = frame.transform_point(Vec3::new(own.x - UNDER_HIPS + PACE * step.cos(), own.y, own.z + side(limb) * 0.10));
+        let walks = walks.with_y(ground(walks) + high + 0.07 * step.sin().max(0.0));
+        plan.ankles[limb] = walks.lerp(frame.transform_point(foot + Vec3::new(-0.09, high, side(limb) * 0.10)), there);
         plan.soles[limb] = turn;
         plan.knees[limb] = turn * Vec3::new(side(limb) * 0.5, 0.3, -1.0);
-        let hand = ladder.at(ladder.hold(own.y + 0.10, 1 - limb));
-        // Not there yet, at the bottom: then they reach out for it.
         let shoulder = eye + turn * Vec3::new(side(limb) * 0.17, -0.27, 0.06);
+        let far = |y: f32| (frame.transform_point(ladder.at(y) + Vec3::new(-0.09, -0.03, side(limb) * 0.19)) - shoulder).length();
+        // From where the ladder is nearest to the shoulder half of what the arm still has goes upward. Never by a threshold: the way
+        // from rung to rung makes much of a little, and the hand would jump.
+        let (mut nearest, mut wide) = (own.y - 0.35, 0.45);
+        for _ in 0..3 {
+            let (low, high) = ((nearest - wide).max(own.y - 0.80), (nearest + wide).min(own.y + 0.10));
+            nearest = (0..=30).map(|i| low + (high - low) * i as f32 / 30.0).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(nearest);
+            wide /= 15.0;
+        }
+        let want = (nearest + 0.5 * (0.54 - far(nearest)).max(0.0)).min(own.y + 0.10);
+        let hand = ladder.at(ladder.hold(want, 1 - limb));
         let to = frame.transform_point(hand + Vec3::new(-0.09, -0.03, side(limb) * 0.19)) - shoulder;
+        // Nothing within reach, at the top: then the hands come down instead of holding on to the air.
+        let there = near * (1.0 - smooth(0.60, 0.78, to.length()));
         let hangs = turn * Vec3::new(side(limb) * 0.08, -0.52, -0.12);
         plan.hands[limb] = Some(shoulder + hangs.lerp(to.clamp_length_max(0.56), there));
         let rung = frame.transform_point(hand + Vec3::Z * side(limb) * 0.13) - shoulder;
@@ -203,6 +266,149 @@ pub fn swims(yaw: f32, pitch: f32, along: f32, stroke: f32, eye: Vec3, water: &d
     plan
 }
 
+/// So far one gets along a wall with one step of each foot, and that share of it a foot stands on the stone.
+pub const ON_WALL: f32 = 2.6;
+const STANDS: f32 = 0.30;
+
+/// Running along a wall that looks to `out`, `gap` from the eye; `stride` runs on by one with every `ON_WALL` metres. The feet step
+/// on the wall and stand there while the body goes by, the body tips away from it, one hand feels along it and the other balances.
+pub fn runs_along(way: Vec3, out: Vec3, gap: f32, stride: f32, eye: Vec3, high: f32) -> Plan {
+    let upright = facing((-way.x).atan2(-way.z));
+    // On which side of one the open air is: 1 to the right.
+    let open = out.dot(upright * Vec3::X).signum();
+    let mut plan = Plan::new(upright * Quat::from_rotation_z(-open * 0.30));
+    plan.head = upright;
+    plan.lean = [0.10, 0.16, 0.14];
+    let wall = eye - out * gap;
+    for limb in 0..2 {
+        let s = side(limb);
+        let t = (stride + limb as f32 * 0.5).rem_euclid(1.0);
+        let half = ON_WALL * STANDS * 0.5;
+        // Off the wall it comes round behind, up, and ahead again.
+        let (ahead, off, up) = if t < STANDS {
+            (half - ON_WALL * t, 0.0, 0.0)
+        } else {
+            let k = (t - STANDS) / (1.0 - STANDS);
+            (-half * (k * PI).cos(), (k * PI).sin(), (k * PI).sin() * (1.0 - 0.3 * k))
+        };
+        // The foot on the far side steps a little higher: the hips are tipped.
+        let far = if s == open { 0.06 } else { 0.0 };
+        plan.ankles[limb] = wall + out * (high + 0.17 * off) + way * ahead + Vec3::Y * (-1.24 + far + 0.20 * up);
+        plan.soles[limb] = aim(Vec3::Y, Vec3::NEG_Z, (out + Vec3::Y * 0.45 * off).normalize(), (way - Vec3::Y * 0.6 * off).normalize());
+        plan.knees[limb] = way + Vec3::Y * 0.45 + out * 0.35;
+        let swing = ((stride + limb as f32 * 0.5) * TAU).cos();
+        if s == open {
+            plan.hands[limb] = Some(eye + out * 0.52 + way * (0.05 - 0.16 * swing) - Vec3::Y * 0.42);
+            plan.elbows[limb] = out * 0.4 - Vec3::Y - way * 0.5;
+        } else {
+            plan.hands[limb] = Some(wall + out * 0.045 + way * (0.30 + 0.05 * swing) - Vec3::Y * 0.30);
+            plan.elbows[limb] = -Vec3::Y - way * 0.4;
+            plan.palms[limb] = (Vec3::Y * 0.8 + way * 0.7, -out, 0.9);
+        }
+    }
+    plan
+}
+
+/// So far one gets on hands and knees until the same knee comes down again, and that share of it each of them stands.
+pub const CRAWLS: f32 = 0.80;
+const RESTS: f32 = 0.42;
+/// How high the middle of a knee is over the ground it kneels on.
+const KNEELS: f32 = 0.06;
+
+/// On hands and knees over a ground so high: the left hand goes with the right knee. The eye stays where a crouching one is, and
+/// the back leans until the knees reach the ground.
+pub fn crawls(yaw: f32, stride: f32, eye: Vec3, ground: f32, high: f32, rest: &Places, eyes: Vec3) -> Plan {
+    let mut plan = Plan::new(facing(yaw));
+    let part = |a: usize, b: usize| rest[b] - rest[a];
+    let hips = |lean: [f32; 3]| {
+        let [hips, spine, chest] = lean.map(|by| plan.turn * Quat::from_rotation_x(-by));
+        let up = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) + plan.head * (eyes - rest[NECK]);
+        (eye - up, hips)
+    };
+    let like = |by: f32| [by, by * 0.95, by * 0.85];
+    let thigh = part(LEGS[0][1], LEGS[0][3]).length();
+    let shin = part(LEGS[0][3], LEGS[0][4]).length();
+    // The further the back leans the higher the hips.
+    let want = ground + KNEELS + thigh * 0.90;
+    let (mut low, mut most) = (0.5, 1.7);
+    for _ in 0..12 {
+        let by = (low + most) * 0.5;
+        let (at, turn) = hips(like(by));
+        if (at + turn * part(HIPS, LEGS[0][1])).y < want { low = by } else { most = by }
+    }
+    plan.lean = like((low + most) * 0.5);
+    let (at, turn) = hips(plan.lean);
+    let (ahead, right) = (plan.turn * Vec3::NEG_Z, plan.turn * Vec3::X);
+    // How far ahead of its joint, and how high over the ground.
+    let goes = |t: f32| {
+        let half = CRAWLS * RESTS * 0.5;
+        if t < RESTS {
+            (half - CRAWLS * t, 0.0)
+        } else {
+            let k = (t - RESTS) / (1.0 - RESTS);
+            (-half * (k * PI).cos(), (k * PI).sin())
+        }
+    };
+    for limb in 0..2 {
+        let s = side(limb);
+        let hip = at + turn * part(HIPS, LEGS[limb][1]);
+        let (far, up) = goes((stride + limb as f32 * 0.5).rem_euclid(1.0));
+        let down = hip.y - (ground + KNEELS + 0.07 * up);
+        // A thigh is as long as it is: what is left over of it goes out to the side.
+        let out = (thigh * thigh - down * down - far * far).max(0.0).sqrt();
+        let knee = hip + ahead * far + right * s * out - Vec3::Y * down;
+        // The toes are tucked under, and the ankle is over them.
+        let heel = high + 0.065 - KNEELS;
+        plan.ankles[limb] = knee - ahead * (shin * shin - heel * heel).max(0.0).sqrt() + Vec3::Y * heel;
+        plan.knees[limb] = knee - (hip + plan.ankles[limb]) * 0.5;
+        plan.soles[limb] = plan.turn * Quat::from_rotation_x(-1.25);
+        let (far, up) = goes((stride + 0.5 + limb as f32 * 0.5).rem_euclid(1.0));
+        let shoulder = eye + ahead * -0.02 + right * s * 0.19;
+        plan.hands[limb] = Some((shoulder + ahead * (far + 0.06)).with_y(ground + 0.055 + 0.08 * up));
+        plan.elbows[limb] = right * s * 0.5 - ahead;
+        plan.palms[limb] = (ahead + right * s * 0.15, Vec3::NEG_Y, 1.0);
+    }
+    plan
+}
+
+/// Hanging by the hands from an edge. `into`: where the wall is; `along`: how far along the edge one is, to the right, and `goes`
+/// how much one moves there, 0 to 1; `drifts`: how fast, to the right. `wall`: whether there is one for the feet.
+#[allow(clippy::too_many_arguments)]
+pub fn hangs(edge: Vec3, into: Vec3, along: f32, goes: f32, drifts: f32, wall: bool, eye: Vec3, high: f32) -> Plan {
+    const REACH: f32 = 0.40;
+    let turn = facing((-into.x).atan2(-into.z));
+    let right = turn * Vec3::X;
+    let mut plan = Plan::new(turn);
+    plan.lean = [-0.04, 0.02, 0.10];
+    // Each stays where it is while the body goes by, then takes the next hold: from the middle of its way, and how far lifted.
+    let hold = |u: f32| {
+        let t = u.rem_euclid(1.0);
+        (REACH * (smooth(0.60, 1.0, t) - t + 0.3) * goes, (smooth(0.55, 0.75, t) - smooth(0.80, 1.0, t)) * goes)
+    };
+    for limb in 0..2 {
+        let s = side(limb);
+        let (off, up) = hold(along / REACH + limb as f32 * 0.5);
+        plan.hands[limb] = Some(edge + right * (s * 0.21 + off) - into * 0.07 + Vec3::Y * (0.06 * up - 0.03));
+        plan.elbows[limb] = right * s * 0.5 - Vec3::Y - into * 0.3;
+        // The wrist is below the edge, the fingers go up and over it.
+        plan.palms[limb] = (Vec3::Y + into * 0.5, into - Vec3::Y * 0.5, 0.8);
+        if wall {
+            // Toes against the wall, one a little higher; they go along as the hands do, the other way about.
+            let (off, up) = hold(along / REACH + 0.25 + limb as f32 * 0.5);
+            let at = eye + right * (s * 0.12 + off) - into * (0.17 + 0.05 * up);
+            let face = at + into * (edge - eye).dot(into);
+            plan.ankles[limb] = face.with_y(eye.y - 1.36 + 0.14 * limb as f32);
+            plan.soles[limb] = turn * Quat::from_rotation_x(0.45);
+            plan.knees[limb] = into * 0.6 + right * s * 0.8 + Vec3::Y * 0.2;
+        } else {
+            // They swing after the body.
+            plan.ankles[limb] = eye + right * (s * 0.09 - drifts.clamp(-2.0, 2.0) * 0.10) - Vec3::Y * (1.62 - high - 0.03 - 0.05 * limb as f32) - into * (0.05 + 0.06 * limb as f32);
+            plan.soles[limb] = turn * Quat::from_rotation_x(-0.6);
+        }
+    }
+    plan
+}
+
 /// Out of the water at an edge: `edge` is the rim before one, `done` runs from 0 to 1.
 pub fn pulls_out(yaw: f32, edge: Vec3, eye: Vec3, done: f32) -> Plan {
     let turn = facing(yaw);
@@ -223,13 +429,53 @@ pub fn pulls_out(yaw: f32, edge: Vec3, eye: Vec3, done: f32) -> Plan {
     plan
 }
 
+/// Down from the ship where there is no ladder, on the ladder's side (1) or the other (-1): the front to her hull, the hands on the rim as long as they reach it, and the legs
+/// hang till there is ground under them.
+pub fn slides_down(frame: Transform, to: f32, eye: Vec3, high: f32, ground: &dyn Fn(Vec3) -> f32) -> Plan {
+    let turn = frame.rotation * Quat::from_rotation_y(-to * PI * 0.5);
+    let own = frame.compute_affine().inverse().transform_point3(eye);
+    let mut plan = Plan::new(turn);
+    plan.lean = [0.08, 0.12, 0.10];
+    plan.back = 0.04;
+    plan.sinks = 1.0;
+    for limb in 0..2 {
+        let s = side(limb);
+        // From the other side her bow is to the right, from the ladder's to the left.
+        let along = own.z + s * to * 0.10;
+        let foot = frame.transform_point(Vec3::new(-to * (-to * own.x).max(1.40), own.y, along));
+        // A little drawn up, and long again for the ground.
+        let drawn = (0.05 + 0.05 * limb as f32) * smooth(0.70, 1.30, own.y);
+        plan.ankles[limb] = foot.with_y((eye.y - 1.62 + high + drawn).max(ground(foot) + high));
+        plan.soles[limb] = turn;
+        plan.knees[limb] = turn * Vec3::new(s * 0.2, 0.2, -1.0);
+        let shoulder = eye + turn * Vec3::new(s * 0.17, -0.27, 0.06);
+        let rim = frame.transform_point(Vec3::new(-to * 0.70, 1.27, own.z + s * to * 0.22)) - shoulder;
+        let there = 1.0 - smooth(0.60, 0.85, rim.length());
+        let hangs = turn * Vec3::new(s * 0.14, -0.46, -0.20);
+        plan.hands[limb] = Some(shoulder + hangs.lerp(rim.clamp_length_max(0.58), there));
+        plan.elbows[limb] = turn * Vec3::new(s * 0.6, -0.4, 0.8);
+        plan.palms[limb] = (turn * Vec3::NEG_Z, Vec3::NEG_Y, there);
+    }
+    plan
+}
+
 /// The bones of somebody who does as planned.
 pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) -> Pose {
     let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
     let part = |a: usize, b: usize| rest[b] - rest[a];
     let [hips, spine, chest] = plan.lean.map(|by| plan.turn * Quat::from_rotation_x(-by));
     let up = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) + plan.head * (eyes - rest[NECK]);
-    let at = eye - up + plan.turn * Vec3::Z * plan.back;
+    let mut at = eye - up + plan.turn * Vec3::Z * plan.back;
+    if plan.sinks > 0.0 {
+        let over = |leg: usize| {
+            let [_, thigh, _, shin, foot, _] = LEGS[leg];
+            let long = (part(thigh, shin).length() + part(shin, foot).length()) * 0.995;
+            let to = at + hips * part(HIPS, thigh) - plan.ankles[leg];
+            to.y - (long * long - to.xz().length_squared()).max(0.0).sqrt()
+        };
+        let short = over(0).max(over(1)).clamp(0.0, 0.12);
+        at.y -= short * plan.sinks;
+    }
     (out.at[HIPS], out.turn[HIPS]) = (at, hips);
     (out.at[SPINE], out.turn[SPINE]) = (at + hips * part(HIPS, SPINE), spine);
     (out.at[CHEST], out.turn[CHEST]) = (out.at[SPINE] + spine * part(SPINE, CHEST), chest);
@@ -385,6 +631,30 @@ mod tests {
         }
     }
 
+    /// Getting up the hips stay on the seat till the trunk has leant ahead, nothing jumps, and at the end one stands over one's feet.
+    #[test]
+    fn one_leans_ahead_before_the_hips_leave_the_seat() {
+        let (rest, eyes) = made();
+        let seat = Vec3::Y * 0.45;
+        let (stood, seated) = (Vec3::new(0.48, 1.62, 0.0), seat + Vec3::Y * 0.74);
+        let pose = |down: f32| lay(&sits(seat, Vec3::X, down, 0.09, &|_| Some(0.0)), eyes_go(stood, seated, Vec3::X, down), (-PI * 0.5, 0.0), &rest, eyes);
+        let on = pose(1.0).at[HIPS];
+        let mut last = pose(1.0);
+        for i in 0..=90 {
+            let down = 1.0 - i as f32 / 90.0;
+            let now = pose(down);
+            whole(&now, &rest);
+            assert!((0..27).all(|b| last.at[b].distance(now.at[b]) < 0.05), "a limb jumps at {down}");
+            if down > 0.72 {
+                assert!(now.at[HIPS].distance(on) < 0.03, "at {down} the hips are {} from the seat", now.at[HIPS] - on);
+            }
+            last = now;
+        }
+        let ahead = pose(0.68);
+        assert!(ahead.at[CHEST].x - ahead.at[HIPS].x > pose(1.0).at[CHEST].x - on.x + 0.08, "no lean");
+        assert!(last.at[HIPS].x > on.x + 0.25, "at the end one stands before the seat: {}", last.at[HIPS]);
+    }
+
     #[test]
     fn feet_stand_before_a_bench_and_hands_lie_on_the_thighs() {
         let (rest, eyes) = made();
@@ -412,7 +682,7 @@ mod tests {
         for i in 0..200 {
             let k = i as f32 / 200.0;
             let eye = Vec3::new(-2.05 + 0.5 * k, 0.60 + 1.5 * k, 0.0);
-            let pose = lay(&climbs(Transform::IDENTITY, &ladder, eye, 0.09), eye, (-PI * 0.5, 0.0), &rest, eyes);
+            let pose = lay(&climbs(Transform::IDENTITY, &ladder, eye, 0.09, 0.0, &|_| -1.05), eye, (-PI * 0.5, 0.0), &rest, eyes);
             whole(&pose, &rest);
             if let Some(was) = last {
                 assert!((0..27).all(|b| was.at[b].distance(pose.at[b]) < 0.08), "a limb jumps at {k}");
@@ -421,20 +691,134 @@ mod tests {
         }
     }
 
+    /// The same ladder four metres lower, as in the cellar, is climbed the same: heights below nothing once sent the hands behind one.
+    #[test]
+    fn a_ladder_below_the_floor_is_climbed_like_one_above() {
+        let made = |down: f32| {
+            let down = Vec3::Y * down;
+            let ladder = Ladder { foot: Vec3::new(0.0, 0.28, 0.0) - down, knee: Vec3::new(0.0, 3.05, 0.0) - down, top: Vec3::new(0.0, 3.47, 0.0) - down, rung: 0.28 };
+            (0..60).map(move |i| {
+                let eye = Vec3::new(-0.45, 1.9 + i as f32 * 0.025, 0.0) - down;
+                let plan = climbs(Transform::IDENTITY, &ladder, eye, 0.09, 0.0, &|_| -down.y);
+                [0, 1].map(|l| plan.hands[l].unwrap() - eye)
+            }).collect::<Vec<_>>()
+        };
+        for (i, (high, low)) in made(0.0).into_iter().zip(made(4.0)).enumerate() {
+            for (a, b) in high.into_iter().zip(low) {
+                assert!(a.distance(b) < 0.002 && b.x > 0.05, "{i}: above {a:.2}, below {b:.2}");
+            }
+        }
+    }
+
     /// Seen from outside on 31 December: E pressed two metres off, and one sat in the air with the legs stretched out ahead.
     #[test]
     fn whoever_goes_to_the_ladder_walks_there() {
         let (rest, eyes) = made();
         let ladder = Ladder { foot: Vec3::new(-1.51, -1.03, 0.0), knee: Vec3::new(-1.21, 0.80, 0.0), top: Vec3::new(-0.70, 1.17, 0.0), rung: 0.262 };
-        for i in 0..150 {
-            let eye = Vec3::new(-3.3 + 1.5 * i as f32 / 150.0, 0.55, 0.0);
-            let pose = lay(&climbs(Transform::IDENTITY, &ladder, eye, 0.09), eye, (-PI * 0.5, 0.0), &rest, eyes);
+        let mut last: Option<Pose> = None;
+        // The sand may lie lower or higher than the ship thinks.
+        for (floor, i) in [-1.05, -1.25, -0.90].into_iter().flat_map(|f| (0..150).map(move |i| (f, i))) {
+            let eye = Vec3::new(-3.3 + 1.5 * i as f32 / 150.0, floor + 1.60, 0.0);
+            let pose = lay(&climbs(Transform::IDENTITY, &ladder, eye, 0.09, stood(eye.y, floor), &|_| floor), eye, (-PI * 0.5, 0.0), &rest, eyes);
             whole(&pose, &rest);
+            if let Some(was) = last.filter(|_| i > 0) {
+                assert!((0..27).all(|b| was.at[b].distance(pose.at[b]) < 0.08), "a limb jumps at {eye}");
+            }
             if eye.x < -2.55 {
                 for leg in LEGS {
                     let (hip, ankle) = (pose.at[leg[1]], pose.at[leg[4]]);
-                    assert!((ankle.x - hip.x).abs() < 0.40 && ankle.y < -0.85, "{ankle} under {hip}, eye {eye}");
+                    assert!((ankle.x - hip.x).abs() < 0.40 && ankle.y > floor + 0.07, "{ankle} under {hip}, eye {eye}");
                 }
+                let lowest = LEGS.iter().map(|l| pose.at[l[4]].y).fold(f32::MAX, f32::min);
+                assert!(lowest < floor + 0.10, "nobody walks {} over the sand", lowest - floor - 0.09);
+            }
+            last = Some(pose);
+        }
+    }
+
+    #[test]
+    fn feet_stand_on_the_wall_one_runs_along() {
+        let (rest, eyes) = made();
+        for (out, gap) in [(Vec3::X, 0.32), (Vec3::NEG_X, 0.32), (Vec3::X, 0.48)] {
+            let mut last: Option<Pose> = None;
+            for i in 0..400 {
+                let gone = i as f32 * 0.02;
+                let eye = Vec3::new(0.0, 3.0, -gone);
+                let stride = gone / ON_WALL;
+                let pose = lay(&runs_along(Vec3::NEG_Z, out, gap, stride, eye, 0.09), eye, (0.0, 0.0), &rest, eyes);
+                whole(&pose, &rest);
+                let off = |p: Vec3| (p - eye).dot(out) + gap;
+                assert!(off(pose.at[HIPS]) > 0.12 && off(pose.at[CHEST]) > 0.12, "hips {} chest {} from the wall", off(pose.at[HIPS]), off(pose.at[CHEST]));
+                for leg in 0..2 {
+                    let (ankle, knee) = (pose.at[LEGS[leg][4]], pose.at[LEGS[leg][3]]);
+                    assert!(off(ankle) > 0.06 && off(knee) > 0.05, "ankle {} knee {}", off(ankle), off(knee));
+                    let t = (stride + leg as f32 * 0.5).rem_euclid(1.0);
+                    if let Some(was) = &last && t < STANDS && t > 0.02 {
+                        assert!(was.at[LEGS[leg][4]].distance(ankle) < 0.004, "it slips along the wall: {}", was.at[LEGS[leg][4]].distance(ankle));
+                    }
+                }
+                if let Some(was) = &last {
+                    assert!((0..27).all(|b| was.at[b].distance(pose.at[b]) < 0.10), "a limb jumps at {gone}");
+                }
+                last = Some(pose);
+            }
+        }
+    }
+
+    #[test]
+    fn knees_and_hands_carry_whoever_crawls() {
+        let (rest, eyes) = made();
+        let mut last: Option<Pose> = None;
+        for i in 0..300 {
+            let gone = i as f32 * 0.01;
+            let eye = Vec3::new(0.0, 0.92, -gone);
+            let stride = gone / CRAWLS;
+            let pose = lay(&crawls(0.0, stride, eye, 0.0, 0.09, &rest, eyes), eye, (0.0, 0.0), &rest, eyes);
+            whole(&pose, &rest);
+            // Room for them: the trunk is 1.2 m high inside, and nothing goes into its floor.
+            assert!(pose.at.iter().all(|p| p.y > 0.02 && p.y < 1.0), "{:?}", pose.at.iter().map(|p| p.y).collect::<Vec<_>>());
+            for leg in 0..2 {
+                let knee = pose.at[LEGS[leg][3]];
+                let t = (stride + leg as f32 * 0.5).rem_euclid(1.0);
+                if let Some(was) = &last && t < RESTS && t > 0.02 {
+                    let was = was.at[LEGS[leg][3]];
+                    assert!((knee.y - KNEELS).abs() < 0.03, "the knee is {} high", knee.y);
+                    assert!((knee.z - was.z).abs() < 0.004, "it slips: {}", knee.z - was.z);
+                }
+            }
+            if let Some(was) = &last {
+                assert!((0..27).all(|b| was.at[b].distance(pose.at[b]) < 0.10), "a limb jumps at {gone}");
+            }
+            last = Some(pose);
+        }
+    }
+
+    #[test]
+    fn hands_take_turns_along_an_edge() {
+        let (rest, eyes) = made();
+        for wall in [true, false] {
+            let mut last: Option<Pose> = None;
+            for i in 0..300 {
+                let along = i as f32 * 0.01;
+                let edge = Vec3::new(along, 2.05, -0.34);
+                // As `hung` in moves.rs has it, and a little up out of the shoulders.
+                let eye = Vec3::new(along, 1.77, 0.0);
+                let pose = lay(&hangs(edge, Vec3::NEG_Z, along, 1.0, 1.0, wall, eye, 0.09), eye, (0.0, 0.0), &rest, eyes);
+                whole(&pose, &rest);
+                let mut still = 0;
+                for arm in 0..2 {
+                    let hand = pose.at[ARMS[arm][4]];
+                    assert!((hand.y - edge.y).abs() < 0.14, "a hand is {} off the edge", hand.y - edge.y);
+                    still += last.as_ref().is_some_and(|was| was.at[ARMS[arm][4]].distance(hand) < 0.003) as u32;
+                }
+                assert!(last.is_none() || still >= 1, "no hand holds at {along}");
+                for leg in 0..2 {
+                    assert!(pose.at[LEGS[leg][4]].z > edge.z + 0.05, "a foot is in the wall");
+                }
+                if let Some(was) = &last {
+                    assert!((0..27).all(|b| was.at[b].distance(pose.at[b]) < 0.10), "a limb jumps at {along}");
+                }
+                last = Some(pose);
             }
         }
     }
@@ -509,6 +893,30 @@ mod tests {
                 last = now.at[hand].y;
             }
             assert!((last - swims.at[hand].y).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn without_a_ladder_one_slides_down_along_the_hull() {
+        let (rest, eyes) = made();
+        let high = rest[LEGS[0][4]].y;
+        let ground = -1.03;
+        let (top, by, last) = (Vec3::new(1.134, 2.069, -1.45), Vec3::new(1.50, 1.25, -1.45), Vec3::new(2.15, ground + 1.62, -1.45));
+        for (to, i) in [-1.0, 1.0].into_iter().flat_map(|to| (0..=40).map(move |i| (to, i))) {
+            let k = i as f32 / 40.0;
+            let eye = top.lerp(by, k).lerp(by.lerp(last, k), k) * Vec3::new(-to, 1.0, 1.0);
+            let plan = slides_down(Transform::IDENTITY, to, eye, high, &|_| ground);
+            let pose = lay(&plan, eye, (-to * 1.6, -0.2), &rest, eyes);
+            whole(&pose, &rest);
+            // The chest to the hull, as it is on the way over the rim.
+            assert!((pose.turn[CHEST] * Vec3::NEG_Z).x * -to < -0.85, "{k:.2}: the front not to her hull");
+            for leg in LEGS {
+                let foot = pose.at[leg[4]];
+                assert!(foot.y > ground + high - 0.02 && -to * foot.x > 1.3, "{k:.2}: a foot at {foot}");
+            }
+            if k == 1.0 {
+                assert!(LEGS.iter().all(|leg| pose.at[leg[4]].y < ground + high + 0.02), "one doesn't stand at the end");
+            }
         }
     }
 
