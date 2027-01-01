@@ -1,0 +1,69 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -1.5,
+    1.6,
+    1.5
+   ],
+   "to": [
+    -1.5,
+    1.5
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 4.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "stands front",
+   "to": [
+    1.0,
+    4.0
+   ],
+   "expect": "reach",
+   "linger": 6,
+   "outside": [
+    2.8,
+    0,
+    -6,
+    0.3
+   ]
+  },
+  {
+   "name": "stands side",
+   "to": [
+    -1.5,
+    1.5
+   ],
+   "expect": "reach",
+   "linger": 6,
+   "outside": [
+    2.8,
+    -90,
+    -6,
+    0.3
+   ]
+  },
+  {
+   "name": "stands half",
+   "to": [
+    1.0,
+    4.0
+   ],
+   "expect": "reach",
+   "linger": 6,
+   "outside": [
+    2.4,
+    -35,
+    -6,
+    0.3
+   ]
+  }
+ ]
+}
