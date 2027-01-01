@@ -531,9 +531,9 @@ fn the_neck_stays_in_the_collar() {
                 for (way, poses) in ways(&rest, eyes, lap) {
                     for (pose, _) in poses {
                         let ((over, ways_out), (under, _)) = (outer.bent(&pose, &rest), skin.bent(&pose, &rest));
-                        let least = of.iter().zip(&under).map(|(i, p)| ((over[*i] - *p).dot(ways_out[*i]) * 1000.0, outer.points[*i])).min_by(|a, b| a.0.total_cmp(&b.0));
+                        let least = of.iter().zip(&under).map(|(i, p)| ((over[*i] - *p).dot(ways_out[*i]) * 1000.0, (*i, outer.points[*i], outer.normals[*i], outer.index[*i], outer.weight[*i], rest[NECK]))).min_by(|a, b| a.0.total_cmp(&b.0));
                         if let Some((least, at)) = least && least < -1.5 {
-                            said.push((least, format!("{} {} {way}: {least:.1} mm at {at:.2}", who.name, outer.name)));
+                            said.push((least, format!("{} {} {way}: {least:.1} mm at {at:.3?}", who.name, outer.name)));
                         }
                     }
                 }
