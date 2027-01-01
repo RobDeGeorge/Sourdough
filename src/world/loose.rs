@@ -10,6 +10,7 @@ use super::uses::{ARRIVES, For, Uses};
 use super::water::Sea;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
+use crate::player::moves::Moves;
 use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, LOOSE, MOVABLE, Motion};
 use crate::player::outside::Outside;
 use crate::player::{MoveMode, PlayerCamera, PlayerIntent, Stoop};
@@ -175,6 +176,11 @@ fn way_round(now: Vec3, to: Vec3) -> Quat {
 }
 
 impl Loose {
+    /// Whether it takes both arms to carry it.
+    pub fn fills_both_arms(&self, grasp: Grasp) -> bool {
+        Holding::of(self.half, grasp.hangs) == Holding::Both
+    }
+
     /// Where the wrists are of whoever holds it, seen from outside.
     pub fn wrists(&self, at: &Transform, grasp: Grasp, look: Quat) -> [Option<Vec3>; 2] {
         let middle = at.translation + at.rotation * (self.centre + grasp.at);
@@ -540,11 +546,14 @@ pub(super) fn reach_out(
     mut things: Query<(&mut Loose, &Mass, Option<&Grasp>, Has<RigidBodyDisabled>, Forces)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
-    (time, switches, player): (Res<Time>, Res<Switches>, Single<(Entity, &MoveMode, &Motion)>),
+    (time, switches, player): (Res<Time>, Res<Switches>, Single<(Entity, &MoveMode, &Motion, Option<&Moves>)>),
     (mut way, mut uses, stoop): (ResMut<Way>, ResMut<Uses>, Option<ResMut<Stoop>>),
 ) {
     let look = camera.forward();
-    let (me, mode, motion) = *player;
+    let (me, mode, motion, moves) = *player;
+    // On a ladder, a rope or a cable one hand has to hold on: nothing is taken that needs both, or one would fall.
+    let climbs = moves.is_some_and(|m| m.climbing().is_some() || m.gliding().is_some());
+    let takes = |thing: &Loose, grasp: Option<&Grasp>| !climbs || !thing.fills_both_arms(grasp.copied().unwrap_or_default());
     let by_hand = switches.on("hands_things") && *mode == MoveMode::Walk;
     let deep = |middle: Vec3| if by_hand && motion.ground.is_some() && switches.on("stoops") { bends(middle.y - motion.feet().y) } else { 0.0 };
     if let Some(mut stoop) = stoop {
@@ -594,11 +603,11 @@ pub(super) fn reach_out(
     let mut found_by_hand = None;
     if let Some((body, was, since)) = &mut way.fetch {
         *since += time.delta_secs();
-        // Broken, gone, pushed away, or one has walked off: the hands come back empty.
+        // Broken, gone, pushed away, one has walked off or got on a ladder meanwhile: the hands come back empty.
         let still = things.get_mut(*body).ok().and_then(|(thing, _, grasp, broken, forces)| {
             let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
             let middle = at.transform_point(thing.centre);
-            (!broken && by_hand && middle.distance(*was) < SLIPS && middle.distance(camera.translation) < REACH + 0.6)
+            (!broken && by_hand && takes(&thing, grasp) && middle.distance(*was) < SLIPS && middle.distance(camera.translation) < REACH + 0.6)
                 .then(|| thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look()))
         });
         match still {
@@ -629,7 +638,7 @@ pub(super) fn reach_out(
             let how = ShapeCastConfig::from_max_distance(REACH);
             space.cast_shape(&Collider::sphere(wide), camera.translation, Quat::IDENTITY, look, &how, &filter).map(|h| h.entity)
         }?;
-        bodies.get(hit).map(|c| c.body).ok().filter(|b| things.contains(*b))
+        bodies.get(hit).map(|c| c.body).ok().filter(|b| things.get(*b).is_ok_and(|(thing, _, grasp, ..)| takes(thing, grasp)))
     });
     if by_hand && intent.grab && way.fetch.is_none() && let Some(body) = found && let Ok((thing, _, grasp, _, forces)) = things.get_mut(body) {
         let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
@@ -1054,6 +1063,34 @@ mod tests {
         }
         let up = before(Quat::from_euler(EulerRot::YXZ, 1.0, 1.4, 0.0)) * Vec3::NEG_Z;
         assert!(up.y < 0.5);
+    }
+
+    /// Looks at a crate on the ground and grabs it once; what is in the hands a second later, and whether one still holds on.
+    fn grabs(climbs_after: Option<(usize, Moves)>, by_hand: bool) -> (bool, bool) {
+        let (mut app, _) = shaken(0.0);
+        let eye = Transform::from_xyz(0.0, 1.5, 1.0).looking_at(Vec3::new(0.0, 0.1, 0.0), Vec3::Y);
+        app.init_resource::<Way>().init_resource::<Uses>().init_resource::<PlayerIntent>().add_message::<ToUi>();
+        app.insert_resource(if by_hand { Switches::with(&["hands_things"]) } else { Switches::default() }).add_systems(Update, reach_out);
+        app.world_mut().spawn((PlayerCamera::default(), eye));
+        let me = app.world_mut().spawn((MoveMode::Walk, Motion::standing_at(Vec3::new(0.0, 0.0, 1.0)), Moves::default())).id();
+        for i in 0..64 {
+            if let Some((_, on)) = climbs_after.filter(|(from, _)| *from == i) {
+                *app.world_mut().get_mut::<Moves>(me).unwrap() = on;
+            }
+            app.world_mut().resource_mut::<PlayerIntent>().grab = i == 10;
+            app.update();
+        }
+        (app.world().resource::<Hands>().0.is_some(), app.world().get::<Moves>(me).is_some_and(|m| m.climbing().is_some() || m.gliding().is_some()))
+    }
+
+    #[test]
+    fn nobody_on_a_ladder_takes_what_needs_both_arms() {
+        for by_hand in [true, false] {
+            assert_eq!(grabs(None, by_hand), (true, false), "on the ground one has it");
+            assert_eq!(grabs(Some((0, Moves::on_a_ladder())), by_hand), (false, true), "on a ladder not");
+            assert_eq!(grabs(Some((0, Moves::on_a_cable())), by_hand), (false, true), "nor on a cable");
+        }
+        assert_eq!(grabs(Some((14, Moves::on_a_ladder())), true), (false, true), "nor if one gets on it while the hands are on their way");
     }
 
     #[test]
