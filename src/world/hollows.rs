@@ -10,15 +10,16 @@ use bevy::prelude::*;
 /// The switch `face_hollows`, at the start.
 pub static ON: AtomicBool = AtomicBool::new(true);
 
-/// From so many sides it is looked at, each side a picture of so many cells across, `HALF` metres to each side of the middle.
-const SIDES: usize = 64;
+/// From so many sides a head is looked at, one for far off from half as many; each side a picture of so many cells across, `HALF` metres
+/// to each side of the middle.
+pub const SIDES: usize = 64;
 const CELLS: usize = 160;
 const HALF: f32 = 0.17;
 /// What lies less than this in front of a place is the place itself; so much further on it is wholly in the way.
 const SKIN: f32 = 0.002;
 const SOFT: f32 = 0.0025;
-/// Never quite nothing: the shader divides by it.
-const LEAST: f32 = 0.06;
+/// What skin and cloth throw back at each other even where no sky looks in: without it a neck in a scarf was black.
+const LEAST: f32 = 0.20;
 
 /// The corners of a mesh, three to a triangle.
 fn corners(mesh: &Mesh) -> Option<Vec<[Vec3; 3]>> {
@@ -29,7 +30,7 @@ fn corners(mesh: &Mesh) -> Option<Vec<[Vec3; 3]>> {
 }
 
 /// Gives `skin` its share of the sky, with itself and all of `others` in the way.
-pub fn shade<'a>(skin: &mut Mesh, others: impl Iterator<Item = &'a Mesh>) {
+pub fn shade<'a>(skin: &mut Mesh, others: impl Iterator<Item = &'a Mesh>, sides: usize) {
     if !ON.load(Ordering::Relaxed) {
         return;
     }
@@ -40,7 +41,7 @@ pub fn shade<'a>(skin: &mut Mesh, others: impl Iterator<Item = &'a Mesh>) {
     // A body's skin may go down to the hands: only its head counts.
     let top = points.iter().map(|p| p.y).fold(f32::MIN, f32::max);
     let mid = points.iter().filter(|p| p.y > top - 2.0 * HALF).fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(*p), high.max(*p)));
-    let seen = sees(&points, &normals, &solid, (mid.0 + mid.1) * 0.5);
+    let seen = sees(&points, &normals, &solid, (mid.0 + mid.1) * 0.5, sides);
     let n = points.len();
     let mut colors = match skin.attribute(Mesh::ATTRIBUTE_COLOR) {
         Some(VertexAttributeValues::Float32x4(all)) => all.clone(),
@@ -54,15 +55,17 @@ pub fn shade<'a>(skin: &mut Mesh, others: impl Iterator<Item = &'a Mesh>) {
     skin.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
 }
 
-/// For each place the share of what it faces that is open, 0.06 to 1. Whatever is further than `HALF` from `mid` is in nobody's way and sees everything.
-fn sees(points: &[Vec3], normals: &[Vec3], solid: &[[Vec3; 3]], mid: Vec3) -> Vec<f32> {
+/// For each place the share of what it faces that is open, `LEAST` to 1. Whatever is further than `HALF` from `mid` is in nobody's way and sees everything.
+fn sees(points: &[Vec3], normals: &[Vec3], solid: &[[Vec3; 3]], mid: Vec3, sides: usize) -> Vec<f32> {
     let near = |p: Vec3| (p - mid).abs().max_element() < HALF;
     let solid: Vec<[Vec3; 3]> = solid.iter().filter(|t| t.iter().any(|p| near(*p))).copied().collect();
-    let mut all = vec![(0.0_f32, 1e-6_f32); points.len()];
+    // The skin of a whole body goes down to the hands: that is not asked about at all.
+    let asked: Vec<(usize, Vec3, Vec3)> = points.iter().zip(normals).enumerate().filter(|(_, (p, _))| near(**p)).map(|(i, (p, n))| (i, *p + *n * SKIN, *n)).collect();
+    let mut all = vec![(0.0_f32, 0.0_f32); asked.len()];
     let mut front = vec![f32::MIN; CELLS * CELLS];
-    for side in 0..SIDES {
+    for side in 0..sides {
         // Evenly round, by the golden angle.
-        let (y, turn) = (1.0 - (2.0 * side as f32 + 1.0) / SIDES as f32, side as f32 * 2.399_963);
+        let (y, turn) = (1.0 - (2.0 * side as f32 + 1.0) / sides as f32, side as f32 * 2.399_963);
         // The ground gives back a little, the sky overhead gives most.
         let gives = if y > -0.3 { 0.35 + 0.65 * y } else { 0.15 };
         let flat = (1.0 - y * y).sqrt();
@@ -73,13 +76,13 @@ fn sees(points: &[Vec3], normals: &[Vec3], solid: &[[Vec3; 3]], mid: Vec3) -> Ve
         for t in &solid {
             draw(&mut front, t.map(cell));
         }
-        for ((p, n), (open, whole)) in points.iter().zip(normals).zip(&mut all) {
+        for ((_, p, n), (open, whole)) in asked.iter().zip(&mut all) {
             let faces = n.dot(d) * gives;
             if faces <= 0.0 {
                 continue;
             }
             *whole += faces;
-            let at = cell(*p + *n * SKIN);
+            let at = cell(*p);
             let over = match place(at) {
                 Some(i) => front[i] - at.z - SKIN,
                 None => f32::MIN,
@@ -87,7 +90,14 @@ fn sees(points: &[Vec3], normals: &[Vec3], solid: &[[Vec3; 3]], mid: Vec3) -> Ve
             *open += faces * (1.0 - over / SOFT).clamp(0.0, 1.0);
         }
     }
-    all.into_iter().map(|(open, whole)| if whole > 1e-5 { (open / whole).clamp(LEAST, 1.0) } else { 1.0 }).collect()
+    let mut shares = vec![1.0; points.len()];
+    for ((i, ..), (open, whole)) in asked.iter().zip(all) {
+        if whole > 1e-5 {
+            // Hardly more where much is open, and never less than `LEAST` where nothing is.
+            shares[*i] = ((open / whole).hypot(LEAST) / 1.0_f32.hypot(LEAST)).clamp(LEAST * 0.9, 1.0);
+        }
+    }
+    shares
 }
 
 fn place(at: Vec3) -> Option<usize> {
@@ -132,24 +142,24 @@ mod tests {
     fn what_lies_over_it_takes_the_sky() {
         let share = |others: &[Mesh]| {
             let mut ball = Mesh::from(Sphere::new(0.08));
-            shade(&mut ball, others.iter());
+            shade(&mut ball, others.iter(), SIDES);
             let points: Vec<[f32; 3]> = ball.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
             let Some(VertexAttributeValues::Float32x4(colors)) = ball.attribute(Mesh::ATTRIBUTE_COLOR) else { panic!("no colours") };
             let at = |y: f32| points.iter().zip(colors).min_by(|a, b| (a.0[1] - y).abs().total_cmp(&(b.0[1] - y).abs())).unwrap().1[3];
-            assert!(colors.iter().all(|c| c[..3] == [1.0; 3] && (LEAST..=1.0).contains(&c[3])));
+            assert!(colors.iter().all(|c| c[..3] == [1.0; 3] && (LEAST * 0.9..=1.0).contains(&c[3])));
             [at(0.08), at(-0.08)]
         };
         let alone = share(&[]);
         assert!(alone.iter().all(|s| *s > 0.93), "{alone:?}");
         let under = share(&[Mesh::from(Cuboid::new(0.33, 0.01, 0.33)).translated_by(Vec3::Y * 0.10)]);
-        assert!(under[0] < 0.25 && under[1] > 0.93, "{under:?}");
+        assert!(under[0] < 0.32 && under[1] > 0.93, "{under:?}");
     }
 
     /// Without corners or places nothing happens, and nothing stops.
     #[test]
     fn an_empty_mesh_stays_empty() {
         let mut none = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default());
-        shade(&mut none, std::iter::empty());
+        shade(&mut none, std::iter::empty(), SIDES);
         assert!(none.attribute(Mesh::ATTRIBUTE_COLOR).is_none());
     }
 }

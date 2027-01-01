@@ -9,6 +9,7 @@ use bevy::camera::visibility::VisibilityRange;
 use bevy::gltf::GltfAssetLabel;
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::anatomy::{self, Arm, Reach};
 use super::body::{Figure, Piece};
@@ -628,6 +629,8 @@ struct Coming {
     parts: Parts,
     pictures: Vec<Handle<Image>>,
     useless: bool,
+    /// All there but the shade in its hollows: the skin of each shape, near to far.
+    work: Option<(Bare, Task<Vec<Mesh>>)>,
 }
 
 type Shelves<'w> = (Res<'w, AssetServer>, Res<'w, Assets<Mesh>>, Res<'w, Assets<StandardMaterial>>, ResMut<'w, Assets<Image>>);
@@ -685,13 +688,21 @@ fn begin(coming: &mut Coming, whose: usize, anew: bool, assets: &AssetServer) {
         // Numbers, not colours.
         pictures.push(assets.load_builder().with_settings(|s: &mut bevy::image::ImageLoaderSettings| s.is_srgb = false).load(format!("things/people/skin/{folds}.png")));
     }
-    *coming = Coming { whose: Some(whose), parts, pictures, useless: false };
+    *coming = Coming { whose: Some(whose), parts, pictures, useless: false, work: None };
 }
 
 /// The body of one of `WHOSE`, once all of it is there. `like`: whose arms and legs hang the way this one's shall.
 fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, meshes, paints, images): &mut Shelves) -> Option<Bare> {
     if coming.useless && coming.whose == Some(whose) {
         return None;
+    }
+    if coming.whose == Some(whose) && let Some((_, work)) = &mut coming.work {
+        let shaded = check_ready(work)?;
+        let (mut bare, _) = coming.work.take()?;
+        for (shape, skin) in std::iter::once(&mut bare.pieces).chain(bare.far.iter_mut().map(|(_, shape)| shape)).zip(shaded) {
+            shape[1].mesh = skin;
+        }
+        return Some(bare);
     }
     let (file, said, _) = whom(whose, anew);
     let lighter = lighter(said);
@@ -740,13 +751,6 @@ fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, m
         }
         far.insert(0, (*from as f32, shape));
     }
-    // Chin, nose and the brim of the hat keep the sky off a face, and the collar off a neck.
-    let begun = std::time::Instant::now();
-    for shape in std::iter::once(&mut pieces).chain(far.iter_mut().map(|(_, shape)| shape)) {
-        let (suit, rest) = shape.split_at_mut(1);
-        super::hollows::shade(&mut rest[0].mesh, suit.iter().map(|p| &p.mesh));
-    }
-    info!("the hollows of {file}: {:.0} ms", begun.elapsed().as_secs_f32() * 1000.0);
     // No open sky inside a mouth: mirrored there, it made the tongue blue.
     pieces[PIECES].paint.reflectance = 0.12;
     // Without smaller pictures for afar hair glitters like salt.
@@ -778,7 +782,24 @@ fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, m
     let mut soft = pieces[PIECES + 1].clone();
     (soft.paint.alpha_mode, soft.paint.depth_bias) = (AlphaMode::Blend, 1000.0);
     pieces.push(soft);
-    Some(Bare { whose, unpainted, folds, frame, pieces, far })
+    let bare = Bare { whose, unpainted, folds, frame, pieces, far };
+    if !super::hollows::ON.load(Ordering::Relaxed) {
+        return Some(bare);
+    }
+    // Chin, nose and the brim of the hat keep the sky off a face, and the collar off a neck. That takes a third of a second, so it is done beside the pictures.
+    let shapes: Vec<[Mesh; 2]> = std::iter::once(&bare.pieces).chain(bare.far.iter().map(|(_, shape)| shape)).map(|shape| [shape[1].mesh.clone(), shape[0].mesh.clone()]).collect();
+    let work = AsyncComputeTaskPool::get().spawn(async move {
+        let begun = std::time::Instant::now();
+        let shaded = shapes.into_iter().enumerate().map(|(far, [mut skin, suit])| {
+            super::hollows::shade(&mut skin, std::iter::once(&suit), super::hollows::SIDES / if far == 0 { 1 } else { 2 });
+            skin
+        });
+        let shaded = shaded.collect();
+        info!("the hollows of {file}: {:.0} ms, beside the pictures", begun.elapsed().as_secs_f32() * 1000.0);
+        shaded
+    });
+    coming.work = Some((bare, work));
+    None
 }
 
 #[cfg(test)]

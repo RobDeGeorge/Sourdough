@@ -352,7 +352,7 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
         let (face, after) = rest.split_at_mut(1);
         let in_the_way = |c: &str| c.starts_with("Hat_") || c.starts_with("Top_");
         let others = before.iter().zip(&called).chain(after.iter().zip(&called[i + 1..])).filter(|(_, c)| in_the_way(c)).map(|(p, _)| &p.mesh);
-        crate::world::hollows::shade(&mut face[0].mesh, others);
+        crate::world::hollows::shade(&mut face[0].mesh, others, crate::world::hollows::SIDES);
     }
     // For the arms the foot of a shirt's collar is still chest, though the neck pulls it: else the chest ends lower and is thin where
     // hardly a point is left, and an arm sinks in there. And the shirt is as thick as before it gave way to the waistcoat's edge.
