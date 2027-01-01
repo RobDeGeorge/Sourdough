@@ -355,7 +355,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30 + 0.28 * smooth(0.10, 0.35, wish.hair.element_sum() / 3.0)), (wish.hair * 0.90).lerp(tone * 0.5, 0.20));
     // Under hair in locks of its own nothing of the skin is left, or it shines red between them; and light makes skin redder yet.
     let covered = wish.scalp < 1.0;
-    let root = if covered { (wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.20) * 0.90 * wish.scalp).lerp(tone * 0.85, 0.65 * fair) } else { root };
+    let root = if covered { (wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.20) * 0.90 * wish.scalp).lerp(tone * 0.55, 0.30 * fair) } else { root };
     let edge = (covered && !wish.shaved).then(|| hairline(from));
     // How much of the scalp is seen dark at a place: nowhere does it end sharply.
     let ground = |i: usize| edge.as_ref().map_or(0.0, |edge| smooth(0.40, 0.97, Between::new(i, size, from.size).of(edge)[0]));
@@ -407,12 +407,12 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         let haze = q * 0.55 + wish.hair * 0.25;
         q = q.lerp(if wish.shaved { haze } else { root }, if wish.shaved { c[1] * c[1] * 0.75 } else if covered { under } else { c[1] * 0.92 });
         // On a head made anew the hairs themselves come after, over this.
-        q = q.lerp(brow, c[0] * if real.is_some() { 0.55 } else { 1.0 });
+        q = q.lerp(brow, c[0] * if real.is_some() { 0.70 } else { 1.0 });
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);
         let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
         // How bare it is: what lies under locks neither shines nor sees the sun (painted.wesl and page_skin.wesl).
-        let bare = if covered && !wish.shaved { 1.0 - (1.0 - 0.7 * fair) * under } else { 1.0 };
+        let bare = if covered && !wish.shaved { 1.0 - (1.0 - 0.3 * fair) * under } else { 1.0 };
         out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], (bare * 255.0 + 0.5) as u8]);
     });
     if real.is_some() {
@@ -594,7 +594,7 @@ fn brow_hairs(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, hair:
         seed as f32 / u32::MAX as f32
     };
     // They lie within a fifth of the picture either side of the nose, in the upper half.
-    for _ in 0..(size.x * size.y / 110) {
+    for _ in 0..(size.x * size.y / 75) {
         let (root, dice, turn, long, strong) = (Vec2::new((0.3 + 0.4 * any()) * w, (0.2 + 0.25 * any()) * h), any(), any() - 0.5, any(), any());
         let at = (root / size.as_vec2() * small.as_vec2()).as_uvec2();
         if dice * 1.1 > mask[(at.y * small.x + at.x) as usize][0] as f32 / 255.0 {

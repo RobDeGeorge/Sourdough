@@ -1,8 +1,9 @@
 """Skin on the lids, and lower lashes: python3 lidskin.py <head>, once, after mendskin.py, evenears.py and evenmouth.py.
 Round the eye a head made anew has no pores and one smeared color (mendskin.py left the eyes out), so its lids looked like plastic. Here they get
 fine folds along the edge, pores, the crease over the upper lid, a dark line where the lashes stand, and the moist pink edge of the lower lid.
-The head's strip of upper lashes (UPPER points, src/world/bones.rs) gets that of the lower ones after it. With a third word: a picture of before and after."""
-import sys, json, struct, numpy as np
+The head's strip of upper lashes (UPPER points, src/world/bones.rs) gets that of the lower ones after it. With a third word: a picture of before and after.
+CREASE=2.4 before it all puts the crease so many mm over the edge, where a head shows none of its own to find; CREASE=0 makes none, where it has one painted."""
+import os, sys, json, struct, numpy as np
 from PIL import Image
 new = sys.argv[1]; P = 'assets/things/people/'; FILE = f'{P}page/{new}.glb'; UPPER, LOW = 240, 24
 b = open(FILE, 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; J = json.loads(b[20:20 + n]); B = b[28 + n:]
@@ -41,6 +42,7 @@ for side, name in enumerate(('eyes', 'eyes.001')):
     def turns(x, y): n = skinned[max(y - 240, 0):y, x, 4][::-1]; face = np.flatnonzero(n > .15); under = np.flatnonzero(n[face[0]:] < -.02) if len(face) else []; return face[0] + under[0] if len(under) else 0
     crease = np.array([turns(x, y) for x, y in zip(xs, top)], float); crease = np.where(crease == 0, np.nan, crease); mid = np.nanmedian(crease) if np.isfinite(crease).any() else 90.
     crease = np.convolve(np.pad(np.where(np.isnan(crease), mid, crease), 30, 'edge'), np.ones(61) / 61, 'valid')
+    said = os.environ.get('CREASE'); crease = crease if said is None else np.full(len(xs), float(said) / 1000 / S)
     # What every dot of the picture lies on; the lining of the lids has the same dots, so the foremost.
     there, _ = raster(U * (w, h) - .5, near_skin, V, w, h, V[:, 2]); ys, xx = np.nonzero(~np.isnan(there[..., 0])); X = there[ys, xx]; far = np.full(len(X), 9.); which = np.zeros(len(X), int)
     for at in np.array_split(np.arange(len(X)), max(1, len(X) // 2000)): q = np.linalg.norm(X[at][:, None] - rim[None], axis=2); which[at] = q.argmin(1); far[at] = q.min(1)
@@ -49,6 +51,7 @@ for side, name in enumerate(('eyes', 'eyes.001')):
     # Only where there is nothing: pores of its own stay.
     k = np.exp(-np.linspace(-2, 2, 25) ** 2); k /= k.sum(); blur = lambda q: np.apply_along_axis(np.convolve, 0, np.apply_along_axis(np.convolve, 1, q, k, 'same'), k, 'same')
     y0, y1, x0, x1 = max(ys.min() - 30, 0), ys.max() + 30, max(xx.min() - 30, 0), xx.max() + 30; lot = blur(np.abs(old[1][y0:y1, x0:x1] - 128))[ys - y0, xx - x0]; empty = (1 - step(3., 8., lot)) * (1 - step(11, 15, d)); usual = np.abs(old[1][ys, xx] - 128)[(d > 9) & (lot > 8)].mean()
+    wide = wide * (said is None or float(said) > 0)
     bend = noise(s / 3.1, d / 2.2, 1) * .35; lines = noise(s / 3.4, d / .72 + bend * 1.6, 2) * .9 + noise(s / 1.5 + d / 1.3, d / 1.2 - s / 2.8, 3) * .45 + noise(s / .55, d / .55, 4) * .5; lines *= (.35 + .65 * step(.6, 2., d)); groove = bell(over, .45) * (1 - below) * wide
     high[ys, xx] += empty * lines * usual * .85 - groove * 34 - bell(over - 1.0, .3) * (1 - below) * wide * 8
     veins = noise(s / 4, d / 3, 5) * .035; grain = (lines * .030 + veins)[:, None] * (1., 1.25, 1.2); col = light(skin[ys, xx]) * (1 + empty[:, None] * grain)
