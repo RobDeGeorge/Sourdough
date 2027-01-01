@@ -1803,6 +1803,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.material.metallic = 0.0;
         // Where its picture lets through there is hair over it (`skin` in skin.rs): no sun gets there, or the scalp shines gray between the locks.
         flesh_bare = clamp(pbr.material.base_color.a, 0.0, 1.0);
+        // The inside of a head: through a nostril one sees as far as the back of it, and there is no light in there.
+        if !is_front {
+            flesh_bare = 0.0;
+            pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * vec3<f32>(0.07, 0.04, 0.04), 1.0);
+        }
         pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(0.55, 1.0, flesh_bare), 1.0);
     }
     pbr.material.base_color = alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
