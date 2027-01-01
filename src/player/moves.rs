@@ -335,7 +335,7 @@ const SHEDS: f32 = 4.0;
 const HOOKS: f32 = 0.45;
 const ENDS: f32 = 0.9;
 /// To the side with a jump off it, in metres a second.
-const ASIDE: f32 = 3.5;
+const ASIDE: f32 = 4.0;
 /// So long after the hands got hold of it Space does nothing, in seconds.
 const GETS_HOLD: f32 = 0.25;
 /// Round a rope, radians a second.
