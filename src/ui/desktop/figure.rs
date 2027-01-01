@@ -845,7 +845,13 @@ mod tests {
     #[test]
     fn loose_curls_without_their_picture_are_the_older_ones() {
         let who = Person { cut: "loose".into(), ..Person::anybody(5) };
-        assert_eq!((dressed(&who, true).cut, dressed(&who, false).cut), ("curls".to_string(), "loose".to_string()));
+        let older = Person { from: "mara".into(), ..who.clone() };
+        assert_eq!(dressed(&who, false).cut, "loose");
+        // The new heads have curls of a picture too, so there it is the one cut that needs none.
+        for who in [&who, &older] {
+            let lost = dressed(who, true);
+            assert_eq!(lost.cut, if anew(&lost.from) { "swept" } else { "curls" });
+        }
         let who = Person { cut: "swept".into(), beard: "short".into(), ..who };
         assert_eq!((dressed(&who, true).cut, dressed(&who, true).beard, dressed(&who, false).beard), ("swept".to_string(), "short".to_string(), "short".to_string()));
         assert_eq!(painted_hairs("page/mara-lying-crop"), Some(("streaks", 1.7)));
