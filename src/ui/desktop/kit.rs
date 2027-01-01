@@ -339,7 +339,8 @@ impl Kit {
             // With the brow above them; the nose between them stays.
             0 => round([0.033, 1.612, -0.068], [0.031, 0.042, 0.050]),
             1 => nose,
-            2 => mouth,
+            // Wider than what nose and jaw leave free for it: lips go over whole, and the skin round them needs room to follow.
+            2 => round([0.0, 1.532, -0.080], [0.066, 0.046, 0.066]),
             3 => ear,
             // Chin and cheeks, all round the mouth and up to the ear.
             _ => return smooth(0.0, 1.0, (1.585 - y) / 0.030) * smooth(0.0, 1.0, (0.050 - z) / 0.090) * smooth(0.0, 1.0, (y - 1.475) / 0.045) * smooth(0.0, 0.35, -mouth.max(nose).max(ear)),
@@ -368,6 +369,20 @@ impl Kit {
                 let near = &self.beside[*i];
                 let mean = near.iter().map(|k| edge[*k as usize]).sum::<Vec3>() / near.len() as f32;
                 edge[*i] = edge[*i] + (mean - edge[*i]) * 1.7;
+            }
+        }
+        if part == 2 {
+            // Spread evenly, a wider mouth would only count as a wider face. So the lips are moved as one, as wide and full as the other's.
+            let lips = |i: usize| like.points[i].z < -0.060 && Vec2::new(like.points[i].x / 0.029, (like.points[i].y - 1.5375) / 0.012).length() < 1.0;
+            let (whole, round): (Vec<usize>, Vec<usize>) = within.iter().copied().partition(|i| lips(*i));
+            let mean = whole.iter().map(|i| edge[*i]).sum::<Vec3>() / whole.len().max(1) as f32;
+            whole.iter().for_each(|i| edge[*i] = mean);
+            for _ in 0..EVENLY {
+                for i in &round {
+                    let near = &self.beside[*i];
+                    let mean = near.iter().map(|k| edge[*k as usize]).sum::<Vec3>() / near.len() as f32;
+                    edge[*i] = edge[*i] + (mean - edge[*i]) * 1.7;
+                }
             }
         }
         within.iter().for_each(|i| face[*i] += (far[*i] - edge[*i]) * much[*i]);
