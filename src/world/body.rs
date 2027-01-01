@@ -876,7 +876,7 @@ fn stand(
         pose.turn[HANDS[1]] = turn;
     }
     if bare.is_none() {
-        on.tell(Trunk::of(&pose, rest, eyes), &pose, &camera);
+        on.tell(Trunk::of(&pose, rest, eyes), &pose, &camera, dt);
     }
     if let Some(bare) = &bare {
         let own = &mut *own;
@@ -896,7 +896,7 @@ fn stand(
             face.bones(shapes, skull)
         });
         let carried = bare.frame.carry(&pose, own.held, face.as_ref());
-        on.tell(Trunk::drawn(&carried[bare.frame.bone(CHEST)], &carried[bare.frame.bone(HIPS)], &pose, rest, eyes), &pose, &camera);
+        on.tell(Trunk::drawn(&carried[bare.frame.bone(CHEST)], &carried[bare.frame.bone(HIPS)], &pose, rest, eyes), &pose, &camera, dt);
         soles.0.clear();
         // One's own shoes are only seen when one looks down.
         if shown.whole && trod.counts && intent.pitch < -0.5 {

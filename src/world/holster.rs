@@ -22,8 +22,8 @@ pub struct OnBody {
     fits: Vec<(&'static str, f32)>,
     /// The whole body, as `near`, and how thick it is.
     body: Option<Body>,
-    /// Both as they are in this one.
-    now: Option<(Trunk, Body)>,
+    /// Both as they are in this one and were in the two before, this one last, and how long each took.
+    was: std::collections::VecDeque<(Trunk, Body, f32)>,
     bulk: Bulk,
     /// The eye it is counted from, looking level.
     eye: Transform,
@@ -46,15 +46,24 @@ impl OnBody {
         self.body.as_ref().map_or(holds::SHOULDER, |b| turned.inverse() * b.at[ARMS[1][1]])
     }
 
-    pub fn tell(&mut self, trunk: Trunk, body: &Body, eye: &Transform) {
+    pub fn tell(&mut self, trunk: Trunk, body: &Body, eye: &Transform, dt: f32) {
         self.eye = Transform { rotation: level(eye.rotation), ..*eye };
         let back = self.eye.rotation.inverse();
         let now = Body { at: body.at.map(|at| back * (at - eye.translation)), turn: body.turn.map(|turn| back * turn), ..*body };
         let seen = trunk.seen(eye.translation, self.eye.rotation);
         // After a leap to somewhere else nothing goes on as it was.
-        let goes_on = self.now.as_ref().filter(|(_, was)| was.at[HIPS].distance(now.at[HIPS]) < 0.15);
-        (self.near, self.body) = goes_on.map_or((Some(seen), Some(now.clone())), |(trunk, was)| (Some(trunk.guess(&seen)), Some(holds::guess(was, &now))));
-        (self.drawn, self.now) = (Some(trunk), Some((seen, now)));
+        if self.was.back().is_some_and(|(_, was, _)| was.at[HIPS].distance(now.at[HIPS]) > 0.15) {
+            self.was.clear();
+        }
+        self.was.push_back((seen, now, dt));
+        while self.was.len() > 3 {
+            self.was.pop_front();
+        }
+        self.drawn = Some(trunk);
+        (self.near, self.body) = match self.was.iter().collect::<Vec<_>>()[..] {
+            [a, b, c] => (Some(Trunk::guess([a.0, b.0, c.0], [b.2, c.2])), Some(holds::guess([&a.1, &b.1, &c.1], [b.2, c.2]))),
+            _ => self.was.back().map_or((None, None), |(trunk, body, _)| (Some(*trunk), Some(body.clone()))),
+        };
     }
 
     fn fit(&self, name: &str) -> f32 {
@@ -78,7 +87,7 @@ impl OnBody {
         let home = it.way(trunk, self.fit(name))[0];
         let back = self.eye.rotation.inverse();
         let seen = At { at: back * (home.at - self.eye.translation), turn: back * home.turn };
-        let inside = |at: Vec3, round: f32| self.bulk.inside(&self.now.as_ref()?.1, at, round);
+        let inside = |at: Vec3, round: f32| self.bulk.inside(&self.was.back()?.1, at, round);
         let by = it.pushed(seen, Near { inside: &inside, shoulder: holds::SHOULDER });
         Transform { translation: home.at + self.eye.rotation * by, rotation: home.turn, scale: Vec3::ONE }
     }

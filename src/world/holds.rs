@@ -3,7 +3,7 @@
 //! in use, `draw.rs` goes the ways, `in_hand.rs` says what is wanted.
 //!
 //! The ways were sought by trying (claude-8, 1 January 2027): many thousand bent lines, and kept was the one on which neither the thing nor
-//! the fore-arm touched any of three dressed bodies, one of them made a fifth wider. `holds_tests` in `clipping.rs` goes them with people
+//! the fore-arm touched any of three dressed bodies, one of them made a fifth wider. A test in `clipping.rs` goes them with people
 //! dressed on the character page.
 
 use std::collections::BTreeMap;
@@ -120,10 +120,9 @@ impl Trunk {
         Self { chest: bone(chest, CHEST), hips: bone(hips, HIPS), ..Self::of(body, rest, eyes) }
     }
 
-    /// Where it will be in the next picture, if it was here before and is `now`: see `guess`.
-    pub fn guess(&self, now: &Self) -> Self {
-        let go = |was: (Vec3, Quat), now: (Vec3, Quat)| (now.0 * 2.0 - was.0, (now.1 * was.1.inverse() * now.1).normalize());
-        Self { chest: go(self.chest, now.chest), hips: go(self.hips, now.hips), thigh: go(self.thigh, now.thigh) }
+    /// The same in the next picture: see `next`.
+    pub fn guess(was: [Self; 3], dt: [f32; 2]) -> Self {
+        Self { chest: next(was.map(|w| w.chest), dt), hips: next(was.map(|w| w.hips), dt), thigh: next(was.map(|w| w.thigh), dt) }
     }
 
     fn put(&self, on: On, p: Pose) -> Pose {
@@ -214,14 +213,25 @@ pub struct Near<'a> {
     pub shoulder: Vec3,
 }
 
-/// Where the body will be in the next picture, if it goes on like this: in a run a thigh moves by centimetres from one to the next, and
-/// what is carried gets its place before the body does.
-pub fn guess(was: &Body, now: &Body) -> Body {
-    Body {
-        at: std::array::from_fn(|b| now.at[b] * 2.0 - was.at[b]),
-        turn: std::array::from_fn(|b| (now.turn[b] * was.turn[b].inverse() * now.turn[b]).normalize()),
-        ..*now
-    }
+/// Where a bone will be in the next picture, by where it was in the last three, the newest last, and how long the last two took. In a run
+/// a shin is flung up behind, and what is carried gets its place before the body does: so how it gets faster counts as well.
+fn next(was: [(Vec3, Quat); 3], dt: [f32; 2]) -> (Vec3, Quat) {
+    let dt = dt.map(|dt| dt.max(1e-3));
+    let goes = |a: Vec3, b: Vec3, dt: f32| (b - a) / dt;
+    let turns = |a: Quat, b: Quat, dt: f32| {
+        let by = b * a.inverse();
+        (if by.w < 0.0 { -by } else { by }).normalize().to_scaled_axis() / dt
+    };
+    let ahead = |before: Vec3, now: Vec3, most: f32| (now + (now - before).clamp_length_max(most)) * dt[1];
+    let [(a0, q0), (a1, q1), (a2, q2)] = was;
+    let at = a2 + ahead(goes(a0, a1, dt[0]), goes(a1, a2, dt[1]), 4.0);
+    (at, (Quat::from_scaled_axis(ahead(turns(q0, q1, dt[0]), turns(q1, q2, dt[1]), 8.0)) * q2).normalize())
+}
+
+/// The whole body in the next picture: see `next`.
+pub fn guess(was: [&Body; 3], dt: [f32; 2]) -> Body {
+    let all: [(Vec3, Quat); 27] = std::array::from_fn(|b| next(was.map(|w| (w.at[b], w.turn[b])), dt));
+    Body { at: all.map(|a| a.0), turn: all.map(|a| a.1), ..*was[2] }
 }
 
 /// How far all these balls have to go for none to be in the body, if they have gone so far already. All that are inside push together, or

@@ -210,6 +210,13 @@ impl Bulk {
         }
     }
 
+    /// As `inside`, but without the air between cloth and cloth, and which bone's part it is: for tests.
+    #[cfg(test)]
+    pub fn truly_inside(&self, pose: &Pose, at: Vec3, round: f32) -> (f32, usize) {
+        let one = |part: &Part| Self { parts: vec![part.clone()], ..default() }.deep(pose, at, round).map_or((0.0, part.bone), |d| ((d.0 - AIR).max(0.0), part.bone));
+        self.parts.iter().map(one).fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a })
+    }
+
     /// What each part says of a place, for whoever looks for a fault.
     #[cfg(test)]
     pub fn tell(&self, pose: &Pose, at: Vec3) -> String {

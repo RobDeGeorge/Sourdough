@@ -591,12 +591,12 @@ fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
                 let mut gait = Gait::real();
                 gait.lap = lap;
                 let mut feet = Vec3::ZERO;
-                let (mut near, mut was): (Option<(Trunk, Pose)>, Option<Pose>) = (None, None);
+                let (mut near, mut was): (Option<(Trunk, Pose)>, Vec<Pose>) = (None, vec![]);
                 let (mut now, mut draw) = (a, Draw::default());
-                let mut deepest = |what: &'static str, deep: f32, thing: usize, way: &'static str, home: f32| {
+                let mut deepest = |what: &'static str, (deep, bone): (f32, usize), thing: usize, way: &'static str, home: f32| {
                     let row = worst.entry((what, goes, THINGS[thing], way)).or_default();
                     if deep > row.0 {
-                        *row = (deep, format!("{} {home:.2}", who.name));
+                        *row = (deep, format!("{} {home:.2} b{bone}", who.name));
                     }
                 };
                 // Whoever runs is in another part of the stride with every pair.
@@ -627,34 +627,36 @@ fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
                     let by = Apart::settled(sliding).moves(THINGS[now], held.at, (0.0, 0.0), Apart::leaves(draw.home()));
                     held.at += by;
                     let hand = draw.hand().map_or(held.at, |hand| hand + by);
-                    let elbow = Vec3::new(0.34, -0.58, 0.12).lerp(holds::elbow(hand, holds::SHOULDER), draw.home());
+                    let shoulder = near.as_ref().map_or(holds::SHOULDER, |n| n.1.at[ARMS[1][1]]);
+                    let elbow = Vec3::new(0.34, -0.58, 0.12).lerp(holds::elbow(hand, shoulder), draw.home());
                     let wrist = eye + hand + (elbow - hand).normalize() * 0.075;
                     let m = Moment { eye, feet, yaw: 0.0, pitch: 0.0, holds: [None, Some(wrist)], vel: Vec3::NEG_Z * speed, ground: true, low: sliding, sliding, dt: DT };
                     let mut pose = gait.step(&m, &rest, eyes, &|_| (0.0, Vec3::Y));
                     bulk.keep_right_off(&mut pose);
                     let trunk = Trunk::of(&pose, &rest, eyes);
                     let seen = Pose { at: pose.at.map(|at| at - eye), ..pose.clone() };
-                    let next = was.as_ref().map_or(seen.clone(), |was| holds::guess(was, &seen));
+                    was.push(seen.clone());
+                    let next = if let [.., a, b, c] = &was[..] { holds::guess([a, b, c], [DT; 2]) } else { seen };
                     near = Some((Trunk::of(&next, &rest, eyes), next));
-                    was = Some(seen);
                     if i < begins {
                         continue;
                     }
-                    let inside = |at: Vec3, round: f32| bulk.inside(&pose, at, round).map_or(0.0, |d| d.0);
-                    let all = |t: usize, at: At| holds::of(THINGS[t]).unwrap().balls(at).map(|(at, round)| inside(at, round)).fold(0.0, f32::max);
+                    let inside = |at: Vec3, round: f32| bulk.truly_inside(&pose, at, round);
+                    let worse = |a: (f32, usize), b: (f32, usize)| if b.0 > a.0 { b } else { a };
+                    let all = |t: usize, at: At| holds::of(THINGS[t]).unwrap().balls(at).map(|(at, round)| inside(at, round)).fold((0.0, 0), worse);
                     let (way, home) = (if now == a { "off" } else if draw.hand().is_some() { "reaches" } else { "up" }, draw.home());
                     if !draw.ready() {
                         deepest("moved", all(now, At { at: eye + held.at, turn: held.turn }), now, way, home);
                         let (fore, wrist) = (pose.at[ARMS[1][3]], pose.at[ARMS[1][4]]);
-                        deepest("arm", [0.25, 0.5, 0.75, 1.0].map(|k| inside(fore.lerp(wrist, k), 0.030)).into_iter().fold(0.0, f32::max), now, way, home);
-                        deepest("not reached", wrist.distance(m.holds[1].unwrap()), now, way, home);
+                        deepest("arm", [0.25, 0.5, 0.75, 1.0].map(|k| inside(fore.lerp(wrist, k), 0.030)).into_iter().fold((0.0, 0), worse), now, way, home);
+                        deepest("not reached", (wrist.distance(m.holds[1].unwrap()), 0), now, way, home);
                     }
                     for t in (0..6).filter(|t| *t != now) {
                         let it = holds::of(THINGS[t]).unwrap();
                         let home = it.way(&trunk, fits[t])[0];
                         let by = it.pushed(home, Near { inside: &|at, round| bulk.inside(&pose, at, round), shoulder: holds::SHOULDER });
                         deepest("hangs", all(t, At { at: home.at + by, ..home }), t, "", 1.0);
-                        deepest("is pushed", by.length() - 0.08, t, "", 1.0);
+                        deepest("is pushed", (by.length() - 0.08, 0), t, "", 1.0);
                     }
                 }
                 assert!(draw.ready() && now == b, "{}: {} for {} is never done", who.name, THINGS[a], THINGS[b]);

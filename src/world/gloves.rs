@@ -233,7 +233,7 @@ fn show(
     things: Query<(&Carried, &Transform), Without<Glove>>,
     mut hands: Query<(&ChildOf, &mut Glove, &mut Transform, &mut Visibility)>,
     cuffs: Query<(&ChildOf, &Cuff, &Transform), (Without<Glove>, Without<Carried>, Without<PlayerCamera>)>,
-    mut wrists: ResMut<Wrists>,
+    (mut wrists, on): (ResMut<Wrists>, Res<super::holster::OnBody>),
 ) {
     let free = free(**mode);
     for (of, mut glove, mut at, mut seen) in &mut hands {
@@ -251,7 +251,7 @@ fn show(
         let Some(arm) = glove.arm else { continue };
         // Behind the back or at the hip the elbow is elsewhere than before the eye.
         let hand = thing.draw.hand().unwrap_or(tool.translation);
-        let elbow = ELBOW.lerp(super::holds::elbow(hand, super::holds::SHOULDER), thing.draw.home());
+        let elbow = ELBOW.lerp(super::holds::elbow(hand, on.shoulder(camera.rotation)), thing.draw.home());
         if let Some(to) = wants(&Transform { translation: hand, ..tool }, arm, elbow) {
             // At once when it is taken up, else quickly: a hand does not jump.
             let k = if was == Visibility::Hidden { 1.0 } else { 1.0 - (-35.0 * time.delta_secs()).exp() };
@@ -323,6 +323,7 @@ mod tests {
             let mut world = World::new();
             world.init_resource::<Time>();
             world.init_resource::<Wrists>();
+            world.init_resource::<super::super::holster::OnBody>();
             let player = world.spawn((Player::default(), MoveMode::Walk)).id();
             world.spawn((PlayerCamera::default(), Transform::from_xyz(4.0, 9.0, 2.0)));
             let mut carried = Carried::new(thing, 3, None);
