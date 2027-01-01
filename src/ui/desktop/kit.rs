@@ -531,7 +531,7 @@ impl Kit {
         self.dressed.iter().zip(&body).filter(|(p, _)| ring(**p)).for_each(|(_, d)| collar = (collar.0 + *d, collar.1 + 1.0));
         let collar = Vec3::new(0.0, 1.0, 1.0) * collar.0 / collar.1.max(1.0);
         let cloth = self.hung(&body);
-        Some(Goes { face, eyes, body, cloth, collar, size, wide, arm: self.arm.clone(), arms_in: ARMS_IN * (1.0 - 0.5 * build.max(0.0) - 0.25 * figure.max(0.0) - 0.15 * muscle.max(0.0)) })
+        Some(Goes { face, eyes, body, cloth, collar, size, wide, arm: self.arm.clone(), arms_in: ARMS_IN * (1.0 - 0.5 * build.max(0.0) - 0.25 * figure.max(0.0) - 0.15 * muscle.max(0.0)), lent: !who.parts.is_empty() && super::folk::FACE_PARTS.load(std::sync::atomic::Ordering::Relaxed) })
     }
 
     /// Where the joints were as the clothes were cut, before anybody's body moved them.
@@ -734,6 +734,8 @@ pub struct Goes {
     wide: f32,
     arm: Arc<Vec<Vec3>>,
     arms_in: f32,
+    /// Whether a part of the face is another's.
+    lent: bool,
 }
 
 /// A place of the head as large as heads are.
@@ -974,8 +976,8 @@ struct Round {
     lining: Vec<(u32, u32)>,
 }
 
-/// Turned by more than this (60 degrees) a piece of skin is as good as folded.
-const FOLDS: f32 = 0.5;
+/// Turned by more than this (30 degrees) skin under the nose shows as a bright crease, by more than 60 it is as good as folded.
+const FOLDS: f32 = 0.87;
 
 impl Round {
     fn new(points: &[Vec3], colors: &[Vec4], tris: &[[u32; 3]], welded: &[u32], lining: Vec<(u32, u32)>) -> Self {
@@ -1015,7 +1017,7 @@ impl Round {
     /// Evens out how far the points go, only there and a point round about, until nothing is folded.
     fn unfold(&self, points: &[Vec3], welded: &[u32], by: &mut [Vec3]) {
         let was = by.to_vec();
-        for _ in 0..40 {
+        for _ in 0..80 {
             let mut at: Vec<u32> = self.folded(points, by, FOLDS).flatten().copied().collect();
             if at.is_empty() {
                 break;
@@ -1032,7 +1034,9 @@ impl Round {
             by[i] += if first == i { Vec3::ZERO } else { by[first] - was[first] };
         }
         for (i, k) in &self.lining {
-            by[*i as usize] += by[*k as usize] - was[*k as usize];
+            let evened = by[*k as usize] - was[*k as usize];
+            // So much deeper too: skin drawn flat came so near its lining that a black dot of it showed.
+            by[*i as usize] += evened + Vec3::Z * evened.length();
         }
     }
 }
@@ -1065,7 +1069,7 @@ impl Part {
     pub fn shaped(&self, goes: &Goes) -> (Vec<Vec3>, Vec<Vec3>) {
         let points = if self.pits.is_empty() {
             let mut moved = goes.moved(&self.points, &self.knots, &self.follows);
-            if !self.round.tris.is_empty() {
+            if goes.lent && !self.round.tris.is_empty() {
                 let mut by: Vec<Vec3> = moved.iter().zip(&self.points).map(|(is, was)| *is - *was).collect();
                 self.round.unfold(&self.points, &self.welded, &mut by);
                 moved.iter_mut().zip(self.points.iter().zip(&by)).for_each(|(p, (was, by))| *p = *was + *by);
@@ -1198,7 +1202,7 @@ mod tests {
                 let (is, _) = part.shaped(&goes);
                 let by = |to: &[Vec3]| to.iter().zip(&part.points).map(|(is, was)| *is - *was).collect::<Vec<_>>();
                 folded += part.round.folded(&part.points, &by(&plain), 0.2).count();
-                let left = part.round.folded(&part.points, &by(&is), 0.2).count();
+                let left = part.round.folded(&part.points, &by(&is), 0.5).count();
                 assert_eq!(left, 0, "{other}'s {name} on {from}: {left} folds");
                 let lips = (0..is.len()).filter(|i| Kit::lips(part.points[*i])).map(|i| is[i].distance(plain[i])).fold(0.0, f32::max);
                 assert!(lips < 0.0003, "{other}'s {name} on {from}: lips go {lips}");
