@@ -1082,7 +1082,7 @@ fn fill(
         return;
     }
     for mut words in &mut coming {
-        words.set_if_neq(if figure.ready { Visibility::Hidden } else { Visibility::Inherited });
+        words.set_if_neq(if figure.stands || figure.ready { Visibility::Hidden } else { Visibility::Inherited });
     }
     let Some(who) = draft.folk.now() else { return };
     for (tile, mut over) in &mut nobody {
