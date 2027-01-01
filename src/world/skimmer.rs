@@ -26,6 +26,8 @@ use crate::switches::{Switch, Switches, switched_on};
 /// The rider's eyes, and the grips of the handlebar, in her own space.
 const EYE: Vec3 = Vec3::new(0.0, 1.62, 0.25);
 pub(super) const GRIPS: [Vec3; 2] = [Vec3::new(-0.34, 1.12, -0.42), Vec3::new(0.34, 1.12, -0.42)];
+/// The bar turns no further than both arms can follow, radians.
+const STEERS: f32 = 0.35;
 /// From her middle one can get on, metres. And so far to her left one gets off.
 const REACH: f32 = 1.9;
 const OFF: f32 = 1.9;
@@ -108,6 +110,9 @@ pub(super) struct Skimmer {
     outside: bool,
     shaken: f32,
     puff: f32,
+    /// What was asked of her at the last tick, and whether the sea bore her: for her sound.
+    goes: Ride,
+    afloat: bool,
     /// For how many ticks nothing of her has moved.
     quiet: u32,
 }
@@ -120,6 +125,11 @@ const SINKS: f32 = 0.03;
 const LOOKS: u32 = 32;
 
 impl Skimmer {
+    /// For her sound: how she goes, what is asked of her, whether the sea bears her, and whether somebody rides her.
+    pub(super) fn heard(&self) -> (&Sledge, Ride, bool, bool) {
+        (&self.sledge, self.goes, self.afloat, self.ridden)
+    }
+
     /// A tick is over; `was` is how she stood before it.
     fn rests(&mut self, was: &Sledge, wet: bool) {
         let s = &self.sledge;
@@ -228,7 +238,7 @@ fn launch(
             (InArea, Layer::Boats),
             Name::new("Skimmer"),
             Switch::new("skimmer"),
-            Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, outside: true, shaken: 0.0, puff: 0.0, quiet: 0 },
+            Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, outside: true, shaken: 0.0, puff: 0.0, goes: default(), afloat: false, quiet: 0 },
             Transform::from_translation(place).with_rotation(Quat::from_rotation_y(heading)),
             Visibility::default(),
             RigidBody::Kinematic,
@@ -448,6 +458,7 @@ fn ride(
             ground.max(water)
         });
         let afloat = wet >= 2;
+        (her.goes, her.afloat) = (go, afloat);
         let landed = her.sledge.step(&feel, go, under, afloat, dt);
 
         // What she runs into.
@@ -476,8 +487,10 @@ fn ride(
             her.sledge.vel -= way * (out.length() - FAR_OUT).min(20.0) * dt;
         }
         her.shaken = (her.shaken * (-6.0 * dt).exp()).max((landed * 0.10 + hard * 0.10).min(1.0));
-        if hard.max(landed * 0.6) > 2.0 {
-            let loud = (hard.max(landed * 0.6) * 0.07).min(1.0);
+        // How she touches down is heard for itself (`skimmer_cries.rs`): iron only when her keel strikes hard.
+        let down = if switches.on("skimmer_sound") && landed < 6.0 { 0.0 } else { landed * 0.6 };
+        if hard.max(down) > 2.0 {
+            let loud = (hard.max(down) * 0.07).min(1.0);
             ui.write(ToUi::Happens { what: "clang", loud, off: (her.sledge.pos - motion.pos).to_array(), old: (loud, [0.0, -1.0, 0.0]) });
         }
 
@@ -520,7 +533,7 @@ fn ride(
         at.rotation = turn;
         her.rests(&was, wet > 0);
         for mut bar in &mut bars {
-            let to = Quat::from_rotation_y(-0.45 * go.turn);
+            let to = Quat::from_rotation_y(-STEERS * go.turn);
             bar.rotation = bar.rotation.slerp(to, 1.0 - (-10.0 * dt).exp());
         }
 
@@ -622,9 +635,27 @@ fn view(
     (cabin.climbs, cabin.slides) = (false, false);
     cabin.frame = Transform::from_translation(at.transform_point(EYE - PILOT)).with_rotation(at.rotation);
     let steered = bars.iter().next().map_or(Quat::IDENTITY, |b| b.rotation);
-    cabin.hands = GRIPS.map(|g| POST + steered * (g - POST) - EYE + PILOT);
-    // The bar lies crosswise: knuckles forward, the thumbs towards each other.
-    cabin.thumbs = [Vec3::X, Vec3::NEG_X].map(|way| steered * way);
+    let (hands, thumbs) = at_grips(steered);
+    (cabin.hands, cabin.thumbs) = (hands.map(|g| g - EYE + PILOT), thumbs);
+    cabin.bar = Some(steered.to_euler(EulerRot::YXZ).0);
+}
+
+/// Where the hands are with the bar turned so, in her own space, and which way the thumbs lie: it lies crosswise, so knuckles forward
+/// and the thumbs towards each other.
+fn at_grips(steered: Quat) -> ([Vec3; 2], [Vec3; 2]) {
+    (GRIPS.map(|g| POST + steered * (g - POST)), [Vec3::X, Vec3::NEG_X].map(|way| steered * way))
+}
+
+/// Somebody with these bones on her, the bar turned by this share of all it can, seen from outside or not: how they hold themselves, and
+/// where the grips are.
+#[cfg(test)]
+pub(crate) fn rider(share: f32, whole: bool, rest: &super::body::Places, eyes: Vec3) -> (super::gait::Pose, [Vec3; 2]) {
+    let steer = share * STEERS;
+    let (hands, thumbs) = at_grips(Quat::from_rotation_y(steer));
+    let feet = [-1.0, 1.0].map(|s| BOARDS * Vec3::new(s, 1.0, 1.0));
+    let mut plan = super::postures::aboard(Transform::IDENTITY, feet, hands.map(Some), 0.3, EYE).at_the_bar(steer, 1.0, whole, EYE, rest, eyes);
+    plan.handles = [0, 1].map(|i| Some((hands[i], thumbs[i])));
+    (super::postures::lay(&plan, EYE, (0.0, -0.1), rest, eyes), hands)
 }
 
 #[cfg(test)]
@@ -704,7 +735,7 @@ mod tests {
     }
 
     fn her(sledge: Sledge) -> Skimmer {
-        Skimmer { sledge, home: (Vec3::ZERO, 0.0), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, outside: true, shaken: 0.0, puff: 0.0, quiet: 0 }
+        Skimmer { sledge, home: (Vec3::ZERO, 0.0), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, outside: true, shaken: 0.0, puff: 0.0, goes: default(), afloat: false, quiet: 0 }
     }
 
     /// Set down a hand too high, on the level and on a slope: some seconds later she sleeps.
