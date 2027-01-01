@@ -146,6 +146,7 @@
   "skimmer_model": { "on": true, "reload": true, "what": "the Skimmer as she was built, instead of the plain stand-in: her fan spins, her skids are drawn up, her lamp shines at night" },
   "ship_steps": { "on": true, "what": "into the ship and out of her one steps over the rim, one leg after the other; off, both legs glide through it, at the same new pace" },
   "skimmer_mounts": { "on": true, "what": "one gets onto the Skimmer over her float, leg over the seat, in two seconds, and off the same way; off, one is in the seat at once" },
+  "skimmer_sound": { "on": true, "what": "the Skimmer is heard: her fan, the wind past the rider, the spray, her hop and how she touches down" },
   "skimmer_spray": { "on": true, "what": "fine spray and two lines of foam behind the Skimmer when she runs over the sea" },
   "ship_dives": { "on": true, "what": "the ship dives: bow down into the sea at any speed, or down from where she floats; the wind turns her back at 400 m from the middle of the island instead of 235" },
   "ship_breaks": { "on": true, "what": "the ship takes harm from hard knocks: she smokes, burns, and at last blows up; half a minute later she stands at home again" },

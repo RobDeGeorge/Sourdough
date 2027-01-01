@@ -110,6 +110,9 @@ pub(super) struct Skimmer {
     outside: bool,
     shaken: f32,
     puff: f32,
+    /// What was asked of her at the last tick, and whether the sea bore her: for her sound.
+    goes: Ride,
+    afloat: bool,
     /// For how many ticks nothing of her has moved.
     quiet: u32,
 }
@@ -122,6 +125,11 @@ const SINKS: f32 = 0.03;
 const LOOKS: u32 = 32;
 
 impl Skimmer {
+    /// For her sound: how she goes, what is asked of her, whether the sea bears her, and whether somebody rides her.
+    pub(super) fn heard(&self) -> (&Sledge, Ride, bool, bool) {
+        (&self.sledge, self.goes, self.afloat, self.ridden)
+    }
+
     /// A tick is over; `was` is how she stood before it.
     fn rests(&mut self, was: &Sledge, wet: bool) {
         let s = &self.sledge;
@@ -230,7 +238,7 @@ fn launch(
             (InArea, Layer::Boats),
             Name::new("Skimmer"),
             Switch::new("skimmer"),
-            Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, outside: true, shaken: 0.0, puff: 0.0, quiet: 0 },
+            Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, outside: true, shaken: 0.0, puff: 0.0, goes: default(), afloat: false, quiet: 0 },
             Transform::from_translation(place).with_rotation(Quat::from_rotation_y(heading)),
             Visibility::default(),
             RigidBody::Kinematic,
@@ -450,6 +458,7 @@ fn ride(
             ground.max(water)
         });
         let afloat = wet >= 2;
+        (her.goes, her.afloat) = (go, afloat);
         let landed = her.sledge.step(&feel, go, under, afloat, dt);
 
         // What she runs into.
@@ -478,8 +487,10 @@ fn ride(
             her.sledge.vel -= way * (out.length() - FAR_OUT).min(20.0) * dt;
         }
         her.shaken = (her.shaken * (-6.0 * dt).exp()).max((landed * 0.10 + hard * 0.10).min(1.0));
-        if hard.max(landed * 0.6) > 2.0 {
-            let loud = (hard.max(landed * 0.6) * 0.07).min(1.0);
+        // How she touches down is heard for itself (`skimmer_cries.rs`): iron only when her keel strikes hard.
+        let down = if switches.on("skimmer_sound") && landed < 6.0 { 0.0 } else { landed * 0.6 };
+        if hard.max(down) > 2.0 {
+            let loud = (hard.max(down) * 0.07).min(1.0);
             ui.write(ToUi::Happens { what: "clang", loud, off: (her.sledge.pos - motion.pos).to_array(), old: (loud, [0.0, -1.0, 0.0]) });
         }
 
@@ -724,7 +735,7 @@ mod tests {
     }
 
     fn her(sledge: Sledge) -> Skimmer {
-        Skimmer { sledge, home: (Vec3::ZERO, 0.0), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, outside: true, shaken: 0.0, puff: 0.0, quiet: 0 }
+        Skimmer { sledge, home: (Vec3::ZERO, 0.0), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, outside: true, shaken: 0.0, puff: 0.0, goes: default(), afloat: false, quiet: 0 }
     }
 
     /// Set down a hand too high, on the level and on a slope: some seconds later she sleeps.
