@@ -10,7 +10,7 @@ use crate::switches::Switches;
 
 type Flesh = ExtendedMaterial<StandardMaterial, Lit>;
 
-/// Matches `says` in assets/shaders/page_skin.wesl: with the new light, and whether it is an eye.
+/// Matches `says` in assets/shaders/page_skin.wesl: with the new light, whether it is an eye, and whether it is hair.
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 struct Lit {
     #[uniform(100)]
@@ -31,6 +31,10 @@ pub(super) struct SkinOf(pub Handle<StandardMaterial>);
 #[derive(Component)]
 pub(super) struct InSocket;
 
+/// Hair among them, cut from a picture of strands: `hair.wesl`. Says whether the roots are at the top of that picture.
+#[derive(Component)]
+pub(super) struct Grows(pub bool);
+
 pub(super) struct FleshPlugin;
 
 impl Plugin for FleshPlugin {
@@ -42,24 +46,24 @@ impl Plugin for FleshPlugin {
 fn wear(
     mut commands: Commands,
     switches: Res<Switches>,
-    skins: Query<(Entity, &SkinOf, Option<&MeshMaterial3d<Flesh>>, Has<InSocket>)>,
+    skins: Query<(Entity, &SkinOf, Option<&MeshMaterial3d<Flesh>>, (Has<InSocket>, Option<&Grows>))>,
     paints: Res<Assets<StandardMaterial>>,
     mut changed: MessageReader<AssetEvent<StandardMaterial>>,
     mut flesh: ResMut<Assets<Flesh>>,
-    mut was: Local<bool>,
+    mut was: Local<(bool, bool)>,
 ) {
-    let on = switches.on("new_skin");
+    let on = (switches.on("new_skin"), switches.on("new_hair"));
     let turned = *was != on;
     *was = on;
     let new: Vec<_> = changed.read().filter_map(|e| if let AssetEvent::Modified { id } = e { Some(*id) } else { None }).collect();
-    for (piece, of, has, eye) in &skins {
+    for (piece, of, has, (eye, hair)) in &skins {
         if has.is_some() && !turned && !new.contains(&of.0.id()) {
             continue;
         }
         let Some(mut base) = paints.get(&of.0).cloned() else { continue };
         // The blue of that picture is how strong skin shines; the shader takes it from where metal would be.
         base.metallic = if base.metallic_roughness_texture.is_some() { 1.0 } else { 0.0 };
-        let made = Flesh { base, extension: Lit { says: Vec4::new(f32::from(on), f32::from(eye), 0.0, 0.0) } };
+        let made = Flesh { base, extension: Lit { says: Vec4::new(f32::from(if hair.is_some() { on.1 } else { on.0 }), f32::from(eye), hair.map_or(0.0, |h| if h.0 { 2.0 } else { 1.0 }), 0.0) } };
         match has {
             Some(own) => _ = flesh.insert(own.id(), made),
             None => _ = commands.entity(piece).insert(MeshMaterial3d(flesh.add(made))),

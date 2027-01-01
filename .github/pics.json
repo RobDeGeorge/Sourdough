@@ -1,0 +1,105 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "fisher-19",
+   "beside": "fisher",
+   "hour": 19.2,
+   "weather": "clear",
+   "pos": [
+    0.3,
+    1.23,
+    -0.9
+   ],
+   "target": [
+    0,
+    1.18,
+    0
+   ]
+  },
+  {
+   "name": "fisher-23",
+   "beside": "fisher",
+   "hour": 23,
+   "weather": "clear",
+   "pos": [
+    0.3,
+    1.23,
+    -0.9
+   ],
+   "target": [
+    0,
+    1.18,
+    0
+   ]
+  },
+  {
+   "name": "mara-19",
+   "beside": "mara",
+   "hour": 19.2,
+   "weather": "clear",
+   "pos": [
+    0.3,
+    1.61,
+    -0.9
+   ],
+   "target": [
+    0,
+    1.56,
+    0
+   ]
+  },
+  {
+   "name": "mara-23",
+   "beside": "mara",
+   "hour": 23,
+   "weather": "clear",
+   "pos": [
+    0.3,
+    1.61,
+    -0.9
+   ],
+   "target": [
+    0,
+    1.56,
+    0
+   ]
+  },
+  {
+   "name": "sailor-19",
+   "beside": "sailor",
+   "hour": 19.2,
+   "weather": "clear",
+   "pos": [
+    0.3,
+    1.6700000000000002,
+    -0.9
+   ],
+   "target": [
+    0,
+    1.62,
+    0
+   ]
+  },
+  {
+   "name": "sailor-23",
+   "beside": "sailor",
+   "hour": 23,
+   "weather": "clear",
+   "pos": [
+    0.3,
+    1.6700000000000002,
+    -0.9
+   ],
+   "target": [
+    0,
+    1.62,
+    0
+   ]
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "real_skins"
+ }
+}
