@@ -1,0 +1,66 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    13.15,
+    6.85,
+    30.6
+   ],
+   "to": [
+    13.15,
+    30.6
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "take Mara's mug",
+   "to": [
+    13.2,
+    30.35
+   ],
+   "expect": "reach",
+   "look": [
+    13.97,
+    7.42,
+    30.29
+   ],
+   "grab": true,
+   "linger": 0.8,
+   "outside": [
+    1.5,
+    0,
+    35,
+    0.0667
+   ]
+  },
+  {
+   "name": "set it down at the rim",
+   "to": [
+    13.2,
+    30.35
+   ],
+   "expect": "reach",
+   "look": [
+    13.74,
+    7.36,
+    30.28
+   ],
+   "grab": true,
+   "linger": 4.0,
+   "outside": [
+    1.5,
+    0,
+    35,
+    0.0667
+   ]
+  }
+ ]
+}
