@@ -167,6 +167,10 @@ impl Held {
         [home, Pose { at: home.at + first.at, ..first }, self.way[1].pose()].map(|p| trunk.put(self.home.on, p))
     }
 
+    pub fn on_the_back(&self) -> bool {
+        self.home.on == On::Chest
+    }
+
     /// How far what hangs there is pushed aside by the body as it is just now: a pouch at the hip by the thigh that comes up.
     pub fn pushed(&self, home: Pose, near: Near) -> Vec3 {
         clear(Vec3::ZERO, near, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())

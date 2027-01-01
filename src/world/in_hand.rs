@@ -396,7 +396,7 @@ fn show(mode: Single<&MoveMode, With<Player>>, (on, switches): (Res<OnBody>, Res
         let shown = match tool.place {
             Place::Rack => tool.rack.is_some(),
             // In its pouch it is not seen until the hand has it.
-            Place::Hand if free => tool.draw.hand().is_none() || !tool.draw.goes_round() || on.shows(tool.name),
+            Place::Hand if free => tool.draw.hand().is_none() || !tool.draw.goes_round() || on.waits(tool.name),
             _ => worn && on.shows(tool.name),
         };
         seen.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
@@ -513,7 +513,7 @@ fn change(
     let goes_round = slowly && switches.on("things_on_body");
     let inside = |at: Vec3, round: f32| on.inside(at, round, camera.rotation);
     let near = Near { inside: &inside, shoulder: on.shoulder(camera.rotation) };
-    let lift = |name: &str, held: Vec3| if switches.on("hands_clear") { apart.lifts(name, held, camera.rotation) } else { Vec3::ZERO };
+    let lift = |name: &str, held: Vec3| camera.rotation.inverse() * on.sunk + if switches.on("hands_clear") { apart.lifts(name, held, camera.rotation) } else { Vec3::ZERO };
     // The empty hand hangs at one's side, or is where it has just let go of something.
     let mut from = HANGS;
     let mut heard = |name: &str, up: bool| {

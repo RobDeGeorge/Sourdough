@@ -876,6 +876,7 @@ fn stand(
         pose.turn[HANDS[1]] = turn;
     }
     if bare.is_none() {
+        on.sinks(from_outside, &pose, rest, eyes, camera.translation, dt);
         on.tell(Trunk::of(&pose, rest, eyes), &pose, &camera, dt);
     }
     if let Some(bare) = &bare {

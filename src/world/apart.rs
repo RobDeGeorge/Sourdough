@@ -88,19 +88,19 @@ pub(super) fn keep(
     player: Single<(&Motion, &Moves), With<Player>>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Carried>)>,
     mut things: Query<(&Carried, &mut Transform)>,
+    on: Res<super::holster::OnBody>,
 ) {
     let (motion, moves) = *player;
     apart.step(motion.low, moves.sliding(), time.delta_secs());
-    if !switches.on("hands_clear") {
-        return;
-    }
+    let clear = switches.on("hands_clear");
     let (yaw, pitch, _) = camera.rotation.to_euler(EulerRot::YXZ);
     for (thing, mut at) in &mut things {
         if thing.place != Place::Hand {
             continue;
         }
-        let free = smooth(0.12, 0.30, thing.pose.at.distance(manner(thing.name).rest.at)).max(Apart::leaves(thing.draw.home()));
-        let by = apart.moves(thing.name, at.translation - camera.translation, (yaw, pitch), free);
+        let leaves = Apart::leaves(thing.draw.home());
+        let free = if clear { smooth(0.12, 0.30, thing.pose.at.distance(manner(thing.name).rest.at)).max(leaves) } else { 1.0 };
+        let by = apart.moves(thing.name, at.translation - camera.translation, (yaw, pitch), free) + on.sunk * (1.0 - leaves);
         if by.length_squared() > 1e-8 {
             at.translation += by;
         }

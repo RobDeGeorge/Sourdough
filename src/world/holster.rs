@@ -5,11 +5,12 @@ use bevy::prelude::*;
 
 use super::body::{Figure, Stands};
 use super::clearance::Bulk;
-use super::gait::{ARMS, HIPS, Pose as Body};
+use super::gait::{ARMS, HEAD, HIPS, Places, Pose as Body};
 use super::holds::{self, Held, Near, Trunk, Way};
 use super::in_hand::{Carried, Place, free};
 use super::swing::Pose as At;
 use crate::player::{MoveMode, Player, PlayerCamera};
+use crate::feel::Feel;
 use crate::switches::Switches;
 
 #[derive(Resource, Default)]
@@ -29,6 +30,14 @@ pub struct OnBody {
     eye: Transform,
     /// Seated in the ship, whose seat has a back, or nobody is to be seen it could hang on: then it is not seen either.
     pub packed: bool,
+    /// What one carries, what was last in the hand first.
+    last: Vec<&'static str>,
+    /// Of those, what is seen on the body: the rest is in the bag.
+    out: Vec<&'static str>,
+    /// Just now taken from the bag: it is seen once the hand has it.
+    from_bag: Option<&'static str>,
+    /// Seen from outside somebody stands with soft knees, and their eyes are lower than the eye that looks: what they hold goes with them.
+    pub sunk: Vec3,
 }
 
 /// What a thing is kept in on the body: seen as long as one carries that thing, also while it is in the hand.
@@ -66,6 +75,30 @@ impl OnBody {
         };
     }
 
+    /// Where the eyes of the body are, which is seen from `outside`, against the one that looks.
+    pub fn sinks(&mut self, outside: bool, body: &Body, rest: &Places, eyes: Vec3, eye: Vec3, dt: f32) {
+        let to = if outside { (body.at[HEAD] + body.turn[HEAD] * (eyes - rest[HEAD]) - eye).clamp_length_max(0.35) } else { Vec3::ZERO };
+        self.sunk = self.sunk.lerp(to, 1.0 - (-12.0 * dt).exp());
+    }
+
+    /// `many` long things are seen on the back and one at the belt, those one used last; whatever is in the hand keeps its place.
+    fn order(&mut self, carried: &[&'static str], hand: Option<&'static str>, many: usize) {
+        self.last.retain(|n| carried.contains(n));
+        self.last.extend(carried.iter().filter(|n| !self.last.contains(n)).copied().collect::<Vec<_>>());
+        if let Some(name) = hand.filter(|n| self.last.first() != Some(n)) {
+            self.from_bag = (!self.out.contains(&name)).then_some(name);
+            self.last.retain(|n| *n != name);
+            self.last.insert(0, name);
+        }
+        let (mut back, mut belt) = (0, 0);
+        self.out = self.last.iter().copied().filter(|n| {
+            let Some(it) = holds::of(n).filter(|it| !it.pouch) else { return false };
+            let (count, most) = if it.on_the_back() { (&mut back, many) } else { (&mut belt, 1) };
+            *count += 1;
+            *count <= most
+        }).collect();
+    }
+
     fn fit(&self, name: &str) -> f32 {
         self.fits.iter().find(|f| f.0 == name).map_or(0.0, |f| f.1)
     }
@@ -94,7 +127,12 @@ impl OnBody {
 
     /// It hangs there for all to see.
     pub fn shows(&self, name: &str) -> bool {
-        self.drawn.is_some() && !self.packed && holds::of(name).is_some_and(|it| !it.pouch)
+        self.drawn.is_some() && !self.packed && self.out.contains(&name)
+    }
+
+    /// The hand is on its way to it, and it hangs there to be seen.
+    pub fn waits(&self, name: &str) -> bool {
+        self.shows(name) && self.from_bag != Some(name)
     }
 }
 
@@ -102,7 +140,7 @@ pub struct HolsterPlugin;
 
 impl Plugin for HolsterPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<OnBody>().add_systems(Update, (fit.run_if(resource_exists::<Figure>), hang).chain().after(Stands).in_set(crate::state::Playing));
+        app.init_resource::<OnBody>().add_systems(Update, (order, fit.run_if(resource_exists::<Figure>), hang).chain().after(Stands).in_set(crate::state::Playing));
     }
 }
 
@@ -113,6 +151,14 @@ fn fit(figure: Res<Figure>, mut on: ResMut<OnBody>, new: Query<(), Added<Carried
     }
     on.bulk = figure.bulk.clone();
     on.fits = things.iter().filter_map(|t| Some((t.name, holds::of(t.name)?.fits(&figure.bulk, &figure.joints, figure.eyes)))).collect();
+}
+
+fn order(mut on: ResMut<OnBody>, feel: Option<Res<Feel>>, things: Query<&Carried>) {
+    let mut carried: Vec<_> = things.iter().filter(|t| t.place != Place::Rack).map(|t| (t.one, t.name)).collect();
+    carried.sort_unstable();
+    let carried: Vec<_> = carried.into_iter().map(|c| c.1).collect();
+    let hand = things.iter().find(|t| t.place == Place::Hand).map(|t| t.name);
+    on.order(&carried, hand, feel.map_or(2.0, |f| f.get("hands.on_back", 2.0)).round().max(0.0) as usize);
 }
 
 fn hang(
@@ -135,5 +181,29 @@ fn hang(
         if (thing.place == Place::Belt || thing.place == Place::Hand && !free) && let Some(it) = holds::of(thing.name) {
             at.set_if_neq(on.hangs(it, &trunk, thing.name));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_long_things_and_one_at_the_belt_and_the_rest_is_in_the_bag() {
+        let all = ["Axe", "Hammer", "Sword", "Laser_Rifle", "Portal_Gun", "Hop_Glass"];
+        let mut on = OnBody::default();
+        let holds = |on: &mut OnBody, what| on.order(&all, what, 2);
+        holds(&mut on, None);
+        assert_eq!(on.out, ["Axe", "Hammer", "Portal_Gun"]);
+        // From the bag: it takes the place of what was used longest ago.
+        holds(&mut on, Some("Laser_Rifle"));
+        assert!(on.from_bag == Some("Laser_Rifle") && on.out == ["Laser_Rifle", "Axe", "Portal_Gun"], "{:?}", on.out);
+        holds(&mut on, Some("Axe"));
+        assert!(on.from_bag.is_none() && on.out == ["Axe", "Laser_Rifle", "Portal_Gun"], "{:?}", on.out);
+        // The glass is in its pouch and takes no place on the back.
+        holds(&mut on, Some("Hop_Glass"));
+        assert_eq!(on.out, ["Axe", "Laser_Rifle", "Portal_Gun"]);
+        on.order(&all[..1], None, 2);
+        assert_eq!(on.out, ["Axe"]);
     }
 }
