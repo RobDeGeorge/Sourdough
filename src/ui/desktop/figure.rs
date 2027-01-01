@@ -194,7 +194,9 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
         all.push(Piece { file: format!("{own}-{id}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hair, rough: None });
     }
     for (_, called, file, made, rough) in HATTED.iter().filter(|h| h.0 == who.hat.is) {
-        all.push(Piece { file: format!("{own}-{file}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hat(*made), rough: Some(*rough) });
+        // The older ones have room for hair beneath and stood off a new head all round (blender/people/kit/hatfit.py).
+        let (file, follows) = if anew(&who.from) { (format!("page/{GROWN_ON}-{file}"), Follows::Own(who.from.clone())) } else { (format!("{own}-{file}"), hair()) };
+        all.push(Piece { file, shape: 0, paint: 0, called, follows, dye: Dye::Hat(*made), rough: Some(*rough) });
     }
     let mut wear = |shape, paint, called, dye, rough| all.push(Piece { file: WARDROBE.into(), shape, paint, called, follows: Follows::Dress, dye, rough: Some(rough) });
     let boots = who.feet.is == "sea_boots";
@@ -916,7 +918,7 @@ mod tests {
     }
 
     #[test]
-    fn a_head_made_anew_wears_its_own_hair_and_the_older_hats() {
+    fn a_head_made_anew_wears_its_own_hair_and_hats() {
         for (cut, beard, hat, many) in [("crop", "short", "no_hat", 2), ("bob", "full", "no_hat", 2), ("pony", "none", "no_hat", 1), ("swept", "none", "no_hat", 1), ("curls", "none", "no_hat", 1), ("shaved", "none", "felt_hat", 1)] {
             let who = Person { from: "mara2".into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
             let all = pieces(&who);
