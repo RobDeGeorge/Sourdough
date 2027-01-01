@@ -10,7 +10,7 @@
   {"name": "along the dock with it", "to": [-2, -6.0], "expect": "reach", "look": [-2, 1.9, 2], "linger": 0.8},
   {"name": "looking to the side", "to": [-2, -5.6], "expect": "reach", "look": [4, 2.2, -6], "linger": 0.8},
   {"name": "put the lantern down", "to": [-2, -5.4], "expect": "reach", "look": [-2, 1.3, -4.2], "grab": true},
-  {"name": "pick up the crate on the lighthouse porch", "from": [9.6, 6.75, 13.2], "to": [9.65, 13.45], "expect": "reach", "height": 6.55, "look": [9.8, 6.75, 14.6], "grab": true},
+  {"name": "pick up the crate on the lighthouse porch", "from": [9.6, 6.75, 13.2], "to": [9.65, 13.45], "expect": "reach", "height": 6.55, "look": [10.4, 7.5, 13.55], "grab": true},
   {"name": "hold it", "to": [10.2, 12.2], "expect": "reach", "look": [10.6, 8.4, 9.0], "linger": 1.0},
   {"name": "put the crate down", "to": [10.2, 12.2], "expect": "reach", "look": [10.45, 6.9, 10.4], "grab": true},
   {"name": "through the round door", "from": [-134.91, 8.6, 1.2], "to": [-132.04, -0.23], "expect": "reach", "height": 8.4},
