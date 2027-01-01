@@ -1447,7 +1447,8 @@ mod tests {
                 assert!(hip.distance(foot) < 0.90, "leg {leg} at {at:.2}: {:.2} m", hip.distance(foot));
                 assert!((foot.x + 0.68).abs() > 0.10 || foot.y > 1.25, "foot {leg} in the rim at {at:.2}: {foot}");
                 assert!(foot.y < hip.y + 0.22, "foot {leg} up at the chest at {at:.2}");
-                assert!(foot.distance(last[leg]) < 0.07, "foot {leg} jumps at {at:.2}");
+                let fast = foot.distance(last[leg]) * 120.0 / (to - from);
+                assert!(fast < 4.3, "foot {leg} jumps at {at:.2}: {fast:.1} m/s");
             }
             assert!(feet[0].distance(ON_TOP[0]) < 0.03 || feet[1].distance(INSIDE) < 0.03 || at > 3.6, "no foot stands at {at:.2}");
             assert!(eye(at).x < -0.85 || eye(at).z > -1.30, "through the hoop at {at:.2}");
