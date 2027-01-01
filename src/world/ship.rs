@@ -70,6 +70,9 @@ const ON_TOP: [Vec3; 2] = [Vec3::new(-1.342, 0.632, -1.55), Vec3::new(-1.353, 0.
 const INSIDE: Vec3 = Vec3::new(-0.30, 0.46, -1.16);
 /// Where the ankles of the pilot are, the right one; the left one is the other side of her middle.
 pub(super) const PEDALS: Vec3 = Vec3::new(0.17, 0.46, -1.36);
+/// The tube of her screen's hoop where a hand closes round it, from the wrist of `ON_RIM`, and which way the tube goes up there:
+/// measured at `Ship_Screen` in petrel.glb. Seen from the ladder's side.
+pub(super) const HOOP: [Vec3; 2] = [Vec3::new(0.03, -0.04, -0.08), Vec3::new(0.535, 0.845, 0.0)];
 /// Where the wrists are meanwhile, left and right of whoever comes up the ladder: at the hoop of her screen, and on the rim.
 const ON_RIM: [Vec3; 2] = [Vec3::new(-0.64, 1.47, -1.46), Vec3::new(-0.68, 1.25, -0.98)];
 /// So high the ankles go over her rim, which is 1.14 m up and 0.68 m from her middle.
@@ -267,8 +270,8 @@ pub(super) struct Cabin {
     pub feet: Option<[Vec3; 2]>,
     /// Over the ship's rim: how far the body still has to turn to her bow, in radians, for it comes from the ladder.
     pub turned: Option<f32>,
-    /// Down on her other side, where there is no ladder.
-    pub slides: bool,
+    /// Down where there is no ladder, on her other side or over a wing: on which side, -1 is the other.
+    pub slides: Option<f32>,
     /// And where the hands can lean on it meanwhile, in her own space.
     pub rim: [Vec3; 2],
     /// The lever and the stick, in her own space: left, right.
@@ -285,7 +288,7 @@ fn cabin(aboard: Res<Aboard>, switches: Res<Switches>, ships: Query<&Transform, 
     cabin.thumbs = [Vec3::Y; 2];
     cabin.climbs = aboard.at < OFF_LADDER;
     let (side, over_wing) = aboard.way_out(frame);
-    cabin.slides = cabin.climbs && side < 0.0;
+    cabin.slides = (cabin.climbs && (side < 0.0 || over_wing)).then_some(side);
     if switches.on("ship_steps") && !cabin.climbs && aboard.at < WHEN[4] && !over_wing {
         let (feet, turned) = steps_in(aboard.at);
         // Out on her other side all of it is the other way round.
@@ -1162,7 +1165,7 @@ fn climb(
         // Behind her one doesn't go round with the seat when she rolls.
         eye = at.translation + ship.craft.level() * PILOT;
     }
-    if along > 0.0 && along < WHEN[2] && side > 0.0 {
+    if along > 0.0 && along < WHEN[2] && side > 0.0 && !over {
         // Hand over hand.
         eye += at.rotation * Vec3::Z * (along * 12.0).sin() * 0.025;
         let rung = (along / 0.22) as u32;
@@ -1440,6 +1443,16 @@ fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hand_closes_round_the_hoop_of_her_screen() {
+        // Two places in the middle of its tube, from her model.
+        let (low, high) = (Vec3::new(-0.655, 1.35, -1.54), Vec3::new(-0.56, 1.50, -1.54));
+        let (grip, up) = (ON_RIM[0] + HOOP[0], (high - low).normalize());
+        let off = (grip - low) - up * (grip - low).dot(up);
+        assert!(off.length() < 0.012, "beside the tube: {off}");
+        assert!(HOOP[1].normalize().dot(up) > 0.99);
+    }
 
     #[test]
     fn body_and_eyes_go_the_same_way_on_both_sides() {
