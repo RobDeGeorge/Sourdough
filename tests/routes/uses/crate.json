@@ -33,11 +33,7 @@
    ],
    "expect": "reach",
    "height": 6.55,
-   "look": [
-    9.8,
-    6.75,
-    14.6
-   ],
+   "look": [10.4, 7.5, 13.55],
    "grab": true,
    "outside": [
     2.2,

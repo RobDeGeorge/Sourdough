@@ -596,7 +596,14 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
                     *slot = Slot::Lost;
                 } else if let (Some(kit), Some(mesh), true) = (&kit, meshes.get(&*mesh), assets.is_loaded_with_dependencies(&*paint)) {
                     let (kit, mesh, follows) = (kit.clone(), mesh.clone(), piece.follows.clone());
-                    *slot = Slot::Tied(AsyncComputeTaskPool::get().spawn(async move { tied(&kit, mesh, follows) }), paint.clone());
+                    *slot = Slot::Tied(AsyncComputeTaskPool::get().spawn(async move {
+                        let (begun, many) = (std::time::Instant::now(), mesh.count_vertices());
+                        let done = tied(&kit, mesh, follows);
+                        if many > 50_000 {
+                            info!("page: {many} points of hair tied in {:.2} s", begun.elapsed().as_secs_f32());
+                        }
+                        done
+                    }), paint.clone());
                 }
             }
             Slot::Tied(task, paint) => {
