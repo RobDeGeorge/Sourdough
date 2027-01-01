@@ -29,6 +29,8 @@ pub enum Heard {
     Picture(Result<Vec<u8>, String>),
     /// What the player sees, ready to be sent.
     Seen(String),
+    /// What the page Movement told; nobody waits for it.
+    Movement,
     /// News for the Claude terminal.
     Live(Result<Value, String>),
     Told(Result<(), String>),
