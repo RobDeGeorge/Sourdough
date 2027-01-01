@@ -19,6 +19,10 @@ pub struct OnBody {
     fits: Vec<(&'static str, f32)>,
 }
 
+/// What a thing is kept in on the body: seen as long as one carries that thing, also while it is in the hand.
+#[derive(Component)]
+pub struct Pouch(pub &'static str);
+
 fn level(look: Quat) -> Quat {
     Quat::from_rotation_y(look.to_euler(EulerRot::YXZ).0)
 }
@@ -60,8 +64,22 @@ fn fit(figure: Res<Figure>, mut on: ResMut<OnBody>, new: Query<(), Added<Carried
     on.fits = things.iter().filter_map(|t| Some((t.name, holds::of(t.name)?.fits(&figure.bulk, &figure.joints, figure.eyes)))).collect();
 }
 
-fn hang(on: Res<OnBody>, switches: Res<Switches>, mode: Single<&MoveMode, With<Player>>, mut things: Query<(&Carried, &mut Transform), Without<PlayerCamera>>) {
-    let Some(trunk) = on.drawn.filter(|_| switches.on("things_on_body")) else { return };
+fn hang(
+    (on, switches): (Res<OnBody>, Res<Switches>),
+    mode: Single<&MoveMode, With<Player>>,
+    mut things: Query<(&Carried, &mut Transform), Without<PlayerCamera>>,
+    mut pouches: Query<(&Pouch, &mut Transform, &mut Visibility), (Without<Carried>, Without<PlayerCamera>)>,
+) {
+    let trunk = on.drawn.filter(|_| switches.on("things_on_body"));
+    for (pouch, mut at, mut seen) in &mut pouches {
+        let worn = trunk.zip(holds::of(pouch.0)).filter(|_| things.iter().any(|(t, _)| t.name == pouch.0 && t.place != Place::Rack));
+        seen.set_if_neq(if worn.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        if let Some((trunk, it)) = worn {
+            let home = it.way(&trunk, on.fit(pouch.0))[0];
+            at.set_if_neq(Transform { translation: home.at, rotation: home.turn, scale: Vec3::ONE });
+        }
+    }
+    let Some(trunk) = trunk else { return };
     let free = free(**mode);
     for (thing, mut at) in &mut things {
         if (thing.place == Place::Belt || thing.place == Place::Hand && !free) && let Some(it) = holds::of(thing.name) {
