@@ -8,7 +8,7 @@ use super::keep::Kept;
 use super::menu::Page;
 use super::place::{compass, whereabouts};
 use crate::area::Spot;
-use crate::messages::ToGame;
+use crate::messages::{Meet, ToGame};
 
 /// Your own names for spots, a set for each area.
 pub type Marks = BTreeMap<String, BTreeMap<String, Spot>>;
@@ -48,7 +48,7 @@ const fn command(name: &'static str, takes: &'static str, does: &'static str) ->
     Command { name, takes, does, also: &[], more: "" }
 }
 
-const COMMANDS: [Command; 32] = [
+const COMMANDS: [Command; 36] = [
     command("help", "[command]", "list the commands, or explain one"),
     Command { more: "names: midnight, night, dawn, sunrise, morning, day, noon, midday, afternoon, evening, sunset, dusk", ..command("time", "[noon | 7:30 | 9pm | +2]", "see or set the time of day") },
     command("day", "[minutes | stop]", "how many real minutes a day lasts"),
@@ -72,6 +72,10 @@ const COMMANDS: [Command; 32] = [
     Command { also: &["give", "summon"], ..command("bring", "<thing>", "fetch one of the things lying about") },
     Command { also: &["reset"], ..command("tidy", "", "put everything back where it began") },
     command("ship", "", "send the ship back to the beach"),
+    Command { more: "whoever can reach this computer on the network can then join and be seen here: there is no passcode\n  your hour and night count for all\n  the usual port is 8801", ..command("host", "[port]", "let others into your world") },
+    command("join", "<computer | address>[:port]", "go into the world of somebody who hosts"),
+    command("leave", "", "be alone again: stop hosting, or leave the host"),
+    command("who", "", "who is here with you, and how far off"),
     command("fov", "[48 to 88]", "how wide you see"),
     command("sway", "[0 to 100]", "how much the view goes along with running, walls and landings"),
     command("sens", "[0.3 to 2.5]", "mouse sensitivity"),
@@ -410,6 +414,28 @@ impl Desk<'_> {
             }
             "tidy" => {
                 self.game.push(ToGame::TidyUp);
+                quiet
+            }
+            // What came of these is said by `world/guests.rs`, when it is known.
+            "host" => {
+                let port = match first {
+                    Some(text) => Some(text.parse::<u16>().ok().filter(|p| *p >= 1024).ok_or("A port is a number from 1024 to 65535.")?),
+                    None => None,
+                };
+                self.game.push(ToGame::Company { ask: Meet::Host { port } });
+                quiet
+            }
+            "join" => {
+                let at = typed.first().ok_or("Say whom to join: join zion, or join 192.168.0.12:8801.")?;
+                self.game.push(ToGame::Company { ask: Meet::Join { at: (*at).to_string() } });
+                quiet
+            }
+            "leave" => {
+                self.game.push(ToGame::Company { ask: Meet::Leave });
+                quiet
+            }
+            "who" => {
+                self.game.push(ToGame::Company { ask: Meet::Who });
                 quiet
             }
             "ship" => {

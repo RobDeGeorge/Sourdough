@@ -25,6 +25,8 @@ pub(crate) mod postures;
 mod fisherman;
 pub mod islanders;
 pub mod glow_worms;
+#[cfg(not(target_arch = "wasm32"))]
+mod guests;
 mod fishing_boat;
 mod brook;
 pub mod bracken;
@@ -258,6 +260,8 @@ impl Plugin for WorldPlugin {
         app.add_plugins(origin::OriginPlugin);
         app.add_plugins(painted::PaintedPlugin);
         app.add_plugins(people::PeoplePlugin);
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_plugins(guests::GuestsPlugin);
         app.add_plugins(ripples::RipplesPlugin);
         app.add_plugins(sea_life::SeaLifePlugin);
         app.add_plugins((shoal::ShoalPlugin, fishes::FishesPlugin, worn_lamp::WornLampPlugin));

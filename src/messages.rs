@@ -140,6 +140,21 @@ pub enum ToGame {
     },
     /// Where notes were left that nobody has settled: see `marks.rs`.
     Marks { at: Vec<Mark> },
+    /// Other games in the same world: `world/guests.rs`.
+    Company { ask: Meet },
+}
+
+/// What the console asks about company.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Meet {
+    /// Others may come into this game; on the usual port if none is said.
+    Host { port: Option<u16> },
+    /// Into the game that hosts there: a name or an address, with or without a port.
+    Join { at: String },
+    Leave,
+    /// Who is here, and how far off.
+    Who,
 }
 
 /// What the console asks of the visible sound.
