@@ -24,7 +24,7 @@ use bevy::tasks::{Task, TaskPool, futures::check_ready};
 use super::collision;
 use super::lights::{FarShade, SHADOW_ONLY};
 use super::origin::Origin;
-use super::soft::{Fades, Further};
+use super::soft::{Fades, Further, TREES};
 use super::roots;
 use super::painted::{Kind, Painted, PaintedLight, dressed};
 use super::timber::Timber;
@@ -120,8 +120,10 @@ impl Reach {
         let (large, r) = (large.min(TALL), &self.recipe);
         // Past `each` a tall tree's line would lie where trees stand in heaps, and 32 m of wood would change at once.
         let most = if self.ready { r.each } else { f32::MAX };
-        let fine = (r.fine + large * r.fine_large).min(most);
-        [fine, (r.middle + large * r.middle_large).min(most).max(fine)]
+        // In steps, or every tree has a stretch of its own: the engine keeps each there ever was, and has room for 65,535.
+        let step = |at: f32| (at * 2.0).round() / 2.0;
+        let fine = step((r.fine + large * r.fine_large).min(most));
+        [fine, step((r.middle + large * r.middle_large).min(most)).max(fine)]
     }
 
     fn each(&self) -> f32 {
@@ -130,6 +132,24 @@ impl Reach {
         // The stretch in which the last line fades, and a little to be ready in.
         if self.ready { each * 1.1 + 6.0 } else { each }
     }
+}
+
+/// Lines move in steps of so much, three quarters of a metre at the most: as far as one goes until a tree is looked at again.
+const LINE_STEP: f32 = 0.025;
+
+/// By which lines a tree is drawn: by those it has, as long as it lies on the same side of them as of those there are now, from the
+/// nearest to the furthest one will be from it. So only the few trees a line is just passing change with it, and not all of them
+/// with every picture: that was 7 of 18 ms (kora, full HD, 1 January).
+fn its_lines(has: Option<Further>, now: Further, ends: [f32; 2], near: f32, far: f32) -> Further {
+    let now = Further((now.0 / LINE_STEP).round() * LINE_STEP);
+    let Some(has) = has else { return now };
+    let apart = |end: f32| {
+        let (a, b) = (has.at(end), now.at(end));
+        let (least, most) = (a.min(b), a.max(b));
+        // The stretch in which it changes, and what line and eye go until it is looked at again.
+        far < least * (1.0 - TREES) - 3.0 || near > most * (1.0 + TREES) + 3.0
+    };
+    if ends.into_iter().all(apart) { has } else { now }
 }
 
 /// So much `Further` changes in a second: a line at 60 m then moves 6 m a second, and trees change softly as it passes them.
@@ -1151,10 +1171,13 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
         let late = |new: u8, lines: [f32; 2]| (0..2).filter(|k| new & (1 << k) != 0 && seen_from < lines[*k]).for_each(|k| super::survey::late(lines[k] - seen_from));
         if reach.ready {
             let (near, far) = way.off(one.at.translation);
-            let real = ends.map(|end| reach.further.at(end));
-            let now = shapes(through.seems(near, held), through.seems(far, held), real, one.shapes);
+            let (near, far) = (through.seems(near, held), through.seems(far, held));
+            // Newly made, it has none yet.
+            let further = its_lines((one.level != usize::MAX).then_some(one.lines.0), reach.further, ends, near, far);
+            let real = ends.map(|end| further.at(end));
+            let now = shapes(near, far, real, one.shapes);
             let made = now != one.shapes;
-            let lines = (reach.further, 1.0 / through.seems(1.0, held));
+            let lines = (further, 1.0 / through.seems(1.0, held));
             let moved = lines != one.lines;
             one.lines = lines;
             let fade = |now: bool| Fades { now, further: lines.0, nearer: lines.1 };
@@ -1427,9 +1450,14 @@ mod tests {
         app.add_systems(Update, (read_again, look_ahead, step).chain());
         let me = app.world_mut().spawn(Motion::standing_at(Vec3::ZERO)).id();
 
-        let mut look = |app: &mut App, pictures: usize, what: &str| {
+        // How many trees at most changed their lines in one picture.
+        let most = std::cell::Cell::new(0);
+        let lines = |app: &App| app.world().resource::<Growing>().lots.values().flat_map(|m| &m.ones).map(|o| o.lines.0).collect::<Vec<_>>();
+        let look = |app: &mut App, pictures: usize, what: &str| {
             for n in 0..pictures {
+                let had = lines(app);
                 app.update();
+                most.set(most.get().max(had.iter().zip(lines(app)).filter(|(a, b)| **a != *b).count()));
                 let at = app.world().get::<Motion>(me).unwrap().pos;
                 let world = app.world();
                 for one in world.resource::<Growing>().lots.values().flat_map(|m| &m.ones) {
@@ -1442,9 +1470,14 @@ mod tests {
         };
         look(&mut app, 30, "standing");
         for further in [2.0, 1.0, 2.5] {
+            most.set(0);
             app.insert_resource(Further(further));
             look(&mut app, 900, "details go another way");
+            // Only those a line is just passing, of 1691.
+            assert!((1..80).contains(&most.get()), "{} trees changed in one picture", most.get());
         }
+        // However often, and wherever the lines were: few stretches, for the engine keeps each for good.
+        assert!(lines(&app).iter().all(|l| ((l.0 / LINE_STEP).round() * LINE_STEP - l.0).abs() < 1e-4));
         app.world_mut().resource_mut::<crate::player::PlayerIntent>().zoom = 1.5;
         look(&mut app, 20, "the rifle goes up");
         for _ in 0..60 {
