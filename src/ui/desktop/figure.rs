@@ -429,17 +429,16 @@ fn open_room(
             Transform::from_translation(ROOM),
         ));
         commands.spawn((Room, Sitter, Transform::from_translation(ROOM), Visibility::default()));
-        if large {
-            // Something to stand on.
-            commands.spawn((
-                Room,
-                LAYER,
-                NotShadowCaster,
-                Mesh3d(meshes.add(Cylinder::new(0.46, 0.04).mesh().resolution(96))),
-                MeshMaterial3d(paints.add(StandardMaterial { base_color: Color::linear_rgb(0.045, 0.036, 0.030), perceptual_roughness: 0.85, ..default() })),
-                Transform::from_translation(ROOM - Vec3::Y * 0.021),
-            ));
-        }
+        // Something to stand on. For the small picture too, though it is not in it: so the card has its program before the page opens.
+        commands.spawn((
+            Room,
+            LAYER,
+            NotShadowCaster,
+            NoFrustumCulling,
+            Mesh3d(meshes.add(Cylinder::new(0.46, 0.04).mesh().resolution(96))),
+            MeshMaterial3d(paints.add(StandardMaterial { base_color: Color::linear_rgb(0.045, 0.036, 0.030), perceptual_roughness: 0.85, ..default() })),
+            Transform::from_translation(ROOM - Vec3::Y * 0.021),
+        ));
         light(&mut commands, large && figure.day);
         bench.lit = large && figure.day;
     } else if wanted == Some(true) && bench.lit != figure.day {
