@@ -127,6 +127,11 @@ impl Bulk {
         out
     }
 
+    /// How deep a ball lies in the body, and the way out.
+    pub fn inside(&self, pose: &Pose, at: Vec3, round: f32) -> Option<(f32, Vec3)> {
+        self.deep(pose, at, round).map(|(deep, out, _)| (deep, out))
+    }
+
     /// How deep a ball lies in the body, the way out, and how much two parts push it against each other, as belly and thigh do in a squat.
     fn deep(&self, pose: &Pose, at: Vec3, round: f32) -> Option<(f32, Vec3, f32)> {
         let mut most = 0.0_f32;
@@ -214,6 +219,15 @@ impl Bulk {
             format!("bone {}: high {:.3} of {:.3}..{:.3}, out {:.3} of {:.3}", part.bone, p.y, part.low, part.high, Vec2::new(p.x, p.z).length(), part.far[(a.round() as usize).min(ALONG - 1)][t.round() as usize % ROUND])
         };
         self.parts.iter().map(of).collect::<Vec<_>>().join("; ")
+    }
+
+    /// As below, but only the right arm, whose hand has its place.
+    pub fn keep_right_off(&self, pose: &mut Pose) {
+        let mut to = pose.clone();
+        self.keep_off(&mut to, [true; 2]);
+        for bone in ARMS[1] {
+            (pose.at[bone], pose.turn[bone]) = (to.at[bone], to.turn[bone]);
+        }
     }
 
     /// Turns the arms of a pose out of the body. `fixed` says which hands stay where they are.
