@@ -512,15 +512,52 @@ impl Kit {
     /// Ties every point to the skin nearest to it.
     /// Hair, hats and beards made for a head go over to the one that took its place: by as much as the two lie apart beneath them.
     fn carried(&self, points: &mut [Vec3], knots: &[Knot], to: &Follows) {
-        let (Follows::Hair(head) | Follows::Own(head) | Follows::Hat(head)) = to else { return };
+        if let Some(by) = self.carries(to) {
+            points.iter_mut().zip(knots).for_each(|(p, k)| *p += k.pulls(&by));
+        }
+    }
+
+    /// How far each point of the skin lies from that of the head a thing was made on.
+    pub(super) fn carries(&self, to: &Follows) -> Option<Vec<Vec3>> {
+        let (Follows::Hair(head) | Follows::Own(head) | Follows::Hat(head)) = to else { return None };
         let made = made_on(to, head);
-        let (Some(was), Some(is)) = (self.heads.get(made), self.heads.get(head)) else { return };
+        let (was, is) = (self.heads.get(made)?, self.heads.get(head)?);
         if made == head {
-            return;
+            return None;
         }
         let mut by: Vec<Vec3> = is.points.iter().zip(&was.points).map(|(is, was)| *is - *was).collect();
         self.calm(&mut by, 4);
-        points.iter_mut().zip(knots).for_each(|(p, k)| *p += (0..3).map(|i| by[k.at[i] as usize] * k.of[i]).sum::<Vec3>());
+        Some(by)
+    }
+
+    /// A tie in four bytes: which half of which quad, and how much of two of its corners. And back.
+    #[cfg(test)]
+    pub(super) fn packed(&self, knots: &[Knot]) -> Vec<[u8; 4]> {
+        let mut halves = HashMap::new();
+        for (i, q) in self.quads.iter().enumerate() {
+            for (half, t) in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]].into_iter().enumerate() {
+                halves.entry(t).or_insert((i * 2 + half) as u16);
+            }
+        }
+        let byte = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+        knots.iter().map(|k| { let [a, b] = halves[&k.at].to_le_bytes(); [a, b, byte(k.of.x), byte(k.of.y)] }).collect()
+    }
+
+    pub(super) fn unpacked(&self, ties: &[[u8; 4]]) -> Option<Vec<Knot>> {
+        ties.iter()
+            .map(|[a, b, x, y]| {
+                let half = u16::from_le_bytes([*a, *b]);
+                let q = self.quads.get(half as usize / 2)?;
+                let (x, y) = (*x as f32 / 255.0, *y as f32 / 255.0);
+                Some(Knot { at: if half % 2 == 0 { [q[0], q[1], q[2]] } else { [q[0], q[2], q[3]] }, of: Vec3::new(x, y, (1.0 - x - y).max(0.0)) })
+            })
+            .collect()
+    }
+
+    /// A number for the skin that hair made on `GROWN_ON` is tied to: another skin, another number.
+    pub(super) fn grown_on(&self) -> u64 {
+        let skin = self.heads.get(super::folk::GROWN_ON).into_iter().flat_map(|h| &h.points).flat_map(|p| p.to_array()).map(f32::to_bits);
+        hashed(skin.chain(self.quads.iter().flatten().map(|i| *i as u32)))
     }
 
     pub fn tie(&self, points: &[Vec3], to: &Follows) -> Vec<Knot> {
@@ -619,6 +656,17 @@ pub struct Knot {
     of: Vec3,
 }
 
+impl Knot {
+    fn pulls(&self, by: &[Vec3]) -> Vec3 {
+        (0..3).map(|i| by[self.at[i] as usize] * self.of[i]).sum()
+    }
+}
+
+/// FNV-1a: the same in every program and on every day.
+pub(super) fn hashed(all: impl Iterator<Item = u32>) -> u64 {
+    all.fold(0xcbf2_9ce4_8422_2325, |h, v| (h ^ v as u64).wrapping_mul(0x0100_0000_01b3))
+}
+
 pub struct Eye {
     was: Vec3,
     is: Vec3,
@@ -681,6 +729,12 @@ impl Goes {
     /// What each point of a piece of cloth is moved by, and how much of an arm it is.
     fn pulled(&self, knots: &[Knot]) -> Vec<Vec4> {
         knots.iter().map(|k| (0..3).map(|i| self.cloth[k.at[i] as usize].extend(self.arm[k.at[i] as usize].x) * k.of[i]).sum()).collect()
+    }
+
+    /// The same for what was made on another head and is `carried` to this one on the way.
+    pub(super) fn carried(&self, points: &[Vec3], knots: &[Knot], carries: Option<&[Vec3]>) -> Vec<Vec3> {
+        let neck = self.neck();
+        points.iter().zip(knots).map(|(p, k)| larger(*p + carries.map_or(Vec3::ZERO, |by| k.pulls(by)) + k.pulls(&self.face)) + neck).collect()
     }
 
     /// A piece's points where they are for this person.
