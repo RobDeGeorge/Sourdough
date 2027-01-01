@@ -37,7 +37,7 @@ const FAR: f32 = 0.07;
 const FADES: f32 = 0.05;
 /// So far cloth lies under cloth at the least, and between here and there behind a hem it sinks to that.
 const LIES: f32 = 0.005;
-const SINKS: [f32; 2] = [0.002, 0.018];
+const SINKS: [f32; 2] = [0.002, 0.010];
 const BOX: f32 = 0.03;
 /// What is covered is left out from so far behind the hem on, measured along the cloth.
 const GONE: f32 = 0.045;
@@ -187,7 +187,7 @@ pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<f32>> {
                 let (from, t) = if covered[i] { (one[i], 1.0) } else { (beside[i], 1.0 - smooth(0.0, FADES, seen[i])) };
                 let Some((hit, gap)) = hits.get(from).copied().flatten().filter(|_| t > 0.0) else { continue };
                 if covered[i] {
-                    deep[i] = deep[i].max((LIES - gap).clamp(0.0, 0.012) * smooth(SINKS[0], SINKS[1], hidden[i]));
+                    deep[i] = deep[i].max((LIES - gap).clamp(0.0, 0.014) * smooth(SINKS[0], SINKS[1], hidden[i]));
                 }
                 let mut pull = over.pull(hit).map(|w| w * t);
                 for k in 0..4 {
