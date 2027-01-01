@@ -1,0 +1,101 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "0-first",
+   "hour": 11,
+   "pos": [
+    0.6,
+    1.5,
+    -1.5
+   ],
+   "target": [
+    0,
+    0.9,
+    0
+   ],
+   "beside": "fisher",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "1-one-metre",
+   "hour": 11,
+   "pos": [
+    0.55,
+    1.5,
+    -1.35
+   ],
+   "target": [
+    0,
+    0.95,
+    0
+   ],
+   "beside": "fisher",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "2-front",
+   "hour": 11,
+   "pos": [
+    0,
+    1.5,
+    -2.3
+   ],
+   "target": [
+    0,
+    0.75,
+    0
+   ],
+   "beside": "fisher",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "3-side",
+   "hour": 11,
+   "pos": [
+    2.1,
+    1.5,
+    -0.5
+   ],
+   "target": [
+    0,
+    0.8,
+    0
+   ],
+   "beside": "fisher",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "4-back",
+   "hour": 11,
+   "pos": [
+    0.7,
+    1.6,
+    1.9
+   ],
+   "target": [
+    0,
+    0.9,
+    0
+   ],
+   "beside": "fisher",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  }
+ ],
+ "as": "spots"
+}
