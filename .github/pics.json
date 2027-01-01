@@ -1,0 +1,20 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "quick-side",
+   "route": "tests/routes/uses/ship-in-out.json"
+  },
+  {
+   "name": "quick-above",
+   "route": "tests/routes/uses/ship-above.json"
+  }
+ ],
+ "as": "routes"
+}
