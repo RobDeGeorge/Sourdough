@@ -713,15 +713,28 @@ fn carry(
 }
 
 /// Carried round quickly, a thing at the belly cuts the corner through one's own solid body, and there it would catch and stay at the
-/// side. So whoever holds something does not stop what is loose, as long as they hold it.
-fn past_oneself(mut commands: Commands, hands: Res<Hands>, player: Single<(Entity, Option<&CollisionLayers>), With<Motion>>) {
-    let (me, now) = *player;
-    let want = CollisionLayers::new(LayerMask::DEFAULT, if hands.0.is_some() { !LOOSE } else { LayerMask::ALL });
+/// side. So as long as it is beside or behind whoever holds it, they do not stop what is loose. Ahead they do, and keep it off themselves.
+fn past_oneself(
+    mut commands: Commands,
+    hands: Res<Hands>,
+    intent: Res<PlayerIntent>,
+    player: Single<(Entity, &Motion, Option<&CollisionLayers>)>,
+    things: Query<(&Loose, &Transform)>,
+) {
+    let (me, motion, now) = *player;
+    let beside = hands.0.and_then(|h| things.get(h).ok()).is_some_and(|(thing, at)| {
+        let to = (at.transform_point(thing.centre) - motion.pos).with_y(0.0).normalize_or_zero();
+        to.dot((Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z).with_y(0.0)) < IN_FRONT
+    });
+    let want = CollisionLayers::new(LayerMask::DEFAULT, if beside { !LOOSE } else { LayerMask::ALL });
     if now.copied().unwrap_or_default() != want {
         // Put anew, not changed in place, as with the things themselves.
         commands.entity(me).insert(want);
     }
 }
+
+/// Up to some 35 degrees to either side is ahead.
+const IN_FRONT: f32 = 0.82;
 
 /// Anything lost over the edge turns up again where it began.
 fn bring_back(
@@ -1058,20 +1071,25 @@ mod tests {
 
     #[test]
     fn what_one_holds_does_not_catch_on_oneself() {
-        let mut app = App::new();
-        app.init_resource::<Hands>().add_systems(Update, past_oneself);
-        let (me, thing) = (app.world_mut().spawn(Motion::standing_at(Vec3::ZERO)).id(), app.world_mut().spawn_empty().id());
+        let (mut app, thing) = shaken(0.0);
+        app.init_resource::<Hands>().init_resource::<PlayerIntent>();
+        let middle = app.world().get::<Loose>(thing).unwrap().centre;
+        let me = app.world_mut().spawn(Motion::standing_at(Vec3::ZERO)).id();
         let held = CollisionLayers::new(LOOSE, LayerMask(!super::super::boat::BOAT.0));
         let (crate_, wall) = (CollisionLayers::new(MOVABLE, LayerMask::ALL), CollisionLayers::default());
-        let mut meets = |has: Option<Entity>| {
+        let mut meets = |has: Option<Entity>, turned: f32| {
             app.world_mut().resource_mut::<Hands>().0 = has;
-            app.update();
+            *app.world_mut().get_mut::<Transform>(thing).unwrap() = Transform::from_translation(Quat::from_rotation_y(turned) * Vec3::new(0.0, 1.0, -0.53) - middle);
+            app.world_mut().run_system_once(past_oneself).unwrap();
             let mine = app.world().get::<CollisionLayers>(me).copied().unwrap_or_default();
             [held, crate_, wall].map(|other| mine.interacts_with(other))
         };
-        assert_eq!(meets(None), [true; 3]);
-        assert_eq!(meets(Some(thing)), [false, true, true], "only what is in the hands goes past");
-        assert_eq!(meets(None), [true; 3], "solid again");
+        assert_eq!(meets(None, 2.0), [true; 3]);
+        for turned in [1.0, -1.0, 2.0, 3.1] {
+            assert_eq!(meets(Some(thing), turned), [false, true, true], "beside and behind it goes past, {turned}");
+        }
+        assert_eq!(meets(Some(thing), 0.3), [true; 3], "ahead it is kept off");
+        assert_eq!(meets(None, 2.0), [true; 3], "solid again");
     }
 
     #[test]
