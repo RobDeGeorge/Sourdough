@@ -944,11 +944,14 @@ fn shared_out(by: &mut [Vec4], pits: &[Pit], welded: &[u32]) {
 }
 
 /// What lies inside nose and mouth, painted dark, goes where the skin before it goes: else an old nose shows its lining at the wings.
+/// How deep it lies counts little: a place behind the cheek that went with the wing beside it came through as a black speck.
 fn behind(points: &[Vec3], colors: &[Vec4], knots: &mut [Knot]) {
     let face = |i: &usize| points[*i].z < -0.05 && points[*i].x.abs() < 0.05;
     let outside: Vec<usize> = (0..colors.len()).filter(|i| colors[*i].y > 0.95 && face(i)).collect();
+    let flat = Vec3::new(1.0, 1.0, 0.3);
     for i in (0..colors.len()).filter(|i| colors[*i].y < 0.5) {
-        if let Some(k) = outside.iter().min_by(|a, b| points[**a].distance_squared(points[i]).total_cmp(&points[**b].distance_squared(points[i]))) {
+        let far = |k: &usize| ((points[*k] - points[i]) * flat).length_squared();
+        if let Some(k) = outside.iter().min_by(|a, b| far(a).total_cmp(&far(b))) {
             knots[i] = knots[*k];
         }
     }
@@ -1055,6 +1058,16 @@ mod tests {
         let step = (0..59).map(|i| by[2 * i].distance(by[2 * i + 2])).fold(0.0, f32::max);
         assert!(step < 0.2, "{step}");
         assert!(by[0].length() < 0.02 && by[119].distance(Vec4::new(0.03, 0.0, 0.0, 1.0)) < 0.02, "and further off all is as it was: {} {}", by[0], by[119]);
+    }
+
+    /// The lining of a nostril, 9 mm behind the cheek and 6 mm beside the wing of the nose, goes with the cheek.
+    #[test]
+    fn the_lining_goes_with_what_is_before_it() {
+        let points = [Vec3::new(0.021, 1.559, -0.090), Vec3::new(0.015, 1.559, -0.081), Vec3::new(0.021, 1.559, -0.081)];
+        let colors = [Vec4::ONE, Vec4::ONE, Vec4::new(0.0, 0.0, 0.0, 1.0)];
+        let mut knots: Vec<Knot> = (0..3).map(|i| Knot { at: [i; 3], of: Vec3::X }).collect();
+        behind(&points, &colors, &mut knots);
+        assert_eq!(knots.iter().map(|k| k.at[0]).collect::<Vec<_>>(), [0, 1, 0]);
     }
 
     /// A part of another face: nothing outside it moves, there is no step at its edge, and eyes sit in their lids as on the other.
