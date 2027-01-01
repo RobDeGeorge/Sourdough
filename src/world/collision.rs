@@ -114,8 +114,19 @@ static FIRM: AtomicBool = AtomicBool::new(true);
 /// A hull on which things lie still, and which lies still itself. Of a face the engine looks at the first four corners only (parry,
 /// `local_support_feature`). Mara's nightstand has six, and the first four make a strip of 3 mm at its rear edge: the book on it had
 /// one point to lie on and turned about it for ever. So each level face gets four corners, as far apart as there are; the others go a
-/// few millimetres back, more the further out they lie, for a hull smooths away what slopes less than a degree and a half.
-fn firm(mut hull: ConvexPolyhedron, ways: &[Vec3]) -> ConvexPolyhedron {
+/// few millimetres back, more the further out they lie, for a hull smooths away what slopes less than a degree and a half. A face whose
+/// first four carry well enough stays as it is, and so does a shape that would lose more than a centimetre: feet would sink into the
+/// round paving in the yard, six metres wide, by five.
+fn firm(hull: ConvexPolyhedron, ways: &[Vec3]) -> ConvexPolyhedron {
+    const MOST: f32 = 0.01;
+    let firmer = four_cornered(hull.clone(), ways);
+    let inside = |p: &Vec3| firmer.faces().iter().all(|f| f.normal.dot(*p - firmer.points()[firmer.vertices_adj_to_face()[f.first_vertex_or_edge as usize] as usize]) <= MOST);
+    if hull.points().iter().all(inside) { firmer } else { hull }
+}
+
+fn four_cornered(mut hull: ConvexPolyhedron, ways: &[Vec3]) -> ConvexPolyhedron {
+    /// Of what four corners could carry, as much is enough.
+    const ENOUGH: f32 = 0.3;
     const SLOPES: f32 = 0.045;
     const LEAST: f32 = 0.002;
     // Mostly once is enough; where the ground plan is uneven another face comes up.
@@ -139,6 +150,10 @@ fn firm(mut hull: ConvexPolyhedron, ways: &[Vec3]) -> ConvexPolyhedron {
             let Some(c) = on.iter().copied().max_by(|x, y| off(x).total_cmp(&off(y))) else { continue };
             let Some(d) = on.iter().copied().min_by(|x, y| off(x).total_cmp(&off(y))) else { continue };
             let ring = [a, c, b, d];
+            let carries = |four: &[usize]| (was[four[2]] - was[four[0]]).cross(was[four[3]] - was[four[1]]).length();
+            if carries(&on) >= ENOUGH * carries(&ring) {
+                continue;
+            }
             for i in on.into_iter().filter(|i| !ring.contains(i)) {
                 let past = |k: usize| (was[ring[(k + 1) % 4]] - was[ring[k]]).cross(out).normalize_or_zero().dot(was[i] - was[ring[k]]);
                 points[i] -= out * ((0..4).map(past).fold(0.0, f32::max) * SLOPES).max(least);
@@ -162,8 +177,13 @@ fn hull(mesh: &Mesh, ways: &[Vec3], firmly: bool) -> Option<Collider> {
     }
 }
 
+/// Whether solids are made firm just now, for whoever keeps them from one area to the next.
+pub fn firmly() -> bool {
+    FIRM.load(Relaxed)
+}
+
 /// What stands fast is lain on from above; what is loose comes to lie on any of its sides.
-const UP_AND_DOWN: [Vec3; 2] = [Vec3::Y, Vec3::NEG_Y];
+const FROM_ABOVE: [Vec3; 1] = [Vec3::Y];
 const ALL_WAYS: [Vec3; 6] = [Vec3::Y, Vec3::NEG_Y, Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z];
 
 /// Build the collider, or `None` if there is nothing to walk into.
@@ -172,9 +192,9 @@ pub fn collider(solid: Option<SolidDef>, mesh: &Mesh) -> Option<Collider> {
         None | Some(SolidDef::Boat) => Collider::trimesh_from_mesh(mesh),
         Some(SolidDef::None) => None,
         // What moves has to be a body: `let_go` puts it inside another shape, which a shell cannot be.
-        Some(SolidDef::Loose { .. }) => slab(mesh).or_else(|| hull(mesh, &ALL_WAYS, FIRM.load(Relaxed))),
+        Some(SolidDef::Loose { .. }) => slab(mesh).or_else(|| hull(mesh, &ALL_WAYS, firmly())),
         Some(SolidDef::Hull) => {
-            hull(mesh, &UP_AND_DOWN, FIRM.load(Relaxed)).or_else(|| Collider::trimesh_from_mesh(mesh))
+            hull(mesh, &FROM_ABOVE, firmly()).or_else(|| Collider::trimesh_from_mesh(mesh))
         }
         // Trees lean and bend, so theirs is cut from the tree itself. People are
         // shorter than this, and an upright post will do for them.
@@ -206,7 +226,7 @@ mod tests {
         for (name, plan) in [("the nightstand", stand.to_vec()), ("the round table", round.collect())] {
             let mesh = of_points(plan.iter().flat_map(|(x, z)| [Vec3::new(*x, 0.0, *z), Vec3::new(*x, 0.5, *z)]).collect());
             let points = |firmly: bool| {
-                let top = hull(&mesh, &UP_AND_DOWN, firmly).unwrap();
+                let top = hull(&mesh, &FROM_ABOVE, firmly).unwrap();
                 let mut found = vec![];
                 avian3d::collision::collider::contact_query::contact_manifolds(&top, Vec3::ZERO, Quat::IDENTITY, &book, Vec3::new(0.01, 0.514, 0.0), Quat::from_rotation_y(0.26), 0.01, &mut found);
                 found.iter().map(|m| m.points.len()).sum::<usize>()
@@ -215,6 +235,15 @@ mod tests {
             // When the engine has learnt it, all this can go.
             assert!(points(false) < 3, "{name}: as it comes it carries too, with {} points", points(false));
         }
+    }
+
+    /// Mending the round paving in the yard would lower its rim by five centimetres, and feet with it.
+    #[test]
+    fn a_wide_stone_keeps_its_height() {
+        let round = (0..24).map(|i| Vec2::from_angle(i as f32 / 24.0 * std::f32::consts::TAU) * 3.0);
+        let mesh = of_points(round.flat_map(|p| [Vec3::new(p.x, 0.0, p.y), Vec3::new(p.x, 0.15, p.y)]).collect());
+        let [plain, firmer] = [false, true].map(|firmly| hull(&mesh, &FROM_ABOVE, firmly).unwrap());
+        assert_eq!(plain.shape().as_convex_polyhedron().unwrap().points(), firmer.shape().as_convex_polyhedron().unwrap().points());
     }
 
     #[test]
