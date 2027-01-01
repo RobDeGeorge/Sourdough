@@ -180,7 +180,7 @@ fn dressed(kit: &Kit, wardrobe: &[Mesh], who: &Person) -> (Vec<Cloth>, Places, V
     let parts: Vec<_> = figure::pieces(who).into_iter().filter(|p| p.follows == Follows::Dress).collect();
     let names: Vec<_> = parts.iter().map(|p| p.called).collect();
     let parts = parts.into_iter().map(|p| { let mesh = wardrobe[p.shape].clone(); (p, mesh, StandardMaterial::default()) }).collect();
-    let face = Face { layers: None, hand: None, coat: default(), shine: default(), hairs: vec![] };
+    let face = Face { layers: None, hand: None, coat: default(), shine: default(), hairs: vec![], cloths: vec![] };
     let figure = made(kit, who.clone(), parts, face, vec![], std::env::var("FOLLOW").as_deref() != Ok("off")).unwrap().figure;
     assert_eq!(figure.pieces.len(), names.len());
     let lap = body::lap(&figure.pieces, &figure.joints);
