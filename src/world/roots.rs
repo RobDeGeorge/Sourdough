@@ -139,6 +139,21 @@ pub(super) fn foot(mesh: &Mesh) -> Option<Foot> {
     Some(Foot { middle, thick: low.iter().map(|p| p.distance(middle)).fold(0.0, f32::max), trunk })
 }
 
+/// The faces of whatever is no root.
+fn without_roots(at: &[Vec3], corners: &[usize]) -> Vec<u32> {
+    let mut apart = vec![false; at.len()];
+    for piece in pieces(at, corners).0.values().filter(|piece| lies_apart(at, piece)) {
+        piece.iter().for_each(|i| apart[*i] = true);
+    }
+    corners.chunks_exact(3).filter(|t| !apart[t[0]]).flatten().map(|i| *i as u32).collect()
+}
+
+/// What one walks into: no root, and the trunk as thick as it was made. Widened, it stood in the way of who passed close by.
+pub(super) fn bare(mesh: &Mesh) -> Option<Mesh> {
+    let (at, corners) = corners_of(mesh)?;
+    Some(mesh.clone().with_inserted_indices(Indices::U32(without_roots(&at, &corners))))
+}
+
 /// Notes 144, 148 and 167: there is no root to be seen, for there is none. Those that are pieces of their own are left out, and the
 /// trunk widens softly into the ground instead. In the farther shapes they hang on the trunk: the `second` gets the foot of the
 /// nearest for its own, so that nothing jumps when they change, and in those further out they are drawn in, until they lie within
@@ -147,11 +162,7 @@ pub(super) fn sunk(mesh: &Mesh, foot: &Foot, second: bool) -> Option<Mesh> {
     let stands = if second { on_its_foot(mesh, foot) } else { None };
     let mesh = stands.as_ref().unwrap_or(mesh);
     let (mut at, corners) = corners_of(mesh)?;
-    let mut apart = vec![false; at.len()];
-    for piece in pieces(&at, &corners).0.values().filter(|piece| lies_apart(&at, piece)) {
-        piece.iter().for_each(|i| apart[*i] = true);
-    }
-    let left: Vec<u32> = corners.chunks_exact(3).filter(|t| !apart[t[0]]).flatten().map(|i| *i as u32).collect();
+    let left = without_roots(&at, &corners);
     let mut up = mesh.attribute(Mesh::ATTRIBUTE_NORMAL).and_then(|n| n.as_float3()).map(|n| n.to_vec());
     for (i, p) in at.iter_mut().enumerate() {
         let t = (1.0 - p.y / WIDENS).clamp(0.0, 1.0);
@@ -379,9 +390,12 @@ mod tests {
         let (then, up) = (read(&now, Mesh::ATTRIBUTE_POSITION), read(&now, Mesh::ATTRIBUTE_NORMAL));
         assert!((then[4].x - 0.3 * (1.0 + WIDER)).abs() < 1e-4 && then[8].x > 0.33 && then[12..20] == at[12..20], "{:?}", &then[..20]);
         assert!(up[8].y > 0.1 && up[16].y == 0.0 && up.iter().all(|n| (n.length() - 1.0).abs() < 1e-3));
-        // The root is gone, the trunk is whole.
-        let left: Vec<usize> = now.indices().unwrap().iter().collect();
-        assert_eq!(left, faces[..96].iter().map(|i| *i as usize).collect::<Vec<_>>());
+        // The root is gone, the trunk is whole; and what one walks into is no wider than it was.
+        let solid = bare(&mesh).unwrap();
+        assert_eq!(read(&solid, Mesh::ATTRIBUTE_POSITION), at);
+        for one in [&now, &solid] {
+            assert_eq!(one.indices().unwrap().iter().collect::<Vec<_>>(), faces[..96].iter().map(|i| *i as usize).collect::<Vec<_>>());
+        }
         // In a farther shape the same root hangs on the trunk: nothing of it is left outside.
         let mut hangs = faces.clone();
         hangs.extend([4, trunk as u32, trunk as u32 + 1]);

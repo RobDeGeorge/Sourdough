@@ -490,6 +490,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                     Some(foot) => meshes.get(&handle).and_then(|mesh| roots::sunk(mesh, foot, material == "Bark" && level == 1)),
                     None => (!under && material == "Bark" && level < 2 && switches.on("roots_follow")).then(|| meshes.get(&handle).and_then(roots::dug_out)).flatten(),
                 };
+                let bare = foot.as_ref().filter(|_| material == "Bark" && level == 0).and_then(|_| meshes.get(&handle)).and_then(roots::bare);
                 digging += since.elapsed();
                 let handle = dug.map_or(handle, |dug| meshes.add(dug));
                 if level >= 2 && meshes.get(&handle).is_some_and(bark_among_leaves) && let Some(mut far) = meshes.get_mut(&handle) {
@@ -518,12 +519,14 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                         "Rock" => Some(SolidDef::Hull),
                         _ => None,
                     };
+                    let solid = bare.as_ref().unwrap_or(mesh);
                     if shape.is_some() {
-                        model.solid = collision::collider(shape, mesh);
+                        model.solid = collision::collider(shape, solid);
                     }
                     if material == "Bark" {
-                        model.wood = Timber::of(mesh);
-                        let corners: Vec<Vec3> = mesh.triangles().into_iter().flatten().filter(|t| t.vertices.iter().any(|p| p.y < collision::TRUNK_TOP)).flat_map(|t| t.vertices).collect();
+                        model.wood = Timber::of(solid);
+                        let lowest = |mesh: &Mesh| -> Vec<Vec3> { mesh.triangles().into_iter().flatten().filter(|t| t.vertices.iter().any(|p| p.y < collision::TRUNK_TOP)).flat_map(|t| t.vertices).collect() };
+                        let corners = lowest(mesh);
                         model.tips = foot.as_ref().map_or_else(|| roots::tips(&corners), |foot| roots::rim(&corners, foot));
                         model.tops = if under {
                             let far = roots::limit(&corners);
@@ -531,7 +534,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                         } else {
                             roots::tops(&corners)
                         };
-                        model.low = Arc::new(if model.tips.is_empty() { vec![] } else { corners });
+                        model.low = Arc::new(if model.tips.is_empty() { vec![] } else { lowest(solid) });
                     }
                     model.upright &= material != "Rock";
                 }
