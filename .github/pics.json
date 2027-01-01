@@ -1,0 +1,25 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind",
+  "MINDTIDE_OFF": "firm_tops"
+ },
+ "views": [
+  {
+   "name": "pile-1",
+   "route": "tests/routes/uses/pile-1.json"
+  },
+  {
+   "name": "pile-2",
+   "route": "tests/routes/uses/pile-2.json"
+  },
+  {
+   "name": "pile-3",
+   "route": "tests/routes/uses/pile-3.json"
+  }
+ ],
+ "as": "routes"
+}
