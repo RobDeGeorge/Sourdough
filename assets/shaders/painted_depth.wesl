@@ -106,6 +106,8 @@ fn vertex(raw: Vertex) -> VertexOutput {
         if eye {
             out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(raw.instance_index, middle_of(raw.instance_index, whole_body(raw.instance_index, model)));
             whole = out.visibility_range_dither == 0;
+            // Cut by the same pattern here as in the paint, which then writes no depth of its own: `known_first` in painted.rs.
+            @if(FADES_TOO) { whole = abs(out.visibility_range_dither) < 16; }
         } else {
             out.visibility_range_dither = mesh_functions::get_visibility_range_dither_level(raw.instance_index, mesh_functions::get_world_from_local(raw.instance_index)[3]);
         }
