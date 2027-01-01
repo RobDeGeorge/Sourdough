@@ -20,11 +20,11 @@ use bevy::render::render_resource::TextureFormat;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::curtain::{QUIET, Waiting};
-use super::folk::{Person, before};
+use super::folk::{GROWN_ON, Person, anew, before};
 use super::flesh::{Grows, InSocket, SkinOf};
 use super::skin::{Layers, Painted, Wish, layers_of, paint, skin_tone, strands};
 use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
-use super::someone::{HEADS, linear};
+use super::someone::{HEADS, linear, Tone};
 use super::studio::Studio;
 
 const ROOM: Vec3 = Vec3::new(0.0, -620.0, 0.0);
@@ -32,6 +32,8 @@ const LAYER: RenderLayers = RenderLayers::layer(14);
 /// Dots of the picture on the page.
 pub const LARGE: UVec2 = UVec2::new(1000, 1400);
 const FOV: f32 = 24.0;
+/// How high the picture is at the head when one looks at the face, in metres: head and hair, and hardly any collar.
+const CLOSE: f32 = 0.35;
 /// The dark behind them by lamp light, `INSIDE` in card.wesl, and an overcast day.
 const DARK: Color = Color::linear_rgb(0.0085, 0.0068, 0.0105);
 const DAY: Color = Color::linear_rgb(0.17, 0.20, 0.235);
@@ -129,29 +131,26 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
     ("back", "Hair_Back", "lying-back", "streaks", 1.7),
 ];
 
-/// The same for the heads made anew, made on them: brows, that everybody has, a short cut and a short beard. What is not here they take from `PAINTED`.
+/// The same for the heads made anew, made on `GROWN_ON`: a short cut, one to the chin and a short beard. What is not here they take from `PAINTED`.
 const OWN_HAIR: [(&str, &str, &str, &str, f32); 3] = [
-    ("brows", "Brows", "own-brows", "own-hairs", 0.8),
     ("crop", "Hair", "own-crop", "own-hairs", 1.0),
+    ("bob", "Hair", "own-bob", "own-hairs", 1.0),
     ("short", "Beard", "own-beard", "own-hairs", 1.0),
 ];
-
-/// Who of them has such hair yet. The others keep the older cuts, and a brow that is painted alone.
-const HAIR_OF_ITS_OWN: [&str; 1] = ["mara2"];
 
 /// Their locks are painted half as light as the dye, dark at the root: so much lighter are they drawn, or the hair would not be the colour chosen.
 const OWN_LIGHT: f32 = 1.55;
 
 /// Whether the hair on somebody's head was made on it: the scalp beneath is then as dark as its roots.
 pub(super) fn own_cut(who: &Person) -> bool {
-    HAIR_OF_ITS_OWN.iter().any(|h| *h == who.from) && OWN_HAIR.iter().any(|p| p.0 == who.cut)
+    anew(&who.from) && OWN_HAIR.iter().any(|p| p.0 == who.cut)
 }
 
 /// The painted hairs somebody has on their head, and whether they were made on it.
 fn grows(who: &Person) -> impl Iterator<Item = (&'static (&'static str, &'static str, &'static str, &'static str, f32), bool)> {
-    let new = HAIR_OF_ITS_OWN.iter().any(|h| *h == who.from);
+    let new = anew(&who.from);
     let has = |id: &str| id == who.cut || id == who.beard;
-    let own = OWN_HAIR.iter().filter(move |p| new && (p.0 == "brows" || has(p.0))).map(|p| (p, true));
+    let own = OWN_HAIR.iter().filter(move |p| new && has(p.0)).map(|p| (p, true));
     own.chain(PAINTED.iter().filter(move |p| has(p.0) && !(new && OWN_HAIR.iter().any(|o| o.0 == p.0))).map(|p| (p, false))).collect::<Vec<_>>().into_iter()
 }
 
@@ -184,7 +183,7 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     let hair = || Follows::Hair(who.from.clone());
     let own = format!("page/{}", before(&who.from));
     for ((_, called, file, ..), own_hair) in grows(who) {
-        let (file, follows) = if own_hair { (format!("page/{}-{file}", who.from), Follows::Own(who.from.clone())) } else { (format!("{own}-{file}"), hair()) };
+        let (file, follows) = if own_hair { (format!("page/{GROWN_ON}-{file}"), Follows::Own(who.from.clone())) } else { (format!("{own}-{file}"), hair()) };
         all.push(Piece { file, shape: 0, paint: 0, called, follows, dye: Dye::Hair, rough: None });
     }
     for (id, called) in GROWN.iter().filter(|(id, _)| *id == who.cut) {
@@ -361,13 +360,18 @@ pub(super) fn nameless(who: &Person) -> Person {
 pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     let mut who = nameless(who);
     who.from = who.head().into();
+    who.with = super::folk::drawn(&who.with).into();
+    // Made for the new heads only.
+    if who.cut == "bob" && !anew(&who.from) {
+        who.cut = "pony".into();
+    }
     let painted = |id: &str| lost && PAINTED.iter().any(|p| p.0 == id);
     if painted(&who.cut) {
         who.cut = "curls".into();
     }
     // There is no room under a hat: hair is seen as it is painted on the skin, and a ponytail hangs lower.
     if HATTED.iter().any(|h| h.0 == who.hat.is) {
-        who.cut = if who.cut.starts_with("pony") { "ponylow" } else { "shaved" }.into();
+        who.cut = if who.cut.starts_with("pony") || who.cut == "bob" { "ponylow" } else { "shaved" }.into();
     }
     if painted(&who.beard) {
         who.beard = "none".into();
@@ -570,7 +574,7 @@ fn same_shape(of: &Piece, a: &Person, b: &Person) -> bool {
             // The shirt under a waistcoat is the shirt that a moment ago was dyed.
             _ => a.top == b.top,
         },
-        _ => body && a.from == b.from && a.face == b.face,
+        _ => body && a.from == b.from && a.with == b.with && a.mix == b.mix && a.face == b.face,
     }
 }
 
@@ -703,7 +707,6 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
         Dye::Skin if coat.is_some() => Vec3::ONE,
         Dye::Skin => linear(who.skin) / Vec3::from(head.tone),
         // Over the painted brow single hairs are only a little darker than what lies between them.
-        Dye::Hair if piece.called == "Brows" => (linear(who.hair) * OWN_LIGHT).lerp(linear(who.skin) * 0.65, 0.84) / HAIR,
         Dye::Hair => linear(who.hair) / HAIR * if painted.is_some_and(|p| p.0 == "own-hairs") { OWN_LIGHT } else { 1.0 },
         Dye::Hat(made) => who.hat.dye.map_or(Vec3::ONE, |d| linear(d) / made),
         _ => Vec3::ONE,
@@ -797,9 +800,9 @@ fn look(time: Res<Time<Real>>, figure: Res<Figure>, mut bench: ResMut<Bench>, mu
     bench.near = Some(near);
     // All of them with some air around, or the face and the collar; how high the picture is grows evenly between.
     let whole = bench.high + 0.26;
-    let high = whole * (0.44_f32 / whole).powf(near);
-    let share = (whole - high) / (whole - 0.44);
-    let mid = Vec3::Y * (bench.high * 0.5 - 0.01).lerp(bench.eyes - 0.035, share);
+    let high = whole * (CLOSE / whole).powf(near);
+    let share = (whole - high) / (whole - CLOSE);
+    let mid = Vec3::Y * (bench.high * 0.5 - 0.01).lerp(bench.eyes - 0.008, share);
     let far = high * 0.5 / (FOV.to_radians() * 0.5).tan() + 0.09 * share;
     at.set_if_neq(Transform::from_translation(ROOM + mid - Vec3::Z * far + Vec3::Y * 0.03 * (1.0 - share)).looking_at(ROOM + mid, Vec3::Y));
     let ground = if figure.day { DAY } else { DARK };
@@ -879,14 +882,14 @@ mod tests {
 
     #[test]
     fn a_head_made_anew_wears_its_own_hair_and_the_older_hats() {
-        for (cut, beard, hat, many) in [("crop", "short", "no_hat", 3), ("pony", "none", "no_hat", 2), ("shaved", "none", "felt_hat", 2)] {
+        for (cut, beard, hat, many) in [("crop", "short", "no_hat", 2), ("bob", "short", "no_hat", 2), ("pony", "none", "no_hat", 1), ("shaved", "none", "felt_hat", 1)] {
             let who = Person { from: "mara2".into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
             let all = pieces(&who);
             assert_eq!(all.iter().filter(|p| matches!(p.follows, Follows::Own(_) | Follows::Hair(_))).count(), many, "{cut} {beard} {hat}");
             for piece in all {
                 assert_eq!(glb(&piece.file).0["meshes"][piece.shape]["primitives"][0]["material"], piece.paint, "{piece:?}");
             }
-            assert!(hairs_of(&who).contains(&"own-hairs"));
+            assert_eq!(hairs_of(&who).contains(&"own-hairs"), cut == "crop" || cut == "bob", "{cut}");
         }
     }
 
