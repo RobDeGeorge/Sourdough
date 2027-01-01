@@ -710,6 +710,7 @@ fn stand(
         own.gait.real = switches.on("real_walk");
         own.gait.lap = shown.lap;
         own.gait.short = !switches.on("long_steps");
+        own.gait.runs_on = switches.on("lands_running");
         // The second jump: knees up, and down again before one lands. Over a thing one puts a hand on, the legs swing past it, now on this side, now on that.
         let bump = |t: f32, up: f32, holds: f32, down: f32| smoothly(t / up) * (1.0 - smoothly((t - holds) / (down - holds)));
         let over = moves.over().filter(|_| body_moves);
