@@ -3,10 +3,13 @@
 //! moves, in 27 bones; here that is carried over to the new ones by the rules in `anatomy.rs`.
 //! The figure: `blender/people/bones/export.py`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use bevy::camera::visibility::VisibilityRange;
 use bevy::gltf::GltfAssetLabel;
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
+use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::anatomy::{self, Arm, Reach};
 use super::body::{Figure, Piece};
@@ -462,6 +465,9 @@ impl Bare {
                 let on = own.unwrap_or(self.frame.same[HEAD]) as u16;
                 index.iter_mut().enumerate().for_each(|(n, i)| *i = [grows.get(n).copied().unwrap_or(on), 0, 0, 0]);
             }
+            if which < 2 {
+                in_its_shade(&mut piece.mesh, self.frame.lashes.iter().map(|l| l.at));
+            }
             // Whoever's lashes were set by hand has them just before the lid, and they go with all that moves its edge.
             if piece.fine && which == 2 && !self.frame.lashes.is_empty() && (self.frame.lashes.len()..2 * UPPER).contains(&piece.mesh.count_vertices()) {
                 let upper = self.frame.lashes.len();
@@ -483,6 +489,29 @@ impl Bare {
         }
         all
     }
+}
+
+/// Whether brow and lids shade the eyes. The switch `lid_shade` says so, at the start.
+pub static LID_SHADE: AtomicBool = AtomicBool::new(true);
+
+/// Gives an eyeball the shade of its own lid. `lashes`: the strip of both eyes' upper ones, as every head has it.
+pub fn in_its_shade(ball: &mut Mesh, lashes: impl Iterator<Item = Vec3>) {
+    let Some(at) = middle(ball).filter(|_| LID_SHADE.load(Ordering::Relaxed)) else { return };
+    let edge: Vec<Vec3> = lashes.take(UPPER).step_by(ROW).filter(|l| l.x * at.x > 0.0).collect();
+    if let Some(shade) = ball.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).map(|all| all.iter().map(|p| under_lid(Vec3::from(*p), &edge)).collect::<Vec<_>>()) {
+        ball.insert_attribute(Mesh::ATTRIBUTE_COLOR, shade);
+    }
+}
+
+/// What is left of the light on an eyeball at `at`, in red, green and blue. `edge`: where the lashes of the upper lid stand. Brow and lid keep
+/// the sky off: most right beneath the lid, nothing 7 mm further down. What gets in has touched skin, and so is a little red.
+fn under_lid(at: Vec3, edge: &[Vec3]) -> [f32; 4] {
+    let Some(lid) = edge.iter().min_by(|a, b| (a.x - at.x).abs().total_cmp(&(b.x - at.x).abs())) else { return [1.0; 4] };
+    // Beside the corners there is only lid.
+    let down = (lid.y - at.y) - (lid.x - at.x).abs();
+    let open = (down / 0.007).clamp(0.0, 1.0);
+    let light = 0.30 + 0.70 * open * open * (3.0 - 2.0 * open);
+    [light, light.powf(1.10), light.powf(1.16), 1.0]
 }
 
 /// Lashes one by one, thin and running out to nothing. The head has them as one closed strip: over a shut eye that was a black bar,
@@ -600,6 +629,8 @@ struct Coming {
     parts: Parts,
     pictures: Vec<Handle<Image>>,
     useless: bool,
+    /// All there but the shade in its hollows: the skin of each shape, near to far.
+    work: Option<(Bare, Task<Vec<Mesh>>)>,
 }
 
 type Shelves<'w> = (Res<'w, AssetServer>, Res<'w, Assets<Mesh>>, Res<'w, Assets<StandardMaterial>>, ResMut<'w, Assets<Image>>);
@@ -664,6 +695,14 @@ fn begin(coming: &mut Coming, whose: usize, anew: bool, assets: &AssetServer) {
 fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, meshes, paints, images): &mut Shelves) -> Option<Bare> {
     if coming.useless && coming.whose == Some(whose) {
         return None;
+    }
+    if coming.whose == Some(whose) && let Some((_, work)) = &mut coming.work {
+        let shaded = check_ready(work)?;
+        let (mut bare, _) = coming.work.take()?;
+        for (shape, skin) in std::iter::once(&mut bare.pieces).chain(bare.far.iter_mut().map(|(_, shape)| shape)).zip(shaded) {
+            shape[1].mesh = skin;
+        }
+        return Some(bare);
     }
     let (file, said, _) = whom(whose, anew);
     let lighter = lighter(said);
@@ -743,7 +782,24 @@ fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, m
     let mut soft = pieces[PIECES + 1].clone();
     (soft.paint.alpha_mode, soft.paint.depth_bias) = (AlphaMode::Blend, 1000.0);
     pieces.push(soft);
-    Some(Bare { whose, unpainted, folds, frame, pieces, far })
+    let bare = Bare { whose, unpainted, folds, frame, pieces, far };
+    if !super::hollows::ON.load(Ordering::Relaxed) {
+        return Some(bare);
+    }
+    // Chin, nose and the brim of the hat keep the sky off a face, and the collar off a neck. That takes a third of a second, so it is done beside the pictures.
+    let shapes: Vec<[Mesh; 2]> = std::iter::once(&bare.pieces).chain(bare.far.iter().map(|(_, shape)| shape)).map(|shape| [shape[1].mesh.clone(), shape[0].mesh.clone()]).collect();
+    let work = AsyncComputeTaskPool::get().spawn(async move {
+        let begun = std::time::Instant::now();
+        let shaded = shapes.into_iter().enumerate().map(|(far, [mut skin, suit])| {
+            super::hollows::shade(&mut skin, std::iter::once(&suit), super::hollows::SIDES / if far == 0 { 1 } else { 2 });
+            skin
+        });
+        let shaded = shaded.collect();
+        info!("the hollows of {file}: {:.0} ms, beside the pictures", begun.elapsed().as_secs_f32() * 1000.0);
+        shaded
+    });
+    coming.work = Some((bare, work));
+    None
 }
 
 #[cfg(test)]
@@ -799,6 +855,23 @@ pub mod tests {
         for lash in mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).unwrap().chunks_exact(9) {
             assert!(lash[8][1] < lash[0][1] && Vec3::from(lash[0]).distance(Vec3::from(lash[8])) < 0.006, "lower ones go down, and are short");
         }
+    }
+
+    /// Right beneath the upper lid an eye is dark, by the lower one it is not, and from one to the other nothing jumps.
+    #[test]
+    fn an_eye_lies_in_the_shade_of_its_lid() {
+        for whose in 0..3 {
+            let frame = Frame::new(whom(whose, true).1, &like()).unwrap();
+            let sees = frame.sees.unwrap();
+            for (side, eye) in sees.iter().enumerate() {
+                let edge: Vec<Vec3> = frame.lashes.iter().step_by(ROW).map(|l| l.at).filter(|at| (at.x > 0.0) == (side == 1)).collect();
+                assert_eq!(edge.len(), UPPER / ROW / 2);
+                let lid = edge.iter().min_by(|a, b| (a.x - eye.x).abs().total_cmp(&(b.x - eye.x).abs())).unwrap().y;
+                let down: Vec<f32> = (0..=40).map(|mm| under_lid(Vec3::new(eye.x, lid - mm as f32 * 0.00025, eye.z), &edge)[0]).collect();
+                assert!(down[0] < 0.40 && down[40] > 0.95 && down.windows(2).all(|w| w[1] >= w[0] && w[1] - w[0] < 0.06), "{}: {down:?}", WHOSE[whose].0);
+            }
+        }
+        assert_eq!(under_lid(Vec3::ZERO, &[]), [1.0; 4]);
     }
 
     #[test]
