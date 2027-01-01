@@ -279,7 +279,7 @@ struct Standing {
     lifts: f32,
     /// Not to be held for so long: it is setting itself right.
     free: f32,
-    /// Heel and ball: heard since the foot was last in the air, and how long ago that was.
+    /// Heel and ball: heard since the foot was last in the air, and for how long it is there now.
     heard: [bool; 2],
     lately: f32,
     /// Where it was drawn last.
@@ -549,19 +549,21 @@ impl Lives {
         }
         let hard = (0.22 + 0.075 * m.vel.with_y(0.0).length()).min(0.9);
         for (leg, foot) in self.feet.iter_mut().enumerate() {
-            foot.lately += m.dt;
             let Some(at) = foot.held else {
-                if foot.lately > 0.12 {
+                // Let go of for a picture or two is no step.
+                foot.lately += m.dt;
+                if foot.lately > 0.09 {
                     foot.heard = [false; 2];
                 }
                 continue;
             };
+            foot.lately = 0.0;
             for (part, down) in [heel[leg], foot.was.y - self.base - foot.ground < BEARS.0].into_iter().enumerate() {
                 if down && !foot.heard[part] {
                     let second = foot.heard[1 - part];
                     self.touched[leg][part] = Some(hard * if second { 0.55 } else { 1.0 });
                     if !second {
-                        (self.trod, foot.lately) = (Some((leg, at)), 0.0);
+                        self.trod = Some((leg, at));
                     }
                     foot.heard[part] = true;
                 }
