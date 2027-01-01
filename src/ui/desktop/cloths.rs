@@ -21,6 +21,8 @@ const CLOTHS: &[(&str, &str, f32)] = &[
     ("Bottom_Work_Under", "work_trousers", 1.307),
     ("Bottom_Work_Tucked", "work_trousers", 1.307),
     ("Bottom_Work_Cuffs", "work_trousers", 1.307),
+    ("Bottom_Oilskin", "oilskin_trousers", 1.247),
+    ("Bottom_Oilskin_Under", "oilskin_trousers", 1.247),
 ];
 
 pub(super) fn cloth_of(piece: &str) -> Option<(&'static str, f32)> {
