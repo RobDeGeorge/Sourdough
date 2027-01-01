@@ -20,18 +20,22 @@ use bevy::render::render_resource::TextureFormat;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::curtain::{QUIET, Waiting};
-use super::folk::Person;
-use super::flesh::{InSocket, SkinOf};
-use super::skin::{LAYERS, Layers, Painted, Wish, paint, skin_tone, strands};
+use super::folk::{GROWN_ON, Person, anew, before};
+use super::flesh::{Grows, InSocket, SkinOf};
+use super::skin::{Layers, Painted, Wish, layers_of, paint, skin_tone, strands};
 use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
-use super::someone::{HEADS, linear};
+use super::someone::{HEADS, linear, Tone};
 use super::studio::Studio;
 
 const ROOM: Vec3 = Vec3::new(0.0, -620.0, 0.0);
 const LAYER: RenderLayers = RenderLayers::layer(14);
+/// Only the sun of that room sees this: what throws a shadow for something finer.
+const SHADE: usize = 15;
 /// Dots of the picture on the page.
 pub const LARGE: UVec2 = UVec2::new(1000, 1400);
 const FOV: f32 = 24.0;
+/// How high the picture is at the head when one looks at the face, in metres: head and hair, and hardly any collar.
+const CLOSE: f32 = 0.35;
 /// The dark behind them by lamp light, `INSIDE` in card.wesl, and an overcast day.
 const DARK: Color = Color::linear_rgb(0.0085, 0.0068, 0.0105);
 const DAY: Color = Color::linear_rgb(0.17, 0.20, 0.235);
@@ -129,9 +133,46 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
     ("back", "Hair_Back", "lying-back", "streaks", 1.7),
 ];
 
+/// The same for the heads made anew, made on `GROWN_ON`: their cuts and beards, by claude-5. What is not here they take from `PAINTED`.
+const OWN_HAIR: [(&str, &str, &str, &str, f32); 9] = [
+    ("crop", "Hair", "own-crop-strands", "own-strands", 1.0),
+    ("bob", "Hair", "own-bob-strands", "own-strands", 1.0),
+    ("pony", "Hair", "own-pony", "own-hairs", 1.0),
+    ("swept", "Hair", "own-swept", "own-hairs", 1.0),
+    ("curls", "Hair", "own-curls", "own-curls", 1.0),
+    ("short", "Beard", "own-beard", "own-hairs", 1.0),
+    ("full", "Beard", "own-full", "own-hairs", 1.0),
+];
+
+/// Their locks are painted half as light as the dye, dark at the root: so much lighter are they drawn, or the hair would not be the colour chosen.
+const OWN_LIGHT: f32 = 1.55;
+
+/// Whether the hair on somebody's head was made on it: the scalp beneath is then as dark as its roots.
+pub(super) fn own_cut(who: &Person) -> bool {
+    anew(&who.from) && OWN_HAIR.iter().any(|p| p.0 == who.cut)
+}
+
+/// The painted hairs somebody has on their head, and whether they were made on it.
+fn grows(who: &Person) -> impl Iterator<Item = (&'static (&'static str, &'static str, &'static str, &'static str, f32), bool)> {
+    let new = anew(&who.from);
+    let has = |id: &str| id == who.cut || id == who.beard;
+    let own = OWN_HAIR.iter().filter(move |p| new && has(p.0)).map(|p| (p, true));
+    own.chain(PAINTED.iter().filter(move |p| has(p.0) && !(new && OWN_HAIR.iter().any(|o| o.0 == p.0))).map(|p| (p, false))).collect::<Vec<_>>().into_iter()
+}
+
 /// The picture of its hairs, if a piece has one, and how much more of them.
 pub(super) fn painted_hairs(file: &str) -> Option<(&'static str, f32)> {
-    PAINTED.iter().find(|p| file.strip_suffix(p.2).is_some_and(|own| own.ends_with('-'))).map(|p| (p.3, p.4))
+    let is = |name: &str| file.strip_suffix(name).is_some_and(|own| own.ends_with('-'));
+    let strips = || OWN_HAIR.iter().find(|p| p.2.strip_suffix(STRANDS).is_some_and(is)).map(|p| ("own-locks", p.4));
+    PAINTED.iter().chain(&OWN_HAIR).find(|p| is(p.2)).map(|p| (p.3, p.4)).or_else(strips)
+}
+/// Single strands are for the page alone, which has four samples to a dot. In the world a dot is wider than ten hairs, and they
+/// stood there like cords: there the same cut is strips with strands pictured on them, in a file without this ending.
+const STRANDS: &str = "-strands";
+
+/// What is worn in the world instead of `file`.
+pub(super) fn in_the_world(file: String) -> String {
+    file.strip_suffix(STRANDS).map(str::to_owned).unwrap_or(file)
 }
 const GROWN: [(&str, &str); 2] = [("curls", "Hair_Curls"), ("swept", "Hair_Swept")];
 
@@ -156,17 +197,16 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
         head(3, 2, "Lashes", skin(), Dye::None),
     ];
     let hair = || Follows::Hair(who.from.clone());
-    for (_, called, file, ..) in PAINTED.iter().filter(|p| p.0 == who.cut || p.0 == who.beard) {
-        all.push(Piece { file: format!("{own}-{file}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hair, rough: None });
+    let own = format!("page/{}", before(&who.from));
+    for ((_, called, file, ..), own_hair) in grows(who) {
+        let (file, follows) = if own_hair { (format!("page/{GROWN_ON}-{file}"), Follows::Own(who.from.clone())) } else { (format!("{own}-{file}"), hair()) };
+        all.push(Piece { file, shape: 0, paint: 0, called, follows, dye: Dye::Hair, rough: None });
     }
-    for (id, called) in GROWN.iter().filter(|(id, _)| *id == who.cut) {
+    for (id, called) in GROWN.iter().filter(|(id, _)| *id == who.cut && !own_cut(who)) {
         all.push(Piece { file: format!("{own}-{id}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hair, rough: None });
     }
     for (_, called, file, made, rough) in HATTED.iter().filter(|h| h.0 == who.hat.is) {
         all.push(Piece { file: format!("{own}-{file}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hat(*made), rough: Some(*rough) });
-    }
-    if who.cut == "cap" {
-        all.push(Piece { file: "mara".into(), shape: 0, paint: 0, called: "", follows: hair(), dye: Dye::None, rough: None });
     }
     let mut wear = |shape, paint, called, dye, rough| all.push(Piece { file: WARDROBE.into(), shape, paint, called, follows: Follows::Dress, dye, rough: Some(rough) });
     let boots = who.feet.is == "sea_boots";
@@ -229,7 +269,7 @@ enum Slot {
 }
 
 enum Coat {
-    Comes([Handle<Image>; 7]),
+    Comes(Vec<Handle<Image>>),
     Ready(Arc<Layers>),
     /// Then it stays as it is painted in the file of the head.
     Lost,
@@ -247,6 +287,8 @@ struct Worn {
     entity: Entity,
     shape: Handle<Mesh>,
     paint: Handle<StandardMaterial>,
+    /// Single strands: the few of them that throw their shadow.
+    shade: Option<Handle<Mesh>>,
 }
 
 pub(super) struct Shaped {
@@ -270,6 +312,8 @@ pub struct Bench {
     strands: HashMap<&'static str, (Handle<Image>, Locks)>,
     /// Where the skin of a head shines and where not.
     shine: HashMap<String, Handle<Image>>,
+    /// The heads looked at last, the newest at the end: only their skins are kept, each is some thirty megabytes.
+    lately: Vec<String>,
     /// What skin and eyes look like now: the skin, its relief, the eyes.
     coat: Option<(Wish, [Handle<Image>; 3])>,
     work: Option<Task<Option<Shaped>>>,
@@ -311,8 +355,12 @@ pub struct FigurePlugin;
 
 impl Plugin for FigurePlugin {
     fn build(&self, app: &mut App) {
-        app.init_asset::<KitFile>().init_asset_loader::<KitLoader>().init_resource::<Bench>().add_systems(Startup, setup).add_systems(Update, (open_room, fetch, shape, look).chain().in_set(super::studio::Sitting));
+        app.init_asset::<KitFile>().init_asset_loader::<KitLoader>().init_resource::<Bench>().add_systems(Startup, setup).add_systems(Update, (heads, open_room, fetch, shape, look).chain().in_set(super::studio::Sitting));
     }
+}
+
+fn heads(switches: Res<crate::switches::Switches>) {
+    super::folk::real(&switches);
 }
 
 pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
@@ -328,13 +376,22 @@ pub(super) fn nameless(who: &Person) -> Person {
 /// Without the pictures of hairs loose locks and beards would never come, and whoever chose them neither: they get the cut before it, and no beard.
 pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     let mut who = nameless(who);
+    who.from = who.head().into();
+    who.with = super::folk::drawn(&who.with).into();
+    // Made for the new heads only.
+    if who.cut == "bob" && !anew(&who.from) {
+        who.cut = "pony".into();
+    }
     let painted = |id: &str| lost && PAINTED.iter().any(|p| p.0 == id);
+    if lost && own_cut(&who) {
+        who.cut = "shaved".into();
+    }
     if painted(&who.cut) {
-        who.cut = "curls".into();
+        who.cut = if anew(&who.from) { "shaved" } else { "curls" }.into();
     }
     // There is no room under a hat: hair is seen as it is painted on the skin, and a ponytail hangs lower.
     if HATTED.iter().any(|h| h.0 == who.hat.is) {
-        who.cut = if who.cut == "pony" { "ponylow" } else { "shaved" }.into();
+        who.cut = if who.cut.starts_with("pony") || who.cut == "bob" { "ponylow" } else { "shaved" }.into();
     }
     if painted(&who.beard) {
         who.beard = "none".into();
@@ -358,7 +415,7 @@ fn open_room(
         // What was read stays from the page to the portrait, and goes with the room.
         let kept = std::mem::take(&mut *bench);
         let Some(large) = wanted else { return };
-        *bench = Bench { kit: kept.kit.or_else(|| Some(assets.load("things/people/kit.folk"))), slots: kept.slots, layers: kept.layers, shine: kept.shine, strands: kept.strands, large: wanted, eyes: 1.604, high: 1.72, ..default() };
+        *bench = Bench { kit: kept.kit.or_else(|| Some(assets.load("things/people/kit.folk"))), slots: kept.slots, layers: kept.layers, shine: kept.shine, lately: kept.lately, strands: kept.strands, large: wanted, eyes: 1.604, high: 1.72, ..default() };
         commands.spawn((
             Room,
             Eye,
@@ -397,9 +454,9 @@ fn open_room(
 fn light(commands: &mut Commands, day: bool) {
     let lamps: &[(Vec3, [f32; 3], f32, f32)] = if day {
         &[
-            (Vec3::new(1.9, 2.9, -1.5), [1.0, 0.95, 0.87], 300_000.0, 0.30),
-            (Vec3::new(-1.6, 2.0, -1.7), [0.84, 0.92, 1.0], 84_000.0, 0.50),
-            (Vec3::new(0.2, 0.8, -2.4), [0.94, 0.96, 1.0], 62_000.0, 0.50),
+            (Vec3::new(1.9, 2.9, -1.5), [1.0, 0.95, 0.87], 480_000.0, 0.30),
+            (Vec3::new(-1.6, 2.0, -1.7), [0.84, 0.92, 1.0], 150_000.0, 0.50),
+            (Vec3::new(0.2, 0.8, -2.4), [0.94, 0.96, 1.0], 125_000.0, 0.50),
             (Vec3::new(-0.6, 2.4, 1.6), [0.85, 0.92, 1.0], 80_000.0, 0.30),
         ]
     } else {
@@ -418,7 +475,7 @@ fn light(commands: &mut Commands, day: bool) {
         if i == 0 {
             let to = Transform::from_translation(ROOM + *at).looking_at(ROOM + Vec3::Y * 1.0, Vec3::Y);
             let sun = SpotLight { color: Color::linear_rgb(color[0], color[1], color[2]), intensity: *much, range: 7.0, radius: *size * 0.3, outer_angle: 0.62, inner_angle: 0.55, shadow_maps_enabled: true, shadow_depth_bias: 0.006, shadow_normal_bias: 1.2, ..default() };
-            commands.spawn((Room, Lamp, LAYER, sun, to));
+            commands.spawn((Room, Lamp, LAYER.with(SHADE), sun, to));
             continue;
         }
         commands.spawn((Room, Lamp, LAYER, PointLight { color: Color::linear_rgb(color[0], color[1], color[2]), intensity: *much, range: 7.0, radius: *size, shadow_maps_enabled: false, ..default() }, Transform::from_translation(ROOM + *at)));
@@ -435,22 +492,36 @@ pub(super) fn shines(assets: &AssetServer, from: &str) -> Handle<Image> {
     assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(format!("things/people/skin/{from}-s.png"))
 }
 
+/// Three, so that going back and forth between two faces and a third reads nothing again.
+fn lately(heads: &mut Vec<String>, now: &str) {
+    heads.retain(|h| h != now);
+    heads.push(now.into());
+    heads.drain(..heads.len().saturating_sub(3));
+}
+
 /// Reads the pieces that are asked for and ties them to the body.
 fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>>, kits: Res<Assets<KitFile>>, mut images: ResMut<Assets<Image>>, mut bench: ResMut<Bench>) {
-    let Some(who) = figure.sits.as_ref().or(figure.portrait.as_ref()) else { return };
     let bench = &mut *bench;
-    let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| Coat::Comes(LAYERS.map(|l| numbers(&assets, format!("things/people/skin/{}-{l}.png", who.from)))));
+    let Some(who) = figure.sits.as_ref().or(figure.portrait.as_ref()).map(|who| dressed(who, bench.lost_hairs())) else { return };
+    let who = &who;
+    if bench.lately.last() != Some(&who.from) {
+        lately(&mut bench.lately, &who.from);
+        let Bench { lately, layers, shine, .. } = &mut *bench;
+        layers.retain(|head, _| lately.contains(head));
+        shine.retain(|head, _| lately.contains(head));
+    }
+    let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| Coat::Comes(layers_of(&who.from).map(|l| numbers(&assets, format!("things/people/skin/{}-{l}.png", who.from))).collect()));
     let shine = bench.shine.entry(who.from.clone()).or_insert_with(|| shines(&assets, &who.from));
     if let Coat::Comes(all) = coat {
         if all.iter().chain([&*shine]).any(|h| assets.load_state(h).is_failed()) {
             warn!("the skin of {} cannot be read: it stays as it was painted", who.from);
             *coat = Coat::Lost;
         } else if all.iter().chain([&*shine]).all(|h| images.contains(h)) {
-            let read = Layers::read(all.each_ref().map(|h| images.get(h).expect("just seen")));
+            let read = Layers::read(&all.iter().filter_map(|h| images.get(h)).collect::<Vec<_>>());
             *coat = read.map_or(Coat::Lost, |l| Coat::Ready(Arc::new(l)));
         }
     }
-    for name in ["strands", "streaks"] {
+    for name in ["strands", "streaks", "own-hairs", "own-curls", "own-locks", "own-strands"] {
         let (file, card) = bench.strands.entry(name).or_insert_with(|| (numbers(&assets, format!("things/people/page/{name}.png")), Locks::Come));
         if matches!(card, Locks::Come) {
             if let Some(read) = images.get(&*file) {
@@ -463,6 +534,7 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
             }
         }
     }
+    // Asked again, for a picture of hairs may just have been lost. Whoever is dressed already stays as they are.
     let who = &dressed(who, bench.lost_hairs());
     let kit = bench.kit.as_ref().and_then(|k| kits.get(k)).map(|k| k.0.clone());
     for piece in pieces(who) {
@@ -493,7 +565,66 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
     }
 }
 
+/// One in five of the strands as ribbons: as they lie on the head, half a millimetre wide, that is plenty for a shadow.
+fn shade_of(strands: &Mesh) -> Option<Mesh> {
+    let Some(VertexAttributeValues::Float32x2(says)) = strands.attribute(Mesh::ATTRIBUTE_UV_0) else { return None };
+    let flat: Vec<u32> = strands.indices()?.iter().map(|i| i as u32).collect();
+    let few = flat.as_chunks::<3>().0.iter().filter(|t| (says[t[0] as usize][1] * 97.0).fract() < 0.2).flatten().copied().collect();
+    let mut mesh = strands.clone();
+    mesh.insert_indices(Indices::U32(few));
+    Some(mesh)
+}
+
+/// Single strands come as points along each, all of one strand in a row with a number of its own (tufts6.py). For the card each
+/// becomes a ribbon, which `page_skin.wesl` turns toward the eye; until then it lies on the head, as wide as its `LIES`.
+fn unfolded(lines: &Mesh) -> Option<Mesh> {
+    const LIES: f32 = 0.0003;
+    let threes = |name| match lines.attribute(name) {
+        Some(VertexAttributeValues::Float32x3(all)) => Some(all),
+        _ => None,
+    };
+    let (points, normals) = (threes(Mesh::ATTRIBUTE_POSITION)?, threes(Mesh::ATTRIBUTE_NORMAL)?);
+    let Some(VertexAttributeValues::Float32x2(says)) = lines.attribute(Mesh::ATTRIBUTE_UV_0) else { return None };
+    // Eight bits are few for what is dark: they hold the root of the colour.
+    let colors: Vec<[f32; 4]> = match lines.attribute(Mesh::ATTRIBUTE_COLOR)? {
+        VertexAttributeValues::Unorm8x4(c) => c.iter().map(|c| c.map(|v| (v as f32 / 255.0).powi(2))).collect(),
+        VertexAttributeValues::Float32x4(c) => c.iter().map(|c| c.map(|v| v * v)).collect(),
+        _ => return None,
+    };
+    let many = points.len() * 2;
+    let (mut at, mut up, mut uv, mut paint, mut ways, mut flat) = (Vec::with_capacity(many), Vec::with_capacity(many), Vec::with_capacity(many), Vec::with_capacity(many), Vec::with_capacity(many), Vec::with_capacity(many * 3));
+    for i in 0..points.len() {
+        let same = |j: usize| j < points.len() && says[j][1] == says[i][1];
+        let (from, to) = (if i > 0 && same(i - 1) { i - 1 } else { i }, if same(i + 1) { i + 1 } else { i });
+        let way = (Vec3::from(points[to]) - Vec3::from(points[from])).normalize_or(Vec3::NEG_Y);
+        let n = Vec3::from(normals[i]);
+        let n = (n - way * n.dot(way)).normalize_or(way.any_orthonormal_vector());
+        for side in [-1.0, 1.0] {
+            at.push((Vec3::from(points[i]) + n.cross(way) * (LIES * side)).to_array());
+            up.push(n.to_array());
+            uv.push(says[i]);
+            paint.push(colors[i]);
+            ways.push(way.extend(side).to_array());
+        }
+        if to > i {
+            let a = i as u32 * 2;
+            flat.extend([a, a + 1, a + 3, a, a + 3, a + 2]);
+        }
+    }
+    let mut mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, lines.asset_usage);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, at);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, up);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, paint);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, ways);
+    mesh.insert_indices(Indices::U32(flat));
+    Some(mesh)
+}
+
 pub(super) fn tied(kit: &Kit, mut mesh: Mesh, follows: Follows) -> Option<(Part, Mesh)> {
+    if mesh.primitive_topology() == bevy::mesh::PrimitiveTopology::PointList {
+        mesh = unfolded(&mesh)?;
+    }
     let threes = |name| match mesh.attribute(name) {
         Some(VertexAttributeValues::Float32x3(all)) => Some(all.iter().map(|v| Vec3::from(*v)).collect::<Vec<_>>()),
         _ => None,
@@ -535,7 +666,7 @@ fn same_shape(of: &Piece, a: &Person, b: &Person) -> bool {
             // The shirt under a waistcoat is the shirt that a moment ago was dyed.
             _ => a.top == b.top,
         },
-        _ => body && a.from == b.from && a.face == b.face,
+        _ => body && a.from == b.from && a.with == b.with && a.mix == b.mix && a.face == b.face,
     }
 }
 
@@ -612,7 +743,7 @@ fn shape(
                 _ => return,
             }
         }
-        if PAINTED.iter().any(|p| (p.0 == who.cut || p.0 == who.beard) && !matches!(bench.strands.get(p.3), Some((_, Locks::Ready(_))))) {
+        if hairs_of(&who).iter().any(|name| !matches!(bench.strands.get(name), Some((_, Locks::Ready(_))))) {
             return;
         }
         let layers = match bench.layers.get(&who.from) {
@@ -667,7 +798,8 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
     let times = match piece.dye {
         Dye::Skin if coat.is_some() => Vec3::ONE,
         Dye::Skin => linear(who.skin) / Vec3::from(head.tone),
-        Dye::Hair => linear(who.hair) / HAIR,
+        // Over the painted brow single hairs are only a little darker than what lies between them.
+        Dye::Hair => linear(who.hair) / HAIR * if painted.is_some_and(|p| p.0.starts_with("own")) { OWN_LIGHT } else { 1.0 },
         Dye::Hat(made) => who.hat.dye.map_or(Vec3::ONE, |d| linear(d) / made),
         _ => Vec3::ONE,
     };
@@ -680,7 +812,18 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
 
 /// Which pictures of hairs somebody needs.
 pub(super) fn hairs_of(who: &Person) -> Vec<&'static str> {
-    PAINTED.iter().filter(|p| p.0 == who.cut || p.0 == who.beard).map(|p| p.3).collect()
+    let mut all: Vec<_> = grows(who).map(|(p, _)| p.3).collect();
+    all.dedup();
+    all
+}
+
+/// The strip of lashes as single ones. On the page `thick`er than in the world: thinner than a dot of the picture they are only dark specks.
+pub(super) fn one_by_one(strip: &mut Mesh, thick: f32) {
+    let Some(points) = strip.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) else { return };
+    let points: Vec<Vec3> = points.iter().map(|p| Vec3::from(*p)).collect();
+    if points.len() % 6 == 0 {
+        *strip = crate::world::bones::apart(&points, points.len().min(crate::world::bones::UPPER), thick, strip.asset_usage).0;
+    }
 }
 
 fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shaped, meshes: &mut Assets<Mesh>, paints: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
@@ -697,7 +840,10 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
         }
         stays
     });
-    for (piece, mesh) in done.pieces {
+    for (piece, mut mesh) in done.pieces {
+        if piece.called == "Lashes" && let Some(mesh) = &mut mesh {
+            one_by_one(mesh, 1.3);
+        }
         let key = key(&piece);
         let Some(Slot::Ready(_, made)) = bench.slots.get(&key) else { continue };
         let Some(mut paint) = paints.get(made).cloned() else { continue };
@@ -708,20 +854,30 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
         colour(&piece, &done.who, &mut paint, coat, bench.shine.get(&done.who.from), hairs);
         if let Some(worn) = bench.worn.get(&key) {
             if let Some(mesh) = mesh {
+                if let Some((shade, few)) = worn.shade.as_ref().zip(shade_of(&mesh)) {
+                    _ = meshes.insert(shade.id(), few);
+                }
                 _ = meshes.insert(worn.shape.id(), mesh);
             }
             if paints.get(&worn.paint).is_some_and(|was| was.base_color != paint.base_color || was.base_color_texture != paint.base_color_texture || was.normal_map_texture != paint.normal_map_texture) {
                 _ = paints.insert(worn.paint.id(), paint);
             }
         } else if let Some(mesh) = mesh {
+            let single = painted_hairs(&piece.file).is_some_and(|(name, _)| name == "own-strands");
+            let shade = if single { shade_of(&mesh).map(|few| meshes.add(few)) } else { None };
             let (shape, paint) = (meshes.add(mesh), paints.add(paint));
             let entity = commands.spawn((ChildOf(sitter), LAYER, NoFrustumCulling, Mesh3d(shape.clone()), Transform::default())).id();
             match piece.dye {
                 Dye::Skin => commands.entity(entity).insert(SkinOf(paint.clone())),
                 Dye::Eye => commands.entity(entity).insert((SkinOf(paint.clone()), InSocket)),
+                Dye::Hair if let Some((name, _)) = painted_hairs(&piece.file) => commands.entity(entity).insert((SkinOf(paint.clone()), Grows(name.starts_with("own"), f32::from(name == "own-strands")))),
                 _ => commands.entity(entity).insert(MeshMaterial3d(paint.clone())),
             };
-            bench.worn.insert(key, Worn { entity, shape, paint });
+            if let Some(few) = &shade {
+                commands.entity(entity).insert(bevy::light::NotShadowCaster);
+                commands.spawn((ChildOf(entity), RenderLayers::layer(SHADE), NoFrustumCulling, Mesh3d(few.clone()), MeshMaterial3d(paint.clone()), Transform::default()));
+            }
+            bench.worn.insert(key, Worn { entity, shape, paint, shade });
         }
     }
 }
@@ -745,9 +901,9 @@ fn look(time: Res<Time<Real>>, figure: Res<Figure>, mut bench: ResMut<Bench>, mu
     bench.near = Some(near);
     // All of them with some air around, or the face and the collar; how high the picture is grows evenly between.
     let whole = bench.high + 0.26;
-    let high = whole * (0.44_f32 / whole).powf(near);
-    let share = (whole - high) / (whole - 0.44);
-    let mid = Vec3::Y * (bench.high * 0.5 - 0.01).lerp(bench.eyes - 0.035, share);
+    let high = whole * (CLOSE / whole).powf(near);
+    let share = (whole - high) / (whole - CLOSE);
+    let mid = Vec3::Y * (bench.high * 0.5 - 0.01).lerp(bench.eyes - 0.008, share);
     let far = high * 0.5 / (FOV.to_radians() * 0.5).tan() + 0.09 * share;
     at.set_if_neq(Transform::from_translation(ROOM + mid - Vec3::Z * far + Vec3::Y * 0.03 * (1.0 - share)).looking_at(ROOM + mid, Vec3::Y));
     let ground = if figure.day { DAY } else { DARK };
@@ -782,13 +938,36 @@ mod tests {
     }
 
     #[test]
+    fn only_the_last_three_heads_are_kept() {
+        let mut heads = vec![];
+        for now in ["a", "b", "a", "c", "b", "d"] {
+            lately(&mut heads, now);
+        }
+        assert_eq!(heads, ["c", "b", "d"]);
+    }
+
+    #[test]
     fn loose_curls_without_their_picture_are_the_older_ones() {
         let who = Person { cut: "loose".into(), ..Person::anybody(5) };
-        assert_eq!((dressed(&who, true).cut, dressed(&who, false).cut), ("curls".to_string(), "loose".to_string()));
+        let older = Person { from: "mara".into(), ..who.clone() };
+        assert_eq!(dressed(&who, false).cut, "loose");
+        // Every cut of the new heads needs a picture.
+        for who in [&who, &older] {
+            let lost = dressed(who, true);
+            assert_eq!(lost.cut, if anew(&lost.from) { "shaved" } else { "curls" });
+        }
         let who = Person { cut: "swept".into(), beard: "short".into(), ..who };
-        assert_eq!((dressed(&who, true).cut, dressed(&who, true).beard, dressed(&who, false).beard), ("swept".to_string(), "short".to_string(), "short".to_string()));
+        let lost = dressed(&who, true);
+        assert_eq!((lost.cut.as_str(), lost.beard.as_str(), dressed(&who, false).beard.as_str()), (if anew(&lost.from) { "shaved" } else { "swept" }, "short", "short"));
         assert_eq!(painted_hairs("page/mara-lying-crop"), Some(("streaks", 1.7)));
         assert_eq!(painted_hairs("page/mara-long"), None);
+        // Strands on the page, strips in the world.
+        for cut in ["crop", "bob"] {
+            let page = format!("page/mara2-own-{cut}-strands");
+            assert_eq!(painted_hairs(&page), Some(("own-strands", 1.0)));
+            assert_eq!(painted_hairs(&in_the_world(page)), Some(("own-locks", 1.0)));
+        }
+        assert_eq!(in_the_world("page/mara2-own-pony".into()), "page/mara2-own-pony");
     }
 
     #[test]
@@ -811,6 +990,31 @@ mod tests {
                 assert_eq!(said["meshes"][piece.shape]["primitives"][0]["material"], piece.paint, "{piece:?}");
                 assert!(piece.called.is_empty() || said["nodes"].as_array().unwrap().iter().any(|n| n["name"] == piece.called && n["mesh"] == piece.shape), "{piece:?}");
             }
+        }
+    }
+
+    /// Files are fetched for one who is dressed already: were they other ones than are put on, the page would wait for ever.
+    #[test]
+    fn whoever_is_dressed_already_stays_so() {
+        for (cut, beard, hat) in HAIR.iter().flat_map(|c| BEARDS.iter().flat_map(move |b| HATS.iter().map(move |h| (c.id, b.id, h.id)))) {
+            for (from, lost) in [("mara", false), ("mara", true), ("mara2", false), ("fisher", false), ("fisher2", false)] {
+                let once = dressed(&Person { from: from.into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() }, lost);
+                assert_eq!(dressed(&once, lost), once, "{from} {cut} {beard} {hat}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_head_made_anew_wears_its_own_hair_and_the_older_hats() {
+        for (cut, beard, hat, many) in [("crop", "short", "no_hat", 2), ("bob", "full", "no_hat", 2), ("pony", "none", "no_hat", 1), ("swept", "none", "no_hat", 1), ("curls", "none", "no_hat", 1), ("shaved", "none", "felt_hat", 1)] {
+            let who = Person { from: "mara2".into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
+            let all = pieces(&who);
+            assert_eq!(all.iter().filter(|p| matches!(p.follows, Follows::Own(_) | Follows::Hair(_))).count(), many, "{cut} {beard} {hat}");
+            for piece in all {
+                assert_eq!(glb(&piece.file).0["meshes"][piece.shape]["primitives"][0]["material"], piece.paint, "{piece:?}");
+            }
+            assert_eq!(hairs_of(&who).contains(&"own-hairs"), matches!(cut, "pony" | "swept") || beard != "none", "{cut}");
+            assert_eq!(hairs_of(&who).contains(&"own-strands"), matches!(cut, "crop" | "bob"), "{cut}");
         }
     }
 
