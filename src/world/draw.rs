@@ -239,6 +239,11 @@ impl Draw {
         }
     }
 
+    /// While what two hands hold is behind the back, the left one has nothing to do with it.
+    pub fn one_handed(&self) -> bool {
+        self.goes_round() && self.lets_go() >= 1.0
+    }
+
     pub fn goes_round(&self) -> bool {
         self.round.is_some()
     }
@@ -366,7 +371,7 @@ impl Draw {
     /// How far the second hand is from taking hold: 1 is away, 0 has it.
     pub fn lets_go(&self) -> f32 {
         if let Some((_, k)) = self.round.filter(|_| self.doing != Doing::Held) {
-            return 1.0 - soft((k - 0.45) / 0.45);
+            return 1.0 - soft((k - 0.55) / 0.40);
         }
         let k = (self.t / self.long.max(1e-3)).clamp(0.0, 1.0);
         match self.doing {

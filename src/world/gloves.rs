@@ -50,6 +50,13 @@ struct Sleeve;
 struct Second(Vec3);
 /// Where that hand is till then, from its grip, as the eye sees it.
 const AWAY: Vec3 = Vec3::new(-0.20, -0.45, 0.05);
+/// Where the left hand hangs, as the eye sees it: from there it takes hold of what comes round the body, no further than its arm is long.
+const HANGS: Vec3 = Vec3::new(-0.25, -0.80, -0.06);
+const REACHES: f32 = 0.50;
+
+fn takes_hold(grip: Vec3, shoulder: Vec3, away: f32) -> Vec3 {
+    shoulder + (HANGS.lerp(grip, 1.0 - away) - shoulder).clamp_length_max(REACHES + (1.0 - away) * 0.15)
+}
 
 /// A piece of the open hand beside the spell book: it holds nothing, so it goes with the eye and not with the book. Its origin
 /// is where the flame hovers.
@@ -191,12 +198,21 @@ fn second(
     camera: Single<&Transform, (With<PlayerCamera>, Without<Second>)>,
     things: Query<(&Carried, &Transform), Without<Second>>,
     gloves: Query<&ChildOf, With<Glove>>,
-    mut pieces: Query<(&ChildOf, &Second, &mut Transform)>,
+    mut pieces: Query<(&ChildOf, &Second, &mut Transform, &mut Visibility)>,
+    on: Res<super::holster::OnBody>,
 ) {
-    for (of, second, mut at) in &mut pieces {
+    for (of, second, mut at, mut seen) in &mut pieces {
         let Some((thing, tool)) = gloves.get(of.parent()).ok().and_then(|g| things.get(g.parent()).ok()).filter(|(t, _)| t.place == Place::Hand) else { continue };
         let away = thing.draw.lets_go();
-        let to = second.0 + if away > 0.0 { tool.rotation.inverse() * (camera.rotation * AWAY) * away } else { Vec3::ZERO };
+        seen.set_if_neq(if thing.draw.one_handed() { Visibility::Hidden } else { Visibility::Inherited });
+        let to = if away > 0.0 && thing.draw.goes_round() {
+            let back = camera.rotation.inverse();
+            let shoulder = on.shoulder(camera.rotation) * Vec3::new(-1.0, 1.0, 1.0);
+            let there = takes_hold(back * (tool.translation + tool.rotation * second.0 - camera.translation), shoulder, away);
+            tool.rotation.inverse() * (camera.translation + camera.rotation * there - tool.translation)
+        } else {
+            second.0 + tool.rotation.inverse() * (camera.rotation * AWAY) * away
+        };
         if at.translation != to {
             at.translation = to;
         }
@@ -262,8 +278,8 @@ fn show(
     *wrists = Wrists::default();
     for (of, cuff, at) in &cuffs {
         let Ok((thing, _, hands, seen)) = hands.get(of.parent()) else { continue };
-        let Ok((_, tool)) = things.get(thing.parent()) else { continue };
-        if *seen != Visibility::Hidden {
+        let Ok((held, tool)) = things.get(thing.parent()) else { continue };
+        if *seen != Visibility::Hidden && (cuff.right || !held.draw.one_handed()) {
             wrists.0[cuff.right as usize] = Some(tool.transform_point(hands.transform_point(at.transform_point(cuff.ends))));
         }
     }
@@ -313,6 +329,23 @@ mod tests {
         for (thing, hands) in [("Sword", 1), ("Axe", 1), ("Hammer", 1), ("Portal_Gun", 2), ("Laser_Rifle", 2)] {
             assert_eq!(names.iter().filter(|n| holds(n, thing)).count(), hands, "{thing}: {names:?}");
         }
+    }
+
+    /// The left glove came off its arm and hung in the air while the rifle was still behind the back (film of 1 January 2027).
+    #[test]
+    fn the_left_hand_never_reaches_further_than_its_arm() {
+        let shoulder = super::super::holds::SHOULDER * Vec3::new(-1.0, 1.0, 1.0);
+        for away in (1..=20).map(|i| i as f32 / 20.0) {
+            for grip in [Vec3::new(0.2, -1.0, 0.3), Vec3::new(0.3, 0.2, 0.4), Vec3::new(0.05, -0.15, -0.55)] {
+                assert!(takes_hold(grip, shoulder, away).distance(shoulder) < 0.66, "{grip} {away}");
+            }
+        }
+        let grip = Vec3::new(0.0, -0.2, -0.45);
+        assert!(takes_hold(grip, shoulder, 0.0).distance(grip) < 1e-4);
+        let rifle = super::super::holds::of("Laser_Rifle").unwrap();
+        let mut draw = super::super::draw::Draw::default();
+        draw.come_round(&super::super::draw::manner("Laser_Rifle"), rifle, HANGS);
+        assert!(draw.one_handed());
     }
 
     /// Note 154: with the portal gun drawn on to the Skimmer, and both arms went up to where it would have been. On foot they still do.
