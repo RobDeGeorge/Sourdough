@@ -1,0 +1,66 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -87.4,
+    12.5,
+    81.6
+   ],
+   "to": [
+    -87.4,
+    81.6
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "the wall of logs at a run",
+   "from": [
+    -87.4,
+    12.5,
+    81.6
+   ],
+   "to": [
+    -77.63,
+    77.07
+   ],
+   "expect": "reach",
+   "through": [
+    [
+     -84.08,
+     80.71
+    ],
+    [
+     -82.68,
+     79.92
+    ],
+    [
+     -81.38,
+     79.18
+    ]
+   ],
+   "sprint": [
+    [
+     "jump",
+     [
+      -82.68,
+      79.92
+     ]
+    ]
+   ],
+   "outside": [
+    2.6,
+    90,
+    8,
+    0.0333
+   ]
+  }
+ ]
+}
