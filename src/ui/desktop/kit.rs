@@ -333,26 +333,37 @@ impl Kit {
         // All eyes are at one height and as far forward, so these places hold for everybody.
         let round = |at: [f32; 3], wide: [f32; 3]| 1.0 - ((Vec3::new(x, y, z) - Vec3::from(at)) / Vec3::from(wide)).length();
         let nose = round([0.0, 1.583, -0.095], [0.027, 0.046, 0.045]);
-        let mouth = round([0.0, 1.538, -0.080], [0.041, 0.027, 0.050]);
         let ear = round([0.080, 1.583, 0.014], [0.030, 0.050, 0.046]);
         let inside = match which {
             // With the brow above them; the nose between them stays.
             0 => round([0.033, 1.612, -0.068], [0.031, 0.042, 0.050]),
             1 => nose,
-            // Wider than what nose and jaw leave free for it: lips go over whole, and the skin round them needs room to follow.
-            2 => round([0.0, 1.532, -0.080], [0.066, 0.046, 0.066]),
+            // Lips go over whole, and the skin round them needs room to follow. The nose stays as it is.
+            2 => {
+                let wings = round([0.0, 1.580, -0.100], [0.030, 0.0215, 0.040]);
+                let all = smooth(0.0, 0.35, round([0.0, 1.532, -0.080], [0.066, 0.046, 0.066])) * smooth(-0.02, 0.25, -wings);
+                return if Self::lips(p) { 1.0 } else { all };
+            }
             3 => ear,
-            // Chin and cheeks, all round the mouth and up to the ear.
-            _ => return smooth(0.0, 1.0, (1.585 - y) / 0.030) * smooth(0.0, 1.0, (0.050 - z) / 0.090) * smooth(0.0, 1.0, (y - 1.475) / 0.045) * smooth(0.0, 0.35, -mouth.max(nose).max(ear)),
+            // Chin and cheeks, up to the ear. High up the cheek it ends slowly: a narrow jaw under full cheeks left a dent there.
+            _ => {
+                let eye = round([0.033, 1.612, -0.068], [0.031, 0.042, 0.050]);
+                return smooth(0.0, 1.0, (1.615 - y) / 0.085) * smooth(0.0, 1.0, (0.060 - z) / 0.120) * smooth(0.0, 1.0, (y - 1.475) / 0.045) * smooth(0.0, 0.8, -nose) * smooth(0.0, 0.5, -ear.max(eye));
+            }
         };
         smooth(0.0, 0.35, inside)
+    }
+
+    /// The lips, on the same head.
+    fn lips(p: Vec3) -> bool {
+        p.z < -0.060 && Vec2::new(p.x / 0.029, (p.y - 1.5375) / 0.012).length() < 1.0
     }
 
     /// Lays a part of another head into this one, by its shape. What the two differ by along its edge is taken off all through
     /// it, as evenly as a stretched skin would: so there is no step, and a nose stands out from its own face as from the other.
     fn lend(&self, part: usize, head: &[Vec3], other: &[Vec3], face: &mut [Vec3]) {
         let Some(like) = self.heads.get(GROWN_ON) else { return };
-        let much: Vec<f32> = like.points.iter().map(|p| Self::part_of(part, *p)).collect();
+        let mut much: Vec<f32> = like.points.iter().map(|p| Self::part_of(part, *p)).collect();
         let far: Vec<Vec3> = (0..head.len()).map(|i| other[i] - head[i] - face[i]).collect();
         let mut skin = vec![false; head.len()];
         self.body.iter().for_each(|i| skin[*i as usize] = true);
@@ -371,12 +382,22 @@ impl Kit {
                 edge[*i] = edge[*i] + (mean - edge[*i]) * 1.7;
             }
         }
-        if part == 2 {
-            // Spread evenly, a wider mouth would only count as a wider face. So the lips are moved as one, as wide and full as the other's.
-            let lips = |i: usize| like.points[i].z < -0.060 && Vec2::new(like.points[i].x / 0.029, (like.points[i].y - 1.5375) / 0.012).length() < 1.0;
-            let (whole, round): (Vec<usize>, Vec<usize>) = within.iter().copied().partition(|i| lips(*i));
-            let mean = whole.iter().map(|i| edge[*i]).sum::<Vec3>() / whole.len().max(1) as f32;
-            whole.iter().for_each(|i| edge[*i] = mean);
+        if part == 2 || part == 4 {
+            // Spread evenly, a wider mouth would only count as a wider face. So the lips are moved as one: with the mouth they are
+            // as wide and full as the other's, hung up at their upper edge, for under the nose there is little room. With the jaw they stay one's own.
+            let (whole, round): (Vec<usize>, Vec<usize>) = within.iter().copied().partition(|i| Self::lips(like.points[*i]));
+            let mean = |of: &dyn Fn(usize) -> Vec3, high: f32| {
+                let (sum, many) = whole.iter().filter(|i| like.points[**i].y > high).fold((Vec3::ZERO, 0.0_f32), |(sum, many), i| (sum + of(*i), many + 1.0));
+                sum / many.max(1.0)
+            };
+            if part == 2 {
+                let upper = mean(&|i| far[i], 1.5445);
+                whole.iter().for_each(|i| edge[*i] = upper);
+            } else {
+                let goes = mean(&|i| far[i] - edge[i], 0.0);
+                let share = whole.iter().map(|i| much[*i]).sum::<f32>() / whole.len().max(1) as f32;
+                whole.iter().for_each(|i| (edge[*i], much[*i]) = (far[*i] - goes, share));
+            }
             for _ in 0..EVENLY {
                 for i in &round {
                     let near = &self.beside[*i];
@@ -1049,6 +1070,16 @@ mod tests {
                         // Behind an ear skull and shell lie close together.
                         assert!(is < was + if *part == "ears" { 0.0030 } else { 0.0016 }, "{part} of {other} on {from}: a step of {is} where they have {was}, at {}", like[i]);
                     }
+                }
+                if *part == "mouth" {
+                    let by = |all: &dyn Fn(usize) -> Vec3, k: usize| -> f32 {
+                        let (low, high) = skin().filter(|i| Kit::lips(like[*i])).map(|i| all(i)[k]).fold((f32::MAX, f32::MIN), |(low, high), v| (low.min(v), high.max(v)));
+                        high - low
+                    };
+                    let (wide, want) = (by(&|i| own[i] + goes.face[i], 0), by(&|i| its[i], 0));
+                    assert!((wide - want).abs() < 0.0005, "{other}'s lips on {from}: {wide} wide, not {want}");
+                    let nose = skin().filter(|i| like[*i].x.abs() < 0.022 && (1.5605..1.600).contains(&like[*i].y) && like[*i].z < -0.088).map(|i| goes.face[i].length()).fold(0.0, f32::max);
+                    assert!(nose < 0.0003, "{from}'s nose moves {nose} with {other}'s mouth");
                 }
                 if *part == "eyes" {
                     for eye in &kit.eyes {
