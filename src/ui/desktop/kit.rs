@@ -342,7 +342,7 @@ impl Kit {
             2 => mouth,
             3 => ear,
             // Chin and cheeks, all round the mouth and up to the ear.
-            _ => return smooth(0.0, 1.0, (1.585 - y) / 0.030) * smooth(0.0, 1.0, (0.035 - z) / 0.045) * smooth(0.0, 1.0, (y - 1.455) / 0.025) * smooth(0.0, 0.35, -mouth.max(nose).max(ear)),
+            _ => return smooth(0.0, 1.0, (1.585 - y) / 0.030) * smooth(0.0, 1.0, (0.050 - z) / 0.090) * smooth(0.0, 1.0, (y - 1.475) / 0.045) * smooth(0.0, 0.35, -mouth.max(nose).max(ear)),
         };
         smooth(0.0, 0.35, inside)
     }
