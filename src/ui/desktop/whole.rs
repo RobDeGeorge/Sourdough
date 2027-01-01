@@ -676,11 +676,12 @@ mod tests {
                 let off = |p: &Vec3| p.distance(held.at) - hop::BALL;
                 let nearest = skin.iter().map(off).fold(f32::MAX, f32::min);
                 assert!((-0.003..0.003).contains(&nearest), "{} at {pulled}: {nearest} m from the glass", who.name);
-                // Looked at along each of eight ways round the palm, skin is near on most: it is round the ball and not only beside it.
+                // The glass lies before the palm: all of what does not move when a hand closes is on the other side of its middle.
                 let out = thumb.cross(fingers).normalize();
                 let side = |p: &Vec3| (*p - held.at).dot(out);
-                let palm_side: Vec<&Vec3> = skin.iter().filter(|p| off(p) < 0.006).collect();
-                assert!(palm_side.iter().filter(|p| side(p) < 0.0).count() * 2 > palm_side.len(), "{}: the glass is not before the palm", who.name);
+                let flat: Vec<f32> = open.iter().zip(&closed).zip(&skin).filter(|((a, b), _)| a.distance(**b) < 0.005 && b.distance(IN_PALM[0]) < hop::BALL + 0.05).map(|(_, s)| side(s)).collect();
+                let front = flat.iter().copied().fold(f32::MIN, f32::max);
+                assert!(flat.len() > 40 && front < -0.02, "{}: the glass is not before the palm, {front} of {}", who.name, flat.len());
                 // Whatever closes, closes towards the glass: the points that moved most from the open hand are nearer to the side it lies on.
                 let moved: Vec<Vec3> = open.iter().zip(&closed).zip(&skin).filter(|((a, b), _)| a.distance(**b) > 0.05).map(|(_, s)| *s).collect();
                 assert!(moved.len() > 20 && moved.iter().map(side).sum::<f32>() / moved.len() as f32 > -0.012, "{}: the fingers close on the other side", who.name);
