@@ -21,11 +21,12 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::cloths::{Cloths, cloth_of, weave};
 use super::curtain::{QUIET, Waiting};
-use super::folk::{GROWN_ON, Person, anew, before, stranded};
+use super::folk::{FEET, GROWN_ON, HAIR as CUTS, HANDS, HATS, LEGS, Person, anew, before, stranded};
 use super::flesh::{Grows, InSocket, SkinOf, LIGHTS, NEAR};
 use super::skin::{Layers, Painted, Wish, layers_of, paint, skin_tone, strands};
-use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
-use super::someone::{HEADS, linear, Tone};
+use super::kit::{Follows, Goes, Kit, KitFile, KitLoader, Part};
+use super::strands::{Hung, Strands, StrandsFile, StrandsLoader};
+use super::someone::{BEARDS, HEADS, Style, TOPS, linear, Tone};
 use super::studio::Studio;
 
 const ROOM: Vec3 = Vec3::new(0.0, -620.0, 0.0);
@@ -280,13 +281,41 @@ fn key(p: &Piece) -> Key {
 enum Slot {
     Comes(Handle<Mesh>, Handle<StandardMaterial>),
     Tied(Task<Option<(Part, Mesh)>>, Handle<StandardMaterial>),
-    Ready(Arc<(Part, Mesh)>, Handle<StandardMaterial>),
+    Ready(Fit, Handle<StandardMaterial>),
     /// Not as it should be: left out, and said once.
     Lost,
 }
 
+/// A piece as it fits anybody.
+#[derive(Clone)]
+enum Fit {
+    Whole(Arc<(Part, Mesh)>),
+    Strands(Arc<Strands>),
+}
+
+/// Single strands for the card: the heaps of them, and the few that throw their shadow.
+#[derive(Clone)]
+struct Heaps(Vec<Handle<Mesh>>, Handle<Mesh>);
+
+/// Somebody shaped, whose hair is on its way to the card, some of it with each picture. Until all of it is there, whoever stood there stays.
+struct Hanging {
+    done: Shaped,
+    /// What is still here, the last first.
+    left: Vec<(Handle<Mesh>, Mesh)>,
+    hair: HashMap<Key, Heaps>,
+}
+
+/// So many bytes of it go to the card in one picture: two milliseconds or so.
+const AT_ONCE: usize = 6 << 20;
+/// So many heads of hair stay on the card, the one that is seen among them: who goes back to a style of before sees it at once.
+const HEADS_OF_HAIR: usize = 3;
+/// So many painted skins, some fourteen megabytes each.
+const COATS: usize = 4;
+
 enum Coat {
-    Comes(Vec<Handle<Image>>),
+    /// From the files, and those that were taken from there already: some of them with each picture, for they are large.
+    Comes(Vec<Handle<Image>>, Vec<Image>),
+    Read(Task<Option<Layers>>),
     Ready(Arc<Layers>),
     /// Then it stays as it is painted in the file of the head.
     Lost,
@@ -295,6 +324,7 @@ enum Coat {
 /// The painted hairs of loose locks.
 enum Locks {
     Come,
+    Made(Task<Option<Image>>),
     Ready(Handle<Image>),
     Lost,
 }
@@ -304,8 +334,6 @@ struct Worn {
     entity: Entity,
     shape: Handle<Mesh>,
     paint: Handle<StandardMaterial>,
-    /// Single strands: the few of them that throw their shadow.
-    shade: Option<Handle<Mesh>>,
 }
 
 pub(super) struct Shaped {
@@ -313,6 +341,8 @@ pub(super) struct Shaped {
     pub(super) painted: Option<(Wish, Painted)>,
     /// None: its shape is as it was.
     pub(super) pieces: Vec<(Piece, Option<Mesh>)>,
+    /// Single strands, which have no one shape.
+    hair: Vec<(Key, Hung)>,
     eyes: f32,
     high: f32,
     took: f32,
@@ -331,10 +361,19 @@ pub struct Bench {
     shine: HashMap<String, Handle<Image>>,
     /// The heads looked at last, the newest at the end: only their skins are kept, each is some thirty megabytes.
     lately: Vec<String>,
-    /// The single strands of whoever stands there and of the one before, the newest at the end. No others are kept: curls are 90 MB, for every head anew.
-    strands_lately: Vec<Vec<Key>>,
+    /// The styles of single strands that were read: they are the same on every head.
+    styles: HashMap<String, Handle<StrandsFile>>,
+    /// Hair that is on the card, and on whom it lies there as it should: the newest at the end.
+    hung: Vec<(Key, Person, Heaps)>,
+    hanging: Option<Hanging>,
+    /// How many of `ahead` have been fetched.
+    ahead: usize,
     /// What skin and eyes look like now: the skin, its relief, the eyes.
     coat: Option<(Wish, [Handle<Image>; 3])>,
+    /// The last ones, that one among them: who takes a hat off again waits for no paint.
+    coats: Vec<(Wish, [Handle<Image>; 3])>,
+    /// The color their hair was given at once, while the skin beneath is still being painted to match.
+    dyed: Option<Tone>,
     work: Option<Task<Option<Shaped>>>,
     /// For whom the last work was begun, and whether that is what is seen.
     asked: Option<Person>,
@@ -363,8 +402,8 @@ impl Bench {
 
     /// Everything that was read or painted, and nothing of what stood in the room.
     fn without_room(self, large: Option<bool>, now: f32) -> Self {
-        let Self { kit, slots, layers, strands, shine, lately, strands_lately, coat, .. } = self;
-        Self { kit, slots, layers, strands, shine, lately, strands_lately, coat, large, left: large.is_none().then_some(now), eyes: 1.604, high: 1.72, ..default() }
+        let Self { kit, slots, layers, strands, shine, lately, styles, hung, ahead, coat, coats, .. } = self;
+        Self { kit, slots, layers, strands, shine, lately, styles, hung, ahead, coat, coats, large, left: large.is_none().then_some(now), eyes: 1.604, high: 1.72, ..default() }
     }
 
     fn lost_hairs(&self) -> bool {
@@ -385,7 +424,7 @@ pub struct FigurePlugin;
 
 impl Plugin for FigurePlugin {
     fn build(&self, app: &mut App) {
-        app.init_asset::<KitFile>().init_asset_loader::<KitLoader>().init_resource::<Bench>().init_resource::<Cloths>().add_systems(Update, weave).add_systems(Startup, setup).add_systems(Update, (heads, open_room, fetch, shape, look).chain().in_set(super::studio::Sitting));
+        app.init_asset::<KitFile>().init_asset_loader::<KitLoader>().init_asset::<StrandsFile>().init_asset_loader::<StrandsLoader>().init_resource::<Bench>().init_resource::<Cloths>().add_systems(Update, weave).add_systems(Startup, setup).add_systems(Update, (heads, open_room, fetch, shape, look).chain().in_set(super::studio::Sitting));
     }
 }
 
@@ -532,19 +571,24 @@ fn lately(heads: &mut Vec<String>, now: &str) {
     heads.drain(..heads.len().saturating_sub(3));
 }
 
-/// Lets go of the single strands that neither stand there, nor stood there before, nor are `busy`: being shaped just now.
-fn let_go(slots: &mut HashMap<Key, Slot>, lately: &mut Vec<Vec<Key>>, now: Vec<Key>, busy: &[Key]) {
-    if lately.last() == Some(&now) {
-        return;
-    }
-    lately.retain(|worn| *worn != now);
-    lately.push(now);
-    lately.drain(..lately.len().saturating_sub(2));
-    slots.retain(|k, _| !k.0.ends_with(STRANDS) || busy.contains(k) || lately.iter().flatten().any(|l| l == k));
+/// What somebody else would wear whom one click makes of this one: read while nobody waits for it. Not other heads, each is some thirty megabytes.
+fn ahead(who: &Person, n: usize) -> Option<Person> {
+    let mut who = who.clone();
+    let mut n = n;
+    let mut of = |all: &[Style], into: &mut String| {
+        let there = n < all.len();
+        if there {
+            *into = all[n].id.into();
+        }
+        n = n.wrapping_sub(all.len());
+        there
+    };
+    let found = of(&CUTS, &mut who.cut) || of(&BEARDS, &mut who.beard) || of(&HATS, &mut who.hat.is) || of(&TOPS, &mut who.top.is) || of(&LEGS, &mut who.legs.is) || of(&FEET, &mut who.feet.is) || of(&HANDS, &mut who.hands.is);
+    found.then_some(who)
 }
 
 /// Reads the pieces that are asked for and ties them to the body.
-fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>>, kits: Res<Assets<KitFile>>, mut images: ResMut<Assets<Image>>, mut bench: ResMut<Bench>) {
+fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, (meshes, styles): (Res<Assets<Mesh>>, Res<Assets<StrandsFile>>), (kits, mut paints): (Res<Assets<KitFile>>, ResMut<Assets<StandardMaterial>>), mut images: ResMut<Assets<Image>>, mut bench: ResMut<Bench>) {
     let bench = &mut *bench;
     let Some(who) = figure.sits.as_ref().or(figure.portrait.as_ref()).map(|who| dressed(who, bench.lost_hairs())) else { return };
     let who = &who;
@@ -554,25 +598,42 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
         layers.retain(|head, _| lately.contains(head));
         shine.retain(|head, _| lately.contains(head));
     }
-    let single = |who: &Person| pieces(who).iter().filter(|p| p.file.ends_with(STRANDS)).map(key).collect::<Vec<_>>();
-    let busy = bench.asked.as_ref().map(single).unwrap_or_default();
-    let_go(&mut bench.slots, &mut bench.strands_lately, single(who), &busy);
-    let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| Coat::Comes(layers_of(&who.from).map(|l| numbers(&assets, format!("things/people/skin/{}-{l}.png", who.from))).collect()));
+    let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| Coat::Comes(layers_of(&who.from).map(|l| numbers(&assets, format!("things/people/skin/{}-{l}.png", who.from))).collect(), vec![]));
     let shine = bench.shine.entry(who.from.clone()).or_insert_with(|| shines(&assets, &who.from));
-    if let Coat::Comes(all) = coat {
+    if let Coat::Read(task) = coat {
+        if let Some(read) = check_ready(task) {
+            *coat = read.map_or(Coat::Lost, |l| Coat::Ready(Arc::new(l)));
+        }
+    } else if let Coat::Comes(all, taken) = coat {
         if all.iter().chain([&*shine]).any(|h| assets.load_state(h).is_failed()) {
             warn!("the skin of {} cannot be read: it stays as it was painted", who.from);
             *coat = Coat::Lost;
         } else if all.iter().chain([&*shine]).all(|h| images.contains(h)) {
-            let read = Layers::read(&all.iter().filter_map(|h| images.get(h)).collect::<Vec<_>>());
-            *coat = read.map_or(Coat::Lost, |l| Coat::Ready(Arc::new(l)));
+            let mut much = 0;
+            while much < AT_ONCE && let Some(next) = all.get(taken.len()).and_then(|h| images.get(h)) {
+                much += next.data.as_ref().map_or(0, Vec::len);
+                taken.push(next.clone());
+            }
+            if taken.len() == all.len() {
+                let taken = std::mem::take(taken);
+                *coat = Coat::Read(AsyncComputeTaskPool::get().spawn(async move { Layers::read(&taken.iter().collect::<Vec<_>>()) }));
+            }
         }
     }
     for name in ["strands", "streaks", "own-hairs", "own-curls", "own-locks", "own-strands"] {
+        let busy = bench.strands.values().any(|(_, card)| matches!(card, Locks::Made(_)));
         let (file, card) = bench.strands.entry(name).or_insert_with(|| (numbers(&assets, format!("things/people/page/{name}.png")), Locks::Come));
+        if let Locks::Made(task) = card {
+            if let Some(made) = check_ready(task) {
+                *card = made.map_or(Locks::Lost, |i| Locks::Ready(images.add(i)));
+            }
+        }
         if matches!(card, Locks::Come) {
             if let Some(read) = images.get(&*file) {
-                *card = strands(read).map_or(Locks::Lost, |i| Locks::Ready(images.add(i)));
+                if !busy {
+                    let read = read.clone();
+                    *card = Locks::Made(AsyncComputeTaskPool::get().spawn(async move { strands(&read) }));
+                }
             } else if assets.load_state(&*file).is_failed() {
                 *card = Locks::Lost;
             }
@@ -584,7 +645,30 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
     // Asked again, for a picture of hairs may just have been lost. Whoever is dressed already stays as they are.
     let who = &dressed(who, bench.lost_hairs());
     let kit = bench.kit.as_ref().and_then(|k| kits.get(k)).map(|k| k.0.clone());
-    for piece in pieces(who) {
+    let mut all = pieces(who);
+    // Once they stand there and nothing is being made, what the next click may want: one after the other.
+    let idle = bench.large == Some(true) && bench.seen && bench.work.is_none() && bench.hanging.is_none() && all.iter().all(|p| matches!(bench.slots.get(&key(p)), Some(Slot::Ready(..) | Slot::Lost)));
+    if idle && let Some(other) = ahead(who, bench.ahead) {
+        all = pieces(&dressed(&other, bench.lost_hairs()));
+        if all.iter().all(|p| matches!(bench.slots.get(&key(p)), Some(Slot::Ready(..) | Slot::Lost))) {
+            bench.ahead += 1;
+        }
+    }
+    for piece in all {
+        if piece.file.ends_with(STRANDS) {
+            let read = bench.styles.entry(piece.file.clone()).or_insert_with(|| assets.load(format!("things/people/{}.glb", piece.file)));
+            let slot = bench.slots.entry(key(&piece));
+            if let Some(strands) = styles.get(&*read) {
+                // As it is in the file, where nothing else is said of it.
+                slot.or_insert_with(|| Slot::Ready(Fit::Strands(strands.0.clone()), paints.add(StandardMaterial { perceptual_roughness: 0.5, ..default() })));
+            } else if assets.load_state(&*read).is_failed() {
+                slot.or_insert_with(|| {
+                    warn!("{} {} cannot be read: left out", piece.file, piece.called);
+                    Slot::Lost
+                });
+            }
+            continue;
+        }
         let slot = bench.slots.entry(key(&piece)).or_insert_with(|| {
             let file = format!("things/people/{}.glb", piece.file);
             Slot::Comes(assets.load(GltfAssetLabel::Primitive { mesh: piece.shape, primitive: 0 }.from_asset(file.clone())), assets.load(format!("{file}#Material{}/std", piece.paint)))
@@ -597,12 +681,7 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
                 } else if let (Some(kit), Some(mesh), true) = (&kit, meshes.get(&*mesh), assets.is_loaded_with_dependencies(&*paint)) {
                     let (kit, mesh, follows) = (kit.clone(), mesh.clone(), piece.follows.clone());
                     *slot = Slot::Tied(AsyncComputeTaskPool::get().spawn(async move {
-                        let (begun, many) = (std::time::Instant::now(), mesh.count_vertices());
-                        let done = tied(&kit, mesh, follows);
-                        if many > 50_000 {
-                            info!("page: {many} points of hair tied in {:.2} s", begun.elapsed().as_secs_f32());
-                        }
-                        done
+                        tied(&kit, mesh, follows)
                     }), paint.clone());
                 }
             }
@@ -611,7 +690,7 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
                     if done.is_none() {
                         warn!("{} {} has no shape one could move: left out", piece.file, piece.called);
                     }
-                    *slot = done.map_or(Slot::Lost, |part| Slot::Ready(Arc::new(part), paint.clone()));
+                    *slot = done.map_or(Slot::Lost, |part| Slot::Ready(Fit::Whole(Arc::new(part)), paint.clone()));
                 }
             }
             Slot::Ready(..) | Slot::Lost => {}
@@ -619,93 +698,7 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
     }
 }
 
-/// One in five of the strands as ribbons: as they lie on the head, half a millimetre wide, that is plenty for a shadow.
-fn shade_of(strands: &Mesh) -> Option<Mesh> {
-    let Some(VertexAttributeValues::Float32x2(says)) = strands.attribute(Mesh::ATTRIBUTE_UV_0) else { return None };
-    let mut few: Vec<u32> = strands.indices()?.iter().map(|i| i as u32).collect();
-    few = few.as_chunks::<3>().0.iter().filter(|t| (says[t[0] as usize][1] * 97.0).fract() < 0.2).flatten().copied().collect();
-    // Only their own points: a whole copy of curls is 80 MB on the card.
-    let (mut new, mut kept) = (vec![u32::MAX; says.len()], Vec::new());
-    for i in &mut few {
-        let at = &mut new[*i as usize];
-        if *at == u32::MAX {
-            *at = kept.len() as u32;
-            kept.push(*i as usize);
-        }
-        *i = *at;
-    }
-    let mut mesh = Mesh::new(strands.primitive_topology(), strands.asset_usage);
-    for (is, values) in strands.attributes() {
-        let values = match values {
-            VertexAttributeValues::Float32x2(all) => VertexAttributeValues::Float32x2(kept.iter().map(|i| all[*i]).collect()),
-            VertexAttributeValues::Float32x3(all) => VertexAttributeValues::Float32x3(kept.iter().map(|i| all[*i]).collect()),
-            VertexAttributeValues::Float32x4(all) => VertexAttributeValues::Float32x4(kept.iter().map(|i| all[*i]).collect()),
-            _ => return None,
-        };
-        mesh.insert_attribute(*is, values);
-    }
-    mesh.insert_indices(Indices::U32(few));
-    // Nothing turns these to the lamp, and so each has its width here.
-    const HALF: f32 = 0.00025;
-    let (Some(VertexAttributeValues::Float32x3(up)), Some(VertexAttributeValues::Float32x4(ways))) = (mesh.attribute(Mesh::ATTRIBUTE_NORMAL), mesh.attribute(Mesh::ATTRIBUTE_TANGENT)) else { return Some(mesh) };
-    let aside: Vec<Vec3> = up.iter().zip(ways).map(|(n, w)| Vec3::from(*n).cross(Vec3::new(w[0], w[1], w[2])).normalize_or_zero() * (HALF * w[3])).collect();
-    if let Some(VertexAttributeValues::Float32x3(at)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
-        at.iter_mut().zip(aside).for_each(|(at, aside)| *at = (Vec3::from(*at) + aside).to_array());
-    }
-    Some(mesh)
-}
-
-/// Single strands come as points along each, all of one strand in a row with a number of its own (tufts6.py). For the card each
-/// becomes a ribbon, which `page_skin.wesl` turns toward the eye; until then it lies on the head, as wide as its `LIES`.
-fn unfolded(lines: &Mesh) -> Option<Mesh> {
-    // Almost none: each edge follows what of the face is nearest to it, and 0.3 mm apart one went with the cheek and one with the jaw.
-    const LIES: f32 = 0.00001;
-    let threes = |name| match lines.attribute(name) {
-        Some(VertexAttributeValues::Float32x3(all)) => Some(all),
-        _ => None,
-    };
-    let (points, normals) = (threes(Mesh::ATTRIBUTE_POSITION)?, threes(Mesh::ATTRIBUTE_NORMAL)?);
-    let Some(VertexAttributeValues::Float32x2(says)) = lines.attribute(Mesh::ATTRIBUTE_UV_0) else { return None };
-    // Eight bits are few for what is dark: they hold the root of the colour.
-    let colors: Vec<[f32; 4]> = match lines.attribute(Mesh::ATTRIBUTE_COLOR)? {
-        VertexAttributeValues::Unorm8x4(c) => c.iter().map(|c| c.map(|v| (v as f32 / 255.0).powi(2))).collect(),
-        VertexAttributeValues::Float32x4(c) => c.iter().map(|c| c.map(|v| v * v)).collect(),
-        _ => return None,
-    };
-    let many = points.len() * 2;
-    let (mut at, mut up, mut uv, mut paint, mut ways, mut flat) = (Vec::with_capacity(many), Vec::with_capacity(many), Vec::with_capacity(many), Vec::with_capacity(many), Vec::with_capacity(many), Vec::with_capacity(many * 3));
-    for i in 0..points.len() {
-        let same = |j: usize| j < points.len() && says[j][1] == says[i][1];
-        let (from, to) = (if i > 0 && same(i - 1) { i - 1 } else { i }, if same(i + 1) { i + 1 } else { i });
-        let way = (Vec3::from(points[to]) - Vec3::from(points[from])).normalize_or(Vec3::NEG_Y);
-        let n = Vec3::from(normals[i]);
-        let n = (n - way * n.dot(way)).normalize_or(way.any_orthonormal_vector());
-        for side in [-1.0, 1.0] {
-            at.push((Vec3::from(points[i]) + n.cross(way) * (LIES * side)).to_array());
-            up.push(n.to_array());
-            uv.push(says[i]);
-            paint.push(colors[i]);
-            ways.push(way.extend(side).to_array());
-        }
-        if to > i {
-            let a = i as u32 * 2;
-            flat.extend([a, a + 1, a + 3, a, a + 3, a + 2]);
-        }
-    }
-    let mut mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, lines.asset_usage);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, at);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, up);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, paint);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, ways);
-    mesh.insert_indices(Indices::U32(flat));
-    Some(mesh)
-}
-
 pub(super) fn tied(kit: &Kit, mut mesh: Mesh, follows: Follows) -> Option<(Part, Mesh)> {
-    if mesh.primitive_topology() == bevy::mesh::PrimitiveTopology::PointList {
-        mesh = unfolded(&mesh)?;
-    }
     let threes = |name| match mesh.attribute(name) {
         Some(VertexAttributeValues::Float32x3(all)) => Some(all.iter().map(|v| Vec3::from(*v)).collect::<Vec<_>>()),
         _ => None,
@@ -738,6 +731,11 @@ pub(super) fn tied(kit: &Kit, mut mesh: Mesh, follows: Follows) -> Option<(Part,
     Some((Part::new(kit, follows, points, normals, colors, dye, flat.as_chunks::<3>().0.to_vec()), mesh))
 }
 
+/// Whether all that lies on a head lies the same on both.
+fn same_shape_as(a: &Person, b: &Person) -> bool {
+    a.body == b.body && a.from == b.from && a.with == b.with && a.mix == b.mix && a.face == b.face
+}
+
 /// Whether a piece looks the same on both, but for its paint: then what the card has of it can stay.
 fn same_shape(of: &Piece, a: &Person, b: &Person) -> bool {
     // Years also bend a back, and whoever is stouter is so in the face.
@@ -751,22 +749,47 @@ fn same_shape(of: &Piece, a: &Person, b: &Person) -> bool {
             // The shirt under a waistcoat is the shirt that a moment ago was dyed.
             _ => a.top == b.top,
         },
-        _ => body && a.from == b.from && a.with == b.with && a.mix == b.mix && a.face == b.face,
+        _ => same_shape_as(a, b),
     }
 }
 
 pub(super) fn work_out(kit: &Kit, who: Person, parts: Vec<(Piece, Option<Arc<(Part, Mesh)>>)>, layers: Option<Arc<Layers>>, before: Option<Wish>) -> Option<Shaped> {
+    fitted(kit, who, parts.into_iter().map(|(piece, part)| (piece, part.map(Fit::Whole))).collect(), layers, before)
+}
+
+fn fitted(kit: &Kit, who: Person, parts: Vec<(Piece, Option<Fit>)>, layers: Option<Arc<Layers>>, before: Option<Wish>) -> Option<Shaped> {
     let begun = std::time::Instant::now();
     let wish = Wish::of(&who);
-    let painted = layers.filter(|_| before.as_ref() != Some(&wish)).map(|l| {
-        let painted = paint(&l, &wish, before.as_ref());
-        (wish, painted)
+    let new = layers.filter(|_| before.as_ref() != Some(&wish));
+    // The skin is painted beside the shaping: one click waits for the slower of them, not for both.
+    let (painted, shaped) = std::thread::scope(|s| {
+        let painted = new.map(|l| {
+            let (wish, before) = (&wish, before.as_ref());
+            s.spawn(move || paint(&l, wish, before))
+        });
+        let shaped = shapes(kit, &who, parts);
+        (painted.map(|p| p.join().expect("skin should be painted")), shaped)
     });
-    let goes = kit.goes(&who)?;
+    let (goes, pieces, hair) = shaped?;
+    Some(Shaped { eyes: goes.eyes_at(), high: goes.high(), who, painted: painted.map(|p| (wish, p)), pieces, hair, took: begun.elapsed().as_secs_f32() * 1000.0 })
+}
+
+/// Each piece as it lies on this person, and their hair.
+#[allow(clippy::type_complexity)]
+fn shapes(kit: &Kit, who: &Person, parts: Vec<(Piece, Option<Fit>)>) -> Option<(Goes, Vec<(Piece, Option<Mesh>)>, Vec<(Key, Hung)>)> {
+    let goes = kit.goes(who)?;
+    let mut hair = vec![];
     let pieces: Vec<_> = parts
         .into_iter()
         .map(|(piece, part)| {
-            let Some(part) = part else { return (piece, None) };
+            let part = match part {
+                Some(Fit::Whole(part)) => part,
+                Some(Fit::Strands(strands)) => {
+                    hair.push((key(&piece), strands.hung(kit, &goes, &piece.follows)));
+                    return (piece, None);
+                }
+                None => return (piece, None),
+            };
             let (part, was) = &*part;
             let (points, normals) = part.shaped(&goes);
             let mut mesh = was.clone();
@@ -786,7 +809,7 @@ pub(super) fn work_out(kit: &Kit, who: Person, parts: Vec<(Piece, Option<Arc<(Pa
             (piece, Some(mesh))
         })
         .collect();
-    Some(Shaped { eyes: goes.eyes_at(), high: goes.high(), who, painted, pieces, took: begun.elapsed().as_secs_f32() * 1000.0 })
+    Some((goes, pieces, hair))
 }
 
 /// Works out the newest wish, and puts on what was worked out.
@@ -804,24 +827,72 @@ fn shape(
 ) {
     let (Some(who), Some(sitter)) = (figure.sits.as_ref().or(figure.portrait.as_ref()).map(|who| dressed(who, bench.lost_hairs())), sitter) else { return };
     let bench = &mut *bench;
+    // Another color of hair is only paint: the strands have it in this picture, the scalp beneath them when it is painted.
+    if let Some((was, _)) = &figure.shown {
+        let now = bench.dyed.unwrap_or(was.hair);
+        if who.hair != now && who.from == was.from {
+            let times = linear(who.hair) / linear(now).max(Vec3::splat(1e-4));
+            for worn in pieces(was).iter().filter(|p| p.dye == Dye::Hair).filter_map(|p| bench.worn.get(&key(p))) {
+                if let Some(mut paint) = paints.get_mut(&worn.paint) {
+                    let c = paint.base_color.to_linear();
+                    paint.base_color = Color::linear_rgba(c.red * times.x, c.green * times.y, c.blue * times.z, c.alpha);
+                }
+            }
+            bench.dyed = Some(who.hair);
+        }
+    }
     if let Some(task) = &mut bench.work
         && let Some(done) = check_ready(task)
     {
         bench.work = None;
-        if let Some(done) = done {
-            (bench.eyes, bench.high, bench.seen) = (done.eyes, done.high, true);
-            bench.since = time.elapsed_secs();
-            figure.shown = Some((done.who.clone(), done.took));
-            put_on(&mut commands, (&mut cloths, &assets), bench, *sitter, done, &mut meshes, &mut paints, &mut images);
+        if let Some(mut done) = done {
+            let (mut left, mut hair) = (vec![], HashMap::new());
+            // What lies on the card as it should from before is only put on again.
+            for (key, who, heaps) in &bench.hung {
+                if done.pieces.iter().any(|(p, _)| self::key(p) == *key && same_shape(p, who, &done.who)) {
+                    hair.insert(key.clone(), heaps.clone());
+                }
+            }
+            for (key, hung) in std::mem::take(&mut done.hair) {
+                let mut add = |mesh| {
+                    let place = meshes.reserve_handle();
+                    left.push((place.clone(), mesh));
+                    place
+                };
+                let heaps = Heaps(hung.heaps.into_iter().map(&mut add).collect(), add(hung.shade));
+                // One of each style and head: a slider that is drawn makes many.
+                bench.hung.retain(|h| h.0 != key);
+                bench.hung.push((key.clone(), done.who.clone(), heaps.clone()));
+                hair.insert(key, heaps);
+            }
+            bench.hanging = Some(Hanging { done, left, hair });
         }
     }
-    if bench.work.is_none() && bench.asked.as_ref() != Some(&who) {
+    if let Some(hanging) = &mut bench.hanging {
+        let mut sent = 0;
+        while sent < AT_ONCE && let Some((place, mesh)) = hanging.left.pop() {
+            sent += mesh.get_vertex_buffer_size() + mesh.get_index_buffer_bytes().map_or(0, <[u8]>::len);
+            _ = meshes.insert(place.id(), mesh);
+        }
+    }
+    if let Some(Hanging { done, hair, .. }) = bench.hanging.take_if(|h| h.left.is_empty()) {
+        (bench.eyes, bench.high, bench.seen) = (done.eyes, done.high, true);
+        bench.since = time.elapsed_secs();
+        figure.shown = Some((done.who.clone(), done.took));
+        // Two heads of hair of one person, on the head and on the chin, count as one.
+        while bench.hung.len() > HEADS_OF_HAIR && let Some(i) = bench.hung.iter().position(|h| !hair.contains_key(&h.0)) {
+            bench.hung.remove(i);
+        }
+        put_on(&mut commands, (&mut cloths, &assets), bench, *sitter, (done, hair), &mut meshes, &mut paints, &mut images);
+    }
+    if bench.work.is_none() && bench.hanging.is_none() && bench.asked.as_ref() != Some(&who) {
         let Some(kit) = bench.kit.as_ref().and_then(|k| kits.get(k)).map(|k| k.0.clone()) else { return };
         let mut parts = vec![];
         for piece in pieces(&who) {
             match bench.slots.get(&key(&piece)) {
                 Some(Slot::Ready(part, _)) => {
-                    let stays = bench.worn.contains_key(&key(&piece)) && figure.shown.as_ref().is_some_and(|(was, _)| same_shape(&piece, was, &who));
+                    let stays = bench.worn.contains_key(&key(&piece)) && figure.shown.as_ref().is_some_and(|(was, _)| same_shape(&piece, was, &who))
+                        || bench.hung.iter().any(|(k, was, _)| *k == key(&piece) && same_shape(&piece, was, &who));
                     parts.push((piece, (!stays).then(|| part.clone())));
                 }
                 Some(Slot::Lost) => {}
@@ -837,9 +908,10 @@ fn shape(
             Some(Coat::Lost) => None,
             _ => return,
         };
-        let before = bench.coat.as_ref().map(|c| c.0.clone());
+        let wish = Wish::of(&who);
+        let before = if bench.coats.iter().any(|c| c.0 == wish) { Some(wish) } else { bench.coat.as_ref().map(|c| c.0.clone()) };
         bench.asked = Some(who.clone());
-        bench.work = Some(AsyncComputeTaskPool::get().spawn(async move { work_out(&kit, who, parts, layers, before) }));
+        bench.work = Some(AsyncComputeTaskPool::get().spawn(async move { fitted(&kit, who, parts, layers, before) }));
     }
     // The card is told of a new thing some pictures late: that it waits for nothing right after they were put there means
     // nothing yet, and an empty room would be called ready.
@@ -921,15 +993,25 @@ pub(super) fn one_by_one(strip: &mut Mesh, thick: f32) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn put_on(commands: &mut Commands, (cloths, assets): (&mut Cloths, &AssetServer), bench: &mut Bench, sitter: Entity, done: Shaped, meshes: &mut Assets<Mesh>, paints: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
+fn put_on(commands: &mut Commands, (cloths, assets): (&mut Cloths, &AssetServer), bench: &mut Bench, sitter: Entity, (done, hair): (Shaped, HashMap<Key, Heaps>), meshes: &mut Assets<Mesh>, paints: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
     if let Some((wish, new)) = done.painted {
         let relief = new.relief.map(|r| images.add(r)).or_else(|| bench.coat.as_ref().map(|c| c.1[1].clone())).unwrap_or_default();
-        bench.coat = Some((wish, [images.add(new.skin), relief, images.add(new.eye)]));
+        let coat = (wish, [images.add(new.skin), relief, images.add(new.eye)]);
+        bench.coats.push(coat.clone());
+        bench.coats.drain(..bench.coats.len().saturating_sub(COATS));
+        bench.coat = Some(coat);
+    } else if let Some(i) = bench.coats.iter().position(|c| c.0 == Wish::of(&done.who)) {
+        // The newest at the end.
+        let coat = bench.coats.remove(i);
+        bench.coats.push(coat.clone());
+        bench.coat = Some(coat);
     }
+    bench.dyed = None;
     let coat = bench.coat.as_ref().filter(|_| matches!(bench.layers.get(&done.who.from), Some(Coat::Ready(_)))).map(|c| &c.1);
     let keys: Vec<Key> = done.pieces.iter().map(|(p, _)| key(p)).collect();
     bench.worn.retain(|k, worn| {
-        let stays = keys.contains(k);
+        // Strands that come anew are other things on the card, those of before go with their heaps.
+        let stays = keys.contains(k) && hair.get(k).is_none_or(|h| h.1 == worn.shape);
         if !stays {
             commands.entity(worn.entity).despawn();
         }
@@ -949,31 +1031,31 @@ fn put_on(commands: &mut Commands, (cloths, assets): (&mut Cloths, &AssetServer)
         colour(&piece, &done.who, &mut paint, coat, bench.shine.get(&done.who.from), hairs, cloths.of(piece.called, assets, images).as_ref());
         if let Some(worn) = bench.worn.get(&key) {
             if let Some(mesh) = mesh {
-                if let Some((shade, few)) = worn.shade.as_ref().zip(shade_of(&mesh)) {
-                    _ = meshes.insert(shade.id(), few);
-                }
                 _ = meshes.insert(worn.shape.id(), mesh);
             }
             if paints.get(&worn.paint).is_some_and(|was| was.base_color != paint.base_color || was.base_color_texture != paint.base_color_texture || was.normal_map_texture != paint.normal_map_texture) {
                 _ = paints.insert(worn.paint.id(), paint);
             }
+        } else if let Some(Heaps(heaps, few)) = hair.get(&key) {
+            let paint = paints.add(paint);
+            let entity = commands.spawn((ChildOf(sitter), Transform::default(), Visibility::default())).id();
+            for heap in heaps {
+                for round in [NEAR, LIGHTS] {
+                    commands.spawn((ChildOf(entity), LAYER, NoFrustumCulling, NotShadowCaster, Mesh3d(heap.clone()), Transform::default(), SkinOf(paint.clone()), Grows(true, round)));
+                }
+            }
+            commands.spawn((ChildOf(entity), RenderLayers::layer(SHADE), NoFrustumCulling, Mesh3d(few.clone()), MeshMaterial3d(paint.clone()), Transform::default()));
+            bench.worn.insert(key, Worn { entity, shape: few.clone(), paint });
         } else if let Some(mesh) = mesh {
-            let single = painted_hairs(&piece.file).is_some_and(|(name, _)| name == "own-strands");
-            let shade = if single { shade_of(&mesh).map(|few| meshes.add(few)) } else { None };
             let (shape, paint) = (meshes.add(mesh), paints.add(paint));
             let entity = commands.spawn((ChildOf(sitter), LAYER, NoFrustumCulling, Mesh3d(shape.clone()), Transform::default())).id();
             match piece.dye {
                 Dye::Skin => commands.entity(entity).insert(SkinOf(paint.clone())),
                 Dye::Eye => commands.entity(entity).insert((SkinOf(paint.clone()), InSocket)),
-                Dye::Hair if let Some((name, _)) = painted_hairs(&piece.file) => commands.entity(entity).insert((SkinOf(paint.clone()), Grows(name.starts_with("own"), if single { NEAR } else { 0.0 }))),
+                Dye::Hair if let Some((name, _)) = painted_hairs(&piece.file) => commands.entity(entity).insert((SkinOf(paint.clone()), Grows(name.starts_with("own"), 0.0))),
                 _ => commands.entity(entity).insert(MeshMaterial3d(paint.clone())),
             };
-            if let Some(few) = &shade {
-                commands.entity(entity).insert(bevy::light::NotShadowCaster);
-                commands.spawn((ChildOf(entity), LAYER, NoFrustumCulling, bevy::light::NotShadowCaster, Mesh3d(shape.clone()), Transform::default(), SkinOf(paint.clone()), Grows(true, LIGHTS)));
-                commands.spawn((ChildOf(entity), RenderLayers::layer(SHADE), NoFrustumCulling, Mesh3d(few.clone()), MeshMaterial3d(paint.clone()), Transform::default()));
-            }
-            bench.worn.insert(key, Worn { entity, shape, paint, shade });
+            bench.worn.insert(key, Worn { entity, shape, paint });
         }
     }
 }
@@ -1133,48 +1215,13 @@ mod tests {
         }
     }
 
-    /// The few strands that throw the shadow bring only their own points along.
+    /// Everything one click can ask for is read ahead, and then there is an end to it.
     #[test]
-    fn a_shadow_is_a_small_part_of_the_hair() {
-        // 500 ribbons of four points, each with a number of its own.
-        let points: Vec<[f32; 3]> = (0..2000).map(|i| [i as f32, 0.0, 0.0]).collect();
-        let says: Vec<[f32; 2]> = (0..2000).map(|i| [0.1, ((i / 4) as f32 * 0.618).fract()]).collect();
-        let mut hair = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::MAIN_WORLD);
-        hair.insert_attribute(Mesh::ATTRIBUTE_POSITION, points.clone());
-        hair.insert_attribute(Mesh::ATTRIBUTE_UV_0, says.clone());
-        hair.insert_indices(Indices::U32((0..500).flat_map(|s| [0, 1, 3, 0, 3, 2].map(|i| s * 4 + i)).collect()));
-        let few = shade_of(&hair).unwrap();
-        let (kept, many) = (few.count_vertices(), few.indices().unwrap().len());
-        assert!((200..800).contains(&kept), "{kept}");
-        assert_eq!((kept / 4 * 6, few.indices().unwrap().iter().max()), (many, Some(kept - 1)));
-        // Each is where it was, and still of its own strand.
-        let (Some(VertexAttributeValues::Float32x3(at)), Some(VertexAttributeValues::Float32x2(said))) = (few.attribute(Mesh::ATTRIBUTE_POSITION), few.attribute(Mesh::ATTRIBUTE_UV_0)) else { panic!() };
-        assert!(at.iter().zip(said).all(|(p, s)| says[p[0] as usize] == *s));
-        // Folded open on the head a strand is next to nothing wide; its shadow is half a millimetre.
-        let mut line = Mesh::new(bevy::mesh::PrimitiveTopology::LineList, bevy::asset::RenderAssetUsages::MAIN_WORLD);
-        line.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0, 1.6, 0.0], [0.0, 1.5, 0.0]]);
-        line.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; 2]);
-        line.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.1, 0.0]; 2]);
-        line.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0; 4]; 2]);
-        let wide = |m: &Mesh| m.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).map(|p| (p[0][0] - p[1][0]).abs()).unwrap();
-        let strand = unfolded(&line).unwrap();
-        assert!(wide(&strand) < 0.0001 && (wide(&shade_of(&strand).unwrap()) - 0.0005).abs() < 0.00005);
-    }
-
-    #[test]
-    fn strands_are_kept_for_two_people_only() {
-        let of = |head: &str, cut: &str| (format!("page/mara2-own-{cut}{STRANDS}"), 0, Follows::Own(head.into()));
-        let hat = ("hats".to_string(), 0, Follows::Own("a".into()));
-        let (mut slots, mut lately) = (HashMap::default(), vec![]);
-        slots.insert(hat.clone(), Slot::Lost);
-        for head in ["a", "b", "b", "c", "d"] {
-            let now = of(head, "curls");
-            // What is being shaped for `b` stays until that is done.
-            let_go(&mut slots, &mut lately, vec![now.clone()], &[of("b", "curls")]);
-            slots.insert(now, Slot::Lost);
-        }
-        let left = |head| slots.contains_key(&of(head, "curls"));
-        assert_eq!((left("a"), left("b"), left("c"), left("d"), slots.contains_key(&hat)), (false, true, true, true, true));
+    fn what_the_next_click_wants_is_read_ahead() {
+        let who = Person { from: "mara2".into(), ..default() };
+        let all: Vec<_> = (0..).map_while(|n| ahead(&who, n)).collect();
+        assert_eq!(all.len(), CUTS.len() + BEARDS.len() + HATS.len() + TOPS.len() + LEGS.len() + FEET.len() + HANDS.len());
+        assert!(all.iter().any(|w| w.cut == "curls") && all.iter().any(|w| w.beard == "full") && all.iter().any(|w| w.hat.is == "straw_hat") && all.iter().any(|w| w.hands.is == "leather_gloves"));
     }
 
     /// Two parameters that want the same thing stop the game only when it starts: so it is asked here.

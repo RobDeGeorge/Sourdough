@@ -121,13 +121,14 @@ pub fn skin_tone(tone: super::someone::Tone) -> Vec3 {
     (t * blood * (1.0 - 0.46 * smooth(0.10, 0.75, light))).max(Vec3::splat(0.004))
 }
 
-/// Works out a picture in four strips side by side, `each` bytes for every four of the first of `from`.
+/// Works out a picture in strips side by side, `each` bytes for every four of the first of `from`.
 fn strips(dots: usize, each: usize, work: impl Fn(std::ops::Range<usize>, &mut Vec<u8>) + Sync) -> Vec<u8> {
     let mut out = Vec::with_capacity(dots * each * 4 / 3 + 64);
+    let hands = std::thread::available_parallelism().map_or(4, |n| n.get() * 3 / 4).clamp(4, 8);
     std::thread::scope(|s| {
-        let part = dots.div_ceil(4);
+        let part = dots.div_ceil(hands);
         let work = &work;
-        let all: Vec<_> = (0..4)
+        let all: Vec<_> = (0..hands)
             .map(|i| {
                 s.spawn(move || {
                     let range = (i * part).min(dots)..((i + 1) * part).min(dots);
@@ -153,6 +154,8 @@ pub struct Layers {
     relief: Vec<u8>,
     eyes: [Vec<u8>; 2],
     real: Option<Real>,
+    /// How near the edge of the hair each place is, soft: the same whatever one wishes for, so it is worked out once.
+    edge: std::sync::OnceLock<Vec<[u8; 4]>>,
 }
 
 /// Skin as in life: its colours and its stubble four bytes to a dot, its height one.
@@ -199,7 +202,7 @@ impl Layers {
             }
             _ => None,
         };
-        Some(Self { real, size: a.size(), fine: r.size(), eye: e.size(), skin: [bytes(a)?, bytes(b)?, bytes(c)?, bytes(d)?], relief: bytes(r)?, eyes: [bytes(e)?, bytes(i)?] })
+        Some(Self { edge: default(), real, size: a.size(), fine: r.size(), eye: e.size(), skin: [bytes(a)?, bytes(b)?, bytes(c)?, bytes(d)?], relief: bytes(r)?, eyes: [bytes(e)?, bytes(i)?] })
     }
 }
 
@@ -370,8 +373,8 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     // Under hair in locks of its own nothing of the skin is left, or it shines red between them; and light makes skin redder yet.
     let covered = wish.scalp < 1.0;
     let root = if covered { (wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.20) * 0.90 * wish.scalp).lerp(tone * 0.55, (0.30 + 0.45 * dark) * fair) } else { root };
-    let edge = (covered && !wish.shaved).then(|| hairline(from));
-    let shaved = (wish.shaved || wish.clipped).then(|| hairline(from));
+    let edge = (covered && !wish.shaved).then(|| from.edge.get_or_init(|| hairline(from)));
+    let shaved = (wish.shaved || wish.clipped).then(|| from.edge.get_or_init(|| hairline(from)));
     // Hairs lighter than the skin they stand in do not shade it: between them it is seen, and each is seen on it.
     let pale_hair = smooth(0.02, 0.25, (wish.hair.element_sum() - tone.element_sum()) / 3.0);
     // How much of the scalp is seen dark at a place: nowhere does it end sharply.
@@ -741,7 +744,7 @@ mod tests {
         // Hair above the middle, and a strip over the seam.
         (0..w * h).filter(|i| i / w < 256 || i % w < 100 || i % w > 924).for_each(|i| c[i * 4 + 1] = 255);
         let size = UVec2::new(w as u32, h as u32);
-        let from = Layers { size, fine: size, eye: UVec2::ONE, skin: [none(w * h), none(w * h), c, none(w * h)], relief: vec![], eyes: [vec![], vec![]], real: None };
+        let from = Layers { edge: default(), size, fine: size, eye: UVec2::ONE, skin: [none(w * h), none(w * h), c, none(w * h)], relief: vec![], eyes: [vec![], vec![]], real: None };
         let edge = hairline(&from);
         let column: Vec<i32> = (200..320).map(|y| edge[y * w + 512][0] as i32).collect();
         assert!(column[0] == 255 && column[119] == 0 && column.windows(2).all(|p| (0..16).contains(&(p[0] - p[1]))), "{column:?}");
@@ -773,7 +776,7 @@ mod tests {
         let flat = |q: [u8; 4], dots: usize| q.repeat(dots);
         let real = Real { size: UVec2::new(16, 8), skin: flat([mean[0], mean[1], mean[2], 255], 128), stubble: flat([255; 4], 128), height: vec![128; 128], young: flat([mean[0], mean[1], mean[2], 255], 8), small: UVec2::new(4, 2) };
         let plain = |q| flat(q, 32);
-        let from = Layers { size: UVec2::new(8, 4), fine: UVec2::new(8, 4), eye: UVec2::ONE, skin: [plain([127, 127, 127, 0]), plain([0; 4]), plain([0; 4]), plain([0; 4])], relief: plain([128; 4]), eyes: [vec![0; 4], vec![0; 4]], real: Some(real) };
+        let from = Layers { edge: default(), size: UVec2::new(8, 4), fine: UVec2::new(8, 4), eye: UVec2::ONE, skin: [plain([127, 127, 127, 0]), plain([0; 4]), plain([0; 4]), plain([0; 4])], relief: plain([128; 4]), eyes: [vec![0; 4], vec![0; 4]], real: Some(real) };
         for tone in [Vec3::new(0.45, 0.28, 0.21), Vec3::new(0.07, 0.035, 0.022)] {
             let wish = Wish { head: "mara2".into(), tone, hair: Vec3::ZERO, much: [0.0; 6], eye: [Vec3::ZERO; 2], scalp: 1.0, shaved: false, clipped: false };
             let made = skin(&from, &wish);
@@ -793,7 +796,7 @@ mod tests {
         let real = || Real { size: UVec2::new(8, 4), skin: flat([200, 160, 140, 255], 32), stubble: flat([255; 4], 32), height: vec![128; 32], young: flat([200, 160, 140, 255], 8), small: UVec2::new(4, 2) };
         let plain = |q| flat(q, 32);
         // All of it brow, or none.
-        let from = |brow: u8| Layers { size: UVec2::new(8, 4), fine: UVec2::new(8, 4), eye: UVec2::ONE, skin: [plain([127, 127, 127, 0]), plain([0; 4]), plain([brow, 0, 0, 0]), plain([0; 4])], relief: plain([128; 4]), eyes: [vec![0; 4], vec![0; 4]], real: Some(real()) };
+        let from = |brow: u8| Layers { edge: default(), size: UVec2::new(8, 4), fine: UVec2::new(8, 4), eye: UVec2::ONE, skin: [plain([127, 127, 127, 0]), plain([0; 4]), plain([brow, 0, 0, 0]), plain([0; 4])], relief: plain([128; 4]), eyes: [vec![0; 4], vec![0; 4]], real: Some(real()) };
         let red = |brow: u8, hair: Vec3| {
             let wish = Wish { head: "mara2".into(), tone, hair, much: [0.0; 6], eye: [Vec3::ZERO; 2], scalp: 1.0, shaved: false, clipped: false };
             Color::srgb_u8(skin(&from(brow), &wish).data.unwrap()[0], 0, 0).to_linear().red
