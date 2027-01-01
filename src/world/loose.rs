@@ -707,9 +707,18 @@ fn carry(
     let now = forces.linear_velocity();
     *forces.linear_velocity_mut() = now.lerp(want, ease) + Vec3::Y * G * time.delta_secs();
     // Hands also keep it the right way up.
-    let spin = forces.angular_velocity() * (1.0 - ease * 0.7);
-    let upright = (forces.rotation() * Vec3::Y).cross(Vec3::Y);
-    *forces.angular_velocity_mut() = spin + upright * ease * 2.2;
+    let (calms, held) = match seen && on("carries_low") {
+        true => (1.0, righted(forces.rotation()) * 6.0),
+        false => (0.7, (forces.rotation() * Vec3::Y).cross(Vec3::Y) * 2.2),
+    };
+    let spin = forces.angular_velocity() * (1.0 - ease * calms);
+    *forces.angular_velocity_mut() = spin + held * ease;
+}
+
+/// The turn that puts it upright again, the shortest way, in radians about its axis: the more it has tipped over the more, also past a
+/// right angle, where it would else come back ever more slowly.
+fn righted(turn: Quat) -> Vec3 {
+    Quat::from_rotation_arc((turn * Vec3::Y).normalize(), Vec3::Y).to_scaled_axis()
 }
 
 /// Carried round quickly, a thing at the belly cuts the corner through one's own solid body, and there it would catch and stay at the
@@ -1090,6 +1099,21 @@ mod tests {
         }
         assert_eq!(meets(Some(thing), 0.3), [true; 3], "ahead it is kept off");
         assert_eq!(meets(None, 2.0), [true; 3], "solid again");
+    }
+
+    #[test]
+    fn what_has_tipped_over_in_the_hands_comes_upright() {
+        for (axis, tipped) in [(Vec3::X, 0.4_f32), (Vec3::Z, 1.5), (Vec3::NEG_X, 2.8)] {
+            let mut turn = Quat::from_axis_angle(axis, tipped) * Quat::from_rotation_y(0.7);
+            let (mut spin, ease) = (Vec3::ZERO, 1.0 - (-18.0_f32 / 60.0).exp());
+            assert!((righted(turn).length() - tipped).abs() < 1e-3);
+            for _ in 0..30 {
+                spin = spin * (1.0 - ease) + righted(turn) * 6.0 * ease;
+                turn = Quat::from_scaled_axis(spin / 60.0) * turn;
+            }
+            assert!(righted(turn).length() < 0.05, "after half a second still {} tipped over", righted(turn).length());
+        }
+        assert!(righted(Quat::from_rotation_y(2.0)).length() < 1e-3, "how it is turned about stays");
     }
 
     #[test]
