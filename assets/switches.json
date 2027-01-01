@@ -43,6 +43,7 @@
   "bag": { "on": true, "what": "Tab opens a page of what one carries; 1 to 9 bring a thing into the hand" },
   "person_page": { "on": true, "what": "the character page: face, skin, hair and name, on the first start and from the menu; name and face on the card" },
   "real_skins": { "on": true, "what": "on the character page and on one's own body: heads made anew, with pores, lips and lines as in life, all sliders working; so far for the first face. Off: the painted ones" },
+  "page_rests": { "on": true, "what": "behind the open character page the world stands still: its last picture stays, and nothing of it is drawn until the page closes" },
   "person_maker": { "on": true, "what": "the character page from head to foot: sliders for face and body, dyes, several people kept, undo; off, the page before it" },
   "chart": { "on": true, "what": "the map top left and the card bottom left of the screen; H hides them too" },
   "glow_worms": { "on": true, "reload": true, "what": "glow-worms on the dark roof of the cave and of the passage behind the waterfall" },
