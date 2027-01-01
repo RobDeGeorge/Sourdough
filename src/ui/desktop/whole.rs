@@ -712,7 +712,7 @@ mod tests {
                         };
                         let collar = (0..16).map(|k| Quat::from_rotation_y(k as f32 * 0.3927) * Vec3::X * 0.075).filter(|p| seen(pose.at[NECK] + pose.turn[CHEST] * *p)).count();
                         let round = wrap(yaw - neck.chest).abs() > 1.0;
-                        if seen(pose.at[NECK]) || round && collar > 0 || twist > 76f32.to_radians() || lowest > -0.55 {
+                        if seen(pose.at[NECK]) || round && collar > 0 || twist > 76f32.to_radians() || lowest - half > -1.05 {
                             wrong.push(format!("{dice} {place} {:.0} aside, {:.0} wide: down to {:.0}, {collar} of the collar, neck {:.0}, lid {:.2}", aside.to_degrees(), half.to_degrees() * 2.0, lowest.to_degrees(), twist.to_degrees(), neck.lid));
                         }
                     }

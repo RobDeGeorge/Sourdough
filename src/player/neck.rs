@@ -14,8 +14,8 @@ use crate::world::gait::wrap;
 
 /// Half as wide as the opening for the neck in what one wears, metres.
 const RIM: f32 = 0.08;
-/// Every gaze may go so far down.
-const ALWAYS: f32 = 0.6;
+/// Every gaze may go so far down. Little, for it is the lower edge of the picture that counts: in a wide one it is far below the middle.
+const ALWAYS: f32 = 0.25;
 /// The last of the way down in which it gets stiffer, radians.
 const SOFT: f32 = 0.25;
 
