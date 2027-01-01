@@ -168,7 +168,7 @@ struct Own {
 const LADDER: Ladder = Ladder { foot: Vec3::new(-1.51, -1.03, -1.45), knee: Vec3::new(-1.21, 0.80, -1.45), top: Vec3::new(-0.70, 1.17, -1.45), rung: 0.262 };
 /// Where the ankles are of whoever rows, and of the pilot.
 const IN_BOAT: Vec3 = Vec3::new(0.14, 0.24, -0.30);
-const IN_SHIP: Vec3 = Vec3::new(0.17, 0.46, -1.36);
+const IN_SHIP: Vec3 = super::ship::PEDALS;
 
 /// Further behind oneself than this one sees all of oneself: in the ship, with V.
 const BEHIND: f32 = 0.6;
@@ -541,13 +541,20 @@ fn stand(
         }
         (MoveMode::Ride, _) => {
             let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(cabin.head) } else { eye };
+            let turn = cabin.frame.rotation * Quat::from_rotation_y(cabin.turned.unwrap_or(0.0));
             // Over the rim one keeps the hands before one, and reaches for lever and stick on the way down.
             let hands = [0, 1].map(|i| {
-                let free = eye + cabin.frame.rotation * Vec3::new(side(i) * 0.34, -0.56, -0.32);
+                let free = eye + turn * Vec3::new(side(i) * 0.34, -0.56, -0.32);
                 Some(free.lerp(cabin.frame.transform_point(cabin.hands[i] + Vec3::new(0.0, 0.03, 0.085)), cabin.sits))
             });
             let mut plan = postures::aboard(cabin.frame, cabin.feet.unwrap_or(mirrored(IN_SHIP)), hands, 0.3, eye);
             if cabin.sits < 1.0 {
+                if cabin.turned.is_some() {
+                    let fresh = postures::Plan::new(turn);
+                    (plan.turn, plan.head, plan.knees, plan.elbows) = (fresh.turn, fresh.head, fresh.knees, fresh.elbows);
+                    // On her floor the feet lie flat, and only on the pedals do the toes come up.
+                    plan.soles = [turn * Quat::from_rotation_x(0.35 * cabin.sits); 2];
+                }
                 (8, eye, Some(plan))
             } else {
                 plan.handles = [0, 1].map(|i| Some((cabin.frame.transform_point(cabin.hands[i]), cabin.frame.rotation * cabin.thumbs[i])));
