@@ -550,8 +550,7 @@ fn stand(
         }
         _ => None,
     };
-    // Seen from outside one lives by what a real person did; in one's own eyes, and bent low, as before.
-    let from_outside = *seen_by != Eye::Own || asked().is_some_and(|a| a[0] > 0.0);
+    // Seen from outside one lives by what a real person did; in one's own eyes as before.
     let whole = from_outside && switches.on("lives_over");
     let vaults = whole && body_moves && moves.over().is_some_and(|(_, past)| past);
     own.blend.quick = moves.quick() || vaults;
