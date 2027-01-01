@@ -6,6 +6,7 @@ mod camera;
 pub mod harm;
 mod input;
 pub mod motion;
+pub mod climb;
 pub mod moves;
 pub mod outside;
 pub mod swim;
@@ -27,7 +28,7 @@ use crate::world::tide::Tide;
 use crate::world::tiles::{CEILING, Firm};
 use crate::world::water::Sea;
 use motion::{HALF_HEIGHT, Motion, Solids};
-use moves::{Ask, Both, Moves};
+use moves::{Ask, Both, Flow, Moves};
 use swim::Swim;
 use under::Under;
 
@@ -145,7 +146,8 @@ impl Plugin for PlayerPlugin {
                     .before(camera::CameraSystems),
             )
             .add_systems(Update, hints.in_set(crate::state::Playing))
-            .add_systems(FixedUpdate, move_player.in_set(MoveSystems).in_set(crate::state::Playing));
+            .init_resource::<climb::Near>()
+            .add_systems(FixedUpdate, (climb::look, move_player).chain().in_set(MoveSystems).in_set(crate::state::Playing));
     }
 }
 
@@ -175,7 +177,7 @@ fn move_player(
     time: Res<Time>,
     area: Res<CurrentArea>,
     water: Sea,
-    (camp, portals): (Res<Camp>, Res<Portals>),
+    (camp, portals, climb): (Res<Camp>, Res<Portals>, Res<climb::Near>),
     mut intent: ResMut<PlayerIntent>,
     query: MoveAndSlide,
     firm: Firm,
@@ -252,7 +254,8 @@ fn move_player(
             }
             let both = Both { tall: with(false), low: with(true) };
             let jump = if quick && switches.on("forgiving_jumps") { moves.press(&mut motion, &both, jump, surface, &area.recipes.moves, time.delta()) } else { jump };
-            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs") };
+            let keeps_on = Flow { keeps: switches.on("keeps_speed"), turns: switches.on("steers_air"), leaps: switches.on("slides_leap"), hands: switches.on("quick_hands"), slopes: switches.on("slopes_pay"), walls: switches.on("walls_hold"), rims: switches.on("falls_softly") };
+            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs"), climb: climb.0, keys: Vec2::new(intent.travel.x, intent.travel.z), flow: keeps_on };
             let moved = quick && moves.advance(&mut motion, &both, ask, &area.recipes.moves, time.delta());
             // Jumping, and water to the chest, bring you up as well.
             if moved {
@@ -267,7 +270,7 @@ fn move_player(
             if !moved && (motion.low || !swim::advance(&mut motion, &mut swim, &solids, &intent, jump, surface, flow, time.delta())) {
                 let speed = if motion.low { motion.limbs.crouched } else if intent.sprint { motion.limbs.run } else { motion.limbs.walk };
                 let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep) + flow.with_y(0.0) * swim::pushed(deep);
-                let wish = if quick { moves::carried(&motion, ask, wish) } else { wish };
+                let wish = if quick { moves::carried(&mut motion, &moves, ask, wish, &area.recipes.moves, time.delta()) } else { wish };
                 motion::advance(&mut motion, &solids, wish, jump, time.delta());
                 wants = wish;
             }
