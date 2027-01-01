@@ -61,8 +61,21 @@ struct Steps {
 
 /// Its owner knows how near one is to its lines, and says so only while one is: then it is soft on every machine, and costs
 /// nothing before and after, when it is as hard as anything. Without this it is soft where details go further, all of the time.
+/// Its lines lie where the owner says and nowhere else: so they move in the very picture in which its shapes come and go.
+/// When all lines moved at once and a tree was looked at only a few pictures later, it had no shape until then (note 160).
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
-pub(super) struct Fades(pub bool);
+pub(super) struct Fades {
+    pub now: bool,
+    pub further: Further,
+    /// So many times nearer through a scope: 1 without.
+    pub nearer: f32,
+}
+
+impl Default for Fades {
+    fn default() -> Self {
+        Self { now: false, further: default(), nearer: 1.0 }
+    }
+}
 
 impl Steps {
     fn asked(by: Option<&str>) -> Self {
@@ -123,7 +136,7 @@ struct Softened {
 }
 
 /// Details go further now, or less far: every line anew, from what its owner asked for.
-fn go_further(further: Res<Further>, mut steps: ResMut<Steps>, mut all: Query<(&mut VisibilityRange, &Softened)>) {
+fn go_further(further: Res<Further>, mut steps: ResMut<Steps>, mut all: Query<(&mut VisibilityRange, &Softened), Without<Fades>>) {
     if steps.further == *further {
         return;
     }
@@ -149,7 +162,9 @@ fn soften(
             continue;
         }
         let mut how = *steps;
-        if let Some(Fades(now)) = fades {
+        if let Some(Fades { now, further, nearer }) = fades {
+            how.further = further;
+            how.times *= nearer;
             how.always = now;
             how.width = if now { how.width.min(TREES) } else { 0.0 };
         }
@@ -205,10 +220,10 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Steps::asked(None)).init_resource::<Heard>();
         app.add_systems(Update, (soften, |all: Query<(), Changed<MeshMaterial3d<Painted>>>, mut heard: ResMut<Heard>| heard.0 = all.iter().count()).chain());
-        let tree = app.world_mut().spawn((Mesh3d::default(), MeshMaterial3d::<Painted>::default(), VisibilityRange::abrupt(16.0, 42.0), Fades(false))).id();
+        let tree = app.world_mut().spawn((Mesh3d::default(), MeshMaterial3d::<Painted>::default(), VisibilityRange::abrupt(16.0, 42.0), Fades::default())).id();
         let now = |app: &mut App, fades: bool| {
             if let Some(mut own) = app.world_mut().get_mut::<Fades>(tree) {
-                own.set_if_neq(Fades(fades));
+                own.set_if_neq(Fades { now: fades, ..default() });
             }
             app.update();
             (app.world().resource::<Heard>().0, app.world().get::<VisibilityRange>(tree).unwrap().is_abrupt())

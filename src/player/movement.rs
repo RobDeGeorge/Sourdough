@@ -126,6 +126,9 @@ pub struct Movement {
     pub outside: Set,
     /// What whoever builds the world was last told, so that a game left right after a change tells it the next time.
     pub told: Set,
+    /// Shift only counts while it is held; else a tap on it is enough to run on. And what of that was told.
+    pub holds: bool,
+    pub told_holds: bool,
     /// As the file has it; known as soon as there is a world.
     #[serde(skip)]
     usual: Option<MovesRecipe>,
