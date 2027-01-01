@@ -74,6 +74,8 @@ pub struct Wish {
     scalp: f32,
     /// Nothing but stubble on the head.
     shaved: bool,
+    /// There is no room under a hat, so what is seen of the hair below it is painted: cut short.
+    clipped: bool,
 }
 
 impl Wish {
@@ -99,7 +101,7 @@ impl Wish {
         });
         let own = own(&who.from);
         let eye = who.eyes.map_or(own.eye.map(Vec3::from), |t| [linear(t) * 0.70, linear(t) * 1.75]);
-        Self { head: who.from.clone(), tone: skin_tone(who.skin), hair: linear(who.hair), much, eye, scalp: if super::figure::own_cut(who) { 0.50 } else { 1.0 }, shaved: super::folk::anew(&who.from) && who.cut == "shaved" && who.hat.is == "no_hat" }
+        Self { head: who.from.clone(), tone: skin_tone(who.skin), hair: linear(who.hair), much, eye, scalp: if super::figure::own_cut(who) { 0.50 } else { 1.0 }, shaved: super::folk::anew(&who.from) && who.cut == "shaved" && who.hat.is == "no_hat", clipped: super::folk::anew(&who.from) && who.hat.is != "no_hat" }
     }
 
     /// Whether the light falls as on the other, so that its picture can stay.
@@ -366,7 +368,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     let covered = wish.scalp < 1.0;
     let root = if covered { (wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.20) * 0.90 * wish.scalp).lerp(tone * 0.55, (0.30 + 0.45 * dark) * fair) } else { root };
     let edge = (covered && !wish.shaved).then(|| hairline(from));
-    let shaved = wish.shaved.then(|| hairline(from));
+    let shaved = (wish.shaved || wish.clipped).then(|| hairline(from));
     // Hairs lighter than the skin they stand in do not shade it: between them it is seen, and each is seen on it.
     let pale_hair = smooth(0.02, 0.25, (wish.hair.element_sum() - tone.element_sum()) / 3.0);
     // How much of the scalp is seen dark at a place: nowhere does it end sharply.
@@ -416,8 +418,8 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         q = q.lerp(shadow, c[2] * stubble * 0.95 * (1.0 - 0.90 * if real.is_some() { pale_hair } else { 0.0 }));
         let under = ground(i);
         // Shaved: the skin with a haze of short hairs, that ends nowhere sharply.
-        let haze = q * 0.55 + wish.hair * 0.25;
-        q = q.lerp(if wish.shaved { haze } else { root }, if let Some(soft) = &shaved { smooth(0.25, 1.0, Between::new(i, size, from.size).of(soft)[0]) * 0.45 } else if covered { under } else { c[1] * 0.92 });
+        let haze = if wish.clipped { q * 0.50 + wish.hair * 0.22 } else { q * 0.55 + wish.hair * 0.25 };
+        q = q.lerp(if shaved.is_some() { haze } else { root }, if let Some(soft) = &shaved { smooth(0.25, 1.0, Between::new(i, size, from.size).of(soft)[0]) * if wish.clipped { 0.80 } else { 0.45 } } else if covered { under } else { c[1] * 0.92 });
         // On a head made anew the hairs themselves come after, over this.
         q = q.lerp(brow, c[0] * if real.is_some() { 0.70 - 0.45 * pale_hair * dark } else { 1.0 });
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
@@ -433,6 +435,11 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     if real.is_some() && stubble * pale_hair > 0.02 {
         let hair = (wish.hair * 0.80).to_array().map(|v| byte(Color::linear_rgb(v, 0.0, 0.0).to_srgba().red) as f32);
         pale_stubble(&mut out, size, c, from.size, stubble * pale_hair, hair);
+    }
+    if let Some(edge) = shaved.as_ref().filter(|_| wish.clipped) {
+        // Those below lie in the shade of those above.
+        let of = |c: Vec3| c.to_array().map(|v| byte(Color::linear_rgb(v, 0.0, 0.0).to_srgba().red) as f32);
+        clipped_hairs(&mut out, size, edge, from.size, [of(wish.hair * 0.45), of(wish.hair * 0.95)]);
     }
     if let Some(edge) = &edge {
         let hair = (wish.hair * 0.80).lerp(tone * 0.9, 0.25 * fair);
@@ -599,6 +606,30 @@ fn fine_hairs(out: &mut [u8], size: UVec2, edge: &[[u8; 4]], small: UVec2, hair:
     }
 }
 
+/// Hair a few millimetres long all over the scalp, down toward the neck and a little every way; at its edge it thins out.
+fn clipped_hairs(out: &mut [u8], size: UVec2, edge: &[[u8; 4]], small: UVec2, hair: [[f32; 3]; 2]) {
+    let (w, h) = (size.x as f32, size.y as f32);
+    let mut seed = 0x1B87_3593_u32;
+    let mut any = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as f32 / u32::MAX as f32
+    };
+    let all = size.x * size.y / 9;
+    for n in 0..all {
+        let (root, dice, turn, long, strong) = (Vec2::new(any() * w, any() * h), any(), any() - 0.5, any(), any());
+        let (x, y) = ((root.x / w * small.x as f32) as usize, (root.y / h * small.y as f32) as usize);
+        let here = edge[y.min(small.y as usize - 1) * small.x as usize + x.min(small.x as usize - 1)][0] as f32 / 255.0;
+        if dice > smooth(0.12, 0.85, here) {
+            continue;
+        }
+        let way = Vec2::from_angle(turn * 0.9).rotate(Vec2::Y) * w * 0.0018 * (1.0 + 2.0 * long);
+        // The dark ones first, the light ones over them.
+        one_hair(out, size, root, way, 0.25 + 0.45 * strong, hair[(n * 2 / all) as usize]);
+    }
+}
+
 /// White stubble on a skin darker than itself: short hairs, each for itself, that lie downward and a little to the side.
 fn pale_stubble(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, much: f32, hair: [f32; 3]) {
     let (w, h) = (size.x as f32, size.y as f32);
@@ -609,16 +640,17 @@ fn pale_stubble(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, muc
         seed ^= seed << 5;
         seed as f32 / u32::MAX as f32
     };
-    for _ in 0..(size.x * size.y / 22) {
+    for _ in 0..(size.x * size.y / 14) {
         let (root, dice, turn, long, strong) = (Vec2::new(any() * w, any() * h), any(), any() - 0.5, any(), any());
         let (x, y) = ((root.x / w * small.x as f32) as usize, (root.y / h * small.y as f32) as usize);
         let here = mask[y.min(small.y as usize - 1) * small.x as usize + x.min(small.x as usize - 1)][2] as f32 / 255.0;
-        if dice > here * here * much.min(1.0) {
+        if dice > smooth(0.30, 0.95, here) * much.min(1.0) {
             continue;
         }
         // A millimetre or two.
         let way = Vec2::from_angle(turn * 1.1).rotate(Vec2::Y) * w * 0.0018 * (0.7 + 0.9 * long);
-        one_hair(out, size, root, way, 0.25 + 0.40 * strong, hair);
+        // Most are hardly lighter than the skin, or they lie on it like salt.
+        one_hair(out, size, root, way, 0.10 + 0.30 * strong * strong, hair);
     }
 }
 
@@ -724,7 +756,7 @@ mod tests {
         let plain = |q| flat(q, 32);
         let from = Layers { size: UVec2::new(8, 4), fine: UVec2::new(8, 4), eye: UVec2::ONE, skin: [plain([127, 127, 127, 0]), plain([0; 4]), plain([0; 4]), plain([0; 4])], relief: plain([128; 4]), eyes: [vec![0; 4], vec![0; 4]], real: Some(real) };
         for tone in [Vec3::new(0.45, 0.28, 0.21), Vec3::new(0.07, 0.035, 0.022)] {
-            let wish = Wish { head: "mara2".into(), tone, hair: Vec3::ZERO, much: [0.0; 6], eye: [Vec3::ZERO; 2], scalp: 1.0, shaved: false };
+            let wish = Wish { head: "mara2".into(), tone, hair: Vec3::ZERO, much: [0.0; 6], eye: [Vec3::ZERO; 2], scalp: 1.0, shaved: false, clipped: false };
             let made = skin(&from, &wish);
             let is = made.data.unwrap();
             for k in 0..3 {
