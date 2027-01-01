@@ -1,0 +1,138 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    9.6,
+    6.75,
+    13.2
+   ],
+   "to": [
+    9.6,
+    13.2
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "pick up the crate on the lighthouse porch",
+   "from": [
+    9.6,
+    6.75,
+    13.2
+   ],
+   "to": [
+    9.65,
+    13.45
+   ],
+   "expect": "reach",
+   "height": 6.55,
+   "look": [
+    9.8,
+    6.75,
+    14.6
+   ],
+   "grab": true,
+   "outside": [
+    2.2,
+    90,
+    8,
+    0.0667
+   ]
+  },
+  {
+   "name": "down the steps with it",
+   "through": [
+    [
+     9.326,
+     14.068
+    ],
+    [
+     8.917,
+     14.638
+    ]
+   ],
+   "to": [
+    8.143,
+    15.806
+   ],
+   "expect": "reach",
+   "linger": 0.6,
+   "outside": [
+    2.2,
+    90,
+    8,
+    0.0667
+   ]
+  },
+  {
+   "name": "up the steps with it",
+   "through": [
+    [
+     8.917,
+     14.638
+    ],
+    [
+     9.326,
+     14.068
+    ]
+   ],
+   "to": [
+    9.848,
+    13.215
+   ],
+   "expect": "reach",
+   "height": 6.55,
+   "linger": 0.6,
+   "outside": [
+    2.2,
+    -90,
+    8,
+    0.0667
+   ]
+  },
+  {
+   "name": "crouched with it",
+   "to": [
+    10.2,
+    12.2
+   ],
+   "expect": "reach",
+   "crouch": true,
+   "linger": 1.5,
+   "outside": [
+    2.2,
+    -130,
+    14,
+    0.0667
+   ]
+  },
+  {
+   "name": "let go of it standing at the wall",
+   "to": [
+    10.0,
+    12.4
+   ],
+   "expect": "reach",
+   "look": [
+    10.6,
+    8.4,
+    9.0
+   ],
+   "grab": true,
+   "linger": 1.6,
+   "outside": [
+    2.2,
+    -130,
+    14,
+    0.0667
+   ]
+  }
+ ]
+}
