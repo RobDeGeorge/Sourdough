@@ -1981,9 +1981,11 @@ mod tests {
         assert!(on_it.iter().skip(at(0.5)).all(|m| (m.feet().y - 0.9).abs() < 0.03 && m.pos.z.abs() < 0.05), "{:?}", on_it.last());
         assert!((12.0..13.4).contains(&on_it.last().unwrap().pos.x), "{:?}", on_it.last());
         assert!(level_one.windows(2).all(|p| p[0].0.feet().distance(p[1].0.feet()) < 0.3), "it jumped");
-        // Uphill it gets slower.
-        let steep = zips(-6.0, 1.6, 0.0, |_, i| (i == at(0.25), false));
-        assert!(steep.iter().filter(|(_, s)| s.gliding().is_some()).zip(steep.iter().filter(|(_, s)| s.gliding().is_some()).skip(1)).all(|(a, b)| b.0.vel.length() < a.0.vel.length()) && held(&steep) > at(0.5));
+        // Uphill it gets slower, downhill faster. The jump comes early enough to reach a cable that climbs.
+        let speeds = |path: &[(Motion, Moves)]| path.iter().filter(|(_, s)| s.gliding().is_some()).map(|(m, _)| m.vel.length()).collect::<Vec<_>>();
+        let (up, down) = (speeds(&zips(-6.0, 1.6, 0.0, |_, i| (i == at(0.05), false))), speeds(&zips(3.0, 1.0, 0.0, |_, i| (i == at(0.05), false))));
+        assert!(up.len() > at(0.5) && up.windows(2).all(|v| v[1] < v[0]), "{up:?}");
+        assert!(down.len() > at(0.3) && down.windows(2).skip(1).all(|v| v[1] > v[0]), "{down:?}");
         // Space: off it, up, with all the speed; and not back on to it at once.
         let off = zips(0.0, 2.2, 0.0, |_, i| (i == at(0.25) || i == at(1.2), false));
         let (leaves, _) = off[at(1.2) + 1];
