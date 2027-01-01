@@ -285,7 +285,7 @@ impl Person {
         who.hair = if old { MANES[of(throw(), 2) + 10] } else { MANES[of(throw(), if sum > 480 || throw() > 0.95 { 10 } else { 3 })] };
         let cuts: &[&str] = if man(one) { &["crop", "crop", "crop", "back", "curls", "loose", "shaved", "cap"] } else { &["pony", "pony", "bob", "bob", "back", "loose", "curls", "crop", "cap"] };
         who.cut = cuts[of(throw(), cuts.len())].into();
-        who.beard = if man(one) { ["none", "stubble", "stubble", "short", "full"][of(throw(), 5)] } else { "none" }.into();
+        who.beard = if man(one) { ["none", "stubble", "stubble", "short"][of(throw(), 4)] } else { "none" }.into();
         // Red hair and freckles, dark skin and dark eyes go together more often than not.
         who.eyes = Some(EYES[of(throw(), if sum < 400 { 3 } else { EYES.len() })]);
         let two = |t: f32| (t * 50.0).round() / 50.0;
