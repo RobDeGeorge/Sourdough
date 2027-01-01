@@ -751,7 +751,7 @@ fn stand(
         }
         let pose = if switches.on("lives_by_takes")
             && (from_outside || switches.on("lives_in_own_eyes"))
-            && !(moment.low || moment.sliding || own.gait.curl >= 0.01)
+            && !((moment.low || moment.sliding) && !switches.on("lives_low") || own.gait.curl >= 0.01)
             && let Some(lives) = own.lives.as_mut().filter(|l| l.fits(rest))
         {
             manner = LIVES;
