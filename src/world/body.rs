@@ -457,7 +457,7 @@ fn stand(
     (space, sea): (SpatialQuery, Sea),
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
-    (mut own, mut shown, wrists, mut trod, uses): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>),
+    (mut own, mut shown, wrists, mut trod, uses, mut head): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>, ResMut<super::loose::Head>),
     (sitting, aboard, grips, cabin, ladder, boats, stoop): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>, Res<Stoop>),
     (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
@@ -691,6 +691,7 @@ fn stand(
     let mut pose = if let Some(mut plan) = plan {
         own.gait = Gait::default();
         trod.counts = false;
+        head.goes_to(eye.y, time.delta_secs());
         match &bare {
             Some(bare) => plan.fist = bare.frame.fist,
             // Today's body swims as it did.
@@ -710,6 +711,7 @@ fn stand(
         own.gait.real = switches.on("real_walk");
         own.gait.lap = shown.lap;
         own.gait.short = !switches.on("long_steps");
+        own.gait.runs_on = switches.on("lands_running");
         // The second jump: knees up, and down again before one lands. Over a thing one puts a hand on, the legs swing past it, now on this side, now on that.
         let bump = |t: f32, up: f32, holds: f32, down: f32| smoothly(t / up) * (1.0 - smoothly((t - holds) / (down - holds)));
         let over = moves.over().filter(|_| body_moves);
@@ -727,6 +729,7 @@ fn stand(
             None => (moves.second().filter(|_| body_moves).map_or(0.0, |t| bump(t, 0.14, 0.30, 0.65)), 0.0),
         };
         let pose = own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at));
+        head.goes_to(eye.y - if motion.ground.is_some() { own.gait.sunk() } else { 0.0 }, time.delta_secs());
         trod.counts = own.gait.real;
         for (foot, parts) in own.gait.touched.iter().enumerate() {
             for (part, hard) in parts.iter().enumerate() {
