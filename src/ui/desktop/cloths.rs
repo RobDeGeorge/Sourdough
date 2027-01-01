@@ -16,6 +16,7 @@ const CLOTHS: &[(&str, &str, f32)] = &[
     ("Top_Shirt", "shirt", 1.244),
     ("Top_Shirt_Under", "shirt", 1.244),
     ("Top_Waistcoat", "waistcoat", 1.229),
+    ("Top_Oilskin", "oilskin_jacket", 1.317),
     ("Bottom_Work", "work_trousers", 1.307),
     ("Bottom_Work_Under", "work_trousers", 1.307),
     ("Bottom_Work_Tucked", "work_trousers", 1.307),
