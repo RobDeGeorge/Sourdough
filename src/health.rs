@@ -31,11 +31,13 @@ pub struct Health {
     quiet: f32,
     /// Nothing harms it just now.
     pub spared: bool,
+    /// At a page or a menu: nothing hurts but what was asked for there, the Dev page's trial.
+    pub away: bool,
 }
 
 impl Default for Health {
     fn default() -> Self {
-        Self { now: WELL, quiet: 0.0, spared: false }
+        Self { now: WELL, quiet: 0.0, spared: false, away: false }
     }
 }
 
@@ -119,7 +121,9 @@ pub fn live(time: Res<Time>, feel: Res<Feel>, mut harms: MessageReader<Harm>, mu
     }
     let hurts = feel.get("health.hurts", 1.0);
     for harm in harms.read() {
-        if let Ok(mut one) = all.get_mut(harm.on) {
+        if let Ok(mut one) = all.get_mut(harm.on)
+            && (!one.away || harm.kind == Kind::Trial)
+        {
             let had = one.now;
             if one.suffer(harm.much * hurts) {
                 down.write(Down(harm.on));
@@ -152,6 +156,20 @@ mod tests {
         (0..900).for_each(|_| one.rest(0.1, 5.0, 8.0, 33.0));
         one.mends(50.0);
         assert_eq!(one.left(), 0.0);
+    }
+
+    #[test]
+    fn at_a_page_only_the_trial_hurts() {
+        let mut app = App::new();
+        app.add_message::<Harm>().add_message::<Heal>().add_message::<Down>().init_resource::<Time>().insert_resource(Feel::default()).add_systems(Update, live);
+        let on = app.world_mut().spawn(Health { away: true, ..default() }).id();
+        let mut left = |away: bool, kind: Kind| {
+            app.world_mut().get_mut::<Health>(on).unwrap().away = away;
+            app.world_mut().write_message(Harm { on, much: 20.0, kind, from: None });
+            app.update();
+            (app.world().get::<Health>(on).unwrap().left() * 100.0).round()
+        };
+        assert_eq!((left(true, Kind::Fall), left(true, Kind::Trial), left(false, Kind::Fall)), (100.0, 80.0, 60.0));
     }
 
     #[test]
