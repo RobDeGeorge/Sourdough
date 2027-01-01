@@ -123,7 +123,7 @@ mod spent_lights;
 mod ship_arm;
 pub mod ship_lights;
 mod skim;
-pub(crate) mod skimmer;
+mod skimmer;
 mod skimmer_model;
 mod ship_shape;
 mod ship_cries;

@@ -26,8 +26,6 @@ use crate::switches::{Switch, Switches, switched_on};
 /// The rider's eyes, and the grips of the handlebar, in her own space.
 const EYE: Vec3 = Vec3::new(0.0, 1.62, 0.25);
 pub(super) const GRIPS: [Vec3; 2] = [Vec3::new(-0.34, 1.12, -0.42), Vec3::new(0.34, 1.12, -0.42)];
-/// The bar turns no further than both arms can follow, radians.
-const STEERS: f32 = 0.35;
 /// From her middle one can get on, metres. And so far to her left one gets off.
 const REACH: f32 = 1.9;
 const OFF: f32 = 1.9;
@@ -522,7 +520,7 @@ fn ride(
         at.rotation = turn;
         her.rests(&was, wet > 0);
         for mut bar in &mut bars {
-            let to = Quat::from_rotation_y(-STEERS * go.turn);
+            let to = Quat::from_rotation_y(-0.45 * go.turn);
             bar.rotation = bar.rotation.slerp(to, 1.0 - (-10.0 * dt).exp());
         }
 
@@ -624,27 +622,9 @@ fn view(
     (cabin.climbs, cabin.slides) = (false, false);
     cabin.frame = Transform::from_translation(at.transform_point(EYE - PILOT)).with_rotation(at.rotation);
     let steered = bars.iter().next().map_or(Quat::IDENTITY, |b| b.rotation);
-    let (hands, thumbs) = at_grips(steered);
-    (cabin.hands, cabin.thumbs) = (hands.map(|g| g - EYE + PILOT), thumbs);
-    cabin.bar = Some(steered.to_euler(EulerRot::YXZ).0);
-}
-
-/// Where the hands are with the bar turned so, in her own space, and which way the thumbs lie: it lies crosswise, so knuckles forward
-/// and the thumbs towards each other.
-fn at_grips(steered: Quat) -> ([Vec3; 2], [Vec3; 2]) {
-    (GRIPS.map(|g| POST + steered * (g - POST)), [Vec3::X, Vec3::NEG_X].map(|way| steered * way))
-}
-
-/// Somebody with these bones on her, the bar turned by this share of all it can, seen from outside or not: how they hold themselves, and
-/// where the grips are.
-#[cfg(test)]
-pub(crate) fn rider(share: f32, whole: bool, rest: &super::body::Places, eyes: Vec3) -> (super::gait::Pose, [Vec3; 2]) {
-    let steer = share * STEERS;
-    let (hands, thumbs) = at_grips(Quat::from_rotation_y(steer));
-    let feet = [-1.0, 1.0].map(|s| BOARDS * Vec3::new(s, 1.0, 1.0));
-    let mut plan = super::postures::aboard(Transform::IDENTITY, feet, hands.map(Some), 0.3, EYE).at_the_bar(steer, 1.0, whole, EYE, rest, eyes);
-    plan.handles = [0, 1].map(|i| Some((hands[i], thumbs[i])));
-    (super::postures::lay(&plan, EYE, (0.0, -0.1), rest, eyes), hands)
+    cabin.hands = GRIPS.map(|g| POST + steered * (g - POST) - EYE + PILOT);
+    // The bar lies crosswise: knuckles forward, the thumbs towards each other.
+    cabin.thumbs = [Vec3::X, Vec3::NEG_X].map(|way| steered * way);
 }
 
 #[cfg(test)]

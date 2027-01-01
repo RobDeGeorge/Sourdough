@@ -20,10 +20,6 @@ pub struct Plan {
     pub turn: Quat,
     /// How far hips, spine and chest lean ahead, in radians.
     pub lean: [f32; 3],
-    /// How hips, spine and chest turn and tip besides, and how far all of it is off from where the eye has it: only for who is seen
-    /// from outside, where the head need not stay with the view.
-    pub sways: [Quat; 3],
-    pub shift: Vec3,
     /// How the head stands on it; the eye is where the view is all the same.
     pub head: Quat,
     /// So far behind the eyes the chest is held.
@@ -55,35 +51,7 @@ impl Plan {
     pub(super) fn new(turn: Quat) -> Self {
         let out = |arm: usize| turn * Vec3::new(side(arm) * 0.55, -1.0, 0.45);
         let ahead = |leg: usize| turn * Vec3::new(side(leg) * 0.12, 0.45, -1.0);
-        Self { turn, lean: [0.0; 3], sways: [Quat::IDENTITY; 3], shift: Vec3::ZERO, head: turn, back: 0.0, sinks: 0.0, ankles: [Vec3::ZERO; 2], kicks: None, soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2], handles: [None; 2], fist: IN_FIST }
-    }
-
-    /// Hips, spine and chest, as they stand.
-    fn trunk(&self) -> [Quat; 3] {
-        std::array::from_fn(|i| self.turn * self.sways[i] * Quat::from_rotation_x(-self.lean[i]))
-    }
-
-    /// Where the hips are under that eye.
-    fn hips(&self, eye: Vec3, rest: &Places, eyes: Vec3) -> Vec3 {
-        let part = |a: usize, b: usize| rest[b] - rest[a];
-        let [hips, spine, chest] = self.trunk();
-        let up = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) + self.head * (eyes - rest[NECK]);
-        eye - up + self.turn * Vec3::Z * self.back + self.shift
-    }
-
-    /// At a bar that lies crosswise and is turned by `steer`, `much` from 0 to 1 already: the shoulders go round with it, for the arms are
-    /// no longer than they are. `whole`, seen from outside, one leans over it from the seat and the head goes along; in one's own eyes the
-    /// view stays, and the shoulders come as far ahead as they can beneath it.
-    pub fn at_the_bar(mut self, steer: f32, much: f32, whole: bool, eye: Vec3, rest: &Places, eyes: Vec3) -> Self {
-        let sat = self.hips(eye, rest, eyes);
-        for (i, (lean, turns)) in [(0.26, 0.15), (0.46, 0.55), (0.54, 1.0)].into_iter().enumerate() {
-            self.lean[i] += (if whole { lean } else { 0.17 * i as f32 } - self.lean[i]) * much;
-            self.sways[i] = Quat::from_rotation_y(steer * turns * much);
-        }
-        if whole {
-            self.shift += (sat - self.hips(eye, rest, eyes)) * much;
-        }
-        self
+        Self { turn, lean: [0.0; 3], head: turn, back: 0.0, sinks: 0.0, ankles: [Vec3::ZERO; 2], kicks: None, soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2], handles: [None; 2], fist: IN_FIST }
     }
 }
 
@@ -608,8 +576,9 @@ pub fn gets_up(edge: Vec3, into: Vec3, done: f32, left: bool, eye: Vec3, rest: &
 pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) -> Pose {
     let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
     let part = |a: usize, b: usize| rest[b] - rest[a];
-    let [hips, spine, chest] = plan.trunk();
-    let mut at = plan.hips(eye, rest, eyes);
+    let [hips, spine, chest] = plan.lean.map(|by| plan.turn * Quat::from_rotation_x(-by));
+    let up = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) + plan.head * (eyes - rest[NECK]);
+    let mut at = eye - up + plan.turn * Vec3::Z * plan.back;
     if plan.sinks > 0.0 {
         let over = |leg: usize| {
             let [_, thigh, _, shin, foot, _] = LEGS[leg];

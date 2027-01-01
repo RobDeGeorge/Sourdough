@@ -635,38 +635,6 @@ mod tests {
         }
     }
 
-    /// Note 154: whoever one is, on the Skimmer both hands are at the grips however far the bar is turned, the elbows hang below the
-    /// shoulders, and no arm is much longer than it is.
-    #[test]
-    fn everybody_reaches_the_bar() {
-        use crate::world::{gait::ARMS, postures::IN_FIST, skimmer::rider};
-        let kit = Kit::read(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/kit.folk")).unwrap()).unwrap();
-        let mut people: Vec<Person> = super::super::folk::looks().to_vec();
-        for (name, much) in super::super::folk::BODY.sliders.iter().flat_map(|s| [(s.0, -1.0), (s.0, 1.0)]) {
-            people.push(Person { name: format!("{name} {much}"), body: [(name.to_string(), much)].into(), ..default() });
-        }
-        let mut wrong = vec![];
-        for who in people {
-            let name = who.name.clone();
-            let face = Face { layers: None, hand: None, coat: default(), shine: default(), hairs: vec![], cloths: vec![] };
-            let figure = made(&kit, who, vec![], face, vec![], true).unwrap().figure;
-            for whole in [true, false] {
-                for share in [-1.0, -0.5, 0.0, 0.5, 1.0] {
-                    let (pose, grips) = rider(share, whole, &figure.joints, figure.eyes);
-                    for (arm, side) in [-1.0, 1.0].into_iter().enumerate() {
-                        let [_, upper, _, fore, hand] = ARMS[arm];
-                        let fist = pose.at[hand] + pose.turn[hand] * (IN_FIST * Vec3::new(side, 1.0, 1.0));
-                        let (off, below, long) = (fist.distance(grips[arm]), pose.at[upper].y - pose.at[fore].y, pose.long[upper]);
-                        if off > if whole { 0.015 } else { 0.05 } || below < 0.05 || whole && long > 1.33 {
-                            wrong.push(format!("{name}, {whole}, bar {share}, arm {arm}: {off:.3} m off, elbow {below:.2} m below, {long:.2} times as long"));
-                        }
-                    }
-                }
-            }
-        }
-        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
-    }
-
     /// Every piece of the wardrobe as it lies on people of many shapes, for `blender/people/legs/layers/come.py`, which counts what comes
     /// through what in twelve postures: `CLOTHES=folder cargo test the_clothes_as_worn -- --ignored`.
     #[test]
