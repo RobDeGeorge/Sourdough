@@ -29,6 +29,7 @@ pub static FACE_PARTS: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 pub fn real(switches: &crate::switches::Switches) {
     REAL_SKINS.store(switches.on("real_skins"), std::sync::atomic::Ordering::Relaxed);
     CLEAR_EYES.store(switches.on("clear_eyes"), std::sync::atomic::Ordering::Relaxed);
+    crate::world::bones::LID_SHADE.store(switches.on("lid_shade"), std::sync::atomic::Ordering::Relaxed);
     FACE_PARTS.store(switches.on("face_parts"), std::sync::atomic::Ordering::Relaxed);
 }
 
