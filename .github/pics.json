@@ -1,0 +1,101 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "a0-first",
+   "hour": 11,
+   "pos": [
+    0.45,
+    1.5,
+    -1.3
+   ],
+   "target": [
+    0,
+    1.35,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "a1-second",
+   "hour": 11,
+   "pos": [
+    0.45,
+    1.5,
+    -1.3
+   ],
+   "target": [
+    0,
+    1.35,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "a2-side",
+   "hour": 11,
+   "pos": [
+    1.25,
+    1.55,
+    -0.5
+   ],
+   "target": [
+    0,
+    1.38,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "a3-side-again",
+   "hour": 11,
+   "pos": [
+    1.25,
+    1.55,
+    -0.5
+   ],
+   "target": [
+    0,
+    1.38,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "a4-other-side",
+   "hour": 11,
+   "pos": [
+    -1.25,
+    1.55,
+    -0.5
+   ],
+   "target": [
+    0,
+    1.38,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  }
+ ],
+ "as": "spots"
+}
