@@ -607,14 +607,18 @@ impl Moves {
         // Still shooting up: only what is low, and only if one would run into it. The jump came too early for the hands, and it would end there.
         let rises = m.ground.is_none() && m.vel.y >= 2.5;
         let high = if m.ground.is_some() || rises { r.vault } else { r.reach };
+        // In the air the feet are nearly as high already, and what is left of it stops one all the same.
+        let least = if m.ground.is_none() && ask.flow.hands { 0.05 } else { r.low };
+        // Whoever comes off a wall at a slant gets up with all of the speed, and not with what of it points ahead.
+        let comes = if ask.flow.hands && self.had.dot(ask.way) > 0.5 * self.had.length() * ask.way.length() { ask.way.normalize_or_zero() * self.had.length() } else { self.had };
         // Whoever has pressed Ctrl wants to go under, and not up.
         if (if m.ground.is_some() { ask.jump } else { (!rises || ask.flow.hands) && self.wants == 0.0 })
-            && let Some(mut over) = over(m, self.had, &solids.low, ask.way, high, r)
-            && (!rises || hits(m, &over))
+            && let Some(mut over) = over(m, comes, &solids.low, ask.way, (least, high), r)
+            && (!(rises || over_edge(&over) < m.feet().y + r.low) || m.ground.is_some() || hits(m, &over))
         {
             if let Doing::Over { past: false, takes, then, quick, .. } = &mut over
                 && ask.flow.hands
-                && self.had.dot(ask.way) >= r.slide_from
+                && comes.dot(ask.way) >= r.slide_from
             {
                 (*takes, *quick) = (takes.min(r.climb_quick), true);
                 *then *= r.climb_quick_keeps / r.climb_keeps.max(0.01);
@@ -1075,6 +1079,11 @@ pub fn carried(m: &mut Motion, moves: &Moves, ask: Ask, wish: Vec3, r: &MovesRec
     way * speed
 }
 
+/// How high the edge is that one goes over.
+fn over_edge(over: &Doing) -> f32 {
+    if let Doing::Over { edge, .. } = over { edge.y } else { f32::MAX }
+}
+
 /// Whether who is in the air runs into this before the feet are as high as it is.
 fn hits(m: &Motion, over: &Doing) -> bool {
     let Doing::Over { edge, .. } = over else { return false };
@@ -1084,7 +1093,7 @@ fn hits(m: &Motion, over: &Doing) -> bool {
 }
 
 /// Something in the way that one can get over, or up on.
-fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, high: f32, r: &MovesRecipe) -> Option<Doing> {
+fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, (least, high): (f32, f32), r: &MovesRecipe) -> Option<Doing> {
     let way = way.with_y(0.0);
     if way.length() < 0.3 {
         return None;
@@ -1102,12 +1111,12 @@ fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, high: f32, r: &MovesReci
     let ahead = if m.ground.is_some() { r.ahead } else { r.ahead.min(0.8) };
     let steps = (ahead / 0.1) as usize;
     let (out, top) = (3..=steps).map(|i| i as f32 * 0.1).find_map(|out| {
-        let hit = ray(feet + way * out + Vec3::Y * (high + 0.05), Dir3::NEG_Y, high + 0.05 - r.low)?;
+        let hit = ray(feet + way * out + Vec3::Y * (high + 0.05), Dir3::NEG_Y, high + 0.05 - least)?;
         // It began inside: too high.
         (hit.distance.f32() > 0.01 && walkable(hit.normal.f32())).then_some((out, high + 0.05 - hit.distance.f32()))
     })?;
     // A hill rises too, and so do stairs: only what stands upright is in the way.
-    let face = ray(feet + Vec3::Y * (top - 0.12), along, out + 0.1);
+    let face = ray(feet + Vec3::Y * (top - 0.12).max(top * 0.5), along, out + 0.1);
     let foot = ray(feet + Vec3::Y * (top * 0.25), along, out + 0.1);
     if face.is_some_and(|f| walkable(f.normal.f32())) {
         return None;
@@ -1117,6 +1126,10 @@ fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, high: f32, r: &MovesReci
         return None;
     }
     let top_at = |far: f32| (feet + way * far).with_y(feet.y + top + 0.04);
+    // What is left of a wall, and not the next of some stairs: before it the ground is far below.
+    if top < r.low && ray(top_at(face - 0.35), Dir3::NEG_Y, r.low + 0.04).is_some() {
+        return None;
+    }
     let grips = top_at(face) - Vec3::Y * 0.04;
     let by = top_at((face - BODY_RADIUS - 0.03).max(0.0));
 
@@ -1284,6 +1297,28 @@ mod tests {
                 assert!(goes(true) > 6.0, "{high} m, {long} long, jumped {from:.1} m before it: down to {} m/s, and {} with the switch off", goes(true), goes(false));
             }
         }
+    }
+
+    /// Jumping up some stairs at a run one lands on them, and does not climb over every step.
+    #[test]
+    fn stairs_met_in_the_air_are_still_no_walls() {
+        let steps = (0..12).map(|i| block(Vec3::new(0.3, 0.17 * (i + 1) as f32, 6.0), Vec3::new(0.15 + 0.3 * i as f32, 0.085 * (i + 1) as f32, 0.0)));
+        let mut app = world(steps.collect::<Vec<_>>());
+        for from in (0..12).map(|i| i as f32 * 0.25) {
+            let path = flows(&mut app, Vec3::X * -6.0, 1.2, (true, true, true), FLOWS, move |m, _, _| (Vec3::X, m.pos.x > -from && m.ground.is_some(), false));
+            assert!(path.iter().all(|(_, s)| s.over().is_none()), "jumped {from:.2} m before them");
+        }
+    }
+
+    /// Up on a deck at a slant, as off the wall before it, and on with the speed one came with (10.4 to 3.2 m/s, 1 January).
+    #[test]
+    fn at_a_slant_up_on_a_deck_the_speed_goes_on() {
+        let slant = Vec3::new(0.64, 0.0, 0.77).normalize();
+        let path = flows(&mut world([wall(1.25, 6.0)]), Vec3::new(-5.0, 0.0, -5.0), 1.8, (true, true, true), FLOWS, move |m, _, _| {
+            (if m.pos.x < -1.3 { slant } else { Vec3::X }, m.pos.x > -1.2 && m.pos.x < 0.0 && m.ground.is_some(), false)
+        });
+        let on: Vec<_> = path.iter().filter(|(m, _)| (0.3..2.0).contains(&m.pos.x)).map(|(m, _)| (level(m), m.feet().y)).collect();
+        assert!(!on.is_empty() && on.iter().all(|(fast, high)| *fast > 6.5 && *high > 1.2), "{on:?}");
     }
 
     #[test]
