@@ -7,6 +7,7 @@ use bevy::prelude::*;
 
 use super::lights::SHADOW_ONLY;
 use super::rifle::NEARER;
+use super::soft::Fades;
 use crate::player::PlayerIntent;
 use crate::player::motion::Motion;
 use crate::state::AppState;
@@ -99,7 +100,8 @@ fn look(time: Res<Time>, switches: Res<Switches>, intent: Res<PlayerIntent>, pla
 }
 
 /// What the engine draws by its distance, such as thorn, heather, fern and reed: in the cone it all counts as so much nearer.
-fn stretch(mut commands: Commands, through: Res<Through>, mut things: Query<(Entity, &GlobalTransform, &mut VisibilityRange, Option<&Usual>, Option<&RenderLayers>)>) {
+/// Trees do that by themselves (`Fades`): two opinions on who is in the cone left some of them without a shape (note 160).
+fn stretch(mut commands: Commands, through: Res<Through>, mut things: Query<(Entity, &GlobalTransform, &mut VisibilityRange, Option<&Usual>, Option<&RenderLayers>), Without<Fades>>) {
     for (thing, at, mut range, usual, layers) in &mut things {
         // A shadow is as far off as ever.
         let held = layers != Some(&SHADOW_ONLY) && through.holds(at.translation(), WIDE);

@@ -19,6 +19,7 @@ mod keep;
 mod loud;
 mod look;
 mod menu;
+mod movement;
 mod net;
 pub use net::send_run;
 mod notes;
@@ -38,6 +39,7 @@ mod skin;
 mod sky;
 mod someone;
 mod studio;
+mod crew;
 mod talk;
 mod terminal;
 mod typing;
@@ -134,7 +136,7 @@ impl Plugin for DesktopUiPlugin {
         app.init_resource::<Panel>()
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
-            .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, (place::PlacePlugin, rate::RatePlugin, waves::WavesPlugin), studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
+            .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, (place::PlacePlugin, rate::RatePlugin, waves::WavesPlugin), studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, (talk::TalkPlugin, crew::CrewPlugin), movement::MovementPagePlugin, version::VersionPlugin, curtain::CurtainPlugin))
             .add_plugins((build::BuildPlugin, dev::DevPlugin, bag::BagPlugin, faint::FaintPlugin))
             .add_plugins((figure::FigurePlugin, flesh::FleshPlugin, maker::MakerPlugin, whole::WholePlugin))
             .add_observer(draw_here)
@@ -223,7 +225,7 @@ fn hear_game(
         match event {
             ToUi::Failed { message } => *panel = Panel::Failed(message.clone()),
             ToUi::Arriving { .. } => *panel = Panel::Arriving,
-            // `MINDTIDE_OPEN=menu`: to measure what the menu costs. `graphics`, or any other: that page of it, for a picture.
+            // `MINDTIDE_OPEN=menu`: to measure what the menu costs. `graphics`, or any other: that page of it, for a picture; `dev:Movement`: that part of the page.
             ToUi::Ready { .. } if Page::named(&opened().0).is_some() => {
                 *panel = Panel::Paused;
                 menu.turn_to(Page::named(&opened().0).unwrap_or(Page::Main));
