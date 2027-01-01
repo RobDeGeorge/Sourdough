@@ -69,6 +69,8 @@ const SOONER: f32 = 14.0;
 /// Who grows the meadows. Not Bevy's own pool of four: the shaders are built there, for seconds each, and
 /// while one flies over new land a hundred of them stand before the grass (28 December 2026: up to 28 s).
 static MEADOW_HANDS: std::sync::LazyLock<TaskPool> = std::sync::LazyLock::new(|| hands("Meadows"));
+/// And the ground itself, which must not wait for a meadow either.
+static LAND_HANDS: std::sync::LazyLock<TaskPool> = std::sync::LazyLock::new(|| hands("Land"));
 
 /// A few threads for one sort of work that must wait for no other.
 pub(super) fn hands(name: &str) -> TaskPool {
@@ -146,9 +148,39 @@ impl Plan {
 
     /// Whether something that grows would be in the way here.
     pub(super) fn kept_free(&self, p: Vec2) -> bool {
-        self.places.iter().any(|place| place.holds(p)) || self.ways.iter().any(|w| w.distance_squared(p) < 1.9 * 1.9)
+        kept_free(&self.places, &self.ways, p)
     }
 }
+
+fn kept_free(places: &[Place], ways: &[Vec2], p: Vec2) -> bool {
+    places.iter().any(|place| place.holds(p)) || ways.iter().any(|w| w.distance_squared(p) < 1.9 * 1.9)
+}
+
+/// What decides which trees shade the ground, to take along to another thread.
+struct Shades {
+    places: Vec<Place>,
+    ways: Vec<Vec2>,
+    rules: Vec<super::strewn::Rule>,
+    own_ground: Option<f32>,
+}
+
+impl Shades {
+    /// None with the switch `tree_shade` off.
+    fn of(plan: &Plan, area: &CurrentArea, switches: &Switches) -> Option<Self> {
+        switches.on("tree_shade").then(|| Self { places: plan.places.clone(), ways: plan.ways.clone(), rules: area.def.strewn.clone(), own_ground: area.def.own_ground })
+    }
+}
+
+/// Ground that other threads make: 14 to 18 ms for a square under trees, and that in one picture (kora, 31 December).
+#[derive(Default)]
+struct Making {
+    squares: HashMap<Square, Task<Option<Mesh>>>,
+    shades: Option<Arc<Option<Shades>>>,
+    /// `Land::touches` when they were begun: ground that was changed by hand since is made anew.
+    touches: u32,
+}
+/// So many at once; the nearest first.
+const MADE_AT_ONCE: usize = 8;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Place {
@@ -409,6 +441,7 @@ pub struct Land {
     /// Whether the well has its shaft, and the rock its door to the cinema: the switches `well` and `cinema`.
     opens: [bool; 2],
     drawn: HashMap<Square, Entity>,
+    making: Making,
     solid: HashMap<Square, Entity>,
     grass: HashMap<Square, Meadow>,
     /// What of it has grown and is not on the graphics card yet.
@@ -746,6 +779,7 @@ fn begin(mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea
         open_sea: false,
         opens: [switches.on("well"), switches.on("cinema")],
         drawn: default(),
+        making: default(),
         solid: default(),
         grass: default(),
         waiting: default(),
@@ -865,14 +899,38 @@ fn draw(
     let began = bevy::platform::time::Instant::now();
     let missing: Vec<Square> = land.wanted.iter().copied().filter(|s| !land.drawn.contains_key(s)).collect();
     let mut changed = false;
+    let mut making = std::mem::take(&mut land.making);
+    if making.touches != land.touches {
+        making.squares.clear();
+        making.touches = land.touches;
+    }
+    if plans.is_changed() || area.is_changed() || switches.is_changed() {
+        making.shades = None;
+    }
+    making.squares.retain(|s, _| land.wanted.contains(s));
+    let shades = making.shades.get_or_insert_with(|| Arc::new(Shades::of(plan, &area, &switches))).clone();
+    // Nobody waits for a picture before the world stands; and in a browser there is no other thread.
+    let elsewhere = !unseen(&state) && !*super::grove::ONE_THREAD;
     for s in missing {
         let Some(points) = land.points(plan, &raws, s) else { continue };
         let own = Own::seen_from(&area, plan, s, land.opens);
+        let made = if let Some(task) = making.squares.get_mut(&s) {
+            let Some(mesh) = check_ready(task) else { continue };
+            making.squares.remove(&s);
+            mesh
+        } else if elsewhere {
+            if making.squares.len() < MADE_AT_ONCE && let Some(kept) = land.keep(plan, &raws, s) {
+                let (patch, shades) = (plan.patch, shades.clone());
+                making.squares.insert(s, LAND_HANDS.spawn(async move { shaded(&kept.points(), patch, s, own, (*shades).as_ref()) }));
+            }
+            continue;
+        } else {
+            shaded(&points, plan.patch, s, own, (*shades).as_ref())
+        };
         let part = commands
             .spawn(((InArea, Layer::Ground), Name::new("Tile"), Transform::from_translation(s.middle(*origin)), Visibility::Hidden))
             .id();
-        if let Some(mut mesh) = ground(&points, plan.patch, s.wide as f32, own) {
-            shade(&mut mesh, shadow(&points, plan, &area, s, &switches), plan.patch);
+        if let Some(mesh) = made {
             commands.entity(part).insert((Mesh3d(meshes.add(mesh)), MeshMaterial3d(land.paint.clone())));
         }
         if s.wide > SMALLEST * 2 {
@@ -888,6 +946,7 @@ fn draw(
             break;
         }
     }
+    land.making = making;
     let wanted: HashSet<Square> = land.wanted.iter().copied().collect();
     let old: Vec<Square> = land.drawn.keys().copied().filter(|s| !wanted.contains(s)).collect();
     if !changed && old.is_empty() {
@@ -1379,19 +1438,23 @@ fn water(points: &Points, steps: usize, wide: f32, level: f32, own: Own, ends: [
 }
 
 /// How much of the sky the trees leave to each point of a patch.
-fn shadow(points: &Points, plan: &Plan, area: &CurrentArea, s: Square, switches: &Switches) -> Option<Vec<f32>> {
-    if !switches.on("tree_shade") {
-        return None;
-    }
-    sky_left(&area.def.strewn, s.least(), s.wide, plan.patch, |p| {
-        let mut spot = points.spot(p, s.wide as f32, plan.patch);
+fn shadow(points: &Points, patch: usize, s: Square, shades: &Shades) -> Option<Vec<f32>> {
+    sky_left(&shades.rules, s.least(), s.wide, patch, |p| {
+        let mut spot = points.spot(p, s.wide as f32, patch);
         let place = s.least().as_vec2() + p;
         // No tree stands there: the same as in `grove.rs`.
-        if plan.kept_free(place) || area.def.own_ground.is_some_and(|half| place.abs().max_element() < half + 1.0) {
+        if kept_free(&shades.places, &shades.ways, place) || shades.own_ground.is_some_and(|half| place.abs().max_element() < half + 1.0) {
             spot.high = f32::MIN;
         }
         spot
     })
+}
+
+/// The ground of a square, darker under its trees.
+fn shaded(points: &Points, patch: usize, s: Square, own: Own, shades: Option<&Shades>) -> Option<Mesh> {
+    let mut mesh = ground(points, patch, s.wide as f32, own)?;
+    shade(&mut mesh, shades.and_then(|shades| shadow(points, patch, s, shades)), patch);
+    Some(mesh)
 }
 
 /// The shade under the trees, into the openness that the ground carries. The skirt has it from its rim.
@@ -1549,6 +1612,76 @@ mod tests {
         let coves = turf as f32 / 36.0 * (rule.apart as f32 / 120.0).powi(2);
         println!("HEATHS {heaths}, with {trees} trees and {drifts} drifts on turf for {coves:.1} coves; the slowest cell took {slowest:.1} ms");
         assert!(heaths > 0);
+    }
+
+    /// Other threads make the ground: at a run, on wings and after a jump back there is always some everywhere, never much of it
+    /// is being made at once, and nothing is left over of what nobody wants any more.
+    #[test]
+    fn there_is_ground_everywhere_while_new_is_being_made() {
+        let read = |name: &str| std::fs::read(format!("assets/areas/twinmoon_cove/{name}")).unwrap();
+        let mut def: crate::area::AreaDef = serde_json::from_slice(&read("area.json")).unwrap();
+        (def.water_level_y, def.own_ground) = (None, None);
+        let layout: crate::area::Layout = serde_json::from_slice(&read("layout.json")).unwrap();
+        let spawn = *layout.spawns.values().next().unwrap();
+        let area = CurrentArea { id: "land".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() };
+
+        let plan: Plan = serde_json::from_value(serde_json::json!({ "size": 512, "tile": 32, "patch": STEPS, "points": 33, "low": 0.0, "high": 20.0 })).unwrap();
+        let mut app = App::new();
+        app.add_plugins(TaskPoolPlugin::default());
+        let (mut plans, mut raws) = (Assets::<Plan>::default(), Assets::<Raw>::default());
+        let plan = plans.add(plan);
+        // The whole, its quarters and so on, down to squares of 64 m.
+        let far = raws.add(Raw(Arc::new(file().repeat(1 + 4 + 16 + 64))));
+        app.insert_resource(plans).insert_resource(raws).insert_resource(area).insert_resource(Origin(IVec2::ZERO)).insert_resource(SeaPaint(default())).init_resource::<Surf>().init_resource::<Assets<Mesh>>().insert_resource(Switches::with(&["tree_shade"]));
+        app.insert_resource(Land { plan, far, tiles: default(), folder: default(), paint: default(), open_sea: true, opens: default(), drawn: default(), making: default(), solid: default(), grass: default(), waiting: default(), thick: Much::Usual, grass_paint: GrassPaint::none(), early: false, looked: None, wanted: vec![], lead: Vec3::ZERO, was: None, touched: vec![], touches: 0, draws: 0, rest: None });
+        app.add_systems(Update, draw);
+
+        let want = |x: f32| {
+            let (mut open, mut wanted) = (vec![(-1, -1), (0, -1), (-1, 0), (0, 0)].into_iter().map(|(x, y)| Square { wide: 256, x, y }).collect::<Vec<_>>(), vec![]);
+            while let Some(s) = open.pop() {
+                if s.wide > 64 && s.away(Vec3::new(x, 0.0, 10.0), Origin(IVec2::ZERO)) < s.wide as f32 * 0.4 { open.extend(s.quarters()) } else { wanted.push(s) }
+            }
+            wanted
+        };
+        let step = |app: &mut App, x: f32| {
+            app.world_mut().resource_mut::<Land>().wanted = want(x);
+            app.update();
+            let land = app.world().resource::<Land>();
+            assert!(land.making.squares.len() <= MADE_AT_ONCE);
+            let seen: Vec<Square> = land.drawn.iter().filter(|(_, e)| *app.world().get::<Visibility>(**e).unwrap() != Visibility::Hidden && app.world().get::<Mesh3d>(**e).is_some()).map(|(s, _)| *s).collect();
+            (-4..4).flat_map(|x| (-4..4).map(move |y| Square { wide: 64, x, y })).filter(|s| !seen.iter().any(|o| o.overlaps(*s))).count()
+        };
+        let rest = |app: &mut App, x: f32| {
+            for _ in 0..2000 {
+                let bare = step(app, x);
+                let land = app.world().resource::<Land>();
+                if land.drawn.len() == land.wanted.len() && land.wanted.iter().all(|s| land.drawn.contains_key(s)) {
+                    assert_eq!(bare, 0);
+                    assert!(land.making.squares.is_empty());
+                    let many = land.drawn.len();
+                    assert_eq!(app.world_mut().query::<&Name>().iter(app.world()).filter(|n| n.as_str() == "Tile").count(), many, "what is not wanted is gone");
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            panic!("the ground never came");
+        };
+        rest(&mut app, -250.0);
+        let far_ones = app.world().resource::<Land>().draws;
+        // Metres in one picture: at a run, on wings, and faster than the ground can come.
+        for go in [0.15, 1.0, 12.0] {
+            let mut x = -250.0;
+            while x < 250.0 {
+                assert_eq!(step(&mut app, x), 0, "{go} m a picture, at {x}");
+                x += go;
+            }
+            // Back before any of it has come, then forth again.
+            for x in [-250.0, 250.0, 0.0, -250.0, -120.0, -250.0] {
+                assert_eq!(step(&mut app, x), 0, "after a jump to {x}");
+            }
+            rest(&mut app, -250.0);
+        }
+        assert!(app.world().resource::<Land>().draws > far_ones + 10, "nothing was made on the way: this proves nothing");
     }
 
     #[test]
