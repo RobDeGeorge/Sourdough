@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use serde::Deserialize;
 
 use super::clearance::Bulk;
-use super::gait::{CHEST, HIPS, Places, Pose as Body};
+use super::gait::{CHEST, HIPS, Places, Pose as Body, smooth};
 use super::swing::Pose;
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -155,6 +155,33 @@ impl Held {
         let home = self.home.pose(off);
         let first = self.way[0].pose();
         [home, Pose { at: home.at + first.at, ..first }, self.way[1].pose()].map(|p| trunk.put(self.home.on, p))
+    }
+
+    /// How far it has to go aside so far along its way, with the fore-arm behind it, to pass the body as it is just now: in a slide the
+    /// thighs are where somebody upright has nothing. It sees a little ahead and behind, so it goes aside before it has to, and softly.
+    /// `inside`: how deep a ball lies in the body, and the way out, as the eye sees it.
+    pub fn aside(&self, way: &Way, held: Pose, k: f32, inside: &dyn Fn(Vec3, f32) -> Option<(f32, Vec3)>) -> Vec3 {
+        const SEES: f32 = 0.20;
+        let clear = |k: f32, mut by: Vec3| {
+            let at = along(way, held, k);
+            for i in 0..12 {
+                let at = Pose { at: at.at + by, ..at };
+                let bent = elbow(at.at);
+                let arm = [0.35, 0.7].map(|k| (at.at.lerp(bent, k), 0.03));
+                let deepest = self.balls(at).chain(arm).filter_map(|(at, round)| inside(at, round)).max_by(|a, b| a.0.total_cmp(&b.0));
+                let Some((deep, out)) = deepest.filter(|d| d.0 > 0.002) else { break };
+                // Between two parts it would go to and fro for ever: more and more it goes out to the right.
+                by += (out + Vec3::X * 0.12 * i as f32).normalize_or(Vec3::X) * (deep + 0.002).min(0.06);
+            }
+            by.clamp_length_max(0.30)
+        };
+        let ahead = (-4..=4)
+            .map(|j| j as f32 / 5.0)
+            .map(|j| clear((k + j * SEES).clamp(0.0, 1.0), Vec3::ZERO) * (1.0 - j.abs()))
+            .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+            .unwrap_or_default();
+        // At home it lies where it lies, and in the hand `apart.rs` sees to it.
+        clear(k, ahead) * smooth(0.0, 0.08, k) * smooth(1.0, 0.85, k)
     }
 
     /// The balls that fill it, with its grip there.

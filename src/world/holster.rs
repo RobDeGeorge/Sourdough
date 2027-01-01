@@ -4,6 +4,8 @@
 use bevy::prelude::*;
 
 use super::body::{Figure, Stands};
+use super::clearance::Bulk;
+use super::gait::Pose as Body;
 use super::holds::{self, Held, Trunk, Way};
 use super::in_hand::{Carried, Place, free};
 use crate::player::{MoveMode, Player, PlayerCamera};
@@ -17,6 +19,9 @@ pub struct OnBody {
     near: Option<Trunk>,
     /// How much further out each thing lies on the clothes of whoever one is now.
     fits: Vec<(&'static str, f32)>,
+    /// The whole body, as `near`, and how thick it is.
+    body: Option<Body>,
+    bulk: Bulk,
     /// Seated in the ship, whose seat has a back, or nobody is to be seen it could hang on: then it is not seen either.
     pub packed: bool,
 }
@@ -30,7 +35,9 @@ fn level(look: Quat) -> Quat {
 }
 
 impl OnBody {
-    pub fn tell(&mut self, trunk: Trunk, eye: &Transform) {
+    pub fn tell(&mut self, trunk: Trunk, body: &Body, eye: &Transform) {
+        let back = level(eye.rotation).inverse();
+        self.body = Some(Body { at: body.at.map(|at| back * (at - eye.translation)), turn: body.turn.map(|turn| back * turn), ..*body });
         (self.drawn, self.near) = (Some(trunk), Some(trunk.seen(eye.translation, level(eye.rotation))));
     }
 
@@ -42,6 +49,12 @@ impl OnBody {
     pub fn way(&self, name: &str, look: Quat) -> Option<(&'static Held, Way)> {
         let it = holds::of(name)?;
         Some((it, it.way(&self.near?.seen(Vec3::ZERO, level(look).inverse() * look), self.fit(name))))
+    }
+
+    /// How deep a ball lies in the body and the way out, as an eye sees it that looks like this.
+    pub fn inside(&self, at: Vec3, round: f32, look: Quat) -> Option<(f32, Vec3)> {
+        let turned = level(look).inverse() * look;
+        self.bulk.inside(self.body.as_ref()?, turned * at, round).map(|(deep, out)| (deep, turned.inverse() * out))
     }
 
     /// It hangs there for all to see.
@@ -63,6 +76,7 @@ fn fit(figure: Res<Figure>, mut on: ResMut<OnBody>, new: Query<(), Added<Carried
     if !figure.is_changed() && new.is_empty() {
         return;
     }
+    on.bulk = figure.bulk.clone();
     on.fits = things.iter().filter_map(|t| Some((t.name, holds::of(t.name)?.fits(&figure.bulk, &figure.joints, figure.eyes)))).collect();
 }
 

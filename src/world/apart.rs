@@ -44,9 +44,20 @@ impl Apart {
         self.slide += (if sliding { 1.0 } else { 0.0 } - self.slide) * k;
     }
 
+    /// Whoever has been sliding, or not, for a while.
+    #[cfg(test)]
+    pub fn settled(sliding: bool) -> Self {
+        Self { squat: 0.0, slide: if sliding { 1.0 } else { 0.0 } }
+    }
+
+    /// How much of it a thing on its way round the body leaves out: that knows the legs already.
+    pub fn leaves(home: f32) -> f32 {
+        smooth(0.0, 0.15, home)
+    }
+
     /// How far a thing held there (from the eye, in the world's directions) is moved. `free`: 1 in a blow or with the sights before
     /// the eye, which go where one looks.
-    fn moves(&self, name: &str, held: Vec3, (yaw, pitch): (f32, f32), free: f32) -> Vec3 {
+    pub fn moves(&self, name: &str, held: Vec3, (yaw, pitch): (f32, f32), free: f32) -> Vec3 {
         let upright = if name == "Laser_Rifle" { RIFLE } else { UPRIGHT };
         let limit = upright.lerp(SQUAT, self.squat).lerp(0.0, self.slide);
         // Below the limit it stays there, above it nothing changes, and between the two there is no corner.
@@ -82,8 +93,7 @@ pub(super) fn keep(
         if thing.place != Place::Hand {
             continue;
         }
-        // Nor on its way round the body: that knows the legs already.
-        let free = smooth(0.12, 0.30, thing.pose.at.distance(manner(thing.name).rest.at)).max(smooth(0.0, 0.15, thing.draw.home()));
+        let free = smooth(0.12, 0.30, thing.pose.at.distance(manner(thing.name).rest.at)).max(Apart::leaves(thing.draw.home()));
         let by = apart.moves(thing.name, at.translation - camera.translation, (yaw, pitch), free);
         if by.length_squared() > 1e-8 {
             at.translation += by;

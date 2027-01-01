@@ -253,10 +253,15 @@ impl Draw {
         self.round.filter(|_| self.doing != Doing::Held).map_or(0.0, |(_, k)| 1.0 - soft(k))
     }
 
-    /// As `step`, round the body. `way`: where home and the two places on the way are now, as the eye sees them.
-    pub fn step_round(&mut self, way: &Way, dt: f32) {
+    /// As `step`, round the body. `way`: where home and the two places on the way are now, as the eye sees them; `inside` as in `holds.rs`.
+    pub fn step_round(&mut self, it: &Held, way: &Way, inside: &dyn Fn(Vec3, f32) -> Option<(f32, Vec3)>, dt: f32) {
         let Some((from, k)) = self.round else { return };
-        let there = |k: f32, start: Off| Off::between(self.rest, holds::along(way, start.on(self.rest), soft(k)));
+        let rest = self.rest;
+        let there = |k: f32, start: Off| {
+            let held = start.on(rest);
+            let p = holds::along(way, held, soft(k));
+            Off::between(rest, Pose { at: p.at + it.aside(way, held, soft(k), inside), ..p })
+        };
         // On the body it does not sway with the eye.
         self.calm = 1.0 - soft(k);
         match self.doing {

@@ -67,7 +67,7 @@ pub mod real_space;
 pub mod sound_view;
 mod hearing;
 pub mod herbs;
-mod apart;
+pub(crate) mod apart;
 mod gloves;
 pub mod draw;
 mod carry;

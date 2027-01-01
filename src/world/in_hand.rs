@@ -542,7 +542,7 @@ fn change(
         }
         let its = peg(tool);
         match round(tool.name).filter(|_| tool.draw.goes_round()) {
-            Some((_, way)) => tool.draw.step_round(&way, dt),
+            Some((it, way)) => tool.draw.step_round(it, &way, &|at, round| on.inside(at, round, camera.rotation), dt),
             None => tool.draw.step(&m, its, dt),
         }
         if !tool.draw.gone() {
@@ -578,7 +578,7 @@ fn change(
     }
     let its = peg(tool);
     match round(tool.name).filter(|_| tool.draw.goes_round()) {
-        Some((_, way)) => tool.draw.step_round(&way, dt),
+        Some((it, way)) => tool.draw.step_round(it, &way, &|at, round| on.inside(at, round, camera.rotation), dt),
         None => tool.draw.step(&m, its, dt),
     }
 }
