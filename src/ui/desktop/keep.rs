@@ -169,6 +169,12 @@ pub fn folder() -> Option<PathBuf> {
     base.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config"))).map(|p| p.join("mindtide"))
 }
 
+/// Where what was made once lies, to be made again whenever it is gone: beside the graphics driver's own such things.
+pub fn cache_folder() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    base.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache"))).map(|p| p.join("mindtide"))
+}
+
 /// Something that can only be there from the start on, and costs too much to be there always: asked for in one game, there in the next
 /// one, and only in that. A file with its name in the player's folder.
 pub struct NextStart(pub &'static str);

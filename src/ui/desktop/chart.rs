@@ -8,6 +8,7 @@ use bevy::shader::ShaderRef;
 use bevy::ui::{UiTransform, Val2};
 
 use super::curtain::Curtain;
+use super::hud::Stopgap;
 use super::Panel;
 use super::keep::Kept;
 use super::look::{Theme, glass, muted, rim, gold, pearl, bold, font, shadow};
@@ -15,6 +16,7 @@ use super::studio::Studio;
 use super::talk::Stack;
 use crate::area::{AreaHandles, Places};
 use crate::messages::{ToGame, ToUi};
+use crate::ready::{Trial, Unseen};
 use crate::switches::Switches;
 
 /// As in `scripts/look/minimap.py`: so many metres to every side of zero.
@@ -136,8 +138,21 @@ impl Plugin for ChartPlugin {
             .add_plugins((UiMaterialPlugin::<Chart>::default(), UiMaterialPlugin::<CardPaint>::default()))
             .add_systems(Startup, setup)
             .add_systems(Update, (dress, hear, show, fare, portray).chain())
-            .add_systems(PostUpdate, turn.after(crate::ui::report_chart).before(bevy::ui::UiSystems::Layout));
+            .add_systems(PostUpdate, turn.after(crate::ui::report_chart).before(bevy::ui::UiSystems::Layout))
+            .add_systems(Update, also_in_front.run_if(|unseen: Option<Res<Unseen>>, switches: Option<Res<Switches>>| unseen.is_some_and(|u| u.0) && switches.is_some_and(|s| s.on("all_programs"))));
     }
+}
+
+/// Map and card are drawn by the world's camera, or by a plain one in front when the world goes into a picture of its own
+/// (`finer.rs`): for that one the card needs other programs. The loader's camera is as plain, so they are asked for behind the loader.
+fn also_in_front(mut commands: Commands, plain: Query<Entity, With<Stopgap>>, map: Query<&MaterialNode<Chart>, With<Map>>, card: Query<&MaterialNode<CardPaint>, With<Card>>, mut done: Local<Option<Entity>>) {
+    let (Some(camera), Some(map), Some(card)) = (plain.iter().next(), map.iter().next(), card.iter().next()) else { return };
+    if done.replace(camera) == Some(camera) {
+        return;
+    }
+    let speck = (Trial, UiTargetCamera(camera), GlobalZIndex(i32::MIN), Node { position_type: PositionType::Absolute, width: px(1), height: px(1), ..default() });
+    commands.spawn((speck.clone(), MaterialNode(map.0.clone())));
+    commands.spawn((speck, MaterialNode(card.0.clone())));
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>, mut charts: ResMut<Assets<Chart>>, mut cards: ResMut<Assets<CardPaint>>) {
@@ -366,6 +381,22 @@ fn turn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn map_and_card_are_tried_out_once_before_the_loaders_camera() {
+        let mut app = App::new();
+        app.add_systems(Update, also_in_front);
+        app.world_mut().spawn((Map, MaterialNode::<Chart>(default())));
+        app.world_mut().spawn((Card, MaterialNode::<CardPaint>(default())));
+        let tried = |app: &mut App| {
+            app.update();
+            let world = app.world_mut();
+            (world.query_filtered::<&UiTargetCamera, (With<Trial>, With<MaterialNode<Chart>>)>().iter(world).count(), world.query_filtered::<&UiTargetCamera, (With<Trial>, With<MaterialNode<CardPaint>>)>().iter(world).count())
+        };
+        assert_eq!(tried(&mut app), (0, 0));
+        app.world_mut().spawn(Stopgap);
+        assert_eq!((tried(&mut app), tried(&mut app)), ((1, 1), (1, 1)));
+    }
 
     #[test]
     fn things_are_called_what_one_would_say() {
