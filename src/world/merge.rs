@@ -15,6 +15,7 @@ use super::indoors::{Furnishing, Within};
 use super::layers::{Layer, layer_of};
 use super::loose::Loose;
 use super::painted::Painted;
+use super::shade_reach::Beyond;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::state::AppState;
 
@@ -83,7 +84,7 @@ pub fn merge(
     mut commands: Commands,
     area: Res<CurrentArea>,
     shown: Query<
-        (Entity, &ChildOf, &Mesh3d, &MeshMaterial3d<Painted>, &GlobalTransform, Option<&RenderLayers>, Has<NotShadowCaster>, Has<Furnishing>),
+        (Entity, &ChildOf, &Mesh3d, &MeshMaterial3d<Painted>, &GlobalTransform, Option<&RenderLayers>, (Has<NotShadowCaster>, Has<Beyond>), Has<Furnishing>),
         (Without<Within>, Without<Alone>),
     >,
     names: Query<&Name>,
@@ -93,7 +94,8 @@ pub fn merge(
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let mut groups: HashMap<Group, (Mesh, Handle<Painted>, Vec<(Entity, Option<(usize, Handle<Mesh>)>)>)> = default();
-    for (part, object, mesh, paint, at, layers, unshaded, indoors) in &shown {
+    for (part, object, mesh, paint, at, layers, (unshaded, beyond), indoors) in &shown {
+        let unshaded = unshaded && !beyond;
         let Ok(name) = names.get(object.parent()).map(|n| n.as_str()) else { continue };
         // Not all that is loose is in the scene's own list: the cellar's barrels were not, and stood there as a picture of themselves
         // that nothing could break (note 149).
