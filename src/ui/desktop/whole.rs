@@ -94,8 +94,6 @@ fn ask(whole: &mut Whole, who: &Person, assets: &AssetServer) {
     }
     let pieces = pieces(&who)
         .into_iter()
-        // Single hairs over the painted brow are for the page: a step away in the world they are ragged dashes.
-        .filter(|p| p.called != "Brows")
         .chain(more_hands(&who))
         .map(|p| {
             let file = format!("things/people/{}.glb", p.file);

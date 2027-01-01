@@ -568,7 +568,7 @@ pub enum Follows {
     Skin(String),
     /// Hair, beard and cap: the skull and the cheeks, but not the ears.
     Hair(String),
-    /// Hair, beard and brows made on `folk::GROWN_ON` and carried over to this head: tied, each to the skin it grows from.
+    /// Hair and beard made on `folk::GROWN_ON` and carried over to this head: tied, each to the skin it grows from.
     Own(String),
     /// Which of the two eyes in the file.
     Eye(String, usize),

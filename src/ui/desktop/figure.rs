@@ -131,9 +131,8 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
     ("back", "Hair_Back", "lying-back", "streaks", 1.7),
 ];
 
-/// The same for the heads made anew, made on `GROWN_ON`: brows, that everybody has, a short cut and a short beard. What is not here they take from `PAINTED`.
-const OWN_HAIR: [(&str, &str, &str, &str, f32); 4] = [
-    ("brows", "Brows", "own-brows", "own-hairs", 0.8),
+/// The same for the heads made anew, made on `GROWN_ON`: a short cut, one to the chin and a short beard. What is not here they take from `PAINTED`.
+const OWN_HAIR: [(&str, &str, &str, &str, f32); 3] = [
     ("crop", "Hair", "own-crop", "own-hairs", 1.0),
     ("bob", "Hair", "own-bob", "own-hairs", 1.0),
     ("short", "Beard", "own-beard", "own-hairs", 1.0),
@@ -141,11 +140,6 @@ const OWN_HAIR: [(&str, &str, &str, &str, f32); 4] = [
 
 /// Their locks are painted half as light as the dye, dark at the root: so much lighter are they drawn, or the hair would not be the colour chosen.
 const OWN_LIGHT: f32 = 1.55;
-
-/// How much skin is seen between the hairs of a brow: less with black hair, or it would look gray.
-fn thin(hair: Tone) -> f32 {
-    0.55 + 0.29 * ((linear(hair).element_sum() / 3.0 - 0.013) / 0.022).clamp(0.0, 1.0)
-}
 
 /// Whether the hair on somebody's head was made on it: the scalp beneath is then as dark as its roots.
 pub(super) fn own_cut(who: &Person) -> bool {
@@ -156,7 +150,7 @@ pub(super) fn own_cut(who: &Person) -> bool {
 fn grows(who: &Person) -> impl Iterator<Item = (&'static (&'static str, &'static str, &'static str, &'static str, f32), bool)> {
     let new = anew(&who.from);
     let has = |id: &str| id == who.cut || id == who.beard;
-    let own = OWN_HAIR.iter().filter(move |p| new && (p.0 == "brows" || has(p.0))).map(|p| (p, true));
+    let own = OWN_HAIR.iter().filter(move |p| new && has(p.0)).map(|p| (p, true));
     own.chain(PAINTED.iter().filter(move |p| has(p.0) && !(new && OWN_HAIR.iter().any(|o| o.0 == p.0))).map(|p| (p, false))).collect::<Vec<_>>().into_iter()
 }
 
@@ -713,7 +707,6 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
         Dye::Skin if coat.is_some() => Vec3::ONE,
         Dye::Skin => linear(who.skin) / Vec3::from(head.tone),
         // Over the painted brow single hairs are only a little darker than what lies between them.
-        Dye::Hair if piece.called == "Brows" => (linear(who.hair) * OWN_LIGHT).lerp(linear(who.skin) * 0.65, thin(who.hair)) / HAIR,
         Dye::Hair => linear(who.hair) / HAIR * if painted.is_some_and(|p| p.0 == "own-hairs") { OWN_LIGHT } else { 1.0 },
         Dye::Hat(made) => who.hat.dye.map_or(Vec3::ONE, |d| linear(d) / made),
         _ => Vec3::ONE,
@@ -889,14 +882,14 @@ mod tests {
 
     #[test]
     fn a_head_made_anew_wears_its_own_hair_and_the_older_hats() {
-        for (cut, beard, hat, many) in [("crop", "short", "no_hat", 3), ("bob", "short", "no_hat", 3), ("pony", "none", "no_hat", 2), ("shaved", "none", "felt_hat", 2)] {
+        for (cut, beard, hat, many) in [("crop", "short", "no_hat", 2), ("bob", "short", "no_hat", 2), ("pony", "none", "no_hat", 1), ("shaved", "none", "felt_hat", 1)] {
             let who = Person { from: "mara2".into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
             let all = pieces(&who);
             assert_eq!(all.iter().filter(|p| matches!(p.follows, Follows::Own(_) | Follows::Hair(_))).count(), many, "{cut} {beard} {hat}");
             for piece in all {
                 assert_eq!(glb(&piece.file).0["meshes"][piece.shape]["primitives"][0]["material"], piece.paint, "{piece:?}");
             }
-            assert!(hairs_of(&who).contains(&"own-hairs"));
+            assert_eq!(hairs_of(&who).contains(&"own-hairs"), cut == "crop" || cut == "bob", "{cut}");
         }
     }
 
