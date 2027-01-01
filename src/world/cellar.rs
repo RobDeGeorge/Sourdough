@@ -150,9 +150,9 @@ struct Way {
 #[derive(Resource, Default)]
 pub(super) struct Meant(pub bool);
 
-/// A ladder somebody is on, for `body.rs`: where it is, and what it is like.
+/// A ladder somebody is on, for `body.rs`: where it is, what it is like, and how much one still stands on the floor beside it.
 #[derive(Resource, Default)]
-pub(super) struct OnLadder(pub Option<(Transform, Ladder)>);
+pub(super) struct OnLadder(pub Option<(Transform, Ladder, f32)>);
 
 /// For whoever lives there.
 #[derive(Resource, Default)]
@@ -557,7 +557,7 @@ fn tend(
     time: Res<Time>,
     mut intent: ResMut<PlayerIntent>,
     mut way: ResMut<Way>,
-    (mut claimed, mut said, mut hands): (ResMut<Claimed>, ResMut<Meant>, ResMut<Hands>),
+    (mut claimed, mut said, mut hands, mut commands): (ResMut<Claimed>, ResMut<Meant>, ResMut<Hands>, Commands),
     (switches, den): (Res<Switches>, Res<Den>),
     player: Single<(&mut Motion, &mut MoveMode)>,
     eye: Single<&Transform, With<PlayerCamera>>,
@@ -606,7 +606,7 @@ fn tend(
     }
     if let Some(up) = goes {
         (way.goes, way.rungs, way.leans) = (Some((up, 0.0, eye.translation)), 0, 0.0);
-        hands.0 = None;
+        super::loose::lets_go(&mut commands, &mut hands);
         *mode = MoveMode::Ride;
         motion.vel = Vec3::ZERO;
         motion.ground = None;
@@ -667,7 +667,10 @@ fn climb(time: Res<Time>, mut way: ResMut<Way>, den: Res<Den>, mut on: ResMut<On
     motion.pos = middle + eye - Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);
     motion.vel = Vec3::ZERO;
     let frame = Transform::from_translation(middle + Vec3::Z * LADDER_AT).with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
-    on.0 = rungs.contains(&t).then_some((frame, RUNGS));
+    // From the first step to the last: without it one sat there as in a pilot's seat. Over the hole nobody stands on the upper floor.
+    let beside = super::gait::smooth(0.28, 0.55, eye.xz().length());
+    let stood = (super::postures::stood(eye.y, 0.0) * beside).max(super::postures::stood(eye.y, FLOOR));
+    on.0 = Some((frame, RUNGS, stood));
     if t >= points[4].0 {
         *mode = MoveMode::Walk;
         *motion = Motion::standing_at(middle + points[4].1.with_y(if up { 0.03 } else { FLOOR + 0.06 }));
