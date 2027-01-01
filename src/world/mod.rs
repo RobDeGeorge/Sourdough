@@ -169,7 +169,7 @@ mod waiting;
 mod wash;
 pub mod water;
 mod well;
-mod cinema;
+pub(crate) mod cinema;
 mod wind;
 pub mod cave;
 mod cannon;
