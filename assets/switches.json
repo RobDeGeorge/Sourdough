@@ -1,7 +1,7 @@
 {
+  "firm_tops": { "on": true, "reload": true, "what": "tables, chairs and whatever else stands fast carry on all of their level top, so that what lies there comes to rest; off: a book on Mara's nightstand wobbles for ever" },
   "kept_texts": { "on": true, "reload": true, "what": "the finished texts of the graphics card's programs stay in ~/.cache/mindtide/shaders, so that the next start is shorter; off: they are put together anew at every start; read when the game starts" },
   "open_sea": { "on": true, "what": "sea animals remember for two to four seconds where nothing solid lies under them; off: they ask the physics anew each time, which costs up to 3 ms in one picture" },
-  "firm_tops": { "on": true, "reload": true, "what": "tables, chairs and loose things carry on all of their level faces, so that what lies there comes to rest; off: a book on Mara's nightstand wobbles for ever" },
   "telemetry": { "on": true, "reload": true, "what": "what every picture cost and why one came late, in ~/.local/state/mindtide/runs; read when the game starts" },
   "runs_to_kora": { "on": false, "reload": true, "what": "the files of telemetry go to our own server at home when the game is left, and what is left over at the next start; numbers and places only, and nowhere else" },
   "dev_page": {"on": true, "what": "the page dev in the menu, and F1: layers, time, weather, places, switches"},
