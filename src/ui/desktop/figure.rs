@@ -19,6 +19,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
+use super::cloths::{Cloths, cloth_of, weave};
 use super::curtain::{QUIET, Waiting};
 use super::folk::{GROWN_ON, Person, anew, before};
 use super::flesh::{Grows, InSocket, SkinOf};
@@ -341,7 +342,7 @@ pub struct FigurePlugin;
 
 impl Plugin for FigurePlugin {
     fn build(&self, app: &mut App) {
-        app.init_asset::<KitFile>().init_asset_loader::<KitLoader>().init_resource::<Bench>().add_systems(Startup, setup).add_systems(Update, (heads, open_room, fetch, shape, look).chain().in_set(super::studio::Sitting));
+        app.init_asset::<KitFile>().init_asset_loader::<KitLoader>().init_resource::<Bench>().init_resource::<Cloths>().add_systems(Update, weave).add_systems(Startup, setup).add_systems(Update, (heads, open_room, fetch, shape, look).chain().in_set(super::studio::Sitting));
     }
 }
 
@@ -574,6 +575,10 @@ pub(super) fn tied(kit: &Kit, mut mesh: Mesh, follows: Follows) -> Option<(Part,
     if flat.iter().any(|i| *i as usize >= points.len()) {
         return None;
     }
+    // The dye is read; what the card needs to know is where on its picture the cloth lies.
+    if let Some(places) = mesh.remove_attribute(Mesh::ATTRIBUTE_UV_1) {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, places);
+    }
     // It stands still here: no bones.
     mesh.remove_attribute(Mesh::ATTRIBUTE_JOINT_INDEX);
     mesh.remove_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT);
@@ -638,6 +643,7 @@ fn shape(
     time: Res<Time<Real>>,
     (mut figure, mut studio): (ResMut<Figure>, ResMut<Studio>),
     mut bench: ResMut<Bench>,
+    (mut cloths, assets): (ResMut<Cloths>, Res<AssetServer>),
     kits: Res<Assets<KitFile>>,
     (mut meshes, mut paints, mut images): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Image>>),
     sitter: Option<Single<Entity, With<Sitter>>>,
@@ -653,7 +659,7 @@ fn shape(
             (bench.eyes, bench.high, bench.seen) = (done.eyes, done.high, true);
             bench.since = time.elapsed_secs();
             figure.shown = Some((done.who.clone(), done.took));
-            put_on(&mut commands, bench, *sitter, done, &mut meshes, &mut paints, &mut images);
+            put_on(&mut commands, (&mut cloths, &assets), bench, *sitter, done, &mut meshes, &mut paints, &mut images);
         }
     }
     if bench.work.is_none() && bench.asked.as_ref() != Some(&who) {
@@ -702,8 +708,9 @@ fn shape(
 }
 
 /// The paint of a piece as it came from its file, as this person has it. `coat` is their skin, its relief and their eyes,
-/// `shine` where the skin shines, `hairs` the picture of its hairs.
-pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, coat: Option<&[Handle<Image>; 3]>, shine: Option<&Handle<Image>>, hairs: Option<&Handle<Image>>) {
+/// `shine` where the skin shines, `hairs` the picture of its hairs, `cloth` of its cloth.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, coat: Option<&[Handle<Image>; 3]>, shine: Option<&Handle<Image>>, hairs: Option<&Handle<Image>>, cloth: Option<&Handle<Image>>) {
     match (piece.dye, coat) {
         (Dye::Skin, Some([skin, relief, _])) if piece.called == "Head" => {
             (paint.base_color_texture, paint.normal_map_texture) = (Some(skin.clone()), Some(relief.clone()));
@@ -713,6 +720,10 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
         }
         (Dye::Eye, Some([.., eye])) => paint.base_color_texture = Some(eye.clone()),
         _ => {}
+    }
+    let bright = cloth.and(cloth_of(piece.called)).map_or(1.0, |c| c.1);
+    if let Some(cloth) = cloth {
+        paint.base_color_texture = Some(cloth.clone());
     }
     let painted = painted_hairs(&piece.file);
     if painted.is_some() {
@@ -730,7 +741,7 @@ pub(super) fn colour(piece: &Piece, who: &Person, paint: &mut StandardMaterial, 
         Dye::Hat(made) => who.hat.dye.map_or(Vec3::ONE, |d| linear(d) / made),
         _ => Vec3::ONE,
     };
-    let color = paint.base_color.to_linear().to_vec3() * times;
+    let color = paint.base_color.to_linear().to_vec3() * times * bright;
     paint.base_color = Color::linear_rgba(color.x, color.y, color.z, painted.map_or(1.0, |h| h.1));
     if let Some(rough) = piece.rough {
         (paint.perceptual_roughness, paint.double_sided, paint.cull_mode) = (rough, true, None);
@@ -753,7 +764,8 @@ pub(super) fn one_by_one(strip: &mut Mesh, thick: f32) {
     }
 }
 
-fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shaped, meshes: &mut Assets<Mesh>, paints: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
+#[allow(clippy::too_many_arguments)]
+fn put_on(commands: &mut Commands, (cloths, assets): (&mut Cloths, &AssetServer), bench: &mut Bench, sitter: Entity, done: Shaped, meshes: &mut Assets<Mesh>, paints: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
     if let Some((wish, new)) = done.painted {
         let relief = new.relief.map(|r| images.add(r)).or_else(|| bench.coat.as_ref().map(|c| c.1[1].clone())).unwrap_or_default();
         bench.coat = Some((wish, [images.add(new.skin), relief, images.add(new.eye)]));
@@ -778,7 +790,7 @@ fn put_on(commands: &mut Commands, bench: &mut Bench, sitter: Entity, done: Shap
             Some((_, Locks::Ready(hairs))) => Some(hairs),
             _ => None,
         });
-        colour(&piece, &done.who, &mut paint, coat, bench.shine.get(&done.who.from), hairs);
+        colour(&piece, &done.who, &mut paint, coat, bench.shine.get(&done.who.from), hairs, cloths.of(piece.called, assets, images).as_ref());
         if let Some(worn) = bench.worn.get(&key) {
             if let Some(mesh) = mesh {
                 _ = meshes.insert(worn.shape.id(), mesh);
