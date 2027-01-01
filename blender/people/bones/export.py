@@ -20,7 +20,8 @@ for side in (-1, 1):
     m = pts[eyes].mean(1)[:, 0] * side > 0; c = pts[eyes[m]].mean((0, 1)); d = pts[eyes[m]].mean(1) - c; d /= np.linalg.norm(d, axis=1, keepdims=True); front[m] = d @ [0, 0, -1] > .87
 far = np.abs(pts[:, 0]) > .3  # what is skin out there is a hand
 parts = [('Suit', suit, (.07, .13, .30), .9), ('Skin', skin[~far[skin].all(1)], (.60, .35, .24), .6), ('Hands', skin[far[skin].all(1)], (.60, .35, .24), .55), ('Shoes', shoes, (.045, .035, .03), .8), ('White', eyes[~front], (.75, .73, .70), .3), ('Iris', eyes[front], (.05, .03, .02), .3)]
-normals = None; sees = None; face = None; places = np.c_[pts[:, 0] + pts[:, 2], pts[:, 1]] * SIZE; head = None
+shade_of = lambda c: c if c.ndim == 2 else c[:, None]  # how light a lock is, or with a tint of its own
+normals = None; runs = None; sees = None; face = None; places = np.c_[pts[:, 0] + pts[:, 2], pts[:, 1]] * SIZE; head = None
 if len(sys.argv) > 1:
     d = np.load(sys.argv[1]); n = n_skin = len(d['P']); take = lambda of, by: (by[:, :, None] * W[of]).sum(1); low = d['P'][:, 1] < 1.2
     if FULL:
@@ -80,7 +81,7 @@ if len(sys.argv) > 1:
         if len(sys.argv) > 4:
             # Hair, brows and beard of this one, Jr's strips: a strip hangs on the head and goes with the face beneath it.
             g = np.load(sys.argv[4]); assert [str(b) for b in g['names']] == names; on = np.c_[take(g['of'], g['by'])[:, :len(B)] * (1 - g['face_W'].sum(1))[:, None], g['face_W']]
-            strands = len(pts); pts = np.r_[pts, g['P'] - shift]; W = np.r_[W, on]; normals = np.r_[normals, g['N']]; places = np.r_[places, g['U']]; tints = np.r_[tints, np.c_[np.outer(g['C'], DYE), np.ones(len(on))]]; parts.append(('Strands', g['F'] + strands, (1, 1, 1), .6))
+            strands = len(pts); pts = np.r_[pts, g['P'] - shift]; W = np.r_[W, on]; normals = np.r_[normals, g['N']]; places = np.r_[places, g['U']]; tints = np.r_[tints, np.c_[shade_of(g['C']) * DYE, np.ones(len(on))]]; parts.append(('Strands', g['F'] + strands, (1, 1, 1), .6)); runs = np.r_[np.zeros((strands, 3)), g['G']] if 'G' in g.files else None  # which way the hairs run, for the light on them
         B = B + names; face = dict(bones=names, ride=round(float(z['ride']), 4), lashes=[[*(round(float(x), 5) for x in (p - shift + LIFT) * SIZE), *(round(float(x), 3) for x in (1 - w.sum(), *np.sort(w)[:-3:-1])), *(names[int(i)] for i in np.argsort(-w)[:2])] for p, w in zip(z['lash_P'], z['lash_W'])], shut=[round(float(np.radians(z['turn'][names.index(f'lid_{s}')])), 5) for s in 'lr'])
     # Where the eyes of the page's head are on this one: by them the game puts eyes, lashes and hair in their places.
     page = (OUT / f'page/{WHO}.glb').read_bytes(); n = struct.unpack('<I', page[12:16])[0]; g = json.loads(page[20:20 + n]); box = [g['accessors'][g['meshes'][i]['primitives'][0]['attributes']['POSITION']] for i in (1, 2)]
@@ -94,7 +95,7 @@ if not FULL:
         q = SP[SF]; n = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]); N = np.zeros_like(SP)
         for c in range(3): np.add.at(N, SF[:, c], n)
         # As dark as the strands nearest to it.
-        near = np.array([np.argsort(((h['P'] - x) ** 2).sum(1))[:24] for x in SP]); h = dict(hood_P=SP, hood_N=N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12), hood_U=np.zeros((len(N), 2)), hood_F=SF, hood_C=np.outer(h['C'][near].mean(1), DYE))
+        near = np.array([np.argsort(((h['P'] - x) ** 2).sum(1))[:24] for x in SP]); h = dict(hood_P=SP, hood_N=N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12), hood_U=np.zeros((len(N), 2)), hood_F=SF, hood_C=shade_of(h['C'][near].mean(1)) * DYE)
     many = len(pts); pts = np.r_[pts, h['hood_P'] - shift]; normals = np.r_[normals, h['hood_N']]; places = np.r_[places, h['hood_U']]; on_head = np.zeros((len(h['hood_P']), W.shape[1])); on_head[:, I['head']] = 1; W = np.r_[W, on_head]
     tints = np.ones((len(pts), 4)); tints[many:, :3] = h['hood_C'][:, :3]
     if whole is not None: tints[dyes[0][0]:dyes[0][0] + len(dyes[0][1]), :3] = dyes[0][1][:, :3]
@@ -128,6 +129,7 @@ for i, (name, faces, colour, rough) in enumerate(parts):
         A -= N * (A * N).sum(1, keepdims=True); length = np.linalg.norm(A, axis=1, keepdims=True); A = np.where(length > 1e-9, A / np.maximum(length, 1e-9), np.cross(N, [0, 1, 0]) + [1e-6, 0, 0]); A /= np.linalg.norm(A, axis=1, keepdims=True)
         more = dict(TANGENT=put(np.c_[A, np.where((np.cross(N, A) * -D).sum(1) < 0, -1, 1)].astype('f4'), 'VEC4', 5126, 34962))
     if name in ('Hair', 'Mouth', 'Strands') or len(sys.argv) > 1 and (worn or whole is not None) and name in ('Suit', 'Shoes'): more = dict(COLOR_0=put(tints[use].astype('f4'), 'VEC4', 5126, 34962))
+    if name == 'Strands' and runs is not None: t = runs[use]; t = t - N * (t * N).sum(1, keepdims=True); more |= dict(TANGENT=put(np.c_[t / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-9), np.ones(len(t))].astype('f4'), 'VEC4', 5126, 34962))
     at = dict(**more, POSITION=put(V, 'VEC3', 5126, 34962, min=V.min(0).tolist(), max=V.max(0).tolist()), NORMAL=put(N.astype('f4'), 'VEC3', 5126, 34962), TEXCOORD_0=put(places[use].astype('f4'), 'VEC2', 5126, 34962), JOINTS_0=put(top.astype('u2'), 'VEC4', 5123, 34962), WEIGHTS_0=put(w.astype('f4'), 'VEC4', 5126, 34962))
     prims.append(dict(attributes=at, indices=put(tri.reshape(-1).astype('u4'), 'SCALAR', 5125, 34963), material=i)); print(f'{name}: {len(faces)} triangles')
 said = dict(asset=dict(version='2.0', generator='Mindtide'), buffers=[dict(byteLength=len(blob))], bufferViews=views, accessors=acc, materials=[dict(name=n, pbrMetallicRoughness=dict(baseColorFactor=[*c, 1], metallicFactor=0, roughnessFactor=r)) for n, _, c, r in parts], meshes=[dict(name='Bare', primitives=prims)], nodes=[dict(name='Bare', mesh=0, skin=0)] + [dict(name=b, **({'children': c} if (c := [i + 1 for i, o in enumerate(B) if UP.get(o) == b]) else {})) for b in B], skins=[dict(joints=list(range(1, len(B) + 1)))], scenes=[dict(nodes=[0, 1])], scene=0)
