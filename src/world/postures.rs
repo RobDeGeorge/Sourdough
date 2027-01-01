@@ -634,14 +634,18 @@ fn between(from: Quat, to: Quat) -> Vec3 {
     (if q.w < 0.0 { -q } else { q }).to_scaled_axis()
 }
 
+/// How far the joint of a limb is from where the bone above it ends.
+fn apart(pose: &Pose, rest: &Places, [upper, lower]: [usize; 2]) -> f32 {
+    (pose.at[upper] + pose.turn[upper] * (rest[lower] - rest[upper]) * pose.long[upper]).distance(pose.at[lower])
+}
+
 /// That for one limb: `ahead` is where its joint bends to, `gap` what there is to be between it and its end. And how far that had to come along.
-fn joined(pose: &mut Pose, rest: &Places, [root, upper, mid, lower, end]: [usize; 5], ahead: Vec3, gap: Vec3) -> Vec3 {
+fn joined(pose: &mut Pose, rest: &Places, [root, upper, mid, lower, end]: [usize; 5], ahead: Vec3, gap: Vec3, own: f32) -> Vec3 {
     let (one, two) = (rest[lower] - rest[upper], rest[end] - rest[lower]);
     let (long, short) = (one.length() * pose.long[upper], two.length() * pose.long[lower]);
     let (from, to) = (pose.at[upper], pose.at[end] - gap);
-    // What is whole is left as it is.
-    let apart = (from + pose.turn[upper] * one * pose.long[upper]).distance(pose.at[lower]) + (pose.at[lower] + pose.turn[lower] * two * pose.long[lower]).distance(to);
-    let much = smooth(0.001, 0.008, apart);
+    // What is as whole as in the pose one goes to is left as it is.
+    let much = smooth(0.001, 0.008, apart(pose, rest, [upper, lower]) + (pose.at[lower] + pose.turn[lower] * two * pose.long[lower]).distance(to) - own);
     if much == 0.0 {
         return Vec3::ZERO;
     }
@@ -662,16 +666,17 @@ fn joined(pose: &mut Pose, rest: &Places, [root, upper, mid, lower, end]: [usize
 
 /// Each bone fades over by itself: where a limb moves fast its parts would come apart, a boot away from its leg. So the ends stay where
 /// they are, as far as the limb reaches, and what is between them goes from one to the other, bent the way it was.
-fn joins(pose: &mut Pose, rest: &Places, gaps: [[Vec3; 2]; 2]) {
-    let part = |a: usize, b: usize| rest[b] - rest[a];
-    for (i, [half, thigh, knee_half, shin, foot, toe]) in LEGS.into_iter().enumerate() {
-        let moved = joined(pose, rest, [half, thigh, knee_half, shin, foot], Vec3::NEG_Z, gaps[i][0]);
+fn joins(pose: &mut Pose, rest: &Places, own: &Pose) {
+    let gap = |lower: usize, end: usize| own.at[end] - own.at[lower] - own.turn[lower] * (rest[end] - rest[lower]) * own.long[lower];
+    for [half, thigh, knee_half, shin, foot, toe] in LEGS {
+        let moved = joined(pose, rest, [half, thigh, knee_half, shin, foot], Vec3::NEG_Z, gap(shin, foot), apart(own, rest, [thigh, shin]));
         // The toes come along, and stay as far from the ankle as they are.
         let ahead = pose.at[toe] + moved - pose.at[foot];
-        pose.at[toe] = pose.at[foot] + ahead.normalize_or(pose.turn[foot] * Vec3::NEG_Z) * part(foot, toe).length();
+        pose.at[toe] = pose.at[foot] + ahead.normalize_or(pose.turn[foot] * Vec3::NEG_Z) * own.at[foot].distance(own.at[toe]);
     }
-    for (i, arm) in ARMS.into_iter().enumerate() {
-        joined(pose, rest, arm, Vec3::Z, gaps[i][1]);
+    for arm in ARMS {
+        // A hand may be a little out of its cuff.
+        joined(pose, rest, arm, Vec3::Z, gap(arm[3], arm[4]), apart(own, rest, [arm[1], arm[3]]));
     }
 }
 
@@ -694,9 +699,7 @@ impl Blend {
         }
         let half = if self.hurries { HALF_QUICK } else { HALF };
         if let Some(off) = &mut self.off {
-            // A hand may be a little out of its cuff.
-            let gap = |lower: usize, end: usize| pose.at[end] - pose.at[lower] - pose.turn[lower] * (rest[end] - rest[lower]) * pose.long[lower];
-            let gaps = [0, 1].map(|i| [gap(LEGS[i][3], LEGS[i][4]), gap(ARMS[i][3], ARMS[i][4])]);
+            let own = pose.clone();
             for (i, left) in off.iter_mut().enumerate() {
                 (left.at, left.turn) = (fades(left.at, half, dt), fades(left.turn, half, dt));
                 left.long = fades((Vec3::X * left.long, Vec3::ZERO), half, dt).0.x;
@@ -704,7 +707,7 @@ impl Blend {
                 pose.turn[i] = (Quat::from_scaled_axis(left.turn.0) * pose.turn[i]).normalize();
                 pose.long[i] += left.long;
             }
-            joins(&mut pose, rest, gaps);
+            joins(&mut pose, rest, &own);
         }
         self.before = self.last.replace(pose.clone()).map(|p| (p, dt));
         pose.at.iter_mut().for_each(|p| *p += eye);
