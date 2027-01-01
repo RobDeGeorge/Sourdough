@@ -534,7 +534,7 @@ fn shove(
     if way.length_squared() < 0.01 {
         return;
     }
-    let pace = if intent.sprint { 4.5 } else { 2.6 };
+    let pace = if intent.hurries() { 4.5 } else { 2.6 };
     let shape = Collider::capsule(BODY_RADIUS + 0.10, BODY_HEIGHT - 2.0 * BODY_RADIUS - 0.1);
     let filter = SpatialQueryFilter::from_mask(MOVABLE | LOOSE);
     let mut met: Vec<Entity> = Vec::new();

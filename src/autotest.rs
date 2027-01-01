@@ -185,6 +185,8 @@ struct Hold {
     watch: Option<[f32; 3]>,
     /// Look this way, in degrees: 0 north, 90 east, and up.
     look: Option<[f32; 2]>,
+    /// Pull the mouse, in pixels a second to the right and down: as a hand does, so that whatever holds the gaze holds it here too.
+    mouse: Option<[f32; 2]>,
     /// Take a picture at the end, and call it this.
     shot: Option<String>,
     /// This part goes on until one sits in or on something, E pressed every second: what one boards may be late.
@@ -969,6 +971,10 @@ fn drive(
         if let Some([way, up]) = hold.look {
             let (way, up) = (way.to_radians(), up.to_radians());
             intent.look_along(Vec3::new(way.cos() * up.cos(), up.sin(), way.sin() * up.cos()));
+        }
+        if let Some(by) = hold.mouse {
+            let delta = Vec2::from(by) * time.delta_secs();
+            commands.queue(move |world: &mut World| _ = world.write_message(bevy::input::mouse::MouseMotion { delta }));
         }
         let nth = (run.rowing * hold.film) as u32;
         if hold.film > 0.0
