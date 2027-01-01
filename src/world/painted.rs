@@ -9,7 +9,7 @@ use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::gltf::GltfMaterialName;
 use bevy::mesh::MeshVertexBufferLayoutRef;
-use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline, MeshPipelineKey};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, BlendState, Extent3d, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat};
@@ -39,6 +39,8 @@ const EDGED: f32 = 13.0;
 const WORN: f32 = 15.0;
 /// Locks of hair whose picture runs from root to tip.
 const HAIR: f32 = 16.0;
+/// Lashes, each a band that the shader turns to the eye and keeps a dot wide (`bones::apart`).
+const LASHES: f32 = 17.0;
 /// Panes before a room that is there: clear from near by (`real_windows`).
 const CLEAR: f32 = 1.0;
 /// The same in the lighthouse, and its painted panes too: from near by those look like the bare stair behind them.
@@ -61,6 +63,8 @@ pub struct PaintedLight {
     pub lifted: Option<Handle<Image>>,
     /// Whether lamps whose shadows move light it. Ground in tiles goes without while none is in sight: `lamplit.rs`.
     pub lamps: bool,
+    /// Leaves that were drawn beforehand write no depth when they are painted: `leaves_first`.
+    pub first: bool,
     /// `corners`: what the noise of all paint is made of.
     #[texture(105, visibility(fragment))]
     pub corners: Handle<Image>,
@@ -141,6 +145,14 @@ pub struct Variant {
     usual: bool,
     /// Lit by lamps whose shadows move: `lamplit.rs`.
     lamps: bool,
+    /// Leaves that painted_depth.wesl draws beforehand, by `known` there, and that are to leave the depth as it is.
+    first: bool,
+}
+
+/// Whether leaves have been drawn beforehand just as they are painted, holes and all. What is cut out is cut in both, also while it
+/// fades. Whole leaves have no program there that could cut, so those that may fade are left to the paint.
+fn known_first(first: bool, key: MeshPipelineKey) -> bool {
+    first && key.contains(MeshPipelineKey::DEPTH_PREPASS) && (key.contains(MeshPipelineKey::MAY_DISCARD) || !key.contains(MeshPipelineKey::VISIBILITY_RANGE_DITHER))
 }
 
 /// Leaves and bark have a word of their own in `Variant`; and the rare ones share a shader.
@@ -160,7 +172,7 @@ impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
         #[allow(clippy::let_and_return)]
-        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: paint.surface.is_skin(), hair: paint.surface.is_hair(), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.w == 0.0 && shader_of(kind.x) < TOLD, lamps: paint.lamps };
+        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: paint.surface.is_skin(), hair: paint.surface.is_hair(), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.w == 0.0 && shader_of(kind.x) < TOLD, lamps: paint.lamps, first: paint.first && kind.x == 2.0 && !matches!(kind.w, 4.0 | 9.0) && paint.lifted.is_none() };
         #[cfg(feature = "measure")]
         let new = if crate::measure::old_kinds() { Self { kind: TOLD, usual: false, lamps: true, ..new } } else { new };
         new
@@ -353,6 +365,7 @@ impl PaintedLight {
             ripples: None,
             lifted: None,
             lamps: true,
+            first: true,
             corners: CORNERS,
             nearby: NEARBY,
             air: Air::of(area),
@@ -534,6 +547,15 @@ impl MaterialExtension for PaintedLight {
         {
             depth.depth_write_enabled = Some(true);
         }
+        if known_first(key.bind_group_data.first, key.mesh_key) {
+            if descriptor.vertex.shader_defs.iter().any(|d| *d == "PREPASS_PIPELINE".into()) {
+                // Its fragments ask for nothing new: who is cut out is so there already.
+                descriptor.vertex.shader_defs.push("FADES_TOO".into());
+            } else if let Some(depth) = &mut descriptor.depth_stencil {
+                // A program that may throw a pixel away and writes depth is run before the card knows whether the pixel is hidden.
+                depth.depth_write_enabled = Some(false);
+            }
+        }
         Ok(())
     }
 }
@@ -564,7 +586,7 @@ impl Plugin for PaintedPlugin {
                 _ = images.insert(NEARBY.id(), nothing_near());
             })
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
-            .add_systems(Update, (light_skin, |switches: Res<Switches>, mut tussocks: ResMut<Tussocks>, mut rich: ResMut<RichSky>| {
+            .add_systems(Update, (light_skin, leaves_first, |switches: Res<Switches>, mut tussocks: ResMut<Tussocks>, mut rich: ResMut<RichSky>| {
                 tussocks.set_if_neq(Tussocks(switches.on("far_tussocks")));
                 rich.set_if_neq(RichSky(switches.on("rich_sky"), switches.on("low_frost")));
             }))
@@ -591,11 +613,29 @@ fn light_skin(switches: Res<Switches>, mut came: MessageReader<AssetEvent<Painte
     }
 }
 
-/// What a piece of somebody is made of, by the names of `dressed`. Only hair is cut out of a picture.
+/// Leaves drawn beforehand write no depth a second time, `leaves_first` in assets/switches.json; they do again with `depth off`
+/// in the console, for then nothing is drawn beforehand. Every leaf there is and every one that comes is told.
+fn leaves_first(switches: Res<Switches>, unspared: Res<Unspared>, mut came: MessageReader<AssetEvent<Painted>>, mut painted: ResMut<Assets<Painted>>, mut was: Local<Option<bool>>) {
+    let on = switches.on("leaves_first") && !unspared.0;
+    let new: Vec<AssetId<Painted>> = came.read().filter_map(|e| if let AssetEvent::Added { id } = e { Some(*id) } else { None }).collect();
+    let which = if *was == Some(on) { new } else { painted.ids().collect() };
+    *was = Some(on);
+    for id in which {
+        // Looked at first, as in `light_skin`.
+        if painted.get(id).is_some_and(|p| p.extension.surface.kind.x == 2.0 && p.extension.first != on)
+            && let Some(mut paint) = painted.get_mut(id)
+        {
+            paint.extension.first = on;
+        }
+    }
+}
+
+/// What a piece of somebody is made of, by the names of `dressed`. Only hair is cut out of a picture, and only lashes are seen through without one.
 pub(super) fn made_of(skin: bool, paint: &StandardMaterial) -> &'static str {
     match paint.alpha_mode {
         _ if skin => "PaintSkin",
         AlphaMode::Mask(_) | AlphaMode::Blend | AlphaMode::AlphaToCoverage if paint.base_color_texture.is_some() => "PaintHair",
+        AlphaMode::Blend => "PaintLashes",
         _ => "PaintCloth",
     }
 }
@@ -666,6 +706,7 @@ pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea
         // Hands and such, and the faces, each with a picture of its own: "PaintSkin_Mara".
         n if n.starts_with("PaintSkin") => 6.0,
         "PaintHair" => HAIR,
+        "PaintLashes" => LASHES,
         // Its vertex colours are light: `LAB_LIGHT` in painted.wesl. What glows by itself or is glass has none.
         n if n.starts_with("Lab_") && !["Lab_Glow", "Lab_Screen", "Lab_Pane", "Lab_Turf"].iter().any(|its| n.starts_with(its)) => LAB,
         n if n.starts_with("Wolf_") => EDGED,
@@ -780,6 +821,14 @@ fn paint_scene(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_leaves_that_are_cut_alike_twice_leave_the_depth_alone() {
+        let (first, cut, fades) = (MeshPipelineKey::DEPTH_PREPASS, MeshPipelineKey::MAY_DISCARD, MeshPipelineKey::VISIBILITY_RANGE_DITHER);
+        assert!(known_first(true, first) && known_first(true, first | cut) && known_first(true, first | cut | fades));
+        // Whole leaves that may fade; an eye for which nothing is drawn beforehand; switched off.
+        assert!(!known_first(true, first | fades) && !known_first(true, cut) && !known_first(false, first | cut));
+    }
 
     #[test]
     fn no_footprint_lies_outside_its_six() {
