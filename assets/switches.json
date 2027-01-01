@@ -95,7 +95,7 @@
   "arms_clear": { "on": true, "what": "arms and hands stay outside one's own body, however heavy one is; hands lie on the thighs when one sits" },
   "moves_body": { "on": true, "what": "one's own body does what the moves are: feet on the wall one runs along, hands and knees under a low roof, hand over hand along an edge, arms out on a beam, legs drawn up in a vault and the second jump" },
   "head_limits": { "on": true, "reload": false, "what": "with one's own eyes, sitting, rowing or riding, one looks aside as far as a neck and a back turn, and never into one's own collar; off, the head goes all round" },
-  "cinema_crew": { "on": true, "reload": false, "what": "the cinema shows what those who build the world say and do, from the server the game came from; without one, or off, its pictures. A blow at the projector changes between the two" },
+  "cinema_crew": { "on": false, "reload": false, "what": "the cinema shows what those who build the world say and do, from the server the game came from; without one, or off, its pictures. A blow at the projector changes between the two" },
   "run_stays": { "on": true, "reload": false, "what": "a tap on Shift and one runs on without holding it, through slides and jumps, until the walking keys are let go or Shift is tapped again; off, one holds it" },
   "movement_page": { "on": true, "what": "the page Movement in the dev menu: every number of how one moves, to change while playing; off, one moves as built" },
   "moves": { "on": true, "what": "sliding, vaulting and pulling oneself up while sprinting; their numbers are in recipes/moves.json" },
@@ -206,5 +206,5 @@
   "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" },
   "lightning": { "on": true, "reload": false, "what": "in a thunderstorm lightning strikes and thunder follows it; off, it only rains and blows hard. The Dev page can still ask for one" },
   "roots_follow": { "on": true, "reload": true, "what": "the roots of trees follow the ground they stand on, and so does what one walks into; off, every tree is made for level ground, and on a slope its roots stand out into the air" },
-  "roots_under": { "on": true, "reload": true, "what": "the foot of a pine widens softly into the ground and no root is seen further out; off, its roots lie on the ground round it" }
+  "roots_under": { "on": true, "reload": true, "what": "the foot of a pine widens softly into the ground and it has no roots to be seen; off, its roots lie on the ground round it" }
 }
