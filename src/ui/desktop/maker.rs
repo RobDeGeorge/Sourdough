@@ -454,7 +454,7 @@ impl Plugin for MakerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Draft>()
             .add_systems(Startup, (|commands: Commands, figure: Res<Figure>| setup(commands, &figure)).after(super::figure::setup))
-            .add_systems(Update, (arrive, (dress, open, leave, press_keys, mouse, heard, name, lay_out, fill).chain().in_set(super::Pages)).chain().after(super::press_keys));
+            .add_systems(Update, (arrive, (dress, open, press_keys, mouse, heard, name, lay_out, fill).chain().in_set(super::Pages)).chain().after(super::press_keys));
     }
 }
 
@@ -662,12 +662,14 @@ fn open(
     kept: Res<Kept>,
     mut draft: ResMut<Draft>,
     mut figure: ResMut<Figure>,
+    mut whole: Single<&mut Visibility, With<Whole>>,
     mut entry: Single<(Entity, &mut EditableText), With<NameLine>>,
     mut focus: ResMut<InputFocus>,
 ) {
     let now = matches!(*panel, Panel::Person) && on(&switches);
     if now != draft.open {
         *draft = Draft { open: now, ..default() };
+        whole.set_if_neq(if now { Visibility::Inherited } else { Visibility::Hidden });
         if now {
             draft.folk = folk_of(&kept);
             (figure.turn, figure.near) = (STANDS, 0.0);
@@ -685,12 +687,6 @@ fn open(
     if figure.sits != sits {
         figure.sits = sits;
     }
-}
-
-/// It leaves once the world behind it is drawn again (`Rests` in finer.rs); for another sheet at once.
-fn leave(panel: Res<Panel>, draft: Res<Draft>, rests: Res<super::finer::Rests>, mut whole: Single<&mut Visibility, With<Whole>>) {
-    let stays = draft.open || rests.covers() && matches!(*panel, Panel::None);
-    whole.set_if_neq(if stays { Visibility::Inherited } else { Visibility::Hidden });
 }
 
 /// What the page changes besides the draft.

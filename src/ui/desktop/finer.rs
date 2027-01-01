@@ -197,15 +197,16 @@ pub struct Drawn(pub f32);
 #[derive(Component)]
 struct Front;
 
-/// So many pictures are drawn before the world may stand still, and again before the sheet over it leaves: by then shadows, grass
-/// and whatever sleeps while nobody looks are as they should be.
+/// So many pictures are drawn before the world may stand still, and again before it goes back into the window: by then shadows,
+/// grass and whatever sleeps while nobody looks are as they should be.
 const FRESH: u32 = 8;
 
 /// The layers of the pages' own rooms: studio.rs, figure.rs and bag.rs.
 const ROOMS: [usize; 3] = [13, 14, 15];
 
 /// While the character page covers the world, the world's last picture stays standing behind it and nothing of it is drawn:
-/// that was nine tenths of what the page cost the graphics card. Time, sounds and people go on. Switch `page_rests`.
+/// that was nine tenths of what the page cost the graphics card. Time, sounds and people go on. In the very picture in which the
+/// page is gone the world is drawn again. Switch `page_rests`.
 #[derive(Resource, Default)]
 pub struct Rests {
     wanted: bool,
@@ -218,11 +219,6 @@ pub struct Rests {
 }
 
 impl Rests {
-    /// The sheet stays as long as this, or one would see the world catch up.
-    pub fn covers(&self) -> bool {
-        self.apart
-    }
-
     fn ask(&mut self, wanted: bool) {
         if self.wanted != wanted {
             (self.wanted, self.drawn) = (wanted, 0);
@@ -635,9 +631,9 @@ mod tests {
         }
     }
 
-    /// Behind the page the world stands still, wakes for another window, and is fresh again before the page leaves.
+    /// Behind the page the world stands still, wakes for another window, and is drawn again in the very picture in which the page is gone.
     #[test]
-    fn behind_the_page_the_world_rests_and_wakes_before_it_leaves() {
+    fn behind_the_page_the_world_rests_and_wakes_as_it_leaves() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Image>();
         app.init_resource::<Kept>().init_resource::<Drawn>().init_resource::<Finer>().init_resource::<Rests>();
@@ -669,10 +665,10 @@ mod tests {
         app.world_mut().resource_mut::<Rests>().ask(false);
         for i in 0..FRESH {
             app.update();
-            assert!(sees(&app, eye) && app.world().resource::<Rests>().covers(), "picture {i} is drawn under the page");
+            assert!(sees(&app, eye) && sees(&app, mirror) && own(&app), "picture {i}");
         }
         go(&mut app, 2);
-        assert!(!app.world().resource::<Rests>().covers() && !own(&app));
+        assert!(!app.world().resource::<Rests>().apart && !own(&app));
         assert!(sees(&app, eye) && sees(&app, mirror) && !sees(&app, asleep));
         assert_eq!(app.world_mut().query::<&Front>().iter(app.world()).count(), 0);
 
@@ -681,7 +677,7 @@ mod tests {
         app.update();
         app.world_mut().resource_mut::<Rests>().ask(false);
         go(&mut app, FRESH + 3);
-        assert!(sees(&app, eye) && !own(&app) && !app.world().resource::<Rests>().covers());
+        assert!(sees(&app, eye) && !own(&app) && !app.world().resource::<Rests>().apart);
     }
 
     #[test]
