@@ -13,7 +13,7 @@ use std::sync::Arc;
 use crate::messages::Perch;
 
 use super::bench::of_the_guns;
-use crate::messages::Click;
+use crate::messages::{Click, Skims};
 use super::below::{Deep, Water};
 use super::nature::{FADES, Foot, GONE, HOLDS, Knock, Nature, Takes};
 use web_audio_api::context::BaseAudioContext;
@@ -1201,6 +1201,14 @@ impl<C: BaseAudioContext> Synth<C> {
         deep.connect(uneven.gain());
         chain(&[&note, &uneven, &body]);
         Engines { body: body.gain().clone(), dull: dull.frequency().clone(), at, roar: roar.frequency().clone(), rush: rush.frequency().clone(), air: air.gain().clone(), low: low.gain().clone(), note: note.gain().clone(), tones }
+    }
+
+    /// The Skimmer, only from the bench.
+    pub fn skims(&mut self, skims: &Skims) {
+        let much = times(&self.told, "skimmer");
+        if let Some(nature) = &mut self.nature {
+            nature.bench_skims(skims, much);
+        }
     }
 
     pub fn engine(&mut self, e: Engine) {

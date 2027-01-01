@@ -1,0 +1,278 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "change-back",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.5,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 3,
+   "film": 10.5,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.1,
+     "Hop_Glass"
+    ],
+    [
+     6.15,
+     "Axe"
+    ],
+    [
+     7.2,
+     "Hop_Glass"
+    ],
+    [
+     8.25,
+     "Laser_Rifle"
+    ],
+    [
+     9.3,
+     "Axe"
+    ]
+   ],
+   "outside": [
+    2.2,
+    160,
+    8
+   ]
+  },
+  {
+   "name": "change-front",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.5,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 3,
+   "film": 10.5,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.1,
+     "Hop_Glass"
+    ],
+    [
+     6.15,
+     "Axe"
+    ],
+    [
+     7.2,
+     "Hop_Glass"
+    ],
+    [
+     8.25,
+     "Laser_Rifle"
+    ],
+    [
+     9.3,
+     "Axe"
+    ]
+   ],
+   "outside": [
+    2.2,
+    25,
+    5
+   ]
+  },
+  {
+   "name": "change-side",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.5,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 3,
+   "film": 10.5,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.1,
+     "Hop_Glass"
+    ],
+    [
+     6.15,
+     "Axe"
+    ],
+    [
+     7.2,
+     "Hop_Glass"
+    ],
+    [
+     8.25,
+     "Laser_Rifle"
+    ],
+    [
+     9.3,
+     "Axe"
+    ]
+   ],
+   "outside": [
+    2.2,
+    95,
+    5
+   ]
+  },
+  {
+   "name": "change-own",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.5,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 3,
+   "film": 10.5,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.1,
+     "Hop_Glass"
+    ],
+    [
+     6.15,
+     "Axe"
+    ],
+    [
+     7.2,
+     "Hop_Glass"
+    ],
+    [
+     8.25,
+     "Laser_Rifle"
+    ],
+    [
+     9.3,
+     "Axe"
+    ]
+   ]
+  },
+  {
+   "name": "change-run",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 3,
+   "film": 10.5,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.1,
+     "Hop_Glass"
+    ],
+    [
+     6.15,
+     "Axe"
+    ],
+    [
+     7.2,
+     "Hop_Glass"
+    ],
+    [
+     8.25,
+     "Laser_Rifle"
+    ],
+    [
+     9.3,
+     "Axe"
+    ]
+   ],
+   "outside": [
+    2.6,
+    140,
+    8
+   ],
+   "goes": [
+    [
+     0,
+     [
+      0,
+      1
+     ]
+    ]
+   ]
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "real_skins"
+ }
+}
