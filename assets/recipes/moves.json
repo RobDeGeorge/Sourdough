@@ -7,6 +7,7 @@
   "slide_rest": 1.6,
   "slide_drag": 3.4,
   "slide_most": 17,
+  "slide_eases": 2,
   "slide_steer": 1.5,
   "low": 0.5,
   "reach": 1.95,
@@ -16,6 +17,10 @@
   "climb": 0.2,
   "climb_more": 0.22,
   "climb_keeps": 0.7,
+  "climb_quick": 0.35,
+  "climb_quick_keeps": 0.9,
+  "catch": 0.45,
+  "catch_keeps": 0.72,
   "wall_from": 5,
   "wall_speed": 9.4,
   "wall_time": 1.5,
@@ -37,5 +42,12 @@
   "hands": 2,
   "sidles": 0.8,
   "pulls": 0.6,
-  "head_rounds": 0.16
+  "ladder": 1.7,
+  "rope": 1.1,
+  "zip_least": 9,
+  "zip_drag": 1,
+  "head_rounds": 0.16,
+  "fades": 3,
+  "most": 13,
+  "turns": 1.92
 }
