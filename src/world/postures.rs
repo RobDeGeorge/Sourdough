@@ -443,7 +443,9 @@ pub fn slides_down(frame: Transform, eye: Vec3, high: f32, ground: &dyn Fn(Vec3)
         let s = side(limb);
         // Seen from the front of the hull her bow is to the right.
         let foot = frame.transform_point(Vec3::new(own.x.max(1.40), own.y, own.z - s * 0.10));
-        plan.ankles[limb] = foot.with_y((eye.y - 1.48 + 0.05 * limb as f32).max(ground(foot) + high));
+        // A little drawn up, and long again for the ground.
+        let drawn = (0.05 + 0.05 * limb as f32) * smooth(0.70, 1.30, own.y);
+        plan.ankles[limb] = foot.with_y((eye.y - 1.62 + high + drawn).max(ground(foot) + high));
         plan.soles[limb] = turn;
         plan.knees[limb] = turn * Vec3::new(s * 0.2, 0.2, -1.0);
         let shoulder = eye + turn * Vec3::new(s * 0.17, -0.27, 0.06);
