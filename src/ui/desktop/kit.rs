@@ -901,6 +901,7 @@ pub struct Part {
     pub follows: Follows,
     knots: Vec<Knot>,
     pits: Vec<Pit>,
+    round: Round,
 }
 
 /// A point of cloth in or round an armpit, and those it hangs together with.
@@ -945,7 +946,9 @@ fn shared_out(by: &mut [Vec4], pits: &[Pit], welded: &[u32]) {
 
 /// What lies inside nose and mouth, painted dark, goes where the skin before it goes: else an old nose shows its lining at the wings.
 /// How deep it lies counts little: a place behind the cheek that went with the wing beside it came through as a black speck.
-fn behind(points: &[Vec3], colors: &[Vec4], knots: &mut [Knot]) {
+/// Which went with which is given back.
+fn behind(points: &[Vec3], colors: &[Vec4], knots: &mut [Knot]) -> Vec<(u32, u32)> {
+    let mut with = vec![];
     let face = |i: &usize| points[*i].z < -0.05 && points[*i].x.abs() < 0.05;
     let outside: Vec<usize> = (0..colors.len()).filter(|i| colors[*i].y > 0.95 && face(i)).collect();
     let flat = Vec3::new(1.0, 1.0, 0.3);
@@ -953,6 +956,83 @@ fn behind(points: &[Vec3], colors: &[Vec4], knots: &mut [Knot]) {
         let far = |k: &usize| ((points[*k] - points[i]) * flat).length_squared();
         if let Some(k) = outside.iter().min_by(|a, b| far(a).total_cmp(&far(b))) {
             knots[i] = knots[*k];
+            with.push((i as u32, *k as u32));
+        }
+    }
+    with
+}
+
+/// The skin of a face round its nose, much finer than the body it is tied to. Beside a wide nose one point goes with the nose and the next with
+/// the cheek: under another's mouth the skin there folded over, with dark slits in it.
+#[derive(Default)]
+struct Round {
+    /// By the numbers of `welded`.
+    tris: Vec<[u32; 3]>,
+    /// Every point of it, and those beside it.
+    beside: HashMap<u32, Vec<u32>>,
+    /// The lining, and the skin it goes with.
+    lining: Vec<(u32, u32)>,
+}
+
+/// Turned by more than this (60 degrees) a piece of skin is as good as folded.
+const FOLDS: f32 = 0.5;
+
+impl Round {
+    fn new(points: &[Vec3], colors: &[Vec4], tris: &[[u32; 3]], welded: &[u32], lining: Vec<(u32, u32)>) -> Self {
+        let skin = |i: u32, low: f32, high: f32| colors[i as usize].y > 0.95 && points[i as usize].z < -0.05 && points[i as usize].x.abs() < 0.05 && (low..high).contains(&points[i as usize].y);
+        let mut near: HashMap<u32, Vec<u32>> = HashMap::new();
+        let mut inner = vec![];
+        for t in tris.iter().filter(|t| t.iter().all(|i| skin(*i, 1.515, 1.610))) {
+            let [a, b, c] = t.map(|i| welded[i as usize]);
+            for (one, other) in [(a, b), (b, c), (c, a)] {
+                for (from, to) in [(one, other), (other, one)] {
+                    let all = near.entry(from).or_default();
+                    if from != to && !all.contains(&to) {
+                        all.push(to);
+                    }
+                }
+            }
+            // The mouth itself opens and shuts: there skin lies on skin.
+            if t.iter().all(|i| skin(*i, 1.551, 1.600) && points[*i as usize].x.abs() < 0.045) {
+                inner.push([a, b, c]);
+            }
+        }
+        Self { tris: inner, beside: near, lining }
+    }
+
+    /// Where it is turned too far, if every point goes `by` so much.
+    fn folded<'a>(&'a self, points: &'a [Vec3], by: &'a [Vec3], turned: f32) -> impl Iterator<Item = &'a [u32; 3]> {
+        self.tris.iter().filter(move |t| {
+            let way = |goes: f32| {
+                let [a, b, c] = t.map(|i| points[i as usize] + by[i as usize] * goes);
+                (b - a).cross(c - a)
+            };
+            let (was, is) = (way(0.0), way(1.0));
+            was.length() > 1e-10 && was.dot(is) < turned * was.length() * is.length()
+        })
+    }
+
+    /// Evens out how far the points go, only there and a point round about, until nothing is folded.
+    fn unfold(&self, points: &[Vec3], welded: &[u32], by: &mut [Vec3]) {
+        let was = by.to_vec();
+        for _ in 0..40 {
+            let mut at: Vec<u32> = self.folded(points, by, FOLDS).flatten().copied().collect();
+            if at.is_empty() {
+                break;
+            }
+            at.extend(at.clone().iter().flat_map(|i| &self.beside[i]));
+            at.sort_unstable();
+            at.dedup();
+            let evened: Vec<(u32, Vec3)> = at.iter().map(|i| (*i, &self.beside[i])).filter(|(_, near)| near.len() > 2).map(|(i, near)| (i, by[i as usize].lerp(near.iter().map(|k| by[*k as usize]).sum::<Vec3>() / near.len() as f32, 0.5))).collect();
+            evened.into_iter().for_each(|(i, goes)| by[i as usize] = goes);
+        }
+        // All points of one place go alike, and the lining with its skin.
+        for i in 0..by.len() {
+            let first = welded[i] as usize;
+            by[i] += if first == i { Vec3::ZERO } else { by[first] - was[first] };
+        }
+        for (i, k) in &self.lining {
+            by[*i as usize] += by[*k as usize] - was[*k as usize];
         }
     }
 }
@@ -963,12 +1043,12 @@ impl Part {
         let welded: Vec<u32> = points.iter().enumerate().map(|(i, p)| *first.entry((*p * 1e5).round().as_ivec3()).or_insert(i as u32)).collect();
         let mut points = points;
         let mut knots = if matches!(follows, Follows::Eye(..)) { vec![] } else { kit.tie(&points, &follows) };
-        if matches!(&follows, Follows::Skin(head) if anew(head)) {
-            behind(&points, &colors, &mut knots);
-        }
+        let face = matches!(&follows, Follows::Skin(head) if anew(head)) && colors.iter().any(|c| c.y < 0.5);
+        let lining = if face { behind(&points, &colors, &mut knots) } else { vec![] };
         kit.carried(&mut points, &knots, &follows);
+        let round = if face { Round::new(&points, &colors, &tris, &welded, lining) } else { Round::default() };
         let pits = if follows == Follows::Dress { pits(&points, &tris, &welded) } else { vec![] };
-        Self { points, normals, colors, dye, tris, welded, follows, knots, pits }
+        Self { points, normals, colors, dye, tris, welded, follows, knots, pits, round }
     }
 
     fn facing(&self, points: &[Vec3]) -> Vec<Vec3> {
@@ -984,7 +1064,13 @@ impl Part {
     /// Points and normals for one person.
     pub fn shaped(&self, goes: &Goes) -> (Vec<Vec3>, Vec<Vec3>) {
         let points = if self.pits.is_empty() {
-            goes.moved(&self.points, &self.knots, &self.follows)
+            let mut moved = goes.moved(&self.points, &self.knots, &self.follows);
+            if !self.round.tris.is_empty() {
+                let mut by: Vec<Vec3> = moved.iter().zip(&self.points).map(|(is, was)| *is - *was).collect();
+                self.round.unfold(&self.points, &self.welded, &mut by);
+                moved.iter_mut().zip(self.points.iter().zip(&by)).for_each(|(p, (was, by))| *p = *was + *by);
+            }
+            moved
         } else {
             let mut by = goes.pulled(&self.knots);
             shared_out(&mut by, &self.pits, &self.welded);
@@ -1068,6 +1154,60 @@ mod tests {
         let mut knots: Vec<Knot> = (0..3).map(|i| Knot { at: [i; 3], of: Vec3::X }).collect();
         behind(&points, &colors, &mut knots);
         assert_eq!(knots.iter().map(|k| k.at[0]).collect::<Vec<_>>(), [0, 1, 0]);
+    }
+
+    /// The head of the page as its file has it, tied to the kit.
+    fn head_of(kit: &Kit, head: &str) -> Part {
+        let glb = std::fs::read(format!("{}/assets/things/people/page/{head}.glb", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let long = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let said: serde_json::Value = serde_json::from_slice(&glb[20..20 + long]).unwrap();
+        let bin = &glb[28 + long..];
+        let prim = &said["meshes"][0]["primitives"][0];
+        let read = |acc: &serde_json::Value, many: usize| -> Vec<f32> {
+            let acc = &said["accessors"][acc.as_u64().unwrap() as usize];
+            let view = &said["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+            let kind = acc["componentType"].as_u64().unwrap();
+            let wide = match kind { 5126 | 5125 => 4, 5123 => 2, _ => 1 };
+            let [at, more, step, n] = [&view["byteOffset"], &acc["byteOffset"], &view["byteStride"], &acc["count"]].map(|v| v.as_u64().map(|v| v as usize));
+            let (from, step) = (at.unwrap_or(0) + more.unwrap_or(0), step.unwrap_or(wide * many));
+            let most = if acc["normalized"] == true { if wide == 2 { 65535.0 } else { 255.0 } } else { 1.0 };
+            let one = |b: &[u8]| if kind == 5126 { f32::from_le_bytes(b.try_into().unwrap()) } else { b.iter().rev().fold(0_u32, |sum, byte| sum << 8 | u32::from(*byte)) as f32 / most };
+            (0..n.unwrap()).flat_map(|i| (0..many).map(move |k| from + i * step + k * wide)).map(|at| one(&bin[at..at + wide])).collect()
+        };
+        let threes = |name: &str| read(&prim["attributes"][name], 3).as_chunks::<3>().0.iter().map(|v| Vec3::from(*v)).collect::<Vec<_>>();
+        let four = said["accessors"][prim["attributes"]["COLOR_0"].as_u64().unwrap() as usize]["type"] == "VEC4";
+        let many = if four { 4 } else { 3 };
+        let colors = read(&prim["attributes"]["COLOR_0"], many).chunks_exact(many).map(|c| Vec4::new(c[0], c[1], c[2], 1.0)).collect();
+        let tris = read(&prim["indices"], 1).as_chunks::<3>().0.iter().map(|t| t.map(|i| i as u32)).collect();
+        Part::new(kit, Follows::Skin(head.into()), threes("POSITION"), threes("NORMAL"), colors, vec![], tris)
+    }
+
+    /// Whosever mouth, nose or jaw somebody takes, the skin round the nose is folded nowhere, and by evening it out the lips do not move.
+    #[test]
+    fn no_fold_beside_the_nose_with_another_mouth() {
+        let kit = kit();
+        let heads: Vec<&String> = kit.heads.keys().filter(|h| anew(h)).collect();
+        assert!(heads.len() >= 11);
+        let mut folded = 0;
+        for from in &heads {
+            let part = head_of(&kit, from);
+            assert!(part.round.tris.len() > 200 && !part.round.lining.is_empty(), "{from}: {} triangles", part.round.tris.len());
+            for (name, other) in ["mouth", "nose", "jaw"].into_iter().flat_map(|name| heads.iter().filter(|o| *o != from).map(move |o| (name, *o))) {
+                let goes = kit.goes(&Person { from: from.to_string(), parts: [(name.to_string(), other.clone())].into(), ..default() }).unwrap();
+                let plain = goes.moved(&part.points, &part.knots, &part.follows);
+                let (is, _) = part.shaped(&goes);
+                let by = |to: &[Vec3]| to.iter().zip(&part.points).map(|(is, was)| *is - *was).collect::<Vec<_>>();
+                folded += part.round.folded(&part.points, &by(&plain), 0.2).count();
+                let left = part.round.folded(&part.points, &by(&is), 0.2).count();
+                assert_eq!(left, 0, "{other}'s {name} on {from}: {left} folds");
+                let lips = (0..is.len()).filter(|i| Kit::lips(part.points[*i])).map(|i| is[i].distance(plain[i])).fold(0.0, f32::max);
+                assert!(lips < 0.0003, "{other}'s {name} on {from}: lips go {lips}");
+                let seam = (0..is.len()).map(|i| (is[i] - part.points[i]).distance(is[part.welded[i] as usize] - part.points[part.welded[i] as usize])).fold(0.0, f32::max);
+                let was = (0..is.len()).map(|i| (plain[i] - part.points[i]).distance(plain[part.welded[i] as usize] - part.points[part.welded[i] as usize])).fold(0.0, f32::max);
+                assert!(seam < was + 1e-5, "{other}'s {name} on {from}: a seam opens by {seam}");
+            }
+        }
+        assert!(folded > 50, "only {folded} folds to begin with: is this still needed?");
     }
 
     /// A part of another face: nothing outside it moves, there is no step at its edge, and eyes sit in their lids as on the other.
