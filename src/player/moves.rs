@@ -253,6 +253,8 @@ const CATCHES: f32 = 0.30;
 const HOLDS: f32 = 0.50;
 /// Not the same edge again at once, after one has let go of it.
 const AGAIN: f32 = 0.45;
+/// Seconds in the air: later than this one has jumped off a floor and not walked off it.
+const STEPS_OFF: f32 = 0.5;
 /// How straight a sprinter must come at a wall to hold on to its edge: within 37 degrees.
 const STRAIGHT: f32 = 0.8;
 /// Whoever falls faster than this no longer holds on.
@@ -598,22 +600,26 @@ impl Moves {
         if off.dot(out) < 0.0 || to.distance(feet) > GRABS || feet.y > on.top.y + 0.15 || m.pos.y + 0.8 < on.foot.y {
             return false;
         }
-        let comes = ask.way.dot(-out) > MEANT;
+        // Ahead and towards it. Sideways or backwards against a ladder is only walking into it.
+        let comes = ask.way.dot(-out) > MEANT && (on.rope() || ask.keys.y > 0.1);
         let holds = match (on.rope(), m.ground.is_some()) {
-            (true, grounded) => !grounded && feet.y < on.top.y - 1.2 && (comes || !self.dropped),
+            // Who runs and jumps past a rope is not stopped by it, only who runs at it.
+            (true, grounded) => !grounded && feet.y < on.top.y - 1.2 && (comes || !self.dropped && !ask.sprint),
             (false, true) => comes && feet.y < on.top.y - TOPMOST,
             // Off the floor above, backwards or ahead: nobody means to fall down beside a ladder. Who runs or jumps off does.
-            (false, false) => comes || !self.dropped && !ask.sprint && m.vel.y <= 0.0 && feet.y > on.top.y - TOPMOST,
+            (false, false) => comes || !self.dropped && !ask.sprint && self.aloft < STEPS_OFF && m.vel.y <= 0.0 && feet.y > on.top.y - TOPMOST,
         };
         if !holds || !fits(&solids.tall, feet.with_x(to.x).with_z(to.z), HALF_HEIGHT) {
             return false;
         }
         (self.doing, self.early) = (Doing::Climbs { on, out, waits: !on.rope() && !comes }, None);
         (self.last_wall, self.caught, self.leapt) = (None, None, false);
-        (m.vel, m.ground) = (Vec3::ZERO, None);
+        // Out of the cannon or a portal: that flight ends here.
+        (m.vel, m.ground, m.flung) = (Vec3::ZERO, None, false);
         true
     }
 
+    /// Whoever walked off the floor above goes on down for as long as they hold that key.
     /// Ahead is up and back is down. Ctrl lets go, Space goes off it; at a ladder's top ahead goes on to the floor there.
     fn climb(&mut self, m: &mut Motion, solids: &Both, ask: Ask, (out, waits): (Vec3, bool), r: &MovesRecipe, dt: Duration) -> bool {
         let secs = dt.as_secs_f32();
@@ -626,8 +632,8 @@ impl Moves {
         };
         (m.vel, m.ground) = (Vec3::ZERO, None);
         let out = if on.rope() { out } else { -on.into };
-        let waits = waits && ask.keys.y > 0.1;
-        let goes = if !waits && ask.keys.y.abs() > 0.1 { ask.keys.y.clamp(-1.0, 1.0) } else { 0.0 };
+        let waits = waits && ask.keys.length() > 0.1 && ask.way.dot(-out) <= MEANT;
+        let goes = if waits { -1.0 } else if ask.keys.y.abs() > 0.1 { ask.keys.y.clamp(-1.0, 1.0) } else { 0.0 };
         // Space on the way up a ladder is no wish to fall off it, unless one looks away from it.
         if ask.jump && (on.rope() || goes <= 0.0 || ask.way.dot(out) > 0.3) {
             let way = if ask.way.dot(out) > -0.3 && ask.way.length() > 0.3 || on.rope() && ask.way.length() > 0.3 { ask.way.normalize() } else { out };
@@ -1071,6 +1077,10 @@ mod tests {
 
     /// The same with one of them, walking: `keys` says ahead and to the right, jump and crouch; one looks along +X, and `turned` the other way.
     fn climbed(from: Vec3, seconds: f32, on: Climb, turned: bool, keys: impl Fn(&Motion, &Moves, usize) -> (Vec2, bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
+        climbed_at(from, seconds, on, turned, false, keys)
+    }
+
+    fn climbed_at(from: Vec3, seconds: f32, on: Climb, turned: bool, sprint: bool, keys: impl Fn(&Motion, &Moves, usize) -> (Vec2, bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
         world([wall(3.0, 6.0)])
             .world_mut()
             .run_system_once(move |query: MoveAndSlide| {
@@ -1083,10 +1093,10 @@ mod tests {
                     .map(|i| {
                         let (keys, jump, crouch) = keys(&m, &moves, i);
                         let way = (ahead * keys.y + ahead.cross(Vec3::Y) * keys.x).clamp_length_max(1.0);
-                        let ask = Ask { way, sprint: false, jump, crouch, air: true, hangs: true, climb: Some(on), keys };
+                        let ask = Ask { way, sprint, jump, crouch, air: true, hangs: true, climb: Some(on), keys };
                         if !moves.advance(&mut m, &both, ask, &r, TICK) {
                             let (solids, speed) = if m.low { (&both.low, 2.0) } else { (&both.tall, 4.6) };
-                            motion::advance(&mut m, solids, way * speed, jump, TICK);
+                            motion::advance(&mut m, solids, way * if sprint { 8.4 } else { speed }, jump, TICK);
                         }
                         (m, moves)
                     })
@@ -1108,10 +1118,15 @@ mod tests {
         let on = path.iter().filter(|(_, s)| s.climbing().is_some()).count() as f32 * TICK.as_secs_f32();
         let end = path.last().unwrap().0;
         assert!((0.8..1.8).contains(&on) && end.ground.is_some() && !end.low && (end.feet().y - 3.0).abs() < 0.05, "{on} s, {end:?}");
-        // Off the edge, looking away from the deck: one gets hold of it, stays there without a key, and back goes down.
-        let path = climbed(Vec3::new(0.6, 3.0, 0.0), 5.0, LADDER, true, |_, s, i| (Vec2::Y * if i < 100 { 1.0 } else if i > 130 { -1.0 } else { 0.0 }, false, false));
+        // Off the edge, looking away from the deck: down it goes by itself while the key is held, and on over the ground.
+        let path = climbed(Vec3::new(0.6, 3.0, 0.0), 4.0, LADDER, true, |_, _, _| (Vec2::Y, false, false));
         smoothly(&path);
-        assert!(path[120].1.climbing().is_some() && (path[120].0.feet().y - 2.0).abs() < 0.05, "{:?}", path[120]);
+        let on = path.iter().filter(|(_, s)| s.climbing().is_some()).count() as f32 * TICK.as_secs_f32();
+        assert!((0.8..2.0).contains(&on) && path.last().unwrap().0.pos.x < -3.0, "{on} s, {:?}", path.last());
+        // Without the key one stays there, and back goes down.
+        let path = climbed(Vec3::new(0.6, 3.0, 0.0), 5.0, LADDER, true, |_, s, i| (Vec2::Y * if i < 30 { 1.0 } else if i > 130 { -1.0 } else { 0.0 }, false, false));
+        smoothly(&path);
+        assert!(path[120].1.climbing().is_some() && (1.5..2.3).contains(&path[120].0.feet().y) && path[120].0.pos == path[100].0.pos, "{:?}", path[120]);
         let lands = path.iter().position(|(m, _)| m.ground.is_some() && m.feet().y < 0.1).expect("never down");
         assert!(path[130..lands - 2].iter().all(|(_, s)| s.climbing().is_some()), "fell");
     }
@@ -1120,9 +1135,20 @@ mod tests {
     fn nobody_who_walks_by_gets_on_a_ladder_and_ctrl_and_space_go_off_it() {
         let path = climbed(Vec3::new(-0.5, 0.0, -2.0), 1.5, LADDER, false, |_, _, _| (Vec2::new(1.0, 0.3), false, false));
         assert!(path.iter().all(|(_, s)| s.climbing().is_none()));
-        let after = |turned, jump: bool| climbed(Vec3::new(-0.6, 0.0, 0.0), 4.0, LADDER, turned, move |_, s, i| {
-            let up = Vec2::Y * if turned && s.climbing().is_none() { -1.0 } else { 1.0 };
-            if i < 60 { (up, false, false) } else { (Vec2::ZERO, jump && i == 60, !jump && i == 60) }
+        // Sideways or backwards against it is no climbing either.
+        for (turned, keys) in [(true, Vec2::NEG_Y), (false, Vec2::new(1.0, 0.0))] {
+            let on = if turned { LADDER } else { Climb { foot: Vec3::new(-1.5, 0.0, 0.0), top: Vec3::new(-1.5, 3.0, 0.0), into: Vec3::Z, ..LADDER } };
+            let path = climbed(if turned { Vec3::new(-0.9, 0.0, 0.0) } else { Vec3::new(-1.5, 0.0, -0.9) }, 0.6, on, turned, move |_, _, _| (keys, false, false));
+            assert!(path.iter().all(|(_, s)| s.climbing().is_none()), "{keys}");
+        }
+        // Nor does it catch who runs or jumps off the deck.
+        for (sprint, jumps) in [(true, false), (true, true), (false, true)] {
+            let path = climbed_at(Vec3::new(0.6, 3.0, 0.0), 2.0, LADDER, true, sprint, move |_, _, i| (Vec2::Y, jumps && i == 2, false));
+            assert!(path.iter().all(|(_, s)| s.climbing().is_none()) && path.last().unwrap().0.feet().y < 0.05, "{sprint} {jumps}");
+        }
+        // From the ground up, or looking away from it, off the deck.
+        let after = |turned, jump: bool| climbed(if turned { Vec3::new(0.6, 3.0, 0.0) } else { Vec3::new(-0.6, 0.0, 0.0) }, 4.0, LADDER, turned, move |_, _, i| {
+            if i < if turned { 30 } else { 60 } { (Vec2::Y, false, false) } else if i < 60 { (Vec2::ZERO, false, false) } else { (Vec2::ZERO, jump && i == 60, !jump && i == 60) }
         });
         for turned in [false, true] {
             let fell = after(turned, false);
@@ -1141,6 +1167,10 @@ mod tests {
         // Walking against it is nothing; with a jump one gets hold of it.
         let by = climbed(Vec3::new(-5.5, 0.0, 0.0), 0.8, ROPE, false, |_, _, _| (Vec2::Y, false, false));
         assert!(by.iter().all(|(_, s)| s.climbing().is_none()));
+        // Who runs and jumps past it goes on, who runs at it has it in their hands.
+        let runs = |z| climbed_at(Vec3::new(-7.5, 0.0, z), 1.0, ROPE, false, true, |_, _, i| (Vec2::Y, i == 2, false));
+        assert!(runs(0.6).iter().all(|(_, s)| s.climbing().is_none()));
+        assert!(runs(0.6).last().unwrap().0.pos.x > -1.5 && runs(0.0).iter().any(|(_, s)| s.climbing().is_some()));
         // Past it at a slant with the key held: up one goes all the same.
         let slant = climbed(Vec3::new(-4.9, 0.0, -0.9), 2.5, ROPE, false, |_, s, i| (if s.climbing().is_some() { Vec2::Y } else { Vec2::ONE }, i == 0, false));
         assert!(slant.last().unwrap().1.climbing().is_some() && slant.last().unwrap().0.feet().y > 1.8, "{:?}", slant.last());

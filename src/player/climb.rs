@@ -6,6 +6,7 @@ use bevy::transform::helper::TransformHelper;
 
 use super::motion::Motion;
 use crate::switches::Switches;
+use crate::world::loose::{Grasp, Hands, Loose};
 
 /// Something to climb, in the space of the entity it is on; `Near` has it in the world's.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -46,10 +47,19 @@ pub struct Near(pub Option<Climb>);
 
 const LOOKS: f32 = 3.0;
 
-pub fn look(switches: Res<Switches>, me: Single<&Motion>, all: Query<(Entity, &Climb)>, places: TransformHelper, mut near: ResMut<Near>) {
+/// Nobody climbs with a crate in both arms; with a lantern in one hand they do.
+pub fn look(
+    (switches, hands): (Res<Switches>, Res<Hands>),
+    me: Single<&Motion>,
+    things: Query<(&Loose, Option<&Grasp>)>,
+    all: Query<(Entity, &Climb)>,
+    places: TransformHelper,
+    mut near: ResMut<Near>,
+) {
+    let free = !hands.0.and_then(|h| things.get(h).ok()).is_some_and(|(thing, grasp)| thing.fills_both_arms(grasp.copied().unwrap_or_default()));
     near.0 = all
         .iter()
-        .filter(|_| switches.on("climbs"))
+        .filter(|_| free && switches.on("climbs"))
         .filter_map(|(it, climb)| Some(climb.placed(&places.compute_global_transform(it).ok()?)))
         .map(|climb| (climb.off(me.pos), climb))
         .filter(|(off, _)| *off < LOOKS)
