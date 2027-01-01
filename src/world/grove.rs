@@ -524,7 +524,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                     if material == "Bark" {
                         model.wood = Timber::of(mesh);
                         let corners: Vec<Vec3> = mesh.triangles().into_iter().flatten().filter(|t| t.vertices.iter().any(|p| p.y < collision::TRUNK_TOP)).flat_map(|t| t.vertices).collect();
-                        model.tips = roots::tips(&corners);
+                        model.tips = foot.map_or_else(|| roots::tips(&corners), |foot| roots::rim(&corners, foot));
                         model.tops = if under {
                             let far = roots::limit(&corners);
                             roots::along_edges(&corners).filter(|p| p.y < 0.25 && p.xz().length() > far).collect()

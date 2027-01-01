@@ -3,6 +3,7 @@
 //! shader (`root_lift` in painted.wesl) lifts and lowers the lowest metres of the bark by it. Here the same is done for what
 //! one walks into. Switch `roots_follow`. And no root is seen further out than the foot of its trunk: switch `roots_under`.
 
+use bevy::mesh::Indices;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
@@ -98,53 +99,79 @@ fn lies_apart(at: &[Vec3], piece: &[usize]) -> bool {
 /// So high the foot of a tree widens, and so much wider it is where it goes into the ground.
 const WIDENS: f32 = 0.7;
 const WIDER: f32 = 0.65;
-/// So much deeper its roots lie, for no ground is quite as even as the number for it says.
-const DEEPER: f32 = 0.25;
 
-/// The middle of its foot, for a tree whose roots are pieces of their own; the others were made with a foot that widens into the
-/// ground, and stay as they are.
-pub(super) fn foot(mesh: &Mesh) -> Option<Vec2> {
-    let at: Vec<Vec3> = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.iter().map(|p| Vec3::from(*p)).collect();
-    let corners: Vec<usize> = mesh.indices()?.iter().collect();
+/// The foot of a tree whose roots are pieces of their own: where its middle is and how thick it is there. The other trees were made
+/// with a foot that widens into the ground, and stay as they are.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Foot {
+    middle: Vec2,
+    thick: f32,
+}
+
+fn corners_of(mesh: &Mesh) -> Option<(Vec<Vec3>, Vec<usize>)> {
+    Some((mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.iter().map(|p| Vec3::from(*p)).collect(), mesh.indices()?.iter().collect()))
+}
+
+pub(super) fn foot(mesh: &Mesh) -> Option<Foot> {
+    let (at, corners) = corners_of(mesh)?;
     let (pieces, _) = pieces(&at, &corners);
     if !pieces.values().any(|piece| lies_apart(&at, piece)) {
         return None;
     }
     let trunk = pieces.values().filter(|piece| !lies_apart(&at, piece)).max_by_key(|piece| (piece.len(), std::cmp::Reverse(piece[0])))?;
-    let low = trunk.iter().map(|i| at[*i]).filter(|p| (-0.1..0.2).contains(&p.y)).map(|p| p.xz());
-    let (least, most) = low.fold((Vec2::MAX, Vec2::MIN), |(l, m), p| (l.min(p), m.max(p)));
-    (least.x <= most.x).then(|| (least + most) / 2.0)
+    let low: Vec<Vec2> = trunk.iter().map(|i| at[*i]).filter(|p| (-0.1..0.2).contains(&p.y)).map(|p| p.xz()).collect();
+    let (least, most) = low.iter().fold((Vec2::MAX, Vec2::MIN), |(l, m), p| (l.min(*p), m.max(*p)));
+    let middle = (least + most) / 2.0;
+    (!low.is_empty()).then(|| Foot { middle, thick: low.iter().map(|p| p.distance(middle)).fold(0.0, f32::max) })
 }
 
-/// Notes 144, 148 and 167: nothing of a root is seen. They stay under the ground, where they were made, a little deeper yet, and the
-/// trunk itself widens softly towards it instead. Every shape of a tree, near and far, is widened round the same `foot`.
-pub(super) fn sunk(mesh: &Mesh, foot: Vec2) -> Option<Mesh> {
-    let mut at: Vec<Vec3> = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.iter().map(|p| Vec3::from(*p)).collect();
-    // By where they are and not by which piece they are of, for in the farther shapes they hang on the trunk.
-    for p in &mut at {
-        p.y -= DEEPER * smooth(0.3, 0.8, p.xz().length()) * (1.0 - smooth(0.05, 0.35, p.y));
+/// Notes 144, 148 and 167: there is no root to be seen, for there is none. Those that are pieces of their own are left out, and the
+/// trunk widens softly into the ground instead. In the farther shapes they hang on the trunk: there they are drawn in, until they lie
+/// within it. Every shape of a tree, near and far, is widened round the same `foot`.
+pub(super) fn sunk(mesh: &Mesh, foot: Foot) -> Option<Mesh> {
+    let (mut at, corners) = corners_of(mesh)?;
+    let mut apart = vec![false; at.len()];
+    for piece in pieces(&at, &corners).0.values().filter(|piece| lies_apart(&at, piece)) {
+        piece.iter().for_each(|i| apart[*i] = true);
     }
+    let left: Vec<u32> = corners.chunks_exact(3).filter(|t| !apart[t[0]]).flatten().map(|i| *i as u32).collect();
     let mut up = mesh.attribute(Mesh::ATTRIBUTE_NORMAL).and_then(|n| n.as_float3()).map(|n| n.to_vec());
     for (i, p) in at.iter_mut().enumerate() {
         let t = (1.0 - p.y / WIDENS).clamp(0.0, 1.0);
-        if t == 0.0 {
+        let off = p.xz() - foot.middle;
+        // What is far out and as high as this is a low branch.
+        if t == 0.0 || (p.y > 0.2 && off.length() > 1.2) {
             continue;
         }
-        let near = 1.0 - smooth(0.9, 1.6, p.xz().length());
-        let wider = 1.0 + WIDER * t * t * near;
-        let off = p.xz() - foot;
+        let wider = 1.0 + WIDER * t * t;
         // What faced to the side now faces up a little too.
         if let Some(n) = up.as_mut().map(|up| &mut up[i]) {
-            let (was, steeper) = (Vec3::from(*n), if t < 1.0 { 2.0 * WIDER * t * near / WIDENS } else { 0.0 });
+            let (was, steeper) = (Vec3::from(*n), if t < 1.0 { 2.0 * WIDER * t / WIDENS } else { 0.0 });
             *n = Vec3::new(was.x / wider, was.y + steeper / wider * off.dot(was.xz()), was.z / wider).normalize_or(was).into();
         }
-        (p.x, p.z) = (foot.x + off.x * wider, foot.y + off.y * wider);
+        // A trunk may lean by as much as it is high, and no further out is anything of it.
+        let (out, most) = (off.length() * wider, foot.thick * wider * 1.05 + p.y.abs());
+        let wider = if p.y < 0.2 && out > most { wider * foot.thick / out } else { wider };
+        (p.x, p.z) = (foot.middle.x + off.x * wider, foot.middle.y + off.y * wider);
     }
-    let sunk = mesh.clone().with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at);
+    let sunk = mesh.clone().with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at).with_inserted_indices(Indices::U32(left));
     Some(match up {
         Some(up) => sunk.with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up),
         None => sunk,
     })
+}
+
+/// The lowest of a trunk that has no roots, on each of sixteen sides: it has to end under the ground all round, or one sees into it.
+pub(super) fn rim(corners: &[Vec3], foot: Foot) -> Vec<Vec3> {
+    let mut rim = [None::<Vec3>; 16];
+    for p in corners.iter().filter(|p| p.y < 0.0) {
+        let off = p.xz() - foot.middle;
+        let side = &mut rim[((off.y.atan2(off.x) / std::f32::consts::TAU + 0.5) * 16.0) as usize % 16];
+        if side.is_none_or(|lowest| p.y < lowest.y) {
+            *side = Some(*p);
+        }
+    }
+    rim.into_iter().flatten().collect()
 }
 
 /// How far from its middle bark may be seen: as far as the trunk is thick half a metre up, and a stride more for the thickest, as
@@ -314,19 +341,25 @@ mod tests {
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at.clone())
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
             .with_inserted_indices(bevy::mesh::Indices::U32(faces.clone()));
-        let middle = foot(&mesh).unwrap();
-        assert!(middle.length() < 1e-4, "{middle}");
-        let now = sunk(&mesh, middle).unwrap();
-        let read = |id| now.attribute(id).unwrap().as_float3().unwrap().iter().map(|p| Vec3::from(*p)).collect::<Vec<_>>();
-        let (then, up) = (read(Mesh::ATTRIBUTE_POSITION), read(Mesh::ATTRIBUTE_NORMAL));
+        let its = foot(&mesh).unwrap();
+        assert!(its.middle.length() < 1e-4 && (its.thick - 0.3).abs() < 1e-4, "{its:?}");
+        let read = |mesh: &Mesh, id| mesh.attribute(id).unwrap().as_float3().unwrap().iter().map(|p| Vec3::from(*p)).collect::<Vec<_>>();
+        let now = sunk(&mesh, its).unwrap();
+        let (then, up) = (read(&now, Mesh::ATTRIBUTE_POSITION), read(&now, Mesh::ATTRIBUTE_NORMAL));
         assert!((then[4].x - 0.3 * (1.0 + WIDER)).abs() < 1e-4 && then[8].x > 0.33 && then[12..20] == at[12..20], "{:?}", &then[..20]);
         assert!(up[8].y > 0.1 && up[16].y == 0.0 && up.iter().all(|n| (n.length() - 1.0).abs() < 1e-3));
-        let corners: Vec<Vec3> = faces.iter().map(|i| then[*i as usize]).collect();
-        let far = limit(&corners);
-        assert!((0.8..1.0).contains(&far), "{far}");
-        let out = along_edges(&corners).filter(|p| p.y < 0.5 && p.xz().length() > far).map(|p| p.y).fold(f32::MIN, f32::max);
-        assert!(out < -0.08, "a root is seen, {out} high");
-        assert!(then[trunk..].iter().zip(&at[trunk..]).all(|(a, b)| a.y <= b.y));
+        // The root is gone, the trunk is whole.
+        let left: Vec<usize> = now.indices().unwrap().iter().collect();
+        assert_eq!(left, faces[..96].iter().map(|i| *i as usize).collect::<Vec<_>>());
+        // In a farther shape the same root hangs on the trunk: nothing of it is left outside.
+        let mut hangs = faces.clone();
+        hangs.extend([4, trunk as u32, trunk as u32 + 1]);
+        let far = sunk(&mesh.clone().with_inserted_indices(Indices::U32(hangs.clone())), its).unwrap();
+        let then = read(&far, Mesh::ATTRIBUTE_POSITION);
+        assert_eq!(far.indices().unwrap().len(), hangs.len());
+        let corners: Vec<Vec3> = hangs.iter().map(|i| then[*i as usize]).collect();
+        assert!(along_edges(&corners).filter(|p| p.y > -0.02).all(|p| p.xz().length() < 0.56));
+        assert!(!rim(&corners, its).is_empty() && rim(&corners, its).iter().all(|p| p.y <= -0.29));
         // A trunk alone has nothing to hide.
         let alone = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at[..trunk].to_vec())
