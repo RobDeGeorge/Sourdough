@@ -377,9 +377,15 @@ fn stand<G: Kept>(
     }
 }
 
+/// Whether one has one's hands for what one carries. Whoever sits or rides does not, though the thing still counts as being in the hand:
+/// it is there again as soon as one gets up.
+pub(super) fn free(mode: MoveMode) -> bool {
+    matches!(mode, MoveMode::Walk | MoveMode::Fly)
+}
+
 /// What is on one's back or belongs nowhere is not seen, nor is what one holds while one sits or rides.
 fn show(mode: Single<&MoveMode, With<Player>>, mut tools: Query<(&Carried, &mut Visibility)>) {
-    let free = matches!(**mode, MoveMode::Walk | MoveMode::Fly);
+    let free = free(**mode);
     for (tool, mut seen) in &mut tools {
         let shown = tool.place == Place::Rack && tool.rack.is_some() || tool.place == Place::Hand && free;
         seen.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
@@ -478,7 +484,7 @@ fn change(
     mut ui: MessageWriter<ToUi>,
 ) {
     const AT_ONCE: f32 = 1e3;
-    let free = matches!(**mode, MoveMode::Walk | MoveMode::Fly);
+    let free = free(**mode);
     let up_again = free && !std::mem::replace(&mut *was_free, free);
     let slowly = free && switches.on("draw_things");
     let quick = feel.map_or(1.0, |f| f.get("hands.quick", 1.0));
@@ -587,7 +593,7 @@ fn wield(
 ) {
     let benched = switches.on("sound_bench");
     let (me, motion, mode) = *player;
-    let free = matches!(mode, MoveMode::Walk | MoveMode::Fly);
+    let free = free(*mode);
     let filter = met_by_blows(me);
     let whole = |part: Entity| bodies.get(part).map_or(part, |c| c.body);
     // What one means to strike: the post, or whatever is not a fixed part of the world, and nothing before it.
