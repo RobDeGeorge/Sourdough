@@ -372,7 +372,7 @@ mod tests {
                     swing.step(&heft, Told { pressed: i == 0, held: i < held, ..default() }, 1.0 / 60.0);
                     let pose = swing.pose();
                     let tool = Transform { translation: pose.at, rotation: pose.turn, scale: Vec3::ONE };
-                    let to = wants(&tool, round(far));
+                    let to = wants(&tool, round(far), ELBOW);
                     let now = match (turned, to) {
                         (None, to) => to.unwrap_or(0.0),
                         (Some(was), Some(to)) => was + turn(was, to) * (1.0 - (-35.0_f32 / 60.0).exp()),
@@ -428,7 +428,7 @@ mod tests {
                     let pose = swing.pose();
                     let out = if swing.striking() { REACHES_OUT } else { 0.0 };
                     let tool = Transform { translation: pose.at - Vec3::Z * out, rotation: pose.turn, scale: Vec3::ONE };
-                    let Some(turned) = wants(&tool, arm) else { continue };
+                    let Some(turned) = wants(&tool, arm, ELBOW) else { continue };
                     let seen = end.iter().map(|p| tool.transform_point(Quat::from_rotation_y(turned) * *p)).filter(|p| p.z < -0.02 && p.y.abs() < -p.z * up && p.x.abs() < -p.z * side).count();
                     assert_eq!(seen, 0, "{hand}, held for {held}, step {i}: of {} points", end.len());
                 }
