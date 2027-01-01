@@ -1,0 +1,273 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "sailor-silas-front",
+   "open": "person:Mouth:near:front",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "sailor",
+     "parts": {
+      "mouth": "silas"
+     }
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "sailor-silas-turn40",
+   "open": "person:Mouth:near:turn40",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "sailor",
+     "parts": {
+      "mouth": "silas"
+     }
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "sailor-otis-front",
+   "open": "person:Mouth:near:front",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "sailor",
+     "parts": {
+      "mouth": "otis"
+     }
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "sailor-otis-turn40",
+   "open": "person:Mouth:near:turn40",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "sailor",
+     "parts": {
+      "mouth": "otis"
+     }
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "bram-sailor-front",
+   "open": "person:Mouth:near:front",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "bram",
+     "parts": {
+      "mouth": "sailor"
+     }
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "bram-fishernose-front",
+   "open": "person:Nose:near:front",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "bram",
+     "parts": {
+      "nose": "fisher"
+     }
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "real_skins"
+ }
+}
