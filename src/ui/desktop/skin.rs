@@ -360,7 +360,14 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     let root = if covered { (wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.20) * 0.90 * wish.scalp).lerp(tone * 0.55, 0.30 * fair) } else { root };
     let edge = (covered && !wish.shaved).then(|| hairline(from));
     // How much of the scalp is seen dark at a place: nowhere does it end sharply.
-    let ground = |i: usize| edge.as_ref().map_or(0.0, |edge| smooth(0.40, 0.97, Between::new(i, size, from.size).of(edge)[0]));
+    // Before the ears most slowly: there fewer and fewer hairs grow, and a dark shape with a corner would be left between them.
+    let ground = |i: usize| {
+        edge.as_ref().map_or(0.0, |edge| {
+            let low = smooth(0.24, 0.36, (i as u32 / size.x) as f32 / size.y as f32);
+            let here = Between::new(i, size, from.size).of(edge)[0];
+            smooth(0.40 + 0.14 * low, 0.97 + 0.03 * low, here)
+        })
+    };
     // Hair that has just been cut shows its skin between.
     let shadow = (tone * 0.30 + wish.hair * 0.50).lerp(tone * 0.10 + wish.hair * 0.85, smooth(0.6, 1.0, stubble));
     let to = |v: f32| v / 255.0;
