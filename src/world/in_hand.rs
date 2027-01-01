@@ -391,6 +391,9 @@ fn next(carried: [bool; ALL], now: Option<usize>) -> Option<usize> {
     (now.map_or(0, |n| n + 1)..ALL).find(|n| carried[*n])
 }
 
+/// Longer nobody takes to set a thing down, in seconds.
+const SETTING_DOWN: f32 = 2.5;
+
 /// Taken from its place and put back there, put away and drawn. One carries as many as one likes, and holds one.
 fn take(
     mut intent: ResMut<PlayerIntent>,
@@ -399,6 +402,9 @@ fn take(
     tools: Query<&Carried>,
     mut wanted: ResMut<Wanted>,
     mut asks: MessageReader<ToGame>,
+    time: Res<Time>,
+    // What one gets as soon as the crate stands on the ground, and for how long one waits for that.
+    mut after: Local<Option<(usize, f32)>>,
 ) {
     wanted.adopt(tools.iter().find(|t| t.place == Place::Hand).map(|t| t.one));
     let was = wanted.one;
@@ -408,8 +414,13 @@ fn take(
             held = what.as_ref().and_then(|what| tools.iter().find(|t| t.name == what.as_str() && t.place != Place::Rack)).map(|t| t.one);
             // A lantern or a crate in the hands is set down for it, as by the key for that (`reach_out` in loose.rs).
             frees = held.is_some() && hands.0.is_some();
+            *after = None;
         }
     }
+    if hands.0.is_none() && let Some((one, _)) = after.take() {
+        held = Some(one);
+    }
+    *after = after.map(|(one, left)| (one, left - time.delta_secs())).filter(|a| a.1 > 0.0);
     if intent.grab && hands.0.is_none() {
         // Of what hangs there, and of the place of what one holds: whichever one looks at.
         let at = tools
@@ -429,6 +440,7 @@ fn take(
     }
     if frees {
         intent.grab = true;
+        *after = held.take().map(|one| (one, SETTING_DOWN));
     } else if hands.0.is_some() {
         // Two hands for a crate.
         held = None;
@@ -919,6 +931,24 @@ mod tests {
         }
         ask(&mut app, "Hammer");
         run(&mut app, 0.8);
+        assert_eq!((app.world().resource::<Hands>().0, hand(&mut app)), (None, Some(("Hammer", true))));
+    }
+
+    /// Set down gently a crate takes most of a second: the tool one asked for comes all the same.
+    #[test]
+    fn what_is_asked_for_waits_until_the_crate_stands() {
+        let mut app = armoury(&["Hammer"]);
+        app.add_systems(Update, (|intent: Res<PlayerIntent>, time: Res<Time>, mut left: Local<Option<f32>>, mut hands: ResMut<Hands>| {
+            if intent.grab && left.is_none() && hands.0.is_some() { *left = Some(0.9) }
+            *left = left.map(|l| l - time.delta_secs());
+            if left.is_some_and(|l| l < 0.0) { (*left, hands.0) = (None, None) }
+        }).after(change));
+        let crate_ = app.world_mut().spawn_empty().id();
+        app.world_mut().resource_mut::<Hands>().0 = Some(crate_);
+        ask(&mut app, "Hammer");
+        run(&mut app, 0.5);
+        assert_eq!((app.world().resource::<Hands>().0, hand(&mut app)), (Some(crate_), None));
+        run(&mut app, 1.4);
         assert_eq!((app.world().resource::<Hands>().0, hand(&mut app)), (None, Some(("Hammer", true))));
     }
 
