@@ -38,6 +38,7 @@ mod rate;
 mod skin;
 mod sky;
 mod someone;
+mod strands;
 mod studio;
 mod crew;
 mod talk;
