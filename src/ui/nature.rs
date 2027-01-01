@@ -196,7 +196,7 @@ fn start(rate: u32, seed: u32) -> Result<(Control, Mixer), nature_sound::PackErr
     for pack in [packs::RAIN, packs::WIND, packs::FIRE, packs::SEA, packs::STREAM, packs::FALLS, packs::BIRDS, packs::OWL, packs::CRICKETS, packs::GULL, packs::THINGS, packs::FOOTSTEPS] {
         bank.add(pack)?;
     }
-    // Its own faint air is off: we have the sea and the wind. Fifty-six places are the bench's, in one row in bench.rs, for as long as it is on; nine are for things that ring and for shards.
+    // Its own faint air is off: we have the sea and the wind. Some eighty places are the bench's, in one row in bench.rs, for as long as it is on; nine are for things that ring and for shards.
     Ok(engine(Config { sample_rate: rate, seed, max_active: 24, max_work: MOST_WORK, max_sounds: 110, air: 0.0, ..Config::default() }, bank))
 }
 
@@ -430,6 +430,7 @@ impl Nature {
         self.lead(self.feet, real_space::FEET);
         self.lead(self.bench.as_ref().map(Bench::forge_id), real_space::FORGE);
         self.lead(self.bench.as_ref().map(Bench::gate_id), real_space::GATE);
+        self.lead(self.bench.as_ref().map(Bench::skimmer_id), real_space::SKIMMER);
         for i in 0..self.birds.len() {
             let (key, id) = self.birds[i];
             self.lead(Some(id), real_space::BIRDS + key as u64);
@@ -633,6 +634,13 @@ impl Nature {
     pub fn bench_click(&mut self, kind: Click, times: f32, now: f64) {
         if let Some(bench) = &mut self.bench {
             bench.click(&mut self.control, kind, times, now);
+        }
+    }
+
+    pub fn bench_skims(&mut self, skims: &crate::messages::Skims, times: f32) {
+        let known = self.way(real_space::SKIMMER);
+        if let Some(bench) = &mut self.bench {
+            bench.skims(&mut self.control, skims, times, known);
         }
     }
 
