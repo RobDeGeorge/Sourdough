@@ -278,7 +278,8 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             }
         }
     }
-    let round_a_ball = ties.iter().find(|(p, _)| p.called == "Hand_Ball_R").and_then(|(_, part)| Some(part.as_ref()?.0.points.clone()));
+    let as_made = |name: &str| ties.iter().find(|(p, _)| p.called == name).and_then(|(_, part)| part.as_ref().map(|p| (p.0.points.clone(), p.0.normals.clone())));
+    let (flat, round_a_ball) = (as_made("Hand_Bare_R"), as_made("Hand_Ball_R"));
     let shaped = work_out(kit, who.clone(), ties, face.layers.map(Arc::new), None)?;
     let mut pictures: Vec<_> = face.hairs.iter().zip(raw).filter_map(|((_, place), (_, raw))| Some((place.clone(), strands(&raw)?))).collect();
     let hand = face.hand.and_then(|([layers, high], places)| {
@@ -389,16 +390,15 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
     });
     let open = |arm: usize| pieces.iter().find(|p| p.hand.is_some_and(|h| h.0 == arm && h.1 & body::OPEN != 0)).and_then(|p| p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()).unwrap_or(&[]);
     let bulk = Bulk::of(worn, [open(0), open(1)], &joints);
-    let palm = round_a_ball.and_then(|made| {
-        let now = pieces.iter().zip(&called).find(|(_, c)| **c == "Hand_Ball_R")?.0.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
-        palm(&made, now, joints[HANDS[1]])
+    let palm = round_a_ball.zip(flat).and_then(|((made, normals), (flat, _))| {
+        let open = pieces.iter().zip(&called).find(|(_, c)| **c == "Hand_Bare_R")?.0.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.to_vec();
+        let (mut skin, normals, palm) = closed(&flat, &open, &made, &normals, joints[HANDS[1]])?;
+        close_round(&mut skin, joints[HANDS[1]] + palm.ball);
+        let mesh = &mut pieces.iter_mut().zip(&called).find(|(_, c)| **c == "Hand_Ball_R")?.0.mesh;
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, skin);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+        Some(palm)
     });
-    if let Some(palm) = palm
-        && let Some(piece) = pieces.iter_mut().zip(&called).find(|(_, c)| **c == "Hand_Ball_R").map(|(p, _)| p)
-        && let Some(VertexAttributeValues::Float32x3(skin)) = piece.mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
-    {
-        close_round(skin, joints[HANDS[1]] + palm.ball);
-    }
     Some(Made { figure: Figure { head: super::folk::before(&who.from).into(), pieces, joints, bulk, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size), hand, palm }, pictures })
 }
 
@@ -406,13 +406,19 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
 /// blender/people/legs/ballhand.py says them.
 const IN_PALM: [Vec3; 3] = [Vec3::new(0.3964, 0.7945, -0.0068), Vec3::new(0.3410, -0.9308, -0.1317), Vec3::new(-0.0300, 0.1293, -0.9912)];
 
-/// The same in somebody's own hand, which was turned, moved and made longer or broader: what was done to its points, `made` to `now`, is
-/// done to these. From the wrist.
-fn palm(made: &[Vec3], now: &[[f32; 3]], wrist: Vec3) -> Option<Palm> {
-    let hand: Vec<(Vec3, Vec3)> = made.iter().zip(now).map(|(a, b)| (*a, Vec3::from(*b))).filter(|(a, _)| a.distance(IN_PALM[0]) < 0.10).collect();
+/// Somebody's own hand, closed round a ball: its points, its normals, and the ball in it from the wrist. Shaped like all else that is worn,
+/// each point by what lies nearest to it, a closed hand gets crumpled finger ends, for its fingers are not where those of the body are. So
+/// what was done to the open hand, `flat` to `open`, is done to the closed one, `made`, as one turning, stretching and slant; and where the
+/// two are the same, at the wrist, they stay the same to the last bit, for the sleeve.
+#[allow(clippy::type_complexity)]
+fn closed(flat: &[Vec3], open: &[[f32; 3]], made: &[Vec3], normals: &[Vec3], wrist: Vec3) -> Option<(Vec<[f32; 3]>, Vec<[f32; 3]>, Palm)> {
+    if flat.len() != made.len() || open.len() != made.len() {
+        return None;
+    }
+    let hand: Vec<(Vec3, Vec3)> = flat.iter().zip(open).map(|(a, b)| (*a, Vec3::from(*b))).filter(|(a, _)| a.distance(IN_PALM[0]) < 0.14).collect();
     let n = hand.len().max(1) as f32;
     let (from, to) = hand.iter().fold((Vec3::ZERO, Vec3::ZERO), |(a, b), (p, q)| (a + *p / n, b + *q / n));
-    // The best of all turnings, stretchings and slants that bring the one hand to the other: by least squares.
+    // The best of all that bring the one hand to the other: by least squares.
     let outer = |a: Vec3, b: Vec3| Mat3::from_cols(a * b.x, a * b.y, a * b.z);
     let (mut across, mut own) = (Mat3::ZERO, Mat3::ZERO);
     for (p, q) in &hand {
@@ -421,8 +427,15 @@ fn palm(made: &[Vec3], now: &[[f32; 3]], wrist: Vec3) -> Option<Palm> {
         own += outer(p, p);
     }
     let goes = across * own.inverse();
+    if !goes.is_finite() || hand.len() < 20 {
+        return None;
+    }
+    let there = |p: Vec3| to + goes * (p - from);
+    let skin = made.iter().zip(flat).zip(open).map(|((c, a), b)| (there(*c) + (Vec3::from(*b) - there(*a)) * (1.0 - smooth(0.0, 0.02, c.distance(*a)))).to_array()).collect();
+    let turned = goes.inverse().transpose();
+    let normals = normals.iter().map(|n| (turned * *n).normalize_or(*n).to_array()).collect();
     let [ball, fingers, thumb] = IN_PALM;
-    (goes.is_finite() && hand.len() > 20).then(|| Palm { ball: to + goes * (ball - from) - wrist, fingers: (goes * fingers).normalize_or(Vec3::NEG_Y), thumb: (goes * thumb).normalize_or(Vec3::NEG_Z) })
+    Some((skin, normals, Palm { ball: there(ball) - wrist, fingers: (goes * fingers).normalize_or(Vec3::NEG_Y), thumb: (goes * thumb).normalize_or(Vec3::NEG_Z) }))
 }
 
 /// The glass is as big for small hands as for large ones: fingers and palm open or close until they just touch it. What is further than
@@ -657,15 +670,23 @@ mod tests {
             let from = at.unwrap_or(0) + more.unwrap_or(0);
             (0..n.unwrap()).map(|i| Vec3::from(std::array::from_fn(|k| f32::from_le_bytes(bin[from + i * step.unwrap_or(12) + k * 4..][..4].try_into().unwrap())))).collect()
         };
-        let (open, closed) = (shape(10, "Hand_Bare_R"), shape(23, "Hand_Ball_R"));
-        let blank = closed.len();
-        let part = super::super::kit::Part::new(&kit, Follows::Dress, closed.clone(), vec![Vec3::Y; blank], vec![Vec4::ONE; blank], vec![], vec![]);
+        let (open, shut) = (shape(10, "Hand_Bare_R"), shape(23, "Hand_Ball_R"));
+        let blank = open.len();
+        let part = super::super::kit::Part::new(&kit, Follows::Dress, open.clone(), vec![Vec3::Y; blank], vec![Vec4::ONE; blank], vec![], vec![]);
         for who in super::super::folk::looks() {
             let goes = kit.goes(who).unwrap();
             let size = EYE_HEIGHT / goes.eyes_at();
             let wrist = kit.joints(&goes).iter().find(|(n, _)| *n == BONES[HANDS[1]]).unwrap().1 * size;
-            let mut now: Vec<[f32; 3]> = part.shaped(&goes).0.iter().map(|p| (Vec3::from(*p) * size).to_array()).collect();
-            let palm = palm(&closed, &now, wrist).unwrap();
+            let flat: Vec<[f32; 3]> = part.shaped(&goes).0.iter().map(|p| (Vec3::from(*p) * size).to_array()).collect();
+            let (mut now, _, palm) = closed(&open, &flat, &shut, &vec![Vec3::Y; blank], wrist).unwrap();
+            // The sleeve fits both, and no finger end is crumpled: what lies close together stays so, as near as in the hand as it was made.
+            assert!(now.iter().zip(&flat).zip(open.iter().zip(&shut)).filter(|(_, (a, b))| a.distance(**b) < 1e-4).all(|((a, b), _)| Vec3::from(*a).distance(Vec3::from(*b)) < 1e-4), "{}", who.name);
+            for (i, a) in shut.iter().enumerate().filter(|(i, a)| a.distance(open[*i]) > 0.03) {
+                for (k, b) in shut.iter().enumerate().filter(|(k, b)| *k != i && shut[*k].distance(open[*k]) > 0.03 && (0.002..0.006).contains(&a.distance(**b))) {
+                    let long = Vec3::from(now[i]).distance(Vec3::from(now[k])) / a.distance(*b);
+                    assert!((0.65..1.5).contains(&long), "{}: a finger end is crumpled, {long}", who.name);
+                }
+            }
             close_round(&mut now, wrist + palm.ball);
             for pulled in [0.0, 0.5, 1.0] {
                 let held = hop::held(pulled);
@@ -679,11 +700,11 @@ mod tests {
                 // The glass lies before the palm: all of what does not move when a hand closes is on the other side of its middle.
                 let out = thumb.cross(fingers).normalize();
                 let side = |p: &Vec3| (*p - held.at).dot(out);
-                let flat: Vec<f32> = open.iter().zip(&closed).zip(&skin).filter(|((a, b), _)| a.distance(**b) < 0.005 && b.distance(IN_PALM[0]) < hop::BALL + 0.05).map(|(_, s)| side(s)).collect();
+                let flat: Vec<f32> = open.iter().zip(&shut).zip(&skin).filter(|((a, b), _)| a.distance(**b) < 0.005 && b.distance(IN_PALM[0]) < hop::BALL + 0.05).map(|(_, s)| side(s)).collect();
                 let front = flat.iter().copied().fold(f32::MIN, f32::max);
                 assert!(flat.len() > 40 && front < -0.02, "{}: the glass is not before the palm, {front} of {}", who.name, flat.len());
                 // Whatever closes, closes towards the glass: the points that moved most from the open hand are nearer to the side it lies on.
-                let moved: Vec<Vec3> = open.iter().zip(&closed).zip(&skin).filter(|((a, b), _)| a.distance(**b) > 0.05).map(|(_, s)| *s).collect();
+                let moved: Vec<Vec3> = open.iter().zip(&shut).zip(&skin).filter(|((a, b), _)| a.distance(**b) > 0.05).map(|(_, s)| *s).collect();
                 assert!(moved.len() > 20 && moved.iter().map(side).sum::<f32>() / moved.len() as f32 > -0.012, "{}: the fingers close on the other side", who.name);
                 // And the arm comes from where an elbow can be.
                 let bend = (at - Vec3::new(0.33, -0.48, -0.05)).angle_between(fingers).to_degrees();
