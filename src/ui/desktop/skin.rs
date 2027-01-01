@@ -349,8 +349,10 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     let vein = tone * Vec3::new(0.95, 0.42, 0.42);
     let under = tone * Vec3::new(0.80, 0.65, 0.66);
     let mole = tone * Vec3::new(0.30, 0.20, 0.17);
+    // Under white hair the scalp is as light as the skin: in the dark it would edge the hairline in gray.
+    let fair = smooth(0.12, 0.45, wish.hair.element_sum() / 3.0);
     // Between the hairs of a brow the skin is seen: gray ones would else be blue on it.
-    let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30 + 0.28 * smooth(0.10, 0.35, wish.hair.element_sum() / 3.0)), (wish.hair * 0.90).lerp(tone * 0.5, 0.20));
+    let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30 + 0.28 * smooth(0.10, 0.35, wish.hair.element_sum() / 3.0)), (wish.hair * 0.90).lerp(tone * (0.5 + 0.35 * fair), 0.20 + 0.45 * fair));
     // Under hair in locks of its own nothing of the skin is left, or it shines red between them; and light makes skin redder yet.
     let covered = wish.scalp < 1.0;
     let root = if covered { wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.45) * 0.90 * wish.scalp } else { root };
@@ -405,7 +407,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);
         let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
         // How bare it is: what lies under locks neither shines nor sees the sun (painted.wesl and page_skin.wesl).
-        let bare = if covered && !wish.shaved { 1.0 - smooth(0.25, 0.80, c[1]) } else { 1.0 };
+        let bare = if covered && !wish.shaved { 1.0 - (1.0 - 0.7 * fair) * smooth(0.25, 0.80, c[1]) } else { 1.0 };
         out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], (bare * 255.0 + 0.5) as u8]);
     });
     let (whole, size) = (size, size.as_vec2());
