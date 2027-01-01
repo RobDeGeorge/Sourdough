@@ -11,6 +11,22 @@ use serde_json::{Value, json};
 
 use super::someone::{BEARDS, CUTS, HAIRS, HEADS, SKINS, Someone, Style, TOPS, Tone, named};
 
+/// The heads made anew, with a skin like life: whose they are, and what their files and their shape in the kit are called.
+/// On a card stands the older name, so that a game without them reads it too. Switch `real_skins`.
+pub const ANEW: [(&str, &str); 1] = [("mara", "mara2")];
+/// Whether the switch is on: `real`.
+pub static REAL_SKINS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The switch, for whoever is not handed it.
+pub fn real(switches: &crate::switches::Switches) {
+    REAL_SKINS.store(switches.on("real_skins"), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The older head a new one takes the place of: hair and hats were made for that one.
+pub fn before(head: &str) -> &str {
+    ANEW.iter().find(|(_, new)| *new == head).map_or(head, |(id, _)| id)
+}
+
 /// So many people are kept side by side.
 pub const MOST: usize = 8;
 
@@ -126,9 +142,15 @@ impl Person {
         }
     }
 
+    /// Which head is drawn: the one made anew if there is one.
+    pub fn head(&self) -> &str {
+        let real = REAL_SKINS.load(std::sync::atomic::Ordering::Relaxed);
+        ANEW.iter().find(|(id, _)| real && *id == self.from).map_or(&self.from, |(_, new)| new)
+    }
+
     /// How much of `SKIN[which]` shows, 0 to 1.
     pub fn skin_part(&self, which: usize) -> f32 {
-        self.skin_is.get(SKIN[which].0).copied().unwrap_or_else(|| super::skin::as_modelled(&self.from, which))
+        self.skin_is.get(SKIN[which].0).copied().unwrap_or_else(|| super::skin::as_modelled(self.head(), which))
     }
 
     /// The nearest the page before this one can show: for a game from before that reads the same settings.
