@@ -1,0 +1,44 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    14.5,
+    6.9,
+    32.5
+   ],
+   "to": [
+    14.5,
+    32.5
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "nobody touches anything",
+   "to": [
+    14.5,
+    32.5
+   ],
+   "expect": "reach",
+   "look": [
+    15.66,
+    7.3,
+    32.78
+   ],
+   "linger": 10.0,
+   "outside": [
+    1.5,
+    -140,
+    24,
+    0.5
+   ]
+  }
+ ]
+}
