@@ -39,5 +39,8 @@
   "pulls": 0.6,
   "ladder": 1.7,
   "rope": 1.1,
-  "head_rounds": 0.16
+  "head_rounds": 0.16,
+  "fades": 3,
+  "most": 13,
+  "turns": 1.92
 }
