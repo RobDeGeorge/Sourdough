@@ -258,10 +258,10 @@ impl Draw {
     pub fn step_round(&mut self, it: &Held, way: &Way, near: holds::Near, lift: Vec3, dt: f32) {
         let Some((from, k)) = self.round else { return };
         let rest = self.rest;
-        let there = |k: f32, start: Off| {
+        let there = |k: f32, start: Off, gripped: f32| {
             let held = start.on(Pose { at: rest.at + lift, ..rest });
             let p = holds::along(way, held, soft(k));
-            Off::between(rest, Pose { at: p.at + it.aside(way, held, soft(k), near), ..p })
+            Off::between(rest, Pose { at: p.at + it.aside(way, held, soft(k), gripped, near), ..p })
         };
         // On the body it does not sway with the eye.
         self.calm = 1.0 - soft(k);
@@ -271,8 +271,8 @@ impl Draw {
                 self.t += dt;
                 if self.t < 0.0 {
                     // The hand goes ahead, and the thing waits where it hangs.
-                    self.now = there(0.0, Off::NONE);
                     let far = soft(1.0 + self.t / self.reach());
+                    self.now = there(0.0, Off::NONE, far);
                     let hand = from.lerp(self.now.on(rest).at, far);
                     // From the back to the hip it goes round the body too, and where it takes hold it is where the thing is.
                     self.hand = Some(hand + holds::beside(hand, near) * (1.0 - soft((far - 0.8) / 0.2)));
@@ -283,7 +283,7 @@ impl Draw {
                 let k = (k + dt.min(self.t) / self.long.max(1e-3)).min(1.0);
                 // What a blow had made of it is forgotten on the way.
                 self.start = self.start.towards(Off::NONE, k);
-                (self.now, self.round) = (there(k, self.start), Some((from, k)));
+                (self.now, self.round) = (there(k, self.start, 1.0), Some((from, k)));
                 if k >= 1.0 {
                     (self.doing, self.now, self.hand, self.round, self.calm) = (Doing::Held, Off::NONE, None, None, 0.0);
                 }
@@ -291,7 +291,7 @@ impl Draw {
             Doing::Goes => {
                 self.t += dt;
                 let k = (k - dt / self.long.max(1e-3)).max(0.0);
-                (self.now, self.round) = (there(k, self.start), Some((from, k)));
+                (self.now, self.round) = (there(k, self.start, 0.0), Some((from, k)));
                 if k <= 0.0 {
                     self.doing = Doing::Gone;
                 }

@@ -173,8 +173,8 @@ impl Held {
     }
 
     /// How far it has to go aside so far along its way, with the fore-arm behind it, to pass the body as it is just now: in a slide the
-    /// thighs are where somebody upright has nothing. It sees a little ahead and behind, so it goes aside before it has to, and softly.
-    pub fn aside(&self, way: &Way, held: Pose, k: f32, near: Near) -> Vec3 {
+    /// thighs are where somebody upright has nothing. `gripped`: how far a hand has come that takes it from home, 0 to 1. It sees a little ahead and behind, so it goes aside before it has to, and softly.
+    pub fn aside(&self, way: &Way, held: Pose, k: f32, gripped: f32, near: Near) -> Vec3 {
         const SEES: f32 = 0.20;
         let passes = |k: f32, by: Vec3| {
             let at = along(way, held, k);
@@ -186,7 +186,7 @@ impl Held {
             .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
             .unwrap_or_default();
         // At home it is where it hangs, and in the hand `apart.rs` sees to it.
-        let by = self.pushed(way[0], near).lerp(passes(k, ahead), smooth(0.0, 0.10, k));
+        let by = self.pushed(way[0], near).lerp(passes(k, ahead), smooth(0.0, 0.10, k).max(gripped));
         // Half way between two places that are clear there may be something.
         let at = along(way, held, k);
         clear(by, near, &|by| self.balls(Pose { at: at.at + by, ..at }).collect()) * smooth(1.0, 0.92, k)
@@ -235,20 +235,22 @@ pub fn guess(was: [&Body; 3], dt: [f32; 2]) -> Body {
 }
 
 /// How far all these balls have to go for none to be in the body, if they have gone so far already. All that are inside push together, or
-/// it would go to and fro between chest and thigh for ever; and the longer it takes, the more it goes out to the right.
+/// it would go to and fro between chest and thigh for ever; and the longer it takes, the more it goes out to the right, or up where a heel is
+/// flung up behind.
 fn clear(mut by: Vec3, near: Near, balls: &dyn Fn(Vec3) -> Vec<(Vec3, f32)>) -> Vec3 {
     for i in 0..24 {
-        let (mut most, mut sum) = ((0.0, Vec3::X), Vec3::ZERO);
-        for (deep, out) in balls(by).into_iter().filter_map(|(at, round)| (near.inside)(at, round)) {
+        let (mut most, mut sum, mut free) = ((0.0, Vec3::X), Vec3::ZERO, Vec3::X);
+        for (at, (deep, out)) in balls(by).into_iter().filter_map(|(at, round)| Some((at, (near.inside)(at, round)?))) {
             sum += out * deep;
             if deep > most.0 {
                 most = (deep, out);
+                free = if at.z > 0.12 && at.y < -0.70 { Vec3::Y } else { Vec3::X };
             }
         }
         if most.0 < 0.002 {
             break;
         }
-        let out = (sum.normalize_or_zero() + Vec3::X * 0.06 * i as f32).normalize_or(Vec3::X);
+        let out = (sum.normalize_or_zero() + free * 0.06 * i as f32).normalize_or(free);
         by += out * ((most.0 + 0.002) / out.dot(most.1).clamp(0.35, 1.0)).min(0.05);
     }
     by.clamp_length_max(0.40)
