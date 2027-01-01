@@ -113,8 +113,23 @@ fn tag(middle: Vec3) -> Option<u32> {
 
 pub struct SoftPlugin;
 
+/// For a film of note 160, never to be handed in: with `MINDTIDE_FAR_TURNS` details go from 2.5 to 1 and back, every nine seconds.
+#[cfg(feature = "autotest")]
+fn turns(time: Res<Time>, mut further: ResMut<Further>) {
+    if std::env::var_os("MINDTIDE_FAR_TURNS").is_none() {
+        return;
+    }
+    let now = Further(if (time.elapsed_secs() / 9.0) as u32 % 2 == 0 { 2.5 } else { 1.0 });
+    if *further != now {
+        info!("FAR_TURNS: details now {} at {:.2} s", now.0, time.elapsed_secs());
+        *further = now;
+    }
+}
+
 impl Plugin for SoftPlugin {
     fn build(&self, app: &mut App) {
+        #[cfg(feature = "autotest")]
+        app.add_systems(PreUpdate, turns);
         let far = std::env::var("MINDTIDE_FAR").ok().and_then(|by| by.parse().ok()).unwrap_or_else(|| crate::graphics::asked().map_or(1.0f32, |g| g.far));
         app.insert_resource(Further(far.clamp(1.0, 4.0))).insert_resource(Steps::asked(std::env::var("MINDTIDE_STEPS").ok().as_deref()))
             .add_systems(PostUpdate, (go_further, soften).chain().after(VisibilitySystems::CalculateBounds).before(VisibilitySystems::CheckVisibility));
