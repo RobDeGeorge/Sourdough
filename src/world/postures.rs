@@ -70,6 +70,21 @@ impl Plan {
         let up = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) + self.head * (eyes - rest[NECK]);
         eye - up + self.turn * Vec3::Z * self.back + self.shift
     }
+
+    /// At a bar that lies crosswise and is turned by `steer`, `much` from 0 to 1 already: the shoulders go round with it, for the arms are
+    /// no longer than they are. `whole`, seen from outside, one leans over it from the seat and the head goes along; in one's own eyes the
+    /// view stays, and the shoulders come as far ahead as they can beneath it.
+    pub fn at_the_bar(mut self, steer: f32, much: f32, whole: bool, eye: Vec3, rest: &Places, eyes: Vec3) -> Self {
+        let sat = self.hips(eye, rest, eyes);
+        for (i, (lean, turns)) in [(0.26, 0.15), (0.46, 0.55), (0.54, 1.0)].into_iter().enumerate() {
+            self.lean[i] += (if whole { lean } else { 0.17 * i as f32 } - self.lean[i]) * much;
+            self.sways[i] = Quat::from_rotation_y(steer * turns * much);
+        }
+        if whole {
+            self.shift += (sat - self.hips(eye, rest, eyes)) * much;
+        }
+        self
+    }
 }
 
 /// Sitting down and getting up are one way there and back, `down` from 0 standing to 1 seated. Getting up the trunk leans ahead first,

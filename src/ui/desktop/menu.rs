@@ -46,7 +46,7 @@ const KEYS: [(&str, &str); 32] = [
     ("X", "Throw a stone (flat and fast skips it)"),
     ("G", "Pick up / put down"),
     ("[ ]", "An hour back, an hour on"),
-    ("Shift", "Run"),
+    ("Shift", "Run: hold it, or tap it and run on"),
     ("Ctrl", "Crouch, and up again"),
     ("Mouse", "Look around; the arrow keys do too"),
     ("E", "Use: doors, lamps, seats, oars, the ship's ladder"),
