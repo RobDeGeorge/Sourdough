@@ -190,6 +190,7 @@ fn on_people(c: vec3<f32>) -> vec3<f32> {
 @if(SKIN) var<private> flesh_faces: vec3<f32>;
 // What its paint calls metal is how strong the shine is.
 @if(SKIN) var<private> flesh_shines: f32;
+@if(SKIN) var<private> flesh_bare: f32;
 
 // Every lamp that stays put, with the shadows of whatever stays put round it.
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
@@ -1799,6 +1800,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     @if(SKIN) {
         flesh_shines = pbr.material.metallic;
         pbr.material.metallic = 0.0;
+        // Where its picture lets through there is hair over it (`skin` in skin.rs): no sun gets there, or the scalp shines gray between the locks.
+        flesh_bare = clamp(pbr.material.base_color.a, 0.0, 1.0);
+        pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * mix(0.55, 1.0, flesh_bare), 1.0);
     }
     pbr.material.base_color = alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
     let p = in.world_position.xyz;
@@ -2720,6 +2724,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         @if(SKIN) {
             flesh_faces = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
             flesh = skin_here(p, flesh_faces, flesh_shines);
+            flesh.strong *= flesh_bare;
         }
         @if(HAIR) {
             // Each hair's brightness in the picture is its own: so is its lean. What the vertices say of the roots is shade.

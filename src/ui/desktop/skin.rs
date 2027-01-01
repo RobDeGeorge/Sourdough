@@ -404,7 +404,9 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);
         let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
-        out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], 255]);
+        // How bare it is: what lies under locks neither shines nor sees the sun (painted.wesl and page_skin.wesl).
+        let bare = if covered && !wish.shaved { 1.0 - smooth(0.25, 0.80, c[1]) } else { 1.0 };
+        out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], (bare * 255.0 + 0.5) as u8]);
     });
     let (whole, size) = (size, size.as_vec2());
     // How the head is laid out: a radian round it, and a metre up.
