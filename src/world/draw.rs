@@ -77,7 +77,7 @@ pub fn manner(name: &str) -> Manner {
         },
         // Small and light, up from the side.
         "Hop_Glass" => Manner {
-            rest: gun(super::hop::HELD, 0.0, 0.35),
+            rest: super::hop::held(0.0),
             hid: gun(Vec3::new(0.30, -0.66, -0.18), 0.0, -0.6),
             by: gun(Vec3::new(0.30, -0.30, -0.34), 0.0, 0.0),
             down: 0.13,

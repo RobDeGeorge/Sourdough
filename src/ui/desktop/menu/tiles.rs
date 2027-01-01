@@ -234,7 +234,7 @@ pub(super) fn row(commands: &mut Commands, into: Entity, i: usize, item: &Item) 
         .id();
     let does = matches!(item, Item::Do(..) | Item::Travel { .. });
     let wide = match item {
-        Item::Tool { bar: Some(_), .. } => 170.0,
+        Item::Tool { bar: Some(_), .. } => 240.0,
         Item::Part { .. } | Item::Tool { .. } => 300.0,
         _ if does => 270.0,
         _ => 196.0,
@@ -297,7 +297,7 @@ pub fn fit(
     let long = menu.items.is_empty();
     let wide = match menu.page {
         Page::Main => 420.0,
-        Page::Dev => 580.0,
+        Page::Dev => 650.0,
         _ if long => 1040.0,
         _ => 610.0,
     };
@@ -471,6 +471,7 @@ mod tests {
         let file: serde_json::Map<String, serde_json::Value> = serde_json::from_str(include_str!("../../../../assets/switches.json")).unwrap();
         let mut says: Vec<String> = file.values().filter_map(|s| s["what"].as_str()).map(str::to_owned).collect();
         assert!(says.len() > 20);
+        says.extend(crate::ui::desktop::movement::longest());
         says.extend(["".into(), "Enter or a click opens it.".into()]);
         for ((wide, high), dots) in [(730, 1386), (1280, 689), (1920, 1080), (2560, 1440)].into_iter().flat_map(|w| [0.8, 1.0, 1.5].map(|d| (w, d))) {
             let mut app = super::super::super::look::laid_out((wide, high), dots, Panel::Paused);
@@ -485,7 +486,7 @@ mod tests {
             // The lines: every switch by its name, and what else is long, with a number, a word or a bar beside it.
             let pane = world.query_filtered::<Entity, With<Pane>>().single(world).unwrap();
             let outer = world.query_filtered::<&ChildOf, With<Main>>().single(world).unwrap().parent();
-            (world.get_mut::<Node>(outer).unwrap().width, world.get_mut::<Node>(outer).unwrap().height) = (px(580), px(500));
+            (world.get_mut::<Node>(outer).unwrap().width, world.get_mut::<Node>(outer).unwrap().height) = (px(650), px(500));
             let names = file.keys().map(String::as_str).chain(["Fly to where the ship was left the last time", "A_name_without_any_place_to_break_it_that_is_far_too_long_for_a_line"]);
             let items: Vec<(Item, &str)> = names
                 .flat_map(|n| [(None, "on, with a new start"), (Some(0.5), "-1234.5678 m/s"), (Some(1.0), "a_value_as_long_as_no_value_should_ever_be")].map(|(bar, says)| (Item::Tool { at: 0, name: n.into(), what: String::new(), says: Some(says.into()), bar }, says)))
