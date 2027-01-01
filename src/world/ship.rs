@@ -267,6 +267,8 @@ pub(super) struct Cabin {
     pub feet: Option<[Vec3; 2]>,
     /// Over the ship's rim: how far the body still has to turn to her bow, in radians, for it comes from the ladder.
     pub turned: Option<f32>,
+    /// Down on her other side, where there is no ladder.
+    pub slides: bool,
     /// And where the hands can lean on it meanwhile, in her own space.
     pub rim: [Vec3; 2],
     /// The lever and the stick, in her own space: left, right.
@@ -282,6 +284,7 @@ fn cabin(aboard: Res<Aboard>, switches: Res<Switches>, ships: Query<&Transform, 
     // Both stand upright.
     cabin.thumbs = [Vec3::Y; 2];
     cabin.climbs = aboard.at < OFF_LADDER;
+    cabin.slides = cabin.climbs && side < 0.0;
     let (side, over_wing) = aboard.way_out(frame);
     if switches.on("ship_steps") && !cabin.climbs && aboard.at < WHEN[4] && !over_wing {
         let (feet, turned) = steps_in(aboard.at);
@@ -1095,7 +1098,6 @@ fn blow(
     }
 }
 
-/// The pilot's eye goes with her: up the ladder, in the seat, and down again.
 /// Where one looks on that part of the way, from her bow, and how soon. Out on her other side (-1) it is the other way round, as the body is.
 fn looks(part: usize, leaving: bool, side: f32) -> (Vec2, f32) {
     let (yaw, pitch, sure) = match part {
@@ -1108,6 +1110,7 @@ fn looks(part: usize, leaving: bool, side: f32) -> (Vec2, f32) {
     (Vec2::new(yaw * side, pitch), sure)
 }
 
+/// The pilot's eye goes with her: up the ladder, in the seat, and down again.
 fn climb(
     time: Res<Time>,
     mut aboard: ResMut<Aboard>,
@@ -1159,7 +1162,7 @@ fn climb(
         // Behind her one doesn't go round with the seat when she rolls.
         eye = at.translation + ship.craft.level() * PILOT;
     }
-    if along > 0.0 && along < WHEN[2] {
+    if along > 0.0 && along < WHEN[2] && side > 0.0 {
         // Hand over hand.
         eye += at.rotation * Vec3::Z * (along * 12.0).sin() * 0.025;
         let rung = (along / 0.22) as u32;

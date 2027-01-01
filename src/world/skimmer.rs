@@ -619,7 +619,7 @@ fn view(
     // The body sits as in the ship, with the hands at the grips.
     let (eye, feet, sits) = gets_on(at.compute_affine().inverse().transform_point3(her.feet), her.on);
     (cabin.head, cabin.feet, cabin.turned, cabin.sits) = (eye - EYE + PILOT, Some(feet.map(|f| f - EYE + PILOT)), None, sits);
-    cabin.climbs = false;
+    (cabin.climbs, cabin.slides) = (false, false);
     cabin.frame = Transform::from_translation(at.transform_point(EYE - PILOT)).with_rotation(at.rotation);
     let steered = bars.iter().next().map_or(Quat::IDENTITY, |b| b.rotation);
     cabin.hands = GRIPS.map(|g| POST + steered * (g - POST) - EYE + PILOT);
