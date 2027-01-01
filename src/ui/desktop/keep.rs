@@ -225,7 +225,12 @@ impl Plugin for KeepPlugin {
             // `person-done`: the same with somebody already made, for a picture of their card.
             let made = super::opened().0 == "person-done";
             let someone = if made { Someone { made, name: "Wren".into(), head: "sailor".into(), skin: 4, hair: 0, cut: "curls".into(), beard: "full".into(), top: "shirt".into() } } else { default() };
-            app.insert_resource(Kept { dot: playing, compass: playing, fps: playing && std::env::var_os("MINDTIDE_NO_RATE").is_none(), chart: playing, someone, full_screen: full, ..default() });
+            let mut kept = Kept { dot: playing, compass: playing, fps: playing && std::env::var_os("MINDTIDE_NO_RATE").is_none(), chart: playing, someone, full_screen: full, ..default() };
+            // Whoever takes the pictures can say who stands there, in the words of `people.json`.
+            if let Ok(text) = std::env::var("MINDTIDE_PERSON") {
+                kept.meet(&text);
+            }
+            app.insert_resource(kept);
             return;
         }
         let mut kept = folder().and_then(|f| std::fs::read_to_string(f.join("settings.json")).ok()).map(|text| Kept::read(&text)).unwrap_or_default();
