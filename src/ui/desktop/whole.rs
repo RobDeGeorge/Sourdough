@@ -8,6 +8,7 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
+use super::cloths::Cloths;
 use super::figure::{Dye, Piece, colour, dressed, hairs_of, more_hands, nameless, numbers, one_by_one, painted_hairs, pieces, shines, tied, work_out};
 use super::folk::Person;
 use super::keep::Kept;
@@ -34,6 +35,8 @@ struct Coming {
     layers: Vec<Handle<Image>>,
     shine: Handle<Image>,
     hairs: Vec<(&'static str, Handle<Image>)>,
+    /// The cloth of each piece that has a picture of it.
+    cloths: Vec<(&'static str, Handle<Image>)>,
     /// The skin of a hand in layers, and how high it stands.
     hand: [Handle<Image>; 2],
     /// Whether covered cloth goes with what lies over it: the switch `layers_follow`.
@@ -46,6 +49,7 @@ struct Face {
     coat: [Handle<Image>; 3],
     shine: Handle<Image>,
     hairs: Vec<(&'static str, Handle<Image>)>,
+    cloths: Vec<(&'static str, Handle<Image>)>,
     /// The layers of a hand, and where its skin and relief will lie.
     hand: Option<([Image; 2], [Handle<Image>; 2])>,
 }
@@ -78,28 +82,29 @@ impl Plugin for WholePlugin {
     }
 }
 
-fn send_for(kept: Res<Kept>, switches: Res<Switches>, assets: Res<AssetServer>, folk: Res<Folk>, mut all: ResMut<Everybody>) {
+fn send_for(kept: Res<Kept>, switches: Res<Switches>, assets: Res<AssetServer>, (mut cloths, images): (ResMut<Cloths>, Res<Assets<Image>>), folk: Res<Folk>, mut all: ResMut<Everybody>) {
     let [own, others @ ..] = &mut all.bypass_change_detection().0;
     super::folk::real(&switches);
     if (kept.is_changed() || switches.is_changed() || own.who.is_none()) && switches.on("own_body") && let Some(who) = super::maker::folk_of(&kept).now() {
-        ask(own, who, &assets, switches.on("layers_follow"));
+        ask(own, who, (&assets, &mut cloths, &images), switches.on("layers_follow"));
     }
     for (i, one) in others.iter_mut().enumerate().filter(|(i, one)| folk.wanted[*i] && one.who.is_none()) {
         let head = HEADS.iter().find(|h| h.id == WHOSE[i].0).unwrap_or(&HEADS[0]);
         let mut who = Someone::default();
         who.wear(head);
-        ask(one, &Person::of(&who), &assets, switches.on("layers_follow"));
+        ask(one, &Person::of(&who), (&assets, &mut cloths, &images), switches.on("layers_follow"));
     }
 }
 
-fn ask(whole: &mut Whole, who: &Person, assets: &AssetServer, follow: bool) {
+fn ask(whole: &mut Whole, who: &Person, (assets, cloths, images): (&AssetServer, &mut Cloths, &Assets<Image>), follow: bool) {
     let who = dressed(&nameless(who), whole.bald);
     if whole.who.as_ref() == Some(&who) {
         return;
     }
-    let pieces = pieces(&who)
+    let pieces: Vec<Piece> = pieces(&who).into_iter().chain(more_hands(&who)).collect();
+    let cloths = pieces.iter().filter_map(|p| Some((p.called, cloths.of(p.called, assets, images)?))).collect();
+    let pieces = pieces
         .into_iter()
-        .chain(more_hands(&who))
         .map(|p| {
             let file = format!("things/people/{}.glb", p.file);
             (assets.load(GltfAssetLabel::Primitive { mesh: p.shape, primitive: 0 }.from_asset(file.clone())), assets.load(format!("{file}#Material{}/std", p.paint)), p)
@@ -109,7 +114,7 @@ fn ask(whole: &mut Whole, who: &Person, assets: &AssetServer, follow: bool) {
     whole.work = None;
     let layers = layers_of(&who.from).map(|l| numbers(assets, format!("things/people/skin/{}-{l}.png", who.from))).collect();
     let hairs = hairs_of(&who).into_iter().map(|name| (name, numbers(assets, format!("things/people/page/{name}.png")))).collect();
-    whole.coming = Some(Coming { kit: assets.load("things/people/kit.folk"), pieces, layers, shine: shines(assets, &who.from), hairs, hand: HAND.map(|l| numbers(assets, l.to_string())), who: who.clone(), follow });
+    whole.coming = Some(Coming { kit: assets.load("things/people/kit.folk"), pieces, layers, shine: shines(assets, &who.from), hairs, cloths, hand: HAND.map(|l| numbers(assets, l.to_string())), who: who.clone(), follow });
     whole.who = Some(who);
 }
 
@@ -182,7 +187,7 @@ fn shaped(whole: &mut Whole, assets: &AssetServer, kits: &Assets<KitFile>, meshe
     let layers = if faceless { None } else { Layers::read(&coming.layers.iter().filter_map(|h| images.get(h)).collect::<Vec<_>>()) };
     let raw: Vec<_> = coming.hairs.iter().filter_map(|(name, h)| Some((*name, images.get(h)?.clone()))).collect();
     let hand = (!handless).then(|| (coming.hand.each_ref().map(|h| images.get(h).expect("just seen").clone()), std::array::from_fn(|_| images.reserve_handle())));
-    let face = Face { layers, hand, shine: coming.shine.clone(), coat: std::array::from_fn(|_| images.reserve_handle()), hairs: raw.iter().map(|(name, _)| (*name, images.reserve_handle())).collect() };
+    let face = Face { layers, hand, shine: coming.shine.clone(), coat: std::array::from_fn(|_| images.reserve_handle()), hairs: raw.iter().map(|(name, _)| (*name, images.reserve_handle())).collect(), cloths: coming.cloths.clone() };
     let follow = coming.follow;
     whole.coming = None;
     whole.work = Some(AsyncComputeTaskPool::get().spawn(async move { made(&kit, who, ready, face, raw, follow) }));
@@ -308,7 +313,7 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
                 points.iter_mut().for_each(|p| *p = p.map(|v| v * size));
             }
             let hairs = painted_hairs(&piece.file).and_then(|(name, _)| face.hairs.iter().find(|h| h.0 == name)).map(|h| &h.1);
-            colour(&piece, &who, &mut paint, coat, Some(&face.shine), hairs);
+            colour(&piece, &who, &mut paint, coat, Some(&face.shine), hairs, face.cloths.iter().find(|c| c.0 == piece.called).map(|c| &c.1));
             if piece.dye == Dye::Skin && piece.called == "Head" && paint.metallic_roughness_texture.is_some() {
                 // The blue of that picture is not metal but how strong the shine is. Only the world's own paint knows it (skin.wesl), the page's does not.
                 paint.metallic = 1.0;
@@ -659,7 +664,7 @@ mod tests {
     fn everybody_has_all_their_bones_and_eyes_at_the_view() {
         let kit = Kit::read(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/kit.folk")).unwrap()).unwrap();
         for dice in 0..12 {
-            let face = Face { layers: None, hand: None, coat: default(), shine: default(), hairs: vec![] };
+            let face = Face { layers: None, hand: None, coat: default(), shine: default(), hairs: vec![], cloths: vec![] };
             let figure = made(&kit, Person::anybody(dice), vec![], face, vec![], true).unwrap().figure;
             assert!(figure.eyes.y == EYE_HEIGHT && figure.joints.iter().all(|j| (0.0..1.6).contains(&j.y)), "{:?}", figure.joints);
         }
