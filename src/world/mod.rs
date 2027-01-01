@@ -20,6 +20,7 @@ pub mod bones;
 pub(crate) mod clearance;
 pub(crate) mod gait;
 mod strides;
+pub mod likeness;
 pub(crate) mod postures;
 mod fisherman;
 pub mod islanders;

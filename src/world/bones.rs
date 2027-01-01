@@ -365,6 +365,11 @@ impl Frame {
         all
     }
 
+    /// Where the joints of `gait.rs` came to be in what `carry` gives: what is really drawn, for `likeness.rs`.
+    pub fn joints(&self, drawn: &[Transform]) -> Places {
+        self.same.map(|b| drawn[b].translation)
+    }
+
     /// Half way between two bones, from how they were made and not from how they stand.
     fn between(&self, turn: &[Quat], near: usize, far: usize) -> Quat {
         (turn[near] * self.stance[near]).slerp(turn[far] * self.stance[far], 0.5)
