@@ -19,7 +19,7 @@ use super::{Dust, Stir};
 use crate::area::{CurrentArea, InArea};
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::ToUi;
-use crate::player::motion::{HALF_HEIGHT, Motion};
+use crate::player::motion::{HALF_HEIGHT, MOVABLE, Motion};
 use crate::player::{CameraSystems, EYE_HEIGHT, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
 use crate::switches::{Switch, Switches, switched_on};
 
@@ -46,6 +46,49 @@ const BODY: [(Vec3, f32); 5] = [
     (Vec3::new(0.0, 1.35, 0.25), 0.30),
 ];
 
+/// Seconds to get on, and to get off again.
+const GETS: [f32; 2] = [2.0, 1.6];
+/// One gets on from here, on either side, in her own space; further off than `NEAR` one walks there first, for `PATIENCE` at most.
+const FROM: Vec3 = Vec3::new(1.85, 0.0, 0.20);
+const NEAR: f32 = 0.45;
+const PATIENCE: f32 = 2.5;
+/// Carried further off than this meanwhile, one has nothing to do with her any more.
+const GONE: f32 = 6.0;
+/// The ankles on her boards, and on a float on the way there.
+const BOARDS: Vec3 = Vec3::new(0.17, 0.54, -0.27);
+const FLOAT: Vec3 = Vec3::new(1.25, 0.62, 0.10);
+
+/// How far along something is between two moments of getting on.
+fn between_times(from: f32, to: f32, k: f32) -> f32 {
+    let t = ((k - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Getting on from where the feet were, all in her own space: `k` 0 on the ground, 1 in the seat. The outer foot goes onto the float, the
+/// other onto the near board, the first over the seat to the far one, and one sits down. The eye, both ankles, and how far one sits. The
+/// moments were searched for till no leg had to be longer than it is.
+fn gets_on(feet: Vec3, k: f32) -> (Vec3, [Vec3; 2], f32) {
+    let left = feet.x < 0.0;
+    let s = if left { -1.0 } else { 1.0 };
+    let over_float = Vec3::new(s * 1.01, 1.62, 0.12);
+    let on_board = Vec3::new(s * 0.40, 1.75, -0.02);
+    let down = between_times(0.74, 1.0, k);
+    let eye = (feet + Vec3::Y * EYE_HEIGHT).lerp(over_float, between_times(0.01, 0.57, k)).lerp(on_board, between_times(0.41, 0.80, k)).lerp(EYE, down);
+    let step = |from: Vec3, to: Vec3, t: f32, high: f32| from.lerp(to, t) + Vec3::Y * (high * 4.0 * t * (1.0 - t));
+    let ground = |leg: f32| feet + Vec3::new(leg * 0.10, 0.09, 0.0);
+    let [on_float, near, far] = [FLOAT, BOARDS, BOARDS * Vec3::new(-1.0, 1.0, 1.0)].map(|p| p * Vec3::new(s, 1.0, 1.0));
+    let inner = step(ground(s), near, between_times(0.11, 0.66, k), 0.29);
+    let t = between_times(0.63, 0.91, k);
+    let outer = if t == 0.0 {
+        step(ground(-s), on_float, between_times(0.0, 0.14, k), 0.12)
+    } else {
+        // Over the seat, behind oneself.
+        let bend = Vec3::new(0.0, 1.10, 0.50) * 2.0 - (on_float + far) * 0.5;
+        on_float * (1.0 - t).powi(2) + bend * (2.0 * t * (1.0 - t)) + far * t * t
+    };
+    (eye, if left { [inner, outer] } else { [outer, inner] }, down)
+}
+
 #[derive(Component)]
 pub(super) struct Skimmer {
     sledge: Sledge,
@@ -53,6 +96,13 @@ pub(super) struct Skimmer {
     /// Somebody rides her; and has asked to get off.
     ridden: bool,
     leaving: bool,
+    /// How far one has got on: 0 on the ground, 1 in the seat. And where the feet were or will be, in the world.
+    on: f32,
+    feet: Vec3,
+    /// Getting off, on the way down.
+    down: bool,
+    /// Somebody is on the way to where one gets on, for so many seconds.
+    comes: Option<f32>,
     outside: bool,
     shaken: f32,
     puff: f32,
@@ -133,6 +183,7 @@ impl Plugin for SkimmerPlugin {
             )
                 .in_set(crate::state::Playing),
         )
+        .add_systems(PreUpdate, come.after(ship::Tapping).in_set(crate::state::Playing))
         .add_systems(FixedUpdate, ride.after(MoveSystems).in_set(crate::state::Playing).run_if(awake));
     }
 }
@@ -175,7 +226,7 @@ fn launch(
             (InArea, Layer::Boats),
             Name::new("Skimmer"),
             Switch::new("skimmer"),
-            Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, outside: true, shaken: 0.0, puff: 0.0, quiet: 0 },
+            Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, outside: true, shaken: 0.0, puff: 0.0, quiet: 0 },
             Transform::from_translation(place).with_rotation(Quat::from_rotation_y(heading)),
             Visibility::default(),
             RigidBody::Kinematic,
@@ -247,37 +298,75 @@ fn from_hull(at: &Transform, place: Vec3) -> f32 {
     on.distance(Vec3::new(0.0, 0.0, on.z.clamp(-1.8, 2.0)))
 }
 
+/// Where one gets on, on the side one stands on.
+fn beside(at: &Transform, feet: Vec3) -> Vec3 {
+    let side = if at.compute_affine().inverse().transform_point3(feet).x < 0.0 { -1.0 } else { 1.0 };
+    at.transform_point(FROM * Vec3::new(side, 1.0, 1.0))
+}
+
+/// Whoever asked from too far off walks to where one gets on. Their own keys come first.
+fn come(time: Res<Time>, mut intent: ResMut<PlayerIntent>, player: Single<(&Motion, &MoveMode)>, mut hers: Query<(&mut Skimmer, &Transform)>) {
+    for (mut her, at) in &mut hers {
+        let Some(since) = her.comes else { continue };
+        let to = beside(at, player.0.feet()) - player.0.feet();
+        if *player.1 != MoveMode::Walk || to.length() > GONE || since > PATIENCE + 0.5 {
+            her.comes = None;
+            continue;
+        }
+        if intent.travel != Vec3::ZERO {
+            // Whoever was still walking as they asked gets on from where they are; whoever sets out now has thought better of it.
+            her.comes = (since == 0.0).then_some(PATIENCE + 0.1);
+            continue;
+        }
+        her.comes = Some(since + time.delta_secs());
+        let to = to.with_y(0.0);
+        let way = Quat::from_rotation_y(-intent.yaw) * (to / 0.25).clamp_length_max(1.0) * 0.5;
+        intent.travel = Vec3::new(way.x, 0.0, -way.z);
+    }
+}
+
 /// E beside her, and E on her.
 fn board(
     intent: Res<PlayerIntent>,
     mut claimed: ResMut<Claimed>,
     switches: Res<Switches>,
-    player: Single<(&mut Motion, &mut MoveMode)>,
+    player: Single<(Entity, &mut Motion, &mut MoveMode)>,
     mut hands: ResMut<super::loose::Hands>,
     mut hers: Query<(&mut Skimmer, &Transform)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
+    space: SpatialQuery,
 ) {
-    let (mut motion, mut mode) = player.into_inner();
+    let (me, mut motion, mut mode) = player.into_inner();
     let mut now = None;
     for (mut her, at) in &mut hers {
         if her.ridden {
             // Flown off by oneself, or fetched away.
             if *mode != MoveMode::Ride || !switches.on("skimmer") {
-                (her.ridden, her.leaving) = (false, false);
+                (her.ridden, her.leaving, her.down) = (false, false, false);
                 if *mode == MoveMode::Ride {
                     *mode = MoveMode::Walk;
                 }
                 continue;
             }
             now = Some("skim_rides");
-            her.leaving |= intent.interact;
+            her.leaving |= intent.interact && her.on >= 1.0;
             // Gas again, and one stays.
-            her.leaving &= intent.travel.z <= 0.0;
-        } else if *mode == MoveMode::Walk && switches.on("skimmer") && from_hull(at, motion.feet()) < REACH {
+            her.leaving &= intent.travel.z <= 0.0 || her.down;
+        } else if *mode == MoveMode::Walk && switches.on("skimmer") && (her.comes.is_some() || from_hull(at, motion.feet()) < REACH) {
             now = Some("skim_near");
-            if intent.interact && !claimed.0 {
-                (her.ridden, her.leaving) = (true, false);
+            let asks = intent.interact && !claimed.0;
+            let slowly = switches.on("skimmer_mounts");
+            let to = beside(at, motion.feet());
+            let far = to.with_y(0.0).distance(motion.feet().with_y(0.0));
+            // Who swims, or would have to step off a dock, gets on from where they are.
+            let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities([me]);
+            let walks = || motion.ground.is_some() && space.cast_ray(to.with_y(motion.feet().y + 0.6), Dir3::NEG_Y, 1.2, true, &solid).is_some();
+            if asks && slowly && far > NEAR && her.comes.is_none() && walks() {
+                her.comes = Some(0.0);
+            } else if asks && her.comes.is_none() || her.comes.is_some_and(|since| far < NEAR * 0.5 || since > PATIENCE) {
+                (her.ridden, her.leaving, her.down, her.comes) = (true, false, false, None);
+                (her.on, her.feet) = (if slowly { 0.0 } else { 1.0 }, motion.feet());
                 hands.0 = None;
                 *mode = MoveMode::Ride;
                 motion.vel = Vec3::ZERO;
@@ -332,11 +421,12 @@ fn ride(
         let her = &mut *her;
         her.sledge.pos -= off;
         her.home.0 -= off;
+        her.feet -= off;
         let far = |p: Vec3| p.distance(motion.pos) > LEFT;
         if !her.ridden && far(her.sledge.pos) && her.home.0.distance(her.sledge.pos) > 20.0 {
             her.sledge = Sledge::resting(her.home.0, her.home.1);
         }
-        let mine = her.ridden && !her.leaving;
+        let mine = her.ridden && !her.leaving && her.on >= 1.0;
         let go = if mine {
             Ride { gas: intent.travel.z, turn: intent.travel.x, burn: intent.sprint, press: intent.travel.y > 0.5, on: true }
         } else {
@@ -430,9 +520,15 @@ fn ride(
         }
 
         if her.ridden {
-            motion.pos = at.transform_point(EYE) - Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);
+            her.on = (her.on + if her.down { -dt / GETS[1] } else { dt / GETS[0] }).clamp(0.0, 1.0);
+            let (eye, ..) = gets_on(at.compute_affine().inverse().transform_point3(her.feet), her.on);
+            motion.pos = at.transform_point(eye) - Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);
             motion.vel = Vec3::ZERO;
-            if her.leaving && her.sledge.power < 0.05 && her.sledge.vel.length() < 1.0 {
+            if her.down && her.on <= 0.0 {
+                (her.ridden, her.leaving, her.down) = (false, false, false);
+                *mode = MoveMode::Walk;
+                *motion = Motion::standing_at(her.feet + Vec3::Y * 0.03);
+            } else if her.leaving && !her.down && her.sledge.power < 0.05 && her.sledge.vel.length() < 1.0 && her.sledge.vel.with_y(0.0).length() < 0.4 {
                 // On her left, else on her right: where there is room.
                 let filter = SpatialQueryFilter::from_excluded_entities([me]);
                 let feet = [-OFF, OFF].into_iter().find_map(|x| {
@@ -444,9 +540,10 @@ fn ride(
                     (feet.y > f32::MIN && space.shape_intersections(&body, feet + Vec3::Y * (HALF_HEIGHT + 0.12), Quat::IDENTITY, &filter).is_empty()).then_some(feet)
                 });
                 if let Some(feet) = feet {
-                    (her.ridden, her.leaving) = (false, false);
-                    *mode = MoveMode::Walk;
-                    *motion = Motion::standing_at(feet + Vec3::Y * 0.03);
+                    (her.feet, her.down) = (feet, true);
+                    if !switches.on("skimmer_mounts") {
+                        her.on = 0.0;
+                    }
                 }
             }
         }
@@ -515,6 +612,8 @@ fn view(
         wide: kept.0,
     };
     // The body sits as in the ship, with the hands at the grips.
+    let (eye, feet, sits) = gets_on(at.compute_affine().inverse().transform_point3(her.feet), her.on);
+    (cabin.head, cabin.feet, cabin.sits) = (eye - EYE + PILOT, Some(feet.map(|f| f - EYE + PILOT)), sits);
     cabin.climbs = false;
     cabin.frame = Transform::from_translation(at.transform_point(EYE - PILOT)).with_rotation(at.rotation);
     let steered = bars.iter().next().map_or(Quat::IDENTITY, |b| b.rotation);
@@ -561,8 +660,30 @@ mod tests {
         assert!(wake(Vec3::NEG_Z * 12.0, Vec3::X, 1.0).iter().all(|p| p.2.length() > 4.5));
     }
 
+    /// From wherever one gets on: no leg is longer than a leg, nothing jumps, and it ends in the seat with both feet on the boards.
+    #[test]
+    fn one_gets_on_with_legs_as_long_as_they_are() {
+        for feet in [Vec3::new(-1.9, -0.1, 0.2), Vec3::new(1.75, -0.1, -0.1), Vec3::new(-2.1, -0.05, 0.4), Vec3::new(1.85, 0.0, 0.2)] {
+            let mut last = gets_on(feet, 0.0);
+            assert!(last.0.distance(feet + Vec3::Y * EYE_HEIGHT) < 1e-4);
+            for i in 0..=120 {
+                let now = gets_on(feet, i as f32 / 120.0);
+                let hips = now.0 + Vec3::new(0.0, -0.735, 0.08);
+                for leg in 0..2 {
+                    let hip = hips + Vec3::X * 0.09 * if leg == 0 { -1.0 } else { 1.0 };
+                    assert!(hip.distance(now.1[leg]) < 0.90, "leg {leg} from {feet} at {i}: {:.2} m", hip.distance(now.1[leg]));
+                    assert!(now.1[leg].distance(last.1[leg]) < 0.12, "foot {leg} jumps at {i}");
+                }
+                assert!(now.0.distance(last.0) * 60.0 < 2.2, "too fast at {i}");
+                last = now;
+            }
+            assert!(last.0.distance(EYE) < 1e-4 && last.2 == 1.0);
+            assert!(last.1[0].distance(BOARDS * Vec3::new(-1.0, 1.0, 1.0)) < 1e-4 && last.1[1].distance(BOARDS) < 1e-4, "{:?}", last.1);
+        }
+    }
+
     fn her(sledge: Sledge) -> Skimmer {
-        Skimmer { sledge, home: (Vec3::ZERO, 0.0), ridden: false, leaving: false, outside: true, shaken: 0.0, puff: 0.0, quiet: 0 }
+        Skimmer { sledge, home: (Vec3::ZERO, 0.0), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, outside: true, shaken: 0.0, puff: 0.0, quiet: 0 }
     }
 
     /// Set down a hand too high, on the level and on a slope: some seconds later she sleeps.
