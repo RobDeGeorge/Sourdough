@@ -20,6 +20,10 @@ use crate::world::postures::{self, Ladder, lay};
 // three points at the hip of the heavy woman, just at the hem of the jersey, where the trousers show anyway. To be mended with the squat.
 // The other is "Hand_Bare_L through Top_Gansey | reaches down" from 10.3 to 12.0 mm, nine points at the strong man's wrist, with the jersey's round collar:
 // with the old collar it stays at what it was, and why is not known. So near a hem nothing deeper than 12 mm is counted: this one cannot tell of worse by its depth, only by its area.
+// The rows "Top_Shirt_Under through Top_Waistcoat" are from 1 January 2027, when the shirt came to lie under the whole edge of its waistcoat: points that come
+// through went from 24306 to 7642 over all people and ways. In 13 rows the depth rose all the same, from 12 to 13.9 and up to 25.7 mm. Those are old points and as deep
+// as before: as the shirt gives way they are 33 instead of 26 mm from the edge along the cloth, and within 30 what is deeper than 12 mm is not counted. In 12 rows it is
+// one at the back of the strong man's neck, in "walks aside" one each at the buttons of the slim woman and the slim man.
 const KNOWN: &str = "tests/clipping.json";
 /// So much more is no change: square centimetres and millimetres.
 const GIVES: [f32; 2] = [1.0, 1.0];
