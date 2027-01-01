@@ -19,6 +19,7 @@ mod keep;
 mod loud;
 mod look;
 mod menu;
+mod movement;
 mod net;
 pub use net::send_run;
 mod notes;
@@ -134,7 +135,7 @@ impl Plugin for DesktopUiPlugin {
         app.init_resource::<Panel>()
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
-            .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, (place::PlacePlugin, rate::RatePlugin, waves::WavesPlugin), studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, version::VersionPlugin, curtain::CurtainPlugin))
+            .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, (place::PlacePlugin, rate::RatePlugin, waves::WavesPlugin), studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, movement::MovementPagePlugin, version::VersionPlugin, curtain::CurtainPlugin))
             .add_plugins((build::BuildPlugin, dev::DevPlugin, bag::BagPlugin, faint::FaintPlugin))
             .add_plugins((figure::FigurePlugin, flesh::FleshPlugin, maker::MakerPlugin, whole::WholePlugin))
             .add_observer(draw_here)
@@ -188,8 +189,8 @@ fn grown(wide: f32, high: f32) -> f32 {
 
 fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, panel: Res<Panel>, theme: Res<look::Theme>, picture: Option<Res<Picture>>, images: Res<Assets<Image>>, mut scale: ResMut<UiScale>) {
     let needs = match *panel {
-        Panel::Person => Some(person::NEEDS),
-        Panel::Paused | Panel::Picture if theme.terminal() => Some(menu::tiles::NEEDS),
+        Panel::Person | Panel::Bag => Some(look::SHEET),
+        Panel::Paused | Panel::Picture if theme.terminal() => Some(look::SHEET),
         _ => None,
     };
     let to = match &window {
@@ -199,11 +200,6 @@ fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, panel: Res<Panel>,
             Some(needs) => picture.and_then(|p| images.get(&p.0)).map_or(1.0, |p| fitting(p.size_f32(), needs)),
             None => 1.0,
         },
-    };
-    // The bag stands before the world: as large as everything else, but never larger than the window.
-    let to = match (&*panel, &window) {
-        (Panel::Bag, Some(window)) => to.min(fitting(window.size(), bag::NEEDS)),
-        _ => to,
     };
     if scale.0 != to {
         scale.0 = to;
@@ -223,7 +219,7 @@ fn hear_game(
         match event {
             ToUi::Failed { message } => *panel = Panel::Failed(message.clone()),
             ToUi::Arriving { .. } => *panel = Panel::Arriving,
-            // `MINDTIDE_OPEN=menu`: to measure what the menu costs. `graphics`, or any other: that page of it, for a picture.
+            // `MINDTIDE_OPEN=menu`: to measure what the menu costs. `graphics`, or any other: that page of it, for a picture; `dev:Movement`: that part of the page.
             ToUi::Ready { .. } if Page::named(&opened().0).is_some() => {
                 *panel = Panel::Paused;
                 menu.turn_to(Page::named(&opened().0).unwrap_or(Page::Main));
