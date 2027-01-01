@@ -1,0 +1,24 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "11",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_PERSON": "{\"who\": 0, \"all\": [{\"name\": \"Heavy man\", \"body\": {\"build\": 0.85, \"muscle\": 0.0, \"shoulders\": 0.0, \"chest\": 0.15, \"belly\": 0.5, \"figure\": -1.0}, \"wears\": [{\"is\": \"waistcoat\"}, {\"is\": \"work_trousers\"}, {\"is\": \"laced_boots\"}]}]}"
+ },
+ "views": [
+  {
+   "name": "sit-front",
+   "route": "tests/routes/uses/sit-front.json"
+  },
+  {
+   "name": "seen-front",
+   "route": "tests/routes/uses/seen-front.json"
+  },
+  {
+   "name": "sit-neck",
+   "route": "tests/routes/uses/sit-neck.json"
+  }
+ ],
+ "as": "routes"
+}
