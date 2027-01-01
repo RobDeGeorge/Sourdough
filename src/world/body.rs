@@ -587,6 +587,10 @@ fn stand(
             let eye = eye + Vec3::Y * 0.10;
             (11, eye, Some(postures::hangs(edge, into, along + step, (fast.abs() / 0.4).min(1.0), fast, wall, eye, high)))
         }
+        _ if let Some((on, fast)) = moves.gliding().filter(|_| body_moves) => {
+            let [a, b] = on.0;
+            (15, eye, Some(postures::glides(postures::bar(a, b, fast, eye), fast, on.along().dot(eye - a), eye)))
+        }
         _ if let Some((on, out)) = moves.climbing().filter(|_| body_moves) => {
             let frame = Transform::from_translation(on.foot).with_rotation(Quat::from_rotation_y(out.z.atan2(-out.x)));
             let top = frame.rotation.inverse() * (on.top - on.foot);

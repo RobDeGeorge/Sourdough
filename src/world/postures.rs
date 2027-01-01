@@ -453,6 +453,37 @@ pub fn pulls_out(yaw: f32, edge: Vec3, eye: Vec3, done: f32) -> Plan {
 }
 
 /// The bones of somebody who does as planned.
+/// Where the wooden bar is that one holds under a cable from `a` to `b`, `fast` along it (less than 0: towards `a`): its middle, its own z
+/// against the way one goes and its x along the bar. It hangs `BAR` below the cable, and the faster one goes the further it is before one.
+pub const BAR: f32 = 0.12;
+pub fn bar(a: Vec3, b: Vec3, fast: f32, eye: Vec3) -> Transform {
+    let along = (b - a).normalize_or(Vec3::X);
+    let way = if fast < 0.0 { -along } else { along };
+    let ahead = 0.10 + 0.012 * fast.abs().min(14.0);
+    let on = (along.dot(eye - a) + ahead * fast.signum()).clamp(0.0, a.distance(b));
+    Transform::from_translation(a + along * on - Vec3::Y * BAR).with_rotation(facing((-way.x).atan2(-way.z)))
+}
+
+/// Under a cable, both hands on that bar: the arms long, the body behind them the more the faster it goes, the legs together and a
+/// little drawn up, swaying as one goes along. Worked out by hand, after no recording.
+pub fn glides(bar: Transform, fast: f32, along: f32, eye: Vec3) -> Plan {
+    let turn = bar.rotation;
+    let much = (fast.abs() / 13.0).min(1.0);
+    let sway = (along * 0.9).sin() * 0.03;
+    let mut plan = Plan::new(turn);
+    plan.lean = [0.10 + 0.22 * much, 0.06 + 0.10 * much, 0.02 + 0.06 * much];
+    for limb in 0..2 {
+        let s = side(limb);
+        plan.handles[limb] = Some((bar.transform_point(Vec3::X * s * 0.15), turn * Vec3::NEG_X * s));
+        plan.hands[limb] = Some(bar.transform_point(Vec3::new(s * 0.15, -0.08, 0.03)));
+        plan.elbows[limb] = turn * Vec3::new(s * 1.0, -0.4, -0.2);
+        plan.ankles[limb] = eye + turn * Vec3::new(s * 0.075 + sway, -1.36 + 0.05 * limb as f32, 0.20 + 0.34 * much + 0.05 * limb as f32);
+        plan.knees[limb] = turn * Vec3::new(s * 0.12, 0.1, -1.0);
+        plan.soles[limb] = turn * Quat::from_rotation_x(-0.55 - 0.35 * much);
+    }
+    plan
+}
+
 pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) -> Pose {
     let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
     let part = |a: usize, b: usize| rest[b] - rest[a];
@@ -699,6 +730,35 @@ mod tests {
         for (i, (high, low)) in made(0.0).into_iter().zip(made(4.0)).enumerate() {
             for (a, b) in high.into_iter().zip(low) {
                 assert!(a.distance(b) < 0.002 && b.x > 0.05, "{i}: above {a:.2}, below {b:.2}");
+            }
+        }
+    }
+
+    #[test]
+    fn both_hands_stay_on_the_bar_under_the_cable() {
+        let (rest, eyes) = made();
+        let (a, b) = (Vec3::new(0.0, 5.0, 0.0), Vec3::new(30.0, 3.0, 4.0));
+        for fast in [-13.0, -5.0, 5.0, 9.0, 13.0] {
+            let mut last: Option<Pose> = None;
+            for i in 0..100 {
+                let along = 10.0 + 0.1 * i as f32;
+                // The feet are 2.0 m below the cable.
+                let eye = a + (b - a).normalize() * along - Vec3::Y * 0.38;
+                let bar = bar(a, b, fast, eye);
+                let pose = lay(&glides(bar, fast, along, eye), eye, (0.0, 0.0), &rest, eyes);
+                whole(&pose, &rest);
+                let way = (b - a).with_y(0.0).normalize() * fast.signum();
+                for limb in 0..2 {
+                    let (hand, arm) = (pose.at[ARMS[limb][4]], pose.long[ARMS[limb][3]]);
+                    assert!(hand.distance(bar.translation + bar.rotation * Vec3::X * side(limb) * 0.15) < 0.13 && arm < 1.08, "{fast}: a hand at {hand}, the arm {arm:.2} long");
+                    assert!((pose.at[LEGS[limb][4]] - bar.translation).dot(way) < -0.2, "{fast}: the feet are not behind");
+                }
+                let knees = pose.at[LEGS[0][3]].distance(pose.at[LEGS[1][3]]);
+                assert!((0.10..0.34).contains(&knees), "{fast}: knees {knees:.2} apart");
+                if let Some(was) = last {
+                    assert!((0..27).all(|b| (was.at[b].distance(pose.at[b]) - 0.1).abs() < 0.03), "{fast}: a limb jumps at {i}");
+                }
+                last = Some(pose);
             }
         }
     }
