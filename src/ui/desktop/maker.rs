@@ -912,7 +912,9 @@ fn mouse(
             Press::Do(what) => on_foot == Some(*what),
             Press::New | Press::Remove => false,
         };
-        edge.set_if_neq(BorderColor::from(if under || chosen { gold() } else { rim() }));
+        // "Done" is gold itself: a gold edge is not seen on it.
+        let lit = if *press == Press::Do(Do::Done) { pearl() } else { gold() };
+        edge.set_if_neq(BorderColor::from(if under || chosen { lit } else { rim() }));
         if under {
             now_over = Some(*press);
         }
