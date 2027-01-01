@@ -70,7 +70,8 @@ impl Feeler {
     }
 
     fn solid(&self, at: Vec3, space: &SpatialQuery) -> bool {
-        const HIGH: f32 = 500.0;
+        // Land that stands higher over the water hangs over it: the pool in the cave lies under the hill, and has its rings.
+        const HIGH: f32 = 2.0;
         let ground = || {
             let reach = HIGH + CELL * 0.55;
             space.cast_ray_predicate(at + Vec3::Y * HIGH, Dir3::NEG_Y, reach, true, &default(), &|e| self.grounds.contains(&e)).is_some()
@@ -786,8 +787,8 @@ mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
 
-    /// Ground laid as the game lays it: the ray has to find it, also where it stands metres over the water, and the ball must not be
-    /// asked about it. The mark was once on the piece and not on its solid sheet, and each cell cost a hundred times what it should.
+    /// Ground laid as the game lays it: the ray has to find it where it comes up through the water, and the ball must not be asked
+    /// about it. Water deep under a hill stays water. The mark was once on the piece and not on its solid sheet, and each cell cost a hundred times what it should.
     #[test]
     fn the_ground_is_known_as_it_is_laid() {
         // Under the world's own floor. From 3 m under the water to 3 m over it, along x.
@@ -804,11 +805,11 @@ mod tests {
                 let feeler = Feeler::new(known(&sheets, None));
                 let ground = space.cast_ray(Vec3::new(8.0, level + 20.0, 0.0), Dir3::NEG_Y, 40.0, true, &default()).expect("no ground there").entity;
                 assert!(feeler.grounds.contains(&ground) && !feeler.things.test(ground, CollisionLayers::default()), "what the ray meets is not known as ground");
-                // Deep water, just off the shore, the shore, a hill, and the post out in the water.
-                [(-10.0, 0.0), (-1.0, 0.0), (0.5, 0.0), (12.0, 0.0), (-10.0, 5.0)].map(|(x, z)| feeler.solid(Vec3::new(x, level, z), &space))
+                // Deep water, just off the shore, the shore, the bank, far in under the hill, and the post out in the water.
+                [(-10.0, 0.0), (-1.0, 0.0), (0.5, 0.0), (8.0, 0.0), (14.0, 0.0), (-10.0, 5.0)].map(|(x, z)| feeler.solid(Vec3::new(x, level, z), &space))
             })
             .unwrap();
-        assert_eq!(says, [false, false, true, true, true]);
+        assert_eq!(says, [false, false, true, true, false, true]);
     }
 
     pub(super) fn still() -> Pool {
