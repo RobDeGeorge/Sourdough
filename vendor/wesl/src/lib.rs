@@ -5,6 +5,7 @@ mod frontend;
 #[cfg(feature = "eval")]
 mod frontend_eval;
 mod idents;
+mod kept;
 mod util;
 
 pub(crate) use util::*;
@@ -22,6 +23,7 @@ pub mod toml_cfg;
 pub use crate::{
     error::Error,
     frontend::*,
+    kept::{COMPILER, found, keep_texts, sum, tidy},
     mangler::Mangler,
     package::PackageBuilder,
     pass::{Feature, Features},
