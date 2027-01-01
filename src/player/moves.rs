@@ -450,7 +450,8 @@ impl Moves {
         self.doing = Doing::Nothing;
         self.wants = 0.0;
         (self.last_wall, self.caught, self.leapt) = (None, None, false);
-        (self.off, self.early, self.springs) = (NEVER, None, false);
+        // What one did a tick ago says nothing any more: one may come falling out of a portal.
+        (self.off, self.early, self.springs, self.stood) = (NEVER, None, false, false);
     }
 
     /// Whether Space counts in this tick. A moment after an edge it is still a jump from the ground, and a moment before
@@ -529,7 +530,7 @@ impl Moves {
                 let done = (done + secs / takes).min(1.0);
                 let feet = from.lerp(by, done).lerp(by.lerp(to, done), done);
                 if m.feet().distance(feet) > ELSEWHERE {
-                    self.doing = Doing::Nothing;
+                    (self.doing, self.springs) = (Doing::Nothing, false);
                     return false;
                 }
                 m.pos = feet + Vec3::Y * m.half();
@@ -865,7 +866,7 @@ impl Moves {
         self.doing = Doing::Climbs { on, out, waits };
         if !on.rope() && goes > 0.0 && to.y > high - 0.02 && let Some(over) = off_top(&on, to, &solids.low, r) {
             m.crouch();
-            (self.doing, self.bent) = (over, true);
+            (self.doing, self.bent, self.springs) = (over, true, false);
         }
         true
     }
@@ -1029,19 +1030,19 @@ fn ledge(feet: Vec3, tall: &Solids, way: Vec3, r: &MovesRecipe) -> Option<(Vec3,
 pub fn carried(m: &mut Motion, moves: &Moves, ask: Ask, wish: Vec3, r: &MovesRecipe, dt: Duration) -> Vec3 {
     let (flat, level, secs) = (m.vel.with_y(0.0), wish.with_y(0.0), dt.as_secs_f32());
     let (speed, wanted) = (flat.length(), level.length());
-    if !ask.sprint || m.low || wanted < 0.1 || speed < 0.1 {
+    if !ask.sprint || wanted < 0.1 || speed < 0.1 {
         return wish;
     }
     let angle = flat.xz().angle_to(level.xz());
     let turned = |by: f32| Quat::from_rotation_y(-angle.clamp(-by * secs, by * secs)) * (flat / speed);
     let (way, speed) = if m.ground.is_some() {
         // Not where something else slows one down, such as water.
-        if !ask.flow.keeps || speed <= wanted || flat.dot(level) <= 0.0 || wanted < 0.85 * r.run {
+        if !ask.flow.keeps || m.low || speed <= wanted || flat.dot(level) <= 0.0 || wanted < 0.85 * r.run {
             return wish;
         }
         let goes = r.fades + SHEDS * (speed - r.most).max(0.0);
         (turned(m.limbs.grips / speed), (speed - goes * secs).clamp(wanted, r.slide_most.max(wanted)))
-    } else if ask.flow.turns && !m.flung && angle.abs() < ROUNDS && moves.off_wall.min(moves.off_it).min(moves.let_go) > LEAVES {
+    } else if ask.flow.turns && !m.low && !m.flung && angle.abs() < ROUNDS && moves.off_wall.min(moves.off_it).min(moves.let_go) > LEAVES {
         // Up to a run one gets faster as well, by as much as one goes that way already.
         let gains = if speed < wanted { (r.steers * angle.cos().max(0.0) * secs).min(wanted - speed) } else { 0.0 };
         (turned(r.turns * (r.run / speed).min(1.0)), speed + gains)
@@ -1942,6 +1943,7 @@ mod tests {
         assert!((-6.0..-2.5).contains(&path[i + 1].0.vel.y), "{:?}", path[i + 1].0);
     }
 
+<<<<<<< HEAD
     /// At a run and with a jump at a cable 2.9 m up, that falls by so much on 24 m.
     fn zips(falls: f32, seconds: f32, slant: f32, keys: impl Fn(&Motion, usize) -> (bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
         world([])
@@ -1994,5 +1996,46 @@ mod tests {
         // Who crosses under it with a jump is not held, and who runs under it neither.
         assert_eq!(held(&zips(0.0, 1.5, 1.3, |_, i| (i == at(0.25), false))), 0);
         assert_eq!(held(&zips(0.0, 1.5, 0.0, |_, _| (false, false))), 0);
+=======
+    /// On foot into a portal and out of a ceiling: what one falls with there is not the old ground's business.
+    #[test]
+    fn whoever_is_put_elsewhere_falling_goes_on_falling() {
+        let fell = |stops: bool| {
+            world([])
+                .world_mut()
+                .run_system_once(move |query: MoveAndSlide| {
+                    let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
+                    let both = Both { tall: Solids { query: &query, shape: &tall, filter: &filter }, low: Solids { query: &query, shape: &short, filter: &filter } };
+                    let (mut m, mut moves, r) = (Motion::standing_at(Vec3::Y * 0.05), Moves::default(), MovesRecipe::default());
+                    let ask = Ask { way: Vec3::X, sprint: true, jump: false, crouch: false, air: true, hangs: true, climb: None, cable: None, keys: Vec2::Y, flow: FLOWS };
+                    for _ in 0..20 {
+                        if !moves.advance(&mut m, &both, ask, &r, TICK) {
+                            motion::advance(&mut m, &both.tall, Vec3::X * RUN, false, TICK);
+                        }
+                    }
+                    assert!(m.ground.is_some());
+                    m = Motion { vel: Vec3::NEG_Y * 8.0, ground: None, ..Motion::standing_at(Vec3::new(0.0, 9.0, 0.0)) };
+                    if stops {
+                        moves.stop();
+                    }
+                    moves.advance(&mut m, &both, ask, &r, TICK);
+                    m.vel.y
+                })
+                .unwrap()
+        };
+        assert!(fell(true) < -7.9, "{}", fell(true));
+        assert!(fell(false) > -0.1, "the test shows nothing");
+    }
+
+    /// Low in the air a sprinter keeps the speed, whatever the switches say: so it always was.
+    #[test]
+    fn low_in_the_air_nothing_is_lost() {
+        let mut m = Motion { vel: Vec3::new(9.5, -1.0, 0.0), ground: None, ..Motion::standing_at(Vec3::Y * 4.0) };
+        m.crouch();
+        for flow in [FLOWS, Flow::default()] {
+            let ask = Ask { way: Vec3::X, sprint: true, jump: false, crouch: false, air: true, hangs: true, climb: None, cable: None, keys: Vec2::Y, flow };
+            assert!((carried(&mut m, &Moves::default(), ask, Vec3::X * 2.0, &MovesRecipe::default(), TICK).x - 9.5).abs() < 1e-3);
+        }
+>>>>>>> work/claude-6-flow
     }
 }
