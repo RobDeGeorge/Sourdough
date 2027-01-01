@@ -284,7 +284,7 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             if let Some(deeper) = deeper.get(piece.called) {
                 let normals: Vec<[f32; 3]> = mesh.attribute(Mesh::ATTRIBUTE_NORMAL)?.as_float3()?.to_vec();
                 let Some(VertexAttributeValues::Float32x3(points)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) else { return None };
-                for ((p, n), by) in points.iter_mut().zip(normals).zip(deeper) {
+                for ((p, n), [by, _]) in points.iter_mut().zip(normals).zip(deeper) {
                     *p = (Vec3::from(*p) - Vec3::from(n) * *by).to_array();
                 }
             }
@@ -328,24 +328,31 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
         })
         .unzip();
     // For the arms the foot of a shirt's collar is still chest, though the neck pulls it: else the chest ends lower and is thin where
-    // hardly a point is left, and an arm sinks in there.
-    let foot: Vec<Option<Vec<[u16; 4]>>> = called
+    // hardly a point is left, and an arm sinks in there. And the shirt is as thick as before it gave way to the waistcoat's edge.
+    type Measured = (Vec<[f32; 3]>, Vec<[u16; 4]>);
+    let foot: Vec<Option<Measured>> = called
         .iter()
         .zip(&pieces)
         .map(|(called, p)| {
             let (true, Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (TWO.contains(called), p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)) else { return None };
-            let points = p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
+            let mut points = p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.to_vec();
+            if let Some(deeper) = deeper.get(called) {
+                let normals = p.mesh.attribute(Mesh::ATTRIBUTE_NORMAL)?.as_float3()?;
+                points.iter_mut().zip(normals).zip(deeper).for_each(|((p, n), [by, heeded])| *p = (Vec3::from(*p) + Vec3::from(*n) * (by - heeded) * size).to_array());
+            }
             let on_chest = |((p, i), w): ((&[f32; 3], &[u16; 4]), &[f32; 4])| {
                 let most = i[(0..4).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap()] as usize;
                 if [NECK, HEAD].contains(&most) && Vec2::new(p[0] - joints[NECK].x, p[2] - joints[NECK].z).length() > FOOT { [CHEST as u16; 4] } else { *i }
             };
-            Some(points.iter().zip(index).zip(weight).map(on_chest).collect())
+            let index = points.iter().zip(index).zip(weight).map(on_chest).collect();
+            Some((points, index))
         })
         .collect();
     let worn = pieces.iter().zip(&foot).filter(|(p, _)| !p.head && p.hand.is_none()).filter_map(|(p, foot)| {
         let points = p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
         let (Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)) else { return None };
-        Some((points, foot.as_deref().unwrap_or(&index[..]), &weight[..]))
+        let (points, index) = foot.as_ref().map_or((points, &index[..]), |f| (&f.0[..], &f.1[..]));
+        Some((points, index, &weight[..]))
     });
     let open = |arm: usize| pieces.iter().find(|p| p.hand.is_some_and(|h| h.0 == arm && h.1 & body::OPEN != 0)).and_then(|p| p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()).unwrap_or(&[]);
     let bulk = Bulk::of(worn, [open(0), open(1)], &joints);
