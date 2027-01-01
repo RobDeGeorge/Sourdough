@@ -71,7 +71,7 @@ struct Leg {
     #[serde(default)]
     grab: bool,
     /// Sprint there, and press these as each point is passed: `["jump", [x, z]]` or `["crouch", [x, z]]`; `["jump:14.3", ...]` waits
-    /// until the feet are so high: off a rope.
+    /// until the feet are so high: off a rope. `["grab", ...]` lets go of what one carries, `["throw", ...]` throws it.
     #[serde(default)]
     sprint: Option<Vec<(String, [f32; 2])>>,
     /// On the way there, so many walls must have been run along.
@@ -1319,12 +1319,14 @@ fn drive(
         intent.look_towards(from, if leg.backward { from * 2.0 - goal } else { goal - Vec3::Y * down });
         intent.travel = if leg.backward { Vec3::NEG_Z } else { Vec3::Z };
         intent.sprint = leg.sprint.is_some();
+        (intent.grab, intent.throw) = (false, false);
         if let Some((key, at)) = leg.sprint.as_ref().and_then(|keys| keys.get(run.keyed))
             && Vec2::from(*at).distance(from.xz()) < 0.4
             && key.split_once(':').is_none_or(|(_, high)| high.parse().is_ok_and(|high: f32| motion.feet().y >= high))
         {
             println!("      {key} at {:.1?}, feet at {:.2}, {:.1} m/s", from.xz(), motion.feet().y, motion.vel.with_y(0.0).length());
             (intent.jump, intent.crouch) = (key.starts_with("jump"), key == "crouch");
+            (intent.grab, intent.throw) = (key == "grab", key == "throw");
             run.keyed += 1;
         }
         return;
