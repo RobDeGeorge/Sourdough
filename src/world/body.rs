@@ -26,7 +26,8 @@ use super::lights::{OTHERS, OWN_EYE, SHADOW_ONLY};
 use super::painted::{Painted, dressed, made_of};
 use super::postures::{self, Blend, Ladder};
 use super::seats::Sitting;
-use super::ship::{Cabin, PILOT};
+use super::uses::Uses;
+use super::ship::Cabin;
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToGame;
@@ -35,7 +36,7 @@ use crate::player::moves::Moves;
 use super::water::Sea;
 use crate::player::outside::Outside;
 use crate::player::swim::Swim;
-use crate::player::{CameraSystems, MoveMode, Outlook, Player, PlayerCamera, PlayerIntent};
+use crate::player::{CameraSystems, MoveMode, Outlook, Player, Stoop, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::Switches;
 
@@ -213,7 +214,10 @@ impl Plugin for BodyPlugin {
             (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.after(CameraSystems).after(Wears), (eye_sees, is_where_the_hips_are), in_the_dark).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
         #[cfg(feature = "autotest")]
-        app.add_systems(Update, (tests::from_outside, tests::redress.run_if(resource_exists::<Figure>)).after(stand).in_set(crate::state::Playing));
+        app.add_systems(Update, tests::redress.run_if(resource_exists::<Figure>).after(stand).in_set(crate::state::Playing)).add_systems(
+            PostUpdate,
+            tests::from_outside.after(crate::player::outside::StepsOut).before(TransformSystems::Propagate).in_set(crate::state::Playing),
+        );
     }
 }
 
@@ -451,8 +455,8 @@ fn stand(
     (space, sea): (SpatialQuery, Sea),
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
-    (mut own, mut shown, wrists, mut trod): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>),
-    (sitting, aboard, grips, cabin, ladder, boats): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>),
+    (mut own, mut shown, wrists, mut trod, uses): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>),
+    (sitting, aboard, grips, cabin, ladder, boats, stoop): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>, Res<Stoop>),
     (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
     (mut flesh, old): (Query<(&mut Visibility, Option<&Hand>, Has<Old>), With<Flesh>>, Query<(), (With<Flesh>, With<Old>)>),
@@ -467,10 +471,11 @@ fn stand(
     let there = !flesh.is_empty();
     // One does not work with one glove.
     let gloved = matches!(wrists.0, [None, Some(_)]) && !wrists.1[1];
+    let used = if *mode == MoveMode::Walk { uses.wrists(camera.translation, intent.yaw) } else { [None; 2] };
     let hands = [0, 1].map(|side| match mode {
         MoveMode::Row if grips.0[side].is_some() => CLOSED,
         MoveMode::Ride => CLOSED,
-        _ if wrists.1[side] => CLOSED,
+        _ if wrists.1[side] || used[side].is_some_and(|u| u.1 > 0.5) => CLOSED,
         _ if gloved && side == 0 => GLOVED,
         _ => OPEN,
     });
@@ -516,7 +521,8 @@ fn stand(
         (MoveMode::Sit, _) => {
             let (on, out) = (sitting.on(), sitting.out);
             let floor = |at: Vec3| space.cast_ray(at - Vec3::Y * 0.02, Dir3::NEG_Y, 0.72, true, &not).filter(|h| h.normal.y > 0.4 && h.distance > 0.0).map(|h| at.y - 0.02 - h.distance);
-            (1, eye, Some(postures::sits(on, out, sitting.down, high, &floor)))
+            let plan = postures::sits(on, out, sitting.down, high, &floor);
+            (1, eye, Some(if sitting.slowly { plan } else { postures::quickly(plan, sitting.down) }))
         }
         (MoveMode::Row, _) => {
             let frame = boat.copied().unwrap_or_default();
@@ -534,13 +540,13 @@ fn stand(
             (3, eye, Some(postures::climbs(cabin.frame, &LADDER, eye, high, stood, &sand)))
         }
         (MoveMode::Ride, _) => {
-            let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(PILOT) } else { eye };
+            let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(cabin.head) } else { eye };
             // Over the rim one keeps the hands before one, and reaches for lever and stick on the way down.
             let hands = [0, 1].map(|i| {
                 let free = eye + cabin.frame.rotation * Vec3::new(side(i) * 0.34, -0.56, -0.32);
                 Some(free.lerp(cabin.frame.transform_point(cabin.hands[i] + Vec3::new(0.0, 0.03, 0.085)), cabin.sits))
             });
-            let mut plan = postures::aboard(cabin.frame, mirrored(IN_SHIP), hands, 0.3, eye);
+            let mut plan = postures::aboard(cabin.frame, cabin.feet.unwrap_or(mirrored(IN_SHIP)), hands, 0.3, eye);
             if cabin.sits < 1.0 {
                 (8, eye, Some(plan))
             } else {
@@ -596,10 +602,10 @@ fn stand(
         let is = |yes: bool| if yes { 1.0 } else { 0.0 };
         let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
         // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
-        let to = Hold { bound: is(holds.is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]), flat: is(matches!(manner, 5 | 6 | 10 | 11) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ..default() };
+        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 11) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ..default() };
         held.towards(to, 1.0 - (-10.0 * dt).exp());
     }
-    let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(edge.map(|(at, way)| {
+    let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(used[arm].map(|u| u.0)).or(edge.map(|(at, way)| {
         // Flat on it, a little apart; the wrist is behind the hand.
         at + Quat::from_rotation_y((-way.x).atan2(-way.z)) * Vec3::X * side(arm) * 0.22 - way * 0.04 + Vec3::Y * 0.05
     })).or_else(|| {
@@ -631,7 +637,7 @@ fn stand(
         fixed = std::array::from_fn(|arm| plan.hands[arm].is_some() || plan.handles[arm].is_some());
         postures::lay(&plan, eye, look, rest, eyes)
     } else {
-        let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
+        let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low || stoop.now > 0.25, sliding: moves.sliding(), dt: time.delta_secs() };
         own.gait.real = switches.on("real_walk");
         own.gait.lap = shown.lap;
         // The second jump: knees up, and down again before one lands. Over a thing one puts a hand on, the legs swing past it, now on this side, now on that.
@@ -739,8 +745,9 @@ mod tests {
         }
     }
 
-    /// `MINDTIDE_OUTSIDE=2.6,40,-5,0.1`: the view stands so many metres off, so many degrees round to the right of straight
+    /// `MINDTIDE_OUTSIDE=2.6,40,10,0.1`: the view stands so many metres off, so many degrees round to the right of straight
     /// ahead and so many up, and looks at the body; with 0 metres it stays in the eye and looks so many degrees up instead.
+    /// With less than 0 it is the game's own view, untouched.
     /// Every so many seconds a picture goes to `MINDTIDE_SHOTS`. For pictures only; walks go as ever.
     #[allow(clippy::type_complexity)]
     pub fn from_outside(
@@ -750,16 +757,18 @@ mod tests {
         mut taken: Local<(u32, f32)>,
         intent: Res<PlayerIntent>,
         mut camera: Single<&mut Transform, With<PlayerCamera>>,
+        mut outside: ResMut<Outside>,
     ) {
         let Some([far, round, up, every]) = asked() else { return };
+        let head = outside.lends(&camera);
         let turn = Quat::from_rotation_y(intent.yaw - round.to_radians()) * Quat::from_rotation_x(up.to_radians());
         if let Some([from, to]) = FIXED.lock().ok().and_then(|f| *f) {
             **camera = Transform::from_translation(from).looking_at(to, Vec3::Y);
         } else if far > 0.0 {
             // From near by it is the face one wants to see, else all of them.
-            let middle = camera.translation - Vec3::Y * if far < 1.6 { 0.06 } else { 0.75 };
+            let middle = head.translation - Vec3::Y * if far < 1.6 { 0.06 } else { 0.75 };
             **camera = Transform::from_translation(middle + turn * Vec3::NEG_Z * far).looking_at(middle, Vec3::Y);
-        } else {
+        } else if far == 0.0 {
             camera.rotation = turn;
         }
         taken.1 += time.delta_secs();

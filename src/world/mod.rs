@@ -30,6 +30,7 @@ pub mod bracken;
 pub mod breaking;
 mod broken;
 mod tree_cries;
+mod uses;
 mod utters;
 mod held_cries;
 pub mod felling;

@@ -227,6 +227,9 @@ pub(super) struct Cabin {
     pub climbs: bool,
     /// Down in the seat, 0 to 1: before that one stands, and the lever and the stick are where the thighs are.
     pub sits: f32,
+    /// The pilot's eyes, and the ankles if they are not on her own rests, in her own space.
+    pub head: Vec3,
+    pub feet: Option<[Vec3; 2]>,
     /// The lever and the stick, in her own space: left, right.
     pub hands: [Vec3; 2],
     /// Along each of them, the way the thumb lies: the fist closes round that line.
@@ -235,6 +238,7 @@ pub(super) struct Cabin {
 
 fn cabin(aboard: Res<Aboard>, ships: Query<&Transform, With<Ship>>, parts: Query<(&Moving, &ChildOf, &Transform), Without<Ship>>, mut cabin: ResMut<Cabin>) {
     let Some((ship, frame)) = aboard.ship.and_then(|s| Some((s, ships.get(s).ok()?))) else { return };
+    (cabin.head, cabin.feet) = (PILOT, None);
     cabin.frame = *frame;
     // Both stand upright.
     cabin.thumbs = [Vec3::Y; 2];
