@@ -1,0 +1,19 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "5400"
+ },
+ "views": [
+  {
+   "name": "behind",
+   "route": "tests/routes/trial/zip_behind.json"
+  },
+  {
+   "name": "side",
+   "route": "tests/routes/trial/zip_side.json"
+  }
+ ],
+ "as": "routes"
+}

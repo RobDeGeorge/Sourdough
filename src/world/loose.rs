@@ -6,12 +6,14 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 
 use super::Splash;
+use super::uses::{ARRIVES, For, Uses};
 use super::water::Sea;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
+use crate::player::moves::Moves;
 use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, LOOSE, MOVABLE, Motion};
 use crate::player::outside::Outside;
-use crate::player::{PlayerCamera, PlayerIntent};
+use crate::player::{MoveMode, PlayerCamera, PlayerIntent, Stoop};
 use crate::state::AppState;
 use crate::switches::Switches;
 
@@ -174,6 +176,11 @@ fn way_round(now: Vec3, to: Vec3) -> Quat {
 }
 
 impl Loose {
+    /// Whether it takes both arms to carry it.
+    pub fn fills_both_arms(&self, grasp: Grasp) -> bool {
+        Holding::of(self.half, grasp.hangs) == Holding::Both
+    }
+
     /// Where the wrists are of whoever holds it, seen from outside.
     pub fn wrists(&self, at: &Transform, grasp: Grasp, look: Quat) -> [Option<Vec3>; 2] {
         let middle = at.translation + at.rotation * (self.centre + grasp.at);
@@ -185,12 +192,77 @@ impl Loose {
 #[derive(Resource, Default)]
 pub struct Hands(pub Option<Entity>);
 
+/// What the hands are on their way to, or what they are setting down: switch `hands_things`.
+#[derive(Resource, Default)]
+pub struct Way {
+    /// The thing, where it was when they set out, and for how long they have been under way.
+    fetch: Option<(Entity, Vec3, f32)>,
+    /// Where its middle shall be, and for how long it has been on its way there.
+    put: Option<(Vec3, f32)>,
+}
+
+/// What goes faster than this is caught as it comes, at once: the hand would be too late.
+const ROLLS: f32 = 0.4;
+/// Pushed further than this meanwhile, a thing is no longer where the hand goes.
+const SLIPS: f32 = 0.35;
+/// So far from the eyes one still sets a thing down; further off it is let go, as ever.
+const SETS_DOWN: f32 = 1.50;
+/// And so far along one's gaze one looks for a place: down on the ground is further off, but there one bends.
+const LOOKS: f32 = 2.3;
+/// The arms are long enough for what is as high as this above the soles; for lower things one bends at the knees, but not lower than
+/// one crouches, and not for a hand's breadth.
+const HANDS_AT: f32 = 0.92;
+const BENDS: [f32; 2] = [0.12, 0.70];
+/// Seconds the knees take for a metre, before the hands set out.
+const BENDS_IN: f32 = 0.55;
+
+/// How far the eye goes down for something whose middle is so high above the soles.
+fn bends(high: f32) -> f32 {
+    let far = HANDS_AT - high;
+    if far < BENDS[0] { 0.0 } else { far.min(BENDS[1]) }
+}
+
+/// Where a thing may stand if there is no room where one looks: what one looks at first, then hand by hand towards oneself, but never
+/// so near that it stands on one's own feet.
+fn nearer(seen: Vec3, eye: Vec3, wide: f32) -> impl Iterator<Item = Vec3> {
+    let back = (eye - seen).with_y(0.0);
+    let free = back.length() - BODY_RADIUS - wide;
+    (0..=6).map(|i| i as f32 * 0.08).filter(move |d| *d == 0.0 || *d <= free).map(move |d| seen + back.normalize_or_zero() * d)
+}
+
+/// Where the middle of a thing comes to stand that one sets down with such a gaze, if there is a place for it within reach. `deep` says
+/// how far one bends for something at such a place.
+fn finds_place(space: &SpatialQuery, solid: &SpatialQueryFilter, eye: Vec3, look: Dir3, half: Vec3, turned: Quat, deep: &dyn Fn(Vec3) -> f32) -> Option<Vec3> {
+    let first = space.cast_ray(eye, look, LOOKS, true, solid)?;
+    // Who looks at the side of a bowl means the table before it, and not the top of what else lies about.
+    let flat = first.normal.y > 0.7;
+    let firm = SpatialQueryFilter { mask: if flat { solid.mask } else { LayerMask::DEFAULT }, ..solid.clone() };
+    let deeper = if flat { 0.20 } else { 0.50 };
+    let room = Collider::cuboid(half.x * 1.8, half.y * 1.8, half.z * 1.8);
+    nearer(eye + *look * first.distance, eye, half.x.max(half.z)).find_map(|on| {
+        // Still on the same table or floor.
+        let under = space.cast_ray(on + Vec3::Y * 0.10, Dir3::NEG_Y, deeper, true, &firm).filter(|u| u.distance > 0.0 && u.normal.y > 0.7)?;
+        let on = on + Vec3::Y * (0.10 - under.distance);
+        let to = on + Vec3::Y * (half.y + 0.008);
+        let reached = (eye - Vec3::Y * deep(to)).distance(on) <= SETS_DOWN;
+        (reached && space.shape_intersections(&room, to + Vec3::Y * 0.02, turned, solid).is_empty()).then_some(to)
+    })
+}
+
+/// It is there when it is as near as this; and what is in its way does not hold it up for longer than this.
+const THERE: f32 = 0.025;
+const TRIES: f32 = 0.9;
+/// Nobody bangs a glass on the table.
+const GENTLY: f32 = 1.6;
+
 pub struct LoosePlugin;
 
 impl Plugin for LoosePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Hands>()
-            .add_systems(OnEnter(AppState::Building), |mut hands: ResMut<Hands>| hands.0 = None)
+            .init_resource::<Way>()
+            .init_resource::<Uses>()
+            .add_systems(OnEnter(AppState::Building), |mut hands: ResMut<Hands>, mut way: ResMut<Way>| (hands.0, *way) = (None, Way::default()))
             .add_systems(Update, reach_out.after(super::stones::throw).in_set(crate::state::Playing))
             // What calms a thing that has nearly stopped is in `float`. While a large land was still coming it stood
             // without that for seconds: the lantern on the dock rocked until it fell between two planks.
@@ -456,24 +528,54 @@ pub(super) fn reach_out(
     bodies: Query<&ColliderOf>,
     parts: Query<&Children>,
     layers: Query<(), With<CollisionLayers>>,
-    mut things: Query<(&mut Loose, &Mass, Forces)>,
+    mut things: Query<(&mut Loose, &Mass, Option<&Grasp>, Has<RigidBodyDisabled>, Forces)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
+    (time, switches, player): (Res<Time>, Res<Switches>, Single<(Entity, &MoveMode, &Motion, Option<&Moves>)>),
+    (mut way, mut uses, stoop): (ResMut<Way>, ResMut<Uses>, Option<ResMut<Stoop>>),
 ) {
     let look = camera.forward();
+    let (me, mode, motion, moves) = *player;
+    // On a ladder or a rope one hand has to hold on: nothing is taken that needs both, or one would fall.
+    let climbs = moves.is_some_and(|m| m.climbing().is_some());
+    let takes = |thing: &Loose, grasp: Option<&Grasp>| !climbs || !thing.fills_both_arms(grasp.copied().unwrap_or_default());
+    let by_hand = switches.on("hands_things") && *mode == MoveMode::Walk;
+    let deep = |middle: Vec3| if by_hand && motion.ground.is_some() && switches.on("stoops") { bends(middle.y - motion.feet().y) } else { 0.0 };
+    if let Some(mut stoop) = stoop {
+        // Whoever walks on stands up.
+        let low = way.fetch.map(|f| f.1).or(way.put.map(|p| p.0)).filter(|_| intent.travel == Vec3::ZERO);
+        stoop.to = low.map_or(0.0, deep);
+    }
     let set_layer = |commands: &mut Commands, body: Entity, layer: LayerMask, meets: LayerMask| {
         for part in std::iter::once(body).chain(parts.iter_descendants(body)).filter(|p| layers.contains(*p)) {
             commands.entity(part).insert(CollisionLayers::new(layer, meets));
         }
     };
     if let Some(body) = hands.0 {
-        let Ok((thing, mass, mut forces)) = things.get_mut(body) else {
-            hands.0 = None;
+        let Ok((thing, mass, _, _, mut forces)) = things.get_mut(body) else {
+            (hands.0, way.put) = (None, None);
             return;
         };
         let lost = forces.position().distance(camera.translation) > REACH + 1.6;
-        if intent.throw || intent.grab || lost {
-            hands.0 = None;
+        let middle = forces.position() + forces.rotation() * thing.centre;
+        let mut there = false;
+        // Carried off meanwhile, one still has it.
+        way.put = way.put.filter(|(to, _)| to.distance(camera.translation) < SETS_DOWN + 1.5);
+        if let Some((to, since)) = &mut way.put {
+            *since += time.delta_secs();
+            there = middle.distance(*to) < THERE || *since > TRIES + deep(*to);
+        } else if intent.grab && !intent.throw && !lost && by_hand {
+            // On to what one looks at, if it is flat, near enough, and free. One's own body is solid too, and the eyes are inside it.
+            let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities([body, me].into_iter().chain(parts.iter_descendants(body)));
+            let turned = Quat::from_rotation_y(forces.rotation().to_euler(EulerRot::YXZ).0);
+            way.put = finds_place(&space, &solid, camera.translation, look, thing.half, turned, &deep).map(|to| (to, 0.0));
+        }
+        if intent.throw || lost || there || intent.grab && way.put.is_none() {
+            if there && !intent.throw {
+                *forces.linear_velocity_mut() = Vec3::ZERO;
+                *forces.angular_velocity_mut() = Vec3::ZERO;
+            }
+            (hands.0, way.put) = (None, None);
             set_layer(&mut commands, body, thing.layer, LayerMask::ALL);
             if intent.throw {
                 *forces.linear_velocity_mut() = look * (2.0 * THROW / mass.0).sqrt().min(FASTEST_THROW) + Vec3::Y * 0.8;
@@ -481,6 +583,35 @@ pub(super) fn reach_out(
         }
         say(&mut ui, &mut told, hands.0.map(|_| "carrying"));
         return;
+    }
+    way.put = None;
+    let mut found_by_hand = None;
+    if let Some((body, was, since)) = &mut way.fetch {
+        *since += time.delta_secs();
+        // Broken, gone, pushed away, one has walked off or got on a ladder meanwhile: the hands come back empty.
+        let still = things.get_mut(*body).ok().and_then(|(thing, _, grasp, broken, forces)| {
+            let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
+            let middle = at.transform_point(thing.centre);
+            (!broken && by_hand && takes(&thing, grasp) && middle.distance(*was) < SLIPS && middle.distance(camera.translation) < REACH + 0.6)
+                .then(|| thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look()))
+        });
+        match still {
+            Some(wrists) => {
+                // One has bent far enough: now the hands go.
+                if *since >= 0.0 && *since - time.delta_secs() < 0.0 {
+                    uses.fetch(wrists);
+                } else {
+                    uses.follow(For::Thing, wrists);
+                }
+                if *since >= ARRIVES {
+                    found_by_hand = Some(*body);
+                }
+            }
+            None => {
+                way.fetch = None;
+                uses.let_go(For::Thing);
+            }
+        }
     }
     let found = [0.0, 0.14].into_iter().find_map(|wide| {
         // Straight ahead first, then anything close to it.
@@ -492,12 +623,25 @@ pub(super) fn reach_out(
             let how = ShapeCastConfig::from_max_distance(REACH);
             space.cast_shape(&Collider::sphere(wide), camera.translation, Quat::IDENTITY, look, &how, &filter).map(|h| h.entity)
         }?;
-        bodies.get(hit).map(|c| c.body).ok().filter(|b| things.contains(*b))
+        bodies.get(hit).map(|c| c.body).ok().filter(|b| things.get(*b).is_ok_and(|(thing, _, grasp, ..)| takes(thing, grasp)))
     });
-    if intent.grab
-        && let Some(body) = found
-    {
+    if by_hand && intent.grab && way.fetch.is_none() && let Some(body) = found && let Ok((thing, _, grasp, _, forces)) = things.get_mut(body) {
+        let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
+        let middle = at.transform_point(thing.centre);
+        let first = deep(middle) * BENDS_IN;
+        if forces.linear_velocity().length() > ROLLS {
+            found_by_hand = Some(body);
+        } else {
+            if first == 0.0 {
+                uses.fetch(thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look()));
+            }
+            way.fetch = Some((body, middle, -first));
+        }
+    }
+    if let Some(body) = found_by_hand.or(found.filter(|_| intent.grab && !by_hand)) {
         hands.0 = Some(body);
+        way.fetch = None;
+        uses.let_go(For::Thing);
         if let Ok((mut thing, ..)) = things.get_mut(body) {
             thing.taken();
         }
@@ -522,7 +666,7 @@ fn carry(
     hands: Res<Hands>,
     intent: Res<PlayerIntent>,
     camera: Single<&Transform, With<PlayerCamera>>,
-    (outside, switches): (Option<Res<Outside>>, Option<Res<Switches>>),
+    (outside, switches, way): (Option<Res<Outside>>, Option<Res<Switches>>, Option<Res<Way>>),
     mut things: Query<(&Mass, &Loose, Option<&Grasp>, Forces)>,
 ) {
     let Some(Ok((mass, thing, grasp, mut forces))) = hands.0.map(|h| things.get_mut(h)) else { return };
@@ -540,7 +684,11 @@ fn carry(
             false => look * Vec3::new(0.0, -0.36, -away),
         };
     let firm = (260.0 / mass.0).clamp(5.0, 14.0);
-    let want = ((target - middle) * firm).clamp_length_max(9.0);
+    let put = way.and_then(|w| w.put);
+    let want = match put {
+        Some((to, _)) => ((to - middle) * firm).clamp_length_max(GENTLY),
+        None => ((target - middle) * firm).clamp_length_max(9.0),
+    };
     let ease = 1.0 - (-18.0 * time.delta_secs()).exp();
     let now = forces.linear_velocity();
     *forces.linear_velocity_mut() = now.lerp(want, ease) + Vec3::Y * G * time.delta_secs();
@@ -574,8 +722,61 @@ mod tests {
     use super::*;
     use crate::player::motion::tests::world;
 
+    /// For what lies on the ground one bends till the arms reach it, for what stands on a table not at all.
+    #[test]
+    fn one_bends_as_far_as_the_arms_need() {
+        assert_eq!([bends(0.86), bends(1.3)], [0.0; 2], "on a table");
+        for cm in (10..=120).step_by(5) {
+            let high = cm as f32 / 100.0;
+            let shoulder = crate::player::EYE_HEIGHT - bends(high) - 0.25;
+            assert!((shoulder - high).max(0.0).hypot(0.45) < 0.75, "out of reach at {high} m");
+            assert!(crate::player::EYE_HEIGHT - bends(high) > 0.90 && bends(high) >= bends(high + 0.05));
+        }
+    }
+
     #[derive(Resource)]
     struct Clock(f32);
+
+    /// With a body round one's eyes, as in the game: on the table, before a barrel, and nowhere if it is too far.
+    #[test]
+    fn a_place_is_found_out_of_a_body_of_ones_own() {
+        use crate::player::motion::tests::block;
+        let table = block(Vec3::new(1.5, 0.73, 0.8), Vec3::new(0.0, 0.365, -1.2));
+        let barrel = block(Vec3::new(0.56, 0.83, 0.56), Vec3::new(5.35, 0.415, -1.2));
+        let mut app = world([table, barrel]);
+        let places = [(0.0, Vec3::new(0.0, 0.73, -1.05), Vec3::new(0.042, 0.075, 0.042)), (5.0, Vec3::new(5.35, 0.35, -0.92), Vec3::new(0.29, 0.165, 0.22)), (-8.0, Vec3::new(-8.0, 0.0, -6.0), Vec3::splat(0.1))];
+        let found = places.map(|(x, seen, half)| {
+            let me = app.world_mut().spawn((RigidBody::Kinematic, Collider::capsule(BODY_RADIUS, BODY_HEIGHT - 2.0 * BODY_RADIUS), Transform::from_xyz(x, BODY_HEIGHT * 0.5, 0.0))).id();
+            (0..3).for_each(|_| app.update());
+            let eye = Vec3::new(x, crate::player::EYE_HEIGHT, 0.0);
+            app.world_mut()
+                .run_system_once(move |space: SpatialQuery| {
+                    let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT);
+                    let find = |solid: &SpatialQueryFilter| finds_place(&space, solid, eye, Dir3::new(seen - eye).unwrap(), half, Quat::IDENTITY, &|to: Vec3| bends(to.y));
+                    // One's own body in the way: this is how everything came to be dropped.
+                    assert_eq!(find(&solid), None);
+                    find(&solid.clone().with_excluded_entities([me]))
+                })
+                .unwrap()
+        });
+        let glass = found[0].expect("no place on the table");
+        assert!((glass.y - 0.73 - 0.083).abs() < 0.01 && glass.z < -0.8, "{glass}");
+        let crate_ = found[1].expect("no place before the barrel");
+        assert!(crate_.y < 0.2 && crate_.z > -0.72, "{crate_}");
+        assert_eq!(found[2], None);
+    }
+
+    /// What one looks at comes first; then nearer, but not onto one's own feet.
+    #[test]
+    fn a_place_is_looked_for_towards_oneself() {
+        let (eye, seen) = (Vec3::new(10.0, 8.17, 12.4), Vec3::new(10.4, 6.55, 13.2));
+        let all: Vec<Vec3> = nearer(seen, eye, 0.29).collect();
+        assert_eq!(all[0], seen);
+        assert!(all.len() >= 4, "{all:?}");
+        assert!(all.iter().skip(1).all(|p| p.y == seen.y && p.with_y(0.0).distance(eye.with_y(0.0)) >= BODY_RADIUS + 0.28));
+        // Straight before one's feet there is only the one.
+        assert_eq!(nearer(Vec3::new(10.1, 6.55, 12.5), eye, 0.29).count(), 1);
+    }
 
     /// A crate on the floor that something keeps shaking, as the solver shook the one on the dock.
     fn shaken(by: f32) -> (App, Entity) {
@@ -830,6 +1031,33 @@ mod tests {
         }
         let up = before(Quat::from_euler(EulerRot::YXZ, 1.0, 1.4, 0.0)) * Vec3::NEG_Z;
         assert!(up.y < 0.5);
+    }
+
+    /// Looks at a crate on the ground and grabs it once; what is in the hands a second later, and whether one still climbs.
+    fn grabs(climbs_after: Option<usize>, by_hand: bool) -> (bool, bool) {
+        let (mut app, _) = shaken(0.0);
+        let eye = Transform::from_xyz(0.0, 1.5, 1.0).looking_at(Vec3::new(0.0, 0.1, 0.0), Vec3::Y);
+        app.init_resource::<Way>().init_resource::<Uses>().init_resource::<PlayerIntent>().add_message::<ToUi>();
+        app.insert_resource(if by_hand { Switches::with(&["hands_things"]) } else { Switches::default() }).add_systems(Update, reach_out);
+        app.world_mut().spawn((PlayerCamera::default(), eye));
+        let me = app.world_mut().spawn((MoveMode::Walk, Motion::standing_at(Vec3::new(0.0, 0.0, 1.0)), Moves::default())).id();
+        for i in 0..64 {
+            if climbs_after == Some(i) {
+                *app.world_mut().get_mut::<Moves>(me).unwrap() = Moves::on_a_ladder();
+            }
+            app.world_mut().resource_mut::<PlayerIntent>().grab = i == 10;
+            app.update();
+        }
+        (app.world().resource::<Hands>().0.is_some(), app.world().get::<Moves>(me).unwrap().climbing().is_some())
+    }
+
+    #[test]
+    fn nobody_on_a_ladder_takes_what_needs_both_arms() {
+        for by_hand in [true, false] {
+            assert_eq!(grabs(None, by_hand), (true, false), "on the ground one has it");
+            assert_eq!(grabs(Some(0), by_hand), (false, true), "on a ladder not");
+        }
+        assert_eq!(grabs(Some(14), true), (false, true), "nor if one gets on it while the hands are on their way");
     }
 
     #[test]
