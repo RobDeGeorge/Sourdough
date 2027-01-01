@@ -1,0 +1,153 @@
+{
+ "area": "twinmoon_cove",
+ "env": {
+  "MINDTIDE_OFFSCREEN": "1400x1400",
+  "MINDTIDE_ON": "person_maker,real_skins"
+ },
+ "views": [
+  {
+   "name": "bram-flat_cap",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "bram"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      241,
+      211,
+      189
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "short",
+     "color": [
+      138,
+      76,
+      44
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "flat_cap"
+     }
+    ]
+   }
+  },
+  {
+   "name": "bram-flat_cap-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "bram"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      241,
+      211,
+      189
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "short",
+     "color": [
+      138,
+      76,
+      44
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "flat_cap"
+     }
+    ]
+   }
+  },
+  {
+   "name": "finn-flat_cap-blue",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "finn"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "swept",
+     "beard": "none",
+     "color": [
+      152,
+      101,
+      56
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "flat_cap",
+      "dye": [
+       40,
+       56,
+       84
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "as": "people"
+}
