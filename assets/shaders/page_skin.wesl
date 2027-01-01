@@ -26,6 +26,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let rim = max(fwidth(it.material.base_color.a), 0.02);
     if hair && says.x > 0.5 { it.material.base_color.a = clamp((it.material.base_color.a - 0.45) / rim + 0.5, 0.0, 1.0); }
     if hair { it.material.base_color = alpha_discard(it.material.flags, it.material.alpha_cutoff, it.material.base_color); }
+    // Skin lets through where hair covers it (`skin` in skin.rs): no light gets there, or the scalp shines gray between the locks.
+    var bare = 1.0;
+    if !hair && says.y < 0.5 {
+        bare = clamp(it.material.base_color.a, 0.0, 1.0);
+        it.material.base_color = vec4<f32>(it.material.base_color.rgb * mix(0.55, 1.0, bare), 1.0);
+    }
     var out: FragmentOutput;
     let smooth_n = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
     let flesh = skin_here(in.world_position.xyz, smooth_n, made);
@@ -83,7 +89,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             continue;
         }
         var by = flesh;
-        by.strong *= gleam;
+        by.strong *= gleam * bare;
         sum += skin_by((*lamp).color_inverse_square_range.rgb * gives, open, by, body, it.N, smooth_n, l, it.V);
     }
     sum += lights.ambient_color.rgb * body * it.diffuse_occlusion * select(1.0, 0.6, eye);
