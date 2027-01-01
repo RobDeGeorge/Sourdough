@@ -4,11 +4,16 @@
 //! 29 December 2026). So once the door is open the threads that make the pictures stay on one half; while the world is loading
 //! they have it all. The sound's own threads go where they like. A processor in one piece, or with fast and slow cores, is left
 //! alone. Switch `one_half`, `cores` in the console.
+//!
+//! And where the systems are small and hardly two of them can ever run beside each other, in the steps of movement above all,
+//! handing each to another thread costs more than it brings: those run one after the other on the first thread. It gave 0.5 to
+//! 0.7 ms a picture (1 January 2027). `Update` and `PostUpdate` stay spread out, with `Update` it gave nothing. Switch `in_a_row`.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
+use bevy::ecs::schedule::{InternedScheduleLabel, MultiThreadedExecutor, ScheduleLabel, SingleThreadedExecutor};
 use bevy::prelude::*;
 
 use crate::state::AppState;
@@ -26,7 +31,29 @@ pub struct CoresPlugin;
 
 impl Plugin for CoresPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Last, keep_together);
+        app.add_systems(First, in_a_row.run_if(resource_exists_and_changed::<Switches>)).add_systems(Last, keep_together);
+    }
+}
+
+/// The parts of a picture whose systems go one after the other.
+fn small_parts() -> [InternedScheduleLabel; 8] {
+    [PreUpdate.intern(), FixedFirst.intern(), FixedPreUpdate.intern(), FixedUpdate.intern(), FixedPostUpdate.intern(), FixedLast.intern(), SpawnScene.intern(), Last.intern()]
+}
+
+/// What has to come before what stays as it was; only who runs it changes. It sits in `First`, when none of these parts is at work.
+fn in_a_row(switches: Res<Switches>, mut parts: ResMut<Schedules>, mut were: Local<bool>) {
+    let row = switches.on("in_a_row");
+    if row == std::mem::replace(&mut *were, row) {
+        return;
+    }
+    for label in small_parts() {
+        // One in which nobody has anything to do is not there.
+        let Some(part) = parts.get_mut(label) else { continue };
+        if row {
+            part.set_executor(SingleThreadedExecutor::new());
+        } else {
+            part.set_executor(MultiThreadedExecutor::new());
+        }
     }
 }
 
@@ -141,6 +168,37 @@ mod tests {
             }
         }
         root
+    }
+
+    #[derive(Resource, Default)]
+    struct Ran(std::sync::Mutex<Vec<(usize, std::thread::ThreadId)>>);
+
+    #[derive(Component)]
+    struct Mark;
+
+    /// Turned on, off and on again while it runs: every system once a step, in the order asked for, what one spawns is there for the
+    /// next, and in a row means on the first thread.
+    #[test]
+    fn small_parts_run_in_a_row_and_lose_nothing() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin, CoresPlugin)).insert_state(AppState::Building).insert_resource(Switches::with(&[])).init_resource::<Ran>();
+        let note = |n: usize| move |ran: Res<Ran>| ran.0.lock().unwrap().push((n, std::thread::current().id()));
+        app.add_systems(PreUpdate, (note(0), |mut commands: Commands| drop(commands.spawn(Mark)), |all: Query<&Mark>, ran: Res<Ran>| ran.0.lock().unwrap().push((100 + all.iter().len(), std::thread::current().id())), note(1)).chain());
+        for n in 2..20 {
+            app.add_systems(PreUpdate, note(n));
+        }
+        let first = std::thread::current().id();
+        for (turn, on) in [false, true, true, false, true].into_iter().enumerate() {
+            app.insert_resource(Switches::with(if on { &["in_a_row"] } else { &[] }));
+            app.update();
+            let ran = std::mem::take(&mut *app.world().resource::<Ran>().0.lock().unwrap());
+            let mut all: Vec<usize> = ran.iter().map(|r| r.0).collect();
+            let place = |n: usize| all.iter().position(|a| *a == n).unwrap();
+            assert!(place(0) < place(101 + turn) && place(101 + turn) < place(1), "turn {turn}: {all:?}");
+            all.sort();
+            assert_eq!(all, (0..20).chain([101 + turn]).collect::<Vec<_>>());
+            assert!(!on || ran.iter().all(|r| r.1 == first), "turn {turn}: not all on the first thread");
+        }
     }
 
     #[test]
