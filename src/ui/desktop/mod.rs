@@ -39,6 +39,7 @@ mod skin;
 mod sky;
 mod someone;
 mod studio;
+mod crew;
 mod talk;
 mod terminal;
 mod typing;
@@ -135,7 +136,7 @@ impl Plugin for DesktopUiPlugin {
         app.init_resource::<Panel>()
             .init_resource::<Soon>()
             .add_plugins((look::LookPlugin, keep::KeepPlugin, net::NetPlugin, here::HerePlugin, typing::TypingPlugin))
-            .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, (place::PlacePlugin, rate::RatePlugin, waves::WavesPlugin), studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, talk::TalkPlugin, movement::MovementPagePlugin, version::VersionPlugin, curtain::CurtainPlugin))
+            .add_plugins((finer::FinerPlugin, pace::PacePlugin, hud::HudPlugin, (place::PlacePlugin, rate::RatePlugin, waves::WavesPlugin), studio::StudioPlugin, person::PersonPlugin, chart::ChartPlugin, menu::MenuPlugin, notes::NotesPlugin, terminal::TerminalPlugin, (talk::TalkPlugin, crew::CrewPlugin), movement::MovementPagePlugin, version::VersionPlugin, curtain::CurtainPlugin))
             .add_plugins((build::BuildPlugin, dev::DevPlugin, bag::BagPlugin, faint::FaintPlugin))
             .add_plugins((figure::FigurePlugin, flesh::FleshPlugin, maker::MakerPlugin, whole::WholePlugin))
             .add_observer(draw_here)
