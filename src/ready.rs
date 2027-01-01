@@ -42,6 +42,10 @@ pub struct Trial;
 /// Below all ground and all water, and drawn all the same.
 const DEEP: f32 = -300.0;
 const TINY: f32 = 0.001;
+/// Finished texts go that were not used for so long, and the oldest beyond so many: a start needs some 300, each step of the
+/// graphics page some others.
+const UNUSED: std::time::Duration = std::time::Duration::from_secs(45 * 24 * 3600);
+const TEXTS: usize = 2000;
 /// So many late ones are named in one run. More would only fill the log.
 const NAMED: usize = 60;
 
@@ -118,6 +122,10 @@ impl Plugin for ReadyPlugin {
         // Where nobody waits before a loader there is nothing to make ready for: a walk, a measurement.
         app.insert_resource(Unseen(crate::ui::loads())).insert_resource(shapes.clone()).init_resource::<Untried>();
         try_all_of::<StandardMaterial>(app);
+        // What the last start put together need not be put together again (vendor/wesl/MINDTIDE.md). Tests and photos make their own.
+        if crate::ui::loads() && !cfg!(test) && app.world().get_resource::<Switches>().is_some_and(|switches| switches.on("kept_texts")) {
+            wesl::keep_texts(crate::ui::cache_folder().map(|folder| folder.join("shaders")));
+        }
         app.add_systems(OnEnter(AppState::Building), |mut unseen: ResMut<Unseen>| unseen.0 = crate::ui::loads())
             .add_systems(Last, clear_away.run_if(resource_changed::<Unseen>));
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
@@ -133,6 +141,8 @@ fn clear_away(mut commands: Commands, unseen: Res<Unseen>, mut untried: ResMut<U
             info!("start: {many} things never came to be tried out: {paint}");
         }
         trials.iter().for_each(|trial| commands.entity(trial).despawn());
+        // Nobody waits for that: texts of a game that is long gone, or of settings tried once.
+        std::thread::spawn(|| wesl::tidy(UNUSED, TEXTS));
         if let Ok(mut shapes) = shapes.0.lock() {
             if !trials.is_empty() {
                 info!("start: {} kinds of thing were tried out unseen", trials.iter().count());
