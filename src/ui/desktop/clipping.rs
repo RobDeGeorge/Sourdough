@@ -304,6 +304,8 @@ struct Found {
     points: usize,
     of: usize,
     whose: String,
+    /// On whom it is deepest: not always the same.
+    deepest: String,
     at: &'static str,
     /// The deepest point, as whoever wears it stands upright.
     spot: Vec3,
@@ -342,6 +344,7 @@ fn counted(kit: &Kit, wardrobe: &[Mesh], who: &Person) -> BTreeMap<(String, &'st
             points: out.len(),
             of,
             whose: who.name.clone(),
+            deepest: String::new(),
             spot: out.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(Vec3::ZERO, |(i, _)| inner.points[*i]),
             at: out.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or("", |(i, _)| crate::world::gait::BONES[inner.bone(*i)]),
         };
@@ -456,6 +459,10 @@ fn nothing_new_comes_through_the_clothes() {
             all.push(who);
         }
     }
+    // Only some of them, to try something out: CLIPPING_ON=athletic,lean
+    if let Ok(on) = std::env::var("CLIPPING_ON") {
+        all.retain(|who| on.split(',').any(|w| who.name.to_lowercase().contains(w)));
+    }
     let next = std::sync::atomic::AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).min(8);
     let begun = std::time::Instant::now();
@@ -475,11 +482,11 @@ fn nothing_new_comes_through_the_clothes() {
     let mut worst: BTreeMap<(String, &str), Found> = BTreeMap::new();
     for (key, one) in found.into_iter().flatten() {
         let was = worst.entry(key).or_default();
-        let deep = was.deep.max(one.deep);
+        let (deep, deepest) = if one.deep > was.deep { (one.deep, format!("{} {:.2}", one.whose, one.spot.y)) } else { (was.deep, was.deepest.clone()) };
         if one.area > was.area || was.of == 0 {
             *was = one;
         }
-        was.deep = deep;
+        (was.deep, was.deepest) = (deep, deepest);
     }
     let mut rows: Vec<_> = worst.iter().collect();
     rows.sort_by(|a, b| b.1.area.total_cmp(&a.1.area));
@@ -498,11 +505,13 @@ fn nothing_new_comes_through_the_clothes() {
         .iter()
         .filter(|(k, v)| known.get(*k).is_none_or(|was| v[0] > was[0] * 1.05 + GIVES[0] || v[0] > GIVES[0] && v[1] > was[1] * 1.05 + GIVES[1]))
         .map(|(k, v)| {
-            let on = worst.iter().find(|((what, way), _)| *k == format!("{what} | {way}")).map_or(default(), |(_, f)| format!("{}, {} points, deepest at the {} {:.2}", f.whose, f.points, f.at, f.spot));
-            format!("{k}: {:.1} cm2 and {:.1} mm, was {:?}; on {on}", v[0], v[1], known.get(k))
+            let on = worst.iter().find(|((what, way), _)| *k == format!("{what} | {way}")).map_or(default(), |(_, f)| format!("{}, deepest {}", f.whose, f.deepest));
+            // Short, for all of them have to fit on one line: GitHub shows only the beginning.
+            let short = ["Bottom_", "Top_", "_Under", "through "].iter().fold(k.clone(), |k, cut| k.replace(cut, ""));
+            format!("{short} {:.1}/{:.1} was {:?} {on}", v[0], v[1], known.get(k).copied().unwrap_or_default())
         })
         .collect();
-    assert!(worse.is_empty(), "more comes through the clothes than before:\n{}\n\n{table}\nJSON {}", worse.iter().take(40).cloned().collect::<Vec<_>>().join("; "), serde_json::to_string(&now).unwrap());
+    assert!(worse.is_empty(), "more comes through the clothes than before, {} rows: {}\n\n{table}\nJSON {}", worse.len(), worse.iter().take(40).cloned().collect::<Vec<_>>().join("; "), serde_json::to_string(&now).unwrap());
 }
 
 /// A neck that lies 6 mm inside every collar stays in it, however one bends: with a stiff neck the collar stood open behind.

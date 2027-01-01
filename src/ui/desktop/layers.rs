@@ -168,9 +168,10 @@ fn from_cover(layer: &Layer, one: &[usize], covered: &[bool]) -> (Vec<f32>, Vec<
 
 /// Has everything that is covered go with what covers it, and what one sees beside a hem go with that hem, less and less. Hands
 /// back how much deeper each point of a covered piece should lie: where it was made touching what is over it, or outside of it. And
-/// how much of that the arms heed: a shirt that gives way at the edge of its waistcoat makes nobody thinner for them.
-pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<[f32; 2]>> {
-    let mut deeper: HashMap<&'static str, Vec<[f32; 2]>> = HashMap::new();
+/// how much of that the arms heed: a shirt that gives way at the edge of its waistcoat makes nobody thinner for them. The third is how
+/// well trousers are covered there, 0 to 1: on whoever wears their clothes close they may lie deeper still, and nobody sees it.
+pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<[f32; 3]>> {
+    let mut deeper: HashMap<&'static str, Vec<[f32; 3]>> = HashMap::new();
     for (inner, outer) in UNDER {
         let Some(at) = all.iter().position(|l| l.name == inner) else { continue };
         let (index, weight) = {
@@ -184,7 +185,7 @@ pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<[f32; 2]>> {
             let covered: Vec<bool> = one.iter().map(|i| hits[*i].is_some()).collect();
             let hidden = from_hem(layer, &one, &covered, SINKS[1]);
             let (seen, beside) = from_cover(layer, &one, &covered);
-            let deep = deeper.entry(inner).or_insert_with(|| vec![[0.0; 2]; one.len()]);
+            let deep = deeper.entry(inner).or_insert_with(|| vec![[0.0; 3]; one.len()]);
             let (mut index, mut weight) = (layer.index.clone(), layer.weight.clone());
             // Trousers were made wider than the hem that hangs over them, and stood out through it even on whoever only stands; a shirt
             // stood out at the edges of its waistcoat. They give way further, and nearer to the edge.
@@ -201,7 +202,8 @@ pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<[f32; 2]>> {
                     let by = |sinks: [f32; 2], most: f32| (LIES - gap).clamp(0.0, most) * smooth(sinks[0], sinks[1], hidden[i]);
                     let gives = by(sinks, most_deep);
                     let heeded = if inner == "Top_Shirt_Under" { by(SINKS, 0.012) } else { gives };
-                    deep[i] = [deep[i][0].max(gives), deep[i][1].max(heeded)];
+                    let covers = if sinks == WAIST { smooth(sinks[0], sinks[1], hidden[i]) } else { 0.0 };
+                    deep[i] = [deep[i][0].max(gives), deep[i][1].max(heeded), deep[i][2].max(covers)];
                 }
                 let mut pull = over.pull(hit).map(|w| w * t);
                 for k in 0..4 {
@@ -285,7 +287,7 @@ mod tests {
         assert_eq!((pull(14, 2), pull(20, 7)), (1.0, 1.0), "it goes with the jersey");
         assert!((0..70).all(|i| all[0].index[i] == was[i] && all[0].weight[i][0] == 1.0), "what one sees is as it was");
         // It lies 6 mm under the jersey already.
-        assert!(deeper["Bottom_Work_Under"].iter().all(|d| *d == [0.0; 2]));
+        assert!(deeper["Bottom_Work_Under"].iter().all(|d| d[..2] == [0.0; 2]));
         assert!(all[0].weight.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-4));
     }
 

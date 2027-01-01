@@ -724,7 +724,9 @@ impl Around<'_, '_> {
             }
             Press::New if draft.folk.all.len() < MOST => {
                 draft.mark();
-                draft.folk.all.push(Person::anybody(self.dice()));
+                let mut new = Person::anybody(self.dice());
+                new.built("Athletic");
+                draft.folk.all.push(new);
                 draft.folk.who = draft.folk.all.len() - 1;
             }
             Press::Remove if draft.folk.all.len() > 1 => {
