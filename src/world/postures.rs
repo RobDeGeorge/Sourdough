@@ -483,9 +483,9 @@ pub fn gets_up(edge: Vec3, into: Vec3, done: f32, left: bool, eye: Vec3, rest: &
         plan.palms[limb] = (into, Vec3::NEG_Y, 1.0 - off);
         let (y, z, knee, sole);
         if leads {
-            let (up, over) = (smooth(0.05, 0.62, done), smooth(0.60, 0.78, done));
+            let (up, over) = (smooth(0.05, 0.62, done), smooth(0.65, 0.81, done));
             let drawn = hip.y - 0.72 * (1.0 - up) - 0.22 * up;
-            y = drawn + (high - drawn) * smooth(0.58, 0.76, done) + 0.05 * (std::f32::consts::PI * smooth(0.56, 0.80, done)).sin();
+            y = drawn + (high - drawn) * smooth(0.58, 0.75, done) + 0.05 * (std::f32::consts::PI * smooth(0.56, 0.80, done)).sin();
             let near = ((hip.z + 0.05) * (1.0 - up) + (hip.z - 0.22).max(0.12) * up).max(0.12);
             z = near + (-0.16 - near) * over;
             knee = Vec3::new(s * (0.55 + 0.5 * up), 0.2 + 0.8 * up, -0.8);
