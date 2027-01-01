@@ -40,6 +40,7 @@ const FADES: f32 = 0.05;
 const LIES: f32 = 0.005;
 const SINKS: [f32; 2] = [0.002, 0.018];
 const WAIST: [f32; 2] = [0.001, 0.008];
+const VEST: [f32; 2] = [0.0, 0.005];
 const BOX: f32 = 0.03;
 /// What is covered is left out from so far behind the hem on, measured along the cloth.
 const GONE: f32 = 0.045;
@@ -184,9 +185,13 @@ pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<f32>> {
             let (seen, beside) = from_cover(layer, &one, &covered);
             let deep = deeper.entry(inner).or_insert_with(|| vec![0.0; one.len()]);
             let (mut index, mut weight) = (layer.index.clone(), layer.weight.clone());
-            // Trousers were made wider than the hem that hangs over them, and stood out through it even on whoever only stands: they
-            // give way further, and nearer to the hem.
-            let (sinks, most_deep) = if inner.starts_with("Bottom") && outer == TOPS { (WAIST, 0.020) } else { (SINKS, 0.012) };
+            // Trousers were made wider than the hem that hangs over them, and stood out through it even on whoever only stands; a shirt
+            // stood out at the edges of its waistcoat. They give way further, and nearer to the edge.
+            let (sinks, most_deep) = match inner {
+                "Top_Shirt_Under" => (VEST, 0.020),
+                _ if inner.starts_with("Bottom") && outer == TOPS => (WAIST, 0.020),
+                _ => (SINKS, 0.012),
+            };
             for i in 0..one.len() {
                 // Whose pull it takes, and how much of it.
                 let (from, t) = if covered[i] { (one[i], 1.0) } else { (beside[i], 1.0 - smooth(0.0, if collar(layer, i) { 0.004 } else { FADES }, seen[i])) };
