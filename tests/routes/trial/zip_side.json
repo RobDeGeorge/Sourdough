@@ -1,0 +1,63 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -63.6,
+    15.1,
+    86.1
+   ],
+   "to": [
+    -63.6,
+    86.1
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "off the ledge at the cable, along it and on over the ground",
+   "from": [
+    -63.5,
+    15.1,
+    86.1
+   ],
+   "to": [
+    -93.5,
+    79.7
+   ],
+   "expect": "reach",
+   "height": 12.2,
+   "through": [
+    [
+     -76.4,
+     83.13
+    ],
+    [
+     -88.0,
+     80.8
+    ]
+   ],
+   "sprint": [
+    [
+     "jump",
+     [
+      -64.3,
+      85.94
+     ]
+    ]
+   ],
+   "outside": [
+    9.0,
+    60,
+    1.0,
+    0.2
+   ]
+  }
+ ]
+}

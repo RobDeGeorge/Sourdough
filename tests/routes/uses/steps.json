@@ -1,0 +1,60 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    8.143,
+    6.0,
+    15.806
+   ],
+   "to": [
+    8.143,
+    15.806
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "up the steps from the path to the porch",
+   "from": [
+    8.143,
+    6.0,
+    15.806
+   ],
+   "through": [
+    [
+     8.917,
+     14.638
+    ],
+    [
+     9.326,
+     14.068
+    ]
+   ],
+   "to": [
+    9.848,
+    13.215
+   ],
+   "expect": "reach",
+   "height": 6.55,
+   "look": [
+    12.886,
+    7.8,
+    13.904
+   ],
+   "linger": 1.0,
+   "outside": [
+    2.8,
+    90,
+    10,
+    0.0667
+   ]
+  }
+ ]
+}
