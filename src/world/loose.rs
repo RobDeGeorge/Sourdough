@@ -175,6 +175,11 @@ fn way_round(now: Vec3, to: Vec3) -> Quat {
 }
 
 impl Loose {
+    /// Whether it takes both arms to carry it.
+    pub fn fills_both_arms(&self, grasp: Grasp) -> bool {
+        Holding::of(self.half, grasp.hangs) == Holding::Both
+    }
+
     /// Where the wrists are of whoever holds it, seen from outside.
     pub fn wrists(&self, at: &Transform, grasp: Grasp, look: Quat) -> [Option<Vec3>; 2] {
         let middle = at.translation + at.rotation * (self.centre + grasp.at);

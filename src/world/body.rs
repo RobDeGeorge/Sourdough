@@ -475,6 +475,7 @@ fn stand(
     let hands = [0, 1].map(|side| match mode {
         MoveMode::Row if grips.0[side].is_some() => CLOSED,
         MoveMode::Ride => CLOSED,
+        MoveMode::Walk if moves.climbing().is_some() && switches.on("moves_body") && wrists.0[side].is_none() => CLOSED,
         _ if wrists.1[side] || used[side].is_some_and(|u| u.1 > 0.5) => CLOSED,
         _ if gloved && side == 0 => GLOVED,
         _ => OPEN,
@@ -585,6 +586,18 @@ fn stand(
             let wall = Dir3::new(into).is_ok_and(|to| space.cast_ray(eye - Vec3::Y * 1.2, to, 0.7, true, &not).is_some());
             let eye = eye + Vec3::Y * 0.10;
             (11, eye, Some(postures::hangs(edge, into, along + step, (fast.abs() / 0.4).min(1.0), fast, wall, eye, high)))
+        }
+        _ if let Some((on, out)) = moves.climbing().filter(|_| body_moves) => {
+            let frame = Transform::from_translation(on.foot).with_rotation(Quat::from_rotation_y(out.z.atan2(-out.x)));
+            let top = frame.rotation.inverse() * (on.top - on.foot);
+            let ladder = Ladder { foot: Vec3::ZERO, knee: top * 0.5, top, rung: on.rung };
+            if on.rope() {
+                (13, eye, Some(postures::on_rope(frame, &ladder, eye, high)))
+            } else {
+                let under = space.cast_ray(eye - Vec3::Y * 0.3, Dir3::NEG_Y, 2.5, true, &not).filter(|h| h.distance > 0.0);
+                let stood = under.map_or(0.0, |h| postures::stood(eye.y, eye.y - 0.3 - h.distance));
+                (7, eye, Some(postures::climbs(frame, &ladder, eye, high, stood, &sand)))
+            }
         }
         _ if own.roofed.is_some() => {
             own.crawl += dt * motion.vel.xz().dot((Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z).xz()) / postures::CRAWLS;

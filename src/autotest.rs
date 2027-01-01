@@ -70,7 +70,8 @@ struct Leg {
     /// Before that, pick up what we are looking at.
     #[serde(default)]
     grab: bool,
-    /// Sprint there, and press these as each point is passed: `["jump", [x, z]]` or `["crouch", [x, z]]`.
+    /// Sprint there, and press these as each point is passed: `["jump", [x, z]]` or `["crouch", [x, z]]`; `["jump:14.3", ...]` waits
+    /// until the feet are so high: off a rope.
     #[serde(default)]
     sprint: Option<Vec<(String, [f32; 2])>>,
     /// On the way there, so many walls must have been run along.
@@ -1312,9 +1313,10 @@ fn drive(
         intent.sprint = leg.sprint.is_some();
         if let Some((key, at)) = leg.sprint.as_ref().and_then(|keys| keys.get(run.keyed))
             && Vec2::from(*at).distance(from.xz()) < 0.4
+            && key.split_once(':').is_none_or(|(_, high)| high.parse().is_ok_and(|high: f32| motion.feet().y >= high))
         {
             println!("      {key} at {:.1?}, feet at {:.2}, {:.1} m/s", from.xz(), motion.feet().y, motion.vel.with_y(0.0).length());
-            (intent.jump, intent.crouch) = (key == "jump", key == "crouch");
+            (intent.jump, intent.crouch) = (key.starts_with("jump"), key == "crouch");
             run.keyed += 1;
         }
         return;
