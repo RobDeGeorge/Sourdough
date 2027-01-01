@@ -51,8 +51,6 @@ const fn style(id: &'static str, says: &'static str) -> Style {
 
 pub const CUTS: [Style; 7] = [style("shaved", "Shaved"), style("crop", "Crop"), style("swept", "Swept"), style("curls", "Curls"), style("tied", "Tied"), style("long", "Long"), style("cap", "Cap")];
 pub const BEARDS: [Style; 4] = [style("none", "None"), style("stubble", "Stubble"), style("short", "Short"), style("full", "Full")];
-/// What the new page offers: the full one waits until it no longer looks stuck on, and is drawn as a short one there.
-pub const BEARDS_NOW: &[Style] = BEARDS.split_at(3).0;
 pub const TOPS: [Style; 4] = [style("gansey", "Sweater"), style("oilskin", "Raincoat"), style("shirt", "Shirt"), style("waistcoat", "Vest")];
 
 /// A head as it was modelled (blender/people), with the colours it was painted in: linear.
@@ -67,11 +65,21 @@ pub struct Head {
     pub top: &'static str,
 }
 
-pub const HEADS: [Head; 3] = [
+/// Whom one can begin from. The first `OLDER` are in the game of before too, with files of hair and hats of their own.
+pub const HEADS: [Head; 11] = [
     Head { id: "mara", tone: [0.5, 0.298, 0.205], skin: 1, hair: 2, cut: "long", beard: "none", top: "gansey" },
     Head { id: "fisher", tone: [0.47, 0.255, 0.17], skin: 1, hair: 5, cut: "swept", beard: "full", top: "oilskin" },
     Head { id: "sailor", tone: [0.155, 0.074, 0.043], skin: 4, hair: 0, cut: "curls", beard: "short", top: "waistcoat" },
+    Head { id: "june", tone: [0.26941, 0.09299, 0.04676], skin: 3, hair: 0, cut: "tied", beard: "none", top: "shirt" },
+    Head { id: "edda", tone: [0.38448, 0.20358, 0.12733], skin: 1, hair: 5, cut: "swept", beard: "none", top: "gansey" },
+    Head { id: "ruth", tone: [0.06093, 0.03431, 0.02821], skin: 5, hair: 0, cut: "curls", beard: "none", top: "oilskin" },
+    Head { id: "bram", tone: [0.41047, 0.24095, 0.17729], skin: 0, hair: 6, cut: "crop", beard: "short", top: "gansey" },
+    Head { id: "silas", tone: [0.12194, 0.05416, 0.03917], skin: 4, hair: 5, cut: "crop", beard: "stubble", top: "waistcoat" },
+    Head { id: "ines", tone: [0.44679, 0.26114, 0.19926], skin: 0, hair: 1, cut: "long", beard: "none", top: "shirt" },
+    Head { id: "finn", tone: [0.35973, 0.17978, 0.11354], skin: 1, hair: 3, cut: "swept", beard: "none", top: "shirt" },
+    Head { id: "otis", tone: [0.36879, 0.18649, 0.11931], skin: 1, hair: 2, cut: "shaved", beard: "short", top: "oilskin" },
 ];
+pub const OLDER: usize = 3;
 
 /// Somebody for whoever has no name in mind.
 const NAMES: [&str; 20] = ["Rowan", "Wren", "Marlow", "Perrin", "Skye", "Robin", "Quill", "Juno", "Tamsin", "Edda", "Corin", "Finch", "Sable", "Isla", "Bram", "Nerys", "Linden", "Osk", "Thea", "Jory"];
@@ -102,7 +110,7 @@ impl Someone {
             ((z ^ (z >> 31)) % sides as u64) as usize
         };
         let before = self.name.clone();
-        self.head = HEADS[throw(HEADS.len())].id.into();
+        self.head = HEADS[throw(OLDER)].id.into();
         (self.skin, self.hair) = (throw(SKINS.len()), throw(HAIRS.len()));
         self.cut = CUTS[throw(CUTS.len())].id.into();
         self.beard = BEARDS[throw(BEARDS.len())].id.into();
@@ -163,6 +171,6 @@ mod tests {
             assert_eq!(who.clone().within(), who);
             heads.insert(who.head.clone());
         }
-        assert_eq!(heads.len(), HEADS.len());
+        assert_eq!(heads.len(), OLDER);
     }
 }
