@@ -185,7 +185,7 @@ pub mod course;
 mod course_lap;
 mod course_time;
 mod crystal;
-mod hop;
+pub(crate) mod hop;
 pub mod worn_lamp;
 
 pub use faces::FEELINGS;
