@@ -162,8 +162,9 @@ fn wake(
         *swim = Swim::No;
         moves.stop();
         (player.previous, player.soon) = (motion.pos, None);
-        *health = Health { away: health.away, ..default() };
-        health.spared = true;
+        let away = health.away;
+        *health = Health::default();
+        (health.spared, health.away) = (true, away);
     }
 }
 
