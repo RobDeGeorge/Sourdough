@@ -1,0 +1,36 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "slide-side",
+   "route": "tests/routes/uses/slide-side.json"
+  },
+  {
+   "name": "pulls-side",
+   "route": "tests/routes/uses/pulls-side.json"
+  },
+  {
+   "name": "up-side",
+   "route": "tests/routes/uses/up-side.json"
+  },
+  {
+   "name": "stair-behind",
+   "route": "tests/routes/uses/stair-behind.json"
+  },
+  {
+   "name": "stair-ahead",
+   "route": "tests/routes/uses/stair-ahead.json"
+  },
+  {
+   "name": "skimmer-armed-own",
+   "route": "tests/routes/uses/skimmer-armed-own.json"
+  }
+ ],
+ "as": "routes"
+}
