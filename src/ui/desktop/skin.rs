@@ -273,8 +273,9 @@ pub fn strands(from: &Image) -> Option<Image> {
         let level = &mut data[start..start + wide * high * 4];
         for (part, (whole, by)) in whole.iter().zip(&mut times).enumerate() {
             let at = within(part, wide, high);
-            // Too few dots left to count: as much as the size before.
-            if at.len() >= 32 {
+            // Too few dots left to count: as much as the size before. Down to four it is counted: curls were a thin gray there, all of it
+            // under the limit, and from 3 m on nothing was left of them but the painted scalp.
+            if at.len() >= 4 {
                 *by = (0..80).map(|i| 1.0 + i as f32 * 0.1).find(|by| covered(level, &at, *by) >= *whole).unwrap_or(9.0);
             }
             at.iter().for_each(|i| level[*i] = (level[*i] as f32 * *by).min(255.0) as u8);
@@ -362,8 +363,10 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     // Under white hair the scalp is as light as the skin: in the dark it would edge the hairline in gray.
     let fair = smooth(0.12, 0.45, wish.hair.element_sum() / 3.0);
     let dark = smooth(0.18, 0.08, tone.element_sum() / 3.0);
+    // Black hair is black over the eyes too: on pale skin, half of it seen between the hairs, such brows were light brown.
+    let deep = if real.is_some() { smooth(0.09, 0.015, wish.hair.element_sum() / 3.0) } else { 0.0 };
     // Between the hairs of a brow the skin is seen: gray ones would else be blue on it.
-    let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30 + 0.28 * smooth(0.10, 0.35, wish.hair.element_sum() / 3.0)), (wish.hair * 0.90).lerp(tone * 0.5, 0.20));
+    let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30 - 0.22 * deep + 0.28 * smooth(0.10, 0.35, wish.hair.element_sum() / 3.0)), (wish.hair * 0.90).lerp(tone * 0.5, 0.20));
     // Under hair in locks of its own nothing of the skin is left, or it shines red between them; and light makes skin redder yet.
     let covered = wish.scalp < 1.0;
     let root = if covered { (wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.20) * 0.90 * wish.scalp).lerp(tone * 0.55, (0.30 + 0.45 * dark) * fair) } else { root };
@@ -372,7 +375,14 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     // Hairs lighter than the skin they stand in do not shade it: between them it is seen, and each is seen on it.
     let pale_hair = smooth(0.02, 0.25, (wish.hair.element_sum() - tone.element_sum()) / 3.0);
     // How much of the scalp is seen dark at a place: nowhere does it end sharply.
-    let ground = |i: usize| edge.as_ref().map_or(0.0, |edge| smooth(0.40, 0.97, Between::new(i, size, from.size).of(edge)[0]));
+    // Before the ears most slowly: there fewer and fewer hairs grow, and a dark shape with a corner would be left between them.
+    let ground = |i: usize| {
+        edge.as_ref().map_or(0.0, |edge| {
+            let low = smooth(0.24, 0.36, (i as u32 / size.x) as f32 / size.y as f32);
+            let here = Between::new(i, size, from.size).of(edge)[0];
+            smooth(0.40 + 0.14 * low, 0.97 + 0.03 * low, here)
+        })
+    };
     // Hair that has just been cut shows its skin between.
     let shadow = (tone * 0.30 + wish.hair * 0.50).lerp(tone * 0.10 + wish.hair * 0.85, smooth(0.6, 1.0, stubble));
     let to = |v: f32| v / 255.0;
@@ -421,7 +431,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         let haze = if wish.clipped { q * 0.50 + wish.hair * 0.22 } else { q * 0.55 + wish.hair * 0.25 };
         q = q.lerp(if shaved.is_some() { haze } else { root }, if let Some(soft) = &shaved { smooth(0.25, 1.0, Between::new(i, size, from.size).of(soft)[0]) * if wish.clipped { 0.80 } else { 0.45 } } else if covered { under } else { c[1] * 0.92 });
         // On a head made anew the hairs themselves come after, over this.
-        q = q.lerp(brow, c[0] * if real.is_some() { 0.70 - 0.45 * pale_hair * dark } else { 1.0 });
+        q = q.lerp(brow, c[0] * if real.is_some() { 0.70 + 0.12 * deep - 0.45 * pale_hair * dark } else { 1.0 });
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);
         let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
@@ -430,7 +440,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], (bare * 255.0 + 0.5) as u8]);
     });
     if real.is_some() {
-        brow_hairs(&mut out, size, c, from.size, (brow * 0.75).to_array().map(|v| byte(Color::linear_rgb(v, 0.0, 0.0).to_srgba().red) as f32));
+        brow_hairs(&mut out, size, c, from.size, deep, (brow * 0.75).to_array().map(|v| byte(Color::linear_rgb(v, 0.0, 0.0).to_srgba().red) as f32));
     }
     if real.is_some() && stubble * pale_hair > 0.02 {
         let hair = (wish.hair * 0.80).to_array().map(|v| byte(Color::linear_rgb(v, 0.0, 0.0).to_srgba().red) as f32);
@@ -664,7 +674,7 @@ fn pale_stubble(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, muc
 }
 
 /// The hairs of the brows one by one over their painted ground: by the nose they stand up, and lie down more and more toward the temple.
-fn brow_hairs(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, hair: [f32; 3]) {
+fn brow_hairs(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, deep: f32, hair: [f32; 3]) {
     let (w, h) = (size.x as f32, size.y as f32);
     let mut seed = 0x2545_F491_u32;
     let mut any = || {
@@ -683,7 +693,7 @@ fn brow_hairs(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, hair:
         let (side, out_there) = ((root.x / w - 0.5).abs(), (root.x - w * 0.5).signum());
         let up = (1.25 - 1.10 * smooth(0.035, 0.085, side) + turn * 0.45).clamp(0.0, 1.5);
         let way = Vec2::new(out_there * up.cos(), -up.sin());
-        one_hair(out, size, root, way * w * 0.0018 * (2.2 + 1.8 * long), 0.35 + 0.45 * strong, hair);
+        one_hair(out, size, root, way * w * 0.0018 * (2.2 + 1.8 * long), 0.35 + 0.45 * strong + 0.18 * deep, hair);
     }
 }
 
@@ -775,6 +785,25 @@ mod tests {
         }
     }
 
+    /// Black hair over pale skin has black brows, not light brown ones; fair hair has them as before.
+    #[test]
+    fn brows_are_as_dark_as_the_hair() {
+        let tone = Vec3::new(0.67, 0.40, 0.25);
+        let flat = |q: [u8; 4], dots: usize| q.repeat(dots);
+        let real = || Real { size: UVec2::new(8, 4), skin: flat([200, 160, 140, 255], 32), stubble: flat([255; 4], 32), height: vec![128; 32], young: flat([200, 160, 140, 255], 8), small: UVec2::new(4, 2) };
+        let plain = |q| flat(q, 32);
+        // All of it brow, or none.
+        let from = |brow: u8| Layers { size: UVec2::new(8, 4), fine: UVec2::new(8, 4), eye: UVec2::ONE, skin: [plain([127, 127, 127, 0]), plain([0; 4]), plain([brow, 0, 0, 0]), plain([0; 4])], relief: plain([128; 4]), eyes: [vec![0; 4], vec![0; 4]], real: Some(real()) };
+        let red = |brow: u8, hair: Vec3| {
+            let wish = Wish { head: "mara2".into(), tone, hair, much: [0.0; 6], eye: [Vec3::ZERO; 2], scalp: 1.0, shaved: false, clipped: false };
+            Color::srgb_u8(skin(&from(brow), &wish).data.unwrap()[0], 0, 0).to_linear().red
+        };
+        let (black, brown, fair) = (red(255, Vec3::splat(0.012)), red(255, Vec3::new(0.10, 0.05, 0.03)), red(255, Vec3::new(0.50, 0.34, 0.18)));
+        let bare = red(0, Vec3::splat(0.012));
+        assert!(black < bare * 0.28, "{black} on a skin of {bare}");
+        assert!(black < brown * 0.85 && brown < fair, "{black} {brown} {fair}");
+    }
+
     /// A young one on an old head has none of its lines, and a very old one on a young head has more than it was painted with.
     #[test]
     fn lines_go_with_the_years() {
@@ -813,6 +842,27 @@ mod tests {
         for _ in 1..5 {
             (at, long) = (at + long, long / 4);
             assert!((share(&data[at..at + long]) - first).abs() < 0.12);
+        }
+    }
+
+    /// Strips of curls are as narrow as a dot from 3 m on, and then the smallest pictures are asked.
+    #[test]
+    fn curls_are_there_from_afar() {
+        for name in ["own-curls", "own-locks"] {
+            let file = image::open(format!("{}/assets/things/people/page/{name}.png", env!("CARGO_MANIFEST_DIR"))).unwrap().to_rgba8();
+            let (wide, high) = (file.width() as usize, file.height() as usize);
+            let size = Extent3d { width: file.width(), height: file.height(), depth_or_array_layers: 1 };
+            let made = strands(&Image::new(size, TextureDimension::D2, file.into_raw(), TextureFormat::Rgba8Unorm, RenderAssetUsages::MAIN_WORLD)).unwrap();
+            let data = made.data.unwrap();
+            // The upper half, where the locks are; down to where each of the eight is one dot wide.
+            let share = |start: usize, dots: usize| (0..dots).filter(|i| data[start + i * 4 + 3] > 127).count() as f32 / dots as f32;
+            let first = share(0, wide * high / 2);
+            let mut start = 0;
+            for level in 1..=(wide / 8).ilog2() {
+                start += (wide >> (level - 1)) * (high >> (level - 1)) * 4;
+                let now = share(start, (wide >> level) * (high >> level) / 2);
+                assert!(now > first * 0.85, "{name}, {level}: {now} of {first}");
+            }
         }
     }
 

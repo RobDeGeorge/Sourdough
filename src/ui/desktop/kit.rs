@@ -534,6 +534,11 @@ impl Kit {
         Some(Goes { face, eyes, body, cloth, collar, size, wide, arm: self.arm.clone(), arms_in: ARMS_IN * (1.0 - 0.5 * build.max(0.0) - 0.25 * figure.max(0.0) - 0.15 * muscle.max(0.0)) })
     }
 
+    /// Where the joints were as the clothes were cut, before anybody's body moved them.
+    pub fn cut_for(&self) -> Vec<(&str, Vec3)> {
+        self.joints.iter().map(|j| (j.name.as_str(), j.at)).collect()
+    }
+
     /// Where every bone of somebody begins while they stand, in the game's axes: names and order as in
     /// `blender/people/legs/rig.py` and `upper.py`, `_l` at x < 0. The feet are at the origin.
     pub fn joints(&self, goes: &Goes) -> Vec<(&str, Vec3)> {
@@ -656,6 +661,8 @@ impl Kit {
         let low = |p: Vec3| match to {
             Follows::Hat(_) => p.y.max(1.628),
             _ if hangs(p) => p.y.max(1.565),
+            // A tail goes with the back of the head it hangs from: by the neck its end was bent on whoever holds theirs otherwise.
+            Follows::Own(_) if p.z > 0.095 => p.y + (1.598 - p.y).max(0.0) * ((p.z - 0.095) / 0.017).min(1.0),
             _ => p.y,
         };
         points.iter().map(|p| net.nearest(skin, &tris, p.with_y(low(*p)))).collect()
@@ -1137,6 +1144,22 @@ mod tests {
             kit.carried(&mut hair, &knots, &follows);
             let far = skin.iter().zip(&hair).map(|(i, p)| p.distance(kit.heads[head].points[*i])).fold(0.0, f32::max);
             assert!(!skin.is_empty() && far < 0.004, "{head}: {far}");
+        }
+    }
+
+    /// A ponytail hangs as it was made, whatever neck is before it.
+    #[test]
+    fn a_tail_has_no_kink_on_any_head() {
+        let kit = kit();
+        for head in ["mara2", "sailor2", "fisher2", "june", "edda", "ruth", "bram", "silas", "ines", "finn", "otis"] {
+            let follows = Follows::Own(head.into());
+            let made: Vec<Vec3> = (0..40).flat_map(|i| [-0.015, 0.015].map(|x| Vec3::new(x, 1.598 - i as f32 * 0.004, 0.125))).collect();
+            let mut tail = made.clone();
+            let knots = kit.tie(&tail, &follows);
+            kit.carried(&mut tail, &knots, &follows);
+            let by = |i: usize| tail[i] - made[i];
+            let far = (2..made.len()).map(|i| by(i).distance(by(i % 2))).fold(0.0, f32::max);
+            assert!(far < 0.0015, "{head}: its end goes {far} another way than where it hangs");
         }
     }
 
