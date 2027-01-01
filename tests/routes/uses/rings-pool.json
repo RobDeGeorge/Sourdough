@@ -1,0 +1,118 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -15,
+    6.3,
+    200
+   ],
+   "to": [
+    -15,
+    200
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "over the landing",
+   "to": [
+    -16,
+    192.5
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "through the mouth",
+   "to": [
+    -16,
+    186
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "into the front room",
+   "to": [
+    -15.2,
+    177.5
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "to the passage",
+   "to": [
+    -12.4,
+    174
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "round its bend",
+   "to": [
+    -11.7,
+    170.5
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "down",
+   "to": [
+    -13,
+    166.3
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "into the deep room",
+   "to": [
+    -17.5,
+    160
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "beside the pool",
+   "to": [
+    -18.5,
+    154.5
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "into the black pool",
+   "to": [
+    -20.6,
+    151.6
+   ],
+   "expect": "reach",
+   "outside": [
+    2.6,
+    140,
+    40,
+    0.1
+   ],
+   "linger": 3.0
+  },
+  {
+   "name": "and out of it",
+   "to": [
+    -18.5,
+    154.5
+   ],
+   "expect": "reach",
+   "outside": [
+    2.6,
+    140,
+    40,
+    0.1
+   ],
+   "linger": 2.0
+  }
+ ]
+}
