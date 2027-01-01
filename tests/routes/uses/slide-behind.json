@@ -1,0 +1,59 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    77,
+    5.2,
+    196
+   ],
+   "to": [
+    77,
+    196
+   ],
+   "look": [
+    87,
+    6.7,
+    196
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "a run, a slide, and on bent low",
+   "to": [
+    92,
+    196
+   ],
+   "look": [
+    102,
+    6.0,
+    196
+   ],
+   "expect": "reach",
+   "sprint": [
+    [
+     "crouch",
+     [
+      83,
+      196
+     ]
+    ]
+   ],
+   "crouch": true,
+   "linger": 1.0,
+   "outside": [
+    3.2,
+    165,
+    14,
+    0.0333
+   ]
+  }
+ ]
+}
