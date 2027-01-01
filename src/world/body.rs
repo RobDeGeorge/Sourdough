@@ -552,6 +552,17 @@ fn stand(
                 if cabin.turned.is_some() {
                     let fresh = postures::Plan::new(turn);
                     (plan.turn, plan.head, plan.knees, plan.elbows) = (fresh.turn, fresh.head, fresh.knees, fresh.elbows);
+                    // As long as they reach it the hands hold on: one at the hoop of her screen, one on the rim.
+                    for i in 0..2 {
+                        let shoulder = eye + turn * Vec3::new(side(i) * 0.17, -0.26, 0.08);
+                        let rim = cabin.frame.transform_point(cabin.rim[i]);
+                        let leans = (1.0 - ((shoulder.distance(rim) - 0.52) / 0.16).clamp(0.0, 1.0)) * (1.0 - cabin.sits);
+                        let leans = leans * leans * (3.0 - 2.0 * leans);
+                        plan.hands[i] = plan.hands[i].map(|free| free.lerp(rim, leans));
+                        let inwards = cabin.frame.rotation * Vec3::new(-cabin.rim[i].x.signum(), 0.0, 0.0);
+                        let hoop = cabin.rim[i].y > 1.4;
+                        plan.palms[i] = if hoop { (cabin.frame.rotation * Vec3::NEG_Z, inwards, leans) } else { (inwards, Vec3::NEG_Y, leans) };
+                    }
                     // On her floor the feet lie flat, and only on the pedals do the toes come up.
                     plan.soles = [turn * Quat::from_rotation_x(0.35 * cabin.sits); 2];
                 }

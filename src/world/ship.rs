@@ -51,26 +51,30 @@ const WAY_IN: [Vec3; 5] = [
     Vec3::new(-2.10, EYE_HEIGHT - 1.05, -1.45),
     // As near the ladder as the arms are long, or the hands hold nothing.
     Vec3::new(-1.50, 1.50, -1.45),
-    Vec3::new(-1.22, 2.35, -1.45),
-    // Standing inside: so high that one can stand astride the rim, and no leg has to be longer than it is.
-    Vec3::new(-0.60, 2.00, -1.22),
+    Vec3::new(-1.231, 2.37, -1.45),
+    // Astride the rim, and upright till both legs are in; behind the hoop of her screen, or one goes through it.
+    Vec3::new(-0.476, 2.126, -1.088),
     PILOT,
 ];
 /// When, in seconds, it is at each.
-const WHEN: [f32; 5] = [0.0, 0.95, 1.90, 2.95, 4.0];
+const WHEN: [f32; 5] = [0.0, 0.95, 1.90, 2.558, 4.594];
 /// From when on the hands and feet are no longer on the ladder.
 const OFF_LADDER: f32 = WHEN[2] + 0.15;
+/// And from when on, with both feet on her floor, one sits down.
+const SITS_FROM: f32 = 3.50;
 /// Where the ankles are on the ladder then, left and right, and where the right foot first stands on her floor.
-const ON_TOP: [Vec3; 2] = [Vec3::new(-1.30, 0.88, -1.55), Vec3::new(-1.29, 0.89, -1.35)];
+const ON_TOP: [Vec3; 2] = [Vec3::new(-1.136, 1.009, -1.55), Vec3::new(-1.294, 0.894, -1.35)];
 const INSIDE: Vec3 = Vec3::new(-0.30, 0.46, -1.16);
 /// Where the ankles of the pilot are, the right one; the left one is the other side of her middle.
 pub(super) const PEDALS: Vec3 = Vec3::new(0.17, 0.46, -1.36);
+/// Where the wrists are meanwhile, left and right of whoever comes up the ladder: at the hoop of her screen, and on the rim.
+const ON_RIM: [Vec3; 2] = [Vec3::new(-0.64, 1.47, -1.46), Vec3::new(-0.68, 1.25, -0.98)];
 /// So high the ankles go over her rim, which is 1.14 m up and 0.68 m from her middle.
 const OVER_RIM: f32 = 1.36;
 
 /// Over the rim, all in her own space: the right leg first and down to the floor, then the left one, and as one sits down the right foot goes
 /// on to where it belongs. Both ankles, and how far one has turned from the ladder to her bow. The moments were searched for till no leg
-/// was longer than it is and no foot went through the rim.
+/// was longer than it is, no foot went through the rim or past the chest, and one foot always stood.
 fn steps_in(at: f32) -> ([Vec3; 2], f32) {
     let t = |from: f32, to: f32| {
         let t = ((at - from) / (to - from)).clamp(0.0, 1.0);
@@ -80,10 +84,10 @@ fn steps_in(at: f32) -> ([Vec3; 2], f32) {
         let bend = Vec3::new(-0.68, OVER_RIM, z) * 2.0 - (from + to) * 0.5;
         from * (1.0 - t).powi(2) + bend * (2.0 * t * (1.0 - t)) + to * t * t
     };
-    let left = over(ON_TOP[0], -1.42, PEDALS * Vec3::new(-1.0, 1.0, 1.0), t(2.90, 3.74));
-    let on = t(3.04, 3.44);
-    let right = if on == 0.0 { over(ON_TOP[1], -1.28, INSIDE, t(OFF_LADDER, 2.92)) } else { INSIDE.lerp(PEDALS, on) + Vec3::Y * (0.40 * on * (1.0 - on)) };
-    ([left, right], t(OFF_LADDER, 2.87))
+    let left = over(ON_TOP[0], -1.42, PEDALS * Vec3::new(-1.0, 1.0, 1.0), t(2.858, 3.656));
+    let on = t(3.789, 4.377);
+    let right = if on == 0.0 { over(ON_TOP[1], -1.28, INSIDE, t(2.144, 2.912)) } else { INSIDE.lerp(PEDALS, on) + Vec3::Y * (0.40 * on * (1.0 - on)) };
+    ([left, right], t(OFF_LADDER, 3.767))
 }
 /// How near the foot of the ladder counts as at it.
 const REACH: f32 = 1.7;
@@ -260,6 +264,8 @@ pub(super) struct Cabin {
     pub feet: Option<[Vec3; 2]>,
     /// Over the ship's rim: how far the body still has to turn to her bow, in radians, for it comes from the ladder.
     pub turned: Option<f32>,
+    /// And where the hands can lean on it meanwhile, in her own space.
+    pub rim: [Vec3; 2],
     /// The lever and the stick, in her own space: left, right.
     pub hands: [Vec3; 2],
     /// Along each of them, the way the thumb lies: the fist closes round that line.
@@ -277,11 +283,15 @@ fn cabin(aboard: Res<Aboard>, switches: Res<Switches>, ships: Query<&Transform, 
     if switches.on("ship_steps") && !cabin.climbs && aboard.at < WHEN[4] && !over_wing {
         let (feet, turned) = steps_in(aboard.at);
         // Out on her other side all of it is the other way round.
-        let [left, right] = feet.map(|f| f * Vec3::new(side, 1.0, 1.0));
-        cabin.feet = Some(if side > 0.0 { [left, right] } else { [right, left] });
+        let as_it_lies = |both: [Vec3; 2]| {
+            let [left, right] = both.map(|p| p * Vec3::new(side, 1.0, 1.0));
+            if side > 0.0 { [left, right] } else { [right, left] }
+        };
+        cabin.feet = Some(as_it_lies(feet));
+        cabin.rim = as_it_lies(ON_RIM);
         cabin.turned = Some(-std::f32::consts::FRAC_PI_2 * (1.0 - turned) * side);
     }
-    let down = ((aboard.at - WHEN[3]) / (WHEN[4] - 0.05 - WHEN[3])).clamp(0.0, 1.0);
+    let down = ((aboard.at - SITS_FROM) / (WHEN[4] - 0.05 - SITS_FROM)).clamp(0.0, 1.0);
     cabin.sits = down * down * (3.0 - 2.0 * down);
     for (moving, of, at) in &parts {
         if of.parent() != ship {
@@ -1436,8 +1446,11 @@ mod tests {
                 let foot = feet[leg];
                 assert!(hip.distance(foot) < 0.90, "leg {leg} at {at:.2}: {:.2} m", hip.distance(foot));
                 assert!((foot.x + 0.68).abs() > 0.10 || foot.y > 1.25, "foot {leg} in the rim at {at:.2}: {foot}");
+                assert!(foot.y < hip.y + 0.22, "foot {leg} up at the chest at {at:.2}");
                 assert!(foot.distance(last[leg]) < 0.07, "foot {leg} jumps at {at:.2}");
             }
+            assert!(feet[0].distance(ON_TOP[0]) < 0.03 || feet[1].distance(INSIDE) < 0.03 || at > 3.6, "no foot stands at {at:.2}");
+            assert!(eye(at).x < -0.85 || eye(at).z > -1.30, "through the hoop at {at:.2}");
             last = feet;
         }
         assert!(last[0].distance(PEDALS * Vec3::new(-1.0, 1.0, 1.0)) < 1e-4 && last[1].distance(PEDALS) < 1e-4, "{last:?}");
