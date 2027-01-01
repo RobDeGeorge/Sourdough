@@ -4,6 +4,7 @@
 
 use bevy::prelude::*;
 
+use super::holds::{self, Held, Way};
 use super::swing::{Pose, held};
 
 /// How far a thing is from where it is held, and how it is turned from that.
@@ -77,7 +78,7 @@ pub fn manner(name: &str) -> Manner {
         },
         // Small and light, up from the side.
         "Hop_Glass" => Manner {
-            rest: gun(super::hop::HELD, 0.0, 0.35),
+            rest: super::hop::held(0.0),
             hid: gun(Vec3::new(0.30, -0.66, -0.18), 0.0, -0.6),
             by: gun(Vec3::new(0.30, -0.30, -0.34), 0.0, 0.0),
             down: 0.13,
@@ -151,11 +152,15 @@ pub struct Draw {
     calmed: f32,
     /// Where the hand is while it does not hold the thing yet, or no more.
     hand: Option<Vec3>,
+    /// It goes round the body to its place there or comes from it, and not merely out of sight: where the empty hand set out from, and
+    /// how much of the way, from home to where it is held, lies behind it.
+    round: Option<(Vec3, f32)>,
+    reaches: f32,
 }
 
 impl Default for Draw {
     fn default() -> Self {
-        Self { doing: Doing::Held, t: 0.0, long: 0.0, start: Off::NONE, now: Off::NONE, peg: false, turned: false, rest: held(), calm: 0.0, calmed: 0.0, hand: None }
+        Self { doing: Doing::Held, t: 0.0, long: 0.0, start: Off::NONE, now: Off::NONE, peg: false, turned: false, rest: held(), calm: 0.0, calmed: 0.0, hand: None, round: None, reaches: 0.0 }
     }
 }
 
@@ -191,18 +196,109 @@ impl Draw {
     pub fn come(&mut self, m: &Manner, peg: bool) {
         let start = Off::between(m.rest, m.hid);
         let calm = if peg { 1.0 } else { 0.0 };
-        *self = Self { doing: Doing::Comes, t: if peg { -REACHES } else { m.up * BEGUN }, long: m.up, start, now: start, peg, turned: false, rest: m.rest, calm, calmed: calm, hand: peg.then_some(EMPTY) };
+        *self = Self { doing: Doing::Comes, t: if peg { -REACHES } else { m.up * BEGUN }, long: m.up, start, now: start, peg, turned: false, rest: m.rest, calm, calmed: calm, hand: peg.then_some(EMPTY), ..default() };
     }
 
     /// Wanted after all, while it went.
     pub fn come_back(&mut self, m: &Manner) {
-        *self = Self { doing: Doing::Comes, t: 0.0, long: m.up * 0.7, start: self.now, now: self.now, peg: false, turned: true, rest: m.rest, calm: self.calm, calmed: self.calm, hand: None };
+        *self = Self { doing: Doing::Comes, t: 0.0, long: m.up * 0.7, start: self.now, now: self.now, peg: false, turned: true, rest: m.rest, calm: self.calm, calmed: self.calm, hand: None, ..default() };
     }
 
     /// Out of the hand, from wherever it is now: `now` is what a blow or anything else has made of it.
     pub fn go(&mut self, m: &Manner, now: Off, peg: bool) {
         let start = if self.doing == Doing::Held { now } else { self.now };
-        *self = Self { doing: Doing::Goes, t: 0.0, long: if peg { m.up * 0.8 } else { m.down }, start, now: start, peg, turned: false, rest: m.rest, calm: self.calm, calmed: self.calm, hand: None };
+        *self = Self { doing: Doing::Goes, t: 0.0, long: if peg { m.up * 0.8 } else { m.down }, start, now: start, peg, turned: false, rest: m.rest, calm: self.calm, calmed: self.calm, hand: None, ..default() };
+    }
+
+    /// Into the hand from its place on the body. The empty hand sets out from there, as the eye sees it.
+    pub fn come_round(&mut self, m: &Manner, it: &Held, from: Vec3) {
+        *self = Self { doing: Doing::Comes, t: -it.reach, long: it.up, rest: m.rest, hand: Some(from), round: Some((from, 0.0)), reaches: it.reach, ..default() };
+    }
+
+    /// Back to its place on the body from wherever it is: `now` is what a blow or anything else has made of it.
+    pub fn go_round(&mut self, m: &Manner, it: &Held, now: Off) {
+        let (start, k) = match (self.doing, self.round) {
+            // Not yet in the hand: then it need not go anywhere.
+            (Doing::Comes, Some((from, k))) if self.t < 0.0 => {
+                self.doing = Doing::Gone;
+                self.round = Some((self.hand.unwrap_or(from), k));
+                return;
+            }
+            (Doing::Comes, Some((_, k))) => (Off::NONE, k),
+            (Doing::Held, _) => (now, 1.0),
+            _ => (self.now, 1.0),
+        };
+        *self = Self { doing: Doing::Goes, t: 0.0, long: it.away, start, now: start, rest: m.rest, round: Some((Vec3::ZERO, k)), ..default() };
+    }
+
+    /// Wanted after all, while it went round.
+    pub fn back_round(&mut self, it: &Held) {
+        if let Some((_, k)) = self.round {
+            (self.doing, self.long, self.t, self.hand) = (Doing::Comes, it.up, 0.0, None);
+            self.round = Some((Vec3::ZERO, k));
+        }
+    }
+
+    pub fn goes_round(&self) -> bool {
+        self.round.is_some()
+    }
+
+    /// Where the hand is, as the eye sees it, if it is not simply where the thing is held.
+    pub fn last_hand(&self) -> Option<Vec3> {
+        self.hand.or_else(|| self.round.filter(|_| self.doing != Doing::Held).map(|_| self.rest.at + self.now.at))
+    }
+
+    /// How near it is to its place on the body: there 1, in the hand 0.
+    pub fn home(&self) -> f32 {
+        self.round.filter(|_| self.doing != Doing::Held).map_or(0.0, |(_, k)| 1.0 - soft(k))
+    }
+
+    /// As `step`, round the body. `way`: where home and the two places on the way are now, as the eye sees them; `inside` as in `holds.rs`.
+    pub fn step_round(&mut self, it: &Held, way: &Way, inside: &dyn Fn(Vec3, f32) -> Option<(f32, Vec3)>, dt: f32) {
+        let Some((from, k)) = self.round else { return };
+        let rest = self.rest;
+        let there = |k: f32, start: Off| {
+            let held = start.on(rest);
+            let p = holds::along(way, held, soft(k));
+            Off::between(rest, Pose { at: p.at + it.aside(way, held, soft(k), inside), ..p })
+        };
+        // On the body it does not sway with the eye.
+        self.calm = 1.0 - soft(k);
+        match self.doing {
+            Doing::Held | Doing::Gone => {}
+            Doing::Comes => {
+                self.t += dt;
+                if self.t < 0.0 {
+                    // The hand goes ahead, and the thing waits where it hangs.
+                    self.now = there(0.0, Off::NONE);
+                    let near = soft(1.0 + self.t / self.reach());
+                    self.hand = Some(from.lerp(way[0].at, near));
+                    self.calm = 1.0;
+                    return;
+                }
+                self.hand = None;
+                let k = (k + dt.min(self.t) / self.long.max(1e-3)).min(1.0);
+                // What a blow had made of it is forgotten on the way.
+                self.start = self.start.towards(Off::NONE, k);
+                (self.now, self.round) = (there(k, self.start), Some((from, k)));
+                if k >= 1.0 {
+                    (self.doing, self.now, self.hand, self.round, self.calm) = (Doing::Held, Off::NONE, None, None, 0.0);
+                }
+            }
+            Doing::Goes => {
+                self.t += dt;
+                let k = (k - dt / self.long.max(1e-3)).max(0.0);
+                (self.now, self.round) = (there(k, self.start), Some((from, k)));
+                if k <= 0.0 {
+                    self.doing = Doing::Gone;
+                }
+            }
+        }
+    }
+
+    /// How long the empty hand is on its way.
+    fn reach(&self) -> f32 {
+        self.reaches.max(1e-3)
     }
 
     /// Where the hand and a thing on its peg meet.
@@ -266,6 +362,9 @@ impl Draw {
 
     /// How far the second hand is from taking hold: 1 is away, 0 has it.
     pub fn lets_go(&self) -> f32 {
+        if let Some((_, k)) = self.round.filter(|_| self.doing != Doing::Held) {
+            return 1.0 - soft((k - 0.45) / 0.45);
+        }
         let k = (self.t / self.long.max(1e-3)).clamp(0.0, 1.0);
         match self.doing {
             Doing::Held => 0.0,
@@ -277,7 +376,11 @@ impl Draw {
 
     /// How bright its lights are: they wake as it comes up, not quite evenly, and fade as it goes.
     pub fn wakes(&self) -> f32 {
-        let k = (self.t / self.long.max(1e-3)).clamp(0.0, 1.0);
+        let k = match (self.doing, self.round) {
+            (Doing::Comes, Some((_, k))) => k,
+            (Doing::Goes, Some((_, k))) => 1.0 - k,
+            _ => (self.t / self.long.max(1e-3)).clamp(0.0, 1.0),
+        };
         match self.doing {
             // On its peg it is awake.
             _ if self.peg => 1.0,

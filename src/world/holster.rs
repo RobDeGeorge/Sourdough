@@ -1,0 +1,106 @@
+//! What one carries and does not hold hangs on the body, where everybody can see it: `holds.rs` says where. The body tells here each
+//! picture where its chest and hips are, and whoever changes what is in the hand reads it. Switch `things_on_body`.
+
+use bevy::prelude::*;
+
+use super::body::{Figure, Stands};
+use super::clearance::Bulk;
+use super::gait::Pose as Body;
+use super::holds::{self, Held, Trunk, Way};
+use super::in_hand::{Carried, Place, free};
+use crate::player::{MoveMode, Player, PlayerCamera};
+use crate::switches::Switches;
+
+#[derive(Resource, Default)]
+pub struct OnBody {
+    /// Chest and hips as they are drawn, in the world.
+    drawn: Option<Trunk>,
+    /// The same from the eye, which looks level: so nothing lags behind whoever runs.
+    near: Option<Trunk>,
+    /// How much further out each thing lies on the clothes of whoever one is now.
+    fits: Vec<(&'static str, f32)>,
+    /// The whole body, as `near`, and how thick it is.
+    body: Option<Body>,
+    bulk: Bulk,
+    /// Seated in the ship, whose seat has a back, or nobody is to be seen it could hang on: then it is not seen either.
+    pub packed: bool,
+}
+
+/// What a thing is kept in on the body: seen as long as one carries that thing, also while it is in the hand.
+#[derive(Component)]
+pub struct Pouch(pub &'static str);
+
+fn level(look: Quat) -> Quat {
+    Quat::from_rotation_y(look.to_euler(EulerRot::YXZ).0)
+}
+
+impl OnBody {
+    pub fn tell(&mut self, trunk: Trunk, body: &Body, eye: &Transform) {
+        let back = level(eye.rotation).inverse();
+        self.body = Some(Body { at: body.at.map(|at| back * (at - eye.translation)), turn: body.turn.map(|turn| back * turn), ..*body });
+        (self.drawn, self.near) = (Some(trunk), Some(trunk.seen(eye.translation, level(eye.rotation))));
+    }
+
+    fn fit(&self, name: &str) -> f32 {
+        self.fits.iter().find(|f| f.0 == name).map_or(0.0, |f| f.1)
+    }
+
+    /// Home and way of a thing, as an eye sees them that looks like this. None while there is no body, or the thing has no place on it.
+    pub fn way(&self, name: &str, look: Quat) -> Option<(&'static Held, Way)> {
+        let it = holds::of(name)?;
+        Some((it, it.way(&self.near?.seen(Vec3::ZERO, level(look).inverse() * look), self.fit(name))))
+    }
+
+    /// How deep a ball lies in the body and the way out, as an eye sees it that looks like this.
+    pub fn inside(&self, at: Vec3, round: f32, look: Quat) -> Option<(f32, Vec3)> {
+        let turned = level(look).inverse() * look;
+        self.bulk.inside(self.body.as_ref()?, turned * at, round).map(|(deep, out)| (deep, turned.inverse() * out))
+    }
+
+    /// It hangs there for all to see.
+    pub fn shows(&self, name: &str) -> bool {
+        self.drawn.is_some() && !self.packed && holds::of(name).is_some_and(|it| !it.pouch)
+    }
+}
+
+pub struct HolsterPlugin;
+
+impl Plugin for HolsterPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<OnBody>().add_systems(Update, (fit.run_if(resource_exists::<Figure>), hang).chain().after(Stands).in_set(crate::state::Playing));
+    }
+}
+
+/// Somebody else, other clothes or a new thing: what hangs on the back is laid on anew.
+fn fit(figure: Res<Figure>, mut on: ResMut<OnBody>, new: Query<(), Added<Carried>>, things: Query<&Carried>) {
+    if !figure.is_changed() && new.is_empty() {
+        return;
+    }
+    on.bulk = figure.bulk.clone();
+    on.fits = things.iter().filter_map(|t| Some((t.name, holds::of(t.name)?.fits(&figure.bulk, &figure.joints, figure.eyes)))).collect();
+}
+
+fn hang(
+    (on, switches): (Res<OnBody>, Res<Switches>),
+    mode: Single<&MoveMode, With<Player>>,
+    mut things: Query<(&Carried, &mut Transform), Without<PlayerCamera>>,
+    mut pouches: Query<(&Pouch, &mut Transform, &mut Visibility), (Without<Carried>, Without<PlayerCamera>)>,
+) {
+    let trunk = on.drawn.filter(|_| switches.on("things_on_body") && !on.packed);
+    for (pouch, mut at, mut seen) in &mut pouches {
+        let worn = trunk.zip(holds::of(pouch.0)).filter(|_| things.iter().any(|(t, _)| t.name == pouch.0 && t.place != Place::Rack));
+        seen.set_if_neq(if worn.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        if let Some((trunk, it)) = worn {
+            let home = it.way(&trunk, on.fit(pouch.0))[0];
+            at.set_if_neq(Transform { translation: home.at, rotation: home.turn, scale: Vec3::ONE });
+        }
+    }
+    let Some(trunk) = trunk else { return };
+    let free = free(**mode);
+    for (thing, mut at) in &mut things {
+        if (thing.place == Place::Belt || thing.place == Place::Hand && !free) && let Some(it) = holds::of(thing.name) {
+            let home = it.way(&trunk, on.fit(thing.name))[0];
+            at.set_if_neq(Transform { translation: home.at, rotation: home.turn, scale: Vec3::ONE });
+        }
+    }
+}
