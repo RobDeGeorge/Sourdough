@@ -139,7 +139,7 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
 /// The same for the heads made anew, made on `GROWN_ON`: their cuts and beards, by claude-5. What is not here they take from `PAINTED`.
 const OWN_HAIR: [(&str, &str, &str, &str, f32); 7] = [
     ("crop", "Hair", "own-crop-strands", "own-strands", 1.0),
-    ("bob", "Hair", "own-bob", "own-hairs", 1.0),
+    ("bob", "Hair", "own-bob-strands", "own-strands", 1.0),
     ("pony", "Hair", "own-pony-strands", "own-strands", 1.0),
     ("swept", "Hair", "own-swept", "own-hairs", 1.0),
     ("curls", "Hair", "own-curls-strands", "own-strands", 1.0),
@@ -596,7 +596,14 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
                     *slot = Slot::Lost;
                 } else if let (Some(kit), Some(mesh), true) = (&kit, meshes.get(&*mesh), assets.is_loaded_with_dependencies(&*paint)) {
                     let (kit, mesh, follows) = (kit.clone(), mesh.clone(), piece.follows.clone());
-                    *slot = Slot::Tied(AsyncComputeTaskPool::get().spawn(async move { tied(&kit, mesh, follows) }), paint.clone());
+                    *slot = Slot::Tied(AsyncComputeTaskPool::get().spawn(async move {
+                        let (begun, many) = (std::time::Instant::now(), mesh.count_vertices());
+                        let done = tied(&kit, mesh, follows);
+                        if many > 50_000 {
+                            info!("page: {many} points of hair tied in {:.2} s", begun.elapsed().as_secs_f32());
+                        }
+                        done
+                    }), paint.clone());
                 }
             }
             Slot::Tied(task, paint) => {

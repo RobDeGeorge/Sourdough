@@ -374,6 +374,8 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     let shaved = (wish.shaved || wish.clipped).then(|| hairline(from));
     // Hairs lighter than the skin they stand in do not shade it: between them it is seen, and each is seen on it.
     let pale_hair = smooth(0.02, 0.25, (wish.hair.element_sum() - tone.element_sum()) / 3.0);
+    // Under a beard of single hairs even less: half of white painted on fair skin was frost on the cheek.
+    let no_shade = if stubble > 0.9 { pale_hair.max(smooth(-0.04, 0.08, (wish.hair.element_sum() - tone.element_sum()) / 3.0)) } else { pale_hair };
     // How much of the scalp is seen dark at a place: nowhere does it end sharply.
     // Before the ears most slowly: there fewer and fewer hairs grow, and a dark shape with a corner would be left between them.
     let ground = |i: usize| {
@@ -425,7 +427,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         q *= Vec3::ONE - Vec3::new(0.36, 0.50, 0.60) * (b[3] * freckles);
         q = q.lerp(lips * (d[3] * 2.0), a[3]);
         q *= Vec3::ONE - Vec3::new(0.24, 0.32, 0.32) * (c[3] * lines);
-        q = q.lerp(shadow, c[2] * stubble * 0.95 * (1.0 - 0.90 * if real.is_some() { pale_hair } else { 0.0 }));
+        q = q.lerp(shadow, c[2] * stubble * 0.95 * (1.0 - 0.90 * if real.is_some() { no_shade } else { 0.0 }));
         let under = ground(i);
         // Shaved: the skin with a haze of short hairs, that ends nowhere sharply.
         let haze = if wish.clipped { q * 0.50 + wish.hair * 0.22 } else { q * 0.55 + wish.hair * 0.25 };

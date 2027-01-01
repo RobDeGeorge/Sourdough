@@ -24,8 +24,8 @@ pub static CLEAR_EYES: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 
 /// Which cuts are single strands on the page, a bit each in this order, and after them the beards; switched off they look as they did
 /// before, there and in the world. Switches `strands_...`.
-const STRANDED_CUTS: [&str; 3] = ["crop", "pony", "curls"];
-static STRANDED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0b1111);
+const STRANDED_CUTS: [&str; 4] = ["crop", "bob", "pony", "curls"];
+static STRANDED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0b11111);
 
 /// Whether this cut, or beard, is drawn strand by strand on the page.
 pub fn stranded(cut: &str) -> bool {
@@ -37,7 +37,7 @@ pub fn stranded(cut: &str) -> bool {
 pub fn real(switches: &crate::switches::Switches) {
     REAL_SKINS.store(switches.on("real_skins"), std::sync::atomic::Ordering::Relaxed);
     CLEAR_EYES.store(switches.on("clear_eyes"), std::sync::atomic::Ordering::Relaxed);
-    let strands = [switches.on("strands_crop"), switches.on("strands_pony"), switches.on("strands_curls"), switches.on("strands_beards")];
+    let strands = [switches.on("strands_crop"), switches.on("strands_bob"), switches.on("strands_pony"), switches.on("strands_curls"), switches.on("strands_beards")];
     STRANDED.store(strands.iter().enumerate().map(|(i, on)| u8::from(*on) << i).sum(), std::sync::atomic::Ordering::Relaxed);
 }
 
