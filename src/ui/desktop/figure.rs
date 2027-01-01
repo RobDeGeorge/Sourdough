@@ -137,10 +137,12 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
 ];
 
 /// The same for the heads made anew, made on `GROWN_ON`: their cuts and beards, by claude-5. What is not here they take from `PAINTED`.
-const OWN_HAIR: [(&str, &str, &str, &str, f32); 7] = [
+const OWN_HAIR: [(&str, &str, &str, &str, f32); 8] = [
     ("crop", "Hair", "own-crop-strands", "own-strands", 1.0),
     ("bob", "Hair", "own-bob", "own-hairs", 1.0),
     ("pony", "Hair", "own-pony-strands", "own-strands", 1.0),
+    // Under a hat: tied below the lowest brim, and flat on the head above it. The older one was made for wider hats and came out through these.
+    ("ponylow", "Hair", "own-ponylow-strands", "own-strands", 1.0),
     ("swept", "Hair", "own-swept", "own-hairs", 1.0),
     ("curls", "Hair", "own-curls-strands", "own-strands", 1.0),
     ("short", "Beard", "own-beard-strands", "own-strands", 1.0),
@@ -171,10 +173,11 @@ pub(super) fn painted_hairs(file: &str) -> Option<(&'static str, f32)> {
     PAINTED.iter().chain(&OWN_HAIR).find(|p| is(p.2)).map(|p| (p.3, p.4)).or_else(strips).or_else(old)
 }
 
-/// The cut as it was before the strands, for whoever has its switch off: on the page and in the world. Curls were strips already.
+/// The cut as it was before the strands, for whoever has its switch off: on the page and in the world. Curls were strips already, and
+/// what is worn under a hat stays so: the older one does not fit under it.
 fn as_before(file: String) -> String {
     match file.strip_suffix(STRANDS) {
-        Some(cut) if cut.ends_with("curls") => cut.to_owned(),
+        Some(cut) if cut.ends_with("curls") || cut.ends_with("ponylow") => cut.to_owned(),
         Some(cut) => format!("{cut}-before"),
         None => file,
     }
@@ -214,7 +217,7 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     let own = format!("page/{}", before(&who.from));
     for ((id, called, file, ..), own_hair) in grows(who) {
         let single = |file: String| if stranded(id) { file } else { as_before(file) };
-        let (file, follows) = if own_hair { (single(format!("page/{GROWN_ON}-{file}")), Follows::Own(who.from.clone())) } else { (format!("{own}-{file}"), hair()) };
+        let (file, follows) = if own_hair { (single(format!("page/{GROWN_ON}-{file}")), if *id == "ponylow" { Follows::Tucked(who.from.clone()) } else { Follows::Own(who.from.clone()) }) } else { (format!("{own}-{file}"), hair()) };
         all.push(Piece { file, shape: 0, paint: 0, called, follows, dye: Dye::Hair, rough: None });
     }
     for (id, called) in GROWN.iter().filter(|(id, _)| *id == who.cut && !own_cut(who)) {
@@ -596,7 +599,14 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>
                     *slot = Slot::Lost;
                 } else if let (Some(kit), Some(mesh), true) = (&kit, meshes.get(&*mesh), assets.is_loaded_with_dependencies(&*paint)) {
                     let (kit, mesh, follows) = (kit.clone(), mesh.clone(), piece.follows.clone());
-                    *slot = Slot::Tied(AsyncComputeTaskPool::get().spawn(async move { tied(&kit, mesh, follows) }), paint.clone());
+                    *slot = Slot::Tied(AsyncComputeTaskPool::get().spawn(async move {
+                        let (begun, many) = (std::time::Instant::now(), mesh.count_vertices());
+                        let done = tied(&kit, mesh, follows);
+                        if many > 50_000 {
+                            info!("page: {many} points of hair tied in {:.2} s", begun.elapsed().as_secs_f32());
+                        }
+                        done
+                    }), paint.clone());
                 }
             }
             Slot::Tied(task, paint) => {
@@ -1075,6 +1085,9 @@ mod tests {
         }
         assert_eq!(as_before("page/mara2-own-curls-strands".into()), "page/mara2-own-curls");
         assert_eq!(painted_hairs("page/mara2-own-curls"), Some(("own-curls", 1.0)));
+        // Under a hat it is the same hair with the switch off, in strips.
+        assert_eq!(as_before("page/mara2-own-ponylow-strands".into()), "page/mara2-own-ponylow");
+        assert_eq!(painted_hairs("page/mara2-own-ponylow"), Some(("own-locks", 1.0)));
         assert_eq!(in_the_world("page/mara-long".into()), "page/mara-long");
     }
 
@@ -1118,7 +1131,7 @@ mod tests {
         for (cut, beard, hat, many) in [("crop", "short", "no_hat", 2), ("bob", "full", "no_hat", 2), ("pony", "none", "no_hat", 1), ("swept", "none", "no_hat", 1), ("curls", "none", "no_hat", 1), ("shaved", "none", "felt_hat", 1)] {
             let who = Person { from: "mara2".into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
             let all = pieces(&who);
-            assert_eq!(all.iter().filter(|p| matches!(p.follows, Follows::Own(_) | Follows::Hair(_) | Follows::Hat(_))).count(), many, "{cut} {beard} {hat}");
+            assert_eq!(all.iter().filter(|p| matches!(p.follows, Follows::Own(_) | Follows::Tucked(_) | Follows::Hair(_) | Follows::Hat(_))).count(), many, "{cut} {beard} {hat}");
             for piece in all {
                 assert_eq!(glb(&piece.file).0["meshes"][piece.shape]["primitives"][0]["material"], piece.paint, "{piece:?}");
             }
