@@ -160,7 +160,9 @@ fn shade(few: Vec<Few>) -> Mesh {
         up.extend(n);
         says.extend(s);
     }
-    for_the_card().with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at).with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up).with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, says).with_inserted_indices(Indices::U32(flat))
+    let mut mesh = for_the_card().with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at).with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, up).with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, says).with_inserted_indices(Indices::U32(flat));
+    _ = mesh.compress_normals();
+    mesh
 }
 
 impl Heap {
@@ -271,6 +273,24 @@ mod tests {
             let (a, b) = (goes.carried(&heap.points, file, carries.as_deref()), goes.carried(&heap.points, &new, carries.as_deref()));
             let most = a.iter().zip(&b).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max);
             assert!(most < 0.0001, "{most}");
+        }
+    }
+
+    /// What a click waits for, apart from the card. Only in a quick build do the numbers mean anything.
+    #[test]
+    #[ignore = "measures"]
+    fn how_long_hair_takes() {
+        let kit = kit();
+        for cut in ALL {
+            let begun = std::time::Instant::now();
+            let strands = read(cut);
+            let (read, begun) = (begun.elapsed(), std::time::Instant::now());
+            strands.knots(&kit);
+            let (tied, who) = (begun.elapsed(), Person { from: "fisher2".into(), ..default() });
+            let (goes, begun) = (kit.goes(&who).unwrap(), std::time::Instant::now());
+            let hung = strands.hung(&kit, &goes, &Follows::Own("fisher2".into()));
+            let bytes = |m: &Mesh| m.get_vertex_buffer_size() + m.get_index_buffer_bytes().map_or(0, <[u8]>::len);
+            println!("{cut}: read {read:.0?}, ties {tied:.0?}, on a head {:.0?}, {} heaps of {:.1} MB, shadow {:.1} MB", begun.elapsed(), hung.heaps.len(), bytes(&hung.heaps[0]) as f32 / 1e6, bytes(&hung.shade) as f32 / 1e6);
         }
     }
 

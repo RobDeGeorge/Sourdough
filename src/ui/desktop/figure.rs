@@ -24,7 +24,7 @@ use super::curtain::{QUIET, Waiting};
 use super::folk::{FEET, GROWN_ON, HAIR as CUTS, HANDS, HATS, LEGS, Person, anew, before, stranded};
 use super::flesh::{Grows, InSocket, SkinOf, LIGHTS, NEAR};
 use super::skin::{Layers, Painted, Wish, layers_of, paint, skin_tone, strands};
-use super::kit::{Follows, Kit, KitFile, KitLoader, Part};
+use super::kit::{Follows, Goes, Kit, KitFile, KitLoader, Part};
 use super::strands::{Hung, Strands, StrandsFile, StrandsLoader};
 use super::someone::{BEARDS, HEADS, Style, TOPS, linear, Tone};
 use super::studio::Studio;
@@ -309,6 +309,8 @@ struct Hanging {
 const AT_ONCE: usize = 6 << 20;
 /// So many heads of hair stay on the card, the one that is seen among them: who goes back to a style of before sees it at once.
 const HEADS_OF_HAIR: usize = 3;
+/// So many painted skins, some fourteen megabytes each.
+const COATS: usize = 4;
 
 enum Coat {
     /// From the files, and those that were taken from there already: some of them with each picture, for they are large.
@@ -368,6 +370,10 @@ pub struct Bench {
     ahead: usize,
     /// What skin and eyes look like now: the skin, its relief, the eyes.
     coat: Option<(Wish, [Handle<Image>; 3])>,
+    /// The last ones, that one among them: who takes a hat off again waits for no paint.
+    coats: Vec<(Wish, [Handle<Image>; 3])>,
+    /// The color their hair was given at once, while the skin beneath is still being painted to match.
+    dyed: Option<Tone>,
     work: Option<Task<Option<Shaped>>>,
     /// For whom the last work was begun, and whether that is what is seen.
     asked: Option<Person>,
@@ -396,8 +402,8 @@ impl Bench {
 
     /// Everything that was read or painted, and nothing of what stood in the room.
     fn without_room(self, large: Option<bool>, now: f32) -> Self {
-        let Self { kit, slots, layers, strands, shine, lately, styles, hung, ahead, coat, .. } = self;
-        Self { kit, slots, layers, strands, shine, lately, styles, hung, ahead, coat, large, left: large.is_none().then_some(now), eyes: 1.604, high: 1.72, ..default() }
+        let Self { kit, slots, layers, strands, shine, lately, styles, hung, ahead, coat, coats, .. } = self;
+        Self { kit, slots, layers, strands, shine, lately, styles, hung, ahead, coat, coats, large, left: large.is_none().then_some(now), eyes: 1.604, high: 1.72, ..default() }
     }
 
     fn lost_hairs(&self) -> bool {
@@ -754,11 +760,24 @@ pub(super) fn work_out(kit: &Kit, who: Person, parts: Vec<(Piece, Option<Arc<(Pa
 fn fitted(kit: &Kit, who: Person, parts: Vec<(Piece, Option<Fit>)>, layers: Option<Arc<Layers>>, before: Option<Wish>) -> Option<Shaped> {
     let begun = std::time::Instant::now();
     let wish = Wish::of(&who);
-    let painted = layers.filter(|_| before.as_ref() != Some(&wish)).map(|l| {
-        let painted = paint(&l, &wish, before.as_ref());
-        (wish, painted)
+    let new = layers.filter(|_| before.as_ref() != Some(&wish));
+    // The skin is painted beside the shaping: one click waits for the slower of them, not for both.
+    let (painted, shaped) = std::thread::scope(|s| {
+        let painted = new.map(|l| {
+            let (wish, before) = (&wish, before.as_ref());
+            s.spawn(move || paint(&l, wish, before))
+        });
+        let shaped = shapes(kit, &who, parts);
+        (painted.map(|p| p.join().expect("skin should be painted")), shaped)
     });
-    let goes = kit.goes(&who)?;
+    let (goes, pieces, hair) = shaped?;
+    Some(Shaped { eyes: goes.eyes_at(), high: goes.high(), who, painted: painted.map(|p| (wish, p)), pieces, hair, took: begun.elapsed().as_secs_f32() * 1000.0 })
+}
+
+/// Each piece as it lies on this person, and their hair.
+#[allow(clippy::type_complexity)]
+fn shapes(kit: &Kit, who: &Person, parts: Vec<(Piece, Option<Fit>)>) -> Option<(Goes, Vec<(Piece, Option<Mesh>)>, Vec<(Key, Hung)>)> {
+    let goes = kit.goes(who)?;
     let mut hair = vec![];
     let pieces: Vec<_> = parts
         .into_iter()
@@ -790,7 +809,7 @@ fn fitted(kit: &Kit, who: Person, parts: Vec<(Piece, Option<Fit>)>, layers: Opti
             (piece, Some(mesh))
         })
         .collect();
-    Some(Shaped { eyes: goes.eyes_at(), high: goes.high(), who, painted, pieces, hair, took: begun.elapsed().as_secs_f32() * 1000.0 })
+    Some((goes, pieces, hair))
 }
 
 /// Works out the newest wish, and puts on what was worked out.
@@ -808,6 +827,20 @@ fn shape(
 ) {
     let (Some(who), Some(sitter)) = (figure.sits.as_ref().or(figure.portrait.as_ref()).map(|who| dressed(who, bench.lost_hairs())), sitter) else { return };
     let bench = &mut *bench;
+    // Another color of hair is only paint: the strands have it in this picture, the scalp beneath them when it is painted.
+    if let Some((was, _)) = &figure.shown {
+        let now = bench.dyed.unwrap_or(was.hair);
+        if who.hair != now && who.from == was.from {
+            let times = linear(who.hair) / linear(now).max(Vec3::splat(1e-4));
+            for worn in pieces(was).iter().filter(|p| p.dye == Dye::Hair).filter_map(|p| bench.worn.get(&key(p))) {
+                if let Some(mut paint) = paints.get_mut(&worn.paint) {
+                    let c = paint.base_color.to_linear();
+                    paint.base_color = Color::linear_rgba(c.red * times.x, c.green * times.y, c.blue * times.z, c.alpha);
+                }
+            }
+            bench.dyed = Some(who.hair);
+        }
+    }
     if let Some(task) = &mut bench.work
         && let Some(done) = check_ready(task)
     {
@@ -875,7 +908,8 @@ fn shape(
             Some(Coat::Lost) => None,
             _ => return,
         };
-        let before = bench.coat.as_ref().map(|c| c.0.clone());
+        let wish = Wish::of(&who);
+        let before = if bench.coats.iter().any(|c| c.0 == wish) { Some(wish) } else { bench.coat.as_ref().map(|c| c.0.clone()) };
         bench.asked = Some(who.clone());
         bench.work = Some(AsyncComputeTaskPool::get().spawn(async move { fitted(&kit, who, parts, layers, before) }));
     }
@@ -962,8 +996,17 @@ pub(super) fn one_by_one(strip: &mut Mesh, thick: f32) {
 fn put_on(commands: &mut Commands, (cloths, assets): (&mut Cloths, &AssetServer), bench: &mut Bench, sitter: Entity, (done, hair): (Shaped, HashMap<Key, Heaps>), meshes: &mut Assets<Mesh>, paints: &mut Assets<StandardMaterial>, images: &mut Assets<Image>) {
     if let Some((wish, new)) = done.painted {
         let relief = new.relief.map(|r| images.add(r)).or_else(|| bench.coat.as_ref().map(|c| c.1[1].clone())).unwrap_or_default();
-        bench.coat = Some((wish, [images.add(new.skin), relief, images.add(new.eye)]));
+        let coat = (wish, [images.add(new.skin), relief, images.add(new.eye)]);
+        bench.coats.push(coat.clone());
+        bench.coats.drain(..bench.coats.len().saturating_sub(COATS));
+        bench.coat = Some(coat);
+    } else if let Some(i) = bench.coats.iter().position(|c| c.0 == Wish::of(&done.who)) {
+        // The newest at the end.
+        let coat = bench.coats.remove(i);
+        bench.coats.push(coat.clone());
+        bench.coat = Some(coat);
     }
+    bench.dyed = None;
     let coat = bench.coat.as_ref().filter(|_| matches!(bench.layers.get(&done.who.from), Some(Coat::Ready(_)))).map(|c| &c.1);
     let keys: Vec<Key> = done.pieces.iter().map(|(p, _)| key(p)).collect();
     bench.worn.retain(|k, worn| {
