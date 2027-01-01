@@ -512,6 +512,7 @@ mod tests {
         let mut says: Vec<String> = file.values().filter_map(|s| s["what"].as_str()).map(str::to_owned).collect();
         assert!(says.len() > 20);
         says.extend(crate::ui::desktop::movement::longest());
+        says.extend(crate::ui::desktop::ships::longest());
         says.extend(["".into(), "Enter or a click opens it.".into()]);
         for ((wide, high), dots) in [(730, 1386), (1280, 689), (1920, 1080), (2560, 1440)].into_iter().flat_map(|w| [0.8, 1.0, 1.5].map(|d| (w, d))) {
             let mut app = super::super::super::look::laid_out((wide, high), dots, Panel::Paused);
