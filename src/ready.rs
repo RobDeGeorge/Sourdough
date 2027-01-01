@@ -36,7 +36,7 @@ use crate::switches::Switches;
 pub struct Unseen(pub bool);
 
 /// Of a kind, and there only to have its program made.
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub struct Trial;
 
 /// Below all ground and all water, and drawn all the same.
