@@ -550,9 +550,9 @@ const LASH: usize = 9;
 /// with 0 both edges lie in its middle, and the tangent says which way it runs, half how wide it is, in millimetres, and which edge this is.
 pub fn apart(strip: &[Vec3], upper: usize, thick: f32, usage: bevy::asset::RenderAssetUsages) -> (Mesh, Vec<(usize, f32)>) {
     let (mut at, mut made, mut corners, mut runs) = (vec![], vec![], vec![], vec![]);
-    // Soft ones cover only as much as they are wide, so there are as many as on a real lid (150 above), and they get thin only toward the end.
+    // Soft ones cover only as much as they are wide, so there are as many as on a real lid (156 above), and they get thin only toward the end.
     let soft = thick == 0.0;
-    for (begins, ends, low, each) in [(0, upper, false, if soft { 5 } else { 3 }), (upper, strip.len(), true, 2)] {
+    for (begins, ends, low, each) in [(0, upper, false, if soft { 4 } else { 3 }), (upper, strip.len(), true, 2)] {
         let eye = (ends - begins) / 2;
         for side in 0..2 {
             let begins = begins + side * eye;
@@ -1021,7 +1021,7 @@ pub mod tests {
             assert_eq!(worn.len(), 3, "{who}");
             // A head made anew has lower ones too.
             let low = if page(3).mesh.count_vertices() > UPPER { 2 * 23 * 2 * 9 } else { 0 };
-            assert!(worn[2].mesh.count_vertices() == 2 * 39 * 3 * 9 + low, "{who}: lashes one by one");
+            assert!(worn[2].mesh.count_vertices() == 2 * 39 * 4 * 9 + low, "{who}: lashes one by one");
             let skin = |what| read_from(file, 0, Some("Skin"), what);
             let (points, bones, much, corners) = (skin("POSITION"), skin("JOINTS_0"), skin("WEIGHTS_0"), skin("indices"));
             let (binds, skull) = (frame.binds(), frame.skull().unwrap());
