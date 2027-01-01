@@ -1168,9 +1168,10 @@ mod tests {
         let by = climbed(Vec3::new(-5.5, 0.0, 0.0), 0.8, ROPE, false, |_, _, _| (Vec2::Y, false, false));
         assert!(by.iter().all(|(_, s)| s.climbing().is_none()));
         // Who runs and jumps past it goes on, who runs at it has it in their hands.
-        let runs = |z| climbed_at(Vec3::new(-7.5, 0.0, z), 1.0, ROPE, false, true, |_, _, i| (Vec2::Y, i == 2, false));
+        let runs = |z| climbed_at(Vec3::new(-11.0, 0.0, z), 1.5, ROPE, false, true, |m, _, _| (Vec2::Y, m.ground.is_some() && (-7.0..-5.0).contains(&m.pos.x), false));
         assert!(runs(0.6).iter().all(|(_, s)| s.climbing().is_none()));
-        assert!(runs(0.6).last().unwrap().0.pos.x > -1.5 && runs(0.0).iter().any(|(_, s)| s.climbing().is_some()));
+        assert!(runs(0.6).last().unwrap().0.pos.x > -1.5, "{:?}", runs(0.6).last());
+        assert!(runs(0.0).iter().any(|(_, s)| s.climbing().is_some()), "{:?}", runs(0.0).last());
         // Past it at a slant with the key held: up one goes all the same.
         let slant = climbed(Vec3::new(-4.9, 0.0, -0.9), 2.5, ROPE, false, |_, s, i| (if s.climbing().is_some() { Vec2::Y } else { Vec2::ONE }, i == 0, false));
         assert!(slant.last().unwrap().1.climbing().is_some() && slant.last().unwrap().0.feet().y > 1.8, "{:?}", slant.last());
