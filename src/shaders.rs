@@ -155,6 +155,96 @@ fn a_lost_brace_is_found_in_every_shader() {
     }
 }
 
+/// Where what opens at the start of `text` closes again: the place after it.
+fn closes(text: &str, open: char, close: char) -> usize {
+    let mut deep = 0;
+    for (at, c) in text.char_indices() {
+        deep += i32::from(c == open) - i32::from(c == close);
+        if deep == 0 {
+            return at + c.len_utf8();
+        }
+    }
+    text.len()
+}
+
+/// What `@if` asks, with these names said: names, `!`, `&&`, `||` and brackets.
+fn holds(asks: &str, said: &[&str]) -> bool {
+    let parts = |by: &str| {
+        let (mut deep, mut from, mut all) = (0, 0, vec![]);
+        for (at, c) in asks.char_indices() {
+            deep += i32::from(c == '(') - i32::from(c == ')');
+            if deep == 0 && asks[at..].starts_with(by) {
+                all.push(&asks[from..at]);
+                from = at + by.len();
+            }
+        }
+        all.push(&asks[from..]);
+        all
+    };
+    let (either, both) = (parts("||"), parts("&&"));
+    let asks = asks.trim();
+    if either.len() > 1 {
+        either.iter().any(|a| holds(a, said))
+    } else if both.len() > 1 {
+        both.iter().all(|a| holds(a, said))
+    } else if let Some(not) = asks.strip_prefix('!') {
+        !holds(not, said)
+    } else if asks.starts_with('(') {
+        holds(&asks[1..asks.len() - 1], said)
+    } else {
+        said.contains(&asks)
+    }
+}
+
+/// The shader as it is made for a surface of which these names are said.
+fn made_for(text: &str, said: &[&str]) -> String {
+    let mut text: String = text.lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join("\n");
+    while let Some(at) = text.find("@if") {
+        let after = at + 3;
+        let asked = after + closes(&text[after..], '(', ')');
+        if holds(&text[after + 1..asked - 1], said) {
+            text.replace_range(at..asked, "");
+            continue;
+        }
+        // Not said: away with what it stands before, a block, a whole function or one line.
+        let rest = &text[asked..];
+        let ends = match (rest.find('{'), rest.find(';')) {
+            (Some(block), line) if line.is_none_or(|line| block < line) => block + closes(&rest[block..], '{', '}'),
+            (_, Some(line)) => line + 1,
+            _ => rest.len(),
+        };
+        text.replace_range(at..asked + ends, "");
+    }
+    text
+}
+
+/// Functions of the file that are called for such a surface but left out for it.
+fn left_out(text: &str, said: &[&str]) -> Vec<String> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let told = |text: &str| text.split("fn ").skip(1).filter_map(|f| f.split(|c| !word(c)).next().map(str::to_owned)).collect::<Vec<_>>();
+    let made = made_for(text, said);
+    let there = told(&made);
+    let missing = told(text).into_iter().filter(|name| !there.contains(name));
+    missing.filter(|name| made.match_indices(&format!("{name}(")).any(|(at, _)| !made[..at].ends_with(word))).collect()
+}
+
+/// On 31 December the hair light passed every test, and the islanders were bald: `sunlit` was not there for what is SKINNED and no SKIN.
+#[test]
+fn no_kind_of_surface_calls_what_is_left_out_for_it() {
+    let files = ours();
+    let text = |name: &str| &files.iter().find(|f| f.0 == name).unwrap().1;
+    let painted = text("painted.wesl");
+    let kinds: [&[&str]; 8] = [&[], &["MULLEIN"], &["SKINNED"], &["SKINNED", "SKIN"], &["SKINNED", "HAIR"], &["SKINNED", "HAIR", "FRINGE"], &["SMALL"], &["LAMPS", "USUAL"]];
+    for kind in kinds {
+        let said = [kind, &["VERTEX_UVS_A", "VERTEX_NORMALS", "VERTEX_POSITIONS", "VERTEX_COLORS"]].concat();
+        assert_eq!(left_out(painted, &said), Vec::<String>::new(), "for {kind:?}");
+    }
+    // As it was that day.
+    let bald = painted.replace("@if(SKIN || HAIR || (!SKINNED && !MULLEIN))", "@if(SKIN || (!SKINNED && !MULLEIN))");
+    assert_ne!(&bald, painted);
+    assert_eq!(left_out(&bald, &["SKINNED", "HAIR", "VERTEX_UVS_A"]), ["sunlit"]);
+}
+
 #[cfg(test)]
 mod words {
     /// The language keeps these for itself: one of them as a name, and the whole file is not drawn, with a line in the log
