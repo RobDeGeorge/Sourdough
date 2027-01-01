@@ -2731,7 +2731,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // Each hair's brightness in the picture is its own: so is its lean. What the vertices say of the roots is shade.
             var plain_hair = pbr.material.base_color.rgb;
             @if(VERTEX_COLORS) { plain_hair /= max(in.color.rgb, vec3<f32>(0.001)); }
-            strand_here = Strand(hair_runs, one_hair(pbr.material.base_color.rgb), clamp(pbr.material.perceptual_roughness * 0.55, 0.22, 0.48), pbr.N, hairs_own(plain_hair));
+            strand_here = Strand(hair_runs, one_hair(pbr.material.base_color.rgb), clamp(pbr.material.perceptual_roughness * 0.55, 0.22, 0.48), pbr.N, 0.0, hairs_own(plain_hair));
             hair_open = clamp(open.x, 0.0, 1.0);
             // Its picture (blender/people/kit/tufts3.py) has two rows of tufts, each with its roots on top: down there the others stand close.
             @if(VERTEX_UVS_A) { hair_open *= mix(0.45, 1.0, smoothstep(0.0, 0.55, fract(in.uv.y * 2.0))); }
