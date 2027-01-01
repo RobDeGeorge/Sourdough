@@ -248,7 +248,7 @@ fn toast(
 /// The world's camera comes when the area has been read and goes with it. Until then the loader,
 /// or why there is no world, needs one to be drawn by.
 #[derive(Component)]
-struct Stopgap;
+pub(super) struct Stopgap;
 
 fn stopgap(mut commands: Commands, panel: Res<Panel>, world: Query<(), With<PlayerCamera>>, own: Query<Entity, With<Stopgap>>, loader: Single<Entity, With<Loader>>) {
     // While arriving it lies over the world's own picture: the world's camera needs drawing

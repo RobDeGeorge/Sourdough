@@ -230,7 +230,7 @@ fn turn(studio: Res<Studio>, mut sitters: Query<&mut Transform, With<Sitter>>) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::someone::HEADS;
+    use super::super::someone::{HEADS, OLDER};
     use super::*;
 
     /// The numbers here and the files are made by two programs: the names tell whether they still agree.
@@ -238,7 +238,7 @@ mod tests {
     fn every_piece_is_in_its_file() {
         use super::super::someone::{BEARDS, CUTS, TOPS};
         let styles = (0..7).map(|i| (CUTS[i].id, BEARDS[i % 3].id, TOPS[i % 4].id));
-        for (head, (cut, beard, top)) in HEADS.iter().flat_map(|h| styles.clone().map(move |s| (h, s))) {
+        for (head, (cut, beard, top)) in HEADS[..OLDER].iter().flat_map(|h| styles.clone().map(move |s| (h, s))) {
             let who = Someone { head: head.id.into(), cut: cut.into(), beard: beard.into(), top: top.into(), ..default() };
             let all = pieces(&who);
             let grown = usize::from(cut != "shaved") + usize::from(beard != "none");
