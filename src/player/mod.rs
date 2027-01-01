@@ -10,6 +10,8 @@ pub mod climb;
 pub mod movement;
 pub mod moves;
 pub mod outside;
+pub mod neck;
+mod runs;
 pub mod swim;
 mod through;
 pub mod under;
@@ -256,7 +258,7 @@ fn move_player(
             let both = Both { tall: with(false), low: with(true) };
             let jump = if quick && switches.on("forgiving_jumps") { moves.press(&mut motion, &both, jump, surface, &area.recipes.moves, time.delta()) } else { jump };
             let keeps_on = Flow { keeps: switches.on("keeps_speed"), turns: switches.on("steers_air"), leaps: switches.on("slides_leap"), hands: switches.on("quick_hands"), slopes: switches.on("slopes_pay"), walls: switches.on("walls_hold"), rims: switches.on("falls_softly") };
-            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs"), climb: climb.0, cable: climb.1, keys: Vec2::new(intent.travel.x, intent.travel.z), flow: keeps_on };
+            let ask = Ask { way: intent.walk_direction(), sprint: intent.hurries(), jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs"), climb: climb.0, cable: climb.1, keys: Vec2::new(intent.travel.x, intent.travel.z), flow: keeps_on };
             let moved = quick && moves.advance(&mut motion, &both, ask, &area.recipes.moves, time.delta());
             // Jumping, and water to the chest, bring you up as well.
             if moved {
@@ -269,7 +271,7 @@ fn move_player(
             let solids = with(motion.low);
             let mut wants = Vec3::ZERO;
             if !moved && (motion.low || !swim::advance(&mut motion, &mut swim, &solids, &intent, jump, surface, flow, time.delta())) {
-                let speed = if motion.low { motion.limbs.crouched } else if intent.sprint { motion.limbs.run } else { motion.limbs.walk };
+                let speed = if motion.low { motion.limbs.crouched } else if intent.hurries() { motion.limbs.run } else { motion.limbs.walk };
                 let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep) + flow.with_y(0.0) * swim::pushed(deep);
                 let wish = if quick { moves::carried(&mut motion, &moves, ask, wish, &area.recipes.moves, time.delta()) } else { wish };
                 motion::advance(&mut motion, &solids, wish, jump, time.delta());
