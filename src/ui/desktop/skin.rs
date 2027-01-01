@@ -352,10 +352,10 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     // Under white hair the scalp is as light as the skin: in the dark it would edge the hairline in gray.
     let fair = smooth(0.12, 0.45, wish.hair.element_sum() / 3.0);
     // Between the hairs of a brow the skin is seen: gray ones would else be blue on it.
-    let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30 + 0.28 * smooth(0.10, 0.35, wish.hair.element_sum() / 3.0)), (wish.hair * 0.90).lerp(tone * (0.5 + 0.35 * fair), 0.20 + 0.45 * fair));
+    let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30 + 0.28 * smooth(0.10, 0.35, wish.hair.element_sum() / 3.0)), (wish.hair * 0.90).lerp(tone * 0.5, 0.20));
     // Under hair in locks of its own nothing of the skin is left, or it shines red between them; and light makes skin redder yet.
     let covered = wish.scalp < 1.0;
-    let root = if covered { wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.45) * 0.90 * wish.scalp } else { root };
+    let root = if covered { (wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.45) * 0.90 * wish.scalp).lerp(tone * 0.85, 0.65 * fair) } else { root };
     // Hair that has just been cut shows its skin between.
     let shadow = (tone * 0.30 + wish.hair * 0.50).lerp(tone * 0.10 + wish.hair * 0.85, smooth(0.6, 1.0, stubble));
     let to = |v: f32| v / 255.0;
