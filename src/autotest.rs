@@ -70,7 +70,8 @@ struct Leg {
     /// Before that, pick up what we are looking at.
     #[serde(default)]
     grab: bool,
-    /// Sprint there, and press these as each point is passed: `["jump", [x, z]]` or `["crouch", [x, z]]`.
+    /// Sprint there, and press these as each point is passed: `["jump", [x, z]]` or `["crouch", [x, z]]`; `["jump:14.3", ...]` waits
+    /// until the feet are so high: off a rope.
     #[serde(default)]
     sprint: Option<Vec<(String, [f32; 2])>>,
     /// On the way there, so many walls must have been run along.
@@ -247,6 +248,8 @@ struct Run {
     lingered: f32,
     /// How often Space was pressed to climb out, and whether it is down.
     presses: (u32, bool),
+    /// Out of the water and on one's feet, now or up to 14 pictures ago.
+    stood: bool,
     /// How long each picture took meanwhile, in milliseconds.
     ticks: Vec<f32>,
     /// The same while walking there.
@@ -665,6 +668,7 @@ impl Plugin for AutotestPlugin {
  passed: 0,
             lingered: 0.0,
             presses: (0, false),
+            stood: false,
             ticks: vec![],
             strides: vec![],
             ticked: None,
@@ -1132,10 +1136,15 @@ fn drive(
             let press = *frames <= CLIMB_FRAMES - 5 && *frames > CLIMB_FRAMES - 60 && matches!(*swim, Swim::Yes { under: false, ledge: true, .. });
             intent.jump = press;
             run.presses = (run.presses.0 + (press && !run.presses.1) as u32, press);
+            // A deck in the swell drops away from under the feet for a moment: to have stood on it just before counts.
+            run.stood = *swim == Swim::No && (motion.ground.is_some() || run.stood && *frames < 20);
             if *frames == 5 {
-                let ok = motion.ground.is_some() && *swim == Swim::No;
+                let ok = run.stood;
                 println!("{}  climbed out at {}, feet at {:.2}", if ok { "ok  " } else { "FAIL" }, leg.name, motion.feet().y);
-                println!("      Space pressed {} time(s)", run.presses.0);
+                println!("      Space pressed {} time(s); now {:?}, on ground {}", run.presses.0, *swim, motion.ground.is_some());
+                if !ok {
+                    println!("FAIL  {}: {:?}, on ground {}", leg.name, *swim, motion.ground.is_some());
+                }
                 run.failures += !ok as u32;
             }
         }
@@ -1312,9 +1321,10 @@ fn drive(
         intent.sprint = leg.sprint.is_some();
         if let Some((key, at)) = leg.sprint.as_ref().and_then(|keys| keys.get(run.keyed))
             && Vec2::from(*at).distance(from.xz()) < 0.4
+            && key.split_once(':').is_none_or(|(_, high)| high.parse().is_ok_and(|high: f32| motion.feet().y >= high))
         {
             println!("      {key} at {:.1?}, feet at {:.2}, {:.1} m/s", from.xz(), motion.feet().y, motion.vel.with_y(0.0).length());
-            (intent.jump, intent.crouch) = (key == "jump", key == "crouch");
+            (intent.jump, intent.crouch) = (key.starts_with("jump"), key == "crouch");
             run.keyed += 1;
         }
         return;
@@ -1351,6 +1361,7 @@ fn drive(
     }
     run.elapsed = 0.0;
     run.presses = (0, false);
+    run.stood = false;
     run.heard.clear();
     asks.write_batch(leg.ask.iter().cloned());
     run.settling = Some(if leg.grab { THROW_FRAME + GRAB_TIME } else if leg.throw || leg.moves.is_some() { THROW_FRAME + 1 } else if leg.climb { CLIMB_FRAMES } else { SETTLE_FRAMES });
