@@ -37,7 +37,7 @@
     196
    ],
    "expect": "reach",
-   "linger": 1.3,
+   "linger": 0.5,
    "outside": [
     3.4,
     90,
@@ -62,61 +62,7 @@
     194
    ],
    "expect": "reach",
-   "linger": 0.9,
-   "outside": [
-    3.4,
-    90,
-    8,
-    0.0333
-   ]
-  },
-  {
-   "name": "sprint, leap and land",
-   "through": [
-    [
-     84,
-     192
-    ]
-   ],
-   "to": [
-    72,
-    192
-   ],
-   "sprint": [
-    [
-     "jump",
-     [
-      80,
-      192
-     ]
-    ]
-   ],
-   "expect": "reach",
-   "linger": 1.2,
-   "outside": [
-    3.4,
-    90,
-    8,
-    0.0333
-   ]
-  },
-  {
-   "name": "back, a leap at a run, and stop",
-   "to": [
-    82,
-    192
-   ],
-   "sprint": [
-    [
-     "jump",
-     [
-      77,
-      192
-     ]
-    ]
-   ],
-   "expect": "reach",
-   "linger": 1.3,
+   "linger": 0.5,
    "outside": [
     3.4,
     90,

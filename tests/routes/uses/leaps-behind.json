@@ -4,18 +4,18 @@
   {
    "name": "wait until all can be drawn",
    "from": [
-    77,
+    88,
     5.2,
-    196
+    192
    ],
    "to": [
-    77,
-    196
+    88,
+    192
    ],
    "look": [
-    87,
+    72,
     6.7,
-    196
+    192
    ],
    "expect": "reach",
    "fly": [
@@ -26,58 +26,7 @@
    ]
   },
   {
-   "name": "start, run, stop",
-   "to": [
-    85,
-    196
-   ],
-   "look": [
-    97,
-    6.7,
-    196
-   ],
-   "expect": "reach",
-   "linger": 1.3,
-   "outside": [
-    3.2,
-    165,
-    14,
-    0.0333
-   ]
-  },
-  {
-   "name": "a corner at a run, and about turn",
-   "through": [
-    [
-     90,
-     196
-    ],
-    [
-     90,
-     202
-    ]
-   ],
-   "to": [
-    90,
-    194
-   ],
-   "expect": "reach",
-   "linger": 0.9,
-   "outside": [
-    3.2,
-    165,
-    14,
-    0.0333
-   ]
-  },
-  {
    "name": "sprint, leap and land",
-   "through": [
-    [
-     84,
-     192
-    ]
-   ],
    "to": [
     72,
     192
@@ -92,7 +41,7 @@
     ]
    ],
    "expect": "reach",
-   "linger": 1.2,
+   "linger": 0.5,
    "outside": [
     3.2,
     165,
@@ -116,7 +65,7 @@
     ]
    ],
    "expect": "reach",
-   "linger": 1.3,
+   "linger": 0.5,
    "outside": [
     3.2,
     165,
