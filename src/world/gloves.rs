@@ -7,12 +7,12 @@ use bevy::gltf::{Gltf, GltfMesh, GltfNode};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use super::in_hand::{Carried, Holds, Place, pieces};
+use super::in_hand::{Carried, Holds, Place, free, pieces};
 use super::loose::{Grasp, Hands, Loose};
 use super::painted::Painted;
 use crate::world::layers::Layer;
 use crate::player::outside::Outside;
-use crate::player::{PlayerCamera, PlayerIntent};
+use crate::player::{MoveMode, Player, PlayerCamera, PlayerIntent};
 use crate::area::{CurrentArea, InArea};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -225,16 +225,19 @@ fn beside(eye: &Transform, grip: &Transform, away: f32, casts: Transform) -> Tra
     Transform::from_matrix(grip.to_matrix().inverse() * (*eye * there).to_matrix())
 }
 
+/// Nothing is held while one sits or rides: the arms are needed for the bar and the oars, and went to a tool nobody saw (note 154).
 fn show(
     time: Res<Time>,
+    mode: Single<&MoveMode, With<Player>>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Glove>)>,
     things: Query<(&Carried, &Transform), Without<Glove>>,
     mut hands: Query<(&ChildOf, &mut Glove, &mut Transform, &mut Visibility)>,
     cuffs: Query<(&ChildOf, &Cuff, &Transform), (Without<Glove>, Without<Carried>, Without<PlayerCamera>)>,
     mut wrists: ResMut<Wrists>,
 ) {
+    let free = free(**mode);
     for (of, mut glove, mut at, mut seen) in &mut hands {
-        let held = things.get(of.parent()).ok().filter(|(t, _)| t.place == Place::Hand);
+        let held = things.get(of.parent()).ok().filter(|(t, _)| free && t.place == Place::Hand);
         let was = *seen;
         seen.set_if_neq(if held.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         let Some((thing, tool)) = held else { continue };
@@ -262,7 +265,7 @@ fn show(
         }
     }
     // No hand has been made for the glass yet: one's own is there, below it and behind it.
-    if let Some((_, glass)) = things.iter().find(|(t, _)| t.name == super::hop::NAME && t.place == Place::Hand) {
+    if let Some((_, glass)) = things.iter().find(|(t, _)| free && t.name == super::hop::NAME && t.place == Place::Hand) {
         *wrists = Wrists([wrists.0[0], Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075))], [false, true]);
     }
 }
@@ -279,7 +282,7 @@ fn lifts(
         return;
     }
     let Some((thing, grasp, at)) = hands.0.and_then(|h| things.get(h).ok()) else { return };
-    let to = thing.wrists(at, grasp.copied().unwrap_or_default(), intent.look());
+    let to = thing.wrists(at, grasp.copied().unwrap_or_default(), intent.look(), switches.on("carries_low"));
     *wrists = Wrists(to, to.map(|w| w.is_some()));
 }
 
@@ -304,6 +307,37 @@ mod tests {
         let names: Vec<&str> = model["nodes"].as_array().unwrap().iter().filter_map(|n| n["name"].as_str()).collect();
         for (thing, hands) in [("Sword", 1), ("Axe", 1), ("Hammer", 1), ("Portal_Gun", 2), ("Laser_Rifle", 2)] {
             assert_eq!(names.iter().filter(|n| holds(n, thing)).count(), hands, "{thing}: {names:?}");
+        }
+    }
+
+    /// Note 154: with the portal gun drawn on to the Skimmer, and both arms went up to where it would have been. On foot they still do.
+    #[test]
+    fn whoever_sits_or_rides_has_their_hands_for_that() {
+        use bevy::ecs::system::RunSystemOnce;
+        for (thing, sides) in [("Portal_Gun", [true, true]), ("Sword", [false, true]), (super::super::hop::NAME, [false, true])] {
+            let mut world = World::new();
+            world.init_resource::<Time>();
+            world.init_resource::<Wrists>();
+            let player = world.spawn((Player::default(), MoveMode::Walk)).id();
+            world.spawn((PlayerCamera::default(), Transform::from_xyz(4.0, 9.0, 2.0)));
+            let mut carried = Carried::new(thing, 3, None);
+            carried.place = Place::Hand;
+            let tool = world.spawn((carried, Transform::from_xyz(4.2, 8.8, 1.5))).id();
+            if thing != super::super::hop::NAME {
+                let gloves = world.spawn((Glove { arm: None, turned: 0.0 }, Transform::default(), Visibility::Hidden, ChildOf(tool))).id();
+                for (right, there) in [false, true].into_iter().zip(sides) {
+                    if there {
+                        world.spawn((Cuff { ends: Vec3::Z * 0.1, right }, Transform::default(), ChildOf(gloves)));
+                    }
+                }
+            }
+            for (mode, holds) in [(MoveMode::Walk, true), (MoveMode::Ride, false), (MoveMode::Row, false), (MoveMode::Sit, false), (MoveMode::Barrel, false), (MoveMode::Walk, true)] {
+                *world.get_mut::<MoveMode>(player).unwrap() = mode;
+                world.run_system_once(show).unwrap();
+                let wrists = world.resource::<Wrists>();
+                assert_eq!(wrists.0.map(|w| w.is_some()), sides.map(|s| s && holds), "{thing}, {mode:?}");
+                assert!(holds || !wrists.1[1], "{thing}, {mode:?}: a hand closed round nothing");
+            }
         }
     }
 
