@@ -329,7 +329,7 @@ const MUG: Vec3 = Vec3::new(0.0, 1.13, -0.27);
 const FINGERS: Vec3 = Vec3::new(-0.1598, 0.3693, -0.9155);
 pub const ROUND_A_MUG: [Vec3; 2] = [Vec3::new(-0.0707, 1.1455, -0.1872), Vec3::new(0.0707, 1.1455, -0.1872)];
 /// Palms on the mug, the fingers side by side and their ends round it: found by `the_best_hold_on_a_mug`, as are the three above.
-const CUPPED: Hold = Hold { bound: 1.0, grip: 0.02, flat: 0.971, close: 0.807, wrap: 0.516 };
+const CUPPED: Hold = Hold { bound: 1.0, grip: 0.02, flat: 0.971, close: 0.807, wrap: 0.516, ball: 0.0 };
 
 /// Where it is while its holder has turned so far.
 fn mug_at(turned: f32) -> Transform {
@@ -843,7 +843,7 @@ mod tests {
             let mut pose = settled.clone();
             (pose.at[super::super::gait::HANDS[0]], pose.at[super::super::gait::HANDS[1]]) = (wrist * Vec3::new(-1.0, 1.0, 1.0), wrist);
             cup(&bare, &mut pose, Quat::IDENTITY, fingers);
-            let now = bare.frame.carry(&pose, [Hold { bound: 1.0, grip: p[5], flat: p[6], close: p[7], wrap: p[8] }; 2], None);
+            let now = bare.frame.carry(&pose, [Hold { bound: 1.0, grip: p[5], flat: p[6], close: p[7], wrap: p[8], ball: 0.0 }; 2], None);
             let all = gaps(&bare, &now, 1, mug);
             let low = all.iter().copied().fold(f32::MAX, f32::min);
             // The two hands may not go through each other either: each keeps to its own side.
