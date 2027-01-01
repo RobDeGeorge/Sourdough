@@ -73,6 +73,12 @@ impl Curtain {
     pub fn hides(&self) -> bool {
         self.down
     }
+
+    /// The same, but only until all is made: what should not be seen for even one picture when the loader goes, as the
+    /// blur behind the menu, has gone again by then.
+    pub fn still_makes(&self) -> bool {
+        self.down && self.quiet == 0
+    }
 }
 
 pub struct CurtainPlugin;
