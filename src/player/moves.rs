@@ -608,7 +608,7 @@ impl Moves {
         if !holds || !fits(&solids.tall, feet.with_x(to.x).with_z(to.z), HALF_HEIGHT) {
             return false;
         }
-        (self.doing, self.early) = (Doing::Climbs { on, out, waits: !comes }, None);
+        (self.doing, self.early) = (Doing::Climbs { on, out, waits: !on.rope() && !comes }, None);
         (self.last_wall, self.caught, self.leapt) = (None, None, false);
         (m.vel, m.ground) = (Vec3::ZERO, None);
         true
@@ -1140,6 +1140,9 @@ mod tests {
         // Walking against it is nothing; with a jump one gets hold of it.
         let by = climbed(Vec3::new(-5.5, 0.0, 0.0), 0.8, ROPE, false, |_, _, _| (Vec2::Y, false, false));
         assert!(by.iter().all(|(_, s)| s.climbing().is_none()));
+        // Past it at a slant with the key held: up one goes all the same.
+        let slant = climbed(Vec3::new(-4.9, 0.0, -0.9), 2.5, ROPE, false, |_, s, i| (if s.climbing().is_some() { Vec2::Y } else { Vec2::ONE }, i == 0, false));
+        assert!(slant.last().unwrap().1.climbing().is_some() && slant.last().unwrap().0.feet().y > 1.8, "{:?}", slant.last());
         let path = climbed(Vec3::new(-4.8, 0.0, 0.0), 11.0, ROPE, false, |_, _, i| {
             (if i < 330 { Vec2::Y } else if i < 390 { Vec2::X } else { Vec2::NEG_Y }, i == 0, false)
         });

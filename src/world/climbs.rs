@@ -90,11 +90,11 @@ fn both() -> [Climb; 2] {
     ]
 }
 
-/// What the rope hangs from: a post beyond it, an arm towards the deck, and a brace. Nothing stands between the rope and the deck.
+/// What the rope hangs from: a post beyond it, deep in the slope, an arm towards the deck, and a brace. Nothing stands between the rope and the deck.
 fn frame() -> [(Vec3, Vec3, f32); 3] {
     let post = HANGS + 1.0;
     [
-        (side(AT[1], post, GROUND - 0.6), side(AT[1], post, BEAM + 0.15), 0.11),
+        (side(AT[1], post, GROUND - 2.0), side(AT[1], post, BEAM + 0.15), 0.11),
         (side(AT[1], post + 0.25, BEAM), side(AT[1], HANGS - 0.30, BEAM), 0.085),
         (side(AT[1], post, BEAM - 0.75), side(AT[1], HANGS + 0.25, BEAM), 0.055),
     ]

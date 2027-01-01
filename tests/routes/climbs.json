@@ -2,6 +2,25 @@
  "area": "island_cove",
  "legs": [
   {
+   "name": "wait until all can be drawn",
+   "from": [
+    -97.83,
+    11.9,
+    61.78
+   ],
+   "to": [
+    -97.83,
+    61.78
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
    "name": "up the ladder on to the deck",
    "from": [
     -97.83,
@@ -16,7 +35,7 @@
    "height": 14.41,
    "outside": [
     3.2,
-    110,
+    -110,
     8,
     0.1
    ]
@@ -44,13 +63,13 @@
   {
    "name": "up the rope and off it on to the deck",
    "from": [
-    -102.94,
+    -101.07,
     11.9,
-    63.57
+    60.43
    ],
    "to": [
-    -98.47,
-    65.76
+    -96.8,
+    65.45
    ],
    "expect": "reach",
    "height": 14.41,
@@ -58,29 +77,23 @@
     [
      "jump",
      [
-      -100.48,
-      63.12
+      -99.78,
+      61.94
      ]
     ],
     [
      "jump:14.3",
      [
-      -99.1,
-      62.87
+      -99.0,
+      62.85
      ]
     ]
    ],
    "outside": [
-    3.4,
-    100,
+    3.2,
+    -110,
     5,
     0.1
-   ],
-   "through": [
-    [
-     -99.0,
-     62.85
-    ]
    ]
   }
  ]
