@@ -10,7 +10,7 @@ use super::super::Panel;
 use super::super::curtain::Curtain;
 use super::super::here::Here as Place;
 use super::super::keep::{Heading, Kept};
-use super::super::look::{Theme, bold, font, gold, held, muted, palette, pearl, rim, window, words};
+use super::super::look::{BETWEEN, FRAME, Theme, bold, font, gold, held, muted, palette, pearl, rim, window, words};
 use super::super::pace::Pace;
 use super::*;
 use super::Label;
@@ -21,8 +21,9 @@ use crate::switches::Switches;
 /// Until the bus has been read, or when nobody answers.
 pub const NO_NEWS: &str = "No news";
 
-/// What the menu is laid out for, in points; letters shrink and grow with the window so that it always fits.
-pub const NEEDS: Vec2 = Vec2::new(1280.0, 720.0);
+/// So wide is the page's own window where others stand beside it. Without them it takes all of the frame.
+const MAIN: f32 = 650.0;
+const RIGHT: f32 = FRAME.x - BETWEEN - MAIN;
 /// How high a line of the page is, and how many blocks a bar has.
 const LINE: f32 = 32.0;
 const BLOCKS: usize = 20;
@@ -39,8 +40,6 @@ const WHAT: f32 = 8.0 * 17.0;
 pub struct Main;
 #[derive(Component)]
 pub struct Left;
-#[derive(Component)]
-pub struct Body;
 /// A window that is there on some pages only.
 #[derive(Component)]
 pub struct Side(&'static [Page]);
@@ -107,17 +106,11 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     commands.spawn((ChildOf(bar), Fact::Where, Text::new(""), font(14.0), TextColor(pearl()), TextLayout::no_wrap(), Node { flex_grow: 1.0, flex_basis: px(0), min_width: px(0), overflow: Overflow::clip(), margin: UiRect::horizontal(px(28)), ..default() }));
     commands.spawn((ChildOf(bar), Fact::Now, Text::new(""), font(14.0), TextColor(gold()), TextLayout::no_wrap(), Node { flex_shrink: 0.0, margin: UiRect::right(px(12)), ..default() }));
 
-    let body = commands
-        .spawn((
-            ChildOf(whole),
-            Node { position_type: PositionType::Absolute, left: px(14), right: px(14), top: px(70), bottom: px(24), justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: px(14), ..default() },
-        ))
-        .id();
-    let column = |commands: &mut Commands| commands.spawn((ChildOf(body), Node { flex_direction: FlexDirection::Column, row_gap: px(8), flex_shrink: 0.0, ..default() })).id();
-    let left = column(commands);
+    let body = super::super::look::frame(commands, whole);
+    let column = |commands: &mut Commands, wide: f32| commands.spawn((ChildOf(body), Node { width: px(wide), height: percent(100), flex_direction: FlexDirection::Column, row_gap: px(8), flex_shrink: 0.0, ..default() })).id();
+    let left = column(commands, MAIN);
     commands.entity(left).insert(Left);
-    commands.entity(body).insert(Body);
-    let main = window(commands, left, "menu", true, default());
+    let main = window(commands, left, "menu", true, Node { flex_grow: 1.0, flex_basis: px(0), min_height: px(0), ..default() });
     commands.entity(main).insert(Main);
     commands.spawn((
         ChildOf(main),
@@ -127,18 +120,22 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     ));
     commands.spawn((ChildOf(main), scroll_bar()));
     let side = |commands: &mut Commands, into: Entity, title: &str, pages: &'static [Page], node: Node| {
-        let holder = commands.spawn((ChildOf(into), Side(pages), Node { flex_direction: FlexDirection::Column, ..default() })).id();
+        let holder = commands.spawn((ChildOf(into), Side(pages), Node { flex_direction: FlexDirection::Column, flex_grow: node.flex_grow, ..default() })).id();
         window(commands, holder, title, false, node)
     };
     let keys = side(commands, left, "keys", &[Page::Main, Page::Settings, Page::Graphics], default());
     let dev_keys = side(commands, left, "keys", &[Page::Dev], default());
+    let long_keys = side(commands, left, "keys", &[Page::Keys, Page::Board, Page::Notes], default());
+    told(commands, long_keys, &[("↑ ↓", " or the wheel move the page   "), ("1-7", " pages")]);
+    told(commands, long_keys, &[("mouse", " does it all   "), ("esc", " resumes")]);
     told(commands, dev_keys, &[("↑ ↓", " choose   "), ("enter", " does it   "), ("← →", " change")]);
     told(commands, dev_keys, &[("letters", " look for something in an open part   "), ("F1", " closes")]);
     told(commands, keys, &[("↑ ↓", " choose   "), ("← →", " change   "), ("1-7", " pages")]);
     told(commands, keys, &[("mouse", " does it all   "), ("esc", " resumes")]);
 
-    let right = column(commands);
-    let you = side(commands, right, "you", &[Page::Main, Page::Settings], Node { width: px(500), ..default() });
+    let right = column(commands, RIGHT);
+    commands.entity(right).insert(Side(&[Page::Main, Page::Settings, Page::Graphics, Page::Dev]));
+    let you = side(commands, right, "you", &[Page::Main, Page::Settings], default());
     let row = commands.spawn((ChildOf(you), Node { column_gap: px(22), align_items: AlignItems::Center, ..default() })).id();
     moons(commands, row, pictures);
     let facts = commands.spawn((ChildOf(row), Node { flex_direction: FlexDirection::Column, row_gap: px(1), ..default() })).id();
@@ -151,26 +148,32 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     }
     swatches(commands, facts, 28.0, 14.0);
 
-    let board = side(commands, right, "board", &[Page::Main], Node { width: px(500), height: px(196), ..default() });
+    let board = side(commands, right, "board", &[Page::Main], Node { height: px(196), ..default() });
     commands.spawn((ChildOf(board), InShort, Node { flex_direction: FlexDirection::Column, overflow: Overflow::clip(), ..default() }, children![words(NO_NEWS, 14.0, muted())]));
 
-    let theme = side(commands, right, "theme", &[Page::Main, Page::Settings], Node { width: px(500), ..default() });
+    let theme = side(commands, right, "theme", &[Page::Main, Page::Settings], to_the_foot());
     commands.spawn((ChildOf(theme), Fact::Theme, words("", 14.0, gold())));
     swatches(commands, theme, 48.0, 26.0);
     commands.spawn((ChildOf(theme), words("Menus, map, card and compass wear it", 13.0, muted()), Node { margin: UiRect::top(px(8)), ..default() }));
 
-    let speed = side(commands, right, "speed", &[Page::Graphics, Page::Dev], Node { width: px(400), ..default() });
+    let speed = side(commands, right, "speed", &[Page::Graphics, Page::Dev], default());
     commands.spawn((ChildOf(speed), Fact::Spark, Text::new(""), font(14.0), TextColor(palette()[3]), TextLayout::no_wrap(), LineHeight::RelativeToFont(1.0)));
     commands.spawn((ChildOf(speed), Fact::Speed, words("", 14.0, pearl()), Node { margin: UiRect::top(px(8)), ..default() }));
 
-    let about = side(commands, right, "about", &[Page::Graphics], Node { width: px(400), ..default() });
+    let about = side(commands, right, "about", &[Page::Graphics], to_the_foot());
     commands.spawn((ChildOf(about), Fact::About, words("", 14.0, gold()), TextLayout::no_wrap(), Node { height: px(21), ..default() }));
     commands.spawn((ChildOf(about), Fact::Costs, words("", 14.0, pearl()), Node { height: px(42), ..default() }));
     commands.spawn((ChildOf(about), words("All but \"finer\" changes at once", 13.0, muted()), Node { margin: UiRect::top(px(6)), ..default() }));
 
-    let tool = side(commands, right, "what it is", &[Page::Dev], Node { width: px(400), ..default() });
+    // As high as its words: under it one sees in the world what one changes.
+    let tool = side(commands, right, "what it is", &[Page::Dev], default());
     commands.spawn((ChildOf(tool), Fact::Tool, held("", 14.0, gold(), Justify::Left, Node { height: px(36), ..default() })));
     commands.spawn((ChildOf(tool), Fact::What, held("", 14.0, pearl(), Justify::Left, Node { height: px(WHAT), ..default() })));
+}
+
+/// The lowest window of a column: it ends where the frame does.
+fn to_the_foot() -> Node {
+    Node { flex_grow: 1.0, ..default() }
 }
 
 /// Keys and what they do, on one line.
@@ -278,7 +281,8 @@ fn lit(part: f32) -> usize {
     (part.clamp(0.0, 1.0) * BLOCKS as f32).round() as usize
 }
 
-/// The page's window is as large as the page wants it.
+/// What stands beside the page, and its name. The frame is the same for all of them: what is longer moves inside, what is shorter
+/// leaves room.
 pub fn fit(
     menu: Res<Menu>,
     theme: Res<Theme>,
@@ -287,30 +291,18 @@ pub fn fit(
     children: Query<&Children>,
     mut texts: Query<&mut Text>,
     sides: Query<(Entity, &Side)>,
-    bodies: Query<Entity, With<Body>>,
+    lefts: Query<Entity, With<Left>>,
     mut shown: Local<Option<(Page, usize, Entity)>>,
 ) {
     let Ok((main, outer)) = mains.single() else { return };
     if !theme.terminal() || shown.replace((menu.page, menu.items.len(), main)) == Some((menu.page, menu.items.len(), main)) {
         return;
     }
-    let long = menu.items.is_empty();
-    let wide = match menu.page {
-        Page::Main => 420.0,
-        Page::Dev => 650.0,
-        _ if long => 1040.0,
-        _ => 610.0,
-    };
-    // Longer than the window is high: then it moves.
-    let high = if menu.page == Page::Dev { (menu.items.len() as f32 * LINE + 38.0).min(500.0) } else if long { 620.0 } else { menu.items.len() as f32 * LINE + 38.0 };
-    // To the sides, with the world between.
-    for body in &bodies {
-        if let Ok(mut node) = nodes.get_mut(body) {
-            node.justify_content = if menu.page == Page::Dev { JustifyContent::SpaceBetween } else { JustifyContent::Center };
+    let alone = matches!(menu.page, Page::Keys | Page::Board | Page::Notes);
+    for left in &lefts {
+        if let Ok(mut node) = nodes.get_mut(left) {
+            node.width = px(if alone { FRAME.x } else { MAIN });
         }
-    }
-    if let Ok(mut node) = nodes.get_mut(outer.parent()) {
-        (node.width, node.height) = (px(wide), px(high));
     }
     // Its title is the only text in the frame around it.
     for part in children.iter_descendants(outer.parent()).filter(|e| *e != main).take(12) {
@@ -454,6 +446,54 @@ pub fn blur(mut commands: Commands, panel: Res<Panel>, menu: Res<Menu>, theme: R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Note 163: whichever page is open, and whatever it holds, the frame, its two edges and the foot line stand where they stood.
+    #[test]
+    fn nothing_skips_from_page_to_page() {
+        use bevy::ui::{ComputedNode, UiGlobalTransform};
+
+        for ((wide, high), dots) in [(1280, 720), (2560, 1440), (3840, 2160), (1280, 800), (730, 1386)].into_iter().flat_map(|w| [1.0, 1.5].map(|d| (w, d))) {
+            let mut app = super::super::super::look::laid_out((wide, high), dots, Panel::Paused);
+            app.insert_resource(Menu { person: true, dev: true, terminal: true, ..default() }).add_systems(Update, fit);
+            app.world_mut().run_system_cached(|mut commands: Commands, mut pictures: ResMut<Assets<Image>>| setup(&mut commands, &mut pictures)).unwrap();
+            let mut first: Option<(Page, Vec<Vec2>)> = None;
+            for page in PAGES.map(|p| p.0) {
+                let mut menu = app.world_mut().resource_mut::<Menu>();
+                menu.turn_to(page);
+                if page == Page::Dev {
+                    menu.items = (0..60).map(|at| Item::Tool { at, name: "one".into(), what: "what it is".into(), says: None, bar: None }).collect();
+                }
+                let items = menu.items.clone();
+                app.world_mut()
+                    .run_system_cached_with(
+                        |items: In<Vec<Item>>, mut commands: Commands, pane: Single<Entity, With<Pane>>| {
+                            commands.entity(*pane).despawn_children();
+                            items.iter().enumerate().for_each(|(i, item)| row(&mut commands, *pane, i, item));
+                        },
+                        items,
+                    )
+                    .unwrap();
+                (0..3).for_each(|_| app.update());
+                let world = app.world_mut();
+                let corners = |node: &ComputedNode, at: &UiGlobalTransform| [at.translation - node.size / 2.0, at.translation + node.size / 2.0];
+                let frame = world.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<super::super::super::look::Frame>>().single(world).map(|(n, at)| corners(n, at)).unwrap();
+                let left = world.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<Left>>().single(world).map(|(n, at)| corners(n, at)).unwrap();
+                let main = world.query_filtered::<&ChildOf, With<Main>>().single(world).unwrap().parent();
+                let main = corners(world.get(main).unwrap(), world.get(main).unwrap());
+                // The lowest edge of what stands under the page, and the right edge of what reaches furthest.
+                let sides: Vec<_> = world.query_filtered::<(&ComputedNode, &UiGlobalTransform), With<Side>>().iter(world).filter(|(n, _)| n.size.x > 0.0).map(|(n, at)| corners(n, at)).collect();
+                let low = sides.iter().map(|s| s[1].y).fold(0.0, f32::max);
+                let right = sides.iter().map(|s| s[1].x).chain([main[1].x]).fold(0.0, f32::max);
+                let case = format!("{page:?} {wide}x{high} at {dots}");
+                let size = Vec2::new(wide as f32, high as f32);
+                assert!(frame[0].min_element() >= 0.0 && frame[1].cmple(size + 0.5).all(), "{case}: {frame:?} is larger than the window");
+                assert!((left[0] - frame[0]).abs().max_element() < 1.1 && (right - frame[1].x).abs() < 1.1 && (low - frame[1].y).abs() < 1.1, "{case}: {left:?}, to {right} and {low}, does not fill {frame:?}");
+                let now = vec![frame[0], frame[1], main[0], Vec2::new(0.0, main[1].y)];
+                let (was, before) = first.get_or_insert_with(|| (page, now.clone()));
+                assert!(before.iter().zip(&now).all(|(a, b)| (*a - *b).abs().max_element() < 0.01), "{case}: {now:?}, and on {was:?} it was {before:?}");
+            }
+        }
+    }
 
     #[test]
     fn a_name_and_its_key_stand_apart() {
