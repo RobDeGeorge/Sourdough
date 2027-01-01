@@ -49,8 +49,9 @@ pub(super) const PILOT: Vec3 = Vec3::new(0.0, 1.54, -0.84);
 /// Where the pilot's eye goes on the way in: beside the ladder, up it, over the rim, down.
 const WAY_IN: [Vec3; 5] = [
     Vec3::new(-2.10, EYE_HEIGHT - 1.05, -1.45),
-    Vec3::new(-1.72, 1.55, -1.45),
-    Vec3::new(-1.30, 2.35, -1.45),
+    // As near the ladder as the arms are long, or the hands hold nothing.
+    Vec3::new(-1.50, 1.50, -1.45),
+    Vec3::new(-1.22, 2.35, -1.45),
     Vec3::new(-0.38, 2.25, -1.02),
     PILOT,
 ];
@@ -226,6 +227,9 @@ pub(super) struct Cabin {
     pub climbs: bool,
     /// Down in the seat, 0 to 1: before that one stands, and the lever and the stick are where the thighs are.
     pub sits: f32,
+    /// The pilot's eyes, and the ankles if they are not on her own rests, in her own space.
+    pub head: Vec3,
+    pub feet: Option<[Vec3; 2]>,
     /// The lever and the stick, in her own space: left, right.
     pub hands: [Vec3; 2],
     /// Along each of them, the way the thumb lies: the fist closes round that line.
@@ -234,6 +238,7 @@ pub(super) struct Cabin {
 
 fn cabin(aboard: Res<Aboard>, ships: Query<&Transform, With<Ship>>, parts: Query<(&Moving, &ChildOf, &Transform), Without<Ship>>, mut cabin: ResMut<Cabin>) {
     let Some((ship, frame)) = aboard.ship.and_then(|s| Some((s, ships.get(s).ok()?))) else { return };
+    (cabin.head, cabin.feet) = (PILOT, None);
     cabin.frame = *frame;
     // Both stand upright.
     cabin.thumbs = [Vec3::Y; 2];
@@ -631,7 +636,7 @@ fn board(
     mut intent: ResMut<PlayerIntent>,
     mut aboard: ResMut<Aboard>,
     mut claimed: ResMut<Claimed>,
-    mut hands: ResMut<Hands>,
+    (mut hands, mut commands): (ResMut<Hands>, Commands),
     mut requests: MessageReader<ToGame>,
     area: Res<CurrentArea>,
     mut camp: ResMut<Camp>,
@@ -711,8 +716,11 @@ fn board(
         });
         now = near.map(|(_, what, _)| what);
         if let (true, Some((entity, "ladder", _))) = (intent.interact, near) {
-            *aboard = Aboard { ship: Some(entity), from: camera.translation, ..default() };
-            hands.0 = None;
+            // From one's own eye. Whoever is looked at from outside has the camera elsewhere, and set off from there, in the air.
+            let eye = motion.pos + Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);
+            let from = if camera.translation.distance(eye) < 0.4 { camera.translation } else { eye };
+            *aboard = Aboard { ship: Some(entity), from, ..default() };
+            super::loose::lets_go(&mut commands, &mut hands);
             *mode = MoveMode::Ride;
             motion.vel = Vec3::ZERO;
             motion.ground = None;
@@ -1026,11 +1034,12 @@ fn climb(
     time: Res<Time>,
     mut aboard: ResMut<Aboard>,
     mut intent: ResMut<PlayerIntent>,
-    player: Single<(&mut Motion, &mut MoveMode)>,
+    player: Single<(Entity, &mut Motion, &mut MoveMode)>,
     ships: Query<(&Ship, &Transform)>,
+    space: SpatialQuery,
     mut ui: MessageWriter<ToUi>,
 ) {
-    let (mut motion, mut mode) = player.into_inner();
+    let (body, mut motion, mut mode) = player.into_inner();
     let Some((ship, at)) = aboard.ship.filter(|_| *mode == MoveMode::Ride).and_then(|s| ships.get(s).ok()) else { return };
     let dt = time.delta_secs();
     if !aboard.seated() {
@@ -1054,6 +1063,18 @@ fn climb(
     let out = if i == 3 { Vec3::ZERO } else { (place(i + 2) - a) * 0.5 };
     let (k2, k3) = (k * k, k * k * k);
     let mut eye = a * (2.0 * k3 - 3.0 * k2 + 1.0) + into * (k3 - 2.0 * k2 + k) + b * (3.0 * k2 - 2.0 * k3) + out * (k3 - k2);
+    if i == 0 && !over {
+        // Upright as far as the ladder, and only then up: whoever rose on the way there walked on air.
+        const WALKS: f32 = 0.5;
+        let k = ((k - WALKS) / (1.0 - WALKS)).max(0.0);
+        let (k2, k3) = (k * k, k * k * k);
+        let up = 3.0 * k2 - 2.0 * k3;
+        // The sand rises on the way: the eye goes up with it, or one comes to the ladder squatting.
+        let not = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities(aboard.ship.into_iter().chain([body]));
+        let sand = |at: Vec3| space.cast_ray(at.with_y(a.y - 0.6), Dir3::NEG_Y, 2.2, true, &not).filter(|h| h.normal.y > 0.5 && h.distance > 0.0).map(|h| -h.distance);
+        let rises = sand(eye).zip(sand(a)).map_or(0.0, |(here, there)| (here - there).clamp(-0.6, 0.6));
+        eye.y = a.y + rises * (1.0 - up) + (b.y - a.y) * up + out.y * (1.0 - WALKS) * (k3 - k2);
+    }
     if aboard.outside && aboard.seated() {
         // Behind her one doesn't go round with the seat when she rolls.
         eye = at.translation + ship.craft.level() * PILOT;
