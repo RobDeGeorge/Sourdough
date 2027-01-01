@@ -20,6 +20,12 @@ pub struct Plan {
     pub turn: Quat,
     /// How far hips, spine and chest lean ahead, in radians.
     pub lean: [f32; 3],
+    /// How hips, spine and chest turn and tip besides, and how far all of it is off from where the eye has it: only for who is seen
+    /// from outside, where the head need not stay with the view.
+    pub sways: [Quat; 3],
+    pub shift: Vec3,
+    /// How far chest and shoulders are turned to look aside, to the left, in radians; the back does half of it.
+    pub glance: f32,
     /// How the head stands on it; the eye is where the view is all the same.
     pub head: Quat,
     /// So far behind the eyes the chest is held.
@@ -47,11 +53,62 @@ pub struct Plan {
 /// the arms spread, and everybody's are swung in by some twenty degrees: measured after that, bare and gloved (a test in whole.rs).
 pub(crate) const IN_FIST: Vec3 = Vec3::new(-0.036, -0.062, -0.012);
 
+/// The right hand that is closed round a ball, as the arm hangs: where the ball's middle is from the wrist, where the fingers point and
+/// on which side the thumb is.
+#[derive(Clone, Copy, Debug)]
+pub struct Palm {
+    pub ball: Vec3,
+    pub fingers: Vec3,
+    pub thumb: Vec3,
+}
+
+impl Palm {
+    /// Where the wrist has to be and how the hand is turned for the ball to lie in it there, with fingers and thumb that way.
+    pub fn round(&self, ball: Vec3, fingers: Vec3, thumb: Vec3) -> (Vec3, Quat) {
+        let turned = |ahead: Vec3, up: Vec3| {
+            let ahead = ahead.normalize_or(Vec3::NEG_Z);
+            let across = ahead.cross(up).normalize_or(Vec3::X);
+            Quat::from_mat3(&Mat3::from_cols(across, across.cross(ahead), -ahead))
+        };
+        let turn = (turned(fingers, thumb) * turned(self.fingers, self.thumb).inverse()).normalize();
+        (ball - turn * self.ball, turn)
+    }
+}
+
 impl Plan {
     pub(super) fn new(turn: Quat) -> Self {
         let out = |arm: usize| turn * Vec3::new(side(arm) * 0.55, -1.0, 0.45);
         let ahead = |leg: usize| turn * Vec3::new(side(leg) * 0.12, 0.45, -1.0);
-        Self { turn, lean: [0.0; 3], head: turn, back: 0.0, sinks: 0.0, ankles: [Vec3::ZERO; 2], kicks: None, soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2], handles: [None; 2], fist: IN_FIST }
+        Self { turn, lean: [0.0; 3], sways: [Quat::IDENTITY; 3], shift: Vec3::ZERO, glance: 0.0, head: turn, back: 0.0, sinks: 0.0, ankles: [Vec3::ZERO; 2], kicks: None, soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2], handles: [None; 2], fist: IN_FIST }
+    }
+
+    /// Hips, spine and chest, as they stand.
+    fn trunk(&self) -> [Quat; 3] {
+        std::array::from_fn(|i| self.turn * Quat::from_rotation_y(self.glance * 0.5 * i as f32) * self.sways[i] * Quat::from_rotation_x(-self.lean[i]))
+    }
+
+    /// Where the hips are under that eye.
+    fn hips(&self, eye: Vec3, rest: &Places, eyes: Vec3) -> Vec3 {
+        let part = |a: usize, b: usize| rest[b] - rest[a];
+        let [hips, spine, chest] = self.trunk();
+        let up = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) + self.head * (eyes - rest[NECK]);
+        eye - up + self.turn * Vec3::Z * self.back + self.shift
+    }
+
+    /// At a bar that lies crosswise and is turned by `steer`, `much` from 0 to 1 already: the shoulders go round with it, for the arms are
+    /// no longer than they are. `whole`, seen from outside, one leans over it from the seat and the head goes along; in one's own eyes the
+    /// view stays, and the shoulders come as far ahead as they can beneath it.
+    pub fn at_the_bar(mut self, steer: f32, much: f32, whole: bool, eye: Vec3, rest: &Places, eyes: Vec3) -> Self {
+        let sat = self.hips(eye, rest, eyes);
+        // With the neck kept under the view the far shoulder only comes ahead by turning, so there the chest turns twice as far.
+        let (leans, turns) = if whole { ([0.26, 0.46, 0.54], [0.15, 0.55, 1.0]) } else { ([0.0, 0.17, 0.34], [0.3, 1.1, 2.0]) };
+        for i in 0..3 {
+            self.lean[i] += (leans[i] - self.lean[i]) * much;
+            self.sways[i] = Quat::from_rotation_y(steer * turns[i] * much);
+        }
+        // And all of it a little, but never so far that one would look into one's own collar.
+        self.shift += if whole { sat - self.hips(eye, rest, eyes) } else { self.turn * Vec3::NEG_Z * (0.02 + steer.abs() * 0.10) } * much;
+        self
     }
 }
 
@@ -576,9 +633,8 @@ pub fn gets_up(edge: Vec3, into: Vec3, done: f32, left: bool, eye: Vec3, rest: &
 pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) -> Pose {
     let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
     let part = |a: usize, b: usize| rest[b] - rest[a];
-    let [hips, spine, chest] = plan.lean.map(|by| plan.turn * Quat::from_rotation_x(-by));
-    let up = hips * part(HIPS, SPINE) + spine * part(SPINE, CHEST) + chest * part(CHEST, NECK) + plan.head * (eyes - rest[NECK]);
-    let mut at = eye - up + plan.turn * Vec3::Z * plan.back;
+    let [hips, spine, chest] = plan.trunk();
+    let mut at = plan.hips(eye, rest, eyes);
     if plan.sinks > 0.0 {
         let over = |leg: usize| {
             let [_, thigh, _, shin, foot, _] = LEGS[leg];
@@ -594,7 +650,7 @@ pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) 
     (out.at[CHEST], out.turn[CHEST]) = (out.at[SPINE] + spine * part(SPINE, CHEST), chest);
     // A neck turns only so far from the chest.
     let ahead = plan.turn * Vec3::NEG_Z;
-    let own = (-ahead.x).atan2(-ahead.z);
+    let own = (-ahead.x).atan2(-ahead.z) + plan.glance;
     let head = facing(own + wrap(look.0 - own).clamp(-1.3, 1.3)) * Quat::from_rotation_x((look.1 * 0.8).clamp(-1.0, 0.7));
     (out.at[NECK], out.turn[NECK]) = (out.at[CHEST] + chest * part(CHEST, NECK), chest.slerp(head, 0.5));
     (out.at[HEAD], out.turn[HEAD]) = (out.at[NECK] + plan.head * part(NECK, HEAD), head);
