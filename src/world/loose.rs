@@ -833,17 +833,16 @@ mod tests {
         awake: bool,
     }
 
-    /// The cove's own scene, and what comes to rest in it: of what is loose whatever is `meant`. The tops of fixed and of loose things
-    /// are made firm or not, each by itself. Any start but 0 sets every thing down a millimetre or so beside its place.
-    fn cove_at_rest(scene: &(crate::area::Layout, Vec<(String, Transform, Vec<Mesh>)>), meant: impl Fn(&str) -> bool, [fixed, loose]: [bool; 2], start: u32, seconds: f32) -> Vec<Rest> {
+    /// The cove's own scene, and what comes to rest in it: of what is loose whatever is `meant`. Any start but 0 sets every thing down a millimetre or so beside its place.
+    fn cove_at_rest(scene: &(crate::area::Layout, Vec<(String, Transform, Vec<Mesh>)>), meant: impl Fn(&str) -> bool, firmly: bool, start: u32, seconds: f32) -> Vec<Rest> {
         let (mut still, mut things) = (vec![], vec![]);
         for (name, at, meshes) in &scene.1 {
             let solid = scene.0.solids.get(name).copied();
-            let shells = |firmly: bool| meshes.iter().filter_map(move |m| Some((super::super::collision::collider_as(solid, m, firmly)?, Aabb3::of(m))));
+            let shells = || meshes.iter().filter_map(move |m| Some((super::super::collision::collider_as(solid, m, firmly)?, Aabb3::of(m))));
             match solid {
-                Some(crate::area::SolidDef::Loose { density }) if meant(name) => things.push((name.clone(), *at, density, shells(loose).collect::<Vec<_>>())),
+                Some(crate::area::SolidDef::Loose { density }) if meant(name) => things.push((name.clone(), *at, density, shells().collect::<Vec<_>>())),
                 Some(crate::area::SolidDef::Loose { .. }) => {}
-                _ => still.extend(shells(fixed).map(|(shape, _)| (shape, *at))),
+                _ => still.extend(shells().map(|(shape, _)| (shape, *at))),
             }
         }
         assert!(still.len() > 200 && things.len() > 10, "{} and {}", still.len(), things.len());
@@ -882,18 +881,20 @@ mod tests {
             .collect()
     }
 
-    /// A minute in the house: whatever is loose there lies still. Mara's book turned on her nightstand for ever (1 January), and what
-    /// never sleeps costs the physics in every step.
+    /// A minute in the house, on the porch and on the dock: whatever is loose there lies still, but for the sticks on the water. Mara's book
+    /// turned on her nightstand for ever (1 January), and what never sleeps costs the physics in every step.
     #[test]
-    fn a_minute_after_the_start_everything_in_the_house_lies_still() {
-        // The bucket, the stool and the sticks by the stove are called otherwise, but have "house" in their names too.
-        let firm = super::super::collision::firmly();
-        let all = cove_at_rest(&super::super::collision::cove(), |name| name.to_lowercase().contains("house"), [firm; 2], 0, 60.0);
+    fn a_minute_after_the_start_everything_in_the_cove_lies_still() {
+        let ashore = |name: &str| !name.starts_with("stick_") || name.contains("house");
+        let all = cove_at_rest(&super::super::collision::cove(), ashore, super::super::collision::firmly(), 0, 60.0);
         let restless: Vec<_> = all.iter().filter(|t| t.awake).map(|t| format!("{}, {} from its place", t.name, t.off)).collect();
         assert!(restless.is_empty(), "still awake: {restless:?}");
         // On the nightstand, and not half a hand's breadth in it, as it was.
         let book = all.iter().find(|t| t.name == "House_book_mara").unwrap();
         assert!(book.off.y.abs() < 0.015, "the book lies {} from its place", book.off);
+        // The topmost of the pile on the dock lies across the other two: it has not slid off.
+        let crate_ = all.iter().find(|t| t.name == "Prop_crate3_2").unwrap();
+        assert!(crate_.off.length() < 0.15 && crate_.leans < 12.0, "the topmost crate lies {} from its place and leans {:.0} degrees", crate_.off, crate_.leans);
     }
 
     /// Six crates in a row that touch. One goes, and later another in the very frame in which the first is put to sleep.

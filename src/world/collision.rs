@@ -111,20 +111,20 @@ fn slab(mesh: &Mesh) -> Option<Collider> {
 /// Switch `firm_tops`: known here too, for whoever makes solids has no switches at hand.
 static FIRM: AtomicBool = AtomicBool::new(true);
 
-/// A hull on which things lie still, and which lies still itself. Of a face the engine looks at the first four corners only (parry,
+/// A hull on which things lie still. Of a face the engine looks at the first four corners only (parry,
 /// `local_support_feature`). Mara's nightstand has six, and the first four make a strip of 3 mm at its rear edge: the book on it had
-/// one point to lie on and turned about it for ever. So each level face gets four corners, as far apart as there are; the others go a
+/// one point to lie on and turned about it for ever. So its level top gets four corners, as far apart as there are; the others go a
 /// few millimetres back, more the further out they lie, for a hull smooths away what slopes less than a degree and a half. A face whose
 /// first four carry well enough stays as it is, and so does a shape that would lose more than a centimetre: feet would sink into the
 /// round paving in the yard, six metres wide, by five. The centimetre is one of the model's own: put up larger, it is more.
-fn firm(hull: ConvexPolyhedron, ways: &[Vec3]) -> ConvexPolyhedron {
+fn firm(hull: ConvexPolyhedron) -> ConvexPolyhedron {
     const MOST: f32 = 0.01;
-    let firmer = four_cornered(hull.clone(), ways);
+    let firmer = four_cornered(hull.clone());
     let inside = |p: &Vec3| firmer.faces().iter().all(|f| f.normal.dot(*p - firmer.points()[firmer.vertices_adj_to_face()[f.first_vertex_or_edge as usize] as usize]) <= MOST);
     if hull.points().iter().all(inside) { firmer } else { hull }
 }
 
-fn four_cornered(mut hull: ConvexPolyhedron, ways: &[Vec3]) -> ConvexPolyhedron {
+fn four_cornered(mut hull: ConvexPolyhedron) -> ConvexPolyhedron {
     /// Of what four corners could carry, as much is enough.
     const ENOUGH: f32 = 0.3;
     const SLOPES: f32 = 0.045;
@@ -134,34 +134,27 @@ fn four_cornered(mut hull: ConvexPolyhedron, ways: &[Vec3]) -> ConvexPolyhedron 
         let (size, was) = (hull.local_aabb().extents(), hull.points());
         let least = (size.min_element() * 0.1).min(LEAST);
         let mut points = was.to_vec();
-        let mut done = true;
-        for way in ways {
-            let Some(face) = hull.faces().iter().max_by(|a, b| a.normal.dot(*way).total_cmp(&b.normal.dot(*way))) else { continue };
-            let (from, many, out) = (face.first_vertex_or_edge as usize, face.num_vertices_or_edges as usize, face.normal);
-            if many <= 4 || out.dot(*way) < 0.95 {
-                continue;
-            }
-            let on: Vec<usize> = hull.vertices_adj_to_face()[from..from + many].iter().map(|v| *v as usize).collect();
-            // The two that are furthest from each other, and on either side the one furthest from the line between them.
-            let far = |(a, b): (usize, usize)| was[a].distance_squared(was[b]);
-            let Some((a, b)) = on.iter().flat_map(|a| on.iter().map(move |b| (*a, *b))).max_by(|x, y| far(*x).total_cmp(&far(*y))) else { continue };
-            let beside = (was[b] - was[a]).cross(out);
-            let off = |i: &usize| beside.dot(was[*i] - was[a]);
-            let Some(c) = on.iter().copied().max_by(|x, y| off(x).total_cmp(&off(y))) else { continue };
-            let Some(d) = on.iter().copied().min_by(|x, y| off(x).total_cmp(&off(y))) else { continue };
-            let ring = [a, c, b, d];
-            let carries = |four: &[usize]| (was[four[2]] - was[four[0]]).cross(was[four[3]] - was[four[1]]).length();
-            if carries(&on) >= ENOUGH * carries(&ring) {
-                continue;
-            }
-            for i in on.into_iter().filter(|i| !ring.contains(i)) {
-                let past = |k: usize| (was[ring[(k + 1) % 4]] - was[ring[k]]).cross(out).normalize_or_zero().dot(was[i] - was[ring[k]]);
-                points[i] -= out * ((0..4).map(past).fold(0.0, f32::max) * SLOPES).max(least);
-                done = false;
-            }
-        }
-        if done {
+        let Some(face) = hull.faces().iter().max_by(|a, b| a.normal.dot(Vec3::Y).total_cmp(&b.normal.dot(Vec3::Y))) else { break };
+        let (from, many, out) = (face.first_vertex_or_edge as usize, face.num_vertices_or_edges as usize, face.normal);
+        if many <= 4 || out.dot(Vec3::Y) < 0.95 {
             break;
+        }
+        let on: Vec<usize> = hull.vertices_adj_to_face()[from..from + many].iter().map(|v| *v as usize).collect();
+        // The two that are furthest from each other, and on either side the one furthest from the line between them.
+        let far = |(a, b): (usize, usize)| was[a].distance_squared(was[b]);
+        let Some((a, b)) = on.iter().flat_map(|a| on.iter().map(move |b| (*a, *b))).max_by(|x, y| far(*x).total_cmp(&far(*y))) else { break };
+        let beside = (was[b] - was[a]).cross(out);
+        let off = |i: &usize| beside.dot(was[*i] - was[a]);
+        let Some(c) = on.iter().copied().max_by(|x, y| off(x).total_cmp(&off(y))) else { break };
+        let Some(d) = on.iter().copied().min_by(|x, y| off(x).total_cmp(&off(y))) else { break };
+        let ring = [a, c, b, d];
+        let carries = |four: &[usize]| (was[four[2]] - was[four[0]]).cross(was[four[3]] - was[four[1]]).length();
+        if carries(&on) >= ENOUGH * carries(&ring) {
+            break;
+        }
+        for i in on.into_iter().filter(|i| !ring.contains(i)) {
+            let past = |k: usize| (was[ring[(k + 1) % 4]] - was[ring[k]]).cross(out).normalize_or_zero().dot(was[i] - was[ring[k]]);
+            points[i] -= out * ((0..4).map(past).fold(0.0, f32::max) * SLOPES).max(least);
         }
         let Some(next) = ConvexPolyhedron::from_convex_hull(&points) else { break };
         hull = next;
@@ -169,10 +162,10 @@ fn four_cornered(mut hull: ConvexPolyhedron, ways: &[Vec3]) -> ConvexPolyhedron 
     hull
 }
 
-fn hull(mesh: &Mesh, ways: &[Vec3], firmly: bool) -> Option<Collider> {
+fn hull(mesh: &Mesh, firmly: bool) -> Option<Collider> {
     let plain = Collider::convex_hull_from_mesh(mesh)?;
     match plain.shape().as_convex_polyhedron() {
-        Some(shape) if firmly => Some(SharedShape::new(firm(shape.clone(), ways)).into()),
+        Some(shape) if firmly => Some(SharedShape::new(firm(shape.clone())).into()),
         _ => Some(plain),
     }
 }
@@ -181,10 +174,6 @@ fn hull(mesh: &Mesh, ways: &[Vec3], firmly: bool) -> Option<Collider> {
 pub fn firmly() -> bool {
     FIRM.load(Relaxed)
 }
-
-/// What stands fast is lain on from above; what is loose comes to lie on any of its sides.
-const FROM_ABOVE: [Vec3; 1] = [Vec3::Y];
-const ALL_WAYS: [Vec3; 6] = [Vec3::Y, Vec3::NEG_Y, Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z];
 
 /// Build the collider, or `None` if there is nothing to walk into.
 pub fn collider(solid: Option<SolidDef>, mesh: &Mesh) -> Option<Collider> {
@@ -196,9 +185,9 @@ pub(super) fn collider_as(solid: Option<SolidDef>, mesh: &Mesh, firmly: bool) ->
         None | Some(SolidDef::Boat) => Collider::trimesh_from_mesh(mesh),
         Some(SolidDef::None) => None,
         // What moves has to be a body: `let_go` puts it inside another shape, which a shell cannot be.
-        Some(SolidDef::Loose { .. }) => slab(mesh).or_else(|| hull(mesh, &ALL_WAYS, firmly)),
+        Some(SolidDef::Loose { .. }) => slab(mesh).or_else(|| Collider::convex_hull_from_mesh(mesh)),
         Some(SolidDef::Hull) => {
-            hull(mesh, &FROM_ABOVE, firmly).or_else(|| Collider::trimesh_from_mesh(mesh))
+            hull(mesh, firmly).or_else(|| Collider::trimesh_from_mesh(mesh))
         }
         // Trees lean and bend, so theirs is cut from the tree itself. People are
         // shorter than this, and an upright post will do for them.
@@ -273,7 +262,7 @@ mod tests {
         let cases = [("the nightstand", stand, stands, collider(Some(SolidDef::Loose { density: 1.0 }), &book).unwrap(), lies), ("the round table", round, Transform::IDENTITY, Collider::cuboid(0.24, 0.03, 0.18), flat)];
         for (name, mesh, at, thing, lies) in cases {
             let points = |firmly: bool| {
-                let top = hull(&mesh, &FROM_ABOVE, firmly).unwrap();
+                let top = hull(&mesh, firmly).unwrap();
                 let mut found = vec![];
                 avian3d::collision::collider::contact_query::contact_manifolds(&top, at.translation, at.rotation, &thing, lies.translation, lies.rotation, 0.01, &mut found);
                 found.iter().map(|m| m.points.len()).sum::<usize>()
@@ -289,7 +278,7 @@ mod tests {
     fn a_wide_stone_keeps_its_height() {
         let round = (0..24).map(|i| Vec2::from_angle(i as f32 / 24.0 * std::f32::consts::TAU) * 3.0);
         let mesh = of_points(round.flat_map(|p| [Vec3::new(p.x, 0.0, p.y), Vec3::new(p.x, 0.15, p.y)]).collect());
-        let [plain, firmer] = [false, true].map(|firmly| hull(&mesh, &FROM_ABOVE, firmly).unwrap());
+        let [plain, firmer] = [false, true].map(|firmly| hull(&mesh, firmly).unwrap());
         assert_eq!(plain.shape().as_convex_polyhedron().unwrap().points(), firmer.shape().as_convex_polyhedron().unwrap().points());
     }
 
