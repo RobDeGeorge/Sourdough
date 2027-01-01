@@ -1,0 +1,6 @@
+takes.bin: how one person stands, walks, runs, turns, stops and jumps, as whole recordings.
+Made from: Open Motion Project by ACCAD / The Ohio State University
+https://accad.osu.edu/research/motion-lab/mocap-system-and-data
+Licence: Creative Commons Attribution 3.0 Unported, https://creativecommons.org/licenses/by/3.0/
+Files: 60 takes of Male1_bvh.
+Changed: 30 pictures a second, put on our bones, rounded, and marked where he stands, walks, runs, turns and jumps, by blender/people/bones/takes.py.

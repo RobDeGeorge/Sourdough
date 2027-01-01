@@ -78,7 +78,8 @@ pub struct Takes {
     mean: [f32; WANTS],
     by: [f32; WANTS],
     /// From the first picture in the air to the touch-down, of each jump.
-    jumps: Vec<(usize, usize)>,
+    /// From where to where, and whether he lands on one foot and could run on.
+    jumps: Vec<(usize, usize, bool)>,
 }
 
 fn mirrored(q: Quat) -> Quat {
@@ -136,9 +137,10 @@ impl Takes {
                 for mark in &take.marks {
                     if let [what, first, end, ..] = mark.as_slice()
                         && what == "jump"
-                        && take.tags.iter().any(|t| t == "jump" || t == "leap")
+                        && take.tags.iter().any(|t| t == "jump" || t == "leap" || t == "hop")
                     {
-                        jumps.push((from + first.as_u64()? as usize, from + end.as_u64()? as usize));
+                        let hops = take.tags.iter().any(|t| t == "hop");
+                        jumps.push((from + first.as_u64()? as usize, from + end.as_u64()? as usize, hops));
                     }
                 }
             }
@@ -298,6 +300,8 @@ pub struct Lives {
     hips_off: (Vec3, Vec3),
     feet: [Standing; 2],
     sinks: f32,
+    /// How far the hips have come over the feet after a stop.
+    over: Vec3,
     holds: [f32; 2],
     fresh: bool,
     quiet: f32,
@@ -306,7 +310,7 @@ pub struct Lives {
 
 impl Lives {
     pub fn new(rest: &Places) -> Self {
-        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, holds: [0.0; 2], fresh: true, quiet: 0.0, breath: 0.0 }
+        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, holds: [0.0; 2], fresh: true, quiet: 0.0, breath: 0.0 }
     }
 
     pub fn fits(&self, rest: &Places) -> bool {
@@ -397,7 +401,7 @@ impl Lives {
         }
         if self.fresh || self.at.distance(m.feet) > 2.5 {
             (self.at, self.yaw, self.wants_yaw, self.base, self.wanted, self.vel) = (m.feet, m.yaw, m.yaw, m.feet.y, flat, (flat, Vec3::ZERO));
-            (self.off, self.hips_off, self.feet, self.leap, self.sinks) = (default(), default(), default(), None, 0.0);
+            (self.off, self.hips_off, self.feet, self.leap, self.sinks, self.over) = (default(), default(), default(), None, 0.0, Vec3::ZERO);
             let much = (speed / HIS_BEST).max(1.0);
             let want = self.asks(much);
             self.now = self.takes.best(0, &want) as f32;
@@ -445,14 +449,18 @@ impl Lives {
             // The one whose feet are most like one's own.
             let have = self.takes.wants[self.now as usize];
             let like = |j: &usize| (0..15).map(|k| (self.takes.wants[self.takes.jumps[*j].0][k] - have[k]).powi(2)).sum::<f32>();
-            if let Some(jump) = (0..self.takes.jumps.len()).min_by(|a, b| like(a).total_cmp(&like(b))) {
-                let (from, to) = self.takes.jumps[jump];
+            // Who runs on lands on one foot; both in front and into the knees is for a long way down.
+            let falls = m.feet.y - ground(m.feet).0;
+            let far = m.vel.y < -7.0 || falls > 2.5;
+            let costs = |j: &usize| like(j) + if self.takes.jumps[*j].2 == far { 1e6 } else { 0.0 };
+            if let Some(jump) = (0..self.takes.jumps.len()).min_by(|a, b| costs(a).total_cmp(&costs(b))) {
+                let (from, to, _) = self.takes.jumps[jump];
                 self.goes_to(if m.vel.y > 0.0 { from } else { (from + to) / 2 }, 1.0, long);
                 self.leap = Some((jump, m.feet.y));
             }
         }
         if let Some((jump, from)) = self.leap {
-            let (_, to) = self.takes.jumps[jump];
+            let (_, to, _) = self.takes.jumps[jump];
             let g = self.pull;
             let floor = { let y = ground(m.feet).0; if y < m.feet.y - 0.02 { y } else { from.min(m.feet.y - 0.5) } };
             let left = ((m.vel.y + (m.vel.y * m.vel.y + 2.0 * g * (m.feet.y - floor).max(0.0)).sqrt()) / g).max(0.03);
@@ -474,7 +482,7 @@ impl Lives {
                 rate = (speed / his).clamp(0.8, 1.7);
             } else if speed < 0.4 && his > 0.3 {
                 // One stops sooner than he did.
-                rate = 1.5;
+                rate = 2.2;
             }
         }
         let before = self.now;
@@ -542,7 +550,11 @@ impl Lives {
         }
         // In the air the take goes up by itself, and so does the player: once is enough.
         let lifts = if self.leap.is_some() { balls[0].y.min(balls[1].y) - 0.03 } else { 0.0 }.max(0.0);
-        let mut hips = self.at + turn * (row.hips + self.hips_off.0) - Vec3::Y * lifts;
+        // Stopped, he stands over his feet: they stay, the hips come.
+        let stands = m.ground && m.vel.with_y(0.0).length() < 0.6 && self.feet.iter().all(|f| f.held.is_some());
+        let over = if stands { ((self.feet[0].off.0 + self.feet[1].off.0) * 0.5).with_y(0.0).clamp_length_max(0.28) } else { Vec3::ZERO };
+        self.over += (over - self.over) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.07).exp());
+        let mut hips = self.at + self.over + turn * (row.hips + self.hips_off.0) - Vec3::Y * lifts;
         let legs = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
 
         // Feet: where the take has them, and where it has them down they stay.
