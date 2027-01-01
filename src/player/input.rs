@@ -10,7 +10,7 @@ use crate::state::PanelOpen;
 
 const BASE_SENSITIVITY: f32 = 0.0024;
 const KEY_LOOK_SPEED: f32 = 1.65;
-const MAX_PITCH: f32 = 1.38;
+pub(super) const MAX_PITCH: f32 = 1.38;
 /// No hand moves a mouse this many pixels at once: the system put the pointer somewhere.
 const JUMP: f32 = 300.0;
 
@@ -130,7 +130,9 @@ pub struct InputPlugin;
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerIntent>()
-            .add_systems(PreUpdate, (read_input, super::runs::keeps_running).chain().in_set(IntentSystems).after(InputSystems))
+            .init_resource::<super::neck::Neck>()
+            .init_resource::<super::neck::Before>()
+            .add_systems(PreUpdate, (super::neck::note, read_input, super::neck::hold, super::runs::keeps_running).chain().in_set(IntentSystems).after(InputSystems))
             .add_systems(Update, apply_settings)
             .add_systems(
                 Update,
