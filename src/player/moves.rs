@@ -569,10 +569,13 @@ impl Moves {
             return false;
         }
         // From the ground only when asked to, in the air by itself, once one no longer shoots up.
-        let high = if m.ground.is_some() { r.vault } else { r.reach };
+        // Still shooting up: only what is low, and only if one would run into it. The jump came too early for the hands, and it would end there.
+        let rises = m.ground.is_none() && m.vel.y >= 2.5;
+        let high = if m.ground.is_some() || rises { r.vault } else { r.reach };
         // Whoever has pressed Ctrl wants to go under, and not up.
-        if (if m.ground.is_some() { ask.jump } else { m.vel.y < 2.5 && self.wants == 0.0 })
+        if (if m.ground.is_some() { ask.jump } else { (!rises || ask.flow.hands) && self.wants == 0.0 })
             && let Some(mut over) = over(m, self.had, &solids.low, ask.way, high, r)
+            && (!rises || hits(m, &over))
         {
             if let Doing::Over { past: false, takes, then, quick, .. } = &mut over
                 && ask.flow.hands
@@ -965,6 +968,14 @@ pub fn carried(m: &mut Motion, moves: &Moves, ask: Ask, wish: Vec3, r: &MovesRec
     way * speed
 }
 
+/// Whether who is in the air runs into this before the feet are as high as it is.
+fn hits(m: &Motion, over: &Doing) -> bool {
+    let Doing::Over { edge, .. } = over else { return false };
+    let (far, flat) = ((*edge - m.feet()).with_y(0.0), m.vel.with_y(0.0));
+    let t = ((far.length() - BODY_RADIUS) / flat.dot(far.normalize_or_zero()).max(0.1)).max(0.0);
+    m.feet().y + (m.vel.y - 0.5 * m.limbs.gravity * t) * t < edge.y
+}
+
 /// Something in the way that one can get over, or up on.
 fn over(m: &Motion, had: Vec3, low: &Solids, way: Vec3, high: f32, r: &MovesRecipe) -> Option<Doing> {
     let way = way.with_y(0.0);
@@ -1151,6 +1162,20 @@ mod tests {
             assert!((high..high + 0.15).contains(&most), "{high}: {most}");
             // No leap from one tick to the next.
             assert!(path.windows(2).all(|p| p[0].0.feet().distance(p[1].0.feet()) < 0.35), "{high}");
+        }
+    }
+
+    /// However early the jump before it comes: nobody hangs in the air at a trunk (1 January, 8.4 to 2.1 m/s at the first one of the lap).
+    #[test]
+    fn a_jump_too_early_for_the_hands_does_not_end_at_the_wall() {
+        for (high, long) in [(0.7, 0.3), (0.9, 0.44), (1.25, 0.3), (1.2, 6.0)] {
+            for from in (6..20).map(|i| i as f32 * 0.2) {
+                let goes = |hands: bool| {
+                    let path = flows(&mut world([wall(high, long)]), Vec3::X * -7.0, 1.7, (true, true, true), Flow { hands, ..FLOWS }, move |m, _, _| (Vec3::X, m.pos.x > -from && m.pos.x < 0.0 && m.ground.is_some(), false));
+                    path.iter().map(|(m, _)| m).filter(|m| (-from..1.5).contains(&m.pos.x)).map(level).fold(f32::MAX, f32::min)
+                };
+                assert!(goes(true) > 6.0, "{high} m, {long} long, jumped {from:.1} m before it: down to {} m/s, and {} with the switch off", goes(true), goes(false));
+            }
         }
     }
 
