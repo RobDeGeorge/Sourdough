@@ -53,6 +53,8 @@ pub struct Figure {
     portrait: Option<Person>,
     /// Who is seen now, and how many milliseconds their shape took.
     pub shown: Option<(Person, f32)>,
+    /// Whether somebody is seen there, as far as can be told at once; `ready` waits some pictures more to be sure.
+    pub stands: bool,
     /// Whether all of them can be seen: the first time the card needs a while.
     pub ready: bool,
 }
@@ -194,7 +196,9 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
         all.push(Piece { file: format!("{own}-{id}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hair, rough: None });
     }
     for (_, called, file, made, rough) in HATTED.iter().filter(|h| h.0 == who.hat.is) {
-        all.push(Piece { file: format!("{own}-{file}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hat(*made), rough: Some(*rough) });
+        // The older ones have room for hair beneath and stood off a new head all round (blender/people/kit/hatfit.py).
+        let (file, follows) = if anew(&who.from) { (format!("page/{GROWN_ON}-{file}"), Follows::Hat(who.from.clone())) } else { (format!("{own}-{file}"), hair()) };
+        all.push(Piece { file, shape: 0, paint: 0, called, follows, dye: Dye::Hat(*made), rough: Some(*rough) });
     }
     let mut wear = |shape, paint, called, dye, rough| all.push(Piece { file: WARDROBE.into(), shape, paint, called, follows: Follows::Dress, dye, rough: Some(rough) });
     let boots = who.feet.is == "sea_boots";
@@ -315,12 +319,23 @@ pub struct Bench {
     since: f32,
     /// Where the camera is on its way between far and near.
     near: Option<f32>,
+    /// Since when nobody has stood in the room.
+    left: Option<f32>,
 }
+
+/// So many seconds what was read for the page is kept once it is shut.
+const KEPT: f32 = 300.0;
 
 impl Bench {
     /// The next room is a new one, with everything in it.
     pub fn clear(&mut self) {
         self.large = None;
+    }
+
+    /// Everything that was read or painted, and nothing of what stood in the room.
+    fn without_room(self, large: Option<bool>, now: f32) -> Self {
+        let Self { kit, slots, layers, strands, shine, lately, coat, .. } = self;
+        Self { kit, slots, layers, strands, shine, lately, coat, large, left: large.is_none().then_some(now), eyes: 1.604, high: 1.72, ..default() }
     }
 
     fn lost_hairs(&self) -> bool {
@@ -351,7 +366,7 @@ fn heads(switches: Res<crate::switches::Switches>) {
 
 pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let picture = images.add(Image::new_target_texture(LARGE.x, LARGE.y, TextureFormat::Bgra8UnormSrgb, None));
-    commands.insert_resource(Figure { picture, sits: None, turn: 0.0, near: 0.0, day: false, portrait: None, shown: None, ready: false });
+    commands.insert_resource(Figure { picture, sits: None, turn: 0.0, near: 0.0, day: false, portrait: None, shown: None, stands: false, ready: false });
 }
 
 /// A name changes nobody's shape.
@@ -377,7 +392,8 @@ pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     }
     // There is no room under a hat: hair is seen as it is painted on the skin, and a ponytail hangs lower.
     if HATTED.iter().any(|h| h.0 == who.hat.is) {
-        who.cut = if who.cut.starts_with("pony") || who.cut == "bob" { "ponylow" } else { "shaved" }.into();
+        // The brim of a sou'wester lies on the neck: a tail is tucked away under it.
+        who.cut = if (who.cut.starts_with("pony") || who.cut == "bob") && who.hat.is != "souwester" { "ponylow" } else { "shaved" }.into();
     }
     if painted(&who.beard) {
         who.beard = "none".into();
@@ -387,6 +403,7 @@ pub(super) fn dressed(who: &Person, lost: bool) -> Person {
 
 fn open_room(
     mut commands: Commands,
+    time: Res<Time<Real>>,
     assets: Res<AssetServer>,
     (figure, studio): (Res<Figure>, Res<Studio>),
     mut bench: ResMut<Bench>,
@@ -398,10 +415,10 @@ fn open_room(
     let wanted = (large || figure.portrait.is_some()).then_some(large);
     if bench.large != wanted {
         rooms.iter().for_each(|e| commands.entity(e).despawn());
-        // What was read stays from the page to the portrait, and goes with the room.
-        let kept = std::mem::take(&mut *bench);
+        // What was read and painted stays from the page to the portrait, and a while after: whoever opens the page again waits for nothing.
+        *bench = std::mem::take(&mut *bench).without_room(wanted, time.elapsed_secs());
         let Some(large) = wanted else { return };
-        *bench = Bench { kit: kept.kit.or_else(|| Some(assets.load("things/people/kit.folk"))), slots: kept.slots, layers: kept.layers, shine: kept.shine, lately: kept.lately, strands: kept.strands, large: wanted, eyes: 1.604, high: 1.72, ..default() };
+        bench.kit.get_or_insert_with(|| assets.load("things/people/kit.folk"));
         commands.spawn((
             Room,
             Eye,
@@ -415,23 +432,24 @@ fn open_room(
             Transform::from_translation(ROOM),
         ));
         commands.spawn((Room, Sitter, Transform::from_translation(ROOM), Visibility::default()));
-        if large {
-            // Something to stand on.
-            commands.spawn((
-                Room,
-                LAYER,
-                NotShadowCaster,
-                Mesh3d(meshes.add(Cylinder::new(0.46, 0.04).mesh().resolution(96))),
-                MeshMaterial3d(paints.add(StandardMaterial { base_color: Color::linear_rgb(0.045, 0.036, 0.030), perceptual_roughness: 0.85, ..default() })),
-                Transform::from_translation(ROOM - Vec3::Y * 0.021),
-            ));
-        }
+        // Something to stand on. For the small picture too, though it is not in it: so the card has its program before the page opens.
+        commands.spawn((
+            Room,
+            LAYER,
+            NotShadowCaster,
+            NoFrustumCulling,
+            Mesh3d(meshes.add(Cylinder::new(0.46, 0.04).mesh().resolution(96))),
+            MeshMaterial3d(paints.add(StandardMaterial { base_color: Color::linear_rgb(0.045, 0.036, 0.030), perceptual_roughness: 0.85, ..default() })),
+            Transform::from_translation(ROOM - Vec3::Y * 0.021),
+        ));
         light(&mut commands, large && figure.day);
         bench.lit = large && figure.day;
     } else if wanted == Some(true) && bench.lit != figure.day {
         lamps.iter().for_each(|e| commands.entity(e).despawn());
         light(&mut commands, figure.day);
         bench.lit = figure.day;
+    } else if wanted.is_none() && bench.left.is_some_and(|left| time.elapsed_secs() - left > KEPT) {
+        *bench = Bench::default();
     }
 }
 
@@ -686,6 +704,9 @@ fn shape(
     // nothing yet, and an empty room would be called ready.
     bench.quiet = if bench.seen && programs.as_ref().is_none_or(|p| p.over()) { bench.quiet.saturating_add(1) } else { 0 };
     let ready = bench.quiet >= QUIET;
+    if figure.stands != (bench.quiet > 0) {
+        figure.stands = bench.quiet > 0;
+    }
     if figure.ready != ready && (ready || !bench.seen) {
         figure.ready = ready;
         if ready {
@@ -856,6 +877,18 @@ mod tests {
     }
 
     #[test]
+    fn a_page_opened_again_still_has_the_skin_and_nobody_in_the_room() {
+        let who = Person::default();
+        let coat = (Wish::of(&who), [Handle::default(), Handle::default(), Handle::default()]);
+        let page = Bench { coat: Some(coat), lately: vec!["ruth".into()], asked: Some(who), seen: true, quiet: 9, large: Some(true), ..default() };
+        let shut = page.without_room(None, 7.0);
+        assert!(shut.coat.is_some() && shut.lately == ["ruth"] && shut.left == Some(7.0));
+        assert!(shut.asked.is_none() && !shut.seen && shut.quiet == 0 && shut.large.is_none() && shut.worn.is_empty());
+        let open = shut.without_room(Some(true), 9.0);
+        assert!(open.coat.is_some() && open.left.is_none());
+    }
+
+    #[test]
     fn only_the_last_three_heads_are_kept() {
         let mut heads = vec![];
         for now in ["a", "b", "a", "c", "b", "d"] {
@@ -885,6 +918,7 @@ mod tests {
     fn short_hair_has_no_room_under_a_hat() {
         let who = |cut: &str, hat: &str| Person { cut: cut.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
         assert_eq!((dressed(&who("crop", "felt_hat"), false).cut, dressed(&who("crop", "no_hat"), false).cut, dressed(&who("pony", "beanie"), false).cut), ("shaved".to_string(), "crop".to_string(), "ponylow".to_string()));
+        assert_eq!(dressed(&who("pony", "souwester"), false).cut, "shaved");
         assert!(pieces(&who("crop", "straw_hat")).iter().any(|p| p.called == "Hat_Straw"));
     }
 
@@ -916,11 +950,11 @@ mod tests {
     }
 
     #[test]
-    fn a_head_made_anew_wears_its_own_hair_and_the_older_hats() {
+    fn a_head_made_anew_wears_its_own_hair_and_hats() {
         for (cut, beard, hat, many) in [("crop", "short", "no_hat", 2), ("bob", "full", "no_hat", 2), ("pony", "none", "no_hat", 1), ("swept", "none", "no_hat", 1), ("curls", "none", "no_hat", 1), ("shaved", "none", "felt_hat", 1)] {
             let who = Person { from: "mara2".into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
             let all = pieces(&who);
-            assert_eq!(all.iter().filter(|p| matches!(p.follows, Follows::Own(_) | Follows::Hair(_))).count(), many, "{cut} {beard} {hat}");
+            assert_eq!(all.iter().filter(|p| matches!(p.follows, Follows::Own(_) | Follows::Hair(_) | Follows::Hat(_))).count(), many, "{cut} {beard} {hat}");
             for piece in all {
                 assert_eq!(glb(&piece.file).0["meshes"][piece.shape]["primitives"][0]["material"], piece.paint, "{piece:?}");
             }

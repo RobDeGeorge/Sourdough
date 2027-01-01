@@ -15,13 +15,17 @@ use super::someone::{BEARDS, CUTS, HAIRS, HEADS, SKINS, Someone, Style, TOPS, To
 /// On a card stands the older name, so that a game without them reads it too. Switch `real_skins`.
 pub const ANEW: [(&str, &str); 3] = [("mara", "mara2"), ("sailor", "sailor2"), ("fisher", "fisher2")];
 /// Who came later: there is no older one of them, and hair, hats and body they have from the second named here.
-pub const LATER: [(&str, &str); 2] = [("june", "mara"), ("edda", "mara")];
+pub const LATER: [(&str, &str); 8] = [("june", "mara"), ("edda", "mara"), ("ruth", "mara"), ("bram", "sailor"), ("silas", "sailor"), ("ines", "mara"), ("finn", "sailor"), ("otis", "fisher")];
 /// Whether the switch is on: `real`.
 pub static REAL_SKINS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The switch, for whoever is not handed it.
+/// Whether eyes stay clear some metres off: `skin.rs`.
+pub static CLEAR_EYES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The switches, for whoever is not handed them.
 pub fn real(switches: &crate::switches::Switches) {
     REAL_SKINS.store(switches.on("real_skins"), std::sync::atomic::Ordering::Relaxed);
+    CLEAR_EYES.store(switches.on("clear_eyes"), std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The head our short hair, beard and brows were made on (`blender/people/kit`). All others made anew wear them too, carried over.
