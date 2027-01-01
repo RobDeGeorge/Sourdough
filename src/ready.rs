@@ -30,6 +30,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use crate::area::InArea;
 use crate::state::AppState;
 use crate::switches::Switches;
+use crate::world::shade_reach::Beyond;
 
 /// Nobody sees the world yet, or not for the moment: the loader is before it.
 #[derive(Resource)]
@@ -160,7 +161,7 @@ fn try_out<M: Material>(
     paints: Res<Assets<M>>,
     (server, mut untried): (Res<AssetServer>, ResMut<Untried>),
     new: Query<Entity, (Or<(Changed<MeshMaterial3d<M>>, Changed<Mesh3d>)>, With<MeshMaterial3d<M>>, Without<Trial>)>,
-    all: Query<(&MeshMaterial3d<M>, &Mesh3d, Option<&VisibilityRange>, Has<NotShadowCaster>, Option<&SkinnedMesh>, Option<&MeshMorphWeights>, Option<&RenderLayers>)>,
+    all: Query<(&MeshMaterial3d<M>, &Mesh3d, Option<&VisibilityRange>, (Has<NotShadowCaster>, Has<Beyond>), Option<&SkinnedMesh>, Option<&MeshMorphWeights>, Option<&RenderLayers>)>,
     mut waits: Local<Vec<Entity>>,
     mut had: Local<HashSet<Kind<M::Data>>>,
 ) where
@@ -173,7 +174,8 @@ fn try_out<M: Material>(
     let Ok(shapes) = shapes.0.lock() else { return };
     waits.retain(|entity| {
         // Gone again before anybody saw it.
-        let Ok((wears, mesh, range, no_shadow, skin, bent, layers)) = all.get(*entity) else { return false };
+        let Ok((wears, mesh, range, (no_shadow, beyond), skin, bent, layers)) = all.get(*entity) else { return false };
+        let no_shadow = no_shadow && !beyond;
         let (Some(paint), Some(shape)) = (paints.get(&wears.0), shapes.get(&mesh.0.id())) else { return true };
         // Without its pictures a paint is not ready for the card, and nothing asks for a program.
         let mut whole = true;
