@@ -565,7 +565,8 @@ fn fill(commands: &mut Commands, root: Entity, page: &Page, print: Print) {
                     for line in lines {
                         let color = match line.kind {
                             Kind::Says => pearl(),
-                            Kind::Tells => rim(),
+                            // To another of them: between the names and the steps, and as easy to read.
+                            Kind::Tells => gold().mix(&pearl(), 0.35),
                             Kind::Does => muted(),
                         };
                         all.spawn(letters(line.text.clone(), (high, false), color, high, scale));
