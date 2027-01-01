@@ -86,6 +86,8 @@
   "keeps_speed": { "on": true, "reload": false, "what": "a sprinter who lands faster than they run keeps it for a while: what a slide, a wall or a slope has given fades instead of being gone at once" },
   "steers_air": { "on": true, "reload": false, "what": "in the air a sprinter turns and keeps the speed; back the way one came still brakes" },
   "quick_hands": { "on": true, "reload": false, "what": "at a run one gets up on things faster, and over a high edge without hanging from it; Space meanwhile jumps off the top" },
+  "slopes_pay": { "on": true, "reload": false, "what": "a slide downhill gets faster on a gentle slope too" },
+  "walls_hold": { "on": true, "reload": false, "what": "whoever runs along a wall stays on it without holding Shift, as long as they go on" },
   "slides_leap": { "on": true, "reload": false, "what": "whoever slid off an edge can still jump with Space, in the air" },
   "forgiving_jumps": { "on": true, "reload": false, "what": "Space still counts a moment after running off an edge, and a moment before landing it waits for the ground; how long: late and early in recipes/moves.json" },
   "mermaid": { "on": true, "reload": true, "what": "she who comes off the island's headland on one evening in five, from half past six until five" },

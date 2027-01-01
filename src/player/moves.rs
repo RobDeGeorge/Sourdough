@@ -30,6 +30,8 @@ pub struct MovesRecipe {
     /// What it loses each second on the level, and the most it reaches downhill.
     pub slide_drag: f32,
     pub slide_most: f32,
+    /// Downhill it loses less, by so much for each part of steepness (switch `slopes_pay`).
+    pub slide_eases: f32,
     /// How far it can be steered in a second, in radians.
     pub slide_steer: f32,
     /// The lowest thing worth climbing, above the soles, and the highest edge the hands reach.
@@ -113,6 +115,7 @@ impl Default for MovesRecipe {
             slide_rest: 1.6,
             slide_drag: 3.4,
             slide_most: 17.0,
+            slide_eases: 2.0,
             slide_steer: 1.5,
             low: 0.5,
             reach: 1.95,
@@ -169,6 +172,7 @@ impl Recipe for MovesRecipe {
             (&mut self.slide_rest, 0.0, 10.0),
             (&mut self.slide_drag, 0.2, 20.0),
             (&mut self.slide_most, 6.0, 30.0),
+            (&mut self.slide_eases, 0.0, 4.0),
             (&mut self.slide_steer, 0.0, 8.0),
             (&mut self.low, 0.45, 1.0),
             (&mut self.reach, 1.0, 2.6),
@@ -339,7 +343,7 @@ pub struct Ask {
     pub flow: Flow,
 }
 
-/// What keeps one going from move to move, each with its switch: `keeps_speed`, `steers_air`, `slides_leap`, `quick_hands`.
+/// What keeps one going from move to move, each with its switch: `keeps_speed`, `steers_air`, `slides_leap`, `quick_hands`, `slopes_pay`, `walls_hold`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Flow {
     /// What a slide, a wall or a slope has given is not gone on landing.
@@ -350,6 +354,10 @@ pub struct Flow {
     pub leaps: bool,
     /// At a run the hands are quick: up on a thing in no time, over a high edge without hanging there, and Space meanwhile is kept.
     pub hands: bool,
+    /// Downhill a slide hardly rubs.
+    pub slopes: bool,
+    /// Once on a wall, going on is enough; Shift need not be held.
+    pub walls: bool,
 }
 
 /// The solid world for a body that stands, and for one that is low.
@@ -763,7 +771,7 @@ impl Moves {
         self.doing = Doing::Nothing;
         let flat = m.vel.with_y(0.0);
         let out = beside(m, &solids.tall, (flat - out * flat.dot(out)).normalize_or_zero(), HOLDS);
-        let Some(out) = out.filter(|_| ask.sprint && ask.air && left > 0.0) else { return false };
+        let Some(out) = out.filter(|_| (ask.sprint || ask.flow.walls) && ask.air && left > 0.0) else { return false };
         let way = (flat - out * flat.dot(out)).normalize_or_zero();
         let speed = flat.length().max(flat.length().min(r.wall_speed) + 6.0 * secs).min(r.wall_speed.max(flat.length()));
         self.last_wall = Some(out);
@@ -805,10 +813,13 @@ impl Moves {
             return false;
         }
         if let Some(up) = m.ground {
+            // How steeply it goes down that way: 0.26 at 15 degrees.
+            let down = if ask.flow.slopes { up.with_y(0.0).dot(flat.normalize_or_zero()).max(0.0) } else { 0.0 };
+            let drag = r.slide_drag * (1.0 - r.slide_eases * down).max(0.1);
             flat += up.with_y(0.0) * up.y * m.limbs.gravity * secs;
             let speed = flat.length();
             // Whoever is faster already is not held back, only not driven further.
-            flat = flat.normalize_or_zero() * (speed - r.slide_drag * secs).clamp(0.0, r.slide_most.max(m.vel.with_y(0.0).length()));
+            flat = flat.normalize_or_zero() * (speed - drag * secs).clamp(0.0, r.slide_most.max(m.vel.with_y(0.0).length()));
         }
         if ask.way.length() > 0.1 && flat.length() > 0.1 {
             // Backwards is no steering: that only brakes.
@@ -1023,7 +1034,7 @@ mod tests {
         flows(app, feet, seconds, how, FLOWS, keys)
     }
 
-    const FLOWS: Flow = Flow { keeps: true, turns: true, leaps: true, hands: true };
+    const FLOWS: Flow = Flow { keeps: true, turns: true, leaps: true, hands: true, slopes: true, walls: true };
 
     /// The same, with these switches.
     fn flows(app: &mut App, feet: Vec3, seconds: f32, (sprint, air, kind): (bool, bool, bool), flow: Flow, keys: impl Fn(&Motion, &Moves, usize) -> (Vec3, bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
@@ -1764,5 +1775,19 @@ mod tests {
             assert!((high + 0.8..high + 1.2).contains(&leaves(&now)), "{high} m: {} high", leaves(&now));
             assert!(leaves(&before) < high + 0.1);
         }
+    }
+
+    #[test]
+    fn a_slope_pays() {
+        // Falls towards +X, from 8 m up in the middle.
+        let gains = |degrees: f32, flow: Flow| {
+            let turn = Quat::from_rotation_z(-degrees.to_radians());
+            let slope = (Collider::cuboid(34.0, 1.0, 6.0), Transform::from_translation(turn * Vec3::new(0.0, -0.5, 0.0) + Vec3::Y * 8.0).with_rotation(turn));
+            let path = flows(&mut world([slope]), turn * Vec3::X * -14.0 + Vec3::Y * 8.05, 1.2, (true, true, true), flow, |_, _, i| (Vec3::X, false, i == 0));
+            level(&path[at(1.1)].0) - level(&path[at(0.1)].0)
+        };
+        let (gentle, steep) = (gains(15.0, FLOWS), gains(25.0, FLOWS));
+        assert!((1.5..2.6).contains(&gentle) && steep > gentle + 1.0, "{gentle} and {steep} in a second");
+        assert!(gains(15.0, Flow { slopes: false, ..FLOWS }) < 0.8);
     }
 }

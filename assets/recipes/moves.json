@@ -7,6 +7,7 @@
   "slide_rest": 1.6,
   "slide_drag": 3.4,
   "slide_most": 17,
+  "slide_eases": 2,
   "slide_steer": 1.5,
   "low": 0.5,
   "reach": 1.95,
