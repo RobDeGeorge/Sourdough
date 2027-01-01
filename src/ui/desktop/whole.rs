@@ -518,6 +518,10 @@ fn soften(mesh: &Mesh, seams: &[[f32; 3]], index: &mut [[u16; 4]], weight: &mut 
 mod clipping;
 
 #[cfg(test)]
+#[path = "hatted.rs"]
+mod hatted;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
