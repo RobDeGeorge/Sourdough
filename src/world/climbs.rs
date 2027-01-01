@@ -161,7 +161,8 @@ pub fn stretch(commands: &mut Commands, whole: Entity, area: &CurrentArea, meshe
     let across = ZIP.along().cross(Vec3::Y).normalize() * 0.4;
     let wires = together([stick(ZIP.0[0], ZIP.0[1], 0.012, 8), stick(ZIP.0[1], beams()[1] - across, 0.009, 8), stick(ZIP.0[1], beams()[1] + across, 0.009, 8), stick(ZIP.0[1] - ZIP.along() * 0.05, ZIP.0[1] + ZIP.along() * 0.03, 0.03, 10)]);
     commands.spawn((Name::new("Zip_Wire"), ZIP, Mesh3d(meshes.add(wires)), MeshMaterial3d(wire), Transform::default(), far(), ChildOf(whole)));
-    let handle = (Name::new("Zip_Handle"), Grip::default(), Mesh3d(meshes.add(bar())), MeshMaterial3d(wood.clone()), Transform::from_translation(ZIP.0[0]), VisibilityRange::abrupt(0.0, 60.0));
+    // `Alone`: drawn as one with the posts it would stay with them.
+    let handle = (Name::new("Zip_Handle"), Grip::default(), super::merge::Alone, Mesh3d(meshes.add(bar())), MeshMaterial3d(wood.clone()), Transform::from_translation(ZIP.0[0]), VisibilityRange::abrupt(0.0, 60.0));
     commands.spawn((handle, ChildOf(whole)));
     for (from, to, r) in holders() {
         let line = to - from;

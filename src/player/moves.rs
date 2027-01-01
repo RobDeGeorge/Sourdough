@@ -239,8 +239,8 @@ enum Doing {
     /// On a ladder or a rope, on this side of it. Whoever got on to it off the floor above `waits`: ahead is not up yet, for that key
     /// is still down from walking there.
     Climbs { on: Climb, out: Vec3, waits: bool },
-    /// By both hands along a cable, this fast: less than 0 is towards its first end.
-    Glides { on: Cable, fast: f32 },
+    /// By both hands along a cable, this fast: less than 0 is towards its first end. For so many seconds already.
+    Glides { on: Cable, fast: f32, long: f32 },
 }
 
 #[derive(Component, Clone, Copy, Debug)]
@@ -334,6 +334,8 @@ const SHEDS: f32 = 4.0;
 /// So far beside a cable the hands still get hold of it, and so far before its end they let go.
 const HOOKS: f32 = 0.45;
 const ENDS: f32 = 0.9;
+/// So long after the hands got hold of it Space does nothing, in seconds.
+const SETTLES: f32 = 0.25;
 /// Round a rope, radians a second.
 const ROUND: f32 = 1.6;
 /// No wall is caught higher than this above the first one of the same leap, or one climbs without end between two.
@@ -422,7 +424,7 @@ impl Moves {
 
     /// The cable one slides along, and how fast: less than 0 is towards its first end.
     pub fn gliding(&self) -> Option<(Cable, f32)> {
-        if let Doing::Glides { on, fast } = self.doing { Some((on, fast)) } else { None }
+        if let Doing::Glides { on, fast, .. } = self.doing { Some((on, fast)) } else { None }
     }
 
     /// How far one has got over something, from 0 to 1, and whether one goes past it (a vault) or up on it.
@@ -551,7 +553,7 @@ impl Moves {
             Doing::Along { out, left } => return self.along(m, solids, ask, (out, left), r, dt),
             Doing::Hangs { edge, into, long } => return self.hang(m, solids, ask, (edge, into, long), r, dt),
             Doing::Climbs { out, waits, .. } => return self.climb(m, solids, ask, (out, waits), r, dt),
-            Doing::Glides { fast, .. } => return self.glide(m, solids, ask, fast, r, dt),
+            Doing::Glides { fast, long, .. } => return self.glide(m, solids, ask, (fast, long), r, dt),
             Doing::Nothing => {}
         }
         if self.hooks(m, solids, ask, r) {
@@ -775,7 +777,7 @@ impl Moves {
             return false;
         }
         let fast = (m.vel.dot(along) * way.signum()).max(0.0) * way.signum();
-        (self.doing, self.early) = (Doing::Glides { on, fast }, None);
+        (self.doing, self.early) = (Doing::Glides { on, fast, long: 0.0 }, None);
         (self.last_wall, self.caught, self.leapt) = (None, None, false);
         (m.ground, m.flung) = (None, false);
         true
@@ -783,8 +785,10 @@ impl Moves {
 
     /// Along a cable. It gets faster downhill, and on the level as fast as a good run. Space goes off it with all the speed, Ctrl lets go,
     /// and so do the hands just before its end.
-    fn glide(&mut self, m: &mut Motion, solids: &Both, ask: Ask, fast: f32, r: &MovesRecipe, dt: Duration) -> bool {
+    fn glide(&mut self, m: &mut Motion, solids: &Both, mut ask: Ask, (fast, long): (f32, f32), r: &MovesRecipe, dt: Duration) -> bool {
         let secs = dt.as_secs_f32();
+        // The second Space of whoever jumped at it with two is no wish to leave.
+        ask.jump &= long > SETTLES;
         let lets_go = |moves: &mut Self| (moves.doing, moves.off_it) = (Doing::Nothing, 0.0);
         let hands = m.feet() + Vec3::Y * r.hands;
         let Some(on) = ask.cable.filter(|on| on.at(on.nearest(hands)).distance(hands) < ELSEWHERE) else {
@@ -818,7 +822,7 @@ impl Moves {
         }
         m.pos = feet + Vec3::Y * HALF_HEIGHT;
         (m.vel, m.ground) = (goes, None);
-        self.doing = Doing::Glides { on, fast: way * speed };
+        self.doing = Doing::Glides { on, fast: way * speed, long: long + secs };
         true
     }
 
@@ -1991,6 +1995,9 @@ mod tests {
         let (leaves, _) = off[at(1.2) + 1];
         assert!(leaves.vel.y > 4.5 && level(&leaves) > RUN, "{leaves:?}");
         assert!(off[at(1.2)..at(1.6)].iter().all(|(_, s)| s.gliding().is_none()));
+        // A second Space right after the grab is part of the jump at it.
+        let twice = zips(0.0, 1.6, 0.0, |_, i| (i == at(0.25) || i == at(0.45), false));
+        assert!(twice[at(0.5)..].iter().all(|(_, s)| s.gliding().is_some()));
         // Ctrl lets go.
         let drops = zips(0.0, 1.6, 0.0, |_, i| (i == at(0.25), i == at(1.0)));
         assert!(drops[at(1.0)..].iter().all(|(_, s)| s.gliding().is_none()) && drops.last().unwrap().0.vel.y <= 0.0);
