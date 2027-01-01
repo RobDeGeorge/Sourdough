@@ -64,9 +64,9 @@ struct Cuff {
 }
 
 /// Where the wrists of the hands are that hold something now, left and right, in the world; and whether it is one's own hand that
-/// closes round it, for there is no glove made for the thing.
+/// closes round it, for there is no glove made for the thing. Last: a ball in the right palm, turned as the hand is (`hop::held`).
 #[derive(Resource, Default)]
-pub(super) struct Wrists(pub [Option<Vec3>; 2], pub [bool; 2]);
+pub(super) struct Wrists(pub [Option<Vec3>; 2], pub [bool; 2], pub Option<Transform>);
 
 /// The end of a glove that its sleeve comes out of.
 fn cuff(glove: &Mesh, sleeve: &Mesh) -> Option<Vec3> {
@@ -264,9 +264,9 @@ fn show(
             wrists.0[cuff.right as usize] = Some(tool.transform_point(hands.transform_point(at.transform_point(cuff.ends))));
         }
     }
-    // No hand has been made for the glass yet: one's own is there, below it and behind it.
+    // No hand has been made for the glass: one's own is round it. Where its wrist is the body knows best, by its own hand; this is for one without fingers.
     if let Some((_, glass)) = things.iter().find(|(t, _)| free && t.name == super::hop::NAME && t.place == Place::Hand) {
-        *wrists = Wrists([wrists.0[0], Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075))], [false, true]);
+        *wrists = Wrists([wrists.0[0], Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075))], [false, true], Some(*glass));
     }
 }
 
@@ -283,7 +283,7 @@ fn lifts(
     }
     let Some((thing, grasp, at)) = hands.0.and_then(|h| things.get(h).ok()) else { return };
     let to = thing.wrists(at, grasp.copied().unwrap_or_default(), intent.look(), switches.on("carries_low"));
-    *wrists = Wrists(to, to.map(|w| w.is_some()));
+    *wrists = Wrists(to, to.map(|w| w.is_some()), None);
 }
 
 /// With arms of one's own the gloves need no sleeves.
