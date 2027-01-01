@@ -90,8 +90,8 @@ fn turn(from: f32, to: f32) -> f32 {
 
 /// How far the hand is to be turned round the grip of `tool` for its arm to point to the elbow, all as the eye sees it.
 /// None while the grip itself points there: then every way is as good.
-fn wants(tool: &Transform, arm: f32) -> Option<f32> {
-    let to = tool.rotation.inverse() * (ELBOW - tool.translation);
+fn wants(tool: &Transform, arm: f32, elbow: Vec3) -> Option<f32> {
+    let to = tool.rotation.inverse() * (elbow - tool.translation);
     (to.xz().length() > 0.12).then(|| turn(arm, round(to)))
 }
 
@@ -249,7 +249,10 @@ fn show(
             at.translation = off;
         }
         let Some(arm) = glove.arm else { continue };
-        if let Some(to) = wants(&tool, arm) {
+        // Behind the back or at the hip the elbow is elsewhere than before the eye.
+        let hand = thing.draw.hand().unwrap_or(tool.translation);
+        let elbow = ELBOW.lerp(super::holds::elbow(hand), thing.draw.home());
+        if let Some(to) = wants(&Transform { translation: hand, ..tool }, arm, elbow) {
             // At once when it is taken up, else quickly: a hand does not jump.
             let k = if was == Visibility::Hidden { 1.0 } else { 1.0 - (-35.0 * time.delta_secs()).exp() };
             glove.turned += turn(glove.turned, to) * k;
@@ -265,7 +268,9 @@ fn show(
         }
     }
     // No hand has been made for the glass: one's own is round it. Where its wrist is the body knows best, by its own hand; this is for one without fingers.
-    if let Some((_, glass)) = things.iter().find(|(t, _)| free && t.name == super::hop::NAME && t.place == Place::Hand) {
+    if let Some((thing, glass)) = things.iter().find(|(t, _)| free && t.name == super::hop::NAME && t.place == Place::Hand) {
+        // On its way to the pouch the hand is ahead of it.
+        let glass = &Transform { translation: thing.draw.hand().map_or(glass.translation, |hand| camera.transform_point(hand)), ..*glass };
         *wrists = Wrists([wrists.0[0], Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075))], [false, true], Some(*glass));
     }
 }

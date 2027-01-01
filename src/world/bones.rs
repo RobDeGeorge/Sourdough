@@ -11,6 +11,7 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
+use super::{holds, hop};
 use super::anatomy::{self, Arm, Reach};
 use super::body::{Figure, Piece};
 use super::faces::{EYES, LIDS, LOWS, NAMES, Skull};
@@ -87,15 +88,9 @@ pub struct Hold {
     pub close: f32,
     /// How much further than the knuckles the middle and the end of the four fingers are closed: round something wider than a handle.
     pub wrap: f32,
-    /// How far it is closed round a ball that lies in the palm, whatever the others say: `BALL`.
+    /// How far it is closed round a ball that lies in the palm, whatever the others say: as `holds.json` has it.
     pub ball: f32,
 }
-
-/// How far thumb, index, middle, ring and little finger close round a ball of 77 mm, and how much more their middles and ends: each
-/// comes to lie on it to a millimetre, with the hands of all three. Worked out with the skin of the hands themselves.
-const BALL: ([f32; 5], f32) = ([0.30, 0.40, 0.30, 0.30, 0.75], 0.65);
-/// Where its middle is then, from the wrist: so much of the way to the middle knuckle, and metres to the thumb's side and off the palm.
-const IN_PALM: Vec3 = Vec3::new(0.77, 0.005, 0.060);
 
 impl Hold {
     pub fn towards(&mut self, to: Hold, much: f32) {
@@ -329,10 +324,11 @@ impl Frame {
             turn[same[half]] = self.between(&turn, side.blade, same[upper]);
             turn[same[elbow_half]] = self.between(&turn, same[upper], same[fore]);
             let palm = turn[same[hand]] * self.stance[same[hand]];
+            let ball = holds::of(hop::NAME).and_then(|it| it.grip);
             for (k, b) in side.fingers.into_iter().enumerate() {
                 let [hangs, flat, grip] = self.shapes.map(|s| s[k]);
                 let q = hangs.slerp(flat, does.flat).slerp(grip, (does.grip + if k > 2 { does.wrap * [0.0, 0.6, 1.0][k % 3] } else { 0.0 }).min(1.0));
-                let round = (BALL.0[k / 3] + if k > 2 { BALL.1 * [0.0, 0.6, 1.0][k % 3] } else { 0.0 }).min(1.0);
+                let round = ball.map_or(0.0, |b| (b.fingers[k / 3] + if k > 2 { b.ends * [0.0, 0.6, 1.0][k % 3] } else { 0.0 }).min(1.0));
                 let q = if does.ball > 0.0 { q.slerp(flat.slerp(grip, round), does.ball) } else { q };
                 let q = if i == 0 { Quat::from_xyzw(q.x, -q.y, -q.z, q.w) } else { q };
                 // The shape is told in the makers' pose, the turn from how the hand hangs.
@@ -401,7 +397,13 @@ impl Frame {
         let thumb = thumb.reject_from_normalized(ahead).normalize_or(Vec3::Y);
         let off = if side == 0 { ahead.cross(thumb) } else { thumb.cross(ahead) };
         let long = self.rest[self.sides[side].fingers[6]].distance(self.rest[self.hand(side)]);
-        ball - ahead * long * IN_PALM.x - thumb * IN_PALM.y - off * IN_PALM.z
+        let [along, to_thumb, up] = holds::of(hop::NAME).and_then(|it| it.grip).map_or([0.77, 0.0, 0.06], |g| g.palm);
+        ball - ahead * long * along - thumb * to_thumb - off * up
+    }
+
+    /// Where one of the 27 bones of `gait.rs` is among these.
+    pub fn bone(&self, old: usize) -> usize {
+        self.same[old]
     }
 
     /// Where a hand is among the bones: left 0, right 1.
@@ -1148,7 +1150,6 @@ pub mod tests {
     /// fingers round it and the arm straight behind the hand.
     #[test]
     fn the_hop_glass_lies_in_the_palm_with_the_fingers_round_it() {
-        use crate::world::hop;
         for (who, (_, _, said)) in WHOSE.iter().enumerate() {
             let frame = Frame::new(said, &like()).unwrap();
             for pulled in [0.0, 0.25, 0.5, 0.75, 1.0] {

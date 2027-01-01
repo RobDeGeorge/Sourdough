@@ -82,7 +82,8 @@ pub(super) fn keep(
         if thing.place != Place::Hand {
             continue;
         }
-        let free = smooth(0.12, 0.30, thing.pose.at.distance(manner(thing.name).rest.at));
+        // Nor on its way round the body: that knows the legs already.
+        let free = smooth(0.12, 0.30, thing.pose.at.distance(manner(thing.name).rest.at)).max(smooth(0.0, 0.15, thing.draw.home()));
         let by = apart.moves(thing.name, at.translation - camera.translation, (yaw, pitch), free);
         if by.length_squared() > 1e-8 {
             at.translation += by;

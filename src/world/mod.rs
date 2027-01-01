@@ -69,7 +69,7 @@ mod hearing;
 pub mod herbs;
 mod apart;
 mod gloves;
-mod draw;
+pub mod draw;
 mod carry;
 pub mod in_hand;
 pub mod portal;
@@ -184,6 +184,8 @@ mod course_lap;
 mod course_time;
 mod crystal;
 mod hop;
+pub mod holds;
+mod holster;
 pub mod worn_lamp;
 
 pub use faces::FEELINGS;
@@ -282,7 +284,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin, glow_worms::GlowWormsPlugin));
-        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, (course::CoursePlugin, climbs::ClimbsPlugin, course_time::CourseTimePlugin, hop::HopPlugin, crystal::CrystalPlugin), well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cinema::CinemaPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, (course::CoursePlugin, climbs::ClimbsPlugin, course_time::CourseTimePlugin, (hop::HopPlugin, holster::HolsterPlugin), crystal::CrystalPlugin), well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cinema::CinemaPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
         app.add_plugins((cannon::CannonPlugin, dangers::DangersPlugin, milkshakes::MilkshakesPlugin));
         app.add_plugins((shots::ShotsPlugin, spells::SpellsPlugin, gusts::GustsPlugin, quake::QuakePlugin));
         app.add_plugins(big_tent::BigTentPlugin);
