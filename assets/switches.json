@@ -109,7 +109,7 @@
   "ship_dash": { "on": true, "what": "the ship goes 220 km/h in a hurry, and left or right pressed twice is a barrel roll" },
   "skimmer": { "on": true, "reload": true, "what": "the Skimmer stands on the beach beside the ship: a sledge that rides a metre over ground and sea; a plain stand-in to try how she rides" },
   "skimmer_model": { "on": true, "reload": true, "what": "the Skimmer as she was built, instead of the plain stand-in: her fan spins, her skids are drawn up, her lamp shines at night" },
-  "ship_steps": { "on": true, "what": "into the ship and out of her one steps over the rim, one leg after the other; off, both legs glide through it" },
+  "ship_steps": { "on": true, "what": "into the ship and out of her one steps over the rim, one leg after the other; off, both legs glide through it, at the same new pace" },
   "skimmer_mounts": { "on": true, "what": "one gets onto the Skimmer over her float, leg over the seat, in two seconds, and off the same way; off, one is in the seat at once" },
   "skimmer_spray": { "on": true, "what": "fine spray and two lines of foam behind the Skimmer when she runs over the sea" },
   "ship_dives": { "on": true, "what": "the ship dives: bow down into the sea at any speed, or down from where she floats; the wind turns her back at 400 m from the middle of the island instead of 235" },

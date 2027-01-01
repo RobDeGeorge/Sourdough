@@ -736,7 +736,7 @@ fn board(
         aboard.ship = None;
     }
     let mut now = None;
-    if let Some((_, ship, _)) = aboard.ship.and_then(|s| ships.get(s).ok()) {
+    if let Some((_, ship, at)) = aboard.ship.and_then(|s| ships.get(s).ok()) {
         now = Some(if !aboard.seated() {
             "climbing"
         } else if ship.craft.footing == Footing::Air {
@@ -757,8 +757,14 @@ fn board(
             "hemmed"
         });
         if let ("parked", true, Some(feet)) = (now.unwrap_or(""), intent.interact, ship.ashore) {
+            let was = (aboard.leaving, aboard.to);
             (aboard.leaving, aboard.to) = (true, feet);
-            ui.write(ToUi::Sound { what: "hood", gain: 0.5, way: [0.0, 1.0, 0.0] });
+            if aboard.at < WHEN[4] && aboard.way_out(at).0 < 0.0 {
+                // Still on the way in from the ladder: out on the other side only from the seat, or the eye would jump across.
+                (aboard.leaving, aboard.to) = was;
+            } else {
+                ui.write(ToUi::Sound { what: "hood", gain: 0.5, way: [0.0, 1.0, 0.0] });
+            }
         }
     } else if *mode == MoveMode::Walk {
         let near = ships.iter().filter(|(_, s, _)| s.craft.footing != Footing::Air).find_map(|(e, ship, at)| {
@@ -1090,6 +1096,18 @@ fn blow(
 }
 
 /// The pilot's eye goes with her: up the ladder, in the seat, and down again.
+/// Where one looks on that part of the way, from her bow, and how soon. Out on her other side (-1) it is the other way round, as the body is.
+fn looks(part: usize, leaving: bool, side: f32) -> (Vec2, f32) {
+    let (yaw, pitch, sure) = match part {
+        0 if leaving => (1.9, -0.10, 2.0),
+        0 => (-1.45, 0.05, 4.0),
+        1 => (-1.35, -0.25, 5.0),
+        2 => (-0.70, -0.35, 5.5),
+        _ => (0.0, -0.08, 7.0),
+    };
+    (Vec2::new(yaw * side, pitch), sure)
+}
+
 fn climb(
     time: Res<Time>,
     mut aboard: ResMut<Aboard>,
@@ -1152,16 +1170,9 @@ fn climb(
     }
     if !aboard.seated() {
         // Look at the ladder, then ahead. Whoever moves the mouse adds to it.
-        let heading = ship.craft.heading;
-        let (want, sure) = match i {
-            _ if aboard.leaving && i == 0 => (Vec2::new(heading + 1.9, -0.10), 2.0),
-            0 => (Vec2::new(heading - 1.45, 0.05), 4.0),
-            1 => (Vec2::new(heading - 1.35, -0.25), 5.0),
-            2 => (Vec2::new(heading - 0.70, -0.35), 5.5),
-            _ => (Vec2::new(heading, -0.08), 7.0),
-        };
+        let (want, sure) = looks(i, aboard.leaving, side);
         let e = 1.0 - (-sure * dt).exp();
-        intent.yaw += super::flight::between(intent.yaw, want.x) * e;
+        intent.yaw += super::flight::between(intent.yaw, ship.craft.heading + want.x) * e;
         intent.pitch += (want.y - intent.pitch) * e;
     }
     motion.pos = eye - Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);
@@ -1426,6 +1437,19 @@ fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn body_and_eyes_go_the_same_way_on_both_sides() {
+        for side in [1.0, -1.0] {
+            for i in 0..=100 {
+                let at = WHEN[1] + (WHEN[4] - WHEN[1]) * i as f32 / 100.0;
+                let part = (0..4).find(|i| at < WHEN[i + 1]).unwrap_or(3);
+                let body = -std::f32::consts::FRAC_PI_2 * (1.0 - steps_in(at).1) * side;
+                let off = (looks(part, true, side).0.x - body).abs();
+                assert!(off < 1.0, "side {side}, at {at:.2}: eyes {off:.2} from where the body goes");
+            }
+        }
+    }
 
     #[test]
     fn one_steps_over_her_rim_with_legs_as_long_as_they_are() {
