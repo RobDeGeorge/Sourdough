@@ -17,7 +17,7 @@ use super::folk::{BODY, BUILDS, BUILT, DYES, EYES, FACE, FEET, Folk, Garment, HA
 use super::keep::Kept;
 use super::look::{Theme, bold, font, glass, gold, ink, muted, pearl, rim, window, words};
 use super::menu::Menu;
-use super::someone::{BEARDS_NOW, HEADS, LETTERS, Style, TOPS, Tone, named};
+use super::someone::{BEARDS, HEADS, LETTERS, Style, TOPS, Tone, named};
 use super::studio::Studio;
 use super::typing::{Typed, line, set_words, take_keys};
 use crate::messages::{Click, ToUi, ui_sound};
@@ -110,18 +110,18 @@ enum Press {
     Day(bool),
 }
 
-const GROUPS: usize = FACE.len() + 5;
+const GROUPS: usize = FACE.len() + 6;
 
 fn group_name(i: usize) -> &'static str {
     match i {
         0 => "Person",
         i if i <= FACE.len() => FACE[i - 1].name,
-        i => ["Skin", "Hair", "Body", "Clothes"][i - FACE.len() - 1],
+        i => ["Skin", "Hair", "Hat", "Body", "Clothes"][i - FACE.len() - 1],
     }
 }
 
 fn rows(group: usize) -> Vec<Row> {
-    let clothes = FACE.len() + 4;
+    let clothes = FACE.len() + 5;
     match group {
         0 => vec![Row::Pick("People", Pick::Who), Row::Pick("Start from", Pick::Look), Row::Slide("Man / woman", Slide::Kit("figure", true)), Row::Slide("Age", Slide::Kit("age", false)), Row::Pick("Body", Pick::Build), Row::Slide("Height", Slide::Kit("height", true)), Row::Pick("Skin", Pick::Skin), Row::Pick("Hair", Pick::Cut)],
         1 => [Row::Pick("Face", Pick::Head), Row::Pick("Mixed with", Pick::With), Row::Slide("How much", Slide::Mix)].into_iter().chain(FACE[0].sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, false)))).collect(),
@@ -129,13 +129,14 @@ fn rows(group: usize) -> Vec<Row> {
         i if i == clothes => [("Top", Wears::Top), ("Pants", Wears::Legs), ("Boots", Wears::Feet)].iter().flat_map(|(says, w)| [Row::Pick(says, Pick::Is(*w)), Row::Pick("  Color", Pick::Dye(*w)), Row::Slide("  Wear", Slide::Worn(*w))]).chain([Row::Pick("Hands", Pick::Is(Wears::Hands))]).collect(),
         i if i == clothes - 1 => [Row::Pick("Type", Pick::Build)].into_iter().chain(BODY.sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, true)))).collect(),
         i if i == FACE.len() + 1 => [Row::Pick("Skin", Pick::Skin)].into_iter().chain(SKIN.iter().enumerate().map(|(k, (_, says))| Row::Slide(says, Slide::Skin(k)))).chain([Row::Pick("Eyes", Pick::Eyes)]).collect(),
-        _ => vec![Row::Pick("Hair", Pick::Cut), Row::Pick("Color", Pick::Hair), Row::Pick("Beard", Pick::Beard), Row::Pick("Hat", Pick::Is(Wears::Hat)), Row::Pick("Hat color", Pick::Dye(Wears::Hat))],
+        i if i == FACE.len() + 2 => vec![Row::Pick("Hair", Pick::Cut), Row::Pick("Color", Pick::Hair), Row::Pick("Beard", Pick::Beard)],
+        _ => vec![Row::Pick("Hat", Pick::Is(Wears::Hat)), Row::Pick("Color", Pick::Dye(Wears::Hat))],
     }
 }
 
 /// How near one looks at a group: the whole of them, or the face.
 fn nearness(group: usize) -> f32 {
-    if group == 0 || group > FACE.len() + 2 { 0.0 } else { 1.0 }
+    if group == 0 || group > FACE.len() + 3 { 0.0 } else { 1.0 }
 }
 
 fn garment(who: &Person, w: Wears) -> &Garment {
@@ -180,7 +181,7 @@ impl Pick {
             Pick::Eyes => Offer::Tones(&EYES),
             Pick::Hair => Offer::Tones(&MANES),
             Pick::Cut => Offer::Styles(&HAIR),
-            Pick::Beard => Offer::Styles(BEARDS_NOW),
+            Pick::Beard => Offer::Styles(&BEARDS),
             Pick::Is(Wears::Top) => Offer::Styles(&TOPS),
             Pick::Is(Wears::Legs) => Offer::Styles(&LEGS),
             Pick::Is(Wears::Feet) => Offer::Styles(&FEET),
@@ -217,7 +218,7 @@ impl Pick {
             Pick::Skin => TONES.iter().position(|t| *t == who.skin),
             Pick::Hair => MANES.iter().position(|t| *t == who.hair),
             Pick::Cut => style(&HAIR, &who.cut),
-            Pick::Beard => style(BEARDS_NOW, if who.beard == "full" { "short" } else { &who.beard }),
+            Pick::Beard => style(&BEARDS, &who.beard),
             Pick::Is(Wears::Top) => style(&TOPS, &who.top.is),
             Pick::Is(Wears::Legs) => style(&LEGS, &who.legs.is),
             Pick::Is(Wears::Feet) => style(&FEET, &who.feet.is),
@@ -258,7 +259,7 @@ impl Pick {
             Pick::Eyes => who.eyes = Some(EYES[i]),
             Pick::Hair => who.hair = MANES[i],
             Pick::Cut => who.cut = HAIR[i].id.into(),
-            Pick::Beard => who.beard = BEARDS_NOW[i].id.into(),
+            Pick::Beard => who.beard = BEARDS[i].id.into(),
             Pick::Is(w) => {
                 let id = match w {
                     Wears::Top => TOPS[i].id,
@@ -440,6 +441,9 @@ struct Number(usize);
 /// Over the picture while there is nobody in it yet.
 #[derive(Component)]
 struct Coming;
+/// Over one's own face where another is chosen to mix in: that place means nobody.
+#[derive(Component)]
+struct Nobody(usize);
 /// The words before a line.
 #[derive(Component)]
 struct Label(usize);
@@ -525,6 +529,20 @@ fn head_picture(head: &str) -> String {
 /// Taken with `scripts/zion people` from three quarters, and cut to the head.
 fn look_picture(look: &Person) -> String {
     format!("things/people/looks/{}.jpg", look.name.to_lowercase().replace(' ', "_"))
+}
+
+/// What is chosen by its picture: how the files begin that `scripts/zion people` took of it, on the head it was made for.
+fn pictured(pick: Pick) -> Option<&'static str> {
+    match pick {
+        Pick::Cut => Some("cut"),
+        Pick::Beard => Some("beard"),
+        Pick::Is(Wears::Hat) => Some("hat"),
+        _ => None,
+    }
+}
+
+fn style_picture(kind: &str, style: &str) -> String {
+    format!("things/people/page/styles/{kind}-{style}.jpg")
 }
 
 fn button(commands: &mut Commands, into: Entity, press: Press, says: &str, main: bool, high: f32) {
@@ -974,6 +992,20 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
                     };
                 };
                 match pick.offer() {
+                    Offer::Styles(styles) if group != 0 && let Some(kind) = pictured(pick) => {
+                        for (k, style) in styles.iter().enumerate() {
+                            commands.spawn((
+                                ChildOf(into),
+                                Press::Pick(pick, k),
+                                BorderColor::from(rim()),
+                                Node { width: px(78), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, padding: UiRect::bottom(px(2)), border: UiRect::all(px(1.5)), ..default() },
+                                children![
+                                    (ImageNode::new(assets.load(style_picture(kind, style.id))), Node { width: px(72), height: px(72), ..default() }),
+                                    (Text::new(style.says), font(11.0), TextColor(pearl()), TextLayout::no_wrap())
+                                ],
+                            ));
+                        }
+                    }
                     Offer::Styles(styles) => styles.iter().enumerate().for_each(|(k, s)| button(&mut commands, into, Press::Pick(pick, k), s.says, false, 28.0)),
                     Offer::Tones(tones) => tones.iter().enumerate().for_each(|(k, t)| tone(&mut commands, k, Some(*t))),
                     Offer::Dyes => std::iter::once(None).chain(DYES.iter().copied().map(Some)).enumerate().for_each(|(k, t)| tone(&mut commands, k, t)),
@@ -1004,13 +1036,17 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
                     Offer::Heads => {
                         let size = if pick == Pick::Head { 136 } else { 60 };
                         for (k, head) in HEADS.iter().enumerate() {
-                            commands.spawn((
+                            let tile = commands.spawn((
                                 ChildOf(into),
                                 Press::Pick(pick, k),
                                 BorderColor::from(rim()),
                                 Node { width: px(size), height: px(size), border: UiRect::all(px(2)), ..default() },
                                 children![(ImageNode::new(assets.load(head_picture(head.id))), Node { width: percent(100), height: percent(100), ..default() })],
-                            ));
+                            )).id();
+                            if pick == Pick::With {
+                                let over = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() };
+                                commands.spawn((ChildOf(tile), Nobody(k), Visibility::Hidden, BackgroundColor(ink()), over, children![(Text::new("Nobody"), font(12.0), TextColor(pearl()), TextLayout::no_wrap())]));
+                            }
                         }
                     }
                 }
@@ -1028,7 +1064,7 @@ fn fill(
     mut knobs: Query<(&Knob, &mut Node), Without<Fill>>,
     mut numbers: Query<(&Number, &mut Text)>,
     mut labels: Query<(&Label, &mut TextColor)>,
-    (figure, mut coming): (Res<Figure>, Query<&mut Visibility, With<Coming>>),
+    (figure, mut coming, mut nobody): (Res<Figure>, Query<&mut Visibility, With<Coming>>, Query<(&Nobody, &mut Visibility), Without<Coming>>),
 ) {
     if !draft.open {
         return;
@@ -1037,6 +1073,9 @@ fn fill(
         words.set_if_neq(if figure.ready { Visibility::Hidden } else { Visibility::Inherited });
     }
     let Some(who) = draft.folk.now() else { return };
+    for (tile, mut over) in &mut nobody {
+        over.set_if_neq(if HEADS[tile.0].id == who.from { Visibility::Inherited } else { Visibility::Hidden });
+    }
     let all = rows(draft.group);
     let slide = |i: usize| match all.get(i) {
         Some(Row::Slide(_, slide)) => Some(*slide),
@@ -1075,7 +1114,11 @@ mod tests {
 
     #[test]
     fn there_is_a_picture_of_everybody_to_begin_from() {
-        let all = looks().iter().map(look_picture).chain(HEADS.iter().map(|h| h.id).chain(crate::ui::desktop::folk::ANEW.map(|a| a.1)).map(|h| format!("things/people/page/{h}.jpg")));
+        let all = looks().iter().map(look_picture).chain(HEADS.iter().map(|h| h.id).chain(crate::ui::desktop::folk::ANEW.map(|a| a.1)).map(|h| format!("things/people/page/{h}.jpg")))
+            .chain([Pick::Cut, Pick::Beard, Pick::Is(Wears::Hat)].into_iter().flat_map(|pick| match pick.offer() {
+                Offer::Styles(styles) => styles.iter().map(|s| style_picture(pictured(pick).unwrap(), s.id)).collect::<Vec<_>>(),
+                _ => panic!("{pick:?} is not chosen by its style"),
+            }));
         for picture in all {
             let (wide, high) = image::image_dimensions(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(&picture)).unwrap();
             assert!(wide == high && wide >= 200, "{picture}");

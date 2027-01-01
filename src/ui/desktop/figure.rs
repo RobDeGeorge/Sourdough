@@ -132,10 +132,11 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
 ];
 
 /// The same for the heads made anew, made on `GROWN_ON`: a short cut, one to the chin and a short beard. What is not here they take from `PAINTED`.
-const OWN_HAIR: [(&str, &str, &str, &str, f32); 3] = [
+const OWN_HAIR: [(&str, &str, &str, &str, f32); 4] = [
     ("crop", "Hair", "own-crop", "own-hairs", 1.0),
     ("bob", "Hair", "own-bob", "own-hairs", 1.0),
     ("short", "Beard", "own-beard", "own-hairs", 1.0),
+    ("full", "Beard", "own-full", "own-hairs", 1.0),
 ];
 
 /// Their locks are painted half as light as the dye, dark at the root: so much lighter are they drawn, or the hair would not be the colour chosen.
@@ -882,7 +883,7 @@ mod tests {
 
     #[test]
     fn a_head_made_anew_wears_its_own_hair_and_the_older_hats() {
-        for (cut, beard, hat, many) in [("crop", "short", "no_hat", 2), ("bob", "short", "no_hat", 2), ("pony", "none", "no_hat", 1), ("shaved", "none", "felt_hat", 1)] {
+        for (cut, beard, hat, many) in [("crop", "short", "no_hat", 2), ("bob", "full", "no_hat", 2), ("pony", "none", "no_hat", 1), ("shaved", "none", "felt_hat", 1)] {
             let who = Person { from: "mara2".into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
             let all = pieces(&who);
             assert_eq!(all.iter().filter(|p| matches!(p.follows, Follows::Own(_) | Follows::Hair(_))).count(), many, "{cut} {beard} {hat}");
