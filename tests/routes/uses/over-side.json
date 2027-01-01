@@ -1,0 +1,75 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -64.6,
+    12.5,
+    83.0
+   ],
+   "to": [
+    -64.6,
+    83.0
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "over two logs, up on a block as high as the chest, and on",
+   "to": [
+    -79.0,
+    83.0
+   ],
+   "expect": "reach",
+   "through": [
+    [
+     -67.7,
+     83.0
+    ],
+    [
+     -71.2,
+     83.0
+    ],
+    [
+     -74.2,
+     83.0
+    ]
+   ],
+   "sprint": [
+    [
+     "jump",
+     [
+      -67.7,
+      83.0
+     ]
+    ],
+    [
+     "jump",
+     [
+      -71.2,
+      83.0
+     ]
+    ],
+    [
+     "jump",
+     [
+      -74.2,
+      83.0
+     ]
+    ]
+   ],
+   "outside": [
+    2.8,
+    90,
+    8,
+    0.0333
+   ]
+  }
+ ]
+}
