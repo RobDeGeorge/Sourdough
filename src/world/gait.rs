@@ -1201,6 +1201,35 @@ pub(super) mod tests {
         assert!(hard[1] > hard[0] + 0.3);
     }
 
+    /// Out of slides and off walls one goes faster than anybody runs: then the steps get longer, and don't whirr.
+    #[test]
+    fn whoever_goes_faster_than_a_sprint_takes_longer_steps() {
+        let (rest, _) = made();
+        let whole = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
+        let mut said = String::new();
+        for speed in [8.4f32, 9.4, 10.6, 13.0] {
+            let (mut steps, mut pictures, mut long, mut slid, mut was) = (0, 0, 0.0f32, 0.0f32, [None::<Vec3>; 2]);
+            goes_so(true, speed, false, &level, &mut |gait, pose, _| {
+                pictures += 1;
+                for (leg, bones) in LEGS.iter().enumerate() {
+                    long = long.max(pose.at[bones[1]].distance(pose.at[bones[4]]) / whole);
+                    let foot = &gait.feet[leg];
+                    if foot.carries {
+                        match was[leg] {
+                            Some(at) => slid = slid.max(at.distance(foot.at)),
+                            None => steps += 1,
+                        }
+                    }
+                    was[leg] = foot.carries.then_some(foot.at);
+                }
+            });
+            let often = steps as f32 * 60.0 / pictures as f32;
+            said += &format!("{speed} m/s: {often:.2} steps a second, leg {long:.3}, slid {slid:.3}\n");
+            assert!((3.9..5.6).contains(&often) && long < 1.03 && slid < 1e-3, "{said}");
+        }
+        println!("{said}");
+    }
+
     #[test]
     fn who_runs_on_out_of_a_leap_lands_once() {
         let (rest, eyes) = made();
@@ -1729,7 +1758,7 @@ pub(super) mod tests {
         // Which way one goes, against the way one looks.
         let ways: [(&str, Way); 5] = [("ahead", |_| 0.0), ("sideways", |_| PI * 0.5), ("sideways, view wobbles", |t| PI * 0.5 + 0.12 * (t * 9.0).sin()), ("slanting ahead", |_| PI * 0.25), ("back", |_| PI)];
         for (what, way) in ways {
-            for speed in [1.4f32, 4.6] {
+            for speed in [1.4f32, 4.6, 8.4, 10.6, 13.0] {
                 for fps in [60.0f32, 25.0, 12.0] {
                     for (land, ground) in [("level", level as fn(Vec3) -> (f32, Vec3)), ("down stairs", stairs)] {
                         if land != "level" && (what != "ahead" || speed > 2.0) { continue; }
