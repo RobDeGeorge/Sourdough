@@ -441,15 +441,18 @@ impl Kit {
         }
         self.slid(&who.face, false, anew(&who.from), &mut face);
         self.calm(&mut face, 2);
+        let mut lent = vec![Vec3::ZERO; face.len()];
         // All heads are made of the same points, so that between any two of them lies a face as well.
         if let Some((other, much)) = other {
-            face.iter_mut().zip(other.points.iter().zip(&head.points)).for_each(|(d, (is, was))| *d += (*is - *was) * much);
+            lent.iter_mut().zip(other.points.iter().zip(&head.points)).for_each(|(d, (is, was))| *d = (*is - *was) * much);
         }
-        for (part, whose) in &who.parts {
+        for (part, whose) in who.parts.iter().filter(|_| super::folk::FACE_PARTS.load(std::sync::atomic::Ordering::Relaxed)) {
             if let (Some(k), Some(other)) = (PARTS.iter().position(|p| p.0 == part), self.heads.get(whose)) {
-                self.lend(k, &head.points, &other.points, &mut face);
+                self.lend(k, &head.points, &other.points, &mut lent);
             }
         }
+        // Age and sliders work on whatever face that makes.
+        face.iter_mut().zip(&lent).for_each(|(d, lent)| *d += *lent);
         let eyes = self.eyes.each_ref().map(|eye| {
             let ball = |at: &dyn Fn(usize) -> Vec3| {
                 let mid = eye.iter().map(|i| at(*i as usize)).sum::<Vec3>() / eye.len().max(1) as f32;

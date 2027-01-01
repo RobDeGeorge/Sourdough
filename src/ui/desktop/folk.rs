@@ -22,10 +22,14 @@ pub static REAL_SKINS: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 /// Whether eyes stay clear some metres off: `skin.rs`.
 pub static CLEAR_EYES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// Whether one can have eyes, nose, mouth, ears or jaw of another head: `PARTS`.
+pub static FACE_PARTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
 /// The switches, for whoever is not handed them.
 pub fn real(switches: &crate::switches::Switches) {
     REAL_SKINS.store(switches.on("real_skins"), std::sync::atomic::Ordering::Relaxed);
     CLEAR_EYES.store(switches.on("clear_eyes"), std::sync::atomic::Ordering::Relaxed);
+    FACE_PARTS.store(switches.on("face_parts"), std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The head our short hair, beard and brows were made on (`blender/people/kit`). All others made anew wear them too, carried over.
@@ -120,7 +124,8 @@ pub const FACE: [Group; 5] = [
     Group { name: "Face", sliders: &[("age", "Age"), ("softness", "Softness"), ("fullness", "Fullness"), ("roundness", "Roundness")] },
     Group { name: "Head, ears", sliders: &[("head_long", "Height"), ("head_wide", "Width"), ("head_deep", "Depth"), ("forehead_high", "Forehead height"), ("forehead_slope", "Forehead slope"), ("ears_size", "Ear size"), ("ears_out", "Ears stick out"), ("ears_pointed", "Pointed ears")] },
     Group { name: "Eyes", sliders: &[("brow_height", "Brow height"), ("brow_ridge", "Brow ridge"), ("brow_tilt", "Brow tilt"), ("eyes_size", "Eye size"), ("eyes_apart", "Eye distance"), ("eyes_height", "Eye height"), ("eyes_tilt", "Eye tilt"), ("eyes_open", "Eyes open")] },
-    Group { name: "Nose, mouth", sliders: &[("nose_long", "Nose length"), ("nose_wide", "Nose width"), ("nose_big", "Nose size"), ("nose_hump", "Nose hump"), ("nose_tip", "Nose tip"), ("mouth_wide", "Mouth width"), ("mouth_height", "Mouth height"), ("lip_upper", "Upper lip"), ("lip_lower", "Lower lip"), ("mouth_corners", "Mouth corners")] },
+    Group { name: "Nose", sliders: &[("nose_long", "Nose length"), ("nose_wide", "Nose width"), ("nose_big", "Nose size"), ("nose_hump", "Nose hump"), ("nose_tip", "Nose tip")] },
+    Group { name: "Mouth", sliders: &[("mouth_wide", "Mouth width"), ("mouth_height", "Mouth height"), ("lip_upper", "Upper lip"), ("lip_lower", "Lower lip"), ("mouth_corners", "Mouth corners")] },
     Group { name: "Cheeks, jaw", sliders: &[("cheekbones", "Cheekbones"), ("cheeks_full", "Full cheeks"), ("jaw_wide", "Jaw width"), ("chin_long", "Chin length"), ("chin_forward", "Chin forward")] },
 ];
 /// What one can have from another head: the name in a file, and how the page calls it. Where each one is: `kit.rs`.
@@ -337,6 +342,14 @@ impl Person {
         if throw() < 0.67 {
             let others: Vec<_> = HEADS.iter().filter(|h| h.id != who.from).collect();
             (who.with, who.mix) = (others[of(throw(), others.len())].id.into(), two(0.15 + 0.45 * throw()));
+        }
+        // And some have a nose or a jaw that is all another's: of somebody who is a man or a woman as they are.
+        let others: Vec<&str> = HEADS.iter().map(|h| h.id).filter(|id| *id != who.from && looks.iter().any(|p| p.from == *id && man(p) == man(one))).collect();
+        for (part, _) in PARTS {
+            let (whether, whose) = (throw() < 0.35, throw());
+            if whether && !others.is_empty() {
+                who.parts.insert(part.into(), others[of(whose, others.len())].into());
+            }
         }
         who
     }
