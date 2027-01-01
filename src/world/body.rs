@@ -164,6 +164,7 @@ struct Own {
     vaults_left: bool,
     /// The edge one goes up over, and which way: kept while the hands have already let go.
     pulls: Option<(Vec3, Vec3)>,
+    vaults: Option<(Vec3, Vec3)>,
     /// Not over anything now: the next vault is a new one.
     vaulted: bool,
     /// What each hand does: bound to what it holds or lies on, closed, flat.
@@ -527,6 +528,15 @@ fn stand(
     own.balance = (own.balance + if narrow { dt * 3.5 } else { -dt * 2.5 }).clamp(0.0, 1.0);
     // Where a foot stands on the way to a ladder.
     let sand = |at: Vec3| ground(&space, &not, feet.y, at).0;
+    own.vaults = match (moves.over(), moves.edge()) {
+        (Some((_, true)), edge) if body_moves => {
+            if own.vaults.is_none() && edge.is_some() && switches.on("lives_over") {
+                own.vaults_left = !own.vaults_left;
+            }
+            edge.or(own.vaults)
+        }
+        _ => None,
+    };
     own.pulls = match (moves.over(), moves.edge()) {
         (Some((_, false)), edge) if body_moves && switches.on("gets_up") => {
             if own.pulls.is_none() {
@@ -536,7 +546,11 @@ fn stand(
         }
         _ => None,
     };
-    own.blend.quick = moves.quick();
+    // Seen from outside one lives by what a real person did; in one's own eyes, and bent low, as before.
+    let from_outside = *seen_by != Eye::Own || asked().is_some_and(|a| a[0] > 0.0);
+    let whole = from_outside && switches.on("lives_over");
+    let vaults = whole && body_moves && moves.over().is_some_and(|(_, past)| past);
+    own.blend.quick = moves.quick() || vaults;
     let (manner, eye, plan) = match (mode, swim) {
         (MoveMode::Sit, _) => {
             let (on, out) = (sitting.on(), sitting.out);
@@ -661,7 +675,8 @@ fn stand(
                 (7, eye, Some(postures::climbs(frame, &ladder, eye, high, stood, &sand)))
             }
         }
-        _ if let (Some((edge, into)), Some((done, _))) = (own.pulls, moves.over()) => (14, eye, Some(postures::gets_up(edge, into, done, own.vaults_left, eye, rest, eyes))),
+        _ if let (Some((edge, into)), Some((done, _))) = (own.pulls, moves.over()) => (14, eye, Some(postures::gets_up(edge, into, done, own.vaults_left, whole, eye, rest, eyes))),
+        _ if let (true, Some((edge, into)), Some((done, _))) = (vaults, own.vaults, moves.over()) => (17, eye, Some(postures::vaults(edge, into, done, own.vaults_left, eye, rest, eyes))),
         _ if own.roofed.is_some() => {
             own.crawl += dt * motion.vel.xz().dot((Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z).xz()) / postures::CRAWLS;
             let floor = ground(&space, &not, feet.y, eye.with_y(feet.y)).0;
@@ -678,7 +693,7 @@ fn stand(
         let is = |yes: bool| if yes { 1.0 } else { 0.0 };
         let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
         // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
-        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 11 | 14) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ..default() };
+        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 11 | 14 | 17) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ..default() };
         held.towards(to, 1.0 - (-10.0 * dt).exp());
     }
     let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(used[arm].map(|u| u.0)).or(edge.map(|(at, way)| {
@@ -695,8 +710,6 @@ fn stand(
         })
     }));
     let mut fixed = holds.map(|h| h.is_some());
-    // Seen from outside one lives by what a real person did; in one's own eyes, and bent low, as before.
-    let from_outside = *seen_by != Eye::Own || asked().is_some_and(|a| a[0] > 0.0);
     let mut manner = manner;
     let mut pose = if let Some(mut plan) = plan {
         own.gait = Gait::default();
@@ -728,7 +741,9 @@ fn stand(
         let over = moves.over().filter(|_| body_moves);
         if let Some((_, true)) = over && own.vaulted {
             own.vaulted = false;
-            own.vaults_left = !own.vaults_left;
+            if !switches.on("lives_over") {
+                own.vaults_left = !own.vaults_left;
+            }
         }
         own.vaulted |= over.is_none();
         (own.gait.curl, own.gait.aside) = match over {
