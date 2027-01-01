@@ -14,6 +14,7 @@ use bevy::prelude::*;
 
 pub use super::gait::{BONES, HEAD, Places};
 use super::gait::{CHEST, HANDS, HIPS, NECK, wrap};
+use super::holds::Trunk;
 use super::boat::{Aboard, Boat, Grips};
 use super::bones::{Bare, Hold, drawn};
 use super::contact::Soles;
@@ -24,7 +25,7 @@ use super::gait::{Gait, LEGS, Moment, Pose, side};
 use super::gloves::{Wears, Wrists};
 use super::lights::{OTHERS, OWN_EYE, SHADOW_ONLY};
 use super::painted::{Painted, dressed, made_of};
-use super::postures::{self, Blend, Ladder};
+use super::postures::{self, Blend, Palm, Ladder};
 use super::seats::Sitting;
 use super::takes::Lives;
 use super::uses::Uses;
@@ -75,6 +76,8 @@ pub struct Hand(pub usize, pub u8);
 pub const OPEN: u8 = 1;
 /// Closed round an oar, a rung, the ship's stick.
 pub const CLOSED: u8 = 2;
+/// Round a ball in its palm.
+pub const BALL: u8 = 8;
 /// The other one wears a glove and holds something.
 pub const GLOVED: u8 = 4;
 
@@ -111,6 +114,8 @@ pub struct Figure {
     pub eyes: Vec3,
     /// The skin of a bare hand in this one's tone, and its relief: for the hands of `bones.rs`, whose places it was painted for.
     pub hand: Option<[Handle<Image>; 2]>,
+    /// Its own right hand as it is closed round a ball; none in gloves.
+    pub palm: Option<Palm>,
 }
 
 #[derive(Component)]
@@ -137,6 +142,13 @@ pub struct Shown {
 
 /// Until all of it can be drawn it stands so far under the ground: only what is drawn is made ready to be drawn.
 const AWAY: f32 = 60.0;
+
+/// Seconds for an empty hand to sink to one's side.
+const SINKS: f32 = 0.22;
+
+/// When the body is in its pose.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct Stands;
 
 /// The manner, for `Blend`, of who lives by the takes.
 const LIVES: u8 = 16;
@@ -167,10 +179,13 @@ struct Own {
     vaults_left: bool,
     /// The edge one goes up over, and which way: kept while the hands have already let go.
     pulls: Option<(Vec3, Vec3)>,
+    vaults: Option<(Vec3, Vec3)>,
     /// Not over anything now: the next vault is a new one.
     vaulted: bool,
     /// What each hand does: bound to what it holds or lies on, closed, flat.
     held: [Hold; 2],
+    /// Where the right wrist was last when it held something, as somebody sees it who looks level, and how far it has sunk since.
+    last_hand: Option<(Vec3, f32)>,
     face: Option<Face>,
     /// For so many seconds more the mouth moves as if one spoke: there are no voices yet.
     says: f32,
@@ -223,7 +238,7 @@ impl Plugin for BodyPlugin {
         }
         app.add_message::<Touch>().init_resource::<Own>().init_resource::<Shown>().init_resource::<Trod>().add_systems(
             Update,
-            (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.after(CameraSystems).after(Wears), (eye_sees, is_where_the_hips_are), in_the_dark).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
+            (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.in_set(Stands).after(CameraSystems).after(Wears), (eye_sees, is_where_the_hips_are), in_the_dark).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
         #[cfg(feature = "autotest")]
         app.add_systems(Update, tests::redress.run_if(resource_exists::<Figure>).after(stand).in_set(crate::state::Playing)).add_systems(
@@ -453,13 +468,23 @@ fn shed(mut commands: Commands, shown: Res<Shown>, old: Query<Entity, With<Old>>
 /// So much of it the shoulders turn while the hands are at oars, stick or bar.
 const AT_WORK: f32 = 0.43;
 
-/// Where the ground is that a foot can stand on: within a step of the soles, else as high as the soles are.
+/// Where the ground is that a foot can stand on: within a step of the soles, else as high as the soles are, and facing nowhere.
 fn ground(space: &SpatialQuery, not: &SpatialQueryFilter, soles: f32, at: Vec3) -> (f32, Vec3) {
     let from = at.with_y(soles + OVER);
     match space.cast_ray(from, Dir3::NEG_Y, OVER + UNDER, true, not) {
         Some(hit) if hit.normal.y > 0.5 && hit.distance > 0.0 => (from.y - hit.distance, hit.normal),
-        _ => (soles, Vec3::Y),
+        _ => (soles, Vec3::ZERO),
     }
+}
+
+/// The wall close by that way, a point on it and where it faces: as high as a knee and a good deal higher, so no stair is one.
+fn wall(space: &SpatialQuery, not: &SpatialQueryFilter, feet: Vec3, way: Vec3) -> Option<(Vec3, Vec3)> {
+    let way = Dir3::new(way).ok()?;
+    let at = |high: f32, far: f32| space.cast_ray(feet + Vec3::Y * high, way, far, true, not).filter(|hit| hit.distance > 0.0 && hit.normal.y.abs() < 0.35);
+    let low = at(0.45, 0.9)?;
+    at(0.75, low.distance + 0.15).filter(|high| low.distance - high.distance < 0.15)?;
+    let out = low.normal.with_y(0.0).normalize_or_zero();
+    (out.dot(*way) < -0.2).then_some((feet + *way * low.distance, out))
 }
 
 #[allow(clippy::type_complexity)]
@@ -471,7 +496,7 @@ fn stand(
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
     (mut own, mut shown, wrists, mut trod, uses, mut head, mut neck, feel): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>, ResMut<super::loose::Head>, ResMut<Neck>, Option<Res<crate::feel::Feel>>),
-    (sitting, aboard, grips, cabin, ladder, boats, stoop): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>, Res<Stoop>),
+    (sitting, aboard, grips, cabin, ladder, boats, stoop, mut on): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>, Res<Stoop>, ResMut<super::holster::OnBody>),
     (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
     (mut flesh, old): (Query<(&mut Visibility, Option<&Hand>, Has<Old>), With<Flesh>>, Query<(), (With<Flesh>, With<Old>)>),
@@ -484,18 +509,42 @@ fn stand(
         MoveMode::Fly | MoveMode::Barrel => false,
     };
     let there = !flesh.is_empty();
+    on.packed = !seen || !there || *mode == MoveMode::Ride && cabin.sits > 0.0;
     // A ball lies in the palm: where the wrist is for that, the hand itself says.
-    let ball = wrists.2.filter(|_| wrists.1[1]).zip(bare.as_ref()).map(|(ball, bare)| (ball.translation, ball.rotation * Vec3::NEG_Z, ball.rotation * Vec3::Y, &bare.frame));
-    let wrists = Wrists([wrists.0[0], ball.map_or(wrists.0[1], |(at, fingers, thumb, frame)| Some(frame.under_ball(1, at, fingers, thumb)))], wrists.1, wrists.2);
+    // Last: whether it is the shape `BALL`, for a hand without fingers of its own.
+    let ball: Option<(Vec3, Quat, bool)> = wrists.2.filter(|_| wrists.1[1]).and_then(|ball| {
+        let (fingers, thumb) = (ball.rotation * Vec3::NEG_Z, ball.rotation * Vec3::Y);
+        Some(match &bare {
+            Some(bare) => (bare.frame.under_ball(1, ball.translation, fingers, thumb), bare.frame.hand_to(1, fingers, thumb), false),
+            None => {
+                let (wrist, turn) = figure.palm?.round(ball.translation, fingers, thumb);
+                (wrist, turn, true)
+            }
+        })
+    });
+    let wrists = Wrists([wrists.0[0], ball.map_or(wrists.0[1], |b| Some(b.0))], wrists.1, wrists.2);
+    // A hand that has just let go of something sinks to one's side, and is not there at once.
+    let mut wrists = wrists;
+    let level = Quat::from_rotation_y(intent.yaw);
+    match (wrists.0[1], &mut own.last_hand) {
+        (Some(at), last) => *last = Some((level.inverse() * (at - camera.translation), 0.0)),
+        (None, Some((at, since))) if *since < 1.0 && *mode == MoveMode::Walk && moves.climbing().is_none() && moves.gliding().is_none() && !moves.hanging() && switches.on("things_on_body") => {
+            *since += time.delta_secs() / SINKS;
+            let k = since.min(1.0);
+            (wrists.0[1], wrists.1[1]) = (Some(camera.translation + level * at.lerp(super::in_hand::HANGS, k * k * (3.0 - 2.0 * k))), true);
+        }
+        (None, last) => *last = None,
+    }
     // One does not work with one glove.
-    let gloved = matches!(wrists.0, [None, Some(_)]) && !wrists.1[1];
+    let gloved = wrists.0[1].is_some() && !wrists.1[1] && (wrists.0[0].is_none() || wrists.1[0]);
     let used = if *mode == MoveMode::Walk { uses.wrists(camera.translation, intent.yaw) } else { [None; 2] };
     let hands = [0, 1].map(|side| match mode {
         MoveMode::Row if grips.0[side].is_some() => CLOSED,
         MoveMode::Ride => CLOSED,
         MoveMode::Walk if (moves.climbing().is_some() || moves.gliding().is_some()) && switches.on("moves_body") && wrists.0[side].is_none() => CLOSED,
-        _ if wrists.1[side] || used[side].is_some_and(|u| u.1 > 0.5) => CLOSED,
+        _ if side == 1 && ball.is_some_and(|b| b.2) => BALL,
         _ if gloved && side == 0 => GLOVED,
+        _ if wrists.1[side] || used[side].is_some_and(|u| u.1 > 0.5) => CLOSED,
         _ => OPEN,
     });
     for (mut v, hand, old) in &mut flesh {
@@ -539,6 +588,15 @@ fn stand(
     own.balance = (own.balance + if narrow { dt * 3.5 } else { -dt * 2.5 }).clamp(0.0, 1.0);
     // Where a foot stands on the way to a ladder.
     let sand = |at: Vec3| ground(&space, &not, feet.y, at).0;
+    own.vaults = match (moves.over(), moves.edge()) {
+        (Some((_, true)), edge) if body_moves => {
+            if own.vaults.is_none() && edge.is_some() && switches.on("lives_over") {
+                own.vaults_left = !own.vaults_left;
+            }
+            edge.or(own.vaults)
+        }
+        _ => None,
+    };
     own.pulls = match (moves.over(), moves.edge()) {
         (Some((_, false)), edge) if body_moves && switches.on("gets_up") => {
             if own.pulls.is_none() {
@@ -548,7 +606,10 @@ fn stand(
         }
         _ => None,
     };
-    own.blend.quick = moves.quick();
+    // Seen from outside one lives by what a real person did; in one's own eyes as before.
+    let whole = from_outside && switches.on("lives_over");
+    let vaults = whole && body_moves && moves.over().is_some_and(|(_, past)| past);
+    own.blend.quick = moves.quick() || vaults;
     let mut seat_turn = None;
     let (manner, eye, plan) = match (mode, swim) {
         (MoveMode::Sit, _) => {
@@ -677,7 +738,8 @@ fn stand(
                 (7, eye, Some(postures::climbs(frame, &ladder, eye, high, stood, &sand)))
             }
         }
-        _ if let (Some((edge, into)), Some((done, _))) = (own.pulls, moves.over()) => (14, eye, Some(postures::gets_up(edge, into, done, own.vaults_left, eye, rest, eyes))),
+        _ if let (Some((edge, into)), Some((done, _))) = (own.pulls, moves.over()) => (14, eye, Some(postures::gets_up(edge, into, done, own.vaults_left, whole, eye, rest, eyes))),
+        _ if let (true, Some((edge, into)), Some((done, _))) = (vaults, own.vaults, moves.over()) => (17, eye, Some(postures::vaults(edge, into, done, own.vaults_left, eye, rest, eyes))),
         _ if own.roofed.is_some() => {
             own.crawl += dt * motion.vel.xz().dot((Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z).xz()) / postures::CRAWLS;
             let floor = ground(&space, &not, feet.y, eye.with_y(feet.y)).0;
@@ -694,7 +756,7 @@ fn stand(
         let is = |yes: bool| if yes { 1.0 } else { 0.0 };
         let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
         // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
-        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 11 | 14) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ball: is(side == 1 && ball.is_some()), ..default() };
+        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 11 | 14 | 17) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ball: is(side == 1 && ball.is_some()), ..default() };
         held.towards(to, 1.0 - (-10.0 * dt).exp());
     }
     let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(used[arm].map(|u| u.0)).or(edge.map(|(at, way)| {
@@ -711,7 +773,6 @@ fn stand(
         })
     }));
     let mut fixed = holds.map(|h| h.is_some());
-    // Seen from outside one lives by what a real person did; in one's own eyes, and bent low, as before.
     let mut manner = manner;
     let mut pose = if let Some(mut plan) = plan {
         own.gait = Gait::default();
@@ -771,7 +832,9 @@ fn stand(
         let over = moves.over().filter(|_| body_moves);
         if let Some((_, true)) = over && own.vaulted {
             own.vaulted = false;
-            own.vaults_left = !own.vaults_left;
+            if !switches.on("lives_over") {
+                own.vaults_left = !own.vaults_left;
+            }
         }
         own.vaulted |= over.is_none();
         (own.gait.curl, own.gait.aside) = match over {
@@ -782,7 +845,10 @@ fn stand(
             }),
             None => (moves.second().filter(|_| body_moves).map_or(0.0, |t| bump(t, 0.14, 0.30, 0.65)), 0.0),
         };
-        let pose = own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at));
+        let pose = own.gait.step(&moment, rest, eyes, &|at| {
+            let (high, up) = ground(&space, &not, feet.y, at);
+            (high, if up == Vec3::ZERO { Vec3::Y } else { up })
+        });
         head.goes_to(eye.y - if motion.ground.is_some() { own.gait.sunk() } else { 0.0 }, time.delta_secs());
         // Read once, beside the game, as soon as somebody has this body.
         if switches.on("lives_by_takes") && own.lives.as_ref().is_none_or(|l| !l.fits(rest)) {
@@ -794,10 +860,11 @@ fn stand(
         }
         let pose = if switches.on("lives_by_takes")
             && (from_outside || switches.on("lives_in_own_eyes"))
-            && !(moment.low || moment.sliding || own.gait.curl >= 0.01)
+            && !((moment.low || moment.sliding) && !switches.on("lives_low") || own.gait.curl >= 0.01)
             && let Some(lives) = own.lives.as_mut().filter(|l| l.fits(rest))
         {
             manner = LIVES;
+            lives.walls = if moment.sliding { [None; 2] } else { [1.0, -1.0].map(|way| wall(&space, &not, feet, Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z * way)) };
             Pose { air: pose.air, ..lives.step(&moment, rest, (!from_outside).then_some(pose.at[NECK]), &|at| ground(&space, &not, feet.y, at)) }
         } else {
             own.lives.iter_mut().for_each(Lives::rests);
@@ -822,6 +889,10 @@ fn stand(
     if bare.is_none() && switches.on("arms_clear") {
         figure.bulk.keep_off_softly(&mut pose, fixed, &mut own.kept, dt);
     }
+    // The elbow of the hand that goes to hip and back goes round whoever is stout.
+    if bare.is_some() && wrists.0[1].is_some() && switches.on("things_on_body") {
+        figure.bulk.keep_right_off(&mut pose);
+    }
     let mut pose = own.blend.step(manner, pose, rest, eye, dt);
     // Where one's own collar is, for the gaze that is not to fall into it: `player/neck.rs`.
     neck.own = !from_outside && outlook.behind == 0.0;
@@ -830,8 +901,12 @@ fn stand(
     neck.chest = if chest.xz().length() > 0.35 { (-chest.x).atan2(-chest.z) } else { intent.yaw };
     // A ship that banks takes one's body and not one's view along.
     neck.lid = neck.seat.zip(seat_turn).map_or(lid, |(seat, turn)| Quat::from_rotation_y(seat) * (turn.inverse() * lid));
-    if let Some((_, fingers, thumb, frame)) = ball {
-        pose.turn[HANDS[1]] = frame.hand_to(1, fingers, thumb);
+    if let Some((_, turn, _)) = ball {
+        pose.turn[HANDS[1]] = turn;
+    }
+    if bare.is_none() {
+        on.sinks(from_outside, &pose, rest, eyes, camera.translation, dt);
+        on.tell(Trunk::of(&pose, rest, eyes), &pose, &camera, dt);
     }
     if let Some(bare) = &bare {
         let own = &mut *own;
@@ -851,6 +926,7 @@ fn stand(
             face.bones(shapes, skull)
         });
         let carried = bare.frame.carry(&pose, own.held, face.as_ref());
+        on.tell(Trunk::drawn(&carried[bare.frame.bone(CHEST)], &carried[bare.frame.bone(HIPS)], &pose, rest, eyes), &pose, &camera, dt);
         soles.0.clear();
         // One's own shoes are only seen when one looks down.
         if shown.whole && trod.counts && intent.pitch < -0.5 {

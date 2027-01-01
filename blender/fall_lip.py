@@ -5,7 +5,9 @@
 The land leaves `back` of its plan open from top to bottom; the cliff in things/cave.glb fills that only to
 just under the bed of the stream, so the banks on both sides of the lip stood open to the sky. This puts the
 ground's own squares back there, above the passage, into `Cave_3`. Run it after blender/cave.py and after
-the tiles are baked. Running it twice is refused.
+the tiles are baked. And close to the sides of that opening every face gets a back: the land's edge and the
+cliff's lie a hand apart there, and through the slit one looked at the cliff from behind, where it is not
+drawn, and saw the sky (note 165). Running it twice is refused.
 """
 import json, struct, sys
 from pathlib import Path
@@ -14,7 +16,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 GLB = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "assets/things/cave.glb"
 TILES = ROOT / "assets/areas/island_cove/tiles"
-PART, MARK = "Cave_3", "lip"
+PART, MARK, BACKS = "Cave_3", "lip", "backs"
+CLOSE = 2.0  # metres from the sides of the opening
 UNDER = 1.6  # metres it goes down behind the cliff's upper edge, whose sides are ragged
 
 plan = json.loads((TILES / "tiles.json").read_text())
@@ -53,7 +56,8 @@ raw = GLB.read_bytes()
 size = struct.unpack_from("<I", raw, 12)[0]
 g, data = json.loads(raw[20:20 + size]), bytearray(raw[28 + size:])
 mesh = next(m for m in g["meshes"] if m["name"] == PART)
-if (mesh.get("extras") or {}).get(MARK):
+done = mesh.get("extras") or {}
+if done.get(BACKS):
     sys.exit("it is in there already")
 part = mesh["primitives"][0]
 
@@ -70,20 +74,32 @@ faces = read(part["indices"], "<u2", 1).ravel()
 low = mouth[1] + at[:, 1].max() - UNDER
 
 x0, z0, x1, z1 = plan["back"]
-new = []
-for i in range(round((x1 - x0) / STEP)):
-    for j in range(round((z1 - z0) / STEP)):
-        x, z = x0 + i * STEP, z1 - j * STEP
-        a, b, c, d = point(x, z), point(x + STEP, z), point(x + STEP, z - STEP), point(x, z - STEP)
-        # The same diagonal as `ground` in tiles.rs.
-        two = [[a, b, d], [b, c, d]] if abs(a[1] - c[1]) > abs(b[1] - d[1]) else [[a, b, c], [a, c, d]]
-        new += [t for three in two for t in above(three, low)]
-new = np.array(new).reshape(-1, 10)
-assert len(new), "nothing lies above the cliff"
-at = np.vstack([at, new[:, :3] - mouth])
-up = np.vstack([up, new[:, 3:6] / np.linalg.norm(new[:, 3:6], axis=1, keepdims=True)])
-cover = np.vstack([cover, np.round(new[:, 6:] * 65535)])
-faces = np.concatenate([faces, np.arange(len(at) - len(new), len(at))])
+said = ""
+if not done.get(MARK):
+    new = []
+    for i in range(round((x1 - x0) / STEP)):
+        for j in range(round((z1 - z0) / STEP)):
+            x, z = x0 + i * STEP, z1 - j * STEP
+            a, b, c, d = point(x, z), point(x + STEP, z), point(x + STEP, z - STEP), point(x, z - STEP)
+            # The same diagonal as `ground` in tiles.rs.
+            two = [[a, b, d], [b, c, d]] if abs(a[1] - c[1]) > abs(b[1] - d[1]) else [[a, b, c], [a, c, d]]
+            new += [t for three in two for t in above(three, low)]
+    new = np.array(new).reshape(-1, 10)
+    assert len(new), "nothing lies above the cliff"
+    at = np.vstack([at, new[:, :3] - mouth])
+    up = np.vstack([up, new[:, 3:6] / np.linalg.norm(new[:, 3:6], axis=1, keepdims=True)])
+    cover = np.vstack([cover, np.round(new[:, 6:] * 65535)])
+    faces = np.concatenate([faces, np.arange(len(at) - len(new), len(at))])
+    said = f"{len(new) // 3} triangles over the way in, from {low:.1f} to {new[:, 1].max():.1f} m; "
+
+# How far each corner is from the sides of the opening, seen from above.
+x, z = at[:, 0] + mouth[0], at[:, 2] + mouth[2]
+out = np.hypot(np.maximum(np.maximum(x0 - x, x - x1), 0), np.maximum(np.maximum(z0 - z, z - z1), 0))
+within = np.minimum(np.minimum(abs(x - x0), abs(x - x1)), np.minimum(abs(z - z0), abs(z - z1)))
+three = faces.reshape(-1, 3)
+three = three[np.where(out > 0, out, within)[three].min(1) < CLOSE][:, ::-1]
+faces = np.concatenate([faces, (np.arange(three.size) + len(at)).astype(faces.dtype if len(at) + three.size < 65535 else "<u4")])
+at, up, cover = (np.vstack([old, sign * old[three.ravel()]]) for old, sign in ((at, 1), (up, -1), (cover, 1)))
 assert len(at) < 65535
 
 
@@ -100,10 +116,10 @@ def put(number, values, kind):
 
 
 put(names["POSITION"], at, "<f4"); put(names["NORMAL"], up, "<f4"); put(names["COLOR_0"], cover, "<u2"); put(part["indices"], faces, "<u2")
-mesh["extras"] = {MARK: True}
+mesh["extras"] = {MARK: True, BACKS: True}
 data.extend(b"\0" * (-len(data) % 4))
 g["buffers"][0]["byteLength"] = len(data)
 text = json.dumps(g, separators=(",", ":")).encode()
 text += b" " * (-len(text) % 4)
 GLB.write_bytes(struct.pack("<4sII", b"glTF", 2, 28 + len(text) + len(data)) + struct.pack("<I4s", len(text), b"JSON") + text + struct.pack("<I4s", len(data), b"BIN\0") + data)
-print(f"{len(new) // 3} triangles over the way in, from {low:.1f} to {new[:, 1].max():.1f} m; the mouth lies at {mouth.round(2).tolist()}")
+print(f"{said}{len(three)} triangles have a back; the mouth lies at {mouth.round(2).tolist()}")
