@@ -35,14 +35,13 @@ pub struct DevPlugin;
 
 impl Plugin for DevPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Dev { open: Some(1), ..default() })
+        app.insert_resource(Dev { open: Some(0), ..default() })
             .init_resource::<DevTools>()
             .dev_list("New in This Version", news)
             .dev_list("Layers", layers)
             .dev_list("Time", time)
             .dev_list("Weather", weather)
             .dev_list("Places", places)
-            .dev_list("Movement", super::movement::lines)
             .dev_list("Moving", moving)
             .dev_list("Switches", switches)
             .add_systems(Startup, open_for_a_picture)
@@ -336,7 +335,7 @@ fn list(world: &mut World, mut was: Local<bool>, mut next: Local<f32>) {
         let open = dev.open == Some(at);
         items.push(Item::Part { at, name: (*part).into(), open, search: if open { dev.search.clone() } else { String::new() } });
         if open {
-            items.extend(dev.shown().map(|(at, t)| Item::Tool { at, name: t.name.clone(), what: t.what.clone(), says: t.says.as_ref().map(|says| says(world)), bar: t.bar.as_ref().map(|(part, _)| part(world)) }));
+            items.extend(dev.shown().map(|(at, t)| Item::Tool { at, name: t.name.clone(), what: t.more.as_ref().map_or_else(|| t.what.clone(), |more| format!("{}\n\n{}", t.what, more(world))), says: t.says.as_ref().map(|says| says(world)), bar: t.bar.as_ref().map(|(part, _)| part(world)) }));
         }
     }
     world.resource_mut::<Menu>().put(items);

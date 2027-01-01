@@ -41,14 +41,14 @@ const fn turned(line: Line) -> Line {
 
 pub static LINES: [Line; 50] = [
     line(0, "run", "How Fast You Run", "m/s", 0.1, "Running, with Shift held."),
-    line(0, "jump", "How High You Jump", "m/s", 0.1, "How fast you leave the ground. Beside it: how high that takes you, how long you are in the air, and how far you get at a run."),
-    line(0, "gravity", "How Hard You Are Pulled Down", "m/s²", 0.25, "More makes every jump lower, shorter and heavier. Less floats."),
-    turned(line(0, "slide_drag", "How Long a Slide Lasts", "m/s²", 0.1, "To the right is longer. The number is what a slide loses each second on level ground: less lasts longer. Beside it: how far and how long a slide from a full run goes.")),
+    line(0, "jump", "How High You Jump", "m/s", 0.1, "How fast you leave the ground. On the line stands how high that takes you and for how long."),
+    line(0, "gravity", "How Hard You Are Pulled", "m/s²", 0.25, "More makes every jump lower, shorter and heavier. Less floats."),
+    turned(line(0, "slide_drag", "How Long a Slide Lasts", "m/s²", 0.1, "To the right is longer. The number is the speed a slide loses each second on the level. On the line stands how far and how long one goes from a full run.")),
     line(0, "slide_push", "How Hard a Slide Starts", "m/s", 0.1, "The speed you get on top as the slide begins."),
-    line(0, "steers", "How Much You Steer in the Air", "m/s²", 0.5, "How quickly you can change your way while you are off the ground."),
+    line(0, "steers", "Steering in the Air", "m/s²", 0.5, "How quickly you can change your way while you are off the ground."),
     line(1, "walk", "Walking", "m/s", 0.1, "How fast you go without Shift."),
     line(1, "crouched", "Crouching", "m/s", 0.1, "How fast you go crouched."),
-    line(1, "grips", "How Quickly You Start and Stop", "m/s²", 1.0, "On the ground. Less feels like ice, more is at once."),
+    line(1, "grips", "Starting and Stopping", "m/s²", 1.0, "On the ground. Less feels like ice, more is at once."),
     line(1, "fades", "Extra Speed Goes", "m/s²", 0.25, "How fast you lose what is over your running speed once you are back on your feet. Less keeps it longer."),
     line(1, "most", "Top Speed", "m/s", 0.5, "No slide, jump or wall on the level takes you past this."),
     line(2, "second", "Second Jump", "m/s", 0.1, "How fast the jump in the air takes you up."),
@@ -301,6 +301,8 @@ mod tests {
         assert_eq!(LINES.len(), all.len());
         assert!((0..PARTS.len()).all(|p| LINES.iter().any(|l| l.part == p)));
         assert!(LINES.is_sorted_by_key(|l| l.part));
+        // Longer ones do not stay on their line.
+        assert!(LINES.iter().all(|l| l.title.len() <= 25), "{:?}", LINES.iter().map(|l| l.title).filter(|t| t.len() > 25).collect::<Vec<_>>());
     }
 
     #[test]

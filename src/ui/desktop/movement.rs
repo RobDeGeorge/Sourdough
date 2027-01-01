@@ -12,7 +12,7 @@ use super::here::Here;
 use super::keep::{self, Kept};
 use super::net::{Heard, Net};
 use super::unattended;
-use crate::dev::Tool;
+use crate::dev::{DevTools, Tool};
 use crate::player::movement::{LIMITS, LINES, Line, Movement, PARTS, Set, leap, slide};
 use crate::switches::{Switches, assets_folder};
 
@@ -34,26 +34,36 @@ fn shown(line: &Line, v: f32) -> String {
     if line.unit.is_empty() { v } else { format!("{v} {}", line.unit) }
 }
 
+/// On the line, sixteen letters at most; a star where it is not as built.
 fn says(m: &Movement, line: &Line) -> String {
-    let (now, usual) = (m.get(line.name), m.as_built(line.name));
-    let mut text = shown(line, now);
     let r = m.now();
-    match line.name {
+    let text = match line.name {
         "jump" => {
             let (high, long) = leap(&r);
-            text = format!("{high:.2} m high, {long:.2} s, {:.1} m far", long * r.run);
+            format!("{high:.1} m, {long:.2} s")
         }
-        "slide_drag" => {
-            let (far, secs) = slide(&r);
-            text = format!("{far:.1} m, {secs:.1} s");
-        }
-        _ => {}
-    }
-    if m.moved.contains_key(line.name) {
-        let was = if line.name == "jump" || line.name == "slide_drag" { format!("{} not {}", shown(line, now), shown(line, usual)) } else { format!("not {}", shown(line, usual)) };
-        text = format!("{text}   ({was})");
-    }
-    text
+        "slide_drag" => match slide(&r) {
+            (0.0, _) => "no slide".into(),
+            (far, secs) => format!("{far:.1} m, {secs:.1} s"),
+        },
+        _ => shown(line, m.get(line.name)),
+    };
+    format!("{}{text}", if m.moved.contains_key(line.name) { "* " } else { "" })
+}
+
+/// Beside the list: the number itself and the usual one.
+fn more(m: &Movement, line: &Line) -> String {
+    let (now, usual) = (shown(line, m.get(line.name)), shown(line, m.as_built(line.name)));
+    let far = if line.name == "jump" { format!("\nAt a run you get {:.1} m far.", leap(&m.now()).1 * m.now().run) } else { String::new() };
+    if m.moved.contains_key(line.name) { format!("Now {now}, usually {usual}.\nEnter: back to usual.{far}") } else { format!("As usual: {usual}.{far}") }
+}
+
+/// The longest there is to say beside the list, to see that there is room for it.
+#[cfg(test)]
+pub fn longest() -> Vec<String> {
+    let mut m = Movement::default();
+    LINES.iter().for_each(|l| m.put(l.name, LIMITS[l.name].1, 0.0));
+    LINES.iter().map(|l| format!("{}\n\n{}", l.what, more(&m, l))).collect()
 }
 
 fn along(line: &Line, part: f32) -> f32 {
@@ -77,7 +87,7 @@ fn put(world: &mut World, name: &str, to: f32) {
 fn tool(line: &'static Line) -> Tool {
     Tool::moved(
         line.title,
-        format!("{}\n\n← and → move it, or hold the bar with the mouse. Enter puts it back to usual.", line.what),
+        line.what,
         |w| says(w.resource::<Movement>(), line),
         |w, step| {
             let m = w.resource::<Movement>();
@@ -85,6 +95,7 @@ fn tool(line: &'static Line) -> Tool {
             put(w, line.name, to);
         },
     )
+    .with_more(|w| more(w.resource::<Movement>(), line))
     .with_bar(|w| bar(line, w.resource::<Movement>().get(line.name)), |w, part| put(w, line.name, along(line, part)))
 }
 
@@ -94,8 +105,8 @@ fn called(m: &Movement, sets: &[(String, Set)]) -> String {
         return name.clone();
     }
     match m.moved.len() {
-        1 => "your own, 1 changed".into(),
-        n => format!("your own, {n} changed"),
+        1 => "yours, 1 moved".into(),
+        n => format!("yours, {n} moved"),
     }
 }
 
@@ -105,7 +116,7 @@ fn alike(m: &Movement, set: &Set) -> bool {
     other.moved == m.moved
 }
 
-pub(super) fn lines(world: &World) -> Vec<Tool> {
+fn lines(world: &World) -> Vec<Tool> {
     if !world.resource::<Switches>().on("movement_page") {
         return vec![Tool::button("Switched Off", "The switch movement page brings it back. Meanwhile everything moves as built.", |_| ())];
     }
@@ -121,7 +132,7 @@ pub(super) fn lines(world: &World) -> Vec<Tool> {
             "Goes back and forth between what you have now and what you had before your last changes, so that you can feel the two one after the other.",
             |w| {
                 let m = w.resource::<Movement>();
-                if m.before == m.moved { "the same".into() } else { format!("other one: {} changed", m.before.len()) }
+                if m.before == m.moved { "the same".into() } else { format!("other: {} moved", m.before.len()) }
             },
             |w, _| w.resource_mut::<Movement>().swap(),
         ),
@@ -182,6 +193,8 @@ pub struct MovementPagePlugin;
 
 impl Plugin for MovementPagePlugin {
     fn build(&self, app: &mut App) {
+        // The first of the list, and what the page opens with.
+        app.world_mut().get_resource_or_init::<DevTools>().0.insert(0, ("Movement", lines));
         if owners(unattended(), |name| std::env::var(name).ok()) {
             app.add_systems(Startup, remembered).add_systems(Update, (outside, tell)).add_systems(Last, remember.in_set(OnAppExitSystems));
         }
@@ -292,13 +305,20 @@ mod tests {
         let mut m = Movement::default();
         let of = |name: &str| LINES.iter().find(|l| l.name == name).unwrap();
         assert_eq!(says(&m, of("run")), "8.4 m/s");
-        assert_eq!(says(&m, of("jump")), "1.01 m high, 0.74 s, 6.3 m far");
+        assert_eq!((says(&m, of("jump")), says(&m, of("slide_drag"))), ("1.0 m, 0.74 s".into(), "14.6 m, 2.2 s".into()));
+        assert_eq!(more(&m, of("jump")), "As usual: 5.4 m/s.\nAt a run you get 6.3 m far.");
         m.put("run", 7.6, 0.0);
         m.put("slide_drag", 5.0, 0.0);
-        assert_eq!(says(&m, of("run")), "7.6 m/s   (not 8.4 m/s)");
-        assert!(says(&m, of("slide_drag")).ends_with("(5.0 m/s² not 3.4 m/s²)"));
+        assert_eq!((says(&m, of("run")), more(&m, of("run"))), ("* 7.6 m/s".into(), "Now 7.6 m/s, usually 8.4 m/s.\nEnter: back to usual.".into()));
+        for line in &LINES {
+            for to in [LIMITS[line.name].0, LIMITS[line.name].1] {
+                let mut far = Movement::default();
+                far.put(line.name, to, 0.0);
+                assert!(says(&far, line).chars().count() <= 17, "{}", says(&far, line));
+            }
+        }
         let ready = [(OURS.to_string(), Set::new())];
-        assert_eq!(told(&m, &ready), "[sent by the Movement page] your own, 2 changed: run=7.6 (usually 8.4), slide_drag=5 (usually 3.4)");
+        assert_eq!(told(&m, &ready), "[sent by the Movement page] yours, 2 moved: run=7.6 (usually 8.4), slide_drag=5 (usually 3.4)");
         m.take(&Set::new());
         assert_eq!(told(&m, &ready), "[sent by the Movement page] Ours");
     }
