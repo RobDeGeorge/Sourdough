@@ -12,6 +12,9 @@ use bevy::prelude::*;
 use super::boat::Boat;
 use super::draw::{Draw, Off, manner};
 use super::hearing::heard;
+use super::apart::Apart;
+use super::holds::Near;
+use super::holster::OnBody;
 use super::loose::{Hands, Loose};
 use super::origin::Origin;
 use super::painted::{Kind, Painted, PaintedLight};
@@ -82,6 +85,8 @@ pub(super) struct Glows {
     pub now: f32,
 }
 
+/// Where an empty hand hangs, as the eye sees it.
+pub(super) const HANGS: Vec3 = Vec3::new(0.25, -0.86, 0.02);
 /// So many different ones there are.
 const ALL: usize = 7;
 
@@ -384,10 +389,16 @@ pub(super) fn free(mode: MoveMode) -> bool {
 }
 
 /// What is on one's back or belongs nowhere is not seen, nor is what one holds while one sits or rides.
-fn show(mode: Single<&MoveMode, With<Player>>, mut tools: Query<(&Carried, &mut Visibility)>) {
+fn show(mode: Single<&MoveMode, With<Player>>, (on, switches): (Res<OnBody>, Res<Switches>), mut tools: Query<(&Carried, &mut Visibility)>) {
     let free = free(**mode);
+    let worn = switches.on("things_on_body");
     for (tool, mut seen) in &mut tools {
-        let shown = tool.place == Place::Rack && tool.rack.is_some() || tool.place == Place::Hand && free;
+        let shown = match tool.place {
+            Place::Rack => tool.rack.is_some(),
+            // In its pouch it is not seen until the hand has it.
+            Place::Hand if free => tool.draw.hand().is_none() || !tool.draw.goes_round() || on.shows(tool.name),
+            _ => worn && on.shows(tool.name),
+        };
         seen.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
@@ -475,7 +486,7 @@ impl Wanted {
 /// First what is in the hand goes, then what is wanted comes (the owner's note 94). Without the switch both are done at once.
 fn change(
     time: Res<Time>,
-    (switches, feel): (Res<Switches>, Option<Res<Feel>>),
+    (switches, feel, on, apart): (Res<Switches>, Option<Res<Feel>>, Res<OnBody>, Res<Apart>),
     mode: Single<&MoveMode, With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
     mut tools: Query<(&mut Carried, &mut Transform), Without<PlayerCamera>>,
@@ -497,6 +508,14 @@ fn change(
         let (rack, back) = (t.rack?, camera.rotation.inverse());
         Some(Off::between(manner(t.name).rest, Pose { at: back * (rack.translation - camera.translation), turn: back * rack.rotation }))
     };
+    // Round the body, where there is one and the thing has a place on it.
+    let round = |name: &str| on.way(name, camera.rotation);
+    let goes_round = slowly && switches.on("things_on_body");
+    let inside = |at: Vec3, round: f32| on.inside(at, round, camera.rotation);
+    let near = Near { inside: &inside, shoulder: on.shoulder(camera.rotation) };
+    let lift = |name: &str, held: Vec3| if switches.on("hands_clear") { apart.lifts(name, held, camera.rotation) } else { Vec3::ZERO };
+    // The empty hand hangs at one's side, or is where it has just let go of something.
+    let mut from = HANGS;
     let mut heard = |name: &str, up: bool| {
         if let Some(it) = super::held_cries::tool(&switches, name, up, quick, &camera, time.elapsed().as_millis() as u32).filter(|_| slowly) {
             ui.write(it);
@@ -507,24 +526,34 @@ fn change(
         let tool = &mut *tool;
         let m = manner(tool.name);
         if wanted.one == Some(tool.one) {
-            if tool.draw.goes() {
+            if tool.draw.goes() && tool.draw.goes_round() && let Some((it, _)) = round(tool.name) {
+                tool.draw.back_round(it);
+            } else if tool.draw.goes() {
                 tool.draw.come_back(&m);
             } else if up_again && slowly && tool.draw.ready() {
                 tool.draw.come(&m, false);
             }
         } else if !tool.draw.goes() {
             let lay = wanted.lay == Some(tool.one) && tool.rack.is_some();
-            tool.draw.go(&m, Off::between(m.rest, tool.pose), lay);
+            let now = Off::between(m.rest, tool.pose);
+            match round(tool.name).filter(|_| goes_round && !lay) {
+                Some((it, _)) => tool.draw.go_round(&m, it, now),
+                None => tool.draw.go(&m, now, lay),
+            }
             heard(tool.name, false);
         }
         if tool.draw.ready() {
             return;
         }
         let its = peg(tool);
-        tool.draw.step(&m, its, dt);
+        match round(tool.name).filter(|_| tool.draw.goes_round()) {
+            Some((it, way)) => tool.draw.step_round(it, &way, near, lift(tool.name, m.rest.at), dt),
+            None => tool.draw.step(&m, its, dt),
+        }
         if !tool.draw.gone() {
             return;
         }
+        from = tool.draw.last_hand().unwrap_or(from);
         // Out of the hand.
         tool.place = if tool.draw.at_peg() { Place::Rack } else { Place::Belt };
         if let (Place::Rack, Some(rack)) = (tool.place, tool.rack) {
@@ -542,14 +571,21 @@ fn change(
     };
     let tool = &mut *tool;
     let m = manner(tool.name);
-    tool.draw.come(&m, tool.place == Place::Rack && tool.rack.is_some());
+    let hangs = tool.place == Place::Rack && tool.rack.is_some();
+    match round(tool.name).filter(|_| goes_round && !hangs) {
+        Some((it, _)) => tool.draw.come_round(&m, it, from),
+        None => tool.draw.come(&m, hangs),
+    }
     (tool.place, tool.pose, wanted.was) = (Place::Hand, m.rest, Some(one));
     heard(tool.name, true);
     if slowly {
         dt = 0.0;
     }
     let its = peg(tool);
-    tool.draw.step(&m, its, dt);
+    match round(tool.name).filter(|_| tool.draw.goes_round()) {
+        Some((it, way)) => tool.draw.step_round(it, &way, near, lift(tool.name, m.rest.at), dt),
+        None => tool.draw.step(&m, its, dt),
+    }
 }
 
 /// The lights of what comes up wake, and go out as it goes.
@@ -849,6 +885,8 @@ mod tests {
             .init_resource::<Hands>()
             .init_resource::<Wanted>()
             .init_resource::<Time>()
+            .init_resource::<OnBody>()
+            .init_resource::<Apart>()
             .insert_resource(Switches::with(&["draw_things"]))
             .add_message::<ToGame>()
             .add_message::<ToUi>()
