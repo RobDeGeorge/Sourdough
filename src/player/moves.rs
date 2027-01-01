@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-use super::climb::Climb;
+use super::climb::{Cable, Climb};
 use super::motion::{self, BODY_RADIUS, HALF_HEIGHT, LOW_HALF, Limbs, MOVABLE, Motion, Solids, walkable};
 use crate::recipes::Recipe;
 
@@ -75,6 +75,9 @@ pub struct MovesRecipe {
     /// Up and down a ladder, and a rope (switch `climbs`), in metres a second; sprinting half as much again.
     pub ladder: f32,
     pub rope: f32,
+    /// Along a cable (switch `zip_lines`): so fast on the level, and what it loses each second.
+    pub zip_least: f32,
+    pub zip_drag: f32,
     /// Walking, running and crouching.
     pub walk: f32,
     pub run: f32,
@@ -143,6 +146,8 @@ impl Default for MovesRecipe {
             pulls: 0.6,
             ladder: 1.7,
             rope: 1.1,
+            zip_least: 9.0,
+            zip_drag: 1.0,
             walk: limbs.walk,
             run: limbs.run,
             crouched: limbs.crouched,
@@ -200,6 +205,8 @@ impl Recipe for MovesRecipe {
             (&mut self.pulls, 0.2, 2.0),
             (&mut self.ladder, 0.3, 6.0),
             (&mut self.rope, 0.3, 6.0),
+            (&mut self.zip_least, 1.0, 20.0),
+            (&mut self.zip_drag, 0.0, 10.0),
             (&mut self.walk, 1.0, 10.0),
             (&mut self.run, 2.0, 20.0),
             (&mut self.crouched, 0.5, 6.0),
@@ -232,6 +239,8 @@ enum Doing {
     /// On a ladder or a rope, on this side of it. Whoever got on to it off the floor above `waits`: ahead is not up yet, for that key
     /// is still down from walking there.
     Climbs { on: Climb, out: Vec3, waits: bool },
+    /// By both hands along a cable, this fast: less than 0 is towards its first end.
+    Glides { on: Cable, fast: f32 },
 }
 
 #[derive(Component, Clone, Copy, Debug)]
@@ -322,6 +331,9 @@ const LEAVES: f32 = 0.5;
 const ROUNDS: f32 = 1.75;
 /// Above `most`, so much more of the speed goes each second for each metre a second.
 const SHEDS: f32 = 4.0;
+/// So far beside a cable the hands still get hold of it, and so far before its end they let go.
+const HOOKS: f32 = 0.45;
+const ENDS: f32 = 0.9;
 /// Round a rope, radians a second.
 const ROUND: f32 = 1.6;
 /// No wall is caught higher than this above the first one of the same leap, or one climbs without end between two.
@@ -342,6 +354,8 @@ pub struct Ask {
     pub hangs: bool,
     /// The ladder or rope close by, and the keys as such: to the right, and ahead. On it ahead is up, wherever one looks.
     pub climb: Option<Climb>,
+    /// The cable close by.
+    pub cable: Option<Cable>,
     pub keys: Vec2,
     pub flow: Flow,
 }
@@ -404,6 +418,11 @@ impl Moves {
     /// The ladder or rope one is on, and on which side of it.
     pub fn climbing(&self) -> Option<(Climb, Vec3)> {
         if let Doing::Climbs { on, out, .. } = self.doing { Some((on, out)) } else { None }
+    }
+
+    /// The cable one slides along, and how fast: less than 0 is towards its first end.
+    pub fn gliding(&self) -> Option<(Cable, f32)> {
+        if let Doing::Glides { on, fast } = self.doing { Some((on, fast)) } else { None }
     }
 
     /// How far one has got over something, from 0 to 1, and whether one goes past it (a vault) or up on it.
@@ -531,7 +550,11 @@ impl Moves {
             Doing::Along { out, left } => return self.along(m, solids, ask, (out, left), r, dt),
             Doing::Hangs { edge, into, long } => return self.hang(m, solids, ask, (edge, into, long), r, dt),
             Doing::Climbs { out, waits, .. } => return self.climb(m, solids, ask, (out, waits), r, dt),
+            Doing::Glides { fast, .. } => return self.glide(m, solids, ask, fast, r, dt),
             Doing::Nothing => {}
+        }
+        if self.hooks(m, solids, ask, r) {
+            return true;
         }
         if self.grips(m, solids, ask) {
             return true;
@@ -730,6 +753,71 @@ impl Moves {
         (self.last_wall, self.caught, self.leapt) = (None, None, false);
         // Out of the cannon or a portal: that flight ends here.
         (m.vel, m.ground, m.flung) = (Vec3::ZERO, None, false);
+        true
+    }
+
+    /// Whoever jumps at a cable and goes its way holds on to it, and keeps their speed. Who only crosses under it does not.
+    fn hooks(&mut self, m: &mut Motion, solids: &Both, ask: Ask, r: &MovesRecipe) -> bool {
+        let Some(on) = ask.cable else { return false };
+        if ask.crouch || m.low || m.ground.is_some() || self.wants > 0.0 || self.off_it < AGAIN {
+            return false;
+        }
+        let hands = m.feet() + Vec3::Y * r.hands;
+        let (far, along) = (on.nearest(hands), on.along());
+        let off = on.at(far) - hands;
+        let way = ask.way.dot(along.with_y(0.0).normalize_or_zero());
+        if off.with_y(0.0).length() > HOOKS || !(-0.3..0.45).contains(&off.y) || way.abs() < MEANT {
+            return false;
+        }
+        let left = if way > 0.0 { on.long() - far } else { far };
+        if left < 2.0 * ENDS || !fits(&solids.tall, on.at(far) - Vec3::Y * r.hands, HALF_HEIGHT) {
+            return false;
+        }
+        let fast = (m.vel.dot(along) * way.signum()).max(0.0) * way.signum();
+        (self.doing, self.early) = (Doing::Glides { on, fast }, None);
+        (self.last_wall, self.caught, self.leapt) = (None, None, false);
+        (m.ground, m.flung) = (None, false);
+        true
+    }
+
+    /// Along a cable. It gets faster downhill, and on the level as fast as a good run. Space goes off it with all the speed, Ctrl lets go,
+    /// and so do the hands just before its end.
+    fn glide(&mut self, m: &mut Motion, solids: &Both, ask: Ask, fast: f32, r: &MovesRecipe, dt: Duration) -> bool {
+        let secs = dt.as_secs_f32();
+        let lets_go = |moves: &mut Self| (moves.doing, moves.off_it) = (Doing::Nothing, 0.0);
+        let hands = m.feet() + Vec3::Y * r.hands;
+        let Some(on) = ask.cable.filter(|on| on.at(on.nearest(hands)).distance(hands) < ELSEWHERE) else {
+            lets_go(self);
+            return false;
+        };
+        let along = on.along();
+        let way = if fast != 0.0 { fast.signum() } else if ask.way.dot(along) < 0.0 { -1.0 } else { 1.0 };
+        let down = -along.y * way;
+        let mut speed = fast.abs() + (down * m.limbs.gravity - r.zip_drag) * secs;
+        if down > -0.02 && speed < r.zip_least {
+            speed = (speed + r.grips * 0.25 * secs).min(r.zip_least);
+        }
+        speed = speed.min(r.most.max(fast.abs()));
+        let goes = along * way * speed.max(0.0);
+        let far = on.nearest(hands);
+        let left = if way > 0.0 { on.long() - far } else { far };
+        // Uphill until it is all gone, and then one drops.
+        if ask.jump || ask.crouch || left < ENDS || speed <= 0.3 && down <= -0.02 {
+            lets_go(self);
+            m.vel = if ask.jump { goes.with_y(r.wall_up + goes.y.max(0.0)) } else { goes };
+            return false;
+        }
+        // The body swings in under the hands while it goes along.
+        let swings = (hands - on.at(far)) * (-10.0 * secs).exp();
+        let feet = on.at(far) + goes * secs + swings - Vec3::Y * r.hands;
+        if !fits(&solids.tall, feet, HALF_HEIGHT) {
+            lets_go(self);
+            m.vel = goes * 0.3;
+            return false;
+        }
+        m.pos = feet + Vec3::Y * HALF_HEIGHT;
+        (m.vel, m.ground) = (goes, None);
+        self.doing = Doing::Glides { on, fast: way * speed };
         true
     }
 
@@ -1072,7 +1160,7 @@ mod tests {
                         let (way, jump, crouch) = keys(&m, &moves, i);
                         let sprint = sprint && i < shift;
                         let jump = if kind { moves.press(&mut m, &both, jump, None, &r, TICK) } else { jump };
-                        let ask = Ask { way, sprint, jump, crouch, air, hangs: true, climb: None, keys: Vec2::ZERO, flow };
+                        let ask = Ask { way, sprint, jump, crouch, air, hangs: true, climb: None, cable: None, keys: Vec2::ZERO, flow };
                         if !moves.advance(&mut m, &both, ask, &r, TICK) {
                             let wish = way * if m.low { 2.0 } else if sprint { RUN } else { 4.6 };
                             let wish = carried(&mut m, &moves, ask, wish, &r, TICK);
@@ -1225,7 +1313,7 @@ mod tests {
                     if i == 70 {
                         (hung, m) = (moves.hanging(), Motion::standing_at(away));
                     }
-                    let ask = Ask { way: if i < 40 { Vec3::X } else { Vec3::ZERO }, sprint: false, jump: false, crouch: false, air: false, hangs: true, climb: None, keys: Vec2::ZERO, flow: FLOWS };
+                    let ask = Ask { way: if i < 40 { Vec3::X } else { Vec3::ZERO }, sprint: false, jump: false, crouch: false, air: false, hangs: true, climb: None, cable: None, keys: Vec2::ZERO, flow: FLOWS };
                     if !moves.advance(&mut m, &both, ask, &r, TICK) {
                         motion::advance(&mut m, &both.tall, ask.way * 4.6, false, TICK);
                     }
@@ -1259,7 +1347,7 @@ mod tests {
                     .map(|i| {
                         let (keys, jump, crouch) = keys(&m, &moves, i);
                         let way = (ahead * keys.y + ahead.cross(Vec3::Y) * keys.x).clamp_length_max(1.0);
-                        let ask = Ask { way, sprint, jump, crouch, air: true, hangs: true, climb: Some(on), keys, flow: FLOWS };
+                        let ask = Ask { way, sprint, jump, crouch, air: true, hangs: true, climb: Some(on), cable: None, keys, flow: FLOWS };
                         if !moves.advance(&mut m, &both, ask, &r, TICK) {
                             let (solids, speed) = if m.low { (&both.low, 2.0) } else { (&both.tall, 4.6) };
                             motion::advance(&mut m, solids, way * if sprint { 8.4 } else { speed }, jump, TICK);
@@ -1367,7 +1455,7 @@ mod tests {
             let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
             let both = Both { tall: Solids { query: &query, shape: &tall, filter: &filter }, low: Solids { query: &query, shape: &short, filter: &filter } };
             let mut m = Motion::standing_at(Vec3::new(-3.7, 3.0, 0.0));
-            let ask = Ask { way: Vec3::ZERO, sprint: false, jump: false, crouch: false, air: false, hangs: true, climb: None, keys: Vec2::ZERO, flow: FLOWS };
+            let ask = Ask { way: Vec3::ZERO, sprint: false, jump: false, crouch: false, air: false, hangs: true, climb: None, cable: None, keys: Vec2::ZERO, flow: FLOWS };
             (gone.advance(&mut m, &both, ask, &MovesRecipe::default(), TICK), gone.climbing())
         });
         assert!(matches!(m, Ok((false, None))));
@@ -1408,7 +1496,7 @@ mod tests {
                 (0..10).for_each(|_| motion::advance(&mut m, &both.tall, Vec3::ZERO, false, TICK));
                 m.vel = Vec3::X * RUN;
                 let step = |i: usize| {
-                    let ask = Ask { way: Vec3::X, sprint: i < off, jump: false, crouch: i == ctrl, air: true, hangs: true, climb: None, keys: Vec2::ZERO, flow: FLOWS };
+                    let ask = Ask { way: Vec3::X, sprint: i < off, jump: false, crouch: i == ctrl, air: true, hangs: true, climb: None, cable: None, keys: Vec2::ZERO, flow: FLOWS };
                     if !moves.advance(&mut m, &both, ask, &r, TICK) {
                         let shape = if m.low { &both.low } else { &both.tall };
                         motion::advance(&mut m, shape, Vec3::X * if ask.sprint { RUN } else { 4.6 }, false, TICK);
@@ -1852,5 +1940,59 @@ mod tests {
         let path = flows(&mut world([slope]), turn * Vec3::X * -3.0 + Vec3::Y * 6.05, 1.5, (true, true, true), FLOWS, |_, _, i| (Vec3::X, false, i == 0));
         let i = path.iter().position(|(m, _)| m.ground.is_none() && m.pos.x > 5.0).unwrap();
         assert!((-6.0..-2.5).contains(&path[i + 1].0.vel.y), "{:?}", path[i + 1].0);
+    }
+
+    /// At a run and with a jump at a cable 2.9 m up, that falls by so much on 24 m.
+    fn zips(falls: f32, seconds: f32, slant: f32, keys: impl Fn(&Motion, usize) -> (bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
+        world([])
+            .world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
+                let both = Both { tall: Solids { query: &query, shape: &tall, filter: &filter }, low: Solids { query: &query, shape: &short, filter: &filter } };
+                let on = Cable([Vec3::new(-10.0, 2.9, 0.0), Vec3::new(14.0, 2.9 - falls, 0.0)]);
+                let (mut m, mut moves, r) = (Motion::standing_at(Vec3::new(-12.0, 0.05, -slant * 4.0)), Moves::default(), MovesRecipe::default());
+                let way = Vec3::new(1.0, 0.0, slant).normalize();
+                (0..10).for_each(|_| motion::advance(&mut m, &both.tall, Vec3::ZERO, false, TICK));
+                m.vel = way * RUN;
+                (0..at(seconds))
+                    .map(|i| {
+                        let (jump, crouch) = keys(&m, i);
+                        let ask = Ask { way, sprint: true, jump, crouch, air: true, hangs: true, climb: None, cable: Some(on), keys: Vec2::Y, flow: FLOWS };
+                        if !moves.advance(&mut m, &both, ask, &r, TICK) {
+                            let wish = carried(&mut m, &moves, ask, way * RUN, &r, TICK);
+                            motion::advance(&mut m, &both.tall, wish, jump, TICK);
+                        }
+                        (m, moves)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn along_a_cable_one_keeps_the_speed_and_goes_off_it_with_all_of_it() {
+        let held = |path: &[(Motion, Moves)]| path.iter().filter(|(_, s)| s.gliding().is_some()).count();
+        // Level: as fast as one came and no slower, to just before the end, and then on over the ground.
+        let level_one = zips(0.0, 3.4, 0.0, |_, i| (i == at(0.25), false));
+        assert!(held(&level_one) > at(1.8), "{} ticks on it", held(&level_one));
+        let on_it: Vec<_> = level_one.iter().filter(|(_, s)| s.gliding().is_some()).map(|(m, _)| *m).collect();
+        assert!(on_it.iter().all(|m| (RUN - 0.3..9.3).contains(&level(m))), "{:?}", on_it.last());
+        assert!(on_it.iter().skip(at(0.5)).all(|m| (m.feet().y - 0.9).abs() < 0.03 && m.pos.z.abs() < 0.05), "{:?}", on_it.last());
+        assert!((12.0..13.4).contains(&on_it.last().unwrap().pos.x), "{:?}", on_it.last());
+        assert!(level_one.windows(2).all(|p| p[0].0.feet().distance(p[1].0.feet()) < 0.3), "it jumped");
+        // Uphill it gets slower.
+        let steep = zips(-6.0, 1.6, 0.0, |_, i| (i == at(0.25), false));
+        assert!(steep.iter().filter(|(_, s)| s.gliding().is_some()).zip(steep.iter().filter(|(_, s)| s.gliding().is_some()).skip(1)).all(|(a, b)| b.0.vel.length() < a.0.vel.length()) && held(&steep) > at(0.5));
+        // Space: off it, up, with all the speed; and not back on to it at once.
+        let off = zips(0.0, 2.2, 0.0, |_, i| (i == at(0.25) || i == at(1.2), false));
+        let (leaves, _) = off[at(1.2) + 1];
+        assert!(leaves.vel.y > 4.5 && level(&leaves) > RUN, "{leaves:?}");
+        assert!(off[at(1.2)..at(1.6)].iter().all(|(_, s)| s.gliding().is_none()));
+        // Ctrl lets go.
+        let drops = zips(0.0, 1.6, 0.0, |_, i| (i == at(0.25), i == at(1.0)));
+        assert!(drops[at(1.0)..].iter().all(|(_, s)| s.gliding().is_none()) && drops.last().unwrap().0.vel.y <= 0.0);
+        // Who crosses under it with a jump is not held, and who runs under it neither.
+        assert_eq!(held(&zips(0.0, 1.5, 1.3, |_, i| (i == at(0.25), false))), 0);
+        assert_eq!(held(&zips(0.0, 1.5, 0.0, |_, _| (false, false))), 0);
     }
 }

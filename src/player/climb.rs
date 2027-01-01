@@ -41,9 +41,37 @@ impl Climb {
     }
 }
 
+/// A cable to slide along by the hands, from one end to the other (switch `zip_lines`), in the space of the entity it is on.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Cable(pub [Vec3; 2]);
+
+impl Cable {
+    pub fn long(&self) -> f32 {
+        self.0[0].distance(self.0[1])
+    }
+
+    /// Which way it goes, from the first end to the second.
+    pub fn along(&self) -> Vec3 {
+        (self.0[1] - self.0[0]).normalize_or(Vec3::X)
+    }
+
+    /// How far from the first end its nearest place to that one is.
+    pub fn nearest(&self, p: Vec3) -> f32 {
+        (p - self.0[0]).dot(self.along()).clamp(0.0, self.long())
+    }
+
+    pub fn at(&self, far: f32) -> Vec3 {
+        self.0[0] + self.along() * far
+    }
+
+    fn off(&self, p: Vec3) -> f32 {
+        self.at(self.nearest(p)).distance(p)
+    }
+}
+
 /// The nearest within a step or two, as it stands in the world now.
 #[derive(Resource, Default)]
-pub struct Near(pub Option<Climb>);
+pub struct Near(pub Option<Climb>, pub Option<Cable>);
 
 const LOOKS: f32 = 3.0;
 
@@ -53,6 +81,7 @@ pub fn look(
     me: Single<&Motion>,
     things: Query<(&Loose, Option<&Grasp>)>,
     all: Query<(Entity, &Climb)>,
+    cables: Query<(Entity, &Cable)>,
     places: TransformHelper,
     mut near: ResMut<Near>,
 ) {
@@ -65,4 +94,12 @@ pub fn look(
         .filter(|(off, _)| *off < LOOKS)
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, climb)| climb);
+    near.1 = cables
+        .iter()
+        .filter(|_| free && switches.on("zip_lines"))
+        .filter_map(|(it, cable)| places.compute_global_transform(it).ok().map(|by| Cable(cable.0.map(|end| by.transform_point(end)))))
+        .map(|cable| (cable.off(me.pos + Vec3::Y), cable))
+        .filter(|(off, _)| *off < LOOKS)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, cable)| cable);
 }
