@@ -29,6 +29,7 @@ static STRANDED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(
 
 /// Whether this cut, or beard, is drawn strand by strand on the page.
 pub fn stranded(cut: &str) -> bool {
+    let cut = if cut == "ponylow" { "pony" } else { cut };
     let at = STRANDED_CUTS.iter().position(|c| *c == cut).unwrap_or(STRANDED_CUTS.len());
     STRANDED.load(std::sync::atomic::Ordering::Relaxed) >> at & 1 == 1
 }
