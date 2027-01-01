@@ -1,0 +1,104 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "s-warm",
+   "hour": 11,
+   "pos": [
+    0.45,
+    1.55,
+    -1.15
+   ],
+   "target": [
+    0,
+    1.1,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "s-near",
+   "hour": 11,
+   "pos": [
+    1,
+    1.55,
+    -2
+   ],
+   "target": [
+    0,
+    1.0,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "s-five",
+   "hour": 11,
+   "pos": [
+    2.2,
+    1.65,
+    -4.5
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "f-near",
+   "hour": 11,
+   "pos": [
+    -0.4,
+    1.45,
+    -1.5
+   ],
+   "target": [
+    0,
+    0.9,
+    0
+   ],
+   "beside": "fisher",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "f-five",
+   "hour": 11,
+   "pos": [
+    -2.2,
+    1.7,
+    -4.5
+   ],
+   "target": [
+    0,
+    0.8,
+    0
+   ],
+   "beside": "fisher",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_OFF": "new_bones"
+ }
+}
