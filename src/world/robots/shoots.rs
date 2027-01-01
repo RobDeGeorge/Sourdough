@@ -302,7 +302,7 @@ fn fight(
     // Told to be peaceful again, they are so at once.
     let calmed = !rising.0 && *risen > 0.0;
     *risen = if rising.0 { *risen + dt } else { 0.0 };
-    let there = *mode != MoveMode::Fly && health.is_none_or(|h| !h.spared);
+    let there = *mode != MoveMode::Fly && health.is_none_or(|h| !h.spared && !h.away);
     let (warns, rests) = (feel.get("robots.warns", 0.4), feel.get("robots.rests", 2.0));
     let mut up = robots.iter().filter(|(r, _)| r.fight.arm_is_up()).count();
     for (mut robot, armed) in &mut robots {
