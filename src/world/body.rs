@@ -24,7 +24,7 @@ use super::gait::{Gait, LEGS, Moment, Pose, side};
 use super::gloves::{Wears, Wrists};
 use super::lights::{OTHERS, OWN_EYE, SHADOW_ONLY};
 use super::painted::{Painted, dressed, made_of};
-use super::postures::{self, Blend, Ladder};
+use super::postures::{self, Blend, Palm, Ladder};
 use super::seats::Sitting;
 use super::takes::Lives;
 use super::uses::Uses;
@@ -75,6 +75,8 @@ pub struct Hand(pub usize, pub u8);
 pub const OPEN: u8 = 1;
 /// Closed round an oar, a rung, the ship's stick.
 pub const CLOSED: u8 = 2;
+/// Round a ball in its palm.
+pub const BALL: u8 = 8;
 /// The other one wears a glove and holds something.
 pub const GLOVED: u8 = 4;
 
@@ -111,6 +113,8 @@ pub struct Figure {
     pub eyes: Vec3,
     /// The skin of a bare hand in this one's tone, and its relief: for the hands of `bones.rs`, whose places it was painted for.
     pub hand: Option<[Handle<Image>; 2]>,
+    /// Its own right hand as it is closed round a ball; none in gloves.
+    pub palm: Option<Palm>,
 }
 
 #[derive(Component)]
@@ -485,8 +489,18 @@ fn stand(
     };
     let there = !flesh.is_empty();
     // A ball lies in the palm: where the wrist is for that, the hand itself says.
-    let ball = wrists.2.filter(|_| wrists.1[1]).zip(bare.as_ref()).map(|(ball, bare)| (ball.translation, ball.rotation * Vec3::NEG_Z, ball.rotation * Vec3::Y, &bare.frame));
-    let wrists = Wrists([wrists.0[0], ball.map_or(wrists.0[1], |(at, fingers, thumb, frame)| Some(frame.under_ball(1, at, fingers, thumb)))], wrists.1, wrists.2);
+    // Last: whether it is the shape `BALL`, for a hand without fingers of its own.
+    let ball: Option<(Vec3, Quat, bool)> = wrists.2.filter(|_| wrists.1[1]).and_then(|ball| {
+        let (fingers, thumb) = (ball.rotation * Vec3::NEG_Z, ball.rotation * Vec3::Y);
+        Some(match &bare {
+            Some(bare) => (bare.frame.under_ball(1, ball.translation, fingers, thumb), bare.frame.hand_to(1, fingers, thumb), false),
+            None => {
+                let (wrist, turn) = figure.palm?.round(ball.translation, fingers, thumb);
+                (wrist, turn, true)
+            }
+        })
+    });
+    let wrists = Wrists([wrists.0[0], ball.map_or(wrists.0[1], |b| Some(b.0))], wrists.1, wrists.2);
     // One does not work with one glove.
     let gloved = matches!(wrists.0, [None, Some(_)]) && !wrists.1[1];
     let used = if *mode == MoveMode::Walk { uses.wrists(camera.translation, intent.yaw) } else { [None; 2] };
@@ -494,6 +508,7 @@ fn stand(
         MoveMode::Row if grips.0[side].is_some() => CLOSED,
         MoveMode::Ride => CLOSED,
         MoveMode::Walk if (moves.climbing().is_some() || moves.gliding().is_some()) && switches.on("moves_body") && wrists.0[side].is_none() => CLOSED,
+        _ if side == 1 && ball.is_some_and(|b| b.2) => BALL,
         _ if wrists.1[side] || used[side].is_some_and(|u| u.1 > 0.5) => CLOSED,
         _ if gloved && side == 0 => GLOVED,
         _ => OPEN,
@@ -830,8 +845,8 @@ fn stand(
     neck.chest = if chest.xz().length() > 0.35 { (-chest.x).atan2(-chest.z) } else { intent.yaw };
     // A ship that banks takes one's body and not one's view along.
     neck.lid = neck.seat.zip(seat_turn).map_or(lid, |(seat, turn)| Quat::from_rotation_y(seat) * (turn.inverse() * lid));
-    if let Some((_, fingers, thumb, frame)) = ball {
-        pose.turn[HANDS[1]] = frame.hand_to(1, fingers, thumb);
+    if let Some((_, turn, _)) = ball {
+        pose.turn[HANDS[1]] = turn;
     }
     if let Some(bare) = &bare {
         let own = &mut *own;
