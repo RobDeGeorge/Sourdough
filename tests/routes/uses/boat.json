@@ -1,0 +1,49 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -0.6,
+    1.2,
+    -11.0
+   ],
+   "to": [
+    -0.6,
+    -11.0
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "row round to the beach",
+   "to": [
+    0.45,
+    -13.4
+   ],
+   "from": [
+    -0.6,
+    1.2,
+    -11.0
+   ],
+   "expect": "reach",
+   "row": [
+    [
+     2,
+     -16
+    ]
+   ],
+   "outside": [
+    3.0,
+    120,
+    18,
+    0.0667
+   ]
+  }
+ ]
+}
