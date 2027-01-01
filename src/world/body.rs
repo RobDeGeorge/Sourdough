@@ -20,7 +20,7 @@ use super::contact::Soles;
 use super::clearance::{Bulk, Kept};
 use super::faces::{FEELINGS, Face, Shapes, babble};
 use super::cave::Hollow;
-use super::gait::{Gait, LEGS, Moment, side};
+use super::gait::{Gait, LEGS, Moment, Pose, side};
 use super::gloves::{Wears, Wrists};
 use super::lights::{OTHERS, OWN_EYE, SHADOW_ONLY};
 use super::painted::{Painted, dressed, made_of};
@@ -144,6 +144,7 @@ const LIVES: u8 = 16;
 struct Own {
     /// Set up when it is first wanted.
     lives: Option<Lives>,
+    coming: Option<std::thread::JoinHandle<Lives>>,
     gait: Gait,
     /// How far the arms are kept off the body.
     kept: Kept,
@@ -740,27 +741,40 @@ fn stand(
         };
         let pose = own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at));
         head.goes_to(eye.y - if motion.ground.is_some() { own.gait.sunk() } else { 0.0 }, time.delta_secs());
-        trod.counts = own.gait.real;
-        for (foot, parts) in own.gait.touched.iter().enumerate() {
-            for (part, hard) in parts.iter().enumerate() {
-                if let Some(hard) = *hard {
-                    touches.write(Touch { foot, toe: part == 1, at: own.gait.under(foot), hard, landed: own.gait.landed, pace: motion.vel.xz().length() });
-                }
+        // Read once, beside the game, as soon as somebody has this body.
+        if switches.on("lives_by_takes") && own.lives.as_ref().is_none_or(|l| !l.fits(rest)) {
+            let rest = *rest;
+            let coming = own.coming.get_or_insert_with(|| std::thread::spawn(move || Lives::new(&rest)));
+            if coming.is_finished() {
+                own.lives = own.coming.take().and_then(|c| c.join().ok());
             }
         }
-        if let Some((foot, at)) = own.gait.trod {
-            (trod.steps, trod.foot, trod.at) = (trod.steps.wrapping_add(1), foot, at);
-        }
-        if switches.on("lives_by_takes") && (from_outside || switches.on("lives_in_own_eyes")) && !moment.low && !moment.sliding && own.gait.curl < 0.01 {
+        let pose = if switches.on("lives_by_takes")
+            && (from_outside || switches.on("lives_in_own_eyes"))
+            && !(moment.low || moment.sliding || own.gait.curl >= 0.01)
+            && let Some(lives) = own.lives.as_mut().filter(|l| l.fits(rest))
+        {
             manner = LIVES;
-            if own.lives.as_ref().is_none_or(|l| !l.fits(rest)) {
-                own.lives = Some(Lives::new(rest));
-            }
-            own.lives.as_mut().map_or(pose, |l| l.step(&moment, rest, (!from_outside).then_some(pose.at[NECK]), &|at| ground(&space, &not, feet.y, at)))
+            Pose { air: pose.air, ..lives.step(&moment, rest, (!from_outside).then_some(pose.at[NECK]), &|at| ground(&space, &not, feet.y, at)) }
         } else {
             own.lives.iter_mut().for_each(Lives::rests);
             pose
+        };
+        trod.counts = own.gait.real;
+        // Heard and pressed into the sand is what is drawn.
+        let lives = own.lives.as_ref().filter(|_| manner == LIVES);
+        let (touched, landed, stepped) = lives.map_or((own.gait.touched, own.gait.landed, own.gait.trod), |l| (l.touched, l.landed, l.trod));
+        for (foot, parts) in touched.iter().enumerate() {
+            for (part, hard) in parts.iter().enumerate() {
+                if let Some(hard) = *hard {
+                    touches.write(Touch { foot, toe: part == 1, at: lives.map_or(own.gait.under(foot), |l| l.under(foot)), hard, landed, pace: motion.vel.xz().length() });
+                }
+            }
         }
+        if let Some((foot, at)) = stepped {
+            (trod.steps, trod.foot, trod.at) = (trod.steps.wrapping_add(1), foot, at);
+        }
+        pose
     };
     if bare.is_none() && switches.on("arms_clear") {
         figure.bulk.keep_off_softly(&mut pose, fixed, &mut own.kept, dt);
