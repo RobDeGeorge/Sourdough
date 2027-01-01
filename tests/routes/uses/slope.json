@@ -1,0 +1,64 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -131.4,
+    27.5,
+    145.4
+   ],
+   "to": [
+    -131.4,
+    145.4
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "up the worn steps in the hill's path",
+   "from": [
+    -131.4,
+    27.5,
+    145.4
+   ],
+   "to": [
+    -126,
+    150.5
+   ],
+   "expect": "reach",
+   "look": [
+    -120,
+    32,
+    151
+   ],
+   "linger": 0.8,
+   "outside": [
+    2.8,
+    90,
+    10,
+    0.0667
+   ]
+  },
+  {
+   "name": "and down again",
+   "to": [
+    -131.4,
+    145.4
+   ],
+   "expect": "reach",
+   "linger": 0.8,
+   "outside": [
+    2.8,
+    90,
+    10,
+    0.0667
+   ]
+  }
+ ]
+}

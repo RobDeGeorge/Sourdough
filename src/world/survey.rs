@@ -90,6 +90,8 @@ struct Stop {
 
 /// Seconds.
 const LATE: f32 = 0.0334;
+/// What is slower than this is remembered with what was done in it, so that the slowest hundredth can be told.
+const NOTED: f32 = 0.014;
 
 impl Plugin for SurveyPlugin {
     fn build(&self, app: &mut App) {
@@ -300,7 +302,7 @@ fn steer(
     let new: Vec<usize> = sent.iter().zip(*before).map(|(now, was)| now.saturating_sub(was)).collect();
     *before = sent;
     let mut did = THIS.lock().map(|mut now| std::mem::take(&mut *now)).unwrap_or_default();
-    if dt > LATE {
+    if dt > NOTED {
         did.retain(|d| d.1 >= 0.5);
         did.sort_by(|a, b| b.1.total_cmp(&a.1));
         let did: Vec<String> = did.iter().map(|(what, took)| format!("{what} {took:.0}")).collect();
@@ -322,7 +324,8 @@ fn steer(
     }
     intent.look_along(Vec3::new(gap.x, 0.0, gap.y).normalize_or(Vec3::X) - Vec3::Y * 0.08);
     intent.travel = Vec3::Z;
-    intent.sprint = false;
+    // MINDTIDE_SURVEY above 5: at a run, for whoever goes on foot.
+    intent.sprint = walking && flight.speed > 5.0;
     // Flying is 10.5 metres a second: `FLY_SPEED`.
     intent.pace = if walking { 1.0 } else { flight.speed / 10.5 };
 }
@@ -332,10 +335,13 @@ fn report(flight: &mut Survey) {
     frames.sort_by(f32::total_cmp);
     let total: f32 = frames.iter().sum();
     let at = |share: f32| frames[((frames.len() - 1) as f32 * share) as usize];
-    let late = flight.stops.len();
-    let news = flight.stops.iter().filter(|s| s.news).count();
+    let late = flight.stops.iter().filter(|s| s.took > LATE).count();
+    let news = flight.stops.iter().filter(|s| s.took > LATE && s.news).count();
     flight.stops.sort_by(|a, b| b.took.total_cmp(&a.took));
-    let stops: Vec<&str> = flight.stops.iter().take(12).map(|s| s.words.as_str()).collect();
+    for (n, stop) in flight.stops.iter().take((frames.len() / 100).min(400)).enumerate() {
+        error!("SURVEY SLOW {} {}", n + 1, stop.words);
+    }
+    let stops: Vec<&str> = flight.stops.iter().filter(|s| s.took > LATE).take(12).map(|s| s.words.as_str()).collect();
     let parts: Vec<String> = LONGEST.lock().map(|all| all.iter().map(|(what, most, sum)| format!("{what} {most:.1} ({:.2} a frame)", sum / frames.len() as f32)).collect()).unwrap_or_default();
     let bare = BARE.lock().map(|b| if b.0 == 0 { "never".to_string() } else { format!("in {} pictures from {:.1} to {:.1} s, the nearest {:.0} m off", b.0, flight.bare.1 / 1000.0, flight.bare.2 / 1000.0, b.1) }).unwrap_or_default();
     if let Ok(mut late) = LATE_TREES.lock().map(|mut all| std::mem::take(&mut *all)) {
