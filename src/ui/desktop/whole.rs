@@ -270,7 +270,7 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
         pictures.extend(new.relief.map(|r| (relief.clone(), r)));
         coat = Some(&face.coat);
     }
-    let pieces: Vec<body::Piece> = shaped
+    let (called, pieces): (Vec<&str>, Vec<body::Piece>) = shaped
         .pieces
         .into_iter()
         .zip(kept)
@@ -324,13 +324,28 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
                 "Glove_Rest_R" => Some(body::Hand(1, body::OPEN)),
                 _ => None,
             };
-            Some(body::Piece { hand, mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine })
+            Some((piece.called, body::Piece { hand, mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine }))
+        })
+        .unzip();
+    // For the arms the foot of a shirt's collar is still chest, though the neck pulls it: else the chest ends lower and is thin where
+    // hardly a point is left, and an arm sinks in there.
+    let foot: Vec<Option<Vec<[u16; 4]>>> = called
+        .iter()
+        .zip(&pieces)
+        .map(|(called, p)| {
+            let (true, Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (TWO.contains(called), p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)) else { return None };
+            let points = p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
+            let on_chest = |((p, i), w): ((&[f32; 3], &[u16; 4]), &[f32; 4])| {
+                let most = i[(0..4).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap()] as usize;
+                if [NECK, HEAD].contains(&most) && Vec2::new(p[0] - joints[NECK].x, p[2] - joints[NECK].z).length() > FOOT { [CHEST as u16; 4] } else { *i }
+            };
+            Some(points.iter().zip(index).zip(weight).map(on_chest).collect())
         })
         .collect();
-    let worn = pieces.iter().filter(|p| !p.head && p.hand.is_none()).filter_map(|p| {
+    let worn = pieces.iter().zip(&foot).filter(|(p, _)| !p.head && p.hand.is_none()).filter_map(|(p, foot)| {
         let points = p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
         let (Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)) else { return None };
-        Some((points, &index[..], &weight[..]))
+        Some((points, foot.as_deref().unwrap_or(&index[..]), &weight[..]))
     });
     let open = |arm: usize| pieces.iter().find(|p| p.hand.is_some_and(|h| h.0 == arm && h.1 & body::OPEN != 0)).and_then(|p| p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()).unwrap_or(&[]);
     let bulk = Bulk::of(worn, [open(0), open(1)], &joints);
@@ -339,6 +354,8 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
 
 /// Worn together, one over the other.
 const TWO: [&str; 2] = ["Top_Waistcoat", "Top_Shirt_Under"];
+/// So far from the middle of the neck the foot of their collar begins.
+const FOOT: f32 = 0.066;
 
 /// What the neck hangs on at this place, chest, neck and head, and how much of a place belongs to it at all: not what is wide of it.
 /// All three turn about the lower end of the neck. What lies ahead of the throat is the jaw, and goes with the head.
