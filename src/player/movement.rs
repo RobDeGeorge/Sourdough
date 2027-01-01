@@ -11,33 +11,11 @@ use super::moves::MovesRecipe;
 use crate::area::CurrentArea;
 use crate::recipes::{self, Recipe};
 use crate::switches::Switches;
-
-/// Name in the file, and what it is set to.
-pub type Set = BTreeMap<String, f32>;
+pub use crate::tries::{Line, Set};
+use crate::tries::{Numbers, Tries, line, turned};
 
 /// The parts of the page; the first holds what matters most.
 pub const PARTS: [&str; 7] = ["Most Important", "Run", "Jump", "Slide", "Wall", "Ledges", "Ladder, Rope and Zip Line"];
-
-/// One number as the page has it.
-pub struct Line {
-    pub part: usize,
-    pub name: &'static str,
-    /// In plain words, and a sentence more.
-    pub title: &'static str,
-    pub what: &'static str,
-    pub unit: &'static str,
-    pub step: f32,
-    /// More of what the title says is less of the number: the bar runs the other way.
-    pub turned: bool,
-}
-
-const fn line(part: usize, name: &'static str, title: &'static str, unit: &'static str, step: f32, what: &'static str) -> Line {
-    Line { part, name, title, what, unit, step, turned: false }
-}
-
-const fn turned(line: Line) -> Line {
-    Line { turned: true, ..line }
-}
 
 pub static LINES: [Line; 50] = [
     line(0, "run", "How Fast You Run", "m/s", 0.1, "Running, with Shift held."),
@@ -114,30 +92,34 @@ pub fn numbers(of: &MovesRecipe) -> Set {
     all.as_object().into_iter().flatten().filter_map(|(name, v)| Some((name.clone(), v.as_f64()? as f32))).collect()
 }
 
+/// The numbers of the recipe, for `Tries`.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Moves;
+
+impl Numbers for Moves {
+    fn limits(name: &str) -> Option<(f32, f32)> {
+        LIMITS.get(name).copied()
+    }
+
+    fn usual(name: &str) -> Option<f32> {
+        static BUILT: LazyLock<Set> = LazyLock::new(|| numbers(&MovesRecipe::default()));
+        BUILT.get(name).copied()
+    }
+}
+
 /// What the player has set. Kept from one game to the next by the page.
-#[derive(Resource, Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Resource, Clone, Debug, PartialEq, Default, Serialize, Deserialize, Deref, DerefMut)]
 #[serde(default)]
 pub struct Movement {
-    /// What differs from the file. Nothing in it: as built.
-    pub moved: Set,
-    /// The other one of the two that are compared.
-    pub before: Set,
-    /// What was last asked for from outside. Only what is new there counts, or it would undo what the player has done since.
-    pub outside: Set,
-    /// What whoever builds the world was last told, so that a game left right after a change tells it the next time.
-    pub told: Set,
+    #[deref]
+    #[serde(flatten)]
+    pub tries: Tries<Moves>,
     /// Shift only counts while it is held; else a tap on it is enough to run on. And what of that was told.
     pub holds: bool,
     pub told_holds: bool,
     /// As the file has it; known as soon as there is a world.
     #[serde(skip)]
     usual: Option<MovesRecipe>,
-    /// The same by name: the page asks for them all the time.
-    #[serde(skip)]
-    built: Set,
-    /// When something was last moved, in seconds.
-    #[serde(skip)]
-    last: Option<f32>,
 }
 
 impl Movement {
@@ -155,95 +137,6 @@ impl Movement {
             all[name] = (*to).into();
         }
         recipes::read(&all).0
-    }
-
-    pub fn get(&self, name: &str) -> f32 {
-        self.moved.get(name).copied().unwrap_or_else(|| self.as_built(name))
-    }
-
-    pub fn as_built(&self, name: &str) -> f32 {
-        static BUILT: LazyLock<Set> = LazyLock::new(|| numbers(&MovesRecipe::default()));
-        self.built.get(name).or_else(|| BUILT.get(name)).copied().unwrap_or(0.0)
-    }
-
-    /// Moved by somebody at the page. A while after the last time it is a new try: what was until then is kept to compare with.
-    pub fn put(&mut self, name: &str, to: f32, now: f32) {
-        const NEW_TRY: f32 = 30.0;
-        if self.last.is_none_or(|last| now - last > NEW_TRY) {
-            self.before = self.moved.clone();
-        }
-        self.last = Some(now);
-        self.set(name, to);
-    }
-
-    /// Within its limits and on its steps; what comes out as built is no longer moved.
-    fn set(&mut self, name: &str, to: f32) {
-        let Some((least, most)) = LIMITS.get(name).copied().filter(|_| to.is_finite()) else { return };
-        let to = to.clamp(least, most);
-        if (to - self.as_built(name)).abs() < 1e-4 {
-            self.moved.remove(name);
-        } else {
-            self.moved.insert(name.into(), to);
-        }
-    }
-
-    /// A whole set at once; what was is the other one.
-    pub fn take(&mut self, set: &Set) {
-        let was = std::mem::take(&mut self.moved);
-        for (name, to) in set {
-            self.set(name, *to);
-        }
-        if self.moved != was {
-            self.before = was;
-        }
-        self.last = None;
-    }
-
-    /// From one of the two to the other.
-    pub fn swap(&mut self) {
-        std::mem::swap(&mut self.moved, &mut self.before);
-        self.last = None;
-    }
-
-    /// Asked for from outside. True if that changed anything here.
-    pub fn told(&mut self, outside: &Set) -> bool {
-        let old = std::mem::replace(&mut self.outside, outside.clone());
-        let in_step = self.told == self.moved;
-        let fresh: Vec<(String, Option<f32>)> = outside
-            .iter()
-            .filter(|(name, to)| old.get(*name) != Some(to))
-            .map(|(name, to)| (name.clone(), Some(*to)))
-            // Taken back there: as built again, unless the player has moved it since.
-            .chain(old.iter().filter(|(name, to)| !outside.contains_key(*name) && self.moved.get(*name) == Some(to)).map(|(name, _)| (name.clone(), None)))
-            .collect();
-        let was = self.moved.clone();
-        for (name, to) in fresh {
-            match to {
-                Some(to) => self.set(&name, to),
-                None => _ = self.moved.remove(&name),
-            }
-        }
-        if self.moved == was {
-            return false;
-        }
-        // Whoever asked for it there need not be told of it.
-        if in_step {
-            self.told = self.moved.clone();
-        }
-        (self.before, self.last) = (was, None);
-        true
-    }
-
-    /// Whoever wrote the file: only what there is, within its limits.
-    pub fn sane(mut self) -> Self {
-        for set in [&mut self.moved, &mut self.before, &mut self.outside, &mut self.told] {
-            set.retain(|name, to| LIMITS.contains_key(name) && to.is_finite());
-            for (name, to) in set.iter_mut() {
-                let (least, most) = LIMITS[name];
-                *to = to.clamp(least, most);
-            }
-        }
-        self
     }
 }
 
@@ -384,7 +277,7 @@ mod tests {
     #[test]
     fn a_file_with_nonsense_in_it_is_mended() {
         let m: Movement = serde_json::from_str(r#"{"moved": {"jump": 900, "jmup": 3}, "other": 1}"#).unwrap();
-        assert_eq!(m.sane().moved, set(&[("jump", LIMITS["jump"].1)]));
+        assert_eq!(m.tries.sane().moved, set(&[("jump", LIMITS["jump"].1)]));
     }
 
     #[test]
