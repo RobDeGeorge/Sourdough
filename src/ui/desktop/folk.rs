@@ -37,6 +37,9 @@ pub fn stranded(cut: &str) -> bool {
 pub fn real(switches: &crate::switches::Switches) {
     REAL_SKINS.store(switches.on("real_skins"), std::sync::atomic::Ordering::Relaxed);
     CLEAR_EYES.store(switches.on("clear_eyes"), std::sync::atomic::Ordering::Relaxed);
+    crate::world::bones::LID_SHADE.store(switches.on("lid_shade"), std::sync::atomic::Ordering::Relaxed);
+    crate::world::hollows::ON.store(switches.on("face_hollows"), std::sync::atomic::Ordering::Relaxed);
+    crate::world::bones::SOFT_LASHES.store(switches.on("soft_lashes"), std::sync::atomic::Ordering::Relaxed);
     let strands = [switches.on("strands_crop"), switches.on("strands_pony"), switches.on("strands_curls"), switches.on("strands_beards")];
     STRANDED.store(strands.iter().enumerate().map(|(i, on)| u8::from(*on) << i).sum(), std::sync::atomic::Ordering::Relaxed);
 }
