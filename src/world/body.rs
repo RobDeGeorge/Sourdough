@@ -516,7 +516,6 @@ fn stand(
     let look = (intent.yaw, pitch);
     let high = rest[LEGS[0][4]].y;
     let eye = camera.translation;
-    let from_outside = *seen_by != Eye::Own || asked().is_some_and(|a| a[0] > 0.0);
     let mirrored = |p: Vec3| [Vec3::new(-p.x, p.y, p.z), p];
     // Under a low roof one goes on hands and knees, and for a moment after it: a gap between two beams is no reason to get up.
     let body_moves = switches.on("moves_body");
@@ -573,9 +572,6 @@ fn stand(
                 Some(free.lerp(cabin.frame.transform_point(cabin.hands[i] + Vec3::new(0.0, 0.03, 0.085)), cabin.sits))
             });
             let mut plan = postures::aboard(cabin.frame, cabin.feet.unwrap_or(mirrored(IN_SHIP)), hands, 0.3, eye);
-            if let Some(steer) = cabin.bar {
-                plan = plan.at_the_bar(steer, cabin.sits, from_outside, eye, rest, eyes);
-            }
             if cabin.sits < 1.0 {
                 if cabin.turned.is_some() {
                     let fresh = postures::Plan::new(turn);
@@ -703,6 +699,7 @@ fn stand(
     }));
     let mut fixed = holds.map(|h| h.is_some());
     // Seen from outside one lives by what a real person did; in one's own eyes, and bent low, as before.
+    let from_outside = *seen_by != Eye::Own || asked().is_some_and(|a| a[0] > 0.0);
     let mut manner = manner;
     let mut pose = if let Some(mut plan) = plan {
         own.gait = Gait::default();
