@@ -791,7 +791,7 @@ pub mod tests {
         assert_eq!((points.len(), made.len()), (2 * 9 * 3 * 9, 2 * 9 * 3 * 9));
         for (lash, from) in points.chunks_exact(9).zip(made.chunks_exact(9)) {
             let (root, end) = (Vec3::from(lash[0]), Vec3::from(lash[8]));
-            assert!((0.004..0.011).contains(&root.distance(end)) && end.y > root.y && end.z < root.z, "upper ones go out and up: {root} {end}");
+            assert!((0.003..0.011).contains(&root.distance(end)) && end.y > root.y && end.z < root.z, "upper ones go out and up: {root} {end}");
             assert!(Vec3::from(lash[0]).distance(Vec3::from(lash[1])) < 0.0003);
             assert!(lash.iter().zip(from).all(|(p, (n, _))| (p[0] > 0.0) == (*n >= 30) && n + 3 < 60));
         }

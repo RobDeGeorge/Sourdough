@@ -53,7 +53,7 @@ for side, name in enumerate(('eyes', 'eyes.001')):
     high[ys, xx] += empty * lines * usual * .85 - groove * 34 - bell(over - 1.0, .3) * (1 - below) * wide * 8
     veins = noise(s / 4, d / 3, 5) * .035; grain = (lines * .030 + veins)[:, None] * (1., 1.25, 1.2); col = light(skin[ys, xx]) * (1 + empty[:, None] * grain)
     lay = lambda col, much, by: col * (1 + np.clip(much, 0, 1)[:, None] * (np.array(by) - 1))
-    col = lay(col, (1 - step(2, 7, d)) * .8, (.98, .88, .88)); col = lay(col, groove, (.62, .50, .47)); col = lay(col, bell(over, 1.6) * (1 - below) * wide * .5, (.86, .76, .74))
+    col = lay(col, (1 - step(2, 7, d)) * .6, (.97, .92, .92)); col = lay(col, groove, (.62, .50, .47)); col = lay(col, bell(over, 1.6) * (1 - below) * wide * .5, (.86, .76, .74))
     inner = 1 - step(-10.5, -7.5, s)   # the corner by the nose, where no lashes stand
     col = lay(col, (1 - step(.35, 1.25, d)) * (1 - below), (.42, .32, .30)); col = lay(col, bell(d - 1.25, .40) * below * (1 - inner), (.66, .55, .53)); col = lay(col, (1 - step(.5, 1.1, d)) * below, (1.06, .84, .82)); col = lay(col, inner * (1 - step(.8, 2.6, d)), (1.04, .74, .72))
     skin[ys, xx] = dark(col.clip(0, 1))

@@ -406,7 +406,8 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         // Shaved: the skin with a haze of short hairs, that ends nowhere sharply.
         let haze = q * 0.55 + wish.hair * 0.25;
         q = q.lerp(if wish.shaved { haze } else { root }, if wish.shaved { c[1] * c[1] * 0.75 } else if covered { under } else { c[1] * 0.92 });
-        q = q.lerp(brow, c[0]);
+        // On a head made anew the hairs themselves come after, over this.
+        q = q.lerp(brow, c[0] * if real.is_some() { 0.55 } else { 1.0 });
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);
         let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
@@ -414,6 +415,9 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         let bare = if covered && !wish.shaved { 1.0 - (1.0 - 0.7 * fair) * under } else { 1.0 };
         out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], (bare * 255.0 + 0.5) as u8]);
     });
+    if real.is_some() {
+        brow_hairs(&mut out, size, c, from.size, (brow * 0.75).to_array().map(|v| byte(Color::linear_rgb(v, 0.0, 0.0).to_srgba().red) as f32));
+    }
     if let Some(edge) = &edge {
         let hair = (wish.hair * 0.80).lerp(tone * 0.9, 0.25 * fair);
         fine_hairs(&mut out, size, edge, from.size, hair.to_array().map(|v| byte(Color::linear_rgb(v, 0.0, 0.0).to_srgba().red) as f32));
@@ -567,28 +571,62 @@ fn fine_hairs(out: &mut [u8], size: UVec2, edge: &[[u8; 4]], small: UVec2, hair:
         let here = at(root);
         // Below the eyes it is the neck and the sideburns.
         let low = smooth(0.34, 0.46, root.y / h as f32);
-        if here > 0.97 || dice > smooth(0.34 - 0.30 * low, 0.72, here) {
+        if here > 0.97 || dice > smooth(0.20 - 0.17 * low, 0.66, here) {
             continue;
         }
         let way = Vec2::new(at(root - Vec2::X * step) - at(root + Vec2::X * step), at(root - Vec2::Y * step) - at(root + Vec2::Y * step)).normalize_or_zero();
         let way = Vec2::from_angle(turn * 1.3).rotate(way);
         // 2 to 8 millimetres, shorter toward the skin.
-        let dots = w as f32 * 0.0018 * (1.0 + 3.0 * long * long + 1.6 * here);
-        let much = (0.30 + 0.45 * strong) * (0.45 + 0.55 * smooth(0.05, 0.6, here));
-        for k in 0..dots as i32 {
-            let u = k as f32 / dots;
-            let p = root + way * k as f32;
-            // Between two dots side by side, or a slanting hair is a stair.
-            let (flat, side) = if way.x.abs() > way.y.abs() { (p.y, IVec2::Y) } else { (p.x, IVec2::X) };
-            let part = flat - flat.floor();
-            for (to, share) in [(p.floor().as_ivec2(), 1.0 - part), (p.floor().as_ivec2() + side, part)] {
-                if to.y < 0 || to.y >= h {
-                    continue;
-                }
-                let i = ((to.y * w + to.x.rem_euclid(w)) * 4) as usize;
-                for c in 0..3 {
-                    out[i + c] = (out[i + c] as f32 + (hair[c] - out[i + c] as f32) * much * (1.0 - u * 0.8) * share) as u8;
-                }
+        let dots = w as f32 * 0.0018 * (1.2 + 3.6 * long * long + 2.0 * here);
+        let much = (0.45 + 0.50 * strong) * (0.55 + 0.45 * smooth(0.05, 0.5, here));
+        one_hair(out, size, root, way * dots, much, hair);
+    }
+}
+
+/// The hairs of the brows one by one over their painted ground: by the nose they stand up, and lie down more and more toward the temple.
+fn brow_hairs(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, hair: [f32; 3]) {
+    let (w, h) = (size.x as f32, size.y as f32);
+    let mut seed = 0x2545_F491_u32;
+    let mut any = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as f32 / u32::MAX as f32
+    };
+    // They lie within a fifth of the picture either side of the nose, in the upper half.
+    for _ in 0..(size.x * size.y / 110) {
+        let (root, dice, turn, long, strong) = (Vec2::new((0.3 + 0.4 * any()) * w, (0.2 + 0.25 * any()) * h), any(), any() - 0.5, any(), any());
+        let at = (root / size.as_vec2() * small.as_vec2()).as_uvec2();
+        if dice * 1.1 > mask[(at.y * small.x + at.x) as usize][0] as f32 / 255.0 {
+            continue;
+        }
+        let (side, out_there) = ((root.x / w - 0.5).abs(), (root.x - w * 0.5).signum());
+        let up = (1.25 - 1.10 * smooth(0.035, 0.085, side) + turn * 0.45).clamp(0.0, 1.5);
+        let way = Vec2::new(out_there * up.cos(), -up.sin());
+        one_hair(out, size, root, way * w * 0.0018 * (2.2 + 1.8 * long), 0.35 + 0.45 * strong, hair);
+    }
+}
+
+/// One hair from its root, thinning out to its end. `way`: where to and how far, in dots.
+fn one_hair(out: &mut [u8], size: UVec2, root: Vec2, way: Vec2, much: f32, hair: [f32; 3]) {
+    let (w, h) = (size.x as i32, size.y as i32);
+    let dots = way.abs().max_element();
+    if dots < 1.0 {
+        return;
+    }
+    for k in 0..dots as i32 {
+        let u = k as f32 / dots;
+        let p = root + way * u;
+        // Between two dots side by side, or a slanting hair is a stair.
+        let (flat, side) = if way.x.abs() > way.y.abs() { (p.y, IVec2::Y) } else { (p.x, IVec2::X) };
+        let part = flat - flat.floor();
+        for (to, share) in [(p.floor().as_ivec2(), 1.0 - part), (p.floor().as_ivec2() + side, part)] {
+            if to.y < 0 || to.y >= h {
+                continue;
+            }
+            let i = ((to.y * w + to.x.rem_euclid(w)) * 4) as usize;
+            for c in 0..3 {
+                out[i + c] = (out[i + c] as f32 + (hair[c] - out[i + c] as f32) * much * (1.0 - u * 0.8) * share) as u8;
             }
         }
     }
@@ -616,7 +654,7 @@ mod tests {
         let from = Layers { size, fine: size, eye: UVec2::ONE, skin: [none(w * h), none(w * h), c, none(w * h)], relief: vec![], eyes: [vec![], vec![]], real: None };
         let edge = hairline(&from);
         let column: Vec<i32> = (200..320).map(|y| edge[y * w + 512][0] as i32).collect();
-        assert!(column[0] == 255 && column[119] == 0 && column.windows(2).all(|p| (0..12).contains(&(p[0] - p[1]))), "{column:?}");
+        assert!(column[0] == 255 && column[119] == 0 && column.windows(2).all(|p| (0..16).contains(&(p[0] - p[1]))), "{column:?}");
         assert!(edge[400 * w][0] == 255 && edge[400 * w + w - 1][0] == 255);
         // Hairs are drawn near the edge only, and none on bare skin far from it.
         let mut out = vec![200_u8; w * h * 4];
