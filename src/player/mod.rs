@@ -254,7 +254,7 @@ fn move_player(
             }
             let both = Both { tall: with(false), low: with(true) };
             let jump = if quick && switches.on("forgiving_jumps") { moves.press(&mut motion, &both, jump, surface, &area.recipes.moves, time.delta()) } else { jump };
-            let flow = Flow { keeps: switches.on("keeps_speed"), turns: switches.on("steers_air"), leaps: switches.on("slides_leap") };
+            let flow = Flow { keeps: switches.on("keeps_speed"), turns: switches.on("steers_air"), leaps: switches.on("slides_leap"), hands: switches.on("quick_hands") };
             let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs"), climb: climb.0, keys: Vec2::new(intent.travel.x, intent.travel.z), flow };
             let moved = quick && moves.advance(&mut motion, &both, ask, &area.recipes.moves, time.delta());
             // Jumping, and water to the chest, bring you up as well.
