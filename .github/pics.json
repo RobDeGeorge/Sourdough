@@ -1,0 +1,699 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "beanie-mara-back",
+   "open": "near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "beanie"
+     }
+    ]
+   }
+  },
+  {
+   "name": "beanie-ruth-back",
+   "open": "near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "ruth"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "bob",
+     "beard": "none",
+     "color": [
+      60,
+      40,
+      28
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "beanie"
+     }
+    ]
+   }
+  },
+  {
+   "name": "beanie-mara-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "beanie"
+     }
+    ]
+   }
+  },
+  {
+   "name": "beanie-ruth-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "ruth"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "bob",
+     "beard": "none",
+     "color": [
+      60,
+      40,
+      28
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "beanie"
+     }
+    ]
+   }
+  },
+  {
+   "name": "felt_hat-mara-back",
+   "open": "near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "felt_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "felt_hat-ruth-back",
+   "open": "near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "ruth"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "bob",
+     "beard": "none",
+     "color": [
+      60,
+      40,
+      28
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "felt_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "felt_hat-mara-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "felt_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "felt_hat-ruth-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "ruth"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "bob",
+     "beard": "none",
+     "color": [
+      60,
+      40,
+      28
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "felt_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "flat_cap-mara-back",
+   "open": "near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "flat_cap"
+     }
+    ]
+   }
+  },
+  {
+   "name": "flat_cap-mara-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "flat_cap"
+     }
+    ]
+   }
+  },
+  {
+   "name": "straw_hat-mara-back",
+   "open": "near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "straw_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "straw_hat-mara-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "straw_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "beanie-mara-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "beanie"
+     }
+    ]
+   }
+  },
+  {
+   "name": "felt_hat-mara-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none",
+     "color": [
+      196,
+      160,
+      104
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "felt_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "white-beard",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      205,
+      160,
+      130
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "full",
+     "color": [
+      196,
+      192,
+      186
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "real_skins"
+ }
+}
