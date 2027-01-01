@@ -24,9 +24,9 @@ const THIGHS: [usize; 2] = [11, 15];
 const FOOT_FAST: f32 = 14.0;
 
 /// No nearer than this does an ankle come to its hip, in metres.
+const FOLDS: f32 = 0.27;
 /// How thick a knee is, from the joint to its front.
 const KNEE_DEEP: f32 = 0.075;
-const FOLDS: f32 = 0.27;
 
 /// How far ahead one looks for where one wants to be, in seconds.
 const AHEAD: [f32; 3] = [0.20, 0.45, 0.80];
@@ -1224,6 +1224,42 @@ mod tests {
                     last = Some(b);
                 }
             }
+        }
+    }
+
+    /// A slide in a curve, to either side and as tight as it gets: he leans into it, not onto his face, and nothing goes into the ground.
+    #[test]
+    fn a_slide_in_a_curve_stays_whole() {
+        let (rest, _) = made();
+        for turns in [-2.0f32, -1.0, 0.0, 1.0, 2.0] {
+            let mut lives = Lives::new(&rest);
+            let (dt, mut feet, mut yaw) = (1.0 / 60.0, Vec3::ZERO, 0.0f32);
+            let (mut most, mut lowest, mut leans, mut last) = (0.0f32, 1.0f32, 0.0f32, None::<Pose>);
+            for i in 0..150 {
+                let t = i as f32 * dt;
+                let sliding = t > 0.8;
+                // To and fro once: the worst is the change from one side to the other.
+                let way = if t > 1.7 { -turns } else { turns };
+                yaw += if sliding { way * dt } else { 0.0 };
+                let vel = Quat::from_rotation_y(yaw) * Vec3::NEG_Z * if sliding { 10.4 - 3.4 * (t - 0.8) } else { 8.4 };
+                feet += vel * dt;
+                let m = Moment { eye: feet + Vec3::Y * if sliding { 0.85 } else { 1.62 }, feet, yaw, pitch: 0.0, holds: [None; 2], vel, ground: true, low: sliding, sliding, dt };
+                let b = lives.step(&m, &rest, None, &|_| (0.0, Vec3::Y));
+                if let Some(was) = &last {
+                    most = most.max((0..27).map(|i| (b.at[i] - was.at[i] - vel * dt).length()).fold(0.0, f32::max));
+                }
+                if t > 1.2 {
+                    lowest = lowest.min(b.at.iter().map(|p| p.y).fold(1.0, f32::min));
+                    if t < 1.7 {
+                        leans = (Quat::from_rotation_y(-yaw) * (b.at[NECK] - b.at[HIPS])).x;
+                    }
+                    assert!((0.45..1.05).contains(&b.at[HEAD].y), "{turns}: the head is at {} at {t}", b.at[HEAD].y);
+                }
+                last = Some(b);
+            }
+            println!("CURVE {turns}: leans {leans:.3} to the right, lowest {lowest:.3}, jumps {most:.3}");
+            assert!(lowest > -0.06 && most < 0.35, "{turns}: lowest {lowest}, jumps {most}");
+            assert!(turns.abs() < 2.0 || leans * turns < -0.02, "{turns}: he leans {leans}, out of the turn");
         }
     }
 
