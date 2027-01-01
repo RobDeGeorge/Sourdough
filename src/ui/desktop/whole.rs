@@ -213,10 +213,10 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
     let begin = kit.joints(&goes);
     let begin: Option<Vec<Vec3>> = BONES.iter().map(|name| begin.iter().find(|(n, _)| n == name).map(|(_, at)| *at)).collect();
     let mut joints: Places = begin?.try_into().ok()?;
-    // Clothes come as they were made, for the body between all others.
-    let between = kit.joints(&kit.goes(&Person { from: who.from.clone(), body: default(), face: default(), mix: 0.0, ..default() })?);
-    let between: Option<Vec<Vec3>> = BONES.iter().map(|name| between.iter().find(|(n, _)| n == name).map(|(_, at)| *at)).collect();
-    let made_for: Places = between?.try_into().ok()?;
+    // Clothes come as they were cut, for the bones as they were made: those of anybody's body lie elsewhere.
+    let cut = kit.cut_for();
+    let cut: Option<Vec<Vec3>> = BONES.iter().map(|name| cut.iter().find(|(n, _)| n == name).map(|(_, at)| *at)).collect();
+    let made_for: Places = cut?.try_into().ok()?;
     // The view is as high for everybody, and it is their eyes: so whoever is tall is so on the page only.
     let size = EYE_HEIGHT / goes.eyes_at();
     joints.iter_mut().for_each(|j| *j *= size);
