@@ -148,6 +148,7 @@
   "real_windows": { "on": true, "reload": true, "what": "through the windows of lighthouse and house one sees from near by the rooms that are really there, behind glass with a little dust; off, painted shelves in the lighthouse, as before" },
   "rich_sky": { "on": true, "reload": false, "what": "dusk and dawn in all their colours, no two evenings alike, clouds lit from gold to violet, and a Milky Way with more colour and twinkle in the stars; off, as before" },
   "low_frost": { "on": true, "reload": false, "what": "morning frost thick on the rims of low leaves, thin on the turf, none in the crowns of trees, gone by eight, and at dawn the land takes some of the rose of the sky; off, frost over everything as before" },
+  "leaves_first": { "on": false, "reload": true, "what": "leaves whose distance was found first do not write it down again when they are painted, so hidden ones need not be painted; looks the same, meant to be faster in the woods; needs depth_first" },
   "depth_first": { "on": true, "reload": true, "what": "what is nearest is found first and only that is painted; looks the same, meant to be faster, in the woods above all" },
   "nature_things": { "on": true, "reload": false, "what": "knocks, doors, creaks, iron and rope from the owner's own sound engine; off, they sound as before" },
   "sound_bench": { "on": true, "reload": false, "what": "sounds made on the owner's sound bench: the anvil, the smith's bellows and coals, the air round sword, axe and hammer, and the ship's engines with their push; off, as before" },
