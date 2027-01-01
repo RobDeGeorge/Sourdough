@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GLB = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "assets/things/cave.glb"
 TILES = ROOT / "assets/areas/island_cove/tiles"
 PART, MARK, BACKS = "Cave_3", "lip", "backs"
-CLOSE = 0.8  # metres from the sides of the opening
+CLOSE = 2.0  # metres from the sides of the opening
 UNDER = 1.6  # metres it goes down behind the cliff's upper edge, whose sides are ragged
 
 plan = json.loads((TILES / "tiles.json").read_text())
