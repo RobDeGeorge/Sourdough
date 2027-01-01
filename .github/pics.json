@@ -1,0 +1,40 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_CREW": "tests/crew.json"
+ },
+ "views": [
+  {
+   "name": "6-hall",
+   "pos": [
+    -169.54,
+    3.3,
+    -19.52
+   ],
+   "target": [
+    -156.39,
+    3.15,
+    -15.14
+   ],
+   "hour": 13,
+   "film": 16,
+   "a_second": 1
+  },
+  {
+   "name": "7-middle",
+   "pos": [
+    -165.51,
+    3.3,
+    -22.7
+   ],
+   "target": [
+    -155.05,
+    3.45,
+    -12.24
+   ],
+   "hour": 13,
+   "film": 14,
+   "a_second": 1
+  }
+ ]
+}
