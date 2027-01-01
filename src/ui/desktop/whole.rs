@@ -226,6 +226,7 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
     let size = EYE_HEIGHT / goes.eyes_at();
     joints.iter_mut().for_each(|j| *j *= size);
     let mut ties = vec![];
+    let mut once = std::collections::HashMap::new();
     let mut kept = vec![];
     let edges: Vec<Vec<[f32; 3]>> = parts.iter().map(|(piece, mesh, _)| if piece.follows == Follows::Dress { edge(mesh) } else { vec![] }).collect();
     for (i, (piece, mesh, paint)) in parts.into_iter().enumerate() {
@@ -236,6 +237,9 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
         }
         if !head && (bound.0.is_none() || bound.1.is_none()) {
             return None;
+        }
+        if super::cloths::cloth_of(piece.called).is_some() {
+            once.insert(piece.called, uncut(&mesh)?);
         }
         let part = tied(kit, mesh, piece.follows.clone())?;
         // Waistcoat and shirt before layers follow each other, so that the one still goes with the other; collars that are worn alone
@@ -334,12 +338,13 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
         .unzip();
     // For the arms the foot of a shirt's collar is still chest, though the neck pulls it: else the chest ends lower and is thin where
     // hardly a point is left, and an arm sinks in there. And the shirt is as thick as before it gave way to the waistcoat's edge.
-    type Measured = (Vec<[f32; 3]>, Vec<[u16; 4]>);
+    // Cloth that was cut open for its picture is measured as if it were whole.
+    type Measured = (Vec<[f32; 3]>, Vec<[u16; 4]>, Vec<[f32; 4]>);
     let foot: Vec<Option<Measured>> = called
         .iter()
         .zip(&pieces)
         .map(|(called, p)| {
-            let (true, Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (TWO.contains(called), p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)) else { return None };
+            let (true, Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (TWO.contains(called) || once.contains_key(called), p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)) else { return None };
             let mut points = p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.to_vec();
             if let Some(deeper) = deeper.get(called) {
                 let normals = p.mesh.attribute(Mesh::ATTRIBUTE_NORMAL)?.as_float3()?;
@@ -347,17 +352,18 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             }
             let on_chest = |((p, i), w): ((&[f32; 3], &[u16; 4]), &[f32; 4])| {
                 let most = i[(0..4).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap()] as usize;
-                if [NECK, HEAD].contains(&most) && Vec2::new(p[0] - joints[NECK].x, p[2] - joints[NECK].z).length() > FOOT { [CHEST as u16; 4] } else { *i }
+                if TWO.contains(called) && [NECK, HEAD].contains(&most) && Vec2::new(p[0] - joints[NECK].x, p[2] - joints[NECK].z).length() > FOOT { [CHEST as u16; 4] } else { *i }
             };
-            let index = points.iter().zip(index).zip(weight).map(on_chest).collect();
-            Some((points, index))
+            let index: Vec<_> = points.iter().zip(index).zip(weight).map(on_chest).collect();
+            let counts = |i: &usize| once.get(called).is_none_or(|once| once[*i]);
+            let all: Vec<usize> = (0..points.len()).filter(counts).collect();
+            Some((all.iter().map(|i| points[*i]).collect(), all.iter().map(|i| index[*i]).collect(), all.iter().map(|i| weight[*i]).collect()))
         })
         .collect();
     let worn = pieces.iter().zip(&foot).filter(|(p, _)| !p.head && p.hand.is_none()).filter_map(|(p, foot)| {
         let points = p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
         let (Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), p.mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)) else { return None };
-        let (points, index) = foot.as_ref().map_or((points, &index[..]), |f| (&f.0[..], &f.1[..]));
-        Some((points, index, &weight[..]))
+        Some(foot.as_ref().map_or((points, &index[..], &weight[..]), |f| (&f.0[..], &f.1[..], &f.2[..])))
     });
     let open = |arm: usize| pieces.iter().find(|p| p.hand.is_some_and(|h| h.0 == arm && h.1 & body::OPEN != 0)).and_then(|p| p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()).unwrap_or(&[]);
     let bulk = Bulk::of(worn, [open(0), open(1)], &joints);
@@ -407,6 +413,13 @@ fn collar(p: Vec3, joints: &Places, index: &mut [u16; 4], weight: &mut [f32; 4])
     for k in 0..4 {
         (index[k], weight[k]) = (most[k].0 as u16, most[k].1 / sum);
     }
+}
+
+/// Which points were there before a cloth was cut open for its picture: of those that lie at one place and look one way, the first.
+fn uncut(mesh: &Mesh) -> Option<Vec<bool>> {
+    let mut been = std::collections::HashSet::new();
+    let (points, normals) = (mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?, mesh.attribute(Mesh::ATTRIBUTE_NORMAL)?.as_float3()?);
+    Some(points.iter().zip(normals).map(|(p, n)| been.insert((p.map(f32::to_bits), n.map(f32::to_bits)))).collect())
 }
 
 /// The places at the open edges of a piece: a line between two corners that belongs to one triangle only.
