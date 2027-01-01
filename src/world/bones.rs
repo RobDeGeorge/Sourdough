@@ -3,6 +3,8 @@
 //! moves, in 27 bones; here that is carried over to the new ones by the rules in `anatomy.rs`.
 //! The figure: `blender/people/bones/export.py`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use bevy::camera::visibility::VisibilityRange;
 use bevy::gltf::GltfAssetLabel;
 use bevy::mesh::VertexAttributeValues;
@@ -13,7 +15,7 @@ use super::body::{Figure, Piece};
 use super::faces::{EYES, LIDS, LOWS, NAMES, Skull};
 use super::gait::{ARMS, BONES, CHEST, HEAD, HIPS, LEGS, NECK, Places, Pose, smooth};
 use super::islanders::Folk;
-use crate::player::EYE_HEIGHT;
+use crate::player::{EYE_HEIGHT, PlayerCamera};
 use crate::switches::Switches;
 
 /// Whose bodies there are, by the name of the head on the page: what their files are called, and what is said about them.
@@ -462,6 +464,9 @@ impl Bare {
                 let on = own.unwrap_or(self.frame.same[HEAD]) as u16;
                 index.iter_mut().enumerate().for_each(|(n, i)| *i = [grows.get(n).copied().unwrap_or(on), 0, 0, 0]);
             }
+            if which < 2 {
+                in_its_shade(&mut piece.mesh, self.frame.lashes.iter().map(|l| l.at));
+            }
             // Whoever's lashes were set by hand has them just before the lid, and they go with all that moves its edge.
             if piece.fine && which == 2 && !self.frame.lashes.is_empty() && (self.frame.lashes.len()..2 * UPPER).contains(&piece.mesh.count_vertices()) {
                 let upper = self.frame.lashes.len();
@@ -483,6 +488,97 @@ impl Bare {
         }
         all
     }
+}
+
+/// Whether brow and lids shade the eyes, and lashes are wider from afar. The switch `lid_shade` says so, at the start.
+pub static LID_SHADE: AtomicBool = AtomicBool::new(true);
+
+/// From how many metres off lashes are so many times as wide as they are. A dot of the picture is 1.7 mm at 1.3 m and 5 mm at 4 m: a
+/// lash of 0.2 mm is a few black specks at the one and nowhere at the other. Twice as wide they cover what they cover in life; four times as wide they close into the dark line that an eye is known by from afar. Never by the shape of the
+/// body: a fast machine draws the near one 2.5 times as far (soft.rs), and 7 m off its lashes were still those of a face close by.
+const WIDER: [(f32, f32); 3] = [(0.0, 1.0), (0.7, 2.0), (2.5, 4.0)];
+/// So much nearer than it came one must be before a width goes again, or it would flicker on the border.
+const BACK: f32 = 0.9;
+/// The colour of lashes, and how they are known among the pieces of a head.
+const DARK_BROWN: [f32; 4] = [0.040, 0.025, 0.018, 1.0];
+
+/// Somebody's lashes, in each of the widths of `WIDER`, and which of them they wear.
+#[derive(Component)]
+pub struct Widths {
+    all: [Handle<Mesh>; WIDER.len()],
+    now: usize,
+}
+
+impl Widths {
+    /// For a piece that is single lashes; none for every other.
+    pub fn of(mesh: &Mesh, as_it_is: &Handle<Mesh>, meshes: &mut Assets<Mesh>) -> Option<Self> {
+        if !LID_SHADE.load(Ordering::Relaxed) || !are_lashes(mesh) {
+            return None;
+        }
+        let all = WIDER.map(|(_, wide)| if wide == 1.0 { as_it_is.clone() } else { meshes.add(widened(mesh, wide)) });
+        Some(Self { all, now: 0 })
+    }
+}
+
+fn are_lashes(mesh: &Mesh) -> bool {
+    let n = mesh.count_vertices();
+    n > 0 && n % LASH == 0 && matches!(mesh.attribute(Mesh::ATTRIBUTE_COLOR), Some(VertexAttributeValues::Float32x4(all)) if all.iter().all(|c| *c == DARK_BROWN))
+}
+
+/// The same lashes, each so many times as wide, about its own middle.
+fn widened(lashes: &Mesh, wide: f32) -> Mesh {
+    let mut mesh = lashes.clone();
+    if let Some(VertexAttributeValues::Float32x3(points)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
+        for lash in points.chunks_exact_mut(LASH) {
+            for [a, b] in lash.as_chunks_mut::<2>().0 {
+                let (p, q) = (Vec3::from(*a), Vec3::from(*b));
+                let (middle, half) = ((p + q) * 0.5, (q - p) * 0.5 * wide);
+                (*a, *b) = ((middle - half).to_array(), (middle + half).to_array());
+            }
+        }
+    }
+    mesh
+}
+
+/// Which of `WIDER` is right `far` off, if it is `now` until then.
+fn width_at(far: f32, now: usize) -> usize {
+    (0..WIDER.len()).rev().find(|i| far >= WIDER[*i].0 * if *i <= now { BACK } else { 1.0 }).unwrap_or(0)
+}
+
+/// As far off as they look: through a glass that brings them nearer they are nearer.
+fn widen(eye: Single<(&GlobalTransform, &Projection), With<PlayerCamera>>, mut lashes: Query<(&GlobalTransform, &mut Widths, &mut Mesh3d)>) {
+    let (eye, lens) = *eye;
+    let nearer = if let Projection::Perspective(lens) = lens { (lens.fov * 0.5).tan() / 30.0_f32.to_radians().tan() } else { 1.0 };
+    for (at, mut widths, mut mesh) in &mut lashes {
+        // What they hang on is at the hips, or at the feet.
+        let to = eye.translation() - at.translation();
+        let far = Vec3::new(to.x, (to.y.abs() - 1.0).max(0.0), to.z).length() * nearer;
+        let now = width_at(far, widths.now);
+        if now != widths.now {
+            widths.now = now;
+            mesh.0 = widths.all[now].clone();
+        }
+    }
+}
+
+/// Gives an eyeball the shade of its own lid. `lashes`: the strip of both eyes' upper ones, as every head has it.
+pub fn in_its_shade(ball: &mut Mesh, lashes: impl Iterator<Item = Vec3>) {
+    let Some(at) = middle(ball).filter(|_| LID_SHADE.load(Ordering::Relaxed)) else { return };
+    let edge: Vec<Vec3> = lashes.take(UPPER).step_by(ROW).filter(|l| l.x * at.x > 0.0).collect();
+    if let Some(shade) = ball.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).map(|all| all.iter().map(|p| under_lid(Vec3::from(*p), &edge)).collect::<Vec<_>>()) {
+        ball.insert_attribute(Mesh::ATTRIBUTE_COLOR, shade);
+    }
+}
+
+/// What is left of the light on an eyeball at `at`, in red, green and blue. `edge`: where the lashes of the upper lid stand. Brow and lid keep
+/// the sky off: most right beneath the lid, nothing 7 mm further down. What gets in has touched skin, and so is a little red.
+fn under_lid(at: Vec3, edge: &[Vec3]) -> [f32; 4] {
+    let Some(lid) = edge.iter().min_by(|a, b| (a.x - at.x).abs().total_cmp(&(b.x - at.x).abs())) else { return [1.0; 4] };
+    // Beside the corners there is only lid.
+    let down = (lid.y - at.y) - (lid.x - at.x).abs();
+    let open = (down / 0.007).clamp(0.0, 1.0);
+    let light = 0.30 + 0.70 * open * open * (3.0 - 2.0 * open);
+    [light, light.powf(1.10), light.powf(1.16), 1.0]
 }
 
 /// Lashes one by one, thin and running out to nothing. The head has them as one closed strip: over a shut eye that was a black bar,
@@ -553,7 +649,7 @@ pub fn apart(strip: &[Vec3], upper: usize, thick: f32, usage: bevy::asset::Rende
     let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, usage)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.5, -0.866]; n])
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.040, 0.025, 0.018, 1.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![DARK_BROWN; n])
         .with_inserted_indices(bevy::mesh::Indices::U16(corners));
     (mesh, made)
 }
@@ -581,7 +677,7 @@ pub struct BonesPlugin;
 
 impl Plugin for BonesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, fetch);
+        app.add_systems(Update, (fetch, widen.run_if(any_with_component::<Widths>)));
     }
 }
 
@@ -799,6 +895,40 @@ pub mod tests {
         for lash in mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).unwrap().chunks_exact(9) {
             assert!(lash[8][1] < lash[0][1] && Vec3::from(lash[0]).distance(Vec3::from(lash[8])) < 0.006, "lower ones go down, and are short");
         }
+    }
+
+    /// Right beneath the upper lid an eye is dark, by the lower one it is not, and from one to the other nothing jumps.
+    #[test]
+    fn an_eye_lies_in_the_shade_of_its_lid() {
+        for whose in 0..3 {
+            let frame = Frame::new(whom(whose, true).1, &like()).unwrap();
+            let sees = frame.sees.unwrap();
+            for (side, eye) in sees.iter().enumerate() {
+                let edge: Vec<Vec3> = frame.lashes.iter().step_by(ROW).map(|l| l.at).filter(|at| (at.x > 0.0) == (side == 1)).collect();
+                assert_eq!(edge.len(), UPPER / ROW / 2);
+                let lid = edge.iter().min_by(|a, b| (a.x - eye.x).abs().total_cmp(&(b.x - eye.x).abs())).unwrap().y;
+                let down: Vec<f32> = (0..=40).map(|mm| under_lid(Vec3::new(eye.x, lid - mm as f32 * 0.00025, eye.z), &edge)[0]).collect();
+                assert!(down[0] < 0.40 && down[40] > 0.95 && down.windows(2).all(|w| w[1] >= w[0] && w[1] - w[0] < 0.06), "{}: {down:?}", WHOSE[whose].0);
+            }
+        }
+        assert_eq!(under_lid(Vec3::ZERO, &[]), [1.0; 4]);
+    }
+
+    /// By how far off one truly is, and never to and fro on a border.
+    #[test]
+    fn lashes_are_wider_from_afar() {
+        assert_eq!([0.3, 0.6, 0.8, 2.4, 2.6, 40.0].map(|far| width_at(far, 0)), [0, 0, 1, 1, 2, 2]);
+        assert_eq!([2.4, 2.2, 0.65, 0.6].map(|far| width_at(far, 2)), [2, 1, 1, 0]);
+        let strip: Vec<Vec3> = (0..20).flat_map(|row| (0..3).map(move |k| Vec3::new(if row < 10 { -0.04 } else { 0.02 } + (row % 10) as f32 * 0.002, 1.6, -0.07 - k as f32 * 0.002))).collect();
+        let (one, _) = super::apart(&strip, 60, 1.0, bevy::asset::RenderAssetUsages::default());
+        let (as_made, _) = super::apart(&strip, 60, 4.0, bevy::asset::RenderAssetUsages::default());
+        let points = |m: &Mesh| m.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).unwrap().to_vec();
+        let wide = widened(&one, 4.0);
+        assert!(are_lashes(&one) && are_lashes(&wide) && !are_lashes(&Mesh::from(Sphere::new(0.1))));
+        assert!(points(&wide).iter().zip(&points(&as_made)).all(|(a, b)| Vec3::from(*a).distance(Vec3::from(*b)) < 1e-5));
+        // So wide, one reaches the next: 0.26 mm on, at its root.
+        let root = |lash: usize, k: usize| Vec3::from(points(&wide)[lash * LASH + k]);
+        assert!((0..20).all(|l| root(l, 0).distance(root(l, 1)) > 0.0007));
     }
 
     #[test]
