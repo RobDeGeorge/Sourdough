@@ -11,6 +11,7 @@ mod birds;
 pub mod by_ear;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod blocks;
+pub mod card_list;
 mod boat;
 pub mod body;
 #[allow(dead_code)]
@@ -251,6 +252,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins((see_through::SeeThroughPlugin, mirror::MirrorPlugin, portal_gun::PortalGunPlugin, rifle::RiflePlugin, gloves::GlovesPlugin, ship_cries::ShipCriesPlugin, broken::BrokenPlugin, tree_cries::TreeCriesPlugin, utters::UttersPlugin, held_cries::HeldCriesPlugin));
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(blocks::BlocksPlugin);
+        app.add_plugins(card_list::CardListPlugin);
         app.add_plugins(order::OrderPlugin);
         app.add_plugins(orders::OrdersPlugin);
         app.add_plugins(origin::OriginPlugin);
