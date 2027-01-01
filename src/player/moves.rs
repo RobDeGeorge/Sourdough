@@ -268,7 +268,7 @@ pub struct Moves {
     let_go: f32,
     /// Seconds since one let go of a ladder or a rope, and whether that was in this same leap.
     off_it: f32,
-    /// Off a cable with a jump to the side, and not on the ground since.
+    /// Off a cable with a jump to the side, and neither on the ground nor on anything else since.
     slung: bool,
     dropped: bool,
     /// Seconds in the air.
@@ -516,7 +516,7 @@ impl Moves {
         self.off_it += secs;
         self.off_wall += secs;
         self.dropped &= m.ground.is_none();
-        self.slung &= m.ground.is_none();
+        self.slung &= m.ground.is_none() && self.doing == Doing::Nothing;
         self.leapt_for += secs;
         self.aloft = if m.ground.is_none() { self.aloft + secs } else { 0.0 };
         self.wants = match m.ground.is_none() {
