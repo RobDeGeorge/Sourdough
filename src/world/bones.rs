@@ -493,10 +493,10 @@ impl Bare {
 /// Whether brow and lids shade the eyes, and lashes are wider from afar. The switch `lid_shade` says so, at the start.
 pub static LID_SHADE: AtomicBool = AtomicBool::new(true);
 
-/// From how many metres off lashes are so many times as wide as they are. A dot of the picture is 5 mm at 4 m, and a lash of 0.2 mm
-/// is nowhere there; four times as wide they close into the dark line that an eye is known by from afar. Never by the shape of the
+/// From how many metres off lashes are so many times as wide as they are. A dot of the picture is 1.7 mm at 1.3 m and 5 mm at 4 m: a
+/// lash of 0.2 mm is a few black specks at the one and nowhere at the other. Twice as wide they cover what they cover in life; four times as wide they close into the dark line that an eye is known by from afar. Never by the shape of the
 /// body: a fast machine draws the near one 2.5 times as far (soft.rs), and 7 m off its lashes were still those of a face close by.
-const WIDER: [(f32, f32); 3] = [(0.0, 1.0), (1.5, 2.0), (3.0, 4.0)];
+const WIDER: [(f32, f32); 3] = [(0.0, 1.0), (0.7, 2.0), (2.5, 4.0)];
 /// So much nearer than it came one must be before a width goes again, or it would flicker on the border.
 const BACK: f32 = 0.9;
 /// The colour of lashes, and how they are known among the pieces of a head.
@@ -917,8 +917,8 @@ pub mod tests {
     /// By how far off one truly is, and never to and fro on a border.
     #[test]
     fn lashes_are_wider_from_afar() {
-        assert_eq!([0.5, 1.4, 1.6, 2.9, 3.1, 40.0].map(|far| width_at(far, 0)), [0, 0, 1, 1, 2, 2]);
-        assert_eq!([2.9, 2.6, 1.4, 1.3].map(|far| width_at(far, 2)), [2, 1, 1, 0]);
+        assert_eq!([0.3, 0.6, 0.8, 2.4, 2.6, 40.0].map(|far| width_at(far, 0)), [0, 0, 1, 1, 2, 2]);
+        assert_eq!([2.4, 2.2, 0.65, 0.6].map(|far| width_at(far, 2)), [2, 1, 1, 0]);
         let strip: Vec<Vec3> = (0..20).flat_map(|row| (0..3).map(move |k| Vec3::new(if row < 10 { -0.04 } else { 0.02 } + (row % 10) as f32 * 0.002, 1.6, -0.07 - k as f32 * 0.002))).collect();
         let (one, _) = super::apart(&strip, 60, 1.0, bevy::asset::RenderAssetUsages::default());
         let (as_made, _) = super::apart(&strip, 60, 4.0, bevy::asset::RenderAssetUsages::default());
