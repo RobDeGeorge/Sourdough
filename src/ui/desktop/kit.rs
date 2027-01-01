@@ -958,7 +958,7 @@ mod tests {
     fn hair_carried_over_lies_as_it_did() {
         let kit = kit();
         let skin: Vec<usize> = (0..kit.heads[GROWN_ON].points.len()).filter(|i| kit.heads[GROWN_ON].points[*i].y > 1.60 && !kit.beside[*i].is_empty()).step_by(40).collect();
-        for head in ["sailor2", "fisher2", "june", "edda"] {
+        for head in ["sailor2", "fisher2", "june", "edda", "ruth", "bram", "silas", "ines", "finn", "otis"] {
             let follows = Follows::Own(head.into());
             let mut hair: Vec<Vec3> = skin.iter().map(|i| kit.heads[GROWN_ON].points[*i]).collect();
             let knots = kit.tie(&hair, &follows);
@@ -971,7 +971,7 @@ mod tests {
     #[test]
     fn a_face_mixed_wholly_is_the_other_one() {
         let kit = kit();
-        for (a, b) in [("mara2", "fisher2"), ("mara2", "sailor2"), ("fisher2", "sailor2"), ("june", "edda"), ("mara2", "june")] {
+        for (a, b) in [("mara2", "fisher2"), ("mara2", "sailor2"), ("fisher2", "sailor2"), ("june", "edda"), ("mara2", "june"), ("ruth", "bram"), ("silas", "ines"), ("finn", "otis")] {
             let (from, to) = (&kit.heads[a], &kit.heads[b]);
             let of = |mix| kit.goes(&Person { from: a.into(), with: b.into(), mix, ..default() }).unwrap();
             let (whole, half, none) = (of(1.0), of(0.5), of(0.0));
