@@ -1131,8 +1131,9 @@ mod tests {
             assert!(off.ground.is_some() && off.pos.x < -1.4, "{off:?}");
         }
         // On the way up Space does nothing.
-        let path = climbed(Vec3::new(-0.6, 0.0, 0.0), 1.2, LADDER, false, |_, _, i| (Vec2::Y, i == 40, false));
-        assert!(path.last().unwrap().1.climbing().is_some());
+        let path = climbed(Vec3::new(-0.6, 0.0, 0.0), 0.9, LADDER, false, |_, _, i| (Vec2::Y, i == 40, false));
+        let end = path.last().unwrap();
+        assert!(end.1.climbing().is_some() && end.0.feet().y > 1.1, "{end:?}");
     }
 
     #[test]
