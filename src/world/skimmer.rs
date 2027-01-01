@@ -12,7 +12,8 @@ use super::merge::Alone;
 use super::painted::{Kind, Painted, PaintedLight};
 use super::ship::{self, Cabin, FAR_OUT, PILOT};
 use super::ship_lights::Nozzle;
-use super::skim::{Feel, Ride, Sledge};
+use super::ships::Ships;
+use super::skim::{Ride, Sledge};
 use super::wash::{Foam, Veil};
 use super::water::Sea;
 use super::{Dust, Stir};
@@ -397,26 +398,9 @@ fn board(
     }
 }
 
-fn numbers(feel: Option<&crate::feel::Feel>) -> Feel {
-    let usual = Feel::default();
-    let Some(f) = feel else { return usual };
-    Feel {
-        high: f.get("skimmer.high", usual.high),
-        stiff: f.get("skimmer.stiff", usual.stiff),
-        soft: f.get("skimmer.soft", usual.soft),
-        fast: f.get("skimmer.fast", usual.fast),
-        burn: f.get("skimmer.burn", usual.burn),
-        eager: f.get("skimmer.eager", usual.eager),
-        turns: f.get("skimmer.turns", usual.turns),
-        grip: [f.get("skimmer.grip", usual.grip[0]), f.get("skimmer.catches", usual.grip[1])],
-        lean: f.get("skimmer.lean", usual.lean),
-        hop: f.get("skimmer.hop", usual.hop),
-    }
-}
-
 fn ride(
     time: Res<Time>,
-    feel: Option<Res<crate::feel::Feel>>,
+    ships: Option<Res<Ships>>,
     intent: Res<PlayerIntent>,
     space: SpatialQuery,
     sea: Sea,
@@ -430,7 +414,7 @@ fn ride(
     let (me, mut motion, mut mode) = player.into_inner();
     let off: Vec3 = shifts.read().map(|s| s.0).sum();
     let dt = time.delta_secs();
-    let feel = numbers(feel.as_deref());
+    let (_, feel) = Ships::if_on(ships.as_deref(), &switches);
     let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
     for (hull, mut her, mut at) in &mut hers {
         let her = &mut *her;
@@ -747,7 +731,7 @@ mod tests {
             for _ in 0..64 * 12 {
                 let was = her.sledge;
                 let under = was.springs(dt).map(|p| p.x * slope);
-                her.sledge.step(&Feel::default(), Ride::default(), under, false, dt);
+                her.sledge.step(&crate::world::skim::Feel::default(), Ride::default(), under, false, dt);
                 her.rests(&was, false);
             }
             assert!(her.quiet >= QUIET, "slope {slope}: {} ticks quiet, {:?}", her.quiet, her.sledge);
