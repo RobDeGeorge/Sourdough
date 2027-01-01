@@ -1,0 +1,44 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind",
+  "MINDTIDE_LOADER": "1"
+ },
+ "views": [
+  {
+   "name": "aboard-0",
+   "route": "tests/routes/uses/aboard-0.json"
+  },
+  {
+   "name": "aboard-1",
+   "route": "tests/routes/uses/aboard-1.json"
+  },
+  {
+   "name": "aboard-2",
+   "route": "tests/routes/uses/aboard-2.json"
+  },
+  {
+   "name": "aboard-3",
+   "route": "tests/routes/uses/aboard-3.json"
+  },
+  {
+   "name": "aboard-4",
+   "route": "tests/routes/uses/aboard-4.json"
+  },
+  {
+   "name": "aboard-5",
+   "route": "tests/routes/uses/aboard-5.json"
+  },
+  {
+   "name": "aboard-6",
+   "route": "tests/routes/uses/aboard-6.json"
+  },
+  {
+   "name": "aboard-7",
+   "route": "tests/routes/uses/aboard-7.json"
+  }
+ ],
+ "as": "routes"
+}
