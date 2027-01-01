@@ -1,0 +1,32 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "rings-row",
+   "route": "tests/routes/uses/rings-row.json"
+  },
+  {
+   "name": "rings-wade",
+   "route": "tests/routes/uses/rings-wade.json"
+  },
+  {
+   "name": "rings-surf",
+   "route": "tests/routes/uses/rings-surf.json"
+  },
+  {
+   "name": "rings-pool",
+   "route": "tests/routes/uses/rings-pool.json"
+  },
+  {
+   "name": "rings-well",
+   "route": "tests/routes/uses/rings-well.json"
+  }
+ ],
+ "as": "routes"
+}

@@ -1,0 +1,100 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -6.0,
+    1.5,
+    2.0
+   ],
+   "to": [
+    -6.0,
+    2.0
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "wade in",
+   "to": [
+    -6.0,
+    -4.5
+   ],
+   "expect": "reach",
+   "look": [
+    -6,
+    0,
+    -12
+   ],
+   "linger": 1.5,
+   "outside": [
+    5,
+    90,
+    40,
+    0.1
+   ]
+  },
+  {
+   "name": "a float beside one",
+   "to": [
+    -6.0,
+    -4.8
+   ],
+   "expect": "reach",
+   "look": [
+    -6,
+    -0.5,
+    -8
+   ],
+   "ask": [
+    {
+     "type": "bring",
+     "what": "amber float"
+    }
+   ],
+   "linger": 3.0,
+   "outside": [
+    5,
+    90,
+    40,
+    0.1
+   ]
+  },
+  {
+   "name": "past it and back to the shore",
+   "to": [
+    -4.8,
+    -5.2
+   ],
+   "expect": "reach",
+   "linger": 2.0,
+   "outside": [
+    5,
+    90,
+    40,
+    0.1
+   ]
+  },
+  {
+   "name": "out of the water",
+   "to": [
+    -5.5,
+    0.5
+   ],
+   "expect": "reach",
+   "linger": 1.0,
+   "outside": [
+    5,
+    90,
+    40,
+    0.1
+   ]
+  }
+ ]
+}
