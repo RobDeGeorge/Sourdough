@@ -1,0 +1,66 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    10.105,
+    6.6,
+    12.317
+   ],
+   "to": [
+    10.105,
+    12.317
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "open it",
+   "from": [
+    10.105,
+    6.6,
+    12.317
+   ],
+   "to": [
+    10.45,
+    12.55
+   ],
+   "expect": "reach",
+   "height": 6.55,
+   "look": [
+    11.05,
+    7.8,
+    13.0
+   ],
+   "press": true,
+   "linger": 2.0,
+   "outside": [
+    2.0,
+    -130,
+    12,
+    0.0667
+   ]
+  },
+  {
+   "name": "in at the open porch door",
+   "to": [
+    12.585,
+    14.012
+   ],
+   "expect": "reach",
+   "height": 6.55,
+   "outside": [
+    2.0,
+    -130,
+    12,
+    0.0667
+   ]
+  }
+ ]
+}
