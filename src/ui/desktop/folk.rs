@@ -120,7 +120,7 @@ pub struct Group {
     pub sliders: &'static [(&'static str, &'static str)],
 }
 
-pub const FACE: [Group; 5] = [
+pub const FACE: [Group; 6] = [
     Group { name: "Face", sliders: &[("age", "Age"), ("softness", "Softness"), ("fullness", "Fullness"), ("roundness", "Roundness")] },
     Group { name: "Head, ears", sliders: &[("head_long", "Height"), ("head_wide", "Width"), ("head_deep", "Depth"), ("forehead_high", "Forehead height"), ("forehead_slope", "Forehead slope"), ("ears_size", "Ear size"), ("ears_out", "Ears stick out"), ("ears_pointed", "Pointed ears")] },
     Group { name: "Eyes", sliders: &[("brow_height", "Brow height"), ("brow_ridge", "Brow ridge"), ("brow_tilt", "Brow tilt"), ("eyes_size", "Eye size"), ("eyes_apart", "Eye distance"), ("eyes_height", "Eye height"), ("eyes_tilt", "Eye tilt"), ("eyes_open", "Eyes open")] },
