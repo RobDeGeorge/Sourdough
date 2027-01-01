@@ -57,7 +57,7 @@ def crowned(tall, wide, front, back, straw):
     for k in (.92, .8, .6, .4, .2, .0005):
         q = last.copy(); q[:, [0, 2]] = c + (last[:, [0, 2]] - c) * k; dent = 0 if straw else .020 * np.exp(-(q[:, 0] / .022) ** 2) * sm(1, .7, k) * (1 + .25 * np.clip(-(q[:, 2] - c[1]) / .08, -1, 1)); q[:, 1] = mix(last[:, 1].mean(), last[:, 1], k) + (.003 if straw else .007) * (1 - k ** 3) - dent; rows.append(q)
     out = wide * (1 + front * np.clip(ahead, 0, 1) + back * np.clip(-ahead, 0, 1)); lift = .012 if not straw else .002
-    return [outside(np.array(rows)), brim(e0, out, lambda k: lift * abs(side) ** 3 * k ** 2 - .010 * k ** 1.3 * np.clip(ahead, 0, 1) + .004 * k * np.clip(-ahead, 0, 1), 12, .0022)]
+    crown = outside(np.array(rows)); return [crown, brim(crown[0], out, lambda k: lift * abs(side) ** 3 * k ** 2 - .010 * k ** 1.3 * np.clip(ahead, 0, 1) + .004 * k * np.clip(-ahead, 0, 1), 12, .0022)]
 def souwester():
     low = rim(.040, .010, -.022); us = np.r_[np.linspace(0, .92, 22), .97, 1.]; seam = abs(np.sin(th * 3)); body = dome(low, us, lambda u: ROOM + .005 * np.sin(u * np.pi) - .0012 * np.exp(-(seam / .07) ** 2))
     e = dome(low, [0.], lambda u: ROOM + .0005)[0]; out = .036 + .012 * np.clip(ahead, 0, 1) + .050 * sm(.1, 1, -ahead); return [body, brim(e, out, lambda k: -k * out * mix(.42, .95, sm(0, 1, -ahead)), 14, .0022)]
