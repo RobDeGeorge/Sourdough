@@ -557,7 +557,7 @@ const ROWS: usize = 4;
 
 /// Waves come in and break on whatever stands in them. Big rocks throw them
 /// up in spray; round a post they only slap.
-fn lap(pool: Option<ResMut<Pool>>, time: Res<Time>, space: SpatialQuery, mut known: Local<Breakers>, mut sprays: MessageWriter<Spray>, mut shifts: MessageReader<Shifted>) {
+fn lap(pool: Option<ResMut<Pool>>, time: Res<Time>, space: SpatialQuery, wells: Query<&GlobalTransform, With<super::well::Well>>, mut known: Local<Breakers>, mut sprays: MessageWriter<Spray>, mut shifts: MessageReader<Shifted>) {
     let _watch = super::survey::watch("water: lap");
     let off: Vec3 = shifts.read().map(|s| s.0).sum();
     if off != Vec3::ZERO {
@@ -586,6 +586,9 @@ fn lap(pool: Option<ResMut<Pool>>, time: Res<Time>, space: SpatialQuery, mut kno
                 continue;
             }
             let at = (pool.corner + IVec2::new(x as i32, y as i32)).as_vec2() * CELL;
+            if wells.iter().any(|w| super::well::shelters(w.translation(), at)) {
+                continue;
+            }
             let top = Vec3::new(at.x, pool.level + 0.02, at.y);
             // Nothing below at all means this is under the land, not on the sea.
             let Some(bed) = space.cast_ray(top, Dir3::NEG_Y, 12.0, false, &filter) else { continue };
