@@ -35,7 +35,7 @@ pub struct Own {
     lines: f32,
 }
 
-const OWN: [Own; 8] = [
+const OWN: [Own; 14] = [
     Own { id: "june", much: [0.0, 0.0, 0.10, 0.0, 0.0, 0.0], eye: [[0.022, 0.011, 0.007], [0.060, 0.030, 0.015]], tone: Some([0.26941, 0.093, 0.04676]), lines: 0.10 },
     Own { id: "edda", much: [0.0, 0.0, 0.75, 0.0, 0.0, 0.0], eye: [[0.050, 0.046, 0.028], [0.130, 0.105, 0.055]], tone: Some([0.38448, 0.20358, 0.12733]), lines: 0.75 },
     Own { id: "mara", much: [0.55, 0.45, 0.35, 0.30, 0.0, 0.0], eye: [[0.055, 0.088, 0.085], [0.14, 0.135, 0.085]], tone: None, lines: 0.0 },
@@ -44,6 +44,12 @@ const OWN: [Own; 8] = [
     Own { id: "fisher2", much: [0.0, 0.0, 0.85, 0.0, 0.0, 0.0], eye: [[0.045, 0.085, 0.125], [0.11, 0.16, 0.19]], tone: Some([0.369, 0.18981, 0.13506]), lines: 0.85 },
     Own { id: "sailor2", much: [0.0, 0.0, 0.20, 0.0, 0.0, 0.0], eye: [[0.022, 0.011, 0.007], [0.055, 0.026, 0.013]], tone: Some([0.17799, 0.05971, 0.03671]), lines: 0.45 },
     Own { id: "sailor", much: [0.20, 0.05, 0.05, 0.10, 0.0, 0.0], eye: [[0.022, 0.011, 0.007], [0.055, 0.026, 0.013]], tone: None, lines: 0.0 },
+    Own { id: "ruth", much: [0.0, 0.0, 0.12, 0.0, 0.0, 0.0], eye: [[0.022, 0.011, 0.007], [0.055, 0.026, 0.013]], tone: Some([0.06093, 0.03431, 0.02821]), lines: 0.12 },
+    Own { id: "bram", much: [0.0, 0.0, 0.2, 0.0, 0.0, 0.0], eye: [[0.055, 0.088, 0.085], [0.14, 0.135, 0.085]], tone: Some([0.41047, 0.24095, 0.17729]), lines: 0.2 },
+    Own { id: "silas", much: [0.0, 0.0, 0.8, 0.0, 0.0, 0.0], eye: [[0.022, 0.011, 0.007], [0.055, 0.026, 0.013]], tone: Some([0.12194, 0.05416, 0.03917]), lines: 0.8 },
+    Own { id: "ines", much: [0.0, 0.0, 0.2, 0.0, 0.0, 0.0], eye: [[0.035, 0.022, 0.012], [0.085, 0.048, 0.022]], tone: Some([0.44679, 0.26114, 0.19926]), lines: 0.2 },
+    Own { id: "finn", much: [0.0, 0.0, 0.15, 0.0, 0.0, 0.0], eye: [[0.045, 0.085, 0.125], [0.11, 0.16, 0.19]], tone: Some([0.35973, 0.17978, 0.11354]), lines: 0.15 },
+    Own { id: "otis", much: [0.0, 0.0, 0.6, 0.0, 0.0, 0.0], eye: [[0.05, 0.046, 0.028], [0.13, 0.105, 0.055]], tone: Some([0.36879, 0.18649, 0.11931]), lines: 0.6 },
 ];
 
 fn own(head: &str) -> &'static Own {
@@ -353,12 +359,16 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     let mole = tone * Vec3::new(0.30, 0.20, 0.17);
     // Under white hair the scalp is as light as the skin: in the dark it would edge the hairline in gray.
     let fair = smooth(0.12, 0.45, wish.hair.element_sum() / 3.0);
+    let dark = smooth(0.18, 0.08, tone.element_sum() / 3.0);
     // Between the hairs of a brow the skin is seen: gray ones would else be blue on it.
     let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30 + 0.28 * smooth(0.10, 0.35, wish.hair.element_sum() / 3.0)), (wish.hair * 0.90).lerp(tone * 0.5, 0.20));
     // Under hair in locks of its own nothing of the skin is left, or it shines red between them; and light makes skin redder yet.
     let covered = wish.scalp < 1.0;
-    let root = if covered { (wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.20) * 0.90 * wish.scalp).lerp(tone * 0.55, 0.30 * fair) } else { root };
+    let root = if covered { (wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.20) * 0.90 * wish.scalp).lerp(tone * 0.55, (0.30 + 0.45 * dark) * fair) } else { root };
     let edge = (covered && !wish.shaved).then(|| hairline(from));
+    let shaved = wish.shaved.then(|| hairline(from));
+    // Hairs lighter than the skin they stand in do not shade it: between them it is seen, and each is seen on it.
+    let pale_hair = smooth(0.02, 0.25, (wish.hair.element_sum() - tone.element_sum()) / 3.0);
     // How much of the scalp is seen dark at a place: nowhere does it end sharply.
     let ground = |i: usize| edge.as_ref().map_or(0.0, |edge| smooth(0.40, 0.97, Between::new(i, size, from.size).of(edge)[0]));
     // Hair that has just been cut shows its skin between.
@@ -394,7 +404,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
                 let hairs = Vec3::new(to(real.stubble[k] as f32), to(real.stubble[k + 1] as f32), to(real.stubble[k + 2] as f32));
                 // Its lips have their color already.
                 a[3] *= 0.25 + 0.50 * pale;
-                tone * Vec3::ONE.lerp(Vec3::new(1.05, 0.92, 0.90), pale) * own.max(Vec3::splat(0.01)).powf(strong) * Vec3::ONE.lerp(hairs, stubble)
+                tone * Vec3::ONE.lerp(Vec3::new(1.05, 0.92, 0.90), pale) * own.max(Vec3::splat(0.01)).powf(strong) * Vec3::ONE.lerp(hairs, stubble * (1.0 - pale_hair))
             }
         };
         q = q.lerp(flush, b[0] * red * 0.5);
@@ -403,13 +413,13 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         q *= Vec3::ONE - Vec3::new(0.36, 0.50, 0.60) * (b[3] * freckles);
         q = q.lerp(lips * (d[3] * 2.0), a[3]);
         q *= Vec3::ONE - Vec3::new(0.24, 0.32, 0.32) * (c[3] * lines);
-        q = q.lerp(shadow, c[2] * stubble * 0.95);
+        q = q.lerp(shadow, c[2] * stubble * 0.95 * (1.0 - 0.90 * if real.is_some() { pale_hair } else { 0.0 }));
         let under = ground(i);
         // Shaved: the skin with a haze of short hairs, that ends nowhere sharply.
         let haze = q * 0.55 + wish.hair * 0.25;
-        q = q.lerp(if wish.shaved { haze } else { root }, if wish.shaved { c[1] * c[1] * 0.75 } else if covered { under } else { c[1] * 0.92 });
+        q = q.lerp(if wish.shaved { haze } else { root }, if let Some(soft) = &shaved { smooth(0.25, 1.0, Between::new(i, size, from.size).of(soft)[0]) * 0.45 } else if covered { under } else { c[1] * 0.92 });
         // On a head made anew the hairs themselves come after, over this.
-        q = q.lerp(brow, c[0] * if real.is_some() { 0.70 } else { 1.0 });
+        q = q.lerp(brow, c[0] * if real.is_some() { 0.70 - 0.45 * pale_hair * dark } else { 1.0 });
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);
         let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
@@ -419,6 +429,10 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     });
     if real.is_some() {
         brow_hairs(&mut out, size, c, from.size, (brow * 0.75).to_array().map(|v| byte(Color::linear_rgb(v, 0.0, 0.0).to_srgba().red) as f32));
+    }
+    if real.is_some() && stubble * pale_hair > 0.02 {
+        let hair = (wish.hair * 0.80).to_array().map(|v| byte(Color::linear_rgb(v, 0.0, 0.0).to_srgba().red) as f32);
+        pale_stubble(&mut out, size, c, from.size, stubble * pale_hair, hair);
     }
     if let Some(edge) = &edge {
         let hair = (wish.hair * 0.80).lerp(tone * 0.9, 0.25 * fair);
@@ -582,6 +596,29 @@ fn fine_hairs(out: &mut [u8], size: UVec2, edge: &[[u8; 4]], small: UVec2, hair:
         let dots = w as f32 * 0.0018 * (1.2 + 3.6 * long * long + 2.0 * here);
         let much = (0.45 + 0.50 * strong) * (0.55 + 0.45 * smooth(0.05, 0.5, here));
         one_hair(out, size, root, way * dots, much, hair);
+    }
+}
+
+/// White stubble on a skin darker than itself: short hairs, each for itself, that lie downward and a little to the side.
+fn pale_stubble(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, much: f32, hair: [f32; 3]) {
+    let (w, h) = (size.x as f32, size.y as f32);
+    let mut seed = 0x6C07_8965_u32;
+    let mut any = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as f32 / u32::MAX as f32
+    };
+    for _ in 0..(size.x * size.y / 22) {
+        let (root, dice, turn, long, strong) = (Vec2::new(any() * w, any() * h), any(), any() - 0.5, any(), any());
+        let (x, y) = ((root.x / w * small.x as f32) as usize, (root.y / h * small.y as f32) as usize);
+        let here = mask[y.min(small.y as usize - 1) * small.x as usize + x.min(small.x as usize - 1)][2] as f32 / 255.0;
+        if dice > here * here * much.min(1.0) {
+            continue;
+        }
+        // A millimetre or two.
+        let way = Vec2::from_angle(turn * 1.1).rotate(Vec2::Y) * w * 0.0018 * (0.7 + 0.9 * long);
+        one_hair(out, size, root, way, 0.25 + 0.40 * strong, hair);
     }
 }
 

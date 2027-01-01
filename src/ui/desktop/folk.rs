@@ -15,7 +15,7 @@ use super::someone::{BEARDS, CUTS, HAIRS, HEADS, SKINS, Someone, Style, TOPS, To
 /// On a card stands the older name, so that a game without them reads it too. Switch `real_skins`.
 pub const ANEW: [(&str, &str); 3] = [("mara", "mara2"), ("sailor", "sailor2"), ("fisher", "fisher2")];
 /// Who came later: there is no older one of them, and hair, hats and body they have from the second named here.
-pub const LATER: [(&str, &str); 2] = [("june", "mara"), ("edda", "mara")];
+pub const LATER: [(&str, &str); 8] = [("june", "mara"), ("edda", "mara"), ("ruth", "mara"), ("bram", "sailor"), ("silas", "sailor"), ("ines", "mara"), ("finn", "sailor"), ("otis", "fisher")];
 /// Whether the switch is on: `real`.
 pub static REAL_SKINS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
