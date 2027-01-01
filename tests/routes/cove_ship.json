@@ -30,7 +30,7 @@
      "shot": "climbing"
     },
     {
-     "seconds": 2.4,
+     "seconds": 3.2,
      "on": "Ground",
      "shot": "seated"
     },
@@ -175,7 +175,7 @@
      "on": "Walk"
     },
     {
-     "seconds": 4.2,
+     "seconds": 5,
      "board": true,
      "on": "Ground"
     },
@@ -249,12 +249,12 @@
      "on": "Walk"
     },
     {
-     "seconds": 4.2,
+     "seconds": 5,
      "board": true,
      "on": "Ground"
     },
     {
-     "seconds": 4.0,
+     "seconds": 4.8,
      "board": true,
      "on": "Walk",
      "shot": "out-again"
@@ -285,7 +285,7 @@
      "on": "Walk"
     },
     {
-     "seconds": 4.2,
+     "seconds": 5,
      "board": true,
      "on": "Ground"
     },
@@ -360,7 +360,7 @@
      "on": "Walk"
     },
     {
-     "seconds": 4.2,
+     "seconds": 5,
      "board": true,
      "on": "Ground"
     },
@@ -378,7 +378,7 @@
      "shot": "landed"
     },
     {
-     "seconds": 4,
+     "seconds": 4.8,
      "board": true,
      "on": "Walk",
      "shot": "home-on-foot"

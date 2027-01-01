@@ -30,7 +30,7 @@
      "shot": "climbing"
     },
     {
-     "seconds": 2.4,
+     "seconds": 3.2,
      "on": "Ground",
      "shot": "seated"
     },
@@ -93,13 +93,12 @@
     {
      "seconds": 4.0,
      "ahead": 1,
-     "hurry": true,
      "look": [
       90,
       0
      ],
      "on": "Air",
-     "shot": "at-full-speed"
+     "shot": "pushed-in"
     },
     {
      "seconds": 4.0,
@@ -111,6 +110,24 @@
      "on": "Air",
      "pace": 2,
      "shot": "free-again"
+    },
+    {
+     "seconds": 4.0,
+     "ahead": 1,
+     "hurry": true,
+     "look": [
+      90,
+      0
+     ],
+     "shot": "at-full-speed"
+    },
+    {
+     "seconds": 4.0,
+     "look": [
+      90,
+      0
+     ],
+     "shot": "after-it"
     }
    ]
   }
