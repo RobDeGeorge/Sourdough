@@ -169,6 +169,12 @@ pub fn folder() -> Option<PathBuf> {
     base.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config"))).map(|p| p.join("mindtide"))
 }
 
+/// Where what was made once lies, to be made again whenever it is gone: beside the graphics driver's own such things.
+pub fn cache_folder() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    base.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache"))).map(|p| p.join("mindtide"))
+}
+
 /// Something that can only be there from the start on, and costs too much to be there always: asked for in one game, there in the next
 /// one, and only in that. A file with its name in the player's folder.
 pub struct NextStart(pub &'static str);
@@ -225,7 +231,12 @@ impl Plugin for KeepPlugin {
             // `person-done`: the same with somebody already made, for a picture of their card.
             let made = super::opened().0 == "person-done";
             let someone = if made { Someone { made, name: "Wren".into(), head: "sailor".into(), skin: 4, hair: 0, cut: "curls".into(), beard: "full".into(), top: "shirt".into() } } else { default() };
-            app.insert_resource(Kept { dot: playing, compass: playing, fps: playing && std::env::var_os("MINDTIDE_NO_RATE").is_none(), chart: playing, someone, full_screen: full, ..default() });
+            let mut kept = Kept { dot: playing, compass: playing, fps: playing && std::env::var_os("MINDTIDE_NO_RATE").is_none(), chart: playing, someone, full_screen: full, ..default() };
+            // Whoever takes the pictures can say who stands there, in the words of `people.json`.
+            if let Ok(text) = std::env::var("MINDTIDE_PERSON") {
+                kept.meet(&text);
+            }
+            app.insert_resource(kept);
             return;
         }
         let mut kept = folder().and_then(|f| std::fs::read_to_string(f.join("settings.json")).ok()).map(|text| Kept::read(&text)).unwrap_or_default();
