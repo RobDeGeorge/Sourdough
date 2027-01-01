@@ -1,0 +1,137 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "june-beanie-back",
+   "open": "person:Clothes:near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "beanie"
+     },
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "june-beanie-side",
+   "open": "person:Clothes:near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "beanie"
+     },
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "june-cap-back",
+   "open": "person:Clothes:near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "flat_cap"
+     },
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "mara-beanie-back",
+   "open": "person:Clothes:near:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "beanie"
+     },
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker"
+ }
+}
