@@ -336,6 +336,9 @@ const HOOKS: f32 = 0.45;
 const ENDS: f32 = 0.9;
 /// To the side with a jump off it, in metres a second.
 const ASIDE: f32 = 4.0;
+/// A cable hangs from a gate so far beyond its end; and so far to the side one is clear of its posts, body and all.
+const GATE: f32 = 0.5;
+const CLEARS: f32 = 1.9;
 /// So long after the hands got hold of it Space does nothing, in seconds.
 const GETS_HOLD: f32 = 0.25;
 /// Round a rope, radians a second.
@@ -411,6 +414,11 @@ impl Moves {
     /// Whether one hangs by the hands.
     pub fn hanging(&self) -> bool {
         matches!(self.doing, Doing::Hangs { .. })
+    }
+
+    #[cfg(test)]
+    pub fn on_a_cable() -> Self {
+        Self { doing: Doing::Glides { on: Cable([Vec3::new(-9.0, 2.0, 1.0), Vec3::new(9.0, 2.0, 1.0)]), fast: 8.0, long: 1.0 }, ..default() }
     }
 
     #[cfg(test)]
@@ -814,7 +822,9 @@ impl Moves {
             // Off to the side one wants to go, or else to the right: straight up the cable would go through the body.
             let right = along.with_y(0.0).normalize_or_zero().cross(Vec3::Y) * way;
             let side = if ask.way.dot(right) < -0.05 { -right } else { right };
-            m.vel = if ask.jump { goes.with_y(r.wall_up + goes.y.max(0.0)) + side * ASIDE } else { goes };
+            // Too late to get past the gate's posts: then it is as at the end, on between them with all the speed, and no hop up into the beam.
+            let past = ASIDE * (left + GATE) > CLEARS * goes.with_y(0.0).length();
+            m.vel = if ask.jump && past { goes.with_y(r.wall_up + goes.y.max(0.0)) + side * ASIDE } else { goes };
             return false;
         }
         // The body swings in under the hands while it goes along.
@@ -2060,6 +2070,13 @@ mod tests {
         // A second Space right after the grab is part of the jump at it.
         let twice = zips(0.0, 1.6, 0.0, |_, i| (i == at(0.25) || i == at(0.45), false));
         assert!(twice[at(0.5)..].iter().all(|(_, s)| s.gliding().is_some()));
+        // Space shortly before the end: on between the posts of the gate there, or clear of them, and never into one.
+        for from in [7.0, 8.5, 9.5, 10.0, 10.5, 11.0, 11.5, 12.0, 12.5] {
+            let path = zips(0.0, 3.6, 0.0, move |m, i| (i == at(0.25) || m.pos.x > from, false));
+            let (there, _) = path.iter().find(|(m, _)| m.pos.x > 14.0 + GATE).unwrap();
+            assert!(level(there) > RUN - 0.3 && !(0.9..1.8).contains(&there.pos.z.abs()), "off it at {from}: {there:?}");
+            assert!(from > 8.0 || there.pos.z.abs() > 1.8, "no jump to the side at {from}");
+        }
         // Ctrl lets go.
         let drops = zips(0.0, 1.6, 0.0, |_, i| (i == at(0.25), i == at(1.0)));
         assert!(drops[at(1.0)..].iter().all(|(_, s)| s.gliding().is_none()) && drops.last().unwrap().0.vel.y <= 0.0);

@@ -536,8 +536,8 @@ pub(super) fn reach_out(
 ) {
     let look = camera.forward();
     let (me, mode, motion, moves) = *player;
-    // On a ladder or a rope one hand has to hold on: nothing is taken that needs both, or one would fall.
-    let climbs = moves.is_some_and(|m| m.climbing().is_some());
+    // On a ladder, a rope or a cable one hand has to hold on: nothing is taken that needs both, or one would fall.
+    let climbs = moves.is_some_and(|m| m.climbing().is_some() || m.gliding().is_some());
     let takes = |thing: &Loose, grasp: Option<&Grasp>| !climbs || !thing.fills_both_arms(grasp.copied().unwrap_or_default());
     let by_hand = switches.on("hands_things") && *mode == MoveMode::Walk;
     let deep = |middle: Vec3| if by_hand && motion.ground.is_some() && switches.on("stoops") { bends(middle.y - motion.feet().y) } else { 0.0 };
@@ -1033,8 +1033,8 @@ mod tests {
         assert!(up.y < 0.5);
     }
 
-    /// Looks at a crate on the ground and grabs it once; what is in the hands a second later, and whether one still climbs.
-    fn grabs(climbs_after: Option<usize>, by_hand: bool) -> (bool, bool) {
+    /// Looks at a crate on the ground and grabs it once; what is in the hands a second later, and whether one still holds on.
+    fn grabs(climbs_after: Option<(usize, Moves)>, by_hand: bool) -> (bool, bool) {
         let (mut app, _) = shaken(0.0);
         let eye = Transform::from_xyz(0.0, 1.5, 1.0).looking_at(Vec3::new(0.0, 0.1, 0.0), Vec3::Y);
         app.init_resource::<Way>().init_resource::<Uses>().init_resource::<PlayerIntent>().add_message::<ToUi>();
@@ -1042,22 +1042,23 @@ mod tests {
         app.world_mut().spawn((PlayerCamera::default(), eye));
         let me = app.world_mut().spawn((MoveMode::Walk, Motion::standing_at(Vec3::new(0.0, 0.0, 1.0)), Moves::default())).id();
         for i in 0..64 {
-            if climbs_after == Some(i) {
-                *app.world_mut().get_mut::<Moves>(me).unwrap() = Moves::on_a_ladder();
+            if let Some((_, on)) = climbs_after.filter(|(from, _)| *from == i) {
+                *app.world_mut().get_mut::<Moves>(me).unwrap() = on;
             }
             app.world_mut().resource_mut::<PlayerIntent>().grab = i == 10;
             app.update();
         }
-        (app.world().resource::<Hands>().0.is_some(), app.world().get::<Moves>(me).unwrap().climbing().is_some())
+        (app.world().resource::<Hands>().0.is_some(), app.world().get::<Moves>(me).is_some_and(|m| m.climbing().is_some() || m.gliding().is_some()))
     }
 
     #[test]
     fn nobody_on_a_ladder_takes_what_needs_both_arms() {
         for by_hand in [true, false] {
             assert_eq!(grabs(None, by_hand), (true, false), "on the ground one has it");
-            assert_eq!(grabs(Some(0), by_hand), (false, true), "on a ladder not");
+            assert_eq!(grabs(Some((0, Moves::on_a_ladder())), by_hand), (false, true), "on a ladder not");
+            assert_eq!(grabs(Some((0, Moves::on_a_cable())), by_hand), (false, true), "nor on a cable");
         }
-        assert_eq!(grabs(Some(14), true), (false, true), "nor if one gets on it while the hands are on their way");
+        assert_eq!(grabs(Some((14, Moves::on_a_ladder())), true), (false, true), "nor if one gets on it while the hands are on their way");
     }
 
     #[test]
