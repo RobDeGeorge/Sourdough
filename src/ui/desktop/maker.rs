@@ -27,9 +27,6 @@ use crate::switches::Switches;
 #[path = "hand.rs"]
 pub mod hand;
 
-/// Both windows, side by side in `menu::tiles::NEEDS`.
-const HIGH: f32 = 664.0;
-const WIDE: f32 = 726.0;
 /// Somebody's picture on the page: as `figure::LARGE`, smaller.
 const PICTURE: Vec2 = Vec2::new(400.0, 400.0 * LARGE.y as f32 / LARGE.x as f32);
 /// Radians somebody turns for a point the mouse is drawn.
@@ -485,7 +482,9 @@ fn setup(mut commands: Commands, figure: &Figure) {
             Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: px(14), ..default() },
         ))
         .id();
-    let left = window(&mut commands, whole, "you", false, Node { height: px(HIGH), ..default() });
+    // Both windows side by side in the frame of all pages.
+    let sheet = super::look::frame(&mut commands, whole);
+    let left = window(&mut commands, sheet, "you", false, Node { height: percent(100), ..default() });
     commands.spawn((ChildOf(left), Hold, ImageNode::new(figure.picture.clone()), Node { width: px(PICTURE.x), height: px(PICTURE.y), flex_shrink: 0.0, ..default() }));
     commands.spawn((ChildOf(left), Coming, words("Getting ready ...", 14.0, muted()), Node { position_type: PositionType::Absolute, top: px(PICTURE.y / 2.0), left: px(0), right: px(0), justify_self: JustifySelf::Center, ..default() }, TextLayout::justify(Justify::Center)));
     let under = commands.spawn((ChildOf(left), Node { margin: UiRect::top(px(8)), column_gap: px(6), align_items: AlignItems::Center, ..default() })).id();
@@ -497,8 +496,8 @@ fn setup(mut commands: Commands, figure: &Figure) {
         button(&mut commands, under, press, says, false, 26.0);
     }
 
-    let right = window(&mut commands, whole, "who are you?", true, Node { width: px(WIDE), height: px(HIGH), ..default() });
-    let top = commands.spawn((ChildOf(right), Node { align_items: AlignItems::Center, column_gap: px(12), margin: UiRect::bottom(px(14)), flex_shrink: 0.0, ..default() })).id();
+    let right = window(&mut commands, sheet, "who are you?", true, Node { flex_grow: 1.0, flex_basis: px(0), height: percent(100), ..default() });
+    let top = commands.spawn((ChildOf(right), Node { align_items: AlignItems::Center, column_gap: px(12), margin: UiRect::bottom(px(8)), flex_shrink: 0.0, ..default() })).id();
     commands.spawn((ChildOf(top), Node { width: px(104), flex_shrink: 0.0, ..default() }, children![words("Name", 15.0, gold())]));
     let field = commands
         .spawn((ChildOf(top), BorderColor::from(gold()), BackgroundColor(glass()), Node { width: px(240), border: UiRect::all(px(1.5)), padding: UiRect::axes(px(12), px(4)), align_items: AlignItems::Center, ..default() }))
@@ -510,7 +509,7 @@ fn setup(mut commands: Commands, figure: &Figure) {
         button(&mut commands, groups, Press::Group(i), group_name(i), false, 28.0);
     }
     commands.spawn((ChildOf(middle), Pane, Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, ..default() }));
-    commands.spawn((ChildOf(right), words("Arrows: choose and change   Tab: next group   Ctrl+Z: undo   Esc: leave as it was", 12.0, muted()), Node { margin: UiRect::vertical(px(8)), ..default() }));
+    commands.spawn((ChildOf(right), words("Arrows: choose and change   Tab: next group   Ctrl+Z: undo   Esc: leave as it was", 12.0, muted()), Node { margin: UiRect::vertical(px(4)), ..default() }));
     let feet = commands.spawn((ChildOf(right), Node { column_gap: px(8), flex_shrink: 0.0, ..default() })).id();
     for (what, says) in FOOT {
         if what == Do::Done {
