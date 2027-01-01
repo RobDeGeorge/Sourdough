@@ -38,7 +38,9 @@ const FAR_OFF: (f32, f32) = (0.10, 0.34);
 /// Half of what lay between two poses is gone after so many seconds.
 const HALF: f32 = 0.075;
 /// A foot that is down is let go when it is further than that from where the take has it.
-const LETS_GO: f32 = 0.24;
+const LETS_GO: f32 = 0.33;
+/// Lower and slower than this a ball of a foot bears him, whatever the file says: at a run that is twice as long.
+const BEARS: (f32, f32) = (0.055, 1.6);
 
 #[derive(Deserialize)]
 struct Header {
@@ -142,6 +144,13 @@ impl Takes {
             }
         }
         let balls: Vec<[Vec3; 2]> = rows.iter().map(|r| [0, 1].map(|leg| ball(r, rest, leg))).collect();
+        for i in 0..rows.len() {
+            let (a, b) = (i.saturating_sub(1).max(rows[i].take.0 as usize), (i + 1).min(rows[i].take.1 as usize - 1));
+            for leg in 0..2 {
+                let whole = |k: usize| Vec3::new(rows[k].at.x, 0.0, rows[k].at.y) + facing(rows[k].yaw) * balls[k][leg];
+                rows[i].down[leg] |= balls[i][leg].y < BEARS.0 && whole(a).distance(whole(b)) * FPS < BEARS.1 * (b - a) as f32;
+            }
+        }
         let mut takes = Self { rows, balls, wants: Vec::new(), mean: [0.0; WANTS], by: [1.0; WANTS], jumps };
         takes.wants = (0..takes.rows.len()).map(|i| takes.shows(i)).collect();
         let open: Vec<usize> = (0..takes.rows.len()).filter(|i| takes.rows[*i].open).collect();
@@ -258,9 +267,9 @@ struct Standing {
     /// How far it is from where the take has it, and how fast that changes.
     off: (Vec3, Vec3),
     ground: f32,
-    /// Where it was drawn last, and how fast it went.
+    lifts: f32,
+    /// Where it was drawn last.
     was: Vec3,
-    fast: Vec3,
 }
 
 /// A body that lives by the takes.
@@ -551,12 +560,16 @@ impl Lives {
             match foot.held {
                 Some(held) if down && held.distance(there.with_y(held.y)) < LETS_GO => foot.off = ((held - there).with_y(foot.off.0.y), Vec3::ZERO),
                 Some(_) => foot.held = None,
-                None if down && foot.off.0.with_y(0.0).length() < LETS_GO * 0.8 => foot.held = Some(there + foot.off.0),
+                None if down && foot.off.0.with_y(0.0).length() < LETS_GO * 0.9 => foot.held = Some((there + foot.off.0).with_y(there.y)),
                 None => {}
             }
-            let at = there + foot.off.0;
-            foot.fast = (at - foot.was) / dt.max(1e-3);
-            foot.was = at;
+            // On its way to where it should stand it is lifted: a step, and no sliding.
+            let steps = if foot.held.is_none() && m.ground { (foot.off.0.with_y(0.0).length() * 0.5).min(0.10) } else { 0.0 };
+            foot.lifts += (steps - foot.lifts) * (1.0 - (-25.0 * dt).exp());
+            let mut at = there + foot.off.0;
+            at.y = at.y.max(self.base + foot.ground + rest[toe].y * 0.8);
+            let at = at + Vec3::Y * foot.lifts;
+            foot.was = at - Vec3::Y * foot.lifts;
             // On a slope the sole lies on it.
             if down {
                 let up = Vec3::Y.lerp(under.1, 0.8).normalize_or(Vec3::Y);
