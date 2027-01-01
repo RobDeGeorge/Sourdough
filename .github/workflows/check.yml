@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends $NEEDS
-      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST && df -h / && nproc && free -g
+      - run: for i in 1 2 3 4; do rustup toolchain install $RUST --profile minimal && break; sleep 20; done; rustup default $RUST && df -h / && nproc && free -g
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends $NEEDS
-      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - run: for i in 1 2 3 4; do rustup toolchain install $RUST --profile minimal && break; sleep 20; done; rustup default $RUST
       # Kept for pack.yml, so it is built the same way.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -62,7 +62,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends $NEEDS
-      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - run: for i in 1 2 3 4; do rustup toolchain install $RUST --profile minimal && break; sleep 20; done; rustup default $RUST
       - run: cd sound/rust && time cargo test
 
   kitchen-tests:

@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends $NEEDS
-      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - run: for i in 1 2 3 4; do rustup toolchain install $RUST --profile minimal && break; sleep 20; done; rustup default $RUST
       # What main has built already (check.yml); only main saves.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
