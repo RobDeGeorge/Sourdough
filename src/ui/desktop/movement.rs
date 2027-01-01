@@ -137,6 +137,15 @@ fn lines(world: &World) -> Vec<Tool> {
             |w, _| w.resource_mut::<Movement>().swap(),
         ),
         Tool::button("All Back to Usual", "Every number as it was built. As Before brings yours back.\n\nWhat you move here stays after you close the game, and is sent to whoever builds the world, so that it can be built in.", |w| w.resource_mut::<Movement>().take(&Set::new())),
+        Tool::moved(
+            "Tap Shift to Keep Running",
+            "On: one tap on Shift and you run on, with your hand free for Ctrl and Space, until you let go of the walking keys or tap it again. Holding Shift works as ever.\n\nOff: you run only while you hold it.",
+            |w| if w.resource::<Movement>().holds { "off" } else { "on" }.into(),
+            |w, _| {
+                let mut m = w.resource_mut::<Movement>();
+                m.holds = !m.holds;
+            },
+        ),
     ];
     for (part, name) in PARTS.iter().enumerate() {
         let of = move || LINES.iter().filter(move |l| l.part == part);
@@ -166,7 +175,7 @@ fn lines(world: &World) -> Vec<Tool> {
 /// In words both people and `scripts/talk tune` can read.
 fn told(m: &Movement, sets: &[(String, Set)]) -> String {
     let all: Vec<String> = m.moved.iter().map(|(name, to)| format!("{name}={} (usually {})", tidy(*to), tidy(m.as_built(name)))).collect();
-    format!("{TOLD} {}{}", called(m, sets), if all.is_empty() { String::new() } else { format!(": {}", all.join(", ")) })
+    format!("{TOLD} {}{}", called(m, sets), if all.is_empty() { String::new() } else { format!(": {}", all.join(", ")) }) + if m.holds { "; runs only while Shift is held" } else { "" }
 }
 
 /// How such a line in the talk begins: the game sends it by itself, nobody has said it.
@@ -222,7 +231,7 @@ fn remember(movement: Res<Movement>, time: Res<Time<Real>>, mut quits: MessageRe
     let Ok(text) = serde_json::to_string_pretty(&*movement) else { return };
     // What was just read need not be written.
     if kept.as_ref() != Some(&text)
-        && !(kept.is_none() && movement.moved.is_empty() && movement.before.is_empty() && movement.outside.is_empty())
+        && !(kept.is_none() && movement.moved.is_empty() && movement.before.is_empty() && movement.outside.is_empty() && !movement.holds)
         && let Some(path) = keep::folder().map(|f| f.join(FILE))
     {
         match keep::write(&path, &text) {
@@ -253,13 +262,13 @@ fn asked(settings: &Value) -> Set {
 fn tell(mut movement: ResMut<Movement>, switches: Res<Switches>, net: Res<Net>, here: Res<Here>, kept: Res<Kept>, time: Res<Time<Real>>, mut due: Local<Option<Duration>>) {
     const QUIET: Duration = Duration::from_secs(12);
     if movement.is_changed() {
-        *due = (movement.told != movement.moved).then(|| time.elapsed() + QUIET);
+        *due = (movement.told != movement.moved || movement.told_holds != movement.holds).then(|| time.elapsed() + QUIET);
     }
     if !due.is_some_and(|due| time.elapsed() >= due) || !here.known || !switches.on("movement_page") {
         return;
     }
     *due = None;
-    movement.told = movement.moved.clone();
+    (movement.told, movement.told_holds) = (movement.moved.clone(), movement.holds);
     // Nobody waits for an answer, and where no server is there is nobody to tell.
     net.post("/api/talk", here.say(&told(&movement, &sets()), kept.hour, None), |_| Heard::Movement);
 }
