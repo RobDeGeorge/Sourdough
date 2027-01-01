@@ -1,0 +1,49 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    24.3,
+    -1.62,
+    242.4
+   ],
+   "to": [
+    24.3,
+    242.4
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 7.6,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "swim to her side and climb aboard",
+   "from": [
+    24.3,
+    -1.62,
+    242.4
+   ],
+   "to": [
+    24.3,
+    249.5
+   ],
+   "expect": "blocked",
+   "look": [
+    24.3,
+    1.6,
+    249.5
+   ],
+   "climb": true,
+   "outside": [
+    3.2,
+    90,
+    2,
+    0.1
+   ]
+  }
+ ]
+}
