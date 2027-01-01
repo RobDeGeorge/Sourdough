@@ -29,6 +29,13 @@ def brim(edge, out, drop, n, thick):
     flat = edge - mid; flat[:, 1] = 0; way = flat / np.linalg.norm(flat, axis=1, keepdims=True); ks = np.linspace(0, 1, n); up = [edge + way * (out * k)[:, None] + np.stack([0 * th, drop(k) * np.ones(N), 0 * th], 1) for k in ks]
     return np.array(up + [p - (0, thick * min(1, 3 * (1 - k) + .3), 0) for p, k in zip(up[::-1], ks[::-1])])
 ROOM = .0045
+def outside(rows, room=.0032, soft=.0016):   # no point nearer to the skin than this, seen from the middle of the skull: where the crown is pinched, dented or grows narrower it lay up to 7 mm inside
+    near = FACES[(HEAD[FACES][:, :, 1] > EYES - .02).any(1)]; a, b, c = (HEAD[near[:, i]] - mid for i in range(3)); e1, e2 = b - a, c - a; q = np.cross(-a, e1); out = rows.copy()
+    for i in np.ndindex(rows.shape[:2]):
+        v = rows[i] - mid; r = np.linalg.norm(v); d = v / r; h = np.cross(d, e2); det = (e1 * h).sum(1); ok = abs(det) > 1e-14; inv = np.where(ok, 1 / np.where(ok, det, 1), 0)
+        u, w, t = (-a * h).sum(1) * inv, (q @ d) * inv, (e2 * q).sum(1) * inv; hit = ok & (u >= -1e-6) & (w >= -1e-6) & (u + w <= 1 + 1e-6) & (t > 0)
+        if hit.any(): least = t[hit].max() + room; out[i] = mid + d * (least + soft * np.logaddexp(0, (r - least) / soft))
+    return out
 def beanie():
     low = rim(.040, .004, -.030); rib = .0008 * abs(np.sin(th * 23)); us = np.r_[np.linspace(0, .9, 26), .95, .985, 1.]; cu = np.linspace(-.005, .285, 12)
     return [dome(low, us, lambda u: ROOM + rib + .007 * sm(.5, .95, u) * (1 - .5 * ahead) + .0008 * wob(th, u, 3)), dome(low, cu, lambda u: (lambda t: ROOM - .003 * (1 - sm(0, .15, t)) + .0052 * np.sin(t * np.pi) ** .45 + rib * 1.3)(np.clip((u + .005) / .29, 0, 1)))]
@@ -50,7 +57,7 @@ def crowned(tall, wide, front, back, straw):
     for k in (.92, .8, .6, .4, .2, .02):
         q = last.copy(); q[:, [0, 2]] = c + (last[:, [0, 2]] - c) * k; dent = 0 if straw else .020 * np.exp(-(q[:, 0] / .022) ** 2) * sm(1, .7, k) * (1 + .25 * np.clip(-(q[:, 2] - c[1]) / .08, -1, 1)); q[:, 1] = mix(last[:, 1].mean(), last[:, 1], k) + (.003 if straw else .007) * (1 - k ** 3) - dent; rows.append(q)
     out = wide * (1 + front * np.clip(ahead, 0, 1) + back * np.clip(-ahead, 0, 1)); lift = .012 if not straw else .002
-    return [np.array(rows), brim(e0, out, lambda k: lift * abs(side) ** 3 * k ** 2 - .010 * k ** 1.3 * np.clip(ahead, 0, 1) + .004 * k * np.clip(-ahead, 0, 1), 12, .0022)]
+    return [outside(np.array(rows)), brim(e0, out, lambda k: lift * abs(side) ** 3 * k ** 2 - .010 * k ** 1.3 * np.clip(ahead, 0, 1) + .004 * k * np.clip(-ahead, 0, 1), 12, .0022)]
 def souwester():
     low = rim(.040, .010, -.022); us = np.r_[np.linspace(0, .92, 22), .97, 1.]; seam = abs(np.sin(th * 3)); body = dome(low, us, lambda u: ROOM + .005 * np.sin(u * np.pi) - .0012 * np.exp(-(seam / .07) ** 2))
     e = dome(low, [0.], lambda u: ROOM + .0005)[0]; out = .036 + .012 * np.clip(ahead, 0, 1) + .050 * sm(.1, 1, -ahead); return [body, brim(e, out, lambda k: -k * out * mix(.42, .95, sm(0, 1, -ahead)), 14, .0022)]
