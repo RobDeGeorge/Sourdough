@@ -11,6 +11,31 @@ use serde_json::{Value, json};
 
 use super::someone::{BEARDS, CUTS, HAIRS, HEADS, SKINS, Someone, Style, TOPS, Tone, named};
 
+/// The heads made anew, with a skin like life: whose they are, and what their files and their shape in the kit are called.
+/// On a card stands the older name, so that a game without them reads it too. Switch `real_skins`.
+pub const ANEW: [(&str, &str); 3] = [("mara", "mara2"), ("sailor", "sailor2"), ("fisher", "fisher2")];
+/// Who came later: there is no older one of them, and hair, hats and body they have from the second named here.
+pub const LATER: [(&str, &str); 2] = [("june", "mara"), ("edda", "mara")];
+/// Whether the switch is on: `real`.
+pub static REAL_SKINS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The switch, for whoever is not handed it.
+pub fn real(switches: &crate::switches::Switches) {
+    REAL_SKINS.store(switches.on("real_skins"), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The head our short hair, beard and brows were made on (`blender/people/kit`). All others made anew wear them too, carried over.
+pub const GROWN_ON: &str = "mara2";
+
+pub fn anew(head: &str) -> bool {
+    ANEW.iter().any(|(_, new)| *new == head) || LATER.iter().any(|(new, _)| *new == head)
+}
+
+/// The older head a new one takes the place of: hair and hats were made for that one.
+pub fn before(head: &str) -> &str {
+    LATER.iter().find(|(new, _)| *new == head).map(|(_, like)| *like).or_else(|| ANEW.iter().find(|(_, new)| *new == head).map(|(id, _)| *id)).unwrap_or(head)
+}
+
 /// So many people are kept side by side.
 pub const MOST: usize = 8;
 
@@ -27,6 +52,9 @@ pub struct Person {
     pub name: String,
     /// `Head::id`: whose face the sliders begin from.
     pub from: String,
+    /// Another head that is mixed in, by its shape, and how much of it: 0 none, 1 all. Empty: nobody.
+    pub with: String,
+    pub mix: f32,
     /// Sliders that are not in the middle, -1 to 1, by their names in the kit.
     pub face: BTreeMap<String, f32>,
     pub body: BTreeMap<String, f32>,
@@ -54,11 +82,16 @@ const fn style(id: &'static str, says: &'static str) -> Style {
 }
 
 /// The cuts of this page: those of the page before it, and some that only this one has.
-pub const HAIR: [Style; 8] = [CUTS[0], CUTS[1], style("back", "Combed back"), CUTS[2], CUTS[3], style("loose", "Loose curls"), style("pony", "Ponytail"), CUTS[6]];
+pub const HAIR: [Style; 12] = [CUTS[0], CUTS[1], style("bob", "Chin length"), style("back", "Combed back"), CUTS[2], CUTS[3], style("loose", "Loose curls"), style("pony", "Ponytail"), style("crop_a", "Crop A"), style("crop_b", "Crop B"), style("bob_a", "Chin A"), style("bob_b", "Chin B")];
 
-/// Long hair, bob and bun are not good enough yet (they lie on the branch work/jr-hair-parked): whoever has one wears a ponytail.
+/// Long hair and bun are not good enough yet (they lie on the branch work/jr-hair-parked): whoever has one wears a ponytail.
+/// A cap was a cut once; now it is the beanie among the hats, over short hair.
 fn offered(cut: &str) -> &str {
-    if matches!(cut, "long" | "bob" | "tied") { "pony" } else { cut }
+    match cut {
+        "long" | "tied" => "pony",
+        "cap" => "crop",
+        cut => cut,
+    }
 }
 pub const LEGS: [Style; 2] = [style("work_trousers", "Work pants"), style("oilskin_trousers", "Rain pants")];
 pub const FEET: [Style; 2] = [style("sea_boots", "Rubber boots"), style("laced_boots", "Laced boots")];
@@ -77,23 +110,29 @@ pub struct Group {
     pub sliders: &'static [(&'static str, &'static str)],
 }
 
-pub const FACE: [Group; 9] = [
-    Group { name: "Head", sliders: &[("age", "Age"), ("softness", "Softness"), ("head_long", "Height"), ("head_wide", "Width"), ("head_deep", "Depth"), ("fullness", "Fullness"), ("roundness", "Roundness"), ("forehead_high", "Forehead height"), ("forehead_slope", "Forehead slope"), ("temples", "Temples")] },
-    Group { name: "Brow", sliders: &[("brow_height", "Height"), ("brow_ridge", "Ridge"), ("brow_tilt", "Tilt")] },
-    Group { name: "Eyes", sliders: &[("eyes_size", "Size"), ("eyes_apart", "Distance"), ("eyes_height", "Height"), ("eyes_tilt", "Tilt"), ("eyes_open", "Openness"), ("eye_fold", "Fold"), ("eye_corner", "Inner corner"), ("eye_bags", "Bags")] },
-    Group { name: "Nose", sliders: &[("nose_long", "Length"), ("nose_wide", "Width"), ("nose_big", "Size"), ("nose_bridge", "Bridge"), ("nose_hump", "Hump"), ("nose_tip", "Tip"), ("nose_tip_wide", "Tip width"), ("nostrils", "Nostrils")] },
-    Group { name: "Cheeks", sliders: &[("cheekbones", "Cheekbones"), ("cheeks_full", "Fullness"), ("cheeks_hollow", "Hollows")] },
-    Group { name: "Mouth", sliders: &[("mouth_wide", "Width"), ("mouth_height", "Height"), ("lip_upper", "Upper lip"), ("lip_lower", "Lower lip"), ("mouth_corners", "Corners"), ("lip_bow", "Lip bow"), ("mouth_lines", "Lines")] },
-    Group { name: "Jaw", sliders: &[("jaw_wide", "Width"), ("jaw_drop", "Depth"), ("chin_long", "Chin length"), ("chin_forward", "Chin forward"), ("chin_cleft", "Chin cleft"), ("double_chin", "Double chin")] },
-    Group { name: "Ears", sliders: &[("ears_size", "Size"), ("ears_out", "Stick out"), ("ear_lobes", "Lobes"), ("ears_pointed", "Points")] },
-    Group { name: "Uneven", sliders: &[("uneven_brow", "Brow"), ("uneven_nose", "Nose"), ("uneven_mouth", "Mouth")] },
+pub const FACE: [Group; 5] = [
+    Group { name: "Face", sliders: &[("age", "Age"), ("softness", "Softness"), ("fullness", "Fullness"), ("roundness", "Roundness")] },
+    Group { name: "Head, ears", sliders: &[("head_long", "Height"), ("head_wide", "Width"), ("head_deep", "Depth"), ("forehead_high", "Forehead height"), ("forehead_slope", "Forehead slope"), ("ears_size", "Ear size"), ("ears_out", "Ears stick out"), ("ears_pointed", "Pointed ears")] },
+    Group { name: "Eyes", sliders: &[("brow_height", "Brow height"), ("brow_ridge", "Brow ridge"), ("brow_tilt", "Brow tilt"), ("eyes_size", "Eye size"), ("eyes_apart", "Eye distance"), ("eyes_height", "Eye height"), ("eyes_tilt", "Eye tilt"), ("eyes_open", "Eyes open")] },
+    Group { name: "Nose, mouth", sliders: &[("nose_long", "Nose length"), ("nose_wide", "Nose width"), ("nose_big", "Nose size"), ("nose_hump", "Nose hump"), ("nose_tip", "Nose tip"), ("mouth_wide", "Mouth width"), ("mouth_height", "Mouth height"), ("lip_upper", "Upper lip"), ("lip_lower", "Lower lip"), ("mouth_corners", "Mouth corners")] },
+    Group { name: "Cheeks, jaw", sliders: &[("cheekbones", "Cheekbones"), ("cheeks_full", "Full cheeks"), ("jaw_wide", "Jaw width"), ("chin_long", "Chin length"), ("chin_forward", "Chin forward")] },
 ];
+/// What moves too little to be seen from two metres is not on the page. Who has it already keeps it, and chance still uses it.
+pub const HIDDEN: [&str; 17] = ["cheeks_hollow", "chin_cleft", "double_chin", "ear_lobes", "eye_bags", "eye_corner", "eye_fold", "jaw_drop", "lip_bow", "mouth_lines", "nose_bridge", "nose_tip_wide", "nostrils", "temples", "uneven_brow", "uneven_mouth", "uneven_nose"];
+/// How much further a slider goes on the heads made anew than it was made, to its lower and its upper end: measured in pictures, each at its end is to be seen from two metres.
+pub const FURTHER: [(&str, f32, f32); 29] = [("fullness", 1.4, 1.4), ("head_deep", 1.5, 1.5), ("forehead_slope", 1.5, 1.5), ("ears_size", 1.4, 1.4), ("ears_out", 1.4, 1.4), ("ears_pointed", 1.0, 1.3), ("brow_height", 1.2, 1.2), ("brow_ridge", 1.7, 1.7), ("brow_tilt", 1.4, 1.4), ("eyes_size", 1.9, 1.35), ("eyes_apart", 2.0, 2.0), ("eyes_height", 1.6, 1.6), ("eyes_tilt", 1.0, 1.0), ("eyes_open", 1.8, 1.8), ("nose_long", 2.2, 2.2), ("nose_wide", 1.1, 2.0), ("nose_big", 1.8, 1.8), ("nose_hump", 2.4, 2.4), ("nose_tip", 2.2, 3.0), ("mouth_wide", 2.4, 2.4), ("mouth_height", 1.5, 1.5), ("lip_upper", 2.2, 2.2), ("lip_lower", 2.2, 1.5), ("mouth_corners", 2.0, 2.0), ("cheekbones", 2.2, 2.2), ("cheeks_full", 1.6, 1.6), ("jaw_wide", 3.0, 1.6), ("chin_long", 1.3, 1.3), ("chin_forward", 1.6, 1.6)];
 pub const BODY: Group = Group { name: "Body", sliders: &[("height", "Height"), ("build", "Build"), ("muscle", "Muscle"), ("figure", "Figure"), ("shoulders", "Shoulders"), ("chest", "Chest"), ("belly", "Belly"), ("hips", "Hips"), ("neck_thick", "Neck")] };
 
 impl Garment {
     fn new(is: &str) -> Self {
         Self { is: is.into(), dye: None, worn: 0.5 }
     }
+}
+
+/// The head that is drawn for one of `HEADS`: the one made anew if there is one.
+pub fn drawn(head: &str) -> &str {
+    let real = REAL_SKINS.load(std::sync::atomic::Ordering::Relaxed);
+    ANEW.iter().find(|(id, _)| real && *id == head).map_or(head, |(_, new)| new)
 }
 
 impl Default for Person {
@@ -110,6 +149,8 @@ impl Person {
         Self {
             name: who.name,
             from: who.head,
+            with: String::new(),
+            mix: 0.0,
             face: BTreeMap::new(),
             body: BTreeMap::new(),
             skin: SKINS[who.skin],
@@ -122,13 +163,22 @@ impl Person {
             legs: Garment::new(LEGS[0].id),
             feet: Garment::new(feet),
             hands: Garment::new(HANDS[0].id),
-            hat: Garment::new(HATS[0].id),
+            hat: Garment::new(if who.cut == "cap" { "beanie" } else { HATS[0].id }),
         }
+    }
+
+    /// Which head is drawn: the one made anew if there is one.
+    pub fn head(&self) -> &str {
+        drawn(&self.from)
     }
 
     /// How much of `SKIN[which]` shows, 0 to 1.
     pub fn skin_part(&self, which: usize) -> f32 {
-        self.skin_is.get(SKIN[which].0).copied().unwrap_or_else(|| super::skin::as_modelled(&self.from, which))
+        let own = || {
+            let (of, mix) = (super::skin::as_modelled(self.head(), which), self.mix.clamp(0.0, 1.0));
+            if self.with.is_empty() { of } else { of + (super::skin::as_modelled(drawn(&self.with), which) - of) * mix }
+        };
+        self.skin_is.get(SKIN[which].0).copied().unwrap_or_else(own)
     }
 
     /// The nearest the page before this one can show: for a game from before that reads the same settings.
@@ -137,7 +187,7 @@ impl Person {
             let far = |t: &Tone| (0..3).map(|k| (t[k] as i32 - to[k] as i32).pow(2)).sum::<i32>();
             (0..tones.len()).min_by_key(|i| far(&tones[*i])).unwrap_or(0)
         };
-        Someone { made: true, name: self.name.clone(), head: self.from.clone(), skin: near(&SKINS, self.skin), hair: near(&HAIRS, self.hair), cut: match self.cut.as_str() { "loose" => "curls", "back" => "swept", "pony" => "tied", cut => cut }.into(), beard: self.beard.clone(), top: self.top.is.clone() }.within()
+        Someone { made: true, name: self.name.clone(), head: self.from.clone(), skin: near(&SKINS, self.skin), hair: near(&HAIRS, self.hair), cut: match self.cut.as_str() { "loose" => "curls", "back" => "swept", "pony" => "tied", "bob" => "long", cut => cut }.into(), beard: self.beard.clone(), top: self.top.is.clone() }.within()
     }
 
     pub fn read(said: &Value) -> Self {
@@ -150,11 +200,16 @@ impl Person {
             as_modelled.wear(head);
             who = Self { name: who.name, ..Self::of(&as_modelled) };
         }
+        let other = word(&said["face"]["with"]).filter(|id| *id != who.from && HEADS.iter().any(|h| h.id == id));
+        if let (Some(other), Some(much)) = (other, said["face"]["mix"].as_f64()) {
+            (who.with, who.mix) = (other, (much as f32).clamp(0.0, 1.0));
+        }
         let sliders = |v: &Value| -> BTreeMap<String, f32> {
             let all = v.as_object().into_iter().flatten();
             all.filter_map(|(name, v)| Some((name.clone(), (v.as_f64()? as f32).clamp(-1.0, 1.0)))).filter(|(_, v)| *v != 0.0).take(200).collect()
         };
         (who.face, who.body) = (sliders(&said["face"]), sliders(&said["body"]));
+        who.face.remove("mix");
         who.skin = tone(&said["skin"]["tone"]).unwrap_or(who.skin);
         let parts = SKIN.iter().filter_map(|(name, _)| Some(((*name).to_owned(), (said["skin"][*name].as_f64()? as f32).clamp(0.0, 1.0))));
         who.skin_is = parts.collect();
@@ -170,6 +225,9 @@ impl Person {
                 }
             }
         }
+        if hair["cut"] == "cap" && who.hat.is == HATS[0].id {
+            who.hat = Garment::new("beanie");
+        }
         who
     }
 
@@ -177,6 +235,10 @@ impl Person {
         let sliders = |all: &BTreeMap<String, f32>| -> serde_json::Map<String, Value> { all.iter().filter(|(_, v)| **v != 0.0).map(|(n, v)| (n.clone(), json!((*v as f64 * 100.0).round() / 100.0))).collect() };
         let mut face = sliders(&self.face);
         face.insert("from".into(), json!(self.from));
+        if !self.with.is_empty() {
+            face.insert("with".into(), json!(self.with));
+            face.insert("mix".into(), json!((self.mix as f64 * 100.0).round() / 100.0));
+        }
         let wears: Vec<Value> = [&self.top, &self.legs, &self.feet, &self.hands, &self.hat]
             .iter()
             .map(|g| {
@@ -214,14 +276,14 @@ impl Person {
         let much = throw() * 0.5;
         let mut who = one.clone();
         who.name.clear();
-        let face: Vec<_> = FACE.iter().flat_map(|g| g.sliders).collect();
-        for (sliders, a, b, into, own) in [(face, &one.face, &other.face, &mut who.face, 0.5), (BODY.sliders.iter().collect(), &one.body, &other.body, &mut who.body, 0.7)] {
-            for (name, _) in sliders {
-                let at = |m: &BTreeMap<String, f32>| m.get(*name).copied().unwrap_or(0.0);
+        let face: Vec<&str> = FACE.iter().flat_map(|g| g.sliders).map(|s| s.0).chain(HIDDEN).collect();
+        for (sliders, a, b, into, own) in [(face, &one.face, &other.face, &mut who.face, 0.5), (BODY.sliders.iter().map(|s| s.0).collect(), &one.body, &other.body, &mut who.body, 0.7)] {
+            for name in sliders {
+                let at = |m: &BTreeMap<String, f32>| m.get(name).copied().unwrap_or(0.0);
                 // Three throws together lie near the middle.
-                let odd = name.starts_with("uneven") || name.starts_with("ears_p") || matches!(*name, "figure" | "age" | "double_chin" | "eye_bags" | "mouth_lines");
+                let odd = name.starts_with("uneven") || name.starts_with("ears_p") || matches!(name, "figure" | "age" | "double_chin" | "eye_bags" | "mouth_lines");
                 let v = at(a) * (1.0 - much) + at(b) * much + ((throw() + throw() + throw()) / 3.0 - 0.5) * own * if odd { 0.3 } else { 1.0 };
-                into.insert((*name).into(), (v.clamp(-1.0, 1.0) * 50.0).round() / 50.0);
+                into.insert(name.into(), (v.clamp(-1.0, 1.0) * 50.0).round() / 50.0);
             }
             into.retain(|_, v| *v != 0.0);
         }
@@ -231,9 +293,9 @@ impl Person {
         let sum = who.skin.iter().map(|c| *c as u32).sum::<u32>();
         // The last three are white, grey and red: nobody young has the first two.
         who.hair = if old { MANES[of(throw(), 2) + 10] } else { MANES[of(throw(), if sum > 480 || throw() > 0.95 { 10 } else { 3 })] };
-        let cuts: &[&str] = if man(one) { &["crop", "crop", "crop", "back", "curls", "loose", "shaved", "cap"] } else { &["pony", "pony", "pony", "back", "loose", "curls", "crop", "cap"] };
+        let cuts: &[&str] = if man(one) { &["crop", "crop", "crop", "back", "curls", "loose", "shaved", "swept"] } else { &["pony", "pony", "bob", "bob", "back", "loose", "curls", "crop", "swept"] };
         who.cut = cuts[of(throw(), cuts.len())].into();
-        who.beard = if man(one) { ["none", "stubble", "stubble", "short"][of(throw(), 4)] } else { "none" }.into();
+        who.beard = if man(one) { ["none", "stubble", "stubble", "short", "full"][of(throw(), 5)] } else { "none" }.into();
         // Red hair and freckles, dark skin and dark eyes go together more often than not.
         who.eyes = Some(EYES[of(throw(), if sum < 400 { 3 } else { EYES.len() })]);
         let two = |t: f32| (t * 50.0).round() / 50.0;
@@ -248,8 +310,7 @@ impl Person {
         who.legs.is = LEGS[usize::from(throw() > 0.75)].id.into();
         who.feet.is = FEET[usize::from(throw() > 0.5)].id.into();
         who.hands.is = HANDS[usize::from(throw() > 0.8)].id.into();
-        // The cap among the cuts is one already.
-        if throw() > 0.7 && who.cut != "cap" {
+        if throw() > 0.7 {
             who.hat = Garment::new(HATS[1 + of(throw(), HATS.len() - 1)].id);
             who.hat.dye = (throw() > 0.5).then(|| DYES[of(throw(), DYES.len())]);
         } else {
@@ -257,6 +318,11 @@ impl Person {
         }
         for g in [&mut who.top, &mut who.legs, &mut who.feet] {
             g.worn = (throw() * 12.0).round() / 20.0;
+        }
+        // Two in three have something of another face.
+        if throw() < 0.67 {
+            let others: Vec<_> = HEADS.iter().filter(|h| h.id != who.from).collect();
+            (who.with, who.mix) = (others[of(throw(), others.len())].id.into(), two(0.15 + 0.45 * throw()));
         }
         who
     }
@@ -329,7 +395,7 @@ mod tests {
     fn those_to_begin_from_are_as_they_are_written() {
         let all = looks();
         assert_eq!(all.len(), 10);
-        let sliders: Vec<&str> = FACE.iter().chain([&BODY]).flat_map(|g| g.sliders).map(|s| s.0).collect();
+        let sliders: Vec<&str> = FACE.iter().chain([&BODY]).flat_map(|g| g.sliders).map(|s| s.0).chain(HIDDEN).collect();
         for who in all {
             assert!(!who.name.is_empty() && who.body.contains_key("figure"));
             assert!(who.face.keys().chain(who.body.keys()).all(|k| sliders.contains(&k.as_str())), "{who:?}");
@@ -345,8 +411,13 @@ mod tests {
             old.made = true;
             let who = Person::of(&old);
             assert!(who.face.is_empty() && who.body.is_empty());
-            // But for long hair, which waits: a ponytail there, tied here.
-            old.cut = if old.cut == "long" { "tied".into() } else { old.cut };
+            // But for long hair, which waits: a ponytail there, tied here. And a cap is a beanie now, over short hair.
+            assert_eq!(who.hat.is == "beanie", old.cut == "cap");
+            old.cut = match old.cut.as_str() {
+                "long" => "tied".into(),
+                "cap" => "crop".into(),
+                cut => cut.into(),
+            };
             assert_eq!(who.someone(), old);
             assert_eq!(Person::read(&who.write()).someone(), old);
         }
@@ -360,11 +431,26 @@ mod tests {
     }
 
     #[test]
+    fn a_second_face_is_kept_and_a_wrong_one_is_not() {
+        let who = Person { with: "fisher".into(), mix: 0.35, ..Person { from: "mara".into(), ..Person::default() } };
+        let again = Person::read(&who.write());
+        assert_eq!((again.with.as_str(), again.mix, again.face.len()), ("fisher", 0.35, 0));
+        for (with, mix) in [(json!("mara"), json!(0.5)), (json!("nobody"), json!(0.5)), (json!("fisher"), json!("much"))] {
+            let who = Person::read(&json!({ "face": { "from": "mara", "with": with, "mix": mix } }));
+            assert_eq!((who.with.as_str(), who.mix, who.face.len()), ("", 0.0, 0));
+        }
+    }
+
+    #[test]
     fn hair_that_waits_is_worn_as_a_ponytail() {
-        for cut in ["long", "bob", "tied"] {
+        for cut in ["long", "tied"] {
             assert_eq!(Person::read(&json!({ "face": { "from": "sailor" }, "hair": { "cut": cut } })).cut, "pony");
         }
         assert_eq!(Person::default().cut, "pony");
+        let capped = Person::read(&json!({ "hair": { "cut": "cap" }, "wears": [{ "is": "no_hat" }] }));
+        assert_eq!((capped.cut.as_str(), capped.hat.is.as_str()), ("crop", "beanie"));
+        let before = Person::of(&Someone { cut: "cap".into(), ..Someone::default() });
+        assert_eq!((before.cut.as_str(), before.hat.is.as_str()), ("crop", "beanie"));
         for dice in 0..500 {
             assert!(HAIR.iter().any(|h| h.id == Person::anybody(dice).cut));
         }
