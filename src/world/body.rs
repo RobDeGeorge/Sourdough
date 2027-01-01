@@ -87,6 +87,13 @@ pub struct Piece {
     pub hand: Option<Hand>,
 }
 
+impl Piece {
+    /// Of a lighter shape: the closed hair that is there for its shadow only, for strands are drawn in its place.
+    pub fn only_shade(&self) -> bool {
+        self.head && !self.fine
+    }
+}
+
 /// Who one is, from head to foot, as they were shaped. Put there by the interface, whenever somebody else is chosen.
 #[derive(Resource)]
 pub struct Figure {
@@ -294,11 +301,13 @@ fn hang(
     let Some(bare) = bare else { return };
     for far in 1..begins.len() {
         for piece in bare.worn(&figure, far) {
-            let mesh = meshes.add(piece.mesh);
-            let paint = painted.add(dressed(made_of(piece.skin, &piece.paint), piece.paint, &area));
+            let mesh = meshes.add(piece.mesh.clone());
+            let paint = painted.add(dressed(made_of(piece.skin, &piece.paint), piece.paint.clone(), &area));
             let body = || (InArea, Flesh, Name::new("Body_Lighter"), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() }, NoAutoAabb, room(), NoFrustumCulling, Transform::default(), Visibility::Hidden);
-            commands.spawn((body(), RenderLayers::layer(OTHERS), NotShadowCaster, drawn(&begins, far)));
-            if far == 1 {
+            if !piece.only_shade() {
+                commands.spawn((body(), RenderLayers::layer(OTHERS), NotShadowCaster, drawn(&begins, far)));
+            }
+            if far == 1 && !piece.fine {
                 commands.spawn((body(), SHADOW_ONLY));
             }
         }
