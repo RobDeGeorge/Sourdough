@@ -311,6 +311,9 @@ struct Hanging {
 const AT_ONCE: usize = 6 << 20;
 /// So many heads of hair stay on the card, the one that is seen among them: who goes back to a style of before sees it at once.
 const HEADS_OF_HAIR: usize = 3;
+/// Megabytes free in the whole machine: from so many on other heads are read ahead, and under so many they are let go.
+const AMPLE: u64 = 2048;
+const SHORT: u64 = 1024;
 /// So many painted skins, some fourteen megabytes each.
 const COATS: usize = 4;
 
@@ -370,6 +373,8 @@ pub struct Bench {
     hanging: Option<Hanging>,
     /// How many of `ahead` have been fetched, and for which head and cut.
     ahead: (String, String, usize),
+    /// How many megabytes the whole machine has free, and when that was asked.
+    free: Option<(std::time::Instant, u64)>,
     /// What skin and eyes look like now: the skin, its relief, the eyes.
     coat: Option<(Wish, [Handle<Image>; 3])>,
     /// The last ones, that one among them: who takes a hat off again waits for no paint.
@@ -406,6 +411,19 @@ impl Bench {
     fn without_room(self, large: Option<bool>, now: f32) -> Self {
         let Self { kit, slots, layers, strands, shine, lately, styles, hung, ahead, coat, coats, .. } = self;
         Self { kit, slots, layers, strands, shine, lately, styles, hung, ahead, coat, coats, large, left: large.is_none().then_some(now), eyes: 1.604, high: 1.72, ..default() }
+    }
+
+    /// Whether there is room for heads nobody has asked for yet.
+    fn has_room(&self) -> bool {
+        self.free.is_some_and(|(_, free)| free >= AMPLE)
+    }
+
+    /// When the machine runs short, only the skin of the head that is seen stays: another is read when it is clicked.
+    fn make_room(&mut self, head: &str) {
+        if self.free.is_some_and(|(_, free)| free < SHORT) {
+            self.layers.retain(|h, _| h == head);
+            self.shine.retain(|h, _| h == head);
+        }
     }
 
     fn lost_hairs(&self) -> bool {
@@ -579,6 +597,12 @@ fn lately(heads: &mut Vec<String>, now: &str) {
     heads.drain(..heads.len().saturating_sub(3));
 }
 
+/// Megabytes the whole machine has free. None where it does not say.
+fn free() -> Option<u64> {
+    let said = std::fs::read_to_string("/proc/meminfo").ok()?;
+    Some(said.lines().find_map(|l| l.strip_prefix("MemAvailable:")?.split_whitespace().next()?.parse::<u64>().ok())? / 1024)
+}
+
 /// What somebody else would wear whom one click makes of this one: read while nobody waits for it. The other heads come last: they are the most.
 fn ahead(who: &Person, n: usize) -> Option<Person> {
     let mut who = who.clone();
@@ -634,6 +658,10 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, (meshes, styles): (Res<A
     if bench.lately.last() != Some(&who.from) {
         lately(&mut bench.lately, &who.from);
     }
+    if bench.free.is_none_or(|(asked, _)| asked.elapsed().as_secs_f32() > 1.0) {
+        bench.free = Some((std::time::Instant::now(), free().unwrap_or(u64::MAX)));
+        bench.make_room(&who.from);
+    }
     skin_of(bench, &who.from, &assets, &images);
     for name in ["strands", "streaks", "own-hairs", "own-curls", "own-locks", "own-strands"] {
         let busy = bench.strands.values().any(|(_, card)| matches!(card, Locks::Made(_)));
@@ -666,8 +694,7 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, (meshes, styles): (Res<A
     if (&bench.ahead.0, &bench.ahead.1) != (&who.from, &who.cut) {
         bench.ahead = (who.from.clone(), who.cut.clone(), 0);
     }
-    if idle && let Some(other) = ahead(who, bench.ahead.2) {
-        let other = dressed(&other, bench.lost_hairs());
+    if idle && let Some(other) = ahead(who, bench.ahead.2).map(|other| dressed(&other, bench.lost_hairs())).filter(|other| other.from == who.from || bench.has_room()) {
         all = pieces(&other);
         if skin_of(bench, &other.from, &assets, &images) && all.iter().all(|p| matches!(bench.slots.get(&key(p)), Some(Slot::Ready(..) | Slot::Lost))) {
             bench.ahead.2 += 1;
@@ -1208,6 +1235,24 @@ mod tests {
         colour(&piece, &red, &mut should, None, None, None, None);
         let should = should.base_color.to_linear().to_vec3();
         assert!(is.distance(should) < 1e-3 * should.length(), "{is} and not {should}");
+    }
+
+    #[test]
+    fn other_heads_are_read_only_while_there_is_room() {
+        let with = |free: u64| {
+            let mut bench = Bench { free: Some((std::time::Instant::now(), free)), ..default() };
+            for head in ["mara2", "ruth2", "bram2"] {
+                bench.layers.insert(head.into(), Coat::Lost);
+                bench.shine.insert(head.into(), default());
+            }
+            bench.make_room("ruth2");
+            (bench.has_room(), bench.layers.len(), bench.shine.len(), bench.layers.contains_key("ruth2"))
+        };
+        assert_eq!(with(9000), (true, 3, 3, true));
+        assert_eq!(with(1500), (false, 3, 3, true));
+        assert_eq!(with(900), (false, 1, 1, true));
+        assert!(!Bench::default().has_room(), "nobody has asked yet");
+        assert!(free().is_some_and(|mb| mb > 10 && mb < 10_000_000));
     }
 
     #[test]
