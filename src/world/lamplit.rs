@@ -11,6 +11,7 @@ use super::painted::Painted;
 use super::tiles::Land;
 use crate::world::layers::Layer;
 use crate::area::InArea;
+use crate::player::PlayerCamera;
 use crate::switches::Switches;
 
 /// Metres that a lamp's light is taken to reach further than it does: the shader is there before the light is.
@@ -44,13 +45,18 @@ fn in_sight(views: &[&Frustum], at: Vec3, range: f32) -> bool {
 fn choose(
     (land, switches, time): (Res<Land>, Res<Switches>, Res<Time<Real>>),
     mut painted: ResMut<Assets<Painted>>,
-    eyes: Query<(&Frustum, &Camera), With<Camera3d>>,
+    eyes: Query<(&Frustum, &Camera, Has<PlayerCamera>), With<Camera3d>>,
     points: Query<(&PointLight, &GlobalTransform, &InheritedVisibility, Option<&RenderLayers>)>,
     spots: Query<(&SpotLight, &GlobalTransform, &InheritedVisibility, Option<&RenderLayers>)>,
     mut last: Local<f32>,
 ) {
+    // While one's own eye is shut, as behind the page of the character, the ground stays as it was left: it has to be right in the
+    // very picture in which the eye opens.
+    if eyes.iter().any(|(_, camera, own)| own && !camera.is_active) {
+        return;
+    }
     // Through a portal or in a mirror one sees with other eyes than one's own.
-    let views: Vec<&Frustum> = eyes.iter().filter(|(_, camera)| camera.is_active).map(|(view, _)| view).collect();
+    let views: Vec<&Frustum> = eyes.iter().filter(|(_, camera, _)| camera.is_active).map(|(view, ..)| view).collect();
     if views.is_empty() {
         return;
     }
