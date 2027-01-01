@@ -507,7 +507,8 @@ fn stand(
         (MoveMode::Sit, _) => {
             let (on, out) = (sitting.on(), sitting.out);
             let floor = |at: Vec3| space.cast_ray(at - Vec3::Y * 0.02, Dir3::NEG_Y, 0.72, true, &not).filter(|h| h.normal.y > 0.4 && h.distance > 0.0).map(|h| at.y - 0.02 - h.distance);
-            (1, eye, Some(postures::sits(on, out, sitting.down, high, &floor)))
+            let plan = postures::sits(on, out, sitting.down, high, &floor);
+            (1, eye, Some(if sitting.slowly { plan } else { postures::quickly(plan, sitting.down) }))
         }
         (MoveMode::Row, _) => {
             let frame = boat.copied().unwrap_or_default();

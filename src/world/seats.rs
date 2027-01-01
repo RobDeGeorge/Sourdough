@@ -2,13 +2,13 @@
 //! gets up; so does walking off. Sitting is only ever looking. Code can set down
 //! a [`Seat`] of its own, as on the flat rock by the pool.
 
-use avian3d::prelude::RigidBodyDisabled;
+use avian3d::prelude::{LayerMask, RigidBodyDisabled, SpatialQuery, SpatialQueryFilter};
 use bevy::prelude::*;
 
 use crate::area::CurrentArea;
 use crate::interaction::{Claimed, Noticing, Somebody, faces_somebody};
 use crate::messages::ToUi;
-use crate::player::motion::{HALF_HEIGHT, Motion};
+use crate::player::motion::{HALF_HEIGHT, MOVABLE, Motion};
 use crate::switches::Switches;
 use crate::player::{EYE_HEIGHT, MoveMode, MoveSystems, PlayerCamera, PlayerIntent};
 
@@ -24,6 +24,8 @@ const BEFORE: f32 = 0.48;
 const NEAR: f32 = 0.12;
 const STEPS: f32 = 0.45;
 const PATIENCE: f32 = 0.8;
+/// Carried further off than this meanwhile, one has nothing to do with that seat any more.
+const GONE: f32 = 2.0;
 
 /// Where we are going, and where we stood.
 #[derive(Resource, Default)]
@@ -35,6 +37,8 @@ pub(super) struct Sitting {
     /// 0 standing, 1 seated.
     pub down: f32,
     leaving: bool,
+    /// As people do, or in the quick old way: by the switch as it was when one sat down.
+    pub slowly: bool,
     /// On the way to a seat: its middle, which way it looks, and for how long already.
     comes: Option<(Vec3, Vec3, f32)>,
     /// Looking round to face out, until the player looks for themself.
@@ -42,13 +46,14 @@ pub(super) struct Sitting {
 }
 
 impl Sitting {
-    fn begins(motion: &Motion, spot: Vec3, out: Vec3) -> Self {
+    fn begins(motion: &Motion, spot: Vec3, out: Vec3, slowly: bool) -> Self {
         Self {
             stood: motion.feet() + Vec3::Y * HALF_HEIGHT,
             seat: spot + Vec3::Y * (SEATED - EYE_HEIGHT + HALF_HEIGHT),
             out,
             down: 0.0,
             leaving: false,
+            slowly,
             comes: None,
             face: Some(Vec2::new((-out.x).atan2(-out.z), -0.05)),
         }
@@ -101,12 +106,19 @@ fn step_to(spot: Vec3, out: Vec3, feet: Vec3) -> Vec3 {
 /// Whoever wants to sit down goes to stand before the seat first. Their own keys come first.
 fn come(time: Res<Time>, mut intent: ResMut<PlayerIntent>, mut sitting: ResMut<Sitting>, player: Single<(&Motion, &MoveMode)>) {
     let Some((spot, out, since)) = sitting.comes else { return };
-    if *player.1 != MoveMode::Walk || intent.travel != Vec3::ZERO {
+    let to = step_to(spot, out, player.0.feet());
+    let gone = to.length() > GONE || (spot.y - player.0.feet().y).abs() > GONE;
+    if *player.1 != MoveMode::Walk || gone || since > PATIENCE + 0.3 {
         sitting.comes = None;
         return;
     }
+    if intent.travel != Vec3::ZERO {
+        // Whoever was still walking as they asked sits down from where they are; whoever sets out now has thought better of it.
+        sitting.comes = (since == 0.0).then_some((spot, out, PATIENCE + 0.1));
+        return;
+    }
     sitting.comes = Some((spot, out, since + time.delta_secs()));
-    let way = Quat::from_rotation_y(-intent.yaw) * (step_to(spot, out, player.0.feet()) / 0.25).clamp_length_max(1.0) * STEPS;
+    let way = Quat::from_rotation_y(-intent.yaw) * (to / 0.25).clamp_length_max(1.0) * STEPS;
     intent.travel = Vec3::new(way.x, 0.0, -way.z);
 }
 
@@ -124,7 +136,9 @@ fn choose(
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
     switches: Res<Switches>,
+    space: SpatialQuery,
 ) {
+    let slowly = switches.on("sits_slowly");
     let (motion, mut mode) = player.into_inner();
     let now = match *mode {
         MoveMode::Sit => {
@@ -161,17 +175,23 @@ fn choose(
                 .filter(|(far, spot, _)| *far < 0.0 && (spot.y - feet.y).abs() < 0.9)
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((spot, out, since)) = sitting.comes {
-                if since > PATIENCE || step_to(spot, out, feet).length() < NEAR {
+                let far = step_to(spot, out, feet).length();
+                if far > GONE {
+                    sitting.comes = None;
+                } else if since > PATIENCE || far < NEAR {
                     *mode = MoveMode::Sit;
-                    *sitting = Sitting::begins(motion, spot, out);
+                    *sitting = Sitting::begins(motion, spot, out, slowly);
                 }
             } else if let (true, Some((_, spot, out))) = (intent.interact, near) {
-                // From behind it, or from beside a deep one, there is no step to take.
-                if switches.on("sits_slowly") && (feet - spot).dot(out) > 0.05 && step_to(spot, out, feet).length() > NEAR {
+                // From behind it, or from beside a deep one, there is no step to take; nor where there is no ground to step on, as at the end
+                // of the dock.
+                let before = (spot + out * BEFORE).with_y(feet.y + 0.5);
+                let ground = || space.cast_ray(before, Dir3::NEG_Y, 0.85, true, &SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT)).is_some();
+                if slowly && (feet - spot).dot(out) > 0.05 && step_to(spot, out, feet).length() > NEAR && ground() {
                     sitting.comes = Some((spot, out, 0.0));
                 } else {
                     *mode = MoveMode::Sit;
-                    *sitting = Sitting::begins(motion, spot, out);
+                    *sitting = Sitting::begins(motion, spot, out, slowly);
                 }
             }
             near.map(|_| "seat")
@@ -185,15 +205,19 @@ fn choose(
     }
 }
 
-fn settle(time: Res<Time>, intent: Res<PlayerIntent>, switches: Res<Switches>, mut sitting: ResMut<Sitting>, player: Single<(&mut Motion, &mut MoveMode)>) {
+fn settle(time: Res<Time>, intent: Res<PlayerIntent>, mut sitting: ResMut<Sitting>, player: Single<(&mut Motion, &mut MoveMode)>) {
     let (mut motion, mut mode) = player.into_inner();
     if *mode != MoveMode::Sit {
         return;
     }
-    let hurries = if sitting.leaving && intent.travel.length() > 0.3 { HURRIES } else { 1.0 };
-    let step = time.delta_secs() * hurries / TAKES[switches.on("sits_slowly") as usize];
+    let hurries = if sitting.slowly && sitting.leaving && intent.travel.length() > 0.3 { HURRIES } else { 1.0 };
+    let step = time.delta_secs() * hurries / TAKES[sitting.slowly as usize];
     sitting.down = (sitting.down + if sitting.leaving { -step } else { step }).clamp(0.0, 1.0);
-    motion.pos = super::postures::eyes_go(sitting.stood, sitting.seat, sitting.out, sitting.down);
+    motion.pos = if sitting.slowly {
+        super::postures::eyes_go(sitting.stood, sitting.seat, sitting.out, sitting.down)
+    } else {
+        sitting.stood.lerp(sitting.seat, sitting.down * sitting.down * (3.0 - 2.0 * sitting.down))
+    };
     motion.vel = Vec3::ZERO;
     if sitting.leaving && sitting.down <= 0.0 {
         *mode = MoveMode::Walk;
