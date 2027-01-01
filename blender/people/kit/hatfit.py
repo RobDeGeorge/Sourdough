@@ -54,7 +54,7 @@ def crowned(tall, wide, front, back, straw):
         a = np.arctan2(near[:, 0], near[:, 2] - c[1]); o = np.argsort(a); wide_ = np.interp(way, a[o], np.hypot(near[:, 0], near[:, 2] - c[1])[o], period=2 * np.pi); ker = np.exp(-np.linspace(-2, 2, 13) ** 2); wide_ = np.convolve(np.r_[wide_[-6:], wide_, wide_[:6]], ker / ker.sum(), "valid") + .004
         here = np.hypot(q[:, 0], q[:, 2] - c[1]); more = np.maximum(here, wide_) / here; q[:, 0] *= more; q[:, 2] = c[1] + (q[:, 2] - c[1]) * more
     last = rows[-1]
-    for k in (.92, .8, .6, .4, .2, .02):
+    for k in (.92, .8, .6, .4, .2, .0005):
         q = last.copy(); q[:, [0, 2]] = c + (last[:, [0, 2]] - c) * k; dent = 0 if straw else .020 * np.exp(-(q[:, 0] / .022) ** 2) * sm(1, .7, k) * (1 + .25 * np.clip(-(q[:, 2] - c[1]) / .08, -1, 1)); q[:, 1] = mix(last[:, 1].mean(), last[:, 1], k) + (.003 if straw else .007) * (1 - k ** 3) - dent; rows.append(q)
     out = wide * (1 + front * np.clip(ahead, 0, 1) + back * np.clip(-ahead, 0, 1)); lift = .012 if not straw else .002
     return [outside(np.array(rows)), brim(e0, out, lambda k: lift * abs(side) ** 3 * k ** 2 - .010 * k ** 1.3 * np.clip(ahead, 0, 1) + .004 * k * np.clip(-ahead, 0, 1), 12, .0022)]
