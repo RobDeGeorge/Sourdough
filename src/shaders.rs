@@ -264,7 +264,7 @@ mod kept {
         let mut all: String = lock.split("[[package]]").filter(|p| ["wgsl-parse", "wesl-core"].iter().any(|n| p.contains(&format!("name = \"{n}\"\n")))).map(|p| p.split("dependencies").next().unwrap().trim().to_string() + "\n").collect();
         files.iter().for_each(|(name, text)| all += &format!("{name}\n{text}\n"));
         let now = format!("{:032x}", wesl::sum(all.as_bytes()));
-        assert_eq!(wesl::COMPILER, now, "the shader compiler is another one: write the second number into COMPILER in vendor/wesl/src/kept.rs");
+        assert!(wesl::COMPILER == now, "vendor/wesl was changed: in vendor/wesl/src/kept.rs set COMPILER to \"{now}\", nothing else is to do");
     }
 }
 
