@@ -145,7 +145,13 @@ running** (29 December, switch `real_walk`). 100STYLE was looked at: its actor w
 
 Left out: Bandai Namco (its older set is non-commercial, no changes). CMU's database: its own page did not answer, twice.
 
-**What is taken from them: curves, not films.** A recording played as it is slides its feet, for the ground here is never flat.
+**Since 1 January 2027, for the body seen from outside: one person's whole takes** (`src/world/takes.rs`, switch `lives_by_takes`;
+the owner found the body moved like a puppet). 60 takes of ACCAD's Male1, `takes.bin`, made by `blender/people/bones/takes.py`. Several
+times a second the moment is found that best fits feet, hips and the way wanted; from there it is played on. Feet that are down are still held,
+to the ground as it is. No speed and no time of a jump is written there: both are read off how the player moves. In one's own eyes, crouched,
+sliding, climbing and holding on, what follows still counts.
+
+**What was taken before: curves, not films.** A recording played as it is slides its feet, for the ground here is never flat.
 - `gait.rs` keeps hips, feet and hands: a foot that stands keeps standing, to the millimetre. That is not up for change, and its tests stay.
 - From the recordings come, over one stride and by speed: how far the hips drop, turn and tilt, how back and shoulders turn against
   them, how the arms swing, how the head stays still, when heel and toe leave the ground. They replace the numbers guessed by eye.

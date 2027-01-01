@@ -1,0 +1,29 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind",
+  "MINDTIDE_OFF": "lives_by_takes"
+ },
+ "views": [
+  {
+   "name": "runs-side",
+   "route": "tests/routes/uses/runs-side.json"
+  },
+  {
+   "name": "leaps-side",
+   "route": "tests/routes/uses/leaps-side.json"
+  },
+  {
+   "name": "runs-behind",
+   "route": "tests/routes/uses/runs-behind.json"
+  },
+  {
+   "name": "leaps-behind",
+   "route": "tests/routes/uses/leaps-behind.json"
+  }
+ ],
+ "as": "routes"
+}
