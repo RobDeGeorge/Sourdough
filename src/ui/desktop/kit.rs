@@ -1014,7 +1014,7 @@ impl Round {
         })
     }
 
-    /// Evens out how far the points go, only there and a point round about, until nothing is folded.
+    /// Evens out how far the points go, only there and a point round about, until nothing is folded. The lips stay as they were borrowed.
     fn unfold(&self, points: &[Vec3], welded: &[u32], by: &mut [Vec3]) {
         let was = by.to_vec();
         for _ in 0..80 {
@@ -1025,7 +1025,7 @@ impl Round {
             at.extend(at.clone().iter().flat_map(|i| &self.beside[i]));
             at.sort_unstable();
             at.dedup();
-            let evened: Vec<(u32, Vec3)> = at.iter().map(|i| (*i, &self.beside[i])).filter(|(_, near)| near.len() > 2).map(|(i, near)| (i, by[i as usize].lerp(near.iter().map(|k| by[*k as usize]).sum::<Vec3>() / near.len() as f32, 0.5))).collect();
+            let evened: Vec<(u32, Vec3)> = at.iter().map(|i| (*i, &self.beside[i])).filter(|(i, near)| near.len() > 2 && !Kit::lips(points[*i as usize])).map(|(i, near)| (i, by[i as usize].lerp(near.iter().map(|k| by[*k as usize]).sum::<Vec3>() / near.len() as f32, 0.5))).collect();
             evened.into_iter().for_each(|(i, goes)| by[i as usize] = goes);
         }
         // All points of one place go alike, and the lining with its skin.
@@ -1192,7 +1192,7 @@ mod tests {
         let kit = kit();
         let heads: Vec<&String> = kit.heads.keys().filter(|h| anew(h)).collect();
         assert!(heads.len() >= 11);
-        let mut folded = 0;
+        let (mut folded, mut wrong) = (0, vec![]);
         for from in &heads {
             let part = head_of(&kit, from);
             assert!(part.round.tris.len() > 200 && !part.round.lining.is_empty(), "{from}: {} triangles", part.round.tris.len());
@@ -1203,16 +1203,17 @@ mod tests {
                 let by = |to: &[Vec3]| to.iter().zip(&part.points).map(|(is, was)| *is - *was).collect::<Vec<_>>();
                 folded += part.round.folded(&part.points, &by(&plain), 0.2).count();
                 let [left, steep] = [0.2, 0.5].map(|turned| part.round.folded(&part.points, &by(&is), turned).count());
-                assert_eq!(left, 0, "{other}'s {name} on {from}: {left} folds");
+                if left > 0 { wrong.push(format!("{other}'s {name} on {from}: {left} folds")); }
                 // The sailor's nose on the fisherman keeps one.
-                assert!(steep <= 3, "{other}'s {name} on {from}: {steep} bent by more than 60 degrees");
+                if steep > 3 { wrong.push(format!("{other}'s {name} on {from}: {steep} bent by more than 60 degrees")); }
                 let lips = (0..is.len()).filter(|i| Kit::lips(part.points[*i])).map(|i| is[i].distance(plain[i])).fold(0.0, f32::max);
-                assert!(lips < 0.0003, "{other}'s {name} on {from}: lips go {lips}");
+                if lips >= 0.0003 { wrong.push(format!("{other}'s {name} on {from}: lips go {lips}")); }
                 let seam = (0..is.len()).map(|i| (is[i] - part.points[i]).distance(is[part.welded[i] as usize] - part.points[part.welded[i] as usize])).fold(0.0, f32::max);
                 let was = (0..is.len()).map(|i| (plain[i] - part.points[i]).distance(plain[part.welded[i] as usize] - part.points[part.welded[i] as usize])).fold(0.0, f32::max);
-                assert!(seam < was + 1e-5, "{other}'s {name} on {from}: a seam opens by {seam}");
+                if seam >= was + 1e-5 { wrong.push(format!("{other}'s {name} on {from}: a seam opens by {seam}")); }
             }
         }
+        assert!(wrong.is_empty(), "{} are wrong: {}", wrong.len(), wrong.join("; "));
         assert!(folded > 50, "only {folded} folds to begin with: is this still needed?");
     }
 
