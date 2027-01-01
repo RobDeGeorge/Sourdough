@@ -363,8 +363,10 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     // Under white hair the scalp is as light as the skin: in the dark it would edge the hairline in gray.
     let fair = smooth(0.12, 0.45, wish.hair.element_sum() / 3.0);
     let dark = smooth(0.18, 0.08, tone.element_sum() / 3.0);
+    // Black hair is black over the eyes too: on pale skin, half of it seen between the hairs, such brows were light brown.
+    let deep = if real.is_some() { smooth(0.09, 0.015, wish.hair.element_sum() / 3.0) } else { 0.0 };
     // Between the hairs of a brow the skin is seen: gray ones would else be blue on it.
-    let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30 + 0.28 * smooth(0.10, 0.35, wish.hair.element_sum() / 3.0)), (wish.hair * 0.90).lerp(tone * 0.5, 0.20));
+    let (brow, root) = ((wish.hair * 0.72).lerp(tone * 0.45, 0.30 - 0.22 * deep + 0.28 * smooth(0.10, 0.35, wish.hair.element_sum() / 3.0)), (wish.hair * 0.90).lerp(tone * 0.5, 0.20));
     // Under hair in locks of its own nothing of the skin is left, or it shines red between them; and light makes skin redder yet.
     let covered = wish.scalp < 1.0;
     let root = if covered { (wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.20) * 0.90 * wish.scalp).lerp(tone * 0.55, (0.30 + 0.45 * dark) * fair) } else { root };
@@ -429,7 +431,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         let haze = if wish.clipped { q * 0.50 + wish.hair * 0.22 } else { q * 0.55 + wish.hair * 0.25 };
         q = q.lerp(if shaved.is_some() { haze } else { root }, if let Some(soft) = &shaved { smooth(0.25, 1.0, Between::new(i, size, from.size).of(soft)[0]) * if wish.clipped { 0.80 } else { 0.45 } } else if covered { under } else { c[1] * 0.92 });
         // On a head made anew the hairs themselves come after, over this.
-        q = q.lerp(brow, c[0] * if real.is_some() { 0.70 - 0.45 * pale_hair * dark } else { 1.0 });
+        q = q.lerp(brow, c[0] * if real.is_some() { 0.70 + 0.12 * deep - 0.45 * pale_hair * dark } else { 1.0 });
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);
         q = q.lerp(Vec3::new(0.055, 0.028, 0.022), d[1]);
         let q = (q.clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
@@ -438,7 +440,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], (bare * 255.0 + 0.5) as u8]);
     });
     if real.is_some() {
-        brow_hairs(&mut out, size, c, from.size, (brow * 0.75).to_array().map(|v| byte(Color::linear_rgb(v, 0.0, 0.0).to_srgba().red) as f32));
+        brow_hairs(&mut out, size, c, from.size, deep, (brow * 0.75).to_array().map(|v| byte(Color::linear_rgb(v, 0.0, 0.0).to_srgba().red) as f32));
     }
     if real.is_some() && stubble * pale_hair > 0.02 {
         let hair = (wish.hair * 0.80).to_array().map(|v| byte(Color::linear_rgb(v, 0.0, 0.0).to_srgba().red) as f32);
@@ -672,7 +674,7 @@ fn pale_stubble(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, muc
 }
 
 /// The hairs of the brows one by one over their painted ground: by the nose they stand up, and lie down more and more toward the temple.
-fn brow_hairs(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, hair: [f32; 3]) {
+fn brow_hairs(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, deep: f32, hair: [f32; 3]) {
     let (w, h) = (size.x as f32, size.y as f32);
     let mut seed = 0x2545_F491_u32;
     let mut any = || {
@@ -691,7 +693,7 @@ fn brow_hairs(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, hair:
         let (side, out_there) = ((root.x / w - 0.5).abs(), (root.x - w * 0.5).signum());
         let up = (1.25 - 1.10 * smooth(0.035, 0.085, side) + turn * 0.45).clamp(0.0, 1.5);
         let way = Vec2::new(out_there * up.cos(), -up.sin());
-        one_hair(out, size, root, way * w * 0.0018 * (2.2 + 1.8 * long), 0.35 + 0.45 * strong, hair);
+        one_hair(out, size, root, way * w * 0.0018 * (2.2 + 1.8 * long), 0.35 + 0.45 * strong + 0.18 * deep, hair);
     }
 }
 
@@ -781,6 +783,25 @@ mod tests {
             }
             assert!(relief(&from, (0.3, 0.5)).data.unwrap().iter().all(|v| (127..=129).contains(v)));
         }
+    }
+
+    /// Black hair over pale skin has black brows, not light brown ones; fair hair has them as before.
+    #[test]
+    fn brows_are_as_dark_as_the_hair() {
+        let tone = Vec3::new(0.67, 0.40, 0.25);
+        let flat = |q: [u8; 4], dots: usize| q.repeat(dots);
+        let real = || Real { size: UVec2::new(8, 4), skin: flat([200, 160, 140, 255], 32), stubble: flat([255; 4], 32), height: vec![128; 32], young: flat([200, 160, 140, 255], 8), small: UVec2::new(4, 2) };
+        let plain = |q| flat(q, 32);
+        // All of it brow, or none.
+        let from = |brow: u8| Layers { size: UVec2::new(8, 4), fine: UVec2::new(8, 4), eye: UVec2::ONE, skin: [plain([127, 127, 127, 0]), plain([0; 4]), plain([brow, 0, 0, 0]), plain([0; 4])], relief: plain([128; 4]), eyes: [vec![0; 4], vec![0; 4]], real: Some(real()) };
+        let red = |brow: u8, hair: Vec3| {
+            let wish = Wish { head: "mara2".into(), tone, hair, much: [0.0; 6], eye: [Vec3::ZERO; 2], scalp: 1.0, shaved: false, clipped: false };
+            Color::srgb_u8(skin(&from(brow), &wish).data.unwrap()[0], 0, 0).to_linear().red
+        };
+        let (black, brown, fair) = (red(255, Vec3::splat(0.012)), red(255, Vec3::new(0.10, 0.05, 0.03)), red(255, Vec3::new(0.50, 0.34, 0.18)));
+        let bare = red(0, Vec3::splat(0.012));
+        assert!(black < bare * 0.28, "{black} on a skin of {bare}");
+        assert!(black < brown * 0.85 && brown < fair, "{black} {brown} {fair}");
     }
 
     /// A young one on an old head has none of its lines, and a very old one on a young head has more than it was painted with.
