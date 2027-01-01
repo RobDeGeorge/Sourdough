@@ -2097,7 +2097,9 @@ mod tests {
         assert!(twice[at(0.5)..].iter().all(|(_, s)| s.gliding().is_some()));
         // Space shortly before the end: on between the posts of the gate there, or clear of them, and never into one.
         for from in [7.0, 8.5, 9.5, 10.0, 10.5, 11.0, 11.5, 12.0, 12.5] {
-            let path = zips(0.0, 3.6, 0.0, move |m, i| (i == at(0.25) || m.pos.x > from, false));
+            // Pressed once: held down it is the second jump as well, in the next tick, and that one goes straight ahead.
+            let then = zips(0.0, 3.6, 0.0, |_, i| (i == at(0.25), false)).iter().position(|(m, _)| m.pos.x > from).unwrap();
+            let path = zips(0.0, 3.6, 0.0, move |_, i| (i == at(0.25) || i == then, false));
             let (there, _) = path.iter().find(|(m, _)| m.pos.x > 14.0 + GATE).unwrap();
             assert!(level(there) > RUN - 0.3 && !(0.9..1.8).contains(&there.pos.z.abs()), "off it at {from}: {there:?}");
             assert!(from > 8.0 || there.pos.z.abs() > 1.8, "no jump to the side at {from}");
