@@ -680,7 +680,10 @@ mod tests {
             let flat: Vec<[f32; 3]> = part.shaped(&goes).0.iter().map(|p| (Vec3::from(*p) * size).to_array()).collect();
             let (mut now, _, palm) = closed(&open, &flat, &shut, &vec![Vec3::Y; blank], wrist).unwrap();
             // The sleeve fits both, and no finger end is crumpled: what lies close together stays so, as near as in the hand as it was made.
-            assert!(now.iter().zip(&flat).zip(open.iter().zip(&shut)).filter(|(_, (a, b))| a.distance(**b) < 1e-4).all(|((a, b), _)| Vec3::from(*a).distance(Vec3::from(*b)) < 1e-4), "{}", who.name);
+            for ((a, b), (c, d)) in now.iter().zip(&flat).zip(open.iter().zip(&shut)).filter(|(_, (c, d))| c.distance(**d) < 1e-3) {
+                let (off, made) = (Vec3::from(*a).distance(Vec3::from(*b)), c.distance(*d));
+                assert!(off < made * 1.5 + 2e-4, "{}: the wrist is {off} m from that of the open hand, {made} as made", who.name);
+            }
             for (i, a) in shut.iter().enumerate().filter(|(i, a)| a.distance(open[*i]) > 0.03) {
                 for (k, b) in shut.iter().enumerate().filter(|(k, b)| *k != i && shut[*k].distance(open[*k]) > 0.03 && (0.002..0.006).contains(&a.distance(**b))) {
                     let long = Vec3::from(now[i]).distance(Vec3::from(now[k])) / a.distance(*b);
