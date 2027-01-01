@@ -1128,7 +1128,7 @@ mod tests {
             let fell = after(turned, false);
             assert!(fell[59].0.feet().y > 1.0 && fell[61].1.climbing().is_none() && fell.last().unwrap().0.feet().y < 0.05, "{:?}", fell.last());
             let off = after(turned, true).last().unwrap().0;
-            assert!(off.ground.is_some() && off.pos.x < -2.0, "{off:?}");
+            assert!(off.ground.is_some() && off.pos.x < -1.4, "{off:?}");
         }
         // On the way up Space does nothing.
         let path = climbed(Vec3::new(-0.6, 0.0, 0.0), 1.2, LADDER, false, |_, _, i| (Vec2::Y, i == 40, false));

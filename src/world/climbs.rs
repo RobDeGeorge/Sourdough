@@ -71,7 +71,7 @@ pub fn rope(on: &Climb) -> Mesh {
     const LAY: f32 = 0.14;
     const R: f32 = 0.011;
     let high = on.top.y - on.foot.y;
-    let steps = (high / LAY * 6.0) as usize;
+    let steps = (high / LAY * 4.0) as usize;
     let strands = (0..3).flat_map(|k| (0..steps).map(move |i| (k, i))).map(|(k, i)| {
         let at = |i: usize| {
             let y = high * i as f32 / steps as f32;
