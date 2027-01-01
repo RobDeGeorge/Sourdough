@@ -59,6 +59,8 @@ pub struct Air {
     pub lamp_rooms: [Vec4; MAX_LAMPS / 4],
     /// The ground in squares, for `reached_by`: the corner x and z, then squares to a metre each way.
     pub reached: Vec4,
+    /// The same for the windows, whose squares are larger: bits from 24 on are to be looked up by this one.
+    pub reached_far: Vec4,
     /// Which lamps, and from bit `MAX_LAMPS` on which windows, throw light on each square. All others cost nothing there.
     pub reached_by: [UVec4; SQUARES * SQUARES / 4],
     /// x: lamps somebody carries about and has put down, asked for everywhere. They are not in the squares. y: `note_burning`.
@@ -94,6 +96,14 @@ pub fn unsteady(lamp: usize, amount: f32, t: f32) -> f32 {
 /// is only the lamp, and it has to do.
 const INDOORS: f32 = 2.6;
 
+/// What shines, for `map_reach`: its bit, where it is, how far it reaches; of a window the way out and how it widens.
+struct Shine {
+    bit: usize,
+    at: Vec2,
+    far: f32,
+    window: Option<(Vec2, f32)>,
+}
+
 impl Air {
     /// The hour changes and everything in it, except lamps somebody carries.
     pub fn turn_to(&mut self, now: &Air) {
@@ -124,45 +134,59 @@ impl Air {
         }
     }
 
-    /// Writes down which lamps and windows light which square of the ground.
-    fn map_reach(&mut self) {
-        // Middle, how far, and for a window which way out and how it widens.
-        let mut shines: Vec<(usize, Vec2, f32, Option<(Vec2, f32)>)> = Vec::new();
+    /// Writes down which lamps and windows light which square of the ground. `apart`: the lamps have a net of squares and the windows
+    /// another. A window is taken to shine 146 m, a lamp 15: in one net for both a square was 19 m wide on the island, and by the
+    /// fire every dot of the picture asked twenty of them, half of which were too far off.
+    pub fn map_reach(&mut self, apart: bool) {
+        let mut lamps: Vec<Shine> = Vec::new();
         for (i, (at, gives)) in self.lamps.iter().zip(&self.lamp_lights).enumerate() {
             if gives.w != 0.0 && gives.truncate().max_element() > 0.0 {
                 // A little more, for those that swing.
-                shines.push((i, at.xz(), gives.w % 100.0 + 0.2, None));
+                lamps.push(Shine { bit: i, at: at.xz(), far: gives.w % 100.0 + 0.2, window: None });
             }
         }
+        let mut windows: Vec<Shine> = Vec::new();
         for (i, (at, face)) in self.windows.iter().zip(&self.window_faces).enumerate() {
             if face.w > 0.0 {
                 let out = face.xz();
-                shines.push((MAX_LAMPS + i, at.xz() - out * ROOM_DEEP, (face.w / FAINT).sqrt(), Some((out, at.w / ROOM_DEEP * 1.1 + 0.05))));
+                windows.push(Shine { bit: MAX_LAMPS + i, at: at.xz() - out * ROOM_DEEP, far: (face.w / FAINT).sqrt(), window: Some((out, at.w / ROOM_DEEP * 1.1 + 0.05)) });
             }
         }
-        if shines.is_empty() {
-            return;
+        self.reached_by = [UVec4::ZERO; SQUARES * SQUARES / 4];
+        if apart {
+            (self.reached, self.reached_far) = (self.lay_net(&lamps), self.lay_net(&windows));
+        } else {
+            lamps.append(&mut windows);
+            self.reached = self.lay_net(&lamps);
+            self.reached_far = self.reached;
         }
-        let low = shines.iter().fold(Vec2::MAX, |m, s| m.min(s.1 - s.2));
-        let high = shines.iter().fold(Vec2::MIN, |m, s| m.max(s.1 + s.2));
+    }
+
+    /// One net of squares over all that these reach; says where it lies, as `reached` has it.
+    fn lay_net(&mut self, shines: &[Shine]) -> Vec4 {
+        if shines.is_empty() {
+            return Vec4::ZERO;
+        }
+        let low = shines.iter().fold(Vec2::MAX, |m, s| m.min(s.at - s.far));
+        let high = shines.iter().fold(Vec2::MIN, |m, s| m.max(s.at + s.far));
         let square = (high - low) / SQUARES as f32;
         // From the middle of a square to its corners.
         let round = square.length() * 0.5 + 0.01;
         for n in 0..SQUARES * SQUARES {
             let middle = low + square * (Vec2::new((n % SQUARES) as f32, (n / SQUARES) as f32) + 0.5);
-            for (bit, at, far, window) in &shines {
-                let to = middle - at;
-                let lit = to.length() <= far + round
-                    && window.is_none_or(|(out, widens)| {
+            for shine in shines {
+                let to = middle - shine.at;
+                let lit = to.length() <= shine.far + round
+                    && shine.window.is_none_or(|(out, widens)| {
                         let ahead = to.dot(out) + round;
                         ahead > ROOM_DEEP && to.perp_dot(out).abs() <= ahead * widens + round
                     });
                 if lit {
-                    self.reached_by[n / 4][n % 4] |= 1 << bit;
+                    self.reached_by[n / 4][n % 4] |= 1 << shine.bit;
                 }
             }
         }
-        self.reached = Vec4::new(low.x, low.y, 1.0 / square.x, 1.0 / square.y);
+        Vec4::new(low.x, low.y, 1.0 / square.x, 1.0 / square.y)
     }
 
     /// What painted.wesl needs to light things by a lamp: `lamp_lights`.
@@ -249,6 +273,7 @@ impl Air {
             room_light: room_light(area, now),
             lamp_rooms,
             reached: Vec4::ZERO,
+            reached_far: Vec4::ZERO,
             reached_all: UVec4::ZERO,
             reached_by: [UVec4::ZERO; SQUARES * SQUARES / 4],
             lamp_lit: std::array::from_fn(|r| Vec4::from_array(std::array::from_fn(|k| now.lamps[r * 4 + k]))),
@@ -261,7 +286,7 @@ impl Air {
             hall: super::lab::hall(area.def.tiles),
             tent: default(),
         };
-        air.map_reach();
+        air.map_reach(true);
         air.note_burning();
         air
     }
@@ -304,19 +329,31 @@ mod tests {
     #[test]
     fn no_lamp_is_missing_where_it_reaches() {
         let area = cove();
-        let air = Air::at(&area, &Now::at(0, 23.5, default(), &area));
-        let asked = |p: Vec2| {
-            let at = (p - air.reached.xy()) * air.reached.zw();
+        let mut air = Air::at(&area, &Now::at(0, 23.5, default(), &area));
+        let asked_apart = all_are_asked(&air);
+        air.map_reach(false);
+        let asked_together = all_are_asked(&air);
+        assert!(asked_apart < asked_together, "{asked_apart} asked with two nets, {asked_together} with one");
+    }
+
+    /// How many are asked in all, at forty thousand places.
+    fn all_are_asked(air: &Air) -> u32 {
+        let look_up = |p: Vec2, net: Vec4| {
+            let at = (p - net.xy()) * net.zw();
             if at.min_element() < 0.0 || at.max_element() >= SQUARES as f32 {
                 return 0;
             }
             let n = at.y as usize * SQUARES + at.x as usize;
             air.reached_by[n / 4][n % 4]
         };
+        let lamps = (1 << MAX_LAMPS) - 1;
+        let asked = |p: Vec2| look_up(p, air.reached) & lamps | look_up(p, air.reached_far) & !lamps;
+        let mut all = 0;
         let (mut lit, mut spared) = (0, 0);
         for k in 0..40_000 {
             let p = Vec2::new((k % 200) as f32 * 0.7 - 60.0, (k / 200) as f32 * 0.7 - 60.0);
             let bits = asked(p);
+            all += bits.count_ones();
             for i in 0..MAX_LAMPS {
                 let gives = air.lamp_lights[i];
                 if gives.w != 0.0 && gives.x > 0.0 && p.distance(air.lamps[i].xz()) < gives.w % 100.0 {
@@ -335,5 +372,6 @@ mod tests {
             spared += (bits == 0) as usize;
         }
         assert!(lit > 1000 && spared > 10_000, "{lit} {spared}");
+        all
     }
 }

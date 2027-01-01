@@ -523,6 +523,9 @@ pub(super) fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &
         // Never both.
         air.moon_color.w = 0.0;
     }
+    if !rich.2 {
+        air.map_reach(false);
+    }
     // Both in one number: `cellar_says` in air.wesl.
     air.house_up.w = cellar.0 + 16.0 * f32::from(unspared.0);
     air.tent = cellar.1;
