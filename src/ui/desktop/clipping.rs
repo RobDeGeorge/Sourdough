@@ -565,3 +565,118 @@ fn a_ball_that_leaves_another_is_seen() {
     assert!(out > 20, "{out}");
     assert_eq!(HIPS, 0);
 }
+
+/// Notes 156 and 161: every thing one can hold is changed for every other, standing, running and sliding, by people of every build in
+/// their clothes. Neither what is moved nor the fore-arm may be more than a centimetre inside the body, and what hangs there neither.
+#[test]
+fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
+    use crate::world::apart::Apart;
+    use crate::world::draw::{Draw, Off, manner};
+    use crate::world::holds::{self, Near, Trunk};
+    use crate::world::swing::Pose as At;
+    const THINGS: [&str; 6] = ["Axe", "Hammer", "Sword", "Laser_Rifle", "Portal_Gun", "Hop_Glass"];
+    const MOST: f32 = 0.010;
+    const DT: f32 = 1.0 / 60.0;
+    const HANGS: Vec3 = Vec3::new(0.25, -0.86, 0.02);
+    let kit = Kit::read(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/kit.folk")).unwrap()).unwrap();
+    let wardrobe = wardrobe();
+    let began = std::time::Instant::now();
+    // How deep at the worst: what, how one goes, which thing, on its way off or up.
+    let mut worst: BTreeMap<(&str, &str, &str, &str), (f32, String)> = BTreeMap::new();
+    for who in people() {
+        let (_, rest, eyes, bulk, lap) = dressed(&kit, &wardrobe, &who);
+        let fits = THINGS.map(|t| holds::of(t).unwrap().fits(&bulk, &rest, eyes));
+        for (goes, speed, slides) in [("stands", 0.0, false), ("runs", 8.4, false), ("slides", 9.0, true)] {
+            for (a, b) in (0..6).flat_map(|a| (0..6).filter(move |b| *b != a).map(move |b| (a, b))) {
+                let mut gait = Gait::real();
+                gait.lap = lap;
+                let mut feet = Vec3::ZERO;
+                let (mut near, mut was): (Option<(Trunk, Pose)>, Vec<Pose>) = (None, vec![]);
+                let (mut now, mut draw) = (a, Draw::default());
+                let mut deepest = |what: &'static str, (deep, bone): (f32, usize), thing: usize, way: &'static str, home: f32| {
+                    let row = worst.entry((what, goes, THINGS[thing], way)).or_default();
+                    if deep > row.0 {
+                        *row = (deep, format!("{} {home:.2} b{bone}", who.name));
+                    }
+                };
+                // Whoever runs is in another part of the stride with every pair.
+                let begins = 90 + (a * 5 + b) % 30;
+                for i in 0..begins + 60 {
+                    let sliding = slides && i > 60;
+                    feet += Vec3::NEG_Z * speed * DT;
+                    let eye = feet + Vec3::Y * (1.62 - if sliding { 0.90 } else { 0.0 });
+                    if let Some((trunk, body)) = &near {
+                        let inside = |at: Vec3, round: f32| bulk.inside(body, at, round);
+                        let sees = Near { inside: &inside, shoulder: body.at[ARMS[1][1]] };
+                        let lift = |t: usize| Apart::settled(sliding).lifts(THINGS[t], manner(THINGS[t]).rest.at, Quat::IDENTITY);
+                        let way = |t: usize| holds::of(THINGS[t]).unwrap().way(trunk, fits[t]);
+                        if i == begins {
+                            draw.go_round(&manner(THINGS[a]), holds::of(THINGS[a]).unwrap(), Off::NONE);
+                        }
+                        if i >= begins && !draw.ready() {
+                            draw.step_round(holds::of(THINGS[now]).unwrap(), &way(now), sees, lift(now), DT);
+                            if draw.gone() {
+                                let from = draw.last_hand().unwrap_or(HANGS);
+                                now = b;
+                                draw.come_round(&manner(THINGS[b]), holds::of(THINGS[b]).unwrap(), from);
+                                draw.step_round(holds::of(THINGS[now]).unwrap(), &way(now), sees, lift(now), 0.0);
+                            }
+                        }
+                    }
+                    let mut held = draw.put_on(manner(THINGS[now]).rest);
+                    let by = Apart::settled(sliding).moves(THINGS[now], held.at, (0.0, 0.0), Apart::leaves(draw.home()));
+                    held.at += by;
+                    let hand = draw.hand().map_or(held.at, |hand| hand + by);
+                    let shoulder = near.as_ref().map_or(holds::SHOULDER, |n| n.1.at[ARMS[1][1]]);
+                    let elbow = Vec3::new(0.34, -0.58, 0.12).lerp(holds::elbow(hand, shoulder), draw.home());
+                    let wrist = eye + hand + (elbow - hand).normalize() * 0.075;
+                    let m = Moment { eye, feet, yaw: 0.0, pitch: 0.0, holds: [None, Some(wrist)], vel: Vec3::NEG_Z * speed, ground: true, low: sliding, sliding, dt: DT };
+                    let mut pose = gait.step(&m, &rest, eyes, &|_| (0.0, Vec3::Y));
+                    bulk.keep_right_off(&mut pose);
+                    let trunk = Trunk::of(&pose, &rest, eyes);
+                    let seen = Pose { at: pose.at.map(|at| at - eye), ..pose.clone() };
+                    was.push(seen.clone());
+                    let next = if let [.., a, b, c] = &was[..] { holds::guess([a, b, c], [DT; 2]) } else { seen };
+                    near = Some((Trunk::of(&next, &rest, eyes), next));
+                    if i < begins {
+                        continue;
+                    }
+                    let inside = |at: Vec3, round: f32| bulk.truly_inside(&pose, at, round);
+                    let worse = |a: (f32, usize), b: (f32, usize)| if b.0 > a.0 { b } else { a };
+                    let all = |t: usize, at: At| holds::of(THINGS[t]).unwrap().balls(at).map(|(at, round)| inside(at, round)).fold((0.0, 0), worse);
+                    let (way, home) = (if now == a { "off" } else if draw.hand().is_some() { "reaches" } else { "up" }, draw.home());
+                    if !draw.ready() {
+                        deepest("moved", all(now, At { at: eye + held.at, turn: held.turn }), now, way, home);
+                        let (fore, wrist) = (pose.at[ARMS[1][3]], pose.at[ARMS[1][4]]);
+                        deepest("arm", [0.25, 0.5, 0.75, 1.0].map(|k| inside(fore.lerp(wrist, k), 0.030)).into_iter().fold((0.0, 0), worse), now, way, home);
+                        deepest("not reached", (wrist.distance(m.holds[1].unwrap()), 0), now, way, home);
+                    }
+                    for t in (0..6).filter(|t| *t != now) {
+                        let it = holds::of(THINGS[t]).unwrap();
+                        let home = it.way(&trunk, fits[t])[0];
+                        let by = it.pushed(home, Near { inside: &|at, round| bulk.inside(&pose, at, round), shoulder: holds::SHOULDER });
+                        deepest("hangs", all(t, At { at: home.at + by, ..home }), t, "", 1.0);
+                        deepest("is pushed", (by.length() - 0.08, 0), t, "", 1.0);
+                    }
+                }
+                assert!(draw.ready() && now == b, "{}: {} for {} is never done", who.name, THINGS[a], THINGS[b]);
+            }
+        }
+    }
+    // Known, #161, until the crossing: how deep each was on 1 January 2027, in millimetres, and 3 more is its own limit. Whatever gets better
+    // has to come off the list, and nothing new comes on it.
+    const KNOWN: [((&str, &str, &str, &str), f32); 5] = [
+        (("arm", "slides", "Portal_Gun", "up"), 26.0),
+        (("moved", "slides", "Portal_Gun", "off"), 19.0),
+        (("arm", "slides", "Portal_Gun", "off"), 18.0),
+        (("arm", "slides", "Hop_Glass", "up"), 12.0),
+        (("moved", "runs", "Axe", "reaches"), 11.0),
+    ];
+    let better: Vec<_> = KNOWN.iter().filter(|(row, _)| worst.get(row).is_none_or(|(deep, _)| *deep <= MOST)).map(|k| k.0).collect();
+    let most = |row: &(&str, &str, &str, &str)| KNOWN.iter().find(|k| k.0 == *row).map_or(MOST, |k| (k.1 + 3.0) * 0.001);
+    let mut rows: Vec<_> = worst.into_iter().filter(|(row, (deep, _))| *deep > most(row)).collect();
+    rows.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
+    let said: Vec<String> = rows.iter().take(60).map(|((what, goes, thing, way), (deep, whose))| format!("{:.1} {what} {goes} {thing} {way} {whose}", deep * 1000.0)).collect();
+    assert!(rows.is_empty(), "{} are deeper inside than they may be, {:.0} s\n{}", rows.len(), began.elapsed().as_secs_f32(), said.join("; "));
+    assert!(better.is_empty(), "these are clean now and come off the list of what is known: {better:?}");
+}
