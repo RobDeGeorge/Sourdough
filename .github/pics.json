@@ -1,0 +1,215 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "m0-first",
+   "hour": 11,
+   "pos": [
+    0.5,
+    1.5,
+    -1.4
+   ],
+   "target": [
+    0,
+    1.1,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "m1-one-metre",
+   "hour": 11,
+   "pos": [
+    0.45,
+    1.55,
+    -1.15
+   ],
+   "target": [
+    0,
+    1.22,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "m5-five",
+   "hour": 11,
+   "pos": [
+    2.2,
+    1.65,
+    -4.5
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "beside": "mara",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "s1-one-metre",
+   "hour": 11,
+   "pos": [
+    0.45,
+    1.55,
+    -1.15
+   ],
+   "target": [
+    0,
+    1.22,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "s1b-again",
+   "hour": 11,
+   "pos": [
+    -0.45,
+    1.55,
+    -1.15
+   ],
+   "target": [
+    0,
+    1.22,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "s5-five",
+   "hour": 11,
+   "pos": [
+    2.2,
+    1.65,
+    -4.5
+   ],
+   "target": [
+    0,
+    1,
+    0
+   ],
+   "beside": "sailor",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "f0-first",
+   "hour": 11,
+   "pos": [
+    0,
+    1.5,
+    -2.3
+   ],
+   "target": [
+    0,
+    0.75,
+    0
+   ],
+   "beside": "fisher",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "f1-one-metre",
+   "hour": 11,
+   "pos": [
+    -0.4,
+    1.45,
+    -1.15
+   ],
+   "target": [
+    0,
+    0.98,
+    0
+   ],
+   "beside": "fisher",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "f4-behind-left",
+   "hour": 11,
+   "pos": [
+    0.95,
+    1.55,
+    0.75
+   ],
+   "target": [
+    0,
+    0.85,
+    0
+   ],
+   "beside": "fisher",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "f4-behind-right",
+   "hour": 11,
+   "pos": [
+    -0.95,
+    1.55,
+    0.75
+   ],
+   "target": [
+    0,
+    0.85,
+    0
+   ],
+   "beside": "fisher",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  },
+  {
+   "name": "f5-five",
+   "hour": 11,
+   "pos": [
+    -2.2,
+    1.7,
+    -4.5
+   ],
+   "target": [
+    0,
+    0.8,
+    0
+   ],
+   "beside": "fisher",
+   "feels": [
+    "rest",
+    1.0
+   ]
+  }
+ ],
+ "as": "spots"
+}
