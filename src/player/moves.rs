@@ -1721,8 +1721,13 @@ mod tests {
         let go = |flow: Flow| {
             flows(&mut world(walls()), Vec3::new(-14.0, 0.05, 1.0), 3.2, (true, true, true), flow, |m, moves, i| {
                 let left = if let Doing::Along { left, .. } = moves.doing { left } else { 9.0 };
-                // Towards the wall to begin with, then along.
-                (if i < at(0.3) { Vec3::new(1.0, 0.0, 0.25).normalize() } else { Vec3::X }, i == at(0.1) || left < 1.2 && m.ground.is_none(), false)
+                // Along while on a wall, and from it towards the other.
+                let way = match (moves.wall(), moves.last_wall) {
+                    (None, Some(out)) => Vec3::X + out * 0.4,
+                    (None, None) => Vec3::new(1.0, 0.0, 0.25),
+                    _ => Vec3::X,
+                };
+                (way.normalize(), i == at(0.1) || left < 1.2 && m.ground.is_none(), false)
             })
         };
         let caught = |path: &[(Motion, Moves)]| path.windows(2).filter(|w| w[0].1.wall().is_none() && w[1].1.wall().is_some()).count();
@@ -1741,7 +1746,7 @@ mod tests {
         };
         let up = |path: &[(Motion, Moves)]| path.iter().map(|(m, _)| m.vel.y).fold(f32::MIN, f32::max);
         let (now, before) = (go(FLOWS), go(Flow::default()));
-        assert!(up(&now) > 4.5, "it does not go up: {}", up(&now));
+        assert!(up(&now) > 4.5, "it does not go up: {:?}", now.iter().skip(at(0.3)).map(|(m, s)| (m.pos.x, m.feet().y, m.vel.y, m.ground.is_some(), s.sliding())).collect::<Vec<_>>());
         assert!(up(&before) < 1.0, "with the switch off it is as it was");
         let leapt = now.iter().find(|(m, _)| m.vel.y > 4.5).unwrap().0;
         assert!(!leapt.low && level(&leapt) > RUN, "{leapt:?}");
