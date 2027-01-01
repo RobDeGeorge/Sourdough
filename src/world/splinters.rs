@@ -396,7 +396,15 @@ pub fn fall(time: Res<Time>, space: SpatialQuery, fixed: Query<&RigidBody>, owne
     for (me, mut one, mut at) in &mut all {
         // Only what moves is told to have changed.
         let (mut next, mut to) = (*one, *at);
+        let first = next.inward != Vec3::ZERO;
         next.moves(&mut to, dt, ray, water, || beds.iter().filter(|b| b.0 != me).map(|b| b.1).collect());
+        // Never to be handed in (#464): in which picture does one go through something, and what did it do just then?
+        let (was, now) = (at.transform_point(one.slab.middle), to.transform_point(next.slab.middle));
+        if let Ok((way, far)) = Dir3::new_and_length(now - was)
+            && let Some(hit) = space.cast_ray_predicate(was, way, far, true, &solid, &still).filter(|h| h.distance > 0.0)
+        {
+            warn!("THROUGH {me} {} at {:.2} s: {:?} {} -> {:?} {}, from {was:.3} to {now:.3}, face {:.2}, first picture {first}, half {:.3}, dt {dt:.4}", hit.entity, time.elapsed_secs(), one.does, one.speed, next.does, next.speed, hit.normal, one.slab.half);
+        }
         if next.knocked > TELLS {
             landed.write(Landed { at: to.transform_point(next.slab.middle), stuff: next.stuff, iron: next.iron, half: next.slab.half, into: next.knocked });
         }
