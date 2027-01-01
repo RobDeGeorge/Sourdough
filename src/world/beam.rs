@@ -30,6 +30,11 @@ impl BeamMaterial {
         Self { glow: Glow { color, shape: Vec4::new(soft, 0.0, 1.0, 0.0), axis: way.extend(1.0) } }
     }
 
+    /// A ray that has turned, for `ray`.
+    pub fn set_way(&mut self, way: Dir3) {
+        self.glow.axis = way.extend(1.0);
+    }
+
     /// For a ball: brightest in its middle, and without an outline.
     pub fn halo(color: LinearRgba, soft: f32) -> Self {
         Self { glow: Glow { color, shape: Vec4::new(soft, 0.0, 1.0, 0.0), axis: Vec4::ZERO } }
