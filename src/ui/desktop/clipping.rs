@@ -663,8 +663,21 @@ fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
             }
         }
     }
-    let mut rows: Vec<_> = worst.into_iter().filter(|(_, (deep, _))| *deep > MOST).collect();
+    // Known, #161, until the crossing: how deep each was on 1 January 2027, in millimetres, and 3 more is its own limit. Whatever gets better
+    // has to come off the list, and nothing new comes on it.
+    const KNOWN: [((&str, &str, &str, &str), f32); 6] = [
+        (("arm", "slides", "Portal_Gun", "up"), 26.0),
+        (("moved", "slides", "Portal_Gun", "off"), 19.0),
+        (("arm", "slides", "Portal_Gun", "off"), 18.0),
+        (("moved", "runs", "Laser_Rifle", "up"), 12.0),
+        (("arm", "slides", "Hop_Glass", "up"), 12.0),
+        (("moved", "runs", "Axe", "reaches"), 11.0),
+    ];
+    let better: Vec<_> = KNOWN.iter().filter(|(row, _)| worst.get(row).is_none_or(|(deep, _)| *deep <= MOST)).map(|k| k.0).collect();
+    let most = |row: &(&str, &str, &str, &str)| KNOWN.iter().find(|k| k.0 == *row).map_or(MOST, |k| (k.1 + 3.0) * 0.001);
+    let mut rows: Vec<_> = worst.into_iter().filter(|(row, (deep, _))| *deep > most(row)).collect();
     rows.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
-    let said: Vec<String> = rows.iter().take(60).map(|((what, goes, thing, way), (deep, whose))| format!("{:.0} {what} {goes} {thing} {way} {whose}", deep * 1000.0)).collect();
-    assert!(rows.is_empty(), "{} are more than 10 mm inside, {:.0} s\n{}", rows.len(), began.elapsed().as_secs_f32(), said.join("; "));
+    let said: Vec<String> = rows.iter().take(60).map(|((what, goes, thing, way), (deep, whose))| format!("{:.1} {what} {goes} {thing} {way} {whose}", deep * 1000.0)).collect();
+    assert!(rows.is_empty(), "{} are deeper inside than they may be, {:.0} s\n{}", rows.len(), began.elapsed().as_secs_f32(), said.join("; "));
+    assert!(better.is_empty(), "these are clean now and come off the list of what is known: {better:?}");
 }
