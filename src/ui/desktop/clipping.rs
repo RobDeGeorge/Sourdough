@@ -267,7 +267,9 @@ fn ways(rest: &Places, eyes: Vec3, lap: f32) -> Vec<(&'static str, Vec<(Pose, [b
     let mut plans = |name, frames: Vec<(postures::Plan, Vec3, f32)>| all.push((name, frames.into_iter().map(|(p, eye, yaw)| (lay(&p, eye, (yaw, 0.0), rest, eyes), std::array::from_fn(|a| p.hands[a].is_some() || p.handles[a].is_some()))).collect()));
     let seat = |high_seat: f32, down: f32| {
         let on = Vec3::Y * high_seat;
-        (postures::sits(on, Vec3::NEG_Z, down, high, &|_| Some(0.0)), on + Vec3::Y * 0.74 + Vec3::new(0.0, (1.0 - down) * 0.30, 0.0), 0.0)
+        // On the way down the eyes go where they go in the game, from over one's feet before the seat.
+        let eye = postures::eyes_go(Vec3::new(0.0, 1.62, -0.48), on + Vec3::Y * 0.74, Vec3::NEG_Z, down);
+        (postures::sits(on, Vec3::NEG_Z, down, high, &|_| Some(0.0)), eye, 0.0)
     };
     plans("sits", vec![seat(0.45, 1.0), seat(0.45, 0.5)]);
     plans("sits low", vec![seat(0.28, 1.0)]);
