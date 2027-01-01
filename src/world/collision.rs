@@ -116,7 +116,7 @@ static FIRM: AtomicBool = AtomicBool::new(true);
 /// one point to lie on and turned about it for ever. So each level face gets four corners, as far apart as there are; the others go a
 /// few millimetres back, more the further out they lie, for a hull smooths away what slopes less than a degree and a half. A face whose
 /// first four carry well enough stays as it is, and so does a shape that would lose more than a centimetre: feet would sink into the
-/// round paving in the yard, six metres wide, by five.
+/// round paving in the yard, six metres wide, by five. The centimetre is one of the model's own: put up larger, it is more.
 fn firm(hull: ConvexPolyhedron, ways: &[Vec3]) -> ConvexPolyhedron {
     const MOST: f32 = 0.01;
     let firmer = four_cornered(hull.clone(), ways);
@@ -207,6 +207,45 @@ pub fn collider(solid: Option<SolidDef>, mesh: &Mesh) -> Option<Collider> {
     }
 }
 
+/// The cove as it comes out of Blender: what is solid there, and every model with its place and its meshes.
+#[cfg(test)]
+pub fn cove() -> (crate::area::Layout, Vec<(String, Transform, Vec<Mesh>)>) {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/areas/twinmoon_cove/");
+    let raw = std::fs::read(format!("{folder}scene.glb")).unwrap();
+    let long = u32::from_le_bytes(raw[12..16].try_into().unwrap()) as usize;
+    let scene: serde_json::Value = serde_json::from_slice(&raw[20..20 + long]).unwrap();
+    let layout: crate::area::Layout = serde_json::from_str(&std::fs::read_to_string(format!("{folder}layout.json")).unwrap()).unwrap();
+    let bytes = &raw[28 + long..];
+    let number = |v: &serde_json::Value| v.as_u64().unwrap_or(0) as usize;
+    // Where an accessor's numbers begin, how far apart they are, and how many.
+    let numbers = |of: &serde_json::Value, size: usize| {
+        let a = &scene["accessors"][number(of)];
+        let view = &scene["bufferViews"][number(&a["bufferView"])];
+        (number(&view["byteOffset"]) + number(&a["byteOffset"]), number(&view["byteStride"]).max(size), number(&a["count"]), number(&a["componentType"]))
+    };
+    let mesh_of = |part: &serde_json::Value| {
+        let (from, step, many, _) = numbers(&part["attributes"]["POSITION"], 12);
+        let points: Vec<[f32; 3]> = (0..many).map(|i| [0, 4, 8].map(|k| f32::from_le_bytes(bytes[from + i * step + k..][..4].try_into().unwrap()))).collect();
+        let wide = if numbers(&part["indices"], 0).3 == 5125 { 4 } else { 2 };
+        let (from, step, many, _) = numbers(&part["indices"], wide);
+        let faces = (0..many).map(|i| bytes[from + i * step..][..wide].iter().rev().fold(0, |n, b| n << 8 | *b as u32)).collect();
+        Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points).with_inserted_indices(bevy::mesh::Indices::U32(faces))
+    };
+    let of = |v: &serde_json::Value, k: usize, or: f32| v[k].as_f64().map_or(or, |x| x as f32);
+    let nodes = scene["nodes"].as_array().unwrap().iter().filter_map(|node| {
+        let parts = scene["meshes"][number(node.get("mesh")?)]["primitives"].as_array()?;
+        let (p, r, s) = (&node["translation"], &node["rotation"], &node["scale"]);
+        let at = Transform {
+            translation: Vec3::from_array([0, 1, 2].map(|k| of(p, k, 0.0))),
+            rotation: Quat::from_array([0, 1, 2, 3].map(|k| of(r, k, if k == 3 { 1.0 } else { 0.0 }))),
+            scale: Vec3::from_array([0, 1, 2].map(|k| of(s, k, 1.0))),
+        };
+        Some((node["name"].as_str().unwrap_or_default().to_string(), at, parts.iter().map(&mesh_of).collect()))
+    });
+    let all = nodes.collect();
+    (layout, all)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,18 +256,22 @@ mod tests {
         Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points).with_inserted_indices(bevy::mesh::Indices::U32(faces))
     }
 
-    /// A nightstand with two corners cut by 3 mm, and a round table: what lies flat on them has more than one point to lie on.
+    /// Mara's nightstand out of the scene, with her book on it, and a round table: what lies flat there has more than one point to lie on.
     #[test]
     fn a_top_of_many_corners_carries_what_lies_on_it() {
-        let stand = [(-0.2, 0.199), (-0.199, 0.202), (0.199, 0.202), (0.2, 0.199), (0.2, -0.2), (-0.2, -0.2)];
-        let round = (0..24).map(|i| Vec2::from_angle(i as f32 / 24.0 * std::f32::consts::TAU) * 0.3).map(|p| (p.x, p.y));
-        let book = Collider::cuboid(0.24, 0.03, 0.18);
-        for (name, plan) in [("the nightstand", stand.to_vec()), ("the round table", round.collect())] {
-            let mesh = of_points(plan.iter().flat_map(|(x, z)| [Vec3::new(*x, 0.0, *z), Vec3::new(*x, 0.5, *z)]).collect());
+        let (_, scene) = cove();
+        let named = |name: &str| scene.iter().find(|(n, ..)| n == name).map(|(_, at, meshes)| (meshes[0].clone(), *at)).unwrap();
+        let (stand, stands) = named("House_mara_nightstand");
+        let (book, lies) = named("House_book_mara");
+        let round = (0..24).map(|i| Vec2::from_angle(i as f32 / 24.0 * std::f32::consts::TAU) * 0.3);
+        let round = of_points(round.flat_map(|p| [Vec3::new(p.x, 0.0, p.y), Vec3::new(p.x, 0.5, p.y)]).collect());
+        let flat = Transform::from_xyz(0.01, 0.514, 0.0).with_rotation(Quat::from_rotation_y(0.26));
+        let cases = [("the nightstand", stand, stands, collider(Some(SolidDef::Loose { density: 1.0 }), &book).unwrap(), lies), ("the round table", round, Transform::IDENTITY, Collider::cuboid(0.24, 0.03, 0.18), flat)];
+        for (name, mesh, at, thing, lies) in cases {
             let points = |firmly: bool| {
                 let top = hull(&mesh, &FROM_ABOVE, firmly).unwrap();
                 let mut found = vec![];
-                avian3d::collision::collider::contact_query::contact_manifolds(&top, Vec3::ZERO, Quat::IDENTITY, &book, Vec3::new(0.01, 0.514, 0.0), Quat::from_rotation_y(0.26), 0.01, &mut found);
+                avian3d::collision::collider::contact_query::contact_manifolds(&top, at.translation, at.rotation, &thing, lies.translation, lies.rotation, 0.01, &mut found);
                 found.iter().map(|m| m.points.len()).sum::<usize>()
             };
             assert!(points(true) >= 4, "{name}: {} points", points(true));

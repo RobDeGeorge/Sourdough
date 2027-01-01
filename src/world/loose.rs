@@ -828,45 +828,16 @@ mod tests {
     /// (1 January), and what never sleeps costs the physics in every step.
     #[test]
     fn a_minute_after_the_start_everything_in_the_house_lies_still() {
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/areas/twinmoon_cove/");
-        let raw = std::fs::read(format!("{folder}scene.glb")).unwrap();
-        let long = u32::from_le_bytes(raw[12..16].try_into().unwrap()) as usize;
-        let scene: serde_json::Value = serde_json::from_slice(&raw[20..20 + long]).unwrap();
-        let layout: crate::area::Layout = serde_json::from_str(&std::fs::read_to_string(format!("{folder}layout.json")).unwrap()).unwrap();
-        let bytes = &raw[28 + long..];
-        let number = |v: &serde_json::Value| v.as_u64().unwrap_or(0) as usize;
-        // Where an accessor's numbers begin, how far apart they are, and how many.
-        let numbers = |of: &serde_json::Value, size: usize| {
-            let a = &scene["accessors"][number(of)];
-            let view = &scene["bufferViews"][number(&a["bufferView"])];
-            (number(&view["byteOffset"]) + number(&a["byteOffset"]), number(&view["byteStride"]).max(size), number(&a["count"]), number(&a["componentType"]))
-        };
-        let mesh_of = |part: &serde_json::Value| {
-            let (from, step, many, _) = numbers(&part["attributes"]["POSITION"], 12);
-            let points: Vec<[f32; 3]> = (0..many).map(|i| [0, 4, 8].map(|k| f32::from_le_bytes(bytes[from + i * step + k..][..4].try_into().unwrap()))).collect();
-            let wide = if numbers(&part["indices"], 0).3 == 5125 { 4 } else { 2 };
-            let (from, step, many, _) = numbers(&part["indices"], wide);
-            let faces = (0..many).map(|i| bytes[from + i * step..][..wide].iter().rev().fold(0, |n, b| n << 8 | *b as u32)).collect();
-            Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points).with_inserted_indices(bevy::mesh::Indices::U32(faces))
-        };
-        let of = |v: &serde_json::Value, k: usize, or: f32| v[k].as_f64().map_or(or, |x| x as f32);
-
+        let (layout, scene) = super::super::collision::cove();
         let (mut still, mut things) = (vec![], vec![]);
-        for node in scene["nodes"].as_array().unwrap() {
-            let Some(parts) = node.get("mesh").and_then(|m| scene["meshes"][number(m)]["primitives"].as_array()) else { continue };
-            let name = node["name"].as_str().unwrap_or_default();
-            let (p, r, s) = (&node["translation"], &node["rotation"], &node["scale"]);
-            let at = Transform {
-                translation: Vec3::from_array([0, 1, 2].map(|k| of(p, k, 0.0))),
-                rotation: Quat::from_array([0, 1, 2, 3].map(|k| of(r, k, if k == 3 { 1.0 } else { 0.0 }))),
-                scale: Vec3::from_array([0, 1, 2].map(|k| of(s, k, 1.0))),
-            };
-            let solid = layout.solids.get(name).copied();
-            let shells = || parts.iter().map(&mesh_of).filter_map(move |m| Some((super::super::collision::collider(solid, &m)?, Aabb3::of(&m))));
+        for (name, at, meshes) in scene {
+            let solid = layout.solids.get(&name).copied();
+            let shells: Vec<_> = meshes.iter().filter_map(|m| Some((super::super::collision::collider(solid, m)?, Aabb3::of(m)))).collect();
             match solid {
-                Some(crate::area::SolidDef::Loose { density }) if name.starts_with("House_") => things.push((name.to_string(), at, density, shells().collect::<Vec<_>>())),
+                // The bucket, the stool and the sticks by the stove are called otherwise, but have "house" in their names too.
+                Some(crate::area::SolidDef::Loose { density }) if name.to_lowercase().contains("house") => things.push((name, at, density, shells)),
                 Some(crate::area::SolidDef::Loose { .. }) => {}
-                _ => still.extend(shells().map(|(shape, _)| (shape, at))),
+                _ => still.extend(shells.into_iter().map(|(shape, _)| (shape, at))),
             }
         }
         assert!(still.len() > 200 && things.len() > 10, "{} and {}", still.len(), things.len());
