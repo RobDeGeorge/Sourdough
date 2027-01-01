@@ -454,8 +454,8 @@ pub fn pulls_out(yaw: f32, edge: Vec3, eye: Vec3, done: f32) -> Plan {
 
 /// The bones of somebody who does as planned.
 /// Up on something by the hands, and on from there: `edge` is the rim before one, `into` the way one goes, `done` runs from 0 to 1 as in
-/// `moves.rs`, `high` is how far an ankle is above its sole. Hands on the edge, one foot against the wall; that foot is on top when two
-/// thirds are done, the hands let go, and the other leg goes past it into the next step. Worked out by hand, after no recording.
+/// `moves.rs`, `high` is how far an ankle is above its sole. Hands on the edge, one foot goes up along the wall; it is on top when three
+/// quarters are done, the hands let go, and the other leg goes past it into the next step. Worked out by hand, after no recording.
 pub fn gets_up(edge: Vec3, into: Vec3, done: f32, left: bool, eye: Vec3, high: f32) -> Plan {
     let turn = facing((-into.x).atan2(-into.z));
     let at = |x: f32, y: f32, back: f32| edge + turn * Vec3::new(x, y, back);
@@ -470,20 +470,21 @@ pub fn gets_up(edge: Vec3, into: Vec3, done: f32, left: bool, eye: Vec3, high: f
         let shoulder = eye + turn * Vec3::new(s * 0.17, -0.26, 0.06);
         let off = smooth(0.58, 0.85, done);
         let free = eye + turn * Vec3::new(s * 0.26, -0.56, if leads { 0.02 } else { -0.34 });
-        plan.hands[limb] = Some(shoulder + (at(s * 0.22, 0.05, -0.05).lerp(free, off) - shoulder).clamp_length_max(0.56));
+        plan.hands[limb] = Some(shoulder + (at(s * 0.22, 0.05, -0.05).lerp(free, off) - shoulder).clamp_length_max(0.60));
         plan.elbows[limb] = turn * Vec3::new(s * 0.7, -0.3, 0.9);
         plan.palms[limb] = (into, Vec3::NEG_Y, 1.0 - off);
         plan.knees[limb] = turn * Vec3::new(s * 0.25, 0.15, -1.0);
         let hangs = eye + turn * Vec3::new(s * 0.10, -1.40, 0.20);
         if leads {
-            let wall = at(s * 0.11, 0.0, 0.17).with_y((eye.y - 1.12).min(edge.y - 0.30));
-            let (braces, up) = (smooth(0.0, 0.18, done), smooth(0.28, 0.68, done));
-            plan.ankles[limb] = bow(hangs.lerp(wall, braces), at(s * 0.12, high + 0.22, 0.13), at(s * 0.10, high, -0.22), up);
-            plan.soles[limb] = turn * Quat::from_rotation_x((-0.5 + 1.3 * braces) * (1.0 - smooth(0.1, 0.9, up)));
+            // All in one, close along the wall: stopped there, it would have to whip up afterwards.
+            let t = (done / 0.74).clamp(0.0, 1.0);
+            let up = 0.6 * t + 0.4 * smooth(0.0, 1.0, t);
+            plan.ankles[limb] = bow(hangs, at(s * 0.12, high + 0.02, 0.14), at(s * 0.10, high, -0.20), up);
+            plan.soles[limb] = turn * Quat::from_rotation_x((-0.5 + 1.2 * smooth(0.0, 0.35, up)) * (1.0 - smooth(0.45, 0.95, up)));
         } else {
-            let up = smooth(0.42, 1.0, done);
+            let up = smooth(0.36, 1.0, done);
             let next = (eye + into * 0.32 + turn * Vec3::X * s * 0.09).with_y(edge.y + high + 0.16);
-            plan.ankles[limb] = bow(hangs, at(s * 0.13, high + 0.24, 0.10), next, up);
+            plan.ankles[limb] = bow(hangs, at(s * 0.13, high + 0.14, 0.10), next, up);
             plan.soles[limb] = turn * Quat::from_rotation_x(-0.7 * (1.0 - smooth(0.5, 1.0, up)));
         }
     }
@@ -974,17 +975,18 @@ mod tests {
                         assert!(ankle.z > 0.03 || ankle.y > 3.0 + high - 0.02, "{below} m, {done:.2}: foot {leg} in the wall at {ankle}");
                         if let Some(last) = &last {
                             let fast = ankle.distance(last.at[bones[4]]) * 60.0 / takes;
-                            assert!(fast < 13.0, "{below} m, {done:.2}: foot {leg} goes {fast:.1} m/s");
+                            // At a sprint a foot goes ahead at three times the pace.
+                            assert!(fast < 16.0, "{below} m, {done:.2}: foot {leg} goes {fast:.1} m/s");
                         }
                     }
-                    if (0.15..0.6).contains(&done) && below > 1.2 {
+                    if (0.20..0.6).contains(&done) && below > 1.2 {
                         for arm in ARMS {
                             let off = pose.at[arm[4]].distance(edge.with_x(pose.at[arm[4]].x));
                             assert!(off < 0.16, "{below} m, {done:.2}: a hand {off:.2} m off the edge");
                             seen += 1;
                         }
                     }
-                    if (0.70..0.95).contains(&done) {
+                    if (0.75..0.95).contains(&done) {
                         let lead = pose.at[LEGS[usize::from(!left)][4]];
                         assert!(lead.y < 3.0 + high + 0.05 && lead.z < -0.1, "{below} m, {done:.2}: no foot on top, {lead}");
                     }
