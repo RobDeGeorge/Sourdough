@@ -365,6 +365,9 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     let covered = wish.scalp < 1.0;
     let root = if covered { (wish.hair.lerp(Vec3::splat(wish.hair.dot(Vec3::new(0.21, 0.72, 0.07))), 0.20) * 0.90 * wish.scalp).lerp(tone * 0.55, 0.30 * fair) } else { root };
     let edge = (covered && !wish.shaved).then(|| hairline(from));
+    let shaved = wish.shaved.then(|| hairline(from));
+    // Hairs lighter than the skin they stand in do not shade it: between them it is seen, and each is seen on it.
+    let pale_hair = smooth(0.02, 0.25, (wish.hair.element_sum() - tone.element_sum()) / 3.0);
     // How much of the scalp is seen dark at a place: nowhere does it end sharply.
     let ground = |i: usize| edge.as_ref().map_or(0.0, |edge| smooth(0.40, 0.97, Between::new(i, size, from.size).of(edge)[0]));
     // Hair that has just been cut shows its skin between.
@@ -386,6 +389,7 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
             None => [a[i], b[i], c[i], d[i]].map(|q| q.map(|v| to(v as f32))),
             Some(_) => { let at = Between::new(i, size, from.size); [a, b, c, d].map(|l| at.of(l)) }
         };
+        let mut speck = 0.0;
         let mut q = match life {
             None => tone * Vec3::new(a[0], a[1], a[2]) * 2.0,
             Some((real, by, strong, pale)) => {
@@ -398,9 +402,10 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
                 }
                 let own = own * by;
                 let hairs = Vec3::new(to(real.stubble[k] as f32), to(real.stubble[k + 1] as f32), to(real.stubble[k + 2] as f32));
+                speck = (1.0 - hairs.element_sum() / 3.0) * stubble * pale_hair;
                 // Its lips have their color already.
                 a[3] *= 0.25 + 0.50 * pale;
-                tone * Vec3::ONE.lerp(Vec3::new(1.05, 0.92, 0.90), pale) * own.max(Vec3::splat(0.01)).powf(strong) * Vec3::ONE.lerp(hairs, stubble)
+                tone * Vec3::ONE.lerp(Vec3::new(1.05, 0.92, 0.90), pale) * own.max(Vec3::splat(0.01)).powf(strong) * Vec3::ONE.lerp(hairs, stubble * (1.0 - pale_hair))
             }
         };
         q = q.lerp(flush, b[0] * red * 0.5);
@@ -409,11 +414,12 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
         q *= Vec3::ONE - Vec3::new(0.36, 0.50, 0.60) * (b[3] * freckles);
         q = q.lerp(lips * (d[3] * 2.0), a[3]);
         q *= Vec3::ONE - Vec3::new(0.24, 0.32, 0.32) * (c[3] * lines);
-        q = q.lerp(shadow, c[2] * stubble * 0.95);
+        q = q.lerp(shadow, c[2] * stubble * 0.95 * (1.0 - 0.78 * if real.is_some() { pale_hair } else { 0.0 }));
+        q = q.lerp(wish.hair * 0.85, (speck * 2.0).min(0.85));
         let under = ground(i);
         // Shaved: the skin with a haze of short hairs, that ends nowhere sharply.
         let haze = q * 0.55 + wish.hair * 0.25;
-        q = q.lerp(if wish.shaved { haze } else { root }, if wish.shaved { c[1] * c[1] * 0.75 } else if covered { under } else { c[1] * 0.92 });
+        q = q.lerp(if wish.shaved { haze } else { root }, if let Some(soft) = &shaved { smooth(0.25, 1.0, Between::new(i, size, from.size).of(soft)[0]) * 0.45 } else if covered { under } else { c[1] * 0.92 });
         // On a head made anew the hairs themselves come after, over this.
         q = q.lerp(brow, c[0] * if real.is_some() { 0.70 } else { 1.0 });
         q = q.lerp(Vec3::new(0.50, 0.235, 0.190), d[0]);

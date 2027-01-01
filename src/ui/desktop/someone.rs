@@ -36,7 +36,7 @@ pub const LETTERS: usize = 16;
 pub type Tone = [u8; 3];
 
 pub const SKINS: [Tone; 6] = [[241, 211, 189], [221, 176, 146], [198, 143, 104], [160, 107, 72], [118, 76, 57], [78, 48, 36]];
-pub const HAIRS: [Tone; 7] = [[34, 29, 26], [74, 50, 34], [96, 75, 59], [152, 101, 56], [201, 165, 106], [196, 192, 186], [125, 47, 31]];
+pub const HAIRS: [Tone; 7] = [[34, 29, 26], [74, 50, 34], [96, 75, 59], [152, 101, 56], [201, 165, 106], [196, 192, 186], [138, 76, 44]];
 
 /// Something one wears or lets grow: how it is kept, and how the page calls it.
 #[derive(Clone, Copy)]
