@@ -520,6 +520,13 @@ pub struct GrassPaint([Handle<Painted>; 2], Flowering);
 /// What flowers wear and their numbers; none while the switch is off.
 type Flowering = Option<(Handle<Painted>, FlowersRecipe)>;
 
+#[cfg(test)]
+impl GrassPaint {
+    pub fn none() -> Self {
+        Self(default(), None)
+    }
+}
+
 impl GrassPaint {
     /// All that grows here wears one of these.
     pub fn all(&self) -> impl Iterator<Item = &Handle<Painted>> {
