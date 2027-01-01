@@ -60,7 +60,12 @@ impl Bulk {
     pub fn of<'a>(cloth: impl Iterator<Item = (&'a [[f32; 3]], &'a [[u16; 4]], &'a [[f32; 4]])>, hands: [&[[f32; 3]]; 2], rest: &Places) -> Self {
         let mut on: Vec<Vec<Vec3>> = vec![vec![]; rest.len()];
         for (points, index, weight) in cloth {
+            // Where a cloth was cut open for its picture two points lie at one place: they count once, or it would be measured thicker there.
+            let mut been = std::collections::HashSet::new();
             for ((p, i), w) in points.iter().zip(index).zip(weight) {
+                if !been.insert(p.map(|v| (v * 20_000.0).round() as i32)) {
+                    continue;
+                }
                 let bone = mine(i, w);
                 on[bone].push(Vec3::from(*p) - rest[bone]);
             }
