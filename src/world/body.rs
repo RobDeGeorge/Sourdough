@@ -475,6 +475,7 @@ fn stand(
     let hands = [0, 1].map(|side| match mode {
         MoveMode::Row if grips.0[side].is_some() => CLOSED,
         MoveMode::Ride => CLOSED,
+        MoveMode::Walk if (moves.climbing().is_some() || moves.gliding().is_some()) && switches.on("moves_body") && wrists.0[side].is_none() => CLOSED,
         _ if wrists.1[side] || used[side].is_some_and(|u| u.1 > 0.5) => CLOSED,
         _ if gloved && side == 0 => GLOVED,
         _ => OPEN,
@@ -484,6 +485,16 @@ fn stand(
         v.set_if_neq(if seen && (!shown.whole && !old || hand.is_none_or(|h| h.1 & hands[h.0] != 0)) { Visibility::Inherited } else { Visibility::Hidden });
     }
     let arms = seen && there && (shown.whole || !old.is_empty());
+    {
+        static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+        let says: Vec<_> = flesh.iter().filter_map(|(v, h, old)| h.map(|h| format!("{}/{}{}={:?}", h.0, h.1, if old { "old" } else { "" }, *v))).collect();
+        let line = format!("whole {} hands {hands:?} holds {:?} {:?} glides {} | {}", shown.whole, wrists.0.map(|w| w.is_some()), wrists.1, moves.gliding().is_some(), says.join(" "));
+        let mut last = LAST.lock().unwrap();
+        if *last != line {
+            println!("FAIL  GLOVE at {:.2}: {line}", time.elapsed_secs());
+            *last = line;
+        }
+    }
     if shown.arms != arms {
         shown.arms = arms;
     }
@@ -586,6 +597,22 @@ fn stand(
             let eye = eye + Vec3::Y * 0.10;
             (11, eye, Some(postures::hangs(edge, into, along + step, (fast.abs() / 0.4).min(1.0), fast, wall, eye, high)))
         }
+        _ if let Some((on, fast)) = moves.gliding().filter(|_| body_moves) => {
+            let [a, b] = on.0;
+            (15, eye, Some(postures::glides(postures::bar(a, b, fast, eye), fast, on.along().dot(eye - a), eye)))
+        }
+        _ if let Some((on, out)) = moves.climbing().filter(|_| body_moves) => {
+            let frame = Transform::from_translation(on.foot).with_rotation(Quat::from_rotation_y(out.z.atan2(-out.x)));
+            let top = frame.rotation.inverse() * (on.top - on.foot);
+            let ladder = Ladder { foot: Vec3::ZERO, knee: top * 0.5, top, rung: on.rung };
+            if on.rope() {
+                (13, eye, Some(postures::on_rope(frame, &ladder, eye, high)))
+            } else {
+                let under = space.cast_ray(eye - Vec3::Y * 0.3, Dir3::NEG_Y, 2.5, true, &not).filter(|h| h.distance > 0.0);
+                let stood = under.map_or(0.0, |h| postures::stood(eye.y, eye.y - 0.3 - h.distance));
+                (7, eye, Some(postures::climbs(frame, &ladder, eye, high, stood, &sand)))
+            }
+        }
         _ if own.roofed.is_some() => {
             own.crawl += dt * motion.vel.xz().dot((Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z).xz()) / postures::CRAWLS;
             let floor = ground(&space, &not, feet.y, eye.with_y(feet.y)).0;
@@ -640,6 +667,7 @@ fn stand(
         let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low || stoop.now > 0.25, sliding: moves.sliding(), dt: time.delta_secs() };
         own.gait.real = switches.on("real_walk");
         own.gait.lap = shown.lap;
+        own.gait.short = !switches.on("long_steps");
         // The second jump: knees up, and down again before one lands. Over a thing one puts a hand on, the legs swing past it, now on this side, now on that.
         let bump = |t: f32, up: f32, holds: f32, down: f32| smoothly(t / up) * (1.0 - smoothly((t - holds) / (down - holds)));
         let over = moves.over().filter(|_| body_moves);
