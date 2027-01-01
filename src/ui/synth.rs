@@ -1574,6 +1574,12 @@ impl<C: BaseAudioContext> Synth<C> {
                 burst!(puff(Bandpass, r!(900.0, 1300.0), r!(750.0, 1000.0), 0.8, 0.46, r!(0.15, 0.19)).attack(0.18));
                 burst!(puff(Bandpass, r!(2600.0, 3400.0), 2300.0, 0.9, 0.40, r!(0.03, 0.06)).attack(0.16));
             }
+            // A piece of a ride along a cable: a wheel on a wire, the higher the faster one goes (`loud`). The next piece begins before it ends.
+            "wire" => {
+                let high = 0.7 + 0.6 * loud;
+                burst!(puff(Bandpass, r!(1900.0, 2100.0) * high, r!(1850.0, 2050.0) * high, 3.0, 0.34, r!(0.20, 0.25)).attack(0.14));
+                burst!(puff(Bandpass, r!(420.0, 470.0) * high, 430.0 * high, 2.0, 0.34, r!(0.22, 0.27)).attack(0.14));
+            }
             "step_water" => {
                 burst!(puff(Bandpass, r!(700.0, 1100.0), 1900.0, 0.8, 0.24, 0.45).attack(0.03));
                 self.bubbles(to, 3, 0.10);
@@ -1888,12 +1894,12 @@ impl<C: BaseAudioContext> Synth<C> {
 }
 
 /// Everything `play` knows.
-pub const SOUNDS: [&str; 49] = [
+pub const SOUNDS: [&str; 50] = [
     "howl", "howl_back", "growl", "wolf_breath", "wolf_step", "wolf_lands", "branch",
     "anvil", "timber", "rig", "joint",
     "whoosh", "straw", "creak", "door_shut", "blow", "snort",
     "slide_sand", "slide_grass", "slide_dirt", "slide_stone", "slide_wood",
-    "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "hood", "legs", "touchdown", "clang", "laser", "portal_blue", "portal_orange", "portal_open", "portal_no", "portal_through", "knock_heavy", "knock_light", "knock_stone", "drip",
+    "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "wire", "hood", "legs", "touchdown", "clang", "laser", "portal_blue", "portal_orange", "portal_open", "portal_no", "portal_through", "knock_heavy", "knock_light", "knock_stone", "drip",
 ];
 
 

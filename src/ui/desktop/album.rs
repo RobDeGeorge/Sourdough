@@ -26,6 +26,9 @@ struct Shot {
     /// The room is cleared before and everything put into it anew, as when the page is opened.
     #[serde(default)]
     fresh: bool,
+    /// How many pictures long to stand there after it, and say how long each took.
+    #[serde(default)]
+    hold: u32,
 }
 
 #[derive(Resource)]
@@ -34,6 +37,8 @@ struct Album {
     at: usize,
     /// Pictures since they stand there as asked; before that it is 0.
     stands: u32,
+    /// How long each of those took that are counted, in ms.
+    took: Vec<f32>,
 }
 
 pub struct AlbumPlugin;
@@ -43,11 +48,11 @@ impl Plugin for AlbumPlugin {
         let Ok(path) = std::env::var("MINDTIDE_PEOPLE") else { return };
         let text = std::fs::read_to_string(&path).expect("MINDTIDE_PEOPLE should be readable");
         let shots = serde_json::from_str(&text).expect("a list of pictures");
-        app.insert_resource(Album { shots, at: 0, stands: 0 }).add_systems(Last, take);
+        app.insert_resource(Album { shots, at: 0, stands: 0, took: vec![] }).add_systems(Last, take);
     }
 }
 
-fn take(mut commands: Commands, mut bench: ResMut<Bench>, mut album: ResMut<Album>, mut draft: ResMut<Draft>, mut figure: ResMut<Figure>, picture: Option<Res<Picture>>, programs: Option<Res<Waiting>>, mut exit: MessageWriter<AppExit>) {
+fn take(time: Res<Time<Real>>, mut commands: Commands, mut bench: ResMut<Bench>, mut album: ResMut<Album>, mut draft: ResMut<Draft>, mut figure: ResMut<Figure>, picture: Option<Res<Picture>>, programs: Option<Res<Waiting>>, mut exit: MessageWriter<AppExit>) {
     if !draft.open {
         return;
     }
@@ -88,7 +93,17 @@ fn take(mut commands: Commands, mut bench: ResMut<Bench>, mut album: ResMut<Albu
         let dir = std::env::var("MINDTIDE_SHOTS").unwrap_or_else(|_| "target/people".into());
         commands.spawn(of).observe(save_to_disk(format!("{dir}/{:03}-{}.png", album.at, shot.name)));
     }
-    if album.stands > settled + 2 {
+    let hold = shot.hold;
+    if hold > 0 && album.stands > settled + 30 {
+        album.took.push(time.delta_secs() * 1000.0);
+    }
+    if album.stands > settled + 2 && (hold == 0 || album.took.len() >= hold as usize) {
+        if hold > 0 {
+            album.took.sort_by(f32::total_cmp);
+            let (many, name) = (album.took.len(), &shot.name);
+            info!("TOOK {name}: {:.3} ms in the middle, {:.3} on average, of {many}", album.took[many / 2], album.took.iter().sum::<f32>() / many as f32);
+            album.took.clear();
+        }
         (album.at, album.stands) = (album.at + 1, 0);
     }
 }
