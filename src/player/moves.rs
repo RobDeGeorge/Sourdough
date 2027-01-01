@@ -1526,6 +1526,61 @@ mod tests {
         }
     }
 
+    /// A wall of six metres whose face is at z = 0.45, met so fast, at that slant, with so much room between it and the body where it
+    /// begins; Space is pressed there. Whether it catches one, and if not how near one came in the air and what else was against it.
+    fn meets_a_wall(app: &mut App, fast: f32, slant: f32, room: f32) -> Result<f32, String> {
+        app.world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
+                let both = Both { tall: Solids { query: &query, shape: &tall, filter: &filter }, low: Solids { query: &query, shape: &short, filter: &filter } };
+                let way = Vec3::new(slant.to_radians().cos(), 0.0, slant.to_radians().sin());
+                let (mut m, mut moves, r) = (Motion::standing_at(Vec3::new(0.2, 0.0, 0.45 - BODY_RADIUS - room)), Moves::default(), MovesRecipe::default());
+                (0..10).for_each(|_| motion::advance(&mut m, &both.tall, Vec3::ZERO, false, TICK));
+                m.vel = way * fast;
+                let (mut near, mut slow, mut low, mut steep) = (f32::MAX, f32::MAX, 0, 0);
+                for i in 0..64 {
+                    let ask = Ask { way, sprint: true, jump: i == 0, crouch: false, air: true, hangs: true, climb: None, keys: Vec2::ZERO, flow: FLOWS };
+                    if !moves.advance(&mut m, &both, ask, &r, TICK) {
+                        let wish = carried(&mut m, &moves, ask, way * RUN, &r, TICK);
+                        motion::advance(&mut m, &both.tall, wish, i == 0, TICK);
+                    }
+                    if moves.wall().is_some() {
+                        return Ok(m.vel.with_y(0.0).length());
+                    }
+                    if m.ground.is_none() && m.pos.x < 6.0 {
+                        let gap = 0.45 - BODY_RADIUS - m.pos.z;
+                        (near, slow) = (near.min(gap), slow.min(m.vel.with_y(0.0).length()));
+                        if gap < CATCHES {
+                            low += (m.feet().y < 0.35) as u32;
+                            steep += (m.vel.with_y(0.0).normalize_or_zero().z.abs() >= 0.75) as u32;
+                        }
+                    }
+                }
+                Err(format!("{near:.2} m off, {slow:.1} m/s, low {low}, steep {steep}"))
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_wall_is_caught_at_thirteen_metres_a_second_as_surely_as_at_seven() {
+        let mut app = world([block(Vec3::new(6.0, 4.0, 0.5), Vec3::new(3.0, 2.0, 0.7))]);
+        let (mut said, mut caught) = (String::new(), Vec::new());
+        for fast in [7.0f32, 9.0, 11.0, 13.0] {
+            let mut all = 0;
+            for slant in [0.0f32, 5.0, 10.0, 15.0, 25.0, 35.0, 45.0] {
+                said += &format!("\nWALL {fast} m/s, {slant} degrees:");
+                for room in [0.05f32, 0.2, 0.35, 0.5, 0.7, 1.0, 1.4] {
+                    match meets_a_wall(&mut app, fast, slant, room) {
+                        Ok(on) => (all, said) = (all + 1, said + &format!(" [{room}: yes {on:.1}]")),
+                        Err(why) => said += &format!(" [{room}: NO {why}]"),
+                    }
+                }
+            }
+            caught.push(all);
+        }
+        assert!(caught[0] > 38 && caught.iter().all(|n| *n >= caught[0]), "{caught:?} of 49 at 7, 9, 11, 13 m/s{said}");
+    }
+
     /// The two walls of the course (course.rs), laid along x: 6 m and 6.5 m long, 3 m between them.
     #[test]
     fn at_the_course_one_gets_from_the_first_wall_to_the_second() {
