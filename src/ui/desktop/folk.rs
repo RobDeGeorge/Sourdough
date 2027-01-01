@@ -409,8 +409,13 @@ mod tests {
             old.made = true;
             let who = Person::of(&old);
             assert!(who.face.is_empty() && who.body.is_empty());
-            // But for long hair, which waits: a ponytail there, tied here.
-            old.cut = if old.cut == "long" { "tied".into() } else { old.cut };
+            // But for long hair, which waits: a ponytail there, tied here. And a cap is a beanie now, over short hair.
+            assert_eq!(who.hat.is == "beanie", old.cut == "cap");
+            old.cut = match old.cut.as_str() {
+                "long" => "tied".into(),
+                "cap" => "crop".into(),
+                cut => cut.into(),
+            };
             assert_eq!(who.someone(), old);
             assert_eq!(Person::read(&who.write()).someone(), old);
         }
