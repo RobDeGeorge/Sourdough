@@ -45,10 +45,37 @@ pub struct AlbumPlugin;
 
 impl Plugin for AlbumPlugin {
     fn build(&self, app: &mut App) {
+        if std::env::var_os("MINDTIDE_HATS").is_some() {
+            app.add_systems(Last, other_hats.run_if(in_state(crate::state::AppState::Playing)));
+        }
         let Ok(path) = std::env::var("MINDTIDE_PEOPLE") else { return };
         let text = std::fs::read_to_string(&path).expect("MINDTIDE_PEOPLE should be readable");
         let shots = serde_json::from_str(&text).expect("a list of pictures");
         app.insert_resource(Album { shots, at: 0, stands: 0, took: vec![] }).add_systems(Last, take);
+    }
+}
+
+/// `MINDTIDE_HATS=1`: whoever one is puts on another hat ten times, as with "Done" on the page, and says the latest picture of each time.
+fn other_hats(time: Res<Time<Real>>, mut kept: ResMut<super::keep::Kept>, mut exit: MessageWriter<AppExit>, mut was: Local<(f32, usize, Vec<f32>)>) {
+    const EVERY: f32 = 4.0;
+    let (since, turn, took) = &mut *was;
+    *since += time.delta_secs();
+    took.push(time.delta_secs() * 1000.0);
+    // The first is only for waiting: the world has just begun.
+    if *since < if *turn == 0 { 20.0 } else { EVERY } {
+        return;
+    }
+    took.sort_by(f32::total_cmp);
+    println!("HAT {turn} latest {:.1} middle {:.1} late {}", took[took.len() - 1], took[took.len() / 2], took.iter().filter(|ms| **ms > 33.3).count());
+    (*since, *turn) = (0.0, *turn + 1);
+    took.clear();
+    if *turn > 10 {
+        exit.write(AppExit::Success);
+        return;
+    }
+    let now = kept.folk.who;
+    if let Some(who) = kept.folk.all.get_mut(now) {
+        who.hat.is = if who.hat.is == "beanie" { "no_hat" } else { "beanie" }.into();
     }
 }
 
