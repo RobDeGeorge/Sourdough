@@ -335,6 +335,8 @@ struct Standing {
     off: (Vec3, Vec3),
     ground: f32,
     lifts: f32,
+    /// How far it stands nearer than the take has it, because there is nothing under it there.
+    inwards: Vec3,
     /// Where the knee points, as the body sees it.
     points: Vec3,
     /// Not to be held for so long: it is setting itself right.
@@ -433,7 +435,7 @@ impl Lives {
         let (goes, calm) = (self.goes(), self.calm());
         for (leg, foot) in self.feet.iter_mut().enumerate() {
             let there = self.at + facing(self.yaw) * wider(leg, longer(balls[leg], goes, long), next.hips.x, calm);
-            foot.off.0 = foot.was - there.with_y(there.y + foot.ground);
+            foot.off.0 = foot.was - there.with_y(there.y + foot.ground) - foot.inwards;
             foot.off.1 = Vec3::ZERO;
         }
         (self.now, self.since) = (to as f32, 0.0);
@@ -472,6 +474,7 @@ impl Lives {
     }
 
     /// `neck`: in one's own eyes it has to be there, or one looks into one's own collar: the hips move, the feet stay.
+    /// `ground`: how high it is there and which way it faces; where there is none, as high as the soles and facing nowhere.
     pub fn step(&mut self, m: &Moment, rest: &Places, neck: Option<Vec3>, ground: &dyn Fn(Vec3) -> (f32, Vec3)) -> Pose {
         let dt = m.dt.clamp(0.0, 0.05);
         let flat = m.vel.with_y(0.0);
@@ -735,7 +738,8 @@ impl Lives {
         // Standing for a moment with the feet in each other's way, he sets one right, then the other.
         self.quiet = if stands { self.quiet + dt } else { 0.0 };
         if self.quiet > 0.30 {
-            let wrong = [0, 1].map(|leg| self.feet[leg].off.0.with_y(0.0).length());
+            // Nothing under it is as wrong as can be: he came to a stop with that one out over the edge.
+            let wrong = [0, 1].map(|leg| if self.feet[leg].held.is_some_and(|at| ground(at).1 == Vec3::ZERO) { 1.0 } else { self.feet[leg].off.0.with_y(0.0).length() });
             let leg = (wrong[1] > wrong[0]) as usize;
             if wrong[leg] > 0.06 {
                 (self.feet[leg].held, self.feet[leg].free, self.quiet) = (None, 0.24, 0.0);
@@ -752,6 +756,24 @@ impl Lives {
             // Under low hips a foot in the air is not swung up behind.
             ball.y -= (ball.y - rest[toe].y).max(0.0) * 0.6 * low.clamp(0.0, 1.0);
             let there = self.at + turn * ball - Vec3::Y * lifts;
+            // Who stands at an edge has both feet on it: the one that would be out over nothing comes in, no further than it must.
+            let slow = m.ground && m.vel.with_y(0.0).length() < 0.6;
+            let came = foot.inwards;
+            foot.inwards = Vec3::ZERO;
+            if slow && ground(there).1 == Vec3::ZERO {
+                let home = (m.feet - there).with_y(0.0);
+                let (mut out, mut on) = (0.0, 1.0);
+                for _ in 0..5 {
+                    let k = (out + on) * 0.5;
+                    if ground(there + home * k).1 == Vec3::ZERO { out = k } else { on = k }
+                }
+                foot.inwards = home * on;
+            }
+            // Held, it says itself where it is; else it goes there as it goes anywhere.
+            if foot.held.is_none() {
+                foot.off.0 -= foot.inwards - came;
+            }
+            let there = there + foot.inwards;
             let under = ground(there);
             let high = if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else { 0.0 };
             foot.ground += (high - foot.ground) * (1.0 - (-18.0 * dt).exp());
@@ -763,7 +785,8 @@ impl Lives {
                 Some(held) if down && held.distance(there.with_y(held.y)) < LETS_GO => foot.off = ((held - there).with_y(foot.off.0.y), Vec3::ZERO),
                 // From where it stood, wherever the take is by now.
                 Some(_) => (foot.held, foot.off) = (None, ((foot.was - there).with_y(foot.off.0.y), Vec3::ZERO)),
-                None if down && foot.off.0.with_y(0.0).length() < LETS_GO * 0.9 => foot.held = Some((there + foot.off.0).with_y(there.y)),
+                // On its way in from over the edge it is not down yet.
+                None if down && foot.off.0.with_y(0.0).length() < LETS_GO * 0.9 && !(slow && ground(there + foot.off.0).1 == Vec3::ZERO) => foot.held = Some((there + foot.off.0).with_y(there.y)),
                 None => {}
             }
             // On its way to where it should stand it is lifted: a step, and no sliding.
@@ -1072,6 +1095,41 @@ mod tests {
             println!("{what}: {steps} steps in {ran:.1} s of running, {landings} landings, a foot set down at most {under:.2} m beside the ground");
             assert!(landings == 3, "{what}: {landings} landings");
             assert!((2.0..5.5).contains(&(steps as f32 / (ran + 3.0))), "{what}: {steps} steps");
+        }
+    }
+
+    /// At the edge of a dock, whichever side of it is water: both feet on the planks, standing there as well as coming to a stop.
+    #[test]
+    fn at_an_edge_both_feet_stand_on_it() {
+        let (rest, _) = made();
+        for way in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+            for from in [0.0, 4.6, 8.4] {
+                let land = move |p: Vec3| if p.dot(way) < 0.06 { (0.0, Vec3::Y) } else { (0.0, Vec3::ZERO) };
+                let mut lives = Lives::new(&rest);
+                let (dt, stops) = (1.0 / 60.0, 1.0);
+                let mut feet = way * -from * (stops + 0.1);
+                let mut last: Option<Pose> = None;
+                for i in 0..420 {
+                    let t = i as f32 * dt;
+                    // Running he comes to a stop at the edge within a fifth of a second.
+                    let vel = way * from * (1.0 - (t - stops) / 0.2).clamp(0.0, 1.0);
+                    feet += vel * dt;
+                    let m = Moment { eye: feet + Vec3::Y * 1.62, feet, yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.0, holds: [None; 2], vel, ground: true, low: false, sliding: false, dt };
+                    let b = lives.step(&m, &rest, None, &land);
+                    for leg in LEGS {
+                        if let Some(was) = &last {
+                            let jump = (b.at[leg[5]] - was.at[leg[5]] - vel * dt).length();
+                            // Once set right they stay: nobody treads from foot to foot there.
+                            assert!(t < 5.0 || jump < 0.01, "{way} from {from}: a foot still moves {jump} at {t}");
+                            assert!(jump < 0.30, "{way} from {from}: a foot jumps {jump} at {t}");
+                        }
+                        let off = b.at[leg[5]] - feet;
+                        assert!(t < 3.0 || land(b.at[leg[5]]).1 != Vec3::ZERO, "{way} from {from}: at {t} a foot is over the water, {off}");
+                        assert!(t < 5.0 || off.y < rest[leg[5]].y + 0.03, "{way} from {from}: at {t} a foot is in the air, {off}");
+                    }
+                    last = Some(b);
+                }
+            }
         }
     }
 

@@ -448,12 +448,12 @@ fn shed(mut commands: Commands, shown: Res<Shown>, old: Query<Entity, With<Old>>
     }
 }
 
-/// Where the ground is that a foot can stand on: within a step of the soles, else as high as the soles are.
+/// Where the ground is that a foot can stand on: within a step of the soles, else as high as the soles are, and facing nowhere.
 fn ground(space: &SpatialQuery, not: &SpatialQueryFilter, soles: f32, at: Vec3) -> (f32, Vec3) {
     let from = at.with_y(soles + OVER);
     match space.cast_ray(from, Dir3::NEG_Y, OVER + UNDER, true, not) {
         Some(hit) if hit.normal.y > 0.5 && hit.distance > 0.0 => (from.y - hit.distance, hit.normal),
-        _ => (soles, Vec3::Y),
+        _ => (soles, Vec3::ZERO),
     }
 }
 
@@ -760,7 +760,10 @@ fn stand(
             }),
             None => (moves.second().filter(|_| body_moves).map_or(0.0, |t| bump(t, 0.14, 0.30, 0.65)), 0.0),
         };
-        let pose = own.gait.step(&moment, rest, eyes, &|at| ground(&space, &not, feet.y, at));
+        let pose = own.gait.step(&moment, rest, eyes, &|at| {
+            let (high, up) = ground(&space, &not, feet.y, at);
+            (high, if up == Vec3::ZERO { Vec3::Y } else { up })
+        });
         head.goes_to(eye.y - if motion.ground.is_some() { own.gait.sunk() } else { 0.0 }, time.delta_secs());
         // Read once, beside the game, as soon as somebody has this body.
         if switches.on("lives_by_takes") && own.lives.as_ref().is_none_or(|l| !l.fits(rest)) {
