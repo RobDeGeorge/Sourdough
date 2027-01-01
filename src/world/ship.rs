@@ -307,11 +307,13 @@ pub(super) struct Cabin {
     pub hands: [Vec3; 2],
     /// Along each of them, the way the thumb lies: the fist closes round that line.
     pub thumbs: [Vec3; 2],
+    /// At a bar instead, which is turned so far, in radians: the shoulders go with it.
+    pub bar: Option<f32>,
 }
 
 fn cabin(aboard: Res<Aboard>, switches: Res<Switches>, ships: Query<&Transform, With<Ship>>, parts: Query<(&Moving, &ChildOf, &Transform), Without<Ship>>, mut cabin: ResMut<Cabin>) {
     let Some((ship, frame)) = aboard.ship.and_then(|s| Some((s, ships.get(s).ok()?))) else { return };
-    (cabin.head, cabin.feet, cabin.turned) = (PILOT, None, None);
+    (cabin.head, cabin.feet, cabin.turned, cabin.bar) = (PILOT, None, None, None);
     cabin.frame = *frame;
     // Both stand upright.
     cabin.thumbs = [Vec3::Y; 2];
