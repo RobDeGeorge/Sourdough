@@ -13,6 +13,7 @@ use bevy::shader::{Shader, ShaderCache, ShaderCacheError, ShaderDefVal};
 
 /// What is wrong with each of these files, if anything is. `files`: name and text.
 fn faults(files: &[(String, String)]) -> Vec<String> {
+    let _alone = kept::alone();
     let mut cache = ShaderCache::<(), ()>::new((), |_, _, _| Ok(()));
     let id = |n: usize| AssetId::<Shader>::Uuid { uuid: Uuid::from_u128(n as u128 + 1) };
     for (n, (name, text)) in files.iter().enumerate() {
@@ -54,6 +55,7 @@ fn every_shader_can_be_read() {
 /// behind it: all but one were found there. That one, a name both imported and made here, only the check of our own finds.
 #[test]
 fn no_broken_shader_brings_the_compiler_down() {
+    let _alone = kept::alone();
     use wesl::{CompileOptions, resolver::VirtualResolver};
     let lib = "fn lit(a: f32) -> f32 { return a * 2.0; }\nfn loops(a: f32) -> f32 { return loops(a); }\nconst A = B; const B = A;\nstruct S { s: S }\n";
     let cases = [
@@ -98,6 +100,172 @@ fn no_broken_shader_brings_the_compiler_down() {
     // And where the check is on, as in tests, it does find a name that is there twice.
     let (_, twice) = cases.iter().find(|c| c.0 == "same name as an import").unwrap();
     assert!(compile(twice, true).unwrap_err().contains("lit"));
+}
+
+/// The finished texts are kept between two starts (`vendor/wesl/src/kept.rs`). What was kept must never be used for anything else.
+mod kept {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, MutexGuard};
+    use wesl::{CompileOptions, resolver::VirtualResolver};
+
+    /// The folder is one for the whole program: one test at a time, and nobody else compiles meanwhile.
+    static ONE: Mutex<()> = Mutex::new(());
+
+    pub fn alone() -> MutexGuard<'static, ()> {
+        ONE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    struct Folder(PathBuf, #[allow(dead_code)] MutexGuard<'static, ()>);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let one = alone();
+            let folder = std::env::temp_dir().join(format!("mindtide-kept-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&folder);
+            wesl::keep_texts(Some(folder.clone()));
+            Self(folder, one)
+        }
+        fn files(&self) -> Vec<PathBuf> {
+            let mut files: Vec<_> = std::fs::read_dir(&self.0).unwrap().map(|f| f.unwrap().path()).collect();
+            files.sort();
+            files
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            wesl::keep_texts(None);
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const MAIN: &str = "import package::lib::lit;\nimport constants::MANY;\n@fragment fn f() -> @location(0) vec4f {\n@if(!WET) { return vec4f(lit(1.0) * f32(MANY)); }\nreturn vec4f(f32(MANY));\n}";
+    const LIB: &str = "fn lit(a: f32) -> f32 { return a * 2.0; }";
+
+    /// The text, and whether it was there already.
+    fn made(main: &str, lib: &str, many: u32, wet: bool) -> (String, bool) {
+        let mut files = VirtualResolver::new();
+        files.add_module("package::main".parse().unwrap(), main.to_string().into());
+        files.add_module("package::lib".parse().unwrap(), lib.to_string().into());
+        files.add_module("constants".parse().unwrap(), format!("const MANY = {many}u;\n").into());
+        let mut options = CompileOptions { visibility: false, ..Default::default() };
+        options.features.flags.insert("WET".into(), wet.into());
+        options.features.flags.insert("OTHER".into(), true.into());
+        let before = wesl::found();
+        let got = wesl::compile(&"package::main".parse().unwrap(), &options, &files).map_err(|e| e.diagnostic().render_plain()).unwrap();
+        let mut paths: Vec<String> = got.modules.iter().map(|m| m.path.to_string()).collect();
+        paths.sort();
+        assert!(paths.contains(&"package::main".to_string()), "{paths:?}");
+        assert_eq!(paths.contains(&"package::lib".to_string()), !wet, "{paths:?}");
+        (got.to_string(), wesl::found() > before)
+    }
+
+    #[test]
+    fn the_second_time_it_is_there_and_reads_the_same() {
+        let folder = Folder::new("same");
+        let (first, was) = made(MAIN, LIB, 3, false);
+        assert!(!was && first.contains("lit"));
+        assert_eq!(made(MAIN, LIB, 3, false), (first, true));
+        assert_eq!(folder.files().len(), 1);
+    }
+
+    #[test]
+    fn whatever_it_was_made_from_changes_it_is_made_anew() {
+        let folder = Folder::new("anew");
+        let first = made(MAIN, LIB, 3, false).0;
+        // The shader itself, and one it takes something from.
+        let (main, was) = made(&MAIN.replace("lit(1.0)", "lit(4.0)"), LIB, 3, false);
+        assert!(!was && main != first && main.contains("4.0"));
+        let (lib, was) = made(MAIN, &LIB.replace("2.0", "7.0"), 3, false);
+        assert!(!was && lib.contains("7.0"));
+        // All of that went into the one file: nothing piles up while one works on a shader.
+        assert_eq!(folder.files().len(), 1);
+        // A setting, and a number from outside: each has a file of its own.
+        assert!(!made(MAIN, LIB, 3, true).1 && !made(MAIN, LIB, 5, false).1);
+        assert_eq!(folder.files().len(), 3);
+        assert!(made(MAIN, LIB, 3, true).1 && made(MAIN, LIB, 5, false).1);
+        assert!(made(MAIN, LIB, 5, false).0.contains('5'));
+    }
+
+    #[test]
+    fn a_broken_file_only_means_to_make_it_anew() {
+        let folder = Folder::new("broken");
+        let good = made(MAIN, LIB, 3, false).0;
+        let file = folder.files().remove(0);
+        let whole = std::fs::read(&file).unwrap();
+        let mut other = whole.clone();
+        let last = other.len() - 3;
+        other[last] ^= 1;
+        let broken = [vec![], whole[..whole.len() / 2].to_vec(), whole[..whole.len() - 1].to_vec(), other, vec![0xff; 400], b"\n\n\n".to_vec()];
+        for bytes in broken {
+            std::fs::write(&file, &bytes).unwrap();
+            assert_eq!(made(MAIN, LIB, 3, false), (good.clone(), false), "{} bytes", bytes.len());
+            assert_eq!(std::fs::read(&file).unwrap(), whole);
+        }
+        // No folder any more, or a file in its place: the game goes on without.
+        std::fs::remove_dir_all(&folder.0).unwrap();
+        assert_eq!(made(MAIN, LIB, 3, false), (good.clone(), false));
+        std::fs::write(&folder.0, "").unwrap();
+        assert_eq!(made(MAIN, LIB, 3, false), (good, false));
+        std::fs::remove_file(&folder.0).unwrap();
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_never_kept() {
+        let folder = Folder::new("wrong");
+        let mut files = VirtualResolver::new();
+        files.add_module("package::main".parse().unwrap(), "@fragment fn f() -> @location(0) vec4f { return vec4f(".into());
+        for _ in 0..2 {
+            assert!(wesl::compile(&"package::main".parse().unwrap(), &CompileOptions::default(), &files).is_err());
+        }
+        assert!(folder.files().is_empty());
+    }
+
+    #[test]
+    fn the_folder_does_not_grow_for_ever() {
+        use std::time::{Duration, SystemTime};
+        let folder = Folder::new("tidy");
+        (0..6).for_each(|many| _ = made(MAIN, LIB, many, false));
+        let files = folder.files();
+        let old = |file: &Path, days: u64| std::fs::File::options().append(true).open(file).unwrap().set_modified(SystemTime::now() - Duration::from_secs(days * 86400)).unwrap();
+        for (file, days) in files.iter().zip([0, 1, 2, 3, 4, 90]) {
+            old(file, days);
+        }
+        let (part, theirs) = (files[0].with_extension("7-1.part"), folder.0.join("notes.wgsl"));
+        for file in [&part, &theirs] {
+            std::fs::write(file, "").unwrap();
+            old(file, 90);
+        }
+        wesl::tidy(Duration::from_secs(45 * 86400), 3);
+        let mut left = files[..3].to_vec();
+        left.push(theirs);
+        left.sort();
+        assert_eq!(folder.files(), left);
+    }
+
+    /// Whoever changes the compiler, ours or what it is built on, changes what it makes of the same shader.
+    #[test]
+    fn another_compiler_does_not_use_what_this_one_made() {
+        fn look(folder: &Path, found: &mut Vec<PathBuf>) {
+            for path in std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()) {
+                if path.is_dir() {
+                    look(&path, found);
+                } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("kept.rs") {
+                    found.push(path);
+                }
+            }
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = vec![];
+        look(&root.join("vendor/wesl/src"), &mut files);
+        let mut files: Vec<(String, String)> = files.iter().map(|f| (f.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"), std::fs::read_to_string(f).unwrap())).collect();
+        files.sort();
+        let lock = std::fs::read_to_string(root.join("Cargo.lock")).unwrap();
+        let mut all: String = lock.split("[[package]]").filter(|p| ["wgsl-parse", "wesl-core"].iter().any(|n| p.contains(&format!("name = \"{n}\"\n")))).map(|p| p.split("dependencies").next().unwrap().trim().to_string() + "\n").collect();
+        files.iter().for_each(|(name, text)| all += &format!("{name}\n{text}\n"));
+        let now = format!("{:032x}", wesl::sum(all.as_bytes()));
+        assert_eq!(wesl::COMPILER, now, "the shader compiler is another one: write the second number into COMPILER in vendor/wesl/src/kept.rs");
+    }
 }
 
 /// What these files take from each other and is not there: `import super::air::{sky_at, ...}`. The test above stops at the first
@@ -153,6 +321,96 @@ fn a_lost_brace_is_found_in_every_shader() {
         let faults = faults(&broken);
         assert!(faults.iter().any(|f| f.starts_with(&files[n].0)), "{} without its last brace: {faults:?}", files[n].0);
     }
+}
+
+/// Where what opens at the start of `text` closes again: the place after it.
+fn closes(text: &str, open: char, close: char) -> usize {
+    let mut deep = 0;
+    for (at, c) in text.char_indices() {
+        deep += i32::from(c == open) - i32::from(c == close);
+        if deep == 0 {
+            return at + c.len_utf8();
+        }
+    }
+    text.len()
+}
+
+/// What `@if` asks, with these names said: names, `!`, `&&`, `||` and brackets.
+fn holds(asks: &str, said: &[&str]) -> bool {
+    let parts = |by: &str| {
+        let (mut deep, mut from, mut all) = (0, 0, vec![]);
+        for (at, c) in asks.char_indices() {
+            deep += i32::from(c == '(') - i32::from(c == ')');
+            if deep == 0 && asks[at..].starts_with(by) {
+                all.push(&asks[from..at]);
+                from = at + by.len();
+            }
+        }
+        all.push(&asks[from..]);
+        all
+    };
+    let (either, both) = (parts("||"), parts("&&"));
+    let asks = asks.trim();
+    if either.len() > 1 {
+        either.iter().any(|a| holds(a, said))
+    } else if both.len() > 1 {
+        both.iter().all(|a| holds(a, said))
+    } else if let Some(not) = asks.strip_prefix('!') {
+        !holds(not, said)
+    } else if asks.starts_with('(') {
+        holds(&asks[1..asks.len() - 1], said)
+    } else {
+        said.contains(&asks)
+    }
+}
+
+/// The shader as it is made for a surface of which these names are said.
+fn made_for(text: &str, said: &[&str]) -> String {
+    let mut text: String = text.lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join("\n");
+    while let Some(at) = text.find("@if") {
+        let after = at + 3;
+        let asked = after + closes(&text[after..], '(', ')');
+        if holds(&text[after + 1..asked - 1], said) {
+            text.replace_range(at..asked, "");
+            continue;
+        }
+        // Not said: away with what it stands before, a block, a whole function or one line.
+        let rest = &text[asked..];
+        let ends = match (rest.find('{'), rest.find(';')) {
+            (Some(block), line) if line.is_none_or(|line| block < line) => block + closes(&rest[block..], '{', '}'),
+            (_, Some(line)) => line + 1,
+            _ => rest.len(),
+        };
+        text.replace_range(at..asked + ends, "");
+    }
+    text
+}
+
+/// Functions of the file that are called for such a surface but left out for it.
+fn left_out(text: &str, said: &[&str]) -> Vec<String> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let told = |text: &str| text.split("fn ").skip(1).filter_map(|f| f.split(|c| !word(c)).next().map(str::to_owned)).collect::<Vec<_>>();
+    let made = made_for(text, said);
+    let there = told(&made);
+    let missing = told(text).into_iter().filter(|name| !there.contains(name));
+    missing.filter(|name| made.match_indices(&format!("{name}(")).any(|(at, _)| !made[..at].ends_with(word))).collect()
+}
+
+/// On 31 December the hair light passed every test, and the islanders were bald: `sunlit` was not there for what is SKINNED and no SKIN.
+#[test]
+fn no_kind_of_surface_calls_what_is_left_out_for_it() {
+    let files = ours();
+    let text = |name: &str| &files.iter().find(|f| f.0 == name).unwrap().1;
+    let painted = text("painted.wesl");
+    let kinds: [&[&str]; 8] = [&[], &["MULLEIN"], &["SKINNED"], &["SKINNED", "SKIN"], &["SKINNED", "HAIR"], &["SKINNED", "HAIR", "FRINGE"], &["SMALL"], &["LAMPS", "USUAL"]];
+    for kind in kinds {
+        let said = [kind, &["VERTEX_UVS_A", "VERTEX_NORMALS", "VERTEX_POSITIONS", "VERTEX_COLORS"]].concat();
+        assert_eq!(left_out(painted, &said), Vec::<String>::new(), "for {kind:?}");
+    }
+    // As it was that day.
+    let bald = painted.replace("@if(SKIN || HAIR || (!SKINNED && !MULLEIN))", "@if(SKIN || (!SKINNED && !MULLEIN))");
+    assert_ne!(&bald, painted);
+    assert_eq!(left_out(&bald, &["SKINNED", "HAIR", "VERTEX_UVS_A"]), ["sunlit"]);
 }
 
 #[cfg(test)]
