@@ -108,7 +108,8 @@ fn slide(rest: &Places, mirror: bool) -> Row {
     let mut turns = [Quat::IDENTITY; WIDE];
     (turns[0], turns[1], turns[2]) = (y(0.10) * x(0.62), y(0.22) * x(0.50), y(0.38) * x(0.26));
     (turns[3], turns[4]) = (x(0.05), Quat::IDENTITY);
-    let hips = Vec3::new(0.0, 0.25, 0.12);
+    // The seat of the trousers is this far below the hips: it drags along the ground.
+    let hips = Vec3::new(0.0, 0.13, 0.12);
     // Upper arm and forearm, left and right: where they point.
     for (arm, (upper, fore)) in [(Vec3::new(-0.50, -0.62, 0.60), Vec3::new(-0.30, -0.90, 0.20)), (Vec3::new(0.42, -0.62, -0.62), Vec3::new(0.05, 0.10, -1.0))].into_iter().enumerate() {
         let [_, a, _, b, c] = ARMS[arm];
@@ -117,7 +118,7 @@ fn slide(rest: &Places, mirror: bool) -> Row {
         turns[7 + arm * 3] = turns[6 + arm * 3];
     }
     // The ball of each foot, the foot itself, and where the knee points.
-    for (leg, (ball, foot, pole)) in [(Vec3::new(0.06, 0.07, -0.26), y(-0.95) * x(-0.75), Vec3::new(-0.75, 0.45, -0.55)), (Vec3::new(0.12, 0.20, -0.76), x(0.85), Vec3::new(0.15, 1.0, 0.0))].into_iter().enumerate() {
+    for (leg, (ball, foot, pole)) in [(Vec3::new(0.06, 0.04, -0.30), y(-0.95) * x(-0.75), Vec3::new(-0.75, 0.45, -0.55)), (Vec3::new(0.12, 0.13, -0.78), x(0.85), Vec3::new(0.15, 1.0, 0.0))].into_iter().enumerate() {
         let [_, thigh, _, shin, ankle, toe] = LEGS[leg];
         let (upper, lower) = (rest[shin] - rest[thigh], rest[ankle] - rest[shin]);
         let hip = hips + turns[0] * (rest[thigh] - rest[HIPS]);
