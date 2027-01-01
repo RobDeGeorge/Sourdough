@@ -565,3 +565,88 @@ fn a_ball_that_leaves_another_is_seen() {
     assert!(out > 20, "{out}");
     assert_eq!(HIPS, 0);
 }
+
+/// Notes 156 and 161: every thing one can hold is changed for every other, standing, running and sliding, by people of every build in
+/// their clothes. Neither what is moved nor the fore-arm may be more than a centimetre inside the body, and what hangs there neither.
+#[test]
+fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
+    use crate::world::draw::{Draw, Off, manner};
+    use crate::world::holds::{self, Trunk};
+    use crate::world::swing::Pose as At;
+    const THINGS: [&str; 6] = ["Axe", "Hammer", "Sword", "Laser_Rifle", "Portal_Gun", "Hop_Glass"];
+    const MOST: f32 = 0.010;
+    const DT: f32 = 1.0 / 60.0;
+    const HANGS: Vec3 = Vec3::new(0.25, -0.86, 0.02);
+    let kit = Kit::read(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/kit.folk")).unwrap()).unwrap();
+    let wardrobe = wardrobe();
+    // How deep at the worst, by what it is, how one goes, and who.
+    let mut worst: BTreeMap<(&str, String), (f32, String)> = BTreeMap::new();
+    for who in people() {
+        let (_, rest, eyes, bulk, lap) = dressed(&kit, &wardrobe, &who);
+        let fits = THINGS.map(|t| holds::of(t).unwrap().fits(&bulk, &rest, eyes));
+        for (goes, speed, slides) in [("stands", 0.0, false), ("runs", 8.4, false), ("slides", 9.0, true)] {
+            for (a, b) in (0..6).flat_map(|a| (0..6).filter(move |b| *b != a).map(move |b| (a, b))) {
+                let mut gait = Gait::real();
+                gait.lap = lap;
+                let mut feet = Vec3::ZERO;
+                let mut near: Option<Trunk> = None;
+                let (mut now, mut draw) = (a, Draw::default());
+                let mut deepest = |what: &'static str, deep: f32, k: usize| {
+                    let row = worst.entry((what, format!("{goes}, {} for {}", THINGS[a], THINGS[b]))).or_default();
+                    if deep > row.0 {
+                        *row = (deep, format!("{} at picture {k}", who.name));
+                    }
+                };
+                // Whoever runs is in another part of the stride with every pair.
+                let begins = 90 + (a * 5 + b) % 30;
+                for i in 0..begins + 60 {
+                    let sliding = slides && i > 60;
+                    feet += Vec3::NEG_Z * speed * DT;
+                    let eye = feet + Vec3::Y * (1.62 - if sliding { 0.90 } else { 0.0 });
+                    if let Some(trunk) = near {
+                        let way = |t: usize| holds::of(THINGS[t]).unwrap().way(&trunk, fits[t]);
+                        if i == begins {
+                            draw.go_round(&manner(THINGS[a]), holds::of(THINGS[a]).unwrap(), Off::NONE);
+                        }
+                        if i >= begins && !draw.ready() {
+                            draw.step_round(&way(now), DT);
+                            if draw.gone() {
+                                let from = draw.last_hand().unwrap_or(HANGS);
+                                now = b;
+                                draw.come_round(&manner(THINGS[b]), holds::of(THINGS[b]).unwrap(), from);
+                                draw.step_round(&way(now), 0.0);
+                            }
+                        }
+                    }
+                    let held = draw.put_on(manner(THINGS[now]).rest);
+                    let hand = draw.hand().unwrap_or(held.at);
+                    let elbow = Vec3::new(0.34, -0.58, 0.12).lerp(holds::elbow(hand), draw.home());
+                    let wrist = eye + hand + (elbow - hand).normalize() * 0.075;
+                    let m = Moment { eye, feet, yaw: 0.0, pitch: 0.0, holds: [None, Some(wrist)], vel: Vec3::NEG_Z * speed, ground: true, low: sliding, sliding, dt: DT };
+                    let pose = gait.step(&m, &rest, eyes, &|_| (0.0, Vec3::Y));
+                    let trunk = Trunk::of(&pose, &rest, eyes);
+                    near = Some(trunk.seen(eye, Quat::IDENTITY));
+                    if i < begins {
+                        continue;
+                    }
+                    let inside = |at: Vec3, round: f32| bulk.inside(&pose, at, round).map_or(0.0, |d| d.0);
+                    let all = |t: usize, at: At| holds::of(THINGS[t]).unwrap().balls(at).map(|(at, round)| inside(at, round)).fold(0.0, f32::max);
+                    if !draw.ready() {
+                        deepest("what is moved", all(now, At { at: eye + held.at, turn: held.turn }), i - begins);
+                        let (fore, wrist) = (pose.at[ARMS[1][3]], pose.at[ARMS[1][4]]);
+                        deepest("the fore-arm", [0.25, 0.5, 0.75, 1.0].map(|k| inside(fore.lerp(wrist, k), 0.030)).into_iter().fold(0.0, f32::max), i - begins);
+                        deepest("the wrist is not reached", wrist.distance(m.holds[1].unwrap()), i - begins);
+                    }
+                    for t in (0..6).filter(|t| *t != now && !holds::of(THINGS[*t]).unwrap().pouch) {
+                        deepest("what hangs there", all(t, holds::of(THINGS[t]).unwrap().way(&trunk, fits[t])[0]), i - begins);
+                    }
+                }
+                assert!(draw.ready() && now == b, "{}: {} for {} is never done", who.name, THINGS[a], THINGS[b]);
+            }
+        }
+    }
+    let mut rows: Vec<_> = worst.into_iter().filter(|(_, (deep, _))| *deep > MOST).collect();
+    rows.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
+    let said: Vec<String> = rows.iter().take(40).map(|((what, when), (deep, whose))| format!("{:.0} mm {what}: {when}, {whose}", deep * 1000.0)).collect();
+    assert!(rows.is_empty(), "{} are more than 10 mm inside\n{}", rows.len(), said.join("\n"));
+}

@@ -127,6 +127,11 @@ impl Bulk {
         out
     }
 
+    /// How deep a ball lies in the body, and the way out.
+    pub fn inside(&self, pose: &Pose, at: Vec3, round: f32) -> Option<(f32, Vec3)> {
+        self.deep(pose, at, round).map(|(deep, out, _)| (deep, out))
+    }
+
     /// How deep a ball lies in the body, the way out, and how much two parts push it against each other, as belly and thigh do in a squat.
     fn deep(&self, pose: &Pose, at: Vec3, round: f32) -> Option<(f32, Vec3, f32)> {
         let mut most = 0.0_f32;
