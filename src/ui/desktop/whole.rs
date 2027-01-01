@@ -393,6 +393,12 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
         let now = pieces.iter().zip(&called).find(|(_, c)| **c == "Hand_Ball_R")?.0.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
         palm(&made, now, joints[HANDS[1]])
     });
+    if let Some(palm) = palm
+        && let Some(piece) = pieces.iter_mut().zip(&called).find(|(_, c)| **c == "Hand_Ball_R").map(|(p, _)| p)
+        && let Some(VertexAttributeValues::Float32x3(skin)) = piece.mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+    {
+        close_round(skin, joints[HANDS[1]] + palm.ball);
+    }
     Some(Made { figure: Figure { head: super::folk::before(&who.from).into(), pieces, joints, bulk, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size), hand, palm }, pictures })
 }
 
@@ -417,6 +423,18 @@ fn palm(made: &[Vec3], now: &[[f32; 3]], wrist: Vec3) -> Option<Palm> {
     let goes = across * own.inverse();
     let [ball, fingers, thumb] = IN_PALM;
     (goes.is_finite() && hand.len() > 20).then(|| Palm { ball: to + goes * (ball - from) - wrist, fingers: (goes * fingers).normalize_or(Vec3::NEG_Y), thumb: (goes * thumb).normalize_or(Vec3::NEG_Z) })
+}
+
+/// The glass is as big for small hands as for large ones: fingers and palm open or close until they just touch it. What is further than
+/// three centimetres from the skin that lies on it stays where it is.
+fn close_round(skin: &mut [[f32; 3]], ball: Vec3) {
+    let nearest = skin.iter().map(|p| ball.distance(Vec3::from(*p))).fold(f32::MAX, f32::min);
+    let by = (crate::world::hop::BALL - nearest).clamp(-0.012, 0.012);
+    for p in skin {
+        let from = Vec3::from(*p) - ball;
+        let far = from.length();
+        *p = (ball + from.normalize_or_zero() * (far + by * (1.0 - smooth(0.0, 0.03, far - nearest)))).to_array();
+    }
 }
 
 /// Worn together, one over the other.
@@ -646,8 +664,9 @@ mod tests {
             let goes = kit.goes(who).unwrap();
             let size = EYE_HEIGHT / goes.eyes_at();
             let wrist = kit.joints(&goes).iter().find(|(n, _)| *n == BONES[HANDS[1]]).unwrap().1 * size;
-            let now: Vec<[f32; 3]> = part.shaped(&goes).0.iter().map(|p| (Vec3::from(*p) * size).to_array()).collect();
+            let mut now: Vec<[f32; 3]> = part.shaped(&goes).0.iter().map(|p| (Vec3::from(*p) * size).to_array()).collect();
             let palm = palm(&closed, &now, wrist).unwrap();
+            close_round(&mut now, wrist + palm.ball);
             for pulled in [0.0, 0.5, 1.0] {
                 let held = hop::held(pulled);
                 let (fingers, thumb) = (held.turn * Vec3::NEG_Z, held.turn * Vec3::Y);
