@@ -190,8 +190,8 @@ fn grown(wide: f32, high: f32) -> f32 {
 
 fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, panel: Res<Panel>, theme: Res<look::Theme>, picture: Option<Res<Picture>>, images: Res<Assets<Image>>, mut scale: ResMut<UiScale>) {
     let needs = match *panel {
-        Panel::Person => Some(person::NEEDS),
-        Panel::Paused | Panel::Picture if theme.terminal() => Some(menu::tiles::NEEDS),
+        Panel::Person | Panel::Bag => Some(look::SHEET),
+        Panel::Paused | Panel::Picture if theme.terminal() => Some(look::SHEET),
         _ => None,
     };
     let to = match &window {
@@ -201,11 +201,6 @@ fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, panel: Res<Panel>,
             Some(needs) => picture.and_then(|p| images.get(&p.0)).map_or(1.0, |p| fitting(p.size_f32(), needs)),
             None => 1.0,
         },
-    };
-    // The bag stands before the world: as large as everything else, but never larger than the window.
-    let to = match (&*panel, &window) {
-        (Panel::Bag, Some(window)) => to.min(fitting(window.size(), bag::NEEDS)),
-        _ => to,
     };
     if scale.0 != to {
         scale.0 = to;
