@@ -395,7 +395,7 @@ struct Ready {
     area: String,
     files: HashMap<String, Handle<Gltf>>,
     paints: HashMap<String, HashMap<AssetId<GltfMaterial>, Handle<Painted>>>,
-    shapes: HashMap<(AssetId<Mesh>, bool), Option<Collider>>,
+    shapes: HashMap<(AssetId<Mesh>, bool, bool), Option<Collider>>,
 }
 
 /// Set one up once all of it has come: one a frame, so that nobody feels it.
@@ -470,7 +470,7 @@ fn arrive(
             }
             let rough = put.thing.solid == Solid::Roughly;
             if put.thing.solid != Solid::No && !kind.starts_with("Leaf") {
-                let shape = ready.shapes.entry((part.mesh.id(), rough)).or_insert_with(|| collision::collider(rough.then_some(SolidDef::Hull), mesh));
+                let shape = ready.shapes.entry((part.mesh.id(), rough, collision::firmly())).or_insert_with(|| collision::collider(rough.then_some(SolidDef::Hull), mesh));
                 put.shapes.extend(shape.clone().map(|s| (s, place)));
             }
         }

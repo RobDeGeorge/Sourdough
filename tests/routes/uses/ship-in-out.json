@@ -1,0 +1,68 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -5.18,
+    2.6,
+    -0.4
+   ],
+   "to": [
+    -5.18,
+    -0.4
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "into the ship and straight out again",
+   "from": [
+    -5.18,
+    2.6,
+    -0.4
+   ],
+   "to": [
+    -6.72,
+    1.44
+   ],
+   "expect": "reach",
+   "look": [
+    -9.5,
+    2.0,
+    2.5
+   ],
+   "fly": [
+    {
+     "seconds": 0.3,
+     "on": "Walk"
+    },
+    {
+     "seconds": 3.2,
+     "board": true,
+     "on": "Ground"
+    },
+    {
+     "seconds": 3.2,
+     "board": true,
+     "on": "Walk"
+    },
+    {
+     "seconds": 0.6,
+     "on": "Walk"
+    }
+   ],
+   "outside": [
+    2.4,
+    90,
+    15,
+    0.0667
+   ]
+  }
+ ]
+}

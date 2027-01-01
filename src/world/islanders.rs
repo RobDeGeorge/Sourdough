@@ -10,7 +10,7 @@ use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 
 use super::body::{Figure, OPEN};
-use super::bones::{Bare, Hold, WHOSE, drawn};
+use super::bones::{Bare, Hold, WHOSE, Widths, drawn};
 use super::faces::{FEELINGS, Face, Shapes, babble};
 use super::bearing::Bearing;
 use super::gait::{Gait, LEGS, Manner, Moment, NECK, TILTS, smooth};
@@ -264,13 +264,17 @@ fn come(
             }
             for piece in bare.worn(figure, far).into_iter().filter(|p| p.hand.is_none_or(|h| h.1 & OPEN != 0)) {
                 let mesh = meshes.add(piece.mesh.clone());
+                let widths = Widths::of(&piece.mesh, &mesh, &mut meshes);
                 let paint = painted.add(dressed(made_of(piece.skin, &piece.paint), piece.paint.clone(), &area));
                 let body = |seen: VisibilityRange| {
                     let skin = SkinnedMesh { inverse_bindposes: bind.clone(), joints: joints.clone() };
                     (Name::new("Islander_Piece"), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), skin, Transform::from_xyz(0.0, 0.9, 0.0), NoAutoAabb, room(), waiting(seen), ChildOf(one))
                 };
                 if far == 0 || !piece.only_shade() {
-                    commands.spawn((body(seen.clone()), FIRELIT.with(0), NotShadowCaster));
+                    let mut piece = commands.spawn((body(seen.clone()), FIRELIT.with(0), NotShadowCaster));
+                    if let Some(widths) = widths {
+                        piece.insert(widths);
+                    }
                 }
                 // The first of the lighter shapes throws the shadow for all of them.
                 if !piece.fine && (far == 1 || begins.len() == 1) {
