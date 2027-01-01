@@ -534,7 +534,7 @@ impl Gait {
                     let to = home(self.yaw, leg) + flat * left + flat.normalize_or_zero() * (share * 0.5 * long - trails);
                     let (to, up) = if real { clear(to, facing(self.yaw) * Vec3::NEG_Z, ground) } else { grounded(to) };
                     if lifted {
-                        foot.late = if real && sets_off { t.min(0.9) } else { 0.0 };
+                        foot.late = if (real || self.runs_on) && sets_off { t.min(0.9) } else { 0.0 };
                     }
                     let s = smooth(0.0, 1.0, (t - foot.late) / (1.0 - foot.late));
                     let lift = (0.05 + 0.035 * self.speed).min(0.30) * (1.0 - 0.5 * self.low);
@@ -566,7 +566,8 @@ impl Gait {
                         foot.off = (foot.from - goes).with_y(0.0);
                     }
                     let real_at = (goes + foot.off * (1.0 - s) + (to - flat * left - lands) * s).with_y(foot.from.y.lerp(to.y, s) + rises(t) * (1.0 - 0.5 * self.low) * if foot.late > 0.02 { smooth(0.0, 0.25, t - foot.late) } else { 1.0 });
-                    let mut at = if real { real_at } else { foot.from.lerp(to, s) + Vec3::Y * lift * (PI * t.powf(0.8)).sin().max(0.0) };
+                    let fades = if foot.late > 0.02 { smooth(0.0, 0.25, t - foot.late) } else { 1.0 };
+                    let mut at = if real { real_at } else { foot.from.lerp(to, s) + Vec3::Y * lift * fades * (PI * t.powf(0.8)).sin().max(0.0) };
                     // Never through what lies between.
                     let (mut under, _) = ground(at);
                     if real {
@@ -1296,10 +1297,12 @@ pub(super) mod tests {
         let (rest, eyes) = made();
         let whole = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
         let mut good = true;
-        for (runs_on, speed, falls) in [false, true].into_iter().flat_map(|r| [4.6f32, 6.0, 8.4, 9.4].into_iter().flat_map(move |s| [0.0f32, 0.9].map(|f| (r, s, f)))) {
+        for (runs_on, speed, falls, aside) in [false, true].into_iter().flat_map(|r| [4.6f32, 6.0, 8.4, 9.4].into_iter().flat_map(move |s| [0.0f32, 0.9].map(|f| (r, s, f, 0.0f32))))
+            .chain([false, true].into_iter().flat_map(|r| [0.4f32, 0.8, 1.2, PI / 2.0].map(|a| (r, 4.6, 0.9, a)))) {
             let (mut apart, mut waits, mut jumps, mut first, mut long) = (9.0f32, 0, 0.0f32, 0, 0.0f32);
             for begins in 0..16 {
-                let (mut gait, mut feet, mut vel, dt) = (Gait { runs_on, ..Gait::real() }, Vec3::Y * falls, Vec3::NEG_Z * speed, 1.0 / 60.0);
+                let (mut gait, mut feet, mut vel, dt) = (Gait { runs_on, ..Gait::real() }, Vec3::Y * falls, facing(aside) * Vec3::NEG_Z * speed, 1.0 / 60.0);
+                let way = vel / speed;
                 // Up off the ground with a leap, or only down from something.
                 let from = 60 + begins * 3;
                 let (mut landed, mut was, mut wide, mut ahead, mut touched, mut fell) = (None, [Vec3::ZERO; 2], 0.0, 0, false, 0.0);
@@ -1324,7 +1327,7 @@ pub(super) mod tests {
                         landed = Some(i);
                     }
                     match landed {
-                        None => (wide, ahead) = ((now[0].z - now[1].z).abs(), usize::from(now[1].z < now[0].z)),
+                        None => (wide, ahead) = ((now[0] - now[1]).dot(way).abs(), usize::from((now[1] - now[0]).dot(way) > 0.0)),
                         Some(l) if i < l + 30 => {
                             for leg in 0..2 {
                                 // What the body itself does in this picture is no jump, nor is a foot that stays where it stands.
@@ -1345,8 +1348,8 @@ pub(super) mod tests {
                 }
                 apart = apart.min(wide);
             }
-            println!("runs_on {runs_on} {speed} m/s, {}: feet at least {apart:.2} m apart, touches after at most {waits} pictures, the one ahead first {first} of 16, jumps {jumps:.3} m, longest leg {long:.3}", if falls > 0.0 { "down 0.9 m" } else { "leap" });
-            good &= !runs_on || (apart > 0.5 && waits <= 1 && first == 16 && jumps < 0.07);
+            println!("runs_on {runs_on} {speed} m/s, {aside:.1} aside, {}: feet at least {apart:.2} m apart, touches after at most {waits} pictures, the one ahead first {first} of 16, jumps {jumps:.3} m, longest leg {long:.3}", if falls > 0.0 { "down 0.9 m" } else { "leap" });
+            good &= !runs_on || (aside > 1.5 && jumps < 0.15) || (apart > 0.5 && waits <= 1 && first == 16 && jumps < 0.07);
         }
         assert!(good);
     }
