@@ -128,7 +128,7 @@ fn choose(
     mut intent: ResMut<PlayerIntent>,
     mut sitting: ResMut<Sitting>,
     mut claimed: ResMut<Claimed>,
-    player: Single<(&Motion, &mut MoveMode)>,
+    player: Single<(Entity, &Motion, &mut MoveMode)>,
     camera: Single<&Transform, With<PlayerCamera>>,
     people: Query<&GlobalTransform, With<Somebody>>,
     set_down: Query<(&GlobalTransform, &Seat)>,
@@ -139,7 +139,7 @@ fn choose(
     space: SpatialQuery,
 ) {
     let slowly = switches.on("sits_slowly");
-    let (motion, mut mode) = player.into_inner();
+    let (me, motion, mut mode) = player.into_inner();
     let now = match *mode {
         MoveMode::Sit => {
             if sitting.down > 0.9 && (intent.interact || intent.jump || intent.travel.length() > 0.3 || gone(&chairs, sitting.on())) {
@@ -186,7 +186,7 @@ fn choose(
                 // From behind it, or from beside a deep one, there is no step to take; nor where there is no ground to step on, as at the end
                 // of the dock.
                 let before = (spot + out * BEFORE).with_y(feet.y + 0.5);
-                let ground = || space.cast_ray(before, Dir3::NEG_Y, 0.85, true, &SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT)).is_some();
+                let ground = || space.cast_ray(before, Dir3::NEG_Y, 0.85, true, &SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities([me])).is_some();
                 if slowly && (feet - spot).dot(out) > 0.05 && step_to(spot, out, feet).length() > NEAR && ground() {
                     sitting.comes = Some((spot, out, 0.0));
                 } else {

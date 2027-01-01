@@ -224,6 +224,25 @@ fn nearer(seen: Vec3, eye: Vec3, wide: f32) -> impl Iterator<Item = Vec3> {
     (0..=6).map(|i| i as f32 * 0.08).filter(move |d| *d == 0.0 || *d <= free).map(move |d| seen + back.normalize_or_zero() * d)
 }
 
+/// Where the middle of a thing comes to stand that one sets down with such a gaze, if there is a place for it within reach. `deep` says
+/// how far one bends for something at such a place.
+fn finds_place(space: &SpatialQuery, solid: &SpatialQueryFilter, eye: Vec3, look: Dir3, half: Vec3, turned: Quat, deep: &dyn Fn(Vec3) -> f32) -> Option<Vec3> {
+    let first = space.cast_ray(eye, look, LOOKS, true, solid)?;
+    // Who looks at the side of a bowl means the table before it, and not the top of what else lies about.
+    let flat = first.normal.y > 0.7;
+    let firm = SpatialQueryFilter { mask: if flat { solid.mask } else { LayerMask::DEFAULT }, ..solid.clone() };
+    let deeper = if flat { 0.20 } else { 0.50 };
+    let room = Collider::cuboid(half.x * 1.8, half.y * 1.8, half.z * 1.8);
+    nearer(eye + *look * first.distance, eye, half.x.max(half.z)).find_map(|on| {
+        // Still on the same table or floor.
+        let under = space.cast_ray(on + Vec3::Y * 0.10, Dir3::NEG_Y, deeper, true, &firm).filter(|u| u.distance > 0.0 && u.normal.y > 0.7)?;
+        let on = on + Vec3::Y * (0.10 - under.distance);
+        let to = on + Vec3::Y * (half.y + 0.008);
+        let reached = (eye - Vec3::Y * deep(to)).distance(on) <= SETS_DOWN;
+        (reached && space.shape_intersections(&room, to + Vec3::Y * 0.02, turned, solid).is_empty()).then_some(to)
+    })
+}
+
 /// It is there when it is as near as this; and what is in its way does not hold it up for longer than this.
 const THERE: f32 = 0.025;
 const TRIES: f32 = 0.9;
@@ -506,11 +525,11 @@ pub(super) fn reach_out(
     mut things: Query<(&mut Loose, &Mass, Option<&Grasp>, Has<RigidBodyDisabled>, Forces)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
-    (time, switches, player): (Res<Time>, Res<Switches>, Single<(&MoveMode, &Motion)>),
+    (time, switches, player): (Res<Time>, Res<Switches>, Single<(Entity, &MoveMode, &Motion)>),
     (mut way, mut uses, stoop): (ResMut<Way>, ResMut<Uses>, Option<ResMut<Stoop>>),
 ) {
     let look = camera.forward();
-    let (mode, motion) = *player;
+    let (me, mode, motion) = *player;
     let by_hand = switches.on("hands_things") && *mode == MoveMode::Walk;
     let deep = |middle: Vec3| if by_hand && motion.ground.is_some() && switches.on("stoops") { bends(middle.y - motion.feet().y) } else { 0.0 };
     if let Some(mut stoop) = stoop {
@@ -537,25 +556,10 @@ pub(super) fn reach_out(
             *since += time.delta_secs();
             there = middle.distance(*to) < THERE || *since > TRIES + deep(*to);
         } else if intent.grab && !intent.throw && !lost && by_hand {
-            // On to what one looks at, if it is flat, near enough, and free.
-            let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities(std::iter::once(body).chain(parts.iter_descendants(body)));
+            // On to what one looks at, if it is flat, near enough, and free. One's own body is solid too, and the eyes are inside it.
+            let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities([body, me].into_iter().chain(parts.iter_descendants(body)));
             let turned = Quat::from_rotation_y(forces.rotation().to_euler(EulerRot::YXZ).0);
-            let room = Collider::cuboid(thing.half.x * 1.8, thing.half.y * 1.8, thing.half.z * 1.8);
-            way.put = space.cast_ray(camera.translation, look, LOOKS, true, &solid).and_then(|h| {
-                // Who looks at the side of a bowl means the table before it, and not the top of what else lies about.
-                let flat = h.normal.y > 0.7;
-                let firm = SpatialQueryFilter { mask: if flat { solid.mask } else { LayerMask::DEFAULT }, ..solid.clone() };
-                let deeper = if flat { 0.20 } else { 0.50 };
-                let seen = camera.translation + *look * h.distance;
-                nearer(seen, camera.translation, thing.half.x.max(thing.half.z)).find_map(|on| {
-                    // Still on the same table or floor.
-                    let under = space.cast_ray(on + Vec3::Y * 0.10, Dir3::NEG_Y, deeper, true, &firm).filter(|u| u.distance > 0.0 && u.normal.y > 0.7)?;
-                    let on = on + Vec3::Y * (0.10 - under.distance);
-                    let to = on + Vec3::Y * (thing.half.y + 0.008);
-                    let reached = (camera.translation - Vec3::Y * deep(to)).distance(on) <= SETS_DOWN;
-                    (reached && space.shape_intersections(&room, to + Vec3::Y * 0.02, turned, &solid).is_empty()).then_some((to, 0.0))
-                })
-            });
+            way.put = finds_place(&space, &solid, camera.translation, look, thing.half, turned, &deep).map(|to| (to, 0.0));
         }
         if intent.throw || lost || there || intent.grab && way.put.is_none() {
             if there && !intent.throw {
@@ -723,6 +727,35 @@ mod tests {
 
     #[derive(Resource)]
     struct Clock(f32);
+
+    /// With a body round one's eyes, as in the game: on the table, before a barrel, and nowhere if it is too far.
+    #[test]
+    fn a_place_is_found_out_of_a_body_of_ones_own() {
+        use crate::player::motion::tests::block;
+        let table = block(Vec3::new(1.5, 0.73, 0.8), Vec3::new(0.0, 0.365, -1.2));
+        let barrel = block(Vec3::new(0.56, 0.83, 0.56), Vec3::new(5.35, 0.415, -1.2));
+        let mut app = world([table, barrel]);
+        let places = [(0.0, Vec3::new(0.0, 0.73, -1.05), Vec3::new(0.042, 0.075, 0.042)), (5.0, Vec3::new(5.35, 0.35, -0.92), Vec3::new(0.29, 0.165, 0.22)), (-8.0, Vec3::new(-8.0, 0.0, -6.0), Vec3::splat(0.1))];
+        let found = places.map(|(x, seen, half)| {
+            let me = app.world_mut().spawn((RigidBody::Kinematic, Collider::capsule(BODY_RADIUS, BODY_HEIGHT - 2.0 * BODY_RADIUS), Transform::from_xyz(x, BODY_HEIGHT * 0.5, 0.0))).id();
+            (0..3).for_each(|_| app.update());
+            let eye = Vec3::new(x, crate::player::EYE_HEIGHT, 0.0);
+            app.world_mut()
+                .run_system_once(move |space: SpatialQuery| {
+                    let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT);
+                    let find = |solid: &SpatialQueryFilter| finds_place(&space, solid, eye, Dir3::new(seen - eye).unwrap(), half, Quat::IDENTITY, &|to: Vec3| bends(to.y));
+                    // One's own body in the way: this is how everything came to be dropped.
+                    assert_eq!(find(&solid), None);
+                    find(&solid.clone().with_excluded_entities([me]))
+                })
+                .unwrap()
+        });
+        let glass = found[0].expect("no place on the table");
+        assert!((glass.y - 0.73 - 0.083).abs() < 0.01 && glass.z < -0.8, "{glass}");
+        let crate_ = found[1].expect("no place before the barrel");
+        assert!(crate_.y < 0.2 && crate_.z > -0.72, "{crate_}");
+        assert_eq!(found[2], None);
+    }
 
     /// What one looks at comes first; then nearer, but not onto one's own feet.
     #[test]

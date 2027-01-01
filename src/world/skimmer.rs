@@ -330,14 +330,14 @@ fn board(
     intent: Res<PlayerIntent>,
     mut claimed: ResMut<Claimed>,
     switches: Res<Switches>,
-    player: Single<(&mut Motion, &mut MoveMode)>,
+    player: Single<(Entity, &mut Motion, &mut MoveMode)>,
     mut hands: ResMut<super::loose::Hands>,
     mut hers: Query<(&mut Skimmer, &Transform)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
     space: SpatialQuery,
 ) {
-    let (mut motion, mut mode) = player.into_inner();
+    let (me, mut motion, mut mode) = player.into_inner();
     let mut now = None;
     for (mut her, at) in &mut hers {
         if her.ridden {
@@ -360,7 +360,7 @@ fn board(
             let to = beside(at, motion.feet());
             let far = to.with_y(0.0).distance(motion.feet().with_y(0.0));
             // Who swims, or would have to step off a dock, gets on from where they are.
-            let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT);
+            let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities([me]);
             let walks = || motion.ground.is_some() && space.cast_ray(to.with_y(motion.feet().y + 0.6), Dir3::NEG_Y, 1.2, true, &solid).is_some();
             if asks && slowly && far > NEAR && her.comes.is_none() && walks() {
                 her.comes = Some(0.0);
