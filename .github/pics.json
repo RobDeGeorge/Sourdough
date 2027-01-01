@@ -1,0 +1,1449 @@
+{
+ "area": "twinmoon_cove",
+ "env": {
+  "MINDTIDE_OFFSCREEN": "1400x1000",
+  "MINDTIDE_ON": "person_maker"
+ },
+ "views": [
+  {
+   "name": "silas-jaw-ines-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "silas",
+     "parts": {
+      "jaw": "ines"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      98,
+      66,
+      56
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "silas-jaw-ines-turned",
+   "open": "near:turn60:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "silas",
+     "parts": {
+      "jaw": "ines"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      98,
+      66,
+      56
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ines-jaw-finn-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "ines",
+     "parts": {
+      "jaw": "finn"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      178,
+      140,
+      123
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ines-jaw-finn-turned",
+   "open": "near:turn60:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "ines",
+     "parts": {
+      "jaw": "finn"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      178,
+      140,
+      123
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ines-eyes-silas-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "ines",
+     "parts": {
+      "eyes": "silas"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      178,
+      140,
+      123
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ines-eyes-silas-turned",
+   "open": "near:turn60:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "ines",
+     "parts": {
+      "eyes": "silas"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      178,
+      140,
+      123
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "mara-nose-ruth-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "nose": "ruth"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "mara-nose-ruth-turned",
+   "open": "near:turn60:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "nose": "ruth"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "mara-nose-fisher-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "nose": "fisher"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "mara-nose-fisher-turned",
+   "open": "near:turn60:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "nose": "fisher"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "fisher-mouth-sailor-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher",
+     "parts": {
+      "mouth": "sailor"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      182,
+      138,
+      115
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "fisher-mouth-sailor-turned",
+   "open": "near:turn60:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "fisher",
+     "parts": {
+      "mouth": "sailor"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      182,
+      138,
+      115
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "finn-mouth-ruth-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "finn",
+     "parts": {
+      "mouth": "ruth"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      162,
+      118,
+      95
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "finn-mouth-ruth-turned",
+   "open": "near:turn60:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "finn",
+     "parts": {
+      "mouth": "ruth"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      162,
+      118,
+      95
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "mara-mouth-june-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "mouth": "june"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "mara-mouth-june-turned",
+   "open": "near:turn60:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "mouth": "june"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "sailor-ears-silas-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "sailor",
+     "parts": {
+      "ears": "silas"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      110,
+      77,
+      58
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "sailor-ears-silas-turned",
+   "open": "near:turn60:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "sailor",
+     "parts": {
+      "ears": "silas"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      110,
+      77,
+      58
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "mara-jaw-fisher-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "jaw": "fisher"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "mara-jaw-fisher-turned",
+   "open": "near:turn60:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "jaw": "fisher"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "shaved",
+     "beard": "none",
+     "color": [
+      60,
+      42,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "page-eyes",
+   "open": "person:Eyes:near:front:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "nose": "fisher",
+      "mouth": "june",
+      "jaw": "finn"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "back",
+     "beard": "none",
+     "color": [
+      70,
+      46,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "page-nose",
+   "open": "person:Nose:near:front:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "nose": "fisher",
+      "mouth": "june",
+      "jaw": "finn"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "back",
+     "beard": "none",
+     "color": [
+      70,
+      46,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "page-mouth",
+   "open": "person:Mouth:near:front:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "nose": "fisher",
+      "mouth": "june",
+      "jaw": "finn"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "back",
+     "beard": "none",
+     "color": [
+      70,
+      46,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "page-head",
+   "open": "person:Head, ears:near:front:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "nose": "fisher",
+      "mouth": "june",
+      "jaw": "finn"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "back",
+     "beard": "none",
+     "color": [
+      70,
+      46,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "page-cheeks",
+   "open": "person:Cheeks, jaw:near:front:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "nose": "fisher",
+      "mouth": "june",
+      "jaw": "finn"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "back",
+     "beard": "none",
+     "color": [
+      70,
+      46,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "dice3",
+   "open": "near:dice3:turn25:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "nose": "fisher",
+      "mouth": "june",
+      "jaw": "finn"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "back",
+     "beard": "none",
+     "color": [
+      70,
+      46,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "dice11",
+   "open": "near:dice11:turn25:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "nose": "fisher",
+      "mouth": "june",
+      "jaw": "finn"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "back",
+     "beard": "none",
+     "color": [
+      70,
+      46,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "dice27",
+   "open": "near:dice27:turn25:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "nose": "fisher",
+      "mouth": "june",
+      "jaw": "finn"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "back",
+     "beard": "none",
+     "color": [
+      70,
+      46,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "dice58",
+   "open": "near:dice58:turn25:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara",
+     "parts": {
+      "nose": "fisher",
+      "mouth": "june",
+      "jaw": "finn"
+     }
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      188,
+      148,
+      125
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "back",
+     "beard": "none",
+     "color": [
+      70,
+      46,
+      32
+     ]
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  }
+ ],
+ "as": "people"
+}
