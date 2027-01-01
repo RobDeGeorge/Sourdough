@@ -245,8 +245,8 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
         }
         let part = tied(kit, mesh, piece.follows.clone())?;
         // Waistcoat and shirt before layers follow each other, so that the one still goes with the other; collars that are worn alone
-        // on the finished body, below.
-        if let (true, Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (TWO.contains(&piece.called), &mut bound.0, &mut bound.1) {
+        // on the finished body, below. The waistcoat itself lies on the shoulders and does not turn with the neck, however near to it.
+        if let (true, Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (piece.called == "Top_Shirt_Under", &mut bound.0, &mut bound.1) {
             part.0.points.iter().zip(index).zip(weight).for_each(|((p, i), w)| collar(*p, &made_for, i, w));
         }
         ties.push((piece, Some(Arc::new(part))));
