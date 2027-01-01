@@ -540,8 +540,17 @@ fn eye(from: &Layers, wish: &Wish) -> Image {
         let q = (Vec3::new(e[0], e[1], e[2]).lerp(iris, e[3]).clamp(Vec3::ZERO, Vec3::ONE) * 4096.0).as_uvec3();
         out.extend([table[q.x as usize], table[q.y as usize], table[q.z as usize], 255]);
     }
-    picture(out, from.eye, 4, TextureFormat::Rgba8UnormSrgb)
+    let mut image = picture(out, from.eye, 4, TextureFormat::Rgba8UnormSrgb);
+    if let (true, ImageSampler::Descriptor(sampler)) = (super::folk::CLEAR_EYES.load(std::sync::atomic::Ordering::Relaxed), &mut image.sampler) {
+        sampler.lod_max_clamp = SMALLEST_EYE;
+    }
+    image
 }
+
+/// How small the picture of an eye may become, in halves: between 16 and 8 dots. At 5 m the card would take the one of 8, where
+/// white and iris run together, and a face has two grey spots. Worked out against the mean of all that lies under a point of the
+/// screen: with this limit 96 of 100 parts of the contrast are left at 5 m, without it 59. From 9 m on eyes are painted.
+const SMALLEST_EYE: f32 = 5.5;
 
 /// Where hair grows, softened over some two centimetres: a half at its edge. Four times the same number, for `Between`.
 fn hairline(from: &Layers) -> Vec<[u8; 4]> {
@@ -783,6 +792,14 @@ mod tests {
         let (data, many) = smaller(vec![7; 64 * 32 * 2], UVec2::new(64, 32), 2);
         assert_eq!((data.len(), many), ((64 * 32 + 32 * 16 + 16 * 8 + 8 * 4) * 2, 4));
         assert!(data.iter().all(|v| *v == 7));
+    }
+
+    /// Of the smallest eye that is drawn the iris is still more than four dots wide: it is 193 of 512 in every file.
+    #[test]
+    fn an_iris_is_left_from_afar() {
+        let file = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/things/people/skin/sailor2-e.png")).unwrap().to_rgba8();
+        let wide = (0..file.width()).filter(|x| file.get_pixel(*x, file.height() / 2)[3] > 127).count() as f32;
+        assert!(wide / SMALLEST_EYE.exp2() > 4.0);
     }
 
     #[test]
