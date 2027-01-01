@@ -194,8 +194,8 @@ pub fn lets_go(commands: &mut Commands, hands: &mut Hands) {
         let mut parts = vec![body];
         while let Some(part) = parts.pop() {
             parts.extend(world.get::<Children>(part).into_iter().flatten().copied());
-            if let Some(mut layers) = world.get_mut::<CollisionLayers>(part) {
-                *layers = CollisionLayers::new(layer, LayerMask::ALL);
+            if world.get::<CollisionLayers>(part).is_some() {
+                world.entity_mut(part).insert(CollisionLayers::new(layer, LayerMask::ALL));
             }
         }
     });
@@ -751,7 +751,9 @@ mod tests {
         let held = CollisionLayers::new(LOOSE, LayerMask(!super::super::boat::BOAT.0));
         let parts: Vec<Entity> = app.world_mut().query_filtered::<(Entity, &CollisionLayers), Without<Loose>>().iter(app.world()).filter(|(_, l)| l.memberships == layer).map(|(e, _)| e).collect();
         assert!(!parts.is_empty());
-        parts.iter().for_each(|p| *app.world_mut().get_mut::<CollisionLayers>(*p).unwrap() = held);
+        for part in &parts {
+            app.world_mut().entity_mut(*part).insert(held);
+        }
         app.insert_resource(Hands(Some(thing)));
         app.world_mut().run_system_once(|mut commands: Commands, mut hands: ResMut<Hands>| lets_go(&mut commands, &mut hands)).unwrap();
         assert!(app.world().resource::<Hands>().0.is_none());
