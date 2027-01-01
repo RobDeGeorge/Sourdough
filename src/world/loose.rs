@@ -125,6 +125,8 @@ enum Holding {
 
 /// How far to each side two hands still reach.
 const SPREAD: f32 = 0.32;
+/// How far before the eyes the near side of a crate is that two hands hold at the belly. The belly itself is less far ahead than the eyes.
+const AT_BELLY: f32 = 0.20;
 
 impl Holding {
     fn of(half: Vec3, hangs: bool) -> Self {
@@ -142,6 +144,8 @@ impl Holding {
         match self {
             Self::One => Vec3::new(0.19, -0.34, -0.47),
             Self::Under => Vec3::new(0.25, -0.36 - half.y, -0.50),
+            // At the belly with bent elbows, as people carry. Further off and higher the arms are at full stretch and the shoulders turn into balls.
+            Self::Both if half.x.max(half.z) <= SPREAD => Vec3::new(0.0, -0.62, -(AT_BELLY + half.x.max(half.z))),
             Self::Both => Vec3::new(0.0, -0.46, -(BODY_RADIUS + 0.10 + half.x.max(half.z))),
         }
     }
@@ -153,7 +157,7 @@ impl Holding {
             // The palm lies against it, and the wrist is behind that.
             Self::One => [None, Some(Vec3::new(half.x.min(half.z) + 0.015, -0.01, 0.085))],
             Self::Under => [None, Some(Vec3::new(0.02, half.y + 0.05, 0.08))],
-            Self::Both => [-1.0, 1.0].map(|side| Some(Vec3::new(side * (wide.min(SPREAD) + 0.03), -0.03, if wide > SPREAD { wide } else { 0.0 } + 0.09))),
+            Self::Both => [-1.0, 1.0].map(|side| Some(Vec3::new(side * (wide.min(SPREAD) + 0.03), -0.03, if wide > SPREAD { wide + 0.09 } else { 0.17 }))),
         }
     }
 }
@@ -1044,12 +1048,16 @@ mod tests {
         for (half, hangs, how) in [(glass, false, Holding::One), (Vec3::new(0.09, 0.16, 0.09), true, Holding::Under), (Vec3::splat(0.22), false, Holding::Both), (Vec3::new(0.6, 0.12, 0.12), false, Holding::Both)] {
             assert_eq!(Holding::of(half, hangs), how);
             let place = how.place(half);
-            assert!(-place.z - half.x.max(half.z) > BODY_RADIUS, "{how:?} is in the body");
+            let belly = how == Holding::Both && half.x.max(half.z) <= SPREAD;
+            assert!(-place.z - half.x.max(half.z) > if belly { AT_BELLY - 0.01 } else { BODY_RADIUS }, "{how:?} is in the body");
             for (wrist, side) in how.wrists(half).into_iter().zip([-1.0, 1.0]) {
                 let Some(wrist) = wrist else { continue };
                 // The shoulder is 18 cm beside the neck and 25 below the eyes; an arm is 57 cm long as far as the wrist.
                 let far = (place + wrist).distance(Vec3::new(side * 0.18, -0.25, 0.05));
                 assert!((0.2..0.68).contains(&far), "{how:?}: {far} m");
+                // Seen from outside the shoulders are up to 8 cm behind the eyes.
+                let far = (place + wrist).distance(Vec3::new(side * 0.17, -0.28, 0.08));
+                assert!(!belly || (0.42..0.53).contains(&far), "elbows are bent over a crate: {far} m");
             }
         }
         let up = before(Quat::from_euler(EulerRot::YXZ, 1.0, 1.4, 0.0)) * Vec3::NEG_Z;
