@@ -12,5 +12,5 @@ env = os.environ | {"MINDTIDE_AREA": os.environ.get("MINDTIDE_AREA", "far_shore"
 run = subprocess.run(["timeout", "400", "target/debug/mindtide"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 print(run.stdout[-6000:])
 made, wanted = sorted(out.glob("*.png")), len(json.load(open(shots)))
-if made: subprocess.run(["magick", "montage", "-label", "%t", *map(str, made), "-tile", f"{columns}x", "-geometry", "330x462+3+3", str(out / "sheet.jpg")])
+if made: subprocess.run(["magick", "montage", "-limit", "memory", "1GiB", "-label", "%t", *[f"{p}[330x462]" for p in made], "-tile", f"{columns}x", "-geometry", "330x462+3+3", str(out / "sheet.jpg")])
 print(f"{len(made)} of {wanted} pictures in {out}"); sys.exit(run.returncode or len(made) != wanted)
