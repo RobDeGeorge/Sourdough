@@ -824,6 +824,100 @@ mod tests {
         (app, object)
     }
 
+    /// Where something lies after a while, seen from where the scene has it.
+    struct Rest {
+        name: String,
+        off: Vec3,
+        /// Degrees its upright leans.
+        leans: f32,
+        awake: bool,
+    }
+
+    /// The cove's own scene, and what comes to rest in it: of what is loose whatever is `meant`. The tops of fixed and of loose things
+    /// are made firm or not, each by itself. Any start but 0 sets every thing down a millimetre or so beside its place.
+    fn cove_at_rest(scene: &(crate::area::Layout, Vec<(String, Transform, Vec<Mesh>)>), meant: impl Fn(&str) -> bool, [fixed, loose]: [bool; 2], start: u32, seconds: f32) -> Vec<Rest> {
+        let (mut still, mut things) = (vec![], vec![]);
+        for (name, at, meshes) in &scene.1 {
+            let solid = scene.0.solids.get(name).copied();
+            let shells = |firmly: bool| meshes.iter().filter_map(move |m| Some((super::super::collision::collider_as(solid, m, firmly)?, Aabb3::of(m))));
+            match solid {
+                Some(crate::area::SolidDef::Loose { density }) if meant(name) => things.push((name.clone(), *at, density, shells(loose).collect::<Vec<_>>())),
+                Some(crate::area::SolidDef::Loose { .. }) => {}
+                _ => still.extend(shells(fixed).map(|(shape, _)| (shape, *at))),
+            }
+        }
+        assert!(still.len() > 200 && things.len() > 10, "{} and {}", still.len(), things.len());
+
+        let mut app = world(still);
+        app.init_resource::<Hands>();
+        // The part of `float` that calms what has nearly stopped: there is no sea here.
+        app.add_systems(FixedUpdate, (lay_to_rest, |time: Res<Time>, mut all: Query<(&mut LinearVelocity, &mut AngularVelocity), (With<Loose>, Without<Sleeping>)>| {
+            for (mut goes, mut turns) in all.iter_mut().filter(|(goes, _)| ground_holds(goes.0, time.delta_secs())) {
+                goes.0 *= 0.3;
+                turns.0 *= 0.3;
+            }
+        }).chain());
+        let homes: Vec<Transform> = things.iter().map(|t| t.1).collect();
+        for (n, (name, mut at, density, shells)) in things.into_iter().enumerate() {
+            if start > 0 {
+                let r = |k: u32| super::super::pseudo_rand((start * 1000 + n as u32 * 7 + k).wrapping_mul(97)) - 0.5;
+                at.translation += Vec3::new(r(0) * 0.003, (r(1) + 0.5) * 0.002, r(2) * 0.003);
+                at.rotate_y(r(3) * 0.01);
+            }
+            let object = app.world_mut().spawn((Name::new(name), at, Visibility::default())).id();
+            let shells = shells.into_iter().map(|(shape, around)| (app.world_mut().spawn((Transform::default(), ChildOf(object))).id(), shape, around)).collect();
+            let_go(&mut app.world_mut().commands(), object, at, shells, density);
+            app.world_mut().flush();
+        }
+        for _ in 0..(seconds / crate::player::motion::tests::TICK.as_secs_f32()) as usize {
+            app.update();
+        }
+        let mut all = app.world_mut().query_filtered::<(&Name, &Transform, Has<Sleeping>), With<Loose>>();
+        let names: Vec<&String> = scene.1.iter().map(|t| &t.0).filter(|n| meant(n) && matches!(scene.0.solids.get(*n), Some(crate::area::SolidDef::Loose { .. }))).collect();
+        all.iter(app.world())
+            .filter_map(|(name, at, sleeps)| {
+                let home = homes[names.iter().position(|n| n.as_str() == name.as_str())?];
+                Some(Rest { name: name.to_string(), off: at.translation - home.translation, leans: (at.rotation * Vec3::Y).angle_between(home.rotation * Vec3::Y).to_degrees(), awake: !sleeps })
+            })
+            .collect()
+    }
+
+    /// A minute in the house: whatever is loose there lies still. Mara's book turned on her nightstand for ever (1 January), and what
+    /// never sleeps costs the physics in every step.
+    #[test]
+    fn a_minute_after_the_start_everything_in_the_house_lies_still() {
+        // The bucket, the stool and the sticks by the stove are called otherwise, but have "house" in their names too.
+        let firm = super::super::collision::firmly();
+        let all = cove_at_rest(&super::super::collision::cove(), |name| name.to_lowercase().contains("house"), [firm; 2], 0, 60.0);
+        let restless: Vec<_> = all.iter().filter(|t| t.awake).map(|t| format!("{}, {} from its place", t.name, t.off)).collect();
+        assert!(restless.is_empty(), "still awake: {restless:?}");
+        // On the nightstand, and not half a hand's breadth in it, as it was.
+        let book = all.iter().find(|t| t.name == "House_book_mara").unwrap();
+        assert!(book.off.y.abs() < 0.015, "the book lies {} from its place", book.off);
+    }
+
+    /// Only to be read, and never to be handed in: it fails on purpose, and says where things lie after half a minute.
+    #[test]
+    fn where_all_things_come_to_rest() {
+        const STARTS: u32 = 8;
+        let scene = super::super::collision::cove();
+        let mut says = String::new();
+        for (way, firm) in [("no mend", [false; 2]), ("both", [true; 2]), ("fixed only", [true, false]), ("loose only", [false, true])] {
+            let starts: Vec<Vec<Rest>> = std::thread::scope(|s| {
+                let all: Vec<_> = (0..STARTS).map(|start| (start, &scene)).collect();
+                all.chunks(2).flat_map(|two| two.iter().map(|(start, scene)| s.spawn(move || cove_at_rest(scene, |name| !name.starts_with("stick_") || name.contains("house"), firm, *start, 30.0))).collect::<Vec<_>>().into_iter().map(|t| t.join().unwrap()).collect::<Vec<_>>()).collect()
+            });
+            let mut names: Vec<&str> = starts[0].iter().map(|t| t.name.as_str()).collect();
+            names.sort();
+            for name in names {
+                let of: Vec<&Rest> = starts.iter().filter_map(|all| all.iter().find(|t| t.name == name)).collect();
+                let each: Vec<String> = of.iter().map(|t| format!("{:.0}/{:.0}/{:.0}{}", t.off.xz().length() * 100.0, t.off.y * 100.0, t.leans, if t.awake { "!" } else { "" })).collect();
+                says += &format!("PILE {way}; {name}; {}\n", each.join(" "));
+            }
+        }
+        panic!("centimetres beside, centimetres up, degrees it leans, ! awake; one for each start\n{says}");
+    }
+
     /// Six crates in a row that touch. One goes, and later another in the very frame in which the first is put to sleep.
     fn one_goes_as_another_is_laid_to_rest(accounted: bool) {
         let mut app = world([]);
