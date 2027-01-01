@@ -1026,11 +1026,12 @@ fn climb(
     time: Res<Time>,
     mut aboard: ResMut<Aboard>,
     mut intent: ResMut<PlayerIntent>,
-    player: Single<(&mut Motion, &mut MoveMode)>,
+    player: Single<(Entity, &mut Motion, &mut MoveMode)>,
     ships: Query<(&Ship, &Transform)>,
+    space: SpatialQuery,
     mut ui: MessageWriter<ToUi>,
 ) {
-    let (mut motion, mut mode) = player.into_inner();
+    let (body, mut motion, mut mode) = player.into_inner();
     let Some((ship, at)) = aboard.ship.filter(|_| *mode == MoveMode::Ride).and_then(|s| ships.get(s).ok()) else { return };
     let dt = time.delta_secs();
     if !aboard.seated() {
@@ -1054,6 +1055,18 @@ fn climb(
     let out = if i == 3 { Vec3::ZERO } else { (place(i + 2) - a) * 0.5 };
     let (k2, k3) = (k * k, k * k * k);
     let mut eye = a * (2.0 * k3 - 3.0 * k2 + 1.0) + into * (k3 - 2.0 * k2 + k) + b * (3.0 * k2 - 2.0 * k3) + out * (k3 - k2);
+    if i == 0 && !over {
+        // Upright as far as the ladder, and only then up: whoever rose on the way there walked on air.
+        const WALKS: f32 = 0.5;
+        let k = ((k - WALKS) / (1.0 - WALKS)).max(0.0);
+        let (k2, k3) = (k * k, k * k * k);
+        let up = 3.0 * k2 - 2.0 * k3;
+        // The sand rises on the way: the eye goes up with it, or one comes to the ladder squatting.
+        let not = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities(aboard.ship.into_iter().chain([body]));
+        let sand = |at: Vec3| space.cast_ray(at.with_y(a.y - 0.6), Dir3::NEG_Y, 2.2, true, &not).filter(|h| h.normal.y > 0.5 && h.distance > 0.0).map(|h| -h.distance);
+        let rises = sand(eye).zip(sand(a)).map_or(0.0, |(here, there)| (here - there).clamp(-0.6, 0.6));
+        eye.y = a.y + rises * (1.0 - up) + (b.y - a.y) * up + out.y * (1.0 - WALKS) * (k3 - k2);
+    }
     if aboard.outside && aboard.seated() {
         // Behind her one doesn't go round with the seat when she rolls.
         eye = at.translation + ship.craft.level() * PILOT;
