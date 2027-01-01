@@ -238,7 +238,9 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
         if !head && (bound.0.is_none() || bound.1.is_none()) {
             return None;
         }
-        if super::cloths::cloth_of(piece.called).is_some() {
+        // Not boots: theirs were doubled along every edge before they had a picture, and counted once the shaft is too thin for the arms
+        // of whoever squats.
+        if super::cloths::cloth_of(piece.called).is_some() && !piece.called.starts_with("Feet_") {
             once.insert(piece.called, uncut(&mesh)?);
         }
         let part = tied(kit, mesh, piece.follows.clone())?;
