@@ -10,7 +10,7 @@ use super::uses::{ARRIVES, For, Uses};
 use super::water::Sea;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
-use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, LOOSE, MOVABLE, Motion};
+use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, HALF_HEIGHT, LOOSE, MOVABLE, Motion};
 use crate::player::outside::Outside;
 use crate::player::{MoveMode, PlayerCamera, PlayerIntent, Stoop};
 use crate::state::AppState;
@@ -679,9 +679,12 @@ fn carry(
     hands: Res<Hands>,
     intent: Res<PlayerIntent>,
     camera: Single<&Transform, With<PlayerCamera>>,
+    player: Option<Single<(&MoveMode, &Motion)>>,
     (outside, switches, way): (Option<Res<Outside>>, Option<Res<Switches>>, Option<Res<Way>>),
     mut things: Query<(&Mass, &Loose, Option<&Grasp>, Forces)>,
+    mut went: Local<Option<Vec3>>,
 ) {
+    let was = went.take();
     let Some(Ok((mass, thing, grasp, mut forces))) = hands.0.map(|h| things.get_mut(h)) else { return };
     let look = intent.look();
     let away = 0.95 + thing.volume.cbrt() * 0.9;
@@ -689,22 +692,29 @@ fn carry(
     let on = |what: &str| switches.as_ref().is_some_and(|s| s.on(what));
     let seen = outside.is_some_and(|o| o.off > 0.0) && on("arms_lift");
     let middle = forces.position() + forces.rotation() * thing.centre;
-    let target = camera.translation
+    // In the hands it goes along with whoever carries it, also down a drop. Only drawn after them it trailed by a hand's breadth at a walk
+    // and by two at a run: one ran into it, and it tipped and rode up to the face.
+    let along = player.filter(|p| seen && on("carries_low") && *p.0 == MoveMode::Walk).map(|p| p.1);
+    let eyes = along.map_or(camera.translation, |m| carried_from(camera.translation, m));
+    let target = eyes
         + match seen {
             true => {
                 let to = before(look) * Holding::of(thing.half, grasp.is_some_and(|g| g.hangs)).place(thing.half, on("carries_low"));
-                way_round(middle - camera.translation, to) * to
+                way_round(middle - eyes, to) * to
             }
             false => look * Vec3::new(0.0, -0.36, -away),
         };
     let firm = (260.0 / mass.0).clamp(5.0, 14.0);
     let put = way.and_then(|w| w.put);
+    let goes = along.filter(|_| put.is_none()).map(|m| m.vel);
     let want = match put {
         Some((to, _)) => ((to - middle) * firm).clamp_length_max(GENTLY),
-        None => ((target - middle) * firm).clamp_length_max(9.0),
+        None => ((target - middle) * firm).clamp_length_max(9.0) + goes.unwrap_or_default(),
     };
     let ease = 1.0 - (-18.0 * time.delta_secs()).exp();
-    let now = forces.linear_velocity();
+    // Whoever starts, stops or lands takes it along at once; the rest it makes up for.
+    let now = forces.linear_velocity() + goes.zip(was).map_or(Vec3::ZERO, |(goes, was)| (goes - was).clamp_length_max(JOLTS));
+    *went = goes;
     *forces.linear_velocity_mut() = now.lerp(want, ease) + Vec3::Y * G * time.delta_secs();
     // Hands also keep it the right way up.
     let (calms, held) = match seen && on("carries_low") {
@@ -715,6 +725,16 @@ fn carry(
     *forces.angular_velocity_mut() = spin + held * ease;
 }
 
+/// More than this in one step, in metres a second, is no step and no landing, but a portal.
+const JOLTS: f32 = 12.0;
+
+/// The eyes as they are now: the camera stands where it was drawn last, and behind by that much one would run into what one carries.
+/// Falling it stands too high, and then the height is that of whoever stands upright at most.
+fn carried_from(camera: Vec3, motion: &Motion) -> Vec3 {
+    let most = motion.feet().y + crate::player::EYE_HEIGHT;
+    Vec3::new(motion.pos.x, if motion.ground.is_none() { camera.y.min(most) } else { camera.y }, motion.pos.z)
+}
+
 /// The turn that puts it upright again, the shortest way, in radians about its axis: the more it has tipped over the more, also past a
 /// right angle, where it would else come back ever more slowly.
 fn righted(turn: Quat) -> Vec3 {
@@ -723,19 +743,50 @@ fn righted(turn: Quat) -> Vec3 {
 
 /// Carried round quickly, a thing at the belly cuts the corner through one's own solid body, and there it would catch and stay at the
 /// side. So as long as it is beside or behind whoever holds it, they do not stop what is loose. Ahead they do, and keep it off themselves.
+/// Let go there it goes on past them, and is solid to them once it is clear: else the two would be flung apart.
 fn past_oneself(
     mut commands: Commands,
     hands: Res<Hands>,
     intent: Res<PlayerIntent>,
+    (outside, switches): (Option<Res<Outside>>, Option<Res<Switches>>),
     player: Single<(Entity, &Motion, Option<&CollisionLayers>)>,
     things: Query<(&Loose, &Transform)>,
+    (parts, layers): (Query<&Children>, Query<(), With<CollisionLayers>>),
+    (mut had, mut leaves): (Local<Option<Entity>>, Local<Option<Entity>>),
 ) {
     let (me, motion, now) = *player;
-    let beside = hands.0.and_then(|h| things.get(h).ok()).is_some_and(|(thing, at)| {
-        let to = (at.transform_point(thing.centre) - motion.pos).with_y(0.0).normalize_or_zero();
-        to.dot((Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z).with_y(0.0)) < IN_FRONT
+    let on = switches.is_some_and(|s| s.on("carries_low") && s.on("arms_lift")) && outside.is_some_and(|o| o.off > 0.0);
+    let past = |body: Entity| things.get(body).ok().map(|(thing, at)| (thing, at.transform_point(thing.centre) - motion.pos));
+    let beside = on
+        && hands.0.and_then(past).is_some_and(|(_, to)| {
+            to.with_y(0.0).normalize_or_zero().dot((Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z).with_y(0.0)) < IN_FRONT
+        });
+    let set_layer = |commands: &mut Commands, body: Entity, layer: LayerMask| {
+        for part in std::iter::once(body).chain(parts.iter_descendants(body)).filter(|p| layers.contains(*p)) {
+            commands.entity(part).insert(CollisionLayers::new(layer, LayerMask::ALL));
+        }
+    };
+    let within = |body: Entity| past(body).filter(|(thing, to)| {
+        to.with_y(0.0).length() < BODY_RADIUS + thing.half.with_y(0.0).length() && to.y.abs() < HALF_HEIGHT + thing.half.y
     });
-    let want = CollisionLayers::new(LayerMask::DEFAULT, if beside { !LOOSE } else { LayerMask::ALL });
+    // Taken up again it is held, and its layer with it.
+    *leaves = leaves.filter(|l| hands.0 != Some(*l));
+    if let Some(body) = had.take().filter(|b| hands.0 != Some(*b) && within(*b).is_some()) {
+        // Another that was still on its way is solid now.
+        if let Some((other, (thing, _))) = leaves.and_then(|l| Some((l, past(l)?))) {
+            set_layer(&mut commands, other, thing.layer);
+        }
+        set_layer(&mut commands, body, LOOSE);
+        *leaves = Some(body);
+    } else if let Some(body) = leaves.filter(|l| within(*l).is_none()) {
+        if let Some((thing, _)) = past(body) {
+            set_layer(&mut commands, body, thing.layer);
+        }
+        *leaves = None;
+    }
+    // Only what was beside one as it was let go; ahead it has been kept off all along.
+    *had = hands.0.filter(|_| beside);
+    let want = CollisionLayers::new(LayerMask::DEFAULT, if beside || leaves.is_some() { !LOOSE } else { LayerMask::ALL });
     if now.copied().unwrap_or_default() != want {
         // Put anew, not changed in place, as with the things themselves.
         commands.entity(me).insert(want);
@@ -1078,27 +1129,121 @@ mod tests {
         assert!(app.world().get::<Loose>(lantern).unwrap().middle().distance(Vec3::new(0.0, -0.14, 0.0)) < 1e-4);
     }
 
+    /// Somebody seen from outside who carries the crate of `shaken` at the belly, in a world where nothing else pushes it.
+    fn carried() -> (App, Entity, Entity) {
+        let mut app = world([]);
+        let mut outside = Outside::default();
+        outside.off = 2.0;
+        app.init_resource::<Hands>().init_resource::<PlayerIntent>().insert_resource(outside).insert_resource(Switches::with(&["carries_low", "arms_lift"]));
+        let half = Vec3::new(0.3, 0.1, 0.2);
+        let thing = app.world_mut().spawn((Transform::default(), Visibility::default())).id();
+        let part = app.world_mut().spawn((Transform::default(), ChildOf(thing))).id();
+        let_go(&mut app.world_mut().commands(), thing, Transform::default(), vec![(part, Collider::cuboid(0.6, 0.2, 0.4), Aabb3 { min: -half, max: half })], 190.0);
+        app.world_mut().flush();
+        let up = Vec3::Y * 20.0;
+        let motion = Motion::standing_at(up);
+        let body = crate::player::motion::body_collider();
+        let me = app.world_mut().spawn((RigidBody::Kinematic, body, Transform::from_translation(motion.pos), MoveMode::Walk, motion)).id();
+        app.world_mut().spawn((PlayerCamera::default(), Transform::from_translation(up + Vec3::Y * crate::player::EYE_HEIGHT)));
+        (app, thing, me)
+    }
+
+    fn put(app: &mut App, thing: Entity, to: Vec3) {
+        app.world_mut().get_mut::<Transform>(thing).unwrap().translation = to;
+        *app.world_mut().get_mut::<Position>(thing).unwrap() = Position(to);
+        app.world_mut().get_mut::<LinearVelocity>(thing).unwrap().0 = Vec3::ZERO;
+    }
+
     #[test]
     fn what_one_holds_does_not_catch_on_oneself() {
-        let (mut app, thing) = shaken(0.0);
-        app.init_resource::<Hands>().init_resource::<PlayerIntent>();
-        let middle = app.world().get::<Loose>(thing).unwrap().centre;
-        let me = app.world_mut().spawn(Motion::standing_at(Vec3::ZERO)).id();
+        let (mut app, thing, me) = carried();
+        let past = app.world_mut().register_system(past_oneself);
         let held = CollisionLayers::new(LOOSE, LayerMask(!super::super::boat::BOAT.0));
         let (crate_, wall) = (CollisionLayers::new(MOVABLE, LayerMask::ALL), CollisionLayers::default());
-        let mut meets = |has: Option<Entity>, turned: f32| {
+        let middle = app.world().get::<Motion>(me).unwrap().pos;
+        let mut meets = |has: Option<Entity>, turned: f32, far: f32| {
             app.world_mut().resource_mut::<Hands>().0 = has;
-            *app.world_mut().get_mut::<Transform>(thing).unwrap() = Transform::from_translation(Quat::from_rotation_y(turned) * Vec3::new(0.0, 1.0, -0.53) - middle);
-            app.world_mut().run_system_once(past_oneself).unwrap();
+            put(&mut app, thing, middle + Quat::from_rotation_y(turned) * Vec3::NEG_Z * far);
+            app.world_mut().run_system(past).unwrap();
             let mine = app.world().get::<CollisionLayers>(me).copied().unwrap_or_default();
             [held, crate_, wall].map(|other| mine.interacts_with(other))
         };
-        assert_eq!(meets(None, 2.0), [true; 3]);
+        assert_eq!(meets(None, 2.0, 0.5), [true; 3]);
         for turned in [1.0, -1.0, 2.0, 3.1] {
-            assert_eq!(meets(Some(thing), turned), [false, true, true], "beside and behind it goes past, {turned}");
+            assert_eq!(meets(Some(thing), turned, 0.53), [false, true, true], "beside and behind it goes past, {turned}");
         }
-        assert_eq!(meets(Some(thing), 0.3), [true; 3], "ahead it is kept off");
-        assert_eq!(meets(None, 2.0), [true; 3], "solid again");
+        assert_eq!(meets(None, 3.1, 0.53), [false, true, true], "let go there it is still on its way past");
+        assert_eq!(meets(None, 3.1, 1.2), [true; 3], "clear of one it is solid again");
+        assert_eq!(meets(Some(thing), 0.3, 0.53), [true; 3], "ahead it is kept off");
+        assert_eq!(meets(None, 0.3, 0.53), [true; 3]);
+        assert_eq!(meets(Some(thing), 2.0, 0.53), [false, true, true]);
+        app.insert_resource(Switches::with(&["arms_lift"]));
+        app.world_mut().resource_mut::<Hands>().0 = Some(thing);
+        app.world_mut().run_system(past).unwrap();
+        assert!(app.world().get::<CollisionLayers>(me).unwrap().interacts_with(held), "switched off it is as it was");
+    }
+
+    /// At a run, stopping, and down a drop it stays where the hands are, and the camera is a picture behind.
+    #[test]
+    fn what_one_carries_goes_along() {
+        let (mut app, thing, me) = carried();
+        app.world_mut().resource_mut::<Hands>().0 = Some(thing);
+        let half = app.world().get::<Loose>(thing).unwrap().half;
+        let place = Holding::Both.place(half, true);
+        let start = app.world().get::<Motion>(me).unwrap().pos;
+        let eye = Vec3::Y * (crate::player::EYE_HEIGHT - HALF_HEIGHT);
+        put(&mut app, thing, start + eye + place);
+        app.add_systems(FixedUpdate, (carry, past_oneself));
+        let (mut worst, mut pos) = (0.0_f32, start);
+        for tick in 0..150 {
+            let vel = match tick {
+                0..30 => Vec3::ZERO,
+                30..70 => Vec3::NEG_Z * 5.5,
+                70..90 => Vec3::ZERO,
+                90..120 => Vec3::new(0.0, (tick - 90) as f32 * -0.33, -3.0),
+                _ => Vec3::ZERO,
+            };
+            let behind = pos;
+            pos += vel / 60.0;
+            let mut motion = app.world_mut().get_mut::<Motion>(me).unwrap();
+            (motion.pos, motion.vel, motion.ground) = (pos, vel, (!(90..120).contains(&tick)).then_some(Vec3::Y));
+            app.world_mut().get_mut::<Transform>(me).unwrap().translation = pos;
+            app.world_mut().query_filtered::<&mut Transform, With<PlayerCamera>>().single_mut(app.world_mut()).unwrap().translation = behind + eye;
+            app.update();
+            let off = app.world().get::<Position>(thing).unwrap().0 - (pos + eye + place);
+            worst = worst.max(off.length());
+            assert!(off.length() < 0.15, "in step {tick} it is {off} from the hands");
+            let turn = app.world().get::<Rotation>(thing).unwrap().0;
+            assert!(righted(turn).length() < 0.2, "in step {tick} it has tipped by {}", righted(turn).length());
+        }
+        println!("at most {worst} m from the hands");
+    }
+
+    /// Let go beside oneself, inside one's own solid body, it falls and is not flung.
+    #[test]
+    fn what_is_let_go_beside_oneself_is_not_flung() {
+        let (mut app, thing, me) = carried();
+        app.add_systems(FixedUpdate, past_oneself);
+        app.world_mut().resource_mut::<Hands>().0 = Some(thing);
+        let from = app.world().get::<Motion>(me).unwrap().pos + Vec3::new(0.42, 0.0, 0.0);
+        for _ in 0..3 {
+            put(&mut app, thing, from);
+            app.update();
+        }
+        app.world_mut().resource_mut::<Hands>().0 = None;
+        app.world_mut().run_system_once(move |mut commands: Commands, parts: Query<&Children>, layers: Query<(), With<CollisionLayers>>| {
+            for part in std::iter::once(thing).chain(parts.iter_descendants(thing)).filter(|p| layers.contains(*p)) {
+                commands.entity(part).insert(CollisionLayers::new(MOVABLE, LayerMask::ALL));
+            }
+        }).unwrap();
+        let mut aside = 0.0_f32;
+        for _ in 0..90 {
+            app.update();
+            aside = aside.max(app.world().get::<LinearVelocity>(thing).unwrap().0.with_y(0.0).length());
+        }
+        assert!(aside < 0.3, "flung aside at {aside} m/s");
+        let solid = app.world_mut().query_filtered::<&CollisionLayers, (Without<Loose>, Without<Motion>)>().iter(app.world()).any(|l| l.memberships == MOVABLE);
+        assert!(solid, "having fallen past, it is solid again");
     }
 
     #[test]
