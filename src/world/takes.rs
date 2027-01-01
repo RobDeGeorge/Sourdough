@@ -826,6 +826,7 @@ mod tests {
             out += &format!("{{\"t\":{t:.3},\"feet\":[{:.3},{:.3},{:.3}],\"now\":{:.1},\"take\":{},\"held\":[{},{}],\"old\":[{}],\"new\":[{}]}}\n", m.feet.x, m.feet.y, m.feet.z, lives.now, lives.takes.rows[lives.now as usize].take.0, lives.feet[0].held.is_some(), lives.feet[1].held.is_some(), all(a), all(b));
         });
         println!("the largest jump {most:.3} m; feet that are down go {:.3} m a second", slid / stood);
+        assert!(most < 0.33 && slid / stood < 0.30, "jumps {most:.2} m, slides {:.2} m a second", slid / stood);
         if let Ok(to) = std::env::var("TAKES_OUT") {
             std::fs::write(to, out).unwrap();
         }
@@ -838,7 +839,7 @@ mod tests {
         let stairs: fn(Vec3) -> (f32, Vec3) = |p| ((p.x / 0.30).floor() * 0.16, Vec3::Y);
         let slope: fn(Vec3) -> (f32, Vec3) = |p| (p.x * 0.3, Vec3::new(-0.3, 1.0, 0.0).normalize());
         let level: fn(Vec3) -> (f32, Vec3) = |_| (0.0, Vec3::Y);
-        for (what, land, pull, leaps) in [("stairs", stairs, 14.5, 5.4), ("slope", slope, 14.5, 5.4), ("heavy", level, 19.6, 7.24), ("light", level, 6.0, 5.4)] {
+        for (what, land, pull, leaps) in [("stairs", stairs, 14.5, 5.4), ("slope", slope, 14.5, 5.4), ("heavy", level, 19.6, 7.24), ("light", level, 9.0, 5.4)] {
             let (mut steps, mut landings, mut under, mut ran) = (0, 0, 0.0f32, 0.0f32);
             goes_on(land, pull, leaps, |t, m, _, b, lives| {
                 assert!(b.at.iter().all(|p| p.is_finite()) && b.turn.iter().all(|q| q.is_finite()), "{what} at {t}");
