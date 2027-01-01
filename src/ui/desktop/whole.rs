@@ -233,8 +233,9 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             return None;
         }
         let part = tied(kit, mesh, piece.follows.clone())?;
-        // Before layers follow each other, so that the shirt in a waistcoat still goes with it.
-        if let (true, Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (piece.called.starts_with("Top_"), &mut bound.0, &mut bound.1) {
+        // Waistcoat and shirt before layers follow each other, so that the one still goes with the other; collars that are worn alone
+        // on the finished body, below.
+        if let (true, Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (TWO.contains(&piece.called), &mut bound.0, &mut bound.1) {
             part.0.points.iter().zip(index).zip(weight).for_each(|((p, i), w)| collar(*p, &made_for, i, w));
         }
         ties.push((piece, Some(Arc::new(part))));
@@ -292,7 +293,14 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
                 let (index, weight) = if piece.called == "Head" { places.iter().map(|p| neck(*p, &joints)).unzip() } else { places.iter().map(|_| ([HEAD as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])).unzip() };
                 (VertexAttributeValues::Uint16x4(index), VertexAttributeValues::Float32x4(weight))
             } else {
-                (bound.0?, bound.1?)
+                let mut bound = (bound.0?, bound.1?);
+                if let (VertexAttributeValues::Uint16x4(index), VertexAttributeValues::Float32x4(weight)) = (&mut bound.0, &mut bound.1)
+                    && piece.called.starts_with("Top_")
+                    && !TWO.contains(&piece.called)
+                {
+                    places.iter().zip(index).zip(weight).for_each(|((p, i), w)| collar(*p, &joints, i, w));
+                }
+                bound
             };
             mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, index);
             mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, weight);
@@ -328,6 +336,9 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
     let bulk = Bulk::of(worn, [open(0), open(1)], &joints);
     Some(Made { figure: Figure { head: super::folk::before(&who.from).into(), pieces, joints, bulk, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size), hand }, pictures })
 }
+
+/// Worn together, one over the other.
+const TWO: [&str; 2] = ["Top_Waistcoat", "Top_Shirt_Under"];
 
 /// What the neck hangs on at this place, chest, neck and head, and how much of a place belongs to it at all: not what is wide of it.
 /// All three turn about the lower end of the neck. What lies ahead of the throat is the jaw, and goes with the head.
