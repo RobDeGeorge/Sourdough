@@ -20,8 +20,6 @@ use super::typing::{Typed, line, set_words, take_keys};
 use crate::messages::ToUi;
 use crate::switches::Switches;
 
-/// What the page is laid out for, in points. The letters shrink and grow with the window so that it fits.
-pub const NEEDS: Vec2 = super::menu::tiles::NEEDS;
 /// Somebody's picture on the page: as `studio::LARGE`, smaller.
 const PICTURE: Vec2 = Vec2::new(400.0, 464.0);
 /// Radians somebody turns for a point the mouse is drawn.
@@ -94,10 +92,11 @@ fn setup(mut commands: Commands, studio: &Studio) {
             Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: px(14), ..default() },
         ))
         .id();
-    let left = window(&mut commands, whole, "you", false, Node { height: px(546), ..default() });
+    let sheet = super::look::frame(&mut commands, whole);
+    let left = window(&mut commands, sheet, "you", false, Node { height: percent(100), ..default() });
     commands.spawn((ChildOf(left), Hold, ImageNode::new(studio.large.clone()), Node { width: px(PICTURE.x), height: px(PICTURE.y), flex_shrink: 0.0, ..default() }));
     commands.spawn((ChildOf(left), words("drag to turn", 13.0, muted()), Node { margin: UiRect::top(px(6)), align_self: AlignSelf::Center, ..default() }));
-    let right = window(&mut commands, whole, "who are you?", true, Node { width: px(620), height: px(546), ..default() });
+    let right = window(&mut commands, sheet, "who are you?", true, Node { flex_grow: 1.0, flex_basis: px(0), height: percent(100), ..default() });
     let named = row(&mut commands, right, "name");
     let field = commands
         .spawn((
