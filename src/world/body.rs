@@ -749,12 +749,12 @@ fn stand(
         if let Some((foot, at)) = own.gait.trod {
             (trod.steps, trod.foot, trod.at) = (trod.steps.wrapping_add(1), foot, at);
         }
-        if from_outside && switches.on("lives_by_takes") && !moment.low && !moment.sliding && own.gait.curl < 0.01 {
+        if switches.on("lives_by_takes") && (from_outside || switches.on("lives_in_own_eyes")) && !moment.low && !moment.sliding && own.gait.curl < 0.01 {
             manner = LIVES;
             if own.lives.as_ref().is_none_or(|l| !l.fits(rest)) {
                 own.lives = Some(Lives::new(rest));
             }
-            own.lives.as_mut().map_or(pose, |l| l.step(&moment, rest, &|at| ground(&space, &not, feet.y, at)))
+            own.lives.as_mut().map_or(pose, |l| l.step(&moment, rest, (!from_outside).then_some(pose.at[NECK]), &|at| ground(&space, &not, feet.y, at)))
         } else {
             own.lives.iter_mut().for_each(Lives::rests);
             pose

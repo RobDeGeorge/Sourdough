@@ -37,6 +37,8 @@ const CATCHES_UP: f32 = 0.13;
 const FAR_OFF: (f32, f32) = (0.10, 0.34);
 /// Half of what lay between two poses is gone after so many seconds.
 const HALF: f32 = 0.075;
+/// Standing, the ball of a foot is at least so far from the middle.
+const STANDS_WIDE: f32 = 0.105;
 /// A foot that is down is let go when it is further than that from where the take has it.
 const LETS_GO: f32 = 0.33;
 /// Lower and slower than this a ball of a foot bears him, whatever the file says: at a run that is twice as long.
@@ -270,6 +272,8 @@ struct Standing {
     off: (Vec3, Vec3),
     ground: f32,
     lifts: f32,
+    /// Not to be held for so long: it is setting itself right.
+    free: f32,
     /// Where it was drawn last.
     was: Vec3,
 }
@@ -386,7 +390,8 @@ impl Lives {
         want
     }
 
-    pub fn step(&mut self, m: &Moment, rest: &Places, ground: &dyn Fn(Vec3) -> (f32, Vec3)) -> Pose {
+    /// `neck`: in one's own eyes it has to be there, or one looks into one's own collar: the hips move, the feet stay.
+    pub fn step(&mut self, m: &Moment, rest: &Places, neck: Option<Vec3>, ground: &dyn Fn(Vec3) -> (f32, Vec3)) -> Pose {
         let dt = m.dt.clamp(0.0, 0.05);
         let flat = m.vel.with_y(0.0);
         let speed = flat.length();
@@ -516,11 +521,11 @@ impl Lives {
             *off = fades(*off, HALF, dt);
         }
         self.hips_off = fades(self.hips_off, HALF, dt);
-        self.pose(m, rest, ground, row, balls, long, much, dt)
+        self.pose(m, rest, neck, ground, row, balls, long, much, dt)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn pose(&mut self, m: &Moment, rest: &Places, ground: &dyn Fn(Vec3) -> (f32, Vec3), row: Row, balls: [Vec3; 2], long: f32, much: f32, dt: f32) -> Pose {
+    fn pose(&mut self, m: &Moment, rest: &Places, neck: Option<Vec3>, ground: &dyn Fn(Vec3) -> (f32, Vec3), row: Row, balls: [Vec3; 2], long: f32, much: f32, dt: f32) -> Pose {
         let turn = facing(self.yaw);
         let goes = self.goes();
         let mut own: [Quat; WIDE] = std::array::from_fn(|b| (Quat::from_scaled_axis(self.off[b].0) * row.turns[b]).normalize());
@@ -555,19 +560,38 @@ impl Lives {
         let over = if stands { ((self.feet[0].off.0 + self.feet[1].off.0) * 0.5).with_y(0.0).clamp_length_max(0.28) } else { Vec3::ZERO };
         self.over += (over - self.over) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.07).exp());
         let mut hips = self.at + self.over + turn * (row.hips + self.hips_off.0) - Vec3::Y * lifts;
+        if let Some(neck) = neck {
+            hips = neck - (own[0] * part(HIPS, SPINE) + own[1] * part(SPINE, CHEST) + own[2] * part(CHEST, NECK));
+        }
         let legs = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
 
+        // Standing for a moment with the feet in each other's way, he sets one right, then the other.
+        self.quiet = if stands { self.quiet + dt } else { 0.0 };
+        if self.quiet > 0.30 {
+            let wrong = [0, 1].map(|leg| self.feet[leg].off.0.with_y(0.0).length());
+            let leg = (wrong[1] > wrong[0]) as usize;
+            if wrong[leg] > 0.06 {
+                (self.feet[leg].held, self.feet[leg].free, self.quiet) = (None, 0.24, 0.0);
+            }
+        }
+
         // Feet: where the take has them, and where it has them down they stay.
+        let calm = 1.0 - smooth(0.4, 2.0, self.vel.0.length());
         let mut ankles = [Vec3::ZERO; 2];
         for leg in 0..2 {
             let [_, _, _, _, ankle, toe] = LEGS[leg];
             let foot = &mut self.feet[leg];
-            let there = self.at + turn * longer(balls[leg], goes, long) - Vec3::Y * lifts;
+            let mut ball = longer(balls[leg], goes, long);
+            // He stood with his feet together, and our boots are wider than his shoes.
+            let out = rest[toe].x.signum();
+            ball.x += out * (STANDS_WIDE - out * (ball.x - row.hips.x)).max(0.0) * calm;
+            let there = self.at + turn * ball - Vec3::Y * lifts;
             let under = ground(there);
             let high = if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else { 0.0 };
             foot.ground += (high - foot.ground) * (1.0 - (-18.0 * dt).exp());
             let there = there + Vec3::Y * foot.ground;
-            let down = m.ground && row.down[leg];
+            foot.free = (foot.free - dt).max(0.0);
+            let down = m.ground && row.down[leg] && foot.free == 0.0;
             foot.off = fades(foot.off, HALF * 0.9, dt);
             match foot.held {
                 Some(held) if down && held.distance(there.with_y(held.y)) < LETS_GO => foot.off = ((held - there).with_y(foot.off.0.y), Vec3::ZERO),
@@ -652,7 +676,7 @@ mod tests {
     use super::*;
 
     /// Secs, which way one wants to go and how fast, where one looks, and whether one jumps at its beginning.
-    const WAY: [(f32, Vec3, f32, bool); 10] = [
+    const WAY: [(f32, Vec3, f32, bool); 17] = [
         (1.0, Vec3::ZERO, 0.0, false),
         (1.8, Vec3::new(0.0, 0.0, -4.6), 0.0, false),
         (1.3, Vec3::ZERO, 0.0, false),
@@ -663,6 +687,15 @@ mod tests {
         (1.6, Vec3::new(-8.4, 0.0, 0.0), 1.5708, true),
         (1.6, Vec3::new(-4.6, 0.0, 0.0), 1.5708, true),
         (1.5, Vec3::ZERO, 1.5708, false),
+        // Turning on the spot: a quarter, and right round.
+        (1.5, Vec3::ZERO, 0.0, false),
+        (1.8, Vec3::ZERO, 3.1, false),
+        // A jump where one stands; then backward, sideways and at a walk.
+        (1.4, Vec3::ZERO, 3.1, true),
+        (1.5, Vec3::new(0.0, 0.0, -4.6), 3.1, false),
+        (1.5, Vec3::new(4.6, 0.0, 0.0), 3.1, false),
+        (1.5, Vec3::new(0.0, 0.0, 1.6), 3.1, false),
+        (1.0, Vec3::ZERO, 3.1, false),
     ];
 
     /// Goes that way and hands over every picture: seconds, the moment, old and new.
@@ -687,7 +720,7 @@ mod tests {
                 yaw = wrap(yaw + wrap(looks - yaw).clamp(-9.0 * dt, 9.0 * dt));
                 let m = Moment { eye: feet + Vec3::Y * 1.62, feet, yaw, pitch: 0.0, holds: [None; 2], vel, ground: on, low: false, sliding: false, dt };
                 let a = old.step(&m, &rest, eyes, &level);
-                let b = new.step(&m, &rest, &level);
+                let b = new.step(&m, &rest, None, &level);
                 each(t, &m, &a, &b, &new);
                 t += dt;
             }
@@ -728,6 +761,25 @@ mod tests {
         if let Ok(to) = std::env::var("TAKES_OUT") {
             std::fs::write(to, out).unwrap();
         }
+    }
+
+    /// The whole of it, searches and all, over the way above.
+    #[test]
+    fn a_whole_step_is_cheap() {
+        let (rest, _) = made();
+        let mut all = Vec::new();
+        let mut lives = Lives::new(&rest);
+        goes(|_, m, _, _, _| {
+            let from = std::time::Instant::now();
+            std::hint::black_box(lives.step(m, &rest, None, &|_| (0.0, Vec3::Y)));
+            all.push(from.elapsed().as_secs_f32() * 1000.0);
+        });
+        let mean = all.iter().sum::<f32>() / all.len() as f32;
+        all.sort_by(f32::total_cmp);
+        println!("a whole step: {mean:.4} ms, one in a hundred {:.4}, the dearest {:.4}", all[all.len() * 99 / 100], all[all.len() - 1]);
+        let from = std::time::Instant::now();
+        std::hint::black_box(Lives::new(&rest));
+        println!("read once, as it is first wanted: {:.1} ms", from.elapsed().as_secs_f32() * 1000.0);
     }
 
     #[test]
