@@ -492,6 +492,8 @@ impl Lives {
             let (_, balls) = self.played(self.now);
             for leg in 0..2 {
                 self.feet[leg].was = self.at + facing(self.yaw) * balls[leg];
+                // Whoever stands there already takes no step by being drawn anew.
+                self.feet[leg].heard = [m.ground; 2];
             }
             self.since = 1.0;
         }
@@ -978,6 +980,21 @@ mod tests {
         assert!(most < 0.33 && slid / stood < 0.30, "jumps {most:.2} m, slides {:.2} m a second", slid / stood);
         if let Ok(to) = std::env::var("TAKES_OUT") {
             std::fs::write(to, out).unwrap();
+        }
+    }
+
+    /// Out of a seat, or seen from outside all at once: no step is heard of somebody who stands still.
+    #[test]
+    fn whoever_stands_there_already_is_not_heard() {
+        let (rest, _) = made();
+        let mut lives = Lives::new(&rest);
+        let m = Moment { eye: Vec3::Y * 1.62, feet: Vec3::ZERO, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel: Vec3::ZERO, ground: true, low: false, sliding: false, dt: 1.0 / 60.0 };
+        for _ in 0..3 {
+            lives.rests();
+            for i in 0..12 {
+                lives.step(&m, &rest, None, &|_| (0.0, Vec3::Y));
+                assert!(lives.touched.iter().flatten().all(|t| t.is_none()), "a step in picture {i}");
+            }
         }
     }
 
