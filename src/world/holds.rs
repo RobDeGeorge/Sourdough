@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use serde::Deserialize;
 
 use super::clearance::Bulk;
-use super::gait::{CHEST, HIPS, Places, Pose as Body, smooth};
+use super::gait::{CHEST, HIPS, LEGS, Places, Pose as Body, smooth};
 use super::swing::Pose;
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -21,6 +21,8 @@ use super::swing::Pose;
 pub enum On {
     Chest,
     Hips,
+    /// The right one.
+    Thigh,
 }
 
 impl On {
@@ -28,6 +30,7 @@ impl On {
         match self {
             On::Chest => CHEST,
             On::Hips => HIPS,
+            On::Thigh => LEGS[1][1],
         }
     }
 }
@@ -96,30 +99,32 @@ pub fn of(name: &str) -> Option<&'static Held> {
     all().get(name)
 }
 
-/// Where the trunk is that things hang on: chest and hips, each as what brings a place of somebody upright, counted from the eye, to where
+/// Where the trunk is that things hang on: chest, hips and the right thigh, each as what brings a place of somebody upright, counted from the eye, to where
 /// it is now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Trunk {
     chest: (Vec3, Quat),
     hips: (Vec3, Quat),
+    thigh: (Vec3, Quat),
 }
 
 impl Trunk {
     pub fn of(body: &Body, rest: &Places, eyes: Vec3) -> Self {
         let bone = |b: usize| (body.at[b] - body.turn[b] * (rest[b] - eyes), body.turn[b]);
-        Self { chest: bone(CHEST), hips: bone(HIPS) }
+        Self { chest: bone(On::Chest.bone()), hips: bone(On::Hips.bone()), thigh: bone(On::Thigh.bone()) }
     }
 
-    /// By those two bones as they are drawn.
-    pub fn drawn(chest: &Transform, hips: &Transform, rest: &Places, eyes: Vec3) -> Self {
+    /// The same by chest and hips as they are drawn: a breath and a round back move them a little.
+    pub fn drawn(chest: &Transform, hips: &Transform, body: &Body, rest: &Places, eyes: Vec3) -> Self {
         let bone = |now: &Transform, b: usize| (now.translation - now.rotation * (rest[b] - eyes), now.rotation);
-        Self { chest: bone(chest, CHEST), hips: bone(hips, HIPS) }
+        Self { chest: bone(chest, CHEST), hips: bone(hips, HIPS), ..Self::of(body, rest, eyes) }
     }
 
     fn put(&self, on: On, p: Pose) -> Pose {
         let (at, turn) = match on {
             On::Chest => self.chest,
             On::Hips => self.hips,
+            On::Thigh => self.thigh,
         };
         Pose { at: at + turn * p.at, turn: turn * p.turn }
     }
@@ -128,7 +133,7 @@ impl Trunk {
     pub fn seen(&self, eye: Vec3, look: Quat) -> Self {
         let back = look.inverse();
         let see = |(at, turn): (Vec3, Quat)| (back * (at - eye), back * turn);
-        Self { chest: see(self.chest), hips: see(self.hips) }
+        Self { chest: see(self.chest), hips: see(self.hips), thigh: see(self.thigh) }
     }
 }
 
@@ -157,31 +162,26 @@ impl Held {
         [home, Pose { at: home.at + first.at, ..first }, self.way[1].pose()].map(|p| trunk.put(self.home.on, p))
     }
 
+    /// How far what hangs there is pushed aside by the body as it is just now: a pouch at the hip by the thigh that comes up.
+    pub fn pushed(&self, home: Pose, inside: Inside) -> Vec3 {
+        clear(Vec3::ZERO, inside, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())
+    }
+
     /// How far it has to go aside so far along its way, with the fore-arm behind it, to pass the body as it is just now: in a slide the
     /// thighs are where somebody upright has nothing. It sees a little ahead and behind, so it goes aside before it has to, and softly.
-    /// `inside`: how deep a ball lies in the body, and the way out, as the eye sees it.
-    pub fn aside(&self, way: &Way, held: Pose, k: f32, inside: &dyn Fn(Vec3, f32) -> Option<(f32, Vec3)>) -> Vec3 {
+    pub fn aside(&self, way: &Way, held: Pose, k: f32, inside: Inside) -> Vec3 {
         const SEES: f32 = 0.20;
-        let clear = |k: f32, mut by: Vec3| {
+        let passes = |k: f32, by: Vec3| {
             let at = along(way, held, k);
-            for i in 0..12 {
-                let at = Pose { at: at.at + by, ..at };
-                let bent = elbow(at.at);
-                let arm = [0.35, 0.7].map(|k| (at.at.lerp(bent, k), 0.03));
-                let deepest = self.balls(at).chain(arm).filter_map(|(at, round)| inside(at, round)).max_by(|a, b| a.0.total_cmp(&b.0));
-                let Some((deep, out)) = deepest.filter(|d| d.0 > 0.002) else { break };
-                // Between two parts it would go to and fro for ever: more and more it goes out to the right.
-                by += (out + Vec3::X * 0.12 * i as f32).normalize_or(Vec3::X) * (deep + 0.002).min(0.06);
-            }
-            by.clamp_length_max(0.30)
+            clear(by, inside, &|by| self.balls(Pose { at: at.at + by, ..at }).chain(arm(at.at + by)).collect())
         };
         let ahead = (-4..=4)
             .map(|j| j as f32 / 5.0)
-            .map(|j| clear((k + j * SEES).clamp(0.0, 1.0), Vec3::ZERO) * (1.0 - j.abs()))
+            .map(|j| passes((k + j * SEES).clamp(0.0, 1.0), Vec3::ZERO) * (1.0 - j.abs()))
             .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
             .unwrap_or_default();
-        // At home it lies where it lies, and in the hand `apart.rs` sees to it.
-        clear(k, ahead) * smooth(0.0, 0.08, k) * smooth(1.0, 0.85, k)
+        // At home it is where it hangs, and in the hand `apart.rs` sees to it.
+        self.pushed(way[0], inside).lerp(passes(k, ahead), smooth(0.0, 0.10, k)) * smooth(1.0, 0.85, k)
     }
 
     /// The balls that fill it, with its grip there.
@@ -196,6 +196,40 @@ pub fn along(way: &Way, held: Pose, k: f32) -> Pose {
     let [a, b, c] = *way;
     let (ab, bc, cd) = (a.towards(b, k), b.towards(c, k), c.towards(held, k));
     ab.towards(bc, k).towards(bc.towards(cd, k), k)
+}
+
+/// How deep a ball lies in the body, and the way out, as the eye sees it.
+pub type Inside<'a> = &'a dyn Fn(Vec3, f32) -> Option<(f32, Vec3)>;
+
+/// How far all these balls have to go for none to be in the body, if they have gone so far already. All that are inside push together, or
+/// it would go to and fro between chest and thigh for ever; and the longer it takes, the more it goes out to the right.
+fn clear(mut by: Vec3, inside: Inside, balls: &dyn Fn(Vec3) -> Vec<(Vec3, f32)>) -> Vec3 {
+    for i in 0..24 {
+        let (mut most, mut sum) = ((0.0, Vec3::X), Vec3::ZERO);
+        for (deep, out) in balls(by).into_iter().filter_map(|(at, round)| inside(at, round)) {
+            sum += out * deep;
+            if deep > most.0 {
+                most = (deep, out);
+            }
+        }
+        if most.0 < 0.002 {
+            break;
+        }
+        let out = (sum.normalize_or_zero() + Vec3::X * 0.06 * i as f32).normalize_or(Vec3::X);
+        by += out * ((most.0 + 0.002) / out.dot(most.1).clamp(0.35, 1.0)).min(0.05);
+    }
+    by.clamp_length_max(0.40)
+}
+
+/// Hand and fore-arm of a right arm whose hand is there.
+fn arm(hand: Vec3) -> [(Vec3, f32); 3] {
+    let bent = elbow(hand);
+    [(hand, 0.035), (hand.lerp(bent, 0.35), 0.035), (hand.lerp(bent, 0.7), 0.04)]
+}
+
+/// How far the empty hand there has to go aside to be beside the body and not in it.
+pub fn beside(hand: Vec3, inside: Inside) -> Vec3 {
+    clear(Vec3::ZERO, inside, &|by| arm(hand + by).to_vec())
 }
 
 /// Where the elbow is of a right arm whose hand is there, all as the eye sees it, for the hand to be turned towards it: out to the side

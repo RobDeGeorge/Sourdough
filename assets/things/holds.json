@@ -1,5 +1,5 @@
 {
- "about": "How everything one can hold lies on the body and how it gets into the hand. Lengths in metres, seen from the eye of whoever stands upright: x right, y up, z behind. `home`: on which bone it hangs, where its grip is and how it is turned there (x y z w); `out`: which way it is moved until it lies on the clothes of whoever wears it. `way`: the two places that draw its way round the body towards themselves, the first counted from home. `away` and `up`: seconds to put it away and to bring it up, `reach`: for the empty hand in between. `shape`: balls that fill it, x y z and how thick, for keeping it out of the body. `grip`: for what is held with one's own fingers, how far thumb to little finger close, how much more their ends, and where its middle lies: of the way to the middle knuckle, metres to the thumb's side, metres off the palm.",
+ "about": "How everything one can hold lies on the body and how it gets into the hand. Lengths in metres, seen from the eye of whoever stands upright: x right, y up, z behind. `home`: on which bone it hangs (chest, hips, or the right thigh), where its grip is and how it is turned there (x y z w); `out`: which way it is moved until it lies on the clothes of whoever wears it. `way`: the two places that draw its way round the body towards themselves, the first counted from home. `away` and `up`: seconds to put it away and to bring it up, `reach`: for the empty hand in between. `shape`: balls that fill it, x y z and how thick, for keeping it out of the body. `grip`: for what is held with one's own fingers, how far thumb to little finger close, how much more their ends, and where its middle lies: of the way to the middle knuckle, metres to the thumb's side, metres off the palm.",
  "things": {
   "Axe": {
    "home": {
@@ -198,7 +198,7 @@
   },
   "Portal_Gun": {
    "home": {
-    "on": "hips",
+    "on": "thigh",
     "at": [0.26, -0.72, 0.144],
     "out": [1, 0, 0],
     "turn": [-0.4874, -0.4874, -0.5123, 0.5123]

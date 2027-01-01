@@ -8,6 +8,7 @@ use super::clearance::Bulk;
 use super::gait::Pose as Body;
 use super::holds::{self, Held, Trunk, Way};
 use super::in_hand::{Carried, Place, free};
+use super::swing::Pose as At;
 use crate::player::{MoveMode, Player, PlayerCamera};
 use crate::switches::Switches;
 
@@ -22,6 +23,8 @@ pub struct OnBody {
     /// The whole body, as `near`, and how thick it is.
     body: Option<Body>,
     bulk: Bulk,
+    /// The eye it is counted from, looking level.
+    eye: Transform,
     /// Seated in the ship, whose seat has a back, or nobody is to be seen it could hang on: then it is not seen either.
     pub packed: bool,
 }
@@ -36,7 +39,8 @@ fn level(look: Quat) -> Quat {
 
 impl OnBody {
     pub fn tell(&mut self, trunk: Trunk, body: &Body, eye: &Transform) {
-        let back = level(eye.rotation).inverse();
+        self.eye = Transform { rotation: level(eye.rotation), ..*eye };
+        let back = self.eye.rotation.inverse();
         self.body = Some(Body { at: body.at.map(|at| back * (at - eye.translation)), turn: body.turn.map(|turn| back * turn), ..*body });
         (self.drawn, self.near) = (Some(trunk), Some(trunk.seen(eye.translation, level(eye.rotation))));
     }
@@ -55,6 +59,15 @@ impl OnBody {
     pub fn inside(&self, at: Vec3, round: f32, look: Quat) -> Option<(f32, Vec3)> {
         let turned = level(look).inverse() * look;
         self.bulk.inside(self.body.as_ref()?, turned * at, round).map(|(deep, out)| (deep, turned.inverse() * out))
+    }
+
+    /// Where a thing hangs in the world.
+    fn hangs(&self, it: &Held, trunk: &Trunk, name: &str) -> Transform {
+        let home = it.way(trunk, self.fit(name))[0];
+        let back = self.eye.rotation.inverse();
+        let seen = At { at: back * (home.at - self.eye.translation), turn: back * home.turn };
+        let by = it.pushed(seen, &|at, round| self.bulk.inside(self.body.as_ref()?, at, round));
+        Transform { translation: home.at + self.eye.rotation * by, rotation: home.turn, scale: Vec3::ONE }
     }
 
     /// It hangs there for all to see.
@@ -91,16 +104,14 @@ fn hang(
         let worn = trunk.zip(holds::of(pouch.0)).filter(|_| things.iter().any(|(t, _)| t.name == pouch.0 && t.place != Place::Rack));
         seen.set_if_neq(if worn.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let Some((trunk, it)) = worn {
-            let home = it.way(&trunk, on.fit(pouch.0))[0];
-            at.set_if_neq(Transform { translation: home.at, rotation: home.turn, scale: Vec3::ONE });
+            at.set_if_neq(on.hangs(it, &trunk, pouch.0));
         }
     }
     let Some(trunk) = trunk else { return };
     let free = free(**mode);
     for (thing, mut at) in &mut things {
         if (thing.place == Place::Belt || thing.place == Place::Hand && !free) && let Some(it) = holds::of(thing.name) {
-            let home = it.way(&trunk, on.fit(thing.name))[0];
-            at.set_if_neq(Transform { translation: home.at, rotation: home.turn, scale: Vec3::ONE });
+            at.set_if_neq(on.hangs(it, &trunk, thing.name));
         }
     }
 }

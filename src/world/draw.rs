@@ -254,7 +254,7 @@ impl Draw {
     }
 
     /// As `step`, round the body. `way`: where home and the two places on the way are now, as the eye sees them; `inside` as in `holds.rs`.
-    pub fn step_round(&mut self, it: &Held, way: &Way, inside: &dyn Fn(Vec3, f32) -> Option<(f32, Vec3)>, dt: f32) {
+    pub fn step_round(&mut self, it: &Held, way: &Way, inside: holds::Inside, dt: f32) {
         let Some((from, k)) = self.round else { return };
         let rest = self.rest;
         let there = |k: f32, start: Off| {
@@ -272,7 +272,9 @@ impl Draw {
                     // The hand goes ahead, and the thing waits where it hangs.
                     self.now = there(0.0, Off::NONE);
                     let near = soft(1.0 + self.t / self.reach());
-                    self.hand = Some(from.lerp(way[0].at, near));
+                    let hand = from.lerp(self.now.on(rest).at, near);
+                    // From the back to the hip it goes round the body too, and where it takes hold it is where the thing is.
+                    self.hand = Some(hand + holds::beside(hand, inside) * (1.0 - soft((near - 0.8) / 0.2)));
                     self.calm = 1.0;
                     return;
                 }

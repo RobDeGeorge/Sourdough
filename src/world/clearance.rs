@@ -221,6 +221,15 @@ impl Bulk {
         self.parts.iter().map(of).collect::<Vec<_>>().join("; ")
     }
 
+    /// As below, but only the right arm, whose hand has its place.
+    pub fn keep_right_off(&self, pose: &mut Pose) {
+        let mut to = pose.clone();
+        self.keep_off(&mut to, [true; 2]);
+        for bone in ARMS[1] {
+            (pose.at[bone], pose.turn[bone]) = (to.at[bone], to.turn[bone]);
+        }
+    }
+
     /// Turns the arms of a pose out of the body. `fixed` says which hands stay where they are.
     pub fn keep_off(&self, pose: &mut Pose, fixed: [bool; 2]) {
         if self.parts.is_empty() {

@@ -805,6 +805,10 @@ fn stand(
     if bare.is_none() && switches.on("arms_clear") {
         figure.bulk.keep_off_softly(&mut pose, fixed, &mut own.kept, dt);
     }
+    // The elbow of the hand that goes to hip and back goes round whoever is stout.
+    if bare.is_some() && wrists.0[1].is_some() && switches.on("things_on_body") {
+        figure.bulk.keep_right_off(&mut pose);
+    }
     let mut pose = own.blend.step(manner, pose, rest, eye, dt);
     if let Some((_, fingers, thumb, frame)) = ball {
         pose.turn[HANDS[1]] = frame.hand_to(1, fingers, thumb);
@@ -830,7 +834,7 @@ fn stand(
             face.bones(shapes, skull)
         });
         let carried = bare.frame.carry(&pose, own.held, face.as_ref());
-        on.tell(Trunk::drawn(&carried[bare.frame.bone(CHEST)], &carried[bare.frame.bone(HIPS)], rest, eyes), &pose, &camera);
+        on.tell(Trunk::drawn(&carried[bare.frame.bone(CHEST)], &carried[bare.frame.bone(HIPS)], &pose, rest, eyes), &pose, &camera);
         soles.0.clear();
         // One's own shoes are only seen when one looks down.
         if shown.whole && trod.counts && intent.pitch < -0.5 {
