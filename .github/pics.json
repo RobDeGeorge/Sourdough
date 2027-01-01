@@ -1,0 +1,168 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "sailor-west",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    164.5,
+    5.5,
+    95.0
+   ],
+   "target": [
+    176.3,
+    2.2,
+    102.2
+   ],
+   "on_foot": true,
+   "film": 3.4,
+   "a_second": 5,
+   "goes": [
+    [
+     0.4,
+     [
+      0,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "sailor-shore",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    185.5,
+    3.6,
+    111.5
+   ],
+   "target": [
+    177.0,
+    2.3,
+    101.6
+   ],
+   "on_foot": true,
+   "film": 3.4,
+   "a_second": 5,
+   "goes": [
+    [
+     0.4,
+     [
+      0,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "sailor-dune",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    182.5,
+    6.5,
+    88.5
+   ],
+   "target": [
+    176.9,
+    2.2,
+    101.3
+   ],
+   "on_foot": true,
+   "film": 3.4,
+   "a_second": 5,
+   "goes": [
+    [
+     0.4,
+     [
+      0,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "sailor-west2",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    163.5,
+    4.5,
+    100.0
+   ],
+   "target": [
+    175.9,
+    2.2,
+    102.0
+   ],
+   "on_foot": true,
+   "film": 3.4,
+   "a_second": 5,
+   "goes": [
+    [
+     0.4,
+     [
+      0,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "mara-dock",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    -2,
+    2.9,
+    -13.5
+   ],
+   "target": [
+    -1.2,
+    3.4,
+    2.0
+   ],
+   "on_foot": true,
+   "film": 3.4,
+   "a_second": 5,
+   "goes": [
+    [
+     0.4,
+     [
+      0,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "mara-beach",
+   "hour": 12.5,
+   "weather": "clear",
+   "pos": [
+    -7,
+    3.4,
+    1.0
+   ],
+   "target": [
+    3.0,
+    4.2,
+    5.6
+   ],
+   "on_foot": true,
+   "film": 3.4,
+   "a_second": 5,
+   "goes": [
+    [
+     0.4,
+     [
+      0,
+      1
+     ]
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}
