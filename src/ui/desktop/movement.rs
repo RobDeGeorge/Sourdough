@@ -306,12 +306,12 @@ mod tests {
     #[test]
     fn only_the_owners_own_game_keeps_and_tells() {
         let of = |more: &[(&str, &str)]| {
-            let all: BTreeMap<String, String> = [("HOME", "/home/a"), ("USER", "a")].iter().chain(more).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            let all: BTreeMap<String, String> = [("HOME", "/there"), ("USER", "a")].iter().chain(more).map(|(k, v)| (k.to_string(), v.to_string())).collect();
             move |name: &str| all.get(name).cloned()
         };
         let live = ("MINDTIDE_VERSION", "abc");
         assert!(owners(false, of(&[live])) && owners(false, of(&[("MINDTIDE_TEST", "abc")])));
-        assert!(owners(false, of(&[live, ("XDG_CONFIG_HOME", "/home/a/.config/")])));
+        assert!(owners(false, of(&[live, ("XDG_CONFIG_HOME", "/there/.config/")])));
         // A walk, a measurement, a photo.
         assert!(!owners(true, of(&[live])));
         // Begun by hand, by an agent, on an agents' account, with a folder of its own.
