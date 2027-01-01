@@ -170,7 +170,7 @@ struct Own {
 const LADDER: Ladder = Ladder { foot: Vec3::new(-1.51, -1.03, -1.45), knee: Vec3::new(-1.21, 0.80, -1.45), top: Vec3::new(-0.70, 1.17, -1.45), rung: 0.262 };
 /// Where the ankles are of whoever rows, and of the pilot.
 const IN_BOAT: Vec3 = Vec3::new(0.14, 0.24, -0.30);
-const IN_SHIP: Vec3 = Vec3::new(0.17, 0.46, -1.36);
+const IN_SHIP: Vec3 = super::ship::PEDALS;
 
 /// Further behind oneself than this one sees all of oneself: in the ship, with V.
 const BEHIND: f32 = 0.6;
@@ -546,6 +546,7 @@ fn stand(
             (2, eye, Some(plan))
         }
         (MoveMode::Ride, _) if let Some((frame, ladder, stood)) = &ladder.0 => (7, eye, Some(postures::climbs(*frame, ladder, eye, high, *stood, &sand))),
+        (MoveMode::Ride, _) if cabin.slides => (3, eye, Some(postures::slides_down(cabin.frame, eye, high, &sand))),
         (MoveMode::Ride, _) if cabin.climbs => {
             // Straight down from the eye: `sand` says the soles where there is nothing within a step of them, and high up that is nobody's floor.
             let under = space.cast_ray(eye - Vec3::Y * 0.3, Dir3::NEG_Y, 2.5, true, &not).filter(|h| h.distance > 0.0);
@@ -554,13 +555,51 @@ fn stand(
         }
         (MoveMode::Ride, _) => {
             let eye = if outlook.behind > 0.0 { cabin.frame.transform_point(cabin.head) } else { eye };
+            let turn = cabin.frame.rotation * Quat::from_rotation_y(cabin.turned.unwrap_or(0.0));
             // Over the rim one keeps the hands before one, and reaches for lever and stick on the way down.
             let hands = [0, 1].map(|i| {
-                let free = eye + cabin.frame.rotation * Vec3::new(side(i) * 0.34, -0.56, -0.32);
+                let free = eye + turn * Vec3::new(side(i) * 0.34, -0.56, -0.32);
                 Some(free.lerp(cabin.frame.transform_point(cabin.hands[i] + Vec3::new(0.0, 0.03, 0.085)), cabin.sits))
             });
             let mut plan = postures::aboard(cabin.frame, cabin.feet.unwrap_or(mirrored(IN_SHIP)), hands, 0.3, eye);
             if cabin.sits < 1.0 {
+                if cabin.turned.is_some() {
+                    let fresh = postures::Plan::new(turn);
+                    (plan.turn, plan.head, plan.knees, plan.elbows) = (fresh.turn, fresh.head, fresh.knees, fresh.elbows);
+                    // As long as they reach it the hands hold on: one at the hoop of her screen, one on the rim.
+                    for i in 0..2 {
+                        let shoulder = eye + turn * Vec3::new(side(i) * 0.17, -0.26, 0.08);
+                        let rim = cabin.frame.transform_point(cabin.rim[i]);
+                        // A little too far off the hand is already on its way there.
+                        let leans = (1.0 - ((shoulder.distance(rim) - 0.64) / 0.30).clamp(0.0, 1.0)) * (1.0 - cabin.sits);
+                        let rim = shoulder + (rim - shoulder).clamp_length_max(0.60);
+                        let hoop = cabin.rim[i].y > 1.4;
+                        // The other hand lets go of the rim as one turns to her bow, or the arm would be bent behind the back.
+                        let faces = if hoop { 1.0 } else { ((cabin.turned.map_or(0.0, f32::abs) - 0.6) / 0.6).clamp(0.0, 1.0) };
+                        let leans = leans * leans * (3.0 - 2.0 * leans) * faces;
+                        plan.hands[i] = plan.hands[i].map(|free| free.lerp(rim, leans));
+                        let inwards = cabin.frame.rotation * Vec3::new(-cabin.rim[i].x.signum(), 0.0, 0.0);
+                        if hoop {
+                            // Round the tube with the thumb up along it; from there, or not yet there, to the lever or the stick.
+                            let other = Vec3::new(-cabin.rim[i].x.signum(), 1.0, 1.0);
+                            let [off, up] = super::ship::HOOP.map(|p| cabin.frame.rotation * (p * other));
+                            let free = eye + turn * Vec3::new(side(i) * 0.30, -0.56, -0.40);
+                            let own = free.lerp(cabin.frame.transform_point(cabin.hands[i]), cabin.sits);
+                            let to = shoulder + (cabin.frame.transform_point(cabin.rim[i]) + off - shoulder).clamp_length_max(0.69);
+                            let thumb = (cabin.frame.rotation * cabin.thumbs[i]).lerp(up, leans);
+                            plan.handles[i] = Some((own.lerp(to, leans), thumb));
+                        } else {
+                            plan.palms[i] = (inwards, Vec3::NEG_Y, leans);
+                        }
+                    }
+                    // A foot as high as the hips goes over with the knee above it, and the shin hangs.
+                    for leg in 0..2 {
+                        let lifts = ((plan.ankles[leg].y - (eye.y - 0.735) + 0.50) / 0.35).clamp(0.0, 1.0);
+                        plan.knees[leg] = plan.knees[leg].lerp(turn * Vec3::new(side(leg) * 0.5, 1.3, -0.5), lifts * lifts * (3.0 - 2.0 * lifts));
+                    }
+                    // On her floor the feet lie flat, and only on the pedals do the toes come up.
+                    plan.soles = [turn * Quat::from_rotation_x(0.35 * cabin.sits); 2];
+                }
                 (8, eye, Some(plan))
             } else {
                 plan.handles = [0, 1].map(|i| Some((cabin.frame.transform_point(cabin.hands[i]), cabin.frame.rotation * cabin.thumbs[i])));

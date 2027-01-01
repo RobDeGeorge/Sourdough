@@ -46,7 +46,7 @@ for m, name, mat in zip(parts, ('head.001', 'eyes', 'eyes.001', 'lashes'), (0, 1
     if 'TEXCOORD_0' in m: a['TEXCOORD_0'] = add(m['TEXCOORD_0'].astype('<f4'), 'VEC2', 5126)
     meshes.append(dict(name=name, primitives=[dict(attributes=a, indices=add(m['F'].reshape(-1, 1).astype('<u4' if len(m['POSITION']) > 65535 else '<u2'), 'SCALAR', 5125 if len(m['POSITION']) > 65535 else 5123), material=mat)]))
 plain = lambda name, rough, **more: dict(name=name, doubleSided=True, pbrMetallicRoughness=dict(metallicFactor=0, roughnessFactor=rough), **more)
-j = dict(asset=dict(version='2.0'), scene=0, scenes=[dict(nodes=[0, 1, 2, 3])], nodes=[dict(mesh=i, name=m['name']) for i, m in enumerate(meshes)], meshes=meshes, accessors=acc, materials=[plain(f'PaintSkin_{new}', .52, normalTexture=dict(index=0)), plain(f'PaintWet_{new}', .1), plain('PaintWool', .85)],
+j = dict(asset=dict(version='2.0'), scene=0, scenes=[dict(nodes=[0, 1, 2, 3])], nodes=[dict(mesh=i, name=n) for i, n in enumerate(('Head', 'Eye_0', 'Eye_1', 'Lashes'))], meshes=meshes, accessors=acc, materials=[plain(f'PaintSkin_{new}', .52, normalTexture=dict(index=0)), plain(f'PaintWet_{new}', .1), plain('PaintWool', .85)],
          textures=[dict(source=0)], images=[dict(bufferView=put(flat.getvalue()), mimeType='image/png')], bufferViews=views); blob += b'\0' * (-len(blob) % 4); j['buffers'] = [dict(byteLength=len(blob))]
 s = json.dumps(j, separators=(',', ':')).encode(); s += b' ' * (-len(s) % 4); (A / f'page/{new}.glb').write_bytes(struct.pack('<III', 0x46546C67, 2, 28 + len(s) + len(blob)) + struct.pack('<II', len(s), 0x4E4F534A) + s + struct.pack('<II', len(blob), 0x004E4942) + blob)
 

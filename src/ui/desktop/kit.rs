@@ -75,7 +75,7 @@ struct Macros {
 fn made_on<'a>(piece: &Follows, head: &'a str) -> &'a str {
     match piece {
         Follows::Hair(_) => before(head),
-        Follows::Own(_) => GROWN_ON,
+        Follows::Own(_) | Follows::Hat(_) => GROWN_ON,
         _ => head,
     }
 }
@@ -415,6 +415,11 @@ impl Kit {
         Some(Goes { face, eyes, body, cloth, collar, size, wide, arm: self.arm.clone(), arms_in: ARMS_IN * (1.0 - 0.5 * build.max(0.0) - 0.25 * figure.max(0.0) - 0.15 * muscle.max(0.0)) })
     }
 
+    /// Where the joints were as the clothes were cut, before anybody's body moved them.
+    pub fn cut_for(&self) -> Vec<(&str, Vec3)> {
+        self.joints.iter().map(|j| (j.name.as_str(), j.at)).collect()
+    }
+
     /// Where every bone of somebody begins while they stand, in the game's axes: names and order as in
     /// `blender/people/legs/rig.py` and `upper.py`, `_l` at x < 0. The feet are at the origin.
     pub fn joints(&self, goes: &Goes) -> Vec<(&str, Vec3)> {
@@ -507,7 +512,7 @@ impl Kit {
     /// Ties every point to the skin nearest to it.
     /// Hair, hats and beards made for a head go over to the one that took its place: by as much as the two lie apart beneath them.
     fn carried(&self, points: &mut [Vec3], knots: &[Knot], to: &Follows) {
-        let (Follows::Hair(head) | Follows::Own(head)) = to else { return };
+        let (Follows::Hair(head) | Follows::Own(head) | Follows::Hat(head)) = to else { return };
         let made = made_on(to, head);
         let (Some(was), Some(is)) = (self.heads.get(made), self.heads.get(head)) else { return };
         if made == head {
@@ -521,11 +526,11 @@ impl Kit {
     pub fn tie(&self, points: &[Vec3], to: &Follows) -> Vec<Knot> {
         let (skin, wants): (&[Vec3], &dyn Fn(&[u16; 4]) -> bool) = match to {
             Follows::Dress => (&self.dressed, &|_| true),
-            Follows::Skin(head) | Follows::Hair(head) | Follows::Own(head) | Follows::Eye(head, _) => {
+            Follows::Skin(head) | Follows::Hair(head) | Follows::Own(head) | Follows::Hat(head) | Follows::Eye(head, _) => {
                 // Hair was made on the older head: it is tied to that one, and then `carried`.
                 let of = made_on(to, head);
                 let Some(head) = self.heads.get(of) else { return vec![] };
-                let ears = matches!(to, Follows::Hair(_) | Follows::Own(_));
+                let ears = matches!(to, Follows::Hair(_) | Follows::Own(_) | Follows::Hat(_));
                 (&head.points, if ears { &|q| !q.iter().any(|i| self.ears[*i as usize]) } else { &|_| true })
             }
         };
@@ -534,7 +539,12 @@ impl Kit {
         let net = Net::new(skin, &tris);
         // Hair that hangs beside the neck goes with the head it hangs from: else a lock is torn between the two.
         let hangs = |p: Vec3| matches!(to, Follows::Hair(_)) && (p.x.abs() > 0.07 || p.z > 0.02);
-        points.iter().map(|p| net.nearest(skin, &tris, if hangs(*p) { p.with_y(p.y.max(1.565)) } else { *p })).collect()
+        let low = |p: Vec3| match to {
+            Follows::Hat(_) => p.y.max(1.628),
+            _ if hangs(p) => p.y.max(1.565),
+            _ => p.y,
+        };
+        points.iter().map(|p| net.nearest(skin, &tris, p.with_y(low(*p)))).collect()
     }
 }
 
@@ -570,6 +580,8 @@ pub enum Follows {
     Hair(String),
     /// Hair and beard made on `folk::GROWN_ON` and carried over to this head: tied, each to the skin it grows from.
     Own(String),
+    /// A hat made on `folk::GROWN_ON`: it goes with the skull alone, or the ears and the neck below pull folds into it.
+    Hat(String),
     /// Which of the two eyes in the file.
     Eye(String, usize),
     /// The body, from the neck down.
@@ -656,7 +668,7 @@ impl Goes {
                 let eye = if self.eyes[0].was.distance_squared(mid) < self.eyes[1].was.distance_squared(mid) { &self.eyes[0] } else { &self.eyes[1] };
                 points.iter().map(|p| larger(eye.is + (*p - eye.was) * eye.size) + self.neck()).collect()
             }
-            Follows::Skin(_) | Follows::Hair(_) | Follows::Own(_) => points.iter().zip(knots).map(|(p, k)| larger(*p + by(&self.face, k)) + self.neck()).collect(),
+            Follows::Skin(_) | Follows::Hair(_) | Follows::Own(_) | Follows::Hat(_) => points.iter().zip(knots).map(|(p, k)| larger(*p + by(&self.face, k)) + self.neck()).collect(),
             Follows::Dress => points
                 .iter()
                 .zip(knots)
@@ -855,7 +867,7 @@ impl Part {
             self.points.iter().zip(&by).map(|(p, by)| goes.dress(*p, by.truncate(), by.w)).collect()
         };
         // A lock of hair keeps the light it was given; skin and cloth turn as they are bent.
-        if matches!(self.follows, Follows::Hair(_) | Follows::Own(_) | Follows::Eye(..)) {
+        if matches!(self.follows, Follows::Hair(_) | Follows::Own(_) | Follows::Hat(_) | Follows::Eye(..)) {
             return (points, self.normals.clone());
         }
         let (was, is) = (self.facing(&self.points), self.facing(&points));
@@ -958,7 +970,7 @@ mod tests {
     fn hair_carried_over_lies_as_it_did() {
         let kit = kit();
         let skin: Vec<usize> = (0..kit.heads[GROWN_ON].points.len()).filter(|i| kit.heads[GROWN_ON].points[*i].y > 1.60 && !kit.beside[*i].is_empty()).step_by(40).collect();
-        for head in ["sailor2", "fisher2"] {
+        for head in ["sailor2", "fisher2", "june", "edda", "ruth", "bram", "silas", "ines", "finn", "otis"] {
             let follows = Follows::Own(head.into());
             let mut hair: Vec<Vec3> = skin.iter().map(|i| kit.heads[GROWN_ON].points[*i]).collect();
             let knots = kit.tie(&hair, &follows);
@@ -971,7 +983,7 @@ mod tests {
     #[test]
     fn a_face_mixed_wholly_is_the_other_one() {
         let kit = kit();
-        for (a, b) in [("mara2", "fisher2"), ("mara2", "sailor2"), ("fisher2", "sailor2")] {
+        for (a, b) in [("mara2", "fisher2"), ("mara2", "sailor2"), ("fisher2", "sailor2"), ("june", "edda"), ("mara2", "june"), ("ruth", "bram"), ("silas", "ines"), ("finn", "otis")] {
             let (from, to) = (&kit.heads[a], &kit.heads[b]);
             let of = |mix| kit.goes(&Person { from: a.into(), with: b.into(), mix, ..default() }).unwrap();
             let (whole, half, none) = (of(1.0), of(0.5), of(0.0));

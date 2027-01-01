@@ -51,7 +51,9 @@ const GETS: [f32; 2] = [2.0, 1.6];
 /// One gets on from here, on either side, in her own space; further off than `NEAR` one walks there first, for `PATIENCE` at most.
 const FROM: Vec3 = Vec3::new(1.85, 0.0, 0.20);
 const NEAR: f32 = 0.45;
-const PATIENCE: f32 = 2.5;
+const PATIENCE: f32 = 5.0;
+/// Still further off than this when patience ends, or where there is no way to walk, one is in the seat at once: no leg is that long.
+const STRIDE: f32 = 0.8;
 /// Carried further off than this meanwhile, one has nothing to do with her any more.
 const GONE: f32 = 6.0;
 /// The ankles on her boards, and on a float on the way there.
@@ -304,22 +306,24 @@ fn beside(at: &Transform, feet: Vec3) -> Vec3 {
     at.transform_point(FROM * Vec3::new(side, 1.0, 1.0))
 }
 
+/// Where to go next on the way there, both in her own space: from her bow or stern first out to the side, round the floats.
+fn round_her(feet: Vec3) -> Vec3 {
+    let (side, end) = (if feet.x < 0.0 { -1.0 } else { 1.0 }, if feet.z < FROM.z { -1.0 } else { 1.0 });
+    if (feet.z - FROM.z).abs() > 1.0 && feet.x.abs() < 1.9 { Vec3::new(2.3 * side, 0.0, FROM.z + 1.6 * end) } else { FROM * Vec3::new(side, 1.0, 1.0) }
+}
+
 /// Whoever asked from too far off walks to where one gets on. Their own keys come first.
-fn come(time: Res<Time>, mut intent: ResMut<PlayerIntent>, player: Single<(&Motion, &MoveMode)>, mut hers: Query<(&mut Skimmer, &Transform)>) {
+fn come(time: Res<Time>, mut intent: ResMut<PlayerIntent>, player: Single<(&Motion, &MoveMode)>, mut hers: Query<(&mut Skimmer, &Transform)>, mut held: Local<Vec3>) {
     for (mut her, at) in &mut hers {
         let Some(since) = her.comes else { continue };
         let to = beside(at, player.0.feet()) - player.0.feet();
-        if *player.1 != MoveMode::Walk || to.length() > GONE || since > PATIENCE + 0.5 {
+        if *player.1 != MoveMode::Walk || to.length() > GONE || since > PATIENCE + 0.5 || super::seats::thinks_better(&mut held, intent.travel, since) {
             her.comes = None;
             continue;
         }
-        if intent.travel != Vec3::ZERO {
-            // Whoever was still walking as they asked gets on from where they are; whoever sets out now has thought better of it.
-            her.comes = (since == 0.0).then_some(PATIENCE + 0.1);
-            continue;
-        }
         her.comes = Some(since + time.delta_secs());
-        let to = to.with_y(0.0);
+        let feet = player.0.feet();
+        let to = (at.transform_point(round_her(at.compute_affine().inverse().transform_point3(feet))) - feet).with_y(0.0);
         let way = Quat::from_rotation_y(-intent.yaw) * (to / 0.25).clamp_length_max(1.0) * 0.5;
         intent.travel = Vec3::new(way.x, 0.0, -way.z);
     }
@@ -335,7 +339,7 @@ fn board(
     mut hers: Query<(&mut Skimmer, &Transform)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
-    space: SpatialQuery,
+    (space, sea, mut commands): (SpatialQuery, Sea, Commands),
 ) {
     let (me, mut motion, mut mode) = player.into_inner();
     let mut now = None;
@@ -359,15 +363,16 @@ fn board(
             let slowly = switches.on("skimmer_mounts");
             let to = beside(at, motion.feet());
             let far = to.with_y(0.0).distance(motion.feet().with_y(0.0));
-            // Who swims, or would have to step off a dock, gets on from where they are.
+            // Who swims goes there swimming; who would have to step off a dock gets on from where they are.
             let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities([me]);
-            let walks = || motion.ground.is_some() && space.cast_ray(to.with_y(motion.feet().y + 0.6), Dir3::NEG_Y, 1.2, true, &solid).is_some();
+            let swims = sea.surface(motion.feet()).is_some_and(|w| w - motion.feet().y > 1.0) && motion.ground.is_none();
+            let walks = || swims || motion.ground.is_some() && space.cast_ray(to.with_y(motion.feet().y + 0.6), Dir3::NEG_Y, 1.2, true, &solid).is_some();
             if asks && slowly && far > NEAR && her.comes.is_none() && walks() {
                 her.comes = Some(0.0);
             } else if asks && her.comes.is_none() || her.comes.is_some_and(|since| far < NEAR * 0.5 || since > PATIENCE) {
                 (her.ridden, her.leaving, her.down, her.comes) = (true, false, false, None);
-                (her.on, her.feet) = (if slowly { 0.0 } else { 1.0 }, motion.feet());
-                hands.0 = None;
+                (her.on, her.feet) = (if slowly && far < STRIDE { 0.0 } else { 1.0 }, motion.feet());
+                super::loose::lets_go(&mut commands, &mut hands);
                 *mode = MoveMode::Ride;
                 motion.vel = Vec3::ZERO;
                 motion.ground = None;
@@ -613,8 +618,8 @@ fn view(
     };
     // The body sits as in the ship, with the hands at the grips.
     let (eye, feet, sits) = gets_on(at.compute_affine().inverse().transform_point3(her.feet), her.on);
-    (cabin.head, cabin.feet, cabin.sits) = (eye - EYE + PILOT, Some(feet.map(|f| f - EYE + PILOT)), sits);
-    cabin.climbs = false;
+    (cabin.head, cabin.feet, cabin.turned, cabin.sits) = (eye - EYE + PILOT, Some(feet.map(|f| f - EYE + PILOT)), None, sits);
+    (cabin.climbs, cabin.slides) = (false, false);
     cabin.frame = Transform::from_translation(at.transform_point(EYE - PILOT)).with_rotation(at.rotation);
     let steered = bars.iter().next().map_or(Quat::IDENTITY, |b| b.rotation);
     cabin.hands = GRIPS.map(|g| POST + steered * (g - POST) - EYE + PILOT);
@@ -679,6 +684,22 @@ mod tests {
             }
             assert!(last.0.distance(EYE) < 1e-4 && last.2 == 1.0);
             assert!(last.1[0].distance(BOARDS * Vec3::new(-1.0, 1.0, 1.0)) < 1e-4 && last.1[1].distance(BOARDS) < 1e-4, "{:?}", last.1);
+        }
+    }
+
+    /// From bow and stern one comes to where one gets on, and through neither hull nor floats.
+    #[test]
+    fn one_goes_round_her() {
+        for feet in [Vec3::new(0.1, 0.0, -3.4), Vec3::new(-0.2, 0.0, 3.6), Vec3::new(1.0, 0.0, -2.6), Vec3::new(-2.2, 0.0, 1.9), Vec3::new(2.4, 0.0, 0.2)] {
+            let (mut at, mut steps) = (feet, 0);
+            while at.distance(FROM * Vec3::new(feet.x.signum(), 1.0, 1.0)) > NEAR * 0.5 {
+                at += (round_her(at) - at).clamp_length_max(0.04);
+                let (x, z) = (at.x.abs(), at.z);
+                assert!(!(x < 0.45 + 0.28 && (-2.2..2.4).contains(&z)), "through her hull at {at} from {feet}");
+                assert!(!(x < 1.53 + 0.10 && (-0.9..1.2).contains(&z)), "through a float at {at} from {feet}");
+                steps += 1;
+                assert!(steps < 200, "never there from {feet}: {at}");
+            }
         }
     }
 

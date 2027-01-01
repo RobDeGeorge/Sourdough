@@ -383,7 +383,7 @@ def game(program, at, settings, limit, screen=False, say=print):
     """One run in a folder of its own, with a journal and settings of its own. Gives its end."""
     room = f"$HOME/runs/{os.getpid()}"
     # Switches, the hour, how shapes change (src/world/soft.rs), an open menu and what the picture may cost, as whoever calls has set them.
-    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_OUTSIDE", "MINDTIDE_STEPS", "MINDTIDE_OPEN", "MINDTIDE_FINER", "MINDTIDE_FAR", "MINDTIDE_LEVEL", "MINDTIDE_SHADOWS", "MINDTIDE_SMOOTHING", "MINDTIDE_UPSCALE", "MINDTIDE_CRISP", "MINDTIDE_PERSON", "MINDTIDE_ON", "MINDTIDE_OFF", "MINDTIDE_WEREWOLF", "MINDTIDE_REDRESS", "MINDTIDE_ROOTS") if k in os.environ} | settings
+    settings = {k: os.environ[k] for k in ("MINDTIDE_HOUR", "MINDTIDE_OUTSIDE", "MINDTIDE_EYE", "MINDTIDE_STEPS", "MINDTIDE_OPEN", "MINDTIDE_FINER", "MINDTIDE_FAR", "MINDTIDE_LEVEL", "MINDTIDE_SHADOWS", "MINDTIDE_SMOOTHING", "MINDTIDE_UPSCALE", "MINDTIDE_CRISP", "MINDTIDE_PERSON", "MINDTIDE_ON", "MINDTIDE_OFF", "MINDTIDE_WEREWOLF", "MINDTIDE_REDRESS", "MINDTIDE_ROOTS") if k in os.environ} | settings
     words = " ".join(f"{k}={shlex.quote(v)}" for k, v in settings.items())
     with afar.place(HOST, "game", afar.SIDE_BY_SIDE) as place:
         # Two hidden screens begun at the same moment must not take the same number.

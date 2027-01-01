@@ -14,24 +14,43 @@ use super::someone::{BEARDS, CUTS, HAIRS, HEADS, SKINS, Someone, Style, TOPS, To
 /// The heads made anew, with a skin like life: whose they are, and what their files and their shape in the kit are called.
 /// On a card stands the older name, so that a game without them reads it too. Switch `real_skins`.
 pub const ANEW: [(&str, &str); 3] = [("mara", "mara2"), ("sailor", "sailor2"), ("fisher", "fisher2")];
+/// Who came later: there is no older one of them, and hair, hats and body they have from the second named here.
+pub const LATER: [(&str, &str); 8] = [("june", "mara"), ("edda", "mara"), ("ruth", "mara"), ("bram", "sailor"), ("silas", "sailor"), ("ines", "mara"), ("finn", "sailor"), ("otis", "fisher")];
 /// Whether the switch is on: `real`.
 pub static REAL_SKINS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The switch, for whoever is not handed it.
+/// Whether eyes stay clear some metres off: `skin.rs`.
+pub static CLEAR_EYES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Which cuts are single strands on the page, a bit each in this order, and after them the beards; switched off they look as they did
+/// before, there and in the world. Switches `strands_...`.
+const STRANDED_CUTS: [&str; 3] = ["crop", "pony", "curls"];
+static STRANDED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0b1111);
+
+/// Whether this cut, or beard, is drawn strand by strand on the page.
+pub fn stranded(cut: &str) -> bool {
+    let at = STRANDED_CUTS.iter().position(|c| *c == cut).unwrap_or(STRANDED_CUTS.len());
+    STRANDED.load(std::sync::atomic::Ordering::Relaxed) >> at & 1 == 1
+}
+
+/// The switches, for whoever is not handed them.
 pub fn real(switches: &crate::switches::Switches) {
     REAL_SKINS.store(switches.on("real_skins"), std::sync::atomic::Ordering::Relaxed);
+    CLEAR_EYES.store(switches.on("clear_eyes"), std::sync::atomic::Ordering::Relaxed);
+    let strands = [switches.on("strands_crop"), switches.on("strands_pony"), switches.on("strands_curls"), switches.on("strands_beards")];
+    STRANDED.store(strands.iter().enumerate().map(|(i, on)| u8::from(*on) << i).sum(), std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The head our short hair, beard and brows were made on (`blender/people/kit`). All others made anew wear them too, carried over.
 pub const GROWN_ON: &str = "mara2";
 
 pub fn anew(head: &str) -> bool {
-    ANEW.iter().any(|(_, new)| *new == head)
+    ANEW.iter().any(|(_, new)| *new == head) || LATER.iter().any(|(new, _)| *new == head)
 }
 
 /// The older head a new one takes the place of: hair and hats were made for that one.
 pub fn before(head: &str) -> &str {
-    ANEW.iter().find(|(_, new)| *new == head).map_or(head, |(id, _)| id)
+    LATER.iter().find(|(new, _)| *new == head).map(|(_, like)| *like).or_else(|| ANEW.iter().find(|(_, new)| *new == head).map(|(id, _)| *id)).unwrap_or(head)
 }
 
 /// So many people are kept side by side.
