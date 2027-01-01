@@ -1,0 +1,404 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "linen-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "linen-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "blue-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "dye": [
+       52,
+       84,
+       128
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "blue-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "dye": [
+       52,
+       84,
+       128
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "red-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.85
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "dye": [
+       142,
+       42,
+       36
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "red-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.85
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "dye": [
+       142,
+       42,
+       36
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "linen-close",
+   "open": "person:Clothes:turn0.5:near:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "blue-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "dye": [
+       52,
+       84,
+       128
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "red-close",
+   "open": "person:Clothes:turn0.4:near:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.85
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "dye": [
+       142,
+       42,
+       36
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "dark-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": -0.6
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "dye": [
+       38,
+       44,
+       40
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "vest-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "vest-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker"
+ }
+}
