@@ -1,0 +1,74 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    77,
+    5.2,
+    196
+   ],
+   "to": [
+    77,
+    196
+   ],
+   "look": [
+    87,
+    6.7,
+    196
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "start, run, stop",
+   "to": [
+    85,
+    196
+   ],
+   "look": [
+    97,
+    6.7,
+    196
+   ],
+   "expect": "reach",
+   "linger": 0.5,
+   "outside": [
+    3.2,
+    165,
+    14,
+    0.0333
+   ]
+  },
+  {
+   "name": "a corner at a run, and about turn",
+   "through": [
+    [
+     90,
+     196
+    ],
+    [
+     90,
+     202
+    ]
+   ],
+   "to": [
+    90,
+    194
+   ],
+   "expect": "reach",
+   "linger": 0.5,
+   "outside": [
+    3.2,
+    165,
+    14,
+    0.0333
+   ]
+  }
+ ]
+}
