@@ -238,7 +238,7 @@ pub(super) fn follow_player(
     camera.lag *= (-14.0 * dt).exp();
 
     // A leap ends in the knees, and the eye goes with them: the body hangs under it.
-    if motion.ground.is_none() && *mode == MoveMode::Walk && moves.edge().is_none() {
+    if motion.ground.is_none() && *mode == MoveMode::Walk && moves.edge().is_none() && moves.climbing().is_none() {
         camera.falls = -motion.vel.y;
     } else {
         let fell = std::mem::take(&mut camera.falls);
