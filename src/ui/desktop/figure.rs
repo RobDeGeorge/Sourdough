@@ -303,6 +303,8 @@ struct Hanging {
     /// What is still here, the last first.
     left: Vec<(Handle<Mesh>, Mesh)>,
     hair: HashMap<Key, Heaps>,
+    /// Which of it is new: it counts as lying on the card once all of it does. The page may be shut before.
+    new: Vec<Key>,
 }
 
 /// So many bytes of it go to the card in one picture: two milliseconds or so.
@@ -844,26 +846,12 @@ fn shape(
 ) {
     let (Some(who), Some(sitter)) = (figure.sits.as_ref().or(figure.portrait.as_ref()).map(|who| dressed(who, bench.lost_hairs())), sitter) else { return };
     let bench = &mut *bench;
-    // Another color of hair is only paint: the strands have it in this picture, the scalp beneath them when it is painted.
-    if let Some((was, _)) = &figure.shown {
-        let now = bench.dyed.unwrap_or(was.hair);
-        if who.hair != now && who.from == was.from {
-            let times = linear(who.hair) / linear(now).max(Vec3::splat(1e-4));
-            for worn in pieces(was).iter().filter(|p| p.dye == Dye::Hair).filter_map(|p| bench.worn.get(&key(p))) {
-                if let Some(mut paint) = paints.get_mut(&worn.paint) {
-                    let c = paint.base_color.to_linear();
-                    paint.base_color = Color::linear_rgba(c.red * times.x, c.green * times.y, c.blue * times.z, c.alpha);
-                }
-            }
-            bench.dyed = Some(who.hair);
-        }
-    }
     if let Some(task) = &mut bench.work
         && let Some(done) = check_ready(task)
     {
         bench.work = None;
         if let Some(mut done) = done {
-            let (mut left, mut hair) = (vec![], HashMap::new());
+            let (mut left, mut hair, mut new) = (vec![], HashMap::new(), vec![]);
             // What lies on the card as it should from before is only put on again.
             for (key, who, heaps) in &bench.hung {
                 if done.pieces.iter().any(|(p, _)| self::key(p) == *key && same_shape(p, who, &done.who)) {
@@ -877,12 +865,10 @@ fn shape(
                     place
                 };
                 let heaps = Heaps(hung.heaps.into_iter().map(&mut add).collect(), add(hung.shade));
-                // One of each style and head: a slider that is drawn makes many.
-                bench.hung.retain(|h| h.0 != key);
-                bench.hung.push((key.clone(), done.who.clone(), heaps.clone()));
+                new.push(key.clone());
                 hair.insert(key, heaps);
             }
-            bench.hanging = Some(Hanging { done, left, hair });
+            bench.hanging = Some(Hanging { done, left, hair, new });
         }
     }
     if let Some(hanging) = &mut bench.hanging {
@@ -892,7 +878,12 @@ fn shape(
             _ = meshes.insert(place.id(), mesh);
         }
     }
-    if let Some(Hanging { done, hair, .. }) = bench.hanging.take_if(|h| h.left.is_empty()) {
+    if let Some(Hanging { done, hair, new, .. }) = bench.hanging.take_if(|h| h.left.is_empty()) {
+        for key in new {
+            // One of each style and head: a slider that is drawn makes many.
+            bench.hung.retain(|h| h.0 != key);
+            bench.hung.push((key.clone(), done.who.clone(), hair[&key].clone()));
+        }
         (bench.eyes, bench.high, bench.seen) = (done.eyes, done.high, true);
         bench.since = time.elapsed_secs();
         figure.shown = Some((done.who.clone(), done.took));
@@ -901,6 +892,21 @@ fn shape(
             bench.hung.remove(i);
         }
         put_on(&mut commands, (&mut cloths, &assets), bench, *sitter, (done, hair), &mut meshes, &mut paints, &mut images);
+    }
+    // Another color of hair is only paint: the strands have it in this picture, the scalp beneath them when it is painted.
+    // After `put_on`: what was worked out for the click before has the color of then.
+    if let Some((was, _)) = &figure.shown {
+        let now = bench.dyed.unwrap_or(was.hair);
+        if who.hair != now && who.from == was.from {
+            let times = linear(who.hair) / linear(now).max(Vec3::splat(1e-4));
+            for worn in pieces(was).iter().filter(|p| p.dye == Dye::Hair).filter_map(|p| bench.worn.get(&key(p))) {
+                if let Some(mut paint) = paints.get_mut(&worn.paint) {
+                    let c = paint.base_color.to_linear();
+                    paint.base_color = Color::linear_rgba(c.red * times.x, c.green * times.y, c.blue * times.z, c.alpha);
+                }
+            }
+            bench.dyed = Some(who.hair);
+        }
     }
     if bench.work.is_none() && bench.hanging.is_none() && bench.asked.as_ref() != Some(&who) {
         let Some(kit) = bench.kit.as_ref().and_then(|k| kits.get(k)).map(|k| k.0.clone()) else { return };
@@ -1142,6 +1148,66 @@ mod tests {
         assert!(shut.asked.is_none() && !shut.seen && shut.quiet == 0 && shut.large.is_none() && shut.worn.is_empty());
         let open = shut.without_room(Some(true), 9.0);
         assert!(open.coat.is_some() && open.left.is_none());
+    }
+
+    /// The page with a person whose hair, four heaps of four megabytes and a shadow, is just worked out, and goes to the card.
+    fn sending(who: &Person, asks: &Person) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()));
+        app.init_asset::<Image>().init_asset::<Mesh>().init_asset::<StandardMaterial>().init_asset::<KitFile>().init_resource::<Cloths>();
+        app.add_systems(Startup, super::super::studio::setup).add_systems(Update, shape);
+        let long = |points: usize| Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; points]);
+        let made = app.world_mut().resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::default());
+        let hair: Vec<_> = pieces(who).into_iter().filter(|p| p.dye == Dye::Hair).collect();
+        let hung = hair.iter().map(|p| (key(p), Hung { heaps: (0..4).map(|_| long(350_000)).collect(), shade: long(3) })).collect();
+        let slots = hair.iter().map(|p| (key(p), Slot::Ready(Fit::Strands(Arc::new(Strands::default())), made.clone()))).collect();
+        let done = Shaped { who: who.clone(), painted: None, pieces: hair.into_iter().map(|p| (p, None)).collect(), hair: hung, eyes: 1.6, high: 1.7, took: 0.0 };
+        app.insert_resource(Bench { slots, hanging: None, work: Some(AsyncComputeTaskPool::get().spawn(async move { Some(done) })), asked: Some(who.clone()), ..default() });
+        app.insert_resource(Figure { picture: default(), sits: Some(asks.clone()), turn: 0.0, near: 1.0, day: true, portrait: None, shown: None, stands: false, ready: false });
+        app.world_mut().spawn(Sitter);
+        app
+    }
+
+    fn cropped(hair: Tone) -> Person {
+        dressed(&Person { from: "mara".into(), cut: "crop".into(), beard: "none".into(), hair, ..default() }, false)
+    }
+
+    #[test]
+    fn a_page_shut_while_hair_is_sent_does_not_take_it_for_sent() {
+        let who = cropped([20, 17, 15]);
+        let mut app = sending(&who, &who);
+        while app.world().resource::<Bench>().hanging.is_none() {
+            app.update();
+        }
+        let all_there = |app: &App| app.world().resource::<Bench>().hung.iter().all(|(.., h)| h.0.iter().chain([&h.1]).all(|m| app.world().resource::<Assets<Mesh>>().contains(m)));
+        assert!(!app.world().resource::<Bench>().hanging.as_ref().unwrap().left.is_empty(), "some of it waits for the next picture");
+        assert!(all_there(&app));
+        let mut bench = app.world_mut().resource_mut::<Bench>();
+        *bench = std::mem::take(&mut *bench).without_room(Some(false), 1.0);
+        assert!(bench.hung.is_empty() && bench.hanging.is_none() && bench.asked.is_none());
+        // Left alone it is there, and counts.
+        let mut app = sending(&who, &who);
+        while app.world().resource::<Figure>().shown.is_none() {
+            app.update();
+        }
+        assert!(all_there(&app) && app.world().resource::<Bench>().hung.len() == 1);
+    }
+
+    #[test]
+    fn another_color_is_not_lost_when_the_click_before_is_done() {
+        let (black, red) = (cropped([20, 17, 15]), cropped([150, 62, 30]));
+        let mut app = sending(&black, &red);
+        while app.world().resource::<Figure>().shown.is_none() {
+            app.update();
+        }
+        // In the very picture in which the black hair is put on.
+        let bench = app.world().resource::<Bench>();
+        let piece = pieces(&red).into_iter().find(|p| p.dye == Dye::Hair).unwrap();
+        let is = app.world().resource::<Assets<StandardMaterial>>().get(&bench.worn[&key(&piece)].paint).unwrap().base_color.to_linear().to_vec3();
+        let mut should = StandardMaterial::default();
+        colour(&piece, &red, &mut should, None, None, None, None);
+        let should = should.base_color.to_linear().to_vec3();
+        assert!(is.distance(should) < 1e-3 * should.length(), "{is} and not {should}");
     }
 
     #[test]

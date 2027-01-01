@@ -30,6 +30,7 @@ struct Heap {
     from: Vec<u32>,
 }
 
+#[derive(Default)]
 pub(super) struct Strands {
     heaps: Vec<Heap>,
     /// What the skin and the strands were when they were tied, and the ties.
