@@ -48,7 +48,7 @@ pub struct Plan {
 pub(crate) const IN_FIST: Vec3 = Vec3::new(-0.036, -0.062, -0.012);
 
 impl Plan {
-    fn new(turn: Quat) -> Self {
+    pub(super) fn new(turn: Quat) -> Self {
         let out = |arm: usize| turn * Vec3::new(side(arm) * 0.55, -1.0, 0.45);
         let ahead = |leg: usize| turn * Vec3::new(side(leg) * 0.12, 0.45, -1.0);
         Self { turn, lean: [0.0; 3], head: turn, back: 0.0, sinks: 0.0, ankles: [Vec3::ZERO; 2], kicks: None, soles: [turn; 2], knees: [ahead(0), ahead(1)], hands: [None; 2], elbows: [out(0), out(1)], palms: [(Vec3::NEG_Z, Vec3::NEG_Y, 0.0); 2], handles: [None; 2], fist: IN_FIST }
