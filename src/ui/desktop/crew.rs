@@ -227,7 +227,8 @@ fn ask(time: Res<Time<Real>>, billing: Res<Billing>, net: Option<Res<Net>>, mut 
 
 /// On a thread of its own. At first the last things of each, after that only what is new.
 fn question(door: &Door, whole: bool, mut names: Vec<String>, last: u64) -> Option<News> {
-    let there = if whole { Some(agents(&door.json("GET", "/api/dashboard", None, 10).ok()?)) } else { None };
+    // Nobody at all is no news: the server has just begun to look, or could not. Whoever is on the screens stays there.
+    let there = if whole { Some(agents(&door.json("GET", "/api/dashboard", None, 10).ok()?)).filter(|all| !all.is_empty()) } else { None };
     if last > 0 && !names.is_empty() {
         let said = door.json("GET", &format!("/api/dashboard/stream?after={last}"), None, 8).ok()?;
         return Some(News::Said(there, items(&said), said["last"].as_u64().unwrap_or(last)));
@@ -643,6 +644,36 @@ mod tests {
         let many = json!({ "items": (10..200).map(|i| item(i, "ann", "says", "a line")).collect::<Vec<_>>() });
         crew.all.iter_mut().for_each(|s| s.hears(&items(&many), 40));
         assert!(crew.all.iter().all(|s| s.lines.len() <= KEEPS && s.shown <= s.lines.len()));
+    }
+
+    /// What a server really says, asked as the game asks: `CREW_SERVER=host:port cargo test what_the_server_says -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn what_the_server_says() {
+        let door = Door::to(&std::env::var("CREW_SERVER").expect("CREW_SERVER says whom to ask"));
+        let mut crew = Crew::default();
+        for turn in 0..4 {
+            let whole = crew.all.is_empty() || turn == 3;
+            let names = crew.all.iter().map(|s| s.is.name.clone()).collect();
+            let Some(News::Said(there, said, last)) = question(&door, whole, names, crew.last) else { panic!("no answer") };
+            println!("turn {turn}: who {:?}, {} said, up to {last}", there.as_ref().map(Vec::len), said.len());
+            if let Some(there) = there {
+                crew.takes(there);
+            }
+            crew.last = last;
+            crew.all.iter_mut().for_each(|s| s.hears(&said, if s.is.leads { LARGE } else { SMALL }.wide));
+            std::thread::sleep(Duration::from_secs(3));
+        }
+        assert!(crew.there() && crew.all[0].is.leads && crew.all.iter().any(|s| !s.lines.is_empty()));
+        for one in &crew.all {
+            println!("== {} | {}", one.is.name, one.is.doing);
+            let wide = if one.is.leads { LARGE } else { SMALL }.wide;
+            for line in &one.lines {
+                println!("   {}", line.text);
+                assert!(line.text.chars().count() <= wide && clean(&line.text) == line.text, "{:?}", line.text);
+            }
+        }
+        assert!(matches!(newest_picture(&door), Some(News::Picture(..))), "no picture");
     }
 
     /// The whole of it without a card: nobody answers and the pictures run; somebody does, and each screen is drawn for a few pictures
