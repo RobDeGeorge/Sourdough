@@ -541,11 +541,15 @@ pub(super) fn reach_out(
             let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities(std::iter::once(body).chain(parts.iter_descendants(body)));
             let turned = Quat::from_rotation_y(forces.rotation().to_euler(EulerRot::YXZ).0);
             let room = Collider::cuboid(thing.half.x * 1.8, thing.half.y * 1.8, thing.half.z * 1.8);
-            way.put = space.cast_ray(camera.translation, look, LOOKS, true, &solid).filter(|h| h.normal.y > 0.7).and_then(|h| {
+            way.put = space.cast_ray(camera.translation, look, LOOKS, true, &solid).and_then(|h| {
+                // Who looks at the side of a bowl means the table before it, and not the top of what else lies about.
+                let flat = h.normal.y > 0.7;
+                let firm = SpatialQueryFilter { mask: if flat { solid.mask } else { LayerMask::DEFAULT }, ..solid.clone() };
+                let deeper = if flat { 0.20 } else { 0.50 };
                 let seen = camera.translation + *look * h.distance;
                 nearer(seen, camera.translation, thing.half.x.max(thing.half.z)).find_map(|on| {
                     // Still on the same table or floor.
-                    let under = space.cast_ray(on + Vec3::Y * 0.10, Dir3::NEG_Y, 0.20, true, &solid).filter(|u| u.distance > 0.0 && u.normal.y > 0.7)?;
+                    let under = space.cast_ray(on + Vec3::Y * 0.10, Dir3::NEG_Y, deeper, true, &firm).filter(|u| u.distance > 0.0 && u.normal.y > 0.7)?;
                     let on = on + Vec3::Y * (0.10 - under.distance);
                     let to = on + Vec3::Y * (thing.half.y + 0.008);
                     let reached = (camera.translation - Vec3::Y * deep(to)).distance(on) <= SETS_DOWN;
