@@ -100,6 +100,23 @@ pub struct Outlook {
 pub struct Stoop {
     pub to: f32,
     pub now: f32,
+    /// Metres a second, down.
+    speed: f32,
+}
+
+impl Stoop {
+    /// Half a second down to the ground, gently off and gently there, and a little sooner up again.
+    fn goes(&mut self, to: f32, dt: f32) -> f32 {
+        let firm = if to > self.now { 7.5 } else { 9.5 };
+        // In small steps, or a long frame would throw it past.
+        let steps = (dt / 0.01).ceil().clamp(1.0, 20.0);
+        for _ in 0..steps as u32 {
+            let dt = (dt / steps).min(0.01);
+            self.speed += (firm * firm * (to - self.now) - 2.0 * firm * self.speed) * dt;
+            self.now += self.speed * dt;
+        }
+        self.now
+    }
 }
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -241,8 +258,7 @@ pub(super) fn follow_player(
     // Whoever crouches already bends no further for it than they are down.
     let stoop = stoop.map_or(0.0, |mut s| {
         let to = if walking { s.to } else { 0.0 };
-        s.now += (to - s.now) * (1.0 - (-9.0 * dt).exp());
-        s.now
+        s.goes(to, dt)
     });
     eye.y += camera.lag - camera.down.max(stoop) - camera.dip.0.min(DIPS_MOST) + camera.stride.sin() * camera.bob;
 
@@ -344,6 +360,19 @@ mod depth_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Down to a crate takes as long as it takes people, at every frame rate, and never goes past.
+    #[test]
+    fn one_bends_in_half_a_second() {
+        for fps in [30.0, 60.0, 240.0] {
+            let mut stoop = Stoop::default();
+            let way: Vec<f32> = (0..(1.2 * fps) as usize).map(|_| stoop.goes(0.70, 1.0 / fps)).collect();
+            let after = |t: f32| way[(t * fps) as usize - 1];
+            assert!(after(0.10) < 0.18 && after(0.25) < 0.45, "too fast at {fps}: {} {}", after(0.10), after(0.25));
+            assert!(after(0.60) > 0.60 && after(1.1) > 0.69, "too slow at {fps}: {} {}", after(0.60), after(1.1));
+            assert!(way.iter().all(|d| *d < 0.705));
+        }
+    }
 
     #[test]
     fn who_stands_still_sees_from_one_place_to_the_last_digit() {
