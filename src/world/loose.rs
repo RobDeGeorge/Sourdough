@@ -11,6 +11,7 @@ use super::water::Sea;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, HALF_HEIGHT, LOOSE, MOVABLE, Motion};
+use crate::player::moves::Moves;
 use crate::player::outside::Outside;
 use crate::player::{MoveMode, PlayerCamera, PlayerIntent, Stoop};
 use crate::state::AppState;
@@ -182,6 +183,11 @@ fn way_round(now: Vec3, to: Vec3) -> Quat {
 }
 
 impl Loose {
+    /// Whether it takes both arms to carry it.
+    pub fn fills_both_arms(&self, grasp: Grasp) -> bool {
+        Holding::of(self.half, grasp.hangs) == Holding::Both
+    }
+
     /// Where the wrists are of whoever holds it, seen from outside.
     pub fn wrists(&self, at: &Transform, grasp: Grasp, look: Quat, low: bool) -> [Option<Vec3>; 2] {
         let middle = at.translation + at.rotation * (self.centre + grasp.at);
@@ -565,11 +571,14 @@ pub(super) fn reach_out(
     mut things: Query<(&mut Loose, &Mass, Option<&Grasp>, Has<RigidBodyDisabled>, Forces)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
-    (time, switches, player): (Res<Time>, Res<Switches>, Single<(Entity, &MoveMode, &Motion)>),
+    (time, switches, player): (Res<Time>, Res<Switches>, Single<(Entity, &MoveMode, &Motion, Option<&Moves>)>),
     (mut way, mut uses, stoop): (ResMut<Way>, ResMut<Uses>, Option<ResMut<Stoop>>),
 ) {
     let look = camera.forward();
-    let (me, mode, motion) = *player;
+    let (me, mode, motion, moves) = *player;
+    // On a ladder, a rope or a cable one hand has to hold on: nothing is taken that needs both, or one would fall.
+    let climbs = moves.is_some_and(|m| m.climbing().is_some() || m.gliding().is_some());
+    let takes = |thing: &Loose, grasp: Option<&Grasp>| !climbs || !thing.fills_both_arms(grasp.copied().unwrap_or_default());
     let by_hand = switches.on("hands_things") && *mode == MoveMode::Walk;
     let deep = |middle: Vec3| if by_hand && motion.ground.is_some() && switches.on("stoops") { bends(middle.y - motion.feet().y) } else { 0.0 };
     if let Some(mut stoop) = stoop {
@@ -619,11 +628,11 @@ pub(super) fn reach_out(
     let mut found_by_hand = None;
     if let Some((body, was, since)) = &mut way.fetch {
         *since += time.delta_secs();
-        // Broken, gone, pushed away, or one has walked off: the hands come back empty.
+        // Broken, gone, pushed away, one has walked off or got on a ladder meanwhile: the hands come back empty.
         let still = things.get_mut(*body).ok().and_then(|(thing, _, grasp, broken, forces)| {
             let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
             let middle = at.transform_point(thing.centre);
-            (!broken && by_hand && middle.distance(*was) < SLIPS && middle.distance(camera.translation) < REACH + 0.6)
+            (!broken && by_hand && takes(&thing, grasp) && middle.distance(*was) < SLIPS && middle.distance(camera.translation) < REACH + 0.6)
                 .then(|| thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look(), switches.on("carries_low")))
         });
         match still {
@@ -654,7 +663,7 @@ pub(super) fn reach_out(
             let how = ShapeCastConfig::from_max_distance(REACH);
             space.cast_shape(&Collider::sphere(wide), camera.translation, Quat::IDENTITY, look, &how, &filter).map(|h| h.entity)
         }?;
-        bodies.get(hit).map(|c| c.body).ok().filter(|b| things.contains(*b))
+        bodies.get(hit).map(|c| c.body).ok().filter(|b| things.get(*b).is_ok_and(|(thing, _, grasp, ..)| takes(thing, grasp)))
     });
     if by_hand && intent.grab && way.fetch.is_none() && let Some(body) = found && let Ok((thing, _, grasp, _, forces)) = things.get_mut(body) {
         let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
@@ -926,6 +935,79 @@ mod tests {
                 .chain(),
         );
         (app, object)
+    }
+
+    /// Where something lies after a while, seen from where the scene has it.
+    struct Rest {
+        name: String,
+        off: Vec3,
+        /// Degrees its upright leans.
+        leans: f32,
+        awake: bool,
+    }
+
+    /// The cove's own scene, and what comes to rest in it: of what is loose whatever is `meant`. Any start but 0 sets every thing down a millimetre or so beside its place.
+    fn cove_at_rest(scene: &(crate::area::Layout, Vec<(String, Transform, Vec<Mesh>)>), meant: impl Fn(&str) -> bool, firmly: bool, start: u32, seconds: f32) -> Vec<Rest> {
+        let (mut still, mut things) = (vec![], vec![]);
+        for (name, at, meshes) in &scene.1 {
+            let solid = scene.0.solids.get(name).copied();
+            let shells = || meshes.iter().filter_map(move |m| Some((super::super::collision::collider_as(solid, m, firmly)?, Aabb3::of(m))));
+            match solid {
+                Some(crate::area::SolidDef::Loose { density }) if meant(name) => things.push((name.clone(), *at, density, shells().collect::<Vec<_>>())),
+                Some(crate::area::SolidDef::Loose { .. }) => {}
+                _ => still.extend(shells().map(|(shape, _)| (shape, *at))),
+            }
+        }
+        assert!(still.len() > 200 && things.len() > 10, "{} and {}", still.len(), things.len());
+
+        let mut app = world(still);
+        app.init_resource::<Hands>();
+        // The part of `float` that calms what has nearly stopped: there is no sea here.
+        app.add_systems(FixedUpdate, (lay_to_rest, |time: Res<Time>, mut all: Query<(&mut LinearVelocity, &mut AngularVelocity), (With<Loose>, Without<Sleeping>)>| {
+            for (mut goes, mut turns) in all.iter_mut().filter(|(goes, _)| ground_holds(goes.0, time.delta_secs())) {
+                goes.0 *= 0.3;
+                turns.0 *= 0.3;
+            }
+        }).chain());
+        let homes: Vec<Transform> = things.iter().map(|t| t.1).collect();
+        for (n, (name, mut at, density, shells)) in things.into_iter().enumerate() {
+            if start > 0 {
+                let r = |k: u32| super::super::pseudo_rand((start * 1000 + n as u32 * 7 + k).wrapping_mul(97)) - 0.5;
+                at.translation += Vec3::new(r(0) * 0.003, (r(1) + 0.5) * 0.002, r(2) * 0.003);
+                at.rotate_y(r(3) * 0.01);
+            }
+            let object = app.world_mut().spawn((Name::new(name), at, Visibility::default())).id();
+            let shells = shells.into_iter().map(|(shape, around)| (app.world_mut().spawn((Transform::default(), ChildOf(object))).id(), shape, around)).collect();
+            let_go(&mut app.world_mut().commands(), object, at, shells, density);
+            app.world_mut().flush();
+        }
+        for _ in 0..(seconds / crate::player::motion::tests::TICK.as_secs_f32()) as usize {
+            app.update();
+        }
+        let mut all = app.world_mut().query_filtered::<(&Name, &Transform, Has<Sleeping>), With<Loose>>();
+        let names: Vec<&String> = scene.1.iter().map(|t| &t.0).filter(|n| meant(n) && matches!(scene.0.solids.get(*n), Some(crate::area::SolidDef::Loose { .. }))).collect();
+        all.iter(app.world())
+            .filter_map(|(name, at, sleeps)| {
+                let home = homes[names.iter().position(|n| n.as_str() == name.as_str())?];
+                Some(Rest { name: name.to_string(), off: at.translation - home.translation, leans: (at.rotation * Vec3::Y).angle_between(home.rotation * Vec3::Y).to_degrees(), awake: !sleeps })
+            })
+            .collect()
+    }
+
+    /// A minute in the house, on the porch and on the dock: whatever is loose there lies still, but for the sticks on the water. Mara's book
+    /// turned on her nightstand for ever (1 January), and what never sleeps costs the physics in every step.
+    #[test]
+    fn a_minute_after_the_start_everything_in_the_cove_lies_still() {
+        let ashore = |name: &str| !name.starts_with("stick_") || name.contains("house");
+        let all = cove_at_rest(&super::super::collision::cove(), ashore, super::super::collision::firmly(), 0, 60.0);
+        let restless: Vec<_> = all.iter().filter(|t| t.awake).map(|t| format!("{}, {} from its place", t.name, t.off)).collect();
+        assert!(restless.is_empty(), "still awake: {restless:?}");
+        // On the nightstand, and not half a hand's breadth in it, as it was.
+        let book = all.iter().find(|t| t.name == "House_book_mara").unwrap();
+        assert!(book.off.y.abs() < 0.015, "the book lies {} from its place", book.off);
+        // The topmost of the pile on the dock lies across the other two: it has not slid off.
+        let crate_ = all.iter().find(|t| t.name == "Prop_crate3_2").unwrap();
+        assert!(crate_.off.length() < 0.15 && crate_.leans < 12.0, "the topmost crate lies {} from its place and leans {:.0} degrees", crate_.off, crate_.leans);
     }
 
     /// Six crates in a row that touch. One goes, and later another in the very frame in which the first is put to sleep.
@@ -1303,6 +1385,34 @@ mod tests {
         }
         let up = before(Quat::from_euler(EulerRot::YXZ, 1.0, 1.4, 0.0)) * Vec3::NEG_Z;
         assert!(up.y < 0.5);
+    }
+
+    /// Looks at a crate on the ground and grabs it once; what is in the hands a second later, and whether one still holds on.
+    fn grabs(climbs_after: Option<(usize, Moves)>, by_hand: bool) -> (bool, bool) {
+        let (mut app, _) = shaken(0.0);
+        let eye = Transform::from_xyz(0.0, 1.5, 1.0).looking_at(Vec3::new(0.0, 0.1, 0.0), Vec3::Y);
+        app.init_resource::<Way>().init_resource::<Uses>().init_resource::<PlayerIntent>().add_message::<ToUi>();
+        app.insert_resource(if by_hand { Switches::with(&["hands_things"]) } else { Switches::default() }).add_systems(Update, reach_out);
+        app.world_mut().spawn((PlayerCamera::default(), eye));
+        let me = app.world_mut().spawn((MoveMode::Walk, Motion::standing_at(Vec3::new(0.0, 0.0, 1.0)), Moves::default())).id();
+        for i in 0..64 {
+            if let Some((_, on)) = climbs_after.filter(|(from, _)| *from == i) {
+                *app.world_mut().get_mut::<Moves>(me).unwrap() = on;
+            }
+            app.world_mut().resource_mut::<PlayerIntent>().grab = i == 10;
+            app.update();
+        }
+        (app.world().resource::<Hands>().0.is_some(), app.world().get::<Moves>(me).is_some_and(|m| m.climbing().is_some() || m.gliding().is_some()))
+    }
+
+    #[test]
+    fn nobody_on_a_ladder_takes_what_needs_both_arms() {
+        for by_hand in [true, false] {
+            assert_eq!(grabs(None, by_hand), (true, false), "on the ground one has it");
+            assert_eq!(grabs(Some((0, Moves::on_a_ladder())), by_hand), (false, true), "on a ladder not");
+            assert_eq!(grabs(Some((0, Moves::on_a_cable())), by_hand), (false, true), "nor on a cable");
+        }
+        assert_eq!(grabs(Some((14, Moves::on_a_ladder())), true), (false, true), "nor if one gets on it while the hands are on their way");
     }
 
     #[test]
