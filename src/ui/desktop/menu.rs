@@ -32,6 +32,7 @@ pub enum Page {
 impl Page {
     /// By the name on its tab.
     pub fn named(name: &str) -> Option<Self> {
+        let name = name.split(':').next().unwrap_or_default();
         PAGES.iter().find(|p| p.1 == name).map(|p| p.0)
     }
 }
@@ -45,7 +46,7 @@ const KEYS: [(&str, &str); 32] = [
     ("X", "Throw a stone (flat and fast skips it)"),
     ("G", "Pick up / put down"),
     ("[ ]", "An hour back, an hour on"),
-    ("Shift", "Run"),
+    ("Shift", "Run: hold it, or tap it and run on"),
     ("Ctrl", "Crouch, and up again"),
     ("Mouse", "Look around; the arrow keys do too"),
     ("E", "Use: doors, lamps, seats, oars, the ship's ladder"),

@@ -152,10 +152,10 @@ def bucket():
 # What goes where: kind, x, y, height above whatever is below, turn.
 PLACES = {
     "twinmoon_cove": [
-        ("crate1", -2.95, 5.35, 1.07, 0.25), ("crate2", -3.05, 6.05, 1.07, -0.12), ("crate3", -2.98, 5.62, 1.45, 0.6),
-        ("green", -2.98, 5.62, 1.62, 0.4), ("amber", 4.7, -0.6, None, 0.0), ("blue", 1.6, 2.0, None, 2.0), ("green", -6.4, 0.2, None, 1.0),
+        ("crate1", -2.95, 5.35, 1.07, 0.25), ("crate2", -3.05, 6.05, 1.07, -0.12), ("crate3", -3.05, 6.05, 1.40, -0.06),  # squarely on the one behind: across both it slid off at every start
+        ("green", -3.04, 6.04, 1.57, 0.4), ("amber", 4.7, -0.6, None, 0.0), ("blue", 1.6, 2.0, None, 2.0), ("green", -6.4, 0.2, None, 1.0),
         ("crate1", 3.4, 0.9, None, 1.1), ("bucket", -0.95, 12.75, 1.07, 0.3), ("bucket", 8.4, -5.9, None, 1.0),
-        ("crate2", 9.75, -14.55, 6.57, 0.2),
+        ("crate2", 10.39, -13.55, 7.365, 0.5),  # on the porch barrel
     ],
     "workshop": [
         ("crate1", 2.2, 1.0, None, 0.2), ("crate2", 2.9, 1.1, None, -0.3), ("crate3", 2.5, 1.0, 0.40, 0.1),
