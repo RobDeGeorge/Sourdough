@@ -63,14 +63,14 @@ for kind, rows in made.items():
         if brims: along[m // 2 - 1] = r[m // 2 - 1] - r[m // 2 - 2]; along[m // 2] = r[m // 2 + 1] - r[m // 2]
         nn = np.cross(round_, along); nn /= np.linalg.norm(nn, axis=2, keepdims=True) + 1e-12
         flip = np.ones((m, 1, 1))
-        if brims: flip[:m // 2] = np.sign(nn[1:m // 2, :, 1].mean()); flip[m // 2:] = -np.sign(nn[m // 2:-1, :, 1].mean())
+        if brims: flip = np.concatenate([np.repeat(np.sign(nn[1:m // 2, :, 1].mean(0))[None], m // 2, 0), np.repeat(-np.sign(nn[m // 2:-1, :, 1].mean(0))[None], m - m // 2, 0)])[..., None]   # above up, below down, also where it is turned inwards
         else: flip[:] = np.sign(((r - mid) * nn).sum(2).mean())
         nn = nn * flip; flat = np.linalg.norm(nn, axis=2) < .5; nn[flat] = (0, 1, 0)
         t = round_ - nn * (round_ * nn).sum(2, keepdims=True); t /= np.linalg.norm(t, axis=2, keepdims=True) + 1e-12; t[np.linalg.norm(t, axis=2) < .5] = (1, 0, 0)
         # The picture's height grows along the rows, its relief was made with up as less height.
         hand = np.where((np.cross(nn, t) * along).sum(2) > 0, -1., 1.); more = lambda a: np.concatenate([a, a[:, :1]], 1).reshape(m * (N + 1), -1); s = slice(k, k + m * (N + 1))
         pos[s], nor[s], tan[s] = more(r), more(nn), np.c_[more(t), more(hand[..., None])]; k += m * (N + 1)
-    f = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]]); half = (f * nor[tri].mean(1)).sum(1); whose = (tri.min(1) >= len(rows[0]) * (N + 1)).astype(int); wrong = np.array([half[whose == k].sum() < 0 for k in (0, 1)])[whose]; tri[wrong] = tri[wrong][:, ::-1]   # a part as a whole, or its edge is torn into dashes
+    f = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]]); half = (f * nor[tri].mean(1)).sum(1); whose = (tri.min(1) >= len(rows[0]) * (N + 1)).astype(int); strip = whose * 1000 + (tri % (N + 1)).min(1); total = np.bincount(strip, half, 2000); wrong = total[strip] < 0; tri[wrong] = tri[wrong][:, ::-1]   # a strip from seam to edge as a whole, or the edge is torn into dashes
     a = g["accessors"][at["POSITION"]]; a["min"], a["max"] = pos.min(0).tolist(), pos.max(0).tolist(); js = json.dumps(g, separators=(",", ":")).encode(); js += b" " * (-len(js) % 4)
     (page / f"mara2-hat-{kind}.glb").write_bytes(struct.pack("<4sII", b"glTF", 2, 28 + len(js) + len(raw)) + struct.pack("<I4s", len(js), b"JSON") + js + struct.pack("<I4s", len(raw), b"BIN\0") + bytes(raw)); print("HAT", kind, pos.min(0).round(3), pos.max(0).round(3), "turned", int(wrong.sum())); seen[kind] = (pos.copy(), tri.astype(int))
 if len(sys.argv) > 2:   # gray, from ahead and from the side
