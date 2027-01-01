@@ -12,7 +12,7 @@ use super::skin::from_afar;
 
 /// Which piece of the wardrobe wears which picture (`page/cloth/<name>.png`), and how much brighter than the picture the cloth is:
 /// white in it is the brightest thread, and all of it together is to be as bright as the cloth was without a picture.
-const CLOTHS: &[(&str, &str, f32)] = &[];
+const CLOTHS: &[(&str, &str, f32)] = &[("Top_Shirt", "shirt", 1.244), ("Top_Shirt_Under", "shirt", 1.244)];
 
 pub(super) fn cloth_of(piece: &str) -> Option<(&'static str, f32)> {
     CLOTHS.iter().find(|c| c.0 == piece).map(|c| (c.1, c.2))
