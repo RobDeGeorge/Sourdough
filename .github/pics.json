@@ -1,0 +1,311 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "crop-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "crop-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "bob-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "bob",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "bob-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "mara"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      214,
+      170,
+      136
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "bob",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "curls-front",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "sailor"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      92,
+      58,
+      42
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "curls",
+     "beard": "none",
+     "color": [
+      34,
+      29,
+      26
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "curls-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "sailor"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      92,
+      58,
+      42
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "curls",
+     "beard": "none",
+     "color": [
+      34,
+      29,
+      26
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "curls-white",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "sailor"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      92,
+      58,
+      42
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "curls",
+     "beard": "none",
+     "color": [
+      196,
+      192,
+      186
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker,real_skins"
+ }
+}
