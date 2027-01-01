@@ -699,7 +699,7 @@ fn stand(
     if bare.is_none() && switches.on("arms_clear") {
         figure.bulk.keep_off_softly(&mut pose, fixed, &mut own.kept, dt);
     }
-    let pose = own.blend.step(manner, pose, eye, dt);
+    let pose = own.blend.step(manner, pose, rest, eye, dt);
     if let Some(bare) = &bare {
         let own = &mut *own;
         let face = bare.frame.skull().zip(shapes.as_ref()).map(|(skull, shapes)| {
