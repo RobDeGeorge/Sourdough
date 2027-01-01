@@ -269,6 +269,9 @@ fn first() -> Vec<Step> {
         key(KeyCode::Tab, "", &[]),
         see("Tab goes to the next group", |w| w.resource::<Draft>().group == 1),
         remember(),
+        // Past the two rows of faces and how much of the second.
+        key(KeyCode::ArrowDown, "", &[]),
+        key(KeyCode::ArrowDown, "", &[]),
         key(KeyCode::ArrowDown, "", &[]),
         key(KeyCode::ArrowRight, "", &[]),
         see("an arrow moves a slider", |w| folk(w).now().is_some_and(|p| p.face.len() == 1)),
@@ -277,7 +280,7 @@ fn first() -> Vec<Step> {
         key(KeyCode::KeyY, "y", &[KeyCode::ControlLeft]),
         see("Ctrl+Y brings it again", |w| folk(w) != before(w)),
     ];
-    for (name, line, says, seen) in [("Nose", 0, "dragging a nose slider", "the mouse moves a face slider"), ("Skin", 1, "dragging a skin slider", "the mouse moves a skin slider"), ("Body", 0, "dragging a body slider", "the mouse moves a body slider")] {
+    for (name, line, says, seen) in [("Nose, mouth", 0, "dragging a nose slider", "the mouse moves a face slider"), ("Skin", 1, "dragging a skin slider", "the mouse moves a skin slider"), ("Body", 0, "dragging a body slider", "the mouse moves a body slider")] {
         all.extend([click(group(name)), wait(60), remember(), doing(says), drag(line, 300), doing("keys"), see(seen, |w| folk(w) != before(w))]);
     }
     all.extend([
@@ -369,7 +372,7 @@ fn beards() -> Vec<Step> {
     let mut all = vec![Box::new(|world: &mut World, _| world.resource::<Draft>().open) as Step, stands(), click(group("Hair")), wait(120)];
     for says in [["none 1", "stubble 1", "short 1"], ["none 2", "stubble 2", "short 2"], ["none 3", "stubble 3", "short 3"]] {
         for (says, beard) in says.into_iter().zip(["none", "stubble", "short"]) {
-            let i = BEARDS_NOW.iter().position(|b| b.id == beard).unwrap_or(0);
+            let i = BEARDS.iter().position(|b| b.id == beard).unwrap_or(0);
             all.extend([doing("changing"), click(Press::Pick(Pick::Beard, i)), wait(120), doing(says), wait(250)]);
         }
     }
