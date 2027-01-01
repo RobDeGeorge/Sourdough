@@ -17,6 +17,7 @@ use super::gait::{HANDS, HIPS, NECK};
 use super::boat::{Aboard, Boat, Grips};
 use super::bones::{Bare, Hold, drawn};
 use super::contact::Soles;
+use super::clearance::{Bulk, Kept};
 use super::faces::{FEELINGS, Face, Shapes, babble};
 use super::cave::Hollow;
 use super::gait::{Gait, LEGS, Moment, side};
@@ -40,7 +41,7 @@ use crate::switches::Switches;
 
 /// How far whatever is worn stands out before the middle of the thigh, a third of the way from the knee to the hip: there the hand of
 /// whoever squats rests. As it was made, standing; the mean of both legs.
-fn lap(pieces: &[Piece], made: &Places) -> f32 {
+pub fn lap(pieces: &[Piece], made: &Places) -> f32 {
     let mut front = [0.0f32; 2];
     for piece in pieces.iter().filter(|p| p.hand.is_none() && !p.head) {
         let Some(points) = piece.mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) else { continue };
@@ -102,6 +103,8 @@ pub struct Figure {
     pub pieces: Vec<Piece>,
     /// Where the bones begin while nothing is bent.
     pub joints: Places,
+    /// How thick they are, dressed: the arms keep off that.
+    pub bulk: Bulk,
     pub eyes: Vec3,
     /// The skin of a bare hand in this one's tone, and its relief: for the hands of `bones.rs`, whose places it was painted for.
     pub hand: Option<[Handle<Image>; 2]>,
@@ -135,6 +138,8 @@ const AWAY: f32 = 60.0;
 #[derive(Resource, Default)]
 struct Own {
     gait: Gait,
+    /// How far the arms are kept off the body.
+    kept: Kept,
     blend: Blend,
     /// The water: how far through a stroke, how flat one lies.
     stroke: f32,
@@ -607,7 +612,8 @@ fn stand(
             eye + turn * Vec3::new(s * (0.32 + 0.34 * out), -0.80 + (0.42 + s * sways) * out, -0.02 - 0.06 * out)
         })
     }));
-    let pose = if let Some(mut plan) = plan {
+    let mut fixed = holds.map(|h| h.is_some());
+    let mut pose = if let Some(mut plan) = plan {
         own.gait = Gait::default();
         trod.counts = false;
         match &bare {
@@ -622,6 +628,7 @@ fn stand(
         for (handle, holds) in plan.handles.iter_mut().zip(wrists.0) {
             *handle = handle.filter(|_| holds.is_none());
         }
+        fixed = std::array::from_fn(|arm| plan.hands[arm].is_some() || plan.handles[arm].is_some());
         postures::lay(&plan, eye, look, rest, eyes)
     } else {
         let moment = Moment { eye, feet, yaw: intent.yaw, pitch, holds, vel: motion.vel, ground: motion.ground.is_some(), low: motion.low, sliding: moves.sliding(), dt: time.delta_secs() };
@@ -657,6 +664,9 @@ fn stand(
         }
         pose
     };
+    if bare.is_none() && switches.on("arms_clear") {
+        figure.bulk.keep_off_softly(&mut pose, fixed, &mut own.kept, dt);
+    }
     let pose = own.blend.step(manner, pose, eye, dt);
     if let Some(bare) = &bare {
         let own = &mut *own;

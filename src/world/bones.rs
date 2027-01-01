@@ -903,7 +903,7 @@ pub mod tests {
                     .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, vec![[1.0, 0.0, 0.0, 0.0]; n]);
                 Piece { hand: None, mesh, paint: default(), skin: false, head: true, fine: true }
             };
-            let figure = Figure { head: who.into(), pieces: vec![page(1), page(2), page(3)], joints: like(), eyes: Vec3::ZERO, hand: None };
+            let figure = Figure { head: who.into(), pieces: vec![page(1), page(2), page(3)], joints: like(), bulk: default(), eyes: Vec3::ZERO, hand: None };
             let bare = Bare::bones_only(whose, Frame::new(said, &like()).unwrap());
             let (worn, frame) = (bare.worn(&figure, 0), &bare.frame);
             assert_eq!(worn.len(), 3, "{who}");

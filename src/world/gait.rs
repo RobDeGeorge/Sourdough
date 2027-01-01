@@ -886,7 +886,9 @@ impl Gait {
             } else if self.knees > 0.01 {
                 // The hand lies on the thigh just behind the knee.
                 let [_, thigh, _, shin, _, _] = LEGS[arm];
-                let up = (Vec3::Y + chest * Vec3::NEG_Z * 0.2).normalize();
+                // As thick as the thigh is, straight out from it: it slopes, and measured upward the hand sank into it.
+                let along = (out.at[shin] - out.at[thigh]).normalize_or(Vec3::NEG_Z);
+                let up = (Vec3::Y - along * along.y + chest * Vec3::NEG_Z * 0.1).normalize_or(Vec3::Y);
                 (self.knees * bent, out.at[shin].lerp(out.at[thigh], 0.30) + up * (self.lap + PALM))
             } else {
                 continue;
@@ -896,10 +898,21 @@ impl Gait {
             }
             let wrist = free.lerp(wrist, much);
             // Squatting or sliding with something in the hand the thighs are where an elbow would hang: it goes out to the side.
-            let aside = if m.holds[arm].is_some() { self.low.max(self.slide) } else { 0.0 };
+            // And on the knees the elbows look outward: straight down the fore-arm would go through the thigh, or between it and the belly.
+            let aside = if m.holds[arm].is_some() { self.low.max(self.slide) } else { 0.75 };
             let pole = Vec3::new(s * 0.55, -1.0, 0.45).lerp(Vec3::new(s * 1.2, -0.05, 0.25), aside);
             let low = out.arm_to(rest, arm, wrist, chest * pole, chest);
-            out.turn[hand] = out.turn[hand].slerp(low, much);
+            let lies = if m.holds[arm].is_some() {
+                low
+            } else {
+                // Flat along the thigh, the palm on it: going on as the fore-arm does the fingers would be in it.
+                let [_, thigh, _, shin, _, _] = LEGS[arm];
+                let along = (out.at[shin] - out.at[thigh]).normalize_or(Vec3::NEG_Z);
+                let made = Vec3::new(s * 0.23, -0.97, -0.05).normalize();
+                let over = Vec3::Y - along * along.y;
+                aim(made, Vec3::X * -s, (low * made).lerp(along + Vec3::NEG_Y * 0.15, 0.8), -over)
+            };
+            out.turn[hand] = out.turn[hand].slerp(lies, much);
         }
     }
 }
