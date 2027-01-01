@@ -1,0 +1,71 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    77,
+    5.2,
+    196
+   ],
+   "to": [
+    77,
+    196
+   ],
+   "look": [
+    87,
+    6.7,
+    196
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "down where one stands",
+   "to": [
+    77,
+    196
+   ],
+   "look": [
+    87,
+    6.0,
+    196
+   ],
+   "expect": "reach",
+   "crouch": true,
+   "linger": 1.5,
+   "outside": [
+    3.4,
+    90,
+    8,
+    0.0333
+   ]
+  },
+  {
+   "name": "bent low, and up again",
+   "to": [
+    82,
+    196
+   ],
+   "look": [
+    92,
+    6.0,
+    196
+   ],
+   "expect": "reach",
+   "crouch": true,
+   "linger": 1.2,
+   "outside": [
+    3.4,
+    90,
+    8,
+    0.0333
+   ]
+  }
+ ]
+}

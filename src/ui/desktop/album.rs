@@ -29,7 +29,13 @@ struct Shot {
     /// How many pictures long to stand there after it, and say how long each took.
     #[serde(default)]
     hold: u32,
+    /// A click on the open page, and no picture of it: from the picture before, how long until this one stands there, and the slowest picture meanwhile.
+    #[serde(default)]
+    click: bool,
 }
+
+/// So many pictures after somebody new stands there still belong to the click: the card gets their shapes then.
+const AFTER: u32 = 12;
 
 #[derive(Resource)]
 struct Album {
@@ -39,6 +45,10 @@ struct Album {
     stands: u32,
     /// How long each of those took that are counted, in ms.
     took: Vec<f32>,
+    /// A click: when it was made, every picture since, and when it was answered, with the number of that picture.
+    clicked: f64,
+    pictures: Vec<f32>,
+    answered: Option<(f64, usize)>,
 }
 
 pub struct AlbumPlugin;
@@ -48,7 +58,7 @@ impl Plugin for AlbumPlugin {
         let Ok(path) = std::env::var("MINDTIDE_PEOPLE") else { return };
         let text = std::fs::read_to_string(&path).expect("MINDTIDE_PEOPLE should be readable");
         let shots = serde_json::from_str(&text).expect("a list of pictures");
-        app.insert_resource(Album { shots, at: 0, stands: 0, took: vec![] }).add_systems(Last, take);
+        app.insert_resource(Album { shots, at: 0, stands: 0, took: vec![], clicked: 0.0, pictures: vec![], answered: None }).add_systems(Last, take);
     }
 }
 
@@ -67,6 +77,13 @@ fn take(time: Res<Time<Real>>, mut commands: Commands, mut bench: ResMut<Bench>,
     };
     if album.stands == 0 {
         let person = if shot.person.is_null() { Person::default() } else { Person::read(&shot.person) };
+        if shot.click {
+            // As `Press::Pick` has it: only who stands there changes.
+            draft.folk = Folk { who: 0, all: vec![person] };
+            (album.clicked, album.answered, album.stands) = (time.elapsed_secs_f64(), None, 1);
+            album.pictures.clear();
+            return;
+        }
         if shot.fresh {
             bench.clear();
             figure.shown = None;
@@ -77,6 +94,22 @@ fn take(time: Res<Time<Real>>, mut commands: Commands, mut bench: ResMut<Bench>,
         let words: Vec<String> = shot.open.split(':').map(str::to_owned).collect();
         pose(&mut draft, &mut figure, &words);
         album.stands = 1;
+        return;
+    }
+    if shot.click {
+        album.pictures.push(time.delta_secs() * 1000.0);
+        let there = figure.shown.as_ref().zip(draft.folk.now()).is_some_and(|((shown, _), who)| dressed(who, false) == *shown);
+        if there && album.answered.is_none() {
+            album.answered = Some((time.elapsed_secs_f64(), album.pictures.len()));
+        }
+        album.stands += 1;
+        // Somebody takes a moment between two clicks.
+        if let Some((at, many)) = album.answered && album.pictures.len() as u32 >= many as u32 + AFTER && time.elapsed_secs_f64() > at + 1.2 {
+            let (most, when) = album.pictures[1..many + AFTER as usize].iter().enumerate().fold((0f32, 0), |a, (i, v)| if *v > a.0 { (*v, i + 2) } else { a });
+            let worked = figure.shown.as_ref().map_or(0.0, |s| s.1);
+            info!("CLICK {}: there after {:.0} ms and {many} pictures, slowest picture {most:.1} ms (number {when}), over 20 ms {}, worked out in {worked:.0} ms", shot.name, (at - album.clicked) * 1000.0, album.pictures[1..many + AFTER as usize].iter().filter(|v| **v > 20.0).count());
+            (album.at, album.stands) = (album.at + 1, 0);
+        }
         return;
     }
     let there = figure.shown.as_ref().zip(draft.folk.now()).filter(|((shown, _), who)| dressed(who, false) == *shown);
