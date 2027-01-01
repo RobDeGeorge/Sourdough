@@ -42,10 +42,19 @@ impl Plugin for DevPlugin {
             .dev_list("Time", time)
             .dev_list("Weather", weather)
             .dev_list("Places", places)
+            .dev_list("Movement", super::movement::lines)
             .dev_list("Moving", moving)
             .dev_list("Switches", switches)
+            .add_systems(Startup, open_for_a_picture)
             .add_systems(Update, (look_for, act, list.in_set(super::Pages)).chain().after(super::press_keys).before(super::menu::Fills))
             .add_systems(PostUpdate, hide_hud.after(VisibilitySystems::VisibilityPropagate).before(VisibilitySystems::CheckVisibility));
+    }
+}
+
+/// `MINDTIDE_OPEN=dev:Movement`.
+fn open_for_a_picture(tools: Res<DevTools>, mut dev: ResMut<Dev>) {
+    if let Some(part) = super::opened().0.strip_prefix("dev:") {
+        dev.open = tools.0.iter().position(|(name, _)| *name == part).or(dev.open);
     }
 }
 
