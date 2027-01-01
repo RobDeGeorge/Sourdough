@@ -5,7 +5,8 @@
 //! Nobody there, or nothing to tell, and the cinema shows its pictures. It asks only while somebody is in the hall, on a thread of
 //! its own, and a screen is drawn only when a line of it is new.
 
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
@@ -13,7 +14,8 @@ use bevy::asset::RenderAssetUsages;
 use bevy::camera::RenderTarget;
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
-use bevy::render::render_resource::TextureFormat;
+use bevy::render::render_resource::{PipelineCache, TextureFormat};
+use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::text::{LineBreak, LineHeight, TextLayout};
 use serde_json::Value;
 
@@ -35,8 +37,11 @@ const PICTURE: [f32; 3] = [90.0, 600.0, 12.0];
 const LINE: f32 = 0.10;
 /// So many pictures long a camera draws what has changed: the letters come a picture later than the boxes.
 const DRAWS: u8 = 4;
-/// And the first time so many: the card may still be making ready what draws letters.
+/// And the first time so many, counted from when the card has made all it needs: letters want a program of their own, and without it
+/// only the ground of the page is drawn. Until then the hall shows its pictures.
 const FIRST: u8 = 90;
+/// But no longer than so many seconds: something else may always be in the making.
+const MAKES: f32 = 20.0;
 /// Whoever has not answered after so many seconds will not.
 const LOST: f32 = 120.0;
 /// Nobody reads further back.
@@ -147,15 +152,25 @@ struct Drawn {
     /// Something may be new on it.
     marked: [bool; 3],
     lit: [Vec3; 3],
-    /// Each was drawn once.
+    /// Each was drawn once, and with everything that draws it.
     ready: bool,
+    /// Seconds since there are screens.
+    since: f32,
 }
+
+/// Programs the card still waits for.
+#[derive(Resource, Clone, Default)]
+struct Unmade(Arc<AtomicUsize>);
 
 pub struct CrewPlugin;
 
 impl Plugin for CrewPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Crew>().add_systems(Update, (ask, hear, draw).chain().run_if(wanted));
+        let unmade = Unmade::default();
+        app.init_resource::<Crew>().insert_resource(unmade.clone()).add_systems(Update, (ask, hear, draw).chain().run_if(wanted));
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.insert_resource(unmade).add_systems(Render, (|cache: Res<PipelineCache>, unmade: Res<Unmade>| unmade.0.store(cache.waiting_pipelines().count(), Relaxed)).in_set(RenderSystems::Cleanup));
+        }
     }
 }
 
@@ -425,7 +440,7 @@ fn draw(
     mut crew: ResMut<Crew>,
     mut billing: ResMut<Billing>,
     mut images: ResMut<Assets<Image>>,
-    scale: Option<Res<UiScale>>,
+    (scale, unmade): (Option<Res<UiScale>>, Res<Unmade>),
     mut cameras: Query<&mut Camera>,
     mut pages: Local<[Option<Page>; 3]>,
 ) {
@@ -468,6 +483,8 @@ fn draw(
     let scale = scale.map_or(1.0, |s| s.0.max(0.01));
     let now = [0, 1, 2].map(|screen| page(crew, screen, scale));
     let Some(drawn) = &mut crew.drawn else { return };
+    drawn.since += dt;
+    let makes = !drawn.ready && drawn.since < MAKES && unmade.0.load(Relaxed) > 0;
     for (screen, now) in now.into_iter().enumerate() {
         // Marked, but the same: nothing is drawn.
         if std::mem::take(&mut drawn.marked[screen]) && pages[screen].as_ref() != Some(&now) {
@@ -481,10 +498,10 @@ fn draw(
             if camera.is_active != draws {
                 camera.is_active = draws;
             }
-            drawn.left[screen] = drawn.left[screen].saturating_sub(1);
+            drawn.left[screen] = if makes { FIRST } else { drawn.left[screen].saturating_sub(1) };
         }
     }
-    drawn.ready |= pages.iter().all(Option::is_some) && drawn.left.iter().all(|left| *left <= FIRST - DRAWS);
+    drawn.ready |= pages.iter().all(Option::is_some) && drawn.left.iter().all(|left| *left <= DRAWS);
     if drawn.ready {
         let on = [0, 1, 2].map(|i| (drawn.images[i].clone(), drawn.lit[i]));
         if billing.on.as_ref() != Some(&on) {
@@ -511,7 +528,7 @@ fn set_up(commands: &mut Commands, images: &mut Assets<Image>) -> Drawn {
         let node = Node { width: percent(100), height: percent(100), flex_direction: FlexDirection::Column, overflow: Overflow::clip(), ..default() };
         commands.spawn((Name::new("Cinema_Crew_Screen"), UiTargetCamera(eye), node)).id()
     });
-    Drawn { images: pictures, cameras, roots, left: [0; 3], marked: [true; 3], lit: [Vec3::ZERO; 3], ready: false }
+    Drawn { images: pictures, cameras, roots, left: [0; 3], marked: [true; 3], lit: [Vec3::ZERO; 3], ready: false, since: 0.0 }
 }
 
 fn letters(text: String, (size, fat): (f32, bool), color: Color, high: f32, scale: f32) -> impl Bundle {
@@ -642,7 +659,12 @@ mod tests {
             _ = app.world().resource::<Crew>().send.send(News::Said(who, items(&said), 9));
             app.update();
         };
+        // What draws letters is still being made: drawn on and on, and the pictures run meanwhile.
+        app.world().resource::<Unmade>().0.store(1, Relaxed);
         tell(&mut app, Some(agents(&there())), json!({ "items": [item(1, "lead", "says", "hello")] }));
+        (0..u32::from(FIRST) * 2).for_each(|_| app.update());
+        assert!(app.world().resource::<Billing>().on.is_none());
+        app.world().resource::<Unmade>().0.store(0, Relaxed);
         app.update();
         assert_eq!(drawing(&mut app), 3);
         (0..FIRST + 4).for_each(|_| app.update());
