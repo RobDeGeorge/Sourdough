@@ -1,0 +1,86 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    17.07,
+    6.6,
+    17.0
+   ],
+   "to": [
+    17.07,
+    17.0
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 4.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "cellar",
+   "from": [
+    17.07,
+    6.6,
+    17.0
+   ],
+   "to": [
+    17.07,
+    17.2
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "look": [
+      270,
+      -50
+     ],
+     "seconds": 1.5
+    },
+    {
+     "look": [
+      270,
+      -50
+     ],
+     "board": true,
+     "seconds": 0.9
+    },
+    {
+     "look": [
+      270,
+      -50
+     ],
+     "seconds": 2.0
+    },
+    {
+     "look": [
+      270,
+      -62
+     ],
+     "board": true,
+     "seconds": 0.1
+    },
+    {
+     "seconds": 1.6
+    },
+    {
+     "seconds": 1.4
+    },
+    {
+     "seconds": 2.8,
+     "on": "Walk",
+     "feet": 2.9
+    }
+   ],
+   "outside": [
+    1.1,
+    160,
+    -8,
+    0.0667
+   ]
+  }
+ ]
+}

@@ -6,12 +6,13 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 
 use super::Splash;
+use super::uses::{ARRIVES, For, Uses};
 use super::water::Sea;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::motion::{BODY_HEIGHT, BODY_RADIUS, LOOSE, MOVABLE, Motion};
 use crate::player::outside::Outside;
-use crate::player::{PlayerCamera, PlayerIntent};
+use crate::player::{MoveMode, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::Switches;
 
@@ -185,12 +186,33 @@ impl Loose {
 #[derive(Resource, Default)]
 pub struct Hands(pub Option<Entity>);
 
+/// What the hands are on their way to, or what they are setting down: switch `hands_things`.
+#[derive(Resource, Default)]
+pub struct Way {
+    /// The thing, where it was when they set out, and for how long they have been under way.
+    fetch: Option<(Entity, Vec3, f32)>,
+    /// Where its middle shall be, and for how long it has been on its way there.
+    put: Option<(Vec3, f32)>,
+}
+
+/// Pushed further than this meanwhile, a thing is no longer where the hand goes.
+const SLIPS: f32 = 0.35;
+/// So far from the eyes one still sets a thing down; further off it is let go, as ever.
+const SETS_DOWN: f32 = 1.25;
+/// It is there when it is as near as this; and what is in its way does not hold it up for longer than this.
+const THERE: f32 = 0.025;
+const TRIES: f32 = 0.9;
+/// Nobody bangs a glass on the table.
+const GENTLY: f32 = 1.6;
+
 pub struct LoosePlugin;
 
 impl Plugin for LoosePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Hands>()
-            .add_systems(OnEnter(AppState::Building), |mut hands: ResMut<Hands>| hands.0 = None)
+            .init_resource::<Way>()
+            .init_resource::<Uses>()
+            .add_systems(OnEnter(AppState::Building), |mut hands: ResMut<Hands>, mut way: ResMut<Way>| (hands.0, *way) = (None, Way::default()))
             .add_systems(Update, reach_out.after(super::stones::throw).in_set(crate::state::Playing))
             // What calms a thing that has nearly stopped is in `float`. While a large land was still coming it stood
             // without that for seconds: the lantern on the dock rocked until it fell between two planks.
@@ -456,24 +478,45 @@ pub(super) fn reach_out(
     bodies: Query<&ColliderOf>,
     parts: Query<&Children>,
     layers: Query<(), With<CollisionLayers>>,
-    mut things: Query<(&mut Loose, &Mass, Forces)>,
+    mut things: Query<(&mut Loose, &Mass, Option<&Grasp>, Has<RigidBodyDisabled>, Forces)>,
     mut ui: MessageWriter<ToUi>,
     mut told: Local<Option<&'static str>>,
+    (time, switches, mode): (Res<Time>, Res<Switches>, Single<&MoveMode>),
+    (mut way, mut uses): (ResMut<Way>, ResMut<Uses>),
 ) {
     let look = camera.forward();
+    let by_hand = switches.on("hands_things") && **mode == MoveMode::Walk;
     let set_layer = |commands: &mut Commands, body: Entity, layer: LayerMask, meets: LayerMask| {
         for part in std::iter::once(body).chain(parts.iter_descendants(body)).filter(|p| layers.contains(*p)) {
             commands.entity(part).insert(CollisionLayers::new(layer, meets));
         }
     };
     if let Some(body) = hands.0 {
-        let Ok((thing, mass, mut forces)) = things.get_mut(body) else {
-            hands.0 = None;
+        let Ok((thing, mass, _, _, mut forces)) = things.get_mut(body) else {
+            (hands.0, way.put) = (None, None);
             return;
         };
         let lost = forces.position().distance(camera.translation) > REACH + 1.6;
-        if intent.throw || intent.grab || lost {
-            hands.0 = None;
+        let middle = forces.position() + forces.rotation() * thing.centre;
+        let mut there = false;
+        if let Some((to, since)) = &mut way.put {
+            *since += time.delta_secs();
+            there = middle.distance(*to) < THERE || *since > TRIES;
+        } else if intent.grab && !intent.throw && !lost && by_hand {
+            // On to what one looks at, if it is flat, near enough, and free.
+            let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities(std::iter::once(body).chain(parts.iter_descendants(body)));
+            way.put = space.cast_ray(camera.translation, look, SETS_DOWN, true, &solid).filter(|h| h.normal.y > 0.7).and_then(|h| {
+                let to = camera.translation + *look * h.distance + Vec3::Y * (thing.half.y + 0.008);
+                let room = Collider::cuboid(thing.half.x * 1.8, thing.half.y * 1.8, thing.half.z * 1.8);
+                space.shape_intersections(&room, to + Vec3::Y * 0.02, Quat::IDENTITY, &solid).is_empty().then_some((to, 0.0))
+            });
+        }
+        if intent.throw || lost || there || intent.grab && way.put.is_none() {
+            if there && !intent.throw {
+                *forces.linear_velocity_mut() = Vec3::ZERO;
+                *forces.angular_velocity_mut() = Vec3::ZERO;
+            }
+            (hands.0, way.put) = (None, None);
             set_layer(&mut commands, body, thing.layer, LayerMask::ALL);
             if intent.throw {
                 *forces.linear_velocity_mut() = look * (2.0 * THROW / mass.0).sqrt().min(FASTEST_THROW) + Vec3::Y * 0.8;
@@ -481,6 +524,30 @@ pub(super) fn reach_out(
         }
         say(&mut ui, &mut told, hands.0.map(|_| "carrying"));
         return;
+    }
+    way.put = None;
+    let mut found_by_hand = None;
+    if let Some((body, was, since)) = &mut way.fetch {
+        *since += time.delta_secs();
+        // Broken, gone, pushed away, or one has walked off: the hands come back empty.
+        let still = things.get_mut(*body).ok().and_then(|(thing, _, grasp, broken, forces)| {
+            let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
+            let middle = at.transform_point(thing.centre);
+            (!broken && by_hand && middle.distance(*was) < SLIPS && middle.distance(camera.translation) < REACH + 0.6)
+                .then(|| thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look()))
+        });
+        match still {
+            Some(wrists) => {
+                uses.follow(For::Thing, wrists);
+                if *since >= ARRIVES {
+                    found_by_hand = Some(*body);
+                }
+            }
+            None => {
+                way.fetch = None;
+                uses.let_go(For::Thing);
+            }
+        }
     }
     let found = [0.0, 0.14].into_iter().find_map(|wide| {
         // Straight ahead first, then anything close to it.
@@ -494,10 +561,15 @@ pub(super) fn reach_out(
         }?;
         bodies.get(hit).map(|c| c.body).ok().filter(|b| things.contains(*b))
     });
-    if intent.grab
-        && let Some(body) = found
-    {
+    if by_hand && intent.grab && way.fetch.is_none() && let Some(body) = found && let Ok((thing, _, grasp, _, forces)) = things.get_mut(body) {
+        let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
+        uses.fetch(thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look()));
+        way.fetch = Some((body, at.transform_point(thing.centre), 0.0));
+    }
+    if let Some(body) = found_by_hand.or(found.filter(|_| intent.grab && !by_hand)) {
         hands.0 = Some(body);
+        way.fetch = None;
+        uses.let_go(For::Thing);
         if let Ok((mut thing, ..)) = things.get_mut(body) {
             thing.taken();
         }
@@ -522,7 +594,7 @@ fn carry(
     hands: Res<Hands>,
     intent: Res<PlayerIntent>,
     camera: Single<&Transform, With<PlayerCamera>>,
-    (outside, switches): (Option<Res<Outside>>, Option<Res<Switches>>),
+    (outside, switches, way): (Option<Res<Outside>>, Option<Res<Switches>>, Option<Res<Way>>),
     mut things: Query<(&Mass, &Loose, Option<&Grasp>, Forces)>,
 ) {
     let Some(Ok((mass, thing, grasp, mut forces))) = hands.0.map(|h| things.get_mut(h)) else { return };
@@ -540,7 +612,11 @@ fn carry(
             false => look * Vec3::new(0.0, -0.36, -away),
         };
     let firm = (260.0 / mass.0).clamp(5.0, 14.0);
-    let want = ((target - middle) * firm).clamp_length_max(9.0);
+    let put = way.and_then(|w| w.put);
+    let want = match put {
+        Some((to, _)) => ((to - middle) * firm).clamp_length_max(GENTLY),
+        None => ((target - middle) * firm).clamp_length_max(9.0),
+    };
     let ease = 1.0 - (-18.0 * time.delta_secs()).exp();
     let now = forces.linear_velocity();
     *forces.linear_velocity_mut() = now.lerp(want, ease) + Vec3::Y * G * time.delta_secs();

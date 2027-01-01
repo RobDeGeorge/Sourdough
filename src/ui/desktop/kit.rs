@@ -12,7 +12,7 @@ use bevy::asset::{AssetLoader, LoadContext, io::Reader};
 use bevy::prelude::*;
 use serde::Deserialize;
 
-use super::folk::Person;
+use super::folk::{Person, before};
 
 /// Sliders that the base body has no list for: they weigh its ages, sexes and builds anew.
 #[cfg(test)]
@@ -474,12 +474,26 @@ impl Kit {
     }
 
     /// Ties every point to the skin nearest to it.
+    /// Hair, hats and beards made for a head go over to the one that took its place: by as much as the two lie apart beneath them.
+    fn carried(&self, points: &mut [Vec3], knots: &[Knot], to: &Follows) {
+        let Follows::Hair(head) = to else { return };
+        let (Some(was), Some(is)) = (self.heads.get(before(head)), self.heads.get(head)) else { return };
+        if before(head) == head {
+            return;
+        }
+        let mut by: Vec<Vec3> = is.points.iter().zip(&was.points).map(|(is, was)| *is - *was).collect();
+        self.calm(&mut by, 4);
+        points.iter_mut().zip(knots).for_each(|(p, k)| *p += (0..3).map(|i| by[k.at[i] as usize] * k.of[i]).sum::<Vec3>());
+    }
+
     pub fn tie(&self, points: &[Vec3], to: &Follows) -> Vec<Knot> {
         let (skin, wants): (&[Vec3], &dyn Fn(&[u16; 4]) -> bool) = match to {
             Follows::Dress => (&self.dressed, &|_| true),
-            Follows::Skin(head) | Follows::Hair(head) | Follows::Eye(head, _) => {
-                let Some(head) = self.heads.get(head) else { return vec![] };
-                let ears = matches!(to, Follows::Hair(_));
+            Follows::Skin(head) | Follows::Hair(head) | Follows::Own(head) | Follows::Eye(head, _) => {
+                // Hair was made on the older head: it is tied to that one, and then `carried`.
+                let of = if matches!(to, Follows::Hair(_)) { before(head) } else { head };
+                let Some(head) = self.heads.get(of) else { return vec![] };
+                let ears = matches!(to, Follows::Hair(_) | Follows::Own(_));
                 (&head.points, if ears { &|q| !q.iter().any(|i| self.ears[*i as usize]) } else { &|_| true })
             }
         };
@@ -522,6 +536,8 @@ pub enum Follows {
     Skin(String),
     /// Hair, beard and cap: the skull and the cheeks, but not the ears.
     Hair(String),
+    /// Hair, beard and brows made on this very head: tied to it, each to the skin it grows from.
+    Own(String),
     /// Which of the two eyes in the file.
     Eye(String, usize),
     /// The body, from the neck down.
@@ -608,7 +624,7 @@ impl Goes {
                 let eye = if self.eyes[0].was.distance_squared(mid) < self.eyes[1].was.distance_squared(mid) { &self.eyes[0] } else { &self.eyes[1] };
                 points.iter().map(|p| larger(eye.is + (*p - eye.was) * eye.size) + self.neck()).collect()
             }
-            Follows::Skin(_) | Follows::Hair(_) => points.iter().zip(knots).map(|(p, k)| larger(*p + by(&self.face, k)) + self.neck()).collect(),
+            Follows::Skin(_) | Follows::Hair(_) | Follows::Own(_) => points.iter().zip(knots).map(|(p, k)| larger(*p + by(&self.face, k)) + self.neck()).collect(),
             Follows::Dress => points
                 .iter()
                 .zip(knots)
@@ -766,7 +782,9 @@ impl Part {
     pub fn new(kit: &Kit, follows: Follows, points: Vec<Vec3>, normals: Vec<Vec3>, colors: Vec<Vec4>, dye: Vec<Vec2>, tris: Vec<[u32; 3]>) -> Self {
         let mut first = HashMap::new();
         let welded: Vec<u32> = points.iter().enumerate().map(|(i, p)| *first.entry((*p * 1e5).round().as_ivec3()).or_insert(i as u32)).collect();
+        let mut points = points;
         let knots = if matches!(follows, Follows::Eye(..)) { vec![] } else { kit.tie(&points, &follows) };
+        kit.carried(&mut points, &knots, &follows);
         let pits = if follows == Follows::Dress { pits(&points, &tris, &welded) } else { vec![] };
         Self { points, normals, colors, dye, tris, welded, follows, knots, pits }
     }
@@ -791,7 +809,7 @@ impl Part {
             self.points.iter().zip(&by).map(|(p, by)| goes.dress(*p, by.truncate(), by.w)).collect()
         };
         // A lock of hair keeps the light it was given; skin and cloth turn as they are bent.
-        if matches!(self.follows, Follows::Hair(_) | Follows::Eye(..)) {
+        if matches!(self.follows, Follows::Hair(_) | Follows::Own(_) | Follows::Eye(..)) {
             return (points, self.normals.clone());
         }
         let (was, is) = (self.facing(&self.points), self.facing(&points));
@@ -926,16 +944,16 @@ mod tests {
     #[test]
     fn nobody_is_torn_apart() {
         let kit = kit();
-        for head in &HEADS {
+        for head in HEADS.iter().map(|h| h.id).chain(crate::ui::desktop::folk::ANEW.map(|a| a.1)) {
             for end in [-1.0, 1.0] {
                 for group in FACE.iter().chain([&BODY]) {
-                    let mut who = Person { from: head.id.into(), ..default() };
+                    let mut who = Person { from: head.into(), ..default() };
                     let into = if group.name == BODY.name { &mut who.body } else { &mut who.face };
                     group.sliders.iter().for_each(|s| _ = into.insert(s.0.into(), end));
                     let goes = kit.goes(&who).unwrap();
                     // The base body also has points nobody sees, for clothes and hair of its own.
                     let far = |all: &[Vec3]| kit.body.iter().map(|i| all[*i as usize].length()).fold(0.0, f32::max);
-                    assert!(far(&goes.face) < 0.09 && far(&goes.body) < 0.25, "{} {} {end}: {} {}", head.id, group.name, far(&goes.face), far(&goes.body));
+                    assert!(far(&goes.face) < 0.09 && far(&goes.body) < 0.25, "{head} {} {end}: {} {}", group.name, far(&goes.face), far(&goes.body));
                     assert!(goes.high() > 1.4 && goes.high() < 2.1);
                 }
             }
