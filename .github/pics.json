@@ -1,0 +1,74 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "rock-evening",
+   "hour": 18.42,
+   "weather": "clear",
+   "film": 4,
+   "a_second": 1,
+   "pos": [
+    -3.5,
+    5.5,
+    142.7
+   ],
+   "target": [
+    -0.2,
+    7.1,
+    154.1
+   ]
+  },
+  {
+   "name": "rock-day",
+   "hour": 13.0,
+   "weather": "clear",
+   "film": 4,
+   "a_second": 1,
+   "pos": [
+    -3.5,
+    5.5,
+    142.7
+   ],
+   "target": [
+    -0.2,
+    7.1,
+    154.1
+   ]
+  },
+  {
+   "name": "rock-left",
+   "hour": 13.0,
+   "weather": "clear",
+   "film": 4,
+   "a_second": 1,
+   "pos": [
+    -6.0,
+    5.5,
+    143.5
+   ],
+   "target": [
+    -0.2,
+    7.1,
+    154.1
+   ]
+  },
+  {
+   "name": "rock-right",
+   "hour": 13.0,
+   "weather": "clear",
+   "film": 4,
+   "a_second": 1,
+   "pos": [
+    -0.5,
+    5.5,
+    142.0
+   ],
+   "target": [
+    -0.2,
+    7.1,
+    154.1
+   ]
+  }
+ ],
+ "as": "spots"
+}
