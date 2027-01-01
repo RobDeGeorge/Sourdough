@@ -235,18 +235,16 @@ fn asked(settings: &Value) -> Set {
 }
 
 /// To whoever builds the world, once nobody has moved anything for a while: not every step of a hand on a bar.
-fn tell(movement: Res<Movement>, switches: Res<Switches>, net: Res<Net>, here: Res<Here>, kept: Res<Kept>, time: Res<Time<Real>>, mut last: Local<Option<Set>>, mut due: Local<Option<Duration>>) {
+fn tell(mut movement: ResMut<Movement>, switches: Res<Switches>, net: Res<Net>, here: Res<Here>, kept: Res<Kept>, time: Res<Time<Real>>, mut due: Local<Option<Duration>>) {
     const QUIET: Duration = Duration::from_secs(12);
-    // As it was at the start is known already.
-    let known = last.get_or_insert_with(|| movement.moved.clone());
     if movement.is_changed() {
-        *due = (*known != movement.moved).then(|| time.elapsed() + QUIET);
+        *due = (movement.told != movement.moved).then(|| time.elapsed() + QUIET);
     }
     if !due.is_some_and(|due| time.elapsed() >= due) || !here.known || !switches.on("movement_page") {
         return;
     }
     *due = None;
-    *known = movement.moved.clone();
+    movement.told = movement.moved.clone();
     // Nobody waits for an answer, and where no server is there is nobody to tell.
     net.post("/api/talk", here.say(&told(&movement, &sets()), kept.hour, None), |_| Heard::Movement);
 }

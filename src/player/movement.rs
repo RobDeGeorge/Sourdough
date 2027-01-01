@@ -124,6 +124,8 @@ pub struct Movement {
     pub before: Set,
     /// What was last asked for from outside. Only what is new there counts, or it would undo what the player has done since.
     pub outside: Set,
+    /// What whoever builds the world was last told, so that a game left right after a change tells it the next time.
+    pub told: Set,
     /// As the file has it; known as soon as there is a world.
     #[serde(skip)]
     usual: Option<MovesRecipe>,
@@ -222,7 +224,7 @@ impl Movement {
 
     /// Whoever wrote the file: only what there is, within its limits.
     pub fn sane(mut self) -> Self {
-        for set in [&mut self.moved, &mut self.before, &mut self.outside] {
+        for set in [&mut self.moved, &mut self.before, &mut self.outside, &mut self.told] {
             set.retain(|name, to| LIMITS.contains_key(name) && to.is_finite());
             for (name, to) in set.iter_mut() {
                 let (least, most) = LIMITS[name];
