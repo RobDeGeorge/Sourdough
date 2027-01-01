@@ -478,6 +478,9 @@ fn stand(
         MoveMode::Fly | MoveMode::Barrel => false,
     };
     let there = !flesh.is_empty();
+    // A ball lies in the palm: where the wrist is for that, the hand itself says.
+    let ball = wrists.2.filter(|_| wrists.1[1]).zip(bare.as_ref()).map(|(ball, bare)| (ball.translation, ball.rotation * Vec3::NEG_Z, ball.rotation * Vec3::Y, &bare.frame));
+    let wrists = Wrists([wrists.0[0], ball.map_or(wrists.0[1], |(at, fingers, thumb, frame)| Some(frame.under_ball(1, at, fingers, thumb)))], wrists.1, wrists.2);
     // One does not work with one glove.
     let gloved = matches!(wrists.0, [None, Some(_)]) && !wrists.1[1];
     let used = if *mode == MoveMode::Walk { uses.wrists(camera.translation, intent.yaw) } else { [None; 2] };
@@ -678,7 +681,7 @@ fn stand(
         let is = |yes: bool| if yes { 1.0 } else { 0.0 };
         let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
         // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
-        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 11 | 14) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ..default() };
+        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 11 | 14) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ball: is(side == 1 && ball.is_some()), ..default() };
         held.towards(to, 1.0 - (-10.0 * dt).exp());
     }
     let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(used[arm].map(|u| u.0)).or(edge.map(|(at, way)| {
@@ -779,7 +782,10 @@ fn stand(
     if bare.is_none() && switches.on("arms_clear") {
         figure.bulk.keep_off_softly(&mut pose, fixed, &mut own.kept, dt);
     }
-    let pose = own.blend.step(manner, pose, rest, eye, dt);
+    let mut pose = own.blend.step(manner, pose, rest, eye, dt);
+    if let Some((_, fingers, thumb, frame)) = ball {
+        pose.turn[HANDS[1]] = frame.hand_to(1, fingers, thumb);
+    }
     if let Some(bare) = &bare {
         let own = &mut *own;
         let face = bare.frame.skull().zip(shapes.as_ref()).map(|(skull, shapes)| {
