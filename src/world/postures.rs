@@ -429,10 +429,10 @@ pub fn pulls_out(yaw: f32, edge: Vec3, eye: Vec3, done: f32) -> Plan {
     plan
 }
 
-/// Down from the ship where there is no ladder, on the ladder's side (1) or the other (-1): the front to her hull, the hands on the rim as long as they reach it, and the legs
+/// Down from the ship on the side that has no ladder: the front to her hull, the hands on the rim as long as they reach it, and the legs
 /// hang till there is ground under them.
-pub fn slides_down(frame: Transform, to: f32, eye: Vec3, high: f32, ground: &dyn Fn(Vec3) -> f32) -> Plan {
-    let turn = frame.rotation * Quat::from_rotation_y(-to * PI * 0.5);
+pub fn slides_down(frame: Transform, eye: Vec3, high: f32, ground: &dyn Fn(Vec3) -> f32) -> Plan {
+    let turn = frame.rotation * Quat::from_rotation_y(PI * 0.5);
     let own = frame.compute_affine().inverse().transform_point3(eye);
     let mut plan = Plan::new(turn);
     plan.lean = [0.08, 0.12, 0.10];
@@ -440,16 +440,15 @@ pub fn slides_down(frame: Transform, to: f32, eye: Vec3, high: f32, ground: &dyn
     plan.sinks = 1.0;
     for limb in 0..2 {
         let s = side(limb);
-        // From the other side her bow is to the right, from the ladder's to the left.
-        let along = own.z + s * to * 0.10;
-        let foot = frame.transform_point(Vec3::new(-to * (-to * own.x).max(1.40), own.y, along));
+        // Seen from the front of the hull her bow is to the right.
+        let foot = frame.transform_point(Vec3::new(own.x.max(1.40), own.y, own.z - s * 0.10));
         // A little drawn up, and long again for the ground.
         let drawn = (0.05 + 0.05 * limb as f32) * smooth(0.70, 1.30, own.y);
         plan.ankles[limb] = foot.with_y((eye.y - 1.62 + high + drawn).max(ground(foot) + high));
         plan.soles[limb] = turn;
         plan.knees[limb] = turn * Vec3::new(s * 0.2, 0.2, -1.0);
         let shoulder = eye + turn * Vec3::new(s * 0.17, -0.27, 0.06);
-        let rim = frame.transform_point(Vec3::new(-to * 0.70, 1.27, own.z + s * to * 0.22)) - shoulder;
+        let rim = frame.transform_point(Vec3::new(0.70, 1.27, own.z - s * 0.22)) - shoulder;
         let there = 1.0 - smooth(0.60, 0.85, rim.length());
         let hangs = turn * Vec3::new(s * 0.14, -0.46, -0.20);
         plan.hands[limb] = Some(shoulder + hangs.lerp(rim.clamp_length_max(0.58), there));
@@ -902,17 +901,17 @@ mod tests {
         let high = rest[LEGS[0][4]].y;
         let ground = -1.03;
         let (top, by, last) = (Vec3::new(1.134, 2.069, -1.45), Vec3::new(1.50, 1.25, -1.45), Vec3::new(2.15, ground + 1.62, -1.45));
-        for (to, i) in [-1.0, 1.0].into_iter().flat_map(|to| (0..=40).map(move |i| (to, i))) {
+        for i in 0..=40 {
             let k = i as f32 / 40.0;
-            let eye = top.lerp(by, k).lerp(by.lerp(last, k), k) * Vec3::new(-to, 1.0, 1.0);
-            let plan = slides_down(Transform::IDENTITY, to, eye, high, &|_| ground);
-            let pose = lay(&plan, eye, (-to * 1.6, -0.2), &rest, eyes);
+            let eye = top.lerp(by, k).lerp(by.lerp(last, k), k);
+            let plan = slides_down(Transform::IDENTITY, eye, high, &|_| ground);
+            let pose = lay(&plan, eye, (1.6, -0.2), &rest, eyes);
             whole(&pose, &rest);
             // The chest to the hull, as it is on the way over the rim.
-            assert!((pose.turn[CHEST] * Vec3::NEG_Z).x * -to < -0.85, "{k:.2}: the front not to her hull");
+            assert!((pose.turn[CHEST] * Vec3::NEG_Z).x < -0.85, "{k:.2}: the front not to her hull");
             for leg in LEGS {
                 let foot = pose.at[leg[4]];
-                assert!(foot.y > ground + high - 0.02 && -to * foot.x > 1.3, "{k:.2}: a foot at {foot}");
+                assert!(foot.y > ground + high - 0.02 && foot.x > 1.3, "{k:.2}: a foot at {foot}");
             }
             if k == 1.0 {
                 assert!(LEGS.iter().all(|leg| pose.at[leg[4]].y < ground + high + 0.02), "one doesn't stand at the end");

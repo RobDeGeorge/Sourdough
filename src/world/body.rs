@@ -533,7 +533,7 @@ fn stand(
             (2, eye, Some(plan))
         }
         (MoveMode::Ride, _) if let Some((frame, ladder, stood)) = &ladder.0 => (7, eye, Some(postures::climbs(*frame, ladder, eye, high, *stood, &sand))),
-        (MoveMode::Ride, _) if let Some(to) = cabin.slides => (3, eye, Some(postures::slides_down(cabin.frame, to, eye, high, &sand))),
+        (MoveMode::Ride, _) if cabin.slides => (3, eye, Some(postures::slides_down(cabin.frame, eye, high, &sand))),
         (MoveMode::Ride, _) if cabin.climbs => {
             // Straight down from the eye: `sand` says the soles where there is nothing within a step of them, and high up that is nobody's floor.
             let under = space.cast_ray(eye - Vec3::Y * 0.3, Dir3::NEG_Y, 2.5, true, &not).filter(|h| h.distance > 0.0);

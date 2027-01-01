@@ -95,6 +95,35 @@ fn steps_in(at: f32) -> ([Vec3; 2], f32) {
     let right = if on == 0.0 { over(ON_TOP[1], -1.28, INSIDE, t(1.205, 1.734)) } else { INSIDE.lerp(PEDALS, on) + Vec3::Y * (0.40 * on * (1.0 - on)) };
     ([left, right], t(OFF_LADDER, 2.09))
 }
+/// Out over her wing, where the water is too deep beside her or the rocks too near: the eye after `PILOT`, backwards like `WAY_IN`. One
+/// gets up, sets the left foot on the rim, the right one on the root of the wing, and both come to stand where the eye ends.
+const OVER_WING: [Vec3; 3] = [Vec3::new(-1.133, 2.767, -0.339), Vec3::new(-1.027, 2.611, -0.772), Vec3::new(-0.308, 2.006, -1.125)];
+/// Where `ashore` looks for the top of the wing, and how high the ankles are on it there.
+const ON_WING: Vec3 = Vec3::new(-1.8, 1.70, 0.75);
+/// The ankles meanwhile, left and right, and how far one has turned from her bow to the left. `at` runs as in `steps_in`, and the moments
+/// were searched for in the same way.
+fn steps_over_wing(at: f32) -> ([Vec3; 2], f32) {
+    const TURNS: f32 = 2.3;
+    let gone = WHEN[4] - at;
+    let t = |from: f32, to: f32| {
+        let t = ((gone - from) / (to - from)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let over = |from: Vec3, high: f32, to: Vec3, t: f32| {
+        let bend = ((from + to) * 0.5).with_y(2.0 * high - (from.y + to.y) * 0.5);
+        from * (1.0 - t).powi(2) + bend * (2.0 * t * (1.0 - t)) + to * t * t
+    };
+    let apart = Quat::from_rotation_y(TURNS) * Vec3::X * 0.10;
+    let (rim, root) = (Vec3::new(-0.70, 1.25, -1.052), Vec3::new(-1.086, 1.64, 0.056));
+    let left = if gone < 1.004 { over(PEDALS * Vec3::new(-1.0, 1.0, 1.0), 1.38, rim, t(0.589, 1.004)) } else { over(rim, 1.95, ON_WING - apart, t(1.747, 2.352)) };
+    let up = t(0.08, 0.42);
+    let right = match gone {
+        g if g < 0.883 => PEDALS.lerp(INSIDE, up) + Vec3::Y * (0.40 * up * (1.0 - up)),
+        g if g < 2.352 => over(INSIDE, 1.78, root, t(0.883, 1.75)),
+        _ => over(root, 1.80, ON_WING + apart, t(2.352, 2.66)),
+    };
+    ([left, right], TURNS * t(0.25, 1.55))
+}
 /// How near the foot of the ladder counts as at it.
 const REACH: f32 = 1.7;
 /// How wide she is all round, for things in the way: a ball goes from her middle to each place and so far beyond it. Place, how far
@@ -270,8 +299,8 @@ pub(super) struct Cabin {
     pub feet: Option<[Vec3; 2]>,
     /// Over the ship's rim: how far the body still has to turn to her bow, in radians, for it comes from the ladder.
     pub turned: Option<f32>,
-    /// Down where there is no ladder, on her other side or over a wing: on which side, -1 is the other.
-    pub slides: Option<f32>,
+    /// Down on her other side, where there is no ladder.
+    pub slides: bool,
     /// And where the hands can lean on it meanwhile, in her own space.
     pub rim: [Vec3; 2],
     /// The lever and the stick, in her own space: left, right.
@@ -286,19 +315,20 @@ fn cabin(aboard: Res<Aboard>, switches: Res<Switches>, ships: Query<&Transform, 
     cabin.frame = *frame;
     // Both stand upright.
     cabin.thumbs = [Vec3::Y; 2];
-    cabin.climbs = aboard.at < OFF_LADDER;
     let (side, over_wing) = aboard.way_out(frame);
-    cabin.slides = (cabin.climbs && (side < 0.0 || over_wing)).then_some(side);
-    if switches.on("ship_steps") && !cabin.climbs && aboard.at < WHEN[4] && !over_wing {
-        let (feet, turned) = steps_in(aboard.at);
+    cabin.climbs = aboard.at < OFF_LADDER && !over_wing;
+    cabin.slides = cabin.climbs && side < 0.0;
+    if switches.on("ship_steps") && !cabin.climbs && aboard.at < WHEN[4] {
+        let (feet, turned) = if over_wing { steps_over_wing(aboard.at) } else { steps_in(aboard.at) };
         // Out on her other side all of it is the other way round.
         let as_it_lies = |both: [Vec3; 2]| {
             let [left, right] = both.map(|p| p * Vec3::new(side, 1.0, 1.0));
             if side > 0.0 { [left, right] } else { [right, left] }
         };
         cabin.feet = Some(as_it_lies(feet));
-        cabin.rim = as_it_lies(ON_RIM);
-        cabin.turned = Some(-std::f32::consts::FRAC_PI_2 * (1.0 - turned) * side);
+        // With one's face to the wing the other hand is at the hoop.
+        cabin.rim = as_it_lies(if over_wing { [ON_RIM[1], ON_RIM[0]] } else { ON_RIM });
+        cabin.turned = Some(if over_wing { turned } else { -std::f32::consts::FRAC_PI_2 * (1.0 - turned) } * side);
     }
     let down = ((aboard.at - SITS_FROM) / (WHEN[4] - 0.05 - SITS_FROM)).clamp(0.0, 1.0);
     cabin.sits = down * down * (3.0 - 2.0 * down);
@@ -653,7 +683,7 @@ fn ashore(space: &SpatialQuery, me: Entity, ship: &Transform, sea: Option<f32>) 
     // At the ladder, on the other side, before and behind her, and at last on a wing: there she herself carries one.
     let left = [(-2.15, -1.45), (-2.5, -1.45), (-2.2, -2.2), (-2.2, -0.7), (-2.9, -1.45), (-2.6, -2.8), (-2.5, 0.2)];
     let beside = left.into_iter().chain(left.map(|(x, z)| (-x, z))).chain([(-1.2, 5.2), (1.2, 5.2), (0.0, -5.4)]).map(|(x, z)| (x, 1.0, z, &ground));
-    beside.chain([(-1.8, 2.6, 0.75, &solid), (1.8, 2.6, 0.75, &solid)]).find_map(|(x, y, z, on)| {
+    beside.chain([(ON_WING.x, 2.6, ON_WING.z, &solid), (-ON_WING.x, 2.6, ON_WING.z, &solid)]).find_map(|(x, y, z, on)| {
         let from = ship.transform_point(Vec3::new(x, y, z));
         let hit = space.cast_ray(from, Dir3::NEG_Y, 3.1, true, on)?;
         let feet = from - Vec3::Y * hit.distance;
@@ -1134,7 +1164,7 @@ fn climb(
     let (side, over) = aboard.way_out(at);
     let place = |i: usize| match i {
         0 => start,
-        1 if over => at.transform_point(Vec3::new(-1.5 * side, 3.4, -0.6)),
+        1..=3 if over => at.transform_point(OVER_WING[i - 1] * Vec3::new(side, 1.0, 1.0)),
         _ => at.transform_point(WAY_IN[i] * Vec3::new(side, 1.0, 1.0)),
     };
     let i = (0..4).find(|i| along < WHEN[i + 1]).unwrap_or(3);
@@ -1176,7 +1206,7 @@ fn climb(
     }
     if !aboard.seated() {
         // Look at the ladder, then ahead. Whoever moves the mouse adds to it.
-        let (want, sure) = looks(i, aboard.leaving, side);
+        let (want, sure) = if over { (Vec2::new(steps_over_wing(along).1 * side, -0.45), 5.0) } else { looks(i, aboard.leaving, side) };
         let e = 1.0 - (-sure * dt).exp();
         intent.yaw += super::flight::between(intent.yaw, ship.craft.heading + want.x) * e;
         intent.pitch += (want.y - intent.pitch) * e;
@@ -1500,6 +1530,43 @@ mod tests {
             last = feet;
         }
         assert!(last[0].distance(PEDALS * Vec3::new(-1.0, 1.0, 1.0)) < 1e-4 && last[1].distance(PEDALS) < 1e-4, "{last:?}");
+    }
+
+    #[test]
+    fn one_gets_out_over_her_wing_on_ones_feet() {
+        let way = [ON_WING + Vec3::Y * (EYE_HEIGHT - 0.09), OVER_WING[0], OVER_WING[1], OVER_WING[2], PILOT];
+        let eye = |at: f32| {
+            let i = (0..4).find(|i| at < WHEN[i + 1]).unwrap_or(3);
+            let k = (at - WHEN[i]) / (WHEN[i + 1] - WHEN[i]);
+            let into = if i == 0 { Vec3::ZERO } else { (way[i + 1] - way[i - 1]) * 0.5 };
+            let out = if i == 3 { Vec3::ZERO } else { (way[i + 2] - way[i]) * 0.5 };
+            let (k2, k3) = (k * k, k * k * k);
+            way[i] * (2.0 * k3 - 3.0 * k2 + 1.0) + into * (k3 - 2.0 * k2 + k) + way[i + 1] * (3.0 * k2 - 2.0 * k3) + out * (k3 - k2)
+        };
+        let step = WHEN[4] / 135.0;
+        let mut last = steps_over_wing(WHEN[4]).0;
+        assert!(last[0].distance(PEDALS * Vec3::new(-1.0, 1.0, 1.0)) < 1e-4 && last[1].distance(PEDALS) < 1e-4);
+        for i in 0..=135 {
+            let at = WHEN[4] - step * i as f32;
+            let (feet, turned) = steps_over_wing(at);
+            let turn = Quat::from_rotation_y(turned);
+            let mut moving = 0;
+            for leg in 0..2 {
+                let hip = eye(at) + turn * Vec3::new(if leg == 0 { -0.09 } else { 0.09 }, -0.735, 0.08);
+                let (foot, fast) = (feet[leg], feet[leg].distance(last[leg]) / step);
+                assert!(hip.distance(foot) < 0.92, "leg {leg} at {at:.2}: {:.2} m", hip.distance(foot));
+                assert!(foot.y < hip.y + 0.15, "foot {leg} up at the chest at {at:.2}");
+                assert!((foot.x + 0.68).abs() > 0.10 || foot.y > 1.22, "foot {leg} in the rim at {at:.2}: {foot}");
+                assert!(foot.x > -0.9 || foot.z < 0.0 || foot.y > 1.60, "foot {leg} in the wing at {at:.2}: {foot}");
+                assert!(fast < 7.0, "foot {leg} jumps at {at:.2}: {fast:.1} m/s");
+                moving += (fast > 0.5) as u32;
+            }
+            assert!(moving < 2 || (1.60..1.90).contains(&at), "no foot stands at {at:.2}");
+            // The posts of her hood go as far out as 0.73 m.
+            assert!(eye(at).z < -0.45 || eye(at).x < -0.95, "through the hood at {at:.2}: {}", eye(at));
+            last = feet;
+        }
+        assert!(last[0].lerp(last[1], 0.5).distance(ON_WING) < 1e-4);
     }
     use crate::player::motion::tests::{block, world};
     use bevy::ecs::system::RunSystemOnce;
