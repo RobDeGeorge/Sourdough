@@ -37,6 +37,9 @@ pub fn stranded(cut: &str) -> bool {
 pub fn real(switches: &crate::switches::Switches) {
     REAL_SKINS.store(switches.on("real_skins"), std::sync::atomic::Ordering::Relaxed);
     CLEAR_EYES.store(switches.on("clear_eyes"), std::sync::atomic::Ordering::Relaxed);
+    crate::world::bones::LID_SHADE.store(switches.on("lid_shade"), std::sync::atomic::Ordering::Relaxed);
+    crate::world::hollows::ON.store(switches.on("face_hollows"), std::sync::atomic::Ordering::Relaxed);
+    crate::world::bones::SOFT_LASHES.store(switches.on("soft_lashes"), std::sync::atomic::Ordering::Relaxed);
     let strands = [switches.on("strands_crop"), switches.on("strands_pony"), switches.on("strands_curls"), switches.on("strands_beards")];
     STRANDED.store(strands.iter().enumerate().map(|(i, on)| u8::from(*on) << i).sum(), std::sync::atomic::Ordering::Relaxed);
 }
@@ -138,7 +141,7 @@ pub const FACE: [Group; 5] = [
 pub const HIDDEN: [&str; 17] = ["cheeks_hollow", "chin_cleft", "double_chin", "ear_lobes", "eye_bags", "eye_corner", "eye_fold", "jaw_drop", "lip_bow", "mouth_lines", "nose_bridge", "nose_tip_wide", "nostrils", "temples", "uneven_brow", "uneven_mouth", "uneven_nose"];
 /// How much further a slider goes on the heads made anew than it was made, to its lower and its upper end: measured in pictures, each at its end is to be seen from two metres.
 pub const FURTHER: [(&str, f32, f32); 29] = [("fullness", 1.4, 1.4), ("head_deep", 1.5, 1.5), ("forehead_slope", 1.5, 1.5), ("ears_size", 1.4, 1.4), ("ears_out", 1.4, 1.4), ("ears_pointed", 1.0, 1.3), ("brow_height", 1.2, 1.2), ("brow_ridge", 1.7, 1.7), ("brow_tilt", 1.4, 1.4), ("eyes_size", 1.9, 1.35), ("eyes_apart", 2.0, 2.0), ("eyes_height", 1.6, 1.6), ("eyes_tilt", 1.0, 1.0), ("eyes_open", 1.8, 1.8), ("nose_long", 2.2, 2.2), ("nose_wide", 1.1, 2.0), ("nose_big", 1.8, 1.8), ("nose_hump", 2.4, 2.4), ("nose_tip", 2.2, 3.0), ("mouth_wide", 2.4, 2.4), ("mouth_height", 1.5, 1.5), ("lip_upper", 2.2, 2.2), ("lip_lower", 2.2, 1.5), ("mouth_corners", 2.0, 2.0), ("cheekbones", 2.2, 2.2), ("cheeks_full", 1.6, 1.6), ("jaw_wide", 3.0, 1.6), ("chin_long", 1.3, 1.3), ("chin_forward", 1.6, 1.6)];
-pub const BODY: Group = Group { name: "Body", sliders: &[("height", "Height"), ("build", "Build"), ("muscle", "Muscle"), ("figure", "Figure"), ("shoulders", "Shoulders"), ("chest", "Chest"), ("belly", "Belly"), ("hips", "Hips"), ("neck_thick", "Neck")] };
+pub const BODY: Group = Group { name: "Body", sliders: &[("height", "Height"), ("build", "Build"), ("muscle", "Muscle"), ("figure", "Figure"), ("shoulders", "Shoulders"), ("chest", "Chest"), ("belly", "Belly"), ("hips", "Hips"), ("neck_thick", "Neck"), ("frame", "Frame"), ("waist", "Waist"), ("legs", "Leg length"), ("trim", "Closer fit")] };
 
 impl Garment {
     fn new(is: &str) -> Self {
@@ -356,8 +359,18 @@ pub fn looks() -> &'static [Person] {
 }
 
 /// How somebody is built: a few sliders of the body at once.
-pub const BUILDS: [(&str, [f32; 5]); 5] = [("Slim", [-0.7, -0.1, -0.1, -0.1, -0.2]), ("Average", [0.0; 5]), ("Strong", [0.15, 0.8, 0.4, 0.3, -0.15]), ("Sturdy", [0.45, 0.3, 0.15, 0.1, 0.2]), ("Heavy", [0.85, 0.0, 0.0, 0.15, 0.5])];
-pub const BUILT: [&str; 5] = ["build", "muscle", "shoulders", "chest", "belly"];
+pub const BUILDS: [(&str, [f32; 10]); 9] = [
+    ("Lean", [-0.35, 0.25, 0.1, 0.05, -0.3, -0.2, 0.25, 0.4, 1.0, 1.0]),
+    ("Athletic", [-0.1, 0.5, 0.3, 0.25, -0.3, -0.15, 0.55, 0.6, 0.9, 0.85]),
+    ("Strong", [0.1, 0.85, 0.5, 0.4, -0.3, -0.15, 0.85, 0.7, 0.8, 0.65]),
+    ("Broad", [0.3, 0.6, 0.6, 0.35, -0.1, 0.0, 1.0, 0.25, 0.5, 0.45]),
+    ("Curvy", [-0.05, 0.35, 0.1, 0.2, -0.3, 0.25, 0.3, 1.0, 1.0, 0.55]),
+    ("Slim", [-0.7, -0.1, -0.1, -0.1, -0.2, 0.0, 0.0, 0.0, 0.0, 0.0]),
+    ("Average", [0.0; 10]),
+    ("Sturdy", [0.45, 0.3, 0.15, 0.1, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0]),
+    ("Heavy", [0.85, 0.0, 0.0, 0.15, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0]),
+];
+pub const BUILT: [&str; 10] = ["build", "muscle", "shoulders", "chest", "belly", "hips", "frame", "waist", "legs", "trim"];
 
 fn tone(v: &Value) -> Option<Tone> {
     let v = v.as_array().filter(|v| v.len() == 3)?;

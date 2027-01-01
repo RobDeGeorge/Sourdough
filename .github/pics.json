@@ -1,0 +1,579 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "woman-today-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "woman-today-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "woman-today-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "woman-lean-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": -0.35,
+     "muscle": 0.25,
+     "shoulders": 0.1,
+     "chest": 0.05,
+     "belly": -0.3,
+     "hips": -0.2,
+     "frame": 0.25,
+     "waist": 0.4,
+     "legs": 1.0,
+     "trim": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "woman-lean-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": -0.35,
+     "muscle": 0.25,
+     "shoulders": 0.1,
+     "chest": 0.05,
+     "belly": -0.3,
+     "hips": -0.2,
+     "frame": 0.25,
+     "waist": 0.4,
+     "legs": 1.0,
+     "trim": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "woman-lean-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": -0.35,
+     "muscle": 0.25,
+     "shoulders": 0.1,
+     "chest": 0.05,
+     "belly": -0.3,
+     "hips": -0.2,
+     "frame": 0.25,
+     "waist": 0.4,
+     "legs": 1.0,
+     "trim": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "woman-athletic-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": -0.1,
+     "muscle": 0.5,
+     "shoulders": 0.3,
+     "chest": 0.25,
+     "belly": -0.3,
+     "hips": -0.15,
+     "frame": 0.55,
+     "waist": 0.6,
+     "legs": 0.9,
+     "trim": 0.85
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "woman-athletic-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": -0.1,
+     "muscle": 0.5,
+     "shoulders": 0.3,
+     "chest": 0.25,
+     "belly": -0.3,
+     "hips": -0.15,
+     "frame": 0.55,
+     "waist": 0.6,
+     "legs": 0.9,
+     "trim": 0.85
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "woman-athletic-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": -0.1,
+     "muscle": 0.5,
+     "shoulders": 0.3,
+     "chest": 0.25,
+     "belly": -0.3,
+     "hips": -0.15,
+     "frame": 0.55,
+     "waist": 0.6,
+     "legs": 0.9,
+     "trim": 0.85
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "woman-curvy-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": -0.05,
+     "muscle": 0.35,
+     "shoulders": 0.1,
+     "chest": 0.2,
+     "belly": -0.3,
+     "hips": 0.25,
+     "frame": 0.3,
+     "waist": 1.0,
+     "legs": 1.0,
+     "trim": 0.55
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "woman-curvy-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": -0.05,
+     "muscle": 0.35,
+     "shoulders": 0.1,
+     "chest": 0.2,
+     "belly": -0.3,
+     "hips": 0.25,
+     "frame": 0.3,
+     "waist": 1.0,
+     "legs": 1.0,
+     "trim": 0.55
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "woman-curvy-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": -0.05,
+     "muscle": 0.35,
+     "shoulders": 0.1,
+     "chest": 0.2,
+     "belly": -0.3,
+     "hips": 0.25,
+     "frame": 0.3,
+     "waist": 1.0,
+     "legs": 1.0,
+     "trim": 0.55
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker"
+ }
+}
