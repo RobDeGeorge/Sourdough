@@ -1,0 +1,109 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    5.6,
+    1.6,
+    1.4
+   ],
+   "to": [
+    5.6,
+    1.4
+   ],
+   "expect": "reach",
+   "ask": [
+    {
+     "type": "carry",
+     "what": [
+      "Portal_Gun"
+     ]
+    }
+   ],
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "the gun into the hands",
+   "to": [
+    5.6,
+    1.4
+   ],
+   "look": [
+    8.5,
+    1.4,
+    -1.5
+   ],
+   "expect": "reach",
+   "ask": [
+    {
+     "type": "in_hand",
+     "what": "Portal_Gun"
+    }
+   ],
+   "linger": 1.5,
+   "outside": [
+    3.0,
+    160,
+    18,
+    0.1
+   ]
+  },
+  {
+   "name": "on to her, hard round both ways, and off",
+   "to": [
+    7.4,
+    0.6
+   ],
+   "look": [
+    8.5,
+    1.4,
+    -1.5
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 0.5
+    },
+    {
+     "seconds": 0.3,
+     "aboard": true
+    },
+    {
+     "seconds": 3.0
+    },
+    {
+     "seconds": 2.0,
+     "ahead": 1,
+     "turn": 1
+    },
+    {
+     "seconds": 2.5,
+     "ahead": 1,
+     "turn": -1
+    },
+    {
+     "seconds": 2.5
+    },
+    {
+     "seconds": 0.3,
+     "board": true
+    },
+    {
+     "seconds": 3.0
+    }
+   ],
+   "outside": [
+    3.0,
+    160,
+    18,
+    0.1
+   ]
+  }
+ ]
+}

@@ -43,7 +43,7 @@ const MOMENT: f32 = 0.10;
 /// Until there is another on the stand.
 const ANEW: f32 = 4.0;
 const GLOW: f32 = 1500.0;
-const BALL: f32 = 0.036;
+pub(super) const BALL: f32 = 0.036;
 
 #[derive(Resource)]
 struct Coming(Handle<Gltf>);
@@ -267,6 +267,17 @@ fn stands(
     }
 }
 
+/// Where it is, as the eye sees it, `k` of the way drawn back, and how the hand lies round it: the fingers point to its -z, the thumb
+/// to its y. Held it lies in the open palm, the arm comes up from below right; drawn back the palm is behind it.
+pub(super) fn held(k: f32) -> Pose {
+    let lies = |fingers: Vec3, palm: Vec3| {
+        let thumb = fingers.cross(palm).normalize();
+        Quat::from_mat3(&Mat3::from_cols(thumb.cross(-fingers.normalize()), thumb, -fingers.normalize()))
+    };
+    let (rests, back) = (lies(Vec3::new(-0.05, 0.60, -0.80), Vec3::new(-0.60, 0.60, 0.20)), lies(Vec3::new(0.0, 0.97, -0.10), Vec3::new(0.0, -0.10, -0.97)));
+    Pose { at: HELD + BACK * k, turn: rests.slerp(back, k) }
+}
+
 /// How fast it leaves the hand after so long a pull.
 fn throws(pulled: f32) -> f32 {
     let k = (pulled / PULLS).clamp(0.0, 1.0);
@@ -300,7 +311,7 @@ fn wield(
         let pace = if motion.ground.is_some() { motion.vel.with_y(0.0).length() } else { 0.0 };
         glass.sway.step(&Heft { lags: 0.7, ..SWORD }, Vec2::new(intent.yaw, intent.pitch), pace, dt);
         let k = pulled * pulled * (3.0 - 2.0 * pulled);
-        let pose = glass.sway.put_on(Pose { at: HELD + BACK * k, turn: Quat::from_rotation_x(0.35 - 0.6 * k) });
+        let pose = glass.sway.put_on(held(k));
         let pose = carried.draw.put_on(pose);
         *at = Transform { translation: camera.transform_point(pose.at), rotation: camera.rotation * pose.turn, scale: Vec3::ONE };
         if !carried.draw.ready() || intent.second {

@@ -246,7 +246,7 @@ pub(super) fn follow_player(
     switches: Res<crate::switches::Switches>,
     player: Single<(&Player, &Motion, &MoveMode, &Moves)>,
     camera: Single<(&mut PlayerCamera, &mut Transform)>,
-    (mut jarrings, feel, stoop, sways): (MessageReader<Jar>, Option<Res<crate::feel::Feel>>, Option<ResMut<Stoop>>, Option<Res<Sways>>),
+    (mut jarrings, feel, stoop, sways, neck): (MessageReader<Jar>, Option<Res<crate::feel::Feel>>, Option<ResMut<Stoop>>, Option<Res<Sways>>, Option<ResMut<super::neck::Neck>>),
 ) {
     let (player, motion, mode, moves) = *player;
     let (mut camera, mut transform) = camera.into_inner();
@@ -295,6 +295,17 @@ pub(super) fn follow_player(
         s.goes(to, dt)
     });
     eye.y += camera.lag - camera.down.max(stoop) - (camera.dip.0.min(DIPS_MOST) - camera.stride.sin() * camera.bob) * sways;
+
+    // Looking aside from a seat the eye goes round the neck.
+    if let Some(mut neck) = neck {
+        let (head, chest) = super::neck::turns(feel.as_deref());
+        let to = if switches.on("head_limits") { neck.swings(intent.yaw, head + chest) } else { Vec3::ZERO };
+        if neck.swung != to {
+            let left = neck.swung + (to - neck.swung) * (1.0 - (-25.0 * dt).exp());
+            neck.swung = if left.distance(to) < 1e-4 { to } else { left };
+        }
+        eye += neck.swung;
+    }
 
     let tip = if moves.sliding() { SLIDE_TIPS } else { 0.0 };
     // Along a wall one leans away from it.

@@ -8,6 +8,8 @@
   scripts/talk say "words" --as NAME           an answer, on their screen; not needed while mirroring
   scripts/talk tune                            what can be changed live, and what is
   scripts/talk tune haze=1.5 sound.sea=0.6 --as NAME
+  scripts/talk tune moves.slide_drag=5 --as NAME   how one moves, in its own units: assets/recipes/moves.json.
+        It is then as if the owner had set it on the page Movement; moves.slide_drag=usual takes it back
   scripts/talk tune reset --as NAME            everything as built, moved things too
   scripts/talk switch                          the features that can be on or off, and what they are now
   scripts/talk switch ship_jets off --as NAME  for whoever plays now, until `back` or `tune reset`
@@ -17,7 +19,7 @@
         metres north, up, east from where it was built, degrees round, size
         (scripts/talk move Thing back)
 
-Numbers are times the usual: 1 is as built, 0 to 10.
+Numbers are times the usual: 1 is as built, 0 to 10. Only moves.… are as they are, in metres and seconds.
 """
 import fcntl, glob, json, os, re, sys, tempfile, time
 from datetime import datetime, timezone
@@ -38,6 +40,15 @@ SOUNDS = {
     "steps": "footsteps", "gull": "", "splash": "", "oar": "", "flare": "wood catching fire", "hiss": "", "catch": "picking up",
     "knock_heavy": "", "knock_light": "", "knock_stone": "",
 }
+
+
+HERE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+TOLD = "[sent by the Movement page]"  # as src/ui/desktop/movement.rs has it
+
+
+def moves():
+    with open(os.path.join(HERE, "assets/recipes/moves.json"), encoding="utf-8") as f:
+        return {k: v for k, v in json.load(f).items() if not k.startswith("_")}
 
 
 def stop(why):
@@ -200,12 +211,28 @@ def tune(args):
     if not args:
         print("numbers: " + ", ".join(f"{k} ({v})" for k, v in NUMBERS.items()))
         print("sounds: " + ", ".join(f"sound.{k}" + (f" ({v})" if v else "") for k, v in SOUNDS.items()))
+        print("movement: " + ", ".join(f"moves.{k} ({v:g})" for k, v in moves().items()))
         print("now: " + (json.dumps(now) if now else "everything as built"))
+        told_ = [o for o in lines() if o["who"] == "owner" and str(o.get("text", "")).startswith(TOLD)]
+        print("the owner's movement: " + (f"{told_[-1]['text'][len(TOLD) + 1:]} (since {told_[-1]['at_iso']})" if told_ else "never changed"))
         return
     if args == ["reset"]:
         return keep({})
     for a in args:
         name, _, value = a.partition("=")
+        if name.startswith("moves."):
+            known, name, group = moves(), name.removeprefix("moves."), now.setdefault("moves", {})
+            if name not in known:
+                stop(f"there is no moves.{name}: scripts/talk tune lists them")
+            group.pop(name, None)
+            if value != "usual":
+                try:
+                    v = float(value)
+                    assert abs(v) < 1e4
+                except (ValueError, AssertionError):
+                    stop(f"moves.{name} takes a number, or: usual")
+                group[name] = v
+            continue
         sound = name.removeprefix("sound.") if name.startswith("sound.") else None
         if not (sound in SOUNDS if sound else name in NUMBERS):
             stop(f"there is no {name}: scripts/talk tune lists them")

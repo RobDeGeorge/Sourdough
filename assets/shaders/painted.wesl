@@ -192,6 +192,7 @@ fn on_people(c: vec3<f32>) -> vec3<f32> {
 // What its paint calls metal is how strong the shine is.
 @if(SKIN) var<private> flesh_shines: f32;
 @if(SKIN) var<private> flesh_bare: f32;
+@if(SKIN) var<private> flesh_sky: f32 = 1.0;
 
 // Every lamp that stays put, with the shadows of whatever stays put round it.
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
@@ -378,6 +379,18 @@ fn pine(uv: vec2<f32>, uv_x: vec2<f32>, uv_y: vec2<f32>) -> vec2<f32> {
     return needles(at, own, foot);
 }
 
+// A hair as a band turned to the eye, and how much of it is hair. Thinner than a dot of the picture it would break into specks, others in
+// every picture: so it is drawn a dot wide, and as much fainter. `middle`: of the hair here; `way`: along it; `half_wide` in metres; `side`: -1 or 1.
+// Nobody's lashes are seen from far, and there a band so wide would be a bar before the eye: it is gone by then.
+fn at_least_a_dot(middle: vec3<f32>, way: vec3<f32>, half_wide: f32, side: f32) -> vec4<f32> {
+    let far = max(-(view.view_from_world * vec4<f32>(middle, 1.0)).z, 0.01);
+    let half_dot = far / (view.viewport.w * view.clip_from_view[1][1]);
+    let drawn = max(half_wide, half_dot);
+    let across = cross(way, view.world_position.xyz - middle);
+    let edge = middle + across * (inverseSqrt(max(dot(across, across), 1e-20)) * side * drawn);
+    return vec4<f32>(edge, half_wide / drawn * (1.0 - smoothstep(4.0, 8.0, far)));
+}
+
 @vertex
 fn vertex(raw: Vertex) -> VertexOutput {
     var v = decompress_vertex(raw, raw.instance_index);
@@ -449,6 +462,13 @@ fn vertex(raw: Vertex) -> VertexOutput {
             // A thorn's leaf right before the eye would fill the view: it draws in to its stalk.
             let foot = mesh_functions::mesh_position_local_to_world(model, vec4<f32>(leaf_foot(v.uv), 1.0)).xyz;
             out.world_position = vec4<f32>(mix(foot, out.world_position.xyz, smoothstep(0.35, 0.75, distance(foot, view.world_position.xyz))), 1.0);
+        }
+    }
+    @if(VERTEX_COLORS && VERTEX_TANGENTS) {
+        if surface.kind.x == 0.0 && surface.kind.w == 17.0 {
+            let lash = at_least_a_dot(out.world_position.xyz, (model * vec4<f32>(v.tangent.xyz, 0.0)).xyz, length(v.tangent.xyz) * 0.001, sign(v.tangent.w));
+            out.world_position = vec4<f32>(lash.xyz, 1.0);
+            out.color.a = lash.w;
         }
     }
     var level = 0.0;
@@ -1802,7 +1822,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         flesh_shines = pbr.material.metallic;
         pbr.material.metallic = 0.0;
         // Where its picture lets through there is hair over it (`skin` in skin.rs): no sun gets there, or the scalp shines gray between the locks.
-        flesh_bare = clamp(pbr.material.base_color.a, 0.0, 1.0);
+        var bare = pbr.material.base_color.a;
+        // The fourth number of a face's colours is how much of the sky gets there (src/world/hollows.rs), and is in that product by now.
+        @if(VERTEX_COLORS) {
+            flesh_sky = clamp(in.color.a, 0.05, 1.0);
+            bare /= flesh_sky;
+        }
+        flesh_bare = clamp(bare, 0.0, 1.0);
         // The inside of a head: through a nostril one sees as far as the back of it, and there is no light in there.
         if !is_front {
             flesh_bare = 0.0;
@@ -2074,8 +2100,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 open = vec3<f32>(select(0.9, 0.45 + 0.55 * in.color.r, ribbon));
             }
         } else if sort() != 9.0 {
-            // Baked by blender/lib/shade.py: how much sky a built thing sees here.
-            open = open * in.color.a;
+            // Baked by blender/lib/shade.py: how much sky a built thing sees here. Of a lash it says how much of the dot it covers.
+            if special() != 17.0 { open = open * in.color.a; }
         }
         if special() == 12.0 { // 10 and 11 are what bends its spine
             // The laboratory: the light its own glowing surfaces throw here, worked out by rays in blender/lab.py and kept
@@ -2657,7 +2683,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         kept *= left;
         // Nothing is baked into a body: how much rock is over it, it is told (`shut_in` in painted.rs).
         @if(SKINNED) { open *= 1.0 - surface.prints[3].x; }
-        @if(SKIN) { open = hollow(open); }
+        @if(SKIN) { open = hollow(open * flesh_sky); }
         pbr.diffuse_occlusion = open;
         // Indoors the sky is only what the windows show of it.
         var indoors = -1;
@@ -2896,7 +2922,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         // A thin bright outline where a surface turns away towards the sky.
         // Not on one's own clothes: looked down on they turn away nearly everywhere, and in the fold of an armpit altogether.
-        let graze = select(pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0), 0.0, sort() == 0.0 && (special() == 15.0 || (special() == 16.0 && surface.prints[3].y > 0.5)));
+        let graze = select(pow(1.0 - clamp(dot(pbr.N, pbr.V), 0.0, 1.0), 4.0), 0.0, sort() == 0.0 && (special() == 15.0 || special() == 17.0 || (special() == 16.0 && surface.prints[3].y > 0.5)));
         // Under one part in five hundred of the sky's light nobody sees it.
         var mirror = vec3<f32>(0.0);
         if graze > 0.02 || wet_shine > 0.0 || film > 0.0 || puddle > 0.0 {
