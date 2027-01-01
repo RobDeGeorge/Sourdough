@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Two games on this computer, neither drawing anything: one hosts, the other joins it, each asks who is there, the guest leaves.
+# Two games on this computer, neither drawing anything: one hosts, the other joins it, each asks who is there, then the host shuts the door.
 # Not one of the walks a check does by itself: it needs both at once, and port 8811 free.
 #   scripts/mt spare tests/routes/company/walk.sh        after cargo build --features autotest
 set -u
