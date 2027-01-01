@@ -28,6 +28,7 @@ mod figure;
 mod flesh;
 mod folk;
 mod kit;
+mod layers;
 mod maker;
 mod person;
 mod place;
