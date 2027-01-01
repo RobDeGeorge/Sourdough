@@ -6,6 +6,7 @@
 mod bag;
 mod build;
 mod chart;
+mod cloths;
 mod console;
 mod dev;
 mod faint;
