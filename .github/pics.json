@@ -1,0 +1,154 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "mara-first",
+   "beside": "mara",
+   "pos": [
+    0.18,
+    1.6,
+    -1.3800000000000001
+   ],
+   "target": [
+    0.18,
+    1.61,
+    0
+   ],
+   "hour": 12.5
+  },
+  {
+   "name": "mara-near",
+   "beside": "mara",
+   "pos": [
+    0.1,
+    1.6,
+    -0.58
+   ],
+   "target": [
+    0.1,
+    1.61,
+    0
+   ],
+   "hour": 12.5
+  },
+  {
+   "name": "mara-near2",
+   "beside": "mara",
+   "pos": [
+    0.1,
+    1.6,
+    -0.58
+   ],
+   "target": [
+    0.1,
+    1.61,
+    0
+   ],
+   "hour": 12.5
+  },
+  {
+   "name": "camp-first",
+   "pos": [
+    126.0,
+    8.35,
+    218.0
+   ],
+   "target": [
+    125.9,
+    8.3,
+    215.8
+   ],
+   "hour": 23.0,
+   "on_foot": true,
+   "outside": [
+    0.5,
+    30,
+    2
+   ]
+  },
+  {
+   "name": "camp-day",
+   "pos": [
+    126.0,
+    8.35,
+    218.0
+   ],
+   "target": [
+    125.9,
+    8.3,
+    215.8
+   ],
+   "hour": 12.5,
+   "on_foot": true,
+   "outside": [
+    0.5,
+    30,
+    2
+   ]
+  },
+  {
+   "name": "noon-a",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 12.5,
+   "on_foot": true,
+   "outside": [
+    0.5,
+    20,
+    2
+   ]
+  },
+  {
+   "name": "noon-b",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 12.5,
+   "on_foot": true,
+   "outside": [
+    0.5,
+    20,
+    2
+   ]
+  },
+  {
+   "name": "noon-c",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 12.5,
+   "on_foot": true,
+   "outside": [
+    0.5,
+    20,
+    2
+   ]
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "real_skins"
+ }
+}
