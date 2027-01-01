@@ -824,6 +824,79 @@ mod tests {
         (app, object)
     }
 
+    /// A minute in the house, with the cove's own scene: whatever is loose there lies still. Mara's book turned on her nightstand for ever
+    /// (1 January), and what never sleeps costs the physics in every step.
+    #[test]
+    fn a_minute_after_the_start_everything_in_the_house_lies_still() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/areas/twinmoon_cove/");
+        let raw = std::fs::read(format!("{folder}scene.glb")).unwrap();
+        let long = u32::from_le_bytes(raw[12..16].try_into().unwrap()) as usize;
+        let scene: serde_json::Value = serde_json::from_slice(&raw[20..20 + long]).unwrap();
+        let layout: crate::area::Layout = serde_json::from_str(&std::fs::read_to_string(format!("{folder}layout.json")).unwrap()).unwrap();
+        let bytes = &raw[28 + long..];
+        let number = |v: &serde_json::Value| v.as_u64().unwrap_or(0) as usize;
+        // Where an accessor's numbers begin, how far apart they are, and how many.
+        let numbers = |of: &serde_json::Value, size: usize| {
+            let a = &scene["accessors"][number(of)];
+            let view = &scene["bufferViews"][number(&a["bufferView"])];
+            (number(&view["byteOffset"]) + number(&a["byteOffset"]), number(&view["byteStride"]).max(size), number(&a["count"]), number(&a["componentType"]))
+        };
+        let mesh_of = |part: &serde_json::Value| {
+            let (from, step, many, _) = numbers(&part["attributes"]["POSITION"], 12);
+            let points: Vec<[f32; 3]> = (0..many).map(|i| [0, 4, 8].map(|k| f32::from_le_bytes(bytes[from + i * step + k..][..4].try_into().unwrap()))).collect();
+            let wide = if numbers(&part["indices"], 0).3 == 5125 { 4 } else { 2 };
+            let (from, step, many, _) = numbers(&part["indices"], wide);
+            let faces = (0..many).map(|i| bytes[from + i * step..][..wide].iter().rev().fold(0, |n, b| n << 8 | *b as u32)).collect();
+            Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points).with_inserted_indices(bevy::mesh::Indices::U32(faces))
+        };
+        let of = |v: &serde_json::Value, k: usize, or: f32| v[k].as_f64().map_or(or, |x| x as f32);
+
+        let (mut still, mut things) = (vec![], vec![]);
+        for node in scene["nodes"].as_array().unwrap() {
+            let Some(parts) = node.get("mesh").and_then(|m| scene["meshes"][number(m)]["primitives"].as_array()) else { continue };
+            let name = node["name"].as_str().unwrap_or_default();
+            let (p, r, s) = (&node["translation"], &node["rotation"], &node["scale"]);
+            let at = Transform {
+                translation: Vec3::from_array([0, 1, 2].map(|k| of(p, k, 0.0))),
+                rotation: Quat::from_array([0, 1, 2, 3].map(|k| of(r, k, if k == 3 { 1.0 } else { 0.0 }))),
+                scale: Vec3::from_array([0, 1, 2].map(|k| of(s, k, 1.0))),
+            };
+            let solid = layout.solids.get(name).copied();
+            let shells = || parts.iter().map(&mesh_of).filter_map(move |m| Some((super::super::collision::collider(solid, &m)?, Aabb3::of(&m))));
+            match solid {
+                Some(crate::area::SolidDef::Loose { density }) if name.starts_with("House_") => things.push((name.to_string(), at, density, shells().collect::<Vec<_>>())),
+                Some(crate::area::SolidDef::Loose { .. }) => {}
+                _ => still.extend(shells().map(|(shape, _)| (shape, at))),
+            }
+        }
+        assert!(still.len() > 200 && things.len() > 10, "{} and {}", still.len(), things.len());
+
+        let mut app = world(still);
+        app.init_resource::<Hands>();
+        // The part of `float` that calms what has nearly stopped: there is no sea here.
+        app.add_systems(FixedUpdate, (lay_to_rest, |time: Res<Time>, mut all: Query<(&mut LinearVelocity, &mut AngularVelocity), (With<Loose>, Without<Sleeping>)>| {
+            for (mut goes, mut turns) in all.iter_mut().filter(|(goes, _)| ground_holds(goes.0, time.delta_secs())) {
+                goes.0 *= 0.3;
+                turns.0 *= 0.3;
+            }
+        }).chain());
+        for (name, at, density, shells) in things {
+            let object = app.world_mut().spawn((Name::new(name), at, Visibility::default())).id();
+            let shells = shells.into_iter().map(|(shape, around)| (app.world_mut().spawn((Transform::default(), ChildOf(object))).id(), shape, around)).collect();
+            let_go(&mut app.world_mut().commands(), object, at, shells, density);
+            app.world_mut().flush();
+        }
+        for _ in 0..(60.0 / crate::player::motion::tests::TICK.as_secs_f32()) as usize {
+            app.update();
+        }
+        let mut all = app.world_mut().query::<(&Name, &Loose, &Transform, Has<Sleeping>)>();
+        let restless: Vec<_> = all.iter(app.world()).filter(|t| !t.3).map(|(name, _, at, _)| format!("{name} at {}", at.translation)).collect();
+        assert!(restless.is_empty(), "still awake: {restless:?}");
+        // On the nightstand, and not half a hand's breadth in it, as it was.
+        let (_, loose, at, _) = all.iter(app.world()).find(|t| t.0.as_str() == "House_book_mara").unwrap();
+        assert!((at.translation.y - loose.home.translation.y).abs() < 0.015, "the book lies at {}", at.translation);
+    }
+
     /// Six crates in a row that touch. One goes, and later another in the very frame in which the first is put to sleep.
     fn one_goes_as_another_is_laid_to_rest(accounted: bool) {
         let mut app = world([]);

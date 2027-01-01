@@ -4,6 +4,7 @@
 
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
+use bevy::ecs::entity::EntityHashSet;
 use bevy::image::{ImageSampler, ImageSamplerDescriptor};
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
@@ -14,12 +15,13 @@ use std::time::Duration;
 use super::origin::Shifted;
 use super::brook::Body;
 use super::water::Sea;
-use super::tiles::{Heights, SMALLEST};
+use super::tiles::{Heights, SMALLEST, Sheet};
 use super::{Drips, Splash, Spray, Stir, pseudo_rand};
 use crate::area::CurrentArea;
 use crate::player::motion::Motion;
 use crate::player::{MoveMode, Player};
 use crate::state::AppState;
+use crate::switches::Switches;
 
 /// Points along each side, and how far apart they are in metres.
 const N: usize = 160;
@@ -56,22 +58,30 @@ struct Ring {
 struct Feeler {
     probe: Collider,
     things: SpatialQueryFilter,
+    /// Ground in tiles. A ray finds it in a fifth of a microsecond; asked with the ball it goes over every triangle there is and takes
+    /// some hundred.
+    grounds: EntityHashSet,
 }
 
 impl Feeler {
-    fn new(grounds: &Query<Entity, With<Heights>>) -> Self {
+    fn new(grounds: EntityHashSet) -> Self {
         let loose = crate::player::motion::LOOSE | crate::player::motion::MOVABLE | super::boat::BOAT;
-        Self { probe: Collider::sphere(CELL * 0.55), things: SpatialQueryFilter::from_mask(!loose).with_excluded_entities(grounds) }
+        Self { probe: Collider::sphere(CELL * 0.55), things: SpatialQueryFilter::from_mask(!loose).with_excluded_entities(grounds.iter().copied()), grounds }
     }
 
-    fn solid(&self, at: Vec3, space: &SpatialQuery, grounds: &Query<Entity, With<Heights>>) -> bool {
+    fn solid(&self, at: Vec3, space: &SpatialQuery) -> bool {
         const HIGH: f32 = 500.0;
         let ground = || {
             let reach = HIGH + CELL * 0.55;
-            space.cast_ray_predicate(at + Vec3::Y * HIGH, Dir3::NEG_Y, reach, true, &default(), &|e| grounds.contains(e)).is_some()
+            space.cast_ray_predicate(at + Vec3::Y * HIGH, Dir3::NEG_Y, reach, true, &default(), &|e| self.grounds.contains(&e)).is_some()
         };
-        !grounds.is_empty() && ground() || !space.shape_intersections(&self.probe, at, Quat::IDENTITY, &self.things).is_empty()
+        !self.grounds.is_empty() && ground() || !space.shape_intersections(&self.probe, at, Quat::IDENTITY, &self.things).is_empty()
     }
+}
+
+/// Ground in tiles, for the `Feeler`. Switch `rings_know_ground`: without it none is known, as it was by mistake.
+fn known(sheets: &Query<Entity, With<Sheet>>, switches: Option<Res<Switches>>) -> EntityHashSet {
+    if switches.is_none_or(|switches| switches.on("rings_know_ground")) { sheets.iter().collect() } else { default() }
 }
 
 /// The simulated square.
@@ -429,7 +439,20 @@ fn choose(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
 
 /// Keep the square around the player, moving it by whole cells so waves stay
 /// put. Newly covered water is still, and is checked for things standing in it.
-fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, space: SpatialQuery, grounds: Query<Entity, With<Heights>>, mut nearest: Local<Vec<u32>>) {
+fn follow(
+    pool: Option<ResMut<Pool>>,
+    player: Query<&Transform, With<Player>>,
+    space: SpatialQuery,
+    (sheets, switches): (Query<Entity, With<Sheet>>, Option<Res<Switches>>),
+    mut nearest: Local<Vec<u32>>,
+) {
+    #[cfg(feature = "measure")]
+    {
+        crate::trial::rings(5, 1.0);
+        if crate::trial::no_rings() {
+            return;
+        }
+    }
     let _watch = super::survey::watch("water: follow");
     let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
     let high = (player.translation.y - pool.level).abs() > TOO_HIGH;
@@ -448,14 +471,23 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
     if nearest.is_empty() {
         *nearest = from_the_middle();
     }
-    let feeler = Feeler::new(&grounds);
+    let feeler = Feeler::new(known(&sheets, switches));
     let level = pool.level;
+    #[cfg(feature = "measure")]
+    let before = pool.unseen;
     let begun = Instant::now();
     pool.look(&nearest, || begun.elapsed() > LONG_ENOUGH, |cell| {
         let at = cell.as_vec2() * CELL;
         // The player is not something the water has to go round.
-        at.distance(player.translation.xz()) > 0.7 && feeler.solid(Vec3::new(at.x, level, at.y), &space, &grounds)
+        at.distance(player.translation.xz()) > 0.7 && feeler.solid(Vec3::new(at.x, level, at.y), &space)
     });
+    #[cfg(feature = "measure")]
+    {
+        crate::trial::rings(2, begun.elapsed().as_secs_f64() * 1e6);
+        crate::trial::rings(3, (before - pool.unseen) as f64);
+        // Here: how many are still to be looked at.
+        crate::trial::rings(4, pool.unseen as f64);
+    }
 }
 
 /// Every cell of the square, the middle ones first.
@@ -473,7 +505,7 @@ fn look_again(
     sea: Sea,
     player: Query<&Transform, With<Player>>,
     space: SpatialQuery,
-    grounds: Query<Entity, With<Heights>>,
+    (sheets, switches): (Query<Entity, With<Sheet>>, Option<Res<Switches>>),
     late: Query<&Transform, (Added<Heights>, Without<Player>)>,
 ) {
     let _watch = super::survey::watch("water: look again");
@@ -496,13 +528,13 @@ fn look_again(
         }
         pool.looked_at = level;
     }
-    let feeler = Feeler::new(&grounds);
+    let feeler = Feeler::new(known(&sheets, switches));
     let begun = Instant::now();
     for _ in 0..2 * N {
         let i = pool.again;
         let at = (pool.corner + IVec2::new((i % N) as i32, (i / N) as i32)).as_vec2() * CELL;
         let at = Vec3::new(at.x, level, at.y);
-        let solid = at.xz().distance(player.translation.xz()) > 0.7 && feeler.solid(at, &space, &grounds);
+        let solid = at.xz().distance(player.translation.xz()) > 0.7 && feeler.solid(at, &space);
         if solid != pool.solid[i] {
             (pool.solid[i], pool.height[i], pool.speed[i]) = (solid, 0.0, 0.0);
         }
@@ -768,6 +800,32 @@ fn publish(pool: Option<ResMut<Pool>>, mut images: ResMut<Assets<Image>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// Ground laid as the game lays it: the ray has to find it, also where it stands metres over the water, and the ball must not be
+    /// asked about it. The mark was once on the piece and not on its solid sheet, and each cell cost a hundred times what it should.
+    #[test]
+    fn the_ground_is_known_as_it_is_laid() {
+        // Under the world's own floor. From 3 m under the water to 3 m over it, along x.
+        let level = -40.0;
+        let slope: Vec<Vec<f32>> = (0..=32).map(|x| vec![(x as f32 - 16.0) * 6.0 / 32.0; 33]).collect();
+        let mut app = crate::player::motion::tests::world([(Collider::cuboid(0.4, 4.0, 0.4), Transform::from_xyz(-10.0, level, 5.0))]);
+        app.world_mut().spawn(super::super::tiles::laid(Vec3::Y * level, Collider::heightfield(slope, Vec3::new(32.0, 1.0, 32.0))));
+        for _ in 0..3 {
+            app.update();
+        }
+        let says = app
+            .world_mut()
+            .run_system_once(move |space: SpatialQuery, sheets: Query<Entity, With<Sheet>>| {
+                let feeler = Feeler::new(known(&sheets, None));
+                let ground = space.cast_ray(Vec3::new(8.0, level + 20.0, 0.0), Dir3::NEG_Y, 40.0, true, &default()).expect("no ground there").entity;
+                assert!(feeler.grounds.contains(&ground) && !feeler.things.test(ground, CollisionLayers::default()), "what the ray meets is not known as ground");
+                // Deep water, just off the shore, the shore, a hill, and the post out in the water.
+                [(-10.0, 0.0), (-1.0, 0.0), (0.5, 0.0), (12.0, 0.0), (-10.0, 5.0)].map(|(x, z)| feeler.solid(Vec3::new(x, level, z), &space))
+            })
+            .unwrap();
+        assert_eq!(says, [false, false, true, true, true]);
+    }
 
     pub(super) fn still() -> Pool {
         Pool {
