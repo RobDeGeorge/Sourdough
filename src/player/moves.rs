@@ -337,7 +337,7 @@ const ENDS: f32 = 0.9;
 /// To the side with a jump off it, in metres a second.
 const ASIDE: f32 = 3.5;
 /// So long after the hands got hold of it Space does nothing, in seconds.
-const SETTLES: f32 = 0.25;
+const GETS_HOLD: f32 = 0.25;
 /// Round a rope, radians a second.
 const ROUND: f32 = 1.6;
 /// No wall is caught higher than this above the first one of the same leap, or one climbs without end between two.
@@ -790,7 +790,7 @@ impl Moves {
     fn glide(&mut self, m: &mut Motion, solids: &Both, mut ask: Ask, (fast, long): (f32, f32), r: &MovesRecipe, dt: Duration) -> bool {
         let secs = dt.as_secs_f32();
         // The second Space of whoever jumped at it with two is no wish to leave.
-        ask.jump &= long > SETTLES;
+        ask.jump &= long > GETS_HOLD;
         let lets_go = |moves: &mut Self| (moves.doing, moves.off_it) = (Doing::Nothing, 0.0);
         let hands = m.feet() + Vec3::Y * r.hands;
         let Some(on) = ask.cable.filter(|on| on.at(on.nearest(hands)).distance(hands) < ELSEWHERE) else {
