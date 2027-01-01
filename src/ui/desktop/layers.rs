@@ -38,6 +38,7 @@ const FADES: f32 = 0.05;
 /// So far cloth lies under cloth at the least, and between here and there behind a hem it sinks to that.
 const LIES: f32 = 0.005;
 const SINKS: [f32; 2] = [0.002, 0.018];
+const WAIST: [f32; 2] = [0.001, 0.008];
 const BOX: f32 = 0.03;
 /// What is covered is left out from so far behind the hem on, measured along the cloth.
 const GONE: f32 = 0.045;
@@ -182,19 +183,15 @@ pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<f32>> {
             let (seen, beside) = from_cover(layer, &one, &covered);
             let deep = deeper.entry(inner).or_insert_with(|| vec![0.0; one.len()]);
             let (mut index, mut weight) = (layer.index.clone(), layer.weight.clone());
-            // Trousers were made wider than the hem that hangs over them, and stood out through it even on whoever only stands. They
-            // lie back under all of it, and below it less and less, so that there is no step at the hem.
-            let waist = inner.starts_with("Bottom") && outer == TOPS;
-            let mut below = vec![0.0; one.len()];
+            // Trousers were made wider than the hem that hangs over them, and stood out through it even on whoever only stands: they
+            // give way further, and nearer to the hem.
+            let (sinks, most_deep) = if inner.starts_with("Bottom") && outer == TOPS { (WAIST, 0.020) } else { (SINKS, 0.012) };
             for i in 0..one.len() {
                 // Whose pull it takes, and how much of it.
                 let (from, t) = if covered[i] { (one[i], 1.0) } else { (beside[i], 1.0 - smooth(0.0, FADES, seen[i])) };
                 let Some((hit, gap)) = hits.get(from).copied().flatten().filter(|_| t > 0.0) else { continue };
-                let sinks = (LIES - gap).clamp(0.0, if waist { 0.020 } else { 0.012 });
-                if waist {
-                    below[one[i]] = sinks * t;
-                } else if covered[i] {
-                    deep[i] = deep[i].max(sinks * smooth(SINKS[0], SINKS[1], hidden[i]));
+                if covered[i] {
+                    deep[i] = deep[i].max((LIES - gap).clamp(0.0, most_deep) * smooth(sinks[0], sinks[1], hidden[i]));
                 }
                 let mut pull = over.pull(hit).map(|w| w * t);
                 for k in 0..4 {
@@ -207,33 +204,11 @@ pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<f32>> {
                     (index[i][k], weight[i][k]) = (most[k].0 as u16, most[k].1 / sum.max(1e-6));
                 }
             }
-            if waist {
-                evened(layer, &one, &covered, &mut below);
-                deep.iter_mut().zip(&one).for_each(|(deep, i)| *deep = deep.max(below[*i]));
-            }
             (index, weight)
         };
         (all[at].index, all[at].weight) = (index, weight);
     }
     deeper
-}
-
-/// Shares out among neighbours how deep each lies, so that what one sees has no dents. What is covered only gets deeper by it.
-fn evened(layer: &Layer, one: &[usize], covered: &[bool], deep: &mut [f32]) {
-    for _ in 0..6 {
-        let mut sum = vec![(0.0, 0.0); one.len()];
-        for t in &layer.tris {
-            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                let (a, b) = (one[a as usize], one[b as usize]);
-                sum[a] = (sum[a].0 + deep[b], sum[a].1 + 1.0);
-                sum[b] = (sum[b].0 + deep[a], sum[b].1 + 1.0);
-            }
-        }
-        for (i, (all, n)) in sum.into_iter().enumerate().filter(|(_, s)| s.1 > 0.0) {
-            let even = (deep[i] + all / n) * 0.5;
-            deep[i] = if covered[i] { deep[i].max(even) } else { even };
-        }
-    }
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -300,13 +275,12 @@ mod tests {
     }
 
     #[test]
-    fn what_stood_out_through_a_hem_lies_back_without_a_step() {
+    fn trousers_that_stood_out_through_a_hem_lie_under_it() {
         // Trousers 8 mm outside of the jersey that ends at 0.
         let mut all = [strip("Bottom_Work_Under", -20, 30, 0.0, |_| 2), strip("Top_Gansey", 0, 30, -0.008, |_| 2)];
         let deeper = follow(&mut all);
         let deep = |x: i32| deeper["Bottom_Work_Under"][((x + 20) * 5 + 2) as usize];
-        assert!((1..30).all(|x| deep(x) > 0.0125), "{:?}", (0..8).map(deep).collect::<Vec<_>>());
-        assert!((-20..29).all(|x| (deep(x + 1) - deep(x)).abs() < 0.0045), "{:?}", (-8..3).map(deep).collect::<Vec<_>>());
-        assert!((-20..-8).all(|x| deep(x) < 0.0005));
+        assert!((2..30).all(|x| (deep(x) - 0.013).abs() < 1e-4), "{:?}", (0..8).map(deep).collect::<Vec<_>>());
+        assert!((-20..-1).all(|x| deep(x) == 0.0), "what one sees is as it was");
     }
 }
