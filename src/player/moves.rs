@@ -266,11 +266,14 @@ pub struct Moves {
     off_wall: f32,
     /// Space was pressed while going up on something: off the top with a jump.
     springs: bool,
+    /// Whether the feet were on the ground a tick ago, and which way up it was there, under the middle of the body.
+    stood: bool,
+    lies: Vec3,
 }
 
 impl Default for Moves {
     fn default() -> Self {
-        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false }
+        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false, stood: false, lies: Vec3::Y }
     }
 }
 
@@ -343,7 +346,7 @@ pub struct Ask {
     pub flow: Flow,
 }
 
-/// What keeps one going from move to move, each with its switch: `keeps_speed`, `steers_air`, `slides_leap`, `quick_hands`, `slopes_pay`, `walls_hold`.
+/// What keeps one going from move to move, each with its switch: `keeps_speed`, `steers_air`, `slides_leap`, `quick_hands`, `slopes_pay`, `walls_hold`, `falls_softly`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Flow {
     /// What a slide, a wall or a slope has given is not gone on landing.
@@ -358,6 +361,8 @@ pub struct Flow {
     pub slopes: bool,
     /// Once on a wall, going on is enough; Shift need not be held.
     pub walls: bool,
+    /// Over an edge one falls, and is not thrown down for rolling over its rim.
+    pub rims: bool,
 }
 
 /// The solid world for a body that stands, and for one that is low.
@@ -484,6 +489,18 @@ impl Moves {
             true => self.wants,
             false => (self.wants - secs).max(0.0),
         };
+        if ask.flow.rims {
+            if m.ground.is_some() {
+                let from = m.feet() + Vec3::Y * 0.3;
+                if let Some(hit) = solids.low.query.spatial_query.cast_ray(from.real(), Dir3::NEG_Y, 0.6, true, solids.low.filter).filter(|h| h.distance > 0.0 && h.normal.f32().y > 0.3) {
+                    self.lies = hit.normal.f32();
+                }
+            } else if self.stood && m.vel.y < 0.0 {
+                let slope = -(self.lies.x * m.vel.x + self.lies.z * m.vel.z) / self.lies.y;
+                m.vel.y = m.vel.y.max(slope.min(0.0));
+            }
+            self.stood = m.ground.is_some();
+        }
         let (now, had) = (m.vel.with_y(0.0), self.had.clamp_length_max((self.had.length() - FORGETS * secs).max(0.0)));
         self.had = if now.length() >= had.length() { now } else { had };
         self.bent &= m.low;
@@ -1034,7 +1051,7 @@ mod tests {
         flows(app, feet, seconds, how, FLOWS, keys)
     }
 
-    const FLOWS: Flow = Flow { keeps: true, turns: true, leaps: true, hands: true, slopes: true, walls: true };
+    const FLOWS: Flow = Flow { keeps: true, turns: true, leaps: true, hands: true, slopes: true, walls: true, rims: true };
 
     /// The same, with these switches.
     fn flows(app: &mut App, feet: Vec3, seconds: f32, how: (bool, bool, bool), flow: Flow, keys: impl Fn(&Motion, &Moves, usize) -> (Vec3, bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
@@ -1746,7 +1763,7 @@ mod tests {
         };
         let up = |path: &[(Motion, Moves)]| path.iter().map(|(m, _)| m.vel.y).fold(f32::MIN, f32::max);
         let (now, before) = (go(FLOWS), go(Flow::default()));
-        assert!(up(&now) > 4.5, "it does not go up: {:?}", now.iter().skip(at(0.3)).map(|(m, s)| (m.pos.x, m.feet().y, m.vel.y, m.ground.is_some(), s.sliding())).collect::<Vec<_>>());
+        assert!(up(&now) > 4.5, "it does not go up: {}", up(&now));
         assert!(up(&before) < 1.0, "with the switch off it is as it was");
         let leapt = now.iter().find(|(m, _)| m.vel.y > 4.5).unwrap().0;
         assert!(!leapt.low && level(&leapt) > RUN, "{leapt:?}");
@@ -1813,5 +1830,27 @@ mod tests {
         assert!(now.0 > before.0 + at(0.2) && before.0 > 0, "{} ticks, before {}", now.0, before.0);
         // And down from it one walks, for nobody asked for more.
         assert!(level(&now.1) < 4.7, "{:?}", now.1);
+    }
+
+    /// The body is round below and rolls over the rim. That is no slope, and nobody is thrown down by it.
+    #[test]
+    fn over_an_edge_one_falls_and_is_not_thrown_down() {
+        let leaves = |flow: Flow, slides: bool| {
+            let deck = block(Vec3::new(12.0, 3.0, 6.0), Vec3::new(-10.0, 1.5, 0.0));
+            let path = flows(&mut world([deck]), Vec3::new(-9.0, 3.05, 0.0), 1.4, (true, true, true), flow, move |_, _, i| (Vec3::X, false, slides && i == 0));
+            let i = path.iter().position(|(m, _)| m.ground.is_none()).unwrap();
+            (path[i + 2].0.vel.y, path.iter().skip(i).find(|(m, _)| m.ground.is_some()).unwrap().0.pos.x)
+        };
+        for slides in [false, true] {
+            let (now, before) = (leaves(FLOWS, slides), leaves(Flow { rims: false, ..FLOWS }, slides));
+            assert!(now.0 > -1.0 && now.1 >= before.1, "{now:?}, before {before:?}, slides: {slides}");
+        }
+        assert!(leaves(Flow { rims: false, ..FLOWS }, true).0 < -4.0, "with the switch off it is as it was");
+        // Off the end of a ramp one goes on the way it went.
+        let turn = Quat::from_rotation_z(-20f32.to_radians());
+        let slope = (Collider::cuboid(12.0, 1.0, 6.0), Transform::from_translation(turn * Vec3::new(0.0, -0.5, 0.0) + Vec3::Y * 6.0).with_rotation(turn));
+        let path = flows(&mut world([slope]), turn * Vec3::X * -3.0 + Vec3::Y * 6.05, 1.5, (true, true, true), FLOWS, |_, _, i| (Vec3::X, false, i == 0));
+        let i = path.iter().position(|(m, _)| m.ground.is_none() && m.pos.x > 5.0).unwrap();
+        assert!((-6.0..-2.5).contains(&path[i + 1].0.vel.y), "{:?}", path[i + 1].0);
     }
 }
