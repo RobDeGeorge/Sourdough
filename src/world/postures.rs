@@ -210,6 +210,29 @@ pub fn climbs(frame: Transform, ladder: &Ladder, eye: Vec3, high: f32, stood: f3
     plan
 }
 
+/// On a rope: hand over hand, and the feet on either side of it, one a little above the other. `frame` stands at its lower end with
+/// +x from the body to the rope.
+pub fn on_rope(frame: Transform, rope: &Ladder, eye: Vec3, high: f32) -> Plan {
+    let turn = frame.rotation * Quat::from_rotation_y(-PI * 0.5);
+    let own = frame.compute_affine().inverse().transform_point3(eye);
+    let mut plan = Plan::new(turn);
+    plan.back = 0.04;
+    plan.lean = [0.10, 0.06, 0.06];
+    for limb in 0..2 {
+        let s = side(limb);
+        // The left hand goes with the right foot, as on a ladder.
+        let foot = rope.at(rope.hold(own.y - 1.12, limb));
+        plan.ankles[limb] = frame.transform_point(foot + Vec3::new(-0.05, high * 0.5, s * 0.07));
+        plan.soles[limb] = turn * Quat::from_rotation_x(-0.35);
+        plan.knees[limb] = turn * Vec3::new(s * 0.55, 0.35, -1.0);
+        let hand = rope.at(rope.hold(own.y + 0.18, 1 - limb));
+        plan.hands[limb] = Some(frame.transform_point(hand + Vec3::new(-0.07, -0.02, s * 0.04)));
+        plan.handles[limb] = Some((frame.transform_point(hand), frame.rotation * Vec3::Y));
+        plan.elbows[limb] = turn * Vec3::new(s * 0.6, -1.0, 0.1);
+    }
+    plan
+}
+
 /// How long the leg is that the strokes were drawn for, hip to ankle.
 const LEG: f32 = 0.79;
 
@@ -677,6 +700,26 @@ mod tests {
             for (a, b) in high.into_iter().zip(low) {
                 assert!(a.distance(b) < 0.002 && b.x > 0.05, "{i}: above {a:.2}, below {b:.2}");
             }
+        }
+    }
+
+    #[test]
+    fn hands_and_feet_stay_on_the_rope() {
+        let (rest, eyes) = made();
+        let rope = Ladder { foot: Vec3::ZERO, knee: Vec3::Y * 3.0, top: Vec3::Y * 6.0, rung: 0.18 };
+        let mut last: Option<Pose> = None;
+        for i in 0..300 {
+            let eye = Vec3::new(-0.30, 1.8 + 0.01 * i as f32, 0.0);
+            let pose = lay(&on_rope(Transform::IDENTITY, &rope, eye, 0.09), eye, (-PI * 0.5, 0.0), &rest, eyes);
+            whole(&pose, &rest);
+            for limb in 0..2 {
+                let (hand, foot) = (pose.at[ARMS[limb][4]], pose.at[LEGS[limb][4]]);
+                assert!(hand.xz().length() < 0.16 && foot.xz().length() < 0.16, "{i}: hand {hand}, foot {foot}");
+            }
+            if let Some(was) = last {
+                assert!((0..27).all(|b| was.at[b].distance(pose.at[b]) < 0.08), "a limb jumps at {i}");
+            }
+            last = Some(pose);
         }
     }
 
