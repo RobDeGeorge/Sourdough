@@ -114,6 +114,11 @@ pub struct Door {
 }
 
 impl Door {
+    #[cfg(test)]
+    pub fn to(server: &str) -> Self {
+        Self { server: server.into() }
+    }
+
     pub fn json(&self, how: &str, path: &str, body: Option<Value>, seconds: u64) -> Result<Value, String> {
         let (code, body) = self.ask(how, path, body.map(|b| b.to_string()), seconds)?;
         let said: Value = serde_json::from_slice(&body).unwrap_or_default();
