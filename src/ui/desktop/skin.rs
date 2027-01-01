@@ -640,16 +640,17 @@ fn pale_stubble(out: &mut [u8], size: UVec2, mask: &[[u8; 4]], small: UVec2, muc
         seed ^= seed << 5;
         seed as f32 / u32::MAX as f32
     };
-    for _ in 0..(size.x * size.y / 22) {
+    for _ in 0..(size.x * size.y / 14) {
         let (root, dice, turn, long, strong) = (Vec2::new(any() * w, any() * h), any(), any() - 0.5, any(), any());
         let (x, y) = ((root.x / w * small.x as f32) as usize, (root.y / h * small.y as f32) as usize);
         let here = mask[y.min(small.y as usize - 1) * small.x as usize + x.min(small.x as usize - 1)][2] as f32 / 255.0;
-        if dice > here * here * much.min(1.0) {
+        if dice > smooth(0.30, 0.95, here) * much.min(1.0) {
             continue;
         }
         // A millimetre or two.
         let way = Vec2::from_angle(turn * 1.1).rotate(Vec2::Y) * w * 0.0018 * (0.7 + 0.9 * long);
-        one_hair(out, size, root, way, 0.25 + 0.40 * strong, hair);
+        // Most are hardly lighter than the skin, or they lie on it like salt.
+        one_hair(out, size, root, way, 0.10 + 0.30 * strong * strong, hair);
     }
 }
 

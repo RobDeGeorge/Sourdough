@@ -390,7 +390,8 @@ pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     }
     // There is no room under a hat: hair is seen as it is painted on the skin, and a ponytail hangs lower.
     if HATTED.iter().any(|h| h.0 == who.hat.is) {
-        who.cut = if who.cut.starts_with("pony") || who.cut == "bob" { "ponylow" } else { "shaved" }.into();
+        // The brim of a sou'wester lies on the neck: a tail is tucked away under it.
+        who.cut = if (who.cut.starts_with("pony") || who.cut == "bob") && who.hat.is != "souwester" { "ponylow" } else { "shaved" }.into();
     }
     if painted(&who.beard) {
         who.beard = "none".into();
@@ -912,6 +913,7 @@ mod tests {
     fn short_hair_has_no_room_under_a_hat() {
         let who = |cut: &str, hat: &str| Person { cut: cut.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
         assert_eq!((dressed(&who("crop", "felt_hat"), false).cut, dressed(&who("crop", "no_hat"), false).cut, dressed(&who("pony", "beanie"), false).cut), ("shaved".to_string(), "crop".to_string(), "ponylow".to_string()));
+        assert_eq!(dressed(&who("pony", "souwester"), false).cut, "shaved");
         assert!(pieces(&who("crop", "straw_hat")).iter().any(|p| p.called == "Hat_Straw"));
     }
 
