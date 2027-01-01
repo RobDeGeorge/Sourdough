@@ -14,6 +14,8 @@
 use bevy::anti_alias::contrast_adaptive_sharpening::ContrastAdaptiveSharpening;
 use bevy::camera::visibility::{RenderLayers, VisibilitySystems};
 use bevy::camera::{CameraUpdateSystems, RenderTarget};
+use bevy::light::SimulationLightSystems;
+use bevy::light::cluster::Clusters;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::window::{Monitor, OnMonitor, PrimaryWindow};
@@ -266,6 +268,23 @@ fn rest(kept: Res<Kept>, mut rests: ResMut<Rests>, mut eyes: Query<(Entity, &mut
     }
 }
 
+/// How far off the last lamp is that an eye sees the engine learns from the card, some pictures late, and it divides the view by that.
+/// Of an eye that is shut it notes 0 (bevy_light 0.20.1, src/cluster/assign.rs, line 813): opened again, lamps shone five metres far for
+/// three or four pictures. So what was last true is put back. Mirrors and portals open and shut theirs too.
+fn lamps_reach(mut eyes: Query<(Entity, &mut Clusters)>, mut last: Local<bevy::ecs::entity::EntityHashMap<f32>>) {
+    last.retain(|eye, _| eyes.contains(*eye));
+    for (eye, mut clusters) in &mut eyes {
+        match clusters.last_frame_farthest_z {
+            Some(far) if far > 0.0 => _ = last.insert(eye, far),
+            _ => {
+                if let Some(far) = last.get(&eye) {
+                    clusters.bypass_change_detection().last_frame_farthest_z = Some(*far);
+                }
+            }
+        }
+    }
+}
+
 pub struct FinerPlugin;
 
 impl Plugin for FinerPlugin {
@@ -285,6 +304,7 @@ impl Plugin for FinerPlugin {
         if !finer.settled || finer.unseen {
             app.add_systems(Update, (switched, notice.in_set(crate::state::Playing), go_further.run_if(|| std::env::var_os("MINDTIDE_FAR").is_none())).chain().before(fit));
         }
+        app.add_systems(PostUpdate, lamps_reach.before(SimulationLightSystems::AssignLightsToClusters));
         app.insert_resource(Screen(PICTURES)).init_resource::<Drawn>().init_resource::<Rests>().insert_resource(finer).add_systems(PostUpdate, rest.before(CameraUpdateSystems).before(VisibilitySystems::CheckVisibility)).add_systems(Update, ask.after(super::Pages).before(fit).before(fit_offscreen)).add_systems(Update, (crisp, fit, fit_offscreen.run_if(resource_exists::<Picture>))).add_systems(PostUpdate, look_again.before(CameraUpdateSystems));
     }
 }
@@ -629,6 +649,21 @@ mod tests {
                 assert!(sizes.contains(&1.25) && sizes.contains(&0.75), "{wide}x{high}: {sizes:?}");
             }
         }
+    }
+
+    #[test]
+    fn an_eye_that_opens_again_knows_how_far_lamps_reach() {
+        let mut app = App::new();
+        app.add_systems(Update, lamps_reach);
+        let [eye, new] = [0; 2].map(|_| app.world_mut().spawn(Clusters::default()).id());
+        let far = |app: &App, eye: Entity| app.world().get::<Clusters>(eye).unwrap().last_frame_farthest_z;
+        for (told, then) in [(Some(260.0), Some(260.0)), (Some(0.0), Some(260.0)), (None, Some(260.0)), (Some(90.0), Some(90.0)), (Some(0.0), Some(90.0))] {
+            app.world_mut().get_mut::<Clusters>(eye).unwrap().last_frame_farthest_z = told;
+            app.update();
+            assert_eq!(far(&app, eye), then);
+        }
+        // Who never saw a lamp is left as it is.
+        assert_eq!(far(&app, new), None);
     }
 
     /// Behind the page the world stands still, wakes for another window, and is drawn again in the very picture in which the page is gone.
