@@ -799,7 +799,9 @@ impl Lives {
             if self.feet[leg].held.is_none() {
                 let hip = hips + own[0] * part(HIPS, LEGS[leg][1]);
                 let aside = (ankles[leg] - hip).with_y(0.0).length_squared();
-                let floor = self.base + self.feet[leg].ground + rest[LEGS[leg][4]].y;
+                let [.., ankle, toe] = LEGS[leg];
+                // With the toes pointing down the ankle has to stay higher.
+                let floor = self.base + self.feet[leg].ground + rest[toe].y * 0.8 - (out.turn[ankle] * part(ankle, toe)).y;
                 let high = hip.y - (FOLDS * FOLDS - aside).max(0.0).sqrt();
                 if aside < FOLDS * FOLDS && ankles[leg].y > high {
                     ankles[leg].y = high.max(floor.min(ankles[leg].y));
