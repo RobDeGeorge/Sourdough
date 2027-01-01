@@ -171,6 +171,14 @@ struct Room;
 #[derive(Component)]
 struct Leaf;
 
+/// Who else may have the screens: `ui/desktop/crew.rs`. Somebody is in the hall and wants to see it; then it says what is to be seen on
+/// the big one, the left and the right, and the color of each on the whole. Nothing, and the pictures run.
+#[derive(Resource, Default)]
+pub struct Billing {
+    pub asked: bool,
+    pub on: Option<[(Handle<Image>, Vec3); 3]>,
+}
+
 /// What runs on the screens. The big one shows picture `at`, the two others those a third and two thirds further on.
 #[derive(Resource, Default)]
 struct Show {
@@ -182,6 +190,8 @@ struct Show {
     /// How long somebody has been in there, and how far the lamps are down, 0 to 1.
     inside: f32,
     down: f32,
+    /// Somebody has struck the projector: the pictures, and not who builds all this.
+    pictures_only: bool,
 }
 
 impl Show {
@@ -215,7 +225,7 @@ impl Show {
 }
 
 /// The color of a picture on the whole, as light: every 61st point of it is enough.
-fn color_of(image: &Image) -> Option<Vec3> {
+pub fn color_of(image: &Image) -> Option<Vec3> {
     let data = image.data.as_ref()?;
     let mut sum = Vec3::ZERO;
     let mut count = 0;
@@ -233,9 +243,11 @@ impl Plugin for CinemaPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(crate::ready::PaintPlugin::<Paint>::default())
             .init_resource::<Show>()
+            .init_resource::<Billing>()
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| {
                 commands.remove_resource::<Coming>();
                 commands.insert_resource(Show::default());
+                commands.insert_resource(Billing::default());
             })
             .add_systems(OnEnter(AppState::Building), |mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, switches: Res<Switches>| {
                 if area.def.tiles && switches.on("cinema") {
@@ -243,7 +255,7 @@ impl Plugin for CinemaPlugin {
                 }
             })
             .add_systems(Update, set_down.run_if(resource_exists::<Coming>.and_then(resource_exists::<CurrentArea>).and_then(resource_exists::<Land>)))
-            .add_systems(Update, (run, night.run_if(resource_exists::<Now>)).in_set(crate::state::Playing));
+            .add_systems(Update, (strike, run.after(strike), night.run_if(resource_exists::<Now>)).in_set(crate::state::Playing));
     }
 }
 
@@ -360,12 +372,29 @@ fn night(now: Res<Now>, mut lights: Query<&mut PointLight, With<NightLight>>, bu
     }
 }
 
+/// So near the window of the projector a blow counts, metres.
+const STRUCK: f32 = 0.9;
+
+/// The player's own blow or shot at the projector's window, and the other kind of show runs.
+fn strike(mut blows: MessageReader<super::Blow>, windows: Query<(&Part, &GlobalTransform, &Mesh3d)>, meshes: Res<Assets<Mesh>>, switches: Res<Switches>, mut show: ResMut<Show>, time: Res<Time>, mut rests: Local<f32>) {
+    *rests = (*rests - time.delta_secs()).max(0.0);
+    for blow in blows.read().filter(|b| matches!(b.by, super::By::Sword | super::By::Hammer | super::By::Shot | super::By::Thrown)) {
+        let near = || windows.iter().filter(|(part, ..)| **part == Part::Window).any(|(_, at, mesh)| at.transform_point(shape_middle(meshes.get(mesh))).distance(blow.at) < STRUCK);
+        if *rests == 0.0 && switches.on("cinema_crew") && near() {
+            // One swing may strike more than once.
+            *rests = 0.5;
+            show.pictures_only = !show.pictures_only;
+            info!("cinema: the projector was struck, {}", if show.pictures_only { "the pictures run" } else { "who builds it runs" });
+        }
+    }
+}
+
 #[allow(clippy::type_complexity)]
 fn run(
     time: Res<Time>,
     assets: Res<AssetServer>,
     images: Res<Assets<Image>>,
-    mut show: ResMut<Show>,
+    (mut show, mut billing, switches): (ResMut<Show>, ResMut<Billing>, Res<Switches>),
     (eye, mode): (Single<&GlobalTransform, With<PlayerCamera>>, Single<&MoveMode>),
     door: Query<&Door, With<Leaf>>,
     mut room: Query<(&GlobalTransform, &mut Visibility), With<Room>>,
@@ -377,10 +406,14 @@ fn run(
     let hall = within(HALL, eye);
     let open = door.ajar() || hall || within(PASSAGE, eye);
     seen.set_if_neq(if open { Visibility::Inherited } else { Visibility::Hidden });
+    let asked = hall && !show.pictures_only && switches.on("cinema_crew");
+    if billing.asked != asked {
+        billing.asked = asked;
+    }
     if !open {
         // Nobody there: the pictures need not be kept.
         if !show.pictures.is_empty() {
-            *show = Show { at: show.at, ..default() };
+            *show = Show { at: show.at, pictures_only: show.pictures_only, ..default() };
         }
         return;
     }
@@ -396,7 +429,8 @@ fn run(
     }
     show.pass(time.delta_secs(), hall, **mode == MoveMode::Sit);
     let lamps = LAMPS * (1.0 - (1.0 - LEFT) * show.down);
-    let light = |screen: usize| (show.color(screen) * SCREENS * show.down).extend(0.0);
+    let other = billing.on.as_ref().filter(|_| asked);
+    let light = |screen: usize| (other.map_or_else(|| show.color(screen), |on| on[screen].1) * SCREENS * show.down).extend(0.0);
     for (part, handle) in parts.iter().filter(|(part, _)| **part != Part::Night) {
         let Some(was) = paints.get(handle) else { continue };
         let mut told = Told { lamps: lamps.extend(0.0), big: light(0), left: light(1), right: light(2), ..was.told };
@@ -408,9 +442,9 @@ fn run(
             Part::Beam => 0.0022 * show.down,
             _ => 1.0,
         };
-        told.what.y = if matches!(part, Part::Screen(_)) { show.turning() } else { 0.0 };
+        told.what.y = if matches!(part, Part::Screen(_)) && other.is_none() { show.turning() } else { 0.0 };
         told.what.w = if *part == Part::Beam && show.down > 0.0 { time.elapsed_secs_wrapped() } else { 0.0 };
-        let shown = if let Part::Screen(k) = part { Some([0, 1].map(|on| show.pictures[show.picture(*k, on)].clone())) } else { None };
+        let shown = if let Part::Screen(k) = part { Some([0, 1].map(|on| other.map_or_else(|| show.pictures[show.picture(*k, on)].clone(), |o| o[*k].0.clone()))) } else { None };
         let same = shown.as_ref().is_none_or(|[now, next]| was.now.as_ref() == Some(now) && was.next.as_ref() == Some(next));
         // Looked at first: whatever is taken to be changed goes to the card again.
         if (told == was.told && same) || (show.colors.iter().any(Option::is_none) && shown.is_some()) {
