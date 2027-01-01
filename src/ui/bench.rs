@@ -13,7 +13,7 @@ use sound_bench::{Patch, Player};
 
 use super::nature::{loud, somewhere};
 use super::synth::Engine;
-use crate::messages::{Click, WayTo};
+use crate::messages::{Click, Skims, WayTo};
 
 /// One of its sounds: its file, what the game turns in it, how many at once, and how loud it goes into ours. That was set beside
 /// those of before: `beside_those_of_before`.
@@ -49,6 +49,12 @@ const UNDER: usize = GROUND + 1;
 const DIVING: f32 = 14.0;
 const CATCHES: f64 = 0.9;
 /// Switches (note 112) and the menu (note 113): by the ear, at no place in the world. They follow what is heard of her under water.
+/// The Skimmer's fan, and the air and the spray round her rider: last of `ALL`.
+const SKIMMER: usize = UNDER + 1 + SMALL.len();
+const SKIMS_BY: usize = SKIMMER + 1;
+/// She is half as loud so many metres off. Slower than this her fan is no longer heard as one, and fades.
+const SKIMS: f32 = 14.0;
+const STANDS_STILL: f32 = 0.12;
 const SMALL: [&str; 9] = ["lamp_click", "relay_click", "lantern_wheel", "ui_tick", "ui_key", "ui_slide", "ui_no", "ui_breath", "heart"];
 /// The least time from one tick of the menu to the next, and from one notch of a slider; so long after the last it is at its full strength.
 const TICKS: f64 = 1.0 / 12.0;
@@ -56,9 +62,9 @@ const NOTCHES: f64 = 1.0 / 25.0;
 const RESTED: f64 = 0.35;
 /// As fast as she gets with it, in metres a second.
 const FASTEST: f32 = 61.0;
-pub(super) const GUNS: [(&str, f32, f32); 53] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4), ("tree_crack", 45.0, 1.0), ("tree_falls", 28.0, 3.0), ("tree_lands", 45.0, 3.0), ("hold_sword", 4.0, 0.3), ("hold_axe", 4.0, 0.3), ("hold_hammer", 4.0, 0.3), ("hold_portal", 4.0, 0.3), ("hold_rifle", 4.0, 0.3), ("hold_lantern", 4.0, 0.3), ("hold_crate", 4.0, 0.3), ("hull_struck", 14.0, 0.5), ("wreck_lands", 40.0, 1.5), ("break_chair", 14.0, 0.4), ("slurp", 5.0, 0.2), ("robot_charge", 16.0, 0.3), ("bolt_passes", 6.0, 0.3), ("crack_barrel", 16.0, 0.6), ("crack_crate", 16.0, 0.5), ("crack_bucket", 13.0, 0.35), ("crack_float", 13.0, 0.3), ("crack_bottle", 11.0, 0.2), ("crack_ware", 11.0, 0.2), ("crack_chair", 14.0, 0.4), ("earth_spike", 26.0, 0.8), ("earth_wall", 28.0, 1.5), ("earth_sinks", 14.0, 1.2), ("earth_dull", 12.0, 0.5), ("fire_cast", 16.0, 0.3), ("fire_burst", 34.0, 1.5), ("ice_cast", 12.0, 0.3), ("ice_hits", 16.0, 0.3), ("gust_cast", 16.0, 0.8), ("gust_hits", 14.0, 0.8), ("page_turns", 5.0, 0.2)];
+pub(super) const GUNS: [(&str, f32, f32); 55] = [("portal_blue", 20.0, 0.3), ("portal_orange", 20.0, 0.3), ("portal_open", 32.0, 1.2), ("portal_no", 32.0, 0.4), ("portal_through", 6.0, 1.5), ("laser", 60.0, 0.3), ("ship_hit", 40.0, 3.0), ("ship_cough", 40.0, 0.8), ("ship_alarm", 14.0, 0.5), ("ship_blast", 160.0, 5.0), ("break_barrel", 16.0, 0.6), ("break_crate", 16.0, 0.5), ("break_bucket", 13.0, 0.35), ("break_float", 13.0, 0.3), ("break_bottle", 11.0, 0.2), ("break_ware", 11.0, 0.2), ("wolf_breath", 6.0, 0.4), ("wolf_growl", 7.0, 0.4), ("wolf_snarl", 9.0, 0.4), ("tree_crack", 45.0, 1.0), ("tree_falls", 28.0, 3.0), ("tree_lands", 45.0, 3.0), ("hold_sword", 4.0, 0.3), ("hold_axe", 4.0, 0.3), ("hold_hammer", 4.0, 0.3), ("hold_portal", 4.0, 0.3), ("hold_rifle", 4.0, 0.3), ("hold_lantern", 4.0, 0.3), ("hold_crate", 4.0, 0.3), ("hull_struck", 14.0, 0.5), ("wreck_lands", 40.0, 1.5), ("break_chair", 14.0, 0.4), ("slurp", 5.0, 0.2), ("robot_charge", 16.0, 0.3), ("bolt_passes", 6.0, 0.3), ("crack_barrel", 16.0, 0.6), ("crack_crate", 16.0, 0.5), ("crack_bucket", 13.0, 0.35), ("crack_float", 13.0, 0.3), ("crack_bottle", 11.0, 0.2), ("crack_ware", 11.0, 0.2), ("crack_chair", 14.0, 0.4), ("earth_spike", 26.0, 0.8), ("earth_wall", 28.0, 1.5), ("earth_sinks", 14.0, 1.2), ("earth_dull", 12.0, 0.5), ("fire_cast", 16.0, 0.3), ("fire_burst", 34.0, 1.5), ("ice_cast", 12.0, 0.3), ("ice_hits", 16.0, 0.3), ("gust_cast", 16.0, 0.8), ("gust_hits", 14.0, 0.8), ("page_turns", 5.0, 0.2), ("skimmer_hop", 12.0, 0.8), ("skimmer_lands", 16.0, 1.0)];
 const DRIVE: &str = include_str!("../../vendor/sound-bench/sounds/aether_drive.json");
-static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
+static ALL: [Made; 11 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/anvil.json"), turns: &["heat"], voices: 4, level: 0.7, ship: false, lean: false, costs: 2.6, matters: 3.0 },
     // Its coals lie under it, so it is the whole forge.
     Made { file: include_str!("../../vendor/sound-bench/sounds/bellows.json"), turns: &["press", "draw"], voices: 2, level: 3.2, ship: false, lean: false, costs: 6.5, matters: 2.0 },
@@ -128,6 +134,9 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/gust_cast.json"), turns: &["force"], voices: 2, level: 0.80, ship: false, lean: false, costs: 2.7, matters: 5.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/gust_hits.json"), turns: &["force"], voices: 2, level: 0.70, ship: false, lean: false, costs: 1.4, matters: 3.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/page_turns.json"), turns: &["force"], voices: 2, level: 0.60, ship: false, lean: false, costs: 1.0, matters: 3.0 },
+    // The Skimmer (note 155) lets go of her springs, and touches down.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/skimmer_hop.json"), turns: &["force"], voices: 2, level: 0.62, ship: false, lean: false, costs: 1.6, matters: 5.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/skimmer_lands.json"), turns: &["force"], voices: 2, level: 0.75, ship: false, lean: false, costs: 1.6, matters: 5.0 },
     // Much of the fire lies on top of it, turbines, gusts, pops and burner, so neither is lean.
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_fire.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 19.7, matters: 6.0 },
     Made { file: include_str!("../../vendor/sound-bench/sounds/aether_ground.json"), turns: &["thrust", "boost", "speed", "roll"], voices: 2, level: 0.33, ship: true, lean: false, costs: 7.1, matters: 6.0 },
@@ -142,6 +151,9 @@ static ALL: [Made; 9 + GUNS.len() + SMALL.len()] = [
     Made { file: include_str!("../../vendor/sound-bench/sounds/ui_breath.json"), turns: &["shut"], voices: 2, level: 0.7, ship: false, lean: false, costs: 1.3, matters: 10.0 },
     // One's own, when little life is left.
     Made { file: include_str!("../../vendor/sound-bench/sounds/heart.json"), turns: &[], voices: 2, level: 0.6, ship: false, lean: false, costs: 1.0, matters: 9.0 },
+    // The Skimmer under way.
+    Made { file: include_str!("../../vendor/sound-bench/sounds/skimmer_fan.json"), turns: &["spin", "push", "lean", "press"], voices: 2, level: 0.13, ship: false, lean: false, costs: 6.0, matters: 8.0 },
+    Made { file: include_str!("../../vendor/sound-bench/sounds/skimmer_air.json"), turns: &["fast", "spray", "turns"], voices: 2, level: 0.42, ship: false, lean: false, costs: 1.5, matters: 5.0 },
 ];
 /// How far they carry, in metres: at so many a fifth is left.
 const IRON: f32 = 45.0;
@@ -476,6 +488,10 @@ impl Bench {
         self.ids.into_iter().for_each(|id| engine.stop(id));
     }
 
+    pub fn skimmer_id(&self) -> SoundId {
+        self.ids[SKIMMER]
+    }
+
     pub fn forge_id(&self) -> SoundId {
         self.ids[FORGE]
     }
@@ -615,6 +631,25 @@ impl Bench {
         } else {
             self.still.get_or_insert(self.now);
         }
+    }
+
+    /// The Skimmer: her fan from where it is, and round whoever rides her the air and the spray.
+    pub fn skims(&mut self, engine: &mut Control, s: &Skims, times: f32, known: Option<WayTo>) {
+        let turns = [s.spin, s.push, s.lean, s.press, s.fast, s.spray];
+        if !(turns.iter().chain(&s.off).all(|v| v.is_finite()) && times.is_finite()) {
+            return;
+        }
+        let [spin, push, lean, press, fast, spray] = turns.map(|v| v.clamp(0.0, 1.0));
+        let fan = &self.told[SKIMMER];
+        fan.turns.iter().zip([spin, push, lean, press]).for_each(|(turn, to)| turn.set(to));
+        let off = known.map_or(s.off, |it| it.off);
+        engine.place(self.ids[SKIMMER], Place::at(off).reach(SKIMS).size(1.2).volume(loud(ALL[SKIMMER].level * times * (spin / STANDS_STILL).min(1.0))));
+        fan.goes.store(spin > 0.015, Release);
+        // Nobody else is so near to it.
+        let air = &self.told[SKIMS_BY];
+        air.turns.iter().zip([fast, spray, lean]).for_each(|(turn, to)| turn.set(to));
+        engine.place(self.ids[SKIMS_BY], Place::everywhere().volume(loud(ALL[SKIMS_BY].level * times)));
+        air.goes.store(s.aboard && fast.max(spray) > 0.02, Release);
     }
 
     /// Her engines: ten times a second, and at once when the burner is asked for.
@@ -920,6 +955,59 @@ pub(super) mod tests {
             mixer.render(&mut out);
             assert!(alarm.load(Relaxed) > 100, "of {max_active} sounds and {max_work}: {}", alarm.load(Relaxed));
         }
+    }
+
+    fn skims(b: &mut Desk, s: Skims) {
+        b.bench.skims(&mut b.engine, &s, 1.0, None);
+    }
+
+    const RIDDEN: Skims = Skims { spin: 0.30, push: 0.0, lean: 0.0, press: 0.0, fast: 0.0, spray: 0.0, off: [0.0, 0.13, 1.65], aboard: true };
+
+    /// Note 155: silent she is while she stands, and at once louder and higher with the gas; and from afar softer, without the wind of her rider.
+    #[test]
+    fn the_skimmer_is_heard_and_falls_silent() {
+        let run = |s: Skims| heard(5.0, move |t, b| skims(b, if (0.5..3.0).contains(&t) { s } else { Skims::default() }));
+        let at = |l: &[f32], a: f32, b: f32| level(&l[(a * RATE as f32) as usize..(b * RATE as f32) as usize]);
+        let idle = run(RIDDEN);
+        let gas = run(Skims { spin: 0.75, push: 0.45, fast: 0.6, ..RIDDEN });
+        let most = run(Skims { spin: 1.0, push: 1.0, lean: 1.0, press: 1.0, fast: 1.0, spray: 1.0, ..RIDDEN });
+        let away = run(Skims { spin: 0.75, push: 0.45, fast: 0.6, off: [0.0, 0.0, -60.0], aboard: false, ..RIDDEN });
+        let loud = [&idle, &gas, &most, &away].map(|s| at(&s[0], 1.5, 3.0));
+        let peak = most.iter().flatten().fold(0f32, |a, v| a.max(v.abs()));
+        println!("idle, gas, all, 60 m off: {loud:.1?}; peak {peak:.2}; before and after {:.1} {:.1}", at(&gas[0], 0.0, 0.4), at(&gas[0], 4.5, 5.0));
+        assert!(loud[0] > -42.0 && loud[1] > loud[0] + 5.0 && loud[2] > loud[1] && loud[3] < loud[1] - 8.0);
+        assert!(peak < 0.9 && at(&gas[0], 0.0, 0.4) < -100.0 && at(&gas[0], 4.5, 5.0) < -70.0);
+    }
+
+    /// What is no number is no trouble, and the switch of the bench itself costs nothing of her.
+    #[test]
+    fn a_skimmer_told_nonsense_keeps_quiet() {
+        let [l, _] = heard(0.5, |_, b| skims(b, Skims { spin: f32::NAN, ..RIDDEN }));
+        assert!(l.iter().all(|v| *v == 0.0));
+    }
+
+    /// `SKIM_RIDE=<file of write_her_ride> SIDE_BY_SIDE=<folder> cargo test her_ride_to_listen_to -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn her_ride_to_listen_to() {
+        let rows: Vec<[f32; 9]> = serde_json::from_str(&std::fs::read_to_string(std::env::var("SKIM_RIDE").unwrap()).unwrap()).unwrap();
+        let mut next = 0;
+        let began = Instant::now();
+        let mut all = heard(23.0, |t, b| {
+            while let Some(&[at, spin, push, lean, press, fast, spray, hops, lands]) = rows.get(next).filter(|r| r[0] <= t) {
+                next += 1;
+                let under = [0.0, -1.3, 0.25];
+                [("skimmer_hop", hops), ("skimmer_lands", lands)].into_iter().filter(|w| w.1 > 0.0).for_each(|(what, much)| assert!(b.happens(what, much, under, at as f64)));
+                skims(b, Skims { spin, push, lean, press, fast, spray, ..RIDDEN });
+            }
+        });
+        println!("{:.2} % of a core, with our ears and echoes", began.elapsed().as_secs_f32() / 23.0 * 100.0);
+        all.iter_mut().flatten().for_each(|x| *x *= 0.7 * 0.7);
+        write("skimmer", "ride", [&all[0], &all[1]]);
+        // And the big ship, hovering and with her burner, to lay beside it.
+        let mut ship = heard(12.0, |t, b| b.ship(&Engine { power: if t < 6.0 { 0.45 } else { 0.9 }, speed: if t < 6.0 { 0.0 } else { 40.0 }, near: 1.0, way: [0.0, 0.2, 1.0], aboard: true, inside: true, boost: t > 6.0, ..Default::default() }, 1.0));
+        ship.iter_mut().flatten().for_each(|x| *x *= 0.7 * 0.7);
+        write("skimmer", "ship", [&ship[0], &ship[1]]);
     }
 
     /// Her engines, her end and what warns of it fit in together, whatever else goes on; and nothing alone is more than there is.
