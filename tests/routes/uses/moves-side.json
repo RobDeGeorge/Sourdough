@@ -1,0 +1,128 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    77,
+    5.2,
+    196
+   ],
+   "to": [
+    77,
+    196
+   ],
+   "look": [
+    87,
+    6.7,
+    196
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "start, run, stop",
+   "to": [
+    85,
+    196
+   ],
+   "look": [
+    97,
+    6.7,
+    196
+   ],
+   "expect": "reach",
+   "linger": 1.3,
+   "outside": [
+    3.4,
+    90,
+    8,
+    0.0333
+   ]
+  },
+  {
+   "name": "a corner at a run, and about turn",
+   "through": [
+    [
+     90,
+     196
+    ],
+    [
+     90,
+     202
+    ]
+   ],
+   "to": [
+    90,
+    194
+   ],
+   "expect": "reach",
+   "linger": 0.9,
+   "outside": [
+    3.4,
+    90,
+    8,
+    0.0333
+   ]
+  },
+  {
+   "name": "sprint, leap and land",
+   "through": [
+    [
+     84,
+     192
+    ]
+   ],
+   "to": [
+    72,
+    192
+   ],
+   "sprint": [
+    [
+     "jump",
+     [
+      80,
+      192
+     ]
+    ]
+   ],
+   "expect": "reach",
+   "linger": 1.2,
+   "outside": [
+    3.4,
+    90,
+    8,
+    0.0333
+   ]
+  },
+  {
+   "name": "back, a leap at a run, and stop",
+   "to": [
+    82,
+    192
+   ],
+   "sprint": [
+    [
+     "jump",
+     [
+      77,
+      192
+     ]
+    ]
+   ],
+   "expect": "reach",
+   "linger": 1.3,
+   "outside": [
+    3.4,
+    90,
+    8,
+    0.0333
+   ]
+  }
+ ]
+}

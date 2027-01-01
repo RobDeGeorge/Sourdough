@@ -82,7 +82,11 @@ def runs(x):
     e = np.flatnonzero(np.diff(np.r_[0, x.astype(int), 0])); return list(zip(e[::2], e[1::2]))
 
 # The marker at a wrist jumps there; and every take loses its first and last picture, where the makers' smoothing had no neighbour.
+# Standing he walks off at the end.
 STARTS = {'C26_RunToCrouch': 6}
+
+STANDING = ('A1_Stand', 'A2_Sway', 'A4_LookAround', 'A5_PickUpBox', 'A6_LiftBox', 'A7_Crouch')
+STILL = lambda path: any(w in str(path) for w in STANDING)
 
 def floor(who, I, P, G):
     """How much lower the floor of this take lies than where they stood: 3 to 4 cm in most. Told from the balls of the feet that carry."""
@@ -99,7 +103,7 @@ def floor(who, I, P, G):
     return low
 
 def lay(who, path):
-    I, R, P = load(path); a = next((n for k, n in STARTS.items() if k in str(path)), 1); R, P = R[a:-1], P[a:-1]; T = len(P); rest, k = who.rest, who.much; yaw = looks(I, P); at = lambda n: P[:, I[THEIRS[n]]]
+    I, R, P = load(path); a = next((n for k, n in STARTS.items() if k in str(path)), 1); b = -24 if 'A1_Stand' in str(path) else -1; R, P = R[a:b], P[a:b]; T = len(P); rest, k = who.rest, who.much; yaw = looks(I, P); at = lambda n: P[:, I[THEIRS[n]]]
     G = {n: R[:, I[THEIRS[n]]] @ who.to[n] for n in NAMES}
     P = P - [0, floor(who, I, P, G), 0]; at = lambda n: P[:, I[THEIRS[n]]]
     h = G['hips'] @ np.array([0, 0, -1.]); yaw = np.unwrap(np.arctan2(-h[:, 0], -h[:, 2]))   # where the hips face; a head turns before its body does
@@ -145,7 +149,8 @@ def lay(who, path):
         G[f'thigh_{s}'], G[f'shin_{s}'] = fr(f'thigh_{s}', f'shin_{s}', knee - hip), fr(f'shin_{s}', f'foot_{s}', ankle - knee)
     root = soft(hips[:, [0, 2]], .4); face = soft(yaw, .4); B = ry(-face); start = root[0].copy(); S = ry(-face[0]); turned = np.stack([root[:, 0] - start[0], 0 * face, root[:, 1] - start[1]], -1) @ S.T
     inside = np.einsum('tij,tj->ti', B, hips - np.stack([root[:, 0], 0 * face, root[:, 1]], -1))
-    return whole(dict(root=turned[:, [0, 2]], yaw=face - face[0], hips=inside, turns=np.stack([B @ G[n] for n in NAMES], 1), feet=feet, short=short, clear=clear, theirs=(I, np.einsum('ij,tkj->tki', S, (P * k) - np.array([start[0], low * k - high, start[1]])))))
+    t = dict(root=turned[:, [0, 2]], yaw=face - face[0], hips=inside, turns=np.stack([B @ G[n] for n in NAMES], 1), feet=feet, short=short, clear=clear, theirs=(I, np.einsum('ij,tkj->tki', S, (P * k) - np.array([start[0], low * k - high, start[1]]))))
+    return t if STILL(path) else whole(t)   # who stands about shall
 
 def quat(R):
     """xyzw, and each the nearer of its two to the one before."""
@@ -181,9 +186,11 @@ def marks(name, t):
     for sign, what in ((1, 'turn_left'), (-1, 'turn_right')):
         out.extend([what, int(a), int(b), int(round(np.degrees(t['yaw'][b - 1] - t['yaw'][a])))] for a, b in runs(rate * sign > .7) if abs(t['yaw'][b - 1] - t['yaw'][a]) > .5)
     if any(w in name for w in ('Jump', 'Leap', 'Hop', 'Skip')): add('jump' if 'Skip' not in name else 'skip', (t['clear'] > .02) & ~t['feet'].any(1), 7)
+    if 'Box' in name:   # in the hands from where they are lowest to where they are lowest; with how far apart they hold it, in cm
+        I, P = t['theirs']; L, Q = P[:, I['LeftHand']], P[:, I['RightHand']]; low = int(((L + Q)[:, 1]).argmin()); a, b = (low, T) if 'ick' in name else (0, low + 1) if 'Down' in name else (0, T); out.append(['box', a, b, int(round(np.median(np.linalg.norm(L - Q, axis=1)[a:b]) * 100))])
     return sorted(out, key=lambda m: m[1])
 
-TAGS = dict(stand=('Stand',), walk=('Walk',), run=('Run',), back=('Back',), turn=('Turn', 'Trun'), hop=('Hop',), leap=('Leap',), jump=('Jump',), crouch=('Crouch',), skip=('Skip',), side=('SideStep', 'Sidestep'), box=('Box',), quick=('Quick',))
+TAGS = dict(stand=('Stand',), sway=('Sway',), look=('Look',), lift=('Lift',), walk=('Walk',), run=('Run',), back=('Back',), turn=('Turn', 'Trun'), hop=('Hop',), leap=('Leap',), jump=('Jump',), crouch=('Crouch',), skip=('Skip',), side=('SideStep', 'Sidestep'), box=('Box',), quick=('Quick',))
 def tags(name):
     out = [t for t, w in TAGS.items() if any(x in name for x in w)]; a, _, b = name.split('_', 1)[1].replace('2', 'To').partition('To')
     if b and ('Stand' in a or 'Crouch' in a or 'PutDown' in a): out.append('start')
@@ -204,7 +211,7 @@ def write(path, takes, who):
     Path(path).write_bytes(b'TAKES1\0\0' + struct.pack('<I', len(head)) + head + np.concatenate(rows).tobytes()); return at
 
 def person(folder, figure, who='Male1'):
-    here = next(Path(folder).rglob(f'{who}_A1_Stand.bvh')).parent; files = sorted(here.glob(f'{who}_[BC]*.bvh')); bent = [load(f) for f in files if any(w in f.name for w in ('_Run.', 'Crouch', 'RunTurn', 'B3_Walk'))]
+    here = next(Path(folder).rglob(f'{who}_A1_Stand.bvh')).parent; files = [f for w in STANDING for f in here.glob(f'{who}_{w}.bvh')] + sorted(here.glob(f'{who}_[BC]*.bvh')); bent = [load(f) for f in files if any(w in f.name for w in ('_Run.', 'Crouch', 'RunTurn', 'B3_Walk'))]
     return Person(here / f'{who}_A1_Stand.bvh', bent, ours(figure)), files
 
 if __name__ == '__main__':
@@ -212,5 +219,5 @@ if __name__ == '__main__':
     for f in files:
         t = lay(p, f); name = f.stem.split('_', 1)[1].replace('_Working', ''); takes.append((name, t)); d = t['feet']
         v = np.linalg.norm(np.gradient(t['root'], 1 / FPS, axis=0), axis=1)
-        print(f"{name:28} {len(t['yaw']) / FPS:5.1f} s  up to {v.max():.1f} m/s  a foot down {d.any(1).mean():.2f}  too long by {max(0, t['short'].max()) * 100:4.1f} cm  cut {t['cut']}  {' '.join(tags(name))}  {marks(name, t)}")
+        print(f"{name:28} {len(t['yaw']) / FPS:5.1f} s  up to {v.max():.1f} m/s  a foot down {d.any(1).mean():.2f}  too long by {max(0, t['short'].max()) * 100:4.1f} cm  cut {tuple(map(int, t.get('cut', (0, 0))))}  {' '.join(tags(name))}  {marks(name, t)}")
     n = write(sys.argv[3], takes, who); print(n, 'rows,', Path(sys.argv[3]).stat().st_size // 1024, 'kB')
