@@ -128,8 +128,6 @@ const SPREAD: f32 = 0.32;
 /// How far before the eyes the near side of a crate is that two hands hold at the belly: just clear of one's own solid body, so that it
 /// is not pushed while it is carried and does not jump when it is let go.
 const AT_BELLY: f32 = BODY_RADIUS + 0.01;
-/// Crates are carried at the belly with bent elbows; off, before the chest with the arms at full stretch.
-pub const LOW: &str = "carries_low";
 
 impl Holding {
     fn of(half: Vec3, hangs: bool) -> Self {
@@ -608,7 +606,7 @@ pub(super) fn reach_out(
             let at = Transform::from_translation(forces.position()).with_rotation(forces.rotation());
             let middle = at.transform_point(thing.centre);
             (!broken && by_hand && middle.distance(*was) < SLIPS && middle.distance(camera.translation) < REACH + 0.6)
-                .then(|| thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look(), switches.on(LOW)))
+                .then(|| thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look(), switches.on("carries_low")))
         });
         match still {
             Some(wrists) => {
@@ -648,7 +646,7 @@ pub(super) fn reach_out(
             found_by_hand = Some(body);
         } else {
             if first == 0.0 {
-                uses.fetch(thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look(), switches.on(LOW)));
+                uses.fetch(thing.wrists(&at, grasp.copied().unwrap_or_default(), intent.look(), switches.on("carries_low")));
             }
             way.fetch = Some((body, middle, -first));
         }
@@ -694,7 +692,7 @@ fn carry(
     let target = camera.translation
         + match seen {
             true => {
-                let to = before(look) * Holding::of(thing.half, grasp.is_some_and(|g| g.hangs)).place(thing.half, on(LOW));
+                let to = before(look) * Holding::of(thing.half, grasp.is_some_and(|g| g.hangs)).place(thing.half, on("carries_low"));
                 way_round(middle - camera.translation, to) * to
             }
             false => look * Vec3::new(0.0, -0.36, -away),

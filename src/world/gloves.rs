@@ -279,7 +279,7 @@ fn lifts(
         return;
     }
     let Some((thing, grasp, at)) = hands.0.and_then(|h| things.get(h).ok()) else { return };
-    let to = thing.wrists(at, grasp.copied().unwrap_or_default(), intent.look(), switches.on(super::loose::LOW));
+    let to = thing.wrists(at, grasp.copied().unwrap_or_default(), intent.look(), switches.on("carries_low"));
     *wrists = Wrists(to, to.map(|w| w.is_some()));
 }
 
