@@ -9,6 +9,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::asset::{AssetLoader, LoadContext, io::Reader};
 use bevy::prelude::*;
+use half::f16;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::marker::PhantomData;
@@ -26,7 +27,7 @@ const ISLAND: &str = "island_cove";
 pub const FIRST_SPAWN: &str = "start";
 /// Shaders that others import. Nothing is drawn before these are here: a shader
 /// that cannot find its import complains, and what it paints comes late.
-const SHARED_SHADERS: [&str; 6] = ["shaders/air.wesl", "shaders/bed.wesl", "shaders/cloud.wesl", "shaders/metal.wesl", "shaders/sea_life.wesl", "shaders/skin.wesl"];
+const SHARED_SHADERS: [&str; 7] = ["shaders/air.wesl", "shaders/bed.wesl", "shaders/cloud.wesl", "shaders/hair.wesl", "shaders/metal.wesl", "shaders/sea_life.wesl", "shaders/skin.wesl"];
 
 /// `area.json`: what the place is called and how it feels.
 #[derive(Asset, TypePath, Debug, Clone, Deserialize)]
@@ -466,20 +467,58 @@ pub const LAMP_SIDE: usize = 96;
 pub const LAMPS_WIDE: usize = 4;
 pub const LAMPS_TALL: usize = 6;
 
+/// Metres that a full 16 bits of it stand for: `FARTHEST` in reach.py.
+pub const FARTHEST: f32 = 40.0;
+/// Bytes to a direction in the picture: four distances.
+const BY_FOURS: usize = 8;
+
+/// One lamp's square as the shader wants it, from its distances, two bytes each: at every direction, in metres, those of itself, the
+/// next, the one below and the one below the next. `reaches` in painted.wesl asks for these four at once, and so reads once.
+pub fn by_fours(found: &[u8]) -> Vec<u8> {
+    let last = LAMP_SIDE - 1;
+    let far = |x: usize, y: usize| {
+        let at = (y.min(last) * LAMP_SIDE + x.min(last)) * 2;
+        found.get(at..at + 2).map_or(FARTHEST, |two| u16::from_be_bytes([two[0], two[1]]) as f32 / 65535.0 * FARTHEST)
+    };
+    (0..LAMP_SIDE * LAMP_SIDE)
+        .map(|k| (k % LAMP_SIDE, k / LAMP_SIDE))
+        .flat_map(|(x, y)| [far(x, y), far(x + 1, y), far(x, y + 1), far(x + 1, y + 1)])
+        .flat_map(|metres| f16::from_f32(metres).to_le_bytes())
+        .collect()
+}
+
+/// Which bytes of the picture are line `y` of a lamp's square.
+fn line_of(lamp: usize, y: usize) -> std::ops::Range<usize> {
+    let (across, down) = (lamp % LAMPS_WIDE * LAMP_SIDE, lamp / LAMPS_WIDE * LAMP_SIDE);
+    let start = ((down + y) * LAMP_SIDE * LAMPS_WIDE + across) * BY_FOURS;
+    start..start + LAMP_SIDE * BY_FOURS
+}
+
+/// Whether the picture has just this for a lamp already.
+pub fn has_square(dots: &[u8], lamp: usize, square: &[u8]) -> bool {
+    square.chunks_exact(LAMP_SIDE * BY_FOURS).enumerate().all(|(y, row)| dots.get(line_of(lamp, y)) == Some(row))
+}
+
+pub fn lay_square(dots: &mut [u8], lamp: usize, square: &[u8]) {
+    for (y, row) in square.chunks_exact(LAMP_SIDE * BY_FOURS).enumerate() {
+        if let Some(place) = dots.get_mut(line_of(lamp, y)) {
+            place.copy_from_slice(row);
+        }
+    }
+}
+
 fn lamp_map(reach: &str) -> Image {
     let bytes = unpack_base64(reach);
     let side = LAMP_SIDE * LAMPS_WIDE;
     let tall = LAMP_SIDE * LAMPS_TALL;
-    let mut dots = vec![255u8; side * tall * 2];
-    let row = LAMP_SIDE * 2;
-    for (i, line) in bytes.chunks_exact(row).enumerate().take(LAMP_SIDE * LAMPS_WIDE * LAMPS_TALL) {
-        let (lamp, y) = (i / LAMP_SIDE, i % LAMP_SIDE);
-        let at = ((lamp / LAMPS_WIDE * LAMP_SIDE + y) * side + lamp % LAMPS_WIDE * LAMP_SIDE) * 2;
-        dots[at..at + row].copy_from_slice(line);
+    // Where nothing is known, light gets all the way.
+    let mut dots = f16::from_f32(FARTHEST).to_le_bytes().repeat(side * tall * 4);
+    for (lamp, found) in bytes.chunks_exact(LAMP_SIDE * LAMP_SIDE * 2).enumerate().take(LAMPS_WIDE * LAMPS_TALL) {
+        lay_square(&mut dots, lamp, &by_fours(found));
     }
     let size = Extent3d { width: side as u32, height: tall as u32, depth_or_array_layers: 1 };
     // Kept in memory too: `hand_lamp.rs` writes the square of a lamp that moved.
-    Image::new(size, TextureDimension::D2, dots, TextureFormat::Rg8Unorm, RenderAssetUsages::all())
+    Image::new(size, TextureDimension::D2, dots, TextureFormat::Rgba16Float, RenderAssetUsages::all())
 }
 
 fn unpack_base64(text: &str) -> Vec<u8> {
@@ -507,6 +546,28 @@ fn unpack_base64(text: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lamps_distances_lie_by_fours() {
+        // Told by where it is: x + 100 y, of 65535.
+        let found: Vec<u8> = (0..LAMP_SIDE * LAMP_SIDE).flat_map(|k| ((k % LAMP_SIDE + k / LAMP_SIDE * 100) as u16).to_be_bytes()).collect();
+        let square = by_fours(&found);
+        let mut dots = vec![0; LAMP_SIDE * LAMPS_WIDE * LAMP_SIDE * LAMPS_TALL * BY_FOURS];
+        assert!(!has_square(&dots, 6, &square));
+        lay_square(&mut dots, 6, &square);
+        assert!(has_square(&dots, 6, &square) && !has_square(&dots, 5, &square) && !has_square(&dots, 7, &square));
+        let read = |x: usize, y: usize| {
+            // Where the shader looks: lamp 6 is the third of the second row.
+            let at = ((LAMP_SIDE + y) * LAMP_SIDE * LAMPS_WIDE + 2 * LAMP_SIDE + x) * BY_FOURS;
+            [0, 2, 4, 6].map(|i| f16::from_le_bytes([dots[at + i], dots[at + i + 1]]).to_f32())
+        };
+        let want = |x: usize, y: usize| (x + y * 100) as f32 / 65535.0 * FARTHEST;
+        for (x, y, four) in [(3, 5, [(3, 5), (4, 5), (3, 6), (4, 6)]), (95, 95, [(95, 95); 4]), (95, 0, [(95, 0), (95, 0), (95, 1), (95, 1)])] {
+            for (got, (x, y)) in read(x, y).into_iter().zip(four) {
+                assert!((got - want(x, y)).abs() < 0.01, "{got} at {x} {y}, not {}", want(x, y));
+            }
+        }
+    }
 
     #[test]
     fn what_was_left_in_the_cove_is_found_on_the_island() {
@@ -560,6 +621,9 @@ mod tests {
         assert_eq!(arrives("far_shore", true, fits), "far_shore");
         assert_eq!((arrives("workshop", true, fits), arrives("workshop", false, fits)), ("island_cove", "twinmoon_cove"), "it is gone");
         assert_eq!(arrives("island_cove", false, fits), "island_cove", "asked for by its own name");
+        assert!(other_land("island_cove", "twinmoon_cove", true), "a measurement stops");
+        assert!(!other_land("island_cove", "twinmoon_cove", false), "a player still gets in");
+        assert!(!other_land("island_cove", "island_cove", true) && !other_land("twinmoon_cove", "twinmoon_cove", true));
         for (area, island) in [("twinmoon_cove", true), ("island_cove", false)] {
             assert_eq!(arrives(area, island, || Err("no".into())), "twinmoon_cove");
         }
@@ -743,6 +807,13 @@ fn arrives(area: &str, island: bool, fits: impl Fn() -> Result<(), String>) -> &
     ISLAND
 }
 
+/// Whether a run that nobody watches would draw or measure the cove though it asked for the island by name. It said so in one line
+/// of its log, and three times in two days a number was believed that came from there.
+#[cfg(not(target_arch = "wasm32"))]
+fn other_land(asked: &str, got: &str, unattended: bool) -> bool {
+    unattended && asked == ISLAND && got != ISLAND
+}
+
 fn request_area(
     mut commands: Commands,
     assets: Res<AssetServer>,
@@ -753,6 +824,10 @@ fn request_area(
     #[cfg(not(target_arch = "wasm32"))]
     {
         let area = arrives(&to.area, switches.on("island"), || island_fits(&crate::switches::assets_folder().join("areas"))).to_string();
+        if other_land(&to.area, &area, crate::ui::unattended()) {
+            error!("{} was asked for and is not here (scripts/made.py put <folder> <commit>): no pictures or speeds of other land", to.area);
+            std::process::exit(3);
+        }
         to.area = area;
     }
     ui.write(ToUi::Arriving { area: to.area.clone() });

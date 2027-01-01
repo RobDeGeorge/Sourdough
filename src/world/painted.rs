@@ -37,6 +37,10 @@ const LAB: f32 = 12.0;
 const EDGED: f32 = 13.0;
 /// One's own clothes: no rim, in painted.wesl.
 const WORN: f32 = 15.0;
+/// Locks of hair whose picture runs from root to tip.
+const HAIR: f32 = 16.0;
+/// Said in `lightmap_exposure`, which nothing here uses: this hair is single strands, each a ribbon for the shader to turn (`unfolded` in figure.rs).
+pub const STRANDS: f32 = -1.0;
 /// Panes before a room that is there: clear from near by (`real_windows`).
 const CLEAR: f32 = 1.0;
 /// The same in the lighthouse, and its painted panes too: from near by those look like the bare stair behind them.
@@ -130,6 +134,8 @@ pub struct Variant {
     bends: bool,
     /// People's skin: skin.wesl.
     skin: bool,
+    /// And their hair: hair.wesl.
+    hair: bool,
     /// What it is, for those that have no word of their own above: the card takes longer for a long shader, also where it
     /// runs only a few lines of it, so each kind is told beforehand which it is (`sort` in painted.wesl).
     kind: u8,
@@ -156,7 +162,7 @@ impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
         #[allow(clippy::let_and_return)]
-        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: paint.surface.is_skin(), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.w == 0.0 && shader_of(kind.x) < TOLD, lamps: paint.lamps };
+        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: paint.surface.is_skin(), hair: paint.surface.is_hair(), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.w == 0.0 && shader_of(kind.x) < TOLD, lamps: paint.lamps };
         #[cfg(feature = "measure")]
         let new = if crate::measure::old_kinds() { Self { kind: TOLD, usual: false, lamps: true, ..new } } else { new };
         new
@@ -204,6 +210,10 @@ pub struct Surface {
 impl Surface {
     fn is_skin(&self) -> bool {
         self.kind.x == 0.0 && matches!(self.kind.w, 6.0 | BENDS_SKIN)
+    }
+
+    fn is_hair(&self) -> bool {
+        self.kind.x == 0.0 && self.kind.w == HAIR
     }
 
     /// It glows by what it is told, not by the nearest of the area's lamps.
@@ -504,6 +514,11 @@ impl MaterialExtension for PaintedLight {
         {
             fragment.shader_defs.push("SKIN".into());
         }
+        if key.bind_group_data.hair
+            && let Some(fragment) = &mut descriptor.fragment
+        {
+            fragment.shader_defs.push("HAIR".into());
+        }
         // What hangs on bones and is blended is the soft second copy of hair (bones.rs): only its fringe is worth its paint.
         if let Some(fragment) = &mut descriptor.fragment
             && fragment.targets.iter().flatten().any(|t| t.blend == Some(BlendState::ALPHA_BLENDING))
@@ -560,19 +575,30 @@ impl Plugin for PaintedPlugin {
 }
 
 /// Skin with a sun of its own or without, `new_skin` in assets/switches.json: told to every skin there is and every one that comes.
-fn light_skin(switches: Res<Switches>, mut came: MessageReader<AssetEvent<Painted>>, mut painted: ResMut<Assets<Painted>>, mut was: Local<Option<bool>>) {
-    let on = switches.on("new_skin");
+/// Hair the same way: `new_hair`.
+fn light_skin(switches: Res<Switches>, mut came: MessageReader<AssetEvent<Painted>>, mut painted: ResMut<Assets<Painted>>, mut was: Local<Option<(bool, bool)>>) {
+    let on = (switches.on("new_skin"), switches.on("new_hair"));
     let new: Vec<AssetId<Painted>> = came.read().filter_map(|e| if let AssetEvent::Added { id } = e { Some(*id) } else { None }).collect();
     let which = if *was == Some(on) { new } else { painted.ids().collect() };
     *was = Some(on);
-    let says = if on { 1.0 } else { 0.0 };
     for id in which {
+        let of = |s: &Surface| if s.is_skin() { Some(f32::from(on.0)) } else { s.is_hair().then_some(f32::from(on.1)) };
+        let Some(says) = painted.get(id).and_then(|p| of(&p.extension.surface)) else { continue };
         // Looked at first: whatever is taken to be changed goes to the card again.
-        if painted.get(id).is_some_and(|p| p.extension.surface.is_skin() && p.extension.surface.prints[3].y != says)
+        if painted.get(id).is_some_and(|p| p.extension.surface.prints[3].y != says)
             && let Some(mut paint) = painted.get_mut(id)
         {
             paint.extension.surface.prints[3].y = says;
         }
+    }
+}
+
+/// What a piece of somebody is made of, by the names of `dressed`. Only hair is cut out of a picture.
+pub(super) fn made_of(skin: bool, paint: &StandardMaterial) -> &'static str {
+    match paint.alpha_mode {
+        _ if skin => "PaintSkin",
+        AlphaMode::Mask(_) | AlphaMode::Blend | AlphaMode::AlphaToCoverage if paint.base_color_texture.is_some() => "PaintHair",
+        _ => "PaintCloth",
     }
 }
 
@@ -641,11 +667,15 @@ pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea
         "Indoor_Limewash" => 4.0,
         // Hands and such, and the faces, each with a picture of its own: "PaintSkin_Mara".
         n if n.starts_with("PaintSkin") => 6.0,
+        "PaintHair" => HAIR,
         // Its vertex colours are light: `LAB_LIGHT` in painted.wesl. What glows by itself or is glass has none.
         n if n.starts_with("Lab_") && !["Lab_Glow", "Lab_Screen", "Lab_Pane", "Lab_Turf"].iter().any(|its| n.starts_with(its)) => LAB,
         n if n.starts_with("Wolf_") => EDGED,
         _ => 0.0,
     };
+    if name == "PaintHair" && base.lightmap_exposure == STRANDS {
+        extension.surface.prints[3].w = 1.0;
+    }
     Painted { base, extension }
 }
 

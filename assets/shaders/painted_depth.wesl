@@ -37,6 +37,8 @@ fn known() -> bool {
     @if(BENDS && !MOTION_VECTOR_PREPASS) { return false; }
     let kind = surface.kind.x;
     if surface.kind.w == 4.0 || surface.kind.w == 9.0 { return false; }
+    // Single strands of hair turn toward the eye.
+    @if(SKINNED) { if surface.prints[3].w > 0.5 { return false; } }
     // Smoothing over time has to know of all that goes its own way, people too; it draws more here for that.
     @if(MOTION_VECTOR_PREPASS) {
         if kind == 0.0 || kind == 8.0 || (kind >= 10.0 && kind <= 12.0) { return true; }
