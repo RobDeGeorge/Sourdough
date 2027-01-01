@@ -130,12 +130,18 @@ fn frame() -> [(Vec3, Vec3, f32); 3] {
 /// turning. Who takes it passes the same gates as on foot.
 pub const ZIP: Cable = Cable([Vec3::new(-62.6, 17.55, 85.9), Vec3::new(-88.5, 14.95, 80.7)]);
 
-/// A gate at each end that holds it, wide enough to run through: two posts and a beam on them. One goes on under the lower one.
+/// The middle of the beam at each end. The lower one is beyond the cable and above it: whoever lets go there flies on under it, and
+/// must not get it between the hands, for they take hold of any edge they can reach.
+fn beams() -> [Vec3; 2] {
+    [ZIP.0[0], ZIP.0[1] + ZIP.along().with_y(0.0) * 0.5 + Vec3::Y * 1.3]
+}
+
+/// A gate at each end that holds it, wide enough to run through: two posts and a beam on them.
 fn holders() -> [(Vec3, Vec3, f32); 6] {
     const HALF: f32 = 1.35;
     const FLOOR: f32 = 12.21;
     let across = ZIP.along().cross(Vec3::Y).normalize();
-    let [[a, b, c], [d, e, f]] = ZIP.0.map(|end| {
+    let [[a, b, c], [d, e, f]] = beams().map(|end| {
         let foot = |s: f32| (end + across * HALF * s).with_y(FLOOR - 0.6);
         let head = |s: f32| end + across * HALF * s + Vec3::Y * 0.22;
         let beam = across * (HALF + 0.22);
@@ -151,7 +157,10 @@ pub fn stretch(commands: &mut Commands, whole: Entity, area: &CurrentArea, meshe
     };
     let (wood, wire) = (paint("Climb_Wood", 0.20, 0.115, 0.06, 0.9, 0.0), paint("Zip_Wire", 0.10, 0.10, 0.105, 0.45, 0.8));
     let far = || VisibilityRange::abrupt(0.0, 160.0);
-    commands.spawn((Name::new("Zip_Wire"), ZIP, Mesh3d(meshes.add(stick(ZIP.0[0], ZIP.0[1], 0.012, 8))), MeshMaterial3d(wire), Transform::default(), far(), ChildOf(whole)));
+    // From its lower end two short ones go on up to the beam.
+    let across = ZIP.along().cross(Vec3::Y).normalize() * 0.4;
+    let wires = together([stick(ZIP.0[0], ZIP.0[1], 0.012, 8), stick(ZIP.0[1], beams()[1] - across, 0.009, 8), stick(ZIP.0[1], beams()[1] + across, 0.009, 8), stick(ZIP.0[1] - ZIP.along() * 0.05, ZIP.0[1] + ZIP.along() * 0.03, 0.03, 10)]);
+    commands.spawn((Name::new("Zip_Wire"), ZIP, Mesh3d(meshes.add(wires)), MeshMaterial3d(wire), Transform::default(), far(), ChildOf(whole)));
     let handle = (Name::new("Zip_Handle"), Grip::default(), Mesh3d(meshes.add(bar())), MeshMaterial3d(wood.clone()), Transform::from_translation(ZIP.0[0]), VisibilityRange::abrupt(0.0, 60.0));
     commands.spawn((handle, ChildOf(whole)));
     for (from, to, r) in holders() {
@@ -284,8 +293,9 @@ mod tests {
         assert!(feet(-65.0) > 14.81 + 0.4 && feet(-65.0) < 14.81 + 0.9, "{}", feet(-65.0));
         // The block in the middle of the trunks, and the last trunk.
         assert!(feet(-77.3) > 13.31 + 0.3 && feet(-82.9) > 12.78 + 0.2);
-        // Not far to fall at the end, and a whole body fits under the beam.
-        assert!((0.3..1.0).contains(&(feet(-88.0) - 12.21)) && ZIP.0[1].y - 0.09 - 12.21 > 2.0);
+        // Not far to fall at the end, and the beam there is out of reach, with the jump one may still do.
+        assert!((0.3..1.0).contains(&(feet(-88.0) - 12.21)));
+        assert!(beams()[1].y - feet(-87.6) > MovesRecipe::default().reach + 1.1, "{}", beams()[1].y - feet(-87.6));
         // Where the gates of the lap are, it is between their sides.
         for (x, z) in [(-72.5, 83.0f32), (-76.4, 83.0)] {
             assert!((ZIP.at((x - ZIP.0[0].x) / ZIP.along().x).z - z).abs() < 1.3);
