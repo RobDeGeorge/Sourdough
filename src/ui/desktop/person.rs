@@ -14,7 +14,7 @@ use super::Panel;
 use super::keep::Kept;
 use super::look::{Theme, bold, font, glass, gold, ink, muted, pearl, rim, window, words};
 use super::menu::Menu;
-use super::someone::{BEARDS, CUTS, HAIRS, HEADS, LETTERS, SKINS, Someone, Style, TOPS, Tone, named};
+use super::someone::{BEARDS, CUTS, HAIRS, HEADS, LETTERS, OLDER, SKINS, Someone, Style, TOPS, Tone, named};
 use super::studio::Studio;
 use super::typing::{Typed, line, set_words, take_keys};
 use crate::messages::ToUi;
@@ -316,7 +316,7 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
     };
 
     let faces = row(&mut commands, into, "face");
-    for (i, head) in HEADS.iter().enumerate() {
+    for (i, head) in HEADS[..OLDER].iter().enumerate() {
         let press = Press::Head(i);
         commands.spawn((
             ChildOf(faces),
@@ -348,7 +348,7 @@ mod tests {
 
     #[test]
     fn there_is_a_picture_of_every_face() {
-        for head in &HEADS {
+        for head in &HEADS[..OLDER] {
             let picture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/things/people/{}.jpg", head.id));
             let (wide, high) = image::image_dimensions(&picture).unwrap();
             assert!(wide == high && wide >= 210, "{}", head.id);
