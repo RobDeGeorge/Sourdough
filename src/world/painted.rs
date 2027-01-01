@@ -141,6 +141,8 @@ pub struct Variant {
     usual: bool,
     /// Lit by lamps whose shadows move: `lamplit.rs`.
     lamps: bool,
+    /// Trial 14: what was drawn first has its depth already.
+    no_write: bool,
 }
 
 /// Leaves and bark have a word of their own in `Variant`; and the rare ones share a shader.
@@ -160,7 +162,7 @@ impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
         #[allow(clippy::let_and_return)]
-        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: paint.surface.is_skin(), hair: paint.surface.is_hair(), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.w == 0.0 && shader_of(kind.x) < TOLD, lamps: paint.lamps };
+        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: paint.surface.is_skin(), hair: paint.surface.is_hair(), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.w == 0.0 && shader_of(kind.x) < TOLD, lamps: paint.lamps, no_write: paint.is_leaf() && crate::trial::no_write() };
         #[cfg(feature = "measure")]
         let new = if crate::measure::old_kinds() { Self { kind: TOLD, usual: false, lamps: true, ..new } } else { new };
         new
@@ -419,6 +421,11 @@ impl PaintedLight {
         self.surface.prints[3].x = dark;
     }
 
+    /// Trial 14: leaves that are drawn beforehand, `known` in painted_depth.wesl.
+    pub fn is_leaf(&self) -> bool {
+        self.surface.kind.x == 2.0 && !matches!(self.surface.kind.w, 4.0 | 9.0)
+    }
+
     /// What it is, by the numbers of painted.wesl.
     #[cfg(feature = "measure")]
     pub fn number(&self) -> f32 {
@@ -528,6 +535,13 @@ impl MaterialExtension for PaintedLight {
             && let Some(fragment) = &mut descriptor.fragment
         {
             fragment.shader_defs.push("TOWER".into());
+        }
+        if key.bind_group_data.no_write
+            && key.mesh_key.contains(bevy::pbr::MeshPipelineKey::DEPTH_PREPASS)
+            && !descriptor.vertex.shader_defs.iter().any(|d| *d == "PREPASS_PIPELINE".into())
+            && let Some(depth) = &mut descriptor.depth_stencil
+        {
+            depth.depth_write_enabled = Some(false);
         }
         if key.bind_group_data.hides
             && let Some(depth) = &mut descriptor.depth_stencil
