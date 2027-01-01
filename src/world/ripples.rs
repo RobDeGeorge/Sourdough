@@ -14,12 +14,17 @@ use std::time::Duration;
 use super::origin::Shifted;
 use super::brook::Body;
 use super::water::Sea;
-use super::tiles::{Heights, SMALLEST};
+use super::tiles::{Firm, Heights, SMALLEST};
 use super::{Drips, Splash, Spray, Stir, pseudo_rand};
 use crate::area::CurrentArea;
 use crate::player::motion::Motion;
 use crate::player::{MoveMode, Player};
 use crate::state::AppState;
+use crate::switches::Switches;
+
+/// Ground so far above the water, by the land's own numbers, is dry: nobody need ask the physics. Less than that, and the sheet
+/// one walks on, which lies between coarser points, might still say otherwise.
+const DRY: f32 = 0.6;
 
 /// Points along each side, and how far apart they are in metres.
 const N: usize = 160;
@@ -427,9 +432,23 @@ fn choose(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
     }
 }
 
+/// Whether the land there stands well above the water, by its own numbers. A walk over the hill behind the cove felt for the sea
+/// under it with a ray for each cell, and that was the dearest single thing of a walk (1 January). Where the land is left out for a
+/// cave or the well, and where a place brought its own ground, it says nothing.
+fn dry(firm: &Firm, at: Vec3) -> bool {
+    firm.tiled(at) && firm.drawn(at).is_some_and(|high| high > at.y + DRY) && !firm.cut(at)
+}
+
 /// Keep the square around the player, moving it by whole cells so waves stay
 /// put. Newly covered water is still, and is checked for things standing in it.
-fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, space: SpatialQuery, grounds: Query<Entity, With<Heights>>, mut nearest: Local<Vec<u32>>) {
+fn follow(
+    pool: Option<ResMut<Pool>>,
+    player: Query<&Transform, With<Player>>,
+    space: SpatialQuery,
+    grounds: Query<Entity, With<Heights>>,
+    (firm, switches): (Firm, Option<Res<Switches>>),
+    mut nearest: Local<Vec<u32>>,
+) {
     let _watch = super::survey::watch("water: follow");
     let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
     let high = (player.translation.y - pool.level).abs() > TOO_HIGH;
@@ -450,11 +469,13 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
     }
     let feeler = Feeler::new(&grounds);
     let level = pool.level;
+    let by_numbers = !grounds.is_empty() && switches.is_none_or(|switches| switches.on("dry_land"));
     let begun = Instant::now();
     pool.look(&nearest, || begun.elapsed() > LONG_ENOUGH, |cell| {
         let at = cell.as_vec2() * CELL;
+        let here = Vec3::new(at.x, level, at.y);
         // The player is not something the water has to go round.
-        at.distance(player.translation.xz()) > 0.7 && feeler.solid(Vec3::new(at.x, level, at.y), &space, &grounds)
+        at.distance(player.translation.xz()) > 0.7 && (by_numbers && dry(&firm, here) || feeler.solid(here, &space, &grounds))
     });
 }
 
@@ -475,6 +496,7 @@ fn look_again(
     space: SpatialQuery,
     grounds: Query<Entity, With<Heights>>,
     late: Query<&Transform, (Added<Heights>, Without<Player>)>,
+    (firm, switches): (Firm, Option<Res<Switches>>),
 ) {
     let _watch = super::survey::watch("water: look again");
     let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
@@ -497,12 +519,13 @@ fn look_again(
         pool.looked_at = level;
     }
     let feeler = Feeler::new(&grounds);
+    let by_numbers = !grounds.is_empty() && switches.is_none_or(|switches| switches.on("dry_land"));
     let begun = Instant::now();
     for _ in 0..2 * N {
         let i = pool.again;
         let at = (pool.corner + IVec2::new((i % N) as i32, (i / N) as i32)).as_vec2() * CELL;
         let at = Vec3::new(at.x, level, at.y);
-        let solid = at.xz().distance(player.translation.xz()) > 0.7 && feeler.solid(at, &space, &grounds);
+        let solid = at.xz().distance(player.translation.xz()) > 0.7 && (by_numbers && dry(&firm, at) || feeler.solid(at, &space, &grounds));
         if solid != pool.solid[i] {
             (pool.solid[i], pool.height[i], pool.speed[i]) = (solid, 0.0, 0.0);
         }
