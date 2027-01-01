@@ -1,0 +1,24 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "catch-side",
+   "route": "tests/routes/uses/catch-side.json"
+  },
+  {
+   "name": "catch-behind",
+   "route": "tests/routes/uses/catch-behind.json"
+  },
+  {
+   "name": "pulls-side",
+   "route": "tests/routes/uses/pulls-side.json"
+  }
+ ],
+ "as": "routes"
+}
