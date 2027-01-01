@@ -166,6 +166,8 @@ pub struct Gait {
     pub chest: Option<f32>,
     /// Goes as real people do, `strides.rs`; else as was worked out by eye.
     pub real: bool,
+    /// Faster than a sprint the steps stay as long as in one and only get quicker (switch `long_steps` off).
+    pub short: bool,
     /// 1 while one goes the way one looks, 0 backwards.
     ahead: f32,
     /// How much further back than in standing the hips are, because one leans.
@@ -236,7 +238,7 @@ impl Rests {
 
 impl Default for Gait {
     fn default() -> Self {
-        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], lap: 0.08, curl: 0.0, drawn: [0.0; 2], aside: 0.0, knees: 0.0, was: None, breath: 0.0, air_in: None, chest: None, real: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, quiet: 0.0, looked: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
+        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], lap: 0.08, curl: 0.0, drawn: [0.0; 2], aside: 0.0, knees: 0.0, was: None, breath: 0.0, air_in: None, chest: None, real: false, short: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, quiet: 0.0, looked: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
     }
 }
 
@@ -377,7 +379,7 @@ impl Gait {
         let jumped = self.was.is_none_or(|w| w.distance(m.feet) > 1.5);
         self.was = Some(m.feet);
         if jumped {
-            *self = Self { yaw: m.yaw, was: self.was, breath: self.breath, air_in: self.air_in, chest: self.chest, real: self.real, manner: self.manner, lap: self.lap, curl: self.curl, aside: self.aside, low: if m.low { 1.0 } else { 0.0 }, ..default() };
+            *self = Self { yaw: m.yaw, was: self.was, breath: self.breath, air_in: self.air_in, chest: self.chest, real: self.real, short: self.short, manner: self.manner, lap: self.lap, curl: self.curl, aside: self.aside, low: if m.low { 1.0 } else { 0.0 }, ..default() };
         }
         self.breath = (self.breath + dt * 0.25).fract();
         self.speed = if jumped { speed } else { towards(self.speed, speed, 14.0, dt) };
@@ -441,7 +443,8 @@ impl Gait {
 
         self.trod = None;
         // Their legs go as other people's do at these paces.
-        let (pace, easy_pace) = (strides::like(self.speed, self.manner.steps), strides::like(self.easy, self.manner.steps));
+        let most = if self.short { strides::SPRINT } else { f32::MAX };
+        let (pace, easy_pace) = (strides::like(self.speed, self.manner.steps).min(most), strides::like(self.easy, self.manner.steps).min(most));
         // Setting off begins with a foot that lifts: one that is in the air already, or the one behind, or the one that bears less.
         let sets_off = self.real && walks && !self.went && !jumped;
         if self.real && self.went && still && !m.low {

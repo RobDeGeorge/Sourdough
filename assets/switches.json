@@ -90,6 +90,7 @@
   "walls_hold": { "on": true, "reload": false, "what": "whoever runs along a wall stays on it without holding Shift, as long as they go on" },
   "speed_widens": { "on": true, "reload": false, "what": "past a run one sees a little wider, up to 7 degrees at 13 m/s; how much the view moves at all: Camera Movement in the settings" },
   "falls_softly": { "on": true, "reload": false, "what": "whoever runs or slides over an edge begins to fall there, and is not thrown down by rolling over the rim" },
+  "long_steps": { "on": true, "reload": false, "what": "faster than a sprint the steps get longer instead of only quicker" },
   "slides_leap": { "on": true, "reload": false, "what": "whoever slid off an edge can still jump with Space, in the air" },
   "forgiving_jumps": { "on": true, "reload": false, "what": "Space still counts a moment after running off an edge, and a moment before landing it waits for the ground; how long: late and early in recipes/moves.json" },
   "mermaid": { "on": true, "reload": true, "what": "she who comes off the island's headland on one evening in five, from half past six until five" },
