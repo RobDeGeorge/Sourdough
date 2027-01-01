@@ -80,11 +80,16 @@ const fn style(id: &'static str, says: &'static str) -> Style {
 }
 
 /// The cuts of this page: those of the page before it, and some that only this one has.
-pub const HAIR: [Style; 9] = [CUTS[0], CUTS[1], style("bob", "Chin length"), style("back", "Combed back"), CUTS[2], CUTS[3], style("loose", "Loose curls"), style("pony", "Ponytail"), CUTS[6]];
+pub const HAIR: [Style; 8] = [CUTS[0], CUTS[1], style("bob", "Chin length"), style("back", "Combed back"), CUTS[2], CUTS[3], style("loose", "Loose curls"), style("pony", "Ponytail")];
 
 /// Long hair and bun are not good enough yet (they lie on the branch work/jr-hair-parked): whoever has one wears a ponytail.
+/// A cap was a cut once; now it is the beanie among the hats, over short hair.
 fn offered(cut: &str) -> &str {
-    if matches!(cut, "long" | "tied") { "pony" } else { cut }
+    match cut {
+        "long" | "tied" => "pony",
+        "cap" => "crop",
+        cut => cut,
+    }
 }
 pub const LEGS: [Style; 2] = [style("work_trousers", "Work pants"), style("oilskin_trousers", "Rain pants")];
 pub const FEET: [Style; 2] = [style("sea_boots", "Rubber boots"), style("laced_boots", "Laced boots")];
@@ -156,7 +161,7 @@ impl Person {
             legs: Garment::new(LEGS[0].id),
             feet: Garment::new(feet),
             hands: Garment::new(HANDS[0].id),
-            hat: Garment::new(HATS[0].id),
+            hat: Garment::new(if who.cut == "cap" { "beanie" } else { HATS[0].id }),
         }
     }
 
@@ -217,6 +222,9 @@ impl Person {
                     *at = Garment { is, dye: tone(&worn["dye"]), worn: worn["worn"].as_f64().map_or(0.5, |w| (w as f32).clamp(0.0, 1.0)) };
                 }
             }
+        }
+        if hair["cut"] == "cap" && who.hat.is == HATS[0].id {
+            who.hat = Garment::new("beanie");
         }
         who
     }
@@ -283,7 +291,7 @@ impl Person {
         let sum = who.skin.iter().map(|c| *c as u32).sum::<u32>();
         // The last three are white, grey and red: nobody young has the first two.
         who.hair = if old { MANES[of(throw(), 2) + 10] } else { MANES[of(throw(), if sum > 480 || throw() > 0.95 { 10 } else { 3 })] };
-        let cuts: &[&str] = if man(one) { &["crop", "crop", "crop", "back", "curls", "loose", "shaved", "cap"] } else { &["pony", "pony", "bob", "bob", "back", "loose", "curls", "crop", "cap"] };
+        let cuts: &[&str] = if man(one) { &["crop", "crop", "crop", "back", "curls", "loose", "shaved", "swept"] } else { &["pony", "pony", "bob", "bob", "back", "loose", "curls", "crop", "swept"] };
         who.cut = cuts[of(throw(), cuts.len())].into();
         who.beard = if man(one) { ["none", "stubble", "stubble", "short", "full"][of(throw(), 5)] } else { "none" }.into();
         // Red hair and freckles, dark skin and dark eyes go together more often than not.
@@ -300,8 +308,7 @@ impl Person {
         who.legs.is = LEGS[usize::from(throw() > 0.75)].id.into();
         who.feet.is = FEET[usize::from(throw() > 0.5)].id.into();
         who.hands.is = HANDS[usize::from(throw() > 0.8)].id.into();
-        // The cap among the cuts is one already.
-        if throw() > 0.7 && who.cut != "cap" {
+        if throw() > 0.7 {
             who.hat = Garment::new(HATS[1 + of(throw(), HATS.len() - 1)].id);
             who.hat.dye = (throw() > 0.5).then(|| DYES[of(throw(), DYES.len())]);
         } else {
@@ -433,6 +440,10 @@ mod tests {
             assert_eq!(Person::read(&json!({ "face": { "from": "sailor" }, "hair": { "cut": cut } })).cut, "pony");
         }
         assert_eq!(Person::default().cut, "pony");
+        let capped = Person::read(&json!({ "hair": { "cut": "cap" }, "wears": [{ "is": "no_hat" }] }));
+        assert_eq!((capped.cut.as_str(), capped.hat.is.as_str()), ("crop", "beanie"));
+        let before = Person::of(&Someone { cut: "cap".into(), ..Someone::default() });
+        assert_eq!((before.cut.as_str(), before.hat.is.as_str()), ("crop", "beanie"));
         for dice in 0..500 {
             assert!(HAIR.iter().any(|h| h.id == Person::anybody(dice).cut));
         }

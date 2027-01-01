@@ -196,9 +196,6 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     for (_, called, file, made, rough) in HATTED.iter().filter(|h| h.0 == who.hat.is) {
         all.push(Piece { file: format!("{own}-{file}"), shape: 0, paint: 0, called, follows: hair(), dye: Dye::Hat(*made), rough: Some(*rough) });
     }
-    if who.cut == "cap" {
-        all.push(Piece { file: "mara".into(), shape: 0, paint: 0, called: "", follows: hair(), dye: Dye::None, rough: None });
-    }
     let mut wear = |shape, paint, called, dye, rough| all.push(Piece { file: WARDROBE.into(), shape, paint, called, follows: Follows::Dress, dye, rough: Some(rough) });
     let boots = who.feet.is == "sea_boots";
     // Whatever another piece covers comes without what nobody sees there, or it shows through when one crouches: the
