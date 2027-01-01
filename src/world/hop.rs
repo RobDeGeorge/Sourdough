@@ -9,6 +9,7 @@ use bevy::prelude::*;
 
 use super::beam::BeamMaterial;
 use super::hearing::of_a_gun;
+use super::holster::Pouch;
 use super::in_hand::{Carried, Glows, Place, pieces};
 use super::painted::{Painted, dressed};
 use super::portal::Way;
@@ -43,7 +44,7 @@ const MOMENT: f32 = 0.10;
 /// Until there is another on the stand.
 const ANEW: f32 = 4.0;
 const GLOW: f32 = 1500.0;
-pub(super) const BALL: f32 = 0.036;
+pub(crate) const BALL: f32 = 0.036;
 
 #[derive(Resource)]
 struct Coming(Handle<Gltf>);
@@ -183,7 +184,11 @@ fn set_up(
         paint.base.emissive = paint.base.emissive * GLOW;
         glows.push((its.clone(), paint.base.emissive));
     }
-    let parts = pieces(gltf, &paints, &nodes, &shapes);
+    let (pouch, parts): (Vec<_>, Vec<_>) = pieces(gltf, &paints, &nodes, &shapes).into_iter().partition(|p| p.0 == "Hop_Pouch");
+    let holds = commands.spawn(((InArea, Layer::People), Name::new("Hop_Pouch"), Switch::new("hop_glass"), Pouch(NAME), Transform::default(), Visibility::Hidden)).id();
+    for (_, shape, paint, at) in pouch {
+        commands.spawn((Name::new("Hop_Pouch_Part"), Mesh3d(shape), MeshMaterial3d(paint), at, ChildOf(holds)));
+    }
     // It has no place before the laboratory stands.
     let glass = commands
         .spawn((
@@ -269,7 +274,7 @@ fn stands(
 
 /// Where it is, as the eye sees it, `k` of the way drawn back, and how the hand lies round it: the fingers point to its -z, the thumb
 /// to its y. Held it lies in the open palm, the arm comes up from below right; drawn back the palm is behind it.
-pub(super) fn held(k: f32) -> Pose {
+pub(crate) fn held(k: f32) -> Pose {
     let lies = |fingers: Vec3, palm: Vec3| {
         let thumb = fingers.cross(palm).normalize();
         Quat::from_mat3(&Mat3::from_cols(thumb.cross(-fingers.normalize()), thumb, -fingers.normalize()))
