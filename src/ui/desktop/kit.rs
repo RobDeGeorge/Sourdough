@@ -18,7 +18,7 @@ use super::folk::{FURTHER, GROWN_ON, Person, anew, before};
 #[cfg(test)]
 pub const FACE_OWN: [&str; 2] = ["age", "softness"];
 #[cfg(test)]
-pub const BODY_OWN: [&str; 4] = ["height", "build", "muscle", "figure"];
+pub const BODY_OWN: [&str; 8] = ["height", "build", "muscle", "figure", "frame", "waist", "legs", "trim"];
 /// As tall as everything was modelled, and how much of that a slider adds or takes.
 const TALL: f32 = 1.72;
 const TALLER: f32 = 0.11;
@@ -404,6 +404,7 @@ impl Kit {
         self.calm(&mut lost, 6);
         body.iter_mut().zip(&lost).for_each(|(d, lost)| *d += *lost);
         body.iter_mut().zip(&self.stance).for_each(|(d, stance)| *d += *stance);
+        let shape = Shape::new(["frame", "waist", "legs", "trim"].map(|name| of(&who.body, name)), woman, muscle, build, self.middle_of_arm(&body));
         let size = 1.0 + tall * TALLER;
         let wide = 1.0 + tall * TALLER * 0.55;
         // The collar goes as a whole, and the head with it.
@@ -412,7 +413,31 @@ impl Kit {
         self.dressed.iter().zip(&body).filter(|(p, _)| ring(**p)).for_each(|(_, d)| collar = (collar.0 + *d, collar.1 + 1.0));
         let collar = Vec3::new(0.0, 1.0, 1.0) * collar.0 / collar.1.max(1.0);
         let cloth = self.hung(&body);
-        Some(Goes { face, eyes, body, cloth, collar, size, wide, arm: self.arm.clone(), arms_in: ARMS_IN * (1.0 - 0.5 * build.max(0.0) - 0.25 * figure.max(0.0) - 0.15 * muscle.max(0.0)) })
+        // Beside a waist, and from broader shoulders, arms hang closer.
+        let arms_in = ARMS_IN * (1.0 - 0.5 * build.max(0.0) - 0.25 * figure.max(0.0) - 0.15 * muscle.max(0.0)) + shape.arms_in();
+        Some(Goes { face, eyes, body, cloth, collar, shape, size, wide, arm: self.arm.clone(), arms_in })
+    }
+
+    /// The middle of an arm of the body moved like this, as one straight line to above the elbow, and then the shoulder.
+    fn middle_of_arm(&self, body: &[Vec3]) -> [Vec3; 3] {
+        let bare: Vec<Vec3> = (0..body.len()).filter(|i| self.arm[*i].x > 0.95 && self.dressed[*i].x > 0.0).map(|i| self.dressed[i] + body[i]).collect();
+        let (mut mean, mut count) = (Vec3::ZERO, 0.0_f32);
+        let middles: Vec<Vec3> = [0.94, 0.98, 1.02, 1.06, 1.10, 1.14]
+            .iter()
+            .filter_map(|y| {
+                let (low, high) = bare.iter().filter(|p| (p.y - y).abs() < 0.022).fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(*p), b.max(*p)));
+                (low.x <= high.x).then(|| ((low + high) / 2.0).with_y(*y))
+            })
+            .collect();
+        middles.iter().for_each(|m| (mean, count) = (mean + *m, count + 1.0));
+        mean /= count.max(1.0);
+        let spread = middles.iter().map(|m| (m.y - mean.y).powi(2)).sum::<f32>();
+        if spread < 1e-6 {
+            return [Vec3::new(0.464, 0.80, -0.01), Vec3::new(0.273, 1.16, 0.02), SHOULDER];
+        }
+        let leans = middles.iter().map(|m| (*m - mean) * (m.y - mean.y)).sum::<Vec3>() / spread;
+        let at = |y: f32| (mean + leans * (y - mean.y)).with_y(y);
+        [at(0.80), at(1.16), SHOULDER]
     }
 
     /// Where the joints were as the clothes were cut, before anybody's body moved them.
@@ -633,10 +658,139 @@ pub struct Goes {
     /// The same for what is worn: over the chest it hangs.
     cloth: Vec<Vec3>,
     collar: Vec3,
+    shape: Shape,
     size: f32,
     wide: f32,
     arm: Arc<Vec<Vec3>>,
     arms_in: f32,
+}
+
+/// The outline of somebody, which the makers' sliders hardly reach: how broad and level the shoulders are, the waist, how long the
+/// legs, and how closely trousers and hem lie. It moves the place itself, so cloth over cloth stays in its order, and bones go along.
+/// All nought is how everybody was before the first of January 2027.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+struct Shape {
+    broad: f32,
+    /// Shoulders further up, for women; a neck that falls to them, for men.
+    level: f32,
+    falls: f32,
+    waist: f32,
+    legs: f32,
+    trim: f32,
+    /// How far clothes are cut to follow a body at all, 0 to 1, and what they then show of muscle and weight.
+    fit: f32,
+    muscle: f32,
+    weight: f32,
+    woman: f32,
+    /// The middle of this body's own arm: far down, above the elbow, at the shoulder.
+    arm: [Vec3; 3],
+}
+
+/// What lies between the nearest two of some places, straight.
+fn between<const N: usize>(at: [(f32, f32); N], x: f32) -> f32 {
+    let i = at.iter().position(|a| x < a.0).unwrap_or(N);
+    if i == 0 || i == N {
+        return at[i.min(N - 1)].1;
+    }
+    let ((a, from), (b, to)) = (at[i - 1], at[i]);
+    from + (to - from) * (x - a) / (b - a)
+}
+
+impl Shape {
+    /// `frame`, `waist`, `legs` and `trim` are sliders from -1 to 1; the other way each goes less far.
+    fn new([frame, waist, legs, trim]: [f32; 4], woman: f32, muscle: f32, build: f32, arm: [Vec3; 3]) -> Self {
+        let less = |v: f32, much: f32| if v < 0.0 { v * much } else { v };
+        let fit = (trim * 2.0).clamp(0.0, 1.0);
+        Self {
+            broad: less(frame, 0.4) * 2.15,
+            // A man's shoulders are level as they are: higher they would stand up like pads.
+            level: (less(frame, 0.3) * 2.5).min(1.0) * woman,
+            falls: (frame * 2.2).clamp(0.0, 1.0) * (1.0 - 0.5 * woman),
+            waist: less(waist, 0.5) * 1.3,
+            legs: less(legs, 0.7),
+            trim: less(trim, 0.4) * 1.1,
+            fit,
+            muscle: muscle.max(0.0) * fit,
+            weight: build.max(0.0),
+            woman,
+            arm,
+        }
+    }
+
+    /// Nobody asked for another outline: then not a hair is moved.
+    fn none(&self) -> bool {
+        [self.broad, self.waist, self.legs, self.trim] == [0.0; 4]
+    }
+
+    /// How much closer arms hang beside a waist, and from broader shoulders.
+    fn arms_in(&self) -> f32 {
+        0.05 * self.waist.max(0.0) + 0.036 * self.broad.max(0.0)
+    }
+
+    /// How much higher a place of the trunk or the legs is.
+    fn lifts(&self, y: f32) -> f32 {
+        self.legs * (0.055 * ((y - 0.10) / 0.785).clamp(0.0, 1.0) - 0.015 * ((y - 0.93) / 0.41).clamp(0.0, 1.0))
+    }
+
+    /// How far before the middle a sweater lies over a ribcage: fullest at the breastbone, and falling to the belt without a point.
+    fn ribs(&self, x: f32, y: f32) -> f32 {
+        let man = between([(0.90, 0.130), (0.96, 0.130), (1.04, 0.134), (1.12, 0.145), (1.20, 0.157), (1.26, 0.161), (1.32, 0.155), (1.36, 0.143), (1.40, 0.120)], y);
+        let woman = between([(0.90, 0.130), (0.96, 0.128), (1.04, 0.126), (1.12, 0.138), (1.20, 0.160), (1.26, 0.164), (1.32, 0.150), (1.36, 0.136), (1.40, 0.114)], y);
+        let out = man + (woman - man) * self.woman + 0.008 * self.muscle + 0.045 * self.weight * smooth(1.38, 1.10, y);
+        out * (1.0 - (x / 0.20).powi(2)).max(0.15).sqrt()
+    }
+
+    /// Where a place of the body goes; `arm` is how much of it hangs from a shoulder. Tried out with `blender/people/kit/outline.py`.
+    fn of(&self, p: Vec3, arm: f32) -> Vec3 {
+        if self.none() {
+            return p;
+        }
+        let bell = |mid: f32, low: f32, high: f32| (-((p.y - mid) / if p.y < mid { low } else { high }).powi(2)).exp();
+        let (y, side, trunk) = (p.y, if p.x < 0.0 { -1.0 } else { 1.0 }, 1.0 - arm);
+        // A hem that stands off further than the trousers comes nearer to them, whatever lies outside still outside.
+        let round = (p.x / between([(0.84, 0.172), (0.90, 0.168), (1.0, 0.160)], y)).hypot(p.z / between([(0.84, 0.120), (0.90, 0.120), (1.0, 0.112)], y));
+        let on = self.trim.clamp(0.0, 1.0) * trunk * smooth(0.80, 0.87, y) * smooth(1.08, 0.98, y);
+        let near = if round > 1.0 { 1.0 + ((1.0 + (round - 1.0) * 0.35) / round - 1.0) * on } else { 1.0 };
+        let (x, mut z) = (p.x * near, p.z * near);
+        let ribs = 0.72 * self.fit * trunk * smooth(0.92, 1.0, y) * smooth(1.43, 1.38, y) * smooth(0.16, 0.09, x.abs()) * smooth(0.03, 0.07, -z);
+        z -= (self.ribs(x, y) + z) * ribs;
+        // Waist and seat about the middle of the trunk, more behind than in front.
+        let of_trunk = smooth(0.78, 0.89, y) * trunk + arm;
+        let (waist, seat) = (self.waist * bell(1.07, 0.13, 0.15), self.trim * bell(0.89, 0.09, 0.10));
+        let wide = 1.0 - trunk * (waist * 0.17 + seat * 0.10);
+        let deep = 1.0 - trunk * if z > 0.0 { waist * 0.17 + seat * 0.20 } else { waist * 0.02 + seat * 0.08 };
+        // A leg about its own middle: thigh, knee and calf, one straight below the other.
+        let mid = Vec2::new(between([(0.09, 0.110), (0.36, 0.114), (0.5, 0.103), (0.68, 0.092), (0.885, 0.088)], y) * side, between([(0.09, 0.01), (0.36, 0.030), (0.5, 0.0), (0.68, -0.015), (0.885, 0.005)], y));
+        let leg = 1.0 - self.trim * between([(0.10, 0.0), (0.22, 0.12), (0.36, 0.17), (0.45, 0.19), (0.53, 0.22), (0.64, 0.13), (0.80, 0.08)], y)
+            + self.muscle * between([(0.12, 0.0), (0.24, 0.03), (0.36, 0.15), (0.47, 0.02), (0.56, 0.0), (0.70, 0.14), (0.82, 0.08)], y);
+        // Between the thighs it stays as it is: drawn in there too, they would part below the seam and leave a hole.
+        let inside = if (x - mid.x) * side < 0.0 { leg + (1.0 - leg) * smooth(0.60, 0.74, y) } else { leg };
+        let mut limb = mid + (Vec2::new(x, z) - mid) * Vec2::new(inside, leg);
+        limb.x -= side * self.fit * between([(0.0, 0.020), (0.36, 0.023), (0.52, 0.013), (0.70, 0.003), (0.82, 0.0)], y);
+        limb.y -= self.fit * between([(0.06, 0.0), (0.14, 0.006), (0.36, 0.020), (0.52, 0.008), (0.70, 0.0)], y);
+        if self.fit > 0.0 && y < 0.80 {
+            limb.x = side * (limb.x * side).max(0.003);
+        }
+        let mut to = Vec2::new(x * wide, z * deep) * of_trunk + limb * (1.0 - of_trunk);
+        // A sleeve is slimmer about the arm's own middle, and its cuff closes round the wrist; a hand is thinner than that and stays.
+        if arm > 0.0 {
+            let [low, high, top] = self.arm;
+            let part = |a: Vec3, b: Vec3| a.lerp(b, ((y - a.y) / (b.y - a.y).max(1e-4)).clamp(0.0, 1.0));
+            let bone = if y < high.y { part(low, high) } else { part(high, top) };
+            let off = Vec2::new(x - bone.x * side, z - bone.z);
+            let slim = arm * (0.24 * self.trim + 0.043 * self.broad - 0.10 * self.muscle).max(0.0) * smooth(0.95, 1.02, y) * smooth(1.40, 1.27, y);
+            let cuff = arm * self.fit * smooth(0.855, 0.880, y) * smooth(1.08, 0.96, y);
+            let round = Vec2::new(off.x * 0.88, off.y).length();
+            let close = if round > 0.034 { (0.034 + (round - 0.034) * 0.30) / round } else { 1.0 };
+            to += off * ((1.0 - slim) * (1.0 + (close - 1.0) * cuff) - 1.0);
+        }
+        // An arm goes with its shoulder, as it is; the back broadens up to it.
+        to.x += side * self.broad * 0.034 * (arm + trunk * smooth(0.03, 0.15, x.abs()) * smooth(0.98, 1.24, y));
+        let up = self.level * 0.024 * (arm + trunk * smooth(0.075, 0.165, x.abs()) * smooth(1.24, 1.35, y));
+        let falls = between([(0.07, 0.0), (0.088, 0.024), (0.10, 0.022), (0.12, 0.011), (0.15, 0.0), (0.20, -0.005)], x.abs());
+        let falls = self.falls * smooth(1.34, 1.40, y) * (trunk * smooth(0.076, 0.090, x.hypot(z)) * falls - arm * 0.005);
+        Vec3::new(to.x, y + up + falls + trunk * self.lifts(y) + arm * self.lifts(SHOULDER.y), to.y)
+    }
 }
 
 /// A place of the head as large as heads are.
@@ -650,7 +804,7 @@ impl Goes {
         const AT: f32 = 1.47;
         // Necks were modelled long: the chin comes nearer to the collar.
         const DOWN: f32 = 0.014;
-        Vec3::new(self.collar.x, (AT + self.collar.y) * self.size - AT - DOWN, self.collar.z)
+        Vec3::new(self.collar.x, (AT + self.collar.y + self.shape.lifts(AT)) * self.size - AT - DOWN, self.collar.z)
     }
 
     /// The top of somebody's head, about.
@@ -673,7 +827,8 @@ impl Goes {
         let wide = self.wide + (1.0 - self.wide) * collar;
         let q = p + d;
         let side = p.x.signum();
-        let from = SHOULDER * Vec3::new(side, 1.0, 1.0);
+        let q = self.shape.of(q, arm);
+        let from = self.shape.of(SHOULDER * Vec3::new(side, 1.0, 1.0), 1.0);
         let q = from + Quat::from_rotation_z(-side * self.arms_in * arm) * (q - from);
         Vec3::new(q.x * wide, q.y * self.size, q.z * wide)
     }
