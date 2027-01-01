@@ -39,6 +39,8 @@ const EDGED: f32 = 13.0;
 const WORN: f32 = 15.0;
 /// Locks of hair whose picture runs from root to tip.
 const HAIR: f32 = 16.0;
+/// Lashes, each a band that the shader turns to the eye and keeps a dot wide (`bones::apart`).
+const LASHES: f32 = 17.0;
 /// Panes before a room that is there: clear from near by (`real_windows`).
 const CLEAR: f32 = 1.0;
 /// The same in the lighthouse, and its painted panes too: from near by those look like the bare stair behind them.
@@ -591,11 +593,12 @@ fn light_skin(switches: Res<Switches>, mut came: MessageReader<AssetEvent<Painte
     }
 }
 
-/// What a piece of somebody is made of, by the names of `dressed`. Only hair is cut out of a picture.
+/// What a piece of somebody is made of, by the names of `dressed`. Only hair is cut out of a picture, and only lashes are seen through without one.
 pub(super) fn made_of(skin: bool, paint: &StandardMaterial) -> &'static str {
     match paint.alpha_mode {
         _ if skin => "PaintSkin",
         AlphaMode::Mask(_) | AlphaMode::Blend | AlphaMode::AlphaToCoverage if paint.base_color_texture.is_some() => "PaintHair",
+        AlphaMode::Blend => "PaintLashes",
         _ => "PaintCloth",
     }
 }
@@ -666,6 +669,7 @@ pub(super) fn dressed(name: &str, mut base: StandardMaterial, area: &CurrentArea
         // Hands and such, and the faces, each with a picture of its own: "PaintSkin_Mara".
         n if n.starts_with("PaintSkin") => 6.0,
         "PaintHair" => HAIR,
+        "PaintLashes" => LASHES,
         // Its vertex colours are light: `LAB_LIGHT` in painted.wesl. What glows by itself or is glass has none.
         n if n.starts_with("Lab_") && !["Lab_Glow", "Lab_Screen", "Lab_Pane", "Lab_Turf"].iter().any(|its| n.starts_with(its)) => LAB,
         n if n.starts_with("Wolf_") => EDGED,
