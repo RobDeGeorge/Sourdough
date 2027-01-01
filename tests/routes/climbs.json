@@ -1,0 +1,87 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "up the ladder on to the deck",
+   "from": [
+    -97.83,
+    11.9,
+    61.78
+   ],
+   "to": [
+    -97.18,
+    65.32
+   ],
+   "expect": "reach",
+   "height": 14.41,
+   "outside": [
+    3.2,
+    110,
+    8,
+    0.1
+   ]
+  },
+  {
+   "name": "backwards off the deck and down the ladder",
+   "from": [
+    -97.2,
+    14.5,
+    65.22
+   ],
+   "to": [
+    -97.79,
+    61.97
+   ],
+   "expect": "reach",
+   "backward": true,
+   "outside": [
+    3.2,
+    -110,
+    8,
+    0.1
+   ]
+  },
+  {
+   "name": "up the rope and off it on to the deck",
+   "from": [
+    -102.94,
+    11.9,
+    63.57
+   ],
+   "to": [
+    -98.47,
+    65.76
+   ],
+   "expect": "reach",
+   "height": 14.41,
+   "sprint": [
+    [
+     "jump",
+     [
+      -100.48,
+      63.12
+     ]
+    ],
+    [
+     "jump:14.3",
+     [
+      -99.1,
+      62.87
+     ]
+    ]
+   ],
+   "outside": [
+    3.4,
+    100,
+    5,
+    0.1
+   ],
+   "through": [
+    [
+     -99.0,
+     62.85
+    ]
+   ]
+  }
+ ]
+}
