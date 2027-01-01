@@ -13,6 +13,7 @@ use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 
 use super::painted::Painted;
+use super::shade_reach::Beyond;
 
 /// How much of the way to the line lies on either side of it.
 const WIDTH: f32 = 0.10;
@@ -141,9 +142,11 @@ fn soften(
     steps: Res<Steps>,
     mut commands: Commands,
     mut paints: Query<&mut MeshMaterial3d<Painted>>,
-    mut new: Query<(Entity, &mut VisibilityRange, Option<&Softened>, Option<&Aabb>, Has<NotShadowCaster>, Has<NoFrustumCulling>, Option<&Fades>), New>,
+    mut new: Query<(Entity, &mut VisibilityRange, Option<&Softened>, Option<&Aabb>, (Has<NotShadowCaster>, Has<Beyond>), Has<NoFrustumCulling>, Option<&Fades>), New>,
 ) {
-    for (entity, mut range, done, bounds, no_shadow, unbounded, fades) in &mut new {
+    for (entity, mut range, done, bounds, (no_shadow, beyond), unbounded, fades) in &mut new {
+        // Passed over only for now: it will throw its shadow again.
+        let no_shadow = no_shadow && !beyond;
         let fades = fades.copied();
         if done.is_some_and(|done| done.made == *range && done.at == steps.further && done.fades == fades) {
             continue;
