@@ -334,6 +334,8 @@ const SHEDS: f32 = 4.0;
 /// So far beside a cable the hands still get hold of it, and so far before its end they let go.
 const HOOKS: f32 = 0.45;
 const ENDS: f32 = 0.9;
+/// To the side with a jump off it, in metres a second.
+const ASIDE: f32 = 3.5;
 /// So long after the hands got hold of it Space does nothing, in seconds.
 const SETTLES: f32 = 0.25;
 /// Round a rope, radians a second.
@@ -809,7 +811,10 @@ impl Moves {
         // Uphill until it is all gone, and then one drops.
         if ask.jump || ask.crouch || left < ENDS || speed <= 0.3 && down <= -0.02 {
             lets_go(self);
-            m.vel = if ask.jump { goes.with_y(r.wall_up + goes.y.max(0.0)) } else { goes };
+            // Off to the side one wants to go, or else to the right: straight up the cable would go through the body.
+            let right = along.with_y(0.0).normalize_or_zero().cross(Vec3::Y) * way;
+            let side = if ask.way.dot(right) < -0.05 { -right } else { right };
+            m.vel = if ask.jump { goes.with_y(r.wall_up + goes.y.max(0.0)) + side * ASIDE } else { goes };
             return false;
         }
         // The body swings in under the hands while it goes along.
@@ -1995,6 +2000,8 @@ mod tests {
         let (leaves, _) = off[at(1.2) + 1];
         assert!(leaves.vel.y > 4.5 && level(&leaves) > RUN, "{leaves:?}");
         assert!(off[at(1.2)..at(1.6)].iter().all(|(_, s)| s.gliding().is_none()));
+        // And the cable, 2.9 m up, does not go through the body on the way.
+        assert!(off[at(1.2) + 1..].iter().all(|(m, _)| m.feet().y + 1.75 < 2.9 || m.pos.z.abs() > 0.2), "{:?}", off.iter().skip(at(1.2)).find(|(m, _)| m.feet().y + 1.75 >= 2.9).map(|(m, _)| m.pos));
         // A second Space right after the grab is part of the jump at it.
         let twice = zips(0.0, 1.6, 0.0, |_, i| (i == at(0.25) || i == at(0.45), false));
         assert!(twice[at(0.5)..].iter().all(|(_, s)| s.gliding().is_some()));
