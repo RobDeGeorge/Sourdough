@@ -12,7 +12,10 @@
 //! `MINDTIDE_LEVEL=high` takes all of a level (`graphics.rs`), also where speeds are measured.
 //! `MINDTIDE_FINER=auto` lets a test build choose as a player's does, on a screen nobody sees, and tells every five seconds how fast it is.
 use bevy::anti_alias::contrast_adaptive_sharpening::ContrastAdaptiveSharpening;
+use bevy::camera::visibility::{RenderLayers, VisibilitySystems};
 use bevy::camera::{CameraUpdateSystems, RenderTarget};
+use bevy::light::SimulationLightSystems;
+use bevy::light::cluster::Clusters;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::window::{Monitor, OnMonitor, PrimaryWindow};
@@ -196,6 +199,92 @@ pub struct Drawn(pub f32);
 #[derive(Component)]
 struct Front;
 
+/// So many pictures are drawn before the world may stand still, and again before it goes back into the window: by then shadows,
+/// grass and whatever sleeps while nobody looks are as they should be.
+const FRESH: u32 = 8;
+
+/// The layers of the pages' own rooms: studio.rs, figure.rs and bag.rs.
+const ROOMS: [usize; 3] = [13, 14, 15];
+
+/// While the character page covers the world, the world's last picture stays standing behind it and nothing of it is drawn:
+/// that was nine tenths of what the page cost the graphics card. Time, sounds and people go on. In the very picture in which the
+/// page is gone the world is drawn again. Switch `page_rests`.
+#[derive(Resource, Default)]
+pub struct Rests {
+    wanted: bool,
+    /// The world has a picture of its own, and the interface is drawn over that. Until it is woken and fresh again.
+    apart: bool,
+    /// How many pictures of it have been drawn since something was new.
+    drawn: u32,
+    /// Whose eyes are shut meanwhile: the player's, and those of mirrors and openings.
+    shut: Vec<Entity>,
+}
+
+impl Rests {
+    fn ask(&mut self, wanted: bool) {
+        if self.wanted != wanted {
+            (self.wanted, self.drawn) = (wanted, 0);
+            self.apart |= wanted;
+        }
+    }
+}
+
+/// Never while the loader is up: then the world's programs would not be made.
+fn ask(panel: Res<super::Panel>, switches: Res<crate::switches::Switches>, unseen: Option<Res<crate::ready::Unseen>>, mut rests: ResMut<Rests>) {
+    let covered = matches!(*panel, super::Panel::Person) && super::maker::on(&switches) && switches.on("page_rests");
+    rests.ask(covered && !unseen.is_some_and(|u| u.0));
+}
+
+/// Shuts the eyes that see the world, and opens them again. The pages' own rooms are on layers of their own.
+fn rest(kept: Res<Kept>, mut rests: ResMut<Rests>, mut eyes: Query<(Entity, &mut Camera, Option<&RenderLayers>), With<Camera3d>>, mut was: Local<Option<crate::graphics::Graphics>>) {
+    // Other settings: once more, as they say.
+    if was.replace(kept.graphics).is_some_and(|was| was != kept.graphics) {
+        rests.drawn = 0;
+    }
+    if !rests.apart {
+        return;
+    }
+    let rests = &mut *rests;
+    if rests.wanted && rests.drawn >= FRESH {
+        // Mirrors open theirs by themselves, in every picture.
+        for (eye, mut camera, layers) in &mut eyes {
+            if camera.is_active && !layers.is_some_and(|l| l.intersects(&RenderLayers::from_layers(&ROOMS))) {
+                camera.is_active = false;
+                if !rests.shut.contains(&eye) {
+                    rests.shut.push(eye);
+                }
+            }
+        }
+        return;
+    }
+    for eye in rests.shut.drain(..) {
+        if let Ok((_, mut camera, _)) = eyes.get_mut(eye) {
+            camera.is_active = true;
+        }
+    }
+    rests.drawn += 1;
+    if !rests.wanted && rests.drawn > FRESH {
+        rests.apart = false;
+    }
+}
+
+/// How far off the last lamp is that an eye sees the engine learns from the card, some pictures late, and it divides the view by that.
+/// Of an eye that is shut it notes 0 (bevy_light 0.20.1, src/cluster/assign.rs, line 813): opened again, lamps shone five metres far for
+/// three or four pictures. So what was last true is put back. Mirrors and portals open and shut theirs too.
+fn lamps_reach(mut eyes: Query<(Entity, &mut Clusters)>, mut last: Local<bevy::ecs::entity::EntityHashMap<f32>>) {
+    last.retain(|eye, _| eyes.contains(*eye));
+    for (eye, mut clusters) in &mut eyes {
+        match clusters.last_frame_farthest_z {
+            Some(far) if far > 0.0 => _ = last.insert(eye, far),
+            _ => {
+                if let Some(far) = last.get(&eye) {
+                    clusters.bypass_change_detection().last_frame_farthest_z = Some(*far);
+                }
+            }
+        }
+    }
+}
+
 pub struct FinerPlugin;
 
 impl Plugin for FinerPlugin {
@@ -215,7 +304,8 @@ impl Plugin for FinerPlugin {
         if !finer.settled || finer.unseen {
             app.add_systems(Update, (switched, notice.in_set(crate::state::Playing), go_further.run_if(|| std::env::var_os("MINDTIDE_FAR").is_none())).chain().before(fit));
         }
-        app.insert_resource(Screen(PICTURES)).init_resource::<Drawn>().insert_resource(finer).add_systems(Update, (crisp, fit, fit_offscreen.run_if(resource_exists::<Picture>))).add_systems(PostUpdate, look_again.before(CameraUpdateSystems));
+        app.add_systems(PostUpdate, lamps_reach.before(SimulationLightSystems::AssignLightsToClusters));
+        app.insert_resource(Screen(PICTURES)).init_resource::<Drawn>().init_resource::<Rests>().insert_resource(finer).add_systems(PostUpdate, rest.before(CameraUpdateSystems).before(VisibilitySystems::CheckVisibility)).add_systems(Update, ask.after(super::Pages).before(fit).before(fit_offscreen)).add_systems(Update, (crisp, fit, fit_offscreen.run_if(resource_exists::<Picture>))).add_systems(PostUpdate, look_again.before(CameraUpdateSystems));
     }
 }
 
@@ -238,12 +328,18 @@ fn notice(
     screens: Query<&Monitor>,
     on: Query<&OnMonitor, With<PrimaryWindow>>,
     eye: Option<Single<&GlobalTransform, With<PlayerCamera>>>,
-    kept: Res<Kept>,
+    (kept, rests): (Res<Kept>, Res<Rests>),
     mut screen: ResMut<Screen>,
     mut finer: ResMut<Finer>,
     mut last: Local<Option<(Vec3, Quat)>>,
     mut told: Local<(f32, u32, f32)>,
 ) {
+    // Without the world a picture is quick, and says nothing of how much room there is with it: the look begins anew.
+    if rests.apart {
+        let finer = finer.bypass_change_detection();
+        (finer.waited, finer.pictures, finer.slowest) = (0.0, 0, 0.0);
+        return;
+    }
     // Behind other windows a game may be drawn seldom.
     let Some(eye) = eye.filter(|_| finer.unseen || windows.iter().any(|w| w.focused)) else { return };
     if let Some(shows) = on.single().ok().and_then(|on| screens.get(on.0).ok()).and_then(|s| s.refresh_rate_millihertz) {
@@ -286,15 +382,29 @@ fn crisp(finer: Res<Finer>, switches: Res<crate::switches::Switches>, eye: Optio
 }
 
 /// Without a window: just the large picture, to measure what it costs. Averaging it down is not in that.
-fn fit_offscreen(finer: Res<Finer>, world: Option<Single<Entity, With<PlayerCamera>>>, mut now: Local<Option<(Entity, UVec2)>>, mut images: ResMut<Assets<Image>>, mut commands: Commands) {
+fn fit_offscreen(finer: Res<Finer>, world: Option<Single<Entity, With<PlayerCamera>>>, mut now: Local<Option<(Entity, UVec2, bool)>>, mut images: ResMut<Assets<Image>>, mut commands: Commands, (mut rests, shown, front): (ResMut<Rests>, Res<Picture>, Query<Entity, With<Front>>)) {
     let Some(world) = world else { return };
     let size = crate::world::offscreen::size().as_vec2();
     let size = (size * finer.times(size)).round().as_uvec2();
-    if now.replace((*world, size)).is_none_or(|was| was != (*world, size)) {
-        let picture = images.add(Image::new_target_texture(size.x, size.y, TextureFormat::Bgra8UnormSrgb, None));
-        commands.entity(*world).insert(RenderTarget::Image(picture.clone().into()));
-        commands.insert_resource(Picture(picture));
+    let was = now.replace((*world, size, rests.apart));
+    if was == *now {
+        return;
     }
+    let mut another = || images.add(Image::new_target_texture(size.x, size.y, TextureFormat::Bgra8UnormSrgb, None));
+    let picture = if was.is_some_and(|was| was.1 == size) { shown.0.clone() } else { another() };
+    front.iter().for_each(|old| commands.entity(old).despawn());
+    if rests.apart {
+        let behind = another();
+        commands.entity(*world).insert(RenderTarget::Image(behind.clone().into())).remove::<bevy::ui::IsDefaultUiCamera>();
+        before(&mut commands, RenderTarget::Image(picture.clone().into()), behind);
+        rests.drawn = 0;
+    } else {
+        commands.entity(*world).insert(RenderTarget::Image(picture.clone().into()));
+        if was.is_some_and(|was| was.2) {
+            commands.entity(*world).insert(bevy::ui::IsDefaultUiCamera);
+        }
+    }
+    commands.insert_resource(Picture(picture));
 }
 
 /// A camera that is given something else to draw into goes on with the size and the scale of what it had: the engine looks again
@@ -313,12 +423,13 @@ fn fit(
     mut now: Local<Option<(Entity, UVec2)>>,
     mut images: ResMut<Assets<Image>>,
     mut commands: Commands,
+    mut rests: ResMut<Rests>,
 ) {
     let (Some(window), Some(world)) = (window, world) else { return };
     let size = window.physical_size();
     let times = finer.times(size.as_vec2());
     drawn.set_if_neq(Drawn(times));
-    if times == 1.0 || size.min_element() == 0 {
+    if times == 1.0 && !rests.apart || size.min_element() == 0 {
         if now.take().is_some_and(|(camera, _)| camera == *world) {
             commands.entity(*world).insert((RenderTarget::default(), bevy::ui::IsDefaultUiCamera));
         }
@@ -332,14 +443,21 @@ fn fit(
         return;
     }
     *now = Some((*world, size));
+    // It is empty yet.
+    rests.drawn = 0;
     let picture = images.add(Image::new_target_texture(size.x, size.y, TextureFormat::Bgra8UnormSrgb, None));
     commands.entity(*world).insert(RenderTarget::Image(picture.clone().into())).remove::<bevy::ui::IsDefaultUiCamera>();
     for old in &front {
         commands.entity(old).despawn();
     }
+    before(&mut commands, RenderTarget::default(), picture);
+}
+
+/// A camera for the interface, with the world's picture behind it.
+fn before(commands: &mut Commands, into: RenderTarget, picture: Handle<Image>) {
     // As many samples as the loader's camera (`stopgap` in `hud.rs`): on one window they share a
     // depth picture, and with any other number the graphics card refuses and the game ends.
-    let camera = commands.spawn((Front, Camera2d, Camera { order: 5, ..default() }, bevy::ui::IsDefaultUiCamera)).id();
+    let camera = commands.spawn((Front, Camera2d, Camera { order: 5, ..default() }, into, bevy::ui::IsDefaultUiCamera)).id();
     commands.spawn((
         Front,
         UiTargetCamera(camera),
@@ -477,6 +595,7 @@ mod tests {
                 .init_resource::<Kept>()
                 .init_resource::<Drawn>()
                 .init_resource::<Finer>()
+                .init_resource::<Rests>()
                 .init_resource::<super::super::look::Theme>()
                 .insert_resource(super::super::Panel::None)
                 .add_systems(Startup, |mut commands: Commands| {
@@ -530,6 +649,70 @@ mod tests {
                 assert!(sizes.contains(&1.25) && sizes.contains(&0.75), "{wide}x{high}: {sizes:?}");
             }
         }
+    }
+
+    #[test]
+    fn an_eye_that_opens_again_knows_how_far_lamps_reach() {
+        let mut app = App::new();
+        app.add_systems(Update, lamps_reach);
+        let [eye, new] = [0; 2].map(|_| app.world_mut().spawn(Clusters::default()).id());
+        let far = |app: &App, eye: Entity| app.world().get::<Clusters>(eye).unwrap().last_frame_farthest_z;
+        for (told, then) in [(Some(260.0), Some(260.0)), (Some(0.0), Some(260.0)), (None, Some(260.0)), (Some(90.0), Some(90.0)), (Some(0.0), Some(90.0))] {
+            app.world_mut().get_mut::<Clusters>(eye).unwrap().last_frame_farthest_z = told;
+            app.update();
+            assert_eq!(far(&app, eye), then);
+        }
+        // Who never saw a lamp is left as it is.
+        assert_eq!(far(&app, new), None);
+    }
+
+    /// Behind the page the world stands still, wakes for another window, and is drawn again in the very picture in which the page is gone.
+    #[test]
+    fn behind_the_page_the_world_rests_and_wakes_as_it_leaves() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Image>();
+        app.init_resource::<Kept>().init_resource::<Drawn>().init_resource::<Finer>().init_resource::<Rests>();
+        app.add_systems(Update, fit).add_systems(PostUpdate, rest);
+        let window = app.world_mut().spawn((Window::default(), PrimaryWindow)).id();
+        let eye = app.world_mut().spawn((PlayerCamera::default(), Camera3d::default(), bevy::ui::IsDefaultUiCamera)).id();
+        let mirror = app.world_mut().spawn(Camera3d::default()).id();
+        let room = app.world_mut().spawn((Camera3d::default(), RenderLayers::layer(ROOMS[1]))).id();
+        let asleep = app.world_mut().spawn((Camera3d::default(), Camera { is_active: false, ..default() })).id();
+        let sees = |app: &App, who: Entity| app.world().get::<Camera>(who).unwrap().is_active;
+        let own = |app: &App| matches!(app.world().get::<RenderTarget>(eye), Some(RenderTarget::Image(_)));
+        let go = |app: &mut App, many: u32| (0..many).for_each(|_| app.update());
+        go(&mut app, 30);
+        assert!(sees(&app, eye) && !own(&app));
+
+        app.world_mut().resource_mut::<Rests>().ask(true);
+        go(&mut app, FRESH);
+        assert!(sees(&app, eye) && own(&app), "first its picture is drawn");
+        go(&mut app, 2);
+        assert!(!sees(&app, eye) && !sees(&app, mirror) && sees(&app, room));
+
+        // Another size: an empty picture is filled, and then it rests again.
+        app.world_mut().get_mut::<Window>(window).unwrap().resolution.set(900.0, 700.0);
+        app.update();
+        assert!(sees(&app, eye) && sees(&app, mirror));
+        go(&mut app, FRESH + 2);
+        assert!(!sees(&app, eye));
+
+        app.world_mut().resource_mut::<Rests>().ask(false);
+        for i in 0..FRESH {
+            app.update();
+            assert!(sees(&app, eye) && sees(&app, mirror) && own(&app), "picture {i}");
+        }
+        go(&mut app, 2);
+        assert!(!app.world().resource::<Rests>().apart && !own(&app));
+        assert!(sees(&app, eye) && sees(&app, mirror) && !sees(&app, asleep));
+        assert_eq!(app.world_mut().query::<&Front>().iter(app.world()).count(), 0);
+
+        // Opened and shut at once: it never rested, and nothing stays behind.
+        app.world_mut().resource_mut::<Rests>().ask(true);
+        app.update();
+        app.world_mut().resource_mut::<Rests>().ask(false);
+        go(&mut app, FRESH + 3);
+        assert!(sees(&app, eye) && !own(&app) && !app.world().resource::<Rests>().apart);
     }
 
     #[test]

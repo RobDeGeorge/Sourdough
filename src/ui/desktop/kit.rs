@@ -12,7 +12,7 @@ use bevy::asset::{AssetLoader, LoadContext, io::Reader};
 use bevy::prelude::*;
 use serde::Deserialize;
 
-use super::folk::{FURTHER, GROWN_ON, Person, anew, before};
+use super::folk::{FURTHER, GROWN_ON, PARTS, Person, anew, before};
 
 /// Sliders that the base body has no list for: they weigh its ages, sexes and builds anew.
 #[cfg(test)]
@@ -32,6 +32,8 @@ const TOGETHER: f32 = 1.5;
 const CLOSE: f32 = 1.1;
 /// Heads were modelled 7.6 to a body and photographs of people have nearer 7: so much larger, from the neck up.
 const LARGER: f32 = 1.055;
+/// So often the difference along the edge of a part is spread over it: enough for the jaw, the widest.
+const EVENLY: usize = 150;
 const NECK: Vec3 = Vec3::new(0.0, 1.475, 0.014);
 /// Where the arms hang from, and how far they are brought in from how clothes are cut: radians.
 const SHOULDER: Vec3 = Vec3::new(0.165, 1.345, 0.016);
@@ -75,7 +77,7 @@ struct Macros {
 fn made_on<'a>(piece: &Follows, head: &'a str) -> &'a str {
     match piece {
         Follows::Hair(_) => before(head),
-        Follows::Own(_) => GROWN_ON,
+        Follows::Own(_) | Follows::Hat(_) => GROWN_ON,
         _ => head,
     }
 }
@@ -325,6 +327,115 @@ impl Kit {
         points.iter_mut().for_each(|p| *p += by);
     }
 
+    /// How much a point of the face belongs to one of `PARTS`, by where it is on the head all others were made on: 1 within, 0 outside.
+    fn part_of(which: usize, p: Vec3) -> f32 {
+        let (x, y, z) = (p.x.abs(), p.y, p.z);
+        // All eyes are at one height and as far forward, so these places hold for everybody.
+        let round = |at: [f32; 3], wide: [f32; 3]| 1.0 - ((Vec3::new(x, y, z) - Vec3::from(at)) / Vec3::from(wide)).length();
+        let nose = round([0.0, 1.583, -0.095], [0.027, 0.046, 0.045]);
+        let ear = round([0.080, 1.583, 0.014], [0.030, 0.050, 0.046]);
+        let inside = match which {
+            // With the brow above them; the nose between them stays.
+            0 => round([0.033, 1.612, -0.068], [0.031, 0.042, 0.050]),
+            1 => nose,
+            // Lips go over whole, and the skin round them needs room to follow. The nose stays as it is.
+            2 => {
+                let wings = round([0.0, 1.580, -0.100], [0.030, 0.0215, 0.040]);
+                let all = smooth(0.0, 0.35, round([0.0, 1.532, -0.080], [0.066, 0.046, 0.066])) * smooth(-0.02, 0.25, -wings);
+                return if Self::lips(p) { 1.0 } else { all };
+            }
+            3 => ear,
+            // Chin and cheeks, up to the ear. High up the cheek it ends slowly: a narrow jaw under full cheeks left a dent there.
+            _ => {
+                let eye = round([0.033, 1.612, -0.068], [0.031, 0.042, 0.050]);
+                return smooth(0.0, 1.0, (1.615 - y) / 0.085) * smooth(0.0, 1.0, (0.060 - z) / 0.120) * smooth(0.0, 1.0, (y - 1.475) / 0.045) * smooth(0.0, 0.8, -nose) * smooth(0.0, 0.5, -ear.max(eye));
+            }
+        };
+        smooth(0.0, 0.35, inside)
+    }
+
+    /// The lips, on the same head.
+    fn lips(p: Vec3) -> bool {
+        p.z < -0.060 && Vec2::new(p.x / 0.029, (p.y - 1.5375) / 0.012).length() < 1.0
+    }
+
+    /// Lays a part of another head into this one, by its shape. What the two differ by along its edge is taken off all through
+    /// it, as evenly as a stretched skin would: so there is no step, and a nose stands out from its own face as from the other.
+    fn lend(&self, part: usize, head: &[Vec3], other: &[Vec3], face: &mut [Vec3]) {
+        let Some(like) = self.heads.get(GROWN_ON) else { return };
+        let mut much: Vec<f32> = like.points.iter().map(|p| Self::part_of(part, *p)).collect();
+        let far: Vec<Vec3> = (0..head.len()).map(|i| other[i] - head[i] - face[i]).collect();
+        let mut skin = vec![false; head.len()];
+        self.body.iter().for_each(|i| skin[*i as usize] = true);
+        let within: Vec<usize> = (0..head.len()).filter(|i| skin[*i] && much[*i] > 0.0 && !self.beside[*i].is_empty()).collect();
+        if within.is_empty() {
+            return;
+        }
+        // At the edge it is all of the difference; within, the mean of what lies beside it, until nothing changes any more.
+        let mut edge = far.clone();
+        let (sum, many) = within.iter().flat_map(|i| &self.beside[*i]).map(|k| *k as usize).filter(|k| much[*k] == 0.0).fold((Vec3::ZERO, 0.0), |(sum, many), k| (sum + far[k], many + 1.0_f32));
+        within.iter().for_each(|i| edge[*i] = sum / many.max(1.0));
+        for _ in 0..EVENLY {
+            for i in &within {
+                let near = &self.beside[*i];
+                let mean = near.iter().map(|k| edge[*k as usize]).sum::<Vec3>() / near.len() as f32;
+                edge[*i] = edge[*i] + (mean - edge[*i]) * 1.7;
+            }
+        }
+        if part == 2 || part == 4 {
+            // Spread evenly, a wider mouth would only count as a wider face. So the lips are moved as one: with the mouth they are
+            // as wide and full as the other's, hung up at their upper edge, for under the nose there is little room. With the jaw they stay one's own.
+            let (whole, round): (Vec<usize>, Vec<usize>) = within.iter().copied().partition(|i| Self::lips(like.points[*i]));
+            let mean = |of: &dyn Fn(usize) -> Vec3, high: f32| {
+                let (sum, many) = whole.iter().filter(|i| like.points[**i].y > high).fold((Vec3::ZERO, 0.0_f32), |(sum, many), i| (sum + of(*i), many + 1.0));
+                sum / many.max(1.0)
+            };
+            if part == 2 {
+                let upper = mean(&|i| far[i], 1.5445);
+                whole.iter().for_each(|i| edge[*i] = upper);
+            } else {
+                let goes = mean(&|i| far[i] - edge[i], 0.0);
+                let share = whole.iter().map(|i| much[*i]).sum::<f32>() / whole.len().max(1) as f32;
+                whole.iter().for_each(|i| (edge[*i], much[*i]) = (far[*i] - goes, share));
+            }
+            for _ in 0..EVENLY {
+                for i in &round {
+                    let near = &self.beside[*i];
+                    let mean = near.iter().map(|k| edge[*k as usize]).sum::<Vec3>() / near.len() as f32;
+                    edge[*i] = edge[*i] + (mean - edge[*i]) * 1.7;
+                }
+            }
+        }
+        within.iter().for_each(|i| face[*i] += (far[*i] - edge[*i]) * much[*i]);
+        // Eyeballs, teeth and the like hang on nothing: each goes as a whole with the skin round it.
+        let mut seen = skin;
+        for start in 0..head.len() {
+            if seen[start] {
+                continue;
+            }
+            let (mut all, mut next) = (vec![start], 0);
+            seen[start] = true;
+            while let Some(i) = all.get(next).copied() {
+                next += 1;
+                for k in self.beside[i].iter().map(|k| *k as usize) {
+                    if !seen[k] {
+                        seen[k] = true;
+                        all.push(k);
+                    }
+                }
+            }
+            let mid = all.iter().map(|i| like.points[*i]).sum::<Vec3>() / all.len() as f32;
+            let share = Self::part_of(part, mid);
+            if share > 0.0 {
+                let (sum, whole) = within.iter().fold((Vec3::ZERO, 1e-9), |(sum, whole), i| {
+                    let w = (-like.points[*i].distance_squared(mid) / (0.015 * 0.015)).exp();
+                    (sum + edge[*i] * w, whole + w)
+                });
+                all.iter().for_each(|i| face[*i] += (far[*i] - sum / whole) * share);
+            }
+        }
+    }
+
     /// Where every point of the skin goes for this person.
     pub fn goes(&self, who: &Person) -> Option<Goes> {
         let head = self.heads.get(&who.from)?;
@@ -351,10 +462,18 @@ impl Kit {
         }
         self.slid(&who.face, false, anew(&who.from), &mut face);
         self.calm(&mut face, 2);
+        let mut lent = vec![Vec3::ZERO; face.len()];
         // All heads are made of the same points, so that between any two of them lies a face as well.
         if let Some((other, much)) = other {
-            face.iter_mut().zip(other.points.iter().zip(&head.points)).for_each(|(d, (is, was))| *d += (*is - *was) * much);
+            lent.iter_mut().zip(other.points.iter().zip(&head.points)).for_each(|(d, (is, was))| *d = (*is - *was) * much);
         }
+        for (part, whose) in who.parts.iter().filter(|_| super::folk::FACE_PARTS.load(std::sync::atomic::Ordering::Relaxed)) {
+            if let (Some(k), Some(other)) = (PARTS.iter().position(|p| p.0 == part), self.heads.get(whose)) {
+                self.lend(k, &head.points, &other.points, &mut lent);
+            }
+        }
+        // Age and sliders work on whatever face that makes.
+        face.iter_mut().zip(&lent).for_each(|(d, lent)| *d += *lent);
         let eyes = self.eyes.each_ref().map(|eye| {
             let ball = |at: &dyn Fn(usize) -> Vec3| {
                 let mid = eye.iter().map(|i| at(*i as usize)).sum::<Vec3>() / eye.len().max(1) as f32;
@@ -512,7 +631,7 @@ impl Kit {
     /// Ties every point to the skin nearest to it.
     /// Hair, hats and beards made for a head go over to the one that took its place: by as much as the two lie apart beneath them.
     fn carried(&self, points: &mut [Vec3], knots: &[Knot], to: &Follows) {
-        let (Follows::Hair(head) | Follows::Own(head)) = to else { return };
+        let (Follows::Hair(head) | Follows::Own(head) | Follows::Hat(head)) = to else { return };
         let made = made_on(to, head);
         let (Some(was), Some(is)) = (self.heads.get(made), self.heads.get(head)) else { return };
         if made == head {
@@ -526,11 +645,11 @@ impl Kit {
     pub fn tie(&self, points: &[Vec3], to: &Follows) -> Vec<Knot> {
         let (skin, wants): (&[Vec3], &dyn Fn(&[u16; 4]) -> bool) = match to {
             Follows::Dress => (&self.dressed, &|_| true),
-            Follows::Skin(head) | Follows::Hair(head) | Follows::Own(head) | Follows::Eye(head, _) => {
+            Follows::Skin(head) | Follows::Hair(head) | Follows::Own(head) | Follows::Hat(head) | Follows::Eye(head, _) => {
                 // Hair was made on the older head: it is tied to that one, and then `carried`.
                 let of = made_on(to, head);
                 let Some(head) = self.heads.get(of) else { return vec![] };
-                let ears = matches!(to, Follows::Hair(_) | Follows::Own(_));
+                let ears = matches!(to, Follows::Hair(_) | Follows::Own(_) | Follows::Hat(_));
                 (&head.points, if ears { &|q| !q.iter().any(|i| self.ears[*i as usize]) } else { &|_| true })
             }
         };
@@ -539,7 +658,12 @@ impl Kit {
         let net = Net::new(skin, &tris);
         // Hair that hangs beside the neck goes with the head it hangs from: else a lock is torn between the two.
         let hangs = |p: Vec3| matches!(to, Follows::Hair(_)) && (p.x.abs() > 0.07 || p.z > 0.02);
-        points.iter().map(|p| net.nearest(skin, &tris, if hangs(*p) { p.with_y(p.y.max(1.565)) } else { *p })).collect()
+        let low = |p: Vec3| match to {
+            Follows::Hat(_) => p.y.max(1.628),
+            _ if hangs(p) => p.y.max(1.565),
+            _ => p.y,
+        };
+        points.iter().map(|p| net.nearest(skin, &tris, p.with_y(low(*p)))).collect()
     }
 }
 
@@ -575,6 +699,8 @@ pub enum Follows {
     Hair(String),
     /// Hair and beard made on `folk::GROWN_ON` and carried over to this head: tied, each to the skin it grows from.
     Own(String),
+    /// A hat made on `folk::GROWN_ON`: it goes with the skull alone, or the ears and the neck below pull folds into it.
+    Hat(String),
     /// Which of the two eyes in the file.
     Eye(String, usize),
     /// The body, from the neck down.
@@ -661,7 +787,7 @@ impl Goes {
                 let eye = if self.eyes[0].was.distance_squared(mid) < self.eyes[1].was.distance_squared(mid) { &self.eyes[0] } else { &self.eyes[1] };
                 points.iter().map(|p| larger(eye.is + (*p - eye.was) * eye.size) + self.neck()).collect()
             }
-            Follows::Skin(_) | Follows::Hair(_) | Follows::Own(_) => points.iter().zip(knots).map(|(p, k)| larger(*p + by(&self.face, k)) + self.neck()).collect(),
+            Follows::Skin(_) | Follows::Hair(_) | Follows::Own(_) | Follows::Hat(_) => points.iter().zip(knots).map(|(p, k)| larger(*p + by(&self.face, k)) + self.neck()).collect(),
             Follows::Dress => points
                 .iter()
                 .zip(knots)
@@ -860,7 +986,7 @@ impl Part {
             self.points.iter().zip(&by).map(|(p, by)| goes.dress(*p, by.truncate(), by.w)).collect()
         };
         // A lock of hair keeps the light it was given; skin and cloth turn as they are bent.
-        if matches!(self.follows, Follows::Hair(_) | Follows::Own(_) | Follows::Eye(..)) {
+        if matches!(self.follows, Follows::Hair(_) | Follows::Own(_) | Follows::Hat(_) | Follows::Eye(..)) {
             return (points, self.normals.clone());
         }
         let (was, is) = (self.facing(&self.points), self.facing(&points));
@@ -929,6 +1055,52 @@ mod tests {
         assert!(by[0].length() < 0.02 && by[119].distance(Vec4::new(0.03, 0.0, 0.0, 1.0)) < 0.02, "and further off all is as it was: {} {}", by[0], by[119]);
     }
 
+    /// A part of another face: nothing outside it moves, there is no step at its edge, and eyes sit in their lids as on the other.
+    #[test]
+    fn a_part_of_another_face_goes_in_without_a_step() {
+        let kit = kit();
+        let like = &kit.heads[GROWN_ON].points;
+        for (from, other) in [("mara2", "fisher2"), ("sailor2", "june"), ("bram", "ruth"), ("fisher2", "mara2")] {
+            let (own, its) = (&kit.heads[from].points, &kit.heads[other].points);
+            for (k, (part, _)) in PARTS.iter().enumerate() {
+                let goes = kit.goes(&Person { from: from.into(), parts: [(part.to_string(), other.to_string())].into(), ..default() }).unwrap();
+                let moved = goes.face.iter().map(|d| d.length()).fold(0.0, f32::max);
+                assert!((0.0008..0.030).contains(&moved), "{part} of {other} on {from}: {moved}");
+                let skin = || kit.body.iter().map(|i| *i as usize).filter(|i| like[*i].y > 1.53);
+                for i in skin() {
+                    assert!(Kit::part_of(k, like[i]) > 0.0 || goes.face[i].length() < 1e-5, "{part}: {i} lies outside");
+                    for n in kit.beside[i].iter().map(|n| *n as usize) {
+                        // Never steeper than the two heads themselves are against each other, and a little.
+                        let (is, was) = (goes.face[i].distance(goes.face[n]), (its[i] - own[i]).distance(its[n] - own[n]));
+                        // Behind an ear skull and shell lie close together.
+                        assert!(is < was + if *part == "ears" { 0.0030 } else { 0.0016 }, "{part} of {other} on {from}: a step of {is} where they have {was}, at {}", like[i]);
+                    }
+                }
+                if *part == "mouth" {
+                    let by = |all: &dyn Fn(usize) -> Vec3, k: usize| -> f32 {
+                        let (low, high) = skin().filter(|i| Kit::lips(like[*i])).map(|i| all(i)[k]).fold((f32::MAX, f32::MIN), |(low, high), v| (low.min(v), high.max(v)));
+                        high - low
+                    };
+                    let (wide, want) = (by(&|i| own[i] + goes.face[i], 0), by(&|i| its[i], 0));
+                    assert!((wide - want).abs() < 0.0005, "{other}'s lips on {from}: {wide} wide, not {want}");
+                    let nose = skin().filter(|i| like[*i].x.abs() < 0.022 && (1.5605..1.600).contains(&like[*i].y) && like[*i].z < -0.088).map(|i| goes.face[i].length()).fold(0.0, f32::max);
+                    assert!(nose < 0.0003, "{from}'s nose moves {nose} with {other}'s mouth");
+                }
+                if *part == "eyes" {
+                    for eye in &kit.eyes {
+                        let ball = |all: &dyn Fn(usize) -> Vec3| eye.iter().map(|i| all(*i as usize)).sum::<Vec3>() / eye.len() as f32;
+                        let mid = ball(&|i| like[i]);
+                        let lids: Vec<usize> = skin().filter(|i| like[*i].distance(mid) < 0.019).collect();
+                        assert!(lids.len() > 20);
+                        let (is, want) = (ball(&|i| own[i] + goes.face[i]), ball(&|i| its[i]));
+                        let off = lids.iter().map(|i| ((own[*i] + goes.face[*i] - is) - (its[*i] - want)).length()).sum::<f32>() / lids.len() as f32;
+                        assert!(off < 0.0015, "{other}'s eye in {from}'s face lies {off} off its lids");
+                    }
+                }
+            }
+        }
+    }
+
     fn kit() -> Kit {
         Kit::read(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/things/people/kit.folk")).unwrap()).unwrap()
     }
@@ -963,7 +1135,7 @@ mod tests {
     fn hair_carried_over_lies_as_it_did() {
         let kit = kit();
         let skin: Vec<usize> = (0..kit.heads[GROWN_ON].points.len()).filter(|i| kit.heads[GROWN_ON].points[*i].y > 1.60 && !kit.beside[*i].is_empty()).step_by(40).collect();
-        for head in ["sailor2", "fisher2", "june", "edda"] {
+        for head in ["sailor2", "fisher2", "june", "edda", "ruth", "bram", "silas", "ines", "finn", "otis"] {
             let follows = Follows::Own(head.into());
             let mut hair: Vec<Vec3> = skin.iter().map(|i| kit.heads[GROWN_ON].points[*i]).collect();
             let knots = kit.tie(&hair, &follows);
@@ -976,7 +1148,7 @@ mod tests {
     #[test]
     fn a_face_mixed_wholly_is_the_other_one() {
         let kit = kit();
-        for (a, b) in [("mara2", "fisher2"), ("mara2", "sailor2"), ("fisher2", "sailor2"), ("june", "edda"), ("mara2", "june")] {
+        for (a, b) in [("mara2", "fisher2"), ("mara2", "sailor2"), ("fisher2", "sailor2"), ("june", "edda"), ("mara2", "june"), ("ruth", "bram"), ("silas", "ines"), ("finn", "otis")] {
             let (from, to) = (&kit.heads[a], &kit.heads[b]);
             let of = |mix| kit.goes(&Person { from: a.into(), with: b.into(), mix, ..default() }).unwrap();
             let (whole, half, none) = (of(1.0), of(0.5), of(0.0));
