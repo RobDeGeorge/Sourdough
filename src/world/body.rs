@@ -559,11 +559,18 @@ fn stand(
                         // A little too far off the hand is already on its way there.
                         let leans = (1.0 - ((shoulder.distance(rim) - 0.64) / 0.30).clamp(0.0, 1.0)) * (1.0 - cabin.sits);
                         let rim = shoulder + (rim - shoulder).clamp_length_max(0.60);
-                        let leans = leans * leans * (3.0 - 2.0 * leans);
+                        let hoop = cabin.rim[i].y > 1.4;
+                        // The other hand lets go of the rim as one turns to her bow, or the arm would be bent behind the back.
+                        let faces = if hoop { 1.0 } else { ((cabin.turned.map_or(0.0, f32::abs) - 0.6) / 0.6).clamp(0.0, 1.0) };
+                        let leans = leans * leans * (3.0 - 2.0 * leans) * faces;
                         plan.hands[i] = plan.hands[i].map(|free| free.lerp(rim, leans));
                         let inwards = cabin.frame.rotation * Vec3::new(-cabin.rim[i].x.signum(), 0.0, 0.0);
-                        let hoop = cabin.rim[i].y > 1.4;
                         plan.palms[i] = if hoop { (cabin.frame.rotation * Vec3::NEG_Z, inwards, leans) } else { (inwards, Vec3::NEG_Y, leans) };
+                    }
+                    // A foot as high as the hips goes over with the knee above it, and the shin hangs.
+                    for leg in 0..2 {
+                        let lifts = ((plan.ankles[leg].y - (eye.y - 0.735) + 0.50) / 0.35).clamp(0.0, 1.0);
+                        plan.knees[leg] = plan.knees[leg].lerp(turn * Vec3::new(side(leg) * 0.5, 1.3, -0.5), lifts * lifts * (3.0 - 2.0 * lifts));
                     }
                     // On her floor the feet lie flat, and only on the pedals do the toes come up.
                     plan.soles = [turn * Quat::from_rotation_x(0.35 * cabin.sits); 2];
