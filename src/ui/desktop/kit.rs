@@ -1033,7 +1033,8 @@ impl Round {
             let first = welded[i] as usize;
             by[i] += if first == i { Vec3::ZERO } else { by[first] - was[first] };
         }
-        for (i, k) in &self.lining {
+        // In the mouth it stays with the lips.
+        for (i, k) in self.lining.iter().filter(|(i, _)| !Kit::lips(points[*i as usize])) {
             let evened = by[*k as usize] - was[*k as usize];
             // So much deeper too: skin drawn flat came so near its lining that a black dot of it showed.
             by[*i as usize] += evened + Vec3::Z * evened.length();
