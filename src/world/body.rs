@@ -525,15 +525,15 @@ fn stand(
         (None, last) => *last = None,
     }
     // One does not work with one glove.
-    let gloved = matches!(wrists.0, [None, Some(_)]) && !wrists.1[1];
+    let gloved = wrists.0[1].is_some() && !wrists.1[1] && (wrists.0[0].is_none() || wrists.1[0]);
     let used = if *mode == MoveMode::Walk { uses.wrists(camera.translation, intent.yaw) } else { [None; 2] };
     let hands = [0, 1].map(|side| match mode {
         MoveMode::Row if grips.0[side].is_some() => CLOSED,
         MoveMode::Ride => CLOSED,
         MoveMode::Walk if (moves.climbing().is_some() || moves.gliding().is_some()) && switches.on("moves_body") && wrists.0[side].is_none() => CLOSED,
         _ if side == 1 && ball.is_some_and(|b| b.2) => BALL,
-        _ if wrists.1[side] || used[side].is_some_and(|u| u.1 > 0.5) => CLOSED,
         _ if gloved && side == 0 => GLOVED,
+        _ if wrists.1[side] || used[side].is_some_and(|u| u.1 > 0.5) => CLOSED,
         _ => OPEN,
     });
     for (mut v, hand, old) in &mut flesh {

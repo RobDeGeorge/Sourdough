@@ -204,7 +204,7 @@ fn second(
     for (of, second, mut at, mut seen) in &mut pieces {
         let Some((thing, tool)) = gloves.get(of.parent()).ok().and_then(|g| things.get(g.parent()).ok()).filter(|(t, _)| t.place == Place::Hand) else { continue };
         let away = thing.draw.lets_go();
-        seen.set_if_neq(if thing.draw.one_handed() { Visibility::Hidden } else { Visibility::Inherited });
+        seen.set_if_neq(if thing.draw.reaches_out() { Visibility::Hidden } else { Visibility::Inherited });
         let to = if away > 0.0 && thing.draw.goes_round() {
             let back = camera.rotation.inverse();
             let shoulder = on.shoulder(camera.rotation) * Vec3::new(-1.0, 1.0, 1.0);
@@ -280,6 +280,7 @@ fn show(
         let Ok((thing, _, hands, seen)) = hands.get(of.parent()) else { continue };
         let Ok((held, tool)) = things.get(thing.parent()) else { continue };
         if *seen != Visibility::Hidden && (cuff.right || !held.draw.one_handed()) {
+            wrists.1[0] |= !cuff.right && held.draw.reaches_out();
             wrists.0[cuff.right as usize] = Some(tool.transform_point(hands.transform_point(at.transform_point(cuff.ends))));
         }
     }
@@ -345,7 +346,8 @@ mod tests {
         let rifle = super::super::holds::of("Laser_Rifle").unwrap();
         let mut draw = super::super::draw::Draw::default();
         draw.come_round(&super::super::draw::manner("Laser_Rifle"), rifle, HANGS);
-        assert!(draw.one_handed());
+        assert!(draw.one_handed() && draw.reaches_out());
+        assert!(!super::super::draw::Draw::default().reaches_out());
     }
 
     /// Note 154: with the portal gun drawn on to the Skimmer, and both arms went up to where it would have been. On foot they still do.

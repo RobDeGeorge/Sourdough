@@ -244,6 +244,11 @@ impl Draw {
         self.goes_round() && self.lets_go() >= 1.0
     }
 
+    /// The left hand is still on its way to what comes: it is the one of one's own arm, for the one on the gun is there before the arm is.
+    pub fn reaches_out(&self) -> bool {
+        self.round.is_some_and(|(_, k)| self.doing != Doing::Held && k < 0.93)
+    }
+
     pub fn goes_round(&self) -> bool {
         self.round.is_some()
     }
@@ -371,7 +376,7 @@ impl Draw {
     /// How far the second hand is from taking hold: 1 is away, 0 has it.
     pub fn lets_go(&self) -> f32 {
         if let Some((_, k)) = self.round.filter(|_| self.doing != Doing::Held) {
-            return 1.0 - soft((k - 0.55) / 0.40);
+            return 1.0 - soft((k - 0.35) / 0.50);
         }
         let k = (self.t / self.long.max(1e-3)).clamp(0.0, 1.0);
         match self.doing {
