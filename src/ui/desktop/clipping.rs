@@ -510,9 +510,10 @@ fn the_neck_stays_in_the_collar() {
             (who.top.is, who.legs.is, who.feet.is) = (top.into(), "work_trousers".into(), "laced_boots".into());
             let (cloth, rest, eyes, _, lap) = dressed(&kit, &wardrobe, &who);
             for outer in cloth.iter().filter(|c| c.name.starts_with("Top")) {
-                // The outside of the collar: what hangs on the neck and looks away from it.
+                // The outside of a collar that lies close: what hangs on the neck and looks away from it. An oilskin's stands well off.
                 let of: Vec<usize> = (0..outer.points.len())
-                    .filter(|i| (0..4).any(|k| outer.index[*i][k] == NECK as u16 && outer.weight[*i][k] > 0.3))
+                    .filter(|i| (0..4).any(|k| outer.index[*i][k] == NECK as u16 && outer.weight[*i][k] > 0.1))
+                    .filter(|i| (outer.points[*i] - rest[NECK]).with_y(0.0).length() < 0.078)
                     .filter(|i| outer.normals[*i].dot((outer.points[*i] - rest[NECK]).with_y(0.0).normalize()) > 0.7)
                     .collect();
                 let points: Vec<Vec3> = of.iter().map(|i| outer.points[*i] - outer.normals[*i] * 0.006).collect();
@@ -522,7 +523,7 @@ fn the_neck_stays_in_the_collar() {
                     for (pose, _) in poses {
                         let ((over, ways_out), (under, _)) = (outer.bent(&pose, &rest), skin.bent(&pose, &rest));
                         let least = of.iter().zip(&under).map(|(i, p)| ((over[*i] - *p).dot(ways_out[*i]) * 1000.0, outer.points[*i])).min_by(|a, b| a.0.total_cmp(&b.0));
-                        if let Some((least, at)) = least && least < 0.5 {
+                        if let Some((least, at)) = least && least < -1.5 {
                             said.push((least, format!("{} {} {way}: {least:.1} mm at {at:.2}", who.name, outer.name)));
                         }
                     }

@@ -285,7 +285,9 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
                 (VertexAttributeValues::Uint16x4(index), VertexAttributeValues::Float32x4(weight))
             } else {
                 let mut bound = (bound.0?, bound.1?);
-                if let (VertexAttributeValues::Uint16x4(index), VertexAttributeValues::Float32x4(weight)) = (&mut bound.0, &mut bound.1) {
+                if let (VertexAttributeValues::Uint16x4(index), VertexAttributeValues::Float32x4(weight)) = (&mut bound.0, &mut bound.1)
+                    && piece.called.starts_with("Top_")
+                {
                     places.iter().zip(index).zip(weight).for_each(|((p, i), w)| collar(*p, &joints, i, w));
                 }
                 bound
@@ -325,33 +327,44 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
     Some(Made { figure: Figure { head: super::folk::before(&who.from).into(), pieces, joints, bulk, eyes: Vec3::new(0.0, EYE_HEIGHT, -FRONT * size), hand }, pictures })
 }
 
-/// How much of the neck's skin at this place goes with the neck at all and not with the chest, and how much of that with the head.
-/// Chest, neck and head all turn about the lower end of the neck. What lies ahead of the throat is the jaw, and goes with the head.
-fn bends(p: Vec3, joints: &Places) -> (f32, f32) {
+/// What the neck hangs on at this place, chest, neck and head, and how much of a place belongs to it at all: not what is wide of it.
+/// All three turn about the lower end of the neck. What lies ahead of the throat is the jaw, and goes with the head.
+fn bends(p: Vec3, joints: &Places) -> ([f32; 3], f32) {
+    let from = p - joints[NECK];
     let long = joints[HEAD].y - joints[NECK].y;
-    let up = (p.y - joints[NECK].y) / long + ((joints[HEAD].z - p.z) / long - 0.7).max(0.0);
-    (smooth(0.09, 0.55, up), smooth(0.60, 1.05, up))
+    let up = from.y / long + ((joints[HEAD].z - p.z) / long - 0.7).max(0.0);
+    let (off, head) = (smooth(0.09, 0.55, up), smooth(0.60, 1.05, up));
+    ([1.0 - off, off * (1.0 - head), off * head], smooth(0.105, 0.080, from.with_y(0.0).length()) * smooth(-0.3, 0.0, up))
 }
 
-/// What the skin of head and neck hangs on: were it stiff down to the shoulders, it would come out of the collar behind as soon as somebody bends.
+/// The skin of head and neck: were it stiff down to the shoulders, it would come out of the collar behind as soon as somebody bends.
 fn neck(p: Vec3, joints: &Places) -> ([u16; 4], [f32; 4]) {
-    let (off, head) = bends(p, joints);
-    ([HEAD as u16, NECK as u16, CHEST as u16, 0], [off * head, off * (1.0 - head), 1.0 - off, 0.0])
+    let ([chest, neck, head], _) = bends(p, joints);
+    // Whatever lies wide of the neck below the jaw is shoulder.
+    let wide = 1.0 - smooth(0.105, 0.080, (p - joints[NECK]).with_y(0.0).length());
+    let wide = wide * (1.0 - head);
+    ([HEAD as u16, NECK as u16, CHEST as u16, 0], [head * (1.0 - wide), neck * (1.0 - wide), chest + (neck + head) * wide, 0.0])
 }
 
-/// What of a collar hangs on the neck goes with the head by as much as the skin in it.
+/// A collar that lies close to the neck bends as the skin in it does, and no longer with the arms.
 fn collar(p: Vec3, joints: &Places, index: &mut [u16; 4], weight: &mut [f32; 4]) {
-    let Some(at) = (0..4).find(|k| index[*k] == NECK as u16 && weight[*k] > 0.0) else { return };
-    let to = weight[at] * bends(p, joints).1;
-    if to <= 0.0 {
+    let (own, much) = bends(p, joints);
+    if much <= 0.0 && !(0..4).any(|k| index[k] == NECK as u16 && weight[k] > 0.0) {
         return;
     }
-    let into = (0..4).find(|k| index[*k] == HEAD as u16 && weight[*k] > 0.0).or_else(|| (0..4).filter(|k| *k != at).min_by(|a, b| weight[*a].total_cmp(&weight[*b]))).unwrap();
-    weight[at] -= to;
-    weight[into] = to + if index[into] == HEAD as u16 { weight[into] } else { 0.0 };
-    index[into] = HEAD as u16;
-    let sum: f32 = weight.iter().sum();
-    weight.iter_mut().for_each(|w| *w /= sum);
+    let mut pull = [0.0; BONES.len()];
+    (0..4).for_each(|k| pull[index[k] as usize] += weight[k]);
+    let up = pull[NECK] + pull[HEAD];
+    let head = own[2] / (own[1] + own[2]).max(1e-6);
+    (pull[NECK], pull[HEAD]) = (up * (1.0 - head), up * head);
+    pull.iter_mut().for_each(|w| *w *= 1.0 - much);
+    [CHEST, NECK, HEAD].into_iter().zip(own).for_each(|(b, w)| pull[b] += w * much);
+    let mut most: Vec<(usize, f32)> = pull.into_iter().enumerate().collect();
+    most.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let sum: f32 = most[..4].iter().map(|m| m.1).sum();
+    for k in 0..4 {
+        (index[k], weight[k]) = (most[k].0 as u16, most[k].1 / sum);
+    }
 }
 
 /// The places at the open edges of a piece: a line between two corners that belongs to one triangle only.
