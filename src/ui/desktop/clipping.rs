@@ -665,11 +665,10 @@ fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
     }
     // Known, #161, until the crossing: how deep each was on 1 January 2027, in millimetres, and 3 more is its own limit. Whatever gets better
     // has to come off the list, and nothing new comes on it.
-    const KNOWN: [((&str, &str, &str, &str), f32); 6] = [
+    const KNOWN: [((&str, &str, &str, &str), f32); 5] = [
         (("arm", "slides", "Portal_Gun", "up"), 26.0),
         (("moved", "slides", "Portal_Gun", "off"), 19.0),
         (("arm", "slides", "Portal_Gun", "off"), 18.0),
-        (("moved", "runs", "Laser_Rifle", "up"), 12.0),
         (("arm", "slides", "Hop_Glass", "up"), 12.0),
         (("moved", "runs", "Axe", "reaches"), 11.0),
     ];
