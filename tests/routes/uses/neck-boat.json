@@ -1,0 +1,91 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -0.6,
+    1.2,
+    -11.0
+   ],
+   "to": [
+    -0.6,
+    -11.0
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "look round from the rowboat",
+   "from": [
+    -0.6,
+    1.2,
+    -11.0
+   ],
+   "to": [
+    0.45,
+    -13.4
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 2.0
+    },
+    {
+     "seconds": 1.2,
+     "mouse": [
+      0,
+      500
+     ]
+    },
+    {
+     "seconds": 3.0,
+     "mouse": [
+      500,
+      60
+     ]
+    },
+    {
+     "seconds": 1.5,
+     "mouse": [
+      200,
+      400
+     ]
+    },
+    {
+     "seconds": 0.8,
+     "mouse": [
+      0,
+      -700
+     ]
+    },
+    {
+     "seconds": 4.5,
+     "mouse": [
+      -600,
+      0
+     ]
+    },
+    {
+     "seconds": 1.5,
+     "mouse": [
+      -200,
+      400
+     ]
+    }
+   ],
+   "outside": [
+    -1.0,
+    0,
+    0,
+    0.2
+   ],
+   "into_boat": true
+  }
+ ]
+}
