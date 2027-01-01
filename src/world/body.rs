@@ -611,7 +611,7 @@ fn stand(
                 (7, eye, Some(postures::climbs(frame, &ladder, eye, high, stood, &sand)))
             }
         }
-        _ if let (Some((edge, into)), Some((done, _))) = (own.pulls, moves.over()) => (14, eye, Some(postures::gets_up(edge, into, done, own.vaults_left, eye, high))),
+        _ if let (Some((edge, into)), Some((done, _))) = (own.pulls, moves.over()) => (14, eye, Some(postures::gets_up(edge, into, done, own.vaults_left, eye, rest, eyes))),
         _ if own.roofed.is_some() => {
             own.crawl += dt * motion.vel.xz().dot((Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z).xz()) / postures::CRAWLS;
             let floor = ground(&space, &not, feet.y, eye.with_y(feet.y)).0;

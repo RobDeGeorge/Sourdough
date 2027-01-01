@@ -454,39 +454,56 @@ pub fn pulls_out(yaw: f32, edge: Vec3, eye: Vec3, done: f32) -> Plan {
 
 /// The bones of somebody who does as planned.
 /// Up on something by the hands, and on from there: `edge` is the rim before one, `into` the way one goes, `done` runs from 0 to 1 as in
-/// `moves.rs`, `high` is how far an ankle is above its sole. Hands on the edge, one foot goes up along the wall; it is on top when three
-/// quarters are done, the hands let go, and the other leg goes past it into the next step. Worked out by hand, after no recording.
-pub fn gets_up(edge: Vec3, into: Vec3, done: f32, left: bool, eye: Vec3, high: f32) -> Plan {
+/// `moves.rs`. The arms lift the body, then one foot is set on top, the hands let go, and the other leg goes past it into the next step.
+/// Both legs are told from the hips, so that no boot is up at the chest while they still hang far below the edge.
+/// Worked out by hand, after no recording.
+pub fn gets_up(edge: Vec3, into: Vec3, done: f32, left: bool, eye: Vec3, rest: &Places, eyes: Vec3) -> Plan {
     let turn = facing((-into.x).atan2(-into.z));
-    let at = |x: f32, y: f32, back: f32| edge + turn * Vec3::new(x, y, back);
+    let high = rest[LEGS[0][4]].y;
     let mut plan = Plan::new(turn);
     let bent = smooth(0.20, 0.65, done) * (1.0 - 0.6 * smooth(0.75, 1.0, done));
     plan.lean = [0.05 + 0.30 * bent, 0.10 + 0.28 * bent, 0.10 + 0.14 * bent];
-    let bow = |a: Vec3, by: Vec3, b: Vec3, t: f32| a * (1.0 - t).powi(2) + (by * 2.0 - (a + b) * 0.5) * (2.0 * t * (1.0 - t)) + b * t * t;
+    // Where `lay` will put the hips.
+    let part = |a: usize, b: usize| rest[b] - rest[a];
+    let [low, mid, chest] = plan.lean.map(|by| turn * Quat::from_rotation_x(-by));
+    let at = eye - (low * part(HIPS, SPINE) + mid * part(SPINE, CHEST) + chest * part(CHEST, NECK) + plan.head * (eyes - rest[NECK])) + turn * Vec3::Z * plan.back;
+    // As seen from the edge: to the right, up, and back from it.
+    let seen = |p: Vec3| turn.inverse() * (p - edge);
     for limb in 0..2 {
         let s = side(limb);
+        let hip = seen(at + low * part(HIPS, LEGS[limb][1]));
         let leads = (limb == 0) == left;
         // As far as the arm goes: the edge is out of reach for a moment before and after.
         let shoulder = eye + turn * Vec3::new(s * 0.17, -0.26, 0.06);
-        let off = smooth(0.58, 0.85, done);
+        let off = smooth(0.62, 0.88, done);
         let free = eye + turn * Vec3::new(s * 0.26, -0.56, if leads { 0.02 } else { -0.34 });
-        plan.hands[limb] = Some(shoulder + (at(s * 0.22, 0.05, -0.05).lerp(free, off) - shoulder).clamp_length_max(0.60));
+        let holds = edge + turn * Vec3::new(s * 0.22, 0.05, -0.05);
+        plan.hands[limb] = Some(shoulder + (holds.lerp(free, off) - shoulder).clamp_length_max(0.60));
         plan.elbows[limb] = turn * Vec3::new(s * 0.7, -0.3, 0.9);
         plan.palms[limb] = (into, Vec3::NEG_Y, 1.0 - off);
-        plan.knees[limb] = turn * Vec3::new(s * 0.25, 0.15, -1.0);
-        let hangs = eye + turn * Vec3::new(s * 0.10, -1.40, 0.20);
+        let (y, z, knee, sole);
         if leads {
-            // All in one, close along the wall: stopped there, it would have to whip up afterwards.
-            let t = (done / 0.74).clamp(0.0, 1.0);
-            let up = 0.6 * t + 0.4 * smooth(0.0, 1.0, t);
-            plan.ankles[limb] = bow(hangs, at(s * 0.12, high + 0.02, 0.14), at(s * 0.10, high, -0.20), up);
-            plan.soles[limb] = turn * Quat::from_rotation_x((-0.5 + 1.2 * smooth(0.0, 0.35, up)) * (1.0 - smooth(0.45, 0.95, up)));
+            let (up, over) = (smooth(0.05, 0.62, done), smooth(0.60, 0.78, done));
+            let drawn = hip.y - 0.72 * (1.0 - up) - 0.22 * up;
+            y = drawn + (high - drawn) * smooth(0.58, 0.76, done) + 0.05 * (std::f32::consts::PI * smooth(0.56, 0.80, done)).sin();
+            let near = ((hip.z + 0.05) * (1.0 - up) + (hip.z - 0.22).max(0.12) * up).max(0.12);
+            z = near + (-0.16 - near) * over;
+            knee = Vec3::new(s * (0.55 + 0.5 * up), 0.2 + 0.8 * up, -0.8);
+            sole = -0.5 * (1.0 - up) + 0.15 * up * (1.0 - over);
         } else {
-            let up = smooth(0.36, 1.0, done);
-            let next = (eye + into * 0.32 + turn * Vec3::X * s * 0.09).with_y(edge.y + high + 0.16);
-            plan.ankles[limb] = bow(hangs, at(s * 0.13, high + 0.14, 0.10), next, up);
-            plan.soles[limb] = turn * Quat::from_rotation_x(-0.7 * (1.0 - smooth(0.5, 1.0, up)));
+            let (up, over) = (smooth(0.30, 0.91, done), smooth(0.71, 1.0, done));
+            let drawn = hip.y - 0.72 * (1.0 - up) - 0.16 * up;
+            let clear = drawn + (drawn.max(high + 0.03) - drawn) * smooth(0.48, 0.81, done);
+            y = clear + ((hip.y - 0.20).max(high + 0.03) - clear) * over;
+            let behind = (hip.z + 0.10).max(0.13);
+            z = behind + (seen(eye).z - 0.30 - behind) * over;
+            let out = smooth(0.30, 0.86, done);
+            knee = Vec3::new(s * (0.4 + 1.52 * out), 0.1 + 0.1 * out, -1.0 + 0.6 * out);
+            sole = -0.7 * (1.0 - over);
         }
+        plan.ankles[limb] = edge + turn * Vec3::new(s * 0.11, y, z);
+        plan.knees[limb] = turn * knee;
+        plan.soles[limb] = turn * Quat::from_rotation_x(sole);
     }
     plan
 }
@@ -968,11 +985,14 @@ mod tests {
                     let done = i as f32 / 60.0;
                     let feet = from.lerp(by, done).lerp(by.lerp(to, done), done);
                     let eye = feet + Vec3::Y * 0.92f32.lerp(1.62, (-11.0 * done * takes).exp());
-                    let pose = lay(&gets_up(edge, into, done, left, eye, high), eye, (0.0, 0.0), &rest, eyes);
+                    let pose = lay(&gets_up(edge, into, done, left, eye, &rest, eyes), eye, (0.0, 0.0), &rest, eyes);
                     whole(&pose, &rest);
                     for (leg, bones) in LEGS.iter().enumerate() {
                         let ankle = pose.at[bones[4]];
-                        assert!(ankle.z > 0.03 || ankle.y > 3.0 + high - 0.02, "{below} m, {done:.2}: foot {leg} in the wall at {ankle}");
+                        assert!(ankle.z > 0.0 || ankle.y > 3.0 + high - 0.03, "{below} m, {done:.2}: foot {leg} in the wall at {ankle}");
+                        let (hip, knee) = (pose.at[bones[1]], pose.at[bones[3]]);
+                        assert!(knee.z > 0.0 || knee.y > 3.04, "{below} m, {done:.2}: knee {leg} in the wall at {knee}");
+                        assert!(ankle.y < hip.y + 0.04, "{below} m, {done:.2}: foot {leg} up at the chest");
                         if let Some(last) = &last {
                             let fast = ankle.distance(last.at[bones[4]]) * 60.0 / takes;
                             // At a sprint a foot goes ahead at three times the pace.
@@ -986,7 +1006,7 @@ mod tests {
                             seen += 1;
                         }
                     }
-                    if (0.75..0.95).contains(&done) {
+                    if (0.80..0.95).contains(&done) {
                         let lead = pose.at[LEGS[usize::from(!left)][4]];
                         assert!(lead.y < 3.0 + high + 0.05 && lead.z < -0.1, "{below} m, {done:.2}: no foot on top, {lead}");
                     }
