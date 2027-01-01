@@ -213,6 +213,10 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
     let begin = kit.joints(&goes);
     let begin: Option<Vec<Vec3>> = BONES.iter().map(|name| begin.iter().find(|(n, _)| n == name).map(|(_, at)| *at)).collect();
     let mut joints: Places = begin?.try_into().ok()?;
+    // Clothes come as they were made, for the body between all others.
+    let between = kit.joints(&kit.goes(&Person { from: who.from.clone(), body: default(), face: default(), mix: 0.0, ..default() })?);
+    let between: Option<Vec<Vec3>> = BONES.iter().map(|name| between.iter().find(|(n, _)| n == name).map(|(_, at)| *at)).collect();
+    let made_for: Places = between?.try_into().ok()?;
     // The view is as high for everybody, and it is their eyes: so whoever is tall is so on the page only.
     let size = EYE_HEIGHT / goes.eyes_at();
     joints.iter_mut().for_each(|j| *j *= size);
@@ -229,6 +233,10 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             return None;
         }
         let part = tied(kit, mesh, piece.follows.clone())?;
+        // Before layers follow each other, so that the shirt in a waistcoat still goes with it.
+        if let (true, Some(VertexAttributeValues::Uint16x4(index)), Some(VertexAttributeValues::Float32x4(weight))) = (piece.called.starts_with("Top_"), &mut bound.0, &mut bound.1) {
+            part.0.points.iter().zip(index).zip(weight).for_each(|((p, i), w)| collar(*p, &made_for, i, w));
+        }
         ties.push((piece, Some(Arc::new(part))));
         kept.push((head, bound, paint));
     }
@@ -284,13 +292,7 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
                 let (index, weight) = if piece.called == "Head" { places.iter().map(|p| neck(*p, &joints)).unzip() } else { places.iter().map(|_| ([HEAD as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])).unzip() };
                 (VertexAttributeValues::Uint16x4(index), VertexAttributeValues::Float32x4(weight))
             } else {
-                let mut bound = (bound.0?, bound.1?);
-                if let (VertexAttributeValues::Uint16x4(index), VertexAttributeValues::Float32x4(weight)) = (&mut bound.0, &mut bound.1)
-                    && piece.called.starts_with("Top_")
-                {
-                    places.iter().zip(index).zip(weight).for_each(|((p, i), w)| collar(*p, &joints, i, w));
-                }
-                bound
+                (bound.0?, bound.1?)
             };
             mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, index);
             mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, weight);
