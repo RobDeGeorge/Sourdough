@@ -4,19 +4,28 @@ import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
 import bevy_pbr::render::mesh_view_bindings::{view, lights, clustered_lights};
 import bevy_pbr::render::mesh_view_types::{POINT_LIGHT_FLAGS_SHADOWS_ENABLED_BIT, POINT_LIGHT_FLAGS_SPOT_LIGHT_Y_NEGATIVE};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
-import bevy_pbr::render::pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing};
+import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::clustered_forward;
 import bevy_pbr::render::shadows::fetch_spot_shadow;
 import bevy_pbr::render::mesh_functions::get_world_from_local;
+import super::hair::{Strand, goes, hair_by, hairs_own, one_hair, runs};
 import super::skin::{eye_by, into_socket, red_edge, skin_by, skin_here};
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> says: vec4<f32>; // x: 1 with the new light, 0 with the engine's; y: 1 for an eyeball
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> says: vec4<f32>; // x: 1 with the new light, 0 with the engine's; y: 1 for an eyeball; z: for hair 1, or 2 if its picture has the roots at the top
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var it = pbr_input_from_standard_material(in, is_front);
+    var along = vec3<f32>(0.0, -1.0, 0.0);
+    @if(VERTEX_UVS_A) { along = runs(in.world_position.xyz, in.uv, it.N) * select(-1.0, 1.0, says.z > 1.5); }
+    @if(VERTEX_TANGENTS) { along = goes(in.world_tangent.xyz, it.N); }
+    let hair = says.z > 0.5;
     let made = it.material.metallic;
     it.material.metallic = 0.0;
+    // A hair's edge is one pixel wide, however near one is: else its soft rim in the picture is drawn in the four steps of the samples.
+    let rim = max(fwidth(it.material.base_color.a), 0.02);
+    if hair && says.x > 0.5 { it.material.base_color.a = clamp((it.material.base_color.a - 0.45) / rim + 0.5, 0.0, 1.0); }
+    if hair { it.material.base_color = alpha_discard(it.material.flags, it.material.alpha_cutoff, it.material.base_color); }
     var out: FragmentOutput;
     let smooth_n = in.world_normal * inverseSqrt(max(dot(in.world_normal, in.world_normal), 0.0001));
     let flesh = skin_here(in.world_position.xyz, smooth_n, made);
@@ -32,6 +41,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let right = normalize(stands[0].xyz);
     let nose = right * -sign(dot(in.world_position.xyz - stands[3].xyz, right));
     let eye = says.y > 0.5;
+    var plain = body;
+    @if(VERTEX_COLORS) { plain /= max(in.color.rgb, vec3<f32>(0.001)); }
+    let strand = Strand(along, one_hair(body), clamp(it.material.perceptual_roughness * 0.55, 0.22, 0.48), it.N, hairs_own(plain));
     var sum = vec3<f32>(0.0);
     let view_z = (view.view_from_world * in.world_position).z;
     let near = clustered_forward::unpack_clusterable_object_index_ranges(clustered_forward::view_fragment_cluster_index(it.frag_coord.xy, view_z, it.is_orthographic));
@@ -62,6 +74,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
         }
         if gives <= 0.0 { continue; }
+        if hair {
+            sum += hair_by((*lamp).color_inverse_square_range.rgb * gives * mix(0.6, 1.0, gleam * 2.0 - 1.0), open.y, 1.0, strand, l, it.V);
+            continue;
+        }
         if eye {
             sum += eye_by((*lamp).color_inverse_square_range.rgb * gives * open * into_socket(l, ahead, up, nose), body, it.N, l, it.V);
             continue;

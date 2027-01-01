@@ -823,7 +823,7 @@ pub fn paint(
         }
         let patches: Vec<Square> = land.drawn.keys().copied().filter(|s| s.wide <= plan.tile && reach(s)).collect();
         for s in patches {
-            let left = layers.left.entry(s).or_insert_with(|| land.points(plan, &a.raws, s).and_then(|p| shadow(&p, plan, &a.area, s, &a.switches)));
+            let left = layers.left.entry(s).or_insert_with(|| land.points(plan, &a.raws, s).and_then(|p| shadow(&p, plan.patch, s, &Shades::of(plan, &a.area, &a.switches)?)));
             redraw(&mut a.meshes, &a.drawn, land, plan, &a.raws, &a.area, s, left.clone());
             layers.held.insert(s);
         }
@@ -875,7 +875,7 @@ pub fn paint(
     if let Some(s) = layers.late.pop() {
         layers.left.remove(&s);
         if let Some(points) = land.points(plan, &a.raws, s) {
-            let left = shadow(&points, plan, &a.area, s, &a.switches);
+            let left = Shades::of(plan, &a.area, &a.switches).and_then(|shades| shadow(&points, plan.patch, s, &shades));
             redraw(&mut a.meshes, &a.drawn, land, plan, &a.raws, &a.area, s, left);
         }
     }
