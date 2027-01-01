@@ -1,0 +1,111 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    9.6,
+    6.75,
+    13.2
+   ],
+   "to": [
+    9.6,
+    13.2
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "pick up the crate on the lighthouse porch",
+   "from": [
+    9.6,
+    6.75,
+    13.2
+   ],
+   "to": [
+    9.65,
+    13.45
+   ],
+   "expect": "reach",
+   "height": 6.55,
+   "look": [
+    9.8,
+    6.75,
+    14.6
+   ],
+   "grab": true,
+   "outside": [
+    1.0,
+    180,
+    15,
+    0.0667
+   ]
+  },
+  {
+   "name": "hold it",
+   "to": [
+    10.2,
+    12.2
+   ],
+   "expect": "reach",
+   "look": [
+    10.6,
+    8.4,
+    9.0
+   ],
+   "linger": 1.0,
+   "outside": [
+    1.0,
+    180,
+    15,
+    0.0667
+   ]
+  },
+  {
+   "name": "look where it is to stand",
+   "to": [
+    10.0,
+    12.4
+   ],
+   "expect": "reach",
+   "look": [
+    10.4,
+    6.55,
+    13.2
+   ],
+   "linger": 0.5,
+   "outside": [
+    1.0,
+    180,
+    15,
+    0.0667
+   ]
+  },
+  {
+   "name": "set it down",
+   "to": [
+    10.0,
+    12.4
+   ],
+   "expect": "reach",
+   "look": [
+    10.4,
+    6.55,
+    13.2
+   ],
+   "grab": true,
+   "linger": 1.6,
+   "outside": [
+    1.0,
+    180,
+    15,
+    0.0667
+   ]
+  }
+ ]
+}
