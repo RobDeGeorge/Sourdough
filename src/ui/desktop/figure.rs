@@ -317,12 +317,23 @@ pub struct Bench {
     since: f32,
     /// Where the camera is on its way between far and near.
     near: Option<f32>,
+    /// Since when nobody has stood in the room.
+    left: Option<f32>,
 }
+
+/// So many seconds what was read for the page is kept once it is shut.
+const KEPT: f32 = 300.0;
 
 impl Bench {
     /// The next room is a new one, with everything in it.
     pub fn clear(&mut self) {
         self.large = None;
+    }
+
+    /// Everything that was read or painted, and nothing of what stood in the room.
+    fn without_room(self, large: Option<bool>, now: f32) -> Self {
+        let Self { kit, slots, layers, strands, shine, lately, coat, .. } = self;
+        Self { kit, slots, layers, strands, shine, lately, coat, large, left: large.is_none().then_some(now), eyes: 1.604, high: 1.72, ..default() }
     }
 
     fn lost_hairs(&self) -> bool {
@@ -389,6 +400,7 @@ pub(super) fn dressed(who: &Person, lost: bool) -> Person {
 
 fn open_room(
     mut commands: Commands,
+    time: Res<Time<Real>>,
     assets: Res<AssetServer>,
     (figure, studio): (Res<Figure>, Res<Studio>),
     mut bench: ResMut<Bench>,
@@ -400,10 +412,10 @@ fn open_room(
     let wanted = (large || figure.portrait.is_some()).then_some(large);
     if bench.large != wanted {
         rooms.iter().for_each(|e| commands.entity(e).despawn());
-        // What was read stays from the page to the portrait, and goes with the room.
-        let kept = std::mem::take(&mut *bench);
+        // What was read and painted stays from the page to the portrait, and a while after: whoever opens the page again waits for nothing.
+        *bench = std::mem::take(&mut *bench).without_room(wanted, time.elapsed_secs());
         let Some(large) = wanted else { return };
-        *bench = Bench { kit: kept.kit.or_else(|| Some(assets.load("things/people/kit.folk"))), slots: kept.slots, layers: kept.layers, shine: kept.shine, lately: kept.lately, strands: kept.strands, large: wanted, eyes: 1.604, high: 1.72, ..default() };
+        bench.kit.get_or_insert_with(|| assets.load("things/people/kit.folk"));
         commands.spawn((
             Room,
             Eye,
@@ -434,6 +446,8 @@ fn open_room(
         lamps.iter().for_each(|e| commands.entity(e).despawn());
         light(&mut commands, figure.day);
         bench.lit = figure.day;
+    } else if wanted.is_none() && bench.left.is_some_and(|left| time.elapsed_secs() - left > KEPT) {
+        *bench = Bench::default();
     }
 }
 
@@ -855,6 +869,18 @@ mod tests {
         // A face moves no cloth.
         let face = Person { face: [("nose_long".to_string(), 0.5)].into(), ..red.clone() };
         assert!(same_shape(&shirt(&red), &red, &face) && !same_shape(&pieces(&red)[0], &red, &face));
+    }
+
+    #[test]
+    fn a_page_opened_again_still_has_the_skin_and_nobody_in_the_room() {
+        let who = Person::default();
+        let coat = (Wish::of(&who), [Handle::default(), Handle::default(), Handle::default()]);
+        let page = Bench { coat: Some(coat), lately: vec!["ruth".into()], asked: Some(who), seen: true, quiet: 9, large: Some(true), ..default() };
+        let shut = page.without_room(None, 7.0);
+        assert!(shut.coat.is_some() && shut.lately == ["ruth"] && shut.left == Some(7.0));
+        assert!(shut.asked.is_none() && !shut.seen && shut.quiet == 0 && shut.large.is_none() && shut.worn.is_empty());
+        let open = shut.without_room(Some(true), 9.0);
+        assert!(open.coat.is_some() && open.left.is_none());
     }
 
     #[test]
