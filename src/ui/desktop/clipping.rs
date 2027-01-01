@@ -267,7 +267,9 @@ fn ways(rest: &Places, eyes: Vec3, lap: f32) -> Vec<(&'static str, Vec<(Pose, [b
     let mut plans = |name, frames: Vec<(postures::Plan, Vec3, f32)>| all.push((name, frames.into_iter().map(|(p, eye, yaw)| (lay(&p, eye, (yaw, 0.0), rest, eyes), std::array::from_fn(|a| p.hands[a].is_some() || p.handles[a].is_some()))).collect()));
     let seat = |high_seat: f32, down: f32| {
         let on = Vec3::Y * high_seat;
-        (postures::sits(on, Vec3::NEG_Z, down, high, &|_| Some(0.0)), on + Vec3::Y * 0.74 + Vec3::new(0.0, (1.0 - down) * 0.30, 0.0), 0.0)
+        // On the way down the eyes go where they go in the game, from over one's feet before the seat.
+        let eye = postures::eyes_go(Vec3::new(0.0, 1.62, -0.48), on + Vec3::Y * 0.74, Vec3::NEG_Z, down);
+        (postures::sits(on, Vec3::NEG_Z, down, high, &|_| Some(0.0)), eye, 0.0)
     };
     plans("sits", vec![seat(0.45, 1.0), seat(0.45, 0.5)]);
     plans("sits low", vec![seat(0.28, 1.0)]);
@@ -340,9 +342,12 @@ fn counted(kit: &Kit, wardrobe: &[Mesh], who: &Person) -> BTreeMap<(String, &'st
             at: out.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or("", |(i, _)| crate::world::gait::BONES[inner.bone(*i)]),
         };
         let worst = all.entry((what, way)).or_default();
+        // The deepest of all pictures, not only of the one in which most comes through.
+        let deep = worst.deep.max(found.deep);
         if found.area > worst.area || worst.of == 0 {
             *worst = found;
         }
+        worst.deep = deep;
     };
     for (way, poses) in ways(&rest, eyes, lap) {
         for (mut pose, fixed) in poses {
@@ -466,9 +471,11 @@ fn nothing_new_comes_through_the_clothes() {
     let mut worst: BTreeMap<(String, &str), Found> = BTreeMap::new();
     for (key, one) in found.into_iter().flatten() {
         let was = worst.entry(key).or_default();
+        let deep = was.deep.max(one.deep);
         if one.area > was.area || was.of == 0 {
             *was = one;
         }
+        was.deep = deep;
     }
     let mut rows: Vec<_> = worst.iter().collect();
     rows.sort_by(|a, b| b.1.area.total_cmp(&a.1.area));
@@ -492,6 +499,45 @@ fn nothing_new_comes_through_the_clothes() {
         })
         .collect();
     assert!(worse.is_empty(), "more comes through the clothes than before:\n{}\n\n{table}\nJSON {}", worse.iter().take(40).cloned().collect::<Vec<_>>().join("; "), serde_json::to_string(&now).unwrap());
+}
+
+/// A neck that lies 6 mm inside every collar stays in it, however one bends: with a stiff neck the collar stood open behind.
+#[test]
+fn the_neck_stays_in_the_collar() {
+    use crate::world::gait::NECK;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let kit = Kit::read(&std::fs::read(root.join("assets/things/people/kit.folk")).unwrap()).unwrap();
+    let wardrobe = wardrobe();
+    let mut said = vec![];
+    for who in people() {
+        for top in ["gansey", "oilskin", "shirt", "waistcoat"] {
+            let mut who = who.clone();
+            (who.top.is, who.legs.is, who.feet.is) = (top.into(), "work_trousers".into(), "laced_boots".into());
+            let (cloth, rest, eyes, _, lap) = dressed(&kit, &wardrobe, &who);
+            for outer in cloth.iter().filter(|c| c.name.starts_with("Top")) {
+                // The outside of a collar that lies close: what hangs on the neck and looks away from it. An oilskin's stands well off.
+                let of: Vec<usize> = (0..outer.points.len())
+                    .filter(|i| (0..4).any(|k| outer.index[*i][k] == NECK as u16 && outer.weight[*i][k] > 0.1))
+                    .filter(|i| (outer.points[*i] - rest[NECK]).with_y(0.0).length() < 0.078)
+                    .filter(|i| outer.normals[*i].dot((outer.points[*i] - rest[NECK]).with_y(0.0).normalize()) > 0.7)
+                    .collect();
+                let points: Vec<Vec3> = of.iter().map(|i| outer.points[*i] - outer.normals[*i] * 0.006).collect();
+                let (index, weight): (Vec<_>, Vec<_>) = points.iter().map(|p| super::neck(*p, &rest)).unzip();
+                let skin = Cloth { name: "neck", normals: of.iter().map(|i| outer.normals[*i]).collect(), index, weight, points, tris: vec![], area: vec![0.0; of.len()] };
+                for (way, poses) in ways(&rest, eyes, lap) {
+                    for (pose, _) in poses {
+                        let ((over, ways_out), (under, _)) = (outer.bent(&pose, &rest), skin.bent(&pose, &rest));
+                        let least = of.iter().zip(&under).map(|(i, p)| ((over[*i] - *p).dot(ways_out[*i]) * 1000.0, outer.points[*i])).min_by(|a, b| a.0.total_cmp(&b.0));
+                        if let Some((least, at)) = least && least < -1.5 {
+                            said.push((least, format!("{} {} {way}: {least:.1} mm at {at:.2}", who.name, outer.name)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    said.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(said.is_empty(), "{} times the neck comes out of the collar: {:?}", said.len(), said.iter().take(12).map(|s| &s.1).collect::<Vec<_>>());
 }
 
 /// The counting itself: a ball in a bigger one, pushed out of it on one side.

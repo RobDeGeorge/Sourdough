@@ -557,7 +557,7 @@ fn tend(
     time: Res<Time>,
     mut intent: ResMut<PlayerIntent>,
     mut way: ResMut<Way>,
-    (mut claimed, mut said, mut hands): (ResMut<Claimed>, ResMut<Meant>, ResMut<Hands>),
+    (mut claimed, mut said, mut hands, mut commands): (ResMut<Claimed>, ResMut<Meant>, ResMut<Hands>, Commands),
     (switches, den): (Res<Switches>, Res<Den>),
     player: Single<(&mut Motion, &mut MoveMode)>,
     eye: Single<&Transform, With<PlayerCamera>>,
@@ -606,7 +606,7 @@ fn tend(
     }
     if let Some(up) = goes {
         (way.goes, way.rungs, way.leans) = (Some((up, 0.0, eye.translation)), 0, 0.0);
-        hands.0 = None;
+        super::loose::lets_go(&mut commands, &mut hands);
         *mode = MoveMode::Ride;
         motion.vel = Vec3::ZERO;
         motion.ground = None;

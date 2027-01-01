@@ -8,7 +8,8 @@ use std::collections::{BinaryHeap, HashMap};
 
 use bevy::prelude::*;
 
-use crate::world::body::BONES;
+use crate::world::body::{BONES, HEAD};
+use crate::world::gait::NECK;
 
 /// A piece of clothing as it was made, before anybody wears it.
 pub struct Layer {
@@ -38,6 +39,7 @@ const FADES: f32 = 0.05;
 /// So far cloth lies under cloth at the least, and between here and there behind a hem it sinks to that.
 const LIES: f32 = 0.005;
 const SINKS: [f32; 2] = [0.002, 0.018];
+const WAIST: [f32; 2] = [0.001, 0.008];
 const BOX: f32 = 0.03;
 /// What is covered is left out from so far behind the hem on, measured along the cloth.
 const GONE: f32 = 0.045;
@@ -182,12 +184,15 @@ pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<f32>> {
             let (seen, beside) = from_cover(layer, &one, &covered);
             let deep = deeper.entry(inner).or_insert_with(|| vec![0.0; one.len()]);
             let (mut index, mut weight) = (layer.index.clone(), layer.weight.clone());
+            // Trousers were made wider than the hem that hangs over them, and stood out through it even on whoever only stands: they
+            // give way further, and nearer to the hem.
+            let (sinks, most_deep) = if inner.starts_with("Bottom") && outer == TOPS { (WAIST, 0.020) } else { (SINKS, 0.012) };
             for i in 0..one.len() {
                 // Whose pull it takes, and how much of it.
-                let (from, t) = if covered[i] { (one[i], 1.0) } else { (beside[i], 1.0 - smooth(0.0, FADES, seen[i])) };
+                let (from, t) = if covered[i] { (one[i], 1.0) } else { (beside[i], 1.0 - smooth(0.0, if collar(layer, i) { 0.01 } else { FADES }, seen[i])) };
                 let Some((hit, gap)) = hits.get(from).copied().flatten().filter(|_| t > 0.0) else { continue };
                 if covered[i] {
-                    deep[i] = deep[i].max((LIES - gap).clamp(0.0, 0.012) * smooth(SINKS[0], SINKS[1], hidden[i]));
+                    deep[i] = deep[i].max((LIES - gap).clamp(0.0, most_deep) * smooth(sinks[0], sinks[1], hidden[i]));
                 }
                 let mut pull = over.pull(hit).map(|w| w * t);
                 for k in 0..4 {
@@ -205,6 +210,11 @@ pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<f32>> {
         (all[at].index, all[at].weight) = (index, weight);
     }
     deeper
+}
+
+/// What hangs on the neck keeps to it: a shirt's collar stands out of a waistcoat and goes another way.
+fn collar(layer: &Layer, i: usize) -> bool {
+    (0..4).filter(|k| [NECK, HEAD].contains(&(layer.index[i][*k] as usize))).map(|k| layer.weight[i][k]).sum::<f32>() > 0.1
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -268,5 +278,15 @@ mod tests {
         // It lies 6 mm under the jersey already.
         assert!(deeper["Bottom_Work_Under"].iter().all(|d| *d == 0.0));
         assert!(all[0].weight.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-4));
+    }
+
+    #[test]
+    fn trousers_that_stood_out_through_a_hem_lie_under_it() {
+        // Trousers 8 mm outside of the jersey that ends at 0.
+        let mut all = [strip("Bottom_Work_Under", -20, 30, 0.0, |_| 2), strip("Top_Gansey", 0, 30, -0.008, |_| 2)];
+        let deeper = follow(&mut all);
+        let deep = |x: i32| deeper["Bottom_Work_Under"][((x + 20) * 5 + 2) as usize];
+        assert!((2..30).all(|x| (deep(x) - 0.013).abs() < 1e-4), "{:?}", (0..8).map(deep).collect::<Vec<_>>());
+        assert!((-20..-1).all(|x| deep(x) == 0.0), "what one sees is as it was");
     }
 }

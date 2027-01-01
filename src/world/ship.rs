@@ -636,7 +636,7 @@ fn board(
     mut intent: ResMut<PlayerIntent>,
     mut aboard: ResMut<Aboard>,
     mut claimed: ResMut<Claimed>,
-    mut hands: ResMut<Hands>,
+    (mut hands, mut commands): (ResMut<Hands>, Commands),
     mut requests: MessageReader<ToGame>,
     area: Res<CurrentArea>,
     mut camp: ResMut<Camp>,
@@ -720,7 +720,7 @@ fn board(
             let eye = motion.pos + Vec3::Y * (EYE_HEIGHT - HALF_HEIGHT);
             let from = if camera.translation.distance(eye) < 0.4 { camera.translation } else { eye };
             *aboard = Aboard { ship: Some(entity), from, ..default() };
-            hands.0 = None;
+            super::loose::lets_go(&mut commands, &mut hands);
             *mode = MoveMode::Ride;
             motion.vel = Vec3::ZERO;
             motion.ground = None;
