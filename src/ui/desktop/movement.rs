@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 use std::collections::BTreeMap;
 
-use super::moved::{self, Page, parts, tidy};
+use super::moved::{self, Page, all_back, as_before, listed, parts, shown};
 use crate::dev::Tool;
 use crate::player::movement::{LINES, Line, Movement, Moves, PARTS, Set, leap, slide};
 use crate::switches::{Switches, assets_folder};
@@ -108,16 +108,8 @@ fn lines(world: &World) -> Vec<Tool> {
             let at = ready.iter().position(|(_, set)| alike(&m, set)).map_or(0, |at| (at as i32 + if step < 0 { -1 } else { 1 }).rem_euclid(ready.len() as i32) as usize);
             m.take(&ready[at].1);
         }),
-        Tool::moved(
-            "As Before",
-            "Goes back and forth between what you have now and what you had before your last changes, so that you can feel the two one after the other.",
-            |w| {
-                let m = w.resource::<Movement>();
-                if m.before == m.moved { "the same".into() } else { format!("other: {} moved", m.before.len()) }
-            },
-            |w, _| w.resource_mut::<Movement>().swap(),
-        ),
-        Tool::button("All Back to Usual", "Every number as it was built. As Before brings yours back.\n\nWhat you move here stays after you close the game, and is sent to whoever builds the world, so that it can be built in.", |w| w.resource_mut::<Movement>().take(&Set::new())),
+        as_before::<Movement>(),
+        all_back::<Movement>(),
         Tool::moved(
             "Tap Shift to Keep Running",
             "On: one tap on Shift and you run on, with your hand free for Ctrl and Space, until you let go of the walking keys or tap it again. Holding Shift works as ever.\n\nOff: you run only while you hold it.",
@@ -135,8 +127,7 @@ fn lines(world: &World) -> Vec<Tool> {
 
 /// In words both people and `scripts/talk tune` can read.
 fn told(m: &Movement, sets: &[(String, Set)]) -> String {
-    let all: Vec<String> = m.moved.iter().map(|(name, to)| format!("{name}={} (usually {})", tidy(*to), tidy(m.as_built(name)))).collect();
-    format!("{TOLD} {}{}", called(m, sets), if all.is_empty() { String::new() } else { format!(": {}", all.join(", ")) }) + if m.holds { "; runs only while Shift is held" } else { "" }
+    format!("{TOLD} {}{}", called(m, sets), listed(m)) + if m.holds { "; runs only while Shift is held" } else { "" }
 }
 
 /// How such a line in the talk begins: the game sends it by itself, nobody has said it.
