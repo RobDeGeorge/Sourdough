@@ -556,7 +556,9 @@ fn stand(
                     for i in 0..2 {
                         let shoulder = eye + turn * Vec3::new(side(i) * 0.17, -0.26, 0.08);
                         let rim = cabin.frame.transform_point(cabin.rim[i]);
-                        let leans = (1.0 - ((shoulder.distance(rim) - 0.52) / 0.16).clamp(0.0, 1.0)) * (1.0 - cabin.sits);
+                        // A little too far off the hand is already on its way there.
+                        let leans = (1.0 - ((shoulder.distance(rim) - 0.64) / 0.30).clamp(0.0, 1.0)) * (1.0 - cabin.sits);
+                        let rim = shoulder + (rim - shoulder).clamp_length_max(0.60);
                         let leans = leans * leans * (3.0 - 2.0 * leans);
                         plan.hands[i] = plan.hands[i].map(|free| free.lerp(rim, leans));
                         let inwards = cabin.frame.rotation * Vec3::new(-cabin.rim[i].x.signum(), 0.0, 0.0);

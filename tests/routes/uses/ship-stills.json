@@ -43,7 +43,7 @@
      "on": "Walk"
     },
     {
-     "seconds": 5.6,
+     "seconds": 3.2,
      "board": true,
      "on": "Ground"
     }
@@ -52,7 +52,7 @@
     2.4,
     90,
     15,
-    0.35
+    0.2
    ]
   }
  ]

@@ -50,20 +50,23 @@ pub(super) const PILOT: Vec3 = Vec3::new(0.0, 1.54, -0.84);
 const WAY_IN: [Vec3; 5] = [
     Vec3::new(-2.10, EYE_HEIGHT - 1.05, -1.45),
     // As near the ladder as the arms are long, or the hands hold nothing.
-    Vec3::new(-1.50, 1.50, -1.45),
-    Vec3::new(-1.231, 2.37, -1.45),
+    Vec3::new(-1.50, 1.25, -1.45),
+    // Off the ladder before one stands upright above it: from there on the hands would hold nothing.
+    Vec3::new(-1.134, 2.069, -1.133),
     // Astride the rim, and upright till both legs are in; behind the hoop of her screen, or one goes through it.
-    Vec3::new(-0.476, 2.126, -1.088),
+    Vec3::new(-0.553, 1.904, -1.215),
     PILOT,
 ];
 /// When, in seconds, it is at each.
-const WHEN: [f32; 5] = [0.0, 0.95, 1.90, 2.558, 4.594];
+const WHEN: [f32; 5] = [0.0, 0.70, 1.15, 1.918, 2.701];
 /// From when on the hands and feet are no longer on the ladder.
-const OFF_LADDER: f32 = WHEN[2] + 0.15;
+const OFF_LADDER: f32 = WHEN[2] + 0.05;
+/// She obeys whoever sits in her, before the last of settling down.
+const FLIES: f32 = WHEN[4] - 0.15;
 /// And from when on, with both feet on her floor, one sits down.
-const SITS_FROM: f32 = 3.50;
+const SITS_FROM: f32 = 2.15;
 /// Where the ankles are on the ladder then, left and right, and where the right foot first stands on her floor.
-const ON_TOP: [Vec3; 2] = [Vec3::new(-1.136, 1.009, -1.55), Vec3::new(-1.294, 0.894, -1.35)];
+const ON_TOP: [Vec3; 2] = [Vec3::new(-1.342, 0.632, -1.55), Vec3::new(-1.353, 0.566, -1.35)];
 const INSIDE: Vec3 = Vec3::new(-0.30, 0.46, -1.16);
 /// Where the ankles of the pilot are, the right one; the left one is the other side of her middle.
 pub(super) const PEDALS: Vec3 = Vec3::new(0.17, 0.46, -1.36);
@@ -84,10 +87,10 @@ fn steps_in(at: f32) -> ([Vec3; 2], f32) {
         let bend = Vec3::new(-0.68, OVER_RIM, z) * 2.0 - (from + to) * 0.5;
         from * (1.0 - t).powi(2) + bend * (2.0 * t * (1.0 - t)) + to * t * t
     };
-    let left = over(ON_TOP[0], -1.42, PEDALS * Vec3::new(-1.0, 1.0, 1.0), t(2.858, 3.656));
-    let on = t(3.789, 4.377);
-    let right = if on == 0.0 { over(ON_TOP[1], -1.28, INSIDE, t(2.144, 2.912)) } else { INSIDE.lerp(PEDALS, on) + Vec3::Y * (0.40 * on * (1.0 - on)) };
-    ([left, right], t(OFF_LADDER, 3.767))
+    let left = over(ON_TOP[0], -1.42, PEDALS * Vec3::new(-1.0, 1.0, 1.0), t(1.704, 2.218));
+    let on = t(2.283, 2.620);
+    let right = if on == 0.0 { over(ON_TOP[1], -1.28, INSIDE, t(1.205, 1.734)) } else { INSIDE.lerp(PEDALS, on) + Vec3::Y * (0.40 * on * (1.0 - on)) };
+    ([left, right], t(OFF_LADDER, 2.09))
 }
 /// How near the foot of the ladder counts as at it.
 const REACH: f32 = 1.7;
@@ -326,7 +329,7 @@ impl Aboard {
     }
 
     pub(super) fn seated(&self) -> bool {
-        self.ship.is_some() && !self.leaving && self.at >= WHEN[4]
+        self.ship.is_some() && !self.leaving && self.at >= FLIES
     }
 }
 
@@ -1099,8 +1102,8 @@ fn climb(
     let (body, mut motion, mut mode) = player.into_inner();
     let Some((ship, at)) = aboard.ship.filter(|_| *mode == MoveMode::Ride).and_then(|s| ships.get(s).ok()) else { return };
     let dt = time.delta_secs();
-    if !aboard.seated() {
-        aboard.at = (aboard.at + if aboard.leaving { -dt * 1.1 } else { dt }).clamp(0.0, WHEN[4]);
+    if aboard.leaving || aboard.at < WHEN[4] {
+        aboard.at = (aboard.at + if aboard.leaving { -dt } else { dt }).clamp(0.0, WHEN[4]);
     }
     let along = aboard.at;
     let start = if aboard.leaving { aboard.to + Vec3::Y * EYE_HEIGHT } else { aboard.from };
@@ -1140,8 +1143,8 @@ fn climb(
     }
     if along > 0.0 && along < WHEN[2] {
         // Hand over hand.
-        eye += at.rotation * Vec3::Z * (along * 7.0).sin() * 0.025;
-        let rung = (along / 0.38) as u32;
+        eye += at.rotation * Vec3::Z * (along * 12.0).sin() * 0.025;
+        let rung = (along / 0.22) as u32;
         if rung != aboard.rungs {
             aboard.rungs = rung;
             ui.write(ToUi::Sound { what: "rung", gain: 0.4, way: [0.0, -1.0, 0.0] });
@@ -1152,10 +1155,10 @@ fn climb(
         let heading = ship.craft.heading;
         let (want, sure) = match i {
             _ if aboard.leaving && i == 0 => (Vec2::new(heading + 1.9, -0.10), 2.0),
-            0 => (Vec2::new(heading - 1.45, 0.05), 3.0),
-            1 => (Vec2::new(heading - 1.35, -0.25), 3.0),
-            2 => (Vec2::new(heading - 0.70, -0.35), 3.5),
-            _ => (Vec2::new(heading, -0.08), 4.5),
+            0 => (Vec2::new(heading - 1.45, 0.05), 4.0),
+            1 => (Vec2::new(heading - 1.35, -0.25), 5.0),
+            2 => (Vec2::new(heading - 0.70, -0.35), 5.5),
+            _ => (Vec2::new(heading, -0.08), 7.0),
         };
         let e = 1.0 - (-sure * dt).exp();
         intent.yaw += super::flight::between(intent.yaw, want.x) * e;
@@ -1448,10 +1451,12 @@ mod tests {
                 assert!((foot.x + 0.68).abs() > 0.10 || foot.y > 1.25, "foot {leg} in the rim at {at:.2}: {foot}");
                 assert!(foot.y < hip.y + 0.22, "foot {leg} up at the chest at {at:.2}");
                 let fast = foot.distance(last[leg]) * 120.0 / (to - from);
-                assert!(fast < 4.3, "foot {leg} jumps at {at:.2}: {fast:.1} m/s");
+                assert!(fast < 6.2, "foot {leg} jumps at {at:.2}: {fast:.1} m/s");
             }
-            assert!(feet[0].distance(ON_TOP[0]) < 0.03 || feet[1].distance(INSIDE) < 0.03 || at > 3.6, "no foot stands at {at:.2}");
+            assert!(feet[0].distance(ON_TOP[0]) < 0.03 || feet[1].distance(INSIDE) < 0.03 || at > 2.23, "no foot stands at {at:.2}");
             assert!(eye(at).x < -0.85 || eye(at).z > -1.30, "through the hoop at {at:.2}");
+            let reach = |i: usize| (eye(at) + turn * Vec3::new([-0.17, 0.17][i], -0.26, 0.08)).distance(ON_RIM[i]);
+            assert!(!(1.45..2.1).contains(&at) || reach(0).min(reach(1)) < 0.62, "nothing to hold on to at {at:.2}: {:.2} and {:.2} m", reach(0), reach(1));
             last = feet;
         }
         assert!(last[0].distance(PEDALS * Vec3::new(-1.0, 1.0, 1.0)) < 1e-4 && last[1].distance(PEDALS) < 1e-4, "{last:?}");
