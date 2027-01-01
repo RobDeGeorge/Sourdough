@@ -1,0 +1,787 @@
+{
+ "area": "twinmoon_cove",
+ "env": {
+  "MINDTIDE_OFFSCREEN": "1400x1400",
+  "MINDTIDE_ON": "person_maker,real_skins"
+ },
+ "views": [
+  {
+   "name": "mara-vest-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1,
+     "build": -0.5,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "mara-vest-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1,
+     "build": -0.5,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "mara-vest-close",
+   "open": "person:Clothes:turn0.5:near:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1,
+     "build": -0.5,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "fisher-rain-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1,
+     "build": 0.3,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "oilskin"
+     },
+     {
+      "is": "oilskin_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "fisher-rain-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1,
+     "build": 0.3,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "oilskin"
+     },
+     {
+      "is": "oilskin_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "fisher-rain-close",
+   "open": "person:Clothes:turn0.5:near:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1,
+     "build": 0.3,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "oilskin"
+     },
+     {
+      "is": "oilskin_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sailor-shirt-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "sailor"
+    },
+    "body": {
+     "figure": -1,
+     "build": -0.3,
+     "muscle": 0.8,
+     "height": 0
+    },
+    "hair": {
+     "cut": "curls",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "dye": [
+       150,
+       120,
+       80
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       110,
+       90,
+       62
+      ]
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sailor-shirt-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "sailor"
+    },
+    "body": {
+     "figure": -1,
+     "build": -0.3,
+     "muscle": 0.8,
+     "height": 0
+    },
+    "hair": {
+     "cut": "curls",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "dye": [
+       150,
+       120,
+       80
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       110,
+       90,
+       62
+      ]
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sailor-shirt-close",
+   "open": "person:Clothes:turn0.5:near:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "sailor"
+    },
+    "body": {
+     "figure": -1,
+     "build": -0.3,
+     "muscle": 0.8,
+     "height": 0
+    },
+    "hair": {
+     "cut": "curls",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "dye": [
+       150,
+       120,
+       80
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       110,
+       90,
+       62
+      ]
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "june-shirt-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1,
+     "build": 0.9,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "dye": [
+       232,
+       228,
+       218
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "june-shirt-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1,
+     "build": 0.9,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "dye": [
+       232,
+       228,
+       218
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "june-shirt-close",
+   "open": "person:Clothes:turn0.5:near:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "figure": 1,
+     "build": 0.9,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "shirt",
+      "dye": [
+       232,
+       228,
+       218
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "edda-rainblue-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "edda"
+    },
+    "body": {
+     "figure": 1,
+     "build": 0.0,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "bob",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "oilskin",
+      "dye": [
+       40,
+       70,
+       120
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "edda-rainblue-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "edda"
+    },
+    "body": {
+     "figure": 1,
+     "build": 0.0,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "bob",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "oilskin",
+      "dye": [
+       40,
+       70,
+       120
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "edda-rainblue-close",
+   "open": "person:Clothes:turn0.5:near:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "edda"
+    },
+    "body": {
+     "figure": 1,
+     "build": 0.0,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "bob",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "oilskin",
+      "dye": [
+       40,
+       70,
+       120
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sailor-vestbig-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "sailor"
+    },
+    "body": {
+     "figure": -1,
+     "build": 1.0,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat",
+      "dye": [
+       92,
+       50,
+       40
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sailor-vestbig-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "sailor"
+    },
+    "body": {
+     "figure": -1,
+     "build": 1.0,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat",
+      "dye": [
+       92,
+       50,
+       40
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sailor-vestbig-close",
+   "open": "person:Clothes:turn0.5:near:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "sailor"
+    },
+    "body": {
+     "figure": -1,
+     "build": 1.0,
+     "muscle": 0,
+     "height": 0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat",
+      "dye": [
+       92,
+       50,
+       40
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   },
+   "page": false
+  }
+ ],
+ "as": "people"
+}
