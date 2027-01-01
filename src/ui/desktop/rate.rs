@@ -30,7 +30,7 @@ fn setup(mut commands: Commands) {
 }
 
 fn show(kept: Res<Kept>, panel: Res<Panel>, curtain: Res<Curtain>, mut rate: Single<&mut Visibility, With<Rate>>) {
-    let shown = kept.fps && kept.chart && (curtain.hides() || !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person));
+    let shown = kept.fps && kept.chart && (curtain.hides() || !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person | Panel::Bag));
     rate.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
 }
 

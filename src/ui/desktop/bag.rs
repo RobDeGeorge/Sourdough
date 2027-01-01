@@ -18,22 +18,19 @@ use bevy::window::PrimaryWindow;
 use super::Panel;
 use super::folk::{FEET, HATS};
 use super::keep::Kept;
-use super::look::{Act, Theme, bold, font, gold, ink, muted, pearl, rim, window, words};
+use super::look::{Act, Theme, bold, font, frame, gold, ink, muted, pearl, rim, window, words};
 use super::someone::{Style, TOPS};
 use crate::bag::{Bag, NUMBERS, PLACES};
 use crate::messages::{ToGame, ToUi};
 use crate::switches::Switches;
 
-/// So much room it needs, in points.
-pub const NEEDS: Vec2 = Vec2::new(1060.0, 640.0);
 const CELL: f32 = 122.0;
 const GAP: f32 = 9.0;
 const WIDE: usize = 4;
 /// The large picture, in points; it has twice as many dots each way.
 const PICTURE: Vec2 = Vec2::new(430.0, 292.0);
-/// The page is as high whatever is chosen (note 116), and so is the part with the words: four lines, twice as much
-/// as the longest needs.
-const HIGH: f32 = NEEDS.y - 20.0;
+/// The page is the frame of all pages (note 163), and the part with the words is as high whatever is chosen (note 116): four
+/// lines, twice as much as the longest needs.
 const TITLE: f32 = 32.0;
 const ABOUT: f32 = 92.0;
 const WORN_HIGH: f32 = 44.0;
@@ -341,9 +338,10 @@ fn draw(commands: &mut Commands, now: &Seen, tells: &Tells, pictures: &Pictures)
     let whole = commands
         .spawn((Whole, GlobalZIndex(43), Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }))
         .id();
-    let page = window(commands, whole, &format!("bag  {} of {PLACES}", now.bag.many()), true, Node { width: px(NEEDS.x - 20.0), height: px(HIGH), ..default() });
+    let sheet = frame(commands, whole);
+    let page = window(commands, sheet, &format!("bag  {} of {PLACES}", now.bag.many()), true, Node { width: percent(100), height: percent(100), ..default() });
     commands.entity(page).insert(Stays::Page);
-    let halves = commands.spawn((ChildOf(page), Node { column_gap: px(26), padding: UiRect::axes(px(8), px(8)), flex_grow: 1.0, flex_basis: px(0), min_height: px(0), ..default() })).id();
+    let halves = commands.spawn((ChildOf(page), Node { justify_content: JustifyContent::SpaceEvenly, column_gap: px(26), padding: UiRect::axes(px(8), px(8)), flex_grow: 1.0, flex_basis: px(0), min_height: px(0), ..default() })).id();
     // ---- the things
     let grid_wide = WIDE as f32 * CELL + (WIDE - 1) as f32 * GAP;
     let left = commands.spawn((ChildOf(halves), Stays::Left, Node { width: px(grid_wide), flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..default() })).id();

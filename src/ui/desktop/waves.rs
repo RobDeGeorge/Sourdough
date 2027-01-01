@@ -112,7 +112,7 @@ fn set_up(mut commands: Commands, last: Res<Last>, there: Query<(), With<Beside>
 }
 
 fn show(last: Res<Last>, panel: Res<Panel>, curtain: Res<Curtain>, mut beside: Query<&mut Visibility, With<Beside>>) {
-    let shown = last.0.is_some() && !curtain.hides() && !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person);
+    let shown = last.0.is_some() && !curtain.hides() && !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person | Panel::Bag);
     for mut b in &mut beside {
         b.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
     }

@@ -277,7 +277,7 @@ fn show(
     // Without its picture the map's letters would hang in the sky by themselves.
     let painted = charts.get(&island.0).is_some_and(|c| assets.is_loaded(&c.island));
     // As the compass: not under the menu. The card makes way for whatever is open at the bottom.
-    let map = wanted && painted && MAPS.contains(&known.area.as_str()) && (curtain.hides() || !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person));
+    let map = wanted && painted && MAPS.contains(&known.area.as_str()) && (curtain.hides() || !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person | Panel::Bag));
     let card = wanted && (curtain.hides() || matches!(*panel, Panel::None));
     let seen = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
     parts.p0().set_if_neq(seen(map));
