@@ -538,6 +538,8 @@ pub fn thick() -> f32 {
 pub fn soften(paint: &mut StandardMaterial) {
     if SOFT_LASHES.load(Ordering::Relaxed) {
         paint.alpha_mode = AlphaMode::Blend;
+        // As much of the sky as skin throws back made them gray by day: that is as bright as they are themselves.
+        paint.reflectance = 0.1;
     }
 }
 
