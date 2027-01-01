@@ -453,6 +453,61 @@ pub fn pulls_out(yaw: f32, edge: Vec3, eye: Vec3, done: f32) -> Plan {
 }
 
 /// The bones of somebody who does as planned.
+/// Up on something by the hands, and on from there: `edge` is the rim before one, `into` the way one goes, `done` runs from 0 to 1 as in
+/// `moves.rs`. The arms lift the body, then one foot is set on top, the hands let go, and the other leg goes past it into the next step.
+/// Both legs are told from the hips, so that no boot is up at the chest while they still hang far below the edge.
+/// Worked out by hand, after no recording.
+pub fn gets_up(edge: Vec3, into: Vec3, done: f32, left: bool, eye: Vec3, rest: &Places, eyes: Vec3) -> Plan {
+    let turn = facing((-into.x).atan2(-into.z));
+    let high = rest[LEGS[0][4]].y;
+    let mut plan = Plan::new(turn);
+    let bent = smooth(0.20, 0.65, done) * (1.0 - 0.6 * smooth(0.75, 1.0, done));
+    plan.lean = [0.05 + 0.30 * bent, 0.10 + 0.28 * bent, 0.10 + 0.14 * bent];
+    // Where `lay` will put the hips.
+    let part = |a: usize, b: usize| rest[b] - rest[a];
+    let [low, mid, chest] = plan.lean.map(|by| turn * Quat::from_rotation_x(-by));
+    let at = eye - (low * part(HIPS, SPINE) + mid * part(SPINE, CHEST) + chest * part(CHEST, NECK) + plan.head * (eyes - rest[NECK])) + turn * Vec3::Z * plan.back;
+    // As seen from the edge: to the right, up, and back from it.
+    let seen = |p: Vec3| turn.inverse() * (p - edge);
+    for limb in 0..2 {
+        let s = side(limb);
+        let hip = seen(at + low * part(HIPS, LEGS[limb][1]));
+        let leads = (limb == 0) == left;
+        // As far as the arm goes: the edge is out of reach for a moment before and after.
+        let shoulder = eye + turn * Vec3::new(s * 0.17, -0.26, 0.06);
+        let off = smooth(0.62, 0.88, done);
+        let free = eye + turn * Vec3::new(s * 0.26, -0.56, if leads { 0.02 } else { -0.34 });
+        let holds = edge + turn * Vec3::new(s * 0.22, 0.05, -0.05);
+        plan.hands[limb] = Some(shoulder + (holds.lerp(free, off) - shoulder).clamp_length_max(0.60));
+        plan.elbows[limb] = turn * Vec3::new(s * 0.7, -0.3, 0.9);
+        plan.palms[limb] = (into, Vec3::NEG_Y, 1.0 - off);
+        let (y, z, knee, sole);
+        if leads {
+            let (up, over) = (smooth(0.05, 0.62, done), smooth(0.65, 0.81, done));
+            let drawn = hip.y - 0.72 * (1.0 - up) - 0.22 * up;
+            y = drawn + (high - drawn) * smooth(0.58, 0.75, done) + 0.05 * (std::f32::consts::PI * smooth(0.56, 0.80, done)).sin();
+            let near = ((hip.z + 0.05) * (1.0 - up) + (hip.z - 0.22).max(0.12) * up).max(0.12);
+            z = near + (-0.16 - near) * over;
+            knee = Vec3::new(s * (0.55 + 0.5 * up), 0.2 + 0.8 * up, -0.8);
+            sole = -0.5 * (1.0 - up) + 0.15 * up * (1.0 - over);
+        } else {
+            let (up, over) = (smooth(0.30, 0.91, done), smooth(0.71, 1.0, done));
+            let drawn = hip.y - 0.72 * (1.0 - up) - 0.16 * up;
+            let clear = drawn + (drawn.max(high + 0.03) - drawn) * smooth(0.48, 0.81, done);
+            y = clear + ((hip.y - 0.20).max(high + 0.03) - clear) * over;
+            let behind = (hip.z + 0.10).max(0.13);
+            z = behind + (seen(eye).z - 0.30 - behind) * over;
+            let out = smooth(0.30, 0.86, done);
+            knee = Vec3::new(s * (0.4 + 1.52 * out), 0.1 + 0.1 * out, -1.0 + 0.6 * out);
+            sole = -0.7 * (1.0 - over);
+        }
+        plan.ankles[limb] = edge + turn * Vec3::new(s * 0.11, y, z);
+        plan.knees[limb] = turn * knee;
+        plan.soles[limb] = turn * Quat::from_rotation_x(sole);
+    }
+    plan
+}
+
 pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) -> Pose {
     let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
     let part = |a: usize, b: usize| rest[b] - rest[a];
@@ -540,6 +595,9 @@ pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) 
 pub struct Blend {
     manner: u8,
     gone: f32,
+    /// What begins now is over so soon that it can't wait for the pose before it to fade: for the next manner.
+    pub quick: bool,
+    hurries: bool,
     /// As it was in the last two pictures, from the eye, and the time between them.
     last: Option<Pose>,
     before: Option<(Pose, f32)>,
@@ -551,18 +609,20 @@ pub struct Blend {
 struct Left {
     at: (Vec3, Vec3),
     turn: (Vec3, Vec3),
-    long: f32,
+    long: (Vec3, Vec3),
 }
 
 /// Half of it is gone after so many seconds, and after the second of these nothing is left to be seen.
 const HALF: f32 = 0.09;
 const FADES: f32 = 1.2;
+/// The same for whoever goes up over an edge at a run: all of that takes 0.35 s.
+const HALF_QUICK: f32 = 0.035;
 /// Faster than this nothing goes on by itself, metres and radians a second: a picture that came late would else throw an arm.
 const QUICKEST: f32 = 3.0;
 
 /// A critically damped spring towards nothing, right for any length of a picture.
-fn fades((x, v): (Vec3, Vec3), dt: f32) -> (Vec3, Vec3) {
-    let y = 2.0 * std::f32::consts::LN_2 / HALF;
+fn fades((x, v): (Vec3, Vec3), half: f32, dt: f32) -> (Vec3, Vec3) {
+    let y = 2.0 * std::f32::consts::LN_2 / half;
     let j = v + x * y;
     let e = (-y * dt).exp();
     (e * (x + j * dt), e * (v - j * y * dt))
@@ -574,16 +634,62 @@ fn between(from: Quat, to: Quat) -> Vec3 {
     (if q.w < 0.0 { -q } else { q }).to_scaled_axis()
 }
 
+/// How far the joint of a limb is from where the bone above it ends.
+fn apart(pose: &Pose, rest: &Places, [upper, lower]: [usize; 2]) -> f32 {
+    (pose.at[upper] + pose.turn[upper] * (rest[lower] - rest[upper]) * pose.long[upper]).distance(pose.at[lower])
+}
+
+/// That for one limb: `ahead` is where its joint bends to, `gap` what there is to be between it and its end. And how far that had to come along.
+fn joined(pose: &mut Pose, rest: &Places, [root, upper, mid, lower, end]: [usize; 5], ahead: Vec3, gap: Vec3, own: f32) -> Vec3 {
+    let (one, two) = (rest[lower] - rest[upper], rest[end] - rest[lower]);
+    let (long, short) = (one.length() * pose.long[upper], two.length() * pose.long[lower]);
+    let (from, to) = (pose.at[upper], pose.at[end] - gap);
+    // What is as whole as in the pose one goes to is left as it is.
+    let much = smooth(0.001, 0.008, apart(pose, rest, [upper, lower]) + (pose.at[lower] + pose.turn[lower] * two * pose.long[lower]).distance(to) - own);
+    if much == 0.0 {
+        return Vec3::ZERO;
+    }
+    let bent = pose.at[lower] - from.lerp(to, 0.5);
+    let bent = bent - (to - from).normalize_or_zero() * bent.dot((to - from).normalize_or_zero());
+    let pole = if bent.length() > 0.01 { bent } else { pose.turn[upper] * ahead };
+    let (joint, reached) = knee(from, to, long, short, pole);
+    for (bone, along, goes) in [(upper, one, joint - from), (lower, two, reached - joint)] {
+        let was = (pose.turn[bone] * along).normalize_or(Vec3::NEG_Y);
+        pose.turn[bone] = pose.turn[bone].slerp((Quat::from_rotation_arc(was, goes.normalize_or(was)) * pose.turn[bone]).normalize(), much);
+    }
+    pose.turn[mid] = pose.turn[mid].slerp(pose.turn[upper].slerp(pose.turn[lower], 0.5), much);
+    for (bone, at) in [(root, from), (mid, joint), (lower, joint), (end, reached + gap)] {
+        pose.at[bone] = pose.at[bone].lerp(at, much);
+    }
+    (reached - to) * much
+}
+
+/// Each bone fades over by itself: where a limb moves fast its parts would come apart, a boot away from its leg. So the ends stay where
+/// they are, as far as the limb reaches, and what is between them goes from one to the other, bent the way it was.
+fn joins(pose: &mut Pose, rest: &Places, own: &Pose) {
+    let gap = |lower: usize, end: usize| own.at[end] - own.at[lower] - own.turn[lower] * (rest[end] - rest[lower]) * own.long[lower];
+    for [half, thigh, knee_half, shin, foot, toe] in LEGS {
+        let moved = joined(pose, rest, [half, thigh, knee_half, shin, foot], Vec3::NEG_Z, gap(shin, foot), apart(own, rest, [thigh, shin]));
+        // The toes come along, and stay as far from the ankle as they are.
+        let ahead = pose.at[toe] + moved - pose.at[foot];
+        pose.at[toe] = pose.at[foot] + ahead.normalize_or(pose.turn[foot] * Vec3::NEG_Z) * own.at[foot].distance(own.at[toe]);
+    }
+    for arm in ARMS {
+        // A hand may be a little out of its cuff.
+        joined(pose, rest, arm, Vec3::Z, gap(arm[3], arm[4]), apart(own, rest, [arm[1], arm[3]]));
+    }
+}
+
 impl Blend {
-    pub fn step(&mut self, manner: u8, mut pose: Pose, eye: Vec3, dt: f32) -> Pose {
+    pub fn step(&mut self, manner: u8, mut pose: Pose, rest: &Places, eye: Vec3, dt: f32) -> Pose {
         pose.at.iter_mut().for_each(|p| *p -= eye);
         if self.manner != manner {
-            (self.manner, self.gone) = (manner, 0.0);
+            (self.manner, self.gone, self.hurries) = (manner, 0.0, self.quick);
             self.off = self.last.as_ref().map(|last| {
                 Box::new(std::array::from_fn(|i| {
                     let speed = |now: Vec3, then: Vec3, took: f32| ((now - then) / took).clamp_length_max(QUICKEST);
                     let (goes, spins) = self.before.as_ref().filter(|(_, took)| *took > 1e-4).map_or((Vec3::ZERO, Vec3::ZERO), |(b, took)| (speed(last.at[i], b.at[i], *took), speed(between(last.turn[i], b.turn[i]), Vec3::ZERO, *took)));
-                    Left { at: (last.at[i] - pose.at[i], goes), turn: (between(last.turn[i], pose.turn[i]), spins), long: last.long[i] - pose.long[i] }
+                    Left { at: (last.at[i] - pose.at[i], goes), turn: (between(last.turn[i], pose.turn[i]), spins), long: (Vec3::X * (last.long[i] - pose.long[i]), Vec3::ZERO) }
                 }))
             });
         }
@@ -591,14 +697,17 @@ impl Blend {
         if self.gone > FADES {
             self.off = None;
         }
+        let half = if self.hurries { HALF_QUICK } else { HALF };
         if let Some(off) = &mut self.off {
+            let own = pose.clone();
             for (i, left) in off.iter_mut().enumerate() {
-                (left.at, left.turn) = (fades(left.at, dt), fades(left.turn, dt));
-                left.long = fades((Vec3::X * left.long, Vec3::ZERO), dt).0.x;
+                (left.at, left.turn) = (fades(left.at, half, dt), fades(left.turn, half, dt));
+                left.long = fades(left.long, half, dt);
                 pose.at[i] += left.at.0;
                 pose.turn[i] = (Quat::from_scaled_axis(left.turn.0) * pose.turn[i]).normalize();
-                pose.long[i] += left.long;
+                pose.long[i] += left.long.0.x;
             }
+            joins(&mut pose, rest, &own);
         }
         self.before = self.last.replace(pose.clone()).map(|p| (p, dt));
         pose.at.iter_mut().for_each(|p| *p += eye);
@@ -863,6 +972,44 @@ mod tests {
         }
     }
 
+    /// From the last of the way up over an edge into a stand, and out of a slide: the boots stay on the legs, whatever goes on between.
+    #[test]
+    fn no_boot_comes_off_its_leg_between_two_poses() {
+        let (rest, eyes) = made();
+        let (edge, into) = (Vec3::new(0.0, 3.0, 0.0), Vec3::NEG_Z);
+        let after = [
+            lay(&stands_still(), Vec3::Y * 1.62, (0.0, 0.0), &rest, eyes),
+            lay(&swims(1.5, 0.0, 1.0, 0.3, Vec3::Y * 1.62, &|_| None), Vec3::Y * 1.62, (0.0, 0.0), &rest, eyes),
+        ];
+        for next in after {
+            for from in [0.0, 0.5, 0.8] {
+                let mut blend = Blend { quick: true, ..default() };
+                for i in 0..8 {
+                    let done = from + 0.025 * i as f32;
+                    let eye = Vec3::new(0.0, 2.6 + 1.3 * done, 0.4 - 0.8 * done);
+                    blend.step(14, lay(&gets_up(edge, into, done, true, eye, &rest, eyes), eye, (0.0, 0.0), &rest, eyes), &rest, eye, 1.0 / 90.0);
+                }
+                blend.quick = false;
+                for i in 0..90 {
+                    let pose = blend.step(1, next.clone(), &rest, Vec3::Y * 1.62, 1.0 / 90.0);
+                    for [_, thigh, _, shin, foot, _] in LEGS {
+                        for (a, b) in [(thigh, shin), (shin, foot)] {
+                            let ends = pose.at[a] + pose.turn[a] * (rest[b] - rest[a]);
+                            assert!(ends.distance(pose.at[b]) < 0.01, "picture {i}: {:.2} m between a leg and what is to be at its end", ends.distance(pose.at[b]));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Upright, both feet on the ground.
+    fn stands_still() -> Plan {
+        let mut plan = Plan::new(Quat::IDENTITY);
+        plan.ankles = [-1.0, 1.0].map(|s: f32| Vec3::new(s * 0.1, 0.09, 0.05));
+        plan
+    }
+
     #[test]
     fn the_blend_begins_where_one_was() {
         let (rest, eyes) = made();
@@ -870,10 +1017,10 @@ mod tests {
         let a = lay(&sits(seat, Vec3::X, 1.0, 0.09, &|_| Some(0.0)), Vec3::Y * 1.2, (0.0, 0.0), &rest, eyes);
         let b = lay(&swims(0.0, 0.0, 1.0, 0.0, Vec3::Y * 1.2, &|_| None), Vec3::Y * 1.2, (0.0, 0.0), &rest, eyes);
         let mut blend = Blend::default();
-        blend.step(1, a.clone(), Vec3::Y * 1.2, 0.016);
-        let first = blend.step(2, b.clone(), Vec3::Y * 1.2, 0.016);
+        blend.step(1, a.clone(), &rest, Vec3::Y * 1.2, 0.016);
+        let first = blend.step(2, b.clone(), &rest, Vec3::Y * 1.2, 0.016);
         assert!((0..27).all(|i| first.at[i].distance(a.at[i]) < 0.05));
-        let end = (0..60).map(|_| blend.step(2, b.clone(), Vec3::Y * 1.2, 0.016)).last().unwrap();
+        let end = (0..60).map(|_| blend.step(2, b.clone(), &rest, Vec3::Y * 1.2, 0.016)).last().unwrap();
         assert!((0..27).all(|i| end.at[i].distance(b.at[i]) < 1e-4));
     }
 
@@ -891,9 +1038,9 @@ mod tests {
             for i in 0..10 {
                 let mut pose = sits.clone();
                 pose.at[hand].y += i as f32 * dt;
-                at = blend.step(1, pose, eye, dt).at[hand].y;
+                at = blend.step(1, pose, &rest, eye, dt).at[hand].y;
             }
-            let next = blend.step(2, swims.clone(), eye, dt).at[hand].y;
+            let next = blend.step(2, swims.clone(), &rest, eye, dt).at[hand].y;
             let speed = (next - at) / dt;
             // Its speed changes only by what the spring pulls it to its new place in half a picture, and brakes it: nothing breaks off.
             let y = 2.0 * std::f32::consts::LN_2 / HALF;
@@ -901,11 +1048,58 @@ mod tests {
             assert!((speed - 1.0).abs() < pull && (next - at).abs() < 0.12, "at {dt} it goes on with {speed}, {} from its place, may change by {pull}", at - swims.at[hand].y);
             let mut last = next;
             for _ in 0..(1.3 / dt) as usize {
-                let now = blend.step(2, swims.clone(), eye, dt);
+                let now = blend.step(2, swims.clone(), &rest, eye, dt);
                 assert!(now.turn.iter().all(|q| q.is_normalized()) && (now.at[hand].y - last).abs() < 7.0 * dt, "a jerk");
                 last = now.at[hand].y;
             }
             assert!((last - swims.at[hand].y).abs() < 1e-4);
+        }
+    }
+
+    /// Over an edge above one's head, at a run and slowly, and up on a low wall: the way of `moves.rs`, and the eye as `camera.rs` has it.
+    #[test]
+    fn one_gets_up_over_an_edge_foot_first() {
+        let (rest, eyes) = made();
+        let high = rest[LEGS[0][4]].y;
+        let (edge, into) = (Vec3::new(0.0, 3.0, 0.0), Vec3::NEG_Z);
+        for (below, takes) in [(2.0, 0.45), (2.0, 0.6), (1.5, 0.35), (1.0, 0.35)] {
+            for left in [false, true] {
+                let from = Vec3::new(0.0, 3.0 - below, 0.45);
+                let (by, to) = (Vec3::new(0.0, 3.04, 0.34), Vec3::new(0.0, 3.04, -0.40));
+                let (mut last, mut seen) = (None::<Pose>, 0);
+                for i in 0..=60 {
+                    let done = i as f32 / 60.0;
+                    let feet = from.lerp(by, done).lerp(by.lerp(to, done), done);
+                    let eye = feet + Vec3::Y * 0.92f32.lerp(1.62, (-11.0 * done * takes).exp());
+                    let pose = lay(&gets_up(edge, into, done, left, eye, &rest, eyes), eye, (0.0, 0.0), &rest, eyes);
+                    whole(&pose, &rest);
+                    for (leg, bones) in LEGS.iter().enumerate() {
+                        let ankle = pose.at[bones[4]];
+                        assert!(ankle.z > 0.0 || ankle.y > 3.0 + high - 0.03, "{below} m, {done:.2}: foot {leg} in the wall at {ankle}");
+                        let (hip, knee) = (pose.at[bones[1]], pose.at[bones[3]]);
+                        assert!(knee.z > 0.0 || knee.y > 3.04, "{below} m, {done:.2}: knee {leg} in the wall at {knee}");
+                        assert!(ankle.y < hip.y + 0.04, "{below} m, {done:.2}: foot {leg} up at the chest");
+                        if let Some(last) = &last {
+                            let fast = ankle.distance(last.at[bones[4]]) * 60.0 / takes;
+                            // At a sprint a foot goes ahead at three times the pace.
+                            assert!(fast < 16.0, "{below} m, {done:.2}: foot {leg} goes {fast:.1} m/s");
+                        }
+                    }
+                    if (0.20..0.6).contains(&done) && below > 1.2 {
+                        for arm in ARMS {
+                            let off = pose.at[arm[4]].distance(edge.with_x(pose.at[arm[4]].x));
+                            assert!(off < 0.16, "{below} m, {done:.2}: a hand {off:.2} m off the edge");
+                            seen += 1;
+                        }
+                    }
+                    if (0.80..0.95).contains(&done) {
+                        let lead = pose.at[LEGS[usize::from(!left)][4]];
+                        assert!(lead.y < 3.0 + high + 0.05 && lead.z < -0.1, "{below} m, {done:.2}: no foot on top, {lead}");
+                    }
+                    last = Some(pose);
+                }
+                assert!(below < 1.2 || seen > 40);
+            }
         }
     }
 
