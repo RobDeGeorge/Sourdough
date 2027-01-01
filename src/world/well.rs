@@ -85,6 +85,11 @@ pub(super) fn shaft(plan: &Plan) -> Option<Vec3> {
     plan.place(PLACE).map(|at| at.extend(OPEN))
 }
 
+/// Whether a place is in the shaft of a well that stands at `middle`: the water is the sea's, but no wave comes in.
+pub(super) fn shelters(middle: Vec3, at: Vec2) -> bool {
+    middle.xz().distance(at) < OPEN
+}
+
 #[derive(Resource)]
 struct Coming(Handle<Gltf>);
 
@@ -95,7 +100,7 @@ fn send_for(mut commands: Commands, area: Res<CurrentArea>, switches: Res<Switch
 }
 
 #[derive(Component)]
-struct Well {
+pub(super) struct Well {
     /// The floor, and all that the water lights.
     lit: Vec<(Handle<Painted>, f32)>,
     air: Handle<StandardMaterial>,
