@@ -1,0 +1,53 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -0.6,
+    1.2,
+    -11.0
+   ],
+   "to": [
+    -0.6,
+    -11.0
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "row in along the dock's posts and out again",
+   "to": [
+    0.45,
+    -13.4
+   ],
+   "from": [
+    -0.6,
+    1.2,
+    -11.0
+   ],
+   "expect": "reach",
+   "row": [
+    [
+     2.2,
+     -9.0
+    ],
+    [
+     2.6,
+     -18.0
+    ]
+   ],
+   "outside": [
+    6.5,
+    120,
+    38,
+    0.15
+   ]
+  }
+ ]
+}
