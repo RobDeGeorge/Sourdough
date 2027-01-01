@@ -14,6 +14,8 @@ use super::someone::{BEARDS, CUTS, HAIRS, HEADS, SKINS, Someone, Style, TOPS, To
 /// The heads made anew, with a skin like life: whose they are, and what their files and their shape in the kit are called.
 /// On a card stands the older name, so that a game without them reads it too. Switch `real_skins`.
 pub const ANEW: [(&str, &str); 3] = [("mara", "mara2"), ("sailor", "sailor2"), ("fisher", "fisher2")];
+/// Who came later: there is no older one of them, and hair, hats and body they have from the second named here.
+pub const LATER: [(&str, &str); 2] = [("june", "mara"), ("edda", "mara")];
 /// Whether the switch is on: `real`.
 pub static REAL_SKINS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -26,12 +28,12 @@ pub fn real(switches: &crate::switches::Switches) {
 pub const GROWN_ON: &str = "mara2";
 
 pub fn anew(head: &str) -> bool {
-    ANEW.iter().any(|(_, new)| *new == head)
+    ANEW.iter().any(|(_, new)| *new == head) || LATER.iter().any(|(new, _)| *new == head)
 }
 
 /// The older head a new one takes the place of: hair and hats were made for that one.
 pub fn before(head: &str) -> &str {
-    ANEW.iter().find(|(_, new)| *new == head).map_or(head, |(id, _)| id)
+    LATER.iter().find(|(new, _)| *new == head).map(|(_, like)| *like).or_else(|| ANEW.iter().find(|(_, new)| *new == head).map(|(id, _)| *id)).unwrap_or(head)
 }
 
 /// So many people are kept side by side.

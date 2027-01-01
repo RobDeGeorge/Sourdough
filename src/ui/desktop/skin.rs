@@ -35,7 +35,9 @@ pub struct Own {
     lines: f32,
 }
 
-const OWN: [Own; 6] = [
+const OWN: [Own; 8] = [
+    Own { id: "june", much: [0.0, 0.0, 0.10, 0.0, 0.0, 0.0], eye: [[0.022, 0.011, 0.007], [0.060, 0.030, 0.015]], tone: Some([0.26941, 0.093, 0.04676]), lines: 0.10 },
+    Own { id: "edda", much: [0.0, 0.0, 0.75, 0.0, 0.0, 0.0], eye: [[0.050, 0.046, 0.028], [0.130, 0.105, 0.055]], tone: Some([0.38448, 0.20358, 0.12733]), lines: 0.75 },
     Own { id: "mara", much: [0.55, 0.45, 0.35, 0.30, 0.0, 0.0], eye: [[0.055, 0.088, 0.085], [0.14, 0.135, 0.085]], tone: None, lines: 0.0 },
     Own { id: "mara2", much: [0.0, 0.0, 0.15, 0.0, 0.0, 0.0], eye: [[0.055, 0.088, 0.085], [0.14, 0.135, 0.085]], tone: Some([0.40033, 0.21728, 0.15114]), lines: 0.15 },
     Own { id: "fisher", much: [0.90, 0.25, 0.70, 0.50, 0.0, 0.0], eye: [[0.045, 0.085, 0.125], [0.11, 0.16, 0.19]], tone: None, lines: 0.0 },
@@ -45,7 +47,7 @@ const OWN: [Own; 6] = [
 ];
 
 fn own(head: &str) -> &'static Own {
-    OWN.iter().find(|o| o.id == head).unwrap_or(&OWN[0])
+    OWN.iter().find(|o| o.id == head).unwrap_or_else(|| &OWN[2])
 }
 
 /// How much of one of `folk::SKIN` shows if nobody has said.
