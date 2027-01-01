@@ -990,8 +990,7 @@ fn set_down(origin: Res<Origin>, mut commands: Commands, mut land: ResMut<Land>,
             continue;
         };
         let part = commands
-            .spawn(((InArea, Layer::Ground), Heights, Name::new("Ground"), Transform::from_translation(s.middle(*origin)), Visibility::default()))
-            .with_child((RigidBody::Static, solid(&points, plan.patch, s.wide as f32, Own::seen_from(&area, plan, *s, land.opens)), Transform::default()))
+            .spawn(((InArea, Layer::Ground), laid(s.middle(*origin), solid(&points, plan.patch, s.wide as f32, Own::seen_from(&area, plan, *s, land.opens)))))
             .id();
         land.solid.insert(*s, part);
         // One a frame, but all of them before anybody arrives.
@@ -1336,6 +1335,16 @@ fn solid(points: &Points, steps: usize, wide: f32, own: Own) -> Collider {
 /// something is to it goes over every triangle it has: ask by a ray straight down.
 #[derive(Component)]
 pub struct Heights;
+
+/// The solid sheet of such a piece of ground. It hangs from the one with the `Heights`, and it is the one a ray or a shape meets: whoever
+/// compares what was hit with the `Heights` never finds the ground (1 January 2027, the rings on the water).
+#[derive(Component)]
+pub struct Sheet;
+
+/// A piece of solid ground, as it is laid round the player.
+pub(super) fn laid(middle: Vec3, solid: Collider) -> impl Bundle {
+    (Heights, Name::new("Ground"), Transform::from_translation(middle), Visibility::default(), children![(Sheet, RigidBody::Static, solid, Transform::default())])
+}
 
 /// Every so many metres along the end of the land, land's sea and open sea have a point in common: `EVERY` in ocean.wesl.
 const SHARED: i32 = 8;
