@@ -85,7 +85,7 @@ pub fn rope(on: &Climb) -> Mesh {
 
 fn both() -> [Climb; 2] {
     [
-        Climb { foot: side(AT[0], 0.06, GROUND), top: side(AT[0], 0.06, DECK), into: -OUT, rung: RUNG },
+        Climb { foot: side(AT[0], 0.13, GROUND), top: side(AT[0], 0.13, DECK), into: -OUT, rung: RUNG },
         Climb { foot: side(AT[1], HANGS, GROUND + 0.7), top: side(AT[1], HANGS, BEAM), into: Vec3::ZERO, rung: GRIP },
     ]
 }
