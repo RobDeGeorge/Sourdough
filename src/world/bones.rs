@@ -550,7 +550,9 @@ const LASH: usize = 9;
 /// with 0 both edges lie in its middle, and the tangent says which way it runs, half how wide it is, in millimetres, and which edge this is.
 pub fn apart(strip: &[Vec3], upper: usize, thick: f32, usage: bevy::asset::RenderAssetUsages) -> (Mesh, Vec<(usize, f32)>) {
     let (mut at, mut made, mut corners, mut runs) = (vec![], vec![], vec![], vec![]);
-    for (begins, ends, low, each) in [(0, upper, false, 3), (upper, strip.len(), true, 2)] {
+    // Soft ones cover only as much as they are wide, so there are as many as on a real lid (150 above), and they get thin only toward the end.
+    let soft = thick == 0.0;
+    for (begins, ends, low, each) in [(0, upper, false, if soft { 5 } else { 3 }), (upper, strip.len(), true, 2)] {
         let eye = (ends - begins) / 2;
         for side in 0..2 {
             let begins = begins + side * eye;
@@ -579,7 +581,7 @@ pub fn apart(strip: &[Vec3], upper: usize, thick: f32, usage: bevy::asset::Rende
                 let (mut now, mut way) = (root, ahead);
                 for step in 0..=4 {
                     let u = step as f32 / 4.0;
-                    let wide = 1.0 - u * 0.75;
+                    let wide = 1.0 - if soft { u * u } else { u } * 0.75;
                     if step < 4 {
                         let half = along * 0.00010 * thick * wide;
                         at.extend([(now - half).to_array(), (now + half).to_array()]);
