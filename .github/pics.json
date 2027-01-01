@@ -1,0 +1,23 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_OPEN": "dev:Movement"
+ },
+ "views": [
+  {
+   "name": "movement-page",
+   "hour": 11,
+   "weather": "clear",
+   "pos": [
+    -2,
+    2.8,
+    -13.5
+   ],
+   "target": [
+    10,
+    3.5,
+    5
+   ]
+  }
+ ]
+}
