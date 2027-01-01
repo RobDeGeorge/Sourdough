@@ -1,0 +1,153 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "ball-own",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    8.55,
+    90
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4,
+   "film": 4.3,
+   "a_second": 2,
+   "takes": [
+    [
+     0,
+     "Hop_Glass"
+    ]
+   ]
+  },
+  {
+   "name": "ball-front",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    8.55,
+    90
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4,
+   "film": 4.3,
+   "a_second": 2,
+   "takes": [
+    [
+     0,
+     "Hop_Glass"
+    ]
+   ],
+   "outside": [
+    0.75,
+    20,
+    0
+   ]
+  },
+  {
+   "name": "ball-right",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    8.55,
+    90
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4,
+   "film": 4.3,
+   "a_second": 2,
+   "takes": [
+    [
+     0,
+     "Hop_Glass"
+    ]
+   ],
+   "outside": [
+    0.75,
+    90,
+    0
+   ]
+  },
+  {
+   "name": "ball-left",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    8.55,
+    90
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4,
+   "film": 4.3,
+   "a_second": 2,
+   "takes": [
+    [
+     0,
+     "Hop_Glass"
+    ]
+   ],
+   "outside": [
+    0.75,
+    -50,
+    0
+   ]
+  },
+  {
+   "name": "drawn-front",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    8.55,
+    90
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4,
+   "film": 4.3,
+   "a_second": 2,
+   "takes": [
+    [
+     0,
+     "Hop_Glass"
+    ]
+   ],
+   "outside": [
+    0.75,
+    20,
+    0
+   ],
+   "holds": [
+    0.2,
+    9
+   ]
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "real_skins"
+ }
+}
