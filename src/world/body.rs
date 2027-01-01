@@ -463,6 +463,16 @@ fn ground(space: &SpatialQuery, not: &SpatialQueryFilter, soles: f32, at: Vec3) 
     }
 }
 
+/// The wall close by that way, a point on it and where it faces: as high as a knee and a good deal higher, so no stair is one.
+fn wall(space: &SpatialQuery, not: &SpatialQueryFilter, feet: Vec3, way: Vec3) -> Option<(Vec3, Vec3)> {
+    let way = Dir3::new(way).ok()?;
+    let at = |high: f32, far: f32| space.cast_ray(feet + Vec3::Y * high, way, far, true, not).filter(|hit| hit.distance > 0.0 && hit.normal.y.abs() < 0.35);
+    let low = at(0.45, 0.9)?;
+    at(0.75, low.distance + 0.15).filter(|high| low.distance - high.distance < 0.15)?;
+    let out = low.normal.with_y(0.0).normalize_or_zero();
+    (out.dot(*way) < -0.2).then_some((feet + *way * low.distance, out))
+}
+
 #[allow(clippy::type_complexity)]
 fn stand(
     (time, fixed): (Res<Time>, Res<Time<Fixed>>),
@@ -816,6 +826,7 @@ fn stand(
             && let Some(lives) = own.lives.as_mut().filter(|l| l.fits(rest))
         {
             manner = LIVES;
+            lives.walls = if moment.sliding { [None; 2] } else { [1.0, -1.0].map(|way| wall(&space, &not, feet, Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z * way)) };
             Pose { air: pose.air, ..lives.step(&moment, rest, (!from_outside).then_some(pose.at[NECK]), &|at| ground(&space, &not, feet.y, at)) }
         } else {
             own.lives.iter_mut().for_each(Lives::rests);

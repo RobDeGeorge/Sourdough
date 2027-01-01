@@ -24,6 +24,8 @@ const THIGHS: [usize; 2] = [11, 15];
 const FOOT_FAST: f32 = 14.0;
 
 /// No nearer than this does an ankle come to its hip, in metres.
+/// How thick a knee is, from the joint to its front.
+const KNEE_DEEP: f32 = 0.075;
 const FOLDS: f32 = 0.27;
 
 /// How far ahead one looks for where one wants to be, in seconds.
@@ -382,6 +384,14 @@ pub struct Lives {
     holds: [f32; 2],
     fresh: bool,
     quiet: f32,
+    /// Walls close ahead and behind, each a point on it and where it faces; whoever steps this body says so beforehand.
+    pub walls: [Option<(Vec3, Vec3)>; 2],
+    /// How far the hips keep back from them, for the knees' sake.
+    away: Vec3,
+    /// How fast one went in the picture before, how hard one is turning, to the left, and how a slide sways.
+    went: Vec3,
+    banks: f32,
+    sways: f32,
     /// How fast one fell in the picture before, until one lands.
     falls: Option<f32>,
     /// What came down in this picture, as `gait.rs` tells it: heel and ball of either foot, and how hard; and the foot one stepped on.
@@ -392,7 +402,7 @@ pub struct Lives {
 
 impl Lives {
     pub fn new(rest: &Places) -> Self {
-        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), shakes: 0.0, holds: [0.0; 2], fresh: true, quiet: 0.0, falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
+        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), shakes: 0.0, holds: [0.0; 2], fresh: true, quiet: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
     }
 
     pub fn fits(&self, rest: &Places) -> bool {
@@ -567,7 +577,7 @@ impl Lives {
                     self.goes_to(self.takes.slides[(ahead(1) < ahead(0)) as usize], 1.0, 1.0);
                 }
                 (held, rate) = (true, 0.0);
-            } else if m.low && speed < 0.4 && self.vel.0.length() < 0.8 {
+            } else if m.low && squats.1 > squats.0 && speed < 0.4 && self.vel.0.length() < 0.8 {
                 let here = (squats.0 as f32..squats.1 as f32).contains(&self.now);
                 if !here {
                     self.goes_to(squats.0, 1.0, long);
@@ -616,6 +626,11 @@ impl Lives {
         let k = if first || !m.ground { 1.0 } else { 1.0 - (-std::f32::consts::LN_2 * dt / 0.05).exp() };
         self.base += (m.feet.y - self.base) * k;
         self.at.y = self.base;
+
+        // However late he stops, he does not stop in a wall.
+        for (at, out) in self.walls.into_iter().flatten() {
+            self.at += out * past(self.at, at, out, 0.22);
+        }
 
         let (row, balls) = self.played(self.now);
         for off in &mut self.off {
@@ -698,9 +713,29 @@ impl Lives {
         let slides = self.takes.slides.iter().any(|s| (*s..s + 3).contains(&here));
         self.shakes += dt * (8.0 + 2.2 * pace);
         let shakes = if slides { (self.shakes.sin() + (self.shakes * 1.73).sin()) * 0.5 * smooth(1.0, 9.0, pace) } else { 0.0 };
-        let sits_up = if slides { 1.0 - smooth(3.0, 7.0, pace) } else { 0.0 };
+        let sits_up = if slides { 1.0 - smooth(3.0, 9.5, pace) } else { 0.0 };
+        // And he rides it: into a turn he leans, his weight goes to and fro, and the arm that is not on the ground keeps the balance.
+        let turns = if slides && dt > 0.0 { (((m.vel - self.went) / dt).dot(turn * Vec3::NEG_X) / 12.0).clamp(-1.0, 1.0) } else { 0.0 };
+        self.went = m.vel;
+        self.banks += (turns - self.banks) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.09).exp());
+        self.sways += dt * (2.6 + 0.35 * pace);
+        let rides = if slides { smooth(1.0, 6.0, pace) } else { 0.0 };
+        let (to, fro) = (self.sways.sin() * rides, (self.sways * 0.63 + 1.0).sin() * rides);
+        for (b, by) in [(0, 0.5), (1, 0.8), (2, 1.0)] {
+            own[b] = Quat::from_rotation_z(by * (0.22 * self.banks + 0.09 * to)) * Quat::from_rotation_x(by * 0.08 * fro) * own[b];
+        }
+        let reaches = [0, 1].map(|arm| {
+            let [_, upper, _, fore, hand] = ARMS[arm];
+            (own[5 + 3 * arm] * (rest[fore] - rest[upper]) + own[6 + 3 * arm] * (rest[hand] - rest[fore])).y
+        });
+        for arm in 0..2 {
+            let free = smooth(0.08, 0.25, reaches[arm] - reaches[1 - arm]);
+            for (b, by) in [(0, 0.8), (1, 1.0), (2, 1.1)] {
+                own[5 + 3 * arm + b] = Quat::from_rotation_z(-free * by * (0.35 * self.banks + 0.32 * to)) * Quat::from_rotation_x(free * by * (0.34 * fro + 0.06 * shakes)) * own[5 + 3 * arm + b];
+            }
+        }
         for (b, by) in [(0, 0.16), (1, 0.28), (2, 0.34)] {
-            own[b] = Quat::from_rotation_x(-by * sits_up + 0.022 * shakes) * own[b];
+            own[b] = Quat::from_rotation_x(-by * sits_up + 0.032 * shakes) * own[b];
         }
         for (b, by) in [(5, 0.05), (6, 0.08), (8, 0.06), (9, 0.11)] {
             own[b] = Quat::from_rotation_x(by * shakes) * own[b];
@@ -730,6 +765,7 @@ impl Lives {
         self.over += (over - self.over) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.07).exp());
         let down = (row.hips + self.hips_off.0) * Vec3::new(1.0, 1.0 - 0.40 * low, 1.0) + Vec3::Z * 0.10 * low + Vec3::Y * (0.010 * shakes);
         let mut hips = self.at + self.over + turn * down - Vec3::Y * lifts;
+        hips += self.away;
         if let Some(neck) = neck {
             hips = neck - (own[0] * part(HIPS, SPINE) + own[1] * part(SPINE, CHEST) + own[2] * part(CHEST, NECK));
         }
@@ -748,6 +784,7 @@ impl Lives {
 
         // Feet: where the take has them, and where it has them down they stay.
         let calm = self.calm();
+        let walls = self.walls;
         let mut ankles = [Vec3::ZERO; 2];
         for leg in 0..2 {
             let [_, _, _, _, ankle, toe] = LEGS[leg];
@@ -768,6 +805,19 @@ impl Lives {
                     if ground(there + home * k).1 == Vec3::ZERO { out = k } else { on = k }
                 }
                 foot.inwards = home * on;
+            }
+            // And no toe and no heel in a wall.
+            let clear = |p: Vec3| {
+                walls.iter().flatten().fold(Vec3::ZERO, |by, (at, out)| {
+                    let points = (turn * Vec3::NEG_Z).dot(*out);
+                    by + *out * past(p + by, *at, *out, 0.02 + if points > 0.0 { points * 0.20 } else { -points * 0.08 })
+                })
+            };
+            if slow {
+                foot.inwards += clear(there + foot.inwards);
+            }
+            if let Some(held) = &mut foot.held {
+                *held += clear(*held);
             }
             // Held, it says itself where it is; else it goes there as it goes anywhere.
             if foot.held.is_none() {
@@ -802,6 +852,7 @@ impl Lives {
                 at = less;
             }
             at.y = at.y.max(self.base + foot.ground + rest[toe].y * 0.8);
+            at += clear(at);
             let at = at + Vec3::Y * foot.lifts;
             foot.was = at - Vec3::Y * foot.lifts;
             // On a slope the sole lies on it.
@@ -835,11 +886,30 @@ impl Lives {
             }
         }
 
+        // Where a foot stands close to a wall the hips give for its knee, in this very picture.
+        for (at, face) in walls.into_iter().flatten() {
+            for _ in 0..4 {
+                // Bent low every knee is far ahead, whether its foot is down or not.
+                let over = (0..2).filter(|l| low > 0.3 || m.low || self.feet[*l].held.is_some()).map(|l| {
+                    let [_, thigh, _, shin, foot, _] = LEGS[l];
+                    let hip = hips + own[0] * part(HIPS, thigh);
+                    past(knee(hip, ankles[l], part(thigh, shin).length(), part(shin, foot).length(), turn * self.feet[l].points).0, at, face, KNEE_DEEP)
+                });
+                let over = over.fold(0.0, f32::max).min(0.30 - self.away.length()).max(0.0);
+                if over < 0.002 || neck.is_some() {
+                    break;
+                }
+                hips += face * over;
+                self.away += face * over;
+            }
+        }
+
         out.at[HIPS] = hips;
         out.at[SPINE] = hips + out.turn[HIPS] * part(HIPS, SPINE);
         out.at[CHEST] = out.at[SPINE] + out.turn[SPINE] * part(SPINE, CHEST);
         out.at[NECK] = out.at[CHEST] + out.turn[CHEST] * part(CHEST, NECK);
         out.at[HEAD] = out.at[NECK] + out.turn[NECK] * part(NECK, HEAD);
+        let mut back = [0.0f32; 2];
         for leg in 0..2 {
             let [half, thigh, knee_half, shin, foot, toe] = LEGS[leg];
             let (upper, lower) = (part(thigh, shin), part(shin, foot));
@@ -863,7 +933,22 @@ impl Lives {
                 Quat::from_axis_angle(way, angle * (1.0 - (-std::f32::consts::LN_2 * dt / 0.035).exp())) * last
             };
             self.feet[leg].points = turn.inverse() * points;
-            let (bend, ankle) = knee(hip, ankles[leg], upper.length(), lower.length(), points);
+            let (mut bend, mut ankle) = knee(hip, ankles[leg], upper.length(), lower.length(), points);
+            // A knee stops at a wall: a foot in the air comes back with it and goes lower, and what is left the hips give.
+            for (i, (at, out)) in walls.iter().enumerate().filter_map(|(i, w)| w.map(|w| (i, w))) {
+                for _ in 0..5 {
+                    let over = past(bend, at, out, KNEE_DEEP);
+                    if over < 0.002 || self.feet[leg].held.is_some() {
+                        break;
+                    }
+                    let floor = self.base + self.feet[leg].ground + (rest[foot].y * 0.9).min(ankles[leg].y);
+                    let to = (ankles[leg] + out * over - Vec3::Y * over * 0.6).max(Vec3::new(f32::MIN, floor, f32::MIN));
+                    self.feet[leg].was += (to - ankles[leg]).with_y(0.0);
+                    ankles[leg] = to;
+                    (bend, ankle) = knee(hip, to, upper.length(), lower.length(), points);
+                }
+                back[i] = back[i].max((KNEE_DEEP - (bend - at).dot(out) + self.away.dot(out)).clamp(0.0, 0.25));
+            }
             out.turn[thigh] = (Quat::from_rotation_arc(his_knee.normalize(), (bend - hip).normalize_or(Vec3::NEG_Y)) * out.turn[thigh]).normalize();
             out.turn[shin] = (Quat::from_rotation_arc((out.turn[shin] * lower).normalize(), (ankle - bend).normalize_or(Vec3::NEG_Y)) * out.turn[shin]).normalize();
             out.turn[half] = out.turn[HIPS].slerp(out.turn[thigh], 0.5);
@@ -871,6 +956,10 @@ impl Lives {
             (out.at[half], out.at[thigh], out.at[knee_half], out.at[shin], out.at[foot]) = (hip, hip, bend, bend, ankle);
             out.at[toe] = ankle + out.turn[foot] * part(foot, toe);
         }
+        let away = walls.iter().zip(back).filter_map(|(w, by)| w.map(|w| w.1 * by)).sum::<Vec3>();
+        // Back at once, and forward again with time.
+        let half = if away.length() > self.away.length() { 0.015 } else { 0.12 };
+        self.away += (away - self.away) * (1.0 - (-std::f32::consts::LN_2 * dt / half).exp());
         let chest = out.turn[CHEST];
         for arm in 0..2 {
             let [half, upper, elbow_half, fore, hand] = ARMS[arm];
@@ -891,6 +980,11 @@ impl Lives {
         out.turn = out.turn.map(|q| q.normalize());
         out
     }
+}
+
+/// How far a point is from being so far in front of a wall.
+fn past(p: Vec3, at: Vec3, out: Vec3, by: f32) -> f32 {
+    (by - (p - at).dot(out)).max(0.0)
 }
 
 /// Steps longer than his: along the way one goes everything is further from the middle.
@@ -1131,6 +1225,53 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Up against a wall, straight or aslant, walking, running and bent low: no knee and no toe in it, and then one stands still.
+    #[test]
+    fn nobody_walks_into_a_wall() {
+        let (rest, _) = made();
+        let mut wrong = vec![];
+        for aslant in [0.0f32, 0.6, -0.9] {
+            for (from, low) in [(2.0, false), (4.6, false), (8.4, false), (2.0, true)] {
+                let out = Quat::from_rotation_y(aslant) * Vec3::Z;
+                let wall = out * -0.30;
+                let mut lives = Lives::new(&rest);
+                let (dt, stops) = (1.0 / 60.0, 1.2);
+                let mut last: Option<Pose> = None;
+                let (mut deep, mut most, mut still, mut within) = ((0.0f32, 0.0f32), 0.0f32, 0.0f32, 0);
+                for i in 0..480 {
+                    let t = i as f32 * dt;
+                    // A body runs up against it and stands, from one picture to the next.
+                    let vel = if t < stops { Vec3::NEG_Z * from } else { Vec3::ZERO };
+                    let feet = Vec3::Z * from * (stops - t).max(0.0);
+                    let near = (feet - wall).dot(out) / out.z < 0.9;
+                    lives.walls = [near.then_some((wall, out)), None];
+                    let m = Moment { eye: feet + Vec3::Y * if low { 0.92 } else { 1.62 }, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground: true, low, sliding: false, dt };
+                    let b = lives.step(&m, &rest, None, &|_| (0.0, Vec3::Y));
+                    for leg in LEGS {
+                        let over = 0.05 - (b.at[leg[3]] - wall).dot(out);
+                        within += usize::from(over > 0.05);
+                        deep.0 = deep.0.max(over);
+                        deep.1 = deep.1.max(0.05 - (b.at[leg[5]] - wall).dot(out));
+                    }
+                    if let Some(was) = &last {
+                        let jump = (0..27).map(|i| (b.at[i] - was.at[i] - vel * dt).length()).fold(0.0, f32::max);
+                        most = most.max(jump);
+                        if t > stops + 4.0 {
+                            still = still.max(jump);
+                        }
+                    }
+                    last = Some(b);
+                }
+                println!("WALL {aslant} from {from}, low {low}: knee {:.3} and toe {:.3} too near, jumps {most:.3}, at last {still:.4}", deep.0, deep.1);
+                // As it comes to a stop a knee may be in it for a picture or two, which nobody sees.
+                if within > 2 || deep.0 > 0.15 || deep.1 > 0.02 || most > 0.35 || still > if low { 0.02 } else { 0.012 } {
+                    wrong.push((aslant, from, low, deep, most, still));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 
     /// The whole of it, searches and all, over the way above.
