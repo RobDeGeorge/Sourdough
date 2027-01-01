@@ -25,6 +25,7 @@ struct Air {
     room_light: array<vec4<f32>, 6>,   // what wanders about in each
     lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors
     reached: vec4<f32>,                // the ground in squares: the corner, then squares to a metre
+    reached_far: vec4<f32>,            // the same for windows, whose squares are larger
     reached_by: array<vec4<u32>, 64>,  // which lamps light each square; from bit 24 on, which windows
     reached_all: vec4<u32>,            // x: lamps put down by somebody, asked for everywhere; y: the lamps that burn, a bit for each
     lamp_lit: array<vec4<f32>, 6>,     // how far each is lit, for its glass
@@ -365,12 +366,20 @@ fn rain_rings(p: vec2<f32>, t: f32, dist: f32) -> vec2<f32> {
     return turned * hard * (1.0 - smoothstep(6.0, 15.0, dist));
 }
 
-// Which lamps can light a place, one bit each, and from bit 24 on which windows: `map_reach` in src/world/air.rs.
+// Which lamps can light a place, one bit each: `map_reach` in src/world/air.rs. Bits from 24 on belong to another net.
 fn reaching(p: vec3<f32>) -> u32 {
     let at = (p.xz - air.reached.xy) * air.reached.zw;
     if any(at < vec2<f32>(0.0)) || any(at >= vec2<f32>(16.0)) { return air.reached_all.x; }
     let n = u32(at.y) * 16u + u32(at.x);
     return air.reached_by[n / 4u][n % 4u] | air.reached_all.x;
+}
+
+// And which windows, from bit 0 on.
+fn windows_reaching(p: vec3<f32>) -> u32 {
+    let at = (p.xz - air.reached_far.xy) * air.reached_far.zw;
+    if any(at < vec2<f32>(0.0)) || any(at >= vec2<f32>(16.0)) { return 0u; }
+    let n = u32(at.y) * 16u + u32(at.x);
+    return air.reached_by[n / 4u][n % 4u] >> 24u;
 }
 
 // How much every lamp lights the mist along a line of sight: the exact answer
@@ -425,7 +434,7 @@ fn screened(lamp: vec3<f32>, p: vec3<f32>) -> f32 {
 // glazing bars, and of whatever `window_screens` in area.json lists.
 fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var sum = 0.0;
-    var left = reaching(p) >> 24u;
+    var left = windows_reaching(p);
     while left != 0u {
         let i = firstTrailingBit(left);
         left &= left - 1u;

@@ -546,9 +546,10 @@ pub struct Unspared(pub bool);
 #[derive(Resource, Default, PartialEq)]
 pub struct Tussocks(pub bool);
 
-/// Whether twilight has all its colours: `rich_sky` in assets/switches.json, told like `Tussocks`.
+/// Whether twilight has all its colours: `rich_sky` in assets/switches.json, told like `Tussocks`. Then `low_frost`, and last
+/// `lamp_nets`, whether lamps and windows have a net of squares each: `Air::map_reach`.
 #[derive(Resource, Default, PartialEq)]
-pub struct RichSky(pub bool, pub bool);
+pub struct RichSky(pub bool, pub bool, pub bool);
 
 pub struct PaintedPlugin;
 
@@ -566,7 +567,7 @@ impl Plugin for PaintedPlugin {
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
             .add_systems(Update, (light_skin, |switches: Res<Switches>, mut tussocks: ResMut<Tussocks>, mut rich: ResMut<RichSky>| {
                 tussocks.set_if_neq(Tussocks(switches.on("far_tussocks")));
-                rich.set_if_neq(RichSky(switches.on("rich_sky"), switches.on("low_frost")));
+                rich.set_if_neq(RichSky(switches.on("rich_sky"), switches.on("low_frost"), switches.on("lamp_nets")));
             }))
             .add_observer(paint_scene);
     }
