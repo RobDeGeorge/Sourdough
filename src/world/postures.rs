@@ -76,13 +76,14 @@ impl Plan {
     /// view stays, and the shoulders come as far ahead as they can beneath it.
     pub fn at_the_bar(mut self, steer: f32, much: f32, whole: bool, eye: Vec3, rest: &Places, eyes: Vec3) -> Self {
         let sat = self.hips(eye, rest, eyes);
-        for (i, (lean, turns)) in [(0.26, 0.15), (0.46, 0.55), (0.54, 1.0)].into_iter().enumerate() {
-            self.lean[i] += (if whole { lean } else { 0.17 * i as f32 } - self.lean[i]) * much;
-            self.sways[i] = Quat::from_rotation_y(steer * turns * much);
+        // With the neck kept under the view the far shoulder only comes ahead by turning, so there the chest turns twice as far.
+        let (leans, turns) = if whole { ([0.26, 0.46, 0.54], [0.15, 0.55, 1.0]) } else { ([0.0, 0.17, 0.34], [0.3, 1.1, 2.0]) };
+        for i in 0..3 {
+            self.lean[i] += (leans[i] - self.lean[i]) * much;
+            self.sways[i] = Quat::from_rotation_y(steer * turns[i] * much);
         }
-        if whole {
-            self.shift += (sat - self.hips(eye, rest, eyes)) * much;
-        }
+        // And all of it a little, but never so far that one would look into one's own collar.
+        self.shift += if whole { sat - self.hips(eye, rest, eyes) } else { self.turn * Vec3::NEG_Z * (0.02 + steer.abs() * 0.10) } * much;
         self
     }
 }
