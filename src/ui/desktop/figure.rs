@@ -311,7 +311,9 @@ const AT_ONCE: usize = 6 << 20;
 const HEADS_OF_HAIR: usize = 3;
 
 enum Coat {
-    Comes(Vec<Handle<Image>>),
+    /// From the files, and those that were taken from there already: some of them with each picture, for they are large.
+    Comes(Vec<Handle<Image>>, Vec<Image>),
+    Read(Task<Option<Layers>>),
     Ready(Arc<Layers>),
     /// Then it stays as it is painted in the file of the head.
     Lost,
@@ -320,6 +322,7 @@ enum Coat {
 /// The painted hairs of loose locks.
 enum Locks {
     Come,
+    Made(Task<Option<Image>>),
     Ready(Handle<Image>),
     Lost,
 }
@@ -589,22 +592,42 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, (meshes, styles): (Res<A
         layers.retain(|head, _| lately.contains(head));
         shine.retain(|head, _| lately.contains(head));
     }
-    let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| Coat::Comes(layers_of(&who.from).map(|l| numbers(&assets, format!("things/people/skin/{}-{l}.png", who.from))).collect()));
+    let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| Coat::Comes(layers_of(&who.from).map(|l| numbers(&assets, format!("things/people/skin/{}-{l}.png", who.from))).collect(), vec![]));
     let shine = bench.shine.entry(who.from.clone()).or_insert_with(|| shines(&assets, &who.from));
-    if let Coat::Comes(all) = coat {
+    if let Coat::Read(task) = coat {
+        if let Some(read) = check_ready(task) {
+            *coat = read.map_or(Coat::Lost, |l| Coat::Ready(Arc::new(l)));
+        }
+    } else if let Coat::Comes(all, taken) = coat {
         if all.iter().chain([&*shine]).any(|h| assets.load_state(h).is_failed()) {
             warn!("the skin of {} cannot be read: it stays as it was painted", who.from);
             *coat = Coat::Lost;
         } else if all.iter().chain([&*shine]).all(|h| images.contains(h)) {
-            let read = Layers::read(&all.iter().filter_map(|h| images.get(h)).collect::<Vec<_>>());
-            *coat = read.map_or(Coat::Lost, |l| Coat::Ready(Arc::new(l)));
+            let mut much = 0;
+            while much < AT_ONCE && let Some(next) = all.get(taken.len()).and_then(|h| images.get(h)) {
+                much += next.data.as_ref().map_or(0, Vec::len);
+                taken.push(next.clone());
+            }
+            if taken.len() == all.len() {
+                let taken = std::mem::take(taken);
+                *coat = Coat::Read(AsyncComputeTaskPool::get().spawn(async move { Layers::read(&taken.iter().collect::<Vec<_>>()) }));
+            }
         }
     }
     for name in ["strands", "streaks", "own-hairs", "own-curls", "own-locks", "own-strands"] {
+        let busy = bench.strands.values().any(|(_, card)| matches!(card, Locks::Made(_)));
         let (file, card) = bench.strands.entry(name).or_insert_with(|| (numbers(&assets, format!("things/people/page/{name}.png")), Locks::Come));
+        if let Locks::Made(task) = card {
+            if let Some(made) = check_ready(task) {
+                *card = made.map_or(Locks::Lost, |i| Locks::Ready(images.add(i)));
+            }
+        }
         if matches!(card, Locks::Come) {
             if let Some(read) = images.get(&*file) {
-                *card = strands(read).map_or(Locks::Lost, |i| Locks::Ready(images.add(i)));
+                if !busy {
+                    let read = read.clone();
+                    *card = Locks::Made(AsyncComputeTaskPool::get().spawn(async move { strands(&read) }));
+                }
             } else if assets.load_state(&*file).is_failed() {
                 *card = Locks::Lost;
             }
