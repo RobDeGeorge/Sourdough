@@ -119,6 +119,7 @@ mod smithy;
 mod seats;
 mod shadow_view;
 pub mod ship;
+pub mod ships;
 mod spent_lights;
 mod ship_arm;
 pub mod ship_lights;
@@ -266,7 +267,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(seats::SeatsPlugin);
         app.add_plugins(shadow_view::ShadowViewPlugin);
         app.add_plugins(spent_lights::SpentLightsPlugin);
-        app.add_plugins(ship::ShipPlugin);
+        app.add_plugins((ship::ShipPlugin, ships::ShipsPlugin));
         app.add_plugins(ship_lights::ShipLightsPlugin);
         app.add_plugins((skimmer::SkimmerPlugin, skimmer_model::SkimmerModelPlugin, skimmer_cries::SkimmerCriesPlugin));
         app.add_plugins(sky::SkyPlugin);
