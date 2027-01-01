@@ -824,20 +824,26 @@ mod tests {
         (app, object)
     }
 
-    /// A minute in the house, with the cove's own scene: whatever is loose there lies still. Mara's book turned on her nightstand for ever
-    /// (1 January), and what never sleeps costs the physics in every step.
-    #[test]
-    fn a_minute_after_the_start_everything_in_the_house_lies_still() {
-        let (layout, scene) = super::super::collision::cove();
+    /// Where something lies after a while, seen from where the scene has it.
+    struct Rest {
+        name: String,
+        off: Vec3,
+        /// Degrees its upright leans.
+        leans: f32,
+        awake: bool,
+    }
+
+    /// The cove's own scene, and what comes to rest in it: of what is loose whatever is `meant`. The tops of fixed and of loose things
+    /// are made firm or not, each by itself. Any start but 0 sets every thing down a millimetre or so beside its place.
+    fn cove_at_rest(scene: &(crate::area::Layout, Vec<(String, Transform, Vec<Mesh>)>), meant: impl Fn(&str) -> bool, [fixed, loose]: [bool; 2], start: u32, seconds: f32) -> Vec<Rest> {
         let (mut still, mut things) = (vec![], vec![]);
-        for (name, at, meshes) in scene {
-            let solid = layout.solids.get(&name).copied();
-            let shells: Vec<_> = meshes.iter().filter_map(|m| Some((super::super::collision::collider(solid, m)?, Aabb3::of(m)))).collect();
+        for (name, at, meshes) in &scene.1 {
+            let solid = scene.0.solids.get(name).copied();
+            let shells = |firmly: bool| meshes.iter().filter_map(move |m| Some((super::super::collision::collider_as(solid, m, firmly)?, Aabb3::of(m))));
             match solid {
-                // The bucket, the stool and the sticks by the stove are called otherwise, but have "house" in their names too.
-                Some(crate::area::SolidDef::Loose { density }) if name.to_lowercase().contains("house") => things.push((name, at, density, shells)),
+                Some(crate::area::SolidDef::Loose { density }) if meant(name) => things.push((name.clone(), *at, density, shells(loose).collect::<Vec<_>>())),
                 Some(crate::area::SolidDef::Loose { .. }) => {}
-                _ => still.extend(shells.into_iter().map(|(shape, _)| (shape, at))),
+                _ => still.extend(shells(fixed).map(|(shape, _)| (shape, *at))),
             }
         }
         assert!(still.len() > 200 && things.len() > 10, "{} and {}", still.len(), things.len());
@@ -851,21 +857,43 @@ mod tests {
                 turns.0 *= 0.3;
             }
         }).chain());
-        for (name, at, density, shells) in things {
+        let homes: Vec<Transform> = things.iter().map(|t| t.1).collect();
+        for (n, (name, mut at, density, shells)) in things.into_iter().enumerate() {
+            if start > 0 {
+                let r = |k: u32| super::super::pseudo_rand((start * 1000 + n as u32 * 7 + k).wrapping_mul(97)) - 0.5;
+                at.translation += Vec3::new(r(0) * 0.003, (r(1) + 0.5) * 0.002, r(2) * 0.003);
+                at.rotate_y(r(3) * 0.01);
+            }
             let object = app.world_mut().spawn((Name::new(name), at, Visibility::default())).id();
             let shells = shells.into_iter().map(|(shape, around)| (app.world_mut().spawn((Transform::default(), ChildOf(object))).id(), shape, around)).collect();
             let_go(&mut app.world_mut().commands(), object, at, shells, density);
             app.world_mut().flush();
         }
-        for _ in 0..(60.0 / crate::player::motion::tests::TICK.as_secs_f32()) as usize {
+        for _ in 0..(seconds / crate::player::motion::tests::TICK.as_secs_f32()) as usize {
             app.update();
         }
-        let mut all = app.world_mut().query::<(&Name, &Loose, &Transform, Has<Sleeping>)>();
-        let restless: Vec<_> = all.iter(app.world()).filter(|t| !t.3).map(|(name, _, at, _)| format!("{name} at {}", at.translation)).collect();
+        let mut all = app.world_mut().query_filtered::<(&Name, &Transform, Has<Sleeping>), With<Loose>>();
+        let names: Vec<&String> = scene.1.iter().map(|t| &t.0).filter(|n| meant(n) && matches!(scene.0.solids.get(*n), Some(crate::area::SolidDef::Loose { .. }))).collect();
+        all.iter(app.world())
+            .filter_map(|(name, at, sleeps)| {
+                let home = homes[names.iter().position(|n| n.as_str() == name.as_str())?];
+                Some(Rest { name: name.to_string(), off: at.translation - home.translation, leans: (at.rotation * Vec3::Y).angle_between(home.rotation * Vec3::Y).to_degrees(), awake: !sleeps })
+            })
+            .collect()
+    }
+
+    /// A minute in the house: whatever is loose there lies still. Mara's book turned on her nightstand for ever (1 January), and what
+    /// never sleeps costs the physics in every step.
+    #[test]
+    fn a_minute_after_the_start_everything_in_the_house_lies_still() {
+        // The bucket, the stool and the sticks by the stove are called otherwise, but have "house" in their names too.
+        let firm = super::super::collision::firmly();
+        let all = cove_at_rest(&super::super::collision::cove(), |name| name.to_lowercase().contains("house"), [firm; 2], 0, 60.0);
+        let restless: Vec<_> = all.iter().filter(|t| t.awake).map(|t| format!("{}, {} from its place", t.name, t.off)).collect();
         assert!(restless.is_empty(), "still awake: {restless:?}");
         // On the nightstand, and not half a hand's breadth in it, as it was.
-        let (_, loose, at, _) = all.iter(app.world()).find(|t| t.0.as_str() == "House_book_mara").unwrap();
-        assert!((at.translation.y - loose.home.translation.y).abs() < 0.015, "the book lies at {}", at.translation);
+        let book = all.iter().find(|t| t.name == "House_book_mara").unwrap();
+        assert!(book.off.y.abs() < 0.015, "the book lies {} from its place", book.off);
     }
 
     /// Six crates in a row that touch. One goes, and later another in the very frame in which the first is put to sleep.

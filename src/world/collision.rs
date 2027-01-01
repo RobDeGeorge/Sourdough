@@ -188,13 +188,17 @@ const ALL_WAYS: [Vec3; 6] = [Vec3::Y, Vec3::NEG_Y, Vec3::X, Vec3::NEG_X, Vec3::Z
 
 /// Build the collider, or `None` if there is nothing to walk into.
 pub fn collider(solid: Option<SolidDef>, mesh: &Mesh) -> Option<Collider> {
+    collider_as(solid, mesh, firmly())
+}
+
+pub(super) fn collider_as(solid: Option<SolidDef>, mesh: &Mesh, firmly: bool) -> Option<Collider> {
     match solid {
         None | Some(SolidDef::Boat) => Collider::trimesh_from_mesh(mesh),
         Some(SolidDef::None) => None,
         // What moves has to be a body: `let_go` puts it inside another shape, which a shell cannot be.
-        Some(SolidDef::Loose { .. }) => slab(mesh).or_else(|| hull(mesh, &ALL_WAYS, firmly())),
+        Some(SolidDef::Loose { .. }) => slab(mesh).or_else(|| hull(mesh, &ALL_WAYS, firmly)),
         Some(SolidDef::Hull) => {
-            hull(mesh, &FROM_ABOVE, firmly()).or_else(|| Collider::trimesh_from_mesh(mesh))
+            hull(mesh, &FROM_ABOVE, firmly).or_else(|| Collider::trimesh_from_mesh(mesh))
         }
         // Trees lean and bend, so theirs is cut from the tree itself. People are
         // shorter than this, and an upright post will do for them.
