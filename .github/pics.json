@@ -1,0 +1,726 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "man-today-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-today-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-today-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-lean-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": -0.35,
+     "muscle": 0.25,
+     "shoulders": 0.1,
+     "chest": 0.05,
+     "belly": -0.3,
+     "hips": -0.2,
+     "frame": 0.25,
+     "waist": 0.4,
+     "legs": 1.0,
+     "trim": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-lean-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": -0.35,
+     "muscle": 0.25,
+     "shoulders": 0.1,
+     "chest": 0.05,
+     "belly": -0.3,
+     "hips": -0.2,
+     "frame": 0.25,
+     "waist": 0.4,
+     "legs": 1.0,
+     "trim": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-lean-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": -0.35,
+     "muscle": 0.25,
+     "shoulders": 0.1,
+     "chest": 0.05,
+     "belly": -0.3,
+     "hips": -0.2,
+     "frame": 0.25,
+     "waist": 0.4,
+     "legs": 1.0,
+     "trim": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-athletic-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": -0.1,
+     "muscle": 0.5,
+     "shoulders": 0.3,
+     "chest": 0.25,
+     "belly": -0.3,
+     "hips": -0.15,
+     "frame": 0.55,
+     "waist": 0.6,
+     "legs": 0.9,
+     "trim": 0.85
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-athletic-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": -0.1,
+     "muscle": 0.5,
+     "shoulders": 0.3,
+     "chest": 0.25,
+     "belly": -0.3,
+     "hips": -0.15,
+     "frame": 0.55,
+     "waist": 0.6,
+     "legs": 0.9,
+     "trim": 0.85
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-athletic-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": -0.1,
+     "muscle": 0.5,
+     "shoulders": 0.3,
+     "chest": 0.25,
+     "belly": -0.3,
+     "hips": -0.15,
+     "frame": 0.55,
+     "waist": 0.6,
+     "legs": 0.9,
+     "trim": 0.85
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-strong-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.1,
+     "muscle": 0.85,
+     "shoulders": 0.5,
+     "chest": 0.4,
+     "belly": -0.3,
+     "hips": -0.15,
+     "frame": 0.85,
+     "waist": 0.7,
+     "legs": 0.8,
+     "trim": 0.65
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-strong-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.1,
+     "muscle": 0.85,
+     "shoulders": 0.5,
+     "chest": 0.4,
+     "belly": -0.3,
+     "hips": -0.15,
+     "frame": 0.85,
+     "waist": 0.7,
+     "legs": 0.8,
+     "trim": 0.65
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-strong-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.1,
+     "muscle": 0.85,
+     "shoulders": 0.5,
+     "chest": 0.4,
+     "belly": -0.3,
+     "hips": -0.15,
+     "frame": 0.85,
+     "waist": 0.7,
+     "legs": 0.8,
+     "trim": 0.65
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-broad-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.3,
+     "muscle": 0.6,
+     "shoulders": 0.6,
+     "chest": 0.35,
+     "belly": -0.1,
+     "frame": 1.0,
+     "waist": 0.25,
+     "legs": 0.5,
+     "trim": 0.45
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-broad-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.3,
+     "muscle": 0.6,
+     "shoulders": 0.6,
+     "chest": 0.35,
+     "belly": -0.1,
+     "frame": 1.0,
+     "waist": 0.25,
+     "legs": 0.5,
+     "trim": 0.45
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "man-broad-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.3,
+     "muscle": 0.6,
+     "shoulders": 0.6,
+     "chest": 0.35,
+     "belly": -0.1,
+     "frame": 1.0,
+     "waist": 0.25,
+     "legs": 0.5,
+     "trim": 0.45
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker"
+ }
+}
