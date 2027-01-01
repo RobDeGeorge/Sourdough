@@ -531,6 +531,18 @@ fn look_picture(look: &Person) -> String {
     format!("things/people/looks/{}.jpg", look.name.to_lowercase().replace(' ', "_"))
 }
 
+/// How large the faces are shown, in dots: the more there are the smaller, so that choosing, mixing and the sliders stay on one page.
+fn face_size(large: bool, many: usize) -> i32 {
+    match (large, many) {
+        (true, 0..=3) => 136,
+        (true, 4..=8) => 98,
+        (true, 9..=10) => 78,
+        (true, _) => 64,
+        (false, 0..=6) => 60,
+        (false, _) => 46,
+    }
+}
+
 /// What is chosen by its picture: how the files begin that `scripts/zion people` took of it, on the head it was made for.
 fn pictured(pick: Pick) -> Option<&'static str> {
     match pick {
@@ -1034,7 +1046,7 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
                     }
                     Offer::Builds => BUILDS.iter().enumerate().for_each(|(k, b)| button(&mut commands, into, Press::Pick(pick, k), b.0, false, 28.0)),
                     Offer::Heads => {
-                        let size = if pick == Pick::Head { 136 } else { 60 };
+                        let size = face_size(pick == Pick::Head, HEADS.len());
                         for (k, head) in HEADS.iter().enumerate() {
                             let tile = commands.spawn((
                                 ChildOf(into),
@@ -1045,7 +1057,7 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
                             )).id();
                             if pick == Pick::With {
                                 let over = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..default() };
-                                commands.spawn((ChildOf(tile), Nobody(k), Visibility::Hidden, BackgroundColor(ink()), over, children![(Text::new("Nobody"), font(12.0), TextColor(pearl()), TextLayout::no_wrap())]));
+                                commands.spawn((ChildOf(tile), Nobody(k), Visibility::Hidden, BackgroundColor(ink()), over, children![(Text::new("Nobody"), font(if size < 60 { 10.5 } else { 12.0 }), TextColor(pearl()), TextLayout::no_wrap())]));
                             }
                         }
                     }
@@ -1111,6 +1123,19 @@ fn fill(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dozen_faces_leave_room_for_the_sliders() {
+        // As `lay_out` puts them: 424 wide with 6 between, 14 after each line; 505 high, of which each slider takes 42.
+        let high = |large: bool, many: usize| {
+            let size = face_size(large, many) as usize;
+            many.div_ceil((424 + 6) / (size + 6)) * (size + 6) - 6 + 14
+        };
+        for many in 1..=12 {
+            let sliders = rows(1).iter().filter(|r| matches!(r, Row::Slide(..))).count();
+            assert!(high(true, many) + high(false, many) + sliders * 42 <= 510, "{many} faces");
+        }
+    }
 
     #[test]
     fn there_is_a_picture_of_everybody_to_begin_from() {

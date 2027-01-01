@@ -298,6 +298,8 @@ pub struct Bench {
     strands: HashMap<&'static str, (Handle<Image>, Locks)>,
     /// Where the skin of a head shines and where not.
     shine: HashMap<String, Handle<Image>>,
+    /// The heads looked at last, the newest at the end: only their skins are kept, each is some thirty megabytes.
+    lately: Vec<String>,
     /// What skin and eyes look like now: the skin, its relief, the eyes.
     coat: Option<(Wish, [Handle<Image>; 3])>,
     work: Option<Task<Option<Shaped>>>,
@@ -399,7 +401,7 @@ fn open_room(
         // What was read stays from the page to the portrait, and goes with the room.
         let kept = std::mem::take(&mut *bench);
         let Some(large) = wanted else { return };
-        *bench = Bench { kit: kept.kit.or_else(|| Some(assets.load("things/people/kit.folk"))), slots: kept.slots, layers: kept.layers, shine: kept.shine, strands: kept.strands, large: wanted, eyes: 1.604, high: 1.72, ..default() };
+        *bench = Bench { kit: kept.kit.or_else(|| Some(assets.load("things/people/kit.folk"))), slots: kept.slots, layers: kept.layers, shine: kept.shine, lately: kept.lately, strands: kept.strands, large: wanted, eyes: 1.604, high: 1.72, ..default() };
         commands.spawn((
             Room,
             Eye,
@@ -476,11 +478,24 @@ pub(super) fn shines(assets: &AssetServer, from: &str) -> Handle<Image> {
     assets.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(format!("things/people/skin/{from}-s.png"))
 }
 
+/// Three, so that going back and forth between two faces and a third reads nothing again.
+fn lately(heads: &mut Vec<String>, now: &str) {
+    heads.retain(|h| h != now);
+    heads.push(now.into());
+    heads.drain(..heads.len().saturating_sub(3));
+}
+
 /// Reads the pieces that are asked for and ties them to the body.
 fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, meshes: Res<Assets<Mesh>>, kits: Res<Assets<KitFile>>, mut images: ResMut<Assets<Image>>, mut bench: ResMut<Bench>) {
     let bench = &mut *bench;
     let Some(who) = figure.sits.as_ref().or(figure.portrait.as_ref()).map(|who| dressed(who, bench.lost_hairs())) else { return };
     let who = &who;
+    if bench.lately.last() != Some(&who.from) {
+        lately(&mut bench.lately, &who.from);
+        let Bench { lately, layers, shine, .. } = &mut *bench;
+        layers.retain(|head, _| lately.contains(head));
+        shine.retain(|head, _| lately.contains(head));
+    }
     let coat = bench.layers.entry(who.from.clone()).or_insert_with(|| Coat::Comes(layers_of(&who.from).map(|l| numbers(&assets, format!("things/people/skin/{}-{l}.png", who.from))).collect()));
     let shine = bench.shine.entry(who.from.clone()).or_insert_with(|| shines(&assets, &who.from));
     if let Coat::Comes(all) = coat {
@@ -838,6 +853,15 @@ mod tests {
         // A face moves no cloth.
         let face = Person { face: [("nose_long".to_string(), 0.5)].into(), ..red.clone() };
         assert!(same_shape(&shirt(&red), &red, &face) && !same_shape(&pieces(&red)[0], &red, &face));
+    }
+
+    #[test]
+    fn only_the_last_three_heads_are_kept() {
+        let mut heads = vec![];
+        for now in ["a", "b", "a", "c", "b", "d"] {
+            lately(&mut heads, now);
+        }
+        assert_eq!(heads, ["c", "b", "d"]);
     }
 
     #[test]
