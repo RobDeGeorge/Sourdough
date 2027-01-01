@@ -546,7 +546,28 @@ impl Kit {
             Follows::Own(_) if p.z > 0.095 => p.y + (1.598 - p.y).max(0.0) * ((p.z - 0.095) / 0.017).min(1.0),
             _ => p.y,
         };
-        points.iter().map(|p| net.nearest(skin, &tris, p.with_y(low(*p)))).collect()
+        let some = |points: &[Vec3]| {
+            let mut knots: Vec<Knot> = Vec::with_capacity(points.len());
+            for (i, p) in points.iter().enumerate() {
+                // The two edges of a single strand lie on each other: one is asked for, the other goes along.
+                let knot = match knots.last() {
+                    Some(k) if i % 2 == 1 && p.distance_squared(points[i - 1]) < 1e-9 => *k,
+                    _ => net.nearest(skin, &tris, p.with_y(low(*p))),
+                };
+                knots.push(knot);
+            }
+            knots
+        };
+        // A ponytail has 870 000 points and took four seconds: so much is shared out. An even number each, or pairs are parted.
+        const MANY: usize = 40_000;
+        if points.len() < MANY {
+            return some(points);
+        }
+        let hands = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(2, 6);
+        std::thread::scope(|all| {
+            let parts: Vec<_> = points.chunks(points.len().div_ceil(hands).next_multiple_of(2)).map(|part| all.spawn(move || some(part))).collect();
+            parts.into_iter().flat_map(|part| part.join().expect("hair should be tied")).collect()
+        })
     }
 }
 
@@ -983,6 +1004,23 @@ mod tests {
     }
 
     /// A ponytail hangs as it was made, whatever neck is before it.
+    /// Shared out among several, each point is tied as it is alone.
+    #[test]
+    fn many_hands_tie_as_one_does() {
+        let kit = kit();
+        let to = Follows::Own("mara2".into());
+        let many: Vec<Vec3> = (0..25_000).flat_map(|i| {
+            let (a, b) = (i as f32 * 0.37, (i % 250) as f32 / 250.0);
+            [Vec3::new(a.sin() * 0.09, 1.50 + 0.22 * b, a.cos() * 0.11); 2]
+        }).collect();
+        let knots = kit.tie(&many, &to);
+        assert_eq!(knots.len(), many.len());
+        for i in (0..many.len()).step_by(997) {
+            let alone = kit.tie(&many[i..=i], &to)[0];
+            assert!(knots[i].at == alone.at && knots[i].of.distance(alone.of) < 1e-6, "{i}: {:?} {alone:?}", knots[i]);
+        }
+    }
+
     #[test]
     fn a_tail_has_no_kink_on_any_head() {
         let kit = kit();
