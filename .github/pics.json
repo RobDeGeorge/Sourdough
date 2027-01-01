@@ -1,0 +1,41 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_CREW": "tests/crew.json"
+ },
+ "views": [
+  {
+   "name": "1-middle",
+   "pos": [
+    -165.51,
+    3.3,
+    -22.7
+   ],
+   "target": [
+    -155.05,
+    3.45,
+    -12.24
+   ],
+   "hour": 13,
+   "film": 14,
+   "a_second": 1
+  },
+  {
+   "name": "2-seat",
+   "pos": [
+    -163.2088,
+    2.9,
+    -20.3988
+   ],
+   "target": [
+    -155.05,
+    3.45,
+    -12.24
+   ],
+   "hour": 13,
+   "film": 14,
+   "a_second": 1
+  }
+ ],
+ "as": "spots"
+}
