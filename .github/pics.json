@@ -1,0 +1,174 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "strong-shirt",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "build": 0.15,
+     "muscle": 0.8,
+     "shoulders": 0.4,
+     "chest": 0.3,
+     "belly": -0.15,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "strong-vest",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "build": 0.15,
+     "muscle": 0.8,
+     "shoulders": 0.4,
+     "chest": 0.3,
+     "belly": -0.15,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "shirt"
+     },
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "strong-sweater-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "build": 0.15,
+     "muscle": 0.8,
+     "shoulders": 0.4,
+     "chest": 0.3,
+     "belly": -0.15,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "heavy-sweater",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 1.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "heavy-rain",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": 1.0
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "oilskin"
+     },
+     {
+      "is": "oilskin_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker"
+ }
+}
