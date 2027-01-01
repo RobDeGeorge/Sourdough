@@ -15,7 +15,7 @@ pub mod under;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-pub use camera::{CameraSystems, EYE_HEIGHT, Jar, Outlook, PlayerCamera, light_grid};
+pub use camera::{CameraSystems, EYE_HEIGHT, Jar, Outlook, Stoop, PlayerCamera, light_grid};
 pub use input::{IntentSystems, PlayerIntent};
 
 use crate::area::{CurrentArea, InArea};
