@@ -189,7 +189,7 @@ pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<f32>> {
             let (sinks, most_deep) = if inner.starts_with("Bottom") && outer == TOPS { (WAIST, 0.020) } else { (SINKS, 0.012) };
             for i in 0..one.len() {
                 // Whose pull it takes, and how much of it.
-                let (from, t) = if covered[i] { (one[i], 1.0) } else { (beside[i], 1.0 - smooth(0.0, if collar(layer, i) { 0.01 } else { FADES }, seen[i])) };
+                let (from, t) = if covered[i] { (one[i], 1.0) } else { (beside[i], 1.0 - smooth(0.0, if collar(layer, i) { 0.004 } else { FADES }, seen[i])) };
                 let Some((hit, gap)) = hits.get(from).copied().flatten().filter(|_| t > 0.0) else { continue };
                 if covered[i] {
                     deep[i] = deep[i].max((LIES - gap).clamp(0.0, most_deep) * smooth(sinks[0], sinks[1], hidden[i]));
