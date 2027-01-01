@@ -53,6 +53,8 @@ pub struct Figure {
     portrait: Option<Person>,
     /// Who is seen now, and how many milliseconds their shape took.
     pub shown: Option<(Person, f32)>,
+    /// Whether somebody is seen there, as far as can be told at once; `ready` waits some pictures more to be sure.
+    pub stands: bool,
     /// Whether all of them can be seen: the first time the card needs a while.
     pub ready: bool,
 }
@@ -364,7 +366,7 @@ fn heads(switches: Res<crate::switches::Switches>) {
 
 pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let picture = images.add(Image::new_target_texture(LARGE.x, LARGE.y, TextureFormat::Bgra8UnormSrgb, None));
-    commands.insert_resource(Figure { picture, sits: None, turn: 0.0, near: 0.0, day: false, portrait: None, shown: None, ready: false });
+    commands.insert_resource(Figure { picture, sits: None, turn: 0.0, near: 0.0, day: false, portrait: None, shown: None, stands: false, ready: false });
 }
 
 /// A name changes nobody's shape.
@@ -702,6 +704,9 @@ fn shape(
     // nothing yet, and an empty room would be called ready.
     bench.quiet = if bench.seen && programs.as_ref().is_none_or(|p| p.over()) { bench.quiet.saturating_add(1) } else { 0 };
     let ready = bench.quiet >= QUIET;
+    if figure.stands != (bench.quiet > 0) {
+        figure.stands = bench.quiet > 0;
+    }
     if figure.ready != ready && (ready || !bench.seen) {
         figure.ready = ready;
         if ready {
