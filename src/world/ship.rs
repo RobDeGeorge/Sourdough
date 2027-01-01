@@ -284,8 +284,8 @@ fn cabin(aboard: Res<Aboard>, switches: Res<Switches>, ships: Query<&Transform, 
     // Both stand upright.
     cabin.thumbs = [Vec3::Y; 2];
     cabin.climbs = aboard.at < OFF_LADDER;
-    cabin.slides = cabin.climbs && side < 0.0;
     let (side, over_wing) = aboard.way_out(frame);
+    cabin.slides = cabin.climbs && side < 0.0;
     if switches.on("ship_steps") && !cabin.climbs && aboard.at < WHEN[4] && !over_wing {
         let (feet, turned) = steps_in(aboard.at);
         // Out on her other side all of it is the other way round.
