@@ -1,0 +1,349 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -1.5,
+    1.6,
+    1.5
+   ],
+   "to": [
+    -1.5,
+    1.5
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "walk and stop",
+   "from": [
+    -1.5,
+    1.6,
+    1.5
+   ],
+   "to": [
+    4.0,
+    6.5
+   ],
+   "expect": "reach",
+   "linger": 5.0,
+   "outside": [
+    3.0,
+    90,
+    8,
+    0.0667
+   ]
+  },
+  {
+   "name": "run and stop",
+   "to": [
+    -1.5,
+    1.5
+   ],
+   "expect": "reach",
+   "sprint": [],
+   "linger": 1.5,
+   "outside": [
+    3.0,
+    90,
+    8,
+    0.0667
+   ]
+  },
+  {
+   "name": "turn on the spot",
+   "to": [
+    -1.4,
+    1.7
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "look": [
+      0,
+      0
+     ],
+     "seconds": 1.0
+    },
+    {
+     "look": [
+      6.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      12.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      18.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      24.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      30.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      36.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      42.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      48.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      54.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      60,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      60,
+      0
+     ],
+     "seconds": 1.4
+    },
+    {
+     "look": [
+      69.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      78.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      87.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      96.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      105.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      114.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      123.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      132.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      141.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      150,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      150,
+      0
+     ],
+     "seconds": 1.4
+    },
+    {
+     "look": [
+      162.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      174.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      186.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      198.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      210.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      222.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      234.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      246.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      258.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      270.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      282.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      294.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      306.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      318.0,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      330,
+      0
+     ],
+     "seconds": 0.05
+    },
+    {
+     "look": [
+      330,
+      0
+     ],
+     "seconds": 1.4
+    }
+   ],
+   "outside": [
+    3.0,
+    90,
+    8,
+    0.0667
+   ]
+  }
+ ]
+}
