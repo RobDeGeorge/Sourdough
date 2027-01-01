@@ -1,0 +1,470 @@
+{
+ "pulse": {
+  "agents": [
+   {
+    "name": "Ada",
+    "role": "orchestrator",
+    "doing": "Which wave comes first",
+    "heard_iso": "2030-01-01T00:00:00Z"
+   },
+   {
+    "name": "Bo",
+    "role": "builder",
+    "doing": "Foam along the beach",
+    "heard_iso": "2030-01-01T00:00:00Z"
+   },
+   {
+    "name": "Cleo",
+    "role": "builder",
+    "doing": "A bridge over the brook",
+    "heard_iso": "2030-01-01T00:00:00Z"
+   },
+   {
+    "name": "Dov",
+    "role": "builder",
+    "doing": "Gulls that land on posts",
+    "heard_iso": "2030-01-01T00:00:00Z"
+   },
+   {
+    "name": "Elke",
+    "role": "builder",
+    "doing": "Rain on the tent",
+    "heard_iso": "2030-01-01T00:00:00Z"
+   },
+   {
+    "name": "Finn",
+    "role": "builder",
+    "doing": "The sound of gravel",
+    "heard_iso": "2030-01-01T00:00:00Z"
+   },
+   {
+    "name": "Gita",
+    "role": "builder",
+    "doing": "A very long task whose name does not fit into the line it has on this screen at all, so it is cut",
+    "heard_iso": "2030-01-01T00:00:00Z"
+   }
+  ]
+ },
+ "items": [
+  {
+   "id": 1,
+   "who": "Ada",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 2,
+   "who": "Ada",
+   "kind": "says",
+   "text": "The foam is good now. It goes into the next build, and the bridge waits until somebody has walked over it twice."
+  },
+  {
+   "id": 3,
+   "who": "Bo",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 4,
+   "who": "Bo",
+   "kind": "says",
+   "text": "It stands where it should, and nothing flickers any more."
+  },
+  {
+   "id": 5,
+   "who": "Cleo",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 6,
+   "who": "Cleo",
+   "kind": "says",
+   "text": "It stands where it should, and nothing flickers any more."
+  },
+  {
+   "id": 7,
+   "who": "Dov",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 8,
+   "who": "Dov",
+   "kind": "says",
+   "text": "It stands where it should, and nothing flickers any more."
+  },
+  {
+   "id": 9,
+   "who": "Elke",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 10,
+   "who": "Elke",
+   "kind": "says",
+   "text": "It stands where it should, and nothing flickers any more."
+  },
+  {
+   "id": 11,
+   "who": "Finn",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 12,
+   "who": "Finn",
+   "kind": "says",
+   "text": "It stands where it should, and nothing flickers any more."
+  },
+  {
+   "id": 13,
+   "who": "Gita",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 14,
+   "who": "Gita",
+   "kind": "says",
+   "text": "It stands where it should, and nothing flickers any more."
+  },
+  {
+   "id": 15,
+   "who": "Ada",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 16,
+   "who": "Ada",
+   "kind": "says",
+   "text": "Bo, please look at the shallow water by the rocks once more: from the dock it is still too bright at noon."
+  },
+  {
+   "id": 17,
+   "who": "Bo",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 18,
+   "who": "Bo",
+   "kind": "says",
+   "text": "Measured twice: 0.2 ms, as before."
+  },
+  {
+   "id": 19,
+   "who": "Cleo",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 20,
+   "who": "Cleo",
+   "kind": "says",
+   "text": "Measured twice: 0.2 ms, as before."
+  },
+  {
+   "id": 21,
+   "who": "Dov",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 22,
+   "who": "Dov",
+   "kind": "says",
+   "text": "Measured twice: 0.2 ms, as before."
+  },
+  {
+   "id": 23,
+   "who": "Elke",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 24,
+   "who": "Elke",
+   "kind": "says",
+   "text": "Measured twice: 0.2 ms, as before."
+  },
+  {
+   "id": 25,
+   "who": "Finn",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 26,
+   "who": "Finn",
+   "kind": "says",
+   "text": "Measured twice: 0.2 ms, as before."
+  },
+  {
+   "id": 27,
+   "who": "Gita",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 28,
+   "who": "Gita",
+   "kind": "says",
+   "text": "Measured twice: 0.2 ms, as before."
+  },
+  {
+   "id": 29,
+   "who": "Ada",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 30,
+   "who": "Ada",
+   "kind": "says",
+   "text": "Three things are finished today, two are being tried out, and one went back because it was slower than before."
+  },
+  {
+   "id": 31,
+   "who": "Bo",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 32,
+   "who": "Bo",
+   "kind": "says",
+   "text": "The next one is smaller and comes after lunch."
+  },
+  {
+   "id": 33,
+   "who": "Cleo",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 34,
+   "who": "Cleo",
+   "kind": "says",
+   "text": "The next one is smaller and comes after lunch."
+  },
+  {
+   "id": 35,
+   "who": "Dov",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 36,
+   "who": "Dov",
+   "kind": "says",
+   "text": "The next one is smaller and comes after lunch."
+  },
+  {
+   "id": 37,
+   "who": "Elke",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 38,
+   "who": "Elke",
+   "kind": "says",
+   "text": "The next one is smaller and comes after lunch."
+  },
+  {
+   "id": 39,
+   "who": "Finn",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 40,
+   "who": "Finn",
+   "kind": "says",
+   "text": "The next one is smaller and comes after lunch."
+  },
+  {
+   "id": 41,
+   "who": "Gita",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 42,
+   "who": "Gita",
+   "kind": "says",
+   "text": "The next one is smaller and comes after lunch."
+  },
+  {
+   "id": 43,
+   "who": "Ada",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 44,
+   "who": "Ada",
+   "kind": "says",
+   "text": "A word of more letters than a line has: brookbrookbrookbrookbrookbrookbrookbrookbrookbrookbrookbrookbrookbrookbrookbrookbrookbrookbrookbrook"
+  },
+  {
+   "id": 45,
+   "who": "Bo",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 46,
+   "who": "Bo",
+   "kind": "says",
+   "text": "It stands where it should, and nothing flickers any more."
+  },
+  {
+   "id": 47,
+   "who": "Cleo",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 48,
+   "who": "Cleo",
+   "kind": "says",
+   "text": "It stands where it should, and nothing flickers any more."
+  },
+  {
+   "id": 49,
+   "who": "Dov",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 50,
+   "who": "Dov",
+   "kind": "says",
+   "text": "It stands where it should, and nothing flickers any more."
+  },
+  {
+   "id": 51,
+   "who": "Elke",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 52,
+   "who": "Elke",
+   "kind": "says",
+   "text": "It stands where it should, and nothing flickers any more."
+  },
+  {
+   "id": 53,
+   "who": "Finn",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 54,
+   "who": "Finn",
+   "kind": "says",
+   "text": "It stands where it should, and nothing flickers any more."
+  },
+  {
+   "id": 55,
+   "who": "Gita",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 56,
+   "who": "Gita",
+   "kind": "says",
+   "text": "It stands where it should, and nothing flickers any more."
+  },
+  {
+   "id": 57,
+   "who": "Ada",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 58,
+   "who": "Ada",
+   "kind": "says",
+   "text": "Signs: → … “quoted” – é ü 漢 👍"
+  },
+  {
+   "id": 59,
+   "who": "Bo",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 60,
+   "who": "Bo",
+   "kind": "says",
+   "text": "Measured twice: 0.2 ms, as before."
+  },
+  {
+   "id": 61,
+   "who": "Cleo",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 62,
+   "who": "Cleo",
+   "kind": "says",
+   "text": "Measured twice: 0.2 ms, as before."
+  },
+  {
+   "id": 63,
+   "who": "Dov",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 64,
+   "who": "Dov",
+   "kind": "says",
+   "text": "Measured twice: 0.2 ms, as before."
+  },
+  {
+   "id": 65,
+   "who": "Elke",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 66,
+   "who": "Elke",
+   "kind": "says",
+   "text": "Measured twice: 0.2 ms, as before."
+  },
+  {
+   "id": 67,
+   "who": "Finn",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 68,
+   "who": "Finn",
+   "kind": "says",
+   "text": "Measured twice: 0.2 ms, as before."
+  },
+  {
+   "id": 69,
+   "who": "Gita",
+   "kind": "does",
+   "text": "Looking at the pictures from before and after"
+  },
+  {
+   "id": 70,
+   "who": "Gita",
+   "kind": "says",
+   "text": "Measured twice: 0.2 ms, as before."
+  }
+ ]
+}
