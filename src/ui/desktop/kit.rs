@@ -334,14 +334,15 @@ impl Kit {
         let round = |at: [f32; 3], wide: [f32; 3]| 1.0 - ((Vec3::new(x, y, z) - Vec3::from(at)) / Vec3::from(wide)).length();
         let nose = round([0.0, 1.583, -0.095], [0.027, 0.046, 0.045]);
         let mouth = round([0.0, 1.538, -0.080], [0.041, 0.027, 0.050]);
+        let ear = round([0.080, 1.583, 0.014], [0.030, 0.050, 0.046]);
         let inside = match which {
             // With the brow above them; the nose between them stays.
             0 => round([0.033, 1.612, -0.068], [0.031, 0.042, 0.050]),
             1 => nose,
             2 => mouth,
-            3 => round([0.080, 1.583, 0.014], [0.030, 0.050, 0.046]),
-            // Chin and cheeks, all round the mouth.
-            _ => return smooth(0.0, 1.0, (1.585 - y) / 0.030) * smooth(0.0, 1.0, (0.030 - z) / 0.030) * smooth(0.0, 1.0, (y - 1.455) / 0.025) * smooth(0.0, 0.35, -mouth.max(nose)),
+            3 => ear,
+            // Chin and cheeks, all round the mouth and up to the ear.
+            _ => return smooth(0.0, 1.0, (1.585 - y) / 0.030) * smooth(0.0, 1.0, (0.035 - z) / 0.045) * smooth(0.0, 1.0, (y - 1.455) / 0.025) * smooth(0.0, 0.35, -mouth.max(nose).max(ear)),
         };
         smooth(0.0, 0.35, inside)
     }
