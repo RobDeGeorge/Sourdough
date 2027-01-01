@@ -56,7 +56,7 @@ struct Print {
     wide: usize,
 }
 const LARGE: Print = Print { high: 34.0, lines: 13, wide: 63 };
-const SMALL: Print = Print { high: 24.0, lines: 5, wide: 92 };
+const SMALL: Print = Print { high: 38.0, lines: 3, wide: 57 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
@@ -664,7 +664,14 @@ mod tests {
         tell(&mut app, Some(agents(&there())), json!({ "items": [item(1, "lead", "says", "hello")] }));
         (0..u32::from(FIRST) * 2).for_each(|_| app.update());
         assert!(app.world().resource::<Billing>().on.is_none());
+        // Out of the hall before that is over: nothing goes on being drawn where nobody sees it.
+        app.world_mut().resource_mut::<Billing>().asked = false;
+        (0..3).for_each(|_| app.update());
+        assert_eq!(app.world_mut().query::<&Camera>().iter(app.world()).count(), 0);
+        app.world_mut().resource_mut::<Billing>().asked = true;
+        app.update();
         app.world().resource::<Unmade>().0.store(0, Relaxed);
+        tell(&mut app, Some(agents(&there())), json!({ "items": [item(1, "lead", "says", "hello")] }));
         app.update();
         assert_eq!(drawing(&mut app), 3);
         (0..FIRST + 4).for_each(|_| app.update());
