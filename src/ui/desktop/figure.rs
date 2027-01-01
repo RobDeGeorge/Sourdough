@@ -132,10 +132,11 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
 ];
 
 /// The same for the heads made anew, made on `GROWN_ON`: their cuts and beards, by claude-5. What is not here they take from `PAINTED`.
-const OWN_HAIR: [(&str, &str, &str, &str, f32); 6] = [
+const OWN_HAIR: [(&str, &str, &str, &str, f32); 7] = [
     ("crop", "Hair", "own-crop", "own-hairs", 1.0),
     ("bob", "Hair", "own-bob", "own-hairs", 1.0),
     ("pony", "Hair", "own-pony", "own-hairs", 1.0),
+    ("swept", "Hair", "own-swept", "own-hairs", 1.0),
     ("curls", "Hair", "own-curls", "own-curls", 1.0),
     ("short", "Beard", "own-beard", "own-hairs", 1.0),
     ("full", "Beard", "own-full", "own-hairs", 1.0),
@@ -373,7 +374,7 @@ pub(super) fn dressed(who: &Person, lost: bool) -> Person {
         who.cut = "shaved".into();
     }
     if painted(&who.cut) {
-        who.cut = if anew(&who.from) { "swept" } else { "curls" }.into();
+        who.cut = if anew(&who.from) { "shaved" } else { "curls" }.into();
     }
     // There is no room under a hat: hair is seen as it is painted on the skin, and a ponytail hangs lower.
     if HATTED.iter().any(|h| h.0 == who.hat.is) {
@@ -847,13 +848,14 @@ mod tests {
         let who = Person { cut: "loose".into(), ..Person::anybody(5) };
         let older = Person { from: "mara".into(), ..who.clone() };
         assert_eq!(dressed(&who, false).cut, "loose");
-        // The new heads have curls of a picture too, so there it is the one cut that needs none.
+        // Every cut of the new heads needs a picture.
         for who in [&who, &older] {
             let lost = dressed(who, true);
-            assert_eq!(lost.cut, if anew(&lost.from) { "swept" } else { "curls" });
+            assert_eq!(lost.cut, if anew(&lost.from) { "shaved" } else { "curls" });
         }
         let who = Person { cut: "swept".into(), beard: "short".into(), ..who };
-        assert_eq!((dressed(&who, true).cut, dressed(&who, true).beard, dressed(&who, false).beard), ("swept".to_string(), "short".to_string(), "short".to_string()));
+        let lost = dressed(&who, true);
+        assert_eq!((lost.cut.as_str(), lost.beard.as_str(), dressed(&who, false).beard.as_str()), (if anew(&lost.from) { "shaved" } else { "swept" }, "short", "short"));
         assert_eq!(painted_hairs("page/mara-lying-crop"), Some(("streaks", 1.7)));
         assert_eq!(painted_hairs("page/mara-long"), None);
     }
@@ -894,14 +896,14 @@ mod tests {
 
     #[test]
     fn a_head_made_anew_wears_its_own_hair_and_the_older_hats() {
-        for (cut, beard, hat, many) in [("crop", "short", "no_hat", 2), ("bob", "full", "no_hat", 2), ("pony", "none", "no_hat", 1), ("curls", "none", "no_hat", 1), ("shaved", "none", "felt_hat", 1)] {
+        for (cut, beard, hat, many) in [("crop", "short", "no_hat", 2), ("bob", "full", "no_hat", 2), ("pony", "none", "no_hat", 1), ("swept", "none", "no_hat", 1), ("curls", "none", "no_hat", 1), ("shaved", "none", "felt_hat", 1)] {
             let who = Person { from: "mara2".into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
             let all = pieces(&who);
             assert_eq!(all.iter().filter(|p| matches!(p.follows, Follows::Own(_) | Follows::Hair(_))).count(), many, "{cut} {beard} {hat}");
             for piece in all {
                 assert_eq!(glb(&piece.file).0["meshes"][piece.shape]["primitives"][0]["material"], piece.paint, "{piece:?}");
             }
-            assert_eq!(hairs_of(&who).contains(&"own-hairs"), matches!(cut, "crop" | "bob" | "pony"), "{cut}");
+            assert_eq!(hairs_of(&who).contains(&"own-hairs"), matches!(cut, "crop" | "bob" | "pony" | "swept"), "{cut}");
         }
     }
 
