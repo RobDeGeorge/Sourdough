@@ -720,7 +720,6 @@ mod tests {
     #[derive(Resource)]
     struct Clock(f32);
 
-    /// A crate on the floor that something keeps shaking, as the solver shook the one on the dock.
     /// What one looks at comes first; then nearer, but not onto one's own feet.
     #[test]
     fn a_place_is_looked_for_towards_oneself() {
@@ -733,6 +732,7 @@ mod tests {
         assert_eq!(nearer(Vec3::new(10.1, 6.55, 12.5), eye, 0.29).count(), 1);
     }
 
+    /// A crate on the floor that something keeps shaking, as the solver shook the one on the dock.
     fn shaken(by: f32) -> (App, Entity) {
         let mut app = world([]);
         app.init_resource::<Hands>().insert_resource(Clock(0.0));

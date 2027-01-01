@@ -56,8 +56,8 @@ impl Plan {
 }
 
 /// Sitting down and getting up are one way there and back, `down` from 0 standing to 1 seated. Getting up the trunk leans ahead first,
-/// and the hips leave the seat when a third of the time is gone; sitting down they are there before the trunk is upright again. By
-/// Schenkman's order of things; the lean of 38 degrees is from Table 2 of PMC5948784, the second and a half from PMC4122698.
+/// and the hips leave the seat when a third of the time is gone; sitting down they are there before the trunk is upright again. The
+/// lean of 38 degrees is from Table 2 of PMC5948784, the second and a half from PMC4122698.
 fn hips_down(down: f32) -> f32 {
     smooth(0.0, 0.70, down)
 }
@@ -81,6 +81,12 @@ pub fn eyes_go(stood: Vec3, seated: Vec3, out: Vec3, down: f32) -> Vec3 {
     let top = |lean: [f32; 3]| (0..3).map(|i| (out * lean[i].sin() + Vec3::Y * lean[i].cos()) * TRUNK[i]).sum::<Vec3>();
     let [leant, held] = trunk(down);
     stood.lerp(seated, hips_down(down)) + top(leant) - top(held)
+}
+
+/// As one sat down before there was the switch `sits_slowly`.
+pub fn quickly(plan: Plan, down: f32) -> Plan {
+    let over = (down * PI).sin();
+    Plan { lean: [0.10 * over - 0.10 * down, 0.45 * over - 0.02 * down, 0.45 * over + 0.05 * down], back: 0.05 * down, ..plan }
 }
 
 /// On a bench, a log, a rock. `seat` is the middle of it, `down` how far one has come: 0 standing, 1 seated.
