@@ -1636,7 +1636,7 @@ mod tests {
                 m.vel = way * fast;
                 let (mut near, mut slow, mut low, mut steep) = (f32::MAX, f32::MAX, 0, 0);
                 for i in 0..64 {
-                    let ask = Ask { way, sprint: true, jump: i == 0, crouch: false, air: true, hangs: true, climb: None, keys: Vec2::ZERO, flow: FLOWS };
+                    let ask = Ask { way, sprint: true, jump: i == 0, crouch: false, air: true, hangs: true, climb: None, cable: None, keys: Vec2::ZERO, flow: FLOWS };
                     if !moves.advance(&mut m, &both, ask, &r, TICK) {
                         let wish = carried(&mut m, &moves, ask, way * RUN, &r, TICK);
                         motion::advance(&mut m, &both.tall, wish, i == 0, TICK);
