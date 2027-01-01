@@ -1192,6 +1192,21 @@ enum SealMood {
     Swim,
 }
 
+/// Where the seal's look round for a flat place has got to.
+#[derive(Clone, Debug, Default)]
+struct RockSearch {
+    next: usize,
+    /// How good, the place, and where one slides into the sea from it.
+    best: Option<(f32, Vec3, Vec3)>,
+}
+
+/// How far out the seal looks, and at how many places in each ring but the first.
+const ROCK_RINGS: [f32; 10] = [0.0, 1.2, 2.4, 3.8, 5.5, 8.0, 11.0, 15.0, 20.0, 26.0];
+const ROCK_ROUND: usize = 26;
+/// So many heights it asks for in one step: each is a ray into the land. All of them at once took 18 ms every 3.5 seconds,
+/// wherever a seal was awake (kora, 31 December).
+const ROCK_ASKS: usize = 60;
+
 #[derive(Clone, Debug)]
 struct Seal {
     mood: SealMood,
@@ -1200,6 +1215,7 @@ struct Seal {
     sea_entry: Option<Vec3>,
     dive_to: Vec3,
     rock_scan_timer: f32,
+    search: RockSearch,
     shift_timer: f32,
     rest_yaw_goal: f32,
     rest_roll_goal: f32,
@@ -1218,6 +1234,57 @@ struct Seal {
     stays: bool,
 }
 
+/// The place at `x`, `z`, `r` metres from home, if a seal can lie there and it is better than `best`.
+fn rock_at(world: &impl World, x: f32, z: f32, r: f32, best: Option<f32>, asked: &mut usize) -> Option<(f32, Vec3, Vec3)> {
+    *asked += 2;
+    let col = Column::sample(world, x, z);
+    let g = col.dry_ground()?;
+    if col.water.is_some_and(|w| g < w + 0.05) {
+        return None;
+    }
+    // Measure flatness across a 1.2 m span.
+    let e = 0.6;
+    *asked += 4;
+    let at = |x: f32, z: f32| world.ground(x, z).filter(|v| v.is_finite());
+    let (gx1, gx0, gz1, gz0) = (at(x + e, z)?, at(x - e, z)?, at(x, z + e)?, at(x, z - e)?);
+    let slope = ((gx1 - gx0) / (2.0 * e)).hypot((gz1 - gz0) / (2.0 * e));
+    if slope > 0.14 {
+        return None;
+    }
+    // The further the sea, the worse: once that alone makes it worse than the best, nobody need look further.
+    let score = |sea: f32| -slope * 36.0 - sea * 0.35 - r * 0.08;
+    let hopeless = |sea: f32| best.is_some_and(|b| score(sea) <= b);
+    const SEA: [f32; 6] = [2.0, 3.5, 5.5, 8.0, 11.0, 14.0];
+    if hopeless(SEA[0]) {
+        return None;
+    }
+    // Room for the whole of it: no edge and no hole within a metre and a bit.
+    *asked += 8;
+    let whole = (0..8).all(|k| {
+        let (sin, cos) = (k as f32 * TAU / 8.0).sin_cos();
+        world.ground(x + cos * 1.1, z + sin * 1.1).is_some_and(|v| (v - g).abs() < 0.24)
+    });
+    if !whole {
+        return None;
+    }
+    // Must have swimmable water nearby so it can slide into the sea.
+    for d in SEA {
+        if hopeless(d) {
+            return None;
+        }
+        for k in 0..10 {
+            let ka = (k as f32) * (TAU / 10.0);
+            let (sx, sz) = (x + ka.cos() * d, z + ka.sin() * d);
+            *asked += 2;
+            let col = Column::sample(world, sx, sz);
+            if col.has_water(0.50) {
+                return Some((score(d), Vec3::new(x, g, z), Vec3::new(sx, col.water.unwrap_or(g) - 0.35, sz)));
+            }
+        }
+    }
+    None
+}
+
 impl Seal {
     fn new(home: Vec3, seed: u64) -> Self {
         let mut rng = Rng::new(seed, 0x5EA1_0000_2026_1111);
@@ -1230,6 +1297,7 @@ impl Seal {
             sea_entry: None,
             dive_to: home,
             rock_scan_timer: 0.0,
+            search: RockSearch::default(),
             shift_timer: rng.range(18.0, 42.0),
             rest_yaw_goal: yaw,
             rest_roll_goal: 0.0,
@@ -1315,72 +1383,31 @@ impl Seal {
     }
 
     fn refresh_rock(&mut self, world: &impl World, home: Vec3) {
-        let mut best: Option<(f32, Vec3, Vec3)> = None;
-        let radii = [0.0, 1.2, 2.4, 3.8, 5.5, 8.0, 11.0, 15.0, 20.0, 26.0];
-        for r in radii {
-            let steps = if r == 0.0 { 1 } else { 26 };
-            for i in 0..steps {
-                let a = (i as f32) * (TAU / steps as f32);
-                let x = home.x + a.cos() * r;
-                let z = home.z + a.sin() * r;
-                let col = Column::sample(world, x, z);
-                let Some(g) = col.dry_ground() else { continue };
-                if col.water.is_some_and(|w| g < w + 0.05) {
-                    continue;
-                }
-                // Measure flatness across a 1.2 m span.
-                let e = 0.6;
-                let Some(gx1) = world.ground(x + e, z).filter(|v| v.is_finite()) else { continue };
-                let Some(gx0) = world.ground(x - e, z).filter(|v| v.is_finite()) else { continue };
-                let Some(gz1) = world.ground(x, z + e).filter(|v| v.is_finite()) else { continue };
-                let Some(gz0) = world.ground(x, z - e).filter(|v| v.is_finite()) else { continue };
-                let sx = (gx1 - gx0) / (2.0 * e);
-                let sz = (gz1 - gz0) / (2.0 * e);
-                let slope = (sx * sx + sz * sz).sqrt();
-                if slope > 0.14 {
-                    continue;
-                }
-                // Room for the whole of it: no edge and no hole within a metre and a bit.
-                let whole = (0..8).all(|k| {
-                    let (sin, cos) = (k as f32 * TAU / 8.0).sin_cos();
-                    world.ground(x + cos * 1.1, z + sin * 1.1).is_some_and(|v| (v - g).abs() < 0.24)
-                });
-                if !whole {
-                    continue;
-                }
+        self.search = RockSearch::default();
+        while !self.look_for_rock(world, home, usize::MAX) {}
+        self.rock_scan_timer = 3.5;
+    }
 
-                // Must have swimmable water nearby so it can slide into the sea.
-                let mut nearest_sea: Option<(f32, Vec3)> = None;
-                for d in [2.0, 3.5, 5.5, 8.0, 11.0, 14.0] {
-                    for k in 0..10 {
-                        let ka = (k as f32) * (TAU / 10.0);
-                        let sx_p = x + ka.cos() * d;
-                        let sz_p = z + ka.sin() * d;
-                        let scol = Column::sample(world, sx_p, sz_p);
-                        if scol.has_water(0.50) {
-                            let w = scol.water.unwrap_or(g);
-                            nearest_sea = Some((d, Vec3::new(sx_p, w - 0.35, sz_p)));
-                            break;
-                        }
-                    }
-                    if nearest_sea.is_some() {
-                        break;
-                    }
-                }
-                let Some((sea_dist, sea_pt)) = nearest_sea else { continue };
-                let score = -slope * 36.0 - sea_dist * 0.35 - r * 0.08;
-                if best.is_none_or(|b| score > b.0) {
-                    best = Some((score, Vec3::new(x, g, z), sea_pt));
-                }
+    /// Goes on looking until it has asked for `most` heights. True once it has been everywhere, and then the place is chosen.
+    fn look_for_rock(&mut self, world: &impl World, home: Vec3, most: usize) -> bool {
+        let mut asked = 0;
+        while self.search.next <= (ROCK_RINGS.len() - 1) * ROCK_ROUND {
+            if asked >= most {
+                return false;
+            }
+            let n = self.search.next;
+            self.search.next += 1;
+            let (r, i) = if n == 0 { (ROCK_RINGS[0], 0) } else { (ROCK_RINGS[1 + (n - 1) / ROCK_ROUND], (n - 1) % ROCK_ROUND) };
+            let a = i as f32 * (TAU / ROCK_ROUND as f32);
+            let best = self.search.best.map(|b| b.0);
+            if let Some(found) = rock_at(world, home.x + a.cos() * r, home.z + a.sin() * r, r, best, &mut asked) {
+                self.search.best = Some(found);
             }
         }
-        if let Some((_, rock, sea_pt)) = best {
-            self.rock = Some(rock);
-            self.sea_entry = Some(sea_pt);
-        } else {
-            self.rock = None;
-            self.sea_entry = None;
-        }
+        let best = std::mem::take(&mut self.search).best;
+        self.rock = best.map(|b| b.1);
+        self.sea_entry = best.map(|b| b.2);
+        true
     }
 
     fn step(
@@ -1393,8 +1420,9 @@ impl Seal {
     ) {
         self.rock_scan_timer -= dt;
         if self.rock_scan_timer <= 0.0 {
-            self.rock_scan_timer = 3.5;
-            self.refresh_rock(world, home);
+            if self.look_for_rock(world, home, ROCK_ASKS) {
+                self.rock_scan_timer = 3.5;
+            }
         }
 
         // Animals are shy at first and come closer when you keep still.
@@ -1901,6 +1929,10 @@ impl Seal {
 
     fn shift(&mut self, by: Vec3) {
         self.swim.at += by;
+        if let Some((_, rock, sea)) = &mut self.search.best {
+            *rock += by;
+            *sea += by;
+        }
         if let Some(r) = &mut self.rock {
             *r += by;
         }
@@ -3578,6 +3610,64 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A little at a time finds the same place as all at once, and no step asks for many heights.
+    #[test]
+    fn a_seal_looks_for_its_rock_a_little_at_a_time() {
+        struct Counted(BayWorld, std::cell::Cell<usize>);
+        impl World for Counted {
+            fn ground(&self, x: f32, z: f32) -> Option<f32> {
+                self.1.set(self.1.get() + 1);
+                self.0.ground(x, z)
+            }
+            fn water(&self, x: f32, z: f32) -> Option<f32> {
+                self.1.set(self.1.get() + 1);
+                self.0.water(x, z)
+            }
+            fn gap(&self, p: Vec3) -> f32 {
+                self.0.gap(p)
+            }
+        }
+        // As it was written before: everything looked at everywhere.
+        let before = |world: &Counted, home: Vec3| -> Option<Vec3> {
+            let mut best: Option<(f32, Vec3)> = None;
+            for r in ROCK_RINGS {
+                let steps = if r == 0.0 { 1 } else { ROCK_ROUND };
+                for i in 0..steps {
+                    let a = (i as f32) * (TAU / steps as f32);
+                    if let Some((score, rock, _)) = rock_at(world, home.x + a.cos() * r, home.z + a.sin() * r, r, None, &mut 0)
+                        && best.is_none_or(|b| score > b.0)
+                    {
+                        best = Some((score, rock));
+                    }
+                }
+            }
+            best.map(|b| b.1)
+        };
+        let mut found = 0;
+        for (tide, home) in [0.0, 0.3, 0.5, 0.7, 1.0].into_iter().flat_map(|t| [(0.0, -3.0), (6.0, 4.0), (-9.0, -12.0), (14.0, -8.0), (-20.0, 6.0)].map(|(x, z)| (t, Vec3::new(x, 0.55, z)))) {
+            let world = Counted(BayWorld::at_tide(tide), Default::default());
+            let (mut whole, mut parts) = (Seal::new(home, 7), Seal::new(home, 7));
+            whole.refresh_rock(&world, home);
+            let (mut most, mut steps) = (0, 1);
+            loop {
+                world.1.set(0);
+                let done = parts.look_for_rock(&world, home, ROCK_ASKS);
+                most = most.max(world.1.get());
+                if done {
+                    break;
+                }
+                steps += 1;
+            }
+            assert_eq!((whole.rock, whole.sea_entry), (parts.rock, parts.sea_entry));
+            assert_eq!(whole.rock, before(&world, home), "tide {tide}, home {home}");
+            found += whole.rock.is_some() as usize;
+            // One place more than allowed, at the most: itself, how flat, how whole, and the sea all round.
+            assert!(most <= ROCK_ASKS + 14 + 120, "{most} heights in one step");
+            assert!((4..=235).contains(&steps), "{steps} steps");
+        }
+        assert!(found >= 5, "only {found} rocks: this proves little");
     }
 
     #[test]
