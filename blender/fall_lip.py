@@ -7,7 +7,9 @@ just under the bed of the stream, so the banks on both sides of the lip stood op
 ground's own squares back there, above the passage, into `Cave_3`. Run it after blender/cave.py and after
 the tiles are baked. And close to the sides of that opening every face gets a back: the land's edge and the
 cliff's lie a hand apart there, and through the slit one looked at the cliff from behind, where it is not
-drawn, and saw the sky (note 165). Running it twice is refused.
+drawn, and saw the sky (note 165). On the east side the cliff curves away before it meets the land's edge, and
+from close by one saw between the two: there a second skin of the cliff stands behind both, inside the land.
+Running it twice is refused.
 """
 import json, struct, sys
 from pathlib import Path
@@ -18,6 +20,8 @@ GLB = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "assets/things/cave.glb
 TILES = ROOT / "assets/areas/island_cove/tiles"
 PART, MARK, BACKS = "Cave_3", "lip", "backs"
 CLOSE = 2.0  # metres from the sides of the opening
+BEHIND = np.array([0.35, 0.0, 0.25])  # where the second skin stands, against the cliff
+STRIP = 1.1  # metres of the cliff, from the east side of the opening, that have one
 UNDER = 1.6  # metres it goes down behind the cliff's upper edge, whose sides are ragged
 
 plan = json.loads((TILES / "tiles.json").read_text())
@@ -35,6 +39,12 @@ def point(x, z):
     a, b = (v / 32767 for v in struct.unpack_from("<2h", raw, N * N * 2 + k * 4))
     cover = [v / 255 for v in raw[N * N * 6 + k * 4: N * N * 6 + k * 4 + 4]]
     return np.array([x, high, z, a, max(0, 1 - a * a - b * b) ** 0.5, -b, *cover])
+
+
+def ground(x, z):
+    """The lowest of the land's four points around a place."""
+    i, j = np.floor(x / STEP) * STEP, np.floor(z / STEP) * STEP
+    return min(point(i + a, j + b)[1] for a in (0, STEP) for b in (0, STEP))
 
 
 def above(corners, low):
@@ -97,10 +107,19 @@ x, z = at[:, 0] + mouth[0], at[:, 2] + mouth[2]
 out = np.hypot(np.maximum(np.maximum(x0 - x, x - x1), 0), np.maximum(np.maximum(z0 - z, z - z1), 0))
 within = np.minimum(np.minimum(abs(x - x0), abs(x - x1)), np.minimum(abs(z - z0), abs(z - z1)))
 three = faces.reshape(-1, 3)
+second = three[((x > x1 - STRIP) & (x < x1 + 0.2) & (z > z0) & (z < z1 + 2))[three].all(1)]
+skin = at[second.ravel()] + BEHIND
+# Nowhere out of the ground: outside the opening it has to lie under the land.
+deep = np.array([px + mouth[0] < x1 - 0.02 and pz + mouth[2] < z1 or py + mouth[1] < ground(px + mouth[0], pz + mouth[2]) - 0.05 for px, py, pz in skin]).reshape(-1, 3).all(1)
+second, skin = second[deep], skin.reshape(-1, 3, 3)[deep]
 three = three[np.where(out > 0, out, within)[three].min(1) < CLOSE][:, ::-1]
 faces = np.concatenate([faces, (np.arange(three.size) + len(at)).astype(faces.dtype if len(at) + three.size < 65535 else "<u4")])
 at, up, cover = (np.vstack([old, sign * old[three.ravel()]]) for old, sign in ((at, 1), (up, -1), (cover, 1)))
-assert len(at) < 65535
+# Seen from both sides, as the rest of it.
+for way, sign in ((slice(None), 1), (slice(None, None, -1), -1)):
+    faces = np.concatenate([faces, (np.arange(second.size) + len(at)).astype(faces.dtype)])
+    at, up, cover = np.vstack([at, skin[:, way].reshape(-1, 3)]), np.vstack([up, sign * up[second[:, way].ravel()]]), np.vstack([cover, cover[second[:, way].ravel()]])
+assert len(at) < 65535, len(at)
 
 
 def put(number, values, kind):
@@ -122,4 +141,4 @@ g["buffers"][0]["byteLength"] = len(data)
 text = json.dumps(g, separators=(",", ":")).encode()
 text += b" " * (-len(text) % 4)
 GLB.write_bytes(struct.pack("<4sII", b"glTF", 2, 28 + len(text) + len(data)) + struct.pack("<I4s", len(text), b"JSON") + text + struct.pack("<I4s", len(data), b"BIN\0") + data)
-print(f"{said}{len(three)} triangles have a back; the mouth lies at {mouth.round(2).tolist()}")
+print(f"{said}{len(three)} triangles have a back, {len(second)} a second skin behind them; the mouth lies at {mouth.round(2).tolist()}")
