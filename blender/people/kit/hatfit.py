@@ -40,6 +40,11 @@ def crowned(tall, wide, front, back, straw):
     low = rim(.036, .012, -.006); e0 = dome(low, [0], lambda u: ROOM)[0]; c = np.array((0, mid[2])); rows = []; pinch = 0 * th if straw else sum(np.exp(-((((th - a) + np.pi) % (2 * np.pi) - np.pi) / .27) ** 2) for a in (.62, -.62))
     for h in np.linspace(0, 1, 14):
         q = e0.copy(); q[:, [0, 2]] = c + (q[:, [0, 2]] - c) * (1 - (.07 if straw else .12) * h ** 1.5 - .05 * sm(.8, 1, h) - .15 * pinch * sm(.35, .95, h))[:, None]; q[:, 1] = mix(e0[:, 1], TOP + tall + (0 if straw else .007 * ahead) - .004 * sm(.85, 1, h), h); rows.append(q)
+    for q in rows[1:]:   # nowhere inside the skull, which bulges behind where a crown grows narrower
+        way = np.arctan2(q[:, 0], q[:, 2] - c[1]); near = HEAD[(abs(HEAD[:, 1] - q[:, 1].mean()) < .009)]
+        if len(near) < 30: continue
+        a = np.arctan2(near[:, 0], near[:, 2] - c[1]); o = np.argsort(a); wide_ = np.interp(way, a[o], np.hypot(near[:, 0], near[:, 2] - c[1])[o], period=2 * np.pi); ker = np.exp(-np.linspace(-2, 2, 13) ** 2); wide_ = np.convolve(np.r_[wide_[-6:], wide_, wide_[:6]], ker / ker.sum(), "valid") + .004
+        here = np.hypot(q[:, 0], q[:, 2] - c[1]); more = np.maximum(here, wide_) / here; q[:, 0] *= more; q[:, 2] = c[1] + (q[:, 2] - c[1]) * more
     last = rows[-1]
     for k in (.92, .8, .6, .4, .2, .02):
         q = last.copy(); q[:, [0, 2]] = c + (last[:, [0, 2]] - c) * k; dent = 0 if straw else .020 * np.exp(-(q[:, 0] / .022) ** 2) * sm(1, .7, k) * (1 + .25 * np.clip(-(q[:, 2] - c[1]) / .08, -1, 1)); q[:, 1] = mix(last[:, 1].mean(), last[:, 1], k) + (.003 if straw else .007) * (1 - k ** 3) - dent; rows.append(q)
@@ -64,7 +69,7 @@ for kind, rows in made.items():
         # The picture's height grows along the rows, its relief was made with up as less height.
         hand = np.where((np.cross(nn, t) * along).sum(2) > 0, -1., 1.); more = lambda a: np.concatenate([a, a[:, :1]], 1).reshape(m * (N + 1), -1); s = slice(k, k + m * (N + 1))
         pos[s], nor[s], tan[s] = more(r), more(nn), np.c_[more(t), more(hand[..., None])]; k += m * (N + 1)
-    f = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]]); wrong = (f * nor[tri].mean(1)).sum(1) < 0; tri[wrong] = tri[wrong][:, ::-1]
+    f = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]]); half = (f * nor[tri].mean(1)).sum(1); whose = (tri.min(1) >= len(rows[0]) * (N + 1)).astype(int); wrong = np.array([half[whose == k].sum() < 0 for k in (0, 1)])[whose]; tri[wrong] = tri[wrong][:, ::-1]   # a part as a whole, or its edge is torn into dashes
     a = g["accessors"][at["POSITION"]]; a["min"], a["max"] = pos.min(0).tolist(), pos.max(0).tolist(); js = json.dumps(g, separators=(",", ":")).encode(); js += b" " * (-len(js) % 4)
     (page / f"mara2-hat-{kind}.glb").write_bytes(struct.pack("<4sII", b"glTF", 2, 28 + len(js) + len(raw)) + struct.pack("<I4s", len(js), b"JSON") + js + struct.pack("<I4s", len(raw), b"BIN\0") + bytes(raw)); print("HAT", kind, pos.min(0).round(3), pos.max(0).round(3), "turned", int(wrong.sum())); seen[kind] = (pos.copy(), tri.astype(int))
 if len(sys.argv) > 2:   # gray, from ahead and from the side
