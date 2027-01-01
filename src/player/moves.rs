@@ -1037,7 +1037,12 @@ mod tests {
     const FLOWS: Flow = Flow { keeps: true, turns: true, leaps: true, hands: true, slopes: true, walls: true };
 
     /// The same, with these switches.
-    fn flows(app: &mut App, feet: Vec3, seconds: f32, (sprint, air, kind): (bool, bool, bool), flow: Flow, keys: impl Fn(&Motion, &Moves, usize) -> (Vec3, bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
+    fn flows(app: &mut App, feet: Vec3, seconds: f32, how: (bool, bool, bool), flow: Flow, keys: impl Fn(&Motion, &Moves, usize) -> (Vec3, bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
+        held(app, feet, seconds, how, usize::MAX, flow, keys)
+    }
+
+    /// The same, with Shift held for so many ticks.
+    fn held(app: &mut App, feet: Vec3, seconds: f32, (sprint, air, kind): (bool, bool, bool), shift: usize, flow: Flow, keys: impl Fn(&Motion, &Moves, usize) -> (Vec3, bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
         app.world_mut()
             .run_system_once(move |query: MoveAndSlide| {
                 let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
@@ -1048,6 +1053,7 @@ mod tests {
                 (0..(seconds / TICK.as_secs_f32()) as usize)
                     .map(|i| {
                         let (way, jump, crouch) = keys(&m, &moves, i);
+                        let sprint = sprint && i < shift;
                         let jump = if kind { moves.press(&mut m, &both, jump, None, &r, TICK) } else { jump };
                         let ask = Ask { way, sprint, jump, crouch, air, hangs: true, climb: None, keys: Vec2::ZERO, flow };
                         if !moves.advance(&mut m, &both, ask, &r, TICK) {
@@ -1789,5 +1795,18 @@ mod tests {
         let (gentle, steep) = (gains(15.0, FLOWS), gains(25.0, FLOWS));
         assert!((1.5..2.6).contains(&gentle) && steep > gentle + 1.0, "{gentle} and {steep} in a second");
         assert!(gains(15.0, Flow { slopes: false, ..FLOWS }) < 0.8);
+    }
+
+    #[test]
+    fn on_a_wall_shift_may_be_let_go() {
+        let go = |flow: Flow| {
+            let wall = block(Vec3::new(30.0, 6.0, 1.0), Vec3::new(4.0, 3.0, 1.0));
+            let path = held(&mut world([wall]), Vec3::new(-12.0, 0.05, 0.0), 2.4, (true, true, true), at(0.5), flow, |_, _, i| (Vec3::X, i == at(0.1), false));
+            (path.iter().filter(|(_, s)| s.wall().is_some()).count(), path.last().unwrap().0)
+        };
+        let (now, before) = (go(FLOWS), go(Flow { walls: false, ..FLOWS }));
+        assert!(now.0 > before.0 + at(0.2) && before.0 > 0, "{} ticks, before {}", now.0, before.0);
+        // And down from it one walks, for nobody asked for more.
+        assert!(level(&now.1) < 4.7, "{:?}", now.1);
     }
 }
