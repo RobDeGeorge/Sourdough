@@ -1,0 +1,12 @@
+{
+  "_about": "Ready sets for the page Movement (F1): only what differs from recipes/moves.json. Rust Pex: the owner's own project, its tuning.defaults.toml of 1 January 2027. High and far: published numbers, second-hand, only to feel against ours.",
+  "High and far": {
+    "run": 6.6, "jump": 7.6, "gravity": 15.2, "second": 7.6, "slide_push": 3.8, "slide_push_to": 10.2, "slide_rest": 2,
+    "wall_speed": 9.5, "wall_time": 1.75, "wall_off": 5.2, "wall_up": 5.8
+  },
+  "Rust Pex": {
+    "walk": 5.07, "run": 7.59, "crouched": 2.34, "jump": 7.24, "gravity": 19.56, "late": 0.2, "early": 0.1,
+    "slide_from": 5.08, "slide_push": 4.38, "slide_push_to": 11.68, "slide_rest": 2, "slide_drag": 6.48,
+    "reach": 2.03, "climb": 0.3, "climb_more": 0.4
+  }
+}
