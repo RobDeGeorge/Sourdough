@@ -740,6 +740,13 @@ fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, m
         }
         far.insert(0, (*from as f32, shape));
     }
+    // Chin, nose and the brim of the hat keep the sky off a face, and the collar off a neck.
+    let begun = std::time::Instant::now();
+    for shape in std::iter::once(&mut pieces).chain(far.iter_mut().map(|(_, shape)| shape)) {
+        let (suit, rest) = shape.split_at_mut(1);
+        super::hollows::shade(&mut rest[0].mesh, suit.iter().map(|p| &p.mesh));
+    }
+    info!("the hollows of {file}: {:.0} ms", begun.elapsed().as_secs_f32() * 1000.0);
     // No open sky inside a mouth: mirrored there, it made the tongue blue.
     pieces[PIECES].paint.reflectance = 0.12;
     // Without smaller pictures for afar hair glitters like salt.
