@@ -578,6 +578,21 @@
    "linger": 0.5
   },
   {
+   "name": "sit: the settle in the house, a book beside one",
+   "from": [14.5, 6.85, 32.3],
+   "to": [15.0, 32.35],
+   "expect": "reach",
+   "look": [13.0, 8.2, 32.6],
+   "sit": true,
+   "linger": 1.0
+  },
+  {
+   "name": "and up from the settle again",
+   "to": [14.4, 32.3],
+   "expect": "reach",
+   "height": 6.8
+  },
+  {
    "name": "up the step and in at the front door",
    "from": [
     17.16,
@@ -700,11 +715,7 @@
    ],
    "expect": "reach",
    "height": 6.55,
-   "look": [
-    9.8,
-    6.75,
-    14.6
-   ],
+   "look": [10.4, 7.5, 13.55],
    "grab": true
   },
   {
