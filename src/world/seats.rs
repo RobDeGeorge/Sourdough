@@ -137,6 +137,7 @@ fn choose(
     mut told: Local<Option<&'static str>>,
     switches: Res<Switches>,
     space: SpatialQuery,
+    doors: Query<(&super::doors::Door, &GlobalTransform)>,
 ) {
     let slowly = switches.on("sits_slowly");
     let (me, motion, mut mode) = player.into_inner();
@@ -173,7 +174,9 @@ fn choose(
                     (spot.with_y(0.0).distance(feet.with_y(0.0)) - reach, spot, out)
                 })
                 .filter(|(far, spot, _)| *far < 0.0 && (spot.y - feet.y).abs() < 0.9)
-                .min_by(|a, b| a.0.total_cmp(&b.0));
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                // Beside the front door stands a bench.
+                .filter(|(_, spot, _)| !super::doors::rather_than(&camera, *spot, doors.iter().map(|(d, at)| d.middle(at.translation()))));
             if let Some((spot, out, since)) = sitting.comes {
                 let far = step_to(spot, out, feet).length();
                 if far > GONE {

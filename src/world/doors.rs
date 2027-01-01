@@ -93,6 +93,12 @@ fn grip(name: &str, far: Vec3) -> [Vec3; 2] {
 }
 
 impl Door {
+    /// The middle of the leaf as it hangs now, from its hinge.
+    pub(super) fn middle(&self, hinge: Vec3) -> Vec3 {
+        hinge + self.leaf(self.now) * 0.5 + Vec3::Y * HIGH
+    }
+
+
     /// One set down by code, shut: how it stands then, how far it opens, in degrees, and its far edge from the hinge.
     pub(super) fn hung(shut: Quat, opens: f32, far: Vec3) -> Self {
         Self { shut, opens, far, porch: false, now: 0.0, wanted: false, grip: None, waits: 0.0, held: None, led: false, comes: None }
@@ -216,6 +222,12 @@ fn come(
         let way = Quat::from_rotation_y(-intent.yaw) * (to / 0.25).clamp_length_max(1.0) * STEPS;
         intent.travel = Vec3::new(way.x, 0.0, -way.z);
     }
+}
+
+/// Whether one looks at a door within reach, and more at it than at that seat: then E is for the door.
+pub(super) fn rather_than(eye: &Transform, seat: Vec3, doors: impl Iterator<Item = Vec3>) -> bool {
+    let straight = |at: Vec3| (at - eye.translation).normalize_or_zero().dot(*eye.forward());
+    doors.filter(|at| at.distance(eye.translation) < REACH).any(|at| straight(at) > 0.80 && straight(at) > straight(seat))
 }
 
 fn open(
@@ -358,6 +370,17 @@ fn swing(time: Res<Time>, body: Single<&Motion>, mut ajar: ResMut<Ajar>, mut doo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Just inside the front door, with a bench at one's side: who looks at the door means the door, who looks at the bench the bench.
+    #[test]
+    fn a_bench_beside_a_door_leaves_it_to_whoever_looks_at_it() {
+        let (eye, door, seat) = (Vec3::new(17.35, 8.42, 30.45), Vec3::new(17.5, 7.9, 29.3), Vec3::new(18.5, 7.26, 31.0));
+        let looks = |at: Vec3| Transform::from_translation(eye).looking_at(at, Vec3::Y);
+        assert!(rather_than(&looks(door), seat, [door].into_iter()));
+        assert!(!rather_than(&looks(seat), seat, [door].into_iter()));
+        assert!(!rather_than(&looks(door), seat, [door + Vec3::NEG_Z * 2.0].into_iter()), "too far off");
+        assert!(!rather_than(&looks(door), seat, std::iter::empty()));
+    }
 
     #[test]
     fn a_leaf_swings_from_its_hinge() {
