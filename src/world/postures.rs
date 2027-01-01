@@ -609,7 +609,7 @@ pub struct Blend {
 struct Left {
     at: (Vec3, Vec3),
     turn: (Vec3, Vec3),
-    long: f32,
+    long: (Vec3, Vec3),
 }
 
 /// Half of it is gone after so many seconds, and after the second of these nothing is left to be seen.
@@ -689,7 +689,7 @@ impl Blend {
                 Box::new(std::array::from_fn(|i| {
                     let speed = |now: Vec3, then: Vec3, took: f32| ((now - then) / took).clamp_length_max(QUICKEST);
                     let (goes, spins) = self.before.as_ref().filter(|(_, took)| *took > 1e-4).map_or((Vec3::ZERO, Vec3::ZERO), |(b, took)| (speed(last.at[i], b.at[i], *took), speed(between(last.turn[i], b.turn[i]), Vec3::ZERO, *took)));
-                    Left { at: (last.at[i] - pose.at[i], goes), turn: (between(last.turn[i], pose.turn[i]), spins), long: last.long[i] - pose.long[i] }
+                    Left { at: (last.at[i] - pose.at[i], goes), turn: (between(last.turn[i], pose.turn[i]), spins), long: (Vec3::X * (last.long[i] - pose.long[i]), Vec3::ZERO) }
                 }))
             });
         }
@@ -702,10 +702,10 @@ impl Blend {
             let own = pose.clone();
             for (i, left) in off.iter_mut().enumerate() {
                 (left.at, left.turn) = (fades(left.at, half, dt), fades(left.turn, half, dt));
-                left.long = fades((Vec3::X * left.long, Vec3::ZERO), half, dt).0.x;
+                left.long = fades(left.long, half, dt);
                 pose.at[i] += left.at.0;
                 pose.turn[i] = (Quat::from_scaled_axis(left.turn.0) * pose.turn[i]).normalize();
-                pose.long[i] += left.long;
+                pose.long[i] += left.long.0.x;
             }
             joins(&mut pose, rest, &own);
         }
