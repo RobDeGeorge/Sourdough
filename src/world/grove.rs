@@ -226,7 +226,7 @@ struct Model {
     /// The corners of its lowest wood, three to a face, for those that stand on a slope; and the ends of its roots.
     low: Arc<Vec<Vec3>>,
     tips: Vec<Vec3>,
-    /// The upper side of its roots, for the list of note 144.
+    /// The upper side of its roots, for the list of note 144; with `roots_under` all low bark further out than one should see any.
     #[cfg_attr(not(feature = "autotest"), allow(dead_code))]
     tops: Vec<Vec3>,
     /// Its thick wood, for the ship.
@@ -352,6 +352,9 @@ struct Ways {
     own_ground: Option<f32>,
     /// The switch `roots_follow`.
     roots: bool,
+    /// The switch `roots_under`.
+    #[cfg_attr(not(feature = "autotest"), allow(dead_code))]
+    under: bool,
 }
 
 /// What stands on one lot, counted from its corner, before anything of it is in the world.
@@ -442,6 +445,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
     let mut paints: HashMap<String, Handle<Painted>> = default();
     let mut all = vec![];
     let mut digging = std::time::Duration::ZERO;
+    let under = switches.on("roots_under");
     for rule in &area.def.strewn {
         let mut kind = vec![];
         for number in 1.. {
@@ -452,12 +456,20 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
             }
             names.sort();
             let mut model = Model { levels: default(), far: default(), solid: None, low: default(), tips: vec![], tops: vec![], wood: default(), reach: 0.0, paint: default(), upright: true, bark: vec![], needles: false };
+            // Its nearest bark comes first, and says where the foot is for all its shapes.
+            let mut foot = None;
             for name in names {
                 let Some((material, level)) = name[start.len()..].rsplit_once('.').and_then(|(m, l)| Some((m, l.parse::<usize>().ok().filter(|l| *l < 4)?))) else { continue };
                 // All of the file, or none of it.
                 let Some(handle) = shapes.get(&file.named_meshes[name]).and_then(|m| m.primitives.first()).map(|p| p.mesh.clone()) else { return };
                 let since = std::time::Instant::now();
-                let dug = (material == "Bark" && level < 2 && switches.on("roots_follow")).then(|| meshes.get(&handle).and_then(roots::dug_out)).flatten();
+                if under && material == "Bark" && level == 0 {
+                    foot = meshes.get(&handle).and_then(roots::foot);
+                }
+                let dug = match foot {
+                    Some(foot) => meshes.get(&handle).and_then(|mesh| roots::sunk(mesh, foot)),
+                    None => (!under && material == "Bark" && level < 2 && switches.on("roots_follow")).then(|| meshes.get(&handle).and_then(roots::dug_out)).flatten(),
+                };
                 digging += since.elapsed();
                 let handle = dug.map_or(handle, |dug| meshes.add(dug));
                 if level >= 2 && meshes.get(&handle).is_some_and(bark_among_leaves) && let Some(mut far) = meshes.get_mut(&handle) {
@@ -493,7 +505,12 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                         model.wood = Timber::of(mesh);
                         let corners: Vec<Vec3> = mesh.triangles().into_iter().flatten().filter(|t| t.vertices.iter().any(|p| p.y < collision::TRUNK_TOP)).flat_map(|t| t.vertices).collect();
                         model.tips = roots::tips(&corners);
-                        model.tops = roots::tops(&corners);
+                        model.tops = if under {
+                            let far = roots::limit(&corners);
+                            roots::along_edges(&corners).filter(|p| p.y < 0.25 && p.xz().length() > far).collect()
+                        } else {
+                            roots::tops(&corners)
+                        };
                         model.low = Arc::new(if model.tips.is_empty() { vec![] } else { corners });
                     }
                     model.upright &= material != "Rock";
@@ -516,7 +533,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
         }
         all.push(kind);
     }
-    info!("the roots of all shapes raised in {:.0} ms", digging.as_secs_f32() * 1000.0);
+    info!("the roots of all shapes laid in {:.0} ms", digging.as_secs_f32() * 1000.0);
     growing.models = Arc::new(all);
 }
 
@@ -627,9 +644,9 @@ fn lies(points: &super::tiles::Points, offset: Vec2, wide: f32, steps: usize, s:
 }
 
 /// For the list of note 144: whose roots end in the air, as they were made and as they lie now, and how many places of their upper
-/// side can be seen; also those of which less than half can.
+/// side can be seen; also those of which less than half can. With `under` (note 167) none of those places should be seen at all.
 #[cfg(feature = "autotest")]
-fn clear_of_the_ground(points: &super::tiles::Points, offset: Vec2, over: Square, steps: usize, least: IVec2, place: &Transform, model: &Model, tag: u32, kind: &str) {
+fn clear_of_the_ground(points: &super::tiles::Points, offset: Vec2, over: Square, steps: usize, least: IVec2, place: &Transform, model: &Model, tag: u32, kind: &str, under: bool) {
     let (mut before, mut after, mut seen) = (f32::MIN, f32::MIN, [0, 0]);
     for (tip, top) in model.tips.iter().map(|t| (t, false)).chain(model.tops.iter().map(|t| (t, true))) {
         let at = place.transform_point(*tip);
@@ -640,14 +657,15 @@ fn clear_of_the_ground(points: &super::tiles::Points, offset: Vec2, over: Square
             if top {
                 // Its upper side should be out of the ground, and it is thicker than 15 cm: what is higher hangs in the air.
                 seen = [seen[0] + (now > 0.0) as u32, seen[1] + 1];
-                after = after.max(now - 0.15);
+                after = after.max(if under { now } else { now - 0.15 });
             } else {
                 before = before.max(clear);
                 after = after.max(now);
             }
         }
     }
-    if before.max(after) > 0.05 || seen[0] * 2 < seen[1] {
+    // Of these every tree is named, for it has to be all of them.
+    if under || before.max(after) > 0.05 || seen[0] * 2 < seen[1] {
         println!("ROOTS {kind} {:.1} {:.1} before {before:.2} after {after:.2} seen {} of {}", least.x as f32 + place.translation.x, least.y as f32 + place.translation.z, seen[0], seen[1]);
     }
 }
@@ -688,7 +706,7 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways,
             let tag = if ways.roots && !model.tips.is_empty() { lies(&points, offset, over.wide as f32, ways.plan.patch, s) } else { 0 };
             #[cfg(feature = "autotest")]
             if std::env::var("MINDTIDE_ROOTS").is_ok() && !model.tips.is_empty() {
-                clear_of_the_ground(&points, offset, over, ways.plan.patch, least, &place, model, tag, &ways.rules[s.rule].kind);
+                clear_of_the_ground(&points, offset, over, ways.plan.patch, least, &place, model, tag, &ways.rules[s.rule].kind, ways.under);
             }
             grown.ones.push((name, (s.rule, which), place, tag));
             continue;
@@ -783,7 +801,7 @@ fn stand(
     if !came && !through.looks() && growing.rest.is_some_and(|rest| rest.holds(&now)) {
         return;
     }
-    let ways = growing.ways.get_or_insert_with(|| Arc::new(Ways { rules: area.def.strewn.clone(), plan: plan.clone(), own_ground: area.def.own_ground, roots: switches.on("roots_follow") })).clone();
+    let ways = growing.ways.get_or_insert_with(|| Arc::new(Ways { rules: area.def.strewn.clone(), plan: plan.clone(), own_ground: area.def.own_ground, roots: switches.on("roots_follow"), under: switches.on("roots_under") })).clone();
     let wanted = lots(&land, plan, &raws, [at, now.soon], now.each, *origin, &through);
     if touched.0 != land.touches {
         *touched = (land.touches, (land.touches > 0).then(Instant::now));

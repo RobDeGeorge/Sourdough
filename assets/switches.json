@@ -203,5 +203,6 @@
   "things_ring": { "on": true, "reload": false, "what": "barrels, bottles, cans and the like ring by what they are made of and how large they are when they fall, and are heard as one drags or rolls them; off, they only knock" },
   "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" },
   "lightning": { "on": true, "reload": false, "what": "in a thunderstorm lightning strikes and thunder follows it; off, it only rains and blows hard. The Dev page can still ask for one" },
-  "roots_follow": { "on": true, "reload": true, "what": "the roots of trees follow the ground they stand on, and so does what one walks into; off, every tree is made for level ground, and on a slope its roots stand out into the air" }
+  "roots_follow": { "on": true, "reload": true, "what": "the roots of trees follow the ground they stand on, and so does what one walks into; off, every tree is made for level ground, and on a slope its roots stand out into the air" },
+  "roots_under": { "on": true, "reload": true, "what": "the foot of a pine widens softly into the ground and no root is seen further out; off, its roots lie on the ground round it" }
 }
