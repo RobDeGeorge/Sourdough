@@ -266,6 +266,27 @@ fn dress(
     faces.iter_mut().filter(|f| f.font != letters).for_each(|mut f| f.font = letters.clone());
 }
 
+/// What every page is laid out for, in points; letters shrink and grow with the window so that it always fits.
+pub const SHEET: Vec2 = Vec2::new(1280.0, 720.0);
+/// The one frame of all pages, the menu's, the bag and the character page: so nothing skips when one goes from page to page
+/// (note 163). It begins below the menu's bar of pages, whether that is there or not.
+pub const FRAME: Vec2 = Vec2::new(1172.0, 646.0);
+const FRAME_TOP: f32 = 56.0;
+/// Between the windows in it.
+pub const BETWEEN: f32 = 14.0;
+
+/// That frame itself: it is not seen, and whatever a page shows lies in it, side by side.
+#[derive(Component)]
+pub struct Frame;
+
+pub fn frame(commands: &mut Commands, page: Entity) -> Entity {
+    let below = SHEET.y - FRAME_TOP - FRAME.y;
+    let room = commands
+        .spawn((ChildOf(page), Node { position_type: PositionType::Absolute, left: px(0), right: px(0), top: px(FRAME_TOP), bottom: px(below), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }))
+        .id();
+    commands.spawn((ChildOf(room), Frame, Node { width: px(FRAME.x), height: px(FRAME.y), column_gap: px(BETWEEN), flex_shrink: 0.0, ..default() })).id()
+}
+
 /// A window as on a terminal: thin lines, and its title in the upper one, which breaks around it. `node` says how
 /// large it is; what comes back takes what it holds, one below the other.
 pub fn window(commands: &mut Commands, into: Entity, title: &str, lit: bool, node: Node) -> Entity {
