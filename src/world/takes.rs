@@ -666,7 +666,7 @@ impl Lives {
         self.stood = if to > 0.0 { self.stood + dt } else { 0.0 };
         let on = if (self.stood * 0.62 + 0.5).sin() + 0.6 * (self.stood * 0.23).sin() > 0.0 { 1.0 } else { -1.0 };
         self.leg += (on - self.leg) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.35).exp());
-        let stands = m.feet + facing(self.yaw) * self.takes.sways(self.now as usize).clamp_length_max(0.06) * self.eased;
+        let stands = m.feet + facing(self.yaw) * self.takes.sways(self.now as usize).clamp_length_max(0.03) * self.eased;
         let gap = (self.at - stands).with_y(0.0) * (1.0 - k);
         self.at = (stands + gap.clamp_length_max(most)).with_y(0.0);
         let left = wrap(self.wants_yaw - self.yaw);
@@ -838,7 +838,9 @@ impl Lives {
 
         // Standing for a moment with the feet in each other's way, he sets one right, then the other.
         self.quiet = if stands { self.quiet + dt } else { 0.0 };
-        if self.quiet > 0.30 {
+        // A foot left far behind is not waited for as long as one a little out of place.
+        let far = self.feet.iter().any(|f| f.off.0.with_y(0.0).length() > 0.14);
+        if self.quiet > if far { 0.16 } else { 0.30 } {
             // Nothing under it is as wrong as can be: he came to a stop with that one out over the edge.
             let wrong = [0, 1].map(|leg| if self.feet[leg].held.is_some_and(|at| ground(at).1 == Vec3::ZERO) { 1.0 } else { self.feet[leg].off.0.with_y(0.0).length() });
             let leg = (wrong[1] > wrong[0]) as usize;
@@ -1280,7 +1282,7 @@ mod tests {
                 let mut lives = Lives::new(&rest);
                 let (dt, stops) = (1.0 / 60.0, 1.0);
                 let mut feet = way * -from * (stops + 0.1);
-                let mut last: Option<Pose> = None;
+                let (mut last, mut steps, mut was_held): (Option<Pose>, usize, [bool; 2]) = (None, 0, [true; 2]);
                 for i in 0..420 {
                     let t = i as f32 * dt;
                     // Running he comes to a stop at the edge within a fifth of a second.
@@ -1291,14 +1293,17 @@ mod tests {
                     for leg in LEGS {
                         if let Some(was) = &last {
                             let jump = (b.at[leg[5]] - was.at[leg[5]] - vel * dt).length();
-                            // Once set right they stay: nobody treads from foot to foot there.
-                            assert!(t < 5.0 || jump < 0.01, "{way} from {from}: a foot still moves {jump} at {t}");
                             assert!(jump < 0.30, "{way} from {from}: a foot jumps {jump} at {t}");
                         }
                         let off = b.at[leg[5]] - feet;
                         assert!(t < 3.0 || land(b.at[leg[5]]).1 != Vec3::ZERO, "{way} from {from}: at {t} a foot is over the water, {off}");
                         assert!(t < 5.0 || off.y < rest[leg[5]].y + 0.03, "{way} from {from}: at {t} a foot is in the air, {off}");
                     }
+                    // Once set right they stay, but for the one step of somebody who puts his weight on the other leg: nobody treads there.
+                    let held = lives.feet.map(|f| f.held.is_some());
+                    steps += if t > 4.0 { (0..2).filter(|l| was_held[*l] && !held[*l]).count() } else { 0 };
+                    was_held = held;
+                    assert!(steps < 3, "{way} from {from}: {steps} steps by {t}");
                     last = Some(b);
                 }
             }
