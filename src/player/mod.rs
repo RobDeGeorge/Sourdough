@@ -6,6 +6,7 @@ mod camera;
 pub mod harm;
 mod input;
 pub mod motion;
+pub mod climb;
 pub mod moves;
 pub mod outside;
 pub mod swim;
@@ -145,7 +146,8 @@ impl Plugin for PlayerPlugin {
                     .before(camera::CameraSystems),
             )
             .add_systems(Update, hints.in_set(crate::state::Playing))
-            .add_systems(FixedUpdate, move_player.in_set(MoveSystems).in_set(crate::state::Playing));
+            .init_resource::<climb::Near>()
+            .add_systems(FixedUpdate, (climb::look, move_player).chain().in_set(MoveSystems).in_set(crate::state::Playing));
     }
 }
 
@@ -175,7 +177,7 @@ fn move_player(
     time: Res<Time>,
     area: Res<CurrentArea>,
     water: Sea,
-    (camp, portals): (Res<Camp>, Res<Portals>),
+    (camp, portals, climb): (Res<Camp>, Res<Portals>, Res<climb::Near>),
     mut intent: ResMut<PlayerIntent>,
     query: MoveAndSlide,
     firm: Firm,
@@ -252,7 +254,7 @@ fn move_player(
             }
             let both = Both { tall: with(false), low: with(true) };
             let jump = if quick && switches.on("forgiving_jumps") { moves.press(&mut motion, &both, jump, surface, &area.recipes.moves, time.delta()) } else { jump };
-            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs") };
+            let ask = Ask { way: intent.walk_direction(), sprint: intent.sprint, jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs"), climb: climb.0, keys: Vec2::new(intent.travel.x, intent.travel.z) };
             let moved = quick && moves.advance(&mut motion, &both, ask, &area.recipes.moves, time.delta());
             // Jumping, and water to the chest, bring you up as well.
             if moved {
