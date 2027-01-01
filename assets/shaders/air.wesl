@@ -436,6 +436,10 @@ fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         let to = p - lamp;
         let ahead = dot(to, out);
         if ahead < ROOM_DEEP + 0.02 { continue; }
+        // Most places lie beside the beam, or above it, or look away from it: they are done here, without a word about bars and blur.
+        let facing = -dot(n, to);
+        if facing <= 0.0 || abs(to.x * face.z - to.z * face.x) * ROOM_DEEP > (w.w + 0.05) * ahead { continue; }
+        if abs(ROOM_HIGH * ahead + to.y * ROOM_DEEP) > (face.y + 0.05) * ahead { continue; }
         // Where the light crossed the glass, -1..1 each way.
         let cross_at = lamp + to * (ROOM_DEEP / ahead) - w.xyz;
         let at = vec2<f32>(dot(cross_at, vec3<f32>(face.z, 0.0, -face.x)) / w.w, cross_at.y / face.y);
@@ -452,7 +456,7 @@ fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         }
         let d2 = dot(to, to);
         if lit <= 0.0 { continue; }
-        sum += lit * screened(lamp, p) * face.w * max(dot(n, -to), 0.0) / (d2 * sqrt(d2));
+        sum += lit * screened(lamp, p) * face.w * facing / (d2 * sqrt(d2));
     }
     return WINDOW_TINT * sum;
 }
