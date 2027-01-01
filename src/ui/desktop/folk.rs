@@ -41,7 +41,6 @@ pub fn real(switches: &crate::switches::Switches) {
     crate::world::hollows::ON.store(switches.on("face_hollows"), std::sync::atomic::Ordering::Relaxed);
     let strands = [switches.on("strands_crop"), switches.on("strands_pony"), switches.on("strands_curls"), switches.on("strands_beards")];
     STRANDED.store(strands.iter().enumerate().map(|(i, on)| u8::from(*on) << i).sum(), std::sync::atomic::Ordering::Relaxed);
-    crate::world::bones::LID_SHADE.store(switches.on("lid_shade"), std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The head our short hair, beard and brows were made on (`blender/people/kit`). All others made anew wear them too, carried over.
