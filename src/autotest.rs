@@ -8,7 +8,7 @@
 //! card, no pictures. Every frame is a sixtieth of a second of the world's time
 //! however long it took, so the walk goes as fast as the processor can.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use bevy::app::{PluginGroupBuilder, ScheduleRunnerPlugin};
@@ -70,7 +70,8 @@ struct Leg {
     /// Before that, pick up what we are looking at.
     #[serde(default)]
     grab: bool,
-    /// Sprint there, and press these as each point is passed: `["jump", [x, z]]` or `["crouch", [x, z]]`.
+    /// Sprint there, and press these as each point is passed: `["jump", [x, z]]` or `["crouch", [x, z]]`; `["jump:14.3", ...]` waits
+    /// until the feet are so high: off a rope.
     #[serde(default)]
     sprint: Option<Vec<(String, [f32; 2])>>,
     /// On the way there, so many walls must have been run along.
@@ -161,6 +162,9 @@ struct Leg {
     /// On the way there, a picture every half second.
     #[serde(default)]
     film: bool,
+    /// This part is filmed from outside: as `MINDTIDE_OUTSIDE` has it.
+    #[serde(default)]
+    outside: Option<[f32; 4]>,
 }
 
 /// Keys held for a while in the ship.
@@ -342,6 +346,13 @@ struct View {
 /// How many shaders are still being built, on other threads. What waits for one is not drawn,
 /// and the graphics driver crashes if the game closes meanwhile.
 static UNBUILT: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether all of one's own body can be drawn.
+static DRESSED: AtomicBool = AtomicBool::new(false);
+
+fn dressed(shown: Res<crate::world::body::Shown>) {
+    DRESSED.store(shown.whole, Ordering::Relaxed);
+}
 
 fn count_unbuilt(cache: Res<PipelineCache>) {
     let unbuilt = cache.pipelines().filter(|p| matches!(p.state, CachedPipelineState::Queued | CachedPipelineState::Creating(_)));
@@ -667,7 +678,7 @@ impl Plugin for AutotestPlugin {
             drive.after(IntentSystems).before(crate::world::ship::Tapping).in_set(crate::state::Playing),
         )
         .init_resource::<Watched>()
-        .add_systems(Update, (give_up.run_if(not(in_state(AppState::Playing))), hurry_up))
+        .add_systems(Update, (give_up.run_if(not(in_state(AppState::Playing))), hurry_up, dressed))
         .add_systems(PostUpdate, watch.before(TransformSystems::Propagate).in_set(crate::state::Playing));
     }
 }
@@ -753,6 +764,14 @@ fn drive(
         if unbuilt(&mut run.waited) {
             return;
         }
+        // The last pictures of a film are still on their way to the disk.
+        if run.shots.is_some() && run.lingered < 4.0 {
+            run.lingered += time.delta_secs();
+            if let Ok(mut outside) = crate::world::body::OUTSIDE.lock() {
+                *outside = None;
+            }
+            return;
+        }
         println!("{} legs, {} failed", run.legs.len(), run.failures);
         let [searches, longest] = [&crate::player::motion::SEARCHES, &crate::player::motion::LONGEST_SEARCH].map(|n| n.load(std::sync::atomic::Ordering::Relaxed));
         if searches > 0 {
@@ -762,6 +781,9 @@ fn drive(
         return;
     };
 
+    if let Ok(mut outside) = crate::world::body::OUTSIDE.lock() {
+        *outside = leg.outside;
+    }
     if let Some(what) = &leg.at {
         let found = things.iter().filter(|(n, _)| n.starts_with(what.as_str())).min_by_key(|(n, _)| n.as_str());
         let Some((_, there)) = found else {
@@ -953,8 +975,10 @@ fn drive(
             let shot = picture.as_ref().map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
             commands.spawn(shot).observe(save_to_disk(format!("{dir}/{:02}-{:02}-{nth:03}.jpg", run.index, run.passed)));
         }
+        // A film without the one it is about is no use: on a slow machine one's own body comes last.
+        let undressed = run.shots.is_some() && !DRESSED.load(Ordering::Relaxed);
         // Not for ever, or a fault in boarding would never be told.
-        if run.rowing < hold.seconds || hold.aboard && *mode != MoveMode::Ride && run.rowing < 120.0 || hold.ready && unbuilt(&mut run.waited) {
+        if run.rowing < hold.seconds || hold.aboard && *mode != MoveMode::Ride && run.rowing < 120.0 || hold.ready && (unbuilt(&mut run.waited) || undressed && run.rowing < 60.0) {
             return;
         }
         if hold.aboard && *mode != MoveMode::Ride {
@@ -1127,6 +1151,11 @@ fn drive(
         if *frames == 25 && leg.douse {
             lamps.iter_mut().for_each(|mut l| l.lit = false);
         }
+        // The step to the seat takes its time.
+        if *frames == 20 && leg.sit && *mode != MoveMode::Sit && run.lingered < 1.5 {
+            run.lingered += time.delta_secs();
+            return;
+        }
         if *frames == 20 && run.lingered < leg.linger {
             run.lingered += time.delta_secs();
             let now = std::time::Instant::now();
@@ -1284,9 +1313,10 @@ fn drive(
         intent.sprint = leg.sprint.is_some();
         if let Some((key, at)) = leg.sprint.as_ref().and_then(|keys| keys.get(run.keyed))
             && Vec2::from(*at).distance(from.xz()) < 0.4
+            && key.split_once(':').is_none_or(|(_, high)| high.parse().is_ok_and(|high: f32| motion.feet().y >= high))
         {
             println!("      {key} at {:.1?}, feet at {:.2}, {:.1} m/s", from.xz(), motion.feet().y, motion.vel.with_y(0.0).length());
-            (intent.jump, intent.crouch) = (key == "jump", key == "crouch");
+            (intent.jump, intent.crouch) = (key.starts_with("jump"), key == "crouch");
             run.keyed += 1;
         }
         return;
