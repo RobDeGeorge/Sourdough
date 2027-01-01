@@ -48,7 +48,7 @@ const fn command(name: &'static str, takes: &'static str, does: &'static str) ->
     Command { name, takes, does, also: &[], more: "" }
 }
 
-const COMMANDS: [Command; 31] = [
+const COMMANDS: [Command; 32] = [
     command("help", "[command]", "list the commands, or explain one"),
     Command { more: "names: midnight, night, dawn, sunrise, morning, day, noon, midday, afternoon, evening, sunset, dusk", ..command("time", "[noon | 7:30 | 9pm | +2]", "see or set the time of day") },
     command("day", "[minutes | stop]", "how many real minutes a day lasts"),
@@ -73,6 +73,7 @@ const COMMANDS: [Command; 31] = [
     Command { also: &["reset"], ..command("tidy", "", "put everything back where it began") },
     command("ship", "", "send the ship back to the beach"),
     command("fov", "[48 to 88]", "how wide you see"),
+    command("sway", "[0 to 100]", "how much the view goes along with running, walls and landings"),
     command("sens", "[0.3 to 2.5]", "mouse sensitivity"),
     command("volume", "[0 to 100]", "how loud it is"),
     Command {
@@ -417,6 +418,11 @@ impl Desk<'_> {
             }
             "fov" => {
                 let said = self.slider(first, "Field of view", (48.0, 88.0), |d| &mut d.kept.fov, "°")?;
+                self.game.push(self.kept.settings());
+                Ok(said)
+            }
+            "sway" => {
+                let said = self.slider(first, "Camera movement", (0.0, 100.0), |d| &mut d.kept.sways, "%")?;
                 self.game.push(self.kept.settings());
                 Ok(said)
             }

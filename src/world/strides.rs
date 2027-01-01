@@ -35,9 +35,11 @@ static PACES: LazyLock<Vec<Pace>> = LazyLock::new(|| {
 /// foot is furthest ahead a moment before it lands.
 const LANDS: [f32; 4] = [0.02, 0.03, 0.08, 0.08];
 const LEAVES: [f32; 4] = [0.63, 0.62, 0.37, 0.35];
-/// From one step to the next in metres, and the part of a round a foot bears, by speed. The last is a sprint: nobody was
-/// recorded at one, so that is AN ESTIMATE; before it all is measured.
-const STEPS: [(f32, f32, f32); 6] = [(0.35, 0.42, 0.68), (1.22, 0.71, 0.61), (1.59, 0.83, 0.58), (3.65, 1.34, 0.31), (4.73, 1.57, 0.28), (8.4, 2.02, 0.21)];
+/// From one step to the next in metres, and the part of a round a foot bears, by speed. Up to 4.73 all is measured
+/// on the recordings; nobody was recorded at a sprint, so 8.4 is AN ESTIMATE. Speed and step at 10.6 are the mean of 19 sprinters in
+/// practice (Murphy et al. 2021, J Clin Transl Res, PMC8580521: 10.59 m/s, 2.25 m, 0.090 s on the ground). 13 is faster than anybody runs:
+/// AN ESTIMATE. The parts at both are chosen so that the body goes no further over a foot, 0.85 m, than at 8.4, and no leg gets too long.
+const STEPS: [(f32, f32, f32); 8] = [(0.35, 0.42, 0.68), (1.22, 0.71, 0.61), (1.59, 0.83, 0.58), (3.65, 1.34, 0.31), (4.73, 1.57, 0.28), (8.4, 2.02, 0.21), (10.6, 2.25, 0.19), (13.0, 2.55, 0.168)];
 /// How far behind the hips the middle of the way lies that a bearing foot goes under them, by pace, in metres.
 const BEHIND: [f32; 4] = [0.05, 0.08, 0.10, 0.11];
 /// Between these speeds a walk becomes a run: people change over at about 2 metres a second.
