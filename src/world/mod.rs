@@ -115,6 +115,7 @@ pub mod robots;
 mod hooks;
 mod smithy;
 mod seats;
+pub mod shade_reach;
 mod shadow_view;
 pub mod ship;
 mod spent_lights;
@@ -262,6 +263,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins((crabs::CrabsPlugin, beasts::BeastsPlugin, jellies::JelliesPlugin, dolphins::DolphinsPlugin, mermaid::MermaidPlugin, werewolf::WerewolfPlugin, anemones::AnemonesPlugin, body::BodyPlugin, islanders::IslandersPlugin)).add_plugins(bones::BonesPlugin);
         app.add_plugins(seats::SeatsPlugin);
         app.add_plugins(shadow_view::ShadowViewPlugin);
+        app.add_plugins(shade_reach::ShadeReachPlugin);
         app.add_plugins(spent_lights::SpentLightsPlugin);
         app.add_plugins(ship::ShipPlugin);
         app.add_plugins(ship_lights::ShipLightsPlugin);

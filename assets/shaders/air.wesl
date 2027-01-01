@@ -40,6 +40,14 @@ struct Air {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
 
+// Trial 15 only: whose turn it is, from the clock alone. `way_at` in src/trial.rs says the same.
+fn trial_way() -> u32 {
+    let s = u32(floor(globals.time / 2.0));
+    var times = array<u32, 6>(1u, 2u, 4u, 5u, 7u, 8u);
+    let round = s / 9u;
+    return ((s % 9u) * times[round % 6u] + round) % 9u;
+}
+
 fn hash2(p: vec2<f32>) -> f32 {
     var q = fract(vec3<f32>(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
@@ -376,6 +384,7 @@ fn reaching(p: vec3<f32>) -> u32 {
 // How much every lamp lights the mist along a line of sight: the exact answer
 // for a point light in even fog, so halos stop at whatever stands in front.
 fn lamp_glow(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
+    if trial_way() == 5u { return vec3<f32>(0.0); }
     var c = vec3<f32>(0.0);
     // A wall stands between a lamp in another room and the air here.
     let here = f32(room_of(eye));
@@ -424,6 +433,7 @@ fn screened(lamp: vec3<f32>, p: vec3<f32>) -> f32 {
 // Lamplight falling out of windows on to a surface, with the shadow of the
 // glazing bars, and of whatever `window_screens` in area.json lists.
 fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    if trial_way() == 6u { return vec3<f32>(0.0); }
     var sum = 0.0;
     var left = reaching(p) >> 24u;
     while left != 0u {
@@ -460,6 +470,7 @@ fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 // The same light caught in the mist: the exact part of the view inside each
 // shaft, which is a pyramid with its point at the lamp.
 fn window_shafts(eye: vec3<f32>, dir: vec3<f32>, reach: f32) -> vec3<f32> {
+    if trial_way() == 7u { return vec3<f32>(0.0); }
     var sum = 0.0;
     for (var i = 0; i < 6; i++) {
         let face = air.window_faces[i];

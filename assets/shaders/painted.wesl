@@ -18,7 +18,7 @@ import bevy_pbr::render::shadows::{fetch_directional_shadow, fetch_point_shadow,
 import bevy_pbr::render::pbr_lighting::F_AB;
 @if(HAIR) import super::hair::{Strand, goes, hair_by, hairs_own, one_hair, runs};
 import super::skin::{DARK, Flesh, hollow, skin_by, skin_by_lamp, skin_by_sun, skin_here};
-import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, gem_light, gem_mirror, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
+import super::air::{trial_way, air, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, gem_light, gem_mirror, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
 
@@ -114,6 +114,7 @@ fn placed(drawn: vec3<f32>) -> vec3<f32> { return drawn; }
 
 // How much of a lamp gets to something `far` away along `way`, 0 to 1.
 fn reaches(lamp: i32, way: vec3<f32>, far: f32, facing: f32) -> f32 {
+    if trial_way() == 8u { return 1.0; }
     let w = way / (abs(way.x) + abs(way.y) + abs(way.z));
     var q = w.xz;
     if w.y > 0.0 {
@@ -196,6 +197,7 @@ fn on_people(c: vec3<f32>) -> vec3<f32> {
 // Every lamp that stays put, with the shadows of whatever stays put round it.
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
 fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: vec3<f32>, rough: f32) -> vec3<f32> {
+    if trial_way() == 3u { return vec3<f32>(0.0); }
     var sum = vec3<f32>(0.0);
     // None that is out, as by day, and none that cannot reach this place.
     var left = reaching(p) & 0xFFFFFFu;
@@ -569,7 +571,7 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
     @if(LAMPS) {
         let near = clustered_forward::unpack_clusterable_object_index_ranges(clustered_forward::view_fragment_cluster_index(it.frag_coord.xy, view_z, it.is_orthographic));
         // The camp fire near by, the lantern in the hand, the lamps of the ship: they alone are the engine's, for their shadows move.
-        for (var i = near.first_point_light_index_offset; i < near.first_rect_light_index_offset; i++) {
+        for (var i = near.first_point_light_index_offset; i < near.first_rect_light_index_offset && trial_way() != 4u; i++) {
             let id = clustered_forward::get_clusterable_object_id(i);
             let lamp = &clustered_lights.data[id];
             let to = (*lamp).position_radius.xyz - it.world_position.xyz;
