@@ -253,14 +253,15 @@ impl Draw {
         self.round.filter(|_| self.doing != Doing::Held).map_or(0.0, |(_, k)| 1.0 - soft(k))
     }
 
-    /// As `step`, round the body. `way`: where home and the two places on the way are now, as the eye sees them; `inside` as in `holds.rs`.
-    pub fn step_round(&mut self, it: &Held, way: &Way, inside: holds::Inside, dt: f32) {
+    /// As `step`, round the body. `way`: where home and the two places on the way are now, as the eye sees them; `near` as in `holds.rs`;
+    /// `lift`: how far `apart.rs` moves it once it is in the hand, for the way leads there.
+    pub fn step_round(&mut self, it: &Held, way: &Way, near: holds::Near, lift: Vec3, dt: f32) {
         let Some((from, k)) = self.round else { return };
         let rest = self.rest;
         let there = |k: f32, start: Off| {
-            let held = start.on(rest);
+            let held = start.on(Pose { at: rest.at + lift, ..rest });
             let p = holds::along(way, held, soft(k));
-            Off::between(rest, Pose { at: p.at + it.aside(way, held, soft(k), inside), ..p })
+            Off::between(rest, Pose { at: p.at + it.aside(way, held, soft(k), near), ..p })
         };
         // On the body it does not sway with the eye.
         self.calm = 1.0 - soft(k);
@@ -271,10 +272,10 @@ impl Draw {
                 if self.t < 0.0 {
                     // The hand goes ahead, and the thing waits where it hangs.
                     self.now = there(0.0, Off::NONE);
-                    let near = soft(1.0 + self.t / self.reach());
-                    let hand = from.lerp(self.now.on(rest).at, near);
+                    let far = soft(1.0 + self.t / self.reach());
+                    let hand = from.lerp(self.now.on(rest).at, far);
                     // From the back to the hip it goes round the body too, and where it takes hold it is where the thing is.
-                    self.hand = Some(hand + holds::beside(hand, inside) * (1.0 - soft((near - 0.8) / 0.2)));
+                    self.hand = Some(hand + holds::beside(hand, near) * (1.0 - soft((far - 0.8) / 0.2)));
                     self.calm = 1.0;
                     return;
                 }

@@ -50,9 +50,15 @@ impl Apart {
         Self { squat: 0.0, slide: if sliding { 1.0 } else { 0.0 } }
     }
 
-    /// How much of it a thing on its way round the body leaves out: that knows the legs already.
+    /// How far what is held there, as the eye sees it, is moved: as the eye sees it too.
+    pub fn lifts(&self, name: &str, held: Vec3, look: Quat) -> Vec3 {
+        let (yaw, pitch, _) = look.to_euler(EulerRot::YXZ);
+        look.inverse() * self.moves(name, look * held, (yaw, pitch), 0.0)
+    }
+
+    /// How much of it a thing on its way round the body leaves out: that knows the legs, and leads to where it is held.
     pub fn leaves(home: f32) -> f32 {
-        smooth(0.0, 0.15, home)
+        if home > 0.0 { 1.0 } else { 0.0 }
     }
 
     /// How far a thing held there (from the eye, in the world's directions) is moved. `free`: 1 in a blow or with the sights before

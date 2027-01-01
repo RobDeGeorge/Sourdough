@@ -120,6 +120,12 @@ impl Trunk {
         Self { chest: bone(chest, CHEST), hips: bone(hips, HIPS), ..Self::of(body, rest, eyes) }
     }
 
+    /// Where it will be in the next picture, if it was here before and is `now`: see `guess`.
+    pub fn guess(&self, now: &Self) -> Self {
+        let go = |was: (Vec3, Quat), now: (Vec3, Quat)| (now.0 * 2.0 - was.0, (now.1 * was.1.inverse() * now.1).normalize());
+        Self { chest: go(self.chest, now.chest), hips: go(self.hips, now.hips), thigh: go(self.thigh, now.thigh) }
+    }
+
     fn put(&self, on: On, p: Pose) -> Pose {
         let (at, turn) = match on {
             On::Chest => self.chest,
@@ -163,17 +169,17 @@ impl Held {
     }
 
     /// How far what hangs there is pushed aside by the body as it is just now: a pouch at the hip by the thigh that comes up.
-    pub fn pushed(&self, home: Pose, inside: Inside) -> Vec3 {
-        clear(Vec3::ZERO, inside, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())
+    pub fn pushed(&self, home: Pose, near: Near) -> Vec3 {
+        clear(Vec3::ZERO, near, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())
     }
 
     /// How far it has to go aside so far along its way, with the fore-arm behind it, to pass the body as it is just now: in a slide the
     /// thighs are where somebody upright has nothing. It sees a little ahead and behind, so it goes aside before it has to, and softly.
-    pub fn aside(&self, way: &Way, held: Pose, k: f32, inside: Inside) -> Vec3 {
+    pub fn aside(&self, way: &Way, held: Pose, k: f32, near: Near) -> Vec3 {
         const SEES: f32 = 0.20;
         let passes = |k: f32, by: Vec3| {
             let at = along(way, held, k);
-            clear(by, inside, &|by| self.balls(Pose { at: at.at + by, ..at }).chain(arm(at.at + by)).collect())
+            clear(by, near, &|by| self.balls(Pose { at: at.at + by, ..at }).chain(arm(at.at + by, near.shoulder)).collect())
         };
         let ahead = (-4..=4)
             .map(|j| j as f32 / 5.0)
@@ -181,7 +187,10 @@ impl Held {
             .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
             .unwrap_or_default();
         // At home it is where it hangs, and in the hand `apart.rs` sees to it.
-        self.pushed(way[0], inside).lerp(passes(k, ahead), smooth(0.0, 0.10, k)) * smooth(1.0, 0.85, k)
+        let by = self.pushed(way[0], near).lerp(passes(k, ahead), smooth(0.0, 0.10, k));
+        // Half way between two places that are clear there may be something.
+        let at = along(way, held, k);
+        clear(by, near, &|by| self.balls(Pose { at: at.at + by, ..at }).collect()) * smooth(1.0, 0.92, k)
     }
 
     /// The balls that fill it, with its grip there.
@@ -198,15 +207,29 @@ pub fn along(way: &Way, held: Pose, k: f32) -> Pose {
     ab.towards(bc, k).towards(bc.towards(cd, k), k)
 }
 
-/// How deep a ball lies in the body, and the way out, as the eye sees it.
-pub type Inside<'a> = &'a dyn Fn(Vec3, f32) -> Option<(f32, Vec3)>;
+/// The body as somebody sees it who wears it: how deep a ball lies in it, and the way out; and where the right shoulder is.
+#[derive(Clone, Copy)]
+pub struct Near<'a> {
+    pub inside: &'a dyn Fn(Vec3, f32) -> Option<(f32, Vec3)>,
+    pub shoulder: Vec3,
+}
+
+/// Where the body will be in the next picture, if it goes on like this: in a run a thigh moves by centimetres from one to the next, and
+/// what is carried gets its place before the body does.
+pub fn guess(was: &Body, now: &Body) -> Body {
+    Body {
+        at: std::array::from_fn(|b| now.at[b] * 2.0 - was.at[b]),
+        turn: std::array::from_fn(|b| (now.turn[b] * was.turn[b].inverse() * now.turn[b]).normalize()),
+        ..*now
+    }
+}
 
 /// How far all these balls have to go for none to be in the body, if they have gone so far already. All that are inside push together, or
 /// it would go to and fro between chest and thigh for ever; and the longer it takes, the more it goes out to the right.
-fn clear(mut by: Vec3, inside: Inside, balls: &dyn Fn(Vec3) -> Vec<(Vec3, f32)>) -> Vec3 {
+fn clear(mut by: Vec3, near: Near, balls: &dyn Fn(Vec3) -> Vec<(Vec3, f32)>) -> Vec3 {
     for i in 0..24 {
         let (mut most, mut sum) = ((0.0, Vec3::X), Vec3::ZERO);
-        for (deep, out) in balls(by).into_iter().filter_map(|(at, round)| inside(at, round)) {
+        for (deep, out) in balls(by).into_iter().filter_map(|(at, round)| (near.inside)(at, round)) {
             sum += out * deep;
             if deep > most.0 {
                 most = (deep, out);
@@ -222,27 +245,29 @@ fn clear(mut by: Vec3, inside: Inside, balls: &dyn Fn(Vec3) -> Vec<(Vec3, f32)>)
 }
 
 /// Hand and fore-arm of a right arm whose hand is there.
-fn arm(hand: Vec3) -> [(Vec3, f32); 3] {
-    let bent = elbow(hand);
+fn arm(hand: Vec3, shoulder: Vec3) -> [(Vec3, f32); 3] {
+    let bent = elbow(hand, shoulder);
     [(hand, 0.035), (hand.lerp(bent, 0.35), 0.035), (hand.lerp(bent, 0.7), 0.04)]
 }
 
 /// How far the empty hand there has to go aside to be beside the body and not in it.
-pub fn beside(hand: Vec3, inside: Inside) -> Vec3 {
-    clear(Vec3::ZERO, inside, &|by| arm(hand + by).to_vec())
+pub fn beside(hand: Vec3, near: Near) -> Vec3 {
+    clear(Vec3::ZERO, near, &|by| arm(hand + by, near.shoulder).to_vec())
 }
+
+/// Where the right shoulder is of somebody upright.
+pub const SHOULDER: Vec3 = Vec3::new(0.17, -0.24, 0.09);
 
 /// Where the elbow is of a right arm whose hand is there, all as the eye sees it, for the hand to be turned towards it: out to the side
 /// and a little down. Arms are as long as most people's.
-pub fn elbow(hand: Vec3) -> Vec3 {
-    const SHOULDER: Vec3 = Vec3::new(0.17, -0.24, 0.09);
+pub fn elbow(hand: Vec3, shoulder: Vec3) -> Vec3 {
     const LONG: [f32; 2] = [0.27, 0.25];
-    let to = hand - SHOULDER;
+    let to = hand - shoulder;
     let far = to.length().clamp(0.05, LONG[0] + LONG[1] - 0.001);
     let way = to.normalize_or(Vec3::NEG_Y);
     let up = (far * far + LONG[0] * LONG[0] - LONG[1] * LONG[1]) / (2.0 * far);
     let out = Vec3::new(0.8, -0.25, 0.15).reject_from_normalized(way).normalize_or(Vec3::X);
-    SHOULDER + way * up + out * (LONG[0] * LONG[0] - up * up).max(0.0).sqrt()
+    shoulder + way * up + out * (LONG[0] * LONG[0] - up * up).max(0.0).sqrt()
 }
 
 #[cfg(test)]

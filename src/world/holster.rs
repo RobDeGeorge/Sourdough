@@ -5,8 +5,8 @@ use bevy::prelude::*;
 
 use super::body::{Figure, Stands};
 use super::clearance::Bulk;
-use super::gait::Pose as Body;
-use super::holds::{self, Held, Trunk, Way};
+use super::gait::{ARMS, HIPS, Pose as Body};
+use super::holds::{self, Held, Near, Trunk, Way};
 use super::in_hand::{Carried, Place, free};
 use super::swing::Pose as At;
 use crate::player::{MoveMode, Player, PlayerCamera};
@@ -16,12 +16,14 @@ use crate::switches::Switches;
 pub struct OnBody {
     /// Chest and hips as they are drawn, in the world.
     drawn: Option<Trunk>,
-    /// The same from the eye, which looks level: so nothing lags behind whoever runs.
+    /// The same from the eye, which looks level, as it will be in the next picture: so nothing lags behind whoever runs.
     near: Option<Trunk>,
     /// How much further out each thing lies on the clothes of whoever one is now.
     fits: Vec<(&'static str, f32)>,
     /// The whole body, as `near`, and how thick it is.
     body: Option<Body>,
+    /// Both as they are in this one.
+    now: Option<(Trunk, Body)>,
     bulk: Bulk,
     /// The eye it is counted from, looking level.
     eye: Transform,
@@ -38,11 +40,21 @@ fn level(look: Quat) -> Quat {
 }
 
 impl OnBody {
+    /// Where the right shoulder is, as an eye sees it that looks like this.
+    pub fn shoulder(&self, look: Quat) -> Vec3 {
+        let turned = level(look).inverse() * look;
+        self.body.as_ref().map_or(holds::SHOULDER, |b| turned.inverse() * b.at[ARMS[1][1]])
+    }
+
     pub fn tell(&mut self, trunk: Trunk, body: &Body, eye: &Transform) {
         self.eye = Transform { rotation: level(eye.rotation), ..*eye };
         let back = self.eye.rotation.inverse();
-        self.body = Some(Body { at: body.at.map(|at| back * (at - eye.translation)), turn: body.turn.map(|turn| back * turn), ..*body });
-        (self.drawn, self.near) = (Some(trunk), Some(trunk.seen(eye.translation, level(eye.rotation))));
+        let now = Body { at: body.at.map(|at| back * (at - eye.translation)), turn: body.turn.map(|turn| back * turn), ..*body };
+        let seen = trunk.seen(eye.translation, self.eye.rotation);
+        // After a leap to somewhere else nothing goes on as it was.
+        let goes_on = self.now.as_ref().filter(|(_, was)| was.at[HIPS].distance(now.at[HIPS]) < 0.15);
+        (self.near, self.body) = goes_on.map_or((Some(seen), Some(now.clone())), |(trunk, was)| (Some(trunk.guess(&seen)), Some(holds::guess(was, &now))));
+        (self.drawn, self.now) = (Some(trunk), Some((seen, now)));
     }
 
     fn fit(&self, name: &str) -> f32 {
@@ -66,7 +78,8 @@ impl OnBody {
         let home = it.way(trunk, self.fit(name))[0];
         let back = self.eye.rotation.inverse();
         let seen = At { at: back * (home.at - self.eye.translation), turn: back * home.turn };
-        let by = it.pushed(seen, &|at, round| self.bulk.inside(self.body.as_ref()?, at, round));
+        let inside = |at: Vec3, round: f32| self.bulk.inside(&self.now.as_ref()?.1, at, round);
+        let by = it.pushed(seen, Near { inside: &inside, shoulder: holds::SHOULDER });
         Transform { translation: home.at + self.eye.rotation * by, rotation: home.turn, scale: Vec3::ONE }
     }
 

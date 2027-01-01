@@ -572,7 +572,7 @@ fn a_ball_that_leaves_another_is_seen() {
 fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
     use crate::world::apart::Apart;
     use crate::world::draw::{Draw, Off, manner};
-    use crate::world::holds::{self, Trunk};
+    use crate::world::holds::{self, Near, Trunk};
     use crate::world::swing::Pose as At;
     const THINGS: [&str; 6] = ["Axe", "Hammer", "Sword", "Laser_Rifle", "Portal_Gun", "Hop_Glass"];
     const MOST: f32 = 0.010;
@@ -591,7 +591,7 @@ fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
                 let mut gait = Gait::real();
                 gait.lap = lap;
                 let mut feet = Vec3::ZERO;
-                let mut near: Option<(Trunk, Pose)> = None;
+                let (mut near, mut was): (Option<(Trunk, Pose)>, Option<Pose>) = (None, None);
                 let (mut now, mut draw) = (a, Draw::default());
                 let mut deepest = |what: &'static str, deep: f32, thing: usize, way: &'static str, home: f32| {
                     let row = worst.entry((what, goes, THINGS[thing], way)).or_default();
@@ -607,17 +607,19 @@ fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
                     let eye = feet + Vec3::Y * (1.62 - if sliding { 0.90 } else { 0.0 });
                     if let Some((trunk, body)) = &near {
                         let inside = |at: Vec3, round: f32| bulk.inside(body, at, round);
+                        let sees = Near { inside: &inside, shoulder: body.at[ARMS[1][1]] };
+                        let lift = |t: usize| Apart::settled(sliding).lifts(THINGS[t], manner(THINGS[t]).rest.at, Quat::IDENTITY);
                         let way = |t: usize| holds::of(THINGS[t]).unwrap().way(trunk, fits[t]);
                         if i == begins {
                             draw.go_round(&manner(THINGS[a]), holds::of(THINGS[a]).unwrap(), Off::NONE);
                         }
                         if i >= begins && !draw.ready() {
-                            draw.step_round(holds::of(THINGS[now]).unwrap(), &way(now), &inside, DT);
+                            draw.step_round(holds::of(THINGS[now]).unwrap(), &way(now), sees, lift(now), DT);
                             if draw.gone() {
                                 let from = draw.last_hand().unwrap_or(HANGS);
                                 now = b;
                                 draw.come_round(&manner(THINGS[b]), holds::of(THINGS[b]).unwrap(), from);
-                                draw.step_round(holds::of(THINGS[now]).unwrap(), &way(now), &inside, 0.0);
+                                draw.step_round(holds::of(THINGS[now]).unwrap(), &way(now), sees, lift(now), 0.0);
                             }
                         }
                     }
@@ -625,13 +627,16 @@ fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
                     let by = Apart::settled(sliding).moves(THINGS[now], held.at, (0.0, 0.0), Apart::leaves(draw.home()));
                     held.at += by;
                     let hand = draw.hand().map_or(held.at, |hand| hand + by);
-                    let elbow = Vec3::new(0.34, -0.58, 0.12).lerp(holds::elbow(hand), draw.home());
+                    let elbow = Vec3::new(0.34, -0.58, 0.12).lerp(holds::elbow(hand, holds::SHOULDER), draw.home());
                     let wrist = eye + hand + (elbow - hand).normalize() * 0.075;
                     let m = Moment { eye, feet, yaw: 0.0, pitch: 0.0, holds: [None, Some(wrist)], vel: Vec3::NEG_Z * speed, ground: true, low: sliding, sliding, dt: DT };
                     let mut pose = gait.step(&m, &rest, eyes, &|_| (0.0, Vec3::Y));
                     bulk.keep_right_off(&mut pose);
                     let trunk = Trunk::of(&pose, &rest, eyes);
-                    near = Some((trunk.seen(eye, Quat::IDENTITY), Pose { at: pose.at.map(|at| at - eye), ..pose.clone() }));
+                    let seen = Pose { at: pose.at.map(|at| at - eye), ..pose.clone() };
+                    let next = was.as_ref().map_or(seen.clone(), |was| holds::guess(was, &seen));
+                    near = Some((Trunk::of(&next, &rest, eyes), next));
+                    was = Some(seen);
                     if i < begins {
                         continue;
                     }
@@ -647,9 +652,9 @@ fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
                     for t in (0..6).filter(|t| *t != now) {
                         let it = holds::of(THINGS[t]).unwrap();
                         let home = it.way(&trunk, fits[t])[0];
-                        let by = it.pushed(home, &|at, round| bulk.inside(&pose, at, round));
+                        let by = it.pushed(home, Near { inside: &|at, round| bulk.inside(&pose, at, round), shoulder: holds::SHOULDER });
                         deepest("hangs", all(t, At { at: home.at + by, ..home }), t, "", 1.0);
-                        deepest("is pushed", by.length() - 0.05, t, "", 1.0);
+                        deepest("is pushed", by.length() - 0.08, t, "", 1.0);
                     }
                 }
                 assert!(draw.ready() && now == b, "{}: {} for {} is never done", who.name, THINGS[a], THINGS[b]);

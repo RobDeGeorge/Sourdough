@@ -251,7 +251,7 @@ fn show(
         let Some(arm) = glove.arm else { continue };
         // Behind the back or at the hip the elbow is elsewhere than before the eye.
         let hand = thing.draw.hand().unwrap_or(tool.translation);
-        let elbow = ELBOW.lerp(super::holds::elbow(hand), thing.draw.home());
+        let elbow = ELBOW.lerp(super::holds::elbow(hand, super::holds::SHOULDER), thing.draw.home());
         if let Some(to) = wants(&Transform { translation: hand, ..tool }, arm, elbow) {
             // At once when it is taken up, else quickly: a hand does not jump.
             let k = if was == Visibility::Hidden { 1.0 } else { 1.0 - (-35.0 * time.delta_secs()).exp() };

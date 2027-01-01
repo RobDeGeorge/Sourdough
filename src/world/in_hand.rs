@@ -12,6 +12,8 @@ use bevy::prelude::*;
 use super::boat::Boat;
 use super::draw::{Draw, Off, manner};
 use super::hearing::heard;
+use super::apart::Apart;
+use super::holds::Near;
 use super::holster::OnBody;
 use super::loose::{Hands, Loose};
 use super::origin::Origin;
@@ -484,7 +486,7 @@ impl Wanted {
 /// First what is in the hand goes, then what is wanted comes (the owner's note 94). Without the switch both are done at once.
 fn change(
     time: Res<Time>,
-    (switches, feel, on): (Res<Switches>, Option<Res<Feel>>, Res<OnBody>),
+    (switches, feel, on, apart): (Res<Switches>, Option<Res<Feel>>, Res<OnBody>, Res<Apart>),
     mode: Single<&MoveMode, With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
     mut tools: Query<(&mut Carried, &mut Transform), Without<PlayerCamera>>,
@@ -509,6 +511,9 @@ fn change(
     // Round the body, where there is one and the thing has a place on it.
     let round = |name: &str| on.way(name, camera.rotation);
     let goes_round = slowly && switches.on("things_on_body");
+    let inside = |at: Vec3, round: f32| on.inside(at, round, camera.rotation);
+    let near = Near { inside: &inside, shoulder: on.shoulder(camera.rotation) };
+    let lift = |name: &str, held: Vec3| if switches.on("hands_clear") { apart.lifts(name, held, camera.rotation) } else { Vec3::ZERO };
     // The empty hand hangs at one's side, or is where it has just let go of something.
     let mut from = HANGS;
     let mut heard = |name: &str, up: bool| {
@@ -542,7 +547,7 @@ fn change(
         }
         let its = peg(tool);
         match round(tool.name).filter(|_| tool.draw.goes_round()) {
-            Some((it, way)) => tool.draw.step_round(it, &way, &|at, round| on.inside(at, round, camera.rotation), dt),
+            Some((it, way)) => tool.draw.step_round(it, &way, near, lift(tool.name, m.rest.at), dt),
             None => tool.draw.step(&m, its, dt),
         }
         if !tool.draw.gone() {
@@ -578,7 +583,7 @@ fn change(
     }
     let its = peg(tool);
     match round(tool.name).filter(|_| tool.draw.goes_round()) {
-        Some((it, way)) => tool.draw.step_round(it, &way, &|at, round| on.inside(at, round, camera.rotation), dt),
+        Some((it, way)) => tool.draw.step_round(it, &way, near, lift(tool.name, m.rest.at), dt),
         None => tool.draw.step(&m, its, dt),
     }
 }
@@ -881,6 +886,7 @@ mod tests {
             .init_resource::<Wanted>()
             .init_resource::<Time>()
             .init_resource::<OnBody>()
+            .init_resource::<Apart>()
             .insert_resource(Switches::with(&["draw_things"]))
             .add_message::<ToGame>()
             .add_message::<ToUi>()
