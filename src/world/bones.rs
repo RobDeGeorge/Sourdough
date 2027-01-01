@@ -96,6 +96,7 @@ impl Hold {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Lash {
     at: Vec3,
     bones: [u16; 4],
@@ -462,13 +463,19 @@ impl Bare {
                 index.iter_mut().enumerate().for_each(|(n, i)| *i = [grows.get(n).copied().unwrap_or(on), 0, 0, 0]);
             }
             // Whoever's lashes were set by hand has them just before the lid, and they go with all that moves its edge.
-            if piece.fine && which == 2 && piece.mesh.count_vertices() == self.frame.lashes.len() {
-                let lashes = &self.frame.lashes;
+            if piece.fine && which == 2 && !self.frame.lashes.is_empty() && piece.mesh.count_vertices() >= self.frame.lashes.len() {
+                let upper = self.frame.lashes.len();
+                let mut lashes = self.frame.lashes.clone();
+                // The lower ones stand where the head has them, on the lower lid.
+                if let Some(points) = piece.mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) {
+                    let on = |n: usize| grows.get(n).copied().unwrap_or(self.frame.same[HEAD] as u16);
+                    lashes.extend(points.iter().enumerate().skip(upper).map(|(n, p)| Lash { at: Vec3::from(*p), bones: [on(n), 0, 0, 0], much: [1.0, 0.0, 0.0, 0.0] }));
+                }
                 piece.mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, lashes.iter().map(|l| l.at).collect::<Vec<_>>());
                 piece.mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(lashes.iter().map(|l| l.bones).collect()));
                 piece.mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, lashes.iter().map(|l| l.much).collect::<Vec<_>>());
                 if self.frame.ball.is_some() {
-                    piece.mesh = single(lashes, piece.mesh.asset_usage);
+                    piece.mesh = single(&lashes, upper, piece.mesh.asset_usage);
                 }
             }
             which += usize::from(piece.fine);
@@ -479,9 +486,9 @@ impl Bare {
 }
 
 /// Lashes one by one, thin and running out to nothing. The head has them as one closed strip: over a shut eye that was a black bar,
-/// and from the side a black patch in the corner of an open one.
-fn single(rows: &[Lash], usage: bevy::asset::RenderAssetUsages) -> Mesh {
-    let (mesh, from) = apart(&rows.iter().map(|l| l.at).collect::<Vec<_>>(), 1.0, usage);
+/// and from the side a black patch in the corner of an open one. `upper`: how many of the rows' points are of the upper lid.
+fn single(rows: &[Lash], upper: usize, usage: bevy::asset::RenderAssetUsages) -> Mesh {
+    let (mesh, from) = apart(&rows.iter().map(|l| l.at).collect::<Vec<_>>(), upper, 1.0, usage);
     let much = |(n, t): &(usize, f32)| std::array::from_fn::<f32, 4, _>(|i| rows[*n].much[i] + (rows[n + ROW].much[i] - rows[*n].much[i]) * t);
     mesh.with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(from.iter().map(|(n, _)| rows[*n].bones).collect()))
         .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, from.iter().map(much).collect::<Vec<_>>())
@@ -489,36 +496,64 @@ fn single(rows: &[Lash], usage: bevy::asset::RenderAssetUsages) -> Mesh {
 
 /// The points of the strip from the root to the end of a lash.
 const ROW: usize = 3;
+/// How many points the strip of the upper lashes of both eyes has in every head. Whatever follows is that of the lower ones (lidskin.py).
+pub const UPPER: usize = 240;
+/// Points of one lash: two at each of its steps and one at its end.
+const LASH: usize = 9;
 
-/// The strip of both eyes, cut into lashes, and what each of their points was made of: a point of the strip, and how far on to the same in the next row.
-/// `thick`: times as wide as they are.
-pub fn apart(strip: &[Vec3], thick: f32, usage: bevy::asset::RenderAssetUsages) -> (Mesh, Vec<(usize, f32)>) {
-    const EACH: usize = 2;
-    let eye = strip.len() / 2;
+/// The strips of both eyes as single lashes, and what each of their points was made of: the point of the strip it stands on, and how far on to
+/// the next row. The strip only says where they stand and which way is out; a lash itself goes out, bends up (on the lower lid down) and leans
+/// to its neighbour, as in life: 8 to 10 mm above, half of that below, longest past the middle. `thick`: times as wide as they are.
+pub fn apart(strip: &[Vec3], upper: usize, thick: f32, usage: bevy::asset::RenderAssetUsages) -> (Mesh, Vec<(usize, f32)>) {
     let (mut at, mut made, mut corners) = (vec![], vec![], vec![]);
-    for side in 0..2 {
-        for i in 0..(eye / ROW).saturating_sub(1) * EACH {
-            let any = |k: f32| ((i + side * 97) as f32 * k).sin() * 0.5;
-            let t = (i % EACH) as f32 / EACH as f32 + 0.25 + any(12.9898) * 0.3;
-            let from = side * eye + i / EACH * ROW;
-            let place = |k: usize| strip[from + k].lerp(strip[from + ROW + k], t);
-            let along = (strip[from + ROW] - strip[from]).normalize_or(Vec3::X);
-            let (root, long) = (place(0), 0.85 + any(78.233) * 0.3);
-            let first = at.len() as u16;
-            for (k, half) in [(0, -0.00011), (0, 0.00011), (1, -0.00007), (1, 0.00007), (2, 0.0)] {
-                // Their ends lean a little this way and that.
-                let lean = along * any(37.719) * 0.0006 * k as f32;
-                at.push((root + (place(k) - root) * long + lean + along * half * thick).to_array());
-                made.push((from + k, t));
+    for (begins, ends, low, each) in [(0, upper, false, 3), (upper, strip.len(), true, 2)] {
+        let eye = (ends - begins) / 2;
+        for side in 0..2 {
+            let begins = begins + side * eye;
+            let rows = eye / ROW;
+            if rows < 2 {
+                continue;
             }
-            corners.extend([0, 1, 2, 2, 1, 3, 2, 3, 4].map(|c| first + c));
+            // Toward the ear, and whether the rows go there.
+            let out = strip[begins].x.signum();
+            let goes_out = strip[begins + (rows - 1) * ROW].x.abs() > strip[begins].x.abs();
+            for i in 0..(rows - 1) * each {
+                let any = |k: f32| ((i + side * 97 + usize::from(low) * 31) as f32 * k).sin();
+                let t = ((i % each) as f32 + 0.5 + any(12.9898) * 0.35) / each as f32;
+                let from = begins + i / each * ROW;
+                let place = |k: usize| strip[from + k].lerp(strip[from + ROW + k], t);
+                let along = (strip[from + ROW] - strip[from]).normalize_or(Vec3::X);
+                let share = (i as f32 + 0.5) / ((rows - 1) * each) as f32;
+                let share = if goes_out { share } else { 1.0 - share };
+                let (root, ahead) = (place(0), ((place(2) - place(0)) * Vec3::new(1.0, 0.0, 1.0)).normalize_or(Vec3::NEG_Z));
+                // Shortest by the nose, longest at two thirds.
+                let long = (if low { 0.0042 } else { 0.0088 }) * (0.55 + 0.45 * (1.0 - ((share - 0.68) / 0.68).powi(2)).max(0.0)) * (0.88 + 0.16 * any(78.233));
+                let (first_up, last_up) = if low { (-0.20, -0.80) } else { (-0.30, 0.95 + 0.12 * any(4.7)) };
+                // They lean away from the nose more and more, and a few together to one another.
+                let fan = Vec3::X * out * (share - 0.30) * 0.75 + along * (((i / 4) as f32 * 2.4).sin() * 0.10 + any(37.719) * 0.12);
+                let first = at.len() as u16;
+                let mut now = root;
+                for step in 0..=4 {
+                    let u = step as f32 / 4.0;
+                    if step < 4 {
+                        let half = along * 0.00010 * thick * (1.0 - u * 0.75);
+                        at.extend([(now - half).to_array(), (now + half).to_array()]);
+                        let up: f32 = first_up + (last_up - first_up) * (u + 0.125);
+                        now += (ahead * up.cos() + Vec3::Y * up.sin() + fan * (0.4 + u)).normalize_or(ahead) * long / 4.0;
+                    } else {
+                        at.push(now.to_array());
+                    }
+                }
+                made.extend([(from, t); LASH]);
+                corners.extend([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6, 6, 5, 7, 6, 7, 8].map(|c| first + c));
+            }
         }
     }
     let n = at.len();
     let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, usage)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.5, -0.866]; n])
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.050, 0.030, 0.021, 1.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.040, 0.025, 0.018, 1.0]; n])
         .with_inserted_indices(bevy::mesh::Indices::U16(corners));
     (mesh, made)
 }
@@ -751,12 +786,18 @@ pub mod tests {
             .iter()
             .flat_map(|x| (0..10).flat_map(move |row| (0..3).map(move |k| Vec3::new(x + row as f32 * 0.002, 1.6, -0.07 - k as f32 * 0.002))))
             .collect();
-        let (mesh, made) = super::apart(&strip, 1.0, bevy::asset::RenderAssetUsages::default());
+        let (mesh, made) = super::apart(&strip, 60, 1.0, bevy::asset::RenderAssetUsages::default());
         let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).unwrap();
-        assert_eq!((points.len(), made.len()), (2 * 9 * 2 * 5, 2 * 9 * 2 * 5));
-        for (lash, from) in points.chunks_exact(5).zip(made.chunks_exact(5)) {
+        assert_eq!((points.len(), made.len()), (2 * 9 * 3 * 9, 2 * 9 * 3 * 9));
+        for (lash, from) in points.chunks_exact(9).zip(made.chunks_exact(9)) {
+            let (root, end) = (Vec3::from(lash[0]), Vec3::from(lash[8]));
+            assert!((0.004..0.011).contains(&root.distance(end)) && end.y > root.y && end.z < root.z, "upper ones go out and up: {root} {end}");
             assert!(Vec3::from(lash[0]).distance(Vec3::from(lash[1])) < 0.0003);
             assert!(lash.iter().zip(from).all(|(p, (n, _))| (p[0] > 0.0) == (*n >= 30) && n + 3 < 60));
+        }
+        let (mesh, _) = super::apart(&strip, 0, 1.0, bevy::asset::RenderAssetUsages::default());
+        for lash in mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()).unwrap().chunks_exact(9) {
+            assert!(lash[8][1] < lash[0][1] && Vec3::from(lash[0]).distance(Vec3::from(lash[8])) < 0.006, "lower ones go down, and are short");
         }
     }
 
@@ -866,7 +907,9 @@ pub mod tests {
             let bare = Bare::bones_only(whose, Frame::new(said, &like()).unwrap());
             let (worn, frame) = (bare.worn(&figure, 0), &bare.frame);
             assert_eq!(worn.len(), 3, "{who}");
-            assert!(worn[2].mesh.count_vertices() == 2 * 39 * 2 * 5, "{who}: lashes one by one");
+            // A head made anew has lower ones too.
+            let low = if page(3).mesh.count_vertices() > UPPER { 2 * 23 * 2 * 9 } else { 0 };
+            assert!(worn[2].mesh.count_vertices() == 2 * 39 * 3 * 9 + low, "{who}: lashes one by one");
             let skin = |what| read_from(file, 0, Some("Skin"), what);
             let (points, bones, much, corners) = (skin("POSITION"), skin("JOINTS_0"), skin("WEIGHTS_0"), skin("indices"));
             let (binds, skull) = (frame.binds(), frame.skull().unwrap());

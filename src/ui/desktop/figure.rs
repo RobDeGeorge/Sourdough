@@ -749,7 +749,7 @@ fn one_by_one(strip: &mut Mesh) {
     let Some(points) = strip.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3()) else { return };
     let points: Vec<Vec3> = points.iter().map(|p| Vec3::from(*p)).collect();
     if points.len() % 6 == 0 {
-        *strip = crate::world::bones::apart(&points, 1.9, strip.asset_usage).0;
+        *strip = crate::world::bones::apart(&points, points.len().min(crate::world::bones::UPPER), 1.3, strip.asset_usage).0;
     }
 }
 

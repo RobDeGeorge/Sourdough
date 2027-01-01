@@ -59,6 +59,6 @@ def make(who, skin):
     F = np.concatenate(F); ids = np.unique(F); new = np.full(len(P), -1); new[ids] = np.arange(len(ids)); mw = dict(m, weights={k: on(v) for k, v in w.items()})
     for jaw, smile in ((0, .45), (0, 1), (.4, 0), (1, 0), (.4, .5)): off = np.linalg.norm(moved(X, f, np.c_[W[:, :3], W[:, 3:] * 0], jaw, smile) - posed(X, mw, jaw, smile), axis=1) * 1e3; print(who, "jaw", jaw, "smile", smile, "| off the free movement: middle of what moves %.2f, most %.2f mm" % (np.median(off[W[:, :3].sum(1) > .05]), off.max()))
     print(who, "ride %.2f" % ride, "shares at most", W.sum(1).max().round(3), "bones to a point at most", (W > 1e-4).sum(1).max(), "| triangles behind the lips", len(F))
-    lash = glb(where.page(f"{who}.glb"), "Lashes")[0]
+    lash = glb(where.page(f"{who}.glb"), "Lashes")[0][:240]   # the lower ones after them (lidskin.py) hang on the lower lid
     return dict(f, W=W, lash_W=lashes(lash, X, W, L), inside=on(m["inside"]), lining=(on(li) > .99).astype(float), more_P=P[ids], more_F=new[F], more_W=np.c_[base[ids], np.zeros((len(ids), len(NAMES) - 3))], more_inside=m["inside"][ids], more_kind=kind)
 if __name__ == "__main__": np.savez(sys.argv[3], **make(sys.argv[1], sys.argv[2]))
