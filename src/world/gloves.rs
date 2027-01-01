@@ -7,12 +7,12 @@ use bevy::gltf::{Gltf, GltfMesh, GltfNode};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use super::in_hand::{Carried, Holds, Place, pieces};
+use super::in_hand::{Carried, Holds, Place, free, pieces};
 use super::loose::{Grasp, Hands, Loose};
 use super::painted::Painted;
 use crate::world::layers::Layer;
 use crate::player::outside::Outside;
-use crate::player::{PlayerCamera, PlayerIntent};
+use crate::player::{MoveMode, Player, PlayerCamera, PlayerIntent};
 use crate::area::{CurrentArea, InArea};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -64,9 +64,9 @@ struct Cuff {
 }
 
 /// Where the wrists of the hands are that hold something now, left and right, in the world; and whether it is one's own hand that
-/// closes round it, for there is no glove made for the thing.
+/// closes round it, for there is no glove made for the thing. Last: a ball in the right palm, turned as the hand is (`hop::held`).
 #[derive(Resource, Default)]
-pub(super) struct Wrists(pub [Option<Vec3>; 2], pub [bool; 2]);
+pub(super) struct Wrists(pub [Option<Vec3>; 2], pub [bool; 2], pub Option<Transform>);
 
 /// The end of a glove that its sleeve comes out of.
 fn cuff(glove: &Mesh, sleeve: &Mesh) -> Option<Vec3> {
@@ -90,8 +90,8 @@ fn turn(from: f32, to: f32) -> f32 {
 
 /// How far the hand is to be turned round the grip of `tool` for its arm to point to the elbow, all as the eye sees it.
 /// None while the grip itself points there: then every way is as good.
-fn wants(tool: &Transform, arm: f32) -> Option<f32> {
-    let to = tool.rotation.inverse() * (ELBOW - tool.translation);
+fn wants(tool: &Transform, arm: f32, elbow: Vec3) -> Option<f32> {
+    let to = tool.rotation.inverse() * (elbow - tool.translation);
     (to.xz().length() > 0.12).then(|| turn(arm, round(to)))
 }
 
@@ -225,16 +225,19 @@ fn beside(eye: &Transform, grip: &Transform, away: f32, casts: Transform) -> Tra
     Transform::from_matrix(grip.to_matrix().inverse() * (*eye * there).to_matrix())
 }
 
+/// Nothing is held while one sits or rides: the arms are needed for the bar and the oars, and went to a tool nobody saw (note 154).
 fn show(
     time: Res<Time>,
+    mode: Single<&MoveMode, With<Player>>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Glove>)>,
     things: Query<(&Carried, &Transform), Without<Glove>>,
     mut hands: Query<(&ChildOf, &mut Glove, &mut Transform, &mut Visibility)>,
     cuffs: Query<(&ChildOf, &Cuff, &Transform), (Without<Glove>, Without<Carried>, Without<PlayerCamera>)>,
     mut wrists: ResMut<Wrists>,
 ) {
+    let free = free(**mode);
     for (of, mut glove, mut at, mut seen) in &mut hands {
-        let held = things.get(of.parent()).ok().filter(|(t, _)| t.place == Place::Hand);
+        let held = things.get(of.parent()).ok().filter(|(t, _)| free && t.place == Place::Hand);
         let was = *seen;
         seen.set_if_neq(if held.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         let Some((thing, tool)) = held else { continue };
@@ -246,7 +249,10 @@ fn show(
             at.translation = off;
         }
         let Some(arm) = glove.arm else { continue };
-        if let Some(to) = wants(&tool, arm) {
+        // Behind the back or at the hip the elbow is elsewhere than before the eye.
+        let hand = thing.draw.hand().unwrap_or(tool.translation);
+        let elbow = ELBOW.lerp(super::holds::elbow(hand), thing.draw.home());
+        if let Some(to) = wants(&Transform { translation: hand, ..tool }, arm, elbow) {
             // At once when it is taken up, else quickly: a hand does not jump.
             let k = if was == Visibility::Hidden { 1.0 } else { 1.0 - (-35.0 * time.delta_secs()).exp() };
             glove.turned += turn(glove.turned, to) * k;
@@ -261,9 +267,11 @@ fn show(
             wrists.0[cuff.right as usize] = Some(tool.transform_point(hands.transform_point(at.transform_point(cuff.ends))));
         }
     }
-    // No hand has been made for the glass yet: one's own is there, below it and behind it.
-    if let Some((_, glass)) = things.iter().find(|(t, _)| t.name == super::hop::NAME && t.place == Place::Hand) {
-        *wrists = Wrists([wrists.0[0], Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075))], [false, true]);
+    // No hand has been made for the glass: one's own is round it. Where its wrist is the body knows best, by its own hand; this is for one without fingers.
+    if let Some((thing, glass)) = things.iter().find(|(t, _)| free && t.name == super::hop::NAME && t.place == Place::Hand) {
+        // On its way to the pouch the hand is ahead of it.
+        let glass = &Transform { translation: thing.draw.hand().map_or(glass.translation, |hand| camera.transform_point(hand)), ..*glass };
+        *wrists = Wrists([wrists.0[0], Some(glass.translation + camera.rotation * Vec3::new(0.01, -0.075, 0.075))], [false, true], Some(*glass));
     }
 }
 
@@ -280,7 +288,7 @@ fn lifts(
     }
     let Some((thing, grasp, at)) = hands.0.and_then(|h| things.get(h).ok()) else { return };
     let to = thing.wrists(at, grasp.copied().unwrap_or_default(), intent.look(), switches.on("carries_low"));
-    *wrists = Wrists(to, to.map(|w| w.is_some()));
+    *wrists = Wrists(to, to.map(|w| w.is_some()), None);
 }
 
 /// With arms of one's own the gloves need no sleeves.
@@ -304,6 +312,37 @@ mod tests {
         let names: Vec<&str> = model["nodes"].as_array().unwrap().iter().filter_map(|n| n["name"].as_str()).collect();
         for (thing, hands) in [("Sword", 1), ("Axe", 1), ("Hammer", 1), ("Portal_Gun", 2), ("Laser_Rifle", 2)] {
             assert_eq!(names.iter().filter(|n| holds(n, thing)).count(), hands, "{thing}: {names:?}");
+        }
+    }
+
+    /// Note 154: with the portal gun drawn on to the Skimmer, and both arms went up to where it would have been. On foot they still do.
+    #[test]
+    fn whoever_sits_or_rides_has_their_hands_for_that() {
+        use bevy::ecs::system::RunSystemOnce;
+        for (thing, sides) in [("Portal_Gun", [true, true]), ("Sword", [false, true]), (super::super::hop::NAME, [false, true])] {
+            let mut world = World::new();
+            world.init_resource::<Time>();
+            world.init_resource::<Wrists>();
+            let player = world.spawn((Player::default(), MoveMode::Walk)).id();
+            world.spawn((PlayerCamera::default(), Transform::from_xyz(4.0, 9.0, 2.0)));
+            let mut carried = Carried::new(thing, 3, None);
+            carried.place = Place::Hand;
+            let tool = world.spawn((carried, Transform::from_xyz(4.2, 8.8, 1.5))).id();
+            if thing != super::super::hop::NAME {
+                let gloves = world.spawn((Glove { arm: None, turned: 0.0 }, Transform::default(), Visibility::Hidden, ChildOf(tool))).id();
+                for (right, there) in [false, true].into_iter().zip(sides) {
+                    if there {
+                        world.spawn((Cuff { ends: Vec3::Z * 0.1, right }, Transform::default(), ChildOf(gloves)));
+                    }
+                }
+            }
+            for (mode, holds) in [(MoveMode::Walk, true), (MoveMode::Ride, false), (MoveMode::Row, false), (MoveMode::Sit, false), (MoveMode::Barrel, false), (MoveMode::Walk, true)] {
+                *world.get_mut::<MoveMode>(player).unwrap() = mode;
+                world.run_system_once(show).unwrap();
+                let wrists = world.resource::<Wrists>();
+                assert_eq!(wrists.0.map(|w| w.is_some()), sides.map(|s| s && holds), "{thing}, {mode:?}");
+                assert!(holds || !wrists.1[1], "{thing}, {mode:?}: a hand closed round nothing");
+            }
         }
     }
 
@@ -333,7 +372,7 @@ mod tests {
                     swing.step(&heft, Told { pressed: i == 0, held: i < held, ..default() }, 1.0 / 60.0);
                     let pose = swing.pose();
                     let tool = Transform { translation: pose.at, rotation: pose.turn, scale: Vec3::ONE };
-                    let to = wants(&tool, round(far));
+                    let to = wants(&tool, round(far), ELBOW);
                     let now = match (turned, to) {
                         (None, to) => to.unwrap_or(0.0),
                         (Some(was), Some(to)) => was + turn(was, to) * (1.0 - (-35.0_f32 / 60.0).exp()),
@@ -389,7 +428,7 @@ mod tests {
                     let pose = swing.pose();
                     let out = if swing.striking() { REACHES_OUT } else { 0.0 };
                     let tool = Transform { translation: pose.at - Vec3::Z * out, rotation: pose.turn, scale: Vec3::ONE };
-                    let Some(turned) = wants(&tool, arm) else { continue };
+                    let Some(turned) = wants(&tool, arm, ELBOW) else { continue };
                     let seen = end.iter().map(|p| tool.transform_point(Quat::from_rotation_y(turned) * *p)).filter(|p| p.z < -0.02 && p.y.abs() < -p.z * up && p.x.abs() < -p.z * side).count();
                     assert_eq!(seen, 0, "{hand}, held for {held}, step {i}: of {} points", end.len());
                 }

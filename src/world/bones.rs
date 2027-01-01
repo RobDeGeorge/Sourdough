@@ -11,6 +11,7 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
+use super::{holds, hop};
 use super::anatomy::{self, Arm, Reach};
 use super::body::{Figure, Piece};
 use super::faces::{EYES, LIDS, LOWS, NAMES, Skull};
@@ -87,6 +88,8 @@ pub struct Hold {
     pub close: f32,
     /// How much further than the knuckles the middle and the end of the four fingers are closed: round something wider than a handle.
     pub wrap: f32,
+    /// How far it is closed round a ball that lies in the palm, whatever the others say: as `holds.json` has it.
+    pub ball: f32,
 }
 
 impl Hold {
@@ -96,6 +99,7 @@ impl Hold {
         self.flat += (to.flat - self.flat) * much;
         self.close += (to.close - self.close) * much;
         self.wrap += (to.wrap - self.wrap) * much;
+        self.ball += (to.ball - self.ball) * much;
     }
 }
 
@@ -320,9 +324,12 @@ impl Frame {
             turn[same[half]] = self.between(&turn, side.blade, same[upper]);
             turn[same[elbow_half]] = self.between(&turn, same[upper], same[fore]);
             let palm = turn[same[hand]] * self.stance[same[hand]];
+            let ball = holds::of(hop::NAME).and_then(|it| it.grip);
             for (k, b) in side.fingers.into_iter().enumerate() {
                 let [hangs, flat, grip] = self.shapes.map(|s| s[k]);
                 let q = hangs.slerp(flat, does.flat).slerp(grip, (does.grip + if k > 2 { does.wrap * [0.0, 0.6, 1.0][k % 3] } else { 0.0 }).min(1.0));
+                let round = ball.map_or(0.0, |b| (b.fingers[k / 3] + if k > 2 { b.ends * [0.0, 0.6, 1.0][k % 3] } else { 0.0 }).min(1.0));
+                let q = if does.ball > 0.0 { q.slerp(flat.slerp(grip, round), does.ball) } else { q };
                 let q = if i == 0 { Quat::from_xyzw(q.x, -q.y, -q.z, q.w) } else { q };
                 // The shape is told in the makers' pose, the turn from how the hand hangs.
                 turn[b] = palm * q * self.stance[b].inverse();
@@ -382,6 +389,21 @@ impl Frame {
             Quat::from_mat3(&Mat3::from_cols(across, across.cross(ahead), -ahead))
         };
         turned(fingers, thumb) * turned(at(3) - self.rest[self.hand(side)], at(2) - at(5)).inverse()
+    }
+
+    /// Where the wrist is of a hand that has a ball in its palm. `fingers` and `thumb`: where they point, as for `hand_to`.
+    pub fn under_ball(&self, side: usize, ball: Vec3, fingers: Vec3, thumb: Vec3) -> Vec3 {
+        let ahead = fingers.normalize_or(Vec3::NEG_Z);
+        let thumb = thumb.reject_from_normalized(ahead).normalize_or(Vec3::Y);
+        let off = if side == 0 { ahead.cross(thumb) } else { thumb.cross(ahead) };
+        let long = self.rest[self.sides[side].fingers[6]].distance(self.rest[self.hand(side)]);
+        let [along, to_thumb, up] = holds::of(hop::NAME).and_then(|it| it.grip).map_or([0.77, 0.0, 0.06], |g| g.palm);
+        ball - ahead * long * along - thumb * to_thumb - off * up
+    }
+
+    /// Where one of the 27 bones of `gait.rs` is among these.
+    pub fn bone(&self, old: usize) -> usize {
+        self.same[old]
     }
 
     /// Where a hand is among the bones: left 0, right 1.
@@ -1122,6 +1144,37 @@ pub mod tests {
             }
         }
         assert!((0..4).all(|k| (closed[0][k] - closed[1][k]).abs() < 0.004), "{closed:?}");
+    }
+
+    /// Note 156: it floated beside the back of a bent hand. Held and drawn back for a throw it lies in the palm of everybody, with all five
+    /// fingers round it and the arm straight behind the hand.
+    #[test]
+    fn the_hop_glass_lies_in_the_palm_with_the_fingers_round_it() {
+        for (who, (_, _, said)) in WHOSE.iter().enumerate() {
+            let frame = Frame::new(said, &like()).unwrap();
+            for pulled in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                let held = hop::held(pulled);
+                let ball = frame.eyes + held.at;
+                let (fingers, thumb) = (held.turn * Vec3::NEG_Z, held.turn * Vec3::Y);
+                let mut pose = still(frame.places);
+                let hand = ARMS[1][4];
+                pose.at[hand] = frame.under_ball(1, ball, fingers, thumb);
+                pose.turn[hand] = frame.hand_to(1, fingers, thumb);
+                let now = frame.carry(&pose, [Hold::default(), Hold { bound: 1.0, ball: 1.0, ..default() }], None);
+                let wrist = now[frame.hand(1)].translation;
+                assert!(wrist.distance(pose.at[hand]) < 0.005, "{who} at {pulled}: the arm does not get there, {}", wrist.distance(pose.at[hand]));
+                let arm = (wrist - now[frame.same[ARMS[1][3]]].translation).angle_between(fingers).to_degrees();
+                assert!(arm < 45.0, "{who} at {pulled}: the wrist is bent by {arm}");
+                let bones = frame.sides[1].fingers.map(|b| now[b].translation);
+                // The last bone of each finger is a finger's half thickness off the glass, and they are not all on one side of it.
+                for finger in 0..5 {
+                    let off = bones[finger * 3 + 2].distance(ball) - hop::BALL;
+                    assert!((0.010..0.032).contains(&off), "{who} at {pulled}: finger {finger} is {off} from the glass");
+                }
+                let (thumb, middle) = (bones[2] - ball, bones[8] - ball);
+                assert!(thumb.angle_between(middle).to_degrees() > 60.0, "{who}: thumb and fingers on the same side");
+            }
+        }
     }
 
     #[test]
