@@ -567,7 +567,18 @@ fn stand(
                         let leans = leans * leans * (3.0 - 2.0 * leans) * faces;
                         plan.hands[i] = plan.hands[i].map(|free| free.lerp(rim, leans));
                         let inwards = cabin.frame.rotation * Vec3::new(-cabin.rim[i].x.signum(), 0.0, 0.0);
-                        plan.palms[i] = if hoop { (cabin.frame.rotation * Vec3::NEG_Z, inwards, leans) } else { (inwards, Vec3::NEG_Y, leans) };
+                        if hoop {
+                            // Round the tube with the thumb up along it; from there, or not yet there, to the lever or the stick.
+                            let other = Vec3::new(-cabin.rim[i].x.signum(), 1.0, 1.0);
+                            let [off, up] = super::ship::HOOP.map(|p| cabin.frame.rotation * (p * other));
+                            let free = eye + turn * Vec3::new(side(i) * 0.30, -0.56, -0.40);
+                            let own = free.lerp(cabin.frame.transform_point(cabin.hands[i]), cabin.sits);
+                            let to = shoulder + (cabin.frame.transform_point(cabin.rim[i]) + off - shoulder).clamp_length_max(0.69);
+                            let thumb = (cabin.frame.rotation * cabin.thumbs[i]).lerp(up, leans);
+                            plan.handles[i] = Some((own.lerp(to, leans), thumb));
+                        } else {
+                            plan.palms[i] = (inwards, Vec3::NEG_Y, leans);
+                        }
                     }
                     // A foot as high as the hips goes over with the knee above it, and the shin hangs.
                     for leg in 0..2 {

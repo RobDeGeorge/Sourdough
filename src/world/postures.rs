@@ -452,7 +452,6 @@ pub fn pulls_out(yaw: f32, edge: Vec3, eye: Vec3, done: f32) -> Plan {
     plan
 }
 
-/// The bones of somebody who does as planned.
 /// Down from the ship on the side that has no ladder: the front to her hull, the hands on the rim as long as they reach it, and the legs
 /// hang till there is ground under them.
 pub fn slides_down(frame: Transform, eye: Vec3, high: f32, ground: &dyn Fn(Vec3) -> f32) -> Plan {
@@ -482,6 +481,7 @@ pub fn slides_down(frame: Transform, eye: Vec3, high: f32, ground: &dyn Fn(Vec3)
     plan
 }
 
+/// The bones of somebody who does as planned.
 pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) -> Pose {
     let mut out = Pose { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
     let part = |a: usize, b: usize| rest[b] - rest[a];
