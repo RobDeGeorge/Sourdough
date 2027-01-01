@@ -1,0 +1,164 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "take-side",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.5,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.6,
+   "a_second": 24,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    2.0,
+    95,
+    5
+   ]
+  },
+  {
+   "name": "take-front",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.5,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.6,
+   "a_second": 24,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    2.0,
+    -50,
+    5
+   ]
+  },
+  {
+   "name": "take-run",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.6,
+   "a_second": 24,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    2.4,
+    -60,
+    5
+   ],
+   "runs": [
+    [
+     [
+      50,
+      76
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      100
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      76
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      100
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      76
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      100
+     ],
+     ""
+    ]
+   ]
+  }
+ ],
+ "as": "spots",
+ "env": {
+  "MINDTIDE_ON": "real_skins"
+ }
+}
