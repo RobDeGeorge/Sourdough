@@ -4,9 +4,9 @@
   {"name": "put it down", "to": [-2, -7.4], "expect": "reach", "look": [-2, 0.9, -6.4], "grab": true, "lamp": true},
   {"name": "it stands and burns", "to": [-2, -8.2], "expect": "reach", "look": [-2, 0.9, -6.2], "linger": 3, "lamp": true},
   {"name": "put out", "to": [-2, -8.1], "expect": "reach", "look": [-2, 0.9, -6.2], "douse": true, "linger": 2, "lamp": false},
-  {"name": "lit again by hand", "to": [-2, -7.6], "expect": "reach", "look": [-2, 1.22, -7.22], "press": true, "lamp": true},
+  {"name": "lit again by hand", "to": [-2, -7.2], "expect": "reach", "look": [-2, 1.2, -6.46], "press": true, "lamp": true},
   {"name": "it burns again", "to": [-2, -8.2], "expect": "reach", "look": [-2, 0.9, -6.2], "linger": 3, "lamp": true},
   {"name": "out a second time", "to": [-2, -8.1], "expect": "reach", "look": [-2, 0.9, -6.2], "douse": true, "linger": 2, "lamp": false},
-  {"name": "and lit a second time", "to": [-2, -7.6], "expect": "reach", "look": [-2, 1.22, -7.22], "press": true, "lamp": true},
+  {"name": "and lit a second time", "to": [-2, -7.2], "expect": "reach", "look": [-2, 1.2, -6.46], "press": true, "lamp": true},
   {"name": "it still burns", "to": [-2, -8.2], "expect": "reach", "look": [-2, 0.9, -6.2], "linger": 3, "lamp": true}
 ]}
