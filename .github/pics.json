@@ -1,0 +1,25 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind",
+  "MINDTIDE_OFF": "firm_tops"
+ },
+ "views": [
+  {
+   "name": "firm-push",
+   "route": "tests/routes/uses/firm-push.json"
+  },
+  {
+   "name": "firm-roll",
+   "route": "tests/routes/uses/firm-roll.json"
+  },
+  {
+   "name": "firm-mug",
+   "route": "tests/routes/uses/firm-mug.json"
+  }
+ ],
+ "as": "routes"
+}
