@@ -96,7 +96,7 @@ impl Plugin for CurtainPlugin {
 /// How long the texts of the programs took to put together so far, one after the other (#312).
 fn texts() -> String {
     let (all, checks, many) = wesl::spent();
-    format!("the texts of {many} programs took {all:.1} s, {checks:.1} s of it to check them")
+    format!("the texts of {many} programs took {all:.1} s, {checks:.1} s of it to check them; {} were kept from before", wesl::found())
 }
 
 /// Lets the world be built once the loader can be seen, which needs programs of its own; nothing

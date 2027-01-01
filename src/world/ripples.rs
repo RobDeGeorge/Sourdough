@@ -2,6 +2,7 @@
 //! simulation: things push it, waves spread, bounce off posts and rocks, cross
 //! each other and die away. `water.rs` lays the result over the open sea.
 
+use avian3d::collision::collider::contact_query;
 use avian3d::prelude::*;
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageSampler, ImageSamplerDescriptor};
@@ -20,6 +21,7 @@ use crate::area::CurrentArea;
 use crate::player::motion::Motion;
 use crate::player::{MoveMode, Player};
 use crate::state::AppState;
+use crate::switches::Switches;
 
 /// Points along each side, and how far apart they are in metres.
 const N: usize = 160;
@@ -52,6 +54,9 @@ struct Ring {
     hard: f32,
 }
 
+/// Metres over the water from which one feels for the ground.
+const HIGH: f32 = 500.0;
+
 /// Whether something stands in the water, or the ground comes up through it.
 struct Feeler {
     probe: Collider,
@@ -65,12 +70,56 @@ impl Feeler {
     }
 
     fn solid(&self, at: Vec3, space: &SpatialQuery, grounds: &Query<Entity, With<Heights>>) -> bool {
-        const HIGH: f32 = 500.0;
         let ground = || {
             let reach = HIGH + CELL * 0.55;
             space.cast_ray_predicate(at + Vec3::Y * HIGH, Dir3::NEG_Y, reach, true, &default(), &|e| grounds.contains(e)).is_some()
         };
         !grounds.is_empty() && ground() || !space.shape_intersections(&self.probe, at, Quat::IDENTITY, &self.things).is_empty()
+    }
+}
+
+/// Everything solid, and where it is.
+type Solids<'w, 's> = Query<'w, 's, (&'static ColliderAabb, Option<&'static CollisionLayers>, &'static Position, &'static Rotation, &'static Collider)>;
+
+/// What comes up to the water anywhere in the square, found with one question to the physics. Each cell then asks only what lies over
+/// it. Asked cell by cell, through everything there is in the world, it was the dearest single thing of a walk: 1.25 ms in every
+/// picture (1 January 2027). The answers are the same.
+struct Nearby<'a> {
+    grounds: Vec<Solid<'a>>,
+    things: Vec<Solid<'a>>,
+}
+
+type Solid<'a> = (ColliderAabb, &'a Position, &'a Rotation, &'a Collider);
+
+impl Feeler {
+    fn nearby<'a>(&self, pool: &Pool, space: &SpatialQuery, solids: &'a Solids, grounds: &Query<Entity, With<Heights>>) -> Nearby<'a> {
+        let from = (pool.corner.as_vec2() - 1.0) * CELL;
+        let to = from + (N + 2) as f32 * CELL;
+        let (low, high) = (pool.level - CELL, pool.level + CELL);
+        let mut near = Nearby { grounds: vec![], things: vec![] };
+        // Land may stand as high over the water as it likes, and is solid there; of other things only what touches the surface.
+        space.aabb_intersections_with_aabb_callback(ColliderAabb::from_min_max(Vec3::new(from.x, low, from.y), Vec3::new(to.x, pool.level + HIGH, to.y)), |entity| {
+            if let Ok((around, layers, at, turn, shape)) = solids.get(entity) {
+                let found = (*around, at, turn, shape);
+                if grounds.contains(entity) {
+                    near.grounds.push(found);
+                } else if around.min.y <= high && self.things.test(entity, layers.copied().unwrap_or_default()) {
+                    near.things.push(found);
+                }
+            }
+            true
+        });
+        near
+    }
+
+    /// As `solid`, from what is near.
+    fn solid_here(&self, at: Vec3, near: &Nearby) -> bool {
+        let wide = CELL * 0.55;
+        let over = |all: &ColliderAabb, by: f32| all.min.x <= at.x + by && all.max.x >= at.x - by && all.min.z <= at.z + by && all.max.z >= at.z - by;
+        near.grounds.iter().any(|(all, p, turn, shape)| over(all, 0.0) && shape.cast_ray(p.0, **turn, at + Vec3::Y * HIGH, Vec3::NEG_Y, HIGH + wide, true).is_some())
+            || near.things.iter().any(|(all, p, turn, shape)| {
+                over(all, wide) && all.min.y <= at.y + wide && all.max.y >= at.y - wide && contact_query::intersection_test(shape, p.0, **turn, &self.probe, at, Quat::IDENTITY).unwrap_or(false)
+            })
     }
 }
 
@@ -429,7 +478,13 @@ fn choose(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
 
 /// Keep the square around the player, moving it by whole cells so waves stay
 /// put. Newly covered water is still, and is checked for things standing in it.
-fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, space: SpatialQuery, grounds: Query<Entity, With<Heights>>, mut nearest: Local<Vec<u32>>) {
+fn follow(
+    pool: Option<ResMut<Pool>>,
+    player: Query<&Transform, With<Player>>,
+    space: SpatialQuery,
+    (grounds, solids, switches): (Query<Entity, With<Heights>>, Solids, Option<Res<Switches>>),
+    mut nearest: Local<Vec<u32>>,
+) {
     let _watch = super::survey::watch("water: follow");
     let (Some(mut pool), Ok(player)) = (pool, player.single()) else { return };
     let high = (player.translation.y - pool.level).abs() > TOO_HIGH;
@@ -450,12 +505,19 @@ fn follow(pool: Option<ResMut<Pool>>, player: Query<&Transform, With<Player>>, s
     }
     let feeler = Feeler::new(&grounds);
     let level = pool.level;
+    let near = once(switches).then(|| feeler.nearby(&pool, &space, &solids, &grounds));
     let begun = Instant::now();
     pool.look(&nearest, || begun.elapsed() > LONG_ENOUGH, |cell| {
         let at = cell.as_vec2() * CELL;
         // The player is not something the water has to go round.
-        at.distance(player.translation.xz()) > 0.7 && feeler.solid(Vec3::new(at.x, level, at.y), &space, &grounds)
+        let here = Vec3::new(at.x, level, at.y);
+        at.distance(player.translation.xz()) > 0.7 && near.as_ref().map_or_else(|| feeler.solid(here, &space, &grounds), |near| feeler.solid_here(here, near))
     });
+}
+
+/// Switch `rings_ask_once`.
+fn once(switches: Option<Res<Switches>>) -> bool {
+    switches.is_none_or(|switches| switches.on("rings_ask_once"))
 }
 
 /// Every cell of the square, the middle ones first.
@@ -473,7 +535,7 @@ fn look_again(
     sea: Sea,
     player: Query<&Transform, With<Player>>,
     space: SpatialQuery,
-    grounds: Query<Entity, With<Heights>>,
+    (grounds, solids, switches): (Query<Entity, With<Heights>>, Solids, Option<Res<Switches>>),
     late: Query<&Transform, (Added<Heights>, Without<Player>)>,
 ) {
     let _watch = super::survey::watch("water: look again");
@@ -497,12 +559,13 @@ fn look_again(
         pool.looked_at = level;
     }
     let feeler = Feeler::new(&grounds);
+    let near = once(switches).then(|| feeler.nearby(&pool, &space, &solids, &grounds));
     let begun = Instant::now();
     for _ in 0..2 * N {
         let i = pool.again;
         let at = (pool.corner + IVec2::new((i % N) as i32, (i / N) as i32)).as_vec2() * CELL;
         let at = Vec3::new(at.x, level, at.y);
-        let solid = at.xz().distance(player.translation.xz()) > 0.7 && feeler.solid(at, &space, &grounds);
+        let solid = at.xz().distance(player.translation.xz()) > 0.7 && near.as_ref().map_or_else(|| feeler.solid(at, &space, &grounds), |near| feeler.solid_here(at, near));
         if solid != pool.solid[i] {
             (pool.solid[i], pool.height[i], pool.speed[i]) = (solid, 0.0, 0.0);
         }
@@ -768,6 +831,47 @@ fn publish(pool: Option<ResMut<Pool>>, mut images: ResMut<Assets<Image>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// Hills that come up out of the water, posts, leaning beams and rocks over, in and under the surface, and a
+    /// barrel that counts as nothing: one question for the whole square says of every cell what a question for each says.
+    #[test]
+    fn asked_once_the_answers_are_the_same() {
+        let r = |i: u32| pseudo_rand(i.wrapping_mul(97).wrapping_add(13));
+        let mut solids = vec![];
+        for i in 0..60 {
+            let n = i * 9;
+            let shape = match i % 3 {
+                0 => Collider::cuboid(0.2 + r(n), 0.2 + 2.0 * r(n + 1), 0.2 + r(n + 2)),
+                1 => Collider::sphere(0.1 + 0.8 * r(n)),
+                _ => Collider::cylinder(0.1 + 0.3 * r(n), 1.0 + 2.0 * r(n + 1)),
+            };
+            let turn = Quat::from_euler(EulerRot::XYZ, r(n + 3) * 3.0, r(n + 4) * 3.0, r(n + 5) * 3.0);
+            solids.push((shape, Transform::from_xyz(r(n + 6) * 26.0, -41.0 + 2.5 * r(n + 7), r(n + 8) * 26.0).with_rotation(turn)));
+        }
+        let mut app = crate::player::motion::tests::world(solids);
+        // Well under the world's own floor, which reaches no further down than a metre or so.
+        let level = -40.0;
+        let heights: Vec<Vec<f32>> = (0..17).map(|x| (0..17).map(|z| (x as f32 * 0.9).sin() * 1.5 + (z as f32 * 0.7).cos() * 1.5).collect()).collect();
+        app.world_mut().spawn((Heights, RigidBody::Static, Collider::heightfield(heights, Vec3::new(16.0, 1.0, 16.0)), Transform::from_xyz(8.0, level, 8.0)));
+        app.world_mut().spawn((Collider::sphere(1.0), RigidBody::Static, CollisionLayers::new(crate::player::motion::LOOSE, LayerMask::ALL), Transform::from_xyz(20.0, level, 20.0)));
+        for _ in 0..3 {
+            app.update();
+        }
+        let (wrong, solid, asked) = app
+            .world_mut()
+            .run_system_once(move |space: SpatialQuery, solids: Solids, grounds: Query<Entity, With<Heights>>| {
+                let pool = Pool { level, ..still() };
+                let feeler = Feeler::new(&grounds);
+                let near = feeler.nearby(&pool, &space, &solids, &grounds);
+                assert!(near.grounds.len() == 1 && near.things.len() > 5, "{} and {}", near.grounds.len(), near.things.len());
+                let all: Vec<_> = (0..N * N).map(|i| Vec3::new((i % N) as f32 * CELL, level, (i / N) as f32 * CELL)).map(|at| (at, feeler.solid(at, &space, &grounds), feeler.solid_here(at, &near))).collect();
+                (all.iter().filter(|a| a.1 != a.2).map(|a| a.0).collect::<Vec<_>>(), all.iter().filter(|a| a.1).count(), all.len())
+            })
+            .unwrap();
+        assert!(wrong.is_empty(), "{} of {asked} are not the same, the first at {}", wrong.len(), wrong[0]);
+        assert!(solid > asked / 20 && solid < asked * 3 / 4, "{solid} of {asked} are solid: that tries nothing");
+    }
 
     pub(super) fn still() -> Pool {
         Pool {
