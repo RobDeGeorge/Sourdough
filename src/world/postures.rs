@@ -639,17 +639,25 @@ fn joined(pose: &mut Pose, rest: &Places, [root, upper, mid, lower, end]: [usize
     let (one, two) = (rest[lower] - rest[upper], rest[end] - rest[lower]);
     let (long, short) = (one.length() * pose.long[upper], two.length() * pose.long[lower]);
     let (from, to) = (pose.at[upper], pose.at[end] - gap);
+    // What is whole is left as it is.
+    let apart = (from + pose.turn[upper] * one * pose.long[upper]).distance(pose.at[lower]) + (pose.at[lower] + pose.turn[lower] * two * pose.long[lower]).distance(to);
+    let much = smooth(0.001, 0.008, apart);
+    if much == 0.0 {
+        return Vec3::ZERO;
+    }
     let bent = pose.at[lower] - from.lerp(to, 0.5);
     let bent = bent - (to - from).normalize_or_zero() * bent.dot((to - from).normalize_or_zero());
     let pole = if bent.length() > 0.01 { bent } else { pose.turn[upper] * ahead };
     let (joint, reached) = knee(from, to, long, short, pole);
     for (bone, along, goes) in [(upper, one, joint - from), (lower, two, reached - joint)] {
         let was = (pose.turn[bone] * along).normalize_or(Vec3::NEG_Y);
-        pose.turn[bone] = (Quat::from_rotation_arc(was, goes.normalize_or(was)) * pose.turn[bone]).normalize();
+        pose.turn[bone] = pose.turn[bone].slerp((Quat::from_rotation_arc(was, goes.normalize_or(was)) * pose.turn[bone]).normalize(), much);
     }
-    pose.turn[mid] = pose.turn[upper].slerp(pose.turn[lower], 0.5);
-    (pose.at[root], pose.at[mid], pose.at[lower], pose.at[end]) = (from, joint, joint, reached + gap);
-    reached - to
+    pose.turn[mid] = pose.turn[mid].slerp(pose.turn[upper].slerp(pose.turn[lower], 0.5), much);
+    for (bone, at) in [(root, from), (mid, joint), (lower, joint), (end, reached + gap)] {
+        pose.at[bone] = pose.at[bone].lerp(at, much);
+    }
+    (reached - to) * much
 }
 
 /// Each bone fades over by itself: where a limb moves fast its parts would come apart, a boot away from its leg. So the ends stay where
@@ -658,8 +666,8 @@ fn joins(pose: &mut Pose, rest: &Places, gaps: [[Vec3; 2]; 2]) {
     let part = |a: usize, b: usize| rest[b] - rest[a];
     for (i, [half, thigh, knee_half, shin, foot, toe]) in LEGS.into_iter().enumerate() {
         let moved = joined(pose, rest, [half, thigh, knee_half, shin, foot], Vec3::NEG_Z, gaps[i][0]);
-        pose.at[toe] += moved;
-        let ahead = pose.at[toe] - pose.at[foot];
+        // The toes come along, and stay as far from the ankle as they are.
+        let ahead = pose.at[toe] + moved - pose.at[foot];
         pose.at[toe] = pose.at[foot] + ahead.normalize_or(pose.turn[foot] * Vec3::NEG_Z) * part(foot, toe).length();
     }
     for (i, arm) in ARMS.into_iter().enumerate() {
