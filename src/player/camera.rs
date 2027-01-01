@@ -107,7 +107,7 @@ impl Plugin for CameraPlugin {
             (follow_player.in_set(crate::state::Playing), apply_fov).in_set(CameraSystems),
         );
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_systems(Update, depth_first);
+        depth_goes_first(app);
     }
 }
 
@@ -276,6 +276,13 @@ fn apply_fov(
     }
 }
 
+/// As soon as the camera knows the shape of its picture, and before anything is drawn with it. A camera comes into the world square:
+/// asked any earlier, its very first picture goes without, and that one picture had 28 programs made that nothing uses (#312).
+#[cfg(not(target_arch = "wasm32"))]
+fn depth_goes_first(app: &mut App) {
+    app.add_systems(PostUpdate, depth_first.after(bevy::camera::CameraUpdateSystems));
+}
+
 /// What is nearest first, then the paint, and only for that: the switch `depth_first`, until somebody says otherwise in the console.
 #[cfg(not(target_arch = "wasm32"))]
 fn depth_first(
@@ -309,6 +316,23 @@ fn depth_first(
 #[cfg(test)]
 mod depth_tests {
     use super::*;
+
+    #[test]
+    fn not_even_the_first_picture_goes_without_its_depth() {
+        use bevy::camera::CameraUpdateSystems;
+        use bevy::render::{camera::camera_system, texture::ManualTextureViews};
+        use bevy::window::{PrimaryWindow, WindowCreated, WindowResized, WindowResolution, WindowScaleFactorChanged};
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Image>().init_resource::<ManualTextureViews>();
+        app.add_message::<WindowCreated>().add_message::<WindowResized>().add_message::<WindowScaleFactorChanged>();
+        app.add_message::<ToGame>().init_resource::<Unspared>().insert_resource(crate::switches::Switches::with(&["depth_first"]));
+        app.add_systems(PostUpdate, camera_system.in_set(CameraUpdateSystems));
+        depth_goes_first(&mut app);
+        app.world_mut().spawn((Window { resolution: WindowResolution::new(1280, 720), ..Default::default() }, PrimaryWindow));
+        let camera = app.world_mut().spawn((PlayerCamera::default(), Camera3d::default(), Projection::Perspective(PerspectiveProjection::default()))).id();
+        app.update();
+        assert!(app.world().get::<DepthPrepass>(camera).is_some());
+    }
 
     #[test]
     fn depth_goes_by_the_switch_until_it_is_said_and_never_in_a_square() {
