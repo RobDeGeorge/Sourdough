@@ -342,9 +342,12 @@ fn counted(kit: &Kit, wardrobe: &[Mesh], who: &Person) -> BTreeMap<(String, &'st
             at: out.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or("", |(i, _)| crate::world::gait::BONES[inner.bone(*i)]),
         };
         let worst = all.entry((what, way)).or_default();
+        // The deepest of all pictures, not only of the one in which most comes through.
+        let deep = worst.deep.max(found.deep);
         if found.area > worst.area || worst.of == 0 {
             *worst = found;
         }
+        worst.deep = deep;
     };
     for (way, poses) in ways(&rest, eyes, lap) {
         for (mut pose, fixed) in poses {
@@ -468,9 +471,11 @@ fn nothing_new_comes_through_the_clothes() {
     let mut worst: BTreeMap<(String, &str), Found> = BTreeMap::new();
     for (key, one) in found.into_iter().flatten() {
         let was = worst.entry(key).or_default();
+        let deep = was.deep.max(one.deep);
         if one.area > was.area || was.of == 0 {
             *was = one;
         }
+        was.deep = deep;
     }
     let mut rows: Vec<_> = worst.iter().collect();
     rows.sort_by(|a, b| b.1.area.total_cmp(&a.1.area));
