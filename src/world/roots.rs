@@ -102,11 +102,16 @@ const WIDER: f32 = 0.65;
 
 /// The foot of a tree whose roots are pieces of their own: where its middle is and how thick it is there. The other trees were made
 /// with a foot that widens into the ground, and stay as they are.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Foot {
     middle: Vec2,
     thick: f32,
+    /// The lowest of the nearest trunk, as it was made: the second shape stands on the same one.
+    trunk: Mesh,
 }
+
+/// So high that foot reaches, and no root does.
+const STANDS_ON: f32 = 0.6;
 
 fn corners_of(mesh: &Mesh) -> Option<(Vec<Vec3>, Vec<usize>)> {
     Some((mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.iter().map(|p| Vec3::from(*p)).collect(), mesh.indices()?.iter().collect()))
@@ -114,7 +119,7 @@ fn corners_of(mesh: &Mesh) -> Option<(Vec<Vec3>, Vec<usize>)> {
 
 pub(super) fn foot(mesh: &Mesh) -> Option<Foot> {
     let (at, corners) = corners_of(mesh)?;
-    let (pieces, _) = pieces(&at, &corners);
+    let (pieces, mut of) = pieces(&at, &corners);
     if !pieces.values().any(|piece| lies_apart(&at, piece)) {
         return None;
     }
@@ -122,13 +127,25 @@ pub(super) fn foot(mesh: &Mesh) -> Option<Foot> {
     let low: Vec<Vec2> = trunk.iter().map(|i| at[*i]).filter(|p| (-0.1..0.2).contains(&p.y)).map(|p| p.xz()).collect();
     let (least, most) = low.iter().fold((Vec2::MAX, Vec2::MIN), |(l, m), p| (l.min(*p), m.max(*p)));
     let middle = (least + most) / 2.0;
-    (!low.is_empty()).then(|| Foot { middle, thick: low.iter().map(|p| p.distance(middle)).fold(0.0, f32::max) })
+    if low.is_empty() {
+        return None;
+    }
+    let name = root(&mut of, trunk[0]);
+    let lowest = corners.chunks_exact(3).filter(|t| t.iter().any(|i| at[*i].y < STANDS_ON)).filter(|t| root(&mut of, t[0]) == name);
+    let lowest: Vec<u32> = lowest.flatten().map(|i| *i as u32).collect();
+    let many = lowest.len() as u32;
+    // Only the corners it needs.
+    let trunk = mesh.clone().with_inserted_indices(Indices::U32(lowest)).with_duplicated_vertices().with_inserted_indices(Indices::U32((0..many).collect()));
+    Some(Foot { middle, thick: low.iter().map(|p| p.distance(middle)).fold(0.0, f32::max), trunk })
 }
 
 /// Notes 144, 148 and 167: there is no root to be seen, for there is none. Those that are pieces of their own are left out, and the
-/// trunk widens softly into the ground instead. In the farther shapes they hang on the trunk: there they are drawn in, until they lie
-/// within it. Every shape of a tree, near and far, is widened round the same `foot`.
-pub(super) fn sunk(mesh: &Mesh, foot: Foot) -> Option<Mesh> {
+/// trunk widens softly into the ground instead. In the farther shapes they hang on the trunk: the `second` gets the foot of the
+/// nearest for its own, so that nothing jumps when they change, and in those further out they are drawn in, until they lie within
+/// the trunk. Every shape of a tree, near and far, is widened round the same `foot`.
+pub(super) fn sunk(mesh: &Mesh, foot: &Foot, second: bool) -> Option<Mesh> {
+    let stands = if second { on_its_foot(mesh, foot) } else { None };
+    let mesh = stands.as_ref().unwrap_or(mesh);
     let (mut at, corners) = corners_of(mesh)?;
     let mut apart = vec![false; at.len()];
     for piece in pieces(&at, &corners).0.values().filter(|piece| lies_apart(&at, piece)) {
@@ -161,8 +178,22 @@ pub(super) fn sunk(mesh: &Mesh, foot: Foot) -> Option<Mesh> {
     })
 }
 
+/// The same without anything that lies as low as roots do, and with the nearest shape's foot instead.
+fn on_its_foot(mesh: &Mesh, foot: &Foot) -> Option<Mesh> {
+    let (at, corners) = corners_of(mesh)?;
+    let high: Vec<u32> = corners.chunks_exact(3).filter(|t| t.iter().any(|i| at[*i].y >= STANDS_ON)).flatten().map(|i| *i as u32).collect();
+    let mut stands = mesh.clone().with_inserted_indices(Indices::U32(high));
+    match stands.merge(&foot.trunk) {
+        Ok(()) => Some(stands),
+        Err(err) => {
+            warn!("a tree's second shape keeps its own foot: {err}");
+            None
+        }
+    }
+}
+
 /// The lowest of a trunk that has no roots, on each of sixteen sides: it has to end under the ground all round, or one sees into it.
-pub(super) fn rim(corners: &[Vec3], foot: Foot) -> Vec<Vec3> {
+pub(super) fn rim(corners: &[Vec3], foot: &Foot) -> Vec<Vec3> {
     let mut rim = [None::<Vec3>; 16];
     for p in corners.iter().filter(|p| p.y < 0.0) {
         let off = p.xz() - foot.middle;
@@ -344,7 +375,7 @@ mod tests {
         let its = foot(&mesh).unwrap();
         assert!(its.middle.length() < 1e-4 && (its.thick - 0.3).abs() < 1e-4, "{its:?}");
         let read = |mesh: &Mesh, id| mesh.attribute(id).unwrap().as_float3().unwrap().iter().map(|p| Vec3::from(*p)).collect::<Vec<_>>();
-        let now = sunk(&mesh, its).unwrap();
+        let now = sunk(&mesh, &its, false).unwrap();
         let (then, up) = (read(&now, Mesh::ATTRIBUTE_POSITION), read(&now, Mesh::ATTRIBUTE_NORMAL));
         assert!((then[4].x - 0.3 * (1.0 + WIDER)).abs() < 1e-4 && then[8].x > 0.33 && then[12..20] == at[12..20], "{:?}", &then[..20]);
         assert!(up[8].y > 0.1 && up[16].y == 0.0 && up.iter().all(|n| (n.length() - 1.0).abs() < 1e-3));
@@ -354,12 +385,22 @@ mod tests {
         // In a farther shape the same root hangs on the trunk: nothing of it is left outside.
         let mut hangs = faces.clone();
         hangs.extend([4, trunk as u32, trunk as u32 + 1]);
-        let far = sunk(&mesh.clone().with_inserted_indices(Indices::U32(hangs.clone())), its).unwrap();
+        let far = sunk(&mesh.clone().with_inserted_indices(Indices::U32(hangs.clone())), &its, false).unwrap();
         let then = read(&far, Mesh::ATTRIBUTE_POSITION);
         assert_eq!(far.indices().unwrap().len(), hangs.len());
         let corners: Vec<Vec3> = hangs.iter().map(|i| then[*i as usize]).collect();
         assert!(along_edges(&corners).filter(|p| p.y > -0.02).all(|p| p.xz().length() < 0.56));
-        assert!(!rim(&corners, its).is_empty() && rim(&corners, its).iter().all(|p| p.y <= -0.29));
+        assert!(!rim(&corners, &its).is_empty() && rim(&corners, &its).iter().all(|p| p.y <= -0.29));
+        // And the second shape has the very foot of the first, and no root.
+        let second = sunk(&mesh.clone().with_inserted_indices(Indices::U32(hangs)), &its, true).unwrap();
+        let low = |mesh: &Mesh| {
+            let at = read(mesh, Mesh::ATTRIBUTE_POSITION);
+            let mut low: Vec<IVec3> = mesh.indices().unwrap().iter().map(|i| (at[i] * 1e3).round().as_ivec3()).filter(|p| p.y < 500).collect();
+            low.sort_by_key(|p| p.to_array());
+            low.dedup();
+            low
+        };
+        assert_eq!(low(&second), low(&now));
         // A trunk alone has nothing to hide.
         let alone = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at[..trunk].to_vec())

@@ -486,8 +486,8 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 if under && material == "Bark" && level == 0 {
                     foot = meshes.get(&handle).and_then(roots::foot);
                 }
-                let dug = match foot {
-                    Some(foot) => meshes.get(&handle).and_then(|mesh| roots::sunk(mesh, foot)),
+                let dug = match &foot {
+                    Some(foot) => meshes.get(&handle).and_then(|mesh| roots::sunk(mesh, foot, material == "Bark" && level == 1)),
                     None => (!under && material == "Bark" && level < 2 && switches.on("roots_follow")).then(|| meshes.get(&handle).and_then(roots::dug_out)).flatten(),
                 };
                 digging += since.elapsed();
@@ -524,7 +524,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                     if material == "Bark" {
                         model.wood = Timber::of(mesh);
                         let corners: Vec<Vec3> = mesh.triangles().into_iter().flatten().filter(|t| t.vertices.iter().any(|p| p.y < collision::TRUNK_TOP)).flat_map(|t| t.vertices).collect();
-                        model.tips = foot.map_or_else(|| roots::tips(&corners), |foot| roots::rim(&corners, foot));
+                        model.tips = foot.as_ref().map_or_else(|| roots::tips(&corners), |foot| roots::rim(&corners, foot));
                         model.tops = if under {
                             let far = roots::limit(&corners);
                             roots::along_edges(&corners).filter(|p| p.y < 0.25 && p.xz().length() > far).collect()
