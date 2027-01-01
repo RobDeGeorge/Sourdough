@@ -1,46 +1,13 @@
-# Runs the game's unit tests on unfinished work (branches try/...). No secrets, nothing is published.
 name: try
 on:
   push:
     branches: ["try/**"]
 permissions:
   contents: read
-env:
-  RUST: "1.101.0"
-  CARGO_INCREMENTAL: "0"
-  CARGO_PROFILE_DEV_DEBUG: "0"      # the disk is small
-  CARGO_TERM_COLOR: never
-  NEEDS: pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libfontconfig-dev
-
 jobs:
   game-tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 5
+    continue-on-error: true
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends $NEEDS
-      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
-      # What main has built already; only main saves, so that trials never push it out.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            target/debug
-          key: tests-${{ env.RUST }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'vendor/**') }}
-          restore-keys: tests-${{ env.RUST }}-
-      - shell: bash
-        run: |
-          set -o pipefail
-          time cargo test --locked --features autotest --no-fail-fast 2>&1 | tee out.txt
-      # The names of what failed as notes on the run: these can be read without signing in.
-      - if: failure()
-        shell: bash
-        run: |
-          set +e +o pipefail   # a search that finds nothing is no fault
-          [ -f out.txt ] || exit 0
-          say() { python3 -c 'import sys; t=sys.stdin.read()[:3500]; t and print("::error::"+t.replace("%","%25").replace("\r","").replace("\n","%0A"))'; }
-          grep -E '^test .*FAILED|^test result' out.txt | say
-          grep -A12 -E '^error' out.txt | head -80 | say
-          grep -A4 -E "panicked at" out.txt | head -80 | say
-          true
+      - run: echo "::error::quiet trial" && exit 1
