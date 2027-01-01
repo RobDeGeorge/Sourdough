@@ -174,6 +174,13 @@ const CELLAR_SKIN: vec2<f32> = vec2<f32>(0.08, 0.46);
 // And how much of it hangs in the werewolf's fur.
 const CELLAR_EDGE: f32 = 0.26;
 
+/// Firelight as an eye sees it on a face. A flame gives more than twice as much red as green, skin gives back twice as much again, and so
+/// a face by the hearth came out crimson beside a wall that was plain warm. An eye gets used to a fire; what is no redder than a lantern stays.
+@if(SKIN || HAIR)
+fn on_people(c: vec3<f32>) -> vec3<f32> {
+    return mix(c, vec3<f32>(dot(c, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.38 * smoothstep(1.65, 2.2, c.r / max(c.g, 0.0001)));
+}
+
 // The skin of this pixel, for sun and lamps alike, and which way it faces without its pores (skin.wesl).
 // Set in `fragment`: a strand of hair, how open it lies, and which way it runs.
 @if(HAIR) var<private> strand_here: Strand;
@@ -233,18 +240,18 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
             if surface.prints[3].y > 0.5 {
                 if facing > DARK || flesh.thin > 0.0 {
                     let ends = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
-                    sum += skin_by(lamp.rgb * (unsteady(i) * ends * ends / d2), vec3<f32>(reaches(i, way, deep, max(turned, 0.2))), flesh, body, n, flesh_faces, l, v);
+                    sum += skin_by(on_people(lamp.rgb) * (unsteady(i) * ends * ends / d2), vec3<f32>(reaches(i, way, deep, max(turned, 0.2))), flesh, body, n, flesh_faces, l, v);
                 }
             } else if facing > DARK {
                 let ends = clamp(1.0 - pow(d2 / (reach * reach), 2.0), 0.0, 1.0);
-                sum += skin_by_lamp(lamp.rgb * (unsteady(i) * ends * ends / d2), facing, body, n, l, v) * reaches(i, way, deep, max(turned, 0.2));
+                sum += skin_by_lamp(on_people(lamp.rgb) * (unsteady(i) * ends * ends / d2), facing, body, n, l, v) * reaches(i, way, deep, max(turned, 0.2));
             }
             if far > 0.0 { continue; }
         }
         @if(HAIR) {
             if surface.prints[3].y > 0.5 {
                 let ends = max(1.0 - d2 * d2 / (reach * reach * reach * reach), 0.0);
-                sum += hair_by(lamp.rgb * (unsteady(i) * ends * ends / d2), reaches(i, way, deep, max(turned, 0.4)), hair_open, strand_here, l, v);
+                sum += hair_by(on_people(lamp.rgb) * (unsteady(i) * ends * ends / d2), reaches(i, way, deep, max(turned, 0.4)), hair_open, strand_here, l, v);
                 if far > 0.0 { continue; }
             }
         }
@@ -609,13 +616,13 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
             }
             @if(SKIN) {
                 if !plain {
-                    sum += skin_by((*lamp).color_inverse_square_range.rgb * gives, vec3<f32>(1.0), flesh, body, it.N, flesh_faces, towards, it.V);
+                    sum += skin_by(on_people((*lamp).color_inverse_square_range.rgb) * gives, vec3<f32>(1.0), flesh, body, it.N, flesh_faces, towards, it.V);
                     continue;
                 }
             }
             @if(HAIR) {
                 if !plain {
-                    sum += hair_by((*lamp).color_inverse_square_range.rgb * gives, 1.0, hair_open, strand_here, towards, it.V);
+                    sum += hair_by(on_people((*lamp).color_inverse_square_range.rgb) * gives, 1.0, hair_open, strand_here, towards, it.V);
                     continue;
                 }
             }
@@ -2798,6 +2805,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // walls hand on, a little more of it upwards from the floor.
             let light = air.room_light[indoors];
             fill = sky_light(vec3<f32>(0.0, 0.2, 0.0)) * open + light.rgb * (0.92 - 0.14 * pbr.N.y) * mix(select(0.55, 0.78, indoors == 5), 1.0, min(open.x * 3.0, 1.0)) * left;
+            // A face has the lit walls of the room all round it, and is not one of them.
+            @if(SKIN || HAIR) { fill += on_people(light.rgb) * 0.45 * left; }
             open = vec3<f32>(1.0);
         } else {
             fill = sky_light(pbr.N) + window_light(p, pbr.N);
