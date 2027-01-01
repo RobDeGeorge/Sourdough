@@ -1,0 +1,389 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "sweater-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sweater-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sweater-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sweater-cream-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       214,
+       204,
+       182
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sweater-cream-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       214,
+       204,
+       182
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sweater-red-heavy",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.85
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       142,
+       42,
+       36
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sweater-close",
+   "open": "person:Clothes:turn0.5:near:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       214,
+       204,
+       182
+      ]
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sea-front",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sea-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "fisher"
+    },
+    "body": {
+     "figure": -1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "crop"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sea-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": 0.0
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "laced-back",
+   "open": "person:Clothes:far:back:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": 0.85
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sea-heavy",
+   "open": "person:Clothes:far:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "mara"
+    },
+    "body": {
+     "figure": 1.0,
+     "build": 0.85
+    },
+    "hair": {
+     "cut": "pony"
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker"
+ }
+}
