@@ -10,6 +10,7 @@ use super::skim::{Ride, Sledge};
 use super::skimmer::Skimmer;
 use crate::messages::{Skims, ToUi};
 use crate::player::PlayerCamera;
+use crate::state::AppState;
 use crate::switches::Switches;
 
 /// Over the mouth of her engine: within it her own hull would stand before the sound.
@@ -68,7 +69,9 @@ pub struct SkimmerCriesPlugin;
 
 impl Plugin for SkimmerCriesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, cry.in_set(HearingSystems).in_set(crate::state::Playing));
+        app.add_systems(Update, cry.in_set(HearingSystems).in_set(crate::state::Playing))
+            // Nobody tells of her any more: else she hums on through the loading.
+            .add_systems(OnExit(AppState::Playing), |mut ui: MessageWriter<ToUi>| _ = ui.write(ToUi::Skims(Skims::default())));
     }
 }
 

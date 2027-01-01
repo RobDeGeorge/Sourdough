@@ -49,13 +49,13 @@ const UNDER: usize = GROUND + 1;
 const DIVING: f32 = 14.0;
 const CATCHES: f64 = 0.9;
 /// Switches (note 112) and the menu (note 113): by the ear, at no place in the world. They follow what is heard of her under water.
+const SMALL: [&str; 9] = ["lamp_click", "relay_click", "lantern_wheel", "ui_tick", "ui_key", "ui_slide", "ui_no", "ui_breath", "heart"];
 /// The Skimmer's fan, and the air and the spray round her rider: last of `ALL`.
 const SKIMMER: usize = UNDER + 1 + SMALL.len();
 const SKIMS_BY: usize = SKIMMER + 1;
 /// She is half as loud at 0.4 times as many metres, and gone at four times. Slower than this her fan is no longer heard as one, and fades.
 const SKIMS: f32 = 40.0;
 const STANDS_STILL: f32 = 0.12;
-const SMALL: [&str; 9] = ["lamp_click", "relay_click", "lantern_wheel", "ui_tick", "ui_key", "ui_slide", "ui_no", "ui_breath", "heart"];
 /// The least time from one tick of the menu to the next, and from one notch of a slider; so long after the last it is at its full strength.
 const TICKS: f64 = 1.0 / 12.0;
 const NOTCHES: f64 = 1.0 / 25.0;
