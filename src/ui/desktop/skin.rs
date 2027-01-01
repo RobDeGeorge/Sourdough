@@ -273,8 +273,9 @@ pub fn strands(from: &Image) -> Option<Image> {
         let level = &mut data[start..start + wide * high * 4];
         for (part, (whole, by)) in whole.iter().zip(&mut times).enumerate() {
             let at = within(part, wide, high);
-            // Too few dots left to count: as much as the size before.
-            if at.len() >= 32 {
+            // Too few dots left to count: as much as the size before. Down to four it is counted: curls were a thin gray there, all of it
+            // under the limit, and from 3 m on nothing was left of them but the painted scalp.
+            if at.len() >= 4 {
                 *by = (0..80).map(|i| 1.0 + i as f32 * 0.1).find(|by| covered(level, &at, *by) >= *whole).unwrap_or(9.0);
             }
             at.iter().for_each(|i| level[*i] = (level[*i] as f32 * *by).min(255.0) as u8);
@@ -372,7 +373,14 @@ fn skin(from: &Layers, wish: &Wish) -> Image {
     // Hairs lighter than the skin they stand in do not shade it: between them it is seen, and each is seen on it.
     let pale_hair = smooth(0.02, 0.25, (wish.hair.element_sum() - tone.element_sum()) / 3.0);
     // How much of the scalp is seen dark at a place: nowhere does it end sharply.
-    let ground = |i: usize| edge.as_ref().map_or(0.0, |edge| smooth(0.40, 0.97, Between::new(i, size, from.size).of(edge)[0]));
+    // Before the ears most slowly: there fewer and fewer hairs grow, and a dark shape with a corner would be left between them.
+    let ground = |i: usize| {
+        edge.as_ref().map_or(0.0, |edge| {
+            let low = smooth(0.24, 0.36, (i as u32 / size.x) as f32 / size.y as f32);
+            let here = Between::new(i, size, from.size).of(edge)[0];
+            smooth(0.40 + 0.14 * low, 0.97 + 0.03 * low, here)
+        })
+    };
     // Hair that has just been cut shows its skin between.
     let shadow = (tone * 0.30 + wish.hair * 0.50).lerp(tone * 0.10 + wish.hair * 0.85, smooth(0.6, 1.0, stubble));
     let to = |v: f32| v / 255.0;
@@ -813,6 +821,27 @@ mod tests {
         for _ in 1..5 {
             (at, long) = (at + long, long / 4);
             assert!((share(&data[at..at + long]) - first).abs() < 0.12);
+        }
+    }
+
+    /// Strips of curls are as narrow as a dot from 3 m on, and then the smallest pictures are asked.
+    #[test]
+    fn curls_are_there_from_afar() {
+        for name in ["own-curls", "own-locks"] {
+            let file = image::open(format!("{}/assets/things/people/page/{name}.png", env!("CARGO_MANIFEST_DIR"))).unwrap().to_rgba8();
+            let (wide, high) = (file.width() as usize, file.height() as usize);
+            let size = Extent3d { width: file.width(), height: file.height(), depth_or_array_layers: 1 };
+            let made = strands(&Image::new(size, TextureDimension::D2, file.into_raw(), TextureFormat::Rgba8Unorm, RenderAssetUsages::MAIN_WORLD)).unwrap();
+            let data = made.data.unwrap();
+            // The upper half, where the locks are; down to where each of the eight is one dot wide.
+            let share = |start: usize, dots: usize| (0..dots).filter(|i| data[start + i * 4 + 3] > 127).count() as f32 / dots as f32;
+            let first = share(0, wide * high / 2);
+            let mut start = 0;
+            for level in 1..=(wide / 8).ilog2() {
+                start += (wide >> (level - 1)) * (high >> (level - 1)) * 4;
+                let now = share(start, (wide >> level) * (high >> level) / 2);
+                assert!(now > first * 0.85, "{name}, {level}: {now} of {first}");
+            }
         }
     }
 

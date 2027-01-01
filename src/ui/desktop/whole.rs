@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 
 use super::cloths::Cloths;
-use super::figure::{Dye, Piece, colour, dressed, hairs_of, more_hands, nameless, numbers, one_by_one, painted_hairs, pieces, shines, tied, work_out};
+use super::figure::{Dye, Piece, colour, dressed, in_the_world, more_hands, nameless, numbers, one_by_one, painted_hairs, pieces, shines, tied, work_out};
 use super::folk::Person;
 use super::keep::Kept;
 use super::layers::{self, Layer};
@@ -101,9 +101,11 @@ fn ask(whole: &mut Whole, who: &Person, (assets, cloths, images): (&AssetServer,
     if whole.who.as_ref() == Some(&who) {
         return;
     }
-    let pieces: Vec<Piece> = pieces(&who).into_iter().chain(more_hands(&who)).collect();
-    let cloths = pieces.iter().filter_map(|p| Some((p.called, cloths.of(p.called, assets, images)?))).collect();
-    let pieces = pieces
+    let worn: Vec<_> = pieces(&who).into_iter().chain(more_hands(&who)).map(|p| Piece { file: in_the_world(p.file), ..p }).collect();
+    let mut hairs: Vec<_> = worn.iter().filter(|p| p.dye == Dye::Hair).filter_map(|p| painted_hairs(&p.file)).map(|(name, _)| name).collect();
+    hairs.dedup();
+    let cloths = worn.iter().filter_map(|p| Some((p.called, cloths.of(p.called, assets, images)?))).collect();
+    let pieces = worn
         .into_iter()
         .map(|p| {
             let file = format!("things/people/{}.glb", p.file);
@@ -113,7 +115,7 @@ fn ask(whole: &mut Whole, who: &Person, (assets, cloths, images): (&AssetServer,
         .collect();
     whole.work = None;
     let layers = layers_of(&who.from).map(|l| numbers(assets, format!("things/people/skin/{}-{l}.png", who.from))).collect();
-    let hairs = hairs_of(&who).into_iter().map(|name| (name, numbers(assets, format!("things/people/page/{name}.png")))).collect();
+    let hairs = hairs.into_iter().map(|name| (name, numbers(assets, format!("things/people/page/{name}.png")))).collect();
     whole.coming = Some(Coming { kit: assets.load("things/people/kit.folk"), pieces, layers, shine: shines(assets, &who.from), hairs, cloths, hand: HAND.map(|l| numbers(assets, l.to_string())), who: who.clone(), follow });
     whole.who = Some(who);
 }
