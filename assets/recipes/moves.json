@@ -37,5 +37,10 @@
   "hands": 2,
   "sidles": 0.8,
   "pulls": 0.6,
-  "head_rounds": 0.16
+  "ladder": 1.7,
+  "rope": 1.1,
+  "head_rounds": 0.16,
+  "fades": 3,
+  "most": 13,
+  "turns": 1.92
 }
