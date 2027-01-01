@@ -316,10 +316,10 @@ fn cabin(aboard: Res<Aboard>, switches: Res<Switches>, ships: Query<&Transform, 
     // Both stand upright.
     cabin.thumbs = [Vec3::Y; 2];
     let (side, by) = aboard.way_out(frame);
-    let over_wing = by == By::Wing && switches.on("ship_steps");
+    let over_wing = by == WayOut::Wing && switches.on("ship_steps");
     cabin.climbs = aboard.at < OFF_LADDER && !over_wing;
     cabin.slides = cabin.climbs && side < 0.0;
-    if switches.on("ship_steps") && !cabin.climbs && aboard.at < WHEN[4] && by != By::Air {
+    if switches.on("ship_steps") && !cabin.climbs && aboard.at < WHEN[4] && by != WayOut::Air {
         let (feet, turned) = if over_wing { steps_over_wing(aboard.at) } else { steps_in(aboard.at) };
         // Out on her other side all of it is the other way round.
         let as_it_lies = |both: [Vec3; 2]| {
@@ -347,13 +347,13 @@ fn cabin(aboard: Res<Aboard>, switches: Res<Switches>, ships: Query<&Transform, 
 
 /// How one gets out: down her side, on foot over a wing, or, where there is neither, high over her to bow, stern or a rock.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum By {
+enum WayOut {
     Side,
     Wing,
     Air,
 }
 
-impl By {
+impl WayOut {
     /// Where the feet are to stand, in her own space.
     fn to(feet: Vec3) -> Self {
         let off = Vec3::new(feet.x.abs(), feet.y + 0.09, feet.z) - ON_WING * Vec3::new(-1.0, 1.0, 1.0);
@@ -369,12 +369,12 @@ impl By {
 
 impl Aboard {
     /// Out on her other side is -1, and by which way, as the place lies.
-    fn way_out(&self, at: &Transform) -> (f32, By) {
+    fn way_out(&self, at: &Transform) -> (f32, WayOut) {
         if !self.leaving {
-            return (1.0, By::Side);
+            return (1.0, WayOut::Side);
         }
         let to = at.compute_affine().inverse().transform_point3(self.to);
-        (if to.x > 0.3 { -1.0 } else { 1.0 }, By::to(to))
+        (if to.x > 0.3 { -1.0 } else { 1.0 }, WayOut::to(to))
     }
 
     /// Is somebody in this one, or on the way in or out?
@@ -824,7 +824,7 @@ fn board(
         if let ("parked", true, Some(feet)) = (now.unwrap_or(""), intent.interact, ship.ashore) {
             let was = (aboard.leaving, aboard.to);
             (aboard.leaving, aboard.to) = (true, feet);
-            if aboard.at < WHEN[4] && aboard.way_out(at) != (1.0, By::Side) {
+            if aboard.at < WHEN[4] && aboard.way_out(at) != (1.0, WayOut::Side) {
                 // Still on the way in from the ladder: any other way out begins in the seat, or the eye would jump across.
                 (aboard.leaving, aboard.to) = was;
             } else {
@@ -1193,8 +1193,8 @@ fn climb(
     let (side, by) = aboard.way_out(at);
     let place = |i: usize| match i {
         0 => start,
-        1 if by == By::Air => at.transform_point(Vec3::new(-1.5 * side, 3.4, -0.6)),
-        1..=3 if by == By::Wing => at.transform_point(OVER_WING[i - 1] * Vec3::new(side, 1.0, 1.0)),
+        1 if by == WayOut::Air => at.transform_point(Vec3::new(-1.5 * side, 3.4, -0.6)),
+        1..=3 if by == WayOut::Wing => at.transform_point(OVER_WING[i - 1] * Vec3::new(side, 1.0, 1.0)),
         _ => at.transform_point(WAY_IN[i] * Vec3::new(side, 1.0, 1.0)),
     };
     let i = (0..4).find(|i| along < WHEN[i + 1]).unwrap_or(3);
@@ -1205,7 +1205,7 @@ fn climb(
     let out = if i == 3 { Vec3::ZERO } else { (place(i + 2) - a) * 0.5 };
     let (k2, k3) = (k * k, k * k * k);
     let mut eye = a * (2.0 * k3 - 3.0 * k2 + 1.0) + into * (k3 - 2.0 * k2 + k) + b * (3.0 * k2 - 2.0 * k3) + out * (k3 - k2);
-    if i == 0 && by == By::Side {
+    if i == 0 && by == WayOut::Side {
         // Upright as far as the ladder, and only then up: whoever rose on the way there walked on air.
         const WALKS: f32 = 0.5;
         // And close to it by then: whoever still came nearer on the first rungs hung far back from them.
@@ -1225,7 +1225,7 @@ fn climb(
         // Behind her one doesn't go round with the seat when she rolls.
         eye = at.translation + ship.craft.level() * PILOT;
     }
-    if along > 0.0 && along < WHEN[2] && side > 0.0 && by == By::Side {
+    if along > 0.0 && along < WHEN[2] && side > 0.0 && by == WayOut::Side {
         // Hand over hand.
         eye += at.rotation * Vec3::Z * (along * 12.0).sin() * 0.025;
         let rung = (along / 0.22) as u32;
@@ -1236,7 +1236,7 @@ fn climb(
     }
     if !aboard.seated() {
         // Look at the ladder, then ahead. Whoever moves the mouse adds to it.
-        let (want, sure) = if by == By::Wing { (Vec2::new(steps_over_wing(along).1 * side, -0.45), 5.0) } else { looks(i, aboard.leaving, side) };
+        let (want, sure) = if by == WayOut::Wing { (Vec2::new(steps_over_wing(along).1 * side, -0.45), 5.0) } else { looks(i, aboard.leaving, side) };
         let e = 1.0 - (-sure * dt).exp();
         intent.yaw += super::flight::between(intent.yaw, ship.craft.heading + want.x) * e;
         intent.pitch += (want.y - intent.pitch) * e;
@@ -1569,9 +1569,9 @@ mod tests {
             let heights: Vec<f32> = if wing { vec![1.45, 1.61, 1.75] } else { (0..=30).map(|i| 1.0 - i as f32 * 0.1).collect() };
             for y in heights {
                 let feet = place.with_y(y);
-                let by = By::to(feet);
-                assert_eq!(by == By::Wing, wing, "{feet}: {by:?}");
-                if by == By::Side {
+                let by = WayOut::to(feet);
+                assert_eq!(by == WayOut::Wing, wing, "{feet}: {by:?}");
+                if by == WayOut::Side {
                     assert!(feet.z.abs() < 4.0 && y <= 0.5, "{feet}");
                 }
             }
