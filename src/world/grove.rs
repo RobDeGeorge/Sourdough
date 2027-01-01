@@ -246,6 +246,8 @@ struct Model {
     /// The corners of its lowest wood, three to a face, for those that stand on a slope; and the ends of its roots.
     low: Arc<Vec<Vec3>>,
     tips: Vec<Vec3>,
+    /// It has no roots, and `tips` are the lower end of its trunk, which nobody may see.
+    ends_below: bool,
     /// The upper side of its roots, for the list of note 144; with `roots_under` all low bark further out than one should see any.
     #[cfg_attr(not(feature = "autotest"), allow(dead_code))]
     tops: Vec<Vec3>,
@@ -475,7 +477,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 break;
             }
             names.sort();
-            let mut model = Model { levels: default(), far: default(), solid: None, low: default(), tips: vec![], tops: vec![], wood: default(), reach: 0.0, paint: default(), upright: true, bark: vec![], needles: false };
+            let mut model = Model { levels: default(), far: default(), solid: None, low: default(), tips: vec![], ends_below: false, tops: vec![], wood: default(), reach: 0.0, paint: default(), upright: true, bark: vec![], needles: false };
             // Its nearest bark comes first, and says where the foot is for all its shapes.
             let mut foot = None;
             for name in names {
@@ -486,10 +488,11 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                 if under && material == "Bark" && level == 0 {
                     foot = meshes.get(&handle).and_then(roots::foot);
                 }
-                let dug = match foot {
-                    Some(foot) => meshes.get(&handle).and_then(|mesh| roots::sunk(mesh, foot)),
+                let dug = match &foot {
+                    Some(foot) => meshes.get(&handle).and_then(|mesh| roots::sunk(mesh, foot, material == "Bark" && level == 1)),
                     None => (!under && material == "Bark" && level < 2 && switches.on("roots_follow")).then(|| meshes.get(&handle).and_then(roots::dug_out)).flatten(),
                 };
+                let bare = foot.as_ref().filter(|_| material == "Bark" && level == 0).and_then(|_| meshes.get(&handle)).and_then(roots::bare);
                 digging += since.elapsed();
                 let handle = dug.map_or(handle, |dug| meshes.add(dug));
                 if level >= 2 && meshes.get(&handle).is_some_and(bark_among_leaves) && let Some(mut far) = meshes.get_mut(&handle) {
@@ -518,20 +521,23 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                         "Rock" => Some(SolidDef::Hull),
                         _ => None,
                     };
+                    let solid = bare.as_ref().unwrap_or(mesh);
                     if shape.is_some() {
-                        model.solid = collision::collider(shape, mesh);
+                        model.solid = collision::collider(shape, solid);
                     }
                     if material == "Bark" {
-                        model.wood = Timber::of(mesh);
-                        let corners: Vec<Vec3> = mesh.triangles().into_iter().flatten().filter(|t| t.vertices.iter().any(|p| p.y < collision::TRUNK_TOP)).flat_map(|t| t.vertices).collect();
-                        model.tips = roots::tips(&corners);
+                        model.wood = Timber::of(solid);
+                        let lowest = |mesh: &Mesh| -> Vec<Vec3> { mesh.triangles().into_iter().flatten().filter(|t| t.vertices.iter().any(|p| p.y < collision::TRUNK_TOP)).flat_map(|t| t.vertices).collect() };
+                        let corners = lowest(mesh);
+                        model.ends_below = foot.is_some();
+                        model.tips = foot.as_ref().map_or_else(|| roots::tips(&corners), |foot| roots::rim(&corners, foot));
                         model.tops = if under {
                             let far = roots::limit(&corners);
                             roots::along_edges(&corners).filter(|p| p.y < 0.25 && p.xz().length() > far).collect()
                         } else {
                             roots::tops(&corners)
                         };
-                        model.low = Arc::new(if model.tips.is_empty() { vec![] } else { corners });
+                        model.low = Arc::new(if model.tips.is_empty() { vec![] } else { lowest(solid) });
                     }
                     model.upright &= material != "Rock";
                 }
@@ -663,6 +669,19 @@ fn lies(points: &super::tiles::Points, offset: Vec2, wide: f32, steps: usize, s:
     })
 }
 
+/// How much deeper a trunk without roots has to stand, so that its lower end is under the ground all round, and under what lies a
+/// step further out: at the edge of a rock it looked out below. Not more than `DEEPEST`, for there are trees above a cliff.
+fn deeper(points: &super::tiles::Points, offset: Vec2, wide: f32, steps: usize, place: &Transform, model: &Model, tag: u32) -> f32 {
+    const DEEPEST: f32 = 0.9;
+    let out = |tip: &Vec3| {
+        let at = place.transform_point(*tip);
+        let end = at.y + roots::lift(at - place.translation, tag);
+        let away = (at.xz() - place.translation.xz()).normalize_or_zero();
+        [0.0, 0.3, 0.6].map(|step| at.xz() + away * step + offset).into_iter().filter(|p| p.min_element() >= 0.0 && p.max_element() <= wide).map(|p| end + 0.15 - points.spot(p, wide, steps).high).fold(0.0, f32::max)
+    };
+    model.tips.iter().map(out).fold(0.0, f32::max).min(DEEPEST)
+}
+
 /// For the list of note 144: whose roots end in the air, as they were made and as they lie now, and how many places of their upper
 /// side can be seen; also those of which less than half can. With `under` (note 167) none of those places should be seen at all.
 #[cfg(feature = "autotest")]
@@ -721,9 +740,13 @@ fn grow(lot: Lot, over: Square, land: &Kept, models: &[Vec<Model>], ways: &Ways,
         if !model.upright && ways.plan.streams.iter().any(|w| w.runs(least.as_vec2() + s.at.xz(), 0.5)) {
             continue;
         }
-        let place = place(&ways.rules[s.rule], model, s);
+        let mut place = place(&ways.rules[s.rule], model, s);
+        let tag = if ways.roots && !model.tips.is_empty() && (lot.how == How::Each || model.ends_below) { lies(&points, offset, over.wide as f32, ways.plan.patch, s) } else { 0 };
+        if model.ends_below {
+            // Near and far alike, or it would sink when its shape changes.
+            place.translation.y -= deeper(&points, offset, over.wide as f32, ways.plan.patch, &place, model, tag);
+        }
         if lot.how == How::Each {
-            let tag = if ways.roots && !model.tips.is_empty() { lies(&points, offset, over.wide as f32, ways.plan.patch, s) } else { 0 };
             #[cfg(feature = "autotest")]
             if std::env::var("MINDTIDE_ROOTS").is_ok() && !model.tips.is_empty() {
                 clear_of_the_ground(&points, offset, over, ways.plan.patch, least, &place, model, tag, &ways.rules[s.rule].kind, ways.under);
@@ -1286,7 +1309,7 @@ mod tests {
         let (painted, meshes) = (Assets::<Painted>::default(), Assets::<Mesh>::default());
         let (bark, leaf) = (painted.reserve_handle(), painted.reserve_handle());
         let part = |paint: &Handle<Painted>| (meshes.reserve_handle(), paint.clone());
-        let model = |levels| Model { levels, far: default(), solid: None, low: default(), tips: vec![], tops: vec![], wood: default(), reach: 1.0, paint: default(), upright: true, bark: vec![], needles: false };
+        let model = |levels| Model { levels, far: default(), solid: None, low: default(), tips: vec![], ends_below: false, tops: vec![], wood: default(), reach: 1.0, paint: default(), upright: true, bark: vec![], needles: false };
         let models = vec![vec![model([vec![part(&bark), part(&leaf)], vec![part(&bark)], vec![], vec![]]), model([vec![part(&bark)], vec![], vec![], vec![]])]];
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(AppState::Building);
@@ -1427,7 +1450,7 @@ mod tests {
         let area = CurrentArea { id: "twinmoon_cove".into(), def, layout, spawn, tune: default(), recipes: default(), lamp_map: default() };
         let (painted, meshes) = (Assets::<Painted>::default(), Assets::<Mesh>::default());
         let part = || vec![(meshes.reserve_handle(), painted.reserve_handle())];
-        let model = |reach| Model { levels: [part(), part(), part(), vec![]], far: default(), solid: None, low: default(), tips: vec![], tops: vec![], wood: default(), reach, paint: default(), upright: true, bark: vec![], needles: false };
+        let model = |reach| Model { levels: [part(), part(), part(), vec![]], far: default(), solid: None, low: default(), tips: vec![], ends_below: false, tops: vec![], wood: default(), reach, paint: default(), upright: true, bark: vec![], needles: false };
         let mut growing = Growing::nothing(false);
         growing.models = Arc::new(vec![vec![model(2.0), model(7.0), model(20.0)]]);
         // A fan of them, as far as single trees go at the widest, and some as far as a scope brings near.
