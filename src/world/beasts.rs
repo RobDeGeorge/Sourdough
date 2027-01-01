@@ -6,6 +6,7 @@
 //! painted.wesl: neck, tail, the wave of swimming, breath and flippers.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use avian3d::prelude::*;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -47,7 +48,40 @@ fn home(area: &str) -> Option<Vec2> {
 
 /// How high the ground is, every half metre, once somebody has asked. By place in the world, not as drawn.
 #[derive(Default)]
-pub(super) struct Heights(Mutex<HashMap<IVec2, f32>>);
+pub(super) struct Heights(Mutex<HashMap<IVec2, f32>>, Mutex<OpenSea>);
+
+/// Where nothing solid lay when somebody last asked, out at sea and where land has not come yet, and what was taken for the ground
+/// there. Not for good, for land may come. Until 1 January that was asked anew each time: four dolphins that nobody saw sent some
+/// hundred rays into nothing at each of their steps, up to three milliseconds in one picture.
+#[derive(Default)]
+struct OpenSea(HashMap<IVec2, (f32, f64)>);
+
+impl OpenSea {
+    /// So many seconds it holds, and so many places are kept.
+    const HOLDS: f64 = 2.0;
+    const MOST: usize = 4096;
+
+    fn at(&self, cell: IVec2, now: f64) -> Option<f32> {
+        // A little longer here than there, or all would be asked for again at once.
+        let holds = Self::HOLDS * (1.0 + 0.125 * f64::from((cell.x ^ cell.y) & 7));
+        self.0.get(&cell).filter(|(_, when)| now - when < holds).map(|(high, _)| *high)
+    }
+
+    fn note(&mut self, cell: IVec2, high: f32, now: f64) {
+        if self.0.len() >= Self::MOST {
+            self.0.clear();
+        }
+        self.0.insert(cell, (high, now));
+    }
+}
+
+/// The switch `open_sea`, as it was last read.
+static REMEMBERS: AtomicBool = AtomicBool::new(true);
+
+fn now() -> f64 {
+    static BEGUN: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
+    BEGUN.elapsed().as_secs_f64()
+}
 
 const STEP: f32 = 0.5;
 
@@ -75,6 +109,11 @@ impl Here<'_, '_, '_> {
         if let Some(y) = known.get(&cell) {
             return *y;
         }
+        let (remembers, now) = (REMEMBERS.load(Relaxed), now());
+        let mut open = self.heights.1.lock().expect("nobody panics with it in hand");
+        if remembers && let Some(y) = open.at(cell, now) {
+            return y;
+        }
         let p = cell.as_vec2() * STEP - self.off;
         let top = self.middle + 14.0;
         match self.space.cast_ray(Vec3::new(p.x, top, p.y), Dir3::NEG_Y, 40.0, true, self.solid) {
@@ -83,7 +122,11 @@ impl Here<'_, '_, '_> {
                 top - hit.distance
             }
             // Out at sea nothing is solid, nor is land that is far off.
-            None => self.bed(p + self.off).unwrap_or(self.middle - 20.0),
+            None => {
+                let high = self.bed(p + self.off).unwrap_or(self.middle - 20.0);
+                open.note(cell, high, now);
+                high
+            }
         }
     }
 }
@@ -143,6 +186,7 @@ pub struct BeastsPlugin;
 impl Plugin for BeastsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SealAt>()
+            .add_systems(Update, (|switches: Res<Switches>| REMEMBERS.store(switches.on("open_sea"), Relaxed)).run_if(resource_exists_and_changed::<Switches>))
             .add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Beasts>())
             .add_systems(OnEnter(AppState::Building), begin)
             .add_systems(Update, live.run_if(resource_exists::<Beasts>.and_then(resource_exists::<CurrentArea>).and_then(in_state(AppState::Playing))));
@@ -285,6 +329,21 @@ mod tests {
 
     fn pose(at: Vec3) -> Pose {
         Pose { at, turn: Quat::IDENTITY, bend: [0.0; 4], parts: [0.0, 0.0, 0.0, 0.5, 0.0, 0.0], glow: 0.0, under: false, visible: true }
+    }
+
+    /// Land that comes later is found: what was noted over open sea is forgotten after a while, and never grows without end.
+    #[test]
+    fn open_sea_is_remembered_for_a_while_only() {
+        let mut open = OpenSea::default();
+        let cell = IVec2::new(-60, 40);
+        assert_eq!(open.at(cell, 10.0), None);
+        open.note(cell, -9.5, 10.0);
+        assert_eq!(open.at(cell, 11.9), Some(-9.5));
+        assert_eq!(open.at(cell, 14.1), None);
+        for x in 0..10_000 {
+            open.note(IVec2::new(x, 0), 0.0, 20.0);
+        }
+        assert!(open.0.len() <= OpenSea::MOST);
     }
 
     #[test]
