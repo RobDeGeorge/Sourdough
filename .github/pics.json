@@ -1,0 +1,194 @@
+{
+ "area": "twinmoon_cove",
+ "env": {
+  "MINDTIDE_OFFSCREEN": "1400x1400",
+  "MINDTIDE_ON": "person_maker,real_skins"
+ },
+ "views": [
+  {
+   "name": "silas-straw_hat",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "silas"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      118,
+      76,
+      57
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "stubble",
+     "color": [
+      196,
+      192,
+      186
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "straw_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "silas-straw_hat-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "silas"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      118,
+      76,
+      57
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "crop",
+     "beard": "stubble",
+     "color": [
+      196,
+      192,
+      186
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "straw_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ines-souwester",
+   "open": "near:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "ines"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      241,
+      211,
+      189
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "bob",
+     "beard": "none",
+     "color": [
+      74,
+      50,
+      34
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "souwester"
+     }
+    ]
+   }
+  },
+  {
+   "name": "ines-souwester-side",
+   "open": "near:side:day",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "ines"
+    },
+    "body": {},
+    "skin": {
+     "tone": [
+      241,
+      211,
+      189
+     ]
+    },
+    "eyes": {},
+    "hair": {
+     "cut": "bob",
+     "beard": "none",
+     "color": [
+      74,
+      50,
+      34
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "souwester"
+     }
+    ]
+   }
+  }
+ ],
+ "as": "people"
+}
