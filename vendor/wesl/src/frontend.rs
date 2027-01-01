@@ -15,6 +15,7 @@ use wgsl_parse::{
 
 use crate::{
     SyntaxUtil,
+    kept,
     error::{Diagnostic, Error, ResolveError, UsageError},
     mangler::{self, Mangler},
     pass::{self, CompilerDriver, Features, Module, UsedItems},
@@ -265,6 +266,24 @@ pub fn compile(
 ) -> Result<CompileResult, Error> {
     let _counts = Counts::new(0);
     SPENT[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // Mindtide: a finished text that was kept is taken, and one that was not is kept now.
+    let Some(place) = kept::place(main_path, options, options.validate && checks(), resolver) else {
+        return compile_anew(main_path, options, resolver);
+    };
+    if let Some(made) = kept::take(&place, resolver) {
+        return Ok(made);
+    }
+    let listens = kept::Listens::new(resolver);
+    let made = compile_anew(main_path, options, &listens)?;
+    kept::put(&place, listens, &made);
+    Ok(made)
+}
+
+fn compile_anew(
+    main_path: &ModulePath,
+    options: &CompileOptions,
+    resolver: &impl Resolver,
+) -> Result<CompileResult, Error> {
     let mangler = Box::<dyn Mangler>::from(options.mangler);
 
     if options.sourcemap {
@@ -279,6 +298,7 @@ pub fn compile(
             modules: res.modules,
             sourcemap: Some(sourcemap),
             used_items: res.used_items,
+            kept: None,
         })
     } else {
         let mut pass = CompilationPass::new(main_path, options, &resolver, &mangler);
@@ -288,6 +308,7 @@ pub fn compile(
             modules: res.modules,
             sourcemap: None,
             used_items: res.used_items,
+            kept: None,
         })
     }
 }
@@ -312,6 +333,7 @@ pub async fn compile_async(
             modules: res.modules,
             sourcemap: Some(sourcemap),
             used_items: res.used_items,
+            kept: None,
         })
     } else {
         let mut pass = CompilationPass::new(main_path, options, &resolver, &mangler);
@@ -321,6 +343,7 @@ pub async fn compile_async(
             modules: res.modules,
             sourcemap: None,
             used_items: res.used_items,
+            kept: None,
         })
     }
 }
@@ -508,6 +531,8 @@ pub struct CompileResult {
     pub modules: Vec<Module>,
     pub sourcemap: Option<BasicSourceMap>,
     pub used_items: UsedItems,
+    /// Mindtide: the finished text as it was kept. Then there is no syntax tree, and of the modules only their paths.
+    pub kept: Option<String>,
 }
 
 impl CompileResult {
@@ -572,7 +597,10 @@ impl CompileResult {
 
 impl std::fmt::Display for CompileResult {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.syntax.fmt(f)
+        match &self.kept {
+            Some(text) => f.write_str(text),
+            None => self.syntax.fmt(f),
+        }
     }
 }
 
