@@ -268,6 +268,8 @@ pub struct Moves {
     let_go: f32,
     /// Seconds since one let go of a ladder or a rope, and whether that was in this same leap.
     off_it: f32,
+    /// Off a cable with a jump to the side, and not on the ground since.
+    slung: bool,
     dropped: bool,
     /// Seconds in the air.
     aloft: f32,
@@ -282,7 +284,7 @@ pub struct Moves {
 
 impl Default for Moves {
     fn default() -> Self {
-        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false, stood: false, lies: Vec3::Y }
+        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, slung: false, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false, stood: false, lies: Vec3::Y }
     }
 }
 
@@ -514,6 +516,7 @@ impl Moves {
         self.off_it += secs;
         self.off_wall += secs;
         self.dropped &= m.ground.is_none();
+        self.slung &= m.ground.is_none();
         self.leapt_for += secs;
         self.aloft = if m.ground.is_none() { self.aloft + secs } else { 0.0 };
         self.wants = match m.ground.is_none() {
@@ -831,7 +834,8 @@ impl Moves {
             let side = if ask.way.dot(right) < -0.05 { -right } else { right };
             // Too late to get past the gate's posts: then it is as at the end, on between them with all the speed, and no hop up into the beam.
             let past = ASIDE * (left + GATE) > CLEARS * goes.with_y(0.0).length();
-            m.vel = if ask.jump && past { goes.with_y(r.wall_up + goes.y.max(0.0)) + side * ASIDE } else { goes };
+            self.slung = ask.jump && past;
+            m.vel = if self.slung { goes.with_y(r.wall_up + goes.y.max(0.0)) + side * ASIDE } else { goes };
             return false;
         }
         // The body swings in under the hands while it goes along.
@@ -1056,6 +1060,10 @@ fn ledge(feet: Vec3, tall: &Solids, way: Vec3, r: &MovesRecipe) -> Option<(Vec3,
 pub fn carried(m: &mut Motion, moves: &Moves, ask: Ask, wish: Vec3, r: &MovesRecipe, dt: Duration) -> Vec3 {
     let (flat, level, secs) = (m.vel.with_y(0.0), wish.with_y(0.0), dt.as_secs_f32());
     let (speed, wanted) = (flat.length(), level.length());
+    // Straight off a cable it goes to the side first, whatever key is still down: pulled ahead at once one would end at the gate's post.
+    if moves.slung && moves.off_it < LEAVES && m.ground.is_none() && speed > 0.1 {
+        return flat;
+    }
     if !ask.sprint || wanted < 0.1 || speed < 0.1 {
         return wish;
     }
