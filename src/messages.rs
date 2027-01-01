@@ -135,6 +135,8 @@ pub enum ToGame {
     Settings {
         sensitivity: Option<f32>,
         fov_deg: Option<f32>,
+        /// How much the view goes along with what the body does, 0 to 100.
+        sways: Option<f32>,
     },
     /// Where notes were left that nobody has settled: see `marks.rs`.
     Marks { at: Vec<Mark> },

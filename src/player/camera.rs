@@ -29,14 +29,41 @@ const SLIDE_TIPS: f32 = 0.07;
 /// So much lower than crouching the eye is in a slide, in metres, and so much wider one sees at 12 m/s, in radians.
 const SLIDE_LOWER: f32 = 0.20;
 const SLIDE_WIDER: f32 = 0.16;
+/// The same for speed as such, from a run up to this many metres a second more (switch `speed_widens`); and what a slide has of it at least.
+const WIDER: (f32, f32) = (0.12, 4.6);
+const SLIDE_LEAST: f32 = 0.07;
 /// After a leap the eye goes down by so much for each metre a second one fell faster than a step, and never further than that.
 const DIPS: f32 = 0.016;
 const DIPS_MOST: f32 = 0.14;
 const STEP_FALLS: f32 = 2.5;
 /// How quickly the knees give and stretch: deepest after 1 / this, in seconds.
 const KNEES: f32 = 13.0;
-const WALL_TIPS: f32 = 0.16;
+/// 5 degrees along a wall.
+const WALL_TIPS: f32 = 0.087;
 const DEFAULT_FOV_DEG: f32 = 60.0;
+
+/// How much the view goes along with what the body does: its roll, its width, its dips and steps. 1 is as the numbers here say it, which
+/// is 60 % on the page of settings; 0 is a view that stays level and as wide as it is.
+#[derive(Resource, Clone, Copy)]
+pub struct Sways(pub f32);
+
+impl Default for Sways {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+impl Sways {
+    fn of(percent: f32) -> Self {
+        Self(percent.clamp(0.0, 100.0) / 60.0)
+    }
+}
+
+/// How much wider one sees at that speed, in radians: nothing up to a run, or every step would change the picture.
+fn widens(speed: f32, run: f32, slides: bool) -> f32 {
+    let by = WIDER.0 * ((speed - run) / WIDER.1).clamp(0.0, 1.0);
+    if slides { by.max(SLIDE_LEAST) } else { by }
+}
 
 #[derive(Component, Default)]
 pub struct PlayerCamera {
@@ -128,7 +155,7 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Outlook>().init_resource::<Stoop>().add_message::<Jar>().add_systems(OnEnter(AppState::Building), spawn_camera).add_systems(
+        app.init_resource::<Outlook>().init_resource::<Stoop>().init_resource::<Sways>().add_message::<Jar>().add_systems(OnEnter(AppState::Building), spawn_camera).add_systems(
             Update,
             (follow_player.in_set(crate::state::Playing), apply_fov).in_set(CameraSystems),
         );
@@ -219,11 +246,12 @@ pub(super) fn follow_player(
     switches: Res<crate::switches::Switches>,
     player: Single<(&Player, &Motion, &MoveMode, &Moves)>,
     camera: Single<(&mut PlayerCamera, &mut Transform)>,
-    (mut jarrings, feel, stoop): (MessageReader<Jar>, Option<Res<crate::feel::Feel>>, Option<ResMut<Stoop>>),
+    (mut jarrings, feel, stoop, sways): (MessageReader<Jar>, Option<Res<crate::feel::Feel>>, Option<ResMut<Stoop>>, Option<Res<Sways>>),
 ) {
     let (player, motion, mode, moves) = *player;
     let (mut camera, mut transform) = camera.into_inner();
     let dt = time.delta_secs();
+    let sways = sways.map_or(1.0, |s| s.0);
 
     // `previous` is kept at the height of whoever stands: `mod.rs`.
     let body = player.drawn_body(motion, fixed.overstep_fraction());
@@ -254,7 +282,11 @@ pub(super) fn follow_player(
     camera.bob = camera.bob.lerp(sway, (8.0 * dt).min(1.0));
     camera.stride += dt * (3.2 + speed);
     let down = if moves.sliding() { EYE_HEIGHT - LOW_EYE + SLIDE_LOWER } else if motion.low { EYE_HEIGHT - LOW_EYE } else { 0.0 };
-    let rush = if moves.sliding() { SLIDE_WIDER * (speed / 12.0).min(1.3) } else { 0.0 };
+    let rush = match switches.on("speed_widens") {
+        true if *mode == MoveMode::Walk => widens(speed, motion.limbs.run, moves.sliding()),
+        false if moves.sliding() => SLIDE_WIDER * (speed / 12.0).min(1.3),
+        _ => 0.0,
+    } * sways;
     camera.rush += (rush - camera.rush) * (1.0 - (-if rush > camera.rush { 9.0 } else { 5.0 } * dt).exp());
     camera.down += (down - camera.down) * (1.0 - (-11.0 * dt).exp());
     // Whoever crouches already bends no further for it than they are down.
@@ -262,7 +294,7 @@ pub(super) fn follow_player(
         let to = if walking { s.to } else { 0.0 };
         s.goes(to, dt)
     });
-    eye.y += camera.lag - camera.down.max(stoop) - camera.dip.0.min(DIPS_MOST) + camera.stride.sin() * camera.bob;
+    eye.y += camera.lag - camera.down.max(stoop) - (camera.dip.0.min(DIPS_MOST) - camera.stride.sin() * camera.bob) * sways;
 
     let tip = if moves.sliding() { SLIDE_TIPS } else { 0.0 };
     // Along a wall one leans away from it.
@@ -275,7 +307,7 @@ pub(super) fn follow_player(
     camera.jarred = if left < 0.01 { (0.0, 0.0) } else { (left, camera.jarred.1 + dt) };
     let jar = jars(camera.jarred.1) * left * feel.map_or(1.0, |f| f.get("view.shake", 1.0));
     let look = intent.look();
-    transform.rotation = look * Quat::from_rotation_z(outlook.lean + camera.tip + jar.x * JAR.1);
+    transform.rotation = look * Quat::from_rotation_z(outlook.lean + camera.tip * sways + jar.x * JAR.1);
     transform.translation = eye + look * (Vec3::Z * outlook.behind + outlook.shake + jar * JAR.0) + Vec3::Y * outlook.above;
 }
 
@@ -286,13 +318,16 @@ fn zoomed(fov: f32, times: f32) -> f32 {
 
 fn apply_fov(
     mut requests: MessageReader<ToGame>,
-    (intent, outlook): (Res<PlayerIntent>, Res<Outlook>),
+    (intent, outlook, mut sway): (Res<PlayerIntent>, Res<Outlook>, ResMut<Sways>),
     mut wide: Local<Option<f32>>,
     mut projections: Query<(&mut Projection, &PlayerCamera)>,
 ) {
     for request in requests.read() {
         if let ToGame::Settings { fov_deg: Some(fov), .. } = request {
             *wide = Some(fov.clamp(45.0, 95.0).to_radians());
+        }
+        if let ToGame::Settings { sways: Some(percent), .. } = request {
+            *sway = Sways::of(*percent);
         }
     }
     for (mut projection, camera) in &mut projections {
@@ -416,6 +451,14 @@ mod tests {
         let at = Vec3::new(17.16, 13.28, 34.1);
         assert!((0..1000).all(|k| crate::player::between(at, at, k as f32 / 1000.0) == at));
         assert_eq!(crate::player::between(Vec3::ZERO, Vec3::X, 0.25), Vec3::X * 0.25);
+    }
+
+    #[test]
+    fn the_view_widens_only_past_a_run_and_never_by_much() {
+        assert_eq!((widens(0.0, 8.4, false), widens(8.4, 8.4, false)), (0.0, 0.0));
+        assert!(widens(10.0, 8.4, true) >= SLIDE_LEAST && widens(5.0, 8.4, true) >= SLIDE_LEAST);
+        assert!(widens(30.0, 8.4, true) == WIDER.0 && WIDER.0.to_degrees() < 7.0 && WALL_TIPS.to_degrees() < 5.0);
+        assert_eq!((Sways::of(0.0).0, Sways::of(60.0).0, Sways::default().0), (0.0, 1.0, 1.0));
     }
 
     #[test]
