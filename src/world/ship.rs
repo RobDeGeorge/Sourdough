@@ -966,9 +966,14 @@ fn fly(
                         }
                         if let Ok(stump) = lie.get(hit.entity) {
                             in_wood = true;
+                            // Not while she is being set down: she would bob on it.
+                            let low = helm.manned && helm.rise >= 0.0 && timber::is_low(&ship.craft, stump.max.y);
                             // Once a tick, however many of her parts are at it.
-                            over = over || timber::gets_over(&mut ship.craft, stump.max.y, dt);
-                            if over || ship.gives {
+                            if low && !over {
+                                timber::gets_over(&mut ship.craft, dt);
+                                over = true;
+                            }
+                            if low || ship.gives {
                                 continue;
                             }
                         }

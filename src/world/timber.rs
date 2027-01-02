@@ -259,12 +259,14 @@ const OVER: f32 = 2.0;
 const LIFTS: f32 = 2.5;
 const DRAGS: f32 = 12.0;
 
+/// Whether she gets over what stands broken there and ends so high. What is higher stops her like a trunk.
+pub fn is_low(craft: &Craft, top: f32) -> bool {
+    top - craft.pos.y <= OVER
+}
+
 /// She breaks trees at the height of her own wings. Coming back, the stumps stood just there and held her like a wall, although
-/// she had broken them herself. Over those she goes, slower. False where it is too high for that, and stops her like a trunk.
-pub fn gets_over(craft: &mut Craft, top: f32, dt: f32) -> bool {
-    if top - craft.pos.y > OVER {
-        return false;
-    }
+/// she had broken them herself. Over those she goes, slower: one tick of it.
+pub fn gets_over(craft: &mut Craft, dt: f32) {
     let level = craft.vel.with_y(0.0);
     let fast = level.length();
     if fast > SLOWLY {
@@ -272,10 +274,9 @@ pub fn gets_over(craft: &mut Craft, top: f32, dt: f32) -> bool {
     }
     // Never faster upwards than she rises anyway.
     craft.vel.y = craft.vel.y.max((craft.vel.y + 2.0 * DRAGS * dt).min(LIFTS));
-    true
 }
 
-/// What gives way is boughs and no trunk: she comes out where it is free, and not through a tree.
+/// What gives way is boughs and no trunk that still grows, only what she has broken: she comes out where it is free, and not through a tree.
 pub fn only_trunks(wood: &mut Vec<Vec4>) {
     wood.retain(|b| b.w > BOUGH);
 }
@@ -486,15 +487,14 @@ mod tests {
             craft.vel = Vec3::NEG_Z * fast;
             for _ in 0..32 {
                 let was = craft.vel;
-                assert!(gets_over(&mut craft, 9.2, dt), "a stump at her wings held her");
+                assert!(is_low(&craft, 9.2), "a stump at her wings held her");
+                gets_over(&mut craft, dt);
                 assert!(craft.vel.distance(was) < 0.5, "a jerk: {was} to {}", craft.vel);
                 craft.pos += craft.vel * dt;
             }
             assert!(craft.vel.z <= -fast.min(SLOWLY) + 0.01, "{fast} m/s, then {}", craft.vel);
             assert!(craft.pos.y > 8.8 && craft.vel.y <= LIFTS, "not lifted: {}", craft.pos);
         }
-        let mut craft = Craft::resting(Vec3::Y * 8.0, 0.0);
-        craft.vel = Vec3::NEG_Z * 4.8;
-        assert!(!gets_over(&mut craft, 10.5, dt) && craft.vel == Vec3::NEG_Z * 4.8, "through what stands over her");
+        assert!(!is_low(&Craft::resting(Vec3::Y * 8.0, 0.0), 10.5), "through what stands over her");
     }
 }
