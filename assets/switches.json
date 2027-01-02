@@ -96,6 +96,7 @@
   "head_limits": { "on": true, "reload": false, "what": "with one's own eyes, sitting, rowing or riding, one looks aside as far as a neck and a back turn, and never into one's own collar; off, the head goes all round" },
   "cinema_crew": { "on": true, "reload": false, "what": "the cinema shows what those who build the world say and do, from the server the game came from; without one, or off, its pictures. A blow at the projector changes between the two" },
   "run_stays": { "on": true, "reload": false, "what": "a tap on Shift and one runs on without holding it, through slides and jumps, until the walking keys are let go or Shift is tapped again; off, one holds it" },
+  "ships_page": { "on": true, "what": "the page Ships in the dev menu: every number of how the ship and the Skimmer go, to change while flying; off, they go as built" },
   "movement_page": { "on": true, "what": "the page Movement in the dev menu: every number of how one moves, to change while playing; off, one moves as built" },
   "moves": { "on": true, "what": "sliding, vaulting and pulling oneself up while sprinting; their numbers are in recipes/moves.json" },
   "draw_things": { "on": true, "reload": false, "what": "what one holds goes down and out before the next comes up, each in its own way; off: at once" },
