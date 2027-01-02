@@ -70,10 +70,14 @@ fn swings(all: &[f32], least: f32) -> (f32, f32) {
     (far.iter().sum::<f32>() / far.len().max(1) as f32, far.iter().copied().fold(0.0, f32::max))
 }
 
+/// How high that land is there.
+fn lies(x: f32, z: f32) -> f32 {
+    0.35 + 0.07 * (x * 3.1 + z * 1.3).sin() + 0.06 * (z * 4.3 - x * 1.9).sin() + 0.04 * (x * 7.7 + 1.0).sin() * (z * 6.1).cos()
+}
+
 /// Humps and hollows of a hand's height, half a metre to two metres across, as claude-5's meter for legs has them.
 fn rough() -> (Collider, Transform) {
-    let high = |x: f32, z: f32| 0.35 + 0.07 * (x * 3.1 + z * 1.3).sin() + 0.06 * (z * 4.3 - x * 1.9).sin() + 0.04 * (x * 7.7 + 1.0).sin() * (z * 6.1).cos();
-    let heights = (0..501).map(|i| (0..501).map(|k| high((i as f32 - 250.0) * 0.2, (k as f32 - 250.0) * 0.2)).collect()).collect::<Vec<Vec<f32>>>();
+    let heights = (0..501).map(|i| (0..501).map(|k| lies((i as f32 - 250.0) * 0.2, (k as f32 - 250.0) * 0.2)).collect()).collect::<Vec<Vec<f32>>>();
     (Collider::heightfield(heights, Vec3::new(100.0, 1.0, 100.0)), Transform::default())
 }
 
@@ -242,8 +246,10 @@ fn no_knee_shakes_in_a_slide() {
                 let bends: Vec<f32> = slid.iter().map(|p| (p.at[shin] - p.at[thigh]).angle_between(p.at[foot] - p.at[shin]).to_degrees()).collect();
                 let bend = swings(&bends, 0.3);
                 let (small, large) = (many(0.003), many(0.010));
-                let line = format!("{} {turns} {fps} leg {leg}: {small:.1}/s over 3 mm, {large:.1}/s over 1 cm; goes {:.1} cm, most {:.1}; bends {:.1} deg, most {:.1}", if on_rough { "rough" } else { "flat" }, far.0 * 100.0, far.1 * 100.0, bend.0, bend.1);
-                if if on_rough { large } else { small } > 2.0 {
+                // How low the ankle comes over the land: on a heel that lies on it some 7 cm.
+                let low = slid.iter().map(|p| p.at[foot].y - if on_rough { lies(p.at[foot].x, p.at[foot].z) } else { 0.0 }).fold(f32::MAX, f32::min);
+                let line = format!("{} {turns} {fps} leg {leg}: {small:.1}/s over 3 mm, {large:.1}/s over 1 cm; goes {:.1} cm, most {:.1}; bends {:.1} deg, most {:.1}; ankle {:.1} cm up at least", if on_rough { "rough" } else { "flat" }, far.0 * 100.0, far.1 * 100.0, bend.0, bend.1, low * 100.0);
+                if if on_rough { large } else { small } > 2.0 || low < 0.02 {
                     wrong.push(line.clone());
                 }
                 said.push(line);
