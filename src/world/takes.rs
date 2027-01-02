@@ -972,10 +972,16 @@ impl Lives {
             let there = there + foot.inwards;
             // A foot that is down has the height of what it stands on, not of where the take would have it by now: on a stair that is another step.
             // And one that is just being set down takes the height of where it comes down.
-            let under = ground(foot.held.unwrap_or(if slow { there + foot.off.0 } else { there }));
-            let high = if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else if m.sliding { foot.ground } else { 0.0 };
-            // In a slide no foot follows every hump under it by itself: the body carries it along, and it only goes with what is so for longer than half a second.
-            foot.ground += (high - foot.ground) * (1.0 - (-if m.sliding { 1.1 } else { 18.0 } * dt).exp());
+            let asks = foot.held.unwrap_or(if slow { there + foot.off.0 } else { there });
+            let under = ground(asks);
+            let high = if m.sliding && m.ground {
+                // In a slide no foot follows every hump and hollow by itself. It looks ahead and comes up in time for what is higher, as seen
+                // from the slope one goes along, and comes down again only slowly: so it goes over the hollows, and not through the humps.
+                let ahead = |secs: f32| ground(asks + m.vel.with_y(0.0) * secs).0 - self.climbs.1 * secs;
+                ([0.05, 0.10, 0.16].map(ahead).into_iter().fold(under.0, f32::max) - self.base).clamp(-0.45, 0.45)
+            } else if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else if m.sliding { foot.ground } else { 0.0 };
+            let rate = if !m.sliding { 18.0 } else if high > foot.ground { 12.0 } else { 1.1 };
+            foot.ground += (high - foot.ground) * (1.0 - (-rate * dt).exp());
             let there = there + Vec3::Y * foot.ground;
             foot.free = (foot.free - dt).max(0.0);
             let down = m.ground && (row.down[leg] || plays) && foot.free == 0.0;
