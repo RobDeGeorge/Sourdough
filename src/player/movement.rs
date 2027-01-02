@@ -17,7 +17,7 @@ use crate::tries::{Numbers, Tries, line, turned};
 /// The parts of the page; the first holds what matters most.
 pub const PARTS: [&str; 7] = ["Most Important", "Run", "Jump", "Slide", "Wall", "Ledges", "Ladder, Rope and Zip Line"];
 
-pub static LINES: [Line; 50] = [
+pub static LINES: [Line; 52] = [
     line(0, "run", "How Fast You Run", "m/s", 0.1, "Running, with Shift held."),
     line(0, "jump", "How High You Jump", "m/s", 0.1, "How fast you leave the ground. On the line stands how high that takes you and for how long."),
     line(0, "gravity", "How Hard You Are Pulled", "m/s²", 0.25, "More makes every jump lower, shorter and heavier. Less floats."),

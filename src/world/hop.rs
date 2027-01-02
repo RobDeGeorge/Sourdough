@@ -600,8 +600,10 @@ mod tests {
                 for i in 0..ticks {
                     let ask = Ask { way, sprint: true, jump: false, crouch: ctrl && i == 0, air: false, hangs: false, climb: None, cable: None, keys: Vec2::ZERO, flow: Flow { keeps: true, slopes: true, ..default() } };
                     if !s.advance(&mut m, &both, ask, &r, dt) {
-                        let wish = carried(&mut m, &s, ask, way * if m.low { r.crouched } else { r.run }, &r, dt);
-                        motion::advance(&mut m, if m.low { &both.low } else { &both.tall }, wish, false, dt);
+                        let wish = way * if m.low { r.crouched } else { r.run };
+                        let wish = carried(&mut m, &s, ask, wish, &r, dt);
+                        let solids = if m.low { &both.low } else { &both.tall };
+                        motion::advance(&mut m, solids, wish, false, dt);
                     }
                 }
                 (*m, *s)
