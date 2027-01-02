@@ -1,0 +1,324 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -98.6,
+    11.7,
+    79.9
+   ],
+   "to": [
+    -98.6,
+    79.9
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 1",
+   "from": [
+    -101.0,
+    18.6,
+    77.5
+   ],
+   "to": [
+    -101.0,
+    77.5
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 2",
+   "from": [
+    -101.0,
+    18.6,
+    79.9
+   ],
+   "to": [
+    -101.0,
+    79.9
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 3",
+   "from": [
+    -101.0,
+    18.6,
+    82.3
+   ],
+   "to": [
+    -101.0,
+    82.3
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 4",
+   "from": [
+    -99.8,
+    18.6,
+    77.5
+   ],
+   "to": [
+    -99.8,
+    77.5
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 5",
+   "from": [
+    -99.8,
+    18.6,
+    79.9
+   ],
+   "to": [
+    -99.8,
+    79.9
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 6",
+   "from": [
+    -99.8,
+    18.6,
+    82.3
+   ],
+   "to": [
+    -99.8,
+    82.3
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 7",
+   "from": [
+    -98.6,
+    18.6,
+    77.5
+   ],
+   "to": [
+    -98.6,
+    77.5
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 8",
+   "from": [
+    -98.6,
+    18.6,
+    79.9
+   ],
+   "to": [
+    -98.6,
+    79.9
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 9",
+   "from": [
+    -98.6,
+    18.6,
+    82.3
+   ],
+   "to": [
+    -98.6,
+    82.3
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 10",
+   "from": [
+    -97.4,
+    18.6,
+    77.5
+   ],
+   "to": [
+    -97.4,
+    77.5
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 11",
+   "from": [
+    -97.4,
+    18.6,
+    79.9
+   ],
+   "to": [
+    -97.4,
+    79.9
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 12",
+   "from": [
+    -97.4,
+    18.6,
+    82.3
+   ],
+   "to": [
+    -97.4,
+    82.3
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 13",
+   "from": [
+    -96.2,
+    18.6,
+    77.5
+   ],
+   "to": [
+    -96.2,
+    77.5
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 14",
+   "from": [
+    -96.2,
+    18.6,
+    79.9
+   ],
+   "to": [
+    -96.2,
+    79.9
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  },
+  {
+   "name": "down from above into the crowns of note 183, place 15",
+   "from": [
+    -96.2,
+    18.6,
+    82.3
+   ],
+   "to": [
+    -96.2,
+    82.3
+   ],
+   "expect": "reach",
+   "linger": 1.5,
+   "outside": [
+    4.5,
+    -90.0,
+    10.0,
+    0.1
+   ]
+  }
+ ]
+}
