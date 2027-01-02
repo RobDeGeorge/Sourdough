@@ -505,6 +505,41 @@ fn nothing_new_comes_through_the_clothes() {
     assert!(worse.is_empty(), "more comes through the clothes than before:\n{}\n\n{table}\nJSON {}", worse.iter().take(40).cloned().collect::<Vec<_>>().join("; "), serde_json::to_string(&now).unwrap());
 }
 
+/// Note 169: whoever rides the Skimmer, in whatever they wear, has their legs beside her hull and on her boards, not in them.
+#[test]
+fn the_riders_legs_are_outside_the_skimmer() {
+    use crate::world::skimmer::{getting_on, inside, rider};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let kit = Kit::read(&std::fs::read(root.join("assets/things/people/kit.folk")).unwrap()).unwrap();
+    let wardrobe = wardrobe();
+    let (mut sits, mut gets) = (vec![], vec![]);
+    for who in people() {
+        for (legs, feet) in [("oilskin_trousers", "sea_boots"), ("work_trousers", "sea_boots"), ("work_trousers", "laced_boots")] {
+            let mut who = who.clone();
+            (who.top.is, who.legs.is, who.feet.is) = ("gansey".into(), legs.into(), feet.into());
+            let (cloth, rest, eyes, _, _) = dressed(&kit, &wardrobe, &who);
+            let worst = |pose: &Pose| {
+                let worn = cloth.iter().filter(|c| c.name.starts_with("Bottom") || c.name.starts_with("Feet"));
+                worn.flat_map(|c| c.bent(pose, &rest).0.into_iter().enumerate().map(move |(i, p)| (inside(p), p, c.name, c.bone(i))))
+                    .max_by(|a, b| a.0.total_cmp(&b.0))
+                    .unwrap()
+            };
+            let tell = |(deep, at, piece, bone): (f32, Vec3, &str, usize), how: String| (deep, format!("{} {piece} {how}: {:.1} cm at {at:.2}, {}", who.name, deep * 100.0, crate::world::gait::BONES[bone]));
+            for whole in [true, false] {
+                for share in [-1.0, 0.0, 1.0] {
+                    sits.push(tell(worst(&rider(share, whole, &rest, eyes).0), format!("{} bar {share}", if whole { "from outside" } else { "own eyes" })));
+                }
+            }
+            for left in [true, false] {
+                gets.extend((0..=20).map(|i| i as f32 / 20.0).map(|k| tell(worst(&getting_on(left, k, &rest, eyes)), format!("getting on {left} {k}"))));
+            }
+        }
+    }
+    let rows = |all: &mut Vec<(f32, String)>| { all.sort_by(|a, b| b.0.total_cmp(&a.0)); all.iter().take(8).map(|r| r.1.clone()).collect::<Vec<_>>().join("; ") };
+    let (sat, got) = (rows(&mut sits), rows(&mut gets));
+    assert!(sits[0].0 < 0.01 && gets[0].0 < 0.05, "in the seat: {sat} | GETTING ON: {got}");
+}
+
 /// A neck that lies 6 mm inside every collar stays in it, however one bends: with a stiff neck the collar stood open behind.
 #[test]
 fn the_neck_stays_in_the_collar() {
@@ -679,4 +714,92 @@ fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
     let said: Vec<String> = rows.iter().take(60).map(|((what, goes, thing, way), (deep, whose))| format!("{:.1} {what} {goes} {thing} {way} {whose}", deep * 1000.0)).collect();
     assert!(rows.is_empty(), "{} are deeper inside than they may be, {:.0} s\n{}", rows.len(), began.elapsed().as_secs_f32(), said.join("; "));
     assert!(better.is_empty(), "these are clean now and come off the list of what is known: {better:?}");
+}
+
+/// Note 185: what one wears does not rattle at a run. Dressed people run as the recordings do, at three picture rates; everything that
+/// hangs on them is looked at by the end of it that goes furthest, as it was and made calm. Nothing can be calmer than the body that
+/// carries it, so the chest is the measure: no end of anything is jerked much harder, and all together far less than they were.
+#[test]
+fn what_one_wears_does_not_rattle_at_a_run() {
+    use crate::world::calm::{Calm, Follows};
+    use crate::world::holds::{self, Near, Trunk};
+    use crate::world::takes::Lives;
+    const THINGS: [&str; 6] = ["Axe", "Hammer", "Sword", "Laser_Rifle", "Portal_Gun", "Hop_Glass"];
+    let kit = Kit::read(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/things/people/kit.folk")).unwrap()).unwrap();
+    let wardrobe = wardrobe();
+    let (mut said, mut bad) = (vec![], vec![]);
+    let mut sums = [0.0f32; 2];
+    for who in people().into_iter().step_by(3) {
+        let (_, rest, eyes, bulk, _) = dressed(&kit, &wardrobe, &who);
+        let fits = THINGS.map(|t| holds::of(t).unwrap().fits(&bulk, &rest, eyes));
+        for rate in [60.0f32, 144.0, 240.0] {
+            let dt = 1.0 / rate;
+            let (mut lives, mut calm, mut feet) = (Lives::new(&rest), Calm::default(), Vec3::ZERO);
+            // The far end of each thing, from the eye, as it was and calm.
+            let mut ends: [[Vec<Vec3>; 2]; 6] = Default::default();
+            let mut deep = [[(0.0f32, 0usize); 2]; 6];
+            let mut back = vec![];
+            // And how deep in a slide after it.
+            let mut slid = [[0.0f32; 2]; 6];
+            for i in 0..(rate * 5.0) as usize {
+                let sliding = i as f32 * dt > 4.0;
+                let vel = Vec3::NEG_Z * 8.4 * (i as f32 * dt * 4.0 - 2.0).clamp(0.0, 1.0);
+                feet += vel * dt;
+                let eye = feet + Vec3::Y * if sliding { 0.72 } else { 1.62 };
+                let m = Moment { eye, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground: true, low: sliding, sliding, dt };
+                let pose = lives.step(&m, &rest, None, &|_| (0.0, Vec3::Y));
+                let pose = Pose { at: pose.at.map(|at| at - eye), ..pose };
+                let raw = Trunk::of(&pose, &rest, eyes);
+                if i as f32 * dt > 2.0 && !sliding {
+                    back.push(pose.at[crate::world::gait::CHEST]);
+                }
+                let soft = calm.step(&raw, Follows::default(), dt);
+                let inside = |at: Vec3, round: f32| bulk.inside(&pose, at, round);
+                let near = Near { inside: &inside, shoulder: holds::SHOULDER };
+                for (t, name) in THINGS.into_iter().enumerate() {
+                    let it = holds::of(name).unwrap();
+                    let old = it.way(&raw, fits[t])[0];
+                    let new = it.way(&soft, fits[t])[0];
+                    calm.push(name, it, new, soft.turned(it), near, dt);
+                    let by = [it.pushed(old, near), soft.turned(it) * calm.aside(name)];
+                    for (k, (home, by)) in [old, new].into_iter().zip(by).enumerate() {
+                        let balls: Vec<_> = it.balls(crate::world::swing::Pose { at: home.at + by, ..home }).collect();
+                        // Always the same one: the first of those that are furthest out as it is made.
+                        let plain: Vec<_> = it.balls(crate::world::swing::Pose { at: Vec3::ZERO, turn: Quat::IDENTITY }).map(|b| b.0).collect();
+                        let centre = plain.iter().sum::<Vec3>() / plain.len() as f32;
+                        let far = (0..plain.len()).max_by(|a, b| plain[*a].distance(centre).total_cmp(&plain[*b].distance(centre))).unwrap();
+                        if i as f32 * dt > 2.0 && !sliding {
+                            ends[t][k].push(balls[far].0);
+                        }
+                        let in_it = balls.iter().map(|(at, round)| bulk.truly_inside(&pose, *at, *round)).fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a });
+                        if sliding {
+                            slid[t][k] = slid[t][k].max(in_it.0);
+                        } else if in_it.0 > deep[t][k].0 {
+                            deep[t][k] = in_it;
+                        }
+                    }
+                }
+            }
+            for (t, name) in THINGS.into_iter().enumerate() {
+                // How far it travels, and how hard it is jerked: nineteen of twenty pictures are below that.
+                let look = |at: &[Vec3]| {
+                    let (low, high) = at.iter().fold((at[0], at[0]), |(l, h), p| (l.min(*p), h.max(*p)));
+                    let mut jolts: Vec<f32> = at.windows(3).map(|w| (w[0] - w[1] * 2.0 + w[2]).length() / (dt * dt)).collect();
+                    jolts.sort_by(f32::total_cmp);
+                    ((high - low) * 100.0, jolts[jolts.len() * 19 / 20])
+                };
+                let [(went, hard), (goes, soft)] = [look(&ends[t][0]), look(&ends[t][1])];
+                // GitHub shows little: cm aside and ahead, m/s2, mm inside the body; was, is, and the chest's own m/s2.
+                let chest = look(&back).1;
+                let row = format!("{} {} {rate} {} {:.0}/{:.0} {hard:.0} {:.0}>{:.0}/{:.0} {soft:.0} {:.0}b{} ({chest:.0}) s{:.0}>{:.0}", &who.name[..3], if who.name.ends_with("woman") { "W" } else { "M" }, &name[..3], went.x, went.z, deep[t][0].0 * 1e3, goes.x, goes.z, deep[t][1].0 * 1e3, deep[t][1].1, slid[t][0] * 1e3, slid[t][1] * 1e3);
+                sums = [sums[0] + hard, sums[1] + soft];
+                if deep[t][1].0 > 0.010 || slid[t][1] > slid[t][0].max(0.010) || soft > chest * 1.3 {
+                    bad.push(row.clone());
+                }
+                said.push(row);
+            }
+        }
+    }
+    println!("{}", said.join("\n"));
+    assert!(bad.is_empty() && sums[1] < sums[0] * 0.7, "{} of {} rattle or lie in the body, all together {:.0} > {:.0}: {}", bad.len(), said.len(), sums[0], sums[1], bad.join("; "));
 }

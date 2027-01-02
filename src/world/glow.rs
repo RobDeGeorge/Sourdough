@@ -176,8 +176,10 @@ fn make_ready(mut pass: ResMut<Pass>, glow: Res<Glow>, views: Query<(&ExtractedV
 }
 
 /// A picture of half the size for each view, as long as there is a glow.
-fn halves(mut commands: Commands, pass: Res<Pass>, small: Option<Res<Small>>, mut kept: ResMut<TextureCache>, device: Res<RenderDevice>, views: Query<(Entity, &ViewTarget, &Msaa)>) {
+fn halves(mut commands: Commands, pass: Res<Pass>, small: Option<Res<Small>>, mut kept: ResMut<TextureCache>, device: Res<RenderDevice>, views: Query<(Entity, &ViewTarget, &Msaa)>, old: Query<Entity, With<Half>>) {
     if !pass.lit || !small.is_some_and(|s| s.0) {
+        // By day nobody needs its memory.
+        old.iter().for_each(|view| _ = commands.entity(view).remove::<Half>());
         return;
     }
     for (view, target, msaa) in &views {

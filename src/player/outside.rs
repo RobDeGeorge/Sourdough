@@ -59,6 +59,12 @@ fn goes_round(now: f32, most: f32, free: impl Fn(f32) -> f32) -> f32 {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StepsOut;
 
+/// From here on the eye stands where this picture is drawn from. Whoever makes a picture for it (the tent's opening, a portal, a
+/// mirror), or turns something towards it, asks here. Asked at any time they had the head now and then, and what was to be
+/// seen in the tent from behind oneself was what the head saw, three metres nearer (note 182).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct EyeStands;
+
 /// Seen more times nearer than this, one is behind the scope; raising it to the eye goes up to 1.5.
 const SCOPE: f32 = 1.6;
 
@@ -82,6 +88,7 @@ impl Plugin for OutsidePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Outside>()
             .insert_resource(asked())
+            .configure_sets(PostUpdate, EyeStands.after(StepsOut).before(TransformSystems::Propagate))
             .add_systems(First, step_in)
             .add_systems(Update, (change.before(CameraSystems), aim.after(super::camera::follow_player).in_set(CameraSystems)).in_set(crate::state::Playing))
             .add_systems(PostUpdate, step_out.in_set(StepsOut).in_set(crate::state::Playing).before(TransformSystems::Propagate));

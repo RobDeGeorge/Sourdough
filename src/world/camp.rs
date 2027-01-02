@@ -68,6 +68,12 @@ pub(super) fn kept_bare(area: &CurrentArea) -> impl Iterator<Item = (Vec2, f32)>
     })
 }
 
+/// The middle of the hall under the tent, x and z on the map.
+pub(super) fn hall(area: &CurrentArea) -> Option<Vec2> {
+    let fire = area.layout.lights.iter().find(|l| l.name == FIRE)?;
+    Some(Vec2::new(fire.pos[0], fire.pos[2]) + TENT + Vec2::Y * big_tent::MIDDLE)
+}
+
 #[derive(Resource)]
 struct Coming(Handle<Gltf>, Option<Handle<Gltf>>, Option<Handle<Gltf>>, Option<Handle<Gltf>>);
 
@@ -144,9 +150,10 @@ fn of_the_tent(name: &str) -> bool {
     matches!(name, "Tent_Canvas" | "Tent_Lining" | "Tent_Poles" | "Tent_Ropes" | "Tent_Pegs" | "Tent_Shell")
 }
 
-/// What reaches over the line where the tent ends and its hall begins: `big_tent::DOOR`. The groundsheet does too, but lies in the hall
-/// alone: its last hand's breadth, in the light of the sky, was a pale blue strip before the lantern light.
-const ACROSS: [&str; 1] = ["In_Boots_0"];
+/// Before the hall the boots stand this much further in: they stood across the line where the tent ends (`big_tent::DOOR`), and their half in
+/// the tent, where no lantern of the hall reaches, was pitch black (note 189). The groundsheet reaches over it too, and lies in the hall alone:
+/// its last hand's breadth, in the light of the sky, was a pale blue strip before the lantern light.
+const BOOTS: (&str, Vec3) = ("In_Boots_0", Vec3::new(-0.06, 0.0, -0.10));
 
 fn small(name: &str) -> bool {
     !matches!(name, "Tent_Canvas" | "Tent_Poles")
@@ -248,11 +255,11 @@ fn set_down(
             }
             for part in node.mesh.as_ref().and_then(|m| shapes.get(m)).into_iter().flat_map(|m| &m.primitives) {
                 let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
-                // What lies across the line is there twice, once on each side of it.
-                let both = deep.is_some() && whole == inside && ACROSS.contains(&node.name.as_str());
-                for whole in [Some(whole), both.then_some(tent)].into_iter().flatten() {
-                    commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), node.transform, FIRELIT.with(0), VisibilityRange::abrupt(0.0, SMALL), ChildOf(whole)));
+                let mut place = node.transform;
+                if deep.is_some() && whole == inside && node.name == BOOTS.0 {
+                    place.translation += BOOTS.1;
                 }
+                commands.spawn((Mesh3d(part.mesh.clone()), MeshMaterial3d(paint.clone()), place, FIRELIT.with(0), VisibilityRange::abrupt(0.0, SMALL), ChildOf(whole)));
             }
         }
     }

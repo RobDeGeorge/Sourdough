@@ -13,7 +13,7 @@ use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 
 pub use super::gait::{BONES, HEAD, Places};
-use super::gait::{CHEST, HANDS, HIPS, NECK, wrap};
+use super::gait::{ARMS, CHEST, HANDS, HIPS, NECK, wrap};
 use super::holds::Trunk;
 use super::boat::{Aboard, Boat, Grips};
 use super::bones::{Bare, Hold, drawn};
@@ -63,6 +63,34 @@ pub fn lap(pieces: &[Piece], made: &Places) -> f32 {
     let lap = (front[0] + front[1]) * 0.5;
     // Nobody's thigh is thinner or thicker than that: then the mesh is not one.
     if (0.04..0.16).contains(&lap) { lap } else { 0.08 }
+}
+
+/// So far up the arm from the wrist a band sits: over the end of a sleeve, or on the bare arm.
+pub const BAND: f32 = 0.03;
+
+/// How the left arm turns what is worn on it: its x is towards the body, its z up the arm.
+pub fn worn_on(elbow: Vec3, wrist: Vec3, turn: Quat) -> Quat {
+    let up = (elbow - wrist).normalize_or(Vec3::Y);
+    let inward = (turn * Vec3::X).reject_from_normalized(up).normalize_or(up.any_orthonormal_vector());
+    Quat::from_mat3(&Mat3::from_cols(inward, up.cross(inward), up))
+}
+
+/// The points of a piece that hang on one of these bones more than on any other.
+fn goes_with(mesh: &Mesh, bones: &[u16]) -> Vec<Vec3> {
+    let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3());
+    let (Some(points), Some(VertexAttributeValues::Uint16x4(on)), Some(VertexAttributeValues::Float32x4(much))) = (points, mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)) else { return vec![] };
+    let most = |much: &[f32; 4]| (0..4).max_by(|a, b| much[*a].total_cmp(&much[*b])).unwrap_or(0);
+    points.iter().zip(on).zip(much).filter(|((_, on), much)| bones.contains(&on[most(much)])).map(|((p, _), _)| Vec3::from(*p)).collect()
+}
+
+/// How thick the left arm is there with all that is worn, as it was made: the middle beside the bones, and half across, in `worn_on`.
+fn cuff(points: impl Iterator<Item = Vec3>, elbow: Vec3, wrist: Vec3) -> Option<(Vec2, Vec2)> {
+    let back = worn_on(elbow, wrist, Quat::IDENTITY).inverse();
+    let there = points.map(|p| back * (p - wrist)).filter(|p| (p.z - BAND).abs() < 0.012 && p.xy().length() < 0.07);
+    let (least, most, many) = there.fold((Vec2::MAX, Vec2::MIN, 0), |(least, most, n), p| (least.min(p.xy()), most.max(p.xy()), n + 1));
+    let half = (most - least) * 0.5;
+    // Nobody's arm is thinner or thicker than that: then it was not one.
+    (many > 7 && half.min_element() > 0.018 && half.max_element() < 0.065).then_some(((most + least) * 0.5, half))
 }
 
 /// The ground is looked for from this far above the soles to that far below.
@@ -138,6 +166,8 @@ pub struct Shown {
     pub arms: bool,
     /// How thick the thigh is where a hand rests, trousers and all.
     pub lap: f32,
+    /// The left arm where a band sits: the middle beside the bones, and half across (`cuff`).
+    pub cuff: Option<(Vec2, Vec2)>,
 }
 
 /// Until all of it can be drawn it stands so far under the ground: only what is drawn is made ready to be drawn.
@@ -213,6 +243,27 @@ pub struct Trod {
     pub stroke: f32,
 }
 
+/// Where the ends of one's own body are, as it is drawn in this picture; nothing while there is none, or only the old one.
+#[derive(Resource, Default)]
+pub struct Ends(pub Option<End>);
+
+#[derive(Clone, Copy, Debug)]
+pub struct End {
+    /// Left, right.
+    pub soles: [Vec3; 2],
+    /// The left elbow and wrist, and how the lower arm is turned; not while a glove stands for that hand.
+    pub wrist: Option<(Vec3, Vec3, Quat)>,
+}
+
+impl End {
+    /// Of the body everybody has. Its bones were made hanging and unturned, feet flat on the ground.
+    fn of(pose: &Pose, rest: &Places, bare_hand: bool) -> Self {
+        let under = |bone: usize| pose.at[bone] - pose.turn[bone] * Vec3::Y * (rest[bone].y - 0.03);
+        let [.., fore, hand] = ARMS[0];
+        Self { soles: LEGS.map(|[.., foot, toe]| (under(foot) + under(toe)) * 0.5), wrist: bare_hand.then(|| (pose.at[fore], pose.at[hand], pose.turn[fore])) }
+    }
+}
+
 /// Heel or toes of one's own foot have come down, in the picture in which they are drawn there. `hearing.rs` may sound it.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Touch {
@@ -236,14 +287,14 @@ impl Plugin for BodyPlugin {
         if let Some(shapes) = Shapes::read() {
             app.insert_resource(shapes);
         }
-        app.add_message::<Touch>().init_resource::<Own>().init_resource::<Shown>().init_resource::<Trod>().add_systems(
+        app.add_message::<Touch>().init_resource::<Own>().init_resource::<Shown>().init_resource::<Trod>().init_resource::<Ends>().add_systems(
             Update,
             (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.in_set(Stands).after(CameraSystems).after(Wears), (eye_sees, is_where_the_hips_are), in_the_dark).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
         #[cfg(feature = "autotest")]
         app.add_systems(Update, tests::redress.run_if(resource_exists::<Figure>).after(stand).in_set(crate::state::Playing)).add_systems(
             PostUpdate,
-            tests::from_outside.after(crate::player::outside::StepsOut).before(TransformSystems::Propagate).in_set(crate::state::Playing),
+            tests::from_outside.after(crate::player::outside::StepsOut).before(crate::player::outside::EyeStands).in_set(crate::state::Playing),
         );
     }
 }
@@ -271,7 +322,7 @@ fn hang(
             commands.entity(e).insert(Old);
         }
     }
-    *shown = Shown { whole: false, arms: on && shown.arms, lap: shown.lap };
+    *shown = Shown { whole: false, arms: on && shown.arms, lap: shown.lap, cuff: shown.cuff };
     if !on {
         return;
     }
@@ -283,6 +334,12 @@ fn hang(
     let worn = bare.as_ref().map(|b| b.worn(&figure, 0));
     let made = bare.as_ref().map_or(&figure.joints, |b| &b.frame.places);
     shown.lap = lap(worn.as_ref().unwrap_or(&figure.pieces), made);
+    let all = worn.as_ref().unwrap_or(&figure.pieces).iter().filter(|p| !p.head && p.hand.is_none_or(|h| h.0 == 0 && h.1 & OPEN != 0));
+    // Only what goes with the arm: beside it hang the hem and the hip.
+    let arm = ARMS[0].map(|b| bare.as_ref().map_or(b, |bare| bare.frame.bone(b)) as u16);
+    let all = all.flat_map(|p| goes_with(&p.mesh, &arm));
+    shown.cuff = cuff(all, made[ARMS[0][3]], made[ARMS[0][4]]);
+    debug!("the left sleeve at its end: {:?}", shown.cuff);
     debug!("the thigh with trousers is {:.1} cm thick to the front", shown.lap * 100.0);
     let begins: Vec<f32> = std::iter::once(0.0).chain(bare.iter().flat_map(|b| b.far.iter().map(|f| f.0))).collect();
     for piece in worn.as_ref().unwrap_or(&figure.pieces) {
@@ -495,13 +552,14 @@ fn stand(
     (space, sea): (SpatialQuery, Sea),
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
-    (mut own, mut shown, wrists, mut trod, uses, mut head, mut neck, feel): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>, ResMut<super::loose::Head>, ResMut<Neck>, Option<Res<crate::feel::Feel>>),
+    (mut own, mut shown, wrists, mut trod, uses, mut head, mut neck, feel, area): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>, ResMut<super::loose::Head>, ResMut<Neck>, Option<Res<crate::feel::Feel>>, Option<Res<CurrentArea>>),
     (sitting, aboard, grips, cabin, ladder, boats, stoop, mut on): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>, Res<Stoop>, ResMut<super::holster::OnBody>),
-    (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
+    (shapes, mut told, mut soles, mut touches, mut ends): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>, ResMut<Ends>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
     (mut flesh, old): (Query<(&mut Visibility, Option<&Hand>, Has<Old>), With<Flesh>>, Query<(), (With<Flesh>, With<Old>)>),
 ) {
     let (body, motion, mode, moves, swim, player) = *player;
+    ends.0 = None;
     let boat = aboard.0.and_then(|b| boats.get(b).ok());
     let seen = match mode {
         MoveMode::Walk | MoveMode::Sit | MoveMode::Ride => true,
@@ -640,12 +698,15 @@ fn stand(
             let turn = cabin.frame.rotation * Quat::from_rotation_y(cabin.turned.unwrap_or(0.0));
             // Over the rim one keeps the hands before one, and reaches for lever and stick on the way down.
             let hands = [0, 1].map(|i| {
-                let free = eye + turn * Vec3::new(side(i) * 0.34, -0.56, -0.32);
+                let before = Vec3::new(side(i) * 0.34, -0.56, -0.32);
+                // Beside something with a bar, too far off to reach it, they hang: getting off they went on holding what was not there.
+                let off = if cabin.bar.is_some() { smoothly((cabin.head.x.abs() - 0.45) / 0.45) } else { 0.0 };
+                let free = eye + turn * before.lerp(Vec3::new(side(i) * 0.29, -0.79, -0.03), off);
                 Some(free.lerp(cabin.frame.transform_point(cabin.hands[i] + Vec3::new(0.0, 0.03, 0.085)), cabin.sits))
             });
             let mut plan = postures::aboard(cabin.frame, cabin.feet.unwrap_or(mirrored(IN_SHIP)), hands, 0.3, eye);
             if let Some(steer) = cabin.bar {
-                plan = plan.at_the_bar(steer, cabin.sits, from_outside, eye, rest, eyes);
+                plan = plan.at_the_bar(steer, cabin.sits, from_outside, eye, rest, eyes).astride(cabin.sits);
             }
             if cabin.sits < 1.0 {
                 if cabin.turned.is_some() {
@@ -727,6 +788,9 @@ fn stand(
             let [a, b] = on.0;
             (15, eye, Some(postures::glides(postures::bar(a, b, fast, eye), fast, on.along().dot(eye - a), eye)))
         }
+        _ if let Some((at, into)) = moves.scaling().filter(|_| body_moves) => {
+            (18, eye, Some(postures::scales(at, into, eye, high)))
+        }
         _ if let Some((on, out)) = moves.climbing().filter(|_| body_moves) => {
             let frame = Transform::from_translation(on.foot).with_rotation(Quat::from_rotation_y(out.z.atan2(-out.x)));
             let top = frame.rotation.inverse() * (on.top - on.foot);
@@ -739,7 +803,7 @@ fn stand(
                 (7, eye, Some(postures::climbs(frame, &ladder, eye, high, stood, &sand)))
             }
         }
-        _ if let (Some((edge, into)), Some((done, _))) = (own.pulls, moves.over()) => (14, eye, Some(postures::gets_up(edge, into, done, own.vaults_left, whole, eye, rest, eyes))),
+        _ if let (Some((edge, into)), Some((done, _))) = (own.pulls, moves.over()) => (14, eye, Some(postures::gets_up(edge, into, done, own.vaults_left, (whole, own.hangs.is_some()), eye, rest, eyes))),
         _ if let (true, Some((edge, into)), Some((done, _))) = (vaults, own.vaults, moves.over()) => (17, eye, Some(postures::vaults(edge, into, done, own.vaults_left, eye, rest, eyes))),
         _ if own.roofed.is_some() => {
             own.crawl += dt * motion.vel.xz().dot((Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z).xz()) / postures::CRAWLS;
@@ -748,7 +812,8 @@ fn stand(
         }
         _ => (0, eye, None),
     };
-    if !moves.hanging() {
+    // Pulling oneself up from there it still counts: the hands stay where they are (`gets_up`).
+    if !moves.hanging() && moves.over().is_none() {
         own.hangs = None;
     }
     let edge = moves.edge().filter(|_| plan.is_none() && switches.on("hands_climb"));
@@ -757,7 +822,7 @@ fn stand(
         let is = |yes: bool| if yes { 1.0 } else { 0.0 };
         let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
         // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
-        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 11 | 14 | 17) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)), ball: is(side == 1 && ball.is_some()), ..default() };
+        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 14 | 17 | 18) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)).max(0.85 * is(manner == 11)), wrap: 0.45 * is(manner == 11), ball: is(side == 1 && ball.is_some()), ..default() };
         held.towards(to, 1.0 - (-10.0 * dt).exp());
     }
     let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(used[arm].map(|u| u.0)).or(edge.map(|(at, way)| {
@@ -867,6 +932,7 @@ fn stand(
             && let Some(lives) = own.lives.as_mut().filter(|l| l.fits(rest))
         {
             manner = LIVES;
+            lives.lively = area.as_ref().map_or(1.0, |area| area.recipes.moves.slide_lively);
             lives.ease = if switches.on("lives_at_ease") { 1.0 } else { 0.0 };
             lives.walls = if moment.sliding { [None; 2] } else { [1.0, -1.0].map(|way| wall(&space, &not, feet, Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z * way)) };
             Pose { air: pose.air, ..lives.step(&moment, rest, (!from_outside).then_some(pose.at[NECK]), &|at| ground(&space, &not, feet.y, at)) }
@@ -932,6 +998,12 @@ fn stand(
         });
         let carried = bare.frame.carry(&pose, own.held, face.as_ref());
         on.tell(Trunk::drawn(&carried[bare.frame.bone(CHEST)], &carried[bare.frame.bone(HIPS)], &pose, rest, eyes), &pose, &camera, dt);
+        if shown.whole {
+            let [heel_l, toe_l, heel_r, toe_r] = bare.frame.soles(&carried).map(|s| s.truncate());
+            let [fore, hand] = [ARMS[0][3], ARMS[0][4]].map(|b| carried[bare.frame.bone(b)]);
+            let bare_hand = wrists.0[0].is_none() || wrists.1[0];
+            ends.0 = Some(End { soles: [(heel_l + toe_l) * 0.5, (heel_r + toe_r) * 0.5], wrist: bare_hand.then_some((fore.translation, hand.translation, fore.rotation)) });
+        }
         soles.0.clear();
         // One's own shoes are only seen when one looks down.
         if shown.whole && trod.counts && intent.pitch < -0.5 {
@@ -946,6 +1018,9 @@ fn stand(
             *at = now;
         }
         return;
+    }
+    if shown.whole {
+        ends.0 = Some(End::of(&pose, rest, wrists.0[0].is_none() || wrists.1[0]));
     }
     for (bone, mut at, old) in &mut bones {
         // Arms were made hanging: along them is up and down.
@@ -1017,5 +1092,50 @@ mod tests {
             commands.spawn(shot).observe(save_to_disk(format!("{dir}/film-{:03}.png", taken.0)));
             *taken = (taken.0 + 1, 0.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod end_tests {
+    use super::*;
+
+    #[test]
+    fn a_band_is_as_wide_as_the_sleeve_it_sits_on() {
+        let (elbow, wrist) = (Vec3::new(-0.25, 1.1, 0.0), Vec3::new(-0.30, 0.85, -0.03));
+        let on = worn_on(elbow, wrist, Quat::IDENTITY);
+        assert!((on * Vec3::X).x > 0.9, "towards the body");
+        // A sleeve 9 by 7 centimetres, a little beside the bones, and a hand under it that does not count.
+        let ring = |up: f32, half: Vec2| (0..24).map(move |i| wrist + on * (Vec2::from_angle(i as f32 * std::f32::consts::TAU / 24.0) * half + Vec2::new(0.004, 0.0)).extend(up));
+        let (middle, half) = cuff(ring(0.025, Vec2::new(0.045, 0.035)).chain(ring(-0.05, Vec2::splat(0.05))), elbow, wrist).expect("a sleeve");
+        assert!(half.distance(Vec2::new(0.045, 0.035)) < 1e-3 && middle.distance(Vec2::new(0.004, 0.0)) < 1e-3, "{middle} {half}");
+        assert!(cuff(ring(0.025, Vec2::splat(0.005)), elbow, wrist).is_none());
+    }
+
+    #[test]
+    fn what_hangs_on_the_hip_is_no_sleeve() {
+        let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::PointList, default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(vec![[9, 0, 0, 0], [0, 9, 0, 0], [0, 10, 0, 0]]))
+            .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, vec![[1.0, 0.0, 0.0, 0.0], [0.7, 0.3, 0.0, 0.0], [0.4, 0.6, 0.0, 0.0]]);
+        assert_eq!(goes_with(&mesh, &[9, 10]).iter().map(|p| p.x).collect::<Vec<_>>(), [1.0, 3.0]);
+    }
+
+    /// The band on the wrist and the pane under the foot asked a body for this that only a trial switch gives: nobody ever saw the band.
+    #[test]
+    fn everybodys_body_tells_where_its_soles_and_left_wrist_are() {
+        let mut rest = [Vec3::ZERO; 27];
+        for ([.., foot, toe], x) in LEGS.into_iter().zip([-0.1, 0.1]) {
+            (rest[foot], rest[toe]) = (Vec3::new(x, 0.08, 0.0), Vec3::new(x, 0.03, -0.14));
+        }
+        (rest[ARMS[0][3]], rest[ARMS[0][4]]) = (Vec3::new(-0.3, 1.1, 0.0), Vec3::new(-0.3, 0.85, 0.0));
+        let mut pose = Pose { at: rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
+        let stands = End::of(&pose, &rest, true);
+        assert!(stands.soles.iter().all(|s| (s.y - 0.03).abs() < 1e-4) && stands.soles[0].x < 0.0);
+        assert!(stands.wrist.is_some_and(|(elbow, wrist, _)| elbow.y > wrist.y));
+        // On tiptoe before oneself the sole is behind the ankle, not under it.
+        let foot = LEGS[1][4];
+        pose.turn[foot] = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+        assert!(End::of(&pose, &rest, true).soles[1].z > stands.soles[1].z);
+        assert!(End::of(&pose, &rest, false).wrist.is_none(), "a glove stands for the hand");
     }
 }
