@@ -473,6 +473,14 @@ impl Moves {
         }
     }
 
+    /// How far one has pulled oneself up by both hands, so many seconds before the tick that was last: the body is drawn between two.
+    pub fn pulled(&self, ago: f32) -> Option<f32> {
+        match self.doing {
+            Doing::Over { done, takes, .. } if self.both_hands() => Some((done - ago / takes).max(0.0)),
+            _ => None,
+        }
+    }
+
     /// Whether one hangs by the hands.
     pub fn hanging(&self) -> bool {
         matches!(self.doing, Doing::Hangs { .. })
@@ -483,6 +491,16 @@ impl Moves {
     pub fn getting_up(high: f32) -> Self {
         let to = Vec3::new(0.0, high, -0.5);
         Self { doing: Doing::Over { from: Vec3::ZERO, by: Vec3::Y * high, to, done: 0.0, takes: 0.45, then: Vec3::ZERO, edge: Vec3::Y * high, past: false, quick: true }, ..default() }
+    }
+
+    /// So far of the way up over an edge so high, which takes so many seconds.
+    #[cfg(test)]
+    pub fn pulling(high: f32, done: f32, takes: f32) -> Self {
+        let mut moves = Self::getting_up(high);
+        if let Doing::Over { done: d, takes: t, .. } = &mut moves.doing {
+            (*d, *t) = (done, takes);
+        }
+        moves
     }
 
     #[cfg(test)]
