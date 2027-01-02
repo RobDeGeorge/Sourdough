@@ -875,12 +875,16 @@ impl Lives {
         self.quiet = if stands { self.quiet + dt } else { 0.0 };
         // A foot left far behind is not waited for as long as one a little out of place.
         let far = self.feet.iter().any(|f| f.off.0.with_y(0.0).length() > 0.14);
-        if self.quiet > if far { 0.16 } else { 0.30 } {
+        // Nobody waits with the legs crossed: after a turn the other foot follows the first at once.
+        // Only then: on a narrow step the feet stand close together for good, and there he would tread.
+        let beside = [0, 1].map(|l| self.feet[l].held.map_or(0.0, |at| (turn.inverse() * (at - self.at)).x));
+        let crossed = self.ease > 0.0 && stands && self.settled < 1.3 && beside[1] - beside[0] < 0.10;
+        if self.quiet > if crossed { 0.03 } else if far { 0.16 } else { 0.30 } {
             // Nothing under it is as wrong as can be: he came to a stop with that one out over the edge.
             let wrong = [0, 1].map(|leg| if self.feet[leg].held.is_some_and(|at| !bears(at)) { 1.0 } else { self.feet[leg].off.0.with_y(0.0).length() });
             let leg = (wrong[1] > wrong[0]) as usize;
             // At ease nobody minds a foot that is a little out of place.
-            if wrong[leg] > 0.06 + 0.06 * self.eased + if self.settled > 1.3 { 0.12 } else { 0.0 } {
+            if wrong[leg] > if crossed { 0.05 } else { 0.06 + 0.06 * self.eased + if self.settled > 1.3 { 0.12 } else { 0.0 } } {
                 (self.feet[leg].held, self.feet[leg].free, self.quiet) = (None, 0.24, 0.0);
             }
         }
@@ -1461,6 +1465,7 @@ mod tests {
         for (what, secs, fast, turns) in [("stands", 12.0, 0.0, 0.0f32), ("walks", 2.0, 4.6, 0.0), ("stops", 3.0, 0.0, 0.0), ("strolls", 2.0, 1.8, 0.0), ("stops", 3.0, 0.0, 0.0), ("runs", 2.0, 8.4, 0.0), ("stops", 4.0, 0.0, 0.0), ("turns 45", 2.5, 0.0, 0.79), ("turns 90", 2.5, 0.0, 1.57), ("turns 180", 3.0, 0.0, 3.14)] {
             let (mut span, mut rows, mut slid, mut settles) = ([(Vec3::INFINITY, Vec3::NEG_INFINITY); 27], Vec::<(u32, usize)>::new(), 0.0f32, 0.0f32);
             let (mut last, mut slides, mut was_held, mut drags): (Option<Pose>, Vec<String>, [bool; 2], f32) = (None, vec![], [false; 2], 0.0);
+            let mut crossed = 0.0f32;
             for i in 0..(secs / dt) as usize {
                 let now = i as f32 * dt;
                 yaw += if now < 0.3 { turns / 0.3 * dt } else { 0.0 };
@@ -1469,6 +1474,8 @@ mod tests {
                 let m = Moment { eye: feet + Vec3::Y * 1.62, feet, yaw, pitch: 0.0, holds: [None; 2], vel, ground: true, low: false, sliding: false, dt };
                 let level = |_: Vec3| (0.0, Vec3::Y);
                 let (a, b) = (old.step(&m, &rest, eyes, &level), lives.step(&m, &rest, None, &level));
+                let beside = LEGS.map(|l| (facing(-yaw) * (b.at[l[5]] - feet)).x);
+                crossed += if turns != 0.0 && beside[1] - beside[0] < 0.06 { dt } else { 0.0 };
                 let take = lives.takes.rows[lives.now as usize].take.0;
                 if rows.last().is_none_or(|r| r.0 != take) {
                     rows.push((take, i));
@@ -1502,8 +1509,8 @@ mod tests {
             println!("STANDS {ease} {what} {fast}: hips {:.1} cm, chest {:.1}, head {:.1}, hands {:.1} {:.1}; feet still after {settles:.2} s, slid {slid:.3} {}; takes {rows:?}", wide(HIPS), wide(CHEST), wide(HEAD), wide(ARMS[0][4]), wide(ARMS[1][4]), slides.join(" "));
             if ease > 0.0 {
                 let (sways, settled) = (span[HIPS].1 - span[HIPS].0, if what == "stops" { 1.8 } else { 99.0 });
-                if drags > 0.05 || settles > settled || what == "stands" && sways.x < 0.03 {
-                    wrong.push(format!("{what} {fast}: feet dragged {drags:.3} ({}), still after {settles:.2}, hips sway {:.3}, takes {rows:?}", slides.join(" "), sways.x));
+                if drags > 0.05 || settles > settled || crossed > 0.35 || what == "stands" && sways.x < 0.03 {
+                    wrong.push(format!("{what} {fast}: feet dragged {drags:.3} ({}), still after {settles:.2}, hips sway {:.3}, legs crossed for {crossed:.2}, takes {rows:?}", slides.join(" "), sways.x));
                 }
             }
         }
