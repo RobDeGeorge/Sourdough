@@ -231,6 +231,11 @@ impl Takes {
         }
         let balls: Vec<[Vec3; 2]> = rows.iter().map(|r| [0, 1].map(|leg| ball(r, rest, leg))).collect();
         for i in 0..rows.len() {
+            // Nobody stands in a slide. It is one picture that never moves, and by that its feet would be down: held, let go and held again,
+            // dozens of times a second, and the knee with them (note 184).
+            if slides.iter().any(|s| (*s..s + 3).contains(&i)) {
+                continue;
+            }
             let (a, b) = (i.saturating_sub(1).max(rows[i].take.0 as usize), (i + 1).min(rows[i].take.1 as usize - 1));
             for leg in 0..2 {
                 let whole = |k: usize| Vec3::new(rows[k].at.x, 0.0, rows[k].at.y) + facing(rows[k].yaw) * balls[k][leg];
