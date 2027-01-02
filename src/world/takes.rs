@@ -664,7 +664,8 @@ impl Lives {
         let to = if m.ground && speed < 0.3 && !m.low && !m.sliding && self.leap.is_none() { self.ease } else { 0.0 };
         self.eased += (to - self.eased) * (1.0 - (-std::f32::consts::LN_2 * dt / if to > self.eased { 0.25 } else { 0.06 }).exp());
         self.stood = if to > 0.0 { self.stood + dt } else { 0.0 };
-        let on = if (self.stood * 0.62 + 0.5).sin() + 0.6 * (self.stood * 0.23).sin() > 0.0 { 1.0 } else { -1.0 };
+        // Mostly on the right one: the left is the one set out.
+        let on = if (self.stood * 0.62 + 0.5).sin() + 0.6 * (self.stood * 0.23).sin() > -0.5 { 1.0 } else { -1.0 };
         self.leg += (on - self.leg) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.35).exp());
         let stands = m.feet + facing(self.yaw) * self.takes.sways(self.now as usize).clamp_length_max(0.03) * self.eased;
         let gap = (self.at - stands).with_y(0.0) * (1.0 - k);
@@ -795,11 +796,11 @@ impl Lives {
         // told from how he stands, so none of this is in them: measured in A1, A2 and A4 (ACCAD Male1), the legs' change exaggerated.
         let (ease, leg) = (self.eased, self.leg);
         let breath = (self.stood * 1.6).sin();
-        for (b, tips, ahead) in [(0, 0.055, 0.0), (1, -0.02, 0.03), (2, -0.065, 0.065 - 0.012 * breath)] {
+        for (b, tips, ahead) in [(0, 0.10, 0.0), (1, -0.045, 0.03), (2, -0.105, 0.065 - 0.012 * breath)] {
             own[b] = Quat::from_rotation_z(tips * leg * ease) * Quat::from_rotation_x(-ahead * ease) * own[b];
         }
         for arm in 0..2 {
-            let (bends, inwards) = ([0.14, 0.24][arm] - 0.03 * leg * side(arm), -side(arm) * 0.07);
+            let (bends, inwards) = ([0.20, 0.32][arm] - 0.03 * leg * side(arm), -side(arm) * 0.07);
             own[5 + 3 * arm] = Quat::from_rotation_x((-0.05 + 0.01 * breath) * ease) * own[5 + 3 * arm];
             for b in [6, 7] {
                 own[b + 3 * arm] = Quat::from_rotation_z(inwards * ease) * Quat::from_rotation_x(bends * ease) * own[b + 3 * arm];
@@ -813,6 +814,8 @@ impl Lives {
             own[b] = facing(looks * 0.45) * leans(0.16) * own[b];
         }
         let head = facing(looks.clamp(-1.3, 1.3)) * Quat::from_rotation_x((m.pitch * 0.7).clamp(-0.8, 0.7)) * Quat::IDENTITY.slerp(own[4], 0.45);
+        // The head stays nearly upright over tipped shoulders, not quite.
+        let head = head * Quat::from_rotation_z(-0.03 * leg * ease);
         own[4] = head;
         own[3] = own[2].slerp(head, 0.55);
         let own = own.map(|q| turn * q);
@@ -830,7 +833,7 @@ impl Lives {
         self.over += (over - self.over) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.07).exp());
         let down = (row.hips + self.hips_off.0) * Vec3::new(1.0, 1.0 - 0.40 * low, 1.0) + Vec3::Z * 0.10 * low + Vec3::Y * (0.010 * shakes);
         let mut hips = self.at + self.over + turn * down - Vec3::Y * lifts;
-        hips += self.away + (turn * Vec3::X * 0.030 * leg - Vec3::Y * 0.012) * ease;
+        hips += self.away + (turn * Vec3::X * 0.045 * leg - Vec3::Y * 0.015) * ease;
         if let Some(neck) = neck {
             hips = neck - (own[0] * part(HIPS, SPINE) + own[1] * part(SPINE, CHEST) + own[2] * part(CHEST, NECK));
         }
@@ -844,7 +847,8 @@ impl Lives {
             // Nothing under it is as wrong as can be: he came to a stop with that one out over the edge.
             let wrong = [0, 1].map(|leg| if self.feet[leg].held.is_some_and(|at| ground(at).1 == Vec3::ZERO) { 1.0 } else { self.feet[leg].off.0.with_y(0.0).length() });
             let leg = (wrong[1] > wrong[0]) as usize;
-            if wrong[leg] > 0.06 {
+            // At ease nobody minds a foot that is a little out of place.
+            if wrong[leg] > 0.06 + 0.06 * self.eased {
                 (self.feet[leg].held, self.feet[leg].free, self.quiet) = (None, 0.24, 0.0);
             }
         }
@@ -853,10 +857,16 @@ impl Lives {
         let calm = self.calm();
         let walls = self.walls;
         let mut ankles = [Vec3::ZERO; 2];
+        // At ease the feet are apart, the left one a little ahead, and the toes point out. Already so in the last steps of stopping, or
+        // they would have to be set anew.
+        let apart = self.ease * (1.0 - smooth(0.4, 2.0, self.vel.0.length())) * (1.0 - low.clamp(0.0, 1.0)) * if m.ground && !m.sliding { 1.0 } else { 0.0 };
         for leg in 0..2 {
             let [_, _, _, _, ankle, toe] = LEGS[leg];
             let foot = &mut self.feet[leg];
             let mut ball = wider(leg, longer(balls[leg], goes, long), row.hips.x, calm);
+            ball += Vec3::new(side(leg) * 0.030, 0.0, [-0.075, 0.025][leg]) * apart;
+            let points_out = facing(-side(leg) * [0.30, 0.17][leg] * apart);
+            (out.turn[ankle], out.turn[toe]) = (points_out * out.turn[ankle], points_out * out.turn[toe]);
             // Under low hips a foot in the air is not swung up behind.
             ball.y -= (ball.y - rest[toe].y).max(0.0) * 0.6 * low.clamp(0.0, 1.0);
             let there = self.at + turn * ball - Vec3::Y * lifts;
@@ -1290,20 +1300,23 @@ mod tests {
                     feet += vel * dt;
                     let m = Moment { eye: feet + Vec3::Y * 1.62, feet, yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.0, holds: [None; 2], vel, ground: true, low: false, sliding: false, dt };
                     let b = lives.step(&m, &rest, None, &land);
-                    for leg in LEGS {
+                    for (l, leg) in LEGS.into_iter().enumerate() {
+                        // In the middle of a step it may pass over what it does not stand on.
+                        let down = lives.feet[l].held.is_some();
                         if let Some(was) = &last {
                             let jump = (b.at[leg[5]] - was.at[leg[5]] - vel * dt).length();
                             assert!(jump < 0.30, "{way} from {from}: a foot jumps {jump} at {t}");
                         }
                         let off = b.at[leg[5]] - feet;
-                        assert!(t < 3.0 || land(b.at[leg[5]]).1 != Vec3::ZERO, "{way} from {from}: at {t} a foot is over the water, {off}");
-                        assert!(t < 5.0 || off.y < rest[leg[5]].y + 0.03, "{way} from {from}: at {t} a foot is in the air, {off}");
+                        assert!(t < 3.0 || !down || land(b.at[leg[5]]).1 != Vec3::ZERO, "{way} from {from}: at {t} a foot is over the water, {off}");
+                        assert!(t < 5.0 || !down || off.y < rest[leg[5]].y + 0.03, "{way} from {from}: at {t} a foot is in the air, {off}");
                     }
                     // Once set right they stay, but for the one step of somebody who puts his weight on the other leg: nobody treads there.
                     let held = lives.feet.map(|f| f.held.is_some());
                     steps += if t > 4.0 { (0..2).filter(|l| was_held[*l] && !held[*l]).count() } else { 0 };
                     was_held = held;
                     assert!(steps < 3, "{way} from {from}: {steps} steps by {t}");
+                    assert!(i < 419 || held == [true; 2], "{way} from {from}: a foot never comes down");
                     last = Some(b);
                 }
             }
