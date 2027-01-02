@@ -77,6 +77,7 @@ mod portal_gun;
 mod rifle;
 pub mod shots;
 mod gusts;
+mod spell_wheel;
 mod spells;
 pub mod see_through;
 mod indoors;

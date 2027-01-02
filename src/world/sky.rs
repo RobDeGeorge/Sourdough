@@ -16,6 +16,7 @@ use super::pseudo_rand;
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::player::PlayerCamera;
+use crate::player::outside::EyeStands;
 use crate::state::AppState;
 
 /// Stands behind a moon, so no star shines through its dark side.
@@ -164,7 +165,7 @@ impl Plugin for SkyPlugin {
             .init_resource::<Flash>()
             .add_systems(OnEnter(AppState::Building), setup_sky)
             .add_systems(PostUpdate, strike)
-            .add_systems(PostUpdate, follow_camera.before(TransformSystems::Propagate))
+            .add_systems(PostUpdate, follow_camera.in_set(EyeStands))
             .add_systems(PostUpdate, wheel_sky.before(TransformSystems::Propagate).before(AssetEventSystems).run_if(resource_exists::<Now>))
             .add_systems(Update, turn_heavens.run_if(resource_exists::<Now>.and_then(resource_exists::<CurrentArea>)));
     }

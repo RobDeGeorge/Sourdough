@@ -81,6 +81,7 @@ pub fn setup(commands: &mut Commands, pictures: &mut Assets<Image>) {
     let whole = commands
         .spawn((
             Card,
+            super::super::look::Sheet { always: false },
             Visibility::Hidden,
             GlobalZIndex(42),
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.22)),
