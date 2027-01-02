@@ -86,6 +86,7 @@ fn setup(mut commands: Commands, studio: &Studio) {
     let whole = commands
         .spawn((
             Whole,
+            super::look::Sheet { always: true },
             Visibility::Hidden,
             GlobalZIndex(43),
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.22)),
@@ -179,7 +180,7 @@ fn open(
 fn mouse(
     window: Option<Single<&Window, With<PrimaryWindow>>>,
     button: Res<ButtonInput<MouseButton>>,
-    scale: Res<UiScale>,
+    scale: Res<super::look::SheetScale>,
     time: Res<Time<Real>>,
     mut draft: ResMut<Draft>,
     mut kept: ResMut<Kept>,

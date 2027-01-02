@@ -78,6 +78,9 @@ pub struct Outside {
     butt: [f32; 3],
     hollow: [f32; 3],
     pub turned: f32,
+    /// A small thing swings with the stride, so much of how far one knee is ahead of the other. Nothing: it is held still, as a gun is.
+    #[serde(default)]
+    pub swings: f32,
 }
 
 /// The butt is as high as this to either side of its middle, and so thick.
@@ -85,6 +88,8 @@ const PLATE: f32 = 0.05;
 const THICK: f32 = 0.012;
 /// So far it may press into the cloth, and as far as that `Bulk` is too thick for it, being the furthest of a hand's breadth all round.
 const GIVES: f32 = 0.025;
+/// No further does a small thing swing to and fro.
+const SWING: f32 = 0.12;
 
 impl Outside {
     /// How far the thing is to be moved that an eye, which looks to `look`, has at `held` before it, all as the body is seen. Further out
@@ -93,6 +98,10 @@ impl Outside {
         let chest = body.turn[CHEST];
         let turn = look * held.turn;
         let mut at = body.at[ARMS[1][1]] + chest * Vec3::from(self.hollow);
+        // The right hand goes with the left knee, and a little up as it comes forward.
+        let ahead = (body.at[LEGS[0][3]] - body.at[LEGS[1][3]]).dot(chest * Vec3::NEG_Z);
+        let swing = (ahead * self.swings).clamp(-SWING, SWING);
+        at += chest * Vec3::new(0.0, swing.max(0.0) * 0.5, -swing);
         for _ in 0..10 {
             if [-PLATE, 0.0, PLATE].iter().all(|up| inside(at + turn * Vec3::Y * *up, THICK).is_none_or(|(deep, _)| deep < GIVES)) {
                 break;
@@ -112,7 +121,7 @@ pub struct Held {
     pub away: f32,
     pub up: f32,
     pub reach: f32,
-    /// It is in a pouch there, and not seen.
+    /// It is in a pouch there, and seen only from above.
     #[serde(default)]
     pub pouch: bool,
     pub grip: Option<Grip>,
@@ -137,9 +146,9 @@ pub fn of(name: &str) -> Option<&'static Held> {
 /// it is now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Trunk {
-    chest: (Vec3, Quat),
-    hips: (Vec3, Quat),
-    thigh: (Vec3, Quat),
+    pub(super) chest: (Vec3, Quat),
+    pub(super) hips: (Vec3, Quat),
+    pub(super) thigh: (Vec3, Quat),
 }
 
 impl Trunk {
@@ -159,12 +168,21 @@ impl Trunk {
         Self { chest: next(was.map(|w| w.chest), dt), hips: next(was.map(|w| w.hips), dt), thigh: next(was.map(|w| w.thigh), dt) }
     }
 
-    fn put(&self, on: On, p: Pose) -> Pose {
-        let (at, turn) = match on {
+    fn bone(&self, on: On) -> (Vec3, Quat) {
+        match on {
             On::Chest => self.chest,
             On::Hips => self.hips,
             On::Thigh => self.thigh,
-        };
+        }
+    }
+
+    /// How the bone is turned on which this thing hangs.
+    pub fn turned(&self, it: &Held) -> Quat {
+        self.bone(it.home.on).1
+    }
+
+    fn put(&self, on: On, p: Pose) -> Pose {
+        let (at, turn) = self.bone(on);
         Pose { at: at + turn * p.at, turn: turn * p.turn }
     }
 
@@ -189,14 +207,40 @@ impl Held {
         (-15..38)
             .map(|k| k as f32 * STEP)
             .find(|off| {
-                self.balls(self.home.pose(*off)).all(|(at, round)| bulk.inside(&still, eyes + at, round).is_none())
+                self.balls(self.hung(*off)).all(|(at, round)| bulk.inside(&still, eyes + at, round).is_none())
             })
             .unwrap_or(0.15)
     }
 
     /// Home and way, with somebody whose trunk is there and on whom it lies so much further out.
+    /// How far further out it is held than others hold it, in the eye's directions, by whoever has so broad a chest that it would lie in it.
+    pub fn rests(&self, held: Pose, bulk: &Bulk, rest: &Places, eyes: Vec3) -> Vec3 {
+        let still = Body { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
+        self.pushed(held, Near { inside: &|at, round| bulk.inside(&still, eyes + at, round), shoulder: SHOULDER }).clamp_length_max(0.08)
+    }
+
+    /// All there is of it where it hangs, for an arm that goes past: the neck of a pouch stands out above what is in it.
+    pub fn worn(&self, home: Pose) -> impl Iterator<Item = (Vec3, f32)> {
+        self.balls(home).chain(self.pouch.then(|| (home.at + home.turn * Vec3::Y * 0.048, 0.042)))
+    }
+
+    /// TRIAL: the gun at the thigh. 0: as in the file, 1: as it is today, else the tilt and how far back.
+    pub fn hung(&self, off: f32) -> Pose {
+        let n = PLACE.load(std::sync::atomic::Ordering::Relaxed);
+        let p = self.home.pose(off);
+        if self.home.on != On::Thigh || n == 0 {
+            return p;
+        }
+        let old = Quat::from_xyzw(-0.4874, -0.4874, -0.5123, 0.5123).normalize();
+        if n == 1 {
+            return Pose { at: p.at.with_z(0.144), turn: old };
+        }
+        let tilt = Quat::from_rotation_z(-((n / 1000) as f32).to_radians());
+        Pose { at: p.at.with_z((n % 1000) as f32 * 1e-3), turn: tilt * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) * old }
+    }
+
     pub fn way(&self, trunk: &Trunk, off: f32) -> Way {
-        let home = self.home.pose(off);
+        let home = self.hung(off);
         let first = self.way[0].pose();
         [home, Pose { at: home.at + first.at, ..first }, self.way[1].pose()].map(|p| trunk.put(self.home.on, p))
     }
@@ -207,7 +251,12 @@ impl Held {
 
     /// How far what hangs there is pushed aside by the body as it is just now: a pouch at the hip by the thigh that comes up.
     pub fn pushed(&self, home: Pose, near: Near) -> Vec3 {
-        clear(Vec3::ZERO, near, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())
+        self.pushed_on(Vec3::ZERO, home, near)
+    }
+
+    /// The same if it has been pushed so far already.
+    pub fn pushed_on(&self, by: Vec3, home: Pose, near: Near) -> Vec3 {
+        clear(by, near, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())
     }
 
     /// How far it has to go aside so far along its way, with the fore-arm behind it, to pass the body as it is just now: in a slide the
@@ -224,7 +273,7 @@ impl Held {
             .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
             .unwrap_or_default();
         // At home it is where it hangs, and in the hand `apart.rs` sees to it.
-        let by = self.pushed(way[0], near).lerp(passes(k, ahead), smooth(0.0, 0.10, k).max(gripped));
+        let by = self.pushed(way[0], near).lerp(passes(k, ahead), smooth(0.0, 0.03, k).max(gripped));
         // Half way between two places that are clear there may be something.
         let at = along(way, held, k);
         clear(by, near, &|by| self.balls(Pose { at: at.at + by, ..at }).collect()) * smooth(1.0, 0.92, k)
@@ -310,6 +359,15 @@ pub const SHOULDER: Vec3 = Vec3::new(0.17, -0.24, 0.09);
 
 /// Where the elbow is of a right arm whose hand is there, all as the eye sees it, for the hand to be turned towards it: out to the side
 /// and a little down. Arms are as long as most people's.
+/// Where the right shoulder is, from the chest: `joint` is how far it is from that, standing straight. The arm as it is drawn follows the hand
+/// and draws its shoulder along; a hand that asked there for its own way led itself up to 20 cm astray.
+pub fn shoulder(body: &Body, joint: Vec3) -> Vec3 {
+    body.at[CHEST] + body.turn[CHEST] * joint
+}
+
+/// TRIAL
+pub static PLACE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 pub fn elbow(hand: Vec3, shoulder: Vec3) -> Vec3 {
     const LONG: [f32; 2] = [0.27, 0.25];
     let to = hand - shoulder;
@@ -366,6 +424,24 @@ mod tests {
         let front = |at: Vec3, round: f32| Some((at.z + 0.10 + round, Vec3::NEG_Z)).filter(|(deep, _)| *deep > 0.0);
         let thick = it.moves(&body, Quat::IDENTITY, held, front) - it.moves(&body, Quat::IDENTITY, held, |_, _| None);
         assert!(thick.z < -0.02 && thick.x.abs() < 1e-5, "{thick}");
+    }
+
+    /// Note of #500: with the glass in the hand the arm was stretched out before the eyes as one ran.
+    #[test]
+    fn a_small_thing_is_held_close_and_swings_with_the_stride() {
+        let (rest, eyes) = crate::world::gait::tests::made();
+        let it = of("Hop_Glass").unwrap().outside.unwrap();
+        let held = crate::world::draw::manner("Hop_Glass").rest;
+        let at = |left_knee: f32| {
+            let mut body = Body { at: rest.map(|p| p - eyes), turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
+            body.at[LEGS[0][3]].z -= left_knee;
+            (held.at + it.moves(&body, Quat::IDENTITY, held, |_, _| None), body.at[ARMS[1][1]])
+        };
+        for knee in [-0.5, -0.2, 0.0, 0.2, 0.5] {
+            let (hand, shoulder) = at(knee);
+            assert!((0.25..0.47).contains(&hand.distance(shoulder)), "{knee}: {}", hand.distance(shoulder));
+        }
+        assert!(at(0.4).0.z < at(0.0).0.z - 0.05 && at(-0.4).0.z > at(0.0).0.z + 0.05);
     }
 
     #[test]
