@@ -67,6 +67,7 @@
   "dust_underfoot": { "on": true, "what": "dry sand and earth puff up under running feet, where one lands and along a slide" },
   "landing_dips": { "on": true, "what": "after a leap the knees give and the view goes down a little with them, more after a deep fall" },
   "hands_clear": { "on": true, "what": "what one holds is kept out of one's own legs and trunk, looking down above all" },
+  "hands_draw_in": { "on": true, "what": "whoever stands close before a wall, a boat or a barrel draws in what they hold, instead of holding it through" },
   "hands_climb": { "on": true, "what": "whoever climbs or vaults puts both hands on the edge" },
   "things_on_body": { "on": true, "what": "what one carries hangs on back and hips, and the hand fetches it from there round the body; off, things only go out of sight, and from outside through the hips" },
   "hop_glass": { "on": true, "reload": true, "what": "a glass ball on a third stand in the laboratory: thrown, it sets one down where it breaks" },
