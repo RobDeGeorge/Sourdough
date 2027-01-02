@@ -751,7 +751,8 @@ fn stand(
         }
         _ => (0, eye, None),
     };
-    if !moves.hanging() {
+    // Pulling oneself up from there it still counts: the hands stay where they are (`gets_up`).
+    if !moves.hanging() && moves.over().is_none() {
         own.hangs = None;
     }
     let edge = moves.edge().filter(|_| plan.is_none() && switches.on("hands_climb"));
