@@ -373,6 +373,9 @@ struct Standing {
     ground: f32,
     /// Where the ground was asked for it in the picture before.
     asked: Option<Vec3>,
+    /// How far its heel is up out of a slope, in radians, and how far the whole of it, in metres.
+    heel_up: f32,
+    raised: f32,
     lifts: f32,
     /// How far it stands nearer than the take has it, because there is nothing under it there.
     inwards: Vec3,
@@ -913,13 +916,14 @@ impl Lives {
         // Nobody waits with the legs crossed: after a turn the other foot follows the first at once.
         // Only then: on a narrow step the feet stand close together for good, and there he would tread.
         let beside = [0, 1].map(|l| self.feet[l].held.map_or(0.0, |at| (turn.inverse() * (at - self.at)).x));
-        let crossed = self.ease > 0.0 && stands && self.settled < 1.3 && beside[1] - beside[0] < 0.10;
+        let rested = self.settled.max(if footing { self.lingers } else { 0.0 });
+        let crossed = self.ease > 0.0 && stands && rested < 1.3 && beside[1] - beside[0] < 0.10;
         if self.quiet > if crossed { 0.03 } else if far || footing && self.lingers < 1.5 { 0.14 } else { 0.30 } {
             // Nothing under it is as wrong as can be: he came to a stop with that one out over the edge.
             let wrong = [0, 1].map(|leg| if self.feet[leg].held.is_some_and(|at| !bears(at)) { 1.0 } else { self.feet[leg].off.0.with_y(0.0).length() });
             let leg = (wrong[1] > wrong[0]) as usize;
             // At ease nobody minds a foot that is a little out of place.
-            if wrong[leg] > if crossed { 0.05 } else { 0.06 + 0.06 * self.eased + if self.settled > 1.3 { 0.12 } else { 0.0 } } {
+            if wrong[leg] > if crossed { 0.05 } else { 0.06 + 0.06 * self.eased + if rested > 1.3 { 0.12 } else { 0.0 } } {
                 (self.feet[leg].held, self.feet[leg].free, self.quiet) = (None, if crossed && footing { 0.16 } else { 0.24 }, 0.0);
             }
         }
@@ -940,6 +944,14 @@ impl Lives {
             m.feet
         };
         let mut ankles = [Vec3::ZERO; 2];
+        // On a slope nobody stands with one foot far up it and the other far down: they come side by side, as far as they stand one before the other.
+        let middle = (balls[0].z + balls[1].z) * 0.5;
+        let level = if footing && slow {
+            let up = ground(m.feet).1;
+            0.8 * smooth(0.10, 0.45, rises(up, turn * Vec3::NEG_Z).abs())
+        } else {
+            0.0
+        };
         // At ease the feet are apart, the left one a little ahead, and the toes point out. Already so in the last steps of stopping, or
         // they would have to be set anew.
         let apart = self.ease * (1.0 - smooth(0.4, 2.0, self.vel.0.length())) * (1.0 - low.clamp(0.0, 1.0)) * if m.ground && !m.sliding { 1.0 } else { 0.0 };
@@ -955,8 +967,9 @@ impl Lives {
             let there = self.at + turn * ball - Vec3::Y * lifts;
             // Who stands at an edge has both feet on it: the one that would be out over nothing comes in, no further than it must.
             let came = foot.inwards;
-            foot.inwards = Vec3::ZERO;
-            if slow && !bears(there) {
+            foot.inwards = turn * Vec3::Z * (middle - ball.z) * level;
+            if slow && !bears(there + foot.inwards) {
+                let there = there + foot.inwards;
                 let home = (firm - there).with_y(0.0);
                 let (mut out, mut on) = (0.0, 1.0);
                 for _ in 0..5 {
@@ -965,7 +978,7 @@ impl Lives {
                 }
                 // And a little more: right on the edge it is now on it and now beside it, and never comes down.
                 let more = if footing { 0.01 / home.length().max(0.01) } else { 0.0 };
-                foot.inwards = home * (on + more).min(1.0);
+                foot.inwards += home * (on + more).min(1.0);
             }
             // And no toe and no heel in a wall.
             let clear = |p: Vec3| {
@@ -1028,7 +1041,8 @@ impl Lives {
             foot.was = at - Vec3::Y * foot.lifts;
             // On a slope the sole lies on it.
             let mut stands_up = 0.0;
-            if down {
+            let near = if down { 1.0 } else if footing && m.ground { 1.0 - smooth(0.03, 0.18, at.y - self.base - foot.ground - rest[toe].y) } else { 0.0 };
+            if near > 0.0 {
                 let up = if footing {
                     // As the sole lies from heel to ball, which on a rock is not how that one point of it faces.
                     let ahead = facing(out.turn[ankle].to_euler(EulerRot::YXZ).0) * Vec3::NEG_Z;
@@ -1038,9 +1052,9 @@ impl Lives {
                     // One and the same slope under both, and not the next step of a stair.
                     let even = heel.1 != Vec3::ZERO && (falls / SOLE + along).abs() < 0.45;
                     let along = if even { -falls / SOLE } else { along };
-                    let (pitch, roll) = (along.atan().clamp(-ANKLE.0, ANKLE.0), aside.atan().clamp(-ANKLE.1, ANKLE.1));
+                    let (pitch, roll) = (along.atan().clamp(-ANKLE.0, ANKLE.0) * near, aside.atan().clamp(-ANKLE.1, ANKLE.1) * near);
                     // What the ankle does not do: the heel would be in the hill.
-                    stands_up = if row.heel[leg] && even { (falls + pitch.tan() * SOLE).clamp(0.0, 0.10) } else { 0.0 };
+                    stands_up = if down && row.heel[leg] && even { (falls + pitch.tan() * SOLE).clamp(0.0, 0.10) } else { 0.0 };
                     (Vec3::Y - ahead * pitch.tan() - ahead.cross(Vec3::Y) * roll.tan()).normalize_or(Vec3::Y)
                 } else {
                     Vec3::Y.lerp(under.1, 0.8).normalize_or(Vec3::Y)
@@ -1049,7 +1063,28 @@ impl Lives {
                 out.turn[ankle] = lies * out.turn[ankle];
                 out.turn[toe] = lies * out.turn[toe];
             }
-            ankles[leg] = at - out.turn[ankle] * part(ankle, toe) + Vec3::Y * stands_up;
+            // And neither heel nor ball is in the ground: first the heel comes up, and what is left the whole foot.
+            if footing {
+                let (mut heel_up, mut raised) = (0.0, 0.0);
+                if m.ground {
+                    let ball = at + Vec3::Y * stands_up;
+                    let ankle_at = ball - out.turn[ankle] * part(ankle, toe);
+                    let soles = [ankle_at + out.turn[ankle] * Vec3::new(0.0, -rest[ankle].y, 0.04), ball - out.turn[ankle] * Vec3::Y * rest[toe].y];
+                    let [heel, front] = soles.map(|p| {
+                        let (high, up) = ground(p);
+                        // Of the same ground, and not of the next step of a stair.
+                        let same = up != Vec3::ZERO && (high - self.base - foot.ground - rises(under.1, p - asks)).abs() < 0.07;
+                        if same { (high - p.y).max(0.0) } else { 0.0 }
+                    });
+                    raised = front.min(0.10);
+                    heel_up = ((heel - front) / SOLE).clamp(0.0, 0.5).atan();
+                }
+                let k = 1.0 - (-25.0 * dt).exp();
+                foot.raised += (raised - foot.raised) * k;
+                foot.heel_up += (heel_up - foot.heel_up) * k;
+                out.turn[ankle] = Quat::from_axis_angle((facing(out.turn[ankle].to_euler(EulerRot::YXZ).0) * Vec3::X).normalize(), -foot.heel_up) * out.turn[ankle];
+            }
+            ankles[leg] = at - out.turn[ankle] * part(ankle, toe) + Vec3::Y * (stands_up + foot.raised);
         }
         self.touch(m, row.heel);
 
@@ -1179,6 +1214,23 @@ impl Lives {
                     (bend, ankle) = knee(hip, to, upper.length(), lower.length(), points);
                 }
                 back[i] = back[i].max((KNEE_DEEP - (bend - at).dot(out) + self.away.dot(out)).clamp(0.0, 0.25));
+            }
+            // No ankle bends further up than one does with somebody's weight on it: the heel leaves the ground, round the ball.
+            if self.footing && m.ground && !m.sliding && walls.iter().all(Option::is_none) {
+                // Bent low he does it himself, and as far as he did.
+                let most = ANKLE.0 + 0.5 * low.clamp(0.0, 1.0);
+                let ball = ankles[leg] + out.turn[foot] * part(foot, toe);
+                for _ in 0..4 {
+                    let shin_to = Quat::from_rotation_arc((out.turn[shin] * lower).normalize(), (ankle - bend).normalize_or(Vec3::NEG_Y)) * out.turn[shin];
+                    let over = (shin_to.inverse() * out.turn[foot] * Vec3::NEG_Z).y.clamp(-1.0, 1.0).asin() - most;
+                    if over < 0.01 {
+                        break;
+                    }
+                    let across = (facing(out.turn[foot].to_euler(EulerRot::YXZ).0) * Vec3::X).normalize();
+                    out.turn[foot] = Quat::from_axis_angle(across, -over) * out.turn[foot];
+                    ankles[leg] = ball - out.turn[foot] * part(foot, toe);
+                    (bend, ankle) = knee(hip, ankles[leg], upper.length(), lower.length(), points);
+                }
             }
             out.turn[thigh] = (Quat::from_rotation_arc(his_knee.normalize(), (bend - hip).normalize_or(Vec3::NEG_Y)) * out.turn[thigh]).normalize();
             out.turn[shin] = (Quat::from_rotation_arc((out.turn[shin] * lower).normalize(), (ankle - bend).normalize_or(Vec3::NEG_Y)) * out.turn[shin]).normalize();
