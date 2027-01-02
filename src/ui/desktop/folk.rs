@@ -363,7 +363,8 @@ impl Person {
         let others: Vec<&str> = HEADS.iter().map(|h| h.id).filter(|id| *id != who.from && looks.iter().any(|p| p.from == *id && man(p) == man(one))).collect();
         for (part, _) in PARTS {
             let (whether, whose) = (throw() < 0.35, throw());
-            if whether && !others.is_empty() {
+            // With the switch off nothing is given to anybody unseen, and chance goes on as it would.
+            if whether && !others.is_empty() && FACE_PARTS.load(std::sync::atomic::Ordering::Relaxed) {
                 who.parts.insert(part.into(), others[of(whose, others.len())].into());
             }
         }

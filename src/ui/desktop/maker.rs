@@ -997,18 +997,18 @@ fn name(entry: Single<(Entity, &EditableText), With<NameLine>>, focus: Res<Input
 }
 
 /// The lines of a group, laid out anew for another group or when there are more people.
-fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, into: Single<Entity, With<Pane>>, mut shown: Local<Option<(Entity, usize, Vec<String>, String)>>) {
+fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, into: Single<Entity, With<Pane>>, mut shown: Local<Option<(Entity, usize, Vec<String>, String, bool)>>) {
     let into = *into;
     let people: Vec<String> = if draft.group == 0 { draft.folk.all.iter().map(|p| if p.name.is_empty() { "no name".into() } else { p.name.clone() }).collect() } else { vec![] };
     // Whoever's face it is stands first among the parts.
     let from = draft.folk.now().map(|who| who.from.clone()).unwrap_or_default();
-    let now = draft.open.then(|| (into, draft.group, people, if (2..=FACE.len()).contains(&draft.group) { from.clone() } else { String::new() }));
+    let now = draft.open.then(|| (into, draft.group, people, if (2..=FACE.len()).contains(&draft.group) { from.clone() } else { String::new() }, FACE_PARTS.load(Ordering::Relaxed)));
     if *shown == now {
         return;
     }
     shown.clone_from(&now);
     commands.entity(into).despawn_children();
-    let Some((_, group, people, _)) = now else { return };
+    let Some((_, group, people, ..)) = now else { return };
     let all = rows(group);
     let clothes = all.iter().any(|r| matches!(r, Row::Slide(_, Slide::Worn(_))));
     for (i, row) in all.into_iter().enumerate() {
