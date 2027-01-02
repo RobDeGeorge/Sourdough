@@ -1,0 +1,20 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "stands-rifle",
+   "route": "tests/routes/uses/stands-rifle.json"
+  },
+  {
+   "name": "stands-axe",
+   "route": "tests/routes/uses/stands-axe.json"
+  }
+ ],
+ "as": "routes"
+}
