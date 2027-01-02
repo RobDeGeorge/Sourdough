@@ -139,6 +139,7 @@ fn set_up(
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     (mut meshes, looks): (ResMut<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
     (mut painted, lands): (ResMut<Assets<Painted>>, Res<LandPaint>),
+    switches: Res<Switches>,
 ) {
     if !assets.is_loaded_with_dependencies(&model.0) {
         return;
@@ -155,6 +156,13 @@ fn set_up(
     for paint in paints.values().chain(&lands.0) {
         if let Some(mut paint) = painted.get_mut(paint) {
             paint.extension.under_roof(at + SHED[0], SHED[1]);
+        }
+    }
+    if switches.on("scanned_wood") {
+        for paint in paints.values() {
+            if let Some(mut paint) = painted.get_mut(paint) {
+                paint.extension.scanned_wood();
+            }
         }
     }
     let yard = commands.spawn(((InArea, Layer::Buildings), Name::new("Yard"), super::rain::Shelter((SHED[0] - SHED[1]).extend(-1.0).xzy(), (SHED[0] + SHED[1]).extend(2.5).xzy()), Switch::new("yard"), Transform::from_translation(place), Visibility::default())).id();

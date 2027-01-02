@@ -68,6 +68,7 @@
   "landing_dips": { "on": true, "what": "after a leap the knees give and the view goes down a little with them, more after a deep fall" },
   "hands_clear": { "on": true, "what": "what one holds is kept out of one's own legs and trunk, looking down above all" },
   "hands_climb": { "on": true, "what": "whoever climbs or vaults puts both hands on the edge" },
+  "scanned_wood": { "on": true, "reload": true, "what": "posts, boards, bench and cart at the smithy have the grain, cracks and scars of real old wood; off, they are painted by formulas" },
   "things_on_body": { "on": true, "what": "what one carries hangs on back and hips, and the hand fetches it from there round the body; off, things only go out of sight, and from outside through the hips" },
   "hop_glass": { "on": true, "reload": true, "what": "a glass ball on a third stand in the laboratory: thrown, it sets one down where it breaks" },
   "course_time": { "on": true, "reload": true, "what": "the course is timed from the posts to the bell; the last and the best time stand on two boards there" },
