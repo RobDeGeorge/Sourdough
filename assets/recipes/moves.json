@@ -33,6 +33,8 @@
   "scale_high": 4.2,
   "scale_fast": 5.5,
   "scale_off": 5.0,
+  "slips_from": 38,
+  "slips_hold": 34,
   "second": 5,
   "late": 0.12,
   "early": 0.15,

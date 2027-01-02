@@ -56,6 +56,10 @@ struct Point;
 #[derive(Component)]
 struct Numbers;
 
+/// The line below the band, with the numbers in it.
+#[derive(Component)]
+struct Line;
+
 pub struct PlacePlugin;
 
 impl Plugin for PlacePlugin {
@@ -123,6 +127,7 @@ pub(super) fn setup(mut commands: Commands, terminal: bool) {
     // Both keep their width, or the line shifts about while you walk.
     commands.spawn((
         ChildOf(top),
+        Line,
         BackgroundColor(if terminal { glass() } else { Color::NONE }),
         Node { column_gap: px(20), margin: UiRect::top(px(2)), padding: UiRect::horizontal(px(if terminal { 8.0 } else { 0.0 })), ..default() },
         children![
@@ -132,9 +137,11 @@ pub(super) fn setup(mut commands: Commands, terminal: bool) {
     ));
 }
 
-fn show(sound: Res<super::waves::Last>, kept: Res<Kept>, panel: Res<Panel>, curtain: Res<Curtain>, mut place: Single<&mut Visibility, With<Place>>) {
+fn show(sound: Res<super::waves::Last>, kept: Res<Kept>, panel: Res<Panel>, curtain: Res<Curtain>, mut place: Single<&mut Visibility, With<Place>>, mut line: Single<&mut Visibility, (With<Line>, Without<Place>)>) {
     let shown = kept.compass && !sound.seen() && (curtain.hides() || !matches!(*panel, Panel::Arriving | Panel::Failed(_) | Panel::Paused | Panel::Picture | Panel::Person));
     place.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
+    // The bag's upper edge goes through it. The band above keeps its place.
+    line.set_if_neq(if matches!(*panel, Panel::Bag) { Visibility::Hidden } else { Visibility::Inherited });
 }
 
 fn hear(mut events: MessageReader<ToUi>, mut numbers: Single<&mut Text, With<Numbers>>) {
@@ -211,6 +218,21 @@ mod tests {
     fn the_band_ends_before_the_map() {
         for page in [1024.0, 1280.0, 1440.0, 1920.0, 2560.0] {
             assert!((page - wide(page)) / 2.0 > EDGE + WIDE, "{page}");
+        }
+    }
+
+    /// The bag's edge goes through the line below the band (Maud on note 191): that hides, and the band stays as it is.
+    #[test]
+    fn the_numbers_hide_behind_the_bag() {
+        let mut app = App::new();
+        app.init_resource::<super::super::waves::Last>().init_resource::<Curtain>().insert_resource(Kept { compass: true, ..default() });
+        app.world_mut().run_system_cached(|commands: Commands| setup(commands, true)).unwrap();
+        for (panel, hides) in [(Panel::None, false), (Panel::Bag, true), (Panel::None, false), (Panel::Console, false)] {
+            app.insert_resource(panel);
+            app.world_mut().run_system_cached(show).unwrap();
+            let line = *app.world_mut().query_filtered::<&Visibility, With<Line>>().single(app.world()).unwrap();
+            let band = *app.world_mut().query_filtered::<&Visibility, With<Place>>().single(app.world()).unwrap();
+            assert!((line == Visibility::Hidden) == hides && band == Visibility::Inherited, "{:?}: {line:?} {band:?}", app.world().resource::<Panel>());
         }
     }
 
