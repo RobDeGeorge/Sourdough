@@ -287,6 +287,8 @@ struct Own {
     cinema: bool,
     /// The middle level of the sea.
     sea: f32,
+    /// The middle of the tent's hall, which lies under the land, x and z in the world.
+    hall: Option<Vec2>,
 }
 
 /// Coarser ground than this has no hole: from so far off the mouth of the cave is painted on.
@@ -296,7 +298,7 @@ const SHAFT_FLAGS: f32 = 0.9;
 
 impl Own {
     fn seen_from(area: &CurrentArea, plan: &Plan, s: Square, [well, cinema]: [bool; 2]) -> Own {
-        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5, holes: [plan.hole, plan.back], shaft: if well { super::well::shaft(plan) } else { None }, cinema, sea: area.def.water_level_y.unwrap_or(f32::MIN) }
+        Own { half: area.def.own_ground.unwrap_or(0.0), from: s.least().as_vec2() + s.wide as f32 * 0.5, holes: [plan.hole, plan.back], shaft: if well { super::well::shaft(plan) } else { None }, cinema, sea: area.def.water_level_y.unwrap_or(f32::MIN), hall: super::camp::hall(area) }
     }
 
     /// Whether the piece of ground with this middle, `step` across, is left out for the cave or the well.
@@ -311,6 +313,11 @@ impl Own {
     /// Whether this is over the well's shaft; `x` and `z` from the middle of the square.
     fn sunk(&self, x: f32, z: f32) -> bool {
         self.shaft.is_some_and(|w| (self.from + Vec2::new(x, z)).distance_squared(w.xy()) < w.z * w.z)
+    }
+
+    /// Whether an edge's point there, with its neighbours `step` from it, has the tent's hall under it.
+    fn over_hall(&self, x: f32, z: f32, step: f32) -> bool {
+        self.hall.is_some_and(|hall| (self.from + Vec2::new(x, z) - hall).abs().max_element() < super::big_tent::HALF_ROOM + step)
     }
 
     /// Whether this place in the world lies in the well, or under its wall and flags.
@@ -1516,7 +1523,8 @@ fn ground(points: &Points, steps: usize, wide: f32, own: Own) -> Option<Mesh> {
     if faces.is_empty() {
         return None;
     }
-    let deep = 0.3 + step * 1.5;
+    // With points 2 m apart it reached 3.3 m down, through the ceiling of the tent's hall, and hung in the room while one came in on a slow machine.
+    let deep = |x: f32, z: f32| if own.over_hall(x, z, step) { 0.4 } else { 0.3 + step * 1.5 };
     let rims: [Vec<u32>; 4] = [
         (0..side).map(|i| p(i, 0)).collect(),
         (0..side).map(|j| p(steps, j)).collect(),
@@ -1527,7 +1535,7 @@ fn ground(points: &Points, steps: usize, wide: f32, own: Own) -> Option<Mesh> {
         let first = at.len() as u32;
         for &v in &rim {
             let [x, y, z] = at[v as usize];
-            at.push([x, y - deep, z]);
+            at.push([x, y - deep(x, z), z]);
             up.push(up[v as usize]);
             cover.push(cover[v as usize]);
         }
@@ -1572,6 +1580,23 @@ mod tests {
 
     fn points(raw: &[u8]) -> Points<'_> {
         Points { raw, row: STEPS + 1, all: (STEPS + 1) * (STEPS + 1), from: (0, 0), every: 1, low: 0.0, span: 65.535 }
+    }
+
+    /// Land's low edge is not to hang into the tent's hall, however coarse it is (Maud's blue wedge, 2 January).
+    #[test]
+    fn the_edge_over_the_hall_hangs_less_deep() {
+        let raw = file();
+        let lowest = |hall: Option<Vec2>| {
+            let mesh = ground(&points(&raw), STEPS, 32.0, Own { hall, ..default() }).unwrap();
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
+            let side = STEPS + 1;
+            (at[0][1] - at[side * side][1], at[side * side - 1][1] - at[side * side + 2 * side][1])
+        };
+        let (far, other) = lowest(None);
+        assert!(far > 12.0 && other > 12.0, "{far} {other}");
+        // Its middle under the first corner, 32 m from the last.
+        let (over, beside) = lowest(Some(Vec2::new(-16.0, 16.0)));
+        assert!((over - 0.4).abs() < 0.01 && beside > 12.0, "{over} {beside}");
     }
 
     #[test]
@@ -1789,7 +1814,7 @@ mod tests {
     fn the_land_leaves_room_for_ground_of_the_scene() {
         let raw = file();
         // The place ends in the middle of the square, going along x.
-        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0), holes: [None; 2], shaft: None, cinema: false, sea: 0.0 };
+        let own = Own { half: 60.0, from: Vec2::new(60.0, 0.0), holes: [None; 2], shaft: None, cinema: false, sea: 0.0, hall: None };
         let mesh = ground(&points(&raw), STEPS, 8.0, own).unwrap();
         let shape = solid(&points(&raw), STEPS, 8.0, own);
         let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().to_vec();
@@ -1805,7 +1830,7 @@ mod tests {
         assert!(faces.chunks(3).take(STEPS * STEPS * 2).all(|f| f.iter().any(|&v| at[v][0] >= 0.0) || f.iter().any(|&v| v >= 25)));
         let (far, _) = shape.cast_ray(Vec3::ZERO, Quat::IDENTITY, Vec3::new(-3.9, 100.0, 0.0), Vec3::NEG_Y, 200.0, true).expect("ground");
         assert!(100.0 - far < whole.height(0, 2) - 0.5);
-        let inside = Own { half: 60.0, from: Vec2::ZERO, holes: [None; 2], shaft: None, cinema: false, sea: 0.0 };
+        let inside = Own { half: 60.0, from: Vec2::ZERO, holes: [None; 2], shaft: None, cinema: false, sea: 0.0, hall: None };
         assert!(ground(&points(&raw), STEPS, 8.0, inside).is_none());
     }
 
@@ -1813,7 +1838,7 @@ mod tests {
     fn the_way_into_the_cave_is_open() {
         let raw = file();
         // Squares of two metres; the hole is one of them, not in the middle.
-        let own = Own { half: 0.0, from: Vec2::new(100.0, 50.0), holes: [None, Some([102.0, 48.0, 104.0, 50.0])], shaft: None, cinema: false, sea: 0.0 };
+        let own = Own { half: 0.0, from: Vec2::new(100.0, 50.0), holes: [None, Some([102.0, 48.0, 104.0, 50.0])], shaft: None, cinema: false, sea: 0.0, hall: None };
         let whole = |k: usize| k as f32 * 2.0 - 3.0;
         // As on the finest grid: the ground is asked for in pieces of a metre at most.
         assert!(!own.open(3.0, -1.0, 2.0) && own.open(3.0, -1.0, 1.0));

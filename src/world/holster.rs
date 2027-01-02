@@ -127,11 +127,11 @@ impl OnBody {
     }
 
     /// Where the eyes of the body are, which is seen from `outside`, against the one that looks.
-    pub fn sinks(&mut self, outside: bool, body: &Body, rest: &Places, eyes: Vec3, eye: &Transform, dt: f32) {
+    pub fn sinks(&mut self, outside: bool, close: bool, body: &Body, rest: &Places, eyes: Vec3, eye: &Transform, dt: f32) {
         let to = if outside { (body.at[HEAD] + body.turn[HEAD] * (eyes - rest[HEAD]) - eye.translation).clamp_length_max(0.35) } else { Vec3::ZERO };
         let much = 1.0 - (-12.0 * dt).exp();
         self.low = self.low.lerp(to, much);
-        let held = self.hand.filter(|_| outside).filter(|n| holds::of(n).is_some_and(|it| it.outside.is_some()));
+        let held = self.hand.filter(|_| outside).filter(|n| holds::of(n).and_then(|it| it.outside).is_some_and(|o| close || o.swings == 0.0));
         self.turned = held.and_then(holds::of).and_then(|it| it.outside).map_or(0.0, |h| h.turned);
         // What was at the shoulder last is that until it has left it.
         self.shoulders = held.or(self.shoulders);
@@ -205,6 +205,15 @@ impl OnBody {
         let inside = |at: Vec3, round: f32| self.bulk.inside(&self.was.back()?.1, at, round);
         let by = it.pushed(seen, Near { inside: &inside, shoulder: holds::SHOULDER });
         Transform { translation: home.at + self.eye.rotation * by, rotation: home.turn, scale: Vec3::ONE }
+    }
+
+    /// What an arm that hangs free has to keep off: the balls of all that is seen on hip and back, on a body held like this.
+    pub fn gear(&self, trunk: &Trunk) -> Vec<(Vec3, f32)> {
+        if self.packed {
+            return vec![];
+        }
+        let worn = self.last.iter().filter(|n| self.hand != Some(**n) && (self.out.contains(n) || holds::of(n).is_some_and(|it| it.pouch)));
+        worn.filter_map(|n| Some((holds::of(n)?, self.fit(n)))).flat_map(|(it, fit)| it.balls(it.way(trunk, fit)[0])).collect()
     }
 
     /// It hangs there for all to see.
