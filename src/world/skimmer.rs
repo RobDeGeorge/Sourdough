@@ -844,6 +844,19 @@ mod tests {
     }
 
     /// From bow and stern one comes to where one gets on, and through neither hull nor floats.
+    /// Whoever got off over deep water never got on again: she hung too high over them, and they were let off out of reach (2 January).
+    #[test]
+    fn a_swimmer_gets_on_again_from_both_sides_and_in_waves() {
+        for (side, wave, lean) in [-1.0, 1.0].into_iter().flat_map(|s| [-0.4, 0.0, 0.4].into_iter().flat_map(move |w| [-0.15, 0.0, 0.15].map(|l| (s, w, l)))) {
+            // She hovers 0.9 m over the water; the swimmer's feet go up and down with their own wave, and the sea carries them off a little.
+            let at = Transform::from_xyz(40.0, 0.9, -30.0).with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_z(lean));
+            let feet = at.transform_point(Vec3::new(side * (OFF + 0.3), 0.0, 0.2)).with_y(wave - FLOATS);
+            assert!(in_reach(&at, feet, true), "side {side}, wave {wave}, lean {lean}");
+            assert!(!in_reach(&at, feet - Vec3::Y * 6.0, true), "not from the bottom of the sea");
+            assert!(!in_reach(&at, feet, false), "who stands that far below her does not reach her");
+        }
+    }
+
     #[test]
     fn one_goes_round_her() {
         for feet in [Vec3::new(0.1, 0.0, -3.4), Vec3::new(-0.2, 0.0, 3.6), Vec3::new(1.0, 0.0, -2.6), Vec3::new(-2.2, 0.0, 1.9), Vec3::new(2.4, 0.0, 0.2)] {

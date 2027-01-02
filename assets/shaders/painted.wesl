@@ -198,6 +198,10 @@ fn on_people(c: vec3<f32>) -> vec3<f32> {
 // A lantern somebody put down counts too: `feel_around` in hand_lamp.rs.
 fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: vec3<f32>, rough: f32) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
+    // How strong what it gives has to be before a lamp's shadows are asked for, shine and all: a floor, and a share of what the others
+    // gave so far. `spared_shadows` in air.rs.
+    let least = vec2<f32>(f32(air.reached_all.z & 0xFFFFu), f32(air.reached_all.z >> 16u)) * vec2<f32>(0.00001, 0.0001);
+    var others = 0.0;
     // None that is out, as by day, and none that cannot reach this place.
     var left = reaching(p) & 0xFFFFFFu;
     while left != 0u {
@@ -267,7 +271,14 @@ fn lamp_light(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, body: vec3<f32>, shine: 
         let a2 = rough * rough * rough * rough;
         let k = nh * nh * (a2 - 1.0) + 1.0;
         let gloss = a2 / (3.14159 * k * k) / (4.0 * max(pow(dot(l, h), 2.0), 0.1) * (rough + 0.5));
-        sum += gives * (body / 3.14159 + shine * gloss) * reaches(i, way, deep, turned);
+        // They come in softly between once and twice that: whoever walks sees none begin.
+        let comes = gives * (body / 3.14159 + shine * gloss);
+        let strong = max(comes.r, comes.g) * view.exposure;
+        let limit = least.x + least.y * others;
+        var gets = 1.0;
+        if strong > limit { gets = mix(1.0, reaches(i, way, deep, turned), smoothstep(limit, 2.0 * limit + 0.000001, strong)); }
+        others += strong * gets;
+        sum += comes * gets;
     }
     return sum * view.exposure;
 }
@@ -2828,7 +2839,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // The cloth of the tent's hall hands its lanterns' light on, from everywhere about the same.
             if in_tent(p) {
                 // From the floor at the middle of its front.
-                let q = p + vec3<f32>(air.origin.x, 0.0, air.origin.z) - vec3<f32>(0.5 * (air.tent[0].x + air.tent[1].x), air.tent[0].y + 0.3, air.tent[1].z - 0.1);
+                let q = p + vec3<f32>(air.origin.x, 0.0, air.origin.z) - vec3<f32>(0.5 * (air.tent[0].x + air.tent[1].x), air.tent[0].y + 0.3, air.tent[1].z - 0.25);
                 let lamps = hall_lamp(HALL_LAMP_0 - q, pbr.N) + hall_lamp(HALL_LAMP_1 - q, pbr.N) + hall_lamp(HALL_LAMP_2 - q, pbr.N) + 0.7 * hall_lamp(HALL_LAMP_3 - q, pbr.N);
                 fill = vec3<f32>(1.0, 0.68, 0.38) * HALL_BACK * (0.07 * (1.0 - 0.25 * pbr.N.y) + 2.6 * lamps) * min(open.x * 1.4, 1.0) * left;
                 fill += vec3<f32>(1.0, 0.40, 0.12) * (HALL_BACK * 1.5 * (1.0 + 0.07 * sin(globals.time * 3.1) + 0.06 * sin(globals.time * 7.3 + 1.0) + 0.04 * sin(globals.time * 13.7)) * hall_stove(HALL_STOVE - q, pbr.N)) * min(open.x * 1.4, 1.0) * left;

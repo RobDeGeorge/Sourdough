@@ -20,6 +20,7 @@ use super::in_hand::{Carried, Place, pieces};
 use super::lab::Lab;
 use super::layers::Layer;
 use super::painted::Painted;
+use super::spell_wheel::{self, Asked, Lives, Mote, Ring, Seal, Shines, Wheel};
 use super::shots::{self, FALLS, Faces, Flickers, Lit, SHOTS, Sort, What, glow_paint};
 use super::swing::{Heft, Pose, SWORD, Sway};
 use crate::area::{CurrentArea, InArea};
@@ -69,13 +70,15 @@ struct Spell {
     apart: f32,
     /// Its sign: how bright at a place on the page, both from -1 to 1, up being 1.
     sign: fn(Vec2) -> f32,
+    /// What is heard as it comes to the front of the ring.
+    note: &'static str,
 }
 
 const SPELLS: [Spell; 4] = [
-    Spell { does: Kind::Flies(What::Fireball), many: 1, apart: 0.0, sign: flame },
-    Spell { does: Kind::Flies(What::IceSpike), many: 3, apart: 0.10, sign: shards },
-    Spell { does: Kind::Blows, many: 1, apart: 0.0, sign: spiral },
-    Spell { does: Kind::Rises, many: 1, apart: 0.0, sign: peaks },
+    Spell { does: Kind::Flies(What::Fireball), many: 1, apart: 0.0, sign: flame, note: "wheel_fire" },
+    Spell { does: Kind::Flies(What::IceSpike), many: 3, apart: 0.10, sign: shards, note: "wheel_ice" },
+    Spell { does: Kind::Blows, many: 1, apart: 0.0, sign: spiral, note: "wheel_wind" },
+    Spell { does: Kind::Rises, many: 1, apart: 0.0, sign: peaks, note: "wheel_earth" },
 ];
 /// The page of the earth spell, turned over while its switch is off.
 const EARTH: usize = 3;
@@ -187,6 +190,8 @@ struct Book {
     kick: Option<(f32, f32)>,
     /// Where the hand is in its gesture: aside, and turned.
     hand: (Vec3, Vec3),
+    /// How far the signs have left the pages for the ring, `spell_wheel.rs`.
+    lifted: f32,
 }
 
 #[derive(PartialEq, Debug)]
@@ -224,7 +229,7 @@ impl Book {
 
     /// How full the sign on its page is.
     fn full(&self) -> f32 {
-        (1.0 - self.rests / RESTS).min((self.turned * 2.0 - 1.0).clamp(0.0, 1.0))
+        (1.0 - self.rests / RESTS).min((self.turned * 2.0 - 1.0).clamp(0.0, 1.0)).min(1.0 - self.lifted)
     }
 }
 
@@ -245,7 +250,7 @@ struct Sign(usize);
 /// The glow in the right hand, and in it that of one spell.
 #[derive(Component)]
 struct Palm;
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 struct Gleam(usize);
 #[derive(Component)]
 struct Splinter(u32);
@@ -259,7 +264,11 @@ pub struct SpellsPlugin;
 
 impl Plugin for SpellsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Casting>();
+        app.init_resource::<Casting>().init_resource::<Wheel>();
+        app.add_systems(OnExit(AppState::Playing), |mut wheel: ResMut<Wheel>, mut intent: ResMut<PlayerIntent>| {
+            wheel.shut();
+            intent.lent = None;
+        });
         app.add_systems(OnEnter(AppState::Loading), |mut commands: Commands| commands.remove_resource::<Coming>());
         app.add_systems(OnEnter(AppState::Building), |mut commands: Commands, assets: Res<AssetServer>, area: Res<CurrentArea>, switches: Res<Switches>| {
             if area.def.tiles && switches.on("spells") {
@@ -271,6 +280,8 @@ impl Plugin for SpellsPlugin {
             (
                 set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<shots::Kit>).and_then(resource_exists::<Air>).and_then(resource_exists::<Rocks>).and_then(resource_exists::<CurrentArea>)),
                 (wield.in_set(super::in_hand::Holds), turn, chill).chain().after(CameraSystems).after(super::in_hand::Shows).before(shots::Flies).in_set(crate::state::Playing),
+                // Whoever is seen from outside holds the book elsewhere.
+                lay_ring.after(turn).after(super::gloves::Wears).in_set(crate::state::Playing),
             ),
         );
     }
@@ -322,6 +333,8 @@ fn set_up(
 
     let palm = commands.spawn(((InArea, Layer::Things), Palm, Name::new("Spell_Book_Palm"), Lit { sort: Sort::Hand, colour: LinearRgba::BLACK, lumens: 0.0 }, Transform::default(), Visibility::Hidden)).id();
     let burning = looks.add(shots::hand_fire(&mut images));
+    let ring = commands.spawn(((InArea, Layer::Things), Ring, Name::new("Spell_Wheel"), Transform::default(), Visibility::Hidden)).id();
+    let behind = looks.add(StandardMaterial { base_color: Color::srgba(0.035, 0.028, 0.022, 0.72), base_color_texture: Some(images.add(drawn(|p| ((1.0 - p.length()) / 0.22).clamp(0.0, 1.0)))), alpha_mode: AlphaMode::Blend, reflectance: 0.0, cull_mode: None, fog_enabled: false, ..default() });
     for (i, spell) in SPELLS.iter().enumerate() {
         let colour = its(spell);
         let mut sign = glow_paint(&mut images, colour, 1_500.0);
@@ -329,38 +342,102 @@ fn set_up(
         let ink = images.add(inked(spell.sign));
         (sign.emissive_texture, sign.base_color_texture, sign.alpha_mode) = (Some(ink.clone()), Some(ink), AlphaMode::Blend);
         sign.base_color = Color::linear_rgb(colour.red * 0.10, colour.green * 0.10, colour.blue * 0.10);
+        let sign_of = sign.clone();
         commands.spawn((Sign(i), Name::new("Spell_Book_Sign"), Mesh3d(kit.sheet.clone()), MeshMaterial3d(looks.add(sign)), on_page(), Visibility::Hidden, NotShadowCaster, ChildOf(book)));
         let (burns, icy) = (spell.what() == Some(What::Fireball), spell.what() == Some(What::IceSpike));
         let gleam = looks.add(glow_paint(&mut images, if burns { LinearRgba::rgb(1.0, 0.62, 0.22) } else { colour }, if burns { 3_500.0 } else if icy { 1_400.0 } else { 700.0 }));
-        commands.spawn((Gleam(i), Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam), Transform::from_scale(Vec3::new(0.13, 0.13, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
-        // It burns upwards as long as it lies in the hand: the tongues that stream behind a ball in flight, stood on their heads.
-        for (seed, size) in [(4, Vec2::new(0.17, -0.30)), (5, Vec2::new(0.12, -0.21))].into_iter().filter(|_| burns) {
-            let up = Transform::from_xyz(0.0, size.y * -0.28, 0.0).with_scale(size.extend(1.0));
-            commands.spawn((Gleam(i), Faces::Along, Flickers { seed, size }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(burning.clone()), up, Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
-        }
-        if spell.does == Kind::Rises {
-            // Three stones go round each other, heavy and slowly.
-            let round = commands.spawn((Gleam(i), Whirls(0.9), Transform::default(), Visibility::Hidden, ChildOf(palm))).id();
-            for (k, size) in [(0u32, 0.062), (1, 0.045), (2, 0.036)] {
-                let turn = Quat::from_rotation_y(k as f32 * 2.1);
-                let at = Transform::from_translation(turn * Vec3::X * 0.046 + Vec3::Y * (0.014 * k as f32 - 0.014)).with_rotation(Quat::from_euler(EulerRot::YXZ, k as f32 * 1.3, 0.5, k as f32)).with_scale(Vec3::splat(size));
-                commands.spawn((Mesh3d(rocks.pebble()), MeshMaterial3d(rocks.paint.clone()), at, NotShadowCaster, ChildOf(round)));
-            }
-        }
-        if spell.does == Kind::Blows {
-            for (mesh, paint, round) in [(&air.whirl.0, &air.whirl.1, 5.5), (&air.leaves.0, &air.leaves.1, 3.4)] {
-                commands.spawn((Gleam(i), Whirls(round), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::from_scale(Vec3::splat(1.6)), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
-            }
-        }
-        if icy {
-            // Three splinters turn slowly round each other, and their cold sinks from them.
-            let breath = looks.add(StandardMaterial { emissive_texture: Some(images.add(drawn(shots::tongues))), ..glow_paint(&mut images, colour, 700.0) });
-            for k in 0..3 {
-                commands.spawn((Gleam(i), Splinter(k), Mesh3d(kit.ice.0.clone()), MeshMaterial3d(kit.ice.1.clone()), splinter(k, 0.0), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
-                commands.spawn((Gleam(i), Breath(k), Faces::Along, Mesh3d(kit.sheet.clone()), MeshMaterial3d(breath.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, ChildOf(palm)));
-            }
+        // Only ice has a breath of its own.
+        let breath = if icy { looks.add(StandardMaterial { emissive_texture: Some(images.add(drawn(shots::tongues))), ..glow_paint(&mut images, colour, 700.0) }) } else { gleam.clone() };
+        let paints = [gleam, burning.clone(), breath];
+        living(&mut commands, palm, Gleam(i), spell, &paints, (&*kit, &*air, &*rocks));
+
+        // The same on a seal of the ring, before its sign; dark behind, or by day it would be lost against the sky.
+        let seal = commands.spawn((Seal(i), Name::new("Spell_Wheel_Seal"), Transform::default(), Visibility::Hidden, ChildOf(ring))).id();
+        commands.spawn((Mesh3d(kit.sheet.clone()), MeshMaterial3d(behind.clone()), Transform::from_xyz(0.0, 0.0, -0.03).with_scale(Vec3::splat(1.12)), NotShadowCaster, ChildOf(seal)));
+        let full = colour * 1_500.0;
+        let ink = images.add(spell_wheel::sealed(inked(spell.sign)));
+        let own = looks.add(StandardMaterial { emissive: LinearRgba::BLACK, emissive_texture: Some(ink.clone()), base_color_texture: Some(ink), ..sign_of.clone() });
+        commands.spawn((Shines(i, own.clone(), full, 0.0), Mesh3d(kit.sheet.clone()), MeshMaterial3d(own), Transform::default(), NotShadowCaster, ChildOf(seal)));
+        let before = commands.spawn((Transform::from_xyz(0.0, -0.04, 0.24).with_scale(Vec3::splat(3.5)), Visibility::Inherited, ChildOf(seal))).id();
+        living(&mut commands, before, Lives, spell, &paints, (&*kit, &*air, &*rocks));
+    }
+    let spark = looks.add(glow_paint(&mut images, LinearRgba::rgb(1.0, 0.70, 0.28), 5_000.0));
+    let flake = looks.add(StandardMaterial { base_color: Color::srgba(0.86, 0.78, 0.60, 0.8), base_color_texture: Some(images.add(drawn(|p| within(p.length() - 0.7)))), alpha_mode: AlphaMode::Blend, reflectance: 0.0, cull_mode: None, ..default() });
+    spell_wheel::motes(&mut commands, ring, &kit.sheet, [spark, flake]);
+}
+
+/// What is seen of a spell before it is cast: a flame, splinters of ice, a whirl, stones. `tag` is on all that is shown and hidden.
+fn living<T: Component + Copy>(commands: &mut Commands, on: Entity, tag: T, spell: &Spell, [gleam, burning, breath]: &[Handle<StandardMaterial>; 3], (kit, air, rocks): (&shots::Kit, &Air, &Rocks)) {
+    commands.spawn((tag, Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam.clone()), Transform::from_scale(Vec3::new(0.13, 0.13, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(on)));
+    // It burns upwards as long as it lies in the hand: the tongues that stream behind a ball in flight, stood on their heads.
+    for (seed, size) in [(4, Vec2::new(0.17, -0.30)), (5, Vec2::new(0.12, -0.21))].into_iter().filter(|_| spell.what() == Some(What::Fireball)) {
+        let up = Transform::from_xyz(0.0, size.y * -0.28, 0.0).with_scale(size.extend(1.0));
+        commands.spawn((tag, Faces::Along, Flickers { seed, size }, Mesh3d(kit.sheet.clone()), MeshMaterial3d(burning.clone()), up, Visibility::Hidden, NotShadowCaster, ChildOf(on)));
+    }
+    if spell.does == Kind::Rises {
+        // Three stones go round each other, heavy and slowly.
+        let round = commands.spawn((tag, Whirls(0.9), Transform::default(), Visibility::Hidden, ChildOf(on))).id();
+        for (k, size) in [(0u32, 0.062), (1, 0.045), (2, 0.036)] {
+            let turn = Quat::from_rotation_y(k as f32 * 2.1);
+            let at = Transform::from_translation(turn * Vec3::X * 0.046 + Vec3::Y * (0.014 * k as f32 - 0.014)).with_rotation(Quat::from_euler(EulerRot::YXZ, k as f32 * 1.3, 0.5, k as f32)).with_scale(Vec3::splat(size));
+            commands.spawn((Mesh3d(rocks.pebble()), MeshMaterial3d(rocks.paint.clone()), at, NotShadowCaster, ChildOf(round)));
         }
     }
+    if spell.does == Kind::Blows {
+        for (mesh, paint, round) in [(&air.whirl.0, &air.whirl.1, 5.5), (&air.leaves.0, &air.leaves.1, 3.4)] {
+            commands.spawn((tag, Whirls(round), Mesh3d(mesh.clone()), MeshMaterial3d(paint.clone()), Transform::from_scale(Vec3::splat(1.6)), Visibility::Hidden, NotShadowCaster, ChildOf(on)));
+        }
+    }
+    if spell.what() == Some(What::IceSpike) {
+        // Three splinters turn slowly round each other, and their cold sinks from them.
+        for k in 0..3 {
+            commands.spawn((tag, Splinter(k), Mesh3d(kit.ice.0.clone()), MeshMaterial3d(kit.ice.1.clone()), splinter(k, 0.0), Visibility::Hidden, NotShadowCaster, ChildOf(on)));
+            commands.spawn((tag, Breath(k), Faces::Along, Mesh3d(kit.sheet.clone()), MeshMaterial3d(breath.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, ChildOf(on)));
+        }
+    }
+}
+
+/// The ring over the book, `spell_wheel.rs`: it hangs on the book, wherever that is held, and stands as the eye looks.
+#[allow(clippy::type_complexity)]
+fn lay_ring(
+    wheel: Res<Wheel>,
+    (feel, switches): (Res<Feel>, Res<Switches>),
+    books: Query<&Transform, (With<Book>, Without<Ring>, Without<Seal>, Without<Mote>)>,
+    mut rings: Query<(&mut Transform, &mut Visibility), With<Ring>>,
+    mut lives: Query<&mut Visibility, (With<Lives>, Without<Ring>)>,
+    mut looks: ResMut<Assets<StandardMaterial>>,
+    mut seals: Query<(&Seal, &mut Transform, &mut Visibility), (Without<Ring>, Without<Mote>, Without<Lives>)>,
+    mut signs: Query<&mut Shines>,
+    mut specks: Query<(&Mote, &mut Transform, &mut Visibility), (Without<Ring>, Without<Seal>, Without<Lives>)>,
+    mut was: Local<bool>,
+) {
+    let (Some(book), Ok((mut at, mut seen))) = (books.iter().next(), rings.single_mut()) else { return };
+    let shows = wheel.seen();
+    if shows != std::mem::replace(&mut *was, shows) {
+        let to = if shows { Visibility::Inherited } else { Visibility::Hidden };
+        seen.set_if_neq(to);
+        lives.iter_mut().for_each(|mut one| _ = one.set_if_neq(to));
+    }
+    if !shows {
+        return;
+    }
+    *at = Transform { translation: book.translation, rotation: book.rotation * turn_of().inverse(), scale: Vec3::ONE };
+    let page = Transform::from_rotation(turn_of()) * on_page();
+    spell_wheel::lay(&wheel, pages(&switches), (page, PALM - HELD, -HELD, feel.get("spells.wheel_size", 1.0)), &mut looks, &mut seals, &mut signs, &mut specks);
+}
+
+/// No ring any more, at once: the signs are on their pages, and the hand turns the view again.
+fn put_back(book: &mut Book, wheel: &mut Wheel, intent: &mut PlayerIntent) {
+    book.lifted = 0.0;
+    if wheel.seen() {
+        wheel.shut();
+        intent.lent = None;
+    }
+}
+
+/// How many spells there are to choose from.
+fn pages(switches: &Switches) -> usize {
+    if switches.on("earth_spell") { SPELLS.len() } else { EARTH }
 }
 
 /// The colour of a spell is that of what it lets fly.
@@ -394,7 +471,7 @@ fn way(from: Vec3, to: Vec3, speed: f32, falls: f32) -> Vec3 {
 fn wield(
     mut commands: Commands,
     (time, kit, feel, switches): (Res<Time>, Res<shots::Kit>, Res<Feel>, Res<Switches>),
-    intent: Res<PlayerIntent>,
+    (mut intent, mut wheel): (ResMut<PlayerIntent>, ResMut<Wheel>),
     player: Single<(Entity, &Motion, &MoveMode), With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
@@ -413,6 +490,7 @@ fn wield(
         if !held {
             (book.grows, book.leaves, book.kick, book.hand) = (None, None, None, default());
             palm.iter_mut().for_each(|(_, _, mut lit)| lit.lumens = 0.0);
+            put_back(&mut book, &mut wheel, &mut intent);
             continue;
         }
         let pace = if motion.ground.is_some() { motion.vel.with_y(0.0).length() } else { 0.0 };
@@ -454,7 +532,39 @@ fn wield(
         if !ready {
             continue;
         }
-        match book.asked(intent.use_hand, intent.using, intent.second, dt) {
+        let spins = switches.on("spell_wheel");
+        if spins {
+            // Nothing is chosen while something grows in the hand or still leaves it.
+            let free = book.grows.is_none() && book.leaves.is_none();
+            let asked = Asked { down: intent.second && (free || wheel.busy()), pixels: intent.hand.x, notches: -intent.notches, each: feel.get("spells.wheel_turn", spell_wheel::PIXELS) };
+            let came = wheel.step(asked, book.page, pages(&switches), dt);
+            if wheel.busy() {
+                let filter = met_by_blows(me);
+                let free = space.cast_ray(camera.translation, camera.forward(), 2.0, true, &filter).map_or(2.0, |h| h.distance);
+                wheel.near = if came.opened { spell_wheel::room(free) } else { wheel.near + (spell_wheel::room(free) - wheel.near) * (1.0 - (-18.0 * dt).exp()) };
+            }
+            if came.opened {
+                ui.write(happens(&camera, "wheel_rises", at.translation, 0.6, 5.0));
+            }
+            if let Some(front) = came.passes {
+                ui.write(happens(&camera, SPELLS[front].note, at.translation, 0.6, 5.0));
+            }
+            if let Some(page) = came.chosen {
+                ui.write(happens(&camera, "wheel_taken", at.translation, 0.6, 5.0));
+                book.page = page;
+            }
+            book.lifted = wheel.open();
+            let lent = wheel.busy().then(|| feel.get("spells.wheel_view", 0.12));
+            if intent.lent != lent {
+                intent.lent = lent;
+            }
+        } else {
+            // Switched off while it was open.
+            put_back(&mut book, &mut wheel, &mut intent);
+        }
+        // As soon as one is chosen it can be cast, also while the seals still go back.
+        let click = !wheel.busy();
+        match book.asked(intent.use_hand && click, intent.using && click, intent.second && !spins, dt) {
             Does::Turns => {
                 if book.page == EARTH && !switches.on("earth_spell") {
                     book.page = 0;
@@ -739,11 +849,23 @@ mod tests {
         }
     }
 
+    /// Switched off, or the book put away, with the ring open: nothing of it may stay, or one could neither cast nor turn.
+    #[test]
+    fn put_back_the_ring_leaves_nothing_behind() {
+        let (mut book, mut wheel, mut intent) = (Book::default(), Wheel::default(), PlayerIntent::default());
+        wheel.step(Asked { down: true, each: 100.0, ..default() }, 1, 4, 0.1);
+        (book.lifted, intent.lent) = (wheel.open(), Some(1.0));
+        assert!(wheel.busy() && book.lifted > 0.0);
+        put_back(&mut book, &mut wheel, &mut intent);
+        assert!(!wheel.busy() && !wheel.seen() && book.lifted == 0.0 && intent.lent.is_none());
+    }
+
     #[test]
     fn no_system_is_in_its_own_way() {
         let mut world = World::new();
         _ = IntoSystem::into_system(wield).initialize(&mut world);
         _ = IntoSystem::into_system(turn).initialize(&mut world);
         _ = IntoSystem::into_system(set_up).initialize(&mut world);
+        _ = IntoSystem::into_system(lay_ring).initialize(&mut world);
     }
 }
