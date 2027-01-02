@@ -1,0 +1,90 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "through-in-low-00",
+   "hour": 14,
+   "weather": "clear",
+   "pos": [
+    126.0,
+    9.04,
+    220.28
+   ],
+   "target": [
+    126.0,
+    8.44,
+    216.28
+   ],
+   "on_foot": true,
+   "a_second": 30,
+   "film": 2.4,
+   "crouches": true,
+   "goes": [
+    [
+     0.0,
+     [
+      0,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "through-in-low-05",
+   "hour": 14,
+   "weather": "clear",
+   "pos": [
+    126.05,
+    9.04,
+    220.28
+   ],
+   "target": [
+    126.05,
+    8.44,
+    216.28
+   ],
+   "on_foot": true,
+   "a_second": 30,
+   "film": 2.4,
+   "crouches": true,
+   "goes": [
+    [
+     0.0,
+     [
+      0,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "through-in-low-10",
+   "hour": 14,
+   "weather": "clear",
+   "pos": [
+    126.1,
+    9.04,
+    220.28
+   ],
+   "target": [
+    126.1,
+    8.44,
+    216.28
+   ],
+   "on_foot": true,
+   "a_second": 30,
+   "film": 2.4,
+   "crouches": true,
+   "goes": [
+    [
+     0.0,
+     [
+      0,
+      1
+     ]
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}

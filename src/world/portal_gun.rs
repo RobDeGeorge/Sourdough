@@ -108,7 +108,7 @@ impl Plugin for PortalGunPlugin {
         app.add_systems(PreUpdate, move_along);
         app.add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(Update, set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)))
-            .add_systems(Update, (wield.in_set(super::in_hand::Holds), fly, closes, heard_going).chain().after(CameraSystems).in_set(crate::state::Playing))
+            .add_systems(Update, (wield.in_set(super::in_hand::Holds), from_the_barrel.after(super::apart::keep), fly, closes, heard_going).chain().after(CameraSystems).in_set(crate::state::Playing))
             .add_systems(FixedUpdate, things_go_through.in_set(crate::state::Playing));
     }
 }
@@ -303,6 +303,15 @@ fn wield(
             NotShadowCaster,
         ));
         ui.write(of_a_gun(&switches, &camera, if which == 0 { "portal_blue" } else { "portal_orange" }, at.transform_point(MUZZLE), 0.55, (0.55, default())));
+    }
+}
+
+/// A bolt begins at the barrel as it is drawn, after `apart.rs` has given it its place: as the rifle's beam does (note 187).
+fn from_the_barrel(guns: Query<(&Carried, &Transform), (With<Gun>, Without<Bolt>)>, mut bolts: Query<(&mut Bolt, &mut Transform)>) {
+    let Some((_, gun)) = guns.iter().find(|(c, _)| c.place == Place::Hand) else { return };
+    for (mut bolt, mut at) in bolts.iter_mut().filter(|(b, _)| b.age == 0.0) {
+        bolt.from = gun.transform_point(MUZZLE);
+        at.translation = bolt.from;
     }
 }
 
