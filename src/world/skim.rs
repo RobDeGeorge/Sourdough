@@ -18,6 +18,8 @@ const THROWS: f32 = 12.0;
 const LEAPS: f32 = 7.0;
 /// Her fan is ready for another flight after she has ridden on her air for so long, seconds; and so long after a kick she heeds the bar more.
 const READY: f32 = 0.30;
+/// Space again so soon after a hop is meant for the fan, seconds.
+const TWICE: f32 = 0.60;
 const HEEDS: f32 = 0.5;
 /// How fast a kick tips her bow up, radians a second: a touch, and she comes level by herself.
 const REARS: f32 = 0.5;
@@ -91,6 +93,8 @@ pub struct Sledge {
     /// Kicks of this flight, and seconds since the last one; whether Space was down a tick ago; for how long she has ridden on her air.
     pub kicked: u32,
     pub since: f32,
+    /// Seconds since the rider let go for a hop.
+    hopped: f32,
     held: bool,
     rode: f32,
     /// What was under each spring at the last tick.
@@ -100,7 +104,7 @@ pub struct Sledge {
 impl Sledge {
     /// Standing on level ground.
     pub fn resting(pos: Vec3, heading: f32) -> Self {
-        Self { pos, vel: Vec3::ZERO, heading, nose: 0.0, roll: 0.0, spin: Vec3::ZERO, power: 0.0, pressed: 0.0, aloft: 0.0, meant: 0.0, kicked: 0, since: 60.0, held: false, rode: 0.0, under: None }
+        Self { pos, vel: Vec3::ZERO, heading, nose: 0.0, roll: 0.0, spin: Vec3::ZERO, power: 0.0, pressed: 0.0, aloft: 0.0, meant: 0.0, kicked: 0, since: 60.0, hopped: 60.0, held: false, rode: 0.0, under: None }
     }
 
     pub fn attitude(&self) -> Quat {
@@ -172,6 +176,7 @@ impl Sledge {
             if borne {
                 self.meant = (2.0 * G * feel.hop).sqrt() * self.pressed * up;
                 self.vel.y += self.meant;
+                self.hopped = 0.0;
             }
             self.pressed = 0.0;
         }
@@ -179,12 +184,14 @@ impl Sledge {
         // Pressed anew in the air: her fan fires once more. What she fell with is gone, and what she rose with counts.
         let anew = !std::mem::replace(&mut self.held, ride.press) && ride.press;
         self.since += dt;
+        self.hopped += dt;
         self.rode = if borne { self.rode + dt } else { 0.0 };
         if self.rode > READY {
             self.kicked = 0;
         }
         // Coming down her air begins to bear her well before she is down: that still counts as flying.
-        let flies = !borne || self.rode < READY && self.pos.y > floor.iter().sum::<f32>() / 4.0 + feel.high * up + 0.15;
+        // And two quick taps are a hop and the kick, however little the first one lifted her.
+        let flies = !borne || self.hopped < TWICE || self.rode < READY && self.pos.y > floor.iter().sum::<f32>() / 4.0 + feel.high * up + 0.15;
         if anew && flies && ride.on && up > 0.9 && (self.kicked as f32) < feel.kicks.round() {
             self.vel.y = (self.vel.y.max(0.0).powi(2) + 2.0 * G * feel.kick).sqrt();
             self.meant = self.meant.max(self.vel.y);
@@ -193,7 +200,7 @@ impl Sledge {
             let ahead = self.vel.dot(fore);
             self.vel += fore * (feel.burn.max(feel.fast) + feel.kicks_on - ahead).clamp(0.0, feel.kicks_on);
             self.spin.x += REARS;
-            (self.kicked, self.since) = (self.kicked + 1, 0.0);
+            (self.kicked, self.since, self.rode) = (self.kicked + 1, 0.0, 0.0);
         }
 
         // Along her bow, and sideways.
@@ -460,6 +467,22 @@ mod tests {
             (top, fast) = (top.max(s.pos.y), fast.max(s.vel.with_y(0.0).length()));
         }
         (top, fast, all, s)
+    }
+
+    /// Two taps, as a hand does it: the first hardly lifts her, and the second kicks all the same. One alone does not, nor do two far apart.
+    #[test]
+    fn two_quick_taps_kick() {
+        let taps = |apart: f32| {
+            let (mut s, mut most) = (riding(), 0);
+            for i in 0..128 {
+                let t = i as f32 * DT;
+                s.step(&Feel::default(), Ride { press: t < 0.1 || (apart..apart + 0.1).contains(&t), ..IDLE }, [0.0; 4], false, DT);
+                most = most.max(s.kicked);
+            }
+            most
+        };
+        assert_eq!([0.2, 0.35, 0.6].map(taps), [1; 3]);
+        assert_eq!([9.0, 1.2].map(taps), [0; 2]);
     }
 
     /// Note 170: Space in the air kicks her up and on, once in a flight.
