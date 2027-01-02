@@ -1,0 +1,20 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "stands-stair-left",
+   "route": "tests/routes/uses/stands-stair-left.json"
+  },
+  {
+   "name": "stands-stair-right",
+   "route": "tests/routes/uses/stands-stair-right.json"
+  }
+ ],
+ "as": "routes"
+}
