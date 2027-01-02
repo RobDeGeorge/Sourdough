@@ -21,7 +21,7 @@ use super::swing::Pose;
 use crate::feel::Feel;
 use crate::player::motion::{LOOSE, Motion};
 use crate::player::moves::Moves;
-use crate::player::{Player, PlayerCamera};
+use crate::player::{MoveMode, Player, PlayerCamera};
 use crate::switches::Switches;
 
 /// So far down, in radians, a thing follows the look: upright, and squatting. Measured on the poses of `gait.rs` with every thing in the
@@ -73,11 +73,16 @@ fn drawn_in(name: &str) -> Pose {
     }
 }
 
-/// How far it has to be drawn in, 0 to 1, for `free` to say that there is room. Mostly that is asked once.
-fn needs(free: impl Fn(f32) -> bool) -> f32 {
+/// How far it has to be drawn in, 0 to 1, for `free` to say that there is room; `was`: how far that was a picture ago. In the open that is
+/// asked once, and three times by whoever stands at a wall: what held then mostly holds now. Only on the way in or out it is looked for.
+fn needs(was: f32, free: impl Fn(f32) -> bool) -> f32 {
     const STEPS: u32 = 6;
+    const ABOUT: f32 = 0.05;
     if free(0.0) {
         return 0.0;
+    }
+    if was > 0.0 && free(was) && (was <= ABOUT || !free(was - ABOUT)) {
+        return was;
     }
     let Some(first) = (1..=STEPS).map(|i| i as f32 / STEPS as f32).find(|k| free(*k)) else { return 1.0 };
     let (mut bad, mut good) = (first - 1.0 / STEPS as f32, first);
@@ -111,6 +116,8 @@ pub struct Apart {
     near: f32,
     /// And how far in the picture before, as `spells.rs` saw it, which is asked first.
     near_before: f32,
+    /// How far it had to be.
+    needed: f32,
 }
 
 impl Apart {
@@ -193,13 +200,13 @@ impl Apart {
 pub(super) fn keep(
     (time, switches, feel): (Res<Time>, Res<Switches>, Option<Res<Feel>>),
     mut apart: ResMut<Apart>,
-    player: Single<(Entity, &Motion, &Moves), With<Player>>,
+    player: Single<(Entity, &Motion, &Moves, &MoveMode), With<Player>>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Carried>)>,
     mut things: Query<(&Carried, &mut Transform)>,
     on: Res<super::holster::OnBody>,
     (space, portals): (SpatialQuery, Option<Res<Portals>>),
 ) {
-    let (me, motion, moves) = *player;
+    let (me, motion, moves, mode) = *player;
     apart.step(motion.low, moves.sliding(), time.delta_secs());
     let clear = switches.on("hands_clear");
     let (yaw, pitch, _) = camera.rotation.to_euler(EulerRot::YXZ);
@@ -217,7 +224,8 @@ pub(super) fn keep(
         // On its way round the body it has a way of its own, and a blow is meant to meet something.
         let much = (1.0 - leaves) * if matches!(thing.name, "Sword" | "Axe" | "Hammer") { 1.0 - strikes } else { 1.0 };
         let reaches_through = portals.as_ref().is_some_and(|p| matches!(p.0, [Some(_), Some(_)]) && p.0.iter().flatten().any(|p| p.at.distance(camera.translation) < BY_A_PORTAL + HALF.y));
-        if !switches.on("hands_draw_in") || much <= 0.0 || reaches_through {
+        // Whoever sits, rows, rides or flies has the seat and the hull all round them, and goes up to no wall.
+        if !switches.on("hands_draw_in") || *mode != MoveMode::Walk || much <= 0.0 || reaches_through {
             continue;
         }
         let filter = SpatialQueryFilter::from_mask(!LOOSE).with_excluded_entities([me]);
@@ -227,7 +235,8 @@ pub(super) fn keep(
         };
         let spare = feel.as_ref().map_or(0.03, |f| f.get("hands.off_walls", 0.03));
         let held = Pose { at: at.translation - camera.translation, turn: at.rotation };
-        let need = needs(|k| has_room(thing.name, closer(thing.name, held, yaw, k), spare, &meets));
+        let need = needs(apart.needed, |k| has_room(thing.name, closer(thing.name, held, yaw, k), spare, &meets));
+        apart.needed = need;
         let k = apart.draws_in(need, time.delta_secs()) * much;
         if k > 0.0 {
             let pose = closer(thing.name, held, yaw, k);
@@ -398,7 +407,7 @@ mod tests {
                 let held = Hold { at: look * rest.at, turn: look * rest.turn };
                 for ahead in [0.31, 0.40, 0.55, 0.75, 1.0, 2.0] {
                     let meets = |from: Vec3, to: Vec3, thick: f32| -from.z.min(to.z) + thick > ahead;
-                    let k = needs(|k| has_room(name, closer(name, held, 0.0, k), 0.0, &meets));
+                    let k = needs(0.0, |k| has_room(name, closer(name, held, 0.0, k), 0.0, &meets));
                     let deep = in_the_wall(name, closer(name, held, 0.0, k), ahead);
                     if deep > 0.011 || ahead == 2.0 && k > 0.0 {
                         said += &format!("{name}, looking {pitch}, wall {ahead}: {k:.2} drawn in, {:.1} cm deep\n", deep * 100.0);
@@ -417,16 +426,35 @@ mod tests {
         assert!((0..100).all(|i| (apart(1.0).lets_go(-0.01 * (i + 1) as f32) - apart(1.0).lets_go(-0.01 * i as f32)).abs() < 0.06));
     }
 
+    /// At a wall one stands at it is asked three times and no more, in the open once, and what comes out is what a search finds.
+    #[test]
+    fn whoever_stands_still_is_asked_little() {
+        let asked = std::cell::Cell::new(0);
+        let free = |from: f32| { let asked = &asked; move |k: f32| { asked.set(asked.get() + 1); k >= from } };
+        for from in [0.02, 0.13, 0.4, 0.77, 0.99] {
+            let found = needs(0.0, free(from));
+            assert!(found >= from && found < from + 0.02);
+            asked.set(0);
+            assert_eq!(needs(found, free(from)), found);
+            assert!(asked.get() <= 3, "{from}: {}", asked.get());
+            // The wall comes nearer, or goes.
+            assert!(needs(found, free(1.0)) == 1.0 && needs(found, free(from * 0.5)) < from.max(0.06));
+        }
+        asked.set(0);
+        assert!(needs(0.5, free(0.0)) == 0.0 && asked.get() == 1);
+    }
+
     /// Whoever walks up to a wall and away again: in at once, out softly, and never with a leap.
     #[test]
     fn it_is_drawn_in_without_a_leap() {
         for name in ALL {
-            let (mut apart, rest, mut before, mut most) = (Apart::default(), manner(name).rest, None::<Hold>, 0.0f32);
+            let (mut apart, rest, mut before, mut most, mut needed) = (Apart::default(), manner(name).rest, None::<Hold>, 0.0f32, 0.0f32);
             for i in 0..240 {
                 let t = i as f32 / 60.0;
                 let ahead = (1.6 - 1.4 * t).max(0.32).max((t - 2.0) * 1.4);
                 let meets = |from: Vec3, to: Vec3, thick: f32| -from.z.min(to.z) + thick > ahead;
-                let need = needs(|k| has_room(name, closer(name, rest, 0.0, k), 0.03, &meets));
+                let need = needs(needed, |k| has_room(name, closer(name, rest, 0.0, k), 0.03, &meets));
+                needed = need;
                 let now = closer(name, rest, 0.0, apart.draws_in(need, 1.0 / 60.0));
                 // What the wall gains on it in a picture is within what it keeps off.
                 assert!(in_the_wall(name, now, ahead) < 0.03, "{name} at {t:.2} s: {} m in the wall", in_the_wall(name, now, ahead));
