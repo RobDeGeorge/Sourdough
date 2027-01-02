@@ -45,6 +45,11 @@ impl Cloth {
         self.index[i][most] as usize
     }
 
+    /// Its triangles, or only those that are not on an arm.
+    fn trunk(&self, only: bool) -> impl Iterator<Item = [u32; 3]> + '_ {
+        self.tris.iter().copied().filter(move |t| !only || !t.iter().all(|i| ARMS.iter().flatten().any(|b| *b == self.bone(*i as usize))))
+    }
+
     fn bent(&self, pose: &Pose, rest: &Places) -> (Vec<Vec3>, Vec<Vec3>) {
         let one = |i: usize| {
             let (mut p, mut n) = (Vec3::ZERO, Vec3::ZERO);
@@ -304,6 +309,8 @@ struct Found {
     points: usize,
     of: usize,
     whose: String,
+    /// On whom it is deepest: not always the same.
+    deepest: String,
     at: &'static str,
     /// The deepest point, as whoever wears it stands upright.
     spot: Vec3,
@@ -323,7 +330,9 @@ fn counted(kit: &Kit, wardrobe: &[Mesh], who: &Person) -> BTreeMap<(String, &'st
         for outer in over(inner.name, &worn) {
             let outer: Vec<usize> = outer.into_iter().map(named).collect();
             let mut boxes = Boxes::default();
-            outer.iter().for_each(|o| boxes.add(&cloth[*o].points, cloth[*o].tris.iter().copied()));
+            // A sleeve that hangs beside a hip covers no trousers.
+            let sleeves = inner.name.starts_with("Bottom");
+            outer.iter().for_each(|o| boxes.add(&cloth[*o].points, cloth[*o].trunk(sleeves)));
             let covered: Vec<bool> = inner.points.iter().zip(&inner.normals).map(|(p, n)| boxes.hit(*p - *n * 0.015, *n, 0.07).is_some()).collect();
             // Near a hem one may well see what is beneath, as it slides out there: only what lies in the other cloth by less than its folds counts.
             let layer = super::layers::Layer { name: inner.name, points: inner.points.clone(), normals: vec![], tris: inner.tris.clone(), index: vec![], weight: vec![] };
@@ -342,6 +351,7 @@ fn counted(kit: &Kit, wardrobe: &[Mesh], who: &Person) -> BTreeMap<(String, &'st
             points: out.len(),
             of,
             whose: who.name.clone(),
+            deepest: String::new(),
             spot: out.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(Vec3::ZERO, |(i, _)| inner.points[*i]),
             at: out.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or("", |(i, _)| crate::world::gait::BONES[inner.bone(*i)]),
         };
@@ -361,7 +371,8 @@ fn counted(kit: &Kit, wardrobe: &[Mesh], who: &Person) -> BTreeMap<(String, &'st
             let bent: Vec<_> = cloth.iter().map(|c| c.bent(&pose, &rest)).collect();
             for (i, outer, used) in &pairs {
                 let mut boxes = Boxes::default();
-                outer.iter().for_each(|o| boxes.add(&bent[*o].0, cloth[*o].tris.iter().copied()));
+                let sleeves = cloth[*i].name.starts_with("Bottom");
+                outer.iter().for_each(|o| boxes.add(&bent[*o].0, cloth[*o].trunk(sleeves)));
                 let (points, normals) = &bent[*i];
                 let mut out = vec![];
                 for (k, most) in used {
@@ -369,6 +380,14 @@ fn counted(kit: &Kit, wardrobe: &[Mesh], who: &Person) -> BTreeMap<(String, &'st
                     // Straight in there lies the outside of what should be over it, and nothing is over it.
                     if let Some((deep, false)) = boxes.hit(p + n * 0.0005, -n, 0.05) && deep < *most && boxes.hit(p + n * 0.0005, n, 0.12).is_none() {
                         out.push((*k, deep));
+                    }
+                }
+                // TRIAL
+                if std::env::var("WHERE").is_ok_and(|w| w.split('|').zip([&*who.name, way, cloth[*i].name]).all(|(w, is)| is.contains(w))) && !out.is_empty() {
+                    println!("WHERE {} {way} {} under {:?} worn {worn:?}: {} points", who.name, cloth[*i].name, outer.iter().map(|o| cloth[*o].name).collect::<Vec<_>>(), out.len());
+                    for (k, deep) in out.iter().step_by((out.len() / 24).max(1)) {
+                        let w = (0..4).map(|q| format!("{} {:.2}", crate::world::gait::BONES[cloth[*i].index[*k][q] as usize], cloth[*i].weight[*k][q])).collect::<Vec<_>>();
+                        println!("W  {:.3} n {:.2} deep {:.1} gap upright {:?} bent {:.3} {w:?}", cloth[*i].points[*k], cloth[*i].normals[*k], deep * 1000.0, { let mut b = Boxes::default(); outer.iter().for_each(|o| b.add(&cloth[*o].points, cloth[*o].tris.iter().copied())); b.hit(cloth[*i].points[*k], cloth[*i].normals[*k], 0.07).map(|h| (h.0 * 1000.0).round()) }, points[*k]);
                     }
                 }
                 note(format!("{} through {}", cloth[*i].name, outer.iter().map(|o| cloth[*o].name).collect::<Vec<_>>().join("+")), way, &cloth[*i], used.len(), out);
@@ -411,6 +430,11 @@ fn counted(kit: &Kit, wardrobe: &[Mesh], who: &Person) -> BTreeMap<(String, &'st
                     if own_hand && out.len() > 250 && matches!(way, "walks" | "walks back" | "sits") && std::env::var("TELL").is_ok() {
                         let mid = out.iter().map(|(k, _)| points[*k]).sum::<Vec3>() / out.len() as f32;
                         println!("TELL {} in {worn:?}, {way}: {} points at {mid:.3}, wrist {:.3}; {}", who.name, out.len(), pose.at[hand], bulk.tell(&pose, mid));
+                    }
+                    // TRIAL
+                    if own_hand && std::env::var("HANDS").is_ok() && !out.is_empty() {
+                        let (k, deep) = *out.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+                        println!("HAND {} {way} arm {arm} {} points deep {:.1} at {:.3} wrist {:.3} elbow {:.3} fixed {:?} in {:?}: {}", who.name, out.len(), deep * 1000.0, points[k], pose.at[hand], pose.at[elbow], fixed, &worn[..1], bulk.tell(&pose, points[k]));
                     }
                     note(format!("{} into the body", if own_hand { "hand" } else { "sleeve" }), way, c, used.len(), out);
                 }
@@ -456,6 +480,10 @@ fn nothing_new_comes_through_the_clothes() {
             all.push(who);
         }
     }
+    // Only some of them, to try something out: CLIPPING_ON=athletic,lean
+    if let Ok(on) = std::env::var("CLIPPING_ON") {
+        all.retain(|who| on.split(',').any(|w| who.name.to_lowercase().contains(w)));
+    }
     let next = std::sync::atomic::AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).min(8);
     let begun = std::time::Instant::now();
@@ -475,11 +503,11 @@ fn nothing_new_comes_through_the_clothes() {
     let mut worst: BTreeMap<(String, &str), Found> = BTreeMap::new();
     for (key, one) in found.into_iter().flatten() {
         let was = worst.entry(key).or_default();
-        let deep = was.deep.max(one.deep);
+        let (deep, deepest) = if one.deep > was.deep { (one.deep, format!("{} {:.2}", one.whose, one.spot.y)) } else { (was.deep, was.deepest.clone()) };
         if one.area > was.area || was.of == 0 {
             *was = one;
         }
-        was.deep = deep;
+        (was.deep, was.deepest) = (deep, deepest);
     }
     let mut rows: Vec<_> = worst.iter().collect();
     rows.sort_by(|a, b| b.1.area.total_cmp(&a.1.area));
@@ -498,11 +526,16 @@ fn nothing_new_comes_through_the_clothes() {
         .iter()
         .filter(|(k, v)| known.get(*k).is_none_or(|was| v[0] > was[0] * 1.05 + GIVES[0] || v[0] > GIVES[0] && v[1] > was[1] * 1.05 + GIVES[1]))
         .map(|(k, v)| {
-            let on = worst.iter().find(|((what, way), _)| *k == format!("{what} | {way}")).map_or(default(), |(_, f)| format!("{}, {} points, deepest at the {} {:.2}", f.whose, f.points, f.at, f.spot));
-            format!("{k}: {:.1} cm2 and {:.1} mm, was {:?}; on {on}", v[0], v[1], known.get(k))
+            let on = worst.iter().find(|((what, way), _)| *k == format!("{what} | {way}")).map_or(default(), |(_, f)| format!("{}; {}", f.whose, f.deepest));
+            // Short, for all of them have to fit on one line: GitHub shows only the beginning.
+            let short = ["Bottom_", "Top_", "_Under", "through "].iter().fold(k.clone(), |k, cut| k.replace(cut, ""));
+            {
+                let was = known.get(k).copied().unwrap_or_default();
+                format!("{short} {:.0}/{:.0} was {:.0}/{:.0} {on}", v[0], v[1], was[0], was[1])
+            }
         })
         .collect();
-    assert!(worse.is_empty(), "more comes through the clothes than before:\n{}\n\n{table}\nJSON {}", worse.iter().take(40).cloned().collect::<Vec<_>>().join("; "), serde_json::to_string(&now).unwrap());
+    assert!(worse.is_empty(), "more comes through the clothes than before, {} rows: {}\n\n{table}\nJSON {}", worse.len(), worse.iter().take(120).cloned().collect::<Vec<_>>().join(" # "), serde_json::to_string(&now).unwrap());
 }
 
 /// A neck that lies 6 mm inside every collar stays in it, however one bends: with a stiff neck the collar stood open behind.
