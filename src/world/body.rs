@@ -225,6 +225,15 @@ pub struct End {
     pub wrist: Option<(Vec3, Vec3, Quat)>,
 }
 
+impl End {
+    /// Of the body everybody has. Its bones were made hanging and unturned, feet flat on the ground.
+    fn of(pose: &Pose, rest: &Places, bare_hand: bool) -> Self {
+        let under = |bone: usize| pose.at[bone] - pose.turn[bone] * Vec3::Y * (rest[bone].y - 0.03);
+        let [.., fore, hand] = ARMS[0];
+        Self { soles: LEGS.map(|[.., foot, toe]| (under(foot) + under(toe)) * 0.5), wrist: bare_hand.then(|| (pose.at[fore], pose.at[hand], pose.turn[fore])) }
+    }
+}
+
 /// Heel or toes of one's own foot have come down, in the picture in which they are drawn there. `hearing.rs` may sound it.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Touch {
@@ -970,6 +979,9 @@ fn stand(
         }
         return;
     }
+    if shown.whole {
+        ends.0 = Some(End::of(&pose, rest, wrists.0[0].is_none() || wrists.1[0]));
+    }
     for (bone, mut at, old) in &mut bones {
         // Arms were made hanging: along them is up and down.
         let mut scale = Vec3::new(1.0, pose.long[bone.0], 1.0);
@@ -1040,5 +1052,29 @@ mod tests {
             commands.spawn(shot).observe(save_to_disk(format!("{dir}/film-{:03}.png", taken.0)));
             *taken = (taken.0 + 1, 0.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod end_tests {
+    use super::*;
+
+    /// The band on the wrist and the pane under the foot asked a body for this that only a trial switch gives: nobody ever saw the band.
+    #[test]
+    fn everybodys_body_tells_where_its_soles_and_left_wrist_are() {
+        let mut rest = [Vec3::ZERO; 27];
+        for ([.., foot, toe], x) in LEGS.into_iter().zip([-0.1, 0.1]) {
+            (rest[foot], rest[toe]) = (Vec3::new(x, 0.08, 0.0), Vec3::new(x, 0.03, -0.14));
+        }
+        (rest[ARMS[0][3]], rest[ARMS[0][4]]) = (Vec3::new(-0.3, 1.1, 0.0), Vec3::new(-0.3, 0.85, 0.0));
+        let mut pose = Pose { at: rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
+        let stands = End::of(&pose, &rest, true);
+        assert!(stands.soles.iter().all(|s| (s.y - 0.03).abs() < 1e-4) && stands.soles[0].x < 0.0);
+        assert!(stands.wrist.is_some_and(|(elbow, wrist, _)| elbow.y > wrist.y));
+        // On tiptoe before oneself the sole is behind the ankle, not under it.
+        let foot = LEGS[1][4];
+        pose.turn[foot] = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+        assert!(End::of(&pose, &rest, true).soles[1].z > stands.soles[1].z);
+        assert!(End::of(&pose, &rest, false).wrist.is_none(), "a glove stands for the hand");
     }
 }
