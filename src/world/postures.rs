@@ -611,14 +611,16 @@ pub fn slips(yaw: f32, way: Vec3, speed: f32, (since, seeks): (f32, f32), whole:
     let goes = smooth(0.0, 1.5, speed);
     // Slow, as somebody does who keeps their balance: nothing in it shakes.
     let sways = (since * 2.6).sin() * deep;
+    // Once one really goes there is more of it: two swings that never come round together, for nobody balances by the clock.
+    let lively = |later: f32| ((since * 3.1 - later).sin() * 0.6 + (since * 4.9 - later * 1.6).sin() * 0.4) * goes * deep;
     plan.lean = [0.10 * deep, 0.14 * deep, 0.06];
     plan.sinks = 1.0;
     if whole {
         let aside = down.cross(Vec3::Y).normalize_or(Vec3::X);
         // Up the slope with the hips, and the shoulders a little back over the feet.
         let tips = |much: f32| turn.inverse() * Quat::from_axis_angle(aside, much) * turn;
-        plan.sways = [tips(0.10 * deep), tips(0.05 * deep), tips((-0.04 + 0.03 * sways) * deep)];
-        plan.shift = Vec3::NEG_Y * (0.14 + 0.03 * goes) * deep - down * 0.05 * deep;
+        plan.sways = [tips(0.10 * deep), tips(0.05 * deep), tips((-0.04 + 0.03 * sways) * deep - 0.07 * lively(0.5))];
+        plan.shift = Vec3::NEG_Y * ((0.14 + 0.03 * goes) * deep + 0.015 * lively(0.2).max(0.0)) - down * 0.05 * deep;
     }
     // In one's own eyes the hips stay as high as they are: there both stand further up the rock, and whichever way one looks no foot is
     // further down it than a leg reaches. Seen from outside it goes out only as the hips come down.
@@ -627,7 +629,8 @@ pub fn slips(yaw: f32, way: Vec3, speed: f32, (since, seeks): (f32, f32), whole:
         let s = side(leg);
         // The lower one gives way first.
         let begins = if s * lower > 0.0 { 0.04 } else { 0.24 };
-        let gives = 0.045 * smooth(begins, begins + 0.22, since);
+        // And as one goes each foot slips a little further and catches itself, in turn.
+        let gives = 0.045 * smooth(begins, begins + 0.22, since) + 0.022 * lively(0.85 - 0.85 * s * lower);
         let at = feet + right * (s * (0.10 + 0.03 * deep)) + down * (s * lower * (0.05 + spread * deep) + gives - back);
         let at = at - down * ((at - feet).dot(down) - reach).max(0.0);
         let (floor, up) = ground(at);
@@ -643,8 +646,10 @@ pub fn slips(yaw: f32, way: Vec3, speed: f32, (since, seeks): (f32, f32), whole:
         // The arm on the upper side reaches for the rock, the other keeps the balance; which one does what goes over slowly as one turns.
         let shoulder = eye + plan.shift + turn * Vec3::new(s * 0.17, -0.27, 0.04);
         let upper = 0.5 - 0.5 * s * lower;
-        let feels = right * (s * 0.20) - down * 0.26 + turn * Vec3::NEG_Z * 0.10 - Vec3::Y * 0.36;
-        let keeps = right * (s * 0.42) + turn * Vec3::NEG_Z * 0.12 - Vec3::Y * (0.16 - 0.05 * s * sways);
+        let moves = lively(if s > 0.0 { 0.9 } else { 2.3 });
+        let feels = right * (s * 0.20) - down * 0.20 + turn * Vec3::NEG_Z * 0.10 - Vec3::Y * (0.42 - 0.04 * moves);
+        // Never stretched straight out like a tightrope walker's, and no two alike.
+        let keeps = right * (s * (0.36 + 0.05 * moves)) + turn * Vec3::NEG_Z * (0.16 - 0.06 * moves) - Vec3::Y * (0.25 - 0.05 * s * sways - 0.11 * moves);
         let hangs = right * (s * 0.10) + turn * Vec3::NEG_Z * 0.06 - Vec3::Y * 0.50;
         let wrist = shoulder + hangs.lerp(keeps.lerp(feels, upper), deep);
         plan.hands[leg] = Some(wrist.with_y(wrist.y.max(ground(wrist).0 + 0.06)));
