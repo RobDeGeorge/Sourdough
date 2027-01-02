@@ -40,7 +40,7 @@ mod tests {
         let mirror = Mesh::from(Cuboid::new(0.02, 0.5, 0.4)).translated_by(Vec3::new(-1.06, 0.4, 0.0));
         let mut both = basin.clone();
         both.merge(&mirror).unwrap();
-        let size = |c: Collider| c.aabb(Vec3::ZERO, Quat::IDENTITY).size();
+        let size = |c: Collider| c.aabb(Vec3::ZERO, Quat::IDENTITY, 0.0).size();
         assert!((size(of("House_bath_things", &both).unwrap()) - Vec3::new(0.44, 0.18, 0.54)).abs().max_element() < 0.01);
         assert!(of("House_bath_things", &mirror).is_none() && of("House_great_things", &basin).is_none());
         assert!(of("Station_Tower_Sashes", &mirror).is_some());
