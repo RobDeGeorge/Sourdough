@@ -8,9 +8,10 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::in_hand::{Carried, Holds, Place, free, pieces};
-use super::loose::{Grasp, Hands, Loose};
+use super::loose::{Grasp, Hands, Loose, on_the_hook};
 use super::painted::Painted;
 use crate::world::layers::Layer;
+use crate::player::moves::Moves;
 use crate::player::outside::Outside;
 use crate::player::{MoveMode, Player, PlayerCamera, PlayerIntent};
 use crate::area::{CurrentArea, InArea};
@@ -229,12 +230,13 @@ fn open(
     things: Query<(&Carried, &Transform), Without<Open>>,
     gloves: Query<(&ChildOf, &Transform), (With<Glove>, Without<Open>)>,
     mut pieces: Query<(&ChildOf, &Open, &mut Transform)>,
-    casting: Res<super::spells::Casting>,
+    (casting, apart): (Res<super::spells::Casting>, Res<super::apart::Apart>),
 ) {
     for (of, open, mut at) in &mut pieces {
         let Ok((thing, hands)) = gloves.get(of.parent()) else { continue };
         let Some((thing, tool)) = things.get(thing.parent()).ok().filter(|(t, _)| t.place == Place::Hand) else { continue };
-        *at = beside(&camera, &(*tool * *hands), thing.draw.lets_go(), casting.0) * open.0;
+        let eye = Transform { translation: camera.translation + camera.rotation * apart.palm(), ..**camera };
+        *at = beside(&eye, &(*tool * *hands), thing.draw.lets_go(), casting.0) * open.0;
     }
 }
 
@@ -302,12 +304,16 @@ fn lifts(
     (outside, switches, hands): (Res<Outside>, Res<Switches>, Res<Hands>),
     intent: Res<PlayerIntent>,
     things: Query<(&Loose, Option<&Grasp>, &Transform)>,
+    moves: Option<Single<&Moves>>,
     mut wrists: ResMut<Wrists>,
 ) {
     if outside.off == 0.0 || !switches.on("arms_lift") || wrists.0 != [None; 2] {
         return;
     }
     let Some((thing, grasp, at)) = hands.0.and_then(|h| things.get(h).ok()) else { return };
+    if on_the_hook(moves.as_deref().copied(), grasp, &switches) {
+        return;
+    }
     let to = thing.wrists(at, grasp.copied().unwrap_or_default(), intent.look(), switches.on("carries_low"));
     *wrists = Wrists(to, to.map(|w| w.is_some()), None);
 }

@@ -1,0 +1,142 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -76.4,
+    12.5,
+    85.2
+   ],
+   "to": [
+    -76.4,
+    85.2
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "to the wall, with the right side to it",
+   "from": [
+    -76.4,
+    12.5,
+    85.2
+   ],
+   "to": [
+    -76.4,
+    87.0
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "stands with the right side to it",
+   "to": [
+    -76.4,
+    87.0
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "look": [
+      0,
+      0
+     ],
+     "seconds": 4.0
+    }
+   ],
+   "outside": [
+    2.6,
+    180,
+    8,
+    0.1
+   ]
+  },
+  {
+   "name": "and from ahead, with the right side to it",
+   "to": [
+    -76.4,
+    87.0
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "look": [
+      0,
+      0
+     ],
+     "seconds": 2.0
+    }
+   ],
+   "outside": [
+    2.6,
+    10,
+    8,
+    0.1
+   ]
+  },
+  {
+   "name": "to the wall, with the left side to it",
+   "from": [
+    -76.4,
+    12.5,
+    85.2
+   ],
+   "to": [
+    -76.4,
+    87.0
+   ],
+   "expect": "reach"
+  },
+  {
+   "name": "stands with the left side to it",
+   "to": [
+    -76.4,
+    87.0
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "look": [
+      180,
+      0
+     ],
+     "seconds": 4.0
+    }
+   ],
+   "outside": [
+    2.6,
+    180,
+    8,
+    0.1
+   ]
+  },
+  {
+   "name": "and from ahead, with the left side to it",
+   "to": [
+    -76.4,
+    87.0
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "look": [
+      180,
+      0
+     ],
+     "seconds": 2.0
+    }
+   ],
+   "outside": [
+    2.6,
+    10,
+    8,
+    0.1
+   ]
+  }
+ ]
+}
