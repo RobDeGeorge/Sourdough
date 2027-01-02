@@ -467,7 +467,12 @@ fn bends(p: Vec3, joints: &Places) -> ([f32; 3], f32) {
 
 /// The skin of head and neck: were it stiff down to the shoulders, it would come out of the collar behind as soon as somebody bends.
 fn neck(p: Vec3, joints: &Places) -> ([u16; 4], [f32; 4]) {
-    let ([chest, neck, head], _) = bends(p, joints);
+    // The underside of a jaw goes with the head as well, more and more towards the chin: left to the neck it hung from the lip to the
+    // collar like a flap as soon as somebody bent ahead and looked up.
+    let long = joints[HEAD].y - joints[NECK].y;
+    let (up, ahead) = ((p.y - joints[NECK].y) / long, (joints[HEAD].z - p.z) / long);
+    let jaw = (0.6 * smooth(0.10, 0.80, ahead) * smooth(0.25, 0.75, up) - (ahead - 0.7).max(0.0)).max(0.0);
+    let ([chest, neck, head], _) = bends(p + Vec3::Y * jaw * long, joints);
     // Whatever lies wide of the neck below the jaw is shoulder.
     let wide = 1.0 - smooth(0.105, 0.080, (p - joints[NECK]).with_y(0.0).length());
     let wide = wide * (1.0 - head);
@@ -598,6 +603,23 @@ mod clipping;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The chin is the head's, the throat in the collar and the nape are as ever.
+    #[test]
+    fn a_chin_goes_with_the_head() {
+        let mut joints = [Vec3::ZERO; BONES.len()];
+        (joints[NECK], joints[HEAD]) = (Vec3::new(0.0, 1.41, 0.014), Vec3::new(0.0, 1.52, 0.005));
+        let head = |p: Vec3| neck(p, &joints).1[0];
+        assert!(head(Vec3::new(0.0, 1.48, -0.085)) > 0.95 && head(Vec3::new(0.0, 1.475, -0.06)) > 0.5);
+        assert!(head(Vec3::new(0.0, 1.44, -0.035)) < 0.02);
+        for y in [1.44, 1.47, 1.50, 1.53] {
+            let p = Vec3::new(0.0, y, 0.07);
+            assert!((head(p) - bends(p, &joints).0[2]).abs() < 1e-6);
+        }
+        // No step from one place under the jaw to the next, 2 mm on.
+        let at = |i: i32| head(Vec3::new(0.02, 1.47 + 0.0005 * i as f32, -0.002 * i as f32));
+        assert!((0..40).all(|i| (at(i + 1) - at(i)).abs() < 0.12));
+    }
 
     #[test]
     fn a_seam_between_two_bones_is_shared_out() {

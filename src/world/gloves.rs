@@ -204,11 +204,12 @@ fn second(
     things: Query<(&Carried, &Transform), Without<Second>>,
     gloves: Query<&ChildOf, With<Glove>>,
     mut pieces: Query<(&ChildOf, &Second, &mut Transform, &mut Visibility)>,
-    on: Res<super::holster::OnBody>,
+    (on, apart): (Res<super::holster::OnBody>, Res<super::apart::Apart>),
 ) {
+    let lets_go = apart.lets_go(camera.forward().y);
     for (of, second, mut at, mut seen) in &mut pieces {
         let Some((thing, tool)) = gloves.get(of.parent()).ok().and_then(|g| things.get(g.parent()).ok()).filter(|(t, _)| t.place == Place::Hand) else { continue };
-        let away = thing.draw.lets_go();
+        let away = thing.draw.lets_go().max(lets_go);
         seen.set_if_neq(if thing.draw.reaches_out() || on.reaches { Visibility::Hidden } else { Visibility::Inherited });
         let to = if away > 0.0 && thing.draw.goes_round() {
             let back = camera.rotation.inverse();
@@ -230,12 +231,13 @@ fn open(
     things: Query<(&Carried, &Transform), Without<Open>>,
     gloves: Query<(&ChildOf, &Transform), (With<Glove>, Without<Open>)>,
     mut pieces: Query<(&ChildOf, &Open, &mut Transform)>,
-    casting: Res<super::spells::Casting>,
+    (casting, apart): (Res<super::spells::Casting>, Res<super::apart::Apart>),
 ) {
     for (of, open, mut at) in &mut pieces {
         let Ok((thing, hands)) = gloves.get(of.parent()) else { continue };
         let Some((thing, tool)) = things.get(thing.parent()).ok().filter(|(t, _)| t.place == Place::Hand) else { continue };
-        *at = beside(&camera, &(*tool * *hands), thing.draw.lets_go(), casting.0) * open.0;
+        let eye = Transform { translation: camera.translation + camera.rotation * apart.palm_before(), ..**camera };
+        *at = beside(&eye, &(*tool * *hands), thing.draw.lets_go(), casting.0) * open.0;
     }
 }
 

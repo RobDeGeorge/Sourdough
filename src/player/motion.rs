@@ -38,6 +38,9 @@ pub const LOOSE: LayerMask = LayerMask(1 << 1);
 pub const MOVABLE: LayerMask = LayerMask(1 << 2);
 /// Trees that stand: what one goes round and does not stop at. They are solid like everything else besides.
 pub const TRUNK: LayerMask = LayerMask(1 << 10);
+/// The crowns of the trees near one: trunk and thick boughs above where a head reaches (`timber.rs`). Who walks or climbs is stopped
+/// by them, and what is thrown; the camera, the ship, whoever finds a way and the rain ask without.
+pub const BOUGH: LayerMask = LayerMask(1 << 11);
 /// So far to the side at most, and with so much room ahead there, one goes round a trunk.
 const WIDEST: f32 = 1.2;
 const PAST: f32 = 0.9;
@@ -173,6 +176,24 @@ impl Motion {
     }
 }
 
+/// Whether the boughs hold this body just now. Whoever walks on the ground goes under them, and bumps no head where the ground rises
+/// towards one or the tree is small; who is in the air or stands on one has them. Who is in one already, as after a jump from right
+/// below it, goes on through: so nobody is ever held fast between two. Close over the ground it counts for nothing that one is in the air
+/// for a moment: on the foot of a trunk, where nobody stands, a bough before the chest stopped whoever ran there for good.
+pub fn boughs_hold(space: &SpatialQuery, m: &Motion) -> bool {
+    const INSIDE: f32 = 0.03;
+    const NEAR_GROUND: f32 = 0.5;
+    let only = SpatialQueryFilter::from_mask(BOUGH);
+    let long = if m.low { 2.0 * LOW_HALF } else { BODY_HEIGHT } - 2.0 * BODY_RADIUS;
+    let on_one = || {
+        let how = ShapeCastConfig::from_max_distance(0.3);
+        space.cast_shape(&Collider::sphere(BODY_RADIUS * 0.9), (m.feet() + Vec3::Y * (BODY_RADIUS + 0.05)).real(), Quat::IDENTITY, Dir3::NEG_Y, &how, &only).is_some()
+    };
+    let in_one = || !space.shape_intersections(&Collider::capsule(BODY_RADIUS - INSIDE, long), m.pos.real(), Quat::IDENTITY, &only).is_empty();
+    let high_up = || space.cast_ray((m.feet() - Vec3::Y * 0.02).real(), Dir3::NEG_Y, NEAR_GROUND.real(), true, &SpatialQueryFilter::from_mask(LayerMask::DEFAULT)).is_none();
+    (if m.ground.is_none() { high_up() } else { on_one() }) && !in_one()
+}
+
 /// The solid world as seen by one body.
 pub struct Solids<'a, 'w, 's> {
     pub query: &'a MoveAndSlide<'w, 's>,
@@ -304,6 +325,19 @@ impl Solids<'_, '_, '_> {
         walkable(ray.normal).then_some((hit.distance, ray.normal))
     }
 
+    /// The bough within `reach` below the soles, if it is the first thing there and one is rather on it than beside it: how far down, and
+    /// which way is up from it. Only the feet ask: the head may be in the next one, which holds nobody (`boughs_hold`).
+    fn bough_below(&self, from: Vec3, half: f32, reach: f32) -> Option<(f32, Vec3)> {
+        let only = self.filter.clone().with_mask(BOUGH);
+        let feet = (from - Vec3::Y * (half - BODY_RADIUS)).real();
+        if !self.query.spatial_query.shape_intersections(&Collider::sphere(BODY_RADIUS - 0.03), feet, Quat::IDENTITY, &only).is_empty() {
+            return None;
+        }
+        let hit = self.query.cast_move(&Collider::sphere(BODY_RADIUS), feet, Quat::IDENTITY, Vec3::NEG_Y * reach, SKIN, &only)?;
+        // 63 degrees: where it touches, which is a skin nearer than it stands. Further out `boughs_hold` lets go of it.
+        (hit.normal1.y > 0.45 && self.clearance(from, Vec3::NEG_Y, reach) > hit.distance - 0.005).then_some((hit.distance, hit.normal1))
+    }
+
     /// How high the edge or the floor is that a body put down here comes to rest on. Being round below it
     /// rests on an edge with its soles lower than that.
     fn rests_at(&self, from: Vec3, reach: f32) -> Option<f32> {
@@ -392,12 +426,43 @@ pub fn advance(m: &mut Motion, solids: &Solids, wish: Vec3, jump: bool, dt: Dura
     let accel = if m.ground.is_some() { m.limbs.grips } else if m.flung { m.limbs.flung } else { m.limbs.steers };
     let flat = m.vel.with_y(0.0).move_towards(wish.with_y(0.0), accel * secs);
 
+    if !jump && wish.with_y(0.0) == Vec3::ZERO && stays_on_a_bough(m, solids, flat, dt) {
+        return;
+    }
     if let (Some(up), false) = (m.ground, jump) {
         walk(m, solids, flat, wish.with_y(0.0), up, dt);
     } else {
         let rise = if m.ground.is_some() { m.limbs.jump } else { m.vel.y };
         fly_through_air(m, solids, flat, (rise - m.limbs.pull(rise) * secs).max(-m.limbs.falls_most), dt);
     }
+}
+
+/// Who presses nothing stays on a bough, on its round side too, where the ground elsewhere would be too steep: and the feet go to the top
+/// of it, a little each tick. So too with the head in another bough, where none holds any more: from there too one only falls by going.
+/// Whoever walks gets off as from anything else, to every side.
+fn stays_on_a_bough(m: &mut Motion, solids: &Solids, flat: Vec3, dt: Duration) -> bool {
+    const SLOW: f32 = 0.5;
+    const TO_THE_TOP: f32 = 0.5;
+    const LIFT: f32 = 0.05;
+    if m.vel.y > 0.0 || flat.length() > SLOW {
+        return false;
+    }
+    let secs = dt.as_secs_f32();
+    // Before one touches it, for from its side a fall glides off.
+    let Some((drop, mut up)) = solids.bough_below(m.pos, m.half(), GROUND_REACH.max(SKIN - m.vel.y * secs)) else { return false };
+    let mut at = m.pos - Vec3::Y * drop;
+    let only = solids.filter.clone().with_mask(BOUGH);
+    let over_it = solids.query.spatial_query.cast_ray(at.real(), Dir3::NEG_Y, (m.half() + 0.35).real(), true, &only).is_some();
+    let way = -up.with_y(0.0).normalize_or_zero();
+    if !over_it && way != Vec3::ZERO {
+        let lifted = at + Vec3::Y * solids.clearance(at, Vec3::Y, LIFT);
+        let over = lifted + way * solids.clearance(lifted, way, TO_THE_TOP * secs);
+        if let Some((drop, there)) = solids.bough_below(over, m.half(), LIFT + GROUND_REACH) {
+            (at, up) = (over - Vec3::Y * drop, there);
+        }
+    }
+    (m.pos, m.vel, m.ground) = (at, Vec3::ZERO, Some(up));
+    true
 }
 
 fn walk(m: &mut Motion, solids: &Solids, flat: Vec3, wish: Vec3, up: Vec3, dt: Duration) {
@@ -777,6 +842,96 @@ pub(crate) mod tests {
             assert!(blow.test(thing, layers), "layer {bit}");
         }
         assert!(!blow.test(me, CollisionLayers::default()), "nobody strikes themselves");
+    }
+
+    /// A bough ten centimetres thick, along z and rising by so many degrees, three metres up.
+    fn bough(rises: f32) -> App {
+        let mut app = world([]);
+        let turn = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2 - rises.to_radians());
+        app.world_mut().spawn((RigidBody::Static, Collider::cylinder(0.05, 4.0), Transform::from_xyz(0.0, 3.0, 0.0).with_rotation(turn), CollisionLayers::new(BOUGH, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        app
+    }
+
+    /// Where the feet are when one has come down on it so far beside its middle.
+    fn beside(off: f32) -> Vec3 {
+        Vec3::new(off, 3.0 + (0.365f32.powi(2) - off * off).sqrt() - BODY_RADIUS + 0.02, 0.0)
+    }
+
+    #[test]
+    fn who_presses_nothing_stays_on_a_bough_and_comes_to_stand_on_top() {
+        for off in [-0.30, -0.25, -0.15, 0.0, 0.1, 0.2, 0.27, 0.30] {
+            let path = walk_for(&mut bough(0.0), beside(off), Vec3::ZERO, 5.0, false);
+            let trace: Vec<Vec3> = path.iter().step_by(16).map(|m| m.feet()).collect();
+            let end = path.last().unwrap();
+            assert!(end.ground.is_some() && end.feet().y > 3.0 && end.feet().x.abs() < 0.08 && end.feet().z.abs() < 0.02, "from {off}: {trace:.3?}");
+            assert!(path.windows(2).all(|w| w[0].pos.distance(w[1].pos) < 0.03), "without a jolt, from {off}");
+        }
+        for rises in [20.0, 40.0] {
+            let path = walk_for(&mut bough(rises), Vec3::Y * 3.2, Vec3::ZERO, 5.0, false);
+            assert!(path.last().unwrap().feet().y > 2.8 && path.last().unwrap().pos.distance(path[64].pos) < 0.02, "on one that rises by {rises}: {:?}", path.last().unwrap().feet());
+        }
+    }
+
+    /// As the game asks for them: whoever is in a bough has none (`boughs_hold`).
+    #[test]
+    fn with_the_head_in_another_bough_one_stays_too_and_is_not_held_fast() {
+        let mut app = bough(0.0);
+        let turn = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        app.world_mut().spawn((RigidBody::Static, Collider::cylinder(0.05, 4.0), Transform::from_xyz(0.1, 4.5, 0.0).with_rotation(turn), CollisionLayers::new(BOUGH, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        let (stood, went) = app
+            .world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let shape = body_collider();
+                let mut m = Motion::standing_at(beside(0.2));
+                let mut go = |wish: Vec3, ticks: usize| {
+                    for _ in 0..ticks {
+                        let filter = SpatialQueryFilter::from_mask(if boughs_hold(&query.spatial_query, &m) { LayerMask::ALL } else { !BOUGH });
+                        advance(&mut m, &Solids { query: &query, shape: &shape, filter: &filter }, wish, false, TICK);
+                    }
+                    (m, boughs_hold(&query.spatial_query, &m))
+                };
+                (go(Vec3::ZERO, 320), go(Vec3::X * 1.9, 128))
+            })
+            .unwrap();
+        assert!(!stood.1 && stood.0.ground.is_some() && stood.0.feet().y > 3.0, "stands with the head in it: {:?}, {}", stood.0.feet(), stood.1);
+        assert!(went.0.feet().y < 0.1, "and goes: {:?}", went.0.feet());
+    }
+
+    #[test]
+    fn whoever_walks_gets_off_a_bough_to_every_side() {
+        for off in [-0.2, 0.0, 0.2] {
+            for turn in [30.0f32, 60.0, 90.0, 120.0, 150.0, 210.0, 240.0, 270.0, 300.0, 330.0] {
+                let wish = Quat::from_rotation_y(turn.to_radians()) * Vec3::Z * 1.9;
+                let end = *walk_for(&mut bough(0.0), beside(off), wish, 3.0, false).last().unwrap();
+                assert!(end.feet().y < 0.1, "from {off} at {turn}: {:?}", end.feet());
+            }
+        }
+    }
+
+    /// Note 183: a bough over the head is no gate to whoever walks below it, holds whoever comes down on it, and keeps nobody in it.
+    #[test]
+    fn boughs_hold_in_the_air_and_let_walkers_under_them() {
+        let mut app = world([]);
+        app.world_mut().spawn((RigidBody::Static, Collider::cuboid(0.2, 0.2, 4.0), Transform::from_xyz(0.0, 1.6, 0.0), CollisionLayers::new(BOUGH, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        let mut asks = |feet: Vec3, ground: Option<Vec3>| {
+            let m = Motion { ground, ..Motion::standing_at(feet) };
+            app.world_mut().run_system_once(move |space: SpatialQuery| boughs_hold(&space, &m)).unwrap()
+        };
+        assert!(!asks(Vec3::X * -0.5, Some(Vec3::Y)), "right before it, on the ground");
+        assert!(!asks(Vec3::ZERO, Some(Vec3::Y)) && !asks(Vec3::Y * 0.4, None), "in it, and jumping through it");
+        assert!(asks(Vec3::Y * 2.5, None), "falling on to it");
+        assert!(asks(Vec3::Y * 1.72, Some(Vec3::Y)), "standing on it");
+        assert!(!asks(Vec3::new(-0.5, 0.15, 0.0), None), "off the ground by a hand, on the foot of a trunk");
+        assert!(asks(Vec3::new(-0.5, 0.8, 0.0), None), "and in a jump");
     }
 
     #[test]
