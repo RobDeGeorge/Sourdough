@@ -1,0 +1,18 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_BLIND": "1",
+  "MINDTIDE_PATIENCE": "1500"
+ },
+ "views": [
+  {
+   "name": "eavesa",
+   "route": "tests/routes/island/eaves.json"
+  },
+  {
+   "name": "eavesb",
+   "route": "tests/routes/island/eaves.json"
+  }
+ ],
+ "as": "routes"
+}
