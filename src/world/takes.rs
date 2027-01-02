@@ -545,6 +545,7 @@ impl Lives {
         }
         if self.fresh || self.at.distance(m.feet) > 2.5 {
             (self.at, self.yaw, self.wants_yaw, self.base, self.wanted, self.vel) = (m.feet, m.yaw, m.yaw, m.feet.y, flat, (flat, Vec3::ZERO));
+            self.climbs = (m.feet.y, 0.0);
             (self.off, self.hips_off, self.feet, self.leap, self.sinks, self.over) = (default(), default(), default(), None, 0.0, Vec3::ZERO);
             let much = (speed / HIS_BEST).max(1.0);
             let want = self.asks(much);
@@ -585,7 +586,7 @@ impl Lives {
         self.lands = (self.lands - dt).max(0.0);
         let (mut rate, mut held) = (1.0, false);
         // Over a hump a slide leaves the ground for a moment, and is a slide all the same: no jump, and no height taken anew.
-        let skims = m.sliding && !m.ground && { let (high, up) = ground(m.feet); up != Vec3::ZERO && m.feet.y - high < 0.5 };
+        let skims = m.sliding && !m.ground && { let (high, up) = ground(m.feet); up != Vec3::ZERO && m.feet.y - high < 0.3 };
         let grounded = m.ground || skims;
         if m.ground {
             if let Some((jump, _)) = self.leap.take() {
@@ -705,12 +706,16 @@ impl Lives {
         self.yaw = wrap(self.yaw + left - left.clamp(-1.5, 1.5));
         // Up a step the hips follow the feet; in the air they are where one is.
         // Sliding, one goes over humps and not into every hollow: slower still, but along with a slope, or one would hang over it or be in it.
-        let rate = if first || dt <= 0.0 { 0.0 } else { (m.feet.y - self.climbs.0) / dt };
-        self.climbs = (m.feet.y, if first || !grounded { 0.0 } else { self.climbs.1 + (rate - self.climbs.1) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.12).exp()) });
+        let rate = if first || dt <= 0.0 { 0.0 } else { ((m.feet.y - self.climbs.0) / dt).clamp(-9.0, 9.0) };
+        // In the air one is where one is; what one was off the ground till then goes in a few pictures, not in one.
+        if !grounded && !first {
+            self.base += m.feet.y - self.climbs.0;
+        }
+        self.climbs = (m.feet.y, if first || !grounded { 0.0 } else { self.climbs.1 + (rate - self.climbs.1) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.08).exp()) });
         if m.sliding && grounded {
             self.base += self.climbs.1 * dt;
         }
-        let k = if first || !grounded { 1.0 } else { 1.0 - (-std::f32::consts::LN_2 * dt / if m.sliding { 0.12 } else { 0.05 }).exp() };
+        let k = if first { 1.0 } else { 1.0 - (-std::f32::consts::LN_2 * dt / if m.sliding && grounded { 0.12 } else { 0.05 }).exp() };
         self.base += (m.feet.y - self.base) * k;
         self.at.y = self.base;
 
