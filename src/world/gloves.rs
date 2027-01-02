@@ -235,7 +235,7 @@ fn open(
     for (of, open, mut at) in &mut pieces {
         let Ok((thing, hands)) = gloves.get(of.parent()) else { continue };
         let Some((thing, tool)) = things.get(thing.parent()).ok().filter(|(t, _)| t.place == Place::Hand) else { continue };
-        let eye = Transform { translation: camera.translation + camera.rotation * apart.palm(), ..**camera };
+        let eye = Transform { translation: camera.translation + camera.rotation * apart.palm_before(), ..**camera };
         *at = beside(&eye, &(*tool * *hands), thing.draw.lets_go(), casting.0) * open.0;
     }
 }

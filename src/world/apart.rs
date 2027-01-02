@@ -44,6 +44,9 @@ const OUT: f32 = 7.0;
 /// Nearer than this to an open portal the wall it is in counts for nothing: one reaches through.
 const BY_A_PORTAL: f32 = 1.2;
 
+/// How far the open hand beside the book comes back, as the eye sees it, when that is drawn in all the way.
+const PALM_IN: Vec3 = Vec3::new(-0.04, -0.12, 0.30);
+
 /// Where a thing reaches to from its grip, in its own directions, and how thick it is there, half of it.
 fn reaches(name: &str) -> (Vec3, f32) {
     match name {
@@ -61,7 +64,8 @@ fn reaches(name: &str) -> (Vec3, f32) {
 fn drawn_in(name: &str) -> Pose {
     let gun = |at: [f32; 3], up: f32| Pose { at: at.into(), turn: Quat::from_rotation_x(up) };
     match name {
-        "Laser_Rifle" => gun([0.17, -0.38, -0.06], 1.38),
+        // So low that the fore-arm of the other hand does not lie across the view.
+        "Laser_Rifle" => gun([0.17, -0.52, -0.06], 1.38),
         "Portal_Gun" => gun([0.18, -0.34, -0.10], 1.15),
         "Hop_Glass" => Pose { at: Vec3::new(0.18, -0.30, -0.15), turn: manner(name).rest.turn },
         "Spell_Book" => Pose { at: Vec3::new(-0.16, -0.32, -0.15), turn: manner(name).rest.turn },
@@ -105,6 +109,8 @@ pub struct Apart {
     slide: f32,
     /// How far what one holds is drawn in before a wall, 0 to 1.
     near: f32,
+    /// And how far in the picture before, as `spells.rs` saw it, which is asked first.
+    near_before: f32,
 }
 
 impl Apart {
@@ -121,6 +127,7 @@ impl Apart {
     }
 
     fn draws_in(&mut self, needs: f32, dt: f32) -> f32 {
+        self.near_before = self.near;
         let off = needs - self.near;
         self.near += if off > 0.0 { off.min(IN * dt) } else { off * (1.0 - (-OUT * dt).exp()) };
         if self.near < 1e-3 {
@@ -131,7 +138,12 @@ impl Apart {
 
     /// The open hand beside the book comes back with it, as the eye sees it.
     pub fn palm(&self) -> Vec3 {
-        Vec3::new(-0.04, -0.12, 0.30) * self.near
+        PALM_IN * self.near
+    }
+
+    /// The same for what comes after `keep` in a picture: the flame was laid before it, and the hand stays under its flame.
+    pub fn palm_before(&self) -> Vec3 {
+        PALM_IN * self.near_before
     }
 
     /// How far what is held there, as the eye sees it, is moved: as the eye sees it too.
