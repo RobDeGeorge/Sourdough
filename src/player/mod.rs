@@ -235,7 +235,8 @@ fn move_player(
         }
         MoveMode::Walk => {
             player.waited = 0.0;
-            let filter = SpatialQueryFilter::from_excluded_entities([entity]).with_mask(!motion::LOOSE);
+            let boughs = motion::boughs_hold(&query.spatial_query, &motion);
+            let filter = SpatialQueryFilter::from_excluded_entities([entity]).with_mask(if boughs { !motion::LOOSE } else { !(motion::LOOSE | motion::BOUGH) });
             let (tall, low) = (motion::body_collider(), motion::low_collider());
             let with = |low_now: bool| Solids { query: &query, shape: if low_now { &low } else { &tall }, filter: &filter };
             // Down from flying, or up from a seat: with the feet in the ground, one is stood on it before anything else.

@@ -176,6 +176,21 @@ impl Motion {
     }
 }
 
+/// Whether the boughs hold this body just now. Whoever walks on the ground goes under them, and bumps no head where the ground rises
+/// towards one or the tree is small; who is in the air or stands on one has them. Who is in one already, as after a jump from right
+/// below it, goes on through: so nobody is ever held fast between two.
+pub fn boughs_hold(space: &SpatialQuery, m: &Motion) -> bool {
+    const INSIDE: f32 = 0.03;
+    let only = SpatialQueryFilter::from_mask(BOUGH);
+    let long = if m.low { 2.0 * LOW_HALF } else { BODY_HEIGHT } - 2.0 * BODY_RADIUS;
+    let on_one = || {
+        let how = ShapeCastConfig::from_max_distance(0.3);
+        space.cast_shape(&Collider::sphere(BODY_RADIUS * 0.9), (m.feet() + Vec3::Y * (BODY_RADIUS + 0.05)).real(), Quat::IDENTITY, Dir3::NEG_Y, &how, &only).is_some()
+    };
+    let in_one = || !space.shape_intersections(&Collider::capsule(BODY_RADIUS - INSIDE, long), m.pos.real(), Quat::IDENTITY, &only).is_empty();
+    (m.ground.is_none() || on_one()) && !in_one()
+}
+
 /// The solid world as seen by one body.
 pub struct Solids<'a, 'w, 's> {
     pub query: &'a MoveAndSlide<'w, 's>,
@@ -754,6 +769,24 @@ pub(crate) mod tests {
             assert!(blow.test(thing, layers), "layer {bit}");
         }
         assert!(!blow.test(me, CollisionLayers::default()), "nobody strikes themselves");
+    }
+
+    /// Note 183: a bough over the head is no gate to whoever walks below it, holds whoever comes down on it, and keeps nobody in it.
+    #[test]
+    fn boughs_hold_in_the_air_and_let_walkers_under_them() {
+        let mut app = world([]);
+        app.world_mut().spawn((RigidBody::Static, Collider::cuboid(0.2, 0.2, 4.0), Transform::from_xyz(0.0, 1.6, 0.0), CollisionLayers::new(BOUGH, LayerMask::ALL)));
+        for _ in 0..5 {
+            app.update();
+        }
+        let mut asks = |feet: Vec3, ground: Option<Vec3>| {
+            let m = Motion { ground, ..Motion::standing_at(feet) };
+            app.world_mut().run_system_once(move |space: SpatialQuery| boughs_hold(&space, &m)).unwrap()
+        };
+        assert!(!asks(Vec3::X * -0.5, Some(Vec3::Y)), "right before it, on the ground");
+        assert!(!asks(Vec3::ZERO, Some(Vec3::Y)) && !asks(Vec3::Y * 0.4, None), "in it, and jumping through it");
+        assert!(asks(Vec3::Y * 2.5, None), "falling on to it");
+        assert!(asks(Vec3::Y * 1.72, Some(Vec3::Y)), "standing on it");
     }
 
     #[test]
