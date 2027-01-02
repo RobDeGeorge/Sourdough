@@ -1,0 +1,20 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "60",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "slide-dune-60",
+   "route": "tests/routes/uses/slide-dune-60.json"
+  },
+  {
+   "name": "slide-dune-along-60",
+   "route": "tests/routes/uses/slide-dune-along-60.json"
+  }
+ ],
+ "as": "routes"
+}
