@@ -65,6 +65,26 @@ pub fn lap(pieces: &[Piece], made: &Places) -> f32 {
     if (0.04..0.16).contains(&lap) { lap } else { 0.08 }
 }
 
+/// So far up the arm from the wrist a band sits: over the end of a sleeve, or on the bare arm.
+pub const BAND: f32 = 0.03;
+
+/// How the left arm turns what is worn on it: its x is towards the body, its z up the arm.
+pub fn worn_on(elbow: Vec3, wrist: Vec3, turn: Quat) -> Quat {
+    let up = (elbow - wrist).normalize_or(Vec3::Y);
+    let inward = (turn * Vec3::X).reject_from_normalized(up).normalize_or(up.any_orthonormal_vector());
+    Quat::from_mat3(&Mat3::from_cols(inward, up.cross(inward), up))
+}
+
+/// How thick the left arm is there with all that is worn, as it was made: the middle beside the bones, and half across, in `worn_on`.
+fn cuff(points: impl Iterator<Item = Vec3>, elbow: Vec3, wrist: Vec3) -> Option<(Vec2, Vec2)> {
+    let back = worn_on(elbow, wrist, Quat::IDENTITY).inverse();
+    let there = points.map(|p| back * (p - wrist)).filter(|p| (p.z - BAND).abs() < 0.012 && p.xy().length() < 0.07);
+    let (least, most, many) = there.fold((Vec2::MAX, Vec2::MIN, 0), |(least, most, n), p| (least.min(p.xy()), most.max(p.xy()), n + 1));
+    let half = (most - least) * 0.5;
+    // Nobody's arm is thinner or thicker than that: then it was not one.
+    (many > 7 && half.min_element() > 0.018 && half.max_element() < 0.065).then_some(((most + least) * 0.5, half))
+}
+
 /// The ground is looked for from this far above the soles to that far below.
 const OVER: f32 = 0.55;
 const UNDER: f32 = 0.75;
@@ -138,6 +158,8 @@ pub struct Shown {
     pub arms: bool,
     /// How thick the thigh is where a hand rests, trousers and all.
     pub lap: f32,
+    /// The left arm where a band sits: the middle beside the bones, and half across (`cuff`).
+    pub cuff: Option<(Vec2, Vec2)>,
 }
 
 /// Until all of it can be drawn it stands so far under the ground: only what is drawn is made ready to be drawn.
@@ -292,7 +314,7 @@ fn hang(
             commands.entity(e).insert(Old);
         }
     }
-    *shown = Shown { whole: false, arms: on && shown.arms, lap: shown.lap };
+    *shown = Shown { whole: false, arms: on && shown.arms, lap: shown.lap, cuff: shown.cuff };
     if !on {
         return;
     }
@@ -304,6 +326,10 @@ fn hang(
     let worn = bare.as_ref().map(|b| b.worn(&figure, 0));
     let made = bare.as_ref().map_or(&figure.joints, |b| &b.frame.places);
     shown.lap = lap(worn.as_ref().unwrap_or(&figure.pieces), made);
+    let all = worn.as_ref().unwrap_or(&figure.pieces).iter().filter(|p| !p.head && p.hand.is_none_or(|h| h.0 == 0 && h.1 & OPEN != 0));
+    let all = all.filter_map(|p| p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()).flatten().map(|p| Vec3::from(*p));
+    shown.cuff = cuff(all, made[ARMS[0][3]], made[ARMS[0][4]]);
+    debug!("the left sleeve at its end: {:?}", shown.cuff);
     debug!("the thigh with trousers is {:.1} cm thick to the front", shown.lap * 100.0);
     let begins: Vec<f32> = std::iter::once(0.0).chain(bare.iter().flat_map(|b| b.far.iter().map(|f| f.0))).collect();
     for piece in worn.as_ref().unwrap_or(&figure.pieces) {
@@ -1052,6 +1078,18 @@ mod tests {
 #[cfg(test)]
 mod end_tests {
     use super::*;
+
+    #[test]
+    fn a_band_is_as_wide_as_the_sleeve_it_sits_on() {
+        let (elbow, wrist) = (Vec3::new(-0.25, 1.1, 0.0), Vec3::new(-0.30, 0.85, -0.03));
+        let on = worn_on(elbow, wrist, Quat::IDENTITY);
+        assert!((on * Vec3::X).x > 0.9, "towards the body");
+        // A sleeve 9 by 7 centimetres, a little beside the bones, and a hand under it that does not count.
+        let ring = |up: f32, half: Vec2| (0..24).map(move |i| wrist + on * (Vec2::from_angle(i as f32 * std::f32::consts::TAU / 24.0) * half + Vec2::new(0.004, 0.0)).extend(up));
+        let (middle, half) = cuff(ring(0.025, Vec2::new(0.045, 0.035)).chain(ring(-0.05, Vec2::splat(0.05))), elbow, wrist).expect("a sleeve");
+        assert!(half.distance(Vec2::new(0.045, 0.035)) < 1e-3 && middle.distance(Vec2::new(0.004, 0.0)) < 1e-3, "{middle} {half}");
+        assert!(cuff(ring(0.025, Vec2::splat(0.005)), elbow, wrist).is_none());
+    }
 
     /// The band on the wrist and the pane under the foot asked a body for this that only a trial switch gives: nobody ever saw the band.
     #[test]

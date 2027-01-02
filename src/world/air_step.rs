@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 
-use super::body::{Ends, Stands};
+use super::body::{BAND, Ends, Shown, Stands, worn_on};
 use super::in_hand::paint;
 use super::lights::{OTHERS, OWN_EYE};
 use super::painted::{Kind, Painted};
@@ -56,10 +56,11 @@ const RING: (f32, f32, f32) = (0.42, 6.0, 0.25);
 const DAY: (f32, f32) = (5000.0, 1500.0);
 /// It fades by half in so many seconds: a breath, not a flash.
 const HALVES: f32 = 0.085;
-/// The band: how far up from the wrist, how wide round the arm and how broad, in metres. It goes round the cuff, which is 10 to 10.7 cm
-/// across in all three jumpers: with 9.4 and then 7 cm it sat inside the sleeve, and nobody ever saw it (2 January).
-const UP_THE_ARM: f32 = 0.014;
-const ROUND: f32 = 0.060;
+/// The band as it is made, in metres: how wide round the arm, how thick its metal, how much wider than what it sits on, and how broad.
+/// How wide it is then the sleeve says (`body::cuff`).
+const ROUND: f32 = 0.045;
+const THICK: f32 = 0.003;
+const LOOSELY: f32 = 0.002;
 const BROAD: f32 = 0.016;
 
 /// A pane here, with its face that way, for this foot.
@@ -134,8 +135,6 @@ impl Plugin for AirStepPlugin {
             .add_message::<Plate>()
             .add_systems(OnEnter(AppState::Building), set_up)
             .add_systems(Update, (push_off, comes, goes, glows, rings, wear).chain().after(Stands).in_set(crate::state::Playing));
-        #[cfg(feature = "autotest")]
-        app.add_systems(Last, tells.in_set(crate::state::Playing));
     }
 }
 
@@ -167,8 +166,8 @@ fn set_up(
         .spawn(((InArea, Layer::People), Name::new("Air_Step_Band"), Band, Transform::default(), Visibility::Hidden))
         .with_children(|band| {
             // Along z, as it is drawn out of its ring.
-            band.spawn((Mesh3d(meshes.add(Extrusion::new(Annulus::new(ROUND - 0.0035, ROUND), BROAD))), MeshMaterial3d(metal)));
-            band.spawn((Ready(light.clone(), None), Mesh3d(meshes.add(Sphere::new(0.008))), MeshMaterial3d(light), Transform::from_xyz(-ROUND, 0.0, 0.0), NotShadowCaster));
+            band.spawn((Mesh3d(meshes.add(Extrusion::new(Annulus::new(ROUND - THICK, ROUND), BROAD))), MeshMaterial3d(metal)));
+            band.spawn((Ready(light.clone(), None), Mesh3d(meshes.add(Sphere::new(0.006))), MeshMaterial3d(light), Transform::from_xyz(-ROUND, 0.0, 0.0), NotShadowCaster));
         });
 }
 
@@ -366,7 +365,7 @@ fn rings(
 }
 
 fn wear(
-    (ends, switches): (Res<Ends>, Res<Switches>),
+    (ends, body, switches): (Res<Ends>, Res<Shown>, Res<Switches>),
     moves: Single<&Moves, With<Player>>,
     band: Single<(&mut Transform, &mut Visibility), With<Band>>,
     mut ready: Single<&mut Ready>,
@@ -376,46 +375,17 @@ fn wear(
     let wrist = ends.0.and_then(|ends| ends.wrist).filter(|_| switches.on("air_step"));
     shown.set_if_neq(if wrist.is_some() { Visibility::Inherited } else { Visibility::Hidden });
     let Some((elbow, wrist, turn)) = wrist else { return };
-    let up = (elbow - wrist).normalize_or(Vec3::Y);
-    // Its z runs up the arm, and its light is on the back of the hand: out to the left where the arm hangs.
-    let out = (turn * Vec3::NEG_X).reject_from_normalized(up).normalize_or(up.any_orthonormal_vector());
-    *at = Transform::from_translation(wrist + up * UP_THE_ARM).with_rotation(Quat::from_mat3(&Mat3::from_cols(-out, up.cross(-out), up)));
+    // Close round whatever sleeve there is. Its light is on the side away from the body, over the back of the hand.
+    let on = worn_on(elbow, wrist, turn);
+    let (middle, half) = body.cuff.unwrap_or((Vec2::ZERO, Vec2::splat(0.042)));
+    let wide = (half + LOOSELY) / (ROUND - THICK);
+    *at = Transform { translation: wrist + on * middle.extend(BAND), rotation: on, scale: wide.extend(1.0) };
     let is = moves.second().is_none();
     if ready.1 != Some(is) && let Some(mut look) = looks.get_mut(&ready.0) {
         ready.1 = Some(is);
         // In the picture's own units: the same by day and by night.
         look.emissive = COLOUR * if is { 2.0 } else { 0.02 };
         look.emissive_exposure_weight = 0.0;
-    }
-}
-
-/// Twice a second, for the walks: where the band is, and whether any eye draws it. Nobody has seen it in any film (2 January).
-#[cfg(feature = "autotest")]
-#[allow(clippy::type_complexity)]
-fn tells(
-    time: Res<Time>,
-    ends: Res<Ends>,
-    bands: Query<(Entity, &Transform, &Visibility, Option<&Children>), With<Band>>,
-    parts: Query<(Has<Ready>, Option<&GlobalTransform>, Option<&InheritedVisibility>, Option<&ViewVisibility>, Has<Mesh3d>, Has<MeshMaterial3d<Painted>>, Has<MeshMaterial3d<StandardMaterial>>, Option<&RenderLayers>, Option<&bevy::camera::primitives::Aabb>)>,
-    ready: Query<&Ready>,
-    looks: Res<Assets<StandardMaterial>>,
-    mut due: Local<f32>,
-) {
-    *due -= time.delta_secs();
-    if *due > 0.0 {
-        return;
-    }
-    *due = 0.5;
-    println!("BAND {} of them, {} lights; ends {:?}", bands.iter().count(), ready.iter().count(), ends.0);
-    for (_, at, shown, children) in &bands {
-        println!("BAND at {:.2}, {shown:?}, size {:?}", at.translation, at.scale);
-        for child in children.into_iter().flatten() {
-            let Ok((light, global, inherits, seen, mesh, metal, standard, layers, round)) = parts.get(*child) else { continue };
-            println!("BAND part: light {light}, at {:?}, inherits {:?}, seen {:?}, mesh {mesh}, metal {metal}, standard {standard}, {layers:?}, {round:?}", global.map(|g| g.translation()), inherits.map(|i| i.get()), seen.map(|s| s.get()));
-        }
-    }
-    for one in &ready {
-        println!("BAND light {:?}: {:?}", one.1, looks.get(&one.0).map(|l| l.emissive));
     }
 }
 
