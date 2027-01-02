@@ -925,7 +925,9 @@ impl Lives {
                 foot.off.0 -= foot.inwards - came;
             }
             let there = there + foot.inwards;
-            let under = ground(there);
+            // A foot that is down has the height of what it stands on, not of where the take would have it by now: on a stair that is another step.
+            // And one that is just being set down takes the height of where it comes down.
+            let under = ground(foot.held.unwrap_or(if slow { there + foot.off.0 } else { there }));
             let high = if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else { 0.0 };
             foot.ground += (high - foot.ground) * (1.0 - (-18.0 * dt).exp());
             let there = there + Vec3::Y * foot.ground;
@@ -1348,6 +1350,38 @@ mod tests {
         }
     }
 
+    /// On a stair, whichever way he looks and wherever on the tread he stands: a foot that is down stays at its height, and nobody treads.
+    #[test]
+    fn on_a_stair_no_foot_jumps_to_the_next_step() {
+        let (rest, _) = made();
+        let (dt, mut wrong) = (1.0 / 60.0, vec![]);
+        for turns in 0..8 {
+            for shift in 0..9 {
+                // As in the lighthouse: treads of 27 cm, 17 cm high, going up to the north.
+                let on = move |p: Vec3| ((-p.z + shift as f32 * 0.03) / 0.27).floor();
+                let land = move |p: Vec3| ((on(p) - on(Vec3::ZERO)) * 0.17, Vec3::Y);
+                let mut lives = Lives::new(&rest);
+                let (mut was, mut jumps, mut steps): ([Option<f32>; 2], f32, usize) = ([None; 2], 0.0, 0);
+                for i in 0..1200 {
+                    let m = Moment { eye: Vec3::Y * 1.62, feet: Vec3::ZERO, yaw: turns as f32 * std::f32::consts::FRAC_PI_4, pitch: 0.0, holds: [None; 2], vel: Vec3::ZERO, ground: true, low: false, sliding: false, dt };
+                    let b = lives.step(&m, &rest, None, &land);
+                    for l in 0..2 {
+                        let now = lives.feet[l].held.map(|_| b.at[LEGS[l][5]].y);
+                        if i > 120 {
+                            steps += usize::from(was[l].is_some() && now.is_none());
+                            jumps = jumps.max(was[l].zip(now).map_or(0.0, |(a, b)| (a - b).abs()));
+                        }
+                        was[l] = now;
+                    }
+                }
+                if jumps > 0.01 || steps > 3 {
+                    wrong.push(format!("{}deg/{}cm:{:.0}mm/{steps}", turns * 45, shift * 3, jumps * 1000.0));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} of 72 (way/place on the tread:most in a picture/steps) {}", wrong.len(), wrong.join(" "));
+    }
+
     /// How much of a person is in somebody who stands, sets off, stops and turns: told, and drawn with TAKES_OUT.
     #[test]
     fn standing_and_setting_off() {
@@ -1412,6 +1446,64 @@ mod tests {
         }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// Stopping and standing with one foot on a step or a slope: nobody goes on treading, no foot hangs in the air, and none that is down jumps to another height (claude-5's count).
+    #[test]
+    fn nobody_treads_with_one_foot_on_a_step() {
+        let (rest, _) = made();
+        let mut said = vec![];
+        for ease in [0.0, 1.0] {
+            for (kind, high) in [("step", 0.05f32), ("step", 0.10), ("step", 0.15), ("step", 0.18), ("step", 0.22), ("step", 0.30), ("step", 0.40), ("slope", 0.2), ("slope", 0.4), ("slope", 0.6), ("ahead", 0.15), ("ahead", 0.20), ("ahead", 0.30), ("up", 0.10), ("up", 0.17), ("up", 0.30), ("front", 0.10), ("front", 0.17), ("front", 0.30)] {
+                for speed in [0.0f32, 1.8, 4.6, 8.4] {
+                    for off in [-0.04f32, 0.0, 0.04] {
+                        let land = |p: Vec3| match kind {
+                            "step" => (if p.x > off { -high } else { 0.0 }, Vec3::Y),
+                            "ahead" => (if p.z < off { -high } else { 0.0 }, Vec3::Y),
+                            // A step up begins where his middle is not yet on it.
+                            "up" => (if p.x > 0.06 + off { high } else { 0.0 }, Vec3::Y),
+                            "front" => (if p.z < -0.06 - off { high } else { 0.0 }, Vec3::Y),
+                            _ => (-p.x * high, Vec3::new(high, 1.0, 0.0).normalize()),
+                        };
+                        let mut lives = Lives::new(&rest);
+                        lives.ease = ease;
+                        let (dt, mut feet) = (1.0 / 60.0, Vec3::Z * speed * 1.1);
+                        let mut jumps = 0.0f32;
+                        let (mut was, mut last, mut steps, mut worst, mut low, mut up): ([bool; 2], Option<Pose>, usize, f32, f32, usize) = ([true; 2], None, 0, 0.0, 9.0, 0);
+                        for i in 0..720 {
+                            let t = i as f32 * dt;
+                            let vel = Vec3::NEG_Z * if t < 1.0 { speed } else { (speed * (1.0 - (t - 1.0) / 0.2)).max(0.0) };
+                            feet += vel * dt;
+                            let m = Moment { eye: feet + Vec3::Y * 1.62, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground: true, low: false, sliding: false, dt };
+                            let b = lives.step(&m, &rest, None, &land);
+                            let held = lives.feet.map(|f| f.held.is_some());
+                            if t > 4.0 {
+                                steps += (0..2).filter(|l| was[*l] && !held[*l]).count();
+                                up += held.iter().filter(|h| !**h).count();
+                                low = low.min(b.at[HIPS].y - feet.y);
+                                if let Some(l) = &last {
+                                    worst = LEGS.iter().map(|leg| b.at[leg[5]].distance(l.at[leg[5]])).fold(worst, f32::max);
+                                    jumps = (0..2).filter(|f| was[*f] && held[*f]).map(|f| (b.at[LEGS[f][5]].y - l.at[LEGS[f][5]].y).abs()).fold(jumps, f32::max);
+                                }
+                            }
+                            (was, last) = (held, Some(b));
+                        }
+                        said.push(format!("LOOK ease {ease} {kind} {high} from {speed} off {off}: steps {steps}, pictures with a foot up {up}, fastest foot {:.1} mm a picture, hips low {low:.3}, jump {:.0}", worst * 1000.0, jumps * 1000.0));
+                    }
+                }
+            }
+        }
+        // All in one line, for the log at GitHub keeps only a few: how many of the 12 ways of coming there tread, and how often at most.
+        let mut all = std::collections::BTreeMap::<String, (usize, usize, usize, usize)>::new();
+        for s in &said {
+            let words: Vec<&str> = s.split_whitespace().collect();
+            let number = |after: &str| s.split(after).nth(1).unwrap().split(|c: char| !c.is_ascii_digit()).next().unwrap().parse::<usize>().unwrap();
+            let (steps, up) = (number("steps "), number("foot up "));
+            let row = all.entry(format!("{}{}{}", &words[3][..2], words[4], if words[2] == "0" { "old" } else { "" })).or_default();
+            *row = (row.0 + (steps > 2) as usize, row.1.max(steps), row.2.max(up), row.3.max(number("jump ")));
+        }
+        let (bad, line) = (all.values().map(|r| r.0).sum::<usize>(), all.iter().filter(|r| r.1.0 > 0 || r.1.2 > 60 || r.1.3 > 20).map(|(k, r)| format!("{k}:{}/{}/{}/{}", r.0, r.1, r.2, r.3)).collect::<Vec<_>>().join(" "));
+        assert!(line.is_empty(), "{bad} of {} tread; what:how many of 12/most steps/most pictures with a foot up/most mm a planted foot rises or falls in one {line}", said.len());
     }
 
     /// A slide in a curve, to either side and as tight as it gets: he leans into it, not onto his face, and nothing goes into the ground.
@@ -1535,3 +1627,7 @@ mod tests {
         println!("{} rows, {:.3} ms a search ({sum})", lives.takes.rows.len(), began.elapsed().as_secs_f32() * 1000.0 / n as f32);
     }
 }
+
+#[cfg(test)]
+#[path = "legs.rs"]
+mod legs;
