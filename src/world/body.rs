@@ -727,6 +727,12 @@ fn stand(
             let [a, b] = on.0;
             (15, eye, Some(postures::glides(postures::bar(a, b, fast, eye), fast, on.along().dot(eye - a), eye)))
         }
+        _ if let Some((at, into)) = moves.scaling().filter(|_| body_moves) => {
+            // As on a ladder whose rungs are far apart, on the face of the wall.
+            let ladder = Ladder { foot: Vec3::ZERO, knee: Vec3::Y * 3.0, top: Vec3::Y * 6.0, rung: 0.46 };
+            let frame = Transform::from_translation(at - Vec3::Y * 0.6).with_rotation(Quat::from_rotation_y((-into.z).atan2(into.x)));
+            (18, eye, Some(postures::climbs(frame, &ladder, eye, high, 0.0, &sand)))
+        }
         _ if let Some((on, out)) = moves.climbing().filter(|_| body_moves) => {
             let frame = Transform::from_translation(on.foot).with_rotation(Quat::from_rotation_y(out.z.atan2(-out.x)));
             let top = frame.rotation.inverse() * (on.top - on.foot);
