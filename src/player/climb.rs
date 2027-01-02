@@ -87,7 +87,8 @@ pub fn look(
     mut near: ResMut<Near>,
 ) {
     let free = !hands.0.and_then(|h| things.get(h).ok()).is_some_and(|(thing, grasp)| thing.fills_both_arms(grasp.copied().unwrap_or_default()));
-    near.2 = hands.0.is_some();
+    // A lantern goes on the belt meanwhile (`on_the_hook` in loose.rs).
+    near.2 = hands.0.is_some_and(|h| !things.get(h).is_ok_and(|(_, grasp)| grasp.is_some_and(|g| g.hangs)));
     near.0 = all
         .iter()
         .filter(|_| free && switches.on("climbs"))
