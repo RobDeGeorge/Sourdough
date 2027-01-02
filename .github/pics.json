@@ -1,0 +1,28 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "stands-behind",
+   "route": "tests/routes/uses/stands-behind.json"
+  },
+  {
+   "name": "stands-side",
+   "route": "tests/routes/uses/stands-side.json"
+  },
+  {
+   "name": "slide-curve-behind",
+   "route": "tests/routes/uses/slide-curve-behind.json"
+  },
+  {
+   "name": "slide-curve-side",
+   "route": "tests/routes/uses/slide-curve-side.json"
+  }
+ ],
+ "as": "routes"
+}
