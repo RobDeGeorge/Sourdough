@@ -1034,7 +1034,8 @@ mod tests {
                         let over = (sole.y - rock(sole).0) * steep.cos();
                         assert!(off < 0.03 && (0.05..0.16).contains(&over), "whole {whole} look {look} at {since}: {off} off, {over} over the rock");
                         let bend = (pose.at[leg[3]] - pose.at[leg[1]]).angle_between(pose.at[leg[4]] - pose.at[leg[3]]).to_degrees();
-                        assert!(bend < 110.0 && (!whole || since < 0.6 || bend > 8.0), "look {look} at {since}: a knee bends {bend}");
+                        // A knee bends to some 135 degrees; seen on film, 110 is somebody who stands on a steep slope.
+                        assert!(bend < 125.0 && (!whole || since < 0.6 || bend > 8.0), "whole {whole} look {look} at {since}: a knee bends {bend}");
                     }
                     if let Some(last) = &last {
                         let fast = (0..27).map(|b| pose.at[b].distance(last.at[b]) / dt).fold(0.0, f32::max);
