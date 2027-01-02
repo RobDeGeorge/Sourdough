@@ -38,6 +38,8 @@ pub struct OnBody {
     from_bag: Option<&'static str>,
     /// Seen from outside somebody stands with soft knees, and their eyes are lower than the eye that looks: what they hold goes with them.
     pub sunk: Vec3,
+    /// One's left arm is not yet where something wants it: until then no glove but that arm's own is to be seen.
+    pub reaches: bool,
 }
 
 /// What a thing is kept in on the body: seen as long as one carries that thing, also while it is in the hand.

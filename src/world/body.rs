@@ -509,6 +509,7 @@ fn stand(
         MoveMode::Fly | MoveMode::Barrel => false,
     };
     let there = !flesh.is_empty();
+    on.reaches = false;
     on.packed = !seen || !there || *mode == MoveMode::Ride && cabin.sits > 0.0;
     // A ball lies in the palm: where the wrist is for that, the hand itself says.
     // Last: whether it is the shape `BALL`, for a hand without fingers of its own.
@@ -849,6 +850,7 @@ fn stand(
             let (high, up) = ground(&space, &not, feet.y, at);
             (high, if up == Vec3::ZERO { Vec3::Y } else { up })
         });
+        on.reaches = own.gait.reaches();
         head.goes_to(eye.y - if motion.ground.is_some() { own.gait.sunk() } else { 0.0 }, time.delta_secs());
         // Read once, beside the game, as soon as somebody has this body.
         if switches.on("lives_by_takes") && own.lives.as_ref().is_none_or(|l| !l.fits(rest)) {
