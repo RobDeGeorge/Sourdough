@@ -208,15 +208,15 @@ fn set_up(
 }
 
 /// The pouch is there twice: open, with the glass in it, and drawn shut as soon as the hand has taken that out, and until one
-/// that was thrown and comes back is there again.
+/// that was thrown and comes back is there again. Whoever sits or rides has it in there, though it counts as in the hand.
 #[derive(Component)]
 struct Mouth {
     shut: bool,
 }
 
-fn draws_shut(mut glass: Query<(&Carried, &mut Visibility), (With<Glass>, Without<Mouth>)>, flying: Query<(), With<Flies>>, mut mouths: Query<(&Mouth, &mut Visibility)>) {
+fn draws_shut(mode: Single<&MoveMode, With<Player>>, mut glass: Query<(&Carried, &mut Visibility), (With<Glass>, Without<Mouth>)>, flying: Query<(), With<Flies>>, mut mouths: Query<(&Mouth, &mut Visibility)>) {
     let thrown = !flying.is_empty();
-    let out = thrown || glass.iter().any(|(g, _)| g.place == Place::Hand && g.draw.ready());
+    let out = thrown || glass.iter().any(|(g, _)| g.place == Place::Hand && g.draw.ready() && super::in_hand::free(**mode));
     // It is in the air and not in the pouch as well.
     for (_, mut seen) in glass.iter_mut().filter(|(g, _)| thrown && g.place == Place::Belt) {
         seen.set_if_neq(Visibility::Hidden);
