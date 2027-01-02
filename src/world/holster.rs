@@ -29,6 +29,8 @@ pub struct OnBody {
     bulk: Bulk,
     /// The eye it is counted from, looking level.
     eye: Transform,
+    /// Seconds since the body was told of last.
+    silent: f32,
     /// Seated in the ship, whose seat has a back, or nobody is to be seen it could hang on: then it is not seen either.
     pub packed: bool,
     /// What one carries, what was last in the hand first.
@@ -58,6 +60,9 @@ pub struct OnBody {
 /// From the grip of a pouch up to where it hangs on the belt.
 const LOOP: Vec3 = Vec3::new(0.0, 0.045, 0.0);
 
+/// So long without a word of the body, in seconds, and what was is forgotten.
+const SILENT: f32 = 0.25;
+
 /// What a thing is kept in on the body: seen as long as one carries that thing, also while it is in the hand.
 #[derive(Component)]
 pub struct Pouch(pub &'static str);
@@ -83,6 +88,7 @@ impl OnBody {
     }
 
     pub fn tell(&mut self, trunk: Trunk, body: &Body, eye: &Transform, dt: f32) {
+        self.silent = 0.0;
         self.eye = Transform { rotation: level(eye.rotation), ..*eye };
         let back = self.eye.rotation.inverse();
         let trunk = match self.follows {
@@ -229,7 +235,12 @@ fn fit(figure: Res<Figure>, mut on: ResMut<OnBody>, new: Query<(), Added<Carried
     on.fits = things.iter().filter_map(|t| Some((t.name, holds::of(t.name)?.fits(&figure.bulk, &figure.joints, figure.eyes)))).collect();
 }
 
-fn order(mut on: ResMut<OnBody>, feel: Option<Res<Feel>>, switches: Res<Switches>, things: Query<&Carried>) {
+fn order(time: Res<Time>, mut on: ResMut<OnBody>, feel: Option<Res<Feel>>, switches: Res<Switches>, things: Query<&Carried>) {
+    // Nobody told where the body is, in a seat or a ship perhaps: what hung there begins anew and not with the pace of before.
+    on.silent += time.delta_secs();
+    if on.silent > SILENT {
+        on.calm.forget();
+    }
     let usual = Follows::default();
     let of = |name, usual| feel.as_ref().map_or(usual, |f| f.get(name, usual));
     on.follows = switches.on("calm_gear").then(|| Follows { at: of("gear.follows", usual.at).max(1.0), turn: of("gear.turns", usual.turn).max(1.0), swing: of("gear.swings", usual.swing) });

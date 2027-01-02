@@ -24,6 +24,9 @@ const STAYS: f32 = 0.9;
 const GIVES: f32 = 0.005;
 /// A pouch: how quickly it swings, radians a second, how soon that dies down, and how far it goes, radians.
 const SWINGS: (f32, f32, f32) = (9.0, 0.6, 0.20);
+/// No push on it is harder than this, radians a second each second: a start sideways or a leap of the hips moves it and does not fling it
+/// from one end to the other.
+const PUSHED: f32 = 40.0;
 
 /// How soon things follow, as 1 over seconds: from place to place, and round. And how much pouches swing. From feel.json.
 #[derive(Clone, Copy, Debug)]
@@ -135,7 +138,7 @@ impl Calm {
         let back = self.back.get_or_insert_with(|| After::new(back)).step(back, how, dt);
         let after = self.hips.get_or_insert_with(|| After::new(hips));
         let hips = after.step(hips, how, dt);
-        let push = (after.pace - old).with_y(0.0) * how.swing / 0.12;
+        let push = soft((after.pace - old).with_y(0.0) / 0.12, PUSHED * dt.min(0.05)) * how.swing;
         self.swings(push, dt);
         Self::made(trunk, back, hips, self.leg)
     }
@@ -272,6 +275,28 @@ mod tests {
             last = (at, calm.step(&trunk(0.0, 0.0, at), Follows::default(), 1.0 / 120.0).chest.0.y);
         }
         assert!((last.0 - last.1).abs() < 0.001, "{last:?}");
+    }
+
+    /// The hips leap 24 cm within one picture, which is just not forgotten, and later start sideways at 1.5 m/s.
+    #[test]
+    fn nothing_flings_a_pouch_to_and_fro() {
+        for rate in [60.0, 240.0] {
+            let (mut calm, mut at, mut most, mut ends) = (Calm::default(), 0.0f32, 0.0f32, vec![]);
+            for i in 0..(rate * 4.0) as usize {
+                let t = i as f32 / rate;
+                at += if i == rate as usize { 0.24 } else if (2.0..3.0).contains(&t) { 1.5 / rate } else { 0.0 };
+                let moved = |(p, turn): (Vec3, Quat)| (p + Vec3::X * at, turn);
+                let plain = trunk(0.0, 0.0, 0.0);
+                let all = Trunk { chest: moved(plain.chest), hips: moved(plain.hips), thigh: moved(plain.thigh) };
+                calm.step(&all, Follows::default(), 1.0 / rate);
+                most = most.max(calm.swing.0.length());
+                ends.push(calm.swing.0.x);
+            }
+            assert!((0.02..0.45).contains(&most), "{rate}: {most}");
+            // To one side, back past the middle and at rest: it does not clap.
+            let turns = ends[rate as usize..(rate * 2.0) as usize].windows(2).filter(|w| w[0] * w[1] < 0.0 && w[0].abs().max(w[1].abs()) > 0.002).count();
+            assert!(turns <= 2, "{rate}: through the middle {turns} times");
+        }
     }
 
     #[test]
