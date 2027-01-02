@@ -586,12 +586,12 @@ fn ride(
 /// The eye behind her stands so much higher, for each metre it is off.
 const ABOVE: f32 = 0.20;
 
-/// How far back from `from` the eye can stand, `want` at most: by the big ship's rule, along the line it really stands on.
 /// How much lower than her the view behind her is, metres: in the air she goes up first and it follows, or nobody sees that she flies.
 fn falls_behind(was: f32, rises: f32, dt: f32) -> f32 {
     ((was + rises * dt) * (-3.0 * dt).exp()).clamp(-0.9, 0.9)
 }
 
+/// How far back from `from` the eye can stand, `want` at most: by the big ship's rule, along the line it really stands on.
 fn eye_has(space: &SpatialQuery, filter: &SpatialQueryFilter, from: Vec3, back: Vec3, want: f32) -> f32 {
     let way = back + Vec3::Y * ABOVE;
     let long = way.length().max(0.1);
