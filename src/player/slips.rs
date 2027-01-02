@@ -13,6 +13,9 @@ const GAINS: f32 = 1.5;
 const FASTEST: f32 = 2.5;
 /// Where the rock is less steep again one comes to rest this quickly: uneven as it is, one would else stop dead and begin anew.
 const HOLDS: f32 = 8.0;
+/// Nobody who only stands there slips over an edge: so far ahead there must be ground, and no further down than this.
+pub const AHEAD: f32 = 0.50;
+pub const DROP: f32 = 1.0;
 /// Nobody slips off so near to where they have climbed up.
 const SPARED: f32 = 1.5;
 
@@ -60,9 +63,9 @@ impl Slips {
 
     /// One tick on the ground with the feet here. `up` is how the ground lies that carries the body; `under` asks how it lies under the
     /// middle of the body and whether nobody built it, and is asked only where the other is steep: on a step or a ledge the body leans on an
-    /// edge, and the ground itself is level. It slips from the first of the two angles and holds again below the second. What speed over
+    /// edge, and the ground itself is level. `goes_on`: whether there is ground that way. It slips from the first of the two angles and holds again below the second. What speed over
     /// the ground that gives.
-    pub fn step(&mut self, feet: Vec3, up: Option<Vec3>, wants: bool, (from, holds): (f32, f32), under: impl FnOnce() -> Option<(Vec3, bool)>, secs: f32) -> Vec3 {
+    pub fn step(&mut self, feet: Vec3, up: Option<Vec3>, wants: bool, (from, holds): (f32, f32), under: impl FnOnce() -> Option<(Vec3, bool)>, goes_on: impl FnOnce(Vec3) -> bool, secs: f32) -> Vec3 {
         if self.climbed.is_some_and(|at| at.distance(feet) > SPARED) {
             self.climbed = None;
         }
@@ -73,7 +76,8 @@ impl Slips {
             return Vec3::ZERO;
         }
         let lies = up.filter(|up| steep(*up) > limit).and_then(|_| under());
-        let Some(up) = lies.filter(|(up, natural)| *natural && steep(*up) > limit).map(|l| l.0) else {
+        let down = |up: Vec3| (Vec3::NEG_Y + up * up.y).normalize_or_zero();
+        let Some(up) = lies.filter(|(up, natural)| *natural && steep(*up) > limit).map(|l| l.0).filter(|up| goes_on(down(*up))) else {
             self.still = 0.0;
             self.now = self.now.map(|n| Slipping { speed: n.speed - HOLDS * secs, since: n.since + secs, ..n }).filter(|n| n.speed > 0.0);
             return self.now.map_or(Vec3::ZERO, |n| n.way.with_y(0.0) * n.speed);
@@ -84,7 +88,7 @@ impl Slips {
         }
         let since = self.now.map_or(0.0, |n| n.since + secs);
         let speed = (self.now.map_or(0.0, |n| n.speed) + if since > SEEKS { GAINS * secs } else { 0.0 }).min(FASTEST);
-        let way = (Vec3::NEG_Y + up * up.y).normalize_or_zero();
+        let way = down(up);
         self.now = Some(Slipping { way, speed, since });
         way.with_y(0.0) * speed
     }
@@ -116,7 +120,7 @@ mod tests {
                 (0..(seconds / secs) as usize)
                     .map(|i| {
                         let wish = keys(i as f32 * secs);
-                        let down = slips.step(m.feet(), m.ground, wish != Vec3::ZERO, ANGLES, || m.ground.map(|up| (up, natural)), secs);
+                        let down = slips.step(m.feet(), m.ground, wish != Vec3::ZERO, ANGLES, || m.ground.map(|up| (up, natural)), |_| true, secs);
                         motion::advance(&mut m, &solids, wish + down, false, TICK);
                         (m, slips)
                     })
@@ -159,12 +163,14 @@ mod tests {
     fn it_holds_again_only_where_it_is_less_steep() {
         let up = |degrees: f32| Vec3::new(-degrees.to_radians().sin(), degrees.to_radians().cos(), 0.0);
         let mut slips = Slips::default();
-        let mut go = |degrees: f32, lies: f32, angles: (f32, f32), ticks: usize| {
+        let mut goes = |degrees: f32, lies: f32, angles: (f32, f32), ticks: usize, edge: bool| {
             for _ in 0..ticks {
-                slips.step(Vec3::ZERO, Some(up(degrees)), false, angles, || Some((up(lies), true)), 1.0 / 64.0);
+                slips.step(Vec3::ZERO, Some(up(degrees)), false, angles, || Some((up(lies), true)), |_| !edge, 1.0 / 64.0);
             }
             slips.now().is_some()
         };
+        assert!(!goes(45.0, 45.0, ANGLES, 200, true), "not over an edge");
+        let mut go = |degrees, lies, angles, ticks| goes(degrees, lies, angles, ticks, false);
         assert!(!go(36.0, 36.0, ANGLES, 200), "not yet steep enough");
         assert!(go(39.0, 39.0, ANGLES, 60) && go(36.0, 36.0, ANGLES, 60), "on its way it goes on");
         assert!(go(33.0, 33.0, ANGLES, 1) && go(39.0, 39.0, ANGLES, 1), "over a small hump it goes on");
