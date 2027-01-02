@@ -39,6 +39,7 @@ mod state;
 mod switches;
 #[cfg(not(target_arch = "wasm32"))]
 mod telemetry;
+mod tries;
 mod ui;
 mod voice;
 mod world;
