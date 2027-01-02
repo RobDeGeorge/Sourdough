@@ -700,13 +700,21 @@ fn say(ui: &mut MessageWriter<ToUi>, told: &mut Option<&'static str>, now: Optio
     }
 }
 
+/// Where what hangs by a handle is while both hands are needed: on a hook at the left hip, seen from the middle of the body (note 175).
+const HOOK: Vec3 = Vec3::new(-0.36, -0.06, 0.04);
+
+/// Whether it hangs there now: whoever holds on to an edge, or gets up over a high one, has no hand for it.
+pub fn on_the_hook(moves: Option<&Moves>, grasp: Option<&Grasp>, switches: &Switches) -> bool {
+    grasp.is_some_and(|g| g.hangs) && moves.is_some_and(|m| m.both_hands()) && switches.on("both_hands_hang")
+}
+
 /// Held out in front by a firm grip, so it still bumps into the world.
 fn carry(
     time: Res<Time>,
     hands: Res<Hands>,
     intent: Res<PlayerIntent>,
     camera: Single<&Transform, With<PlayerCamera>>,
-    player: Option<Single<(&MoveMode, &Motion)>>,
+    player: Option<Single<(&MoveMode, &Motion, Option<&Moves>)>>,
     (outside, switches, way, head): (Option<Res<Outside>>, Option<Res<Switches>>, Option<Res<Way>>, Res<Head>),
     mut things: Query<(&Mass, &Loose, Option<&Grasp>, Forces)>,
     mut went: Local<Option<Vec3>>,
@@ -719,6 +727,7 @@ fn carry(
     let on = |what: &str| switches.as_ref().is_some_and(|s| s.on(what));
     let seen = outside.is_some_and(|o| o.off > 0.0) && on("arms_lift");
     let middle = forces.position() + forces.rotation() * thing.centre;
+    let hook = player.as_ref().zip(switches.as_ref()).filter(|(p, s)| on_the_hook(p.2, grasp, s)).map(|(p, _)| (p.1.pos + Quat::from_rotation_y(intent.yaw) * HOOK, p.1.vel));
     // In the hands it goes along with whoever carries it, also down a drop: along as they walk, up and down as their head is drawn, and
     // not from the camera, which stands where it stood a picture ago. Only drawn after them it trailed by a hand's breadth at a walk
     // and by two at a run: one ran into it, and it tipped and rode up to the face.
@@ -732,9 +741,10 @@ fn carry(
             }
             false => look * Vec3::new(0.0, -0.36, -away),
         };
+    let target = hook.map_or(target, |h| h.0);
     let firm = (260.0 / mass.0).clamp(5.0, 14.0);
     let put = way.and_then(|w| w.put);
-    let goes = along.filter(|_| put.is_none()).map(|m| m.vel.with_y(head.goes));
+    let goes = hook.map(|h| h.1).or(along.filter(|_| put.is_none()).map(|m| m.vel.with_y(head.goes)));
     let want = match put {
         Some((to, _)) => ((to - middle) * firm).clamp_length_max(GENTLY),
         None => ((target - middle) * firm).clamp_length_max(9.0) + goes.unwrap_or_default(),
@@ -770,13 +780,15 @@ fn past_oneself(
     hands: Res<Hands>,
     intent: Res<PlayerIntent>,
     (outside, switches): (Option<Res<Outside>>, Option<Res<Switches>>),
-    player: Single<(Entity, &Motion, Option<&CollisionLayers>)>,
+    player: Single<(Entity, &Motion, Option<&CollisionLayers>, Option<&Moves>)>,
     things: Query<(&Loose, &Transform)>,
+    grasps: Query<&Grasp>,
     (parts, layers): (Query<&Children>, Query<(), With<CollisionLayers>>),
     (mut had, mut leaves): (Local<Option<Entity>>, Local<Option<Entity>>),
 ) {
-    let (me, motion, now) = *player;
-    let on = switches.is_some_and(|s| s.on("carries_low") && s.on("arms_lift")) && outside.is_some_and(|o| o.off > 0.0);
+    let (me, motion, now, moves) = *player;
+    let hook = switches.as_ref().is_some_and(|s| on_the_hook(moves, hands.0.and_then(|h| grasps.get(h).ok()), s));
+    let on = hook || switches.is_some_and(|s| s.on("carries_low") && s.on("arms_lift")) && outside.is_some_and(|o| o.off > 0.0);
     let past = |body: Entity| things.get(body).ok().map(|(thing, at)| (thing, at.transform_point(thing.centre) - motion.pos));
     let beside = on
         && hands.0.and_then(past).is_some_and(|(_, to)| {
@@ -1314,6 +1326,29 @@ mod tests {
             assert!(off.with_y(0.0).length() < 0.12 && off.y.abs() < 0.16, "in step {tick} it is {off} from the hands");
             let turn = app.world().get::<Rotation>(thing).unwrap().0;
             assert!(righted(turn).length() < 0.2, "in step {tick} it has tipped by {}", righted(turn).length());
+        }
+    }
+
+    /// Note 175: a lantern hangs at the hip while one hangs from an edge, and is in the hand again afterwards; a crate stays where it is.
+    #[test]
+    fn the_lantern_is_on_the_belt_while_both_hands_hold_on() {
+        for hangs in [true, false] {
+            let (mut app, thing, me) = carried();
+            app.insert_resource(Switches::with(&["arms_lift", "carries_low", "both_hands_hang"]));
+            app.world_mut().resource_mut::<Hands>().0 = Some(thing);
+            app.world_mut().entity_mut(thing).insert(Grasp { hangs, ..default() });
+            app.add_systems(FixedUpdate, (carry, past_oneself));
+            let from = app.world().get::<Motion>(me).unwrap().pos;
+            put(&mut app, thing, from + Vec3::new(0.3, 0.2, -0.4));
+            let mut off = |moves: Moves| {
+                app.world_mut().entity_mut(me).insert(moves);
+                (0..90).for_each(|_| app.update());
+                app.world().get::<Position>(thing).unwrap().0 - from
+            };
+            assert!(off(Moves::default()).z < -0.2);
+            let at = off(Moves::at_an_edge());
+            assert_eq!(at.distance(HOOK) < 0.12, hangs, "it is at {at}");
+            assert!(off(Moves::default()).z < -0.2, "it did not come back to the hand");
         }
     }
 
