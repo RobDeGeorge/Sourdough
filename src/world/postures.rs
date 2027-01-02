@@ -95,6 +95,18 @@ impl Plan {
         eye - up + self.turn * Vec3::Z * self.back + self.shift
     }
 
+    /// Astride something wide, `much` from 0 to 1 already: the knees go out round it, and the soles lie flat on a board on either side.
+    pub fn astride(mut self, much: f32) -> Self {
+        // Well before one sits: with the knees still together the shins would go through what one sits on.
+        let much = (much * 3.0).min(1.0);
+        for leg in 0..2 {
+            let s = side(leg);
+            self.knees[leg] = self.knees[leg].lerp(self.turn * Vec3::new(s * 9.0, 0.0, -1.0), much);
+            self.soles[leg] = self.soles[leg].slerp(self.turn * Quat::from_rotation_y(-s * 0.12), much);
+        }
+        self
+    }
+
     /// At a bar that lies crosswise and is turned by `steer`, `much` from 0 to 1 already: the shoulders go round with it, for the arms are
     /// no longer than they are. `whole`, seen from outside, one leans over it from the seat and the head goes along; in one's own eyes the
     /// view stays, and the shoulders come as far ahead as they can beneath it.
@@ -522,7 +534,7 @@ pub fn pulls_out(yaw: f32, edge: Vec3, eye: Vec3, done: f32) -> Plan {
     plan.back = 0.06;
     for limb in 0..2 {
         let s = side(limb);
-        plan.hands[limb] = Some(edge + turn * Vec3::new(s * 0.24, 0.05, -0.04));
+        plan.hands[limb] = Some(edge + turn * Vec3::new(s * 0.265, 0.05, -0.04));
         plan.elbows[limb] = turn * Vec3::new(s * 0.8, 0.1, 0.8);
         // One foot comes up on it first.
         let up = smooth(0.50 + 0.15 * limb as f32, 0.80 + 0.15 * limb as f32, done);
@@ -604,7 +616,7 @@ pub fn slides_down(frame: Transform, eye: Vec3, high: f32, ground: &dyn Fn(Vec3)
 /// `whole`: seen from outside. Then the body sinks into its arms first, the hip of the leg that goes up goes up with it, the chest
 /// turns against that a moment later, and it gives as the weight comes on to that foot. Worked out by hand, after no recording.
 #[allow(clippy::too_many_arguments)]
-pub fn gets_up(edge: Vec3, into: Vec3, done: f32, left: bool, whole: bool, eye: Vec3, rest: &Places, eyes: Vec3) -> Plan {
+pub fn gets_up(edge: Vec3, into: Vec3, done: f32, left: bool, (whole, hung): (bool, bool), eye: Vec3, rest: &Places, eyes: Vec3) -> Plan {
     let turn = facing((-into.x).atan2(-into.z));
     let high = rest[LEGS[0][4]].y;
     let mut plan = Plan::new(turn);
@@ -634,13 +646,15 @@ pub fn gets_up(edge: Vec3, into: Vec3, done: f32, left: bool, whole: bool, eye: 
         let s = side(limb);
         let hip = seen(at + low * part(HIPS, LEGS[limb][1]));
         let leads = (limb == 0) == left;
-        // As far as the arm goes: the edge is out of reach for a moment before and after.
+        // As far as the arm goes: the edge is out of reach for a moment before and after. Who has hung there has it in hand from the first,
+        // with the arm as long as it was (`hangs`), or both hands would let go and come up through the eave.
+        let reach = if hung { 0.84 - 0.24 * smooth(0.10, 0.45, done) } else { 0.60 };
         let shoulder = eye + plan.shift + turn * Vec3::new(s * 0.17, -0.26, 0.06);
         let off = smooth(0.62, 0.88, done);
         // The other leg goes ahead next, and the arm across from it.
         let free = eye + plan.shift + turn * Vec3::new(s * 0.26, -0.56, if leads == whole { -0.34 } else { 0.02 });
         let holds = edge + turn * Vec3::new(s * 0.22, 0.05, -0.05);
-        plan.hands[limb] = Some(shoulder + (holds.lerp(free, off) - shoulder).clamp_length_max(0.60));
+        plan.hands[limb] = Some(shoulder + (holds.lerp(free, off) - shoulder).clamp_length_max(reach));
         plan.elbows[limb] = turn * Vec3::new(s * 0.7, -0.3, 0.9);
         plan.palms[limb] = (into, Vec3::NEG_Y, 1.0 - off);
         let (y, z, knee, sole);
@@ -770,7 +784,11 @@ pub fn lay(plan: &Plan, eye: Vec3, look: (f32, f32), rest: &Places, eyes: Vec3) 
         let wrist = plan.hands[arm].unwrap_or_else(|| {
             let along = (out.at[shin] - out.at[thigh]).normalize_or_zero();
             let over = plan.turn * Vec3::new(-side(arm) * 0.02, 1.0, 0.0);
-            out.at[thigh] + along * 0.20 + (over - along * over.dot(along)).normalize_or(Vec3::Y) * 0.085
+            // Far enough ahead and high enough that the sleeve behind it stays out of a stout one's thigh, too.
+            let on = out.at[thigh] + along * 0.29 + (over - along * over.dot(along)).normalize_or(Vec3::Y) * 0.122;
+            // Whoever gets up takes the hand along before the arm is stretched.
+            let [_, _, _, fore, _] = ARMS[arm];
+            shoulder + (on - shoulder).clamp_length_max(part(upper, fore).length() + part(fore, hand).length())
         });
         let low = out.arm_to(rest, arm, wrist, plan.elbows[arm], chest);
         // Flat on the thigh, or round what it holds.
@@ -1255,7 +1273,7 @@ mod tests {
                 for i in 0..8 {
                     let done = from + 0.025 * i as f32;
                     let eye = Vec3::new(0.0, 2.6 + 1.3 * done, 0.4 - 0.8 * done);
-                    blend.step(14, lay(&gets_up(edge, into, done, true, false, eye, &rest, eyes), eye, (0.0, 0.0), &rest, eyes), &rest, eye, 1.0 / 90.0);
+                    blend.step(14, lay(&gets_up(edge, into, done, true, (false, false), eye, &rest, eyes), eye, (0.0, 0.0), &rest, eyes), &rest, eye, 1.0 / 90.0);
                 }
                 blend.quick = false;
                 for i in 0..90 {
@@ -1265,6 +1283,34 @@ mod tests {
                             let ends = pose.at[a] + pose.turn[a] * (rest[b] - rest[a]);
                             assert!(ends.distance(pose.at[b]) < 0.01, "picture {i}: {:.2} m between a leg and what is to be at its end", ends.distance(pose.at[b]));
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    /// From hanging still into pulling up: both hands stay on the edge, and go neither under it nor into what it is the edge of.
+    #[test]
+    fn who_has_hung_keeps_the_edge_in_hand() {
+        let (rest, eyes) = made();
+        let (edge, into) = (Vec3::new(0.0, 3.0, 0.0), Vec3::NEG_Z);
+        let (from, by, to) = (Vec3::new(0.0, 1.0, 0.34), Vec3::new(0.0, 3.04, 0.34), Vec3::new(0.0, 3.04, -0.40));
+        for whole in [false, true] {
+            for rate in [30.0, 60.0, 144.0] {
+                let mut blend = Blend::default();
+                let eye = from + Vec3::Y * 1.62;
+                for _ in 0..rate as usize {
+                    let raised = eye + Vec3::Y * 0.10;
+                    blend.step(11, lay(&hangs(edge, into, 0.0, 0.0, 0.0, false, raised, 0.09), raised, (0.0, 0.0), &rest, eyes), &rest, eye, 1.0 / rate);
+                }
+                for i in 0..(0.35 * rate) as usize {
+                    let done = i as f32 / rate / 0.6;
+                    let feet = from.lerp(by, done).lerp(by.lerp(to, done), done);
+                    let eye = feet + Vec3::Y * 1.62f32.lerp(0.92, smooth(0.0, 0.8, done));
+                    let pose = blend.step(14, lay(&gets_up(edge, into, done, true, (whole, true), eye, &rest, eyes), eye, (0.0, 0.0), &rest, eyes), &rest, eye, 1.0 / rate);
+                    for arm in ARMS {
+                        let hand = pose.at[arm[4]];
+                        assert!((2.98..3.12).contains(&hand.y) && hand.z.abs() < 0.14, "{rate} a second, {done:.2}: a hand at {hand:.3}");
                     }
                 }
             }
@@ -1374,7 +1420,7 @@ mod tests {
                 let done = i as f32 / 40.0;
                 let feet = from.lerp(by, done).lerp(by.lerp(to, done), done);
                 let eye = feet + Vec3::Y * 0.92f32.lerp(1.62, (-11.0 * done * 0.45).exp());
-                let pose = lay(&gets_up(edge, into, done, true, whole, eye, &rest, eyes), eye, (0.0, 0.0), &rest, eyes);
+                let pose = lay(&gets_up(edge, into, done, true, (whole, false), eye, &rest, eyes), eye, (0.0, 0.0), &rest, eyes);
                 let all = pose.at.iter().map(|p| format!("[{:.3},{:.3},{:.3}]", p.x, p.y, p.z)).collect::<Vec<_>>().join(",");
                 out += &format!("{{\"run\":\"up {below} {whole}\",\"t\":{done:.3},\"edge\":[0,{below},0],\"at\":[{all}]}}\n");
             }
@@ -1400,7 +1446,7 @@ mod tests {
                     let done = i as f32 / 60.0;
                     let feet = from.lerp(by, done).lerp(by.lerp(to, done), done);
                     let eye = feet + Vec3::Y * 0.92f32.lerp(1.62, (-11.0 * done * takes).exp());
-                    let pose = lay(&gets_up(edge, into, done, left, seen_whole, eye, &rest, eyes), eye, (0.0, 0.0), &rest, eyes);
+                    let pose = lay(&gets_up(edge, into, done, left, (seen_whole, false), eye, &rest, eyes), eye, (0.0, 0.0), &rest, eyes);
                     whole(&pose, &rest);
                     for (leg, bones) in LEGS.iter().enumerate() {
                         let ankle = pose.at[bones[4]];
