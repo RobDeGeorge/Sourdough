@@ -92,6 +92,11 @@ impl After {
 /// One thing that hangs there: how far it has been pushed aside, as its bone sees it, and for how long nothing has pushed it.
 type Pushed = (&'static str, Vec3, f32);
 
+// TRIAL: how much of the thigh's swing it goes along with, and how softly, in seconds.
+thread_local! {
+    pub static SHARE: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.02)) };
+}
+
 #[derive(Default, Debug)]
 pub struct Calm {
     back: Option<After>,
@@ -100,6 +105,8 @@ pub struct Calm {
     bent: (Vec3, Quat),
     /// And the thigh.
     leg: Quat,
+    /// TRIAL: the thigh itself, smoothed twice.
+    stride: [Quat; 2],
     pushed: Vec<Pushed>,
     /// Where the lower end of a pouch is from straight down, and how quickly that changes.
     swing: (Vec3, Vec3),
@@ -127,8 +134,14 @@ impl Calm {
         let leg = (hips.1.inverse() * trunk.thigh.1).normalize();
         if self.back.is_none() {
             (self.bent, self.leg) = (bend, leg);
+            self.stride = [leg; 2];
         }
         self.leg = self.leg.slerp(leg, 1.0 - (-dt / LEG_HELD).exp());
+        let (share, slow) = SHARE.with(|s| s.get());
+        let quick = 1.0 - (-dt / slow.max(1e-4)).exp();
+        self.stride[0] = self.stride[0].slerp(leg, quick);
+        self.stride[1] = self.stride[1].slerp(self.stride[0], quick);
+        let carried = self.leg.slerp(self.stride[1], share);
         let much = 1.0 - (-dt / HELD).exp();
         self.bent = (self.bent.0.lerp(bend.0, much), self.bent.1.slerp(bend.1, much));
         // Half by the chest, half by the hips with the chest as it stands on them on the whole: what the two turn against each other at
@@ -140,7 +153,7 @@ impl Calm {
         let hips = after.step(hips, how, dt);
         let push = soft((after.pace - old).with_y(0.0) / 0.12, PUSHED * dt.min(0.05)) * how.swing;
         self.swings(push, dt);
-        Self::made(trunk, back, hips, self.leg)
+        Self::made(trunk, back, hips, carried)
     }
 
     /// What is strapped to the thigh hangs from the belt: it goes with the hips, and with the thigh only as that is held on the whole.
