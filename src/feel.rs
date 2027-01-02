@@ -1,7 +1,7 @@
 //! Numbers one feels and cannot reckon: how hard a thing pushes, how fast it turns. They stand in `assets/feel.json`, which is read
 //! again whenever it changes while the game runs, and each is a slider on the Dev page. Nothing is built anew to try another.
 //!
-//! To join: a line in the file, and `feel.get("ship.hurry", 61.0)` where the number is used, asked anew every time.
+//! To join: a line in the file, and `feel.get("ship.bass", 1.0)` where the number is used, asked anew every time.
 //! The second number counts when the file does not have the first.
 
 use bevy::prelude::*;

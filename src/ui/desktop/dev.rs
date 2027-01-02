@@ -268,7 +268,8 @@ fn look_for(mut keys: MessageReader<KeyboardInput>, panel: Res<Panel>, menu: Res
         keys.clear();
         return;
     }
-    for key in keys.read().filter(|k| k.state == ButtonState::Pressed) {
+    // One still held from flying or walking is no search.
+    for key in keys.read().filter(|k| k.state == ButtonState::Pressed && (!k.repeat || k.logical_key == Key::Backspace)) {
         match &key.logical_key {
             Key::Character(letters) if letters.chars().all(|c| c.is_alphabetic()) && dev.search.len() < 24 => {
                 dev.search.push_str(letters);
