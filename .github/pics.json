@@ -1,0 +1,19 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "16",
+  "MINDTIDE_PATIENCE": "3300"
+ },
+ "views": [
+  {
+   "name": "boat-armed-own",
+   "route": "tests/routes/uses/boat-armed-own.json"
+  },
+  {
+   "name": "boat-armed-side",
+   "route": "tests/routes/uses/boat-armed-side.json"
+  }
+ ],
+ "as": "routes"
+}
