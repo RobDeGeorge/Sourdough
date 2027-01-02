@@ -145,7 +145,7 @@ pub struct Variant {
     usual: bool,
     /// Lit by lamps whose shadows move: `lamplit.rs`.
     lamps: bool,
-    /// Leaves that painted_depth.wesl draws beforehand, by `known` there, and that are to leave the depth as it is.
+    /// Leaves and hair that painted_depth.wesl draws beforehand, by `known` there, and that are to leave the depth as it is.
     first: bool,
 }
 
@@ -172,7 +172,7 @@ impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
         #[allow(clippy::let_and_return)]
-        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: paint.surface.is_skin(), hair: paint.surface.is_hair(), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.w == 0.0 && shader_of(kind.x) < TOLD, lamps: paint.lamps, first: paint.first && kind.x == 2.0 && !matches!(kind.w, 4.0 | 9.0) && paint.lifted.is_none() };
+        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: paint.surface.is_skin(), hair: paint.surface.is_hair(), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.w == 0.0 && shader_of(kind.x) < TOLD, lamps: paint.lamps, first: paint.first && (kind.x == 2.0 && !matches!(kind.w, 4.0 | 9.0) || paint.surface.is_hair()) && paint.lifted.is_none() };
         #[cfg(feature = "measure")]
         let new = if crate::measure::old_kinds() { Self { kind: TOLD, usual: false, lamps: true, ..new } } else { new };
         new
@@ -551,6 +551,9 @@ impl MaterialExtension for PaintedLight {
             if descriptor.vertex.shader_defs.iter().any(|d| *d == "PREPASS_PIPELINE".into()) {
                 // Its fragments ask for nothing new: who is cut out is so there already.
                 descriptor.vertex.shader_defs.push("FADES_TOO".into());
+                if key.bind_group_data.hair {
+                    descriptor.vertex.shader_defs.push("HAIR_FIRST".into());
+                }
             } else if let Some(depth) = &mut descriptor.depth_stencil {
                 // A program that may throw a pixel away and writes depth is run before the card knows whether the pixel is hidden.
                 depth.depth_write_enabled = Some(false);
@@ -614,16 +617,22 @@ fn light_skin(switches: Res<Switches>, mut came: MessageReader<AssetEvent<Painte
     }
 }
 
+/// Hair lies thirty strips deep, and each was lit: `hair_first` does the same for it, and only with it is hair drawn beforehand at all.
 /// Leaves drawn beforehand write no depth a second time, `leaves_first` in assets/switches.json; they do again with `depth off`
 /// in the console, for then nothing is drawn beforehand. Every leaf there is and every one that comes is told.
-fn leaves_first(switches: Res<Switches>, unspared: Res<Unspared>, mut came: MessageReader<AssetEvent<Painted>>, mut painted: ResMut<Assets<Painted>>, mut was: Local<Option<bool>>) {
-    let on = switches.on("leaves_first") && !unspared.0;
+fn leaves_first(switches: Res<Switches>, unspared: Res<Unspared>, mut came: MessageReader<AssetEvent<Painted>>, mut painted: ResMut<Assets<Painted>>, mut was: Local<Option<[bool; 2]>>) {
+    let on = [switches.on("leaves_first"), switches.on("hair_first")].map(|on| on && !unspared.0);
     let new: Vec<AssetId<Painted>> = came.read().filter_map(|e| if let AssetEvent::Added { id } = e { Some(*id) } else { None }).collect();
     let which = if *was == Some(on) { new } else { painted.ids().collect() };
     *was = Some(on);
     for id in which {
         // Looked at first, as in `light_skin`.
-        if painted.get(id).is_some_and(|p| p.extension.surface.kind.x == 2.0 && p.extension.first != on)
+        let wants = painted.get(id).and_then(|p| {
+            let its = &p.extension;
+            let on = if its.surface.is_hair() { on[1] } else if its.surface.kind.x == 2.0 { on[0] } else { return None };
+            (its.first != on).then_some(on)
+        });
+        if let Some(on) = wants
             && let Some(mut paint) = painted.get_mut(id)
         {
             paint.extension.first = on;
