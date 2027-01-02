@@ -14,6 +14,7 @@ use super::ship::Aboard;
 use crate::area::CurrentArea;
 use crate::messages::ToUi;
 use crate::player::{Player, PlayerCamera, PlayerIntent};
+use crate::player::outside::StepsOut;
 
 /// What it gives where it lands, in lux, straight ahead; and at one's feet. The moons give up to 2700, and beside them
 /// it has to show; the ship's lamp gives 1800 standing and 11000 in the air.
@@ -53,7 +54,7 @@ impl Plugin for WornLampPlugin {
         app.init_resource::<Worn>()
             .add_systems(Startup, make)
             .add_systems(Update, (switch, tell).in_set(crate::state::Playing))
-            .add_systems(PostUpdate, shine.before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, shine.before(StepsOut).before(TransformSystems::Propagate));
     }
 }
 
