@@ -333,12 +333,12 @@ fn place(p: Vec3, low: f32, high: f32) -> (f32, f32) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::gait::{Gait, Moment, tests::made};
     use super::*;
 
     /// Somebody made of round pillars: as wide as said, a third less deep.
-    fn pillar(rest: &Places, wide: f32) -> Bulk {
+    pub fn pillar(rest: &Places, wide: f32) -> Bulk {
         let (mut points, mut index, mut weight) = (vec![], vec![], vec![]);
         let mut round = |bone: usize, r: Vec2, low: f32, high: f32| {
             for y in 0..=20 {
