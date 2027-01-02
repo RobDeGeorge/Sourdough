@@ -141,6 +141,10 @@ impl Apart {
         PALM_IN * self.near
     }
 
+    pub fn near(&self) -> f32 {
+        self.near
+    }
+
     /// How far the left hand lets go of a gun that is drawn in, 0 to 1, for whoever looks down so steeply (`ahead`: how much of the way ahead
     /// is up): its arm would lie right across what one looks at, as beside the boat of note 188. Looking ahead both hands stay on it.
     pub fn lets_go(&self, ahead: f32) -> f32 {

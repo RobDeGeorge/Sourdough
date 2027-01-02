@@ -140,7 +140,8 @@ impl Plugin for HopPlugin {
                     .after(super::in_hand::Shows)
                     .in_set(crate::state::Playing)
                     .run_if(resource_exists::<Kit>.and_then(matters)),
-            );
+            )
+            .add_systems(Update, draws_shut.after(super::in_hand::Shows).in_set(crate::state::Playing).run_if(resource_exists::<Kit>));
     }
 }
 
@@ -184,10 +185,10 @@ fn set_up(
         paint.base.emissive = paint.base.emissive * GLOW;
         glows.push((its.clone(), paint.base.emissive));
     }
-    let (pouch, parts): (Vec<_>, Vec<_>) = pieces(gltf, &paints, &nodes, &shapes).into_iter().partition(|p| p.0 == "Hop_Pouch");
+    let (pouch, parts): (Vec<_>, Vec<_>) = pieces(gltf, &paints, &nodes, &shapes).into_iter().partition(|p| p.0.starts_with("Hop_Pouch"));
     let holds = commands.spawn(((InArea, Layer::People), Name::new("Hop_Pouch"), Switch::new("hop_glass"), Pouch(NAME), Transform::default(), Visibility::Hidden)).id();
-    for (_, shape, paint, at) in pouch {
-        commands.spawn((Name::new("Hop_Pouch_Part"), Mesh3d(shape), MeshMaterial3d(paint), at, ChildOf(holds)));
+    for (name, shape, paint, at) in pouch {
+        commands.spawn((Name::new("Hop_Pouch_Part"), Mouth { shut: name == "Hop_Pouch_Shut" }, Visibility::Inherited, Mesh3d(shape), MeshMaterial3d(paint), at, ChildOf(holds)));
     }
     // It has no place before the laboratory stands.
     let glass = commands
@@ -204,6 +205,25 @@ fn set_up(
         .id();
     dress(&mut commands, glass, &parts);
     commands.insert_resource(Kit { parts, round: meshes.add(Sphere::new(1.0)) });
+}
+
+/// The pouch is there twice: open, with the glass in it, and drawn shut as soon as the hand has taken that out, and until one
+/// that was thrown and comes back is there again. Whoever sits or rides has it in there, though it counts as in the hand.
+#[derive(Component)]
+struct Mouth {
+    shut: bool,
+}
+
+fn draws_shut(mode: Single<&MoveMode, With<Player>>, mut glass: Query<(&Carried, &mut Visibility), (With<Glass>, Without<Mouth>)>, flying: Query<(), With<Flies>>, mut mouths: Query<(&Mouth, &mut Visibility)>) {
+    let thrown = !flying.is_empty();
+    let out = thrown || glass.iter().any(|(g, _)| g.place == Place::Hand && g.draw.ready() && super::in_hand::free(**mode));
+    // It is in the air and not in the pouch as well.
+    for (_, mut seen) in glass.iter_mut().filter(|(g, _)| thrown && g.place == Place::Belt) {
+        seen.set_if_neq(Visibility::Hidden);
+    }
+    for (mouth, mut seen) in &mut mouths {
+        seen.set_if_neq(if mouth.shut == out { Visibility::Inherited } else { Visibility::Hidden });
+    }
 }
 
 fn dress(commands: &mut Commands, whole: Entity, parts: &[(String, Handle<Mesh>, Handle<Painted>, Transform)]) {
@@ -462,12 +482,12 @@ fn arrive(
     mut commands: Commands,
     (time, hop, switches): (Res<Time>, Res<Hop>, Res<Switches>),
     mut coming: Query<(Entity, &mut Arrives)>,
-    player: Single<(&mut Player, &mut Motion, &MoveMode, &mut Moves, &mut Swim)>,
+    player: Single<(Entity, &mut Player, &mut Motion, &MoveMode, &mut Moves, &mut Swim)>,
     camera: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
     (mut bursts, mut ui): (MessageWriter<Burst>, MessageWriter<ToUi>),
 ) {
-    let (mut player, mut motion, mode, mut moves, mut swim) = player.into_inner();
+    let (me, mut player, mut motion, mode, mut moves, mut swim) = player.into_inner();
     for (one, mut to) in &mut coming {
         to.left -= time.delta_secs();
         if to.left > 0.0 {
@@ -486,7 +506,7 @@ fn arrive(
         }
         there.vel = motion.vel * hop.keeps;
         if switches.on("hops_keep") {
-            there.vel = along(&space, &there);
+            there.vel = along(&space, me, &there);
             moves.hops(&there, motion.low);
         } else {
             moves.stop();
@@ -502,8 +522,9 @@ fn arrive(
 const AHEAD: f32 = 0.5;
 
 /// The speed one arrives with: along a wall close ahead, and nothing of it into the wall. In a corner both walls count.
-fn along(space: &SpatialQuery, there: &Motion) -> Vec3 {
-    let filter = SpatialQueryFilter::from_mask(!LOOSE);
+fn along(space: &SpatialQuery, me: Entity, there: &Motion) -> Vec3 {
+    // After a short hop one's own body still stands where one came from.
+    let filter = SpatialQueryFilter::from_mask(!LOOSE).with_excluded_entities([me]);
     let mut flat = there.vel.with_y(0.0);
     for _ in 0..2 {
         let Ok(way) = Dir3::new(flat) else { break };

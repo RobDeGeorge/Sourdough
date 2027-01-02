@@ -62,6 +62,14 @@ const SAGS: [[f32; 3]; 10] = [
 ];
 /// So far within the cloth the sheet ends: what the cloth sags between those two.
 const CLEAR: f32 = 0.015;
+/// So high the sheet in the tent begins: as the groundsheet lies that one sees in it. At 0 its foot lay in the land, which is a centimetre
+/// higher here and lower there, and the two flickered (note 189).
+const SILL: f32 = 0.024;
+/// So much narrower than the tent's cloth at the line the hall's opening is. As a plain triangle it was up to 13 cm wider, and aslant one
+/// looked past the tent's cloth into the open (note 190).
+const CUT: f32 = 0.035;
+/// So far over the line the hall's light still counts: as far as the cloth in the opening reaches, and the groundsheet. painted.wesl knows it.
+const PAST: f32 = 0.25;
 /// Whoever stands right on the line is not to go up and down.
 const SURE: f32 = 0.02;
 /// Further off the opening is a few dots, and the tent dark within.
@@ -74,6 +82,18 @@ const HALLS: usize = 21;
 /// Where the tent stands, and how far below it the hall is.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
 pub struct Doorway(pub Option<(Vec3, f32)>);
+
+/// Half as wide as the tent's cloth is on the line, so high up.
+fn sags(y: f32) -> f32 {
+    let top = [1.80, 0.0, 0.0];
+    let rows = || SAGS.iter().chain([&top]);
+    rows().zip(rows().skip(1)).find(|(_, b)| y <= b[0]).map_or(0.0, |(a, b)| a[1] + (b[1] - a[1]) * ((y - a[0]) / (b[0] - a[0])).max(0.0))
+}
+
+/// And the hall's opening there.
+fn opening(y: f32) -> f32 {
+    (sags(y) - CUT).max(0.0)
+}
 
 /// Within the cloth, seen from the middle of the tent, and that much wider.
 fn under_cloth(p: Vec3, spare: f32) -> bool {
@@ -450,19 +470,24 @@ fn beside(side: f32) -> [Vec3; 6] {
 /// it, and of its sides only who is between them.
 fn sheet_in() -> Mesh {
     let ring = |which: usize, z: f32| -> Vec<Vec3> {
-        let side = |s: f32| SAGS.iter().map(move |row| Vec3::new(s * (row[which] - CLEAR), row[0], z));
+        let foot = SAGS[0][which] + (SAGS[1][which] - SAGS[0][which]) * SILL / SAGS[1][0];
+        let side = |s: f32| SAGS.iter().enumerate().map(move |(k, row)| Vec3::new(s * (if k == 0 { foot } else { row[which] } - CLEAR), row[0].max(SILL), z));
         side(-1.0).chain([Vec3::new(0.0, 1.80, z)]).chain(side(1.0).rev()).collect()
     };
-    let (front, back) = (ring(1, 0.0), ring(2, -DEEP));
+    bag(&ring(1, 0.0), &ring(2, -DEEP), Vec3::Z)
+}
+
+/// A sheet with sides, open in front, whose back looks that way. Both rings go from the left foot over the top to the right one.
+fn bag(front: &[Vec3], back: &[Vec3], looks: Vec3) -> Mesh {
     let mut cloth = Cloth::default();
     // It is hollow at its sides, so it is made of bands from left to right and not of one piece.
     let many = back.len();
     for k in 0..many / 2 {
         let (a, b, c, d) = (back[k], back[many - 1 - k], back[many - 2 - k], back[k + 1]);
         if k + 1 == many / 2 {
-            cloth.piece(&[a, b, d], Vec3::Z);
+            cloth.piece(&[a, b, d], looks);
         } else {
-            cloth.piece(&[a, b, c, d], Vec3::Z);
+            cloth.piece(&[a, b, c, d], looks);
         }
     }
     for k in 0..many {
@@ -473,17 +498,29 @@ fn sheet_in() -> Mesh {
     cloth.mesh()
 }
 
-/// The sheet in the hall: the opening's triangle, set back by `DEEP`, and the sides that lead to it.
+/// Heights from the floor to the top of the opening, every 10 cm as the folds of the hall's end have them: so no crack shows.
+const ROWS: usize = 18;
+
+/// The sheet in the hall: the opening set back by `DEEP`, and its sides, a centimetre behind the cloth of `jamb`.
 fn sheet_out() -> Mesh {
+    let ring = |z: f32| -> Vec<Vec3> {
+        let side = |s: f32| (0..ROWS).map(move |k| Vec3::new(s * (opening(k as f32 * 0.1) + 0.01), k as f32 * 0.1, z));
+        side(-1.0).chain([Vec3::new(0.0, 1.82, z)]).chain(side(1.0).rev()).collect()
+    };
+    bag(&ring(0.004), &ring(DEEP), Vec3::NEG_Z)
+}
+
+/// From the rim of the hall's opening its cloth goes on to the sheet: so no edge of that is ever free, and one sees lit canvas there, and
+/// not the tent's own from a side that no light reaches.
+fn jamb() -> Cloth {
     let mut cloth = Cloth::default();
-    let [a, b, c] = [Vec3::new(-WIDE, 0.0, 0.0), Vec3::new(WIDE, 0.0, 0.0), Vec3::new(0.0, HIGH, 0.0)];
-    let back = Vec3::Z * DEEP;
-    cloth.piece(&[a + back, b + back, c + back], Vec3::NEG_Z);
-    let middle = Vec3::new(0.0, HIGH / 3.0, DEEP * 0.5);
-    for (p, q) in [(a, b), (b, c), (c, a)] {
-        cloth.piece(&[p, q, q + back, p + back], middle - (p + q + back) * 0.5);
+    for side in [-1.0f32, 1.0] {
+        cloth.folds([4, ROWS], Vec3::new(-side, -0.5, 0.0), |p| Vec2::new(p.z - DOOR + HALF, p.y), |u, v| {
+            let y = v * ROWS as f32 * 0.1;
+            (Vec3::new(side * opening(y), y, DOOR + u * DEEP), 0.75 - 0.35 * u)
+        });
     }
-    cloth.mesh()
+    cloth
 }
 
 /// How far down the hall must lie so that the land covers it, and above the highest tide (half a metre). None until the land there is known, or where the sea is too near.
@@ -524,11 +561,11 @@ fn cloth() -> Cloth {
             (Vec3::new(side * HALF * v, RIDGE - (RIDGE - EAVES) * v - down, DOOR - along), (0.66 + 0.34 * smooth(0.0, 0.14, v)) * (0.72 + 0.28 * smooth(1.0, 0.9, v)) * (0.70 + 0.30 * smooth(0.0, 0.10, between)))
         });
     }
-    // Both ends. Before the opening the cloth leaves its triangle free, and hangs still at its rim.
-    for (z, into, wide, side) in [(DOOR, -1.0, WIDE, -1.0f32), (DOOR, -1.0, WIDE, 1.0), (far, 1.0, 0.0, -1.0), (far, 1.0, 0.0, 1.0)] {
+    // Both ends. Before the opening the cloth leaves that free, and hangs still at its rim.
+    for (z, into, in_front, side) in [(DOOR, -1.0, true, -1.0f32), (DOOR, -1.0, true, 1.0), (far, 1.0, false, -1.0), (far, 1.0, false, 1.0)] {
         walls.folds([48, 34], Vec3::Z * into, |p| Vec2::new(p.x, p.y), |u, v| {
             let y = v * RIDGE;
-            let inner = (wide * (1.0 - y / HIGH)).max(0.0);
+            let inner = if in_front { opening(y) } else { 0.0 };
             let outer = HALF * ((RIDGE - y) / (RIDGE - EAVES)).min(1.0);
             let x = inner + (outer - inner) * u;
             // In the middle of the far end the two halves meet, so there they must agree: only a rim holds still.
@@ -645,7 +682,7 @@ pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: 
     let floor = tent - Vec3::Y * down - Vec3::new(land.x, 0.0, land.y);
     bounce.1 = [
         Vec3::new(floor.x - HALF - 0.1, floor.y - 0.3, floor.z + DOOR - BACK - 0.1).extend(1.0),
-        Vec3::new(floor.x + HALF + 0.1, floor.y + RIDGE + 0.1, floor.z + DOOR + 0.1).extend(0.0),
+        Vec3::new(floor.x + HALF + 0.1, floor.y + RIDGE + 0.1, floor.z + DOOR + PAST).extend(0.0),
     ];
     let far = DOOR - BACK;
     commands.entity(inside).insert(Hall);
@@ -654,7 +691,8 @@ pub(super) fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, images: 
         painted.add(dressed(name, base, area))
     };
     let paints = [paint("Hall_Canvas", Some(woven(512, canvas))), paint("Hall_Floor", Some(woven(512, boards))), paint("Hall_Rug", Some(woven(512, rug))), paint("Hall_Poles", None)];
-    for (mesh, paint) in [cloth(), floor_of(), rugs(), poles()].into_iter().zip(paints) {
+    let rim = (jamb(), paints[0].clone());
+    for (mesh, paint) in [cloth(), floor_of(), rugs(), poles()].into_iter().zip(paints).chain([rim]) {
         commands.spawn((Mesh3d(meshes.add(mesh.mesh())), MeshMaterial3d(paint), Transform::default(), super::lights::FIRELIT.with(0), NotShadowCaster, ChildOf(inside)));
     }
     for (shape, paint) in things {
@@ -1232,8 +1270,36 @@ mod tests {
             assert!(pole > 0.05 || along < 0.4 || along > BACK - 0.4 || HALF - p[0].abs() < 0.05, "over its pole: {p:?}");
         }
         for p in cloth().at.iter().filter(|p| p[2] > DOOR - 0.3) {
-            assert!(!under_cloth(Vec3::from(*p), -0.01), "in the opening: {p:?}");
+            assert!(p[1] > 1.8 || p[0].abs() > opening(p[1]) - 1e-3, "in the opening: {p:?}");
         }
+    }
+
+    /// Notes 189 and 190: the land flickered through the foot of the sheet, and beside the opening one saw a strip of the open.
+    #[test]
+    fn the_opening_is_clean_from_either_side() {
+        let points = |mesh: &Mesh| -> Vec<Vec3> { mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap().iter().map(|p| Vec3::from(*p)).collect() };
+        // The land there is up to 8 mm higher than where the tent stands.
+        assert!(points(&sheet_in()).iter().all(|p| p.y > 0.02));
+        for k in 0..=180 {
+            let y = k as f32 * 0.01;
+            let plain = WIDE * (1.0 - y / HIGH);
+            assert!(opening(y) <= (sags(y) - 0.03).max(0.0) && opening(y) < plain, "{y}");
+        }
+        assert!(opening(0.42) > 0.7 && opening(1.0) > 0.35, "one has to get through");
+        // From every place in the hall the rim's cloth is met before the sheet's own sides, and it reaches to the sheet's back.
+        let (rim, sheet) = (jamb(), points(&sheet_out()));
+        for p in &rim.at {
+            let row = (p[1] / 0.1).round() as usize;
+            if row < ROWS {
+                let side = sheet.iter().filter(|s| (s.y - p[1]).abs() < 1e-3 && s.x * p[0] > 0.0).map(|s| s.x.abs()).fold(f32::MAX, f32::min);
+                assert!(p[0].abs() < side - 0.005, "{p:?} {side}");
+            }
+        }
+        let far = rim.at.iter().map(|p| p[2]).fold(f32::MIN, f32::max);
+        assert!((far - DOOR - DEEP).abs() < 1e-4);
+        // And the light of the hall reaches so far.
+        let wesl = include_str!("../../assets/shaders/painted.wesl");
+        assert!(DEEP < PAST && wesl.contains(&format!("air.tent[1].z - {PAST:?})")));
     }
 
     #[test]
