@@ -35,6 +35,7 @@ use super::portal::Portal;
 use super::see_through::{cut_by, whole_dots};
 use super::stones::Stone;
 use crate::area::{CurrentArea, InArea};
+use crate::player::outside::EyeStands;
 use crate::player::{CameraSystems, PlayerCamera};
 use crate::state::AppState;
 use crate::switches::Switches;
@@ -189,7 +190,7 @@ impl Plugin for BigTentPlugin {
             // As soon as the eye has gone through, and before it is asked whether the thing is still within reach: else it is let go.
             .add_systems(Update, comes_along.after(CameraSystems).before(super::loose::reach_out).in_set(crate::state::Playing))
             .add_systems(PostUpdate, (
-                look.after(CameraSystems).before(TransformSystems::Propagate).before(CameraUpdateSystems),
+                look.in_set(EyeStands).before(CameraUpdateSystems),
                 whole_lens.after(CameraUpdateSystems).before(VisibilitySystems::UpdateFrusta).before(SimulationLightSystems::UpdateDirectionalLightCascades),
                 only_what_is_seen.after(VisibilitySystems::UpdateFrusta).before(VisibilitySystems::CheckVisibility),
                 twins.after(look).after(TransformSystems::Propagate).before(VisibilitySystems::CheckVisibility).run_if(in_state(AppState::Playing)),
