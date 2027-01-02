@@ -398,6 +398,8 @@ pub struct Lives {
     base: f32,
     /// How high the soles were in the picture before, and how fast they go up or down, over a while.
     climbs: (f32, f32),
+    /// How fast one goes over the ground; in a slide, over a while.
+    glides: Vec3,
     /// In the air a picture ago.
     flew: bool,
     /// In the air: which jump, from where, and for how long.
@@ -449,7 +451,7 @@ pub struct Lives {
 
 impl Lives {
     pub fn new(rest: &Places) -> Self {
-        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, climbs: (0.0, 0.0), flew: false, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
+        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, climbs: (0.0, 0.0), flew: false, glides: Vec3::ZERO, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
     }
 
     pub fn fits(&self, rest: &Places) -> bool {
@@ -534,6 +536,16 @@ impl Lives {
     /// `ground`: how high it is there and which way it faces; where there is none, as high as the soles and facing nowhere.
     pub fn step(&mut self, m: &Moment, rest: &Places, neck: Option<Vec3>, ground: &dyn Fn(Vec3) -> (f32, Vec3)) -> Pose {
         let dt = m.dt.clamp(0.0, 0.05);
+        // Every hump jolts one's speed a little, and in a slide all of the swaying, leaning and sitting up hangs on that: it shook the knees over
+        // rough ground (note 184; measured: with an even speed they are still). A body is heavier than that: it goes by the speed of a while.
+        let mut steady = *m;
+        self.glides = if m.sliding && !self.fresh && self.at.distance(m.feet) < 2.5 {
+            self.glides + (m.vel.with_y(0.0) - self.glides) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.12).exp())
+        } else {
+            m.vel.with_y(0.0)
+        };
+        steady.vel = self.glides.with_y(m.vel.y);
+        let m = &steady;
         let flat = m.vel.with_y(0.0);
         let speed = flat.length();
         self.plays = false;
