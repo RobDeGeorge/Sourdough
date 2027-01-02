@@ -278,6 +278,8 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             }
         }
     }
+    // How far clothes lie over each other was measured as they were cut: a hem that follows the body comes nearer to what is under it.
+    let close = 0.008 * who.body.get("trim").map_or(0.0, |v| (v * 2.0).clamp(0.0, 1.0));
     let as_made = |name: &str| ties.iter().find(|(p, _)| p.called == name).and_then(|(_, part)| part.as_ref().map(|p| (p.0.points.clone(), p.0.normals.clone())));
     let (flat, round_a_ball) = (as_made("Hand_Bare_R"), as_made("Hand_Ball_R"));
     let shaped = work_out(kit, who.clone(), ties, face.layers.map(Arc::new), None)?;
@@ -307,8 +309,8 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             if let Some(deeper) = deeper.get(piece.called) {
                 let normals: Vec<[f32; 3]> = mesh.attribute(Mesh::ATTRIBUTE_NORMAL)?.as_float3()?.to_vec();
                 let Some(VertexAttributeValues::Float32x3(points)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) else { return None };
-                for ((p, n), [by, _]) in points.iter_mut().zip(normals).zip(deeper) {
-                    *p = (Vec3::from(*p) - Vec3::from(n) * *by).to_array();
+                for ((p, n), [by, _, covered]) in points.iter_mut().zip(normals).zip(deeper) {
+                    *p = (Vec3::from(*p) - Vec3::from(n) * (*by + covered * close)).to_array();
                 }
             }
             let places: Vec<Vec3> = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.iter().map(|p| Vec3::from(*p) * size).collect();
@@ -371,7 +373,7 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
             let mut points = p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.to_vec();
             if let Some(deeper) = deeper.get(called) {
                 let normals = p.mesh.attribute(Mesh::ATTRIBUTE_NORMAL)?.as_float3()?;
-                points.iter_mut().zip(normals).zip(deeper).for_each(|((p, n), [by, heeded])| *p = (Vec3::from(*p) + Vec3::from(*n) * (by - heeded) * size).to_array());
+                points.iter_mut().zip(normals).zip(deeper).for_each(|((p, n), [by, heeded, _])| *p = (Vec3::from(*p) + Vec3::from(*n) * (by - heeded) * size).to_array());
             }
             let on_chest = |((p, i), w): ((&[f32; 3], &[u16; 4]), &[f32; 4])| {
                 let most = i[(0..4).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap()] as usize;
@@ -389,7 +391,8 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
         Some(foot.as_ref().map_or((points, &index[..], &weight[..]), |f| (&f.0[..], &f.1[..], &f.2[..])))
     });
     let open = |arm: usize| pieces.iter().find(|p| p.hand.is_some_and(|h| h.0 == arm && h.1 & body::OPEN != 0)).and_then(|p| p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()).unwrap_or(&[]);
-    let bulk = Bulk::of(worn, [open(0), open(1)], &joints);
+    let mut bulk = Bulk::of(worn, [open(0), open(1)], &joints);
+    bulk.room = close * 1.75;
     let palm = round_a_ball.zip(flat).and_then(|((made, normals), (flat, _))| {
         let open = pieces.iter().zip(&called).find(|(_, c)| **c == "Hand_Bare_R")?.0.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?.to_vec();
         let (mut skin, normals, palm) = closed(&flat, &open, &made, &normals, joints[HANDS[1]])?;
