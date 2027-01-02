@@ -18,7 +18,8 @@ use super::grove::Growing;
 use super::felling;
 use super::timber::{self, Timber};
 use super::day::Now;
-use super::flight::{CRUISE, Craft, EDGE, FASTEST, Feels, Felt, Footing, Helm, Rest};
+use super::ships::Ships;
+use super::flight::{Craft, EDGE, FASTEST, Felt, Footing, Helm, Rest};
 use super::lights::SHADOW_ONLY;
 use super::loose::Hands;
 use super::painted::{Kind, Painted, PaintedLight};
@@ -882,7 +883,7 @@ const TELLS: f32 = 1.5;
 
 fn fly(
     time: Res<Time>,
-    (mut aboard, switches, feel): (ResMut<Aboard>, Res<Switches>, Option<Res<Feel>>),
+    (mut aboard, switches, feel, moved): (ResMut<Aboard>, Res<Switches>, Option<Res<Feel>>, Option<Res<Ships>>),
     intent: Res<PlayerIntent>,
     space: SpatialQuery,
     sea: Sea,
@@ -911,8 +912,9 @@ fn fly(
         let cold = !mine && ship.craft.footing == Footing::Ground && ship.craft.power < 0.01 && ship.craft.sag.abs() < 0.001;
         let water = sea.surface(ship.craft.pos);
         // Round the island there is sea bed for twice as far.
-        if mine && let Some(feel) = &feel {
-            ship.craft.feels = Feels::of(feel);
+        if mine {
+            let (flies, _) = Ships::if_on(moved.as_deref(), &switches);
+            ship.craft.feels = feel.as_ref().map_or(flies, |feel| flies.seen(feel));
         }
         ship.craft.edge = if area.def.tiles && switches.on("ship_dives") { FAR_OUT } else { EDGE };
         // Parked and cold, she needs looking after only when the sea comes in.
@@ -1313,7 +1315,7 @@ pub(super) fn outlook(
     let rough = ship.shaken + if out { 0.0 } else { 0.004 * c.power + 0.010 * fast * fast };
     // The burner: while it still gains one is pressed back, and at full speed one sees wider.
     let push = if c.boost && switches.on("ship_dash") { c.burn * (1.0 - c.vel.length() / c.feels.hurry).max(0.0) * smooth((c.vel.length() - 4.0) / 10.0) } else { 0.0 };
-    let dash = if switches.on("ship_dash") { c.burn * smooth((c.vel.length() - CRUISE) / (c.feels.hurry - CRUISE)) } else { 0.0 };
+    let dash = if switches.on("ship_dash") { c.burn * smooth((c.vel.length() - c.feels.cruise) / (c.feels.hurry - c.feels.cruise)) } else { 0.0 };
     let rough = rough + 0.35 * push + 0.12 * dash;
     let wide = c.feels.wider * dash;
     view.wide += (wide - view.wide) * (1.0 - (-5.0 * dt).exp());
