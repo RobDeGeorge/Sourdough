@@ -722,6 +722,10 @@ fn furthest<T>(mut all: Vec<(f32, T)>, many: usize) -> Vec<T> {
     all.into_iter().take(many).map(|a| a.1).collect()
 }
 
+/// What is solid of a stump, or of a tree that lies.
+#[derive(Component)]
+pub struct Broken;
+
 /// Solid only when nobody would be inside it: neither whoever walks nor the ship.
 fn harden(mut commands: Commands, player: Query<&Motion>, ships: Query<&Ship>, soft: Query<(Entity, &Hardens, &Transform)>) {
     for (entity, Hardens(a, b, thick), at) in &soft {
@@ -732,7 +736,7 @@ fn harden(mut commands: Commands, player: Query<&Motion>, ships: Query<&Ship>, s
         let back = at.to_matrix().inverse();
         let (a, b) = (back.transform_point3(*a), back.transform_point3(*b));
         let shape = Collider::capsule_endpoints(thick / at.scale.x, a, b);
-        commands.entity(entity).remove::<Hardens>().with_child((RigidBody::Static, shape, Transform::default()));
+        commands.entity(entity).remove::<Hardens>().with_child((Broken, RigidBody::Static, shape, Transform::default()));
     }
 }
 
