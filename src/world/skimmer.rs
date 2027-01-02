@@ -33,8 +33,6 @@ const STEERS: f32 = 0.35;
 /// From her middle one can get on, metres. And so far to her left one gets off.
 const REACH: f32 = 1.9;
 const OFF: f32 = 1.9;
-/// A swimmer's feet hang so far below where somebody would stand: she hovers over the water, and nobody in it ever came near enough.
-const AFLOAT: f32 = 1.6;
 /// How deep the feet of a swimmer hang: let go higher, one drops and goes under.
 const FLOATS: f32 = 1.50;
 /// Where the handlebar turns about its post.
@@ -368,7 +366,6 @@ fn board(
 ) {
     let (me, mut motion, mut mode) = player.into_inner();
     let mut now = None;
-    let swims = sea.surface(motion.feet()).is_some_and(|w| w - motion.feet().y > 1.0) && motion.ground.is_none();
     for (mut her, at) in &mut hers {
         if her.ridden {
             // Flown off by oneself, or fetched away.
@@ -383,7 +380,7 @@ fn board(
             her.leaving |= intent.interact && her.on >= 1.0;
             // Gas again, and one stays.
             her.leaving &= intent.travel.z <= 0.0 || her.down;
-        } else if *mode == MoveMode::Walk && switches.on("skimmer") && (her.comes.is_some() || from_hull(at, motion.feet() + Vec3::Y * if swims { AFLOAT } else { 0.0 }) < REACH) {
+        } else if *mode == MoveMode::Walk && switches.on("skimmer") && (her.comes.is_some() || from_hull(at, motion.feet()) < REACH) {
             now = Some("skim_near");
             let asks = intent.interact && !claimed.0;
             let slowly = switches.on("skimmer_mounts");
@@ -391,6 +388,7 @@ fn board(
             let far = to.with_y(0.0).distance(motion.feet().with_y(0.0));
             // Who swims goes there swimming; who would have to step off a dock gets on from where they are.
             let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities([me]);
+            let swims = sea.surface(motion.feet()).is_some_and(|w| w - motion.feet().y > 1.0) && motion.ground.is_none();
             let walks = || swims || motion.ground.is_some() && space.cast_ray(to.with_y(motion.feet().y + 0.6), Dir3::NEG_Y, 1.2, true, &solid).is_some();
             if asks && slowly && far > NEAR && her.comes.is_none() && walks() {
                 her.comes = Some(0.0);
