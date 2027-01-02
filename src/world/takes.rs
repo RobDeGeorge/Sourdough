@@ -963,7 +963,9 @@ impl Lives {
                     let k = (out + on) * 0.5;
                     if !bears(there + home * k) { out = k } else { on = k }
                 }
-                foot.inwards = home * on;
+                // And a little more: right on the edge it is now on it and now beside it, and never comes down.
+                let more = if footing { 0.01 / home.length().max(0.01) } else { 0.0 };
+                foot.inwards = home * (on + more).min(1.0);
             }
             // And no toe and no heel in a wall.
             let clear = |p: Vec3| {
