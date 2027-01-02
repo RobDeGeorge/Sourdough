@@ -596,6 +596,7 @@ mod tests {
                 .init_resource::<Drawn>()
                 .init_resource::<Finer>()
                 .init_resource::<Rests>()
+                .init_resource::<super::super::look::SheetScale>()
                 .init_resource::<super::super::look::Theme>()
                 .insert_resource(super::super::Panel::None)
                 .add_systems(Startup, |mut commands: Commands| {
