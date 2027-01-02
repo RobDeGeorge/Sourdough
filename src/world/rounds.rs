@@ -82,6 +82,9 @@ struct Spot {
     /// And there, press E once: into the boat, or onto a seat.
     #[serde(default)]
     press: bool,
+    /// In the film, hold the right button from one second to another, and but for the first and last 0.6 move the mouse so many pixels a second.
+    #[serde(default)]
+    chooses: Option<[f32; 3]>,
     /// Go on ahead all the while: walk, swim, row.
     #[serde(default)]
     ahead: bool,
@@ -417,6 +420,8 @@ fn keys(rounds: Res<Rounds>, mut intent: ResMut<PlayerIntent>, mut pressed: Loca
     intent.use_hand |= using && !std::mem::replace(&mut *down, using);
     *down = using;
     intent.using |= using;
+    intent.second |= spot.chooses.is_some_and(|[from, to, _]| (from..to).contains(&filmed));
+    intent.hand.x += spot.chooses.filter(|[from, to, _]| (*from + 0.6..*to - 0.6).contains(&filmed)).map_or(0.0, |c| c[2] / spot.a_second.unwrap_or(12.0));
     intent.second |= turns || spot.seconds.iter().any(|at| (*at..*at + 0.1).contains(&filmed));
     if !spot.goes.is_empty() {
         let second = rounds.filmed as f32 / spot.a_second.unwrap_or(12.0);
