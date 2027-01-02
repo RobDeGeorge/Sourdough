@@ -4,13 +4,13 @@
   {
    "name": "wait until all can be drawn",
    "from": [
-    -23.84,
-    9.379999999999999,
-    14.67
+    -21.7,
+    9.05,
+    4.4
    ],
    "to": [
-    -23.69231785978675,
-    14.69626757434623
+    -21.7,
+    4.4
    ],
    "expect": "reach",
    "fly": [
@@ -18,30 +18,35 @@
      "seconds": 9.0,
      "ready": true
     }
+   ],
+   "look": [
+    -15.83,
+    9.65,
+    -3.7
    ]
   },
   {
-   "name": "standing on steep rock, looking across",
+   "name": "standing on steep rock, looking down",
    "from": [
-    -23.84,
-    9.18,
-    14.67
+    -21.7,
+    8.45,
+    4.4
    ],
    "to": [
-    -23.72,
-    14.69
+    -21.64,
+    4.32
    ],
    "look": [
-    -25.59,
-    9.18,
-    24.52
+    -15.83,
+    9.65,
+    -3.7
    ],
    "expect": "reach",
-   "linger": 4.5,
+   "linger": 5,
    "outside": [
-    3.2,
-    180,
-    12,
+    3.4,
+    90,
+    10,
     0.0625
    ]
   }
