@@ -1,0 +1,273 @@
+//! The air step (the owner's word of 1 January, #482): what the second jump pushes off. For a moment a pane of light stands under
+//! the lower foot, takes the kick and breaks; it stays where it was made. A band on the left wrist makes it, and the light on it
+//! burns while there is a step to be had. When one may jump again is `player/moves.rs` and nothing here has a say in it.
+//!
+//! Whoever wants a pane elsewhere, upright at a wall for one, writes a `Plate`.
+
+use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
+use bevy::shader::ShaderRef;
+
+use super::body::{Ends, Stands};
+use super::in_hand::paint;
+use super::painted::{Kind, Painted};
+use crate::area::{CurrentArea, InArea};
+use crate::messages::ToUi;
+use crate::player::motion::Motion;
+use crate::player::moves::Moves;
+use crate::player::{MoveMode, Player};
+use crate::state::AppState;
+use crate::switches::Switches;
+use crate::world::layers::Layer;
+
+/// The one colour of it all: pane, shine and the light on the band.
+const COLOUR: LinearRgba = LinearRgba::rgb(0.42, 0.76, 1.0);
+/// The sheet it is drawn on goes so far out from the middle, in metres: the pane is 0.225 and has a faint edge of light round it.
+const SHEET: f32 = 0.33;
+/// Until the last piece is gone, in seconds: `GONE` in air_step.wesl.
+const LASTS: f32 = 0.35;
+/// What it throws on legs and ground at its brightest, in lumens, and how far.
+const SHINE: f32 = 900.0;
+const REACH: f32 = 3.0;
+/// The pane leans towards where one goes, at a run by so much.
+const LEANS: f32 = 0.30;
+/// Two, for whoever jumps, lands and jumps again at once, or has one at a wall besides.
+const AT_ONCE: usize = 2;
+/// The band: how far up from the wrist, how wide round the arm and how broad, in metres.
+const UP_THE_ARM: f32 = 0.035;
+const ROUND: f32 = 0.037;
+const BROAD: f32 = 0.016;
+
+/// A pane here, with its face that way, for this foot.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Plate {
+    /// Where the sole is.
+    pub at: Vec3,
+    /// Out of the pane, towards whoever pushes off it.
+    pub faces: Dir3,
+    /// Left 0, right 1.
+    pub foot: usize,
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+struct PlateMaterial {
+    #[uniform(0)]
+    colour: Vec4,
+    #[uniform(0)]
+    kick: Vec4,
+}
+
+impl Material for PlateMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/air_step.wesl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Premultiplied
+    }
+
+    fn specialize(_: &MaterialPipeline, descriptor: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, _: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+/// One of the panes: how old it is while it is there. Hidden between two jumps; never made anew, so its program is there.
+#[derive(Component)]
+struct Pane(Option<f32>);
+
+#[derive(Component)]
+struct Shines;
+
+#[derive(Component)]
+struct Band;
+
+/// The light on the band.
+#[derive(Component)]
+struct Ready(Handle<StandardMaterial>);
+
+pub struct AirStepPlugin;
+
+impl Plugin for AirStepPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(crate::ready::PaintPlugin::<PlateMaterial>::default())
+            .add_message::<Plate>()
+            .add_systems(OnEnter(AppState::Building), set_up)
+            .add_systems(Update, (push_off, comes, goes, wear).chain().after(Stands).in_set(crate::state::Playing));
+    }
+}
+
+fn set_up(
+    mut commands: Commands,
+    area: Res<CurrentArea>,
+    (mut meshes, mut plates, mut painted, mut looks): (ResMut<Assets<Mesh>>, ResMut<Assets<PlateMaterial>>, ResMut<Assets<Painted>>, ResMut<Assets<StandardMaterial>>),
+) {
+    let sheet = meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(SHEET)));
+    for _ in 0..AT_ONCE {
+        let look = plates.add(PlateMaterial { colour: COLOUR.to_vec4().with_w(LASTS), kick: Vec4::ZERO });
+        commands
+            .spawn(((InArea, Layer::People), Name::new("Air_Step"), Pane(None), Mesh3d(sheet.clone()), MeshMaterial3d(look), Transform::default(), Visibility::Hidden, NotShadowCaster))
+            // A little under it, so that it reaches the ground as well as the shins.
+            .with_child((Shines, PointLight { color: COLOUR.into(), intensity: 0.0, range: REACH, radius: 0.1, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.0, -0.12, 0.0)));
+    }
+    let metal = painted.add(paint(&area, Kind::Plain, [0.16, 0.17, 0.19], 0.35, 1.0));
+    let light = looks.add(StandardMaterial { base_color: Color::BLACK, fog_enabled: false, ..default() });
+    commands
+        .spawn(((InArea, Layer::People), Name::new("Air_Step_Band"), Band, Transform::default(), Visibility::Hidden))
+        .with_children(|band| {
+            // Along z, as it is drawn out of its ring.
+            band.spawn((Mesh3d(meshes.add(Extrusion::new(Annulus::new(ROUND - 0.003, ROUND), BROAD))), MeshMaterial3d(metal)));
+            band.spawn((Ready(light.clone()), Mesh3d(meshes.add(Sphere::new(0.0045))), MeshMaterial3d(light), Transform::from_xyz(-ROUND, 0.0, 0.0), NotShadowCaster));
+        });
+}
+
+/// Which way the pane faces for somebody who leaves it at this speed.
+fn leaning(speed: Vec3) -> Dir3 {
+    let along = (speed.with_y(0.0) / 6.0).clamp_length_max(1.0);
+    Dir3::new(Vec3::Y + along * LEANS).unwrap_or(Dir3::Y)
+}
+
+/// The lower of two soles, and whose it is.
+fn lower(soles: [Vec3; 2]) -> (Vec3, usize) {
+    let foot = usize::from(soles[1].y < soles[0].y);
+    (soles[foot], foot)
+}
+
+/// Whether there has been a second jump since the last look: its clock began, or began again.
+fn jumped(was: Option<f32>, now: Option<f32>) -> bool {
+    now.is_some_and(|now| was.is_none_or(|was| now < was))
+}
+
+fn push_off(player: Single<(&Motion, &Moves, &MoveMode), With<Player>>, switches: Res<Switches>, ends: Res<Ends>, mut was: Local<Option<f32>>, mut plates: MessageWriter<Plate>) {
+    let (motion, moves, mode) = *player;
+    let now = moves.second();
+    let jumps = jumped(std::mem::replace(&mut *was, now), now);
+    if !jumps || *mode != MoveMode::Walk || !switches.on("air_step") {
+        return;
+    }
+    let (at, foot) = ends.0.map_or((motion.feet(), 0), |ends| lower(ends.soles));
+    plates.write(Plate { at, faces: leaning(motion.vel), foot });
+}
+
+fn comes(
+    mut asked: MessageReader<Plate>,
+    camera: Single<&Transform, (With<crate::player::PlayerCamera>, Without<Pane>)>,
+    mut panes: Query<(&mut Pane, &mut Transform, &mut Visibility, &MeshMaterial3d<PlateMaterial>)>,
+    mut looks: ResMut<Assets<PlateMaterial>>,
+    mut ui: MessageWriter<ToUi>,
+    mut count: Local<u32>,
+) {
+    for plate in asked.read() {
+        // One that is free, or the oldest.
+        let Some((mut pane, mut at, mut shown, look)) = panes.iter_mut().max_by(|a, b| a.0.0.unwrap_or(f32::MAX).total_cmp(&b.0.0.unwrap_or(f32::MAX))) else { return };
+        *count = (*count + 1) % 64;
+        pane.0 = Some(0.0);
+        // No two stand alike, and the foot is not quite in the middle: a left one pushes left of it.
+        let turn = Quat::from_rotation_arc(Vec3::Y, *plate.faces) * Quat::from_rotation_y(*count as f32 * 2.4);
+        let kick = camera.right().with_y(0.0).normalize_or_zero() * if plate.foot == 0 { -0.03 } else { 0.03 };
+        let on_it = turn.inverse() * kick;
+        *at = Transform { translation: plate.at - kick, rotation: turn, scale: Vec3::ONE };
+        shown.set_if_neq(Visibility::Inherited);
+        if let Some(mut look) = looks.get_mut(&look.0) {
+            look.kick = Vec4::new(on_it.x, on_it.z, SHEET, *count as f32);
+        }
+        ui.write(ToUi::Sound { what: "air_step", gain: 0.6, way: [0.0, -1.4, 0.0] });
+    }
+}
+
+/// How much of its shine there is at that age: up at once, and gone before the pane is.
+fn shines(age: f32) -> f32 {
+    let left = 1.0 - (age / (LASTS * 0.8)).min(1.0);
+    (age / 0.03).min(1.0) * left * left
+}
+
+fn goes(
+    time: Res<Time>,
+    mut panes: Query<(&mut Pane, &mut Visibility, &MeshMaterial3d<PlateMaterial>, &Children)>,
+    mut looks: ResMut<Assets<PlateMaterial>>,
+    mut lights: Query<&mut PointLight, With<Shines>>,
+) {
+    for (mut pane, mut shown, look, children) in &mut panes {
+        let Some(age) = pane.0 else { continue };
+        let age = age + time.delta_secs();
+        pane.0 = (age < LASTS).then_some(age);
+        if pane.0.is_none() {
+            shown.set_if_neq(Visibility::Hidden);
+        }
+        if let Some(mut look) = looks.get_mut(&look.0) {
+            look.colour.w = age;
+        }
+        for child in children {
+            if let Ok(mut light) = lights.get_mut(*child) {
+                light.intensity = SHINE * shines(age);
+            }
+        }
+    }
+}
+
+fn wear(
+    (ends, switches): (Res<Ends>, Res<Switches>),
+    moves: Single<&Moves, With<Player>>,
+    band: Single<(&mut Transform, &mut Visibility), With<Band>>,
+    ready: Single<&Ready>,
+    mut looks: ResMut<Assets<StandardMaterial>>,
+    mut burns: Local<Option<bool>>,
+) {
+    let (mut at, mut shown) = band.into_inner();
+    let wrist = ends.0.and_then(|ends| ends.wrist).filter(|_| switches.on("air_step"));
+    shown.set_if_neq(if wrist.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    let Some((elbow, wrist, turn)) = wrist else { return };
+    let up = (elbow - wrist).normalize_or(Vec3::Y);
+    // Its z runs up the arm, and its light is on the back of the hand: out to the left where the arm hangs.
+    let out = (turn * Vec3::NEG_X).reject_from_normalized(up).normalize_or(up.any_orthonormal_vector());
+    *at = Transform::from_translation(wrist + up * UP_THE_ARM).with_rotation(Quat::from_mat3(&Mat3::from_cols(-out, up.cross(-out), up)));
+    let is = moves.second().is_none();
+    if *burns != Some(is) && let Some(mut look) = looks.get_mut(&ready.0) {
+        *burns = Some(is);
+        // In the picture's own units: the same by day and by night.
+        look.emissive = COLOUR * if is { 2.0 } else { 0.02 };
+        look.emissive_exposure_weight = 0.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_jump_in_the_air_makes_one_pane() {
+        let path = [None, Some(0.0), Some(0.016), Some(0.2), None, Some(0.01), Some(0.0), Some(0.016)];
+        let made = path.windows(2).filter(|w| jumped(w[0], w[1])).count();
+        assert_eq!(made, 3);
+    }
+
+    #[test]
+    fn it_lies_level_for_whoever_goes_straight_up_and_leans_the_way_one_runs() {
+        assert_eq!(*leaning(Vec3::Y * 5.0), Vec3::Y);
+        let at_a_run = leaning(Vec3::new(9.0, 5.0, 0.0));
+        assert!(at_a_run.x > 0.2 && at_a_run.y > 0.9);
+    }
+
+    #[test]
+    fn it_stands_under_the_lower_foot() {
+        assert_eq!(lower([Vec3::Y, Vec3::Y * 0.8]).1, 1);
+        assert_eq!(lower([Vec3::Y * 0.7, Vec3::Y * 0.8]).1, 0);
+    }
+
+    #[test]
+    fn one_flash_and_then_nothing() {
+        assert!(shines(0.0) == 0.0 && shines(0.03) > 0.7 && shines(LASTS) == 0.0);
+        let after: Vec<f32> = (3..36).map(|i| shines(i as f32 * 0.01)).collect();
+        assert!(after.windows(2).all(|w| w[1] <= w[0]));
+    }
+
+    /// The shader has numbers of its own.
+    #[test]
+    fn the_shader_lasts_as_long() {
+        let text = include_str!("../../assets/shaders/air_step.wesl");
+        assert!(text.contains(&format!("const GONE: f32 = {LASTS:?};")));
+    }
+}
