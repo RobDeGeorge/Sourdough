@@ -330,7 +330,8 @@ impl Solids<'_, '_, '_> {
     fn bough_below(&self, from: Vec3, reach: f32) -> Option<(f32, Vec3)> {
         let only = self.filter.clone().with_mask(BOUGH);
         let hit = self.query.cast_move(self.shape, from.real(), Quat::IDENTITY, Vec3::NEG_Y * reach, SKIN, &only)?;
-        (hit.normal1.y > 0.55 && self.clearance(from, Vec3::NEG_Y, reach) > hit.distance - 0.005).then_some((hit.distance, hit.normal1))
+        // 63 degrees: where it touches, which is a skin nearer than it stands. Further out `boughs_hold` lets go of it.
+        (hit.normal1.y > 0.45 && self.clearance(from, Vec3::NEG_Y, reach) > hit.distance - 0.005).then_some((hit.distance, hit.normal1))
     }
 
     /// How high the edge or the floor is that a body put down here comes to rest on. Being round below it
