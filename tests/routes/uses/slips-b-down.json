@@ -1,0 +1,49 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -23.84,
+    9.379999999999999,
+    14.67
+   ],
+   "to": [
+    -23.69231785978675,
+    14.69626757434623
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "standing on steep rock, looking down",
+   "from": [
+    -23.84,
+    9.18,
+    14.67
+   ],
+   "to": [
+    -23.72,
+    14.69
+   ],
+   "look": [
+    -13.99,
+    9.18,
+    16.42
+   ],
+   "expect": "reach",
+   "linger": 4.5,
+   "outside": [
+    3.2,
+    90,
+    12,
+    0.0625
+   ]
+  }
+ ]
+}
