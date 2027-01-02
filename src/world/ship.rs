@@ -891,7 +891,7 @@ fn fly(
     mut ships: Query<(Entity, &mut Ship, &mut Transform)>,
     (mut splashes, mut sprays, mut bubbles, mut dusts, mut ui, mut blows): (MessageWriter<Splash>, MessageWriter<Spray>, MessageWriter<Bubbles>, MessageWriter<Dust>, MessageWriter<ToUi>, MessageWriter<Blow>),
     area: Res<CurrentArea>,
-    (mut grown, trees, mut rammed): (Option<ResMut<Growing>>, Query<(Entity, &Timber, &GlobalTransform)>, MessageWriter<felling::Rammed>),
+    (mut grown, trees, mut rammed, lie): (Option<ResMut<Growing>>, Query<(Entity, &Timber, &GlobalTransform)>, MessageWriter<felling::Rammed>, Query<&ColliderAabb, With<felling::Broken>>),
 ) {
     let (me, body) = *player;
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -951,6 +951,7 @@ fn fly(
             let mut in_wood = timber::in_it(&ship.craft, &wood);
             // What she runs into feels it as well: the hardest of this tick. A trunk that gives way is broken already.
             let mut blow: Option<Blow> = None;
+            let mut over = false;
             for (place, wide, feeler) in BODY {
                 let to = ship.craft.pos + turn * place - core;
                 let far = to.length() + wide;
@@ -963,7 +964,17 @@ fn fly(
                         if timber::is_wood(hit.point1, &wood) {
                             in_wood = true;
                         }
+                        if let Ok(stump) = lie.get(hit.entity) {
+                            in_wood = true;
+                            // Once a tick, however many of her parts are at it.
+                            touched(format!("stump top {:.1} at {:.1}", stump.max.y, hit.point1), 1.0);
+                            over = over || timber::gets_over(&mut ship.craft, stump.max.y, dt);
+                            if over || ship.gives {
+                                continue;
+                            }
+                        }
                         let knock = ship.craft.bump(hit.normal1, deep * 0.35);
+                        touched(format!("solid {}{:.1} out {:.1} part {:.0}", if timber::is_wood(hit.point1, &wood) { "wood " } else { "" }, hit.point1, hit.normal1, place), knock);
                         let into = -(turn.inverse() * hit.normal1);
                         ship.hurts.push((knock, if place.x == 0.0 { place + into * wide } else { place }));
                         if knock > hard.max(TELLS) {
@@ -984,6 +995,9 @@ fn fly(
                 let free = ship.craft;
                 let (hit, against) = timber::stopped_by(&mut ship.craft, came, &wood);
                 struck = hit;
+                if let Some(b) = against {
+                    touched(format!("ball {:.1} r{:.2}", b.truncate(), b.w), hit);
+                }
                 let Some(ball) = against else { break };
                 let Some(lost) = grown.as_mut().and_then(|g| felling::yields(g, ball, hit, free.vel, by, &mut rammed)) else { break };
                 ship.craft = free;
@@ -1002,6 +1016,9 @@ fn fly(
             }
             let asks = mine && (helm.ahead.abs() > 0.3 || helm.rise > 0.3);
             ship.gives = ship.wedged.gives(asks, ship.craft.pos, in_wood, dt);
+            if mine {
+                astern(helm.ahead, ship.craft.pos, ship.craft.vel, ship.gives, dt);
+            }
             if struck > hard.max(TELLS) {
                 blow = Some(Blow { at: ship.craft.pos + on * 2.0, push: on * struck * ship_wreck::WEIGHS, wide: 2.5, by: By::Ship, on: None });
             }
@@ -1642,5 +1659,37 @@ mod tests {
         assert!((5.9..6.3).contains(&behind), "a wall behind a trunk: {behind}");
         let corner = far(vec![block(Vec3::new(6.0, 12.0, 1.0), Vec3::new(2.9, 5.0, 5.0))]);
         assert!(corner < 4.3, "a wall that ends beside her is one: {corner}");
+    }
+}
+
+/// Trial only: what held her in the second flight astern of the walk into the pines. Times begun, seconds, what touched her hardest, how hard, how often, ticks that gave way.
+static HELD: std::sync::Mutex<(u32, f32, String, f32, u32, u32)> = std::sync::Mutex::new((0, -1.0, String::new(), 0.0, 0, 0));
+
+fn touched(what: String, hard: f32) {
+    let mut h = HELD.lock().unwrap();
+    h.4 += 1;
+    if hard >= h.3 {
+        (h.2, h.3) = (what, hard);
+    }
+}
+
+fn astern(ahead: f32, at: Vec3, vel: Vec3, gives: bool, dt: f32) {
+    let mut h = HELD.lock().unwrap();
+    if ahead > -0.5 {
+        h.1 = -1.0;
+        return;
+    }
+    if h.1 < 0.0 {
+        h.0 += 1;
+        h.1 = 0.0;
+    }
+    let before = h.1;
+    h.1 += dt;
+    h.5 += gives as u32;
+    if before == 0.0 || (before / 0.4).floor() != (h.1 / 0.4).floor() {
+        if h.0 == 2 {
+            println!("FAIL {:.1}s {at:.1} v{vel:.1} soft{} n{} {:.1} {}", h.1, h.5, h.4, h.3, h.2);
+        }
+        (h.2, h.3, h.4, h.5) = (String::new(), 0.0, 0, 0);
     }
 }
