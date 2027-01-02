@@ -69,7 +69,8 @@ impl Cable {
     }
 }
 
-/// The nearest within a step or two, as it stands in the world now; and whether both arms are full, so that no hand is left to hold on with.
+/// The nearest within a step or two, as it stands in the world now; and whether one has a thing in the arms, so that both hands are
+/// not free to hold on to an edge. What has its place on the back is put there meanwhile (`in_hand.rs`).
 #[derive(Resource, Default)]
 pub struct Near(pub Option<Climb>, pub Option<Cable>, pub bool);
 
@@ -86,7 +87,8 @@ pub fn look(
     mut near: ResMut<Near>,
 ) {
     let free = !hands.0.and_then(|h| things.get(h).ok()).is_some_and(|(thing, grasp)| thing.fills_both_arms(grasp.copied().unwrap_or_default()));
-    near.2 = !free;
+    // A lantern goes on the belt meanwhile (`on_the_hook` in loose.rs).
+    near.2 = hands.0.is_some_and(|h| !things.get(h).is_ok_and(|(_, grasp)| grasp.is_some_and(|g| g.hangs)));
     near.0 = all
         .iter()
         .filter(|_| free && switches.on("climbs"))
