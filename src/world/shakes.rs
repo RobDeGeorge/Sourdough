@@ -230,7 +230,8 @@ fn nothing_in_a_figure_shakes() {
 /// In a slide the knees are calm (note 184): seen from the hips no knee turns round more than twice a second. On flat ground every change
 /// counts that is more than 3 mm. Over humps and hollows of a hand's height a knee may go along with the land a little: there only what is
 /// more than a centimetre counts, for that is what one would see as a twitch. The game before that had 28 to 66 such a second.
-/// Still open: on rough ground a boot goes up to half a centimetre into a hump, and a knee moves some five centimetres, slowly.
+/// And the boot lies on the land: in a tight curve over rough ground its ankle is four centimetres up at least, on level ground five; it was six
+/// centimetres deep in the humps, for the leg ahead was asked to be longer than it is.
 #[test]
 fn no_knee_shakes_in_a_slide() {
     let (mut wrong, mut said) = (vec![], vec![]);
@@ -252,7 +253,7 @@ fn no_knee_shakes_in_a_slide() {
                 // And the knee, which is some 6 cm thick: seen from one's own eyes it would be gone into the sand.
                 let knee = slid.iter().map(|p| p.at[shin].y - if on_rough { lies(p.at[shin].x, p.at[shin].z) } else { 0.0 }).fold(f32::MAX, f32::min);
                 let line = format!("{} {turns} {fps} leg {leg}: {small:.1}/s over 3 mm, {large:.1}/s over 1 cm; goes {:.1} cm, most {:.1}; bends {:.1} deg, most {:.1}; ankle {:.1} cm up at least, knee {:.1}", if on_rough { "rough" } else { "flat" }, far.0 * 100.0, far.1 * 100.0, bend.0, bend.1, low * 100.0, knee * 100.0);
-                if if on_rough { large } else { small } > 2.0 || low < if on_rough { -0.01 } else { 0.02 } || knee < 0.03 {
+                if if on_rough { large } else { small } > 2.0 || low < if on_rough { 0.03 } else { 0.045 } || knee < 0.12 {
                     wrong.push(line.clone());
                 }
                 said.push(line);
