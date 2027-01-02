@@ -207,14 +207,14 @@ fn set_up(
     commands.insert_resource(Kit { parts, round: meshes.add(Sphere::new(1.0)) });
 }
 
-/// The pouch is there twice: open, with the glass in it, and drawn shut while it is out.
+/// The pouch is there twice: open, with the glass in it, and drawn shut as soon as the hand has taken that out.
 #[derive(Component)]
 struct Mouth {
     shut: bool,
 }
 
 fn draws_shut(glass: Query<&Carried, With<Glass>>, mut mouths: Query<(&Mouth, &mut Visibility)>) {
-    let out = glass.iter().any(|g| g.place == Place::Hand);
+    let out = glass.iter().any(|g| g.place == Place::Hand && g.draw.ready());
     for (mouth, mut seen) in &mut mouths {
         seen.set_if_neq(if mouth.shut == out { Visibility::Inherited } else { Visibility::Hidden });
     }
