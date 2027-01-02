@@ -83,6 +83,8 @@ pub struct Outside {
 /// The butt is as high as this to either side of its middle, and so thick.
 const PLATE: f32 = 0.05;
 const THICK: f32 = 0.012;
+/// So far it may press into the cloth, and as far as that `Bulk` is too thick for it, being the furthest of a hand's breadth all round.
+const GIVES: f32 = 0.025;
 
 impl Outside {
     /// How far the thing is to be moved that an eye, which looks to `look`, has at `held` before it, all as the body is seen. Further out
@@ -92,7 +94,7 @@ impl Outside {
         let turn = look * held.turn;
         let mut at = body.at[ARMS[1][1]] + chest * Vec3::from(self.hollow);
         for _ in 0..10 {
-            if [-PLATE, 0.0, PLATE].iter().all(|up| inside(at + turn * Vec3::Y * *up, THICK).is_none()) {
+            if [-PLATE, 0.0, PLATE].iter().all(|up| inside(at + turn * Vec3::Y * *up, THICK).is_none_or(|(deep, _)| deep < GIVES)) {
                 break;
             }
             at += chest * Vec3::NEG_Z * 0.01;
@@ -361,7 +363,7 @@ mod tests {
         }
         // Whoever is thicker there has it further out.
         let body = Body { at: rest.map(|p| p - eyes), turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
-        let front = |at: Vec3, round: f32| (at.z > -0.10 - round).then_some((0.01, Vec3::NEG_Z));
+        let front = |at: Vec3, round: f32| Some((at.z + 0.10 + round, Vec3::NEG_Z)).filter(|(deep, _)| *deep > 0.0);
         let thick = it.moves(&body, Quat::IDENTITY, held, front) - it.moves(&body, Quat::IDENTITY, held, |_, _| None);
         assert!(thick.z < -0.02 && thick.x.abs() < 1e-5, "{thick}");
     }
