@@ -1,0 +1,345 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "bram-wide-front",
+   "open": "person:Nose:near:front",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "bram",
+     "nose_wide": 1.0
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "bram-wide-turn40",
+   "open": "person:Nose:near:turn40",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "bram",
+     "nose_wide": 1.0
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "bram-long-front",
+   "open": "person:Nose:near:front",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "bram",
+     "nose_long": 1.0
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "bram-long-turn40",
+   "open": "person:Nose:near:turn40",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "bram",
+     "nose_long": 1.0
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "otis-wide-front",
+   "open": "person:Nose:near:front",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "otis",
+     "nose_wide": 1.0
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "otis-wide-turn40",
+   "open": "person:Nose:near:turn40",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "otis",
+     "nose_wide": 1.0
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "otis-long-front",
+   "open": "person:Nose:near:front",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "otis",
+     "nose_long": 1.0
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  },
+  {
+   "name": "otis-long-turn40",
+   "open": "person:Nose:near:turn40",
+   "person": {
+    "kit": 1,
+    "name": "",
+    "face": {
+     "from": "otis",
+     "nose_long": 1.0
+    },
+    "body": {},
+    "eyes": {},
+    "hair": {
+     "cut": "pony",
+     "beard": "none"
+    },
+    "skin": {
+     "tone": [
+      221,
+      176,
+      146
+     ]
+    },
+    "wears": [
+     {
+      "is": "gansey"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "laced_boots"
+     },
+     {
+      "is": "bare_hands"
+     },
+     {
+      "is": "no_hat"
+     }
+    ]
+   }
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker"
+ }
+}
