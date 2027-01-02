@@ -634,7 +634,9 @@ impl Lives {
         // Faster than he ever ran: half of it by longer steps, half by quicker ones.
         let much = (speed.max(self.vel.0.length()) / HIS_BEST).max(1.0);
         // And bent low they are shorter.
-        let long = much.powf(LONGER) * (1.0 - 0.22 * self.low.0.clamp(0.0, 1.0));
+        // But a slide is no stride: made longer, the leg ahead would not reach its foot, be dead straight, and ask for the ground a foot's
+        // length before where the boot is (note 184).
+        let long = if m.sliding { 1.0 } else { much.powf(LONGER) * (1.0 - 0.22 * self.low.0.clamp(0.0, 1.0)) };
         // He came to a stop over his foot, for he still went on while it stood there. Whoever stands still already would never get there, and sit
         // in the air behind both feet: so no foot is set down further off than goes with how fast one still is (note 168).
         self.reach = (m.feet, if m.ground && !m.sliding && self.leap.is_none() { 0.26 + 0.12 * speed } else { f32::MAX });
