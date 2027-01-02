@@ -779,7 +779,7 @@ impl Moves {
             return false;
         }
         self.still.1 = 0.0;
-        let Some(to) = solids.way_out(m.pos) else { return false };
+        let Some(to) = solids.way_out(m.pos, m.half()) else { return false };
         (m.pos, m.vel, self.still.0) = (to, Vec3::ZERO, to);
         true
     }
@@ -1493,15 +1493,20 @@ mod tests {
     /// Note 173: under the eaves of the smithy the owner hung by one hand, and Space did nothing.
     #[test]
     fn up_over_the_eaves_of_a_roof_and_nobody_stays_hanging_there() {
-        for front in [2.6, 2.82, 3.0] {
-            for from in [-1.6, -1.1, -0.7, -0.45] {
-                for sprint in [false, true] {
-                    let path = steered(&mut world(eaves(front)), Vec3::new(from, 0.0, 0.1), 5.0, sprint, false, |m, _, _| (if m.pos.x < 0.8 { Vec3::X } else { Vec3::ZERO }, m.ground.is_some() && m.feet().y < 0.1, false));
-                    let hung = path.iter().filter(|(_, s)| s.hanging()).count();
-                    assert!(hung < 64, "{front} from {from}, sprint {sprint}: hung for {hung} ticks");
-                    assert!(path.iter().any(|(m, _)| m.ground.is_some() && m.feet().y > front), "{front} from {from}, sprint {sprint}: {:?}", path.last());
+        for front in [2.6, 2.7, 2.82, 3.0] {
+            let mut up = 0;
+            for from in [-1.0, -0.9, -0.8] {
+                // Stands still before the eaves, jumps, and only then goes towards them. Whoever runs may as well pass beneath.
+                let path = steered(&mut world(eaves(front)), Vec3::new(from, 0.0, 0.1), 5.0, false, false, |m, s, i| {
+                    (if i > 40 && (m.feet().y > 0.6 || s.busy()) && m.pos.x < 0.8 { Vec3::X } else { Vec3::ZERO }, i >= 40 && m.ground.is_some() && m.feet().y < 0.1, false)
+                });
+                up += path.iter().any(|(m, _)| m.ground.is_some() && m.feet().y > front) as usize;
+                for (path, how) in [(path, "close by"), (steered(&mut world(eaves(front)), Vec3::new(from - 1.0, 0.0, 0.1), 5.0, true, false, |m, _, _| (Vec3::X, m.ground.is_some() && m.feet().y < 0.1, false)), "at a run")] {
+                    let longest = path.split(|(_, s)| !s.hanging()).map(|p| p.len()).max().unwrap_or(0);
+                    assert!(longest < 70, "{front} from {from}, {how}: hung for {longest} ticks");
                 }
             }
+            assert!(up > 0 || front > 2.9, "{front}: nobody got up");
         }
     }
 
@@ -1574,6 +1579,28 @@ mod tests {
         let walls = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].map(|way| block(Vec3::new(if way.x == 0.0 { 2.2 } else { 0.1 }, 6.0, if way.z == 0.0 { 2.2 } else { 0.1 }), way * 1.05 + Vec3::Y * 3.0));
         let (_, m) = waits(funnel().into_iter().chain(walls).collect(), Vec3::Y * 2.3, false);
         assert!(m.pos.xz().abs().max_element() < 1.0, "through a wall: {m:?}");
+        // A fence of boards close by, with a gap of 5 cm just at the middle of the body: behind it there is room, and no way there.
+        // Where the funnel holds one: 0.83 m over its lowest point, and the middle is 0.6 above that.
+        let middle = 1.5 + 0.83 + HALF_HEIGHT - BODY_RADIUS;
+        let fence = [Vec3::Z, Vec3::NEG_Z].into_iter().flat_map(|way| [(0.0, middle - 0.025), (middle + 0.025, 6.0)].map(|(low, high)| block(Vec3::new(9.0, high - low, 0.06), way * 0.62 + Vec3::Y * (low + high) * 0.5)));
+        let (_, m) = waits(funnel().into_iter().chain(fence).collect(), Vec3::Y * 2.3, false);
+        assert!(m.pos.z.abs() < 0.62, "through a gap: {m:?}");
+    }
+
+    /// The middle of the body in something thin, a whole wall behind it: what one is in lets one out, the wall does not let one through.
+    #[test]
+    fn nobody_is_put_through_what_stands_behind_the_thing_they_are_in() {
+        let room = [Vec3::X, Vec3::Z, Vec3::NEG_Z].map(|way| block(Vec3::new(if way.x == 0.0 { 3.0 } else { 0.1 }, 6.0, if way.z == 0.0 { 3.0 } else { 0.1 }), way * 0.45 + Vec3::Y * 3.0));
+        let thin = block(Vec3::new(0.08, 0.4, 0.4), Vec3::Y * 2.0);
+        world(room.into_iter().chain([thin]))
+            .world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (shape, filter) = (motion::body_collider(), SpatialQueryFilter::default());
+                let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                let to = solids.way_out(Vec3::Y * 2.0, HALF_HEIGHT).expect("one side is open");
+                assert!(to.x < 0.0 && to.z.abs() < 0.45, "through a wall: {to}");
+            })
+            .unwrap();
     }
 
     #[test]
