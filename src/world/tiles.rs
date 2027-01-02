@@ -1523,7 +1523,7 @@ fn ground(points: &Points, steps: usize, wide: f32, own: Own) -> Option<Mesh> {
     if faces.is_empty() {
         return None;
     }
-    // Coarse ground's reached six metres down, through the ceiling of the tent's hall, and hung in the room while one came in on a slow machine.
+    // With points 2 m apart it reached 3.3 m down, through the ceiling of the tent's hall, and hung in the room while one came in on a slow machine.
     let deep = |x: f32, z: f32| if own.over_hall(x, z, step) { 0.4 } else { 0.3 + step * 1.5 };
     let rims: [Vec<u32>; 4] = [
         (0..side).map(|i| p(i, 0)).collect(),
