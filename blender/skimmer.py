@@ -246,12 +246,16 @@ glow_o = glow.make(); hull_o = hull.make(); glass_o = glass.make()
 
 # --- the handlebar: turns about the z of its own zero, the post ------------------------------------
 POST = V((0, .62, .70)); bar = Part("Skim_Bar", POST, root)
-at = lambda x, y, z_: V((x, y, z_)) - POST
+# The rider sits high, with the knees outside (note 169): so far up and back the grips come to the hands, and the stem leans with them.
+UP, BACK = .09, .05
+def lift(q):
+    k = min(1, max(0, (q[2] - .80) / .26)); k = k * k * (3 - 2 * k); return V((q[0], q[1] - BACK * k, q[2] + UP * k))
+at = lambda x, y, z_: lift((x, y, z_)) - POST
 bar.tube([at(0, .62, .80), at(0, .60, .93), at(0, .555, 1.06)], [.026, .023, .024], STEEL, 12); bar.ring(at(0, .605, .90), (0, -.2, 1), .025, .006, BRASS, 18)
 bar.slab(at(0, .548, 1.088), (.120, .062, .040), IRON, .012, Matrix.Rotation(-.32, 3, "X"))
 for x in (-.040, .040): bar.tube([at(x, .545, 1.105), at(x, .541, 1.121)], .010, BRASS, 8)
 for s in (1, -1):
-    P = through([(0, .548, 1.096), (s * .11, .548, 1.098), (s * .19, .515, 1.118), (s * .27, .455, 1.124), (s * .34, .420, 1.120), (s * .425, .382, 1.114)], 22); P = [V(q) - POST for q in P]
+    P = through([(0, .548, 1.096), (s * .11, .548, 1.098), (s * .19, .515, 1.118), (s * .27, .455, 1.124), (s * .34, .420, 1.120), (s * .425, .382, 1.114)], 22); P = [lift(q) - POST for q in P]
     bar.tube(P, .0125, BRASS, 10); G = P[11:]; bar.tube(G, [.0185 + .0014 * math.cos(k * 2.6) for k in range(len(G))], LEATHER, 12, scale=.25); bar.ring(G[0], G[1] - G[0], .0185, .005, BRASS, 16)
     e = G[-1]; w = (G[-1] - G[-2]).normalized(); bar.tube([e, e + w * .010, e + w * .016], [.021, .021, .010], BRASS, 12)
     bar.tube([P[9] + V((0, .010, -.004)), P[11] + V((s * .012, .042, -.010)), P[15] + V((0, .058, -.014)), P[19] + V((0, .050, -.012))], [.0065, .006, .0055, .007], STEEL, 7); bar.slab(P[9], (.030, .030, .032), IRON, .007)
@@ -263,7 +267,7 @@ bar_o = bar.make()
 # --- places the game looks for: -Z there is +Y here ---------------------------------------------------
 for name, p, turn in (("Skim_Lamp", (0, 2.455, .548), 0), ("Skim_Jet", (0, MOUTH, AXIS), math.pi), ("Skim_Seat", (0, -.42, .945), 0), ("Skim_Seat_2", (0, -.88, .998), 0), ("Skim_Step", (-.52, -.02, .392), 0), ("Skim_Eye", (0, -.25, 1.62), 0),
                       ("Skim_Spring_1", (0, 1.9, 0), 0), ("Skim_Spring_2", (0, -1.6, 0), 0), ("Skim_Spring_3", (1.1, -.15, 0), 0), ("Skim_Spring_4", (-1.1, -.15, 0), 0)): mark(name, p, root, turn)
-for tag, s in (("R", 1), ("L", -1)): mark(f"Skim_Grip_{tag}", (s * .34, .42, 1.12), bar_o)
+for tag, s in (("R", 1), ("L", -1)): mark(f"Skim_Grip_{tag}", lift((s * .34, .42, 1.12)), bar_o)
 
 # --- how much sky each corner sees; plainer from afar; her shadow -----------------------------------------
 bpy.context.view_layer.update()

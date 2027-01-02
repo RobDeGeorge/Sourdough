@@ -559,6 +559,9 @@ fn shadows_fade(p: vec3<f32>) -> f32 {
 // `apply_pbr_lighting` took 2 to 3 ms of a picture, twice over where the shadows run out (29 December, #315).
 @if(SKIN || HAIR || (!SKINNED && !MULLEIN))
 fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
+    // The tent's hall lies in the ground, and no sun gets there. The land's shadow alone did not see to that: its map is made for the
+    // eye above, and for some pictures after one had come down the sun lay on the back wall.
+    let sun = lights.n_directional_lights > 0u && !in_tent(it.world_position.xyz);
     let view_z = dot(vec4<f32>(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), it.world_position);
     let even = clamp(it.material.perceptual_roughness, 0.089, 1.0);
     let rough = even * even;
@@ -576,12 +579,12 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
     @if(SKIN) {
         if surface.prints[3].y > 0.5 {
             plain = false;
-            if lights.n_directional_lights > 0u { sum = skin_by_sun(it.world_position, it.frag_coord.xy, view_z, fades, flesh, body, it.N, flesh_faces, it.V); }
+            if sun { sum = skin_by_sun(it.world_position, it.frag_coord.xy, view_z, fades, flesh, body, it.N, flesh_faces, it.V); }
         }
     }
     @if(HAIR) {
         plain = false;
-        if lights.n_directional_lights > 0u {
+        if sun {
             var shadow = 1.0;
             if fades < 1.0 && (it.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u && ((*light).flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
                 // Asked a finger's breadth nearer to the light: the outermost locks do not lie in their own shade.
@@ -590,7 +593,7 @@ fn sunlit(it: PbrInput, fades: f32) -> vec4<f32> {
             sum = hair_by((*light).color.rgb, shadow, hair_open, strand_here, l, it.V);
         }
     }
-    if plain && nl > 0.0 && lights.n_directional_lights > 0u {
+    if plain && nl > 0.0 && sun {
         var shadow = 1.0;
         if fades < 1.0 && (it.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u && ((*light).flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
             shadow = mix(fetch_directional_shadow(0u, it.world_position, it.world_normal, view_z, it.frag_coord.xy), 1.0, fades);
