@@ -62,6 +62,7 @@ pub struct Air {
     /// Which lamps, and from bit `MAX_LAMPS` on which windows, throw light on each square. All others cost nothing there.
     pub reached_by: [UVec4; SQUARES * SQUARES / 4],
     /// x: lamps somebody carries about and has put down, asked for everywhere. They are not in the squares. y: `note_burning`.
+    /// z: `spared_shadows`. w: which of `screens` stand before which window, four bits for each.
     pub reached_all: UVec4,
     /// How far each lamp is lit, four to a row: for its glass.
     pub lamp_lit: [Vec4; MAX_LAMPS / 4],
@@ -90,6 +91,34 @@ pub fn unsteady(lamp: usize, amount: f32, t: f32) -> f32 {
     1.0 + wave * amount
 }
 
+/// How much light a lamp has to throw on a place before anybody asks whether something stands between: 5 in 10 000 of white, which is
+/// one or two steps of 255 in the dark, and 5 in 100 of what the lamps asked before it gave there. Both in one number, as `lamp_light`
+/// in painted.wesl takes them apart; 0, and every lamp is asked. Nothing gets darker by it: a lamp not asked about shines.
+pub fn spared_shadows(on: bool) -> u32 {
+    const FLOOR: u32 = 50;
+    const SHARE: u32 = 500;
+    if on { FLOOR | SHARE << 16 } else { 0 }
+}
+
+/// Which screens stand in a window's light where there is still much of it, four bits to a window. Further off than that their
+/// shadow is no darker than the night round it.
+fn screened(windows: &[Vec4], faces: &[Vec4], screens: &[Vec4; 4], tall: Vec4) -> u32 {
+    let mut all = 0;
+    for (i, (w, face)) in windows.iter().zip(faces).enumerate() {
+        for (k, s) in screens.iter().enumerate().filter(|(k, _)| tall[*k] > 0.0) {
+            let (out, to) = (face.xz(), s.xz() - w.xz());
+            let ahead = to.dot(out);
+            let beside = to.perp_dot(out).abs();
+            // The beam is as wide as the window there, and as much wider as it has come from `ROOM_DEEP` behind it.
+            let wide = w.w * (1.0 + ahead.max(0.0) / ROOM_DEEP) + s.w;
+            if face.w > 0.0 && ahead > -s.w && beside < wide && face.w > 20.0 * FAINT * to.length_squared() {
+                all |= 1 << (i * 4 + k);
+            }
+        }
+    }
+    all
+}
+
 /// Watts are set for the dark outside, to eyes used to the sky. In a room there
 /// is only the lamp, and it has to do.
 const INDOORS: f32 = 2.6;
@@ -106,7 +135,8 @@ impl Air {
             }
         }
         self.moon.w = own.2;
-        self.reached_all = own.3;
+        // Which lamps are somebody's own stays; the rest is said anew.
+        self.reached_all.x = own.3.x;
         self.note_burning();
     }
 
@@ -249,7 +279,7 @@ impl Air {
             room_light: room_light(area, now),
             lamp_rooms,
             reached: Vec4::ZERO,
-            reached_all: UVec4::ZERO,
+            reached_all: UVec4::new(0, 0, 0, screened(&windows, &window_faces, &screens, screens_tall)),
             reached_by: [UVec4::ZERO; SQUARES * SQUARES / 4],
             lamp_lit: std::array::from_fn(|r| Vec4::from_array(std::array::from_fn(|k| now.lamps[r * 4 + k]))),
             tower: area.def.house.as_ref().map(|h| h.tower_for_shader()).unwrap_or_default(),
@@ -298,6 +328,20 @@ mod tests {
         assert!(right(&air) && air.lamps[free].w == 0.8, "it burns on");
         air.set_down(free, Vec4::ZERO, Vec4::ZERO);
         assert!(right(&air) && air.lamps[free].w == 0.0);
+    }
+
+    /// What stands close before a window is asked about, and only for the windows in whose light it stands.
+    #[test]
+    fn only_what_stands_in_a_windows_light_is_asked_about() {
+        let windows = [Vec4::new(0.0, 2.0, 0.0, 0.4), Vec4::new(30.0, 2.0, 0.0, 0.4)];
+        let faces = [Vec4::new(0.0, 0.6, 1.0, 1.0); 2];
+        let asked = |x: f32, z: f32| screened(&windows, &faces, &[Vec4::ZERO, Vec4::new(x, 1.5, z, 0.25), Vec4::ZERO, Vec4::ZERO], Vec4::new(0.0, 0.8, 0.0, 0.0));
+        assert_eq!(asked(0.2, 1.5), 0b0010);
+        assert_eq!(asked(30.0, 1.5), 0b0010_0000);
+        assert_eq!((asked(0.0, -2.0), asked(4.0, 1.0), asked(0.0, 40.0)), (0, 0, 0), "behind it, beside the beam, far off");
+        let dark = [Vec4::new(0.0, 0.6, 1.0, 0.0); 2];
+        assert_eq!(screened(&windows, &dark, &[Vec4::new(0.0, 1.5, 1.0, 0.25); 4], Vec4::ONE), 0, "nobody is at home");
+        assert_eq!((spared_shadows(false), spared_shadows(true) & 0xFFFF, spared_shadows(true) >> 16), (0, 50, 500));
     }
 
     /// Whatever a lamp or a window can light must be in the squares, or its light would end along a straight line.
