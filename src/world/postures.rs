@@ -492,7 +492,7 @@ pub fn hangs(edge: Vec3, into: Vec3, along: f32, goes: f32, drifts: f32, wall: b
     for limb in 0..2 {
         let s = side(limb);
         let (off, up) = hold(along / REACH + limb as f32 * 0.5);
-        plan.hands[limb] = Some(edge + right * (s * 0.21 + off) - into * 0.03 + Vec3::Y * (0.06 * up + 0.035));
+        plan.hands[limb] = Some(edge + right * (s * 0.21 + off) - into * 0.06 + Vec3::Y * (0.06 * up + 0.01));
         plan.elbows[limb] = right * s * 0.5 - Vec3::Y - into * 0.3;
         // The wrist is at the edge and the palm lies on it, a little uphill as roofs go; the finger ends bend down over it (`body.rs`).
         plan.palms[limb] = (into - Vec3::Y * 0.25, into * 0.25 - Vec3::Y, 1.0);
