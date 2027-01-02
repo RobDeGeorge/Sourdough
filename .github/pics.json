@@ -1,0 +1,579 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "slim-man-waistcoat-turn-35",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "build": -0.6,
+     "muscle": 0.05,
+     "belly": -0.2,
+     "hips": -0.05,
+     "frame": 0.12,
+     "waist": 0.2,
+     "legs": 0.6,
+     "trim": 0.8,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "average-man-sweater-turn-35",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "muscle": 0.25,
+     "shoulders": 0.1,
+     "chest": 0.05,
+     "belly": -0.1,
+     "frame": 0.25,
+     "waist": 0.2,
+     "legs": 0.45,
+     "trim": 0.5,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "soft-man-sweater-turn-35",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "build": 0.4,
+     "muscle": 0.1,
+     "shoulders": 0.05,
+     "chest": 0.25,
+     "belly": 0.35,
+     "hips": 0.15,
+     "neck_thick": 0.1,
+     "frame": 0.35,
+     "waist": -0.1,
+     "legs": 0.35,
+     "trim": 0.35,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sturdy-man-oilskins-turn-35",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "build": 0.45,
+     "muscle": 0.45,
+     "shoulders": 0.25,
+     "chest": 0.15,
+     "belly": 0.1,
+     "hips": 0.05,
+     "neck_thick": 0.3,
+     "frame": 0.5,
+     "legs": 0.35,
+     "trim": 0.4,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "oilskin"
+     },
+     {
+      "is": "oilskin_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "heavy-man-waistcoat-turn-35",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "build": 0.85,
+     "muscle": 0.15,
+     "shoulders": 0.15,
+     "chest": 0.15,
+     "belly": 0.5,
+     "hips": 0.1,
+     "neck_thick": 0.3,
+     "frame": 0.45,
+     "waist": -0.2,
+     "legs": 0.25,
+     "trim": 0.25,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "slim-woman-waistcoat-turn-35",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "build": -0.6,
+     "muscle": 0.05,
+     "belly": -0.2,
+     "hips": -0.05,
+     "frame": 0.12,
+     "waist": 0.2,
+     "legs": 0.6,
+     "trim": 0.8,
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "average-woman-sweater-turn-35",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "muscle": 0.25,
+     "shoulders": 0.1,
+     "chest": 0.05,
+     "belly": -0.1,
+     "frame": 0.25,
+     "waist": 0.2,
+     "legs": 0.45,
+     "trim": 0.5,
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "sturdy-woman-oilskins-turn-35",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "build": 0.45,
+     "muscle": 0.45,
+     "shoulders": 0.25,
+     "chest": 0.15,
+     "belly": 0.1,
+     "hips": 0.05,
+     "neck_thick": 0.3,
+     "frame": 0.5,
+     "legs": 0.35,
+     "trim": 0.4,
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "oilskin"
+     },
+     {
+      "is": "oilskin_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "heavy-woman-waistcoat-turn-35",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "build": 0.85,
+     "muscle": 0.15,
+     "shoulders": 0.15,
+     "chest": 0.15,
+     "belly": 0.5,
+     "hips": 0.1,
+     "neck_thick": 0.3,
+     "frame": 0.45,
+     "waist": -0.2,
+     "legs": 0.25,
+     "trim": 0.25,
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "curvy-woman-sweater-turn-35",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "muscle": 0.2,
+     "chest": 0.55,
+     "belly": -0.3,
+     "hips": 0.55,
+     "frame": 0.25,
+     "waist": 1.0,
+     "legs": 0.9,
+     "trim": 0.5,
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "curvy-woman-sweater-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "muscle": 0.2,
+     "chest": 0.55,
+     "belly": -0.3,
+     "hips": 0.55,
+     "frame": 0.25,
+     "waist": 1.0,
+     "legs": 0.9,
+     "trim": 0.5,
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "curvy-woman-waistcoat-turn-35",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "muscle": 0.2,
+     "chest": 0.55,
+     "belly": -0.3,
+     "hips": 0.55,
+     "frame": 0.25,
+     "waist": 1.0,
+     "legs": 0.9,
+     "trim": 0.5,
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "waistcoat"
+     },
+     {
+      "is": "work_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "soft-man-sweater-side",
+   "open": "person:Clothes:far:side:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "build": 0.4,
+     "muscle": 0.1,
+     "shoulders": 0.05,
+     "chest": 0.25,
+     "belly": 0.35,
+     "hips": 0.15,
+     "neck_thick": 0.1,
+     "frame": 0.35,
+     "waist": -0.1,
+     "legs": 0.35,
+     "trim": 0.35,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "gansey",
+      "dye": [
+       168,
+       28,
+       32
+      ]
+     },
+     {
+      "is": "work_trousers",
+      "dye": [
+       190,
+       140,
+       20
+      ]
+     },
+     {
+      "is": "laced_boots"
+     }
+    ]
+   },
+   "page": false
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker"
+ }
+}
