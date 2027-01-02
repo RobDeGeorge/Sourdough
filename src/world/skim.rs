@@ -177,13 +177,15 @@ impl Sledge {
         }
 
         // Pressed anew in the air: her fan fires once more. What she fell with is gone, and what she rose with counts.
-        let anew = ride.press && !std::mem::replace(&mut self.held, ride.press);
+        let anew = !std::mem::replace(&mut self.held, ride.press) && ride.press;
         self.since += dt;
         self.rode = if borne { self.rode + dt } else { 0.0 };
         if self.rode > READY {
             self.kicked = 0;
         }
-        if anew && !borne && ride.on && up > 0.9 && (self.kicked as f32) < feel.kicks.round() {
+        // Coming down her air begins to bear her well before she is down: that still counts as flying.
+        let flies = !borne || self.rode < READY && self.pos.y > floor.iter().sum::<f32>() / 4.0 + feel.high * up + 0.15;
+        if anew && flies && ride.on && up > 0.9 && (self.kicked as f32) < feel.kicks.round() {
             self.vel.y = (self.vel.y.max(0.0).powi(2) + 2.0 * G * feel.kick).sqrt();
             self.meant = self.meant.max(self.vel.y);
             // Not past what the burner and one kick give together, or one could hop from kick to kick and never stop gaining.

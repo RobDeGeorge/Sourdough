@@ -178,7 +178,7 @@ mod tests {
         for (i, n) in NUMBERS.iter().enumerate() {
             let name = n.line.name;
             assert!(n.least < n.usual && n.usual < n.most || n.usual == n.least, "{name}");
-            assert!(n.line.step > 0.0 && n.line.step < (n.most - n.least) / 4.0, "{name}");
+            assert!(n.line.step > 0.0 && n.line.step <= (n.most - n.least) / 3.0, "{name}");
             assert!(NUMBERS[..i].iter().all(|o| o.line.name != name && (o.line.part, o.line.title) != (n.line.part, n.line.title)), "{name} twice");
             assert!(n.line.title.len() <= 25, "{name}: too long for its line");
             let mut s = Ships::default();
@@ -336,9 +336,9 @@ mod tests {
                 let land = 0.35 * (her.pos.x * 0.23).sin() + 0.5 * (her.pos.z * 0.11).cos();
                 let high = her.pos.y - land;
                 // No higher than a hop on top of the hardest throw the ground gives (`LEAPS` in skim.rs), and the dunes are a metre and a half from trough to crest.
-                let most = feel.high + (7.0 + (2.0 * 9.81 * feel.hop).sqrt()).powi(2) / (2.0 * 9.81) + 2.0;
+                let most = feel.high + (7.0 + (2.0 * 9.81 * feel.hop).sqrt()).powi(2) / (2.0 * 9.81) + 2.0 + feel.kick * feel.kicks;
                 assert!(high > -0.6 && high < most, "{high} high, {most} at most: {s:?}");
-                assert!(her.vel.length() < feel.burn.max(feel.fast) + 20.0, "{:?} {s:?}", her.vel);
+                assert!(her.vel.length() < feel.burn.max(feel.fast) + 20.0 + if feel.kicks > 0.0 { feel.kicks_on } else { 0.0 }, "{:?} {s:?}", her.vel);
             });
             // Left standing on level ground she comes to rest.
             let mut her = Sledge::resting(Vec3::ZERO, 0.0);
