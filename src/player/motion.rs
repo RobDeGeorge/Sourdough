@@ -252,14 +252,22 @@ impl Solids<'_, '_, '_> {
     }
 
     /// The nearest place beside there with room for the body, from where one falls or stands, and with nothing solid on the way to it.
-    pub(super) fn way_out(&self, from: Vec3) -> Option<Vec3> {
+    pub(super) fn way_out(&self, from: Vec3, half: f32) -> Option<Vec3> {
         const ROUND: usize = 12;
         let free = |to: Vec3| {
             let way = to - from;
             let dir = Dir3::new(way).ok()?;
             let none = self.query.spatial_query.shape_intersections(self.shape, to.real(), Quat::IDENTITY, self.filter).is_empty();
-            // From within something solid any way leads out.
-            let clear = none && self.query.spatial_query.cast_ray(from.real(), dir, way.length().real(), true, self.filter).is_none_or(|h| h.distance <= 0.0);
+            // At the knees, the middle and the head: one goes neither through a gap between two boards nor under a rail. What a ray begins in
+            // does not hold one back, or nobody would get out of it; whatever comes behind that does.
+            let clear = none && [0.0, 0.6, -0.6].into_iter().all(|up| {
+                let (from, mut met) = (from + Vec3::Y * up * half, false);
+                self.query.spatial_query.ray_hits_callback(from.real(), dir, way.length().real(), true, self.filter, |h| {
+                    met |= h.distance > 0.0;
+                    !met
+                });
+                !met
+            });
             (clear && (self.clearance(to, Vec3::NEG_Y, 0.4) > 0.3 || self.ground_below(to, GROUND_REACH).is_some())).then_some(to)
         };
         [0.08, 0.16, 0.25, 0.35, 0.5, 0.7, 0.9, 1.2].into_iter().find_map(|far: f32| {
