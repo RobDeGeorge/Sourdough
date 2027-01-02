@@ -610,6 +610,66 @@ pub fn slides_down(frame: Transform, eye: Vec3, high: f32, ground: &dyn Fn(Vec3)
     plan
 }
 
+/// Slipping down steep rock (note 168). `way` is down along it, `speed` how fast, `since` how long, in which up to `seeks` the soles only look
+/// for a hold: one after the other gives way a little and catches. One foot is lower than the other, the knees are bent and the
+/// weight is up the slope; the arm on that side feels for the rock, the other is out. `whole`: seen from outside, where the hips come down too.
+pub fn slips(yaw: f32, way: Vec3, speed: f32, (since, seeks): (f32, f32), whole: bool, feet: Vec3, eye: Vec3, high: f32, ground: &dyn Fn(Vec3) -> (f32, Vec3)) -> Plan {
+    let turn = facing(yaw);
+    let (right, down) = (turn * Vec3::X, way.with_y(0.0).normalize_or(turn * Vec3::NEG_Z));
+    let mut plan = Plan::new(turn);
+    // Which leg is lower; looking straight down it is the right one.
+    let lower = smooth(-0.55, -0.05, right.dot(down)) * 2.0 - 1.0;
+    let deep = smooth(0.0, seeks, since);
+    let goes = smooth(0.0, 1.5, speed);
+    // Slow, as somebody does who keeps their balance: nothing in it shakes.
+    let sways = (since * 2.6).sin() * deep;
+    // Once one really goes there is more of it: two swings that never come round together, for nobody balances by the clock.
+    let lively = |later: f32| ((since * 3.1 - later).sin() * 0.6 + (since * 4.9 - later * 1.6).sin() * 0.4) * goes * deep;
+    plan.lean = [0.10 * deep, 0.14 * deep, 0.06];
+    plan.sinks = 1.0;
+    if whole {
+        let aside = down.cross(Vec3::Y).normalize_or(Vec3::X);
+        // Up the slope with the hips, and the shoulders a little back over the feet.
+        let tips = |much: f32| turn.inverse() * Quat::from_axis_angle(aside, much) * turn;
+        plan.sways = [tips(0.10 * deep), tips(0.05 * deep), tips((-0.04 + 0.03 * sways) * deep - 0.07 * lively(0.5))];
+        plan.shift = Vec3::NEG_Y * ((0.14 + 0.03 * goes) * deep + 0.015 * lively(0.2).max(0.0)) - down * 0.05 * deep;
+    }
+    // In one's own eyes the hips stay as high as they are: there both stand further up the rock, and whichever way one looks no foot is
+    // further down it than a leg reaches. Seen from outside it goes out only as the hips come down.
+    let (spread, back, reach) = if whole { (0.07, 0.0, 0.07 + 0.11 * deep) } else { (0.05, 0.09 * deep, 0.07) };
+    for leg in 0..2 {
+        let s = side(leg);
+        // The lower one gives way first.
+        let begins = if s * lower > 0.0 { 0.04 } else { 0.24 };
+        // And as one goes each foot slips a little further and catches itself, in turn.
+        let gives = 0.045 * smooth(begins, begins + 0.22, since) + 0.022 * lively(0.85 - 0.85 * s * lower);
+        let at = feet + right * (s * (0.10 + 0.03 * deep)) + down * (s * lower * (0.05 + spread * deep) + gives - back);
+        let at = at - down * ((at - feet).dot(down) - reach).max(0.0);
+        let (floor, up) = ground(at);
+        let up = if up.y > 0.1 { up } else { Vec3::Y };
+        // An ankle bends only so far: on what is steeper one stands on the edge of the sole.
+        let lies = Quat::from_rotation_arc(Vec3::Y, up);
+        let (axis, angle) = lies.to_axis_angle();
+        let bends = angle.min(0.48);
+        let lies = if angle > 1e-3 { Quat::from_axis_angle(axis, bends) } else { Quat::IDENTITY };
+        plan.soles[leg] = lies * turn;
+        plan.ankles[leg] = at.with_y(floor) + lies * Vec3::Y * high + Vec3::Y * 0.09 * (angle - bends).tan();
+        plan.knees[leg] = turn * Vec3::new(s * 0.18, 0.35, -1.0);
+        // The arm on the upper side reaches for the rock, the other keeps the balance; which one does what goes over slowly as one turns.
+        let shoulder = eye + plan.shift + turn * Vec3::new(s * 0.17, -0.27, 0.04);
+        let upper = 0.5 - 0.5 * s * lower;
+        let moves = lively(if s > 0.0 { 0.9 } else { 2.3 });
+        let feels = right * (s * 0.20) - down * 0.20 + turn * Vec3::NEG_Z * 0.10 - Vec3::Y * (0.42 - 0.04 * moves);
+        // Never stretched straight out like a tightrope walker's, and no two alike.
+        let keeps = right * (s * (0.36 + 0.05 * moves)) + turn * Vec3::NEG_Z * (0.16 - 0.06 * moves) - Vec3::Y * (0.25 - 0.05 * s * sways - 0.11 * moves);
+        let hangs = right * (s * 0.10) + turn * Vec3::NEG_Z * 0.06 - Vec3::Y * 0.50;
+        let wrist = shoulder + hangs.lerp(keeps.lerp(feels, upper), deep);
+        plan.hands[leg] = Some(wrist.with_y(wrist.y.max(ground(wrist).0 + 0.06)));
+        plan.elbows[leg] = turn * Vec3::new(s * 0.7, -0.5, 0.6);
+    }
+    plan
+}
+
 /// Up on something by the hands, and on from there: `edge` is the rim before one, `into` the way one goes, `done` runs from 0 to 1 as in
 /// `moves.rs`. The arms lift the body, then one foot is set on top, the hands let go, and the other leg goes past it into the next step.
 /// Both legs are told from the hips, so that no boot is up at the chest while they still hang far below the edge.
@@ -959,6 +1019,43 @@ mod tests {
         }
         for arm in ARMS {
             assert!(pose.long[arm[3]] < 1.25, "an arm is {} times as long", pose.long[arm[3]]);
+        }
+    }
+
+    /// Slipping down a slope of 42 degrees, whichever way one looks: whole, the soles on the rock, the knees no straighter than the man's and
+    /// bent ahead, and nothing moves faster than an arm does, also while the head turns.
+    #[test]
+    fn who_slips_stands_on_the_rock_and_shakes_nowhere() {
+        let (rest, eyes) = made();
+        let steep = 42f32.to_radians();
+        let way = Vec3::new(0.0, -steep.sin(), -steep.cos());
+        let rock = |at: Vec3| (at.z * steep.tan(), Vec3::new(0.0, steep.cos(), -steep.sin()));
+        for whole in [false, true] {
+            for look in 0..8 {
+                let (dt, mut last) = (1.0 / 240.0, None::<Pose>);
+                for i in 0..600 {
+                    let since = i as f32 * dt;
+                    let speed = ((since - 0.5).max(0.0) * 1.5).min(2.5);
+                    let yaw = look as f32 * PI * 0.25 + 0.5 * (since * 1.5).sin();
+                    let (feet, eye) = (Vec3::ZERO, Vec3::new(0.0, 1.62, 0.0));
+                    let plan = slips(yaw, way, speed, (since, 0.5), whole, feet, eye, 0.09, &rock);
+                    let pose = lay(&plan, eye, (yaw, -0.2), &rest, eyes);
+                    super::tests::whole(&pose, &rest);
+                    for leg in LEGS {
+                        let (sole, off) = (pose.at[leg[4]], pose.at[leg[4]].distance(plan.ankles[if leg[4] == LEGS[0][4] { 0 } else { 1 }]));
+                        let over = (sole.y - rock(sole).0) * steep.cos();
+                        assert!(off < 0.03 && (0.05..0.16).contains(&over), "whole {whole} look {look} at {since}: {off} off, {over} over the rock");
+                        let bend = (pose.at[leg[3]] - pose.at[leg[1]]).angle_between(pose.at[leg[4]] - pose.at[leg[3]]).to_degrees();
+                        // A knee bends to some 135 degrees; seen on film, 110 is somebody who stands on a steep slope.
+                        assert!(bend < 125.0 && (!whole || since < 0.6 || bend > 8.0), "whole {whole} look {look} at {since}: a knee bends {bend}");
+                    }
+                    if let Some(last) = &last {
+                        let fast = (0..27).map(|b| pose.at[b].distance(last.at[b]) / dt).fold(0.0, f32::max);
+                        assert!(fast < 3.5, "look {look} at {since}: {fast} m/s, bone {:?}", (0..27).max_by(|a, b| pose.at[*a].distance(last.at[*a]).total_cmp(&pose.at[*b].distance(last.at[*b]))));
+                    }
+                    last = Some(pose);
+                }
+            }
         }
     }
 

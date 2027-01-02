@@ -212,6 +212,8 @@ struct Own {
     vaults: Option<(Vec3, Vec3)>,
     /// Not over anything now: the next vault is a new one.
     vaulted: bool,
+    /// Which way one slips down, over a while: the rock falls another way at every facet.
+    slips: Vec3,
     /// What each hand does: bound to what it holds or lies on, closed, flat.
     held: [Hold; 2],
     /// Where the right wrist was last when it held something, as somebody sees it who looks level, and how far it has sunk since.
@@ -670,6 +672,9 @@ fn stand(
     let vaults = whole && body_moves && moves.over().is_some_and(|(_, past)| past);
     own.blend.quick = moves.quick() || vaults;
     let mut seat_turn = None;
+    if moves.slips().is_none() {
+        own.slips = Vec3::ZERO;
+    }
     let (manner, eye, plan) = match (mode, swim) {
         (MoveMode::Sit, _) => {
             let (on, out) = (sitting.on(), sitting.out);
@@ -805,6 +810,14 @@ fn stand(
         }
         _ if let (Some((edge, into)), Some((done, _))) = (own.pulls, moves.over()) => (14, eye, Some(postures::gets_up(edge, into, done, own.vaults_left, (whole, own.hangs.is_some()), eye, rest, eyes))),
         _ if let (true, Some((edge, into)), Some((done, _))) = (vaults, own.vaults, moves.over()) => (17, eye, Some(postures::vaults(edge, into, done, own.vaults_left, eye, rest, eyes))),
+        _ if let Some(slip) = moves.slips().filter(|_| body_moves && *mode == MoveMode::Walk && switches.on("slips_body")) => {
+            let since = (slip.since, crate::player::slips::SEEKS);
+            // In a crease one goes another way than the stone under the foot falls: once one moves, the way one moves.
+            let goes = motion.vel.with_y(0.0);
+            let way = slip.way.with_y(0.0).normalize_or_zero().lerp(goes.normalize_or_zero(), smoothly((goes.length() - 0.2) / 0.6));
+            own.slips = if own.slips != Vec3::ZERO { own.slips.lerp(way, 1.0 - (-dt / 0.15).exp()) } else { way };
+            (19, eye, Some(postures::slips(intent.yaw, own.slips, slip.speed, since, whole, feet, eye, high, &|at| ground(&space, &not, feet.y, at))))
+        }
         _ if own.roofed.is_some() => {
             own.crawl += dt * motion.vel.xz().dot((Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z).xz()) / postures::CRAWLS;
             let floor = ground(&space, &not, feet.y, eye.with_y(feet.y)).0;
@@ -822,7 +835,7 @@ fn stand(
         let is = |yes: bool| if yes { 1.0 } else { 0.0 };
         let round = plan.as_ref().is_some_and(|p| p.handles[side].is_some());
         // Pulling oneself up at an edge or swimming the hand is flat, on a thigh nearly.
-        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && manner != 5), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 14 | 17 | 18) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)).max(0.85 * is(manner == 11)), wrap: 0.45 * is(manner == 11), ball: is(side == 1 && ball.is_some()), ..default() };
+        let to = Hold { bound: is(holds.is_some() || used[side].is_some() || edge.is_some() || plan.is_some() && !matches!(manner, 5 | 19)), grip: is(round || wrists.1[side]).max(used[side].map_or(0.0, |u| u.1)), flat: is(matches!(manner, 5 | 6 | 10 | 14 | 17 | 18) || manner == 9 && plan.as_ref().is_some_and(|p| p.palms[side].2 > 0.0) || edge.is_some() && holds.is_none()).max(0.6 * is(manner == 1)).max(0.85 * is(manner == 11)), wrap: 0.45 * is(manner == 11), ball: is(side == 1 && ball.is_some()), ..default() };
         held.towards(to, 1.0 - (-10.0 * dt).exp());
     }
     let holds: [Option<Vec3>; 2] = std::array::from_fn(|arm| wrists.0[arm].or(used[arm].map(|u| u.0)).or(edge.map(|(at, way)| {
