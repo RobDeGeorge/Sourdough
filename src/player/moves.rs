@@ -70,6 +70,9 @@ pub struct MovesRecipe {
     pub scale_high: f32,
     pub scale_fast: f32,
     pub scale_off: f32,
+    /// On rock steeper than the first, in degrees, whoever stands still slips, and below the second holds again; 90 is never (`slips.rs`).
+    pub slips_from: f32,
+    pub slips_hold: f32,
     /// The second jump, in the air: up at this speed.
     pub second: f32,
     /// Space counts so many seconds after an edge, and so many before landing (switch `forgiving_jumps`).
@@ -151,6 +154,8 @@ impl Default for MovesRecipe {
             scale_high: 4.2,
             scale_fast: 5.5,
             scale_off: 5.0,
+            slips_from: 38.0,
+            slips_hold: 34.0,
             second: 5.0,
             late: 0.12,
             early: 0.15,
@@ -215,6 +220,8 @@ impl Recipe for MovesRecipe {
             (&mut self.scale_high, 2.2, 8.0),
             (&mut self.scale_fast, 1.0, 14.0),
             (&mut self.scale_off, 0.0, 12.0),
+            (&mut self.slips_from, 20.0, 90.0),
+            (&mut self.slips_hold, 15.0, 90.0),
             (&mut self.second, 0.0, 10.0),
             (&mut self.late, 0.0, 0.4),
             (&mut self.early, 0.0, 0.4),
@@ -311,11 +318,13 @@ pub struct Moves {
     /// How high the soles were when they last stood, and which way the wall looked that one has gone up since.
     floor: f32,
     scaled: Option<Vec3>,
+    /// Standing on rock too steep for that.
+    pub slip: super::slips::Slips,
 }
 
 impl Default for Moves {
     fn default() -> Self {
-        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, no_way: (Vec3::ZERO, 0.0), slung: false, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false, stood: false, lies: Vec3::Y, still: (Vec3::ZERO, 0.0), runs: 0.0, shift_up: false, floor: f32::MIN, scaled: None }
+        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, no_way: (Vec3::ZERO, 0.0), slung: false, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false, stood: false, lies: Vec3::Y, still: (Vec3::ZERO, 0.0), slip: default(), runs: 0.0, shift_up: false, floor: f32::MIN, scaled: None }
     }
 }
 
@@ -479,6 +488,11 @@ impl Moves {
             Doing::Over { done, takes, .. } if self.both_hands() => Some((done - ago / takes).max(0.0)),
             _ => None,
         }
+    }
+
+    /// How one slips down steep rock, if one does: which way, how fast, and for how long already.
+    pub fn slips(&self) -> Option<super::slips::Slipping> {
+        self.slip.now()
     }
 
     /// Whether one hangs by the hands.
