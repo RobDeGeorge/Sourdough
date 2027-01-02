@@ -33,6 +33,9 @@ const STEERS: f32 = 0.35;
 /// From her middle one can get on, metres. And so far to her left one gets off.
 const REACH: f32 = 1.9;
 const OFF: f32 = 1.9;
+/// So near, across the water, a swimmer gets on, and no deeper under her than this.
+const SWIMS: f32 = 3.0;
+const DIVES: f32 = 3.5;
 /// How deep the feet of a swimmer hang: let go higher, one drops and goes under.
 const FLOATS: f32 = 1.50;
 /// Where the handlebar turns about its post.
@@ -323,6 +326,12 @@ fn from_hull(at: &Transform, place: Vec3) -> f32 {
     on.distance(Vec3::new(0.0, 0.0, on.z.clamp(-1.8, 2.0)))
 }
 
+/// Whether one is near enough to get on. Over deep water she hovers two metres above a swimmer's feet, and one gets off beside her further
+/// out than `REACH`: for who swims only the way across the water counts, or nobody in the sea would ever get on again.
+fn in_reach(at: &Transform, feet: Vec3, swims: bool) -> bool {
+    if swims { at.translation.y - feet.y < DIVES && from_hull(at, feet.with_y(at.translation.y)) < SWIMS } else { from_hull(at, feet) < REACH }
+}
+
 /// Where one gets on, on the side one stands on.
 fn beside(at: &Transform, feet: Vec3) -> Vec3 {
     let side = if at.compute_affine().inverse().transform_point3(feet).x < 0.0 { -1.0 } else { 1.0 };
@@ -366,6 +375,7 @@ fn board(
 ) {
     let (me, mut motion, mut mode) = player.into_inner();
     let mut now = None;
+    let swims = sea.surface(motion.feet()).is_some_and(|w| w - motion.feet().y > 1.0) && motion.ground.is_none();
     for (mut her, at) in &mut hers {
         if her.ridden {
             // Flown off by oneself, or fetched away.
@@ -380,7 +390,7 @@ fn board(
             her.leaving |= intent.interact && her.on >= 1.0;
             // Gas again, and one stays.
             her.leaving &= intent.travel.z <= 0.0 || her.down;
-        } else if *mode == MoveMode::Walk && switches.on("skimmer") && (her.comes.is_some() || from_hull(at, motion.feet()) < REACH) {
+        } else if *mode == MoveMode::Walk && switches.on("skimmer") && (her.comes.is_some() || in_reach(at, motion.feet(), swims)) {
             now = Some("skim_near");
             let asks = intent.interact && !claimed.0;
             let slowly = switches.on("skimmer_mounts");
@@ -388,7 +398,6 @@ fn board(
             let far = to.with_y(0.0).distance(motion.feet().with_y(0.0));
             // Who swims goes there swimming; who would have to step off a dock gets on from where they are.
             let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities([me]);
-            let swims = sea.surface(motion.feet()).is_some_and(|w| w - motion.feet().y > 1.0) && motion.ground.is_none();
             let walks = || swims || motion.ground.is_some() && space.cast_ray(to.with_y(motion.feet().y + 0.6), Dir3::NEG_Y, 1.2, true, &solid).is_some();
             if asks && slowly && far > NEAR && her.comes.is_none() && walks() {
                 her.comes = Some(0.0);
@@ -819,6 +828,19 @@ mod tests {
     }
 
     /// From bow and stern one comes to where one gets on, and through neither hull nor floats.
+    /// Whoever got off over deep water never got on again: she hung too high over them, and they were let off out of reach (2 January).
+    #[test]
+    fn a_swimmer_gets_on_again_from_both_sides_and_in_waves() {
+        for (side, wave, lean) in [-1.0, 1.0].into_iter().flat_map(|s| [-0.4, 0.0, 0.4].into_iter().flat_map(move |w| [-0.15, 0.0, 0.15].map(|l| (s, w, l)))) {
+            // She hovers 0.9 m over the water; the swimmer's feet go up and down with their own wave, and the sea carries them off a little.
+            let at = Transform::from_xyz(40.0, 0.9, -30.0).with_rotation(Quat::from_rotation_y(0.7) * Quat::from_rotation_z(lean));
+            let feet = at.transform_point(Vec3::new(side * (OFF + 0.3), 0.0, 0.2)).with_y(wave - FLOATS);
+            assert!(in_reach(&at, feet, true), "side {side}, wave {wave}, lean {lean}");
+            assert!(!in_reach(&at, feet - Vec3::Y * 6.0, true), "not from the bottom of the sea");
+            assert!(!in_reach(&at, feet, false), "who stands that far below her does not reach her");
+        }
+    }
+
     #[test]
     fn one_goes_round_her() {
         for feet in [Vec3::new(0.1, 0.0, -3.4), Vec3::new(-0.2, 0.0, 3.6), Vec3::new(1.0, 0.0, -2.6), Vec3::new(-2.2, 0.0, 1.9), Vec3::new(2.4, 0.0, 0.2)] {
