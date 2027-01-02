@@ -78,6 +78,9 @@ pub struct Outside {
     butt: [f32; 3],
     hollow: [f32; 3],
     pub turned: f32,
+    /// A small thing swings with the stride, so much of how far one knee is ahead of the other. Nothing: it is held still, as a gun is.
+    #[serde(default)]
+    pub swings: f32,
 }
 
 /// The butt is as high as this to either side of its middle, and so thick.
@@ -85,6 +88,8 @@ const PLATE: f32 = 0.05;
 const THICK: f32 = 0.012;
 /// So far it may press into the cloth, and as far as that `Bulk` is too thick for it, being the furthest of a hand's breadth all round.
 const GIVES: f32 = 0.025;
+/// No further does a small thing swing to and fro.
+const SWING: f32 = 0.12;
 
 impl Outside {
     /// How far the thing is to be moved that an eye, which looks to `look`, has at `held` before it, all as the body is seen. Further out
@@ -93,6 +98,10 @@ impl Outside {
         let chest = body.turn[CHEST];
         let turn = look * held.turn;
         let mut at = body.at[ARMS[1][1]] + chest * Vec3::from(self.hollow);
+        // The right hand goes with the left knee, and a little up as it comes forward.
+        let ahead = (body.at[LEGS[0][3]] - body.at[LEGS[1][3]]).dot(chest * Vec3::NEG_Z);
+        let swing = (ahead * self.swings).clamp(-SWING, SWING);
+        at += chest * Vec3::new(0.0, swing.max(0.0) * 0.5, -swing);
         for _ in 0..10 {
             if [-PLATE, 0.0, PLATE].iter().all(|up| inside(at + turn * Vec3::Y * *up, THICK).is_none_or(|(deep, _)| deep < GIVES)) {
                 break;
@@ -366,6 +375,24 @@ mod tests {
         let front = |at: Vec3, round: f32| Some((at.z + 0.10 + round, Vec3::NEG_Z)).filter(|(deep, _)| *deep > 0.0);
         let thick = it.moves(&body, Quat::IDENTITY, held, front) - it.moves(&body, Quat::IDENTITY, held, |_, _| None);
         assert!(thick.z < -0.02 && thick.x.abs() < 1e-5, "{thick}");
+    }
+
+    /// Note of #500: with the glass in the hand the arm was stretched out before the eyes as one ran.
+    #[test]
+    fn a_small_thing_is_held_close_and_swings_with_the_stride() {
+        let (rest, eyes) = crate::world::gait::tests::made();
+        let it = of("Hop_Glass").unwrap().outside.unwrap();
+        let held = crate::world::draw::manner("Hop_Glass").rest;
+        let at = |left_knee: f32| {
+            let mut body = Body { at: rest.map(|p| p - eyes), turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
+            body.at[LEGS[0][3]].z -= left_knee;
+            (held.at + it.moves(&body, Quat::IDENTITY, held, |_, _| None), body.at[ARMS[1][1]])
+        };
+        for knee in [-0.5, -0.2, 0.0, 0.2, 0.5] {
+            let (hand, shoulder) = at(knee);
+            assert!((0.25..0.47).contains(&hand.distance(shoulder)), "{knee}: {}", hand.distance(shoulder));
+        }
+        assert!(at(0.4).0.z < at(0.0).0.z - 0.05 && at(-0.4).0.z > at(0.0).0.z + 0.05);
     }
 
     #[test]
