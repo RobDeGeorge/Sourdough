@@ -280,11 +280,13 @@ pub struct Moves {
     /// Whether the feet were on the ground a tick ago, and which way up it was there, under the middle of the body.
     stood: bool,
     lies: Vec3,
+    /// In the air: from where one has not got away, and for how many seconds.
+    still: (Vec3, f32),
 }
 
 impl Default for Moves {
     fn default() -> Self {
-        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, slung: false, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false, stood: false, lies: Vec3::Y }
+        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, slung: false, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false, stood: false, lies: Vec3::Y, still: (Vec3::ZERO, 0.0) }
     }
 }
 
@@ -315,6 +317,10 @@ const DEEP: f32 = 0.10;
 const ELSEWHERE: f32 = 1.5;
 /// So long one hangs before going on forward pulls one up; Space does it at once.
 const GATHERS: f32 = 0.45;
+/// Where there is no way up, or none any more, one lets go by oneself after so many seconds.
+const GIVES_UP: f32 = 1.0;
+/// Whoever is in the air and has not got this far, in metres, for so many seconds is wedged there.
+const STUCK: (f32, f32) = (0.03, 0.5);
 /// So far before a ladder one's middle is, and beside a rope; and so near to that place one gets hold of it.
 const BEFORE: f32 = 0.45;
 const BESIDE: f32 = 0.30;
@@ -686,6 +692,10 @@ impl Moves {
         if !fits(&solids.tall, feet, HALF_HEIGHT) || solids.tall.clearance(feet + Vec3::Y * HALF_HEIGHT, Vec3::NEG_Y, 0.2) < 0.1 {
             return false;
         }
+        // Nor does anybody hold on where there is no way up: they would only hang there (note 173).
+        if pulls_up(feet, edge, into, &solids.low).is_none() {
+            return false;
+        }
         // Whoever comes at a run and wants on does not hang there first.
         let (fast, on) = (self.had.dot(into), ask.way.dot(into));
         if ask.sprint && ask.flow.hands && fast >= r.slide_from && on > STRAIGHT && let Some((by, to)) = pulls_up(m.feet(), edge, into, &solids.low) {
@@ -719,6 +729,11 @@ impl Moves {
             lets_go(self);
             return false;
         }
+        // Something may stand there by now. Then Space lets go as well, and after a moment one does by oneself.
+        if (ask.jump || long > GIVES_UP) && pulls_up(hung(edge, into, r), edge, into, &solids.low).is_none() {
+            lets_go(self);
+            return false;
+        }
         // The body swings in under the hands, and does not jump there.
         let to = hung(edge, into, r) + Vec3::Y * HALF_HEIGHT;
         m.pos = m.pos.move_towards(to, (2.5 + 10.0 * m.pos.distance(to)) * secs);
@@ -743,11 +758,29 @@ impl Moves {
             if let Some(next) = ledge(feet, &solids.tall, into, r).filter(|(at, _)| (at.y - edge.y).abs() < 0.12)
                 && ledge(feet + reach, &solids.tall, into, r).is_some()
                 && fits(&solids.tall, hung(next.0, next.1, r), HALF_HEIGHT)
+                && pulls_up(hung(next.0, next.1, r), next.0, next.1, &solids.low).is_some()
             {
                 (edge, into) = next;
             }
         }
         self.doing = Doing::Hangs { edge, into, long: long + secs };
+        true
+    }
+
+    /// Between a post, a brace and a roof one can come to rest with no ground under the feet. After a moment one is put beside it: the
+    /// nearest place with room for the body from where one falls or stands, and never through anything. Whether that happened.
+    pub fn frees(&mut self, m: &mut Motion, solids: &Solids, dt: Duration) -> bool {
+        if m.ground.is_some() || m.pos.distance(self.still.0) > STUCK.0 {
+            self.still = (m.pos, 0.0);
+            return false;
+        }
+        self.still.1 += dt.as_secs_f32();
+        if self.still.1 < STUCK.1 {
+            return false;
+        }
+        self.still.1 = 0.0;
+        let Some(to) = solids.way_out(m.pos) else { return false };
+        (m.pos, m.vel, self.still.0) = (to, Vec3::ZERO, to);
         true
     }
 
@@ -1015,9 +1048,15 @@ fn off_top(on: &Climb, feet: Vec3, low: &Solids, r: &MovesRecipe) -> Option<Doin
 }
 
 /// From there up over an edge that the hands hold: by where, and to where, if there is room for a low body all the way.
+/// A roof goes on rising behind its eaves, and one goes up along it.
 fn pulls_up(from: Vec3, edge: Vec3, into: Vec3, low: &Solids) -> Option<(Vec3, Vec3)> {
-    let up = |far: f32| (edge + into * far).with_y(edge.y + 0.04);
-    let (by, to) = (up(-BODY_RADIUS - 0.04), up(BODY_RADIUS + 0.1));
+    const STEEPEST: f32 = 0.25;
+    let up = |far: f32, rise: f32| (edge + into * far).with_y(edge.y + 0.04 + rise);
+    let far = BODY_RADIUS + 0.1;
+    let over = up(far, STEEPEST);
+    let top = low.query.spatial_query.cast_ray(over.real(), Dir3::NEG_Y, (STEEPEST + 0.04).real(), true, low.filter);
+    let rise = top.filter(|h| h.distance > 0.01 && walkable(h.normal.f32())).map_or(0.0, |h| (STEEPEST + 0.04 - h.distance.f32()).max(0.0));
+    let (by, to) = (up(-BODY_RADIUS - 0.04, 0.0), up(far, rise));
     let clear = (0..=8).all(|i| fits(low, by.lerp(to, i as f32 / 8.0), LOW_HALF)) && fits(low, from.lerp(by, 0.5), LOW_HALF);
     clear.then_some((by, to))
 }
@@ -1442,6 +1481,99 @@ mod tests {
         let board = block(Vec3::new(0.04, 0.12, 6.0), Vec3::new(-0.02, 2.54, 0.0));
         let path = steered(&mut world([wall(4.0, 6.0), board]), Vec3::X * -1.2, 2.0, false, false, |m, _, _| (Vec3::X, m.ground.is_some(), false));
         assert!(path.iter().all(|(_, s)| !s.hanging()));
+    }
+
+    /// A shed's roof that rises by 17 degrees behind its eaves, as at the smithy; the post stands behind them.
+    fn eaves(front: f32) -> [(Collider, Transform); 2] {
+        let roof = [(0.0, front), (0.0, front - 0.14), (3.0, front + 0.92), (3.0, front + 0.78)];
+        let corners: Vec<_> = roof.iter().flat_map(|(x, y)| [-3.0, 3.0].map(|z| Vec3::new(*x, *y, z).real())).collect();
+        [(Collider::convex_hull(&corners).unwrap(), Transform::IDENTITY), block(Vec3::new(0.2, 2.6, 0.2), Vec3::new(0.55, 1.3, 0.0))]
+    }
+
+    /// Note 173: under the eaves of the smithy the owner hung by one hand, and Space did nothing.
+    #[test]
+    fn up_over_the_eaves_of_a_roof_and_nobody_stays_hanging_there() {
+        for front in [2.6, 2.82, 3.0] {
+            for from in [-1.6, -1.1, -0.7, -0.45] {
+                for sprint in [false, true] {
+                    let path = steered(&mut world(eaves(front)), Vec3::new(from, 0.0, 0.1), 5.0, sprint, false, |m, _, _| (if m.pos.x < 0.8 { Vec3::X } else { Vec3::ZERO }, m.ground.is_some() && m.feet().y < 0.1, false));
+                    let hung = path.iter().filter(|(_, s)| s.hanging()).count();
+                    assert!(hung < 64, "{front} from {from}, sprint {sprint}: hung for {hung} ticks");
+                    assert!(path.iter().any(|(m, _)| m.ground.is_some() && m.feet().y > front), "{front} from {from}, sprint {sprint}: {:?}", path.last());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nobody_holds_on_to_an_edge_with_no_room_over_it() {
+        let over = block(Vec3::new(6.0, 0.2, 6.0), Vec3::new(3.0, 2.6 + 0.7, 0.0));
+        for sprint in [false, true] {
+            let path = steered(&mut world([wall(2.6, 6.0), over.clone()]), Vec3::X * -1.6, 4.0, sprint, false, |m, _, _| (Vec3::X, m.ground.is_some(), false));
+            assert!(path.iter().all(|(_, s)| !s.hanging()), "sprint {sprint}");
+        }
+    }
+
+    /// Something has come over the edge one already hangs from: Space lets go at once, and else one does by oneself.
+    #[test]
+    fn with_no_way_up_any_more_one_lets_go() {
+        let over = block(Vec3::new(6.0, 0.2, 6.0), Vec3::new(3.0, 4.0 + 0.7, 0.0));
+        for (way, press, ticks) in [(Vec3::ZERO, usize::MAX, 70), (Vec3::X, usize::MAX, 70), (Vec3::ZERO, 10, 11), (Vec3::X, 10, 11)] {
+            let hung = world([wall(4.0, 6.0), over.clone()])
+                .world_mut()
+                .run_system_once(move |query: MoveAndSlide| {
+                    let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
+                    let both = Both { tall: Solids { query: &query, shape: &tall, filter: &filter }, low: Solids { query: &query, shape: &short, filter: &filter } };
+                    let (r, edge) = (MovesRecipe::default(), Vec3::Y * 4.0);
+                    let mut m = Motion { ground: None, ..Motion::standing_at(hung(edge, Vec3::X, &r)) };
+                    let mut moves = Moves { doing: Doing::Hangs { edge, into: Vec3::X, long: 0.0 }, ..default() };
+                    let mut ticks = 0;
+                    for i in 0..300 {
+                        let ask = Ask { way, sprint: false, jump: i == press, crouch: false, air: true, hangs: true, climb: None, cable: None, keys: Vec2::ZERO, flow: FLOWS };
+                        if !moves.advance(&mut m, &both, ask, &r, TICK) {
+                            motion::advance(&mut m, &both.tall, way * 4.6, false, TICK);
+                        }
+                        ticks += moves.hanging() as usize;
+                    }
+                    assert!(m.ground.is_some() && m.feet().y < 0.1, "{m:?}");
+                    ticks
+                })
+                .unwrap();
+            assert!(hung <= ticks, "{way} {press}: hung for {hung} ticks");
+        }
+    }
+
+    /// For some seconds without a key, or hammering Space; how often one was freed, and where one is then.
+    fn waits(solids: Vec<(Collider, Transform)>, feet: Vec3, jumps: bool) -> (usize, Motion) {
+        world(solids)
+            .world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (shape, filter) = (motion::body_collider(), SpatialQueryFilter::default());
+                let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                let (mut m, mut moves, mut freed) = (Motion { ground: None, ..Motion::standing_at(feet) }, Moves::default(), 0);
+                for _ in 0..400 {
+                    let jump = jumps && m.ground.is_some();
+                    motion::advance(&mut m, &solids, Vec3::ZERO, jump, TICK);
+                    freed += moves.frees(&mut m, &solids, TICK) as usize;
+                }
+                (freed, m)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn whoever_is_wedged_in_the_air_is_put_beside_it() {
+        let (sin, cos) = 65.0f32.to_radians().sin_cos();
+        let funnel = || [1.0, -1.0].map(|s: f32| (Collider::cuboid(1.0, 0.1, 0.5), Transform::from_xyz(s * 0.5 * cos, 1.5 + 0.5 * sin, 0.0).with_rotation(Quat::from_rotation_z(s * 65.0f32.to_radians())))).to_vec();
+        let (freed, m) = waits(funnel(), Vec3::Y * 2.3, false);
+        assert!(freed == 1 && m.ground.is_some() && m.feet().y < 0.1, "{freed} times, {m:?}");
+        // And nobody who only jumps, stands, falls or is shut in by walls is put anywhere.
+        assert_eq!(waits(vec![], Vec3::Y * 9.0, false).0, 0);
+        let (freed, m) = waits(vec![], Vec3::ZERO, true);
+        assert!(freed == 0 && m.pos.xz().length() < 0.01);
+        let walls = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].map(|way| block(Vec3::new(if way.x == 0.0 { 2.2 } else { 0.1 }, 6.0, if way.z == 0.0 { 2.2 } else { 0.1 }), way * 1.05 + Vec3::Y * 3.0));
+        let (_, m) = waits(funnel().into_iter().chain(walls).collect(), Vec3::Y * 2.3, false);
+        assert!(m.pos.xz().abs().max_element() < 1.0, "through a wall: {m:?}");
     }
 
     #[test]
