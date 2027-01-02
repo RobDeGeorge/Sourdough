@@ -1,0 +1,65 @@
+{
+  "name": "Fire comes to the front",
+  "about": "A warm low note with embers in it.",
+  "tags": [
+    "spell"
+  ],
+  "inputs": [
+    {
+      "name": "force",
+      "at": 0.6,
+      "about": "how large it is"
+    }
+  ],
+  "knobs": {
+    "level": -6,
+    "hold": 0.7,
+    "vary_pitch": 0.3,
+    "vary_level": 1.5,
+    "vary_time": 0.05,
+    "room.level": 0,
+    "out.low_cut": 70,
+    "1.kind": "struck",
+    "1.level": -3,
+    "1.material": 0.9,
+    "1.pitch": 293.7,
+    "1.ring": 0.45,
+    "1.bright": 0.25,
+    "2.kind": "struck",
+    "2.level": -12,
+    "2.material": 0.9,
+    "2.pitch": 440.54999999999995,
+    "2.ring": 0.315,
+    "2.bright": 0.25,
+    "2.delay": 0.012,
+    "3.kind": "noise",
+    "3.level": -9,
+    "3.color": 0.3,
+    "3.spread": 0.3,
+    "3.attack": 0.03,
+    "3.decay": 0.28,
+    "3.filter": "band",
+    "3.cutoff": 520,
+    "3.cutoff_bend": 0.7,
+    "3.cutoff_time": 0.2,
+    "3.q": 0.7,
+    "4.kind": "sparks",
+    "4.level": -13,
+    "4.pitch": 1700,
+    "4.scatter": 16,
+    "4.color": 0.9,
+    "4.rate": 38,
+    "4.spark": 0.006,
+    "4.spread": 0.4,
+    "4.attack": 0.02,
+    "4.stay": 0.08,
+    "4.decay": 0.3
+  },
+  "routes": [
+    {
+      "from": "chance",
+      "to": "1.level",
+      "by": 0.04
+    }
+  ]
+}

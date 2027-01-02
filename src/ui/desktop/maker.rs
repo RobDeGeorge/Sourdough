@@ -4,6 +4,8 @@
 //! What is made is a `Person` (`folk.rs`), drawn by `figure.rs`. Several are kept side by side, and nothing of it is
 //! kept before Done.
 
+use std::sync::atomic::Ordering;
+
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
@@ -13,11 +15,11 @@ use bevy::window::PrimaryWindow;
 
 use super::Panel;
 use super::figure::{CLOSED, Figure, LARGE};
-use super::folk::{BODY, BUILDS, BUILT, DYES, EYES, FACE, FEET, Folk, Garment, HAIR, HANDS, HATS, LEGS, MANES, MOST, Person, SKIN, TONES, looks};
+use super::folk::{BODY, BUILDS, BUILT, DYES, EYES, FACE, FACE_PARTS, FEET, Folk, Garment, HAIR, HANDS, HATS, LEGS, MANES, MOST, PARTS, Person, SKIN, TONES, looks};
 use super::keep::Kept;
 use super::look::{Theme, bold, font, glass, gold, ink, muted, pearl, rim, window, words};
 use super::menu::Menu;
-use super::someone::{BEARDS, HEADS, LETTERS, Style, TOPS, Tone, named};
+use super::someone::{BEARDS, HEADS, Head, LETTERS, Style, TOPS, Tone, named};
 use super::studio::Studio;
 use super::typing::{Typed, line, set_words, take_keys};
 use crate::messages::{Click, ToUi, ui_sound};
@@ -58,6 +60,8 @@ enum Pick {
     Head,
     /// Another face, mixed into it.
     With,
+    /// Whose this one of `PARTS` is.
+    Part(usize),
     Skin,
     Eyes,
     Cut,
@@ -122,7 +126,11 @@ fn rows(group: usize) -> Vec<Row> {
     match group {
         0 => vec![Row::Pick("People", Pick::Who), Row::Pick("Start from", Pick::Look), Row::Slide("Man / woman", Slide::Kit("figure", true)), Row::Slide("Age", Slide::Kit("age", false)), Row::Pick("Body", Pick::Build), Row::Slide("Height", Slide::Kit("height", true)), Row::Pick("Skin", Pick::Skin), Row::Pick("Hair", Pick::Cut)],
         1 => [Row::Pick("Face", Pick::Head), Row::Pick("Mixed with", Pick::With), Row::Slide("How much", Slide::Mix)].into_iter().chain(FACE[0].sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, false)))).collect(),
-        i if i <= FACE.len() => FACE[i - 1].sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, false))).collect(),
+        i if i <= FACE.len() => {
+            // Small pictures of everybody's, above the sliders that change them further.
+            let part = ["Eyes", "Nose", "Mouth", "Head, ears", "Cheeks, jaw"].iter().position(|name| *name == FACE[i - 1].name).filter(|_| FACE_PARTS.load(Ordering::Relaxed));
+            part.map(|k| Row::Pick(PARTS[k].1, Pick::Part(k))).into_iter().chain(FACE[i - 1].sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, false)))).collect()
+        }
         i if i == clothes => [("Top", Wears::Top), ("Pants", Wears::Legs), ("Boots", Wears::Feet)].iter().flat_map(|(says, w)| [Row::Pick(says, Pick::Is(*w)), Row::Pick("  Color", Pick::Dye(*w)), Row::Slide("  Wear", Slide::Worn(*w))]).chain([Row::Pick("Hands", Pick::Is(Wears::Hands))]).collect(),
         i if i == clothes - 1 => [Row::Pick("Type", Pick::Build)].into_iter().chain(BODY.sliders.iter().map(|(name, says)| Row::Slide(says, Slide::Kit(name, true)))).collect(),
         i if i == FACE.len() + 1 => [Row::Pick("Skin", Pick::Skin)].into_iter().chain(SKIN.iter().enumerate().map(|(k, (_, says))| Row::Slide(says, Slide::Skin(k)))).chain([Row::Pick("Eyes", Pick::Eyes)]).collect(),
@@ -162,6 +170,8 @@ enum Offer {
     Tones(&'static [Tone]),
     Dyes,
     Heads,
+    /// One of `PARTS`, each by its own picture.
+    Parts(usize),
     People,
     Looks,
     Builds,
@@ -174,6 +184,7 @@ impl Pick {
             Pick::Look => Offer::Looks,
             Pick::Build => Offer::Builds,
             Pick::Head | Pick::With => Offer::Heads,
+            Pick::Part(k) => Offer::Parts(k),
             Pick::Skin => Offer::Tones(&TONES),
             Pick::Eyes => Offer::Tones(&EYES),
             Pick::Hair => Offer::Tones(&MANES),
@@ -193,7 +204,8 @@ impl Pick {
             Offer::Styles(s) => s.len(),
             Offer::Tones(t) => t.len(),
             Offer::Dyes => DYES.len() + 1,
-            Offer::Heads => HEADS.len(),
+            // One's own first, then all the others.
+            Offer::Heads | Offer::Parts(_) => HEADS.len(),
             Offer::People => folk.all.len(),
             Offer::Looks => looks().len(),
             Offer::Builds => BUILDS.len(),
@@ -211,6 +223,7 @@ impl Pick {
             Pick::Head => HEADS.iter().position(|h| h.id == who.from),
             // One's own face: nobody is mixed in.
             Pick::With => HEADS.iter().position(|h| h.id == if who.mix > 0.0 && !who.with.is_empty() { &who.with } else { &who.from }),
+            Pick::Part(k) => Some(who.parts.get(PARTS[k].0).and_then(|whose| others(&who.from).position(|h| h.id == whose)).map_or(0, |i| i + 1)),
             Pick::Eyes => EYES.iter().position(|t| Some(*t) == who.eyes),
             Pick::Skin => TONES.iter().position(|t| *t == who.skin),
             Pick::Hair => MANES.iter().position(|t| *t == who.hair),
@@ -243,6 +256,7 @@ impl Pick {
             Pick::Build => BUILT.iter().zip(BUILDS[i].1).for_each(|(name, v)| Slide::Kit(name, true).put(who, v)),
             Pick::Head => {
                 who.from = HEADS[i].id.into();
+                who.parts.retain(|_, whose| *whose != who.from);
                 if who.with == who.from {
                     (who.with, who.mix) = (String::new(), 0.0);
                 }
@@ -252,6 +266,10 @@ impl Pick {
                 who.with = HEADS[i].id.into();
                 who.mix = if who.mix > 0.0 { who.mix } else { 0.5 };
             }
+            Pick::Part(k) => match i.checked_sub(1).and_then(|i| others(&who.from).nth(i)) {
+                Some(head) => _ = who.parts.insert(PARTS[k].0.into(), head.id.into()),
+                None => _ = who.parts.remove(PARTS[k].0),
+            },
             Pick::Skin => who.skin = TONES[i],
             Pick::Eyes => who.eyes = Some(EYES[i]),
             Pick::Hair => who.hair = MANES[i],
@@ -383,6 +401,7 @@ impl Draft {
                 Row::Slide(_, Slide::Skin(k)) => _ = who.skin_is.remove(SKIN[k].0),
                 Row::Slide(_, Slide::Mix) => (who.with, who.mix) = (String::new(), 0.0),
                 Row::Slide(_, slide) => slide.put(who, 0.0),
+                Row::Pick(_, Pick::Part(k)) => _ = who.parts.remove(PARTS[k].0),
                 Row::Pick(_, Pick::Eyes) => who.eyes = None,
                 Row::Pick(_, Pick::Skin) => who.skin = fresh.skin,
                 Row::Pick(_, Pick::Hair) => who.hair = fresh.hair,
@@ -518,6 +537,20 @@ fn setup(mut commands: Commands, figure: &Figure) {
         button(&mut commands, feet, Press::Do(what), says, what == Do::Done, 34.0);
     }
 }
+
+/// Everybody but this one: whoever a part of the face can be had from.
+fn others(from: &str) -> impl Iterator<Item = &'static Head> {
+    HEADS.iter().filter(move |h| h.id != from)
+}
+
+/// Only the part itself, cut out of a picture of that head by `blender/people/kit/partpictures.py`.
+fn part_picture(k: usize, head: &str) -> String {
+    format!("things/people/page/parts/{}-{head}.jpg", PARTS[k].0)
+}
+
+/// As wide as six go beside each other, and as high as the part needs, in the order of `PARTS`.
+const PART_WIDE: f32 = 65.0;
+const PART_HIGH: [f32; 5] = [33.0, 65.0, 43.0, 65.0, 47.0];
 
 /// The face one chooses: as it is drawn now, made anew or not.
 fn head_picture(head: &str) -> String {
@@ -964,16 +997,18 @@ fn name(entry: Single<(Entity, &EditableText), With<NameLine>>, focus: Res<Input
 }
 
 /// The lines of a group, laid out anew for another group or when there are more people.
-fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, into: Single<Entity, With<Pane>>, mut shown: Local<Option<(Entity, usize, Vec<String>)>>) {
+fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, into: Single<Entity, With<Pane>>, mut shown: Local<Option<(Entity, usize, Vec<String>, String, bool)>>) {
     let into = *into;
     let people: Vec<String> = if draft.group == 0 { draft.folk.all.iter().map(|p| if p.name.is_empty() { "no name".into() } else { p.name.clone() }).collect() } else { vec![] };
-    let now = draft.open.then_some((into, draft.group, people));
+    // Whoever's face it is stands first among the parts.
+    let from = draft.folk.now().map(|who| who.from.clone()).unwrap_or_default();
+    let now = draft.open.then(|| (into, draft.group, people, if (2..=FACE.len()).contains(&draft.group) { from.clone() } else { String::new() }, FACE_PARTS.load(Ordering::Relaxed)));
     if *shown == now {
         return;
     }
     shown.clone_from(&now);
     commands.entity(into).despawn_children();
-    let Some((_, group, people)) = now else { return };
+    let Some((_, group, people, ..)) = now else { return };
     let all = rows(group);
     let clothes = all.iter().any(|r| matches!(r, Row::Slide(_, Slide::Worn(_))));
     for (i, row) in all.into_iter().enumerate() {
@@ -1046,6 +1081,16 @@ fn lay_out(mut commands: Commands, assets: Res<AssetServer>, draft: Res<Draft>, 
                         }
                     }
                     Offer::Builds => BUILDS.iter().enumerate().for_each(|(k, b)| button(&mut commands, into, Press::Pick(pick, k), b.0, false, 28.0)),
+                    Offer::Parts(part) => {
+                        for (k, head) in std::iter::once(from.as_str()).chain(others(&from).map(|h| h.id)).enumerate() {
+                            let size = Node { width: px(PART_WIDE), height: px(PART_HIGH[part]), border: UiRect::all(px(1.5)), ..default() };
+                            let tile = commands.spawn((ChildOf(into), Press::Pick(pick, k), BorderColor::from(rim()), size, children![(ImageNode::new(assets.load(part_picture(part, head))), Node { width: percent(100), height: percent(100), ..default() })])).id();
+                            if k == 0 {
+                                let over = Node { position_type: PositionType::Absolute, bottom: px(0), left: px(0), right: px(0), justify_content: JustifyContent::Center, ..default() };
+                                commands.spawn((ChildOf(tile), BackgroundColor(ink()), over, children![(Text::new("Own"), font(10.5), TextColor(pearl()), TextLayout::no_wrap())]));
+                            }
+                        }
+                    }
                     Offer::Heads => {
                         let size = face_size(pick == Pick::Head, HEADS.len());
                         for (k, head) in HEADS.iter().enumerate() {
@@ -1149,6 +1194,32 @@ mod tests {
             let (wide, high) = image::image_dimensions(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(&picture)).unwrap();
             assert!(wide == high && wide >= 200, "{picture}");
         }
+        for (k, head) in (0..PARTS.len()).flat_map(|k| HEADS.iter().map(move |h| (k, h.id))) {
+            let picture = part_picture(k, head);
+            let (wide, high) = image::image_dimensions(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(&picture)).unwrap();
+            assert!(wide >= 130 && (wide as f32 / high as f32 - (PART_WIDE - 3.0) / (PART_HIGH[k] - 3.0)).abs() < 0.03, "{picture}: {wide} by {high}");
+        }
+    }
+
+    /// As `lay_out` puts them: 505 high, of which each slider takes 42.
+    #[test]
+    fn parts_and_their_sliders_fit_on_one_page() {
+        for group in 2..=FACE.len() {
+            let all = rows(group);
+            let Some(Row::Pick(_, Pick::Part(k))) = all.first() else { panic!("no parts in {}", group_name(group)) };
+            let lines = HEADS.len().div_ceil(((424.0 + 6.0) / (PART_WIDE + 6.0)) as usize) as f32;
+            assert!(lines * (PART_HIGH[*k] + 6.0) - 6.0 + 14.0 + (all.len() - 1) as f32 * 42.0 <= 505.0, "{}", group_name(group));
+        }
+    }
+
+    /// Another face as the first choice has its own parts again, and nobody has a part of themselves.
+    #[test]
+    fn a_part_is_somebody_elses_or_ones_own() {
+        let mut d = draft();
+        Pick::Part(1).take(&mut d.folk, 3);
+        let whose = d.folk.now().unwrap().parts["nose"].clone();
+        Pick::Head.take(&mut d.folk, HEADS.iter().position(|h| h.id == whose).unwrap());
+        assert!(d.folk.now().unwrap().parts.is_empty() && Pick::Part(1).now(&d.folk) == Some(0));
     }
 
     fn draft() -> Draft {
