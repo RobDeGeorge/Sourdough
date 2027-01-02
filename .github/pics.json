@@ -1,0 +1,16 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "16",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_PERSON": "{\"who\": 0, \"all\": [{\"kit\": 1, \"name\": \"x\", \"face\": {\"from\": \"ines\"}, \"body\": {\"build\": -0.2, \"figure\": 1.0}, \"hair\": {\"cut\": \"loose\", \"beard\": \"none\"}, \"wears\": [{\"is\": \"shirt\"}, {\"is\": \"work_trousers\"}, {\"is\": \"laced_boots\"}]}]}"
+ },
+ "views": [
+  {
+   "name": "chin-woman",
+   "route": "tests/routes/uses/chin.json"
+  }
+ ],
+ "as": "routes"
+}

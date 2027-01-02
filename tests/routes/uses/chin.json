@@ -1,0 +1,151 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    77,
+    5.2,
+    196
+   ],
+   "to": [
+    77,
+    196
+   ],
+   "look": [
+    87,
+    6.7,
+    196
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "looks up, from ahead",
+   "to": [
+    77,
+    196
+   ],
+   "look": [
+    87,
+    13.0,
+    196
+   ],
+   "expect": "reach",
+   "outside": [
+    1.7,
+    25,
+    4,
+    0.1
+   ],
+   "linger": 1.0
+  },
+  {
+   "name": "looks up, from the side",
+   "to": [
+    77,
+    196
+   ],
+   "look": [
+    87,
+    13.0,
+    196
+   ],
+   "expect": "reach",
+   "outside": [
+    1.7,
+    85,
+    4,
+    0.1
+   ],
+   "linger": 0.8
+  },
+  {
+   "name": "squats and looks up, from ahead",
+   "to": [
+    77,
+    196
+   ],
+   "look": [
+    87,
+    9.0,
+    196
+   ],
+   "expect": "reach",
+   "outside": [
+    1.7,
+    25,
+    6,
+    0.1
+   ],
+   "crouch": true,
+   "linger": 1.2
+  },
+  {
+   "name": "squats and looks up, from the side",
+   "to": [
+    77,
+    196
+   ],
+   "look": [
+    87,
+    9.0,
+    196
+   ],
+   "expect": "reach",
+   "outside": [
+    1.7,
+    85,
+    6,
+    0.1
+   ],
+   "crouch": true,
+   "linger": 0.8
+  },
+  {
+   "name": "runs, from ahead",
+   "to": [
+    92,
+    196
+   ],
+   "look": [
+    104,
+    6.7,
+    196
+   ],
+   "expect": "reach",
+   "outside": [
+    1.9,
+    25,
+    6,
+    0.1
+   ],
+   "linger": 0.4
+  },
+  {
+   "name": "runs back, from the side",
+   "to": [
+    77,
+    196
+   ],
+   "look": [
+    60,
+    6.7,
+    196
+   ],
+   "expect": "reach",
+   "outside": [
+    1.9,
+    85,
+    6,
+    0.1
+   ],
+   "linger": 0.4
+  }
+ ]
+}
