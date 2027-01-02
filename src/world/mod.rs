@@ -2,6 +2,7 @@
 
 mod rubs;
 mod air;
+pub(crate) mod air_step;
 mod airspace;
 mod beam;
 mod banks;
@@ -286,7 +287,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(tune::TunePlugin);
         app.add_plugins(water::WaterPlugin);
         app.add_plugins((wood::WoodPlugin, places::PlacesPlugin, cave::CavePlugin, glow_worms::GlowWormsPlugin));
-        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, (course::CoursePlugin, climbs::ClimbsPlugin, course_time::CourseTimePlugin, (hop::HopPlugin, holster::HolsterPlugin), crystal::CrystalPlugin), well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cinema::CinemaPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
+        app.add_plugins((yard::YardPlugin, in_hand::InHandPlugin, carry::CarryPlugin, camp::CampPlugin, small::SmallPlugin, (course::CoursePlugin, climbs::ClimbsPlugin, course_time::CourseTimePlugin, (hop::HopPlugin, holster::HolsterPlugin, air_step::AirStepPlugin), crystal::CrystalPlugin), well::WellPlugin, fishing_boat::FishingBoatPlugin, fisherman::FishermanPlugin, robots::RobotsPlugin, lab::LabPlugin, cinema::CinemaPlugin, cellar::CellarPlugin, smithy::SmithyPlugin, hooks::HooksPlugin));
         app.add_plugins((cannon::CannonPlugin, dangers::DangersPlugin, milkshakes::MilkshakesPlugin));
         app.add_plugins((shots::ShotsPlugin, spells::SpellsPlugin, gusts::GustsPlugin, quake::QuakePlugin));
         app.add_plugins(big_tent::BigTentPlugin);
