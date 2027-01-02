@@ -101,16 +101,26 @@ impl Wheel {
         (self.pos.round() as i32).rem_euclid(of.max(1) as i32) as usize
     }
 
+    /// Where it will stand.
+    fn goal(&self) -> f32 {
+        self.glides.map_or(self.pos, |g| g.1).round()
+    }
+
     fn glide(&mut self, to: f32) {
         self.glides = ((to - self.pos).abs() > 1e-3).then_some((self.pos, to, 0.0));
     }
 
     pub fn step(&mut self, asked: Asked, page: usize, of: usize, dt: f32) -> Came {
         let mut came = Came::default();
-        let pressed = asked.down && !std::mem::replace(&mut self.was_down, asked.down);
+        // Written down in every picture, also when it is let go: else the ring opened once and never again.
+        let was_down = std::mem::replace(&mut self.was_down, asked.down);
+        let pressed = asked.down && !was_down;
         if pressed && !self.opens {
             *self = Self { pos: page as f32, began: page as f32, front: page, opens: true, held: Some(0.0), was_down: true, lin: self.lin, near: self.near, ..default() };
             came.opened = true;
+        } else if pressed && self.held.is_none() {
+            // Tapped again while it still turns: one further from where it is going.
+            (self.held, self.began, self.moved, self.rests) = (Some(0.0), self.goal(), 0.0, 0.0);
         }
         if let Some(held) = self.held.filter(|_| asked.down) {
             self.held = Some(held + dt);
@@ -134,7 +144,7 @@ impl Wheel {
                 self.glide(from.round() + asked.notches.round());
             }
         } else if let Some(held) = self.held.take() {
-            if held < TAP && self.pos.round() == self.began {
+            if held < TAP && self.goal() == self.began {
                 // Also of somebody who looks about while tapping.
                 self.glide(self.began + 1.0);
             } else if self.glides.is_none() {
@@ -229,7 +239,7 @@ pub(super) fn sealed(mut sign: Image) -> Image {
     for (i, dot) in sign.data.iter_mut().flat_map(|d| d.chunks_exact_mut(4)).enumerate() {
         let p = Vec2::new((i % wide) as f32 + 0.5, (i / wide) as f32 + 0.5) / wide as f32 * 2.0 - 1.0;
         let (out, round) = (p.length(), p.y.atan2(p.x) / std::f32::consts::TAU * 24.0);
-        let steps_back = 0.30 + 0.70 * ((out - 0.74) / 0.06).clamp(0.0, 1.0);
+        let steps_back = 0.12 + 0.88 * ((out - 0.74) / 0.06).clamp(0.0, 1.0);
         let mark = if (0.70..0.77).contains(&out) && (round - round.round()).abs() < 0.10 { 150.0 } else { 0.0 };
         for c in &mut dot[..3] {
             *c = (*c as f32 * steps_back).max(mark) as u8;
@@ -317,6 +327,28 @@ mod tests {
         goes(&mut wheel, HAND, 0.08, 4);
         assert_eq!(goes(&mut wheel, Asked { down: false, ..HAND }, 0.68, 4), (Some(0), vec![0]), "round again after the last");
         assert!(!wheel.seen());
+    }
+
+    /// It opened once and never again, and the tests each had a new one: the film with three taps showed it.
+    #[test]
+    fn it_opens_again_and_again() {
+        for between in [1.0, 0.15] {
+            let (mut wheel, mut page, mut seen) = (Wheel::default(), 0, vec![]);
+            for tap in 0..14 {
+                for n in 0..((0.08 + if tap < 12 { between } else { 1.5 }) / DT) as u32 {
+                    let came = wheel.step(Asked { down: n < 5 && tap < 12, ..HAND }, page, 4, DT);
+                    seen.extend(came.passes);
+                    page = came.chosen.unwrap_or(page);
+                }
+            }
+            assert_eq!(seen, (1..=12).map(|n| n % 4).collect::<Vec<_>>(), "every {between} s");
+            assert!(page == 0 && !wheel.seen());
+        }
+        let mut wheel = Wheel::default();
+        for _ in 0..3 {
+            assert!(goes(&mut wheel, HAND, 0.5, 4).0.is_none() && wheel.open() == 1.0);
+            assert_eq!(goes(&mut wheel, Asked { down: false, ..HAND }, 1.0, 4).0, Some(0));
+        }
     }
 
     #[test]
