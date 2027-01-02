@@ -821,6 +821,15 @@ impl Moves {
             (self.doing, self.bent, self.springs) = (Doing::Over { from: m.feet(), by, to, done: 0.0, takes: r.catch, then: into * if ask.sprint { r.run * r.catch_keeps } else { r.walk }, edge, past: false, quick: true }, true, false);
             return true;
         }
+        // No way up just there, but further along: one holds on, and goes there hand over hand.
+        if let Some((edge, into)) = ledge(m.feet(), &solids.tall, into, r).filter(|_| ask.hangs && away == 0.0)
+            && fits(&solids.tall, hung(edge, into, r), HALF_HEIGHT)
+            && leads_up(edge, into, solids, r)
+        {
+            (self.doing, self.early, self.last_wall, self.caught, self.leapt) = (Doing::Hangs { edge, into, long: 0.0 }, None, None, None, false);
+            m.vel = Vec3::ZERO;
+            return true;
+        }
         let Some((into, _)) = upright(m, &solids.tall, into, HOLDS, &[0.5, 1.2]) else {
             // The wall ends, and there is nothing to stand on: what is left of the way up carries one on.
             m.vel = into * 1.5 + Vec3::Y * m.vel.y.min(2.5);
@@ -1662,6 +1671,18 @@ mod tests {
         assert!(path.windows(2).all(|p| p[0].0.feet().distance(p[1].0.feet()) < 0.2), "it jumped");
         let end = path.last().unwrap().0;
         assert!(end.ground.is_some() && !end.low && (end.feet().y - 2.6).abs() < 0.05, "{end:?}");
+    }
+
+    /// The owner's wall (note 172): 4 m up to an edge with the boulder close behind it, from the grass below the steps.
+    #[test]
+    fn a_climb_ends_hanging_where_the_way_up_is_further_along() {
+        let solids = [block(Vec3::new(3.0, 4.0, 10.0), Vec3::new(1.5, 2.0, 0.0)), block(Vec3::new(1.15, 1.3, 3.0), Vec3::new(0.92, 4.65, 0.0))];
+        let path = flows(&mut world(solids), Vec3::X * -2.5, 7.0, (true, true, true), Flow { scales: true, ..FLOWS }, |m, s, i| {
+            let way = if s.hanging() && m.pos.z < 2.0 { Vec3::Z } else { Vec3::X };
+            (if m.ground.is_some() && m.feet().y > 3.0 { Vec3::ZERO } else { way }, i > 5 && m.pos.x > -1.3 && m.ground.is_some() && m.feet().y < 0.5, false)
+        });
+        assert!(path.iter().any(|(_, s)| s.scaling().is_some()) && path.iter().any(|(_, s)| s.hanging()), "{:?}", path.last());
+        assert!(path.iter().any(|(m, _)| m.ground.is_some() && m.feet().y > 3.95), "{:?}", path.last());
     }
 
     /// The lap's second step: a boulder stands close behind the edge, and one gets up only to the right of it.
