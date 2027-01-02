@@ -80,10 +80,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     // Never thinner than a dot of the picture, and no brighter for that.
     let wide = max(0.006, dot);
-    let rim = exp(-pow(out / wide, 2.0)) * 0.006 / wide;
-    let halo = exp(-abs(out) / 0.022) * smoothstep(plate.kick.z, HALF + 0.02, length(p));
+    let rim = exp(-(out / wide) * (out / wide)) * 0.006 / wide;
+    let halo = exp(-abs(out) / 0.022) * (1.0 - smoothstep(HALF + 0.02, plate.kick.z, length(p)));
     let wave = (age - WHOLE * 0.6) * RUNS;
-    let ripple = exp(-pow((far - wave) / 0.018, 2.0)) * step(0.0, wave) * exp(-far * 4.0);
+    let ripple = exp(-(far - wave) * (far - wave) / (0.018 * 0.018)) * step(0.0, wave) * exp(-far * 4.0);
     let sole = exp(-far * far / 0.006) * (1.0 - smoothstep(0.04, 0.16, age));
 
     let light = inside * piece * (0.14 + 0.9 * ripple + 0.55 * sole + 0.10 * late) + rim * piece * 1.9 + halo * 0.20 + inside * crack * 0.7;

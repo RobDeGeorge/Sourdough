@@ -122,9 +122,9 @@ struct Ring(Option<f32>, Vec3);
 #[derive(Component)]
 struct Band;
 
-/// The light on the band.
+/// The light on the band, and whether it is on; not yet told at first. It is made anew with every area, so it has to say so itself.
 #[derive(Component)]
-struct Ready(Handle<StandardMaterial>);
+struct Ready(Handle<StandardMaterial>, Option<bool>);
 
 pub struct AirStepPlugin;
 
@@ -158,7 +158,7 @@ fn set_up(
     let ring = plates.add(PlateMaterial { colour: COLOUR.to_vec4(), kick: Vec4::new(0.0, 0.0, RING.1, -2.0) });
     let sheet = meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(RING.1)));
     commands.spawn(((InArea, Layer::People), Name::new("Air_Step_Ring"), Ring(None, Vec3::ZERO), mine.clone(), Mesh3d(sheet), MeshMaterial3d(ring), Transform::default(), Visibility::Hidden, NotShadowCaster));
-    commands.spawn(((InArea, Layer::People), Name::new("Air_Step_On_Hands"), OnHands, mine, PointLight { color: COLOUR.into(), intensity: 0.0, range: 2.0, radius: 0.1, shadow_maps_enabled: false, ..default() }, Transform::default()));
+    commands.spawn(((InArea, Layer::People), Name::new("Air_Step_On_Hands"), OnHands, mine, PointLight { color: COLOUR.into(), intensity: 0.0, range: 2.0, radius: 0.1, shadow_maps_enabled: false, ..default() }, Transform::default(), Visibility::Hidden));
     let metal = painted.add(paint(&area, Kind::Plain, [0.16, 0.17, 0.19], 0.35, 1.0));
     let light = looks.add(StandardMaterial { base_color: Color::BLACK, fog_enabled: false, ..default() });
     commands
@@ -166,7 +166,7 @@ fn set_up(
         .with_children(|band| {
             // Along z, as it is drawn out of its ring.
             band.spawn((Mesh3d(meshes.add(Extrusion::new(Annulus::new(ROUND - 0.0035, ROUND), BROAD))), MeshMaterial3d(metal)));
-            band.spawn((Ready(light.clone()), Mesh3d(meshes.add(Sphere::new(0.008))), MeshMaterial3d(light), Transform::from_xyz(-ROUND, 0.0, 0.0), NotShadowCaster));
+            band.spawn((Ready(light.clone(), None), Mesh3d(meshes.add(Sphere::new(0.008))), MeshMaterial3d(light), Transform::from_xyz(-ROUND, 0.0, 0.0), NotShadowCaster));
         });
 }
 
@@ -287,7 +287,7 @@ fn glows(
     player: Single<(Entity, &Motion), With<Player>>,
     camera: Single<&GlobalTransform, With<crate::player::PlayerCamera>>,
     glow: Single<(&mut Transform, &mut Visibility, &MeshMaterial3d<PlateMaterial>), With<Glow>>,
-    hands: Single<(&mut Transform, &mut PointLight), (With<OnHands>, Without<Glow>)>,
+    hands: Single<(&mut Transform, &mut PointLight, &mut Visibility), (With<OnHands>, Without<Glow>)>,
     space: SpatialQuery,
     mut looks: ResMut<Assets<PlateMaterial>>,
     (mut much, mut rising): (Local<f32>, Local<bool>),
@@ -320,7 +320,9 @@ fn glows(
     if let Some(mut look) = looks.get_mut(&look.0) {
         look.kick.x = AHEAD.0 * *much;
     }
-    let (mut at, mut light) = hands.into_inner();
+    let (mut at, mut light, mut lit) = hands.into_inner();
+    // Dark, it would still be sent to the card in every picture.
+    lit.set_if_neq(if *much > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
     at.translation = camera.transform_point(ON_HANDS.1);
     light.intensity = ON_HANDS.0 * *much;
 }
@@ -365,9 +367,8 @@ fn wear(
     (ends, switches): (Res<Ends>, Res<Switches>),
     moves: Single<&Moves, With<Player>>,
     band: Single<(&mut Transform, &mut Visibility), With<Band>>,
-    ready: Single<&Ready>,
+    mut ready: Single<&mut Ready>,
     mut looks: ResMut<Assets<StandardMaterial>>,
-    mut burns: Local<Option<bool>>,
 ) {
     let (mut at, mut shown) = band.into_inner();
     let wrist = ends.0.and_then(|ends| ends.wrist).filter(|_| switches.on("air_step"));
@@ -378,8 +379,8 @@ fn wear(
     let out = (turn * Vec3::NEG_X).reject_from_normalized(up).normalize_or(up.any_orthonormal_vector());
     *at = Transform::from_translation(wrist + up * UP_THE_ARM).with_rotation(Quat::from_mat3(&Mat3::from_cols(-out, up.cross(-out), up)));
     let is = moves.second().is_none();
-    if *burns != Some(is) && let Some(mut look) = looks.get_mut(&ready.0) {
-        *burns = Some(is);
+    if ready.1 != Some(is) && let Some(mut look) = looks.get_mut(&ready.0) {
+        ready.1 = Some(is);
         // In the picture's own units: the same by day and by night.
         look.emissive = COLOUR * if is { 2.0 } else { 0.02 };
         look.emissive_exposure_weight = 0.0;
