@@ -36,11 +36,13 @@ struct Fan {
     /// How long she has been in the air, and how fast she came down.
     flew: f32,
     falls: f32,
+    /// Kicks in this flight.
+    kicked: u32,
 }
 
 impl Fan {
-    /// So she sounds now, without where; and whether she hops or lands, and how hard, 0 to 1.
-    fn step(&mut self, s: &Sledge, goes: Ride, afloat: bool, dt: f32) -> (Skims, Option<f32>, Option<f32>) {
+    /// So she sounds now, without where; and whether she hops, lands or kicks, and how hard, 0 to 1.
+    fn step(&mut self, s: &Sledge, goes: Ride, afloat: bool, dt: f32) -> (Skims, [Option<f32>; 3]) {
         let (gas, pace) = (goes.gas.clamp(0.0, 1.0), s.vel.length());
         let (fast, burn) = ((pace / FASTEST).clamp(0.0, 1.0), if goes.burn { gas } else { 0.0 });
         let flies = s.aloft > 0.06;
@@ -49,8 +51,10 @@ impl Fan {
         let want = s.power * (0.30 + 0.28 * gas + 0.20 * fast + 0.20 * burn + 0.05 * lean + if flies { 0.10 } else { 0.0 });
         self.spin += (want - self.spin) * (1.0 - (-dt / TURNS[usize::from(want < self.spin)]).exp());
 
-        let hops = (s.pressed < self.pressed && self.pressed > 0.15 && s.vel.y > 1.0).then_some(self.pressed);
+        let hops = (s.pressed < self.pressed && self.pressed > 0.15 && s.vel.y > 1.0 && s.aloft < 0.12).then_some(self.pressed);
         self.pressed = s.pressed;
+        let kicks = (s.kicked > self.kicked).then_some(1.0);
+        self.kicked = s.kicked;
         let lands = (!flies && self.flew > FLEW && self.falls > SOFT).then(|| (self.falls / HARD).min(1.0));
         if flies {
             (self.flew, self.falls) = (s.aloft, -s.vel.y);
@@ -60,8 +64,8 @@ impl Fan {
 
         let low = afloat && !flies && s.power > 0.1;
         let spray = if low { ((pace - THROWS[0]) / (THROWS[1] - THROWS[0])).clamp(0.0, 1.0) } else { 0.0 };
-        let push = gas * (0.45 + 0.55 * burn) * s.power * if flies { 0.35 } else { 1.0 };
-        (Skims { spin: self.spin, push, lean, press: s.pressed, fast: fast.powf(0.8), spray, ..default() }, hops, lands)
+        let push = (gas * (0.45 + 0.55 * burn) * if flies { 0.35 } else { 1.0 }).max(1.0 - s.since / 0.5) * s.power;
+        (Skims { spin: self.spin, push, lean, press: s.pressed, fast: fast.powf(0.8), spray, ..default() }, [hops, lands, kicks])
     }
 }
 
@@ -93,10 +97,13 @@ fn cry(
         return;
     };
     let (sledge, goes, afloat, ridden) = her.heard();
-    let (is, hops, lands) = fan.step(sledge, goes, afloat, time.delta_secs());
+    let (is, [hops, lands, kicks]) = fan.step(sledge, goes, afloat, time.delta_secs());
     let under = at.transform_point(Vec3::Y * 0.3);
     if let Some(much) = hops {
         ui.write(happens(&ear, "skimmer_hop", under, much, 12.0));
+    }
+    if let Some(much) = kicks {
+        ui.write(happens(&ear, "skimmer_boost", under, much, 9.0));
     }
     if let Some(hard) = lands {
         ui.write(happens(&ear, "skimmer_lands", under, hard, 16.0));
@@ -130,11 +137,11 @@ mod tests {
             gas: if (4.6..17.0).contains(&t) { 1.0 } else if (17.8..19.6).contains(&t) { -1.0 } else { 0.0 },
             burn: (7.0..10.0).contains(&t),
             turn: if (10.0..11.6).contains(&t) { 1.0 } else { 0.0 },
-            press: (12.2..12.8).contains(&t),
+            press: (12.2..12.8).contains(&t) || (13.1..13.3).contains(&t),
         }
     }
 
-    fn ride(seconds: f32) -> Vec<(f32, Skims, Option<f32>, Option<f32>)> {
+    fn ride(seconds: f32) -> Vec<(f32, Skims, [Option<f32>; 3])> {
         let (mut s, mut fan) = (Sledge::resting(Vec3::ZERO, 0.0), Fan::default());
         (0..(seconds / DT) as usize)
             .map(|i| {
@@ -142,8 +149,8 @@ mod tests {
                 let sea = t > 14.3;
                 let under = s.springs(DT).map(|p| if sea { 0.10 * (p.x * 0.5 + p.z * 0.35 + t).sin() } else { 0.02 * (p.z * 0.9).sin() });
                 s.step(&Feel::default(), rides(t), under, sea, DT);
-                let (is, hops, lands) = fan.step(&s, rides(t), sea, DT);
-                (t, is, hops, lands)
+                let (is, heard) = fan.step(&s, rides(t), sea, DT);
+                (t, is, heard)
             })
             .collect()
     }
@@ -167,10 +174,11 @@ mod tests {
     #[test]
     fn one_hop_is_heard_once_and_so_is_its_end() {
         let all = ride(24.0);
-        let when = |k: usize| all.iter().filter_map(|a| [a.2, a.3][k].map(|v| (a.0, v))).collect::<Vec<_>>();
-        let (hops, lands) = (when(0), when(1));
+        let when = |k: usize| all.iter().filter_map(|a| a.2[k].map(|v| (a.0, v))).collect::<Vec<_>>();
+        let (hops, lands, kicks) = (when(0), when(1), when(2));
         println!("hops {hops:?}, lands {lands:?}");
         assert!(hops.len() == 1 && hops[0].1 > 0.9);
+        assert!(kicks.len() == 1 && (13.05..13.2).contains(&kicks[0].0), "{kicks:?}");
         assert!(lands.len() == 1 && lands[0].0 > hops[0].0 + 0.5 && lands[0].1 > 0.3, "{lands:?}");
     }
 
@@ -178,7 +186,7 @@ mod tests {
     #[test]
     #[ignore]
     fn write_her_ride() {
-        let rows: Vec<[f32; 9]> = ride(23.0).into_iter().map(|(t, s, a, b)| [t, s.spin, s.push, s.lean, s.press, s.fast, s.spray, a.unwrap_or(0.0), b.unwrap_or(0.0)]).collect();
+        let rows: Vec<[f32; 10]> = ride(23.0).into_iter().map(|(t, s, [a, b, c])| [t, s.spin, s.push, s.lean, s.press, s.fast, s.spray, a.unwrap_or(0.0), b.unwrap_or(0.0), c.unwrap_or(0.0)]).collect();
         std::fs::write(std::env::var("SKIM_RIDE").unwrap(), serde_json::to_string(&rows).unwrap()).unwrap();
     }
 }
