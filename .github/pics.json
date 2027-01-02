@@ -1,0 +1,247 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "pos": [
+    61.3,
+    6.65,
+    108.65
+   ],
+   "target": [
+    59.6,
+    6.5,
+    106.9
+   ],
+   "hour": 13.0,
+   "weather": "clouds",
+   "on_foot": true,
+   "after": 4.0,
+   "film": 4.4,
+   "a_second": 4,
+   "name": "ahead-in",
+   "takes": [
+    [
+     0.0,
+     "Hop_Glass"
+    ],
+    [
+     1.5,
+     ""
+    ]
+   ],
+   "fixed": [
+    [
+     60.95,
+     6.2,
+     107.95
+    ],
+    [
+     61.45,
+     5.7,
+     108.47
+    ]
+   ]
+  },
+  {
+   "pos": [
+    61.3,
+    6.65,
+    108.65
+   ],
+   "target": [
+    59.6,
+    6.5,
+    106.9
+   ],
+   "hour": 13.0,
+   "weather": "clouds",
+   "on_foot": true,
+   "after": 4.0,
+   "film": 4.4,
+   "a_second": 4,
+   "name": "behind-in",
+   "takes": [
+    [
+     0.0,
+     "Hop_Glass"
+    ],
+    [
+     1.5,
+     ""
+    ]
+   ],
+   "fixed": [
+    [
+     62.07,
+     6.32,
+     108.61
+    ],
+    [
+     61.47,
+     5.7,
+     108.49
+    ]
+   ]
+  },
+  {
+   "name": "walk-ahead",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "weather": "clear",
+   "on_foot": true,
+   "after": 3.2,
+   "film": 4.4,
+   "a_second": 30,
+   "takes": [
+    [
+     0.0,
+     "Portal_Gun"
+    ],
+    [
+     0.5,
+     "Hop_Glass"
+    ],
+    [
+     1.0,
+     ""
+    ]
+   ],
+   "outside": [
+    2.0,
+    40,
+    4
+   ],
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      0.3
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "calm_gear",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "walk-side",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "weather": "clear",
+   "on_foot": true,
+   "after": 3.2,
+   "film": 4.4,
+   "a_second": 30,
+   "takes": [
+    [
+     0.0,
+     "Portal_Gun"
+    ],
+    [
+     0.5,
+     "Hop_Glass"
+    ],
+    [
+     1.0,
+     ""
+    ]
+   ],
+   "outside": [
+    2.0,
+    95,
+    2
+   ],
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      0.3
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "calm_gear",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "run-free",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "weather": "clear",
+   "on_foot": true,
+   "after": 3.2,
+   "film": 4.4,
+   "a_second": 30,
+   "takes": [
+    [
+     0.0,
+     "Portal_Gun"
+    ],
+    [
+     0.5,
+     "Hop_Glass"
+    ],
+    [
+     1.0,
+     ""
+    ]
+   ],
+   "outside": [
+    2.0,
+    70,
+    4
+   ],
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      1
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "calm_gear",
+     true
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}
