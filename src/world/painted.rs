@@ -406,6 +406,12 @@ impl PaintedLight {
         self.surface.kind.w = WORN;
     }
 
+    /// What it is woven or cut from, `Stuff` in cloth.wesl: its number, and how many metres its picture is wide. `color` is what the
+    /// picture is multiplied with. In places of the footprints, which only the ground shows.
+    pub fn is_of(&mut self, stuff: [f32; 2], color: LinearRgba) {
+        self.surface.prints[4] = Vec4::new(stuff[0], 1.0 / (color.red + color.green + color.blue).max(0.001), stuff[1], 0.0);
+    }
+
     /// The glass of a lamp somebody carries, which burns by day as well.
     pub fn keep_lit(&mut self) {
         self.surface.kind.w = 0.0;

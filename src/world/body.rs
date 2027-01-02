@@ -92,6 +92,8 @@ pub struct Piece {
     /// Eyes and lashes: the sun does not see them either, only who looks one in the face.
     pub fine: bool,
     pub hand: Option<Hand>,
+    /// What it is woven or cut from: `PaintedLight::is_of`.
+    pub stuff: Option<[f32; 2]>,
 }
 
 impl Piece {
@@ -286,7 +288,10 @@ fn hang(
     debug!("the thigh with trousers is {:.1} cm thick to the front", shown.lap * 100.0);
     let begins: Vec<f32> = std::iter::once(0.0).chain(bare.iter().flat_map(|b| b.far.iter().map(|f| f.0))).collect();
     for piece in worn.as_ref().unwrap_or(&figure.pieces) {
-        let paint = dressed(made_of(piece.skin, &piece.paint), piece.paint.clone(), &area);
+        let mut paint = dressed(made_of(piece.skin, &piece.paint), piece.paint.clone(), &area);
+        if let Some(stuff) = piece.stuff.filter(|_| switches.on("fabric")) {
+            paint.extension.is_of(stuff, piece.paint.base_color.to_linear());
+        }
         let mut worn = paint.clone();
         if !piece.skin && !piece.head {
             // Where cloth folds in an armpit one sees its inside: lit as if it looked up to the sky, that was a pale face.
