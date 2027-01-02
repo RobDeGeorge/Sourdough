@@ -137,9 +137,9 @@ pub fn of(name: &str) -> Option<&'static Held> {
 /// it is now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Trunk {
-    chest: (Vec3, Quat),
-    hips: (Vec3, Quat),
-    thigh: (Vec3, Quat),
+    pub(super) chest: (Vec3, Quat),
+    pub(super) hips: (Vec3, Quat),
+    pub(super) thigh: (Vec3, Quat),
 }
 
 impl Trunk {
@@ -159,12 +159,21 @@ impl Trunk {
         Self { chest: next(was.map(|w| w.chest), dt), hips: next(was.map(|w| w.hips), dt), thigh: next(was.map(|w| w.thigh), dt) }
     }
 
-    fn put(&self, on: On, p: Pose) -> Pose {
-        let (at, turn) = match on {
+    fn bone(&self, on: On) -> (Vec3, Quat) {
+        match on {
             On::Chest => self.chest,
             On::Hips => self.hips,
             On::Thigh => self.thigh,
-        };
+        }
+    }
+
+    /// How the bone is turned on which this thing hangs.
+    pub fn turned(&self, it: &Held) -> Quat {
+        self.bone(it.home.on).1
+    }
+
+    fn put(&self, on: On, p: Pose) -> Pose {
+        let (at, turn) = self.bone(on);
         Pose { at: at + turn * p.at, turn: turn * p.turn }
     }
 
@@ -207,7 +216,12 @@ impl Held {
 
     /// How far what hangs there is pushed aside by the body as it is just now: a pouch at the hip by the thigh that comes up.
     pub fn pushed(&self, home: Pose, near: Near) -> Vec3 {
-        clear(Vec3::ZERO, near, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())
+        self.pushed_on(Vec3::ZERO, home, near)
+    }
+
+    /// The same if it has been pushed so far already.
+    pub fn pushed_on(&self, by: Vec3, home: Pose, near: Near) -> Vec3 {
+        clear(by, near, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())
     }
 
     /// How far it has to go aside so far along its way, with the fore-arm behind it, to pass the body as it is just now: in a slide the
