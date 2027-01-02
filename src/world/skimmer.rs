@@ -25,8 +25,9 @@ use crate::player::{CameraSystems, EYE_HEIGHT, MoveMode, MoveSystems, Outlook, P
 use crate::switches::{Switch, Switches, switched_on};
 
 /// The rider's eyes, and the grips of the handlebar, in her own space.
-const EYE: Vec3 = Vec3::new(0.0, 1.62, 0.25);
-pub(super) const GRIPS: [Vec3; 2] = [Vec3::new(-0.34, 1.12, -0.42), Vec3::new(0.34, 1.12, -0.42)];
+/// Hips and thighs lie on the saddle, whose leather is 0.95 m high: with the eyes at 1.62 one sat 15 cm deep in it (note 169).
+const EYE: Vec3 = Vec3::new(0.0, 1.68, 0.25);
+pub(super) const GRIPS: [Vec3; 2] = [Vec3::new(-0.34, 1.21, -0.37), Vec3::new(0.34, 1.21, -0.37)];
 /// The bar turns no further than both arms can follow, radians.
 const STEERS: f32 = 0.35;
 /// From her middle one can get on, metres. And so far to her left one gets off.
@@ -59,8 +60,8 @@ const PATIENCE: f32 = 5.0;
 const STRIDE: f32 = 0.8;
 /// Carried further off than this meanwhile, one has nothing to do with her any more.
 const GONE: f32 = 6.0;
-/// The ankles on her boards, and on a float on the way there.
-const BOARDS: Vec3 = Vec3::new(0.17, 0.54, -0.27);
+/// The ankles on her running boards, outside the hull, and on a float on the way there.
+const BOARDS: Vec3 = Vec3::new(0.60, 0.49, 0.35);
 const FLOAT: Vec3 = Vec3::new(1.25, 0.62, 0.10);
 
 /// How far along something is between two moments of getting on.
@@ -76,20 +77,23 @@ fn gets_on(feet: Vec3, k: f32) -> (Vec3, [Vec3; 2], f32) {
     let left = feet.x < 0.0;
     let s = if left { -1.0 } else { 1.0 };
     let over_float = Vec3::new(s * 1.01, 1.62, 0.12);
-    let on_board = Vec3::new(s * 0.40, 1.75, -0.02);
-    let down = between_times(0.74, 1.0, k);
+    let on_board = Vec3::new(s * 0.10, 1.75, -0.02);
+    // Over the middle of her before the far foot comes down: with the hips still aside, a short leg is stretched right through her side.
+    let down = between_times(0.66, 0.88, k);
     let eye = (feet + Vec3::Y * EYE_HEIGHT).lerp(over_float, between_times(0.01, 0.57, k)).lerp(on_board, between_times(0.41, 0.80, k)).lerp(EYE, down);
     let step = |from: Vec3, to: Vec3, t: f32, high: f32| from.lerp(to, t) + Vec3::Y * (high * 4.0 * t * (1.0 - t));
     let ground = |leg: f32| feet + Vec3::new(leg * 0.10, 0.09, 0.0);
     let [on_float, near, far] = [FLOAT, BOARDS, BOARDS * Vec3::new(-1.0, 1.0, 1.0)].map(|p| p * Vec3::new(s, 1.0, 1.0));
-    let inner = step(ground(s), near, between_times(0.11, 0.66, k), 0.29);
-    let t = between_times(0.63, 0.91, k);
+    // It stands on its board a good while before the other leaves the float: never are both in the air.
+    let inner = step(ground(s), near, between_times(0.11, 0.52, k), 0.29);
+    let t = between_times(0.58, 0.93, k);
     let outer = if t == 0.0 {
         step(ground(-s), on_float, between_times(0.0, 0.14, k), 0.12)
     } else {
-        // Over the seat, behind oneself.
-        let bend = Vec3::new(0.0, 1.10, 0.50) * 2.0 - (on_float + far) * 0.5;
-        on_float * (1.0 - t).powi(2) + bend * (2.0 * t * (1.0 - t)) + far * t * t
+        // Over the seat, behind oneself, and down well outside the far board: straight down the shin went through her side.
+        let down = far + Vec3::new(-s * 0.30, 0.60, 0.08);
+        let up = (Vec3::new(0.0, 1.10, 0.40) * 8.0 - on_float - far - down * 3.0) / 3.0;
+        on_float * (1.0 - t).powi(3) + up * (3.0 * t * (1.0 - t).powi(2)) + down * (3.0 * t * t * (1.0 - t)) + far * t.powi(3)
     };
     (eye, if left { [inner, outer] } else { [outer, inner] }, down)
 }
@@ -150,6 +154,9 @@ fn awake(hers: Query<&Skimmer>, mut shifts: MessageReader<super::origin::Shifted
 /// Where her engine blows from, and how wide.
 pub(super) const MOUTH: Vec3 = Vec3::new(0.0, 0.98, 2.42);
 const MOUTH_WIDE: f32 = 0.20;
+/// How long a kick in the air is seen at her nozzle, seconds; and from how high it still stirs up what lies under her, metres.
+const BURST: f32 = 0.45;
+const RING: f32 = 4.0;
 
 /// How hard her engine blows: a glow as she hovers, more with the gas and the faster she goes, most with the burner.
 fn blows(gas: f32, burner: bool, pace: f32) -> f32 {
@@ -414,7 +421,10 @@ fn ride(
     let (me, mut motion, mut mode) = player.into_inner();
     let off: Vec3 = shifts.read().map(|s| s.0).sum();
     let dt = time.delta_secs();
-    let (_, feel) = Ships::if_on(ships.as_deref(), &switches);
+    let (_, mut feel) = Ships::if_on(ships.as_deref(), &switches);
+    if !switches.on("skimmer_boost") {
+        feel.kicks = 0.0;
+    }
     let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
     for (hull, mut her, mut at) in &mut hers {
         let her = &mut *her;
@@ -443,7 +453,29 @@ fn ride(
         });
         let afloat = wet >= 2;
         (her.goes, her.afloat) = (go, afloat);
+        // As high as the ship may go and no higher.
+        if her.sledge.pos.y > super::flight::CEILING - 5.0 {
+            feel.kicks = 0.0;
+        }
         let landed = her.sledge.step(&feel, go, under, afloat, dt);
+        // A kick close over something: what lies there is blown away in a ring.
+        let low = her.sledge.pos.y - under.into_iter().fold(f32::MIN, f32::max);
+        if her.sledge.since < was.since && low < RING {
+            let strong = 1.0 - 0.6 * low / RING;
+            let mid = her.sledge.pos.with_y(under.into_iter().sum::<f32>() / 4.0 + 0.06);
+            for i in 0..12 {
+                let round = |i: f32| Quat::from_rotation_y(i * std::f32::consts::TAU / 12.0) * Vec3::X;
+                let (out, next) = (round(i as f32), round(i as f32 + 1.0));
+                if afloat {
+                    veils.write(Veil { at: mid + out * 1.1, along: (next - out) * 1.1, push: out * 5.0 * strong + Vec3::Y * 1.6 * strong, count: 4 });
+                } else {
+                    dusts.write(Dust { at: mid + out * 1.1, push: out * 3.2 * strong + Vec3::Y * 0.5, wide: 0.5, puffs: 1 });
+                }
+            }
+            if afloat {
+                stirs.write(Stir { at: mid, radius: 1.6, push: Vec3::NEG_Y * 1.2 * strong });
+            }
+        }
 
         // What she runs into.
         let mut hard = 0f32;
@@ -509,9 +541,11 @@ fn ride(
         }
         for (mut nozzle, _) in nozzles.iter_mut().filter(|n| n.1.parent() == hull) {
             let push = blows(go.gas, go.burn, her.sledge.vel.length());
-            let push = nozzle.push + (push - nozzle.push) * (1.0 - (-6.0 * dt).exp());
+            // A kick is there at once, and burns out within half a second.
+            let kick = (1.0 - her.sledge.since / BURST).max(0.0);
+            let push = (nozzle.push + (push - nozzle.push) * (1.0 - (-6.0 * dt).exp())).max(1.5 * kick);
             // From behind one looks over it: never as far as the eye.
-            nozzle.set_if_neq(Nozzle { wide: MOUTH_WIDE, power: her.sledge.power, push, long: 0.25 + 1.15 * push });
+            nozzle.set_if_neq(Nozzle { wide: MOUTH_WIDE * (1.0 + 0.45 * kick), power: her.sledge.power, push, long: 0.25 + 1.15 * push });
         }
         at.translation = her.sledge.pos;
         at.rotation = turn;
@@ -555,9 +589,14 @@ fn ride(
 /// The eye behind her stands so much higher, for each metre it is off.
 const ABOVE: f32 = 0.20;
 
+/// How much lower than her the view behind her is, metres: in the air she goes up first and it follows, or nobody sees that she flies.
+fn falls_behind(was: f32, rises: f32, dt: f32) -> f32 {
+    ((was + rises * dt) * (-3.0 * dt).exp()).clamp(-0.9, 0.9)
+}
+
 /// How far back from `from` the eye can stand, `want` at most: by the big ship's rule, along the line it really stands on.
-fn eye_has(space: &SpatialQuery, filter: &SpatialQueryFilter, from: Vec3, back: Vec3, want: f32) -> f32 {
-    let way = back + Vec3::Y * ABOVE;
+fn eye_has(space: &SpatialQuery, filter: &SpatialQueryFilter, from: Vec3, back: Vec3, rises: f32, want: f32) -> f32 {
+    let way = back + Vec3::Y * rises;
     let long = way.length().max(0.1);
     super::ship::eye_has(space, filter, from, way, want * long, [0.9, 0.8]) / long
 }
@@ -569,16 +608,16 @@ fn view(
     mut outlook: ResMut<Outlook>,
     mut cabin: ResMut<Cabin>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Skimmer>)>,
-    space: SpatialQuery,
+    (space, sea): (SpatialQuery, Sea),
     player: Single<Entity, With<Player>>,
     hers: Query<(&Skimmer, &Transform)>,
     bars: Query<&Transform, (With<Bar>, Without<Skimmer>, Without<PlayerCamera>)>,
     mut was: Local<Option<(f32, f32, f32)>>,
     mut rests: Local<f32>,
-    mut kept: Local<(f32, f32)>,
+    mut kept: Local<(f32, f32, f32)>,
 ) {
     let Some((her, at)) = hers.iter().find(|h| h.0.ridden) else {
-        (*was, *kept) = (None, (0.0, 0.0));
+        (*was, *kept) = (None, default());
         return;
     };
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -597,17 +636,27 @@ fn view(
 
     let pace = s.vel.length();
     let fast = (pace / 38.0).clamp(0.0, 1.0);
-    let e = 1.0 - (-5.0 * dt).exp();
-    kept.0 += (0.16 * fast * fast - kept.0) * e;
-    let mut want = if her.outside { 5.6 + 2.2 * fast } else { 0.0 };
+    // A kick is there at once: the view widens, she runs away from it a little, and it comes after her.
+    let kick = (1.0 - s.since / BURST).max(0.0);
+    kept.0 += (0.16 * fast * fast + 0.14 * kick - kept.0) * (1.0 - (-if kick > 0.0 { 12.0 } else { 5.0 } * dt).exp());
+    kept.2 = falls_behind(kept.2, if s.aloft > 0.0 { s.vel.y } else { 0.0 }, dt);
+    let mut want = if her.outside { 5.6 + 2.2 * fast + 1.8 * kick } else { 0.0 };
+    // What she flies ahead of the view is part of the line the eye stands on: pulled in close it is all but nothing.
+    let rises = if her.outside { ABOVE - kept.2 / want } else { ABOVE };
     if her.outside {
-        want = eye_has(&space, &SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT), at.transform_point(EYE), *camera.back(), want);
+        want = eye_has(&space, &SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT), at.transform_point(EYE), *camera.back(), rises, want);
     }
     kept.1 += (want - kept.1) * (1.0 - (-if want < kept.1 { 10.0 } else { 3.0 } * dt).exp());
+    let mut above = kept.1 * rises;
+    if her.outside {
+        // The sea stops no ball: over it the eye is held by hand.
+        let eye = at.transform_point(EYE) + *camera.back() * kept.1 + Vec3::Y * above;
+        above += sea.surface(eye).map_or(0.0, |water| (water + 0.4 - eye.y).max(0.0));
+    }
     let rough = her.shaken + if her.outside { 0.0 } else { 0.05 * fast * fast };
     *outlook = Outlook {
         behind: if kept.1 < 0.02 { 0.0 } else { kept.1 },
-        above: kept.1 * ABOVE,
+        above,
         // The horizon tips with her, but less than she does.
         lean: s.roll * if her.outside { 0.15 } else { 0.45 },
         shake: Vec3::new((t * 47.0).sin(), (t * 61.0 + 1.0).sin(), (t * 53.0 + 2.0).sin()) * rough * 0.05,
@@ -630,6 +679,38 @@ fn at_grips(steered: Quat) -> ([Vec3; 2], [Vec3; 2]) {
     (GRIPS.map(|g| POST + steered * (g - POST)), [Vec3::X, Vec3::NEG_X].map(|way| steered * way))
 }
 
+/// How deep that point lies in her hull, in metres, or under the top of a running board; less than 0 is outside. Her measures are the
+/// rows of `body` in blender/skimmer.py: along her, half wide, crown, chine, keel. The saddle and the tank on top of her are not in it.
+#[cfg(test)]
+pub(crate) fn inside(p: Vec3) -> f32 {
+    const ROWS: [[f32; 5]; 7] = [
+        [-1.25, 0.375, 0.70, 0.455, 0.235], [-0.60, 0.43, 0.77, 0.45, 0.20], [0.10, 0.445, 0.785, 0.45, 0.19], [0.80, 0.42, 0.80, 0.465, 0.205],
+        [1.45, 0.335, 0.755, 0.49, 0.265], [2.00, 0.205, 0.665, 0.52, 0.36], [2.30, 0.105, 0.60, 0.535, 0.44],
+    ];
+    let (x, along) = (p.x.abs(), -p.z);
+    let board = if (0.40..0.63).contains(&x) && (-0.55..0.51).contains(&along) && p.y > 0.36 { 0.391 - p.y } else { -1.0 };
+    let Some(pair) = ROWS.windows(2).find(|r| (r[0][0]..r[1][0]).contains(&along)) else { return board };
+    let k = (along - pair[0][0]) / (pair[1][0] - pair[0][0]);
+    let [wide, crown, chine, keel] = [1, 2, 3, 4].map(|i| pair[0][i] + (pair[1][i] - pair[0][i]) * k);
+    // The topsides are round, by the power the model has; below them it goes in to the keel.
+    const SOFT: f32 = 2.0 / 0.78;
+    let rest = |share: f32| (1.0 - share.clamp(0.0, 1.0).powf(SOFT)).powf(1.0 / SOFT);
+    let hull = if p.y >= chine {
+        (wide * rest((p.y - chine) / (crown - chine)) - x).min(chine + (crown - chine) * rest(x / wide) - p.y)
+    } else {
+        (wide * ((p.y - keel) / (chine - keel)).max(0.0).powf(1.0 / 1.35) - x).min(p.y - keel)
+    };
+    hull.max(board)
+}
+
+/// Getting on from either side, `k` of the way: eye and ankles.
+#[cfg(test)]
+pub(crate) fn getting_on(left: bool, k: f32, rest: &super::body::Places, eyes: Vec3) -> super::gait::Pose {
+    let (eye, feet, sits) = gets_on(FROM * Vec3::new(if left { -1.0 } else { 1.0 }, 1.0, 1.0), k);
+    let plan = super::postures::aboard(Transform::IDENTITY, feet, [None; 2], 0.3, eye).at_the_bar(0.0, sits, true, eye, rest, eyes).astride(sits);
+    super::postures::lay(&plan, eye, (0.0, -0.1), rest, eyes)
+}
+
 /// Somebody with these bones on her, the bar turned by this share of all it can, seen from outside or not: how they hold themselves, and
 /// where the grips are.
 #[cfg(test)]
@@ -637,7 +718,7 @@ pub(crate) fn rider(share: f32, whole: bool, rest: &super::body::Places, eyes: V
     let steer = share * STEERS;
     let (hands, thumbs) = at_grips(Quat::from_rotation_y(steer));
     let feet = [-1.0, 1.0].map(|s| BOARDS * Vec3::new(s, 1.0, 1.0));
-    let mut plan = super::postures::aboard(Transform::IDENTITY, feet, hands.map(Some), 0.3, EYE).at_the_bar(steer, 1.0, whole, EYE, rest, eyes);
+    let mut plan = super::postures::aboard(Transform::IDENTITY, feet, hands.map(Some), 0.3, EYE).at_the_bar(steer, 1.0, whole, EYE, rest, eyes).astride(1.0);
     plan.handles = [0, 1].map(|i| Some((hands[i], thumbs[i])));
     (super::postures::lay(&plan, EYE, (0.0, -0.1), rest, eyes), hands)
 }
@@ -695,11 +776,28 @@ mod tests {
                     assert!(now.1[leg].distance(last.1[leg]) < 0.12, "foot {leg} jumps at {i}");
                 }
                 assert!(now.0.distance(last.0) * 60.0 < 2.2, "too fast at {i}");
+                // One foot always stands: on the ground, the float or a board.
+                let holds = [FLOAT, FLOAT * Vec3::new(-1.0, 1.0, 1.0), BOARDS, BOARDS * Vec3::new(-1.0, 1.0, 1.0)];
+                let stands = |foot: Vec3| holds.iter().any(|h| h.distance(foot) < 0.02) || foot.y < feet.y + 0.11;
+                assert!(now.1.iter().any(|foot| stands(*foot)), "both feet in the air at {i} from {feet}");
                 last = now;
             }
             assert!(last.0.distance(EYE) < 1e-4 && last.2 == 1.0);
             assert!(last.1[0].distance(BOARDS * Vec3::new(-1.0, 1.0, 1.0)) < 1e-4 && last.1[1].distance(BOARDS) < 1e-4, "{:?}", last.1);
         }
+    }
+
+    #[test]
+    fn the_view_comes_after_her_and_catches_up() {
+        // Up at 6 m/s and down again, as a hop and the boost go: seen, but never lost, and level again soon after.
+        let (mut low, mut most) = (0.0, 0f32);
+        for i in 0..240 {
+            let t = i as f32 / 60.0;
+            low = falls_behind(low, if t < 0.84 { 6.0 - 14.3 * t } else { 0.0 }, 1.0 / 60.0);
+            most = most.max(low);
+            assert!(low.abs() <= 0.9);
+        }
+        assert!(most > 0.4 && low.abs() < 0.01, "{most} {low}");
     }
 
     /// From bow and stern one comes to where one gets on, and through neither hull nor floats.
