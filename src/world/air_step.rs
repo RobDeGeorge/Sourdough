@@ -33,18 +33,18 @@ const COLOUR: LinearRgba = LinearRgba::rgb(0.42, 0.76, 1.0);
 const SHEET: f32 = 0.33;
 /// Until the last piece is gone, in seconds: `GONE` in air_step.wesl.
 const LASTS: f32 = 0.45;
-/// What it throws on the legs at its brightest, in lumens, and how far. Some 3000 lux on the shins; what is burnt white has 6000.
-const SHINE: f32 = 6000.0;
+/// What it throws on the legs at its brightest, in lumens, and how far. It hangs a little under the plate: on the plate it burnt the soles white and was gone a picture later.
+const SHINE: f32 = 12000.0;
 /// And on the ground straight below, in the picture's own units, from how high up at most, and how wide, in metres from the middle.
-const BELOW: (f32, f32, f32) = (0.16, 2.6, 1.1);
+const BELOW: (f32, f32, f32) = (0.5, 2.6, 1.3);
 const REACH: f32 = 3.0;
 /// The pane leans towards where one goes, at a run by so much.
 const LEANS: f32 = 0.30;
 /// Two, for whoever jumps, lands and jumps again at once, or has one at a wall besides.
 const AT_ONCE: usize = 2;
 /// The band: how far up from the wrist, how wide round the arm and how broad, in metres.
-const UP_THE_ARM: f32 = 0.035;
-const ROUND: f32 = 0.037;
+const UP_THE_ARM: f32 = 0.03;
+const ROUND: f32 = 0.047;
 const BROAD: f32 = 0.016;
 
 /// A pane here, with its face that way, for this foot.
@@ -124,7 +124,7 @@ fn set_up(
         commands
             .spawn(((InArea, Layer::People), Name::new("Air_Step"), Pane(None, pool), Mesh3d(sheet.clone()), MeshMaterial3d(look), Transform::default(), Visibility::Hidden, NotShadowCaster))
             // On the layers of one's own body, which `lamplit.rs` does not count: the ground keeps its shader.
-            .with_child((Shines, RenderLayers::layer(OTHERS).with(OWN_EYE), PointLight { color: COLOUR.into(), intensity: 0.0, range: REACH, radius: 0.1, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.0, -0.10, 0.0)));
+            .with_child((Shines, RenderLayers::layer(OTHERS).with(OWN_EYE), PointLight { color: COLOUR.into(), intensity: 0.0, range: REACH, radius: 0.1, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.0, -0.30, 0.0)));
     }
     let metal = painted.add(paint(&area, Kind::Plain, [0.16, 0.17, 0.19], 0.35, 1.0));
     let light = looks.add(StandardMaterial { base_color: Color::BLACK, fog_enabled: false, ..default() });
@@ -133,7 +133,7 @@ fn set_up(
         .with_children(|band| {
             // Along z, as it is drawn out of its ring.
             band.spawn((Mesh3d(meshes.add(Extrusion::new(Annulus::new(ROUND - 0.003, ROUND), BROAD))), MeshMaterial3d(metal)));
-            band.spawn((Ready(light.clone()), Mesh3d(meshes.add(Sphere::new(0.0045))), MeshMaterial3d(light), Transform::from_xyz(-ROUND, 0.0, 0.0), NotShadowCaster));
+            band.spawn((Ready(light.clone()), Mesh3d(meshes.add(Sphere::new(0.006))), MeshMaterial3d(light), Transform::from_xyz(-ROUND, 0.0, 0.0), NotShadowCaster));
         });
 }
 
