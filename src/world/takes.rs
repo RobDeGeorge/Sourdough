@@ -772,8 +772,9 @@ impl Lives {
         let here = self.now as usize;
         let kept = self.takes.slides.iter().any(|s| (*s..s + 3).contains(&here)) || (self.takes.squat.0..self.takes.squat.1).contains(&here);
         let to = if m.low && !kept && m.ground { 1.0 } else { 0.0 };
-        self.low.1 += ((to - self.low.0) * 300.0 - self.low.1 * 34.7) * dt;
-        self.low.0 += self.low.1 * dt;
+        // Worked out whole, as `fades` does it: step by step it would fly apart where a picture takes long.
+        let bent = fades((Vec3::X * (self.low.0 - to), Vec3::X * self.low.1), 0.08, dt);
+        self.low = (to + bent.0.x, bent.1.x);
         let low = self.low.0;
         for (b, by) in [(0, 0.42), (1, 0.66), (2, 0.80)] {
             // Most of his own leaning is out of place there: into a start he would end on his nose.
@@ -1350,6 +1351,27 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// However long a picture takes, whoever goes bent low stays whole, and neither goes past it nor comes up too far.
+    #[test]
+    fn bent_low_on_a_slow_machine() {
+        let rest = super::super::bones::tests::like();
+        for dt in [1.0f32 / 240.0, 1.0 / 60.0, 1.0 / 30.0, 0.05] {
+            let (mut lives, mut feet) = (Lives::new(&rest), Vec3::ZERO);
+            for i in 0..(12.0 / dt) as usize {
+                let t = i as f32 * dt;
+                let low = (1.0..9.0).contains(&t);
+                let vel = Vec3::NEG_Z * 2.0;
+                feet += vel * dt;
+                let m = Moment { eye: feet + Vec3::Y * if low { 0.92 } else { 1.62 }, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground: true, low, sliding: false, dt };
+                let b = lives.step(&m, &rest, None, &|_| (0.0, Vec3::Y));
+                assert!((-0.001..1.001).contains(&lives.low.0), "{dt} a picture: bent {} at {t}", lives.low.0);
+                assert!(b.at.iter().all(|p| p.is_finite() && p.distance(feet) < 2.5), "{dt} a picture: torn at {t}");
+                assert!(!(3.0..9.0).contains(&t) || lives.low.0 > 0.99, "{dt} a picture: not down at {t}");
+            }
+            assert!(lives.low.0 < 0.01, "{dt} a picture: not up again");
+        }
     }
 
     /// Up and down steps, on a slope, heavier and with higher jumps: whole, on the ground, and every step is heard once.
