@@ -1338,6 +1338,9 @@ mod tests {
             app.world_mut().resource_mut::<Hands>().0 = Some(thing);
             app.world_mut().entity_mut(thing).insert(Grasp { hangs, ..default() });
             app.add_systems(FixedUpdate, (carry, past_oneself));
+            // In the hands it is in the layer that one's own body can leave out, as `reach_out` puts it.
+            let parts: Vec<Entity> = app.world().get::<Children>(thing).unwrap().iter().collect();
+            parts.into_iter().for_each(|part| drop(app.world_mut().entity_mut(part).insert(CollisionLayers::new(LOOSE, LayerMask::ALL))));
             let from = app.world().get::<Motion>(me).unwrap().pos;
             put(&mut app, thing, from + Vec3::new(0.3, 0.2, -0.4));
             let mut off = |moves: Moves| {
