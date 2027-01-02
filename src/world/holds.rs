@@ -189,14 +189,20 @@ impl Held {
         (-15..38)
             .map(|k| k as f32 * STEP)
             .find(|off| {
-                self.balls(self.home.pose(*off)).all(|(at, round)| bulk.inside(&still, eyes + at, round).is_none())
+                self.balls(self.hung(*off)).all(|(at, round)| bulk.inside(&still, eyes + at, round).is_none())
             })
             .unwrap_or(0.15)
     }
 
     /// Home and way, with somebody whose trunk is there and on whom it lies so much further out.
+    fn hung(&self, off: f32) -> Pose {
+        let p = self.home.pose(off);
+        let back = if !self.pouch { 0.0 } else if on_trial(4) { 0.05 } else if on_trial(8) { 0.10 } else { 0.0 };
+        Pose { at: p.at + Vec3::Z * back, ..p }
+    }
+
     pub fn way(&self, trunk: &Trunk, off: f32) -> Way {
-        let home = self.home.pose(off);
+        let home = self.hung(off);
         let first = self.way[0].pose();
         [home, Pose { at: home.at + first.at, ..first }, self.way[1].pose()].map(|p| trunk.put(self.home.on, p))
     }
@@ -224,7 +230,7 @@ impl Held {
             .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
             .unwrap_or_default();
         // At home it is where it hangs, and in the hand `apart.rs` sees to it.
-        let by = self.pushed(way[0], near).lerp(passes(k, ahead), smooth(0.0, 0.10, k).max(gripped));
+        let by = self.pushed(way[0], near).lerp(passes(k, ahead), smooth(0.0, if on_trial(16) { 0.03 } else { 0.10 }, k).max(gripped));
         // Half way between two places that are clear there may be something.
         let at = along(way, held, k);
         clear(by, near, &|by| self.balls(Pose { at: at.at + by, ..at }).collect()) * smooth(1.0, 0.92, k)
@@ -310,6 +316,12 @@ pub const SHOULDER: Vec3 = Vec3::new(0.17, -0.24, 0.09);
 
 /// Where the elbow is of a right arm whose hand is there, all as the eye sees it, for the hand to be turned towards it: out to the side
 /// and a little down. Arms are as long as most people's.
+/// TRIAL: which cures are on.
+pub static TRY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub fn on_trial(bit: u32) -> bool {
+    TRY.load(std::sync::atomic::Ordering::Relaxed) & bit != 0
+}
+
 pub fn elbow(hand: Vec3, shoulder: Vec3) -> Vec3 {
     const LONG: [f32; 2] = [0.27, 0.25];
     let to = hand - shoulder;

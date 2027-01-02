@@ -151,7 +151,7 @@ pub const PARTS: [(&str, &str); 5] = [("eyes", "Eyes"), ("nose", "Nose"), ("mout
 pub const HIDDEN: [&str; 17] = ["cheeks_hollow", "chin_cleft", "double_chin", "ear_lobes", "eye_bags", "eye_corner", "eye_fold", "jaw_drop", "lip_bow", "mouth_lines", "nose_bridge", "nose_tip_wide", "nostrils", "temples", "uneven_brow", "uneven_mouth", "uneven_nose"];
 /// How much further a slider goes on the heads made anew than it was made, to its lower and its upper end: measured in pictures, each at its end is to be seen from two metres.
 pub const FURTHER: [(&str, f32, f32); 29] = [("fullness", 1.4, 1.4), ("head_deep", 1.5, 1.5), ("forehead_slope", 1.5, 1.5), ("ears_size", 1.4, 1.4), ("ears_out", 1.4, 1.4), ("ears_pointed", 1.0, 1.3), ("brow_height", 1.2, 1.2), ("brow_ridge", 1.7, 1.7), ("brow_tilt", 1.4, 1.4), ("eyes_size", 1.9, 1.35), ("eyes_apart", 2.0, 2.0), ("eyes_height", 1.6, 1.6), ("eyes_tilt", 1.0, 1.0), ("eyes_open", 1.8, 1.8), ("nose_long", 2.2, 2.2), ("nose_wide", 1.1, 2.0), ("nose_big", 1.8, 1.8), ("nose_hump", 2.4, 2.4), ("nose_tip", 2.2, 3.0), ("mouth_wide", 2.4, 2.4), ("mouth_height", 1.5, 1.5), ("lip_upper", 2.2, 2.2), ("lip_lower", 2.2, 1.5), ("mouth_corners", 2.0, 2.0), ("cheekbones", 2.2, 2.2), ("cheeks_full", 1.6, 1.6), ("jaw_wide", 3.0, 1.6), ("chin_long", 1.3, 1.3), ("chin_forward", 1.6, 1.6)];
-pub const BODY: Group = Group { name: "Body", sliders: &[("height", "Height"), ("build", "Build"), ("muscle", "Muscle"), ("figure", "Figure"), ("shoulders", "Shoulders"), ("chest", "Chest"), ("belly", "Belly"), ("hips", "Hips"), ("neck_thick", "Neck")] };
+pub const BODY: Group = Group { name: "Body", sliders: &[("height", "Height"), ("build", "Build"), ("muscle", "Muscle"), ("figure", "Figure"), ("shoulders", "Shoulders"), ("chest", "Chest"), ("belly", "Belly"), ("hips", "Hips"), ("neck_thick", "Neck"), ("frame", "Frame"), ("waist", "Waist"), ("legs", "Leg length"), ("trim", "Closer fit")] };
 
 impl Garment {
     fn new(is: &str) -> Self {
@@ -293,6 +293,15 @@ impl Person {
         })
     }
 
+    /// One of `BUILDS` in place of whatever body it was; how tall, and a woman or a man, stays.
+    pub fn built(&mut self, kind: &str) {
+        let Some(k) = BUILDS.iter().position(|b| b.0 == kind) else { return };
+        for (name, v) in BUILT.iter().zip(build_of(k, &self.body)) {
+            self.body.insert((*name).into(), v);
+        }
+        self.body.retain(|_, v| *v != 0.0);
+    }
+
     /// Anybody at all, but nobody odd: two of `looks` that share a head, mixed, and a little of their own.
     pub fn anybody(dice: u64) -> Self {
         let mut n = dice ^ 0x5DEE_CE66;
@@ -360,6 +369,19 @@ impl Person {
             let others: Vec<_> = HEADS.iter().filter(|h| h.id != who.from).collect();
             (who.with, who.mix) = (others[of(throw(), others.len())].id.into(), two(0.15 + 0.45 * throw()));
         }
+        // Most are in good shape, each in their own way; whoever is old keeps the body of their years.
+        if !old {
+            let kinds: &[&str] = if man(one) { &["Athletic", "Athletic", "Athletic", "Lean", "Lean", "Strong", "Strong", "Broad", "Average"] } else { &["Athletic", "Athletic", "Athletic", "Lean", "Lean", "Curvy", "Curvy", "Strong", "Average"] };
+            let kind = kinds[of(throw(), kinds.len())];
+            for (name, v) in BUILDS.iter().find(|b| b.0 == kind).into_iter().flat_map(|b| BUILT.iter().zip(b.1)) {
+                // Those of `looks` have such a body already: it may colour this one, not be added to it.
+                let own = (who.body.get(*name).copied().unwrap_or(0.0) - v) * 0.2;
+                who.body.insert((*name).into(), two((v + own).clamp(-1.0, 1.0)));
+            }
+            who.body.retain(|_, v| *v != 0.0);
+        } else {
+            BUILT.iter().filter(|name| **name != "build" && **name != "belly").for_each(|name| _ = who.body.remove(*name));
+        }
         // And some have a nose or a jaw that is all another's: of somebody who is a man or a woman as they are.
         let others: Vec<&str> = HEADS.iter().map(|h| h.id).filter(|id| *id != who.from && looks.iter().any(|p| p.from == *id && man(p) == man(one))).collect();
         for (part, _) in PARTS {
@@ -383,9 +405,34 @@ pub fn looks() -> &'static [Person] {
     &ALL
 }
 
+/// A man with curves is a soft one, with a belly.
+const SOFT: [f32; 11] = [0.3, 0.1, 0.05, 0.2, 0.5, 0.1, 0.0, 0.5, 0.0, 0.45, 0.6];
+
+/// And a heavy one carries more of it in front than a woman does, in clothes that are looser on them.
+const STOUT: [f32; 11] = [0.7, 0.1, 0.0, 0.0, 0.5, -0.5, 0.0, 0.5, 0.0, 0.5, 0.45];
+
+/// What one of `BUILDS` is on this body.
+pub fn build_of(k: usize, body: &BTreeMap<String, f32>) -> [f32; 11] {
+    match BUILDS[k].0 {
+        "Curvy" if body.get("figure").is_some_and(|f| *f < 0.0) => SOFT,
+        "Heavy" if body.get("figure").is_some_and(|f| *f < 0.0) => STOUT,
+        _ => BUILDS[k].1,
+    }
+}
+
 /// How somebody is built: a few sliders of the body at once.
-pub const BUILDS: [(&str, [f32; 5]); 5] = [("Slim", [-0.7, -0.1, -0.1, -0.1, -0.2]), ("Average", [0.0; 5]), ("Strong", [0.15, 0.8, 0.4, 0.3, -0.15]), ("Sturdy", [0.45, 0.3, 0.15, 0.1, 0.2]), ("Heavy", [0.85, 0.0, 0.0, 0.15, 0.5])];
-pub const BUILT: [&str; 5] = ["build", "muscle", "shoulders", "chest", "belly"];
+pub const BUILDS: [(&str, [f32; 11]); 9] = [
+    ("Lean", [-0.35, 0.25, 0.1, 0.05, -0.3, -0.2, 0.0, 0.22, 0.4, 1.0, 0.7]),
+    ("Athletic", [-0.1, 0.5, 0.3, 0.2, -0.3, -0.15, 0.1, 0.5, 0.5, 0.9, 0.7]),
+    ("Strong", [0.1, 0.85, 0.5, 0.35, -0.3, -0.1, 0.5, 0.8, 0.45, 0.8, 0.75]),
+    ("Broad", [0.3, 0.7, 0.6, 0.35, -0.1, 0.05, 0.7, 1.0, 0.3, 0.5, 0.6]),
+    ("Curvy", [0.0, 0.2, 0.0, 0.55, -0.3, 0.55, 0.0, 0.25, 1.0, 0.9, 0.5]),
+    ("Slim", [-0.5, 0.1, 0.0, 0.0, -0.2, -0.15, 0.0, 0.22, 0.25, 0.7, 0.7]),
+    ("Average", [-0.05, 0.25, 0.1, 0.05, -0.1, -0.05, 0.0, 0.25, 0.3, 0.55, 0.7]),
+    ("Sturdy", [0.4, 0.5, 0.2, 0.1, 0.0, -0.1, 0.1, 0.5, 0.1, 0.5, 0.6]),
+    ("Heavy", [0.6, 0.1, 0.0, 0.0, 0.4, -0.5, 0.0, 0.5, 0.0, 0.5, 0.7]),
+];
+pub const BUILT: [&str; 11] = ["build", "muscle", "shoulders", "chest", "belly", "hips", "neck_thick", "frame", "waist", "legs", "trim"];
 
 fn tone(v: &Value) -> Option<Tone> {
     let v = v.as_array().filter(|v| v.len() == 3)?;
@@ -446,6 +493,19 @@ mod tests {
             assert!(who.face.keys().chain(who.body.keys()).all(|k| sliders.contains(&k.as_str())), "{who:?}");
             assert!(HAIR.iter().any(|h| h.id == who.cut));
         }
+    }
+
+    /// Whoever was saved before there were waist and frame has none, and looks as they did; a new one is mostly in good shape.
+    #[test]
+    fn only_new_people_get_the_new_shapes() {
+        let new = ["frame", "waist", "legs", "trim"];
+        let saved = Person::read(&json!({ "name": "x", "face": { "from": "june" }, "body": { "figure": 1.0, "build": 0.2 } }));
+        assert!(new.iter().all(|n| !saved.body.contains_key(*n) && !Person::default().body.contains_key(*n)));
+        let mut new = saved.clone();
+        new.built("Athletic");
+        assert!(new.body["trim"] > 0.5 && new.body["figure"] == 1.0);
+        let fit = (0..300).filter(|d| Person::anybody(*d).body.get("trim").is_some_and(|v| *v > 0.3)).count();
+        assert!((170..290).contains(&fit), "{fit} of 300");
     }
 
     #[test]
