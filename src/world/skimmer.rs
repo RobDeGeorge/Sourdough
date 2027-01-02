@@ -89,7 +89,9 @@ fn gets_on(feet: Vec3, k: f32) -> (Vec3, [Vec3; 2], f32) {
     let step = |from: Vec3, to: Vec3, t: f32, high: f32| {
         // Only on the way up: with her nose up in the air the place where one got on lies far behind and higher than the seat.
         let t = if from.y < to.y { t.min(((hips - 0.20 - from.y) / (to.y - from.y)).max(0.0)) } else { t };
-        from.lerp(to, t) + Vec3::Y * (high * 4.0 * t * (1.0 - t))
+        let foot = from.lerp(to, t) + Vec3::Y * (high * 4.0 * t * (1.0 - t));
+        // And none stays further below than a leg is long: out of deep water it hangs under the hips as they rise.
+        foot.with_y(foot.y.max((hips - 0.80).min(to.y)))
     };
     let ground = |leg: f32| feet + Vec3::new(leg * 0.10, 0.09, 0.0);
     let [on_float, near, far] = [FLOAT, BOARDS, BOARDS * Vec3::new(-1.0, 1.0, 1.0)].map(|p| p * Vec3::new(s, 1.0, 1.0));
@@ -121,6 +123,8 @@ pub(super) struct Skimmer {
     down: bool,
     /// Somebody is on the way to where one gets on, for so many seconds.
     comes: Option<f32>,
+    /// And began it swimming: with a stone under the feet on the way one is still in the water.
+    swam: bool,
     outside: bool,
     shaken: f32,
     puff: f32,
@@ -255,7 +259,7 @@ fn launch(
             (InArea, Layer::Boats),
             Name::new("Skimmer"),
             Switch::new("skimmer"),
-            Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, outside: true, shaken: 0.0, puff: 0.0, goes: default(), afloat: false, quiet: 0 },
+            Skimmer { sledge: Sledge::resting(place, heading), home: (place, heading), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, swam: false, outside: true, shaken: 0.0, puff: 0.0, goes: default(), afloat: false, quiet: 0 },
             Transform::from_translation(place).with_rotation(Quat::from_rotation_y(heading)),
             Visibility::default(),
             RigidBody::Kinematic,
@@ -333,6 +337,15 @@ fn in_reach(at: &Transform, feet: Vec3, swims: bool) -> bool {
     if swims { at.translation.y - feet.y < DIVES && from_hull(at, feet.with_y(at.translation.y)) < SWIMS } else { from_hull(at, feet) < REACH }
 }
 
+/// Whether nothing firm is between whoever stands there and her seat: nobody is put on her through a wall. What reaches no higher than the
+/// hips one steps over, and she herself is no wall.
+fn open_to(space: &SpatialQuery, me: Entity, at: &Transform, feet: Vec3) -> bool {
+    let (from, to) = (feet + Vec3::Y * 1.2, at.transform_point(Vec3::new(0.0, 1.35, 0.2)));
+    let Ok((way, far)) = Dir3::new_and_length(to - from) else { return true };
+    let firm = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities([me]);
+    space.cast_shape(&Collider::sphere(0.12), from, Quat::IDENTITY, way, &ShapeCastConfig::from_max_distance(far), &firm).is_none()
+}
+
 /// Where one gets on, on the side one stands on.
 fn beside(at: &Transform, feet: Vec3) -> Vec3 {
     let side = if at.compute_affine().inverse().transform_point3(feet).x < 0.0 { -1.0 } else { 1.0 };
@@ -401,11 +414,14 @@ fn board(
             let solid = SpatialQueryFilter::from_mask(MOVABLE | LayerMask::DEFAULT).with_excluded_entities([me]);
             let walks = || swims || motion.ground.is_some() && space.cast_ray(to.with_y(motion.feet().y + 0.6), Dir3::NEG_Y, 1.2, true, &solid).is_some();
             if asks && slowly && far > NEAR && her.comes.is_none() && walks() {
-                her.comes = Some(0.0);
-            } else if swims && far >= STRIDE && her.comes.is_some_and(|since| since > PATIENCE) {
-                // A pile or a rock between: nobody is lifted over that on to her.
-                her.comes = None;
+                (her.comes, her.swam) = (Some(0.0), swims);
             } else if asks && her.comes.is_none() || her.comes.is_some_and(|since| far < NEAR * 0.5 || since > PATIENCE) {
+                // A wall, a pile or a rock between: nobody is lifted over that on to her. In the water one looks over what stops one.
+                let stuck = (swims || her.swam) && far >= STRIDE && her.comes.is_some();
+                if stuck || !open_to(&space, me, at, motion.feet()) {
+                    her.comes = None;
+                    continue;
+                }
                 (her.ridden, her.leaving, her.down, her.comes) = (true, false, false, None);
                 (her.on, her.feet) = (if slowly && far < STRIDE { 0.0 } else { 1.0 }, motion.feet());
                 super::loose::lets_go(&mut commands, &mut hands);
@@ -747,6 +763,40 @@ mod tests {
     use super::super::skim::SPRINGS;
     use super::*;
 
+    /// Claude-7's second: out of deep water the foot left behind hung over a metre below the hips.
+    #[test]
+    fn no_leg_grows_longer_out_of_deep_water() {
+        for (x, deep) in [(1.85, 0.0), (1.85, 0.5), (2.4, 1.6), (2.4, 2.5), (2.4, 3.3)] {
+            let all: Vec<_> = (0..=500).map(|i| gets_on(Vec3::new(x, -deep, 0.2), i as f32 / 500.0)).collect();
+            for (eye, feet, _) in &all {
+                let hips = *eye - Vec3::Y * 0.735;
+                assert!(feet.iter().all(|f| f.distance(hips) < 0.86), "{deep}: {feet:?} from {hips}");
+            }
+            assert!(all.windows(2).all(|two| (0..2).all(|i| two[0].1[i].distance(two[1].1[i]) < 0.08)), "{deep}: a leap");
+        }
+    }
+
+    /// Claude-7's find: after five seconds of walking against a wall one sat on her behind it.
+    #[test]
+    fn nobody_is_put_on_her_through_a_wall() {
+        use crate::player::motion::tests::{block, world};
+        use bevy::ecs::system::RunSystemOnce;
+        let at = Transform::from_xyz(0.0, 0.3, 0.0);
+        let asks = |solid: Option<(Collider, Transform)>, feet: Vec3| {
+            let mut app = world(solid);
+            (0..3).for_each(|_| app.update());
+            app.world_mut().run_system_once(move |space: SpatialQuery| open_to(&space, Entity::PLACEHOLDER, &at, feet)).unwrap()
+        };
+        for side in [-1.0, 1.0] {
+            let feet = Vec3::new(1.85 * side, 0.0, 0.2);
+            let between = |high: f32| Some(block(Vec3::new(0.2, high, 4.0), Vec3::new(1.5 * side, high * 0.5, 0.0)));
+            assert!(asks(None, feet), "in the open");
+            assert!(!asks(between(2.5), feet), "a wall");
+            assert!(asks(between(0.8), feet), "a rail one steps over");
+            assert!(asks(Some(block(Vec3::new(0.2, 2.5, 4.0), Vec3::new(3.0 * side, 1.25, 0.0))), feet), "a wall behind one");
+        }
+    }
+
     /// Filmed on 2 January: for as long as she flew one leg lay back along the seat, towards where one had got on.
     #[test]
     fn seated_both_feet_stay_on_the_boards_wherever_one_got_on() {
@@ -876,7 +926,7 @@ mod tests {
     }
 
     fn her(sledge: Sledge) -> Skimmer {
-        Skimmer { sledge, home: (Vec3::ZERO, 0.0), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, outside: true, shaken: 0.0, puff: 0.0, goes: default(), afloat: false, quiet: 0 }
+        Skimmer { sledge, home: (Vec3::ZERO, 0.0), ridden: false, leaving: false, on: 0.0, feet: Vec3::ZERO, down: false, comes: None, swam: false, outside: true, shaken: 0.0, puff: 0.0, goes: default(), afloat: false, quiet: 0 }
     }
 
     /// Set down a hand too high, on the level and on a slope: some seconds later she sleeps.
