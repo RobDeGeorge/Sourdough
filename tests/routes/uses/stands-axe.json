@@ -1,0 +1,110 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -1.5,
+    1.6,
+    1.5
+   ],
+   "to": [
+    -1.5,
+    1.5
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "take the axe from the smithy",
+   "from": [
+    58.2,
+    6.5,
+    111.6
+   ],
+   "to": [
+    56.6,
+    113.4
+   ],
+   "expect": "reach",
+   "take": "Axe"
+  },
+  {
+   "name": "walk and stop, from behind",
+   "from": [
+    -1.5,
+    1.6,
+    1.5
+   ],
+   "to": [
+    4.0,
+    6.5
+   ],
+   "expect": "reach",
+   "linger": 3.0,
+   "outside": [
+    3.0,
+    180,
+    10,
+    0.0667
+   ]
+  },
+  {
+   "name": "run and stop, from behind",
+   "to": [
+    -1.5,
+    1.5
+   ],
+   "expect": "reach",
+   "sprint": [],
+   "linger": 3.0,
+   "outside": [
+    3.0,
+    180,
+    10,
+    0.0667
+   ]
+  },
+  {
+   "name": "walk and stop, from ahead",
+   "from": [
+    -1.5,
+    1.6,
+    1.5
+   ],
+   "to": [
+    4.0,
+    6.5
+   ],
+   "expect": "reach",
+   "linger": 3.0,
+   "outside": [
+    3.0,
+    40,
+    10,
+    0.0667
+   ]
+  },
+  {
+   "name": "run and stop, from ahead",
+   "to": [
+    -1.5,
+    1.5
+   ],
+   "expect": "reach",
+   "sprint": [],
+   "linger": 3.0,
+   "outside": [
+    3.0,
+    40,
+    10,
+    0.0667
+   ]
+  }
+ ]
+}
