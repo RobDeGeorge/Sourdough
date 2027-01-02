@@ -15,13 +15,13 @@ use bevy::render::render_resource::{AsBindGroup, TextureFormat};
 use bevy::render::view::NoIndirectDrawing;
 use bevy::shader::ShaderRef;
 use bevy::shape::ViewFrustum;
-use bevy::transform::TransformSystems;
 
 use super::origin::Origin;
 use super::water::so_deep;
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
-use crate::player::{CameraSystems, PlayerCamera};
+use crate::player::outside::EyeStands;
+use crate::player::PlayerCamera;
 use crate::switches::Switches;
 
 /// The middle of each pane in the land, how wide and high it is, and which way it looks (`basin_mirror` and `visitor_mirror` in furnish.py).
@@ -118,7 +118,7 @@ impl Plugin for MirrorPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(crate::ready::PaintPlugin::<MirrorMaterial>::default())
             .add_systems(Update, hang.run_if(resource_exists::<CurrentArea>))
-            .add_systems(PostUpdate, (look.after(CameraSystems).before(CameraUpdateSystems).before(TransformSystems::Propagate), narrow.after(VisibilitySystems::UpdateFrusta).before(VisibilitySystems::CheckVisibility)));
+            .add_systems(PostUpdate, (look.in_set(EyeStands).before(CameraUpdateSystems), narrow.after(VisibilitySystems::UpdateFrusta).before(VisibilitySystems::CheckVisibility)));
     }
 }
 
