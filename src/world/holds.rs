@@ -203,16 +203,23 @@ impl Held {
             .unwrap_or(0.15)
     }
 
-    /// Home and way, with somebody whose trunk is there and on whom it lies so much further out.
     /// How far further out it is held than others hold it, in the eye's directions, by whoever has so broad a chest that it would lie in it.
     pub fn rests(&self, held: Pose, bulk: &Bulk, rest: &Places, eyes: Vec3) -> Vec3 {
         let still = Body { at: *rest, turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
         self.pushed(held, Near { inside: &|at, round| bulk.inside(&still, eyes + at, round), shoulder: SHOULDER }).clamp_length_max(0.08)
     }
 
+    /// Home and way, with somebody whose trunk is there and on whom it lies so much further out.
     pub fn way(&self, trunk: &Trunk, off: f32) -> Way {
         let home = self.home.pose(off);
         let first = self.way[0].pose();
+        // A pouch goes where the thigh takes it, or a slide would push it far aside; but it hangs upright, and one reaches for it
+        // as the hips are turned: by a raised thigh the way would lead into the shin.
+        if self.pouch {
+            let (at, turn) = (trunk.put(self.home.on, home).at, trunk.hips.1);
+            let second = trunk.put(On::Hips, self.way[1].pose());
+            return [Pose { at, turn: turn * home.turn }, Pose { at: at + turn * first.at, turn: turn * first.turn }, second];
+        }
         [home, Pose { at: home.at + first.at, ..first }, self.way[1].pose()].map(|p| trunk.put(self.home.on, p))
     }
 

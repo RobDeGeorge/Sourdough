@@ -167,7 +167,7 @@ impl Apart {
     /// The same for whoever has been in a squat for a while.
     #[cfg(test)]
     pub fn squatting() -> Self {
-        Self { squat: 1.0, slide: 0.0 }
+        Self { squat: 1.0, ..default() }
     }
 
     /// How far what is held there, as the eye sees it, is moved: as the eye sees it too.
