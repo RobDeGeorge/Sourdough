@@ -1,0 +1,135 @@
+{
+ "area": "island_cove",
+ "needs": "lab",
+ "legs": [
+  {
+   "name": "through the round door",
+   "from": [
+    -134.91,
+    8.6,
+    1.2
+   ],
+   "to": [
+    -132.04,
+    -0.23
+   ],
+   "expect": "reach",
+   "height": 8.4
+  },
+  {
+   "name": "take the portal gun",
+   "to": [
+    -130.9,
+    -1.1
+   ],
+   "expect": "reach",
+   "take": "Portal_Gun"
+  },
+  {
+   "name": "both hands free, the gun on the belt",
+   "from": [
+    76,
+    5.2,
+    196
+   ],
+   "to": [
+    77,
+    196
+   ],
+   "expect": "reach",
+   "look": [
+    108,
+    6.7,
+    196
+   ],
+   "ask": [
+    {
+     "type": "in_hand",
+     "what": null
+    }
+   ],
+   "linger": 1.5,
+   "outside": [
+    2.4,
+    60,
+    -4,
+    0.1
+   ]
+  },
+  {
+   "name": "runs, from the right",
+   "from": [
+    77,
+    5.2,
+    196
+   ],
+   "to": [
+    92,
+    196
+   ],
+   "expect": "reach",
+   "look": [
+    108,
+    6.7,
+    196
+   ],
+   "outside": [
+    2.4,
+    75,
+    -4,
+    0.0667
+   ],
+   "linger": 1.5
+  },
+  {
+   "name": "runs, from behind",
+   "from": [
+    77,
+    5.2,
+    196
+   ],
+   "to": [
+    92,
+    196
+   ],
+   "expect": "reach",
+   "look": [
+    108,
+    6.7,
+    196
+   ],
+   "outside": [
+    2.4,
+    15,
+    -4,
+    0.0667
+   ],
+   "linger": 1.5
+  },
+  {
+   "name": "runs, from the front",
+   "from": [
+    77,
+    5.2,
+    196
+   ],
+   "to": [
+    92,
+    196
+   ],
+   "expect": "reach",
+   "look": [
+    108,
+    6.7,
+    196
+   ],
+   "outside": [
+    2.4,
+    150,
+    -4,
+    0.0667
+   ],
+   "linger": 1.5
+  }
+ ]
+}

@@ -17,6 +17,10 @@ const HAND: f32 = 0.022;
 const PALM: [f32; 3] = [0.25, 0.55, 0.85];
 /// Where along the fore-arm it is looked at.
 const FORE: [f32; 5] = [0.12, 0.35, 0.58, 0.80, 1.0];
+/// And where along the upper arm, and how thick it is there: nearer to the shoulder it belongs to the trunk, and it may press into the cloth.
+const UPPER: [(f32, f32); 2] = [(0.65, 0.036), (0.85, 0.036)];
+/// All the balls an arm is looked at by.
+const BALLS: usize = FORE.len() + PALM.len() + UPPER.len();
 /// Further than this no arm goes out for a body's sake, radians.
 const MOST: f32 = 1.1;
 
@@ -38,6 +42,8 @@ pub struct Bulk {
     sleeve: [f32; FORE.len()],
     /// Where the middle of each hand is at the places in `PALM`, from its wrist, as it was made.
     hands: [[Vec3; PALM.len()]; 2],
+    /// How much further off an empty hand keeps: the thighs under slim trousers are not as round as they are reckoned.
+    pub room: f32,
 }
 
 /// How far each arm is turned out just now, at the shoulder and below the elbow, as the chest sees it.
@@ -164,19 +170,36 @@ impl Bulk {
     }
 
     /// The balls an arm is looked at by: where, and how thick.
-    fn balls(&self, pose: &Pose, arm: usize) -> [(Vec3, f32); FORE.len() + PALM.len()] {
-        let [_, _, _, fore, hand] = ARMS[arm];
-        std::array::from_fn(|k| match FORE.get(k) {
-            Some(at) => (pose.at[fore].lerp(pose.at[hand], *at), self.sleeve[k]),
-            None => (pose.at[hand] + pose.turn[hand] * self.hands[arm][k - FORE.len()], HAND),
+    fn balls(&self, pose: &Pose, arm: usize) -> [(Vec3, f32); BALLS] {
+        let [_, upper, _, fore, hand] = ARMS[arm];
+        std::array::from_fn(|k| match (FORE.get(k), k.checked_sub(FORE.len())) {
+            (Some(at), _) => (pose.at[fore].lerp(pose.at[hand], *at), self.sleeve[k]),
+            (None, Some(k)) if k < PALM.len() => (pose.at[hand] + pose.turn[hand] * self.hands[arm][k], HAND + self.room),
+            (None, k) => {
+                let (at, thick) = UPPER[k.unwrap_or(0) - PALM.len()];
+                (pose.at[upper].lerp(pose.at[fore], at), thick)
+            }
         })
+    }
+
+    /// How deep a ball of an arm that hangs free is in what is worn on hip and back, and the way out.
+    fn in_gear(gear: &[(Vec3, f32)], at: Vec3, round: f32, aside: Vec3) -> Option<(f32, Vec3, f32)> {
+        gear.iter()
+            .filter_map(|(ball, thick)| {
+                let off = at - *ball;
+                let deep = round + thick + AIR - off.length();
+                // Out at the side rather than before or behind it, or the arm would go round it to and fro as it swings.
+                (deep > 0.0).then(|| (deep, (off.normalize_or(aside) + aside).normalize_or(aside), 0.0))
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0))
     }
 
     /// The same from picture to picture: an arm goes out at once and comes back slowly. So whoever is heavy carries the arms a little
     /// wider all the while, instead of having them thrown out at every swing.
-    pub fn keep_off_softly(&self, pose: &mut Pose, fixed: [bool; 2], kept: &mut Kept, dt: f32) {
+    /// `gear`: what hangs on hip and back, as balls.
+    pub fn keep_off_softly(&self, pose: &mut Pose, fixed: [bool; 2], gear: &[(Vec3, f32)], kept: &mut Kept, dt: f32) {
         let mut to = pose.clone();
-        self.keep_off(&mut to, fixed);
+        self.keep_off_all(&mut to, fixed, gear);
         let chest = pose.turn[CHEST];
         for arm in 0..2 {
             let [half, upper, elbow_half, fore, hand] = ARMS[arm];
@@ -239,6 +262,11 @@ impl Bulk {
 
     /// Turns the arms of a pose out of the body. `fixed` says which hands stay where they are.
     pub fn keep_off(&self, pose: &mut Pose, fixed: [bool; 2]) {
+        self.keep_off_all(pose, fixed, &[]);
+    }
+
+    /// And an arm that hangs free out of what is worn on hip and back, too.
+    pub fn keep_off_all(&self, pose: &mut Pose, fixed: [bool; 2], gear: &[(Vec3, f32)]) {
         if self.parts.is_empty() {
             return;
         }
@@ -248,12 +276,19 @@ impl Bulk {
             let aside = pose.turn[CHEST] * Vec3::X * super::gait::side(arm);
             // Once held between two parts it goes out at the side and keeps to that, or it would go to and fro between them for ever.
             let (mut gone, mut held) = (0.0, 0.0_f32);
-            for _ in 0..24 {
+            for _ in 0..40 {
                 let worst = self
                     .balls(pose, arm)
                     .into_iter()
-                    .take(if fixed[arm] { 3 } else { usize::MAX })
-                    .filter_map(|(at, round)| self.deep(pose, at, round).map(|(deep, out, against)| (deep, out, at, against)))
+                    .enumerate()
+                    // With the hand in its place only the elbow gives way, and what is next to it.
+                    .filter(|(k, _)| !fixed[arm] || *k < 4 || *k >= FORE.len() + PALM.len())
+                    .filter_map(|(_, (at, round))| {
+                        let body = self.deep(pose, at, round);
+                        let worn = if fixed[arm] { None } else { Self::in_gear(gear, at, round, aside) };
+                        let (deep, out, against) = body.into_iter().chain(worn).max_by(|a, b| a.0.total_cmp(&b.0))?;
+                        Some((deep, out, at, against))
+                    })
                     .max_by(|a, b| a.0.total_cmp(&b.0));
                 let Some((deep, out, at, against)) = worst.filter(|w| w.0 > 0.0005 && gone < MOST) else { break };
                 held = held.max((against * 2.5).min(1.0));
@@ -302,7 +337,10 @@ impl Bulk {
                     to
                 };
                 if axis != Vec3::ZERO {
-                    let deepest = |p: &Pose| self.balls(p, arm).into_iter().filter_map(|(at, round)| self.deep(p, at, round)).map(|d| d.0).fold(0.0, f32::max);
+                    let deepest = |p: &Pose| {
+                        let one = |(at, round): (Vec3, f32)| self.deep(p, at, round).into_iter().chain(Self::in_gear(gear, at, round, aside)).map(|d| d.0).fold(0.0, f32::max);
+                        self.balls(p, arm).into_iter().map(one).fold(0.0, f32::max)
+                    };
                     let room = deepest(pose) + 0.001;
                     let (mut yes, mut no) = (0.0, 1.0);
                     if deepest(&hung(pose, 1.0)) <= room {
@@ -396,6 +434,27 @@ mod tests {
         }
     }
 
+    /// Note 178: a gun at the belt, and the hand went through it with every step.
+    #[test]
+    fn a_free_arm_swings_past_a_gun_at_the_belt() {
+        let (rest, _) = made();
+        let slim = pillar(&rest, 0.12);
+        for speed in [0.0, 1.4, 4.6, 8.4] {
+            let (mut before, mut after) = (0.0_f32, 0.0_f32);
+            walked(speed, false, |pose, _, _| {
+                let gun = [-0.06, 0.0, 0.06].map(|z| (pose.at[HIPS] + pose.turn[HIPS] * Vec3::new(0.19, -0.06, z), 0.045));
+                let deepest = |p: &Pose| slim.balls(p, 1).into_iter().filter_map(|(at, r)| Bulk::in_gear(&gun, at, r, Vec3::X)).map(|d| d.0).fold(0.0, f32::max);
+                let (mut to, mut bare) = (pose.clone(), pose.clone());
+                slim.keep_off_all(&mut to, [false; 2], &gun);
+                slim.keep_off(&mut bare, [false; 2]);
+                (before, after) = (before.max(deepest(pose)), after.max(deepest(&to)));
+                // The other arm has nothing beside it.
+                assert_eq!(to.at[ARMS[0][4]], bare.at[ARMS[0][4]]);
+            });
+            assert!(before > 0.02 && after < 0.006, "at {speed}: {before} deep before, {after} after");
+        }
+    }
+
     #[test]
     fn who_has_room_is_left_alone_and_nothing_jerks() {
         let (rest, _) = made();
@@ -410,7 +469,7 @@ mod tests {
         let (mut kept, mut deep, mut seen) = (Kept::default(), 0.0_f32, 0);
         walked(4.6, false, |pose, _, feet| {
             let mut to = pose.clone();
-            heavy.keep_off_softly(&mut to, [false; 2], &mut kept, 1.0 / 60.0);
+            heavy.keep_off_softly(&mut to, [false; 2], &[], &mut kept, 1.0 / 60.0);
             seen += 1;
             if seen > 60 {
                 let into = (0..2).flat_map(|a| heavy.balls(&to, a)).filter_map(|(at, r)| heavy.deep(&to, at, r)).map(|d| d.0).fold(0.0, f32::max);
