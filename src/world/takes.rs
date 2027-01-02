@@ -695,7 +695,9 @@ impl Lives {
             self.strides = flat;
         } else if dt > 1e-4 {
             self.strides += (steps / dt - self.strides) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.04).exp());
-            self.at += self.strides * dt;
+            // Turning on the spot he steps with every foot where it belongs: there nothing is smoothed.
+            let goes = smooth(0.4, 1.2, self.strides.length().max(self.vel.0.length()));
+            self.at += steps.lerp(self.strides * dt, goes);
         }
         self.yaw = wrap(self.yaw + to.1 - from.1);
         let k = 1.0 - (-std::f32::consts::LN_2 * dt / CATCHES_UP).exp();
