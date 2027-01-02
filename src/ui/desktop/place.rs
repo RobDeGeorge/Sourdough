@@ -76,7 +76,7 @@ fn dress(mut commands: Commands, theme: Res<Theme>, place: Query<Entity, With<Pl
     }
 }
 
-fn setup(mut commands: Commands, terminal: bool) {
+pub(super) fn setup(mut commands: Commands, terminal: bool) {
     let top = commands
         .spawn((
             Place,

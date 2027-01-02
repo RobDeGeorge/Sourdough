@@ -112,7 +112,7 @@ pub struct Held {
     pub away: f32,
     pub up: f32,
     pub reach: f32,
-    /// It is in a pouch there, and not seen.
+    /// It is in a pouch there, and seen only from above.
     #[serde(default)]
     pub pouch: bool,
     pub grip: Option<Grip>,
@@ -137,9 +137,9 @@ pub fn of(name: &str) -> Option<&'static Held> {
 /// it is now.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Trunk {
-    chest: (Vec3, Quat),
-    hips: (Vec3, Quat),
-    thigh: (Vec3, Quat),
+    pub(super) chest: (Vec3, Quat),
+    pub(super) hips: (Vec3, Quat),
+    pub(super) thigh: (Vec3, Quat),
 }
 
 impl Trunk {
@@ -159,12 +159,21 @@ impl Trunk {
         Self { chest: next(was.map(|w| w.chest), dt), hips: next(was.map(|w| w.hips), dt), thigh: next(was.map(|w| w.thigh), dt) }
     }
 
-    fn put(&self, on: On, p: Pose) -> Pose {
-        let (at, turn) = match on {
+    fn bone(&self, on: On) -> (Vec3, Quat) {
+        match on {
             On::Chest => self.chest,
             On::Hips => self.hips,
             On::Thigh => self.thigh,
-        };
+        }
+    }
+
+    /// How the bone is turned on which this thing hangs.
+    pub fn turned(&self, it: &Held) -> Quat {
+        self.bone(it.home.on).1
+    }
+
+    fn put(&self, on: On, p: Pose) -> Pose {
+        let (at, turn) = self.bone(on);
         Pose { at: at + turn * p.at, turn: turn * p.turn }
     }
 
@@ -189,14 +198,25 @@ impl Held {
         (-15..38)
             .map(|k| k as f32 * STEP)
             .find(|off| {
-                self.balls(self.home.pose(*off)).all(|(at, round)| bulk.inside(&still, eyes + at, round).is_none())
+                self.balls(self.hung(*off)).all(|(at, round)| bulk.inside(&still, eyes + at, round).is_none())
             })
             .unwrap_or(0.15)
     }
 
     /// Home and way, with somebody whose trunk is there and on whom it lies so much further out.
+    /// TRIAL: a pouch hangs at so many degrees from the right to the front, and so high.
+    fn hung(&self, off: f32) -> Pose {
+        let n = PLACE.load(std::sync::atomic::Ordering::Relaxed);
+        if !self.pouch || n == 0 {
+            return self.home.pose(off);
+        }
+        let (a, y) = ((n / 1000) as f32, -((n % 1000) as f32) * 1e-3);
+        let out = Vec3::new(a.to_radians().cos(), 0.0, -a.to_radians().sin());
+        Pose { at: out * (0.222 + off) + Vec3::new(0.0, y, 0.08), turn: Quat::from_rotation_y(a.to_radians()) }
+    }
+
     pub fn way(&self, trunk: &Trunk, off: f32) -> Way {
-        let home = self.home.pose(off);
+        let home = self.hung(off);
         let first = self.way[0].pose();
         [home, Pose { at: home.at + first.at, ..first }, self.way[1].pose()].map(|p| trunk.put(self.home.on, p))
     }
@@ -207,7 +227,12 @@ impl Held {
 
     /// How far what hangs there is pushed aside by the body as it is just now: a pouch at the hip by the thigh that comes up.
     pub fn pushed(&self, home: Pose, near: Near) -> Vec3 {
-        clear(Vec3::ZERO, near, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())
+        self.pushed_on(Vec3::ZERO, home, near)
+    }
+
+    /// The same if it has been pushed so far already.
+    pub fn pushed_on(&self, by: Vec3, home: Pose, near: Near) -> Vec3 {
+        clear(by, near, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())
     }
 
     /// How far it has to go aside so far along its way, with the fore-arm behind it, to pass the body as it is just now: in a slide the
@@ -310,6 +335,9 @@ pub const SHOULDER: Vec3 = Vec3::new(0.17, -0.24, 0.09);
 
 /// Where the elbow is of a right arm whose hand is there, all as the eye sees it, for the hand to be turned towards it: out to the side
 /// and a little down. Arms are as long as most people's.
+/// TRIAL
+pub static PLACE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 pub fn elbow(hand: Vec3, shoulder: Vec3) -> Vec3 {
     const LONG: [f32; 2] = [0.27, 0.25];
     let to = hand - shoulder;
