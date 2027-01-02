@@ -1,0 +1,134 @@
+{
+ "area": "island_cove",
+ "needs": "lab",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -1.5,
+    1.6,
+    1.5
+   ],
+   "to": [
+    -1.5,
+    1.5
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "down the way to the laboratory",
+   "from": [
+    -141.49,
+    10.1,
+    5.0
+   ],
+   "to": [
+    -134.91,
+    1.2
+   ],
+   "expect": "reach",
+   "look": [
+    -128.5,
+    9.9,
+    -2.5
+   ],
+   "linger": 2.0
+  },
+  {
+   "name": "through the round door",
+   "to": [
+    -132.04,
+    -0.23
+   ],
+   "expect": "reach",
+   "height": 8.4
+  },
+  {
+   "name": "take the laser rifle",
+   "to": [
+    -131.9,
+    -3.6
+   ],
+   "expect": "reach",
+   "take": "Laser_Rifle"
+  },
+  {
+   "name": "walk and stop, from behind",
+   "from": [
+    -1.5,
+    1.6,
+    1.5
+   ],
+   "to": [
+    4.0,
+    6.5
+   ],
+   "expect": "reach",
+   "linger": 3.0,
+   "outside": [
+    3.0,
+    180,
+    10,
+    0.0667
+   ]
+  },
+  {
+   "name": "run and stop, from behind",
+   "to": [
+    -1.5,
+    1.5
+   ],
+   "expect": "reach",
+   "sprint": [],
+   "linger": 3.0,
+   "outside": [
+    3.0,
+    180,
+    10,
+    0.0667
+   ]
+  },
+  {
+   "name": "walk and stop, from ahead",
+   "from": [
+    -1.5,
+    1.6,
+    1.5
+   ],
+   "to": [
+    4.0,
+    6.5
+   ],
+   "expect": "reach",
+   "linger": 3.0,
+   "outside": [
+    3.0,
+    40,
+    10,
+    0.0667
+   ]
+  },
+  {
+   "name": "run and stop, from ahead",
+   "to": [
+    -1.5,
+    1.5
+   ],
+   "expect": "reach",
+   "sprint": [],
+   "linger": 3.0,
+   "outside": [
+    3.0,
+    40,
+    10,
+    0.0667
+   ]
+  }
+ ]
+}
