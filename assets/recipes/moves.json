@@ -9,6 +9,7 @@
   "slide_most": 17,
   "slide_eases": 2,
   "slide_steer": 1.5,
+  "slide_lively": 1,
   "runs_on": 0.35,
   "after_slide": 0.4,
   "low": 0.5,

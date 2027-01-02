@@ -397,7 +397,7 @@ fn show(mode: Single<&MoveMode, With<Player>>, (on, switches): (Res<OnBody>, Res
     for (tool, mut seen) in &mut tools {
         let shown = match tool.place {
             Place::Rack => tool.rack.is_some(),
-            // In its pouch it is not seen until the hand has it.
+            // What comes out of the bag is not seen until the hand has it.
             Place::Hand if free => tool.draw.hand().is_none() || !tool.draw.goes_round() || on.waits(tool.name),
             _ => worn && on.shows(tool.name),
         };
