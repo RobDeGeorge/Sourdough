@@ -27,7 +27,7 @@ use crate::switches::{Switch, Switches, switched_on};
 /// The rider's eyes, and the grips of the handlebar, in her own space.
 /// Hips and thighs lie on the saddle, whose leather is 0.95 m high: with the eyes at 1.62 one sat 15 cm deep in it (note 169).
 const EYE: Vec3 = Vec3::new(0.0, 1.77, 0.25);
-pub(super) const GRIPS: [Vec3; 2] = [Vec3::new(-0.34, 1.12, -0.42), Vec3::new(0.34, 1.12, -0.42)];
+pub(super) const GRIPS: [Vec3; 2] = [Vec3::new(-0.34, 1.21, -0.37), Vec3::new(0.34, 1.21, -0.37)];
 /// The bar turns no further than both arms can follow, radians.
 const STEERS: f32 = 0.35;
 /// From her middle one can get on, metres. And so far to her left one gets off.
