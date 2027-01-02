@@ -81,6 +81,9 @@ struct Leg {
     /// On the way there, so many walls must have been run along.
     #[serde(default)]
     walls: usize,
+    /// `from`, `to` and `look` are across and along the object with this name, as it lies when this leg begins: a boat at anchor swings.
+    #[serde(default)]
+    along: Option<String>,
     /// By the end, the object with this name must have moved half a metre.
     #[serde(default)]
     moves: Option<String>,
@@ -1242,6 +1245,18 @@ fn drive(
     }
 
     if run.elapsed == 0.0 {
+        if let Some(name) = leg.along.take() {
+            let Some(there) = things.iter().find(|(n, _)| n.as_str() == name).map(|(_, t)| *t) else {
+                println!("FAIL  there is no {name} for {}", leg.name);
+                run.failures += 1;
+                run.index += 1;
+                return;
+            };
+            let place = |x: f32, z: f32| there.transform_point(Vec3::new(x, 0.0, z)).xz();
+            let level = |[x, y, z]: [f32; 3]| { let p = place(x, z); [p.x, y, p.y] };
+            (leg.from, leg.look, leg.to) = (leg.from.map(level), leg.look.map(level), place(leg.to[0], leg.to[1]).into());
+            run.legs[run.index] = leg.clone();
+        }
         if let Some(place) = leg.ship {
             ships.iter_mut().for_each(|mut ship| ship.park(place));
         }
