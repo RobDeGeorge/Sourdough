@@ -108,6 +108,7 @@
   "lands_running": { "on": true, "what": "seen from outside: whoever comes down at a run has one leg ahead and the other behind, lands on the one ahead and runs on; off, the legs hang side by side" },
   "lives_by_takes": { "on": true, "reload": false, "what": "seen from outside: the body has hips of its own and moves by whole recordings of a real person, picked moment by moment; off, as before" },
   "lives_low": { "on": true, "reload": false, "what": "that body crouched and sliding too: squats as somebody really does, goes bent low, and drops into a slide and comes up out of it running (needs lives_by_takes)" },
+  "lives_at_ease": { "on": true, "reload": false, "what": "seen from outside: whoever stands stands at ease, the feet apart and the weight on one leg, breathes and now and then changes legs; off, straight as a post (needs lives_by_takes)" },
   "lives_over": { "on": true, "reload": false, "what": "seen from outside: over something low on one hand with the legs swung past it, and up over an edge with hips and chest that turn, sink in first and give on top" },
   "lives_in_own_eyes": { "on": false, "reload": false, "what": "that body in one's own eyes too, looking down at it; the view itself stays as it is (needs lives_by_takes)" },
   "gets_up": { "on": true, "what": "seen from outside one gets up on things foot first: hands on the edge, a foot against the wall, then on top, and the next step; off, the legs only hang" },
