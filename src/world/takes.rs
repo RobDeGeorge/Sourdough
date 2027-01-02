@@ -1227,8 +1227,12 @@ fn wider(leg: usize, mut ball: Vec3, middle: f32, calm: f32) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::super::gait::Gait;
-    use super::super::gait::tests::made;
     use super::*;
+
+    /// The bones the game's people have, and where their eyes are: the takes were laid on these, not on the plain figure of `gait.rs`.
+    fn made() -> (Places, Vec3) {
+        (super::super::bones::tests::like(), super::super::gait::tests::made().1)
+    }
 
     /// Secs, which way one wants to go and how fast, where one looks, and whether one jumps at its beginning.
     const WAY: [(f32, Vec3, f32, bool); 17] = [
