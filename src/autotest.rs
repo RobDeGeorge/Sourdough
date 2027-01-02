@@ -745,8 +745,7 @@ fn drive(
     mut commands: Commands,
     mut run: ResMut<Run>,
     mut intent: ResMut<PlayerIntent>,
-    panel: Res<PanelOpen>,
-    area: Res<CurrentArea>,
+    (panel, area): (Res<PanelOpen>, Res<CurrentArea>),
     sea: crate::world::water::Sea,
     player: Single<(&mut Motion, &mut MoveMode, &mut Swim, &Moves)>,
     (things, sights): (Query<(&Name, &GlobalTransform)>, Query<(&Name, &Visibility)>),
@@ -756,6 +755,7 @@ fn drive(
     mut told: MessageReader<ToUi>,
     mut exit: MessageWriter<AppExit>,
     (now, tent): (Option<Res<crate::world::day::Now>>, Res<crate::world::big_tent::Doorway>),
+    (space, solids): (avian3d::prelude::SpatialQuery, Query<(Option<&Name>, Option<&ChildOf>, &avian3d::prelude::CollisionLayers, &avian3d::prelude::Position), Without<Motion>>),
     (mut struck, mut portals, mut graphics, mut switches): (MessageReader<crate::world::Struck>, ResMut<crate::world::see_through::Portals>, ResMut<crate::graphics::Graphics>, ResMut<crate::switches::Switches>),
 ) {
     if !run.begun {
@@ -1408,6 +1408,18 @@ fn drive(
         if ok { "ok  " } else { "FAIL" },
         leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, run.aside, left, run.elapsed
     );
+    if !ok {
+        // What is right beside the body: that is what holds it.
+        use avian3d::math::*;
+        let round = avian3d::prelude::Collider::capsule(crate::player::motion::BODY_RADIUS + 0.06, 2.0 * motion.half() - 2.0 * crate::player::motion::BODY_RADIUS);
+        let filter = avian3d::prelude::SpatialQueryFilter::from_mask(!crate::player::motion::LOOSE);
+        let holds = crate::player::motion::boughs_hold(&space, &motion);
+        for one in space.shape_intersections(&round, motion.pos.real(), Quat::IDENTITY, &filter) {
+            let Ok((name, of, layers, at)) = solids.get(one) else { continue };
+            let name = name.or_else(|| of.and_then(|of| solids.get(of.parent()).ok()?.0)).map_or("nameless", |n| n.as_str());
+            println!("      beside it: {name}, layers {:#x}, at {:.1} {:.1} {:.1}; ground {}, low {}, boughs hold {holds}", layers.memberships.0, at.x, at.y, at.z, motion.ground.is_some(), motion.low);
+        }
+    }
     if leg.plants.is_some() && run.strides.len() > 20 {
         let mut strides = std::mem::take(&mut run.strides);
         strides.sort_by(f32::total_cmp);
