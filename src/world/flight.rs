@@ -8,22 +8,40 @@
 use crate::feel::Feel;
 use bevy::prelude::*;
 
-/// Metres a second: ahead, ahead in a hurry, backwards, up, down.
+/// Metres a second: ahead, and ahead in a hurry.
 pub const CRUISE: f32 = 17.0;
 pub const FASTEST: f32 = 38.0;
 /// The same with the switch `ship_dash`: 220 km/h.
 pub const SURGE: f32 = 61.0;
 
-/// What one feels flying her, all in one place so that it can be tried while the game runs.
+/// What one feels flying her, all in one place so that it can be tried while the game runs: `ships.rs` has the page's words for it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Feels {
-    /// How fast she goes in a hurry, metres a second.
+    /// Metres a second: ahead, ahead in a hurry, backwards, up, down.
+    pub cruise: f32,
     pub hurry: f32,
+    pub astern: f32,
+    pub climbs: f32,
+    pub sinks: f32,
+    /// How she gains speed and loses it, and how soon she rises or falls as she is asked: so much of what is missing a second.
+    pub gathers: f32,
+    pub brakes: f32,
+    pub heeds: f32,
     /// How hard the burner pushes.
     pub push: f32,
+    /// Radians a second, at most; how closely her bow follows the pilot's eyes; how soon a drift to the side dies.
+    pub turns: f32,
+    pub follows: f32,
+    pub grips: f32,
+    /// How far she leans at most, radians.
+    pub leans: f32,
     /// A barrel roll: seconds once round, and metres to the side.
     pub roll: f32,
     pub aside: f32,
+    /// Under water, metres a second: ahead, ahead in a hurry, up and down on her engines.
+    pub dives: f32,
+    pub dives_fast: f32,
+    pub heaves: f32,
     /// How far the horizon tips in a roll seen from behind her, and how much wider one sees at full speed, in radians.
     pub tips: f32,
     pub wider: f32,
@@ -33,42 +51,52 @@ pub struct Feels {
 
 impl Default for Feels {
     fn default() -> Self {
-        Self { hurry: SURGE, push: 0.75, roll: 0.9, aside: 6.0, tips: 0.52, wider: 0.157, back: 2.0 }
-    }
-}
-
-impl Feels {
-    /// As they stand in `feel.json`, or were moved on the Dev page.
-    pub fn of(feel: &Feel) -> Self {
-        let own = Self::default();
-        let get = |name: &str, usual| feel.get(&format!("ship.{name}"), usual);
         Self {
-            hurry: get("hurry", own.hurry),
-            push: get("push", own.push),
-            roll: get("roll", own.roll),
-            aside: get("aside", own.aside),
-            tips: get("tips", own.tips),
-            wider: get("wider", own.wider),
-            back: get("back", own.back),
+            cruise: CRUISE,
+            hurry: SURGE,
+            astern: 6.0,
+            climbs: 8.0,
+            sinks: 6.5,
+            gathers: 0.75,
+            brakes: BRAKES,
+            heeds: 2.2,
+            push: 0.75,
+            turns: 1.45,
+            follows: FOLLOWS,
+            grips: GRIPS,
+            leans: LEANS,
+            roll: 0.9,
+            aside: 6.0,
+            dives: 9.7,
+            dives_fast: 14.0,
+            heaves: 4.0,
+            tips: 0.52,
+            wider: 0.157,
+            back: 2.0,
         }
     }
 }
 
+impl Feels {
+    /// What of it belongs to the eye and not to her: as it stands in `feel.json`, or was moved on the Dev page.
+    pub fn seen(self, feel: &Feel) -> Self {
+        let get = |name: &str, usual| feel.get(&format!("ship.{name}"), usual);
+        Self { tips: get("tips", self.tips), wider: get("wider", self.wider), back: get("back", self.back), ..self }
+    }
+}
+
+/// As built; what goes with each of these is reckoned from them.
+const BRAKES: f32 = 0.85;
+const FOLLOWS: f32 = 2.4;
+const GRIPS: f32 = 1.1;
+const LEANS: f32 = 0.75;
 /// So high up at least she rolls.
 const ROLLS_FROM: f32 = 5.0;
-const ASTERN: f32 = 6.0;
-const CLIMB: f32 = 8.0;
-const SINK: f32 = 6.5;
-/// Radians a second, at most.
-const TURN: f32 = 1.45;
 /// How high she can go, and how far out before the wind turns her back.
 /// From higher up the end of the sea would show.
 pub const CEILING: f32 = 115.0;
 pub const EDGE: f32 = 235.0;
-/// Under water, metres a second: ahead, ahead in a hurry, up and down on her engines, and up by herself.
-pub const DIVES: f32 = 9.7;
-const DIVES_FAST: f32 = 14.0;
-const HEAVES: f32 = 4.0;
+/// Under water she comes up by herself, metres a second.
 const FLOATS_UP: f32 = 0.7;
 /// Coming up faster than this she leaps out.
 const LEAPS: f32 = 3.0;
@@ -283,6 +311,7 @@ impl Craft {
 
     pub fn step(&mut self, helm: &Helm, rest: Option<Rest>, water: Option<f32>, dt: f32) -> Felt {
         let mut felt = Felt::default();
+        let feels = self.feels;
         // Nobody at the stick: she sets herself down.
         let helm = if helm.manned { *helm } else { Helm { rise: if self.footing == Footing::Air { -0.7 } else { 0.0 }, yaw: self.heading, ..default() } };
         let under = rest.map_or(f32::MIN, |r| r.height).max(water.unwrap_or(f32::MIN));
@@ -314,26 +343,26 @@ impl Craft {
         match self.footing {
             Footing::Air => {
                 let top = match (helm.hurry, helm.swift) {
-                    (true, true) => self.feels.hurry,
-                    (true, false) => FASTEST,
-                    _ => CRUISE,
+                    (true, true) => feels.hurry,
+                    (true, false) => FASTEST.max(feels.cruise),
+                    _ => feels.cruise,
                 };
-                let goal = if helm.ahead > 0.0 { top * helm.ahead } else { ASTERN * helm.ahead };
+                let goal = if helm.ahead > 0.0 { top * helm.ahead } else { feels.astern * helm.ahead };
                 let pull = match (goal > along, helm.swift) {
                     // It comes with the flame, and is felt.
-                    (true, true) if helm.hurry => 0.75 + self.feels.push * self.burn,
-                    (false, true) if along > CRUISE => 0.6,
-                    (true, _) => 0.75,
-                    (false, _) => 0.85,
+                    (true, true) if helm.hurry => feels.gathers + feels.push * self.burn,
+                    (false, true) if along > feels.cruise => 0.6 * (feels.brakes / BRAKES),
+                    (true, _) => feels.gathers,
+                    (false, _) => feels.brakes,
                 };
                 let speed = along + (goal - along) * ease(pull, dt);
                 // Wings bite: sideways drift dies, sooner the faster she goes.
                 let across = self.vel.with_y(0.0) - fore * along;
-                let flat = fore * speed + across * (-(1.1 + 0.05 * along.abs()) * dt).exp();
+                let flat = fore * speed + across * (-(1.1 + 0.05 * along.abs()) * (feels.grips / GRIPS) * dt).exp();
 
                 // At a walk she rises and sinks on her engines; at speed she goes where she points.
                 let flying = smooth(4.0, 14.0, speed);
-                let mut climb = helm.rise * if helm.rise > 0.0 { CLIMB } else { SINK } * if helm.hurry { 1.5 } else { 1.0 };
+                let mut climb = helm.rise * if helm.rise > 0.0 { feels.climbs } else { feels.sinks } * if helm.hurry { 1.5 } else { 1.0 };
                 climb += speed * helm.pitch.sin() * flying;
                 // She never meets the ground faster than she can take.
                 if !plunges {
@@ -344,7 +373,14 @@ impl Craft {
                 }
                 climb = climb.min((CEILING - self.pos.y) * 0.6);
                 // Slow to change, but quick to catch herself close to the ground.
-                let catches = if !plunges && climb > self.vel.y && high < 14.0_f32.max(-0.6 * self.vel.y) { 8.0 } else { 2.2 };
+                let catches = if !plunges && climb > self.vel.y && high < 14.0_f32.max(-0.6 * self.vel.y) {
+                    8.0
+                } else if climb < self.vel.y && self.pos.y > CEILING - 50.0 {
+                    // However softly she heeds: the ceiling holds.
+                    feels.heeds.max(2.2)
+                } else {
+                    feels.heeds
+                };
                 self.vel = flat.with_y(self.vel.y + (climb - self.vel.y) * ease(catches, dt));
 
                 let out = self.pos.with_y(0.0);
@@ -354,10 +390,11 @@ impl Craft {
                     self.vel -= out.normalize() * (out.length() - self.edge).min(30.0) * blows * dt;
                 }
 
-                let turn = (between(self.heading, helm.yaw) * 2.4).clamp(-TURN, TURN);
-                self.turn += (turn - self.turn) * ease(4.5, dt);
+                let turn = (between(self.heading, helm.yaw) * feels.follows).clamp(-feels.turns, feels.turns);
+                // Both together, or she would swing past where one looks.
+                self.turn += (turn - self.turn) * ease(4.5 * (feels.follows / FOLLOWS), dt);
                 nose = helm.pitch * 0.85 * flying - (goal - along).clamp(-12.0, 12.0) * 0.010 * (1.0 - flying * 0.6);
-                bank = (self.turn * (0.05 + 0.024 * speed.abs())).clamp(-0.75, 0.75);
+                bank = (self.turn * (0.05 + 0.024 * speed.abs()) * (feels.leans / LEANS)).clamp(-feels.leans, feels.leans);
                 self.pos += self.vel * dt;
                 self.roll(helm.roll, high, dt);
 
@@ -386,7 +423,7 @@ impl Craft {
                 }
             }
             Footing::Under => {
-                let top = if helm.hurry { DIVES_FAST } else { DIVES };
+                let top = if helm.hurry { feels.dives_fast.max(feels.dives) } else { feels.dives };
                 // `along` is over the sea bed; with the bow down or up less of her speed goes there.
                 let pitch = helm.pitch.clamp(-1.2, 1.2);
                 let top = top * pitch.cos();
@@ -396,11 +433,11 @@ impl Craft {
                 let across = (self.vel - fore * along).with_y(0.0);
                 let way = smooth(1.0, 5.0, speed);
                 let alone = helm.ahead.abs() < 0.05 && helm.rise.abs() < 0.05;
-                let mut climb = helm.rise * HEAVES + speed * pitch.tan() * way;
+                let mut climb = helm.rise * feels.heaves + speed * pitch.tan() * way;
                 if alone {
                     climb += FLOATS_UP;
                 }
-                let sinks = self.vel.y + (climb - self.vel.y) * ease(if self.vel.y < -HEAVES { 1.9 } else { 1.3 }, dt);
+                let sinks = self.vel.y + (climb - self.vel.y) * ease(if self.vel.y < -feels.heaves { 1.9 } else { 1.3 }, dt);
                 self.vel = (fore * speed + across * (-1.6 * dt).exp()).with_y(sinks);
                 let out = self.pos.with_y(0.0);
                 if out.length() > self.edge {
@@ -521,8 +558,8 @@ mod tests {
 
     #[test]
     fn the_file_of_numbers_says_what_the_ship_came_with() {
-        assert_eq!(Feels::of(&Feel::of_the_file()), Feels::default());
-        assert_eq!(Feels::of(&Feel::default()), Feels::default());
+        assert_eq!(Feels::default().seen(&Feel::of_the_file()), Feels::default());
+        assert_eq!(Feels::default().seen(&Feel::default()), Feels::default());
     }
 
     const DT: f32 = 1.0 / 64.0;
@@ -659,7 +696,7 @@ mod tests {
             assert!(dived.unwrap() > 12.0 && c.footing == Footing::Under && c.legs == 0.0 && !c.boost, "{dived:?} {c:?}");
             // Level, about 35 km/h.
             fly(&mut c, Helm { pitch: 0.0, ..dive }, Some(BED), Some(0.0), 6.0);
-            assert!(c.footing == Footing::Under && (c.vel.length() - DIVES).abs() < 0.6, "{:?}", c.vel);
+            assert!(c.footing == Footing::Under && (c.vel.length() - Feels::default().dives).abs() < 0.6, "{:?}", c.vel);
             // Bow up: out, and she flies.
             let mut rose = None;
             for _ in 0..300 {
