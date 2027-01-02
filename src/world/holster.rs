@@ -4,6 +4,7 @@
 use bevy::prelude::*;
 
 use super::body::{Figure, Stands};
+use super::calm::{Calm, Follows};
 use super::clearance::Bulk;
 use super::gait::{ARMS, HEAD, HIPS, Places, Pose as Body};
 use super::holds::{self, Held, Near, Trunk, Way};
@@ -28,6 +29,8 @@ pub struct OnBody {
     bulk: Bulk,
     /// The eye it is counted from, looking level.
     eye: Transform,
+    /// Seconds since the body was told of last.
+    silent: f32,
     /// Seated in the ship, whose seat has a back, or nobody is to be seen it could hang on: then it is not seen either.
     pub packed: bool,
     /// What one carries, what was last in the hand first.
@@ -49,11 +52,29 @@ pub struct OnBody {
     pub turned: f32,
     /// What is in the hand.
     hand: Option<&'static str>,
+    /// Chest and hips without the jolts of a stride, for what hangs on them. Switch `calm_gear`; None: as they are.
+    calm: Calm,
+    follows: Option<Follows>,
 }
+
+/// From the grip of a pouch up to where it hangs on the belt.
+const LOOP: Vec3 = Vec3::new(0.0, 0.045, 0.0);
+
+/// So long without a word of the body, in seconds, and what was is forgotten.
+const SILENT: f32 = 0.25;
 
 /// What a thing is kept in on the body: seen as long as one carries that thing, also while it is in the hand.
 #[derive(Component)]
 pub struct Pouch(pub &'static str);
+
+/// A pouch swings about its loop; all else hangs still.
+fn swung(it: &Held, home: At, by: Quat) -> At {
+    if !it.pouch {
+        return home;
+    }
+    let turn = (by * home.turn).normalize();
+    At { at: home.at + home.turn * LOOP - turn * LOOP, turn }
+}
 
 fn level(look: Quat) -> Quat {
     Quat::from_rotation_y(look.to_euler(EulerRot::YXZ).0)
@@ -67,8 +88,14 @@ impl OnBody {
     }
 
     pub fn tell(&mut self, trunk: Trunk, body: &Body, eye: &Transform, dt: f32) {
+        self.silent = 0.0;
         self.eye = Transform { rotation: level(eye.rotation), ..*eye };
         let back = self.eye.rotation.inverse();
+        let trunk = match self.follows {
+            // From the eye: whoever runs, falls or is taken along takes along what hangs there.
+            Some(how) => self.calm.step(&trunk.seen(eye.translation, Quat::IDENTITY), how, dt).seen(-eye.translation, Quat::IDENTITY),
+            None => trunk,
+        };
         let now = Body { at: body.at.map(|at| back * (at - eye.translation)), turn: body.turn.map(|turn| back * turn), ..*body };
         let seen = trunk.seen(eye.translation, self.eye.rotation);
         // After a leap to somewhere else nothing goes on as it was.
@@ -84,6 +111,19 @@ impl OnBody {
             [a, b, c] => (Some(Trunk::guess([a.0, b.0, c.0], [b.2, c.2])), Some(holds::guess([&a.1, &b.1, &c.1], [b.2, c.2]))),
             _ => self.was.back().map_or((None, None), |(trunk, body, _)| (Some(*trunk), Some(body.clone()))),
         };
+        self.pushes(dt);
+    }
+
+    /// What hangs there goes out of the way of thighs and clothes, and stays out of it for a while.
+    fn pushes(&mut self, dt: f32) {
+        let (Some(_), Some((trunk, body, _))) = (self.follows, self.was.back()) else { return };
+        let inside = |at: Vec3, round: f32| self.bulk.inside(body, at, round);
+        let near = Near { inside: &inside, shoulder: holds::SHOULDER };
+        for (name, off) in &self.fits {
+            let Some(it) = holds::of(name).filter(|it| it.pouch || self.out.contains(name)) else { continue };
+            let home = swung(it, it.way(trunk, *off)[0], self.eye.rotation.inverse() * self.calm.swung() * self.eye.rotation);
+            self.calm.push(*name, it, home, trunk.turned(it), near, dt);
+        }
     }
 
     /// Where the eyes of the body are, which is seen from `outside`, against the one that looks.
@@ -138,7 +178,13 @@ impl OnBody {
     /// Home and way of a thing, as an eye sees them that looks like this. None while there is no body, or the thing has no place on it.
     pub fn way(&self, name: &str, look: Quat) -> Option<(&'static Held, Way)> {
         let it = holds::of(name)?;
-        Some((it, it.way(&self.near?.seen(Vec3::ZERO, level(look).inverse() * look), self.fit(name))))
+        let trunk = self.near?.seen(Vec3::ZERO, level(look).inverse() * look);
+        let mut way = it.way(&trunk, self.fit(name));
+        if self.follows.is_some() {
+            way[0] = swung(it, way[0], look.inverse() * self.calm.swung() * look);
+            way[0].at += trunk.turned(it) * self.calm.aside(name);
+        }
+        Some((it, way))
     }
 
     /// How deep a ball lies in the body and the way out, as an eye sees it that looks like this.
@@ -150,6 +196,10 @@ impl OnBody {
     /// Where a thing hangs in the world.
     fn hangs(&self, it: &Held, trunk: &Trunk, name: &str) -> Transform {
         let home = it.way(trunk, self.fit(name))[0];
+        if self.follows.is_some() {
+            let home = swung(it, home, self.calm.swung());
+            return Transform { translation: home.at + trunk.turned(it) * self.calm.aside(name), rotation: home.turn, scale: Vec3::ONE };
+        }
         let back = self.eye.rotation.inverse();
         let seen = At { at: back * (home.at - self.eye.translation), turn: back * home.turn };
         let inside = |at: Vec3, round: f32| self.bulk.inside(&self.was.back()?.1, at, round);
@@ -159,13 +209,18 @@ impl OnBody {
 
     /// It hangs there for all to see.
     pub fn shows(&self, name: &str) -> bool {
-        self.drawn.is_some() && !self.packed && self.out.contains(&name)
+        self.drawn.is_some() && !self.packed && (self.out.contains(&name) || in_a_pouch(name))
     }
 
     /// The hand is on its way to it, and it hangs there to be seen.
     pub fn waits(&self, name: &str) -> bool {
-        self.shows(name) && self.from_bag != Some(name)
+        self.shows(name) && (self.from_bag != Some(name) || in_a_pouch(name))
     }
+}
+
+/// It takes no place on the back, and is seen in its open pouch.
+fn in_a_pouch(name: &str) -> bool {
+    holds::of(name).is_some_and(|it| it.pouch)
 }
 
 pub struct HolsterPlugin;
@@ -185,7 +240,15 @@ fn fit(figure: Res<Figure>, mut on: ResMut<OnBody>, new: Query<(), Added<Carried
     on.fits = things.iter().filter_map(|t| Some((t.name, holds::of(t.name)?.fits(&figure.bulk, &figure.joints, figure.eyes)))).collect();
 }
 
-fn order(mut on: ResMut<OnBody>, feel: Option<Res<Feel>>, things: Query<&Carried>) {
+fn order(time: Res<Time>, mut on: ResMut<OnBody>, feel: Option<Res<Feel>>, switches: Res<Switches>, things: Query<&Carried>) {
+    // Nobody told where the body is, in a seat or a ship perhaps: what hung there begins anew and not with the pace of before.
+    on.silent += time.delta_secs();
+    if on.silent > SILENT {
+        on.calm.forget();
+    }
+    let usual = Follows::default();
+    let of = |name, usual| feel.as_ref().map_or(usual, |f| f.get(name, usual));
+    on.follows = switches.on("calm_gear").then(|| Follows { at: of("gear.follows", usual.at).max(1.0), turn: of("gear.turns", usual.turn).max(1.0), swing: of("gear.swings", usual.swing) });
     let mut carried: Vec<_> = things.iter().filter(|t| t.place != Place::Rack).map(|t| (t.one, t.name)).collect();
     carried.sort_unstable();
     let carried: Vec<_> = carried.into_iter().map(|c| c.1).collect();
