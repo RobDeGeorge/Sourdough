@@ -81,6 +81,9 @@ struct Leg {
     /// On the way there, so many walls must have been run along.
     #[serde(default)]
     walls: usize,
+    /// `from`, `to` and `look` are across and along the object with this name, as it lies when this leg begins: a boat at anchor swings.
+    #[serde(default)]
+    along: Option<String>,
     /// By the end, the object with this name must have moved half a metre.
     #[serde(default)]
     moves: Option<String>,
@@ -649,9 +652,9 @@ impl Plugin for AutotestPlugin {
         let text = std::fs::read_to_string(&path).expect("MINDTIDE_ROUTE should be readable");
         let route: Route = serde_json::from_str(&text).expect("route should be valid");
         // `MINDTIDE_STEADY=1`: each picture is a thirtieth of a second of the world's time, however long it took: for films of what is quick.
-        // `MINDTIDE_STEADY=60`: a sixtieth, for what shakes.
+        // `tick` or `60`: a sixtieth, for what shakes, and as much as in a walk that draws nothing, to film one that fails only there.
         if let Some(pace) = std::env::var_os("MINDTIDE_STEADY").filter(|_| !blind()) {
-            app.insert_resource(TimeUpdateStrategy::ManualDuration(if pace == "60" { TICK } else { TICK * 2 }));
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(if pace == "tick" || pace == "60" { TICK } else { TICK * 2 }));
         }
         if blind() {
             app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(TICK));
@@ -1176,6 +1179,11 @@ fn drive(
         }
         if *frames == 20 && run.lingered < leg.linger {
             run.lingered += time.delta_secs();
+            // Where one is meanwhile, twice a second: nobody is to slip off a roof, and off steep rock everybody.
+            if leg.outside.is_some() && (run.lingered * 2.0).floor() > ((run.lingered - time.delta_secs()) * 2.0).floor() {
+                let (feet, lies) = (motion.feet(), motion.ground.map_or(-1.0, |up| up.y.clamp(-1.0, 1.0).acos().to_degrees()));
+                println!("      {:.1} s: feet at {:.2}, {:.2}, {:.2}, it slopes by {lies:.0}, slips {:.2?}", run.lingered, feet.x, feet.y, feet.z, moves.slips().map(|s| s.speed));
+            }
             let now = std::time::Instant::now();
             if let Some(before) = run.ticked.replace(now) {
                 run.ticks.push((now - before).as_secs_f32() * 1000.0);
@@ -1237,6 +1245,18 @@ fn drive(
     }
 
     if run.elapsed == 0.0 {
+        if let Some(name) = leg.along.take() {
+            let Some(there) = things.iter().find(|(n, _)| n.as_str() == name).map(|(_, t)| *t) else {
+                println!("FAIL  there is no {name} for {}", leg.name);
+                run.failures += 1;
+                run.index += 1;
+                return;
+            };
+            let place = |x: f32, z: f32| there.transform_point(Vec3::new(x, 0.0, z)).xz();
+            let level = |[x, y, z]: [f32; 3]| { let p = place(x, z); [p.x, y, p.y] };
+            (leg.from, leg.look, leg.to) = (leg.from.map(level), leg.look.map(level), place(leg.to[0], leg.to[1]).into());
+            run.legs[run.index] = leg.clone();
+        }
         if let Some(place) = leg.ship {
             ships.iter_mut().for_each(|mut ship| ship.park(place));
         }
@@ -1404,9 +1424,10 @@ fn drive(
         };
     run.failures += !ok as u32;
     println!(
-        "{}  {} (expected {:?}): feet at {:.2}, {:.2}, {:.2}, walked {:.2} m, {:.2} m aside, {:.2} m short, {:.1} s",
+        "{}  {} (expected {:?}): feet at {:.2}, {:.2}, {:.2}, walked {:.2} m, {:.2} m aside, {:.2} m short, {:.1} s, {}",
         if ok { "ok  " } else { "FAIL" },
-        leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, run.aside, left, run.elapsed
+        leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, run.aside, left, run.elapsed,
+        motion.ground.map_or("no ground".into(), |up| format!("the ground slopes by {:.0} degrees", up.y.clamp(-1.0, 1.0).acos().to_degrees()))
     );
     if !ok {
         // What is right beside the body: that is what holds it.

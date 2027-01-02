@@ -97,6 +97,7 @@
   "hops_keep": { "on": true, "what": "through the hop glass one goes on as one was: a slide stays a slide, a run a run, and a wall close ahead turns one along it" },
   "wall_climb": { "on": true, "what": "jump straight at a wall and go on ahead: up it on hands and feet, over its edge if that is near enough; Space pushes off it, Ctrl lets go" },
   "frees_wedged": { "on": true, "what": "whoever is stuck in the air for half a second, between a post and a roof for instance, is put beside it" },
+  "slips_steep": { "on": true, "what": "whoever stands still on rock or ground as steep as a roof slips down, slowly at first; any key ends it, and on what somebody built one stands as ever" },
   "hangs": { "on": true, "what": "whoever comes down past an edge within reach holds on to it: go on forward or press Space to pull up, sideways to move along it, back or Ctrl to let go" },
   "climbs": { "on": true, "reload": false, "what": "ladders and ropes are climbed by one's own keys: walk straight at a ladder, jump at a rope; ahead goes up, back goes down, Ctrl lets go, Space goes off it" },
   "course_climbs": { "on": true, "what": "a ladder and a rope to climb beside the second deck of the course; they are no part of the lap" },

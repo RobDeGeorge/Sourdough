@@ -803,7 +803,7 @@ fn stand(
                 (7, eye, Some(postures::climbs(frame, &ladder, eye, high, stood, &sand)))
             }
         }
-        _ if let (Some((edge, into)), Some((done, _))) = (own.pulls, moves.over()) => (14, eye, Some(postures::gets_up(edge, into, done, own.vaults_left, whole, eye, rest, eyes))),
+        _ if let (Some((edge, into)), Some((done, _))) = (own.pulls, moves.over()) => (14, eye, Some(postures::gets_up(edge, into, done, own.vaults_left, (whole, own.hangs.is_some()), eye, rest, eyes))),
         _ if let (true, Some((edge, into)), Some((done, _))) = (vaults, own.vaults, moves.over()) => (17, eye, Some(postures::vaults(edge, into, done, own.vaults_left, eye, rest, eyes))),
         _ if own.roofed.is_some() => {
             own.crawl += dt * motion.vel.xz().dot((Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z).xz()) / postures::CRAWLS;
@@ -812,7 +812,8 @@ fn stand(
         }
         _ => (0, eye, None),
     };
-    if !moves.hanging() {
+    // Pulling oneself up from there it still counts: the hands stay where they are (`gets_up`).
+    if !moves.hanging() && moves.over().is_none() {
         own.hangs = None;
     }
     let edge = moves.edge().filter(|_| plan.is_none() && switches.on("hands_climb"));
