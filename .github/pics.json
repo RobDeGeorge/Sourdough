@@ -1,0 +1,66 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "mara-day",
+   "beside": "mara",
+   "pos": [
+    0.1,
+    1.6,
+    -0.5
+   ],
+   "target": [
+    0.04,
+    1.615,
+    0
+   ],
+   "hour": 12.5
+  },
+  {
+   "name": "mara-lamp",
+   "beside": "mara",
+   "pos": [
+    0.1,
+    1.6,
+    -0.5
+   ],
+   "target": [
+    0.04,
+    1.615,
+    0
+   ],
+   "hour": 22.0
+  },
+  {
+   "name": "sailor-day",
+   "beside": "sailor",
+   "pos": [
+    0.1,
+    1.66,
+    -0.5
+   ],
+   "target": [
+    0.04,
+    1.6749999999999998,
+    0
+   ],
+   "hour": 12.5
+  },
+  {
+   "name": "sailor-lamp",
+   "beside": "sailor",
+   "pos": [
+    0.1,
+    1.66,
+    -0.5
+   ],
+   "target": [
+    0.04,
+    1.6749999999999998,
+    0
+   ],
+   "hour": 22.0
+  }
+ ],
+ "as": "spots"
+}
