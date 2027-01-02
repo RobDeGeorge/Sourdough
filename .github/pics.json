@@ -1,0 +1,246 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "sh-side",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.5,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.6,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    2.0,
+    95,
+    5
+   ]
+  },
+  {
+   "name": "sh-left",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.5,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.6,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    1.9,
+    -95,
+    5
+   ]
+  },
+  {
+   "name": "sh-front",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.5,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.6,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    1.9,
+    -30,
+    8
+   ]
+  },
+  {
+   "name": "sh-run",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.6,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    2.4,
+    -60,
+    5
+   ],
+   "runs": [
+    [
+     [
+      50,
+      76
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      100
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      76
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      100
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      76
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      100
+     ],
+     ""
+    ]
+   ]
+  },
+  {
+   "name": "stand-own",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.5,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 3,
+   "film": 10.5,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.1,
+     "Hop_Glass"
+    ],
+    [
+     6.15,
+     "Axe"
+    ],
+    [
+     7.2,
+     "Hop_Glass"
+    ],
+    [
+     8.25,
+     "Laser_Rifle"
+    ],
+    [
+     9.3,
+     "Axe"
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}

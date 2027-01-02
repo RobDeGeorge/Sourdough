@@ -157,6 +157,8 @@ pub struct Gait {
     /// How far each leg in the air is drawn up under low hips.
     drawn: [f32; 2],
     pub aside: f32,
+    /// How far the left shoulder is ahead of the right one (`aims`).
+    aimed: f32,
     /// How far each arm is on its way to what it holds, and to the knee.
     holds: [f32; 2],
     knees: f32,
@@ -244,7 +246,7 @@ impl Rests {
 
 impl Default for Gait {
     fn default() -> Self {
-        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, holds: [0.0; 2], lap: 0.08, curl: 0.0, drawn: [0.0; 2], aside: 0.0, knees: 0.0, was: None, breath: 0.0, air_in: None, chest: None, real: false, runs_on: false, leads: None, short: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, quiet: 0.0, looked: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
+        Self { manner: Manner::USUAL, feet: [Foot::default(); 2], phase: 0.0, yaw: 0.0, speed: 0.0, air: 0.0, low: 0.0, slide: 0.0, bow: 0.0, aimed: 0.0, holds: [0.0; 2], lap: 0.08, curl: 0.0, drawn: [0.0; 2], aside: 0.0, knees: 0.0, was: None, breath: 0.0, air_in: None, chest: None, real: false, runs_on: false, leads: None, short: false, ahead: 1.0, sits_back: 0.0, trod: None, rests: Rests::default(), goes: Vec3::ZERO, went: false, easy: 0.0, sinks: 0.0, quiet: 0.0, looked: 0.0, touched: [[None; 2]; 2], down: [[true; 2]; 2], settles: [false; 2], falls: None, lands: None, landed: false }
     }
 }
 
@@ -346,6 +348,16 @@ impl Gait {
     pub fn sits(&mut self, dt: f32) -> f32 {
         self.rests.step(true, dt);
         self.rests.on
+    }
+
+    /// The left arm is not yet where it would be if it had something to hold (`reach`).
+    pub fn reaches(&self) -> bool {
+        self.holds[0] < 0.96
+    }
+
+    /// The left shoulder goes so far ahead of the right one, in radians, as with a gun at the shoulder.
+    pub fn aims(&mut self, turned: f32, dt: f32) {
+        self.aimed = towards(self.aimed, turned, 12.0, dt);
     }
 
     /// How far round to the left the shoulders are of somebody whose hands are full and who looks to `yaw`.
@@ -756,6 +768,9 @@ impl Gait {
         let spine = spine.slerp(stride.spine.quat(self.yaw + left * half) * lean(bent * 0.62), much);
         let chest = chest.slerp(stride.chest.quat(self.yaw + left * follows) * lean(bent * 0.55 - breath), much);
         let head = head.slerp(Turned { lean: 0.0, ..stride.head }.quat(m.yaw), much);
+        // With a gun at the shoulder nobody stands square: the trunk turns away under the head.
+        let aimed = self.aimed * (1.0 - self.slide) * (1.0 - 0.5 * bent);
+        let (hips, spine, chest) = (facing(-0.25 * aimed) * hips, facing(-0.6 * aimed) * spine, facing(-aimed) * chest);
         // On one leg: that hip stands out and up, the other hangs, the shoulders tip against it. Less for whoever looks down at oneself.
         let on = self.rests.on * (1.0 - if self.air_in.is_some() { 0.25 } else { 0.6 } * self.holds[0].max(self.holds[1])) * (1.0 - smooth(0.1, 0.4, self.bow));
         let rolls = |by: f32| Quat::from_rotation_z(by * on);
