@@ -1348,6 +1348,38 @@ mod tests {
         }
     }
 
+    /// On a stair, whichever way he looks and wherever on the tread he stands: a foot that is down stays at its height, and nobody treads.
+    #[test]
+    fn on_a_stair_no_foot_jumps_to_the_next_step() {
+        let (rest, _) = made();
+        let (dt, mut wrong) = (1.0 / 60.0, vec![]);
+        for turns in 0..8 {
+            for shift in 0..9 {
+                // As in the lighthouse: treads of 27 cm, 17 cm high, going up to the north.
+                let on = move |p: Vec3| ((-p.z + shift as f32 * 0.03) / 0.27).floor();
+                let land = move |p: Vec3| ((on(p) - on(Vec3::ZERO)) * 0.17, Vec3::Y);
+                let mut lives = Lives::new(&rest);
+                let (mut was, mut jumps, mut steps): ([Option<f32>; 2], f32, usize) = ([None; 2], 0.0, 0);
+                for i in 0..1200 {
+                    let m = Moment { eye: Vec3::Y * 1.62, feet: Vec3::ZERO, yaw: turns as f32 * std::f32::consts::FRAC_PI_4, pitch: 0.0, holds: [None; 2], vel: Vec3::ZERO, ground: true, low: false, sliding: false, dt };
+                    let b = lives.step(&m, &rest, None, &land);
+                    for l in 0..2 {
+                        let now = lives.feet[l].held.map(|_| b.at[LEGS[l][5]].y);
+                        if i > 120 {
+                            steps += usize::from(was[l].is_some() && now.is_none());
+                            jumps = jumps.max(was[l].zip(now).map_or(0.0, |(a, b)| (a - b).abs()));
+                        }
+                        was[l] = now;
+                    }
+                }
+                if jumps > 0.01 || steps > 3 {
+                    wrong.push(format!("{}deg/{}cm:{:.0}mm/{steps}", turns * 45, shift * 3, jumps * 1000.0));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} of 72 (way/place on the tread:most in a picture/steps) {}", wrong.len(), wrong.join(" "));
+    }
+
     /// How much of a person is in somebody who stands, sets off, stops and turns: told, and drawn with TAKES_OUT.
     #[test]
     fn standing_and_setting_off() {
