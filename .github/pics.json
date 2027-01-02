@@ -1,0 +1,154 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "coat-old",
+   "pos": [
+    60.6,
+    6.65,
+    105.4
+   ],
+   "target": [
+    58.9,
+    6.5,
+    103.7
+   ],
+   "hour": 13.0,
+   "weather": "rain",
+   "on_foot": true,
+   "after": 3.5,
+   "film": 3.9,
+   "a_second": 4,
+   "fixed": [
+    [
+     60.05,
+     6.35,
+     104.6
+    ],
+    [
+     60.6,
+     6.15,
+     105.4
+    ]
+   ],
+   "switches": [
+    [
+     "rain_by_kind",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "coat-new",
+   "pos": [
+    60.6,
+    6.65,
+    105.4
+   ],
+   "target": [
+    58.9,
+    6.5,
+    103.7
+   ],
+   "hour": 13.0,
+   "weather": "rain",
+   "on_foot": true,
+   "after": 3.5,
+   "film": 3.9,
+   "a_second": 4,
+   "fixed": [
+    [
+     60.05,
+     6.35,
+     104.6
+    ],
+    [
+     60.6,
+     6.15,
+     105.4
+    ]
+   ],
+   "switches": [
+    [
+     "rain_by_kind",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "yard-old",
+   "pos": [
+    60.6,
+    6.65,
+    105.4
+   ],
+   "target": [
+    58.9,
+    6.5,
+    103.7
+   ],
+   "hour": 13.0,
+   "weather": "rain",
+   "on_foot": true,
+   "after": 3.5,
+   "film": 3.9,
+   "a_second": 4,
+   "fixed": [
+    [
+     58.6,
+     6.4,
+     103.2
+    ],
+    [
+     60.9,
+     5.9,
+     106.0
+    ]
+   ],
+   "switches": [
+    [
+     "rain_by_kind",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "yard-new",
+   "pos": [
+    60.6,
+    6.65,
+    105.4
+   ],
+   "target": [
+    58.9,
+    6.5,
+    103.7
+   ],
+   "hour": 13.0,
+   "weather": "rain",
+   "on_foot": true,
+   "after": 3.5,
+   "film": 3.9,
+   "a_second": 4,
+   "fixed": [
+    [
+     58.6,
+     6.4,
+     103.2
+    ],
+    [
+     60.9,
+     5.9,
+     106.0
+    ]
+   ],
+   "switches": [
+    [
+     "rain_by_kind",
+     true
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}
