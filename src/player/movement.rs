@@ -17,7 +17,7 @@ use crate::tries::{Numbers, Tries, line, turned};
 /// The parts of the page; the first holds what matters most.
 pub const PARTS: [&str; 7] = ["Most Important", "Run", "Jump", "Slide", "Wall", "Ledges", "Ladder, Rope and Zip Line"];
 
-pub static LINES: [Line; 50] = [
+pub static LINES: [Line; 57] = [
     line(0, "run", "How Fast You Run", "m/s", 0.1, "Running, with Shift held."),
     line(0, "jump", "How High You Jump", "m/s", 0.1, "How fast you leave the ground. On the line stands how high that takes you and for how long."),
     line(0, "gravity", "How Hard You Are Pulled", "m/s²", 0.25, "More makes every jump lower, shorter and heavier. Less floats."),
@@ -29,6 +29,8 @@ pub static LINES: [Line; 50] = [
     line(1, "grips", "Starting and Stopping", "m/s²", 1.0, "On the ground. Less feels like ice, more is at once."),
     line(1, "fades", "Extra Speed Goes", "m/s²", 0.25, "How fast you lose what is over your running speed once you are back on your feet. Less keeps it longer."),
     line(1, "most", "Top Speed", "m/s", 0.5, "No slide, jump or wall on the level takes you past this."),
+    line(1, "slips_from", "Too Steep to Stand", "°", 1.0, "Stand still on rock steeper than this and you slip down. Roofs and steps always hold. 90 is never."),
+    line(1, "slips_hold", "You Hold Again Below", "°", 1.0, "Once you slip, you find a hold where it is less steep than this."),
     line(2, "second", "Second Jump", "m/s", 0.1, "How fast the jump in the air takes you up."),
     line(2, "turns", "Turning in the Air", "rad/s", 0.1, "How far a runner can turn their way in the air in one second. 3.1 is half a round."),
     line(2, "hangs", "Floating at the Top", "", 0.05, "How much of the pull is left at the top of a jump. 1 is no different, 0.5 floats."),
@@ -38,11 +40,16 @@ pub static LINES: [Line; 50] = [
     line(2, "head_rounds", "Heads Slip Past Edges", "m", 0.02, "How far beside an edge your head still slips past it instead of stopping you."),
     line(3, "slide_from", "A Slide Starts From", "m/s", 0.1, "How fast you must be to slide and not only crouch."),
     line(3, "slide_to", "A Slide Ends Below", "m/s", 0.1, "Slower than this you get up, or crouch. Higher makes slides shorter."),
+    line(3, "runs_on", "Run Holds On", "s", 0.01, "So long after you let go of Shift you still run. Time to get a finger from Shift to Ctrl."),
+    line(3, "after_slide", "After a Slide", "s", 0.01, "So long after a slide you run on by yourself. Time to get back to Shift."),
     line(3, "slide_push_to", "The Start Takes You Up To", "m/s", 0.1, "The push at the start of a slide stops here. It never slows you down."),
     line(3, "slide_rest", "Until the Next Full Push", "s", 0.1, "So long after a slide the next one has its whole push again."),
     line(3, "slide_most", "Fastest Slide Downhill", "m/s", 0.5, "How fast a slope can make you."),
     line(3, "slide_eases", "How Much Slopes Help", "", 0.1, "How much less a slide loses downhill. 0 is the same as on the level."),
     line(3, "slide_steer", "Steering a Slide", "rad/s", 0.1, "How far you can turn a slide in one second."),
+    line(4, "scale_high", "Climbing: How High", "m", 0.1, "Jump straight at a wall and keep going. So high your hands get from the ground."),
+    line(4, "scale_fast", "Climbing: How Fast", "m/s", 0.1, "How fast you go up at first. It gets slower higher up."),
+    line(4, "scale_off", "Climbing: Push Off", "m/s", 0.1, "Space on the wall pushes you off it this hard, where you look."),
     line(4, "wall_from", "A Wall Run Starts From", "m/s", 0.1, "How fast you must be to run along a wall."),
     line(4, "wall_speed", "Speed Along a Wall", "m/s", 0.1, "You are brought up to this. Whoever is faster stays faster."),
     line(4, "wall_time", "How Long a Wall Run Lasts", "s", 0.1, "After that you slip off."),
