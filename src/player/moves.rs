@@ -1757,7 +1757,8 @@ mod tests {
     /// Filmed on 2 January: 8 of 8 who pulled themselves up on to a bough fell down behind it.
     #[test]
     fn whoever_pulls_up_on_to_a_bough_stands_on_it_however_thin() {
-        for wide in [0.12, 0.2, 0.3, 0.6] {
+        // Narrower than the hands want (`DEEP`) nobody hangs from it.
+        for wide in [0.2, 0.25, 0.3, 0.39, 0.6] {
             let mut app = world([]);
             app.world_mut().spawn((RigidBody::Static, Collider::cuboid(wide, 0.3, 6.0), Transform::from_xyz(wide / 2.0, 3.85, 0.0), CollisionLayers::new(BOUGH, LayerMask::ALL)));
             (0..5).for_each(|_| app.update());
