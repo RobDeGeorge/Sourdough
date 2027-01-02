@@ -68,6 +68,12 @@ pub(super) fn kept_bare(area: &CurrentArea) -> impl Iterator<Item = (Vec2, f32)>
     })
 }
 
+/// The middle of the hall under the tent, x and z on the map.
+pub(super) fn hall(area: &CurrentArea) -> Option<Vec2> {
+    let fire = area.layout.lights.iter().find(|l| l.name == FIRE)?;
+    Some(Vec2::new(fire.pos[0], fire.pos[2]) + TENT + Vec2::Y * big_tent::MIDDLE)
+}
+
 #[derive(Resource)]
 struct Coming(Handle<Gltf>, Option<Handle<Gltf>>, Option<Handle<Gltf>>, Option<Handle<Gltf>>);
 
