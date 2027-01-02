@@ -28,6 +28,8 @@ mod leaving;
 mod memory;
 #[cfg(feature = "measure")]
 mod measure;
+#[cfg(feature = "measure")]
+mod trial;
 mod messages;
 mod player;
 mod ready;
@@ -105,7 +107,7 @@ fn main() -> AppExit {
             ui::UiPlugin,
         ));
     #[cfg(feature = "measure")]
-    app.add_plugins(measure::MeasurePlugin);
+    app.add_plugins((measure::MeasurePlugin, trial::TrialPlugin));
 
     #[cfg(not(target_arch = "wasm32"))]
     {

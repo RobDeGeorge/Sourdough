@@ -40,6 +40,14 @@ struct Air {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> air: Air;
 
+// TRIAL 16 only: whose turn it is, by the count of pictures alone. `way_at` in src/trial.rs says the same.
+fn trial_way() -> u32 {
+    let s = globals.frame_count / 128u;
+    var times = array<u32, 10>(1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u);
+    let round = s / 11u;
+    return ((s % 11u) * times[round % 10u] + round) % 11u;
+}
+
 fn hash2(p: vec2<f32>) -> f32 {
     var q = fract(vec3<f32>(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
@@ -426,6 +434,10 @@ fn screened(lamp: vec3<f32>, p: vec3<f32>) -> f32 {
 fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var sum = 0.0;
     var left = reaching(p) >> 24u;
+    let way = trial_way();
+    // The squares are asked, and nothing comes of it.
+    if way == 6u { left &= 0x10000u; }
+    let early = way == 4u || way == 10u;
     while left != 0u {
         let i = firstTrailingBit(left);
         left &= left - 1u;
@@ -436,6 +448,15 @@ fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         let to = p - lamp;
         let ahead = dot(to, out);
         if ahead < ROOM_DEEP + 0.02 { continue; }
+        let d2 = dot(to, to);
+        if early {
+            // Most places lie beside the beam, or above it, or look away from it: they are done here, without a word about bars and blur.
+            let facing = -dot(n, to);
+            if facing <= 0.0 || abs(to.x * face.z - to.z * face.x) * ROOM_DEEP > (w.w + 0.05) * ahead { continue; }
+            if abs(ROOM_HIGH * ahead + to.y * ROOM_DEEP) > (face.y + 0.05) * ahead { continue; }
+            // So little that nobody sees it: fainter than the faintest lamp that counts.
+            if face.w * facing * view.exposure < 0.0004 * d2 * sqrt(d2) { continue; }
+        }
         // Where the light crossed the glass, -1..1 each way.
         let cross_at = lamp + to * (ROOM_DEEP / ahead) - w.xyz;
         let at = vec2<f32>(dot(cross_at, vec3<f32>(face.z, 0.0, -face.x)) / w.w, cross_at.y / face.y);
@@ -450,9 +471,10 @@ fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         } else {
             lit = smoothstep(1.0 + blur.x, 1.0 - blur.x, length(at));
         }
-        let d2 = dot(to, to);
         if lit <= 0.0 { continue; }
-        sum += lit * screened(lamp, p) * face.w * max(dot(n, -to), 0.0) / (d2 * sqrt(d2));
+        var past = 1.0;
+        if way != 5u { past = screened(lamp, p); }
+        sum += lit * past * face.w * max(dot(n, -to), 0.0) / (d2 * sqrt(d2));
     }
     return WINDOW_TINT * sum;
 }
