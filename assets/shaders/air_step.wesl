@@ -41,11 +41,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let inside = 1.0 - smoothstep(-dot, dot, out);
 
     // Pieces: round the place of the kick, by turns and rings.
-    let from = p - plate.kick.xy;
-    let far = length(from);
+    let away = p - plate.kick.xy;
+    let far = length(away);
     let ring = floor(far / 0.075 + 0.35);
     let many = 5.0 + 2.0 * ring;
-    let turn = (atan2(from.y, from.x) / 6.2831853 + 0.5 + 0.37 * ring) * many;
+    let turn = (atan2(away.y, away.x) / 6.2831853 + 0.5 + 0.37 * ring) * many;
     let which = vec2<f32>(floor(turn) % many, ring) + plate.kick.w;
     let along = abs(fract(turn) - 0.5) * 2.0;
     let across = abs(fract(far / 0.075 + 0.35) - 0.5) * 2.0;
