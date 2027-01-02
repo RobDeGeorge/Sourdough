@@ -20,7 +20,7 @@ use super::{Dust, Stir};
 use crate::area::{CurrentArea, InArea};
 use crate::interaction::{Claimed, Noticing};
 use crate::messages::ToUi;
-use crate::player::motion::{HALF_HEIGHT, MOVABLE, Motion};
+use crate::player::motion::{BOUGH, HALF_HEIGHT, MOVABLE, Motion};
 use crate::player::{CameraSystems, EYE_HEIGHT, MoveMode, MoveSystems, Outlook, Player, PlayerCamera, PlayerIntent};
 use crate::switches::{Switch, Switches, switched_on};
 
@@ -562,7 +562,8 @@ fn ride(
                 *motion = Motion::standing_at(her.feet + Vec3::Y * 0.03);
             } else if her.leaving && !her.down && her.sledge.power < 0.05 && her.sledge.vel.length() < 1.0 && her.sledge.vel.with_y(0.0).length() < 0.4 {
                 // On her left, else on her right: where there is room.
-                let filter = SpatialQueryFilter::from_excluded_entities([me]);
+                // Under a tree one gets off under its boughs, not on to them.
+                let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(!BOUGH);
                 let feet = [-OFF, OFF].into_iter().find_map(|x| {
                     let from = at.transform_point(Vec3::new(x, 0.0, 0.2)) + Vec3::Y * 1.6;
                     let ground = space.cast_ray(from, Dir3::NEG_Y, 6.0, true, &filter).map_or(f32::MIN, |h| from.y - h.distance);
