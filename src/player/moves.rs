@@ -1486,8 +1486,8 @@ mod tests {
     /// A shed's roof that rises by 17 degrees behind its eaves, as at the smithy; the post stands behind them.
     fn eaves(front: f32) -> [(Collider, Transform); 2] {
         let roof = [(0.0, front), (0.0, front - 0.14), (3.0, front + 0.92), (3.0, front + 0.78)];
-        let corners = roof.iter().flat_map(|(x, y)| [-3.0, 3.0].map(|z| Vec3::new(*x, *y, z).real())).collect();
-        [(Collider::convex_hull(corners).unwrap(), Transform::IDENTITY), block(Vec3::new(0.2, 2.6, 0.2), Vec3::new(0.55, 1.3, 0.0))]
+        let corners: Vec<_> = roof.iter().flat_map(|(x, y)| [-3.0, 3.0].map(|z| Vec3::new(*x, *y, z).real())).collect();
+        [(Collider::convex_hull(&corners).unwrap(), Transform::IDENTITY), block(Vec3::new(0.2, 2.6, 0.2), Vec3::new(0.55, 1.3, 0.0))]
     }
 
     /// Note 173: under the eaves of the smithy the owner hung by one hand, and Space did nothing.
