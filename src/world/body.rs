@@ -909,6 +909,10 @@ fn stand(
     };
     if bare.is_none() && switches.on("arms_clear") {
         figure.bulk.keep_off_softly(&mut pose, fixed, &mut own.kept, dt);
+        // That turns an arm outward, and the wall has the last word: between wall and hip a hand rather touches the hip.
+        if let Some(lives) = own.lives.as_ref().filter(|_| manner == LIVES) {
+            super::takes::off_walls(&mut pose, rest, lives.walls, fixed.map(|f| !f));
+        }
     }
     // The elbow of the hand that goes to hip and back goes round whoever is stout.
     if bare.is_some() && wrists.0[1].is_some() && switches.on("things_on_body") {
