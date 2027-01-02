@@ -539,7 +539,7 @@ impl Lives {
         self.hips_off = (self.hips_off.0 + from.hips - next.hips, (self.hips_off.1 + faster).clamp_length_max(1.5));
         let (goes, calm) = (self.goes(), self.calm());
         for (leg, foot) in self.feet.iter_mut().enumerate() {
-            let there = within(self.reach, self.at + facing(self.yaw) * wider(leg, longer(balls[leg], goes, long, much), next.hips.x, calm));
+            let there = within(self.reach, self.yaw, self.at + facing(self.yaw) * wider(leg, longer(balls[leg], goes, long, much), next.hips.x, calm));
             foot.off.0 = foot.was - there.with_y(there.y + foot.ground) - foot.inwards;
             foot.off.1 = Vec3::ZERO;
         }
@@ -1046,7 +1046,7 @@ impl Lives {
             (out.turn[ankle], out.turn[toe]) = (points_out * out.turn[ankle], points_out * out.turn[toe]);
             // Under low hips a foot in the air is not swung up behind.
             ball.y -= (ball.y - rest[toe].y).max(0.0) * 0.6 * low.clamp(0.0, 1.0);
-            let there = within(self.reach, self.at + turn * ball - Vec3::Y * lifts);
+            let there = within(self.reach, self.yaw, self.at + turn * ball - Vec3::Y * lifts);
             // Who stands at an edge has both feet on it: the one that would be out over nothing comes in, no further than it must.
             let came = foot.inwards;
             foot.inwards = turn * Vec3::Z * (middle - ball.z) * level;
@@ -1421,10 +1421,12 @@ fn past(p: Vec3, at: Vec3, out: Vec3, by: f32) -> f32 {
     (by - (p - at).dot(out)).max(0.0)
 }
 
-/// No further from there than so far, over the ground.
-fn within((at, far): (Vec3, f32), p: Vec3) -> Vec3 {
-    let off = (p - at).with_y(0.0);
-    p - off * (1.0 - far / off.length().max(far))
+/// No further ahead of there or behind it than so far; to the sides a hand more, or the legs would meet.
+fn within((at, far): (Vec3, f32), yaw: f32, p: Vec3) -> Vec3 {
+    let off = facing(-yaw) * (p - at);
+    let wide = far.min(1e3) + 0.15;
+    let to = Vec3::new(off.x.clamp(-wide, wide), off.y, off.z.clamp(-far, far));
+    p + facing(yaw) * (to - off)
 }
 
 /// Steps longer than his: along the way one goes everything is further from the middle.
