@@ -151,6 +151,7 @@
   "skimmer": { "on": true, "reload": true, "what": "the Skimmer stands on the beach beside the ship: a sledge that rides a metre over ground and sea; a plain stand-in to try how she rides" },
   "skimmer_model": { "on": true, "reload": true, "what": "the Skimmer as she was built, instead of the plain stand-in: her fan spins, her skids are drawn up, her lamp shines at night" },
   "ship_steps": { "on": true, "what": "into the ship and out of her one steps over the rim, one leg after the other; off, both legs glide through it, at the same new pace" },
+  "skimmer_boost": { "on": true, "what": "Space again in the air fires the Skimmer's fan once more: a kick up and on, once in a flight" },
   "skimmer_mounts": { "on": true, "what": "one gets onto the Skimmer over her float, leg over the seat, in two seconds, and off the same way; off, one is in the seat at once" },
   "skimmer_sound": { "on": true, "what": "the Skimmer is heard: her fan, the wind past the rider, the spray, her hop and how she touches down" },
   "skimmer_spray": { "on": true, "what": "fine spray and two lines of foam behind the Skimmer when she runs over the sea" },

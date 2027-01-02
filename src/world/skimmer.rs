@@ -151,6 +151,9 @@ fn awake(hers: Query<&Skimmer>, mut shifts: MessageReader<super::origin::Shifted
 /// Where her engine blows from, and how wide.
 pub(super) const MOUTH: Vec3 = Vec3::new(0.0, 0.98, 2.42);
 const MOUTH_WIDE: f32 = 0.20;
+/// How long a kick in the air is seen at her nozzle, seconds; and from how high it still stirs up what lies under her, metres.
+const BURST: f32 = 0.45;
+const RING: f32 = 4.0;
 
 /// How hard her engine blows: a glow as she hovers, more with the gas and the faster she goes, most with the burner.
 fn blows(gas: f32, burner: bool, pace: f32) -> f32 {
@@ -415,7 +418,10 @@ fn ride(
     let (me, mut motion, mut mode) = player.into_inner();
     let off: Vec3 = shifts.read().map(|s| s.0).sum();
     let dt = time.delta_secs();
-    let (_, feel) = Ships::if_on(ships.as_deref(), &switches);
+    let (_, mut feel) = Ships::if_on(ships.as_deref(), &switches);
+    if !switches.on("skimmer_boost") {
+        feel.kicks = 0.0;
+    }
     let filter = SpatialQueryFilter::from_excluded_entities([me]).with_mask(LayerMask::DEFAULT);
     for (hull, mut her, mut at) in &mut hers {
         let her = &mut *her;
@@ -444,7 +450,29 @@ fn ride(
         });
         let afloat = wet >= 2;
         (her.goes, her.afloat) = (go, afloat);
+        // As high as the ship may go and no higher.
+        if her.sledge.pos.y > super::flight::CEILING - 5.0 {
+            feel.kicks = 0.0;
+        }
         let landed = her.sledge.step(&feel, go, under, afloat, dt);
+        // A kick close over something: what lies there is blown away in a ring.
+        let low = her.sledge.pos.y - under.into_iter().fold(f32::MIN, f32::max);
+        if her.sledge.kicked > was.kicked && low < RING {
+            let strong = 1.0 - 0.6 * low / RING;
+            let mid = her.sledge.pos.with_y(under.into_iter().sum::<f32>() / 4.0 + 0.06);
+            for i in 0..12 {
+                let round = |i: f32| Quat::from_rotation_y(i * std::f32::consts::TAU / 12.0) * Vec3::X;
+                let (out, next) = (round(i as f32), round(i as f32 + 1.0));
+                if afloat {
+                    veils.write(Veil { at: mid + out * 1.1, along: (next - out) * 1.1, push: out * 5.0 * strong + Vec3::Y * 1.6 * strong, count: 4 });
+                } else {
+                    dusts.write(Dust { at: mid + out * 1.1, push: out * 3.2 * strong + Vec3::Y * 0.5, wide: 0.5, puffs: 1 });
+                }
+            }
+            if afloat {
+                stirs.write(Stir { at: mid, radius: 1.6, push: Vec3::NEG_Y * 1.2 * strong });
+            }
+        }
 
         // What she runs into.
         let mut hard = 0f32;
@@ -510,9 +538,11 @@ fn ride(
         }
         for (mut nozzle, _) in nozzles.iter_mut().filter(|n| n.1.parent() == hull) {
             let push = blows(go.gas, go.burn, her.sledge.vel.length());
-            let push = nozzle.push + (push - nozzle.push) * (1.0 - (-6.0 * dt).exp());
+            // A kick is there at once, and burns out within half a second.
+            let kick = (1.0 - her.sledge.since / BURST).max(0.0);
+            let push = (nozzle.push + (push - nozzle.push) * (1.0 - (-6.0 * dt).exp())).max(1.5 * kick);
             // From behind one looks over it: never as far as the eye.
-            nozzle.set_if_neq(Nozzle { wide: MOUTH_WIDE, power: her.sledge.power, push, long: 0.25 + 1.15 * push });
+            nozzle.set_if_neq(Nozzle { wide: MOUTH_WIDE * (1.0 + 0.45 * kick), power: her.sledge.power, push, long: 0.25 + 1.15 * push });
         }
         at.translation = her.sledge.pos;
         at.rotation = turn;
