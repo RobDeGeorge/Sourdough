@@ -1,0 +1,99 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -26.5,
+    9.0,
+    -0.5
+   ],
+   "to": [
+    -26.5,
+    -0.5
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "up to the owner's spot",
+   "to": [
+    -23.0,
+    -0.2
+   ],
+   "expect": "reach",
+   "outside": [
+    2.9,
+    180,
+    14,
+    0.0833
+   ],
+   "linger": 2.5
+  },
+  {
+   "name": "back for a run",
+   "to": [
+    -26.5,
+    -0.5
+   ],
+   "expect": "reach",
+   "outside": [
+    2.9,
+    180,
+    14,
+    0.0833
+   ]
+  },
+  {
+   "name": "running into the rock",
+   "to": [
+    -21.6,
+    -0.5
+   ],
+   "expect": "reach",
+   "outside": [
+    2.9,
+    180,
+    14,
+    0.0833
+   ],
+   "sprint": [],
+   "linger": 1.5
+  },
+  {
+   "name": "on top of it",
+   "to": [
+    -22.0,
+    -1.0
+   ],
+   "expect": "reach",
+   "outside": [
+    2.9,
+    180,
+    14,
+    0.0833
+   ],
+   "linger": 2.0
+  },
+  {
+   "name": "on its steep side",
+   "to": [
+    -21.2,
+    -2.0
+   ],
+   "expect": "reach",
+   "outside": [
+    2.9,
+    180,
+    14,
+    0.0833
+   ],
+   "linger": 2.5
+  }
+ ]
+}
