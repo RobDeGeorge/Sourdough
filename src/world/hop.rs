@@ -627,7 +627,7 @@ mod tests {
     fn a_slide_goes_on_where_the_glass_breaks() {
         // On the level just as long, and no faster, as without it.
         let still = |hop: bool| {
-            let mut app = mover(vec![], Vec3::X * -40.0, Vec3::X * 8.4);
+            let mut app = mover(vec![], Vec3::X * -18.0, Vec3::X * 8.4);
             moves_on(&mut app, 8, Vec3::X, false);
             let (was, s) = moves_on(&mut app, 20, Vec3::X, true);
             assert!(s.sliding());
@@ -641,7 +641,7 @@ mod tests {
         assert!(s.sliding() && a.low && flat(&a) <= flat(&b) + 0.01 && flat(&a) > flat(&b) - 0.3, "{} against {}", flat(&a), flat(&b));
         // Downhill it takes the slope at once: it falls that way from x 10 to 50.
         let slope = (Collider::cuboid(40.0, 1.0, 10.0), Transform::from_xyz(30.0, 10.0, 0.0).with_rotation(Quat::from_rotation_z(-0.26)));
-        let mut app = mover(vec![slope], Vec3::X * -40.0, Vec3::X * 8.4);
+        let mut app = mover(vec![slope], Vec3::X * -18.0, Vec3::X * 8.4);
         moves_on(&mut app, 8, Vec3::X, false);
         let (was, _) = moves_on(&mut app, 40, Vec3::X, true);
         let top = 10.0 + 0.5 / 0.26f32.cos() + 15.0 * 0.26f32.tan();
@@ -652,7 +652,7 @@ mod tests {
 
     #[test]
     fn close_before_a_wall_one_goes_along_it() {
-        let mut app = mover(vec![block(Vec3::new(1.0, 6.0, 20.0), Vec3::new(8.5, 3.0, 0.0))], Vec3::X * -40.0, Vec3::new(6.0, 0.0, 6.0));
+        let mut app = mover(vec![block(Vec3::new(1.0, 6.0, 20.0), Vec3::new(8.5, 3.0, 0.0))], Vec3::X * -18.0, Vec3::new(6.0, 0.0, 6.0));
         moves_on(&mut app, 4, Vec3::new(1.0, 0.0, 1.0).normalize(), true);
         let (m, s) = hops(&mut app, Vec3::new(7.4, 0.02, 0.0));
         assert!(s.sliding() && m.vel.x.abs() < 0.01 && m.vel.z > 5.0, "{m:?}");
@@ -660,7 +660,7 @@ mod tests {
 
     #[test]
     fn a_run_stays_a_run_and_a_fall_a_fall() {
-        let mut app = mover(vec![], Vec3::X * -40.0, Vec3::X * 8.4);
+        let mut app = mover(vec![], Vec3::X * -18.0, Vec3::X * 8.4);
         let (was, _) = moves_on(&mut app, 20, Vec3::X, false);
         let (m, s) = hops(&mut app, Vec3::new(0.0, 0.02, 9.0));
         assert!(!m.low && !s.busy() && (m.vel - was.vel).length() < 1e-3);
@@ -677,11 +677,11 @@ mod tests {
 
     #[test]
     fn ten_hops_in_a_row_are_no_faster_than_one() {
-        let mut app = mover(vec![], Vec3::X * -40.0, Vec3::X * 8.4);
+        let mut app = mover(vec![], Vec3::X * -18.0, Vec3::X * 8.4);
         moves_on(&mut app, 8, Vec3::X, false);
         let mut last = flat(&moves_on(&mut app, 4, Vec3::X, true).0);
         for i in 0..10 {
-            hops(&mut app, Vec3::new(-40.0, 0.02, i as f32));
+            hops(&mut app, Vec3::new(-18.0, 0.02, i as f32));
             // Ctrl again as soon as one is there would end the slide; held down it is no new press.
             let now = flat(&moves_on(&mut app, 4, Vec3::X, false).0);
             assert!(now <= last + 0.01, "hop {i}: {last} and then {now}");
