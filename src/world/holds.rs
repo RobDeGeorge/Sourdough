@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use serde::Deserialize;
 
 use super::clearance::Bulk;
-use super::gait::{CHEST, HIPS, LEGS, Places, Pose as Body, smooth};
+use super::gait::{ARMS, CHEST, HIPS, LEGS, Places, Pose as Body, smooth};
 use super::swing::Pose;
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -70,8 +70,42 @@ pub struct Grip {
     pub palm: [f32; 3],
 }
 
+/// How it is held as others see it, where one's own eyes see it hang before them: with its `butt` in the `hollow` before the right
+/// shoulder (from that joint, as the chest is turned), so that it turns about the shoulder wherever one looks; and the left shoulder is so
+/// far ahead of the right one, in radians, for with a gun at the shoulder nobody stands square.
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub struct Outside {
+    butt: [f32; 3],
+    hollow: [f32; 3],
+    pub turned: f32,
+}
+
+/// The butt is as high as this to either side of its middle, and so thick.
+const PLATE: f32 = 0.05;
+const THICK: f32 = 0.012;
+/// So far it may press into the cloth, and as far as that `Bulk` is too thick for it, being the furthest of a hand's breadth all round.
+const GIVES: f32 = 0.025;
+
+impl Outside {
+    /// How far the thing is to be moved that an eye, which looks to `look`, has at `held` before it, all as the body is seen. Further out
+    /// than `hollow` for whoever is thicker there.
+    pub fn moves(&self, body: &Body, look: Quat, held: Pose, inside: impl Fn(Vec3, f32) -> Option<(f32, Vec3)>) -> Vec3 {
+        let chest = body.turn[CHEST];
+        let turn = look * held.turn;
+        let mut at = body.at[ARMS[1][1]] + chest * Vec3::from(self.hollow);
+        for _ in 0..10 {
+            if [-PLATE, 0.0, PLATE].iter().all(|up| inside(at + turn * Vec3::Y * *up, THICK).is_none_or(|(deep, _)| deep < GIVES)) {
+                break;
+            }
+            at += chest * Vec3::NEG_Z * 0.01;
+        }
+        at - (look * held.at + turn * Vec3::from(self.butt))
+    }
+}
+
 #[derive(Deserialize, Debug)]
 pub struct Held {
+    pub outside: Option<Outside>,
     home: Home,
     way: [Lies; 2],
     shape: Vec<[f32; 4]>,
@@ -301,6 +335,37 @@ mod tests {
             assert!(it.away + it.reach + it.up <= if long { 0.555 } else { 0.42 }, "{name} takes {}", it.away + it.reach + it.up);
         }
         assert!(of("Spoon").is_none());
+    }
+
+    /// Wherever one looks the butt stays before the shoulder, and the gun comes before nobody's face: it turns about the shoulder.
+    #[test]
+    fn a_gun_turns_about_the_shoulder() {
+        let (rest, eyes) = crate::world::gait::tests::made();
+        let it = of("Laser_Rifle").unwrap().outside.unwrap();
+        let held = crate::world::draw::manner("Laser_Rifle").rest;
+        for turned in [0.0f32, it.turned] {
+            // As an eye sees the body that looks level; the trunk turned round its own middle.
+            let round = Quat::from_rotation_y(-turned);
+            let body = Body { at: rest.map(|p| round * p - eyes), turn: [round; 27], long: [1.0; 27], air: 0.0 };
+            let shoulder = body.at[ARMS[1][1]];
+            for pitch in [-1.0f32, -0.5, 0.0, 0.5, 1.0] {
+                let look = Quat::from_rotation_x(pitch);
+                let by = it.moves(&body, look, held, |_, _| None);
+                let seen = |p: Vec3| look * (held.at + held.turn * p) + by;
+                let hollow = seen(it.butt.into());
+                assert!(hollow.distance(shoulder + round * Vec3::from(it.hollow)) < 1e-4, "{pitch}: {hollow}");
+                // The eyes are at 0, the gun's length goes past them on the right and under them.
+                for along in (0..20).map(|i| 0.4 - 0.06 * i as f32) {
+                    let p = seen(Vec3::new(0.0, 0.05, along));
+                    assert!(p.distance(Vec3::new(0.0, -0.02, 0.02)) > 0.12, "{pitch}: {along} along it is in the face, at {p}");
+                }
+            }
+        }
+        // Whoever is thicker there has it further out.
+        let body = Body { at: rest.map(|p| p - eyes), turn: [Quat::IDENTITY; 27], long: [1.0; 27], air: 0.0 };
+        let front = |at: Vec3, round: f32| Some((at.z + 0.10 + round, Vec3::NEG_Z)).filter(|(deep, _)| *deep > 0.0);
+        let thick = it.moves(&body, Quat::IDENTITY, held, front) - it.moves(&body, Quat::IDENTITY, held, |_, _| None);
+        assert!(thick.z < -0.02 && thick.x.abs() < 1e-5, "{thick}");
     }
 
     #[test]
