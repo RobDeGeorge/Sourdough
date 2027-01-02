@@ -2,6 +2,7 @@
  "area": "island_cove",
  "legs": [
   {"name": "swim to her side and climb aboard", "along": "Fishing_Boat", "from": [5.1, -1.62, -1.75], "to": [-1.6, 0.59], "expect": "blocked", "look": [-1.6, 1.6, 0.59], "climb": true},
+  {"name": "in from the rail, where one may stand after climbing, on to the deck", "along": "Fishing_Boat", "to": [-4.0, 1.3], "expect": "blocked", "afloat": true},
   {"name": "aft past the fisherman to the stern, and ride there", "along": "Fishing_Boat", "to": [1.7, 4.94], "expect": "blocked", "afloat": true, "height": 1.0, "linger": 2.0},
   {"name": "from the stern against the rail, and ride there: it holds", "along": "Fishing_Boat", "to": [4.5, -1.55], "expect": "blocked", "afloat": true, "height": 0.8, "linger": 25.0}
  ]
