@@ -93,6 +93,8 @@ pub struct Sledge {
     /// Kicks of this flight, and seconds since the last one; whether Space was down a tick ago; for how long she has ridden on her air.
     pub kicked: u32,
     pub since: f32,
+    /// The press that goes on has kicked already.
+    spent: bool,
     /// Seconds since the rider let go for a hop.
     hopped: f32,
     held: bool,
@@ -104,7 +106,7 @@ pub struct Sledge {
 impl Sledge {
     /// Standing on level ground.
     pub fn resting(pos: Vec3, heading: f32) -> Self {
-        Self { pos, vel: Vec3::ZERO, heading, nose: 0.0, roll: 0.0, spin: Vec3::ZERO, power: 0.0, pressed: 0.0, aloft: 0.0, meant: 0.0, kicked: 0, since: 60.0, hopped: 60.0, held: false, rode: 0.0, under: None }
+        Self { pos, vel: Vec3::ZERO, heading, nose: 0.0, roll: 0.0, spin: Vec3::ZERO, power: 0.0, pressed: 0.0, aloft: 0.0, meant: 0.0, kicked: 0, since: 60.0, hopped: 60.0, spent: false, held: false, rode: 0.0, under: None }
     }
 
     pub fn attitude(&self) -> Quat {
@@ -170,7 +172,9 @@ impl Sledge {
         let moored = (!ride.on && self.power == 0.0 && borne && self.vel.with_y(0.0).length() < 0.4 && self.nose.abs().max(self.roll.abs()) < 0.5).then_some(self.pos);
 
         // Let go after pressing down: a hop, but only from the ground.
-        if ride.press && ride.on {
+        // A press that kicked is spent, and does not press her down for a hop as well.
+        self.spent &= ride.press;
+        if ride.press && ride.on && !self.spent {
             self.pressed = (self.pressed + dt / 0.45).min(1.0);
         } else if self.pressed > 0.0 {
             if borne {
@@ -201,6 +205,7 @@ impl Sledge {
             self.vel += fore * (feel.burn.max(feel.fast) + feel.kicks_on - ahead).clamp(0.0, feel.kicks_on);
             self.spin.x += REARS;
             (self.kicked, self.since, self.rode) = (self.kicked + 1, 0.0, 0.0);
+            (self.pressed, self.spent) = (0.0, true);
         }
 
         // Along her bow, and sideways.
@@ -467,6 +472,21 @@ mod tests {
             (top, fast) = (top.max(s.pos.y), fast.max(s.vel.with_y(0.0).length()));
         }
         (top, fast, all, s)
+    }
+
+    /// Let go just after it kicked, a press gives nothing more: not higher than held on.
+    #[test]
+    fn a_kick_is_no_hop_as_well() {
+        let high = |lets_go: f32| {
+            let (mut s, mut top) = (riding(), 0f32);
+            for i in 0..160 {
+                let t = i as f32 * DT;
+                s.step(&Feel::default(), Ride { press: t < 0.1 || (0.2..lets_go).contains(&t), ..IDLE }, [0.0; 4], false, DT);
+                top = top.max(s.pos.y);
+            }
+            top
+        };
+        assert!((high(0.25) - high(9.0)).abs() < 0.02, "{} and {}", high(0.25), high(9.0));
     }
 
     /// Two taps, as a hand does it: the first hardly lifts her, and the second kicks all the same. One alone does not, nor do two far apart.
