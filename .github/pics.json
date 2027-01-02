@@ -1,0 +1,16 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "60",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "slide-side-60",
+   "route": "tests/routes/uses/slide-side-60.json"
+  }
+ ],
+ "as": "routes"
+}
