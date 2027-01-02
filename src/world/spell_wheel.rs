@@ -194,7 +194,8 @@ impl Wheel {
         let k = self.open();
         // Out of the page they go up first and then apart.
         let flies = self.chosen == Some(i) && !self.opens;
-        let from = if flies { Transform::from_translation(palm).with_scale(Vec3::splat(0.03)) } else { page };
+        // As large as its sign on the page it would lie there as a dark disc as it comes and goes: that sign grows in its stead.
+        let from = if flies { Transform::from_translation(palm) } else { page }.with_scale(Vec3::splat(0.02));
         let at = Transform {
             translation: from.translation.lerp(ring.translation, k) + Vec3::Y * 0.05 * (k * std::f32::consts::PI).sin(),
             rotation: from.rotation.slerp(ring.rotation, k),
@@ -408,6 +409,7 @@ mod tests {
         let shut = Wheel { chosen: Some(1), ..default() };
         assert!(shut.place(1, 4, page, palm, 1.0).0.translation.distance(palm) < 1e-4);
         assert!(shut.place(2, 4, page, palm, 1.0).0.translation.distance(page.translation) < 1e-4);
+        assert!((0..4).all(|i| shut.place(i, 4, page, palm, 1.0).0.scale.x < 0.25 * page.scale.x), "a dark disc lies on the page");
         assert!((0..MOTES).all(|k| mote(k, DUST, Vec3::ZERO).is_none()), "no dust is left");
     }
 
