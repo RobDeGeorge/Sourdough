@@ -1,0 +1,353 @@
+{
+"area": "island_cove",
+"legs": [
+{
+"name": "tent 124.6 219.5 in at a walk",
+"from": [
+123.3,
+7.9,
+219.5
+],
+"to": [
+127.2,
+219.5
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "tent 124.6 219.5 in at a run",
+"from": [
+121.6,
+7.9,
+219.5
+],
+"to": [
+127.6,
+219.5
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "tent 127.4 219.5 in at a walk",
+"from": [
+128.7,
+7.9,
+219.5
+],
+"to": [
+124.8,
+219.5
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "tent 127.4 219.5 in at a run",
+"from": [
+130.4,
+7.9,
+219.5
+],
+"to": [
+124.4,
+219.5
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "tent 124.6 220.5 in at a walk",
+"from": [
+123.3,
+7.9,
+220.5
+],
+"to": [
+127.2,
+220.5
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "tent 124.6 220.5 in at a run",
+"from": [
+121.6,
+7.9,
+220.5
+],
+"to": [
+127.6,
+220.5
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "tent 127.4 220.5 in at a walk",
+"from": [
+128.7,
+7.9,
+220.5
+],
+"to": [
+124.8,
+220.5
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "tent 127.4 220.5 in at a run",
+"from": [
+130.4,
+7.9,
+220.5
+],
+"to": [
+124.4,
+220.5
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "tent 124.6 221.5 in at a walk",
+"from": [
+123.3,
+7.9,
+221.5
+],
+"to": [
+127.2,
+221.5
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "tent 124.6 221.5 in at a run",
+"from": [
+121.6,
+7.9,
+221.5
+],
+"to": [
+127.6,
+221.5
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "tent 127.4 221.5 in at a walk",
+"from": [
+128.7,
+7.9,
+221.5
+],
+"to": [
+124.8,
+221.5
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "tent 127.4 221.5 in at a run",
+"from": [
+130.4,
+7.9,
+221.5
+],
+"to": [
+124.4,
+221.5
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "tent 125.1 219.0 in at a walk",
+"from": [
+125.07,
+7.9,
+217.7
+],
+"to": [
+125.07,
+221.6
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "tent 125.1 219.0 in at a run",
+"from": [
+125.07,
+7.9,
+216.0
+],
+"to": [
+125.07,
+222.0
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "tent 125.1 222.0 in at a walk",
+"from": [
+125.07,
+7.9,
+223.3
+],
+"to": [
+125.07,
+219.4
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "tent 125.1 222.0 in at a run",
+"from": [
+125.07,
+7.9,
+225.0
+],
+"to": [
+125.07,
+219.0
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "tent 126.0 219.0 in at a walk",
+"from": [
+126.0,
+7.9,
+217.7
+],
+"to": [
+126.0,
+221.6
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "tent 126.0 219.0 in at a run",
+"from": [
+126.0,
+7.9,
+216.0
+],
+"to": [
+126.0,
+222.0
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "tent 126.0 222.0 in at a walk",
+"from": [
+126.0,
+7.9,
+223.3
+],
+"to": [
+126.0,
+219.4
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "tent 126.0 222.0 in at a run",
+"from": [
+126.0,
+7.9,
+225.0
+],
+"to": [
+126.0,
+219.0
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "tent 126.9 219.0 in at a walk",
+"from": [
+126.93,
+7.9,
+217.7
+],
+"to": [
+126.93,
+221.6
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "tent 126.9 219.0 in at a run",
+"from": [
+126.93,
+7.9,
+216.0
+],
+"to": [
+126.93,
+222.0
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "tent 126.9 222.0 in at a walk",
+"from": [
+126.93,
+7.9,
+223.3
+],
+"to": [
+126.93,
+219.4
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "tent 126.9 222.0 in at a run",
+"from": [
+126.93,
+7.9,
+225.0
+],
+"to": [
+126.93,
+219.0
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+}
+]
+}
