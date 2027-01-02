@@ -333,6 +333,15 @@ fn in_reach(at: &Transform, feet: Vec3, swims: bool) -> bool {
     if swims { at.translation.y - feet.y < DIVES && from_hull(at, feet.with_y(at.translation.y)) < SWIMS } else { from_hull(at, feet) < REACH }
 }
 
+/// Whether nothing firm is between whoever stands there and her seat: nobody is put on her through a wall. What reaches no higher than the
+/// hips one steps over, and she herself is no wall.
+fn open_to(space: &SpatialQuery, me: Entity, at: &Transform, feet: Vec3) -> bool {
+    let (from, to) = (feet + Vec3::Y * 1.2, at.transform_point(Vec3::new(0.0, 1.35, 0.2)));
+    let Ok((way, far)) = Dir3::new_and_length(to - from) else { return true };
+    let firm = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities([me]);
+    space.cast_shape(&Collider::sphere(0.12), from, Quat::IDENTITY, way, &ShapeCastConfig::from_max_distance(far), &firm).is_none()
+}
+
 /// Where one gets on, on the side one stands on.
 fn beside(at: &Transform, feet: Vec3) -> Vec3 {
     let side = if at.compute_affine().inverse().transform_point3(feet).x < 0.0 { -1.0 } else { 1.0 };
@@ -402,10 +411,13 @@ fn board(
             let walks = || swims || motion.ground.is_some() && space.cast_ray(to.with_y(motion.feet().y + 0.6), Dir3::NEG_Y, 1.2, true, &solid).is_some();
             if asks && slowly && far > NEAR && her.comes.is_none() && walks() {
                 her.comes = Some(0.0);
-            } else if swims && far >= STRIDE && her.comes.is_some_and(|since| since > PATIENCE) {
-                // A pile or a rock between: nobody is lifted over that on to her.
-                her.comes = None;
             } else if asks && her.comes.is_none() || her.comes.is_some_and(|since| far < NEAR * 0.5 || since > PATIENCE) {
+                // A wall, a pile or a rock between: nobody is lifted over that on to her. In the water one looks over what stops one.
+                let stuck = swims && far >= STRIDE && her.comes.is_some();
+                if stuck || !open_to(&space, me, at, motion.feet()) {
+                    her.comes = None;
+                    continue;
+                }
                 (her.ridden, her.leaving, her.down, her.comes) = (true, false, false, None);
                 (her.on, her.feet) = (if slowly && far < STRIDE { 0.0 } else { 1.0 }, motion.feet());
                 super::loose::lets_go(&mut commands, &mut hands);
@@ -745,6 +757,27 @@ pub(crate) fn rider(share: f32, whole: bool, rest: &super::body::Places, eyes: V
 mod tests {
     use super::super::skim::SPRINGS;
     use super::*;
+
+    /// Claude-7's find: after five seconds of walking against a wall one sat on her behind it.
+    #[test]
+    fn nobody_is_put_on_her_through_a_wall() {
+        use crate::player::motion::tests::{block, world};
+        use bevy::ecs::system::RunSystemOnce;
+        let at = Transform::from_xyz(0.0, 0.3, 0.0);
+        let asks = |solid: Option<(Collider, Transform)>, feet: Vec3| {
+            let mut app = world(solid);
+            (0..3).for_each(|_| app.update());
+            app.world_mut().run_system_once(move |space: SpatialQuery| open_to(&space, Entity::PLACEHOLDER, &at, feet)).unwrap()
+        };
+        for side in [-1.0, 1.0] {
+            let feet = Vec3::new(1.85 * side, 0.0, 0.2);
+            let between = |high: f32| Some(block(Vec3::new(0.2, high, 4.0), Vec3::new(1.5 * side, high * 0.5, 0.0)));
+            assert!(asks(None, feet), "in the open");
+            assert!(!asks(between(2.5), feet), "a wall");
+            assert!(asks(between(0.8), feet), "a rail one steps over");
+            assert!(asks(Some(block(Vec3::new(0.2, 2.5, 4.0), Vec3::new(3.0 * side, 1.25, 0.0))), feet), "a wall behind one");
+        }
+    }
 
     /// Filmed on 2 January: for as long as she flew one leg lay back along the seat, towards where one had got on.
     #[test]
