@@ -464,6 +464,7 @@ fn arrive(
     mut coming: Query<(Entity, &mut Arrives)>,
     player: Single<(&mut Player, &mut Motion, &MoveMode, &mut Moves, &mut Swim)>,
     camera: Single<&Transform, With<PlayerCamera>>,
+    space: SpatialQuery,
     (mut bursts, mut ui): (MessageWriter<Burst>, MessageWriter<ToUi>),
 ) {
     let (mut player, mut motion, mode, mut moves, mut swim) = player.into_inner();
@@ -484,12 +485,36 @@ fn arrive(
             there.crouch();
         }
         there.vel = motion.vel * hop.keeps;
+        if switches.on("hops_keep") {
+            there.vel = along(&space, &there);
+            moves.hops(&there, motion.low);
+        } else {
+            moves.stop();
+        }
         *motion = there;
         player.arrives(&there);
-        moves.stop();
         swim.set_if_neq(Swim::No);
         ui.write(of_a_gun(&switches, &camera, "portal_through", camera.translation - Vec3::Y * 0.3, 0.5, (0.5, default())));
     }
+}
+
+/// A wall this close ahead of where one arrives turns one along it, in metres.
+const AHEAD: f32 = 0.5;
+
+/// The speed one arrives with: along a wall close ahead, and nothing of it into the wall. In a corner both walls count.
+fn along(space: &SpatialQuery, there: &Motion) -> Vec3 {
+    let filter = SpatialQueryFilter::from_mask(!LOOSE);
+    let mut flat = there.vel.with_y(0.0);
+    for _ in 0..2 {
+        let Ok(way) = Dir3::new(flat) else { break };
+        let wall = [-0.6, 0.0, 0.6].into_iter().find_map(|up| {
+            let hit = space.cast_ray(there.pos + Vec3::Y * up * there.half(), way, BODY_RADIUS + AHEAD, true, &filter)?;
+            (hit.distance > 0.0 && hit.normal.y.abs() < 0.5).then(|| hit.normal.with_y(0.0).normalize_or_zero())
+        });
+        let Some(out) = wall else { break };
+        flat -= out * flat.dot(out).min(0.0);
+    }
+    flat.with_y(there.vel.y)
 }
 
 /// How bright the light is so long after it broke, and how wide, in metres.
@@ -515,7 +540,9 @@ fn pop(mut commands: Commands, time: Res<Time>, mut pops: Query<(Entity, &mut Po
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player::motion::tests::{block, world};
+    use crate::player::motion::{self, Solids, tests::{block, world}};
+    use crate::player::moves::{Ask, Both, Flow, MovesRecipe, carried};
+    use std::time::Duration;
     use bevy::ecs::system::RunSystemOnce;
 
     fn asks(solids: Vec<(Collider, Transform)>, hit: Vec3, normal: Vec3, way: Vec3) -> Option<(Vec3, bool)> {
@@ -551,6 +578,115 @@ mod tests {
         let near = block(Vec3::new(0.05, 6.0, 20.0), Vec3::new(5.0, 3.0, 0.0));
         let other = block(Vec3::new(1.0, 6.0, 20.0), Vec3::new(4.2, 3.0, 0.0));
         assert_eq!(asks(vec![near, other], Vec3::new(4.85, 0.0, 0.0), Vec3::Y, Vec3::NEG_X), None);
+    }
+
+    /// Somebody who moves as in the game, and the glass's second half.
+    fn mover(solids: Vec<(Collider, Transform)>, feet: Vec3, vel: Vec3) -> App {
+        let mut app = world(solids);
+        app.insert_resource(Switches::with(&["hops_keep"])).init_resource::<Hop>().add_message::<Burst>().add_message::<ToUi>();
+        app.world_mut().spawn((PlayerCamera::default(), Transform::default()));
+        let motion = Motion { vel, ..Motion::standing_at(feet) };
+        app.world_mut().spawn((Player::default(), motion, MoveMode::Walk, Moves::default(), Swim::No));
+        app
+    }
+
+    /// So many ticks ahead with Shift, Ctrl in the first of them if asked.
+    fn moves_on(app: &mut App, ticks: usize, way: Vec3, ctrl: bool) -> (Motion, Moves) {
+        app.world_mut()
+            .run_system_once(move |query: MoveAndSlide, me: Single<(&mut Motion, &mut Moves)>| {
+                let (mut m, mut s) = me.into_inner();
+                let (tall, low, filter, r, dt) = (body_collider(), low_collider(), SpatialQueryFilter::default(), MovesRecipe::default(), Duration::from_secs_f32(1.0 / 64.0));
+                let both = Both { tall: Solids { query: &query, shape: &tall, filter: &filter }, low: Solids { query: &query, shape: &low, filter: &filter } };
+                for i in 0..ticks {
+                    let ask = Ask { way, sprint: true, jump: false, crouch: ctrl && i == 0, air: false, hangs: false, climb: None, cable: None, keys: Vec2::ZERO, flow: Flow { keeps: true, slopes: true, ..default() } };
+                    if !s.advance(&mut m, &both, ask, &r, dt) {
+                        let wish = way * if m.low { r.crouched } else { r.run };
+                        let wish = carried(&mut m, &s, ask, wish, &r, dt);
+                        let solids = if m.low { &both.low } else { &both.tall };
+                        motion::advance(&mut m, solids, wish, false, dt);
+                    }
+                }
+                (*m, *s)
+            })
+            .unwrap()
+    }
+
+    /// The glass has broken there.
+    fn hops(app: &mut App, feet: Vec3) -> (Motion, Moves) {
+        app.world_mut().spawn(Arrives { feet, low: false, left: 0.0 });
+        app.world_mut().run_system_once(arrive).unwrap();
+        app.world_mut().run_system_once(|me: Single<(&Motion, &Moves)>| (*me.0, *me.1)).unwrap()
+    }
+
+    fn flat(m: &Motion) -> f32 {
+        m.vel.with_y(0.0).length()
+    }
+
+    /// Note 180: whoever slides and throws it slides on over there.
+    #[test]
+    fn a_slide_goes_on_where_the_glass_breaks() {
+        // On the level just as long, and no faster, as without it.
+        let still = |hop: bool| {
+            let mut app = mover(vec![], Vec3::X * -40.0, Vec3::X * 8.4);
+            moves_on(&mut app, 8, Vec3::X, false);
+            let (was, s) = moves_on(&mut app, 20, Vec3::X, true);
+            assert!(s.sliding());
+            if hop {
+                let (m, s) = hops(&mut app, Vec3::new(0.0, 0.02, 9.0));
+                assert!(s.sliding() && m.low && (m.vel - was.vel).length() < 1e-3, "{m:?}");
+            }
+            moves_on(&mut app, 30, Vec3::X, false)
+        };
+        let ((a, s), (b, _)) = (still(true), still(false));
+        assert!(s.sliding() && a.low && flat(&a) <= flat(&b) + 0.01 && flat(&a) > flat(&b) - 0.3, "{} against {}", flat(&a), flat(&b));
+        // Downhill it takes the slope at once: it falls that way from x 10 to 50.
+        let slope = (Collider::cuboid(40.0, 1.0, 10.0), Transform::from_xyz(30.0, 10.0, 0.0).with_rotation(Quat::from_rotation_z(-0.26)));
+        let mut app = mover(vec![slope], Vec3::X * -40.0, Vec3::X * 8.4);
+        moves_on(&mut app, 8, Vec3::X, false);
+        let (was, _) = moves_on(&mut app, 40, Vec3::X, true);
+        let top = 10.0 + 0.5 / 0.26f32.cos() + 15.0 * 0.26f32.tan();
+        hops(&mut app, Vec3::new(15.0, top + 0.05, 0.0));
+        let (m, s) = moves_on(&mut app, 50, Vec3::X, false);
+        assert!(s.sliding() && m.pos.x > 18.0 && flat(&m) > flat(&was), "{m:?} after {}", flat(&was));
+    }
+
+    #[test]
+    fn close_before_a_wall_one_goes_along_it() {
+        let mut app = mover(vec![block(Vec3::new(1.0, 6.0, 20.0), Vec3::new(8.5, 3.0, 0.0))], Vec3::X * -40.0, Vec3::new(6.0, 0.0, 6.0));
+        moves_on(&mut app, 4, Vec3::new(1.0, 0.0, 1.0).normalize(), true);
+        let (m, s) = hops(&mut app, Vec3::new(7.4, 0.02, 0.0));
+        assert!(s.sliding() && m.vel.x.abs() < 0.01 && m.vel.z > 5.0, "{m:?}");
+    }
+
+    #[test]
+    fn a_run_stays_a_run_and_a_fall_a_fall() {
+        let mut app = mover(vec![], Vec3::X * -40.0, Vec3::X * 8.4);
+        let (was, _) = moves_on(&mut app, 20, Vec3::X, false);
+        let (m, s) = hops(&mut app, Vec3::new(0.0, 0.02, 9.0));
+        assert!(!m.low && !s.busy() && (m.vel - was.vel).length() < 1e-3);
+        let (m, s) = moves_on(&mut app, 30, Vec3::X, false);
+        assert!(!m.low && !s.busy() && (flat(&m) - 8.4).abs() < 0.1, "{m:?}");
+        let mut app = mover(vec![], Vec3::Y * 30.0, Vec3::new(3.0, -9.0, 0.0));
+        let (m, _) = hops(&mut app, Vec3::new(0.0, 12.0, 9.0));
+        assert!(m.ground.is_none() && m.vel.distance(Vec3::new(3.0, -9.0, 0.0)) < 1e-3);
+        // Off a ladder or an edge one falls.
+        let me = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+        app.world_mut().entity_mut(me).insert(Moves::at_an_edge());
+        assert!(!hops(&mut app, Vec3::new(0.0, 12.0, 0.0)).1.busy());
+    }
+
+    #[test]
+    fn ten_hops_in_a_row_are_no_faster_than_one() {
+        let mut app = mover(vec![], Vec3::X * -40.0, Vec3::X * 8.4);
+        moves_on(&mut app, 8, Vec3::X, false);
+        let mut last = flat(&moves_on(&mut app, 4, Vec3::X, true).0);
+        for i in 0..10 {
+            hops(&mut app, Vec3::new(-40.0, 0.02, i as f32));
+            // Ctrl again as soon as one is there would end the slide; held down it is no new press.
+            let now = flat(&moves_on(&mut app, 4, Vec3::X, false).0);
+            assert!(now <= last + 0.01, "hop {i}: {last} and then {now}");
+            last = now;
+        }
     }
 
     #[test]
