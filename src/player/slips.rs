@@ -1,0 +1,173 @@
+//! Nobody stands still on rock as steep as a roof: after a moment the soles look for a hold, and then one slips down, slowly at first
+//! (note 168, switch `slips_steep`). Only on what nobody built, and not where one has just climbed up. Any key ends it: up to 48 degrees
+//! one walks as ever. Beyond some 36 degrees an ankle does not bend far enough to stand with a whole sole.
+
+use bevy::prelude::*;
+
+/// Who stands that long and wants nothing begins to slip: nobody does between two steps.
+const WAITS: f32 = 0.3;
+/// For so long the soles look for a hold, and nothing moves yet.
+pub const SEEKS: f32 = 0.5;
+/// Then it gets faster by so much each second, up to this speed.
+const GAINS: f32 = 1.5;
+const FASTEST: f32 = 2.5;
+/// Nobody slips off so near to where they have climbed up.
+const SPARED: f32 = 1.5;
+
+/// How somebody slips, for who draws the body.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Slipping {
+    /// Down along the ground, of length 1.
+    pub way: Vec3,
+    /// Metres a second that way.
+    pub speed: f32,
+    /// Seconds since it began; up to `SEEKS` the soles only look for a hold.
+    pub since: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Slips {
+    still: f32,
+    now: Option<Slipping>,
+    climbed: Option<Vec3>,
+}
+
+/// Whether what has this name was there before anybody built anything.
+pub fn nobody_built(name: &str) -> bool {
+    name == "Ground" || ["Giant_", "Scree_", "boulder"].iter().any(|n| name.starts_with(n))
+}
+
+fn steep(up: Vec3) -> f32 {
+    up.y.clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+impl Slips {
+    pub fn now(&self) -> Option<Slipping> {
+        self.now
+    }
+
+    /// A slide, a wall or a ladder has the body.
+    pub fn stop(&mut self) {
+        (self.now, self.still) = (None, 0.0);
+    }
+
+    /// One is climbing up over an edge, and the feet are here.
+    pub fn climbs(&mut self, feet: Vec3) {
+        (self.climbed, self.now, self.still) = (Some(feet), None, 0.0);
+    }
+
+    /// One tick on the ground with the feet here. `up` is how the ground lies that carries the body; `under` asks how it lies under the
+    /// middle of the body and whether nobody built it, and is asked only where the other is steep: on a step or a ledge the body leans on an
+    /// edge, and the ground itself is level. It slips from the first of the two angles and holds again below the second. What speed over
+    /// the ground that gives.
+    pub fn step(&mut self, feet: Vec3, up: Option<Vec3>, wants: bool, (from, holds): (f32, f32), under: impl FnOnce() -> Option<(Vec3, bool)>, secs: f32) -> Vec3 {
+        if self.climbed.is_some_and(|at| at.distance(feet) > SPARED) {
+            self.climbed = None;
+        }
+        let limit = if self.now.is_some() { holds.min(from) } else { from };
+        // At 90 never.
+        let lies = up.filter(|up| !wants && from < 89.9 && self.climbed.is_none() && steep(*up) > limit).and_then(|_| under());
+        let Some(up) = lies.filter(|(up, natural)| *natural && steep(*up) > limit).map(|l| l.0) else {
+            (self.now, self.still) = (None, 0.0);
+            return Vec3::ZERO;
+        };
+        self.still += secs;
+        if self.still < WAITS {
+            return Vec3::ZERO;
+        }
+        let since = self.now.map_or(0.0, |n| n.since + secs);
+        let speed = ((since - SEEKS).max(0.0) * GAINS).min(FASTEST);
+        let way = (Vec3::NEG_Y + up * up.y).normalize_or_zero();
+        self.now = Some(Slipping { way, speed, since });
+        way.with_y(0.0) * speed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::motion::tests::{TICK, block, ramp, world};
+    use super::super::motion::{self, Motion, Solids};
+    use super::*;
+    use avian3d::prelude::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    const ANGLES: (f32, f32) = (38.0, 34.0);
+
+    /// So many seconds on a ramp so steep that rises towards +X, set down 3 m along it. In each tick `keys` says how one wants to go.
+    fn on(degrees: f32, natural: bool, climbed: bool, seconds: f32, keys: impl Fn(f32) -> Vec3 + Send + Sync + 'static) -> Vec<(Motion, Slips)> {
+        world([ramp(degrees), block(Vec3::new(0.1, 0.1, 0.1), Vec3::new(-15.0, 0.1, 0.0))])
+            .world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (shape, filter) = (motion::body_collider(), SpatialQueryFilter::default());
+                let solids = Solids { query: &query, shape: &shape, filter: &filter };
+                let feet = Vec3::new(3.0, 3.0 * degrees.to_radians().tan() + 0.3, 0.0);
+                let (mut m, mut slips) = (Motion::standing_at(feet), Slips::default());
+                if climbed {
+                    slips.climbs(feet);
+                }
+                let secs = TICK.as_secs_f32();
+                (0..(seconds / secs) as usize)
+                    .map(|i| {
+                        let wish = keys(i as f32 * secs);
+                        let down = slips.step(m.feet(), m.ground, wish != Vec3::ZERO, ANGLES, || m.ground.map(|up| (up, natural)), secs);
+                        motion::advance(&mut m, &solids, wish + down, false, TICK);
+                        (m, slips)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap()
+    }
+
+    fn slid(path: &[(Motion, Slips)]) -> f32 {
+        // The drop on to the ramp is over by then.
+        path.last().unwrap().0.pos.distance(path[20].0.pos)
+    }
+
+    #[test]
+    fn on_steep_rock_one_slips_slowly_and_on_a_roof_not() {
+        let still = |_| Vec3::ZERO;
+        let path = on(42.0, true, false, 3.0, still);
+        let at = |s: f32| path[(s / TICK.as_secs_f32()) as usize];
+        assert!(at(0.95).0.pos.distance(at(0.5).0.pos) < 0.02, "it waits and looks for a hold first");
+        assert!((0.8..4.0).contains(&slid(&path)), "{}", slid(&path));
+        let last = path.last().unwrap();
+        assert!(last.0.pos.x < 3.0 && last.0.ground.is_some(), "down, and on the ground all the way");
+        let now = last.1.now().unwrap();
+        assert!(now.way.y < -0.5 && now.way.x < -0.5 && (now.way.length() - 1.0).abs() < 1e-3, "{now:?}");
+        assert!(path.windows(2).all(|w| w[1].1.now().map_or(0.0, |n| n.speed) - w[0].1.now().map_or(0.0, |n| n.speed) < 0.05), "no jerk");
+        for (degrees, natural, climbed) in [(42.0, false, false), (42.0, true, true), (36.0, true, false), (20.0, true, false)] {
+            let path = on(degrees, natural, climbed, 3.0, still);
+            assert!(slid(&path) < 0.03, "{degrees} {natural} {climbed}: {}", slid(&path));
+        }
+    }
+
+    #[test]
+    fn any_key_ends_it_and_one_goes_up_as_ever() {
+        let path = on(42.0, true, false, 4.0, |t| if t > 2.0 { Vec3::X * 4.0 } else { Vec3::ZERO });
+        let (turned, last) = (path[(2.0 / TICK.as_secs_f32()) as usize].0, path.last().unwrap());
+        assert!(last.1.now().is_none() && last.0.pos.x > turned.pos.x + 2.0, "{} then {}", turned.pos, last.0.pos);
+    }
+
+    #[test]
+    fn it_holds_again_only_where_it_is_less_steep() {
+        let up = |degrees: f32| Vec3::new(-degrees.to_radians().sin(), degrees.to_radians().cos(), 0.0);
+        let mut slips = Slips::default();
+        let mut go = |degrees: f32, lies: f32, angles: (f32, f32), ticks: usize| {
+            for _ in 0..ticks {
+                slips.step(Vec3::ZERO, Some(up(degrees)), false, angles, || Some((up(lies), true)), 1.0 / 64.0);
+            }
+            slips.now().is_some()
+        };
+        assert!(!go(36.0, 36.0, ANGLES, 200), "not yet steep enough");
+        assert!(go(39.0, 39.0, ANGLES, 60) && go(36.0, 36.0, ANGLES, 60), "on its way it goes on");
+        assert!(!go(33.0, 33.0, ANGLES, 1) && !go(36.0, 36.0, ANGLES, 200), "held, it stays");
+        assert!(!go(45.0, 2.0, ANGLES, 200), "on the edge of a step the ground is level");
+        assert!(!go(45.0, 45.0, (90.0, 34.0), 200), "90 is never");
+    }
+
+    #[test]
+    fn what_somebody_built_holds() {
+        assert!(["Ground", "Giant_Pile", "Scree_B", "boulder_3_082"].iter().all(|n| nobody_built(n)));
+        assert!(["", "Shed_Roof", "Lap_Step_Boulder", "Course_Deck_1", "Well_Foot"].iter().all(|n| !nobody_built(n)));
+    }
+}
