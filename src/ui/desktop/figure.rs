@@ -140,7 +140,7 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
 /// The same for the heads made anew, made on `GROWN_ON`: their cuts and beards, by claude-5. What is not here they take from `PAINTED`.
 const OWN_HAIR: [(&str, &str, &str, &str, f32); 8] = [
     ("crop", "Hair", "own-crop-strands", "own-strands", 1.0),
-    ("bob", "Hair", "own-bob", "own-hairs", 1.0),
+    ("bob", "Hair", "own-bob-strands", "own-strands", 1.0),
     ("pony", "Hair", "own-pony-strands", "own-strands", 1.0),
     // Under a hat: tied below the lowest brim, and flat on the head above it. The older one was made for wider hats and came out through these.
     ("ponylow", "Hair", "own-ponylow-strands", "own-strands", 1.0),
@@ -218,7 +218,7 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
     let own = format!("page/{}", before(&who.from));
     for ((id, called, file, ..), own_hair) in grows(who) {
         let single = |file: String| if stranded(id) { file } else { as_before(file) };
-        let (file, follows) = if own_hair { (single(format!("page/{GROWN_ON}-{file}")), Follows::Own(who.from.clone())) } else { (format!("{own}-{file}"), hair()) };
+        let (file, follows) = if own_hair { (single(format!("page/{GROWN_ON}-{file}")), if *id == "ponylow" { Follows::Tucked(who.from.clone()) } else { Follows::Own(who.from.clone()) }) } else { (format!("{own}-{file}"), hair()) };
         all.push(Piece { file, shape: 0, paint: 0, called, follows, dye: Dye::Hair, rough: None });
     }
     for (id, called) in GROWN.iter().filter(|(id, _)| *id == who.cut && !own_cut(who)) {
@@ -1342,7 +1342,7 @@ mod tests {
         for (cut, beard, hat, many) in [("crop", "short", "no_hat", 2), ("bob", "full", "no_hat", 2), ("pony", "none", "no_hat", 1), ("swept", "none", "no_hat", 1), ("curls", "none", "no_hat", 1), ("shaved", "none", "felt_hat", 1)] {
             let who = Person { from: "mara2".into(), cut: cut.into(), beard: beard.into(), hat: Garment { is: hat.into(), dye: None, worn: 0.5 }, ..default() };
             let all = pieces(&who);
-            assert_eq!(all.iter().filter(|p| matches!(p.follows, Follows::Own(_) | Follows::Hair(_) | Follows::Hat(_))).count(), many, "{cut} {beard} {hat}");
+            assert_eq!(all.iter().filter(|p| matches!(p.follows, Follows::Own(_) | Follows::Tucked(_) | Follows::Hair(_) | Follows::Hat(_))).count(), many, "{cut} {beard} {hat}");
             for piece in all {
                 assert_eq!(glb(&piece.file).0["meshes"][piece.shape]["primitives"][0]["material"], piece.paint, "{piece:?}");
             }

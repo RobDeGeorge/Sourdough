@@ -1,0 +1,79 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_PERSON": "{\"who\": 0, \"all\": [{\"kit\": 1, \"name\": \"\", \"face\": {\"from\": \"mara\"}, \"body\": {}, \"skin\": {}, \"eyes\": {}, \"hair\": {\"cut\": \"bob\", \"beard\": \"none\"}, \"wears\": [{\"is\": \"gansey\"}, {\"is\": \"work_trousers\"}, {\"is\": \"sea_boots\"}, {\"is\": \"bare_hands\"}, {\"is\": \"no_hat\"}]}]}",
+  "MINDTIDE_OFF": "strands_bob"
+ },
+ "views": [
+  {
+   "name": "noon-back",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 12.5,
+   "on_foot": true,
+   "outside": [
+    1.1,
+    150,
+    4
+   ],
+   "film": 5.0,
+   "a_second": 4,
+   "after": 4.0
+  },
+  {
+   "name": "noon-3m",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 12.5,
+   "on_foot": true,
+   "outside": [
+    3.0,
+    20,
+    2
+   ],
+   "film": 5.0,
+   "a_second": 4,
+   "after": 4.0
+  },
+  {
+   "name": "evening-1m",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 19.2,
+   "on_foot": true,
+   "outside": [
+    1.1,
+    20,
+    2
+   ],
+   "film": 5.0,
+   "a_second": 4,
+   "after": 4.0
+  }
+ ],
+ "as": "spots"
+}
