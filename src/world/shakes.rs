@@ -167,14 +167,7 @@ fn his(over: f32) -> Vec<(&'static str, Vec<(f32, f32)>)> {
 #[test]
 #[ignore = "a look, not a check"]
 fn nothing_in_a_figure_shakes() {
-<<<<<<< HEAD
-    if !SAYS {
-        return;
-    }
     let mut said: Vec<String> = [6.0, 14.0].into_iter().flat_map(|over| his(over).into_iter().map(move |h| (over, h))).map(|(over, (who, all))| format!("{who}, over {over}: {}", all.iter().zip(PARTS).map(|(s, p)| format!("{} {:.1}/{:.0}", p.0, s.0, s.1)).collect::<Vec<_>>().join(", "))).collect();
-=======
-    let mut said: Vec<String> = his().into_iter().map(|(who, all)| format!("{who}: {}", all.iter().zip(PARTS).map(|(s, p)| format!("{} {:.1}/{:.0}", p.0, s.0, s.1)).collect::<Vec<_>>().join(", "))).collect();
->>>>>>> work/claude-calm
     for on_rough in [false, true] {
         for way in [Way::Goes(0.0), Way::Goes(1.6), Way::Goes(4.6), Way::Goes(8.4), Way::Turns, Way::StartsAndStops] {
             for fps in [60.0, 240.0] {
