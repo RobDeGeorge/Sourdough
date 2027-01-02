@@ -1,0 +1,64 @@
+{
+  "name": "Earth comes to the front",
+  "about": "Stone on stone, deep and short.",
+  "tags": [
+    "spell"
+  ],
+  "inputs": [
+    {
+      "name": "force",
+      "at": 0.6,
+      "about": "how large it is"
+    }
+  ],
+  "knobs": {
+    "level": -6,
+    "hold": 0.7,
+    "vary_pitch": 0.3,
+    "vary_level": 1.5,
+    "vary_time": 0.05,
+    "room.level": 0,
+    "out.low_cut": 70,
+    "1.kind": "struck",
+    "1.level": 0,
+    "1.material": 0.25,
+    "1.pitch": 196,
+    "1.ring": 0.22,
+    "1.bright": 0.5,
+    "2.kind": "struck",
+    "2.level": -9,
+    "2.material": 0.25,
+    "2.pitch": 294,
+    "2.ring": 0.154,
+    "2.bright": 0.5,
+    "2.delay": 0.012,
+    "3.kind": "noise",
+    "3.level": -7,
+    "3.color": 0.15,
+    "3.spread": 0.2,
+    "3.attack": 0.003,
+    "3.decay": 0.1,
+    "3.filter": "low",
+    "3.cutoff": 420,
+    "3.q": 0.7,
+    "4.kind": "sparks",
+    "4.level": -14,
+    "4.pitch": 900,
+    "4.scatter": 12,
+    "4.color": 0.9,
+    "4.rate": 40,
+    "4.spark": 0.005,
+    "4.spread": 0.3,
+    "4.delay": 0.05,
+    "4.attack": 0.02,
+    "4.stay": 0.04,
+    "4.decay": 0.2
+  },
+  "routes": [
+    {
+      "from": "chance",
+      "to": "1.level",
+      "by": 0.04
+    }
+  ]
+}
