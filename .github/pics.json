@@ -1,0 +1,20 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "crouch-stays",
+   "route": "tests/routes/uses/crouch-stays.json"
+  },
+  {
+   "name": "crouch-stays-axe",
+   "route": "tests/routes/uses/crouch-stays-axe.json"
+  }
+ ],
+ "as": "routes"
+}
