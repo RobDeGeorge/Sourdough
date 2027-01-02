@@ -1,0 +1,24 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "60",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "sprint-side",
+   "route": "tests/routes/uses/sprint-side.json"
+  },
+  {
+   "name": "slips5-own-feet",
+   "route": "tests/routes/uses/slips-d-feet.json",
+   "env": {
+    "MINDTIDE_EYE": "own",
+    "MINDTIDE_STEADY": "1"
+   }
+  }
+ ],
+ "as": "routes"
+}
