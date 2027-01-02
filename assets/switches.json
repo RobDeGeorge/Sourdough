@@ -90,6 +90,7 @@
   "hangs": { "on": true, "what": "whoever comes down past an edge within reach holds on to it: go on forward or press Space to pull up, sideways to move along it, back or Ctrl to let go" },
   "climbs": { "on": true, "reload": false, "what": "ladders and ropes are climbed by one's own keys: walk straight at a ladder, jump at a rope; ahead goes up, back goes down, Ctrl lets go, Space goes off it" },
   "course_climbs": { "on": true, "what": "a ladder and a rope to climb beside the second deck of the course; they are no part of the lap" },
+  "boughs_hold": { "on": true, "what": "trunks and boughs thicker than 8 cm are solid up into the treetops, for whoever jumps or falls into them; twigs and leaves stay open" },
   "rounds_trunks": { "on": false, "what": "whoever walks straight at a tree goes round it, if there is room beside it; off, one stands still before it, as at a wall" },
   "rounds_corners": { "on": true, "what": "in the air a head that strikes just beside an edge slips past it" },
   "layers_follow": { "on": true, "what": "cloth that lies under other cloth bends with it, and is not drawn where nobody can see it, so that nothing comes through; seen after a restart, or when one is made anew on the character page" },

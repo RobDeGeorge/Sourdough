@@ -38,6 +38,9 @@ pub const LOOSE: LayerMask = LayerMask(1 << 1);
 pub const MOVABLE: LayerMask = LayerMask(1 << 2);
 /// Trees that stand: what one goes round and does not stop at. They are solid like everything else besides.
 pub const TRUNK: LayerMask = LayerMask(1 << 10);
+/// The crowns of the trees near one: trunk and thick boughs above where a head reaches (`timber.rs`). Who walks or climbs is stopped
+/// by them, and what is thrown; the camera, the ship, whoever finds a way and the rain ask without.
+pub const BOUGH: LayerMask = LayerMask(1 << 11);
 /// So far to the side at most, and with so much room ahead there, one goes round a trunk.
 const WIDEST: f32 = 1.2;
 const PAST: f32 = 0.9;
