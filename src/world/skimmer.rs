@@ -340,7 +340,19 @@ fn in_reach(at: &Transform, feet: Vec3, swims: bool) -> bool {
 /// Whether nothing firm is between whoever stands there and her seat: nobody is put on her through a wall. What reaches no higher than the
 /// hips one steps over, and she herself is no wall.
 fn open_to(space: &SpatialQuery, me: Entity, at: &Transform, feet: Vec3) -> bool {
-    let (from, to) = (feet + Vec3::Y * 1.2, at.transform_point(Vec3::new(0.0, 1.35, 0.2)));
+    clear(space, me, feet + Vec3::Y * CHEST, at.transform_point(Vec3::new(0.0, 1.35, 0.2)))
+}
+
+/// Whether E would bring one on to her: from where one stands, or from beside her if the way there is open. Otherwise nobody is told of it.
+fn offers(space: &SpatialQuery, me: Entity, at: &Transform, feet: Vec3) -> bool {
+    let to = beside(at, feet).with_y(feet.y);
+    open_to(space, me, at, feet) || clear(space, me, feet + Vec3::Y * CHEST, to + Vec3::Y * CHEST) && open_to(space, me, at, to)
+}
+
+/// So high above the feet is looked for what is between.
+const CHEST: f32 = 1.2;
+
+fn clear(space: &SpatialQuery, me: Entity, from: Vec3, to: Vec3) -> bool {
     let Ok((way, far)) = Dir3::new_and_length(to - from) else { return true };
     let firm = SpatialQueryFilter::from_mask(LayerMask::DEFAULT).with_excluded_entities([me]);
     space.cast_shape(&Collider::sphere(0.12), from, Quat::IDENTITY, way, &ShapeCastConfig::from_max_distance(far), &firm).is_none()
@@ -404,7 +416,7 @@ fn board(
             her.leaving |= intent.interact && her.on >= 1.0;
             // Gas again, and one stays.
             her.leaving &= intent.travel.z <= 0.0 || her.down;
-        } else if *mode == MoveMode::Walk && switches.on("skimmer") && (her.comes.is_some() || in_reach(at, motion.feet(), swims)) {
+        } else if *mode == MoveMode::Walk && switches.on("skimmer") && (her.comes.is_some() || in_reach(at, motion.feet(), swims) && offers(&space, me, at, motion.feet())) {
             now = Some("skim_near");
             let asks = intent.interact && !claimed.0;
             let slowly = switches.on("skimmer_mounts");
@@ -794,6 +806,27 @@ mod tests {
             assert!(!asks(between(2.5), feet), "a wall");
             assert!(asks(between(0.8), feet), "a rail one steps over");
             assert!(asks(Some(block(Vec3::new(0.2, 2.5, 4.0), Vec3::new(3.0 * side, 1.25, 0.0))), feet), "a wall behind one");
+        }
+    }
+
+    /// The owner wants no key shown that does nothing.
+    #[test]
+    fn no_key_is_offered_where_a_wall_is_between() {
+        use crate::player::motion::tests::{block, world};
+        use bevy::ecs::system::RunSystemOnce;
+        let at = Transform::from_xyz(0.0, 0.3, 0.0);
+        let offered = |solid: Option<(Collider, Transform)>, feet: Vec3| {
+            let mut app = world(solid);
+            (0..3).for_each(|_| app.update());
+            app.world_mut().run_system_once(move |space: SpatialQuery| (open_to(&space, Entity::PLACEHOLDER, &at, feet), offers(&space, Entity::PLACEHOLDER, &at, feet))).unwrap()
+        };
+        for side in [-1.0, 1.0] {
+            let (beside, ahead) = (Vec3::new(1.85 * side, 0.0, 0.2), Vec3::new(1.6 * side, 0.0, -2.2));
+            assert!(offered(None, beside).1 && offered(None, ahead).1, "in the open");
+            assert!(!offered(Some(block(Vec3::new(0.2, 2.5, 8.0), Vec3::new(1.5 * side, 1.25, 0.0))), beside).1, "a wall");
+            // A post straight between, but beside her the way is open.
+            let post = Some(block(Vec3::new(0.3, 2.5, 0.3), Vec3::new(0.9 * side, 1.25, -1.15)));
+            assert_eq!(offered(post, ahead), (false, true), "round a post");
         }
     }
 
