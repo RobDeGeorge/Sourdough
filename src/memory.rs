@@ -122,7 +122,7 @@ mod kept {
             "world/rifle.rs",
             "world/ripples.rs",
             "world/robots/shoots.rs",
-            "world/see_through.rs",
+            "world/scans.rs", "world/see_through.rs",
             "world/shots.rs",
             "world/small.rs",
             "world/spells.rs",
