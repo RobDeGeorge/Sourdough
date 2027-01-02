@@ -26,7 +26,7 @@ struct Air {
     lamp_rooms: array<vec4<f32>, 6>,   // which room each lamp is in, -1 outdoors
     reached: vec4<f32>,                // the ground in squares: the corner, then squares to a metre
     reached_by: array<vec4<u32>, 64>,  // which lamps light each square; from bit 24 on, which windows
-    reached_all: vec4<u32>,            // x: lamps put down by somebody, asked for everywhere; y: the lamps that burn, a bit for each
+    reached_all: vec4<u32>,            // x: lamps put down by somebody, asked for everywhere; y: the lamps that burn, a bit for each; z: how strong a lamp must be for its shadows, `lamp_light`; w: what stands before which window, four bits each
     lamp_lit: array<vec4<f32>, 6>,     // how far each is lit, for its glass
     tower: array<vec4<f32>, 3>,        // its middle x and z, cos and sin of the way its door looks; floor, ceiling, radius, top of the way in; the room in front: from, to, half its width, top
     origin: vec4<f32>,                 // xz: add to a drawn position for the place patterns go by; zero in the cove. w 1 on a large land, in tiles
@@ -401,11 +401,11 @@ const WINDOW_TINT: vec3<f32> = vec3<f32>(1.0, 0.60, 0.26);
 const ROOM_DEEP: f32 = 1.0;
 const ROOM_HIGH: f32 = 0.55;
 
-fn screened(lamp: vec3<f32>, p: vec3<f32>) -> f32 {
+fn screened(lamp: vec3<f32>, p: vec3<f32>, which: u32) -> f32 {
     var lit = 1.0;
     for (var i = 0; i < 4; i++) {
         let tall = air.screens_tall[i];
-        if tall == 0.0 { break; }
+        if ((which >> u32(i)) & 1u) == 0u { continue; }
         let s = air.screens[i];
         // Where it is a ball of radius 1, how close does the light pass?
         let size = 1.0 / vec3<f32>(s.w, tall, s.w);
@@ -436,6 +436,13 @@ fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         let to = p - lamp;
         let ahead = dot(to, out);
         if ahead < ROOM_DEEP + 0.02 { continue; }
+        // Most places look away from it, lie beside the beam or above it, or so far off that nobody sees it there. They are done here, without a word about bars, blur and what stands between.
+        let facing = -dot(n, to);
+        if facing <= 0.0 || abs(to.x * face.z - to.z * face.x) * ROOM_DEEP > (w.w + 0.05) * ahead { continue; }
+        if abs(ROOM_HIGH * ahead + to.y * ROOM_DEEP) > (face.y + 0.05) * ahead { continue; }
+        let d2 = dot(to, to);
+        let gives = face.w * facing / (d2 * sqrt(d2));
+        if gives < 0.0002 { continue; }
         // Where the light crossed the glass, -1..1 each way.
         let cross_at = lamp + to * (ROOM_DEEP / ahead) - w.xyz;
         let at = vec2<f32>(dot(cross_at, vec3<f32>(face.z, 0.0, -face.x)) / w.w, cross_at.y / face.y);
@@ -450,9 +457,11 @@ fn window_light(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         } else {
             lit = smoothstep(1.0 + blur.x, 1.0 - blur.x, length(at));
         }
-        let d2 = dot(to, to);
         if lit <= 0.0 { continue; }
-        sum += lit * screened(lamp, p) * face.w * max(dot(n, -to), 0.0) / (d2 * sqrt(d2));
+        // Two or three things stand before one window or other, and before most of them nothing.
+        let before = (air.reached_all.w >> (i * 4u)) & 15u;
+        if before != 0u { lit *= screened(lamp, p, before); }
+        sum += lit * gives;
     }
     return WINDOW_TINT * sum;
 }
