@@ -38,6 +38,8 @@ pub struct Bulk {
     sleeve: [f32; FORE.len()],
     /// Where the middle of each hand is at the places in `PALM`, from its wrist, as it was made.
     hands: [[Vec3; PALM.len()]; 2],
+    /// How much further off an empty hand keeps: the thighs under slim trousers are not as round as they are reckoned.
+    pub room: f32,
 }
 
 /// How far each arm is turned out just now, at the shoulder and below the elbow, as the chest sees it.
@@ -168,7 +170,7 @@ impl Bulk {
         let [_, _, _, fore, hand] = ARMS[arm];
         std::array::from_fn(|k| match FORE.get(k) {
             Some(at) => (pose.at[fore].lerp(pose.at[hand], *at), self.sleeve[k]),
-            None => (pose.at[hand] + pose.turn[hand] * self.hands[arm][k - FORE.len()], HAND),
+            None => (pose.at[hand] + pose.turn[hand] * self.hands[arm][k - FORE.len()], HAND + self.room),
         })
     }
 

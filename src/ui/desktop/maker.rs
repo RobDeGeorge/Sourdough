@@ -13,7 +13,7 @@ use bevy::window::PrimaryWindow;
 
 use super::Panel;
 use super::figure::{CLOSED, Figure, LARGE};
-use super::folk::{BODY, BUILDS, BUILT, DYES, EYES, FACE, FEET, Folk, Garment, HAIR, HANDS, HATS, LEGS, MANES, MOST, Person, SKIN, TONES, looks};
+use super::folk::{BODY, BUILDS, BUILT, DYES, EYES, FACE, FEET, Folk, Garment, HAIR, HANDS, HATS, LEGS, MANES, MOST, Person, SKIN, TONES, build_of, looks};
 use super::keep::Kept;
 use super::look::{Theme, bold, font, glass, gold, ink, muted, pearl, rim, window, words};
 use super::menu::Menu;
@@ -207,7 +207,7 @@ impl Pick {
             Pick::Who => Some(folk.who),
             // Whatever they are called.
             Pick::Look => looks().iter().position(|l| Person { name: who.name.clone(), ..l.clone() } == *who),
-            Pick::Build => BUILDS.iter().position(|(_, to)| BUILT.iter().zip(to).all(|(name, v)| who.body.get(*name).copied().unwrap_or(0.0) == *v)),
+            Pick::Build => (0..BUILDS.len()).position(|k| BUILT.iter().zip(build_of(k, &who.body)).all(|(name, v)| who.body.get(*name).copied().unwrap_or(0.0) == v)),
             Pick::Head => HEADS.iter().position(|h| h.id == who.from),
             // One's own face: nobody is mixed in.
             Pick::With => HEADS.iter().position(|h| h.id == if who.mix > 0.0 && !who.with.is_empty() { &who.with } else { &who.from }),
@@ -240,7 +240,7 @@ impl Pick {
                 let name = if own { std::mem::take(&mut who.name) } else { looks()[i].name.clone() };
                 *who = Person { name, ..looks()[i].clone() };
             }
-            Pick::Build => BUILT.iter().zip(BUILDS[i].1).for_each(|(name, v)| Slide::Kit(name, true).put(who, v)),
+            Pick::Build => BUILT.iter().zip(build_of(i, &who.body)).for_each(|(name, v)| Slide::Kit(name, true).put(who, v)),
             Pick::Head => {
                 who.from = HEADS[i].id.into();
                 if who.with == who.from {
@@ -724,7 +724,9 @@ impl Around<'_, '_> {
             }
             Press::New if draft.folk.all.len() < MOST => {
                 draft.mark();
-                draft.folk.all.push(Person::anybody(self.dice()));
+                let mut new = Person::anybody(self.dice());
+                new.built("Athletic");
+                draft.folk.all.push(new);
                 draft.folk.who = draft.folk.all.len() - 1;
             }
             Press::Remove if draft.folk.all.len() > 1 => {

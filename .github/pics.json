@@ -1,0 +1,132 @@
+{
+ "area": "twinmoon_cove",
+ "views": [
+  {
+   "name": "oilskins-athletic-man",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "build": -0.1,
+     "muscle": 0.5,
+     "shoulders": 0.3,
+     "chest": 0.2,
+     "belly": -0.3,
+     "hips": -0.15,
+     "neck_thick": 0.1,
+     "frame": 0.5,
+     "waist": 0.5,
+     "legs": 0.9,
+     "trim": 0.9,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "oilskin"
+     },
+     {
+      "is": "oilskin_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "oilskins-athletic-woman",
+   "open": "person:Clothes:far:turn-35:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "june"
+    },
+    "body": {
+     "build": -0.1,
+     "muscle": 0.5,
+     "shoulders": 0.3,
+     "chest": 0.2,
+     "belly": -0.3,
+     "hips": -0.15,
+     "neck_thick": 0.1,
+     "frame": 0.5,
+     "waist": 0.5,
+     "legs": 0.9,
+     "trim": 0.9,
+     "figure": 1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "oilskin"
+     },
+     {
+      "is": "oilskin_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  },
+  {
+   "name": "oil-front-near",
+   "open": "person:Clothes:near:front:day",
+   "person": {
+    "kit": 1,
+    "name": "x",
+    "face": {
+     "from": "finn"
+    },
+    "body": {
+     "build": 0.1,
+     "muscle": 0.85,
+     "shoulders": 0.5,
+     "chest": 0.35,
+     "belly": -0.3,
+     "hips": -0.1,
+     "neck_thick": 0.5,
+     "frame": 0.8,
+     "waist": 0.45,
+     "legs": 0.8,
+     "trim": 0.75,
+     "figure": -1.0
+    },
+    "hair": {
+     "cut": "crop",
+     "beard": "none"
+    },
+    "wears": [
+     {
+      "is": "oilskin"
+     },
+     {
+      "is": "oilskin_trousers"
+     },
+     {
+      "is": "sea_boots"
+     }
+    ]
+   },
+   "page": false
+  }
+ ],
+ "as": "people",
+ "env": {
+  "MINDTIDE_ON": "person_maker"
+ }
+}
