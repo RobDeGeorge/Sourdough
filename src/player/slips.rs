@@ -113,7 +113,7 @@ mod tests {
                         motion::advance(&mut m, &solids, wish + down, false, TICK);
                         (m, slips)
                     })
-                    .collect()
+                    .collect::<Vec<_>>()
             })
             .unwrap()
     }

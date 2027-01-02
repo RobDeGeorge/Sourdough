@@ -283,7 +283,7 @@ fn move_player(
                     let (at, up) = (motion.feet() + Vec3::Y * 0.3, motion.ground);
                     let under = || {
                         let hit = query.spatial_query.cast_ray(at.real(), Dir3::NEG_Y, (0.9f32).real(), true, &filter)?;
-                        let name = parents.get(hit.entity).ok().and_then(|p| names.get(p.get()).ok()).or(names.get(hit.entity).ok());
+                        let name = parents.get(hit.entity).ok().and_then(|p| names.get(p.parent()).ok()).or(names.get(hit.entity).ok());
                         Some((hit.normal.f32(), name.is_some_and(|n| slips::nobody_built(n))))
                     };
                     let r = &area.recipes.moves;
