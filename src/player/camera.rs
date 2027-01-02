@@ -288,7 +288,8 @@ pub(super) fn follow_player(
         _ => 0.0,
     } * sways;
     camera.rush += (rush - camera.rush) * (1.0 - (-if rush > camera.rush { 9.0 } else { 5.0 } * dt).exp());
-    if let Some((done, _)) = moves.over().filter(|_| moves.both_hands()) {
+    let ago = (1.0 - fixed.overstep_fraction()) * fixed.timestep().as_secs_f32();
+    if let Some(done) = moves.pulled(ago) {
         camera.down = camera.down.max(down * bends(done));
     } else {
         camera.down += (down - camera.down) * (1.0 - (-11.0 * dt).exp());
@@ -498,17 +499,26 @@ mod tests {
         }
     }
 
+    /// In ticks, and drawn between two of them as in the game: with the bend taken from the last tick the eye shook on quick screens.
     #[test]
     fn pulling_oneself_up_the_eye_never_falls() {
-        // The feet go as in `Doing::Over`: up to the edge from so far below it, and on a little.
-        for high in [1.34, 2.1] {
-            let eye = |k: f32| {
+        const TICK: f32 = 1.0 / 64.0;
+        for (high, takes, rate) in [1.31, 2.1].into_iter().flat_map(|h| [0.45, 0.6].into_iter().flat_map(move |t| [30.0, 60.0, 144.0, 165.0].map(|r| (h, t, r)))) {
+            // The feet go as in `Doing::Over`: up to the edge from so far below it, and on a little.
+            let feet = |k: f32| {
                 let (a, b) = (high * k, high + 0.15 * k);
-                a + (b - a) * k - (EYE_HEIGHT - LOW_EYE) * bends(k)
+                a + (b - a) * k
             };
-            for i in 0..200 {
-                let (k, next) = (i as f32 / 200.0, (i + 1) as f32 / 200.0);
-                assert!(eye(next) >= eye(k) - 1e-4, "{high}: {} then {} at {k}", eye(k), eye(next));
+            let at = |tick: f32| (tick * TICK / takes).min(1.0);
+            let mut last = 0.0;
+            for i in 1..(takes * rate) as usize {
+                let ticks = i as f32 / rate / TICK;
+                let (now, share) = (ticks.ceil(), 1.0 - (ticks.ceil() - ticks));
+                let moves = Moves::pulling(high, at(now), takes);
+                let body = feet(at(now - 1.0)).lerp(feet(at(now)), share);
+                let eye = body - (EYE_HEIGHT - LOW_EYE) * bends(moves.pulled((1.0 - share) * TICK).unwrap());
+                assert!(eye >= last - 5e-4, "{high} m in {takes} s at {rate}: {last} then {eye}, picture {i}");
+                last = eye;
             }
         }
         assert!(bends(0.0) == 0.0 && bends(1.0) == 1.0);
