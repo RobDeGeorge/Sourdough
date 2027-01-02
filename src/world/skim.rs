@@ -16,6 +16,13 @@ const CLIMBS: f32 = 0.5;
 const THROWS: f32 = 12.0;
 /// No faster up through the air than this for long, metres a second: two and a half metres high.
 const LEAPS: f32 = 7.0;
+/// Her fan is ready for another flight after she has ridden on her air for so long, seconds; and so long after a kick she heeds the bar more.
+const READY: f32 = 0.30;
+/// Space again so soon after a hop is meant for the fan, seconds.
+const TWICE: f32 = 0.60;
+const HEEDS: f32 = 0.5;
+/// How fast a kick tips her bow up, radians a second: a touch, and she comes level by herself.
+const REARS: f32 = 0.5;
 /// No step of the sum is longer.
 const STEP: f32 = 1.0 / 240.0;
 
@@ -40,11 +47,16 @@ pub struct Feel {
     /// Lean in a fast curve, radians, and the height of a hop.
     pub lean: f32,
     pub hop: f32,
+    /// Her fan fired once more in the air (note 170): so many metres higher, so many metres a second faster the way she points, and so many
+    /// times in one flight.
+    pub kick: f32,
+    pub kicks_on: f32,
+    pub kicks: f32,
 }
 
 impl Default for Feel {
     fn default() -> Self {
-        Self { high: 1.0, stiff: 7.0, soft: 0.5, fast: 25.0, burn: 38.0, eager: 1.24, brakes: 14.0, turns: 1.9, grip: [1.7, 3.6], lean: 0.6, hop: 1.5 }
+        Self { high: 1.0, stiff: 7.0, soft: 0.5, fast: 25.0, burn: 38.0, eager: 1.24, brakes: 14.0, turns: 1.9, grip: [1.7, 3.6], lean: 0.6, hop: 1.5, kick: 1.5, kicks_on: 9.0, kicks: 1.0 }
     }
 }
 
@@ -78,6 +90,15 @@ pub struct Sledge {
     pub aloft: f32,
     /// What a hop the rider meant gave her upwards, metres a second: that much more she may fly up.
     meant: f32,
+    /// Kicks of this flight, and seconds since the last one; whether Space was down a tick ago; for how long she has ridden on her air.
+    pub kicked: u32,
+    pub since: f32,
+    /// The press that goes on has kicked already.
+    spent: bool,
+    /// Seconds since the rider let go for a hop.
+    hopped: f32,
+    held: bool,
+    rode: f32,
     /// What was under each spring at the last tick.
     under: Option<[f32; 4]>,
 }
@@ -85,7 +106,7 @@ pub struct Sledge {
 impl Sledge {
     /// Standing on level ground.
     pub fn resting(pos: Vec3, heading: f32) -> Self {
-        Self { pos, vel: Vec3::ZERO, heading, nose: 0.0, roll: 0.0, spin: Vec3::ZERO, power: 0.0, pressed: 0.0, aloft: 0.0, meant: 0.0, under: None }
+        Self { pos, vel: Vec3::ZERO, heading, nose: 0.0, roll: 0.0, spin: Vec3::ZERO, power: 0.0, pressed: 0.0, aloft: 0.0, meant: 0.0, kicked: 0, since: 60.0, hopped: 60.0, spent: false, held: false, rode: 0.0, under: None }
     }
 
     pub fn attitude(&self) -> Quat {
@@ -151,14 +172,40 @@ impl Sledge {
         let moored = (!ride.on && self.power == 0.0 && borne && self.vel.with_y(0.0).length() < 0.4 && self.nose.abs().max(self.roll.abs()) < 0.5).then_some(self.pos);
 
         // Let go after pressing down: a hop, but only from the ground.
-        if ride.press && ride.on {
+        // A press that kicked is spent, and does not press her down for a hop as well.
+        self.spent &= ride.press;
+        if ride.press && ride.on && !self.spent {
             self.pressed = (self.pressed + dt / 0.45).min(1.0);
         } else if self.pressed > 0.0 {
             if borne {
                 self.meant = (2.0 * G * feel.hop).sqrt() * self.pressed * up;
                 self.vel.y += self.meant;
+                self.hopped = 0.0;
             }
             self.pressed = 0.0;
+        }
+
+        // Pressed anew in the air: her fan fires once more. What she fell with is gone, and what she rose with counts.
+        let anew = !std::mem::replace(&mut self.held, ride.press) && ride.press;
+        self.since += dt;
+        self.hopped += dt;
+        self.rode = if borne { self.rode + dt } else { 0.0 };
+        if self.rode > READY {
+            self.kicked = 0;
+        }
+        // Coming down her air begins to bear her well before she is down: that still counts as flying.
+        // And two quick taps are a hop and the kick, however little the first one lifted her.
+        let flies = !borne || self.hopped < TWICE || self.rode < READY && self.pos.y > floor.iter().sum::<f32>() / 4.0 + feel.high * up + 0.15;
+        if anew && flies && ride.on && up > 0.9 && (self.kicked as f32) < feel.kicks.round() {
+            self.vel.y = (self.vel.y.max(0.0).powi(2) + 2.0 * G * feel.kick).sqrt();
+            self.meant = self.meant.max(self.vel.y);
+            // Not past what the burner and one kick give together, or one could hop from kick to kick and never stop gaining.
+            let fore = self.fore();
+            let ahead = self.vel.dot(fore);
+            self.vel += fore * (feel.burn.max(feel.fast) + feel.kicks_on - ahead).clamp(0.0, feel.kicks_on);
+            self.spin.x += REARS;
+            (self.kicked, self.since, self.rode) = (self.kicked + 1, 0.0, 0.0);
+            (self.pressed, self.spent) = (0.0, true);
         }
 
         // Along her bow, and sideways.
@@ -186,7 +233,7 @@ impl Sledge {
         // The handlebar: slower the faster she goes. In the air it hardly helps.
         let pace = ahead.abs();
         let turn = ride.turn.clamp(-1.0, 1.0) * up;
-        let wish = -turn * feel.turns / (1.0 + pace / 22.0) * if borne { 1.0 } else { 0.4 };
+        let wish = -turn * feel.turns / (1.0 + pace / 22.0) * if borne { 1.0 } else if self.since < HEEDS { 0.8 } else { 0.4 };
         self.spin.y += (wish - self.spin.y) * near(6.0);
         self.heading += self.spin.y * dt;
         self.vel = (fore * ahead + side * slide).with_y(self.vel.y);
@@ -411,6 +458,108 @@ mod tests {
         assert!((s.bump(Vec3::NEG_X, 0.1) - 5.0).abs() < 1e-3 && s.vel.z == -20.0 && s.vel.x < 0.0);
         assert!((s.bump(Vec3::Z, 0.1) - 20.0).abs() < 1e-3 && s.vel.z > 0.0);
         assert_eq!(s.bump(Vec3::Z, 0.1), 0.0);
+    }
+
+    /// A hop, and Space again at `at` seconds after it, held or not; then again and again. How high she came, how fast, how many kicks.
+    fn hops_and_kicks(feel: Feel, at: f32, hammers: bool, ride: Ride, seconds: f32) -> (f32, f32, u32, Sledge) {
+        let (mut s, mut top, mut fast, mut all, mut was) = (riding(), 0f32, 0f32, 0, 0);
+        for i in 0..(seconds / DT) as usize {
+            let t = i as f32 * DT - 0.5;
+            let press = t < 0.0 || t > at && (!hammers || (i / 4) % 2 == 0);
+            s.step(&feel, Ride { press, ..ride }, [0.0; 4], i % 2 == 0, DT);
+            all += u32::from(s.kicked > was);
+            was = s.kicked;
+            (top, fast) = (top.max(s.pos.y), fast.max(s.vel.with_y(0.0).length()));
+        }
+        (top, fast, all, s)
+    }
+
+    /// Let go just after it kicked, a press gives nothing more: not higher than held on.
+    #[test]
+    fn a_kick_is_no_hop_as_well() {
+        let high = |lets_go: f32| {
+            let (mut s, mut top) = (riding(), 0f32);
+            for i in 0..160 {
+                let t = i as f32 * DT;
+                s.step(&Feel::default(), Ride { press: t < 0.1 || (0.2..lets_go).contains(&t), ..IDLE }, [0.0; 4], false, DT);
+                top = top.max(s.pos.y);
+            }
+            top
+        };
+        assert!((high(0.25) - high(9.0)).abs() < 0.02, "{} and {}", high(0.25), high(9.0));
+    }
+
+    /// Two taps, as a hand does it: the first hardly lifts her, and the second kicks all the same. One alone does not, nor do two far apart.
+    #[test]
+    fn two_quick_taps_kick() {
+        let taps = |apart: f32| {
+            let (mut s, mut most) = (riding(), 0);
+            for i in 0..128 {
+                let t = i as f32 * DT;
+                s.step(&Feel::default(), Ride { press: t < 0.1 || (apart..apart + 0.1).contains(&t), ..IDLE }, [0.0; 4], false, DT);
+                most = most.max(s.kicked);
+            }
+            most
+        };
+        assert_eq!([0.2, 0.35, 0.6].map(taps), [1; 3]);
+        assert_eq!([9.0, 1.2].map(taps), [0; 2]);
+    }
+
+    /// Note 170: Space in the air kicks her up and on, once in a flight.
+    #[test]
+    fn in_the_air_her_fan_kicks_her_on_once() {
+        let feel = Feel::default();
+        let (hop, still, none, _) = hops_and_kicks(feel, 9.0, false, IDLE, 1.2);
+        let (high, fast, one, s) = hops_and_kicks(feel, 0.3, false, IDLE, 1.2);
+        assert!(none == 0 && one == 1 && still < 0.1, "{none} {one} {still}");
+        assert!((1.0..2.2).contains(&(high - hop)) && (8.0..10.5).contains(&fast), "{hop} and {high}, at {fast}");
+        assert!(s.vel.dot(s.fore()) > 6.0, "not the way she points: {}", s.vel);
+        // Held is a tap, and hammering gives no more than one; three if three are set.
+        assert_eq!(hops_and_kicks(feel, 0.2, true, IDLE, 1.3).2, 1);
+        assert_eq!(hops_and_kicks(Feel { kicks: 3.0, ..feel }, 0.2, true, IDLE, 1.6).2, 3);
+        assert_eq!(hops_and_kicks(Feel { kicks: 0.0, ..feel }, 0.2, true, IDLE, 1.3).2, 0);
+    }
+
+    #[test]
+    fn a_kick_takes_the_fall_away_and_tips_her_bow_up() {
+        let mut s = riding();
+        (s.pos.y, s.vel.y) = (20.0, 0.0);
+        for _ in 0..64 {
+            s.step(&Feel::default(), IDLE, [0.0; 4], false, DT);
+        }
+        assert!(s.vel.y < -8.0);
+        s.step(&Feel::default(), Ride { press: true, ..IDLE }, [0.0; 4], false, DT);
+        assert!(s.vel.y > 5.0, "{}", s.vel.y);
+        let most = (0..24).map(|_| { s.step(&Feel::default(), Ride { press: true, ..IDLE }, [0.0; 4], false, DT); s.nose }).fold(0f32, f32::max);
+        assert!((0.03..0.35).contains(&most), "{most}");
+    }
+
+    #[test]
+    fn it_is_back_after_landing_and_not_there_standing() {
+        // Standing, with the fan off or on, Space only presses her down.
+        let mut s = Sledge::resting(Vec3::ZERO, 0.0);
+        for i in 0..64 {
+            s.step(&Feel::default(), Ride { press: i % 8 < 4, on: false, ..IDLE }, [0.0; 4], false, DT);
+        }
+        assert_eq!(s.kicked, 0);
+        let mut s = riding();
+        let (mut all, mut was) = (0, 0);
+        // A hop and a kick, three times over, with time to land in between.
+        for i in 0..(9.0 / DT) as usize {
+            let t = (i as f32 * DT) % 3.0;
+            s.step(&Feel::default(), Ride { press: t < 0.5 || (0.8..0.9).contains(&t) || (1.0..1.1).contains(&t), ..IDLE }, [0.0; 4], false, DT);
+            all += u32::from(s.kicked > was);
+            was = s.kicked;
+        }
+        assert_eq!(all, 3);
+    }
+
+    #[test]
+    fn nobody_flies_by_hammering() {
+        for ride in [IDLE, GAS, Ride { burn: true, ..GAS }] {
+            let (top, fast, ..) = hops_and_kicks(Feel::default(), 0.0, true, ride, 30.0);
+            assert!(top < 6.5 && fast < Feel::default().burn + Feel::default().kicks_on + 0.5, "{top} m high, {fast} m/s");
+        }
     }
 
     #[test]

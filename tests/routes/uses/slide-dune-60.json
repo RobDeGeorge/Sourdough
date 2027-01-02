@@ -1,0 +1,59 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    214,
+    12.0,
+    133
+   ],
+   "to": [
+    214,
+    133
+   ],
+   "look": [
+    203,
+    13.5,
+    136.7
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "a slide over uneven sand",
+   "to": [
+    203,
+    136.7
+   ],
+   "look": [
+    192,
+    12.0,
+    140.39999999999998
+   ],
+   "expect": "reach",
+   "sprint": [
+    [
+     "crouch",
+     [
+      210.2,
+      134.3
+     ]
+    ]
+   ],
+   "crouch": true,
+   "linger": 1.0,
+   "outside": [
+    3.4,
+    90,
+    8,
+    0.0156
+   ]
+  }
+ ]
+}
