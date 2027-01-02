@@ -1,0 +1,70 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "behind-12",
+   "route": "tests/routes/trial/air_step_behind.json",
+   "env": {
+    "MINDTIDE_HOUR": "12",
+    "MINDTIDE_STEADY": "1"
+   }
+  },
+  {
+   "name": "behind-22",
+   "route": "tests/routes/trial/air_step_behind.json",
+   "env": {
+    "MINDTIDE_HOUR": "22",
+    "MINDTIDE_STEADY": "1"
+   }
+  },
+  {
+   "name": "side-12",
+   "route": "tests/routes/trial/air_step_side.json",
+   "env": {
+    "MINDTIDE_HOUR": "12",
+    "MINDTIDE_STEADY": "1"
+   }
+  },
+  {
+   "name": "side-22",
+   "route": "tests/routes/trial/air_step_side.json",
+   "env": {
+    "MINDTIDE_HOUR": "22",
+    "MINDTIDE_STEADY": "1"
+   }
+  },
+  {
+   "name": "left-12",
+   "route": "tests/routes/trial/air_step_left.json",
+   "env": {
+    "MINDTIDE_HOUR": "12",
+    "MINDTIDE_STEADY": "1"
+   }
+  },
+  {
+   "name": "left-22",
+   "route": "tests/routes/trial/air_step_left.json",
+   "env": {
+    "MINDTIDE_HOUR": "22",
+    "MINDTIDE_STEADY": "1"
+   }
+  },
+  {
+   "name": "own-12",
+   "route": "tests/routes/trial/air_step_own.json",
+   "env": {
+    "MINDTIDE_HOUR": "12",
+    "MINDTIDE_STEADY": "1"
+   }
+  },
+  {
+   "name": "own-22",
+   "route": "tests/routes/trial/air_step_own.json",
+   "env": {
+    "MINDTIDE_HOUR": "22",
+    "MINDTIDE_STEADY": "1"
+   }
+  }
+ ],
+ "as": "routes"
+}
