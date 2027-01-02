@@ -134,6 +134,8 @@ impl Plugin for AirStepPlugin {
             .add_message::<Plate>()
             .add_systems(OnEnter(AppState::Building), set_up)
             .add_systems(Update, (push_off, comes, goes, glows, rings, wear).chain().after(Stands).in_set(crate::state::Playing));
+        #[cfg(feature = "autotest")]
+        app.add_systems(Last, tells.in_set(crate::state::Playing));
     }
 }
 
@@ -384,6 +386,36 @@ fn wear(
         // In the picture's own units: the same by day and by night.
         look.emissive = COLOUR * if is { 2.0 } else { 0.02 };
         look.emissive_exposure_weight = 0.0;
+    }
+}
+
+/// Twice a second, for the walks: where the band is, and whether any eye draws it. Nobody has seen it in any film (2 January).
+#[cfg(feature = "autotest")]
+#[allow(clippy::type_complexity)]
+fn tells(
+    time: Res<Time>,
+    ends: Res<Ends>,
+    bands: Query<(Entity, &Transform, &Visibility, Option<&Children>), With<Band>>,
+    parts: Query<(Has<Ready>, Option<&GlobalTransform>, Option<&InheritedVisibility>, Option<&ViewVisibility>, Has<Mesh3d>, Has<MeshMaterial3d<Painted>>, Has<MeshMaterial3d<StandardMaterial>>, Option<&RenderLayers>, Option<&bevy::camera::primitives::Aabb>)>,
+    ready: Query<&Ready>,
+    looks: Res<Assets<StandardMaterial>>,
+    mut due: Local<f32>,
+) {
+    *due -= time.delta_secs();
+    if *due > 0.0 {
+        return;
+    }
+    *due = 0.5;
+    println!("BAND {} of them, {} lights; ends {:?}", bands.iter().count(), ready.iter().count(), ends.0);
+    for (_, at, shown, children) in &bands {
+        println!("BAND at {:.2}, {shown:?}, size {:?}", at.translation, at.scale);
+        for child in children.into_iter().flatten() {
+            let Ok((light, global, inherits, seen, mesh, metal, standard, layers, round)) = parts.get(*child) else { continue };
+            println!("BAND part: light {light}, at {:?}, inherits {:?}, seen {:?}, mesh {mesh}, metal {metal}, standard {standard}, {layers:?}, {round:?}", global.map(|g| g.translation()), inherits.map(|i| i.get()), seen.map(|s| s.get()));
+        }
+    }
+    for one in &ready {
+        println!("BAND light {:?}: {:?}", one.1, looks.get(&one.0).map(|l| l.emissive));
     }
 }
 
