@@ -1,0 +1,49 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    77,
+    5.2,
+    196
+   ],
+   "to": [
+    77,
+    196
+   ],
+   "look": [
+    87,
+    6.7,
+    196
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "runs, stops and stands, from behind",
+   "to": [
+    85,
+    196
+   ],
+   "look": [
+    97,
+    6.7,
+    196
+   ],
+   "expect": "reach",
+   "linger": 3.0,
+   "outside": [
+    3.2,
+    180,
+    -4,
+    0.1
+   ]
+  }
+ ]
+}
