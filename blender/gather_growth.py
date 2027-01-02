@@ -345,6 +345,107 @@ def sprays(s, bark, many, long, wide, stout):
     return Shape.join([crown, trunk(bark, middle.mean(0) + [0, 1.5, 0], birch.FAR_BARK, stout, BIRCH_RINGS)])
 
 
+# Boughs so thick hold somebody who stands on them (`HOLDS` in timber.rs), in the largest pines; and so low, in metres over the foot of a
+# tree of its own size, a head meets them. From the trunk on so far out nobody walks.
+THICK, HEAD, BESIDE = 0.030, 2.7, 0.55
+# A bough is turned up by so many degrees at most; what hangs low even then is cut off.
+LIFT = 44
+
+
+def rotation(axis, by):
+    x, y, z = axis
+    k = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    return np.eye(3) + np.sin(by) * k + (1 - np.cos(by)) * k @ k
+
+
+def pruned(leaf, bark):
+    """A pine as one walks under it (note 183): its thick boughs that hang down to a head are turned up, and those that begin too
+    low for that are off, with all that grew on them. Trunks, roots and everything higher up stay as they were."""
+    part = pieces(bark)
+    many = part.max() + 1
+    ends, thick, low, tall = [None] * many, np.zeros(many), np.zeros(many, bool), np.zeros(many)
+    corners = [np.unique(bark.faces[part == k]) for k in range(many)]
+    for k in range(many):
+        faces = bark.at[bark.faces[part == k]]
+        # A limb begins open: the edges that only one face has.
+        weld = {}
+        for face in faces.round(4):
+            for a, b in ((0, 1), (1, 2), (2, 0)):
+                key = tuple(sorted((tuple(face[a]), tuple(face[b]))))
+                weld[key] = weld.get(key, 0) + 1
+        rim = np.array([p for edge, n in weld.items() if n == 1 for p in edge])
+        if len(rim):
+            ends[k] = rim.mean(0)
+            thick[k] = np.linalg.norm(rim - ends[k], axis=1).mean()
+        tall[k] = np.ptp(faces[:, :, 1])
+    # The trunk, or both of them: what goes up by itself and is thicker than any bough on it.
+    stems = [k for k in range(many) if ends[k] is not None and thick[k] > 0.45 * thick.max() and tall[k] > 1.8]
+    stem = np.vstack([bark.at[corners[k]] for k in stems])
+
+    def grew_on(k):
+        """What it began in: its first ring lies round a place on the middle of that."""
+        best = (9.0, -1)
+        for o in range(many):
+            if o != k and ends[o] is not None and np.linalg.norm(ends[o] - ends[k]) > 1e-3 and thick[o] > thick[k]:
+                best = min(best, (np.linalg.norm(bark.at[corners[o]] - ends[k], axis=1).min(), o))
+        return best[1]
+
+    on = [-1 if ends[k] is None or k in stems else grew_on(k) for k in range(many)]
+    wood, hair = bark.at.copy(), leaf.at.copy()
+    wood_up, hair_up = bark.up.copy(), leaf.up.copy()
+    # Needles go with the wood nearest to them, and both faces of a leaf with one piece.
+    kept = np.vstack([bark.at[corners[k]] for k in range(many)])
+    whose = np.concatenate([np.full(len(corners[k]), k) for k in range(many)])
+    card = pieces(leaf)
+    middle = np.stack([np.bincount(card, leaf.at[leaf.faces].mean(1)[:, c]) for c in range(3)], 1) / np.bincount(card)[:, None]
+    near = np.concatenate([whose[((kept[None] - m[:, None]) ** 2).sum(2).argmin(1)] for m in np.array_split(middle, max(1, len(middle) // 256))])
+    hair_of = np.full(len(leaf.at), -1)
+    hair_of[leaf.faces.ravel()] = np.repeat(near[card], 3)
+
+    def family(k):
+        all, new = {k}, {k}
+        while new:
+            new = {o for o in range(many) if on[o] in new} - all
+            all |= new
+        return sorted(all)
+
+    def hangs(at, k, first):
+        """Whether it is in the way of a head where it is thick: it ends at 0.45 of what it began with."""
+        far = np.linalg.norm(at - first, axis=1)
+        at = at[far <= far.max() * min(1.0, (1 - THICK / thick[k]) / 0.55 + 0.05)]
+        level = np.abs(stem[None, :, 1] - at[:, None, 1]) < 0.5
+        off = np.where(level, np.linalg.norm(stem[None, :, ::2] - at[:, None, ::2], axis=2), 9.0).min(1)
+        return ((at[:, 1] < HEAD) & (off > BESIDE)).any()
+
+    depth = lambda k: 0 if on[k] < 0 else 1 + depth(on[k])
+    lifted = 0
+    for k in sorted(range(many), key=depth):
+        # Roots begin at the foot.
+        if low[k] or k in stems or ends[k] is None or ends[k][1] < 0.8 or thick[k] < THICK:
+            continue
+        first, at = ends[k], wood[corners[k]]
+        if not hangs(at, k, first):
+            continue
+        # Towards the light, as boughs grow where there is room: turned up where it begins, as little as will do.
+        out = (at.mean(0) - first) * [1, 0, 1]
+        axis = np.cross(out / max(np.linalg.norm(out), 1e-6), [0, 1, 0])
+        turn = next((m for m in (rotation(axis, np.radians(d)) for d in range(4, LIFT + 1, 4)) if not hangs((at - first) @ m.T + first, k, first)), None)
+        all = family(k)
+        if turn is None:
+            low[all] = True
+            continue
+        lifted += 1
+        ours, hairs = np.unique(np.concatenate([corners[o] for o in all])), np.isin(hair_of, all)
+        for at, up, which in ((wood, wood_up, ours), (hair, hair_up, hairs)):
+            at[which], up[which] = (at[which] - first) @ turn.T + first, up[which] @ turn.T
+        for o in all:
+            if ends[o] is not None:
+                ends[o] = turn @ (ends[o] - first) + first
+    gone = low[near]
+    print(f"pruned: {lifted} boughs turned up, {low.sum()} of {many} pieces of wood off, {100 * gone[card].mean():.0f} % of the needles")
+    return Shape(hair, hair_up, leaf.color, leaf.uv, leaf.faces[~gone[card]]), Shape(wood, wood_up, bark.color, bark.uv, bark.faces[~low[part]])
+
+
 def levels(parts):
     leaf = next((m for m in parts if m.startswith("Leaf")), None)
     if leaf is None:
@@ -357,6 +458,7 @@ def levels(parts):
     s, bark = parts[leaf], parts.get("Bark")
     tree = bark is not None
     if leaf == "Leaf_Pine":
+        s, bark = pruned(s, bark)
         # Where these stand the ground may slope any way: a little deeper, or roots reach out over it.
         for part in (s, bark):
             part.at = part.at - [0, 0.18, 0]
