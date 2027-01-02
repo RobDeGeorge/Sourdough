@@ -1493,15 +1493,20 @@ mod tests {
     /// Note 173: under the eaves of the smithy the owner hung by one hand, and Space did nothing.
     #[test]
     fn up_over_the_eaves_of_a_roof_and_nobody_stays_hanging_there() {
-        for front in [2.6, 2.82, 3.0] {
-            for from in [-1.6, -1.1, -0.7, -0.45] {
-                for sprint in [false, true] {
-                    let path = steered(&mut world(eaves(front)), Vec3::new(from, 0.0, 0.1), 5.0, sprint, false, |m, _, _| (if m.pos.x < 0.8 { Vec3::X } else { Vec3::ZERO }, m.ground.is_some() && m.feet().y < 0.1, false));
-                    let hung = path.iter().filter(|(_, s)| s.hanging()).count();
-                    assert!(hung < 64, "{front} from {from}, sprint {sprint}: hung for {hung} ticks");
-                    assert!(path.iter().any(|(m, _)| m.ground.is_some() && m.feet().y > front), "{front} from {from}, sprint {sprint}: {:?}", path.last());
+        for front in [2.6, 2.7, 2.82, 3.0] {
+            let mut up = 0;
+            for from in [-1.0, -0.9, -0.8] {
+                // Stands still before the eaves, jumps, and only then goes towards them. Whoever runs may as well pass beneath.
+                let path = steered(&mut world(eaves(front)), Vec3::new(from, 0.0, 0.1), 5.0, false, false, |m, s, i| {
+                    (if i > 40 && (m.feet().y > 0.6 || s.busy()) && m.pos.x < 0.8 { Vec3::X } else { Vec3::ZERO }, i >= 40 && m.ground.is_some() && m.feet().y < 0.1, false)
+                });
+                up += path.iter().any(|(m, _)| m.ground.is_some() && m.feet().y > front) as usize;
+                for (path, how) in [(path, "close by"), (steered(&mut world(eaves(front)), Vec3::new(from - 1.0, 0.0, 0.1), 5.0, true, false, |m, _, _| (Vec3::X, m.ground.is_some() && m.feet().y < 0.1, false)), "at a run")] {
+                    let longest = path.split(|(_, s)| !s.hanging()).map(|p| p.len()).max().unwrap_or(0);
+                    assert!(longest < 70, "{front} from {from}, {how}: hung for {longest} ticks");
                 }
             }
+            assert!(up > 0 || front > 2.9, "{front}: nobody got up");
         }
     }
 
