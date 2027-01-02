@@ -771,7 +771,7 @@ fn read(coming: &mut Coming, whose: usize, anew: bool, like: &Places, (assets, m
         .filter_map(|(i, (mesh, paint))| {
             let fine = (PIECES..near).contains(&i);
             let skin = matches!(if i < near { i } else { (i - near) % FAR_PIECES }, 1 | 2) && !fine;
-            Some(Piece { mesh: meshes.get(mesh)?.clone(), paint: paints.get(paint)?.clone(), skin, head: fine, fine, hand: None })
+            Some(Piece { mesh: meshes.get(mesh)?.clone(), paint: paints.get(paint)?.clone(), skin, head: fine, fine, hand: None, stuff: None })
         })
         .collect();
     // The engine throws the weights away if the file has no skeleton, and a piece without them stops the game.
@@ -1037,7 +1037,7 @@ pub mod tests {
                     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
                     .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(vec![[0; 4]; n]))
                     .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, vec![[1.0, 0.0, 0.0, 0.0]; n]);
-                Piece { hand: None, mesh, paint: default(), skin: false, head: true, fine: true }
+                Piece { hand: None, stuff: None, mesh, paint: default(), skin: false, head: true, fine: true }
             };
             let figure = Figure { head: who.into(), pieces: vec![page(1), page(2), page(3)], joints: like(), bulk: default(), eyes: Vec3::ZERO, hand: None, palm: None };
             let bare = Bare::bones_only(whose, Frame::new(said, &like()).unwrap());
