@@ -1,0 +1,41 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "straight at the wall and over it (note 172)",
+   "from": [
+    -78.6,
+    12.3,
+    63.9
+   ],
+   "to": [
+    -79.5,
+    59.4
+   ],
+   "expect": "reach",
+   "sprint": [
+    [
+     "jump",
+     [
+      -78.75,
+      62.7
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "without a jump one stays below",
+   "from": [
+    -78.6,
+    12.3,
+    63.9
+   ],
+   "to": [
+    -79.5,
+    59.4
+   ],
+   "expect": "blocked",
+   "sprint": []
+  }
+ ]
+}
