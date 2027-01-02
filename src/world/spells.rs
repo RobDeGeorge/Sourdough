@@ -367,7 +367,7 @@ fn set_up(
 }
 
 /// What is seen of a spell before it is cast: a flame, splinters of ice, a whirl, stones. `tag` is on all that is shown and hidden.
-fn living<T: Component + Copy>(commands: &mut Commands, on: Entity, tag: T, spell: &Spell, [gleam, burning, breath]: &[Handle<StandardMaterial>; 3], (kit, air, rocks): (&shots::Kit, &Air, &Rocks)) {
+fn living<T: Component + Copy>(commands: &mut Commands, on: Entity, tag: T, spell: &Spell, [gleam, burning, cold]: &[Handle<StandardMaterial>; 3], (kit, air, rocks): (&shots::Kit, &Air, &Rocks)) {
     commands.spawn((tag, Faces::Round, Mesh3d(kit.sheet.clone()), MeshMaterial3d(gleam.clone()), Transform::from_scale(Vec3::new(0.13, 0.13, 1.0)), Visibility::Hidden, NotShadowCaster, ChildOf(on)));
     // It burns upwards as long as it lies in the hand: the tongues that stream behind a ball in flight, stood on their heads.
     for (seed, size) in [(4, Vec2::new(0.17, -0.30)), (5, Vec2::new(0.12, -0.21))].into_iter().filter(|_| spell.what() == Some(What::Fireball)) {
@@ -392,7 +392,9 @@ fn living<T: Component + Copy>(commands: &mut Commands, on: Entity, tag: T, spel
         // Three splinters turn slowly round each other, and their cold sinks from them.
         for k in 0..3 {
             commands.spawn((tag, Splinter(k), Mesh3d(kit.ice.0.clone()), MeshMaterial3d(kit.ice.1.clone()), splinter(k, 0.0), Visibility::Hidden, NotShadowCaster, ChildOf(on)));
-            commands.spawn((tag, Breath(k), Faces::Along, Mesh3d(kit.sheet.clone()), MeshMaterial3d(breath.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, ChildOf(on)));
+            // At its size from the start: it is shown before `chill` has laid it for the first time.
+            let (at, size) = breath(k, 0.0);
+            commands.spawn((tag, Breath(k), Faces::Along, Mesh3d(kit.sheet.clone()), MeshMaterial3d(cold.clone()), Transform { translation: at, scale: size, ..default() }, Visibility::Hidden, NotShadowCaster, ChildOf(on)));
         }
     }
 }
