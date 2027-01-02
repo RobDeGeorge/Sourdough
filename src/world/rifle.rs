@@ -27,6 +27,7 @@ use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea};
 use crate::messages::ToUi;
 use crate::player::motion::{Motion, met_by_blows};
+use crate::player::outside::Outside;
 use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
@@ -73,6 +74,8 @@ struct Rifle {
     sway: Sway,
     /// Where its muzzle is and which way it looks, while it is in the hand.
     tip: Option<(Vec3, Vec3)>,
+    /// One looks through the glass: then the beam begins below it, and no rifle is seen.
+    through: bool,
 }
 
 #[derive(Component)]
@@ -95,6 +98,10 @@ enum Look {
     Core(Handle<StandardMaterial>),
     Soft(Handle<BeamMaterial>),
 }
+
+/// The light at the rifle's own muzzle.
+#[derive(Component)]
+struct AtTheMuzzle;
 
 #[derive(Component)]
 struct Flash {
@@ -131,7 +138,7 @@ impl Plugin for RiflePlugin {
         app.add_message::<Brand>()
             .add_systems(OnEnter(AppState::Building), send_for)
             .add_systems(Update, set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)))
-            .add_systems(Update, (wield.in_set(super::in_hand::Holds), brand, fade).chain().after(CameraSystems).after(super::in_hand::Shows).in_set(crate::state::Playing));
+            .add_systems(Update, (wield.in_set(super::in_hand::Holds), brand, from_the_barrel.after(super::apart::keep), fade).chain().after(CameraSystems).after(super::in_hand::Shows).in_set(crate::state::Playing));
     }
 }
 
@@ -222,7 +229,7 @@ fn set_up(
             Switch::new("rifle"),
             Carried::new("Laser_Rifle", 4, Some(rack)),
             Glows { paints: glows, now: 1.0 },
-            Rifle { rests: 0.0, kicked: 0.0, raised: 0.0, sway: default(), tip: None },
+            Rifle { rests: 0.0, kicked: 0.0, raised: 0.0, sway: default(), tip: None, through: false },
             rack,
             Visibility::default(),
         ))
@@ -297,6 +304,7 @@ fn wield(
         gun.raised = if held && ready { gun.raised + (up - gun.raised).clamp(-dt / LIFTS, dt / LIFTS) } else { 0.0 };
         let raised = smooth(0.0, 1.0, gun.raised);
         let through = raised > BEHIND;
+        gun.through = through;
         intent.zoom = if through { NEARER } else { 1.0 + 0.5 * raised };
         for mut round in &mut round {
             round.set_if_neq(if through { Visibility::Inherited } else { Visibility::Hidden });
@@ -327,7 +335,7 @@ fn wield(
         (gun.rests, gun.kicked) = (RESTS, 1.0);
         gun.tip = Some((muzzle, *camera.forward()));
         ui.write(of_a_gun(&switches, &camera, "laser", muzzle, 0.7, (0.7, default())));
-        commands.spawn(((InArea, Layer::Things), Flash { age: 0.0, bright: 90_000.0 }, PointLight { color: RED.into(), range: 9.0, radius: 0.05, shadow_maps_enabled: false, ..default() }, Transform::from_translation(muzzle)));
+        commands.spawn(((InArea, Layer::Things), AtTheMuzzle, Flash { age: 0.0, bright: 90_000.0 }, PointLight { color: RED.into(), range: 9.0, radius: 0.05, shadow_maps_enabled: false, ..default() }, Transform::from_translation(muzzle)));
 
         let (mut from, mut look, mut starts, mut left) = (camera.translation, *camera.forward(), muzzle, FAR);
         // In at one portal and out at the other, but not for ever between two that face each other.
@@ -370,6 +378,41 @@ fn wield(
                 }
             }
             break;
+        }
+    }
+}
+
+/// The rifle has its place now: `apart.rs` has taken it clear of the legs, and to the shoulder of whoever is seen from outside. Beam
+/// and light begin at the barrel as it is drawn, and not where it was before that, beside the scope (the owner's note 187).
+#[allow(clippy::type_complexity)]
+fn from_the_barrel(
+    outside: Res<Outside>,
+    space: SpatialQuery,
+    me: Single<Entity, With<Player>>,
+    mut guns: Query<(&mut Rifle, &Transform)>,
+    mut lights: Query<&mut Transform, (With<AtTheMuzzle>, Without<Rifle>)>,
+    mut beams: Query<(&Beam, &mut Transform), (Without<Rifle>, Without<AtTheMuzzle>)>,
+) {
+    for (mut gun, at) in &mut guns {
+        if gun.through {
+            continue;
+        }
+        let Some((tip, _)) = &mut gun.tip else { continue };
+        *tip = at.transform_point(MUZZLE);
+        let tip = *tip;
+        for mut light in &mut lights {
+            light.translation = tip;
+        }
+        // What is hit the crosshair says. From outside one sees what stands between that and the barrel: there the beam ends, to look at.
+        if outside.off == 0.0 {
+            continue;
+        }
+        for (beam, mut at) in beams.iter_mut().filter(|(b, _)| b.of_gun && b.age == 0.0) {
+            let to = at.translation + at.rotation * Vec3::Y * at.scale.y / 2.0;
+            let Ok((way, long)) = Dir3::new_and_length(to - tip) else { continue };
+            let Some(hit) = space.cast_ray(tip, way, long, false, &met_by_blows(*me)).filter(|h| h.distance > 0.02 && h.distance < long - 0.05) else { continue };
+            *at = Transform { translation: tip + way * hit.distance / 2.0, rotation: Quat::from_rotation_arc(Vec3::Y, *way), scale: at.scale.with_y(hit.distance) };
+            debug!("the beam ends {:.2} m from the barrel, {:.2} m short", hit.distance, long - hit.distance);
         }
     }
 }
@@ -569,6 +612,8 @@ fn fade(
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
 
     #[test]
@@ -576,6 +621,33 @@ mod tests {
         let (hot, warm, cold) = (cools(0.0), cools(3.5), cools(GLOWS));
         assert!(hot.green / hot.red > 2.0 * warm.green / warm.red);
         assert!(hot.red > 5.0 * warm.red && warm.red > 0.0 && cold.red == 0.0);
+    }
+
+    /// The owner's note 187: aiming level, up, down and at a run, with the rifle taken to the shoulder after it was put before the eyes.
+    #[test]
+    fn the_beam_begins_at_the_barrel_as_it_is_drawn() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), bevy::mesh::MeshPlugin, PhysicsPlugins::default())).init_resource::<Outside>();
+        app.finish();
+        app.world_mut().spawn(Player::default());
+        app.update();
+        for (pitch, run) in [(0.0, 0.0), (0.9, 0.0), (-0.9, 0.0), (0.0, 8.0)] {
+            let eye = Transform::from_xyz(0.0, 2.0, -run * 0.1).with_rotation(Quat::from_rotation_x(pitch));
+            let before = Transform { translation: eye.transform_point(HIP), ..eye };
+            let drawn = Transform { translation: before.translation + Vec3::new(0.05, -0.22, -0.18), ..eye };
+            let far = eye.translation + eye.forward() * 20.0;
+            let world = app.world_mut();
+            let gun = world.spawn((Rifle { rests: 0.0, kicked: 1.0, raised: 0.0, sway: default(), tip: Some((before.transform_point(MUZZLE), *eye.forward())), through: false }, drawn)).id();
+            let light = world.spawn((AtTheMuzzle, Transform::from_translation(before.transform_point(MUZZLE)))).id();
+            world.run_system_once(from_the_barrel).unwrap();
+            let (tip, looks) = world.get::<Rifle>(gun).unwrap().tip.unwrap();
+            let (near, _) = hangs((tip, looks), far, 0.0).unwrap();
+            let muzzle = drawn.transform_point(MUZZLE);
+            assert!(near.distance(muzzle) < 0.02 && world.get::<Transform>(light).unwrap().translation.distance(muzzle) < 0.02, "{pitch} {run}");
+            assert!(near.distance(before.transform_point(MUZZLE)) > 0.2, "it was no test");
+            world.despawn(gun);
+            world.despawn(light);
+        }
     }
 
     /// The owner's note 158: running, sliding, jumping, past the very place it struck, and turning round.
