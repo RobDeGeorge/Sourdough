@@ -649,8 +649,9 @@ impl Plugin for AutotestPlugin {
         let text = std::fs::read_to_string(&path).expect("MINDTIDE_ROUTE should be readable");
         let route: Route = serde_json::from_str(&text).expect("route should be valid");
         // `MINDTIDE_STEADY=1`: each picture is a thirtieth of a second of the world's time, however long it took: for films of what is quick.
-        if std::env::var_os("MINDTIDE_STEADY").is_some() && !blind() {
-            app.insert_resource(TimeUpdateStrategy::ManualDuration(TICK * 2));
+        // `tick`: as much as in a walk that draws nothing, to film one that fails only there.
+        if let Some(steady) = std::env::var_os("MINDTIDE_STEADY").filter(|_| !blind()) {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(if steady == "tick" { TICK } else { TICK * 2 }));
         }
         if blind() {
             app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(TICK));
@@ -1175,6 +1176,11 @@ fn drive(
         }
         if *frames == 20 && run.lingered < leg.linger {
             run.lingered += time.delta_secs();
+            // Where one is meanwhile, twice a second: nobody is to slip off a roof, and off steep rock everybody.
+            if leg.outside.is_some() && (run.lingered * 2.0).floor() > ((run.lingered - time.delta_secs()) * 2.0).floor() {
+                let (feet, lies) = (motion.feet(), motion.ground.map_or(-1.0, |up| up.y.clamp(-1.0, 1.0).acos().to_degrees()));
+                println!("      {:.1} s: feet at {:.2}, {:.2}, {:.2}, it slopes by {lies:.0}, slips {:.2?}", run.lingered, feet.x, feet.y, feet.z, moves.slips().map(|s| s.speed));
+            }
             let now = std::time::Instant::now();
             if let Some(before) = run.ticked.replace(now) {
                 run.ticks.push((now - before).as_secs_f32() * 1000.0);
