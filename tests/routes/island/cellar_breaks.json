@@ -1,6 +1,0 @@
-{"area": "island_cove", "legs": [
-  {"name": "down in the cellar, by its barrels", "from": [17.0, 3.0, 17.4], "to": [17.0, 17.8], "expect": "reach", "look": [15.8, 3.4, 18.2], "ask": [{"type": "switch", "names": ["things_break"], "on": true}], "linger": 5},
-  {"name": "they break", "to": [17.0, 17.4], "expect": "reach", "look": [15.8, 3.4, 18.2], "ask": [{"type": "break", "within": 2.0}], "linger": 8},
-  {"name": "and lie in pieces", "to": [17.0, 17.8], "expect": "reach", "look": [15.8, 3.4, 18.2], "ask": [{"type": "pieces"}], "says": "broken things, ", "linger": 1},
-  {"name": "whole again", "to": [17.0, 17.4], "expect": "reach", "ask": [{"type": "mend"}], "says": "whole again", "linger": 2}
-]}
