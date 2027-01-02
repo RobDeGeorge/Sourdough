@@ -29,7 +29,7 @@ use crate::feel::Feel;
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::{Motion, met_by_blows};
 use crate::player::moves::Moves;
-use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
+use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent, Swim};
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
@@ -488,7 +488,7 @@ impl Wanted {
 fn change(
     time: Res<Time>,
     (switches, feel, on, apart): (Res<Switches>, Option<Res<Feel>>, Res<OnBody>, Res<Apart>),
-    me: Single<(&MoveMode, Option<&Moves>, Option<&Motion>), With<Player>>,
+    me: Single<(&MoveMode, Option<&Moves>, Option<&Motion>, Option<&Swim>), With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
     mut tools: Query<(&mut Carried, &mut Transform), Without<PlayerCamera>>,
     mut wanted: ResMut<Wanted>,
@@ -500,11 +500,12 @@ fn change(
     const AWAY: f32 = 3.0;
     /// At a run one is up in half a second: the hands are free at once.
     const AWAY_UP: f32 = 9.0;
-    let (mode, moves, motion) = *me;
+    let (mode, moves, motion, swim) = *me;
     let free = free(*mode);
-    // Whoever hangs from an edge, or gets up over a high one, needs both hands: what one holds goes on the back, and comes again as soon as one stands (note 175).
+    // Whoever hangs from an edge, or gets up over a high one, needs both hands: what one holds goes on the back, and comes again as soon as one stands, swims or flies (note 175).
     let hangs_on = moves.is_some_and(|m| m.both_hands()) && switches.on("both_hands_hang");
-    *away = free && (hangs_on || *away && !(motion.is_none_or(|m| m.ground.is_some()) && moves.is_none_or(|m| !m.busy())));
+    let falls = matches!(mode, MoveMode::Walk) && matches!(swim, None | Some(Swim::No)) && motion.is_some_and(|m| m.ground.is_none());
+    *away = free && (hangs_on || *away && (falls || moves.is_some_and(|m| m.busy())));
     let up_again = free && !std::mem::replace(&mut *was_free, free);
     let slowly = free && switches.on("draw_things");
     let quick = feel.map_or(1.0, |f| f.get("hands.quick", 1.0));
@@ -986,6 +987,15 @@ mod tests {
                 assert_eq!(hand(&mut app).is_some(), keeps, "{name} at {high} m");
                 app.world_mut().entity_mut(me).insert(Moves::default());
                 run(&mut app, 1.0);
+            }
+            // Let go over deep water, or flying off: there is no ground in either, and it is back all the same.
+            for (mode, swim) in [(MoveMode::Walk, Swim::Yes { under: true, ledge: false, asked: 0.0 }), (MoveMode::Fly, Swim::No)] {
+                app.world_mut().entity_mut(me).insert((Moves::at_an_edge(), MoveMode::Walk, Swim::No, Motion { ground: None, ..Motion::standing_at(Vec3::ZERO) }));
+                run(&mut app, 0.3);
+                assert_eq!(hand(&mut app), None, "{name} is still in the hand");
+                app.world_mut().entity_mut(me).insert((Moves::default(), mode, swim));
+                run(&mut app, 1.0);
+                assert_eq!(hand(&mut app), Some((name, true)), "{name} stayed on the back: {mode:?}");
             }
         }
     }
