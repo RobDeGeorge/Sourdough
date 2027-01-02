@@ -273,6 +273,8 @@ pub struct Moves {
     early: Option<f32>,
     /// Seconds since one let go of an edge.
     let_go: f32,
+    /// An edge with no way up, and for how long that is remembered: to look costs some hundred questions.
+    no_way: (Vec3, f32),
     /// Seconds since one let go of a ladder or a rope, and whether that was in this same leap.
     off_it: f32,
     /// Off a cable with a jump to the side, and neither on the ground nor on anything else since.
@@ -296,7 +298,7 @@ pub struct Moves {
 
 impl Default for Moves {
     fn default() -> Self {
-        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, slung: false, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false, stood: false, lies: Vec3::Y, still: (Vec3::ZERO, 0.0), runs: 0.0, shift_up: false }
+        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, no_way: (Vec3::ZERO, 0.0), slung: false, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false, stood: false, lies: Vec3::Y, still: (Vec3::ZERO, 0.0), runs: 0.0, shift_up: false }
     }
 }
 
@@ -587,6 +589,7 @@ impl Moves {
         let secs = dt.as_secs_f32();
         self.rested += secs;
         self.let_go += secs;
+        self.no_way.1 -= secs;
         self.off_it += secs;
         self.off_wall += secs;
         self.dropped &= m.ground.is_none();
@@ -764,7 +767,11 @@ impl Moves {
             }
         }
         // Nor does anybody hold on where there is no way up: they would only hang there (note 173).
+        if self.no_way.1 > 0.0 && self.no_way.0.distance(edge) < 0.5 {
+            return false;
+        }
         if !leads_up(edge, into, solids, r) {
+            self.no_way = (edge, 0.33);
             return false;
         }
         // Whoever comes at a run and wants on does not hang there first.
@@ -831,7 +838,6 @@ impl Moves {
             if let Some(next) = ledge(feet, &solids.tall, into, r).filter(|(at, _)| (at.y - edge.y).abs() < 0.12)
                 && ledge(feet + reach, &solids.tall, into, r).is_some()
                 && fits(&solids.tall, hung(next.0, next.1, r), HALF_HEIGHT)
-                && leads_up(next.0, next.1, solids, r)
             {
                 (edge, into) = next;
             }
@@ -1141,9 +1147,9 @@ fn pulls_up(from: Vec3, edge: Vec3, into: Vec3, low: &Solids) -> Option<(Vec3, V
 
 /// Whether whoever hangs there gets up at all: at that place, or hand over hand to one side, as round the boulder on the lap's second step.
 fn leads_up(edge: Vec3, into: Vec3, solids: &Both, r: &MovesRecipe) -> bool {
-    /// As far as anybody would go to see, in metres, and how closely one looks.
-    const AS_FAR: f32 = 6.0;
-    const EVERY: f32 = 0.4;
+    /// As far as anybody would go to see, in metres, and as closely as the hands ask on the way.
+    const AS_FAR: f32 = 4.0;
+    const EVERY: f32 = 0.24;
     let up = |edge: Vec3, into: Vec3| pulls_up(hung(edge, into, r), edge, into, &solids.low).is_some();
     up(edge, into)
         || [1.0, -1.0].into_iter().any(|side| {
