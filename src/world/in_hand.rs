@@ -29,7 +29,8 @@ use crate::feel::Feel;
 use crate::messages::{ToGame, ToUi};
 use crate::player::motion::{Motion, met_by_blows};
 use crate::player::moves::Moves;
-use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent, Swim};
+use crate::player::{CameraSystems, MoveMode, Player, PlayerCamera, PlayerIntent};
+use crate::player::swim::Swim;
 use crate::state::AppState;
 use crate::switches::{Switch, Switches};
 
