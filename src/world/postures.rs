@@ -620,14 +620,16 @@ pub fn slips(yaw: f32, way: Vec3, speed: f32, (since, seeks): (f32, f32), whole:
         plan.sways = [tips(0.10 * deep), tips(0.05 * deep), tips((-0.04 + 0.03 * sways) * deep)];
         plan.shift = Vec3::NEG_Y * (0.10 + 0.05 * goes) * deep - down * 0.05 * deep;
     }
-    // In one's own eyes the hips stay as high as they are, and the lower foot would not reach the rock: so there both stand further up it.
-    let (spread, back) = if whole { (0.12, 0.0) } else { (0.05, 0.09 * deep) };
+    // In one's own eyes the hips stay as high as they are: there both stand further up the rock, and whichever way one looks no foot is
+    // further down it than a leg reaches.
+    let (spread, back, reach) = if whole { (0.12, 0.0, f32::MAX) } else { (0.05, 0.09 * deep, 0.07) };
     for leg in 0..2 {
         let s = side(leg);
         // The lower one gives way first.
         let begins = if s * lower > 0.0 { 0.04 } else { 0.24 };
         let gives = 0.045 * smooth(begins, begins + 0.22, since);
         let at = feet + right * (s * (0.10 + 0.03 * deep)) + down * (s * lower * (0.05 + spread * deep) + gives - back);
+        let at = at - down * ((at - feet).dot(down) - reach).max(0.0);
         let (floor, up) = ground(at);
         let up = if up.y > 0.1 { up } else { Vec3::Y };
         // An ankle bends only so far: on what is steeper one stands on the edge of the sole.
