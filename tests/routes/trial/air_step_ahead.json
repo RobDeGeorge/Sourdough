@@ -1,0 +1,59 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    50,
+    5.4,
+    100.5
+   ],
+   "to": [
+    50,
+    100.5
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "the same, with the head up",
+   "from": [
+    50,
+    5.4,
+    100.5
+   ],
+   "to": [
+    61.5,
+    102.9
+   ],
+   "expect": "reach",
+   "sprint": [
+    [
+     "jump",
+     [
+      53.0,
+      101.13
+     ]
+    ],
+    [
+     "jump",
+     [
+      55.6,
+      101.67
+     ]
+    ]
+   ],
+   "outside": [
+    0.0,
+    0.0,
+    -5.0,
+    0.033
+   ]
+  }
+ ]
+}
