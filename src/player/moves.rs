@@ -34,7 +34,7 @@ pub struct MovesRecipe {
     pub slide_eases: f32,
     /// How far it can be steered in a second, in radians.
     pub slide_steer: f32,
-    /// How much the body does on the way, seen from outside: 0 only leans into a curve, 1 sways, shakes and balances as well.
+    /// How much the body does on the way, seen from outside: 0 only leans into a curve, 1 sways and balances as well.
     pub slide_lively: f32,
     /// So many seconds a run goes on with Shift up, and out of a slide (switch `runs_through`): time for a finger to get from key to key.
     pub runs_on: f32,
