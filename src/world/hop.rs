@@ -9,6 +9,7 @@ use bevy::prelude::*;
 
 use super::beam::BeamMaterial;
 use super::hearing::of_a_gun;
+use super::holster::Pouch;
 use super::in_hand::{Carried, Glows, Place, pieces};
 use super::painted::{Painted, dressed};
 use super::portal::Way;
@@ -183,7 +184,11 @@ fn set_up(
         paint.base.emissive = paint.base.emissive * GLOW;
         glows.push((its.clone(), paint.base.emissive));
     }
-    let parts = pieces(gltf, &paints, &nodes, &shapes);
+    let (pouch, parts): (Vec<_>, Vec<_>) = pieces(gltf, &paints, &nodes, &shapes).into_iter().partition(|p| p.0 == "Hop_Pouch");
+    let holds = commands.spawn(((InArea, Layer::People), Name::new("Hop_Pouch"), Switch::new("hop_glass"), Pouch(NAME), Transform::default(), Visibility::Hidden)).id();
+    for (_, shape, paint, at) in pouch {
+        commands.spawn((Name::new("Hop_Pouch_Part"), Mesh3d(shape), MeshMaterial3d(paint), at, ChildOf(holds)));
+    }
     // It has no place before the laboratory stands.
     let glass = commands
         .spawn((
