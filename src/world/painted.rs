@@ -568,9 +568,13 @@ pub struct Unspared(pub bool);
 #[derive(Resource, Default, PartialEq)]
 pub struct Tussocks(pub bool);
 
-/// Whether twilight has all its colours: `rich_sky` in assets/switches.json, told like `Tussocks`.
+/// Whether twilight has all its colours: `rich_sky` in assets/switches.json, told like `Tussocks`. With it `low_frost`, and whether
+/// the shadows of faint lamps are spared, `near_lamps`.
 #[derive(Resource, Default, PartialEq)]
-pub struct RichSky(pub bool, pub bool);
+pub struct RichSky(pub bool, pub bool, pub bool);
+
+/// TRIAL: as it was, for the last of three pictures of one moment.
+pub static WAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub struct PaintedPlugin;
 
@@ -588,7 +592,7 @@ impl Plugin for PaintedPlugin {
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
             .add_systems(Update, (light_skin, leaves_first, |switches: Res<Switches>, mut tussocks: ResMut<Tussocks>, mut rich: ResMut<RichSky>| {
                 tussocks.set_if_neq(Tussocks(switches.on("far_tussocks")));
-                rich.set_if_neq(RichSky(switches.on("rich_sky"), switches.on("low_frost")));
+                rich.set_if_neq(RichSky(switches.on("rich_sky"), switches.on("low_frost"), switches.on("near_lamps") && !WAS.load(std::sync::atomic::Ordering::Relaxed)));
             }))
             .add_observer(paint_scene);
     }
