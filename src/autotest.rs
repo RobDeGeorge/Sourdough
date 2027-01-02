@@ -1282,6 +1282,8 @@ fn drive(
     // Nothing but a rescue moves the body this far in one frame, unless that took long at a run.
     // Nor does the tent's opening, which lets one down into its hall or lifts one out.
     let through = tent.holds(motion.pos) != tent.holds(run.last) && tent.0.is_some_and(|(_, down)| ((motion.pos.y - run.last.y).abs() - down).abs() < 0.5);
+    // Nor does the hop glass, which whoever throws it goes after.
+    let through = through || leg.sprint.as_ref().is_some_and(|keys| keys.iter().any(|(key, _)| key == "use"));
     let leapt = !through && motion.pos.distance(run.last) > 1.5f32.max(20.0 * time.delta_secs());
     if leapt {
         println!("      from {:.2} to {:.2} in one frame of {:.0} ms", run.last, motion.pos, time.delta_secs() * 1000.0);
