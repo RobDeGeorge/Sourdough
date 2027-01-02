@@ -394,7 +394,7 @@ fn way(from: Vec3, to: Vec3, speed: f32, falls: f32) -> Vec3 {
 fn wield(
     mut commands: Commands,
     (time, kit, feel, switches): (Res<Time>, Res<shots::Kit>, Res<Feel>, Res<Switches>),
-    intent: Res<PlayerIntent>,
+    (intent, apart): (Res<PlayerIntent>, Res<super::apart::Apart>),
     player: Single<(Entity, &Motion, &MoveMode), With<Player>>,
     camera: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
@@ -444,7 +444,8 @@ fn wield(
         casting.0 = Transform::from_translation(aside).with_rotation(Quat::from_scaled_axis(turned));
         // Ice hangs down from this point as far as the palm: while it is small the point is lower, so that its foot stays in the hand.
         let sinks = if spell.what() == Some(What::IceSpike) { ICE_FOOT * (1.0 - book.full().max(0.15)) } else { 0.0 };
-        let from = camera.transform_point(PALM + aside - Vec3::Y * sinks);
+        // Before a wall it comes back with the hand it lies in.
+        let from = camera.transform_point(PALM + apart.palm() + aside - Vec3::Y * sinks);
         for (mut palm, _, mut lit) in &mut palm {
             palm.translation = from;
             // Faint while it waits, and it swells with what it is to become.
