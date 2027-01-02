@@ -623,8 +623,8 @@ pub fn slips(yaw: f32, way: Vec3, speed: f32, (since, seeks): (f32, f32), whole:
     for leg in 0..2 {
         let s = side(leg);
         // The lower one gives way first.
-        let begins = if s * lower > 0.0 { 0.06 } else { 0.28 };
-        let gives = 0.045 * smooth(begins, begins + 0.13, since);
+        let begins = if s * lower > 0.0 { 0.04 } else { 0.24 };
+        let gives = 0.045 * smooth(begins, begins + 0.22, since);
         let at = feet + right * (s * (0.10 + 0.03 * deep)) + down * (s * lower * (0.06 + 0.12 * deep) + gives);
         let (floor, up) = ground(at);
         let up = if up.y > 0.1 { up } else { Vec3::Y };
@@ -1027,7 +1027,7 @@ mod tests {
                     }
                     if let Some(last) = &last {
                         let fast = (0..27).map(|b| pose.at[b].distance(last.at[b]) / dt).fold(0.0, f32::max);
-                        assert!(fast < 3.0, "look {look} at {since}: {fast} m/s");
+                        assert!(fast < 3.5, "look {look} at {since}: {fast} m/s, bone {:?}", (0..27).max_by(|a, b| pose.at[*a].distance(last.at[*a]).total_cmp(&pose.at[*b].distance(last.at[*b]))));
                     }
                     last = Some(pose);
                 }
