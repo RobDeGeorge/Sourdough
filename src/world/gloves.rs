@@ -75,6 +75,9 @@ struct Cuff {
 #[derive(Resource, Default)]
 pub(super) struct Wrists(pub [Option<Vec3>; 2], pub [bool; 2], pub Option<Transform>);
 
+/// So far the arm goes into its glove: ending at the edge of it, the wrist was bare between the two.
+const COVERS: f32 = 0.035;
+
 /// The end of a glove that its sleeve comes out of.
 fn cuff(glove: &Mesh, sleeve: &Mesh) -> Option<Vec3> {
     let points = |m: &Mesh| m.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3().map(|all| all.iter().map(|p| Vec3::from(*p)).collect::<Vec<_>>());
@@ -82,7 +85,7 @@ fn cuff(glove: &Mesh, sleeve: &Mesh) -> Option<Vec3> {
     let mid = |all: &[Vec3]| all.iter().sum::<Vec3>() / all.len().max(1) as f32;
     let way = (mid(&sleeve) - mid(&glove)).normalize_or_zero();
     let most = glove.iter().map(|p| p.dot(way)).fold(f32::MIN, f32::max);
-    Some(mid(&glove.into_iter().filter(|p| p.dot(way) > most - 0.015).collect::<Vec<_>>()))
+    Some(mid(&glove.into_iter().filter(|p| p.dot(way) > most - 0.015).collect::<Vec<_>>()) - way * COVERS)
 }
 
 /// Which way round the grip something lies, seen along it.
