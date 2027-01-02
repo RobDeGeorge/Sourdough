@@ -16,8 +16,12 @@ const JOINT: Vec3 = Vec3::new(0.10, -0.72, 0.03);
 /// Further than this from where it belongs nothing stays behind, in metres and radians. It goes softly towards it: a hard end let
 /// every jolt through.
 const FAR: [f32; 2] = [0.04, 0.07];
-/// Seconds after which what was pushed aside comes back.
+/// Seconds after which what was pushed aside comes back; and it begins to only when nothing has pushed for longer than two strides, or
+/// the leg strikes it anew at every step.
 const BACK_AGAIN: f32 = 3.0;
+const STAYS: f32 = 0.9;
+/// It gives way softly, but is never further in than this, in metres.
+const GIVES: f32 = 0.005;
 /// A pouch: how quickly it swings, radians a second, how soon that dies down, and how far it goes, radians.
 const SWINGS: (f32, f32, f32) = (9.0, 0.6, 0.20);
 
@@ -57,6 +61,11 @@ fn settle(off: Vec3, pace: Vec3, quick: f32, dt: f32) -> (Vec3, Vec3) {
     ((off + j * dt) * k, (pace - j * quick * dt) * k)
 }
 
+/// From `was` towards where it is clear.
+fn gives(was: Vec3, clear: Vec3, dt: f32) -> Vec3 {
+    clear + ((was - clear) * (-40.0 * dt).exp()).clamp_length_max(GIVES)
+}
+
 fn soft(by: Vec3, far: f32) -> Vec3 {
     by / (1.0 + by.length_squared() / (far * far)).sqrt()
 }
@@ -77,8 +86,8 @@ impl After {
     }
 }
 
-/// One thing that hangs there: how far it has been pushed aside, as its bone sees it.
-type Pushed = (&'static str, Vec3);
+/// One thing that hangs there: how far it has been pushed aside, as its bone sees it, and for how long nothing has pushed it.
+type Pushed = (&'static str, Vec3, f32);
 
 #[derive(Default, Debug)]
 pub struct Calm {
@@ -166,18 +175,21 @@ impl Calm {
     /// aside as far as it has to, and comes back slowly.
     pub fn push(&mut self, name: &'static str, it: &Held, home: super::swing::Pose, turn: Quat, near: Near, dt: f32) {
         let was = turn * self.aside(name);
-        let less = was * (-dt / BACK_AGAIN).exp();
+        let free = self.pushed.iter().find(|p| p.0 == name).map_or(0.0, |p| p.2);
+        let less = if free > STAYS { was * (-dt / BACK_AGAIN).exp() } else { was };
         let to = |by| it.pushed_on(by, home, near);
-        let now = if to(less) == less {
-            less
+        let more = to(was);
+        let (now, free) = if more != was {
+            (gives(was, more, dt), 0.0)
+        } else if less == was || to(less) == less {
+            (less, free + dt)
         } else {
-            let more = to(was);
-            if more == was { was } else { was.lerp(more, 1.0 - (-40.0 * dt).exp()) }
+            (was, free)
         };
         let now = turn.inverse() * now;
         match self.pushed.iter_mut().find(|p| p.0 == name) {
-            Some(p) => p.1 = now,
-            None => self.pushed.push((name, now)),
+            Some(p) => (p.1, p.2) = (now, free),
+            None => self.pushed.push((name, now, free)),
         }
     }
 }
@@ -213,6 +225,20 @@ mod tests {
             assert!(end.distance(Quat::from_rotation_y(0.6) * Vec3::X) < 0.01, "{rate}: a bend is not followed");
         }
         assert!(ends.iter().all(|e| e.distance(ends[0]) < 0.01), "{ends:?}");
+    }
+
+    #[test]
+    fn it_gives_way_softly_but_never_lies_deep() {
+        for rate in [60.0, 144.0, 240.0] {
+            let (mut at, mut body) = (0.0f32, 0.0f32);
+            for _ in 0..(rate * 0.05) as usize {
+                body += 1.5 / rate;
+                at = gives(Vec3::X * at, Vec3::X * body, 1.0 / rate).x;
+                assert!((0.0..=GIVES + 1e-5).contains(&(body - at)), "{rate}: {} in", body - at);
+            }
+            let end = (0..rate as usize).fold(at, |at, _| gives(Vec3::X * at, Vec3::X * body, 1.0 / rate).x);
+            assert!((end - body).abs() < 1e-4);
+        }
     }
 
     /// A thigh swings 45 degrees each way at a run, and comes up for good in a slide.
