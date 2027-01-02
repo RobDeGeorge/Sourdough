@@ -95,6 +95,18 @@ impl Plan {
         eye - up + self.turn * Vec3::Z * self.back + self.shift
     }
 
+    /// Astride something wide, `much` from 0 to 1 already: the knees go out round it, and the soles lie flat on a board on either side.
+    pub fn astride(mut self, much: f32) -> Self {
+        // Well before one sits: with the knees still together the shins would go through what one sits on.
+        let much = (much * 3.0).min(1.0);
+        for leg in 0..2 {
+            let s = side(leg);
+            self.knees[leg] = self.knees[leg].lerp(self.turn * Vec3::new(s * 9.0, 0.0, -1.0), much);
+            self.soles[leg] = self.soles[leg].slerp(self.turn * Quat::from_rotation_y(-s * 0.12), much);
+        }
+        self
+    }
+
     /// At a bar that lies crosswise and is turned by `steer`, `much` from 0 to 1 already: the shoulders go round with it, for the arms are
     /// no longer than they are. `whole`, seen from outside, one leans over it from the seat and the head goes along; in one's own eyes the
     /// view stays, and the shoulders come as far ahead as they can beneath it.
