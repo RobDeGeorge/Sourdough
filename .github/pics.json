@@ -1,0 +1,327 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "up-side",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    8.246876092034118,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.0,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    2.1,
+    95,
+    0
+   ]
+  },
+  {
+   "name": "down-side",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    5.285959632829826,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.0,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    2.1,
+    95,
+    0
+   ]
+  },
+  {
+   "name": "level-side",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.9,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.0,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    2.1,
+    95,
+    0
+   ]
+  },
+  {
+   "name": "up-walk",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    14.352179151201952,
+    90
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.0,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    2.1,
+    95,
+    0
+   ],
+   "goes": [
+    [
+     2.7,
+     [
+      0,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "down-walk",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    -1.8105461273614392,
+    90
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.0,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    2.1,
+    95,
+    0
+   ],
+   "goes": [
+    [
+     2.7,
+     [
+      0,
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "sh-front",
+   "pos": [
+    63.7,
+    6.9,
+    100.7
+   ],
+   "target": [
+    65.4,
+    6.5,
+    101.6
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.6,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    1.9,
+    -30,
+    8
+   ]
+  },
+  {
+   "name": "sh-run",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "on_foot": true,
+   "after": 4.1,
+   "film": 5.6,
+   "a_second": 12,
+   "takes": [
+    [
+     0.0,
+     "Axe"
+    ],
+    [
+     4.05,
+     "Laser_Rifle"
+    ],
+    [
+     5.0,
+     "Portal_Gun"
+    ]
+   ],
+   "outside": [
+    2.4,
+    -60,
+    5
+   ],
+   "runs": [
+    [
+     [
+      50,
+      76
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      100
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      76
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      100
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      76
+     ],
+     ""
+    ],
+    [
+     [
+      50,
+      100
+     ],
+     ""
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}
