@@ -42,9 +42,12 @@ const REACH: f32 = 3.0;
 const LEANS: f32 = 0.30;
 /// Two, for whoever jumps, lands and jumps again at once, or has one at a wall besides.
 const AT_ONCE: usize = 2;
-/// The band: how far up from the wrist, how wide round the arm and how broad, in metres.
-const UP_THE_ARM: f32 = 0.03;
-const ROUND: f32 = 0.047;
+/// The band: how far up from the wrist, how wide round the arm and how broad, in metres. Just below the cuff: over the sleeve it was
+/// swallowed by the folds.
+const UP_THE_ARM: f32 = -0.010;
+const ROUND: f32 = 0.034;
+/// An arm is flatter there than it is broad: from the back of the hand to the palm, and across.
+const FLAT: Vec3 = Vec3::new(0.80, 1.04, 1.0);
 const BROAD: f32 = 0.016;
 
 /// A pane here, with its face that way, for this foot.
@@ -257,7 +260,7 @@ fn wear(
     let up = (elbow - wrist).normalize_or(Vec3::Y);
     // Its z runs up the arm, and its light is on the back of the hand: out to the left where the arm hangs.
     let out = (turn * Vec3::NEG_X).reject_from_normalized(up).normalize_or(up.any_orthonormal_vector());
-    *at = Transform::from_translation(wrist + up * UP_THE_ARM).with_rotation(Quat::from_mat3(&Mat3::from_cols(-out, up.cross(-out), up)));
+    *at = Transform::from_translation(wrist + up * UP_THE_ARM).with_rotation(Quat::from_mat3(&Mat3::from_cols(-out, up.cross(-out), up))).with_scale(FLAT);
     let is = moves.second().is_none();
     if *burns != Some(is) && let Some(mut look) = looks.get_mut(&ready.0) {
         *burns = Some(is);
