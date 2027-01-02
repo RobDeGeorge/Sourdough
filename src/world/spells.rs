@@ -354,9 +354,10 @@ fn set_up(
         let seal = commands.spawn((Seal(i), Name::new("Spell_Wheel_Seal"), Transform::default(), Visibility::Hidden, ChildOf(ring))).id();
         commands.spawn((Mesh3d(kit.sheet.clone()), MeshMaterial3d(behind.clone()), Transform::from_xyz(0.0, 0.0, -0.03).with_scale(Vec3::splat(1.12)), NotShadowCaster, ChildOf(seal)));
         let full = colour * 1_500.0;
-        let own = looks.add(StandardMaterial { emissive: LinearRgba::BLACK, ..sign_of.clone() });
+        let ink = images.add(spell_wheel::sealed(inked(spell.sign)));
+        let own = looks.add(StandardMaterial { emissive: LinearRgba::BLACK, emissive_texture: Some(ink.clone()), base_color_texture: Some(ink), ..sign_of.clone() });
         commands.spawn((Shines(i, own.clone(), full, 0.0), Mesh3d(kit.sheet.clone()), MeshMaterial3d(own), Transform::default(), NotShadowCaster, ChildOf(seal)));
-        let before = commands.spawn((Transform::from_xyz(0.0, -0.05, 0.16).with_scale(Vec3::splat(2.3)), Visibility::Inherited, ChildOf(seal))).id();
+        let before = commands.spawn((Transform::from_xyz(0.0, -0.04, 0.24).with_scale(Vec3::splat(3.5)), Visibility::Inherited, ChildOf(seal))).id();
         living(&mut commands, before, Lives, spell, &paints, (&*kit, &*air, &*rocks));
     }
     let spark = looks.add(glow_paint(&mut images, LinearRgba::rgb(1.0, 0.70, 0.28), 5_000.0));

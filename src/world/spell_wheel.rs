@@ -23,9 +23,9 @@ pub(super) const MOTES: u32 = 16;
 
 /// As the eye sees it, from the middle of the book: where the middle of the ring is, how wide that is, how much higher its back is than its
 /// front, and how wide a seal in front.
-const MIDDLE: Vec3 = Vec3::new(0.135, 0.215, -0.13);
-const WIDE: f32 = 0.175;
-const RISES: f32 = 0.050;
+const MIDDLE: Vec3 = Vec3::new(0.135, 0.275, -0.13);
+const WIDE: f32 = 0.200;
+const RISES: f32 = 0.085;
 const SEAL: f32 = 0.145;
 
 fn eased(x: f32) -> f32 {
@@ -175,10 +175,11 @@ impl Wheel {
     pub fn place(&self, i: usize, of: usize, page: Transform, palm: Vec3, size: f32) -> (Transform, f32) {
         let a = self.along(i, of);
         let front = (1.0 + a.cos()) / 2.0;
-        let large = 0.3 + 0.7 * front.powi(3);
+        // The carousel this is after goes down to 0.3; these are so much nearer to the eye that the ring would not be seen as one.
+        let large = 0.48 + 0.52 * front * front;
         let floats = 0.004 * (self.age * 1.7 + i as f32 * 1.9).sin();
         let ring = Transform::from_translation(MIDDLE + Vec3::new(a.sin() * WIDE, RISES * (1.0 - 2.0 * front) + floats, a.cos() * WIDE) * size)
-            .with_rotation(Quat::from_rotation_y(0.75 * a.sin()))
+            .with_rotation(Quat::from_rotation_y(0.45 * a.sin()))
             .with_scale(Vec3::splat(SEAL * large * size));
         let k = self.open();
         // Out of the page they go up first and then apart.
@@ -189,7 +190,7 @@ impl Wheel {
             rotation: from.rotation.slerp(ring.rotation, k),
             scale: Vec3::splat(from.scale.x + (ring.scale.x - from.scale.x) * k),
         };
-        (at, (0.16 + 0.84 * front.powi(4)) * k.sqrt())
+        (at, (0.35 + 0.65 * front.powi(3)) * k.sqrt())
     }
 }
 
@@ -220,6 +221,22 @@ fn mote(k: u32, age: f32, page: Vec3) -> Option<(Vec3, f32)> {
 
 pub(super) fn is_spark(k: u32) -> bool {
     k % 2 == 0
+}
+
+/// The sign as a seal has it: its rim as it is, small marks inside that, and the sign itself stepping back behind what lives before it.
+pub(super) fn sealed(mut sign: Image) -> Image {
+    let wide = sign.width() as usize;
+    for (i, dot) in sign.data.iter_mut().flat_map(|d| d.chunks_exact_mut(4)).enumerate() {
+        let p = Vec2::new((i % wide) as f32 + 0.5, (i / wide) as f32 + 0.5) / wide as f32 * 2.0 - 1.0;
+        let (out, round) = (p.length(), p.y.atan2(p.x) / std::f32::consts::TAU * 24.0);
+        let steps_back = 0.30 + 0.70 * ((out - 0.74) / 0.06).clamp(0.0, 1.0);
+        let mark = if (0.70..0.77).contains(&out) && (round - round.round()).abs() < 0.10 { 150.0 } else { 0.0 };
+        for c in &mut dot[..3] {
+            *c = (*c as f32 * steps_back).max(mark) as u8;
+        }
+        dot[3] = dot[3].max(mark as u8);
+    }
+    sign
 }
 
 /// What the ring hangs on: it stands where the book is, and looks where the eye does.
