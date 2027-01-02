@@ -1,0 +1,60 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "pos": [
+    -0.2,
+    10.84,
+    107.1
+   ],
+   "target": [
+    4.6,
+    10.4,
+    98.4
+   ],
+   "a_second": 30,
+   "after": 3.4,
+   "on_foot": true,
+   "takes": [
+    [
+     0,
+     "Spell_Book"
+    ]
+   ],
+   "hour": 16,
+   "film": 5.4,
+   "name": "closes",
+   "seconds": [
+    3.5
+   ]
+  },
+  {
+   "pos": [
+    -0.2,
+    10.84,
+    107.1
+   ],
+   "target": [
+    4.6,
+    10.4,
+    98.4
+   ],
+   "a_second": 30,
+   "after": 3.4,
+   "on_foot": true,
+   "takes": [
+    [
+     0,
+     "Spell_Book"
+    ]
+   ],
+   "hour": 23,
+   "film": 5.4,
+   "name": "closes-night",
+   "seconds": [
+    3.5
+   ]
+  }
+ ],
+ "as": "spots"
+}
