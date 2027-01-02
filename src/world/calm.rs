@@ -10,6 +10,9 @@ use super::holds::{Held, Near, Trunk};
 const BACK: Vec3 = Vec3::new(0.0, -0.45, 0.08);
 /// Seconds after which a bend of the back counts as how one holds oneself, and no longer as part of a stride.
 const HELD: f32 = 0.6;
+/// The same for the thigh, which goes three times as far at every step; and its joint at the hip, from the eye.
+const LEG_HELD: f32 = 0.8;
+const JOINT: Vec3 = Vec3::new(0.10, -0.72, 0.03);
 /// Further than this from where it belongs nothing stays behind, in metres and radians. It goes softly towards it: a hard end let
 /// every jolt through.
 const FAR: [f32; 2] = [0.04, 0.07];
@@ -83,6 +86,8 @@ pub struct Calm {
     hips: Option<After>,
     /// How the chest stands on the hips, apart from the strides.
     bent: (Vec3, Quat),
+    /// And the thigh.
+    leg: Quat,
     pushed: Vec<Pushed>,
     /// Where the lower end of a pouch is from straight down, and how quickly that changes.
     swing: (Vec3, Vec3),
@@ -103,13 +108,15 @@ impl Calm {
         }
         if dt <= 1e-5 && self.back.is_some() {
             let (back, hips) = (self.back.unwrap(), self.hips.unwrap());
-            return Self::made(trunk, (back.at, back.turn), (hips.at, hips.turn));
+            return Self::made(trunk, (back.at, back.turn), (hips.at, hips.turn), self.leg);
         }
         let dt = dt.max(1e-4);
         let bend = (hips.1.inverse() * (chest.0 - hips.0), (hips.1.inverse() * chest.1).normalize());
+        let leg = (hips.1.inverse() * trunk.thigh.1).normalize();
         if self.back.is_none() {
-            self.bent = bend;
+            (self.bent, self.leg) = (bend, leg);
         }
+        self.leg = self.leg.slerp(leg, 1.0 - (-dt / LEG_HELD).exp());
         let much = 1.0 - (-dt / HELD).exp();
         self.bent = (self.bent.0.lerp(bend.0, much), self.bent.1.slerp(bend.1, much));
         // Half by the chest, half by the hips with the chest as it stands on them on the whole: what the two turn against each other at
@@ -121,12 +128,18 @@ impl Calm {
         let hips = after.step(hips, how, dt);
         let push = (after.pace - old).with_y(0.0) * how.swing / 0.12;
         self.swings(push, dt);
-        Self::made(trunk, back, hips)
+        Self::made(trunk, back, hips, self.leg)
     }
 
-    fn made(trunk: &Trunk, back: (Vec3, Quat), hips: (Vec3, Quat)) -> Trunk {
+    /// What is strapped to the thigh hangs from the belt: it goes with the hips, and with the thigh only as that is held on the whole.
+    fn made(trunk: &Trunk, back: (Vec3, Quat), hips: (Vec3, Quat), leg: Quat) -> Trunk {
         let put = |(at, turn): (Vec3, Quat)| (at - turn * BACK, turn);
-        Trunk { chest: put(back), hips: put(hips), ..*trunk }
+        // Where the joint is as it is drawn, against the hips as they are drawn: so it is right in every posture.
+        let joint = |(at, turn): (Vec3, Quat)| at + turn * JOINT;
+        let off = trunk.hips.1.inverse() * (joint(trunk.thigh) - joint(trunk.hips));
+        let (hips, turn) = (put(hips), (hips.1 * leg).normalize());
+        let thigh = (joint(hips) + hips.1 * off - turn * JOINT, turn);
+        Trunk { chest: put(back), hips, thigh }
     }
 
     fn swings(&mut self, push: Vec3, dt: f32) {
@@ -200,6 +213,28 @@ mod tests {
             assert!(end.distance(Quat::from_rotation_y(0.6) * Vec3::X) < 0.01, "{rate}: a bend is not followed");
         }
         assert!(ends.iter().all(|e| e.distance(ends[0]) < 0.01), "{ends:?}");
+    }
+
+    /// A thigh swings 45 degrees each way at a run, and comes up for good in a slide.
+    #[test]
+    fn what_is_on_the_thigh_hangs_from_the_belt() {
+        for rate in [60.0, 240.0] {
+            let (mut calm, mut most) = (Calm::default(), 0.0f32);
+            let mut goes = |calm: &mut Calm, leg: f32| {
+                let by = Quat::from_rotation_x(leg);
+                let all = Trunk { thigh: (JOINT - by * JOINT, by), ..trunk(0.0, 0.0, 0.0) };
+                let got = calm.step(&all, Follows::default(), 1.0 / rate).thigh;
+                assert!((got.0 + got.1 * JOINT).distance(JOINT) < 0.001, "it leaves the hip");
+                got.1.angle_between(Quat::IDENTITY)
+            };
+            for i in 0..(rate * 4.0) as usize {
+                let turned = goes(&mut calm, (i as f32 / rate * std::f32::consts::TAU * 1.4).sin() * 0.78);
+                most = most.max(if i as f32 > rate * 2.0 { turned } else { 0.0 });
+            }
+            assert!(most < 0.15, "{rate}: swings {most}");
+            let held = (0..(rate * 4.0) as usize).map(|_| goes(&mut calm, 1.2)).last().unwrap();
+            assert!((held - 1.2).abs() < 0.02, "{rate}: does not follow, {held}");
+        }
     }
 
     #[test]

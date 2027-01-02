@@ -704,15 +704,18 @@ fn what_one_wears_does_not_rattle_at_a_run() {
             let mut ends: [[Vec<Vec3>; 2]; 6] = Default::default();
             let mut deep = [[(0.0f32, 0usize); 2]; 6];
             let mut back = vec![];
-            for i in 0..(rate * 4.0) as usize {
+            // And how deep in a slide after it.
+            let mut slid = [[0.0f32; 2]; 6];
+            for i in 0..(rate * 5.0) as usize {
+                let sliding = i as f32 * dt > 4.0;
                 let vel = Vec3::NEG_Z * 8.4 * (i as f32 * dt * 4.0 - 2.0).clamp(0.0, 1.0);
                 feet += vel * dt;
-                let eye = feet + Vec3::Y * 1.62;
-                let m = Moment { eye, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground: true, low: false, sliding: false, dt };
+                let eye = feet + Vec3::Y * if sliding { 0.72 } else { 1.62 };
+                let m = Moment { eye, feet, yaw: 0.0, pitch: 0.0, holds: [None; 2], vel, ground: true, low: sliding, sliding, dt };
                 let pose = lives.step(&m, &rest, None, &|_| (0.0, Vec3::Y));
                 let pose = Pose { at: pose.at.map(|at| at - eye), ..pose };
                 let raw = Trunk::of(&pose, &rest, eyes);
-                if i as f32 * dt > 2.0 {
+                if i as f32 * dt > 2.0 && !sliding {
                     back.push(pose.at[crate::world::gait::CHEST]);
                 }
                 let soft = calm.step(&raw, Follows::default(), dt);
@@ -730,11 +733,13 @@ fn what_one_wears_does_not_rattle_at_a_run() {
                         let plain: Vec<_> = it.balls(crate::world::swing::Pose { at: Vec3::ZERO, turn: Quat::IDENTITY }).map(|b| b.0).collect();
                         let centre = plain.iter().sum::<Vec3>() / plain.len() as f32;
                         let far = (0..plain.len()).max_by(|a, b| plain[*a].distance(centre).total_cmp(&plain[*b].distance(centre))).unwrap();
-                        if i as f32 * dt > 2.0 {
+                        if i as f32 * dt > 2.0 && !sliding {
                             ends[t][k].push(balls[far].0);
                         }
                         let in_it = balls.iter().map(|(at, round)| bulk.truly_inside(&pose, *at, *round)).fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a });
-                        if in_it.0 > deep[t][k].0 {
+                        if sliding {
+                            slid[t][k] = slid[t][k].max(in_it.0);
+                        } else if in_it.0 > deep[t][k].0 {
                             deep[t][k] = in_it;
                         }
                     }
@@ -751,9 +756,9 @@ fn what_one_wears_does_not_rattle_at_a_run() {
                 let [(went, hard), (goes, soft)] = [look(&ends[t][0]), look(&ends[t][1])];
                 // GitHub shows little: cm aside and ahead, m/s2, mm inside the body; was, is, and the chest's own m/s2.
                 let chest = look(&back).1;
-                let row = format!("{} {} {rate} {} {:.0}/{:.0} {hard:.0} {:.0}>{:.0}/{:.0} {soft:.0} {:.0}b{} ({chest:.0})", &who.name[..3], if who.name.ends_with("woman") { "W" } else { "M" }, &name[..3], went.x, went.z, deep[t][0].0 * 1e3, goes.x, goes.z, deep[t][1].0 * 1e3, deep[t][1].1);
+                let row = format!("{} {} {rate} {} {:.0}/{:.0} {hard:.0} {:.0}>{:.0}/{:.0} {soft:.0} {:.0}b{} ({chest:.0}) s{:.0}>{:.0}", &who.name[..3], if who.name.ends_with("woman") { "W" } else { "M" }, &name[..3], went.x, went.z, deep[t][0].0 * 1e3, goes.x, goes.z, deep[t][1].0 * 1e3, deep[t][1].1, slid[t][0] * 1e3, slid[t][1] * 1e3);
                 sums = [sums[0] + hard, sums[1] + soft];
-                if deep[t][1].0 > 0.010 || soft > chest * 1.3 {
+                if deep[t][1].0 > 0.010 || slid[t][1] > slid[t][0].max(0.010) || soft > chest * 1.3 {
                     bad.push(row.clone());
                 }
                 said.push(row);
