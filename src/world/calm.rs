@@ -38,7 +38,7 @@ pub struct Follows {
 
 impl Default for Follows {
     fn default() -> Self {
-        Self { at: 45.0, turn: 25.0, swing: 1.0 }
+        Self { at: 45.0, turn: 15.0, swing: 1.0 }
     }
 }
 

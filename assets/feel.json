@@ -37,7 +37,7 @@
   "hands.off_walls": { "now": 0.03, "least": 0, "most": 0.15, "step": 0.01, "what": "How far what you hold keeps off a wall or a boat before you, in metres." },
   "hands.quick": {"now": 1, "least": 0.4, "most": 3, "step": 0.05, "what": "How quickly one thing goes from the hand and the next comes up. 2 is twice as fast."},
   "gear.follows": {"now": 45, "least": 10, "most": 200, "step": 5, "what": "How closely what you wear follows your back. Less is softer, more is stiffer."},
-  "gear.turns": {"now": 25, "least": 10, "most": 200, "step": 5, "what": "How closely it turns along with your back. Less is softer, more is stiffer."},
+  "gear.turns": {"now": 15, "least": 10, "most": 200, "step": 5, "what": "How closely it turns along with your back. Less is softer, more is stiffer."},
   "gear.swings": {"now": 1, "least": 0, "most": 3, "step": 0.1, "what": "How much a pouch on the belt swings at each step. 0 is not at all."},
   "trees.fine": {"now": 5, "least": 0, "most": 60, "step": 0.5, "what": "Metres within which trees have their finest shape."},
   "trees.fine_large": {"now": 1.5, "least": 0, "most": 10, "step": 0.25, "what": "The same, so many metres more for each metre a tree is large."},
