@@ -198,7 +198,11 @@ impl Held {
     pub fn way(&self, trunk: &Trunk, off: f32) -> Way {
         let home = self.home.pose(off);
         let first = self.way[0].pose();
-        [home, Pose { at: home.at + first.at, ..first }, self.way[1].pose()].map(|p| trunk.put(self.home.on, p))
+        let wide = if trying(4) { WIDE.load(std::sync::atomic::Ordering::Relaxed) as f32 * 1e-4 } else { 0.0 };
+        let mut last = self.way[1].pose();
+        last.at.x += wide;
+        let first = Pose { at: home.at + first.at + Vec3::X * if self.on_the_back() { wide } else { 0.0 }, ..first };
+        [home, first, last].map(|p| trunk.put(self.home.on, p))
     }
 
     pub fn on_the_back(&self) -> bool {
@@ -207,7 +211,17 @@ impl Held {
 
     /// How far what hangs there is pushed aside by the body as it is just now: a pouch at the hip by the thigh that comes up.
     pub fn pushed(&self, home: Pose, near: Near) -> Vec3 {
-        clear(Vec3::ZERO, near, &|by| self.balls(Pose { at: home.at + by, ..home }).collect())
+        let of = |by| clear(by, near, &|by| self.balls(Pose { at: home.at + by, ..home }).collect());
+        let mut best = of(Vec3::ZERO);
+        if trying(16) && self.pouch {
+            for from in [Vec3::Y * 0.05, Vec3::Z * 0.05, Vec3::new(0.0, 0.05, 0.05), Vec3::new(0.03, 0.05, 0.0)] {
+                let other = of(from);
+                if other.length() < best.length() - 0.005 {
+                    best = other;
+                }
+            }
+        }
+        best
     }
 
     /// How far it has to go aside so far along its way, with the fore-arm behind it, to pass the body as it is just now: in a slide the
@@ -227,7 +241,8 @@ impl Held {
         let by = self.pushed(way[0], near).lerp(passes(k, ahead), smooth(0.0, 0.10, k).max(gripped));
         // Half way between two places that are clear there may be something.
         let at = along(way, held, k);
-        clear(by, near, &|by| self.balls(Pose { at: at.at + by, ..at }).collect()) * smooth(1.0, 0.92, k)
+        let with_arm = trying(2) && gripped > 0.5 && k > 0.08;
+        clear(by, near, &|by| self.balls(Pose { at: at.at + by, ..at }).chain(arm(at.at + by, near.shoulder).into_iter().take(if with_arm { 3 } else { 0 })).collect()) * smooth(1.0, 0.92, k)
     }
 
     /// The balls that fill it, with its grip there.
@@ -275,8 +290,30 @@ pub fn guess(was: [&Body; 3], dt: [f32; 2]) -> Body {
 /// How far all these balls have to go for none to be in the body, if they have gone so far already. All that are inside push together, or
 /// it would go to and fro between chest and thigh for ever; and the longer it takes, the more it goes out to the right, or up where a heel is
 /// flung up behind.
-fn clear(mut by: Vec3, near: Near, balls: &dyn Fn(Vec3) -> Vec<(Vec3, f32)>) -> Vec3 {
-    for i in 0..24 {
+fn clear(by: Vec3, near: Near, balls: &dyn Fn(Vec3) -> Vec<(Vec3, f32)>) -> Vec3 {
+    let (mut best, mut deep) = one_clear(by, near, balls);
+    if trying(1) && deep > 0.006 {
+        for more in [-by, Vec3::Y * 0.08, Vec3::X * 0.08, Vec3::Z * 0.08, Vec3::NEG_Z * 0.08] {
+            let (other, its) = one_clear(by + more, near, balls);
+            if its < deep - 0.002 {
+                (best, deep) = (other, its);
+            }
+        }
+    }
+    best
+}
+
+pub static TRY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub static WIDE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+fn trying(bit: u32) -> bool {
+    TRY.load(std::sync::atomic::Ordering::Relaxed) & bit != 0
+}
+
+fn one_clear(mut by: Vec3, near: Near, balls: &dyn Fn(Vec3) -> Vec<(Vec3, f32)>) -> (Vec3, f32) {
+    let mut best = (by, f32::MAX);
+    let many = if trying(8) { 60 } else { 24 };
+    for i in 0..=many {
         let (mut most, mut sum, mut free) = ((0.0, Vec3::X), Vec3::ZERO, Vec3::X);
         for (at, (deep, out)) in balls(by).into_iter().filter_map(|(at, round)| Some((at, (near.inside)(at, round)?))) {
             sum += out * deep;
@@ -285,13 +322,16 @@ fn clear(mut by: Vec3, near: Near, balls: &dyn Fn(Vec3) -> Vec<(Vec3, f32)>) -> 
                 free = if at.z > 0.12 && at.y < -0.70 { Vec3::Y } else { Vec3::X };
             }
         }
-        if most.0 < 0.002 {
+        if most.0 < best.1 || !trying(1) {
+            best = (by.clamp_length_max(0.40), most.0);
+        }
+        if most.0 < 0.002 || i == many {
             break;
         }
-        let out = (sum.normalize_or_zero() + free * 0.06 * i as f32).normalize_or(free);
-        by += out * ((most.0 + 0.002) / out.dot(most.1).clamp(0.35, 1.0)).min(0.05);
+        let out = (sum.normalize_or_zero() + free * 0.06 * i.min(30) as f32).normalize_or(free);
+        by += out * ((most.0 + 0.002) / out.dot(most.1).clamp(0.35, 1.0)).min(if trying(8) { 0.02 } else { 0.05 });
     }
-    by.clamp_length_max(0.40)
+    best
 }
 
 /// Hand and fore-arm of a right arm whose hand is there.
