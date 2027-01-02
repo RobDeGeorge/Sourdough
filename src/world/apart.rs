@@ -164,6 +164,12 @@ impl Apart {
         PALM_IN * self.near_before
     }
 
+    /// The same for whoever has been in a squat for a while.
+    #[cfg(test)]
+    pub fn squatting() -> Self {
+        Self { squat: 1.0, ..default() }
+    }
+
     /// How far what is held there, as the eye sees it, is moved: as the eye sees it too.
     pub fn lifts(&self, name: &str, held: Vec3, look: Quat) -> Vec3 {
         let (yaw, pitch, _) = look.to_euler(EulerRot::YXZ);
@@ -217,7 +223,7 @@ pub(super) fn keep(
         let leaves = Apart::leaves(thing.draw.home());
         let strikes = smooth(0.12, 0.30, thing.pose.at.distance(manner(thing.name).rest.at));
         let free = if clear { strikes.max(leaves) } else { 1.0 };
-        let by = apart.moves(thing.name, at.translation - camera.translation, (yaw, pitch), free) + on.sunk * (1.0 - leaves);
+        let by = apart.moves(thing.name, at.translation - camera.translation, (yaw, pitch), free) + on.off_chest(thing.name, camera.rotation) * (1.0 - free) + on.sunk * (1.0 - leaves);
         if by.length_squared() > 1e-8 {
             at.translation += by;
         }
