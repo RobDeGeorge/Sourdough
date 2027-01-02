@@ -250,7 +250,8 @@ fn steer(
     let walking = !flight.feet.is_empty();
     **mode = if walking && flight.waited > WAIT * 0.5 { MoveMode::Walk } else { MoveMode::Fly };
     let dt = time.delta_secs();
-    let filter = SpatialQueryFilter::from_excluded_entities([*me]);
+    // Over the ground, and not over the boughs that are solid just now.
+    let filter = SpatialQueryFilter::from_excluded_entities([*me]).with_mask(!crate::player::motion::BOUGH);
     if let Some(hit) = space.cast_ray(motion.pos.with_y(CEILING), Dir3::NEG_Y, CEILING, true, &filter) {
         flight.ground = CEILING - hit.distance;
     } else {
