@@ -84,7 +84,8 @@ fn gets_on(feet: Vec3, k: f32) -> (Vec3, [Vec3; 2], f32) {
     let step = |from: Vec3, to: Vec3, t: f32, high: f32| from.lerp(to, t) + Vec3::Y * (high * 4.0 * t * (1.0 - t));
     let ground = |leg: f32| feet + Vec3::new(leg * 0.10, 0.09, 0.0);
     let [on_float, near, far] = [FLOAT, BOARDS, BOARDS * Vec3::new(-1.0, 1.0, 1.0)].map(|p| p * Vec3::new(s, 1.0, 1.0));
-    let inner = step(ground(s), near, between_times(0.11, 0.66, k), 0.29);
+    // It stands on its board a good while before the other leaves the float: never are both in the air.
+    let inner = step(ground(s), near, between_times(0.11, 0.52, k), 0.29);
     let t = between_times(0.58, 0.93, k);
     let outer = if t == 0.0 {
         step(ground(-s), on_float, between_times(0.0, 0.14, k), 0.12)
@@ -775,6 +776,10 @@ mod tests {
                     assert!(now.1[leg].distance(last.1[leg]) < 0.12, "foot {leg} jumps at {i}");
                 }
                 assert!(now.0.distance(last.0) * 60.0 < 2.2, "too fast at {i}");
+                // One foot always stands: on the ground, the float or a board.
+                let holds = [FLOAT, FLOAT * Vec3::new(-1.0, 1.0, 1.0), BOARDS, BOARDS * Vec3::new(-1.0, 1.0, 1.0)];
+                let stands = |foot: Vec3| holds.iter().any(|h| h.distance(foot) < 0.02) || foot.y < feet.y + 0.11;
+                assert!(now.1.iter().any(|foot| stands(*foot)), "both feet in the air at {i} from {feet}");
                 last = now;
             }
             assert!(last.0.distance(EYE) < 1e-4 && last.2 == 1.0);
