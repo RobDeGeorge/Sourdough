@@ -12,10 +12,12 @@ pub mod moves;
 pub mod outside;
 pub mod neck;
 mod runs;
+pub mod slips;
 pub mod swim;
 mod through;
 pub mod under;
 
+use avian3d::math::{ToF32Precision, ToRealPrecision};
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
@@ -183,7 +185,7 @@ fn move_player(
     (camp, portals, climb): (Res<Camp>, Res<Portals>, Res<climb::Near>),
     mut intent: ResMut<PlayerIntent>,
     query: MoveAndSlide,
-    firm: Firm,
+    (firm, parents, names): (Firm, Query<&ChildOf>, Query<&Name>),
     switches: Res<Switches>,
     (mut was_low, mut on_foot): (Local<bool>, Local<bool>),
     player: Single<(Entity, &MoveMode, &mut Swim, &mut Moves, &mut Player, &mut Motion, &mut Transform)>,
@@ -235,7 +237,8 @@ fn move_player(
         }
         MoveMode::Walk => {
             player.waited = 0.0;
-            let filter = SpatialQueryFilter::from_excluded_entities([entity]).with_mask(!motion::LOOSE);
+            let boughs = motion::boughs_hold(&query.spatial_query, &motion);
+            let filter = SpatialQueryFilter::from_excluded_entities([entity]).with_mask(if boughs { !motion::LOOSE } else { !(motion::LOOSE | motion::BOUGH) });
             let (tall, low) = (motion::body_collider(), motion::low_collider());
             let with = |low_now: bool| Solids { query: &query, shape: if low_now { &low } else { &tall }, filter: &filter };
             // Down from flying, or up from a seat: with the feet in the ground, one is stood on it before anything else.
@@ -263,6 +266,7 @@ fn move_player(
             let moved = quick && moves.advance(&mut motion, &both, ask, &area.recipes.moves, time.delta());
             // Jumping, and water to the chest, bring you up as well.
             if moved {
+                if moves.over().is_some() { moves.slip.climbs(motion.feet()) } else { moves.slip.stop() }
             } else if motion.low && (crouch || jump || deep > 0.9) {
                 motion.rise(&with(true));
             } else if crouch && motion.ground.is_some() && deep < 0.6 {
@@ -275,7 +279,30 @@ fn move_player(
                 let speed = if motion.low { motion.limbs.crouched } else if sprint { motion.limbs.run } else { motion.limbs.walk };
                 let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep) + flow.with_y(0.0) * swim::pushed(deep);
                 let wish = if quick { moves::carried(&mut motion, &moves, ask, wish, &area.recipes.moves, time.delta()) } else { wish };
-                motion::advance(&mut motion, &solids, wish, jump, time.delta());
+                let slips = if quick && *swim == Swim::No && switches.on("slips_steep") {
+                    // What lies under the middle of the body, and whether somebody built it.
+                    let (at, up) = (motion.feet() + Vec3::Y * 0.3, motion.ground);
+                    let under = || {
+                        let hit = query.spatial_query.cast_ray(at.real(), Dir3::NEG_Y, (0.9f32).real(), true, &filter)?;
+                        let name = parents.get(hit.entity).ok().and_then(|p| names.get(p.parent()).ok()).or(names.get(hit.entity).ok());
+                        Some((hit.normal.f32(), name.is_some_and(|n| slips::nobody_built(n))))
+                    };
+                    let goes_on = |way: Vec3| {
+                        let way = way.with_y(0.0).normalize_or_zero();
+                        let below = |i: usize| {
+                            let from = motion.feet() + way * (i as f32 * slips::APART) + Vec3::Y * 0.5;
+                            query.spatial_query.cast_ray(from.real(), Dir3::NEG_Y, (0.5 + slips::DEEP).real(), true, &filter).map(|hit| hit.distance.f32())
+                        };
+                        let here = below(0).unwrap_or(0.5);
+                        !slips::breaks_off((1..=slips::SPOTS).map(|i| below(i).map(|down| down - here)))
+                    };
+                    let r = &area.recipes.moves;
+                    moves.slip.step(motion.feet(), up, jump || wish.with_y(0.0).length() > 0.05, (r.slips_from, r.slips_hold), under, goes_on, time.delta_secs())
+                } else {
+                    moves.slip = default();
+                    Vec3::ZERO
+                };
+                motion::advance(&mut motion, &solids, wish + slips, jump, time.delta());
                 wants = wish;
                 if *swim == Swim::No && quick && switches.on("frees_wedged") && moves.frees(&mut motion, &solids, time.delta()) {
                     info!("was wedged in the air, now at {:.2}", motion.feet());
