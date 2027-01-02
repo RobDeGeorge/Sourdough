@@ -1,0 +1,865 @@
+{
+"area": "island_cove",
+"legs": [
+{
+"name": "smithy 53.5 109.1 in at a walk",
+"from": [
+52.2,
+5.3,
+109.12
+],
+"to": [
+56.1,
+109.12
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 53.5 109.1 in at a run",
+"from": [
+50.5,
+5.3,
+109.12
+],
+"to": [
+56.5,
+109.12
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 53.5 109.1 out from beneath",
+"from": [
+55.0,
+5.3,
+109.12
+],
+"to": [
+51.0,
+109.12
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 62.3 109.1 in at a walk",
+"from": [
+63.6,
+5.3,
+109.12
+],
+"to": [
+59.7,
+109.12
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 62.3 109.1 in at a run",
+"from": [
+65.3,
+5.3,
+109.12
+],
+"to": [
+59.3,
+109.12
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 62.3 109.1 out from beneath",
+"from": [
+60.8,
+5.3,
+109.12
+],
+"to": [
+64.8,
+109.12
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 53.5 110.1 in at a walk",
+"from": [
+52.2,
+5.3,
+110.15
+],
+"to": [
+56.1,
+110.15
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 53.5 110.1 in at a run",
+"from": [
+50.5,
+5.3,
+110.15
+],
+"to": [
+56.5,
+110.15
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 53.5 110.1 out from beneath",
+"from": [
+55.0,
+5.3,
+110.15
+],
+"to": [
+51.0,
+110.15
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 62.3 110.1 in at a walk",
+"from": [
+63.6,
+5.3,
+110.15
+],
+"to": [
+59.7,
+110.15
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 62.3 110.1 in at a run",
+"from": [
+65.3,
+5.3,
+110.15
+],
+"to": [
+59.3,
+110.15
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 62.3 110.1 out from beneath",
+"from": [
+60.8,
+5.3,
+110.15
+],
+"to": [
+64.8,
+110.15
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 53.5 111.2 in at a walk",
+"from": [
+52.2,
+5.3,
+111.18
+],
+"to": [
+56.1,
+111.18
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 53.5 111.2 in at a run",
+"from": [
+50.5,
+5.3,
+111.18
+],
+"to": [
+56.5,
+111.18
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 53.5 111.2 out from beneath",
+"from": [
+55.0,
+5.3,
+111.18
+],
+"to": [
+51.0,
+111.18
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 62.3 111.2 in at a walk",
+"from": [
+63.6,
+5.3,
+111.18
+],
+"to": [
+59.7,
+111.18
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 62.3 111.2 in at a run",
+"from": [
+65.3,
+5.3,
+111.18
+],
+"to": [
+59.3,
+111.18
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 62.3 111.2 out from beneath",
+"from": [
+60.8,
+5.3,
+111.18
+],
+"to": [
+64.8,
+111.18
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 53.5 112.2 in at a walk",
+"from": [
+52.2,
+5.3,
+112.22
+],
+"to": [
+56.1,
+112.22
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 53.5 112.2 in at a run",
+"from": [
+50.5,
+5.3,
+112.22
+],
+"to": [
+56.5,
+112.22
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 53.5 112.2 out from beneath",
+"from": [
+55.0,
+5.3,
+112.22
+],
+"to": [
+51.0,
+112.22
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 62.3 112.2 in at a walk",
+"from": [
+63.6,
+5.3,
+112.22
+],
+"to": [
+59.7,
+112.22
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 62.3 112.2 in at a run",
+"from": [
+65.3,
+5.3,
+112.22
+],
+"to": [
+59.3,
+112.22
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 62.3 112.2 out from beneath",
+"from": [
+60.8,
+5.3,
+112.22
+],
+"to": [
+64.8,
+112.22
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 53.5 113.2 in at a walk",
+"from": [
+52.2,
+5.3,
+113.25
+],
+"to": [
+56.1,
+113.25
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 53.5 113.2 in at a run",
+"from": [
+50.5,
+5.3,
+113.25
+],
+"to": [
+56.5,
+113.25
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 53.5 113.2 out from beneath",
+"from": [
+55.0,
+5.3,
+113.25
+],
+"to": [
+51.0,
+113.25
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 62.3 113.2 in at a walk",
+"from": [
+63.6,
+5.3,
+113.25
+],
+"to": [
+59.7,
+113.25
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 62.3 113.2 in at a run",
+"from": [
+65.3,
+5.3,
+113.25
+],
+"to": [
+59.3,
+113.25
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 62.3 113.2 out from beneath",
+"from": [
+60.8,
+5.3,
+113.25
+],
+"to": [
+64.8,
+113.25
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 53.5 114.3 in at a walk",
+"from": [
+52.2,
+5.3,
+114.28
+],
+"to": [
+56.1,
+114.28
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 53.5 114.3 in at a run",
+"from": [
+50.5,
+5.3,
+114.28
+],
+"to": [
+56.5,
+114.28
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 53.5 114.3 out from beneath",
+"from": [
+55.0,
+5.3,
+114.28
+],
+"to": [
+51.0,
+114.28
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 62.3 114.3 in at a walk",
+"from": [
+63.6,
+5.3,
+114.28
+],
+"to": [
+59.7,
+114.28
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 62.3 114.3 in at a run",
+"from": [
+65.3,
+5.3,
+114.28
+],
+"to": [
+59.3,
+114.28
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 62.3 114.3 out from beneath",
+"from": [
+60.8,
+5.3,
+114.28
+],
+"to": [
+64.8,
+114.28
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 54.0 108.6 in at a walk",
+"from": [
+54.05,
+5.3,
+107.3
+],
+"to": [
+54.05,
+111.2
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 54.0 108.6 in at a run",
+"from": [
+54.05,
+5.3,
+105.6
+],
+"to": [
+54.05,
+111.6
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 54.0 108.6 out from beneath",
+"from": [
+54.05,
+5.3,
+110.1
+],
+"to": [
+54.05,
+106.1
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 54.0 114.8 in at a walk",
+"from": [
+54.05,
+5.3,
+116.1
+],
+"to": [
+54.05,
+112.2
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 54.0 114.8 in at a run",
+"from": [
+54.05,
+5.3,
+117.8
+],
+"to": [
+54.05,
+111.8
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 54.0 114.8 out from beneath",
+"from": [
+54.05,
+5.3,
+113.3
+],
+"to": [
+54.05,
+117.3
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 55.1 108.6 in at a walk",
+"from": [
+55.15,
+5.3,
+107.3
+],
+"to": [
+55.15,
+111.2
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 55.1 108.6 in at a run",
+"from": [
+55.15,
+5.3,
+105.6
+],
+"to": [
+55.15,
+111.6
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 55.1 108.6 out from beneath",
+"from": [
+55.15,
+5.3,
+110.1
+],
+"to": [
+55.15,
+106.1
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 55.1 114.8 in at a walk",
+"from": [
+55.15,
+5.3,
+116.1
+],
+"to": [
+55.15,
+112.2
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 55.1 114.8 in at a run",
+"from": [
+55.15,
+5.3,
+117.8
+],
+"to": [
+55.15,
+111.8
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 55.1 114.8 out from beneath",
+"from": [
+55.15,
+5.3,
+113.3
+],
+"to": [
+55.15,
+117.3
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 56.2 108.6 in at a walk",
+"from": [
+56.25,
+5.3,
+107.3
+],
+"to": [
+56.25,
+111.2
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 56.2 108.6 in at a run",
+"from": [
+56.25,
+5.3,
+105.6
+],
+"to": [
+56.25,
+111.6
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 56.2 108.6 out from beneath",
+"from": [
+56.25,
+5.3,
+110.1
+],
+"to": [
+56.25,
+106.1
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 56.2 114.8 in at a walk",
+"from": [
+56.25,
+5.3,
+116.1
+],
+"to": [
+56.25,
+112.2
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 56.2 114.8 in at a run",
+"from": [
+56.25,
+5.3,
+117.8
+],
+"to": [
+56.25,
+111.8
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 56.2 114.8 out from beneath",
+"from": [
+56.25,
+5.3,
+113.3
+],
+"to": [
+56.25,
+117.3
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 57.4 108.6 in at a walk",
+"from": [
+57.35,
+5.3,
+107.3
+],
+"to": [
+57.35,
+111.2
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 57.4 108.6 in at a run",
+"from": [
+57.35,
+5.3,
+105.6
+],
+"to": [
+57.35,
+111.6
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 57.4 108.6 out from beneath",
+"from": [
+57.35,
+5.3,
+110.1
+],
+"to": [
+57.35,
+106.1
+],
+"expect": "free",
+"jumps": 0.6
+},
+{
+"name": "smithy 57.4 114.8 in at a walk",
+"from": [
+57.35,
+5.3,
+116.1
+],
+"to": [
+57.35,
+112.2
+],
+"expect": "free",
+"jumps": 0.55
+},
+{
+"name": "smithy 57.4 114.8 in at a run",
+"from": [
+57.35,
+5.3,
+117.8
+],
+"to": [
+57.35,
+111.8
+],
+"expect": "free",
+"jumps": 1.7,
+"sprint": []
+},
+{
+"name": "smithy 57.4 114.8 out from beneath",
+"from": [
+57.35,
+5.3,
+113.3
+],
+"to": [
+57.35,
+117.3
+],
+"expect": "free",
+"jumps": 0.6
+}
+]
+}

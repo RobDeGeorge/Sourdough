@@ -1,0 +1,55 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "low-smithy1",
+   "route": "tests/routes/trial/low_smithy1.json",
+   "env": {
+    "MINDTIDE_BLIND": "1"
+   }
+  },
+  {
+   "name": "low-smithy2",
+   "route": "tests/routes/trial/low_smithy2.json",
+   "env": {
+    "MINDTIDE_BLIND": "1"
+   }
+  },
+  {
+   "name": "low-house1",
+   "route": "tests/routes/trial/low_house1.json",
+   "env": {
+    "MINDTIDE_BLIND": "1"
+   }
+  },
+  {
+   "name": "low-house2",
+   "route": "tests/routes/trial/low_house2.json",
+   "env": {
+    "MINDTIDE_BLIND": "1"
+   }
+  },
+  {
+   "name": "low-porch1",
+   "route": "tests/routes/trial/low_porch1.json",
+   "env": {
+    "MINDTIDE_BLIND": "1"
+   }
+  },
+  {
+   "name": "low-porch2",
+   "route": "tests/routes/trial/low_porch2.json",
+   "env": {
+    "MINDTIDE_BLIND": "1"
+   }
+  },
+  {
+   "name": "low-tent1",
+   "route": "tests/routes/trial/low_tent1.json",
+   "env": {
+    "MINDTIDE_BLIND": "1"
+   }
+  }
+ ],
+ "as": "routes"
+}
