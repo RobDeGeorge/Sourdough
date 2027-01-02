@@ -594,7 +594,7 @@ impl Lives {
         self.lands = (self.lands - dt).max(0.0);
         let (mut rate, mut held) = (1.0, false);
         // Over a hump a slide leaves the ground for a moment, and is a slide all the same: no jump, and no height taken anew.
-        let skims = m.sliding && !m.ground && { let (high, up) = ground(m.feet); up != Vec3::ZERO && m.feet.y - high < 0.3 };
+        let skims = m.sliding && !m.ground && { let (high, up) = ground(m.feet); up != Vec3::ZERO && m.feet.y - high < 0.12 };
         let grounded = m.ground || skims;
         if m.ground {
             if let Some((jump, _)) = self.leap.take() {
@@ -979,7 +979,8 @@ impl Lives {
             // And one that is just being set down takes the height of where it comes down.
             let under = ground(foot.held.unwrap_or(if slow { there + foot.off.0 } else { there }));
             let high = if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else if m.sliding { foot.ground } else { 0.0 };
-            foot.ground += (high - foot.ground) * (1.0 - (-if m.sliding { 4.0 } else { 18.0 } * dt).exp());
+            // In a slide no foot follows every hump under it by itself: it takes them over a third of a second, as a whole with the body.
+            foot.ground += (high - foot.ground) * (1.0 - (-if m.sliding { 2.3 } else { 18.0 } * dt).exp());
             let there = there + Vec3::Y * foot.ground;
             foot.free = (foot.free - dt).max(0.0);
             let down = m.ground && (row.down[leg] || plays) && foot.free == 0.0;

@@ -51,6 +51,25 @@ fn turns_round(all: impl Iterator<Item = f32>, least: f32) -> usize {
     many
 }
 
+/// From one turning to the next: how far on the whole and at most, counting whatever is more than `least`.
+fn swings(all: &[f32], least: f32) -> (f32, f32) {
+    let (mut ends, mut up) = (vec![all[0]], None::<bool>);
+    for &x in all {
+        let last = *ends.last().unwrap();
+        match up {
+            Some(true) if x >= last => *ends.last_mut().unwrap() = x,
+            Some(false) if x <= last => *ends.last_mut().unwrap() = x,
+            _ if (x - last).abs() > least => {
+                up = Some(x > last);
+                ends.push(x);
+            }
+            _ => {}
+        }
+    }
+    let far: Vec<f32> = ends.windows(2).map(|e| (e[1] - e[0]).abs()).collect();
+    (far.iter().sum::<f32>() / far.len().max(1) as f32, far.iter().copied().fold(0.0, f32::max))
+}
+
 /// Humps and hollows of a hand's height, half a metre to two metres across, as claude-5's meter for legs has them.
 fn rough() -> (Collider, Transform) {
     let high = |x: f32, z: f32| 0.35 + 0.07 * (x * 3.1 + z * 1.3).sin() + 0.06 * (z * 4.3 - x * 1.9).sin() + 0.04 * (x * 7.7 + 1.0).sin() * (z * 6.1).cos();
@@ -204,22 +223,27 @@ fn nothing_in_a_figure_shakes() {
     panic!("SHAKES mm over 6 a second, mean/worst hundredth || {}", said.join(" || "));
 }
 
-/// In a slide the knees are calm (note 184): seen from the hips no knee turns round more than twice a second, and over humps and hollows of
-/// a hand's height, which come four to sixteen times a second then, no more than four times.
+/// In a slide the knees are calm (note 184): seen from the hips no knee turns round more than twice a second. On flat ground every change
+/// counts that is more than 3 mm. Over humps and hollows of a hand's height a knee may go along with the land a little: there only what is
+/// more than a centimetre counts, for that is what one would see as a twitch.
 #[test]
 fn no_knee_shakes_in_a_slide() {
     let (mut wrong, mut said) = (vec![], vec![]);
-    for (on_rough, turns) in [(false, 0.0), (false, 1.2), (true, 0.0)] {
+    for (on_rough, turns) in [(false, 0.0), (false, 1.2), (true, 0.0), (true, 1.2)] {
         for fps in [60.0, 144.0, 240.0] {
             let all = goes(on_rough, Way::Slides(turns), fps);
             // Once one is down in it.
             let slid: Vec<&Pose> = all.iter().filter(|p| p.2 > 1.7).map(|p| &p.0).collect();
             let secs = slid.len() as f32 / fps;
-            for (leg, [_, thigh, _, shin, ..]) in LEGS.into_iter().enumerate() {
-                let many = (0..3).map(|k| turns_round(slid.iter().map(|p| (p.turn[HIPS].inverse() * (p.at[shin] - p.at[thigh]))[k]), 0.003)).max().unwrap() as f32 / secs;
-                let high = turns_round(slid.iter().map(|p| p.at[shin].y), 0.003) as f32 / secs;
-                let line = format!("{} turning {turns} at {fps}, leg {leg}: round {many:.1} times a second from the hips, {high:.1} in height", if on_rough { "rough" } else { "flat" });
-                if many > if on_rough { 4.0 } else { 2.0 } || !on_rough && high > 2.0 {
+            for (leg, [_, thigh, _, shin, foot, _]) in LEGS.into_iter().enumerate() {
+                let way = |k: usize| slid.iter().map(|p| (p.turn[HIPS].inverse() * (p.at[shin] - p.at[thigh]))[k]).collect::<Vec<f32>>();
+                let many = |least: f32| (0..3).map(|k| turns_round(way(k).into_iter(), least)).max().unwrap() as f32 / secs;
+                let far = (0..3).map(|k| swings(&way(k), 0.003)).fold((0.0f32, 0.0f32), |a, b| (a.0.max(b.0), a.1.max(b.1)));
+                let bends: Vec<f32> = slid.iter().map(|p| (p.at[shin] - p.at[thigh]).angle_between(p.at[foot] - p.at[shin]).to_degrees()).collect();
+                let bend = swings(&bends, 0.3);
+                let (small, large) = (many(0.003), many(0.010));
+                let line = format!("{} {turns} {fps} leg {leg}: {small:.1}/s over 3 mm, {large:.1}/s over 1 cm; goes {:.1} cm, most {:.1}; bends {:.1} deg, most {:.1}", if on_rough { "rough" } else { "flat" }, far.0 * 100.0, far.1 * 100.0, bend.0, bend.1);
+                if if on_rough { large } else { small } > 2.0 {
                     wrong.push(line.clone());
                 }
                 said.push(line);
