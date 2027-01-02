@@ -71,9 +71,13 @@ struct Leg {
     #[serde(default)]
     grab: bool,
     /// Sprint there, and press these as each point is passed: `["jump", [x, z]]` or `["crouch", [x, z]]`; `["jump:14.3", ...]` waits
-    /// until the feet are so high: off a rope. `["grab", ...]` lets go of what one carries, `["throw", ...]` throws it.
+    /// until the feet are so high: off a rope. `["grab", ...]` lets go of what one carries, `["throw", ...]` throws it,
+    /// `["use", ...]` uses what is in the hand for an instant: the hop glass flies.
     #[serde(default)]
     sprint: Option<Vec<(String, [f32; 2])>>,
+    /// So many metres on the way it jumps: for `"expect": "free"`.
+    #[serde(default)]
+    jumps: f32,
     /// On the way there, so many walls must have been run along.
     #[serde(default)]
     walls: usize,
@@ -215,6 +219,8 @@ enum Expect {
     Blocked,
     /// Falls in deep water and is put back on dry ground.
     Rescued,
+    /// Runs there and jumps, and wherever that ends one has the ground underfoot again: whoever hangs in the air jumps, then lets go.
+    Free,
 }
 
 #[derive(Resource)]
@@ -232,6 +238,8 @@ struct Run {
     keyed: usize,
     /// How many walls it ran along, and whether it is on one now.
     walled: (usize, bool),
+    /// Whether it had the ground underfoot before it set off, how long it has hung still in the air, and the longest of that.
+    hangs: (bool, f32, f32),
     /// Most it was pushed to one side of the straight line.
     aside: f32,
     rescued: bool,
@@ -657,6 +665,7 @@ impl Plugin for AutotestPlugin {
             past: 0,
             keyed: 0,
             walled: (0, false),
+            hangs: (false, 0.0, 0.0),
             aside: 0.0,
             rescued: false,
             thing_was: None,
@@ -1248,6 +1257,7 @@ fn drive(
         run.past = 0;
         run.keyed = 0;
         run.walled = (0, false);
+        run.hangs = (false, 0.0, 0.0);
         run.aside = 0.0;
         run.rescued = false;
         run.thing_was = thing;
@@ -1292,6 +1302,48 @@ fn drive(
     }
     run.last = motion.pos;
 
+    if matches!(leg.expect, Expect::Free) {
+        const JUMPS: f32 = 0.9;
+        const LETS_GO: f32 = 1.8;
+        const STUCK: f32 = 3.0;
+        let dt = time.delta_secs();
+        (intent.jump, intent.crouch, intent.travel, intent.sprint) = (false, false, Vec3::ZERO, false);
+        let stands = motion.ground.is_some() || matches!(*swim, Swim::Yes { .. });
+        if !run.hangs.0 {
+            // It is set down a little above the ground. Where that is inside of something it does not count.
+            run.hangs.0 = stands;
+            if stands {
+                (run.start, run.elapsed) = (motion.pos, dt);
+            } else if run.elapsed < 3.0 {
+                return;
+            }
+        }
+        let still = !stands && motion.vel.length() < 0.3;
+        let was = run.hangs.1;
+        run.hangs.1 = if still { was + dt } else { 0.0 };
+        run.hangs.2 = run.hangs.2.max(run.hangs.1);
+        let passed = |at: f32| was < at && run.hangs.1 >= at;
+        (intent.jump, intent.crouch) = (passed(JUMPS), passed(LETS_GO));
+        let gone = Vec2::from(leg.to).distance(motion.pos.xz()) < ARRIVED;
+        if run.hangs.0 && run.hangs.1 < STUCK && run.elapsed < 9.0 && !(run.elapsed > 2.2 && stands) {
+            if run.elapsed < 2.0 && !gone {
+                intent.look_towards(motion.pos, Vec3::new(leg.to[0], motion.pos.y, leg.to[1]));
+                (intent.travel, intent.sprint) = (Vec3::Z, leg.sprint.is_some());
+                if run.keyed == 0 && run.furthest > leg.jumps {
+                    (intent.jump, run.keyed) = (true, 1);
+                }
+            }
+            return;
+        }
+        let ok = !run.hangs.0 || stands && !run.rescued;
+        run.failures += !ok as u32;
+        let (feet, how) = (motion.feet(), if !run.hangs.0 { "never stood" } else if run.rescued { "was thrown" } else if stands { "stands" } else { "HANGS" });
+        println!("{}  {} {how}: feet at {:.2} {:.2} {:.2}, hung {:.1} s", if ok { "ok  " } else { "FAIL" }, leg.name, feet.x, feet.y, feet.z, run.hangs.2);
+        run.elapsed = 0.0;
+        run.settling = Some(2);
+        return;
+    }
+
     if leg.through.get(run.past).is_some_and(|p| Vec2::from(*p).distance(motion.pos.xz()) < 0.3) {
         run.past += 1;
     }
@@ -1319,14 +1371,14 @@ fn drive(
         intent.look_towards(from, if leg.backward { from * 2.0 - goal } else { goal - Vec3::Y * down });
         intent.travel = if leg.backward { Vec3::NEG_Z } else { Vec3::Z };
         intent.sprint = leg.sprint.is_some();
-        (intent.grab, intent.throw) = (false, false);
+        (intent.grab, intent.throw, intent.use_hand) = (false, false, false);
         if let Some((key, at)) = leg.sprint.as_ref().and_then(|keys| keys.get(run.keyed))
             && Vec2::from(*at).distance(from.xz()) < 0.4
             && key.split_once(':').is_none_or(|(_, high)| high.parse().is_ok_and(|high: f32| motion.feet().y >= high))
         {
             println!("      {key} at {:.1?}, feet at {:.2}, {:.1} m/s", from.xz(), motion.feet().y, motion.vel.with_y(0.0).length());
             (intent.jump, intent.crouch) = (key.starts_with("jump"), key == "crouch");
-            (intent.grab, intent.throw) = (key == "grab", key == "throw");
+            (intent.grab, intent.throw, intent.use_hand) = (key == "grab", key == "throw", key == "use");
             run.keyed += 1;
         }
         return;
@@ -1345,6 +1397,7 @@ fn drive(
             // Sliding round a trunk counts: it was not walked through.
             Expect::Blocked => (!arrived || run.aside > 0.2) && !run.rescued && run.furthest > 0.25,
             Expect::Rescued => run.rescued && feet.y > 0.0,
+            Expect::Free => false,
         };
     run.failures += !ok as u32;
     println!(
