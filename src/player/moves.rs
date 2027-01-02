@@ -148,7 +148,7 @@ impl Default for MovesRecipe {
             wall_fall: 3.6,
             wall_off: 4.6,
             wall_up: 5.2,
-            scale_high: 3.8,
+            scale_high: 4.2,
             scale_fast: 5.5,
             scale_off: 5.0,
             second: 5.0,
@@ -2123,22 +2123,25 @@ mod tests {
     fn up_a_wall_and_over_its_edge_and_no_higher_than_ones_strength() {
         let top = |path: &[(Motion, Moves)]| path.iter().map(|(m, _)| m.feet().y).fold(0.0, f32::max);
         let jumps = |m: &Motion, _: &Moves, i: usize| (Vec3::X, i > 5 && m.pos.x > -1.3 && m.ground.is_some() && m.feet().y < 0.5, false);
-        for high in [2.6, 3.2, 3.7] {
+        // The tall step of the lap, where the owner wished for it, is 4.0 m high.
+        for high in [2.6, 3.2, 3.7, 4.05] {
             let path = goes_up(high, 2.0, jumps);
             let (m, _) = path.last().unwrap();
             assert!(path.iter().any(|(_, s)| s.scaling().is_some()) || high < 3.0, "{high}: it was no climb");
             assert!(path.iter().any(|(m, _)| m.ground.is_some() && m.feet().y > high - 0.05), "{high}: {m:?}");
         }
+        let path = goes_up(5.0, 2.0, jumps);
+        assert!(path.iter().all(|(m, _)| m.ground.is_none() || m.feet().y < 0.5), "a wall a metre higher is too much");
         // A wall with no end: up as far as one's strength goes, quick and then slower, down a little, and off.
         let path = goes_up(20.0, 1.9, |m, _, i| (Vec3::X, i < 40 && m.pos.x > -1.3 && m.ground.is_some(), false));
         let high = top(&path);
-        assert!((1.6..1.95).contains(&high), "{high}");
+        assert!((2.0..2.35).contains(&high), "{high}");
         let on: Vec<_> = path.iter().filter(|(_, s)| s.scaling().is_some()).map(|(m, _)| m.vel.y).collect();
         assert!(on[2] > 3.0 && on.iter().any(|v| *v < 0.0) && on.len() < 90, "{on:?}");
         assert!(path.last().unwrap().0.ground.is_some() || !path.last().unwrap().1.busy());
         // Hammering Space does not bring one up hop by hop.
         let path = goes_up(20.0, 6.0, |m, _, i| (Vec3::X, m.ground.is_none() && i % 7 == 0 || m.ground.is_some(), false));
-        assert!(top(&path) < 3.4, "{}", top(&path));
+        assert!(top(&path) < 3.8, "{}", top(&path));
     }
 
     #[test]
