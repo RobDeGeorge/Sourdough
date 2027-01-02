@@ -627,7 +627,7 @@ mod tests {
     #[test]
     fn the_beam_begins_at_the_barrel_as_it_is_drawn() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), MeshPlugin, PhysicsPlugins::default())).init_resource::<Outside>();
+        app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), bevy::mesh::MeshPlugin, PhysicsPlugins::default())).init_resource::<Outside>();
         app.finish();
         app.world_mut().spawn(Player::default());
         app.update();
