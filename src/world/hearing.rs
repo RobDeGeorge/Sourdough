@@ -19,7 +19,7 @@ use super::geometry::AreaRoot;
 use super::wind::wind_at;
 use crate::area::CurrentArea;
 use crate::messages::{Part, ToUi};
-use crate::player::motion::{LOOSE, Motion};
+use crate::player::motion::{BOUGH, LOOSE, Motion};
 use crate::player::moves::Moves;
 use crate::player::swim::Swim;
 use crate::player::{Player, PlayerCamera};
@@ -288,7 +288,7 @@ fn air(
 fn roof_over(space: &SpatialQuery, ear: Vec3) -> Option<f32> {
     const ABOVE: f32 = 90.0;
     // What is no higher than your hat is not a roof.
-    space.cast_ray(ear + Vec3::Y * ABOVE, Dir3::NEG_Y, ABOVE - 0.35, true, &SpatialQueryFilter::default()).map(|hit| ABOVE - hit.distance)
+    space.cast_ray(ear + Vec3::Y * ABOVE, Dir3::NEG_Y, ABOVE - 0.35, true, &SpatialQueryFilter::from_mask(!BOUGH)).map(|hit| ABOVE - hit.distance)
 }
 
 /// How much of the rain round about falls in the open, and how near over your head it drums on something. Felt
