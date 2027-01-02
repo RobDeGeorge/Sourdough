@@ -34,6 +34,9 @@ pub struct MovesRecipe {
     pub slide_eases: f32,
     /// How far it can be steered in a second, in radians.
     pub slide_steer: f32,
+    /// So many seconds a run goes on with Shift up, and out of a slide (switch `runs_through`): time for a finger to get from key to key.
+    pub runs_on: f32,
+    pub after_slide: f32,
     /// The lowest thing worth climbing, above the soles, and the highest edge the hands reach.
     pub low: f32,
     pub reach: f32,
@@ -120,6 +123,8 @@ impl Default for MovesRecipe {
             slide_most: 17.0,
             slide_eases: 2.0,
             slide_steer: 1.5,
+            runs_on: 0.35,
+            after_slide: 0.4,
             low: 0.5,
             reach: 1.95,
             vault: 1.3,
@@ -179,6 +184,8 @@ impl Recipe for MovesRecipe {
             (&mut self.slide_most, 6.0, 30.0),
             (&mut self.slide_eases, 0.0, 4.0),
             (&mut self.slide_steer, 0.0, 8.0),
+            (&mut self.runs_on, 0.0, 1.0),
+            (&mut self.after_slide, 0.0, 1.5),
             (&mut self.low, 0.45, 1.0),
             (&mut self.reach, 1.0, 2.6),
             (&mut self.vault, 0.6, 1.8),
@@ -282,11 +289,14 @@ pub struct Moves {
     lies: Vec3,
     /// In the air: from where one has not got away, and for how many seconds.
     still: (Vec3, f32),
+    /// So many seconds more one runs without Shift, and whether it has been up since the slide began.
+    runs: f32,
+    shift_up: bool,
 }
 
 impl Default for Moves {
     fn default() -> Self {
-        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, slung: false, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false, stood: false, lies: Vec3::Y, still: (Vec3::ZERO, 0.0) }
+        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, slung: false, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false, stood: false, lies: Vec3::Y, still: (Vec3::ZERO, 0.0), runs: 0.0, shift_up: false }
     }
 }
 
@@ -394,6 +404,8 @@ pub struct Flow {
     pub walls: bool,
     /// Over an edge one falls, and is not thrown down for rolling over its rim.
     pub rims: bool,
+    /// Shift pressed anew in a slide gets one up and running.
+    pub through: bool,
 }
 
 /// The solid world for a body that stands, and for one that is low.
@@ -484,6 +496,34 @@ impl Moves {
         (self.last_wall, self.caught, self.leapt) = (None, None, false);
         // What one did a tick ago says nothing any more: one may come falling out of a portal.
         (self.off, self.early, self.springs, self.stood) = (NEVER, None, false, false);
+    }
+
+    /// One is somewhere else at once and goes on as before: `m` is there already, at its speed (the hop glass, note 180). A slide goes on with what
+    /// it has left and gets no new push; off a wall, an edge or a ladder one falls.
+    pub fn hops(&mut self, m: &Motion, was_low: bool) {
+        let (slides, wants) = (self.sliding() && m.low, self.wants);
+        self.stop();
+        (self.wants, self.had) = (wants, m.vel.with_y(0.0));
+        // Set down low only because something hangs over the place: up again as soon as there is room.
+        self.bent |= m.low && !was_low;
+        if slides {
+            (self.doing, self.bent) = (Doing::Sliding, true);
+        }
+    }
+
+    /// Whether one runs in this tick: with Shift, and a moment without it as long as one goes on ahead (note 181).
+    pub fn runs_on(&mut self, m: &Motion, shift: bool, way: Vec3, r: &MovesRecipe, dt: Duration) -> bool {
+        let flat = m.vel.with_y(0.0);
+        if self.sliding() {
+            self.runs = r.after_slide;
+            return shift;
+        }
+        if shift {
+            self.runs = if flat.length() > r.walk * 1.05 { r.runs_on } else { 0.0 };
+            return true;
+        }
+        self.runs = if way.dot(flat) > 0.0 && (!m.low || self.bent) { self.runs - dt.as_secs_f32() } else { 0.0 };
+        self.runs > 0.0
     }
 
     /// Whether Space counts in this tick. A moment after an edge it is still a jump from the ground, and a moment before
@@ -607,7 +647,7 @@ impl Moves {
             let push = r.slide_push * (self.rested / r.slide_rest.max(0.01)).min(1.0);
             m.vel = flat.normalize() * (fast + push).min(r.slide_push_to.max(fast));
             m.crouch();
-            (self.doing, self.bent, self.wants) = (Doing::Sliding, true, 0.0);
+            (self.doing, self.bent, self.wants, self.shift_up) = (Doing::Sliding, true, 0.0, false);
             return self.slide(m, solids, Ask { crouch: false, ..ask }, r, dt);
         }
         if !ask.sprint && m.ground.is_some() {
@@ -991,6 +1031,11 @@ impl Moves {
         let secs = dt.as_secs_f32();
         self.rested = 0.0;
         let mut flat = m.vel.with_y(0.0);
+        self.shift_up |= !ask.sprint;
+        if ask.flow.through && self.shift_up && ask.sprint && m.ground.is_some() && ask.way.dot(flat) > 0.0 && m.rise(&solids.low) {
+            (self.doing, self.bent) = (Doing::Nothing, false);
+            return false;
+        }
         if ask.jump && m.ground.is_some() && m.rise(&solids.low) {
             (self.doing, self.bent) = (Doing::Nothing, false);
             motion::advance(m, &solids.tall, flat, true, dt);
@@ -1253,7 +1298,7 @@ mod tests {
         flows(app, feet, seconds, how, FLOWS, keys)
     }
 
-    const FLOWS: Flow = Flow { keeps: true, turns: true, leaps: true, unders: false, hands: true, slopes: true, walls: true, rims: true };
+    const FLOWS: Flow = Flow { keeps: true, turns: true, leaps: true, unders: false, hands: true, slopes: true, walls: true, rims: true, through: true };
 
     /// The same, with these switches.
     fn flows(app: &mut App, feet: Vec3, seconds: f32, how: (bool, bool, bool), flow: Flow, keys: impl Fn(&Motion, &Moves, usize) -> (Vec3, bool, bool) + Send + Sync + 'static) -> Vec<(Motion, Moves)> {
@@ -1864,6 +1909,70 @@ mod tests {
         assert!(last(let_go(20, 20 + ticks(0.2))).1.sliding());
         assert!(!last(let_go(20, 20 + ticks(0.6))).1.sliding(), "that is a walk");
         assert!(!last(let_go(0, 60)).1.sliding());
+    }
+
+    /// One finger on both keys: on Shift but from `off.0` to `off.1`, on Ctrl in tick `ctrl`; ahead until `stops`.
+    fn fingers(off: (usize, usize), ctrl: usize, stops: usize, ticks: usize, through: bool) -> Vec<(Motion, Moves)> {
+        world([block(Vec3::new(200.0, 1.0, 20.0), Vec3::new(0.0, -0.5, 0.0))])
+            .world_mut()
+            .run_system_once(move |query: MoveAndSlide| {
+                let (tall, short, filter) = (motion::body_collider(), motion::low_collider(), SpatialQueryFilter::default());
+                let both = Both { tall: Solids { query: &query, shape: &tall, filter: &filter }, low: Solids { query: &query, shape: &short, filter: &filter } };
+                let (mut m, mut moves, r) = (Motion::standing_at(Vec3::X * -60.0), Moves::default(), MovesRecipe::default());
+                (0..10).for_each(|_| motion::advance(&mut m, &both.tall, Vec3::ZERO, false, TICK));
+                m.vel = Vec3::X * RUN;
+                let step = |i: usize| {
+                    let (shift, way) = (!(off.0..off.1).contains(&i), if i < stops { Vec3::X } else { Vec3::ZERO });
+                    let sprint = if through { moves.runs_on(&m, shift, way, &r, TICK) } else { shift };
+                    let ask = Ask { way, sprint, jump: false, crouch: i == ctrl, air: true, hangs: true, climb: None, cable: None, keys: Vec2::ZERO, flow: Flow { through, ..FLOWS } };
+                    if !moves.advance(&mut m, &both, ask, &r, TICK) {
+                        let wish = carried(&mut m, &moves, ask, way * if m.low { 2.0 } else if sprint { RUN } else { 4.6 }, &r, TICK);
+                        motion::advance(&mut m, if m.low { &both.low } else { &both.tall }, wish, false, TICK);
+                    }
+                    (m, moves)
+                };
+                (0..ticks).map(step).collect::<Vec<_>>()
+            })
+            .unwrap()
+    }
+
+    /// Note 181: from Shift to Ctrl and back with one finger.
+    #[test]
+    fn from_run_to_slide_to_run_with_one_finger() {
+        let ticks = |seconds: f32| (seconds / TICK.as_secs_f32()).round() as usize;
+        let speed = |(m, _): &(Motion, Moves)| m.vel.with_y(0.0).length();
+        let slowest = |path: &[(Motion, Moves)]| path.iter().map(speed).fold(f32::MAX, f32::min);
+        for gap in [0.05, 0.1, 0.2, 0.3].map(ticks) {
+            // Ctrl so long after Shift, and Shift again so long after Ctrl has come up.
+            let (ctrl, back) = (20 + gap, 20 + gap + ticks(0.2) + gap);
+            let path = fingers((20, back), ctrl, 999, back + 60, true);
+            assert!(path[ctrl].1.sliding() && path[back - 1].1.sliding(), "{gap}: no slide");
+            assert!(!path[back].1.sliding() && !path[back].0.low, "{gap}: not up with Shift");
+            assert!(slowest(&path) > RUN - 0.15, "{gap}: down to {}", slowest(&path));
+            assert!(path.iter().all(|p| speed(p) < 10.45), "{gap}: too fast");
+            // The slide has run out by itself, and Shift comes so long after that.
+            let long = fingers((20, 999), ctrl, 999, 400, true);
+            let ends = (ctrl + 1..400).find(|i| !long[*i].1.sliding()).unwrap();
+            let path = fingers((20, ends + gap), ctrl, 999, ends + 60, true);
+            assert!(slowest(&path[ends + 12..]) > RUN - 0.15, "{gap}: after the slide down to {}", slowest(&path[ends + 12..]));
+        }
+        // Later than that it is a walk.
+        let (ctrl, late) = (20 + ticks(0.6), ticks(0.6));
+        let path = fingers((20, 999), ctrl, 999, ctrl + 2, true);
+        assert!(speed(&path[ctrl - 1]) < 5.0 && !path[ctrl].1.sliding(), "{}", speed(&path[ctrl - 1]));
+        let path = fingers((20, 999), 25, 999, 400, true);
+        let ends = (26..400).find(|i| !path[*i].1.sliding()).unwrap();
+        assert!(speed(&path[ends + late]) < 5.0, "{}", speed(&path[ends + late]));
+    }
+
+    #[test]
+    fn both_keys_at_once_are_a_slide_and_letting_go_of_all_stops_as_ever() {
+        // Ctrl goes down 0.1 s before Shift comes up, and Shift is back again a while later.
+        let path = fingers((26, 45), 20, 999, 90, true);
+        assert!(path[20..45].iter().all(|(_, s)| s.sliding()) && !path[45].1.sliding(), "{:?}", path[45]);
+        assert!(path.iter().all(|(m, _)| m.vel.with_y(0.0).length() > RUN - 0.15));
+        let [with, without] = [true, false].map(|through| fingers((20, 999), 999, 20, 60, through));
+        assert!(with.iter().zip(&without).all(|(a, b)| a.0.vel.distance(b.0.vel) < 1e-3), "it stops otherwise");
     }
 
     #[test]

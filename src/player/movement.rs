@@ -38,6 +38,8 @@ pub static LINES: [Line; 50] = [
     line(2, "head_rounds", "Heads Slip Past Edges", "m", 0.02, "How far beside an edge your head still slips past it instead of stopping you."),
     line(3, "slide_from", "A Slide Starts From", "m/s", 0.1, "How fast you must be to slide and not only crouch."),
     line(3, "slide_to", "A Slide Ends Below", "m/s", 0.1, "Slower than this you get up, or crouch. Higher makes slides shorter."),
+    line(3, "runs_on", "Run Holds On", "s", 0.01, "So long after you let go of Shift you still run. Time to get a finger from Shift to Ctrl."),
+    line(3, "after_slide", "After a Slide", "s", 0.01, "So long after a slide you run on by yourself. Time to get back to Shift."),
     line(3, "slide_push_to", "The Start Takes You Up To", "m/s", 0.1, "The push at the start of a slide stops here. It never slows you down."),
     line(3, "slide_rest", "Until the Next Full Push", "s", 0.1, "So long after a slide the next one has its whole push again."),
     line(3, "slide_most", "Fastest Slide Downhill", "m/s", 0.5, "How fast a slope can make you."),
