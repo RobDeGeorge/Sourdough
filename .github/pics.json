@@ -1,0 +1,215 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_LEVEL": "medium",
+  "MINDTIDE_OFF": "glow_small"
+ },
+ "views": [
+  {
+   "name": "hearth",
+   "pos": [
+    0.6,
+    6.6,
+    3.6
+   ],
+   "target": [
+    3.6,
+    5,
+    7.6
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "portal",
+   "pos": [
+    0.6,
+    6.6,
+    3.6
+   ],
+   "target": [
+    2.6,
+    5.5,
+    5.8
+   ],
+   "hour": 22,
+   "weather": "clear",
+   "portals": [
+    [
+     [
+      2.6,
+      5.5,
+      5.8
+     ],
+     [
+      -0.64,
+      0.35,
+      -0.68
+     ]
+    ],
+    [
+     [
+      -2.0,
+      3.2,
+      0.5
+     ],
+     [
+      0,
+      0,
+      -1
+     ]
+    ]
+   ]
+  },
+  {
+   "name": "grass",
+   "pos": [
+    0.6,
+    2.0,
+    0.9
+   ],
+   "target": [
+    3.0,
+    2.2,
+    3.4
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "skimmer",
+   "pos": [
+    4.5,
+    3.2,
+    1.0
+   ],
+   "target": [
+    8.5,
+    1.8,
+    -1.5
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "last-0",
+   "pos": [
+    0.6,
+    6.6,
+    3.6
+   ],
+   "target": [
+    3.6,
+    5,
+    7.6
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "last-1",
+   "pos": [
+    0.6,
+    6.6,
+    3.6
+   ],
+   "target": [
+    3.6,
+    5,
+    7.6
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "last-2",
+   "pos": [
+    0.6,
+    6.6,
+    3.6
+   ],
+   "target": [
+    3.6,
+    5,
+    7.6
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "last-3",
+   "pos": [
+    0.6,
+    6.6,
+    3.6
+   ],
+   "target": [
+    3.6,
+    5,
+    7.6
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "last-4",
+   "pos": [
+    0.6,
+    6.6,
+    3.6
+   ],
+   "target": [
+    3.6,
+    5,
+    7.6
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "last-5",
+   "pos": [
+    0.6,
+    6.6,
+    3.6
+   ],
+   "target": [
+    3.6,
+    5,
+    7.6
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "last-6",
+   "pos": [
+    0.6,
+    6.6,
+    3.6
+   ],
+   "target": [
+    3.6,
+    5,
+    7.6
+   ],
+   "hour": 22,
+   "weather": "clear"
+  },
+  {
+   "name": "last-7",
+   "pos": [
+    0.6,
+    6.6,
+    3.6
+   ],
+   "target": [
+    3.6,
+    5,
+    7.6
+   ],
+   "hour": 22,
+   "weather": "clear"
+  }
+ ]
+}

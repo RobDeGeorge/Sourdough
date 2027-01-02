@@ -56,7 +56,7 @@ mod footprints;
 mod geometry;
 mod glass;
 mod ice;
-mod glow;
+pub(crate) mod glow;
 pub mod grass;
 mod grove;
 pub mod hand_lamp;
