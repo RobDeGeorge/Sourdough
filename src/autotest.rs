@@ -1403,9 +1403,10 @@ fn drive(
         };
     run.failures += !ok as u32;
     println!(
-        "{}  {} (expected {:?}): feet at {:.2}, {:.2}, {:.2}, walked {:.2} m, {:.2} m aside, {:.2} m short, {:.1} s",
+        "{}  {} (expected {:?}): feet at {:.2}, {:.2}, {:.2}, walked {:.2} m, {:.2} m aside, {:.2} m short, {:.1} s, {}",
         if ok { "ok  " } else { "FAIL" },
-        leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, run.aside, left, run.elapsed
+        leg.name, leg.expect, feet.x, feet.y, feet.z, run.furthest, run.aside, left, run.elapsed,
+        motion.ground.map_or("no ground".into(), |up| format!("the ground slopes by {:.0} degrees", up.y.clamp(-1.0, 1.0).acos().to_degrees()))
     );
     if leg.plants.is_some() && run.strides.len() > 20 {
         let mut strides = std::mem::take(&mut run.strides);
