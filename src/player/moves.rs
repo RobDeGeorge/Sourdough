@@ -460,6 +460,8 @@ impl Moves {
     /// The wall one goes up: where it was met, at the height of the soles then, and which way it is.
     pub fn scaling(&self) -> Option<(Vec3, Vec3)> {
         if let Doing::Scales { at, into, .. } = self.doing { Some((at, into)) } else { None }
+    }
+
     /// Whether what one does takes both hands: hanging from an edge, and getting up on one that is higher than the chest.
     pub fn both_hands(&self) -> bool {
         match self.doing {
