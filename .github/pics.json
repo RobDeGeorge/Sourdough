@@ -1,0 +1,340 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "behind-old",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "weather": "clear",
+   "on_foot": true,
+   "after": 3.2,
+   "film": 4.4,
+   "a_second": 60,
+   "takes": [
+    [
+     0.0,
+     "Sword"
+    ],
+    [
+     0.5,
+     "Laser_Rifle"
+    ],
+    [
+     1.0,
+     "Portal_Gun"
+    ],
+    [
+     1.5,
+     "Hop_Glass"
+    ]
+   ],
+   "outside": [
+    2.6,
+    178,
+    6
+   ],
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      1
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "calm_gear",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "behind-new",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "weather": "clear",
+   "on_foot": true,
+   "after": 3.2,
+   "film": 4.4,
+   "a_second": 60,
+   "takes": [
+    [
+     0.0,
+     "Sword"
+    ],
+    [
+     0.5,
+     "Laser_Rifle"
+    ],
+    [
+     1.0,
+     "Portal_Gun"
+    ],
+    [
+     1.5,
+     "Hop_Glass"
+    ]
+   ],
+   "outside": [
+    2.6,
+    178,
+    6
+   ],
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      1
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "calm_gear",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "side-old",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "weather": "clear",
+   "on_foot": true,
+   "after": 3.2,
+   "film": 4.4,
+   "a_second": 60,
+   "takes": [
+    [
+     0.0,
+     "Sword"
+    ],
+    [
+     0.5,
+     "Laser_Rifle"
+    ],
+    [
+     1.0,
+     "Portal_Gun"
+    ],
+    [
+     1.5,
+     "Hop_Glass"
+    ]
+   ],
+   "outside": [
+    2.6,
+    95,
+    2
+   ],
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      1
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "calm_gear",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "side-new",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "weather": "clear",
+   "on_foot": true,
+   "after": 3.2,
+   "film": 4.4,
+   "a_second": 60,
+   "takes": [
+    [
+     0.0,
+     "Sword"
+    ],
+    [
+     0.5,
+     "Laser_Rifle"
+    ],
+    [
+     1.0,
+     "Portal_Gun"
+    ],
+    [
+     1.5,
+     "Hop_Glass"
+    ]
+   ],
+   "outside": [
+    2.6,
+    95,
+    2
+   ],
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      1
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "calm_gear",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "hammer-old",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "weather": "clear",
+   "on_foot": true,
+   "after": 3.2,
+   "film": 4.4,
+   "a_second": 60,
+   "takes": [
+    [
+     0.0,
+     "Hammer"
+    ],
+    [
+     0.7,
+     "Axe"
+    ],
+    [
+     1.4,
+     "Hop_Glass"
+    ]
+   ],
+   "outside": [
+    2.6,
+    95,
+    2
+   ],
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      1
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "calm_gear",
+     false
+    ]
+   ]
+  },
+  {
+   "name": "hammer-new",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "weather": "clear",
+   "on_foot": true,
+   "after": 3.2,
+   "film": 4.4,
+   "a_second": 60,
+   "takes": [
+    [
+     0.0,
+     "Hammer"
+    ],
+    [
+     0.7,
+     "Axe"
+    ],
+    [
+     1.4,
+     "Hop_Glass"
+    ]
+   ],
+   "outside": [
+    2.6,
+    95,
+    2
+   ],
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      1
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "calm_gear",
+     true
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}
