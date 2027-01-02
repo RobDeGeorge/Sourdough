@@ -1,0 +1,70 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    214,
+    12.0,
+    133
+   ],
+   "to": [
+    214,
+    133
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "along the dune",
+   "to": [
+    211,
+    139
+   ],
+   "expect": "reach",
+   "outside": [
+    2.9,
+    90,
+    8,
+    0.0833
+   ],
+   "linger": 2.0
+  },
+  {
+   "name": "across it",
+   "to": [
+    205,
+    136
+   ],
+   "expect": "reach",
+   "outside": [
+    2.9,
+    90,
+    8,
+    0.0833
+   ],
+   "linger": 2.0
+  },
+  {
+   "name": "running back",
+   "to": [
+    214,
+    133
+   ],
+   "expect": "reach",
+   "outside": [
+    2.9,
+    90,
+    8,
+    0.0833
+   ],
+   "sprint": [],
+   "linger": 1.0
+  }
+ ]
+}

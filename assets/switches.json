@@ -53,6 +53,7 @@
   "strands_beards": { "on": true, "what": "both beards strand by strand on the character page and as fine strips in the world; off, as before" },
   "clear_eyes": { "on": true, "reload": false, "what": "people's eyes keep iris and white some metres off, where they ran together into grey; seen after a restart" },
   "lid_shade": { "on": true, "reload": false, "what": "in the world brow and lids shade the eyes; off, eyes are as bright as if nothing stood before them; seen after a restart" },
+  "face_parts": { "on": true, "what": "on the character page one can take eyes, nose, mouth, ears or jaw of another head, chosen by small pictures, and Surprise me does so too; off, every face keeps its own" },
   "face_hollows": { "on": true, "reload": false, "what": "in the world less light of the sky reaches skin beside the nose, in the sockets, under lip, chin and the brim of a hat; off, it is the same all over a face; seen after a restart" },
   "soft_lashes": { "on": true, "reload": false, "what": "in the world lashes are never thinner than a dot of the picture but fainter, and seem one soft line further off; off, they break into dark specks; seen after a restart" },
   "page_rests": { "on": true, "what": "behind the open character page the world stands still: its last picture stays, and nothing of it is drawn until the page closes" },
@@ -110,6 +111,8 @@
   "lives_by_takes": { "on": true, "reload": false, "what": "seen from outside: the body has hips of its own and moves by whole recordings of a real person, picked moment by moment; off, as before" },
   "lives_low": { "on": true, "reload": false, "what": "that body crouched and sliding too: squats as somebody really does, goes bent low, and drops into a slide and comes up out of it running (needs lives_by_takes)" },
   "lives_at_ease": { "on": true, "reload": false, "what": "seen from outside: whoever stands stands at ease, the feet apart and the weight on one leg, breathes and now and then changes legs; off, straight as a post (needs lives_by_takes)" },
+  "feet_find_footing": { "on": true, "reload": false, "what": "seen from outside: on slopes and rocks each foot stands where there is ground for it, flat as far as an ankle goes, and hips and feet go along with the ground; off, both feet are drawn together there and go into the hill (needs lives_by_takes)" },
+  "legs_keep_clear": { "on": true, "reload": false, "what": "seen from outside: no leg goes through the other, landing above all: the foot in the air goes round the leg that stands; off, straight through it (needs lives_by_takes)" },
   "lives_over": { "on": true, "reload": false, "what": "seen from outside: over something low on one hand with the legs swung past it, and up over an edge with hips and chest that turn, sink in first and give on top" },
   "lives_in_own_eyes": { "on": false, "reload": false, "what": "that body in one's own eyes too, looking down at it; the view itself stays as it is (needs lives_by_takes)" },
   "gets_up": { "on": true, "what": "seen from outside one gets up on things foot first: hands on the edge, a foot against the wall, then on top, and the next step; off, the legs only hang" },
@@ -210,5 +213,6 @@
   "rain": { "on": true, "reload": false, "what": "rain, wet ground and puddles; off, it only clouds over" },
   "lightning": { "on": true, "reload": false, "what": "in a thunderstorm lightning strikes and thunder follows it; off, it only rains and blows hard. The Dev page can still ask for one" },
   "roots_follow": { "on": true, "reload": true, "what": "the roots of trees follow the ground they stand on, and so does what one walks into; off, every tree is made for level ground, and on a slope its roots stand out into the air" },
-  "roots_under": { "on": true, "reload": true, "what": "the foot of a pine widens softly into the ground and it has no roots to be seen; off, its roots lie on the ground round it" }
+  "roots_under": { "on": true, "reload": true, "what": "the foot of a pine widens softly into the ground and it has no roots to be seen; off, its roots lie on the ground round it" },
+  "glow_small": { "on": true, "reload": false, "what": "the glow of lamps and windows in the air is worked out for every fourth point of the picture and laid over the rest; off, for every point, which is slower" }
 }
