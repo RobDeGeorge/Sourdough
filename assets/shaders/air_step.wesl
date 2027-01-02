@@ -17,8 +17,8 @@ const SIDES: f32 = 7.0;
 const HALF: f32 = 0.225;
 // In seconds: until it is whole, when it begins to break, when the last of it is gone. `air_step.rs` has the last one too.
 const WHOLE: f32 = 0.045;
-const BREAKS: f32 = 0.25;
-const GONE: f32 = 0.45;
+const BREAKS: f32 = 0.5;
+const GONE: f32 = 0.9;
 // How fast the ripple runs, in metres a second.
 const RUNS: f32 = 2.2;
 
@@ -33,9 +33,10 @@ fn beyond(p: vec2<f32>, half: f32) -> f32 {
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let age = plate.colour.w;
     if plate.kick.w < 0.0 {
-        // What it throws on the ground below: `Pool` in air_step.rs, which also says how much of it is left.
+        // What it throws on the ground below: `Pool` in air_step.rs, which also says how much of it is left. With a 1 in kick.y it
+        // is spread softly, for one's own eye (`Glow`).
         let r = clamp(length(in.uv - 0.5) * 2.0, 0.0, 1.0);
-        return vec4<f32>(plate.colour.rgb * plate.kick.x * (1.0 - r * r) * (1.0 - r * r) / (1.0 + 7.0 * r * r), 0.0);
+        return vec4<f32>(plate.colour.rgb * plate.kick.x * (1.0 - r * r) * (1.0 - r * r) / (1.0 + 7.0 * (1.0 - plate.kick.y) * r * r), 0.0);
     }
     let broken = clamp((age - BREAKS) / (GONE - BREAKS), 0.0, 1.0);
     // The pieces drift apart a little.

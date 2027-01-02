@@ -32,7 +32,9 @@ const COLOUR: LinearRgba = LinearRgba::rgb(0.42, 0.76, 1.0);
 /// The sheet it is drawn on goes so far out from the middle, in metres: the pane is 0.225 and has a faint edge of light round it.
 const SHEET: f32 = 0.33;
 /// Until the last piece is gone, in seconds: `GONE` in air_step.wesl.
-const LASTS: f32 = 0.45;
+const LASTS: f32 = 0.9;
+/// Its shine on legs and ground is gone sooner.
+const SHINES: f32 = 0.45;
 /// What it throws on the legs at its brightest, in lumens, and how far. It hangs a little under the plate: on the plate it burnt the soles white and was gone a picture later.
 const SHINE: f32 = 12000.0;
 /// And on the ground straight below, in the picture's own units, from how high up at most, and how wide, in metres from the middle.
@@ -40,8 +42,15 @@ const BELOW: (f32, f32, f32) = (0.5, 2.6, 1.3);
 const REACH: f32 = 3.0;
 /// The pane leans towards where one goes, at a run by so much.
 const LEANS: f32 = 0.30;
-/// Two, for whoever jumps, lands and jumps again at once, or has one at a wall besides.
-const AT_ONCE: usize = 2;
+/// Three: one can jump, land and jump again in less time than a pane stands, or have one at a wall besides.
+const AT_ONCE: usize = 3;
+/// With one's own eyes pane and shine are below and a moment later behind: so the light is also seen on the ground ahead and on the
+/// hands. How strong on the ground, in the picture's own units, how wide, how far ahead of the feet standing and so many seconds of
+/// one's way more, in metres; on the hands in lumens, from so far below and before the eye.
+const AHEAD: (f32, f32, f32, f32) = (0.14, 2.8, 1.5, 0.12);
+const ON_HANDS: (f32, Vec3) = (5000.0, Vec3::new(0.0, -0.85, -0.45));
+/// It fades by half in so many seconds: a breath, not a flash.
+const HALVES: f32 = 0.085;
 /// The band: how far up from the wrist, how wide round the arm and how broad, in metres. Just below the cuff: over the sleeve it was
 /// swallowed by the folds.
 const UP_THE_ARM: f32 = -0.010;
@@ -96,6 +105,13 @@ struct Shines;
 #[derive(Component)]
 struct Pool(f32);
 
+/// What one's own eye sees of it: on the ground ahead, and the lamp for the hands.
+#[derive(Component)]
+struct Glow;
+
+#[derive(Component)]
+struct OnHands;
+
 #[derive(Component)]
 struct Band;
 
@@ -110,7 +126,7 @@ impl Plugin for AirStepPlugin {
         app.add_plugins(crate::ready::PaintPlugin::<PlateMaterial>::default())
             .add_message::<Plate>()
             .add_systems(OnEnter(AppState::Building), set_up)
-            .add_systems(Update, (push_off, comes, goes, wear).chain().after(Stands).in_set(crate::state::Playing));
+            .add_systems(Update, (push_off, comes, goes, glows, wear).chain().after(Stands).in_set(crate::state::Playing));
     }
 }
 
@@ -129,6 +145,10 @@ fn set_up(
             // On the layers of one's own body, which `lamplit.rs` does not count: the ground keeps its shader.
             .with_child((Shines, RenderLayers::layer(OTHERS).with(OWN_EYE), PointLight { color: COLOUR.into(), intensity: 0.0, range: REACH, radius: 0.1, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.0, -0.30, 0.0)));
     }
+    let own = plates.add(PlateMaterial { colour: COLOUR.to_vec4(), kick: Vec4::new(0.0, 1.0, SHEET, -1.0) });
+    let mine = RenderLayers::layer(OWN_EYE);
+    commands.spawn(((InArea, Layer::People), Name::new("Air_Step_Glow"), Glow, mine.clone(), Mesh3d(sheet), MeshMaterial3d(own), Transform::default(), Visibility::Hidden, NotShadowCaster));
+    commands.spawn(((InArea, Layer::People), Name::new("Air_Step_On_Hands"), OnHands, mine, PointLight { color: COLOUR.into(), intensity: 0.0, range: 2.0, radius: 0.1, shadow_maps_enabled: false, ..default() }, Transform::default()));
     let metal = painted.add(paint(&area, Kind::Plain, [0.16, 0.17, 0.19], 0.35, 1.0));
     let light = looks.add(StandardMaterial { base_color: Color::BLACK, fog_enabled: false, ..default() });
     commands
@@ -208,7 +228,7 @@ fn comes(
 
 /// How much of its shine there is at that age: up at once, and gone before the pane is.
 fn shines(age: f32) -> f32 {
-    let left = 1.0 - (age / (LASTS * 0.8)).min(1.0);
+    let left = 1.0 - (age / (SHINES * 0.8)).min(1.0);
     (age / 0.03).min(1.0) * left * left
 }
 
@@ -243,6 +263,56 @@ fn goes(
             }
         }
     }
+}
+
+/// How strong one's own light is now: up within two pictures, down softly, and from wherever it was when the next jump comes.
+fn breathes(was: f32, rising: bool, passed: f32) -> f32 {
+    if rising { (was + passed / 0.03).min(1.0) } else { was * 0.5_f32.powf(passed / HALVES) }
+}
+
+/// The light of a step with one's own eyes. Nothing of it is seen from outside: it is on the layer of the own eye.
+fn glows(
+    time: Res<Time>,
+    mut asked: MessageReader<Plate>,
+    player: Single<(Entity, &Motion), With<Player>>,
+    camera: Single<&GlobalTransform, With<crate::player::PlayerCamera>>,
+    glow: Single<(&mut Transform, &mut Visibility, &MeshMaterial3d<PlateMaterial>), With<Glow>>,
+    hands: Single<(&mut Transform, &mut PointLight), (With<OnHands>, Without<Glow>)>,
+    space: SpatialQuery,
+    mut looks: ResMut<Assets<PlateMaterial>>,
+    (mut much, mut rising): (Local<f32>, Local<bool>),
+) {
+    let (body, motion) = *player;
+    let (mut lies, mut shown, look) = glow.into_inner();
+    if let Some(plate) = asked.read().last() {
+        *rising = true;
+        let ahead = camera.forward().with_y(0.0).normalize_or_zero() * AHEAD.2 + motion.vel.with_y(0.0) * AHEAD.3;
+        let filter = SpatialQueryFilter::from_mask(!LOOSE).with_excluded_entities([body]);
+        // From the height of the knee: a step up ahead is found as well.
+        let from = plate.at + ahead + Vec3::Y * 0.5;
+        let below = space.cast_ray(from.real(), Dir3::NEG_Y, (BELOW.1 + 0.5).real(), true, &filter).filter(|h| h.distance > 0.05 && h.normal.y > 0.5);
+        shown.set_if_neq(if below.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        if let Some(hit) = below {
+            let up = hit.normal.f32();
+            *lies = Transform { translation: from - Vec3::Y * hit.distance.f32() + up * 0.06, rotation: Quat::from_rotation_arc(Vec3::Y, up), scale: Vec3::splat(AHEAD.1 / SHEET) };
+        }
+    }
+    if *much == 0.0 && !*rising {
+        return;
+    }
+    *much = breathes(*much, *rising, time.delta_secs());
+    if *much >= 1.0 {
+        *rising = false;
+    } else if !*rising && *much < 0.01 {
+        *much = 0.0;
+        shown.set_if_neq(Visibility::Hidden);
+    }
+    if let Some(mut look) = looks.get_mut(&look.0) {
+        look.kick.x = AHEAD.0 * *much;
+    }
+    let (mut at, mut light) = hands.into_inner();
+    at.translation = camera.transform_point(ON_HANDS.1);
+    light.intensity = ON_HANDS.0 * *much;
 }
 
 fn wear(
@@ -299,6 +369,18 @@ mod tests {
         assert!(shines(0.0) == 0.0 && shines(0.03) > 0.7 && shines(LASTS) == 0.0);
         let after: Vec<f32> = (3..36).map(|i| shines(i as f32 * 0.01)).collect();
         assert!(after.windows(2).all(|w| w[1] <= w[0]));
+    }
+
+    #[test]
+    fn ones_own_light_breathes_and_never_drops_between_two_steps() {
+        let (mut much, mut seen) = (0.0, vec![]);
+        for i in 0..90 {
+            // Three steps, a third of a second apart.
+            much = breathes(much, i < 60 && i % 20 < 2, 1.0 / 60.0);
+            seen.push(much);
+        }
+        assert!(seen[1] > 0.99 && seen[12] < 0.5 && seen[89] < 0.02);
+        assert!(seen[1..60].windows(2).all(|w| w[1] > w[0] * 0.85), "no picture far darker than the one before");
     }
 
     /// The shader has numbers of its own.
