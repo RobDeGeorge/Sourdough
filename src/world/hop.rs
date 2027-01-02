@@ -462,12 +462,12 @@ fn arrive(
     mut commands: Commands,
     (time, hop, switches): (Res<Time>, Res<Hop>, Res<Switches>),
     mut coming: Query<(Entity, &mut Arrives)>,
-    player: Single<(&mut Player, &mut Motion, &MoveMode, &mut Moves, &mut Swim)>,
+    player: Single<(Entity, &mut Player, &mut Motion, &MoveMode, &mut Moves, &mut Swim)>,
     camera: Single<&Transform, With<PlayerCamera>>,
     space: SpatialQuery,
     (mut bursts, mut ui): (MessageWriter<Burst>, MessageWriter<ToUi>),
 ) {
-    let (mut player, mut motion, mode, mut moves, mut swim) = player.into_inner();
+    let (me, mut player, mut motion, mode, mut moves, mut swim) = player.into_inner();
     for (one, mut to) in &mut coming {
         to.left -= time.delta_secs();
         if to.left > 0.0 {
@@ -486,7 +486,7 @@ fn arrive(
         }
         there.vel = motion.vel * hop.keeps;
         if switches.on("hops_keep") {
-            there.vel = along(&space, &there);
+            there.vel = along(&space, me, &there);
             moves.hops(&there, motion.low);
         } else {
             moves.stop();
@@ -502,8 +502,9 @@ fn arrive(
 const AHEAD: f32 = 0.5;
 
 /// The speed one arrives with: along a wall close ahead, and nothing of it into the wall. In a corner both walls count.
-fn along(space: &SpatialQuery, there: &Motion) -> Vec3 {
-    let filter = SpatialQueryFilter::from_mask(!LOOSE);
+fn along(space: &SpatialQuery, me: Entity, there: &Motion) -> Vec3 {
+    // After a short hop one's own body still stands where one came from.
+    let filter = SpatialQueryFilter::from_mask(!LOOSE).with_excluded_entities([me]);
     let mut flat = there.vel.with_y(0.0);
     for _ in 0..2 {
         let Ok(way) = Dir3::new(flat) else { break };
