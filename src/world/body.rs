@@ -243,7 +243,7 @@ impl Plugin for BodyPlugin {
         #[cfg(feature = "autotest")]
         app.add_systems(Update, tests::redress.run_if(resource_exists::<Figure>).after(stand).in_set(crate::state::Playing)).add_systems(
             PostUpdate,
-            tests::from_outside.after(crate::player::outside::StepsOut).before(TransformSystems::Propagate).in_set(crate::state::Playing),
+            tests::from_outside.after(crate::player::outside::StepsOut).before(crate::player::outside::EyeStands).in_set(crate::state::Playing),
         );
     }
 }
