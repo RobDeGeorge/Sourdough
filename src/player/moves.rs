@@ -764,7 +764,7 @@ impl Moves {
             }
         }
         // Nor does anybody hold on where there is no way up: they would only hang there (note 173).
-        if pulls_up(feet, edge, into, &solids.low).is_none() {
+        if !leads_up(edge, into, solids, r) {
             return false;
         }
         // Whoever comes at a run and wants on does not hang there first.
@@ -801,7 +801,9 @@ impl Moves {
             return false;
         }
         // Something may stand there by now. Then Space lets go as well, and after a moment one does by oneself.
-        if (ask.jump || long > GIVES_UP) && pulls_up(hung(edge, into, r), edge, into, &solids.low).is_none() {
+        // Not where there is a way up further along: a look that way twice a second is enough.
+        let looks = long > GIVES_UP && long % 0.5 < secs;
+        if ask.jump && pulls_up(hung(edge, into, r), edge, into, &solids.low).is_none() || looks && !leads_up(edge, into, solids, r) {
             lets_go(self);
             return false;
         }
@@ -829,7 +831,7 @@ impl Moves {
             if let Some(next) = ledge(feet, &solids.tall, into, r).filter(|(at, _)| (at.y - edge.y).abs() < 0.12)
                 && ledge(feet + reach, &solids.tall, into, r).is_some()
                 && fits(&solids.tall, hung(next.0, next.1, r), HALF_HEIGHT)
-                && pulls_up(hung(next.0, next.1, r), next.0, next.1, &solids.low).is_some()
+                && leads_up(next.0, next.1, solids, r)
             {
                 (edge, into) = next;
             }
@@ -1135,6 +1137,25 @@ fn pulls_up(from: Vec3, edge: Vec3, into: Vec3, low: &Solids) -> Option<(Vec3, V
     let (by, to) = (up(-BODY_RADIUS - 0.04, 0.0), up(far, rise));
     let clear = (0..=8).all(|i| fits(low, by.lerp(to, i as f32 / 8.0), LOW_HALF)) && fits(low, from.lerp(by, 0.5), LOW_HALF);
     clear.then_some((by, to))
+}
+
+/// Whether whoever hangs there gets up at all: at that place, or hand over hand to one side, as round the boulder on the lap's second step.
+fn leads_up(edge: Vec3, into: Vec3, solids: &Both, r: &MovesRecipe) -> bool {
+    /// As far as anybody would go to see, in metres, and how closely one looks.
+    const AS_FAR: f32 = 6.0;
+    const EVERY: f32 = 0.4;
+    let up = |edge: Vec3, into: Vec3| pulls_up(hung(edge, into, r), edge, into, &solids.low).is_some();
+    up(edge, into)
+        || [1.0, -1.0].into_iter().any(|side| {
+            let mut at = (edge, into);
+            (0..(AS_FAR / EVERY) as usize).any(|_| {
+                let feet = hung(at.0, at.1, r) + Vec3::Y.cross(at.1) * side * EVERY;
+                let next = ledge(feet, &solids.tall, at.1, r).filter(|n| (n.0.y - at.0.y).abs() < 0.12 && fits(&solids.tall, hung(n.0, n.1, r), HALF_HEIGHT));
+                // Where it ends there is nothing more to see on this side.
+                at = next.unwrap_or(at);
+                next.is_some() && up(at.0, at.1)
+            })
+        })
 }
 
 /// Where the soles are of whoever hangs from there.
@@ -1522,6 +1543,25 @@ mod tests {
         assert!(path.windows(2).all(|p| p[0].0.feet().distance(p[1].0.feet()) < 0.2), "it jumped");
         let end = path.last().unwrap().0;
         assert!(end.ground.is_some() && !end.low && (end.feet().y - 2.6).abs() < 0.05, "{end:?}");
+    }
+
+    /// The lap's second step: a boulder stands close behind the edge, and one gets up only to the right of it.
+    #[test]
+    fn a_boulder_behind_the_edge_is_gone_round_hand_over_hand() {
+        let run = |boulder: f32, aside: bool| {
+            let solids = [wall(2.6, 6.0), block(Vec3::new(1.15, 1.3, 2.0 * boulder), Vec3::new(0.92, 3.25, 0.0))];
+            steered(&mut world(solids), Vec3::X * -1.6, 7.0, false, false, move |m, s, _| {
+                let way = if s.hanging() && aside && m.pos.z < boulder + 0.6 { Vec3::Z } else { Vec3::X };
+                (if m.ground.is_some() && m.feet().y > 2.0 { Vec3::ZERO } else { way }, m.pos.x > -0.8 && m.ground.is_some() && m.feet().y < 0.1, false)
+            })
+        };
+        let path = run(1.2, true);
+        assert!(path.iter().any(|(m, _)| m.ground.is_some() && m.feet().y > 2.55), "{:?}", path.last());
+        // Straight on one stays on the edge, and does not get through the stone.
+        let path = run(1.2, false);
+        assert!(path.iter().filter(|(_, s)| s.hanging()).count() > 250 && path.iter().all(|(m, _)| m.ground.is_none() || m.feet().y < 0.1), "{:?}", path.last());
+        // From one end to the other there is no way up: then nobody holds on.
+        assert!(run(3.2, true).iter().all(|(_, s)| !s.hanging()));
     }
 
     #[test]
