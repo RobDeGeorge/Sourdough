@@ -50,6 +50,12 @@ impl Apart {
         Self { squat: 0.0, slide: if sliding { 1.0 } else { 0.0 } }
     }
 
+    /// The same for whoever has been in a squat for a while.
+    #[cfg(test)]
+    pub fn squatting() -> Self {
+        Self { squat: 1.0, slide: 0.0 }
+    }
+
     /// How far what is held there, as the eye sees it, is moved: as the eye sees it too.
     pub fn lifts(&self, name: &str, held: Vec3, look: Quat) -> Vec3 {
         let (yaw, pitch, _) = look.to_euler(EulerRot::YXZ);
