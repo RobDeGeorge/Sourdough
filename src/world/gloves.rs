@@ -204,11 +204,12 @@ fn second(
     things: Query<(&Carried, &Transform), Without<Second>>,
     gloves: Query<&ChildOf, With<Glove>>,
     mut pieces: Query<(&ChildOf, &Second, &mut Transform, &mut Visibility)>,
-    on: Res<super::holster::OnBody>,
+    (on, apart): (Res<super::holster::OnBody>, Res<super::apart::Apart>),
 ) {
+    let lets_go = apart.lets_go(camera.forward().y);
     for (of, second, mut at, mut seen) in &mut pieces {
         let Some((thing, tool)) = gloves.get(of.parent()).ok().and_then(|g| things.get(g.parent()).ok()).filter(|(t, _)| t.place == Place::Hand) else { continue };
-        let away = thing.draw.lets_go();
+        let away = thing.draw.lets_go().max(lets_go);
         seen.set_if_neq(if thing.draw.reaches_out() || on.reaches { Visibility::Hidden } else { Visibility::Inherited });
         let to = if away > 0.0 && thing.draw.goes_round() {
             let back = camera.rotation.inverse();

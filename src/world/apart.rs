@@ -141,6 +141,13 @@ impl Apart {
         PALM_IN * self.near
     }
 
+    /// How far the left hand lets go of a gun that is drawn in, 0 to 1, for whoever looks down so steeply (`ahead`: how much of the way ahead
+    /// is up): its arm would lie right across what one looks at, as beside the boat of note 188. Looking ahead both hands stay on it.
+    pub fn lets_go(&self, ahead: f32) -> f32 {
+        let k = ((-ahead - 0.20) / 0.30).clamp(0.0, 1.0);
+        self.near * k * k * (3.0 - 2.0 * k)
+    }
+
     /// The same for what comes after `keep` in a picture: the flame was laid before it, and the hand stays under its flame.
     pub fn palm_before(&self) -> Vec3 {
         PALM_IN * self.near_before
@@ -396,6 +403,14 @@ mod tests {
             }
         }
         assert!(said.is_empty(), "\n{said}");
+    }
+
+    /// Ahead at a wall the gun stays in both hands; down at the boat (note 188, 33 degrees) the left one is gone, and nothing leaps between.
+    #[test]
+    fn the_left_arm_goes_out_of_the_way_only_below() {
+        let apart = |near: f32| Apart { near, ..default() };
+        assert!(apart(1.0).lets_go(0.0) == 0.0 && apart(1.0).lets_go(-0.54) == 1.0 && apart(0.0).lets_go(-1.0) == 0.0);
+        assert!((0..100).all(|i| (apart(1.0).lets_go(-0.01 * (i + 1) as f32) - apart(1.0).lets_go(-0.01 * i as f32)).abs() < 0.06));
     }
 
     /// Whoever walks up to a wall and away again: in at once, out softly, and never with a leap.
