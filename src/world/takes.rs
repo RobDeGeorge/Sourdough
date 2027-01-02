@@ -486,7 +486,13 @@ impl Lives {
             let shown = Quat::from_scaled_axis(self.off[b].0) * from.turns[b];
             self.off[b] = (between(shown, next.turns[b]), (self.off[b].1 + spins(self.now as usize, b) - spins(to, b)).clamp_length_max(9.0));
         }
-        self.hips_off.0 += from.hips - next.hips;
+        // As with the turns: where they are, and how fast they go there.
+        let goes_on = |i: usize| {
+            let j = (i + 1).min(t.rows[i].take.1 as usize - 1);
+            (t.rows[j].hips - t.rows[i].hips) * FPS * rate
+        };
+        let faster = goes_on(self.now as usize) - goes_on(to);
+        self.hips_off = (self.hips_off.0 + from.hips - next.hips, (self.hips_off.1 + faster).clamp_length_max(1.5));
         let (goes, calm) = (self.goes(), self.calm());
         for (leg, foot) in self.feet.iter_mut().enumerate() {
             let there = self.at + facing(self.yaw) * wider(leg, longer(balls[leg], goes, long), next.hips.x, calm);
@@ -1016,7 +1022,14 @@ impl Lives {
                 (self.feet[l].held, self.feet[l].free) = (None, 0.05);
             }
         }
-        self.sinks = short.into_iter().fold(0.0, f32::max).min(GIVES).max(self.sinks * (-9.0 * dt).exp());
+        // Never all at once: a hundredth of a second's drop of ten centimetres is a jolt through the whole body, and whatever hangs on it
+        // rattles (note 185). For that moment the foot is a little short of the ground.
+        let short = short.into_iter().fold(0.0, f32::max).min(GIVES);
+        self.sinks = if short > self.sinks {
+            self.sinks + (short - self.sinks) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.03).exp())
+        } else {
+            short.max(self.sinks * (-9.0 * dt).exp())
+        };
         hips.y -= self.sinks;
 
         // Right under low hips a foot goes along the ground, not through the hip: no knee folds that far.

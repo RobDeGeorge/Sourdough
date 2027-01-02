@@ -128,7 +128,7 @@ fn goes(on_rough: bool, way: Way, fps: f32) -> Vec<(Pose, usize, f32, Vec3)> {
 }
 
 /// The same of the man himself, by how fast he goes: less than 0.3, 2.6, 6, and more.
-fn his() -> Vec<(&'static str, Vec<(f32, f32)>)> {
+fn his(over: f32) -> Vec<(&'static str, Vec<(f32, f32)>)> {
     let rest = crate::world::bones::tests::like();
     let takes = Takes::read(&rest);
     let pose = |row: &Row| {
@@ -149,10 +149,10 @@ fn his() -> Vec<(&'static str, Vec<(f32, f32)>)> {
         if end - from > 12 {
             let places: Vec<[Vec3; 8]> = takes.rows[from..end].iter().map(pose).collect();
             // Two pictures for each of his, as the game draws them.
-            let half = (FPS / 6.0).round() as usize;
+            let half = (FPS / over).round().max(1.0) as usize;
             for part in 0..8 {
                 let way: Vec<Vec3> = places.windows(2).flat_map(|p| [p[0][part], p[0][part].lerp(p[1][part], 0.5)]).collect();
-                for (i, q) in quick(&way, FPS * 2.0, 6.0).into_iter().enumerate() {
+                for (i, q) in quick(&way, FPS * 2.0, over).into_iter().enumerate() {
                     let fast = takes.fast(from + (half + i) / 2);
                     all[if fast < 0.3 { 0 } else if fast < 2.6 { 1 } else if fast < 6.0 { 2 } else { 3 }][part].push(q);
                 }
@@ -168,7 +168,7 @@ fn nothing_in_a_figure_shakes() {
     if !SAYS {
         return;
     }
-    let mut said: Vec<String> = his().into_iter().map(|(who, all)| format!("{who}: {}", all.iter().zip(PARTS).map(|(s, p)| format!("{} {:.1}/{:.0}", p.0, s.0, s.1)).collect::<Vec<_>>().join(", "))).collect();
+    let mut said: Vec<String> = [6.0, 14.0].into_iter().flat_map(|over| his(over).into_iter().map(move |h| (over, h))).map(|(over, (who, all))| format!("{who}, over {over}: {}", all.iter().zip(PARTS).map(|(s, p)| format!("{} {:.1}/{:.0}", p.0, s.0, s.1)).collect::<Vec<_>>().join(", "))).collect();
     for on_rough in [false, true] {
         for way in [Way::Goes(0.0), Way::Goes(1.6), Way::Goes(4.6), Way::Goes(8.4), Way::Turns, Way::StartsAndStops] {
             for fps in [60.0, 240.0] {
