@@ -443,7 +443,7 @@ fn take_photos(
     let (index, step) = (photos.frame / PHOTO_FRAMES, photos.frame % PHOTO_FRAMES);
     // The world stands still while something is not ready to be drawn.
     let wait = step > 2 && unbuilt(&mut waited);
-    *clock = TimeUpdateStrategy::ManualDuration(if wait { Duration::ZERO } else { TICK });
+    *clock = TimeUpdateStrategy::ManualDuration(if wait || step >= PHOTO_FRAMES - 15 { Duration::ZERO } else { TICK });
     if wait {
         return;
     }
@@ -497,6 +497,7 @@ fn take_photos(
     }
     *patience = 0;
     photos.frame += 1;
+    crate::world::glow::WHOLE.store(step >= PHOTO_FRAMES - 8, std::sync::atomic::Ordering::Relaxed);
     let crab = photos.views[index].crab.map(|n| crabs.0.get(n).copied().unwrap_or_default().truncate());
     if step == 0 && let Some(middle) = crab.or(photos.views[index].shoal.and_then(|n| shoal.0.get(n).copied())).or(photos.views[index].seal.then_some(seal.0)).or(photos.views[index].mermaid.filter(|call| !call).map(|_| mermaid.at)).or(photos.views[index].pod.filter(|call| !call).map(|_| pod.at)).or(photos.views[index].jelly.and_then(|n| afloat.0.get(n).copied())) {
         let view = &mut photos.views[index];
@@ -562,8 +563,14 @@ fn take_photos(
                 commands.entity(lantern).remove::<avian3d::prelude::Sleeping>();
             }
         }
-    } else if step == PHOTO_FRAMES - 12 {
-        let file = format!("{dir}/{}.png", view.name);
+    } else if let Some(way) = match step {
+        // TRIAL: time stands still, and the same moment is taken three times: small, small once more, whole.
+        _ if step == PHOTO_FRAMES - 12 => Some(""),
+        _ if step == PHOTO_FRAMES - 10 => Some("-again"),
+        _ if step == PHOTO_FRAMES - 2 => Some("-whole"),
+        _ => None,
+    } {
+        let file = format!("{dir}/{}{way}.png", view.name);
         _ = std::fs::remove_file(&file); // one of an earlier run would pass for this one
         let shot = picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
         commands.spawn(shot).observe(save_to_disk(file));
