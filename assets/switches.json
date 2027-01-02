@@ -213,5 +213,6 @@
   "lightning": { "on": true, "reload": false, "what": "in a thunderstorm lightning strikes and thunder follows it; off, it only rains and blows hard. The Dev page can still ask for one" },
   "roots_follow": { "on": true, "reload": true, "what": "the roots of trees follow the ground they stand on, and so does what one walks into; off, every tree is made for level ground, and on a slope its roots stand out into the air" },
   "roots_under": { "on": true, "reload": true, "what": "the foot of a pine widens softly into the ground and it has no roots to be seen; off, its roots lie on the ground round it" },
+  "near_lamps": { "on": true, "what": "the shadows of a lamp are asked for only where it gives light one can see, and come in softly; off, for every lamp that reaches a place, which is slower" },
   "glow_small": { "on": true, "reload": false, "what": "the glow of lamps and windows in the air is worked out for every fourth point of the picture and laid over the rest; off, for every point, which is slower" }
 }
