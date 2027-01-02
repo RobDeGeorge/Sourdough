@@ -20,6 +20,8 @@ pub mod bones;
 pub mod hollows;
 pub(crate) mod clearance;
 pub(crate) mod gait;
+#[allow(dead_code)]
+pub mod straps;
 mod strides;
 pub(crate) mod postures;
 mod fisherman;
