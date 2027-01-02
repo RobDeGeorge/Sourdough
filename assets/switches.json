@@ -76,6 +76,7 @@
   "robots_walk": { "on": false, "reload": false, "what": "a trial: when the robots are woken, the one in the fourth bay of the laboratory walks a step and a half out, and backs in again when it is calm" },
   "robots_shoot": { "on": true, "reload": true, "what": "a robot that is struck lifts its arm, glows for a moment and shoots a bolt one can step aside from; all of them with Robots Fight Back on the Dev page" },
   "spells": { "on": true, "reload": true, "what": "the spell book on its stand in the lab: take it with G, the left button casts and held down it grows, the right one turns to the next spell" },
+  "spell_wheel": { "on": true, "reload": false, "what": "the right button held lifts the spells off the pages into a ring over the book, mouse or wheel turn it, let go and the one in front is in the hand; a tap goes on by one; off, it turns a page" },
   "earth_spell": { "on": true, "reload": false, "what": "the fourth page of the spell book: a click sends a row of rock spikes over the ground, held it raises a slab to stand behind; not from water or boards" },
   "crystal": { "on": true, "reload": true, "what": "the great crystal in the lab: it floats, breathes light and turns in its claws, and lights the hall" },
   "cannon": { "on": true, "reload": true, "what": "the cannon on the hill by the cairn: climb in at the mouth, aim by looking, hold the left button for more powder and let go" },
