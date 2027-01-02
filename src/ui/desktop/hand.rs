@@ -280,7 +280,7 @@ fn first() -> Vec<Step> {
         key(KeyCode::KeyY, "y", &[KeyCode::ControlLeft]),
         see("Ctrl+Y brings it again", |w| folk(w) != before(w)),
     ];
-    for (name, line, says, seen) in [("Nose, mouth", 0, "dragging a nose slider", "the mouse moves a face slider"), ("Skin", 1, "dragging a skin slider", "the mouse moves a skin slider"), ("Body", 0, "dragging a body slider", "the mouse moves a body slider")] {
+    for (name, line, says, seen) in [("Nose", 1, "dragging a nose slider", "the mouse moves a face slider"), ("Skin", 1, "dragging a skin slider", "the mouse moves a skin slider"), ("Body", 0, "dragging a body slider", "the mouse moves a body slider")] {
         all.extend([click(group(name)), wait(60), remember(), doing(says), drag(line, 300), doing("keys"), see(seen, |w| folk(w) != before(w))]);
     }
     all.extend([
