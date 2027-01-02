@@ -21,27 +21,41 @@
    ]
   },
   {
-   "name": "to the smithy, until the axe hangs there",
+   "name": "the axe on the belt",
    "from": [
-    58.2,
-    6.5,
-    111.6
+    -1.5,
+    1.6,
+    1.5
    ],
    "to": [
-    57.2,
-    112.7
+    -1.5,
+    1.5
    ],
    "expect": "reach",
-   "linger": 4.0
+   "ask": [
+    {
+     "type": "carry",
+     "what": [
+      "Axe"
+     ]
+    }
+   ],
+   "linger": 3.0
   },
   {
-   "name": "take the axe from the smithy",
+   "name": "and into the hand",
    "to": [
-    56.6,
-    113.4
+    -1.5,
+    1.5
    ],
    "expect": "reach",
-   "take": "Axe"
+   "ask": [
+    {
+     "type": "in_hand",
+     "what": "Axe"
+    }
+   ],
+   "linger": 2.0
   },
   {
    "name": "walk and stop, from behind",
