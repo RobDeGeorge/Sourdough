@@ -93,6 +93,7 @@ enum Way {
 const AFTER: [&str; 4] = ["nothing", "another take", "a foot set down or let go", "both"];
 
 /// One way of going at so many pictures a second: where everything was, and what had happened.
+static STOP: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 fn goes(on_rough: bool, way: Way, fps: f32) -> Vec<(Pose, usize, f32, Vec3)> {
     let mut app = world(Some(if on_rough { rough() } else { block(Vec3::new(400.0, 1.0, 400.0), Vec3::NEG_Y * 0.5) }));
     app.world_mut()
@@ -115,7 +116,7 @@ fn goes(on_rough: bool, way: Way, fps: f32) -> Vec<(Pose, usize, f32, Vec3)> {
                 let (fast, sliding) = match way {
                     Way::Goes(fast) => (fast, false),
                     Way::Turns => (4.6, false),
-                    Way::StartsAndStops => (if t % 2.4 < 1.2 { 4.6 } else { 0.0 }, false),
+                    Way::StartsAndStops => (if t % 2.4 < 1.2 { if fps == 61.0 { 8.4 } else { 4.6 } } else { 0.0 }, false),
                     Way::Slides(_) => (if t < 1.2 { 8.4 } else { 10.4 - 3.4 * (t - 1.2) }, t >= 1.2),
                 };
                 yaw += dt * match way {
@@ -139,6 +140,12 @@ fn goes(on_rough: bool, way: Way, fps: f32) -> Vec<(Pose, usize, f32, Vec3)> {
                 let high = if sliding { 0.85 } else { 1.62 };
                 let moment = Moment { eye: feet + Vec3::Y * high, feet, yaw, pitch: 0.0, holds: [None; 2], vel: m.vel, ground: m.ground.is_some(), low: sliding, sliding, dt };
                 let pose = lives.step(&moment, &rest, None, &ground);
+                if fps == 61.0 && (1.15..2.35).contains(&t) && out.len() % 3 == 0 {
+                    let z = |p: Vec3| (feet.z - p.z) * 100.0;
+                    let row = &lives.takes.rows[lives.now as usize];
+                    let knee = |l: usize| { let g = LEGS[l]; let (a, b) = (pose.at[g[1]] - pose.at[g[3]], pose.at[g[4]] - pose.at[g[3]]); 180.0 - a.angle_between(b).to_degrees() };
+                    *STOP.lock().unwrap() += &format!("t{:.0} v{:.1} body {:.0} hips {:.0} y{:.0} his {:.0} sinks {:.0} take {} {:.0} ball {:.0}{} {:.0}{} knee {:.0} {:.0} || ", (t - 1.2) * 100.0, m.vel.length(), z(lives.at), z(pose.at[HIPS]), (pose.at[HIPS].y - feet.y) * 100.0, row.hips.y * 100.0, lives.sinks * 100.0, row.take.0, lives.now, z(pose.at[LEGS[0][5]]), if lives.feet[0].held.is_some() { "h" } else { "-" }, z(pose.at[LEGS[1][5]]), if lives.feet[1].held.is_some() { "h" } else { "-" }, knee(0), knee(1));
+                }
                 let (now, holds) = (lives.takes.rows[lives.now as usize].take.0, lives.feet.map(|f| f.held.is_some()));
                 // `since` starts anew with every jump to another place in the takes, `take` only with another recording.
                 since = [if now != take || lives.since <= dt { 0.0 } else { since[0] + dt }, if holds != held { 0.0 } else { since[1] + dt }];
@@ -151,7 +158,7 @@ fn goes(on_rough: bool, way: Way, fps: f32) -> Vec<(Pose, usize, f32, Vec3)> {
 }
 
 /// The same of the man himself, by how fast he goes: less than 0.3, 2.6, 6, and more.
-fn his() -> Vec<(&'static str, Vec<(f32, f32)>)> {
+fn his(over: f32) -> Vec<(&'static str, Vec<(f32, f32)>)> {
     let rest = crate::world::bones::tests::like();
     let takes = Takes::read(&rest);
     let pose = |row: &Row| {
@@ -172,10 +179,10 @@ fn his() -> Vec<(&'static str, Vec<(f32, f32)>)> {
         if end - from > 12 {
             let places: Vec<[Vec3; 8]> = takes.rows[from..end].iter().map(pose).collect();
             // Two pictures for each of his, as the game draws them.
-            let half = (FPS / 6.0).round() as usize;
+            let half = (FPS / over).round().max(1.0) as usize;
             for part in 0..8 {
                 let way: Vec<Vec3> = places.windows(2).flat_map(|p| [p[0][part], p[0][part].lerp(p[1][part], 0.5)]).collect();
-                for (i, q) in quick(&way, FPS * 2.0, 6.0).into_iter().enumerate() {
+                for (i, q) in quick(&way, FPS * 2.0, over).into_iter().enumerate() {
                     let fast = takes.fast(from + (half + i) / 2);
                     all[if fast < 0.3 { 0 } else if fast < 2.6 { 1 } else if fast < 6.0 { 2 } else { 3 }][part].push(q);
                 }
@@ -190,7 +197,7 @@ fn his() -> Vec<(&'static str, Vec<(f32, f32)>)> {
 #[test]
 #[ignore = "a look, not a check"]
 fn nothing_in_a_figure_shakes() {
-    let mut said: Vec<String> = his().into_iter().map(|(who, all)| format!("{who}: {}", all.iter().zip(PARTS).map(|(s, p)| format!("{} {:.1}/{:.0}", p.0, s.0, s.1)).collect::<Vec<_>>().join(", "))).collect();
+    let mut said: Vec<String> = [6.0, 14.0].into_iter().flat_map(|over| his(over).into_iter().map(move |h| (over, h))).map(|(over, (who, all))| format!("{who}, over {over}: {}", all.iter().zip(PARTS).map(|(s, p)| format!("{} {:.1}/{:.0}", p.0, s.0, s.1)).collect::<Vec<_>>().join(", "))).collect();
     for on_rough in [false, true] {
         for way in [Way::Goes(0.0), Way::Goes(1.6), Way::Goes(4.6), Way::Goes(8.4), Way::Turns, Way::StartsAndStops] {
             for fps in [60.0, 240.0] {
@@ -230,7 +237,8 @@ fn nothing_in_a_figure_shakes() {
 /// In a slide the knees are calm (note 184): seen from the hips no knee turns round more than twice a second. On flat ground every change
 /// counts that is more than 3 mm. Over humps and hollows of a hand's height a knee may go along with the land a little: there only what is
 /// more than a centimetre counts, for that is what one would see as a twitch. The game before that had 28 to 66 such a second.
-/// Still open: on rough ground a boot goes up to half a centimetre into a hump, and a knee moves some five centimetres, slowly.
+/// And the boot lies on the land: in a tight curve over rough ground its ankle is four centimetres up at least, on level ground five; it was six
+/// centimetres deep in the humps, for the leg ahead was asked to be longer than it is.
 #[test]
 fn no_knee_shakes_in_a_slide() {
     let (mut wrong, mut said) = (vec![], vec![]);
@@ -249,8 +257,10 @@ fn no_knee_shakes_in_a_slide() {
                 let (small, large) = (many(0.003), many(0.010));
                 // How low the ankle comes over the land: on a heel that lies on it some 7 cm.
                 let low = slid.iter().map(|p| p.at[foot].y - if on_rough { lies(p.at[foot].x, p.at[foot].z) } else { 0.0 }).fold(f32::MAX, f32::min);
-                let line = format!("{} {turns} {fps} leg {leg}: {small:.1}/s over 3 mm, {large:.1}/s over 1 cm; goes {:.1} cm, most {:.1}; bends {:.1} deg, most {:.1}; ankle {:.1} cm up at least", if on_rough { "rough" } else { "flat" }, far.0 * 100.0, far.1 * 100.0, bend.0, bend.1, low * 100.0);
-                if if on_rough { large } else { small } > 2.0 || low < if on_rough { -0.01 } else { 0.02 } {
+                // And the knee, which is some 6 cm thick: seen from one's own eyes it would be gone into the sand.
+                let knee = slid.iter().map(|p| p.at[shin].y - if on_rough { lies(p.at[shin].x, p.at[shin].z) } else { 0.0 }).fold(f32::MAX, f32::min);
+                let line = format!("{} {turns} {fps} leg {leg}: {small:.1}/s over 3 mm, {large:.1}/s over 1 cm; goes {:.1} cm, most {:.1}; bends {:.1} deg, most {:.1}; ankle {:.1} cm up at least, knee {:.1}", if on_rough { "rough" } else { "flat" }, far.0 * 100.0, far.1 * 100.0, bend.0, bend.1, low * 100.0, knee * 100.0);
+                if if on_rough { large } else { small } > 2.0 || low < if on_rough { 0.03 } else { 0.045 } || knee < 0.12 {
                     wrong.push(line.clone());
                 }
                 said.push(line);
@@ -347,4 +357,10 @@ fn a_slide_holds_nobody_back() {
     }
     let line = said.iter().map(|s| s.1.clone()).collect::<Vec<_>>().join(" || ");
     assert!(said.iter().all(|s| s.0) && !SAYS, "HELD {line}");
+}
+
+#[test]
+fn stop_says() {
+    goes(false, Way::StartsAndStops, 61.0);
+    panic!("STOPS {}", STOP.lock().unwrap());
 }
