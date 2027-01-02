@@ -1,0 +1,7 @@
+{"area": "twinmoon_cove", "legs": [
+  {"name": "company is switched on", "from": [-4, 3, 13], "to": [-4, 14], "expect": "reach", "ask": [{"type": "switch", "names": ["company"], "on": true}], "linger": 2},
+  {"name": "join the one who hosts", "to": [-4, 15], "expect": "reach", "ask": [{"type": "company", "ask": {"join": {"at": "127.0.0.1:8811"}}}], "says": "You are with ", "linger": 20},
+  {"name": "they stand a few steps off", "to": [-4, 14], "expect": "reach", "ask": [{"type": "company", "ask": "who"}], "says": " m off", "linger": 1},
+  {"name": "until the host shuts the door", "to": [-4, 15], "expect": "reach", "says": "The host is gone.", "linger": 300},
+  {"name": "alone without having said so", "to": [-4, 14], "expect": "reach", "ask": [{"type": "company", "ask": "who"}], "says": "You are alone", "linger": 1}
+]}
