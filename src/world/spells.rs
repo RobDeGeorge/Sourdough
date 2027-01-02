@@ -250,7 +250,7 @@ struct Sign(usize);
 /// The glow in the right hand, and in it that of one spell.
 #[derive(Component)]
 struct Palm;
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 struct Gleam(usize);
 #[derive(Component)]
 struct Splinter(u32);
@@ -281,7 +281,7 @@ impl Plugin for SpellsPlugin {
                 set_up.run_if(resource_exists::<Coming>.and_then(resource_exists::<shots::Kit>).and_then(resource_exists::<Air>).and_then(resource_exists::<Rocks>).and_then(resource_exists::<CurrentArea>)),
                 (wield.in_set(super::in_hand::Holds), turn, chill).chain().after(CameraSystems).after(super::in_hand::Shows).before(shots::Flies).in_set(crate::state::Playing),
                 // Whoever is seen from outside holds the book elsewhere.
-                ring.after(turn).after(super::gloves::Wears).in_set(crate::state::Playing),
+                lay_ring.after(turn).after(super::gloves::Wears).in_set(crate::state::Playing),
             ),
         );
     }
@@ -397,7 +397,7 @@ fn living<T: Component + Copy>(commands: &mut Commands, on: Entity, tag: T, spel
 
 /// The ring over the book, `spell_wheel.rs`: it hangs on the book, wherever that is held, and stands as the eye looks.
 #[allow(clippy::type_complexity)]
-fn ring(
+fn lay_ring(
     wheel: Res<Wheel>,
     (feel, switches): (Res<Feel>, Res<Switches>),
     books: Query<&Transform, (With<Book>, Without<Ring>, Without<Seal>, Without<Mote>)>,
@@ -844,6 +844,6 @@ mod tests {
         _ = IntoSystem::into_system(wield).initialize(&mut world);
         _ = IntoSystem::into_system(turn).initialize(&mut world);
         _ = IntoSystem::into_system(set_up).initialize(&mut world);
-        _ = IntoSystem::into_system(ring).initialize(&mut world);
+        _ = IntoSystem::into_system(lay_ring).initialize(&mut world);
     }
 }
