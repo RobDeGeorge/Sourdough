@@ -60,34 +60,56 @@ tube(wind, 0.0022 * np.sin((w - 0.45) / (np.pi - 0.9) * np.pi) ** 0.5 + 1e-5, "H
 tube(wind * [-1, 1, -1], 0.0022 * np.sin((w - 0.45) / (np.pi - 0.9) * np.pi) ** 0.5 + 1e-5, "Hop_Glass_Swirl", "Hop_Glow", 8, False)
 
 # The pouch it lives in on the hip: soft leather gathered at the neck by a cord, and a loop for the belt on the side of the body (-x).
-rows = np.array([[-0.056, 0.004], [-0.055, 0.018], [-0.050, 0.032], [-0.040, 0.043], [-0.022, 0.049], [0.000, 0.0495], [0.020, 0.046], [0.034, 0.039], [0.042, 0.033], [0.048, 0.034], [0.056, 0.040], [0.062, 0.044]])
-k = np.linspace(0, 1, 23)
-high, wide = (np.interp(k, np.linspace(0, 1, len(rows)), rows[:, i]) for i in (0, 1))
-for _ in range(1):
-    high[1:-1], wide[1:-1] = (high[:-2] + 2 * high[1:-1] + high[2:]) / 4, (wide[:-2] + 2 * wide[1:-1] + wide[2:]) / 4
+# Two of them: open, with the glass in it, and drawn shut while the glass is out (the owner's note 186: one looked through it to the ground).
+ROWS = np.array([[-0.056, 0.004], [-0.055, 0.018], [-0.050, 0.032], [-0.040, 0.043], [-0.022, 0.049], [0.000, 0.0495], [0.020, 0.046], [0.034, 0.039], [0.042, 0.033], [0.048, 0.034], [0.056, 0.040], [0.062, 0.044]])
+SHUT = np.array([[-0.056, 0.004], [-0.055, 0.018], [-0.050, 0.031], [-0.040, 0.041], [-0.024, 0.046], [-0.004, 0.045], [0.014, 0.037], [0.027, 0.024], [0.035, 0.012], [0.041, 0.0085], [0.049, 0.015], [0.055, 0.021]])
+THICK = 0.0022
 turn = np.linspace(0, 2 * np.pi, 49)
-folds = np.clip((high + 0.01) / 0.05, 0, 1)[:, None] ** 2 * (0.0022 * np.cos(11 * turn) + 0.0012 * np.cos(7 * turn + 1.3))[None]
-# It sags a little to the front, as anything heavy in leather does.
-sags = 0.004 * np.sin(np.clip((0.03 - high) / 0.085, 0, 1) * np.pi)[:, None]
-r = wide[:, None] + folds
-skin = np.stack([r * np.cos(turn), np.repeat(high[:, None], 49, 1), r * np.sin(turn) - sags], -1)
-du, dv = np.gradient(skin, axis=0), np.gradient(skin, axis=1)
-dv[:, 0] = dv[:, -1] = (skin[:, 1] - skin[:, -2]) / 2
-out = np.cross(dv, du)
-out /= np.linalg.norm(out, axis=2, keepdims=True) + 1e-12
-out *= np.sign((out * np.stack([np.cos(turn), 0 * turn, np.sin(turn)], -1)[None]).sum(2).mean())
-grid(skin, out, "Hop_Pouch", "Hop_Leather")
-# The lining, seen from above into the open neck.
-grid(skin[13:] - out[13:] * 0.0018, -out[13:], "Hop_Pouch", "Hop_Lining")
-a = np.linspace(0, 2 * np.pi, 44, endpoint=False)
-tube(np.stack([0.0355 * np.cos(a), 0.0425 + 0.0008 * np.cos(11 * a), 0.0355 * np.sin(a)], 1), 0.0022, "Hop_Pouch", "Hop_Cord", 8)
-for s, long in ((1, 0.046), (-1, 0.034)):
-    k = np.linspace(0, 1, 14)
-    tube(np.stack([0.034 + 0.016 * np.sin(k * 1.9), 0.042 - long * k, s * (0.004 + 0.010 * k) - 0.004], 1), 0.0017 + 0.0016 * np.exp(-((k - 0.9) / 0.06) ** 2), "Hop_Pouch", "Hop_Cord", 7, False)
-k = np.linspace(0, 2 * np.pi, 30, endpoint=False)
-loop = np.stack([-0.046 + 0.007 * np.cos(k), 0.040 + 0.030 * np.sin(k), 0 * k], 1)
-for z in (-0.010, -0.005, 0.0, 0.005, 0.010):
-    tube(loop + [0, 0, z], 0.0027, "Hop_Pouch", "Hop_Leather", 6)
+
+
+def normals(skin):
+    du, dv = np.gradient(skin, axis=0), np.gradient(skin, axis=1)
+    dv[:, 0] = dv[:, -1] = (skin[:, 1] - skin[:, -2]) / 2
+    out = np.cross(dv, du)
+    out /= np.linalg.norm(out, axis=2, keepdims=True) + 1e-12
+    return out * np.sign((out * np.stack([np.cos(turn), 0 * turn, np.sin(turn)], -1)[None]).sum(2).mean())
+
+
+def pouch(name, rows, neck, cord, gathers):
+    k = np.linspace(0, 1, 23)
+    high, wide = (np.interp(k, np.linspace(0, 1, len(rows)), rows[:, i]) for i in (0, 1))
+    high[1:-1], wide[1:-1] = (high[:-2] + 2 * high[1:-1] + high[2:]) / 4, (wide[:-2] + 2 * wide[1:-1] + wide[2:]) / 4
+    folds = np.clip((high + 0.01) / 0.05, 0, 1)[:, None] ** 2 * (0.0022 * np.cos(11 * turn) + 0.0012 * np.cos(7 * turn + 1.3))[None]
+    # It sags a little to the front, as anything heavy in leather does.
+    sags = 0.004 * np.sin(np.clip((0.03 - high) / 0.085, 0, 1) * np.pi)[:, None]
+    r = wide[:, None] + folds * (1 + gathers * np.clip((high - 0.005) / 0.03, 0, 1))[:, None] * np.clip(wide / 0.033, 0.25, 1)[:, None]
+    skin = np.stack([r * np.cos(turn), np.repeat(high[:, None], 49, 1), r * np.sin(turn) - sags], -1)
+    out = normals(skin)
+    grid(skin, out, name, "Hop_Leather")
+    # The inside, all the way down, never further in than the middle; and the rim between the two, as thick as the leather.
+    lining = skin - out * np.minimum(THICK, wide[:, None, None] * 0.45)
+    grid(lining, -out, name, "Hop_Lining")
+    edge = np.linspace(0, np.pi, 6)[:, None, None]
+    up = np.array([0, 1.0, 0])[None, None]
+    middle, half = (skin[-1] + lining[-1])[None] / 2, (skin[-1] - lining[-1])[None] / 2
+    grid(middle + half * np.cos(edge) + up * np.sin(edge) * THICK / 2, out[-1][None] * np.cos(edge) + up * np.sin(edge), name, "Hop_Leather")
+    # Both bottoms are closed.
+    for at, way, paint in ((skin[0], -1.0, "Hop_Leather"), (lining[0], 1.0, "Hop_Lining")):
+        disc = at.mean(0)[None] + (at - at.mean(0))[None] * np.array([1.0, 0.0])[:, None, None]
+        grid(disc, np.broadcast_to([0, way, 0], disc.shape).copy(), name, paint)
+    a = np.linspace(0, 2 * np.pi, 44, endpoint=False)
+    tube(np.stack([neck * np.cos(a), cord + 0.0008 * np.cos(11 * a), neck * np.sin(a)], 1), 0.0022, name, "Hop_Cord", 8)
+    for s, long in ((1, 0.046), (-1, 0.034)):
+        k = np.linspace(0, 1, 14)
+        tube(np.stack([neck - 0.0015 + (0.0505 - neck) * np.sin(k * 1.9), cord - long * k, s * (0.004 + 0.010 * k) - 0.004], 1), 0.0017 + 0.0016 * np.exp(-((k - 0.9) / 0.06) ** 2), name, "Hop_Cord", 7, False)
+    k = np.linspace(0, 2 * np.pi, 30, endpoint=False)
+    loop = np.stack([(-0.046 if gathers == 0 else -0.042) + 0.007 * np.cos(k), (0.040 if gathers == 0 else 0.016) + 0.030 * np.sin(k), 0 * k], 1)
+    for z in (-0.010, -0.005, 0.0, 0.005, 0.010):
+        tube(loop + [0, 0, z], 0.0027, name, "Hop_Leather", 6)
+
+
+pouch("Hop_Pouch", ROWS, 0.0385, 0.0425, 0.0)
+pouch("Hop_Pouch_Shut", SHUT, 0.0115, 0.0400, 0.7)
 
 PAINTS = {
     "Hop_Ball": dict(pbrMetallicRoughness=dict(baseColorFactor=[0.012, 0.045, 0.13, 1], metallicFactor=0, roughnessFactor=0.08)),
