@@ -688,6 +688,9 @@ impl Moves {
         if m.ground.is_some() {
             (self.last_wall, self.caught, self.leapt) = (None, None, false);
             (self.floor, self.scaled) = (m.feet().y, None);
+        } else {
+            // Nor from higher than one is by now: after a fall, a portal or the hop glass.
+            self.floor = self.floor.min(m.feet().y);
         }
         // By how fast one goes and not by the key: whoever lets go of Shift a moment before Ctrl (0.24 s from a full run) slides
         // as well, at the speed of before (note 137). A wall in between has the last word.
@@ -787,7 +790,8 @@ impl Moves {
         let Some((into, far)) = upright(m, &solids.tall, ask.way, CATCHES, &[0.5, 1.2, 1.85]) else { return false };
         let same = |wall: Option<Vec3>| wall.is_some_and(|out| out.dot(into) < -0.8);
         let feet = m.feet().y;
-        let goal = self.floor.max(feet - 1.0) + r.scale_high - r.hands;
+        // From there and nowhere else, or one got up between two walls for ever.
+        let goal = self.floor + r.scale_high - r.hands;
         if ask.way.normalize_or_zero().dot(into) < UPRIGHT || same(self.scaled) || same(self.last_wall) || goal - feet < 0.2 {
             return false;
         }
@@ -1677,6 +1681,26 @@ mod tests {
         assert!(path.windows(2).all(|p| p[0].0.feet().distance(p[1].0.feet()) < 0.2), "it jumped");
         let end = path.last().unwrap().0;
         assert!(end.ground.is_some() && !end.low && (end.feet().y - 2.6).abs() < 0.05, "{end:?}");
+    }
+
+    /// Claude-5's find: from wall to wall one must not get higher than one wall lets one.
+    #[test]
+    fn no_row_of_walls_is_gone_up_further_than_one() {
+        let tower = |far: f32| (Collider::cylinder(far, 20.0), Transform::from_xyz(far, 10.0, 0.0));
+        let wall = || block(Vec3::new(3.0, 20.0, 12.0), Vec3::new(1.5, 10.0, 0.0));
+        let corner = vec![wall(), block(Vec3::new(12.0, 20.0, 3.0), Vec3::new(-6.0, 10.0, 2.5))];
+        let facing = vec![wall(), block(Vec3::new(3.0, 20.0, 12.0), Vec3::new(-4.1, 10.0, 0.0))];
+        for (what, solids, other) in [("a corner", corner, Vec3::Z), ("two walls", facing, Vec3::NEG_X), ("a tower", vec![tower(3.0)], Vec3::ZERO)] {
+            for every in [7, 20, 35] {
+                let path = flows(&mut world(solids.clone()), Vec3::X * -1.2, 8.0, (true, true, true), Flow { scales: true, ..FLOWS }, move |m, _, i| {
+                    let round = (Vec3::new(3.0, 0.0, 0.0) - m.pos).with_y(0.0).normalize_or(Vec3::X);
+                    let way = if other == Vec3::ZERO { (round + round.cross(Vec3::Y) * 0.5).normalize() } else if (i / every) % 2 == 0 { Vec3::X } else { other };
+                    (way, i % every == 0, false)
+                });
+                let high = path.iter().filter(|(_, s)| s.scaling().is_some()).map(|(m, _)| m.feet().y).fold(0.0, f32::max);
+                assert!(high < 2.35, "{what}, every {every}: {high}");
+            }
+        }
     }
 
     /// The owner's wall (note 172): 4 m up to an edge with the boulder close behind it, from the grass below the steps.
