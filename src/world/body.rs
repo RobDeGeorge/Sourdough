@@ -910,6 +910,7 @@ fn stand(
     if bare.is_none() {
         on.sinks(from_outside, &pose, rest, eyes, &camera, dt);
         on.tell(Trunk::of(&pose, rest, eyes), &pose, &camera, dt);
+        on.settles(camera.rotation);
     }
     if let Some(bare) = &bare {
         let own = &mut *own;
