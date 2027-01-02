@@ -27,6 +27,8 @@ const FOOT_FAST: f32 = 14.0;
 const FOLDS: f32 = 0.27;
 /// So far down the hips go for a leg that is too short for where its foot stands, metres.
 const GIVES: f32 = 0.13;
+/// A step so far down is no place for the other foot of somebody who stands: both stand on the same one.
+const DEEP: f32 = 0.11;
 /// How thick a knee is, from the joint to its front.
 const KNEE_DEEP: f32 = 0.075;
 
@@ -846,13 +848,20 @@ impl Lives {
         }
         let legs = rest[LEGS[0][1]].distance(rest[LEGS[0][3]]) + rest[LEGS[0][3]].distance(rest[LEGS[0][4]]);
 
+        // What one can stand on without going down for it: ground, and not a whole step lower.
+        let base = self.base;
+        let bears = |p: Vec3| {
+            let (high, up) = ground(p);
+            up != Vec3::ZERO && base - high < DEEP
+        };
+
         // Standing for a moment with the feet in each other's way, he sets one right, then the other.
         self.quiet = if stands { self.quiet + dt } else { 0.0 };
         // A foot left far behind is not waited for as long as one a little out of place.
         let far = self.feet.iter().any(|f| f.off.0.with_y(0.0).length() > 0.14);
         if self.quiet > if far { 0.16 } else { 0.30 } {
             // Nothing under it is as wrong as can be: he came to a stop with that one out over the edge.
-            let wrong = [0, 1].map(|leg| if self.feet[leg].held.is_some_and(|at| ground(at).1 == Vec3::ZERO) { 1.0 } else { self.feet[leg].off.0.with_y(0.0).length() });
+            let wrong = [0, 1].map(|leg| if self.feet[leg].held.is_some_and(|at| !bears(at)) { 1.0 } else { self.feet[leg].off.0.with_y(0.0).length() });
             let leg = (wrong[1] > wrong[0]) as usize;
             // At ease nobody minds a foot that is a little out of place.
             if wrong[leg] > 0.06 + 0.06 * self.eased + if self.settled > 1.3 { 0.12 } else { 0.0 } {
@@ -866,9 +875,9 @@ impl Lives {
         self.settled = if plays { self.settled + dt } else { 0.0 };
         // Where there is ground for somebody whose middle is out over the edge already: one stands there with the better half of a foot.
         let slow = m.ground && m.vel.with_y(0.0).length() < 0.6;
-        let firm = if slow && ground(m.feet).1 == Vec3::ZERO {
+        let firm = if slow && !bears(m.feet) {
             let round = [0.12, 0.22, 0.32].into_iter().flat_map(|far| (0..8).map(move |k| facing(k as f32 * std::f32::consts::FRAC_PI_4) * Vec3::Z * far));
-            round.map(|by| m.feet + by).find(|p| ground(*p).1 != Vec3::ZERO).unwrap_or(m.feet)
+            round.map(|by| m.feet + by).find(|p| bears(*p)).unwrap_or(m.feet)
         } else {
             m.feet
         };
@@ -889,12 +898,12 @@ impl Lives {
             // Who stands at an edge has both feet on it: the one that would be out over nothing comes in, no further than it must.
             let came = foot.inwards;
             foot.inwards = Vec3::ZERO;
-            if slow && ground(there).1 == Vec3::ZERO {
+            if slow && !bears(there) {
                 let home = (firm - there).with_y(0.0);
                 let (mut out, mut on) = (0.0, 1.0);
                 for _ in 0..5 {
                     let k = (out + on) * 0.5;
-                    if ground(there + home * k).1 == Vec3::ZERO { out = k } else { on = k }
+                    if !bears(there + home * k) { out = k } else { on = k }
                 }
                 foot.inwards = home * on;
             }
@@ -928,7 +937,7 @@ impl Lives {
                 // From where it stood, wherever the take is by now.
                 Some(_) => (foot.held, foot.off) = (None, ((foot.was - there).with_y(foot.off.0.y), Vec3::ZERO)),
                 // On its way in from over the edge it is not down yet.
-                None if down && foot.off.0.with_y(0.0).length() < LETS_GO * 0.9 && !(slow && ground(there + foot.off.0).1 == Vec3::ZERO) => foot.held = Some((there + foot.off.0).with_y(there.y)),
+                None if down && foot.off.0.with_y(0.0).length() < LETS_GO * 0.9 && !(slow && !bears(there + foot.off.0)) => foot.held = Some((there + foot.off.0).with_y(there.y)),
                 None => {}
             }
             // On its way to where it should stand it is lifted: a step, and no sliding.
@@ -1302,8 +1311,9 @@ mod tests {
     fn at_an_edge_both_feet_stand_on_it() {
         let (rest, _) = made();
         for way in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
-            for from in [0.0, 4.6, 8.4] {
-                let land = move |p: Vec3| if p.dot(way) < 0.06 { (0.0, Vec3::Y) } else { (0.0, Vec3::ZERO) };
+            // Water, or the next step of a stair.
+            for (from, drop) in [0.0, 4.6, 8.4].into_iter().flat_map(|from| [None, Some(0.14), Some(0.18), Some(0.28), Some(0.42)].map(|drop| (from, drop))) {
+                let land = move |p: Vec3| if p.dot(way) < 0.06 { (0.0, Vec3::Y) } else { drop.map_or((0.0, Vec3::ZERO), |drop| (-drop, Vec3::Y)) };
                 let mut lives = Lives::new(&rest);
                 let (dt, stops) = (1.0 / 60.0, 1.0);
                 let mut feet = way * -from * (stops + 0.1);
@@ -1320,18 +1330,18 @@ mod tests {
                         let down = lives.feet[l].held.is_some();
                         if let Some(was) = &last {
                             let jump = (b.at[leg[5]] - was.at[leg[5]] - vel * dt).length();
-                            assert!(jump < 0.30, "{way} from {from}: a foot jumps {jump} at {t}");
+                            assert!(jump < 0.30, "{way} from {from}, {drop:?} down: a foot jumps {jump} at {t}");
                         }
                         let off = b.at[leg[5]] - feet;
-                        assert!(t < 3.0 || !down || land(b.at[leg[5]]).1 != Vec3::ZERO, "{way} from {from}: at {t} a foot is over the water, {off}");
-                        assert!(t < 5.0 || !down || off.y < rest[leg[5]].y + 0.03, "{way} from {from}: at {t} a foot is in the air, {off}");
+                        assert!(t < 3.0 || !down || land(b.at[leg[5]] - way * 0.005) == (0.0, Vec3::Y), "{way} from {from}, {drop:?} down: at {t} a foot is over the water, {off}");
+                        assert!(t < 5.0 || !down || off.y < rest[leg[5]].y + 0.03, "{way} from {from}, {drop:?} down: at {t} a foot is in the air, {off}");
                     }
                     // Once set right they stay, but for the one step of somebody who puts his weight on the other leg: nobody treads there.
                     let held = lives.feet.map(|f| f.held.is_some());
                     steps += if t > 4.0 { (0..2).filter(|l| was_held[*l] && !held[*l]).count() } else { 0 };
                     was_held = held;
-                    assert!(steps < 3, "{way} from {from}: {steps} steps by {t}");
-                    assert!(i < 419 || held == [true; 2], "{way} from {from}: a foot never comes down");
+                    assert!(steps < 3, "{way} from {from}, {drop:?} down: {steps} steps by {t}");
+                    assert!(i < 419 || held == [true; 2], "{way} from {from}, {drop:?} down: a foot never comes down");
                     last = Some(b);
                 }
             }
