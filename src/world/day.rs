@@ -526,6 +526,7 @@ pub(super) fn air_now(area: &CurrentArea, now: &Now, origin: &Origin, further: &
     // Both in one number: `cellar_says` in air.wesl.
     air.house_up.w = cellar.0 + 16.0 * f32::from(unspared.0);
     air.tent = cellar.1;
+    air.reached_all.z = super::air::spared_shadows(rich.2);
     air
 }
 
