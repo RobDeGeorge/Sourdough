@@ -54,6 +54,7 @@ use bevy::input::ButtonState;
 use bevy::input::InputSystems;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
+use bevy::ui::UiSystems;
 use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode};
 
 use crate::messages::{ToGame, ToUi};
@@ -144,7 +145,9 @@ impl Plugin for DesktopUiPlugin {
             .add_plugins((figure::FigurePlugin, flesh::FleshPlugin, maker::MakerPlugin, whole::WholePlugin))
             .add_observer(draw_here)
             // By itself and first of all, so that no panel can stand in the way of leaving.
+            .init_resource::<look::SheetScale>()
             .add_systems(PreUpdate, (way_out.after(InputSystems), grow))
+            .add_systems(PostUpdate, look::size_sheets.after(UiSystems::Prepare).before(UiSystems::Propagate))
             .add_systems(Update, (hear_game, press_keys, open_soon, show, hold_mouse, window_size).chain());
         pages_sleep(app);
         #[cfg(feature = "autotest")]
@@ -191,23 +194,17 @@ fn grown(wide: f32, high: f32) -> f32 {
     ((high / 1080.0).min(wide / 1440.0) * 12.0).round().clamp(12.0, 48.0) / 12.0
 }
 
-fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, panel: Res<Panel>, theme: Res<look::Theme>, picture: Option<Res<Picture>>, images: Res<Assets<Image>>, mut scale: ResMut<UiScale>) {
-    let needs = match *panel {
-        Panel::Person | Panel::Bag => Some(look::SHEET),
-        Panel::Paused | Panel::Picture if theme.terminal() => Some(look::SHEET),
-        _ => None,
-    };
-    let to = match &window {
-        // These are whole sheets: all of one is to be seen, however small the window.
-        Some(window) => needs.map_or_else(|| grown(window.width(), window.height()), |needs| fitting(window.size(), needs)),
-        None => match needs {
-            Some(needs) => picture.and_then(|p| images.get(&p.0)).map_or(1.0, |p| fitting(p.size_f32(), needs)),
-            None => 1.0,
-        },
+/// Whatever is open: compass, map, card and talk have their size from the window alone.
+fn grow(window: Option<Single<&Window, With<PrimaryWindow>>>, picture: Option<Res<Picture>>, images: Res<Assets<Image>>, mut scale: ResMut<UiScale>, mut sheet: ResMut<look::SheetScale>) {
+    let (to, room) = match &window {
+        Some(window) => (grown(window.width(), window.height()), Some(window.size())),
+        None => (1.0, picture.and_then(|p| images.get(&p.0)).map(|p| p.size_f32())),
     };
     if scale.0 != to {
         scale.0 = to;
     }
+    // All of a sheet is to be seen, however small the window.
+    sheet.set_if_neq(look::SheetScale(room.map_or(1.0, |room| fitting(room, look::SHEET))));
 }
 
 fn fitting(room: Vec2, needs: Vec2) -> f32 {
@@ -410,6 +407,44 @@ mod tests {
     fn letters_grow_only_on_large_screens() {
         let sizes = [(1280.0, 720.0), (1920.0, 1080.0), (2560.0, 1440.0), (3840.0, 2160.0), (1080.0, 1920.0), (3440.0, 1440.0), (0.0, 0.0)];
         assert_eq!(sizes.map(|(wide, high)| grown(wide, high)), [1.0, 1.0, 16.0 / 12.0, 2.0, 1.0, 16.0 / 12.0, 1.0]);
+    }
+
+    /// The owner's note 191: the compass grew when the bag opened. Map and notes hang on the window by their roots as these do.
+    #[test]
+    fn what_belongs_to_playing_keeps_its_size_and_place_whatever_opens() {
+        use bevy::ui::{ComputedNode, UiGlobalTransform};
+        #[derive(Component)]
+        struct Page;
+
+        for (wide, high) in [(1280, 689), (1920, 1080), (2560, 1440), (1713, 901)] {
+            for dots in [1.0, 1.25] {
+                let mut app = look::laid_out((wide, high), dots, Panel::None);
+                app.world_mut().run_system_cached(hud::setup).unwrap();
+                app.world_mut().run_system_cached(rate::setup).unwrap();
+                app.world_mut().run_system_cached(|commands: Commands| place::setup(commands, true)).unwrap();
+                let playing: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<ComputedNode>>().iter(app.world()).collect();
+                assert!(playing.len() > 20);
+                let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
+                let page = app.world_mut().spawn((Page, look::Sheet { always: true }, whole)).id();
+                app.world_mut().run_system_cached_with(|page: In<Entity>, mut commands: Commands| _ = look::frame(&mut commands, *page), page).unwrap();
+                (0..3).for_each(|_| app.update());
+                let places = |app: &App| -> Vec<(Vec2, Vec2)> {
+                    playing.iter().map(|e| (app.world().get::<ComputedNode>(*e).unwrap().size, app.world().get::<UiGlobalTransform>(*e).unwrap().translation)).collect()
+                };
+                let before = places(&app);
+                assert!(before.iter().filter(|(size, _)| size.min_element() > 0.0).count() > 10);
+                for panel in [Panel::Bag, Panel::Person, Panel::Paused, Panel::Picture, Panel::Console, Panel::None] {
+                    app.insert_resource(panel);
+                    (0..3).for_each(|_| app.update());
+                    let worst = places(&app).iter().zip(&before).map(|(a, b)| (a.0 - b.0).abs().max((a.1 - b.1).abs()).max_element()).fold(0.0, f32::max);
+                    assert!(worst < 0.01, "{wide}x{high} at {dots}, {:?}: {worst} dots off", app.world().resource::<Panel>());
+                    // And the page is as large as the window lets it be.
+                    let frame = app.world_mut().query_filtered::<&ComputedNode, With<look::Frame>>().single(app.world()).unwrap().size;
+                    let fits = Vec2::new(wide as f32, high as f32) / look::SHEET;
+                    assert!((frame - look::FRAME * fits.min_element()).abs().max_element() < 1.5, "{wide}x{high} at {dots}: {frame}");
+                }
+            }
+        }
     }
 
     /// Shut, they sleep; in the picture that opens one they are awake, and after it closes until they have cleared away.
