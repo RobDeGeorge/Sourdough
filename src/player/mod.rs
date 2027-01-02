@@ -257,7 +257,7 @@ fn move_player(
             }
             let both = Both { tall: with(false), low: with(true) };
             let jump = if quick && switches.on("forgiving_jumps") { moves.press(&mut motion, &both, jump, surface, &area.recipes.moves, time.delta()) } else { jump };
-            let keeps_on = Flow { keeps: switches.on("keeps_speed"), turns: switches.on("steers_air"), leaps: switches.on("slides_leap"), unders: switches.on("passes_under"), hands: switches.on("quick_hands"), slopes: switches.on("slopes_pay"), walls: switches.on("walls_hold"), rims: switches.on("falls_softly"), through: switches.on("runs_through") };
+            let keeps_on = Flow { keeps: switches.on("keeps_speed"), turns: switches.on("steers_air"), leaps: switches.on("slides_leap"), unders: switches.on("passes_under"), hands: switches.on("quick_hands"), slopes: switches.on("slopes_pay"), walls: switches.on("walls_hold"), rims: switches.on("falls_softly"), through: switches.on("runs_through"), scales: climb.3 && !climb.2 };
             let sprint = if quick && keeps_on.through { moves.runs_on(&motion, intent.hurries(), intent.walk_direction(), &area.recipes.moves, time.delta()) } else { intent.hurries() };
             let ask = Ask { way: intent.walk_direction(), sprint, jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs") && !climb.2, climb: climb.0, cable: climb.1, keys: Vec2::new(intent.travel.x, intent.travel.z), flow: keeps_on };
             let moved = quick && moves.advance(&mut motion, &both, ask, &area.recipes.moves, time.delta());
