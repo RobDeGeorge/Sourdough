@@ -42,6 +42,8 @@ const SINKS: [f32; 2] = [0.002, 0.018];
 const WAIST: [f32; 2] = [0.001, 0.008];
 const VEST: [f32; 2] = [0.0, 0.005];
 const BOX: f32 = 0.03;
+/// Above every hem: what has a jersey on all four sides there is inside of it.
+const LID: f32 = 0.93;
 /// What is covered is left out from so far behind the hem on, measured along the cloth.
 const GONE: f32 = 0.045;
 
@@ -74,7 +76,11 @@ impl<'a> Over<'a> {
     }
 
     fn hit(&self, from: Vec3, way: Vec3) -> Option<(Hit, f32)> {
-        let to = from + way * FAR;
+        self.hit_within(from, way, FAR)
+    }
+
+    fn hit_within(&self, from: Vec3, way: Vec3, most: f32) -> Option<(Hit, f32)> {
+        let to = from + way * most;
         let (low, high) = ((from.min(to) / BOX).floor().as_ivec3(), (from.max(to) / BOX).floor().as_ivec3());
         let mut best: Option<(f32, usize, usize, Vec3)> = None;
         for x in low.x..=high.x {
@@ -92,7 +98,7 @@ impl<'a> Over<'a> {
                         let s = from - a;
                         let q = s.cross(e);
                         let (u, v, far) = (s.dot(h) / det, way.dot(q) / det, f.dot(q) / det);
-                        if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && far > 0.0 && far < FAR && best.is_none_or(|b| far < b.0) {
+                        if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && far > 0.0 && far < most && best.is_none_or(|b| far < b.0) {
                             best = Some((far, *l as usize, *i as usize, Vec3::new(1.0 - u - v, u, v)));
                         }
                     }
@@ -105,6 +111,13 @@ impl<'a> Over<'a> {
     /// What lies over each point of a piece, looked for from a little inside: here and there it was made lying outside of it. How far it is, too, less than nothing there.
     fn all(&self, layer: &Layer) -> Vec<Option<(Hit, f32)>> {
         layer.points.iter().zip(&layer.normals).map(|(p, n)| self.hit(*p - *n * 0.015, *n).map(|(hit, far)| (hit, far - 0.015))).collect()
+    }
+
+    /// Trousers are closed on top, and that lid looks up, where nothing is: what lies inside a jersey all around is covered too.
+    fn inside(&self, layer: &Layer, i: usize) -> bool {
+        layer.name.starts_with("Bottom")
+            && layer.points[i].y > LID
+            && [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].iter().all(|way| self.hit_within(layer.points[i], *way, 0.45).is_some())
     }
 
     /// How the cloth is pulled there.
@@ -168,9 +181,10 @@ fn from_cover(layer: &Layer, one: &[usize], covered: &[bool]) -> (Vec<f32>, Vec<
 
 /// Has everything that is covered go with what covers it, and what one sees beside a hem go with that hem, less and less. Hands
 /// back how much deeper each point of a covered piece should lie: where it was made touching what is over it, or outside of it. And
-/// how much of that the arms heed: a shirt that gives way at the edge of its waistcoat makes nobody thinner for them.
-pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<[f32; 2]>> {
-    let mut deeper: HashMap<&'static str, Vec<[f32; 2]>> = HashMap::new();
+/// how much of that the arms heed: a shirt that gives way at the edge of its waistcoat makes nobody thinner for them. The third is how
+/// well it is covered there, 0 to 1, and for trousers up to 3 where the cloth over them reaches far beyond: on whoever wears their clothes close they may lie deeper still, and nobody sees it.
+pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<[f32; 3]>> {
+    let mut deeper: HashMap<&'static str, Vec<[f32; 3]>> = HashMap::new();
     for (inner, outer) in UNDER {
         let Some(at) = all.iter().position(|l| l.name == inner) else { continue };
         let (index, weight) = {
@@ -182,9 +196,10 @@ pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<[f32; 2]>> {
             let one = welded(&layer.points);
             let hits = over.all(layer);
             let covered: Vec<bool> = one.iter().map(|i| hits[*i].is_some()).collect();
-            let hidden = from_hem(layer, &one, &covered, SINKS[1]);
+            let under: Vec<bool> = one.iter().map(|i| covered[*i] || over.inside(layer, *i)).collect();
+            let hidden = from_hem(layer, &one, &under, 0.045);
             let (seen, beside) = from_cover(layer, &one, &covered);
-            let deep = deeper.entry(inner).or_insert_with(|| vec![[0.0; 2]; one.len()]);
+            let deep = deeper.entry(inner).or_insert_with(|| vec![[0.0; 3]; one.len()]);
             let (mut index, mut weight) = (layer.index.clone(), layer.weight.clone());
             // Trousers were made wider than the hem that hangs over them, and stood out through it even on whoever only stands; a shirt
             // stood out at the edges of its waistcoat. They give way further, and nearer to the edge.
@@ -201,7 +216,16 @@ pub fn follow(all: &mut [Layer]) -> HashMap<&'static str, Vec<[f32; 2]>> {
                     let by = |sinks: [f32; 2], most: f32| (LIES - gap).clamp(0.0, most) * smooth(sinks[0], sinks[1], hidden[i]);
                     let gives = by(sinks, most_deep);
                     let heeded = if inner == "Top_Shirt_Under" { by(SINKS, 0.012) } else { gives };
-                    deep[i] = [deep[i][0].max(gives), deep[i][1].max(heeded)];
+                    let covers = smooth(sinks[0], match sinks { WAIST => 0.040, VEST => 0.015, _ => sinks[1] }, hidden[i])
+                        * match sinks {
+                            WAIST => 2.2,
+                            VEST if !collar(layer, i) => 1.2,
+                            _ => 0.0,
+                        };
+                    deep[i] = [deep[i][0].max(gives), deep[i][1].max(heeded), deep[i][2].max(covers + if sinks == WAIST { 0.8 } else { 0.0 })];
+                } else if sinks == WAIST {
+                    // Just below the hem they are slimmer already, or they bulge out over it as soon as one bends.
+                    deep[i][2] = deep[i][2].max(0.8 * (1.0 - smooth(0.0, 0.045, seen[i])));
                 }
                 let mut pull = over.pull(hit).map(|w| w * t);
                 for k in 0..4 {
@@ -231,6 +255,8 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+pub static SHIRT_FROM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 /// Which triangles of each piece nobody ever sees, by the name of the piece: well under other cloth on every side.
 pub fn hidden(all: &[Layer]) -> HashMap<&'static str, Vec<bool>> {
     let mut out: HashMap<&'static str, Vec<bool>> = HashMap::new();
@@ -242,11 +268,14 @@ pub fn hidden(all: &[Layer]) -> HashMap<&'static str, Vec<bool>> {
         }
         let one = welded(&layer.points);
         let hits = over.all(layer);
-        let covered: Vec<bool> = one.iter().map(|i| hits[*i].is_some()).collect();
+        let covered: Vec<bool> = one.iter().map(|i| hits[*i].is_some() || over.inside(layer, *i)).collect();
+        // A light shirt shows through its dark waistcoat as white specks wherever a belly or a shoulder presses: it ends sooner.
+        let most = if inner == "Top_Shirt_Under" { 0.014 } else { GONE };
+        let from = f32::from_bits(SHIRT_FROM.load(std::sync::atomic::Ordering::Relaxed));
         let far = from_hem(layer, &one, &covered, GONE);
         let gone = out.entry(inner).or_insert_with(|| vec![false; layer.tris.len()]);
         for (gone, t) in gone.iter_mut().zip(&layer.tris) {
-            *gone |= t.iter().all(|i| covered[*i as usize] && far[*i as usize] > GONE);
+            *gone |= t.iter().all(|i| covered[*i as usize] && far[*i as usize] > if layer.points[*i as usize].y > from { most } else { GONE });
         }
     }
     out
@@ -285,7 +314,7 @@ mod tests {
         assert_eq!((pull(14, 2), pull(20, 7)), (1.0, 1.0), "it goes with the jersey");
         assert!((0..70).all(|i| all[0].index[i] == was[i] && all[0].weight[i][0] == 1.0), "what one sees is as it was");
         // It lies 6 mm under the jersey already.
-        assert!(deeper["Bottom_Work_Under"].iter().all(|d| *d == [0.0; 2]));
+        assert!(deeper["Bottom_Work_Under"].iter().all(|d| d[..2] == [0.0; 2]));
         assert!(all[0].weight.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-4));
     }
 
