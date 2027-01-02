@@ -53,6 +53,11 @@ pub struct PlayerIntent {
     pub second: bool,
     /// True for the one frame: put away what is held, or draw the next.
     pub next_tool: bool,
+    /// How far the mouse was moved by hand in this picture, in pixels, and how many notches its wheel went, away from one being 1.
+    pub hand: Vec2,
+    pub notches: f32,
+    /// How much of that turns the view: less than 1 while the hand turns something else, and then the wheel is not for the tools either.
+    pub turns_view: f32,
     pub sensitivity: f32,
     /// How many times nearer everything is seen: through a scope. The hand is as much steadier.
     pub zoom: f32,
@@ -82,6 +87,9 @@ impl Default for PlayerIntent {
             using: false,
             second: false,
             next_tool: false,
+            hand: Vec2::ZERO,
+            notches: 0.0,
+            turns_view: 1.0,
             sensitivity: 1.0,
             zoom: 1.0,
             pace: 1.0,
@@ -157,7 +165,11 @@ fn read_input(
     intent.pebble = false;
     intent.grab = false;
     (intent.use_hand, intent.using, intent.second, intent.next_tool) = (false, false, false, false);
-    let turned = wheel.as_mut().is_some_and(|w| w.read().count() > 0);
+    let (mut turned, mut notches) = (false, 0.0);
+    for by in wheel.iter_mut().flat_map(|w| w.read()) {
+        (turned, notches) = (true, notches + if by.y == 0.0 { 0.0 } else { by.y.signum() });
+    }
+    (intent.hand, intent.notches) = (Vec2::ZERO, if panel.0 { 0.0 } else { notches });
     if panel.0 {
         // In the browser a key let go while typing is never heard of: let go of them all now.
         // A window hears it, and the menu wants to know what is held down.
@@ -211,7 +223,7 @@ fn read_input(
         // Also when it was let go again within the same picture.
         intent.second = buttons.pressed(MouseButton::Right) || buttons.just_pressed(MouseButton::Right);
     }
-    intent.next_tool = keys.just_pressed(KeyZ) || turned;
+    intent.next_tool = keys.just_pressed(KeyZ) || turned && intent.turns_view >= 1.0;
 }
 
 /// How far the mouse was moved by hand. The first movement after it is caught may be the
@@ -230,7 +242,8 @@ fn hand(moves: impl Iterator<Item = Vec2>, caught: &mut bool) -> Vec2 {
 impl PlayerIntent {
     /// Turn by a mouse movement in pixels.
     pub fn turn(&mut self, pixels: Vec2) {
-        self.turn_radians(pixels * self.sensitivity * BASE_SENSITIVITY / self.zoom.max(1.0));
+        self.hand += pixels;
+        self.turn_radians(pixels * self.turns_view * self.sensitivity * BASE_SENSITIVITY / self.zoom.max(1.0));
     }
 
     fn turn_radians(&mut self, by: Vec2) {
