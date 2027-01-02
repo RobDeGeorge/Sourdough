@@ -79,7 +79,7 @@ fn set_up(
     assets: Res<AssetServer>,
     (land, plans, origin): (Res<Land>, Res<Assets<Plan>>, Res<Origin>),
     (handles, named): (Res<AreaHandles>, Res<Assets<Places>>),
-    area: Res<CurrentArea>,
+    (area, switches): (Res<CurrentArea>, Res<Switches>),
     (gltfs, nodes, shapes): (Res<Assets<Gltf>>, Res<Assets<GltfNode>>, Res<Assets<GltfMesh>>),
     (meshes, looks): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
     mut painted: ResMut<Assets<Painted>>,
@@ -149,6 +149,11 @@ fn set_up(
                     solid += 1;
                 }
                 continue;
+            }
+            // The plain shapes are smaller than these two: one went through the horn and into the upper half of the bellows (note 188).
+            if matches!(name, "Anvil" | "Bellows") && switches.on("still_solid") && let Some(shell) = meshes.get(&part.mesh).and_then(Collider::trimesh_from_mesh) {
+                commands.spawn((RigidBody::Static, shell, Name::new(format!("Solid_{name}_Itself")), node.transform, ChildOf(smithy)));
+                solid += 1;
             }
             let Some(paint) = part.material.as_ref().and_then(|m| paints.get(&m.id())) else { continue };
             let paint = water.as_ref().filter(|_| name == "Quench_Water").unwrap_or(paint);

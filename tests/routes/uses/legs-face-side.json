@@ -1,0 +1,70 @@
+{
+ "area": "island_cove",
+ "legs": [
+  {
+   "name": "wait until all can be drawn",
+   "from": [
+    -24.0,
+    9.0,
+    3.5
+   ],
+   "to": [
+    -24.0,
+    3.5
+   ],
+   "expect": "reach",
+   "fly": [
+    {
+     "seconds": 9.0,
+     "ready": true
+    }
+   ]
+  },
+  {
+   "name": "to below the rock",
+   "to": [
+    -22.2,
+    3.0
+   ],
+   "expect": "reach",
+   "outside": [
+    2.9,
+    90,
+    8,
+    0.0833
+   ],
+   "linger": 1.0
+  },
+  {
+   "name": "running into its steep face",
+   "to": [
+    -22.0,
+    -0.3
+   ],
+   "expect": "blocked",
+   "outside": [
+    2.9,
+    90,
+    8,
+    0.0833
+   ],
+   "sprint": [],
+   "linger": 2.0
+  },
+  {
+   "name": "and walking into it",
+   "to": [
+    -22.0,
+    -0.3
+   ],
+   "expect": "blocked",
+   "outside": [
+    2.9,
+    90,
+    8,
+    0.0833
+   ],
+   "linger": 2.0
+  }
+ ]
+}
