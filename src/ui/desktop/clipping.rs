@@ -11,7 +11,7 @@ use std::fmt::Write;
 use super::super::figure;
 use super::super::folk::{BUILDS, BUILT};
 use super::*;
-use crate::world::gait::{ARMS, Gait, HIPS, LEGS, Moment, Pose};
+use crate::world::gait::{ARMS, CHEST, Gait, HIPS, LEGS, Moment, Pose};
 use crate::world::clearance::Bulk;
 use crate::world::postures::{self, Ladder, lay};
 
@@ -621,6 +621,8 @@ fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
     for who in people() {
         let (_, rest, eyes, bulk, lap) = dressed(&kit, &wardrobe, &who);
         let fits = THINGS.map(|t| holds::of(t).unwrap().fits(&bulk, &rest, eyes));
+        let rests = THINGS.map(|t| holds::of(t).unwrap().rests(manner(t).rest, &bulk, &rest, eyes));
+        let joint = rest[ARMS[1][1]] - rest[CHEST];
         for (goes, speed, slides) in [("stands", 0.0, false), ("runs", 8.4, false), ("slides", 9.0, true)] {
             for (a, b) in (0..6).flat_map(|a| (0..6).filter(move |b| *b != a).map(move |b| (a, b))) {
                 let mut gait = Gait::real();
@@ -642,8 +644,8 @@ fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
                     let eye = feet + Vec3::Y * (1.62 - if sliding { 0.90 } else { 0.0 });
                     if let Some((trunk, body)) = &near {
                         let inside = |at: Vec3, round: f32| bulk.inside(body, at, round);
-                        let sees = Near { inside: &inside, shoulder: body.at[ARMS[1][1]] };
-                        let lift = |t: usize| Apart::settled(sliding).lifts(THINGS[t], manner(THINGS[t]).rest.at, Quat::IDENTITY);
+                        let sees = Near { inside: &inside, shoulder: holds::shoulder(body, joint) };
+                        let lift = |t: usize| Apart::settled(sliding).lifts(THINGS[t], manner(THINGS[t]).rest.at, Quat::IDENTITY) + rests[t];
                         let way = |t: usize| holds::of(THINGS[t]).unwrap().way(trunk, fits[t]);
                         if i == begins {
                             draw.go_round(&manner(THINGS[a]), holds::of(THINGS[a]).unwrap(), Off::NONE);
@@ -659,10 +661,10 @@ fn nothing_goes_through_the_body_when_one_changes_what_one_holds() {
                         }
                     }
                     let mut held = draw.put_on(manner(THINGS[now]).rest);
-                    let by = Apart::settled(sliding).moves(THINGS[now], held.at, (0.0, 0.0), Apart::leaves(draw.home()));
+                    let by = Apart::settled(sliding).moves(THINGS[now], held.at, (0.0, 0.0), Apart::leaves(draw.home())) + rests[now] * (1.0 - Apart::leaves(draw.home()));
                     held.at += by;
                     let hand = draw.hand().map_or(held.at, |hand| hand + by);
-                    let shoulder = near.as_ref().map_or(holds::SHOULDER, |n| n.1.at[ARMS[1][1]]);
+                    let shoulder = near.as_ref().map_or(holds::SHOULDER, |n| holds::shoulder(&n.1, joint));
                     let elbow = Vec3::new(0.34, -0.58, 0.12).lerp(holds::elbow(hand, shoulder), draw.home());
                     let wrist = eye + hand + (elbow - hand).normalize() * 0.075;
                     let m = Moment { eye, feet, yaw: 0.0, pitch: 0.0, holds: [None, Some(wrist)], vel: Vec3::NEG_Z * speed, ground: true, low: sliding, sliding, dt: DT };
