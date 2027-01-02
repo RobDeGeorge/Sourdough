@@ -138,10 +138,12 @@ const PAINTED: [(&str, &str, &str, &str, f32); 5] = [
 ];
 
 /// The same for the heads made anew, made on `GROWN_ON`: their cuts and beards, by claude-5. What is not here they take from `PAINTED`.
-const OWN_HAIR: [(&str, &str, &str, &str, f32); 7] = [
+const OWN_HAIR: [(&str, &str, &str, &str, f32); 8] = [
     ("crop", "Hair", "own-crop-strands", "own-strands", 1.0),
     ("bob", "Hair", "own-bob", "own-hairs", 1.0),
     ("pony", "Hair", "own-pony-strands", "own-strands", 1.0),
+    // Under a hat: tied below the lowest brim, and flat on the head above it. The older one was made for wider hats and came out through these.
+    ("ponylow", "Hair", "own-ponylow-strands", "own-strands", 1.0),
     ("swept", "Hair", "own-swept", "own-hairs", 1.0),
     ("curls", "Hair", "own-curls-strands", "own-strands", 1.0),
     ("short", "Beard", "own-beard-strands", "own-strands", 1.0),
@@ -172,10 +174,11 @@ pub(super) fn painted_hairs(file: &str) -> Option<(&'static str, f32)> {
     PAINTED.iter().chain(&OWN_HAIR).find(|p| is(p.2)).map(|p| (p.3, p.4)).or_else(strips).or_else(old)
 }
 
-/// The cut as it was before the strands, for whoever has its switch off: on the page and in the world. Curls were strips already.
+/// The cut as it was before the strands, for whoever has its switch off: on the page and in the world. Curls were strips already, and
+/// what is worn under a hat stays so: the older one does not fit under it.
 fn as_before(file: String) -> String {
     match file.strip_suffix(STRANDS) {
-        Some(cut) if cut.ends_with("curls") => cut.to_owned(),
+        Some(cut) if cut.ends_with("curls") || cut.ends_with("ponylow") => cut.to_owned(),
         Some(cut) => format!("{cut}-before"),
         None => file,
     }
@@ -467,6 +470,7 @@ pub(super) fn dressed(who: &Person, lost: bool) -> Person {
     let mut who = nameless(who);
     who.from = who.head().into();
     who.with = super::folk::drawn(&who.with).into();
+    who.parts.values_mut().for_each(|head| *head = super::folk::drawn(head).into());
     // Made for the new heads only.
     if who.cut == "bob" && !anew(&who.from) {
         who.cut = "pony".into();
@@ -779,7 +783,7 @@ pub(super) fn tied(kit: &Kit, mut mesh: Mesh, follows: Follows) -> Option<(Part,
 
 /// Whether all that lies on a head lies the same on both.
 fn same_shape_as(a: &Person, b: &Person) -> bool {
-    a.body == b.body && a.from == b.from && a.with == b.with && a.mix == b.mix && a.face == b.face
+    a.body == b.body && a.from == b.from && a.with == b.with && a.mix == b.mix && a.parts == b.parts && a.face == b.face
 }
 
 /// Whether a piece looks the same on both, but for its paint: then what the card has of it can stay.
@@ -1292,6 +1296,9 @@ mod tests {
         }
         assert_eq!(as_before("page/mara2-own-curls-strands".into()), "page/mara2-own-curls");
         assert_eq!(painted_hairs("page/mara2-own-curls"), Some(("own-curls", 1.0)));
+        // Under a hat it is the same hair with the switch off, in strips.
+        assert_eq!(as_before("page/mara2-own-ponylow-strands".into()), "page/mara2-own-ponylow");
+        assert_eq!(painted_hairs("page/mara2-own-ponylow"), Some(("own-locks", 1.0)));
         assert_eq!(in_the_world("page/mara-long".into()), "page/mara-long");
     }
 
