@@ -376,6 +376,8 @@ struct Standing {
     /// How far its heel is up out of a slope, in radians, and how far the whole of it, in metres.
     heel_up: f32,
     raised: f32,
+    /// How far the ankle came up because it bends no further, in metres.
+    tips: f32,
     lifts: f32,
     /// How far it stands nearer than the take has it, because there is nothing under it there.
     inwards: Vec3,
@@ -968,6 +970,8 @@ impl Lives {
             // Who stands at an edge has both feet on it: the one that would be out over nothing comes in, no further than it must.
             let came = foot.inwards;
             foot.inwards = turn * Vec3::Z * (middle - ball.z) * level;
+            // Side by side they need more room than one before the other.
+            foot.inwards += turn * Vec3::X * side(leg) * 0.045 * level;
             if slow && !bears(there + foot.inwards) {
                 let there = there + foot.inwards;
                 let home = (firm - there).with_y(0.0);
@@ -1088,7 +1092,7 @@ impl Lives {
             ankles[leg] = at - out.turn[ankle] * part(ankle, toe) + Vec3::Y * (stands_up + foot.raised);
         }
         // What both feet come up the hips come up too, or both knees would bend for it.
-        hips.y += self.feet.iter().map(|f| f.raised + f.heel_up.sin() * SOLE).fold(f32::MAX, f32::min).clamp(0.0, 0.08);
+        hips.y += self.feet.iter().map(|f| f.raised + f.heel_up.sin() * SOLE + f.tips).fold(f32::MAX, f32::min).clamp(0.0, 0.08);
         self.touch(m, row.heel);
 
         // A leg too short for where its foot is: the hips give.
@@ -1223,6 +1227,7 @@ impl Lives {
                 // Bent low he does it himself, and as far as he did.
                 let most = ANKLE.0 + 0.5 * low.clamp(0.0, 1.0);
                 let ball = ankles[leg] + out.turn[foot] * part(foot, toe);
+                let was = ankles[leg].y;
                 for _ in 0..4 {
                     let shin_to = Quat::from_rotation_arc((out.turn[shin] * lower).normalize(), (ankle - bend).normalize_or(Vec3::NEG_Y)) * out.turn[shin];
                     let over = (shin_to.inverse() * out.turn[foot] * Vec3::NEG_Z).y.clamp(-1.0, 1.0).asin() - most;
@@ -1234,6 +1239,11 @@ impl Lives {
                     ankles[leg] = ball - out.turn[foot] * part(foot, toe);
                     (bend, ankle) = knee(hip, ankles[leg], upper.length(), lower.length(), points);
                 }
+                // The hips come up with it from the next picture on: else the knee bends for it, the shin leans further, and the heel has to come up more.
+                let tips = (ankles[leg].y - was).clamp(0.0, 0.08);
+                self.feet[leg].tips += (tips - self.feet[leg].tips) * (1.0 - (-12.0 * dt).exp());
+            } else {
+                self.feet[leg].tips *= (-12.0 * dt).exp();
             }
             out.turn[thigh] = (Quat::from_rotation_arc(his_knee.normalize(), (bend - hip).normalize_or(Vec3::NEG_Y)) * out.turn[thigh]).normalize();
             out.turn[shin] = (Quat::from_rotation_arc((out.turn[shin] * lower).normalize(), (ankle - bend).normalize_or(Vec3::NEG_Y)) * out.turn[shin]).normalize();
