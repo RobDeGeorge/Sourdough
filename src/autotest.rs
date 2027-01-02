@@ -395,7 +395,7 @@ struct Photos {
     frame: usize,
 }
 
-const PHOTO_FRAMES: usize = 40;
+const PHOTO_FRAMES: usize = 60;
 
 /// `MINDTIDE_RESTLESS=1` names, every two seconds, what physics cannot put to rest: a thing
 /// that moves more than half its thickness a step is swept, and that is dear.
@@ -431,7 +431,7 @@ fn take_photos(
     mut stirs: MessageWriter<crate::world::Stir>,
     mut lanterns: Query<(Entity, &mut Transform, &mut avian3d::prelude::LinearVelocity), With<crate::world::hand_lamp::HandLamp>>,
     mut exit: MessageWriter<AppExit>,
-    behind: Res<crate::world::tiles::Behind>,
+    (behind, mut frames): (Res<crate::world::tiles::Behind>, ResMut<bevy::diagnostic::FrameCount>),
     mut patience: Local<u32>,
     (picture, shoal, crabs, seal, afloat, mut mermaid, mut pod, mut ships, mut tools, mut practice, mut portals, mut graphics): (Option<Res<crate::world::offscreen::Picture>>, Res<crate::world::shoal::Heart>, Res<crate::world::crabs::Whereabouts>, Res<crate::world::beasts::SealAt>, Res<crate::world::jellies::Afloat>, ResMut<crate::world::mermaid::MermaidAt>, ResMut<crate::world::dolphins::PodAt>, Query<&mut crate::world::ship::Ship>, Query<(&mut crate::world::in_hand::Carried, Option<&mut crate::world::in_hand::Tool>, &mut Transform), Without<crate::world::hand_lamp::HandLamp>>, ResMut<crate::world::robots::Practice>, ResMut<crate::world::see_through::Portals>, ResMut<crate::graphics::Graphics>),
 ) {
@@ -443,7 +443,7 @@ fn take_photos(
     let (index, step) = (photos.frame / PHOTO_FRAMES, photos.frame % PHOTO_FRAMES);
     // The world stands still while something is not ready to be drawn.
     let wait = step > 2 && unbuilt(&mut waited);
-    *clock = TimeUpdateStrategy::ManualDuration(if wait { Duration::ZERO } else { TICK });
+    *clock = TimeUpdateStrategy::ManualDuration(if wait || step >= PHOTO_FRAMES - 15 { Duration::ZERO } else { TICK });
     if wait {
         return;
     }
@@ -497,6 +497,9 @@ fn take_photos(
     }
     *patience = 0;
     photos.frame += 1;
+    // TRIAL 16: time stands still, and one moment is taken five ways. The shaders go by the count of pictures.
+    let way = [48, 50, 53, 56].iter().filter(|last| step > **last).count() as u32;
+    frames.0 = way * 128 + step as u32;
     let crab = photos.views[index].crab.map(|n| crabs.0.get(n).copied().unwrap_or_default().truncate());
     if step == 0 && let Some(middle) = crab.or(photos.views[index].shoal.and_then(|n| shoal.0.get(n).copied())).or(photos.views[index].seal.then_some(seal.0)).or(photos.views[index].mermaid.filter(|call| !call).map(|_| mermaid.at)).or(photos.views[index].pod.filter(|call| !call).map(|_| pod.at)).or(photos.views[index].jelly.and_then(|n| afloat.0.get(n).copied())) {
         let view = &mut photos.views[index];
@@ -562,8 +565,8 @@ fn take_photos(
                 commands.entity(lantern).remove::<avian3d::prelude::Sleeping>();
             }
         }
-    } else if step == PHOTO_FRAMES - 12 {
-        let file = format!("{dir}/{}.png", view.name);
+    } else if let Some(way) = [(48, ""), (50, "-again"), (53, "-low"), (56, "-high"), (58, "-windows")].iter().find(|w| w.0 == step).map(|w| w.1) {
+        let file = format!("{dir}/{}{way}.png", view.name);
         _ = std::fs::remove_file(&file); // one of an earlier run would pass for this one
         let shot = picture.map_or_else(Screenshot::primary_window, |p| Screenshot::image(p.0.clone()));
         commands.spawn(shot).observe(save_to_disk(file));
