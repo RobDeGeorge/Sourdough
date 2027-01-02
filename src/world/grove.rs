@@ -35,7 +35,7 @@ use super::tiles::{Behind, EARLY_HANDS, Kept, Land, MORE_UNSEEN, Plan, Raw, Squa
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::player::PlayerCamera;
-use crate::player::motion::{BOUGH, Motion, TRUNK};
+use crate::player::motion::{BOUGH, LOOSE, MOVABLE, Motion, TRUNK};
 use crate::feel::Feel;
 use crate::recipes::Recipe;
 use crate::state::AppState;
@@ -1278,8 +1278,9 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
         // By the ground plan: on top of a redwood its foot is forty metres off.
         let beside = (one.at.translation - at).xz().length();
         if one.crown.is_none() && beside < CROWNS && large > 0.3 && boughs && let Some(shape) = model.wood.crown() {
-            // Blows, shots and what is thrown meet it as well; whoever asks for DEFAULT alone does not know of it.
-            let layers = CollisionLayers::new(BOUGH, LayerMask::ALL);
+            // Whoever asks for what is there finds it, one's own body, blows and shots; whoever asks for DEFAULT alone does not. What is
+            // thrown bounces off it. With bodies that only ask the engine must not reckon it out at every step: a crown's box is large.
+            let layers = CollisionLayers::new(BOUGH, LOOSE | MOVABLE);
             one.crown = Some(commands.spawn(((InArea, Layer::Trees), Name::new("Boughs"), RigidBody::Static, layers, shape.clone(), one.at)).id());
         } else if (beside > CROWNS * 1.3 || !boughs) && let Some(crown) = one.crown.take() {
             commands.entity(crown).despawn();
