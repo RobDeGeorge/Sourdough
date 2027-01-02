@@ -2,6 +2,8 @@
 //! whoever is on their feet. A [`Plan`] says where hands and feet are to be and how the back is held; `lay` works out the
 //! bones. The eye leads here too: the body is hung under it and never moves it.
 
+thread_local! { pub static TRIES: std::cell::Cell<[f32; 7]> = const { std::cell::Cell::new([1.77, 0.53, 0.20, 1.3, 0.7, 0.0, 0.0]) }; }
+
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
@@ -95,19 +97,32 @@ impl Plan {
         eye - up + self.turn * Vec3::Z * self.back + self.shift
     }
 
+    /// TRIAL
+    pub fn tries() -> [f32; 7] { TRIES.get() }
+
+    /// Astride something wide, `much` from 0 to 1 already: the knees go out round it, and the soles lie flat on a board on either side.
+    pub fn astride(mut self, much: f32) -> Self {
+        for leg in 0..2 {
+            let s = side(leg);
+            self.knees[leg] = self.knees[leg].lerp(self.turn * Vec3::new(s * TRIES.get()[3], TRIES.get()[4], -1.0), much);
+            self.soles[leg] = self.soles[leg].slerp(self.turn * Quat::from_rotation_y(-s * 0.12), much);
+        }
+        self
+    }
+
     /// At a bar that lies crosswise and is turned by `steer`, `much` from 0 to 1 already: the shoulders go round with it, for the arms are
     /// no longer than they are. `whole`, seen from outside, one leans over it from the seat and the head goes along; in one's own eyes the
     /// view stays, and the shoulders come as far ahead as they can beneath it.
     pub fn at_the_bar(mut self, steer: f32, much: f32, whole: bool, eye: Vec3, rest: &Places, eyes: Vec3) -> Self {
         let sat = self.hips(eye, rest, eyes);
         // With the neck kept under the view the far shoulder only comes ahead by turning, so there the chest turns twice as far.
-        let (leans, turns) = if whole { ([0.26, 0.46, 0.54], [0.15, 0.55, 1.0]) } else { ([0.0, 0.17, 0.34], [0.3, 1.1, 2.0]) };
+        let (leans, turns) = if whole { ([0.26, 0.46, 0.54], [0.15, 0.55, 1.0]) } else { ([0.0, 0.17 + TRIES.get()[6], 0.34 + TRIES.get()[6]], [0.3, 1.1, 2.0]) };
         for i in 0..3 {
             self.lean[i] += (leans[i] - self.lean[i]) * much;
             self.sways[i] = Quat::from_rotation_y(steer * turns[i] * much);
         }
         // And all of it a little, but never so far that one would look into one's own collar.
-        self.shift += if whole { sat - self.hips(eye, rest, eyes) } else { self.turn * Vec3::NEG_Z * (0.02 + steer.abs() * 0.10) } * much;
+        self.shift += if whole { sat - self.hips(eye, rest, eyes) } else { self.turn * Vec3::NEG_Z * (0.02 + TRIES.get()[5] + steer.abs() * 0.10) } * much;
         self
     }
 }
