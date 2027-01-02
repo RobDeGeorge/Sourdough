@@ -38,7 +38,7 @@ pub struct Follows {
 
 impl Default for Follows {
     fn default() -> Self {
-        Self { at: 45.0, turn: 30.0, swing: 1.0 }
+        Self { at: 45.0, turn: 15.0, swing: 1.0 }
     }
 }
 
@@ -100,6 +100,8 @@ pub struct Calm {
     bent: (Vec3, Quat),
     /// And the thigh.
     leg: Quat,
+    /// And where its joint is, against the hips: the bones put it a little elsewhere at every stride.
+    joint: Vec3,
     pushed: Vec<Pushed>,
     /// Where the lower end of a pouch is from straight down, and how quickly that changes.
     swing: (Vec3, Vec3),
@@ -120,15 +122,19 @@ impl Calm {
         }
         if dt <= 1e-5 && self.back.is_some() {
             let (back, hips) = (self.back.unwrap(), self.hips.unwrap());
-            return Self::made(trunk, (back.at, back.turn), (hips.at, hips.turn), self.leg);
+            return Self::made((back.at, back.turn), (hips.at, hips.turn), self.leg, self.joint);
         }
         let dt = dt.max(1e-4);
         let bend = (hips.1.inverse() * (chest.0 - hips.0), (hips.1.inverse() * chest.1).normalize());
         let leg = (hips.1.inverse() * trunk.thigh.1).normalize();
+        // Where the joint is as it is drawn, against the hips as they are drawn: so it is right in every posture.
+        let joint = |(at, turn): (Vec3, Quat)| at + turn * JOINT;
+        let off = trunk.hips.1.inverse() * (joint(trunk.thigh) - joint(trunk.hips));
         if self.back.is_none() {
-            (self.bent, self.leg) = (bend, leg);
+            (self.bent, self.leg, self.joint) = (bend, leg, off);
         }
-        self.leg = self.leg.slerp(leg, 1.0 - (-dt / LEG_HELD).exp());
+        let held = 1.0 - (-dt / LEG_HELD).exp();
+        (self.leg, self.joint) = (self.leg.slerp(leg, held), self.joint.lerp(off, held));
         let much = 1.0 - (-dt / HELD).exp();
         self.bent = (self.bent.0.lerp(bend.0, much), self.bent.1.slerp(bend.1, much));
         // Half by the chest, half by the hips with the chest as it stands on them on the whole: what the two turn against each other at
@@ -140,17 +146,14 @@ impl Calm {
         let hips = after.step(hips, how, dt);
         let push = soft((after.pace - old).with_y(0.0) / 0.12, PUSHED * dt.min(0.05)) * how.swing;
         self.swings(push, dt);
-        Self::made(trunk, back, hips, self.leg)
+        Self::made(back, hips, self.leg, self.joint)
     }
 
     /// What is strapped to the thigh hangs from the belt: it goes with the hips, and with the thigh only as that is held on the whole.
-    fn made(trunk: &Trunk, back: (Vec3, Quat), hips: (Vec3, Quat), leg: Quat) -> Trunk {
+    fn made(back: (Vec3, Quat), hips: (Vec3, Quat), leg: Quat, off: Vec3) -> Trunk {
         let put = |(at, turn): (Vec3, Quat)| (at - turn * BACK, turn);
-        // Where the joint is as it is drawn, against the hips as they are drawn: so it is right in every posture.
-        let joint = |(at, turn): (Vec3, Quat)| at + turn * JOINT;
-        let off = trunk.hips.1.inverse() * (joint(trunk.thigh) - joint(trunk.hips));
         let (hips, turn) = (put(hips), (hips.1 * leg).normalize());
-        let thigh = (joint(hips) + hips.1 * off - turn * JOINT, turn);
+        let thigh = (hips.0 + hips.1 * (JOINT + off) - turn * JOINT, turn);
         Trunk { chest: put(back), hips, thigh }
     }
 

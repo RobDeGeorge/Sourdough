@@ -1,0 +1,119 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "fetch-stand",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "weather": "clear",
+   "on_foot": true,
+   "after": 3.0,
+   "film": 4.0,
+   "a_second": 20,
+   "takes": [
+    [
+     0.5,
+     ""
+    ],
+    [
+     3.2,
+     "Hop_Glass"
+    ],
+    [
+     4.2,
+     ""
+    ],
+    [
+     5.2,
+     "Portal_Gun"
+    ],
+    [
+     6.3,
+     ""
+    ]
+   ],
+   "outside": [
+    2.0,
+    70,
+    4
+   ],
+   "switches": [
+    [
+     "calm_gear",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "fetch-run",
+   "pos": [
+    50,
+    7.0,
+    100.5
+   ],
+   "target": [
+    50,
+    7.0,
+    90
+   ],
+   "hour": 15,
+   "weather": "clear",
+   "on_foot": true,
+   "after": 3.0,
+   "film": 4.0,
+   "a_second": 20,
+   "takes": [
+    [
+     0.5,
+     ""
+    ],
+    [
+     3.2,
+     "Hop_Glass"
+    ],
+    [
+     4.2,
+     ""
+    ],
+    [
+     5.2,
+     "Portal_Gun"
+    ],
+    [
+     6.3,
+     ""
+    ]
+   ],
+   "outside": [
+    2.2,
+    70,
+    4
+   ],
+   "goes": [
+    [
+     2.0,
+     [
+      0,
+      1
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "calm_gear",
+     true
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}
