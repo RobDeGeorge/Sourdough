@@ -482,7 +482,8 @@ mod tests {
     fn over_the_stump_she_left_she_comes_back() {
         let dt = 1.0 / 64.0;
         for fast in [2.0, 4.8, 30.0] {
-            let mut craft = Craft { vel: Vec3::NEG_Z * fast, ..Craft::resting(Vec3::Y * 8.0, 0.0) };
+            let mut craft = Craft::resting(Vec3::Y * 8.0, 0.0);
+            craft.vel = Vec3::NEG_Z * fast;
             for _ in 0..32 {
                 let was = craft.vel;
                 assert!(gets_over(&mut craft, 9.2, dt), "a stump at her wings held her");
@@ -492,7 +493,8 @@ mod tests {
             assert!(craft.vel.z <= -fast.min(SLOWLY) + 0.01, "{fast} m/s, then {}", craft.vel);
             assert!(craft.pos.y > 8.8 && craft.vel.y <= LIFTS, "not lifted: {}", craft.pos);
         }
-        let mut craft = Craft { vel: Vec3::NEG_Z * 4.8, ..Craft::resting(Vec3::Y * 8.0, 0.0) };
+        let mut craft = Craft::resting(Vec3::Y * 8.0, 0.0);
+        craft.vel = Vec3::NEG_Z * 4.8;
         assert!(!gets_over(&mut craft, 10.5, dt) && craft.vel == Vec3::NEG_Z * 4.8, "through what stands over her");
     }
 }
