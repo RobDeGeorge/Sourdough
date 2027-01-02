@@ -12,10 +12,12 @@ pub mod moves;
 pub mod outside;
 pub mod neck;
 mod runs;
+pub mod slips;
 pub mod swim;
 mod through;
 pub mod under;
 
+use avian3d::math::{ToF32Precision, ToRealPrecision};
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
@@ -183,7 +185,7 @@ fn move_player(
     (camp, portals, climb): (Res<Camp>, Res<Portals>, Res<climb::Near>),
     mut intent: ResMut<PlayerIntent>,
     query: MoveAndSlide,
-    firm: Firm,
+    (firm, parents, names): (Firm, Query<&ChildOf>, Query<&Name>),
     switches: Res<Switches>,
     (mut was_low, mut on_foot): (Local<bool>, Local<bool>),
     player: Single<(Entity, &MoveMode, &mut Swim, &mut Moves, &mut Player, &mut Motion, &mut Transform)>,
@@ -257,11 +259,13 @@ fn move_player(
             }
             let both = Both { tall: with(false), low: with(true) };
             let jump = if quick && switches.on("forgiving_jumps") { moves.press(&mut motion, &both, jump, surface, &area.recipes.moves, time.delta()) } else { jump };
-            let keeps_on = Flow { keeps: switches.on("keeps_speed"), turns: switches.on("steers_air"), leaps: switches.on("slides_leap"), hands: switches.on("quick_hands"), slopes: switches.on("slopes_pay"), walls: switches.on("walls_hold"), rims: switches.on("falls_softly") };
-            let ask = Ask { way: intent.walk_direction(), sprint: intent.hurries(), jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs") && !climb.2, climb: climb.0, cable: climb.1, keys: Vec2::new(intent.travel.x, intent.travel.z), flow: keeps_on };
+            let keeps_on = Flow { keeps: switches.on("keeps_speed"), turns: switches.on("steers_air"), leaps: switches.on("slides_leap"), unders: switches.on("passes_under"), hands: switches.on("quick_hands"), slopes: switches.on("slopes_pay"), walls: switches.on("walls_hold"), rims: switches.on("falls_softly"), through: switches.on("runs_through"), scales: climb.3 && !climb.2 };
+            let sprint = if quick && keeps_on.through { moves.runs_on(&motion, intent.hurries(), intent.walk_direction(), &area.recipes.moves, time.delta()) } else { intent.hurries() };
+            let ask = Ask { way: intent.walk_direction(), sprint, jump, crouch, air: switches.on("wall_run"), hangs: switches.on("hangs") && !climb.2, climb: climb.0, cable: climb.1, keys: Vec2::new(intent.travel.x, intent.travel.z), flow: keeps_on };
             let moved = quick && moves.advance(&mut motion, &both, ask, &area.recipes.moves, time.delta());
             // Jumping, and water to the chest, bring you up as well.
             if moved {
+                if moves.over().is_some() { moves.slip.climbs(motion.feet()) } else { moves.slip.stop() }
             } else if motion.low && (crouch || jump || deep > 0.9) {
                 motion.rise(&with(true));
             } else if crouch && motion.ground.is_some() && deep < 0.6 {
@@ -271,10 +275,24 @@ fn move_player(
             let solids = with(motion.low);
             let mut wants = Vec3::ZERO;
             if !moved && (motion.low || !swim::advance(&mut motion, &mut swim, &solids, &intent, jump, surface, flow, time.delta())) {
-                let speed = if motion.low { motion.limbs.crouched } else if intent.hurries() { motion.limbs.run } else { motion.limbs.walk };
+                let speed = if motion.low { motion.limbs.crouched } else if sprint { motion.limbs.run } else { motion.limbs.walk };
                 let wish = intent.walk_direction() * speed * intent.pace * swim::wading(deep) + flow.with_y(0.0) * swim::pushed(deep);
                 let wish = if quick { moves::carried(&mut motion, &moves, ask, wish, &area.recipes.moves, time.delta()) } else { wish };
-                motion::advance(&mut motion, &solids, wish, jump, time.delta());
+                let slips = if quick && *swim == Swim::No && switches.on("slips_steep") {
+                    // What lies under the middle of the body, and whether somebody built it.
+                    let (at, up) = (motion.feet() + Vec3::Y * 0.3, motion.ground);
+                    let under = || {
+                        let hit = query.spatial_query.cast_ray(at.real(), Dir3::NEG_Y, (0.9f32).real(), true, &filter)?;
+                        let name = parents.get(hit.entity).ok().and_then(|p| names.get(p.parent()).ok()).or(names.get(hit.entity).ok());
+                        Some((hit.normal.f32(), name.is_some_and(|n| slips::nobody_built(n))))
+                    };
+                    let r = &area.recipes.moves;
+                    moves.slip.step(motion.feet(), up, jump || wish.with_y(0.0).length() > 0.05, (r.slips_from, r.slips_hold), under, time.delta_secs())
+                } else {
+                    moves.slip = default();
+                    Vec3::ZERO
+                };
+                motion::advance(&mut motion, &solids, wish + slips, jump, time.delta());
                 wants = wish;
                 if *swim == Swim::No && quick && switches.on("frees_wedged") && moves.frees(&mut motion, &solids, time.delta()) {
                     info!("was wedged in the air, now at {:.2}", motion.feet());
