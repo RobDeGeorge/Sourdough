@@ -1,0 +1,50 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "legs-rock-side",
+   "route": "tests/routes/uses/legs-rock-side.json"
+  },
+  {
+   "name": "legs-face-side",
+   "route": "tests/routes/uses/legs-face-side.json"
+  },
+  {
+   "name": "legs-grass-side",
+   "route": "tests/routes/uses/legs-grass-side.json"
+  },
+  {
+   "name": "legs-boulder-side",
+   "route": "tests/routes/uses/legs-boulder-side.json"
+  },
+  {
+   "name": "legs-jump-side",
+   "route": "tests/routes/uses/legs-jump-side.json"
+  },
+  {
+   "name": "legs-jump-behind",
+   "route": "tests/routes/uses/legs-jump-behind.json"
+  },
+  {
+   "name": "legs-jump-wide-behind",
+   "route": "tests/routes/uses/legs-jump-behind.json",
+   "env": {
+    "MINDTIDE_PERSON": "{\"who\": 0, \"all\": [{\"name\": \"Broad man\", \"body\": {\"build\": 0.5, \"muscle\": 0.6, \"shoulders\": 0.5, \"chest\": 0.4, \"belly\": 0.3, \"figure\": -1.0}, \"wears\": [{\"is\": \"gansey\"}, {\"is\": \"oilskin_trousers\"}, {\"is\": \"laced_boots\"}]}]}"
+   }
+  },
+  {
+   "name": "legs-rock-wide-behind",
+   "route": "tests/routes/uses/legs-rock-behind.json",
+   "env": {
+    "MINDTIDE_PERSON": "{\"who\": 0, \"all\": [{\"name\": \"Broad man\", \"body\": {\"build\": 0.5, \"muscle\": 0.6, \"shoulders\": 0.5, \"chest\": 0.4, \"belly\": 0.3, \"figure\": -1.0}, \"wears\": [{\"is\": \"gansey\"}, {\"is\": \"oilskin_trousers\"}, {\"is\": \"laced_boots\"}]}]}"
+   }
+  }
+ ],
+ "as": "routes"
+}
