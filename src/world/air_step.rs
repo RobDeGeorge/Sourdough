@@ -56,12 +56,10 @@ const RING: (f32, f32, f32) = (0.42, 6.0, 0.25);
 const DAY: (f32, f32) = (5000.0, 1500.0);
 /// It fades by half in so many seconds: a breath, not a flash.
 const HALVES: f32 = 0.085;
-/// The band: how far up from the wrist, how wide round the arm and how broad, in metres. Just below the cuff: over the sleeve it was
-/// swallowed by the folds.
-const UP_THE_ARM: f32 = -0.010;
-const ROUND: f32 = 0.034;
-/// An arm is flatter there than it is broad: from the back of the hand to the palm, and across.
-const FLAT: Vec3 = Vec3::new(0.80, 1.04, 1.0);
+/// The band: how far up from the wrist, how wide round the arm and how broad, in metres. It goes round the cuff, which is 10 to 10.7 cm
+/// across in all three jumpers: with 9.4 and then 7 cm it sat inside the sleeve, and nobody ever saw it (2 January).
+const UP_THE_ARM: f32 = 0.014;
+const ROUND: f32 = 0.060;
 const BROAD: f32 = 0.016;
 
 /// A pane here, with its face that way, for this foot.
@@ -167,8 +165,8 @@ fn set_up(
         .spawn(((InArea, Layer::People), Name::new("Air_Step_Band"), Band, Transform::default(), Visibility::Hidden))
         .with_children(|band| {
             // Along z, as it is drawn out of its ring.
-            band.spawn((Mesh3d(meshes.add(Extrusion::new(Annulus::new(ROUND - 0.003, ROUND), BROAD))), MeshMaterial3d(metal)));
-            band.spawn((Ready(light.clone()), Mesh3d(meshes.add(Sphere::new(0.006))), MeshMaterial3d(light), Transform::from_xyz(-ROUND, 0.0, 0.0), NotShadowCaster));
+            band.spawn((Mesh3d(meshes.add(Extrusion::new(Annulus::new(ROUND - 0.0035, ROUND), BROAD))), MeshMaterial3d(metal)));
+            band.spawn((Ready(light.clone()), Mesh3d(meshes.add(Sphere::new(0.008))), MeshMaterial3d(light), Transform::from_xyz(-ROUND, 0.0, 0.0), NotShadowCaster));
         });
 }
 
@@ -378,7 +376,7 @@ fn wear(
     let up = (elbow - wrist).normalize_or(Vec3::Y);
     // Its z runs up the arm, and its light is on the back of the hand: out to the left where the arm hangs.
     let out = (turn * Vec3::NEG_X).reject_from_normalized(up).normalize_or(up.any_orthonormal_vector());
-    *at = Transform::from_translation(wrist + up * UP_THE_ARM).with_rotation(Quat::from_mat3(&Mat3::from_cols(-out, up.cross(-out), up))).with_scale(FLAT);
+    *at = Transform::from_translation(wrist + up * UP_THE_ARM).with_rotation(Quat::from_mat3(&Mat3::from_cols(-out, up.cross(-out), up)));
     let is = moves.second().is_none();
     if *burns != Some(is) && let Some(mut look) = looks.get_mut(&ready.0) {
         *burns = Some(is);
