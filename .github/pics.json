@@ -1,0 +1,36 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "13",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_EYE": "behind"
+ },
+ "views": [
+  {
+   "name": "legs-log-side",
+   "route": "tests/routes/uses/legs-log-side.json"
+  },
+  {
+   "name": "legs-log-behind",
+   "route": "tests/routes/uses/legs-log-behind.json"
+  },
+  {
+   "name": "legs-dune-side",
+   "route": "tests/routes/uses/legs-dune-side.json"
+  },
+  {
+   "name": "legs-dune-behind",
+   "route": "tests/routes/uses/legs-dune-behind.json"
+  },
+  {
+   "name": "legs-face-behind",
+   "route": "tests/routes/uses/legs-face-behind.json"
+  },
+  {
+   "name": "legs-grass-behind",
+   "route": "tests/routes/uses/legs-grass-behind.json"
+  }
+ ],
+ "as": "routes"
+}
