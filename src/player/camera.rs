@@ -288,7 +288,12 @@ pub(super) fn follow_player(
         _ => 0.0,
     } * sways;
     camera.rush += (rush - camera.rush) * (1.0 - (-if rush > camera.rush { 9.0 } else { 5.0 } * dt).exp());
-    camera.down += (down - camera.down) * (1.0 - (-11.0 * dt).exp());
+    let ago = (1.0 - fixed.overstep_fraction()) * fixed.timestep().as_secs_f32();
+    if let Some(done) = moves.pulled(ago) {
+        camera.down = camera.down.max(down * bends(done));
+    } else {
+        camera.down += (down - camera.down) * (1.0 - (-11.0 * dt).exp());
+    }
     // Whoever crouches already bends no further for it than they are down.
     let stoop = stoop.map_or(0.0, |mut s| {
         let to = if walking { s.to } else { 0.0 };
@@ -320,6 +325,12 @@ pub(super) fn follow_player(
     let look = intent.look();
     transform.rotation = look * Quat::from_rotation_z(outlook.lean + camera.tip * sways + jar.x * JAR.1);
     transform.translation = eye + look * (Vec3::Z * outlook.behind + outlook.shake + jar * JAR.0) + Vec3::Y * outlook.above;
+}
+
+/// How far one is bent, 0 to 1, pulling oneself up by the hands. It goes with the way up: at once, the eye fell by 20 cm before it rose.
+fn bends(done: f32) -> f32 {
+    let t = (done / 0.8).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// How wide one sees with everything so many times nearer.
@@ -486,5 +497,30 @@ mod tests {
                 assert!(dip.0 < 1e-3);
             }
         }
+    }
+
+    /// In ticks, and drawn between two of them as in the game: with the bend taken from the last tick the eye shook on quick screens.
+    #[test]
+    fn pulling_oneself_up_the_eye_never_falls() {
+        const TICK: f32 = 1.0 / 64.0;
+        for (high, takes, rate) in [1.31, 2.1].into_iter().flat_map(|h| [0.45, 0.6].into_iter().flat_map(move |t| [30.0, 60.0, 144.0, 165.0].map(|r| (h, t, r)))) {
+            // The feet go as in `Doing::Over`: up to the edge from so far below it, and on a little.
+            let feet = |k: f32| {
+                let (a, b) = (high * k, high + 0.15 * k);
+                a + (b - a) * k
+            };
+            let at = |tick: f32| (tick * TICK / takes).min(1.0);
+            let mut last = 0.0;
+            for i in 1..(takes * rate) as usize {
+                let ticks = i as f32 / rate / TICK;
+                let (now, share) = (ticks.ceil(), 1.0 - (ticks.ceil() - ticks));
+                let moves = Moves::pulling(high, at(now), takes);
+                let body = feet(at(now - 1.0)).lerp(feet(at(now)), share);
+                let eye = body - (EYE_HEIGHT - LOW_EYE) * bends(moves.pulled((1.0 - share) * TICK).unwrap());
+                assert!(eye >= last - 5e-4, "{high} m in {takes} s at {rate}: {last} then {eye}, picture {i}");
+                last = eye;
+            }
+        }
+        assert!(bends(0.0) == 0.0 && bends(1.0) == 1.0);
     }
 }
