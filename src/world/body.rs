@@ -75,6 +75,14 @@ pub fn worn_on(elbow: Vec3, wrist: Vec3, turn: Quat) -> Quat {
     Quat::from_mat3(&Mat3::from_cols(inward, up.cross(inward), up))
 }
 
+/// The points of a piece that hang on one of these bones more than on any other.
+fn goes_with(mesh: &Mesh, bones: &[u16]) -> Vec<Vec3> {
+    let points = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|p| p.as_float3());
+    let (Some(points), Some(VertexAttributeValues::Uint16x4(on)), Some(VertexAttributeValues::Float32x4(much))) = (points, mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)) else { return vec![] };
+    let most = |much: &[f32; 4]| (0..4).max_by(|a, b| much[*a].total_cmp(&much[*b])).unwrap_or(0);
+    points.iter().zip(on).zip(much).filter(|((_, on), much)| bones.contains(&on[most(much)])).map(|((p, _), _)| Vec3::from(*p)).collect()
+}
+
 /// How thick the left arm is there with all that is worn, as it was made: the middle beside the bones, and half across, in `worn_on`.
 fn cuff(points: impl Iterator<Item = Vec3>, elbow: Vec3, wrist: Vec3) -> Option<(Vec2, Vec2)> {
     let back = worn_on(elbow, wrist, Quat::IDENTITY).inverse();
@@ -327,7 +335,9 @@ fn hang(
     let made = bare.as_ref().map_or(&figure.joints, |b| &b.frame.places);
     shown.lap = lap(worn.as_ref().unwrap_or(&figure.pieces), made);
     let all = worn.as_ref().unwrap_or(&figure.pieces).iter().filter(|p| !p.head && p.hand.is_none_or(|h| h.0 == 0 && h.1 & OPEN != 0));
-    let all = all.filter_map(|p| p.mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()).flatten().map(|p| Vec3::from(*p));
+    // Only what goes with the arm: beside it hang the hem and the hip.
+    let arm = ARMS[0].map(|b| bare.as_ref().map_or(b, |bare| bare.frame.bone(b)) as u16);
+    let all = all.flat_map(|p| goes_with(&p.mesh, &arm));
     shown.cuff = cuff(all, made[ARMS[0][3]], made[ARMS[0][4]]);
     debug!("the left sleeve at its end: {:?}", shown.cuff);
     debug!("the thigh with trousers is {:.1} cm thick to the front", shown.lap * 100.0);
@@ -1095,6 +1105,15 @@ mod end_tests {
         let (middle, half) = cuff(ring(0.025, Vec2::new(0.045, 0.035)).chain(ring(-0.05, Vec2::splat(0.05))), elbow, wrist).expect("a sleeve");
         assert!(half.distance(Vec2::new(0.045, 0.035)) < 1e-3 && middle.distance(Vec2::new(0.004, 0.0)) < 1e-3, "{middle} {half}");
         assert!(cuff(ring(0.025, Vec2::splat(0.005)), elbow, wrist).is_none());
+    }
+
+    #[test]
+    fn what_hangs_on_the_hip_is_no_sleeve() {
+        let mesh = Mesh::new(bevy::mesh::PrimitiveTopology::PointList, default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(vec![[9, 0, 0, 0], [0, 9, 0, 0], [0, 10, 0, 0]]))
+            .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, vec![[1.0, 0.0, 0.0, 0.0], [0.7, 0.3, 0.0, 0.0], [0.4, 0.6, 0.0, 0.0]]);
+        assert_eq!(goes_with(&mesh, &[9, 10]).iter().map(|p| p.x).collect::<Vec<_>>(), [1.0, 3.0]);
     }
 
     /// The band on the wrist and the pane under the foot asked a body for this that only a trial switch gives: nobody ever saw the band.
