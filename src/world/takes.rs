@@ -419,6 +419,8 @@ pub struct Lives {
     climbs: (f32, f32),
     /// How fast the slope one goes along carries one up or down, without every single slant of rough ground.
     slopes: f32,
+    /// How fast one goes over the ground; in a slide, over a while.
+    glides: Vec3,
     /// In the air a picture ago.
     flew: bool,
     /// In the air: which jump, from where, and for how long.
@@ -477,7 +479,7 @@ pub struct Lives {
 
 impl Lives {
     pub fn new(rest: &Places) -> Self {
-        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, strides: Vec3::ZERO, climbs: (0.0, 0.0), flew: false, slopes: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, lingers: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, footing: true, clear: true, wide: 0.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
+        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, strides: Vec3::ZERO, climbs: (0.0, 0.0), flew: false, glides: Vec3::ZERO, slopes: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, lingers: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, footing: true, clear: true, wide: 0.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
     }
 
     pub fn fits(&self, rest: &Places) -> bool {
@@ -568,6 +570,21 @@ impl Lives {
     /// `ground`: how high it is there and which way it faces; where there is none, as high as the soles and facing nowhere.
     pub fn step(&mut self, m: &Moment, rest: &Places, neck: Option<Vec3>, ground: &dyn Fn(Vec3) -> (f32, Vec3)) -> Pose {
         let dt = m.dt.clamp(0.0, 0.05);
+        // Every hump jolts one's speed a little, and in a slide all of the swaying, leaning and sitting up hangs on that: it shook the knees over
+        // rough ground (note 184; measured: with an even speed they are still). A body is heavier than that: it goes by the speed of a while.
+        // Only how it bears itself: where it is goes by the real speed. And which way it goes it knows sooner than how fast, or it would be
+        // turned out of every curve.
+        let real = m.vel.with_y(0.0);
+        let mut steady = *m;
+        self.glides = if m.sliding && !self.fresh && self.at.distance(m.feet) < 2.5 && real.length() > 0.5 && self.glides.length() > 0.5 {
+            let soon = |half: f32| 1.0 - (-std::f32::consts::LN_2 * dt / half).exp();
+            let (was, is) = (self.glides.length(), real.length());
+            (self.glides / was).lerp(real / is, soon(0.04)).normalize_or(real / is) * (was + (is - was) * soon(0.12))
+        } else {
+            real
+        };
+        steady.vel = self.glides.with_y(m.vel.y);
+        let m = &steady;
         let flat = m.vel.with_y(0.0);
         let speed = flat.length();
         self.plays = false;
@@ -622,7 +639,8 @@ impl Lives {
         self.lands = (self.lands - dt).max(0.0);
         let (mut rate, mut held) = (1.0, false);
         // Over a hump a slide leaves the ground for a moment, and is a slide all the same: no jump, and no height taken anew.
-        let skims = m.sliding && !m.ground && { let (high, up) = ground(m.feet); up != Vec3::ZERO && m.feet.y - high < 0.12 };
+        // Whoever has been higher comes down first: till then it is a fall.
+        let skims = m.sliding && !m.ground && !self.flew && { let (high, up) = ground(m.feet); up != Vec3::ZERO && m.feet.y - high < 0.12 };
         let grounded = m.ground || skims;
         if m.ground {
             if let Some((jump, _)) = self.leap.take() {
@@ -719,7 +737,7 @@ impl Lives {
         let (from, to) = (self.takes.place(before as usize, before.fract()), self.takes.place(self.now as usize, self.now.fract()));
         let steps = facing(self.yaw - from.1) * Vec3::new(to.0.x - from.0.x, 0.0, to.0.y - from.0.y) * long;
         if self.leap.is_some() || m.sliding {
-            self.at += flat * dt;
+            self.at += real * dt;
             self.strides = flat;
         } else if dt > 1e-4 {
             self.strides += (steps / dt - self.strides) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.04).exp());
