@@ -1,0 +1,38 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "ahead-12",
+   "route": "tests/routes/trial/air_step_ahead.json",
+   "env": {
+    "MINDTIDE_HOUR": "12",
+    "MINDTIDE_STEADY": "1"
+   }
+  },
+  {
+   "name": "ahead-22",
+   "route": "tests/routes/trial/air_step_ahead.json",
+   "env": {
+    "MINDTIDE_HOUR": "22",
+    "MINDTIDE_STEADY": "1"
+   }
+  },
+  {
+   "name": "own-12",
+   "route": "tests/routes/trial/air_step_own.json",
+   "env": {
+    "MINDTIDE_HOUR": "12",
+    "MINDTIDE_STEADY": "1"
+   }
+  },
+  {
+   "name": "own-22",
+   "route": "tests/routes/trial/air_step_own.json",
+   "env": {
+    "MINDTIDE_HOUR": "22",
+    "MINDTIDE_STEADY": "1"
+   }
+  }
+ ],
+ "as": "routes"
+}
