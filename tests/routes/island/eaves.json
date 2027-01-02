@@ -1,8 +1,11 @@
 {
  "area": "island_cove",
  "legs": [
-  {"name": "from close by: hangs from the eaves of the smithy and gets up", "from": [59.74, 5.1, 107.3], "to": [59.74, 110.3], "expect": "reach", "height": 8.1, "sprint": [["jump", [59.74, 107.75]]]},
-  {"name": "at a run", "from": [59.74, 5.1, 103.6], "to": [59.74, 110.3], "expect": "reach", "height": 8.1, "sprint": [["jump", [59.74, 107.4]]]},
-  {"name": "beside the next post", "from": [61.9, 5.1, 107.3], "to": [61.9, 110.3], "expect": "reach", "height": 8.1, "sprint": [["jump", [61.9, 107.75]]]}
+  {"name": "where the owner hung from the eaves of the smithy (note 173): up on the roof", "from": [59.74, 5.1, 107.6], "to": [59.74, 110.3], "expect": "reach", "sprint": [["jump", [59.74, 108.0]]], "height": 8.1},
+  {"name": "the same between two posts", "from": [60.6, 5.1, 107.6], "to": [60.6, 110.3], "expect": "reach", "sprint": [["jump", [60.6, 108.0]]], "height": 8.1},
+  {"name": "the same by the next post", "from": [61.9, 5.1, 107.6], "to": [61.9, 110.3], "expect": "reach", "sprint": [["jump", [61.9, 108.0]]], "height": 8.1},
+  {"name": "at a run to the beam under the roof: nobody stays hanging there", "from": [59.55, 5.1, 106.6], "to": [59.55, 110.3], "expect": "reach", "sprint": [["jump", [59.55, 107.4]]]},
+  {"name": "the same, faster", "from": [59.55, 5.1, 105.6], "to": [59.55, 110.3], "expect": "reach", "sprint": [["jump", [59.55, 107.2]]]},
+  {"name": "the same by the next post, at a run", "from": [61.9, 5.1, 105.6], "to": [61.9, 110.3], "expect": "reach", "sprint": [["jump", [61.9, 107.2]]]}
  ]
 }
