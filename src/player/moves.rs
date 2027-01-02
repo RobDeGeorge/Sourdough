@@ -72,6 +72,9 @@ pub struct MovesRecipe {
     pub scale_high: f32,
     pub scale_fast: f32,
     pub scale_off: f32,
+    /// On rock steeper than the first, in degrees, whoever stands still slips, and below the second holds again; 90 is never (`slips.rs`).
+    pub slips_from: f32,
+    pub slips_hold: f32,
     /// The second jump, in the air: up at this speed.
     pub second: f32,
     /// Space counts so many seconds after an edge, and so many before landing (switch `forgiving_jumps`).
@@ -154,6 +157,8 @@ impl Default for MovesRecipe {
             scale_high: 4.2,
             scale_fast: 5.5,
             scale_off: 5.0,
+            slips_from: 38.0,
+            slips_hold: 34.0,
             second: 5.0,
             late: 0.12,
             early: 0.15,
@@ -219,6 +224,8 @@ impl Recipe for MovesRecipe {
             (&mut self.scale_high, 2.2, 8.0),
             (&mut self.scale_fast, 1.0, 14.0),
             (&mut self.scale_off, 0.0, 12.0),
+            (&mut self.slips_from, 20.0, 90.0),
+            (&mut self.slips_hold, 15.0, 90.0),
             (&mut self.second, 0.0, 10.0),
             (&mut self.late, 0.0, 0.4),
             (&mut self.early, 0.0, 0.4),
@@ -315,11 +322,13 @@ pub struct Moves {
     /// How high the soles were when they last stood, and which way the wall looked that one has gone up since.
     floor: f32,
     scaled: Option<Vec3>,
+    /// Standing on rock too steep for that.
+    pub slip: super::slips::Slips,
 }
 
 impl Default for Moves {
     fn default() -> Self {
-        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, no_way: (Vec3::ZERO, 0.0), slung: false, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false, stood: false, lies: Vec3::Y, still: (Vec3::ZERO, 0.0), runs: 0.0, shift_up: false, floor: f32::MIN, scaled: None }
+        Self { doing: Doing::Nothing, bent: false, rested: 60.0, wants: 0.0, had: Vec3::ZERO, last_wall: None, caught: None, leapt: false, leapt_for: NEVER, off: NEVER, early: None, let_go: NEVER, no_way: (Vec3::ZERO, 0.0), slung: false, off_it: NEVER, dropped: false, aloft: 0.0, off_wall: NEVER, springs: false, stood: false, lies: Vec3::Y, still: (Vec3::ZERO, 0.0), slip: default(), runs: 0.0, shift_up: false, floor: f32::MIN, scaled: None }
     }
 }
 
@@ -483,6 +492,11 @@ impl Moves {
             Doing::Over { done, takes, .. } if self.both_hands() => Some((done - ago / takes).max(0.0)),
             _ => None,
         }
+    }
+
+    /// How one slips down steep rock, if one does: which way, how fast, and for how long already.
+    pub fn slips(&self) -> Option<super::slips::Slipping> {
+        self.slip.now()
     }
 
     /// Whether one hangs by the hands.
@@ -927,14 +941,16 @@ impl Moves {
 
     fn hang(&mut self, m: &mut Motion, solids: &Both, ask: Ask, (edge, into, long): (Vec3, Vec3, f32), r: &MovesRecipe, dt: Duration) -> bool {
         let secs = dt.as_secs_f32();
-        let ahead = ask.way.dot(into);
+        // Right is right along the edge, wherever one looks; then it is neither up nor away from the wall.
+        let aside = sideways(ask.way, ask.keys, into);
+        let ahead = if aside.is_some() && ask.keys.y == 0.0 { 0.0 } else { ask.way.dot(into) };
         let lets_go = |moves: &mut Self| (moves.doing, moves.let_go) = (Doing::Nothing, 0.0);
         if m.feet().distance(hung(edge, into, r)) > ELSEWHERE {
             lets_go(self);
             return false;
         }
         (m.vel, m.ground) = (Vec3::ZERO, None);
-        if ask.jump && ahead < -0.3 {
+        if ask.jump && ask.way.dot(into) < -0.3 {
             lets_go(self);
             m.vel = ask.way.normalize() * r.wall_off + Vec3::Y * r.wall_up;
             return false;
@@ -965,7 +981,7 @@ impl Moves {
         }
         // Hand over hand along it, as far as it goes and there is room.
         let along = Vec3::Y.cross(into);
-        let step = along * ask.way.dot(along) * r.sidles * secs;
+        let step = aside.unwrap_or(along * ask.way.dot(along)) * r.sidles * secs;
         let (mut edge, mut into) = (edge, into);
         if there && step.length() > 1e-4 {
             let feet = m.feet() + step;
@@ -1297,6 +1313,18 @@ fn pulls_up(from: Vec3, edge: Vec3, into: Vec3, low: &Solids) -> Option<(Vec3, V
     let (by, to) = (up(-BODY_RADIUS - 0.04, 0.0), up(far, rise));
     let clear = (0..=8).all(|i| fits(low, by.lerp(to, i as f32 / 8.0), LOW_HALF)) && fits(low, from.lerp(by, 0.5), LOW_HALF);
     clear.then_some((by, to))
+}
+
+/// Hanging from an edge: which way along it, and how briskly, whoever presses right or left means. None without either key.
+fn sideways(way: Vec3, keys: Vec2, into: Vec3) -> Option<Vec3> {
+    if keys.x.abs() < 0.1 {
+        return None;
+    }
+    // Right of the eye, out of where one wants to and the keys; and right as one sees it who faces the wall.
+    let eyes_right = (way * keys.x + way.cross(Vec3::Y) * keys.y).normalize_or_zero();
+    let right = into.cross(Vec3::Y);
+    // Only with the back to the wall it is the other way round.
+    Some(right * if eyes_right.dot(right) < -0.3 { -keys.x } else { keys.x }.clamp(-1.0, 1.0))
 }
 
 /// Whether whoever hangs there gets up at all: at that place, or hand over hand to one side, as round the boulder on the lap's second step.
@@ -1703,6 +1731,25 @@ mod tests {
         assert!(path.windows(2).all(|p| p[0].0.feet().distance(p[1].0.feet()) < 0.2), "it jumped");
         let end = path.last().unwrap().0;
         assert!(end.ground.is_some() && !end.low && (end.feet().y - 2.6).abs() < 0.05, "{end:?}");
+    }
+
+    /// The same pace along an edge however much aslant one looks at it (note 172).
+    #[test]
+    fn right_is_right_along_an_edge() {
+        let into = Vec3::X;
+        for turned in -18..=18 {
+            let ahead = Quat::from_rotation_y((turned as f32 * 10.0).to_radians()) * into;
+            for keys in [Vec2::new(1.0, 0.0), Vec2::new(1.0, 1.0), Vec2::new(-1.0, 0.0), Vec2::new(1.0, -1.0)] {
+                let way = (ahead * keys.y + ahead.cross(Vec3::Y) * keys.x).normalize();
+                let goes = sideways(way, keys, into).unwrap();
+                assert!((goes.length() - 1.0).abs() < 1e-3 && goes.dot(into).abs() < 1e-3);
+                let faces = (turned as f32 * 10.0).abs() <= 90.0;
+                let back = (turned as f32 * 10.0).abs() >= 120.0;
+                assert!(!faces || goes.z * keys.x > 0.9, "{turned} {keys}: {goes}");
+                assert!(!back || goes.z * keys.x < -0.9, "{turned} {keys}: {goes}");
+            }
+            assert!(sideways(ahead, Vec2::Y, into).is_none());
+        }
     }
 
     /// Claude-5's find: from wall to wall one must not get higher than one wall lets one.

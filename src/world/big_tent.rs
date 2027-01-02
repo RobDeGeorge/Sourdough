@@ -50,6 +50,10 @@ const HALF: f32 = 5.0;
 const BACK: f32 = 9.0;
 const EAVES: f32 = 2.2;
 const RIDGE: f32 = 3.4;
+/// Half the longer way through it: nothing of the land may hang down so near its middle.
+pub(super) const HALF_ROOM: f32 = if HALF > BACK * 0.5 { HALF } else { BACK * 0.5 };
+/// From the middle of the tent to the middle of the hall, along z.
+pub(super) const MIDDLE: f32 = DOOR - BACK * 0.5;
 /// So much earth stays above its roof. Behind the tent the land falls from 7.4 to 4 m, and no hall of 14 by 4.6 m found room there.
 const EARTH: f32 = 0.45;
 /// The sheet has sides so deep, or the eye would look past it in the moment it goes through.
