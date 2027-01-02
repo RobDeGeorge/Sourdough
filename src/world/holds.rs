@@ -70,8 +70,23 @@ pub struct Grip {
     pub palm: [f32; 3],
 }
 
+/// How it is held as others see it, against how one's own eyes do: moved so much (right, up, behind, as the eye looks), and the left
+/// shoulder so far ahead of the right one, in radians. With a gun at the shoulder nobody stands square.
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub struct Outside {
+    at: [f32; 3],
+    pub turned: f32,
+}
+
+impl Outside {
+    pub fn at(&self) -> Vec3 {
+        self.at.into()
+    }
+}
+
 #[derive(Deserialize, Debug)]
 pub struct Held {
+    pub outside: Option<Outside>,
     home: Home,
     way: [Lies; 2],
     shape: Vec<[f32; 4]>,

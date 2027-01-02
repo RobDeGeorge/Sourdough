@@ -846,6 +846,7 @@ fn stand(
             }),
             None => (moves.second().filter(|_| body_moves).map_or(0.0, |t| bump(t, 0.14, 0.30, 0.65)), 0.0),
         };
+        own.gait.aims(if from_outside { on.turned } else { 0.0 }, dt);
         let pose = own.gait.step(&moment, rest, eyes, &|at| {
             let (high, up) = ground(&space, &not, feet.y, at);
             (high, if up == Vec3::ZERO { Vec3::Y } else { up })
@@ -907,7 +908,7 @@ fn stand(
         pose.turn[HANDS[1]] = turn;
     }
     if bare.is_none() {
-        on.sinks(from_outside, &pose, rest, eyes, camera.translation, dt);
+        on.sinks(from_outside, &pose, rest, eyes, &camera, dt);
         on.tell(Trunk::of(&pose, rest, eyes), &pose, &camera, dt);
     }
     if let Some(bare) = &bare {
