@@ -8,7 +8,7 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 
 use super::camera::{CameraSystems, PlayerCamera};
-use super::motion::LOOSE;
+use super::motion::{BOUGH, LOOSE};
 use super::{MoveMode, Player, PlayerIntent};
 use crate::state::Eye;
 use crate::world::water::Sea;
@@ -147,7 +147,8 @@ fn step_out(
     let head = *camera;
     let front = *eye == Eye::Front;
     // Whoever looks one in the face looks up where one looks down.
-    let filter = SpatialQueryFilter::from_mask(!LOOSE).with_excluded_entities([body]);
+    // A bough behind one does not bring the eye nearer: it would jump at every one of them.
+    let filter = SpatialQueryFilter::from_mask(!(LOOSE | BOUGH)).with_excluded_entities([body]);
     let ball = Collider::sphere(BALL);
     let cast = |to: Vec3| {
         let way = Dir3::new(to).ok()?;

@@ -1,0 +1,14 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "name": "treetop-12",
+   "route": "tests/routes/trial/treetop.json",
+   "env": {
+    "MINDTIDE_HOUR": "12",
+    "MINDTIDE_STEADY": "1"
+   }
+  }
+ ],
+ "as": "routes"
+}
