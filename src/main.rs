@@ -48,6 +48,23 @@ use bevy::asset::AssetMetaCheck;
 use bevy::prelude::*;
 
 fn main() -> AppExit {
+    // Trial only: the machines that draw pictures ask for one; a blind walk has none to give.
+    if std::env::var("MINDTIDE_BLIND").is_ok() {
+        // Trial only: the highest memory so far, and what is held now.
+        std::thread::spawn(|| {
+            let at = |said: &str, what: &str| said.lines().find(|l| l.starts_with(what)).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()).unwrap_or(0) / 1024;
+            for n in 1.. {
+                std::thread::sleep(std::time::Duration::from_secs(if n < 6 { 20 } else { 60 }));
+                let said = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+                println!("FAIL mem {n}: most {} now {}", at(&said, "VmHWM"), at(&said, "VmRSS"));
+            }
+        });
+        // Nothing else runs yet.
+        unsafe {
+            std::env::remove_var("MINDTIDE_OFFSCREEN");
+            std::env::remove_var("MINDTIDE_SHOTS");
+        }
+    }
     #[cfg(not(target_arch = "wasm32"))]
     again::if_there_is_no_card();
     // Films and photos look for a broken shader in the log by the words of our own check, so it stays in them (vendor/wesl/MINDTIDE.md).
