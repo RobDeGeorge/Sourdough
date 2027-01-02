@@ -1778,6 +1778,14 @@ impl<C: BaseAudioContext> Synth<C> {
                 burst!(puff(Bandpass, 1700.0, 260.0, 0.8, 0.32, 0.40).attack(0.03));
                 self.ring(to, 160.0, 74.0, 0.32, 0.35, 0.0);
             }
+            // The air step (#482): a soft push, and over it a glassy tone that swells rather than being struck.
+            "air_step" => {
+                burst!(puff(Lowpass, 620.0, 140.0, 0.7, 0.13, 0.55).attack(0.012));
+                burst!(puff(Bandpass, 2350.0, 2900.0, 14.0, 0.26, 0.30).attack(0.035));
+                self.ring(to, 92.0, 61.0, 0.16, 0.45, 0.0);
+                self.ring(to, 880.0, 886.0, 0.34, 0.10, 0.015);
+                self.ring(to, 1322.0, 1327.0, 0.26, 0.055, 0.03);
+            }
             "knock_heavy" => {
                 let f = r!(105.0, 135.0);
                 self.ring(to, f, f * 0.9, 0.26, 0.8, 0.0);
@@ -1902,12 +1910,12 @@ impl<C: BaseAudioContext> Synth<C> {
 }
 
 /// Everything `play` knows.
-pub const SOUNDS: [&str; 50] = [
+pub const SOUNDS: [&str; 51] = [
     "howl", "howl_back", "growl", "wolf_breath", "wolf_step", "wolf_lands", "branch",
     "anvil", "timber", "rig", "joint",
     "whoosh", "straw", "creak", "door_shut", "blow", "snort",
     "slide_sand", "slide_grass", "slide_dirt", "slide_stone", "slide_wood",
-    "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "wire", "hood", "legs", "touchdown", "clang", "laser", "portal_blue", "portal_orange", "portal_open", "portal_no", "portal_through", "knock_heavy", "knock_light", "knock_stone", "drip",
+    "step_sand", "step_grass", "step_dirt", "step_stone", "step_wood", "step_water", "splash", "flare", "hiss", "catch", "oar", "gull", "rung", "wire", "hood", "legs", "touchdown", "clang", "laser", "portal_blue", "portal_orange", "portal_open", "portal_no", "portal_through", "air_step", "knock_heavy", "knock_light", "knock_stone", "drip",
 ];
 
 
