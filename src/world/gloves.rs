@@ -8,9 +8,10 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use super::in_hand::{Carried, Holds, Place, free, pieces};
-use super::loose::{Grasp, Hands, Loose};
+use super::loose::{Grasp, Hands, Loose, on_the_hook};
 use super::painted::Painted;
 use crate::world::layers::Layer;
+use crate::player::moves::Moves;
 use crate::player::outside::Outside;
 use crate::player::{MoveMode, Player, PlayerCamera, PlayerIntent};
 use crate::area::{CurrentArea, InArea};
@@ -302,12 +303,16 @@ fn lifts(
     (outside, switches, hands): (Res<Outside>, Res<Switches>, Res<Hands>),
     intent: Res<PlayerIntent>,
     things: Query<(&Loose, Option<&Grasp>, &Transform)>,
+    moves: Option<Single<&Moves>>,
     mut wrists: ResMut<Wrists>,
 ) {
     if outside.off == 0.0 || !switches.on("arms_lift") || wrists.0 != [None; 2] {
         return;
     }
     let Some((thing, grasp, at)) = hands.0.and_then(|h| things.get(h).ok()) else { return };
+    if on_the_hook(moves.as_deref().copied(), grasp, &switches) {
+        return;
+    }
     let to = thing.wrists(at, grasp.copied().unwrap_or_default(), intent.look(), switches.on("carries_low"));
     *wrists = Wrists(to, to.map(|w| w.is_some()), None);
 }
