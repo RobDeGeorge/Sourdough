@@ -21,6 +21,29 @@ import super::skin::{DARK, Flesh, hollow, skin_by, skin_by_lamp, skin_by_sun, sk
 import super::air::{air, reaching, eye_under, over_the_sea, sky_light, window_light, in_hall, gem_light, gem_mirror, sky_at, through_air, through_haze, room_of, in_tower, in_cellar, in_tent, from_hatch, cellar_says, unsteady, hash2, noise2, fbm2, walls2, rained_on, rain_rings, sky_with};
 import super::sea_life::{carried, thing, light_net, came_in, ring_light, ring_wave, rings_capped, rings_gather, RINGS_BEND, RINGS_ON_BED};
 import super::bed::bed_of;
+import super::cloth::{board, stuff_of};
+
+// A scan of cloth, leather or wood, told by `scan` in painted.rs: which way it leans, how rough it is, and how bright beside its mean.
+@if(SCANNED) @group(constants::MATERIAL_BIND_GROUP) @binding(107) var scan: texture_2d<f32>;
+@if(SCANNED) @group(constants::MATERIAL_BIND_GROUP) @binding(108) var scan_sampler: sampler;
+@if(SCANNED)
+struct Scanned { n: vec3<f32>, rough: f32, times: f32 }
+// `q`: where on the scan, 1 is all of it; `x` and `y`: how far that goes on from dot to dot.
+@if(SCANNED)
+fn scanned(n: vec3<f32>, p: vec3<f32>, q: vec2<f32>, x: vec2<f32>, y: vec2<f32>, strong: f32) -> Scanned {
+    let s = textureSampleGrad(scan, scan_sampler, q, x, y);
+    let lean = (s.xy * 2.0 - 1.0) * strong;
+    let px = dpdx(p);
+    let py = dpdy(p);
+    let rx = cross(py, n);
+    let ry = cross(n, px);
+    let side = sign(dot(px, rx));
+    let right = (rx * x.x + ry * y.x) * side;
+    let down = (rx * x.y + ry * y.y) * side;
+    let size = inverseSqrt(max(max(dot(right, right), dot(down, down)), 1e-24));
+    let tilted = n * sqrt(max(1.0 - dot(lean, lean), 0.04)) + (right * lean.x - down * lean.y) * size;
+    return Scanned(tilted / max(length(tilted), 1e-6), s.z, s.w * 2.0);
+}
 
 struct Surface {
     kind: vec4<f32>,   // x: 0 plain, 1 land, 2 leaves, 3 grass blades, 4 loose rock, 5 whitewash, 6 laid stone, 7 boards, 8 a lit room, 9 bark, 10 burning wood, 11 coals, 12 driftwood, 13 low plants, 14 a slate roof, 15 a pane of the house, 16 weed in the sea, 17 shells and wrack. y: sway in metres. z: water level. w: 1 for the glass of lamps lit at dusk
@@ -2263,6 +2286,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let foot = max(length(dpdx(in.uv)), length(dpdy(in.uv)));
             let fine = 1.0 - smoothstep(0.0012, 0.005, foot);
             let mid = 1.0 - smoothstep(0.006, 0.03, foot);
+            @if(SCANNED) let scan_x = dpdx(in.uv).yx * vec2<f32>(-1.0, 1.0) / surface.prints[4].w;
+            @if(SCANNED) let scan_y = dpdy(in.uv).yx * vec2<f32>(-1.0, 1.0) / surface.prints[4].w;
             if at_end {
                 // Sawn ends show the rings of the tree.
                 let q = vec2<f32>(in.uv.x - 500.0, v) + vec2<f32>(luck - 0.5, luck2 + 0.05) * 0.16;
@@ -2277,26 +2302,46 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 h = ring * 0.0004 * fine;
             } else {
                 let u = in.uv.x + luck * 40.0;
-                // Rings cut lengthwise make long tongues; knots push them aside.
-                let cell = floor(u / 0.9);
-                let knot_at = vec2<f32>((cell + 0.2 + 0.6 * hash2(vec2<f32>(cell, own + 2.0))) * 0.9, (hash2(vec2<f32>(cell + 7.0, own)) - 0.5) * 0.16);
-                let to_knot = (vec2<f32>(u, v) - knot_at) * vec2<f32>(0.45, 1.0);
-                let has = step(0.55, hash2(vec2<f32>(cell * 3.0, own * 1.3)));
-                let near_knot = has * exp(-dot(to_knot, to_knot) * 1400.0);
-                let sway = noise2(vec2<f32>(u * 0.9, v * 3.0 + own)) * 0.030 + noise2(vec2<f32>(u * 3.0, v * 9.0)) * 0.006;
-                // Wet years and dry years: no two rings are as wide.
-                let years = (v + sway + near_knot * 0.030 * sign(to_knot.y)) * (55.0 + 75.0 * luck2);
-                let rings = noise2(vec2<f32>(years, own * 3.7 + u * 0.12)) * 1.1 + noise2(vec2<f32>(years * 2.7, own + u * 0.2)) * 0.7;
-                let fibre = noise2(vec2<f32>(u * 5.0, v * 230.0 + own)) + noise2(vec2<f32>(u * 9.0, v * 510.0)) * 0.6;
-                c *= 1.0 + rings * 0.24 * mid + fibre * 0.16 * fine;
-                c = mix(c, c * vec3<f32>(0.42, 0.34, 0.30), smoothstep(0.35, 0.85, near_knot));
-                // Weather opens long cracks along the grain.
-                let line = noise2(vec2<f32>(u * 0.8 + 9.0, v * 34.0 + own * 3.0));
-                // Thinner than a pixel it broke up into dashes, like stitching: there it is drawn wider, and fainter.
-                let wider = foot * 40.0;
-                let crack = (1.0 - smoothstep(0.0, 0.055 + wider, abs(line - 0.05))) * 0.055 / (0.055 + wider * 0.7) * smoothstep(0.05, 0.40, noise2(vec2<f32>(u * 1.1, v * 6.0 + own)));
-                c *= 1.0 - crack * 0.62 * mid;
-                h = rings * 0.0005 * (1.0 - smoothstep(0.0010, 0.0032, foot)) + fibre * 0.0004 * (1.0 - smoothstep(0.0004, 0.0016, foot)) - crack * 0.003 * (1.0 - smoothstep(0.0005, 0.0018, foot));
+                var done = false;
+                @if(SCANNED) {
+                    // A scan of one old beam, 80 cm wide here. Each board has a part of it to itself, and along it two parts take turns, so that nothing comes again.
+                    let q = vec2<f32>(v, u) / surface.prints[4].w + vec2<f32>(luck2, luck) * 7.0;
+                    let a = scanned(pbr.N, p, q, scan_x, scan_y, 1.0);
+                    let other = vec2<f32>(-0.87, 0.87);
+                    let b = scanned(pbr.N, p, q * other + vec2<f32>(0.37, 0.61), scan_x * other, scan_y * other, 1.0);
+                    let turns = smoothstep(-0.18, 0.18, noise2(vec2<f32>(u * 1.9, own + v * 2.0)) + (a.times - b.times) * 0.25);
+                    pbr.N = normalize(mix(b.n, a.n, turns) + vec3<f32>(0.0, 0.00001, 0.0));
+                    c *= mix(b.times, a.times, turns);
+                    pbr.material.perceptual_roughness = mix(b.rough, a.rough, turns);
+                    done = true;
+                }
+                if !done && surface.prints[4].x == 7.0 {
+                    let made = board(u, v, own, luck, luck2, c, foot, 1.0);
+                    c = made.color;
+                    h = made.high;
+                    pbr.material.perceptual_roughness = made.rough;
+                } else if !done {
+                    // Rings cut lengthwise make long tongues; knots push them aside.
+                    let cell = floor(u / 0.9);
+                    let knot_at = vec2<f32>((cell + 0.2 + 0.6 * hash2(vec2<f32>(cell, own + 2.0))) * 0.9, (hash2(vec2<f32>(cell + 7.0, own)) - 0.5) * 0.16);
+                    let to_knot = (vec2<f32>(u, v) - knot_at) * vec2<f32>(0.45, 1.0);
+                    let has = step(0.55, hash2(vec2<f32>(cell * 3.0, own * 1.3)));
+                    let near_knot = has * exp(-dot(to_knot, to_knot) * 1400.0);
+                    let sway = noise2(vec2<f32>(u * 0.9, v * 3.0 + own)) * 0.030 + noise2(vec2<f32>(u * 3.0, v * 9.0)) * 0.006;
+                    // Wet years and dry years: no two rings are as wide.
+                    let years = (v + sway + near_knot * 0.030 * sign(to_knot.y)) * (55.0 + 75.0 * luck2);
+                    let rings = noise2(vec2<f32>(years, own * 3.7 + u * 0.12)) * 1.1 + noise2(vec2<f32>(years * 2.7, own + u * 0.2)) * 0.7;
+                    let fibre = noise2(vec2<f32>(u * 5.0, v * 230.0 + own)) + noise2(vec2<f32>(u * 9.0, v * 510.0)) * 0.6;
+                    c *= 1.0 + rings * 0.24 * mid + fibre * 0.16 * fine;
+                    c = mix(c, c * vec3<f32>(0.42, 0.34, 0.30), smoothstep(0.35, 0.85, near_knot));
+                    // Weather opens long cracks along the grain.
+                    let line = noise2(vec2<f32>(u * 0.8 + 9.0, v * 34.0 + own * 3.0));
+                    // Thinner than a pixel it broke up into dashes, like stitching: there it is drawn wider, and fainter.
+                    let wider = foot * 40.0;
+                    let crack = (1.0 - smoothstep(0.0, 0.055 + wider, abs(line - 0.05))) * 0.055 / (0.055 + wider * 0.7) * smoothstep(0.05, 0.40, noise2(vec2<f32>(u * 1.1, v * 6.0 + own)));
+                    c *= 1.0 - crack * 0.62 * mid;
+                    h = rings * 0.0005 * (1.0 - smoothstep(0.0010, 0.0032, foot)) + fibre * 0.0004 * (1.0 - smoothstep(0.0004, 0.0016, foot)) - crack * 0.003 * (1.0 - smoothstep(0.0005, 0.0018, foot));
+                }
             }
             // Sun and salt turn boards silver, most where they face the sky.
             let grey = dot(c, vec3<f32>(0.35, 0.45, 0.20));
@@ -2449,6 +2494,27 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr.material.perceptual_roughness = 0.92;
             pbr.material.reflectance = vec3<f32>(0.2);
             pbr.N = bumped(pbr.N, p, near * holds * (wide * 0.0010 * rough + fine * 0.0007 - split * 0.005));
+        }
+    }
+    @if(SKINNED && VERTEX_UVS_A && !SKIN && !HAIR) {
+        // What somebody wears: `Stuff` in cloth.wesl, told by `is_of` in painted.rs. Its pictures lie on it evenly, so they say where the threads run.
+        if sort() == 0.0 && surface.prints[4].z > 0.0 {
+            let m = in.uv * surface.prints[4].z;
+            let drawn = dot(pbr.material.base_color.rgb, vec3<f32>(1.0)) * surface.prints[4].y;
+            var made = stuff_of(surface.prints[4].x, m, max(length(dpdx(m)), length(dpdy(m))), drawn);
+            @if(SCANNED) {
+                // Threads and pores from a scan, and only folds, seams and worn places painted.
+                let by = surface.prints[4].w;
+                let it = scanned(pbr.N, p, m / by, dpdx(m) / by, dpdy(m) / by, 1.0);
+                made.times = it.times * (1.0 + 0.10 * noise2(m * vec2<f32>(9.0, 7.0)));
+                made.rough = it.rough;
+                made.high = drawn * 0.0022 * (1.0 - smoothstep(0.0015, 0.0045, max(length(dpdx(m)), length(dpdy(m)))));
+                pbr.N = it.n;
+            }
+            let edge = 1.0 - clamp(abs(dot(pbr.N, pbr.V)), 0.0, 1.0);
+            pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * made.times * (1.0 + made.fuzz * edge * edge * edge), pbr.material.base_color.a);
+            pbr.material.perceptual_roughness = clamp(made.rough, 0.2, 1.0);
+            pbr.N = bumped(pbr.N, p, made.high);
         }
     }
     if sort() == 9.0 {
@@ -2716,18 +2782,39 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 // Gleam and puddles only as far as one can make them out; beyond that it is just darker.
                 let gleams = 1.0 - smoothstep(45.0, 70.0, far_off);
                 var takes = select(0.52, 0.42, drinks > 0.5); // what is left of its light
+                var slick = mix(0.30, 0.55, drinks); // how smooth the water makes it
+                var skins = 1.0; // how much of a skin of water stays on it
+                if air.tent[1].w > 0.5 {
+                    // Each as it is (`rain_by_kind`): wood drinks where it stands upright, and only what looks up is glazed.
+                    if sort() == 7.0 || sort() == 12.0 { slick = mix(0.78, 0.40, smoothstep(0.35, 0.85, up)); }
+                    @if(SKINNED) {
+                        // What people wear: wool and linen soak and do not gleam; leather a little; on oilskin it stands in drops.
+                        if sort() == 0.0 && (special() == 0.0 || special() == 15.0) {
+                            let stuff = surface.prints[4].x;
+                            slick = 0.74;
+                            skins = 0.0;
+                            if stuff == 4.0 { slick = 0.56; takes = 0.64; skins = 0.3; }
+                            if stuff == 5.0 {
+                                takes = 0.82;
+                                slick = 0.34;
+                                @if(VERTEX_UVS_A) { slick = mix(0.46, 0.20, smoothstep(0.20, 0.45, noise2(in.uv * 190.0))); }
+                            }
+                        }
+                    }
+                }
                 if sort() == 9.0 || sort() == 10.0 || sort() == 11.0 { takes = 0.85; }
                 takes = mix(takes, 1.0, pbr.material.metallic * 0.6);
                 let was = pbr.material.base_color.rgb;
                 let grey = dot(was, vec3<f32>(0.2126, 0.7152, 0.0722));
+                let was_rough = pbr.material.perceptual_roughness;
                 // Darker, and deeper in colour.
                 // Whitewash hardly takes any, and stays white.
                 let pale = smoothstep(0.30, 0.60, grey);
                 let deep = max(mix(vec3<f32>(grey), was, mix(1.22, 1.0, pale)), vec3<f32>(0.0)) * mix(takes, 0.84, pale);
                 pbr.material.base_color = vec4<f32>(mix(was, deep, blots), pbr.material.base_color.a);
-                pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, min(pbr.material.perceptual_roughness, mix(0.30, 0.55, drinks)), blots);
+                pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, min(pbr.material.perceptual_roughness, slick), blots);
                 // A thin skin of water on what lies flat and does not drink.
-                film = blots * smoothstep(0.25, 0.90, up) * mix(0.30, 0.16, drinks) * gleams;
+                film = blots * smoothstep(0.25, 0.90, up) * mix(0.30, 0.16, drinks) * gleams * skins;
                 @if(SEA_BED)
                 if gleams > 0.0 && up > 0.94 && path_here > 0.15 {
                     // It stands in the hollows of a trodden path: few long shallow puddles, that grow while it rains.

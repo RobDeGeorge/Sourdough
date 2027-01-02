@@ -108,6 +108,7 @@ pub mod origin;
 mod afterwards;
 pub mod over_time;
 pub mod painted;
+mod scans;
 pub use painted::Unspared;
 mod people;
 mod ripples;
@@ -260,7 +261,7 @@ impl Plugin for WorldPlugin {
         app.add_plugins(order::OrderPlugin);
         app.add_plugins(orders::OrdersPlugin);
         app.add_plugins(origin::OriginPlugin);
-        app.add_plugins(painted::PaintedPlugin);
+        app.add_plugins((painted::PaintedPlugin, scans::ScansPlugin));
         app.add_plugins(people::PeoplePlugin);
         app.add_plugins(ripples::RipplesPlugin);
         app.add_plugins(sea_life::SeaLifePlugin);

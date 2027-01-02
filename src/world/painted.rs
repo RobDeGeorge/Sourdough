@@ -71,6 +71,10 @@ pub struct PaintedLight {
     /// What lies close by, the same for all paint: `contact.rs` writes into it, and no surface has to be told.
     #[texture(106, sample_type = "float", filterable = false, visibility(fragment))]
     pub nearby: Handle<Image>,
+    /// A scan of what it is made of, if there is one: `scans.rs`.
+    #[texture(107, visibility(fragment))]
+    #[sampler(108, visibility(fragment))]
+    pub scan: Option<Handle<Image>>,
 }
 
 /// The one picture of `corners`, for all paint.
@@ -147,6 +151,8 @@ pub struct Variant {
     lamps: bool,
     /// Leaves that painted_depth.wesl draws beforehand, by `known` there, and that are to leave the depth as it is.
     first: bool,
+    /// Its finest part comes from a scan.
+    scanned: bool,
 }
 
 /// Whether leaves have been drawn beforehand just as they are painted, holes and all. What is cut out is cut in both, also while it
@@ -172,7 +178,7 @@ impl From<&PaintedLight> for Variant {
     fn from(paint: &PaintedLight) -> Self {
         let kind = paint.surface.kind;
         #[allow(clippy::let_and_return)]
-        let new = Self { lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: paint.surface.is_skin(), hair: paint.surface.is_hair(), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.w == 0.0 && shader_of(kind.x) < TOLD, lamps: paint.lamps, first: paint.first && kind.x == 2.0 && !matches!(kind.w, 4.0 | 9.0) && paint.lifted.is_none() };
+        let new = Self { scanned: paint.scan.is_some(), lifted: paint.lifted.is_some(), hides: kind.x == 16.0, mullein: kind.x == 2.0 && kind.w == 4.0, leaves: kind.x == 2.0 && kind.w != 4.0, bark: kind.x == 9.0, bed: kind.x == 1.0, wet: kind.x == 4.0 && matches!(kind.w, 6.0 | 8.0), tower: matches!(kind.x, 5.0 | 8.0) || kind.x == 0.0 && matches!(kind.w, 2.0 | 4.0), small: paint.air.origin.w == 0.0, skin: paint.surface.is_skin(), hair: paint.surface.is_hair(), bends: kind.x == 0.0 && matches!(kind.w, BENDS | BENDS_SKIN), kind: shader_of(kind.x), usual: kind.w == 0.0 && shader_of(kind.x) < TOLD, lamps: paint.lamps, first: paint.first && kind.x == 2.0 && !matches!(kind.w, 4.0 | 9.0) && paint.lifted.is_none() };
         #[cfg(feature = "measure")]
         let new = if crate::measure::old_kinds() { Self { kind: TOLD, usual: false, lamps: true, ..new } } else { new };
         new
@@ -368,6 +374,7 @@ impl PaintedLight {
             first: true,
             corners: CORNERS,
             nearby: NEARBY,
+            scan: None,
             air: Air::of(area),
             surface: Surface {
                 kind: Vec4::new(code, sway, area.def.water_level_y.unwrap_or(-1000.0), 0.0),
@@ -404,6 +411,23 @@ impl PaintedLight {
     /// One's own clothes, looked down on: without the bright rim other things have.
     pub fn worn(&mut self) {
         self.surface.kind.w = WORN;
+    }
+
+    /// What it is woven or cut from, `Stuff` in cloth.wesl: its number, and how many metres its picture is wide. `color` is what the
+    /// picture is multiplied with. `fabric`: whether that is painted, and whether from a scan; rain goes by the number all the same.
+    /// In places of the footprints, which only the ground shows.
+    pub fn is_of(&mut self, stuff: [f32; 2], color: LinearRgba, fabric: [bool; 2]) {
+        self.surface.prints[4] = Vec4::new(stuff[0], 1.0 / (color.red + color.green + color.blue).max(0.001), if fabric[0] { stuff[1] } else { 0.0 }, 0.0);
+        if let (true, true, Some((scan, wide))) = (fabric[0], fabric[1], super::scans::of(stuff[0])) {
+            (self.scan, self.surface.prints[4].w) = (Some(scan), wide);
+        }
+    }
+
+    /// Boards and posts painted finer, `board` in cloth.wesl, or from a scan. So far only those of the smithy's shed: a sample.
+    pub fn finer_wood(&mut self, scanned: bool) {
+        if self.surface.kind.x == 7.0 {
+            self.is_of([7.0, 1.0], LinearRgba::WHITE, [true, scanned]);
+        }
     }
 
     /// The glass of a lamp somebody carries, which burns by day as well.
@@ -481,7 +505,7 @@ impl MaterialExtension for PaintedLight {
                 fragment.shader_defs.push(name.into());
             }
         }
-        for (wanted, name) in [(key.bind_group_data.leaves, "LEAVES"), (key.bind_group_data.bark, "BARK")] {
+        for (wanted, name) in [(key.bind_group_data.leaves, "LEAVES"), (key.bind_group_data.bark, "BARK"), (key.bind_group_data.scanned, "SCANNED")] {
             if wanted && let Some(fragment) = &mut descriptor.fragment {
                 fragment.shader_defs.push(name.into());
             }
@@ -568,9 +592,10 @@ pub struct Unspared(pub bool);
 #[derive(Resource, Default, PartialEq)]
 pub struct Tussocks(pub bool);
 
-/// Whether twilight has all its colours: `rich_sky` in assets/switches.json, told like `Tussocks`.
+/// Whether twilight has all its colours, `rich_sky` in assets/switches.json; whether what is low has frost, `low_frost`; whether rain
+/// wets each thing in its own way, `rain_by_kind`. Told like `Tussocks`.
 #[derive(Resource, Default, PartialEq)]
-pub struct RichSky(pub bool, pub bool);
+pub struct RichSky(pub bool, pub bool, pub bool);
 
 pub struct PaintedPlugin;
 
@@ -588,7 +613,7 @@ impl Plugin for PaintedPlugin {
             .add_systems(OnEnter(AppState::Loading), |mut lands: ResMut<LandPaint>| lands.0.clear())
             .add_systems(Update, (light_skin, leaves_first, |switches: Res<Switches>, mut tussocks: ResMut<Tussocks>, mut rich: ResMut<RichSky>| {
                 tussocks.set_if_neq(Tussocks(switches.on("far_tussocks")));
-                rich.set_if_neq(RichSky(switches.on("rich_sky"), switches.on("low_frost")));
+                rich.set_if_neq(RichSky(switches.on("rich_sky"), switches.on("low_frost"), switches.on("rain_by_kind")));
             }))
             .add_observer(paint_scene);
     }
