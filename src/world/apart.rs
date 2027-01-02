@@ -218,6 +218,7 @@ pub(super) fn keep(
 #[cfg(test)]
 mod tests {
     use super::super::gait::{ARMS, CHEST, Gait, HIPS, LEGS, Moment, Pose, tests::made};
+    use super::super::swing::Pose as Hold;
     use super::*;
 
     /// From here to there, so thick.
@@ -356,7 +357,7 @@ mod tests {
     }
 
     /// How deep a thing is in a wall that stands so far ahead of the eye: fist and thing, each as thick as it is.
-    fn in_the_wall(name: &str, pose: Pose, ahead: f32) -> f32 {
+    fn in_the_wall(name: &str, pose: Hold, ahead: f32) -> f32 {
         let (far, thick) = reaches(name);
         let tip = pose.at + pose.turn * far;
         (-pose.at.z + FIST).max(-tip.z + thick) - ahead
@@ -371,7 +372,7 @@ mod tests {
             for pitch in [-1.3, -0.7, -0.3, 0.0, 0.5, 1.2] {
                 let look = Quat::from_rotation_x(pitch);
                 let rest = manner(name).rest;
-                let held = Pose { at: look * rest.at, turn: look * rest.turn };
+                let held = Hold { at: look * rest.at, turn: look * rest.turn };
                 for ahead in [0.31, 0.40, 0.55, 0.75, 1.0, 2.0] {
                     let meets = |from: Vec3, to: Vec3, thick: f32| -from.z.min(to.z) + thick > ahead;
                     let k = needs(|k| has_room(name, closer(name, held, 0.0, k), 0.0, &meets));
@@ -389,7 +390,7 @@ mod tests {
     #[test]
     fn it_is_drawn_in_without_a_leap() {
         for name in ALL {
-            let (mut apart, rest, mut before, mut most) = (Apart::default(), manner(name).rest, None::<Pose>, 0.0f32);
+            let (mut apart, rest, mut before, mut most) = (Apart::default(), manner(name).rest, None::<Hold>, 0.0f32);
             for i in 0..240 {
                 let t = i as f32 / 60.0;
                 let ahead = (1.6 - 1.4 * t).max(0.32).max((t - 2.0) * 1.4);
