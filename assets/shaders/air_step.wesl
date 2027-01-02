@@ -17,8 +17,8 @@ const SIDES: f32 = 7.0;
 const HALF: f32 = 0.225;
 // In seconds: until it is whole, when it begins to break, when the last of it is gone. `air_step.rs` has the last one too.
 const WHOLE: f32 = 0.045;
-const BREAKS: f32 = 0.15;
-const GONE: f32 = 0.35;
+const BREAKS: f32 = 0.25;
+const GONE: f32 = 0.45;
 // How fast the ripple runs, in metres a second.
 const RUNS: f32 = 2.2;
 

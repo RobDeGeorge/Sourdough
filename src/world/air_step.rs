@@ -32,7 +32,7 @@ const COLOUR: LinearRgba = LinearRgba::rgb(0.42, 0.76, 1.0);
 /// The sheet it is drawn on goes so far out from the middle, in metres: the pane is 0.225 and has a faint edge of light round it.
 const SHEET: f32 = 0.33;
 /// Until the last piece is gone, in seconds: `GONE` in air_step.wesl.
-const LASTS: f32 = 0.35;
+const LASTS: f32 = 0.45;
 /// What it throws on the legs at its brightest, in lumens, and how far. Some 3000 lux on the shins; what is burnt white has 6000.
 const SHINE: f32 = 6000.0;
 /// And on the ground straight below, in the picture's own units, from how high up at most, and how wide, in metres from the middle.
