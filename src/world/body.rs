@@ -13,7 +13,7 @@ use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 
 pub use super::gait::{BONES, HEAD, Places};
-use super::gait::{CHEST, HANDS, HIPS, NECK, wrap};
+use super::gait::{ARMS, CHEST, HANDS, HIPS, NECK, wrap};
 use super::holds::Trunk;
 use super::boat::{Aboard, Boat, Grips};
 use super::bones::{Bare, Hold, drawn};
@@ -213,6 +213,18 @@ pub struct Trod {
     pub stroke: f32,
 }
 
+/// Where the ends of one's own body are, as it is drawn in this picture; nothing while there is none, or only the old one.
+#[derive(Resource, Default)]
+pub struct Ends(pub Option<End>);
+
+#[derive(Clone, Copy, Debug)]
+pub struct End {
+    /// Left, right.
+    pub soles: [Vec3; 2],
+    /// The left elbow and wrist, and how the lower arm is turned; not while a glove stands for that hand.
+    pub wrist: Option<(Vec3, Vec3, Quat)>,
+}
+
 /// Heel or toes of one's own foot have come down, in the picture in which they are drawn there. `hearing.rs` may sound it.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Touch {
@@ -236,14 +248,14 @@ impl Plugin for BodyPlugin {
         if let Some(shapes) = Shapes::read() {
             app.insert_resource(shapes);
         }
-        app.add_message::<Touch>().init_resource::<Own>().init_resource::<Shown>().init_resource::<Trod>().add_systems(
+        app.add_message::<Touch>().init_resource::<Own>().init_resource::<Shown>().init_resource::<Trod>().init_resource::<Ends>().add_systems(
             Update,
             (hang.run_if(resource_exists_and_changed::<Figure>.or_else(arrived)), shed, stand.in_set(Stands).after(CameraSystems).after(Wears), (eye_sees, is_where_the_hips_are), in_the_dark).chain().run_if(in_state(AppState::Playing).and_then(resource_exists::<Figure>)),
         );
         #[cfg(feature = "autotest")]
         app.add_systems(Update, tests::redress.run_if(resource_exists::<Figure>).after(stand).in_set(crate::state::Playing)).add_systems(
             PostUpdate,
-            tests::from_outside.after(crate::player::outside::StepsOut).before(TransformSystems::Propagate).in_set(crate::state::Playing),
+            tests::from_outside.after(crate::player::outside::StepsOut).before(crate::player::outside::EyeStands).in_set(crate::state::Playing),
         );
     }
 }
@@ -495,13 +507,14 @@ fn stand(
     (space, sea): (SpatialQuery, Sea),
     player: Single<(Entity, &Motion, &MoveMode, &Moves, &Swim, &Player)>,
     camera: Single<&Transform, (With<PlayerCamera>, Without<Bone>)>,
-    (mut own, mut shown, wrists, mut trod, uses, mut head, mut neck, feel): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>, ResMut<super::loose::Head>, ResMut<Neck>, Option<Res<crate::feel::Feel>>),
+    (mut own, mut shown, wrists, mut trod, uses, mut head, mut neck, feel, area): (ResMut<Own>, ResMut<Shown>, Res<Wrists>, ResMut<Trod>, Res<Uses>, ResMut<super::loose::Head>, ResMut<Neck>, Option<Res<crate::feel::Feel>>, Option<Res<CurrentArea>>),
     (sitting, aboard, grips, cabin, ladder, boats, stoop, mut on): (Res<Sitting>, Res<Aboard>, Res<Grips>, Res<Cabin>, Res<super::cellar::OnLadder>, Query<&Transform, (With<Boat>, Without<Bone>)>, Res<Stoop>, ResMut<super::holster::OnBody>),
-    (shapes, mut told, mut soles, mut touches): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>),
+    (shapes, mut told, mut soles, mut touches, mut ends): (Option<Res<Shapes>>, MessageReader<ToGame>, ResMut<Soles>, MessageWriter<Touch>, ResMut<Ends>),
     mut bones: Query<(&Bone, &mut Transform, Has<Old>)>,
     (mut flesh, old): (Query<(&mut Visibility, Option<&Hand>, Has<Old>), With<Flesh>>, Query<(), (With<Flesh>, With<Old>)>),
 ) {
     let (body, motion, mode, moves, swim, player) = *player;
+    ends.0 = None;
     let boat = aboard.0.and_then(|b| boats.get(b).ok());
     let seen = match mode {
         MoveMode::Walk | MoveMode::Sit | MoveMode::Ride => true,
@@ -854,6 +867,7 @@ fn stand(
             }),
             None => (moves.second().filter(|_| body_moves).map_or(0.0, |t| bump(t, 0.14, 0.30, 0.65)), 0.0),
         };
+        own.gait.aims(if from_outside { on.turned } else { 0.0 }, dt);
         let pose = own.gait.step(&moment, rest, eyes, &|at| {
             let (high, up) = ground(&space, &not, feet.y, at);
             (high, if up == Vec3::ZERO { Vec3::Y } else { up })
@@ -874,6 +888,7 @@ fn stand(
             && let Some(lives) = own.lives.as_mut().filter(|l| l.fits(rest))
         {
             manner = LIVES;
+            lives.lively = area.as_ref().map_or(1.0, |area| area.recipes.moves.slide_lively);
             lives.ease = if switches.on("lives_at_ease") { 1.0 } else { 0.0 };
             lives.walls = if moment.sliding { [None; 2] } else { [1.0, -1.0].map(|way| wall(&space, &not, feet, Quat::from_rotation_y(intent.yaw) * Vec3::NEG_Z * way)) };
             Pose { air: pose.air, ..lives.step(&moment, rest, (!from_outside).then_some(pose.at[NECK]), &|at| ground(&space, &not, feet.y, at)) }
@@ -916,8 +931,9 @@ fn stand(
         pose.turn[HANDS[1]] = turn;
     }
     if bare.is_none() {
-        on.sinks(from_outside, &pose, rest, eyes, camera.translation, dt);
+        on.sinks(from_outside, &pose, rest, eyes, &camera, dt);
         on.tell(Trunk::of(&pose, rest, eyes), &pose, &camera, dt);
+        on.settles(camera.rotation);
     }
     if let Some(bare) = &bare {
         let own = &mut *own;
@@ -938,6 +954,12 @@ fn stand(
         });
         let carried = bare.frame.carry(&pose, own.held, face.as_ref());
         on.tell(Trunk::drawn(&carried[bare.frame.bone(CHEST)], &carried[bare.frame.bone(HIPS)], &pose, rest, eyes), &pose, &camera, dt);
+        if shown.whole {
+            let [heel_l, toe_l, heel_r, toe_r] = bare.frame.soles(&carried).map(|s| s.truncate());
+            let [fore, hand] = [ARMS[0][3], ARMS[0][4]].map(|b| carried[bare.frame.bone(b)]);
+            let bare_hand = wrists.0[0].is_none() || wrists.1[0];
+            ends.0 = Some(End { soles: [(heel_l + toe_l) * 0.5, (heel_r + toe_r) * 0.5], wrist: bare_hand.then_some((fore.translation, hand.translation, fore.rotation)) });
+        }
         soles.0.clear();
         // One's own shoes are only seen when one looks down.
         if shown.whole && trod.counts && intent.pitch < -0.5 {

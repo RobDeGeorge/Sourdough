@@ -652,9 +652,9 @@ impl Plugin for AutotestPlugin {
         let text = std::fs::read_to_string(&path).expect("MINDTIDE_ROUTE should be readable");
         let route: Route = serde_json::from_str(&text).expect("route should be valid");
         // `MINDTIDE_STEADY=1`: each picture is a thirtieth of a second of the world's time, however long it took: for films of what is quick.
-        // `tick`: as much as in a walk that draws nothing, to film one that fails only there.
-        if let Some(steady) = std::env::var_os("MINDTIDE_STEADY").filter(|_| !blind()) {
-            app.insert_resource(TimeUpdateStrategy::ManualDuration(if steady == "tick" { TICK } else { TICK * 2 }));
+        // `tick` or `60`: a sixtieth, for what shakes, and as much as in a walk that draws nothing, to film one that fails only there.
+        if let Some(pace) = std::env::var_os("MINDTIDE_STEADY").filter(|_| !blind()) {
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(if pace == "tick" || pace == "60" { TICK } else { TICK * 2 }));
         }
         if blind() {
             app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(TICK));

@@ -16,11 +16,11 @@ const HOLDS: f32 = 8.0;
 /// But only after so long: rock is uneven, and over each small hump one would stop and begin anew.
 const COASTS: f32 = 0.25;
 /// Nobody who only stands there slips over an edge. The ground ahead is felt for at so many spots, so far apart ...
-pub const SPOTS: usize = 5;
+pub const SPOTS: usize = 6;
 pub const APART: f32 = 0.25;
 /// ... and where it falls too steeply to stand on for more than this in one go, that is an edge: rock rarely breaks off sharply.
 const DROP: f32 = 1.0;
-const FALLS: f32 = 50.0;
+const FALLS: f32 = 47.0;
 /// So far below the feet ground is still looked for.
 pub const DEEP: f32 = 3.0;
 /// Nobody slips off so near to where they have climbed up.
@@ -46,7 +46,8 @@ pub struct Slips {
     eased: f32,
 }
 
-/// Whether there is an edge ahead: how far the ground lies below the feet at each of the spots, if there is any.
+/// Whether there is an edge ahead: how far the ground at each of the spots lies below the ground under the body, if there is any. Not below
+/// the feet: on a slope those hang a little over the rock, and the first step down would look steeper than it is.
 pub fn breaks_off(below: impl IntoIterator<Item = Option<f32>>) -> bool {
     let (mut last, mut falls) = (0.0, 0.0);
     for here in below {
@@ -217,6 +218,9 @@ mod tests {
         assert!(ahead(|x| x * 0.87 + if x > 0.4 { 1.5 } else { 0.0 }), "a sharp edge");
         assert!(ahead(|x| x * 0.87 + (x - 0.4).max(0.0) * 1.3), "rock that only turns to 65 degrees");
         assert!(breaks_off([Some(0.2), None]), "nothing there at all");
+        assert!(!ahead(|x| x * 1.0), "45 degrees all the way: one slips, and can stand");
+        // The rock at -21.45, 4.08 as it was measured: 49 to 58 degrees in uneven pieces, and nearly 4 m down (2 January).
+        assert!(breaks_off([0.22, 0.51, 0.83, 1.23, 1.55, 1.95].map(Some)), "rock that gets steeper bit by bit");
     }
 
     #[test]
