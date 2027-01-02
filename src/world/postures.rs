@@ -468,10 +468,10 @@ pub fn hangs(edge: Vec3, into: Vec3, along: f32, goes: f32, drifts: f32, wall: b
     for limb in 0..2 {
         let s = side(limb);
         let (off, up) = hold(along / REACH + limb as f32 * 0.5);
-        plan.hands[limb] = Some(edge + right * (s * 0.21 + off) - into * 0.07 + Vec3::Y * (0.06 * up - 0.03));
+        plan.hands[limb] = Some(edge + right * (s * 0.21 + off) - into * 0.06 + Vec3::Y * (0.06 * up + 0.01));
         plan.elbows[limb] = right * s * 0.5 - Vec3::Y - into * 0.3;
-        // The wrist is below the edge, the fingers go up and over it.
-        plan.palms[limb] = (Vec3::Y + into * 0.5, into - Vec3::Y * 0.5, 0.8);
+        // The wrist is at the edge and the palm lies on it, a little uphill as roofs go; the finger ends bend down over it (`body.rs`).
+        plan.palms[limb] = (into - Vec3::Y * 0.25, into * 0.25 - Vec3::Y, 1.0);
         if wall {
             // Toes against the wall, one a little higher; they go along as the hands do, the other way about.
             let (off, up) = hold(along / REACH + 0.25 + limb as f32 * 0.5);
@@ -1151,6 +1151,10 @@ mod tests {
                 for arm in 0..2 {
                     let hand = pose.at[ARMS[arm][4]];
                     assert!((hand.y - edge.y).abs() < 0.14, "a hand is {} off the edge", hand.y - edge.y);
+                    // The palm lies on it: it looks down, and the fingers go in over the edge, hardly uphill.
+                    let fingers = pose.turn[ARMS[arm][4]] * Vec3::new(side(arm) * 0.23, -0.97, -0.05).normalize();
+                    let palm = pose.turn[ARMS[arm][4]] * (Vec3::X * -side(arm));
+                    assert!(-fingers.z > 0.85 && fingers.y.abs() < 0.45 && palm.y < -0.8, "fingers {fingers}, palm {palm}");
                     still += last.as_ref().is_some_and(|was| was.at[ARMS[arm][4]].distance(hand) < 0.003) as u32;
                 }
                 assert!(last.is_none() || still >= 1, "no hand holds at {along}");
