@@ -545,6 +545,39 @@ fn the_neck_stays_in_the_collar() {
 }
 
 /// The counting itself: a ball in a bigger one, pushed out of it on one side.
+/// Belt, back strap and sling lie on everybody in every top: nowhere off the cloth by more than they span, and nowhere in it.
+#[test]
+fn straps_lie_on_everybody() {
+    use crate::world::straps::{KINDS, strap};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let kit = Kit::read(&std::fs::read(root.join("assets/things/people/kit.folk")).unwrap()).unwrap();
+    let wardrobe = wardrobe();
+    let mut bad = vec![];
+    for dice in 0..24 {
+        let mut who = Person::anybody(dice);
+        for top in ["gansey", "oilskin", "shirt", "waistcoat"] {
+            who.top.is = top.into();
+            let (cloths, rest, ..) = dressed(&kit, &wardrobe, &who);
+            let worn: Vec<_> = cloths.iter().filter(|c| c.name.starts_with("Top_") || c.name.starts_with("Bottom_")).collect();
+            let flat: Vec<(Vec<[f32; 3]>, Vec<u32>)> = worn.iter().map(|c| (c.points.iter().map(|p| p.to_array()).collect(), c.tris.iter().flatten().copied().collect())).collect();
+            let lies: Vec<_> = worn.iter().zip(&flat).map(|(c, (points, corners))| crate::world::straps::Cloth { points, corners, index: &c.index, weight: &c.weight }).collect();
+            for kind in KINDS {
+                let Some(made) = strap(kind, &lies, &rest) else {
+                    bad.push(format!("{dice} in {top}: no {kind:?}"));
+                    continue;
+                };
+                let off = |p: &[f32; 3]| flat.iter().flat_map(|f| &f.0).map(|q| Vec3::from(*q).distance_squared(Vec3::from(*p))).fold(f32::MAX, f32::min).sqrt();
+                let most = made.points.iter().step_by(5).map(off).fold(0.0, f32::max);
+                let long = made.places.last().unwrap()[0];
+                if most > 0.06 || !(0.6..2.2).contains(&long) {
+                    bad.push(format!("{dice} in {top}: {kind:?} is {:.1} cm off the cloth, {long:.2} m long", most * 100.0));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} of 288:\n{}", bad.len(), bad.join("\n"));
+}
+
 #[test]
 fn a_ball_that_leaves_another_is_seen() {
     let ball = |r: f32, at: Vec3| {
