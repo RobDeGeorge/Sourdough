@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 use super::climb::{Cable, Climb};
-use super::motion::{self, BODY_RADIUS, HALF_HEIGHT, LOW_HALF, Limbs, MOVABLE, Motion, Solids, walkable};
+use super::motion::{self, BODY_RADIUS, BOUGH, HALF_HEIGHT, LOW_HALF, Limbs, MOVABLE, Motion, Solids, walkable};
 use crate::recipes::Recipe;
 
 /// `assets/recipes/moves.json`. Metres, seconds, metres a second.
@@ -858,7 +858,7 @@ impl Moves {
             return false;
         }
         if let Some((edge, into)) = ledge(m.feet(), &solids.tall, into, r).filter(|_| away == 0.0)
-            && let Some((by, to)) = pulls_up(m.feet(), edge, into, &solids.low)
+            && let Some((by, to, _)) = pulls_up(m.feet(), edge, into, &solids.low)
         {
             m.crouch();
             (self.doing, self.bent, self.springs) = (Doing::Over { from: m.feet(), by, to, done: 0.0, takes: r.catch, then: into * if ask.sprint { r.run * r.catch_keeps } else { r.walk }, edge, past: false, quick: true }, true, false);
@@ -926,7 +926,7 @@ impl Moves {
         }
         // Whoever comes at a run and wants on does not hang there first.
         let (fast, on) = (self.had.dot(into), ask.way.dot(into));
-        if ask.sprint && ask.flow.hands && fast >= r.slide_from && on > STRAIGHT && let Some((by, to)) = pulls_up(m.feet(), edge, into, &solids.low) {
+        if ask.sprint && ask.flow.hands && fast >= r.slide_from && on > STRAIGHT && let Some((by, to, _)) = pulls_up(m.feet(), edge, into, &solids.low) {
             let then = ask.way.normalize() * fast * r.catch_keeps;
             m.crouch();
             (self.doing, self.bent, self.springs) = (Doing::Over { from: m.feet(), by, to, done: 0.0, takes: r.catch, then, edge, past: false, quick: true }, true, ask.jump);
@@ -971,10 +971,10 @@ impl Moves {
         m.pos = m.pos.move_towards(to, (2.5 + 10.0 * m.pos.distance(to)) * secs);
         let there = m.pos.distance(to) < 0.05;
         if there && (ask.jump || ahead > 0.6 && long > GATHERS) {
-            if let Some((by, to)) = pulls_up(m.feet(), edge, into, &solids.low) {
+            if let Some((by, to, on)) = pulls_up(m.feet(), edge, into, &solids.low) {
                 let from = m.feet();
                 m.crouch();
-                (self.doing, self.bent) = (Doing::Over { from, by, to, done: 0.0, takes: r.pulls, then: into * 1.5, edge, past: false, quick: false }, true);
+                (self.doing, self.bent) = (Doing::Over { from, by, to, done: 0.0, takes: r.pulls, then: into * on, edge, past: false, quick: false }, true);
                 self.springs = false;
                 return true;
             }
@@ -1301,18 +1301,37 @@ fn off_top(on: &Climb, feet: Vec3, low: &Solids, r: &MovesRecipe) -> Option<Doin
     clear.then(|| Doing::Over { from: feet, by, to, done: 0.0, takes: r.pulls * 1.4, then: on.into * 1.5, edge: on.top, past: false, quick: false })
 }
 
-/// From there up over an edge that the hands hold: by where, and to where, if there is room for a low body all the way.
-/// A roof goes on rising behind its eaves, and one goes up along it.
-fn pulls_up(from: Vec3, edge: Vec3, into: Vec3, low: &Solids) -> Option<(Vec3, Vec3)> {
+/// From there up over an edge that the hands hold: by where, and to where, if there is room for a low body all the way. And how fast one
+/// goes on from there when nobody asks: on a bough not at all. A roof goes on rising behind its eaves, and one goes up along it.
+fn pulls_up(from: Vec3, edge: Vec3, into: Vec3, low: &Solids) -> Option<(Vec3, Vec3, f32)> {
     const STEEPEST: f32 = 0.25;
     let up = |far: f32, rise: f32| (edge + into * far).with_y(edge.y + 0.04 + rise);
+    let clear = |(by, to): &(Vec3, Vec3)| (0..=8).all(|i| fits(low, by.lerp(*to, i as f32 / 8.0), LOW_HALF)) && fits(low, from.lerp(*by, 0.5), LOW_HALF);
     let far = BODY_RADIUS + 0.1;
+    if let Some((begins, ends, top)) = bough(edge, into, far, low) {
+        // So far past its edge there is no bough any more, and one fell down behind it: on to its middle, or wherever on it there is room.
+        let on_it = |share: f32| (up(-BODY_RADIUS - 0.04, top), up(begins + (ends - begins) * share, top));
+        return [0.5, 0.25, 0.75].into_iter().map(on_it).find(clear).map(|(by, to)| (by, to, 0.0));
+    }
     let over = up(far, STEEPEST);
     let top = low.query.spatial_query.cast_ray(over.real(), Dir3::NEG_Y, (STEEPEST + 0.04).real(), true, low.filter);
     let rise = top.filter(|h| h.distance > 0.01 && walkable(h.normal.f32())).map_or(0.0, |h| (STEEPEST + 0.04 - h.distance.f32()).max(0.0));
-    let (by, to) = (up(-BODY_RADIUS - 0.04, 0.0), up(far, rise));
-    let clear = (0..=8).all(|i| fits(low, by.lerp(to, i as f32 / 8.0), LOW_HALF)) && fits(low, from.lerp(by, 0.5), LOW_HALF);
-    clear.then_some((by, to))
+    Some((up(-BODY_RADIUS - 0.04, 0.0), up(far, rise))).filter(clear).map(|(by, to)| (by, to, 1.5))
+}
+
+/// Of a bough behind that edge which is narrower than `past`: where it begins and ends that way, and its highest there, over the edge.
+fn bough(edge: Vec3, into: Vec3, past: f32, low: &Solids) -> Option<(f32, f32, f32)> {
+    const STEP: f32 = 0.02;
+    const OVER: f32 = 0.25;
+    let only = low.filter.clone().with_mask(BOUGH);
+    let high = |far: f32| {
+        let hit = low.query.spatial_query.cast_ray((edge + into * far + Vec3::Y * OVER).real(), Dir3::NEG_Y, (2.0 * OVER).real(), true, &only)?;
+        Some((far, OVER - hit.distance.f32()))
+    };
+    let all: Vec<_> = (0..=(past / STEP).round() as usize).map(|i| high(i as f32 * STEP)).collect();
+    let from = all.iter().take(5).position(|h| h.is_some())?;
+    let on: Vec<_> = all[from..].iter().map_while(|h| *h).collect();
+    (from + on.len() < all.len()).then(|| (on[0].0, on[on.len() - 1].0, on.iter().fold(f32::MIN, |most, h| most.max(h.1))))
 }
 
 /// Hanging from an edge: which way along it, and how briskly, whoever presses right or left means. None without either key.
@@ -1731,6 +1750,21 @@ mod tests {
         assert!(path.windows(2).all(|p| p[0].0.feet().distance(p[1].0.feet()) < 0.2), "it jumped");
         let end = path.last().unwrap().0;
         assert!(end.ground.is_some() && !end.low && (end.feet().y - 2.6).abs() < 0.05, "{end:?}");
+    }
+
+    /// Filmed on 2 January: 8 of 8 who pulled themselves up on to a bough fell down behind it.
+    #[test]
+    fn whoever_pulls_up_on_to_a_bough_stands_on_it_however_thin() {
+        for wide in [0.12, 0.2, 0.3, 0.6] {
+            let mut app = world([]);
+            app.world_mut().spawn((RigidBody::Static, Collider::cuboid(wide, 0.3, 6.0), Transform::from_xyz(wide / 2.0, 3.85, 0.0), CollisionLayers::new(BOUGH, LayerMask::ALL)));
+            (0..5).for_each(|_| app.update());
+            // The key goes up as soon as one is on the way.
+            let path = steered(&mut app, Vec3::new(-0.45, 3.4, 0.0), 5.0, false, false, |m, _, i| (if m.low || i > 192 { Vec3::ZERO } else { Vec3::X }, false, false));
+            assert!(path.iter().any(|(_, s)| s.hanging()), "{wide}: never hung: {:?}", path.last());
+            let end = path.last().unwrap().0;
+            assert!(end.ground.is_some() && !end.low && (end.feet().y - 4.0).abs() < 0.06 && (-0.1..wide + 0.1).contains(&end.pos.x), "{wide}: {end:?}");
+        }
     }
 
     /// The same pace along an edge however much aslant one looks at it (note 172).
