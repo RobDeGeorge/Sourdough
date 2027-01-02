@@ -26,7 +26,7 @@ use crate::switches::{Switch, Switches, switched_on};
 
 /// The rider's eyes, and the grips of the handlebar, in her own space.
 /// Hips and thighs lie on the saddle, whose leather is 0.95 m high: with the eyes at 1.62 one sat 15 cm deep in it (note 169).
-const EYE: Vec3 = Vec3::new(0.0, 1.77, 0.25);
+const EYE: Vec3 = Vec3::new(0.0, 1.68, 0.25);
 pub(super) const GRIPS: [Vec3; 2] = [Vec3::new(-0.34, 1.21, -0.37), Vec3::new(0.34, 1.21, -0.37)];
 /// The bar turns no further than both arms can follow, radians.
 const STEERS: f32 = 0.35;
@@ -61,7 +61,7 @@ const STRIDE: f32 = 0.8;
 /// Carried further off than this meanwhile, one has nothing to do with her any more.
 const GONE: f32 = 6.0;
 /// The ankles on her running boards, outside the hull, and on a float on the way there.
-const BOARDS: Vec3 = Vec3::new(0.53, 0.49, 0.20);
+const BOARDS: Vec3 = Vec3::new(0.60, 0.49, 0.35);
 const FLOAT: Vec3 = Vec3::new(1.25, 0.62, 0.10);
 
 /// How far along something is between two moments of getting on.
@@ -587,6 +587,11 @@ fn ride(
 const ABOVE: f32 = 0.20;
 
 /// How far back from `from` the eye can stand, `want` at most: by the big ship's rule, along the line it really stands on.
+/// How much lower than her the view behind her is, metres: in the air she goes up first and it follows, or nobody sees that she flies.
+fn falls_behind(was: f32, rises: f32, dt: f32) -> f32 {
+    ((was + rises * dt) * (-3.0 * dt).exp()).clamp(-0.9, 0.9)
+}
+
 fn eye_has(space: &SpatialQuery, filter: &SpatialQueryFilter, from: Vec3, back: Vec3, want: f32) -> f32 {
     let way = back + Vec3::Y * ABOVE;
     let long = way.length().max(0.1);
@@ -606,10 +611,10 @@ fn view(
     bars: Query<&Transform, (With<Bar>, Without<Skimmer>, Without<PlayerCamera>)>,
     mut was: Local<Option<(f32, f32, f32)>>,
     mut rests: Local<f32>,
-    mut kept: Local<(f32, f32)>,
+    mut kept: Local<(f32, f32, f32)>,
 ) {
     let Some((her, at)) = hers.iter().find(|h| h.0.ridden) else {
-        (*was, *kept) = (None, (0.0, 0.0));
+        (*was, *kept) = (None, default());
         return;
     };
     let (dt, t) = (time.delta_secs(), time.elapsed_secs());
@@ -628,9 +633,11 @@ fn view(
 
     let pace = s.vel.length();
     let fast = (pace / 38.0).clamp(0.0, 1.0);
-    let e = 1.0 - (-5.0 * dt).exp();
-    kept.0 += (0.16 * fast * fast - kept.0) * e;
-    let mut want = if her.outside { 5.6 + 2.2 * fast } else { 0.0 };
+    // A kick is there at once: the view widens, she runs away from it a little, and it comes after her.
+    let kick = (1.0 - s.since / BURST).max(0.0);
+    kept.0 += (0.16 * fast * fast + 0.14 * kick - kept.0) * (1.0 - (-if kick > 0.0 { 12.0 } else { 5.0 } * dt).exp());
+    kept.2 = falls_behind(kept.2, if s.aloft > 0.0 { s.vel.y } else { 0.0 }, dt);
+    let mut want = if her.outside { 5.6 + 2.2 * fast + 1.8 * kick } else { 0.0 };
     if her.outside {
         want = eye_has(&space, &SpatialQueryFilter::from_excluded_entities([*player]).with_mask(LayerMask::DEFAULT), at.transform_point(EYE), *camera.back(), want);
     }
@@ -638,7 +645,7 @@ fn view(
     let rough = her.shaken + if her.outside { 0.0 } else { 0.05 * fast * fast };
     *outlook = Outlook {
         behind: if kept.1 < 0.02 { 0.0 } else { kept.1 },
-        above: kept.1 * ABOVE,
+        above: kept.1 * ABOVE - if her.outside { kept.2 } else { 0.0 },
         // The horizon tips with her, but less than she does.
         lean: s.roll * if her.outside { 0.15 } else { 0.45 },
         shake: Vec3::new((t * 47.0).sin(), (t * 61.0 + 1.0).sin(), (t * 53.0 + 2.0).sin()) * rough * 0.05,
@@ -763,6 +770,19 @@ mod tests {
             assert!(last.0.distance(EYE) < 1e-4 && last.2 == 1.0);
             assert!(last.1[0].distance(BOARDS * Vec3::new(-1.0, 1.0, 1.0)) < 1e-4 && last.1[1].distance(BOARDS) < 1e-4, "{:?}", last.1);
         }
+    }
+
+    #[test]
+    fn the_view_comes_after_her_and_catches_up() {
+        // Up at 6 m/s and down again, as a hop and the boost go: seen, but never lost, and level again soon after.
+        let (mut low, mut most) = (0.0, 0f32);
+        for i in 0..240 {
+            let t = i as f32 / 60.0;
+            low = falls_behind(low, if t < 0.84 { 6.0 - 14.3 * t } else { 0.0 }, 1.0 / 60.0);
+            most = most.max(low);
+            assert!(low.abs() <= 0.9);
+        }
+        assert!(most > 0.4 && low.abs() < 0.01, "{most} {low}");
     }
 
     /// From bow and stern one comes to where one gets on, and through neither hull nor floats.
