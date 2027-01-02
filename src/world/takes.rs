@@ -417,6 +417,10 @@ pub struct Lives {
     strides: Vec3,
     /// How high the soles were in the picture before, and how fast they go up or down, over a while.
     climbs: (f32, f32),
+    /// How fast the slope one goes along carries one up or down, without every single slant of rough ground.
+    slopes: f32,
+    /// In the air a picture ago.
+    flew: bool,
     /// In the air: which jump, from where, and for how long.
     leap: Option<(usize, f32)>,
     lands: f32,
@@ -473,7 +477,7 @@ pub struct Lives {
 
 impl Lives {
     pub fn new(rest: &Places) -> Self {
-        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, strides: Vec3::ZERO, climbs: (0.0, 0.0), leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, lingers: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, footing: true, clear: true, wide: 0.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
+        Self { takes: Takes::read(rest), rest: *rest, now: 0.0, since: 0.0, at: Vec3::ZERO, yaw: 0.0, vel: default(), wanted: Vec3::ZERO, wants_yaw: 0.0, base: 0.0, strides: Vec3::ZERO, climbs: (0.0, 0.0), flew: false, slopes: 0.0, leap: None, lands: 0.0, rose: 0.0, pull: 14.5, off: default(), hips_off: default(), feet: default(), sinks: 0.0, over: Vec3::ZERO, low: (0.0, 0.0), holds: [0.0; 2], fresh: true, quiet: 0.0, plays: false, settled: 0.0, lingers: 0.0, walls: [None; 2], away: Vec3::ZERO, went: Vec3::ZERO, banks: 0.0, sways: 0.0, ease: 1.0, footing: true, clear: true, wide: 0.0, lively: 1.0, eased: 0.0, stood: 0.0, leg: 0.0, squats: (0.0, 0.0), falls: None, touched: [[None; 2]; 2], trod: None, landed: false }
     }
 
     pub fn fits(&self, rest: &Places) -> bool {
@@ -577,7 +581,7 @@ impl Lives {
         }
         if self.fresh || self.at.distance(m.feet) > 2.5 {
             (self.at, self.yaw, self.wants_yaw, self.base, self.wanted, self.vel) = (m.feet, m.yaw, m.yaw, m.feet.y, flat, (flat, Vec3::ZERO));
-            (self.climbs, self.strides) = ((m.feet.y, 0.0), flat);
+            (self.climbs, self.flew, self.strides) = ((m.feet.y, 0.0), false, flat);
             (self.off, self.hips_off, self.feet, self.leap, self.sinks, self.over) = (default(), default(), default(), None, 0.0, Vec3::ZERO);
             let much = (speed / HIS_BEST).max(1.0);
             let want = self.asks(much);
@@ -719,7 +723,9 @@ impl Lives {
             self.strides = flat;
         } else if dt > 1e-4 {
             self.strides += (steps / dt - self.strides) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.04).exp());
-            self.at += self.strides * dt;
+            // Turning on the spot he steps with every foot where it belongs: there nothing is smoothed.
+            let goes = smooth(0.4, 1.2, self.strides.length().max(self.vel.0.length()));
+            self.at += steps.lerp(self.strides * dt, goes);
         }
         self.yaw = wrap(self.yaw + to.1 - from.1);
         let k = 1.0 - (-std::f32::consts::LN_2 * dt / CATCHES_UP).exp();
@@ -743,18 +749,25 @@ impl Lives {
         // Sliding, one goes over humps and not into every hollow: slower still, but along with a slope, or one would hang over it or be in it.
         let rate = if first || dt <= 0.0 { 0.0 } else { ((m.feet.y - self.climbs.0) / dt).clamp(-9.0, 9.0) };
         // In the air one is where one is; what one was off the ground till then goes in a few pictures, not in one.
-        if !grounded && !first {
+        // The picture in which one comes down in a slide still belongs to the fall: all of it is gone along with, and none of its speed stays.
+        let falls = !grounded || m.sliding && self.flew;
+        if falls && !first {
             self.base += m.feet.y - self.climbs.0;
         }
-        self.climbs = (m.feet.y, if first || !grounded { 0.0 } else { self.climbs.1 + (rate - self.climbs.1) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.08).exp()) });
+        self.flew = !grounded;
+        self.climbs = (m.feet.y, if first || falls { 0.0 } else { self.climbs.1 + (rate - self.climbs.1) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.08).exp()) });
         if m.sliding && grounded {
             self.base += self.climbs.1 * dt;
         }
         let k = if first { 1.0 } else { 1.0 - (-std::f32::consts::LN_2 * dt / if m.sliding && grounded { 0.12 } else { 0.05 }).exp() };
         // A slope one goes up evenly is no step: there the hips are never behind.
-        if self.footing && m.ground && !m.sliding && !first {
-            self.base += rises(ground(m.feet).1, m.vel * dt);
-        }
+        self.slopes = if self.footing && m.ground && !m.sliding && !first {
+            let now = rises(ground(m.feet).1, m.vel);
+            self.slopes + (now - self.slopes) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.06).exp())
+        } else {
+            0.0
+        };
+        self.base += self.slopes * dt;
         self.base += (m.feet.y - self.base) * k;
         self.at.y = self.base;
         if self.footing && m.ground && !m.sliding {
@@ -1038,9 +1051,14 @@ impl Lives {
                 foot.ground += rises(under.1, asks - last);
             }
             foot.asked = Some(asks);
-            let high = if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else if m.sliding { foot.ground } else { 0.0 };
-            // In a slide no foot follows every hump under it by itself: the body carries it along, and it only goes with what is so for longer than half a second.
-            foot.ground += (high - foot.ground) * (1.0 - (-if m.sliding { 1.1 } else { 18.0 } * dt).exp());
+            let high = if m.sliding && m.ground {
+                // In a slide no foot follows every hump and hollow by itself. It looks ahead and comes up in time for what is higher, as seen
+                // from the slope one goes along, and comes down again only slowly: so it goes over the hollows, and not through the humps.
+                let ahead = |secs: f32| ground(asks + m.vel.with_y(0.0) * secs).0 - self.climbs.1 * secs;
+                ([0.05, 0.10, 0.16].map(ahead).into_iter().fold(under.0, f32::max) - self.base).clamp(-0.45, 0.45)
+            } else if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else if m.sliding { foot.ground } else { 0.0 };
+            let rate = if !m.sliding { 18.0 } else if high > foot.ground { 12.0 } else { 1.1 };
+            foot.ground += (high - foot.ground) * (1.0 - (-rate * dt).exp());
             let there = there + Vec3::Y * foot.ground;
             foot.free = (foot.free - dt).max(0.0);
             let down = m.ground && (row.down[leg] || plays) && foot.free == 0.0;
