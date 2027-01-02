@@ -288,7 +288,11 @@ pub(super) fn follow_player(
         _ => 0.0,
     } * sways;
     camera.rush += (rush - camera.rush) * (1.0 - (-if rush > camera.rush { 9.0 } else { 5.0 } * dt).exp());
-    camera.down += (down - camera.down) * (1.0 - (-11.0 * dt).exp());
+    if let Some((done, _)) = moves.over().filter(|_| moves.both_hands()) {
+        camera.down = camera.down.max(down * bends(done));
+    } else {
+        camera.down += (down - camera.down) * (1.0 - (-11.0 * dt).exp());
+    }
     // Whoever crouches already bends no further for it than they are down.
     let stoop = stoop.map_or(0.0, |mut s| {
         let to = if walking { s.to } else { 0.0 };
@@ -320,6 +324,12 @@ pub(super) fn follow_player(
     let look = intent.look();
     transform.rotation = look * Quat::from_rotation_z(outlook.lean + camera.tip * sways + jar.x * JAR.1);
     transform.translation = eye + look * (Vec3::Z * outlook.behind + outlook.shake + jar * JAR.0) + Vec3::Y * outlook.above;
+}
+
+/// How far one is bent, 0 to 1, pulling oneself up by the hands. It goes with the way up: at once, the eye fell by 20 cm before it rose.
+fn bends(done: f32) -> f32 {
+    let t = (done / 0.8).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// How wide one sees with everything so many times nearer.
@@ -486,5 +496,21 @@ mod tests {
                 assert!(dip.0 < 1e-3);
             }
         }
+    }
+
+    #[test]
+    fn pulling_oneself_up_the_eye_never_falls() {
+        // The feet go as in `Doing::Over`: up to the edge from so far below it, and on a little.
+        for high in [1.34, 2.1] {
+            let eye = |k: f32| {
+                let (a, b) = (high * k, high + 0.15 * k);
+                a + (b - a) * k - (EYE_HEIGHT - LOW_EYE) * bends(k)
+            };
+            for i in 0..200 {
+                let (k, next) = (i as f32 / 200.0, (i + 1) as f32 / 200.0);
+                assert!(eye(next) >= eye(k) - 1e-4, "{high}: {} then {} at {k}", eye(k), eye(next));
+            }
+        }
+        assert!(bends(0.0) == 0.0 && bends(1.0) == 1.0);
     }
 }
