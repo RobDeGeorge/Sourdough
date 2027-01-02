@@ -104,6 +104,9 @@ pub fn spared_shadows(on: bool) -> u32 {
 /// A table and whoever sat at it, 18 m before the house, cost a millisecond of every night picture by the fire.
 const SCREENS_TO: f32 = 6.0;
 
+/// So much wider than the thing itself its soft shadow can be: 1 + `soft` in `screened`, air.wesl.
+const SOFT: f32 = 1.41;
+
 /// Which screens stand close before which window, in its light: four bits to a window.
 fn screened(windows: &[Vec4], faces: &[Vec4], screens: &[Vec4; 4], tall: Vec4) -> u32 {
     let mut all = 0;
@@ -113,7 +116,7 @@ fn screened(windows: &[Vec4], faces: &[Vec4], screens: &[Vec4; 4], tall: Vec4) -
             let ahead = to.dot(out);
             let beside = to.perp_dot(out).abs();
             // The beam is as wide as the window there, and as much wider as it has come from `ROOM_DEEP` behind it.
-            let wide = w.w * (1.0 + ahead.max(0.0) / ROOM_DEEP) + s.w;
+            let wide = w.w * (1.0 + ahead.max(0.0) / ROOM_DEEP) + s.w * SOFT;
             if face.w > 0.0 && ahead > -s.w && ahead < SCREENS_TO && beside < wide {
                 all |= 1 << (i * 4 + k);
             }
@@ -342,6 +345,8 @@ mod tests {
         assert_eq!(asked(0.2, 1.5), 0b0010);
         assert_eq!(asked(30.0, 1.5), 0b0010_0000);
         assert_eq!((asked(0.0, -2.0), asked(4.0, 1.0), asked(0.0, 18.0)), (0, 0, 0), "behind it, beside the beam, far off");
+        let beam = 0.4 * (1.0 + 1.5 / ROOM_DEEP);
+        assert_eq!((asked(beam + 0.25 * 1.3, 1.5), asked(beam + 0.25 * 1.5, 1.5)), (0b0010, 0), "the soft edge of its shadow still counts");
         let dark = [Vec4::new(0.0, 0.6, 1.0, 0.0); 2];
         assert_eq!(screened(&windows, &dark, &[Vec4::new(0.0, 1.5, 1.0, 0.25); 4], Vec4::ONE), 0, "nobody is at home");
         assert_eq!((spared_shadows(false), spared_shadows(true) & 0xFFFF, spared_shadows(true) >> 16), (0, 50, 500));
