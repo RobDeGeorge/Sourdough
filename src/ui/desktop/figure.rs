@@ -266,12 +266,15 @@ pub(super) fn pieces(who: &Person) -> Vec<Piece> {
         "waistcoat" => {
             // Without what the waistcoat hides, or it comes through (under.py).
             wear(15, 1, "Top_Shirt_Under", Dye::None, 0.92);
-            wear(14, 1, "Top_Waistcoat", Dye::Top(TWEED), 0.92);
+            wear(WAISTCOAT, 1, "Top_Waistcoat", Dye::Top(TWEED), 0.92);
         }
         _ => wear(11, 1, "Top_Gansey", Dye::Top(WOOL), 0.92),
     }
     all
 }
+
+/// Its place among the shapes of the wardrobe.
+const WAISTCOAT: usize = 14;
 
 /// Which shape it is, whatever colour it has.
 type Key = (String, usize, Follows);
@@ -282,7 +285,8 @@ fn key(p: &Piece) -> Key {
 
 /// A piece on its way from the file to somebody's body.
 enum Slot {
-    Comes(Handle<Mesh>, Handle<StandardMaterial>),
+    /// And what lies over it, if that hides a good part of it.
+    Comes(Handle<Mesh>, Handle<StandardMaterial>, Option<Handle<Mesh>>),
     Tied(Task<Option<(Part, Mesh)>>, Handle<StandardMaterial>),
     Ready(Fit, Handle<StandardMaterial>),
     /// Not as it should be: left out, and said once.
@@ -721,16 +725,27 @@ fn fetch(figure: Res<Figure>, assets: Res<AssetServer>, (meshes, styles): (Res<A
         }
         let slot = bench.slots.entry(key(&piece)).or_insert_with(|| {
             let file = format!("things/people/{}.glb", piece.file);
-            Slot::Comes(assets.load(GltfAssetLabel::Primitive { mesh: piece.shape, primitive: 0 }.from_asset(file.clone())), assets.load(format!("{file}#Material{}/std", piece.paint)))
+            let shape = |mesh| assets.load(GltfAssetLabel::Primitive { mesh, primitive: 0 }.from_asset(file.clone()));
+            Slot::Comes(shape(piece.shape), assets.load(format!("{file}#Material{}/std", piece.paint)), (piece.called == "Top_Shirt_Under").then(|| shape(WAISTCOAT)))
         });
         match slot {
-            Slot::Comes(mesh, paint) => {
-                if assets.load_state(&*mesh).is_failed() || assets.load_state(&*paint).is_failed() {
+            Slot::Comes(mesh, paint, over) => {
+                if assets.load_state(&*mesh).is_failed() || over.as_ref().is_some_and(|o| assets.load_state(o).is_failed()) || assets.load_state(&*paint).is_failed() {
                     warn!("{} {} cannot be read: left out", piece.file, piece.called);
                     *slot = Slot::Lost;
                 } else if let (Some(kit), Some(mesh), true) = (&kit, meshes.get(&*mesh), assets.is_loaded_with_dependencies(&*paint)) {
-                    let (kit, mesh, follows) = (kit.clone(), mesh.clone(), piece.follows.clone());
+                    let over = match over {
+                        Some(over) => match meshes.get(&*over) {
+                            Some(over) => Some(over.clone()),
+                            None => continue,
+                        },
+                        None => None,
+                    };
+                    let (kit, mut mesh, follows, called) = (kit.clone(), mesh.clone(), piece.follows.clone(), piece.called);
                     *slot = Slot::Tied(AsyncComputeTaskPool::get().spawn(async move {
+                        if let Some(over) = over {
+                            super::layers::leave_out((called, &mut mesh), ("Top_Waistcoat", &over));
+                        }
                         tied(&kit, mesh, follows)
                     }), paint.clone());
                 }

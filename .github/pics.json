@@ -1,0 +1,16 @@
+{
+ "area": "island_cove",
+ "env": {
+  "MINDTIDE_STEADY": "1",
+  "MINDTIDE_HOUR": "16",
+  "MINDTIDE_PATIENCE": "3300",
+  "MINDTIDE_PERSON": "{\"who\": 0, \"all\": [{\"kit\": 1, \"name\": \"x\", \"face\": {\"from\": \"finn\"}, \"body\": {\"build\": 0.7, \"muscle\": 0.1, \"belly\": 0.5, \"hips\": -0.5, \"frame\": 0.5, \"legs\": 0.5, \"trim\": 0.45, \"figure\": -1.0}, \"hair\": {\"cut\": \"crop\", \"beard\": \"none\"}, \"wears\": [{\"is\": \"waistcoat\"}, {\"is\": \"work_trousers\"}, {\"is\": \"sea_boots\"}]}]}"
+ },
+ "views": [
+  {
+   "name": "heavy-man-moves",
+   "route": "tests/routes/uses/shape-front-high.json"
+  }
+ ],
+ "as": "routes"
+}
