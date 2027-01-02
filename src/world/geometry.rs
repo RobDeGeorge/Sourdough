@@ -10,10 +10,12 @@ use super::timber::Timber;
 use super::boat;
 use super::loose::{self, Aabb3};
 use super::collision;
+use super::still_solid;
 use super::tiles::{Behind, OwnGround, Underfoot};
 use crate::area::{AreaHandles, CurrentArea, InArea, SolidDef};
 use crate::messages::ToUi;
 use crate::state::AppState;
+use crate::switches::Switches;
 
 /// Physics ticks to wait before letting the player in, so the ground is there.
 const SETTLE_TICKS: u8 = 4;
@@ -52,11 +54,12 @@ fn make_solid(
     parts: Query<&Mesh3d>,
     meshes: Res<Assets<Mesh>>,
     area: Res<CurrentArea>,
-    mut settling: ResMut<Settling>,
+    (mut settling, switches): (ResMut<Settling>, Res<Switches>),
 ) {
     if !roots.contains(ready.entity) {
         return;
     }
+    let more = switches.on("still_solid");
     let mut solid = 0;
     let mut loose: HashMap<Entity, Vec<(Entity, Collider, Aabb3)>> = default();
     let mut trunks: HashMap<Entity, (Entity, f32)> = default();
@@ -85,6 +88,13 @@ fn make_solid(
             let foot = Aabb3::of(mesh).min.y;
             if trunks.get(&object).is_none_or(|(_, lowest)| foot < *lowest) {
                 trunks.insert(object, (part, foot));
+            }
+            continue;
+        }
+        if let (Some(SolidDef::None), true) = (shape, more) {
+            if let Some(collider) = still_solid::of(name, mesh) {
+                commands.entity(part).insert((RigidBody::Static, collider));
+                solid += 1;
             }
             continue;
         }
