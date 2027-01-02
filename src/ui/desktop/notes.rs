@@ -280,6 +280,7 @@ fn setup(mut commands: Commands) {
     ));
     commands.spawn((
         Large,
+        super::look::Sheet { always: false },
         Visibility::Hidden,
         GlobalZIndex(60),
         BackgroundColor(Color::srgba(0.027, 0.020, 0.047, 0.94)),
