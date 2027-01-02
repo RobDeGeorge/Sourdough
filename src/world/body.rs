@@ -493,7 +493,7 @@ fn ground(space: &SpatialQuery, not: &SpatialQueryFilter, soles: f32, at: Vec3) 
 fn wall(space: &SpatialQuery, not: &SpatialQueryFilter, feet: Vec3, way: Vec3) -> Option<(Vec3, Vec3)> {
     let way = Dir3::new(way).ok()?;
     let at = |high: f32, far: f32| space.cast_ray(feet + Vec3::Y * high, way, far, true, not).filter(|hit| hit.distance > 0.0 && hit.normal.y.abs() < 0.35);
-    let low = at(0.45, 0.9)?;
+    let low = at(0.45, super::takes::WALL_FROM)?;
     at(0.75, low.distance + 0.15).filter(|high| low.distance - high.distance < 0.15)?;
     let out = low.normal.with_y(0.0).normalize_or_zero();
     (out.dot(*way) < -0.2).then_some((feet + *way * low.distance, out))
@@ -909,6 +909,10 @@ fn stand(
     };
     if bare.is_none() && switches.on("arms_clear") {
         figure.bulk.keep_off_softly(&mut pose, fixed, &mut own.kept, dt);
+        // That turns an arm outward, and the wall has the last word: between wall and hip a hand rather touches the hip.
+        if let Some(lives) = own.lives.as_ref().filter(|_| manner == LIVES) {
+            super::takes::off_walls(&mut pose, rest, lives.walls, fixed.map(|f| !f));
+        }
     }
     // The elbow of the hand that goes to hip and back goes round whoever is stout.
     if bare.is_some() && wrists.0[1].is_some() && switches.on("things_on_body") {
