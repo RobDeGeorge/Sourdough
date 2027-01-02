@@ -348,7 +348,7 @@ fn made(kit: &Kit, who: Person, parts: Vec<(Piece, Mesh, StandardMaterial)>, fac
                 "Glove_Rest_R" => Some(body::Hand(1, body::OPEN)),
                 _ => None,
             };
-            Some((piece.called, body::Piece { hand, mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine }))
+            Some((piece.called, body::Piece { stuff: super::cloths::stuff_of(piece.called), hand, mesh, paint, skin: matches!(piece.dye, Dye::Skin | Dye::Hand), head, fine }))
         })
         .unzip();
     // Nose, chin, hat and collar keep the sky off a face. Hair does not: what lies under it is darkened by its picture.

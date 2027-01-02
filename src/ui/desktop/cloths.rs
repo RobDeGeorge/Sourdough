@@ -34,6 +34,19 @@ pub(super) fn cloth_of(piece: &str) -> Option<(&'static str, f32)> {
     CLOTHS.iter().find(|c| c.0 == piece).map(|c| (c.1, c.2))
 }
 
+/// What a piece is made of: 1 wool, 2 linen, 3 twill, 4 leather, 5 oilskin, 6 knitted; 0 for all else. painted.wesl knows them.
+pub(super) fn stuff_of(piece: &str) -> f32 {
+    match cloth_of(piece).map(|c| c.0) {
+        Some("waistcoat") => 1.0,
+        Some("shirt") => 2.0,
+        Some("work_trousers") => 3.0,
+        Some("laced_boots" | "sea_boots") => 4.0,
+        Some("oilskin_jacket" | "oilskin_trousers") => 5.0,
+        Some("sweater") => 6.0,
+        _ => 0.0,
+    }
+}
+
 /// A picture as it comes from its file, until it has come, and as the card has it. Where that lies is known before it is there.
 struct Cloth {
     file: Option<Handle<Image>>,
