@@ -1,0 +1,693 @@
+{
+ "area": "island_cove",
+ "views": [
+  {
+   "pos": [
+    175.5646,
+    1.705,
+    104.1746
+   ],
+   "target": [
+    165.4965,
+    -4.7994,
+    103.6032
+   ],
+   "film": 1.0,
+   "a_second": 4,
+   "after": 3.0,
+   "on_foot": true,
+   "hour": 13,
+   "takes": [
+    [
+     0,
+     "Axe"
+    ]
+   ],
+   "name": "note188-off",
+   "switches": [
+    [
+     "hands_draw_in",
+     false
+    ]
+   ]
+  },
+  {
+   "pos": [
+    175.5646,
+    1.705,
+    104.1746
+   ],
+   "target": [
+    165.4965,
+    -4.7994,
+    103.6032
+   ],
+   "film": 1.0,
+   "a_second": 4,
+   "after": 3.0,
+   "on_foot": true,
+   "hour": 13,
+   "takes": [
+    [
+     0,
+     "Axe"
+    ]
+   ],
+   "name": "note188-on",
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "pos": [
+    176.8625114195941,
+    1.705,
+    104.24826102692226
+   ],
+   "target": [
+    166.7944114195941,
+    -4.7994,
+    103.67686102692227
+   ],
+   "film": 5.0,
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "hour": 13,
+   "name": "boat-axe-off",
+   "takes": [
+    [
+     0,
+     "Axe"
+    ]
+   ],
+   "goes": [
+    [
+     0,
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     1.2,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     3.2,
+     [
+      0,
+      -1
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "hands_draw_in",
+     false
+    ]
+   ]
+  },
+  {
+   "pos": [
+    176.8625114195941,
+    1.705,
+    104.24826102692226
+   ],
+   "target": [
+    166.7944114195941,
+    -4.7994,
+    103.67686102692227
+   ],
+   "film": 5.0,
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "hour": 13,
+   "name": "boat-axe",
+   "takes": [
+    [
+     0,
+     "Axe"
+    ]
+   ],
+   "goes": [
+    [
+     0,
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     1.2,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     3.2,
+     [
+      0,
+      -1
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "pos": [
+    176.8625114195941,
+    1.705,
+    104.24826102692226
+   ],
+   "target": [
+    166.7944114195941,
+    -4.7994,
+    103.67686102692227
+   ],
+   "film": 5.0,
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "hour": 13,
+   "name": "boat-rifle",
+   "takes": [
+    [
+     0,
+     "Laser_Rifle"
+    ]
+   ],
+   "goes": [
+    [
+     0,
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     1.2,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     3.2,
+     [
+      0,
+      -1
+     ]
+    ]
+   ],
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "pos": [
+    176.8625114195941,
+    1.705,
+    104.24826102692226
+   ],
+   "target": [
+    166.7944114195941,
+    -4.7994,
+    103.67686102692227
+   ],
+   "film": 5.0,
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "hour": 13,
+   "name": "boat-side",
+   "takes": [
+    [
+     0,
+     "Axe"
+    ]
+   ],
+   "goes": [
+    [
+     0,
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     1.2,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     3.2,
+     [
+      0,
+      -1
+     ]
+    ]
+   ],
+   "outside": [
+    2.6,
+    80,
+    4
+   ],
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "pos": [
+    17.5,
+    8.11805447470817,
+    26.6
+   ],
+   "target": [
+    17.5,
+    7.818054474708171,
+    30.5
+   ],
+   "film": 5.0,
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "hour": 13,
+   "goes": [
+    [
+     0,
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     1.2,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     3.2,
+     [
+      0,
+      -1
+     ]
+    ]
+   ],
+   "name": "wall-axe",
+   "takes": [
+    [
+     0,
+     "Axe"
+    ]
+   ],
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "pos": [
+    17.5,
+    8.11805447470817,
+    26.6
+   ],
+   "target": [
+    17.5,
+    7.818054474708171,
+    30.5
+   ],
+   "film": 5.0,
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "hour": 13,
+   "goes": [
+    [
+     0,
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     1.2,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     3.2,
+     [
+      0,
+      -1
+     ]
+    ]
+   ],
+   "name": "wall-laser_rifle",
+   "takes": [
+    [
+     0,
+     "Laser_Rifle"
+    ]
+   ],
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "pos": [
+    17.5,
+    8.11805447470817,
+    26.6
+   ],
+   "target": [
+    17.5,
+    7.818054474708171,
+    30.5
+   ],
+   "film": 5.0,
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "hour": 13,
+   "goes": [
+    [
+     0,
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     1.2,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     3.2,
+     [
+      0,
+      -1
+     ]
+    ]
+   ],
+   "name": "wall-spell_book",
+   "takes": [
+    [
+     0,
+     "Spell_Book"
+    ]
+   ],
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "pos": [
+    17.5,
+    8.11805447470817,
+    26.6
+   ],
+   "target": [
+    17.5,
+    7.818054474708171,
+    30.5
+   ],
+   "film": 5.0,
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "hour": 13,
+   "goes": [
+    [
+     0,
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     1.2,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     3.2,
+     [
+      0,
+      -1
+     ]
+    ]
+   ],
+   "name": "wall-portal_gun",
+   "takes": [
+    [
+     0,
+     "Portal_Gun"
+    ]
+   ],
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "pos": [
+    17.5,
+    8.11805447470817,
+    26.6
+   ],
+   "target": [
+    17.5,
+    7.818054474708171,
+    30.5
+   ],
+   "film": 5.0,
+   "a_second": 12,
+   "after": 3.0,
+   "on_foot": true,
+   "hour": 13,
+   "goes": [
+    [
+     0,
+     [
+      0,
+      0
+     ]
+    ],
+    [
+     1.2,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     3.2,
+     [
+      0,
+      -1
+     ]
+    ]
+   ],
+   "name": "wall-side",
+   "takes": [
+    [
+     0,
+     "Laser_Rifle"
+    ]
+   ],
+   "outside": [
+    2.6,
+    80,
+    4
+   ],
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "clip-stovepipe",
+   "pos": [
+    13.8,
+    8.42,
+    36.4
+   ],
+   "target": [
+    12.8,
+    7.9,
+    36.4
+   ],
+   "hour": 13,
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "clip-basin",
+   "pos": [
+    20.6,
+    8.42,
+    36.1
+   ],
+   "target": [
+    19.6,
+    7.6,
+    36.1
+   ],
+   "hour": 13,
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "clip-settle",
+   "pos": [
+    15.4,
+    8.42,
+    34.0
+   ],
+   "target": [
+    14.4,
+    7.5,
+    34.0
+   ],
+   "hour": 13,
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "clip-marabed",
+   "pos": [
+    23.6,
+    8.42,
+    31.0
+   ],
+   "target": [
+    22.6,
+    7.4,
+    31.0
+   ],
+   "hour": 13,
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "clip-bush",
+   "pos": [
+    -4.7,
+    7.02,
+    46.4
+   ],
+   "target": [
+    -5.7,
+    5.9,
+    46.4
+   ],
+   "hour": 13,
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "clip-towerwindow",
+   "pos": [
+    16.15,
+    10.82,
+    17.57
+   ],
+   "target": [
+    15.5,
+    9.5,
+    18.7
+   ],
+   "hour": 13,
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  },
+  {
+   "name": "clip-oars",
+   "pos": [
+    175.61,
+    2.22,
+    104.71
+   ],
+   "target": [
+    174.9,
+    1.3,
+    104.0
+   ],
+   "hour": 13,
+   "switches": [
+    [
+     "hands_draw_in",
+     true
+    ]
+   ]
+  }
+ ],
+ "as": "spots"
+}
