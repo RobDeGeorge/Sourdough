@@ -71,6 +71,33 @@ const ON_TOP: [Vec3; 2] = [Vec3::new(-1.342, 0.632, -1.55), Vec3::new(-1.353, 0.
 const INSIDE: Vec3 = Vec3::new(-0.30, 0.46, -1.16);
 /// Where the ankles of the pilot are, the right one; the left one is the other side of her middle.
 pub(super) const PEDALS: Vec3 = Vec3::new(0.17, 0.46, -1.36);
+/// Her model has the stick between the pedals, two hands further off than an arm is long: so it stands that much nearer to the seat, and
+/// that much taller, and comes up between the knees. Any lower, and the sleeve of stout people lies in the thigh as she is turned hard.
+const STICK: (f32, f32) = (0.20, 1.70);
+/// Where a fist closes round it, in its own space.
+const ON_STICK: Vec3 = Vec3::new(0.0, 0.41, 0.065);
+
+fn stick_stands(built: Transform) -> Transform {
+    Transform { translation: built.translation + Vec3::Z * STICK.0, scale: built.scale * Vec3::new(1.0, STICK.1, 1.0), ..built }
+}
+
+/// How it leans with the gas so far ahead, the turn, and her nose so far up. Pulled it comes only half as far: there is somebody's belly.
+fn stick_leans(ahead: f32, turn: f32, nose: f32) -> Quat {
+    Quat::from_euler(EulerRot::XZY, if ahead < 0.0 { -0.10 } else { -0.20 } * ahead + 0.10 * nose, 0.22 * turn, 0.0)
+}
+
+/// Somebody with these bones in her seat, the stick leaning so; and its foot, its top and the fist round it.
+#[cfg(test)]
+pub(crate) fn pilot([ahead, turn, nose]: [f32; 3], rest: &super::body::Places, eyes: Vec3) -> (super::gait::Pose, [Vec3; 3]) {
+    let stick = stick_stands(Transform::from_xyz(0.0, 0.36, -1.42)).with_rotation(stick_leans(ahead, turn, nose));
+    let hands = [Vec3::new(-0.55, 0.87, -1.18), stick.transform_point(ON_STICK)];
+    let feet = [-1.0, 1.0].map(|s| PEDALS * Vec3::new(s, 1.0, 1.0));
+    let wrists = hands.map(|h| Some(h + Vec3::new(0.0, 0.03, 0.085)));
+    let mut plan = super::postures::aboard(Transform::IDENTITY, feet, wrists, 0.3, PILOT).round_the_stick(1.0);
+    plan.handles = hands.map(|h| Some((h, Vec3::Y)));
+    (super::postures::lay(&plan, PILOT, (0.0, 0.0), rest, eyes), [stick.translation, stick.transform_point(Vec3::new(0.0, 0.47, 0.065)), hands[1]])
+}
+
 /// The tube of her screen's hoop where a hand closes round it, from the wrist of `ON_RIM`, and which way the tube goes up there:
 /// measured at `Ship_Screen` in petrel.glb. Seen from the ladder's side.
 pub(super) const HOOP: [Vec3; 2] = [Vec3::new(0.03, -0.04, -0.08), Vec3::new(0.535, 0.845, 0.0)];
@@ -342,7 +369,7 @@ fn cabin(aboard: Res<Aboard>, switches: Res<Switches>, ships: Query<&Transform, 
         }
         match moving {
             Moving::Lever => cabin.hands[0] = at.transform_point(Vec3::Y * 0.17),
-            Moving::Stick => cabin.hands[1] = at.transform_point(Vec3::new(0.0, 0.41, 0.065)),
+            Moving::Stick => cabin.hands[1] = at.transform_point(ON_STICK),
             _ => {}
         }
     }
@@ -532,7 +559,8 @@ fn launch(
     while let Some((parent, handle)) = todo.pop() {
         let Some(node) = nodes.get(&handle) else { continue };
         let name = node.name.as_str();
-        let object = commands.spawn((Name::new(node.name.clone()), node.transform, Visibility::default(), Built(node.transform), ChildOf(parent))).id();
+        let stands = if name == "Ship_Stick" { stick_stands(node.transform) } else { node.transform };
+        let object = commands.spawn((Name::new(node.name.clone()), stands, Visibility::default(), Built(stands), ChildOf(parent))).id();
         let moving = match name {
             "Ship_Pod_R" => Some(Moving::Pod(1.0)),
             "Ship_Pod_L" => Some(Moving::Pod(-1.0)),
@@ -1403,7 +1431,7 @@ fn work_parts(
             }
             Moving::Stick => {
                 let (ahead, turn) = if mine { (intent.travel.z, c.turn) } else { (0.0, 0.0) };
-                let to_be = built.0.rotation * Quat::from_euler(EulerRot::XZY, -0.20 * ahead + 0.10 * c.nose, 0.22 * turn, 0.0);
+                let to_be = built.0.rotation * stick_leans(ahead, turn, c.nose);
                 to.rotation = at.rotation.slerp(to_be, 1.0 - (-9.0 * dt).exp());
             }
             Moving::Lever => to.rotation *= Quat::from_rotation_x(0.55 - 1.15 * c.power),

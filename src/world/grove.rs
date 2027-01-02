@@ -19,7 +19,7 @@ use bevy::mesh::{Indices, MeshTag, PrimitiveTopology, VertexAttributeValues};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
-use bevy::tasks::{Task, TaskPool, futures::check_ready};
+use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool, futures::check_ready};
 
 use super::collision;
 use super::lights::{FarShade, SHADOW_ONLY};
@@ -27,7 +27,7 @@ use super::origin::Origin;
 use super::soft::{Fades, Further, TREES};
 use super::roots;
 use super::painted::{Kind, Painted, PaintedLight, dressed};
-use super::timber::Timber;
+use super::timber::{self, Timber};
 use super::strewn::{Rule, Stands, strewn};
 use super::through::Through;
 use super::waiting::Waiting;
@@ -35,7 +35,7 @@ use super::tiles::{Behind, EARLY_HANDS, Kept, Land, MORE_UNSEEN, Plan, Raw, Squa
 use crate::world::layers::Layer;
 use crate::area::{CurrentArea, InArea, SolidDef};
 use crate::player::PlayerCamera;
-use crate::player::motion::{Motion, TRUNK};
+use crate::player::motion::{BOUGH, LOOSE, MOVABLE, Motion, TRUNK};
 use crate::feel::Feel;
 use crate::recipes::Recipe;
 use crate::state::AppState;
@@ -48,6 +48,8 @@ const TALL: f32 = 14.0;
 const CLUMPS: f32 = 230.0;
 /// Metres within which they can be walked into.
 const SOLID: f32 = 36.0;
+/// The same for their boughs, along the ground: no crown that one can climb is wider than half of it.
+const CROWNS: f32 = 16.0;
 /// The browser has one thread: there they are made between two pictures, for so many seconds.
 const PER_FRAME: f32 = 0.002;
 /// MINDTIDE_ONETHREAD does the same elsewhere, to measure one against the other.
@@ -301,6 +303,8 @@ struct One {
     lines: (Further, f32),
     parts: Vec<(u8, Entity)>,
     solid: Option<Entity>,
+    /// What holds one up there, while one is near: `Timber::crown`.
+    crown: Option<Entity>,
 }
 
 #[derive(Default)]
@@ -312,7 +316,7 @@ struct Made {
 impl Made {
     fn clear(&mut self, commands: &mut Commands) {
         self.drawn.drain(..).for_each(|e| commands.entity(e).despawn());
-        self.ones.drain(..).flat_map(|o| o.parts.into_iter().map(|p| p.1).chain(o.solid)).for_each(|e| commands.entity(e).despawn());
+        self.ones.drain(..).flat_map(|o| o.parts.into_iter().map(|p| p.1).chain(o.solid).chain(o.crown)).for_each(|e| commands.entity(e).despawn());
     }
 }
 
@@ -413,10 +417,22 @@ impl Plugin for GrovePlugin {
             .init_resource::<Reach>()
             .init_resource::<Way>()
             .add_systems(Update, (read_again, look_ahead).chain().before(step))
+            .add_systems(Update, rise.before(step))
             .add_systems(
                 Update,
                 (gather, try_all.after(gather).after(read_again), (move_along, lift, stand, step).chain().after(super::tiles::fall_behind)).run_if(resource_exists::<Growing>.and_then(resource_exists::<Land>).and_then(resource_exists::<CurrentArea>)),
             );
+    }
+}
+
+/// A crown whose shape is on its way.
+#[derive(Component)]
+struct Rises(Task<Collider>);
+
+/// One in a picture, for the engine weighs it too.
+fn rise(mut commands: Commands, mut crowns: Query<(Entity, &mut Rises)>) {
+    if let Some((crown, shape)) = crowns.iter_mut().find_map(|(crown, mut rises)| Some((crown, check_ready(&mut rises.0)?))) {
+        commands.entity(crown).try_remove::<Rises>().try_insert(shape);
     }
 }
 
@@ -526,7 +542,7 @@ fn gather(mut growing: ResMut<Growing>, area: Res<CurrentArea>, files: Res<Asset
                         model.solid = collision::collider(shape, solid);
                     }
                     if material == "Bark" {
-                        model.wood = Timber::of(solid);
+                        model.wood = Timber::with_crown(solid);
                         let lowest = |mesh: &Mesh| -> Vec<Vec3> { mesh.triangles().into_iter().flatten().filter(|t| t.vertices.iter().any(|p| p.y < collision::TRUNK_TOP)).flat_map(|t| t.vertices).collect() };
                         let corners = lowest(mesh);
                         model.ends_below = foot.is_some();
@@ -805,7 +821,7 @@ fn lift(mut growing: ResMut<Growing>, origin: Res<Origin>, mut moved: MessageRea
         for one in growing.lots.values_mut().chain(growing.old.values_mut()).flat_map(|m| &mut m.ones) {
             let Some((by, _)) = m.at(one.at.translation.xz() - off) else { continue };
             one.at.translation.y += by;
-            for part in one.parts.iter().map(|p| &p.1).chain(&one.solid) {
+            for part in one.parts.iter().map(|p| &p.1).chain(&one.solid).chain(&one.crown) {
                 if let Ok(mut at) = drawn.get_mut(*part) {
                     at.translation.y += by;
                 }
@@ -919,7 +935,7 @@ fn stand(
         tally.waited = tally.waited.max(grown.done.map_or(0.0, |d| d.elapsed().as_secs_f32()));
         let corner = origin.here(lot.square.least());
         let corner = Vec3::new(corner.x, 0.0, corner.y);
-        let ones = grown.ones.into_iter().map(|(name, model, place, roots)| One { name, model, at: place.with_translation(place.translation + corner), roots, level: usize::MAX, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None });
+        let ones = grown.ones.into_iter().map(|(name, model, place, roots)| One { name, model, at: place.with_translation(place.translation + corner), roots, level: usize::MAX, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None, crown: None });
         let mut made = Made { drawn: vec![], ones: ones.collect() };
         for (paint, mesh, size) in grown.heaps {
             let part = commands.spawn(((InArea, Layer::Trees), Name::new("Grove"), FarShade, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paint), Transform::from_translation(corner), Visibility::default())).id();
@@ -1109,7 +1125,7 @@ impl Growing {
         self.coming.retain(|lot, _| !lot.holds(name));
         for made in self.lots.values_mut().chain(self.old.values_mut()) {
             for one in made.ones.extract_if(.., |o| o.name == name) {
-                one.parts.into_iter().map(|p| p.1).chain(one.solid).for_each(|e| commands.entity(e).despawn());
+                one.parts.into_iter().map(|p| p.1).chain(one.solid).chain(one.crown).for_each(|e| commands.entity(e).despawn());
             }
         }
     }
@@ -1152,8 +1168,9 @@ impl Model {
 }
 
 /// The near ones: how finely each is drawn, and whether it is solid.
-fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, (reach, way, state): (Res<Reach>, Res<Way>, Option<Res<State<AppState>>>), mut turn: Local<usize>, (mut made_for, mut stood): (Local<Option<(bool, TreesRecipe)>>, Local<Vec3>)) {
+fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentArea>, player: Query<&Motion>, through: Res<Through>, (reach, way, state, switches): (Res<Reach>, Res<Way>, Option<Res<State<AppState>>>, Option<Res<Switches>>), mut turn: Local<usize>, (mut made_for, mut stood): (Local<Option<(bool, TreesRecipe)>>, Local<Vec3>)) {
     let _watch = super::survey::watch("step");
+    let boughs = switches.is_some_and(|switches| switches.on("boughs_hold"));
     let at = eye(&area, &player);
     // Before anybody sees it all of them fade: so the shader for that is there when the first tree needs it.
     let unseen = super::tiles::unseen(&state);
@@ -1270,6 +1287,20 @@ fn step(mut commands: Commands, mut growing: ResMut<Growing>, area: Res<CurrentA
             }
             one.level = now;
         }
+        // By the ground plan: on top of a redwood its foot is forty metres off.
+        let beside = (one.at.translation - at).xz().length();
+        if one.crown.is_none() && beside < CROWNS && large > 0.3 && boughs && let Some(shape) = model.wood.crown() {
+            // Whoever asks for what is there finds it, one's own body, blows and shots; whoever asks for DEFAULT alone does not. What is
+            // thrown bounces off it. With bodies that only ask the engine must not reckon it out at every step: a crown's box is large.
+            let layers = CollisionLayers::new(BOUGH, LOOSE | MOVABLE);
+            // Where a shape has a size the engine copies all of it, in the picture it comes in: of the largest crown 17000 faces. So it
+            // is made that large elsewhere, and is its own size here.
+            let (shape, large) = (shape.clone(), one.at.scale);
+            let comes = Rises(AsyncComputeTaskPool::get().spawn(async move { timber::sized(shape, large) }));
+            one.crown = Some(commands.spawn(((InArea, Layer::Trees), Name::new("Boughs"), RigidBody::Static, layers, comes, one.at.with_scale(Vec3::ONE))).id());
+        } else if (beside > CROWNS * 1.3 || !boughs) && let Some(crown) = one.crown.take() {
+            commands.entity(crown).despawn();
+        }
         // What you would step over is not in the way.
         if away < SOLID && one.solid.is_none() && large > 0.3 {
             one.solid = model.solid.clone().map(|c| commands.spawn(((InArea, Layer::Trees), RigidBody::Static, CollisionLayers::new(LayerMask::DEFAULT | TRUNK, LayerMask::ALL), c, one.at)).id());
@@ -1355,7 +1386,7 @@ mod tests {
         // The same place, seen from the larger square round it.
         let large = square.under(FAR).least();
         assert_eq!(name_of(large, Vec3::new(3.25, 5.0, 7.5) + (least - large).as_vec2().extend(0.0).xzy()), names[0]);
-        let one = |name| One { name, model: (0, 0), at: Transform::default(), roots: 0, level: 0, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None };
+        let one = |name| One { name, model: (0, 0), at: Transform::default(), roots: 0, level: 0, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None, crown: None };
         let lot = Lot { square, how: How::Each };
         let beside = Lot { square: Square { wide: 32, x: -1, y: 1 }, how: How::Each };
         let made = Made { drawn: vec![], ones: names.map(one).into() };
@@ -1459,7 +1490,7 @@ mod tests {
             for side in -9..=9 {
                 let way = Quat::from_rotation_y(side as f32 * 0.035) * Vec3::NEG_Z;
                 let at = Transform::from_translation(way * off);
-                ones.push(One { name: IVec2::new(n as i32, side), model: (0, (n + side.unsigned_abs() as usize) % 3), at, roots: 0, level: usize::MAX, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None });
+                ones.push(One { name: IVec2::new(n as i32, side), model: (0, (n + side.unsigned_abs() as usize) % 3), at, roots: 0, level: usize::MAX, shapes: 0, fades: 0, lines: (Further(1.0), 1.0), parts: vec![], solid: None, crown: None });
             }
         }
         growing.lots.insert(Lot { square: Square { wide: 32, x: 0, y: 0 }, how: How::Each }, Made { drawn: vec![], ones });

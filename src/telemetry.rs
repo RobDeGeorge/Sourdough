@@ -43,7 +43,7 @@ const BEFORE: usize = 90;
 /// Seconds before and after a slow picture that go with it.
 const ROUND: f32 = 1.0;
 /// So many records in ten seconds, the others only counted.
-const MOST_IN_TEN: u32 = 5;
+const MOST_IN_TEN: u32 = 500;
 /// Bytes of one run, and of all of them.
 const RUN: u64 = 5_000_000;
 const ALL: u64 = 100_000_000;
