@@ -538,11 +538,16 @@ impl Lives {
         let dt = m.dt.clamp(0.0, 0.05);
         // Every hump jolts one's speed a little, and in a slide all of the swaying, leaning and sitting up hangs on that: it shook the knees over
         // rough ground (note 184; measured: with an even speed they are still). A body is heavier than that: it goes by the speed of a while.
+        // Only how it bears itself: where it is goes by the real speed. And which way it goes it knows sooner than how fast, or it would be
+        // turned out of every curve.
+        let real = m.vel.with_y(0.0);
         let mut steady = *m;
-        self.glides = if m.sliding && !self.fresh && self.at.distance(m.feet) < 2.5 {
-            self.glides + (m.vel.with_y(0.0) - self.glides) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.12).exp())
+        self.glides = if m.sliding && !self.fresh && self.at.distance(m.feet) < 2.5 && real.length() > 0.5 && self.glides.length() > 0.5 {
+            let soon = |half: f32| 1.0 - (-std::f32::consts::LN_2 * dt / half).exp();
+            let (was, is) = (self.glides.length(), real.length());
+            (self.glides / was).lerp(real / is, soon(0.04)).normalize_or(real / is) * (was + (is - was) * soon(0.12))
         } else {
-            m.vel.with_y(0.0)
+            real
         };
         steady.vel = self.glides.with_y(m.vel.y);
         let m = &steady;
@@ -698,7 +703,7 @@ impl Lives {
         let (from, to) = (self.takes.place(before as usize, before.fract()), self.takes.place(self.now as usize, self.now.fract()));
         let steps = facing(self.yaw - from.1) * Vec3::new(to.0.x - from.0.x, 0.0, to.0.y - from.0.y) * long;
         if self.leap.is_some() || m.sliding {
-            self.at += flat * dt;
+            self.at += real * dt;
         } else {
             self.at += steps;
         }
