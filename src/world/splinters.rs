@@ -208,7 +208,13 @@ impl Splinter {
         let mut stands = at.rotation * slab.turn;
         let below = |place: Vec3, stands: Quat, spare: f32| {
             let from = place + Vec3::Y * 0.3;
-            ray(from, Vec3::NEG_Y, 0.3 + slab.reach(stands, Vec3::Y) + spare).map(|(far, up)| (from - Vec3::Y * far, up))
+            let deep = slab.reach(stands, Vec3::Y) + spare;
+            let (far, up) = ray(from, Vec3::NEG_Y, 0.3 + deep)?;
+            // Higher than its own middle: a low plank it slid under, if there is ground below as well. If not, it is in the ground itself.
+            if far < 0.3 && let Some((low, face)) = ray(place, Vec3::NEG_Y, deep) {
+                return Some((place - Vec3::Y * low, face));
+            }
+            Some((from - Vec3::Y * far, up))
         };
         let inward = std::mem::take(&mut self.inward);
         if let Some((met, face)) = Some(inward.length()).filter(|far| *far > 0.0).and_then(|far| ray(place + inward, -inward / far, far)) {
@@ -605,6 +611,32 @@ mod tests {
                         assert!(p.y > (p.x - 1.0).max(0.0) * steep, "{steep}, {dt}, {quick} m/s: below the ground at {p}");
                     }
                     assert!(one.lies(), "{steep}, {dt}, {quick} m/s: {:?} at {}", one.does, at.translation);
+                }
+            }
+        }
+    }
+
+    /// A plank lies low over the ground: what slides under it stays on the ground and comes to rest there, and does not hang from the plank.
+    #[test]
+    fn what_slides_under_a_low_plank_lies_on_the_ground() {
+        for under in [0.08f32, 0.15, 0.25, 0.40] {
+            let ray = |from: Vec3, way: Vec3, far: f32| -> Met {
+                let level = |high: f32, there: &dyn Fn(Vec3) -> bool| {
+                    let d = (high - from.y) / way.y;
+                    (d.is_finite() && d >= 0.0 && d <= far && there(from + way * d)).then_some((d, Vec3::Y * -way.y.signum()))
+                };
+                let plank = |p: Vec3| p.x > 0.0 && p.x < 3.0;
+                [level(0.0, &|_| true), level(under, &plank), level(under + 0.03, &plank)].into_iter().flatten().min_by(|a, b| a.0.total_cmp(&b.0))
+            };
+            for quick in [1.0f32, 2.0, 4.0, 8.0] {
+                for dt in [1.0 / 144.0, 1.0 / 60.0, 1.0 / 25.0] {
+                    let slab = Slab { turn: Quat::IDENTITY, half: STAVE, middle: Vec3::ZERO };
+                    let mut one = Splinter::new(slab, Vec3::X * quick, Vec3::ZERO, (Stuff::Wood, false), Vec3::ZERO);
+                    one.does = Does::Settles { up: Vec3::Y, tips: 0.0, again: 0 };
+                    let mut at = Transform::from_xyz(-0.1, STAVE.y, 0.0);
+                    (0..(8.0 / dt) as usize).for_each(|_| one.moves(&mut at, dt, &ray, |_| None, Vec::new));
+                    let y = at.translation.y;
+                    assert!(one.lies() && (y - STAVE.y).abs() < 0.01, "plank {under}, {quick} m/s, {dt:.3}: {:?} at {}", one.does, at.translation);
                 }
             }
         }
