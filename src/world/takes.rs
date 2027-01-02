@@ -584,6 +584,9 @@ impl Lives {
         self.since += dt;
         self.lands = (self.lands - dt).max(0.0);
         let (mut rate, mut held) = (1.0, false);
+        // Over a hump a slide leaves the ground for a moment, and is a slide all the same: no jump, and no height taken anew.
+        let skims = m.sliding && !m.ground && { let (high, up) = ground(m.feet); up != Vec3::ZERO && m.feet.y - high < 0.5 };
+        let grounded = m.ground || skims;
         if m.ground {
             if let Some((jump, _)) = self.leap.take() {
                 let to = self.takes.jumps[jump].1;
@@ -592,7 +595,7 @@ impl Lives {
                 }
                 self.lands = if speed > 2.0 { 0.10 } else { 0.45 };
             }
-        } else if self.leap.is_none() && (m.vel.y > 1.5 || m.vel.y < -2.2) {
+        } else if self.leap.is_none() && !skims && (m.vel.y > 1.5 || m.vel.y < -2.2) {
             // The one whose feet are most like one's own.
             let have = self.takes.wants[self.now as usize];
             let like = |j: &usize| (0..15).map(|k| (self.takes.wants[self.takes.jumps[*j].0][k] - have[k]).powi(2)).sum::<f32>();
@@ -703,11 +706,11 @@ impl Lives {
         // Up a step the hips follow the feet; in the air they are where one is.
         // Sliding, one goes over humps and not into every hollow: slower still, but along with a slope, or one would hang over it or be in it.
         let rate = if first || dt <= 0.0 { 0.0 } else { (m.feet.y - self.climbs.0) / dt };
-        self.climbs = (m.feet.y, if first || !m.ground { 0.0 } else { self.climbs.1 + (rate - self.climbs.1) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.12).exp()) });
-        if m.sliding && m.ground {
+        self.climbs = (m.feet.y, if first || !grounded { 0.0 } else { self.climbs.1 + (rate - self.climbs.1) * (1.0 - (-std::f32::consts::LN_2 * dt / 0.12).exp()) });
+        if m.sliding && grounded {
             self.base += self.climbs.1 * dt;
         }
-        let k = if first || !m.ground { 1.0 } else { 1.0 - (-std::f32::consts::LN_2 * dt / if m.sliding { 0.12 } else { 0.05 }).exp() };
+        let k = if first || !grounded { 1.0 } else { 1.0 - (-std::f32::consts::LN_2 * dt / if m.sliding { 0.12 } else { 0.05 }).exp() };
         self.base += (m.feet.y - self.base) * k;
         self.at.y = self.base;
 
@@ -960,7 +963,7 @@ impl Lives {
             // A foot that is down has the height of what it stands on, not of where the take would have it by now: on a stair that is another step.
             // And one that is just being set down takes the height of where it comes down.
             let under = ground(foot.held.unwrap_or(if slow { there + foot.off.0 } else { there }));
-            let high = if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else { 0.0 };
+            let high = if m.ground { (under.0 - self.base).clamp(-0.45, 0.45) } else if m.sliding { foot.ground } else { 0.0 };
             foot.ground += (high - foot.ground) * (1.0 - (-if m.sliding { 4.0 } else { 18.0 } * dt).exp());
             let there = there + Vec3::Y * foot.ground;
             foot.free = (foot.free - dt).max(0.0);
